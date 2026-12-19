@@ -6,6 +6,7 @@
 
 const $ = id => document.getElementById(id);
 const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7, FLAG_CROSS = 2;
+const FLAG_CROSS_LINEAR = 4;  // a spectrum's cross row is the signed real part in linear values (Section 96)
 const KIND_XY_PERSIST = 9;  // the X-Y window's picture, the layout of kind 7 (interfaces.md, Section 33.5)
 const FLAG_MINMAX = 1;  // a scope frame of (minimum, maximum) pairs (gateway/src/main_page.cpp)
 const FLAG_ZERO_RUNS = 1 << 16;  // a persistence picture's bytes are zero-run coded (interfaces.md, Sections 8, 24.5)
@@ -107,6 +108,67 @@ const densityShift = (enbwBins, binHz) =>
 const perHz = unit => densityView() ? unit + "/√Hz" : unit;
 // The scale's top in the density view: a full-scale sine's density rounded up to 10 dB, so the grid keeps round labels.
 const densityTop = shift => shift ? 10 * Math.ceil(shift / 10 - 1e-9) + 0 : 0;  // + 0: no -0
+
+// ---- the linear level axis (framework_plan.md, Section 96) ----------------------------------------------------------
+// On a linear axis a level L in the units shown is drawn as its rms amplitude A = A_ref 10^(L/20) (plan Eq. 364):
+// A_ref is 1/sqrt 2 FS for dBFS (a full-scale sine, 0 dBFS, has an rms of 1/sqrt 2 FS), 1 V for dBV, sqrt 0.6 V for
+// dBu and 20 uPa for dB SPL; a density keeps its "/√Hz", a level per bin reads "rms". The spectrum and the spectrogram
+// each have a Level axis; the readouts, the largest tones, the measurements and Save CSV follow the spectrum's.
+const LIN_REF = {"dBFS": ["FS", Math.SQRT1_2], "dBV": ["V", 1], "dBu": ["V", Math.sqrt(0.6)], "dB SPL": ["Pa", 20e-6]};
+function linearOf(unit) {
+    const i = unit.indexOf("/"), base = i < 0 ? unit : unit.slice(0, i), rest = i < 0 ? " rms" : unit.slice(i);
+    const e = LIN_REF[base] || LIN_REF.dBFS;
+    return {unit: e[0] + rest, ref: e[1]};
+}
+const ampOf = (level, ref) => ref * Math.pow(10, level / 20);
+const specLinear = () => $("spec-laxis").value === "lin";
+const sgLinear = () => $("sg-laxis").value === "lin";
+const SUPERSCRIPTS = {"-": "\u207b", "0": "\u2070", "1": "\u00b9", "2": "\u00b2", "3": "\u00b3", "4": "\u2074",
+                      "5": "\u2075", "6": "\u2076", "7": "\u2077", "8": "\u2078", "9": "\u2079"};
+// The scale and unit for magnitudes about `mag` in a linear unit: the SI prefix for volts and pascals (CalUnits.prefix,
+// mV, µV/√Hz), and for full scale below 0.01 a power of ten in steps of three ("×10⁻⁶ FS rms").
+function linPrefix(mag, unit, last) {
+    if (/^(V|Pa)(\/| |$)/.test(unit)) return CalUnits.prefix(mag, unit, last);
+    if (!/^FS/.test(unit) || !(mag > 0) || !Number.isFinite(mag) || mag >= 0.01) return {scale: 1, unit};
+    const e = 3 * Math.floor(Math.log10(mag) / 3 + 1e-9);
+    return {scale: Math.pow(10, e), unit: "\u00d710" + String(e).replace(/./g, ch => SUPERSCRIPTS[ch]) + " " + unit};
+}
+// A linear value with its unit, three significant digits in its prefix's scale.
+function linText(v, unit) {
+    const p = linPrefix(Math.abs(v), unit);
+    return `${+(v / p.scale).toPrecision(3)} ${p.unit}`;
+}
+// A linear value in a box of fixed width with its prefixed unit, for the cursor readouts and the largest tones.
+function linCell(v, unit) {
+    const p = linPrefix(Math.abs(v), unit), x = v / p.scale;
+    return `${fnum(x, 3, x === 0 ? 2 : sigDecimals(x), true)} ${p.unit}`;
+}
+// The 1-2-5 steps of a linear Top, ascending: from the first step at or above the full-scale amplitude afs down to
+// 10^-9 of it, 28 values (plan Section 96.5, C3).
+function linSteps(afs) {
+    const hi = niceCeil(afs > 0 ? afs * (1 - 1e-9) : Math.SQRT1_2);
+    return steps125(hi * 1e-9 * (1 - 1e-9), hi * (1 + 1e-9));
+}
+// A linear Top list: Auto and the steps in the unit shown, from the largest; the step chosen stays while it is still
+// a step, else Auto. The choice is kept in the browser as header.js keeps a list's.
+function fillLinTop(id, afs, unit) {
+    const sel = $(id);
+    if (!sel || typeof Option !== "function" || !sel.replaceChildren) return;
+    const steps = linSteps(afs).reverse(), key = steps.join() + "|" + unit;
+    if (sel.dataset && sel.dataset.key === key) return;
+    if (sel.dataset) sel.dataset.key = key;
+    let want = sel.value;
+    if (!want || want === "auto") try { want = localStorage.getItem("scm-ui:/:" + id) || "auto"; } catch (_) { /* none */ }
+    sel.replaceChildren(new Option("Auto", "auto"), ...steps.map(v => new Option(linText(v, unit), String(v))));
+    sel.value = steps.some(v => String(v) === want) ? want : "auto";
+}
+// Auto's top: the 1-2-5 step at or above the largest value, kept while the values still fit under it and fill at
+// least a third of it, so that the axis does not change with every frame (as niceRange keeps a range).
+function linAutoTop(max, prev) {
+    if (!(max > 0) || !Number.isFinite(max)) return prev || null;
+    if (prev && max <= prev * (1 + 1e-9) && max >= prev / 3) return prev;
+    return niceCeil(max * (1 + 1e-6));
+}
 
 // The unit of an axis or a table row that several channels share: their common unit, or, where the calibration
 // converts some channels and not others, each channel's own, so that the channel left in full scale says so.
@@ -266,6 +328,65 @@ function specScale() {
     if (cross) rows.push(["Cross", perHz(crossOffset() === null ? "dBFS" : CalUnits.SYSTEMS[CalUnits.system()].level)]);
     const shift = specShift(f);
     return {top: levelTop(Array.from({length: n}, (_, c) => chanOffset(c))) + densityTop(shift), rows, shift};
+}
+
+// The spectrum's linear axis (Section 96): the rows' linear units, each row's reference, the full-scale amplitude of
+// Top's list, Top (the list's step, or Auto's from the data shown) and the baseline, zero or -Top while the signed
+// cross row is drawn. specLinTop fills the list; specLinMax gives the largest amplitude drawn.
+let specAutoTop = null;
+function specLinTop(sc, f) {
+    const cross = !!(f && (f.flags & FLAG_CROSS)), crossRow = cross ? f.channels - 1 : -1;
+    const n = f ? f.channels : inputChannels();
+    const unitOf = ch => perHz(ch === crossRow ?
+        (crossOffset() === null ? "dBFS" : CalUnits.SYSTEMS[CalUnits.system()].level) : lvlUnit(ch));
+    const refs = Array.from({length: Math.max(1, n)}, (_, ch) => linearOf(unitOf(ch)).ref);
+    const rows = sc.rows.map(([name, u]) => [name, linearOf(u).unit]);
+    const unit = commonUnit(rows) ?? (rows.length ? rows[0][1] : "FS rms");
+    const afs = ampOf(sc.top, linearOf(sc.rows.length ? sc.rows[0][1] : "dBFS").ref);
+    fillLinTop("ytop-lin", afs, unit);
+    return {rows, refs, unit, afs, crossRow};
+}
+function specLinMax(f, ax, L, shift) {
+    if (!f) return 0;
+    let max = 0;
+    const rta = $("rta-on").checked, b = parseInt($("rta-bands").value, 10) || 3;
+    for (let ch = 0; ch < f.channels; ch++) {
+        const cross = ch === L.crossRow;
+        if (cross ? corrShown() || rta : !specShows(ch)) continue;
+        const o = (cross ? (crossOffset() ?? 0) : lvlOffset(ch)) + shift, ref = L.refs[ch] ?? Math.SQRT1_2;
+        const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
+        if (rta && !cross) {
+            for (let q of octaveBands(f, d, spectrumEnbw(), b, ax.fmin)) {
+                if (q.fhi < ax.fmin || q.flo > ax.fmax) continue;
+                const db = densityView() ? q.db - 10 * Math.log10(q.fhi - q.flo) : q.db;
+                max = Math.max(max, ampOf(db + lvlOffset(ch), ref));
+            }
+            continue;
+        }
+        const lin = cross && f.crossLin;
+        let top = -Infinity;
+        for (let i = 0; i < f.points; i++) {
+            const fr = f.x0 + i * f.dx;
+            if (fr < ax.fmin) continue;
+            if (fr > ax.fmax) break;
+            const v = lin ? 10 * Math.log10(Math.abs(f.crossLin[i]) || 1e-300) : d[i];
+            if (v > top) top = v;
+        }
+        if (top > -299) max = Math.max(max, ampOf(top + o, ref));
+    }
+    return max;
+}
+function specLinAxis(sc, f, ax) {
+    const L = specLinTop(sc, f);
+    L.signed = !!(f && f.crossLin) && !corrShown() && !$("rta-on").checked;
+    const chosen = Number($("ytop-lin").value);
+    if (chosen > 0) L.top = chosen;
+    else {
+        specAutoTop = linAutoTop(specLinMax(f, ax, L, sc.shift), specAutoTop);
+        L.top = specAutoTop || niceCeil(L.afs);
+    }
+    L.bottom = L.signed ? -L.top : 0;
+    return L;
 }
 
 // The spectrum's density shift (densityShift): the window's ENBW in bins from the settings in force, the bin width
@@ -792,11 +913,13 @@ function drawSpectrum() {
     P.begin();
     const rate = inputRate();
     const axHome = freqAxis(rate, specFrame ? specFrame.dx : rate / 8192);
-    const sc = specScale(), topHome = sc.top + Number($("ytop").value), bottomHome = sc.top + Number($("ybottom").value);
+    const sc = specScale(), lin = specLinear() ? specLinAxis(sc, specFrame, axHome) : null;
+    const topHome = lin ? lin.top : sc.top + Number($("ytop").value);
+    const bottomHome = lin ? lin.bottom : sc.top + Number($("ybottom").value);
     // The view (Section 9.8): the frequency axis and Top to Bottom unless zoomed; another kind of axis drops the x
     // view, another unit the y view (the lists From and To, Top and Bottom drop their axis's view). The cursor, the
     // traces, the octave bands and the band power's shading follow the axis as drawn (specMap).
-    const yKey = sharedUnit(sc.rows);
+    const yKey = (lin ? "linear " + (lin.signed ? "signed " : "") : "") + sharedUnit(lin ? lin.rows : sc.rows);
     if (specXLog !== null && specXLog !== axHome.log) specZoom.reset("x");
     if (specYKey !== null && specYKey !== yKey) specZoom.reset("y");
     specXLog = axHome.log;
@@ -806,11 +929,17 @@ function drawSpectrum() {
                                 frac: f => axisFraction(view.x, axHome.log, f), at: u => axisValue(view.x, axHome.log, u)}
         : axHome;
     const [bottom, top] = view.y;
-    specMap = {ax, top, bottom, rows: sc.rows};
+    specMap = {ax, top, bottom, rows: lin ? lin.rows : sc.rows, lin};
     const X = f => ax.frac(f) * P.pw;
     const Y = db => (top - db) / (top - bottom) * P.ph;
     if (view.xZoomed) zoomFrequencyGrid(P, view.x, axHome.log); else frequencyGrid(P, ax);
-    if (view.yZoomed) {
+    let yUnit = sharedUnit(sc.rows);
+    if (lin) {  // the amplitudes' grid, a 1-2-5 step, labelled in the axis's prefix (Section 96)
+        const t = linearTicks(bottom, top, 5), shared = commonUnit(lin.rows);
+        const p = shared ? linPrefix(Math.max(Math.abs(top), Math.abs(bottom)), shared) : {scale: 1, unit: ""};
+        for (const v of t.values) P.gridY(Y(v), fmt(v / p.scale, t.step / p.scale));
+        yUnit = shared ? p.unit : sharedUnit(lin.rows);
+    } else if (view.yZoomed) {
         const t = linearTicks(bottom, top, 6);
         for (const v of t.values) P.gridY(Y(v), fmt(v, t.step));
     } else {
@@ -834,6 +963,10 @@ function drawSpectrum() {
         // density view the spectrum's shift (framework_plan.md, Section 60).
         const Yof = (ch, shift = sc.shift) => {
             const o = (ch === crossRow ? (crossOffset() ?? 0) : lvlOffset(ch)) + shift;
+            if (lin) {  // the rms amplitude of the level (Eq. 364)
+                const k = (lin.refs[ch] ?? Math.SQRT1_2) * Math.pow(10, o / 20);
+                return db => Y(k * Math.pow(10, db / 20));
+            }
             return o === 0 ? Y : db => Y(db + o);
         };
         if ($("rta-on").checked) {
@@ -854,8 +987,13 @@ function drawSpectrum() {
                 c.strokeStyle = cssVar(ch === crossRow ? "--cross" : TRACES[ch % TRACES.length]);
                 c.lineWidth = 1;
                 // Several bins in one pixel column: the column's lowest and highest value; the cross row's values
-                // that are not positive (real part) leave a gap.
-                spectrumPath(P, ax, X, Yof(ch), f, d, ch === crossRow);
+                // that are not positive (real part) leave a gap. On the linear axis the signed real part is drawn
+                // with its sign, sgn(x) A_ref sqrt(|x|) 10^(o/20) (Section 96).
+                if (lin && ch === crossRow && f.crossLin) {
+                    const o = (crossOffset() ?? 0) + sc.shift, k = (lin.refs[ch] ?? Math.SQRT1_2) * Math.pow(10, o / 20);
+                    const a = f.crossLin.map(x => Math.sign(x) * k * Math.sqrt(Math.abs(x)));
+                    spectrumPath(P, ax, X, Y, f, a, false);
+                } else spectrumPath(P, ax, X, Yof(ch), f, d, ch === crossRow);
                 c.stroke();
             }
             drawJtestMarks(P, ax, X, Yof);
@@ -869,7 +1007,7 @@ function drawSpectrum() {
         P.message("No channel ticked beside Spectrum in the Display panel");
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
-    P.frame(ax.unit, sharedUnit(sc.rows));
+    P.frame(ax.unit, yUnit);
 }
 
 // ---- spectrogram ------------------------------------------------------------------------------------------------------
@@ -898,8 +1036,28 @@ function sgScale() {
     const binHz = sg.dx || (inputRate() / (parseInt($("sg-nfft").value, 10) || 8192));
     const dens = densityShift(FftDialog.enbwBins(sgWin), binHz);
     const shift = levelTop([chanOffset(ch)]) + densityTop(dens);
-    return {ch, off: lvlOffset(ch) + dens, shift, unit: perHz(lvlUnit(ch)),
-            top: parseFloat($("sg-top").value) + shift, bottom: parseFloat($("sg-bottom").value) + shift};
+    const s = {ch, off: lvlOffset(ch) + dens, shift, unit: perHz(lvlUnit(ch)),
+               top: parseFloat($("sg-top").value) + shift, bottom: parseFloat($("sg-bottom").value) + shift};
+    if (sgLinear()) {  // the linear colour scale (Section 96): zero to Top's amplitude, the list's step or Auto's
+        const L = linearOf(s.unit);
+        s.lin = true;
+        s.ref = L.ref;
+        s.linUnit = L.unit;
+        fillLinTop("sg-top-lin", ampOf(shift, L.ref), L.unit);
+        const chosen = Number($("sg-top-lin").value);
+        s.auto = !(chosen > 0);
+        s.aTop = s.auto ? sg.autoTop || niceCeil(ampOf(shift, L.ref)) : chosen;
+    }
+    return s;
+}
+
+// A spectrum whose cross row is the signed real part (flag FLAG_CROSS_LINEAR, cross form 5): the linear values are
+// kept as f.crossLin for the linear axis, and the row becomes 10 log10 of its positive part, -300 elsewhere, as the
+// real part's (form 2), for the dB axis, the readouts and everything else that reads the levels.
+function splitSignedCross(f) {
+    const r = f.channels - 1, d = f.data.subarray(r * f.points, (r + 1) * f.points);
+    f.crossLin = Float32Array.from(d);
+    for (let i = 0; i < d.length; i++) d[i] = d[i] > 1e-30 ? 10 * Math.log10(d[i]) : -300;
 }
 
 function sgReset(bins, dx, rowInterval, channel) {
@@ -909,6 +1067,7 @@ function sgReset(bins, dx, rowInterval, channel) {
     sg.rows = new Float32Array(sg.cap * bins);
     sg.flags = new Uint8Array(sg.cap);
     sg.head = 0; sg.count = 0; sg.total = 0;
+    sg.autoTop = null;
     binZoom.reset("x");  // the bin slice's absolute time starts again: its x view goes
     sg.key = "";  // repaint
 }
@@ -944,8 +1103,10 @@ function sgColumns(F) {
 
 function sgPaintRow(slot) {
     const F = sg.F, d = sg.line.data, lut = sg.lut, b0 = slot * sg.bins, r = sg.rows;
-    // the scale's ends in the rows' dBFS: a level v converts to v + off (sgScale)
+    // the scale's ends in the rows' dBFS: a level v converts to v + off (sgScale); on the linear scale the colour
+    // index is 255 A / A_top (plan Eq. 365), A the rms amplitude of v + off
     const top = sg.scale.top - sg.scale.off, bottom = sg.scale.bottom - sg.scale.off, k = 255 / (top - bottom);
+    const kl = sg.scale.lin ? 255 * sg.scale.ref * Math.pow(10, sg.scale.off / 20) / sg.scale.aTop : 0;
     for (let c = 0; c < F; c++) {
         let v;
         if (sg.hi[c] >= 0) {
@@ -955,7 +1116,7 @@ function sgPaintRow(slot) {
             const i = sg.lo[c], w = sg.w[c];
             v = (1 - w) * r[b0 + i] + w * r[b0 + i + 1];
         }
-        const j = 4 * Math.max(0, Math.min(255, Math.round((v - bottom) * k)));
+        const j = 4 * Math.max(0, Math.min(255, Math.round(kl ? kl * Math.pow(10, v / 20) : (v - bottom) * k)));
         d[4 * c] = lut[j]; d[4 * c + 1] = lut[j + 1]; d[4 * c + 2] = lut[j + 2]; d[4 * c + 3] = 255;
     }
     sg.ictx.putImageData(sg.line, 0, slot);
@@ -965,9 +1126,17 @@ function sgPrepare() {
     const P = sgramPlot, waterfall = $("sg-orient").value === "waterfall";
     const F = Math.max(1, Math.round((waterfall ? P.pw : P.ph) * P.dpr));
     const s = sgScale();  // new units or a new calibration repaint too
+    if (s.lin && s.auto && sg.count > 0) {  // Auto's top from the rows kept (Section 96)
+        let max = -Infinity;
+        for (let j = 0; j < sg.count; j++) {
+            const b0 = ((sg.head - sg.count + j + sg.cap) % sg.cap) * sg.bins;
+            for (let i = 0; i < sg.bins; i++) if (sg.rows[b0 + i] > max) max = sg.rows[b0 + i];
+        }
+        if (max > -299) sg.autoTop = s.aTop = linAutoTop(ampOf(max + s.off, s.ref), sg.autoTop) || s.aTop;
+    }
     const key = [F, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("f-lo").value, $("f-hi").value, $("sg-cmap").value,
                  $("sg-top").value,
-                 $("sg-bottom").value, inputRate(), s.off, s.shift].join(",");
+                 $("sg-bottom").value, inputRate(), s.off, s.shift, s.lin ? "lin" : "db", s.aTop].join(",");
     if (key === sg.key) return;
     sg.key = key;
     sg.scale = s;
@@ -998,6 +1167,11 @@ function sgAddRows(buf) {
         sg.total++;
     }
     if (!painted) sg.key = "";
+    else if (sg.scale && sg.scale.lin && sg.scale.auto) {  // a row above Auto's top paints every row again
+        let max = -Infinity;
+        for (let i = 0; i < data.length; i++) if (data[i] > max) max = data[i];
+        if (max > -299 && ampOf(max + sg.scale.off, sg.scale.ref) > sg.scale.aTop * (1 + 1e-9)) sg.key = "";
+    }
 }
 
 // The colour bar's 256 colours are drawn once into a small canvas of their own, kept until the colour map, the height
@@ -1035,10 +1209,17 @@ function drawColourBar(P) {
     c.strokeStyle = cssVar("--frame");
     c.lineWidth = 1;
     c.strokeRect(x + 0.5, y0 + 0.5, w - 1, h - 1);
-    const s = sgScale(), top = s.top, bottom = s.bottom;  // in the units chosen
+    const s = sg.scale && sg.key ? sg.scale : sgScale(), top = s.top, bottom = s.bottom;  // in the units chosen
     const st = (top - bottom) > 100 ? 40 : 20;
     c.fillStyle = cssVar("--text2");
     c.textAlign = "left"; c.textBaseline = "middle";
+    if (s.lin) {  // zero to Top's amplitude (Section 96)
+        const t = linearTicks(0, s.aTop, 4), p = linPrefix(s.aTop, s.linUnit);
+        for (const v of t.values) c.fillText(fmt(v / p.scale, t.step / p.scale), x + w + 4, y0 + (s.aTop - v) / s.aTop * h);
+        c.textBaseline = "top";
+        c.fillText(p.unit, x, y0 + h + 6);
+        return;
+    }
     for (let db = top; db >= bottom - 1e-9; db -= st) c.fillText(fmt(db, st), x + w + 4, y0 + (top - db) / (top - bottom) * h);
     c.textBaseline = "top";
     c.fillText(s.unit, x, y0 + h + 6);
@@ -1269,7 +1450,7 @@ function wfContext() {
     const opt = win.options ? Array.from(win.options).find(o => o.value === win.value) : null;
     return {rate: inputRate(), off: s.off, shift: s.shift, unit: s.unit,
             fLo: lo || 0, fHi: hi || 0, fftWindow: opt && opt.text ? opt.text : win.value,
-            held: !!(state && state.running === false)};
+            held: !!(state && state.running === false), laxis: sgLinear() ? "lin" : "db"};
 }
 function postWaterfall(m, transfer) {
     try {
@@ -1568,11 +1749,12 @@ function followScopeFields(m) {
 // {type: "spectrum_view", units, octave_bands, band_power}. While the gateway holds none (state.spectrum_view null,
 // after it starts), the page sends the choice it kept in the browser; once it holds one, the controls follow it at each
 // state, except one with the focus, and the browser's copy follows too. The page computes all three as before.
-const VIEW_IDS = ["spec-units", "rta-on", "rta-bands", "band-on", "band-lo", "band-hi"];
+const VIEW_IDS = ["spec-units", "rta-on", "rta-bands", "band-on", "band-lo", "band-hi", "spec-laxis", "sg-laxis"];
 function viewNow() {
     const n = id => { const v = Number($(id).value); return $(id).value !== "" && Number.isFinite(v) ? v : null; };
     return {units: $("spec-units").value, octave_bands: {on: $("rta-on").checked, bands: n("rta-bands")},
-            band_power: {on: $("band-on").checked, lo_hz: n("band-lo"), hi_hz: n("band-hi")}};
+            band_power: {on: $("band-on").checked, lo_hz: n("band-lo"), hi_hz: n("band-hi")},
+            level_axis: specLinear() ? "linear" : "db", sg_level_axis: sgLinear() ? "linear" : "db"};
 }
 let viewSent = null;  // the views last sent or followed, so that unchanged ones are not sent again
 function sendView() {
@@ -1585,6 +1767,9 @@ function followView(v) {
     if (!v || typeof v !== "object") return;
     const shown = JSON.stringify(viewNow());
     follow("spec-units", v.units);
+    if (v.level_axis === "linear" || v.level_axis === "db") follow("spec-laxis", v.level_axis === "linear" ? "lin" : "db");
+    if (v.sg_level_axis === "linear" || v.sg_level_axis === "db")
+        follow("sg-laxis", v.sg_level_axis === "linear" ? "lin" : "db");
     if (v.octave_bands) { follow("rta-on", v.octave_bands.on === true, "checked"); follow("rta-bands", String(v.octave_bands.bands)); }
     if (v.band_power) {
         follow("band-on", v.band_power.on === true, "checked");
@@ -1600,6 +1785,7 @@ function followView(v) {
     }
     rtaFields();
     bandFields();
+    laxisFields();
     specCsvLink();
     unitsChanged();
     updateSpecInfo();
@@ -2550,6 +2736,7 @@ function unitLabels() {
     for (const id of ["ytop", "ybottom"]) relabel(id, v => `${v + sp.top} ${spu}`);
     const sgs = sgScale();
     for (const id of ["sg-top", "sg-bottom"]) relabel(id, v => `${v + sgs.shift} ${sgs.unit}`);
+    specLinTop(sp, specFrame);  // the linear Top lists in the units shown (Section 96); sgScale filled its own
     refreshSpectralScales();
 }
 
@@ -2573,10 +2760,15 @@ function showPeaks(m, stale) {
     if (!stale) $("peaks").title = "";
     showIn($("peaks"), ((m && m.peaks) || []).filter(p => specShows(p.channel)).map(p =>
         `<p><span style="color: var(${TRACES[p.channel % TRACES.length]})">Channel ${p.channel + 1}</span>: largest ` +
-        `tone ${fnum(stale ? null : p.freq_hz, 5, dec, false)} Hz, ` +
-        `${fnum(stale || p.level_dbfs == null ? null : p.level_dbfs + lvlOffset(p.channel) + specShift(specFrame), 3, 2,
-                true)} ` +
-        `${perHz(lvlUnit(p.channel))}</p>`).join(""));
+        `tone ${fnum(stale ? null : p.freq_hz, 5, dec, false)} Hz, ` + peakLevel(p, stale) + "</p>").join(""));
+}
+// A tone's level in the units chosen, or on the linear Level axis its rms amplitude (Section 96).
+function peakLevel(p, stale) {
+    const L = stale || p.level_dbfs == null ? null : p.level_dbfs + lvlOffset(p.channel) + specShift(specFrame);
+    const u = perHz(lvlUnit(p.channel));
+    if (!specLinear()) return `${fnum(L, 3, 2, true)} ${u}`;
+    const lu = linearOf(u);
+    return L === null ? `${fnum(null, 3, 2, true)} ${lu.unit}` : linCell(ampOf(L, lu.ref), lu.unit);
 }
 
 // The largest-tones line and the Measurements tables again from the last readout, after a channel was ticked or
@@ -2797,12 +2989,31 @@ function jtestRows(row, num, sp) {
     for (const k of JT_LINES)
         rows += row(`J-test line k = ${k}`, sp, x => {
             const ln = jt(x) ? (jt(x).lines || []).find(l => l.k === k) : null;
-            if (!ln) return {v: null, dec: 2, unit: "dBc"};
+            if (!ln) return {v: null, dec: 2, unit: specLinear() ? "%" : "dBc"};
+            const tip = `${+ln.freq_hz.toPrecision(7)} Hz: measured ${db(ln.dbc)}, expected ${db(ln.expected_dbc)}, ` +
+                `floor ${db(ln.floor_dbc)}; ${ln.above ? "above the floor" : "within the floor"}`;
+            if (specLinear()) return Object.assign(pctCell(ln.dbc), {title: tip});  // Section 96.11
             return {v: ln.dbc, dec: 2, unit: "dBc",
                     title: `${+ln.freq_hz.toPrecision(7)} Hz: measured ${db(ln.dbc)}, expected ${db(ln.expected_dbc)}, ` +
                         `floor ${db(ln.floor_dbc)}; ${ln.above ? "above the floor" : "within the floor"}`};
         });
     return rows;
+}
+
+// On the spectrum's linear Level axis (plan Section 96.11) a ratio R in dB below 0 dB reads in per cent,
+// 100 10^(R/20) (Eq. 366), in scientific notation below 1e-4 %; a ratio of the signal to the noise reads as the plain
+// ratio 10^(R/20) in scientific notation (Eq. 367).
+function pctCell(r) {
+    if (r === null || r === undefined || !Number.isFinite(r)) return {v: null, dec: 2, unit: "%"};
+    const v = 100 * Math.pow(10, r / 20);
+    if (v < 1e-4) return {text: sciText(v, 2), title: `${+v.toPrecision(6)} % (${+r.toFixed(2)} dB)`, unit: "%"};
+    return {v, dec: Math.min(6, Math.max(0, 2 - Math.floor(Math.log10(v) + 1e-9))), unit: "%",
+            title: `${+v.toPrecision(6)} % (${+r.toFixed(2)} dB)`};
+}
+function ratioCell(r) {
+    if (r === null || r === undefined || !Number.isFinite(r)) return {v: null, dec: 1, unit: ""};
+    const q = Math.pow(10, r / 20);
+    return {text: sciText(q, 2), title: `${+q.toPrecision(6)} (${+r.toFixed(2)} dB)`, unit: ""};
 }
 
 // The measurements of the readout as two tables, one column per input channel. The tables keep their rows as the
@@ -2849,6 +3060,30 @@ function showMeasurements(m, stale) {
     };
     const lrow = (name, list, k, dec) =>
         row(name, list, num(lvlUnit, dec, (x, c) => x[k] == null ? null : x[k] + lvlOffset(c)));
+    // On the spectrum's linear Level axis (Section 96): a level as its rms amplitude A_ref 10^(L/20), the channels of
+    // one unit in one prefix; a ratio below 0 dB in per cent, a signal-to-noise ratio as a plain ratio (Section 96.11).
+    const lin = specLinear();
+    const arow = (name, list, get, unitOf) => {
+        const base = Array.from({length: n}, (_, c) => linearOf(unitOf(c)).unit);
+        const vals = base.map((_, c) => {
+            const L = shownCol(c) && list[c] ? get(list[c], c) : null;
+            return L === null || L === undefined ? null : ampOf(L, linearOf(unitOf(c)).ref);
+        });
+        const pre = rowPrefixes(name + "|lin", base, vals);
+        return row(name, list, (x, c) => {
+            const v = vals[c] === null ? null : vals[c] / pre[c].scale;
+            // a value in full scale, which takes no prefix, below 0.001 in scientific notation
+            if (v !== null && v !== 0 && Math.abs(v) < 1e-3)
+                return {text: sciText(v, 2), title: `${+v.toPrecision(6)} ${pre[c].unit}`, unit: pre[c].unit};
+            return {v, dec: v === null || v === 0 ? 3 : sigDecimals(v), unit: pre[c].unit};
+        });
+    };
+    const srow = (name, list, k, dec) => lin ?
+        arow(name, list, (x, c) => x[k] == null ? null : x[k] + lvlOffset(c), lvlUnit) : lrow(name, list, k, dec);
+    const dbRatio = (name, list, get) => row(name, list, lin ? (x, c) => ratioCell(x ? get(x, c) : null) :
+        num("dB", 1, get));
+    const pctRatio = (name, list, unit, get) => row(name, list, lin ? (x, c) => pctCell(x ? get(x, c) : null) :
+        num(unit, 1, get));
     // Times with the SI prefix of the row's largest value (µs, ms), kept as rowPrefixes keeps a unit's prefix.
     const trow = (name, list, k) => {
         const vals = Array.from({length: n}, (_, c) => shownCol(c) && list[c] && list[c][k] != null ? list[c][k] : null);
@@ -2879,7 +3114,7 @@ function showMeasurements(m, stale) {
     // measurement reports (MAIN-6)
     const nh = (state && state.measure && state.measure.harmonics > 0 ? state.measure.harmonics : 9) + 1;
     let harmonicRows = "";
-    for (let k = 2; k <= nh; k++) harmonicRows += row(`Harmonic ${k}`, sp, num("dBc", 1, h(k)));
+    for (let k = 2; k <= nh; k++) harmonicRows += pctRatio(`Harmonic ${k}`, sp, "dBc", h(k));
     // The noise density in dB (densOffset, densUnit) and, in physical units, also as K 10^(L/20) in V/sqrt(Hz) or
     // Pa/sqrt(Hz), the plan's Table 55, with the row's prefix (nV/√Hz) and four significant figures; a channel left
     // in full scale shows FS/sqrt(Hz) there, in scientific notation as before.
@@ -2904,20 +3139,22 @@ function showMeasurements(m, stale) {
     const mt = k => x => x.multitone ? x.multitone[k] : null;
     const dm = k => x => x.dim ? x.dim[k] : null;
     showIn($("m-spec"), sp.length && cs.length ? head +
-        row("Fundamental", sp, num("Hz", 3, key("f1_hz"))) + lrow("Level", sp, "level_dbfs", 2) +
+        row("Fundamental", sp, num("Hz", 3, key("f1_hz"))) + srow("Level", sp, "level_dbfs", 2) +
         row("THD", sp, num("%", 4, key("thd_pct"))) + row("THD", sp, num("dB", 1, key("thd_db"))) +
         row("THD+N", sp, num("%", 4, key("thdn_pct"))) + row("THD+N", sp, num("dB", 1, key("thdn_db"))) +
-        row("SINAD", sp, num("dB", 1, key("sinad_db"))) + row("SNR", sp, num("dB", 1, key("snr_db"))) +
+        dbRatio("SINAD", sp, key("sinad_db")) + dbRatio("SNR", sp, key("snr_db")) +
         row("ENOB, full scale", sp, num("bits", 2, key("enob"))) +
-        lrow("Noise in band", sp, "noise_dbfs", 1) +
-        row("Noise density", sp, num(densUnit, 1, (x, c) => x.noise_density_db == null ? null :
-            x.noise_density_db + densOffset(c))) +
-        (CalUnits.system() !== "fs" ? densLinRow() : "") +
-        lrow("Noise, A-weighted", sp, "noise_a_dbfs", 1) +
-        row("SNR, A-weighted", sp, num("dB", 1, key("snr_a_db"))) +
+        srow("Noise in band", sp, "noise_dbfs", 1) +
+        (lin ? arow("Noise density", sp, (x, c) => x.noise_density_db == null ? null :
+            x.noise_density_db + densOffset(c), densUnit) :
+            row("Noise density", sp, num(densUnit, 1, (x, c) => x.noise_density_db == null ? null :
+                x.noise_density_db + densOffset(c))) +
+            (CalUnits.system() !== "fs" ? densLinRow() : "")) +
+        srow("Noise, A-weighted", sp, "noise_a_dbfs", 1) +
+        dbRatio("SNR, A-weighted", sp, key("snr_a_db")) +
         (keptGroups.has("dynamic") ?
-            row("Dynamic range, tone at -60 dBFS", sp, num("dB", 1, key("dynamic_range_db"))) +
-            row("Dynamic range, A-weighted", sp, num("dB", 1, key("dynamic_range_a_db"))) : "") +
+            dbRatio("Dynamic range, tone at -60 dBFS", sp, key("dynamic_range_db")) +
+            dbRatio("Dynamic range, A-weighted", sp, key("dynamic_range_a_db")) : "") +
         harmonicRows +
         (keptGroups.has("intermod") ? intermodRows(row, num, sp) : "") +
         (keptGroups.has("dim") ?
@@ -2950,7 +3187,7 @@ function showMeasurements(m, stale) {
             row("Multitone TD+N", sp, num("%", 4, mt("tdn_pct"))) +
             row("Multitone TD+N", sp, num("dB", 1, mt("tdn_db"))) : "") +
         (keptGroups.has("crosstalk") ?
-            row("Crosstalk", sp, num("dB", 1, x => x.crosstalk ? x.crosstalk.db : null)) : "") +
+            pctRatio("Crosstalk", sp, "dB", x => x.crosstalk ? x.crosstalk.db : null) : "") +
         (state && state.measure && state.measure.jtest ? jtestRows(row, num, sp) : "") : "");
     if (stale) return;  // checkStale writes the source line: since when there have been no data
     const band = sp.find(x => x) ? sp.find(x => x).band_hz : null;
@@ -2995,6 +3232,7 @@ function connect() {
             else if (f.kind === KIND_SPECTRUM) {
                 if (specSingleSkip > 0) { specSingleSkip--; return; }
                 if (specSingleFreeze) { specSingleFreeze = false; return; }
+                if (f.flags & FLAG_CROSS_LINEAR) splitSignedCross(f);
                 specFrame = f; showBandPower(); requestDraw("spectrum");
                 if (specSingleArmed) {
                     specSingleArmed = false;
@@ -3111,6 +3349,18 @@ spectralScale("spec-top", "ytop");
 spectralScale("spec-bottom", "ybottom");
 spectralScale("sg-top", "sg-top");
 spectralScale("sg-bottom", "sg-bottom");
+// The linear Top in the headings (Section 96): the list's steps, Auto, and while Auto holds the top it drew.
+function linScale(id, field, auto) {
+    spectralScales.push(scaleControl(id, {
+        values: () => listValues($(field)),
+        get: () => $(field).value === "auto" ? "auto" : Number($(field).value),
+        set: v => setField($(field), v === "auto" ? "auto" : String(v)),
+        text: v => String(v),
+        auto,
+    }));
+}
+linScale("spec-ylin", "ytop-lin", () => specAutoTop);
+linScale("sg-ylin", "sg-top-lin", () => sg.autoTop);
 $("nfft-pick").addEventListener("click", () => FftDialog.open(FFT_TARGETS.spectrum, $("nfft-pick")));
 $("window-pick").addEventListener("click", () => FftDialog.open(FFT_TARGETS.spectrum, $("window-pick")));
 $("sg-nfft-pick").addEventListener("click", () => FftDialog.open(FFT_TARGETS.spectrogram, $("sg-nfft-pick")));
@@ -3162,12 +3412,31 @@ $("rta-bands").addEventListener("change", () => { updateSpecInfo(); requestDraw(
 // follow at once (unitsChanged), and the Save CSV link asks the gateway for the same units.
 let specCsvHref = null;  // the link's path as last set (the element's href reads back as a full address)
 function specCsvLink() {
-    const dens = densityView(), a = $("spec-csv");
-    const href = "/api/trace/spectrum.csv" + (dens ? "?units=density" : "");
+    const dens = densityView(), lin = specLinear(), a = $("spec-csv");
+    const query = [dens ? "units=density" : "", lin ? "axis=linear" : ""].filter(Boolean).join("&");
+    const href = "/api/trace/spectrum.csv" + (query ? "?" + query : "");
     if (specCsvHref !== href) a.href = specCsvHref = href;
-    a.title = `The spectrum shown, in ${dens ? "dBFS/√Hz" : "dBFS"}, with the settings`;
+    a.title = `The spectrum shown, in ${lin ? (dens ? "FS rms/√Hz" : "FS rms") : dens ? "dBFS/√Hz" : "dBFS"}, with the settings`;
 }
 $("spec-units").addEventListener("change", () => { specCsvLink(); unitsChanged(); });
+// The Level axes (Section 96): the fields of each, the views and readouts again, and the linear Top lists and controls.
+function laxisFields() {
+    showFields("laxis", specLinear() ? "lin" : "db");
+    showFields("sglaxis", sgLinear() ? "lin" : "db");
+}
+$("spec-laxis").addEventListener("change", () => {
+    laxisFields(); specAutoTop = null; specZoom.reset("y"); specCsvLink(); unitsChanged();
+});
+$("sg-laxis").addEventListener("change", () => {
+    laxisFields(); sg.autoTop = null; sg.key = ""; rowZoom.reset("y"); binZoom.reset("y"); unitLabels(); requestDraw();
+});
+for (const id of ["ytop-lin", "sg-top-lin"]) $(id).addEventListener("change", () => {
+    try { localStorage.setItem("scm-ui:/:" + id, $(id).value); } catch (_) { /* not kept */ }
+    if (id === "ytop-lin") { specAutoTop = null; specZoom.reset("y"); } else { sg.autoTop = null; sg.key = ""; }
+    refreshSpectralScales();
+    requestDraw();
+});
+laxisFields();
 $("spec-triggered").addEventListener("change", () => { vectorOptions(); updateSpecInfo(); sendSpectrum(); });
 $("savg").addEventListener("change", () => { savgFields(); sendScopeAverage(); });
 $("savg-count").addEventListener("change", () => sendScopeAverage());
@@ -3628,8 +3897,9 @@ function specCursor() {
     placeReadout(P, out);
     crosshair(P);
     const fr = ax.at((hover.x - P.m.l) / P.pw), db = top - (hover.y - P.m.t) / P.ph * (top - bottom);
-    const axisUnit = commonUnit(rows);
-    const parts = [cursorHz(fr, specFrame?.dx), fnum(db, 3, 1, true) + (axisUnit ? " " + axisUnit : "")];
+    const axisUnit = commonUnit(rows), lin = specMap.lin;
+    const parts = [cursorHz(fr, specFrame?.dx), lin ? (axisUnit ? linCell(db, axisUnit) : fnum(db, 3, 3, true)) :
+        fnum(db, 3, 1, true) + (axisUnit ? " " + axisUnit : "")];
     const f = specFrame;
     if (f) {
         const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;
@@ -3640,6 +3910,13 @@ function specCursor() {
             const cross = ch === crossRow, co = cross ? crossOffset() : null;
             const o = (cross ? (co ?? 0) : lvlOffset(ch)) + specShift(f);
             const u = perHz(cross ? (co === null ? "dBFS" : CalUnits.SYSTEMS[CalUnits.system()].level) : lvlUnit(ch));
+            if (lin) {  // the rms amplitude, the signed cross row with its sign (Section 96)
+                const L = linearOf(u), k = L.ref * Math.pow(10, o / 20);
+                const a = cross && f.crossLin ? Math.sign(f.crossLin[i]) * k * Math.sqrt(Math.abs(f.crossLin[i])) :
+                    ampOf(f.data[ch * f.points + i] + o, L.ref);
+                parts.push(`${cross ? "Cross" : "Ch " + (ch + 1)} ${linCell(a, L.unit)}`);
+                continue;
+            }
             parts.push(`${cross ? "Cross" : "Ch " + (ch + 1)} ${fnum(f.data[ch * f.points + i] + o, 3, 1, true)} ${u}`);
         }
     }
@@ -3660,8 +3937,9 @@ function sgCursor() {
     if (sg.count > 0 && k >= 0 && k < sg.count) {
         const slot = (sg.head - 1 - k + sg.cap) % sg.cap;
         const bin = Math.max(0, Math.min(sg.bins - 1, Math.round(fr / sg.dx)));
-        const s = sgScale();  // the channel's level in the units chosen
-        parts.push(fnum(sg.rows[slot * sg.bins + bin] + s.off, 3, 1, true) + " " + s.unit);
+        const s = sgScale();  // the channel's level in the units chosen, or its rms amplitude (Section 96)
+        const v = sg.rows[slot * sg.bins + bin] + s.off;
+        parts.push(s.lin ? linCell(ampOf(v, s.ref), s.linUnit) : fnum(v, 3, 1, true) + " " + s.unit);
     }
     writeReadout(P, out, parts, "spectrogram");
 }
@@ -3972,7 +4250,16 @@ function drawSlices() {
     const k = pt && sg.count > 0 ? Math.floor(pt.age / sg.rowInterval) : -1;
     const haveRow = k >= 0 && k < sg.count;
     const bin = pt && sg.bins > 0 ? Math.max(0, Math.min(sg.bins - 1, Math.round(pt.fr / sg.dx))) : -1;
+    // on the linear scale (Section 96) the slices show the rms amplitude from zero to Top's: lv converts a level
+    const lv = s.lin ? db => ampOf(db, s.ref) : db => db;
+    const [yLo, yHi] = s.lin ? [0, s.aTop] : [s.bottom, s.top];
+    const sp = s.lin ? linPrefix(s.aTop, s.linUnit) : {scale: 1, unit: s.unit};
     const yGrid = (P, Y) => {
+        if (s.lin) {
+            const t = linearTicks(0, s.aTop, 4);
+            for (const v of t.values) P.gridY(Y(v), fmt(v / sp.scale, t.step / sp.scale));
+            return;
+        }
         const dy = (s.top - s.bottom) > 100 ? 40 : 20;
         for (let db = s.top; db >= s.bottom; db -= dy) P.gridY(Y(db), fmt(db, dy));
     };
@@ -3981,11 +4268,12 @@ function drawSlices() {
     // the level grid of a zoomed y axis, a 1-2-5 step over the view (Section 9.8)
     const zoomedLevels = (P, Y, lo, hi) => {
         const t = linearTicks(lo, hi, 5);
-        for (const v of t.values) P.gridY(Y(v), fmt(v, t.step));
+        for (const v of t.values) P.gridY(Y(v), fmt(v / sp.scale, t.step / sp.scale));
     };
     // another level unit drops both slices' y views, another kind of frequency axis the row slice's x view
-    if (sliceUnit !== null && sliceUnit !== s.unit) { rowZoom.reset("y"); binZoom.reset("y"); }
-    sliceUnit = s.unit;
+    const sKey = s.lin ? "linear " + s.linUnit : s.unit;
+    if (sliceUnit !== null && sliceUnit !== sKey) { rowZoom.reset("y"); binZoom.reset("y"); }
+    sliceUnit = sKey;
     if (rowLog !== null && rowLog !== ax.log) rowZoom.reset("x");
     rowLog = ax.log;
     {  // the row: level against frequency
@@ -3993,7 +4281,7 @@ function drawSlices() {
         if (P.visible) {
             P.begin();
             // the view (Section 9.8): the spectrogram's frequency axis and level range unless zoomed
-            const view = rowZoom.view({x: [ax.fmin, ax.fmax], xlog: ax.log, y: [s.bottom, s.top]});
+            const view = rowZoom.view({x: [ax.fmin, ax.fmax], xlog: ax.log, y: [yLo, yHi]});
             const [lo, hi] = view.y, vax = view.xZoomed ? {...ax, fmin: view.x[0], fmax: view.x[1]} : ax;
             const Y = db => (hi - db) / (hi - lo) * P.ph;
             const X = view.xZoomed ? fr => axisFraction(view.x, ax.log, fr) * P.pw : fr => ax.frac(fr) * P.pw;
@@ -4004,13 +4292,13 @@ function drawSlices() {
                 const slot = (sg.head - 1 - k + sg.cap) % sg.cap;
                 c.strokeStyle = colour;
                 c.lineWidth = 1;
-                spectrumPath(P, vax, X, db => Y(db + s.off), {x0: 0, dx: sg.dx, points: sg.bins},
+                spectrumPath(P, vax, X, db => Y(lv(db + s.off)), {x0: 0, dx: sg.dx, points: sg.bins},
                              sg.rows.subarray(slot * sg.bins, (slot + 1) * sg.bins), true);
                 c.stroke();
             }
             P.unclip();
             if (!haveRow) P.message(hint);
-            P.frame(ax.unit, s.unit);
+            P.frame(ax.unit, sp.unit);
         }
     }
     {  // the bin: level against time, the newest row at the right
@@ -4021,7 +4309,7 @@ function drawSlices() {
             // reset times the row interval), ending at the newest row; while x is zoomed the view stays and the plot
             // stops following. The labels are the ages from the newest row.
             const newest = Math.max(0, sg.total - 1) * sg.rowInterval;
-            const view = binZoom.view({x: [newest - span, newest], y: [s.bottom, s.top]});
+            const view = binZoom.view({x: [newest - span, newest], y: [yLo, yHi]});
             const [x0, x1] = view.x, [lo, hi] = view.y, w = x1 - x0;
             const tAx = Engineering.time(w), tst = niceStep(w, 4);
             const Y = db => (hi - db) / (hi - lo) * P.ph, X = t => (t - x0) / w * P.pw;
@@ -4034,12 +4322,12 @@ function drawSlices() {
                 c.strokeStyle = colour;
                 c.lineWidth = 1;
                 valuePath(P, sg.count, j => X((sg.total - sg.count + j) * sg.rowInterval),
-                          j => sg.rows[((first + j) % sg.cap) * sg.bins + bin] + s.off, Y);
+                          j => lv(sg.rows[((first + j) % sg.cap) * sg.bins + bin] + s.off), Y);
                 c.stroke();
             }
             P.unclip();
             if (!(bin >= 0 && sg.count > 0)) P.message(hint);
-            P.frame(tAx.unit, s.unit);
+            P.frame(tAx.unit, sp.unit);
         }
     }
     const info = pt && sg.count > 0 ?

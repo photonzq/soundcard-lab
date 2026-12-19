@@ -151,12 +151,12 @@ function scale() {
 }
 
 // The amplitude that a level in the units shown stands for, for the linear Level axis: A = A_ref 10^(L/20), with the
-// unit's reference as units.js (CalUnits) defines the levels: 1 FS for dBFS (0 dBFS is a full-scale sine, of peak
-// 1 FS), 1 V for dBV and sqrt(0.6) V = 0.7746 V for dBu (both rms), 20 µPa for dB SPL (rms); a density keeps its
-// "/√Hz" (app.js, perHz).
-const LINEAR = {"dBFS": ["FS", 1], "dBV": ["V", 1], "dBu": ["V", Math.sqrt(0.6)], "dB SPL": ["Pa", 20e-6]};
+// unit's reference, an rms value as on the main page (app.js, linearOf; framework_plan.md, Section 96): 1/sqrt 2 FS
+// for dBFS (0 dBFS is a full-scale sine, of rms 1/sqrt 2 FS), 1 V for dBV and sqrt(0.6) V = 0.7746 V for dBu, 20 µPa
+// for dB SPL; a density keeps its "/√Hz" (app.js, perHz), a level per bin reads "rms".
+const LINEAR = {"dBFS": ["FS", Math.SQRT1_2], "dBV": ["V", 1], "dBu": ["V", Math.sqrt(0.6)], "dB SPL": ["Pa", 20e-6]};
 function linearOf(unit) {
-    const i = unit.indexOf("/"), base = i < 0 ? unit : unit.slice(0, i), rest = i < 0 ? "" : unit.slice(i);
+    const i = unit.indexOf("/"), base = i < 0 ? unit : unit.slice(0, i), rest = i < 0 ? " rms" : unit.slice(i);
     const e = LINEAR[base] || LINEAR.dBFS;
     return {unit: e[0] + rest, ref: e[1]};
 }
@@ -637,6 +637,9 @@ function takeContext(m) {
     const next = {};
     for (const k of CONTEXT_KEYS) next[k] = m[k];
     if (!(next.rate > 0)) return;
+    // the window opens with the main page's spectrogram Level axis (framework_plan.md, Section 96.11, G2); changed
+    // here it stays the window's until the window opens again
+    if (!context && (m.laxis === "lin" || m.laxis === "db") && $("wf-laxis").value !== m.laxis) setField($("wf-laxis"), m.laxis);
     const changed = !context || CONTEXT_KEYS.some(k => context[k] !== next[k]);
     if (context && (next.unit !== context.unit || next.shift !== context.shift)) linFrom = 0;  // another linear unit
     context = next;

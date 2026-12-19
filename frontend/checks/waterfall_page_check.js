@@ -357,19 +357,21 @@ tx = drawTexts();
 check("  Bottom not used: its list and the heading's buttons off, its box a dash (1 = yes)",
       yes(elements["wf-bottom"].disabled === true && elements["wf-bottom-dn"].disabled === true &&
           elements["wf-bottom-up"].disabled === true && elements["wf-bottom-val"].textContent === "–"), 1, 0);
-check(`  0 dBFS at Top: amplitudes 0 to 1 FS in steps of 0.2 (1 = FS, 0.2, 1.0)`,
-      yes(tx.includes("FS") && tx.includes("0.2") && tx.includes("1.0") && !tx.includes("-40")), 1, 0);
+check(`  0 dBFS at Top: rms amplitudes 0 to 0.7071 FS (1 = FS rms, 0.2, 0.6, no 1.0)`,
+      yes(tx.includes("FS rms") && tx.includes("0.2") && tx.includes("0.6") && !tx.includes("1.0") && !tx.includes("-40")),
+      1, 0);
 const units = run("['dBFS', 'dBV', 'dBu', 'dB SPL', 'dBV/√Hz'].map(u => linearOf(u))");
-check("  the linear units and references: FS 1, V 1, V sqrt(0.6), Pa 20e-6, V/√Hz 1 (1 = yes)",
-      yes(JSON.stringify(units) === JSON.stringify([{unit: "FS", ref: 1}, {unit: "V", ref: 1},
-          {unit: "V", ref: Math.sqrt(0.6)}, {unit: "Pa", ref: 20e-6}, {unit: "V/√Hz", ref: 1}])), 1, 0);
+check("  the linear units and references, rms (plan Section 96): FS rms 1/sqrt 2, V rms 1, V rms sqrt(0.6), Pa rms " +
+      "20e-6, V/√Hz 1 (1 = yes)",
+      yes(JSON.stringify(units) === JSON.stringify([{unit: "FS rms", ref: Math.SQRT1_2}, {unit: "V rms", ref: 1},
+          {unit: "V rms", ref: Math.sqrt(0.6)}, {unit: "Pa rms", ref: 20e-6}, {unit: "V/√Hz", ref: 1}])), 1, 0);
 deliver(Object.assign({type: "scm-wf-context"}, CONTEXT, {unit: "dBu"}));
 tx = drawTexts();
-check("  0 dBu at Top: 774.6 mV, the scale in mV by 200 (1 = mV, 200, 600)",
-      yes(tx.includes("mV") && tx.includes("200") && tx.includes("600") && !tx.includes("800")), 1, 0);
+check("  0 dBu at Top: 774.6 mV rms, the scale in mV by 200 (1 = mV rms, 200, 600)",
+      yes(tx.includes("mV rms") && tx.includes("200") && tx.includes("600") && !tx.includes("800")), 1, 0);
 deliver(Object.assign({type: "scm-wf-context"}, CONTEXT, {unit: "dBV", shift: 20}));
 tx = drawTexts();
-check("  20 dBV at Top: 10 V, the scale in V by 2 (1 = V, 2, 10)", yes(tx.includes("V") && tx.includes("2") &&
+check("  20 dBV at Top: 10 V rms, the scale in V by 2 (1 = V rms, 2, 10)", yes(tx.includes("V rms") && tx.includes("2") &&
       tx.includes("10")), 1, 0);
 deliver(Object.assign({type: "scm-wf-context"}, CONTEXT));
 setSel("wf-laxis", "db");
@@ -455,17 +457,19 @@ check("Y from -100 dBFS, one of Bottom's steps: Bottom -100, no typed option (1 
 setSel("wf-laxis", "lin");
 elements["wf-y-auto"].click(); flush();
 typeIn("wf-ylo", 0.2);
-check("linear Y from 0.2 FS: 0 dBFS (1 FS) at the full height (Eq. 301)", hAt(0), 1, 1e-6);
-check("  -6.02 dBFS (0.5 FS) at (0.5 - 0.2) / (1 - 0.2) = 0.375", hAt(-20 * Math.log10(2)), 0.375, 1e-6);
-check("  -20 dBFS (0.1 FS), below from, at the baseline", hAt(-20), 0, 0);
+check("linear Y from 0.2 FS: 0 dBFS (0.7071 FS rms) at the full height (Eq. 301)", hAt(0), 1, 1e-6);
+check("  20 log10(0.5 sqrt 2) = -3.01 dBFS (0.5 FS rms) at (0.5 - 0.2) / (0.7071 - 0.2) = 0.5917",
+      hAt(20 * Math.log10(0.5 * Math.SQRT2)), (0.5 - 0.2) / (Math.SQRT1_2 - 0.2), 1e-6);
+check("  -20 dBFS (0.0707 FS rms), below from, at the baseline", hAt(-20), 0, 0);
 typeIn("wf-yhi", 0.5);
-check("linear Y to 0.5 FS: Top set to 20 log10(0.5) = -6.02 dBFS, a typed value (dB)", run("scale().top"), -6.02, 0);
+check("linear Y to 0.5 FS rms: Top set to 20 log10(0.5 sqrt 2) = -3.01 dBFS, a typed value (dB)", run("scale().top"),
+      -3.01, 0);
 tx = drawTexts();
 check("  the scale labelled from 0.2 to 0.5 FS in steps of 0.05 (1 = 0.20, 0.25, 0.50)",
       yes(tx.includes("0.20") && tx.includes("0.25") && tx.includes("0.50") && !tx.includes("0.10")), 1, 0);
 check("  the fields: from 0.2, to 0.5 FS within 0.001 (1 = yes)",
       yes(elements["wf-ylo"].value === "0.2" && Math.abs(parseFloat(elements["wf-yhi"].value) - 0.5) < 1e-3 &&
-          elements["wf-y-label"].textContent === "Y (FS)"), 1, 0);
+          elements["wf-y-label"].textContent === "Y (FS rms)"), 1, 0);
 elements["wf-y-auto"].click(); flush();
 check("Y Auto: from zero, Top 0 and Bottom -140 dBFS again, the typed value gone (1 = yes)",
       yes(run("linFrom") === 0 && elements["wf-top"].value === "0" && elements["wf-bottom"].value === "-140" &&

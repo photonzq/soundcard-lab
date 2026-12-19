@@ -49,15 +49,21 @@
                     <span id="spec-fft-val" class="fw" style="width: 6ch"></span>
                     <button type="button" id="spec-fft-up" title="Increase spectrum FFT length in points" aria-label="Increase spectrum FFT length in points">+</button>
                 </span>
-                <span class="scale small"><span>Top</span>
+                <span class="scale small" data-laxis="db"><span>Top</span>
                     <button type="button" id="spec-top-dn" title="Decrease spectrum upper level limit" aria-label="Decrease spectrum upper level limit">&minus;</button>
                     <span id="spec-top-val" class="fw" style="width: 4ch"></span>
                     <button type="button" id="spec-top-up" title="Increase spectrum upper level limit" aria-label="Increase spectrum upper level limit">+</button>
                 </span>
-                <span class="scale small"><span>Bottom</span>
+                <span class="scale small" data-laxis="db"><span>Bottom</span>
                     <button type="button" id="spec-bottom-dn" title="Decrease spectrum lower level limit" aria-label="Decrease spectrum lower level limit">&minus;</button>
                     <span id="spec-bottom-val" class="fw" style="width: 4ch"></span>
                     <button type="button" id="spec-bottom-up" title="Increase spectrum lower level limit" aria-label="Increase spectrum lower level limit">+</button>
+                </span>
+                <span class="scale small" data-laxis="lin" hidden><span>Top</span>
+                    <button type="button" id="spec-ylin-dn" title="Smaller top of the linear scale: the next of 1, 2, 5 times a power of ten" aria-label="Smaller top of the linear scale">&minus;</button>
+                    <span id="spec-ylin-val" class="fw" style="width: 7ch"></span>
+                    <button type="button" id="spec-ylin-up" title="Larger top of the linear scale: the next of 1, 2, 5 times a power of ten" aria-label="Larger top of the linear scale">+</button>
+                    <button type="button" id="spec-ylin-auto" title="The top follows the largest value shown (Auto)">Auto</button>
                 </span>
             </span><span class="caption" data-panel="spectrum"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
             <canvas id="spectrum"></canvas>
@@ -75,15 +81,21 @@
                     <span id="sg-fft-val" class="fw" style="width: 6ch"></span>
                     <button type="button" id="sg-fft-up" title="Increase spectrogram FFT length in points" aria-label="Increase spectrogram FFT length in points">+</button>
                 </span>
-                <span class="scale small"><span>Top</span>
+                <span class="scale small" data-sglaxis="db"><span>Top</span>
                     <button type="button" id="sg-top-dn" title="Decrease spectrogram upper level limit" aria-label="Decrease spectrogram upper level limit">&minus;</button>
                     <span id="sg-top-val" class="fw" style="width: 4ch"></span>
                     <button type="button" id="sg-top-up" title="Increase spectrogram upper level limit" aria-label="Increase spectrogram upper level limit">+</button>
                 </span>
-                <span class="scale small"><span>Bottom</span>
+                <span class="scale small" data-sglaxis="db"><span>Bottom</span>
                     <button type="button" id="sg-bottom-dn" title="Decrease spectrogram lower level limit" aria-label="Decrease spectrogram lower level limit">&minus;</button>
                     <span id="sg-bottom-val" class="fw" style="width: 4ch"></span>
                     <button type="button" id="sg-bottom-up" title="Increase spectrogram lower level limit" aria-label="Increase spectrogram lower level limit">+</button>
+                </span>
+                <span class="scale small" data-sglaxis="lin" hidden><span>Top</span>
+                    <button type="button" id="sg-ylin-dn" title="Smaller top of the linear colour scale: the next of 1, 2, 5 times a power of ten" aria-label="Smaller top of the linear colour scale">&minus;</button>
+                    <span id="sg-ylin-val" class="fw" style="width: 7ch"></span>
+                    <button type="button" id="sg-ylin-up" title="Larger top of the linear colour scale: the next of 1, 2, 5 times a power of ten" aria-label="Larger top of the linear colour scale">+</button>
+                    <button type="button" id="sg-ylin-auto" title="The top follows the largest value of the rows kept (Auto)">Auto</button>
                 </span>
             </span><span class="caption" data-panel="spectrogram"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
             <canvas id="spectrogram"></canvas>
@@ -365,14 +377,14 @@
                     <option value="0.9375">93.75 %</option>
                     <option value="0.96875">96.875 %</option>
                 </select>
-                <label for="ytop">Top of the scale</label>
-                <select id="ytop" data-persist>
+                <label for="ytop" data-laxis="db">Top of the scale</label>
+                <select id="ytop" data-laxis="db" data-persist>
                     <option value="0" selected>0 dBFS</option>
                     <option value="-20">-20 dBFS</option>
                     <option value="-40">-40 dBFS</option>
                 </select>
-                <label for="ybottom">Bottom of the scale</label>
-                <select id="ybottom" data-persist>
+                <label for="ybottom" data-laxis="db">Bottom of the scale</label>
+                <select id="ybottom" data-laxis="db" data-persist>
                     <option value="-200">-200 dBFS</option>
                     <option value="-180">-180 dBFS</option>
                     <option value="-160" selected>-160 dBFS</option>
@@ -382,10 +394,19 @@
                     <option value="-80">-80 dBFS</option>
                     <option value="-60">-60 dBFS</option>
                 </select>
+                <label for="ytop-lin" data-laxis="lin" hidden>Top of the scale</label>
+                <select id="ytop-lin" data-laxis="lin" hidden>
+                    <option value="auto" selected>Auto</option>
+                </select>
                 <label for="spec-units">Units<button type="button" class="info" id="spec-units-help-i" data-info="spec-units-help" aria-label="Information">&#xE946;</button><span id="spec-units-help" class="info-pop info-math" popover="manual">With dBFS per bin each bin shows its power, a full-scale sine reading 0 dBFS: a tone reads its own level, and the noise floor moves with the FFT length and the Window. With dBFS/√Hz each bin shows the power spectral density, a full-scale sine's power in 1 Hz being 0 dB. Each value is the bin's power less <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>10</mn><msub><mi>log</mi><mrow><mn>10</mn></mrow></msub><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>B</mi><mspace width="0.167em" /><msub><mi>f</mi><mi>s</mi></msub><mo>&#x0002F;</mo><mi>N</mi><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math>, the window's noise bandwidth in Hz, with <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>B</mi><mo>&#x0003D;</mo><mi>N</mi><msub><mo>&#x02211;</mo><mi>n</mi></msub><mi>w</mi><mo stretchy="false">[</mo><mi>n</mi><msup><mo stretchy="false">]</mo><mn>2</mn></msup><mo>&#x0002F;</mo><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><msub><mo>&#x02211;</mo><mi>n</mi></msub><mi>w</mi><mo stretchy="false">[</mo><mi>n</mi><mo stretchy="false">]</mo><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mn>2</mn></msup></mrow></math> the Window's equivalent noise bandwidth (ENBW) in bins (4.54 for Flat top, HFT144D, 1.50 for Hann), <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>f</mi><mi>s</mi></msub></mrow></math> the input's sample rate and <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>N</mi></mrow></math> the FFT length. Broadband noise then reads the same whatever the FFT length and Window, and a tone reads lower by that amount. The cross-spectrum, the octave bands (each band's power per hertz of its width), the spectrogram (with its own FFT length and Window), the cursors, the peaks and Save CSV follow; the measurements and the band power stay as they are. With physical Units chosen in the Display panel the unit is dBV/√Hz, dBu/√Hz or dB SPL/√Hz.</span></label>
                 <select id="spec-units" data-persist>
                     <option value="power" selected>dBFS per bin</option>
                     <option value="density">dBFS/√Hz</option>
+                </select>
+                <label for="spec-laxis">Level axis<button type="button" class="info" id="spec-laxis-help-i" data-info="spec-laxis-help" aria-label="Information">&#xE946;</button><span id="spec-laxis-help" class="info-pop" popover="manual">Linear draws each level <i>L</i> as its rms amplitude <i>A</i> = <i>A</i><sub>ref</sub>&#x2009;10<sup><i>L</i>/20</sup>: <i>A</i><sub>ref</sub> is 1/&#x221A;2 FS for dBFS (a full-scale sine reads 0.7071 FS rms), 1 V for dBV, 0.7746 V for dBu and 20 &#xB5;Pa for dB SPL, per &#x221A;Hz in the density view. A level 6 dB under Top stands at half the height, and levels more than about 50 dB under Top lie on the baseline. Top of the scale then lists steps of 1, 2 and 5 and Auto, which follows the largest value shown; the baseline is zero, or minus Top while the signed real part of the cross-spectrum is drawn. The cursor readouts, the largest tones, the measurements' levels and Save CSV follow; ratios below 0 dB (harmonics, J-test lines, crosstalk) read in per cent, 100&#x2009;&#xB7;&#x2009;10<sup><i>R</i>/20</sup>, and SINAD, SNR and dynamic range as plain ratios 10<sup><i>R</i>/20</sup>.</span></label>
+                <select id="spec-laxis" data-persist>
+                    <option value="db" selected>dB</option>
+                    <option value="lin">Linear</option>
                 </select>
                 <label for="rta-on">Octave bands (RTA)<button type="button" class="info" id="rta-help-i" data-info="rta-help" aria-label="Information">&#xE946;</button><span id="rta-help" class="info-pop info-math" popover="manual">Resolution sets <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>b</mi></mrow></math>, the bands per octave: 1/1, 1/3, 1/6, 1/12 or 1/24 octave set <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>b</mi></mrow></math> to 1, 3, 6, 12 or 24. The bands are those of IEC 61260-1, base 10: with <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>G</mi><mo>&#x0003D;</mo><msup><mn>10</mn><mrow><mn>0.3</mn></mrow></msup></mrow></math> and the band number <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>m</mi></mrow></math>, an integer, the centres are <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>f</mi><mi>c</mi></msub><mo>&#x0003D;</mo><mn>1000</mn><mspace width="0.167em" /><msup><mi>G</mi><mrow><mo stretchy="false">&#x00028;</mo><mi>m</mi><mo>&#x0002B;</mo><mi>s</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0002F;</mo><mi>b</mi></mrow></msup></mrow></math> Hz (<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>s</mi><mo>&#x0003D;</mo><mn>0</mn></mrow></math> for odd <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>b</mi></mrow></math>, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>1</mn><mo>&#x0002F;</mo><mn>2</mn></mrow></math> for even <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>b</mi></mrow></math>) and the edges <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>f</mi><mi>c</mi></msub><mspace width="0.167em" /><msup><mi>G</mi><mrow><mi>&#x000B1;</mi><mn>1</mn><mo>&#x0002F;</mo><mo stretchy="false">&#x00028;</mo><mn>2</mn><mi>b</mi><mo stretchy="false">&#x00029;</mo></mrow></msup></mrow></math>. They run from the band holding the plot's lowest frequency (20 Hz where that is 0 Hz, and never below one bin) to the one holding <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>f</mi><mi>s</mi></msub><mo>&#x0002F;</mo><mn>2</mn></mrow></math>. Each band sums the bins of the averaged spectrum it covers, bin <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>k</mi></mrow></math> spanning <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>k</mi><mi>&#x000B1;</mi><mn>1</mn><mo>&#x0002F;</mo><mn>2</mn><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mi>&#x00394;</mi><mi>f</mi></mrow></math> and counting with the share <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>o</mi><mi>k</mi></msub></mrow></math> of its width inside the band (the bin at 0 Hz is left out): <math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>P</mi><mrow><mi mathvariant="normal">b</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi></mrow></msub><mo>&#x0003D;</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mi>B</mi></mrow></mfrac><munder><mo>&#x02211;</mo><mi>k</mi></munder><msub><mi>o</mi><mi>k</mi></msub><mspace width="0.167em" /><mn>2</mn><msub><mi>P</mi><mi>k</mi></msub><mo>&#x0002C;</mo><mspace width="2em" /><mi>L</mi><mo>&#x0003D;</mo><mn>10</mn><msub><mi>log</mi><mrow><mn>10</mn></mrow></msub><msub><mi>P</mi><mrow><mi mathvariant="normal">b</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi></mrow></msub><mtext>&#x000A0;</mtext><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">B</mi><mi mathvariant="normal">F</mi><mi mathvariant="normal">S</mi></mrow><mo>&#x0002C;</mo></mrow></math> with <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>P</mi><mi>k</mi></msub></mrow></math> the power of bin <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>k</mi></mrow></math> in FS² (its plotted level is <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>L</mi><mi>k</mi></msub><mo>&#x0003D;</mo><mn>10</mn><msub><mi>log</mi><mrow><mn>10</mn></mrow></msub><mn>2</mn><msub><mi>P</mi><mi>k</mi></msub></mrow></math> dBFS), <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>B</mi><mo>&#x0003D;</mo><mi>N</mi><msub><mo>&#x02211;</mo><mi>n</mi></msub><mi>w</mi><mo stretchy="false">[</mo><mi>n</mi><msup><mo stretchy="false">]</mo><mn>2</mn></msup><mo>&#x0002F;</mo><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><msub><mo>&#x02211;</mo><mi>n</mi></msub><mi>w</mi><mo stretchy="false">[</mo><mi>n</mi><mo stretchy="false">]</mo><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mn>2</mn></msup></mrow></math> the Window's noise bandwidth in bins, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x00394;</mi><mi>f</mi><mo>&#x0003D;</mo><msub><mi>f</mi><mi>s</mi></msub><mo>&#x0002F;</mo><mi>N</mi></mrow></math>, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>N</mi></mrow></math> the FFT length and <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>f</mi><mi>s</mi></msub></mrow></math> the input's sample rate. A full-scale sine reads 0 dBFS in its band; white noise rises by 3 dB per octave, and pink noise is flat. The bars stand in for the channels' traces, and the cross row is left out. With Units dBFS/√Hz each band shows <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>L</mi><mo>&#x02212;</mo><mn>10</mn><msub><mi>log</mi><mrow><mn>10</mn></mrow></msub><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><msub><mi>f</mi><mrow><mi mathvariant="normal">h</mi><mi mathvariant="normal">i</mi></mrow></msub><mo>&#x02212;</mo><msub><mi>f</mi><mrow><mi mathvariant="normal">l</mi><mi mathvariant="normal">o</mi></mrow></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math>, its power per hertz of its width from <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>f</mi><mrow><mi mathvariant="normal">l</mi><mi mathvariant="normal">o</mi></mrow></msub></mrow></math> to <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>f</mi><mrow><mi mathvariant="normal">h</mi><mi mathvariant="normal">i</mi></mrow></msub></mrow></math>; with physical units each channel takes its offset.</span></label>
                 <input id="rta-on" type="checkbox" data-persist>
@@ -438,6 +459,7 @@
                     <select id="cross">
                         <option value="off" selected>Off</option>
                         <option value="real" title="The real part of the averaged cross-spectrum, which the noise the two channels do not share does not bias; it assumes the common signal arrives in phase on both">Real part (preferred)</option>
+                        <option value="real_signed" title="The real part of the averaged cross-spectrum with its sign, as the real part but keeping the negative values, which show on the linear Level axis below zero; in dB its negative values leave gaps, as Real part's">Real part, signed</option>
                         <option value="magnitude" title="The magnitude of the averaged cross-spectrum, never negative, but with the residue of the uncorrelated noise as a bias">Magnitude</option>
                         <option value="correlation" title="The correlation coefficient of the two channels against lag, from the averaged cross-spectrum; its peak gives the delay of the second channel against the first">Correlation (delay)</option>
                         <option value="correlation_phat" title="The correlation from the cross-spectrum's phase alone, every frequency weighted alike: a sharp peak for a broadband signal of any colour">Correlation, phase transform</option>
@@ -547,15 +569,15 @@
                     <option value="plasma">plasma</option>
                     <option value="turbo">turbo</option>
                 </select>
-                <label for="sg-top">Top of the colour scale</label>
-                <select id="sg-top" data-persist>
+                <label for="sg-top" data-sglaxis="db">Top of the colour scale</label>
+                <select id="sg-top" data-sglaxis="db" data-persist>
                     <option value="0" selected>0 dBFS</option>
                     <option value="-20">-20 dBFS</option>
                     <option value="-40">-40 dBFS</option>
                     <option value="-60">-60 dBFS</option>
                 </select>
-                <label for="sg-bottom">Bottom of the colour scale</label>
-                <select id="sg-bottom" data-persist>
+                <label for="sg-bottom" data-sglaxis="db">Bottom of the colour scale</label>
+                <select id="sg-bottom" data-sglaxis="db" data-persist>
                     <option value="-200">-200 dBFS</option>
                     <option value="-180">-180 dBFS</option>
                     <option value="-160">-160 dBFS</option>
@@ -563,6 +585,15 @@
                     <option value="-120">-120 dBFS</option>
                     <option value="-100">-100 dBFS</option>
                     <option value="-80">-80 dBFS</option>
+                </select>
+                <label for="sg-top-lin" data-sglaxis="lin" hidden>Top of the colour scale</label>
+                <select id="sg-top-lin" data-sglaxis="lin" hidden>
+                    <option value="auto" selected>Auto</option>
+                </select>
+                <label for="sg-laxis">Level axis<button type="button" class="info" id="sg-laxis-help-i" data-info="sg-laxis-help" aria-label="Information">&#xE946;</button><span id="sg-laxis-help" class="info-pop" popover="manual">Linear colours each level by its rms amplitude, as the spectrum's Level axis: the colour index is 255&#x2009;<i>A</i>/<i>A</i><sub>top</sub>, so that levels more than 54 dB under Top take the bottom colour. Top of the colour scale then lists steps of 1, 2 and 5 and Auto, which follows the largest value of the rows kept. The slices under the spectrogram follow, and the 3D window takes this axis when it opens.</span></label>
+                <select id="sg-laxis" data-persist>
+                    <option value="db" selected>dB</option>
+                    <option value="lin">Linear</option>
                 </select>
                 <label for="sg-slices">Slices at the cursor<button type="button" class="info" id="sg-slices-help-i" data-info="sg-slices-help" aria-label="Information">&#xE946;</button><span id="sg-slices-help" class="info-pop" popover="manual">Two plots show under the spectrogram. The left one is the row under the pointer, its level against frequency on the spectrogram's frequency axis; the right one is the bin under the pointer, its level against time over the History, the newest row at the right and the time in seconds before it. Both span Bottom of the colour scale to Top of the colour scale, in the spectrogram's units. A click on the spectrogram holds the point, marked with a cross, so that the slices stay while the pointer moves; another click lets them follow the pointer again. A held point keeps its place on the plot, so with the rows moving on it shows the row that many seconds old; Hold plots stops them.</span></label>
                 <input id="sg-slices" type="checkbox" data-persist>
