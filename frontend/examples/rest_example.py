@@ -5,9 +5,11 @@ the scope trace and the spectrum as the binary frames the pages get, and plots t
     python rest_example.py [--url http://127.0.0.1:8765] [--freq 1000] [--dbfs -30] [--save STEM] [--no-show]
                            [--keep-tone]
 
-The gateway must be running (start.ps1 or start.sh) with an input stream open. The tone plays on outputs 1 and 2 at
---dbfs (dB re full scale) until the example ends, unless --keep-tone leaves it on. --save writes STEM.png (600 dpi)
-and STEM.pdf; --no-show draws no window.
+The gateway must be running (start.ps1 or start.sh) with an input stream open. The tone is tone 1 of the tone
+generator, at --freq and at --dbfs (peak, dB re full scale), until the example ends, unless --keep-tone leaves it on.
+The message names no outputs and no bin lock, which therefore stay as the gateway holds them (fields left out keep
+their value): outputs 1 and 2 by default, or what the Generator page set last. --save writes STEM.png (600 dpi) and
+STEM.pdf; --no-show draws no window.
 
 It needs Python 3.9 or later with NumPy and Matplotlib; the HTTP requests use the standard library alone. The three
 routes it uses:
