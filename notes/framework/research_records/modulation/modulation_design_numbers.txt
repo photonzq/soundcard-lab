@@ -120,3 +120,14 @@ carrier 1000 Hz at 48000 Hz, depth m = 1.0; line amplitude 2 m / (pi k) for odd 
     1000     0.130900       1.00071430    0.0714       0.99857170   -0.1428
     3000     0.392699       1.00645454    0.6455       0.98711580   -1.2884
    10000     1.308997       1.07513130    7.5131       0.85295901  -14.7041
+
+====================================================================================================
+9. FM by another row or an input: the running sum corrected by a symmetric FIR of even length L
+====================================================================================================
+C fitted by least squares to 2 sin(w/2) / w from 0 to the band's top; the whole is an integrator L/2 frames late
+   L  delay frames   err to 0.10 fs   err to 0.20 fs   err to 0.30 fs   err to 0.40 fs
+   2           1.0         2.25e-02         9.79e-02         2.51e-01         5.31e-01
+   4           2.0         5.70e-04         1.05e-02         6.79e-02         3.00e-01
+   8           4.0         3.59e-07         1.18e-04         4.66e-03         8.79e-02
+  16           8.0         1.41e-13         1.46e-08         2.12e-05         6.97e-03
+  32          16.0         9.03e-13         1.45e-13         4.26e-10         4.17e-05

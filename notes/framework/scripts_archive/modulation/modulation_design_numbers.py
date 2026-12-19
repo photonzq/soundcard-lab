@@ -31,6 +31,11 @@ formula's inputs:
    (rectangle rule) has the gain 1 / (2 sin(w / 2)) at w = 2 pi f / fs, the integral 1 / w, so the sum's deviation is
    (w / 2) / sin(w / 2) times the one set, about 1 + w^2 / 24; the trapezoid rule's gain (1 / 2) cot(w / 2) gives
    (w / 2) cot(w / 2), about 1 - w^2 / 12. Printed for modulating components of 10 Hz to 10 kHz at 48 kHz.
+9. A corrected integrator for FM by another row or an input: the running sum 1 / (1 - z^-1) followed by a symmetric
+   FIR C of even length L, so that the whole is an integrator delayed by L / 2 frames. The sum's response is
+   exp(i w / 2) / (2 i sin(w / 2)), the integral's 1 / (i w), so C must approximate 2 sin(w / 2) / w (times the delay)
+   over the modulating band; C is fitted by least squares on a dense grid from 0 to the band's top (0.10, 0.20, 0.30
+   and 0.40 fs), and its largest relative error over that band is printed with its delay, for L = 2, 4, 8, 16 and 32.
 
 Run:  python modulation_design_numbers.py      (about a minute: part 5 searches the Hilbert lengths on long grids)
 """
@@ -243,3 +248,19 @@ for f in (10.0, 100.0, 1000.0, 3000.0, 10000.0):
     rect = (w / 2) / np.sin(w / 2)
     trap = (w / 2) / np.tan(w / 2)
     print(f"{f:8.0f} {w:12.6f} {rect:16.8f} {100 * (rect - 1):9.4f} {trap:16.8f} {100 * (trap - 1):9.4f}")
+
+# ---- 9. a corrected integrator ------------------------------------------------------------------------------------------
+hr("9. FM by another row or an input: the running sum corrected by a symmetric FIR of even length L")
+print("C fitted by least squares to 2 sin(w/2) / w from 0 to the band's top; the whole is an integrator L/2 frames late")
+print(f"{'L':>4} {'delay frames':>13} " + " ".join(f"{'err to ' + format(b, '.2f') + ' fs':>16}" for b in (0.10, 0.20, 0.30, 0.40)))
+for L in (2, 4, 8, 16, 32):
+    errs = []
+    for top in (0.10, 0.20, 0.30, 0.40):
+        w = np.linspace(1e-6, 2 * np.pi * top, 4000)
+        target = 2 * np.sin(w / 2) / w
+        # symmetric, even length L: A(w) = sum_{k=0}^{L/2-1} 2 c_k cos(w (k + 1/2))
+        M = np.stack([2 * np.cos(w * (k + 0.5)) for k in range(L // 2)], axis=1)
+        c, *_ = np.linalg.lstsq(M, target, rcond=None)
+        err = np.max(np.abs(M @ c / target - 1.0))
+        errs.append(err)
+    print(f"{L:4d} {L / 2:13.1f} " + " ".join(f"{e:16.2e}" for e in errs))
