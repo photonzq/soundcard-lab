@@ -40,12 +40,15 @@ static void add_ipv4(std::vector<std::string>& out, const void* sin_addr) {
 // zone index in a page's address), multicast ff00::/8 and the IPv4-mapped ::ffff:0:0/96.
 static bool listed_ipv6_bytes(const unsigned char* b) { return (b[0] & 0xe0) == 0x20 || (b[0] & 0xfe) == 0xfc; }
 
+#ifdef _WIN32
+// Windows' adapters' addresses (below); Linux reads /proc/net/if_inet6 instead (if_inet6_entry).
 static void add_ipv6(std::vector<std::string>& out, const void* sin6_addr) {
     if (!listed_ipv6_bytes(static_cast<const unsigned char*>(sin6_addr))) return;
     char text[INET6_ADDRSTRLEN] = {};
     if (!inet_ntop(AF_INET6, sin6_addr, text, sizeof(text))) return;
     add_unique(out, text);
 }
+#endif
 
 bool ipv6_listed(const std::string& address) {
     unsigned char b[16] = {};
