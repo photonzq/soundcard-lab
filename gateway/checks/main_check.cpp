@@ -1480,6 +1480,24 @@ static void check_gateway() {
         yyjson_doc* rd = yyjson_read(text.data(), text.size(), 0);
         check_json("readout", rd ? yyjson_doc_get_root(rd) : nullptr, J(ro, "readout"), 1e-9, 1e-9, false);
         if (rd) yyjson_doc_free(rd);
+        // The readout keeps its spectral measurements while neither the spectrum nor their settings change
+        // (framework_plan.md, Section 104): a second readout gives the same text without measuring again, a new band
+        // measures again, and the band set back measures again and gives the first text.
+        {
+            const uint64_t runs = main_spectral_measurement_runs();
+            auto measured = [&]() { return static_cast<int64_t>(main_spectral_measurement_runs() - runs); };
+            const std::string again = main_readout();
+            check_int("readout again: the same text", again == text ? 1 : 0, 1);
+            check_int("readout again: not measured again", measured(), 0);
+            jset_num(G->store.doc, meas, "f_hi", D(mc, "f_hi") - 1000.0);
+            const std::string narrower = main_readout();
+            check_int("a narrower band: measured again", measured(), 1);
+            check_int("a narrower band: another text", narrower != text ? 1 : 0, 1);
+            jset_num(G->store.doc, meas, "f_hi", D(mc, "f_hi"));
+            const std::string back = main_readout();
+            check_int("the band set back: measured again", measured(), 2);
+            check_int("the band set back: the first text", back == text ? 1 : 0, 1);
+        }
         G->stream = nullptr;
         G->results = nullptr;
         main_results_closed();
@@ -1490,6 +1508,43 @@ static void check_gateway() {
     delete stream;
     yyjson_mut_doc_free(d);
     yyjson_doc_free(doc);
+}
+
+// The scope history with slack (framework_plan.md, Section 104): after every add of 1 to 25 000 frames of three
+// channels into a history of 20 000 (so that the slack of 5000 fills and empties often, and some adds hold more than
+// the whole history), with a break now and then, the newest frames it gives equal a plain copy of the newest frames
+// fed.
+static void check_history_slack() {
+    ScopeHistory h;
+    history_init(&h, 3, 20000);
+    std::vector<float> ref;  // the frames fed since the last break, interleaved
+    uint64_t index = 0, lcg = 11, adds = 0, wrong = 0, short_count = 0;
+    std::vector<float> data;
+    for (int step = 0; step < 600; ++step) {
+        lcg = lcg * 6364136223846793005ull + 1442695040888963407ull;
+        const uint64_t m = 1 + (lcg >> 33) % (step % 50 == 7 ? 25000 : 3000);
+        const bool brk = (lcg >> 20) % 41 == 0;
+        data.resize(m * 3);
+        for (uint64_t i = 0; i < m * 3; ++i) data[i] = static_cast<float>(index * 3 + i);
+        if (brk) {
+            ref.clear();
+            index += 777;  // the data do not follow on
+        }
+        history_add(&h, index, data.data(), m, brk);
+        ref.insert(ref.end(), data.begin(), data.end());
+        index += m;
+        ++adds;
+        const uint64_t keep = std::min<uint64_t>(ref.size() / 3, 20000);
+        uint64_t got = 0;
+        const float* y = history_newest(&h, keep, &got);
+        short_count += got != keep || h.n != keep;
+        if (got == keep && std::memcmp(y, ref.data() + ref.size() - keep * 3, keep * 3 * sizeof(float)) != 0) ++wrong;
+        if (ref.size() > 3 * 20000) ref.erase(ref.begin(), ref.end() - 3 * 20000);
+    }
+    check_num("scope history with slack: adds", static_cast<double>(adds), 600.0, 0);
+    check_num("scope history with slack: adds whose newest frames differ from the plain copy",
+              static_cast<double>(wrong), 0.0, 0);
+    check_num("scope history with slack: adds that held a wrong count", static_cast<double>(short_count), 0.0, 0);
 }
 
 // The state names the platform the gateway was built for (interfaces.md, Section 27), which the main page words its
@@ -1552,6 +1607,7 @@ int main() {
     check_jtest();
     check_result_publication();
     check_platform();
+    check_history_slack();
     check_status_detail();
     check_gateway();
     gw_unlock();

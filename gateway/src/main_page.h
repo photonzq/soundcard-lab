@@ -71,3 +71,7 @@ const Result* main_scope_result();
 const Result* main_scope_average_result();
 MainCmd main_scope_average_command(yyjson_mut_val* scope_average_cfg, int64_t action);
 const Result* main_spectrum_result();
+// How often the readout has measured its spectrum rows since the gateway started; a readout of an unchanged spectrum
+// with unchanged measurement settings uses the rows' measurements kept (framework_plan.md, Section 104). For the
+// checks.
+uint64_t main_spectral_measurement_runs();

@@ -118,6 +118,14 @@ struct Welch {
     bool held;
     uint64_t segments;    // segments in the average (linear: at most average_count)
     uint64_t rejected;    // segments left out since the average started, for a clipped sample (reject_overload)
+    uint64_t clip_end;    // reject_overload: 1 + the index of the newest sample at or above 0.999 FS fed since the
+                          // last break or clear, 0 for none; a segment clipped when it lies past the segment's first
+    uint64_t skip_before; // latest-frame mode: a segment ending before this index is checked for clipping but not
+                          // transformed, since a later one is published first; live.cpp sets it before each feed, 0:
+                          // none (framework_plan.md, Section 104)
+    uint64_t skipped;     // segments so left untransformed since the average started
+    bool skip_ahead;      // latest-frame mode published after the feed, without overload rejection: of the segments a
+                          // feed completes only the last can stay, so the others are not transformed; live.cpp sets it
     double* wcorr;        // nfft: the window's circular autocorrelation over its value at lag 0, made when the
                           // first correlation is asked for (welch_correlation)
     // The equivalent count (above): ovl_extra is q less the sum of squared weights, the overlap's share of q, kept as

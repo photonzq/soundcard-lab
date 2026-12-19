@@ -143,7 +143,8 @@ FftRealD* fft_plan_d(uint32_t n, bool reused) {
 void history_init(ScopeHistory* h, uint32_t channels, uint64_t frames) {
     h->channels = channels;
     h->cap = frames;
-    h->buf.assign(static_cast<size_t>(2 * frames * channels), 0.0f);
+    h->room = frames + std::max<uint64_t>(frames / 4, 1);
+    h->buf.assign(static_cast<size_t>(h->room * channels), 0.0f);
     h->w = 0;
     h->n = 0;
     h->end_index = 0;
@@ -153,11 +154,13 @@ void history_init(ScopeHistory* h, uint32_t channels, uint64_t frames) {
 void history_reserve(ScopeHistory* h, uint64_t frames) {
     if (frames <= h->cap) return;
     const uint64_t ch = h->channels, keep = h->n;
-    std::vector<float> buf(static_cast<size_t>(2 * frames * ch), 0.0f);
+    const uint64_t room = frames + std::max<uint64_t>(frames / 4, 1);  // history_init's slack
+    std::vector<float> buf(static_cast<size_t>(room * ch), 0.0f);
     if (keep > 0)
         std::memcpy(buf.data(), h->buf.data() + (h->w - keep) * ch, static_cast<size_t>(keep * ch) * sizeof(float));
     h->buf.swap(buf);
     h->cap = frames;
+    h->room = room;
     h->w = keep;
 }
 
@@ -171,15 +174,15 @@ void history_add(ScopeHistory* h, uint64_t first_index, const float* data, uint6
     if (after_break || first_index != h->end_index) history_clear(h);
     const uint64_t cap = h->cap, ch = h->channels;
     if (m >= cap) {
-        if (cap > 0) std::memcpy(h->buf.data(), data + (m - cap) * ch, static_cast<size_t>(cap * ch) * sizeof(float));
+        std::memcpy(h->buf.data(), data + (m - cap) * ch, static_cast<size_t>(cap * ch) * sizeof(float));
         h->w = cap;
         h->n = cap;
     } else if (m > 0) {
-        if (h->w + m > 2 * cap) {  // the end of the buffer: the frames still needed move to its start
+        if (h->w + m > h->room) {  // the slack is full: the frames that stay move to the start
             const uint64_t keep = std::min(h->n, cap - m);
-            std::memmove(h->buf.data(), h->buf.data() + (h->w - keep) * ch, static_cast<size_t>(keep * ch) * sizeof(float));
+            std::memmove(h->buf.data(), h->buf.data() + (h->w - keep) * ch,
+                         static_cast<size_t>(keep * ch) * sizeof(float));
             h->w = keep;
-            h->n = keep;
         }
         std::memcpy(h->buf.data() + h->w * ch, data, static_cast<size_t>(m * ch) * sizeof(float));
         h->w += m;

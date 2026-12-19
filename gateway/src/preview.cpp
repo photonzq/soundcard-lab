@@ -66,6 +66,7 @@ void monitor_close(OutputMonitor* mon) {
     mon->scope.history.n = 0;
     mon->scope.history.w = 0;
     mon->scope.history.cap = 0;
+    mon->scope.history.room = 0;
     mon->scope.has_last = false;
     mon->scope.has_last_raw = false;
 }

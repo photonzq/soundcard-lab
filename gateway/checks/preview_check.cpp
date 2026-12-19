@@ -1203,7 +1203,7 @@ static void check_history() {
             const uint64_t want = std::min<uint64_t>(written, 100);
             uint64_t got = 0;
             const float* y = history_newest(&h, want, &got);
-            bool ok = got == want && h.n == want && h.end_index == written && h.w <= 2 * h.cap && h.n <= h.w;
+            bool ok = got == want && h.n == want && h.end_index == written && h.w <= h.room && h.n <= h.w;
             for (uint64_t j = 0; ok && j < got; ++j) {
                 const float k = static_cast<float>(written - got + j);
                 ok = y[2 * j] == k && y[2 * j + 1] == -k;

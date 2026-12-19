@@ -185,9 +185,12 @@ function putText(el, text) {
 // be fitted. writeBox puts them into a box element (span.fw), each only when it differs from `last`, what was written
 // there before, so that a value written many times a second parses no markup and changes only what changed. A box with
 // no title has none at all: an empty title would hide the title of the element around it (the reason for a dash).
-function boxParts(v, int, dec, signed) {
-    const w = (signed ? 1 : 0) + int + (dec > 0 ? dec + 1 : 0), full = fixedText(v, dec);
-    const text = full.length <= w ? full : fitText(v, dec, w);
+// With `plus`, a value that shows as more than zero has its "+" (the Note's offsets), in the sign's place of the box.
+function boxParts(v, int, dec, signed, plus = false) {
+    const w = (signed ? 1 : 0) + int + (dec > 0 ? dec + 1 : 0);
+    const sign = plus && Number.isFinite(v) && v > 0 && /[1-9]/.test(fixedText(v, dec)) ? "+" : "";
+    const full = sign + fixedText(v, dec);
+    const text = full.length <= w ? full : sign + fitText(v, dec, w - sign.length);
     return {text, width: Math.max(w, text.length), title: text !== full && Number.isFinite(v) ? String(+v.toPrecision(10)) : ""};
 }
 
@@ -620,10 +623,12 @@ function panelPrefix(p, v, shown) {
 }
 
 // A Note panel's value (renderNote): the note and its octave, then its three lines, each a number in a box and its
-// unit, in the two columns of a grid (meters.html), so that the numbers end and the units start at one place.
+// unit, in the two columns of a grid (meters.html), so that the numbers end and the units start at one place; the two
+// offsets read "Δ=" before their box, and "+" when above the note.
 const NOTE_VALUE = '<div class="meter-value meter-note"><span class="num"><span class="note-name">-</span>' +
     '<sub class="note-oct"></sub></span><span class="note-side"><span class="fw">-</span><span>Hz</span>' +
-    '<span class="fw">-</span><span>¢</span><span class="fw note-hz">-</span><span class="note-hz">Hz</span></span></div>';
+    '<span class="note-d">Δ=<span class="fw">-</span></span><span>¢</span>' +
+    '<span class="note-d note-hz">Δ=<span class="fw note-hz">-</span></span><span class="note-hz">Hz</span></span></div>';
 
 function addPanel(p, store = true) {
     const r = READINGS[p.reading];
@@ -1002,8 +1007,8 @@ function renderNote(p) {
         if (view.nameText !== name) { putText(view.name, name); view.nameText = name; }
         if (view.octText !== oct) { putText(view.oct, oct); view.octText = oct; }
         writeBox(view.fn, view.fnBox, boxParts(q ? q.fN : null, 5, 2, false));
-        writeBox(view.c, view.cBox, boxParts(q ? q.c : null, 2, p.digits, true));
-        writeBox(view.dhz, view.dhzBox, boxParts(q ? q.f - q.fN : null, 3, 2, true));
+        writeBox(view.c, view.cBox, boxParts(q ? q.c : null, 2, p.digits, true, true));
+        writeBox(view.dhz, view.dhzBox, boxParts(q ? q.f - q.fN : null, 3, 2, true, true));
     }
     const why = q === null ? missingWhy(p) : "";
     if (view.why !== why) { view.num.title = why; view.why = why; }

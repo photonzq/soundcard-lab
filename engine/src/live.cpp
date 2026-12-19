@@ -991,6 +991,14 @@ uint32_t live_poll(Live* L) {
         if (pc->after_break) L->last_break = pc->first_index;
         if (L->spectrum_on && L->welch_ready && !L->spectrum_triggered) {
             if (pc->after_break) welch_break(&L->welch);
+            // The latest-frame mode publishes the first segment ending min_publish_frames after the end last published
+            // (below); the segments ending before it would be overwritten unseen, so they are not transformed
+            // (framework_plan.md, Section 104; performance_review.md, C1).
+            L->welch.skip_before =
+                L->welch.cfg.average == AVG_NONE && L->min_publish_frames > 0 && L->last_spectrum_end > 0
+                    ? L->last_spectrum_end + L->min_publish_frames
+                    : 0;
+            L->welch.skip_ahead = L->welch.cfg.average == AVG_NONE && L->min_publish_frames > 0;
             welch_feed(&L->welch, data, pc->frames, pc->first_index);
         }
         if (L->lockin_on && !L->raw_separate) lockin_piece(L, data, pc);
