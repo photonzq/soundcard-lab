@@ -249,6 +249,29 @@ static HANDLE start(const std::wstring& exe, const std::vector<std::wstring>& ar
     return pi.hProcess;
 }
 
+// fft_wisdom, in a build with FFTW: measures the FFT lengths not yet measured on this computer into the wisdom file
+// that the engine and the gateway read, and ends at once when all are there (framework_plan.md, Section 98). Run before
+// the engine, in this console, with the engine's --fftw-wisdom FILE if its arguments name one (off: not run).
+static void run_fft_wisdom(const std::wstring& bin, const std::vector<std::string>& engine_args, HANDLE job) {
+    const std::wstring exe = bin + L"\\fft_wisdom.exe";
+    if (!file_exists(exe)) return;
+    std::vector<std::wstring> args;
+    for (size_t i = 0; i + 1 < engine_args.size(); ++i) {
+        if (engine_args[i] != "--fftw-wisdom") continue;
+        if (engine_args[i + 1] == "off") return;
+        args = {L"--fftw-wisdom", wide(engine_args[i + 1])};
+    }
+    HANDLE h = start(exe, args, job);
+    if (h == nullptr) {
+        say("fft_wisdom could not be started (Windows error %s); the engine and the gateway estimate the FFT plans that "
+            "the wisdom file lacks.", std::to_string(GetLastError()).c_str());
+        return;
+    }
+    HANDLE both[2] = {h, g_stop_event};
+    WaitForMultipleObjects(2, both, FALSE, INFINITE);  // Ctrl+C reaches it too, in this console
+    CloseHandle(h);
+}
+
 static bool page_answers(const std::string& host, int port) {
     addrinfo hints = {}, *res = nullptr;
     hints.ai_socktype = SOCK_STREAM;
@@ -306,6 +329,8 @@ int main(int argc, char** argv) {
         std::snprintf(pid, sizeof(pid), "%u", other);
         say("An engine already runs (process %s); the gateway uses it and it is left running.", pid);
     } else {
+        run_fft_wisdom(bin, o.engine_args, job);
+        if (WaitForSingleObject(g_stop_event, 0) == WAIT_OBJECT_0) return 0;  // stopped while it measured
         std::vector<std::wstring> args;
         if (o.shared) {
             args.push_back(L"--capture-shared");
@@ -416,6 +441,39 @@ static pid_t start(const std::string& exe, const std::vector<std::string>& args,
     _exit(127);
 }
 
+// fft_wisdom, in a build with FFTW: measures the FFT lengths not yet measured on this computer into the wisdom file
+// that the engine and the gateway read, and ends at once when all are there (framework_plan.md, Section 98). Run before
+// the engine, with the engine's --fftw-wisdom FILE if its arguments name one (off: not run). False when a stop signal
+// came while it ran: it is ended, and nothing is started.
+static bool run_fft_wisdom(const std::string& bin, const std::vector<std::string>& engine_args, const sigset_t& set,
+                           const sigset_t& old_mask) {
+    const std::string exe = bin + "/fft_wisdom";
+    if (!file_exists(exe)) return true;
+    std::vector<std::string> args;
+    for (size_t i = 0; i + 1 < engine_args.size(); ++i) {
+        if (engine_args[i] != "--fftw-wisdom") continue;
+        if (engine_args[i + 1] == "off") return true;
+        args = {"--fftw-wisdom", engine_args[i + 1]};
+    }
+    const pid_t p = start(exe, args, old_mask);
+    if (p < 0) {
+        say("fft_wisdom could not be started (%s); the engine and the gateway estimate the FFT plans that the wisdom "
+            "file lacks.", std::strerror(errno));
+        return true;
+    }
+    for (;;) {
+        int st = 0;
+        if (waitpid(p, &st, WNOHANG) == p) return true;
+        timespec wait = {0, 200000000};
+        const int sig = sigtimedwait(&set, nullptr, &wait);
+        if (sig == SIGINT || sig == SIGTERM || sig == SIGQUIT) {
+            kill(p, SIGTERM);
+            waitpid(p, &st, 0);
+            return false;
+        }
+    }
+}
+
 static bool page_answers(const std::string& host, int port) {
     addrinfo hints = {}, *res = nullptr;
     hints.ai_socktype = SOCK_STREAM;
@@ -486,6 +544,7 @@ int main(int argc, char** argv) {
         say("An engine already runs (process %s); the gateway uses it and it is left running.",
             std::to_string(other).c_str());
     } else {
+        if (!run_fft_wisdom(bin, o.engine_args, set, old_mask)) return 0;  // stopped while it measured
         std::vector<std::string> args;
         if (o.shared) {
             args.push_back("--capture-shared");

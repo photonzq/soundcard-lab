@@ -11,6 +11,10 @@ Starting
   Double-click soundcardlab.exe, or run it from a console. It starts the engine and the gateway in its own window, where
   both write their messages, and opens the page (http://127.0.0.1:8765/) in the default browser. Other computers and
   phones on the network can open it too (see below).
+  The first start on a computer takes about a minute longer: before the engine starts, bin\fft_wisdom.exe measures the
+  fastest way to compute each FFT length the pages offer and keeps it in a file (fftw-wisdom.txt in
+  %LOCALAPPDATA%\soundcard-engine), which the engine and the gateway read; its lines in the window say what it does.
+  Later starts find every length there and go on at once.
 
   soundcardlab.exe --shared               the input and the output in shared mode, so that other programs keep using the
                                           devices (by default the engine opens both exclusively)
@@ -66,6 +70,7 @@ If Windows warns about the program
 
 Folders
   soundcardlab.exe   the launcher
-  bin\               engine.exe, gateway.exe, recorder.exe (each can also be started by hand; --help lists its options)
+  bin\               engine.exe, gateway.exe, recorder.exe (each can also be started by hand; --help lists its options),
+                     and fft_wisdom.exe, which measures the FFT plans before the engine starts
   web\               the pages
   licenses\          the program's licence and those of the components it contains

@@ -289,8 +289,9 @@ Wi-Fi, switch off the wireless card's power saving on the computer that runs the
 ## A package to redistribute
 
 A package is a folder that runs wherever it is unpacked (`notes/framework/framework_plan.md`, Section 38): the engine,
-the gateway and the recorder in `bin/`, the pages in `web/`, the licences in `licenses/`, and the launcher
-`soundcardlab`, which starts both programs, opens the page and stops both together. It links the C and C++ runtimes and
+the gateway and the recorder in `bin/`, with `fft_wisdom`, which measures FFTW's plans before the engine starts
+(`notes/framework/framework_plan.md`, Section 98), the pages in `web/`, the licences in `licenses/`, and the launcher
+`soundcardlab`, which runs `fft_wisdom`, starts both programs, opens the page and stops both together. It links the C and C++ runtimes and
 HDF5, FFTW and zlib-ng statically. FFTW is under the GNU General Public License (version 2 or later), so the package
 as a whole is distributed under the GPL (`licenses/README.txt`).
 

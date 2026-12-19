@@ -7,13 +7,16 @@
 // mkl_rt, BUILDING.md; framework_plan.md, Section 94), and pocketfft otherwise; they agree to within a few units of the
 // last bit (framework_plan.md, Section 73).
 //
-// FFTW chooses its algorithm by a planner. A plan made with fft_reald_create_reused, for a transform run segment after
-// segment (the spectrum, the spectrogram), is measured: FFTW times the candidate algorithms on this computer and keeps
-// the fastest. The first time a length is planned that takes about 0.1 s at a few thousand points and about 10 s at
-// 524288 points; the result is kept in a wisdom file (fft_planning_configure), so that later runs plan the length at
-// once. Every other plan is estimated: made at once from FFTW's model, and 1.5 to 2 times slower to run. Without
-// fft_planning_configure every plan is estimated, so that the checks run quickly and give the same values every run.
-// oneMKL has no planner to measure: its plans are made at once, and planning and wisdom do not apply to it.
+// FFTW chooses its algorithm by a planner, which can measure: time the candidate algorithms on this computer and keep
+// the fastest, about 0.1 s at a few thousand points and 10 to 13 s at 524288. Only the program fft_wisdom measures
+// (fft_measure_lengths), every length the pages offer, once per computer, into a wisdom file that the engine and the
+// gateway read; the launcher and the start scripts run it before they start the engine (framework_plan.md,
+// Section 98). While a program runs nothing is measured: a plan made with fft_reald_create_reused, for a transform run
+// segment after segment (the spectrum, the spectrogram), is planned from the wisdom at once, and estimated when the
+// wisdom lacks its length; every other plan is estimated, made at once from FFTW's model and 1.17 to 1.36 times slower
+// to run (plan Table 149). Without fft_planning_configure every plan is estimated, so that the checks run quickly and
+// give the same values every run. oneMKL has no planner to measure: its plans are made at once, and planning and
+// wisdom do not apply to it.
 //
 // A plan may be used by several threads at once; each thread passes its own work and output arrays. Plans may be made
 // and destroyed from several threads: FFTW's planner, which is not thread-safe, runs under a lock.
@@ -40,23 +43,39 @@ int fft_real_inverse(const FftReal* f, const float* in, float* out);
 // deconvolution of a sweep, fra.h). Same conventions and array sizes, in doubles; with FFTW, work is not used.
 struct FftRealD;
 FftRealD* fft_reald_create(uint32_t n);         // estimated: for a transform run a few times
-FftRealD* fft_reald_create_reused(uint32_t n);  // measured when planning is configured: for one run many times
+FftRealD* fft_reald_create_reused(uint32_t n);  // from the wisdom when planning is configured: for many runs
 void fft_reald_destroy(FftRealD* f);
 int fft_reald_forward(const FftRealD* f, const double* in, double* out, double* work);
 int fft_reald_inverse(const FftRealD* f, const double* in, double* out);
 
-// The process's planning, once at the start, before any plan: measure the reused plans and keep what was measured in
-// the wisdom file `wisdom` (read now, written again after every newly measured length; null or empty: none kept), or
-// estimate every plan (measure false). Without FFTW it does nothing. Returns false, with the reason in err, when the
-// wisdom file exists but cannot be read; planning is then configured as asked, starting without wisdom.
+// The process's planning, once at the start, before any plan: plan the reused plans from the wisdom file `wisdom`
+// (read now, and again when a reused plan's length is missing from what was read; null or empty: none), which
+// fft_measure_lengths fills, or estimate every plan (measure false). Without FFTW it does nothing. Returns false, with
+// the reason in err, when the wisdom file exists but cannot be read; planning is then configured as asked, starting
+// without wisdom.
 bool fft_planning_configure(bool measure, const char* wisdom, char* err, unsigned errlen);
 
-// The default wisdom file of a program (`program`: "engine", "gateway"): fftw-wisdom.txt in soundcard-<program> under
-// %LOCALAPPDATA% on Windows, or under $XDG_CACHE_HOME (else ~/.cache) on Linux; empty when neither folder is known.
+// The longest transform the pages offer, the gateway's spectrogram (frontend/web/index.html, `sg-nfft`, 1048576); the
+// engine's spectrum goes to 524288 (kMaxNfft, engine_main.cpp).
+constexpr uint32_t kFftLongestMeasured = 1048576;
+
+// For fft_wisdom, after fft_planning_configure: measure each of the `count` lengths that the wisdom lacks, write the
+// wisdom file after each, and say so on the console (a line before the first, a line per length with its time, a line
+// at the end). Returns the lengths measured; nothing without FFTW, or when planning is not configured with a file.
+unsigned fft_measure_lengths(const uint32_t* lengths, unsigned count);
+
+// For the checks: whether a plan was planned from the wisdom (a measured plan), and the wisdom held in memory dropped,
+// as in a program that has not read the file yet. Without FFTW: false, and nothing.
+bool fft_reald_planned_from_wisdom(const FftRealD* f);
+void fft_forget_wisdom();
+
+// The default wisdom file of a program (`program`: "engine", whose file fft_wisdom fills and the gateway reads too):
+// fftw-wisdom.txt in soundcard-<program> under %LOCALAPPDATA% on Windows, or under $XDG_CACHE_HOME (else ~/.cache) on
+// Linux; empty when neither folder is known.
 // FFTW's wisdom holds what was measured on this computer and with this build of FFTW: another computer reading it
 // would get correct transforms, planned as measured here.
 void fft_default_wisdom_path(const char* program, char* path, unsigned len);
 
 // The double-precision backend, for the programs' start message, such as "FFTW 3.3.10 (sse2-avx2-avx2_128), reused
-// plans measured", "oneMKL 2025.0.0, sequential" or "pocketfft".
+// plans from the wisdom", "oneMKL 2025.0.0, sequential" or "pocketfft".
 const char* fft_backend_text();

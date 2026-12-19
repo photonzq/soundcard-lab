@@ -173,7 +173,10 @@ engine_exe=$(build_dir engine)/engine
 gateway_exe=$(build_dir gateway)/gateway
 recorder_exe=$(build_dir gateway)/recorder
 step "the programs start"
-for exe in "$engine_exe" "$gateway_exe"; do
+# fft_wisdom, built with FFTW only, measures FFTW's plans for the engine and the gateway (plan Section 98)
+wisdom_exe=""
+[ "$fftw" = on ] && wisdom_exe=$(build_dir engine)/fft_wisdom
+for exe in "$engine_exe" "$gateway_exe" $wisdom_exe; do
     [ -x "$exe" ] || fail "$exe was not built."
     "$exe" --help >/dev/null 2>&1
     code=$?

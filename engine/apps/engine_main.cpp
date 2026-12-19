@@ -226,9 +226,10 @@ static void usage() {
         "  --ramp-ms R          ramps of tone and source starts, stops and level changes (default 10)\n"
         "  --processing raw|default  shared input: bypass Windows' processing (raw, the default) or keep it\n"
         "  --rt-priority P      Linux: SCHED_FIFO priority of the stream threads, 1 to 99 (default 80; 0: normal)\n"
-        "  --fftw-wisdom FILE|off  with FFTW: the file that keeps the spectrum's measured FFT plans between runs\n"
-        "                       (default fftw-wisdom.txt in soundcard-engine under %%LOCALAPPDATA%% on Windows, ~/.cache\n"
-        "                       on Linux); off: every plan estimated, none measured, no file (engine/src/fft.h)\n"
+        "  --fftw-wisdom FILE|off  with FFTW: the file of the measured FFT plans, which fft_wisdom fills (the\n"
+        "                       launcher and the start scripts run it first) and the gateway reads too (default\n"
+        "                       fftw-wisdom.txt in soundcard-engine under %%LOCALAPPDATA%% on Windows, ~/.cache on\n"
+        "                       Linux); a length it lacks is estimated; off: every plan estimated, no file\n"
         "  --no-capture | --no-render\n"
         "Options in the environment variable SCM_ENGINE_ARGS, separated by spaces, follow the command line's and\n"
         "override them.\n");
@@ -777,7 +778,8 @@ int main(int argc, char** argv) {
         if (!fft_planning_configure(measure, wisdom, why, sizeof(why))) std::printf("%s\n", why);
         const bool fftw = std::strncmp(fft_backend_text(), "FFTW", 4) == 0;
         if (fftw && measure && wisdom[0] != 0)
-            std::printf("FFT: %s, wisdom in %s\n", fft_backend_text(), wisdom);
+            std::printf("FFT: %s, wisdom in %s (measured by fft_wisdom; the engine measures nothing)\n",
+                        fft_backend_text(), wisdom);
         else
             std::printf("FFT: %s\n", fft_backend_text());
     }

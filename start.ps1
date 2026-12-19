@@ -65,6 +65,16 @@ $engineOptions += $EngineArgs | ForEach-Object { if ($_ -match '\s' -and $_ -not
 
 $engine = $null
 $other = Get-Process -Name engine -ErrorAction SilentlyContinue | Select-Object -First 1
+# fft_wisdom, in a build with FFTW: measures the FFT lengths not yet measured on this computer, once, into the wisdom
+# file the engine and the gateway read, and ends at once when all are there (notes/framework/framework_plan.md, Section
+# 98); with the engine's --fftw-wisdom FILE into that file, with off not at all.
+$wisdomExe = Join-Path (Split-Path $engineExe) "fft_wisdom.exe"
+if (-not $other -and (Test-Path $wisdomExe)) {
+    $wisdomArgs = @()
+    $i = [Array]::IndexOf([string[]]$EngineArgs, "--fftw-wisdom")
+    if ($i -ge 0 -and $i + 1 -lt $EngineArgs.Count) { $wisdomArgs = @("--fftw-wisdom", $EngineArgs[$i + 1]) }
+    if ($wisdomArgs.Count -eq 0 -or $wisdomArgs[1] -ne "off") { & $wisdomExe @wisdomArgs }
+}
 if ($other) {
     Write-Host "An engine already runs (process $($other.Id)); the gateway uses it and it is left running."
 } elseif ($engineOptions.Count -gt 0) {

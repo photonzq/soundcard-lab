@@ -445,12 +445,16 @@ whether its audio threads got real-time priority (`--rt-priority`, 80 by default
 `kill -INT` or `kill -TERM` of its process, stops it.
 
 An engine built with FFTW (`ENGINE_FFTW`; `build.sh` and `build.ps1` link the dependency folder's, BUILDING.md) prints
-`FFT: FFTW 3.3.10 (...), reused plans measured, wisdom in <file>` at start. The first time a spectrum length is used on
-a computer, FFTW measures the fastest way to transform it: about 0.1 s at a few thousand points and about 11 s at
-524288 on the Linux test computer, during which the engine's loop waits (the gateway then reports that the engine is not answering, and waits
-with the settings kept). The result goes into the wisdom file (`fftw-wisdom.txt` in `soundcard-engine` under
-`%LOCALAPPDATA%` on Windows, `~/.cache` on Linux; `--fftw-wisdom FILE` names another), so the next run plans that length
-at once. `--fftw-wisdom off` estimates every plan instead, at once and 1.5 to 2 times slower to run (`src/fft.h`).
+`FFT: FFTW 3.3.10 (...), reused plans from the wisdom, wisdom in <file> (measured by fft_wisdom; the engine measures
+nothing)` at start. The engine never measures an FFT plan while it runs (`notes/framework/framework_plan.md`, Section
+98): the program `fft_wisdom`, built beside it with FFTW, measures the fastest way to transform every power of two from
+16 to 1048576 points that the wisdom file lacks, once per computer (about 0.1 s at a few thousand points and 10 to 13 s
+at 524288 each, about a minute in all the first time), and keeps it in the wisdom file (`fftw-wisdom.txt` in
+`soundcard-engine` under `%LOCALAPPDATA%` on Windows, `~/.cache` on Linux; `--fftw-wisdom FILE` names another for both),
+which the engine and the gateway read. The launcher, `start.ps1` and `start.sh` run it before they start the engine; a
+later run finds every length there and ends at once. A spectrum length the wisdom lacks, as with an engine started by
+hand before `fft_wisdom` ever ran, is planned by FFTW's estimate, at once and 1.17 to 1.36 times slower to run, and the
+engine says so on its console. `--fftw-wisdom off` estimates every plan (`src/fft.h`).
 
 ### Starting both on Linux
 

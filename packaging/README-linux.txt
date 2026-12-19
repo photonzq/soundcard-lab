@@ -52,6 +52,10 @@ Starting
   Run ./soundcardlab in a terminal. It starts the engine and the gateway, whose messages show in the terminal, and opens
   the page (http://127.0.0.1:8765/) in the default browser through xdg-open. Other computers and phones on the
   network can open it too (see below).
+  The first start on a computer takes about a minute longer: before the engine starts, bin/fft_wisdom measures the
+  fastest way to compute each FFT length the pages offer and keeps it in a file (fftw-wisdom.txt in
+  ~/.cache/soundcard-engine), which the engine and the gateway read; its lines in the terminal say what it does. Later
+  starts find every length there and go on at once.
 
   ./soundcardlab --shared               the input and the output through PipeWire's or PulseAudio's shared device, so
                                         that other programs keep using the sound card (by default the engine opens the
@@ -111,6 +115,7 @@ Your data
 
 Folders
   soundcardlab   the launcher
-  bin/           engine, gateway, recorder (each can also be started by hand; --help lists its options)
+  bin/           engine, gateway, recorder (each can also be started by hand; --help lists its options), and
+                 fft_wisdom, which measures the FFT plans before the engine starts
   web/           the pages
   licenses/      the program's licence and those of the components it contains

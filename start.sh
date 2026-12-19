@@ -116,6 +116,28 @@ else
         say "  cmake --preset $preset && cmake --build --preset $preset"
         exit 1
     fi
+    # fft_wisdom, in a build with FFTW: measures the FFT lengths not yet measured on this computer, once, into the
+    # wisdom file the engine and the gateway read, and ends at once when all are there (notes/framework/
+    # framework_plan.md, Section 98); with the engine's --fftw-wisdom FILE into that file, with off not at all.
+    wisdom_tool=$(dirname "$engine")/fft_wisdom
+    if [ -x "$wisdom_tool" ] && [ -z "$stop" ]; then
+        wisdom_file=""
+        prev=""
+        old_ifs=$IFS
+        IFS=$nl
+        for a in $engine_args; do
+            if [ "$prev" = "--fftw-wisdom" ]; then wisdom_file=$a; fi
+            prev=$a
+        done
+        IFS=$old_ifs
+        if [ -z "$wisdom_file" ]; then "$wisdom_tool"
+        elif [ "$wisdom_file" != off ]; then "$wisdom_tool" --fftw-wisdom "$wisdom_file"
+        fi
+        if [ -n "$stop" ]; then
+            say "stopped ($stop) while fft_wisdom measured; nothing was started."
+            exit 0
+        fi
+    fi
     set --
     if [ "$shared" -eq 1 ]; then set -- --capture-shared --render-shared; fi
     if [ -n "$engine_args" ]; then

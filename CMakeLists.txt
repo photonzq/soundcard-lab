@@ -50,6 +50,9 @@ add_subdirectory(launcher)
 #   README.txt, VERSION
 install(TARGETS launcher RUNTIME DESTINATION .)
 install(TARGETS engine gateway recorder RUNTIME DESTINATION bin)
+if(ENGINE_FFTW)  # the program that measures FFTW's plans, which the launcher runs first (Section 98)
+    install(TARGETS fft_wisdom RUNTIME DESTINATION bin)
+endif()
 install(DIRECTORY frontend/web/ DESTINATION web)
 
 set(SCM_LICENSES "${CMAKE_CURRENT_SOURCE_DIR}/licenses")

@@ -220,7 +220,8 @@ def main():
     print("1. The archive's layout")
     check("the archive unpacks into one folder", len(tops) == 1, ", ".join(d.name for d in tops))
     root = tops[0]
-    for rel in ("soundcardlab.exe", "bin/engine.exe", "bin/gateway.exe", "bin/recorder.exe", "web/index.html",
+    for rel in ("soundcardlab.exe", "bin/engine.exe", "bin/gateway.exe", "bin/recorder.exe", "bin/fft_wisdom.exe",
+                "web/index.html",
                 "README.txt", "VERSION", "licenses/README.txt", "licenses/HDF5-COPYING.txt",
                 "licenses/CivetWeb-LICENSE.md", "licenses/SciPy-LICENSE.txt", "licenses/FFTW-COPYING.txt",
                 "licenses/FFTW-COPYRIGHT.txt", "licenses/zlib-ng-LICENSE.md", "licenses/turbo-colormap-LICENSE.txt"):
@@ -229,6 +230,17 @@ def main():
           (root / "licenses" / "soundcardlab-LICENSE.txt").is_file())
     v = subprocess.run([str(root / "soundcardlab.exe"), "--version"], capture_output=True, text=True).stdout.strip()
     check("soundcardlab.exe --version names the package's version", v == (root / "VERSION").read_text().strip(), v)
+
+
+    # fft_wisdom measures the FFT lengths this computer lacks before the launcher starts the engine (plan Section 98):
+    # run here first, so that the cases' launcher finds them all (the first run on a computer takes about a minute)
+    print("1b. fft_wisdom")
+    w = subprocess.run([str(root / "bin" / "fft_wisdom.exe")], capture_output=True, text=True, timeout=600)
+    print("   " + "\n   ".join(w.stdout.strip().splitlines()[-3:]))
+    check("fft_wisdom ends with exit code 0", w.returncode == 0, str(w.returncode))
+    w = subprocess.run([str(root / "bin" / "fft_wisdom.exe")], capture_output=True, text=True, timeout=60)
+    check("fft_wisdom run again measures nothing (says every length is measured already)",
+          w.returncode == 0 and "measured on this computer already" in w.stdout, w.stdout.strip()[-200:])
 
     log_dir = Path(tempfile.mkdtemp(prefix="scm-package-logs-"))
     run_case("2. Stopping by Ctrl+C", root / "soundcardlab.exe", root, a.port, log_dir / "ctrl-c.txt", "ctrl-c")

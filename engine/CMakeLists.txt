@@ -163,5 +163,12 @@ endif()
 # Atomics for clients that read and write the engine's shared-memory mappings.
 add_library(shm_access SHARED src/shm_access.cpp)
 
+# fft_wisdom, with FFTW only: measures FFTW's plans into the wisdom file that the engine and the gateway read
+# (apps/fft_wisdom.cpp; framework_plan.md, Section 98). oneMKL and pocketfft measure nothing.
+if(ENGINE_FFTW)
+    add_executable(fft_wisdom apps/fft_wisdom.cpp)
+    target_link_libraries(fft_wisdom PRIVATE engine_core)
+endif()
+
 # The check programs and tools (diagnostics/README.md), built on request: the target `diagnostics` or each by name.
 add_subdirectory(diagnostics EXCLUDE_FROM_ALL)

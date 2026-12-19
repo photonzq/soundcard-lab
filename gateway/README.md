@@ -71,14 +71,15 @@ gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] [--fps 30] [--per
 - `--web`: the folder of the pages. Without it the gateway takes `web/` beside the program, then `web/` one folder up
   (the package's layout), then the source tree's `frontend/web` when the build was configured with
   `GATEWAY_SOURCE_WEB=ON` (the default for development builds).
-- `--fftw-wisdom`: in a gateway built with FFTW (`GATEWAY_FFTW`, below), the file that keeps the spectrogram's and the
-  spectrum's measured FFT plans between runs: `fftw-wisdom.txt` in `soundcard-gateway` under `%LOCALAPPDATA%` on
-  Windows, under `~/.cache` (or the folder that `XDG_CACHE_HOME` names) on Linux, by default. The first time a length is used on a computer
-  FFTW measures the fastest way to transform it, which holds the gateway's loop for about 0.1 s at a few thousand
-  points and about 11 s at 524288 on the Linux test computer, more at longer lengths (`engine/src/fft.h`); `off` estimates every plan instead (at once, 1.5 to 2 times
-  slower to run) and keeps no file.
+- `--fftw-wisdom`: in a gateway built with FFTW (`GATEWAY_FFTW`, below), the file of measured FFT plans for the
+  spectrogram and the spectrum, which `fft_wisdom` fills before the engine starts and the gateway only reads (the
+  engine's: `fftw-wisdom.txt` in `soundcard-engine` under `%LOCALAPPDATA%` on Windows, under `~/.cache` (or the folder
+  that `XDG_CACHE_HOME` names) on Linux, by default). The gateway never measures a plan while it runs: a length the file
+  lacks is planned by FFTW's estimate, at once and 1.17 to 1.36 times slower to run, and the gateway says so on its console
+  (`notes/framework/framework_plan.md`, Section 98); `off` estimates every plan.
 
-At start the gateway prints its FFT (`FFT: FFTW 3.3.10 (sse2-avx2-avx2_128), reused plans measured, wisdom in ...`,
+At start the gateway prints its FFT (`FFT: FFTW 3.3.10 (sse2-avx2-avx2_128), reused plans from the wisdom, wisdom in
+...`,
 or `FFT: pocketfft`) and how it sends the persistence pictures (with zlib-ng: zero-run coding, then deflate at level
 1; interfaces.md, Section 24.5).
 

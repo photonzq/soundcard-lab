@@ -204,7 +204,10 @@ $engineExe = Join-Path (BuildDir "engine") "engine.exe"
 $gatewayExe = Join-Path (BuildDir "gateway") "gateway.exe"
 $recorderExe = Join-Path (BuildDir "gateway") "recorder.exe"
 Step "the programs start"
-foreach ($exe in $engineExe, $gatewayExe) {
+# fft_wisdom, built with FFTW only, measures FFTW's plans for the engine and the gateway (plan Section 98)
+$wisdomExe = Join-Path (BuildDir "engine") "fft_wisdom.exe"
+$started = @($engineExe, $gatewayExe) + $(if ($Fftw -eq "on") { @($wisdomExe) } else { @() })
+foreach ($exe in $started) {
     if (-not (Test-Path $exe)) { Fail "$exe was not built." }
     & $exe --help *> $null
     $code = $LASTEXITCODE

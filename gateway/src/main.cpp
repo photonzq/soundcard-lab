@@ -154,10 +154,10 @@ int main(int argc, char** argv) {
                         "(--host 127.0.0.1) keeps it\nto this computer. It listens on IPv4 alone unless asked: --ipv6 "
                         "adds IPv6, on every interface (one socket\nfor both) or with --local-only on ::1 too; --host "
                         "also takes an IPv6 address (:: is every interface, on both).\nWithout --web the pages are taken from web/ "
-                        "beside the program or one folder up.\nWith FFTW, --fftw-wisdom names the file that keeps "
-                        "the spectrogram's measured FFT plans (default fftw-wisdom.txt\nin soundcard-gateway under "
-                        "%%LOCALAPPDATA%% on Windows, ~/.cache on Linux); off estimates every plan and keeps no\n"
-                        "file (engine/src/fft.h).\n");
+                        "beside the program or one folder up.\nWith FFTW, --fftw-wisdom names the file of measured "
+                        "FFT plans, which fft_wisdom fills and the gateway only\nreads (default the engine's: "
+                        "fftw-wisdom.txt in soundcard-engine under %%LOCALAPPDATA%% on Windows,\n~/.cache on Linux); "
+                        "off estimates every plan (engine/src/fft.h).\n");
             return a == "--help" || a == "-h" ? 0 : 2;
         }
     }
@@ -191,11 +191,12 @@ int main(int argc, char** argv) {
         }
     }
     if (web.empty()) web = default_web();
-    // The FFT's planning (fft.h): the spectrogram's plans measured and kept in the wisdom file, unless off.
+    // The FFT's planning (fft.h): the spectrogram's and the spectrum's plans from the engine's wisdom file, which
+    // fft_wisdom fills; the gateway measures nothing (framework_plan.md, Section 98). Unless off.
     const bool fft_measure = fftw_wisdom != "off";
     char wisdom[1024] = "", why[1200] = "";
     if (fft_measure && !fftw_wisdom.empty()) std::snprintf(wisdom, sizeof(wisdom), "%s", fftw_wisdom.c_str());
-    else if (fft_measure) fft_default_wisdom_path("gateway", wisdom, sizeof(wisdom));
+    else if (fft_measure) fft_default_wisdom_path("engine", wisdom, sizeof(wisdom));
     const bool wisdom_read = fft_planning_configure(fft_measure, wisdom, why, sizeof(why));
 #ifndef _WIN32
     stop_on_signals();  // before the server starts its threads, which inherit the mask
@@ -214,7 +215,8 @@ int main(int argc, char** argv) {
     gw_log("accent %s (%s)", G->accent_dark1.c_str(), G->accent_source.c_str());
     if (!wisdom_read) gw_log("%s", why);
     if (std::strncmp(fft_backend_text(), "FFTW", 4) == 0 && fft_measure && wisdom[0] != 0)
-        gw_log("FFT: %s, wisdom in %s", fft_backend_text(), wisdom);
+        gw_log("FFT: %s, wisdom in %s (measured by fft_wisdom; the gateway measures nothing)", fft_backend_text(),
+               wisdom);
     else
         gw_log("FFT: %s", fft_backend_text());
     if (picture_deflate_available())
