@@ -10,7 +10,8 @@ input 1 in amplitude by input 2 (interfaces.md, Section 42). Edge runs with a fr
 port; the check reads the positions of the routing boxes against the wires they sit on, the texts of the blocks, filter
 boxes and modulation boxes that the ellipsis cuts, the rows' buttons against their blocks' edges and the three lines
 under the diagram (ui_audit.md, GEN-1 to GEN-8), the layout (framework_plan.md, Section 100.11: the diagram's panel
-across the page above the preview, the separator between them, the two plots side by side under the folded settings),
+across the page above the preview, the separator between them, the two plots side by side, half the width each, under
+the folded settings and measurements),
 opens a source's settings dialog and a row's modulation dialog, collects console errors and uncaught exceptions, and
 saves a screenshot after each step.
 
@@ -328,6 +329,9 @@ PAGE_LAYOUT = """(function () {
           vseps: document.querySelectorAll('.splitter:not(.splitter-h)').length,
           settings: r(document.querySelector('.pv-panel')), row: r(document.querySelector('.plot-row')),
           plots: plots.map(r), side: r(document.querySelector('.pv-side')),
+          box: r(document.getElementById('pv-box')), meas: r(document.getElementById('pv-meas-box')),
+          snap: r(document.querySelector('.pv-panel .pv-snap')),
+          gap: parseFloat(getComputedStyle(document.querySelector('.plot-row')).columnGap) || 0,
           heads: plots.map(p => p.querySelector('h2').textContent)};
 })()"""
 
@@ -459,8 +463,9 @@ async def run(args, out, received):
                    abs(top["sum"][0] + top["sum"][2] - (top["buses"][-1] + 16))) if top["buses"] else 99
         check("the sum strip spans only the buses, 16 px past the first and the last (largest offset, px)",
               edge <= 1.0, f"{edge:.2f}, strip {top['sum'][0]:.0f}+{top['sum'][2]:.0f}")
-        # The layout (framework_plan.md, Section 100.11): the diagram's panel across the page above the preview, a
-        # separator between them, the settings folded above the two plots side by side, the measurements beside them.
+        # The layout (framework_plan.md, Sections 100.11 and 100.12): the diagram's panel across the page above the
+        # preview, a separator between them, the settings and the measurements folded above the two plots, which stand
+        # side by side, half the width each, the Snapshot button on the folds' line.
         lay2 = await cdp.js(PAGE_LAYOUT)
         inner = lay2["main"][4] - lay2["padL"] - lay2["padR"]
         check("the diagram's panel spans the page's width (panel width vs main's inner width, px)",
@@ -474,10 +479,16 @@ async def run(args, out, received):
               abs(sep[1] - lay2["panel"][3]) <= 0.5 and abs(sep[3] - lay2["settings"][1]) <= 0.5,
               f"{lay2['seps']}, panel bottom {lay2['panel'][3]:.1f}, settings top {lay2['settings'][1]:.1f}")
         plots = lay2["plots"]
-        check("Output in time and Output spectrum side by side under the settings, the measurements beside them",
+        half = (lay2["row"][4] - lay2["gap"]) / 2
+        check("Output in time and Output spectrum side by side under the folds, half the plots' row each (px)",
               lay2["heads"] == ["Output in time", "Output spectrum"] and abs(plots[0][1] - plots[1][1]) < 0.5 and
-              plots[0][2] < plots[1][0] and plots[1][2] < lay2["side"][0] and lay2["settings"][3] < lay2["row"][1],
-              f"plots {plots}, side {lay2['side']}, settings {lay2['settings']}")
+              plots[0][2] < plots[1][0] and all(abs(p[4] - half) <= 1.0 for p in plots) and
+              abs(plots[1][2] - lay2["row"][2]) <= 0.5 and lay2["settings"][3] < lay2["row"][1] and lay2["side"] is None,
+              f"plots {[round(p[4], 1) for p in plots]} of half {half:.1f}, row {lay2['row']}")
+        check("the measurements' fold and the Snapshot button on the settings' line, right of it, folded",
+              abs(lay2["meas"][1] - lay2["box"][1]) <= 1.0 and abs(lay2["snap"][1] - lay2["box"][1]) <= 6.0 and
+              lay2["box"][2] < lay2["meas"][0] and lay2["meas"][2] < lay2["snap"][0] and lay2["settings"][5] < 50,
+              f"settings {lay2['box']}, measurements {lay2['meas']}, snapshot {lay2['snap']}, panel {lay2['settings']}")
         check("each plot at least 170 px tall", all(p[5] >= 170 for p in plots), ", ".join(f"{p[5]:.0f}" for p in plots))
         # The modulation boxes (interfaces.md, Section 42.3): one per row but the FRA stimulus's, 20 px after the filter
         # box, as large; source 3's and input 1's lines.
@@ -540,6 +551,17 @@ async def run(args, out, received):
               (r[0] >= gm["box"][1] or r[2] <= gm["box"][0]), f"{r}, box {gm['box']}")
         await cdp.shot(out / "generator_4_modulation_dialog.png")
         await cdp.js("document.getElementById('gm-close').click()")
+        # The measurements unfolded: the table under its summary, the plots lower by the fold's growth, still side by side
+        await cdp.js("document.getElementById('pv-meas-box').open = true")
+        await asyncio.sleep(0.4)
+        mo = await cdp.js(PAGE_LAYOUT)
+        rows = await cdp.js("document.querySelectorAll('#pv-table tr').length")
+        check("the measurements unfolded: the table's rows shown, the plots still side by side and at least 170 px tall",
+              rows >= 6 and mo["meas"][5] > 100 and all(p[5] >= 170 for p in mo["plots"]) and
+              abs(mo["plots"][0][1] - mo["plots"][1][1]) < 0.5,
+              f"{rows} rows, fold {mo['meas'][5]:.0f} px, plots {[round(p[5]) for p in mo['plots']]} px tall")
+        await cdp.shot(out / "generator_3b_measurements.png")
+        await cdp.js("document.getElementById('pv-meas-box').open = false")
         await cdp.js("document.getElementById('pv-box').open = true")
         await asyncio.sleep(0.3)
         await cdp.shot(out / "generator_3_preview_settings.png")

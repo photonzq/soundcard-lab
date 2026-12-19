@@ -1,7 +1,8 @@
 ### 100.12 The modulation as built: code 88, a warning band rule, and the diagram above the preview
 
 This subsection records the build of Section 100.11: the three software settings the user chose while it was built,
-where the build differs from the plan and why, the numbers its checks measured, and the one question it leaves open.
+where the build differs from the plan and why, the numbers its checks measured, and the place of the preview's
+measurements, which the user chose during the build.
 The interfaces are in `interfaces.md`, Section 42 (the rows, the parts, codes 88 and 77, the message `genmod`, the
 state, the page), with the preview's changes in Sections 8.1 and 8.10 and the separator in Section 9.5.
 
@@ -106,31 +107,37 @@ peak the page knows, and are not checked.
 height until the separator under it is moved, and scrolls inside it; each row but the FRA stimulus has its modulation
 box 20 px after its filter box, 200 px wide, so that the buses move right by 220 px as Eq. (399) foresaw. The separator
 lies across the page in the 6 px gap, as the side bars' separators do (`interfaces.md`, Section 9.5, item 6), and its
-height is kept per page. Under it the preview's settings fold above Output in time and Output spectrum, which stand side
-by side; unfolded, the settings stand in as many columns as the page's width holds. The time span runs to 10 s, and
-the trigger offers each row's own modulators.
+height is kept per page. Under it the preview's settings and its measurements fold on one line, with the Snapshot
+button at its right, above Output in time and Output spectrum, which stand side by side, half the width each; unfolded,
+the settings take the line's width and stand in as many columns as it holds. The time span runs to 10 s, and the
+trigger offers each row's own modulators.
 
 ![Figure {F1}](figures/framework_mod_page_built.png)
 
 *Figure {F1}. The Generator page as built, rendered by `frontend/checks/generator_render_check.py` in a headless Edge
 against a stand-in gateway with synthetic output (no engine, no interface): the block diagram across the page with a
 modulation box after each filter box (Input 1 modulated in amplitude by Input 2; Source 3, below the panel's edge, by its
-own 10 Hz sine in amplitude and 5 Hz sine in frequency), the preview's settings folded above the two plots side by side,
-the Snapshot button and the measurements beside them, and Source 3's modulation dialog open.*
+own 10 Hz sine in amplitude and 5 Hz sine in frequency), the preview's settings folded above the two plots, which stand
+side by side, half the width each, the Snapshot button at the right of the folds' line, and Source 3's modulation dialog
+open, which covers the measurements' fold.*
 
-**The measurements' place is the user's to choose.** Section 100.11 put the two plots side by side, half the width
-each, with the preview's settings folded above them; it did not place the Snapshot button and the table of
+**The measurements fold above the plots, as the user chose.** Section 100.11 put the two plots side by side, half the
+width each, with the preview's settings folded above them; it did not place the Snapshot button and the table of
 measurements (RMS, peak, DC, crest factor, frequency and the largest tone of each output), which stood under the plots
-before. The build puts them in a column 345 px wide beside the plots, so that both plots keep the lower panel's whole
-height and the readings stay in view; the plots are then 621 px wide each in a 1600-pixel window, 39 % of the width
-rather than half. Table {T2} gives the cases.
+before. The build first put them in a column 345 px wide beside the plots, which left each plot 621 px of a
+1600-pixel window, 39 % of its width. Of the cases of Table {T2} the user chose the fold: the Measurements fold beside
+the settings' fold, in a column 360 px wide, the Snapshot button stands at the right of the same line, and the plots
+take half the width each, 789 px in a 1600 × 1000 window, and 378 px of height while the folds are shut. Unfolded, the
+measurements leave the plots 199 px of height; the settings, unfolded, take the line's width and move the other two
+under them.
 
-*Table {T2}. The place of the Snapshot button and the measurements' table under the block diagram.*
+*Table {T2}. The place of the Snapshot button and the measurements' table under the block diagram, with what each case
+gives in a 1600 × 1000 window.*
 
 | Place | Consequence |
 |---|---|
-| A column beside the plots, as built | Both plots keep the lower panel's height; each takes 39 % of a 1600-pixel window's width; the readings always in view |
-| Folded beside the preview's settings, above the plots | The plots half the width each and the lower panel's height while it is folded; the readings one click away, and unfolded they take about 150 px of the plots' height |
+| A column beside the plots, built first | Both plots keep the lower panel's height; each takes 621 px, 39 % of the window's width; the readings always in view |
+| Folded beside the preview's settings, above the plots, chosen | The plots half the width each, 789 px, and 378 px high while the folds are shut; the readings one click away, and unfolded they leave the plots 199 px of height |
 | Under the plots, as before the build | The plots half the width each; the table takes about 190 px of the lower panel's height |
 
 **The preview keeps a longer history.** The output monitor's scope keeps the newest 2.2 s of every output for a span up

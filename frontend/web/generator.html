@@ -166,6 +166,17 @@
                     </select>
                 </div>
             </details>
+            <details id="pv-meas-box">
+                <summary id="pv-meas-sum" class="summary-line">Measurements</summary>
+                <div class="pv-meas-body">
+                    <p class="small msg-slot"><span id="pv-meas-note"></span><button type="button" class="info" id="pv-meas-about-i" data-info="pv-meas-about" aria-label="Information" hidden>&#xE946;</button><span id="pv-meas-about" class="info-pop" popover="manual">Each column is one output, over the newest frames x of that output, as many seconds as the line gives. RMS (dBFS) is 20 log10(√2·x_rms), so that a full-scale sine reads 0 dBFS; Peak (FS) is the largest |x|; DC (FS) is the mean; Crest factor is the largest |x| over the rms; Frequency (Hz) comes from the crossings, after a mean over one period of the strongest line has taken out what is slower. The largest tone comes from the Output spectrum instead, with the FFT length, Window and Averaging of Preview settings: the strongest bin above 10 Hz, Largest tone (Hz) the power-weighted centre of the window's main lobe around it, and Largest tone (dBFS) from the lobe's power divided by the window's ENBW in bins, read as a sine's peak in dBFS, so that a sine of peak A FS reads 20 log10 A.</span></p>
+                    <table class="counters fixed-values" id="pv-table"></table>
+                </div>
+            </details>
+            <div class="pv-snap">
+                <div class="buttons"><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
+                <p class="small" data-snapshot-msg></p>
+            </div>
         </div>
         <div class="plot-row">
             <div class="panel plot">
@@ -175,12 +186,6 @@
             <div class="panel plot">
                 <div class="plot-head"><h2>Output spectrum</h2><span id="pf-info" class="small value shrink"></span><a class="small" style="margin-left: auto" href="/api/trace/out_spectrum.csv" download title="The output spectrum shown, with the settings">Save CSV</a></div>
                 <canvas id="pfreq"></canvas>
-            </div>
-            <div class="panel pv-side">
-                <div class="buttons"><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
-                <p class="small" data-snapshot-msg></p>
-                <p class="small msg-slot"><span id="pv-meas-note"></span><button type="button" class="info" id="pv-meas-about-i" data-info="pv-meas-about" aria-label="Information" hidden>&#xE946;</button><span id="pv-meas-about" class="info-pop" popover="manual">Each column is one output, over the newest frames x of that output, as many seconds as the line gives. RMS (dBFS) is 20 log10(√2·x_rms), so that a full-scale sine reads 0 dBFS; Peak (FS) is the largest |x|; DC (FS) is the mean; Crest factor is the largest |x| over the rms; Frequency (Hz) comes from the crossings, after a mean over one period of the strongest line has taken out what is slower. The largest tone comes from the Output spectrum instead, with the FFT length, Window and Averaging of Preview settings: the strongest bin above 10 Hz, Largest tone (Hz) the power-weighted centre of the window's main lobe around it, and Largest tone (dBFS) from the lobe's power divided by the window's ENBW in bins, read as a sine's peak in dBFS, so that a sine of peak A FS reads 20 log10 A.</span></p>
-                <table class="counters fixed-values" id="pv-table"></table>
             </div>
         </div>
     </section>

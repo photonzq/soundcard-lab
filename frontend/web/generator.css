@@ -5,8 +5,8 @@
 /* The generator page (framework_plan.md, Section 100.11): the block diagram in a panel across the page's width above
    the preview of the output, a movable separator between them (splitter.js; interfaces.md, Section 9.5). The panel
    takes the diagram's height, at most 55 % of the page's, until the separator gives it a height; it scrolls the
-   diagram both ways when it is smaller. Below, the preview's settings fold above the two plots, which stand side by
-   side with the Snapshot button and the measurements beside them. */
+   diagram both ways when it is smaller. Below, the preview's settings and its measurements fold above the two plots,
+   which stand side by side, half the width each (the user's choice, framework_plan.md, Section 100.12). */
 main.generator {
     flex-direction: column;
 }
@@ -21,9 +21,42 @@ main.generator > .plots {
     flex: 1;
     min-height: 0;
 }
+/* The settings' fold, the measurements' fold and the Snapshot button on one line; the settings, unfolded, take the
+   panel's width, so that their pairs of a label and a field stand in as many columns as it holds, and the other two
+   move under them. The measurements' fold and the Snapshot column keep their widths, so that a reply under Snapshot
+   or the table's columns move nothing; a table of many outputs scrolls across in its fold. */
 main.generator .pv-panel {
     flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    column-gap: 16px;
+    row-gap: 4px;
 }
+main.generator .pv-panel > #pv-box {
+    flex: 1 1 300px;
+    min-width: 0;
+}
+main.generator .pv-panel > #pv-box[open] {
+    flex-basis: 100%;
+}
+main.generator .pv-panel > #pv-meas-box {
+    flex: none;
+    width: 360px;
+    min-width: 0;
+}
+.pv-meas-body {
+    overflow-x: auto;
+}
+main.generator .pv-panel > .pv-snap {
+    flex: none;
+    width: 240px;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+.pv-snap > .buttons { margin: 0; flex: none; }
+.pv-snap > [data-snapshot-msg] { margin: 0; flex: 1 1 0; min-width: 0; }
 .plot-row {
     flex: 1;
     min-height: 170px;
@@ -31,18 +64,9 @@ main.generator .pv-panel {
     gap: 6px;
 }
 .plot-row > .plot {
+    flex: 1 1 0;
     min-width: 0;
 }
-/* the Snapshot button and the measurements' table beside the plots, at the width of the table's two outputs; more
-   outputs scroll it across */
-.plot-row > .pv-side {
-    flex: none;
-    width: 345px;
-    overflow: auto;
-    scrollbar-gutter: stable;  /* a vertical scrollbar takes no width from the table */
-    box-sizing: border-box;
-}
-.pv-side > .buttons { margin-top: 0; }
 
 .diagram {
     position: relative;
@@ -390,7 +414,7 @@ dialog.gf-dialog .form {
 }
 
 /* The preview's headings wrap their scale controls and links to a second line rather than cut them where a plot,
-   half the page's width less the measurements, is too narrow for "Output in time" with both scales and Save CSV
+   half the page's width, is too narrow for "Output in time" with both scales and Save CSV
    (ui_audit.md, ACT-6). The cursor readout gives way first (.shrink), so the wrapping follows the width only. */
 .plot-row > .panel.plot > .plot-head { flex-wrap: wrap; row-gap: 2px; }
 

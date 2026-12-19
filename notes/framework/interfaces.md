@@ -660,10 +660,12 @@ its filter box, in Section 42.4.
   with a reservation, such as "Tone generator: held at the level limit.", and outputs whose factors differ from a
   block's first output), rows with the same text named together. A row with a warning there is drawn in the caution
   colour; plain confirmations are not shown.
-- **Preview.** The time plot and the spectrum of kinds 5 and 6, side by side under a folded box with the `preview`
-  settings whose summary states them, and beside them the Snapshot button and a table of `out_readout` with a
-  column per output. Unfolded, the settings stand in as many columns of a label and its field as the page's width
-  holds. The time span runs from 1 ms to 10 s. While the data are old the table keeps its rows
+- **Preview.** The time plot and the spectrum of kinds 5 and 6, side by side, half the width each, under one line with
+  two folded boxes and the Snapshot button at its right: the `preview` settings, whose summary states them, and the
+  Measurements, a table of `out_readout` with a column per output (the user's choice, framework_plan.md, Section
+  100.12). Unfolded, the settings take the line's width, so that they stand in as many columns of a label and its field
+  as the page's width holds, and the other two move under them; the Measurements unfold in a column 360 px wide, a
+  table of many outputs scrolling across in it. The time span runs from 1 ms to 10 s. While the data are old the table keeps its rows
   and columns with "-", and the headings drop "triggered" or "waiting for a trigger" and the bin width (the time plot
   keeps "free running"). The Output stream box's summary reads "Output stream counters", followed by the counts above
   zero other than packets as the table names them; the device and its format are the diagram's lines.
