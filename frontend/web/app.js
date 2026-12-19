@@ -1516,6 +1516,27 @@ $("sg-3d").addEventListener("click", () => {
     }
 });
 
+// ---- the zoom spectrum window (framework_plan.md, Section 99.11; interfaces.md, Section 40.5) --------------------------
+// The spectrum's Zoom opens /static/zoomspectrum.html in the window named scm-zoom (the Lock-in page's Zoom opens the same
+// window with a demodulator chosen). That window has a connection of its own; the frequency under this spectrum's
+// cursor goes to it on the browser channel scm-spectrum-cursor while the mouse hovers over the spectrum, at most every
+// 50 ms and when it changes, and the window keeps the last one for its centre "Spectrum cursor".
+$("spec-zoom").addEventListener("click", () => {
+    const w = typeof window.open === "function" ?
+        window.open("/static/zoomspectrum.html", "scm-zoom", "popup,width=1200,height=820") : null;
+    if (w && w.focus) w.focus();
+});
+const cursorChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("scm-spectrum-cursor") : null;
+let cursorSentHz = NaN, cursorSentAt = -Infinity;
+function sendCursor(hz) {
+    if (!cursorChannel || !(hz > 0) || !Number.isFinite(hz) || hz === cursorSentHz) return;
+    const now = performance.now();
+    if (now - cursorSentAt < 50) return;
+    cursorSentHz = hz;
+    cursorSentAt = now;
+    cursorChannel.postMessage({type: "cursor", hz});
+}
+
 // ---- messages ---------------------------------------------------------------------------------------------------------
 
 function send(obj) {
@@ -3905,6 +3926,7 @@ function specCursor() {
     placeReadout(P, out);
     crosshair(P);
     const fr = ax.at((hover.x - P.m.l) / P.pw), db = top - (hover.y - P.m.t) / P.ph * (top - bottom);
+    sendCursor(fr);  // the zoom spectrum window's centre "Spectrum cursor" (above)
     const axisUnit = commonUnit(rows), lin = specMap.lin;
     const parts = [cursorHz(fr, specFrame?.dx), lin ? (axisUnit ? linCell(db, axisUnit) : fnum(db, 3, 3, true)) :
         fnum(db, 3, 1, true) + (axisUnit ? " " + axisUnit : "")];

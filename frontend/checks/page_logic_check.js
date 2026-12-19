@@ -136,6 +136,13 @@ FakeSocket.OPEN = 1;
 // posts to it, the page's message listeners are kept to be called by the checks, and performance.now() reads a clock
 // the checks move.
 const xyPosted = [], xyOpened = [], winListeners = {}, clock = {t: 10000};
+// The browser channels the page opens (the zoom spectrum window's cursor, interfaces.md, Section 40.5): each records
+// what the page posts on it.
+const channelsOpened = [];
+class FakeChannel {
+    constructor(name) { this.name = name; this.posted = []; channelsOpened.push(this); }
+    postMessage(m) { this.posted.push(m); }
+}
 const xyWindow = {closed: false, focus() {},
                   postMessage: (m, origin, transfer) => xyPosted.push({m, origin, transfer})};
 const sandbox = {
@@ -165,6 +172,7 @@ const sandbox = {
     setTimeout: () => {}, clearTimeout: () => {},
     setInterval: fn => { intervals.push(fn); return intervals.length; },  // run by the checks when they need it
     WebSocket: FakeSocket,
+    BroadcastChannel: FakeChannel,
     Blob, Response, DecompressionStream,  // Node's own, as a browser has them: the persistence pictures' inflation
     // the requests the page sends with fetch (Shut down), each answered from fetchReply
     fetch: (url, options) => { fetches.push({url, options}); return Promise.resolve(fetchReply()); },
@@ -3484,6 +3492,28 @@ console.log("the 3D waterfall window");
         for (let i = 0; i < d.length; i++) d[i] = level(Math.floor(i / bins));
         return buf;
     };
+    // The zoom spectrum window (framework_plan.md, Section 99.11; interfaces.md, Section 40.5): the spectrum's Zoom
+    // opens it, and the frequency under the spectrum's cursor goes to it on the browser channel scm-spectrum-cursor.
+    const nZoom = xyOpened.length;
+    fire("spec-zoom");
+    check("zoom spectrum: the spectrum's Zoom opens /static/zoomspectrum.html in the window named scm-zoom (1 = yes)",
+          xyOpened.length - nZoom === 1 && xyOpened.at(-1).url === "/static/zoomspectrum.html" &&
+          xyOpened.at(-1).name === "scm-zoom" ? 1 : 0, 1, 0);
+    const cursorCh = channelsOpened.find(c => c.name === "scm-spectrum-cursor");
+    check("zoom spectrum: the page opens the browser channel scm-spectrum-cursor (1 = yes)", cursorCh ? 1 : 0, 1, 0);
+    if (cursorCh && run("specMap")) {
+        const nPosted = cursorCh.posted.length;
+        clock.t += 100;
+        run("hover = {plot: 'spectrum', x: 400, y: 100}; specCursor()");
+        const cm = cursorCh.posted.at(-1);
+        const want = run("specMap.ax.at((400 - specPlot.m.l) / specPlot.pw)");
+        check("zoom spectrum: a cursor over the spectrum is posted on the channel (1 = yes)",
+              cursorCh.posted.length - nPosted === 1 && cm.type === "cursor" ? 1 : 0, 1, 0);
+        check("  its frequency, the cursor's (Hz)", cm ? cm.hz : NaN, want, 1e-9);
+        run("specCursor()");
+        check("  the same frequency again is not posted again", cursorCh.posted.length - nPosted, 1, 0);
+        run("hover = null");
+    }
     elements["show-spectrogram"].checked = false;
     run("sendViews()");
     check("3D waterfall: the spectrogram unticked and no window, its rows not asked for (1 = yes)",

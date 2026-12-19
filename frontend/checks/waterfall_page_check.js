@@ -1,4 +1,4 @@
-// Runs the 3D waterfall window's script (web/waterfall.js, with display.js, plot.js, units.js and colormaps.js) in
+// Runs the 3D waterfall window's script (web/waterfall.js, with display.js, plot.js, units.js, colormaps.js and wf3d.js) in
 // Node against stand-ins for the browser's document, its canvases and the main page that opened the window, feeds it
 // the main page's messages (notes/framework/interfaces.md, Section 35) and checks what it asks for, the slices it
 // keeps, the geometry of the plan's Eqs. (295) and (296), and the drawing calls of design B (framework_plan.md,
@@ -114,7 +114,7 @@ const sandbox = {
     Event: function (type) { this.type = type; },
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "plot.js", "units.js", "colormaps.js", "waterfall.js"])
+for (const f of ["display.js", "plot.js", "units.js", "colormaps.js", "wf3d.js", "waterfall.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 // The timers and animation frames the page asked for, run until none is left.

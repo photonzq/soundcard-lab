@@ -2522,6 +2522,13 @@ $("li-set").addEventListener("click", () => {
     }
 });
 $("li-off").addEventListener("click", () => sendDemod("off"));
+// The zoom spectrum window with the selected demodulator chosen (framework_plan.md, Section 99.11; interfaces.md,
+// Section 40.5): the main page's spectrum heading opens the same window, named scm-zoom.
+$("li-zoom").addEventListener("click", () => {
+    const w = typeof window.open === "function" ?
+        window.open(`/static/zoomspectrum.html?demod=${demodIndex()}`, "scm-zoom", "popup,width=1200,height=820") : null;
+    if (w && w.focus) w.focus();
+});
 $("li-auto").addEventListener("click", () => sendDemod("autophase"));
 // Restart: the selected demodulator's filters only (command 53 with its number); the others and the PLLs run on
 $("li-reset").addEventListener("click", () => sendDemod("reset"));
