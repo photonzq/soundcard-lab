@@ -25,6 +25,13 @@
 4. Design C, a long transform of the whole band: the length a resolution needs, its memory, the size of a frame of
    every bin, and its operations per second, 2.5 N log2 N per record of N / fs seconds (the usual count for a real
    transform); design D, a Goertzel filter per line: its multiply-adds per second.
+5. The rejection the user asked for, 140 dB, and what more would cost: the equiripple stages at 140 and 160 dB
+   (lengths, multiplies, rejection reached), and the chain's multiplies, delay and settling at m = 4, 10 and 20 (at
+   180 dB scipy's Remez exchange, in double precision, stops converging for the last stage); then
+   the noise in one line of a zoom, L_d + 10 log10(B_enbw df) dBFS, from the Scarlett 2i2's loopback noise measured
+   110.4 dB below full scale over 20 Hz to 20 kHz (plan Section 25, Eq. 48, [S2]): L_d = -110.4 - 10 log10(19 980)
+   dBFS/sqrt(Hz), with Hann's 1.5 bins and HFT144D's 4.5386 bins, at the spacings of design B for 1600 lines, and the
+   residue of a component at 0 dBFS and at -20 dBFS outside the span, for 140, 160 and 180 dB, against that floor.
 
 Run:  python zoom_design_numbers.py      (a second or two)
 """
@@ -172,6 +179,37 @@ def designs_c_d():
               f"and channel (one per line and sample, as a Goertzel filter)")
 
 
+def rejection_choice():
+    print("\n5. Rejection: the equiripple stages at 140 and 160 dB")
+    print("   R(dB)  d: length / multiplies / rejection reached")
+    designs = {}
+    for r in (140.0, 160.0):
+        st = [halfband_equiripple(d, r) for d in range(8)]
+        designs[r] = st
+        print(f"   {r:5.0f}  " + "  ".join(f"d{d}: {L}/{k}/{att:.1f}" for d, (L, k, _, att) in enumerate(st)))
+        for m in (4, 10, 20):
+            mult, delay = 2.0, 0.0
+            for j in range(m):
+                L, k, _, _ = st[min(m - 1 - j, 7)]
+                mult += 2 * k / 2 ** (j + 1)
+                delay += (L - 1) / 2 * 2 ** j
+            f_out = FS / 2 ** m
+            print(f"          m = {m:2d}: {mult:6.2f} multiplies per input sample, delay {delay / FS:9.4f} s"
+                  f" = {delay / FS * f_out:5.1f} / f_out, settling {2 * delay / FS:9.4f} s")
+    ld = -110.4 - 10 * np.log10(19980.0)
+    print(f"   noise density from the Scarlett 2i2's loopback: L_d = -110.4 - 10 log10(19980) = {ld:.2f} dBFS/sqrt(Hz)")
+    print("   m   spacing (Hz)   line floor Hann (dBFS)   HFT144D (dBFS)   residues of 0 / -20 dBFS at 140, 160, 180 dB"
+          " (dBFS)   the strongest out-of-span component whose residue stays under the floor, floor + R (dBFS):"
+          " Hann / HFT144D at 140 dB, at 160 dB")
+    for m in (2, 4, 6, 8, 10, 12, 14, 16, 18, 20):
+        df = FS / 2 ** m / 2048
+        hann = ld + 10 * np.log10(1.5 * df)
+        hft = ld + 10 * np.log10(4.5386 * df)
+        res = "  ".join(f"{-r:5.0f}/{-20 - r:5.0f}" for r in (140, 160, 180))
+        lim = "   ".join(f"{hann + r:6.1f} / {hft + r:6.1f}" for r in (140, 160))
+        print(f"   {m:2d}  {df:12.4e}   {hann:22.1f}   {hft:14.1f}   {res}   {lim}")
+
+
 if __name__ == "__main__":
     design_a()
     design_b(100.0)
@@ -180,3 +218,4 @@ if __name__ == "__main__":
     design_b_equiripple(80.0)
     spans_table()
     designs_c_d()
+    rejection_choice()

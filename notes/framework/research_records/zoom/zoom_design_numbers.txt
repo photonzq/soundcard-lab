@@ -132,3 +132,26 @@
    D:   400 lines at 48000 Hz:     19.2 million multiply-adds per second and channel (one per line and sample, as a Goertzel filter)
    D:  1600 lines at 48000 Hz:     76.8 million multiply-adds per second and channel (one per line and sample, as a Goertzel filter)
    D:  6400 lines at 48000 Hz:    307.2 million multiply-adds per second and channel (one per line and sample, as a Goertzel filter)
+
+5. Rejection: the equiripple stages at 140 and 160 dB
+   R(dB)  d: length / multiplies / rejection reached
+     140  d0: 83/22/144.9  d1: 27/8/153.2  d2: 15/5/140.9  d3: 11/4/143.8  d4: 11/4/179.8  d5: 7/3/145.9  d6: 7/3/170.0  d7: 7/3/194.0
+          m =  4:  13.25 multiplies per input sample, delay    0.0083 s =  24.9 / f_out, settling    0.0166 s
+          m = 10:   8.11 multiplies per input sample, delay    0.5373 s =  25.2 / f_out, settling    1.0745 s
+          m = 20:   8.00 multiplies per input sample, delay  550.2293 s =  25.2 / f_out, settling 1100.4585 s
+     160  d0: 95/25/163.6  d1: 31/9/173.7  d2: 19/6/174.3  d3: 15/5/189.5  d4: 11/4/179.8  d5: 11/4/188.0  d6: 7/3/170.0  d7: 7/3/194.0
+          m =  4:  15.38 multiplies per input sample, delay    0.0096 s =  28.8 / f_out, settling    0.0192 s
+          m = 10:   8.21 multiplies per input sample, delay    0.6206 s =  29.1 / f_out, settling    1.2412 s
+          m = 20:   8.00 multiplies per input sample, delay  635.5626 s =  29.1 / f_out, settling 1271.1252 s
+   noise density from the Scarlett 2i2's loopback: L_d = -110.4 - 10 log10(19980) = -153.41 dBFS/sqrt(Hz)
+   m   spacing (Hz)   line floor Hann (dBFS)   HFT144D (dBFS)   residues of 0 / -20 dBFS at 140, 160, 180 dB (dBFS)   the strongest out-of-span component whose residue stays under the floor, floor + R (dBFS): Hann / HFT144D at 140 dB, at 160 dB
+    2    5.8594e+00                   -144.0           -139.2    -140/ -160   -160/ -180   -180/ -200     -4.0 /    0.8     16.0 /   20.8
+    4    1.4648e+00                   -150.0           -145.2    -140/ -160   -160/ -180   -180/ -200    -10.0 /   -5.2     10.0 /   14.8
+    6    3.6621e-01                   -156.0           -151.2    -140/ -160   -160/ -180   -180/ -200    -16.0 /  -11.2      4.0 /    8.8
+    8    9.1553e-02                   -162.0           -157.2    -140/ -160   -160/ -180   -180/ -200    -22.0 /  -17.2     -2.0 /    2.8
+   10    2.2888e-02                   -168.0           -163.2    -140/ -160   -160/ -180   -180/ -200    -28.0 /  -23.2     -8.0 /   -3.2
+   12    5.7220e-03                   -174.1           -169.3    -140/ -160   -160/ -180   -180/ -200    -34.1 /  -29.3    -14.1 /   -9.3
+   14    1.4305e-03                   -180.1           -175.3    -140/ -160   -160/ -180   -180/ -200    -40.1 /  -35.3    -20.1 /  -15.3
+   16    3.5763e-04                   -186.1           -181.3    -140/ -160   -160/ -180   -180/ -200    -46.1 /  -41.3    -26.1 /  -21.3
+   18    8.9407e-05                   -192.1           -187.3    -140/ -160   -160/ -180   -180/ -200    -52.1 /  -47.3    -32.1 /  -27.3
+   20    2.2352e-05                   -198.2           -193.3    -140/ -160   -160/ -180   -180/ -200    -58.2 /  -53.3    -38.2 /  -33.3

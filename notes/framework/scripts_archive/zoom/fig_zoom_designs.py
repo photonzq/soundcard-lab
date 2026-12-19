@@ -11,6 +11,10 @@ the section weighs.
       exact, but its memory, planning and data grow with the resolution).
   framework_zoom_goertzel: a Goertzel filter for each line, at the full rate (limited: any lines at any spacing, but
       every line costs a filter at the full rate).
+  framework_zoom_record: the user's design of the record (Section 99.7): the chain's outputs in a ring of the newest N,
+      a worker thread that transforms the newest n at a fixed rate whether or not the ring is full, the window's
+      progress bar, spectrum, spectrogram and 3D view (chosen: the display sharpens as the record fills, and no
+      transform holds the processing thread).
 Diagrams with flow_style.py (its layout check must pass); no numbers in the diagrams. The PNGs go into figures/, the
 PDFs are removed (only the PNG a note embeds is kept).
 Run:  python fig_zoom_designs.py [figure name ...]   (all of them without a name)
@@ -33,6 +37,7 @@ flow_style.ROLES.update({
     "gw": ("Gateway", COLORS["primary"], _tint(COLORS["primary"], 0.88), "-"),
     "page": ("Page", COLORS["purple_accent"], _tint(COLORS["purple_accent"], 0.88), "-"),
     "limit": ("Where the design is limited", COLORS["warm_accent"], _tint(COLORS["warm_accent"], 0.88), "--"),
+    "worker": ("Worker thread", COLORS["brown_accent"], _tint(COLORS["brown_accent"], 0.86), "-"),
 })
 flow_style.LINES["data"] = ("Samples or results",) + flow_style.LINES["data"][1:]
 flow_style.LINES["control"] = ("Settings or limits",) + flow_style.LINES["control"][1:]
@@ -118,8 +123,29 @@ def goertzel():
     return d
 
 
+def record():
+    d = Diagram(cols=5, rows=2, verdict="Chosen, the user's: the display sharpens as the record fills, and no "
+                "transform holds the processing thread", verdict_kind="good", **GRID)
+    d.block("chain", 0, 0, "Chain output", ["complex samples", "at the output", "rate"], role="eng")
+    d.block("ring", 1, 0, "Ring", ["the newest N", "samples, filled", "since a reset"], role="eng")
+    d.block("wake", 2, 0, "Worker thread", ["wakes at a fixed", "rate, copies the", "newest n"], role="worker")
+    d.block("fft", 3, 0, "Transform", ["window over n,", "padded to N,", "scaled for n"], role="worker")
+    d.block("res", 4, 0, "Result slot", ["the span's lines", "with n and N"], role="eng")
+    d.block("reset", 1, 1, "Reset", ["new centre, span", "or reference, or", "a break in data"], role="eng")
+    d.block("win", 3, 1, "Zoom window", ["spectrum with a", "progress bar,", "spectrogram, 3D"], role="page")
+    d.block("gw", 4, 1, "Gateway", ["relays the", "lines"], role="gw")
+    d.link("chain", "ring", sa="r", sb="l")
+    d.link("ring", "wake", sa="r", sb="l")
+    d.link("wake", "fft", sa="r", sb="l")
+    d.link("fft", "res", sa="r", sb="l")
+    d.link("res", "gw", sa="b", sb="t")
+    d.link("gw", "win", sa="l", sb="r")
+    d.link("reset", "ring", sa="t", sb="b", kind="control")
+    return d
+
+
 FIGURES = {"framework_zoom_lockin": lockin, "framework_zoom_iq": iq, "framework_zoom_long": long_fft,
-           "framework_zoom_goertzel": goertzel}
+           "framework_zoom_goertzel": goertzel, "framework_zoom_record": record}
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(FIGURES)
