@@ -1882,3 +1882,13 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `cal_read_window/insert_section95_9.py` | Plan Section 95.9 before Section 96, these rows and the `.gitignore` line. Argument: the repository root. | Historical |
 | `cal_read_window/rewrap_section95_9.py` | One line of Section 95.9 rewrapped to 120 characters, in the plan and in section95_9.md. Argument: the repository root. | Historical |
 | `cal_read_window/commit_section95_9.py` | The commit of the section, the figure, the output and these scripts through a temporary index. | Historical |
+| `cal_read_window/fig_read_stderr.py` | Figures 267 to 269 of plan Section 95.10: a flow diagram for each way of giving the averaged reading's standard error (measured from the seconds, predicted from the noise, both); the PNGs to `figures/`, the PDFs to the git-ignored `research_records/cal_read_window/local/`. | Current |
+| `cal_read_window/section95_10.md` | The text of plan Section 95.10 as inserted. | Historical |
+| `cal_read_window/insert_section95_10.py` | Plan Section 95.10 after Section 95.9, and these rows. Argument: the repository root. | Historical |
+| `cal_read_window/edit_page_stderr.py` | Plan Section 95.11: the reading's title with the standard error (`ppmText` in `calibration.js`) and the Input reading and Inputs information texts in `calibration.html`. Argument: the repository root. | Historical |
+| `cal_read_window/edit_checks_stderr.py` | Plan Section 95.11: the standard error's cases in `gateway/checks/calibration_check.cpp` and `frontend/checks/calibration_page_check.js`. Argument: the repository root. | Historical |
+| `cal_read_window/fix_checks_stderr.py` | Two expectations of `calibration_check.cpp` after the first run: the 10 ppm case's tolerance, which the stand-in's float32 samples set, and the clipped reading's reply. Argument: the repository root. | Historical |
+| `cal_read_window/edit_interfaces_stderr.py` | interfaces.md Section 22.4: the `read` reply's standard error and the state's `reading.std_error`. Argument: the repository root. | Historical |
+| `cal_read_window/section95_11.md`, `section95_11_run.md` | The text of plan Section 95.11 as inserted, and its paragraph on the build and the checks. | Historical |
+| `cal_read_window/insert_section95_11.py` | Plan Section 95.11 after Section 95.10, Section 95.10's sentence on the sums, and these rows. Argument: the repository root. | Historical |
+| `cal_read_window/commit_stderr.py` | The commit of the code, the checks, interfaces.md, the plan's Sections 95.10 and 95.11, their figures and these scripts through a temporary index. | Historical |
