@@ -2,7 +2,9 @@
 E2x2's converters under either system, as four boxes from left to right, with the mechanisms of the note's Table 24
 under the layer where each acts and the mark each leaves in the slip test. A diagram, not data; drawn with the
 plotting note's style (Arial, the palette), 600 dpi PNG and a PDF. The first draft's labels overflowed their boxes;
-this version has shorter labels, wider boxes and no numbers in the boxes.
+this version has shorter labels, wider boxes and no numbers in the boxes. After Section 11 the host controller's box
+also holds the late restart that keeps every sample, the FIFO's box no longer names Linux, and the footer says which
+two mechanisms the Linux slips fit.
 
 Outputs: ../../figures/framework_e2x2_drop_layers.png, which the note embeds, and the PDF in
 ../../research_records/e2x2_link/slip_test/local/figures/, which .gitignore keeps out of the repository.
@@ -34,9 +36,15 @@ MECHANISMS = [
     (0, "Frames dropped or\nadded in the chain", "Step of a few frames,\nno zeros\n(Windows, $-2$)",
      COLORS["purple_accent"]),
     (1, "Software falls\nbehind the queue", "Gap of whole\ntransfers, 1 ms\nor more", COLORS["neutral"]),
-    (2, "Controller misses\nservice intervals", "Missing or zero-\nfilled packets,\nboth ways", COLORS["cool_accent"]),
-    (3, "FIFO runs dry,\npackets on time", "Step of $+n$ packets,\nevery sample kept\n(Linux)", COLORS["warm_accent"]),
+    (2, "Controller restarts late\nor misses service", "Step of $+k$ packets,\nsamples kept, or\nmissing packets",
+     COLORS["cool_accent"]),
+    (3, "FIFO runs dry,\npackets on time", "Step of $+n$ packets,\nsamples kept; the\nFIFO keeps the silence",
+     COLORS["warm_accent"]),
 ]
+FOOTER = ["Top: the layers of the playback's path. Middle: what can go wrong in each (Table 24). Bottom: its mark in the "
+          "slip test.",
+          "The Linux slips fit the controller's late restart, or the FIFO running dry if it is far larger than the "
+          "reference's (Section 11)."]
 
 
 def style():
@@ -80,8 +88,7 @@ def main():
         box(ax, x, 1.55, w, 0.75, color, lw=1.2)
         ax.text(x + w / 2, 1.925, label, ha="center", va="center", color=color, linespacing=1.35)
         ax.text(x + w / 2, 1.38, mark, ha="center", va="top", linespacing=1.35)
-    ax.text(xs[0], 0.02, "Top: the layers of the playback's path. Middle: what can go wrong in each (Table 24). "
-                         "Bottom: its mark in the slip test.", ha="left", va="bottom", color=COLORS["annotation"])
+    ax.text(xs[0], -0.25, "\n".join(FOOTER), ha="left", va="bottom", color=COLORS["annotation"], linespacing=1.5)
 
     FIG.mkdir(parents=True, exist_ok=True)
     LOCAL.mkdir(parents=True, exist_ok=True)

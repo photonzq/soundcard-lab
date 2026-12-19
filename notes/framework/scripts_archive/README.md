@@ -1577,6 +1577,10 @@ stay in `e2x2_rate/`. Run these from this folder unless a row says otherwise.
 | `frame_drops_note/references_section11.md` | The note's reference entries [FD9] to [FD11], as inserted. | Note |
 | `frame_drops_note/insert_section11.py` | Inserts Section 11 before the note's references, appends [FD9] to [FD11], and points to Section 11 from Section 1. | Historical |
 | `frame_drops_note/readme_section11_rows.py` | These rows. | Historical |
+| `frame_drops_note/revise_earlier_sections.py` | The note's earlier sections brought into line with Section 11 at the user's request (56 replacements): Section 1's points, Section 4.5's heading and closing sentence, the refill of Sections 6.5 and 8.4, the counts of Sections 7.1, 8.12 and 8.16 and Table 19 (175 events), the decay's reading in Sections 7.5 and 7.7, the xHCI bound of Section 8.3, Section 8.5's third point, the firmware claim of Section 8.11, the conclusions of Section 8.14, Sections 10.1 to 10.4 and 10.6 with a new row of Table 24, and Section 11's statements of what was revised. The archived section texts stay as inserted. `--dry-run` only checks. | Historical |
+| `frame_drops_note/readme_step7_revise.py` | Step 7 of `engine/README.md` brought into line with Section 11: the cause left open between the firmware and the USB controller's timing, the queue the flag keeps named, about one transfer queued without it. | Historical |
+| `frame_drops_note/stage_readme_rows.py` | Stages only these rows of the archive README when another session has uncommitted rows in it: the committed README with these rows becomes the staged blob, the working file is left as it is. | Historical |
+| `frame_drops_note/readme_revision_rows.py` | These rows. | Historical |
 | `frame_drops_note/readme_frame_drops.py` | These rows and the three figure rows' new wording. | Historical |
 
 The sources of Section 10 and what each says are listed in
