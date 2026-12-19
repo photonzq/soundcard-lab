@@ -1604,14 +1604,14 @@ in its order, numbered here; "Verdict" is whether the claim holds in the code, "
 
 | ID | Review | The claim | Verdict | Outcome |
 |---|---|---|---|---|
-| C1 | 3.1 | The engine's spectrum transforms every segment as soon as it is complete, while the results are published at most 30 times a second, so at high rates and overlaps most transforms are never seen in the latest-frame mode (`welch_feed`, `live.cpp`) | holds; the review's 36 % and 84 % are 50 % and 85.7 % by the code's rule | larger, read below |
-| C2 | 3.1 | At 192 kHz, 1024 points and 96.875 % overlap that is 6000 transforms a second a channel for 30 published, 99.5 % of them unseen | holds exactly | larger, read below with C1 |
+| C1 | 3.1 | The engine's spectrum transforms every segment as soon as it is complete, while the results are published at most 30 times a second, so at high rates and overlaps most transforms are never seen in the latest-frame mode (`welch_feed`, `live.cpp`) | holds; the review's 36 % and 84 % are 50 % and 85.7 % by the code's rule | taken on the user's word (3bbf1945, plan Section 104): 5 s of eight channels at 192 kHz, 1024 points and 96.875 % fed in 748.5 ms before and 18.7 ms after |
+| C2 | 3.1 | At 192 kHz, 1024 points and 96.875 % overlap that is 6000 transforms a second a channel for 30 published, 99.5 % of them unseen | holds exactly | taken with C1 (3bbf1945), 6000 segments transformed a second to 25 |
 | C3 | 3.3 | A finite linear average that completes less than the publication interval after the last publication stays unpublished, since the completed average no longer advances `acc_end_index` (`live.cpp`, `spectrum.cpp`) | holds | taken (a349cfcd) |
-| C4 | 4.1 | Each segment's overlap is moved with `memmove` in the engine's spectrum and the gateway's spectrogram, $f_s\,o/(1 - o)$ samples a second a channel, 190 MB/s for eight channels at 192 kHz and 96.875 %; a circular buffer would avoid it | holds | not worth a redesign, read below |
+| C4 | 4.1 | Each segment's overlap is moved with `memmove` in the engine's spectrum and the gateway's spectrogram, $f_s\,o/(1 - o)$ samples a second a channel, 190 MB/s for eight channels at 192 kHz and 96.875 %; a circular buffer would avoid it | holds | not worth a redesign; the clip test and the preview's history found beside it taken on the user's word (f5910970, 8f085bf3, plan Section 104) |
 | C5 | 4.2 | A change of the averaging, its count, the cross pair, its polarity or the overload rejection rebuilds the whole spectrum: the window (seven cosines a sample for HFT144D, 3.67 million at 524 288 points), the FFT plan and the buffers | holds, and for every spectrum setting | not helping, 42 ms once per change at the largest size |
 | C6 | 4.3 | Every configuration allocates the cross-spectrum and vector-average buffers and an FFT work buffer, whether used or not: 32 MiB for the vector average at 524 288 points and eight channels, about 12 MiB for the cross spectrum, 4 MiB of work the FFTW forward path does not need | holds | not helping, 22 ms once per restart at the largest size |
-| C7 | 5.1 | The gateway's readout, up to five a second, converts the whole spectrum from dB back to power and repeats every spectral measurement although the spectrum has not changed (a 524 288-point spectrum at 48 kHz and 50 % comes every 5.46 s, a held one never); caching them by the spectrum's result number and the measurement settings saves that | holds, the J-test included | worth doing, 23 ms a readout under the lock; read below |
-| C8 | 5.2 | The A-weighting gain is evaluated for every bin of every channel at every measurement; it depends only on the rate and the length | holds | part of C7 |
+| C7 | 5.1 | The gateway's readout, up to five a second, converts the whole spectrum from dB back to power and repeats every spectral measurement although the spectrum has not changed (a 524 288-point spectrum at 48 kHz and 50 % comes every 5.46 s, a held one never); caching them by the spectrum's result number and the measurement settings saves that | holds, the J-test included | taken on the user's word (c13906a7, plan Section 104), 115 ms a second to 4.2 ms at 524 288 points |
+| C8 | 5.2 | The A-weighting gain is evaluated for every bin of every channel at every measurement; it depends only on the rate and the length | holds | taken with C7 (c13906a7): the gains are computed once per spectrum |
 | C9 | 5.3 | `meas_peak_frequency` falls back, without a frequency hint, to an FFT of $4 \times 2^{\lceil \log_2 n \rceil}$ points even on a silent trace: 8 388 608 points and 224 MiB of temporary arrays for 10 s at 192 kHz; a constant trace could be recognised first | holds | taken (48b8caf1), 278 ms to 2.6 ms |
 | C10 | 5.3 | Its peak search could use squared magnitudes and the three bins around the peak for the logarithmic interpolation, which gives the same result without a magnitude array | holds | taken (241a3482), 308 ms to 267 ms |
 | C11 | 6.1-6.2 | The harmonic fit updates the whole lower triangle of its Gram matrix for every sample, 231 elements for ten harmonics; by the product-to-sum identities the matrix follows from $4K + 1$ weighted trigonometric sums, 41 for ten harmonics | holds | larger, not now; read below |
@@ -1689,7 +1689,11 @@ instead of one up to a thirtieth of a second newer. The review's form, a transfo
 segment read back from the input ring, as the triggered path does it, saves the same but has to reproduce the hop grid,
 the breaks, the rejected count, the indices, Hold, $P = 0$, the cross row and the input filter's output, which the ring
 does not hold. Either matters only for short segments at high overlaps and rates, settings whose extra spectra the page
-cannot show anyway. My read: the first form, if such settings are in use; otherwise leave it.
+cannot show anyway. My read: the first form, if such settings are in use; otherwise leave it. **Built** on the
+user's word (plan Section 104, commit 3bbf1945), in the first form with one addition: without overload rejection only
+the last segment of each feed that can be published is transformed, since the publication is decided after the feed.
+Feeding 5 s of eight channels at 192 kHz and 96.875 % took 748.5 ms before and 18.7 ms after at 1024 points, and 1054
+ms and 59 ms at 8192 points, with the same published spectra; Hold now keeps the spectrum last published.
 
 ### A completed linear average was not published when it completed within the publication interval (C3)
 
@@ -1722,7 +1726,12 @@ the whole segment again for every segment, each sample $N/h$ times (32 at 96.875
 sample, kept while the segment fills, would make it one comparison per sample. And the Generator page's preview moves
 its 2.2 s scope history with `memmove` at every pump pass, under the gateway's lock: 25 MB/s at 48 kHz in stereo, up to
 400 MB/s at 192 kHz and eight channels. **Read:** leave the segment buffer; the clip scan's one-comparison form and a
-circular history for the Generator preview are the parts worth doing, both small, if the user wants them.
+circular history for the Generator preview are the parts worth doing, both small, if the user wants them. **Built**
+on the user's word (plan Section 104). The clip test compares the newest clipped sample's index with the segment's
+first frame (f5910970): 5 s of a linear average with rejection, 8192 points and eight channels at 192 kHz, took 1289 ms
+before and 1116 ms after, with the same segments rejected. The preview's history has a slack of a quarter of its length
+instead of a ring (8f085bf3), since its readers need the newest frames in one piece: 10 s of eight channels at 192 kHz
+took 247 ms before and 16 ms after at the gateway's 30 passes a second. The segment buffer is left as it was.
 
 ### Every spectrum setting rebuilds the whole spectrum, but once per change (C5)
 
@@ -1766,7 +1775,11 @@ ms a readout: five a second are 12 % of a core, each holding the gateway's lock 
 spectrum stays the same. **Read:** worth doing. A cache of the rows' measurements, the crosstalk and the frequency
 hints, kept with the gateway's count of spectra taken from the engine (the result's own number starts again with each
 engine) and with the measurement settings (the band, the harmonics, the J-test's word length and margin), would leave
-only the JSON. It touches `main_page.cpp` only and is ready to be built if the user wants it.
+only the JSON. It touches `main_page.cpp` only and is ready to be built if the user wants it. **Built** on the user's
+word (plan Section 104, commit c13906a7): the rows' measurements, with the J-test's and the crosstalk, are kept with
+the gateway's count of spectra taken and the measurement settings, and the frequency hints are taken from them as
+before. A readout of an unchanged spectrum with unchanged settings writes the kept measurements out; the measurements'
+time at 524 288 points and 48 kHz falls from 115 ms to 4.2 ms a second (plan Eq. 424).
 
 Found beside it, by reading the code and not tested: the readout's spectrum and scope results are taken from the engine
 only in `send_engine_traces`, which runs only while a page is open (`gw_core.cpp`), while the Meters log also builds
@@ -2003,12 +2016,13 @@ The costs measured for the claims left as they are, the same in both builds:
 
 ### What is left for a decision
 
-Nine fixes are taken (C3, C9, C10, C13, C14, C18, C21, C22, C23), C18 on the user's word after its read. These reads
-wait for the user: the latest-frame skip of unpublishable transforms (C1, C2); the readout's cache of its spectral
-measurements (C7, C8), which this computer's 23 ms a readout makes worth doing; the FIR previews' time response (C24); a
-limit on the analysis load and its cases (C25); and the harmonic playback's cap at 192 kHz and its cases (found with C14). One
-finding is a bug rather than a cost, found by reading and not yet tested: the Meters log's readout without an open page
-(found with C7). The half-band's wording (C26) is corrected in plan Section 99.4 (da960084); the zoom's repeated
+Fourteen claims are taken: C3, C9, C10, C13, C14, C21, C22 and C23 as small fixes, and on the user's word after
+their reads C18 (plan Section 103) and C1, C2, C4's clip test and Generator preview history, C7 and C8 (plan Section
+104); C4's own claim, the move of each segment's overlap, stays as it was. These reads wait for the user: the FIR
+previews' time response (C24); a limit on the analysis load and its cases (C25); and the harmonic playback's cap at
+192 kHz and its cases (found with C14). One finding is a bug rather than a cost, found by reading and not yet tested:
+the Meters log's readout without an open page (found with C7). The half-band's wording (C26) is corrected in plan
+Section 99.4 (da960084); the zoom's repeated
 transform of the record in progress, 66 times per output at $m = 20$ and the default 3 Hz (plan Section 99.13), is an
 engine change that also waits for the user.
 
