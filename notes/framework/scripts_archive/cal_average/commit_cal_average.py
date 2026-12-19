@@ -2,7 +2,10 @@
 index and the other sessions' changes in the working tree stay as they are: each blob from the working file through
 git's own conversion (hash-object --path), checked against an ordinary read of the file (line ends converted) and for
 NUL bytes; the index is HEAD's plus these paths; main moves only from the HEAD read at the start; the shared index then
-takes the new blobs for these paths alone. The identity is the repository's own (git config).
+takes the new blobs for these paths alone. The identity is the repository's own (git config). The plan and the
+archive's index, in which another session's section stood in the working tree beside this one, are built instead
+from HEAD's text by this work's own scripts (plan_95_design.py and plan_95_decisions.py; readme_cal_average.py), the section they add
+checked to stand word for word in the working file.
 
 Usage: python commit_cal_average.py <repository root> <private index path>
 """

@@ -34,7 +34,7 @@ disk but are no longer listed, until the folder is set back or the files are cop
 | Format identifier | `"format": "soundcard-impedance-calibration"` with `"version": 1` | `"format": "scm-calibration-1"`, the version being part of the string |
 | Written by | Save on the page; Import of a downloaded set | Save on the page |
 | Download | `GET /impedance/sets/NAME.json` (a saved set), `GET /impedance/set/current.json` (the steps now held) | `GET /calibration/file/NAME.json` |
-| Upload | Import on the page | None: a file is copied into the folder by hand |
+| Upload | Import on the page; the Files page's Upload | The Files page's Upload (`interfaces.md`, Section 8.2) |
 | Gateway code | `impedance.cpp`: `set_record`, `set_save`, `apply_set`, `set_load`, `set_import`, `list_sets` | `calibration.cpp`: `serialize_cal_file`, `parse_cal_file_json`, `do_file`, `load_current_file`, `list_cal_files` |
 
 ## 2. Rules common to both files
@@ -119,7 +119,9 @@ and steps (Section 3.5). **Delete** removes the file.
 under the download name `impedance-set-NAME.json`. Its Export current downloads the steps now held in the gateway, from
 `GET /impedance/set/current.json`, as Save would write them, with the name of the set loaded last or `unsaved`. The
 page's Import reads a file in the browser and sends it to the gateway (the message `set_import` of `interfaces.md`,
-Section 4), which writes it into the sets' folder (Section 3.5).
+Section 4), which writes it into the sets' folder (Section 3.5). The Files page lists the sets too, with the same
+download and Delete, and its Upload writes a set into the folder under the file's own name when the format is the
+set's and its `version` one Load reads (`interfaces.md`, Section 8.2; `framework_plan.md`, Section 97).
 
 ### 3.2 The top-level fields
 
@@ -370,8 +372,11 @@ folder's `.json` files whose `format` is `scm-calibration-1` (`list_cal_files`),
 The page offers New, Save, Load and Delete (the `file` operation of `interfaces.md`, Section 22.4). Save writes the
 calibration in force under the name given or, when none is given, under its `name` field (read on Load, normally the
 file's own name), and records that name in `current.txt`.
-`GET /calibration/file/NAME.json` downloads a file as it is on disk. There is no import of a whole file: a file made
-elsewhere is copied into the folder and then loaded. Each part of the calibration also downloads as CSV from
+`GET /calibration/file/NAME.json` downloads a file as it is on disk. A file made elsewhere comes in through the Files
+page's Upload, which writes a `.json` file whose `format` is `scm-calibration-1` into this folder when its name is
+one the page takes and it reads as Load reads it (`interfaces.md`, Section 8.2; `framework_plan.md`, Section 97), or
+is copied into the folder by hand; Load then puts it in force. The Files page also lists the files, with the same
+download and Delete. Each part of the calibration also downloads as CSV from
 `GET /calibration/PART.csv`, where PART is `outputs`, `inputs` (the factors), `spl` (the offsets) or `curve-N` (input
 channel N's curve, N from 0), in the columns of `framework_plan.md`, Table 54; the CSV files are the parts' own
 exchange format and are not described further here.
@@ -693,9 +698,9 @@ built.
   cases are: leave it as it is; record the state in each step's `settings` within version 1 (it survives a version-1
   Save there, Section 5.2), with the page marking a step whose state differs; or refuse a sweep whose state differs from
   the steps'.
-- **Importing a calibration file.** The Calibration page has no import of a whole JSON file, so a file from another
-  computer is copied into the folder by hand. The cases are: keep it so, or add an Import like the impedance page's,
-  checking the format and choosing a free name.
+- **Importing a calibration file**, settled: the Files page's Upload writes a calibration file from another computer
+  into the folder under its own name, after checking it as Load reads it, and asks before replacing one of that
+  name (Section 4.1; `framework_plan.md`, Section 97). The Calibration page itself still has no Import.
 - **A version-2 file in force under a version-1 gateway.** The silent start with an empty calibration of Section 5.3
   could be made visible: the cases are a message on the Calibration page naming the file that could not be read, or
   leaving it as it is.

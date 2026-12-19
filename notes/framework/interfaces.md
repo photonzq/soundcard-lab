@@ -686,12 +686,31 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
   **Upload** sends each file chosen as the body of `POST /api/data/upload?dir=SUB&name=NAME[&replace=1]`: the file is
   written as `SUB/NAME` (`files` when `dir` is empty; the folders made as needed), its name kept to ASCII letters,
   digits, spaces, dots, hyphens and underscores (any other character an underscore), as `NAME.part` first and renamed
-  once whole. It takes WAV, RF64, CSV and text files; a `.json` file goes to `presets/` and only when it is a preset.
-  The answer is `{ok, message, file, bytes}`, status 200; 409 with `exists: true` when the file is there and `replace`
-  is not 1 (the page then asks and sends it again with `replace=1`); 400 for a kind, a folder (the program's own, `..`,
-  another character) or a body that did not arrive whole; 507 when the disk lacks room for the body and 64 MiB.
+  once whole. It takes WAV, RF64, CSV and text files. A `.json` file is read whole first, 16 MB at most, and goes by
+  its `format` whatever `dir` says (framework_plan.md, Section 97): a preset (`soundcard-preset`) to `presets/`; a
+  calibration file (`scm-calibration-1`) to `calibration/` when its name is one the Calibration page takes and its
+  text reads as that page's Load reads it; a fixture calibration set (`soundcard-impedance-calibration`) to
+  `impedance_sets/` when its name is one the Impedance page takes and its `version` one that page's Load reads; any
+  other JSON is refused ("Not uploaded: NAME is not a preset, a calibration file or a fixture calibration set ...",
+  or "Not uploaded: NAME is a calibration file, but REASON."). After an upload into `impedance_sets/` the state
+  lists the sets again. The answer is `{ok, message, file, bytes}`, status 200; 409 with `exists: true` when the file
+  is there and `replace` is not 1 (the page then asks and sends it again with `replace=1`); 400 for a kind, a folder
+  (the program's own, `..`, another character), a JSON file of another format or one its page could not read, or a
+  body that did not arrive whole; 507 when the disk lacks room for the body and 64 MiB.
 - **Presets** lie in the folder's `presets/`, and each saved snapshot holds its own `preset.json`; the page lists the
   former in a table Presets below the saved snapshots, with a JSON download and Delete (Section 36.6).
+- **Calibrations and Impedance fixture sets** lie in the folder's `calibration/` and `impedance_sets/`. The page
+  lists them in two tables below Presets, from `GET /api/calibrations`: `{calibrations: [{file, name, note, created,
+  instruments, bytes, mtime, in_force}], fixture_sets: [{file, name, comment, saved_at, steps, bytes, mtime}]}`, the
+  calibration files whose `format` is `scm-calibration-1` by name without regard to case, `in_force` true for the
+  file `current.txt` names, and the sets as the Impedance page lists them, `mtime` in seconds since 1970
+  (framework_plan.md, Section 97). A row's Note gives "in force", the note or the set's comment and steps, and when
+  the file was saved. Each row has a JSON download from its page's own route (`GET /calibration/file/NAME.json`,
+  Section 22.4; `GET /impedance/sets/NAME.json`) and Delete, which asks first, saying of the calibration in force that
+  it stays in force, marked not saved, and sends the owning page's own request (`{type: "calibration", action:
+  "file", op: "delete", name}`; `{type: "impedance", action: "set_delete", name}`). A refusal of this page's
+  request shows on the folder's line ("Calibration not deleted: REASON", or the Impedance page's "The set was not
+  deleted: REASON"); a Delete done shows only as the row leaving its table.
 - **Snapshots.** A snapshot keeps every result the gateway has at that moment, as traces: the scope's samples (the input
   frames of the trace shown, at full rate, with the time from the trigger), the spectrum (dBFS, with a cross row if on),
   the measurements, the generator page's preview (the output's trace and spectrum) while it is open, the frequency
