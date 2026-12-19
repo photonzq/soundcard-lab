@@ -143,14 +143,27 @@ FftRealD* fft_plan_d(uint32_t n, bool reused) {
 void history_init(ScopeHistory* h, uint32_t channels, uint64_t frames) {
     h->channels = channels;
     h->cap = frames;
-    h->buf.assign(static_cast<size_t>(frames * channels), 0.0f);
+    h->buf.assign(static_cast<size_t>(2 * frames * channels), 0.0f);
+    h->w = 0;
     h->n = 0;
     h->end_index = 0;
     h->epoch = 0;
 }
 
+void history_reserve(ScopeHistory* h, uint64_t frames) {
+    if (frames <= h->cap) return;
+    const uint64_t ch = h->channels, keep = h->n;
+    std::vector<float> buf(static_cast<size_t>(2 * frames * ch), 0.0f);
+    if (keep > 0)
+        std::memcpy(buf.data(), h->buf.data() + (h->w - keep) * ch, static_cast<size_t>(keep * ch) * sizeof(float));
+    h->buf.swap(buf);
+    h->cap = frames;
+    h->w = keep;
+}
+
 void history_clear(ScopeHistory* h) {
     h->n = 0;
+    h->w = 0;
     h->epoch += 1;
 }
 
@@ -158,11 +171,18 @@ void history_add(ScopeHistory* h, uint64_t first_index, const float* data, uint6
     if (after_break || first_index != h->end_index) history_clear(h);
     const uint64_t cap = h->cap, ch = h->channels;
     if (m >= cap) {
-        std::memcpy(h->buf.data(), data + (m - cap) * ch, static_cast<size_t>(cap * ch) * sizeof(float));
+        if (cap > 0) std::memcpy(h->buf.data(), data + (m - cap) * ch, static_cast<size_t>(cap * ch) * sizeof(float));
+        h->w = cap;
         h->n = cap;
     } else if (m > 0) {
-        std::memmove(h->buf.data(), h->buf.data() + m * ch, static_cast<size_t>((cap - m) * ch) * sizeof(float));
-        std::memcpy(h->buf.data() + (cap - m) * ch, data, static_cast<size_t>(m * ch) * sizeof(float));
+        if (h->w + m > 2 * cap) {  // the end of the buffer: the frames still needed move to its start
+            const uint64_t keep = std::min(h->n, cap - m);
+            std::memmove(h->buf.data(), h->buf.data() + (h->w - keep) * ch, static_cast<size_t>(keep * ch) * sizeof(float));
+            h->w = keep;
+            h->n = keep;
+        }
+        std::memcpy(h->buf.data() + h->w * ch, data, static_cast<size_t>(m * ch) * sizeof(float));
+        h->w += m;
         h->n = std::min(cap, h->n + m);
     }
     h->end_index = first_index + m;
@@ -171,7 +191,7 @@ void history_add(ScopeHistory* h, uint64_t first_index, const float* data, uint6
 const float* history_newest(const ScopeHistory* h, uint64_t frames, uint64_t* got) {
     frames = std::min(frames, h->n);
     *got = frames;
-    return h->buf.data() + (h->cap - frames) * h->channels;
+    return h->buf.data() + (h->w - frames) * h->channels;
 }
 
 void minmax(const float* y, uint64_t n, uint32_t ch, uint32_t pixels, std::vector<float>* out) {
@@ -218,7 +238,9 @@ void scope_init(Scope* s, double rate, uint32_t channels) {
     s->position = 0.1;
     s->holdoff = 0.0;
     s->run_state = SCOPE_RUNNING;
-    history_init(&s->history, channels, static_cast<uint64_t>(rate * 2.2));  // spans up to 1 s with room for a trigger
+    // spans up to 1 s with 1.2 s of room for a trigger; a longer span (the preview's, up to 10 s) grows it
+    // (scope_configure)
+    history_init(&s->history, channels, static_cast<uint64_t>(rate * 2.2));
     s->has_last = false;
     s->last = RefScopeTrace{};
     s->last_id = 0;
@@ -241,7 +263,10 @@ void scope_configure(Scope* s, double span, int mode, double level, double chann
                      double holdoff) {
     const double old_level = s->level, old_holdoff = s->holdoff, old_span = s->span, old_position = s->position;
     const int old_channel = s->channel, old_slope = s->slope, old_mode = s->mode;
-    if (!std::isnan(span)) s->span = clampd(span, 1e-4, 1.0);
+    if (!std::isnan(span)) s->span = clampd(span, 1e-4, 10.0);
+    // the history keeps the span and 1.2 s of room for a trigger, at least the 2.2 s scope_init gives it (the same
+    // product, so that a span up to 1 s leaves it as it is)
+    history_reserve(&s->history, static_cast<uint64_t>(s->rate * std::max(2.2, s->span + 1.2)));
     if (mode >= 0 && mode <= 3) s->mode = mode;
     // The level trigger's chain is not kept up while the generator mode is on: it starts again on a change to or from
     // that mode, as at a change of its settings.

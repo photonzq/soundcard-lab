@@ -58,17 +58,24 @@ double round_half_even(double x);
 // ---- the scope ----------------------------------------------------------------------------------------------------------
 
 // The newest frames of one stream, continuous, for the scope; cleared at a break. `epoch` counts the clearings, so
-// that a user of the history notices that the data no longer follow on.
+// that a user of the history notices that the data no longer follow on. The buffer holds twice the cap and is written
+// forward; when a write would pass its end, the newest frames (at most the cap) move to its start, about once every cap
+// frames, so that a write costs its own frames however long the history is (the Generator page's preview keeps up to
+// 11.2 s for a span of 10 s: framework_plan.md, Section 100.12), and the newest frames always lie together, ending at
+// frame w.
 struct ScopeHistory {
     uint32_t channels;
-    uint64_t cap;            // frames buf holds
-    std::vector<float> buf;  // cap x channels
-    uint64_t n;              // valid frames at the end of buf
+    uint64_t cap;            // frames the history keeps
+    std::vector<float> buf;  // 2 cap x channels
+    uint64_t w;              // the frames written into buf: the newest end at frame w
+    uint64_t n;              // valid frames, the last n before w (n <= cap, n <= w)
     uint64_t end_index;      // engine index one past the newest frame
     uint64_t epoch;
 };
 
 void history_init(ScopeHistory* h, uint32_t channels, uint64_t frames);
+// The history made to keep at least `frames` frames, with the newest it holds; it never shrinks (history_init does).
+void history_reserve(ScopeHistory* h, uint64_t frames);
 void history_clear(ScopeHistory* h);
 void history_add(ScopeHistory* h, uint64_t first_index, const float* data, uint64_t frames, bool after_break);
 // The newest min(frames, n) frames (frames x channels); *got is how many.

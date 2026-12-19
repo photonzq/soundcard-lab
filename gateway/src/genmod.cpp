@@ -447,6 +447,7 @@ static bool stale(const GmEntry& e, const GmKey& key) {
 
 static void send_stale() {
     gm_lock();
+    bool sent_any = false;
     const GmKey key = output_key();
     std::vector<std::string> slots;
     for (const GmEntry& e : g_rows) slots.push_back(e.slot);
@@ -471,6 +472,7 @@ static void send_stale() {
             const GenSource* src = row_index(slot) >= 4 ? gen_source_data(row_index(slot) - 4) : nullptr;
             e->warning = warning_of(set, static_cast<double>(key.rate), fc, kind, src ? src->sub : 0, &e->top_hz);
             say(slot, h ? "off while the Sweeps page's sweep plays in this row" : "sent: " + reply);
+            sent_any = true;
         } else {
             if (!transient) e->tried = key;
             say(slot, "not sent: " + reply);
@@ -479,6 +481,7 @@ static void send_stale() {
     gm_unlock();
     g_sending = false;
     G->state_dirty = true;
+    if (sent_any) gen_output_command_notify();  // a modulator's phase reference may have changed
 }
 
 // ---- the part -------------------------------------------------------------------------------------------------------
@@ -507,6 +510,7 @@ std::string genmod_set(const std::string& slot, const GmSetting* s) {
                 }
         }
         gm_unlock();
+        if (out == "off") gen_output_command_notify();
         return say(slot, out);
     }
     std::string why = gm_check(slot, *s, fs, fc, kind);
@@ -553,6 +557,7 @@ std::string genmod_set(const std::string& slot, const GmSetting* s) {
     else
         g_rows.push_back(e);
     gm_unlock();
+    if (e.key.valid) gen_output_command_notify();  // sent: a modulator's phase reference may have changed
     return say(slot, out);
 }
 

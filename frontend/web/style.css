@@ -270,6 +270,24 @@ aside {
     z-index: 1000;
 }
 body.splitter-dragging { cursor: col-resize; user-select: none; }
+/* The separator across the page between a panel above the plots and the plots (the Generator page's diagram): the
+   same in the column's 6 px gap, the row-resize cursor and a line across. */
+.splitter.splitter-h {
+    width: auto;
+    height: 6px;
+    margin: -6px 0;
+    cursor: row-resize;
+}
+.splitter.splitter-h::after {
+    top: 2px;
+    bottom: auto;
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 2px;
+}
+.splitter-guide.splitter-guide-h { height: 2px; }
+body.splitter-dragging-h { cursor: row-resize; user-select: none; }
 
 /* Reserved message lines (ui_audit.md): keep height fixed so status, reply and warning text never shifts controls. */
 .msg-line {

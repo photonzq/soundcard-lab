@@ -2,13 +2,47 @@
    rules that only this page uses. The rules that several pages share are in style.css, which the page loads
    first (ui_audit.md, SHR-21). */
 
-/* The generator page: the block diagram beside the preview of the output. */
+/* The generator page (framework_plan.md, Section 100.11): the block diagram in a panel across the page's width above
+   the preview of the output, a movable separator between them (splitter.js; interfaces.md, Section 9.5). The panel
+   takes the diagram's height, at most 55 % of the page's, until the separator gives it a height; it scrolls the
+   diagram both ways when it is smaller. Below, the preview's settings fold above the two plots, which stand side by
+   side with the Snapshot button and the measurements beside them. */
+main.generator {
+    flex-direction: column;
+}
 main.generator > .diagram-panel {
     flex: none;
-    max-width: 68%;  /* the whole diagram at 1280 px, without scrolling */
+    max-height: 55%;
+    min-height: 120px;
     overflow: auto;
-    scrollbar-gutter: stable;  /* the vertical scrollbar's room always kept; generator.js adds it to the width */
+    box-sizing: border-box;
 }
+main.generator > .plots {
+    flex: 1;
+    min-height: 0;
+}
+main.generator .pv-panel {
+    flex: none;
+}
+.plot-row {
+    flex: 1;
+    min-height: 170px;
+    display: flex;
+    gap: 6px;
+}
+.plot-row > .plot {
+    min-width: 0;
+}
+/* the Snapshot button and the measurements' table beside the plots, at the width of the table's two outputs; more
+   outputs scroll it across */
+.plot-row > .pv-side {
+    flex: none;
+    width: 345px;
+    overflow: auto;
+    scrollbar-gutter: stable;  /* a vertical scrollbar takes no width from the table */
+    box-sizing: border-box;
+}
+.pv-side > .buttons { margin-top: 0; }
 
 .diagram {
     position: relative;
@@ -230,8 +264,9 @@ dialog.gf-dialog .form {
 }
 
 /* Preview settings: the fields as wide as their longest choice ("None (latest FFT frame)", "Blackman-Harris, 7 terms",
-   "Output 1, rising edge"), so that none is cut (ui_audit.md, REN-4); the labels take the rest. */
-.pv-form { grid-template-columns: minmax(0, 1fr) 210px; }
+   "Output 1, rising edge"), so that none is cut (ui_audit.md, REN-4), each beside its label; across the page's width
+   the pairs stand in as many columns as fit, so that the settings unfolded take a few lines of the preview's height. */
+.pv-form { grid-template-columns: repeat(auto-fill, 170px 210px); column-gap: 12px; }
 
 .gf-block {
     margin-bottom: 8px;
@@ -354,8 +389,56 @@ dialog.gf-dialog .form {
     gap: 4px;
 }
 
-/* In a window under 1300 px the preview's headings wrap their scale controls and links to a second line rather than cut
-   them, the right column being too narrow for "Output in time" with both scales and Save CSV (ui_audit.md, ACT-6). */
-@media (max-width: 1300px) {
-    .plots > .panel.plot > .plot-head { flex-wrap: wrap; row-gap: 2px; }
+/* The preview's headings wrap their scale controls and links to a second line rather than cut them where a plot,
+   half the page's width less the measurements, is too narrow for "Output in time" with both scales and Save CSV
+   (ui_audit.md, ACT-6). The cursor readout gives way first (.shrink), so the wrapping follows the width only. */
+.plot-row > .panel.plot > .plot-head { flex-wrap: wrap; row-gap: 2px; }
+
+/* A row's modulation box (genmod.js; interfaces.md, Section 42.3): a button over the row's wire after the filter box,
+   its two lines at the left as the filter box's, "No modulation" dimmed. */
+.mod-box {
+    text-align: left;
+}
+.mod-text {
+    min-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.mod-box .none {
+    color: var(--text-disabled);
+}
+
+/* The modulation's dialog: its two parts each in a frame, the depth's field and its unit side by side in the form's
+   cell, the FM index's line and the reply's and warnings' lines keeping their room when empty. */
+dialog.gm-dialog {
+    width: 470px;
+}
+.gm-part {
+    margin: 0 0 8px 0;
+    padding: 4px 8px 6px 8px;
+    border: 1px solid var(--frame);
+}
+.gm-part > legend {
+    padding: 0 4px;
+    font-weight: 600;
+}
+dialog.gm-dialog .form {
+    grid-template-columns: auto 250px;
+}
+.gm-depth {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+}
+.gm-depth > input {
+    flex: 1 1 0;
+    min-width: 0;
+}
+.gm-depth > select {
+    flex: 1 1 0;
+    min-width: 0;
+}
+.gm-index {
+    min-height: 16px;
 }

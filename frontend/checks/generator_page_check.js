@@ -1,11 +1,13 @@
-// Runs the generator page's script (web/plot.js, web/units.js, web/filterblocks.js, web/polezero.js, web/genfilter.js
-// and web/generator.js) in Node against
+// Runs the generator page's script (web/plot.js, web/units.js, web/filterblocks.js, web/polezero.js, web/genfilter.js,
+// web/genmod.js and web/generator.js) in Node against
 // a stand-in for the browser's document, canvas and WebSocket, feeds it the gateway's messages (state, preview frames
 // of kinds 5 and 6, the output readout), operates its controls, and checks the diagram it builds, the messages it sends
 // and what it draws, and the dialogs' filter lines (the editor itself: genfilter_page_check.js). It also checks the
 // fixed geometry of the diagram (ui_audit.md, GEN-1 to GEN-8): the rows' two summary lines, the three lines under the
 // diagram, the blocks' width from their heads with a stand-in font's widths, and the rules of generator.css that keep
-// each line one line tall. No browser and no engine are used; drawing calls are recorded, not rendered.
+// each line one line tall; and the rows' modulation (interfaces.md, Section 42.3): the boxes, the dialog's fields,
+// units and messages, the replies and warnings, the trigger on a modulator and the spans of 2 to 10 s. No browser
+// and no engine are used; drawing calls are recorded, not rendered.
 //
 //     node frontend/checks/generator_page_check.js
 "use strict";
@@ -194,7 +196,7 @@ const sandbox = {
     Option: function (text, value) { this.text = text; this.value = value; },
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "coeffparse.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "coeffparse.js", "filterblocks.js", "polezero.js", "genfilter.js", "genmod.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const last = type => sent.filter(m => m.type === type).pop();
@@ -361,7 +363,7 @@ fire(buttons[3], "click");
 check("Settings of source 3: the dialog opens, titled Source 3 (1 = yes)",
       elements["src-dialog"].open && elements["d-title"].textContent === "Source 3" ? 1 : 0, 1, 0);
 check("the dialog is not modal (1 = opened with show)", elements["src-dialog"].modal ? 0 : 1, 1, 0);
-check("the dialog floats right of the diagram panel, level with the block (left, top in px)",
+check("the dialog floats right of the diagram, level with the block (left, top in px)",
       parseFloat(elements["src-dialog"].style.left) * 10000 + parseFloat(elements["src-dialog"].style.top), 512 * 10000 + 300, 0);
 check("the dialog's button reads Stop for a playing source (1 = yes)", elements["d-start"].textContent === "Stop" ? 1 : 0, 1, 0);
 check("only the square's fields shown (1 = duty shown, sweep length hidden)",
@@ -1477,10 +1479,11 @@ check("the sum strip: a sigma and the limiter's curve, no count; its label says 
       sumBlock.children[0].textContent === "\u03A3" && sumBlock.children[1].tagName === "SVG" &&
       sumBlock.children.length === 2 &&
       /^Sum and level limit, (not )?clipping$/.test(sumBlock.attrs["aria-label"]) ? 1 : 0, 1, 0);
-// its right edge 16 px right of output 2's bus (busX(1) = 42 + 230 + 20 + 200 + 40 + 52 + 12 = 596), its least width
-// the two buses' spacing plus 2 x 16 px
+// its right edge 16 px right of output 2's bus (busX(1) = 42 + 230 + 20 + 200 + 20 + 200 + 40 + 52 + 12 = 816: the
+// block, the filter box and the modulation box, framework_plan.md, Section 100.11), its least width the two buses'
+// spacing plus 2 x 16 px
 const diagramW = parseFloat(elements.diagram.style.width);
-check("the sum strip's right edge (px from the diagram's left)", diagramW - parseFloat(sumBlock.style.right), 596 + 16, 0);
+check("the sum strip's right edge (px from the diagram's left)", diagramW - parseFloat(sumBlock.style.right), 816 + 16, 0);
 check("the sum strip's least width (px)", parseFloat(sumBlock.style.minWidth), 52 + 32, 0);
 const outDev = dg().find(e => e.className === "out-device");
 check("the output device's name and format in the strip at the top left (1 = yes)",
@@ -2348,6 +2351,190 @@ console.log("outputs 1 and 2 by default in the preview");
           elements["pvt-lab"].hidden && elements["pvt-chs"].hidden && elements["pvf-lab"].hidden ? 1 : 0, 1, 0);
     run("showPreviewChannels({output: {channels: 2}})");
     check("  two outputs: the rows shown again (1 = yes)", !elements["pvt-lab"].hidden && !elements["pvf-chs"].hidden ? 1 : 0, 1, 0);
+}
+
+// ---- the rows' modulation (genmod.js; interfaces.md, Section 42.3; framework_plan.md, Section 100.12) -----------------
+{
+    console.log("the rows' modulation");
+    const srcM = Array.from({length: 8}, (_, k) => source(k));
+    srcM[2] = source(2, {on: true, playing: true, channels: 2, applied_db: -20});  // a square of 1 kHz at -20 dBFS
+    srcM[4] = source(4, {kind: "pink", on: true, playing: true, channels: 0, applied_db: -30, level_db: -30});
+    const own = (type, depth, freq, shape = "sine") => ({type, source: "own", shape, depth, freq, phase_deg: 0, row: "",
+                                                         input: 1, ring: "filtered"});
+    const offPart = {type: "off", source: "own", shape: "sine", depth: 0, freq: 0, phase_deg: 0, row: "", input: 1,
+                     ring: "filtered"};
+    const withMod = (mod, extra) => {
+        const st = JSON.parse(stateMsg(stream("output", 2), srcM, extra && extra.tone));
+        st.generator.modulation = mod;
+        st.generator.modulation_messages = (extra && extra.msgs) || {};
+        if (extra && extra.replies) st.replies = extra.replies;
+        if (extra && extra.rows) st.generator.rows = extra.rows;
+        return JSON.stringify(st);
+    };
+    const set3 = {am: own("am", 0.3, 10), angle: own("fm", 50, 5), in_engine: true, held_by_sweep: false, warning: "",
+                  top_hz: 1300};
+    deliver(withMod({source2: set3}));
+    const dgm = () => descendants(elements.diagram);
+    const mboxes = () => dgm().filter(e => e.tagName === "BUTTON" && e.className.split(" ").includes("mod-box"));
+    const mb = name => mboxes().find(b => b.attrs["aria-label"] === `${name}: modulation`);
+    const fb = name => dgm().find(b => b.attrs && b.attrs["aria-label"] === `${name}: filter`);
+    const linesOf = b => b.children.filter(c => typeof c !== "string").map(e => e.textContent);
+    const clsOf = b => b.children.filter(c => typeof c !== "string").map(e => e.className);
+    check("a modulation box on every row but the FRA stimulus's (count)", mboxes().length, 12, 0);
+    check("the FRA stimulus has none (1 = yes)", mb("FRA stimulus") === undefined ? 1 : 0, 1, 0);
+    check("Source 3's box: 'AM 30 % · sine 10 Hz' over 'FM ±50 Hz · sine 5 Hz' (1 = yes)",
+          linesOf(mb("Source 3")).join("|") === "AM 30 % · sine 10 Hz|FM ±50 Hz · sine 5 Hz" ? 1 : 0, 1, 0);
+    check("its title gives both parts and the FM index 10 (1 = yes)",
+          mb("Source 3").title === "AM 30 % · sine 10 Hz; FM ±50 Hz · sine 5 Hz (index 10)" ? 1 : 0, 1, 0);
+    check("Source 2's box: 'No modulation', dimmed, over an empty line (1 = yes)",
+          linesOf(mb("Source 2")).join("|") === "No modulation|" && clsOf(mb("Source 2"))[0] === "small mod-text none" ? 1 : 0,
+          1, 0);
+    check("the box 20 px after the filter box on the row (left: the filter box's + 200 + 20 px)",
+          parseFloat(mb("Source 3").style.left) - parseFloat(fb("Source 3").style.left), 220, 0);
+    check("  level with it, as tall (top, height in px; 1 = same)",
+          mb("Source 3").style.top === fb("Source 3").style.top && mb("Source 3").style.height === "70px" ? 1 : 0, 1, 0);
+
+    // the dialog
+    const GM = run("GenMod");
+    const btn = text => descendants(GM.dialog).find(e => e.tagName === "BUTTON" && e.textContent === text);
+    fire(mb("Source 3"), "click");
+    check("a click on Source 3's box opens the modulation's dialog, not modal (1 = yes)",
+          GM.dialog.open && !GM.dialog.modal ? 1 : 0, 1, 0);
+    check("  titled 'Modulation: Source 3' (1 = yes)",
+          descendants(GM.dialog).some(e => e.id === "gm-title" && e.textContent === "Modulation: Source 3") ? 1 : 0, 1, 0);
+    const P = GM.parts;
+    check("  the AM part filled: AM, own sine, 10 Hz, depth 30 % (1 = yes)",
+          P.am.type.value === "am" && P.am.source.value === "own" && P.am.shapeF.control.value === "sine" &&
+          P.am.freqF.control.value === "10" && P.am.depth.value === "30" && P.am.unit.value === "pct" ? 1 : 0, 1, 0);
+    check("  the angle part filled: FM, 50 Hz, the index 10 under it (1 = yes)",
+          P.angle.type.value === "fm" && P.angle.depth.value === "50" && P.angle.unit.value === "hz" &&
+          P.angle.index.textContent === "index Δf/f_m 10" ? 1 : 0, 1, 0);
+    check("  the own oscillator's fields shown, the row's and the input's hidden (1 = yes)",
+          !P.am.freqF.control.hidden && !P.am.phaseF.control.hidden && P.am.rowF.control.hidden &&
+          P.am.inputF.control.hidden && P.am.ringF.control.hidden ? 1 : 0, 1, 0);
+    P.am.unit.value = "dbc";
+    fire(P.am.unit, "change");
+    check("AM in dBc: 30 % shows as each sideband's 20 log10(0.15) = -16.48 dBc (1 = yes)",
+          P.am.depth.value === "-16.48" ? 1 : 0, 1, 0);
+    P.angle.unit.value = "pct";
+    fire(P.angle.unit, "change");
+    check("FM in % of the carrier: 50 Hz on 1 kHz shows as 5 % (1 = yes)", P.angle.depth.value === "5" ? 1 : 0, 1, 0);
+    P.angle.unit.value = "hz";
+    fire(P.angle.unit, "change");
+    fire(btn("Apply"), "click");
+    let gmsg = last("genmod");
+    check("Apply sends genmod for source2 with both parts (1 = yes)",
+          gmsg && gmsg.slot === "source2" && gmsg.am.type === "am" && gmsg.am.source === "own" &&
+          gmsg.am.shape === "sine" && gmsg.am.freq === 10 && gmsg.am.phase_deg === 0 && gmsg.angle.type === "fm" &&
+          gmsg.angle.depth === 50 && gmsg.angle.freq === 5 ? 1 : 0, 1, 0);
+    check("  the depth back from -16.48 dBc: 2 x 10^(-16.48/20)", gmsg.am.depth, 0.3, 5e-5);
+    P.angle.type.value = "pm";
+    fire(P.angle.type, "change");
+    check("PM: the units become rad and degrees, the index line empty (1 = yes)",
+          P.angle.unit.options.map(o => o.value).join(",") === "rad,deg" && P.angle.index.textContent === "" ? 1 : 0, 1, 0);
+    P.angle.depth.value = "90";
+    P.angle.unit.value = "deg";
+    P.am.source.value = "row";
+    fire(P.am.source, "change");
+    check("another row as the AM signal: the Row list shown, the oscillator's fields hidden (1 = yes)",
+          !P.am.rowF.control.hidden && P.am.freqF.control.hidden ? 1 : 0, 1, 0);
+    check("  it lists the other rows, not Source 3 nor the FRA stimulus (count 11; 1 = no source2)",
+          P.am.rowF.control.options.length * 10 + (P.am.rowF.control.options.some(o => o.value === "source2") ? 0 : 1), 111, 0);
+    P.am.rowF.control.value = "tone1";
+    fire(btn("Apply"), "click");
+    gmsg = last("genmod");
+    check("  sent: AM by row tone1, PM of 90 degrees as pi/2 rad (1 = yes)",
+          gmsg.am.source === "row" && gmsg.am.row === "tone1" && !("freq" in gmsg.am) && gmsg.angle.type === "pm" ? 1 : 0, 1, 0);
+    check("  the PM deviation (rad)", gmsg.angle.depth, Math.PI / 2, 1e-12);
+    const before = sent.length;
+    P.am.depth.value = "abc";
+    fire(btn("Apply"), "click");
+    check("a depth that is not a number: nothing sent (messages)", sent.length - before, 0, 0);
+    const msgLine = descendants(GM.dialog).find(e => e.id === "gm-msg");
+    check("  the dialog says why, in the error colour (1 = yes)",
+          msgLine.textContent === "Not sent: Depth: not a number" && msgLine.className === "small msg-line status-error" ? 1 : 0,
+          1, 0);
+    fire(btn("Off"), "click");
+    gmsg = last("genmod");
+    check("Off sends genmod off for source2 (1 = yes)", gmsg.slot === "source2" && gmsg.action === "off" ? 1 : 0, 1, 0);
+    deliver(withMod({source2: set3}, {msgs: {source2: "refused: rows modulate each other in a loop; the previous setting stays"}}));
+    check("a refusal for this page shows in the dialog in the error colour (1 = yes)",
+          /^refused: rows modulate/.test(msgLine.textContent) && /status-error/.test(msgLine.className) ? 1 : 0, 1, 0);
+    deliver(withMod({source2: set3}, {msgs: {source2: "refused: no row"},
+                                      replies: {"generator.modulation_messages.source2": 99}}));
+    check("  one tagged for another page does not (1 = empty)", msgLine.textContent === "" ? 1 : 0, 1, 0);
+    deliver(withMod({source2: set3}, {msgs: {source2: "set"}}));
+    check("  a plain confirmation is not shown (1 = empty)", msgLine.textContent === "" ? 1 : 0, 1, 0);
+
+    // warnings: the gateway's band rule, and the page's peak against full scale
+    const band = "lines above -140 dBc reach 23000 Hz, beyond 0.45 fs (21600 Hz): they fold back";
+    deliver(withMod({source2: Object.assign({}, set3, {warning: band})}));
+    check("the band rule's warning colours Source 3's box (1 = both lines status-warning)",
+          clsOf(mb("Source 3")).every(c => c === "small mod-text status-warning") ? 1 : 0, 1, 0);
+    check("  and is on the warnings line under the diagram (1 = yes)",
+          elements["diag-warnings"].textContent.includes(`Source 3: modulation: ${band}.`) ? 1 : 0, 1, 0);
+    const warnSpan = descendants(GM.dialog).find(e => e.id === "gm-warn");
+    check("  and on the dialog's warnings line (1 = yes)", warnSpan.textContent === band ? 1 : 0, 1, 0);
+    deliver(withMod({tone0: {am: own("am", 0.3, 10), angle: offPart, in_engine: true, held_by_sweep: false, warning: "",
+                             top_hz: 1010}}, {tone: {dbfs: -1}}));
+    const peak = "the modulated peak, 1.159 FS (1.279 dBFS), passes full scale: the level limit clips it";
+    check("the tone at -1 dBFS with AM 30 %: 0.8913 x 1.3 FS passes full scale, said under the diagram (1 = yes)",
+          elements["diag-warnings"].textContent.includes(`Tone generator: modulation: ${peak}.`) ? 1 : 0, 1, 0);
+    check("  the tone's box in the caution colour (1 = yes)",
+          clsOf(mb("Tone generator")).every(c => c === "small mod-text status-warning") ? 1 : 0, 1, 0);
+    check("the band-limited square's peak: one harmonic is 4/pi", GM.shapePeak("square", 20000, 48000, 1000), 4 / Math.PI,
+          1e-12);
+    const saw = GM.shapePeak("sawtooth", 1000, 48000, 1000);
+    check(`  a sawtooth of 20 harmonics overshoots by Gibbs's 9 % of its step (peak ${saw.toFixed(4)}; 1 = 1.08 to 1.2)`,
+          saw > 1.08 && saw < 1.2 ? 1 : 0, 1, 0);
+    check("  a triangle of 2160 harmonics (the edge kernel): 1", GM.shapePeak("triangle", 10, 48000, 0), 1, 0);
+    check("the amplitude factor of AM 30 % by a sine: 1.3", GM.amFactor("tone0", own("am", 0.3, 10)), 1.3, 1e-12);
+    check("  with the carrier suppressed: 0.3", GM.amFactor("tone0", own("dsb", 0.3, 10)), 0.3, 1e-12);
+
+    // a noise row: no carrier, so no PM or FM
+    fire(mb("Source 5"), "click");
+    check("Source 5 (pink noise): PM and FM disabled in its dialog (1 = yes)",
+          P.angle.type.options.filter(o => o.disabled).map(o => o.value).join(",") === "pm,fm" ? 1 : 0, 1, 0);
+    fire(mb("Source 3"), "click");
+    check("Source 3 (a square): PM and FM offered (1 = none disabled)",
+          P.angle.type.options.some(o => o.disabled) ? 0 : 1, 1, 0);
+
+    // the preview's trigger on a modulator and its spans
+    deliver(withMod({source2: set3}));
+    const trig = elements["pv-trig"];
+    const mods = trig.options.filter(o => /^gen:mod:/.test(o.value)).map(o => `${o.value}=${o.text}`).join("|");
+    check("the Trigger list offers Source 3's two modulators by row 6 and part (1 = yes)",
+          mods === "gen:mod:6:0=Source 3, AM modulator's phase|gen:mod:6:1=Source 3, FM modulator's phase" ? 1 : 0, 1, 0);
+    trig.value = "gen:mod:6:1";
+    fire(trig, "change");
+    let pm = last("preview");
+    check("  chosen: the preview message names it (trigger generator, gen_ref mod, gen_number 6, gen_part 1; 1 = yes)",
+          pm.trigger === "generator" && pm.gen_ref === "mod" && pm.gen_number === 6 && pm.gen_part === 1 ? 1 : 0, 1, 0);
+    check("  the summary names the trigger (1 = yes)",
+          /^Preview: 5 ms, trigger on Source 3's FM modulator's phase at 0°/.test(elements["pv-sum"].textContent) ? 1 : 0, 1, 0);
+    trig.value = "gen:source:2";
+    fire(trig, "change");
+    pm = last("preview");
+    check("  a source's phase sends no gen_part (1 = yes)", pm.gen_ref === "source" && !("gen_part" in pm) ? 1 : 0, 1, 0);
+    check("the time spans offer 2, 5 and 10 s (1 = yes)",
+          ["2", "5", "10"].every(v => elements["pv-span"].options.some(o => o.value === v)) ? 1 : 0, 1, 0);
+    elements["pv-span"].value = "10";
+    fire(elements["pv-span"], "change");
+    pm = last("preview");
+    check("  10 s chosen: span 10 sent, the summary says 10 s (1 = yes)",
+          pm.span === 10 && /^Preview: 10 s,/.test(elements["pv-sum"].textContent) ? 1 : 0, 1, 0);
+    elements["pv-span"].value = "0.005";
+    fire(elements["pv-span"], "change");
+
+    // Escape, and a row that goes
+    fire(mb("Source 3"), "click");
+    const esc2 = {key: "Escape", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }};
+    (docListeners.keydown || []).forEach(fn => fn(esc2));
+    check("Escape shuts the modulation's dialog (1 = yes)", GM.dialog.open ? 0 : 1, 1, 0);
+    fire(mb("Source 3"), "click");
+    deliver(withMod({}, {rows: ALL_ROWS.filter(r => r !== "source2")}));
+    check("its row removed (here or on another page): the dialog shuts (1 = yes)", GM.dialog.open ? 0 : 1, 1, 0);
+    deliver(withMod({}));
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

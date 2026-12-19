@@ -15,7 +15,13 @@
 //   references (phases of 0, 90 and 237.5 degrees, periods of a non-integer number of frames), the requests for the
 //   reference (on a new choice, once a second, after a tone command), the fallback to the level trigger with its note
 //   when code 77 is refused or not answered, the slow tones' held trace and next_trace_s and its release (a change of
-//   the phase, the step or the span), and the validation of the phase trigger's settings.
+//   the phase, the step or the span), and the validation of the phase trigger's settings;
+// - the modulators as the phase trigger's references (framework_plan.md, Section 100.12; interfaces.md, Section 42.2):
+//   code 77 asked with iargs {3, row, part}, the trace on a modulator's reference, the fallback's note, the settings'
+//   ranges (gen_ref "mod", gen_number 0 to 11, gen_part 0 or 1);
+// - the spans above a second (up to 10 s): the history that grows with the span, the forward-written history against
+//   the frames written (pieces of every size, its moves to the start, a break, a reserve), a 10 s trace from the newest
+//   frames, and the traces of a long span made at most every hundredth of the span.
 //
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; a comparison of a JSON
 // object prints one line with the count of values that agree and the largest error, and a line for each value that does
@@ -571,10 +577,10 @@ struct StandIn {
     int mode;  // 0: answer code 77; 1: refuse it with code 3; 2: refuse it with code 2; 3: no answer
     uint64_t n0, phase0, step;
     int requests;  // code 77 requests
-    int64_t kind, number;  // the last request's iargs
+    int64_t kind, number, part;  // the last request's iargs (part -1: two iargs)
     int tone_sets;
 };
-static StandIn g_si = {0, 0, 0, 0, 0, -1, -1, 0};
+static StandIn g_si = {0, 0, 0, 0, 0, -1, -1, -1, 0};
 
 // The stand-in for the engine (gw_cmd calls it without the lock; the check reads its counts after taking the lock).
 static void stand_in(uint32_t code, uint32_t, const std::vector<double>&, const std::vector<int64_t>& iargs, const char*,
@@ -584,6 +590,7 @@ static void stand_in(uint32_t code, uint32_t, const std::vector<double>&, const 
         ++g_si.requests;
         g_si.kind = iargs.size() > 0 ? iargs[0] : -1;
         g_si.number = iargs.size() > 1 ? iargs[1] : -1;
+        g_si.part = iargs.size() > 2 ? iargs[2] : -1;
         if (g_si.mode == 0) {  // as engine_main.cpp writes it: four doubles
             out->status = CS_DONE;
             out->results[0] = static_cast<double>(g_si.n0);
@@ -743,14 +750,19 @@ static void check_phase_trigger() {
         const char* label;
         const char* ref;
         int number;
+        int part;  // a modulator's part, -1 for a tone or source
         double freq, deg;
         uint64_t phase0;
         int64_t n0_offset;  // n0 from the history's end
     };
     const RefCase cases[] = {
-        {"tone 2, 1000.3 Hz, 90 degrees, n0 in the past", "tone", 1, 1000.3, 90.0, 0x123456789ABCDEF0ull, -20000},
-        {"source 3, 438.71 Hz, 237.5 degrees, n0 in the future", "source", 2, 438.71, 237.5, 0xF00DCAFE12345678ull, 7777},
-        {"tone 1, 3000 Hz (16 frames), 0 degrees, n0 at the start", "tone", 0, 3000.0, 0.0, 0ull, -24000},
+        {"tone 2, 1000.3 Hz, 90 degrees, n0 in the past", "tone", 1, -1, 1000.3, 90.0, 0x123456789ABCDEF0ull, -20000},
+        {"source 3, 438.71 Hz, 237.5 degrees, n0 in the future", "source", 2, -1, 438.71, 237.5, 0xF00DCAFE12345678ull,
+         7777},
+        {"tone 1, 3000 Hz (16 frames), 0 degrees, n0 at the start", "tone", 0, -1, 3000.0, 0.0, 0ull, -24000},
+        // a row's own modulator (Section 42.2): the AM part of source 3 (row 6) at 7 Hz, the angle part of tone 2
+        {"the AM modulator of source 3, 7 Hz, 45 degrees", "mod", 6, 0, 7.0, 45.0, 0xABCDEF0123456789ull, -30000},
+        {"the angle modulator of tone 2, 61.25 Hz, 300 degrees", "mod", 1, 1, 61.25, 300.0, 0x0123456789ABCDEFull, 500},
     };
     uint64_t written = 0;
     for (const RefCase& rc : cases) {
@@ -766,13 +778,16 @@ static void check_phase_trigger() {
         g_si.requests = 0;
         char msg[256];
         std::snprintf(msg, sizeof(msg),
-                      R"({"type":"preview","trigger":"generator","gen_ref":"%s","gen_number":%d,"gen_phase_deg":%.17g})",
-                      rc.ref, rc.number, rc.deg);
+                      R"({"type":"preview","trigger":"generator","gen_ref":"%s","gen_number":%d,"gen_part":%d,"gen_phase_deg":%.17g})",
+                      rc.ref, rc.number, rc.part < 0 ? 0 : rc.part, rc.deg);
         preview_text(cn + ": message", msg);
         wait_preview_tasks();
         check_int(cn + ": code 77 asked once for the new choice", g_si.requests, 1);
-        check_int(cn + ": iargs[0] (0 a tone, 1 a source)", g_si.kind, std::string(rc.ref) == "source" ? 1 : 0);
-        check_int(cn + ": iargs[1] (its number)", g_si.number, rc.number);
+        const std::string ref = rc.ref;
+        check_int(cn + ": iargs[0] (0 a tone, 1 a source, 3 a modulator)", g_si.kind,
+                  ref == "source" ? 1 : ref == "mod" ? 3 : 0);
+        check_int(cn + ": iargs[1] (its number, a modulator's row)", g_si.number, rc.number);
+        check_int(cn + ": iargs[2] (a modulator's part; -1: no third iarg)", g_si.part, rc.part);
         gw_forget_cached(V_OUT_SCOPE);
         monitor_resend(preview_monitor());
         preview_tick(t);
@@ -869,6 +884,13 @@ static void check_phase_trigger() {
         {"tone 1 not answered", 3,
          R"({"type":"preview","trigger":"generator","gen_ref":"tone","gen_number":0,"channel":0})",
          "The engine did not answer the phase request: level trigger on output 1."},
+        {"the AM modulator of source 3 refused (code 3)", 1,
+         R"({"type":"preview","trigger":"generator","gen_ref":"mod","gen_number":6,"gen_part":0,"channel":0})",
+         "The AM modulator of source 3 is not the row's own oscillator, or is off: level trigger on output 1."},
+        {"the angle modulator of tone 4 refused (code 2)", 2,
+         R"({"type":"preview","trigger":"generator","gen_ref":"mod","gen_number":3,"gen_part":1,"channel":1})",
+         "The engine refused the phase request for the angle modulator of tone 4 (no such tone): level trigger on "
+         "output 2."},
     };
     for (const FallCase& fc : falls) {
         const std::string cn = std::string("fallback, ") + fc.label;
@@ -885,7 +907,7 @@ static void check_phase_trigger() {
     {
         g_si.mode = 1;
         preview_text("fallback trace: message",
-                     R"({"type":"preview","trigger":"generator","gen_ref":"tone","gen_number":1,"channel":0,"level":0})");
+                     R"({"type":"preview","trigger":"generator","gen_ref":"tone","gen_number":1,"gen_part":0,"channel":0,"level":0})");
         wait_preview_tasks();
         ring_put(&ring, c, 4800);
         gw_forget_cached(V_OUT_SCOPE);
@@ -1111,6 +1133,7 @@ static void check_phase_settings() {
         const char* trigger;
         const char* ref;
         double number, deg;
+        double part = 0;
     };
     const Step steps[] = {
         {R"({"type":"preview","trigger":"generator"})", "generator", "tone", 0, 0},
@@ -1127,21 +1150,193 @@ static void check_phase_settings() {
         {R"({"type":"preview","gen_phase_deg":-5})", "generator", "tone", 2, 0},
         {R"({"type":"preview","gen_phase_deg":123.25})", "generator", "tone", 2, 123.25},
         {R"({"type":"preview","gen_phase_deg":"abc"})", "generator", "tone", 2, 123.25},
-        {R"({"type":"preview","trigger":"free"})", "free", "tone", 2, 123.25},
+        // the modulators (Section 42.2): rows 0 to 11, parts 0 and 1
+        {R"({"type":"preview","gen_ref":"mod","gen_number":15})", "generator", "mod", 11, 123.25},
+        {R"({"type":"preview","gen_part":3})", "generator", "mod", 11, 123.25, 1},
+        {R"({"type":"preview","gen_part":-1})", "generator", "mod", 11, 123.25, 0},
+        {R"({"type":"preview","gen_part":1,"gen_number":4})", "generator", "mod", 4, 123.25, 1},
+        {R"({"type":"preview","gen_part":"x"})", "generator", "mod", 4, 123.25, 1},
+        {R"({"type":"preview","gen_ref":"tone"})", "generator", "tone", 3, 123.25, 1},
+        {R"({"type":"preview","trigger":"free"})", "free", "tone", 3, 123.25, 1},
     };
     for (const Step& s : steps) {
         const std::string name = std::string("settings after ") + s.msg;
         preview_text(name, s.msg);
         wait_preview_tasks();
         const std::string got = state_preview_str("trigger") + ", " + state_preview_str("gen_ref") + " " +
-                                num_text(state_preview_num("gen_number")) + ", " +
+                                num_text(state_preview_num("gen_number")) + " part " +
+                                num_text(state_preview_num("gen_part")) + ", " +
                                 num_text(state_preview_num("gen_phase_deg"));
-        const std::string want = std::string(s.trigger) + ", " + s.ref + " " + num_text(s.number) + ", " + num_text(s.deg);
+        const std::string want = std::string(s.trigger) + ", " + s.ref + " " + num_text(s.number) + " part " +
+                                 num_text(s.part) + ", " + num_text(s.deg);
         check_str(name, got, want);
     }
     check_str("settings: free running, trigger_used", state_preview_str("trigger_used"), "free");
     gw_set_command_hook(nullptr);
     preview_init();
+}
+
+// The forward-written history (processing.h, ScopeHistory) against the frames written: a history of 100 frames of two
+// channels takes pieces of every size around it (1 to 250 frames), continuous, so that it moves its newest frames to
+// the start of its buffer many times; after each piece its newest n frames are the stream's last n, n = min(written,
+// 100). Then a break clears it, a reserve to 250 frames keeps what it holds, and a piece after the reserve still
+// follows on.
+static void check_history() {
+    ScopeHistory h;
+    history_init(&h, 2, 100);
+    std::vector<float> all;  // the stream, frame k holding (k, -k)
+    uint64_t written = 0;
+    int bad = 0, moves_seen = 0;
+    uint64_t last_w = 0;
+    const uint64_t sizes[] = {1, 7, 30, 50, 63, 99, 100, 101, 150, 250, 3, 64, 97, 2, 99, 98, 45, 55, 70, 1, 1, 33};
+    for (int round = 0; round < 6; ++round)
+        for (uint64_t m : sizes) {
+            std::vector<float> piece(static_cast<size_t>(2 * m));
+            for (uint64_t j = 0; j < m; ++j) {
+                piece[2 * j] = static_cast<float>(written + j);
+                piece[2 * j + 1] = -static_cast<float>(written + j);
+            }
+            history_add(&h, written, piece.data(), m, false);
+            if (h.w < last_w) ++moves_seen;
+            last_w = h.w;
+            written += m;
+            const uint64_t want = std::min<uint64_t>(written, 100);
+            uint64_t got = 0;
+            const float* y = history_newest(&h, want, &got);
+            bool ok = got == want && h.n == want && h.end_index == written && h.w <= 2 * h.cap && h.n <= h.w;
+            for (uint64_t j = 0; ok && j < got; ++j) {
+                const float k = static_cast<float>(written - got + j);
+                ok = y[2 * j] == k && y[2 * j + 1] == -k;
+            }
+            if (!ok) ++bad;
+        }
+    check_int("history: pieces of 1 to 250 frames into a history of 100, the newest frames wrong after (pieces)", bad, 0);
+    check_int("history: its frames moved to the buffer's start at least once (1 = yes)", moves_seen > 0 ? 1 : 0, 1);
+    std::vector<float> one = {1.0f, -1.0f};
+    history_add(&h, written + 5, one.data(), 1, false);  // not following on: a break
+    check_int("history: a piece that does not follow on clears it (n)", static_cast<int64_t>(h.n), 1);
+    written += 6;
+    std::vector<float> piece(2 * 80);
+    for (uint64_t j = 0; j < 80; ++j) {
+        piece[2 * j] = static_cast<float>(written + j);
+        piece[2 * j + 1] = -static_cast<float>(written + j);
+    }
+    history_add(&h, written, piece.data(), 80, false);
+    written += 80;
+    history_reserve(&h, 250);
+    check_int("history: reserve 250 frames (cap)", static_cast<int64_t>(h.cap), 250);
+    check_int("history: the reserve keeps the frames held (n)", static_cast<int64_t>(h.n), 81);
+    for (uint64_t j = 0; j < 80; ++j) {
+        piece[2 * j] = static_cast<float>(written + j);
+        piece[2 * j + 1] = -static_cast<float>(written + j);
+    }
+    history_add(&h, written, piece.data(), 80, false);
+    written += 80;
+    uint64_t got = 0;
+    const float* y = history_newest(&h, 1000, &got);
+    bool ok = got == 161 && y[0] == 1.0f;
+    for (uint64_t j = 1; ok && j < got; ++j) ok = y[2 * j] == static_cast<float>(written - 160 + (j - 1));
+    check_int("history: after the reserve the next piece follows on, 161 frames held (1 = yes)", ok ? 1 : 0, 1);
+    history_reserve(&h, 50);
+    check_int("history: a reserve below the cap changes nothing (cap)", static_cast<int64_t>(h.cap), 250);
+}
+
+// A span above a second (Section 100.12): the message keeps up to 10 s; the history grows to the span and 1.2 s; a
+// free-running 10 s trace is the newest 480000 frames as min-max pairs; and a long span's traces come at most every
+// hundredth of the span (0.1 s for 10 s) whatever the polls.
+static void check_long_span() {
+    gw_set_command_hook(stand_in);
+    Case c;
+    c.rate = 48000;
+    c.channels = 2;
+    c.capacity = 131072;
+    c.largest = 4800;
+    c.block_capacity = 4096;
+    c.block = 4800;
+    c.noise = 0;
+    c.seed = 1;
+    c.signal = {Chan{0.5, 3.3, 0.25, 0.0, 0.0}, Chan{0.25, 1.7, 0.0, 0.0, 0.0}};
+    ShmRing ring;
+    std::memset(&ring, 0, sizeof(ring));
+    const std::string name = "scm-preview-long-check-" + std::to_string(getpid_());
+    char err[160] = "";
+    const uint64_t bytes = stream_layout(c.capacity, c.channels, c.block_capacity).total_bytes;
+    ring.ok = shm_create(&ring.m, name.c_str(), bytes, err, sizeof(err)) &&
+              stream_init(ring.m.base, bytes, 1, c.rate, c.channels, c.capacity, c.largest, c.block_capacity, &ring.v);
+    report(ring.ok, "long span: output ring in shared memory", ring.ok ? "made" : err, "made", ring.ok ? 0 : 1, 0);
+    if (!ring.ok) return;
+    preview_init();
+    gw_forget_cached(V_OUT_SCOPE);
+    preview_text("long span: settings", R"({"type":"preview","span":20,"trigger":"free","pixels":1000})");
+    check_num("long span: a span of 20 s kept at 10 s (s)", state_preview_num("span"), 10.0, 0.0);
+    if (!preview_open(name.c_str(), 1)) {
+        report(false, "long span: monitor opened", "no", "yes", 1, 0);
+        shm_close(&ring.m);
+        return;
+    }
+    OutputMonitor* mon = preview_monitor();
+    check_int("long span: the history keeps the span and 1.2 s (frames)", static_cast<int64_t>(mon->scope.history.cap),
+              static_cast<int64_t>(48000.0 * 11.2));
+    check_num("long span: the scope's span (s)", mon->scope.span, 10.0, 0.0);
+    double t = 9000.0;
+    preview_tick(t);
+    t += 0.05;
+    // 12 s of output, a second a poll, two polls 0.05 s apart (the second makes no trace)
+    uint64_t written = 0;
+    int traces_early = 0;
+    for (int k = 0; k < 12; ++k) {
+        ring_put(&ring, c, 48000);
+        written += 48000;
+        const uint64_t id = mon->scope.last_id;
+        preview_tick(t);
+        const bool first = mon->scope.last_id != id;
+        ring_put(&ring, c, 480);
+        written += 480;
+        const uint64_t id2 = mon->scope.last_id;
+        preview_tick(t + 0.05);
+        if (first && mon->scope.last_id != id2) ++traces_early;
+        t += 0.2;
+    }
+    check_int("long span: a second trace within 0.1 s of the last (count)", traces_early, 0);
+    check_int("long span: the history holds 11.2 s (frames)", static_cast<int64_t>(mon->scope.history.n),
+              static_cast<int64_t>(48000.0 * 11.2));
+    // a trace now: the newest 10 s, from end - 480000, in 1000 min-max columns
+    ring_put(&ring, c, 480);
+    written += 480;
+    preview_tick(t);
+    const int64_t N = 480000;
+    check_int("long span: the trace's first frame is end - 480000", mon->scope.last_first_index,
+              static_cast<int64_t>(written) - N);
+    check_int("long span: min-max columns (1 = yes)", mon->scope.last.minmax ? 1 : 0, 1);
+    check_int("long span: its points, a minimum and a maximum for each of the 1000 pixels asked for",
+              static_cast<int64_t>(mon->scope.last.points), 2000);
+    // the first column's minimum and maximum of output 1 against the frames written
+    std::vector<float> f;
+    synth(c, static_cast<uint64_t>(mon->scope.last_first_index), 480, &f);
+    float lo = f[0], hi = f[0];
+    for (int j = 0; j < 480; ++j) {
+        lo = std::min(lo, f[2 * j]);
+        hi = std::max(hi, f[2 * j]);
+    }
+    check_num("long span: column 1 of output 1, its minimum", mon->scope.last.values[0], lo, 0.0);
+    check_num("long span: column 1 of output 1, its maximum", mon->scope.last.values[1], hi, 0.0);
+    // the newest 11.2 s against the frames written (the forward-written history over moves of its buffer)
+    uint64_t got = 0;
+    const float* y = history_newest(&mon->scope.history, mon->scope.history.n, &got);
+    synth(c, written - got, got, &f);
+    int64_t diff = 0;
+    for (uint64_t j = 0; j < got * c.channels; ++j)
+        if (y[j] != f[j]) ++diff;
+    check_int("long span: the history's 11.2 s are the frames written (values differing)", diff, 0);
+    // back to 5 ms: the history keeps its size (it never shrinks while the monitor is open)
+    preview_text("long span: 5 ms", R"({"type":"preview","span":0.005})");
+    check_int("long span: back to 5 ms, the history keeps 11.2 s (frames)", static_cast<int64_t>(mon->scope.history.cap),
+              static_cast<int64_t>(48000.0 * 11.2));
+    preview_engine_lost();
+    check_int("long span: the monitor closed with the engine (1 = closed)", preview_monitor() == nullptr ? 1 : 0, 1);
+    gw_set_command_hook(nullptr);
+    preview_init();
+    shm_close(&ring.m);
 }
 
 int main() {
@@ -1152,6 +1347,8 @@ int main() {
     check_phase_trigger();
     check_slow_tones();
     check_phase_settings();
+    check_history();
+    check_long_span();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

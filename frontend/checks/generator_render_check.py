@@ -5,11 +5,14 @@ The stand-in serves the real page files (frontend/web) and the accent colours as
 page over a WebSocket with synthetic messages: a state in which source 3 plays a square wave on output 2 and source 5
 pink noise on both outputs, with filters applied on source 3, source 5 and input 1 whose previews it answers when the
 filter boxes ask for their curves (interfaces.md, Section 25.5), the preview frames (kinds 5 and 6) that scm_client.monitor computes from one second of
-such output, and the output readout. Edge runs with a fresh temporary profile and its debugging port; the check reads
-the positions of the routing boxes against the wires they sit on, the texts of the blocks and filter boxes that the
-ellipsis cuts, the rows' buttons against their blocks' edges and the three lines under the diagram (ui_audit.md, GEN-1
-to GEN-8), opens a source's settings dialog, collects console errors and uncaught exceptions, and saves a screenshot
-after each step.
+such output, and the output readout; source 3 is modulated (AM by its own 10 Hz sine, FM by its own 5 Hz sine) and
+input 1 in amplitude by input 2 (interfaces.md, Section 42). Edge runs with a fresh temporary profile and its debugging
+port; the check reads the positions of the routing boxes against the wires they sit on, the texts of the blocks, filter
+boxes and modulation boxes that the ellipsis cuts, the rows' buttons against their blocks' edges and the three lines
+under the diagram (ui_audit.md, GEN-1 to GEN-8), the layout (framework_plan.md, Section 100.11: the diagram's panel
+across the page above the preview, the separator between them, the two plots side by side under the folded settings),
+opens a source's settings dialog and a row's modulation dialog, collects console errors and uncaught exceptions, and
+saves a screenshot after each step.
 
     python frontend/checks/generator_render_check.py [--out DIR] [--width 1600] [--height 1000]"""
 import argparse
@@ -115,6 +118,21 @@ def filter_view(slot):
                             "problems": [], "roots": {"poles": [], "zeros": [], "blocks": []}}, **GF.plots(d)))
 
 
+# The rows' modulation in the stand-in state (interfaces.md, Section 42.1): source 3 (slot source2) by its own
+# oscillators in amplitude and frequency, input 1 (slot source6) in amplitude by input 2, raw.
+def _part(type_, source="own", depth=0.0, freq=0.0, shape="sine", row="", input_=1, ring="filtered"):
+    return {"type": type_, "source": source, "shape": shape, "depth": depth, "freq": freq, "phase_deg": 0.0,
+            "row": row, "input": input_, "ring": ring}
+
+
+MODULATION = {
+    "source2": {"am": _part("am", depth=0.3, freq=10.0), "angle": _part("fm", depth=50.0, freq=5.0), "in_engine": True,
+                "held_by_sweep": False, "warning": "", "top_hz": 1355.0},
+    "source6": {"am": _part("am", source="input", depth=0.5, input_=2, ring="raw"), "angle": _part("off"),
+                "in_engine": True, "held_by_sweep": False, "warning": "", "top_hz": None},
+}
+
+
 def state_message():
     counters = {k: 0 for k in ("packets", "gap_events", "gap_frames", "refused_packets", "discontinuities",
                                "timestamp_errors", "silent_packets", "repeated_packets", "position_corrections",
@@ -153,7 +171,8 @@ def state_message():
         # every row shown (interfaces.md, Section 25.5): the inputs' rows first, as the gateway lists them
         "generator": {"rows": inputs + ["tone0"] + [f"source{k}" for k in range(6)] + ["tone1", "tone2", "tone3", "fra"],
                       "inputs": inputs, "added": [f"source{k}" for k in range(6)] + ["tone1", "tone2", "tone3"],
-                      "filters": filters_state(), "filter_messages": {}, "engine_slots": []},
+                      "filters": filters_state(), "filter_messages": {}, "engine_slots": [],
+                      "modulation": MODULATION, "modulation_messages": {}},
         "preview": {"span": 0.005, "trigger": "auto", "channel": 1, "level": 0.0, "nfft": 8192,
                     "window": "blackmanharris7", "average": 8, "pixels": 1000, "open": True, "rate": RATE,
                     "bin_hz": RATE / 8192}})
@@ -215,7 +234,7 @@ GEOMETRY = """(function () {
     const r = b.getBoundingClientRect(); return [r.left - d.left, r.top - d.top, r.width, r.height,
       b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1]; });
   // the lines that the ellipsis cuts (their overflow is hidden, so the blocks' own scroll sizes do not show them)
-  const cut = [...document.querySelectorAll('#diagram .block-text, #diagram .filter-text')]
+  const cut = [...document.querySelectorAll('#diagram .block-text, #diagram .filter-text, #diagram .mod-text')]
     .filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent);
   // a row's buttons whose right edge passes its head's, the inner edge of its block (the block's overflow would cut
   // them)
@@ -291,6 +310,37 @@ TOP = """(function () {
     const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right - d.left; });
   return {syms: syms.map(r => r.left + r.width / 2 - d.left), symBottom: Math.max(...syms.map(r => r.bottom - d.top)),
           buses, sum, firstRow, devRight: Math.max(...dev, 0)};
+})()"""
+
+
+# The layout (framework_plan.md, Section 100.11): the diagram's panel, the separator, the preview's settings, the plots'
+# row with its two plots and the measurements, and main's box; each [left, top, right, bottom, width, height], and the
+# panel's scroll sizes.
+PAGE_LAYOUT = """(function () {
+  const r = e => { if (!e) return null; const b = e.getBoundingClientRect();
+    return [b.left, b.top, b.right, b.bottom, b.width, b.height]; };
+  const main = document.querySelector('main'), cs = getComputedStyle(main);
+  const panel = document.getElementById('diagram-panel');
+  const plots = [...document.querySelectorAll('.plot-row > .panel.plot')];
+  return {main: r(main), padL: parseFloat(cs.paddingLeft), padR: parseFloat(cs.paddingRight),
+          panel: r(panel), scrollH: panel.scrollHeight, clientH: panel.clientHeight,
+          seps: [...document.querySelectorAll('.splitter-h')].map(r),
+          vseps: document.querySelectorAll('.splitter:not(.splitter-h)').length,
+          settings: r(document.querySelector('.pv-panel')), row: r(document.querySelector('.plot-row')),
+          plots: plots.map(r), side: r(document.querySelector('.pv-side')),
+          heads: plots.map(p => p.querySelector('h2').textContent)};
+})()"""
+
+# The modulation boxes: per box its label, rectangle, its filter box's rectangle and its lines.
+MOD_BOXES = """(function () {
+  const r = e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; };
+  return [...document.querySelectorAll('#diagram .mod-box')].map(b => {
+    const name = b.getAttribute('aria-label').replace(/: modulation$/, '');
+    const f = [...document.querySelectorAll('#diagram .filter-box')].find(x =>
+      x.getAttribute('aria-label') === name + ': filter');
+    return {name, box: r(b), filter: f ? r(f) : null,
+            lines: [...b.querySelectorAll('.mod-text')].map(e => e.textContent), title: b.title};
+  });
 })()"""
 
 
@@ -409,6 +459,43 @@ async def run(args, out, received):
                    abs(top["sum"][0] + top["sum"][2] - (top["buses"][-1] + 16))) if top["buses"] else 99
         check("the sum strip spans only the buses, 16 px past the first and the last (largest offset, px)",
               edge <= 1.0, f"{edge:.2f}, strip {top['sum'][0]:.0f}+{top['sum'][2]:.0f}")
+        # The layout (framework_plan.md, Section 100.11): the diagram's panel across the page above the preview, a
+        # separator between them, the settings folded above the two plots side by side, the measurements beside them.
+        lay2 = await cdp.js(PAGE_LAYOUT)
+        inner = lay2["main"][4] - lay2["padL"] - lay2["padR"]
+        check("the diagram's panel spans the page's width (panel width vs main's inner width, px)",
+              abs(lay2["panel"][4] - inner) <= 1.0, f"{lay2['panel'][4]:.1f} vs {inner:.1f}")
+        check("the panel at most 55 % of the page's height, scrolling the taller diagram",
+              lay2["panel"][5] <= 0.55 * lay2["main"][5] + 1 and lay2["scrollH"] > lay2["clientH"],
+              f"panel {lay2['panel'][5]:.0f} px of {lay2['main'][5]:.0f}, content {lay2['scrollH']} px")
+        sep = lay2["seps"][0] if lay2["seps"] else None
+        check("one separator across the page, 6 px, in the gap between the panel and the preview, and no other",
+              len(lay2["seps"]) == 1 and lay2["vseps"] == 0 and abs(sep[5] - 6) < 0.5 and
+              abs(sep[1] - lay2["panel"][3]) <= 0.5 and abs(sep[3] - lay2["settings"][1]) <= 0.5,
+              f"{lay2['seps']}, panel bottom {lay2['panel'][3]:.1f}, settings top {lay2['settings'][1]:.1f}")
+        plots = lay2["plots"]
+        check("Output in time and Output spectrum side by side under the settings, the measurements beside them",
+              lay2["heads"] == ["Output in time", "Output spectrum"] and abs(plots[0][1] - plots[1][1]) < 0.5 and
+              plots[0][2] < plots[1][0] and plots[1][2] < lay2["side"][0] and lay2["settings"][3] < lay2["row"][1],
+              f"plots {plots}, side {lay2['side']}, settings {lay2['settings']}")
+        check("each plot at least 170 px tall", all(p[5] >= 170 for p in plots), ", ".join(f"{p[5]:.0f}" for p in plots))
+        # The modulation boxes (interfaces.md, Section 42.3): one per row but the FRA stimulus's, 20 px after the filter
+        # box, as large; source 3's and input 1's lines.
+        mods = await cdp.js(MOD_BOXES)
+        place_ok = all(m["filter"] and abs(m["box"][0] - (m["filter"][0] + m["filter"][2] + 20)) <= 0.5 and
+                       abs(m["box"][1] - m["filter"][1]) <= 0.5 and abs(m["box"][2] - 200) <= 0.5 and
+                       abs(m["box"][3] - 70) <= 0.5 for m in mods)
+        check("12 modulation boxes (every row but the FRA stimulus), each 200 x 70 px, 20 px right of its filter box",
+              len(mods) == 12 and place_ok and not any(m["name"] == "FRA stimulus" for m in mods),
+              f"{len(mods)} boxes")
+        by = {m["name"]: m for m in mods}
+        check("Source 3's box: 'AM 30 % · sine 10 Hz' over 'FM ±50 Hz · sine 5 Hz'",
+              by.get("Source 3", {}).get("lines") == ["AM 30 % · sine 10 Hz", "FM ±50 Hz · sine 5 Hz"],
+              str(by.get("Source 3", {}).get("lines")))
+        check("Input 1's box: 'AM 50 %/FS · Input 2, raw' (and the FM index line empty)",
+              by.get("Input 1", {}).get("lines") == ["AM 50 %/FS · Input 2, raw", ""], str(by.get("Input 1", {}).get("lines")))
+        check("the other rows' boxes: 'No modulation'",
+              all(m["lines"][0] == "No modulation" for m in mods if m["name"] not in ("Source 3", "Input 1")))
         await cdp.shot(out / "generator_1_page.png")
         await cdp.js("document.querySelector('#diagram button[aria-label=\"Input 1 settings\"]').click()")
         await asyncio.sleep(0.5)
@@ -424,12 +511,35 @@ async def run(args, out, received):
         check("the dialog is not modal (the page behind it still takes clicks)",
               not await cdp.js("document.getElementById('src-dialog').matches(':modal')"))
         dl = await cdp.js("(function () { const r = document.getElementById('src-dialog').getBoundingClientRect(),"
-                          " p = document.getElementById('diagram-panel').getBoundingClientRect();"
+                          " p = document.getElementById('diagram').getBoundingClientRect();"
                           " return [r.left - p.right, r.bottom <= innerHeight, r.top >= 0]; })()")
         check("the dialog sits right of the diagram, inside the window", dl[0] >= 0 and dl[1] and dl[2],
               f"gap {dl[0]:.0f} px")
         await cdp.shot(out / "generator_2_dialog.png")
         await cdp.js("document.getElementById('d-close').click()")
+        # The modulation's dialog (genmod.js): opened from source 3's box, not modal, its fields filled, inside the
+        # window and clear of the box it came from.
+        await cdp.js("document.querySelector('#diagram .mod-box[aria-label=\"Source 3: modulation\"]').click()")
+        await asyncio.sleep(0.5)
+        gm = await cdp.js("(function () { const d = document.getElementById('gm-dialog'), r = d.getBoundingClientRect(),"
+                          " b = document.querySelector('#diagram .mod-box[aria-label=\"Source 3: modulation\"]')"
+                          ".getBoundingClientRect(), v = id => document.getElementById(id).value;"
+                          " return {open: d.open, modal: d.matches(':modal'), title: document.getElementById('gm-title')"
+                          ".textContent, rect: [r.left, r.top, r.right, r.bottom], box: [b.left, b.right],"
+                          " fields: [v('gm-am-type'), v('gm-am-depth'), v('gm-am-unit'), v('gm-angle-type'),"
+                          " v('gm-angle-depth'), v('gm-angle-unit')], index: document.getElementById('gm-angle-index')"
+                          ".textContent, w: innerWidth, h: innerHeight}; })()")
+        check("Source 3's modulation box opens its dialog, not modal, titled 'Modulation: Source 3'",
+              gm["open"] and not gm["modal"] and gm["title"] == "Modulation: Source 3", f"{gm['title']}")
+        check("its fields: AM 30 %, FM 50 Hz, the index 10 under the deviation",
+              gm["fields"] == ["am", "30", "pct", "fm", "50", "hz"] and gm["index"] == "index Δf/f_m 10",
+              f"{gm['fields']} {ascii(gm['index'])}")  # ascii: a Windows console may not print the delta
+        r = gm["rect"]
+        check("the dialog inside the window, clear of the box (right or left of it)",
+              r[0] >= 0 and r[1] >= 0 and r[2] <= gm["w"] and r[3] <= gm["h"] and
+              (r[0] >= gm["box"][1] or r[2] <= gm["box"][0]), f"{r}, box {gm['box']}")
+        await cdp.shot(out / "generator_4_modulation_dialog.png")
+        await cdp.js("document.getElementById('gm-close').click()")
         await cdp.js("document.getElementById('pv-box').open = true")
         await asyncio.sleep(0.3)
         await cdp.shot(out / "generator_3_preview_settings.png")

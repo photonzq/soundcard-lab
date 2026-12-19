@@ -22,12 +22,13 @@
 constexpr double kMonitorMeasureSeconds = 0.5;
 
 // The preview's settings as the monitor takes them (gateway.py, prev_cfg; interfaces.md, Section 8, message
-// `preview`): span (s), trigger ("auto": a rising edge through `level` on output `channel`, free-running after a third
-// of a second without one; "generator": the phase of a tone or source, Section 8.10; "free": the newest span), channel,
-// level (FS), nfft, window (a name of WINDOWS), average (0: the latest FFT frame; N > 0: exponential average with a
-// time constant of N frames), pixels, and for "generator" gen_ref ("tone" or "source"), gen_number (0 to 3 for a tone,
-// 0 to 7 for a source slot) and gen_phase_deg (the trigger phase, 0 to 360 degrees). With "generator", channel and level
-// are the fallback's.
+// `preview`): span (s, up to 10), trigger ("auto": a rising edge through `level` on output `channel`, free-running after
+// a third of a second without one; "generator": the phase of a tone, a source or a row's own modulator, Section 8.10;
+// "free": the newest span), channel, level (FS), nfft, window (a name of WINDOWS), average (0: the latest FFT frame;
+// N > 0: exponential average with a time constant of N frames), pixels, and for "generator" gen_ref ("tone", "source"
+// or "mod"), gen_number (0 to 3 for a tone, 0 to 7 for a source slot, and for a modulator its row, 0 to 11: tones 0 to 3,
+// then sources 0 to 7), gen_part (a modulator's part: 0 the amplitude part, 1 the angle part; interfaces.md, Section
+// 42) and gen_phase_deg (the trigger phase, 0 to 360 degrees). With "generator", channel and level are the fallback's.
 struct PreviewCfg {
     double span;
     std::string trigger;
@@ -39,11 +40,12 @@ struct PreviewCfg {
     double pixels;
     std::string gen_ref;
     double gen_number;
+    double gen_part;
     double gen_phase_deg;
 };
 
-// A tone's or source's phase reference as code 77 gives it (interfaces.md, Section 8.10): the phase phase0 (1/2^64 of a
-// cycle) holds at output frame index0 and advances by step per frame.
+// A tone's, source's or modulator's phase reference as code 77 gives it (interfaces.md, Sections 8.10 and 42.2): the
+// phase phase0 (1/2^64 of a cycle) holds at output frame index0 and advances by step per frame.
 struct PreviewPhaseRef {
     uint64_t index0, phase0, step;
 };

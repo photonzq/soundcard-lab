@@ -14,6 +14,12 @@ protocol:
 5. the arrow keys move the separator by 16 px; Home, and a double click, give the usual width back;
 6. in a 700 px window, where the FRA page stacks its side bar above the plots, the separator hides.
 
+On the Generator page, whose block diagram stands in a panel above the preview (framework_plan.md, Section 100.11), the
+separator across the page between them: one, and no side bar's; a drag of 120 px down moves only the guide line while
+the button is held, and on release the panel is 120 px taller and the plots lower by as much; the height is kept across
+a reload; a drag far down leaves the plots their 240 px and one far up the panel its 120 px; the arrow key down moves it
+by 16 px; Home and a double click give the panel its own height again.
+
 Each check prints its value, the reference, the error and the tolerance, as the other checks do.
 Usage: python splitter_check.py <repository root>"""
 import asyncio
@@ -162,12 +168,95 @@ async def page_checks(http, cdp, path):
               sum(x["hidden"] for x in narrow["seps"]), len(narrow["seps"]), 0)
 
 
+GEN_STATE = """
+    const seps = [...document.querySelectorAll('.splitter-h')];
+    const panel = document.getElementById('diagram-panel'), plots = document.querySelector('main > .plots');
+    const canvas = document.getElementById('ptime');
+    return {seps: seps.map(s => { const r = s.getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2,
+                                  w: r.width, h: r.height}; }),
+            vseps: document.querySelectorAll('.splitter:not(.splitter-h)').length,
+            panel: Math.round(panel.getBoundingClientRect().height * 10) / 10,
+            usual: (() => { const h = panel.style.height, m = panel.style.maxHeight; panel.style.height = '';
+                            panel.style.maxHeight = ''; const u = panel.getBoundingClientRect().height;
+                            panel.style.height = h; panel.style.maxHeight = m; return Math.round(u * 10) / 10; })(),
+            plots: Math.round(plots.getBoundingClientRect().height * 10) / 10,
+            canvas: Math.round(canvas.getBoundingClientRect().height),
+            guides: document.querySelectorAll('.splitter-guide').length};
+"""
+
+
+async def generator_checks(cdp):
+    print("page /generator")
+    await cdp.call("Emulation.setDeviceMetricsOverride", width=1600, height=1000, deviceScaleFactor=1, mobile=False)
+    await cdp.call("Page.navigate", url=f"http://127.0.0.1:{ks.PORT}/generator")
+    await asyncio.sleep(2.0)
+    await cdp.js("localStorage.clear(); 0")
+    await cdp.call("Page.reload")
+    await asyncio.sleep(2.0)
+    s = await js(cdp, GEN_STATE)
+    check("/generator: one separator across the page, none beside a side bar (count)", len(s["seps"]) * 10 + s["vseps"],
+          10, 0)
+    if not s["seps"]:
+        return
+    sep = s["seps"][0]
+    check("/generator: the separator 6 px high", sep["h"], 6, 0.5)
+    p0, q0, c0 = s["panel"], s["plots"], s["canvas"]
+    await mouse(cdp, "mouseMoved", sep["x"], sep["y"], buttons=0)
+    await mouse(cdp, "mousePressed", sep["x"], sep["y"])
+    for k in range(1, 7):
+        await mouse(cdp, "mouseMoved", sep["x"], sep["y"] + 120 * k / 6)
+    await asyncio.sleep(0.2)
+    mid = await js(cdp, GEN_STATE)
+    check("/generator: while dragging, a guide line shown", mid["guides"], 1, 0)
+    check("/generator: while dragging, the panel keeps its height (px)", mid["panel"], p0, 0.5)
+    check("/generator: while dragging, the time plot's canvas keeps its height (px)", mid["canvas"], c0, 0)
+    await mouse(cdp, "mouseReleased", sep["x"], sep["y"] + 120, buttons=0)
+    await asyncio.sleep(0.4)
+    after = await js(cdp, GEN_STATE)
+    check("/generator: on release, the panel 120 px taller (px)", after["panel"] - p0, 120, 1)
+    check("/generator: the plots 120 px lower (px)", q0 - after["plots"], 120, 1)
+    check("/generator: and the guide line gone", after["guides"], 0, 0)
+    await cdp.call("Page.reload")
+    await asyncio.sleep(2.0)
+    again = await js(cdp, GEN_STATE)
+    check("/generator: the height kept across a reload (px)", again["panel"], after["panel"], 1)
+    sep = again["seps"][0]
+    for far, what in ((4000, "down"), (-4000, "up")):
+        await mouse(cdp, "mousePressed", sep["x"], sep["y"])
+        await mouse(cdp, "mouseMoved", sep["x"], sep["y"] + far)
+        await mouse(cdp, "mouseReleased", sep["x"], sep["y"] + far, buttons=0)
+        await asyncio.sleep(0.4)
+        lim = await js(cdp, GEN_STATE)
+        if what == "down":
+            check(f"/generator: dragged far down: the plots keep 240 px (px)", lim["plots"], 240, 1)
+        else:
+            check(f"/generator: dragged far up: the panel keeps 120 px (px)", lim["panel"], 120, 1)
+        sep = lim["seps"][0]
+    await cdp.js("document.querySelector('.splitter-h').focus(); 0")
+    await key(cdp, "Home", 36)
+    home = await js(cdp, GEN_STATE)
+    check("/generator: Home gives the panel its own height (px)", home["panel"], home["usual"], 0.5)
+    await key(cdp, "ArrowDown", 40)
+    k1 = await js(cdp, GEN_STATE)
+    check("/generator: the down arrow moves the separator 16 px down (panel height change, px)",
+          k1["panel"] - home["panel"], 16, 0.5)
+    sep = k1["seps"][0]
+    await mouse(cdp, "mousePressed", sep["x"], sep["y"], clicks=1)
+    await mouse(cdp, "mouseReleased", sep["x"], sep["y"], buttons=0, clicks=1)
+    await mouse(cdp, "mousePressed", sep["x"], sep["y"], clicks=2)
+    await mouse(cdp, "mouseReleased", sep["x"], sep["y"], buttons=0, clicks=2)
+    await asyncio.sleep(0.4)
+    dbl = await js(cdp, GEN_STATE)
+    check("/generator: a double click gives the panel its own height (px)", dbl["panel"], dbl["usual"], 0.5)
+
+
 async def run():
     async with ks.ClientSession() as http:
         await ks.prc.wait_for_page(http, f"http://127.0.0.1:{ks.PORT}/")
         cdp, ws, task = await ks.page(http, "/")
         for p in PAGES:
             await page_checks(http, cdp, p)
+        await generator_checks(cdp)
         errs = [e for e in cdp.errors if "WebSocket" not in str(e) and "404" not in str(e)]
         check(f"the pages' JavaScript errors, apart from the refused WebSocket ({errs[:3]})", len(errs), 0, 0)
         task.cancel()

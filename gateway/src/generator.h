@@ -118,6 +118,9 @@ void gen_set_delta_source_hook(const char* (*delta_source)());
 // Called after the generator sends a tone or source command (set, off or bursts), answered or not: the Generator page's
 // preview asks for its phase trigger's reference again (interfaces.md, Section 8.10). Null: nobody is told.
 void gen_set_output_command_hook(void (*sent)());
+// Another part sent a command that changes what a row plays or its phase (the modulation, genmod.cpp): the hook
+// above is called, as after a tone or source command, so that a phase trigger asks for its reference again.
+void gen_output_command_notify();
 bool gen_fra_playing();  // the FRA's excitation plays (aligning or measuring)
 // Whether a Sweeps-page sweep borrows the row of filter slot `slot` ("tone0", "source2", ...): its modulation is then
 // sent as off until the sweep ends (genmod.h; framework_plan.md, Section 100.11).

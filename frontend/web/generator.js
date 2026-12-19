@@ -1,13 +1,14 @@
-// The generator page (notes/framework/interfaces.md, Section 8): a block diagram of the engine's generator beside a
-// preview of what the engine gives the output device, in time and in frequency.
+// The generator page (notes/framework/interfaces.md, Section 8): a block diagram of the engine's generator in a
+// full-width upper panel above a preview of what the engine gives the output device, in time and in frequency, side by
+// side (framework_plan.md, Section 100.11); a movable separator between them (splitter.js) sets the panel's height.
 //
 // The diagram has the rows the gateway lists (Section 25.5) in a column: the inputs' rows, each fed from its input's
 // bus at the left, the tone generator, the rows the user added and every slot that plays or has a filter, and the FRA
-// excitation. Each row's filter box sits between its block and
-// one bus per output channel to their right, with a check box at each crossing (ticked: the block plays on that
+// excitation. Each row's filter box, then its modulation box (Section 42.3; the FRA excitation has none), sits
+// between its block and one bus per output channel to their right, with a check box at each crossing (ticked: the block plays on that
 // output), then the sum of each channel held within the engine's level limit, and the output device. A block's On box
 // starts and stops it; its Settings button opens its settings in a dialog; a filter box opens the filter editor
-// (genfilter.js); Add puts a row below the others and an added row's remove button takes it away. Settings are shared with every page of the gateway, and the diagram is drawn from its state
+// (genfilter.js), a modulation box the modulation's dialog (genmod.js); Add puts a row below the others and an added row's remove button takes it away. Settings are shared with every page of the gateway, and the diagram is drawn from its state
 // messages, so that pages open side by side agree. The preview arrives as binary messages of kinds 5 and 6. The plot
 // area, the axis helpers and the colour variables come from plot.js; the choice of units and their conversions from
 // units.js (Section 22.6): levels and values are shown, and may be typed, in volts at the outputs' connectors, while
@@ -28,13 +29,14 @@ const XTONES = 3, FRA_ROW = SOURCES + XTONES + 1;
 let inputSlots = [];  // the slot numbers i of the inputs' rows, input c at index c
 const inputOf = i => inputSlots.indexOf(i);  // the input a row plays, or -1 for every other row
 // Geometry of the diagram in CSS pixels: at the top the outputs' symbols, with the output device's name and format to
-// their left, and below them a narrow strip with the sum's and the limiter's symbols; then the rows of blocks, each with its filter box to its right and fed,
+// their left, and below them a narrow strip with the sum's and the limiter's symbols; then the rows of blocks, each
+// with its filter box and its modulation box to its right and fed,
 // for an input's row, by a line from the input's symbol at the left edge; a bus per output channel to their right
 // running up from the rows through the sum block to its output; and the Add button's row above the excitation's.
 // The geometry is fixed for each build from what does not change with the state (ui_audit.md, GEN-4 and GEN-5): a
 // block holds its head (On box, name, buttons) and two reserved summary lines, 70 px in all, and the rows stand 78 px
 // apart; the blocks' width bw is measured from the widest head at each build (headWidth), between bwMin and bwMax.
-const G = {row: 78, bw: 230, bwMin: 230, bwMax: 300, bh: 70, fgap: 20, fw: 200, gap: 40, bus: 52, addH: 40, symH: 22,
+const G = {row: 78, bw: 230, bwMin: 230, bwMax: 300, bh: 70, fgap: 20, fw: 200, mw: 200, gap: 40, bus: 52, addH: 40, symH: 22,
            sumTop: 28, sumH: 26, sumGrow: 64, rowGap: 12, right: 12, inLine: 30, inLeft: 42};
 G.head = G.sumTop + G.sumH + G.rowGap;  // the first row's top
 const SPEAKER = "\uE767", MICROPHONE = "\uE720";  // glyphs of the Windows icon font, as in the header
@@ -428,9 +430,10 @@ function unitInfo(p, u, what, extra) {
 
 let X0 = 0;  // the blocks' left edge: right of the input buses, 0 without them
 let FX = G.bw + G.fgap;  // the filter boxes' left edge
+let MX = FX + G.fw + G.fgap;  // the modulation boxes' left edge
 const rowY = i => geo.y.get(i);  // top of the block of slot i
 const midY = i => rowY(i) + G.bh / 2;
-const busX = j => FX + G.fw + G.gap + j * G.bus + 12;
+const busX = j => MX + G.mw + G.gap + j * G.bus + 12;
 
 // The rows' places from the list shown: one below the other, the Add button's row above the excitation's; the blocks
 // move right to leave room for the inputs' labelled lines when inputs' rows are shown.
@@ -439,13 +442,14 @@ function geometry(C, list) {
     const nIn = list.filter(i => inputOf(i) >= 0).length;
     X0 = nIn ? G.inLeft : 0;
     FX = X0 + G.bw + G.fgap;
+    MX = FX + G.fw + G.fgap;
     let top = G.head;
     for (const i of list) {
         if (i === FRA_ROW) top += G.addH;
         y.set(i, top);
         top += G.row;
     }
-    const firstBus = C > 0 ? busX(0) : FX + G.fw + G.gap + 12;
+    const firstBus = C > 0 ? busX(0) : MX + G.mw + G.gap + 12;
     const lastBus = C > 0 ? busX(C - 1) : firstBus;
     const sumRight = lastBus + 16;  // the sum strip's right edge; it spans the buses and widens to the left if its
     const sumMinW = lastBus - firstBus + 32;  // count needs room
@@ -578,18 +582,9 @@ function buildDiagram(C, list, refit = true) {
     d.textContent = "";
     d.style.width = geo.W + "px";
     d.style.height = geo.H + "px";
-    // Fix the diagram panel's width to the diagram's geometry so long status lines in #diag-state never widen it
-    // and squeeze the preview plots beside it (ui_audit.md, GEN-1).
-    const dp = $("diagram-panel");
-    if (dp) {
-        dp.style.width = geo.W + "px";
-        // the panel's vertical scrollbar (its gutter always kept, style.css) takes its room from that width: it is
-        // added, so that the diagram never gets a horizontal scrollbar
-        const cs = typeof getComputedStyle === "function" ? getComputedStyle(dp) : null;
-        const bar = dp.offsetWidth - dp.clientWidth -
-            (cs ? (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0) : 0);
-        if (bar > 0) dp.style.width = geo.W + bar + "px";
-    }
+    // The diagram's panel takes the page's width (framework_plan.md, Section 100.11): the diagram keeps its own size
+    // and the panel scrolls it when the panel is narrower or lower; the lines under the diagram are cut with an
+    // ellipsis at the panel's width (GEN-1).
     svg = svgEl("svg", {width: geo.W, height: geo.H, "aria-hidden": "true"}, d);
     rows = [];
     for (const i of list) {
@@ -637,6 +632,17 @@ function buildDiagram(C, list, refit = true) {
                                     viewBox: `0 0 ${CURVE.w} ${CURVE.h}`, "aria-hidden": "true"}, box);
         const cline = svgEl("polyline", {points: ""}, curve);
         box.addEventListener("click", () => GenFilter.open(slotOf(i), rowName(i), box));
+        // the row's modulation (interfaces.md, Section 42.3) after its filter, on the row's wire; a click opens the
+        // modulation's dialog beside it. The FRA excitation is never modulated.
+        let mbox = null, ml = null;
+        if (i !== FRA_ROW) {
+            mbox = el("button", "block mod-box", d);
+            mbox.type = "button";
+            place(mbox, MX, rowY(i), G.mw, G.bh);
+            mbox.setAttribute("aria-label", `${rowName(i)}: modulation`);
+            ml = [el("div", "small mod-text", mbox), el("div", "small mod-text", mbox)];
+            mbox.addEventListener("click", () => GenMod.open(slotOf(i), rowName(i), mbox));
+        }
         const junctions = [];
         for (let j = 0; j < C; j++) {
             const cb = el("input", "junction", d);
@@ -649,7 +655,7 @@ function buildDiagram(C, list, refit = true) {
             cb.addEventListener("change", () => route(i, j, cb));
             junctions.push(cb);
         }
-        rows[i] = {block: b, head, on, lab, btns, text, junctions, box, fl, curve, cline, curveF: null};
+        rows[i] = {block: b, head, on, lab, btns, text, junctions, box, fl, curve, cline, curveF: null, mbox, ml};
     }
     for (let j = 0; j < C; j++) {  // each output's symbol at the top of its bus
         const s = el("span", "small bus-label io-symbol", d);
@@ -964,12 +970,64 @@ function showFilterBox(i) {
     }
 }
 
+// A row's modulation box (genmod.js, box): its parts in a few words, or "No modulation" dimmed; both lines in the
+// caution colour with a warning (the band rule's or the modulated peak's), while the setting is not in the engine,
+// or while the Sweeps page's sweep borrows the row. The modulating rows are named as the page names them.
+const slotName = s => { const i = rowOf(s); return i === null ? s : rowName(i); };
+function showModBox(i) {
+    const r = rows[i];
+    if (!r.mbox) return;
+    const b = GenMod.box(slotOf(i), slotName);
+    r.ml.forEach((e, k) => {
+        setText(e, b.lines[k].text);
+        put(e, "className", "small mod-text" + (b.lines[k].cls ? " " + b.lines[k].cls : ""));
+    });
+    put(r.mbox, "title", b.title);
+}
+
+// What the modulation needs of the rows (genmod.js, init): the rows that can modulate (every row shown but the FRA
+// excitation), the carrier of a row (a tone's frequency, a wave's or a table's played as one cycle; 0 for the others)
+// and a row's peak in FS as its level gives it, before its filter (null where it has none: the noises, a control
+// output): a tone's or a sequence's or a sweep's peak a = 10^(L/20); a square or pulse of duty d, 2a max(d, 1 - d); a
+// triangle or sawtooth a; a table a times its peak; a multitone its crest factor times its rms, a sqrt(M/2) for M
+// tones. An input's row and a file play what comes in, whose level the page does not know: null.
+function rowCarrier(slot) {
+    const i = rowOf(slot);
+    if (i === null || i === FRA_ROW || !state) return 0;
+    if (i === 0 || isXtone(i)) return Number(record(i).freq_hz) || 0;
+    const s = state.sources[i - 1];
+    return s && (s.kind === "wave" || (s.kind === "table" && Number(s.sub) === 0)) ? Number(s.freq) || 0 : 0;
+}
+function rowPeak(slot) {
+    const i = rowOf(slot);
+    if (i === null || i === FRA_ROW || !state || heldBySweep(i)) return null;
+    if (i === 0 || isXtone(i)) return 10 ** ((Number(record(i).dbfs) || 0) / 20);
+    const s = state.sources[i - 1];
+    if (!s) return null;
+    const a = 10 ** ((Number(s.level_db) || 0) / 20);
+    switch (s.kind) {
+    case "wave": {
+        const d = Number.isFinite(Number(s.duty)) ? Number(s.duty) : 0.5;
+        return isPulse(s.kind, s.sub) ? 2 * a * Math.max(d, 1 - d) : a;
+    }
+    case "sine": case "sweep": case "mls": return a;
+    case "table": return a * tablePeak(s.kind, s);
+    case "multitone": {
+        const M = Array.isArray(s.tones) ? s.tones.length : 0;
+        return s.info > 0 && M > 0 ? s.info * a * Math.sqrt(M / 2) : null;
+    }
+    default: return null;
+    }
+}
+
 // Dialogs of rows that are no longer shown (removed or moved, here or on another page) shut.
 function closeGoneDialogs() {
     if ($("src-dialog").open && editing !== null && !rows[editing + 1]) $("src-dialog").close();
     if ($("tone-dialog").open && !rows[toneIndex === 0 ? 0 : SOURCES + toneIndex]) $("tone-dialog").close();
     const gfs = typeof GenFilter === "object" && GenFilter.openSlot ? GenFilter.openSlot() : null;
     if (gfs !== null && !rows.some((r, i) => r && slotOf(i) === gfs)) GenFilter.close();
+    const gms = typeof GenMod === "object" && GenMod.openSlot ? GenMod.openSlot() : null;
+    if (gms !== null && !rows.some((r, i) => r && r.mbox && slotOf(i) === gms)) GenMod.close();
 }
 
 function toggleRow(i, cb) {
@@ -1048,6 +1106,7 @@ function showDiagram(m) {
     for (const i of shown) {
         const r = rows[i], rc = record(i), on = plays(i);
         showFilterBox(i);
+        showModBox(i);
         put(r.on, "checked", on);
         r.block.classList.toggle("playing", on);  // a toggle with its force changes nothing when the class is so
         r.lab.classList.toggle("accent-text", on);
@@ -1066,6 +1125,8 @@ function showDiagram(m) {
             const unitNote = unitsOf(rc).note;
             if (unitNote) warn.push(unitNote);
         }
+        // the row's modulation's warnings (genmod.js): the band rule's and the modulated peak's
+        if (r.mbox) for (const w of GenMod.warnings(slotOf(i))) warn.push(`modulation: ${w}`);
         for (const w of warn) warnings.push([rowName(i), w]);
         const caution = warn.length > 0 || sharing.has(sharedName(i)) ||
             (i === FRA_ROW && Object.keys(shared).length > 0);
@@ -1777,14 +1838,19 @@ function openDialog(i) {
         $("d-title").textContent = rowName(i);
     }
     if (!dlg.open) dlg.show();
-    const panel = $("diagram-panel").getBoundingClientRect(), block = rows[i].block.getBoundingClientRect();
-    const h = dlg.getBoundingClientRect().height;
-    dlg.style.left = Math.round(panel.right + 12) + "px";
+    // right of the diagram where it fits (the panel takes the page's width: its diagram, not the panel), else at the
+    // window's right edge
+    const diag = $("diagram").getBoundingClientRect(), block = rows[i].block.getBoundingClientRect();
+    const h = dlg.getBoundingClientRect().height, w = dlg.getBoundingClientRect().width;
+    const W = window.innerWidth || 1280;
+    dlg.style.left = Math.round(Math.max(8, Math.min(diag.right + 12, W - w - 8))) + "px";
     dlg.style.top = Math.round(Math.max(8, Math.min(block.top, window.innerHeight - h - 8))) + "px";
     showDialogs();
     keepInside(dlg);  // at once on opening, before the filter editor moves clear of it
-    // an open filter editor moves clear of this dialog, which it would otherwise cover (ui_audit.md, GEN-20)
+    // an open filter editor or modulation dialog moves clear of this dialog, which it would otherwise cover
+    // (ui_audit.md, GEN-20)
     if (typeof GenFilter === "object" && GenFilter.avoidDialogs) GenFilter.avoidDialogs();
+    if (typeof GenMod === "object" && GenMod.avoidDialogs) GenMod.avoidDialogs();
 }
 
 // The dialogs' buttons and state lines follow the gateway; their fields are left as the user typed them.
@@ -1987,7 +2053,9 @@ const PHASE_KINDS = ["sine", "wave"];
 
 // The Trigger list's entries for a state: free running, the rising edge of each output, then the phase of tones 1 to 4
 // and of each source row of the diagram (not an input's row) whose kind keeps a phase, by the page's names of the
-// rows. Without an output stream there is no preview, and only free running is offered.
+// rows, then each row's own modulating oscillator (interfaces.md, Section 42.2), by its row and part: "gen:mod:r:p",
+// r the engine's row (tones 0 to 3, then sources 4 to 11), p 0 for the AM part and 1 for the angle part. Without an
+// output stream there is no preview, and only free running is offered.
 function triggerEntries(m) {
     const C = m && m.output ? m.output.channels : 0, out = [{value: "free", text: "Free running", name: ""}];
     for (let j = 0; j < C; j++) out.push({value: `auto:${j}`, text: `Output ${j + 1}, rising edge`, name: `Output ${j + 1}`});
@@ -1999,7 +2067,25 @@ function triggerEntries(m) {
         if (s && (PHASE_KINDS.includes(s.kind) || (s.kind === "table" && Number(s.sub) === 0)))
             out.push({value: `gen:source:${i - 1}`, text: `${rowName(i)}, phase`, name: rowName(i)});
     }
+    const mods = (m.generator && m.generator.modulation) || {};
+    for (const i of shownRows(m)) {
+        if (i === FRA_ROW) continue;
+        const slot = slotOf(i), set = mods[slot], row = engineRow(slot);
+        if (!set || row < 0) continue;
+        [set.am, set.angle].forEach((p, k) => {
+            if (!p || !p.type || p.type === "off" || p.source !== "own") return;
+            const what = k === 0 ? "AM" : p.type === "pm" ? "PM" : "FM";
+            out.push({value: `gen:mod:${row}:${k}`, text: `${rowName(i)}, ${what} modulator's phase`,
+                      name: `${rowName(i)}'s ${what} modulator`});
+        });
+    }
     return out;
+}
+// The engine's row of a slot (gen_mod.h): tone0 to tone3 are rows 0 to 3, source0 to source7 rows 4 to 11; -1 for
+// another.
+function engineRow(slot) {
+    const t = /^(tone|source)(\d)$/.exec(slot || "");
+    return !t ? -1 : t[1] === "tone" ? Number(t[2]) : 4 + Number(t[2]);
 }
 let trigEntries = triggerEntries(null), trigSig = "free=Free running";
 // The trigger phase in degrees, 0 to 360, as sent (gen_phase_deg).
@@ -2081,14 +2167,17 @@ function showPvFft() {
 
 // The trigger level goes to the gateway in FS whatever the units shown (Section 22.6).
 // A phase choice (Section 8.10) sends trigger "generator" with gen_ref, gen_number and gen_phase_deg, and channel and
-// level for its fallback: the output of the last "auto:" choice, at the trigger level.
+// level for its fallback: the output of the last "auto:" choice, at the trigger level; a modulator's (Section 42.2)
+// gen_ref "mod", its row as gen_number and its part as gen_part.
 function sendPreview() {
     const trig = $("pv-trig").value, kind = trigKind(trig);
     const m = {type: "preview", span: parseFloat($("pv-span").value),
                trigger: kind === "gen" ? "generator" : kind, channel: trigChannel(), level: readField("pv-level", 0)};
     if (kind === "gen") {
-        const [, ref, n] = trig.split(":");
-        Object.assign(m, {gen_ref: ref, gen_number: parseInt(n, 10), gen_phase_deg: gphase()});
+        const [, ref, n, part] = trig.split(":");
+        Object.assign(m, {gen_ref: ref, gen_number: parseInt(n, 10)});
+        if (ref === "mod") m.gen_part = parseInt(part, 10) || 0;
+        m.gen_phase_deg = gphase();
     }
     send(Object.assign(m, {nfft: parseInt($("pv-nfft").value, 10), window: $("pv-window").value,
                            average: parseInt($("pv-avg").value, 10),
@@ -2503,6 +2592,7 @@ function showState(m) {
     CalUnits.update(m);
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     GenFilter.update(m);  // the generator filters applied (Section 25.5), which the diagram's filter boxes show
+    GenMod.update(m);  // the rows' modulation (Section 42.3), which the diagram's modulation boxes show
     showOutputStream(m);
     showPreviewChannels(m);
     showDiagram(m);
@@ -2515,7 +2605,8 @@ function showState(m) {
         // a phase trigger's channel is its fallback's, the output of the last level choice
         if (p.trigger !== "free" && trigEntry(`auto:${p.channel}`)) lastAuto = p.channel;
         const want = p.trigger === "free" ? "free" :
-            p.trigger === "generator" ? `gen:${p.gen_ref}:${p.gen_number}` : `auto:${p.channel}`;
+            p.trigger === "generator" ? (p.gen_ref === "mod" ? `gen:mod:${p.gen_number}:${p.gen_part || 0}` :
+                                         `gen:${p.gen_ref}:${p.gen_number}`) : `auto:${p.channel}`;
         $("pv-trig").value = trigEntry(want) ? want : trigEntry(`auto:${lastAuto}`) ? `auto:${lastAuto}` : "free";
         $("pv-gphase").value = String(Number.isFinite(p.gen_phase_deg) ? p.gen_phase_deg : 0);
         writeField("pv-level", p.level, trigConv());
@@ -2814,6 +2905,10 @@ $("t-close").addEventListener("click", () => $("tone-dialog").close());
 // A slot's curve came or went: its row's filter box is drawn again.
 GenFilter.init({send, requestEditor: () => requestDraw("editor"),
     thumb: s => rows.forEach((r, i) => { if (r && slotOf(i) === s) showFilterBox(i); })});
+// The modulation's dialog (genmod.js) sends through this page's connection; the modulation boxes open it.
+GenMod.init({send, carrier: rowCarrier, peak: rowPeak, rate: outputRate,
+    rows: () => shown.filter(i => i !== FRA_ROW).map(i => ({slot: slotOf(i), name: rowName(i)})),
+    inputs: () => (state && state.input ? state.input.channels : 0)});
 ["pv-span", "pv-trig", "pv-gphase", "pv-level", "pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => {
     previewFields();
     timeFrame = null;

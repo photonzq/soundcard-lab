@@ -402,6 +402,7 @@ void gen_set_sweep_hooks(bool (*uses_tone0)(), bool (*uses_source)(int k)) {
 void gen_set_fra_phase_hook(const char* (*fra_phase)()) { g_hooks.fra_phase = fra_phase; }
 void gen_set_delta_source_hook(const char* (*delta_source)()) { g_hooks.delta_source = delta_source; }
 void gen_set_output_command_hook(void (*sent)()) { g_hooks.output_command = sent; }
+void gen_output_command_notify() { output_command_sent(); }
 
 static const char* fra_phase() { return g_hooks.fra_phase ? g_hooks.fra_phase() : "idle"; }
 

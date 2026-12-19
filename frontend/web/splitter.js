@@ -7,6 +7,12 @@
 // least 80 % of its usual width (its forms are laid out for it) and the plots at least PLOTS_MIN px, and a side bar
 // takes at most 60 % of the window's row. Where a page stacks its side bar above the plots (a narrow window: the
 // layout is not a row any more), the separator hides and the side bar takes the page's own width.
+//
+// A page whose panel stands above its plots (class upper-panel: the Generator page's block diagram, framework_plan.md,
+// Section 100.11) gets a separator across the page between them, which sets the panel's height the same way: a guide
+// line while it is dragged, the height on release, kept as scm-ui:<page>:upper-height, a double click or Home for the
+// panel's own height, the arrow keys up and down by 16 px; the panel keeps at least UPPER_MIN px and the plots at
+// least LOWER_MIN px.
 (() => {
     "use strict";
     const main = document.querySelector("body > main") || document.querySelector("main");
@@ -14,7 +20,6 @@
     const plots = [...main.children].find(e => e.classList.contains("plots"));
     if (!plots) return;
     const asides = [...main.children].filter(e => e.tagName === "ASIDE");
-    if (!asides.length) return;
     const here = location.pathname.replace(/\/+$/, "") || "/";
     const store = (() => { try { return window.localStorage; } catch { return null; } })();
     const PLOTS_MIN = 400, STEP = 16;
@@ -121,5 +126,91 @@
                 choose(null);
             }
         });
+    });
+
+    // ---- a panel above the plots ----------------------------------------------------------------------------------
+    const upper = [...main.children].find(e => e.classList.contains("upper-panel"));
+    if (!upper) return;
+    const UPPER_MIN = 120, LOWER_MIN = 240;
+    const sep = document.createElement("div");
+    sep.className = "splitter splitter-h";
+    sep.setAttribute("role", "separator");
+    sep.setAttribute("aria-orientation", "horizontal");
+    sep.setAttribute("aria-label", "Upper panel height");
+    sep.tabIndex = 0;
+    sep.title = "Drag to change the upper panel's height; double-click for its usual height";
+    upper.after(sep);
+    const storeKey = `scm-ui:${here}:upper-height`;
+    let wanted = null;  // the height chosen (px), null for the page's own
+    // The column's height inside its padding, less the gap the separator lies in and the plots' least height.
+    const limits = () => {
+        const cs = getComputedStyle(main);
+        const inner = main.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+        const gap = parseFloat(cs.rowGap) || 0;
+        return {min: UPPER_MIN, max: Math.max(UPPER_MIN, Math.round(inner - gap - LOWER_MIN))};
+    };
+    const clamp = (h, lim) => Math.min(lim.max, Math.max(lim.min, h));
+    const apply = () => {
+        upper.style.height = wanted === null ? "" : `${clamp(wanted, limits())}px`;
+        upper.style.maxHeight = wanted === null ? "" : "none";
+        sep.setAttribute("aria-valuenow", String(Math.round(upper.getBoundingClientRect().height)));
+    };
+    const choose = h => {
+        wanted = h === null ? null : Math.round(h);
+        if (store) {
+            if (wanted === null) store.removeItem(storeKey); else store.setItem(storeKey, String(wanted));
+        }
+        apply();
+    };
+    const saved = store ? Number(store.getItem(storeKey)) : 0;
+    if (saved > 0) wanted = saved;
+    apply();
+    window.addEventListener("resize", apply);
+
+    sep.addEventListener("pointerdown", e => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        sep.setPointerCapture(e.pointerId);
+        sep.focus();
+        const lim = limits(), box = upper.getBoundingClientRect(), area = main.getBoundingClientRect(), y0 = e.clientY;
+        const guide = document.createElement("div");
+        guide.className = "splitter-guide splitter-guide-h";
+        guide.style.left = `${area.left}px`;
+        guide.style.width = `${area.width}px`;
+        guide.style.top = "0px";
+        let height = box.height;
+        // the guide at the panel's lower edge plus half the gap, where the separator's line is
+        const place = () => { guide.style.transform = `translateY(${Math.round(box.top + height + 2)}px)`; };
+        place();
+        document.body.appendChild(guide);
+        document.body.classList.add("splitter-dragging-h");
+        const move = ev => {
+            height = clamp(box.height + ev.clientY - y0, lim);
+            place();
+        };
+        const end = keep => {
+            sep.removeEventListener("pointermove", move);
+            sep.removeEventListener("pointerup", up);
+            sep.removeEventListener("pointercancel", cancel);
+            guide.remove();
+            document.body.classList.remove("splitter-dragging-h");
+            if (keep && Math.abs(height - box.height) >= 1) choose(height);
+        };
+        const up = () => end(true), cancel = () => end(false);
+        sep.addEventListener("pointermove", move);
+        sep.addEventListener("pointerup", up);
+        sep.addEventListener("pointercancel", cancel);
+    });
+    sep.addEventListener("dblclick", () => choose(null));
+    sep.addEventListener("keydown", e => {
+        const h = upper.getBoundingClientRect().height;
+        const towards = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+        if (towards) {
+            e.preventDefault();
+            choose(clamp(h + towards * STEP, limits()));
+        } else if (e.key === "Home") {
+            e.preventDefault();
+            choose(null);
+        }
     });
 })();
