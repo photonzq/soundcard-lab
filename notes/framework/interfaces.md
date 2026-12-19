@@ -3258,7 +3258,7 @@ result's 524 288 frames, $b$ is shortened to fit, down to 0.1 s. The other excit
 
 **What the gateway computes.** When the impulse result of a complete synchronized sweep arrives, the gateway computes
 the levels from it and keeps them with the impulse, which they follow: a new impulse replaces them, and the impulse of
-another excitation or a partial one has none. With $t_1$ the impulse's peak frame, it cuts out each response $k = 1$
+another excitation or a partial one has none. With $t_1$ the impulse's peak frame (`peak_frame`, which the engine takes at the sample of the largest $\lvert h \rvert$ over the whole impulse kept, the peak of the linear response rather than its onset; the harmonics' places are computed from it, not searched for), it cuts out each response $k = 1$
 to $K$ from $t_k - p$ to $t_k + w$ around $t_k = t_1 - L \ln k$, with $w = \min(0.8\,L \ln(K/(K - 1)), 0.1\ \mathrm{s})$, $p = w/5$ and
 half-Hann tapers of $p$ at both ends, $w$ at most 0.1 s; transforms each with zero padding to the power of two of at least twice its
 length and half the sample rate; and reads, at the frequencies $f_j = f_1\,2^{j/24}$ for $j = 0, 1, \dots$ up to $f_2$,
@@ -3308,15 +3308,15 @@ norm. and shown only while the measurement picked last has them, writes `fra-N-h
 file of its own since these frequencies are not the gated response's. The impulse
 plot marks each harmonic's place, $t_1$ plus `offset_ms`, with a dashed line labelled H2 to H5 by its order where it
 lies in the view, and labels the peak's solid line H1, the linear response; each label stands on a backdrop of the
-plot area's colour (`--plot`), so that no grid or gate line runs through it. The plot's time axis is titled with its
-direction, "Time (ms) →" (µs or s at other spans), so that the harmonics read as earlier than the peak. The levels are ratios and do not change with the units. The snapshots and the Files page do not hold them yet.
+plot area's colour (`--plot`), so that no grid or gate line runs through it. The plot's time axis says at its
+ends which way time runs, "← earlier" at the left and "later →" at the right, with its title "Time (ms)" (µs or s at other spans) in the middle, or beside the right end as "Time (ms), later →" where the middle has no room, so that the harmonics read as earlier than the peak. The plot's tip says how H1 is found and how H2 to H5 are placed and used, as above. The levels are ratios and do not change with the units. The snapshots and the Files page do not hold them yet.
 
 **Checks.** `gateway/checks/sweep_harmonics_check.cpp`: the synchronized sweep through a polynomial with band-limited
 harmonics, deconvolved by the engine's regularized division, read within the plan's tolerance of the exact levels;
 the limits of the range, the THD, the harmonics cut when the response kept is short, the input filter's correction,
 the noise floor with and without white noise, the window's cap, the message's fields and the poll's order
 (`fra_impulse`, then `fra_harmonics`). `frontend/checks/fra_page_check.js`: the plot, the readout with the floor, the
-marks and the CSV. `frontend/checks/fra_live_check.py`, its part 6: a sweep through the built-in speaker and microphone,
+marks, the time axis's ends and the CSV. `frontend/checks/fra_live_check.py`, its part 6: a sweep through the built-in speaker and microphone,
 its harmonics with their floors against the stepped sine's at the same level.
 
 ### 13.4 Room-acoustic parameters from the impulse response

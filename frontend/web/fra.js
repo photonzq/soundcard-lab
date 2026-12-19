@@ -1102,8 +1102,21 @@ function drawImpulse() {
     if (labelled && impulse.peak_frame >= from && impulse.peak_frame < to) label("H1", p.m.l + x(impulse.peak_frame));
     c.restore();
     p.unclip();
-    // the time axis titled with its direction, later to the right, so that harmonics ahead of the peak read as earlier
-    p.frame(`Time (${timeAxis.unit}) \u2192`, gain.unit);
+    // the time axis's ends say which way time runs, earlier at the left and later at the right, so that the harmonics
+    // left of H1 read as earlier than the linear response; its title in the middle where it clears both, else beside
+    // "later" at the right
+    p.frame("", gain.unit);
+    const below = p.m.t + p.ph + 18, title = `Time (${timeAxis.unit})`;
+    c.font = FONT;
+    const wide = text => c.measureText(text).width || 7.2 * text.length;
+    const ends = ["\u2190 earlier", "later \u2192"], room = p.pw / 2 - Math.max(...ends.map(wide)) - 12;
+    p.marginText(ends[0], p.m.l, below, "left", "top");
+    if (wide(title) / 2 <= room) {
+        p.marginText(title, p.m.l + p.pw / 2, below, "center", "top");
+        p.marginText(ends[1], p.m.l + p.pw, below, "right", "top");
+    } else {
+        p.marginText(`${title}, ${ends[1]}`, p.m.l + p.pw, below, "right", "top");
+    }
     // the peak's time in a fixed-width box (interfaces.md, Section 9; ui_audit.md, FRA-16)
     el("impulse-info").innerHTML = "Peak " + fnum(impulse.peak_frame * scale, 5, 2, true) + " ms";
     el("impulse-info").title = el("impulse-info").textContent;

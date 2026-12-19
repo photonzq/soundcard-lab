@@ -801,8 +801,9 @@ process.exitCode = failed.length ? 1 : 0;
         const marks = ctx.texts.filter(t => ["H1", "H2", "H3", "H4", "H5"].includes(t));
         checkText("the impulse plot marks the harmonics' places in the record, H1 over the peak (the labels drawn)",
                   marks.join(" "), "H2 H3 H1");
-        check("the impulse plot's time axis says its direction (1 = \"Time (ms) \u2192\" drawn)",
-              ctx.texts.includes("Time (ms) \u2192") ? 1 : 0, 1, 0);
+        const axisTexts = ["\u2190 earlier", "Time (ms)", "later \u2192"].filter(t => ctx.texts.includes(t));
+        checkText("the impulse plot's time axis says which end is earlier and which later (the texts drawn)",
+                  axisTexts.join(" | "), "\u2190 earlier | Time (ms) | later \u2192");
         // the Distortion plot's own CSV
         let blob = null;
         sandbox.Blob = class { constructor(parts) { this.text = parts.join(""); } };
