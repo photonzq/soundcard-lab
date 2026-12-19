@@ -1693,6 +1693,16 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `fft_mkl/notes_fft_mkl.py` | Inserts `building_mkl.md` into `BUILDING.md` with the option rows of its table, and `section94.md` into the plan after Section 93. Run from the repository root. | Historical |
 | `fft_mkl/readme_fft_mkl.py` | This section. Run from the repository root. | Historical |
 
+## A long FFT's first measurement holds the engine's loop (`fft_measure_stall/`, plan Section 98)
+
+| Script | What it did | Status |
+|---|---|---|
+| `fig_fft_measure_stall.py` | Figures 251 to 257 of the plan: a flow diagram for the measured plan made in the control loop as built and for each way out (estimated plans above a set length, FFTW's time limit, a measuring thread, a measuring helper process, every length measured ahead, a heartbeat thread), with flow_style.py; the PNGs only. Arguments: optionally the figures' names. | Figures |
+| `fft_measure_stall/section98.md` | The text of plan Section 98, as inserted. | Plan |
+| `fft_measure_stall/notes_section98.py` | Appends `section98.md` to the plan after Section 97. Run from the repository root. | Historical |
+| `fft_measure_stall/update_section98.py` | Replaces the working plan's Section 98 by `section98.md` as it stands (the user's choices in 98.6, what the thread leaves waiting in 98.7). Run from the repository root. | Historical |
+| `fft_measure_stall/commit_section98.py` | Commits the section, its figures and these scripts, the plan as HEAD's plus the section (`--readme-only`: only the rows in the working tree). Run from the repository root. | Historical |
+
 ## The built-in devices' formats (`device_formats/`, plan Section 16, after Table 19)
 
 | Script | What it did | Status |
