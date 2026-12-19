@@ -14,7 +14,8 @@
   (performance_review.md, C14), not about two;
 - copies the picture of Figure {F1} (generator_render_check.py's generator_4_modulation_dialog.png, given with
   --figure) to figures/framework_mod_page_built.png;
-- the rows of scripts_archive/README.md for the build's scripts, and splitter/README.md's row for splitter_check.py.
+- the rows of scripts_archive/README.md for section105.md and this script, written with the code's merge by
+  archive_rows_modulation.py with the status Plan, turned to Historical.
 
 Each edit replaces a passage that must occur exactly once; the script stops before writing anything if one does not, or
 if a chosen number is already used. Paragraphs it changes are reflowed with reflow_section100.py's rules. Line endings
@@ -201,46 +202,15 @@ def main():
                      ("  32          16.0 ", "  32          15.0 ")):
         rec = once(rec, old, new, "record, delays")
 
-    # ---- the archive's rows -------------------------------------------------------------------------------------------
+    # ---- the archive's rows: written with the code's merge (archive_rows_modulation.py); now Section 105 is in ----
     readme_path = fw / "scripts_archive" / "README.md"
     readme, readme_crlf = read(readme_path)
-    anchor = "| `modulation/commit_section100_11.py` |"
-    k = readme.find(anchor)
-    if k < 0 or readme.count(anchor) != 1:
-        raise SystemExit("README: the row of commit_section100_11.py not found once")
-    end = readme.find("\n", k) + 1
-    rows = (
-        "| `modulation/integrator_coefficients.py` | Writes `engine/src/gen_mod_coeffs.h`: the 32 taps of the symmetric FIR "
-        "after the running sum, fitted by least squares to $2\\sin(\\omega/2)/\\omega$ from 0 to $0.30\\,f_s$; prints its "
-        f"largest error up to 0.10, 0.20, 0.30 and 0.40 fs and its delay, 15 frames (Section 105, Table {nums['{T1}']}). "
-        "Argument: the repository root. | Current |\n"
-        "| `modulation/update_gen_messages.py` | Maintains `gateway/checks/data/gen_messages.json` for the state's "
-        "`generator.modulation` and `modulation_messages`. Argument: the repository root. | Historical |\n"
-        "| `modulation/update_preview_reference.py` | Maintains `gateway/checks/data/preview_messages.json` and "
-        "`preview_monitor.json` for the preview's `gen_part` and spans up to 10 s. Argument: the repository root. | "
-        "Historical |\n"
-        "| `modulation/notes_modulation_interfaces.py` | `interfaces.md`: Section 42 and the modulation's entries in "
-        "Sections 5, 8, 8.1, 8.10 and 9.5; `preset_file_format.md`, Section 7.4's `modulation`. Argument: the repository "
-        "root. | Historical |\n"
-        "| `modulation/section105.md` | The text of plan Section 105, its equation, table and figure numbers as "
-        "placeholders (first written as Section 105, moved to the plan's end so that the numbers run in reading "
-        "order). | Historical |\n"
-        "| `modulation/rename_to_section105.py` | Every citation of the as-built text in the build's code comments, "
-        "checks, pages, `interfaces.md` and these scripts changed from Section 105 to Section 105; the text's file "
-        "renamed to `section105.md`. Argument: the repository root. | Historical |\n"
-        "| `modulation/notes_modulation_built.py` | Appends plan Section 105 at the plan's end with the next free "
-        "numbers, and a sentence at the end of Section 100.11 that points to it; corrects the integrator's delay to "
-        "$L/2 - 1$ frames in Sections 100.10 and 100.11, Tables 237 and 238, `modulation_design_numbers.py` and its "
-        "output; the cost of a harmonic in Section 100.5; names code 88 in Section 100.9; copies Figure "
-        f"{nums['{F1}']}'s picture; these rows. `python notes_modulation_built.py <root> --figure <png> [--also "
-        "<another plan>] [--eq-from N] [--table-from N] [--figure-from N] [--allow-gap]` | Historical |\n"
-    )
-    readme = readme[:end] + rows + readme[end:]
-    sp_path = fw / "scripts_archive" / "splitter" / "README.md"
-    sp, sp_crlf = read(sp_path)
-    sp = once(sp, "| `splitter_check.py` | Checks the movable separators on five pages:",
-              "| `splitter_check.py` | Checks the movable separators on five pages, and the Generator page's separator "
-              "across the page (framework_plan.md, Section 105):", "splitter README")
+    for name in ("section105.md", "notes_modulation_built.py"):
+        k = readme.find(f"| `modulation/{name}` |")
+        end = readme.find("\n", k)
+        if k < 0 or not readme[k:end].endswith("| Plan |"):
+            raise SystemExit(f"README: the row of {name} is not there with the status Plan")
+        readme = readme[:k] + readme[k:end][:-len("| Plan |")] + "| Historical |" + readme[end:]
 
     # ---- write --------------------------------------------------------------------------------------------------------
     fig = fw / "figures" / "framework_mod_page_built.png"
@@ -249,8 +219,7 @@ def main():
     write(ds_path, ds, ds_crlf)
     write(rec_path, rec, rec_crlf)
     write(readme_path, readme, readme_crlf)
-    write(sp_path, sp, sp_crlf)
-    print("written: framework_plan.md, modulation_design_numbers.py, its output, the two READMEs, " + fig.name)
+    print("written: framework_plan.md, modulation_design_numbers.py, its output, the README's two rows, " + fig.name)
 
 
 if __name__ == "__main__":

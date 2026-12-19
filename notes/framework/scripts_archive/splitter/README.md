@@ -7,7 +7,7 @@ with a fresh profile on the pages served from disk (no gateway, no engine), thro
 
 | Script | What it does |
 |---|---|
-| `splitter_check.py` | Checks the movable separators on five pages: shown, nothing laid out while dragging, the width on release, kept across a reload, the limits, the keyboard, the double click, hidden in a narrow window. `python splitter_check.py <repository root>` |
+| `splitter_check.py` | Checks the movable separators on five pages, and the Generator page's separator across the page (framework_plan.md, Section 105): shown, nothing laid out while dragging, the width on release, kept across a reload, the limits, the keyboard, the double click, hidden in a narrow window. `python splitter_check.py <repository root>` |
 | `clip_titles_check.py` | Checks on every page that a cut text is shown whole on hover, a text field's value too, a fitting text loses the tooltip, a title of the page's own is kept, and a box that scrolls (the main page's side column, for one), its content wider than it, takes no tooltip from a line in it. `python clip_titles_check.py <repository root>` |
 | `layout_shots.py` | Screenshots of the tables the layout review changed (the Generator readout, the Impedance spot readings, the Filters readouts, the Files recordings, the Meters harmonics), each with an ordinary row and one of values far too long, filled through the page's own functions; prints the cells whose content overflows (none). `python layout_shots.py <repository root> <out dir>` |
 | `linux_font_coverage.sh` | On a Linux machine: for each code point (hex, one per line on stdin, LF endings), how many installed font families hold it, and whether Noto Sans, DejaVu Sans Mono and Noto Sans Math do (interfaces.md, Section 9) |
