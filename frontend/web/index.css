@@ -130,11 +130,13 @@ dialog.ic-dialog {
 .plot-side > a { padding-bottom: 4px; }
 .panel.minimized .plot-side { display: none; }
 /* The cursor readouts in the strip above each plot area, right of its y unit (interfaces.md, Section 9.2), placed over
-   the canvas by app.js (placeReadout): one line in 11 px figures, cut with an ellipsis at the plot area's right edge;
+   the canvas by app.js (placeReadout, writeReadout): 11 px figures that wrap between their parts, each part kept
+   whole, the strip growing by a line for each line more (the user's choice: the readouts may change the layout);
    nothing else is drawn in that strip, and the readout stays out of the pointer's way. A minimized panel shows its
    heading alone. */
-.plot > .cursor-readout { position: absolute; font-size: 11px; white-space: nowrap; overflow: hidden;
-    text-overflow: ellipsis; pointer-events: none; }
+.plot > .cursor-readout { position: absolute; font-size: 11px; white-space: normal; overflow: hidden;
+    pointer-events: none; }
+.plot > .cursor-readout .ro-part { white-space: nowrap; }
 .panel.minimized > .cursor-readout { display: none; }
 /* The vertical range's box keeps its 9 characters; a longer text ("±0.002 V or FS") is cut there, its text in its
    title, rather than run over the + button (MAIN-20). */

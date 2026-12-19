@@ -1929,7 +1929,7 @@ The layout keeps its parts usable in a 1280 × 720 window (usability review, Sec
 sliver; three plots still fit a 720 px window. The plot helpers thin their grid labels: a y label is drawn only 16 px or
 more from the last one, an x label only where it clears the last by 6 px; the grid lines stay. A plot's heading stays on
 one line, a cursor readout in a heading that does not fit being cut with an ellipsis rather than pushing a second line
-(the main page's readouts sit above their plot areas, Section 9.2), and the main
+(the main page's readouts sit above their plot areas and wrap there, growing the strip, Section 9.2), and the main
 page sends the scope's settings on a resize only when the scope's width changes. The header is one row (Section 8.3):
 it wraps whole items only when the window is too narrow for it, and no status, badge or reply changes the header's
 height or moves the links, the acquisition summary's text, Settings, the output indicator or Stop output. The Files
@@ -2088,10 +2088,14 @@ the highest available bottom. On narrow plots the controls sit below the title a
    records where it ends, `yUnitRight`): the "zoomed", "held" and no-data marks lie inside the plot area, and the
    spectrogram's colour bar and the spectrum's Save CSV in the right margin. On the main page the cursor readouts go
    there (`placeReadout` in `app.js`, each time a readout is written): from 12 px right of the unit to the plot area's
-   right edge, the strip's height less the 5 px above the plot area, their text level with the unit's, one line cut
-   with an ellipsis, letting the pointer through; a minimized panel hides them. A readout gives the channels its plot
+   right edge, the first line level with the unit's, letting the pointer through; a minimized panel hides them. A
+   readout that does not fit one line wraps between its parts ("Ch 1 -0.12 V" stays whole), and the strip above the
+   plot area grows by a 13 px line for each line more, the plot area moving down, while the pointer stays on the
+   plot; it never shrinks then, so the plot does not jump as the text changes, and goes back when the pointer leaves
+   (`writeReadout`, `clearReadout`). The user gave the readouts this priority over a steady layout. A readout gives the channels its plot
    draws and no others: the scope's those ticked beside Scope, the spectrum's those ticked beside Spectrum and the cross
-   row while it is drawn. The spectrum's Save CSV, written by the gateway, holds every channel. The Save CSV link in
+   row while it is drawn. The units an axis and a scale list name per channel ("Ch 1 V, Ch 2 FS") likewise come from
+   the ticked channels alone, every channel's while none is ticked (`chanRows`). The spectrum's Save CSV, written by the gateway, holds every channel. The Save CSV link in
    the column keeps 4 px below its text, so that its underline, 3 px below the text, is not cut by the column's
    ellipsis. The scope's heading keeps Save CSV and X-Y at its right with an empty part that takes the free room
    (`.grow`), which the readout used to fill.
