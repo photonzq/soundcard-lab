@@ -43,6 +43,7 @@ let yAuto = true, yTop = 0, yBottom = -160;
 let hoverX = null;           // the pointer over the zoom's plot (CSS pixels from the canvas's left), or null
 let sentAt = -Infinity;      // when this window last sent the zoom's settings: the state's echo awaited 3 s
 let d3RepaintDue = true;
+let lastRowAt = -Infinity, restDrawn = true;  // the 3D view drawn again once when no row has come for 1 s
 const d3 = Wf3d.stack();
 let d3Cols = null;
 let localMsgAt = -Infinity;  // when this window last said something on the Zoom panel's line itself
@@ -56,6 +57,7 @@ function sayLocal(text) {
 function say(id, text, cls) {
     const el = $(id);
     if (el.textContent !== text) el.textContent = text;
+    if (/^zs-r-|^zs-msg$|^zs-avg-info$|^zs-demod-info$/.test(id) && el.title !== text) el.title = text;  // a cut line whole
     if (cls !== undefined) {
         const c = el.className.replace(/\bstatus-(ok|warning|error)\b/g, "").trim();
         const want = (c + (cls ? " " + cls : "")).trim();
@@ -296,6 +298,8 @@ function takeRows(buf) {
 // of the 3D waterfall), or everything is drawn again at the next draw.
 function addRow(row) {
     rows.unshift(row);
+    lastRowAt = performance.now();
+    restDrawn = false;
     if (rows.length > ROWS_KEPT) rows.length = ROWS_KEPT;
     if (d3RepaintDue || !d3.pic || !rowCtx || $("zs-3d-panel").classList.contains("minimized")) { d3RepaintDue = true; return; }
     const P = d3Plot, g = d3Geometry(P), ax = xAxis(rowCtx), C = d3Columns(g, ax), sc = d3Scale(), L = look();
@@ -772,7 +776,16 @@ function connect() {
     };
 }
 connect();
-setInterval(() => { if (frame) requestDraw("zs"); }, 1000);  // the stale mark after 3 s without a result
+setInterval(() => {
+    if (frame) requestDraw("zs");  // the stale mark after 3 s without a result
+    // the rows stopped: every slice drawn again once, as the 3D waterfall window does (the picture then exact, not
+    // only to the edges' rounding of design B)
+    if (!restDrawn && rows.length && performance.now() - lastRowAt > 1000) {
+        restDrawn = true;
+        d3RepaintDue = true;
+        requestDraw("d3");
+    }
+}, 1000);
 showFrom();
 showRate();
 showScale();
