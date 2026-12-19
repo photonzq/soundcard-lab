@@ -531,8 +531,15 @@ double meas_peak_frequency(const double* y, uint64_t n, double fs) {
     uint64_t pow2 = 1;
     while (pow2 < n) pow2 <<= 1;
     const uint64_t nfft = 4 * pow2;
-    double mean = 0.0;
-    for (uint64_t i = 0; i < n; ++i) mean += y[i];
+    double mean = 0.0, mx = y[0], mn = y[0];
+    for (uint64_t i = 0; i < n; ++i) {
+        mean += y[i];
+        mx = std::max(mx, y[i]);
+        mn = std::min(mn, y[i]);
+    }
+    // A constant trace, digital silence among them, holds no line: NaN without the transform and its arrays, 224 MiB
+    // for 10 s at 192 kHz (performance_review.md, "Suggested optimizations", C9).
+    if (mx == mn) return kNaN;
     mean /= static_cast<double>(n);
     std::vector<double> x(nfft, 0.0), X(nfft + 2), work(nfft);
     for (uint64_t i = 0; i < n; ++i)  // numpy.hanning: the symmetric Hann window
