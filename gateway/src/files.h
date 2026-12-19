@@ -39,10 +39,17 @@ void files_lockin_history_seconds(double seconds);
 
 // The traces of the keys that can be made now, annotated with the calibration (FilesService.traces); the lock held.
 // What a page's Save CSV asks beyond the key: the spectrum in its density view (?units=density, framework_plan.md
-// Section 60), dBFS/sqrt(Hz) instead of dBFS per bin.
+// Section 60), dBFS/sqrt(Hz) instead of dBFS per bin; on its linear level axis (?axis=linear, Section 96), rms
+// amplitudes in FS (FS/sqrt(Hz)) instead of levels.
 struct TraceOptions {
     bool spectrum_density = false;
+    bool spectrum_linear = false;
 };
+// One value of the spectrum's CSV from the result's value v (dBFS, or for the signed cross row the linear 2 Re G):
+// shift is the density view's dB shift (0 in the power view). In dB: v + shift, -300 kept; the signed row 10 log10 of
+// its positive part plus shift, -300 where it is not positive. Linear: the rms amplitude 10^(L/20) / sqrt(2) of the
+// level L, 0 for -300; the signed row sgn(x) sqrt(|x| / 2) of x = v 10^(shift/10) (framework_plan.md, Eq. 364).
+double spectrum_csv_value(double v, double shift, bool linear, bool signed_row);
 std::vector<std::pair<std::string, Trace>> files_traces(const std::vector<std::string>& keys,
                                                         const TraceOptions& options = TraceOptions{});
 // The snapshot history and the lock-in history as they are.

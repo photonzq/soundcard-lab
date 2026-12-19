@@ -41,7 +41,7 @@ void window_values(int kind, uint32_t n, std::vector<double>* out);
 // modes' and forms' codes are the engine's AverageMode and CrossForm, spectrum.h).
 extern const char* const kAverageModes[4];  // linear, exponential, peak, none
 extern const char* const kLengths[3];       // unbounded, count, seconds
-extern const char* const kCrossKinds[5];    // off, magnitude, real, correlation, correlation_phat
+extern const char* const kCrossKinds[6];    // off, magnitude, real, correlation, correlation_phat, real_signed
 int name_index(const char* const* names, int n, const char* s);  // -1 if s is null or not among them
 
 // Frames between segment starts: round(nfft (1 - overlap)), at least 1 (welch_hop_from_overlap).

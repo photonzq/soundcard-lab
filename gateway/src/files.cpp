@@ -245,13 +245,29 @@ bool trace_scope(Trace* t) {
     return true;
 }
 
-bool trace_spectrum(Trace* t, bool density) {
+}  // namespace
+
+double spectrum_csv_value(double v, double shift, bool linear, bool signed_row) {
+    if (signed_row) {
+        const double x = v * std::pow(10.0, shift / 10.0);
+        if (linear) return (x < 0.0 ? -1.0 : 1.0) * std::sqrt(std::fabs(x) / 2.0);
+        return x > 1e-30 ? 10.0 * std::log10(x) : -300.0;
+    }
+    if (v <= -299.0) return linear ? 0.0 : v;
+    const double level = v + shift;
+    return linear ? std::pow(10.0, level / 20.0) / std::sqrt(2.0) : level;
+}
+
+namespace {
+
+bool trace_spectrum(Trace* t, bool density, bool linear) {
     const Result* r = main_spectrum_result();
     if (r == nullptr) return false;
     const ResultBuffer& h = r->h;
     // a correlation row is against lag, not frequency: it is a trace of its own (trace_correlation, Section 51)
     const bool correlation = (h.flags & RESF_CROSS) != 0 && (h.cross_form == 3 || h.cross_form == 4);
     const bool cross = (h.flags & RESF_CROSS) != 0 && !correlation;
+    const bool signed_cross = cross && h.cross_form == 5;  // the signed real part, linear (Section 96)
     // The density view (framework_plan.md, Section 60): each value less 10 log10 of the window's noise bandwidth in Hz
     // (ENBW in bins times the bin width), so that broadband noise reads in dBFS/sqrt(Hz), a full-scale sine's power in
     // 1 Hz as 0 dB, whatever the FFT length and window; the cross row the same; -300 stays.
@@ -259,29 +275,39 @@ bool trace_spectrum(Trace* t, bool density) {
     density = density && enbw_hz > 0.0;
     const double shift = density ? -10.0 * std::log10(enbw_hz) : 0.0;
     *t = trace_new(TRACE_FREQUENCY);
-    t->title = density
+    t->title = linear
+                   ? (density ? "Spectrum: one-sided amplitude spectral density of the input in FS rms/sqrt(Hz) (the "
+                                "rms amplitude in 1 Hz, a full-scale sine's rms being 1/sqrt(2) FS); a cross row holds "
+                                "the cross-spectral density of the pair as the same kind of amplitude, signed for the "
+                                "signed real part"
+                              : "Spectrum: one-sided rms amplitude of the input per bin in FS rms (a full-scale sine "
+                                "reads 1/sqrt(2) FS); a cross row holds the cross-spectrum of the pair as the same kind "
+                                "of amplitude, signed for the signed real part")
+               : density
                    ? "Spectrum: one-sided power spectral density of the input in dBFS/sqrt(Hz) (dB relative to a "
                      "full-scale sine's power in 1 Hz); a cross row holds the cross-spectral density of the pair; -300 "
                      "stands for a value that is not positive"
                    : "Spectrum: one-sided power of the input in dBFS (a full-scale sine reads 0 dBFS); a cross row holds "
                      "the cross-spectrum of the pair; -300 stands for a value that is not positive";
-    t->unit = density ? "dBFS/sqrt(Hz)" : "dBFS";
+    t->unit = linear ? (density ? "FS rms/sqrt(Hz)" : "FS rms") : density ? "dBFS/sqrt(Hz)" : "dBFS";
     t->x0 = h.x0;
     t->dx = h.dx;
     const size_t n = h.points;
     const size_t have = r->values.size() / sizeof(float);
     const uint32_t rows = correlation ? h.channels - 1 : h.channels;
     t->values.assign(rows, std::vector<double>(n));
-    for (uint32_t c = 0; c < rows; ++c)
-        for (size_t i = 0; i < n && c * n + i < have; ++i) {
-            const double v = r->f32()[c * n + i];
-            t->values[c][i] = density && v > -299.0 ? v + shift : v;
-        }
+    for (uint32_t c = 0; c < rows; ++c) {
+        const bool signed_row = signed_cross && c + 1 == rows;
+        for (size_t i = 0; i < n && c * n + i < have; ++i)
+            t->values[c][i] = spectrum_csv_value(r->f32()[c * n + i], shift, linear, signed_row);
+    }
     const uint32_t plain = rows > (cross ? 1u : 0u) ? rows - (cross ? 1u : 0u) : 0u;
     t->columns = chan_names(plain, "ch");
     if (cross) t->columns.push_back("cross");
     // the cross row taken with the second input's sign reversed (plan Section 85.6); absent otherwise
     if (cross && (h.flags & RESF_CROSS_INVERTED)) put_str(t, "second_input", "inverted");
+    if (signed_cross) put_str(t, "cross_form", "real_signed");
+    if (linear) put_str(t, "level_axis", "linear");  // only on the linear axis, so that the dB files stay as they were
     put_str(t, "source", "engine");
     put_int(t, "nfft", h.nfft);
     put_str(t, "window", h.window < kWindowCodeCount ? kWindowCodeNames[h.window] : std::to_string(h.window));
@@ -951,7 +977,7 @@ bool trace_impedance(Trace* t) {
 
 bool build_trace(const std::string& key, Trace* t, const TraceOptions& options) {
     if (key == "scope") return trace_scope(t);
-    if (key == "spectrum") return trace_spectrum(t, options.spectrum_density);
+    if (key == "spectrum") return trace_spectrum(t, options.spectrum_density, options.spectrum_linear);
     if (key == "correlation") return trace_correlation(t);
     if (key == "measurements") return trace_measurements(t);
     if (key == "out_scope") return trace_out_scope(t);
@@ -1346,9 +1372,11 @@ int files_trace_route(mg_connection* conn, void*) {
     std::vector<std::pair<std::string, Trace>> got;
     {
         // Copy the values and settings together; the CSV text and the HTTP write follow without the lock. The main
-        // page's Save CSV of the spectrum adds ?units=density in its density view (framework_plan.md, Section 60).
+        // page's Save CSV of the spectrum adds ?units=density in its density view (framework_plan.md, Section 60) and
+        // ?axis=linear on its linear level axis (Section 96).
         TraceOptions options;
         options.spectrum_density = key == "spectrum" && query_var(request, "units") == "density";
+        options.spectrum_linear = key == "spectrum" && query_var(request, "axis") == "linear";
         std::lock_guard<std::mutex> lock(G->mu);
         got = files_traces({key}, options);
     }

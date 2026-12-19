@@ -15,4 +15,4 @@ cmake --build "%ENG%" --target engine diagnostics || exit /b 1
 if "%WHAT%"=="engine" exit /b 0
 :gateway
 if not exist "%GW%\build.ninja" cmake -S "%SRC%\gateway" -B "%GW%" -G Ninja -DCMAKE_BUILD_TYPE=Release || exit /b 1
-cmake --build "%GW%" || exit /b 1
+cmake --build "%GW%" --target gateway recorder gateway_checks || exit /b 1

@@ -32,7 +32,9 @@ static const double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 // Binary messages (interfaces.md, Section 8): kinds and flags of the header.
 enum { KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7, KIND_XY_PERSIST = 9 };
-enum { FLAG_MINMAX = 1, FLAG_CROSS = 2 };  // FLAG_CROSS, spectrum: the last row is the cross-spectrum of the pair
+enum { FLAG_MINMAX = 1, FLAG_CROSS = 2, FLAG_CROSS_LINEAR = 4 };  // FLAG_CROSS, spectrum: the last row is the
+// cross-spectrum of the pair; FLAG_CROSS_LINEAR: that row is the signed real part in linear values (cross form 5,
+// framework_plan.md Section 96), not dB
 // A persistence picture whose bytes are zero-run coded (zero_runs.h; interfaces.md, Section 24.5). The gateway's own
 // flags start at bit 16 (Section 8): bits 0 to 15 are left to the engine's result flags, which the picture's message
 // carries as they are and which grow upward (RESF_PARTIAL took bit 8).
@@ -53,7 +55,7 @@ static const char* const kTrigModes[] = {"auto", "normal", "single", "free"};
 static const char* const kPulseConds[] = {"shorter", "longer", "inside", "outside"};
 static_assert(TRIG_GENERATOR == 3 && SLOPE_EITHER == 2 && TRIG_FREE == 3 && PULSE_OUTSIDE == 3, "trigger codes");
 static_assert(WIN_HFT144D == 7 && kWindowKinds == static_cast<uint32_t>(kProcWindows) && AVG_NONE == 3 &&
-                  CROSS_REAL == 2,
+                  CROSS_REAL == 2 && CROSS_REAL_SIGNED == 5,
               "spectrum codes");
 // The spectrum's window when a message or the state names none: Heinzel's HFT144D (framework_plan.md, Section 63).
 static const char* const kSpectrumDefaultWindow = "hft144d";
@@ -206,7 +208,7 @@ MainCmd main_spectrum_command(yyjson_mut_val* c, double fs) {
 }
 
 bool main_spectrum_cross_command(yyjson_mut_val* c, MainCmd* out) {
-    const int form = index_of(kCrossKinds, 5, jstr(c, "cross", "off"));
+    const int form = index_of(kCrossKinds, 6, jstr(c, "cross", "off"));
     if (form <= 0) return false;
     yyjson_mut_val* pair = jget(c, "pair");
     int64_t a = 0, b = 1;
@@ -424,7 +426,7 @@ static void configure_spectrum() {
     spectrum_configure(sp, jnum(c, "nfft", 8192), window_code(jstr(c, "window", kSpectrumDefaultWindow).c_str()),
                        index_of(kAverageModes, 4, jstr(c, "average", "none")),
                        index_of(kLengths, 3, jstr(c, "length_by", "unbounded")), jnum(c, "count", 100),
-                       jnum(c, "seconds", 1.0), std::min(index_of(kCrossKinds, 5, jstr(c, "cross", "off")), 2), has_pair, pa, pb,
+                       jnum(c, "seconds", 1.0), std::min(index_of(kCrossKinds, 6, jstr(c, "cross", "off")), 2), has_pair, pa, pb,
                        jnum(c, "overlap", 0.5));
     spectrum_set_invert(sp, jbool(c, "invert", false));  // channel b with the opposite sign (Section 85.6)
     yyjson_mut_doc* d = SD();
@@ -434,8 +436,9 @@ static void configure_spectrum() {
     jset_str(d, c, "length_by", kLengths[sp->length_by]);
     jset_int(d, c, "count", sp->count);
     jset_num(d, c, "seconds", sp->seconds);
-    // the engine's correlation forms stay as set; the gateway's own spectrum computes no correlation (Section 51)
-    if (index_of(kCrossKinds, 5, jstr(c, "cross", "off")) < 3) jset_str(d, c, "cross", kCrossKinds[sp->cross]);
+    // the engine's correlation forms and its signed real part stay as set; the gateway's own spectrum computes no
+    // correlation (Section 51) and takes the signed real part as the real part in dB (Section 96)
+    if (index_of(kCrossKinds, 6, jstr(c, "cross", "off")) < 3) jset_str(d, c, "cross", kCrossKinds[sp->cross]);
     yyjson_mut_val* a = yyjson_mut_arr(d);
     yyjson_mut_arr_append(a, yyjson_mut_sint(d, sp->pair[0]));
     yyjson_mut_arr_append(a, yyjson_mut_sint(d, sp->pair[1]));
@@ -638,7 +641,9 @@ static void send_engine_traces() {
             jset_bool(SD(), c, "hold", held);
             G->state_dirty = true;
         }
-        std::string data = bin_header(KIND_SPECTRUM, h.channels, h.points, (h.flags & RESF_CROSS) ? FLAG_CROSS : 0, h.x0, h.dx);
+        const int cross_flags = (h.flags & RESF_CROSS) ? FLAG_CROSS | (h.cross_form == CROSS_REAL_SIGNED ? FLAG_CROSS_LINEAR : 0)
+                                                       : 0;
+        std::string data = bin_header(KIND_SPECTRUM, h.channels, h.points, cross_flags, h.x0, h.dx);
         bin_append_f32s(&data, g_spec_res.f32(), static_cast<size_t>(h.channels) * h.points);
         gw_send_frame(V_SPECTRUM, data, static_cast<int64_t>(h.first_index), static_cast<int64_t>(h.end_index));
     }
@@ -1042,11 +1047,13 @@ static void measure_message(const Msg* m) {
 
 // The main page's views of the spectrum that a preset carries (framework_plan.md, Section 86.14; interfaces.md,
 // Section 18): the store's "spectrum_view", null until the first page sends the one it keeps in its browser, then
-// {units: "power" | "density", octave_bands: {on, bands}, band_power: {on, lo_hz, hi_hz}}. The page computes all
-// three from the spectrum as before; the gateway only keeps the choice, and nothing goes to the engine.
-// {type: "spectrum_view", units, octave_bands, band_power}: the fields given replace the kept ones whole.
+// {units: "power" | "density", octave_bands: {on, bands}, band_power: {on, lo_hz, hi_hz}, level_axis and
+// sg_level_axis: "db" | "linear"} (the spectrum's and the spectrogram's level axes, framework_plan.md Section 96). The
+// page computes all of them from the spectrum as before; the gateway only keeps the choice, and nothing goes to the
+// engine. {type: "spectrum_view", units, octave_bands, band_power, level_axis, sg_level_axis}: the fields given replace
+// the kept ones whole.
 static void spectrum_view_message(const Msg* m) {
-    static const char* const kKeys[] = {"units", "octave_bands", "band_power"};
+    static const char* const kKeys[] = {"units", "octave_bands", "band_power", "level_axis", "sg_level_axis"};
     yyjson_mut_doc* d = SD();
     yyjson_mut_val* c = jget(G->store.root, "spectrum_view");
     if (c == nullptr || !yyjson_mut_is_obj(c)) {
@@ -1054,7 +1061,7 @@ static void spectrum_view_message(const Msg* m) {
         yyjson_mut_obj_put(G->store.root, yyjson_mut_str(d, "spectrum_view"), c);
     }
     std::vector<std::string> refused;
-    jmerge_keys(d, c, m->root, kKeys, 3, &refused);
+    jmerge_keys(d, c, m->root, kKeys, 5, &refused);
 }
 
 struct SpecKeys {
@@ -1105,7 +1112,7 @@ static void spectrum_message(const Msg* m) {
                  static_cast<int64_t>(clampd(mnum(m, "count", static_cast<double>(before.count)), 1.0, 4294967295.0)));
     // the count and the time only above 0; the engine's count is 32 bits (plan Section 57)
     if (mhas(m, "seconds")) jset_num(d, c, "seconds", clampd(mnum(m, "seconds", before.seconds), 1e-9, 1e12));
-    if (mstr_in(m, "cross", kCrossKinds, 5)) jset_str(d, c, "cross", mstr(m, "cross", ""));
+    if (mstr_in(m, "cross", kCrossKinds, 6)) jset_str(d, c, "cross", mstr(m, "cross", ""));
     yyjson_val* pv = mget(m, "pair");
     if (pv != nullptr && yyjson_is_arr(pv) && yyjson_arr_size(pv) >= 2) {
         const double a = vnum(yyjson_arr_get(pv, 0), kNaN), b = vnum(yyjson_arr_get(pv, 1), kNaN);

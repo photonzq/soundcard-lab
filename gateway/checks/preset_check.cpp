@@ -99,6 +99,9 @@ void check_kept_settings() {
     send(R"({"type":"spectrum_view","octave_bands":{"on":true,"bands":6}})");
     check_text("  another view added, the first kept", field("/spectrum_view"),
                R"({"units":"density","band_power":{"on":true,"lo_hz":10,"hi_hz":100},"octave_bands":{"on":true,"bands":6}})");
+    send(R"({"type":"spectrum_view","level_axis":"linear","sg_level_axis":"db"})");
+    check_text("  the two level axes kept beside them (plan Section 96)", field("/spectrum_view"),
+               R"({"units":"density","band_power":{"on":true,"lo_hz":10,"hi_hz":100},"octave_bands":{"on":true,"bands":6},"level_axis":"linear","sg_level_axis":"db"})");
 }
 
 void check_rows() {
