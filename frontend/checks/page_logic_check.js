@@ -1230,12 +1230,35 @@ for (const [plot, canvas, id, at] of [["scopePlot", "scope", "scope-cursor", {cl
                                       ["sgramPlot", "spectrogram", "sgram-cursor", newest]]) {
     elements[canvas].dispatch("pointermove", at);
     const g = run(`({u: ${plot}.yUnitRight, l: ${plot}.m.l, pw: ${plot}.pw, t: ${plot}.m.t})`), s = elements[id].style;
+    // the first line where the one line stood (13 px, its foot 5 px above the plot area), the height its lines take
     const want = {left: `${g.u + 12}px`, top: "0px", width: `${Math.max(0, g.l + g.pw - (g.u + 12))}px`,
-                  height: `${g.t - 5}px`};
+                  height: "auto", lineHeight: "13px", paddingTop: `${Math.max(0, g.t - 5 - 13)}px`};
     check(`${id} in the strip above the plot area, right of the y unit (left ${s.left}, top ${s.top}, width ${s.width}, ` +
-          `height ${s.height}; the unit ends at ${g.u}; 1 = as computed)`,
-          g.u > g.l && Object.keys(want).every(k => s[k] === want[k]) && s.lineHeight === want.height ? 1 : 0, 1, 0);
+          `line ${s.lineHeight}, padding ${s.paddingTop}; the unit ends at ${g.u}; 1 = as computed)`,
+          g.u > g.l && Object.keys(want).every(k => s[k] === want[k]) ? 1 : 0, 1, 0);
     elements[canvas].dispatch("pointerleave", {});
+}
+
+// The units named per channel come from the channels ticked alone ("Ch 3 FS" of a channel not drawn says nothing),
+// every channel's while none is ticked
+check(`units named only for the channels ticked: 1 and 2 of 4 (${run("chanRows(4, c => 'FS', c => c < 2).map(r => r[0]).join()")}; 1 = Ch 1, Ch 2)`,
+      run("chanRows(4, c => 'FS', c => c < 2).map(r => r[0]).join()") === "Ch 1,Ch 2" ? 1 : 0, 1, 0);
+check("  none ticked: every channel's (1 = all four)", run("chanRows(4, c => 'FS', () => false).length") === 4 ? 1 : 0, 1, 0);
+
+// A readout that needs three lines (scrollHeight as a browser would give it) grows the strip above the scope's plot
+// area by two lines, 26 px, while the pointer stays on it; on leaving, the strip goes back (the user's choice: the
+// readouts may change the layout)
+{
+    const t0 = run("scopePlot.readoutTop0 ?? scopePlot.m.t");
+    elements["scope-cursor"].scrollHeight = Math.max(0, t0 - 5 - 13) + 3 * 13;
+    elements.scope.dispatch("pointermove", {clientX: 400, clientY: 100});
+    check(`a readout of three lines: the strip above the scope's plot area grows by two lines (top margin ${run("scopePlot.m.t")}, was ${t0})`,
+          run("scopePlot.m.t") - t0, 26, 0);
+    check("  its parts kept whole (1 = each in a span that does not break)",
+          /^<span class="ro-part">/.test(elements["scope-cursor"].innerHTML) ? 1 : 0, 1, 0);
+    elements.scope.dispatch("pointerleave", {});
+    check("  the pointer gone: the strip back to its own height (top margin)", run("scopePlot.m.t"), t0, 0);
+    elements["scope-cursor"].scrollHeight = 0;
 }
 
 // ---- the measurements tables in a fixed layout (interfaces.md, Section 9.4) ----------------------------------------
@@ -2000,10 +2023,11 @@ fire("persist");
           /position:\s*relative/.test(rule("#scope-panel, #spectrum-panel, #spectrogram-panel")) &&
           /position:\s*absolute/.test(rule(".plot-side")) && /gap:\s*6px/.test(rule(".plot-side .value")) &&
           /text-overflow:\s*ellipsis/.test(rule(".plot-side > a, .plot-side .value > div > div")) ? 1 : 0, 1, 0);
-    check("the cursor readouts over their panels, one line of 11 px figures cut with an ellipsis, out of the pointer's " +
+    check("the cursor readouts over their panels, 11 px figures that wrap between whole parts, out of the pointer's " +
           "way, none in a minimized panel (1 = yes)",
-          ["position: absolute", "font-size: 11px", "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis",
-           "pointer-events: none"].every(d => rule(".plot > .cursor-readout").includes(d)) &&
+          ["position: absolute", "font-size: 11px", "white-space: normal", "pointer-events: none"]
+              .every(d => rule(".plot > .cursor-readout").includes(d)) &&
+          /white-space:\s*nowrap/.test(rule(".plot > .cursor-readout .ro-part")) &&
           /display:\s*none/.test(rule(".panel.minimized > .cursor-readout")) ? 1 : 0, 1, 0);
 }
 // MAIN-4: the markup's reserved lines

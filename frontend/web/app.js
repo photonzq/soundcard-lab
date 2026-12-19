@@ -110,7 +110,12 @@ const densityTop = shift => shift ? 10 * Math.ceil(shift / 10 - 1e-9) + 0 : 0;  
 
 // The unit of an axis or a table row that several channels share: their common unit, or, where the calibration
 // converts some channels and not others, each channel's own, so that the channel left in full scale says so.
-const chanRows = (n, unitOf) => Array.from({length: Math.max(1, n)}, (_, c) => [`Ch ${c + 1}`, unitOf(c)]);
+// Only the channels a plot shows (shows(c), the tickboxes beside Scope and Spectrum) name their units: a channel
+// unticked is not drawn, so its unit ("Ch 3 FS") would say nothing; with none ticked, every channel's.
+const chanRows = (n, unitOf, shows = () => true) => {
+    const all = Array.from({length: Math.max(1, n)}, (_, c) => c), on = all.filter(c => shows(c));
+    return (on.length ? on : all).map(c => [`Ch ${c + 1}`, unitOf(c)]);
+};
 const commonUnit = rows => new Set(rows.map(r => r[1])).size === 1 ? rows[0][1] : null;
 const sharedUnit = rows => commonUnit(rows) ?? rows.map(([name, unit]) => `${name} ${unit}`).join(", ");
 const unitChoices = rows => [...new Set(rows.map(r => r[1]))].join(" or ");  // a scale list's short form
@@ -223,7 +228,7 @@ function scopeListOf(h) {
     return fs[i - 1] * Math.pow(fs[i] / fs[i - 1], u);
 }
 
-const scopeUnitRows = () => chanRows(scopeChannels(), linUnit);
+const scopeUnitRows = () => chanRows(scopeChannels(), linUnit, scopeShows);
 const trigChannel = () => parseInt($("tchan").value || "0", 10) || 0;
 
 // The SI prefix of the scope's vertical axis, {scale, unit}: that of the largest magnitude of the range drawn (ymin to
@@ -257,7 +262,7 @@ function crossOffset() {
 function specScale() {
     const f = specFrame, cross = !!(f && (f.flags & FLAG_CROSS));
     const n = f ? f.channels - (cross ? 1 : 0) : inputChannels();
-    const rows = chanRows(n, c => perHz(lvlUnit(c)));
+    const rows = chanRows(n, c => perHz(lvlUnit(c)), specShows);
     if (cross) rows.push(["Cross", perHz(crossOffset() === null ? "dBFS" : CalUnits.SYSTEMS[CalUnits.system()].level)]);
     const shift = specShift(f);
     return {top: levelTop(Array.from({length: n}, (_, c) => chanOffset(c))) + densityTop(shift), rows, shift};
@@ -3515,17 +3520,45 @@ function crosshair(P) {
 // margin's colour bar and Save CSV beyond its end. The line is the strip's height less the 5 px above the plot area,
 // so that its text stands level with the unit's.
 const READOUT_GAP = 12;  // px between the y unit and the readout
+// The readout's lines are READOUT_LINE px; the first sits where the one line always stood, its foot 5 px above the
+// plot area as first laid out (P.readoutTop0, the plot's own top margin), and more lines go below it. A readout
+// that does not fit one line wraps between its parts, each part kept whole, and the strip above the plot area grows
+// by a line for each line more (P.m.t), so that the plot area moves down to make room: the user gave the readouts
+// priority over a steady layout. The strip grows while the pointer stays on the plot and never shrinks then, so
+// that the plot does not jump as the text's length changes; it goes back when the pointer leaves (clearReadout).
+const READOUT_LINE = 13;  // px, a line of the readout's 11 px figures
 function placeReadout(P, out) {
+    if (P.readoutTop0 === undefined) P.readoutTop0 = P.m.t;
     const c = P.canvas, left = (P.yUnitRight ?? P.m.l) + READOUT_GAP, s = out.style;
     s.left = ((c.offsetLeft || 0) + left) + "px";
     s.top = (c.offsetTop || 0) + "px";
     s.width = Math.max(0, P.m.l + P.pw - left) + "px";
-    s.height = s.lineHeight = Math.max(0, P.m.t - 5) + "px";
+    s.paddingTop = Math.max(0, P.readoutTop0 - 5 - READOUT_LINE) + "px";
+    s.lineHeight = READOUT_LINE + "px";
+    s.height = "auto";
+}
+
+// Write a readout's parts, each one whole (a span that does not break), and grow the strip above the plot area by
+// the lines the text takes beyond one; `which` names the plot to draw again.
+function writeReadout(P, out, parts, which) {
+    out.innerHTML = parts.map(p => `<span class="ro-part">${p}</span>`).join(", ");
+    if (P.readoutTop0 === undefined) P.readoutTop0 = P.m.t;
+    const pad = Math.max(0, P.readoutTop0 - 5 - READOUT_LINE);
+    const h = typeof out.scrollHeight === "number" ? out.scrollHeight - pad : 0;
+    const lines = Math.max(1, Math.round(h / READOUT_LINE));
+    const want = P.readoutTop0 + (lines - 1) * READOUT_LINE;
+    if (want > P.m.t) { P.m.t = want; requestDraw(which); }
+}
+
+// The pointer left the plot: the readout empties and the strip goes back to its own height.
+function clearReadout(P, out, which) {
+    out.innerHTML = "";
+    if (P.readoutTop0 !== undefined && P.m.t !== P.readoutTop0) { P.m.t = P.readoutTop0; requestDraw(which); }
 }
 
 function scopeCursor() {
     const out = $("scope-cursor");
-    if (!hover || hover.plot !== "scope" || !scopeMap) { out.innerHTML = ""; return; }
+    if (!hover || hover.plot !== "scope" || !scopeMap) { clearReadout(scopePlot, out, "scope"); return; }
     const P = scopePlot, {x0, span, ymin, ymax, xs, xUnit, yp} = scopeMap;
     placeReadout(P, out);
     crosshair(P);
@@ -3557,12 +3590,12 @@ function scopeCursor() {
             }
         }
     }
-    out.innerHTML = parts.join(", ");
+    writeReadout(P, out, parts, "scope");
 }
 
 function specCursor() {
     const out = $("spec-cursor");
-    if (!hover || hover.plot !== "spectrum" || !specMap) { out.innerHTML = ""; return; }
+    if (!hover || hover.plot !== "spectrum" || !specMap) { clearReadout(specPlot, out, "spectrum"); return; }
     const P = specPlot, {ax, top, bottom, rows} = specMap;
     placeReadout(P, out);
     crosshair(P);
@@ -3582,12 +3615,12 @@ function specCursor() {
             parts.push(`${cross ? "Cross" : "Ch " + (ch + 1)} ${fnum(f.data[ch * f.points + i] + o, 3, 1, true)} ${u}`);
         }
     }
-    out.innerHTML = parts.join(", ");
+    writeReadout(P, out, parts, "spectrum");
 }
 
 function sgCursor() {
     const out = $("sgram-cursor");
-    if (!hover || hover.plot !== "spectrogram" || !sgMap) { out.innerHTML = ""; return; }
+    if (!hover || hover.plot !== "spectrogram" || !sgMap) { clearReadout(sgramPlot, out, "spectrogram"); return; }
     const P = sgramPlot, {waterfall, ax, span} = sgMap;
     placeReadout(P, out);
     crosshair(P);
@@ -3602,7 +3635,7 @@ function sgCursor() {
         const s = sgScale();  // the channel's level in the units chosen
         parts.push(fnum(sg.rows[slot * sg.bins + bin] + s.off, 3, 1, true) + " " + s.unit);
     }
-    out.innerHTML = parts.join(", ");
+    writeReadout(P, out, parts, "spectrogram");
 }
 
 // ---- the scope's triggered average (framework_plan.md, Section 52) ----------------------------------------------------
