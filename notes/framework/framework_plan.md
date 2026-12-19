@@ -1415,17 +1415,18 @@ waveforms, file playback from disk and the J-test (Section 48), loudspeaker Thie
 eight additions of Section 51 (two-input correlation, clipped-frame rejection, band power, spectrogram slices, pulse
 measurements, Nyquist and Nichols plots, a stored FRA response with difference and ratio, and FRA limit lines), the
 lock-in's history and the Meters trend logged on disk (Sections 54 to 56), filters from their poles and zeros (Sections
-32.6 and 64) and the 3D waterfall of the spectrogram's rows (Section 80.7): built and offered to the user (a feature
-built in part counts as built, with what is left named in Table 29), present in the engine as code but not yet offered,
-or still to build. The columns are grouped as in the text: the four programs surveyed in full, five commercial or
-freeware programs, two hobby programs and one analyser application, four open-source programs, and one column for HP's
-six analysers from the 3561A to the 35670A, each row taking the best of them (Section 25). Eight rows came from the
-analysers: the histogram of the samples, demodulation, order tracking, the stepped sine with automatic resolution, curve
-fitting, the gain and phase margin, math on traces and limit lines. The marks follow the documentation cited in Table 29
-[M1–M20] and, for the analysers, their manuals, data sheets and catalogues [H1–H11]. Data:
-`scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
+32.6 and 64), the 3D waterfall of the spectrogram's rows (Section 80.7), the REST front end (Section 50.10), the PLLs'
+frequency against time on the Lock-in page (Section 92.5) and the Meters page's speed in RPM (Section 93.10): built and
+offered to the user (a feature built in part counts as built, with what is left named in Table 29), present in the
+engine as code but not yet offered, or still to build. The columns are grouped as in the text: the four programs
+surveyed in full, five commercial or freeware programs, two hobby programs and one analyser application, four
+open-source programs, and one column for HP's six analysers from the 3561A to the 35670A, each row taking the best of
+them (Section 25). Eight rows came from the analysers: the histogram of the samples, demodulation, order tracking, the
+stepped sine with automatic resolution, curve fitting, the gain and phase margin, math on traces and limit lines. The
+marks follow the documentation cited in Table 29 [M1–M20] and, for the analysers, their manuals, data sheets and
+catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 67 features, 57 are built and offered to the user. The
+**Where the program stands.** Figure 17 shows the result. Of the 67 features, 60 are built and offered to the user. The
 main page gives the oscilloscope with its measurements on the trace (including IEEE 181 pulse parameters, Section 51.5),
 the frequency from its crossings and its persistence, the averaged spectrum with fractional-octave bands, band power
 (Section 51.3), clipped-frame rejection (Section 51.2) and two-input correlation against lag (Section 51.1), and the
@@ -1454,35 +1455,39 @@ Calibration page turns full scale into volts per input and output and into pasca
 sensitivity, and compensates the interface's loopback curve, a microphone's correction file or a single-channel response
 measured on the frequency-response page with an equaliser of peaking and shelving sections that it designs to a target
 by least squares (Section 29). The recorder records the input and the output from the page, from up to the ring's length
-in the past, and exports WAV or RF64 files (interface note, Section 15.5). The Meters page gives the true-RMS voltmeter,
-the sound level meter, the harmonic readings (Sections 23 and 26) and the histogram of the samples with their statistics
-(Section 42), and the lock-in's demodulators analyse the input at chosen frequencies and give the amplitude and phase
-against time, which demodulates a carrier in amplitude and in phase (Section 22); the Lock-in page also measures the
-delay from the output to the input with a noise burst. The lock-in's history and the Meters trend are logged on disk for
-up to 1000 hours while the user saves them (Sections 54 to 56). The Filters page and the generator take filters as poles
-and zeros, second-order sections or FIR taps from other tools, with their response and their map of roots (Sections 32.6
-and 64). The capture's gap records report lost input buffers, runs of exact zeros on an input are flagged (Section 77),
-a lost device leaves the engine and its results running until it is reopened (Section 61), and the test source simulates
-an input. Another 1 exists in the engine as code but is not yet offered, because no command or page reaches it: the
-automation interface that scripts could use (Section 50 weighs how to offer it). The remaining 9 are still to build.
-Half of the 16 programs or more offer 38 of the features, at least in part; at least three of the four programs surveyed
-in full offer 37. Those are the core of parity. Two features appear in none of the 16, the pulse-height spectrum and the
-gain and phase margin of a loop, which is built here (Section 28), and one in a single program, the dynamic range
-measured with a $-60$ dBFS tone in RightMark. HP's analysers, in the last column, offer 31 of the 67 features fully and
-17 in part; Section 25 compares them with the program. Four of the 16 report lost input buffers (Multi-Instrument,
-Spectrum Lab, the QA40x application and Friture) and two in part (REW and MATAA); none of them is documented to mark the
-loss at its sample index, as this program's capture does.
+in the past, or, armed, each time a trigger on the input fires (interface note, Section 15.6), and exports WAV or RF64
+files (interface note, Section 15.5). The Meters page gives the true-RMS voltmeter, the sound level meter, the harmonic
+readings (Sections 23 and 26), a frequency as a note of the chromatic scale, a periodicity, a period or a speed in RPM
+(Section 93.10) and the histogram of the samples with their statistics (Section 42), and the lock-in's demodulators
+analyse the input at chosen frequencies and give the amplitude and phase against time, which demodulates a carrier in
+amplitude and in phase (Section 22), while its PLLs' frequency against time demodulates it in frequency (Section 92.5);
+the Lock-in page also measures the delay from the output to the input with a noise burst. The lock-in's history and the
+Meters trend are logged on disk for up to 1000 hours while the user saves them (Sections 54 to 56). The Filters page and
+the generator take filters as poles and zeros, second-order sections or FIR taps from other tools, with their response
+and their map of roots (Sections 32.6 and 64). The capture's gap records report lost input buffers, runs of exact zeros
+on an input are flagged (Section 77), a lost device leaves the engine and its results running until it is reopened
+(Section 61), and the test source simulates an input. Programs control the gateway over HTTP with the pages' own
+messages, wait for a run to end and read the state and the traces through the REST front end (Section 50.10), through
+which test runs can be scripted. The remaining 7 are still to build. Half of the 16 programs or more offer 38 of the
+features, at least in part; at least three of the four programs surveyed in full offer 37. Those are the core of parity,
+and all of the 38 but the decay views are built here. Two features appear in none of the 16, the pulse-height spectrum
+and the gain and phase margin of a loop, which is built here (Section 28), and one in a single program, the dynamic
+range measured with a $-60$ dBFS tone in RightMark. HP's analysers, in the last column, offer 31 of the 67 features
+fully and 17 in part; Section 25 compares them with the program. Four of the 16 report lost input buffers
+(Multi-Instrument, Spectrum Lab, the QA40x application and Friture) and two in part (REW and MATAA); none of them is
+documented to mark the loss at its sample index, as this program's capture does.
 
 **The next items.** Ranked by the number of the 16 programs that offer them, a partial offer counted as half, the
-features still to build lead with the decay views of a response (6.5 of 16), automated test runs with reports (6.0) and
-speech intelligibility (3.5). Of the features in the engine, the automation interface (10.0) needs commands and pages;
-short arbitrary waveforms, file playback from disk and the J-test are built (Section 48), and stored-response math and
-CSV limit lines on the FRA page are built in part (Section 51.7). Dither, the part of the test signals' row still open,
-belongs to the output's conversion to the device's word length. The remaining parts of rows counted as built are a zoom
-FFT, AM and FM in the generator, dither on the output, general trace arithmetic and spectrum limit lines, the minimum
-phase of a response, the analysis of a recording through the measurements, the import of FRD and ZMA files, alarms on
-the logs, the fit of a model to a measured response, and an equaliser designed for a device under test, with its
-sections shown and exported.
+features still to build lead with the decay views of a response (6.5 of 16), speech intelligibility (3.5), and the
+stepped sine with automatic resolution and clock-drift correction (2.5 each). The automation interface (10.0) is built
+(Section 50.10); short arbitrary waveforms, file playback from disk and the J-test are built (Section 48), and
+stored-response math and CSV limit lines on the FRA page are built in part (Section 51.7). Dither, the part of the test
+signals' row still open, belongs to the output's conversion to the device's word length. The remaining parts of rows
+counted as built are a zoom FFT, AM and FM in the generator, dither on the output, general trace arithmetic and spectrum
+limit lines, the minimum phase of a response, the analysis of a recording through the measurements, the import of FRD
+and ZMA files, alarms on the logs, the fit of a model to a measured response, an equaliser designed for a device under
+test, with its sections shown and exported, test sequences with limits and reports, and the order spectrum and its maps
+from a tachometer, on hold (Section 25).
 
 Table 29 cites the place in the documentation for the four programs surveyed in full. The marks of the other twelve
 rest on their own documentation [M9–M20], cited at page or section in the research records
@@ -1510,8 +1515,8 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | True-RMS voltmeter | VA [M1, calibration]; ARTA [M2, §§9.2–9.6]; Daqarta [M5, dw_ll0m]; partly REW, as level meters [M8, slide 12] | Built | `src/meters.cpp`, the Meters page (Section 23), in V, dBV or dBu with the calibration (Section 29) |
 | Sound level meter with A, C and Z weighting | VA [M1, level-meter]; ARTA [M2, §9.2, p. 170]; Daqarta [M5, dw_ll11]; REW [M6, splmeter.html] | Built | `src/meters.cpp`, the Meters page (Section 23), in dB SPL with the microphone's calibration (Section 29) |
 | Histogram of the samples | Daqarta [M5, dw_0vhh]; partly VA, histograms of readings [M1, uncertainty] | Built | The gateway's own reader of every sample, the Meters page (Section 42) |
-| AM, FM and PM demodulation | Partly Daqarta, an envelope and a phase plotter [M5, dw_0xpp, dw_0o0p] | Built, AM and PM | The lock-in's amplitude and phase against time (Section 22); FM only as the PLL's frequency |
-| Order tracking with a tachometer | Partly Daqarta, an RPM counter and a CPM axis [M5, dw_kkrr, dw_0xcc] | To build; on hold, the user's decision (Section 25) | A tachometer channel and resampling against it |
+| AM, FM and PM demodulation | Partly Daqarta, an envelope and a phase plotter [M5, dw_0xpp, dw_0o0p] | Built | The lock-in's amplitude and phase against time (Section 22), and its PLLs' frequency against time on the strip chart, in the history and in Save CSV (Section 92.5) |
+| Order tracking with a tachometer | Partly Daqarta, an RPM counter and a CPM axis [M5, dw_kkrr, dw_0xcc] | Built in part: a speed in RPM from the Peak frequency or the frequency from crossings, for a count of events per revolution or an engine's cylinders (Section 93.10); the resampling against a tachometer, the order spectrum and its maps on hold, the user's decision (Section 25) | The Meters page's RPM unit, `frontend/web/meters.js`; a tachometer channel and resampling against it |
 | **Generator** | | | |
 | Standard waveforms and noise | VA [M1, generator]; ARTA [M2, §2, pp. 26–27]; Daqarta [M5, dw_0gii]; REW [M6, siggen.html] | Built | The generator page, `frontend/web/generator.html` |
 | Sweeps | VA [M1, generator]; ARTA [M2, §5, p. 83]; Daqarta [M5, dw_0gii]; REW [M6, siggen.html] | Built | The generator page |
@@ -1520,7 +1525,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Arbitrary waveform from a file or a table | VA [M1, generator]; Daqarta [M5, dw_0gii] | Built | Section 48: short tables, `CMD_TABLE_LOAD` and `SRK_TABLE` (harmonic cycle, native loop and one-shot, WAV/RF64/CSV/recordings), and long files played from disk, `CMD_STREAM_OPEN` (Section 48.2) |
 | Modulation and bursts | Partly VA, amplitude modulation [M1, generator]; Daqarta [M5, dw_0gii]; partly REW, tone bursts [M6, siggen.html] | Built, bursts | The generator page's bursts (interface note, `source` with `burst`); AM and FM to build |
 | Tone locked to an FFT bin | Partly VA, in the impedance meter [M1, zrlc]; Daqarta [M5, dw_0d0t]; REW [M6, siggen.html] | Built | The tone's lock to the spectrum's bins, main and generator pages |
-| Dither and test signals (J-test, jitter) | VA, dither [M1, generator]; ARTA, dither and a jitter signal [M2, §2, pp. 26–27]; partly Daqarta, fewer output bits [M5, dw_0gbb]; REW, J-test [M6, siggen.html] | Built in part: the J-test, 16 and 24 bit, exact at its word length (Section 48.3); dither on the output to build | `gateway/src/arb_table.cpp` (the presets), the short tables of Section 48.1 |
+| Dither and test signals (J-test, jitter) | VA, dither [M1, generator]; ARTA, dither and a jitter signal [M2, §2, pp. 26–27]; partly Daqarta, fewer output bits [M5, dw_0gbb]; REW, J-test [M6, siggen.html] | Built in part: the J-test, 16 and 24 bit, exact at its word length (Section 48.3), and its reading of the jitter's lines among the measurements (Section 87); dither on the output to build | `gateway/src/arb_table.cpp` (the presets), the short tables of Section 48.1 |
 | **Distortion and noise** | | | |
 | THD and harmonic levels | VA [M1, distortion]; ARTA [M2, §2, p. 32]; Daqarta [M5, dw_0d0t]; REW [M6, spectrum.html] | Built | `frontend/scm_client/measure.py` (interface note, Section 18) |
 | THD+N | As for THD | Built | `frontend/scm_client/measure.py` (interface note, Section 18) |
@@ -1560,9 +1565,9 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Directivity and polar plots | ARTA [M2, §9.1] | To build | Frequency responses |
 | **Calibration, data and automation** | | | |
 | Calibration in volts, per input and output | VA [M1, calibration]; ARTA [M2, §1.5, pp. 19–21]; Daqarta [M5, dw_00uu]; REW [M6, inputcal.html, calfiles.html] | Built | Section 29, the Calibration page |
-| Recording and offline analysis | VA [M1, recorder]; partly ARTA, time records [M2, §4.6]; Daqarta [M5, dw_0fdd]; REW [M6, offlinemeasurements.html] | Built | The recorder and the Record panel (interface note, Section 15.5); the analysis of a recording to add |
+| Recording and offline analysis | VA [M1, recorder]; partly ARTA, time records [M2, §4.6]; Daqarta [M5, dw_0fdd]; REW [M6, offlinemeasurements.html] | Built | The recorder and the Record panel (interface note, Section 15.5), armed to record each time a trigger on the input fires (interface note, Section 15.6; recording.md, Section 7); the analysis of a recording to add |
 | Export and import of results | VA [M1, frequency-response]; ARTA [M2, §4.6, pp. 76–79]; Daqarta [M5, dw_0ftt, dw_0foo]; REW [M6, file.html, dataimport.html] | Built | CSV and WAV export of responses, CSV and ZMA of an impedance (interface note, Section 13.1), CSV of the lock-in's history and of the Meters trend (Sections 54 and 55); the import of results (FRD, ZMA) to add |
-| Automation interface | Daqarta, macros and remote control [M5, dw_oooo, dw_oo0k]; partly REW, sweeps need Pro [M6, api.html] | In the engine | The command ring and the Python package; few commands yet |
+| Automation interface | Daqarta, macros and remote control [M5, dw_oooo, dw_oo0k]; partly REW, sweeps need Pro [M6, api.html] | Built | The REST front end: the pages' messages over `POST /api/v1/message`, the state and the traces over `GET /api/v1/state` and `GET /api/v1/traces/{name}`, and a wait for a run to end (Section 50.10; interface note, Section 39; `frontend/examples/rest_example.py`); an SCPI front end weighed, not built (Sections 50.5 and 50.6) |
 | Simulated input | VA [M1, uncertainty] | Built | The test source |
 | Uncertainty estimates | VA [M1, uncertainty] | To build | The lock-in's mean and standard deviation over a window (Section 22), the FRA's signal-to-noise ratio at each point (Section 45) and the statistics of the histogram (Section 42); the calibration's uncertainty is left out for now, the user's decision (Section 29.7) |
 | Pulse-height spectrum | None of the four | To build | The MCA track |
@@ -1571,9 +1576,9 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Digital filters on the signal | VA [M1, filters] | Built | The input filter and the Filters page (Section 27); FIRs of any shape and coefficients from other tools (Section 64), run over blocks (Section 71) |
 | Math on traces and user functions | VA, channel combinations [M1, uncertainty]; ARTA, arithmetic on overlays [M2, §6.1.5, p. 102]; Daqarta [M5, dw_0o0d, dw_0omm]; REW, trace arithmetic [M6, arithmetic.html] | Built in part: stored response overlay, difference (dB) and ratio on the FRA page (Section 51.7); general trace arithmetic and user functions to build | `frontend/web/fra.js` |
 | Delay finder between two signals | Partly VA, a normalised cross-correlation [M1, spectrum]; ARTA [M2, §4.5, p. 75]; partly Daqarta, a calibrated duplex delay [M5, dw_0udd]; REW [M6, makingmeasurements.html, graph_allspl.html] | Built: output to input on the Lock-in page (`delta`, `src/xcorr.cpp`), and two-input correlation against lag (plain and phase-transformed) on the main page (Section 51.1) | `engine/src/spectrum.cpp`, `gateway/src/measure.cpp`, `frontend/web/app.js` |
-| Long-term logging with alarms | VA [M1, recorder]; partly ARTA, SPL logging [M2, §9.2, p. 170]; Daqarta [M5, dw_oojj]; partly REW, the SPL logger [M6, splmeter.html] | Built in part: the lock-in's history and the Meters trend logged on disk for up to 1000 hours while the user saves them (Sections 54 to 56); alarms to build | `gateway/src/lockin_disk.cpp`, `gateway/src/meters_log.cpp` |
+| Long-term logging with alarms | VA [M1, recorder]; partly ARTA, SPL logging [M2, §9.2, p. 170]; Daqarta [M5, dw_oojj]; partly REW, the SPL logger [M6, splmeter.html] | Built in part: the lock-in's history and the Meters trend logged on disk for up to 1000 hours while the user saves them (Sections 54 to 56); alarms on the readings to build, the armed recorder recording only on a trigger of the input (interface note, Section 15.6) | `gateway/src/lockin_disk.cpp`, `gateway/src/meters_log.cpp` |
 | Limit lines and pass/fail | Daqarta, spectrum limits [M5, dw_0sll]; partly VA, alarms on readings [M1, neural-analyser]; partly REW, through its API [M6, api.html] | Built in part: CSV upper and lower limit lines with failing points circled and pass/fail verdict on the FRA magnitude (Section 51.7); spectrum limits to build | `frontend/web/fra.js` |
-| Automated test runs and reports | Partly Daqarta, macros [M5, dw_oooo]; partly REW, through its API [M6, api.html] | To build | The command ring; Section 21 for the interface test |
+| Automated test runs and reports | Partly Daqarta, macros [M5, dw_oooo]; partly REW, through its API [M6, api.html] | Built in part: a program runs measurements through the REST front end, each run awaited (an FRA run, a sweep, an impedance sweep, a recording, a preset's load), with presets for the settings (Sections 50.10 and 86); test sequences with limits and reports to build | `gateway/src/remote.cpp` and the presets; Section 21 for the interface test |
 
 **What most rows need first.** Three requirements recur in every program and stand behind most rows of Table 29, so
 they come before the measurements themselves.
@@ -1636,7 +1641,7 @@ the structure of Sections 2 to 19.
 | Where a measurement computes | In the engine, with the Python code as the reference for checks, as Section 19 decided for the scope and the spectrum; or in Python, as Section 1 first planned | The engine serves the page, recordings and scripts with one implementation; Python is faster to write and to change |
 | Order of the tracks | The analyser and the MCA side by side after C2 and A1; or one before the other | Side by side needs two owners of separate files (interface note, Section 1) |
 | Exchange formats first | FRD, ZMA, WAV and CSV; also ARTA's documented `.pir` [M2, §4.6.1, pp. 76–77]; REW's `.mdat` is undocumented [M6, file.html] | Which programs' files can be read and written |
-| Interface for scripts | The Python package over the command ring only; or also a local HTTP interface, as REW offers on port 4735 [M6, api.html] | An HTTP interface serves any language, but must stay on 127.0.0.1 and needs its own access rule |
+| Interface for scripts | The Python package over the command ring only; or also a local HTTP interface, as REW offers on port 4735 [M6, api.html] | An HTTP interface serves any language, but must stay on 127.0.0.1 and needs its own access rule. Decided: the HTTP front end, open as the pages are (Section 50.9), built (Section 50.10) |
 
 ## 21. Distortion and noise measurements
 
@@ -3030,21 +3035,21 @@ alias products at least 80 dB below full scale. The 35670A was the last: Keysigh
 | 35670A | 1993, discontinued 1 December 2018 [H10; H11] | 2 or 4 channels; 102.4 kHz on one, 51.2 kHz on two, 25.6 kHz on four [H1, p. 4] | 16 bits in two 8-bit passes, 262 144 per second [H2, pp. 1-9, 8-18] | ≥ 80 dB, 90 dB typical [H2, p. 1-5] | \$16 900, and \$5 000 more for four channels, in 1993 [H10] |
 
 **The analysers lead in network analysis, the program in audio tests.** Of the 67 features of Figure 17, the analysers
-offer 31 fully and 17 in part. Of the 57 that the program offers, they offer 42 at least in part. The other 15 are audio
+offer 31 fully and 17 in part. Of the 60 that the program offers, they offer 45 at least in part. The other 15 are audio
 tests and tools that came after them or lay outside their purpose: THD+N, the dynamic range with a $-60$ dBFS tone, the
 difference-frequency, dynamic and multitone distortion figures, distortion against frequency and against level,
 maximum-length sequences and their responses, impulse responses from logarithmic sweeps, fractional-octave smoothing,
 the J-test, loudspeaker Thiele–Small parameters, the room-acoustic parameters of ISO 3382 and equaliser design. For the
-audio tests HP sold a different instrument, the 8903B audio analyser [H10]. In turn, the analysers fully offer 4
-features that the program does not offer yet: order tracking with a tachometer, the stepped sine with automatic
-resolution and level, the automation interface and programmed test runs. Of the others they offer fully, the program has
-the arbitrary waveforms, from short tables and from long files played from disk (Section 48), and three only in part:
-math on traces and limit lines with pass/fail, on the frequency-response page alone (Section 51.7), and pole-zero
-synthesis without the fit of a model to a measured response (Sections 32.6 and 64). The zoom FFT is also still to add,
-the program analysing chosen frequencies with the lock-in's demodulators and the harmonic meters instead (Section 20).
-Of the 4, the automation interface exists in the engine already (Section 50 weighs how to offer it) and is offered by
-the most of the 16 programs (Section 20). The gain and phase margin of a loop, which the analysers offer and none of the
-16 programs does, is built here (Section 28).
+audio tests HP sold a different instrument, the 8903B audio analyser [H10]. In turn, the analysers fully offer one
+feature that the program does not offer yet, the stepped sine with automatic resolution and level, and two that it
+offers only in part: order tracking with a tachometer, of which it reads the speed in RPM (Section 93.10), and
+programmed test runs, which a program can script through the REST front end (Section 50.10). Of the others they offer
+fully, the program has the arbitrary waveforms, from short tables and from long files played from disk (Section 48), and
+the automation interface, through its REST front end (Section 50.10); it has three only in part: math on traces and
+limit lines with pass/fail, on the frequency-response page alone (Section 51.7), and pole-zero synthesis without the fit
+of a model to a measured response (Sections 32.6 and 64). The zoom FFT is also still to add, the program analysing
+chosen frequencies with the lock-in's demodulators and the harmonic meters instead (Section 20). The gain and phase
+margin of a loop, which the analysers offer and none of the 16 programs does, is built here (Section 28).
 
 **What order tracking is for.** It serves the vibration analysis and preventive maintenance of rotating machines. A
 component of the vibration is named by its order, its multiple of the shaft's speed, rather than by its frequency, so
@@ -3150,15 +3155,15 @@ $-1$ dBFS (maker) and noise measured in loopback, unweighted. (b) Input noise de
 the analysers' specified maximum on the $-51$ dBV range, the interface's line input at its lowest gain (Eq. 48) and
 microphone input from its equivalent input noise (Eq. 49). Drawing and numbers: `scripts_archive/fig_dsa.py`.*
 
-**What an interface cannot give, and what software can.** The interface's distortion is 20 to 25 dB and its noise
-about 43 dB lower relative to full scale than the analysers', and its microphone input is 26 to 30 dB quieter in
-density than their most sensitive range. The analysers keep five advantages in hardware: dc coupling, 1 MΩ inputs that
-take 42 V peak, a range to 100 kHz on two channels, a transducer supply with a tachometer input, and a factory
-calibration of ±0.15 to ±0.25 dB absolute and ±0.04 to ±0.1 dB between channels. The calibration of Table 29
-(Eq. 40) and the loopback calibration can bring the interface's absolute level and channel match as close as its
-stability allows, which has not been measured here; the other four need an analog front end ahead of the interface,
-or an interface that has one. The features in which the analysers lead are all software and can be built here: math
-on traces and limit lines are small pieces of work, and curve fitting, order tracking and the stepped sine's
+**What an interface cannot give, and what software can.** The interface's distortion is 20 to 25 dB and its noise about
+43 dB lower relative to full scale than the analysers', and its microphone input is 26 to 30 dB quieter in density than
+their most sensitive range. The analysers keep five advantages in hardware: dc coupling, 1 MΩ inputs that take 42 V
+peak, a range to 100 kHz on two channels, a transducer supply with a tachometer input, and a factory calibration of
+±0.15 to ±0.25 dB absolute and ±0.04 to ±0.1 dB between channels. The calibration of Table 29 (Eq. 40) and the loopback
+calibration can bring the interface's absolute level and channel match as close as its stability allows, which has not
+been measured here; the other four need an analog front end ahead of the interface, or an interface that has one. The
+features in which the analysers lead are all software and can be built here: math on traces and limit lines are small
+pieces of work, and curve fitting, the rest of order tracking (on hold, the user's decision) and the stepped sine's
 automatic resolution larger ones.
 
 ## 26. Aliasing when the program decimates

@@ -33,9 +33,11 @@ slices, pulse measurements, Nyquist and Nichols plots, a stored FRA response wit
 lines), the lock-in's history and the Meters trend logged on disk (Sections 54 to 56), and filters from their poles
 and zeros, entered or imported, with their response and their map of roots (Sections 32.6 and 64), the parametric and
 graphic equalisers of the generator's filter (Section 31) with the calibration's equaliser designed to a target
-(Section 29), and the 3D waterfall of the spectrogram's rows (Section 80.7). A feature built in part counts as built,
-with what is left named in Table 29 of the plan, as for demodulation, minimum phase, the logs' alarms, the fit of a
-model to a measured response and an equaliser designed for a device under test.
+(Section 29), the 3D waterfall of the spectrogram's rows (Section 80.7), the REST front end (Section 50.10), the PLLs'
+frequency against time on the Lock-in page (Section 92.5) and the Meters page's speed in RPM (Section 93.10). A
+feature built in part counts as built, with what is left named in Table 29 of the plan, as for minimum phase, the
+logs' alarms, the fit of a model to a measured response, an equaliser designed for a device under test, order
+tracking and automated test runs.
 """
 
 PROGRAM_GROUPS = [
@@ -62,7 +64,7 @@ AREAS = [
         ("Sound level meter",                    "Y Y Y Y  P P P Y N  N N P  P N N N  Y", "B"),
         ("Histogram of the samples",             "P N Y N  Y N N N N  N N N  N N N P  Y", "B"),
         ("AM, FM, PM demodulation",              "N N P N  P P P N N  Y N P  N N N P  Y", "B"),
-        ("Order tracking, tachometer",           "N N P N  P N P N N  N N N  N N N N  Y", "T"),
+        ("Order tracking, tachometer",           "N N P N  P N P N N  N N N  N N N N  Y", "B"),
     ]),
     ("Generator", [
         ("Waveforms and noise",                  "Y Y Y Y  Y Y Y P P  Y Y P  P P P Y  Y", "B"),
@@ -119,7 +121,7 @@ AREAS = [
         ("Calibration in volts",                 "Y Y Y Y  Y Y Y P N  Y P Y  P N N Y  Y", "B"),
         ("Recording, offline analysis",          "Y P Y Y  Y Y Y P P  Y P Y  P N N Y  Y", "B"),
         ("Export and import of results",         "Y Y Y Y  Y Y Y Y P  Y P Y  Y N P Y  Y", "B"),
-        ("Automation interface",                 "N N Y P  Y Y Y Y N  Y N Y  Y N P Y  Y", "E"),
+        ("Automation interface",                 "N N Y P  Y Y Y Y N  Y N Y  Y N P Y  Y", "B"),
         ("Simulated input",                      "Y N N N  Y P Y P N  Y Y N  N N N P  P", "B"),
         ("Uncertainty estimates",                "Y N N N  N N N N N  N N P  N N N N  P", "T"),
         ("Pulse-height spectrum (MCA)",          "N N N N  N N N N N  N N N  N N N N  N", "T"),
@@ -131,7 +133,7 @@ AREAS = [
         ("Delay finder between signals",         "P Y P Y  Y Y P Y N  N N Y  Y Y P P  Y", "B"),
         ("Long-term logging with alarms",        "Y P Y P  Y Y Y Y N  Y P N  P P N N  P", "B"),
         ("Limit lines, pass/fail",               "P N Y P  P Y P P N  P N Y  P N N P  Y", "B"),
-        ("Automated test runs and reports",      "N N P P  P P Y N Y  P N Y  N N N P  Y", "T"),
+        ("Automated test runs and reports",      "N N P P  P P Y N Y  P N Y  N N N P  Y", "B"),
     ]),
 ]
 
