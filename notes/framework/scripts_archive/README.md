@@ -1868,3 +1868,13 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `waterfall_spill/fix_waterfall_check_counts.py` | waterfall_page_check.js: three repaint counts taken from the page's geometry (drawnNow, gradedNow: the slices drawn, those after a break without a gradient). Argument: the repository root. | Historical |
 | `waterfall_spill/fix_render_check_spill.py` | waterfall_render_check.py: the slices kept after 30 rows more, and the shifted picture against a full repaint with slices past the front. Argument: the repository root. | Historical |
 | `waterfall_spill/notes_80_8_checks_run.py` | Plan Section 80.8: the run on the Linux machine; these rows. Argument: the repository root. | Historical |
+
+## The Calibration page's Read against a precision of 10^-5, and why it needs no flat-top window (`cal_read_window/`, plan Section 95.9)
+
+| Script | What it did | Status |
+|---|---|---|
+| `cal_read_window/cal_read_window.py` | The Read's steps in NumPy (sweep_power_spectrum, meas_spectrum's 15-bin lobe sum): the amplitude error of a noiseless tone against its place between bins for five readings (Table 227), white noise in the sum against Eqs. (382) and (383), the tone level Eq. (385) asks from the Scarlett 2i2's measured density; plain checks; Figure 266's PNG to `figures/`, its PDF to the git-ignored `research_records/cal_read_window/local/`, the output to `research_records/cal_read_window/cal_read_window_output.txt`. | Current |
+| `cal_read_window/section95_9.md` | The text of plan Section 95.9 as inserted. | Historical |
+| `cal_read_window/insert_section95_9.py` | Plan Section 95.9 before Section 96, these rows and the `.gitignore` line. Argument: the repository root. | Historical |
+| `cal_read_window/rewrap_section95_9.py` | One line of Section 95.9 rewrapped to 120 characters, in the plan and in section95_9.md. Argument: the repository root. | Historical |
+| `cal_read_window/commit_section95_9.py` | The commit of the section, the figure, the output and these scripts through a temporary index. | Historical |
