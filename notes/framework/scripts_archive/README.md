@@ -1800,6 +1800,16 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 
 | Script | What it did | Status |
 |---|---|---|
-| `settings_follow_race/repro_fra_level_revert.py` | A copy of fra_page_check.js with two scenarios: a level typed with the focus, a state while typing, the blur (no message sent, the old level back at the next state; RACE-13); a level sent, a stale state, another field changed (the old level sent back; RACE-14). Prints what it sees. Arguments: the repository root, an output folder. | Reusable |
-| `settings_follow_race/repro_other_pages.py` | The same as RACE-13 on the Sweeps page's Settle and the main page's band power's lower edge, in copies of sweeps_page_check.js and page_logic_check.js. Arguments: the repository root, an output folder. | Reusable |
+| `settings_follow_race/repro_fra_level_revert.py` | A copy of fra_page_check.js with two scenarios: a level typed with the focus, a state while typing, the blur (no message sent, the old level back at the next state; RACE-13); a level sent, a stale state, another field changed (the old level sent back; RACE-14). Prints what it sees. Written against the harness before the fix. Arguments: the repository root, an output folder. | Historical |
+| `settings_follow_race/repro_other_pages.py` | The same as RACE-13 on the Sweeps page's Settle and the main page's band power's lower edge, in copies of sweeps_page_check.js and page_logic_check.js. Written against the harnesses before the fix (its Sweeps anchor is gone since). Arguments: the repository root, an output folder. | Historical |
 | `settings_follow_race/race_audit_13_14.py` | race_audit.md: RACE-13 and RACE-14 in Table 1, their sections, Table 6's rows (open) and the options (Table 8). Argument: the repository root. | Historical |
+| `settings_follow_race/fix_fra_settings_follow.py` | RACE-13 and RACE-14's fix on the FRA page: fra.js through `ScmFollow` (follow.js), fra.html loading follow.js. Argument: the repository root. | Historical |
+| `settings_follow_race/fix_fra_page_check.py` | fra_page_check.js: follow.js, the clock (readings 10 s apart, `__followNow` stops it), only the changed field sent, the two races as checks. Argument: the repository root. | Historical |
+| `settings_follow_race/fix_sweeps_setup_follow.py` | The same fix on the Sweeps page (sweeps.js, sweeps.html). Argument: the repository root. | Historical |
+| `settings_follow_race/fix_sweeps_page_check.py` | sweeps_page_check.js for it, with the two races as checks. Argument: the repository root. | Historical |
+| `settings_follow_race/fix_main_views_follow.py` | The same fix on the main page's spectrum views (app.js, index.html). Argument: the repository root. | Historical |
+| `settings_follow_race/fix_page_logic_check.py` | page_logic_check.js for it, with the two races as checks. Argument: the repository root. | Historical |
+| `settings_follow_race/fix_meters_layout_follow.py` | RACE-14 on the Meters page's layout (meters.js, meters.html) and its check. Argument: the repository root. | Historical |
+| `settings_follow_race/fix_meters_order_check.py` | meters_page_check.js's check of the scripts' order with follow.js. Argument: the repository root. | Historical |
+| `settings_follow_race/fix_impedance_spec_member.py` | RACE-14 on the Impedance page: a resistor's member sent alone, and its check. Argument: the repository root. | Historical |
+| `settings_follow_race/notes_race_13_14_fixed.py` | interfaces.md Section 36.1 and race_audit.md for the fixes. Argument: the repository root. | Historical |

@@ -419,8 +419,8 @@ what can happen under each, and a recommendation.
 | RACE-10 | fixed: the room check and the reservation in one compare-and-swap, in `command_submit` (command_ring.h) and in the Python client's `Engine.command` through the helper library's new `scm_cas_u64` (ABI version 2), described in interfaces.md Sections 4 and 7; Windows build with its checks, `engine_client_check.py` and `engine_results_check.py` pass |
 | RACE-11 | fixed: a release fence after the count's store in `ring_publish` (ring.h) and `blocks_append` (block_log.h); Windows build with its checks passes |
 | RACE-12 | fixed (option A): `command_poll` and the Python client's `Engine.command` answer `CS_LOST` (255, never stored) at once when the record's seq is no longer theirs, before or after the copy, so a lost result no longer waits out the timeout and a torn copy is never taken; the gateway replies "result lost: later commands took its record" and keeps the tone or source in doubt as for RACE-5; command_checks counts lost results apart from wrong ones and checks a reused record directly, gen_check a lost source answer; interfaces.md Section 4; Windows build with its checks passes, and 64 runs of command_checks, four and eight at once, all passed (none lost a result, the machine being quieter than when the failures were seen) |
-| RACE-13 | open: found after the audit from the user's report on the FRA's level; reproduced on the FRA, Sweeps and main pages; options in Table 8 |
-| RACE-14 | open: reproduced on the FRA page; options in Table 8 |
+| RACE-13 | fixed (option 13-A, with 14-A and 14-B): `frontend/web/follow.js` (`ScmFollow.form`) keeps what the gateway was last seen to hold, so a field typed while a state came is not counted as sent and goes at the blur; on the FRA, Sweeps and main pages (`fra.js`, `sweeps.js`, `app.js`); fra_page_check, sweeps_page_check and page_logic_check type with the focus, deliver a state and check the message sent at the blur and the field after the next state; all 27 page checks pass |
+| RACE-14 | fixed (options 14-A and 14-B): on the same three pages a field sent is held against a state that does not show it yet, for up to 3 s, and a change sends only the fields that differ from the gateway's; the Meters page's layout is held the same way, and the Impedance page sends a resistor's member alone; the four check programs deliver a stale state with the clock stopped and check the field and the next message; all 27 page checks pass |
 
 ### The fixes with one design
 
@@ -574,7 +574,9 @@ JavaScript; the gateway, the engine and the messages stay as they are.
 | 14-C. A revision echoed by the gateway | The gateway counts the changes to each form and the state carries, per page, the number of the last change it applied from that page; the page ignores a state older than its last send | Exact, with no time limit, but the state and the messages change | The gateway's three handlers and the state, interfaces.md, the three pages |
 
 13-A with 14-A and 14-B are recommended: they stay in the pages, they close both interleavings, and 14-B also covers two
-pages open on the same form.
+pages open on the same form. The user chose them, on all the pages concerned; Table 6 says where they stand. The
+reproduction scripts (`scripts_archive/settings_follow_race/repro_*.py`) were written against the check harnesses as
+they were before the fix; the checks that now take their place are in the harnesses themselves.
 
 ## What was checked and found correct
 
