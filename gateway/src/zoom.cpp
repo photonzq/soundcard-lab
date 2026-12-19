@@ -186,10 +186,6 @@ void take_rows(const Result& r, const ZoomResultInfo& info) {
     }
 }
 
-std::string window_name_of(const char* name) {
-    return window_code(name) >= 0 ? std::string(name) : std::string("hft144d");
-}
-
 // Code 85 for the settings in c: target the demodulator, iargs m, N, the window's code and the count; args the update
 // rate and a new tag.
 CmdResult send_set(yyjson_mut_val* c) {

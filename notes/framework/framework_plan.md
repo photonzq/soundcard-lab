@@ -21100,7 +21100,11 @@ a transform, and the runs that printed the count saw 9 to 19 results in the 0.6 
 
 **The other checks pass as before on this build.** The build (Windows, release, no compiler warning) passes the engine's
 diagnostics, the layout check, every gateway check but `engine_link_check`, which starts an engine of its own, and every
-page check. Like the rest of the zoom, the change has had no live run with an interface and no Linux build.
+page check. Like the rest of the zoom, the change has had no live run with an interface. A release build of main on the
+Linux test computer, at eb6b29bc, which holds this change, compiled the zoom with one warning: GCC's `-Wunused-function`
+on `window_name_of` in `gateway/src/zoom.cpp`, a helper never used, since the gateway checks the window's name against
+the list of windows when it stores the setting and `send_set` turns the name into its code. The helper is removed, which
+changes nothing the gateway does.
 
 ## 100. Amplitude modulation can follow any source; phase and frequency modulation need the carrier's own phase
 
