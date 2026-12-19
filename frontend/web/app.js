@@ -1008,6 +1008,7 @@ function drawSpectrum() {
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(ax.unit, yUnit);
+    if (lin) refreshSpectralScales();  // the heading's linear Top: Auto's top as just drawn (Section 96)
 }
 
 // ---- spectrogram ------------------------------------------------------------------------------------------------------
@@ -1275,6 +1276,7 @@ function drawSpectrogram() {
     else P.frame(timeAxis.unit, ax.unit);
     sgPinMark(P);
     drawColourBar(P);
+    if (sg.scale && sg.scale.lin) refreshSpectralScales();  // the heading's linear Top, as the spectrum's
     drawSlices();
     if (sg.cap) {
         const sgN = Math.round(inputRate() / sg.dx);
