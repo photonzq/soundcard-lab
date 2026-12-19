@@ -1652,8 +1652,9 @@ output `channel` at `level`, as the level choice does, and says so. The state's 
 
 **The history and long spans.** The preview's scope keeps the newest 2.2 s of every output for a span up to 1 s, and
 the span and 1.2 s more for a longer one (up to 11.2 s for 10 s), grown when the span is set and given back when the
-monitor closes. Its buffer holds twice that and is written forward, the newest frames moving to its start about once
-per history's length, so that a poll costs the frames it adds however long the history is. A trace of a span above
+monitor closes. Its buffer holds a quarter more than that and is written forward, the frames that stay moving to its
+start only when that slack is full (framework_plan.md, Section 104), so that a poll costs about the frames it adds
+however long the history is; growing it keeps the newest frames. A trace of a span above
 a second, the minimum and maximum of each pixel's frames over the whole span, is made at most every hundredth of the
 span (every 0.1 s for 10 s).
 

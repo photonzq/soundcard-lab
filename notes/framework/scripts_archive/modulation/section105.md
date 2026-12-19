@@ -143,18 +143,20 @@ gives in a 1600 × 1000 window.*
 
 **The preview keeps a longer history.** The output monitor's scope keeps the newest 2.2 s of every output for a span up
 to 1 s, and the span and 1.2 s more for a longer one, so that a phase trigger finds a trigger time and a slow
-modulation's trace is whole. Its buffer holds twice that and is written forward, the newest frames moving to its start
-about once per history's length, so that a poll costs the frames it adds and not the whole history, which the old
-buffer moved at every poll. It holds
+modulation's trace is whole. Its buffer, since Section 104, holds a quarter more than that and is written forward, the
+frames that stay moving to its start only when that slack is full, so that a poll costs about the frames it adds and
+not the whole history; the build first wrote its own buffer of twice the length and took Section 104's at the merge.
+The build adds the growth: a longer span reserves the history it needs, keeping the newest frames. It holds
 
 $$
-B = 2 \times 4\ \text{bytes} \times C \times f_s \times \max(2.2\ \text{s},\ T_\mathrm{span} + 1.2\ \text{s}) \tag{{E4}}
+B = 4\ \text{bytes} \times C \times f_s \times \tfrac{5}{4}\,\max(2.2\ \text{s},\ T_\mathrm{span} + 1.2\ \text{s})
+\tag{{E4}}
 $$
 
 with $C$ outputs at the rate $f_s$ and the span $T_\mathrm{span}$: for two outputs at 48 kHz and a span of 10 s,
-$B = 2 \times 4 \times 2 \times 48\,000 \times 11.2 = 8.6$ MB; for eight outputs at 192 kHz, $B = 2 \times 4 \times 8
-\times 192\,000 \times 11.2 = 137.6$ MB, given back when the monitor closes. A trace of a span above a second takes the
-minimum and maximum of each pixel's frames over the whole span, so it is made at most every hundredth of the span,
+$B = 4 \times 2 \times 48\,000 \times 1.25 \times 11.2 = 5.4$ MB; for eight outputs at 192 kHz, $B = 4 \times 8 \times
+192\,000 \times 1.25 \times 11.2 = 86.0$ MB, given back when the monitor closes. A trace of a span above a second takes
+the minimum and maximum of each pixel's frames over the whole span, so it is made at most every hundredth of the span,
 every 0.1 s for 10 s.
 
 **The checks.** `mod_checks` (12 groups: the lines of AM, PM and FM by a sine against Eqs. (390) and (393) to $2 \times
