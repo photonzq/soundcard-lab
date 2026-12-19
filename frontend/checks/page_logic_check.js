@@ -172,8 +172,12 @@ const sandbox = {
     confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "settings.js", "colormaps.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "settings.js", "colormaps.js", "plot.js", "replies.js", "follow.js", "units.js", "fftdialog.js", "knob.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
+// The stand-in gateway never echoes the views the page sends, which follow.js would hold back for 3 s (race_audit.md,
+// RACE-14): the checks' states count as far apart, each reading of the clock 10 s after the last; a check of the hold
+// stops the clock by setting __followNow.
+run("ScmFollow.now = (() => { let t = 0; return () => globalThis.__followNow ?? (t += 10000); })();");
 const docEvent = (type, ev) => (docListeners[type] || []).forEach(fn => fn(Object.assign({key: "x"}, ev || {})));
 // What header.js (not run here) does for the Settings dialog: it sends on the page's connection, reads its replies by
 // the page's number, and gets every state message, here the very state the page keeps.
@@ -2011,8 +2015,8 @@ check("full scale again: the density in dBFS/sqrt(Hz) as before (channel 1)",
     check(`linear: Save CSV asks for amplitudes ("${elements["spec-csv"].href}"; 1 = ?axis=linear)`,
           elements["spec-csv"].href === "/api/trace/spectrum.csv?axis=linear" ? 1 : 0, 1, 0);
     const view = sent.filter(m => m.type === "spectrum_view").pop();
-    check("linear: the view sent to the gateway (1 = level_axis linear, sg_level_axis db)",
-          view && view.level_axis === "linear" && view.sg_level_axis === "db" ? 1 : 0, 1, 0);
+    check("linear: the view sent to the gateway, the level axis alone (1 = level_axis linear, nothing else)",
+          view && view.level_axis === "linear" && Object.keys(view).length === 2 ? 1 : 0, 1, 0);
     calReadout();
     check(`linear: the largest tone as its rms amplitude ("${elements.peaks.textContent}"; 1 = 0.07071 FS rms)`,
           elements.peaks.textContent.includes("0.07071 FS rms") ? 1 : 0, 1, 0);
@@ -3613,8 +3617,39 @@ console.log("the 3D waterfall window");
     elements["band-hi"].value = "3000";
     (listeners["band-hi"] || []).forEach(fn => fn());
     const after = views().at(-1);
-    check("a change of the band sends the views (1 = band power to 3 kHz, density kept)",
-          after && after.band_power.hi_hz === 3000 && after.units === "density" ? 1 : 0, 1, 0);
+    check("a change of the band sends the band power alone (1 = band power to 3 kHz, no other view)",
+          after && after.band_power.hi_hz === 3000 && !("units" in after) && Object.keys(after).length === 2 ? 1 : 0, 1, 0);
+    {
+        // RACE-13 (race_audit.md): a band edge typed with the focus while a state comes is sent when the field is left
+        const heldR = Object.assign({}, held, {band_power: {on: true, lo_hz: 100, hi_hz: 3000}});
+        deliver(JSON.stringify(Object.assign({}, state0, {spectrum_view: heldR})));
+        sandbox.document.activeElement = elements["band-lo"];
+        elements["band-lo"].value = "250";
+        deliver(JSON.stringify(Object.assign({}, state0, {spectrum_view: heldR})));  // a state while it is typed
+        sandbox.document.activeElement = null;
+        let n = views().length;
+        (listeners["band-lo"] || []).forEach(fn => fn());  // the blur's change
+        let got = views().slice(n);
+        check("RACE-13: a band edge typed while a state comes is sent when the field is left (1 = 250 Hz, the band alone)",
+              got.length === 1 && got[0].band_power.lo_hz === 250 && Object.keys(got[0]).length === 2 ? 1 : 0, 1, 0);
+        const held250 = Object.assign({}, heldR, {band_power: {on: true, lo_hz: 250, hi_hz: 3000}});
+        deliver(JSON.stringify(Object.assign({}, state0, {spectrum_view: held250})));
+        check("  and stays once the gateway holds it (Hz)", Number(elements["band-lo"].value), 250, 0);
+        // RACE-14: a state built before the gateway read a change does not put the old band back
+        sandbox.__followNow = 1000;
+        elements["band-lo"].value = "300";
+        (listeners["band-lo"] || []).forEach(fn => fn());
+        deliver(JSON.stringify(Object.assign({}, state0, {spectrum_view: held250})));  // built before it read 300
+        check("RACE-14: a stale state leaves a band edge just sent in the field (Hz)", Number(elements["band-lo"].value),
+              300, 0);
+        n = views().length;
+        elements["rta-bands"].value = "12";
+        (listeners["rta-bands"] || []).forEach(fn => fn());
+        got = views().slice(n);
+        check("  the next change sends only its own view (1 = octave bands, no band power)",
+              got.length === 1 && got[0].octave_bands && !("band_power" in got[0]) ? 1 : 0, 1, 0);
+        delete sandbox.__followNow;
+    }
     // the spectrum's averaging, cross form and the spectrogram set elsewhere come in at a later state
     const st = JSON.parse(JSON.stringify(state0));
     st.spectrum.average = "exponential";

@@ -228,7 +228,7 @@ function parseInto(root, html) {
 }
 
 const pageHtml = fs.readFileSync(path.join(WEB, "sweeps.html"), "utf8");
-const scripts = ["display.js", "plot.js", "replies.js", "units.js", "csvtime.js", "fra_math.js", "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+const scripts = ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "fra_math.js", "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
 const sweepsJs = scripts.find(([f]) => f === "sweeps.js")[1];
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
@@ -272,6 +272,11 @@ function openPage(store) {
     };
     vm.createContext(sandbox);
     for (const [f, text] of scripts) vm.runInContext(text, sandbox, {filename: f});
+    // The stand-in gateway never echoes the setup the page sends, which follow.js would hold back for 3 s
+    // (race_audit.md, RACE-14): the checks' states count as far apart, each reading of the clock 10 s after the last;
+    // a check of the hold stops the clock by setting __followNow.
+    vm.runInContext("ScmFollow.now = (() => { let t = 0; return () => globalThis.__followNow ?? (t += 10000); })();",
+                    sandbox);
     vm.runInContext(statusPart, sandbox, {filename: "header.js, the status line"});
     page.deliver = m => page.socket.onmessage({data: JSON.stringify(m)});
     page.ev = expr => vm.runInContext(expr, sandbox);
@@ -922,9 +927,34 @@ console.log("the setup kept by the gateway (plan Section 86.14)");
     yes("  following sends nothing back", T.sent.length === n0);
     T.set("sw-dwell", "650");
     const after = T.last("sweep");
-    yes("a changed field sends the whole setup with it (dwell 650 ms, response 2)",
-        after && after.action === "settings" && after.settings.dwell_ms === 650 && after.settings.response === 1 &&
-        after.settings.stops.thdn_db.on === true);
+    yes("a changed field sends that field alone (dwell 650 ms and nothing else)",
+        after && after.action === "settings" && after.settings.dwell_ms === 650 &&
+        Object.keys(after.settings).length === 1);
+    // RACE-13 (race_audit.md): a Settle typed with the focus while a state comes is sent when the field is left
+    const keptR = Object.assign({}, kept, {dwell_ms: 650});
+    T.deliver(state({sweep_settings: keptR}));
+    T.ev("document.activeElement = document.getElementById('sw-settle')");
+    T.byId("sw-settle").value = "300";
+    T.deliver(state({sweep_settings: keptR}));  // a state while the value is being typed
+    T.ev("document.activeElement = null");
+    let n = T.sent.length;
+    T.byId("sw-settle").fire("change");
+    let sent = T.sent.slice(n).filter(m => m.type === "sweep" && m.action === "settings");
+    yes("RACE-13: a Settle typed while a state comes is sent when the field is left (300 ms, alone)",
+        sent.length === 1 && sent[0].settings.settle_ms === 300 && Object.keys(sent[0].settings).length === 1);
+    T.deliver(state({sweep_settings: Object.assign({}, keptR, {settle_ms: 300})}));
+    yes("  and stays once the gateway holds it (300 ms)", T.byId("sw-settle").value === "300");
+    // RACE-14: a state built before the gateway read a change does not put the old value back
+    T.ev("globalThis.__followNow = 1000");
+    T.set("sw-settle", "350");
+    T.deliver(state({sweep_settings: Object.assign({}, keptR, {settle_ms: 300})}));  // built before it read 350
+    yes("RACE-14: a stale state leaves a Settle just sent in the field (350 ms)", T.byId("sw-settle").value === "350");
+    n = T.sent.length;
+    T.set("sw-dwell", "700");
+    sent = T.sent.slice(n).filter(m => m.type === "sweep" && m.action === "settings");
+    yes("  the next change sends only its own field (dwell 700 ms, no Settle)",
+        sent.length === 1 && sent[0].settings.dwell_ms === 700 && !("settle_ms" in sent[0].settings));
+    T.ev("delete globalThis.__followNow");
 }
 
 console.log("the delay shared with the FRA page (framework_plan.md, Section 89.7)");

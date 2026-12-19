@@ -201,8 +201,12 @@ const sandbox = {
     fetch: async () => ({ok: false}),
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "plot.js", "replies.js", "units.js", "csvtime.js", "fra_math.js", "fra_history.js", "fra.js"])
+for (const f of ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "fra_math.js", "fra_history.js", "fra.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+// The stand-in gateway never echoes the settings the page sends, which follow.js would hold back for ScmFollow.HOLD_MS
+// (race_audit.md, RACE-14): the checks' states count as far apart, each reading of the clock 10 s after the last. The
+// checks of the hold itself stop the clock by setting __followNow.
+vm.runInContext("ScmFollow.now = (() => { let t = 0; return () => globalThis.__followNow ?? (t += 10000); })();", sandbox);
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
 const headerJs = fs.readFileSync(path.join(WEB, "header.js"), "utf8");
@@ -1299,10 +1303,9 @@ process.exitCode = failed.length ? 1 : 0;
         $("low").value = "60";
         $("form").dispatch("change", {target: $("low")});
         const last = sock.sent[sock.sent.length - 1];
-        check("a changed field sends the whole setup with the new value (1 = yes)",
+        check("a changed field sends that field alone, the new value (1 = low_hz 60 and nothing else)",
               last && last.type === "fra" && last.action === "settings" && last.settings.low_hz === 60 &&
-              last.settings.method === "impulse" && last.settings.level_dbfs === -30 &&
-              last.settings.gate.end_ms === 40 ? 1 : 0, 1, 0);
+              Object.keys(last.settings).length === 1 ? 1 : 0, 1, 0);
         const n1 = sock.sent.length;
         $("form").dispatch("change", {target: $("low")});
         check("  the same setup is not sent twice (messages)", sock.sent.length - n1, 0, 0);
@@ -1313,6 +1316,49 @@ process.exitCode = failed.length ? 1 : 0;
         sandbox.document.activeElement = null;
         deliver(withKept({low_hz: 60, level_dbfs: -12.5}));
         check("a level set elsewhere comes into the field (dBFS)", Number($("level").value), -12.5, 1e-9);
+        // RACE-13 (race_audit.md): a value typed with the focus while a state comes is sent when the field is left
+        const settled = () => withKept({low_hz: 60, high_hz: 17000, level_dbfs: -12.5});
+        deliver(settled());
+        sandbox.document.activeElement = $("level");
+        $("level").value = "-20";
+        $("level").dispatch("input");
+        deliver(settled());  // a state while the value is being typed
+        sandbox.document.activeElement = null;
+        let n = sock.sent.length;
+        $("form").dispatch("change", {target: $("level")});
+        let sent = sock.sent.slice(n).filter(m => m.type === "fra" && m.action === "settings");
+        check("RACE-13: a level typed while a state comes is sent when the field is left (1 = -20 dBFS, alone)",
+              sent.length === 1 && sent[0].settings.level_dbfs === -20 && Object.keys(sent[0].settings).length === 1 ?
+              1 : 0, 1, 0);
+        deliver(withKept({low_hz: 60, high_hz: 17000, level_dbfs: -20}));  // the gateway's next state holds it
+        check("  and stays once the gateway holds it (dBFS)", Number($("level").value), -20, 1e-9);
+        // RACE-14: a state built before the gateway read the change neither puts the old level back nor lets the next
+        // change send it; past ScmFollow.HOLD_MS the gateway's value wins again
+        sandbox.__followNow = 1000;
+        $("level").value = "-18";
+        $("level").dispatch("input");
+        $("form").dispatch("change", {target: $("level")});
+        deliver(withKept({low_hz: 60, high_hz: 17000, level_dbfs: -20}));  // built before the gateway read -18
+        check("RACE-14: a stale state leaves the level just sent in the field (dBFS)", Number($("level").value), -18, 1e-9);
+        $("points").value = "40";
+        n = sock.sent.length;
+        $("form").dispatch("change", {target: $("points")});
+        sent = sock.sent.slice(n).filter(m => m.type === "fra" && m.action === "settings");
+        check("  the next change sends only its own field (1 = points 40, no level)",
+              sent.length === 1 && sent[0].settings.points === 40 && !("level_dbfs" in sent[0].settings) ? 1 : 0, 1, 0);
+        deliver(withKept({low_hz: 60, high_hz: 17000, level_dbfs: -18, points: 40}));  // the gateway shows both
+        sandbox.__followNow = 1000 + 3500;
+        deliver(withKept({low_hz: 60, high_hz: 17000, level_dbfs: -16, points: 40}));  // later set elsewhere
+        check("  once the gateway has shown it, a later value from elsewhere comes in (dBFS)", Number($("level").value),
+              -16, 1e-9);
+        $("level").value = "-14";
+        $("level").dispatch("input");
+        $("form").dispatch("change", {target: $("level")});
+        sandbox.__followNow = 4500 + 3100;  // the gateway never shows -14: after 3 s its value wins
+        deliver(withKept({low_hz: 60, high_hz: 17000, level_dbfs: -16, points: 40}));
+        check("  a sent value the gateway never shows gives way to its value after 3 s (dBFS)", Number($("level").value),
+              -16, 1e-9);
+        delete sandbox.__followNow;
     }
 
     console.log("the 1k Norm switch (framework_plan.md, Section 88)");
