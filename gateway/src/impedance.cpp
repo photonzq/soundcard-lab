@@ -1564,6 +1564,96 @@ static bool set_import(yyjson_val* data, std::string name) {
     return true;
 }
 
+// ---- the Files page's table (framework_plan.md, Section 97) --------------------------------------------------------
+
+void impedance_sets_listing(yyjson_mut_doc* d, yyjson_mut_val* arr) {
+    struct Found {
+        std::filesystem::path path;
+        uint64_t bytes;
+        double mtime;
+    };
+    std::vector<Found> files;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(fs_path(sets_folder()), ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        const std::string fname = u8(it->path().filename());
+#ifdef _WIN32
+        const std::string ext = fname.size() >= 5 ? lower(fname.substr(fname.size() - 5)) : "";
+#else
+        const std::string ext = fname.size() >= 5 ? fname.substr(fname.size() - 5) : "";
+#endif
+        if (ext != ".json" || !it->is_regular_file(e2)) continue;
+        const uint64_t bytes = it->file_size(e2);
+        const auto modified = it->last_write_time(e2);
+        if (e2) continue;
+        files.push_back({it->path(), bytes,
+                         std::chrono::duration<double>(
+                             std::chrono::clock_cast<std::chrono::system_clock>(modified).time_since_epoch())
+                             .count()});
+    }
+    // sorted as list_sets sorts them: without regard to case on Windows
+    std::sort(files.begin(), files.end(), [](const Found& a, const Found& b) {
+#ifdef _WIN32
+        return lower(u8(a.path)) < lower(u8(b.path));
+#else
+        return u8(a.path) < u8(b.path);
+#endif
+    });
+    for (const Found& f : files) {
+        std::ifstream in(f.path, std::ios::binary);
+        if (!in) continue;
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        const std::string text = ss.str();
+        yyjson_doc* doc = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+        if (doc == nullptr) continue;
+        yyjson_val* r = yyjson_doc_get_root(doc);
+        if (!yyjson_is_obj(r) || !vstr_is(oget(r, "format"), kSetFormat)) {
+            yyjson_doc_free(doc);
+            continue;
+        }
+        yyjson_mut_val* e = yyjson_mut_arr_add_obj(d, arr);
+        jset_str(d, e, "file", u8(f.path.filename()));
+        jset_str(d, e, "name", u8(f.path.stem()));
+        yyjson_val* comment = oget(r, "comment");
+        jset_val(d, e, "comment", comment ? jcopy_imm(d, comment) : yyjson_mut_str(d, ""));
+        jset_val(d, e, "saved_at", jcopy_imm(d, oget(r, "saved_at")));
+        std::vector<std::string> steps;
+        yyjson_val* st = oget(r, "steps");
+        for (int s = 0; s < IMP_STEPS; ++s)
+            if (vtruth(oget(st, kImpSteps[s]))) steps.push_back(kImpSteps[s]);
+        jset_val(d, e, "steps", jstrs(d, steps));
+        yyjson_mut_obj_add_uint(d, e, "bytes", f.bytes);
+        yyjson_mut_obj_add_real(d, e, "mtime", f.mtime);
+        yyjson_doc_free(doc);
+    }
+}
+
+bool impedance_upload_check(const std::string& stem, const std::string& text, std::string* why) {
+    std::string path;
+    if (stem.empty() || stem.back() == '\n' || !set_path(stem, &path)) {
+        *why = "a set's name is letters, digits, spaces, dots, dashes and underscores, up to 60 characters, not "
+               "beginning or ending with a space or a dot";
+        return false;
+    }
+    yyjson_doc* doc = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    yyjson_val* r = doc ? yyjson_doc_get_root(doc) : nullptr;
+    const bool is_set = r && yyjson_is_obj(r) && vstr_is(oget(r, "format"), kSetFormat);
+    const bool readable = is_set && py_int(vnum(oget(r, "version"), 0.0)) <= kSetVersion;
+    if (doc) yyjson_doc_free(doc);
+    if (!readable) {
+        *why = is_set ? "it is a fixture calibration set of a later version of the program"
+                      : "it is not a fixture calibration set of this program";
+        return false;
+    }
+    return true;
+}
+
+void impedance_sets_changed() {
+    g_sets_listed = false;  // the state lists the sets again (impedance_state)
+    G->state_dirty = true;
+}
+
 // ---- the result as files ----------------------------------------------------------------------------------------------
 
 static std::string local_time(double t, const char* fmt) {

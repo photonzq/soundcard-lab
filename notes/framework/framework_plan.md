@@ -19415,3 +19415,367 @@ The rows that are not ratios of levels, the frequencies, ENOB in bits and the J-
 **Where (Figure 245).** The frames from the engine and the gateway stay in dB, except the cross row of form 3; the
 page converts as it draws, and `spectrum_view` gets a field `level_axis` (and the spectrogram's own), which presets
 and the REST routes carry.
+
+## 97. The calibration files on the Files page
+
+The user asked that the saved calibration files also be shown on the Files page, for download. This section says
+where they are and what the Files page shows now (Section 97.1), and gives the choices with their cases: which files
+(Section 97.2), which actions each row has (Section 97.3), and what a row shows and where the list comes from
+(Section 97.4). The decisions follow in Section 97.5.
+
+### 97.1 The Files page leaves out the program's own folders, the calibration folders among them
+
+The Files page's Data folder panel has four tables: Recordings, Saved snapshots, Presets and Your files. Presets
+(`GET /api/presets`, Section 86.13) lists the data folder's `presets/` with each preset's name, its note and the time
+it was saved, its size, a JSON download and Delete. Your files (`GET /api/data/files`, Section 86.18) lists the files
+of the data folder's subfolders that are not the program's own; `rec_data_reserved` in `record_files.cpp` names those
+as `snapshots`, `presets`, `calibration`, `impedance_sets`, `lockin_history` and `meters_log`, so that no calibration
+file appears there, and the page's Upload and Delete cannot reach them.
+
+The program keeps two kinds of calibration file (`calibration_file_format.md`, Table 1):
+
+- **The Calibration page's files**, `calibration/NAME.json` (format `scm-calibration-1`), with `calibration/current.txt`
+  naming the file in force. Each downloads from `GET /calibration/file/NAME.json` as it is on disk; the state's
+  `calibration.files` lists their names (`list_cal_files`), and the Calibration page's file panel offers New, Save,
+  Load and Delete. A file made elsewhere has no upload: it is copied into the folder by hand.
+- **The Impedance page's fixture calibration sets**, `impedance_sets/NAME.json` (format
+  `soundcard-impedance-calibration`), each with its comment and the time it was saved. Each downloads from
+  `GET /impedance/sets/NAME.json`; the Impedance page lists them in its sets panel and imports a downloaded set.
+
+Only the page that owns each kind lists it now.
+
+### 97.2 Which files the Files page lists
+
+- **A. The Calibration page's files only.** One table, "Calibrations". The fixture sets stay on the Impedance page
+  alone.
+- **B. Both kinds, each in a table of its own**, "Calibrations" and "Impedance fixture sets", under Presets and above
+  Your files. Both are calibration data that the user may want to back up or move to another computer, and neither
+  shows anywhere on the Files page now. The Impedance page keeps its own list and Import.
+
+Recommended: B, since both kinds are hidden from the Files page in the same way and both download already.
+
+### 97.3 Which actions each row has
+
+- **Download only**, as the request names it: a JSON link per row to the route that serves the file already. Nothing
+  on the page changes a file, so the owning page's rules (the file in force, its unsaved changes) are not touched.
+- **Download and Delete**, as the Presets table has them. Delete sends the owning page's own request (the calibration
+  `file` operation `delete`, or the impedance set's delete), so that its rules hold: the Calibration page's Delete
+  marks the calibration in force as not saved when its file is the one deleted. The Files page would ask first, as
+  its other Deletes do.
+- **Download, Delete and Upload.** The Files page's Upload, which already sends a preset to `presets/` whatever the
+  Folder field says, would also send a calibration file to `calibration/` and a fixture set to `impedance_sets/`
+  when the JSON's `format` names one, refusing any other JSON as now. A calibration file made on another computer
+  then needs no copying by hand; it is listed on the Calibration page and loaded there with Load. A name that exists
+  is answered 409 and replaced only after the page's question, as for any upload. For the fixture sets the
+  Impedance page's Import does this already.
+
+![Figure 247](figures/framework_calfiles_upload.png)
+
+*Figure 247. The upload of a `.json` file as built: the gateway reads it whole and places it by its format, a preset
+by its format alone, a calibration file or a fixture set only when the part that owns it reads it as its page's Load
+would, and refuses any other JSON without writing anything. From `scripts_archive/fig_cal_files.py`.*
+
+Recommended: Download only, as asked; Upload is the natural partner of a download for moving a calibration between
+computers, and is offered rather than built unasked.
+
+### 97.4 What a row shows, and where the list comes from
+
+- **A. The names only, from the state the page already receives.** Every state message carries every field
+  (`interfaces.md`, Section 8.11), so the Files page can read `calibration.files` and the impedance state's sets and
+  build the tables with a link each. No gateway change; but a calibration file's row has only its name (the state
+  gives no note, time or size), while a set's row has its comment, when it was saved and its steps, as the
+  Impedance page shows them, without the file's size.
+- **B. A listing route**, `GET /api/calibrations`, giving for each file its name, its note (a calibration file's
+  `note`, a set's `comment`), when it was made or saved (`created`, `saved_at`), the file's size and modification
+  time, and, for a calibration file, whether it is the one in force (`current.txt`). The tables then read as Presets
+  does: Name, Note (with "in force" and the time), Size and the links. The gateway reads each file's top-level fields
+  when the list changes, keyed on the files' names, sizes and times as `list_cal_files` caches its list, and the page
+  fetches it with the other lists on Refresh and when the page opens.
+
+![Figure 248](figures/framework_calfiles_state.png)
+
+*Figure 248. Design A of Section 97.4: the tables built from the state the page receives, without a gateway change; a
+calibration file's row then has its name alone. From `scripts_archive/fig_cal_files.py`.*
+
+![Figure 249](figures/framework_calfiles_route.png)
+
+*Figure 249. Design B, the one chosen: a listing route gives each file's note, time, size and the calibration in force;
+the downloads and Delete go through each page's own route and request, so that its rules hold. From
+`scripts_archive/fig_cal_files.py`.*
+
+Recommended: B, which makes the tables as informative as Presets at the cost of one route.
+
+### 97.5 Decisions
+
+The user decided:
+
+- **The files: both kinds, each in a table of its own** (Section 97.2, B): Calibrations and Impedance fixture sets,
+  under Presets and above Your files.
+- **The actions: Download, Delete and Upload** (Section 97.3): the Files page's Upload places a calibration file and a
+  fixture set into their folders as it places a preset (Figure 247).
+- **The rows: a listing route** (Section 97.4, B; Figure 249), with each file's note, time, size and the calibration
+  in force.
+
+### 97.6 The two tables, the route and the upload as built
+
+**The gateway.** `GET /api/calibrations` (`files.cpp`, `calibrations_route`) answers `{calibrations: [...],
+fixture_sets: [...]}` under the gateway's lock, since both folders follow the data folder's setting. The Calibration
+part gives its list (`cal_files_listing` in `calibration.cpp`): each `.json` file of its folder whose `format` is
+`scm-calibration-1`, by name without regard to case, as `list_cal_files` lists them, with `file`, `name`, `note`,
+`created`, `instruments`, `bytes`, `mtime` (seconds since 1970) and `in_force` for the file `current.txt` names,
+trimmed as `load_current_file` trims it; the files are read again only when the folder's names, sizes or times change.
+The Impedance part gives its sets (`impedance_sets_listing` in `impedance.cpp`) in the order its page lists them, with
+`file`, `name`, `comment`, `saved_at`, `steps`, `bytes` and `mtime`.
+
+The upload (`data_upload_route`) reads a `.json` body whole, at most 16 MB (a preset's limit was 4 MB; a calibration
+file with curves and equalisers runs to some hundreds of kilobytes), and places it by its `format` whatever the Folder
+field says. A preset goes to `presets/` as before. A calibration file goes to `calibration/` when `cal_upload_check`
+passes: the file's name without `.json` is one the Calibration page takes (letters, digits, spaces, dots, dashes and
+underscores, up to 60 characters, not beginning or ending with a space or a dot), and `parse_cal_file_json` reads its
+text as Load does. A set goes to `impedance_sets/` when `impedance_upload_check` passes: the name as the Impedance
+page's `set_path` takes it, the set's format, and a `version` of at most 1, as Load and Import check them. Any other
+JSON is refused with "Not uploaded: NAME is not a preset, a calibration file or a fixture calibration set (its format
+is none of soundcard-preset, scm-calibration-1 and soundcard-impedance-calibration); the data folder takes WAV, RF64,
+CSV and text files besides.", and a file its page could not read with "Not uploaded: NAME is a calibration file, but
+REASON." or "... is a fixture calibration set, but REASON.". A name that exists answers 409 and is replaced only with
+`replace=1`, after the page's question; the file is written as `NAME.part` and renamed once whole. After a set's
+upload the Impedance part lists its sets again at the next state (`impedance_sets_changed`); the Calibration page's
+list follows its folder at every state already.
+
+**The page** (`frontend/web/files.html`, `files.js`, `files.css`). The tables Calibrations (Calibration, Note, Size)
+and Impedance fixture sets (Set, Note, Size) take the other tables' columns and layout, the six tables sharing each
+rule of `files.css`. A calibration's Note reads "in force, NOTE, saved TIME" and a set's "COMMENT, steps thru open
+short load, saved TIME", the parts present only when there is something to say, the times in the browser's local
+form as under Your files. Each row has JSON, a download from `GET /calibration/file/NAME.json` or
+`GET /impedance/sets/NAME.json`, and Delete. Delete asks "Delete the calibration NAME from the disk? This cannot be
+undone." and, for the calibration in force, adds "It is the calibration in force: it stays in force, marked not saved,
+until another is loaded."; then it sends the Calibration page's `file` operation `delete` or the Impedance page's
+`set_delete`. A refusal of this page's own request shows on the folder's line in the error colour: the calibration's
+as "Calibration not deleted: REASON", the set's in the Impedance page's words, "The set was not deleted: REASON";
+another page's refusal and a Delete done do not show. The lists come with the page's others on opening, on Refresh,
+every 3 s and after an action. The information of the two tables and of Your files says what each holds, where the
+Upload puts a `.json` file and which page loads it. Figure 250 shows the panel.
+
+![Figure 250](figures/framework_calfiles_page.png)
+
+*Figure 250. The Files page's Data folder panel with the two tables between Presets and Your files: two calibration
+files, the first in force and the second with a note long enough to take two lines, and one fixture set. Stand-in
+lists rendered by headless Edge from the page's markup, style sheets and script. From
+`scripts_archive/cal_files/cal_files_shots.py`.*
+
+**The checks.** `gateway/checks/files_check.cpp` runs 491 checks, 22 of them new: a calibration file and a fixture set
+uploaded under the Folder `sounds` landing in `calibration/` and `impedance_sets/`, the calibration file written as
+sent, the same name answered 409 and replaced with `replace=1`; a calibration file whose `outputs` is not a list, a
+calibration under a name of 61 characters, a set of version 2 and a JSON file of another format each refused with its
+message and nothing left behind; `GET /api/calibrations` listing the calibration files by name (the check's own
+`bench` and the uploaded `bench A`, a file of another format left out) with `bench A`'s note, creation time,
+instruments, size, modification time and `in_force` as `current.txt` names it, and no longer in force once
+`current.txt` names another, and the set with its comment, `saved_at`, steps and size; and the calibration downloaded
+through its page's route. `frontend/checks/files_page_check.js` runs 80 checks, 17 of them new: the lists fetched, the
+rows, their notes, sizes and links, Delete's questions and the requests sent, the refusals of this page shown and
+another page's not, and the empty tables; its check of `files.css` now names the six tables. The other 34 gateway
+check programs and the other 26 page checks pass. `scripts_archive/cal_files/cal_files_shots.py` rendered the page in
+headless Edge: every table of the data folder fits its panel at 1600 px (1244 px in 1244 px) and at 1280 px (924 px in
+924 px), each row one line of 26 px but the long note's, 32 px.
+
+The Size column gives megabytes to one decimal in all six tables (`size` in `files.js`), so that a calibration file of
+48 kB reads "0.0 MB", as a preset of a few kilobytes does already; a finer unit for small files would change all six
+tables and is left as it is.
+
+Not done: a build and the checks on Linux, and an upload and a Delete through a browser against a running gateway.
+
+## 98. A long FFT's first measurement holds the engine's loop
+
+A run of the program with the gateway attached showed the wait that Section 73.2 foresaw and 73.7 left to be watched:
+the first spectrum of 524288 points on that computer held the engine for 12.66 s, in which the gateway reported that
+the engine was not answering. The wait is not intrinsic to a long FFT or to FFTW: the measurement takes that long, but
+the engine waits for it only because it measures in the thread that also answers commands, processes the input and
+beats the heartbeat. This section gives what happens, what stops, what measuring buys, and the ways out; the choice
+is the user's (98.6).
+
+### 98.1 What the log shows, and where the wait comes from
+
+The engine's and the gateway's console lines, as the user saw them:
+
+```
+[22:50:30] [engine] cmd SPECTRUM_CROSS (target 0): ok - cross-spectrum set
+fft: measuring the fastest transform of 524288 points on this computer (once per length)
+[22:50:34] [gateway] status (warning): the engine is not answering; waiting for it, settings kept
+fft: 524288 points measured in 12.66 s
+[22:50:46] [engine] cmd SPECTRUM_SET (target 0): ok - spectrum set
+[22:50:46] [gateway] the engine answers again after 12.6 s; its settings kept
+```
+
+`SPECTRUM_SET` (code `CMD_SPECTRUM_SET`, `engine/apps/engine_main.cpp`) calls `live_set_spectrum`, whose `welch_init`
+(`engine/src/spectrum.cpp`) asks for a reused plan, `fft_reald_create_reused`. In `engine/src/fft.cpp` (`create`), under
+the lock of FFTW's planner, a length already in the wisdom is planned from it at once; a new one is measured with
+`FFTW_MEASURE`, which runs and times FFTW's candidate algorithms for that length, and the wisdom file is written again.
+The engine has one control loop for its commands, its live processing (`live_poll`) and its state with the heartbeat
+(`host_publish_state`, every 100 ms), so the loop stands still for the measurement. The gateway calls the engine silent
+after three missed heartbeats, 0.3 s (`engine_alive`, `gateway/src/engine_link.cpp`), keeps the link and the settings
+while the same engine process runs, and says so (`gw_core.cpp`).
+
+The measurement comes once per length on a computer: the wisdom file keeps it for every later use and run, from which a
+length is planned in under 0.1 ms (Section 73.2). It comes again with another build of FFTW or a lost wisdom file, and
+each program keeps its own: the gateway measures its spectrogram's and the output spectrum's lengths
+(`fft_plan_d(n, true)`, `gateway/src/processing.cpp`) in its own loop in the same way. On the Linux test computer the
+first measurement of a length took 0.10 s at 1024 points, 0.25 s at 8192, 1.13 s at 65536 and 11.61 s at 524288
+(Table 149); the log's computer took 12.66 s at 524288. A build with oneMKL (Section 94) or with pocketfft measures
+nothing and never waits.
+
+![Figure 251](figures/framework_fftm_now.png)
+
+*Figure 251. As built: a new length's measured plan is made in the engine's control loop, which waits for FFTW's
+measurement and so answers no command, beats no heartbeat and publishes no result; a wait longer than the input ring
+leaves a gap in the live views. From `scripts_archive/fig_fft_measure_stall.py`.*
+
+### 98.2 What stops while the loop waits
+
+No command is answered: the gateway's commands wait in the command ring, and a page sees no reply. No result is
+published: the scope, the spectrum, the meters and the lock-in's snapshots stand still. The render thread plays on, as
+does the recorder, which reads the rings itself. The live processing reads the input ring from where it stopped; the
+input ring holds $C$ frames, the power of two at or above the frames of $T_\mathrm{ring}$ (10 s by default,
+`--ring-seconds`), and what the processing has not read by the time it is overwritten is lost to it:
+
+$$
+t_\mathrm{lost} = \max\left(0,\ t_\mathrm{m} - \frac{C}{f_s}\right), \tag{368}
+$$
+
+where $t_\mathrm{m}$ is the measurement's time and $f_s$ the input's rate. At 48 kHz, $C = 2^{19} = 524\,288$ frames,
+$C/f_s = 10.92$ s, and the log's measurement gives $t_\mathrm{lost} = 12.66 - 10.92 = 1.74$ s; at 96 and 192 kHz
+$C/f_s$ is 10.92 s too, at 44.1, 88.2 and 176.4 kHz 11.89 s. The engine's reader counts the overwritten frames as missed
+and marks its next piece a break (`reader_poll`, `engine/src/stream_reader.h`), so that the spectrum's and the meters'
+averages start again and the lock-in starts again with a new session in its stream.
+
+### 98.3 What the measured plans buy
+
+Measuring is slow by its nature: with FFTW's SSE2 and AVX2 code it took 11.2 s at 524288 points against 8.0 ms for an
+estimate (Section 73.1). What it buys is the speed of each transform. One spectrum segment of two channels took 1.17 to
+1.36 times as long with an estimated plan as with a measured one in Table 149: 6.9 against 5.9 $\mu$s at 1024 points,
+80.8 against 67.1 $\mu$s at 8192, 712.4 against 609.1 $\mu$s at 65536 and 9700.2 against 7133.9 $\mu$s at 524288. As a
+share of a core by Eq. (268), $\eta = t_\mathrm{seg} f_s / h$, with $h$ the frames between segments:
+
+- 524288 points at 96.875 % overlap and 192 kHz ($h = 16\,384$), the most demanding spectrum:
+  $9.7002\ \mathrm{ms} \times 192\,000\ \mathrm{s^{-1}} / 16\,384 = 11.37$ % estimated against
+  $7.1339\ \mathrm{ms} \times 192\,000\ \mathrm{s^{-1}} / 16\,384 = 8.36$ % measured, 3.01 points more;
+- 524288 points at 50 % overlap and 48 kHz ($h = 262\,144$): 0.178 % against 0.131 %;
+- 65536 points at 75 % overlap and 192 kHz ($h = 16\,384$): 0.835 % against 0.714 %;
+- 8192 points at 50 % overlap and 48 kHz ($h = 4096$), the main page's default: 0.095 % against 0.079 %.
+
+### 98.4 The ways out
+
+**Estimated plans above a set length (Figure 252).** `create` measures only a length up to a longest measured length
+and plans every longer one by FFTW's estimate, at once. Nothing waits at a long length; its transforms take what 98.3
+gives, at most 3.01 points more of a core in the most demanding spectrum. The longest measured length is a parameter
+(98.5). The change is a test in one function of `fft.cpp`, shared by the engine and the gateway. Starting both
+programs with `--fftw-wisdom off`, which exists, does this for every length today: every plan estimated, nothing
+measured, no wisdom file.
+
+![Figure 252](figures/framework_fftm_estimate.png)
+
+*Figure 252. Estimated plans above a set length: a long length is planned at once from FFTW's model and runs a little
+slower; only a short length is measured, with a short wait. From `scripts_archive/fig_fft_measure_stall.py`.*
+
+**FFTW's planning time limit (Figure 253).** `fftw_set_timelimit` stops a measurement after the time given. Section 73.1
+tried it: whenever the limit cut the measurement short, FFTW returned exactly the estimated plan, the two plans' outputs
+identical, so the limit gives the first way's plan after waiting for the limit.
+
+![Figure 253](figures/framework_fftm_timelimit.png)
+
+*Figure 253. FFTW's planning time limit: the loop still waits, as long as the limit, and a measurement cut short gives
+the estimated plan (Section 73.1). From `scripts_archive/fig_fft_measure_stall.py`.*
+
+**A measuring thread (Figure 254).** The control loop makes an estimated plan at once and the spectrum runs; a thread of
+the engine measures the length and hands the plan over, and the loop swaps it in between two polls, where nothing uses
+it. The loop no longer waits for the measurement, but FFTW's planner is one, behind one lock (`g_planner`; FFTW's
+planner is not thread-safe): while the thread measures, every other plan waits for it, an FRA run's (`fra_start`), a
+generator source's tables (`generator.cpp`), a filter's design (`gen_filter.cpp`), another spectrum length, so that the
+command that makes it holds the loop for what remains of the measurement. The wait comes less often and at other
+commands.
+
+![Figure 254](figures/framework_fftm_thread.png)
+
+*Figure 254. A measuring thread: the spectrum runs on an estimated plan at once and the measured plan is swapped in
+later, but every other plan waits for FFTW's one planner while the thread measures. From
+`scripts_archive/fig_fft_measure_stall.py`.*
+
+**A measuring helper process (Figure 255).** The control loop makes an estimated plan at once and starts the engine
+again as a helper with a measuring option (for example `--fftw-measure N` with the wisdom file's name), which measures
+the length with the same FFTW, writes the wisdom file and ends. The loop checks at each pass whether the helper ended;
+then it imports the wisdom, plans the length from it (under 0.1 ms) and swaps the plan in between two polls. Nothing
+waits, since the helper has a planner of its own. What it takes: starting, watching and ending a process on both
+systems (a helper still measuring when the engine stops, a helper that fails); the wisdom file written by two processes,
+so that each must read the file before writing it, or one would drop the other's lengths; a core busy for the
+measurement, as now. The gateway would start itself in the same way for its spectrogram.
+
+![Figure 255](figures/framework_fftm_process.png)
+
+*Figure 255. A measuring helper process: the spectrum runs on an estimated plan at once, the engine started again as a
+helper measures the length into the wisdom file, and the loop imports it and swaps the plan in. From
+`scripts_archive/fig_fft_measure_stall.py`.*
+
+**Every length measured ahead (Figure 256).** A start option or a button measures every spectrum length, the powers of
+two from 16 to 524288, into the wisdom at a moment the user chooses, after which no length waits. The whole takes at
+least the 13.1 s of the four lengths of Table 149 together; the other lengths were not timed. A length used before that
+step still waits as now, so this goes with another way, not instead of one.
+
+![Figure 256](figures/framework_fftm_ahead.png)
+
+*Figure 256. Every length measured ahead: the wait moves to a step the user starts; a length used before it still
+waits. From `scripts_archive/fig_fft_measure_stall.py`.*
+
+**A heartbeat from a thread of its own (Figure 257).** The gateway would see the engine alive and not report it, while
+the loop still answers nothing, publishes nothing and loses input past the ring: it hides the wait instead of removing
+it.
+
+![Figure 257](figures/framework_fftm_beat.png)
+
+*Figure 257. A heartbeat from a thread of its own: the gateway sees a beat while the control loop answers no command
+and loses input. From `scripts_archive/fig_fft_measure_stall.py`.*
+
+### 98.5 The longest measured length, if longer lengths are estimated
+
+| Longest measured length | Longest wait at a first use (Linux, Table 149) | The gateway reports the engine silent (over 0.3 s) | Lengths estimated | A core's share at the most demanding spectrum (98.3) |
+|---|---|---|---|---|
+| 524288, every length (as built) | 11.61 s at 524288 (12.66 s in the log) | yes | none | 8.36 % |
+| 65536 | 1.13 s at 65536 | yes, for about a second | 131072 to 524288 | 11.37 % |
+| 8192 | 0.25 s at 8192 | no | 16384 to 524288 | 11.37 % |
+| none (`--fftw-wisdom off`) | none; an estimate takes 0.6 to 8.0 ms (73.1) | no | every length | 11.37 % |
+
+*Table 220. The cases of the longest measured length: the wait it leaves at the first use of a length on a computer
+and what the longer, estimated lengths cost; the default spectrum (8192 points) costs 0.079 % of a core measured and
+0.095 % estimated. Lengths between those of Table 149 were not timed.*
+
+### 98.6 Decisions
+
+The user chose the measuring thread (Figure 254), and a length up to 4096 points measured at once in the loop, as
+built: every longer length starts at once on an estimated plan, which the thread's measured plan replaces when it is
+done. A first measurement of 4096 points takes between the 0.10 s of 1024 and the 0.25 s of 8192 on the Linux test
+computer (Table 149), under the gateway's 0.3 s, so that no length the loop measures itself makes the gateway report
+the engine silent.
+
+### 98.7 What the thread leaves waiting
+
+FFTW has one planner, behind one lock, for every plan of a program, so three things follow for the thread.
+
+- The estimated plans of the length handed to the thread are made before the thread takes the planner, under the same
+  lock as the request: the forward plan, the forward plan for unaligned arrays and the inverse, which `welch_init`
+  uses at once for its window's correlation (`spectrum.cpp`). Made later, on first use, they would wait for the whole
+  measurement.
+- A plan destroyed while the thread measures (a spectrum switched off or changed) is kept until the planner is free,
+  so that destroying never waits.
+- Any plan made while the thread measures waits for the rest of the measurement: an FRA run's, a generator source's
+  tables, a filter's design, and a second plan of the length being measured. The log is that case: `SPECTRUM_CROSS`
+  made the cross-spectrum's plan of 524288 points first, which would hand the length to the thread, and the
+  `SPECTRUM_SET` that followed makes the spectrum's plan of the same length, which would wait for the rest of the
+  measurement, about 12 s: the log's wait, moved to the next command.
+
+A plan asked for while the planner is busy could be made with pocketfft instead, which needs no planner and agrees
+with FFTW to within a few units in the last place (`fft.h`, `fft_checks`). A reused plan would then take FFTW's
+measured plan once the thread has measured its length; a plan for a transform run a few times would stay with
+pocketfft, which took 2.2 to 4.5 times FFTW's time in the performance review ("pocketfft takes about three times as
+long as the libraries that use SIMD within one transform"), 12.0 against 4.8 ms at 1 048 576 points. Nothing would
+then wait for the thread. What it costs: the double-precision pocketfft path, which builds without FFTW already have,
+compiled into FFTW's builds as well; the results of a plan made during a measurement differ from FFTW's in the last
+bits; and a reused plan may change twice, from pocketfft to FFTW's measured plan. Whether to do so is the user's
+decision.

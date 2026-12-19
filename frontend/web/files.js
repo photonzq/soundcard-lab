@@ -45,6 +45,9 @@ const TRACE_PAGES = [
 // fmsg: the state message that brought fstate, for the replies' tags (replies.js)
 let ws = null, fstate = null, fmsg = null, optsSynced = false, listing = null;
 let pmsg = null;  // the state message that brought the presets' reply (a Delete of the Presets table refused)
+// the state message that brought the Calibration and Impedance pages' replies (a Delete of the Calibrations or the
+// Impedance fixture sets table refused; framework_plan.md, Section 97)
+let cimsg = null;
 
 // The lost connection in the words of every page (header.js): a change the page could not send, and the age of data
 // that stopped coming (interfaces.md, Section 8.3).
@@ -272,8 +275,17 @@ function folderReply() {
     const p = pmsg && pmsg.presets;
     const pt = p && p.level === "error" && /^Not deleted/.test(p.message || "") &&
         ScmReplies.mine(pmsg, "presets.message") ? p.message : "";
+    // a calibration's or a fixture set's Delete refused, as the owning page answers it (calibration.cpp: "refused:
+    // ...", shown as "Calibration not deleted: ..."; impedance.cpp: "The set was not deleted: ...")
+    const cf = cimsg?.calibration?.messages?.file;
+    const ct = cf && cf.level === "error" && ScmReplies.mine(cimsg, "calibration.messages.file.text") ?
+        "Calibration not deleted: " + String(cf.text || "").replace(/^refused: /, "") : "";
+    const im = cimsg?.impedance;
+    const it = im && im.levels?.sets === "error" && /^The set was not deleted/.test(im.messages?.sets || "") &&
+        ScmReplies.mine(cimsg, "impedance.messages.sets") ? im.messages.sets : "";
     if (t && f.folder_level === "error" && t !== folderDismissed) return t;
-    return pt && pt !== folderDismissed ? pt : "";
+    for (const x of [pt, ct, it]) if (x && x !== folderDismissed) return x;
+    return "";
 }
 
 function showFolderLine() {
@@ -339,6 +351,45 @@ function showPresetFiles() {
     });
     rebuild($("pre-files"), rows.length ? "<colgroup><col><col class=\"f-what\"><col class=\"f-size\"><col class=\"f-act\"></colgroup><tr><th>Preset</th><th>Note</th><th class=\"num\">Size</th><th></th></tr>" +
         rows.join("") : "<tr><td class=\"small\">No presets in this folder.</td></tr>");
+}
+
+// The Calibration page's files and the Impedance page's fixture calibration sets (framework_plan.md, Section 97;
+// GET /api/calibrations), by name, each with its note, its size, a JSON download from its page's own route and
+// Delete, which sends that page's own request.
+let calList = null, setList = null;
+const fileWhen = t => Number.isFinite(t) && t > 0 ? new Date(t * 1000).toLocaleString() : "";
+function showCalFiles() {
+    if (calList) {
+        const rows = calList.map(c => {
+            const what = [c.in_force ? "in force" : "", c.note, fileWhen(c.mtime) && "saved " + fileWhen(c.mtime)]
+                .filter(Boolean).join(", ");
+            return `<tr><td title="${esc(c.file)}">${esc(c.name)}</td><td class="small">${esc(what)}</td>` +
+                   `<td class="num">${size(c.bytes || 0)}</td>` +
+                   `<td class="act">${link("/calibration/file/" + encodeURIComponent(c.name) + ".json", "JSON",
+                                           "Download " + c.file)} ` +
+                   `<button data-act="delete_cal" data-name="${esc(c.name)}"` +
+                   `${c.in_force ? " data-force=\"1\"" : ""}>Delete</button></td></tr>`;
+        });
+        rebuild($("cal-files"), rows.length ? "<colgroup><col><col class=\"f-what\"><col class=\"f-size\"><col " +
+            "class=\"f-act\"></colgroup><tr><th>Calibration</th><th>Note</th><th class=\"num\">Size</th>" +
+            "<th></th></tr>" +
+            rows.join("") : "<tr><td class=\"small\">No calibrations in this folder.</td></tr>");
+    }
+    if (setList) {
+        const rows = setList.map(s => {
+            const steps = (s.steps || []).join(" ");
+            const what = [s.comment, steps && "steps " + steps, fileWhen(s.saved_at) && "saved " + fileWhen(s.saved_at)]
+                .filter(Boolean).join(", ");
+            return `<tr><td title="${esc(s.file)}">${esc(s.name)}</td><td class="small">${esc(what)}</td>` +
+                   `<td class="num">${size(s.bytes || 0)}</td>` +
+                   `<td class="act">${link("/impedance/sets/" + encodeURIComponent(s.name) + ".json", "JSON",
+                                           "Download " + s.file)} ` +
+                   `<button data-act="delete_set" data-name="${esc(s.name)}">Delete</button></td></tr>`;
+        });
+        rebuild($("set-files"), rows.length ? "<colgroup><col><col class=\"f-what\"><col class=\"f-size\"><col " +
+            "class=\"f-act\"></colgroup><tr><th>Set</th><th>Note</th><th class=\"num\">Size</th><th></th></tr>" +
+            rows.join("") : "<tr><td class=\"small\">No fixture calibration sets in this folder.</td></tr>");
+    }
 }
 
 // Your files: the files of the data folder's subfolders that are not the program's own (framework_plan.md, Section
@@ -409,9 +460,16 @@ async function upload() {
 // Section 8.3: no page shows old data as if it were live).
 async function refresh() {
     try {
-        const [r, rp, rd] = await Promise.all([fetch("/api/files", {cache: "no-store"}),
-                                               fetch("/api/presets", {cache: "no-store"}),
-                                               fetch("/api/data/files", {cache: "no-store"})]);
+        const [r, rp, rd, rc] = await Promise.all([fetch("/api/files", {cache: "no-store"}),
+                                                   fetch("/api/presets", {cache: "no-store"}),
+                                                   fetch("/api/data/files", {cache: "no-store"}),
+                                                   fetch("/api/calibrations", {cache: "no-store"})]);
+        if (rc.ok) {
+            const c = await rc.json();
+            calList = c.calibrations || [];
+            setList = c.fixture_sets || [];
+            showCalFiles();
+        }
         if (rp.ok) presetList = (await rp.json()).items || [];
         if (rd.ok) {
             dataList = (await rd.json()).items || [];
@@ -462,6 +520,22 @@ function onFolderClick(ev) {
         if (send({type: "preset", action: "delete", file: b.dataset.name}, "folder")) setTimeout(refresh, 300);
         return;
     }
+    if (b.dataset.act === "delete_cal") {
+        const force = b.dataset.force === "1" ?
+            " It is the calibration in force: it stays in force, marked not saved, until another is loaded." : "";
+        if (!confirm(`Delete the calibration ${b.dataset.name} from the disk? This cannot be undone.${force}`)) return;
+        folderDismissed = null;
+        if (send({type: "calibration", action: "file", op: "delete", name: b.dataset.name}, "folder"))
+            setTimeout(refresh, 300);
+        return;
+    }
+    if (b.dataset.act === "delete_set") {
+        if (!confirm(`Delete the fixture calibration set ${b.dataset.name} from the disk? This cannot be undone.`))
+            return;
+        folderDismissed = null;
+        if (send({type: "impedance", action: "set_delete", name: b.dataset.name}, "folder")) setTimeout(refresh, 300);
+        return;
+    }
     if (b.dataset.act === "delete_file") {
         if (!confirm(`Delete ${b.dataset.name} from the disk? This cannot be undone.`)) return;
         folderDismissed = null;
@@ -506,6 +580,10 @@ function connect() {
             pmsg = m;
             showFolderLine();
         }
+        if (m.calibration || m.impedance) {  // so does a calibration's or a fixture set's
+            cimsg = m;
+            showFolderLine();
+        }
         if (m.files) showFiles(m.files, m);
     };
     ws.onclose = () => {
@@ -526,6 +604,8 @@ $("snap-list").addEventListener("click", onSnapClick);
 $("rec-files").addEventListener("click", onFolderClick);
 $("snap-files").addEventListener("click", onFolderClick);
 $("pre-files").addEventListener("click", onFolderClick);
+$("cal-files").addEventListener("click", onFolderClick);
+$("set-files").addEventListener("click", onFolderClick);
 $("data-files").addEventListener("click", onFolderClick);
 $("up-go").addEventListener("click", upload);
 $("refresh").addEventListener("click", refresh);

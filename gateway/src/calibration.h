@@ -56,6 +56,14 @@ void cal_channels(const char* kind, std::vector<int>* out);
 double cal_f_cal_hz();
 bool cal_csv_part(const std::string& part, std::string* out);
 
+// For the Files page (framework_plan.md, Section 97). The data folder's calibration files appended to arr, sorted by
+// name without regard to case, each {file, name, note, created, instruments, bytes, mtime, in_force}: only files
+// whose format is scm-calibration-1, as the Calibration page lists them; mtime in seconds since 1970; in_force for
+// the file current.txt names. And whether an uploaded file may become calibration/STEM.json: STEM a name the
+// Calibration page takes, the text read as Load reads it (why says what is wrong).
+void cal_files_listing(yyjson_mut_doc* d, yyjson_mut_val* arr);
+bool cal_upload_check(const std::string& stem, const std::string& text, std::string* why);
+
 // ---- for the checks -------------------------------------------------------------------------------------------------
 
 struct CalSlotInfo {

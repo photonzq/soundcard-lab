@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -2335,6 +2336,118 @@ static bool cal_csv_part_body(const std::string& part, std::string* out) {
 }
 
 // ---- checks hooks ---------------------------------------------------------------------------------------------------
+
+// ---- the Files page's table (framework_plan.md, Section 97) --------------------------------------------------------
+
+void cal_files_listing(yyjson_mut_doc* d, yyjson_mut_val* arr) {
+    struct Entry {
+        std::string stem, note, created, instruments;
+        uint64_t bytes = 0;
+        double mtime = 0.0;
+    };
+    // read again only when the folder's names, sizes or times change, as list_cal_files caches its names
+    static std::mutex cache_mu;
+    static std::string cache_key;
+    static std::vector<Entry> cache;
+    const fs::path dir = cal_folder();
+    std::vector<std::pair<fs::path, Entry>> found;
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        std::string ext = it->path().extension().string();
+        for (char& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (ext != ".json" || !it->is_regular_file(e2)) continue;
+        Entry e;
+        e.stem = it->path().stem().string();
+        e.bytes = it->file_size(e2);
+        const auto modified = it->last_write_time(e2);
+        if (e2) continue;
+        e.mtime = std::chrono::duration<double>(
+                      std::chrono::clock_cast<std::chrono::system_clock>(modified).time_since_epoch())
+                      .count();
+        found.push_back({it->path(), e});
+    }
+    std::sort(found.begin(), found.end(), [](const auto& x, const auto& y) {
+        std::string a = x.second.stem, b = y.second.stem;
+        for (char& ch : a) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        for (char& ch : b) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return a < b;
+    });
+    std::string key = dir.string();
+    for (const auto& f : found)
+        key += "\n" + f.second.stem + "|" + std::to_string(f.second.bytes) + "|" + fmt_g(f.second.mtime, 17);
+    std::vector<Entry> list;
+    bool hit = false;
+    {
+        std::lock_guard<std::mutex> lk(cache_mu);
+        if (key == cache_key) {
+            list = cache;
+            hit = true;
+        }
+    }
+    if (!hit) {
+        for (auto& f : found) {
+            std::string txt;
+            if (!read_file_text(f.first, &txt)) continue;
+            yyjson_doc* doc = yyjson_read(txt.data(), txt.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+            if (!doc) continue;
+            yyjson_val* root = yyjson_doc_get_root(doc);
+            yyjson_val* fmt = yyjson_is_obj(root) ? yyjson_obj_get(root, "format") : nullptr;
+            if (fmt && yyjson_is_str(fmt) && std::strcmp(yyjson_get_str(fmt), kCalFormat) == 0) {
+                auto text_of = [root](const char* k) {
+                    yyjson_val* v = yyjson_obj_get(root, k);
+                    return v && yyjson_is_str(v) ? std::string(yyjson_get_str(v)) : std::string();
+                };
+                f.second.note = text_of("note");
+                f.second.created = text_of("created");
+                f.second.instruments = text_of("instruments");
+                list.push_back(f.second);
+            }
+            yyjson_doc_free(doc);
+        }
+        std::lock_guard<std::mutex> lk(cache_mu);
+        cache_key = key;
+        cache = list;
+    }
+    // the file in force, as load_current_file reads current.txt
+    std::string current;
+    if (read_file_text(dir / "current.txt", &current)) {
+        auto blank = [](char ch) {
+            return ch == '\r' || ch == '\n' || ch == ' ' || ch == '\t' || ch == '\f' || ch == '\v';
+        };
+        while (!current.empty() && blank(current.back())) current.pop_back();
+        size_t a = 0;
+        while (a < current.size() && blank(current[a])) ++a;
+        current = current.substr(a);
+    }
+    for (const Entry& e : list) {
+        yyjson_mut_val* o = yyjson_mut_arr_add_obj(d, arr);
+        const std::string file = e.stem + ".json";
+        yyjson_mut_obj_add_strncpy(d, o, "file", file.data(), file.size());
+        yyjson_mut_obj_add_strncpy(d, o, "name", e.stem.data(), e.stem.size());
+        yyjson_mut_obj_add_strncpy(d, o, "note", e.note.data(), e.note.size());
+        yyjson_mut_obj_add_strncpy(d, o, "created", e.created.data(), e.created.size());
+        yyjson_mut_obj_add_strncpy(d, o, "instruments", e.instruments.data(), e.instruments.size());
+        yyjson_mut_obj_add_uint(d, o, "bytes", e.bytes);
+        yyjson_mut_obj_add_real(d, o, "mtime", e.mtime);
+        yyjson_mut_obj_add_bool(d, o, "in_force", !current.empty() && e.stem == current);
+    }
+}
+
+bool cal_upload_check(const std::string& stem, const std::string& text, std::string* why) {
+    if (!valid_cal_name(stem)) {
+        *why = "a calibration's name is letters, digits, spaces, dots, dashes and underscores, up to 60 characters, "
+               "not beginning or ending with a space or a dot";
+        return false;
+    }
+    CalFile c;
+    std::string err;
+    if (!parse_cal_file_json(text, &c, &err)) {
+        *why = "it does not read as a calibration file: " + err;
+        return false;
+    }
+    return true;
+}
 
 void calibration_set_folder_for_check(const std::string& folder) { g_check_folder = folder; }
 void calibration_set_send_hook(void (*hook)(int target, int page, const std::string& text)) { g_send_hook = hook; }
