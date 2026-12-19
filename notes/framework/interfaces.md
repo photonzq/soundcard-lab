@@ -8395,9 +8395,11 @@ outputs from the first output counted. The worker thread wakes at most 50 ms apa
 every record completed since its last pass under the window over $N$ (Eq. 377: the lines $P_k = |Z_k|^2/(\sum w)^2$,
 $k = -(L-1)/2$ to $(L-1)/2$, $L = 25N/32 + 1$) and adds it to the RMS average, unless the average is stopped or complete
 (its count reached), and to the row being gathered; a record whose first output was overwritten before it could read
-it is lost and counted. At the update rate it transforms the record in progress, the $n$ outputs since the last completed
-record ($n \ge 16$, else none), under the window over $n$, the samples padded with zeros to $N$, and publishes a result;
-it also publishes within 50 ms of new records, rows or a change, so that the rows a result holds always reach back to the
+it is lost and counted. At the update rate it publishes a result with the record in progress, the $n$ outputs since the
+last completed record ($n \ge 16$, else none), transformed under the window over $n$, the samples padded with zeros to
+$N$; it transforms that record again only when an output or a reset came since its last transform, and keeps its lines
+meanwhile (plan Section 99.14); it also publishes within 50 ms of new records, rows or a change, so that the rows a
+result holds always reach back to the
 previous result. Where records complete faster than 100 a second, $g = \lceil f_\mathrm{out}/(100 N) \rceil$ consecutive
 records are averaged (power) into one row. The transform of $N$ complex points is two real ones of `engine/src/fft.h`,
 planned from the wisdom (`fft_reald_create_reused`; Section 98 of the plan) at set-up. The levels are in dBFS in the
@@ -8607,14 +8609,16 @@ The controls marked `data-persist` keep their values in the browser (Section 8.3
 
 ### 40.6 Checks
 
-- `engine/diagnostics/zoom_checks` (built with the diagnostics, run by `build.ps1 -RunChecks` and `build.sh`): the stages
-  from the coefficients as the engine holds them against Table 225; the chain flat over the span and at least 160 dB
-  down at every frequency that folds into it, for $m$ = 1 to 20; the chain as it runs against its response; the delay
-  $\tau$ from an impulse; the cost of Eq. (374) and the delay at $m = 10$; and the whole zoom, with its worker, on a tone
-  and an alias, the average's count, Clear, Stop and Continue, records lost when fed faster than a capture, a phase
-  offset set mid-record, a new reference, a missing reference, a demodulator off and a band outside the input's.
-  `zoom_checks --dump DIR` writes the chain at $m = 10$ stage by stage for `engine/diagnostics/zoom_reference_check.py`,
-  which compares each stage with `scipy.signal.upfirdn` on the same samples.
+- `engine/diagnostics/zoom_checks` (built with the diagnostics, run by `build.ps1 -RunChecks` and `build.sh`): the
+  stages from the coefficients as the engine holds them against Table 225; the chain flat over the span and at least 160
+  dB down at every frequency that folds into it, for $m$ = 1 to 20; the chain as it runs against its response; the delay
+  $\tau$ from an impulse; the cost of Eq. (374) and the delay at $m = 10$; and the whole zoom, with its worker, on a
+  tone and an alias, the average's count, Clear, Stop and Continue, records lost when fed faster than a capture, a phase
+  offset set mid-record, a new reference, a missing reference, a demodulator off and a band outside the input's; and a
+  carrier on the centre line, its level in the average and in the record in progress, with the record in progress
+  transformed once per output and not at every update (check 7). `zoom_checks --dump DIR` writes the chain at $m = 10$
+  stage by stage for `engine/diagnostics/zoom_reference_check.py`, which compares each stage with `scipy.signal.upfirdn`
+  on the same samples.
 - `command_checks`: slot 12 laid out after slot 11; `layout_dump` with `frontend/checks/layout_check.py`:
   `ZoomResultInfo` and the zoom's constants in `frontend/scm_client/layout.py`.
 - `gateway/checks/zoom_check`: the message through a stand-in for the engine's commands, the state field, and the slot's

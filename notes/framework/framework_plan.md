@@ -20302,8 +20302,9 @@ analysers made one (Section 99.1), what the program has towards it (99.2), four 
 limits, among them the user's own, the lock-in's IQ demodulation followed by a decimation of the zoom's own (99.3),
 the decimation done correctly and at least cost, as the user asked (99.4), the spans, resolutions and times of that
 design (99.5), and the choices left to the user (99.6). Sections 99.7 to 99.9 record the user's answers and the design
-as decided, 99.10 and 99.11 the questions the build raised and their answers, 99.12 the zoom spectrum as built, and
-99.13 a performance review's remarks set against the build.
+as decided, 99.10 and 99.11 the questions the build raised and their answers, 99.12 the zoom spectrum as built, 99.13 a
+performance review's remarks set against the build, and 99.14 the change to the record in progress that they led to, as
+built.
 
 ### 99.1 A zoom spectrum resolves a narrow band without transforming the whole band
 
@@ -21051,7 +21052,7 @@ window. Results would go out at the update rate as before, with the same traces 
 window shows would change; what would go is the repeated window and transforms at large $m$. A check of the whole zoom
 with a carrier on the centre line would come with it (the next remark). Left as built, the zoom shows the same results
 and repeats that work. The change is to the engine and needs a build and the checks of Section 99.12 in a clone of its
-own, so it is not made here.
+own, so it is not made here. The user chose it afterwards; Section 99.14 has it as built.
 
 **The complex spectrum comes from two real transforms, and nothing removes its centre line.** A record's outputs are
 complex, $z_i = u_i + i\,v_i$. The worker transforms the real parts and the imaginary parts as two real sequences, $A_k$
@@ -21074,6 +21075,31 @@ record is transformed whole, once; the window over a whole record is computed on
 ring and the transforms work in double precision; the stages are symmetric half-bands in polyphase form with their zero
 taps skipped; and every buffer is allocated when the zoom is set. Only the window of the record in progress is computed
 during a run, because its length $n$ grows, and with the change above it would be computed only when $n$ changes.
+
+### 99.14 The record in progress is transformed only when an output or a reset came, as the user chose
+
+The user chose the change that Section 99.13 left open. The worker (`worker_pass` in `zoom.cpp`) now keeps the record in
+progress's line powers and its noise bandwidth while a key of three numbers holds: the reset count (the epoch), the
+record's first output and its number of outputs $n$. It computes the window over $n$ and the two real transforms only
+when the key changes, that is when an output or a reset came since the last transform; while the key holds it reads the
+record's clipping mark again, although only an output can change that mark. A change of the window, the points, the
+stages or the demodulator makes a new zoom (`zoom_same_record`), so the key need not hold them. Results still go out at
+the update rate, so nothing that the window shows changes. A count of these transforms, `progress_transforms` in the
+engine's `Zoom`, lets the checks see them.
+
+**A seventh check in `zoom_checks` shows the transforms skipped and the centre line kept.** It feeds the whole zoom
+(demodulator 1 on a 1000 Hz oscillator, $m = 6$, $N = 128$, HFT144D, 30 updates a second) a carrier of amplitude 0.5 at
+the centre frequency: three records and 64 outputs of a fourth. The carrier's line reads $-6.02060$ dBFS against
+$20\log_{10}0.5 = -6.02060$ dBFS, an error of $7.1\times10^{-8}$ dB, in the average and in the record in progress, and
+the lines 7 to 20 either side of it read at most $-293$ dBFS. With the input then stopped for 0.6 s, the worker
+published 18 results and transformed the record in progress 0 times; its $n$ stayed at 64 and every one of its lines
+stayed equal. One more output (64 frames) made $n = 65$ and one transform. In eight runs the stopped input never brought
+a transform, and the runs that printed the count saw 9 to 19 results in the 0.6 s. The output is in
+`research_records/zoom/zoom_checks_output.txt`.
+
+**The other checks pass as before on this build.** The build (Windows, release, no compiler warning) passes the engine's
+diagnostics, the layout check, every gateway check but `engine_link_check`, which starts an engine of its own, and every
+page check. Like the rest of the zoom, the change has had no live run with an interface and no Linux build.
 
 ## 100. Amplitude modulation can follow any source; phase and frequency modulation need the carrier's own phase
 
