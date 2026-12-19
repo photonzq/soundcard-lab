@@ -3,7 +3,7 @@
 Headings, table rows, images, display mathematics ($$ blocks) and blank lines are kept as they are. Inside a
 paragraph, an inline mathematics span ($...$) or a code span (`...`) is never broken, so a line may only exceed 120
 characters where one such span alone is longer. A numbered list item keeps its number, its continuation lines indented
-by three spaces.
+by the width of the number and its full stop and space (three spaces, four from item 10).
 
 Run:  python reflow_section100.py [file]      (rewrites section100.md, or the file named, in place and lists any line
       still over 120)
@@ -83,7 +83,7 @@ def reflow(text):
             while i < len(lines) and lines[i].startswith("   ") and lines[i].strip():
                 body.append(lines[i].strip())
                 i += 1
-            out.extend(wrap(tokens(" ".join(body)), m.group(1), "   "))
+            out.extend(wrap(tokens(" ".join(body)), m.group(1), " " * len(m.group(1))))
             continue
         body = [ln]
         i += 1
