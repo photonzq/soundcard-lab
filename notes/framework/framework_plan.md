@@ -20302,7 +20302,8 @@ analysers made one (Section 99.1), what the program has towards it (99.2), four 
 limits, among them the user's own, the lock-in's IQ demodulation followed by a decimation of the zoom's own (99.3),
 the decimation done correctly and at least cost, as the user asked (99.4), the spans, resolutions and times of that
 design (99.5), and the choices left to the user (99.6). Sections 99.7 to 99.9 record the user's answers and the design
-as decided, 99.10 and 99.11 the questions the build raised and their answers, and 99.12 the zoom spectrum as built.
+as decided, 99.10 and 99.11 the questions the build raised and their answers, 99.12 the zoom spectrum as built, and
+99.13 a performance review's remarks set against the build.
 
 ### 99.1 A zoom spectrum resolves a narrow band without transforming the whole band
 
@@ -20472,8 +20473,9 @@ says, at a known input index, with a known gain, after a known settling.
 **Half-band stages.** A stage that halves the rate needs to protect only what would fold into the final span. At the
 distance $d$ from the chain's end ($d = 0$ the last), its input rate is $2^{d+1} f_\mathrm{out}$; it keeps
 $|g| \le S/2$ flat and rejects $|g| \ge 2^d f_\mathrm{out} - S/2$. The two edges lie symmetric about a quarter of its
-input rate, so the stage is a half-band filter: its taps at odd distances from the centre are zero and its centre tap
-is 1/2. Far from the end the band to keep is narrow and the stage short; the last stage carries the sharp edge.
+input rate, so the stage is a half-band filter: its taps at even, nonzero distances from the centre are zero and its
+centre tap is 1/2. Far from the end the band to keep is narrow and the stage short; the last stage carries the sharp
+edge.
 
 **Equiripple designs.** Each stage is designed equiripple, the shortest linear-phase filter for a given ripple, by
 Vaidyanathan and Nguyen's construction [A19]: a filter $G$ of even length $2K$ approximates 1 up to twice the pass
@@ -21013,6 +21015,65 @@ It has not been built or checked on the Linux test computer. A preset does not h
 section of the preset file (interfaces.md, Section 36) would be a change of its own. The gateway check
 `engine_link_check`, which starts an engine of its own, was not run; every other engine, gateway and page check passes,
 and the build has no compiler warning.
+
+### 99.13 The performance review's remarks on the zoom: one correction, one repeated transform, two already met
+
+A static review of the program's performance, triaged in `performance_review.md` (claim C26), made four remarks on the
+zoom spectrum. Each is set here against the build of Section 99.12: one corrects a sentence of Section 99.4, one finds
+work that the worker repeats, and the build already meets the other two.
+
+**The half-band's zero taps lie at even distances from the centre, not odd.** Section 99.4 said the opposite, and the
+sentence there is corrected. A stage is $H(z) = \tfrac12\left(z^{-(2K-1)} + G(z^2)\right)$ with $G$ of length $2K$, so
+$G(z^2)$ places the taps of $G$ at the even indices $0, 2, \ldots, 4K-2$, and the centre tap $h_{2K-1} = 1/2$ sits at an
+odd index. The taps besides the centre therefore lie at odd distances from it, and the taps at even, nonzero distances
+are zero: the seven-tap stage ($K = 2$) reads $h_0, 0, h_2, \tfrac12, h_2, 0, h_0$. The engine was built on this layout
+(`zoom_coeffs.h` holds $c_i = h_{2i}$, and `stage_run` in `zoom.cpp` multiplies only these and the centre), and the
+multiplies that Section 99.4 counts are those of these taps, so only the sentence was wrong. The description in
+`zoom_design_numbers.py` said the same and is corrected too.
+
+**Completed records are transformed once each; the record in progress is transformed at every update, also when no
+output arrived.** The worker (`worker_pass` in `zoom.cpp`) transforms each completed record once, under the window over
+a whole record that it computes once, when the zoom is set. The record in progress it transforms at every update, as
+Section 99.9 decided, but it also computes that record's window over its $n$ outputs anew each time, and it does both
+whether or not an output arrived since the last update. An output arrives every $T_\mathrm{out} = 2^m/f_s$, so at an
+update rate $r$ above $1/T_\mathrm{out}$ the same transform is repeated about $r\,T_\mathrm{out}$ times. At $m = 20$ and
+$f_s = 48$ kHz, $T_\mathrm{out} = 2^{20}/48\,000\ \mathrm{Hz} = 21.8$ s: the same record in progress is transformed
+about 66 times per output at the 3 Hz that the window sets by default when the lines lie 1 Hz apart or closer, and about
+218 times at 10 Hz, each time a window over up to $N$ points and two real transforms of $N$ points. At the default rates
+the repeats begin at $m = 14$, where $1/T_\mathrm{out} = 48\,000/2^{14} = 2.93$ Hz falls below 3 Hz, and at the 30 Hz
+maximum they begin at $m = 11$, where $1/T_\mathrm{out} = 23.4$ Hz.
+
+**The review's remedy for the repeats applies, and the user decides on it.** The worker would keep the record in
+progress's line powers while their key holds, the key being the reset count, the record's first output and its number of
+outputs $n$, and would compute the window and the two transforms only when the key changes; the clipping mark would
+still be read at every update. A change of window starts a new zoom (`zoom_same_record`), so the key need not hold the
+window. Results would go out at the update rate as before, with the same traces and the same progress, so nothing the
+window shows would change; what would go is the repeated window and transforms at large $m$. A check of the whole zoom
+with a carrier on the centre line would come with it (the next remark). Left as built, the zoom shows the same results
+and repeats that work. The change is to the engine and needs a build and the checks of Section 99.12 in a clone of its
+own, so it is not made here.
+
+**The complex spectrum comes from two real transforms, and nothing removes its centre line.** A record's outputs are
+complex, $z_i = u_i + i\,v_i$. The worker transforms the real parts and the imaginary parts as two real sequences, $A_k$
+and $B_k$, with the real transform that each back end offers (FFTW, oneMKL or pocketfft; with FFTW, the plans from the
+wisdom of Section 98), and forms $Z_k = A_k + i\,B_k$ for $k = 0, \ldots, N/2$. Since $u$ and $v$ are real,
+$A_{N-k} = \overline{A_k}$ and $B_{N-k} = \overline{B_k}$, and the other half is
+$Z_{N-k} = \overline{A_k} + i\,\overline{B_k}$ (`transform` in `zoom.cpp`). That is the complex transform exactly, at
+about the cost of one complex transform of $N$ points, since a real transform of $N$ points costs about half of one. A
+complex-to-complex transform of its own, as the review proposed, would therefore save nothing, and in FFTW builds it
+would need wisdom of its own for every size, so it is not taken. Nothing removes the mean: the centre line is
+$Z_0 = A_0 + i\,B_0$ and holds a carrier at the centre frequency at its level. The chain's own check feeds a tone at the
+centre and reads it at the response's gain (Section 99.12), but the whole zoom's check puts its tone 7 lines above the
+centre, so a carrier on the centre line itself would be checked only with the change above.
+
+**A sliding transform is not used, and the rest of the review's list is how the zoom is built.** The review advised
+against a sliding DFT, at least at first, for its stability over hours at 140 to 160 dB, and advised a plain transform
+of each record, a window cached once a record is full, I and Q in double precision, symmetric half-band stages in
+polyphase form and delay lines allocated in advance. The zoom is built so (Sections 99.9 and 99.12): each completed
+record is transformed whole, once; the window over a whole record is computed once, when the zoom is set; the chain, the
+ring and the transforms work in double precision; the stages are symmetric half-bands in polyphase form with their zero
+taps skipped; and every buffer is allocated when the zoom is set. Only the window of the record in progress is computed
+during a run, because its length $n$ grows, and with the change above it would be computed only when $n$ changes.
 
 ## 100. Amplitude modulation can follow any source; phase and frequency modulation need the carrier's own phase
 

@@ -12,14 +12,14 @@
    nonzero taps on complex values).
 2b. The same stages designed equiripple (minimax), the shortest linear-phase filters for a given rejection, by
    Vaidyanathan and Nguyen's method: a one-band filter G of even length 2K (scipy.signal.remez, its response forced to
-   zero at half its rate) approximates 1 up to twice the pass edge, and H(z) = (z^-(2K-1) + G(z^2)) / 2 is the
-   half-band of length 4K - 1, its taps at odd distances from the centre zero; K grows until a fine grid shows the
-   rejection. Per output, a stage then needs K + 1 multiplies on real values (the K symmetric pairs added first, and
-   the centre tap 1/2), 2 (K + 1) on complex values, and computes only the outputs it keeps (polyphase). Printed: each
+   zero at half its rate) approximates 1 up to twice the pass edge, and H(z) = (z^-(2K-1) + G(z^2)) / 2 is the half-band
+   of length 4K - 1, its taps at even, nonzero distances from the centre zero; K grows until a fine grid shows the
+   rejection. Per output, a stage then needs K + 1 multiplies on real values (the K symmetric pairs added first, and the
+   centre tap 1/2), 2 (K + 1) on complex values, and computes only the outputs it keeps (polyphase). Printed: each
    stage's length, its multiplies, passband deviation and rejection; for m stages the chain's multiplies per input
    sample and channel, its passband deviation (the stages' deviations added), its delay sum (L_j - 1) / 2 2^j input
-   frames and its settling, the whole impulse response, sum (L_j - 1) 2^j frames, for stage j from the start (input
-   rate fs / 2^j) of length L_j.
+   frames and its settling, the whole impulse response, sum (L_j - 1) 2^j frames, for stage j from the start (input rate
+   fs / 2^j) of length L_j.
 3. The spans, resolutions and record times of design B at 48 kHz for N = 2048 points (1600 lines), with the
    equiripple chain's multiplies per input sample, delay and settling at 100 dB for every m.
 4. Design C, a long transform of the whole band: the length a resolution needs, its memory, the size of a frame of
