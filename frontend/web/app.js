@@ -3523,8 +3523,9 @@ const READOUT_GAP = 12;  // px between the y unit and the readout
 // The readout's lines are READOUT_LINE px; the first sits where the one line always stood, its foot 5 px above the
 // plot area as first laid out (P.readoutTop0, the plot's own top margin), and more lines go below it. A readout
 // that does not fit one line wraps between its parts, each part kept whole, and the strip above the plot area grows
-// by a line for each line more (P.m.t), so that the plot area moves down to make room: the user gave the readouts
-// priority over a steady layout. The strip grows while the pointer stays on the plot and never shrinks then, so
+// by a line for each line more (P.m.t); the plot's panel grows by as much (growPanel), so that the plot area keeps
+// its height and the other plots give up the room: the user gave the readouts priority over a steady layout and
+// chose that the panel grow. The strip grows while the pointer stays on the plot and never shrinks then, so
 // that the plot does not jump as the text's length changes; it goes back when the pointer leaves (clearReadout).
 const READOUT_LINE = 13;  // px, a line of the readout's 11 px figures
 function placeReadout(P, out) {
@@ -3547,13 +3548,39 @@ function writeReadout(P, out, parts, which) {
     const h = typeof out.scrollHeight === "number" ? out.scrollHeight - pad : 0;
     const lines = Math.max(1, Math.round(h / READOUT_LINE));
     const want = P.readoutTop0 + (lines - 1) * READOUT_LINE;
-    if (want > P.m.t) { P.m.t = want; requestDraw(which); }
+    if (want > P.m.t) { P.m.t = want; growPanel(P, lines); requestDraw(which); }
+}
+
+// The panel of plot P taller by the readout's lines beyond one, from its height when the readout first wrapped:
+// the canvas fills the panel, so it grows as much as the strip and the plot area keeps its height; the plots' column
+// shares the rest, and scrolls once the other plots are at their least height. lines 1: the panel's own height.
+function growPanel(P, lines) {
+    const panel = P.canvas && typeof P.canvas.closest === "function" ? P.canvas.closest(".panel") : null;
+    if (!panel || !panel.style) return;
+    if (lines <= 1) {
+        panel.style.minHeight = "";
+        P.panelH0 = undefined;
+        return;
+    }
+    if (P.panelH0 === undefined) {
+        // min-height sizes the content box: the panel's height less its padding and border, where it is one
+        const cs = typeof getComputedStyle === "function" ? getComputedStyle(panel) : null;
+        const frame = cs && cs.boxSizing !== "border-box" ?
+            ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"]
+                .reduce((sum, k) => sum + (parseFloat(cs[k]) || 0), 0) : 0;
+        P.panelH0 = panel.getBoundingClientRect().height - frame;
+    }
+    panel.style.minHeight = `${Math.round(P.panelH0 + (lines - 1) * READOUT_LINE)}px`;
 }
 
 // The pointer left the plot: the readout empties and the strip goes back to its own height.
 function clearReadout(P, out, which) {
     out.innerHTML = "";
-    if (P.readoutTop0 !== undefined && P.m.t !== P.readoutTop0) { P.m.t = P.readoutTop0; requestDraw(which); }
+    if (P.readoutTop0 !== undefined && P.m.t !== P.readoutTop0) {
+        P.m.t = P.readoutTop0;
+        growPanel(P, 1);
+        requestDraw(which);
+    }
 }
 
 function scopeCursor() {

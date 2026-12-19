@@ -1250,14 +1250,21 @@ check("  none ticked: every channel's (1 = all four)", run("chanRows(4, c => 'FS
 // readouts may change the layout)
 {
     const t0 = run("scopePlot.readoutTop0 ?? scopePlot.m.t");
+    // the scope's panel, 300 px tall, as the canvas's closest .panel (the user's choice: the panel grows)
+    const panelStub = {style: {}, getBoundingClientRect: () => ({height: 300})};
+    elements.scope.closest = sel => (sel === ".panel" ? panelStub : null);
     elements["scope-cursor"].scrollHeight = Math.max(0, t0 - 5 - 13) + 3 * 13;
     elements.scope.dispatch("pointermove", {clientX: 400, clientY: 100});
     check(`a readout of three lines: the strip above the scope's plot area grows by two lines (top margin ${run("scopePlot.m.t")}, was ${t0})`,
           run("scopePlot.m.t") - t0, 26, 0);
+    check(`  the panel taller by the two lines, the plot area keeping its height (min-height ${panelStub.style.minHeight}; 1 = 326px)`,
+          panelStub.style.minHeight === "326px" ? 1 : 0, 1, 0);
     check("  its parts kept whole (1 = each in a span that does not break)",
           /^<span class="ro-part">/.test(elements["scope-cursor"].innerHTML) ? 1 : 0, 1, 0);
     elements.scope.dispatch("pointerleave", {});
     check("  the pointer gone: the strip back to its own height (top margin)", run("scopePlot.m.t"), t0, 0);
+    check("  and the panel's min-height gone (1 = yes)", panelStub.style.minHeight === "" ? 1 : 0, 1, 0);
+    delete elements.scope.closest;
     elements["scope-cursor"].scrollHeight = 0;
 }
 

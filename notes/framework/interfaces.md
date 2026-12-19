@@ -2090,9 +2090,12 @@ the highest available bottom. On narrow plots the controls sit below the title a
    there (`placeReadout` in `app.js`, each time a readout is written): from 12 px right of the unit to the plot area's
    right edge, the first line level with the unit's, letting the pointer through; a minimized panel hides them. A
    readout that does not fit one line wraps between its parts ("Ch 1 -0.12 V" stays whole), and the strip above the
-   plot area grows by a 13 px line for each line more, the plot area moving down, while the pointer stays on the
-   plot; it never shrinks then, so the plot does not jump as the text changes, and goes back when the pointer leaves
-   (`writeReadout`, `clearReadout`). The user gave the readouts this priority over a steady layout. A readout gives the channels its plot
+   plot area grows by a 13 px line for each line more while the pointer stays on the plot; the plot's panel grows by
+   as much (its `min-height`, from its height when the readout first wrapped), so that the plot area keeps its height
+   and the other plots give up the room, the plots' column scrolling once they are at their least height. Neither
+   shrinks while the pointer stays, so the plot does not jump as the text changes; both go back when it leaves
+   (`writeReadout`, `growPanel`, `clearReadout`). The user gave the readouts this priority over a steady layout and
+   chose that the panel grow. A readout gives the channels its plot
    draws and no others: the scope's those ticked beside Scope, the spectrum's those ticked beside Spectrum and the cross
    row while it is drawn. The units an axis and a scale list name per channel ("Ch 1 V, Ch 2 FS") likewise come from
    the ticked channels alone, every channel's while none is ticked (`chanRows`). The spectrum's Save CSV, written by the gateway, holds every channel. The Save CSV link in

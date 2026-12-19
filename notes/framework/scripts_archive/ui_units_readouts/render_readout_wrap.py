@@ -1,7 +1,7 @@
 """A look at a cursor readout that does not fit one line (units_and_readouts.py), without an engine or a gateway: the
 main page served by zoom_render_check's stand-in, a headless Edge with a fresh temporary profile on free ports, driven
 over the DevTools protocol. The script gives the scope a synthetic frame of eight channels and puts the pointer on
-its plot (hover), so that the page writes its own readout of eight channels, lets the page draw again, and saves the scope's panel as
+its plot (hover), so that the page writes its own readout of eight channels, lets the page draw again, and saves the plots' column as
 readout_wrap.png; then takes the pointer away and saves readout_cleared.png, in the folder given. Edge is stopped by
 its profile.
 
@@ -68,18 +68,25 @@ async def main():
                            mobile=False)
             await cdp.call("Page.navigate", url=f"http://127.0.0.1:{port}/")
             await asyncio.sleep(2.5)
-            print("top margin before:", await cdp.js("scopePlot.m.t"))
+            print("top margin before:", await cdp.js("scopePlot.m.t"), "plot area height:", await cdp.js("scopePlot.ph"))
             print("top margin with the readout:", await cdp.js(WRITE))
+            await cdp.frames(4)
+            await cdp.js("hover = null; requestDraw('scope')")
+            await cdp.frames(4)
+            print("plot area height after the frame, no readout:", await cdp.js("scopePlot.ph"))
+            await cdp.js(WRITE)
             await cdp.frames(4)
             await cdp.js("requestDraw('scope')")  # the next draw, as the next pointer move would give
             await cdp.frames(4)
+            print("plot area height with the readout:", await cdp.js("scopePlot.ph"),
+                  "panel min-height:", await cdp.js("document.getElementById('scope-panel').style.minHeight"))
             print("top margin with the readout drawn:", await cdp.js("scopePlot.m.t"),
                   "readout:", await cdp.js("document.getElementById('scope-cursor').textContent.slice(0, 60)"))
-            await cdp.shot(out / "readout_wrap.png", "#scope-panel")
+            await cdp.shot(out / "readout_wrap.png", ".plots")
             await cdp.js("hover = null; requestDraw('scope')")  # the pointer leaves
             await cdp.frames(4)
             print("top margin cleared:", await cdp.js("scopePlot.m.t"))
-            await cdp.shot(out / "readout_cleared.png", "#scope-panel")
+            await cdp.shot(out / "readout_cleared.png", ".plots")
             print("uncaught exceptions:", cdp.exceptions or "none")
             task.cancel()
             await ws.close()
