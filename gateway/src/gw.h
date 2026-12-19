@@ -156,7 +156,7 @@ enum SendClass { SEND_MUST = 0, SEND_NEWEST, SEND_SERIES };
 // The keys of the newest-only messages: a view's frames by the view's number (below V_COUNT), then the text messages.
 enum SendKey { KEY_STATE = V_COUNT, KEY_READOUT, KEY_LOCKIN, KEY_COUNT };
 // The time series, by the names the queue's report gives them (kSeriesNames).
-enum SendSeries { SERIES_SPECTROGRAM = 0, SERIES_LOCKIN, SERIES_METERS, SERIES_COUNT };
+enum SendSeries { SERIES_SPECTROGRAM = 0, SERIES_LOCKIN, SERIES_METERS, SERIES_ZOOM, SERIES_COUNT };
 extern const char* const kSeriesNames[SERIES_COUNT];
 
 typedef std::shared_ptr<const std::string> SendData;  // a message's bytes, one copy shared by every page it goes to

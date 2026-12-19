@@ -302,5 +302,9 @@ static const char kStateDefaults[] =
       R"json("xy_persist":{)json"
         R"json("height":0,"length":2.0,"length_by":"seconds","message":"","on":false,"records":0,"seq":0,)json"
         R"json("width":0,"x":0,"x_hi":1.0,"x_lo":-1.0,"y":1,"y_hi":1.0,"y_lo":-1.0)json"
+      R"json(},)json"
+      R"json("zoom":{)json"
+        R"json("count":0,"demod":0,"generation":0,"level":"ok","message":"","on":false,"points":2048,"rate":10.0,)json"
+        R"json("stages":10,"window":"hft144d")json"
       R"json(})json"
     R"json(})json";

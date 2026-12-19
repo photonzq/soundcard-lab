@@ -21,7 +21,7 @@ struct mg_connection;
 // off by the pages that do not show it (performance_review.md).
 enum View {
     V_SCOPE = 0, V_SPECTRUM, V_SPECTROGRAM, V_OUT_SCOPE, V_OUT_SPECTRUM, V_LOCKIN, V_FRA, V_METERS, V_IMPEDANCE,
-    V_FILTER, V_CALIBRATION, V_PERSIST, V_SWEEP, V_READOUT, V_HISTOGRAM, V_XY_PERSIST, V_COUNT
+    V_FILTER, V_CALIBRATION, V_PERSIST, V_SWEEP, V_READOUT, V_HISTOGRAM, V_XY_PERSIST, V_ZOOM, V_COUNT
 };
 extern const char* const kViewNames[V_COUNT];
 constexpr unsigned kDefaultViews = (1u << V_SCOPE) | (1u << V_SPECTRUM) | (1u << V_SPECTROGRAM) | (1u << V_READOUT);
@@ -60,7 +60,8 @@ bool page_open(int page);
 // is made at the first call of remote_page and kept until the gateway ends; it has views as a page has, none at first,
 // and no writer or queue. Every message the gateway would queue for it is kept instead as the newest under its name: a
 // binary message under the name of its kind (Section 8's header: "scope", "spectrum", "spectrogram", "lockin_stream",
-// "out_scope", "out_spectrum", "persist", "histogram", "xy_persist"), a text message under its "type"; the state
+// "out_scope", "out_spectrum", "persist", "histogram", "xy_persist", "zoom", "zoom_rows"), a text message under its
+// "type"; the state
 // message is not kept. Each name counts the messages it has received: the message's sequence number, from 1. Text
 // messages sent to the remote page alone are also numbered in a list of their own, so that a request can collect those
 // sent while it was handled.

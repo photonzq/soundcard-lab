@@ -130,7 +130,8 @@ const char* view_of(const std::string& name) {
     if (name == "out_readout") return "out_scope";
     static const char* const kPrefixes[][2] = {{"fra_", "fra"},           {"impedance", "impedance"},
                                                {"sweep", "sweep"},        {"calibration", "calibration"},
-                                               {"filter", "filter"},      {"hist", "histogram"}};
+                                               {"filter", "filter"},      {"hist", "histogram"},
+                                               {"zoom", "zoom"}};
     for (const auto& p : kPrefixes)
         if (name.compare(0, std::strlen(p[0]), p[0]) == 0) return p[1];
     return nullptr;

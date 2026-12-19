@@ -59,6 +59,15 @@ void lockin_results_closed();
 void lockin_stream_attached();
 void lockin_set_delta(double frames, const char* source);  // the one offset (Section 8): "hand", ...
 
+// ---- the zoom spectrum (zoom.cpp; interfaces.md, Section 40) --------------------------------------------------------------
+void zoom_init();
+bool zoom_handle(const char* kind, const Msg* m);  // zoom
+void zoom_engine_setup();   // a results mapping just found: the zoom as set, again
+void zoom_results_closed();
+void zoom_tick();           // the engine's newest zoom result to the pages, each pass
+void zoom_views_added(int page, unsigned added);
+void zoom_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+
 // ---- the frequency response (fra.cpp) -------------------------------------------------------------------------------------
 void fra_init();
 bool fra_handle(const char* kind, const Msg* m);

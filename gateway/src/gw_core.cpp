@@ -316,6 +316,7 @@ static void close_stream() {
 
 static void close_results() {
     lockin_results_closed();
+    zoom_results_closed();
     if (G->results != nullptr) results_close(G->results);
     G->results = nullptr;
     G->results_name.clear();
@@ -372,6 +373,7 @@ static void read_devices() {
 static void engine_setup() {
     main_engine_setup();
     meters_engine_setup();
+    zoom_engine_setup();
     filter_engine_setup();
     gen_engine_setup();
 }
@@ -760,6 +762,7 @@ static std::string state_message() {
     fra_state(d, m);
     meters_state(d, m);
     histogram_state(d, m);
+    zoom_state(d, m);
     filter_state(d, m);
     incontrols_state(d, m);
     genfilter_state(d, m);
@@ -882,6 +885,7 @@ static void pump() {
                         lockin_tick(t);
                         meters_tick(t);
                         filter_tick(t);
+                        zoom_tick();  // the zoom runs on without a page; its rows are kept for one to come
                     }
                     // the readout only to the connections that show it (the view "readout", on unless a page
                     // says otherwise), and built only while one does (performance_review.md); a page shows only
@@ -953,6 +957,7 @@ static void handle(const char* kind, const Msg* m) {
         sweep_views_added(m->page, added);
         calibration_views_added(m->page, added);
         impedance_views_added(m->page, added);
+        zoom_views_added(m->page, added);
         preview_check();
     } else if (std::strcmp(kind, "run") == 0) {
         G->running = mbool(m, "running", true);
@@ -970,7 +975,7 @@ static void handle(const char* kind, const Msg* m) {
                meters_handle(kind, m) || filter_handle(kind, m) || incontrols_handle(kind, m) ||
                genfilter_handle(kind, m) || fra_handle(kind, m) ||
                sweep_handle(kind, m) || impedance_handle(kind, m) || calibration_handle(kind, m) ||
-               histogram_handle(kind, m) ||
+               histogram_handle(kind, m) || zoom_handle(kind, m) ||
                files_handle(kind, m) || record_handle(kind, m) || preset_handle(kind, m)) {
     }
     G->state_dirty = true;
@@ -1152,6 +1157,7 @@ void gw_init(double fps) {
     gen_init();
     preview_init();
     lockin_init();
+    zoom_init();
     fra_init();
     meters_init();
     filter_init();
