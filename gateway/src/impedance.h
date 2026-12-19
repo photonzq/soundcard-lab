@@ -56,6 +56,15 @@ struct ImpedanceHooks {
 };
 void impedance_set_hooks(const ImpedanceHooks& hooks);
 
+// For the Files page (framework_plan.md, Section 97). The data folder's fixture calibration sets appended to arr, in
+// the order the Impedance page lists them, each {file, name, comment, saved_at, steps, bytes, mtime}: only files whose
+// format is a set's; mtime in seconds since 1970. Whether an uploaded file may become impedance_sets/STEM.json: STEM
+// a name the page takes, the text a set of this program, of a version Load reads (why says what is wrong). And the
+// state's list of the sets read again after the folder changed from outside the page (an upload).
+void impedance_sets_listing(yyjson_mut_doc* d, yyjson_mut_val* arr);
+bool impedance_upload_check(const std::string& stem, const std::string& text, std::string* why);
+void impedance_sets_changed();
+
 // ---- for the checks ----------------------------------------------------------------------------------------------------
 
 void impedance_set_clock(double (*now)());          // the wall clock (time.time), null for the real one
