@@ -10057,10 +10057,12 @@ $$B = 4\left(\frac{N}{2} + 1\right) = 4 \times 32\,769 = 131\,076\ \mathrm{bytes
 
 six digits, so its block begins `#6131076` and adds 8 bytes to the data.
 
-**A program can take the instrument.** An instrument under remote control shows it and can lock its front panel. Here
-every page's header would show that a program holds the instrument, and from where, and the program may take an
-exclusive lock that makes the pages read-only until it ends (HiSLIP's exclusive lock maps onto the same lock,
-Section 50.6). Whether a lock is offered, and whether pages may break it, are choices (Section 50.8).
+**A program does not lock the pages out.** Many instruments under remote control lock their front panel. Here, by the
+user's choice, a program takes no lock: the pages and the program share every setting, as two pages do, since many
+users dislike a front panel locked by remote control. The pages follow what a program sets through the state message,
+as they follow another page, and their header shows for a few seconds that a program changed something, and from
+where (Section 50.9). HiSLIP's locks would have nothing to map onto, so a HiSLIP server would grant them without
+effect on the pages (Section 50.6).
 
 ### 50.4 The REST front end follows REW's design more than the QA40x's
 
@@ -10089,20 +10091,30 @@ stable while the pages change, at the cost of that code, kept in step with every
 exclude each other: the three routes first, and resources over them later for the operations programs use most, each
 a fixed translation into page messages, as the SCPI front end's commands are. Table 94 lists both.
 Since it shares the pages' port, a web server in front of the gateway (Section 79) gives it the pages' encryption and
-password, and Section 79.6's checks apply to it as they would to the pages: a page of another site, whose request
-carries that site's `Origin`, is refused at `/api/v1/` as at the WebSocket, while a program, which sends no `Origin`,
-passes. A program cannot fill in a sign-in page, so with Section 79.6's password it sends the password, or a token it
-was given, in the request's `Authorization` header.
+password. A program cannot fill in a sign-in page, so with Section 79.6's password it sends the password, or a token
+it was given, in the request's `Authorization` header. Section 79.6's check of the `Origin` is for the pages'
+WebSocket; the routes of `/api/v1/` take requests from pages of other sites, by the user's choice (below).
 
-**Without a password the REST front end is as open as the pages.** Every device on the network can then drive the
-instrument through `/api/v1/` as it can through the pages today (interfaces.md, Section 8.9), and nothing more needs
-setting up. What still needs a guard is a page of another site in a browser on the network, which can send requests to
-the gateway's address. Two rules stop it without a password. Section 79.6's check of the `Origin` against the `Host`
-refuses such a request. And every request that changes something takes a JSON body: a browser sends another site's
-request without first asking the server only when its `Content-Type` is `application/x-www-form-urlencoded`,
-`multipart/form-data` or `text/plain` [RC11, §2.2.2], and for `application/json` it first sends a preflight request
-[RC11, §4.4 and §4.8], which the gateway does not approve. No `GET` changes anything. The pages' WebSocket has no such
-guard today (Section 79.6), so these rules cost the REST front end nothing the pages already give away.
+**Without a password the REST front end is as open as the pages, and pages of other sites may use it.** Every device
+on the network can then drive the instrument through `/api/v1/` as it can through the pages today (interfaces.md,
+Section 8.9), and nothing more needs setting up. A page of another site, opened in a browser on the network, can reach
+the routes too, and by the user's choice this is kept on purpose: plug-ins, pages served from elsewhere that hold JSON
+snippets of settings, may drive the instrument through `POST /api/v1/message`. Such a page's request carries its
+site's `Origin`. A browser sends it a `POST` with `Content-Type` `application/json` only after a preflight request,
+since only `application/x-www-form-urlencoded`, `multipart/form-data` and `text/plain` are sent without one
+[RC11, §2.2.2 and §4.8], and lets the page read an answer only when the answer allows the page's origin
+[RC11, §3.3.3]. The routes therefore answer every request with `Access-Control-Allow-Origin: *`, which serves requests
+without credentials [RC11, §3.3.5], and approve the preflight `OPTIONS` request with an ok status and
+`Access-Control-Allow-Methods` and `Access-Control-Allow-Headers` that name the routes' methods and `Content-Type`
+[RC11, §3.3.3 and §4.8]. No `GET` changes anything. The pages' WebSocket checks no `Origin` either (Section 79.6), so
+the routes give away nothing the pages do not already give.
+
+Two limits of the browsers remain, whatever the gateway answers. A plug-in served over HTTPS may reach the gateway at
+`http://127.0.0.1`, which counts as potentially trustworthy [RC14, §3.1], but its request to the gateway's network
+address over plain HTTP is blocked as mixed content [RC15, §4.4]; the gateway would need HTTPS (Section 79) for such a
+plug-in to reach it on the network. And Chrome, from version 142, asks the user's permission before a page of a public
+site reaches an address on the local network or the loopback, and then exempts requests to a private address given as
+a number from the mixed-content block [RC16].
 
 *Table 94. A draft of the REST front end's resources.*
 
@@ -10112,7 +10124,6 @@ guard today (Section 79.6), so these rules cost the REST front end nothing the p
 | `/api/v1/state` | GET | The state message, as the pages get it, whole or one field |
 | `/api/v1/traces/{view}` | GET | The newest frame of a view, or with `after=INDEX` the first whose `first_index` is later; JSON or the binary frame |
 | `/api/v1/identity` | GET | Over the three routes, later: the program, its version, the engine and its devices |
-| `/api/v1/lock` | PUT | The pages read-only while the program holds the lock, or not (Section 50.3) |
 | `/api/v1/generator/tones/{n}`, `/api/v1/generator/sources/{n}` | GET, PUT | A tone's or a source's settings, as the Generator page sets them |
 | `/api/v1/spectrum/settings`, `/api/v1/scope/settings` | GET, PUT | The FFT length, window and averaging; the scope's span and trigger |
 | `/api/v1/measurements` | GET | The measurements of the main page (levels, THD, THD+N, SINAD, intermodulation) on the newest spectrum |
@@ -10143,7 +10154,7 @@ SCPI's tree; Table 95 drafts its first branches.
 | `SENSe:FRA:STARt <Hz>`, `:STOP <Hz>`, `:POINts <n>`, `INITiate:FRA`, `FETCh:FRA?` | An FRA run and its response | `POST /api/v1/fra/runs`; `GET /api/v1/fra/runs` |
 | `MMEMory:STORe:STATe <n>,"<name>"`, `MMEMory:LOAD:STATe <n>,"<name>"` | A preset saved and loaded by name, the state number $n$ that of `*SAV` and `*RCL` [RC4, §14.9.3]; a load's skipped items go to the error queue | `POST /api/v1/presets/{name}`, to save or to load |
 | `FORMat:DATA REAL,32` | Arrays as blocks of 32-bit floats [RC4] | A trace's `GET` as 32-bit floats |
-| `SYSTem:ERRor?`, `SYSTem:LOCK ON\|OFF` | The error queue; the lock of Section 50.3 | The refusals among the remote page's replies; `PUT /api/v1/lock` |
+| `SYSTem:ERRor?` | The error queue | The refusals among the remote page's replies |
 
 A parser can be taken or written. The C library `scpi-parser` parses SCPI on the instrument's side, is published under
 the BSD 2-Clause licence, aims at SCPI-99 "as much as possible", handles short and long forms, compound commands,
@@ -10248,26 +10259,114 @@ The program can speak the protocols VISA uses, a raw socket and later HiSLIP, wi
 
 The first piece of work is the server's one page without a connection (Section 50.3); the way in for the commands,
 `gw_handle`, and the model of a command that sets many things, the preset loader, are there. The parts change in one
-way only: each part that runs something answers whether a run the remote page started is still going. The pages gain the
-header's note that a program holds the instrument.
+way only: each part that runs something answers whether a run the remote page started is still going. The pages may
+gain the header's note that a program holds the instrument. Section 50.9 gives the scope of the first build.
 
 ### 50.8 Choices to make when it is built
 
-*Table 96. The open choices of remote control.*
+*Table 96. The choices of remote control, open and decided.*
 
 | Choice | Cases | What follows from them |
 |---|---|---|
 | Who may control | As the pages (the network, no password today, Section 8.9; Section 79.6's password once built, sent by a program in a header); the program interfaces on this computer only; a token for programs of its own | The first adds nothing a page cannot already do; the second matches REW; the third lets programs on the network in and keeps strangers out without the pages' password |
 | The SCPI socket under a password | On this computer only; the password asked before the first command; HiSLIP's encryption, later | The first is safe and keeps VISA's form; the second works over the network but is no part of SCPI-99; the third is the standard's own way |
 | Where the SCPI translator runs | In the gateway, on the remote layer; a bridge program of its own, on the REST front end | The first is one program and one set of options, with no HTTP between the socket and the layer; the second needs nothing of the gateway but REST and can be written in any language, at a second program to start and an HTTP hop per command |
-| The guards against other sites' pages | The `Origin` check and JSON-only changes for REST, the refusal of an HTTP request line on the SCPI socket, always on; the same, switched by an option | Always on costs a program nothing, since a program sends no `Origin`, posts JSON and speaks SCPI; an option exists only for a client that cannot |
-| The lock | None; the program may lock the pages; the pages may break a lock | Without one, a page and a program can change the same setting; with one, a test run is safe from a hand at the pages |
-| Arrays over REST | 32-bit floats as `application/octet-stream`; base64 in JSON, as REW; both, chosen per request | Raw is the smallest and fastest; base64 fits clients that read JSON only |
-| The REST front end's weight | The three routes over the page protocol; resources per tool; the routes first and resources over them later | The routes cover every page's operation at little code, in the pages' messages; resources read better and stay stable, at code kept in step with the parts |
+| The guards against other sites' pages | The `Origin` check and JSON-only changes for REST, the refusal of an HTTP request line on the SCPI socket, always on; the same, switched by an option; none | Decided for REST by the user: none, so that plug-ins on other sites' pages can use the routes, which answer CORS (Sections 50.4 and 50.9); the SCPI socket's refusal stays open |
+| The lock | None; the program may lock the pages; the pages may break a lock | Decided by the user: none, since many users dislike a locked front panel; the pages follow the program's settings and show a short note (Sections 50.3 and 50.9) |
+| Arrays over REST | 32-bit floats as `application/octet-stream`; base64 in JSON, as REW; both, chosen per request | Decided by the user: the binary frames as the pages get them, documented with an example program that reads and plots them (Section 50.9) |
+| The REST front end's weight | The three routes over the page protocol; resources per tool; the routes first and resources over them later | Decided by the user: the three routes, built first (Section 50.9); resources over them stay open |
 | The REST shape of resources | Resources with JSON bodies, as REW; values in the path, as the QA40x | JSON bodies version and describe well in OpenAPI; path values are quick to type in a browser |
 | The SCPI parser | `scpi-parser`, vendored; one written for the subset needed | The library covers SCPI's syntax; an own parser covers exactly the command tree, with no outside code |
 | Ports | 5025 and 4880, the conventions; others set by option | The conventions are what VISA tools expect |
 | Versions | `/api/v1/` frozen once published, changes as `/api/v2/`; SCPI commands only added | Programs written once keep working |
+
+### 50.9 The first build: the remote page and three routes
+
+The light REST front end of Section 50.4 is built first, by the user's choice, and nothing else of this section. It
+makes the remote page, completion and the routes concrete at little code, and the SCPI front end, the resources per
+tool and HiSLIP can be added on top of it later without changing it. This subsection fixes what the first build
+contains, what it leaves out and how it is checked; the routes' contract goes into interfaces.md as a section of its
+own once they are built.
+
+**The remote page is a page of the server without a connection.** The server (`gateway/src/server.cpp`) gains one
+page of a second kind. It is made at the first request to `/api/v1/` and kept until the gateway ends, so that a gateway
+no program uses works as it does today. Its number comes from `g_next_page`, as a page's does. It has views as a page
+has, none at first, which the program sets with the `views` message, so that the gateway does no work for a program
+that asks for nothing. It has no connection, no writer thread and no send queue. Where `deliver` would put a message in
+a page's queue, the remote page keeps instead the newest message of each name, with the count of the messages of that
+name it has received, its sequence number: a binary frame under its view's name (`scope`, `spectrum`, `persist`,
+`histogram` and the others of interfaces.md, Section 8), the lock-in stream's frames under `lockin_stream`, and a text
+message under its `type` (`readout`, `lockin`, `meters`, `fra_status`, `fra_result`, `impedance_result` and the
+others). The time series keep only their newest message, so that a program reads the newest rows or frames, while the
+continuous streams stay with the pages and the recorder (Section 50.6). The state message is not kept, since a program
+asks for it when it wants it, and the gateway's once-a-second sending of the state leaves the remote page out, so that
+no state message is built for it. The text messages sent to the remote page alone while one of its requests is handled,
+such as a `fra_reply` or a preset's report, are also gathered for that request's answer.
+
+**Three routes reach the remote page.**
+
+1. `POST /api/v1/message` takes one page message as its body, a JSON object with its `type`, exactly as a page sends
+   it (interfaces.md, Section 8), and hands it to `handle` as the remote page's, through `gw_handle` with the remote
+   page's number and with the gateway's lock held as `gw_page_message` holds it. It answers with a JSON object: the
+   replies stored for the remote page (the paths that the state's `replies` tags with its number, with their text),
+   the text messages sent to it while the message was handled, and the sequence number of every name it keeps, so
+   that the program can ask for what comes after its command. With `wait=S` it answers once no run that the message
+   started is still going, or after $S$ seconds, and says which of the two ended the wait. The runs are the FRA's run,
+   a sweep, an impedance sweep, a recording's start and its export, and a preset's load (Section 50.3); each of these
+   parts answers whether a run that the remote page started is still going. The program gives $S$ with each request,
+   so the gateway has no wait of its own to set.
+2. `GET /api/v1/state` answers with the state message as the pages get it, built when it is asked for. With `field=`
+   and a dotted path, such as `spectrum.complete` or `sources.0.on`, it answers with that one field.
+3. `GET /api/v1/traces/{name}` answers with the newest message that the remote page keeps under the name: a binary
+   frame as `application/octet-stream`, byte for byte as the pages get it, its 32-byte header included
+   (interfaces.md, Section 8), or a text message as `application/json`. A header of the answer carries the message's
+   sequence number and, for the scope and the spectrum, the engine's input span the result was computed from,
+   `first_index` and `end_index` (Section 50.3). With `after=N` and `wait=S` it answers with the first message after
+   number $N$, waiting up to $S$ seconds, and with no content when none came in that time. A name under which nothing
+   has come is answered as not found, with the view to ask for where a view brings it.
+
+The routes for files, presets and the data folder that exist (Table 93) stay as they are, so that with the three
+routes a program can do what a page does. Every request that changes something goes through `POST /api/v1/message`,
+and no `GET` changes anything.
+
+**What the first build leaves out.** It leaves out the resources per tool and their OpenAPI description, the identity
+route, the SCPI front end, HiSLIP and discovery (Sections 50.4 to 50.6), and Section 79.6's password, which is not
+built for the pages either. It also leaves out the gateway's own wait for the $K$-th segment of a restarted average
+(Eq. 178): a program gets the same with the spectrum's `action` `restart`, the sequence numbers and the state's
+`spectrum.complete`, and the gateway's wait comes with the SCPI front end, whose `INITiate` needs it.
+
+**The user made three choices for the build.** The cases were weighed in this subsection before they were asked.
+
+1. *No guard against other sites' pages, by design.* The routes refuse no `Origin` and take any `Content-Type`, so that
+   plug-ins, pages on other sites that hold JSON snippets of settings, can drive the instrument. They answer CORS, so
+   that such a page can send JSON and read the answers: `Access-Control-Allow-Origin: *` on every answer, and an
+   `OPTIONS` preflight approved for the routes' methods and `Content-Type` (Section 50.4). The cases weighed were the
+   `Origin` check and JSON-only changes always on, the same behind an option, and none.
+2. *No lock; the pages follow the program and show a short note.* A program and the pages share every setting, as
+   two pages do. A program's change reaches the pages through the state message, as another page's does, and each
+   page shows the changed setting in its controls; the build checks this page by page and makes a page that does not
+   follow do so where that is easy. The state carries the program's last change, its address, the message's `type`
+   and the time, and every page's header shows for 5 s that a program at that address changed something, as one of
+   the header's messages, which move only among one another (interfaces.md, Section 8.3), as Stop output's reply does.
+   The cases weighed were nothing at all, the note alone, and the note with a lock that a program takes and that makes
+   every page read-only until it ends.
+3. *Binary frames, documented, with an example program.* The traces go only as the binary frames the pages get. The
+   routes' section in interfaces.md documents them for a program, the 32-byte header and each kind's layout as
+   interfaces.md, Section 8 gives them, and an example program, `frontend/examples/rest_example.py`, in Python with
+   NumPy and Matplotlib, connects to the gateway, sets a tone, restarts the spectrum, waits for a fresh one, reads the
+   scope and the spectrum as frames and plots them. The cases weighed were binary frames alone, JSON with the values as
+   numbers besides, and JSON with the values in base64 besides, the last two at a decoder in the gateway for each of
+   the nine binary kinds.
+
+**The build is checked twice.** A check program of the gateway, `gateway/checks/remote_check.cpp`, drives the three
+routes' handlers without an engine, through the command hook, as the other check programs there do. A live check,
+`frontend/checks/remote_live_check.py`, starts an engine and a gateway on ports of their own and drives the routes over
+HTTP: a tone set and read back from the state, a spectrum fetched after a restart, an FRA run with `wait`, a refused
+message's reply, a preflight answered with the CORS headers and a request with another site's `Origin` taken, and the
+program's last change in the state. The example program is run once against a gateway with a loopback. Both builds,
+with MSVC at warning level 4 on Windows and with gcc's `-Wall -Wextra` on Linux, stay free of warnings. The build is
+made in a clone of its own on the local disk with its own build folder, as the user chose, merged into main when done,
+and the clone and its build folder are then removed.
 
 ## 51. Eight additions on what the program already computes
 
@@ -13364,9 +13463,22 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
   https://pyvisa.readthedocs.io/en/latest/introduction/rvalues.html
 - [RC11] WHATWG, Fetch Standard, Living Standard, last updated 17 December 2026: §2.2.2 "Headers" (a `Content-Type` is a
   CORS-safelisted request-header only as `application/x-www-form-urlencoded`, `multipart/form-data` or `text/plain`);
-  §2.9 "Port blocking" (the bad ports, which include 111 and not 4880, 5025 or 8765); §4.4 "HTTP fetch", step 4.1,
-  and §4.8 "CORS-preflight fetch" (a request with a header that is not safelisted is preceded by a preflight).
-  https://fetch.spec.whatwg.org/ (read 18 December 2026)
+  §2.9 "Port blocking" (the bad ports, which include 111 and not 4880, 5025 or 8765); §3.3.3 "HTTP responses"
+  (`Access-Control-Allow-Origin`, `Access-Control-Allow-Methods`, `Access-Control-Allow-Headers`; a preflight's answer
+  has an ok status such as 200 or 204); §3.3.5 "CORS protocol and credentials" (`*` serves requests without
+  credentials, not those with); §4.4 "HTTP fetch", step 4.1, and §4.8 "CORS-preflight fetch" (a request with a header
+  that is not safelisted is preceded by a preflight). https://fetch.spec.whatwg.org/ (read 18 December 2026)
+- [RC14] W3C, Secure Contexts, Editor's Draft of 10 November 2023, §3.1 "Is origin potentially trustworthy?" (127.0.0.0/8
+  and ::1/128 are potentially trustworthy; no rule makes a private network address so).
+  https://w3c.github.io/webappsec-secure-contexts/ (read 18 December 2026)
+- [RC15] W3C, Mixed Content Level 2, First Public Working Draft of 14 October 2020, §2 (a potentially trustworthy URL
+  is a priori authenticated) and §4.4 "Should fetching request be blocked as mixed content?" (a request from a secure
+  page to any other plain-HTTP URL is blocked). https://w3c.github.io/webappsec-mixed-content/level2.html
+  (read 18 December 2026)
+- [RC16] Chrome for Developers, blog post on Local Network Access, 9 June 2025, updated 29 September 2025 (a public
+  site's requests to the local network or the loopback need the user's permission, the prompt launching
+  in Chrome 142; such requests to a private address given as a number are exempt from mixed-content checks; it
+  replaces Private Network Access). https://developer.chrome.com/blog/local-network-access (read 18 December 2026)
 - [RC12] lxi-tools, libhislip, README ("A client/server HiSLIP library", HiSLIP v1.1, BSD-3, "STATUS: WORK IN PROGRESS
   (PRE-ALPHA)", API "To be done"). https://github.com/lxi-tools/libhislip (read 18 December 2026)
 - [RC13] Atmelfan, lxi-rs, README (Rust; GPL-3.0, core crates MIT and Apache 2.0; HiSLIP v2.0 among its standards;
