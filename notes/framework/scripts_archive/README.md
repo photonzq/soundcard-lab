@@ -1957,6 +1957,8 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `opt_triage/section103.md` | The text of plan Section 103 as inserted (first written as Section 102, see `renumber_c18_section.py`). | Historical |
 | `opt_triage/renumber_c18_section.py` | Section 102 became Section 103, Eqs. 407 to 409 became 415 to 417 and Figures 287 to 291 became 288 to 292, in the section's text and in the code's comments, after another session committed its own Section 102 first. Argument: the repository root. | Historical |
 | `opt_triage/insert_section103.py` | Plan Section 103 at the plan's end, performance_review.md's C18 row, read and decisions paragraph, and these rows. Argument: the repository root. | Historical |
+| `opt_triage/rewrap_section103.py` | Plan Section 103's prose rewrapped to 120 characters, inline mathematics kept whole, and `section103.md` made equal to the section as it stands. Argument: the repository root. | Historical |
+| `opt_triage/fix_section103_kappa.py` | Plan Section 103.2: how far the outputs' means lie above their deviations given as measured in Section 103.4 instead of an unsourced range; in the plan and in `section103.md`. Argument: the repository root. | Historical |
 
 ## The FRA impulse plot's harmonic markers defined in its tip (`fra_ir_markers/`)
 
