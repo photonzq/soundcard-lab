@@ -365,17 +365,23 @@ void welch_correlation(Welch* s, bool phat, double* out) {
         const double w0 = s->wcorr[0] > 0.0 ? s->wcorr[0] : 1.0;
         for (uint32_t i = 0; i < n; ++i) s->wcorr[i] /= w0;
     }
-    double big = 0.0;
-    for (uint32_t k = 0; k < bins; ++k)
-        big = std::fmax(big, std::hypot(s->xacc[2 * k], s->xacc[2 * k + 1]));
-    for (uint32_t k = 0; k < bins; ++k) {
-        double re = s->xacc[2 * k], im = s->xacc[2 * k + 1];
-        if (phat) {  // unit magnitude; a bin far below the largest carries no phase worth keeping
-            const double m = std::hypot(re, im);
-            if (m > 1e-12 * big) { re /= m; im /= m; } else { re = 0.0; im = 0.0; }
+    if (phat) {  // unit magnitude; a bin far below the largest carries no phase worth keeping
+        // each bin's magnitude once, kept in buf until the inverse overwrites it; the plain correlation needs none
+        // (performance_review.md, "Suggested optimizations", C22)
+        double big = 0.0;
+        for (uint32_t k = 0; k < bins; ++k) {
+            s->buf[k] = std::hypot(s->xacc[2 * k], s->xacc[2 * k + 1]);
+            big = std::fmax(big, s->buf[k]);
         }
-        s->spec[2 * k] = re;
-        s->spec[2 * k + 1] = im;
+        for (uint32_t k = 0; k < bins; ++k) {
+            double re = s->xacc[2 * k], im = s->xacc[2 * k + 1];
+            const double m = s->buf[k];
+            if (m > 1e-12 * big) { re /= m; im /= m; } else { re = 0.0; im = 0.0; }
+            s->spec[2 * k] = re;
+            s->spec[2 * k + 1] = im;
+        }
+    } else {
+        std::memcpy(s->spec, s->xacc, 2 * size_t{bins} * sizeof(double));
     }
     fft_reald_inverse(s->fft, s->spec, s->buf);  // x_n = (1/N) sum_k X_k e^{+2 pi i k n / N}
     double norm = 1.0;
