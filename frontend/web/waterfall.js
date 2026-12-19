@@ -30,6 +30,8 @@
 //                    frequency; 0 for the default ends), fftWindow (the window's name) and held (the display held).
 
 const $ = id => document.getElementById(id);
+// This window has no connection of its own: the header writes the gateway's status from its own (header.js).
+globalThis.scmStatusFromHeader = true;
 const plot = new Plot($("wf"), 72, () => { repaintDue = true; requestDraw.now("wf"); });
 const requestDraw = ScmDisplay.scheduler(["wf"], () => draw());
 

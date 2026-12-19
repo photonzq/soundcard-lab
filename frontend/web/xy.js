@@ -20,6 +20,8 @@
 //                    fade, rate, rowFirst, rowEnd, generation, records, framesHeld, seq, x0, dx}
 
 const $ = id => document.getElementById(id);
+// This window has no connection of its own: the header writes the gateway's status from its own (header.js).
+globalThis.scmStatusFromHeader = true;
 const XY_MAX_FRAMES = 131072;  // the gateway takes at most 65 536 pixels, the engine sends 2 points a pixel unreduced
 let trace = null;           // the newest trace message
 let lastTraceAt = 0;        // performance.now() of its arrival

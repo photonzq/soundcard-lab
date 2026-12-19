@@ -9,7 +9,8 @@
 // option's text as its title, so that a text cut in a narrow list can still be read. It keeps its own WebSocket to the
 // gateway that asks for no traces, so that it works the same on every page without the page's script. The status line
 // is the one part the page's script writes, through ScmHeader below, since the page knows its own connection and its
-// own state.
+// own state; a window without a connection of its own (the 3D waterfall's and the X-Y window's, whose data come from the
+// main page) sets globalThis.scmStatusFromHeader, and the header writes the line from its own connection's states.
 (() => {
     "use strict";
     const $ = id => document.getElementById(id);
@@ -313,15 +314,19 @@
     }
     globalThis.ScmDisplay?.onChange(() => sendRate(pageSocket));
     function onText(data) {
-        if (typeof data !== "string") return;
-        if (data.startsWith('{"type":"queue"')) { onQueue(JSON.parse(data)); return; }
+        if (typeof data !== "string") return null;
+        if (data.startsWith('{"type":"queue"')) { onQueue(JSON.parse(data)); return null; }
         // a preset's load report, to the page that asked (settings.js; framework_plan.md, Section 86.13)
-        if (data.startsWith('{"type":"preset_report"')) { S?.presetReport?.(JSON.parse(data)); return; }
-        if (!data.startsWith('{"type":"state"')) return;
+        if (data.startsWith('{"type":"preset_report"')) { S?.presetReport?.(JSON.parse(data)); return null; }
+        if (!data.startsWith('{"type":"state"')) return null;
         const m = JSON.parse(data);
         show(m);
         S?.state(m);
+        return m;
     }
+    // A window without a connection of its own (scmStatusFromHeader, above): the header's own connection writes the
+    // status line, as a page's script writes it from its own (ScmHeader.gateway, ScmHeader.retrying).
+    const statusFromHeader = () => globalThis.scmStatusFromHeader === true && !pageSocket;
     function attach(ws) {
         if (!ws || typeof ws.addEventListener !== "function") return;
         pageSocket = ws;
@@ -352,12 +357,14 @@
         ws.onmessage = ev => {
             const pageMessage = typeof ev.data === "string" && ev.data.startsWith('{"type":"page"');
             if (pageMessage) ownReplies?.hello(JSON.parse(ev.data));
-            onText(ev.data);
+            const m = onText(ev.data);
+            if (m && statusFromHeader()) status(m.status, m.level, "", m.status_detail, true);
         };
         ws.onclose = () => {
             if (own !== ws) return;
             own = null;
             lost();
+            if (statusFromHeader()) status(UNREACHABLE + "; retrying", "error");
             if (!shutDown) setTimeout(connect, 2000);  // shut down from this page: nothing to connect to
         };
     }

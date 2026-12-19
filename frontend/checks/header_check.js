@@ -667,6 +667,58 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
               shows(said, "status-warning") ? 1 : 0, 1, 0);
     }
 
+    {
+        // A window without a connection of its own (the 3D waterfall's, the X-Y window's) asks the header to write the
+        // status line from its own connection's states (scmStatusFromHeader), which a page's script does otherwise.
+        const ids7 = {"status": node({textContent: "connecting to the gateway", className: ""}),
+                      "hdr-output": node({}), "hdr-clip-in": badge(), "hdr-clip-out": badge()};
+        let clock7 = 0;
+        const timers7 = [];
+        const sandbox7 = Object.assign({}, sandbox, {
+            document: {getElementById: id => ids7[id] || null, querySelector: () => node({}), querySelectorAll: () => []},
+            window: {localStorage: {getItem: () => null, setItem: () => {}}},
+            Date: {now: () => clock7},
+            setTimeout: (fn, ms) => { timers7.push({at: clock7 + ms, fn, every: 0}); return timers7.length; },
+            clearTimeout: id => { if (timers7[id - 1]) timers7[id - 1].fn = null; },
+            setInterval: (fn, ms) => { timers7.push({at: clock7 + ms, fn, every: ms}); return timers7.length; },
+            scmSockets: undefined, scmStatusFromHeader: true,
+        });
+        const advance7 = ms => {
+            const end = clock7 + ms;
+            for (;;) {
+                const due = timers7.filter(t => t.fn && t.at <= end).sort((a, b) => a.at - b.at)[0];
+                if (!due) break;
+                clock7 = due.at;
+                const fn = due.fn;
+                if (due.every) due.at += due.every; else due.fn = null;
+                fn();
+            }
+            clock7 = end;
+        };
+        vm.createContext(sandbox7);
+        vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "header.js"), "utf8"), sandbox7,
+                        {filename: "header.js"});
+        const before7 = sockets.length;
+        advance7(1000);
+        const ws7 = sockets[sockets.length - 1];
+        check("a window without a connection: the header's own after a second (count)", sockets.length - before7, 1, 0);
+        ws7.onopen();
+        ws7.readyState = 1;
+        const line7 = ids7.status;
+        check("  before any state the line keeps its first text (1 = 'connecting to the gateway')",
+              line7.textContent === "connecting to the gateway" ? 1 : 0, 1, 0);
+        ws7.onmessage({data: JSON.stringify(state({status: "running", level: "ok"}))});
+        check(`  the gateway's 'running' at the level ok empties it ("${line7.textContent}"; 1 = empty)`,
+              line7.textContent === "" ? 1 : 0, 1, 0);
+        ws7.onmessage({data: JSON.stringify(state({status: "input stream open", level: "warning"}))});
+        check(`  a warning shows ("${line7.textContent}"; 1 = input stream open, in the caution colour)`,
+              line7.textContent === "input stream open" && line7.className === "status-warning" ? 1 : 0, 1, 0);
+        ws7.onclose();
+        check(`  its connection lost: "${line7.textContent}" (1 = the gateway is not reachable; retrying)`,
+              line7.textContent === "the gateway is not reachable; retrying" && line7.className === "status-error" ?
+              1 : 0, 1, 0);
+    }
+
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exit(failed.length ? 1 : 0);
 })();
