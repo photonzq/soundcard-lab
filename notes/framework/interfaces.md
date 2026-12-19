@@ -2807,7 +2807,11 @@ $-92$ dB. The averages:
 **The equivalent count.** The result's `equivalent_segments` is the number of independent segments a linear mean
 would need for the same scatter. The first $N$ segments have equal weights in either mean. After that, each
 exponential update scales the sum of squared weights $q$ by $(1-\alpha)^2$ and adds $\alpha^2$, where $\alpha=1/N$.
-The equivalent count $1/q$ starts at $N$ and approaches $2N-1$. This estimate omits correlations due to overlap.
+The equivalent count $1/q$ starts at $N$ and approaches $2N-1$. With overlap, two segments $s$ samples apart count
+by $\rho(s) = \mathrm{OC}(s)^2$, the square of the window's overlap correlation at that distance, so that
+$q = \sum_m \sum_l v_m v_l\, \rho(t_l - t_m)$ over the weights $v$ and the first samples $t$ of the segments in
+the average, kept as each one enters (framework_plan.md, Sections 84.4 and 101.2); segments after a break, the
+vector average's triggered ones among them, count independent of those before.
 
 **Holding.** A held average keeps forming segments on the hop grid but adds none, and its last result stays
 published with flag bit 6; continuing adds again. "Until stopped" is the linear average with $N = 0$, held and
@@ -7103,8 +7107,12 @@ on the FRA page.
 forms `3` and `4`, `publish_spectrum` writes `welch_correlation(w, phat, L->cross)` into the cross row (`rows = ch + 1`,
 `RESF_CROSS` set, `ResultBuffer.cross_form` = 3 or 4): `nfft / 2 + 1` linear 32-bit floats at lags
 $-N/4, \ldots, +N/4$ frames (index $i$ at lag $i - N/4$ frames; a positive lag means channel $b$ is later than
-channel $a$), divided by the window's circular autocorrelation clamped below at $10^{-3}$. Bins below $10^{-12}$ of the
-largest $|G_{ab}|$ are zeroed before the phase transform's inverse FFT.
+channel $a$). For both forms the pair's products and frame energies come from transforms of their own with the Hann
+window, whatever the spectrum's window (the spectrum's own transforms when its window is Hann; framework_plan.md,
+Section 101.3). The plain form is normalised by the two channels' frame energies, averaged with the products'
+weights in every mode (Section 101.1), and divided by Hann's circular autocorrelation clamped below at $10^{-3}$;
+the phase transform is not divided. Bins below $10^{-12}$ of the largest $|G_{ab}|$ are zeroed before the phase
+transform's inverse FFT.
 
 **Gateway and Files.** `state.spectrum.cross` accepts `"off"`, `"magnitude"`, `"real"`, `"correlation"`,
 `"correlation_phat"` and `"real_signed"` (the gateway's fallback spectrum without an engine results mapping treats the
