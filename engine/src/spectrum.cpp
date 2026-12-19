@@ -134,8 +134,9 @@ bool welch_init(Welch* s, const WelchConfig* cfg) {
     s->acc = static_cast<double*>(std::calloc(size_t{bins} * cfg->channels, sizeof(double)));
     s->xacc = static_cast<double*>(std::calloc(2 * size_t{bins}, sizeof(double)));
     s->vacc = static_cast<double*>(std::calloc(2 * size_t{bins} * cfg->channels, sizeof(double)));
+    if (cfg->vector) s->rot = static_cast<double*>(std::malloc(2 * size_t{bins} * sizeof(double)));
     if (!s->fft || !s->window || !s->segment || !s->buf || !s->work || !s->spec || !s->spec_a || !s->spec_b ||
-        !s->acc || !s->xacc || !s->vacc || !window_fill_d(cfg->window, n, s->window)) {
+        !s->acc || !s->xacc || !s->vacc || (cfg->vector && !s->rot) || !window_fill_d(cfg->window, n, s->window)) {
         welch_free(s);
         return false;
     }
@@ -158,6 +159,7 @@ void welch_free(Welch* s) {
     std::free(s->acc);
     std::free(s->xacc);
     std::free(s->vacc);
+    std::free(s->rot);
     std::free(s->wcorr);
     std::memset(s, 0, sizeof(*s));
 }
@@ -183,6 +185,13 @@ static void process_segment(Welch* s) {
     if (mode == AVG_EXPONENTIAL && s->cfg.average_count > 0 && s->segments + 1 > s->cfg.average_count)
         w = 1.0 / s->cfg.average_count;
     const bool replace = mode == AVG_NONE || s->segments == 0;
+    if (s->cfg.vector) {  // the rotation to the trigger, exp(-i 2 pi k shift / n): the same for every channel
+        const double step = -2.0 * 3.14159265358979323846 * s->shift / n;
+        for (uint32_t k = 0; k < bins; ++k) {
+            s->rot[2 * k] = std::cos(step * k);
+            s->rot[2 * k + 1] = std::sin(step * k);
+        }
+    }
     for (uint32_t c = 0; c < s->cfg.channels; ++c) {
         const float* x = s->segment + size_t{c} * n;
         double mean = 0.0;
@@ -197,9 +206,8 @@ static void process_segment(Welch* s) {
             // the complex spectrum rotated to the trigger, X_k exp(-i 2 pi k shift / n), averaged as a complex
             // number; the power row is the power of that mean (Section 52)
             double* v = s->vacc + 2 * size_t{c} * bins;
-            const double step = -2.0 * 3.14159265358979323846 * s->shift / n;
             for (uint32_t k = 0; k < bins; ++k) {
-                const double cr = std::cos(step * k), ci = std::sin(step * k);
+                const double cr = s->rot[2 * k], ci = s->rot[2 * k + 1];
                 const double re = s->spec[2 * k] * cr - s->spec[2 * k + 1] * ci;
                 const double im = s->spec[2 * k] * ci + s->spec[2 * k + 1] * cr;
                 if (replace) { v[2 * k] = re; v[2 * k + 1] = im; }
@@ -357,17 +365,23 @@ void welch_correlation(Welch* s, bool phat, double* out) {
         const double w0 = s->wcorr[0] > 0.0 ? s->wcorr[0] : 1.0;
         for (uint32_t i = 0; i < n; ++i) s->wcorr[i] /= w0;
     }
-    double big = 0.0;
-    for (uint32_t k = 0; k < bins; ++k)
-        big = std::fmax(big, std::hypot(s->xacc[2 * k], s->xacc[2 * k + 1]));
-    for (uint32_t k = 0; k < bins; ++k) {
-        double re = s->xacc[2 * k], im = s->xacc[2 * k + 1];
-        if (phat) {  // unit magnitude; a bin far below the largest carries no phase worth keeping
-            const double m = std::hypot(re, im);
-            if (m > 1e-12 * big) { re /= m; im /= m; } else { re = 0.0; im = 0.0; }
+    if (phat) {  // unit magnitude; a bin far below the largest carries no phase worth keeping
+        // each bin's magnitude once, kept in buf until the inverse overwrites it; the plain correlation needs none
+        // (performance_review.md, "Suggested optimizations", C22)
+        double big = 0.0;
+        for (uint32_t k = 0; k < bins; ++k) {
+            s->buf[k] = std::hypot(s->xacc[2 * k], s->xacc[2 * k + 1]);
+            big = std::fmax(big, s->buf[k]);
         }
-        s->spec[2 * k] = re;
-        s->spec[2 * k + 1] = im;
+        for (uint32_t k = 0; k < bins; ++k) {
+            double re = s->xacc[2 * k], im = s->xacc[2 * k + 1];
+            const double m = s->buf[k];
+            if (m > 1e-12 * big) { re /= m; im /= m; } else { re = 0.0; im = 0.0; }
+            s->spec[2 * k] = re;
+            s->spec[2 * k + 1] = im;
+        }
+    } else {
+        std::memcpy(s->spec, s->xacc, 2 * size_t{bins} * sizeof(double));
     }
     fft_reald_inverse(s->fft, s->spec, s->buf);  // x_n = (1/N) sum_k X_k e^{+2 pi i k n / N}
     double norm = 1.0;

@@ -1,5 +1,5 @@
-"""Plan Section 99.12, the zoom spectrum as built: the engine, the gateway and the window, Table 228 (the checks of
-Section 99.4 at 160 dB and the build's own, as run), Figures 270 (the parts as built, fig_zoom_built.py) and 271 (the
+"""Plan Section 99.12, the zoom spectrum as built: the engine, the gateway and the window, Table 236 (the checks of
+Section 99.4 at 160 dB and the build's own, as run), Figures 275 (the parts as built, fig_zoom_built.py) and 276 (the
 window with made-up results, from frontend/checks/zoomspectrum_render_check.py), what the build decided on its own and
 what is not done; a sentence in Section 99's opening naming Sections 99.7 to 99.12.
 
@@ -15,8 +15,8 @@ TEXT = r"""
 ### 99.12 The zoom spectrum as built
 
 The list of Section 99.9, with the answers of Section 99.11, is built in the engine, the gateway and a window of its
-own, and checked with Section 99.4's checks at 160 dB and the build's own (Table 228). Figure 270 shows the parts and
-Figure 271 the window with made-up results. The contract, every command, field and message, is interfaces.md
+own, and checked with Section 99.4's checks at 160 dB and the build's own (Table 236). Figure 275 shows the parts and
+Figure 276 the window with made-up results. The contract, every command, field and message, is interfaces.md
 Section 40.
 
 **The engine.** `lockin_feed` writes the IQ product of the tapped demodulator (Eq. 370) for every frame into the
@@ -50,21 +50,21 @@ spectrogram and a 3D view of its own, one row per completed record, that fold aw
 waterfall's own code, which moved into `frontend/web/wf3d.js` for both windows to share; the 3D waterfall window draws
 as before (its page check passes unchanged).
 
-![Figure 270](figures/framework_zoom_built.png)
+![Figure 275](figures/framework_zoom_built.png)
 
-*Figure 270. The zoom spectrum as built: the lock-in bank's IQ product tapped before its sections, the half-band chain,
+*Figure 275. The zoom spectrum as built: the lock-in bank's IQ product tapped before its sections, the half-band chain,
 the ring and the worker thread in the engine, the result slot, the gateway with the settings, frames and rows it keeps,
 and the zoom window, which the main page and the Lock-in page open; the window's settings reach the engine as commands
 through the gateway. Built and checked. Drawing: `scripts_archive/zoom/fig_zoom_built.py`.*
 
-![Figure 271](figures/framework_zoom_window.png)
+![Figure 276](figures/framework_zoom_window.png)
 
-*Figure 271. The zoom window in a headless Edge with made-up results, not a measurement: a carrier at 1 kHz on the
+*Figure 276. The zoom window in a headless Edge with made-up results, not a measurement: a carrier at 1 kHz on the
 centre line with a skirt, the mains' sidebands at ±50 Hz and ±100 Hz, a spur that drifts across the records, at
 $m = 8$ and 1600 lines (146.5 Hz span); the record in progress a quarter filled, lighter and broader beside the
 average; below, the spectrogram and the 3D view of 40 records. Source: `frontend/checks/zoomspectrum_render_check.py`.*
 
-*Table 228. The checks as run on Windows (release build): Section 99.4's at 160 dB and the build's own. Sources:
+*Table 236. The checks as run on Windows (release build): Section 99.4's at 160 dB and the build's own. Sources:
 `research_records/zoom/zoom_checks_output.txt`, `zoom_reference_check_output.txt`, `zoom_gateway_check_output.txt`,
 `zoomspectrum_page_check_output.txt`, `zoomspectrum_render_check_output.txt`.*
 

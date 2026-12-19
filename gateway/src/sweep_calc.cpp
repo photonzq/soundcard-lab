@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <memory>
+#include <mutex>
 
 #include "engine_link.h"
 #include "fft.h"
@@ -61,15 +63,39 @@ void sweep_window(size_t n, std::vector<double>* w) {
     }
 }
 
-void sweep_power_spectrum(const double* x, size_t n, std::vector<double>* p, double* enbw) {
+// The window of the last length asked for, with its sum and the sum of its squares (taken in the order the blocks'
+// spectra took them), kept for the next block of that length: the Calibration page's reading measures up to ten blocks
+// of one length in a row, 6.7 million cosines a window at 5 s and 192 kHz (performance_review.md, "Suggested
+// optimizations", C23). Shared by the threads that measure; the mutex is held only to look it up or replace it.
+struct SweepWindowSums {
     std::vector<double> w;
-    sweep_window(n, &w);
-    double s = 0.0, s2 = 0.0, mean = 0.0;
-    for (size_t i = 0; i < n; ++i) {
-        s += w[i];
-        s2 += w[i] * w[i];
-        mean += x[i];
+    double s = 0.0, s2 = 0.0;
+};
+
+static std::shared_ptr<const SweepWindowSums> sweep_window_for(size_t n) {
+    static std::mutex mu;
+    static std::shared_ptr<const SweepWindowSums> last;
+    {
+        std::lock_guard<std::mutex> lock(mu);
+        if (last != nullptr && last->w.size() == n) return last;
     }
+    auto made = std::make_shared<SweepWindowSums>();
+    sweep_window(n, &made->w);
+    for (size_t i = 0; i < n; ++i) {
+        made->s += made->w[i];
+        made->s2 += made->w[i] * made->w[i];
+    }
+    std::lock_guard<std::mutex> lock(mu);
+    last = made;
+    return made;
+}
+
+void sweep_power_spectrum(const double* x, size_t n, std::vector<double>* p, double* enbw) {
+    const std::shared_ptr<const SweepWindowSums> ws = sweep_window_for(n);
+    const std::vector<double>& w = ws->w;
+    const double s = ws->s, s2 = ws->s2;
+    double mean = 0.0;
+    for (size_t i = 0; i < n; ++i) mean += x[i];
     mean = n ? mean / static_cast<double>(n) : 0.0;
     const size_t bins = n / 2 + 1;
     p->assign(bins, 0.0);
