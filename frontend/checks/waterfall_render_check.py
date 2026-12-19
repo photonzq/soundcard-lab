@@ -144,8 +144,19 @@ async def window_alone(cdp, base, out):
         await cdp.js("__rows(1)")
         await cdp.frames(1)
     await settle(cdp)
-    state = await cdp.js("({n: slices.length, brk: slices.filter(s => s.brk).length})")
-    check("30 rows more: 60 slices, the stack full, one after a break", state == {"n": 60, "brk": 1}, str(state))
+    state = await cdp.js("({n: slices.length, keep: keepCount(), brk: slices.filter(s => s.brk).length})")
+    check("30 rows more: the stack's 60 full and the slices past its front kept, one after a break (plan 80.8)",
+          state["n"] == min(71, state["keep"]) and state["n"] > 60 and state["brk"] == 1, str(state))
+    # the picture the shift made, with slices past the front in it, against a full repaint of the same slices: the pile
+    # at the bottom left stays where it was (plan Section 80.8)
+    await cdp.js(PIXELS + ", window.__before = window.__px, true")
+    await cdp.js("repaintDue = true; requestDraw.now('wf'); true")
+    cmp = await cdp.js(COMPARE)
+    check("with slices past the front: the shifted picture and a full repaint compared", cmp.get("n", -1) >= 0,
+          f"{cmp.get('total')} pixels, {cmp.get('painted')} painted")
+    check_close("  pixels that differ by more than 8 of 255 as shown (share of those painted)",
+                cmp.get("n", 0) / max(1, cmp.get("painted", 1)), 0.0, 5e-4)
+    print(f"    largest difference as shown {cmp.get('worst')} of 255; {cmp.get('n')} pixels above 8")
     await cdp.shot(out / "waterfall_live.png", "#wf-panel")
     cost = await cdp.js(COST)
     print(f"    cost: a slice added by the shift {cost['added']:.2f} ms, a frame without a repaint {cost['frame']:.2f} ms, "

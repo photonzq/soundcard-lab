@@ -224,15 +224,15 @@ setSel("wf-slices", 20);
 check("20 slices: a hello asks for 20 more from the main page (slices asked)", hellos().at(-1).m.slices, 20, 0);
 deliver(rowsMsg(Array.from({length: 19}, (_, i) => -45 + i)));
 deliver(rowsMsg([-20]));
-const g20 = run("geometry(plot)"), spill20 = run("spill(geometry(plot))");
-const lineW = Math.max(1, Math.round(g20.dpr));
+const gPast = run("geometry(plot)"), spillPast = run("spill(geometry(plot))");
+const lineW = Math.max(1, Math.round(gPast.dpr));
 check("the places past the front that still show: ceil((hs + line) / dy), or fewer at the left edge (places)",
-      spill20, Math.min(Math.ceil((g20.hs + lineW) / g20.dy), g20.dx > 0 ? Math.ceil(g20.Mw / g20.dx) : Infinity), 0);
-const ops20 = run("pic").cx.ops, fromClear = ops20.slice(ops20.map(o => o.name).lastIndexOf("clearRect"));
+      spillPast, Math.min(Math.ceil((gPast.hs + lineW) / gPast.dy), gPast.dx > 0 ? Math.ceil(gPast.Mw / gPast.dx) : Infinity), 0);
+const opsPast = run("pic").cx.ops, fromClear = opsPast.slice(opsPast.map(o => o.name).lastIndexOf("clearRect"));
 check("the 20th new slice is shifted in like the others, no repaint every N slices (fills since the clear)",
       fromClear.filter(o => o.name === "fill").length, 1, 0);
-const kept20 = Math.min(26, 20 + spill20);  // 6 slices before, 20 new
-check("the slices kept: the stack's 20 and those past its front that still show (slices)", run("slices.length"), kept20,
+const keptPast = Math.min(26, 20 + spillPast);  // 6 slices before, 20 new
+check("the slices kept: the stack's 20 and those past its front that still show (slices)", run("slices.length"), keptPast,
       0);
 
 // ---- every slice again once the slices stop ---------------------------------------------------------------------------
@@ -242,11 +242,11 @@ clock.t += 1500;
 intervals.forEach(fn => fn());
 flush();
 check("1.5 s without a slice: every slice drawn again once, those past the front too (fills added)",
-      run("pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, kept20, 0);
+      run("pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, keptPast, 0);
 intervals.forEach(fn => fn());
 flush();
 check("  and not again at the next second (fills added)",
-      run("pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, kept20, 0);
+      run("pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, keptPast, 0);
 check("  the hello goes on each second (1 = yes)", yes(hellos().length >= 4), 1, 0);
 clock.t += 3000;
 deliver(Object.assign({type: "scm-wf-context"}, CONTEXT));
@@ -270,15 +270,22 @@ check("by level: the colour map's row shown (1 = yes)", yes(elements["wf-cmap-ro
 run("requestDraw.now('wf')");
 ops = run("pic").cx.ops;
 const grads = ops.slice(ops.map(o => o.name).lastIndexOf("clearRect")).filter(o => o.name === "createLinearGradient");
-check("by level: a gradient per slice for the line, lines filled plain (gradients)", grads.length, 20, 0);
+// the slices a repaint draws: the stack's and those past its front the window holds (plan Section 80.8)
+const drawnNow = () => run("Math.min(slices.length - geometry(plot).i0, geometry(plot).n + spill(geometry(plot)))");
+// a slice after a break is drawn in the marker colour, with no gradient
+const gradedNow = () => drawnNow() - run(`slices.slice(geometry(plot).i0, geometry(plot).i0 + ${drawnNow()})` +
+                                         ".filter(s => s.brk).length");
+check("by level: a gradient per slice drawn for the line, none after a break, lines filled plain (gradients)",
+      grads.length, gradedNow(), 0);
 const g20 = run("geometry(plot)");  // the stack of 20 slices
 check("  from the newest slice's baseline up to the top of its height (1 = yes)",
       yes(grads[0].args[0] === 0 && grads[0].args[1] === g20.y0 && grads[0].args[3] === g20.y0 - g20.hs), 1, 0);
 setSel("wf-draw", "filled");
 run("requestDraw.now('wf')");
 ops = run("pic").cx.ops;
-check("by level, filled: two gradients per slice, line and fill (gradients)",
-      ops.slice(ops.map(o => o.name).lastIndexOf("clearRect")).filter(o => o.name === "createLinearGradient").length, 40, 0);
+check("by level, filled: two gradients per slice drawn, line and fill (gradients)",
+      ops.slice(ops.map(o => o.name).lastIndexOf("clearRect")).filter(o => o.name === "createLinearGradient").length,
+      2 * gradedNow(), 0);
 setSel("wf-colour", "channel");
 
 // ---- the floor and the scale ----------------------------------------------------------------------------------------------
@@ -411,7 +418,8 @@ check("Z from 50 to 120 ms: slices 5 to 11 drawn, seven filling the depth (Eq. 3
 let zops = run("pic").cx.ops, zrep = zops.slice(zops.map(o => o.name).lastIndexOf("clearRect"));
 const scz = run("scale()"), hOfLevel = L => (L - scz.bottom) / (scz.top - scz.bottom);
 const firstPoint = ops => ops.find(o => o.name === "lineTo");
-check("  every one of the seven drawn again, back to front (fills)", zrep.filter(o => o.name === "fill").length, 7, 0);
+check("  the seven drawn again, back to front, and the older ones past their front (fills)",
+      zrep.filter(o => o.name === "fill").length, drawnNow(), 0);
 check("  slice 5 (-86 dBFS) at the back: its first point at y0 - h hs, h kept in 32-bit floats (px)",
       firstPoint(zrep).args[1], gz.y0 - hOfLevel(-86) * gz.hs, 1e-4);
 tx = drawTexts();
