@@ -1,7 +1,8 @@
 // The header shared by every page (notes/framework/interfaces.md, Section 8.3), in one row that keeps its height
 // whatever it shows: the links to the other pages with the current one marked; then, at the right end, the messages,
-// that is Stop output's reply, the recording's indicator, the clipping badges for the input and the output and the
-// status line, each only while it has something to say, the status line next to the acquisition summary (rate, mode,
+// that is Stop output's reply, the note of a program's change, the recording's indicator, the clipping badges for the
+// input and the output and the status line, each only while it has something to say, the status line next to the
+// acquisition summary (rate, mode,
 // gaps, underruns); the summary with its Clear, the Settings button, the output indicator and Stop output. No line is
 // kept for the messages; they take the room between the links and the summary, and none of them moves the summary or
 // what follows it. It also keeps the page's layout across reloads, and gives every list (<select>) the selected
@@ -178,10 +179,28 @@
     document.querySelector(".header-msgs")?.insertAdjacentHTML("afterend",
         '<span id="hdr-health" class="small"></span>' +
         '<button id="hdr-health-clear" class="slot-hidden" type="button" title="Clear stream counters (gaps, underruns, clipped samples)" aria-label="Clear stream counters">&times;</button>');
+    // A program's change through the REST routes (the state's `remote`; framework_plan.md, Section 50.9) shows for
+    // HOLD_MS right after Stop output's reply, the least needed of the messages, cut with an ellipsis where the
+    // messages are short of room, its whole text as its title. A page that opens after a change does not show it.
     document.querySelector(".stop-message")?.insertAdjacentHTML("afterend",
+        '<span id="hdr-remote" class="small" hidden></span>' +
         '<a id="hdr-rec" href="/files" target="scm-files" hidden></a>' +
         '<button id="hdr-rec-stop" type="button" hidden>Stop recording</button>');
     const health = $("hdr-health"), healthClear = $("hdr-health-clear"), recLink = $("hdr-rec"), recStop = $("hdr-rec-stop");
+    const remoteNote = $("hdr-remote");
+    let remoteCount = null, remoteAt = -Infinity;
+    function showRemote(r, now) {
+        if (!remoteNote) return;
+        const count = r ? r.count : 0;
+        if (remoteCount !== null && count > remoteCount) {
+            remoteAt = now;
+            const text = `A program at ${r.address} sent ${r.type}`;
+            put(remoteNote, "textContent", text);
+            put(remoteNote, "title", text + " (" + new Date(r.time * 1000).toLocaleTimeString() + ")");
+        }
+        remoteCount = count;
+        put(remoteNote, "hidden", now - remoteAt > HOLD_MS);
+    }
     healthClear?.addEventListener("click", () => {
         const socket = pageSocket || own;
         if (socket?.readyState === 1)
@@ -228,6 +247,7 @@
         showAcquisition(m);
         lastState = m;
         const now = Date.now();
+        showRemote(m.remote, now);
         // what sends output: the tones by their numbers on the generator page, sources, the FRA, and a sweep of the
         // Sweeps page, which plays tone 1 or a source without marking them on
         const parts = [];

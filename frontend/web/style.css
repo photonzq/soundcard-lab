@@ -678,7 +678,7 @@ header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-
    room, is cut with an ellipsis (its title holds the whole text). */
 .header-msgs { flex: 0 1 auto; min-width: 0; display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; overflow: hidden; }
 .header-msgs > * { flex: none; white-space: nowrap; }
-.header-msgs > #status, .header-msgs > .stop-message { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.header-msgs > #status, .header-msgs > .stop-message, .header-msgs > #hdr-remote { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .header-msgs > .stop-message:empty, .header-msgs > .clip-badge.off { display: none; }
 .clip-badge { flex: none; font-weight: 600; white-space: nowrap; }
 .clip-badge.off { visibility: hidden; }
