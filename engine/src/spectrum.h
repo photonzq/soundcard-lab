@@ -118,6 +118,8 @@ struct Welch {
     bool held;
     uint64_t segments;    // segments in the average (linear: at most average_count)
     uint64_t rejected;    // segments left out since the average started, for a clipped sample (reject_overload)
+    uint64_t clip_end;    // reject_overload: 1 + the index of the newest sample at or above 0.999 FS fed since the
+                          // last break or clear, 0 for none; a segment clipped when it lies past the segment's first
     uint64_t skip_before; // latest-frame mode: a segment ending before this index is checked for clipping but not
                           // transformed, since a later one is published first; live.cpp sets it before each feed, 0:
                           // none (framework_plan.md, Section 104)

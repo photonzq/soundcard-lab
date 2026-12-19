@@ -194,6 +194,7 @@ void welch_clear(Welch* s) {
     std::memset(s->vacc, 0, 2 * size_t{welch_bins(s)} * s->cfg.channels * sizeof(double));
     s->segments = 0;
     s->rejected = 0;
+    s->clip_end = 0;
     s->skip_before = 0;
     s->skipped = 0;
     s->fill = 0;
@@ -207,6 +208,7 @@ void welch_clear(Welch* s) {
 // independent of those (spectrum.h).
 void welch_break(Welch* s) {
     s->fill = 0;
+    s->clip_end = 0;  // the samples before a break are in no later segment
     s->ovl_n = 0;
 }
 
@@ -354,12 +356,15 @@ uint32_t welch_feed(Welch* s, const sample_t* frames, uint64_t n_frames, uint64_
         if (s->fill == 0) s->seg_first_index = first_index + f;
         const sample_t* fr = frames + f * ch;
         for (uint32_t c = 0; c < ch; ++c) s->segment[size_t{c} * n + s->fill] = fr[c];
+        if (s->cfg.reject_overload)  // the newest clipped sample, so that a segment's test is one comparison
+            for (uint32_t c = 0; c < ch; ++c)
+                if (!(std::fabs(fr[c]) < 0.999f)) s->clip_end = first_index + f + 1;
         if (++s->fill == n) {
             if (!s->held && !welch_complete(s)) {
-                // a segment that clipped is counted and left out, when the user asks for it (Section 51)
-                bool clipped = false;
-                if (s->cfg.reject_overload)
-                    for (size_t i = 0; i < size_t{n} * ch && !clipped; ++i) clipped = !(std::fabs(s->segment[i]) < 0.999f);
+                // a segment that clipped is counted and left out, when the user asks for it (Section 51): it holds
+                // a clipped sample exactly when the newest one lies at or after its first frame (framework_plan.md,
+                // Section 104), where every sample of the segment used to be read again
+                const bool clipped = s->cfg.reject_overload && s->clip_end > s->seg_first_index;
                 if (clipped) {
                     ++s->rejected;
                 } else if (s->cfg.average == AVG_NONE &&

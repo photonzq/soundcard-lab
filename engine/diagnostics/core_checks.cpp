@@ -1260,6 +1260,49 @@ static void check_latest_frame_skip() {
     }
 }
 
+// Overload rejection by the newest clipped sample (framework_plan.md, Section 104): the segments a linear average of
+// 1024 points and a hop of 256 rejects are those holding a sample at or above 0.999 FS, counted directly segment by
+// segment; two channels of a tone with a clipped sample at 40 places, fed in packets of 333 frames, a gap of 5000
+// frames after frame 20 000, and a restart of the indices at 0 after frame 35 000.
+static void check_clip_scan() {
+    std::printf("spectrum: overload rejection from the newest clipped sample\n");
+    const uint32_t n = 1024, hop = 256, ch = 2;
+    WelchConfig wc = {n, hop, ch, WIN_HANN, 48000.0, true, AVG_LINEAR, 0, true, false};
+    Welch w;
+    welch_init(&w, &wc);
+    const uint64_t total = 50000;
+    std::vector<float> x(total * ch);
+    uint64_t lcg = 5;
+    std::vector<bool> clip(total, false);
+    for (uint64_t i = 0; i < total; ++i)
+        for (uint32_t c = 0; c < ch; ++c) x[i * ch + c] = static_cast<float>(0.5 * std::sin(0.01 * i + c));
+    for (int k = 0; k < 40; ++k) {
+        lcg = lcg * 6364136223846793005ull + 1442695040888963407ull;
+        const uint64_t i = (lcg >> 20) % total;
+        x[i * ch + (k & 1)] = (k % 3 == 0) ? -1.0f : 1.0f;
+        clip[i] = true;
+    }
+    // the three runs, as (first frame of the data, its index, frames): the gap and the restart are breaks
+    const uint64_t runs[3][3] = {{0, 0, 20000}, {20000, 25000, 15000}, {35000, 0, 15000}};
+    uint64_t expected = 0, segs = 0;
+    for (const auto& r : runs) {
+        for (uint64_t f = 0; f < r[2]; f += 333)
+            welch_feed(&w, x.data() + (r[0] + f) * ch, std::min<uint64_t>(333, r[2] - f), r[1] + f);
+        for (uint64_t start = 0; start + n <= r[2]; start += hop) {  // the run's segments, tested directly
+            bool hit = false;
+            for (uint64_t i = start; i < start + n && !hit; ++i) hit = clip[r[0] + i];
+            expected += hit;
+            ++segs;
+        }
+    }
+    check("segments rejected, against a direct test of each", static_cast<double>(w.rejected),
+          static_cast<double>(expected), 0);
+    check("segments averaged and rejected, all of them", static_cast<double>(w.segments + w.rejected),
+          static_cast<double>(segs), 0);
+    check("some segments rejected and some kept (1 = yes)", expected > 0 && expected < segs ? 1.0 : 0.0, 1.0, 0);
+    welch_free(&w);
+}
+
 // ---- oscillator --------------------------------------------------------------------------------------------------
 
 // ---- live processing into the results mapping -----------------------------------------------------------------------
@@ -1887,6 +1930,7 @@ int main() {
     check_live();
     check_complete_average_published();
     check_latest_frame_skip();
+    check_clip_scan();
     check_live_persist();
     check_generator_follow();
     check_live_xy_persist();
