@@ -2474,6 +2474,152 @@ static void check_lockin_stats_reset_one() {
     lockin_free(&k);
 }
 
+// The statistics kept in blocks (framework_plan.md, Section 102) against two passes over the history, as lockin_stats
+// computed them before: a window of 5000 outputs (four blocks of 1024 and one of 904) at one output per frame, filled
+// and wrapped two and a half times with a snapshot after every 333 frames, the outputs turned by Auto phase, the
+// window shortened to 700 outputs (less than one block) and lengthened to 3000, and the statistics started again. The
+// means and the sample deviations agree within 1e-12 of their size; the counts are those the history holds.
+static void check_lockin_stats_blocks() {
+    std::printf("lock-in: statistics in blocks against two passes over the history\n");
+    const double fs = kFs, f = 1000.0, A = 0.2;
+    LockinBank k;
+    lockin_init(&k, fs, 1);
+    DemodConfig c = demod_defaults();
+    c.ref = REF_OSCILLATOR;
+    c.freq = f;
+    c.poles = 1;
+    c.tau = 0.001;
+    c.stats_window = 5000.0 / fs;
+    lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+    lockin_set_rate(&k, fs);  // one output a frame
+    check("one output a frame (decimation)", k.D, 1, 0);
+    check("the window's outputs", k.d[0].nw, 5000, 0);
+    uint64_t next = 0, lcg = 12345;
+    std::vector<LockinOutput> o(400);
+    auto feed = [&](uint64_t n) {
+        std::vector<float> x(n);
+        for (uint64_t i = 0; i < n; ++i) {
+            lcg = lcg * 6364136223846793005ull + 1442695040888963407ull;
+            const double noise = static_cast<double>(lcg >> 11) / 4503599627370496.0 - 1.0;
+            x[i] = static_cast<float>(A * std::sin(2.0 * kPiD * f * static_cast<double>(next + i) / fs) + 1e-3 * noise);
+        }
+        for (uint64_t i = 0; i < n; i += 333) {
+            const uint64_t m = std::min<uint64_t>(333, n - i);
+            lockin_feed(&k, x.data() + i, next + i, m, o.data(), static_cast<uint32_t>(o.size()));
+        }
+        next += n;
+    };
+    // the worst relative difference over the snapshots of one phase
+    auto worst_after = [&](uint64_t frames, uint64_t step) {
+        double worst = 0.0;
+        for (uint64_t done = 0; done < frames; done += step) {
+            feed(std::min(step, frames - done));
+            const Demodulator* d = &k.d[0];
+            const uint32_t m = d->hcount;
+            double ax = 0, ay = 0, bx = 0, by = 0;
+            for (uint32_t q = 0; q < m; ++q) {
+                ax += d->hist[2 * q];
+                ay += d->hist[2 * q + 1];
+            }
+            if (m > 0) {
+                ax /= m;
+                ay /= m;
+            }
+            for (uint32_t q = 0; q < m; ++q) {
+                bx += (d->hist[2 * q] - ax) * (d->hist[2 * q] - ax);
+                by += (d->hist[2 * q + 1] - ay) * (d->hist[2 * q + 1] - ay);
+            }
+            const double rx = m > 1 ? std::sqrt(bx / (m - 1)) : 0.0, ry = m > 1 ? std::sqrt(by / (m - 1)) : 0.0;
+            double mx, my, sx, sy;
+            lockin_stats(&k, 0, &mx, &my, &sx, &sy);
+            const double scale_m = std::max(std::hypot(ax, ay), 1e-30), scale_s = std::max(std::hypot(rx, ry), 1e-30);
+            worst = std::max({worst, std::fabs(mx - ax) / scale_m, std::fabs(my - ay) / scale_m,
+                              std::fabs(sx - rx) / scale_s, std::fabs(sy - ry) / scale_s});
+        }
+        return worst;
+    };
+    check("filled and wrapped: worst relative difference", worst_after(13000, 333), 0.0, 1e-12);
+    check("filled and wrapped: outputs held", k.d[0].hcount, 5000, 0);
+    check("Auto phase applied (1)", lockin_autophase(&k, 0), LOCKIN_AP_APPLIED, 0);
+    check("after Auto phase turned the outputs: worst relative difference", worst_after(3000, 250), 0.0, 1e-12);
+    lockin_set_stats(&k, 700.0 / fs, false);
+    check("window of 700 outputs, the newest kept", k.d[0].hcount, 700, 0);
+    check("window of 700 outputs: worst relative difference", worst_after(2000, 111), 0.0, 1e-12);
+    lockin_set_stats(&k, 3000.0 / fs, false);
+    check("window of 3000 outputs: worst relative difference", worst_after(7000, 333), 0.0, 1e-12);
+    lockin_set_stats(&k, 0.0, true);
+    check("started again: no output held", k.d[0].hcount, 0, 0);
+    check("started again, refilled: worst relative difference", worst_after(4000, 333), 0.0, 1e-12);
+    lockin_free(&k);
+}
+
+// The statistics of outputs whose mean lies far above their spread (framework_plan.md, Section 102): a 4-pole
+// demodulator of tau 50 ms at one output per frame, a tone of 0.2 with noise of 1e-6: X is about 0.141 and its
+// deviation over the window, mostly the end of the filter's settling, about 6e-7, the mean about 2 x 10^5 times the
+// deviation. Each block shifts its outputs by its own first one, so the means and the deviations agree with a
+// compensated (Kahan) two-pass reference within 1e-10 of the deviation; plain two passes in double (the statistics
+// before the blocks) are printed beside them for comparison.
+static void check_lockin_stats_precise() {
+    std::printf("lock-in: statistics of outputs far above their spread, against a compensated two-pass reference\n");
+    const double fs = kFs, f = 1000.0, A = 0.2;
+    LockinBank k;
+    lockin_init(&k, fs, 1);
+    DemodConfig c = demod_defaults();  // 4 poles, tau 50 ms
+    c.ref = REF_OSCILLATOR;
+    c.freq = f;
+    c.stats_window = 5000.0 / fs;
+    lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+    lockin_set_rate(&k, fs);  // one output a frame
+    const uint64_t n = 48000;  // 1 s: settled after 10 tau = 0.5 s, then 0.5 s of outputs, more than the window holds
+    std::vector<float> x(n);
+    uint64_t lcg = 777;
+    for (uint64_t i = 0; i < n; ++i) {
+        lcg = lcg * 6364136223846793005ull + 1442695040888963407ull;
+        const double noise = static_cast<double>(lcg >> 11) / 4503599627370496.0 - 1.0;
+        x[i] = static_cast<float>(A * std::sin(2.0 * kPiD * f * static_cast<double>(i) / fs) + 1e-6 * noise);
+    }
+    std::vector<LockinOutput> o(512);
+    for (uint64_t i = 0; i < n; i += 480)
+        lockin_feed(&k, x.data() + i, i, std::min<uint64_t>(480, n - i), o.data(), static_cast<uint32_t>(o.size()));
+    const Demodulator* d = &k.d[0];
+    const uint32_t m = d->hcount;
+    check("the window full (outputs)", m, 5000, 0);
+    // compensated sums: Kahan's summation in both passes
+    auto ksum = [&](auto term) {
+        double s = 0.0, comp = 0.0;
+        for (uint32_t q = 0; q < m; ++q) {
+            const double yv = term(q) - comp;
+            const double t = s + yv;
+            comp = (t - s) - yv;
+            s = t;
+        }
+        return s;
+    };
+    const double rx = ksum([&](uint32_t q) { return d->hist[2 * q]; }) / m;
+    const double ry = ksum([&](uint32_t q) { return d->hist[2 * q + 1]; }) / m;
+    const double sxr =
+        std::sqrt(ksum([&](uint32_t q) { return (d->hist[2 * q] - rx) * (d->hist[2 * q] - rx); }) / (m - 1));
+    const double syr =
+        std::sqrt(ksum([&](uint32_t q) { return (d->hist[2 * q + 1] - ry) * (d->hist[2 * q + 1] - ry); }) / (m - 1));
+    double mx, my, sx, sy;
+    lockin_stats(&k, 0, &mx, &my, &sx, &sy);
+    // plain two passes in double, as lockin_stats computed them before the blocks
+    double px = 0, bx = 0;
+    for (uint32_t q = 0; q < m; ++q) px += d->hist[2 * q];
+    px /= m;
+    for (uint32_t q = 0; q < m; ++q) bx += (d->hist[2 * q] - px) * (d->hist[2 * q] - px);
+    const double psx = std::sqrt(bx / (m - 1));
+    std::printf("   X: mean %.17g, deviation %.17g (the mean over the deviation %.3g)\n", rx, sxr, rx / sxr);
+    std::printf("   deviation of X, relative error: blocks %.3g, plain two passes %.3g\n", std::fabs(sx - sxr) / sxr,
+                std::fabs(psx - sxr) / sxr);
+    check("mean X against the reference, relative to the deviation", (mx - rx) / sxr, 0.0, 1e-10);
+    check("mean Y against the reference, relative to the deviation of X", (my - ry) / sxr, 0.0, 1e-10);
+    check("deviation of X against the reference (relative)", (sx - sxr) / sxr, 0.0, 1e-10);
+    check("deviation of Y against the reference, relative to its own size", (sy - syr) / std::max(syr, 1e-300), 0.0,
+          1e-10);
+    lockin_free(&k);
+}
+
 static void check_lockin_stats() {
     std::printf("lock-in: statistics window and reset\n");
     const double fs = kFs, f = 1000.0, A1 = 0.2, A2 = 0.05;
@@ -5332,6 +5478,8 @@ int main() {
     check_lockin_stats();
     check_lockin_stats_settled();
     check_lockin_stats_reset_one();
+    check_lockin_stats_blocks();
+    check_lockin_stats_precise();
     check_lockin_restart();
     check_lockin_retune();
     check_feedback();
