@@ -138,52 +138,10 @@ Both apply from the next login, and a new SSH session counts as one. Check it th
 
 ### 3. Room for the build folders (optional)
 
-The presets build into `~/soundcard-engine-build` and `~/soundcard-gateway-build`. On a machine whose system drive is
-small, make these links to folders on a larger drive. A USB drive formatted as btrfs with compression holds build trees
-in about half the space, and its checksums catch the silent errors cheap flash can make. Install the btrfs tools
-(`btrfs-progs`, the same name on every distribution above, for example `sudo apt install -y btrfs-progs`), then find
-the drive. In the commands below, `/dev/sdX` stands for the drive and `/dev/sdX1` for its partition, as `lsblk` shows
-them. Formatting erases the drive, so make sure the name is the drive you mean:
-
-```bash
-lsblk -o NAME,SIZE,MODEL,MOUNTPOINTS
-```
-
-```bash
-udisksctl unmount -b /dev/sdX1
-```
-
-```bash
-sudo mkfs.btrfs -f -L artifacts /dev/sdX1
-```
-
-Mount it at a fixed place on every start, by its UUID so that a changed device name does not matter. `nofail` lets the
-machine start without the drive:
-
-```bash
-sudo mkdir -p /mnt/artifacts
-```
-
-```bash
-echo "UUID=$(sudo blkid -s UUID -o value /dev/sdX1) /mnt/artifacts btrfs noatime,compress=zstd:1,nofail,x-systemd.device-timeout=10s 0 0" | sudo tee -a /etc/fstab
-```
-
-```bash
-sudo systemctl daemon-reload && sudo mount /mnt/artifacts && sudo chown "$USER": /mnt/artifacts
-```
-
-Then point the build folders there:
-
-```bash
-mkdir -p /mnt/artifacts/scm/engine-build /mnt/artifacts/scm/gateway-build
-ln -s /mnt/artifacts/scm/engine-build ~/soundcard-engine-build
-ln -s /mnt/artifacts/scm/gateway-build ~/soundcard-gateway-build
-```
-
-To unplug the drive for a while, run `sudo umount /mnt/artifacts` first; the line in `/etc/fstab` can stay. To give the
-drive up for good, unmount it, delete its line (`sudo sed -i.bak '\|/mnt/artifacts|d' /etc/fstab`, which keeps the old
-file as `/etc/fstab.bak`) and run `sudo systemctl daemon-reload`. For ext4 instead of btrfs, use `mkfs.ext4` and the
-options `ext4 noatime,nofail 0 2`.
+The presets build into `~/soundcard-engine-build` and `~/soundcard-gateway-build`, about 1 GB together for the release
+builds. On a machine whose system drive is small, these can be links (`ln -s`) to folders on another internal drive.
+A USB flash drive is too slow for them: on the Linux test machine one wrote at about 1 MB/s, builds on it stalled for
+many minutes, and its build folders went back to the machine's SSD.
 
 ### 4. A headset jack whose microphone the BIOS does not declare (some machines)
 
