@@ -1,0 +1,134 @@
+1. Design A: the share of the output rate that n first-order sections keep flat and protected
+   n  eps(dB)  R(dB)   b=B/fc    g=g_R/fc   share 2b/(g+b)   output rate for a 1 Hz / 10 Hz / 100 Hz span
+   1   0.10      80   0.15262   10000.000     0.0031 %        32761.5 /  327615.2 / 3276151.6 Hz
+   1   0.10     100   0.15262  100000.000     0.0003 %       327610.7 / 3276106.6 / 32761066.1 Hz
+   1   0.01      80   0.04801   10000.000     0.0010 %       104139.2 / 1041391.9 / 10413919.0 Hz
+   1   0.01     100   0.04801  100000.000     0.0001 %      1041387.4 / 10413874.0 / 104138740.4 Hz
+   2   0.10      80   0.10761      99.995     0.2150 %          465.1 /    4651.3 /   46512.7 Hz
+   2   0.10     100   0.10761     316.226     0.0680 %         1469.8 /   14698.5 /  146984.5 Hz
+   2   0.01      80   0.03394      99.995     0.0679 %         1473.6 /   14735.9 /  147359.4 Hz
+   2   0.01     100   0.03394     316.226     0.0215 %         4659.0 /   46590.4 /  465904.2 Hz
+   3   0.10      80   0.08778      21.521     0.8124 %          123.1 /    1230.9 /   12309.0 Hz
+   3   0.10     100   0.08778      46.405     0.3776 %          264.8 /    2648.4 /   26483.5 Hz
+   3   0.01      80   0.02771      21.521     0.2572 %          388.8 /    3888.3 /   38883.3 Hz
+   3   0.01     100   0.02771      46.405     0.1194 %          837.8 /    8378.5 /   83784.7 Hz
+   4   0.10      80   0.07598       9.950     1.5157 %           66.0 /     659.8 /    6597.6 Hz
+   4   0.10     100   0.07598      17.755     0.8522 %          117.3 /    1173.4 /   11733.7 Hz
+   4   0.01      80   0.02400       9.950     0.4812 %          207.8 /    2078.2 /   20782.3 Hz
+   4   0.01     100   0.02400      17.755     0.2699 %          370.4 /    3704.5 /   37044.9 Hz
+
+2. Design B: the half-band stages by their distance d from the end, rejection 100 dB
+   d  pass edge / input rate  stop edge / input rate  taps  nonzero  passband dev (dB)  stopband (dB)
+   0                0.195312                0.304688    63       33           9.78e-05          100.2
+   1                0.097656                0.402344    27       15           6.97e-05          104.4
+   2                0.048828                0.451172    23       13           8.52e-05          104.0
+   3                0.024414                0.475586    23       13           3.39e-05          109.1
+   4                0.012207                0.487793    15        9           3.23e-05          102.3
+   5                0.006104                0.493896    15        9           4.10e-06          102.3
+   6                0.003052                0.496948    15        9           7.77e-07          102.3
+   7                0.001526                0.498474    15        9           1.79e-07          102.3
+   (from d = 7 on, the same design as d = 7)
+   m stages from 48 kHz: multiply-adds per input sample and channel, the mixer's 2 included
+   m =  2:  33.50  (1.61 million per second at 48000 Hz)
+   m =  4:  29.38  (1.41 million per second at 48000 Hz)
+   m =  6:  22.34  (1.07 million per second at 48000 Hz)
+   m =  8:  20.59  (0.99 million per second at 48000 Hz)
+   m = 10:  20.15  (0.97 million per second at 48000 Hz)
+   m = 12:  20.04  (0.96 million per second at 48000 Hz)
+   m = 16:  20.00  (0.96 million per second at 48000 Hz)
+   m = 20:  20.00  (0.96 million per second at 48000 Hz)
+
+2. Design B: the half-band stages by their distance d from the end, rejection 80 dB
+   d  pass edge / input rate  stop edge / input rate  taps  nonzero  passband dev (dB)  stopband (dB)
+   0                0.195312                0.304688    55       29           8.84e-04           80.1
+   1                0.097656                0.402344    19       11           1.19e-03           80.5
+   2                0.048828                0.451172    19       11           7.86e-04           86.5
+   3                0.024414                0.475586    15        9           2.87e-04           84.5
+   4                0.012207                0.487793    15        9           5.41e-05           84.5
+   5                0.006104                0.493896    15        9           1.22e-05           84.5
+   6                0.003052                0.496948    15        9           2.97e-06           84.5
+   7                0.001526                0.498474    15        9           7.37e-07           84.5
+   (from d = 7 on, the same design as d = 7)
+   m stages from 48 kHz: multiply-adds per input sample and channel, the mixer's 2 included
+   m =  2:  27.50  (1.32 million per second at 48000 Hz)
+   m =  4:  22.88  (1.10 million per second at 48000 Hz)
+   m =  6:  20.72  (0.99 million per second at 48000 Hz)
+   m =  8:  20.18  (0.97 million per second at 48000 Hz)
+   m = 10:  20.04  (0.96 million per second at 48000 Hz)
+   m = 12:  20.01  (0.96 million per second at 48000 Hz)
+   m = 16:  20.00  (0.96 million per second at 48000 Hz)
+   m = 20:  20.00  (0.96 million per second at 48000 Hz)
+
+2b. Design B, equiripple half-bands, rejection 100 dB
+   d  length  multiplies per real output  passband dev (dB)  stopband (dB)
+   0      55                          15           8.07e-05          100.6
+   1      19                           6           2.19e-05          112.0
+   2      11                           4           3.71e-05          107.4
+   3      11                           4           5.60e-07          143.8
+   4       7                           3           7.07e-06          121.8
+   5       7                           3           4.41e-07          145.9
+   6       7                           3           2.76e-08          170.0
+   7       7                           3           1.74e-09          194.0
+   (from d = 7 on, the same design as d = 7)
+   m   multiplies per input sample   passband dev (dB)   delay (frames, s at 48 kHz)   settling (frames, s)
+    2                       15.50            1.03e-04           63.0     0.0013             126    0.0026
+    4                       11.38            1.40e-04          267.0     0.0056             534    0.0111
+    6                        8.84            1.48e-04         1077.0     0.0224            2154    0.0449
+    8                        8.21            1.48e-04         4317.0     0.0899            8634    0.1799
+   10                        8.05            1.48e-04        17277.0     0.3599           34554    0.7199
+   12                        8.01            1.48e-04        69117.0     1.4399          138234    2.8799
+   16                        8.00            1.48e-04      1105917.0    23.0399         2211834   46.0799
+   20                        8.00            1.48e-04     17694717.0   368.6399        35389434  737.2799
+
+2b. Design B, equiripple half-bands, rejection 80 dB
+   d  length  multiplies per real output  passband dev (dB)  stopband (dB)
+   0      43                          12           7.54e-04           81.2
+   1      15                           5           2.43e-04           91.1
+   2      11                           4           3.71e-05          107.4
+   3       7                           3           1.14e-04           97.7
+   4       7                           3           7.07e-06          121.8
+   5       7                           3           4.41e-07          145.9
+   6       7                           3           2.76e-08          170.0
+   7       7                           3           1.74e-09          194.0
+   (from d = 7 on, the same design as d = 7)
+   m   multiplies per input sample   passband dev (dB)   delay (frames, s at 48 kHz)   settling (frames, s)
+    2                       13.00            9.96e-04           49.0     0.0010              98    0.0020
+    4                        9.75            1.15e-03          209.0     0.0044             418    0.0087
+    6                        8.44            1.15e-03          845.0     0.0176            1690    0.0352
+    8                        8.11            1.15e-03         3389.0     0.0706            6778    0.1412
+   10                        8.03            1.15e-03        13565.0     0.2826           27130    0.5652
+   12                        8.01            1.15e-03        54269.0     1.1306          108538    2.2612
+   16                        8.00            1.15e-03       868349.0    18.0906         1736698   36.1812
+   20                        8.00            1.15e-03     13893629.0   289.4506        27787258  578.9012
+
+3. Design B at 48000 Hz, N = 2048 complex points, 1600 lines; the equiripple chain at 100 dB
+   m   output rate (Hz)   span (Hz)       line spacing (Hz)   record time     multiplies   delay (s)   settling (s)
+    1     24000.000000  18750.000000           1.172e+01       0.085 s        17.00      0.0006        0.0011
+    2     12000.000000   9375.000000           5.859e+00       0.171 s        15.50      0.0013        0.0026
+    3      6000.000000   4687.500000           2.930e+00       0.341 s        12.75      0.0027        0.0055
+    4      3000.000000   2343.750000           1.465e+00       0.683 s        11.38      0.0056        0.0111
+    5      1500.000000   1171.875000           7.324e-01       1.365 s         9.69      0.0112        0.0224
+    6       750.000000    585.937500           3.662e-01       2.731 s         8.84      0.0224        0.0449
+    7       375.000000    292.968750           1.831e-01       5.461 s         8.42      0.0449        0.0899
+    8       187.500000    146.484375           9.155e-02      10.923 s         8.21      0.0899        0.1799
+    9        93.750000     73.242188           4.578e-02      21.845 s         8.11      0.1799        0.3599
+   10        46.875000     36.621094           2.289e-02      43.691 s         8.05      0.3599        0.7199
+   11        23.437500     18.310547           1.144e-02      87.381 s         8.03      0.7199        1.4399
+   12        11.718750      9.155273           5.722e-03        2.91 min         8.01      1.4399        2.8799
+   13         5.859375      4.577637           2.861e-03        5.83 min         8.01      2.8799        5.7599
+   14         2.929688      2.288818           1.431e-03       11.65 min         8.00      5.7599       11.5199
+   15         1.464844      1.144409           7.153e-04       23.30 min         8.00     11.5199       23.0399
+   16         0.732422      0.572205           3.576e-04       46.60 min         8.00     23.0399       46.0799
+   17         0.366211      0.286102           1.788e-04       93.21 min         8.00     46.0799       92.1599
+   18         0.183105      0.143051           8.941e-05        3.11 h         8.00     92.1599      184.3199
+   19         0.091553      0.071526           4.470e-05        6.21 h         8.00    184.3199      368.6399
+   20         0.045776      0.035763           2.235e-05       12.43 h         8.00    368.6399      737.2799
+
+4. Design C: one transform of the whole band, and design D: a Goertzel filter per line
+   C: resolution  0.100000 Hz needs N =     524288 (     10.9 s of data):      8.0 MiB per channel, a frame of every bin    1.00 MiB,   2.28 million operations per second
+   C: resolution  0.022900 Hz needs N =    2097152 (     43.7 s of data):     32.0 MiB per channel, a frame of every bin    4.00 MiB,   2.52 million operations per second
+   C: resolution  0.010000 Hz needs N =    8388608 (    174.8 s of data):    128.0 MiB per channel, a frame of every bin   16.00 MiB,   2.76 million operations per second
+   C: resolution  0.000715 Hz needs N =  134217728 (   2796.2 s of data):   2048.0 MiB per channel, a frame of every bin  256.00 MiB,   3.24 million operations per second
+   D:   400 lines at 48000 Hz:     19.2 million multiply-adds per second and channel (one per line and sample, as a Goertzel filter)
+   D:  1600 lines at 48000 Hz:     76.8 million multiply-adds per second and channel (one per line and sample, as a Goertzel filter)
+   D:  6400 lines at 48000 Hz:    307.2 million multiply-adds per second and channel (one per line and sample, as a Goertzel filter)
