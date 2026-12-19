@@ -21,16 +21,23 @@
 // average_count = N > 0 it stops at N segments (welch_complete); AVG_EXPONENTIAL starts as the mean and then weights
 // each new segment by 1/N, a time constant of N segments; AVG_PEAK_HOLD keeps the largest value of each bin;
 // AVG_NONE shows the latest segment. A zero-initialised configuration gives the unbounded linear mean.
-// The reported equivalent segment count for a mean is the reciprocal of the sum of squared weights. At N segments
-// the exponential mean still has equal weights. With new-sample weight a = 1/N, the squared-weight sum then tends
-// to a^2 / (1 - (1-a)^2) = 1 / (2N - 1). The estimate assumes independent segments, even when they overlap.
+// The reported equivalent segment count (welch_equivalent_segments) is what the average is worth in independent
+// segments, 1/q with q = sum_i sum_k v_i v_k rho(t_k - t_i), v_i being the segments' weights (they sum to 1), t_i their
+// start indices and rho(s) = OC(s)^2, the square of the overlap correlation of two windows s samples apart,
+// OC(s) = sum_n w[n] w[n + s] / sum_n w[n]^2 over the n where both lie in the segment ([H] Eq. 27, p. 19; [H] in
+// spectrum.cpp). For white noise the powers |X_k|^2 of two segments, and the products conj(X_a) X_b of two independent
+// channels, correlate by rho (Gaussian noise assumed; framework_plan.md, Sections 84.4 and 101). Without overlap, q is
+// the sum of squared weights: 1/m for the mean of m segments; and for the exponential mean, whose weights are equal at
+// N segments and then take a new-sample weight a = 1/N, a^2 / (1 - (1-a)^2) = 1 / (2N - 1) once settled. Segments
+// after a break (welch_break, so every triggered segment of the vector average) are counted independent of those
+// before; segments more than kOverlapLagsMax hops apart are counted independent too.
 //
 // Holding (welch_hold): while held, segments are still formed on the hop grid but not added, and the average stays as
 // it was; continuing adds again, so "until stopped" is a linear average with N = 0 that the user holds and continues.
 //
 // Cross-spectrum (welch_set_cross): the average of G_ab = conj(X_a) X_b of two of the channels, from the transforms
 // already made, with the same weights (peak hold averages it linearly). Noise that the two channels do not share
-// averages away as 1 / sqrt(m) (Rubiola and Vernotte, arXiv:1003.0113, Sections 3 and 6).
+// averages away as 1 / sqrt(M), M the equivalent count above (Rubiola and Vernotte, arXiv:1003.0113, Sections 3 and 6).
 //
 // Data must be continuous: welch_feed compares each call's first index with the index expected after the previous
 // call and starts a new segment if they differ. The caller starts one as well at a break that the block records show
@@ -55,9 +62,13 @@ enum WindowKind : uint32_t {
     WIN_ALBRECHT7 = 8,          // Albrecht's minimum-sidelobe window, 7 terms: sidelobes -180.468 dB
 };
 constexpr uint32_t kWindowKinds = 9;  // the window codes are 0 to kWindowKinds - 1
+// The most earlier segments the equivalent count follows the overlap with: the page's highest overlap, 96.875 %,
+// needs 31; a smaller hop counts segments further back as independent.
+constexpr uint32_t kOverlapLagsMax = 256;
 enum AverageMode : uint32_t { AVG_LINEAR = 0, AVG_EXPONENTIAL = 1, AVG_PEAK_HOLD = 2, AVG_NONE = 3 };
 // CROSS_CORRELATION and CROSS_CORRELATION_PHAT: the cross row holds the correlation of the pair against lag
-// (welch_correlation), not a spectrum (framework_plan.md, Section 51). CROSS_REAL_SIGNED: the real part with its sign,
+// (welch_correlation), not a spectrum (framework_plan.md, Section 51), from transforms of the pair with the Hann window
+// whatever the spectrum's window (Section 101.3). CROSS_REAL_SIGNED: the real part with its sign,
 // as linear values rather than dB, for the page's linear level axis (framework_plan.md, Section 96).
 enum CrossForm : uint32_t {
     CROSS_OFF = 0, CROSS_MAGNITUDE = 1, CROSS_REAL = 2, CROSS_CORRELATION = 3, CROSS_CORRELATION_PHAT = 4,
@@ -93,6 +104,10 @@ struct Welch {
     double* spec_b;   // nfft + 2: of channel b
     double* acc;      // channels * (nfft / 2 + 1): the running average of |X_k|^2
     double* xacc;     // 2 * (nfft / 2 + 1): the running average of conj(X_a) X_b (re, im)
+    double* corr_window;  // nfft: Hann, for the correlation forms' own transforms of the pair while the spectrum's
+                          // window is another (welch_set_cross); null otherwise
+    double xpow_a;    // the running average, with xacc's weights, of channel a's segment energy sum((w x)^2)
+    double xpow_b;    // and of channel b's: the plain correlation's normalisation (welch_correlation)
     double* vacc;     // vector average: channels * 2 * (nfft / 2 + 1), the running average of X_k (re, im)
     double* rot;      // vector average only: 2 * (nfft / 2 + 1), the segment's rotation to its trigger (cos, sin),
                       // shared by the channels (performance_review.md, "Suggested optimizations", C21)
@@ -105,6 +120,15 @@ struct Welch {
     uint64_t rejected;    // segments left out since the average started, for a clipped sample (reject_overload)
     double* wcorr;        // nfft: the window's circular autocorrelation over its value at lag 0, made when the
                           // first correlation is asked for (welch_correlation)
+    // The equivalent count (above): ovl_extra is q less the sum of squared weights, the overlap's share of q, kept as
+    // each segment enters; ovl_w and ovl_t hold the weights and start indices of the newest segments a new one can
+    // overlap, oldest first.
+    double ovl_extra;
+    double* ovl_rho;      // ovl_lags values: OC(j hop)^2, j = 1 .. ovl_lags
+    double* ovl_w;        // ovl_lags
+    uint64_t* ovl_t;      // ovl_lags
+    uint32_t ovl_lags;    // the earlier segments a new one can overlap: (nfft - 1) / hop, at most kOverlapLagsMax
+    uint32_t ovl_n;       // segments held in ovl_w and ovl_t
     uint64_t next_index;  // index expected at the next call
     bool have_index;
     uint64_t seg_first_index;  // index of segment[0]
@@ -142,7 +166,8 @@ bool welch_complete(const Welch* s);
 // The equivalent noise bandwidth of the window in bins: N sum(w^2) / (sum w)^2.
 double welch_enbw_bins(const Welch* s);
 
-// The equivalent number of averaged segments (see above).
+// What the average is worth in independent segments, overlapping segments counted by their overlap (see above); 0
+// before the first segment.
 double welch_equivalent_segments(const Welch* s);
 
 // Hold (true) or continue (false) the average.
@@ -161,9 +186,12 @@ bool welch_set_cross(Welch* s, CrossForm form, uint32_t a, uint32_t b, bool inve
 // channels of amplitude A reads A^2 / 2) or the density scaling (FS^2/Hz), as welch_bins (re, im) pairs.
 void welch_cross(const Welch* s, bool density, double* out);
 // The pair's correlation against lag, from the averaged cross-spectrum: welch_bins values, value i at lag
-// i - nfft / 4 frames (positive: channel b later than channel a). Plain: the inverse transform of G_ab over the square
-// root of the two channels' mean powers, a correlation coefficient. phat: the inverse transform of G_ab / |G_ab| (the
-// phase transform), 1 at the lag of a pure delay. Both are divided by the window's own correlation at each lag, which
-// the windowed segments carry into the product. Uses the Welch's transform buffers, so call it between feeds. Zero
-// before the first segment or without a cross pair.
+// i - nfft / 4 frames (positive: channel b later than channel a). G_ab here comes from the pair's transforms with the
+// Hann window, whatever the spectrum's window (framework_plan.md, Section 101.3). Plain: the inverse transform of G_ab
+// over the square root of the two channels' mean segment energies, averaged with G_ab's own weights in every mode (Peak
+// hold and the vector average included), and divided by Hann's own correlation at each lag, which the windowed segments
+// carry into the product: a correlation coefficient, one signal on both channels reading 1 at its lag. phat: the
+// inverse transform of G_ab / |G_ab| (the phase transform), not divided, which a pure delay makes 1 at its lag once the
+// frames are many (Section 101.3). Uses the Welch's transform buffers, so call it between feeds. Zero before the first
+// segment or without a cross pair.
 void welch_correlation(Welch* s, bool phat, double* out);

@@ -2840,7 +2840,11 @@ $-92$ dB. The averages:
 **The equivalent count.** The result's `equivalent_segments` is the number of independent segments a linear mean
 would need for the same scatter. The first $N$ segments have equal weights in either mean. After that, each
 exponential update scales the sum of squared weights $q$ by $(1-\alpha)^2$ and adds $\alpha^2$, where $\alpha=1/N$.
-The equivalent count $1/q$ starts at $N$ and approaches $2N-1$. This estimate omits correlations due to overlap.
+The equivalent count $1/q$ starts at $N$ and approaches $2N-1$. With overlap, two segments $s$ samples apart count
+by $\rho(s) = \mathrm{OC}(s)^2$, the square of the window's overlap correlation at that distance, so that
+$q = \sum_m \sum_l v_m v_l\, \rho(t_l - t_m)$ over the weights $v$ and the first samples $t$ of the segments in
+the average, kept as each one enters (framework_plan.md, Sections 84.4 and 101.2); segments after a break, the
+vector average's triggered ones among them, count independent of those before.
 
 **Holding.** A held average keeps forming segments on the hop grid but adds none, and its last result stays
 published with flag bit 6; continuing adds again. "Until stopped" is the linear average with $N = 0$, held and
@@ -3287,7 +3291,7 @@ result's 524 288 frames, $b$ is shortened to fit, down to 0.1 s. The other excit
 
 **What the gateway computes.** When the impulse result of a complete synchronized sweep arrives, the gateway computes
 the levels from it and keeps them with the impulse, which they follow: a new impulse replaces them, and the impulse of
-another excitation or a partial one has none. With $t_1$ the impulse's peak frame, it cuts out each response $k = 1$
+another excitation or a partial one has none. With $t_1$ the impulse's peak frame (`peak_frame`, which the engine takes at the sample of the largest $\lvert h \rvert$ over the whole impulse kept, the peak of the linear response rather than its onset; the harmonics' places are computed from it, not searched for), it cuts out each response $k = 1$
 to $K$ from $t_k - p$ to $t_k + w$ around $t_k = t_1 - L \ln k$, with $w = \min(0.8\,L \ln(K/(K - 1)), 0.1\ \mathrm{s})$, $p = w/5$ and
 half-Hann tapers of $p$ at both ends, $w$ at most 0.1 s; transforms each with zero padding to the power of two of at least twice its
 length and half the sample rate; and reads, at the frequencies $f_j = f_1\,2^{j/24}$ for $j = 0, 1, \dots$ up to $f_2$,
@@ -3335,15 +3339,17 @@ text's grey, keyed "noise", and the readout gives it last. **Save harm.**, in th
 norm. and shown only while the measurement picked last has them, writes `fra-N-harmonics.csv` with `frequency_hz`,
 `thd_dbc`, `hd2_dbc` to `hd5_dbc`, `thd_noise_dbc` and `hd2_noise_dbc` to `hd5_noise_dbc` (empty where not read), a
 file of its own since these frequencies are not the gated response's. The impulse
-plot marks each harmonic's place, $t_1$ plus `offset_ms`, with a dashed line labelled by its order where it lies in the
-view. The levels are ratios and do not change with the units. The snapshots and the Files page do not hold them yet.
+plot marks each harmonic's place, $t_1$ plus `offset_ms`, with a dashed line labelled H2 to H5 by its order where it
+lies in the view, and labels the peak's solid line H1, the linear response; each label stands on a backdrop of the
+plot area's colour (`--plot`), so that no grid or gate line runs through it. The plot's time axis says at its
+ends which way time runs, "← earlier" at the left and "later →" at the right, with its title "Time (ms)" (µs or s at other spans) in the middle, or beside the right end as "Time (ms), later →" where the middle has no room, so that the harmonics read as earlier than the peak. The plot's tip says how H1 is found and how H2 to H5 are placed and used, as above. The levels are ratios and do not change with the units. The snapshots and the Files page do not hold them yet.
 
 **Checks.** `gateway/checks/sweep_harmonics_check.cpp`: the synchronized sweep through a polynomial with band-limited
 harmonics, deconvolved by the engine's regularized division, read within the plan's tolerance of the exact levels;
 the limits of the range, the THD, the harmonics cut when the response kept is short, the input filter's correction,
 the noise floor with and without white noise, the window's cap, the message's fields and the poll's order
 (`fra_impulse`, then `fra_harmonics`). `frontend/checks/fra_page_check.js`: the plot, the readout with the floor, the
-marks and the CSV. `frontend/checks/fra_live_check.py`, its part 6: a sweep through the built-in speaker and microphone,
+marks, the time axis's ends and the CSV. `frontend/checks/fra_live_check.py`, its part 6: a sweep through the built-in speaker and microphone,
 its harmonics with their floors against the stepped sine's at the same level.
 
 ### 13.4 Room-acoustic parameters from the impulse response
@@ -7136,8 +7142,12 @@ on the FRA page.
 forms `3` and `4`, `publish_spectrum` writes `welch_correlation(w, phat, L->cross)` into the cross row (`rows = ch + 1`,
 `RESF_CROSS` set, `ResultBuffer.cross_form` = 3 or 4): `nfft / 2 + 1` linear 32-bit floats at lags
 $-N/4, \ldots, +N/4$ frames (index $i$ at lag $i - N/4$ frames; a positive lag means channel $b$ is later than
-channel $a$), divided by the window's circular autocorrelation clamped below at $10^{-3}$. Bins below $10^{-12}$ of the
-largest $|G_{ab}|$ are zeroed before the phase transform's inverse FFT.
+channel $a$). For both forms the pair's products and frame energies come from transforms of their own with the Hann
+window, whatever the spectrum's window (the spectrum's own transforms when its window is Hann; framework_plan.md,
+Section 101.3). The plain form is normalised by the two channels' frame energies, averaged with the products'
+weights in every mode (Section 101.1), and divided by Hann's circular autocorrelation clamped below at $10^{-3}$;
+the phase transform is not divided. Bins below $10^{-12}$ of the largest $|G_{ab}|$ are zeroed before the phase
+transform's inverse FFT.
 
 **Gateway and Files.** `state.spectrum.cross` accepts `"off"`, `"magnitude"`, `"real"`, `"correlation"`,
 `"correlation_phat"` and `"real_signed"` (the gateway's fallback spectrum without an engine results mapping treats the

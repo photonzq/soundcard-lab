@@ -1322,7 +1322,10 @@ static void check_live() {
     results_read(mem.p, 1, &hdr, vals.data(), vals.size());
     check("cross row, magnitude at 1 kHz (dB)", vals[2 * 2401 + 100], 20.0 * std::log10(0.25), 1e-3);
     check("cross row, channel b as it is again (0 = not flagged inverted)", (hdr.flags & RESF_CROSS_INVERTED) != 0, 0, 0);
-    check("spectrum: equivalent segments of the linear average", hdr.equivalent_segments, 19, 0);
+    // 19 segments of Hann at 50 % overlap: OC(N/2) = (N/16) / (3N/8) = 1/6 for a periodic Hann window, rho_1 = 1/36,
+    // and the mean is worth 19 / (1 + 2 (1 - 1/19) / 36) = 19 / (1 + 1/19) = 361/20 independent segments
+    // (framework_plan.md, Section 101)
+    check("spectrum: equivalent segments of the linear average, overlap counted", hdr.equivalent_segments, 18.05, 1e-9);
     const uint64_t before = hdr.number;
     live_spectrum_hold(&L, true);
     uint64_t after = results_read(mem.p, 1, &hdr, vals.data(), vals.size());

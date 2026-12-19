@@ -1621,7 +1621,7 @@ in its order, numbered here; "Verdict" is whether the claim holds in the code, "
 | C15 | 8.1 | The periodic FRA's impulse response and its noise transform the same mean reference and response again: five forward transforms a result could be three for one channel, six could be four for two | holds | not helping, 0.4 ms a result |
 | C16 | 8.2 | The FFTW inverse transform allocates a temporary array and copies the spectrum at every call; a variant that may overwrite its input would avoid both | holds | not helping, 0.17 ms of a 5.1 ms inverse |
 | C17 | 8.3 | The two-channel stepped sine demodulates reference and response separately and computes its segments twice; the window, the reference quadratures and the 2 x 2 normal matrix could be shared | holds | not helping, milliseconds against a dwell |
-| C18 | 9.1 | The lock-in's statistics scan the whole history twice per snapshot, ten a second: up to 32 MiB a demodulator per snapshot, 2.5 GB/s for eight at the largest history; blockwise running statistics (Chan's update) would not | holds | larger, worth doing; read below |
+| C18 | 9.1 | The lock-in's statistics scan the whole history twice per snapshot, ten a second: up to 32 MiB a demodulator per snapshot, 2.5 GB/s for eight at the largest history; blockwise running statistics (Chan's update) would not | holds | taken on the user's word (5ac243fe, plan Section 103), 21.9 ms to 0.076 ms a snapshot |
 | C19 | 9.2 | The synchronous mean rescans its whole buffer once per window to bound rounding, a burst of $O(L)$; a second, fresh sum swapped in at each wrap would spread it | holds | not helping |
 | C20 | 9.3 | `lockin_piece` allocates a new `std::vector<float>` for every published batch | holds | not helping |
 | C21 | 10 | The vector average evaluates a sine and a cosine per bin and channel for each triggered segment, although the rotation is the same for every channel; a recursive rotation with exact re-evaluation would do | holds | taken (d99e229a), 18 to 29 % less |
@@ -1879,11 +1879,13 @@ per window to bound the rounding of its running sum, a burst of 3 to 5 ms every 
 the first is in use and swapped in at each wrap would spread it, with the same results. `lockin_piece` (`live.cpp`)
 allocates a new `std::vector<float>` for every published batch (C20), about a hundred bytes a hundred times a second.
 Both claims hold and neither helps: C19's burst is a fraction of a frame's processing budget spread over ten seconds,
-C20's allocations cost microseconds a second. **Read on C18:** worth doing. Blockwise statistics, each block of outputs
-keeping its count, mean and sum of squared deviations (Welford), merged by Chan's formula when a snapshot asks, with the
-partial blocks at the window's ends summed directly, make a snapshot cost a few thousand operations instead of two
-passes over a million pairs. The results differ from the two-pass ones in their last digits (about $10^{-12}$ relative),
-so the checks' tolerances need a look.
+C20's allocations cost microseconds a second. **C18 is built** on the user's word (plan Section 103, commit 5ac243fe):
+the history's ring is cut into blocks of 1024 outputs, each kept by Welford's update on its outputs less its first
+one, emptied before it is written again, and merged by Chan's rule at a snapshot, with the oldest outputs of the block
+being written again summed directly. On the Linux test machine a snapshot of eight demodulators with windows of
+$2^{20}$ outputs went from 21.9 ms to 0.076 ms, from 22 % of a core to 0.08 % at ten a second; the blocks' upkeep costs
+2.8 ns an output. The results agree with two passes within $3 \times 10^{-15}$, and where the mean dwarfs the spread
+the blocks are the more accurate of the two (Section 103.4).
 
 ### The vector average, the correlation and the sweep windows recomputed what did not change (C21, C22, C23)
 
@@ -2001,10 +2003,10 @@ The costs measured for the claims left as they are, the same in both builds:
 
 ### What is left for a decision
 
-Eight fixes are taken (C3, C9, C10, C13, C14, C21, C22, C23). These reads wait for the user: the latest-frame skip of
-unpublishable transforms (C1, C2); the readout's cache of its spectral measurements (C7, C8), which this computer's 23
-ms a readout makes worth doing; blockwise lock-in statistics (C18); the FIR previews' time response (C24); a limit on
-the analysis load and its cases (C25); and the harmonic playback's cap at 192 kHz and its cases (found with C14). One
+Nine fixes are taken (C3, C9, C10, C13, C14, C18, C21, C22, C23), C18 on the user's word after its read. These reads
+wait for the user: the latest-frame skip of unpublishable transforms (C1, C2); the readout's cache of its spectral
+measurements (C7, C8), which this computer's 23 ms a readout makes worth doing; the FIR previews' time response (C24); a
+limit on the analysis load and its cases (C25); and the harmonic playback's cap at 192 kHz and its cases (found with C14). One
 finding is a bug rather than a cost, found by reading and not yet tested: the Meters log's readout without an open page
 (found with C7). The half-band's wording (C26) is corrected in plan Section 99.4 (da960084); the zoom's repeated
 transform of the record in progress, 66 times per output at $m = 20$ and the default 3 Hz (plan Section 99.13), is an

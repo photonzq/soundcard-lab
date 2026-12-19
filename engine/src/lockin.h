@@ -67,6 +67,11 @@ constexpr double kAutophaseTaus = 10.0;
 constexpr uint32_t kAutophaseBlocks = 40;
 enum LockinAutophase : uint32_t { LOCKIN_AP_NONE = 0, LOCKIN_AP_APPLIED = 1, LOCKIN_AP_WAITING = 2 };
 
+// The statistics' history in blocks of this many outputs at fixed positions of its ring (framework_plan.md, Section
+// 103): a snapshot merges at most 1024 blocks and sums at most one block's outputs, where two passes over the whole
+// history read up to 2^20 pairs.
+constexpr uint32_t kStatsBlock = 1024;
+
 struct Demodulator {
     bool enabled;
     DemodConfig cfg;
@@ -97,6 +102,9 @@ struct Demodulator {
     uint64_t out_index;
     double* hist;             // stats_window of outputs (re, im)
     uint32_t nw, hpos, hcount;
+    double* hblk;             // ceil(nw / kStatsBlock) blocks of seven: count, shift X and Y (the block's first
+                              // output), the means of X and Y less the shift, and the sums of squared deviations of
+                              // X and Y (Welford); the block holding hpos covers its outputs before hpos
     // Auto phase: the settled outputs' X and Y, each weighted by the D frames it stands for, summed in blocks of
     // ap_block frames, a ring of kAutophaseBlocks + 1 whose newest (ap_head) fills; ap_need frames are averaged
     double ap_r[kAutophaseBlocks + 1], ap_i[kAutophaseBlocks + 1], ap_n[kAutophaseBlocks + 1];

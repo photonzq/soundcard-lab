@@ -8994,7 +8994,8 @@ $$
 so that the $k$-th harmonic at the time $t$ is the sweep itself $L \ln k$ later, less $n(k - 1)$ whole cycles. After
 the deconvolution by the sweep, the response is therefore the sum $h(t) = \sum_k h_k(t + L\ln k)$: the linear response
 $h_1$ at its place, and the response of the $k$-th harmonic $h_k$ at $L \ln k$ ahead of it, each in phase because $n$
-is whole [A5, p. 6; A6, equations 10 and 33].
+is whole [A5, p. 6; A6, equations 10 and 33]. Section 102 explains what these responses mean, and why their place ahead of the linear
+response, the cause of the harmonics, does not break causality.
 
 **The level of a harmonic.** A sine of amplitude $A$ at the frequency $f$ through the device gives harmonics of the
 amplitudes $A_k(f)$, and the harmonic distortion of order $k$ is $A_k/A_1$, as the stepped sine reads it. The $k$-th
@@ -21099,7 +21100,11 @@ a transform, and the runs that printed the count saw 9 to 19 results in the 0.6 
 
 **The other checks pass as before on this build.** The build (Windows, release, no compiler warning) passes the engine's
 diagnostics, the layout check, every gateway check but `engine_link_check`, which starts an engine of its own, and every
-page check. Like the rest of the zoom, the change has had no live run with an interface and no Linux build.
+page check. Like the rest of the zoom, the change has had no live run with an interface. A release build of main on the
+Linux test computer, at eb6b29bc, which holds this change, compiled the zoom with one warning: GCC's `-Wunused-function`
+on `window_name_of` in `gateway/src/zoom.cpp`, a helper never used, since the gateway checks the window's name against
+the list of windows when it stores the setting and `send_set` turns the name into its code. The helper is removed, which
+changes nothing the gateway does.
 
 ## 100. Amplitude modulation can follow any source; phase and frequency modulation need the carrier's own phase
 
@@ -21744,3 +21749,676 @@ gains longer spans and a trigger on a modulator. With the first choices (Section
     $-120$ or $-150$ dBc), its action (refuse the setting or warn), and the modulator's phase origin (the modulation's
     start, or output frame 0).
 12. **The interfaces, the gateway, the REST front end, the presets and the checks** follow Section 100.9.
+
+## 101. A review of the cross-spectrum: the correlation's normalisation, the count with overlap, the phase transform
+
+The user passed on a review of the cross-spectrum: an outside reading of the engine's code with numerical tests of its
+own. It found the estimator right. Compared with SciPy's cross-spectral density over 72 combinations of FFT length,
+window, detrending and polarity, its largest normalised errors were $1.02\times10^{-15}$ for the cross-spectrum,
+$9.37\times10^{-16}$ for the cross-spectral density, $9.57\times10^{-16}$ for a channel's power spectral density,
+$1.42\times10^{-15}$ and $2.89\times10^{-14}$ for the transfer functions H1 and H2, and $1.50\times10^{-15}$ for the
+coherence; these are the review's figures, not checked again here. It raised three issues. This section checks each
+against the code and with numbers of its own, says what was changed, and gives the cases for the one that needs the
+user's choice.
+
+### 101.1 The plain correlation was normalised by the displayed rows, which Peak hold and the vector average change
+
+Section 51.1's Eq. (190) divides the correlation by $\sqrt{\bar P_a \bar P_b}$, $\bar P_a$ being Eq. (191)'s
+$\frac{1}{N}\sum_k \bar P_{a,k}$ and $\bar P_{a,k}$ the mean over the frames of $\lvert X_{a,k} \rvert^2$ with the
+average's weights, the same weights as the products $\bar G_k$ (Eq. 189). The engine took $\bar P_{a,k}$ from the
+channel's displayed row. That is the same thing under the linear and exponential averages and None, but not under the
+other two: under Peak hold the row holds each bin's largest $\lvert X_{a,k} \rvert^2$, while the products are averaged
+linearly, and under the vector average (Section 52) it holds the power of the complex mean,
+$\lvert \langle X_{a,k} \rangle \rvert^2$, while the products are the mean of $X_{a,k}^{*} X_{b,k}$. The sum over the
+bins also counted the last bin once, as Nyquist's, at an odd length too, where it is not Nyquist's. With one signal on
+both channels, whose level and phase change from frame to frame, the correlation at lag 0 should read 1. The check added
+here (Section 101.5) read, with the code as it was: 0.757 under Peak hold, 165 under the vector average and 28.1 under
+the vector average with an exponential time constant of 4 frames, at $N = 1024$; and 1.00006 under the linear average at
+$N = 1001$. The review, with a signal of its own, found 0.444 under Peak hold and $1.0\times10^{10}$ under the vector
+average.
+
+The normalisation now uses each channel's frame energy, the sum of its windowed samples squared after the mean is
+removed, averaged with the products' own weights in every mode:
+
+$$
+\bar E_a = \left\langle \sum_{n=0}^{N-1} \left( w[n]\,(x_a[n] - \bar x_a) \right)^2 \right\rangle
+= \frac{1}{N} \sum_{k=0}^{N-1} \left\langle \lvert X_{a,k} \rvert^2 \right\rangle , \tag{400}
+$$
+
+the second form by Parseval's theorem for a forward transform without $1/N$, the sum over the whole two-sided spectrum.
+$\bar E_a$ equals Eq. (191)'s $\bar P_a$ wherever the rows are the products' mean, and takes its place in Eq. (190),
+whose denominator becomes $c_w(\tau) \sqrt{\bar E_a \bar E_b}$. By the Cauchy-Schwarz inequality on each frame, and
+again on the weighted sums, $\rho(0)$ can no longer exceed 1. The same check now reads 1 at lag 0 within
+$2.2\times10^{-16}$ in all six modes, at $N = 1024$ and at $N = 1001$. The Cross-spectrum box's information already
+wrote $\bar P_a$ as the products' kind of mean; the code now does what it says. Figure 277 shows the normalisation as it
+was, Figure 278 as built.
+
+![Figure 277](figures/framework_xreview_norm_rows.png)
+
+*Figure 277. The plain correlation as it was: the products averaged with the Mode's weights (linearly under Peak hold),
+the normalisation from the channels' displayed rows, which hold each bin's largest value under Peak hold and the power
+of the complex mean under the vector average. From `scripts_archive/fig_cross_review.py`.*
+
+![Figure 278](figures/framework_xreview_norm_energy.png)
+
+*Figure 278. As built: the normalisation from each channel's frame energy, Eq. (400), averaged with the products' own
+weights, so that both sides of Eq. (190) are averaged alike in every mode. From `scripts_archive/fig_cross_review.py`.*
+
+### 101.2 Overlapping frames were counted as independent in the noise the cross-spectrum takes away
+
+The line under the cross-spectrum's lists gives how far noise that the two channels do not share lies below one
+channel's own floor, $5\log_{10} m_\mathrm{eq}$ dB, with $m_\mathrm{eq} = 1/\sum_m v_m^2$ the engine's equivalent count,
+$v_m$ being frame $m$'s weight in the average (interfaces.md, Section 11.2). The page's information said that
+overlapping frames were counted as independent, "which overstates it a little". It is a little at the default, HFT144D
+at 50 % overlap, and a great deal at the Overlap list's highest choices.
+
+For two independent white noises of variances $\sigma_a^2$ and $\sigma_b^2$, the transforms of frames $m$ and $l$ of one
+channel, $s = t_l - t_m$ samples apart, $t_m$ being frame $m$'s first sample, correlate as
+$\mathrm{E}\,X_{a,k}^{(m)*} X_{a,k}^{(l)} = \sigma_a^2\, L(s)\, e^{-i 2\pi k s / N}$, with $L(s) = \sum_n w[n]\, w[n+s]$
+summed over the $n$ where both lie in the frame. The products $P_m = X_{a,k}^{(m)*} X_{b,k}^{(m)}$ of the two channels,
+independent of each other, therefore have
+
+$$
+\mathrm{E}\,P_m P_l^{*} = \mathrm{E}\,X_{a,k}^{(m)*} X_{a,k}^{(l)} \cdot \mathrm{E}\,X_{b,k}^{(m)} X_{b,k}^{(l)*}
+= \sigma_a^2 \sigma_b^2 L(s)^2 ,
+$$
+
+the phases cancelling, against $\mathrm{E}\,\lvert P_m \rvert^2 = \sigma_a^2 \sigma_b^2 L(0)^2$: they correlate by
+
+$$
+\rho(s) = \left( \frac{L(s)}{L(0)} \right)^2 = \mathrm{OC}(s)^2 , \tag{401}
+$$
+
+$\mathrm{OC}(s)$ being the overlap correlation of [A4] (Eq. 27, p. 19), written there for the overlap $r = 1 - s/N$. The
+mean $\bar G_k = \sum_m v_m P_m$ then has $\mathrm{E}\,\lvert \bar G_k \rvert^2 = \sigma_a^2 \sigma_b^2 L(0)^2\, q$ with
+
+$$
+q = \sum_m \sum_l v_m v_l\, \rho(t_l - t_m) , \qquad m_\mathrm{eq} = \frac{1}{q} , \tag{402}
+$$
+
+so that the noise not shared falls to $1/\sqrt{m_\mathrm{eq}}$ of one channel's floor, $5\log_{10} m_\mathrm{eq}$ dB
+below it. For $m$ frames of equal weight on the hop grid of $h$ samples,
+
+$$
+m_\mathrm{eq} = \frac{m}{1 + 2\sum_{j \ge 1} \left( 1 - j/m \right) \rho(j h)} , \tag{403}
+$$
+
+which for many frames gives Section 84.4's Eq. (316) per frame length. The powers $\lvert X_{a,k} \rvert^2$ of two
+frames correlate by the same $\rho$ (Section 84.4), so $m_\mathrm{eq}$ also gives how far the scatter of one channel's
+floor falls. Without overlap $\rho$ is 0 between different frames, and Eq. (402) is the count as it was.
+
+Table 239 gives $5\log_{10} m_\mathrm{eq}$ for 100 frames of equal weight from Eq. (403) and from a Monte Carlo of two
+independent Gaussian noises averaged as the engine averages, and Figure 279 draws them with the review's measurements
+through the engine: 10.04 dB for HFT144D at 50 %, 6.23 dB at 96.875 %, 9.88 and 4.19 dB for Hann, and 3.53 dB for the
+rectangular window at 96.875 %, all within 0.04 dB of Eq. (403). Table 240 gives the exponential average, whose
+$m_\mathrm{eq}$ counted independent tends to $2N_a - 1$. At HFT144D's 50 % the count was right; at 96.875 % the line
+said 10 dB where 6.24 dB was true, and with Hann 10 dB where 4.17 dB was.
+
+*Table 239. What 100 frames of equal weight are worth, $5\log_{10} m_\mathrm{eq}$ in dB, from Eq. (403) at $N = 4096$
+and, after the slash, from a Monte Carlo at $N = 1024$ (6 trials, 100 frames each, two independent Gaussian noises, the
+mean over the bins of $\lvert \bar G_k \rvert^2$ against that of $\bar P_{a,k} \bar P_{b,k}$); counted independent,
+every entry would read 10.00 dB. From `scripts_archive/cross_review/overlap_numbers.py`.*
+
+| Overlap | Rectangular | Hann | Blackman-Harris, 4 terms | HFT144D |
+|---|---|---|---|---|
+| None | 10.00 / 9.94 | 10.00 / 9.99 | 10.00 / 9.95 | 10.00 / 9.99 |
+| 50 % | 9.13 / 9.14 | 9.88 / 9.84 | 9.99 / 9.95 | 10.00 / 10.09 |
+| 75 % | 7.82 / 7.80 | 8.59 / 8.57 | 9.24 / 9.14 | 9.99 / 10.11 |
+| 87.5 % | 6.39 / 6.37 | 7.10 / 7.24 | 7.75 / 7.78 | 9.22 / 9.28 |
+| 93.75 % | 4.94 / 4.94 | 5.62 / 5.68 | 6.26 / 6.24 | 7.72 / 7.88 |
+| 96.875 % | 3.53 / 3.58 | 4.17 / 4.16 | 4.80 / 4.93 | 6.24 / 6.30 |
+
+*Table 240. The exponential average with a time constant of $N_a = 100$ frames, settled: $m_\mathrm{eq}$ and
+$5\log_{10} m_\mathrm{eq}$ from Eq. (402) with the weights $a(1-a)^j$, $a = 1/N_a$; counted independent it is
+$2N_a - 1 = 199$, 11.49 dB. From `scripts_archive/cross_review/overlap_numbers.py`.*
+
+| Overlap | Rectangular | Hann | Blackman-Harris, 4 terms | HFT144D |
+|---|---|---|---|---|
+| 50 % | 133.1 (10.62 dB) | 188.6 (11.38 dB) | 198.4 (11.49 dB) | 199.0 (11.49 dB) |
+| 96.875 % | 10.08 (5.02 dB) | 13.56 (5.66 dB) | 18.12 (6.29 dB) | 35.18 (7.73 dB) |
+
+![Figure 279](figures/framework_xreview_meq.png)
+
+*Figure 279. What 100 frames are worth against the overlap: $5\log_{10} m_\mathrm{eq}$ from Eq. (403) for four windows
+(lines), a Monte Carlo (dots), the review's measurements through the engine (squares) and the count with every frame
+independent (dashed). From `scripts_archive/fig_cross_review.py`.*
+
+The engine now keeps $q$ as each frame enters the average (`process_segment` in `engine/src/spectrum.cpp`). A frame
+entering with weight $w$ scales the weights already there by $1 - w$, so
+
+$$
+q' = (1 - w)^2\, q + w^2 + 2 w (1 - w) \sum_i v_i\, \rho(t - t_i) , \tag{404}
+$$
+
+the sum over the earlier frames the new one overlaps, at their weights before it entered; $t$ is the new frame's first
+sample. $\rho$ is computed once per configuration for each distance of $j$ hops, $j = 1$ to $(N - 1)/h$, and the weights
+and first samples of that many newest frames are kept, at most 256 (`kOverlapLagsMax`; the Overlap list's 96.875 % needs
+31; frames further back are counted independent). The overlap's share of $q$, the part beyond the sum of squared
+weights, is kept apart and follows Eq. (404) without its $w^2$ terms, so that without overlap the count is exactly the
+closed form it was (`dsp_checks`' exact counts still hold). Frames after a break of the data, and each triggered frame
+of the vector average, which follows a break, are counted independent of those before; the vector average's own line,
+"noise not locked to the trigger about … dB down", is therefore as it was. `welch_equivalent_segments` returns $1/q$,
+and the result's `equivalent_segments`, the readout and the page take it as before. The line under the lists now reads
+"Noise the two channels do not share: about 6.2 dB below one channel's own floor; worth 17.7 independent frames.", its
+title "…; the average is worth 17.7 independent FFT frames."; the Averaging and Cross-spectrum information give Eq.
+(402) with the overlap correlation and the figures above, in place of "counted as independent". Figures 280 and 281 show
+the count as it was and as built.
+
+![Figure 280](figures/framework_xreview_count_indep.png)
+
+*Figure 280. The equivalent count as it was: the reciprocal of the sum of squared weights, frames that share samples
+counted as new ones. From `scripts_archive/fig_cross_review.py`.*
+
+![Figure 281](figures/framework_xreview_count_overlap.png)
+
+*Figure 281. As built: the count kept as each frame enters, Eq. (404), each pair of frames counted by the square of
+their windows' overlap correlation, Eq. (401). From `scripts_archive/fig_cross_review.py`.*
+
+### 101.3 The phase transform's division by the window's correlation, as cases
+
+Section 51.1's Eq. (193) divides the phase transform by the window's correlation $c_w(\tau)$, as Eq. (190) divides the
+plain form. For the plain form the division is right: its expected value carries the window's correlation (Section
+91.2). For the phase transform it is not. With channel $b$ carrying channel $a$'s white noise delayed by $\tau_0$ frames
+in the stream, $b[n] = a[n - \tau_0]$, each frame's expected product is
+
+$$
+\mathrm{E}\,X_{a,k}^{*} X_{b,k} = \sigma^2\, L(\tau_0)\, e^{-i 2\pi k \tau_0 / N} , \tag{405}
+$$
+
+so that with enough frames $\bar G_k / \lvert \bar G_k \rvert \to e^{-i 2\pi k \tau_0 / N}$ at every bin, whose inverse
+transform is 1 at $\tau_0$ and 0 elsewhere. The phase transform undivided then reads 1 at any lag, and divided
+$1/c_w(\tau_0)$: Table 241 gives 4.40 at $\tau_0 = 170$ frames of $N = 1024$ with HFT144D, against the 1 that the page's
+information promises "at the lag of a pure delay". With few frames, and noise of each channel's own, the undivided peak
+falls with the delay, since a frame of a narrow window holds less of the delayed signal (the frames share
+$L(\tau_0)/L(0)$ of their energy); the division restores part of the peak but multiplies the noise at large lags by as
+much (Section 91.2's $G_e$, up to 1.61 within the lag limit with HFT144D).
+
+Which of the two weighs more depends on the window. Table 242 and Figure 282 count, over 200 trials, how often the peak
+lies at the true lag, within the gateway's search of $\pm 0.7\,N/4$ lags:
+
+- **With Hann** either form found the delay in 199 or 200 of 200 trials at every delay up to the limit, with 4 frames
+  and own noise 7 dB above the common signal, and with 64 frames and 13 dB.
+- **With HFT144D**, the spectrum's default, the division lowers the right picks near lag 0, 95 instead of 187 with 4
+  frames and 137 instead of 198 with 64, and raises them at the edge, 95 instead of 0 at $\tau_0 = 170$ with 4 frames
+  and 124 instead of 0 with 64.
+
+The review found the divided form wrong in 142 of 200 zero-delay trials, against 26 without the division, with four
+averages; its window, noise and lag range are not stated, and within the lag limit the HFT144D figures above are of that
+kind. It also found that larger true delays favoured the division, as here.
+
+*Table 241. The phase transform's height at the true delay with many frames (400) and no noise of the channels' own,
+divided by $c_w(\tau_0)$ and not, $N = 1024$, 50 % overlap; Eq. (405) gives 1 undivided and $1/c_w(\tau_0)$ divided.
+From `scripts_archive/cross_review/phat_numbers.py`.*
+
+| Window | $\tau_0$ (frames) | $c_w(\tau_0)$ | Divided | Not divided |
+|---|---|---|---|---|
+| Hann | 60 | 0.978 | 1.023 | 1.000 |
+| Hann | 120 | 0.914 | 1.094 | 1.000 |
+| Hann | 170 | 0.835 | 1.198 | 1.000 |
+| HFT144D | 60 | 0.855 | 1.169 | 1.000 |
+| HFT144D | 120 | 0.515 | 1.939 | 0.998 |
+| HFT144D | 170 | 0.224 | 4.396 | 0.986 |
+
+*Table 242. The phase transform's right lag, of 200 trials, divided by $c_w$ and not, $N = 1024$, 50 % overlap, lags
+sought within $\pm 179$; the own noises of equal power, 7 dB (4 frames) or 13 dB (64 frames) above the common white
+noise, which channel $b$ carries $\tau_0$ frames later. From `scripts_archive/cross_review/phat_numbers.py`.*
+
+| Window | Frames, own noise | $\tau_0 = 0$ | 60 | 120 | 170 |
+|---|---|---|---|---|---|
+| Hann | 4, 7 dB | 199 / 200 | 200 / 200 | 200 / 200 | 200 / 199 |
+| Hann | 64, 13 dB | 200 / 200 | 200 / 200 | 200 / 200 | 200 / 200 |
+| HFT144D | 4, 7 dB | 95 / 187 | 92 / 172 | 71 / 47 | 95 / 0 |
+| HFT144D | 64, 13 dB | 137 / 198 | 148 / 193 | 131 / 85 | 124 / 0 |
+
+![Figure 282](figures/framework_xreview_phat.png)
+
+*Figure 282. Table 242 drawn: the right lag picked by the phase transform against the true delay, divided by the
+window's correlation (solid) and not (dashed), with HFT144D and Hann. From `scripts_archive/fig_cross_review.py`.*
+
+The cases, for the user to choose from:
+
+- **A. Keep the division, as now** (Figure 283). Large delays are found with a narrow window such as HFT144D; delays
+  near 0 are lost more often to the noise the division raises at the edges, with few frames or a weak common signal; a
+  clean delay reads up to $1/c_w$, 4.4 at 0.66 of the range with HFT144D, and the information's "1 at the lag of a pure
+  delay" is wrong away from lag 0.
+- **B. The phase transform without the division** (Figure 284), the form references give without a window correction.
+  The noise is even over the lags, and a clean delay reads 1 at any lag. With a narrow window a large delay is rarely
+  found (0 of 200 at 170 frames with HFT144D), because a frame holds little of it; with Hann nothing is lost. The plain
+  form keeps its division. The change is one line and the information's text.
+- **C. Frames of their own with Hann for the two correlation forms, the phase transform not divided** (Figure 285).
+  While a correlation form is chosen the cross row is not a spectrum, so its frames need not use the spectrum's window:
+  the engine transforms the pair again with Hann, two more transforms per frame while a correlation form is on, and the
+  spectrum's rows keep the chosen window. Both forms then find the delay at every lag in Table 242's cases, a clean
+  delay reads 1, and the plain form's noise at the limit grows by 1.03 (Hann in Section 91.2's Table 213) rather than
+  1.61. The correlation's window no longer follows the Window list, which its information would say.
+- **D. As B, with the information saying that a delay near the edge needs Hann or a longer FFT** (Figure 286), which
+  widens the range; no code beyond B.
+
+Recommended: C. The window, not the division, decides how well a delay is found: with Hann both forms work at every lag
+within the limit, while the spectrum's default, HFT144D, chosen for its flat top in level readings, is a poor window for
+delays either way. The user chose C, and it was built (Section 101.5): with HFT144D as the spectrum's window, the
+engine's own check now finds the delay in 200 of 200 noisy trials at lag 0 in both forms, and in 199 (plain) and 197
+(phase transform) at lag 170, where the code before C found it in 162 and 136 (plain) and 87 and 86 (phase transform); a
+clean delay at lag 170 reads 0.9988 (plain) and 0.9998 (phase transform), where the phase transform read 4.42. Section
+91.2's artefacts of the flat tops, whose circular correlation turns negative before the edge, no longer reach the
+correlation, which divides only by Hann's; the lag limit of 0.7 stays.
+
+![Figure 283](figures/framework_xreview_phat_keep.png)
+
+*Figure 283. Case A, as now: the phase transform divided by the window's correlation. From
+`scripts_archive/fig_cross_review.py`.*
+
+![Figure 284](figures/framework_xreview_phat_plain.png)
+
+*Figure 284. Case B: the phase transform without the division; with a narrow window a frame holds little of a large
+delay. From `scripts_archive/fig_cross_review.py`.*
+
+![Figure 285](figures/framework_xreview_phat_hann.png)
+
+*Figure 285. Case C, recommended and chosen: frames of their own with Hann for the correlation forms, no division of the
+phase transform; the spectrum keeps its window. From `scripts_archive/fig_cross_review.py`.*
+
+![Figure 286](figures/framework_xreview_phat_hint.png)
+
+*Figure 286. Case D: as case B, with the information saying which window and length suit large delays. From
+`scripts_archive/fig_cross_review.py`.*
+
+### 101.4 The review's recommended settings, and the real part's sensitivity to a phase difference
+
+The review recommends, for noise below each channel's own floor: Real part, signed; Linear, until stopped; HFT144D; 50 %
+overlap; units in density; and the channels' polarity checked with a tone common to both. These agree with the program:
+at 50 % HFT144D's frames are nearly independent (Table 239), so the line's figure is right with no correction. Per
+second of input, though, a higher overlap with HFT144D averages more: Section 84.4's Table 191 gives 2.0 independent
+frames per frame length at 50 %, 3.98 at 75 % and 5.56 at 87.5 %, and the line now says so truthfully at any overlap.
+
+The real part reads the common signal's level only where the two channels see it in phase: with a phase difference
+$\Delta\varphi$ between their paths at a frequency,
+
+$$
+\mathrm{Re}\,G_{ab} = \lvert G_{ab} \rvert \cos\Delta\varphi , \qquad
+\Delta L = 10\log_{10}\cos\Delta\varphi \ \mathrm{dB} , \tag{406}
+$$
+
+$G_{ab}$ being a power, so that 1° reads $-0.0007$ dB low, 10° $-0.067$ dB, 45° $-1.51$ dB, and 90° nothing. A phase
+difference comes from paths that differ (two preamplifiers, coupling capacitors near their high-pass corners, anti-alias
+filters near $f_s/2$) and from any delay between the channels, $\Delta\varphi = 2\pi f \tau$: one frame at 48 kHz, 20.8
+µs, is 150° at 20 kHz. Two inputs of one interface are sampled together; inputs of two interfaces are not. The Magnitude
+form does not depend on the phase but keeps a residue of the noise. The review suggests a complex compensation of each
+channel's response; it was not built and is open for the user.
+
+### 101.5 What was built and checked
+
+**The engine** (`engine/src/spectrum.h`, `spectrum.cpp`): the cross channels' frame energies, Eq. (400), averaged with
+the products' weights (`xpow_a`, `xpow_b`) and used by `welch_correlation`'s plain form; the overlap correlation's
+squares per hop distance (`ovl_rho`), the newest frames' weights and first samples (`ovl_w`, `ovl_t`), the overlap's
+share of $q$ (`ovl_extra`), kept by Eq. (404) in `process_segment`, reset by `welch_clear` and, for the frames to come,
+by `welch_break`; `welch_equivalent_segments` returns $1/q$. For case C of Section 101.3, `welch_set_cross` makes a Hann
+window (`corr_window`) when a correlation form is chosen and the spectrum's window is another; `process_segment` then
+transforms the pair again with it, after the spectrum's own transforms, for the products and the frame energies; the
+window's correlation $c_w$ that the plain form divides by is Hann's; and the phase transform is not divided. With Hann
+as the spectrum's window its own transforms serve, as before.
+
+**The page** (`frontend/web/app.js`, `index.html`): the line's wording and the two pieces of information, Section 101.2;
+and the Cross-spectrum information on the correlation forms: their own frames with the Hann window
+$w[n] = \sin^2(\pi n/N)$ whatever the Window list says, and the phase transform without $c_w$, with the reason.
+`interfaces.md`, Sections 11.2 and 30.1, say the same.
+
+**The checks.** `engine/diagnostics/spectrum_extras_checks.cpp` runs 65 checks, 34 of them new: one signal on both
+channels reads 1 at lag 0 in six modes at $N = 1024$ and $1001$ (12); the equivalent count against Eq. (402) written out
+from the weights and the window for Hann, HFT144D and the rectangular window at 50 to 96.875 %, linear and exponential,
+within $10^{-9}$ (6), exactly 49 without overlap, a hold of 10 frames in the middle, and 30 triggered frames of the
+vector average overlapping by half counted independent (4); and two independent noises through the engine whose
+$\lvert \bar G \rvert^2$ over $\bar P_a \bar P_b$ times $m_\mathrm{eq}$ is 1 within 0.15 (1.008, 0.951, 0.954, 0.963 for
+Hann at 50 and 96.875 %, HFT144D and the rectangular window at 96.875 %) (4); and case C: a clean delay of 170 frames
+reads 1 within 0.03 in both forms with HFT144D and with Hann as the spectrum's window, and with HFT144D the right lag is
+found within the lag limit in at least 190 of 200 noisy trials (4 frames, each channel's own noise 7 dB above the common
+one) at lags 0 and 170 in both forms (8). With the code as it was, 19 of the first 57 fail: the correlation under Peak
+hold, the vector average and at the odd length, and every count with overlap; with the code before case C, 6 of the 65
+fail, those of case C. `core_checks`' live average of 19 Hann frames at 50 % now reads $361/20 = 18.05$: for a periodic
+Hann window $\mathrm{OC}(N/2) = (N/16)/(3N/8) = 1/6$, $\rho = 1/36$, and Eq. (403) gives
+$19/(1 + 2 \cdot \tfrac{18}{19} \cdot \tfrac{1}{36}) = 19/(1 + \tfrac{1}{19})$. `dsp_checks` (841),
+`triggered_average_checks` (28) and every page check pass; `page_logic_check.js` checks the line's new wording and the
+count in its title. Headless Edge showed the line cut after the count in the side column of 299 px, as the line before
+was cut after its count, its whole text in the title, and both pieces of information with their formulas
+(`scripts_archive/cross_review/cross_line_shots.py`).
+
+Not done: a run with an input at a high overlap on the page, and the build on Linux.
+
+### 101.6 Decisions
+
+Built: Sections 101.1 and 101.2, and case C of Section 101.3, which the user chose. Open: the complex compensation of
+Section 101.4.
+
+## 102. A sweep's harmonic responses lie ahead of the linear response without breaking causality
+
+The FRA page's impulse plot of a synchronised sweep marks the places of the 2nd to the 5th harmonic, H2 to H5, ahead of
+the linear response's peak, H1, and before time zero whenever the path's delay is shorter than $L\ln 2$ (Section 46;
+interface note, Section 13.3). Read as a time line, that is an output before the input that causes it. This section
+sets out what each of these responses is (Section 102.1), why the deconvolution puts it ahead of the linear response
+(Section 102.2), and why the negative time breaks no causality, while a linear, causal device can put nothing there
+(Section 102.3). It matters for reading the plot: what stands ahead of the linear response is the device's distortion,
+and what follows it is linear. The figure comes from `scripts_archive/fig_sweep_harmonics_causality.py`, and the
+numbers are checked by `scripts_archive/sweep_causality/causality_numbers.py`.
+
+### 102.1 Each harmonic's response is the response of the path that harmonic takes
+
+Eq. (166) says what the $k$-th response holds: the transform of $h_k$ at $kf$, over that of $h_1$ at $f$, is the
+amplitude of the $k$-th harmonic that the device makes from a sine at $f$ over the amplitude of that sine at the
+output, at the sweep's amplitude $A$. So $h_k$ is an impulse response in its own right, that of the route from a sine
+at $f$ at the input to its $k$-th harmonic at $kf$ at the output, for every $f$ of the band at once; the stepped sine
+reads the same quantity one frequency at a time. A simple model makes its content concrete: a distortion without
+memory, a polynomial $P$, followed by a linear filter $G$ with the impulse response $g$ (a Hammerstein model), such as
+an amplifier's clipping ahead of a loudspeaker's acoustic path,
+
+$$
+y = g * P(x), \qquad P(x) = \sum_m a_m x^m, \tag{407}
+$$
+
+with $*$ the convolution and $a_m$ the polynomial's coefficients. A sine $x = A\cos\theta$ turns $P(x)$ into
+$\sum_k c_k(A)\cos k\theta$, the coefficients $c_k(A)$ following from the powers of the cosine, and $G$ then weights the
+$k$-th harmonic by its response at the harmonic's own frequency, $G(kf)$. The $k$-th harmonic at the output thus has the
+amplitude $\lvert c_k(A)\rvert\,\lvert G(kf)\rvert$, and Eq. (166) reads
+
+$$
+\lvert H_k(kf)\rvert = \frac{\lvert c_k(A)\rvert}{A}\,\lvert G(kf)\rvert, \qquad
+\mathrm{HD}_k(f) = \frac{\lvert c_k(A)\rvert}{\lvert c_1(A)\rvert}\,\frac{\lvert G(kf)\rvert}{\lvert G(f)\rvert}. \tag{408}
+$$
+
+For a small distortion, $P(x) = x + a_2x^2 + a_3x^3$, the powers $\cos^2\theta = \tfrac{1}{2}(1 + \cos 2\theta)$ and
+$\cos^3\theta = \tfrac{1}{4}(3\cos\theta + \cos 3\theta)$ give $c_2 = a_2A^2/2$ and $c_3 = a_3A^3/4$, with
+$c_1 = A + \tfrac{3}{4}a_3A^3 \approx A$, so that
+
+$$
+\mathrm{HD}_2(f) \approx \frac{a_2A}{2}\,\frac{\lvert G(2f)\rvert}{\lvert G(f)\rvert}, \qquad
+\mathrm{HD}_3(f) \approx \frac{a_3A^2}{4}\,\frac{\lvert G(3f)\rvert}{\lvert G(f)\rvert}. \tag{409}
+$$
+
+For the prototype's polynomial of Section 46 at $A = 0.5$, without a filter, Eq. (409) gives
+$\mathrm{HD}_2 \approx 0.02 \times 0.5/2 = 0.0050$, or $-46.0$ dB, against the exact $-45.07$ dBc; the rest comes from
+the term in $x^4$, which adds $a_4A^4/2$ to $c_2$. Three things follow. First, the responses ahead of the linear one
+hold at the sweep's level only: 6 dB more level raises a 2nd harmonic of this kind by 6 dB and a 3rd by 12 dB, while
+$h_1$ stays as it is, so the distortion read belongs to the level played, as Section 46 says. Second, a filter after the
+distortion weights each harmonic at its own frequency (Eq. 408): a loudspeaker whose response falls by 10 dB from $f$ to $2f$
+lowers the 2nd harmonic read at its output by 10 dB, as a stepped sine at the output would read it too; the input
+filter's correction after Eq. (170) removes this for the one filter that the program itself puts in the path. Third, a
+pure delay $D$ anywhere in the path, before the distortion or after it, delays the fundamental and every harmonic
+alike, so that every response moves by $D$ and the places $t_k = t_1 - L\ln k$, counted from the linear response's
+peak $t_1$, hold whatever the delay; a group delay that differs between $f$ and $kf$ moves $h_k$ a little against its
+place, which the window's $p$ before $t_k$ and $w$ after it take up (Eq. 167).
+
+### 102.2 The deconvolution files each frequency under the time the sweep played it
+
+The synchronised sweep of Eq. (164) plays the frequency $f(t)$ at the time $t$ from its start, and therefore a
+frequency $\nu$ at the time $t_x(\nu)$:
+
+$$
+f(t) = f_1e^{t/L}, \qquad t_x(\nu) = L\ln\frac{\nu}{f_1}, \qquad f(t + L\ln k) = f_1e^{t/L}e^{\ln k} = k\,f(t). \tag{410}
+$$
+
+The last relation says that the sweep reaches $k$ times its present frequency after the time $L\ln k$, the time it
+takes to climb $\log_2 k$ octaves at $L\ln 2$ per octave, wherever it is in the band. By the principle of stationary
+phase, which Section 46 used for the levels, the sweep's spectrum at $\nu$ comes from the moment $t_x(\nu)$: its group
+delay is $t_x(\nu)$, and the division by it in the deconvolution takes $t_x(\nu)$ off the time of every component of the
+output at $\nu$. A component of the output at the frequency $\nu$ that leaves the device at the time $t_y(\nu)$ thus
+lands in the deconvolved response at
+
+$$
+\tau(\nu) = t_y(\nu) - t_x(\nu), \tag{411}
+$$
+
+the time it left the device less the time the sweep played its frequency. For a path that only delays by $D$, the
+fundamental leaves at $t_y(\nu) = t_x(\nu) + D$, and every frequency lands at $\tau = D$: the linear response. The
+$k$-th harmonic at $\nu = kf(t)$ leaves with its fundamental $f(t) = \nu/k$, at $t_y(\nu) = t_x(\nu/k) + D$, and since
+$t_x(\nu/k) = L\ln(\nu/(kf_1)) = t_x(\nu) - L\ln k$,
+
+$$
+\tau_k = t_x(\nu/k) + D - t_x(\nu) = D - L\ln k, \tag{412}
+$$
+
+the same for every $\nu$: the device made the harmonic $L\ln k$ before the sweep played its frequency, so the
+deconvolution files it $L\ln k$ ahead of the linear response, and since the lead does not depend on $\nu$, the whole
+harmonic gathers into one response there. Figure 287 shows it for the page's default sweep, 2 s from 100 Hz to
+10 kHz, $L = 43/100\ \mathrm{s} = 0.43$ s (Section 46). The sweep plays 1 kHz at $t_x(1\ \mathrm{kHz}) =
+0.43 \ln 10 = 0.990$ s, and the device sends out 2, 3, 4 and 5 kHz with it; the sweep plays these at 1.288, 1.463,
+1.586 and 1.682 s, the leads $L\ln k$ being 298, 472, 596 and 692 ms, the places that the impulse plot marks H2 to H5.
+Any other moment gives the same leads. In photonic terms the deconvolution is a pulse compressor: $1/X$ is a dispersive
+line whose group delay, $-t_x(\nu)$, undoes the sweep's chirp and compresses it into a pulse at $D$; each harmonic is a
+chirp of the same rate in $\ln\nu$ that runs $L\ln k$ ahead of the sweep's schedule, and the same line compresses it
+into a pulse $L\ln k$ earlier.
+
+![Figure 287](figures/framework_sweepharm_timefreq.png)
+
+*Figure 287. The page's default sweep, 2 s from 100 Hz to 10 kHz ($L = 0.43$ s), and the 2nd to the 5th harmonic that
+a distorting device sends out with it, in the time-frequency plane (Eq. 410). The dots mark what leaves the device while
+the sweep plays 1 kHz; each arrow runs from a harmonic's dot to the time the sweep itself plays that frequency, $L\ln k$
+later (Eq. 412). The deconvolution measures every frequency of the output from the moment the sweep played it, so each
+harmonic lands that much ahead of the linear response, at the same place for every frequency, since the lines are
+parallel on the logarithmic axis. Drawing: `scripts_archive/fig_sweep_harmonics_causality.py`.*
+
+Only an exponential sweep gathers the harmonics in this way. A sweep whose frequency grows linearly,
+$f(t) = f_1 + \beta t$ with the rate $\beta$, reaches $kf$ after the time $(k - 1)f/\beta$, so that
+
+$$
+\tau_k(f) = D - \frac{(k - 1)f}{\beta}, \tag{413}
+$$
+
+a lead that grows with $f$ (Eq. 413). For 2 s from 100 Hz to 10 kHz, $\beta = (10\,000 - 100)/2 = 4950$ Hz/s, and the 2nd
+harmonic's lead runs from $100/4950 = 20$ ms at 100 Hz to $5000/4950 = 1.01$ s at 5 kHz: the harmonic is smeared over
+a second, mixed with the others, and cannot be cut out with a window.
+
+### 102.3 The negative time is a lag between two records, not an answer before the input
+
+Nothing in the device runs ahead of its input. The $k$-th harmonic at the time $t$, $c_k\cos k\theta$ in the model of
+Eq. (407), is made from the input at $t$, or with memory from the input up to $t$, and leaves the device at $t + D$,
+after its cause. What the deconvolution's time measures is something else: the lag at which the output matches the
+sweep, frequency by frequency (Eq. 411). The response is computed after the whole record is in, by dividing the
+spectra of two complete records, the response's and the reference's, and between two complete records a negative lag
+is as admissible as a positive one, as in a cross-correlation of two recordings.
+
+The harmonic matches the sweep at a negative lag because of what a synchronised sweep is. Eq. (165) with $n$ whole
+gives, for the $k$-th harmonic made from the sweep at $t$,
+
+$$
+\cos k\varphi(t) = \cos\varphi(t + L\ln k), \tag{414}
+$$
+
+so the $k$-th harmonic that the device makes from the input at $t$ is, sample for sample, the waveform that the sweep
+itself plays $L\ln k$ later. The device does not know the future; the exponential sweep's harmonics happen to repeat
+its own future (Eq. 414). The deconvolution compares waveforms and cannot tell the harmonic of the present from the sweep's
+future, so it files the harmonic at $-L\ln k$. The two differ only where the sweep has no future to match: a
+harmonic above $f_2$, made from a fundamental above $f_2/k$, has no counterpart in the sweep, finds no match and falls
+outside the band of the regularized division, which is why Eq. (169) reads the $k$-th harmonic only up to
+$f_2e^{-\tau/L}/k$.
+
+Causality constrains a linear device, and there the deconvolution keeps to it. For a linear, time-invariant and causal
+device, $y = g * x$ with $g(\tau) = 0$ for $\tau < 0$, the spectra obey $Y = GX$, and the deconvolution returns
+$h = g$ exactly: nothing before time zero, and nothing before the path's delay, apart from the noise and the ringing of
+the band-limited division at the band's edges (Figure 128). For a device that distorts, $Y/X$ is not the transfer
+function of any system but the ratio of two spectra, and its transform is not a causal impulse response; the parts
+of it at negative times are the signature that the output is not a linear function of the input. Whatever stands ahead
+of the linear response is thus distortion, or something that changed during the record (a drift, or noise, which can
+land anywhere), and whatever follows it, the device's decay, its reflections and a room's reverberation, is linear.
+The deconvolution separates the two by time: the gate placed around the linear response (Section 20) keeps the
+distortion out of the frequency response, and the windows of Eq. (167) pick out each harmonic. The harmonics' responses
+pass the same acoustic path and carry its decay too; a decay longer than the window's $w$ is cut by the window, as the
+gate cuts the linear response's, and one longer than the gap $L\ln(k/(k-1))$ to the next response runs into that
+response's window, 96 ms between the 5th and the 4th for the default sweep. When the path's delay exceeds $L\ln 2$, the
+2nd harmonic's response lies after time zero but still ahead of the linear response, by the same filing.
+
+**For the linear response, the harmonics' responses are artefacts.** When the aim is the device's linear frequency
+response, H2 to H5 are not part of it: they are its distortion, filed ahead of it, and the Impulse gate must stay clear
+of them. A gate that starts before a harmonic's response has died away takes that response into the gated spectrum,
+so that the Magnitude and Phase plots at $\nu$ include the $k$-th harmonic made from $\nu/k$, an error that changes
+with the stimulus's level. The default gate, from 5 ms before the peak to 50 ms after it (the gateway's defaults,
+`gateway/src/state_defaults.inc`), lies far from the 2nd harmonic's place for the default sweep, 298 ms ahead. A short
+sweep over a wide band brings the places close: 0.5 s from 20 Hz to 20 kHz gives
+$n = \max(1, \mathrm{round}(20 \times 0.5/\ln 1000)) = 1$ cycle, $L = 1/20$ s, and H2 only $L\ln 2 = 35$ ms ahead of
+the peak, so that a 2nd harmonic's response ringing for more than about 30 ms reaches into the default gate; a longer
+sweep moves the harmonics away in proportion to $L$. For the Distortion plot the same responses are the signal, and the
+windows of Eq. (167) leave the linear response out of them.
+
+The FRA page's Impulse response tip says this in brief, the artefacts' warning in a paragraph of its own. Nothing in
+the computation changes.
+
+## 103. The lock-in's statistics kept in blocks instead of two passes over the history
+
+The lock-in's snapshot gives each demodulator's mean and sample deviation over its statistics window ten times a second.
+They came from two passes over the window's whole history, up to $2^{20}$ pairs of doubles per demodulator, so their
+cost grew with the window and at the longest windows took a large share of the engine's processing thread
+(performance_review.md, "Suggested optimizations", claim C18). The user chose to build statistics kept in blocks. This
+section weighs four ways of keeping them, one diagram each, and records the one built and what it measured.
+
+### 103.1 Two passes over the history read the whole window at every snapshot
+
+For the $m$ outputs $(x_i, y_i)$ a demodulator holds in its window, the snapshot gives the mean and the sample deviation
+of each part, $\bar x = \frac{1}{m}\sum_i x_i$ and $s_x = \big(\frac{1}{m-1}\sum_i (x_i - \bar x)^2\big)^{1/2}$, the
+same for $y$. `lockin_stats` (`lockin.cpp`) took them in two passes over the history, the first for the means and the
+second for the squared deviations (Figure 288). The history holds the window's outputs at the output rate $f_s/D$,
+at most $n_w = \min\big(\mathrm{round}(T_w f_s/D),\ 2^{20}\big)$ of them (`stats_outputs`), for the window $T_w$ and the
+decimation $D$, so a snapshot read up to $2 n_w$ pairs of doubles, 32 MiB, per demodulator; `live_lockin_snapshot`
+asks for it every $f_s/10$ frames. At the defaults, 100 outputs a second and a window of 30 s, $n_w = 3000$ and the
+passes cost little. With one output a frame at 48 kHz, which a short time constant asks for, a window of
+$2^{20}/48\,000\ \mathrm{Hz} = 21.8$ s or more holds $n_w = 2^{20}$ outputs, and eight demodulators read
+$8 \times 32\ \mathrm{MiB} \times 10\ \mathrm{s^{-1}} = 2.7$ GB/s. On the Linux test machine one snapshot of eight
+such demodulators took 21.9 ms (Table 243).
+
+![Figure 288](figures/framework_lockin_stats_twopass.png)
+
+*Figure 288. Two passes over the history at every snapshot, as built before: exact to rounding, but both passes read the
+whole history, so the cost grows with the window.*
+
+### 103.2 Running sums are constant in cost but lose the deviation; Welford's removal drifts
+
+Two ways make a snapshot's cost independent of the window and fail on accuracy. Running sums of the outputs and of their
+squares, the leaving output subtracted (Figure 289), give the variance as the mean square less the square of the mean,
+the "textbook one-pass algorithm" [T. F. Chan, G. H. Golub and R. J. LeVeque, Algorithms for computing the sample
+variance: analysis and recommendations, The American Statistician 37(3), 242–247, 1983,
+doi:10.1080/00031305.1983.10483115, Eq. (1.2), p. 242]. Its relative error can reach $N\kappa^2 u$ (their Table 1, p.
+244), with $u = 2^{-53} = 1.1 \times 10^{-16}$ for doubles and the condition number $\kappa \approx \bar x/s$, the mean
+over the deviation (their Eq. 2.2, p. 244). The outputs measured in Section 103.4 had means $2.7 \times 10^4$ to
+$2.3 \times 10^5$ times their deviations; at $\kappa = 10^5$ and $N = 2^{20}$ the bound is
+$1.05 \times 10^{6} \times 10^{10} \times 1.1 \times 10^{-16} = 1.2$, every digit lost, and the subtractions' rounding
+adds up over the millions of outputs a window passes. Welford's update with the leaving output taken out again (Figure
+290) is stable for outputs added, but each removal rounds too, the sum of squared deviations can turn slightly negative,
+and a full pass over the history is needed now and then to bound the error, so the cost returns in bursts.
+
+![Figure 289](figures/framework_lockin_stats_sums.png)
+
+*Figure 289. Running sums of the outputs and their squares: constant cost, but the deviation cancels when the mean
+dwarfs the spread.*
+
+![Figure 290](figures/framework_lockin_stats_welford.png)
+
+*Figure 290. Welford's update with the leaving output removed: limited, the removals' rounding builds up and needs a
+full pass now and then.*
+
+### 103.3 Blocks of the ring, each kept by Welford's update on shifted outputs and merged by Chan's rule
+
+The history's ring is cut into blocks of $B$ outputs at fixed positions (Figure 291), as Chan, Golub and LeVeque
+recommend for data split into parts: each part's sum of squares on its own, combined by their Eq. (1.5) (Section 4,
+p. 247). Each block keeps its count $n$, a shift $d$, the mean $\tilde\mu$ of its outputs less $d$ and their sum of
+squared deviations $M$, for X and for Y, seven doubles. The shift is the block's first output: shifting by one of the
+data's own values keeps the condition number of the shifted data small, $\tilde\kappa^2 < 1 + n$ at worst and
+$E[\tilde\kappa^2] = 2$ for a value drawn from the data (their Eqs. 3.4 and 3.5, p. 246), so the update's error,
+$n\tilde\kappa u$ (Table 1, p. 244), no longer grows with the mean. An output written into the ring updates its block
+by Welford's rule [B. P. Welford, Note on a method for calculating corrected sums of squares and products,
+Technometrics 4(3), 419–420, 1962, doi:10.1080/00401706.1962.10490022; in the form of Chan, Golub and LeVeque,
+Eqs. 1.3a and 1.3b, p. 242] on the shifted value $\tilde x = x - d$, for X as for Y:
+
+$$
+n' = n + 1, \qquad \delta = \tilde x - \tilde\mu, \qquad \tilde\mu' = \tilde\mu + \frac{\delta}{n'}, \qquad
+M' = M + \delta\,(\tilde x - \tilde\mu') .
+\tag{415}
+$$
+
+Since $\tilde x - \tilde\mu' = \delta\,(n'-1)/n'$, the last term is $\delta^2 (n'-1)/n'$, the increment of their Eq.
+(1.3b), and never negative. A block is emptied when the ring's write position enters it, before its first output is
+overwritten, so it never has to take an output out: the block holding the write position covers only its outputs written
+since, and in a full ring its outputs from the write position on, the oldest still in the window, are summed directly at
+the snapshot into a block of their own. A snapshot merges the blocks two at a time by Chan's rule, their Eq. (1.5b), p.
+243, from Chan, Golub and LeVeque's earlier report, written with means:
+
+$$
+n = n_a + n_b, \qquad \delta = \bar x_b - \bar x_a, \qquad \bar x = \bar x_a + \delta\,\frac{n_b}{n}, \qquad
+M = M_a + M_b + \delta^2\,\frac{n_a n_b}{n} ,
+\tag{416}
+$$
+
+and the deviation is $s = \sqrt{M/(m-1)}$ as before. The merged sums keep the shift of the first block, and each further
+block's mean enters in that frame, $\bar x_b - d_a = (d_b - d_a) + \tilde\mu_b$: $d_a$ and $d_b$ are outputs of one
+window, within a factor of two of each other when the mean dominates, and the difference of two such doubles is exact,
+so $\delta$ never rounds at the mean's scale and nothing cancels. A turn of the phase (Auto phase rotates the history's
+outputs) and a new window (which keeps the newest outputs) rebuild the blocks from the history, once per event; every
+reset empties them.
+
+![Figure 291](figures/framework_lockin_stats_blocks.png)
+
+*Figure 291. Blocks of the ring, each kept by Welford's update on its outputs less its first and emptied before it is
+written again, merged by Chan's rule at a snapshot: built.*
+
+**The block size.** A snapshot of a full window merges $\lceil n_w/B \rceil$ blocks and sums at most $B$ outputs
+directly, so its work is
+
+$$
+C(B) = \left\lceil \frac{n_w}{B} \right\rceil + B, \qquad \text{least at } B = \sqrt{n_w} ,
+\tag{417}
+$$
+
+against $2 n_w$ outputs read by two passes. For the largest window, $n_w = 2^{20}$, $B = 2^{10} = 1024$ gives
+$C = 1024 + 1024 = 2048$ steps against $2 \times 2^{20} = 2\,097\,152$ reads, 1024 times fewer; the blocks take
+$7 \times 8\ \mathrm{bytes} \times 1024 = 56$ KiB beside the history's 16 MiB. At the defaults' $n_w = 3000$ the same
+$B$ gives three blocks and at most 1024 outputs, against 6000. `kStatsBlock` in `lockin.h` is 1024. It is a constant of
+the arithmetic, not a setting: another value only trades the merges against the direct sum.
+
+**The results move by rounding only, and the blocks are the more accurate where it matters.** The blocks sum in another
+order than the two passes did, so the means and the deviations differ from the old ones in their last digits. Plain two
+passes in double have the bound $Nu + N^2\kappa^2u^2$ (Table 1, p. 244); for $N = 2^{20}$ and $\kappa = 10^7$ the second
+term is $(1.05 \times 10^{6} \times 10^{7} \times 1.1 \times 10^{-16})^2 = 1.3 \times 10^{-6}$, while the shifted blocks
+stay near $B\,\tilde\kappa\,u$. Section 103.4 measures both against a compensated reference.
+
+### 103.4 What was built and measured
+
+`lockin.cpp` keeps the blocks in `hblk`, seven doubles a block, allocated with the history: `stats_blocks`,
+`blk_add` (Eq. 415 on the outputs less the block's first), `blk_merge` (Eq. 416 in the first block's frame),
+`stats_rebuild` and `stats_clear`. The push into the history in `lockin_feed` updates the output's block and empties the
+next block when the write position enters it; `lockin_stats` merges the blocks and sums the oldest outputs of the block
+being written again; `turn_demod` (Auto phase) and `lockin_set_stats` (a new window) rebuild the blocks, and `choose_D`,
+`reset_demod` and the statistics' reset empty them; `kStatsBlock` in `lockin.h` is 1024 (commit 5ac243fe). `dsp_checks`
+gains two checks. `check_lockin_stats_blocks` compares the blocks with two passes over the history through the filling
+and wrapping of a window of 5000 outputs (four blocks of 1024 and one of 904) at one output per frame, an Auto phase,
+a window of 700 outputs (less than one block) and one of 3000, and a restart: all within $3 \times 10^{-15}$ of their
+size. `check_lockin_stats_precise` compares them with a compensated (Kahan) two-pass reference for outputs whose mean is
+$2.3 \times 10^5$ times their deviation over the window: the deviation within $1.7 \times 10^{-16}$, where plain two
+passes come within $6.8 \times 10^{-16}$. On the Linux test machine an export of main and the same with the change were
+both built with the release options; with the change, all fourteen of the engine's diagnostic programs and the
+gateway's lock-in, lock-in record and main checks passed, with no compiler warning in the engine. The gateway's one
+warning, an unused function in `zoom.cpp`, is in both builds.
+
+*Table 243. One snapshot's statistics, `lockin_stats` for every demodulator as `live_lockin_snapshot` asks for them ten
+times a second, and the feed of one second of frames with the histories full, before and after the blocks, on the Linux
+test machine; the mean of two rounds' medians. From `scripts_archive/opt_triage/opt_bench_lockin.cpp`.*
+
+| Case | Before (ms) | After (ms) | Ratio |
+|---|---|---|---|
+| Snapshot, eight demodulators of $2^{20}$ outputs | 21.90 | 0.076 | 287 |
+| Snapshot, one demodulator of $2^{20}$ outputs | 2.55 | 0.0093 | 274 |
+| Snapshot, eight demodulators, the defaults' 3000 outputs | 0.048 | 0.041 | 1.19 |
+| Feed of 1 s, eight demodulators at one output a frame | 9.47 | 10.56 | 0.90 |
+| Feed of 1 s, eight demodulators at the defaults | 4.56 | 4.53 | 1.01 |
+
+At ten snapshots a second the eight demodulators' statistics took $21.90\ \mathrm{ms} \times 10\ \mathrm{s^{-1}} = 219$
+ms a second, 22 % of a core, and now take $0.076\ \mathrm{ms} \times 10\ \mathrm{s^{-1}} = 0.76$ ms a second, 0.08 %
+(Figure 292). The blocks' upkeep in the feed adds $10.56 - 9.47 = 1.1$ ms per second of eight demodulators' outputs at
+48 kHz, $1.1\ \mathrm{ms} / (8 \times 48\,000) = 2.8$ ns an output, 0.11 % of a core; at the defaults the difference is
+within the rounds' spread. In the benchmark's accuracy case, a window of $2^{20}$ outputs whose mean is
+$2.7 \times 10^4$ times their deviation, the plain two passes' mean was off by $8.6 \times 10^{-10}$ of the deviation
+and their deviation by $4.0 \times 10^{-14}$ of itself, against the compensated reference; the blocks' mean agreed with
+it to the last digit printed and their deviation within $4.9 \times 10^{-16}$.
+
+![Figure 292](figures/framework_lockin_stats_bench.png)
+
+*Figure 292. One snapshot's statistics on the Linux test machine before (grey, two passes over the history) and after
+(blue, the blocks), for eight demodulators and for one with a window of $2^{20}$ outputs, and for eight with the
+defaults' window of 3000; the means of two rounds' medians of Table 243, on a logarithmic axis.*
+
+Built on the user's word (claim C18 of the performance review); nothing is left open.

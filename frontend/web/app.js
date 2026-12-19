@@ -2866,17 +2866,18 @@ function showReadout(m) {
     }
     let ci = "";
     const nSeg = m.segments;
-    // The uncorrelated cross-spectrum falls as 1 / sqrt(mEq), 5 dB per tenfold more independent averages.
+    // The uncorrelated cross-spectrum falls as 1 / sqrt(mEq), 5 dB per tenfold more independent averages; the engine's
+    // equivalent count counts overlapping frames by their overlap (framework_plan.md, Section 101).
     const mEq = m.equivalent_segments > 0 ? m.equivalent_segments : nSeg;
     // the figures only: the rule (5 dB for every tenfold more frames, overlapping frames, shared noise) is the bubble's
     // (ui_audit.md, MAIN-14)
     if (sp.cross !== "off" && !CORR_FORMS.includes(sp.cross) && nSeg > 0) {
         ci = `Noise the two channels do not share: about ${fnum(5 * Math.log10(mEq), 2, 1, false)} dB below one channel's ` +
-             `own floor after ${fnum(mEq, 6, 0, false)} FFT frames.`;
+             `own floor; worth ${fnum(mEq, 6, 1, false)} independent frames.`;
     }
     showIn($("cross-info"), ci);
     $("cross-info").title = ci ? `Noise the two channels do not share: about ${(5 * Math.log10(mEq)).toFixed(1)} dB ` +
-        `below one channel's own floor after ${Math.round(mEq)} FFT frames.` : "";
+        `below one channel's own floor; the average is worth ${mEq.toFixed(1)} independent FFT frames.` : "";
     if (ci) {
         crossFields(`; uncorrelated noise about ${(5 * Math.log10(mEq)).toFixed(1)} dB down`);
     }

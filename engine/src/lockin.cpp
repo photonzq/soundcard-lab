@@ -241,8 +241,77 @@ static bool means_whole(const Demodulator* d, uint64_t idx) {
 static void free_demod(Demodulator* d) {
     std::free(d->sbuf);
     std::free(d->hist);
+    std::free(d->hblk);
     d->sbuf = nullptr;
     d->hist = nullptr;
+    d->hblk = nullptr;
+}
+
+// ---- the statistics' blocks (framework_plan.md, Section 103) ------------------------------------------------------
+// The history's ring is cut into blocks of kStatsBlock outputs at fixed positions. Each block keeps seven doubles: its
+// count n, its shift (its first output's X and Y), the means of X and Y less the shift and their sums of squared
+// deviations M, kept by Welford's update on the shifted outputs (Eq. 415). Shifting by one of the block's own outputs
+// keeps the update's rounding to about n u however far the mean lies above the spread (T. F. Chan, G. H. Golub and
+// R. J. LeVeque, The American Statistician 37(3), 242-247, 1983, Section 3, Eq. 3.5; their Table 1 gives N kappa u
+// unshifted). The block that holds hpos keeps only its outputs before hpos, those written since it began to be filled
+// again; in a full ring its outputs from hpos on, the oldest in the window, are summed directly when the statistics are
+// asked for. lockin_stats merges the blocks by Chan's rule (Eq. 416; Eq. 1.5b of that paper): at most
+// ceil(nw / kStatsBlock) merges and kStatsBlock outputs (Eq. 417), where two passes over the history read 2 nw outputs.
+
+static uint32_t stats_blocks(uint32_t nw) { return (nw + kStatsBlock - 1) / kStatsBlock; }
+
+static void blk_add(double* b, double x, double y) {  // one output more: Welford on the outputs less the block's first
+    if (b[0] == 0.0) {
+        b[1] = x;
+        b[2] = y;
+    }
+    b[0] += 1.0;
+    const double sx = x - b[1], sy = y - b[2];
+    const double dx = sx - b[3], dy = sy - b[4];
+    b[3] += dx / b[0];
+    b[4] += dy / b[0];
+    b[5] += dx * (sx - b[3]);
+    b[6] += dy * (sy - b[4]);
+}
+
+// Block b into the sums a, both of seven (Chan's rule). a keeps the shift of the first block merged into it, and b's
+// mean is taken in that frame, (b's shift - a's shift) + b's shifted mean: two outputs of one window lie close
+// together, so their difference is exact or rounds at the spread's scale, never at the mean's, and nothing cancels
+// however far the mean lies above the spread.
+static void blk_merge(double* a, const double* b) {
+    if (b[0] == 0.0) return;
+    if (a[0] == 0.0) {
+        std::memcpy(a, b, 7 * sizeof(double));
+        return;
+    }
+    const double ox = (b[1] - a[1]) + b[3], oy = (b[2] - a[2]) + b[4];  // b's means in a's frame
+    const double n = a[0] + b[0], f = b[0] / n;
+    const double dx = ox - a[3], dy = oy - a[4];
+    a[3] += dx * f;
+    a[4] += dy * f;
+    a[5] += b[5] + dx * dx * a[0] * f;
+    a[6] += b[6] + dy * dy * a[0] * f;
+    a[0] = n;
+}
+
+// Every block again from the history (after its outputs were turned, or kept in a new window): the blocks wholly
+// written from all their outputs, the one holding hpos from its outputs before hpos.
+static void stats_rebuild(Demodulator* d) {
+    const uint32_t nb = stats_blocks(d->nw), c = d->hpos / kStatsBlock;
+    const bool full = d->hcount == d->nw;
+    std::memset(d->hblk, 0, 7 * static_cast<size_t>(nb) * sizeof(double));
+    for (uint32_t b = 0; b < nb; ++b) {
+        if (!full && b > c) break;  // not written since the statistics started
+        const uint32_t start = b * kStatsBlock;
+        const uint32_t end = b == c ? d->hpos : std::min(start + kStatsBlock, d->nw);
+        for (uint32_t q = start; q < end; ++q) blk_add(d->hblk + 7 * b, d->hist[2 * q], d->hist[2 * q + 1]);
+    }
+}
+
+// No output held: the history and every block empty.
+static void stats_clear(Demodulator* d) {
+    d->hpos = d->hcount = 0;
+    if (d->hblk) std::memset(d->hblk, 0, 7 * static_cast<size_t>(stats_blocks(d->nw)) * sizeof(double));
 }
 
 void lockin_free(LockinBank* k) {
@@ -312,11 +381,18 @@ static void choose_D(LockinBank* k) {
         const uint32_t nw = stats_outputs(k, d->cfg.stats_window);
         if (nw != d->nw || !d->hist) {
             std::free(d->hist);
+            std::free(d->hblk);
             d->hist = static_cast<double*>(std::calloc(2 * static_cast<size_t>(nw), sizeof(double)));
+            d->hblk = static_cast<double*>(std::calloc(7 * static_cast<size_t>(stats_blocks(nw)), sizeof(double)));
+            if (!d->hist || !d->hblk) {  // out of memory: no statistics (the push and the snapshot skip them)
+                std::free(d->hist);
+                std::free(d->hblk);
+                d->hist = d->hblk = nullptr;
+            }
             d->nw = nw;
             d->hpos = d->hcount = 0;
         } else if (changed) {
-            d->hpos = d->hcount = 0;
+            stats_clear(d);
         }
     }
 }
@@ -330,7 +406,7 @@ static void reset_demod(Demodulator* d, uint64_t index) {
     clear_means(d);
     d->means_whole_at = 0;  // the means start from rest with the filter: its outputs are the chain's settling
     d->reset_index = index;
-    d->hpos = d->hcount = 0;
+    stats_clear(d);
     d->overload = false;
     d->overload_last = 0;
     nco_rotator_reset(&d->nco);
@@ -583,6 +659,7 @@ static void turn_demod(Demodulator* d, double extra) {
     rotate(&d->mq_r, &d->mq_i);
     rotate(&d->X, &d->Y);
     for (uint32_t q = 0; q < d->hcount; ++q) rotate(&d->hist[2 * q], &d->hist[2 * q + 1]);
+    if (d->hblk) stats_rebuild(d);  // the blocks of the turned outputs
     for (uint32_t q = 0; q < kAutophaseBlocks + 1; ++q) rotate(&d->ap_r[q], &d->ap_i[q]);
 }
 
@@ -761,8 +838,13 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
                 (d->cfg.ratio_to < 0 || settled_at(k, &k->d[d->cfg.ratio_to], idx))) {
                 d->hist[2 * d->hpos] = X[j];
                 d->hist[2 * d->hpos + 1] = Y[j];
+                blk_add(d->hblk + 7 * (d->hpos / kStatsBlock), X[j], Y[j]);
                 d->hpos = (d->hpos + 1) % d->nw;
                 if (d->hcount < d->nw) ++d->hcount;
+                // a block about to be written again starts empty: it then holds only its new outputs, and a snapshot
+                // sums the old ones still in the window directly (framework_plan.md, Section 103)
+                if (d->hpos % kStatsBlock == 0)
+                    std::memset(d->hblk + 7 * (d->hpos / kStatsBlock), 0, 7 * sizeof(double));
             }
             // Auto phase's sums: the settled outputs with a value (a ratio's divisor settled too), each standing for
             // the D frames since the last
@@ -826,7 +908,13 @@ void lockin_set_stats(LockinBank* k, double window, bool reset, uint32_t reset_m
             const uint32_t nw = stats_outputs(k, window);
             if (nw != d->nw || !d->hist) {
                 double* h = static_cast<double*>(std::calloc(2 * static_cast<size_t>(nw), sizeof(double)));
-                if (!h) continue;  // out of memory: the old window stays
+                double* b =
+                    static_cast<double*>(std::calloc(7 * static_cast<size_t>(stats_blocks(nw)), sizeof(double)));
+                if (!h || !b) {  // out of memory: the old window stays
+                    std::free(h);
+                    std::free(b);
+                    continue;
+                }
                 // the newest outputs that fit, oldest first, at the start of the new history
                 const uint32_t m = d->hist ? (d->hcount < nw ? d->hcount : nw) : 0;
                 for (uint32_t q = 0; q < m; ++q) {
@@ -835,36 +923,40 @@ void lockin_set_stats(LockinBank* k, double window, bool reset, uint32_t reset_m
                     h[2 * q + 1] = d->hist[2 * src + 1];
                 }
                 std::free(d->hist);
+                std::free(d->hblk);
                 d->hist = h;
+                d->hblk = b;
                 d->nw = nw;
                 d->hcount = m;
                 d->hpos = m % nw;
+                stats_rebuild(d);  // the blocks of the outputs kept
             }
         }
-        if (reset && ((reset_mask >> j) & 1u)) d->hpos = d->hcount = 0;
+        if (reset && ((reset_mask >> j) & 1u)) stats_clear(d);
     }
 }
 
 void lockin_stats(const LockinBank* k, uint32_t j, double* mx, double* my, double* sx, double* sy) {
     const Demodulator* d = &k->d[j];
-    double ax = 0, ay = 0, bx = 0, by = 0;
+    // the blocks merged (Chan), and in a full ring the oldest outputs, those from hpos on in its block, summed directly
+    // (framework_plan.md, Section 103): the mean and the sample deviation of two passes over the history, to rounding
+    double a[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     const uint32_t m = d->hcount;
-    for (uint32_t q = 0; q < m; ++q) {
-        ax += d->hist[2 * q];
-        ay += d->hist[2 * q + 1];
+    if (m > 0 && d->hblk != nullptr) {
+        const uint32_t nb = stats_blocks(d->nw), c = d->hpos / kStatsBlock;
+        const bool full = m == d->nw;
+        for (uint32_t b = 0; b < nb && (full || b <= c); ++b) blk_merge(a, d->hblk + 7 * b);
+        if (full) {
+            double o[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+            const uint32_t end = std::min((c + 1) * kStatsBlock, d->nw);
+            for (uint32_t q = d->hpos; q < end; ++q) blk_add(o, d->hist[2 * q], d->hist[2 * q + 1]);
+            blk_merge(a, o);
+        }
     }
-    if (m > 0) {
-        ax /= m;
-        ay /= m;
-    }
-    for (uint32_t q = 0; q < m; ++q) {
-        bx += (d->hist[2 * q] - ax) * (d->hist[2 * q] - ax);
-        by += (d->hist[2 * q + 1] - ay) * (d->hist[2 * q + 1] - ay);
-    }
-    if (mx) *mx = ax;
-    if (my) *my = ay;
-    if (sx) *sx = m > 1 ? std::sqrt(bx / (m - 1)) : 0.0;
-    if (sy) *sy = m > 1 ? std::sqrt(by / (m - 1)) : 0.0;
+    if (mx) *mx = a[1] + a[3];
+    if (my) *my = a[2] + a[4];
+    if (sx) *sx = m > 1 ? std::sqrt(a[5] / (m - 1)) : 0.0;
+    if (sy) *sy = m > 1 ? std::sqrt(a[6] / (m - 1)) : 0.0;
 }
 
 bool lockin_settled(const LockinBank* k, uint32_t j) {
