@@ -123,12 +123,15 @@ function showSpec(prefix, s) {
         document.querySelector(`.imp-unit[data-for="imp-${id}"]`).hidden = !on;
     }
 }
+// A member of the group goes alone, which the gateway merges into the group it keeps (spec_update), so that a member
+// a state built before the gateway read an earlier change put back is not sent with it (race_audit.md, RACE-14).
 for (const prefix of ["r", "std"]) {
     for (const part of ["ohm", "extra", "c", "l"]) {
         $(prefix + "-" + part).addEventListener("change", () => {
             if (part !== "extra" && !numberOk($(prefix + "-" + part), imp?.cfg?.[prefix]?.[SPEC_KEYS[part]])) return;
             if (part === "extra") showSpec(prefix, specOf(prefix));
-            settings({[prefix]: specOf(prefix)});
+            const key = part === "extra" ? "extra" : SPEC_KEYS[part];
+            settings({[prefix]: {[key]: specOf(prefix)[key]}});
         });
     }
 }

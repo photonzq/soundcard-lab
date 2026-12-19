@@ -412,6 +412,13 @@ $("input-ohm").value = "12000";
 $("input-ohm").dispatch("change");
 checkText("12000 entered: input_ohm sent", JSON.stringify(socket.sent.at(-1) || {}),
           JSON.stringify({type: "impedance", action: "settings", input_ohm: 12000}));
+// RACE-14 (race_audit.md, option 14-B): a member of a resistor's group goes alone, so that a member a stale state put
+// back is not sent with it
+socket.sent.length = 0;
+$("std-c").value = "0.9";
+$("std-c").dispatch("change");
+checkText("RACE-14: a resistor's member is sent alone (the standard's C)", JSON.stringify(socket.sent.at(-1) || {}),
+          JSON.stringify({type: "impedance", action: "settings", std: {c_pf: 0.9}}));
 socket.sent.length = 0;
 $("input-ohm").value = "-5";
 $("input-ohm").dispatch("change");
