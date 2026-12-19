@@ -59,11 +59,16 @@ double round_half_even(double x);
 
 // The newest frames of one stream, continuous, for the scope; cleared at a break. `epoch` counts the clearings, so
 // that a user of the history notices that the data no longer follow on.
+// buf holds a quarter of cap more than cap: new frames go after the newest, and only when that slack is full do the
+// frames that stay move to the start (framework_plan.md, Section 104), so that an add no longer moves the whole
+// history.
 struct ScopeHistory {
     uint32_t channels;
-    uint64_t cap;            // frames buf holds
-    std::vector<float> buf;  // cap x channels
-    uint64_t n;              // valid frames at the end of buf
+    uint64_t cap;            // frames the history keeps, the newest
+    uint64_t room;           // frames buf holds: cap and the slack
+    std::vector<float> buf;  // room x channels
+    uint64_t w;              // frames written into buf: the newest frame is frame w - 1
+    uint64_t n;              // valid frames, the last n before w
     uint64_t end_index;      // engine index one past the newest frame
     uint64_t epoch;
 };

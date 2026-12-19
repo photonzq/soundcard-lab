@@ -143,7 +143,9 @@ FftRealD* fft_plan_d(uint32_t n, bool reused) {
 void history_init(ScopeHistory* h, uint32_t channels, uint64_t frames) {
     h->channels = channels;
     h->cap = frames;
-    h->buf.assign(static_cast<size_t>(frames * channels), 0.0f);
+    h->room = frames + std::max<uint64_t>(frames / 4, 1);
+    h->buf.assign(static_cast<size_t>(h->room * channels), 0.0f);
+    h->w = 0;
     h->n = 0;
     h->end_index = 0;
     h->epoch = 0;
@@ -159,10 +161,17 @@ void history_add(ScopeHistory* h, uint64_t first_index, const float* data, uint6
     const uint64_t cap = h->cap, ch = h->channels;
     if (m >= cap) {
         std::memcpy(h->buf.data(), data + (m - cap) * ch, static_cast<size_t>(cap * ch) * sizeof(float));
+        h->w = cap;
         h->n = cap;
     } else if (m > 0) {
-        std::memmove(h->buf.data(), h->buf.data() + m * ch, static_cast<size_t>((cap - m) * ch) * sizeof(float));
-        std::memcpy(h->buf.data() + (cap - m) * ch, data, static_cast<size_t>(m * ch) * sizeof(float));
+        if (h->w + m > h->room) {  // the slack is full: the frames that stay move to the start
+            const uint64_t keep = std::min(h->n, cap - m);
+            std::memmove(h->buf.data(), h->buf.data() + (h->w - keep) * ch,
+                         static_cast<size_t>(keep * ch) * sizeof(float));
+            h->w = keep;
+        }
+        std::memcpy(h->buf.data() + h->w * ch, data, static_cast<size_t>(m * ch) * sizeof(float));
+        h->w += m;
         h->n = std::min(cap, h->n + m);
     }
     h->end_index = first_index + m;
@@ -171,7 +180,7 @@ void history_add(ScopeHistory* h, uint64_t first_index, const float* data, uint6
 const float* history_newest(const ScopeHistory* h, uint64_t frames, uint64_t* got) {
     frames = std::min(frames, h->n);
     *got = frames;
-    return h->buf.data() + (h->cap - frames) * h->channels;
+    return h->buf.data() + (h->w - frames) * h->channels;
 }
 
 void minmax(const float* y, uint64_t n, uint32_t ch, uint32_t pixels, std::vector<float>* out) {

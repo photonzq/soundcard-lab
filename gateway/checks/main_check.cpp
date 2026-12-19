@@ -1492,6 +1492,43 @@ static void check_gateway() {
     yyjson_doc_free(doc);
 }
 
+// The scope history with slack (framework_plan.md, Section 104): after every add of 1 to 25 000 frames of three
+// channels into a history of 20 000 (so that the slack of 5000 fills and empties often, and some adds hold more than
+// the whole history), with a break now and then, the newest frames it gives equal a plain copy of the newest frames
+// fed.
+static void check_history_slack() {
+    ScopeHistory h;
+    history_init(&h, 3, 20000);
+    std::vector<float> ref;  // the frames fed since the last break, interleaved
+    uint64_t index = 0, lcg = 11, adds = 0, wrong = 0, short_count = 0;
+    std::vector<float> data;
+    for (int step = 0; step < 600; ++step) {
+        lcg = lcg * 6364136223846793005ull + 1442695040888963407ull;
+        const uint64_t m = 1 + (lcg >> 33) % (step % 50 == 7 ? 25000 : 3000);
+        const bool brk = (lcg >> 20) % 41 == 0;
+        data.resize(m * 3);
+        for (uint64_t i = 0; i < m * 3; ++i) data[i] = static_cast<float>(index * 3 + i);
+        if (brk) {
+            ref.clear();
+            index += 777;  // the data do not follow on
+        }
+        history_add(&h, index, data.data(), m, brk);
+        ref.insert(ref.end(), data.begin(), data.end());
+        index += m;
+        ++adds;
+        const uint64_t keep = std::min<uint64_t>(ref.size() / 3, 20000);
+        uint64_t got = 0;
+        const float* y = history_newest(&h, keep, &got);
+        short_count += got != keep || h.n != keep;
+        if (got == keep && std::memcmp(y, ref.data() + ref.size() - keep * 3, keep * 3 * sizeof(float)) != 0) ++wrong;
+        if (ref.size() > 3 * 20000) ref.erase(ref.begin(), ref.end() - 3 * 20000);
+    }
+    check_num("scope history with slack: adds", static_cast<double>(adds), 600.0, 0);
+    check_num("scope history with slack: adds whose newest frames differ from the plain copy",
+              static_cast<double>(wrong), 0.0, 0);
+    check_num("scope history with slack: adds that held a wrong count", static_cast<double>(short_count), 0.0, 0);
+}
+
 // The state names the platform the gateway was built for (interfaces.md, Section 27), which the main page words its
 // Input and Output panels from.
 static void check_platform() {
@@ -1552,6 +1589,7 @@ int main() {
     check_jtest();
     check_result_publication();
     check_platform();
+    check_history_slack();
     check_status_detail();
     check_gateway();
     gw_unlock();
