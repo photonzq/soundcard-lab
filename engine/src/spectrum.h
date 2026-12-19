@@ -94,6 +94,8 @@ struct Welch {
     double* acc;      // channels * (nfft / 2 + 1): the running average of |X_k|^2
     double* xacc;     // 2 * (nfft / 2 + 1): the running average of conj(X_a) X_b (re, im)
     double* vacc;     // vector average: channels * 2 * (nfft / 2 + 1), the running average of X_k (re, im)
+    double* rot;      // vector average only: 2 * (nfft / 2 + 1), the segment's rotation to its trigger (cos, sin),
+                      // shared by the channels (performance_review.md, "Suggested optimizations", C21)
     double shift;     // vector average: frames from the trigger to the next segment's start, 0 to 1
     CrossForm cross_form;
     uint32_t cross_a, cross_b;
