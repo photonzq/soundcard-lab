@@ -308,11 +308,17 @@ function canon(v) {
 // connection's first state, which decides whose layout counts: the gateway's, or, while it holds none, this page's.
 let layoutKnown = null;
 let applyingLayout = false;  // while applyLayout builds the panels and traces again, a save there sends nothing
+// A layout sent here and not yet shown by a state, held against a state built before the gateway read it
+// (ScmFollow, follow.js; race_audit.md, RACE-14)
+const layoutFollow = ScmFollow.form();
 function sendLayout() {
     if (layoutKnown === null || applyingLayout) return;
     const l = layoutNow(), text = canon(l);
     if (text === layoutKnown) return;
-    if (send({type: "meters", layout: l})) layoutKnown = text;
+    if (send({type: "meters", layout: l})) {
+        layoutKnown = text;
+        layoutFollow.sent({layout: l});
+    }
 }
 
 function saveLocal() {
@@ -1055,8 +1061,9 @@ function firstState(m) {
 function showState(m) {
     lastState = m;
     if (layoutKnown === null) firstState(m);
-    else if (m.meters_layout && typeof m.meters_layout === "object" && canon(m.meters_layout) !== layoutKnown) {
-        applyLayout(m.meters_layout);  // another page's or a preset's
+    else if (m.meters_layout && typeof m.meters_layout === "object" &&
+             !layoutFollow.follow({layout: m.meters_layout}).length && canon(m.meters_layout) !== layoutKnown) {
+        applyLayout(m.meters_layout);  // another page's or a preset's, unless a layout sent here is not shown yet
         harmonicsChanged();
         sendLogTraces();
     }
@@ -1366,6 +1373,7 @@ function connect() {
         // The layout, the interval, the harmonic fit and the trend traces wait for the connection's first state
         // (firstState): the gateway's count when it holds them; while it holds none, this page's (plan Section 86.14).
         layoutKnown = null;
+        layoutFollow.reset();
         globalThis.ScmHistogram?.connected();  // likewise at the first state (histogram.js)
     };
     ws.onmessage = ev => {

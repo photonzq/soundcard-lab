@@ -217,7 +217,7 @@ function parseInto(root, html) {
 }
 
 const pageHtml = fs.readFileSync(path.join(WEB, "meters.html"), "utf8");
-const scripts = ["display.js", "plot.js", "replies.js", "units.js", "csvtime.js", "meters.js", "histogram.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+const scripts = ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "meters.js", "histogram.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
 const headerJs = fs.readFileSync(path.join(WEB, "header.js"), "utf8");
@@ -267,6 +267,11 @@ function openPage(store) {
     };
     vm.createContext(sandbox);
     for (const [f, text] of scripts) vm.runInContext(text, sandbox, {filename: f});
+    // The stand-in gateway never echoes the layout the page sends, which follow.js would hold back for 3 s
+    // (race_audit.md, RACE-14): the checks' states count as far apart, each reading of the clock 10 s after the last;
+    // a check of the hold stops the clock by setting __followNow.
+    vm.runInContext("ScmFollow.now = (() => { let t = 0; return () => globalThis.__followNow ?? (t += 10000); })();",
+                    sandbox);
     vm.runInContext(statusPart, sandbox, {filename: "header.js, the status line"});
     page.deliver = m => page.socket.onmessage({data: JSON.stringify(m)});
     page.ev = expr => vm.runInContext(expr, sandbox);  // the script's own variables, such as `trend`
@@ -329,8 +334,8 @@ check("the toolbar has Snapshot and Save CSV of the meters, and save.js loads be
       pageHtml.includes('href="/api/trace/meters.csv" download') &&
       pageHtml.indexOf("/static/save.js") > pageHtml.indexOf("/static/meters.js") &&
       pageHtml.indexOf("/static/save.js") < pageHtml.indexOf("/static/header.js") ? 1 : 0, 1, 0);
-check("plot.js, replies.js, units.js, csvtime.js, then meters.js (1 = yes)",
-      /<script src="\/static\/plot\.js"><\/script>\s*<script src="\/static\/replies\.js"><\/script>\s*<script src="\/static\/units\.js"><\/script>\s*<script src="\/static\/csvtime\.js"><\/script>\s*<script src="\/static\/meters\.js">/
+check("plot.js, replies.js, follow.js, units.js, csvtime.js, then meters.js (1 = yes)",
+      /<script src="\/static\/plot\.js"><\/script>\s*<script src="\/static\/replies\.js"><\/script>\s*<script src="\/static\/follow\.js"><\/script>\s*<script src="\/static\/units\.js"><\/script>\s*<script src="\/static\/csvtime\.js"><\/script>\s*<script src="\/static\/meters\.js">/
           .test(pageHtml) ? 1 : 0, 1, 0);
 check("the toolbar has a list of units with the label Units (1 = yes)",
       A.byId("mt-units") && A.byId("mt-units").parentNode.querySelectorAll("label").some(l => l.textContent === "Units")
@@ -1650,6 +1655,20 @@ console.log("the layout kept by the gateway");
     check("a later layout from the gateway is shown: one panel (1 = yes)",
           Q.panels().map(titleOf).join(" | ") === "Ch 1 · Peak frequency" ? 1 : 0, 1, 0);
     check("  and not sent back (messages with a layout)", Q.sent.filter(m => m.layout).length - n0, 0, 0);
+    // RACE-14 (race_audit.md): a state built before the gateway read a layout sent here does not rebuild the panels
+    Q.ev("globalThis.__followNow = 1000");
+    Q.byId("mt-tr-span").value = "900";
+    Q.byId("mt-tr-span").fire("change");
+    const sent900 = Q.sent.filter(m => m.layout).at(-1);
+    Q.deliver({type: "state", status: "engine running", level: "ok", meters_layout: other, meters_interval: 0.2});
+    check("RACE-14: a stale state leaves the layout just sent (1 = span 900 s kept)",
+          sent900 && sent900.layout.trend.span === 900 && Q.byId("mt-tr-span").value === "900" &&
+          Q.ev("trend.span") === 900 ? 1 : 0, 1, 0);
+    Q.ev("globalThis.__followNow = 1000 + 3500");
+    Q.deliver({type: "state", status: "engine running", level: "ok", meters_layout: other, meters_interval: 0.2});
+    check("  a layout the gateway still does not show gives way to its own after 3 s (1 = span 60 s)",
+          Q.ev("trend.span") === 60 ? 1 : 0, 1, 0);
+    Q.ev("delete globalThis.__followNow");
 }
 
 // ---- the Note reading and the samples, s and RPM units (framework_plan.md, Section 93.9) ----------------------------
