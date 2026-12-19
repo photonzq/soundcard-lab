@@ -1,0 +1,93 @@
+Output of gateway/checks/zoom_check
+ok    default: off: value 0, reference 0, error 0, tolerance 0
+ok    default: demodulator 1 (0): value 0, reference 0, error 0, tolerance 0
+ok    default: m = 10: value 10, reference 10, error 0, tolerance 0
+ok    default: N = 2048 (1600 lines): value 2048, reference 2048, error 0, tolerance 0
+ok    default: HFT144D: value "hft144d", reference "hft144d", error 0, tolerance 0
+ok    default: every record until Clear (count 0): value 0, reference 0, error 0, tolerance 0
+ok    default: 10 updates a second: value 10, reference 10, error 0, tolerance 0
+ok    no engine: nothing sent: value 0, reference 0, error 0, tolerance 0
+ok    no engine: on: value 1, reference 1, error 0, tolerance 0
+ok    no engine: m kept: value 6, reference 6, error 0, tolerance 0
+ok    no engine: window kept: value "hann", reference "hann", error 0, tolerance 0
+ok    no engine: it says so: value "the zoom needs the engine; it starts when the engine is found", reference "the zoom needs the engine; it starts when the engine is found", error 0, tolerance 0
+ok    engine without a zoom slot: nothing sent: value 0, reference 0, error 0, tolerance 0
+ok    results mapping opened: value yes, reference yes, error 0, tolerance 0
+ok    engine found: code 85 sent again for the zoom that is on: value 85, reference 85, error 0, tolerance 0
+ok    kind 10 sent to a page that shows the view: value yes, reference yes, error 0, tolerance 0
+ok    kind 10: bytes, 136 + 8 L: value 944, reference 944, error 0, tolerance 0
+ok    kind 10: kind: value 10, reference 10, error 0, tolerance 0
+ok    kind 10: channels, the average and the record in progress: value 2, reference 2, error 0, tolerance 0
+ok    kind 10: points, the lines L: value 101, reference 101, error 0, tolerance 0
+ok    kind 10: flags, the average complete (bit 3): value 8, reference 8, error 0, tolerance 0
+ok    kind 10: x0, the first line's offset (Hz): value -292.96875, reference -292.96875, error 0, tolerance 0
+ok    kind 10: dx, the lines' spacing (Hz): value 5.859375, reference 5.859375, error 0, tolerance 0
+ok    kind 10: the centre (Hz): value 1000, reference 1000, error 0, tolerance 0
+ok    kind 10: the input's rate (Hz): value 48000, reference 48000, error 0, tolerance 0
+ok    kind 10: the window's noise bandwidth (lines): value 4.5386047999999999, reference 4.5386047999999999, error 0, tolerance 0
+ok    kind 10: the record in progress's noise bandwidth (Hz): value 40.5, reference 40.5, error 0, tolerance 0
+ok    kind 10: the tag: value 2, reference 2, error 0, tolerance 0
+ok    kind 10: the averaged records' first input index: value 1000, reference 1000, error 0, tolerance 0
+ok    kind 10: their end index: value 9000, reference 9000, error 0, tolerance 0
+ok    kind 10: records averaged: value 7, reference 7, error 0, tolerance 0
+ok    kind 10: the count: value 7, reference 7, error 0, tolerance 0
+ok    kind 10: the record in progress's outputs n: value 77, reference 77, error 0, tolerance 0
+ok    kind 10: N: value 128, reference 128, error 0, tolerance 0
+ok    kind 10: the state: value 2, reference 2, error 0, tolerance 0
+ok    kind 10: the demodulator: value 2, reference 2, error 0, tolerance 0
+ok    kind 10: the stages m: value 6, reference 6, error 0, tolerance 0
+ok    kind 10: the window: value 7, reference 7, error 0, tolerance 0
+ok    kind 10: the info's flags: value 4, reference 4, error 0, tolerance 0
+ok    kind 10: records lost: value 3, reference 3, error 0, tolerance 0
+ok    kind 10: the generation: value 4, reference 4, error 0, tolerance 0
+ok    kind 10: the epoch: value 1, reference 1, error 0, tolerance 0
+ok    kind 10: the average's line 0 (dBFS): value -100, reference -100, error 0, tolerance 0
+ok    kind 10: the average's line 100: value -90, reference -90, error 0, tolerance 1e-05
+ok    kind 10: the record in progress's line 0: value -120, reference -120, error 0, tolerance 0
+ok    kind 11 sent with the result's rows: value yes, reference yes, error 0, tolerance 0
+ok    kind 11: kind: value 11, reference 11, error 0, tolerance 0
+ok    kind 11: rows: value 3, reference 3, error 0, tolerance 0
+ok    kind 11: lines: value 101, reference 101, error 0, tolerance 0
+ok    kind 11: flags (not history): value 0, reference 0, error 0, tolerance 0
+ok    kind 11: the time a row spans (s), N 2^m / fs: value 0.17066666666666666, reference 0.17066666666666666, error 0, tolerance 1e-15
+ok    kind 11: the first output's index: value 3718, reference 3718, error 0, tolerance 0
+ok    kind 11: tau: value 1859, reference 1859, error 0, tolerance 0
+ok    kind 11: records per row: value 1, reference 1, error 0, tolerance 0
+ok    kind 11: N: value 128, reference 128, error 0, tolerance 0
+ok    kind 11: m: value 6, reference 6, error 0, tolerance 0
+ok    kind 11: the rows' last records: first: value 0, reference 0, error 0, tolerance 0
+ok    kind 11: the rows' last records: last: value 2, reference 2, error 0, tolerance 0
+ok    kind 11: bytes, 96 + 8 rows + 4 rows L: value 1332, reference 1332, error 0, tolerance 0
+ok    kind 11: row 2's line 0 (dBFS): value -138, reference -138, error 0, tolerance 0
+ok    kind 11 for the next result: value yes, reference yes, error 0, tolerance 0
+ok    kind 11: only the rows not sent before (3 and 4): value 2, reference 2, error 0, tolerance 0
+ok    kind 11: its first row's last record: value 3, reference 3, error 0, tolerance 0
+ok    kind 11 with the kept rows for a page that starts showing the view: value yes, reference yes, error 0, tolerance 0
+ok    history: flags bit 16: value 65536, reference 65536, error 0, tolerance 0
+ok    history: every row kept (0 to 4): value 5, reference 5, error 0, tolerance 0
+ok    history: the oldest row's last record: value 0, reference 0, error 0, tolerance 0
+ok    kind 11 after a reset: value yes, reference yes, error 0, tolerance 0
+ok    after a reset: row 0 sent again (its epoch 2): value 2, reference 2, error 0, tolerance 0
+ok    set: code 85: value 85, reference 85, error 0, tolerance 0
+ok    set: target, the demodulator: value 3, reference 3, error 0, tolerance 0
+ok    set: iargs[0], the stages m: value 8, reference 8, error 0, tolerance 0
+ok    set: iargs[1], the points N: value 4096, reference 4096, error 0, tolerance 0
+ok    set: iargs[2], the window's code: value 8, reference 8, error 0, tolerance 0
+ok    set: iargs[3], the count: value 0, reference 0, error 0, tolerance 0
+ok    set: args[0], the update rate: value 2.5, reference 2.5, error 0, tolerance 0
+ok    set: the engine's generation kept: value 4, reference 4, error 0, tolerance 0
+ok    set: the reply: value "zoom set", reference "zoom set", error 0, tolerance 0
+ok    set: level: value "ok", reference "ok", error 0, tolerance 0
+ok    refused: the stages in force kept: value 8, reference 8, error 0, tolerance 0
+ok    refused: the reply: value "refused: band outside input (Eq. 376)", reference "refused: band outside input (Eq. 376)", error 0, tolerance 0
+ok    refused: level: value "error", reference "error", error 0, tolerance 0
+ok    clear: code 87: value 87, reference 87, error 0, tolerance 0
+ok    clear: iargs[0] 0: value 0, reference 0, error 0, tolerance 0
+ok    stop: iargs[0] 1: value 1, reference 1, error 0, tolerance 0
+ok    continue: iargs[0] 2: value 2, reference 2, error 0, tolerance 0
+ok    off: code 86: value 86, reference 86, error 0, tolerance 0
+ok    off: on false: value 0, reference 0, error 0, tolerance 0
+ok    clear while off: nothing sent: value 7, reference 7, error 0, tolerance 0
+ok    clear while off: it says so: value "the zoom is off", reference "the zoom is off", error 0, tolerance 0
+ok    an action it does not know: value "zoom: action must be set, off, clear, stop or continue", reference "zoom: action must be set, off, clear, stop or continue", error 0, tolerance 0
+0 of 91 checks failed

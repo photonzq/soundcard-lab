@@ -1,0 +1,88 @@
+Output of frontend/checks/zoomspectrum_page_check.js
+the connection, the views and the demodulator in the address
+  ok   one connection to /ws (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   views: zoom, and no scope, spectrum, spectrogram or readout (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   ?demod=3 chooses demodulator 4 (value 3): value "3", reference "3"
+the Span list and the default update rate
+  ok   Span: twenty spans, m = 1 to 20: value 20, reference 20, error 0, tolerance 0
+  ok   Span m = 10 at 48 kHz reads 36.62 Hz: value "36.62 Hz (m = 10)", reference "36.62 Hz (m = 10)"
+  ok   Span m = 20 at 48 kHz reads 35.76 mHz: value "35.76 mHz (m = 20)", reference "35.76 mHz (m = 20)"
+  ok   Auto rate at m = 10, N = 2048 (lines 22.9 mHz apart): 3 a second: value 3, reference 3, error 0, tolerance 0
+  ok   Auto rate at m = 4, N = 128 (lines 23.4 Hz apart): 10 a second: value 10, reference 10, error 0, tolerance 0
+  ok   Auto rate at a spacing of exactly 1 Hz (m = 1, N = 24000 would be 1 Hz): 3: value 3, reference 3, error 0, tolerance 0
+  ok   the rate field shows the Auto rate greyed: value "3", reference "3"
+Start, for each centre
+  ok   typed, demodulator 1 on an oscillator: a live retune first: value "lockin/retune", reference "lockin/retune"
+  ok     retune to the centre over the harmonic (Hz): value 1000, reference 1000, error 0, tolerance 0
+  ok     then the zoom's settings: value "zoom/set", reference "zoom/set"
+  ok     demodulator: value 0, reference 0, error 0, tolerance 0
+  ok     stages m (the default 10): value 10, reference 10, error 0, tolerance 0
+  ok     points N (1600 lines): value 2048, reference 2048, error 0, tolerance 0
+  ok     window: value "hft144d", reference "hft144d"
+  ok     count 0 (until Clear): value 0, reference 0, error 0, tolerance 0
+  ok     update rate, Auto at 22.9 mHz: 3: value 3, reference 3, error 0, tolerance 0
+  ok   typed, demodulator 2 off: set on with an oscillator: value "lockin/set", reference "lockin/set"
+  ok     its reference an oscillator: value "oscillator", reference "oscillator"
+  ok     at the centre over its harmonic 2 (Hz): value 500, reference 500, error 0, tolerance 0
+  ok   a centre of 10 Hz at m = 10 (half the span 18.3 Hz): nothing sent: value 0, reference 0, error 0, tolerance 0
+  ok     and the line says why (Eq. 376): value 1, reference 1, error 0, tolerance 0
+  ok     in the error colour (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     the next state leaves this window's own words for 5 s (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     and then takes the gateway's (empty) reply: value "", reference ""
+  ok   generator tone 1: set with the generator reference: value "generator 0", reference "generator 0"
+  ok     then the zoom: value "zoom", reference "zoom"
+  ok   PLL 1 off: nothing sent: value 0, reference 0, error 0, tolerance 0
+  ok     and the line says so: value 1, reference 1, error 0, tolerance 0
+  ok   PLL 2 on: set with the PLL reference: value "pll 1", reference "pll 1"
+  ok   the spectrum cursor before the main page sent one: nothing sent: value 0, reference 0, error 0, tolerance 0
+  ok   the browser channel scm-spectrum-cursor is heard (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     the cursor shown beside the centre (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   the cursor taken: retuned to 1234.5 Hz: value 1234.5, reference 1234.5, error 0, tolerance 0
+following the gateway while the zoom runs
+  ok   demodulator followed: value "2", reference "2"
+  ok   span followed: value "6", reference "6"
+  ok   lines followed: value "128", reference "128"
+  ok   window followed: value "hann", reference "hann"
+  ok   count followed: Records Count: value "count", reference "count"
+  ok     and the count: value "5", reference "5"
+  ok   Start reads Set while the zoom runs: value "Set", reference "Set"
+  ok   a new Lines while the zoom runs sends the zoom's settings at once: value "zoom/set", reference "zoom/set"
+  ok     with the new points: value 256, reference 256, error 0, tolerance 0
+  ok   Clear and Off: value "clear,off", reference "clear,off"
+the kind 10 message
+  ok   the progress bar: n / N: value 0.25, reference 0.25, error 0, tolerance 1e-12
+  ok     and its text names the record's time (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   the reading: the span and the spacing (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   the average's count (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   per line: the centre line in dBFS: value -6, reference -6, error 0, tolerance 0.000001
+  ok     unit: value "dBFS", reference "dBFS"
+  ok   density: less 10 log10(ENBW_Hz), ENBW 4.5386 x 5.859 Hz: value -114.24773406982422, reference -114.24773661846555, error 0.0000025486413335329416, tolerance 0.0001
+  ok     unit: value "dBFS/√Hz", reference "dBFS/√Hz"
+  ok   dBc: the centre line 0: value 0, reference 0, error 0, tolerance 1e-9
+  ok   dBc: a line beside it, 94 below: value -94, reference -94, error 0, tolerance 0.000001
+  ok   dBc/Hz: the line beside it, less the bandwidth: value -108.24773406982422, reference -108.24773661846555, error 0.0000025486413335329416, tolerance 0.0001
+  ok   the plot drawn with both traces (strokes after the frame): value 1, reference 1, error 0, tolerance 0
+  ok   no reference: the reading says so (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   the average stopped: Stop reads Continue: value "Continue", reference "Continue"
+  ok     and sends continue: value "continue", reference "continue"
+the kind 11 rows
+  ok   three rows kept: value 3, reference 3, error 0, tolerance 0
+  ok     newest first: value 2, reference 2, error 0, tolerance 0
+  ok     a row's end in input indices: first_out + ((q + 1) N - 1) 2^m - tau: value 26371, reference 26371, error 0, tolerance 0
+  ok   rows sent again are not kept twice (rows 3 and 4 added): value 5, reference 5, error 0, tolerance 0
+  ok   a gap (record 5 missing) marks the row: value 1, reference 1, error 0, tolerance 0
+  ok   a new start (epoch 2): the rows anew: value 1, reference 1, error 0, tolerance 0
+  ok   the history: the rows replaced by those kept: value 4, reference 4, error 0, tolerance 0
+  ok   the spectrogram's line names the rows (1 = yes): value 1, reference 1, error 0, tolerance 0
+the 3D view, drawn as the 3D waterfall draws (wf3d.js, design B)
+  ok   a picture after the first draw (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   a new row: the picture moved one step (the canvases swapped) (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     the new slice drawn behind what is there, with destination-over (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     copied one step toward the front: x by -dx: value -3, reference -3, error 0, tolerance 0
+  ok     y by +dy: value 3, reference 3, error 0, tolerance 0
+the panels that fold
+  ok   the spectrogram minimized (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     kept in the browser: value "1", reference "1"
+  ok     its button now restores: value "Restore", reference "Restore"
+  ok   restored (1 = yes): value 1, reference 1, error 0, tolerance 0
+all checks passed

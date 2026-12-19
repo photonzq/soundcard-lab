@@ -1,0 +1,116 @@
+Output of engine/diagnostics/zoom_checks --dump <scratch>/zoomdump (Windows, release build, 2026-12-19)
+1. the stages from the coefficients as the engine holds them (Table 225, 160 dB)
+  ok   stage d = 0: length 4K - 1: value 95, reference 95, error 0, tolerance 0
+  ok   stage d = 0: passband deviation (dB): value 5.75715203e-08, at most 1e-06
+  ok   stage d = 0: rejection over its stop band (dB): value 163.572132, at least 160
+  ok   stage d = 1: length 4K - 1: value 31, reference 31, error 0, tolerance 0
+  ok   stage d = 1: passband deviation (dB): value 1.78553774e-08, at most 1e-06
+  ok   stage d = 1: rejection over its stop band (dB): value 173.740906, at least 160
+  ok   stage d = 2: length 4K - 1: value 19, reference 19, error 0, tolerance 0
+  ok   stage d = 2: passband deviation (dB): value 1.67056349e-08, at most 1e-06
+  ok   stage d = 2: rejection over its stop band (dB): value 174.319026, at least 160
+  ok   stage d = 3: length 4K - 1: value 15, reference 15, error 0, tolerance 0
+  ok   stage d = 3: passband deviation (dB): value 2.89350314e-09, at most 1e-06
+  ok   stage d = 3: rejection over its stop band (dB): value 189.54781, at least 160
+  ok   stage d = 4: length 4K - 1: value 11, reference 11, error 0, tolerance 0
+  ok   stage d = 4: passband deviation (dB): value 8.84396677e-09, at most 1e-06
+  ok   stage d = 4: rejection over its stop band (dB): value 179.843344, at least 160
+  ok   stage d = 5: length 4K - 1: value 11, reference 11, error 0, tolerance 0
+  ok   stage d = 5: passband deviation (dB): value 3.46069066e-09, at most 1e-06
+  ok   stage d = 5: rejection over its stop band (dB): value 187.993031, at least 160
+  ok   stage d = 6: length 4K - 1: value 7, reference 7, error 0, tolerance 0
+  ok   stage d = 6: passband deviation (dB): value 2.75600585e-08, at most 1e-06
+  ok   stage d = 6: rejection over its stop band (dB): value 169.970684, at least 160
+  ok   stage d = 7: length 4K - 1: value 7, reference 7, error 0, tolerance 0
+  ok   stage d = 7: passband deviation (dB): value 1.74006334e-09, at most 1e-06
+  ok   stage d = 7: rejection over its stop band (dB): value 193.96498, at least 160
+2. the chain's response: flat over the span, at least 160 dB down wherever it folds into the span
+  ok   m = 1: largest deviation over the span (dB): value 5.53961522e-08, at most 0.001
+  ok   m = 1: rejection of what folds into the span, 1 folds (dB): value 163.912438, at least 160
+  ok   m = 2: largest deviation over the span (dB): value 7.29185397e-08, at most 0.001
+  ok   m = 2: rejection of what folds into the span, 2 folds (dB): value 163.931088, at least 160
+  ok   m = 3: largest deviation over the span (dB): value 8.95957589e-08, at most 0.001
+  ok   m = 3: rejection of what folds into the span, 4 folds (dB): value 163.931258, at least 160
+  ok   m = 4: largest deviation over the span (dB): value 9.24830171e-08, at most 0.001
+  ok   m = 4: rejection of what folds into the span, 8 folds (dB): value 163.931262, at least 160
+  ok   m = 5: largest deviation over the span (dB): value 1.00930538e-07, at most 0.001
+  ok   m = 5: rejection of what folds into the span, 16 folds (dB): value 163.931264, at least 160
+  ok   m = 6: largest deviation over the span (dB): value 1.04391229e-07, at most 0.001
+  ok   m = 6: rejection of what folds into the span, 32 folds (dB): value 163.931264, at least 160
+  ok   m = 8: largest deviation over the span (dB): value 1.3355514e-07, at most 0.001
+  ok   m = 8: rejection of what folds into the span, 128 folds (dB): value 163.931265, at least 160
+  ok   m = 10: largest deviation over the span (dB): value 1.33593694e-07, at most 0.001
+  ok   m = 10: rejection of what folds into the span, 512 folds (dB): value 163.931265, at least 160
+  ok   m = 12: largest deviation over the span (dB): value 1.36764001e-07, at most 0.001
+  ok   m = 12: rejection of what folds into the span, 2048 folds (dB): value 163.931265, at least 160
+  ok   m = 16: largest deviation over the span (dB): value 1.43618527e-07, at most 0.001
+  ok   m = 16: rejection of what folds into the span, 4544 folds (dB): value 163.931265, at least 160
+  ok   m = 20: largest deviation over the span (dB): value 1.50490862e-07, at most 0.001
+  ok   m = 20: rejection of what folds into the span, 12224 folds (dB): value 163.931265, at least 160
+3. the chain as it runs, against its response (m = 6 at 48 kHz, from capture index 1, in uneven pieces)
+  ok   tone at +0.000 Hz in the span: gain as run against the response (dB): value -5.0353787e-08, reference -5.03540117e-08, error 2.25e-13, tolerance 1e-09
+  ok   tone at +0.000 Hz: its outputs' magnitude constant (spread): value 0, at most 1e-12
+  ok   tone at +108.398 Hz in the span: gain as run against the response (dB): value -2.43706959e-09, reference -2.43696737e-09, error 1.02e-13, tolerance 1e-09
+  ok   tone at +108.398 Hz: its outputs' magnitude constant (spread): value 6.66133815e-16, at most 1e-12
+  ok   tone at -237.305 Hz in the span: gain as run against the response (dB): value 2.55761264e-08, reference 2.55763e-08, error 1.74e-13, tolerance 1e-09
+  ok   tone at -237.305 Hz: its outputs' magnitude constant (spread): value 9.45910017e-14, at most 1e-12
+  ok   tone at +292.969 Hz in the span: gain as run against the response (dB): value -1.04391394e-07, reference -1.04391229e-07, error 1.65e-13, tolerance 1e-09
+  ok   tone at +292.969 Hz: its outputs' magnitude constant (spread): value 4.4408921e-16, at most 1e-12
+  ok   tone folding into the span: rejection as run (dB): value 226.597838, reference 226.597838, error 8.03e-08, tolerance 0.05
+  ok   tone folding into the span: rejection as run (dB, at least): value 226.597838, at least 160
+4. the delay tau from an impulse (m = 6)
+  ok   the largest output lies tau frames after the impulse (frames from it): value 1859, reference 1859, error 0, tolerance 0
+  ok   the outputs symmetric about it (largest difference): value 0, at most 1e-15
+5. the chain's cost (Eq. 374) and delay (Eq. 375) at m = 10, against Section 99.8
+  ok   multiplies per input sample and channel, the product included: value 8.20898438, reference 8.21, error 0.00102, tolerance 0.005
+  ok   delay tau in output periods: value 29.0908203, reference 29.1, error 0.00918, tolerance 0.05
+6. the whole zoom: demodulator 1 on a 1000 Hz oscillator, m = 6 (f_out 750 Hz), N = 128 (101 lines 5.859 Hz apart), HFT144D
+  ok   demodulator set (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   results mapping laid out (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   setting accepted (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   zoom made (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   forty records fed at once: the last taken (1 = yes): value 1, reference 1, error 0, tolerance 0
+  forty records fed at once: 37 lost, 3 averaged
+  ok   forty records fed at once: records lost (zoom_take_lost), at least: value 37, at least 1
+  ok   forty records fed at once: every record averaged or lost: value 40, reference 40, error 0, tolerance 0
+  ok   forty records fed at once: the result's count of lost records: value 37, reference 37, error 0, tolerance 0
+  ok   then three records in real time: each averaged, none lost (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   kind 13: value 13, reference 13, error 0, tolerance 0
+  ok   lines L = 25 N / 32 + 1: value 101, reference 101, error 0, tolerance 0
+  ok   first line's offset x0 (Hz): value -292.96875, reference -292.96875, error 0, tolerance 1e-12
+  ok   lines' spacing dx (Hz): value 5.859375, reference 5.859375, error 0, tolerance 1e-12
+  ok   centre (Hz): value 1000, reference 1000, error 0, tolerance 1e-09
+  ok   tag carried back: value 7, reference 7, error 0, tolerance 0
+  ok   tau (frames): value 1859, reference 1859, error 0, tolerance 0
+  ok   window's noise bandwidth (lines, HFT144D): value 4.53860479, reference 4.5386048, error 1.14e-08, tolerance 0.0001
+  ok   tone 7 lines above the centre: its line reads 20 log10 0.5 (dBFS): value -6.02059984, reference -6.02059991, error 7.12e-08, tolerance 0.001
+  ok   the alias folding onto line -20 (dBFS, 160 dB under the tone's -6.02): value -171.01059, at most -166
+  ok   every other line beyond the tone's main lobe (dBFS, float32 input's floor): value -171.226913, at most -140
+  ok   rows held: value 6, at least 1
+  ok   rows' records consecutive: value 1, reference 1, error 0, tolerance 0
+  ok   the newest row's tone line (dBFS): value -6.02059984, reference -6.02059991, error 7.12e-08, tolerance 0.001
+  ok   records per row (5.9 records a second): value 1, reference 1, error 0, tolerance 0
+  ok   Clear taken (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   count 3: complete (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   count 3: records averaged: value 3, reference 3, error 0, tolerance 0
+  ok   Stop taken (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   stopped: no record added: value 3, reference 3, error 0, tolerance 0
+  ok   Continue: records added again (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   phase offset set live (null = accepted): value 1, reference 1, error 0, tolerance 0
+  ok   a record across the offset averaged (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   no reset for an offset (epoch): value 1, reference 1, error 0, tolerance 0
+  ok   the tone's line across the offset (dBFS): value -6.02059984, reference -6.02059991, error 7.12e-08, tolerance 0.001
+  ok   retuned to 1001 Hz (null = accepted): value 1, reference 1, error 0, tolerance 0
+  ok   a new reference starts the zoom again (1 = a new epoch, counting): value 1, reference 1, error 0, tolerance 0
+  ok   centre after the retune (Hz): value 1001, reference 1001, error 0, tolerance 1e-09
+  ok   no reference: state 4: value 1, reference 1, error 0, tolerance 0
+  ok   band below 0 Hz: state 5: value 1, reference 1, error 0, tolerance 0
+  ok   band rule refuses 100 Hz at m = 6 (1 = refused): value 1, reference 1, error 0, tolerance 0
+  ok   band rule takes 1000 Hz at m = 6 (1 = taken): value 1, reference 1, error 0, tolerance 0
+  ok   band rule refuses 22 400 Hz at m = 6 (1 = refused): value 1, reference 1, error 0, tolerance 0
+  ok   demodulator off: state 3: value 1, reference 1, error 0, tolerance 0
+  ok   off: state 0: value 0, reference 0, error 0, tolerance 0
+  ok   off: the bank's tap given back (demod -1): value -1, reference -1, error 0, tolerance 0
+dump for zoom_reference_check.py: m = 10, 2^18 complex inputs from capture index 0, uneven pieces
+  written: <scratch>/zoomdump2/zoom_chain.json and zoom_chain.f64
+passed: 0 failure(s)

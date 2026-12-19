@@ -1,0 +1,13 @@
+Output of frontend/checks/zoomspectrum_render_check.py --out <scratch>/zsrender
+pages from <home>\soundcard-worktrees\zoom-spectrum\frontend\web at http://127.0.0.1:8795; screenshots in <scratch>\zsrender
+the zoom spectrum window, made-up results
+  ok   the zoom's plot drew its traces (pixels darker than the background): 3566 pixels
+  ok   the progress bar a quarter filled: value 0.25
+  ok   40 rows kept: rows 40
+  ok   the 3D view: slices added by design B give the picture a full repaint gives, but for the edges' rounding (pixels off by more than 8 of 255, at most 0.2 %): 211 of 150288 pixels
+  screenshot <scratch>\zsrender\zoomspectrum_line.png
+  screenshot <scratch>\zsrender\zoomspectrum_dbc.png
+  screenshot <scratch>\zsrender\zoomspectrum_absolute.png
+  ok   the absolute axis's labels lie around 1000 Hz: 940 960 980 1000 1020 1040 1060
+  ok   no uncaught exception
+passed: 0 failure(s)

@@ -1,0 +1,25 @@
+Output of engine/diagnostics/zoom_reference_check.py <scratch>/zoomdump
+  ok   values in the dump: value 1.04806e+06, reference 1.04806e+06, error 0, tolerance 0
+<scratch>/zoomdump2: m = 10, 262144 inputs, stages' designs [7, 7, 7, 6, 5, 4, 3, 2, 1, 0], tau 29789 frames
+  ok   stage 0 (design d = 7, 7 taps): first output at index 0 of its rate: value 0, reference 0, error 0, tolerance 0
+  ok   stage 0: 131072 outputs against upfirdn, largest difference over largest value: value 3.98059e-16, reference 0, error 3.98e-16, tolerance 1e-13
+  ok   stage 1 (design d = 7, 7 taps): first output at index 0 of its rate: value 0, reference 0, error 0, tolerance 0
+  ok   stage 1: 65536 outputs against upfirdn, largest difference over largest value: value 4.05932e-16, reference 0, error 4.06e-16, tolerance 1e-13
+  ok   stage 2 (design d = 7, 7 taps): first output at index 0 of its rate: value 0, reference 0, error 0, tolerance 0
+  ok   stage 2: 32768 outputs against upfirdn, largest difference over largest value: value 4.15025e-16, reference 0, error 4.15e-16, tolerance 1e-13
+  ok   stage 3 (design d = 6, 7 taps): first output at index 0 of its rate: value 0, reference 0, error 0, tolerance 0
+  ok   stage 3: 16384 outputs against upfirdn, largest difference over largest value: value 4.2457e-16, reference 0, error 4.25e-16, tolerance 1e-13
+  ok   stage 4 (design d = 5, 11 taps): first output at index 0 of its rate: value 0, reference 0, error 0, tolerance 0
+  ok   stage 4: 8192 outputs against upfirdn, largest difference over largest value: value 4.28823e-16, reference 0, error 4.29e-16, tolerance 1e-13
+  ok   stage 5 (design d = 4, 11 taps): first output at index 0 of its rate: value 0, reference 0, error 0, tolerance 0
+  ok   stage 5: 4096 outputs against upfirdn, largest difference over largest value: value 4.34849e-16, reference 0, error 4.35e-16, tolerance 1e-13
+  ok   stage 6 (design d = 3, 15 taps): first output at index 0 of its rate: value 0, reference 0, error 0, tolerance 0
+  ok   stage 6: 2048 outputs against upfirdn, largest difference over largest value: value 4.33761e-16, reference 0, error 4.34e-16, tolerance 1e-13
+  ok   stage 7 (design d = 2, 19 taps): first output at index 0 of its rate: value 0, reference 0, error 0, tolerance 0
+  ok   stage 7: 1024 outputs against upfirdn, largest difference over largest value: value 4.40629e-16, reference 0, error 4.41e-16, tolerance 1e-13
+  ok   stage 8 (design d = 1, 31 taps): first output at index 0 of its rate: value 0, reference 0, error 0, tolerance 0
+  ok   stage 8: 512 outputs against upfirdn, largest difference over largest value: value 5.2703e-16, reference 0, error 5.27e-16, tolerance 1e-13
+  ok   stage 9 (design d = 0, 95 taps): first output at index 0 of its rate: value 0, reference 0, error 0, tolerance 0
+  ok   stage 9: 256 outputs against upfirdn, largest difference over largest value: value 8.71752e-16, reference 0, error 8.72e-16, tolerance 1e-13
+  ok   the whole chain from the input, 256 outputs: largest difference over largest value: value 1.85581e-15, reference 0, error 1.86e-15, tolerance 1e-12
+passed: 0 failure(s)

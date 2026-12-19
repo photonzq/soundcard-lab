@@ -427,18 +427,24 @@ static void zoom_whole_check() {
     r.a2 = 0.5;
     r.f2 = 1000.0 + fout - 20.0 * df;    // folds onto line -20
     const uint64_t record = static_cast<uint64_t>(N) << m;
-    // six records at once, far faster than a capture brings them: the ring (512 outputs, 4 records) loses the first
-    // three before the worker reads them, which it counts as lost and leaves out
-    rig_feed(&r, 2 * r.z->chain.tau + 6 * record + 100);
+    // forty records at once, far faster than a capture brings them: the ring (512 outputs, 4 records) is overwritten
+    // before the worker reads most of them, which it counts as lost and leaves out. How many it reads depends on when
+    // it wakes during the burst (at most 50 ms apart), so the checks are what always holds: every completed record is
+    // either averaged or lost, and with 4 records in the ring at least one of the forty is lost
+    rig_feed(&r, 2 * r.z->chain.tau + 40 * record + 100);
     Read rd;
-    bool got = rig_wait(&r, &rd, 3.0, [](const Read& x) { return x.info.state == ZOOM_RUNNING && newest_row(x) >= 5; });
-    check("six records fed at once: the last taken (1 = yes)", got, 1, 0);
-    check("six records fed at once: three lost (zoom_take_lost)", static_cast<double>(zoom_take_lost(r.z)), 3, 0);
-    check("six records fed at once: three averaged", static_cast<double>(rd.h.segments), 3, 0);
-    check("six records fed at once: the result's count of lost records", static_cast<double>(rd.info.lost), 3, 0);
+    bool got = rig_wait(&r, &rd, 3.0, [](const Read& x) { return x.info.state == ZOOM_RUNNING && newest_row(x) >= 39; });
+    check("forty records fed at once: the last taken (1 = yes)", got, 1, 0);
+    const double lost = static_cast<double>(zoom_take_lost(r.z));
+    std::printf("  forty records fed at once: %.0f lost, %llu averaged\n", lost,
+                static_cast<unsigned long long>(rd.h.segments));
+    check_bound("forty records fed at once: records lost (zoom_take_lost), at least", lost, 1, false);
+    check("forty records fed at once: every record averaged or lost", lost + static_cast<double>(rd.h.segments), 40, 0);
+    check("forty records fed at once: the result's count of lost records", static_cast<double>(rd.info.lost), lost, 0);
+    const uint64_t before = rd.h.segments;
     rig_feed_paced(&r, 3, record, N);
-    got = rig_wait(&r, &rd, 3.0, [](const Read& x) { return x.info.state == ZOOM_RUNNING && x.h.segments >= 6; });
-    check("then three records in real time: six averaged (1 = yes)", got, 1, 0);
+    got = rig_wait(&r, &rd, 3.0, [before](const Read& x) { return x.info.state == ZOOM_RUNNING && x.h.segments >= before + 3; });
+    check("then three records in real time: each averaged, none lost (1 = yes)", got && rd.info.lost == lost, 1, 0);
     if (!got) {
         std::printf("  the last result: number %llu, state %u, records %llu, n %u, epoch %llu, rows %u, written %llu, "
                     "frames fed %llu, valid from %llu\n", static_cast<unsigned long long>(rd.number), rd.info.state,
