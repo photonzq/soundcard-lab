@@ -1,8 +1,8 @@
 """The archive's rows for the scripts of the modulation's build (scripts_archive/README.md, the section "Modulation in
 the generator", after the row of commit_section100_11.py), and splitter/README.md's row for splitter_check.py, which
 now also checks the Generator page's separator across the page. Run with the merge of the build's code into main, before
-plan Section 105 goes in (notes_modulation_built.py, which waits for Section 104); the numbers it names, Table 247 and
-Figure 306, are those agreed for Section 105.
+plan Section 105 goes in (notes_modulation_built.py, which waits for Section 104); the numbers it names, Table 245 and
+Figure 306, are Section 105's (renumbered by commit_renumber_section105.py).
 
 Each edit must find its anchor exactly once, and a row already there stops the script; line endings are kept.
 
@@ -16,7 +16,7 @@ ROOT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().pare
 ROWS = (
     "| `modulation/integrator_coefficients.py` | Writes `engine/src/gen_mod_coeffs.h`: the 32 taps of the symmetric FIR "
     "after the running sum, fitted by least squares to $2\\sin(\\omega/2)/\\omega$ from 0 to $0.30\\,f_s$; prints its "
-    "largest error up to 0.10, 0.20, 0.30 and 0.40 fs and its delay, 15 frames (plan Section 105, Table 247). Argument: "
+    "largest error up to 0.10, 0.20, 0.30 and 0.40 fs and its delay, 15 frames (plan Section 105, Table 245). Argument: "
     "the repository root. | Current |\n"
     "| `modulation/update_gen_messages.py` | Maintains `gateway/checks/data/gen_messages.json` for the state's "
     "`generator.modulation` and `modulation_messages`. Argument: the repository root. | Historical |\n"

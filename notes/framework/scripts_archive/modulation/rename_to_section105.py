@@ -1,5 +1,5 @@
 """The modulation's as-built text moves from plan Section 100.12 to a new Section 105 at the plan's end, so that the
-plan's equation, table and figure numbers run in reading order (Section 105's Eq. 426 and up would otherwise stand in
+plan's equation, table and figure numbers run in reading order (Section 105's Eq. 425 and up would otherwise stand in
 Section 100, before Sections 101 to 104 and their lower numbers). This script changes every citation of "Section 100.12"
 in the build's code comments, checks, pages, interfaces.md and the archive's scripts to Section 105, and renames the
 section's text file to section105.md (with git mv). The insertion script, notes_modulation_built.py, is changed by hand.

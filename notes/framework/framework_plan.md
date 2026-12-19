@@ -21671,7 +21671,7 @@ clipping adds products of its own.
 
 **Frequency modulation by a row or an input needs a corrected integral.** The running sum's deviation errs by +0.071 %
 at 1 kHz and +7.5 % at 10 kHz (Section 100.6). A symmetric FIR $C$ of even length $L$ after the sum makes the whole an
-integrator $L/2 - 1$ frames late, the FIR's $(L - 1)/2$ less the half frame by which the sum leads (Eq. 426, Section
+integrator $L/2 - 1$ frames late, the FIR's $(L - 1)/2$ less the half frame by which the sum leads (Eq. 425, Section
 105): the sum's response is $e^{i\omega/2}/\big(2i\sin(\omega/2)\big)$ and the integral's $1/(i\omega)$, so $C$ must
 approximate $2\sin(\omega/2)/\omega$, delayed, over the modulating band. Fitted by least squares, $L = 16$ errs by
 $1.5 \times 10^{-8}$ up to $0.20\,f_s$ and $2.1 \times 10^{-5}$ up to $0.30\,f_s$; $L = 32$ errs by
@@ -21681,7 +21681,7 @@ filter, set as a high-pass, removes if it is not wanted.
 
 *Table 237. Frequency modulation by another row or an input: the running sum followed by a symmetric FIR of $L$ taps,
 fitted by least squares; its largest relative error against the integral up to four band tops, and its delay, $L/2 - 1$
-frames (Eq. 426; $L/2$ before Section 105 corrected it). Each band's top has a fit of its own. Values near $10^{-13}$
+frames (Eq. 425; $L/2$ before Section 105 corrected it). Each band's top has a fit of its own. Values near $10^{-13}$
 are the fit's numerical floor.*
 
 | $L$ | Delay (frames) | Up to $0.10\,f_s$ | Up to $0.20\,f_s$ | Up to $0.30\,f_s$ | Up to $0.40\,f_s$ |
@@ -22768,7 +22768,7 @@ half a frame, so the delay is half a frame less than the FIR's own:
 $$
 \frac{1}{1 - e^{-i\omega}} = \frac{e^{i\omega/2}}{2i\sin(\omega/2)}, \qquad
 e^{-i\omega (L-1)/2} A(\omega)\,\frac{e^{i\omega/2}}{2i\sin(\omega/2)} = \frac{e^{-i\omega (L/2 - 1)}}{i\omega}
-\quad\text{for}\quad A(\omega) = \frac{2\sin(\omega/2)}{\omega}, \tag{426}
+\quad\text{for}\quad A(\omega) = \frac{2\sin(\omega/2)}{\omega}, \tag{425}
 $$
 
 with $\omega = 2\pi f/f_s$ in radians per frame, $1/(1 - e^{-i\omega})$ the running sum's response,
@@ -22781,11 +22781,11 @@ delays, 1 to 16, are corrected to 0 to 15, and the "16 frames late" of Sections 
 by least squares from 0 to $0.30\,f_s$, the band Section 100.11 quotes (`engine/src/gen_mod_coeffs.h`, written by
 `scripts_archive/modulation/integrator_coefficients.py`). It errs by less than $10^{-9}$ up to $0.30\,f_s$, as Table 237
 promised there, and by 1.5 % up to $0.40\,f_s$, where Table 237's own fit to $0.40\,f_s$ errs by $4.2 \times 10^{-5}$
-(Table 247). Frequency modulation by another row or an input is therefore exact to $4.4 \times 10^{-10}$ for modulating
+(Table 245). Frequency modulation by another row or an input is therefore exact to $4.4 \times 10^{-10}$ for modulating
 components up to $0.30\,f_s$, 14.4 kHz at 48 kHz, and a component between $0.30$ and $0.40\,f_s$ has its deviation wrong
 by up to 1.5 %.
 
-*Table 247. The integrator of frequency modulation by another row or an input as built (one FIR of 32 taps fitted from
+*Table 245. The integrator of frequency modulation by another row or an input as built (one FIR of 32 taps fitted from
 0 to $0.30\,f_s$) against Table 237's row for $L = 32$ (a fit to each band's top): the largest relative error against
 the integral up to each band's top, and the delay. From `integrator_coefficients.py` and `modulation_design_numbers.py`,
 part 9.*
@@ -22807,7 +22807,7 @@ length $T$ has the largest slope $\pi/(2T)$, so
 
 $$
 \delta f \le \frac{\pi}{2T}\,\frac{\Delta f}{f_m}\,S_\mathrm{max} = \frac{\pi}{2}\,S_\mathrm{max}\,\Delta f
-\quad\text{for } T = 1/f_m, \tag{427}
+\quad\text{for } T = 1/f_m, \tag{426}
 $$
 
 with $\delta f$ the fade's own frequency deviation, $\Delta f$ the deviation set and $S_\mathrm{max}$ the largest
@@ -22816,7 +22816,7 @@ for a sawtooth and $1/4$ for a square. Substituted, $\delta f \le 0.25\,\Delta f
 triangle, $0.262\,\Delta f$ for a sawtooth and $0.393\,\Delta f$ for a square; an end gives the same, and a change
 between two settings at most the sum of the two. Below $f_m = 0.1$ Hz the fade stops at 10 s, shorter than a period, and
 the bound grows as $1/(f_m T)$. The engine's header first said "at most a quarter" for every shape; it now gives Eq.
-(427)'s values.
+(426)'s values.
 
 **The gateway checks, sends again and warns.** The message `genmod` sets a row; the gateway refuses what the engine
 would refuse and what makes no sense for the row (DC, an angle part without a carrier, a modulating input beyond the
@@ -22831,7 +22831,7 @@ amplitude modulation raises the row's peak. The page computes
 
 $$
 P_\mathrm{mod} = P\,(1 + m\,S_s) \ \text{(AM)}, \qquad P_\mathrm{mod} = P\,m\,S_s \ \text{(AM, carrier suppressed)},
-\tag{428}
+\tag{427}
 $$
 
 with $P$ the row's peak in FS as its level gives it, $m$ the depth and $S_s$ the modulating signal's peak, and warns
@@ -22864,13 +22864,13 @@ dialog open, which covers the measurements' fold.*
 width each, with the preview's settings folded above them; it did not place the Snapshot button and the table of
 measurements (RMS, peak, DC, crest factor, frequency and the largest tone of each output), which stood under the plots
 before. The build first put them in a column 345 px wide beside the plots, which left each plot 621 px of a 1600-pixel
-window, 39 % of its width. Of the cases of Table 248 the user chose the fold: the Measurements fold beside the
+window, 39 % of its width. Of the cases of Table 246 the user chose the fold: the Measurements fold beside the
 settings' fold, in a column 360 px wide, the Snapshot button stands at the right of the same line, and the plots take
 half the width each, 789 px in a 1600 × 1000 window, and 378 px of height while the folds are shut. Unfolded, the
 measurements leave the plots 199 px of height; the settings, unfolded, take the line's width and move the other two
 under them.
 
-*Table 248. The place of the Snapshot button and the measurements' table under the block diagram, with what each case
+*Table 246. The place of the Snapshot button and the measurements' table under the block diagram, with what each case
 gives in a 1600 × 1000 window.*
 
 | Place | Consequence |
@@ -22888,7 +22888,7 @@ build adds the growth: a longer span reserves the history it needs, keeping the 
 
 $$
 B = 4\ \text{bytes} \times C \times f_s \times \tfrac{5}{4}\,\max(2.2\ \text{s},\ T_\mathrm{span} + 1.2\ \text{s})
-\tag{429}
+\tag{428}
 $$
 
 with $C$ outputs at the rate $f_s$ and the span $T_\mathrm{span}$: for two outputs at 48 kHz and a span of 10 s,
