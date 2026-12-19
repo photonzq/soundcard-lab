@@ -276,7 +276,7 @@ if ($RunChecks) {
         if (-not $ok) { $script:failed += $name }
     }
     Step "engine diagnostics"
-    foreach ($n in "core_checks", "command_checks", "dsp_checks", "fft_checks", "meters_checks", "pass_checks", "zoom_checks", "platform_checks", "input_controls_checks") {
+    foreach ($n in "core_checks", "command_checks", "dsp_checks", "fft_checks", "meters_checks", "pass_checks", "zoom_checks", "mod_checks", "platform_checks", "input_controls_checks") {
         $exe = Join-Path (BuildDir "engine") "$n.exe"
         if (Test-Path $exe) { RunCheck $exe $n } else { Write-Host "   $n was not built"; $failed += $n }
     }

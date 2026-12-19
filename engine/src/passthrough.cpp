@@ -238,6 +238,9 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
     bool uses[2] = {false, false};
     for (uint32_t i = 0; i < g->n_sources; ++i)
         if (g->src[i].kind == SRC_PASS && g->src[i].pass_ring <= PASS_RAW) uses[g->src[i].pass_ring] = true;
+    const uint32_t mod_rings = gen_mod_input_rings(g);  // a row modulated by an input (gen_mod.h)
+    for (int r = 0; r < 2; ++r)
+        if ((mod_rings >> r) & 1u) uses[r] = true;
     if (!uses[0] && !uses[1]) {  // nothing to play: keep the offset for the next source
         if (p->state != PASS_PLAYING) p->state = PASS_OFF;
         end_block(p, n0, 0);

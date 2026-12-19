@@ -124,6 +124,9 @@ double gf_max_pole(const GenFilter* f);
 // The harmonics of a wave (plan, Eq. 89) as the engine plays it: shape (WaveShape), amplitude a, duty d, duty phase
 // D = d 2^64; harmonic k = 1 .. n as (re, im) pairs of C_k, so that x = Re sum_k C_k exp(i k theta).
 void gf_wave_harmonics(uint32_t shape, double a, double d, uint64_t D, uint32_t n, double* c);
+// A wave (SRC_WAVE) made the harmonic mode of a table, its harmonics C_k (Eq. 89) times H(k f) of filter f (null: H = 1),
+// as a filtered wave is; a wave whose row is modulated in angle plays this way (gen_mod.h). Returns null, or the reason.
+const char* gf_wave_harmonic(const GenFilter* f, Source* s);
 // Circular filtering of one period of n frames (plan, Eq. 90), in double: out[m] from in[m]. False if out of memory.
 bool gf_filter_periodic(const GenFilter* f, const double* in, uint32_t n, double* out);
 
@@ -198,6 +201,7 @@ struct GfBank {
     SourceRequest* request;       // kGfSlots (only the source slots are used), std::malloc
     float* arb_table[kGfSlots];   // owned copy of a started SRK_TABLE's samples for filter rebuilds
     uint32_t active[kGfSlots];    // a source was started in the slot and not switched off since
+    uint32_t harmonic[kGfSlots];  // a wave built for the slot plays from its harmonics (its row's angle part is on)
     uint64_t posted[kGfSlots];    // the queue's head just after that start was posted
     uint64_t burst_period[kGfSlots], burst_on[kGfSlots];
 };

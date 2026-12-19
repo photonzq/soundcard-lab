@@ -74,6 +74,8 @@ enum CommandCode : uint32_t {
     // iargs[1] its number. results: [0] the output index at which the phase holds, [1] and [2] the phase's high and
     // low 32 bits (2^64 = one cycle), [3] the phase step per frame (as a double). iargs[0] 2: results[0] the output
     // index at which the generator last applied a change (any tone or source; framework_plan.md, Section 89.7).
+    // iargs[0] 3: row iargs[1]'s own modulator of part iargs[2] (0 the amplitude part, 1 the angle part; gen_mod.h), its
+    // phase at output frame 0 (results[0] = 0) and its step (interfaces.md, Section 42.2).
     CMD_GEN_REFERENCE = 77,
     // A phase offset set live (Section 16.9): target the demodulator, iargs[0] 0 the bank's, 1 a fast one; args[0] the
     // phase offset (rad). The filter's states turn with it, so that the output does not settle again.
@@ -140,6 +142,13 @@ enum CommandCode : uint32_t {
     CMD_ZOOM_SET = 85,
     CMD_ZOOM_OFF = 86,
     CMD_ZOOM_AVERAGE = 87,
+    // A row's modulation (gen_mod.h; framework_plan.md, Section 100; interfaces.md, Section 42.2): target the row (0 to
+    // 11: tones 0 to 3, sources 0 to 7); args[0..3] the amplitude part's depth, modulating frequency (Hz), phase (rad,
+    // at output frame 0) and band (Hz, 0: 0.45 fs), args[4..7] the angle part's; iargs[0] and [1] the two parts, each
+    // kind + 16 from + 256 shape + 65536 src + 2^24 ring (gen_mod.h's enums), iargs[3] a tag echoed in results[2].
+    // results: [0] the output index when it was posted, [1] 1 if a playing wave was built again from its harmonics.
+    // Refused for a setting out of range, a row taking itself, rows taking one another in a loop, or a full queue.
+    CMD_GEN_MOD_SET = 88,
     CMD_FILTER_LOAD = 90,  // one second-order section of the input filter into the staging area (input_filter.h)
     CMD_FILTER_APPLY = 91,  // the staged sections (and a Gaussian FIR) become the filter of the channels named
     CMD_FILTER_OFF = 92,    // no filter on the channels named

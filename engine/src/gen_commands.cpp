@@ -30,6 +30,12 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
         r.playing = 0;
         r.index0 = r.phase0 = r.step = 0;
     }
+    for (auto& row : q->mod_ref)
+        for (ToneReference& r : row) {
+            r.seq.store(0, std::memory_order_relaxed);
+            r.playing = 0;
+            r.index0 = r.phase0 = r.step = 0;
+        }
     for (GenFilter*& f : q->filter) f = nullptr;
     q->applied_index.store(0, std::memory_order_relaxed);
     q->slot_playing.store(0, std::memory_order_relaxed);
@@ -222,6 +228,7 @@ static void count_from_origin(ToneState* t) { t->phase0 += t->index0 * t->step; 
 // ramp-in multiplies the filtered tone, so it starts in the filter's steady state.
 static void tone_filter(GenCommandQueue* q, Generator* g, int n, uint32_t t) {
     gf_attach_tone(&g->src[n].gf, q->filter[t], g->src[n].tone.step, q->ramp_frames);
+    g->src[n].slot = t;  // tone t is row t, for its modulation (gen_mod.h)
 }
 
 static void tone_set(GenCommandQueue* q, Generator* g, const GenCommand* c, uint64_t index) {
@@ -308,6 +315,7 @@ static bool source_set(GenCommandQueue* q, Generator* g, GenCommand* c, uint64_t
     c->source.coef = nullptr;
     c->source.gf.steps = nullptr;
     c->source.gf.stream = c->source.gf.fading = c->source.gf.next = nullptr;
+    g->src[n].slot = k < kFraSourceSlot ? kGfSourceSlot0 + k : kGfFraSlot;  // its row (gen_mod.h)
     const int old = q->slot_source[k];  // read after insert_source, which may have moved sources
     if (old >= 0) end_source(&g->src[old], index);  // cross-fade: the old ramps out as the new ramps in
     q->slot_source[k] = n;
@@ -392,6 +400,24 @@ static void publish_source(GenCommandQueue* q, Generator* g, uint32_t k, uint64_
     r->seq.store(s0 + 2, std::memory_order_release);
 }
 
+// Row r's own modulators' phase references (gen_mod.h): the phase at output frame 0 and the step, or not playing.
+static void publish_mod(GenCommandQueue* q, Generator* g, uint32_t r) {
+    for (uint32_t part = 0; part < 2; ++part) {
+        ToneReference* ref = &q->mod_ref[r][part];
+        uint64_t p0 = 0, st = 0;
+        const uint32_t playing = gen_mod_reference(g, r, part, &p0, &st) ? 1u : 0u;
+        if (playing == ref->playing && (!playing || (p0 == ref->phase0 && st == ref->step))) continue;
+        const uint64_t s0 = ref->seq.load(std::memory_order_relaxed);
+        ref->seq.store(s0 + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        ref->playing = playing;
+        ref->index0 = 0;
+        ref->phase0 = p0;
+        ref->step = st;
+        ref->seq.store(s0 + 2, std::memory_order_release);
+    }
+}
+
 void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
     const uint64_t first = q->tail.load(std::memory_order_relaxed);
     uint64_t tail = first;
@@ -463,6 +489,9 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
                     gen_set_burst(g, q->slot_source[c->tone], c->burst_period, c->burst_on);
                 break;
             case GC_FILTER_SET: filter_set(q, g, c, index); break;
+            case GC_MOD_SET:
+                if (c->tone < kModRows) gen_mod_set(g, c->tone, &c->mod, index);
+                break;
             default: break;
             }
         }
@@ -475,6 +504,9 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
         for (uint32_t k = 0; k < kMaxSourceSlots; ++k) publish_source(q, g, k, index);
         q->applied_index.store(index, std::memory_order_release);
     }
+    // the modulators' references, also when a setting that waited for a fade has started since (gen_mod.h)
+    if (g->mod != nullptr)
+        for (uint32_t r = 0; r < kModRows; ++r) publish_mod(q, g, r);
     uint32_t playing = 0;
     for (uint32_t k = 0; k < kMaxSourceSlots; ++k)
         if (q->slot_source[k] >= 0) playing |= 1u << k;
@@ -678,6 +710,24 @@ bool gen_commands_source_reference(GenCommandQueue* q, uint32_t k, uint64_t* ind
         *index0 = a;
         *phase0 = b;
         *step = c;
+        return true;
+    }
+    return false;
+}
+
+bool gen_commands_mod_reference(GenCommandQueue* q, uint32_t r, uint32_t part, uint64_t* phase0, uint64_t* step) {
+    if (r >= kModRows || part > 1) return false;
+    ToneReference* ref = &q->mod_ref[r][part];
+    for (int attempt = 0; attempt < 1000; ++attempt) {
+        const uint64_t s0 = ref->seq.load(std::memory_order_acquire);
+        if (s0 & 1u) continue;
+        const uint32_t playing = ref->playing;
+        const uint64_t p0 = ref->phase0, st = ref->step;
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (ref->seq.load(std::memory_order_relaxed) != s0) continue;
+        if (!playing) return false;
+        *phase0 = p0;
+        *step = st;
         return true;
     }
     return false;

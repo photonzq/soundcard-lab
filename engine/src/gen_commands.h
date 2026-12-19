@@ -19,6 +19,12 @@
 // For the oscilloscope's generator trigger, the render thread publishes each tone's phase reference (the 64-bit phase
 // at an output index and the step per frame) after every change, and the command thread reads it under a sequence
 // count (gen_commands_tone_reference).
+//
+// Modulation on each row (gen_mod.h; framework_plan.md, Section 100): GC_MOD_SET hands the render thread a row's new
+// setting (tone = the row, mod = the setting), which gen_mod_set fades in. Sources started for a row are marked with it
+// (Source::slot), so that the row's modulation reaches each of them, the old and the new alike during a cross-fade. The
+// render thread publishes each row's own modulators' phase references after every batch of commands
+// (gen_commands_mod_reference).
 #pragma once
 
 #include <atomic>
@@ -56,6 +62,7 @@ enum GenCommandKind : uint32_t {
     GC_FRA_SET = 6,
     GC_FRA_STOP = 7,
     GC_FILTER_SET = 8,  // a filter slot's new filter (null: none), and a stream for a streaming source playing there
+    GC_MOD_SET = 9,     // a row's modulation (gen_mod.h): tone = the row, mod = the new setting
 };
 
 struct GenCommand {
@@ -74,6 +81,7 @@ struct GenCommand {
     // for a streaming source playing in the slot (null: none); owned until applied.
     GenFilter* filter;
     GfStream* stream;
+    ModSet mod;  // GC_MOD_SET: the row's new setting
     // Set by gen_commands_post: the stop the render thread had applied when the command thread took the command
     // (gen_commands_accept). A tone start, a source start or rebuild, or an FRA start with an older stamp than the
     // stop applied by the time it is taken is dropped: Stop wins (race_audit.md, RACE-3).
@@ -166,6 +174,9 @@ struct GenCommandQueue {
     // The phase references of the source slots whose source keeps a phase (SRC_TONE, SRC_WAVE), published after every
     // batch of commands; playing is 0 for an empty slot and for a source without a phase (noise, sweep, pass-through).
     ToneReference source_ref[kMaxSourceSlots];
+    // Each row's own modulators' phase references (gen_mod.h): [row][0] the amplitude part's, [row][1] the angle part's,
+    // published after every batch of commands as the phase at output frame 0 (index0 = 0) and the step.
+    ToneReference mod_ref[kModRows][2];
     // Memory of removed sources, from the render thread (writes retire_head) to the command thread (retire_tail).
     void* retire[kRetireQueue];
     std::atomic<uint64_t> retire_head;
@@ -214,6 +225,10 @@ bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index
 
 // Command thread: source slot k's phase reference; false if the slot is empty or its source keeps no phase.
 bool gen_commands_source_reference(GenCommandQueue* q, uint32_t k, uint64_t* index0, uint64_t* phase0, uint64_t* step);
+
+// Command thread: row r's own modulator of part 0 (amplitude) or 1 (angle): its phase at output frame 0 and step; false
+// if that part is off or takes another row or an input.
+bool gen_commands_mod_reference(GenCommandQueue* q, uint32_t r, uint32_t part, uint64_t* phase0, uint64_t* step);
 
 // After the render thread has stopped: free the memory of source changes that were never applied, and of retired
 // sources not yet reclaimed.

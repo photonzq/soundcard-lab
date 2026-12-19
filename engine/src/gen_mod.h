@@ -1,0 +1,167 @@
+// Modulation on the generator's rows (framework_plan.md, Section 100; interfaces.md, Section 42).
+//
+// A row is a filter slot (gen_filter.h: the tones 0 to 3 are rows 0 to 3, the source numbers 0 to 7 rows 4 to 11; the
+// FRA's slot 12 is never modulated). Each row has two parts, each with its own modulating signal s[n]:
+//
+//   the amplitude part    what the row plays after its slot's filter is multiplied by
+//                             g[n] = 1 + m s[n]   (AM_ON, plan Eq. 390),   m s[n]   (AM_SUPPRESSED: the double-sideband
+//                             product),   1   (off);
+//                         a factor below zero is kept as it is (the exact product; plan Section 100.11, item 5);
+//   the angle part        a source that keeps a carrier phase (a tone; a table played as one cycle; a wave, which is then
+//                         played from its harmonics) adds Phi[n] to its 64-bit phase, after its filter's response at the
+//                         carrier (Eq. 396):
+//                             Phi[n] = beta s[n]                       (ANGLE_PM, Eq. 391),
+//                             Phi[n] = 2 pi (delta f / f_m) S(x[n])     (ANGLE_FM by the row's own oscillator, Eq. 392),
+//                             Phi[n] = 2 pi sum_{k <= n} delta f (C * s)[k] / fs
+//                                                                       (ANGLE_FM by another row or an input: the running
+//                                                                        sum of the modulating signal through the FIR C of
+//                                                                        gen_mod_coeffs.h, the integral 15 frames late).
+//
+// The modulating signal of a part is one of
+//   MOD_OWN    the row's own oscillator, a 64-bit phase x[n] = phase0 + n step (cycles), phase0 being its phase at output
+//              frame 0 as the tones' phases are (interfaces.md, Section 8.6): a sine, a triangle, a square or a
+//              sawtooth between -1 and 1, in phase with a sine of the same phase (rising through 0 at x = 0). Its lines
+//              k f_m are kept below the part's band, `band` Hz (the gateway sends 0.45 fs - f_c for a row with a carrier,
+//              0.45 fs otherwise; the fundamental is always kept): with fewer than kModSeriesMax harmonics below the band
+//              the shape is its Fourier series cut there, otherwise its steps and corners are band-limited by the
+//              generator's edge kernel (generator.cpp) with its time axis stretched by alpha = band / (0.45 fs). S is the
+//              shape's integral over a cycle with zero mean, band-limited the same way for a square or a sawtooth (whose
+//              S has corners); the triangle's S has none.
+//   MOD_ROW    what another row plays (after its filter and its own modulation), in units of full scale: depth,
+//              radians and hertz are per FS. The rows a row depends on are rendered first in each block; a loop of rows
+//              is broken, its rows' row inputs giving 0.
+//   MOD_INPUT  input channel `src` of the pass-through's filtered or raw ring (passthrough.h), late by the pass-through's
+//              offset; frames that are missing or not read give 0.
+//
+// Changes. A new setting fades in from the one playing over the command queue's ramp (raised cosine): the factor and
+// the phase term are the weighted sums of the two settings' (a part that is off gives 1 and 0). A frequency modulation by
+// the row's own oscillator, whose phase term is a closed form of the index, fades over at least one period of its
+// modulating frequency (at most 10 s), so that the change of the phase term adds at most a quarter of the deviation set
+// to the instantaneous frequency. A setting that arrives while a fade is under way waits for its end (only the last one
+// waiting is kept). An integrating part that fades out leaves its phase as a constant offset of the row's phase term.
+//
+// Threads. gen_mod_set and the rendering run in the render thread only (gen_commands.cpp, generator.cpp); the block is
+// made and freed outside it (gen_mod_attach).
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+
+#include "gen_filter.h"
+#include "gen_mod_coeffs.h"
+
+struct Generator;
+struct ToneReference;
+
+constexpr uint32_t kNoSlot = 0xFFFFFFFFu;  // a source that plays in no row
+constexpr uint32_t kModRows = kGfFraSlot;  // rows 0 to 11 can be modulated
+constexpr uint32_t kModSeriesMax = 32;     // below this many harmonics in the band, the Fourier series is used
+constexpr double kModFadeMaxSeconds = 10.0;
+
+enum ModShape : uint32_t { MOD_SINE = 0, MOD_TRIANGLE = 1, MOD_SQUARE = 2, MOD_SAWTOOTH = 3 };
+enum ModFrom : uint32_t { MOD_OWN = 0, MOD_ROW = 1, MOD_INPUT = 2 };
+enum ModAmKind : uint32_t { AM_OFF = 0, AM_ON = 1, AM_SUPPRESSED = 2 };
+enum ModAngleKind : uint32_t { ANGLE_OFF = 0, ANGLE_PM = 1, ANGLE_FM = 2 };
+
+// One part as it is set (engine code 88; interfaces.md, Section 42.2).
+struct ModPartSet {
+    uint32_t kind;   // ModAmKind for the amplitude part, ModAngleKind for the angle part; 0: off
+    uint32_t from;   // ModFrom
+    uint32_t shape;  // MOD_OWN: ModShape
+    uint32_t src;    // MOD_ROW: the modulating row; MOD_INPUT: the input channel
+    uint32_t ring;   // MOD_INPUT: PassRing (generator.h)
+    uint32_t reserved;
+    double depth;    // m (AM), beta in rad (PM), delta f in Hz (FM); per FS for MOD_ROW and MOD_INPUT
+    double freq;     // MOD_OWN: the modulating frequency f_m, Hz
+    double phase;    // MOD_OWN: its phase at output frame 0, rad
+    double band;     // MOD_OWN: its lines are kept below this, Hz (the fundamental always)
+};
+
+struct ModSet {
+    ModPartSet am;
+    ModPartSet angle;
+};
+
+// A part as it plays (render thread).
+struct ModPart {
+    ModPartSet set;
+    uint64_t phase0;  // MOD_OWN: the 64-bit phase at output frame 0 (2^64 = one cycle)
+    uint64_t step;    // MOD_OWN: per frame
+    double period;    // MOD_OWN: frames per cycle
+    double alpha;     // MOD_OWN: > 0, the edge kernel's time scale; 0: the Fourier series of K harmonics
+    uint32_t K;
+    uint32_t hpos;     // ANGLE_FM by a row or an input: where the next input goes in hist
+    double hist[kModFirTaps];
+    double acc;        // its running sum, cycles, kept within half a cycle of 0
+};
+
+struct ModSlot {
+    ModPart am[2];     // [0] the setting playing, [1] the one it fades from
+    ModPart angle[2];
+    uint64_t fade_start;
+    uint32_t fade_frames;  // 0: no fade under way
+    uint32_t pending;      // a setting waits for the fade's end
+    ModSet next;
+    double offset;         // cycles: the phase left by integrating parts that have faded out
+    double peak_hz;        // the angle parts' largest deviation of the fundamental's frequency (harmonic counts)
+    uint32_t on;           // some part on in [0] or [1]
+    uint32_t links;        // some part takes another row (bit 0) or an input (bit 1 + its ring)
+};
+
+// The block of a generator's modulation, made outside the render thread (about 100 KB).
+struct GenMod {
+    ModSlot row[kModRows];
+    double out[kGfSlots][kGfBlock];  // what each row plays in the chunk being rendered (its sources summed)
+    double gain[kModRows][kGfBlock];
+    double phi[kModRows][kGfBlock];
+    uint32_t ready[kModRows];        // gain and phi of the chunk computed
+    uint32_t on;                     // some row is modulated
+    uint32_t broken;                 // bit r: row r is in a loop, its row inputs give 0
+    uint32_t ramp;                   // the command queue's ramp, frames
+    double fs;
+};
+
+// A phase term in radians as a 64-bit phase (2^64 = one cycle), to 2^-63 of a cycle.
+inline uint64_t gen_mod_phase64(double rad) {
+    double c = rad * (1.0 / 6.283185307179586476925286766559);
+    c -= std::nearbyint(c);  // within half a cycle of 0
+    return static_cast<uint64_t>(static_cast<int64_t>(std::llround(c * 9223372036854775808.0))) << 1;
+}
+
+// ---- outside the render thread --------------------------------------------------------------------------------------
+
+// Give a generator (gen_init'ed) its modulation block, made with new; null on failure. gen_free does not free it:
+// gen_mod_detach does.
+GenMod* gen_mod_attach(Generator* g, uint32_t ramp_frames);
+void gen_mod_detach(Generator* g);
+
+// The command thread's reading of code 88 (interfaces.md, Section 42.2) for row `row`: args[0..3] the amplitude part's
+// depth, modulating frequency, phase (rad, at output frame 0) and band (Hz; 0: 0.45 fs), args[4..7] the angle part's;
+// iargs[0] and iargs[1] the two parts packed as kind + 16 from + 256 shape + 65536 src + 2^24 ring. Returns null with
+// *out set, or the reason the setting is refused (at most 31 characters).
+const char* gen_mod_parse(uint32_t row, const double* args, const int64_t* iargs, double fs, ModSet* out);
+// True if the rows' settings (kModRows of them) take one another in a loop.
+bool gen_mod_loop(const ModSet* rows);
+
+// The modulating signal of an own oscillator, as the render thread computes it, for checks and the gateway's band
+// rule: s(x) or S(x) at phase x (cycles) of a part set with shape, frequency and band at rate fs.
+double gen_mod_shape_at(uint32_t shape, double freq, double band, double fs, double x, bool integral);
+
+// ---- render thread --------------------------------------------------------------------------------------------------
+
+// Row r's new setting from output index n on (gen_commands.cpp, GC_MOD_SET).
+void gen_mod_set(Generator* g, uint32_t r, const ModSet* set, uint64_t n);
+// Row r's phase references: part 0 the amplitude part's own oscillator, 1 the angle part's; false if that part is off or
+// not an own oscillator. phase0 is the 64-bit phase at output frame 0.
+bool gen_mod_reference(const Generator* g, uint32_t r, uint32_t part, uint64_t* phase0, uint64_t* step);
+// The rings (bit PASS_FILTERED, bit PASS_RAW) that some input part reads: the pass-through reads them (passthrough.cpp).
+uint32_t gen_mod_input_rings(const Generator* g);
+// Row r's factor and phase term for frames n0 .. n0 + count - 1 of the chunk (count <= kGfBlock), into gm->gain[r] and
+// gm->phi[r]; pass_off is the chunk's first frame within the pass block (generator.h, PassBlock).
+void gen_mod_chunk(Generator* g, uint32_t r, uint64_t n0, uint32_t count, uint32_t pass_off);
+// The rows in the order they must be rendered (a row after those it takes), into order[], and the loop's rows into
+// gm->broken; returns the count (every row 0 .. kGfSlots - 1 once).
+uint32_t gen_mod_order(Generator* g, uint32_t* order);
+// The largest frequency deviation of row r's angle parts, Hz (0: none); a wave's harmonics are counted at the carrier
+// plus it.
+double gen_mod_peak_hz(const Generator* g, uint32_t r);

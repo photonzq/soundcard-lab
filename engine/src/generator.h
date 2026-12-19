@@ -38,6 +38,11 @@
 //
 // The pass-through, the control outputs and the streams are not functions of the output index: they depend on the
 // input or on what a client writes.
+// Modulation (gen_mod.h; framework_plan.md, Section 100): each source records the row (filter slot) it plays in, and the
+// generator's modulation block, when it has one (gen_mod_attach), holds each row's amplitude and angle parts. While some
+// row is modulated, gen_render works in chunks of kGfBlock frames, the rows in the order of gen_mod_order (a row after
+// the rows that modulate it): what a row plays after its filter is multiplied by its factor g[n], and a tone or a table
+// played as one cycle adds its phase term Phi[n] to its phase after its filter's response at the carrier.
 // Precision. Every source is computed in double and rounded once to the float32 output (about -150 dB of the
 // amplitude): sines come from std::sin of the 64-bit phase, tables built from spectra use the double-precision
 // inverse FFT, and the band-limiting kernel of the waves stops at about -140 dB.
@@ -50,9 +55,12 @@
 #include <cstdint>
 
 #include "gen_filter.h"
+#include "gen_mod.h"
 #include "nco.h"
 
 constexpr uint32_t kMaxSources = 16;
+// The band-limited edges' kernel: zero crossings on each side, as generator.cpp tabulates it (gen_mod.cpp stretches it).
+constexpr int kGenEdgeHalfWidth = 48;
 // A cycle-mode table keeps all its harmonics; each frame sums at most this many (the render thread's budget, as the
 // 4096-sample table of before allowed; plan Section 57) and none above 0.45 fs.
 constexpr uint32_t kMaxCycleHarmonics = 2047;
@@ -155,6 +163,7 @@ struct SweepState {
 struct Source {
     SourceKind kind;
     uint32_t channel_mask;  // bit c: added to output channel c
+    uint32_t slot;          // the row (filter slot) it plays in, for its modulation (gen_mod.h); kNoSlot: none
     double amplitude;       // peak amplitude, full scale = 1 (noise: rms; DC: the value)
     uint64_t start_index;
     uint64_t stop_index;  // the ramp-out starts here; UINT64_MAX: never
@@ -212,6 +221,7 @@ struct Generator {
     uint32_t n_sources;
     Source src[kMaxSources];
     CosTable table;  // interpolated cosine table (nco.h)
+    GenMod* mod;     // the rows' modulation (gen_mod.h), null without; made by gen_mod_attach, freed by gen_free
     PassBlock pass;  // the pass-through's frames for the block being rendered (zeros: none)
 };
 
@@ -312,6 +322,9 @@ uint64_t gen_end_index(const Generator* g);
 
 // The windowed-sinc step residual used for band-limited edges, for checks: r(t) = H(t) - u(t), t in frames.
 double gen_blep_residual(double t);
+// The ramp's residual q(t) = Q(t) - max(t, 0) of the same kernel: a change S of slope per frame at t_e becomes naive +
+// S q(n - t_e) (for gen_mod.cpp's band-limited modulating shapes).
+double gen_blep_ramp_residual(double t);
 
 // The white noise of a source's seed at index n, rms 1, uniform or Gaussian as the source sets it (the stepped sine's
 // pilot plays it divided by sqrt 3); for the filter of the pilot (gen_filter.cpp) and for checks.

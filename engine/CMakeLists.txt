@@ -65,6 +65,7 @@ add_library(engine_core STATIC
     src/fra_run.cpp
     src/gen_commands.cpp
     src/gen_filter.cpp
+    src/gen_mod.cpp
     src/sysfx_journal.cpp
     src/live.cpp
     src/pll.cpp
@@ -85,7 +86,7 @@ add_library(engine_core STATIC
 # it says so (plan Section 71), and the streaming filter's other arithmetic (gen_filter.cpp) stays as written, so that a
 # stream filtered a block at a time gives the values frame by frame gives, with every compiler.
 if(NOT MSVC)
-    set_source_files_properties(src/vector_kernels.cpp src/gen_filter.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+    set_source_files_properties(src/vector_kernels.cpp src/gen_filter.cpp src/gen_mod.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 target_include_directories(engine_core PUBLIC src)
 # yyjson (MIT licence), the gateway's copy (gateway/third_party/yyjson): reads PipeWire's pw-dump output for the

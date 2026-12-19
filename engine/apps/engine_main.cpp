@@ -131,6 +131,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_ZOOM_SET: return "ZOOM_SET";
     case CMD_ZOOM_OFF: return "ZOOM_OFF";
     case CMD_ZOOM_AVERAGE: return "ZOOM_AVERAGE";
+    case CMD_GEN_MOD_SET: return "GEN_MOD_SET";
     case CMD_FILTER_LOAD: return "FILTER_LOAD";
     case CMD_FILTER_APPLY: return "FILTER_APPLY";
     case CMD_FILTER_OFF: return "FILTER_OFF";
@@ -832,6 +833,9 @@ int main(int argc, char** argv) {
         std::printf("generator filters: out of memory\n");
         return 1;
     }
+    // Each row's modulation as this thread last set it (gen_mod.h; code 88), emptied with every new output stream, as
+    // the render thread's is.
+    ModSet mod_cmd[kModRows] = {};
     bool have_gen = false;
     // An endpoint missing at the start (the interface unplugged, an index that names none) leaves the engine running
     // without that stream; codes 60 and 64 open one later (plan Section 62).
@@ -886,6 +890,18 @@ int main(int argc, char** argv) {
         queue = new GenCommandQueue;
         gen_commands_init(queue, static_cast<uint32_t>(o.ramp_ms * 1e-3 * rs.rate));
         gf_bank_reset(&gfbank, static_cast<double>(rs.rate), queue->ramp_frames);  // no filter until loaded again
+        std::memset(mod_cmd, 0, sizeof(mod_cmd));  // nor modulation: the generator's block starts empty
+        if (gen_mod_attach(&gen, queue->ramp_frames) == nullptr) {
+            std::snprintf(e, elen, "generator modulation: out of memory");
+            audio_close(&rs);
+            gen_commands_free(queue);
+            delete queue;
+            queue = nullptr;
+            gen_free(&gen);
+            gen_free(&staging);
+            have_gen = false;
+            return false;
+        }
         have_gen = true;
         StreamSizing rsz = {};
         rsz.sample_rate = rs.rate;
@@ -2148,6 +2164,14 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, refused);
                     break;
                 }
+                // a wave in a row modulated in angle plays from its harmonics (gen_mod.h; plan Section 100.11)
+                if (gfbank.harmonic[kGfSourceSlot0 + r->target]) {
+                    if (const char* refused = gf_wave_harmonic(nullptr, &src)) {
+                        gen_source_release(&src);
+                        fail(r, &status, 3, refused);
+                        break;
+                    }
+                }
                 // a Stop while the source was built (up to about 100 ms for a long sequence): the start is refused
                 // (race_audit.md, RACE-3)
                 if (urgent->stop_requested.load(std::memory_order_acquire) != seen_stop) {
@@ -2370,6 +2394,83 @@ int main(int argc, char** argv) {
                             : r->code == CMD_GEN_FILTER_TAPS ? "taps staged"
                             : r->code == CMD_GEN_FILTER_OFF  ? "filter off"
                                                              : "filter applied");
+                break;
+            }
+            case CMD_GEN_MOD_SET: {  // a row's modulation (gen_mod.h; interfaces.md, Section 42.2)
+                if (!output_running()) {
+                    fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
+                    break;
+                }
+                const uint32_t row = r->target;
+                ModSet set;
+                if (const char* why = gen_mod_parse(row, r->args, r->iargs, fs_out, &set)) {
+                    DETAIL("requested: row %u modulation, AM %lld (depth %g, %g Hz), angle %lld (depth %g, %g Hz); the "
+                           "output runs at %g Hz", row, static_cast<long long>(r->iargs[0]), r->args[0], r->args[1],
+                           static_cast<long long>(r->iargs[1]), r->args[4], r->args[5], fs_out);
+                    fail(r, &status, row >= kModRows ? 2 : 3, why);
+                    break;
+                }
+                ModSet trial[kModRows];
+                std::memcpy(trial, mod_cmd, sizeof(trial));
+                trial[row] = set;
+                if (gen_mod_loop(trial)) {
+                    fail(r, &status, 3, "rows modulate in a loop");
+                    break;
+                }
+                // A wave playing in the row plays from its harmonics while the row's angle part is on (gen_filter.h,
+                // gf_wave_harmonic): built again and posted after the setting, to cross-fade with the playing one in
+                // phase. A filtered wave already plays from its harmonics.
+                const uint32_t f = row;
+                const bool harmonic = set.angle.kind != ANGLE_OFF;
+                Source src;
+                std::memset(&src, 0, sizeof(src));
+                bool rebuilt = false;
+                if (f >= kGfSourceSlot0 && harmonic != (gfbank.harmonic[f] != 0) && gfbank.filter[f] == nullptr &&
+                    gfbank.active[f] && gfbank.request[f].kind == SRK_WAVE && !settling) {
+                    double info = 0.0;
+                    const char* why = "";
+                    if (!gen_commands_build(&staging, &gfbank.request[f], queue->ramp_frames, &src, &info, &why)) {
+                        fail(r, &status, 3, why != nullptr && why[0] != 0 ? why : "source could not be built");
+                        break;
+                    }
+                    src.burst_period = gfbank.burst_period[f];
+                    src.burst_on = gfbank.burst_on[f];
+                    if (harmonic) {
+                        if (const char* why2 = gf_wave_harmonic(nullptr, &src)) {
+                            gen_source_release(&src);
+                            fail(r, &status, 3, why2);
+                            break;
+                        }
+                    }
+                    rebuilt = true;
+                }
+                const uint64_t head = queue->head.load(std::memory_order_relaxed);
+                const uint64_t room = kGenQueue - (head - queue->tail.load(std::memory_order_acquire));
+                if (room < (rebuilt ? 2u : 1u)) {
+                    if (rebuilt) gen_source_release(&src);
+                    fail(r, &status, 4, "output queue full");
+                    break;
+                }
+                GenCommand c = {};
+                c.kind = GC_MOD_SET;
+                c.tone = row;
+                c.mod = set;
+                gen_commands_post(queue, &c);  // room was checked; only this thread posts
+                if (rebuilt) {
+                    GenCommand s = {};
+                    s.kind = GC_SOURCE_SET;
+                    s.tone = f - kGfSourceSlot0;
+                    s.source = src;
+                    gen_commands_post(queue, &s);
+                    gfbank.posted[f] = queue->head.load(std::memory_order_relaxed);
+                }
+                gfbank.harmonic[f] = harmonic ? 1u : 0u;
+                mod_cmd[row] = set;
+                r->results[0] = static_cast<double>(
+                    host.slots[rslot].views.ring.counts->write_count.load(std::memory_order_acquire));
+                r->results[1] = rebuilt ? 1.0 : 0.0;
+                r->results[2] = static_cast<double>(r->iargs[3]);
+                reply(r, 0, rebuilt ? "modulation set, wave rebuilt" : "modulation set");
                 break;
             }
             case CMD_PASS_SET: {  // the pass-through's settings (interfaces.md, Section 23.2)
@@ -2797,6 +2898,24 @@ int main(int argc, char** argv) {
                 if (kind == 2) {  // the output index of the generator's last applied change (plan Section 89.7)
                     r->results[0] = static_cast<double>(queue->applied_index.load(std::memory_order_acquire));
                     reply(r, 0, "applied index");
+                    break;
+                }
+                if (kind == 3) {  // a row's own modulator (gen_mod.h; interfaces.md, Section 42.2)
+                    uint64_t p0 = 0, st = 0;
+                    if (which < 0 || which >= static_cast<int64_t>(kModRows) || r->iargs[2] < 0 || r->iargs[2] > 1) {
+                        fail(r, &status, 2, "no such row or part");
+                        break;
+                    }
+                    if (!gen_commands_mod_reference(queue, static_cast<uint32_t>(which),
+                                                    static_cast<uint32_t>(r->iargs[2]), &p0, &st) || st == 0) {
+                        fail(r, &status, 3, "no own modulator there");
+                        break;
+                    }
+                    r->results[0] = 0.0;  // the phase at output frame 0
+                    r->results[1] = static_cast<double>(p0 >> 32);
+                    r->results[2] = static_cast<double>(p0 & 0xffffffffull);
+                    r->results[3] = static_cast<double>(st);
+                    reply(r, 0, "modulator reference");
                     break;
                 }
                 if (!((kind == 0 && which >= 0 && which < kMaxTones) ||

@@ -29,6 +29,7 @@ static const int kO = 512;
 static const int kBlepN = 2 * kZ * kO + 1;
 static const double kFc = 0.45;
 static const double kBeta = 14.5;
+static_assert(kZ == kGenEdgeHalfWidth, "the edge kernel's half-width as generator.h states it");
 static double s_h[kBlepN];
 static double s_H[kBlepN];
 static double s_Q[kBlepN];
@@ -102,6 +103,11 @@ double gen_blep_residual(double t) {
     return blep_r(t);
 }
 
+double gen_blep_ramp_residual(double t) {
+    blep_init();
+    return blep_q(t);
+}
+
 // ---- set-up ---------------------------------------------------------------------------------------------------------
 
 void gen_init(Generator* g, uint32_t channels, uint32_t sample_rate) {
@@ -123,6 +129,7 @@ void gen_free(Generator* g) {
         gf_source_free(&g->src[i].gf);
     }
     g->n_sources = 0;
+    gen_mod_detach(g);
 }
 
 static Source* new_source(Generator* g, SourceKind kind, uint32_t mask, double amplitude, uint64_t start,
@@ -136,6 +143,7 @@ static Source* new_source(Generator* g, SourceKind kind, uint32_t mask, double a
     s->start_index = start;
     s->stop_index = stop;
     s->ramp_frames = ramp;
+    s->slot = kNoSlot;  // gen_commands.cpp gives a row's sources their row
     return s;
 }
 
@@ -657,9 +665,10 @@ static uint64_t tone_step_at(const ToneState* t, uint64_t n) {
 uint64_t gen_tone_phase(const Generator* g, int source, uint64_t n) { return tone_phase_at(&g->src[source].tone, n); }
 
 // A tone's sine at frame n, through its slot's filter when it has one (gen_filter.h, plan Eq. 87): the tone's own
-// phase is unchanged, the filter adds its phase and scales by its magnitude.
-static double tone_value(const Generator* g, Source* s, uint64_t n) {
-    const uint64_t p = tone_phase_at(&s->tone, n);
+// phase is unchanged, the filter adds its phase and scales by its magnitude. dphi is the row's phase term (gen_mod.h,
+// plan Eq. 396) as a 64-bit phase, added after the filter's response at the tone's own step.
+static double tone_value(const Generator* g, Source* s, uint64_t n, uint64_t dphi = 0) {
+    const uint64_t p = tone_phase_at(&s->tone, n) + dphi;
     return s->gf.exact ? gf_tone_sin(&s->gf, n, p, tone_step_at(&s->tone, n)) : tone_sin(g, p);
 }
 
@@ -758,8 +767,10 @@ static const FadeWeights* fade_weights(uint64_t step, double f) {
 // below 0.45 fs at the current frequency; harmonics between 0.40 fs and 0.45 fs are faded by a raised cosine so that
 // a change of frequency moves none in or out abruptly. The result is the table's band-limited waveform, without
 // aliasing and with the precision of double arithmetic (about K * 1e-16 for K harmonics).
-static double harmonic_value(const Generator* g, const Source* s, uint64_t n) {
-    const uint64_t P = tone_phase_at(&s->tone, n), step = tone_step_at(&s->tone, n);
+// dphi: the row's phase term as a 64-bit phase (gen_mod.h), which harmonic k takes k times; peak: the step of the row's
+// largest frequency deviation, by which the harmonics are counted and faded at the highest instantaneous frequency.
+static double harmonic_value(const Generator* g, const Source* s, uint64_t n, uint64_t dphi = 0, uint64_t peak = 0) {
+    const uint64_t P = tone_phase_at(&s->tone, n) + dphi, step = tone_step_at(&s->tone, n) + peak;
     const double f = static_cast<double>(step) / kTwoTo64;  // cycles per frame
     if (!(f > 0.0)) return 0.0;
     // at most the harmonics below 0.45 fs, and kMaxCycleHarmonics a frame (the render thread's budget; plan Section 57)
@@ -801,11 +812,11 @@ static double harmonic_value(const Generator* g, const Source* s, uint64_t n) {
     return ar * zr - ai * zi;  // Re(acc * z)
 }
 
-static double table_value(const Generator* g, const Source* s, uint64_t n) {
+static double table_value(const Generator* g, const Source* s, uint64_t n, uint64_t dphi = 0, uint64_t peak = 0) {
     const float* t = s->table;
     const uint32_t L = s->table_len;
     if (s->table_play == TABLE_NATIVE) return t[(s->coherent ? n : n - s->start_index) % L];
-    if (s->table_play == TABLE_HARMONIC) return harmonic_value(g, s, n);
+    if (s->table_play == TABLE_HARMONIC) return harmonic_value(g, s, n, dphi, peak);
     double x = static_cast<double>(tone_phase_at(&s->tone, n)) / kTwoTo64 * L;
     uint32_t i = static_cast<uint32_t>(x);
     if (i >= L) i = L - 1;
@@ -831,7 +842,14 @@ static void add_to_channels(float* frame, uint32_t channels, uint32_t mask, doub
 // a changed routing fades out on the outputs it leaves and in on those it reaches over the block. A one-channel ring
 // passes through the slot's streaming filter (gen_filter.h); a ring of more channels plays unfiltered. Once the end of
 // the file has been played, the source ends (its stop index is set, so the generator removes it after the ramp).
-static void stream_render(Source* s, uint64_t first, uint32_t frames, float* out, uint32_t ch) {
+// With a row's modulation (gen_mod.h): gain[i] multiplies what it plays (after its filter), and what it plays on its
+// first channel is added to record[i]. blk_off and blk_frames place these frames within the render block, whose gain
+// and routing moves span the whole block; the moves end with the block's last frame.
+static void stream_render(Source* s, uint64_t first, uint32_t frames, float* out, uint32_t ch,
+                          const double* gain = nullptr, double* record = nullptr, uint32_t blk_off = 0,
+                          uint32_t blk_frames = 0) {
+    if (blk_frames == 0) blk_frames = frames;
+    const bool block_end = blk_off + frames >= blk_frames;
     PlaybackView* view = s->play;
     if (view == nullptr || frames == 0) return;
     PlaybackHeader* h = view->hdr;
@@ -880,7 +898,9 @@ static void stream_render(Source* s, uint64_t first, uint32_t frames, float* out
     auto flush = [&]() {
         gf_stream_block(&s->gf, s, first + ib, nb, xb, yb);
         for (uint32_t j = 0; j < nb; ++j) {
-            const double v = yb[j];
+            double v = yb[j];
+            if (gain != nullptr) v *= gain[ib + j];
+            if (record != nullptr) record[ib + j] += v;
             if (v == 0.0) continue;
             float* row = out + static_cast<size_t>(ib + j) * ch;
             if (silent_b[j]) {
@@ -922,15 +942,17 @@ static void stream_render(Source* s, uint64_t first, uint32_t frames, float* out
         else if (!on && s->play_pos > 0) --s->play_pos;
         const double shape = s->play_pos >= ramp ? 1.0
                              : 0.5 - 0.5 * std::cos(kPi * static_cast<double>(s->play_pos) / ramp);
-        const double w = static_cast<double>(i + 1) / frames;
+        const double w = static_cast<double>(blk_off + i + 1) / blk_frames;
         const double a = s->amplitude * shape * envelope(s, n);
         float* row = out + static_cast<size_t>(i) * ch;
         for (uint32_t c = 0; c < C; ++c) {
-            const double v = f != nullptr ? a * (g0[c] + (g1[c] - g0[c]) * w) * f[c] : 0.0;
+            double v = f != nullptr ? a * (g0[c] + (g1[c] - g0[c]) * w) * f[c] : 0.0;
             if (filtered) {  // C == 1
                 push(i, v, w, false);
                 continue;
             }
+            if (gain != nullptr) v *= gain[i];
+            if (record != nullptr && c == 0) record[i] += v;
             if (v == 0.0) continue;
             if (both[c]) add_to_channels(row, ch, both[c], v);
             if (gone[c]) add_to_channels(row, ch, gone[c], v * (1.0 - w));
@@ -939,7 +961,7 @@ static void stream_render(Source* s, uint64_t first, uint32_t frames, float* out
     }
     if (nb > 0) flush();
     r->counts->read_count.store(rd, std::memory_order_release);
-    for (uint32_t c = 0; c < C; ++c) {
+    for (uint32_t c = 0; c < C && block_end; ++c) {
         s->play_gain[c] = static_cast<float>(g1[c]);
         s->play_out[c] = both[c] | added[c];
     }
@@ -971,124 +993,182 @@ static void stream_render(Source* s, uint64_t first, uint32_t frames, float* out
     h->state.store(state, std::memory_order_release);
 }
 
+// One source's frames first .. first + frames - 1, added to out (interleaved). With its row's modulation (gen_mod.h):
+// gain[i] multiplies what it plays after its filter, phi[i] (rad) is added to a carrier's phase after its filter's
+// response at the carrier, and peak_hz is the row's largest frequency deviation, by which a harmonic table counts its
+// harmonics; what it plays is added to record[i]. pass_off is the first frame's place in the pass block (PassBlock), and
+// blk_off and blk_frames place the frames within the render block, over which a control output moves to its newest
+// value and a stream moves its gains.
+static void render_source(Generator* g, Source* s, uint64_t first, uint32_t frames, float* out, uint32_t pass_off,
+                          uint32_t blk_off, uint32_t blk_frames, const double* gain, const double* phi, double peak_hz,
+                          double* record) {
+    const uint32_t ch = g->channels;
+    if (s->kind == SRC_STREAM) {
+        stream_render(s, first, frames, out, ch, gain, record, blk_off, blk_frames);
+        return;
+    }
+    // neither a DC source nor a measurement's stepped sine is modulated; only a carrier takes the phase term (plan
+    // Section 100.5, Table 233)
+    if (s->kind == SRC_DC || s->kind == SRC_STEPPED_SINE) gain = phi = nullptr;
+    if (!(s->kind == SRC_TONE || (s->kind == SRC_TABLE && s->table_play == TABLE_HARMONIC))) phi = nullptr;
+    const double fs = static_cast<double>(g->sample_rate);
+    const uint64_t peak = phi != nullptr && peak_hz > 0.0 ? nco_step(peak_hz < 0.49 * fs ? peak_hz : 0.49 * fs, fs) : 0;
+    if (s->kind == SRC_TONE || s->kind == SRC_WAVE || (s->kind == SRC_TABLE && s->table_play != TABLE_NATIVE))
+        tone_fold(&s->tone, first);
+    // a kind without a period through its slot's streaming filter, its envelope included (gen_filter.h): its values
+    // wait in xb for gf_stream_block over up to kGfBlock frames, then go to the channels (plan Section 71)
+    const bool filtered = s->gf.stream != nullptr || s->gf.fade_frames != 0;
+    double xb[kGfBlock], yb[kGfBlock];
+    uint32_t nb = 0, ib = 0;
+    auto flush = [&]() {
+        gf_stream_block(&s->gf, s, first + ib, nb, xb, yb);
+        for (uint32_t j = 0; j < nb; ++j) {
+            double v = yb[j];
+            if (gain != nullptr) v *= gain[ib + j];  // the row's factor after its filter (gen_mod.h)
+            if (record != nullptr) record[ib + j] += v;
+            if (v != 0.0) add_to_channels(out + static_cast<size_t>(ib + j) * ch, ch, s->channel_mask, v);
+        }
+        nb = 0;
+    };
+    for (uint32_t i = 0; i < frames; ++i) {
+        const uint64_t n = first + i;
+        if (n < s->start_index) continue;
+        const uint64_t dphi = phi != nullptr ? gen_mod_phase64(phi[i]) : 0;
+        double v = 0.0;
+        switch (s->kind) {
+        case SRC_TONE: {
+            double e = envelope(s, n);
+            if (e != 0.0) v = s->amplitude * e * tone_value(g, s, n, dphi);
+            break;
+        }
+        case SRC_NOISE: {
+            double e = envelope(s, n);
+            if (e != 0.0) v = s->amplitude * e * noise_value(s, n);
+            break;
+        }
+        case SRC_PINK: {
+            double e = envelope(s, n);
+            if (e != 0.0) v = s->amplitude * e * pink_value(s, n);
+            break;
+        }
+        case SRC_WAVE: {
+            double e = envelope(s, n);
+            if (e != 0.0) v = e * wave_value(s, n);
+            break;
+        }
+        case SRC_DC: {
+            double e = envelope(s, n);
+            v = s->amplitude * e * (s->gf.exact ? gf_dc_gain(&s->gf, n) : 1.0);  // H(0) of the slot's filter
+            break;
+        }
+        case SRC_SWEEP:
+            v = sweep_value(g, s, n);
+            if (s->ramp_frames > 0 || s->stop_index != UINT64_MAX) v *= envelope(s, n);
+            break;
+        case SRC_TABLE: {
+            double e = envelope(s, n);
+            if (e != 0.0) v = s->amplitude * e * table_value(g, s, n, dphi, peak);
+            break;
+        }
+        case SRC_PASS: {
+            const PassBlock& p = g->pass;
+            const uint32_t r = s->pass_ring;
+            const uint32_t k = pass_off + i;  // its place in the pass block
+            if (p.data[r] == nullptr || k >= p.frames || s->pass_input >= p.channels) break;
+            const double e = envelope(s, n) * p.gate[r][k];
+            if (e != 0.0) v = s->amplitude * e * p.data[r][static_cast<size_t>(k) * p.channels + s->pass_input];
+            break;
+        }
+        case SRC_CONTROL: {
+            if (!s->ctl_have) break;
+            const double e = envelope(s, n);
+            // linearly from the value at the block's start to the newest one at its last frame
+            const double w = static_cast<double>(blk_off + i + 1) / blk_frames;
+            const double x = s->ctl_from + (s->ctl_to - s->ctl_from) * w;
+            v = e * (s->amplitude * x + s->ctl_offset);
+            break;
+        }
+        case SRC_STEPPED_SINE: {
+            const StepSchedule* st = s->steps;
+            uint64_t rel = n - s->start_index;
+            if (rel < st->prelude) {
+                if (rel < st->pilot) {
+                    const uint64_t edge = std::min(rel, st->pilot - 1 - rel);
+                    const double fade = edge < st->ramp
+                        ? 0.5 - 0.5 * std::cos(kPi * static_cast<double>(edge) / st->ramp) : 1.0;
+                    v = s->gf.steps != nullptr  // filtered as a periodic sequence of its own length
+                        ? s->amplitude * gf_pilot_value(&s->gf, rel) * envelope(s, n)
+                        : s->amplitude * fade * noise_value(s, rel) / std::sqrt(3.0) * envelope(s, n);
+                }
+                break;
+            }
+            rel -= st->prelude;
+            const uint32_t k = gen_step_at(st, rel);  // the steps may differ in length (plan Section 90)
+            if (k >= st->n) break;
+            uint64_t u = rel - st->begin[k];
+            uint64_t down = st->settle + st->dwell[k];
+            if (u >= down + st->ramp) break;  // in the gap
+            double e = 1.0;
+            if (st->ramp > 0 && u < st->ramp) e = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(u) / st->ramp);
+            if (st->ramp > 0 && u >= down)
+                e = 0.5 + 0.5 * std::cos(kPi * static_cast<double>(u - down) / st->ramp);
+            const double sn = s->gf.steps != nullptr  // |H(f_k)| sin(phi + arg H(f_k))
+                ? gf_step_sin(&s->gf, static_cast<uint32_t>(k), u * st->step[k]) : tone_sin(g, u * st->step[k]);
+            v = s->amplitude * e * sn * envelope(s, n);
+            break;
+        }
+        default: break;
+        }
+        if (filtered) {
+            if (nb == 0) ib = i;
+            xb[nb] = v;
+            if (++nb == kGfBlock) flush();
+            continue;
+        }
+        if (gain != nullptr) v *= gain[i];
+        if (record != nullptr) record[i] += v;
+        if (v != 0.0) add_to_channels(out + static_cast<size_t>(i) * ch, ch, s->channel_mask, v);
+    }
+    if (nb > 0) flush();
+}
+
 void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
     const uint32_t ch = g->channels;
     std::memset(out, 0, static_cast<size_t>(frames) * ch * sizeof(float));
-    for (uint32_t si = 0; si < g->n_sources; ++si) {
-        Source* s = &g->src[si];
-        if (s->kind == SRC_STREAM) {
-            stream_render(s, first, frames, out, ch);
-            continue;
+    GenMod* gm = g->mod;
+    if (gm == nullptr || !gm->on) {  // no row modulated: every source over the whole block
+        for (uint32_t si = 0; si < g->n_sources; ++si)
+            render_source(g, &g->src[si], first, frames, out, 0, 0, frames, nullptr, nullptr, 0.0, nullptr);
+        return;
+    }
+    // Some row is modulated (gen_mod.h): chunks of kGfBlock frames, in each the rows in the order of gen_mod_order (a
+    // row after those that modulate it), each row's factor and phase term computed before its first source, and what
+    // each row plays kept for the rows it modulates; then the sources that play in no row.
+    uint32_t order[kGfSlots];
+    const uint32_t nr = gen_mod_order(g, order);
+    for (uint32_t c0 = 0; c0 < frames; c0 += kGfBlock) {
+        const uint32_t n = frames - c0 < kGfBlock ? frames - c0 : kGfBlock;
+        float* o = out + static_cast<size_t>(c0) * ch;
+        for (uint32_t r = 0; r < kGfSlots; ++r) std::memset(gm->out[r], 0, static_cast<size_t>(n) * sizeof(double));
+        for (uint32_t r = 0; r < kModRows; ++r) gm->ready[r] = 0;
+        for (uint32_t k = 0; k < nr; ++k) {
+            const uint32_t r = order[k];
+            const bool mod = r < kModRows && gm->row[r].on;
+            for (uint32_t si = 0; si < g->n_sources; ++si) {
+                Source* s = &g->src[si];
+                if (s->slot != r) continue;
+                if (mod && !gm->ready[r]) gen_mod_chunk(g, r, first + c0, n, c0);
+                render_source(g, s, first + c0, n, o, c0, c0, frames, mod ? gm->gain[r] : nullptr,
+                              mod ? gm->phi[r] : nullptr, mod ? gen_mod_peak_hz(g, r) : 0.0, gm->out[r]);
+            }
+            // a row that plays nothing keeps its integrals going, so that it continues where a new source takes it up
+            if (mod && !gm->ready[r]) gen_mod_chunk(g, r, first + c0, n, c0);
         }
-        if (s->kind == SRC_TONE || s->kind == SRC_WAVE || (s->kind == SRC_TABLE && s->table_play != TABLE_NATIVE))
-            tone_fold(&s->tone, first);
-        // a kind without a period through its slot's streaming filter, its envelope included (gen_filter.h): its values
-        // wait in xb for gf_stream_block over up to kGfBlock frames, then go to the channels (plan Section 71)
-        const bool filtered = s->gf.stream != nullptr || s->gf.fade_frames != 0;
-        double xb[kGfBlock], yb[kGfBlock];
-        uint32_t nb = 0, ib = 0;
-        auto flush = [&]() {
-            gf_stream_block(&s->gf, s, first + ib, nb, xb, yb);
-            for (uint32_t j = 0; j < nb; ++j)
-                if (yb[j] != 0.0) add_to_channels(out + static_cast<size_t>(ib + j) * ch, ch, s->channel_mask, yb[j]);
-            nb = 0;
-        };
-        for (uint32_t i = 0; i < frames; ++i) {
-            const uint64_t n = first + i;
-            if (n < s->start_index) continue;
-            double v = 0.0;
-            switch (s->kind) {
-            case SRC_TONE: {
-                double e = envelope(s, n);
-                if (e != 0.0) v = s->amplitude * e * tone_value(g, s, n);
-                break;
-            }
-            case SRC_NOISE: {
-                double e = envelope(s, n);
-                if (e != 0.0) v = s->amplitude * e * noise_value(s, n);
-                break;
-            }
-            case SRC_PINK: {
-                double e = envelope(s, n);
-                if (e != 0.0) v = s->amplitude * e * pink_value(s, n);
-                break;
-            }
-            case SRC_WAVE: {
-                double e = envelope(s, n);
-                if (e != 0.0) v = e * wave_value(s, n);
-                break;
-            }
-            case SRC_DC: {
-                double e = envelope(s, n);
-                v = s->amplitude * e * (s->gf.exact ? gf_dc_gain(&s->gf, n) : 1.0);  // H(0) of the slot's filter
-                break;
-            }
-            case SRC_SWEEP:
-                v = sweep_value(g, s, n);
-                if (s->ramp_frames > 0 || s->stop_index != UINT64_MAX) v *= envelope(s, n);
-                break;
-            case SRC_TABLE: {
-                double e = envelope(s, n);
-                if (e != 0.0) v = s->amplitude * e * table_value(g, s, n);
-                break;
-            }
-            case SRC_PASS: {
-                const PassBlock& p = g->pass;
-                const uint32_t r = s->pass_ring;
-                if (p.data[r] == nullptr || i >= p.frames || s->pass_input >= p.channels) break;
-                const double e = envelope(s, n) * p.gate[r][i];
-                if (e != 0.0) v = s->amplitude * e * p.data[r][static_cast<size_t>(i) * p.channels + s->pass_input];
-                break;
-            }
-            case SRC_CONTROL: {
-                if (!s->ctl_have) break;
-                const double e = envelope(s, n);
-                // linearly from the value at the block's start to the newest one at its last frame
-                const double w = static_cast<double>(i + 1) / frames;
-                const double x = s->ctl_from + (s->ctl_to - s->ctl_from) * w;
-                v = e * (s->amplitude * x + s->ctl_offset);
-                break;
-            }
-            case SRC_STEPPED_SINE: {
-                const StepSchedule* st = s->steps;
-                uint64_t rel = n - s->start_index;
-                if (rel < st->prelude) {
-                    if (rel < st->pilot) {
-                        const uint64_t edge = std::min(rel, st->pilot - 1 - rel);
-                        const double fade = edge < st->ramp
-                            ? 0.5 - 0.5 * std::cos(kPi * static_cast<double>(edge) / st->ramp) : 1.0;
-                        v = s->gf.steps != nullptr  // filtered as a periodic sequence of its own length
-                            ? s->amplitude * gf_pilot_value(&s->gf, rel) * envelope(s, n)
-                            : s->amplitude * fade * noise_value(s, rel) / std::sqrt(3.0) * envelope(s, n);
-                    }
-                    break;
-                }
-                rel -= st->prelude;
-                const uint32_t k = gen_step_at(st, rel);  // the steps may differ in length (plan Section 90)
-                if (k >= st->n) break;
-                uint64_t u = rel - st->begin[k];
-                uint64_t down = st->settle + st->dwell[k];
-                if (u >= down + st->ramp) break;  // in the gap
-                double e = 1.0;
-                if (st->ramp > 0 && u < st->ramp) e = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(u) / st->ramp);
-                if (st->ramp > 0 && u >= down)
-                    e = 0.5 + 0.5 * std::cos(kPi * static_cast<double>(u - down) / st->ramp);
-                const double sn = s->gf.steps != nullptr  // |H(f_k)| sin(phi + arg H(f_k))
-                    ? gf_step_sin(&s->gf, static_cast<uint32_t>(k), u * st->step[k]) : tone_sin(g, u * st->step[k]);
-                v = s->amplitude * e * sn * envelope(s, n);
-                break;
-            }
-            default: break;
-            }
-            if (filtered) {
-                if (nb == 0) ib = i;
-                xb[nb] = v;
-                if (++nb == kGfBlock) flush();
-                continue;
-            }
-            if (v != 0.0) add_to_channels(out + static_cast<size_t>(i) * ch, ch, s->channel_mask, v);
+        for (uint32_t si = 0; si < g->n_sources; ++si) {
+            Source* s = &g->src[si];
+            if (s->slot >= kGfSlots)
+                render_source(g, s, first + c0, n, o, c0, c0, frames, nullptr, nullptr, 0.0, nullptr);
         }
-        if (nb > 0) flush();
     }
 }
 

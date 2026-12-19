@@ -569,6 +569,11 @@ static const char* prepare_wave(const GenFilter* f, Source* s) {
     return nullptr;
 }
 
+const char* gf_wave_harmonic(const GenFilter* f, Source* s) {
+    if (s->kind != SRC_WAVE) return nullptr;
+    return prepare_wave(f, s);
+}
+
 // A table played frame by frame: one period filtered circularly in double (Eq. 90), with the amplitude, rounded once.
 static const char* prepare_native(const GenFilter* f, Source* s) {
     const uint32_t L = s->table_len;
@@ -748,6 +753,7 @@ void gf_bank_reset(GfBank* b, double fs, uint32_t ramp) {
     for (uint32_t f = 0; f < kGfSlots; ++f) {
         if (b->stage != nullptr) stage_clear(&b->stage[f]);
         b->active[f] = 0;
+        b->harmonic[f] = 0;
         b->posted[f] = 0;
         b->burst_period[f] = b->burst_on[f] = 0;
     }
@@ -827,6 +833,7 @@ static const char* set_filter(GfBank* b, GenCommandQueue* q, Generator* staging,
             src.burst_period = b->burst_period[f];
             src.burst_on = b->burst_on[f];
             why = gf_prepare(nf, &src, b->ramp);
+            if (why == nullptr && b->harmonic[f]) why = gf_wave_harmonic(nullptr, &src);  // modulated in angle
             if (why != nullptr) gen_source_release(&src);
             rebuilt = why == nullptr;
         }

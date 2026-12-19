@@ -1,0 +1,26 @@
+// The corrected integrator of frequency modulation by another row or an input (gen_mod.h; framework_plan.md,
+// Sections 100.10 and 100.12, Table 237): a symmetric FIR of 32 taps applied before a running sum, the two together
+// the integral 15 frames late. Written by notes/framework/scripts_archive/modulation/integrator_coefficients.py,
+// a least-squares fit of 2 sin(w / 2) / w from 0 to 0.3 fs; do not edit by hand.
+#pragma once
+
+constexpr int kModFirTaps = 32;
+constexpr int kModFirDelay = 15;  // frames: (taps - 1) / 2 of the FIR less the running sum's half frame
+constexpr double kModFir[kModFirTaps] = {
+    -4.7449799330252955e-08, 5.8788888855979396e-07,
+    -3.9237997537588423e-06, 1.8567924482085161e-05,
+    -6.9443994555816479e-05, 0.00021748625788065533,
+    -0.00059121147472107204, 0.0014299172548619397,
+    -0.0031349832718142322, 0.0063276679873077316,
+    -0.011930587932117738, 0.021355605450071473,
+    -0.037105187270721159, 0.065098707144267326,
+    -0.12742861229056673, 0.58581545755556608,
+    0.58581545755556608, -0.12742861229056673,
+    0.065098707144267326, -0.037105187270721159,
+    0.021355605450071473, -0.011930587932117738,
+    0.0063276679873077316, -0.0031349832718142322,
+    0.0014299172548619397, -0.00059121147472107204,
+    0.00021748625788065533, -6.9443994555816479e-05,
+    1.8567924482085161e-05, -3.9237997537588423e-06,
+    5.8788888855979396e-07, -4.7449799330252955e-08,
+};

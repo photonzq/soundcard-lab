@@ -239,7 +239,7 @@ if [ $run_checks = 1 ]; then
         if [ $code = 0 ]; then printf '   %-28s ok  %s\n' "$2" "$summary"; else printf '   %-28s FAIL %s\n' "$2" "$summary"; failed="$failed $2"; fi
     }
     step "engine diagnostics"
-    for n in core_checks command_checks dsp_checks fft_checks meters_checks pass_checks zoom_checks platform_checks input_controls_checks; do
+    for n in core_checks command_checks dsp_checks fft_checks meters_checks pass_checks zoom_checks mod_checks platform_checks input_controls_checks; do
         exe=$(build_dir engine)/$n
         if [ -x "$exe" ]; then run_check "$exe" "$n"; else echo "   $n was not built"; failed="$failed $n"; fi
     done
