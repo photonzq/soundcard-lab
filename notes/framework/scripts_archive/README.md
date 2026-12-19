@@ -1828,3 +1828,14 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `settings_follow_race/fix_meters_order_check.py` | meters_page_check.js's check of the scripts' order with follow.js. Argument: the repository root. | Historical |
 | `settings_follow_race/fix_impedance_spec_member.py` | RACE-14 on the Impedance page: a resistor's member sent alone, and its check. Argument: the repository root. | Historical |
 | `settings_follow_race/notes_race_13_14_fixed.py` | interfaces.md Section 36.1 and race_audit.md for the fixes. Argument: the repository root. | Historical |
+
+## The 3D window's pile past the front and its status line (`waterfall_spill/`, plan Section 80.8)
+
+| Script | What it did | Status |
+|---|---|---|
+| `waterfall_spill/fix_header_status_own.py` | header.js writes the status line from its own connection's states for a window without a connection (scmStatusFromHeader, set by waterfall.js and xy.js); header_check's case. Argument: the repository root. | Historical |
+| `waterfall_spill/fix_waterfall_spill.py` | waterfall.js: the slices past the front kept and repainted where the shift has them (spill, keepCount, plan Eq. 369); no repaint every N slices. Argument: the repository root. | Historical |
+| `waterfall_spill/fix_waterfall_page_check.py` | waterfall_page_check.js changed to it (not run when written). Argument: the repository root. | Historical |
+| `waterfall_spill/fix_waterfall_render_check.py` | waterfall_render_check.py without sinceRepaint (not run when written). Argument: the repository root. | Historical |
+| `waterfall_spill/notes_waterfall_spill.py` | Plan Section 80.8 and interfaces.md Sections 8.3 and 35.4. Argument: the repository root. | Historical |
+| `waterfall_spill/stage_own_hunks.py` | Stages one edit of a file that holds other sessions' uncommitted edits: HEAD's copy with that edit alone, through hash-object and update-index. Arguments: the repository root, the file, the old text's file, the new text's file, and an anchor for an insertion. | Reusable |

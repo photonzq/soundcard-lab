@@ -870,7 +870,10 @@ recordings, the link shows a count and Files offers individual stops.
    and the page's own words about its
    connection: "connecting to the gateway", in the plain colour, until the first state, "the gateway is not reachable;
    retrying" while its WebSocket is closed, "the gateway is not reachable; the last change was not sent" when a change
-   could not be sent. No other line of a page repeats that the gateway is not reachable, except a panel's line that
+   could not be sent. A window without a connection of its own (the 3D waterfall's and the X–Y window's, whose data
+   come from the main page) sets `globalThis.scmStatusFromHeader` before `header.js` runs, and the header then writes
+   the line from its own connection's states, and "the gateway is not reachable; retrying" when that connection closes
+   (plan Section 80.8). No other line of a page repeats that the gateway is not reachable, except a panel's line that
    answers a click there (the Calibration, Filters, Files and Lock-in pages: "the gateway is not reachable; the last
    change was not sent") and old data that say since when they are old ("no data since hh:mm:ss: the gateway is not
    reachable", below): the FRA page's device line and message line and the Sweeps page's device line stay empty
@@ -7751,8 +7754,10 @@ ratio (plan, Eqs. 300 and 301); above Top at the full height, and at the baselin
 drawing is design B of the plan's Section 80.3: the picture is a transparent canvas of $W \times H$; a new slice makes
 every slice one slice older, copies the picture one step toward the front, $(-\Delta x, \Delta y)$, into a second
 canvas, and draws the slice that now comes to the back, slice $i_0$, there with `destination-over`, its stroke first and
-its fill after it. Every slice is drawn again, back to front with `source-over`, after a change of the settings, of the
-plot's size or of the context, after $n$ slices added by the shift, and once when no slice has come for 1 s. A slice is
+its fill after it. The slices past the front sink on with each new slice until they leave the picture; the window keeps
+them, as many places as still show by the plan's Eq. (369) (`spill`), and a repaint draws them where the shift has them
+(plan Section 80.8). Every slice is drawn again, back to front with `source-over`, after a change of the settings, of the
+plot's size or of the context, and once when no slice has come for 1 s. A slice is
 filled with its colour at 15 % over the plot's background (by level, the colour map at 40 %), or, drawn as lines, with
 the background; its line is its channel's colour (`--ch1` to `--ch4`), or a vertical gradient through the colour map
 from its baseline to the top of its height; a slice with a break among its rows takes `--marker`. Under the picture lie
