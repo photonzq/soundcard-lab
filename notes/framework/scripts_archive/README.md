@@ -1795,3 +1795,11 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `dialog_stacking/commit_paths.py` | Commits the named paths on main through a private index, each blob checked against an ordinary read of the file, main moved only from the HEAD read at the start, the shared index given the new blobs for these paths alone; prints the new commit. Arguments: the repository root, the private index's path, the message and the paths. | Reusable |
 | `dialog_stacking/notes_dialog_stacking.py` | `ui_audit.md`: the section on the user's report, its cause, the fix and the check. Argument: the file's path. | Historical |
 | `dialog_stacking/readme_dialog_stacking.py` | This section. Argument: this index's path. | Historical |
+
+## The settings forms that follow the gateway (`settings_follow_race/`, race_audit.md RACE-13 and RACE-14)
+
+| Script | What it did | Status |
+|---|---|---|
+| `settings_follow_race/repro_fra_level_revert.py` | A copy of fra_page_check.js with two scenarios: a level typed with the focus, a state while typing, the blur (no message sent, the old level back at the next state; RACE-13); a level sent, a stale state, another field changed (the old level sent back; RACE-14). Prints what it sees. Arguments: the repository root, an output folder. | Reusable |
+| `settings_follow_race/repro_other_pages.py` | The same as RACE-13 on the Sweeps page's Settle and the main page's band power's lower edge, in copies of sweeps_page_check.js and page_logic_check.js. Arguments: the repository root, an output folder. | Reusable |
+| `settings_follow_race/race_audit_13_14.py` | race_audit.md: RACE-13 and RACE-14 in Table 1, their sections, Table 6's rows (open) and the options (Table 8). Argument: the repository root. | Historical |
