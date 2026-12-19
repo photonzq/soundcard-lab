@@ -3,12 +3,13 @@
 # build from scratch with its checks (so that every compiler warning is counted), the end-to-end suite on the USB
 # interface's loop (e2e_suite_linux.sh, beside this script in the tools folder), and the package built and checked
 # (packaging/package_check_linux.py), whose launcher runs fft_wisdom. A status file in the log folder says where the run
-# stands. The package is built into /mnt/artifacts/scm/release/build and not installed.
+# stands. The package is built into ~/scm-work/release/build on the computer's SSD (or $SCM_RELEASE_BUILD), not on the
+# USB stick, which the user gave up as the development drive: its writes stalled builds; the package is not installed.
 # Run on that computer: sh linux_full_test.sh <log folder> <tools folder>
 set -u
 L=$1
 T=$2
-B=/mnt/artifacts/scm/release/build
+B=${SCM_RELEASE_BUILD:-$HOME/scm-work/release/build}
 PY=$HOME/anaconda3/bin/python3
 mkdir -p "$L"
 S=$L/status

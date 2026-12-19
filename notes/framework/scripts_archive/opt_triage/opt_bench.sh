@@ -2,10 +2,11 @@
 # Builds opt_bench_engine.cpp and opt_bench_gateway.cpp against the before tree (an export of main) and the after tree
 # (the same plus the fixes): each tree's headers and the libraries its build folder made with nuc_build.sh. Then runs
 # them alternately, before, after, before, after, so that a drift of the machine shows as a difference between rounds
-# rather than between trees. Outputs go to <log dir> (default <base>/bench). Run on the Linux computer only, with no
-# engine or gateway running. Usage: opt_bench.sh [log dir]
+# rather than between trees. The trees live in <base>, ~/scm-work/opt on the computer's SSD by default (or $SCM_OPT_BASE;
+# the USB stick, given up as the development drive, made the builds stall), and the outputs go to <log dir> (default
+# <base>/bench). Run on the Linux computer only, with no engine or gateway running. Usage: opt_bench.sh [log dir]
 set -euo pipefail
-base=/mnt/artifacts/scm/opt
+base=${SCM_OPT_BASE:-$HOME/scm-work/opt}
 deps=${SOUNDCARD_DEPS:-$HOME/soundcard-deps/install}
 tools=$base/tools
 log=${1:-$base/bench}
