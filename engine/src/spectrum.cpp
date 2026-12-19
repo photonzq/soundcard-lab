@@ -194,6 +194,8 @@ void welch_clear(Welch* s) {
     std::memset(s->vacc, 0, 2 * size_t{welch_bins(s)} * s->cfg.channels * sizeof(double));
     s->segments = 0;
     s->rejected = 0;
+    s->skip_before = 0;
+    s->skipped = 0;
     s->fill = 0;
     s->have_index = false;
     s->xpow_a = s->xpow_b = 0.0;
@@ -340,6 +342,14 @@ uint32_t welch_feed(Welch* s, const sample_t* frames, uint64_t n_frames, uint64_
     s->next_index = first_index + n_frames;
     const uint32_t n = s->cfg.nfft, ch = s->cfg.channels;
     uint32_t done = 0;
+    // With skip_ahead, the frame at which this feed's last segment completes: only that one can stay in acc after the
+    // feed, so the segments completing before it are not transformed (framework_plan.md, Section 104). The first
+    // completes when fill reaches n, the others every hop frames after it.
+    uint64_t f_last = UINT64_MAX;
+    if (s->skip_ahead && s->cfg.average == AVG_NONE && !s->cfg.reject_overload && s->fill + n_frames >= n) {
+        const uint64_t f0 = n - s->fill - 1;
+        f_last = f0 + (n_frames - 1 - f0) / s->cfg.hop * s->cfg.hop;
+    }
     for (uint64_t f = 0; f < n_frames; ++f) {
         if (s->fill == 0) s->seg_first_index = first_index + f;
         const sample_t* fr = frames + f * ch;
@@ -352,6 +362,9 @@ uint32_t welch_feed(Welch* s, const sample_t* frames, uint64_t n_frames, uint64_
                     for (size_t i = 0; i < size_t{n} * ch && !clipped; ++i) clipped = !(std::fabs(s->segment[i]) < 0.999f);
                 if (clipped) {
                     ++s->rejected;
+                } else if (s->cfg.average == AVG_NONE &&
+                           (s->seg_first_index + n < s->skip_before || (f_last != UINT64_MAX && f != f_last))) {
+                    ++s->skipped;  // a later segment is published first: this one's transform would go unseen
                 } else {
                     process_segment(s);
                     ++done;
