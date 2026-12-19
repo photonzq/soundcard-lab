@@ -19462,8 +19462,9 @@ readout in FS rms with the floor's values in ×10⁻⁹ FS rms; and 120 spectrog
 the colour bar from 0 to 0.5 FS rms. Rendered by `scripts_archive/spec_linear/render_linear_axis.py` in a headless Edge
 against the stand-in pages, without an engine or a gateway.*
 
-**What is not done.** The measurements' own Save CSV (the trace `measurements`) keeps its values in dB and per cent as
-before: it writes each of the readout's fields under its own key and unit, and nothing in it follows a page's axis.
+**The measurements' file stays in dB.** The measurements' own Save CSV (the trace `measurements`) keeps its values in
+dB and per cent as before, on either axis: it writes each of the readout's fields under its own key and unit, and
+nothing in it follows a page's axis. Asked whether it should follow the linear axis, the user chose to leave it in dB.
 
 **The checks.** The engine's `core_checks` (four new checks) and `spectrum_extras_checks` pass; every gateway check
 program passes (35), `files_check` with 16 new checks of the linear file and of `spectrum_csv_value`, and

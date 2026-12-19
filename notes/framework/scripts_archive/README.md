@@ -1763,6 +1763,7 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `spec_linear/edit_interfaces_linear.py` | interfaces.md: the cross form, the frame's flag, Save CSV's query, cross_form 5, command 37, the main page's Level axes (Section 22.6), the 3D window, spectrum_view. Argument: the repository root. | Historical |
 | `spec_linear/fig_linear_built.py` | Figure 258, cut from render_linear_axis.py's linear_plots.png. Arguments: the render's folder, the repository root. | Figure 258 |
 | `spec_linear/plan_96_built.py` | Plan Section 96.12, the linear Level axis as built, inserted before Section 97. Argument: the repository root. | Historical |
+| `spec_linear/plan_96_measurements_csv.py` | Plan Section 96.12: the user's decision that the measurements' own Save CSV stays in dB on the linear axis. Argument: the repository root. | Historical |
 
 ## The calibration files on the Files page (`cal_files/`, plan Section 97, interfaces.md Section 8.2)
 
