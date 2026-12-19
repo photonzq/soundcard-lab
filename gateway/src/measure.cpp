@@ -548,14 +548,26 @@ double meas_peak_frequency(const double* y, uint64_t n, double fs) {
     if (plan == nullptr) return kNaN;
     fft_reald_forward(plan, x.data(), X.data(), work.data());
     const int64_t B = static_cast<int64_t>(nfft / 2 + 1);
-    std::vector<double> spec(B);
-    for (int64_t k = 0; k < B; ++k) spec[k] = std::hypot(X[2 * k], X[2 * k + 1]);
     const int64_t k_min = static_cast<int64_t>(std::ceil(2.0 * static_cast<double>(nfft) / static_cast<double>(n)));
     if (k_min + 2 >= B) return kNaN;
-    const int64_t k = k_min + argmax(spec.data() + k_min, B - 1 - k_min);
-    if (spec[k] <= 0) return kNaN;
-    const double a = std::log(std::max(spec[k - 1], 1e-300)), b = std::log(std::max(spec[k], 1e-300)),
-                 c = std::log(std::max(spec[k + 1], 1e-300));
+    // The largest bin by its squared magnitude, the first of equals as argmax takes it; only the parabola's three bins
+    // take a hypot, so no array of magnitudes is kept (performance_review.md, "Suggested optimizations", C10). The bin
+    // is the one the magnitudes give unless two agree to within a few parts in 10^16.
+    const auto sq = [&](int64_t i) { return X[2 * i] * X[2 * i] + X[2 * i + 1] * X[2 * i + 1]; };
+    const auto mag = [&](int64_t i) { return std::hypot(X[2 * i], X[2 * i + 1]); };
+    int64_t k = k_min;
+    double best = sq(k_min);
+    for (int64_t i = k_min + 1; i < B - 1; ++i) {
+        const double s = sq(i);
+        if (s > best) {
+            best = s;
+            k = i;
+        }
+    }
+    const double mk = mag(k);
+    if (mk <= 0) return kNaN;
+    const double a = std::log(std::max(mag(k - 1), 1e-300)), b = std::log(std::max(mk, 1e-300)),
+                 c = std::log(std::max(mag(k + 1), 1e-300));
     const double den = a - 2 * b + c;
     const double off = den != 0 ? 0.5 * (a - c) / den : 0.0;
     return (static_cast<double>(k) + off) * fs / static_cast<double>(nfft);
