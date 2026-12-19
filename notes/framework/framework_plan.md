@@ -18751,11 +18751,12 @@ The Meters page has the Note reading of Section 93.9 and the samples, s and RPM 
 (`frontend/web/meters.js`, `meters.html`), and the gateway's log computes the same values
 (`gateway/src/meters_log.cpp`). The readout carries the input's sample rate, `rate`, which the periodicity needs
 (`gateway/src/main_page.cpp`). interfaces.md, Section 19.6, documents the readings, the mapping from MIDI numbers to
-notes, the settings, the trace keys and the CSV units; Section 18's readout lists `rate`.
+notes, the settings, the trace keys and the CSV units; Section 18's readout lists `rate`. Figure 260 shows Note
+panels, the two frequency readings in the new units and the trend with a Note trace.
 
-![Figure 238](figures/meters_note.png)
+![Figure 260](figures/meters_note.png)
 
-*Figure 238. Note panels and the frequency readings in the new units, with stand-in readouts: a Note of the Peak
+*Figure 260. Note panels and the frequency readings in the new units, with stand-in readouts: a Note of the Peak
 frequency at 463 Hz, A♯4, beside it the note's own 466.16 Hz, −11.8 cents and −3.16 Hz; a Note of the crossings at
 82.41 Hz, E2; a Note of channel 2, whose fundamental at −70 dBFS is below the gate of −60 dBFS; the Peak frequency of
 463 Hz in RPM for a four-stroke engine of 4 cylinders (13 890) and in samples at 48 kHz (103.67); the crossings'

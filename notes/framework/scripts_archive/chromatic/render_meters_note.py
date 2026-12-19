@@ -6,7 +6,7 @@ own socket (meters.js, ws) is handed readouts as the gateway would send them.
 
 Pictures: the panels (a Note of the Peak frequency at 463 Hz, a Note of the crossings at E2, a Note gated off, the Peak
 frequency in RPM, in samples and in s), a Note panel with its settings open, the trend with a Note trace through A4
-to B4, and meters_note.png, the panels above the trend, the plan's Figure 238. It also prints where the panels stand
+to B4, and meters_note.png, the panels above the trend, the plan's Figure 260. It also prints where the panels stand
 with a panel's settings open, with and without a Note panel (the grid's rows shrink below a panel's height).
 
     python render_meters_note.py <repository root> <output folder> [--width 1400 --height 900]
