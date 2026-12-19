@@ -6,8 +6,9 @@
 //   GET  /api/v1/state[?field=PATH]          the state message, or one field of it
 //   GET  /api/v1/traces/{name}[?after=N&wait=S]   the newest message the remote page keeps under a name
 //
-// Every answer carries Access-Control-Allow-Origin: *, and a preflight OPTIONS request is approved, so that a page of
-// another site (a plug-in) can use the routes: no guard, by the user's choice (Section 50.9). Everything runs in
+// Every answer carries Access-Control-Allow-Origin: *, and a preflight OPTIONS request is approved (by CivetWeb's own
+// answer, remote.cpp), so that a page of another site (a plug-in) can use the routes: no guard, by the user's choice
+// (Section 50.9). Everything runs in
 // CivetWeb's threads; a route takes the gateway's lock as a page's message does, and never holds it while it waits.
 #pragma once
 

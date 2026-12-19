@@ -64,8 +64,11 @@ const char* method(mg_connection* c) {
     return ri != nullptr && ri->request_method != nullptr ? ri->request_method : "";
 }
 
-// A page of another site sends a preflight before a POST with Content-Type application/json (Fetch Standard, §4.8);
-// it is approved with an ok status for the routes' methods and that header (§3.3.3), and kept by the browser 10 min.
+// A page of another site sends a preflight before a POST with Content-Type application/json (Fetch Standard, §4.8).
+// CivetWeb answers a preflight, an OPTIONS request with Origin and Access-Control-Request-Method, before any route
+// runs, with its defaults access_control_allow_origin, _methods and _headers "*": 200, any origin, the method and the
+// headers asked for, kept 60 s (civetweb.c, "Check for CORS preflight requests"), which is what a page needs (§3.3.3).
+// An OPTIONS request without those headers reaches the route, and is answered the same way here.
 bool preflight(mg_connection* c) {
     if (std::strcmp(method(c), "OPTIONS") != 0) return false;
     http_send(c, 204, "text/plain", "",
