@@ -1480,6 +1480,24 @@ static void check_gateway() {
         yyjson_doc* rd = yyjson_read(text.data(), text.size(), 0);
         check_json("readout", rd ? yyjson_doc_get_root(rd) : nullptr, J(ro, "readout"), 1e-9, 1e-9, false);
         if (rd) yyjson_doc_free(rd);
+        // The readout keeps its spectral measurements while neither the spectrum nor their settings change
+        // (framework_plan.md, Section 104): a second readout gives the same text without measuring again, a new band
+        // measures again, and the band set back measures again and gives the first text.
+        {
+            const uint64_t runs = main_spectral_measurement_runs();
+            auto measured = [&]() { return static_cast<int64_t>(main_spectral_measurement_runs() - runs); };
+            const std::string again = main_readout();
+            check_int("readout again: the same text", again == text ? 1 : 0, 1);
+            check_int("readout again: not measured again", measured(), 0);
+            jset_num(G->store.doc, meas, "f_hi", D(mc, "f_hi") - 1000.0);
+            const std::string narrower = main_readout();
+            check_int("a narrower band: measured again", measured(), 1);
+            check_int("a narrower band: another text", narrower != text ? 1 : 0, 1);
+            jset_num(G->store.doc, meas, "f_hi", D(mc, "f_hi"));
+            const std::string back = main_readout();
+            check_int("the band set back: measured again", measured(), 2);
+            check_int("the band set back: the first text", back == text ? 1 : 0, 1);
+        }
         G->stream = nullptr;
         G->results = nullptr;
         main_results_closed();
