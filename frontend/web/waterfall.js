@@ -11,10 +11,12 @@
 // Drawing (plan Section 80.3, design B): the slices are kept as a picture of the plot area's device pixels with a
 // transparent background. A new slice copies the picture one step toward the front into a second canvas and is drawn
 // at the back with the compositing operation destination-over, so that it shows only where no nearer slice has painted
-// (the stroke first, then the fill, which so lies behind its own line). Every slice is drawn again, back to front with
-// source-over (design A), after a change of the settings, the plot's size or the main page's units or axis; once N new
-// slices have come, since the slices that left the front cover parts of the stack until they have scrolled out; and
-// once when no new slice has come for 1 s.
+// (the stroke first, then the fill, which so lies behind its own line). A slice that leaves the front goes on sinking
+// down and to the left with each new slice until it has left the picture (spill): the window keeps those slices too,
+// so that a repaint shows them where the shift has them and the pile at the bottom left moves all the way out instead
+// of vanishing at each repaint (framework_plan.md, Section 80.8). Every slice is drawn again, back to front with
+// source-over (design A), after a change of the settings, the plot's size or the main page's units or axis, and once
+// when no new slice has come for 1 s.
 //
 // Messages, both ways at this origin only:
 //   to the opener    {type: "scm-wf-hello", seq, slices, every} once a second, and soon after the slices are wanted
@@ -46,7 +48,6 @@ let historyWant = 0;    // the slices that request asks for, 0 when none is open
 let historyWhy = "";    // "every": take the answer whatever it holds; "more": only if it fills more slices
 let helloQueued = false;
 let repaintDue = true;  // every slice to be drawn again at the next draw
-let sinceRepaint = 0;   // slices added by the shift since every slice was last drawn
 let stoppedDrawn = true;  // every slice drawn again since the slices stopped coming
 let pic = null, spare = null;  // {cv, cx}: the picture and the canvas it is copied into, in device pixels
 let picKey = "";        // what the picture was drawn with: the geometry, the columns, the scale and the look
@@ -104,6 +105,21 @@ function geometry(P) {
     return {W, H, n, i0: z.i0, hs, dy, dx, Mw: W - (n - 1) * dx, yFront, y0: yFront - (n - 1) * dy, dpr: P.dpr,
             angle: Math.atan2(dx, dy) * 180 / Math.PI};
 }
+
+// The places past the front of the stack whose slice still shows (Section 80.8): a slice at place k (0 at the back) has
+// its baseline at y0 + k dy, its full height hs above it and its left end at (n - 1 - k) dx, so the j-th place past the
+// front, k = n - 1 + j, still shows while j dy < hs + the line's width (its top above the picture's last row) and
+// j dx < Mw (its right end right of the picture's left edge).
+function spill(g) {
+    const line = Math.max(1, Math.round(g.dpr));
+    const down = Math.ceil((g.hs + line) / g.dy), left = g.dx > 0 ? Math.ceil(g.Mw / g.dx) : Infinity;
+    return Math.max(0, Math.min(down, left));
+}
+// The slices kept: those the Z range draws from i0, and those past the front that still show; at least N.
+const keepCount = () => {
+    const g = geometry(plot);
+    return Math.max(N(), g.i0 + g.n + spill(g));
+};
 
 // The frequency axis over the front slice's Mw columns (plot.js, freqAxisOf): logarithmic or linear as the window's
 // Frequency axis says, over X's range (xRange: the main page's lowest and highest frequency while X is Auto; from 20 Hz
@@ -271,36 +287,35 @@ function canvasOf(w, h, old) {
 const pictureKey = (g, C, sc, L) => [g.W, g.H, g.n, g.i0, g.hs, g.dy, g.dx, C.key, sc.top, sc.bottom, sc.floor, sc.off,
                                      sc.lin, sc.rel, L.draw, L.colour, L.cmap, L.line, L.marker, L.bg.join(",")].join("|");
 
-// Every slice drawn again, back to front with source-over (plan Section 80.3, design A): slice i0 + k at place k.
+// Every slice drawn again, back to front with source-over (plan Section 80.3, design A): slice i0 + k at place k, the
+// stack's n and the places past its front that still show (spill), where the shift has them.
 function repaint(g, C, sc, L, key) {
     pic = canvasOf(g.W, g.H, pic);
     spare = canvasOf(g.W, g.H, spare);
     const cx = pic.cx;
     cx.globalCompositeOperation = "source-over";
     cx.clearRect(0, 0, g.W, g.H);
-    const h = new Float32Array(g.Mw), n = Math.min(slices.length - g.i0, g.n);
+    const h = new Float32Array(g.Mw), n = Math.min(slices.length - g.i0, g.n + spill(g));
     for (let k = 0; k < n; k++) {
         const s = slices[g.i0 + k];
         drawSlice(cx, g, k, heights(s, C, sc, h), styles(cx, L, g.y0 + k * g.dy, g.hs, s.brk), false);
     }
     picKey = key;
-    sinceRepaint = 0;
     repaintDue = false;
 }
 
-// A new slice (design B): every slice one slice older, so the picture moves one step toward the front, and the slice
-// that now comes to the back, slice i0 (the new one itself while Z starts at the newest), is drawn there behind what
-// is there. Where the picture cannot take it so (none yet, or drawn with other settings), or once n slices have been
-// added so since every slice was drawn, every slice is drawn again at the next draw.
+// A new slice (design B): every slice one slice older, so the picture moves one step toward the front, the slices past
+// the front sinking on until they leave it, and the slice that now comes to the back, slice i0 (the new one itself
+// while Z starts at the newest), is drawn there behind what is there. Where the picture cannot take it so (none yet,
+// or drawn with other settings), every slice is drawn again at the next draw.
 function addSlice(slice) {
-    const N0 = N();
     slices.unshift(slice);
-    if (slices.length > N0) slices.length = N0;
+    const keep = keepCount();
+    if (slices.length > keep) slices.length = keep;
     lastSliceAt = performance.now();
     stoppedDrawn = false;
     if (repaintDue || !pic || !src || !context) { repaintDue = true; return; }
     const g = geometry(plot);
-    if (++sinceRepaint >= g.n) { repaintDue = true; return; }
     const C = columns(g), sc = scale(), L = look();
     if (pictureKey(g, C, sc, L) !== picKey) { repaintDue = true; return; }
     const s = spare.cx;
@@ -611,8 +626,8 @@ for (const id of ["wf-slices", "wf-every", "wf-angle", "wf-height", "wf-draw", "
     $(id).addEventListener("change", () => {
         if (id === "wf-every") wantHistory("every");
         else if (id === "wf-slices") {
-            if (slices.length > N()) slices.length = N();
-            else wantHistory("more");
+            if (slices.length > keepCount()) slices.length = keepCount();
+            if (slices.length < N()) wantHistory("more");
         }
         if (id === "wf-top" || id === "wf-bottom") { dropTyped($(id)); relabel(); }
         $("wf-cmap-row").hidden = $("wf-colour").value !== "map";

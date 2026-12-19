@@ -218,21 +218,22 @@ check("  the context left at source-over (1 = yes)", yes(after.cx.globalComposit
 check("six slices, the new one first (slices, dBFS)", run("slices.length") * 1000 + sliceLevel(0), 6 * 1000 - 50, 0);
 check("only one slice drawn for it: no repaint (fills on the new picture)", ops.filter(o => o.name === "fill").length, 1, 0);
 
-// ---- every slice again after N slices added so ----------------------------------------------------------------------
-console.log("every slice again once N slices have been added");
+// ---- the slices past the front: they sink out, in the shift as in a repaint (Section 80.8) ---------------------------
+console.log("the slices past the front of the stack");
 setSel("wf-slices", 20);
 check("20 slices: a hello asks for 20 more from the main page (slices asked)", hellos().at(-1).m.slices, 20, 0);
 deliver(rowsMsg(Array.from({length: 19}, (_, i) => -45 + i)));
-let shifts = 0;
-for (const c of canvases) if (c.ctx) shifts += c.ctx.ops.filter(o => o.name === "drawImage" && o.args[1] < 0).length;
-const sinceRep = run("sinceRepaint");
-check("after the change every slice was drawn again, then 19 new slices each shifted (since the repaint)",
-      sinceRep, 19, 0);
 deliver(rowsMsg([-20]));
-check("the 20th: every slice drawn again instead (since the repaint)", run("sinceRepaint"), 0, 0);
-check("  the 20 slices of the stack, back to front with source-over (fills)",
-      run("pic").cx.ops.filter(o => o.name === "fill" && o.op === "source-over").length >= 20 ? 20 : -1, 20, 0);
-check("  the stack holds N = 20 slices (slices)", run("slices.length"), 20, 0);
+const g20 = run("geometry(plot)"), spill20 = run("spill(geometry(plot))");
+const lineW = Math.max(1, Math.round(g20.dpr));
+check("the places past the front that still show: ceil((hs + line) / dy), or fewer at the left edge (places)",
+      spill20, Math.min(Math.ceil((g20.hs + lineW) / g20.dy), g20.dx > 0 ? Math.ceil(g20.Mw / g20.dx) : Infinity), 0);
+const ops20 = run("pic").cx.ops, fromClear = ops20.slice(ops20.map(o => o.name).lastIndexOf("clearRect"));
+check("the 20th new slice is shifted in like the others, no repaint every N slices (fills since the clear)",
+      fromClear.filter(o => o.name === "fill").length, 1, 0);
+const kept20 = Math.min(26, 20 + spill20);  // 6 slices before, 20 new
+check("the slices kept: the stack's 20 and those past its front that still show (slices)", run("slices.length"), kept20,
+      0);
 
 // ---- every slice again once the slices stop ---------------------------------------------------------------------------
 console.log("the slices stop");
@@ -240,12 +241,12 @@ const fillsBefore = run("pic").cx.ops.filter(o => o.name === "fill").length;
 clock.t += 1500;
 intervals.forEach(fn => fn());
 flush();
-check("1.5 s without a slice: every slice drawn again once (fills added)",
-      run("pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, 20, 0);
+check("1.5 s without a slice: every slice drawn again once, those past the front too (fills added)",
+      run("pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, kept20, 0);
 intervals.forEach(fn => fn());
 flush();
 check("  and not again at the next second (fills added)",
-      run("pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, 20, 0);
+      run("pic").cx.ops.filter(o => o.name === "fill").length - fillsBefore, kept20, 0);
 check("  the hello goes on each second (1 = yes)", yes(hellos().length >= 4), 1, 0);
 clock.t += 3000;
 deliver(Object.assign({type: "scm-wf-context"}, CONTEXT));
@@ -339,7 +340,7 @@ check("linear: from 0 Hz to half the rate, the window's own choice (1 = yes)",
 check("  the middle column's first bin at its frequency on the linear axis (bin)",
       Cx.lo[mid], Math.ceil(Cx.ax.at(mid / gLin.Mw) / DX), 0);
 check("  every slice drawn again for it (fills added)", run("pic").cx.ops.filter(o => o.name === "fill").length - fillsLog,
-      run("Math.min(slices.length, N())"), 0);
+      run("Math.min(slices.length, N() + spill(geometry(plot)))"), 0);
 check("  the frequencies labelled in kHz (1 = yes)", yes(tx.includes("kHz") && tx.includes("10")), 1, 0);
 setSel("wf-faxis", "log");
 const hAt = level => run(`heights({data: new Float32Array(${BINS}).fill(${level})}, columns(geometry(plot)), scale(), ` +

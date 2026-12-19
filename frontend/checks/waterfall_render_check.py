@@ -80,14 +80,14 @@ SYNTH = """(() => {
 PIXELS = "(() => { window.__px = pic.cx.getImageData(0, 0, pic.cv.width, pic.cv.height).data; return __px.length / 4; })()"
 # What the window's drawing costs in this browser, the canvas drawn on the processor (--disable-gpu), as the cost of a
 # stroked vertex was measured (performance_review.md, "Painting only the plot area"): a slice added by the shift
-# (design B, 200 times, the repaint after N slices held off), a frame drawn without a repaint (the floor, the picture
+# (design B, 200 times, each by the shift), a frame drawn without a repaint (the floor, the picture
 # copied into the plot, the labels; 50 times) and a full repaint of the stack (design A; 10 times), each followed by
 # getImageData of one pixel, which makes the browser draw what was recorded. Milliseconds each, with the geometry.
 COST = """(() => {
   const g = geometry(plot), row = slices[0].data, flushed = () => pic.cx.getImageData(0, 0, 1, 1);
   repaintDue = true; requestDraw.now('wf'); flushed();
   let t = performance.now();
-  for (let k = 0; k < 200; k++) { sinceRepaint = 0; addSlice({data: row, brk: false}); flushed(); }
+  for (let k = 0; k < 200; k++) { addSlice({data: row, brk: false}); flushed(); }
   const added = (performance.now() - t) / 200;
   requestDraw.now('wf'); flushed();
   t = performance.now();
@@ -130,8 +130,8 @@ async def window_alone(cdp, base, out):
     await cdp.js("repaintDue = true; requestDraw.now('wf'); true")
     await cdp.js("__rows(1)")
     await settle(cdp)
-    state = await cdp.js("({n: slices.length, since: sinceRepaint})")
-    check("one row: one slice added by the shift, no repaint", state == {"n": 41, "since": 1}, str(state))
+    state = await cdp.js("({n: slices.length, repaint: repaintDue})")
+    check("one row: one slice added by the shift, no repaint", state == {"n": 41, "repaint": False}, str(state))
     await cdp.js(PIXELS + ", window.__before = window.__px, true")
     await cdp.js("repaintDue = true; requestDraw.now('wf'); true")
     cmp = await cdp.js(COMPARE)
