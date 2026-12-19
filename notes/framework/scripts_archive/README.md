@@ -1893,3 +1893,15 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `cal_read_window/insert_section95_11.py` | Plan Section 95.11 after Section 95.10, Section 95.10's sentence on the sums, and these rows. Argument: the repository root. | Historical |
 | `cal_read_window/commit_stderr.py` | The commit of the code, the checks, interfaces.md, the plan's Sections 95.10 and 95.11, their figures and these scripts through a temporary index. | Historical |
 | `cal_read_window/notes_stderr_linux.py` | Plan Section 95.11: the build and the checks on the Linux test computer; this row. Argument: the repository root. | Historical |
+
+## Modulation in the generator: AM, FM and PM (`modulation/`, plan Section 100)
+
+| Script | What it did | Status |
+|---|---|---|
+| `modulation/modulation_design_numbers.py` | Plan Section 100's numbers: the sidebands, peak and rms of AM (Eq. 390); the highest order of a sinusoidal PM or FM above a floor from the Bessel lines (Eq. 393, Table 229); small indices against the small-angle value and jitter as PM (Eq. 394); the band rule at 48 kHz (Eq. 395, Table 230); the shortest Kaiser-windowed Hilbert FIR for a phase-modulating block (Eq. 397, Table 231); the windowed-sinc interpolator of a variable delay (Eq. 398, Table 232); the folding of an unlimited square modulator; FM through a running sum. Output in `../research_records/modulation/modulation_design_numbers.txt` (about a minute). | Historical |
+| `modulation/fig_modulation_designs.py` | Plan Figures 270 to 274: a flow diagram for each design of Section 100.7 (a box after the filter box, in each source's settings, a block with a Hilbert FIR, a variable delay) and the user's page layout (flow_style.py, its layout check passing). | Historical |
+| `modulation/section100.md` | The text of plan Section 100 as inserted. | Historical |
+| `modulation/reflow_section100.py` | Reflows section100.md's paragraphs and list items to 120 characters, never breaking an inline math or code span; the words are unchanged. | Historical |
+| `modulation/notes_modulation_design.py` | Inserts plan Section 100 after Section 99, reference [A20] after [A19], the [M5] entry naming Table 228's Daqarta topics, Section 100 beside the generator's AM and FM in Section 20's list and Table 29, and these rows; checks the numbers are free and the tables' cell counts. | Historical |
+| `modulation/fix_section100_cites.py` | Section 100's Table 234 cited before its caption and Eq. (399) where it is used, in section100.md (reflowed again) and in the plan, whose Section 100 it replaces with that text. | Historical |
+| `modulation/commit_section100.py` | The commit of the section, its figures, its output and these scripts through a temporary index, the plan and this README as the committed versions with these changes alone. | Historical |
