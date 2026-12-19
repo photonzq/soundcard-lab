@@ -20583,3 +20583,21 @@ the one suggested.
 - *Rows come at most 100 a second.* Where records complete faster, consecutive records are averaged (power) into one
   row, as the main page's spectrogram averages its segments beyond 100 rows a second (interfaces.md, Section 8). At
   48 kHz this happens only at $m = 1$ with 128 lines, 187.5 records a second.
+
+### 99.11 The user's answers to the build's questions
+
+The user answered the six questions of Section 99.10, the first suggestion each time but for the frequency axis.
+
+1. **A Zoom button in the main page's spectrum heading and one beside each demodulator on the Lock-in page.** Both open
+   the same window, which has a connection of its own to the gateway; the main page sends its spectrum cursor on a
+   channel that every window of its origin hears, so that the cursor serves whichever page opened the window.
+2. **All eight demodulators listed; a centre set in the window switches an off one on**, with the settings the
+   gateway keeps for it and the window's reference, and the Lock-in page shows it on.
+3. **The spectrum's list of windows, HFT144D by default**, as on the main page.
+4. **Every completed record until Clear, or a count after which the average is complete and stops**, as the
+   spectrum's linear average, with Clear, Stop and Continue.
+5. **The offset from the centre by default, with a switch to absolute frequencies**, as a phase-noise plot reads:
+   the lines are labelled by their distance from the centre, $k\,\Delta f$, and the centre itself in the window's
+   heading.
+6. **The zoom runs on in the engine until it is switched off in the window**, which has On and Off; a window opened
+   again shows the average so far, and the tapped demodulator stays in use meanwhile.
