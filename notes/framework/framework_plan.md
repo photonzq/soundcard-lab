@@ -15349,10 +15349,21 @@ now says so (`globalThis.scmStatusFromHeader`, set by `waterfall.js` and `xy.js`
 its own connection's states, and "the gateway is not reachable; retrying" when that connection closes
 (`interfaces.md`, Section 8.3).
 
-The user asked for no tests on the Windows machine for now, so nothing was run: the checks were changed to the new
-behaviour by reading (`header_check.js`: a window without a connection; `waterfall_page_check.js`: the places past the
-front, by Eq. 369, the 20th new slice shifted in, the slices kept and the repaints' counts;
-`waterfall_render_check.py`: without the old counter), and they and a look at the window remain to be run.
+The user asked for no tests on the Windows machine for now and then for a minimal set on the Linux machine, which
+got Node.js for it: the three checks changed ran there on 34e43f57, the page files exported from the repository into a
+scratch folder. `header_check.js` passed, the window without a connection included. `waterfall_page_check.js` first
+did not load (a name of the new checks, `g20`, was declared again further down), and then three older counts of a
+repaint failed that assumed it draws only the stack's $n$ slices: 25 gradients for 20, 50 for 40, and 15 fills for the
+Z range's 7. A repaint now draws the stack and the slices past its front that the window holds; a slice after a break,
+which is drawn in the marker colour without a gradient, had been too old to be drawn and now lay past the front. The
+counts now come from the page's own geometry, and the check passes: 24 places past the front at its size, the 20th new
+slice shifted in, 26 slices kept and 26 drawn again when the slices stop. `waterfall_render_check.py` ran in a headless
+Chrome: with 71 slices held, the stack's 60 and 11 past its front (145 kept at most in its 908 by 770 picture, Eq. 369
+giving 85), the picture the shift made and a full repaint of the same slices differ by more than 8 of 255 in 1 pixel of
+383 191 painted, the largest difference 10 of 255, so a repaint no longer moves the pile. A full repaint of 145 slices
+took 30.5 ms there against 1.24 ms for a slice added by the shift; it is no longer made every $N$ slices, only after a
+change of the settings and 1 s after the slices stop. The window's picture was looked at: the stack full, its front
+sinking to the bottom left, the fills of the slices past the front reaching down to their baselines below the picture.
 
 ## 81. The scope's persistence count gives the traces its picture holds
 
