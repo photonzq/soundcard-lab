@@ -5041,7 +5041,8 @@ The whole number kept for a note is its MIDI number. At A4 = 440 Hz the mapping 
 The unit Note keeps $m$, the unit Cents keeps $c$, and the panel shows the same with either: the note in large type,
 its sharp as the music sign and its octave as a subscript (the CSS class `meter-note`), and on its right three lines,
 $f_N$ with 2 decimals, $c$ with the panel's Digits and, smaller, $f - f_N$ in Hz with 2 decimals, each number in a box
-of fixed width and the units in a column after them. Its settings hold Source, A4 (Hz) and Gate (dBFS). The trend
+of fixed width and the units in a column after them; the two offsets read `Δ=` before their box and `+` when they show
+more than zero. Its settings hold Source, A4 (Hz) and Gate (dBFS). The trend
 labels a Note axis's whole-number ticks with the note names. The panel's title reads "Ch 1 · Note", or
 "Ch 1 · Note (crossings)"; its tooltip and the trace's title in a CSV add the source, the reference and the gate
 ("Channel 1: note of the peak frequency, A4 = 440 Hz, gate -60 dBFS").

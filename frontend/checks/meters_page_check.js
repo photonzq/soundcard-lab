@@ -1742,7 +1742,11 @@ console.log("the Note reading and the samples, s and RPM units");
     // the nearest semitone, N = floor(n + 1/2)
     N.deliver(ro(440 * 2 ** (0.4999 / 12), -20, 82.40689));
     check("49.99 cents above A4 names A4, +50.0 with Digits 1 (1 = yes)",
-          noteText(np) === "A|4" && sides(np).split("|")[1] === "50.0" ? 1 : 0, 1, 0);
+          noteText(np) === "A|4" && sides(np).split("|")[1] === "+50.0" ? 1 : 0, 1, 0);
+    // 440 x 2^(0.4999/12) - 440 = +12.89 Hz above the note: its "+" too, and "Δ=" before both offsets
+    check("  the offset in hertz above the note has its + (1 = yes)", sides(np).split("|")[2] === "+12.89" ? 1 : 0, 1, 0);
+    check("  both offsets read Δ= before their box (1 = yes)",
+          np.querySelectorAll(".note-d").map(e => e.textContent.slice(0, 2)).join(",") === "Δ=,Δ=" ? 1 : 0, 1, 0);
     N.deliver(ro(440 * 2 ** (0.5001 / 12), -20, 82.40689));
     check("50.01 cents above A4 names A♯4, -50.0 (1 = yes)",
           noteText(np) === "A♯|4" && sides(np).split("|")[1] === "-50.0" ? 1 : 0, 1, 0);

@@ -46,7 +46,8 @@ main.meters-main { flex-direction: column; overflow: hidden; }
 .meter-settings { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; margin-top: 4px; }
 /* A Note panel (framework_plan.md, Section 93.9): the note at up to 32 px, its sharp the music sign and its octave a
    subscript, in room for the widest (C♯10), and on its right three lines, the note's frequency, the offset in cents
-   and, smaller, the offset in hertz, in the 40 px of a value's line, so that the panel keeps the others' height. */
+   and, smaller, the offset in hertz, in the 40 px of a value's line, so that the panel keeps the others' height. Each
+   offset reads "Δ=" before its box and "+" when above the note (meters.js, boxParts). */
 .meter-value.meter-note { display: flex; align-items: center; gap: 10px; height: 40px; line-height: normal;
     font-size: 12px; }
 .meter-note .num { flex: none; min-width: 2.6em; font-size: min(32px, 14cqi); line-height: 40px; }
@@ -54,6 +55,7 @@ main.meters-main { flex-direction: column; overflow: hidden; }
 .meter-note .note-side { display: grid; grid-template-columns: auto auto; column-gap: 0.4em; align-items: baseline;
     line-height: 13px; }
 .meter-note .note-side .fw { justify-self: end; }  /* the numbers right-aligned in their column, the units after */
+.meter-note .note-d { justify-self: end; }  /* an offset's "Δ=" and its box, ending where the frequency's box ends */
 .meter-note .note-hz { font-size: 11px; line-height: 12px; }
 .trend { flex: none; }
 .trend-body { display: flex; flex-direction: column; gap: 8px; height: 36vh; min-height: 220px; margin-top: 8px; }
