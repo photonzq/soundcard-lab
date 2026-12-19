@@ -315,7 +315,8 @@ struct ResultBuffer {  // 256 bytes, then the values
     uint32_t cross_a;           // spectrum: the pair's channels, G_ab = conj(X_a) X_b
     uint32_t cross_b;
     uint32_t hop;               // spectrum: frames between segment starts
-    double equivalent_segments; // spectrum: the equivalent count of averaged segments (2N - 1 for a settled exponential)
+    double equivalent_segments; // spectrum: what the average is worth in independent segments, overlap counted
+                                // (2N - 1 for a settled exponential without overlap; framework_plan.md, Section 101.2)
     uint8_t pad[256 - 152];     // from byte 152: the kind's own info (FraResultInfo, SpectrumResultInfo, ...)
 };
 static_assert(sizeof(ResultBuffer) == kResultBufferHeaderBytes, "result buffer size");

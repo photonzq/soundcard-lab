@@ -425,6 +425,8 @@ deliver(JSON.stringify({type: "readout", peaks: [], triggered: false, missed_fra
     equivalent_segments: 64 / 13, complete: false, hold: false, data_seconds: 0.1, run_state: "running"}));
 check("cross-spectrum: the readout uses the published equivalent count (1 = yes)",
       elements["cross-info"].textContent.includes("about 3.5 dB below") ? 1 : 0, 1, 0);
+check(`cross-spectrum: the line names what the average is worth ("${elements["cross-info"].title}"; 1 = yes)`,
+      elements["cross-info"].title.endsWith("the average is worth 4.9 independent FFT frames.") ? 1 : 0, 1, 0);
 run("state").spectrum.average = "linear";
 
 // Spectrogram rows: row 1 at the bottom of the colour scale and below, row 2 at the top, row 3 a ramp.
@@ -2156,7 +2158,8 @@ deliver(JSON.stringify({type: "readout", peaks: [], triggered: false, missed_fra
                         complete: false, hold: false, data_seconds: 1.08, run_state: "running"}));
 check(`MAIN-14: the cross-spectrum's line: its figures only ("${elements["cross-info"].textContent}"; 1 = yes)`,
       elements["cross-info"].textContent === "Noise the two channels do not share: about 10.0 dB below one channel's own " +
-      "floor after 100 FFT frames." && /<p id="cross-info" class="small value msg-line-2"/.test(html) ? 1 : 0, 1, 0);
+      "floor; worth 100.0 independent frames." && /<p id="cross-info" class="small value msg-line-2"/
+          .test(html) ? 1 : 0, 1, 0);
 run("state").spectrum.cross = "off";
 // MAIN-14: the accent colour behind the Engine panel's information icon; the input's line without the mode
 check("MAIN-14: the accent colour's source behind the Engine panel's icon, not in the panel (1 = yes)",
