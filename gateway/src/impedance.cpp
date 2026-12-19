@@ -2337,6 +2337,10 @@ void impedance_views_added(int page, unsigned added) {
     send_ts(page);
 }
 
+// A sweep (a step or the device) that the page started measures until its run's status ends it (impedance_on_fra_status)
+// or the engine's results go (framework_plan.md, Section 50.9).
+bool impedance_run_going(int page) { return g_pending && page > 0 && g_pending_page == page; }
+
 // ---- hooks and the checks' access --------------------------------------------------------------------------------------
 
 void impedance_set_hooks(const ImpedanceHooks& hooks) { g_hooks = hooks; }

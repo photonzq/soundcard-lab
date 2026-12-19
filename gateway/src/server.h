@@ -8,7 +8,10 @@
 // pointer, so that a page that closes leaves nothing dangling in the gateway's state.
 #pragma once
 
+#include <cstdint>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct mg_connection;
@@ -44,13 +47,41 @@ void send_page(int page, const std::string& data, bool binary);
 void send_view_latest(int view, const std::string& data);
 void send_page_latest(int page, int view, const std::string& data);
 
-int page_count();
-bool view_wanted(int view);  // some open page shows the view
+int page_count();  // the pages with a connection; the remote page is not counted
+bool view_wanted(int view);  // some open page shows the view, the remote page included
 std::vector<int> pages_with(int view);
-std::vector<int> page_ids();
+std::vector<int> page_ids();  // the remote page included, once it is made
 unsigned page_views(int page);  // 0 for a page that is not open
 void set_page_views(int page, unsigned views);
 bool page_open(int page);
+
+// ---- the remote page (framework_plan.md, Section 50.9; interfaces.md, Section 39) ------------------------------------
+// One page without a connection, through which programs control the instrument over the REST routes (remote.cpp). It
+// is made at the first call of remote_page and kept until the gateway ends; it has views as a page has, none at first,
+// and no writer or queue. Every message the gateway would queue for it is kept instead as the newest under its name: a
+// binary message under the name of its kind (Section 8's header: "scope", "spectrum", "spectrogram", "lockin_stream",
+// "out_scope", "out_spectrum", "persist", "histogram", "xy_persist"), a text message under its "type"; the state
+// message is not kept. Each name counts the messages it has received: the message's sequence number, from 1. Text
+// messages sent to the remote page alone are also numbered in a list of their own, so that a request can collect those
+// sent while it was handled.
+int remote_page();     // its number; made at the first call
+int remote_page_id();  // its number, 0 while it is not made
+struct RemoteMessage {
+    std::shared_ptr<const std::string> data;
+    bool binary = false;
+    uint64_t seq = 0;
+    int64_t first_index = -1, end_index = -1;  // the engine's input span of a scope trace or a spectrum; -1: none
+};
+// The newest message under name whose sequence number is above `after`, waiting up to wait_s seconds for one (the
+// caller holds no lock); false when none came.
+bool remote_latest(const std::string& name, uint64_t after, double wait_s, RemoteMessage* out);
+// Every name with its newest sequence number.
+std::vector<std::pair<std::string, uint64_t>> remote_sequences();
+// The number of the last text message sent to the remote page alone, and the texts of those after a number.
+uint64_t remote_direct_mark();
+std::vector<std::shared_ptr<const std::string>> remote_direct_since(uint64_t mark);
+// The name a message is kept under: the kind's name for a binary message, the "type" of a text message; "" for none.
+std::string remote_name_of(const std::string& data, bool binary);
 
 // A route of a service: a CivetWeb request handler for URIs that match the pattern (CivetWeb's syntax: "/files$" for
 // the path alone, "/api/" for a prefix). Register before server_start.

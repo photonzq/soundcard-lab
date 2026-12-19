@@ -53,3 +53,5 @@ yyjson_doc* preset_parse(const std::string& text);
 void preset_init();
 bool preset_handle(const char* kind, const Msg* m);
 void preset_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+// Whether a preset's load that the page asked for still runs (framework_plan.md, Section 50.9).
+bool preset_run_going(int page);

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <deque>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <thread>
 
@@ -444,6 +445,7 @@ struct Page {
     std::thread writer;
     std::string partial;               // a text message arriving in several frames
     std::vector<unsigned char> chunk;  // the writer's buffer: a frame's header and the first part of its payload
+    bool remote = false;               // the remote page: no connection, no writer; its messages are kept (below)
 };
 
 static mg_context* g_ctx = nullptr;
@@ -451,6 +453,131 @@ static std::string g_web_dir;
 static std::mutex g_pages_mu;  // guards g_pages and every page's views
 static std::vector<Page*> g_pages;
 static int g_next_page = 1;
+static int g_remote_id = 0;  // the remote page's number, 0 until it is made (guarded by g_pages_mu)
+
+// ---- the remote page's messages (framework_plan.md, Section 50.9) ------------------------------------------------------
+// The newest message under each name, and the numbered text messages sent to the remote page alone. g_remote_mu is
+// taken inside g_pages_mu (deliver) and on its own by the routes that read or wait, never the other way round.
+struct RemoteEntry {
+    SendData data;
+    bool binary = false;
+    uint64_t seq = 0;
+    int64_t first_index = -1, end_index = -1;
+};
+static std::mutex g_remote_mu;
+static std::condition_variable g_remote_cv;
+static std::map<std::string, RemoteEntry> g_remote_latest;
+static std::deque<std::pair<uint64_t, SendData>> g_remote_direct;
+static uint64_t g_remote_direct_seq = 0;
+static bool g_remote_stopping = false;  // the server stops: no route waits any longer
+constexpr size_t kRemoteDirectKept = 256;  // text messages to the remote page alone kept for the requests' answers
+
+// The binary kinds by their number in the header (interfaces.md, Section 8), as the remote page names them.
+static const char* const kKindNames[] = {"",         "scope",        "spectrum", "spectrogram", "lockin_stream",
+                                         "out_scope", "out_spectrum", "persist",  "histogram",   "xy_persist"};
+
+std::string remote_name_of(const std::string& data, bool binary) {
+    if (binary) {
+        if (data.size() < 4) return "";
+        uint32_t kind = 0;
+        std::memcpy(&kind, data.data(), 4);  // little-endian, as every computer the gateway runs on
+        const size_t n = sizeof(kKindNames) / sizeof(kKindNames[0]);
+        return kind > 0 && kind < n ? kKindNames[kind] : "kind" + std::to_string(kind);
+    }
+    // the gateway's messages begin with their type, as yyjson writes them: {"type":"NAME",...
+    static const char kStart[] = "{\"type\":\"";
+    const size_t start = sizeof(kStart) - 1;
+    if (data.compare(0, start, kStart) == 0) {
+        const size_t q = data.find('"', start);
+        if (q != std::string::npos) return data.substr(start, q - start);
+    }
+    yyjson_doc* doc = yyjson_read(data.data(), data.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    if (doc == nullptr) return "";
+    yyjson_val* t = yyjson_obj_get(yyjson_doc_get_root(doc), "type");
+    std::string name = yyjson_is_str(t) ? yyjson_get_str(t) : "";
+    yyjson_doc_free(doc);
+    return name;
+}
+
+// A message for the remote page: kept as the newest under its name, and, a text message to this page alone, also in
+// the numbered list. Called by deliver with g_pages_mu held.
+static void remote_keep(const SendData& data, bool binary, bool to_page_alone, int64_t first_index, int64_t end_index) {
+    const std::string name = remote_name_of(*data, binary);
+    if (name.empty()) return;
+    std::lock_guard<std::mutex> lock(g_remote_mu);
+    RemoteEntry& e = g_remote_latest[name];
+    e.data = data;
+    e.binary = binary;
+    ++e.seq;
+    e.first_index = first_index;
+    e.end_index = end_index;
+    if (to_page_alone && !binary) {
+        g_remote_direct.emplace_back(++g_remote_direct_seq, data);
+        while (g_remote_direct.size() > kRemoteDirectKept) g_remote_direct.pop_front();
+    }
+    g_remote_cv.notify_all();
+}
+
+int remote_page() {
+    std::lock_guard<std::mutex> lock(g_pages_mu);
+    if (g_remote_id > 0) return g_remote_id;
+    Page* p = new Page();
+    p->conn = nullptr;
+    p->remote = true;
+    p->views = 0;  // none at first: the gateway does no work for a program that asks for nothing
+    p->closing = false;
+    sq_init(&p->q, mono_seconds(), kPageBudget);  // never used; set_page_rate may touch it
+    p->id = g_next_page++;
+    g_pages.push_back(p);
+    g_remote_id = p->id;
+    return p->id;
+}
+
+int remote_page_id() {
+    std::lock_guard<std::mutex> lock(g_pages_mu);
+    return g_remote_id;
+}
+
+bool remote_latest(const std::string& name, uint64_t after, double wait_s, RemoteMessage* out) {
+    // a wait of more than about three years is taken as that (the steady clock's nanoseconds hold 292 years)
+    const double wait = std::isfinite(wait_s) && wait_s > 0.0 ? std::min(wait_s, 1e8) : 0.0;
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(wait));
+    std::unique_lock<std::mutex> lock(g_remote_mu);
+    for (;;) {
+        const auto it = g_remote_latest.find(name);
+        if (it != g_remote_latest.end() && it->second.seq > after) {
+            out->data = it->second.data;
+            out->binary = it->second.binary;
+            out->seq = it->second.seq;
+            out->first_index = it->second.first_index;
+            out->end_index = it->second.end_index;
+            return true;
+        }
+        if (g_remote_stopping || std::chrono::steady_clock::now() >= deadline) return false;
+        g_remote_cv.wait_until(lock, deadline);
+    }
+}
+
+std::vector<std::pair<std::string, uint64_t>> remote_sequences() {
+    std::lock_guard<std::mutex> lock(g_remote_mu);
+    std::vector<std::pair<std::string, uint64_t>> out;
+    for (const auto& kv : g_remote_latest) out.emplace_back(kv.first, kv.second.seq);
+    return out;
+}
+
+uint64_t remote_direct_mark() {
+    std::lock_guard<std::mutex> lock(g_remote_mu);
+    return g_remote_direct_seq;
+}
+
+std::vector<SendData> remote_direct_since(uint64_t mark) {
+    std::lock_guard<std::mutex> lock(g_remote_mu);
+    std::vector<SendData> out;
+    for (const auto& m : g_remote_direct)
+        if (m.first > mark) out.push_back(m.second);
+    return out;
+}
 
 struct Route {
     std::string pattern;
@@ -557,14 +684,21 @@ static void put(Page* p, double now, const SendMsg& m) {
 }
 
 // A message to every page (page 0, view -1), the pages that show a view (view >= 0) or one page (page > 0). The bytes
-// are shared by the pages: data when given, or else one copy of *text made for the first page that takes it.
-static void deliver(int page, int view, SendData data, const std::string* text, bool binary, int cls, int key) {
+// are shared by the pages: data when given, or else one copy of *text made for the first page that takes it. The
+// remote page keeps the message instead (remote_keep), with the input span of a scope trace or a spectrum, and takes no
+// state message, which a program asks for when it wants it (framework_plan.md, Section 50.9).
+static void deliver(int page, int view, SendData data, const std::string* text, bool binary, int cls, int key,
+                    int64_t first_index = -1, int64_t end_index = -1) {
     const double now = mono_seconds();
     std::lock_guard<std::mutex> lock(g_pages_mu);
     for (Page* p : g_pages) {
         if (page > 0 ? p->id != page : (view >= 0 && !(p->views >> view & 1u))) continue;
+        if (p->remote && cls == SEND_NEWEST && key == KEY_STATE) continue;
         if (!data) data = std::make_shared<const std::string>(*text);
-        put(p, now, SendMsg{data, binary, cls, key, 0.0});
+        if (p->remote)
+            remote_keep(data, binary, page > 0, first_index, end_index);
+        else
+            put(p, now, SendMsg{data, binary, cls, key, 0.0});
     }
 }
 
@@ -588,10 +722,12 @@ void send_page_latest(int page, int view, const std::string& data) {
     if (page > 0) deliver(page, -1, nullptr, &data, true, SEND_NEWEST, view);
 }
 
-void send_view_frame(int view, const SendData& data) { deliver(0, view, data, nullptr, true, SEND_NEWEST, view); }
+void send_view_frame(int view, const SendData& data, int64_t first_index, int64_t end_index) {
+    deliver(0, view, data, nullptr, true, SEND_NEWEST, view, first_index, end_index);
+}
 
-void send_page_frame(int page, int view, const SendData& data) {
-    if (page > 0) deliver(page, -1, data, nullptr, true, SEND_NEWEST, view);
+void send_page_frame(int page, int view, const SendData& data, int64_t first_index, int64_t end_index) {
+    if (page > 0) deliver(page, -1, data, nullptr, true, SEND_NEWEST, view, first_index, end_index);
 }
 
 void send_all_newest(int key, std::string data) {
@@ -618,7 +754,9 @@ void set_page_rate(int page, double frames_per_s) {
 
 int page_count() {
     std::lock_guard<std::mutex> lock(g_pages_mu);
-    return static_cast<int>(g_pages.size());
+    int n = 0;
+    for (Page* p : g_pages) n += p->remote ? 0 : 1;
+    return n;
 }
 
 bool view_wanted(int view) {
@@ -767,7 +905,8 @@ void http_send(mg_connection* conn, int status, const char* content_type, const 
                const char* extra_headers) {
     const char* reason = status == 200 ? "OK" : status == 204 ? "No Content" : status == 404 ? "Not Found" :
                          status == 400 ? "Bad Request" : status == 405 ? "Method Not Allowed" :
-                         status == 409 ? "Conflict" : status == 415 ? "Unsupported Media Type" :
+                         status == 409 ? "Conflict" : status == 413 ? "Content Too Large" :
+                         status == 415 ? "Unsupported Media Type" :
                          status == 500 ? "Internal Server Error" : status == 501 ? "Not Implemented" :
                          status == 503 ? "Service Unavailable" : "Error";
     mg_printf(conn, "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %llu\r\nConnection: close\r\n%s\r\n", status,
@@ -945,6 +1084,10 @@ bool server_start(const char* host, int port, const char* dir, char* err, size_t
         return false;
     }
     g_web_dir = dir;
+    {
+        std::lock_guard<std::mutex> lock(g_remote_mu);
+        g_remote_stopping = false;  // a server started again (the checks) lets the routes wait again
+    }
     mg_init_library(0);
     char unsent[24];
     std::snprintf(unsent, sizeof(unsent), "%d", g_tcp_unsent);
@@ -999,6 +1142,11 @@ bool server_start(const char* host, int port, const char* dir, char* err, size_t
 }
 
 void server_stop() {
+    {  // a route that waits for the remote page's messages answers now, so that CivetWeb's threads can end
+        std::lock_guard<std::mutex> lock(g_remote_mu);
+        g_remote_stopping = true;
+        g_remote_cv.notify_all();
+    }
     if (g_ctx != nullptr) mg_stop(g_ctx);
     g_ctx = nullptr;
     mg_exit_library();

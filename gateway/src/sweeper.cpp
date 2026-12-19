@@ -78,6 +78,7 @@ struct SavedStimulus {
 bool g_running = false;
 std::string g_cancel_reason;
 int64_t g_run = 0;
+int g_run_page = 0;  // the page whose request started the running sweep (framework_plan.md, Section 50.9)
 std::string g_slot;  // "" (null), "tone0", or "source0" .. "source5" (two tones)
 std::string g_phase = "idle";
 int64_t g_done = 0;
@@ -1352,6 +1353,7 @@ void do_start(const Msg* m, bool* ok, std::string* message, bool* has_run, int64
     g_done = 0;
     g_total = static_cast<int64_t>(plan.steps.size());
     g_running = true;
+    g_run_page = m->page;
     G->state_dirty = true;
 
     gw_spawn([plan]() { run_sweep(plan); });
@@ -1369,6 +1371,7 @@ void do_start(const Msg* m, bool* ok, std::string* message, bool* has_run, int64
 // ---- public API (sweeper.h) ----------------------------------------------------------------------------------------
 
 bool sweep_running() { return g_running; }
+bool sweep_run_going(int page) { return g_running && page > 0 && g_run_page == page; }
 bool sweep_uses_tone0() { return g_running && g_slot == "tone0"; }
 bool sweep_uses_source(int k) { return g_running && g_slot == ("source" + std::to_string(k)); }
 

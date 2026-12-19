@@ -67,6 +67,9 @@ void fra_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 void fra_results_closed();
 void fra_views_added(int page, unsigned added);
 void fra_stop_output();
+// Whether a run or an alignment that the page started (its `fra` `start` or `align`) has not reached an end state yet
+// (framework_plan.md, Section 50.9): the REST front end's wait. False without the engine's FRA.
+bool fra_run_going(int page);
 bool fra_route_init();  // /fra/impulse/{run}
 
 // ---- the histogram of the samples, on the Meters page (histogram.cpp; interfaces.md, Section 29) ------------------------
@@ -126,12 +129,14 @@ bool sweep_handle(const char* kind, const Msg* m);
 void sweep_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 void sweep_stop(const char* why);
 void sweep_views_added(int page, unsigned added);
+bool sweep_run_going(int page);  // a sweep that the page started still runs (framework_plan.md, Section 50.9)
 
 // ---- the impedance page (impedance.cpp) -----------------------------------------------------------------------------------
 void impedance_init();
 bool impedance_handle(const char* kind, const Msg* m);
 void impedance_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 void impedance_views_added(int page, unsigned added);
+bool impedance_run_going(int page);  // a sweep that the page started still measures (framework_plan.md, Section 50.9)
 
 // ---- the calibration (calibration.cpp) ------------------------------------------------------------------------------------
 void calibration_init();
@@ -149,6 +154,10 @@ bool files_available_changed();
 void files_lockin_history_state(yyjson_mut_doc* d, yyjson_mut_val* lockin);
 void record_init();
 bool record_handle(const char* kind, const Msg* m);
+// Whether a recording that the page started is still starting, or an export that its request started (or the end of a
+// recording it started) still runs (framework_plan.md, Section 50.9). The recording itself is not waited for: it runs
+// until it is stopped or its length ends.
+bool record_run_going(int page);
 void record_tick(double t);
 void record_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 std::string record_folder();  // the data folder, which is the recorder's (Files page, impedance and calibration sets)

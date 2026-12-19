@@ -15,6 +15,7 @@
 #include "gw.h"
 #include "modules.h"
 #include "preset.h"
+#include "remote.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -36,6 +37,7 @@ static std::atomic<std::weak_ptr<EngineLink>> g_stop_engine;
 // The latest frame of each view, one copy that the pages' queues share (interfaces.md, Section 8.11); null while none.
 static SendData g_cached[V_COUNT];
 static double g_cached_at[V_COUNT];  // when each was cached, in seconds of mono_seconds
+static int64_t g_cached_span[V_COUNT][2];  // each one's engine input span (first, end), -1 for none (Section 50.9)
 
 // ---- small helpers ----------------------------------------------------------------------------------------------------
 
@@ -226,10 +228,12 @@ void bin_append_u32(std::string* s, uint32_t v) { s->append(reinterpret_cast<con
 void bin_append_f64(std::string* s, double v) { s->append(reinterpret_cast<const char*>(&v), 8); }
 void bin_append_f32s(std::string* s, const float* v, size_t n) { s->append(reinterpret_cast<const char*>(v), 4 * n); }
 
-void gw_send_frame(int view, const std::string& data) {
+void gw_send_frame(int view, const std::string& data, int64_t first_index, int64_t end_index) {
     g_cached[view] = std::make_shared<const std::string>(data);
     g_cached_at[view] = mono_seconds();
-    if (view_wanted(view)) send_view_frame(view, g_cached[view]);
+    g_cached_span[view][0] = first_index;
+    g_cached_span[view][1] = end_index;
+    if (view_wanted(view)) send_view_frame(view, g_cached[view], first_index, end_index);
 }
 
 const std::string* gw_cached(int view) { return g_cached[view].get(); }
@@ -765,6 +769,7 @@ static std::string state_message() {
     files_state(d, m);
     record_state(d, m);
     preset_state(d, m);
+    remote_state(d, m);  // a program's last change, which the pages' headers show (framework_plan.md, Section 50.9)
     gw_replies_state(d, m);  // last: the tags of the replies the parts wrote above (interfaces.md, Section 8.3)
     std::string text = json_text(d, m);
     yyjson_mut_doc_free(d);
@@ -871,7 +876,8 @@ static void pump() {
                 if (G->engine) fra_tick(t);
                 if (G->engine && G->reader_on) {
                     main_read();
-                    if (G->running && page_count() > 0) main_send_traces();
+                    // for the pages, and for a program through the remote page once it is made (Section 50.9)
+                    if (G->running && (page_count() > 0 || remote_page_id() > 0)) main_send_traces();
                     if (G->results != nullptr) {  // also without a page: the lock-in history keeps filling
                         lockin_tick(t);
                         meters_tick(t);
@@ -940,7 +946,7 @@ static void handle(const char* kind, const Msg* m) {
             if (persist_aged(*g_cached[v], mono_seconds() - g_cached_at[v], &aged))
                 send_page_frame(m->page, v, std::make_shared<const std::string>(std::move(aged)));
             else
-                send_page_frame(m->page, v, g_cached[v]);
+                send_page_frame(m->page, v, g_cached[v], g_cached_span[v][0], g_cached_span[v][1]);
         }
         main_views_added(m->page, added);
         fra_views_added(m->page, added);
@@ -1171,6 +1177,7 @@ void gw_init(double fps) {
     server_route("/shutdown$", r_shutdown);
     gen_route_init();
     fra_route_init();
+    remote_init();  // the REST front end, /api/v1/ (framework_plan.md, Section 50.9)
     gw_wire_parts();
 }
 

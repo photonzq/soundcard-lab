@@ -136,7 +136,9 @@ void gw_page_closed(int page);
 
 // The latest binary message of a view, sent to a page when it starts showing the view (gateway.py, self.cached). The
 // cache and the pages' queues share one copy of the frame.
-void gw_send_frame(int view, const std::string& data);
+// first_index and end_index: the engine's input span of a scope trace or a spectrum, kept with the cached frame (-1:
+// none; framework_plan.md, Section 50.9).
+void gw_send_frame(int view, const std::string& data, int64_t first_index = -1, int64_t end_index = -1);
 const std::string* gw_cached(int view);
 void gw_forget_cached(int view);
 // A persistence picture (kind 7) with bit 17 of its flags, aged by held_s seconds in the cache: a copy in *out with its
@@ -164,8 +166,10 @@ typedef std::shared_ptr<const std::string> SendData;  // a message's bytes, one 
 void send_all_newest(int key, std::string data);                  // a text message, newest-only, to every page
 void send_view_newest(int view, int key, std::string data);       // a text message, newest-only, to a view's pages
 void send_view_series(int view, int series, std::string data, bool binary);
-void send_view_frame(int view, const SendData& data);             // a view's frame (binary), newest-only
-void send_page_frame(int page, int view, const SendData& data);
+// A view's frame (binary), newest-only; a scope trace or a spectrum with the engine's input span it was computed from,
+// which the remote page keeps beside it (framework_plan.md, Section 50.9; -1: none).
+void send_view_frame(int view, const SendData& data, int64_t first_index = -1, int64_t end_index = -1);
+void send_page_frame(int page, int view, const SendData& data, int64_t first_index = -1, int64_t end_index = -1);
 // The page's frame rate (its message {"type": "display", "max_rate": R}): frames a second, 0 for no limit.
 void set_page_rate(int page, double frames_per_s);
 

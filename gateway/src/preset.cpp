@@ -1776,6 +1776,7 @@ private:
 GwReply g_reply;
 std::string g_level = "ok";
 bool g_loading = false;
+int g_loading_page = 0;  // the page whose request the load in progress is (framework_plan.md, Section 50.9)
 
 std::string presets_dir() { return path_join(record_folder(), "presets"); }
 
@@ -1939,6 +1940,7 @@ void start_load(yyjson_doc* doc, const PresetLoad& how) {
         return;
     }
     g_loading = true;
+    g_loading_page = how.page;
     say("Loading " + how.name + "…", "ok");
     std::shared_ptr<yyjson_doc> keep(doc, yyjson_doc_free);
     gw_spawn([keep, how]() {
@@ -2175,3 +2177,5 @@ void preset_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_bool(d, o, "loading", g_loading);
     jset_val(d, m, "presets", o);
 }
+
+bool preset_run_going(int page) { return g_loading && page > 0 && g_loading_page == page; }

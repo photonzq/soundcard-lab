@@ -34,6 +34,11 @@ bool g_polling = false;
 double g_next_poll = 0.0;
 std::string g_phase = "idle";
 std::string g_status_json;  // last fra_status sent (text, cached locally instead of binary gw_send_frame)
+// The run the last status names, and the run (or alignment) a page's `fra` request started last, with that page: what
+// fra_run_going answers from (framework_plan.md, Section 50.9).
+int64_t g_status_run = -1;
+int64_t g_started_run = 0;
+int g_started_page = 0;
 
 uint64_t g_result_number = 0;
 std::string g_result_json;
@@ -194,6 +199,7 @@ void poll_fra_body() {
     const int64_t done = static_cast<int64_t>(reply.results[2]);
     const int64_t total = static_cast<int64_t>(reply.results[3]);
     const char* phase_s = (phase_i >= 0 && phase_i < 7) ? kFraStates[phase_i] : "idle";
+    g_status_run = run;
     if (g_phase != phase_s) {
         g_phase = phase_s;
         G->state_dirty = true;
@@ -525,6 +531,9 @@ void fra_init() {
     g_next_poll = 0.0;
     g_phase = "idle";
     g_status_json.clear();
+    g_status_run = -1;
+    g_started_run = 0;
+    g_started_page = 0;
     g_result_number = 0;
     g_result_json.clear();
     fra_table_clear();
@@ -592,6 +601,8 @@ void fra_results_closed() {
     g_harmonics_json.clear();
     g_room_json.clear();
     g_status_json.clear();
+    g_status_run = -1;
+    g_started_run = 0;  // the run went with the engine's results: nothing to wait for
     g_align_json.clear();  // the alignment was the engine's: the next engine is asked (Section 13.5)
     g_align_dirty = true;
     // No FRA runs without the engine: the phase goes back to idle with the results, so that the pages' headers stop
@@ -640,6 +651,19 @@ void fra_tick(double t) {
 void fra_stop_output() {
     const bool running = g_phase == "aligning" || g_phase == "measuring" || g_phase == "analyzing";
     if (!g_polling && (running || view_wanted(V_FRA) || view_wanted(V_IMPEDANCE)) && fra_slot_available()) spawn_poll_fra();
+}
+
+// The run the page started last is going until a status names it, or a later run, in an end state. Idle for that run
+// counts as an end too, so that a wait never outlives a run the engine no longer knows; a run is never seen as going
+// without the engine's FRA, whose loss ends every run (fra_results_closed).
+bool fra_run_going(int page) {
+    if (page <= 0 || g_started_page != page || g_started_run <= 0) return false;
+    if (!G->engine || !fra_slot_available()) return false;
+    if (g_status_run > g_started_run) return false;
+    if (g_status_run == g_started_run && (g_phase == "complete" || g_phase == "cancelled" || g_phase == "failed" ||
+                                          g_phase == "idle"))
+        return false;
+    return true;
 }
 
 bool fra_handle(const char* kind, const Msg* m) {
@@ -836,6 +860,10 @@ bool fra_handle(const char* kind, const Msg* m) {
 
     const bool ok = cmd_ok(&reply);
     const bool has_run = ok && (action == "start" || action == "align");
+    if (has_run) {  // what a REST request's wait follows (fra_run_going)
+        g_started_run = static_cast<int64_t>(reply.results[0]);
+        g_started_page = m->page;
+    }
     emit_page(m->page, build_fra_reply(action.c_str(), ok, field_text(reply.reply, sizeof(reply.reply)),
                                        has_run ? warning : "", has_run,
                                        has_run ? static_cast<int64_t>(reply.results[0]) : 0,

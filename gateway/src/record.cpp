@@ -78,6 +78,9 @@ Settings g_settings;
 std::map<uint32_t, Job> g_exports;
 std::set<std::string> g_starting;
 std::map<std::string, std::string> g_exporting;  // the sidecars being exported (their paths), with "wav" or "h5"
+// The page whose request started each name in g_starting and each export in g_exporting, for record_run_going
+// (framework_plan.md, Section 50.9); an entry counts only while its name or path is in the set it belongs to.
+std::map<std::string, int> g_starting_page, g_exporting_page;
 Json g_running{nullptr, yyjson_doc_free}, g_finished{nullptr, yyjson_doc_free};
 // The replies, each tagged with the page whose request it answers (reply.h; interfaces.md, Section 8.3).
 GwReply g_message;
@@ -599,6 +602,7 @@ void export_sidecar(const std::string& folder, const std::string& file, const st
     if (g_exporting.contains(p)) return;
     if (g_exporting.empty()) export_clear();  // a new set of exports
     g_exporting.emplace(p, fmt == "h5" ? "h5" : "wav");
+    g_exporting_page[p] = gw_origin();
     const std::string label = export_label(file), kind = export_kind(fmt);
     export_say("Exporting " + label + " to " + kind + ".");
     gw_spawn([p, file, fmt, label, kind] {
@@ -638,6 +642,7 @@ void start_recording(std::string name, const std::string& mode = "") {
         say("A recording named " + name + " is already starting.", true);
         return;
     }
+    g_starting_page[name] = gw_origin();
     const Settings cfg = g_settings;
     const Estimate est = estimate(cfg);
     Job job{name, cfg.dir, cfg.format, gw_origin(), mode, ""};
@@ -708,6 +713,19 @@ void start_recording(std::string name, const std::string& mode = "") {
 void record_init() {
     g_settings.dir = recorder_default_dir();
     record_web_init();
+}
+
+bool record_run_going(int page) {
+    if (page <= 0) return false;
+    for (const auto& name : g_starting) {
+        const auto it = g_starting_page.find(name);
+        if (it != g_starting_page.end() && it->second == page) return true;
+    }
+    for (const auto& e : g_exporting) {
+        const auto it = g_exporting_page.find(e.first);
+        if (it != g_exporting_page.end() && it->second == page) return true;
+    }
+    return false;
 }
 
 bool record_handle(const char* kind, const Msg* m) {

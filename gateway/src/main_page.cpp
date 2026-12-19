@@ -623,7 +623,7 @@ static void send_engine_traces() {
         }
         std::string data = bin_header(KIND_SCOPE, h.channels, h.points, (h.flags & RESF_MINMAX) ? FLAG_MINMAX : 0, h.x0, h.dx);
         bin_append_f32s(&data, g_scope_res.f32(), static_cast<size_t>(h.channels) * h.points);
-        gw_send_frame(V_SCOPE, data);
+        gw_send_frame(V_SCOPE, data, static_cast<int64_t>(h.first_index), static_cast<int64_t>(h.end_index));
     }
     send_persist();
     send_xy_persist();
@@ -640,7 +640,7 @@ static void send_engine_traces() {
         }
         std::string data = bin_header(KIND_SPECTRUM, h.channels, h.points, (h.flags & RESF_CROSS) ? FLAG_CROSS : 0, h.x0, h.dx);
         bin_append_f32s(&data, g_spec_res.f32(), static_cast<size_t>(h.channels) * h.points);
-        gw_send_frame(V_SPECTRUM, data);
+        gw_send_frame(V_SPECTRUM, data, static_cast<int64_t>(h.first_index), static_cast<int64_t>(h.end_index));
     }
 }
 
