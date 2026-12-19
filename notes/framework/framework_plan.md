@@ -19387,8 +19387,30 @@ page's work.
 **What follows (F2).** The levels the page shows outside the plots, the peaks list, the largest-tones line and the
 measurements' levels, show as amplitudes in the axis's unit. Save CSV is written by the gateway, which then takes the
 Level axis from the state's `spectrum_view` and writes amplitudes in place of levels, the unit in the column's
-heading. The ratios the measurements give in dB (THD, SINAD, SNR, the J-test's dBc and the like) are ratios of two
-levels, not levels; whether they change too (to per cent or to plain ratios) is not settled.
+heading. The ratios the measurements give in dB are ratios of two
+levels, not levels, and the user chose how each kind shows while the axis is linear. A ratio $R$ in dB stands for the
+amplitude ratio $10^{R/20}$, as the table's per-cent rows already take it (THD % is $100\sqrt{P_\mathrm{h}/P_1}$,
+`meas_thd` in `gateway/src/measure.cpp`).
+
+- **Rows with a per-cent twin stay as they are.** THD, THD+N, IMD, DIM and Multitone TD+N already show a row in
+  per cent beside the row in dB, and both rows stay on either axis.
+- **The ratios of a part to the whole that have only a dB row show in per cent.** These are the harmonics (dBc),
+  the J-test's lines (dBc) and the crosstalk (dB), all below 0 dB:
+
+$$r = 100 \cdot 10^{R/20}\ \%. \tag{366}$$
+
+A harmonic at −100 dBc reads $100 \times 10^{-100/20} = 100 \times 10^{-5} = 0.001$ %, and a crosstalk of −90 dB
+reads $100 \times 10^{-4.5} = 0.00316$ %.
+
+- **The ratios of the signal to the noise show as plain ratios in scientific notation.** These are SINAD, SNR,
+  SNR A-weighted and the two dynamic ranges, all above 0 dB, for which a per cent would read in millions:
+
+$$q = 10^{R/20}. \tag{367}$$
+
+An SNR of 100 dB reads $10^{100/20} = 1.00 \times 10^{5}$, a SINAD of 90 dB $10^{4.5} = 3.16 \times 10^{4}$, and a
+dynamic range of 120 dB $1.00 \times 10^{6}$, without a unit.
+
+The rows that are not ratios of levels, the frequencies, ENOB in bits and the J-test's jitter in ps, do not change.
 
 **Where (Figure 245).** The frames from the engine and the gateway stay in dB, except the cross row of form 3; the
 page converts as it draws, and `spectrum_view` gets a field `level_axis` (and the spectrogram's own), which presets
