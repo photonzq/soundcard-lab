@@ -29,7 +29,8 @@ SETS = {
     "notes": ([
         "notes/framework/framework_plan.md", "notes/framework/figures/framework_fftm_tool.png",
         A + "fig_fft_measure_stall.py",
-    ] + [D + n for n in ["section98.md", "update_section98.py", "readme_fft_wisdom.py", "commit_fft_wisdom.py"]],
+    ] + [D + n for n in ["section98.md", "section98_tail.md", "update_section98.py", "readme_fft_wisdom.py",
+                         "commit_fft_wisdom.py"]],
         b"Plan Section 98.6 to 98.8: fft_wisdom chosen and built, the thread and the fallback set aside, the checks\n"),
 }
 README = A + "README.md"

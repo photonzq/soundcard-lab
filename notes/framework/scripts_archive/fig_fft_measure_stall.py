@@ -14,6 +14,9 @@ Section 98): one flow diagram for the design as it is and for each way out that 
       still waits).
   framework_fftm_beat: a heartbeat from a thread of its own (bad: the gateway sees a beat while the loop answers
       nothing and loses input).
+  framework_fftm_tool: the design built (98.8): fft_wisdom, run by the launcher and the start scripts before the
+      engine, measures the lengths the wisdom file lacks; the engine and the gateway plan from the file and estimate a
+      length it lacks (good, chosen).
 Diagrams with flow_style.py (the layout check must pass); no numbers in the diagrams. The PNGs go into figures/, the
 PDFs are removed (only the PNG a note embeds is kept).
 Run:  python fig_fft_measure_stall.py [figure name ...]   (all of them without a name)
@@ -152,9 +155,31 @@ def beat():
     return d
 
 
+def tool():
+    flow_style.ROLES["run"] = ("Launcher or start script", COLORS["grey_accent"], _tint(COLORS["grey_accent"], 0.86), "-")
+    d = Diagram(cols=5, rows=2, verdict="Chosen: only fft_wisdom measures, before the engine starts; nothing measures "
+                "while the programs run", verdict_kind="good", **GRID)
+    d.block("run", 0, 0, "Launcher or", ["start script", "runs fft_wisdom", "first"], role="run")
+    d.block("tool", 1, 0, "fft_wisdom", ["measures each", "length the file", "lacks, says so"], role="other")
+    d.block("wis", 2, 0, "Wisdom file", ["every length", "the pages offer"], role="fftw")
+    d.block("eng", 3, 0, "Engine", ["plans from the", "file at once"], role="loop")
+    d.block("gwy", 3, 1, "Gateway", ["plans from the", "same file"], role="gw")
+    d.block("miss", 4, 0, "A length missing", ["estimated at once,", "said on the", "console"], role="fftw",
+            rowspan=2)
+    d.link("run", "tool", sa="r", sb="l")
+    d.link("tool", "wis", sa="r", sb="l")
+    d.link("wis", "eng", sa="r", sb="l")
+    d.link("wis", "gwy", sa="b", sb="l")
+    # the centres of the two rows on the block two rows high, as fractions of its height from its bottom: straight arrows
+    h2 = 2 * GRID["cell_h"] + GRID["gap_y"]
+    d.link("eng", "miss", sa="r", sb="l", kind="control", fb=(1.5 * GRID["cell_h"] + GRID["gap_y"]) / h2)
+    d.link("gwy", "miss", sa="r", sb="l", kind="control", fb=0.5 * GRID["cell_h"] / h2)
+    return d
+
+
 FIGURES = {"framework_fftm_now": now, "framework_fftm_estimate": estimate, "framework_fftm_timelimit": timelimit,
            "framework_fftm_thread": thread, "framework_fftm_process": process, "framework_fftm_ahead": ahead,
-           "framework_fftm_beat": beat}
+           "framework_fftm_beat": beat, "framework_fftm_tool": tool}
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(FIGURES)

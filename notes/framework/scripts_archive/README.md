@@ -1697,11 +1697,20 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 
 | Script | What it did | Status |
 |---|---|---|
-| `fig_fft_measure_stall.py` | Figures 251 to 257 of the plan: a flow diagram for the measured plan made in the control loop as built and for each way out (estimated plans above a set length, FFTW's time limit, a measuring thread, a measuring helper process, every length measured ahead, a heartbeat thread), with flow_style.py; the PNGs only. Arguments: optionally the figures' names. | Figures |
+| `fig_fft_measure_stall.py` | Figures 251 to 257 and 259 of the plan (259: the design built, `fft_wisdom` before the engine): a flow diagram for the measured plan made in the control loop as built and for each way out (estimated plans above a set length, FFTW's time limit, a measuring thread, a measuring helper process, every length measured ahead, a heartbeat thread), with flow_style.py; the PNGs only. Arguments: optionally the figures' names. | Figures |
 | `fft_measure_stall/section98.md` | The text of plan Section 98, as inserted. | Plan |
 | `fft_measure_stall/notes_section98.py` | Appends `section98.md` to the plan after Section 97. Run from the repository root. | Historical |
 | `fft_measure_stall/update_section98.py` | Replaces the working plan's Section 98 by `section98.md` as it stands (the user's choices in 98.6, what the thread leaves waiting in 98.7). Run from the repository root. | Historical |
 | `fft_measure_stall/commit_section98.py` | Commits the section, its figures and these scripts, the plan as HEAD's plus the section (`--readme-only`: only the rows in the working tree). Run from the repository root. | Historical |
+| `fft_measure_stall/edit_fft_wisdom_tool.py` | `fft.cpp` and `fft.h`: nothing measured while a program runs (a reused plan from the wisdom, the file read again once, else estimated with a console line), `fft_measure_lengths` with its console lines; the engine's and the gateway's start lines and help, the gateway reading the engine's file; `fft_wisdom` built with FFTW only and installed in `bin/`. Run from the repository root. | Historical |
+| `fft_measure_stall/edit_runners_fft_wisdom.py` | The launcher (Windows and Linux), `start.ps1` and `start.sh` run `fft_wisdom` before the engine when it lies beside it and no engine runs, with the engine's `--fftw-wisdom FILE`, not with `off`; a stop during it starts nothing. Run from the repository root. | Historical |
+| `fft_measure_stall/edit_packaging_fft_wisdom.py` | The package checks find `bin/fft_wisdom` and run it before their cases, a second run measuring nothing; `build.ps1` and `build.sh` start it with `--help` with the programs when FFTW is linked. Run from the repository root. | Historical |
+| `fft_measure_stall/edit_fft_checks_wisdom.py` | `fft_checks.cpp`: the wisdom checks for the rule that only `fft_measure_lengths` measures. Run from the repository root. | Historical |
+| `fft_measure_stall/docs_fft_wisdom.py` | The package READMEs (the first start measures for about a minute; `bin/` holds `fft_wisdom`), `BUILDING.md`'s package, `engine/README.md` and `gateway/README.md` on the wisdom file. Run from the repository root. | Historical |
+| `fft_measure_stall/build_launcher_check.ps1` | Compiles the launcher and `fft_wisdom` in the Windows package's build tree (preset `package-windows`), installing and running nothing. Argument: the repository root. | Kept |
+| `fft_measure_stall/section98_tail.md` | The text of plan Sections 98.6 to 98.8, as inserted in place of 98.6 and 98.7. | Plan |
+| `fft_measure_stall/readme_fft_wisdom.py` | These rows. Run from the repository root. | Historical |
+| `fft_measure_stall/commit_fft_wisdom.py` | Commits `fft_wisdom` in two steps, `code` and `notes`, each blob from an ordinary read of the file and keeping its mode, the index as HEAD's plus these rows, through a temporary index. Argument: code or notes. Run from the repository root. | Historical |
 
 ## The built-in devices' formats (`device_formats/`, plan Section 16, after Table 19)
 
