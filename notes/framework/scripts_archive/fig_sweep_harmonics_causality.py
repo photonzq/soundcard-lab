@@ -1,11 +1,11 @@
-"""Figure 287 of framework_plan.md, Section 102: the page's default synchronised sweep and its harmonics in the
+"""Figure 292 of framework_plan.md, Section 103: the page's default synchronised sweep and its harmonics in the
 time-frequency plane, to show why each harmonic's response lands L ln k ahead of the linear response without the
 device answering before its input.
 
 The sweep's frequency is f(t) = f1 exp(t/L) (Eq. 164); the device's k-th harmonic, made at the time t, has the
-frequency k f(t), and the sweep itself plays that frequency only at t + L ln k (Eq. 409). The dots mark what the
+frequency k f(t), and the sweep itself plays that frequency only at t + L ln k (Eq. 414). The dots mark what the
 device sends out at the moment the sweep plays 1 kHz; each arrow runs from a harmonic's dot to the time the sweep
-plays the same frequency, the delay L ln k by which the deconvolution files that harmonic ahead (Eq. 410).
+plays the same frequency, the delay L ln k by which the deconvolution files that harmonic ahead (Eq. 416).
 
 Constants:
   F1, F2, T_PLAYED  the FRA page's default sweep, 2 s from 100 Hz to 10 kHz (framework_plan.md, Section 46, the
@@ -13,7 +13,7 @@ Constants:
   L                 the rate constant, round(f1 T / ln(f2/f1)) / f1 = 43/100 s (Eq. 164; gateway/src/sweep_harmonics.cpp,
                     sweep_rate_constant).
   F_MARK            1 kHz, the moment chosen for the dots: any frequency of the band would do, the arrows' lengths
-                    being the same at every one (Eq. 409).
+                    being the same at every one (Eq. 416).
   K                 the 2nd to the 5th harmonic, those the gateway reads (Eq. 167's K for this band).
 The plot follows the plotting note (Arial, the palette, 1.5 pt curves, a 600 dpi PNG and a PDF).
 
@@ -68,7 +68,7 @@ def main():
     ax.plot([t_mark], [F_MARK / 1e3], "o", markersize=4, color=COLORS["primary"], zorder=4)
     leads = []
     for k, color in zip(range(2, K + 1), HARMONIC_COLORS):
-        lead = L * np.log(k)                        # Eq. (409): the sweep reaches k f only L ln k later
+        lead = L * np.log(k)                        # Eq. (414): the sweep reaches k f only L ln k later
         leads.append(lead)
         nu = k * F_MARK / 1e3
         ax.plot([t_mark], [nu], "o", markersize=4, color=color, zorder=4)

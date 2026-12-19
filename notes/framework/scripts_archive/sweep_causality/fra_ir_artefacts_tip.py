@@ -1,8 +1,8 @@
 """The FRA page's Impulse response tip gains a paragraph of its own, before the one on how H1 to H5 are found and used:
 for the linear response H2 to H5 are artefacts, the device's distortion; the Impulse gate must stay clear of them, with
-the default gate's distance for the default sweep and a short wide sweep's (framework_plan.md, Section 102.3); and
+the default gate's distance for the default sweep and a short wide sweep's (framework_plan.md, Section 103.3); and
 their place ahead of H1 breaks no causality, since the k-th harmonic of the sweep repeats the sweep's own waveform
-L ln k later (Eq. 414) and the deconvolution's time is a lag between two records (Section 102.3). Edits the tip's
+L ln k later (Eq. 418) and the deconvolution's time is a lag between two records (Section 103.3). Edits the tip's
 LaTeX source in frontend_edits/info_tips_texts_fra.py, which info_tips_apply.py then writes into fra.html (run it with
 --only fra-ir-help). The old text must occur exactly once.
 
