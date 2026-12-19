@@ -244,11 +244,11 @@ the plot, so with the rows moving on it shows the row that many seconds old; Hol
 TIPS["index.html", "m-wave-help"] = r"""From the samples $x_i$, $i=1,\ldots,M$, of each channel's trace shown, full scale being 1, $M$ being the Time span
 times the input's sample rate $f_s$ (the input after the input filter when one is set; while the scope shows the
 triggered average, the average's samples):
-$$\mathrm{DC}=\bar{x}=\frac{1}{M}\sum_i x_i,\qquad \mathrm{RMS}=\sqrt{\frac{1}{M}\sum_i x_i^2},\qquad \mathrm{AC\ RMS}=\sqrt{\mathrm{RMS}^2-\bar{x}^2},$$
-$$\mathrm{RMS\ level}=20\log_{10}\left(\sqrt{2}\,\mathrm{RMS}\right)\ \mathrm{dBFS},$$
-$$\mathrm{crest\ factor}=\frac{\max\left(|x_\mathrm{max}|,|x_\mathrm{min}|\right)}{\mathrm{RMS}},$$
+$$\bar{x}=\frac{1}{M}\sum_i x_i,\qquad x_\mathrm{rms}=\sqrt{\frac{1}{M}\sum_i x_i^2},\qquad \mathrm{AC\ RMS}=\sqrt{x_\mathrm{rms}^2-\bar{x}^2},$$
+$$\mathrm{RMS\ level}=20\log_{10}\left(\sqrt{2}\,x_\mathrm{rms}\right)\ \mathrm{dBFS},$$
+$$\mathrm{crest\ factor}=\frac{\max\left(|x_\mathrm{max}|,|x_\mathrm{min}|\right)}{x_\mathrm{rms}},$$
 with $x_\mathrm{max}$ and $x_\mathrm{min}$ the Maximum and the Minimum and $x_\mathrm{max}-x_\mathrm{min}$ the Peak to
-peak. The RMS includes the DC. The RMS level follows AES17: a full-scale sine reads 0 dBFS, a full-scale square
+peak, $\bar{x}$ being the mean and $x_\mathrm{rms}$ the rms with the mean in it. The RMS level follows AES17: a full-scale sine reads 0 dBFS, a full-scale square
 +3.01 dBFS. The values are in FS, or with physical Units in V or Pa ($Kx$ for a channel of $K$ volts per full scale),
 the RMS level then in dBV, dBu or dB SPL. The Frequency first takes a line $f_0$: the same channel's Fundamental from
 the table below when the trace holds at least two periods of it, otherwise the trace's own largest line from a

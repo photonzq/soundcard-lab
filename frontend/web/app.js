@@ -2866,7 +2866,8 @@ function showMeasurements(m, stale) {
         if ($(id).style.setProperty) $(id).style.setProperty("--mt-unit", `${slot}ch`);
     }
     showIn($("m-wave"), w.length && cs.length ? head +
-        vrow("DC", w, "mean", 5) + vrow("RMS", w, "rms", 5) + lrow("RMS level", w, "rms_dbfs", 2) +
+        // no DC and no RMS row: the user found them not useful; the AC RMS and the RMS level remain
+        lrow("RMS level", w, "rms_dbfs", 2) +
         vrow("AC RMS", w, "ac_rms", 5) + vrow("Maximum", w, "max", 4) + vrow("Minimum", w, "min", 4) +
         vrow("Peak to peak", w, "pp", 4) + row("Crest factor", w, num("", 3, key("crest"))) +
         row("Frequency", w, num("Hz", 2, key("freq_hz"))) +

@@ -1705,3 +1705,10 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `ui_units_readouts/render_readout_wrap.py` | The main page's scope with a synthetic frame of eight channels and the pointer on the plot, in a headless Edge with a fresh profile against `zoom_render_check`'s stand-in pages: the readout wrapped on two lines, the strip grown, and back when the pointer leaves. Arguments: the repository root, the output folder. | Looked at, not kept |
 | `ui_units_readouts/readout_grows_panel.py` | The user's choice "Grow the panel": a readout's lines beyond one grow the plot's panel (its min-height) as much as the strip, so the plot area keeps its height and the other plots give up the room, the column scrolling at their least height; the pointer gone, the min-height goes (`growPanel`). app.js, page_logic_check.js, interfaces.md 9.2. Argument: the repository root. | Historical |
 | `ui_units_readouts/fix_panel_content_box.py` | The panel's first height taken without its padding and border (min-height sizes the content box): it grew by 27 px for one line, the plot area by 14 px, in the render. Argument: the repository root. | Historical |
+
+## The main page's Measurements table without the DC and RMS rows (`main_no_dc_rms/`)
+
+| Script | What it did | Status |
+|---|---|---|
+| `main_no_dc_rms/main_no_dc_rms_tip.py` | The Measurements tip's LaTeX source in `frontend_edits/info_tips_texts_main.py` after the DC and RMS rows left the waveform table: the mean and the rms kept as the symbols $\bar{x}$ and $x_\mathrm{rms}$ that the AC RMS, the RMS level and the crest factor are made from; written into `index.html` with `info_tips_apply.py --only m-wave-help`. | Historical |
+| `main_no_dc_rms/readme_rows_no_dc_rms.py` | These rows, and with `--stage` HEAD's README with them alone. Argument: the repository root. | Historical |

@@ -1684,9 +1684,9 @@ check(`dBV, channels in different units: the labels carry none, every cell a uni
       mtCols("m-wave").join() === "13,20,20" && mtRows("m-spec").every(r => r.cells.every(c => c.u !== null)) ? 1 : 0,
       1, 0);
 // Values in volts take the row's SI prefix (0.1414 V reads 141.40 mV), with the resolution of full scale's decimals.
-check("dBV: table, RMS of channel 1, K x_rms with the row's prefix (mV)", cellNum("m-wave", "RMS (mV or FS)", 0),
+check("dBV: table, AC RMS of channel 1, K x with the row's prefix (mV)", cellNum("m-wave", "AC RMS (mV or FS)", 0),
       K1 * 0.0707 * 1e3, 0.005);
-check("dBV: table, RMS of channel 2 stays (FS)", cellNum("m-wave", "RMS (mV or FS)", 1), 0.0707, 1e-5);
+check("dBV: table, AC RMS of channel 2 stays (FS)", cellNum("m-wave", "AC RMS (mV or FS)", 1), 0.0707, 1e-5);
 check("dBV: table, RMS level of channel 1 (dBV)", cellNum("m-wave", "RMS level (dBV or dBFS)", 0), -20 + DBV1, 0.005);
 check("dBV: table, peak to peak of channel 1 (mV)", cellNum("m-wave", "Peak to peak (mV or FS)", 0), K1 * 0.2 * 1e3,
       0.05);
@@ -1774,7 +1774,7 @@ check("dB SPL: units Pa and dB SPL, channel 2 FS and dBFS (1 = yes)",
       run("linUnit(0)") === "Pa" && run("lvlUnit(0)") === "dB SPL" && run("linUnit(1)") === "FS" &&
       run("lvlUnit(1)") === "dBFS" ? 1 : 0, 1, 0);
 check("dB SPL: table, level of channel 1 (dB SPL)", cellNum("m-spec", "Level (dB SPL or dBFS)", 0), 100, 0.005);
-check("dB SPL: table, RMS of channel 1 (Pa)", cellNum("m-wave", "RMS (Pa or FS)", 0), PA1 * 0.0707, 1e-4);
+check("dB SPL: table, AC RMS of channel 1 (Pa)", cellNum("m-wave", "AC RMS (Pa or FS)", 0), PA1 * 0.0707, 1e-4);
 check("dB SPL: noise density of channel 1, re 20 uPa/sqrt(Hz), dBFS/sqrt(Hz) + L_FS (dB)",
       cellNum("m-spec", "Noise density (dB SPL/\u221aHz or dBFS/\u221aHz)", 0), -138 + LFS1, 0.05);
 check("dB SPL: noise density of channel 1 in uPa/sqrt(Hz), factor 10^(L/20) / sqrt 2",
@@ -1827,11 +1827,12 @@ function scopeYLabels() {
     return got;
 }
 const MU = "µ", RTHZ = "/√Hz";
-prefixReadout([0.0006, 0.0016], -138);  // RMS 1.2 mV and 0.8 mV
-check("one prefix per row: RMS (mV), channel 1 (2 V/FS x 0.0006 FS, mV)", cellNum("m-wave", "RMS (mV)", 0), 1.2, 0.005);
-check("and channel 2 in the same prefix (0.5 V/FS x 0.0016 FS, mV)", cellNum("m-wave", "RMS (mV)", 1), 0.8, 0.0005);
+prefixReadout([0.0006, 0.0016], -138);  // AC RMS 1.2 mV and 0.8 mV
+check("one prefix per row: AC RMS (mV), channel 1 (2 V/FS x 0.0006 FS, mV)", cellNum("m-wave", "AC RMS (mV)", 0), 1.2,
+      0.005);
+check("and channel 2 in the same prefix (0.5 V/FS x 0.0016 FS, mV)", cellNum("m-wave", "AC RMS (mV)", 1), 0.8, 0.0005);
 check("the row's cells are bare numbers under its one unit, with full scale's resolution (1 = 1.20 and 0.800)",
-      rowCells("m-wave", "RMS (mV)").join("|") === "1.20|0.800" ? 1 : 0, 1, 0);
+      rowCells("m-wave", "AC RMS (mV)").join("|") === "1.20|0.800" ? 1 : 0, 1, 0);
 check(`noise density in nV/sqrt(Hz), channel 1 (K 10^(-138/20) / sqrt 2, nV${RTHZ})`,
       cellNum("m-spec", `Noise density (nV${RTHZ})`, 0), K1 * Math.pow(10, -138 / 20) / Math.SQRT2 * 1e9, 0.05);
 check(`and channel 2 in the same prefix (nV${RTHZ})`,
@@ -1839,15 +1840,15 @@ check(`and channel 2 in the same prefix (nV${RTHZ})`,
 prefixReadout([0.000475, 0.0016], -110);  // RMS 0.95 mV and 0.8 mV; density 6.3 and 1.6 uV/sqrt(Hz)
 check(`a row new to 0.95 mV would read uV (1 = ${MU}V, the reference for the next check)`,
       run(`CalUnits.prefix(0.00095, "V").unit`) === MU + "V" ? 1 : 0, 1, 0);
-check("hysteresis: the row keeps mV just below 1 mV (RMS (mV), channel 1, mV)", cellNum("m-wave", "RMS (mV)", 0),
+check("hysteresis: the row keeps mV just below 1 mV (AC RMS (mV), channel 1, mV)", cellNum("m-wave", "AC RMS (mV)", 0),
       0.95, 0.005);
 check(`noise density in ${MU}V/sqrt(Hz), channel 1 (K 10^(-110/20) / sqrt 2, ${MU}V${RTHZ})`,
       cellNum("m-spec", `Noise density (${MU}V${RTHZ})`, 0), K1 * Math.pow(10, -110 / 20) / Math.SQRT2 * 1e6, 0.0005);
 prefixReadout([0.0002, 0.0004], -110);  // RMS 0.4 mV and 0.2 mV, below 0.9 of the kept mV
-check(`below 0.9 mV the row moves to ${MU}V (RMS (${MU}V), channel 1, ${MU}V)`, cellNum("m-wave", `RMS (${MU}V)`, 0),
+check(`below 0.9 mV the row moves to ${MU}V (AC RMS (${MU}V), channel 1, ${MU}V)`, cellNum("m-wave", `AC RMS (${MU}V)`, 0),
       400, 0.5);
 prefixReadout([0.0005, 0.0004], -110);  // RMS 1.0 mV: the next prefix at once, not 1000 uV
-check("a value reaching 1000 takes the next prefix at once (RMS (mV), channel 1, mV)", cellNum("m-wave", "RMS (mV)", 0),
+check("a value reaching 1000 takes the next prefix at once (AC RMS (mV), channel 1, mV)", cellNum("m-wave", "AC RMS (mV)", 0),
       1.0, 0.005);
 
 elements.vrange.value = "0.001"; fire("vrange");  // +-2 mV: the list's last place, 1-2-5 steps below niceCeil(K) = 2 V
@@ -1897,7 +1898,7 @@ check(`channel 2 in FS: the axis keeps plain numbers (1 = -0.002 to 0.002, Ch 1 
 check("channel 2 in FS: the range's text in the plain units (1 = ±0.002 V or FS)",
       elements.vrange.options.find(o => o.value === "0.001").text === "±0.002 V or FS" ? 1 : 0, 1, 0);
 check("channel 2 in FS: the row takes mV for channel 1, each cell naming its unit (1 = 1.20 mV and 0.00160 FS)",
-      rowCells("m-wave", "RMS (mV or FS)").join("|") === "1.20 mV|0.00160 FS" ? 1 : 0, 1, 0);
+      rowCells("m-wave", "AC RMS (mV or FS)").join("|") === "1.20 mV|0.00160 FS" ? 1 : 0, 1, 0);
 elements.scope.dispatch("pointermove", {clientX: 400, clientY: 100});
 const scMix = elements["scope-cursor"].textContent;
 check(`channel 2 in FS: the readout gives channel 1 in mV and channel 2 in FS ("${scMix}") (1 = yes)`,
@@ -1974,8 +1975,8 @@ prefixReadout([0.0006, 0.0016], -138);
 elements.vrange.value = "0.001"; fire("vrange");
 ylab = scopeYLabels();
 st = texts("scopePlot");
-check("full scale: a small RMS stays in FS without a prefix (1 = RMS (FS), 0.00060 and 0.00160)",
-      rowCells("m-wave", "RMS (FS)").join("|") === "0.00060|0.00160" ? 1 : 0, 1, 0);
+check("full scale: a small AC RMS stays in FS without a prefix (1 = AC RMS (FS), 0.00060 and 0.00160)",
+      rowCells("m-wave", "AC RMS (FS)").join("|") === "0.00060|0.00160" ? 1 : 0, 1, 0);
 check("full scale: no prefixed unit in the tables (1 = none)",
       /[kmnp\u00b5](V|Pa|FS)\b/.test(elements["m-wave"].innerHTML + elements["m-spec"].innerHTML) ? 0 : 1, 1, 0);
 check(`full scale: the axis at +-0.001 FS as before (1 = -0.0010 to 0.0010 FS; "${ylab.join(" ")}")`,
