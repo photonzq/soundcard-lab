@@ -22709,7 +22709,7 @@ of 3719) were the same before and after in every case.*
 | Scope history, eight channels at 192 kHz, adds of 10 ms | 677.9 | 16.07 | 42.2 |
 
 The latest-frame feed at 1024 points took $748.5\ \mathrm{ms}/5\ \mathrm{s} = 150$ ms a second, 15 % of a core, and
-now takes $18.68/5 = 3.7$ ms a second; at 8192 points 211 ms a second became 11.8 ms (Figure 306). The transforms fell
+now takes $18.68/5 = 3.7$ ms a second; at 8192 points 211 ms a second became 11.8 ms (Figure 305). The transforms fell
 by 240 and 30 (Section 104.1); the time falls less, by 40 and 17.9, since the feed's own work stays: the copy of every
 frame into the segment and the move of each segment's overlap, $4 \times 192\,000 \times 8 \times 31 = 190$ MB a
 second here (performance review, C4). The clip test saves $(1289.2 - 1116.5)/5 = 34.6$ ms a second without clipped
@@ -22721,9 +22721,9 @@ ratios, 15.4 and 42.2, follow Eq. 423's 13.7 and 44.8. The readout's 115 ms a se
 by Eq. 424; it was not timed again, since the work it now skips is the work timed in the review, and `main_check`
 counts that it is skipped.
 
-![Figure 306](figures/framework_c104_bench.png)
+![Figure 305](figures/framework_c104_bench.png)
 
-*Figure 306. Feeding the frames before (grey) and after (blue) on the Linux test machine: the latest-frame spectrum and
+*Figure 305. Feeding the frames before (grey) and after (blue) on the Linux test machine: the latest-frame spectrum and
 overload rejection for 5 s of eight channels at 192 kHz, the scope history for 10 s; the means of Table 244, on a
 logarithmic axis.*
 

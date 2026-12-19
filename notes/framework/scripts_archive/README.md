@@ -1967,9 +1967,10 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `opt_triage/opt_bench_c104_engine.cpp`, `opt_triage/opt_bench_c104_gateway.cpp` | Plan Section 104's before-and-after benchmarks: the latest-frame feed at 1024 and 8192 points and overload rejection with and without clipped samples, eight channels at 192 kHz, with hashes of what is published; the scope history in adds of 1/30 s and 10 ms. Built by `c104_nuc_run.sh` against both trees; Linux computer only. | Current |
 | `opt_triage/c104_nuc_run.sh` | Plan Section 104 on the Linux computer's SSD: both trees built, the after tree's engine diagnostics and gateway checks, then the benchmarks alternately before and after, with a status file; with `bench` as the second argument only the benchmarks. Arguments: the work folder, optionally `bench`. | Current |
 | `opt_triage/fig_c104.py` | Figures 293 to 304 of plan Section 104: a flow diagram for each design weighed (the latest-frame spectrum, the clip test, the scope history, the readout); the PNGs to `figures/`, the PDFs to the git-ignored `research_records/opt_triage/local/`. | Current |
-| `opt_triage/fig_c104_bench.py` | Figure 306 of plan Section 104 from the benchmarks' outputs, with the rounds printed for Table 244. Arguments: the outputs' folder, the PNG, the PDF. | Current |
+| `opt_triage/fig_c104_bench.py` | Figure 305 of plan Section 104 from the benchmarks' outputs, with the rounds printed for Table 244. Arguments: the outputs' folder, the PNG, the PDF. | Current |
 | `opt_triage/section104.md` | The text of plan Section 104 as inserted. | Historical |
 | `opt_triage/insert_section104.py` | Plan Section 104 at the plan's end, performance_review.md's rows, reads and decisions paragraph for C1, C2, C4, C7 and C8, and these rows. Argument: the repository root. | Historical |
+| `opt_triage/renumber_c104_figure.py` | Plan Section 104's results chart from Figure 306 to Figure 305, once the generator modulation's text became Section 105 after it, with numbers in reading order; in the plan, `section104.md`, this index and `fig_c104_bench.py`. Argument: the repository root. | Historical |
 
 ## The FRA impulse plot's harmonic markers defined in its tip (`fra_ir_markers/`)
 

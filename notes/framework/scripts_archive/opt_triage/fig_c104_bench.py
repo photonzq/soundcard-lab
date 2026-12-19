@@ -1,4 +1,4 @@
-"""Figure 306 of plan Section 104: the time to feed the frames before and after, from the outputs of c104_nuc_run.sh
+"""Figure 305 of plan Section 104: the time to feed the frames before and after, from the outputs of c104_nuc_run.sh
 (engine_<tree>_<round>.txt and gateway_<tree>_<round>.txt, trees before and after, rounds 1 and 2): the mean of the
 two rounds' best times for each case, as horizontal bars on a logarithmic axis. Also prints every case's rounds and
 the ratio, so that the plan's Table 244 can be checked against them. Arguments: the outputs' folder, the PNG to write,
