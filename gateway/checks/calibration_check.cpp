@@ -529,22 +529,60 @@ int main() {
         check_num("averages 2: the level 20 log10(0.1875) dBFS", reading_num("level_dbfs"), 20.0 * std::log10(0.1875),
                   1e-3);
         check_num("averages 2: the state's reading names 2 averages", reading_num("averages"), 2.0, 0.0);
-        check_panel("averages 2: the reply gives the mean and its readings", "inputs",
-                    "input 2: -14.540 dBFS at 1000.00 Hz, rms 0.132583 FS, the mean of 2 readings of 1 s", "ok", "1");
+        // The standard error of the mean (plan Section 95.10, Eq. 387, as decided in 95.11): the two values
+        // 0.25/sqrt(2) and 0.125/sqrt(2) lie 0.0625/sqrt(2) either side of their mean 0.1875/sqrt(2), so
+        // s = sqrt(2 (0.0625/sqrt(2))^2 / 1) = 0.0625 and s / (sqrt(2) x mean) = 0.0625 / 0.1875 = 1/3,
+        // 333 333 ppm, which the reply gives in whole ppm.
+        check_num("averages 2: the standard error of the mean, 1/3", reading_num("std_error"), 1.0 / 3.0, 1e-6);
+        check_panel("averages 2: the reply gives the mean, its readings and its standard error", "inputs",
+                    "input 2: -14.540 dBFS at 1000.00 Hz, rms 0.132583 FS, the mean of 2 readings of 1 s, "
+                    "standard error 333333 ppm", "ok", "1");
         handle_cal(R"({"type":"calibration","action":"read","input":1,"freq_hz":1000.0,"seconds":1.0})");
         check_num("without averages: the newest second alone, 0.125/sqrt(2)", reading_num("x_rms_fs"),
                   0.125 / std::sqrt(2.0), 1e-5);
         check_num("without averages: the state's reading names 1 average", reading_num("averages"), 1.0, 0.0);
+        check_bool("without averages: no standard error (null in the state)", std::isnan(reading_num("std_error")),
+                   true);
+        check_bool("without averages: the reply gives none",
+                   cal_panel("inputs", "text").find("standard error") == std::string::npos, true);
         handle_cal(R"({"type":"calibration","action":"read","input":1,"freq_hz":1000.0,"seconds":1.0,"averages":10})");
         check_num("averages 10: nine seconds of 0.25 and one of 0.125, (9 x 0.25 + 0.125)/10/sqrt(2)",
                   reading_num("x_rms_fs"), (9 * 0.25 + 0.125) / 10.0 / std::sqrt(2.0), 1e-5);
+        // nine values 0.0125 above the mean of 0.2375 (peak) and one 0.1125 below: s = sqrt(0.0140625 / 9) =
+        // 0.0395285 and s / (sqrt(10) x 0.2375) = 1/19, 52 632 ppm
+        check_num("averages 10: the standard error of the mean, 1/19", reading_num("std_error"), 1.0 / 19.0, 1e-6);
+        check_bool("averages 10: the reply gives 52632 ppm",
+                   cal_panel("inputs", "text").find(", the mean of 10 readings of 1 s, standard error 52632 ppm") !=
+                       std::string::npos,
+                   true);
+        // A newest second 10 ppm stronger than the one before: the two values lie 5 ppm either side of their mean,
+        // so the standard error is 1e-5 / 2 / (1 + 0.5e-5), which the reply gives as 5 ppm, two digits. The
+        // stand-in's samples are float32: each block repeats the same 48 sample values 1000 times, so their
+        // rounding does not average away and moves the two seconds' ratio by a few 1e-9 (3.2e-9 measured).
+        g_amp_after = 0.25 * (1.0 + 1e-5);
+        handle_cal(R"({"type":"calibration","action":"read","input":1,"freq_hz":1000.0,"seconds":1.0,"averages":2})");
+        check_num("averages 2, 10 ppm apart: the standard error, 5 ppm", reading_num("std_error"),
+                  1e-5 / 2.0 / (1.0 + 0.5e-5), 1e-8);
+        check_bool("averages 2, 10 ppm apart: the reply gives 5 ppm",
+                   cal_panel("inputs", "text").find(", the mean of 2 readings of 1 s, standard error 5 ppm") !=
+                       std::string::npos,
+                   true);
+        // Three equal seconds: no spread beyond the arithmetic's rounding, given as less than 0.001 ppm
+        g_amp_after = 0.25;
+        handle_cal(R"({"type":"calibration","action":"read","input":1,"freq_hz":1000.0,"seconds":1.0,"averages":3})");
+        check_num("averages 3 of equal seconds: the standard error below 1e-9", reading_num("std_error"), 0.0, 1e-9);
+        check_bool("averages 3 of equal seconds: the reply gives less than 0.001 ppm",
+                   cal_panel("inputs", "text").find("standard error less than 0.001 ppm") != std::string::npos,
+                   true);
         // An earlier second that clipped makes the average a warning; the newest second alone did not clip.
         g_amp_after = 0.25;
         g_sine_amp = 1.0;
         handle_cal(R"({"type":"calibration","action":"read","input":1,"freq_hz":1000.0,"seconds":1.0,"averages":3})");
         check_panel("averages 3 over a second that clipped: a warning", "inputs", "input 2: *", "warning", "1");
         check_bool("averages 3 over a second that clipped: its reply says so",
-                   cal_panel("inputs", "text").find("readings of 1 s; the input clipped") != std::string::npos, true);
+                   cal_panel("inputs", "text").find("readings of 1 s, standard error 333333 ppm; the input clipped") !=
+                       std::string::npos,
+                   true);
         handle_cal(R"({"type":"calibration","action":"read","input":1,"freq_hz":1000.0,"seconds":1.0,"averages":1})");
         check_panel("averages 1 over the newest second, which did not clip: ok", "inputs", "input 2: -12.04*", "ok",
                     "1");

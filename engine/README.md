@@ -314,10 +314,12 @@ order), so it wins without that file being edited. `iw dev <device> get power_sa
 
 Under Linux the Topping E2x2 now and then inserts two USB packets of silence into its playback, 250 µs at 192 kHz, and
 every later output sample then reaches the converters that much later: the lock-in's phase steps, and the alignment
-that the FRA and the generator's trigger share moves (e2x2_frame_drops.md, Sections 1 and 5). The interface's
-firmware does this when Linux's USB audio driver starts the playback after the first captured packets, as it does by
-default for an interface of the E2x2's kind. The driver's flag `playback_first` starts the playback with the capture
-instead and keeps about 12 ms of playback queued ahead of the bus, where 2 to 4 ms are queued without it. With the flag
+that the FRA and the generator's trigger share moves (e2x2_frame_drops.md, Sections 1 and 5). It happens when Linux's
+USB audio driver starts the playback after the first captured packets and keeps only about one transfer of 1 ms queued
+ahead of the bus, as it does by default for an interface of the E2x2's kind; whether the interface's firmware or the
+timing of the computer's USB controller then lets the device's playback buffer run dry is open (e2x2_frame_drops.md,
+Section 11). The driver's flag `playback_first` starts the playback with the capture instead and keeps about 12 ms of
+playback queued ahead of the bus for the whole stream. With the flag
 the E2x2 had no playback slip in 22 openings, 5.8 hours in all, while 8 of 8 openings of a control without it, on the
 same evening, slipped (e2x2_frame_drops.md, Sections 8.11, 8.12, 8.14 and 8.16). The flag applies to the E2x2 alone,
 for every program that uses it; the kernel sets the same flag by itself for some interfaces of BOSS, Pioneer DJ and

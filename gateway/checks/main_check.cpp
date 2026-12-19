@@ -698,6 +698,12 @@ static void check_measure() {
         check_num("peak_frequency " + nm, meas_peak_frequency(y.data(), frames, 48000.0), D(v, "peak"), 0, 1e-9);
         check_num("crossing_frequency " + nm, meas_crossing_frequency(y.data(), frames, 48000.0, kNaN), D(v, "crossing"), 0, 1e-9);
     }
+    // A constant trace holds no line, digital silence and a constant offset alike (performance_review.md, "Suggested
+    // optimizations", C9): NaN, found before any transform.
+    for (const double v0 : {0.0, 0.25, -1.0 / 32768.0}) {
+        const std::vector<double> y(4096, v0);
+        check_num("peak_frequency of a constant " + num_text(v0), meas_peak_frequency(y.data(), y.size(), 48000.0), kNaN, 0);
+    }
     // Pulse measurements (framework_plan.md, Section 51) on a trapezoid train whose values follow in closed form: low
     // -0.4, high 0.6, a 20-frame rising ramp from frame 50 with a one-frame spike to 0.7 at its top (frame 70), the
     // top held to frame 220, a 10-frame falling ramp, the period 480 frames (100 Hz at 48 kHz), four periods. The state

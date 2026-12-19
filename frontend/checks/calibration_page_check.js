@@ -328,6 +328,19 @@ deliver(state(Object.assign({}, CAL, {reading: Object.assign({}, CAL.reading, {a
 check(`an averaged reading's title names its seconds ("${getById("cal-in-read-1").title}") (1 = yes)`,
       getById("cal-in-read-1").title === "-12.500 dBFS, 0.167800 FS rms, the mean of 5 readings of 1 s" &&
       getById("cal-in-read-1").textContent === "-12.500 dBFS" ? 1 : 0, 1, 0);
+// The standard error of an averaged reading in its title, in ppm as the gateway's reply gives it (plan Section
+// 95.11): two digits, whole ppm from 99.5 up, "less than 0.001" below 0.001 ppm; none when the state has none.
+for (const [u, said] of [[3.14e-6, "3.1"], [1 / 3, "333333"], [9.96e-5, "100"], [1e-10, "less than 0.001"],
+                         [5e-8, "0.05"]]) {
+    deliver(state(Object.assign({}, CAL, {reading: Object.assign({}, CAL.reading, {averages: 5, std_error: u})})));
+    const want = `-12.500 dBFS, 0.167800 FS rms, the mean of 5 readings of 1 s, standard error ${said} ppm`;
+    check(`standard error ${u}: the title ends "${getById("cal-in-read-1").title.slice(-34)}" (1 = "${said} ppm")`,
+          getById("cal-in-read-1").title === want && getById("cal-in-read-1").textContent === "-12.500 dBFS" ? 1 : 0,
+          1, 0);
+}
+deliver(state(Object.assign({}, CAL, {reading: Object.assign({}, CAL.reading, {averages: 1, std_error: null})})));
+check(`one second, std_error null: no standard error in the title (1 = none)`,
+      getById("cal-in-read-1").title.includes("standard error") ? 0 : 1, 1, 0);
 deliver(state(CAL));
 // The DMM's value in V pp (Eq. 359 of the plan): each field fills the other as it is typed; Set K takes the one typed
 // last, converted exactly.

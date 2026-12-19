@@ -110,6 +110,9 @@ struct CalReading {
     double thdn_db = kNaN;
     bool clipped = false;
     int averages = 1;  // the blocks of `seconds` each that the reading averages (plan Section 95)
+    // The standard error of the amplitude mean relative to it, s / (sqrt(N) mean), s the blocks' sample deviation
+    // (plan Section 95.10, Eq. 387, as decided in 95.11); NaN for one block, which has no spread.
+    double std_error = kNaN;
     std::string at;
 };
 
@@ -297,6 +300,16 @@ std::string fmt_f(double v, int prec) {
     char buf[64];
     std::snprintf(buf, sizeof(buf), "%.*f", prec, v);
     return buf;
+}
+
+// A relative standard error in ppm as the Read's reply gives it (plan Section 95.11): two significant digits, whole
+// ppm from 99.5 up (where "%.2g" would turn to an exponent), and "less than 0.001" below 0.001 ppm. calibration.js,
+// ppmText, writes the reading's title the same way.
+std::string ppm_text(double u) {
+    const double p = u * 1e6;
+    if (p < 0.001) return "less than 0.001";
+    if (p >= 99.5) return fmt_f(p, 0);
+    return fmt_g(p, 2);
 }
 
 void emit_view(const std::string& text) {
@@ -1189,8 +1202,10 @@ bool do_read(int ch, double freq, double seconds, int averages, std::string* say
     // THD+N as the power mean of the blocks' ratios (null when no block has one).
     double sum_x = 0.0, sum_f = 0.0, sum_t = 0.0;
     int n_t = 0;
+    std::vector<double> xk;
     for (const MeasSpectrum& mb : ms) {
-        sum_x += std::pow(10.0, mb.level_dbfs / 20.0) / std::sqrt(2.0);
+        xk.push_back(std::pow(10.0, mb.level_dbfs / 20.0) / std::sqrt(2.0));
+        sum_x += xk.back();
         sum_f += mb.f1_hz;
         if (std::isfinite(mb.thdn_db)) {
             sum_t += std::pow(10.0, mb.thdn_db / 10.0);
@@ -1198,6 +1213,13 @@ bool do_read(int ch, double freq, double seconds, int averages, std::string* say
         }
     }
     const double x_mean = sum_x / nb;
+    // Eq. (387): the standard error of the mean relative to it, from the blocks' sample deviation, taken in a second
+    // pass over the values kept (at most ten), which keeps a spread of parts per million exact where a sum of squares
+    // would lose it to the squares' rounding.
+    double ss = 0.0;
+    for (double v : xk) ss += (v - x_mean) * (v - x_mean);
+    const double std_error =
+        nb > 1 && x_mean > 0.0 ? std::sqrt(ss / (nb - 1)) / std::sqrt(static_cast<double>(nb)) / x_mean : kNaN;
     g_reading.valid = true;
     g_reading.input = ch;
     g_reading.freq_hz = freq;
@@ -1207,11 +1229,13 @@ bool do_read(int ch, double freq, double seconds, int averages, std::string* say
     g_reading.thdn_db = n_t > 0 ? 10.0 * std::log10(sum_t / n_t) : kNaN;
     g_reading.clipped = clipped;
     g_reading.averages = nb;
+    g_reading.std_error = std_error;
     g_reading.at = clock_text();
 
     *say_out = "input " + std::to_string(ch + 1) + ": " + fmt_f(g_reading.level_dbfs, 3) + " dBFS at " +
                fmt_f(g_reading.f1_hz, 2) + " Hz, rms " + fmt_g(g_reading.x_rms_fs, 6) + " FS" +
                (nb > 1 ? ", the mean of " + std::to_string(nb) + " readings of " + fmt_g(dur) + " s" : std::string()) +
+               (std::isfinite(std_error) ? ", standard error " + ppm_text(std_error) + " ppm" : std::string()) +
                (clipped ? "; the input clipped" : "");
     return true;
 }
@@ -2594,6 +2618,7 @@ void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
         jset_num_or_null(d, ro, "thdn_db", g_reading.thdn_db);
         jset_bool(d, ro, "clipped", g_reading.clipped);
         jset_int(d, ro, "averages", g_reading.averages);
+        jset_num_or_null(d, ro, "std_error", g_reading.std_error);
         jset_str(d, ro, "at", g_reading.at);
         jset_val(d, o, "reading", ro);
     }

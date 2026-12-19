@@ -1,0 +1,40 @@
+Part 1. A noiseless tone, amplitude A = 0.5 FS, 1 s at 48 kHz: relative error of the amplitude, sqrt(P/(A^2/2)) - 1
+  f0 = 1000 Hz, delta 0 to 1 bin in 0.01, 8 phases each: the largest |error| over the grid, in parts and in dB
+    A. The Read: 7-term Blackman-Harris, 15 bins summed     4.108e-15  (3.47e-14 dB)
+    B. 7-term Blackman-Harris, peak bin                     5.427e-02  (4.59e-01 dB)
+    C. HFT144D (flat top), peak bin                         2.452e-04  (2.13e-03 dB)
+    D. HFT144D, 15 bins summed                              1.299e-14  (1.12e-13 dB)
+    E. Hann, 5 bins summed                                  2.530e-04  (2.20e-03 dB)
+  f0 = 250 Hz, delta 0 to 1 bin in 0.01, 8 phases each: the largest |error| over the grid, in parts and in dB
+    A. The Read: 7-term Blackman-Harris, 15 bins summed     8.882e-16  (7.71e-15 dB)
+    B. 7-term Blackman-Harris, peak bin                     5.427e-02  (4.59e-01 dB)
+    C. HFT144D (flat top), peak bin                         2.452e-04  (2.13e-03 dB)
+    D. HFT144D, 15 bins summed                              1.243e-14  (1.08e-13 dB)
+    E. Hann, 5 bins summed                                  2.530e-04  (2.20e-03 dB)
+  pass  A, the Read, largest |error| at 1000 Hz, against the requirement: value 4.10783e-15, reference 0, error +4.11e-15, tolerance 1e-08
+  pass  A, the Read, largest |error| at 250 Hz: value 8.88178e-16, reference 0, error +8.88e-16, tolerance 1e-08
+  pass  C, the flat top's peak bin, exceeds the requirement: value 2.452e-04, reference 1e-05 (expected above it)
+  pass  C, the flat top's largest error in dB, against Heinzel's emax 0.0021 dB: value 0.00213034, reference 0.0021, error +3.03e-05, tolerance 0.0001
+
+Part 2. White noise in the Read (A)
+  (a) 400 blocks of noise alone, sigma = 0.001 FS: the 15 bins summed over ENBW, against 15 S df
+  pass  noise power in the Read's 15 bins (FS^2): value 6.28919e-10, reference 6.25e-10, error +3.92e-12 (0.00627 relative), tolerance 0.0949
+  (b) 1000 blocks, A = 0.5 FS at 1000.3 Hz, sigma = 0.001 FS: the amplitude's relative scatter
+  pass  scatter of the Read's amplitude, against Eq. (382): value 2.43511e-05, reference 2.47412e-05, error -3.9e-07 (0.0158 relative), tolerance 0.0671
+  pass  the same, against sqrt(r_s / 2) with B_s of Eq. (383): value 2.43511e-05, reference 2.47412e-05, error -3.9e-07 (0.0158 relative), tolerance 0.0671
+      mean error -2.77e-07 (standard error 7.7e-07); the predicted bias +2.19e-09 is below what 1000 blocks resolve
+
+Part 3. Table 227 and Eqs. (383) to (386)
+  bh7      ENBW 2.6319 bins; ENBW of w^2 (the scatter's bandwidth) 3.6728 bins; summed bins 15
+  hft144d  ENBW 4.5386 bins; ENBW of w^2 (the scatter's bandwidth) 4.9995 bins; summed bins 15
+  hann     ENBW 1.5000 bins; ENBW of w^2 (the scatter's bandwidth) 1.9444 bins; summed bins 5
+  the Read at 1 s: B_bias = 15 Hz, B_s = 3.6728 Hz, df = 1 Hz
+  measured density (Scarlett 2i2, Eq. 48): L_d = -153.41 dBFS/sqrt(Hz)
+  N =  1: scatter sqrt(r_s / (2 N)) <= 1e-5 needs the tone at or above -50.8 dBFS
+  N = 10: scatter sqrt(r_s / (2 N)) <= 1e-5 needs the tone at or above -60.8 dBFS
+  bias r_15 / 2 <= 1e-5 needs the tone at or above -94.7 dBFS
+  a tone at -6 dBFS: r_s = 6.67e-15, scatter of one 1 s reading 5.78e-08
+  a tone at -20 dBFS: r_s = 1.68e-13, scatter of one 1 s reading 2.90e-07
+  a DMM's true rms over the fundamental alone, sqrt(1 + d^2) - 1 <= 1e-5: d <= 4.472e-03 (-47.0 dB)
+
+All checks pass.

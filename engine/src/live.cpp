@@ -1119,10 +1119,13 @@ uint32_t live_poll(Live* L) {
             }
         }
     }
+    // A completed linear average goes out at once: it adds no more segments, so its end would never pass the
+    // publication interval again (performance_review.md, "Suggested optimizations", C3).
     if (L->spectrum_on && L->welch_ready && !L->spectrum_triggered && L->welch.segments > 0 &&
         (L->welch.segments != L->published_segments || L->welch.cfg.average == AVG_NONE) &&
         L->welch.acc_end_index != L->last_spectrum_end &&
-        (L->min_publish_frames == 0 || L->welch.acc_end_index >= L->last_spectrum_end + L->min_publish_frames)) {
+        (L->min_publish_frames == 0 || welch_complete(&L->welch) ||
+         L->welch.acc_end_index >= L->last_spectrum_end + L->min_publish_frames)) {
         publish_spectrum(L);
         ++published;
     }

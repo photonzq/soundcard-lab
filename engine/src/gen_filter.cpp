@@ -548,7 +548,10 @@ static const char* prepare_wave(const GenFilter* f, Source* s) {
     const double fc = static_cast<double>(step) / kTwoTo64;
     if (!(fc > 0.0)) return nullptr;
     const double kmax = 0.45 / fc;  // as harmonic_value limits it
-    const uint32_t K = kmax < 1.0 ? 0u : static_cast<uint32_t>(kmax);
+    // and at most the kMaxCycleHarmonics harmonic_value plays a frame, capped in double before the conversion: a very
+    // low frequency would otherwise ask for harmonics never played, gigabytes of them, or overflow 32 bits
+    // (performance_review.md, "Suggested optimizations", C13)
+    const uint32_t K = kmax < 1.0 ? 0u : kmax >= kMaxCycleHarmonics ? kMaxCycleHarmonics : static_cast<uint32_t>(kmax);
     double* c = static_cast<double*>(std::malloc(2 * (static_cast<size_t>(K) + 1) * sizeof(double)));
     if (c == nullptr) return "no memory for the filter";
     const uint64_t D = static_cast<uint64_t>(s->duty * kTwoTo64);  // the edge the band-limited wave uses
@@ -622,6 +625,7 @@ static const char* prepare_phase_table(const GenFilter* f, Source* s) {
     const uint64_t step = s->tone.step;
     const double fc = static_cast<double>(step) / kTwoTo64;
     const double kmax = fc > 0.0 ? 0.45 / fc : 0.0;
+    if (s->n_coef > kMaxCycleHarmonics) s->n_coef = kMaxCycleHarmonics;  // never played beyond it (C13)
     for (uint32_t k = 1; k <= s->n_coef; ++k) {
         double* c = &s->coef[2 * (k - 1)];
         if (static_cast<double>(k) > kmax) {

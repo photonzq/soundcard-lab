@@ -19206,6 +19206,320 @@ their panels (1244 px in 1244 px at 1600 px, 924 px in 924 px at 1280 px).
 Not done: a build and the checks on Linux, and a reading of a real tone through the engine, which would exercise the
 ring's room and ten seconds of a live input.
 
+### 95.9 The reading sums the tone's whole lobe, so a flat-top window would not make it more exact
+
+The user asked whether the window the Read uses suits a calibration, or whether a window with a flatter top is needed,
+and set the required precision of the level at $10^{-5}$ relative, $8.7 \times 10^{-5}$ dB. A flatter top matters for
+a reading taken from the spectrum's largest bin: that bin's height falls as the tone moves away from the bin's centre
+(the scalloping loss), and a flat-top window keeps the fall small. The Read does not take the largest bin. It sums the
+power of every bin of the tone's main lobe, and that sum does not depend on where the tone lies between the bins. This
+section shows why, how exactly the sum holds, what noise does to it, and what $10^{-5}$ asks of the tone and of the
+calibration around it. The numbers come from `scripts_archive/cal_read_window/cal_read_window.py`, which repeats the
+gateway's steps in NumPy, the removal of the block's mean included; its printed output is
+`research_records/cal_read_window/cal_read_window_output.txt`. Nothing in the code was changed.
+
+**What the Read computes.** Each block holds $n$ frames of one second, so its bins lie $\Delta f = 1$ Hz apart at every
+rate. `sweep_power_spectrum` (`gateway/src/sweep_calc.cpp`) removes the block's mean, multiplies the block by the
+periodic 7-term Blackman–Harris window $w[m]$ and forms the one-sided power spectrum $p[k]$. `meas_spectrum`
+(`gateway/src/measure.cpp`) finds the largest bin $k_1$ within a sixth of an octave of $f_\mathrm{cal}$ and sums the
+$2h + 1 = 15$ bins around it, $h = 7$ being the window's number of terms and its main lobe's half width in bins
+(`kSweepLobe`):
+
+$$
+p[k] = \frac{2\,|X[k]|^2}{S_1^2}, \qquad
+P_1 = \frac{1}{B_\mathrm{enbw}} \sum_{k = k_1 - h}^{k_1 + h} p[k], \qquad
+B_\mathrm{enbw} = \frac{n\,S_2}{S_1^2}. \tag{379}
+$$
+
+Here $X[k] = \sum_m x[m]\,w[m]\,e^{-\mathrm{i} 2\pi k m / n}$ is the windowed block's transform, $S_1 = \sum_m w[m]$,
+$S_2 = \sum_m w[m]^2$, and $B_\mathrm{enbw}$ is the window's equivalent noise bandwidth in bins, 2.6319 for this
+window. The reading's rms is $x_\mathrm{rms} = \sqrt{P_1}$.
+
+**Why the sum does not depend on where the tone lies.** Take the tone $x[m] = A \cos(2\pi \nu m / n + \varphi)$ at
+$\nu = k_0 + \delta$ bins, with $0 \le \delta < 1$. Its positive-frequency half gives
+$X[k] = \tfrac{A}{2}\, e^{\mathrm{i}\varphi}\, W(k - \nu)$, where
+$W(\kappa) = \sum_m w[m]\, e^{-\mathrm{i} 2\pi \kappa m / n}$ is the window's transform and $W(0) = S_1$. The values $W(k - \nu)$ at the $n$ bins are the transform of the sequence
+$w[m]\,e^{\mathrm{i} 2\pi \nu m / n}$, whose magnitude is $w[m]$, so Parseval's theorem gives, for every $\nu$:
+
+$$
+\sum_{k=0}^{n-1} \bigl|W(k - \nu)\bigr|^2 = n \sum_{m=0}^{n-1} w[m]^2 = n\,S_2
+\quad\Rightarrow\quad
+\sum_{k} p[k] = \frac{2}{S_1^2}\,\frac{A^2}{4}\,n\,S_2 = \frac{A^2}{2}\,B_\mathrm{enbw}. \tag{380}
+$$
+
+Divided by $B_\mathrm{enbw}$, the sum over all bins is $A^2/2$, the tone's mean square, whatever $\delta$ and $\varphi$
+are. The Read sums 15 bins rather than all of them, and those 15 hold every sample of the main lobe, which spans
+$-7$ to $+7$ bins from the tone. For $\delta \le 0.5$ the largest bin is $k_0$, and the lobe's samples lie at
+$j - \delta$ bins for $j = -6$ to $7$, all among the bins $k_0 - 7$ to $k_0 + 7$. For $\delta > 0.5$ the largest bin is
+$k_0 + 1$ and the same holds by symmetry. What the sum leaves out is the window's sidelobes beyond the 15 bins and the
+overlap with the tone's negative-frequency image, $2\nu$ bins away. For this window both lie below the rounding of
+double-precision arithmetic. Over $\delta$ from 0 to 1 in steps of 0.01, with eight phases at each, the largest error
+of the amplitude was $4.1 \times 10^{-15}$ at 1000 Hz and $8.9 \times 10^{-16}$ at 250 Hz (Table 227, Figure 266).
+
+**A reading from the largest bin alone.** Without the sum, the largest bin gives
+
+$$
+\frac{p[k_1]}{A^2/2} = \frac{\bigl|W(\delta')\bigr|^2}{S_1^2}, \qquad
+\delta' = k_1 - \nu, \quad |\delta'| \le \tfrac{1}{2}, \tag{381}
+$$
+
+which is 1 at $\delta' = 0$ and least at $|\delta'| = 1/2$. With the Read's window the amplitude falls there by
+$5.43 \times 10^{-2}$, 0.459 dB. A flat-top window is shaped so that $|W(\delta')|$ stays nearly constant across a
+bin: read at its largest bin, HFT144D, the engine's flat top, is off by at most $2.45 \times 10^{-4}$, 0.00213 dB. That
+agrees with the 0.0021 dB that Heinzel, Rüdiger and Schilling give for it, whose table Section 84 reproduced. It is 25
+times the required $10^{-5}$. So a flat top would not help: read at its largest bin it misses the requirement, and
+summed over its own 15 bins it gives the same exact result as the Read's window (reading D of Table 227). What the
+summed reading needs of its window is that the summed bins hold nearly all of the window's energy. Hann, summed over
+its 5 bins, reads up to $2.53 \times 10^{-4}$ low, the part of the tone in its sidelobes, and would miss the
+requirement too. The 7-term Blackman–Harris window leaves nothing measurable outside its 15 bins.
+
+*Table 227. A noiseless tone read five ways, 1 s at 48 kHz, $f_\mathrm{cal}$ = 1000 Hz: the largest error of the
+amplitude over the tone's place between bins ($\delta$ from 0 to 1 in steps of 0.01) and eight phases, and the two
+bandwidths that set the noise (Eq. 383). At 250 Hz the errors agree to three digits, except reading A's
+$8.9 \times 10^{-16}$ and reading D's $1.2 \times 10^{-14}$. From `scripts_archive/cal_read_window/cal_read_window.py`.*
+
+| Reading | Window | Bins | Largest amplitude error | In dB | $B_\mathrm{enbw}$ (bins) | $B_\mathrm{s}$ (bins) | Meets $10^{-5}$ |
+|---|---|---|---|---|---|---|---|
+| A. The Read | 7-term Blackman–Harris | 15, summed | $4.1 \times 10^{-15}$ | $3.5 \times 10^{-14}$ | 2.6319 | 3.6728 | Yes |
+| B | 7-term Blackman–Harris | the largest | $5.43 \times 10^{-2}$ | 0.459 | 2.6319 | — | No |
+| C | HFT144D, flat top | the largest | $2.45 \times 10^{-4}$ | 0.00213 | 4.5386 | — | No |
+| D | HFT144D, flat top | 15, summed | $1.3 \times 10^{-14}$ | $1.1 \times 10^{-13}$ | 4.5386 | 4.9995 | Yes |
+| E | Hann | 5, summed | $2.53 \times 10^{-4}$ | 0.00220 | 1.5000 | 1.9444 | No |
+
+![Figure 266](figures/framework_cal_read_window.png)
+
+*Figure 266. The largest error of the amplitude of a noiseless 1 kHz tone over eight phases, against the tone's place
+between two bins, $\delta$, for 1 s at 48 kHz. The Read's sum of the 15 bins of the 7-term Blackman–Harris window's
+main lobe lies at the rounding of double-precision arithmetic; the same window's largest bin alone and the largest bin
+of the HFT144D flat top lie above the required $10^{-5}$ over most of the bin. From
+`scripts_archive/cal_read_window/cal_read_window.py`.*
+
+**What noise does to the sum.** Noise in the block enters the 15 bins in two ways. Its own power raises the sum on
+average, and its product with the tone's spectrum, which has no mean, scatters the sum from block to block. Take white
+noise $e[m]$ of variance $\sigma^2$ per sample, whose one-sided density is $S = 2\sigma^2/f_s$ in FS²/Hz. Each bin
+then holds $S\,B_\mathrm{enbw}\,\Delta f$ on average, so the 15 bins over $B_\mathrm{enbw}$ hold $15\,S\,\Delta f$. The
+cross term is $2\,\mathrm{Re} \sum_k T[k]\,E^*[k]$, with $T[k]$ and $E[k]$ the windowed tone's and the windowed noise's
+transforms. The tone has nothing outside the 15 bins, so the sum may run over all bins, and Parseval's theorem for a
+product turns it into a sum over samples:
+$\sum_k T[k]\,E^*[k] = n \sum_m \tfrac{A}{2}\, e^{\mathrm{i}(2\pi\nu m/n + \varphi)}\, w[m]^2\, e[m]$. Its real part
+has the variance $n^2\, \tfrac{A^2}{4}\, \sigma^2\, \tfrac{1}{2} \sum_m w[m]^4$, the $\tfrac{1}{2}$ being the mean of
+$\cos^2$ over the tone's periods. Over the tone's own sum, $n\,\tfrac{A^2}{4}\, S_2$ from Eq. (380), this gives the
+power reading's mean and the relative scatter $\sigma_x$ of the amplitude, half that of the power:
+
+$$
+\bigl\langle \hat{P}_1 \bigr\rangle = \frac{A^2}{2} + (2h+1)\,S\,\Delta f, \qquad
+\sigma_x^2 = \frac{2\,\sigma^2 \sum_m w[m]^4}{A^2\, S_2^2}. \tag{382}
+$$
+
+Written with the noise power in a band $B$ over the tone's power, $r_B = S B / (A^2/2)$, the two terms have their own
+noise bandwidths:
+
+$$
+B_\mathrm{b} = (2h+1)\,\Delta f = 15\ \mathrm{Hz}, \qquad
+B_\mathrm{s} = \frac{n \sum_m w[m]^4}{S_2^2}\,\Delta f = 3.673\ \mathrm{Hz}. \tag{383}
+$$
+
+$B_\mathrm{s}$ is the equivalent noise bandwidth of the squared window, 3.6728 bins for this window. With
+$r_\mathrm{b} = r_{B_\mathrm{b}}$ and $r_\mathrm{s} = r_{B_\mathrm{s}}$, $\hat{x} = x\sqrt{1 + u}$ where
+$\langle u \rangle = r_\mathrm{b}$ and $\langle u^2 \rangle = 4\sigma_x^2 = 2 r_\mathrm{s}$ to first order, and
+$\sqrt{1 + u} \approx 1 + u/2 - u^2/8$ gives:
+
+$$
+\sigma_x^2 = \frac{r_\mathrm{s}}{2}, \qquad
+\frac{\langle \hat{x} \rangle}{x} - 1 \approx \frac{r_\mathrm{b}}{2} - \frac{r_\mathrm{s}}{4}. \tag{384}
+$$
+
+This is Eq. (358) with the two bandwidths told apart. Eq. (358) took one ratio $r$ for the noise in the line's lobe,
+which with $r_\mathrm{b} = r_\mathrm{s} = r$ gives the same $r/4$; for the Read the bias counts 15 bins and the scatter
+3.67. The script checked both. 400 blocks of the noise alone, $\sigma = 10^{-3}$ FS, put $6.289 \times 10^{-10}$ FS² in
+the 15 bins against $15\,S\,\Delta f = 6.250 \times 10^{-10}$, 0.6 % apart. 1000 blocks of a tone of $A = 0.5$ FS at
+1000.3 Hz with the same noise scattered by $2.435 \times 10^{-5}$ against $2.474 \times 10^{-5}$ from Eq. (382), 1.6 %
+apart, inside the 6.7 % that 1000 blocks resolve.
+
+**What $10^{-5}$ asks of the tone.** The mean of $N$ seconds, the amplitude mean of Eq. (356), scatters by
+$\sigma_x/\sqrt{N}$ when the seconds are independent. For that to stay within $\varepsilon$ needs
+$r_\mathrm{s} \le 2N\varepsilon^2$, and for the bias to stay within $\varepsilon$ needs $r_\mathrm{b} \le 2\varepsilon$.
+With the tone's level $L_\mathrm{t}$ in dBFS and the noise's density $L_\mathrm{d}$ in dBFS/√Hz, both relative to a
+full-scale sine's power (Section 60), $r_B = 10^{(L_\mathrm{d} - L_\mathrm{t})/10}\,B/\mathrm{Hz}$, and the two
+conditions are:
+
+$$
+L_\mathrm{t} \ge L_\mathrm{d} + 10\log_{10}\frac{B_\mathrm{s}}{\mathrm{Hz}} - 10\log_{10}\bigl(2N\varepsilon^2\bigr),
+\qquad
+L_\mathrm{t} \ge L_\mathrm{d} + 10\log_{10}\frac{B_\mathrm{b}}{\mathrm{Hz}} - 10\log_{10}(2\varepsilon). \tag{385}
+$$
+
+The plan's measured noise density is the Scarlett 2i2's loopback, 110.4 dB below full scale from 20 Hz to 20 kHz
+(Section 25, Eq. 48, [S2]): $L_\mathrm{d} = -110.4 - 10\log_{10} 19\,980 = -153.4$ dBFS/√Hz, as Section 99 takes it.
+With $\varepsilon = 10^{-5}$ the scatter asks $L_\mathrm{t} \ge -153.4 + 5.65 + 97.0 = -50.8$ dBFS for one second and
+$-50.8 - 10 = -60.8$ dBFS for ten. The bias asks only $L_\mathrm{t} \ge -153.4 + 11.76 + 47.0 = -94.7$ dBFS. One second
+of a tone at $-20$ dBFS scatters by $2.9 \times 10^{-7}$, and at $-6$ dBFS by $5.8 \times 10^{-8}$. An interface with
+more noise needs a tone stronger by as many dB, and a bound of three standard deviations instead of one needs
+$10\log_{10} 9 = 9.5$ dB more. For a microphone in its calibrator, $L_\mathrm{d}$ is the room's and the microphone's
+noise near $f_\mathrm{cal}$ as the input sees it, and the same conditions apply.
+
+**What else stands between the reading and $K$ at $10^{-5}$.** Two things lie outside the window. The first is what
+the DMM reads: the true rms of everything in its bandwidth, while the Read takes the fundamental alone. With $d$ the
+ratio of the rms of the harmonics and the noise in the DMM's bandwidth to the fundamental's, Eq. (77)'s $K_\mathrm{in}$
+comes out high by
+
+$$
+\frac{V_\mathrm{DMM}}{V_1} - 1 = \sqrt{1 + d^2} - 1 \approx \frac{d^2}{2}, \tag{386}
+$$
+
+so $10^{-5}$ needs $d \le \sqrt{2 \times 10^{-5}} = 4.47 \times 10^{-3}$: the source's THD+N over the DMM's bandwidth
+at $-47.0$ dB or below. The DMM's own accuracy for AC volts at $f_\mathrm{cal}$, which its data sheet gives, bounds the
+absolute $K$ in any case. The second is the interface's gain, which moves after $K$ is set. On the Topping E2x2 the
+level repeated to about 1.1 ppm over 1 to 10 s (`gain_stability.md`, Section 4), well within $10^{-5}$. Over the 11.6 h
+record, though, the two inputs' common level drifted by $-62.4$ ppm/h, and in one stage of the record it rose at up
+to $+784$ ppm/h (`gain_stability.md`, Section 2). At those rates a $K$ set once stays within $10^{-5}$ for
+$10/62.4\ \mathrm{h} = 9.6$ min and $10/784\ \mathrm{h} = 46$ s.
+
+So the window the Read uses suits a calibration at $10^{-5}$ and needs no change. Summing the main lobe makes the
+reading independent of the tone's place between bins to $4 \times 10^{-15}$, more than nine orders of magnitude inside
+the requirement. The 7-term Blackman–Harris window's low sidelobes are what let 15 bins hold the whole tone. A flat-top
+window read at its largest bin would miss the requirement by a factor of 25. At $10^{-5}$ the reading is limited by
+the noise beside the tone, Eq. (385), which on a quiet interface asks for a tone above about $-51$ dBFS for one second.
+Outside the reading, $K$ is limited by the source's distortion against the DMM's true rms, Eq. (386), and by the
+interface's drift once $K$ is set.
+
+### 95.10 The averaged reading's standard error: the designs
+
+Section 95.9 found that at a precision of $10^{-5}$ the Read is limited by what changes the tone's level from one
+second to the next, not by the window. A number for that scatter, given with each averaged reading, lets the user see
+whether a reading meets the precision needed. Section 95.3 offered the standard deviation of the seconds and left it
+undecided, and the user then asked for the readings' standard error to be added. Two ways give it, a third gives both,
+and the unit and the place it shows are open too. Nothing is built yet. In what follows, $x_k$ is the rms value of
+block $k$ and $\bar{x}_\mathrm{A}$ their amplitude mean (Eq. 356), the reading itself.
+
+**A. Measured from the seconds.** The spread of the $N$ values, over $\sqrt{N}$ and relative to their mean:
+
+$$
+s = \sqrt{\frac{1}{N - 1} \sum_{k=1}^{N} \bigl(x_k - \bar{x}_\mathrm{A}\bigr)^2}, \qquad
+u_\mathrm{A} = \frac{s}{\sqrt{N}\,\bar{x}_\mathrm{A}}. \tag{387}
+$$
+
+It counts everything that moves the level from one second to the next: the noise beside the tone (Eq. 384), the
+interface's gain, whose level repeated to about 1.1 ppm over seconds on the Topping E2x2 (`gain_stability.md`,
+Section 4), and a source whose level wanders. It needs $N \ge 2$: a reading of one second has no spread, and its reply
+and title stay as they are now. With few seconds the value is itself rough. For independent seconds with Gaussian
+scatter, the relative standard deviation of $s$ is about
+
+$$
+\frac{\sigma_s}{s} \approx \frac{1}{\sqrt{2(N - 1)}}, \tag{388}
+$$
+
+which is 71 % for $N = 2$, 35 % for $N = 5$ and 24 % for $N = 10$: a standard error of 3 ppm from ten seconds means
+roughly 2 to 4 ppm. A drift across the $N$ seconds also enters $s$. A straight drift of $D$ per second spreads $N$
+values one second apart by $|D|\sqrt{(N^2 - 1)/12}$, so the E2x2's common drift of $-62.4$ ppm/h, 0.0173 ppm/s
+(`gain_stability.md`, Section 2), adds $0.0173 \times \sqrt{99/12} = 0.05$ ppm over ten seconds, which is negligible.
+The gateway keeps the $N$ values, at most ten, and takes their spread in a second pass; the blocks it takes do
+not change. The state's `reading` gains `std_error`, relative, null for one second.
+
+![Figure 267](figures/framework_read_se_measured.png)
+
+*Figure 267. Design A: the standard error measured from the spread of the $N$ seconds' rms values; a reading of one
+second has none. From `scripts_archive/cal_read_window/fig_read_stderr.py`.*
+
+**B. Predicted from the noise beside the tone.** Each block's `meas_spectrum` already measures the noise density
+beside the tone, $L_{\mathrm{d},k}$ in dBFS/√Hz (`noise_density_db`, Section 60), from the band's bins outside the
+tone's and the harmonics' lobes and their guards. With $\bar{L}_\mathrm{d}$ the power mean of the blocks' densities,
+the reading's level $L_\mathrm{t}$ and $B_\mathrm{s}$ of Eq. (383), Eq. (384) gives
+
+$$
+u_\mathrm{B} = \sqrt{\frac{r_\mathrm{s}}{2N}}, \qquad
+r_\mathrm{s} = 10^{(\bar{L}_\mathrm{d} - L_\mathrm{t})/10}\,\frac{B_\mathrm{s}}{\mathrm{Hz}}. \tag{389}
+$$
+
+It gives a value for one second too, and the value is steady from press to press, since it averages the noise over
+about two hundred bins at 1 kHz rather than over $N$ values. It counts only the white noise near the tone, though: the gain's flicker
+and a source's wander are not in it. On the E2x2, with the tone far above the noise, $u_\mathrm{B}$ can lie far below
+the scatter the level really has, for which the gain's 1.1 ppm sets a floor. It also takes the noise density as flat
+across the band, a sixth of an octave either side of $f_\mathrm{cal}$, which hum lines or a sloping noise floor in the
+band would break. $B_\mathrm{s}$ depends on the window and on the block's length; for the Read's window and 1 s it is
+the constant 3.673 Hz. The state's `reading` gains `noise_error`, relative.
+
+![Figure 268](figures/framework_read_se_noise.png)
+
+*Figure 268. Design B: the standard error predicted from the noise density each block measures beside the tone, Eq.
+(389); it leaves out the gain's and the source's slow wander. From
+`scripts_archive/cal_read_window/fig_read_stderr.py`.*
+
+**C. Both.** The reply gives both values, for instance ", standard error 3.1 ppm (noise 0.4 ppm)". A measured error
+well above the noise's share says that something other than the noise moves the level, the gain or the source; a
+measured error near it says that the noise sets the precision, and that a stronger tone or more seconds would lower it.
+For one second only the noise's share can be given. The reply is the longest of the three, and the state gains both
+fields.
+
+![Figure 269](figures/framework_read_se_both.png)
+
+*Figure 269. Design C: the measured standard error and the noise's share of it, side by side. From
+`scripts_archive/cal_read_window/fig_read_stderr.py`.*
+
+**The unit.** The value can be given in parts per million of the mean, $10^6\,u$, in which the user's $10^{-5}$ is
+10 ppm and in which `gain_stability.md` gives the gain's scatter. It can also be given in dB, $20\log_{10}(1 + u)$, the
+unit of the level shown: 1 ppm is $8.69 \times 10^{-6}$ dB, so on a level shown to 0.001 dB the error would read as
+0.00003 dB. Or it can be given in both.
+
+**Where it shows.** The Inputs panel's message line takes the reply. It keeps one line and cuts a longer text with an
+ellipsis, the whole text in its title (`calibration.js`, `LINE_CLASS`), so a longer reply moves nothing. The reading's
+cell keeps its fixed width of 11 em and shows the level, as now. The value can go:
+
+- **into the reply, the cell's title and the state**, the cell itself unchanged; or
+- **also into the cell**, which would need the cell wider or the level's digits fewer, since "−20.000 dBFS, clipped"
+  already fills its 11 em.
+
+Recommended: A, in ppm, in the reply, the cell's title and the state. A is the standard error that was asked for: it
+counts every cause of scatter, which is what decides whether a reading meets $10^{-5}$. With ten seconds its own
+uncertainty of 24 % is small enough to tell 1 ppm from 10 ppm.
+
+### 95.11 The standard error as decided and built
+
+The user chose design A, the standard error measured from the seconds (Eq. 387, Figure 267), given in ppm, in the
+reply, the reading cell's title and the state; the cell itself keeps the level.
+
+**The gateway** (`gateway/src/calibration.cpp`). `do_read` keeps the blocks' $x_k$, at most ten, and after their
+amplitude mean takes their sample standard deviation $s$ in a second pass over them. A sum of squares would give the
+same value with fewer correct digits: at 0.1 FS each square is $10^{-2}$, while at a spread of 1 ppm the squared
+deviations are $10^{-14}$, so the rounding of the squares, about $10^{-18}$ each, would leave only four digits of
+$s^2$. The reading's `std_error` is $s/(\sqrt{N}\,\bar{x}_\mathrm{A})$, null for one block, and the reply adds
+", standard error E ppm" after ", the mean of N readings of 1 s". `ppm_text` writes E to two significant digits
+("%.2g"), in whole ppm from 99.5 ppm up, where "%.2g" would turn to an exponent, and as "less than 0.001" below
+0.001 ppm. A reading of two seconds whose tone fell from 0.25 to 0.125 FS answers "input 2: -14.540 dBFS at
+1000.00 Hz, rms 0.132583 FS, the mean of 2 readings of 1 s, standard error 333333 ppm".
+
+**The page** (`frontend/web/calibration.js`, `calibration.html`). The reading cell's title adds ", standard error E
+ppm", written by `ppmText` as `ppm_text` writes it, after ", the mean of N readings of 1 s"; the cell shows the level
+as before, so nothing moves. The Input reading panel's information gives $u = s/(\sqrt{N}\,\bar{x})$ with $s$, what it
+counts, that a precision of $10^{-5}$ is 10 ppm, and that one second gives none. The Inputs panel's information says
+that the tooltip gives the standard error for an average.
+
+**interfaces.md**, Section 22.4: the `read` action's reply and the state's `reading`, which gains `std_error`, a
+fraction rather than ppm, null for one block.
+
+**The checks.** `gateway/checks/calibration_check.cpp`:
+
+- two seconds of 0.25 and 0.125 FS give $1/3$, "333333 ppm";
+- ten seconds, nine of 0.25 FS and one of 0.125, give $s = \sqrt{0.0140625/9} = 0.0395285$ in peak FS and
+  $s/(\sqrt{10} \times 0.2375) = 1/19$, "52632 ppm";
+- two seconds 10 ppm apart give $10^{-5}/2/(1 + 0.5 \times 10^{-5})$, "5 ppm";
+- three equal seconds give less than $10^{-9}$, "less than 0.001 ppm";
+- one second gives null and no standard error in the reply.
+
+`frontend/checks/calibration_page_check.js` checks the title for 3.14 ppm ("3.1"), $1/3$ ("333333"), 99.6 ppm
+("100"), $10^{-4}$ ppm ("less than 0.001") and 0.05 ppm ("0.05"), and no standard error for a reading of one second.
+
+The Windows build (`build.ps1 -RunChecks`) compiled with no warning, and all 70 check programs passed:
+`calibration_check` with 489 checks, 9 of them new, and `calibration_page_check.js` with 283, 6 of them new. The first
+run failed two of the new expectations, both of the check's own making. The case of two seconds 10 ppm apart read
+$5.0031 \times 10^{-6}$ against $4.99998 \times 10^{-6}$, $3.2 \times 10^{-9}$ apart: the stand-in's samples are
+float32, and each 1 s block repeats the same 48 sample values 1000 times, so their rounding does not average away and
+moves the two seconds' ratio by a few $10^{-9}$, far below anything $10^{-5}$ cares about. Its tolerance is now
+$10^{-8}$. The clipped reading's reply now has the standard error before "; the input clipped", and the check looks for
+both. On the Linux test computer, at 7777596e, `build.sh --run-checks` also compiled with no warning and all 70
+check programs passed, `calibration_check` with its 489 checks and the page checks among them. Not done: a
+reading of a live tone.
+
 ## 96. A linear level axis for the main page's spectrum and spectrogram
 
 The user asked whether the spectrum and the spectrogram support a linear level axis. They do not: both draw levels in

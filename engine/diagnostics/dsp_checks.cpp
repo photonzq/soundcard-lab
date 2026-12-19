@@ -3546,6 +3546,25 @@ static void check_gen_filter_response() {
     for (GenFilter* f : fl) std::free(f);
 }
 
+// A filtered wave keeps at most the 2047 harmonics harmonic_value plays a frame (performance_review.md, "Suggested
+// optimizations", C13): at 21 Hz all 1028 below 0.45 fs (0.45 x 48 000 / 21 = 1028.6), at 1 Hz 2047 of 21 600, at
+// 1e-5 Hz 2047 of 2.16e9 (which asked for 34.6 GB before), and at 1e-6 Hz, where 2.16e10 does not fit 32 bits, 2047.
+static void check_gen_filter_wave_cap() {
+    std::printf("generator filter: a filtered wave keeps at most the harmonics it plays\n");
+    GenFilter* F = gf_new(kGfSos, 3, nullptr, 0, kGfFir, 255);
+    for (const auto& c : {std::pair<double, uint32_t>{21.0, 1028}, {1.0, 2047}, {1e-5, 2047}, {1e-6, 2047}}) {
+        Generator g;
+        gen_init(&g, 1, kFs);
+        gen_add_wave(&g, 1, WAVE_SQUARE, c.first, 0.5, 0.5, 0.0, 0, UINT64_MAX, 480);
+        const char* why = gf_prepare(F, &g.src[0], 480);
+        char what[96];
+        std::snprintf(what, sizeof(what), "square at %g Hz: built, harmonics kept", c.first);
+        check(what, why == nullptr ? static_cast<double>(g.src[0].n_coef) : -1.0, c.second, 0);
+        gen_free(&g);
+    }
+    std::free(F);
+}
+
 static void check_gen_filter_exact() {
     std::printf("generator filter: every exact kind against the steady state of the filter (Eqs. 87 to 90)\n");
     GenFilter* F = gf_new(kGfSos, 3, nullptr, 0, kGfFir, 255);
@@ -5323,6 +5342,7 @@ int main() {
     check_named_refusals();
     check_gen_filter_response();
     check_gen_filter_exact();
+    check_gen_filter_wave_cap();
     check_gen_filter_streaming();
     check_gen_filter_blocks();
     check_gen_filter_changes();

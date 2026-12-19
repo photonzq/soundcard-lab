@@ -23,6 +23,14 @@ try {
     const kept = localStorage.getItem(SHOW_KEY);
     if (kept && [...$("show").options].some(o => o.value === kept)) $("show").value = kept;
 } catch (e) { /* no storage: the default */ }
+// A relative standard error in ppm as the gateway's reply gives it (calibration.cpp, ppm_text; plan Section
+// 95.11): two significant digits, whole ppm from 99.5 up, and "less than 0.001" below 0.001 ppm.
+function ppmText(u) {
+    const p = u * 1e6;
+    if (p < 0.001) return "less than 0.001";
+    if (p >= 99.5) return p.toFixed(0);
+    return String(Number(p.toPrecision(2)));
+}
 // The averages of a reading (plan Section 95), kept in the browser: they describe how a reading is taken, and the
 // calibration file does not hold them.
 const AVG_KEY = "scm-ui:calibration:averages";
@@ -602,7 +610,8 @@ function render() {
         put(readEl, r ? `${r.level_dbfs.toFixed(3)} dBFS` + (r.clipped ? ", clipped" : "") : "-",
             r ? `${r.level_dbfs.toFixed(3)} dBFS, ${r.x_rms_fs.toPrecision(6)} FS rms` +
                 (Number.isFinite(r.freq_hz) ? ` at ${r.freq_hz.toFixed(2)} Hz` : "") + (r.clipped ? ", clipped" : "") +
-                (r.averages > 1 ? `, the mean of ${r.averages} readings of 1 s` : "") : "-");
+                (r.averages > 1 ? `, the mean of ${r.averages} readings of 1 s` : "") +
+                (Number.isFinite(r.std_error) ? `, standard error ${ppmText(r.std_error)} ppm` : "") : "-");
         // a reading of an input that clipped in the caution colour, as its reply (ui_audit.md, CAL-8)
         readEl.className = "small value cal-cell-read" + (r?.clipped ? " status-warning" : "");
         put(document.getElementById(`cal-in-spl-${c}`), e?.fs_spl_db == null ? "-" : e.fs_spl_db.toFixed(2) + " dB SPL");
