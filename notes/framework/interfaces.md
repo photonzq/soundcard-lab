@@ -5278,7 +5278,7 @@ field and what it keeps on Save, and the rules for a later version.
 | Action | Fields | What the gateway does |
 |---|---|---|
 | `tone` | `output`, `freq_hz`, `dbfs`, `on` | Plays tone 0 on that output at the peak level (code 20), moving it there, or stops it (code 21) wherever it plays, leaving its outputs as they are, for the DMM; refused while the Sweeps page's sweep plays tone 0 ("refused: the sweep on the Sweeps page is using the tone"; Section 26.3) |
-| `read` | `input`, `freq_hz`, `seconds` | Takes a block of the raw input and measures the tone's rms in FS as the level sweep does (Section 21.2), in the third of an octave round `freq_hz`, so that hum or a louder line elsewhere is not taken for the tone; answers `x_rms_fs` and `level_dbfs` |
+| `read` | `input`, `freq_hz`, `seconds`, `averages` (optional) | Takes a block of the raw input and measures the tone's rms in FS as the level sweep does (Section 21.2), in the third of an octave round `freq_hz`, so that hum or a louder line elsewhere is not taken for the tone; answers `x_rms_fs` and `level_dbfs`. With `averages` $N$, a whole number from 1 to 10 (1 without it or with null), it takes the newest $N$ blocks of `seconds` each, one after the other and all at once from the engine's ring, measures each, and answers the mean of their $x_\mathrm{rms}$ (the amplitude mean, plan Section 95, Eq. 356), the level $20 \log_{10}(\sqrt{2}\, \bar{x})$ dBFS of that mean, the mean of the lines' frequencies, the power mean of their THD+N, and clipped when any block clipped; the reply adds ", the mean of N readings of 1 s". Refused with "the averages must be a whole number from 1 to 10", with "the engine's ring holds T s of the input, less than S s; take fewer averages" when the engine runs with a ring shorter than the reading (`--ring-seconds`), and with "no tone near f Hz on input n in reading k of N" when one block has no tone |
 | `set_output` | `output`, `v_dmm`, `a_fs` (optional) | $K_\mathrm{out} = \sqrt{2}\, V_\mathrm{DMM}/a$ (plan, Eq. 77); without `a_fs`, $a$ is the peak at which tone 1 plays on that output as the engine applied it (`tone.applied_dbfs`; a tone held at the level limit plays below the level asked for), and the reply adds ", from the tone's peak of -6.02 dBFS"; refused while the tone does not play on that output ("the tone does not play on output n; play it there and read the DMM first") or its applied level is unknown ("the level the tone plays at on output n is not known; play it again") |
 | `set_input` | `input`, `v_dmm`, `x_rms_fs` (optional) | $K_\mathrm{in} = V_\mathrm{DMM}/x_\mathrm{rms}$; without `x_rms_fs`, the last `read` of that input; refused with "read input n first" (and "; the last reading is of input m") when there is none or it is of another input |
 | `set_spl` | `input`, `l_cal_db`, `level_dbfs` (optional) | $L_\mathrm{FS} = L_\mathrm{cal} - L_\mathrm{dBFS}$ (plan, Eq. 79); without `level_dbfs`, the last `read` of that input, refused as for `set_input` |
@@ -5319,7 +5319,7 @@ its Sens Factor kept but not used, a reload of the input filters in which someth
 not be designed again at a new rate), `error` for a refusal; `channel` the input or output concerned, from 0, or null. A
 request leaves the other panels' replies as they were. An equaliser that cannot be designed again at a new rate is the
 gateway's own reply, without a tag, a warning in `compensation`. `message` repeats the last reply of any panel, also of
-an action no panel sends; and `reading` (the last `read`). And the message `calibration_view` to the Calibration page:
+an action no panel sends; and `reading` (the last `read`: `input`, `freq_hz`, `level_dbfs`, `x_rms_fs`, `f1_hz`, `thdn_db`, `clipped`, `averages` (the blocks averaged, 1 for one) and `at`). And the message `calibration_view` to the Calibration page:
 per input with a curve, `channel`, `f` (200 frequencies from 10 Hz to $0.45 f_s$, log-spaced), `target_db`,
 `realised_db` (the equaliser's response, null without one), `curve_f` and `curve_db` (the curve's own points), and on
 the grid `f`:
@@ -5347,8 +5347,10 @@ traces of `calibration_view` for the candidate curve: `f`, `target_db`, `realise
 
 `/calibration` is `frontend/web/calibration.html` and `calibration.js`, with the shared header, whose links gain
 Calibration as the ninth. Its panels: the file (name, note, calibration frequency, instruments, new, save, load, delete,
-the CSV imports and exports); outputs (per output, a tone at the calibration frequency and level, the DMM's reading,
-$K_\mathrm{out}$); inputs (per input, a reading of the tone, the DMM's reading, $K_\mathrm{in}$); sound pressure (per
+the CSV imports and exports); the input reading (Averages (s), the newest seconds a reading averages, 1 to 10, kept
+in the browser as `scm-ui:calibration:averages` and sent with each Read as `averages`); outputs (per output, a tone
+at the calibration frequency and level, the DMM's reading, $K_\mathrm{out}$); inputs (per input, a reading of the
+tone, the DMM's reading, $K_\mathrm{in}$); sound pressure (per
 input, the calibrator's level and its reading, or the microphone's sensitivity, giving $L_\mathrm{FS}$); curves (per
 input, from the latest FRA result, a CSV or a microphone file, each previewed before it applies; the range rule; the
 boost limit; a small curve per row; a plot of the curves, the targets, the equalisers and the compensated result, in
@@ -5358,6 +5360,11 @@ Each output row has one button, "Start tone" or "Stop tone" from the state's `to
 played in its title; Start tone asks first while tone 1 plays on another output ("Tone 1 plays on output 2. Move it to
 output 1?") and names an empty or out-of-range level instead of sending it ("refused here: enter output n's tone level,
 -60 to 0 dBFS peak"), and Set K and Set send an input's reading only when the last reading is of that input.
+Both tables give the DMM's value in two fields, DMM (V rms) and Amplitude (V pp), the convention of signal generators
+and oscilloscopes: typing in either writes the other at once, $V_\mathrm{pp} = 2\sqrt{2}\, V_\mathrm{rms}$ for a
+sine (plan Section 95.6, Eq. 359), rounded to 6 significant digits, and Set K takes the field typed last, converted
+exactly, as `v_dmm` in V rms; the fields are the page's alone, and neither the request nor the file changes. The
+reading's title adds ", the mean of N readings of 1 s" for an averaged reading.
 
 Under each panel that sends requests a reserved line shows that panel's reply (Section 22.4) when the gateway's level
 makes it a refusal (error colour) or a warning (caution colour), only on the page that sent the request or for the
@@ -5367,7 +5374,8 @@ gateway's own reply (Section 8.3); a plain confirmation is not shown. The sound 
 its full text as title and keeping its room when empty; there is no reply line at the bottom of the side column. A
 refusal the page gives itself ("refused here: …") goes to the line of the panel whose control was used until that panel
 sends its next request. A reading of an input that clipped shows ", clipped" in the caution colour, and every field is
-checked before sending (DMM above 0 V rms, calibrator 40 to 140 dB SPL, sensitivity above 0 mV/Pa, boost limit empty or
+checked before sending (DMM above 0 V rms or V pp, averages a whole number from 1 to 10,
+calibrator 40 to 140 dB SPL, sensitivity above 0 mV/Pa, boost limit empty or
 0 to 30 dB, tolerance 0.005 to 3 dB, calibration frequency 20 to 20000 Hz), a field at fault named "refused here: …" on
 the panel's line. Each output row says "playing" or "off" for tone 1 beside its buttons. The factor reads "1.50000 V/FS"
 and a "Full-scale sine" column "+0.51 dBV"; readout cells have fixed widths, the reading's cell its level with the rms
