@@ -1892,3 +1892,4 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `cal_read_window/section95_11.md`, `section95_11_run.md` | The text of plan Section 95.11 as inserted, and its paragraph on the build and the checks. | Historical |
 | `cal_read_window/insert_section95_11.py` | Plan Section 95.11 after Section 95.10, Section 95.10's sentence on the sums, and these rows. Argument: the repository root. | Historical |
 | `cal_read_window/commit_stderr.py` | The commit of the code, the checks, interfaces.md, the plan's Sections 95.10 and 95.11, their figures and these scripts through a temporary index. | Historical |
+| `cal_read_window/notes_stderr_linux.py` | Plan Section 95.11: the build and the checks on the Linux test computer; this row. Argument: the repository root. | Historical |
