@@ -262,9 +262,14 @@ struct StandIn {
             s.channels = 2;
             std::snprintf(s.device_name, sizeof(s.device_name), "synthetic ramp");
             const char* nm = i ? output.map.shm.name : input.map.shm.name;
-            std::snprintf(s.stream_mapping, sizeof(s.stream_mapping), "%s", nm);
+            // a name longer than the state's field would be cut and name another mapping: refused
+            if (std::snprintf(s.stream_mapping, sizeof(s.stream_mapping), "%s", nm) >=
+                static_cast<int>(sizeof(s.stream_mapping)))
+                return false;
         }
-        std::snprintf(state.results_mapping, sizeof(state.results_mapping), "%s", results.shm.name);
+        if (std::snprintf(state.results_mapping, sizeof(state.results_mapping), "%s", results.shm.name) >=
+            static_cast<int>(sizeof(state.results_mapping)))
+            return false;
         state_write(ctl.state, &state);
         const std::string dir_name = name_prefix() + "-engine";
         if (!directory.create(dir_name, kDirectoryBytes)) return false;
