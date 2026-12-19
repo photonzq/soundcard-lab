@@ -273,7 +273,8 @@ struct ResultBuffer {  // 256 bytes, then the values
     uint32_t trigger_channel;   // scope
     uint64_t trace_frames;      // scope: frames in the trace before any reduction to min-max pairs
     uint32_t cross_form;        // spectrum: 0 no cross row, 1 |G_ab|, 2 max(Re G_ab, 0+), 3 and 4 the correlation
-                                // against lag, plain and phase-transformed (CrossForm, spectrum.h)
+                                // against lag, plain and phase-transformed, 5 Re G_ab with its sign, linear
+                                // (CrossForm, spectrum.h)
     uint32_t cross_a;           // spectrum: the pair's channels, G_ab = conj(X_a) X_b
     uint32_t cross_b;
     uint32_t hop;               // spectrum: frames between segment starts

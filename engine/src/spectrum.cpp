@@ -323,7 +323,7 @@ double welch_equivalent_segments(const Welch* s) {
 void welch_hold(Welch* s, bool held) { s->held = held; }
 
 bool welch_set_cross(Welch* s, CrossForm form, uint32_t a, uint32_t b, bool invert) {
-    if (form != CROSS_OFF && (a >= s->cfg.channels || b >= s->cfg.channels || a == b || form > CROSS_CORRELATION_PHAT))
+    if (form != CROSS_OFF && (a >= s->cfg.channels || b >= s->cfg.channels || a == b || form > CROSS_REAL_SIGNED))
         return false;
     s->cross_form = form;
     s->cross_a = a;

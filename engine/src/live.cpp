@@ -450,14 +450,16 @@ static void publish_spectrum(Live* L) {
         rows = ch + 1;
         flags |= RESF_CROSS;
     } else if (w->cross_form != CROSS_OFF) {
-        // The cross row: |G_ab| or max(Re G_ab, 0+), in the same scaling as the channels' rows.
+        // The cross row: |G_ab| or max(Re G_ab, 0+) in dB, in the same scaling as the channels' rows; or Re G_ab with
+        // its sign (CROSS_REAL_SIGNED) as the linear value whose 10 log10 the dB forms would write (FS^2, or FS^2/Hz).
         const bool density = L->scaling == SCALE_DENSITY_DB;
+        const bool linear = w->cross_form == CROSS_REAL_SIGNED;
         welch_cross(w, density, L->cross);
         for (uint32_t i = 0; i < bins; ++i) {
             const double re = L->cross[2 * i], im = L->cross[2 * i + 1];
             double g = w->cross_form == CROSS_MAGNITUDE ? std::sqrt(re * re + im * im) : re;
             if (!density) g *= 2.0;
-            v[ch * bins + i] = static_cast<float>(g > 1e-30 ? 10.0 * std::log10(g) : -300.0);
+            v[ch * bins + i] = static_cast<float>(linear ? g : g > 1e-30 ? 10.0 * std::log10(g) : -300.0);
         }
         rows = ch + 1;
         flags |= RESF_CROSS;

@@ -1864,7 +1864,7 @@ int main(int argc, char** argv) {
                     fail(r, &status, 1, "no input stream");
                     break;
                 }
-                if (r->iargs[0] < CROSS_OFF || r->iargs[0] > CROSS_CORRELATION_PHAT) {
+                if (r->iargs[0] < CROSS_OFF || r->iargs[0] > CROSS_REAL_SIGNED) {
                     fail(r, &status, 3, "cross form out of range");
                     break;
                 }

@@ -1245,6 +1245,21 @@ static void check_live() {
     results_read(mem.p, 1, &hdr, vals.data(), vals.size());
     check("channel b inverted: flagged", (hdr.flags & RESF_CROSS_INVERTED) != 0, 1, 0);
     check("channel b inverted: real part at 1 kHz, not positive (dB)", vals[2 * 2401 + 100], -300.0, 0);
+    // The signed real part (CROSS_REAL_SIGNED, plan Section 96): the linear value 2 Re G_01 = 0.25^2 cos(pi/4), whose
+    // 10 log10 the real part above writes, and its negative with channel b inverted.
+    const double re_lin = 0.25 * 0.25 * std::cos(3.14159265358979323846 / 4.0);
+    check("cross row set (signed real part, channel b inverted)", live_spectrum_cross(&L, CROSS_REAL_SIGNED, 0, 1, true),
+          1, 0);
+    reader_start_at(&L.reader, 0);
+    live_poll(&L);
+    results_read(mem.p, 1, &hdr, vals.data(), vals.size());
+    check("signed real part: the result's form", hdr.cross_form, 5, 0);
+    check("signed real part, channel b inverted: at 1 kHz (FS^2)", vals[2 * 2401 + 100], -re_lin, 1e-6);
+    live_spectrum_cross(&L, CROSS_REAL_SIGNED, 0, 1);
+    reader_start_at(&L.reader, 0);
+    live_poll(&L);
+    results_read(mem.p, 1, &hdr, vals.data(), vals.size());
+    check("signed real part at 1 kHz (FS^2)", vals[2 * 2401 + 100], re_lin, 1e-6);
     live_spectrum_cross(&L, CROSS_MAGNITUDE, 0, 1, true);
     reader_start_at(&L.reader, 0);
     live_poll(&L);

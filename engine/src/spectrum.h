@@ -57,9 +57,11 @@ enum WindowKind : uint32_t {
 constexpr uint32_t kWindowKinds = 9;  // the window codes are 0 to kWindowKinds - 1
 enum AverageMode : uint32_t { AVG_LINEAR = 0, AVG_EXPONENTIAL = 1, AVG_PEAK_HOLD = 2, AVG_NONE = 3 };
 // CROSS_CORRELATION and CROSS_CORRELATION_PHAT: the cross row holds the correlation of the pair against lag
-// (welch_correlation), not a spectrum (framework_plan.md, Section 51).
+// (welch_correlation), not a spectrum (framework_plan.md, Section 51). CROSS_REAL_SIGNED: the real part with its sign,
+// as linear values rather than dB, for the page's linear level axis (framework_plan.md, Section 96).
 enum CrossForm : uint32_t {
-    CROSS_OFF = 0, CROSS_MAGNITUDE = 1, CROSS_REAL = 2, CROSS_CORRELATION = 3, CROSS_CORRELATION_PHAT = 4
+    CROSS_OFF = 0, CROSS_MAGNITUDE = 1, CROSS_REAL = 2, CROSS_CORRELATION = 3, CROSS_CORRELATION_PHAT = 4,
+    CROSS_REAL_SIGNED = 5
 };
 
 struct WelchConfig {
@@ -147,7 +149,8 @@ void welch_hold(Welch* s, bool held);
 // exp(-i 2 pi k frames / nfft) before it is averaged, which aligns it to the trigger to a fraction of a frame.
 inline void welch_set_shift(Welch* s, double frames) { s->shift = frames; }
 
-// Average the cross-spectrum of channels a and b (form CROSS_MAGNITUDE or CROSS_REAL), or stop (CROSS_OFF); the
+// Average the cross-spectrum of channels a and b (form CROSS_MAGNITUDE, CROSS_REAL or CROSS_REAL_SIGNED), or the
+// correlation (CROSS_CORRELATION, CROSS_CORRELATION_PHAT), or stop (CROSS_OFF); the
 // average starts again. With invert, channel b is taken with the opposite sign, G_ab = conj(X_a) (-X_b), for an
 // input that inverts the common signal: the real part and the correlations then see it in phase (plan Section
 // 85.6). Returns false for a channel out of range or a = b.
