@@ -1954,6 +1954,9 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | Script | What it did | Status |
 |---|---|---|
 | `fra_ir_markers/fra_ir_markers_tip.py` | The FRA page's Impulse response tip defines the dashed lines marked 2 to 5: the k-th harmonic's response L ln k ahead of the peak, L the sweep's rate constant from Sweep (s), Start (Hz) and Stop (Hz), the harmonics up to K = min(5, floor(f2/f1)) that the program reads, shown for a complete Logarithmic sweep only; in `frontend_edits/info_tips_texts_fra.py`, written into `fra.html` with `info_tips_apply.py --only fra-ir-help`. | Historical |
+| `fra_ir_markers/fra_ir_markers_labels_tip.py` | The same tip after the plot labelled its markers H1 to H5 and titled its time axis "Time (ms) →": the markers named as drawn, the peak's line as H1, and the direction of time; written into `fra.html` with `info_tips_apply.py --only fra-ir-help`. | Historical |
+| `fra_ir_markers/fra_ir_markers_shot.py` | A screenshot of the FRA page's Impulse response plot, served statically by `zoom_render_check.py`'s server (no gateway, no engine), with a synthetic logarithmic sweep's impulse and the 2nd to the 5th harmonic: the texts drawn and the panel. Arguments: the repository root and a folder for the screenshot. | Check |
+| `fra_ir_markers/notes_fra_ir_labels.py` | interfaces.md Section 13.3's sentence on the impulse plot's marks (H2 to H5, H1 on the peak, label backdrops, the time axis's title); with `--stage` HEAD's version plus this edit alone. Argument: the repository root. | Historical |
 
 ## A review of the cross-spectrum: the correlation's normalisation, the count with overlap, the phase transform (`cross_review/`, plan Section 101, interfaces.md Sections 11.2 and 30.1)
 

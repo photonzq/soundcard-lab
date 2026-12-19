@@ -1045,8 +1045,12 @@ function drawImpulse() {
     }
     c.lineWidth = 1;
     c.strokeStyle = cssVar("--marker");
+    // each harmonic's place of a logarithmic sweep, L ln k ahead of the linear response (interfaces.md, Section 13.3);
+    // with them the peak's line is the linear response, labelled H1 as they are H2 to H5, so it starts below the labels
+    const harmonics = sweepHarmonics && sweepHarmonics.run === impulse.run ? sweepHarmonics.harmonics : [];
+    const labelled = harmonics.length > 0;
     c.beginPath();
-    c.moveTo(p.m.l + x(impulse.peak_frame), p.m.t);
+    c.moveTo(p.m.l + x(impulse.peak_frame), p.m.t + (labelled ? 16 : 0));
     c.lineTo(p.m.l + x(impulse.peak_frame), p.m.t + p.ph);
     c.stroke();
     c.strokeStyle = cssVar(TRACES[0]);
@@ -1070,14 +1074,21 @@ function drawImpulse() {
         if (late !== early) c.lineTo(xpos, p.m.t + ys(late));
     }
     c.stroke();
-    // each harmonic's place, L ln k ahead of the linear response (interfaces.md, Section 13.3), where it is in the view
-    const harmonics = sweepHarmonics && sweepHarmonics.run === impulse.run ? sweepHarmonics.harmonics : [];
+    // each harmonic's place where it is in the view, a dashed line labelled Hk at the top, and H1 over the peak's line
     c.save();
     c.strokeStyle = c.fillStyle = cssVar("--marker");
     c.setLineDash([4, 3]);
     c.font = FONT;
     c.textAlign = "center";
     c.textBaseline = "top";
+    // a label over the plot area's colour, so that a grid or gate line under it does not run through its letters
+    const label = (text, gx) => {
+        const w = c.measureText(text).width || 7 * text.length;
+        c.fillStyle = cssVar("--plot");
+        c.fillRect(gx - w / 2 - 2, p.m.t + 1, w + 4, 14);
+        c.fillStyle = cssVar("--marker");
+        c.fillText(text, gx, p.m.t + 2);
+    };
     for (const hk of harmonics) {
         const frame = impulse.peak_frame + hk.offset_ms * impulse.sample_rate / 1000;
         if (frame < from || frame >= to) continue;
@@ -1086,11 +1097,13 @@ function drawImpulse() {
         c.moveTo(gx, p.m.t + 16);
         c.lineTo(gx, p.m.t + p.ph);
         c.stroke();
-        c.fillText(String(hk.k), gx, p.m.t + 2);
+        label("H" + hk.k, gx);
     }
+    if (labelled && impulse.peak_frame >= from && impulse.peak_frame < to) label("H1", p.m.l + x(impulse.peak_frame));
     c.restore();
     p.unclip();
-    p.frame(timeAxis.unit, gain.unit);
+    // the time axis titled with its direction, later to the right, so that harmonics ahead of the peak read as earlier
+    p.frame(`Time (${timeAxis.unit}) \u2192`, gain.unit);
     // the peak's time in a fixed-width box (interfaces.md, Section 9; ui_audit.md, FRA-16)
     el("impulse-info").innerHTML = "Peak " + fnum(impulse.peak_frame * scale, 5, 2, true) + " ms";
     el("impulse-info").title = el("impulse-info").textContent;

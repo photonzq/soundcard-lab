@@ -3306,8 +3306,10 @@ text's grey, keyed "noise", and the readout gives it last. **Save harm.**, in th
 norm. and shown only while the measurement picked last has them, writes `fra-N-harmonics.csv` with `frequency_hz`,
 `thd_dbc`, `hd2_dbc` to `hd5_dbc`, `thd_noise_dbc` and `hd2_noise_dbc` to `hd5_noise_dbc` (empty where not read), a
 file of its own since these frequencies are not the gated response's. The impulse
-plot marks each harmonic's place, $t_1$ plus `offset_ms`, with a dashed line labelled by its order where it lies in the
-view. The levels are ratios and do not change with the units. The snapshots and the Files page do not hold them yet.
+plot marks each harmonic's place, $t_1$ plus `offset_ms`, with a dashed line labelled H2 to H5 by its order where it
+lies in the view, and labels the peak's solid line H1, the linear response; each label stands on a backdrop of the
+plot area's colour (`--plot`), so that no grid or gate line runs through it. The plot's time axis is titled with its
+direction, "Time (ms) →" (µs or s at other spans), so that the harmonics read as earlier than the peak. The levels are ratios and do not change with the units. The snapshots and the Files page do not hold them yet.
 
 **Checks.** `gateway/checks/sweep_harmonics_check.cpp`: the synchronized sweep through a polynomial with band-limited
 harmonics, deconvolved by the engine's regularized division, read within the plan's tolerance of the exact levels;
