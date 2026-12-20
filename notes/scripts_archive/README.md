@@ -77,6 +77,10 @@ Each check takes the path of the note it checks, so the same scripts also check 
 |---|---|
 | `save_research_record.py` | Saves a research report as `../research_records/<program>_findings.md` and rewrites the temporary local paths in it to the copies kept in `../sources/` and `research_helpers/`. |
 | `research_helpers/<topic>/` | The helper scripts the research used, one folder per topic (arta, daqarta, others, rew, stack, theremino, va; for Section 12 interfaces, gain_stability, detectors; for Section 13 software_stack): HTML-to-text conversion, PDF page rendering at 160 dpi, page location, forum-post extraction and page fetching. Historical: they were run once to read the sources. The download folders they name are now `../sources/<topic>/` (`stack/fetch.sh` and `stack/locate.sh` take the folder from the `BASE` variable). |
+| `fig_rew_clock_drift.py` | rew_findings.md, Section D.5: the numbers of Eqs. 1 to 4 (the delay a clock difference puts on a log sweep, the two estimates, a high-pass's bias, a lost buffer's apparent ppm) and Figure 1, `../figures/rew_clock_drift.png`; the PDF goes to a folder given as argument, not kept in git. |
+| `research_helpers/rew/d5_clock_mechanism.md` | The text added to rew_findings.md, Section D.5. Historical. |
+| `research_helpers/rew/insert_d5_clock.py` | Added that text, the sources S28 to S31, an unknown in Section H and these rows. Historical. |
+| `research_helpers/rew/commit_d5_clock.py` | Committed them through a temporary index. Historical. |
 
 The ROGA pages were fetched with plain `curl` commands and converted with `research_helpers/va/html2text.py`; no
 separate script was written for them.
