@@ -2094,6 +2094,7 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `event_ring/section107.md` | The text of plan Section 107 as appended. | Historical |
 | `event_ring/insert_section107.py` | Appended Section 107 and these rows. Argument: the repository root. | Historical |
 | `event_ring/commit_section107.py` | The commit of the section, its figures, its output and these scripts through a temporary index. | Historical |
-| `event_ring/section107_1.md` | The text of plan Section 107.1 (what the ring carries, who reads it, what a bad record costs; Table 255) as inserted. | Historical |
+| `event_ring/section107_1.md` | The text of plan Section 107.1 (what the ring carries, who reads it, what a bad record costs; Table 255, now 261) as inserted. | Historical |
 | `event_ring/insert_section107_1.py` | Inserted 107.1, renumbered 107.1 to 107.4 as 107.2 to 107.5, and these rows. Argument: the repository root. | Historical |
 | `event_ring/commit_section107_1.py` | The commit of that change through a temporary index. | Historical |
+| `event_ring/renumber_table107_1.py` | 107.1's table renumbered 255 to 261, since Tables 255 to 260 were claimed for Section 108 first; and its commit through a temporary index (`commit_table107_1.py`). Argument: the repository root. | Historical |

@@ -2,11 +2,11 @@
 
 The ring is the engine's channel for notices. Each thing that happens gets one 64-byte record holding the stream's slot,
 the sample index where it happened, the time, a code, two arguments and a short text. Three kinds of thread write it,
-which is why it has several writers: each input's capture thread, the render thread, and the main thread (Table 255).
+which is why it has several writers: each input's capture thread, the render thread, and the main thread (Table 261).
 The codes `stream open`, `stream start`, `stream stop`, `error` and `mark` are defined but written nowhere at present;
 `core_checks`' stress test writes marks.
 
-*Table 255. What the engine writes into the event ring, by the thread that writes it (`engine/src/events.h`; writers in
+*Table 261. What the engine writes into the event ring, by the thread that writes it (`engine/src/events.h`; writers in
 `ingest.cpp`, `input_filter.cpp`, `output.cpp`, `passthrough.cpp`, `wasapi_stream.cpp`, `alsa_stream.cpp` and
 `engine_main.cpp`).*
 
