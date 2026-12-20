@@ -325,7 +325,7 @@ cmake --build --preset msvc-release --target diagnostics
 ```
 
 and run `core_checks`, `command_checks`, `dsp_checks`, `fft_checks`, `meters_checks`, `pass_checks`, `zoom_checks`,
-`platform_checks` and `input_controls_checks` from the build folder (on Linux the same names, built with `--preset
+`asio_core_checks`, `platform_checks` and `input_controls_checks` from the build folder (on Linux the same names, built with `--preset
 linux-release`; there `input_controls_checks` also runs outside tools that fail in each way). `layout_dump`, built with
 them, is compared with the Python check library's layout by `python frontend/checks/layout_check.py <path of
 layout_dump>`. `zoom_checks --dump DIR` also writes the zoom spectrum's decimation chain stage by stage, which `python

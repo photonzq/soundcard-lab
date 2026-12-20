@@ -403,7 +403,7 @@ cmake --build --preset linux-release --target diagnostics
 Run the check programs, which need no sound card:
 
 ```bash
-cd ~/soundcard-engine-build/linux-release && ./core_checks && ./command_checks && ./dsp_checks && ./fft_checks && ./simd_checks && ./meters_checks && ./pass_checks && ./zoom_checks && ./platform_checks
+cd ~/soundcard-engine-build/linux-release && ./core_checks && ./command_checks && ./dsp_checks && ./fft_checks && ./simd_checks && ./meters_checks && ./pass_checks && ./zoom_checks && ./asio_core_checks && ./platform_checks
 ```
 
 The preset `linux-debug` builds without optimisation and `linux-tsan` with ThreadSanitizer.
@@ -562,6 +562,10 @@ distributed under GPLv3, with its source. To make one:
 3. Under GPLv3 the name ASIO and its logo are optional, but where they are used Steinberg's trademark rules apply, as
    under its own licence: no "ASIO" in the product name, the sentence "ASIO is a registered trademark of Steinberg
    Media Technologies GmbH." in the credits and documentation, and the ASIO logo in the dialog that switches ASIO on.
+4. Built so far: the control thread, the driver list and the probe `asio_probe` (`--driver`, `--size`, `--rate`,
+   `--run SECONDS`), and the ASIO stream (`src/asio_stream.h`), whose work at each buffer switch is the portable core
+   `src/asio_core.h`. `asio_core_checks` checks the core with a simulated driver on every platform, and
+   `asio_stream_check` (in the diagnostics) runs the stream on a real driver. The engine does not use the stream yet.
 
 ## Next steps
 

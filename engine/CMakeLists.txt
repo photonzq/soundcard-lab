@@ -57,6 +57,7 @@ find_package(Threads REQUIRED)
 add_library(engine_core STATIC
     src/sample.cpp
     src/ingest.cpp
+    src/asio_core.cpp
     src/fft.cpp
     src/spectrum.cpp
     src/generator.cpp
@@ -149,8 +150,9 @@ if(WIN32)
     target_link_libraries(engine_win PUBLIC engine_platform ole32 avrt shell32)
     if(ENGINE_WITH_ASIO)
         # The ASIO host (asio_host.h: the control thread, the driver list and a driver's description) and its probe
-        # (framework_plan.md, Section 110.12, step 4).
-        target_sources(engine_win PRIVATE src/asio_host.cpp)
+        # (framework_plan.md, Section 110.12, step 4), and the ASIO stream (asio_stream.h, step 5), whose work at each
+        # switch is the portable core's (asio_core.h, in engine_core).
+        target_sources(engine_win PRIVATE src/asio_host.cpp src/asio_stream.cpp)
         target_link_libraries(engine_win PUBLIC asio_sdk user32)
         target_compile_definitions(engine_win PUBLIC SCM_ASIO)
         add_executable(asio_probe apps/asio_probe.cpp)

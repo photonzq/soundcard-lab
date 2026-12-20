@@ -36,6 +36,9 @@ add_engine_diagnostic(zoom_checks engine_core)
 # The modulation on the generator's rows (gen_mod.h; framework_plan.md, Section 105).
 add_engine_diagnostic(mod_checks engine_core)
 add_engine_diagnostic(filter_feed_tool engine_core)
+# The ASIO stream's work at each switch (asio_core.h; framework_plan.md, Section 110.12, step 5), with a simulated
+# driver: no SDK and no device needed.
+add_engine_diagnostic(asio_core_checks engine_core)
 # Floor flicker and phase-noise-like skirts with one tone (framework_plan.md, Section 63).
 add_engine_diagnostic(floor_flicker_tool engine_test_source)
 add_engine_diagnostic(platform_checks engine_platform)
@@ -48,7 +51,7 @@ if(NOT WIN32)
     target_sources(input_controls_checks PRIVATE ${PROJECT_SOURCE_DIR}/src/tool_run_posix.cpp)
     target_compile_definitions(input_controls_checks PRIVATE SCM_HAVE_TOOL_RUN=1)
 endif()
-add_custom_target(diagnostics DEPENDS core_checks command_checks dsp_checks simd_checks fft_checks fra_periodic_checks fra_snr_checks spectrum_extras_checks triggered_average_checks meters_checks pass_checks zoom_checks mod_checks filter_feed_tool
+add_custom_target(diagnostics DEPENDS core_checks command_checks dsp_checks simd_checks fft_checks fra_periodic_checks fra_snr_checks spectrum_extras_checks triggered_average_checks meters_checks pass_checks zoom_checks mod_checks filter_feed_tool asio_core_checks
                   floor_flicker_tool platform_checks layout_dump input_controls_checks)
 
 if(WIN32)
@@ -57,4 +60,10 @@ if(WIN32)
     add_engine_diagnostic(loopback_probe engine_win)
     add_engine_diagnostic(sysfx_tool engine_win)
     add_dependencies(diagnostics device_lister fft_demo loopback_probe sysfx_tool)
+    if(ENGINE_WITH_ASIO)
+        # The ASIO stream on a real driver (asio_stream.h; framework_plan.md, Section 110.12, step 5): silent outputs
+        # unless --noise is given.
+        add_engine_diagnostic(asio_stream_check engine_win)
+        add_dependencies(diagnostics asio_stream_check)
+    endif()
 endif()
