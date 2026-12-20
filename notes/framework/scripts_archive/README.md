@@ -2199,3 +2199,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `asio_plan/insert_section110_13.py` | Appends Section 110.13 and inserts [L11] after [L10], refusing unless the plan's highest section, equation, table and figure are 110, 448, 273 and 348. | Historical |
 | `auto_refinement/merge_into_main.py` (reused) | Moved the Drive checkout's main from 46c7751d to 48b25563, the branch `asio-duplex` with phase 1, without a checkout there; 19 paths, read back unchanged. | Current |
 | `asio_plan/readme_asio_plan_5.py` | These rows. | Historical |
+| `asio_plan/section110_14.md` | The text of plan Section 110.14 (step 2 as built: the duplex thread under WASAPI, its link with the main thread, the live check's results and one observation left open), as inserted. | Plan |
+| `asio_plan/insert_section110_14.py` | Appends Section 110.14, refusing unless the plan's highest section, equation, table and figure are 110, 448, 273 and 348. | Historical |
+| `asio_plan/diag_input_reopens.py` | Diagnostic run in the clone's build folder: the engine with or without `--duplex`, the input reopened N times, then the output, printing the engine's input warnings; showed that the repeated packets and the gap or two per start are the device's in either mode. Arguments: the engine's build folder and the repository. | Historical |
+| `asio_plan/patch_duplex_check.py` | One-off, run twice from standard input: the live check's `--no-duplex` baseline and its warnings at the end, then two gaps allowed per window. | Historical |
+| `asio_plan/readme_asio_plan_6.py` | These rows. | Historical |
