@@ -2133,3 +2133,14 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `auto_refinement/section108_9.md` | The text of plan Section 108.9 as placed: the automatic refinement as decided and why no pass needs a new pilot. | Historical |
 | `auto_refinement/notes_refinement_decided.py` | Places plan Section 108.9 at the end of Section 108, and these rows. | Historical |
 | `auto_refinement/commit_section108_9.py` | The commit of Section 108.9 and these scripts through a temporary index, the plan and this README as the committed versions with these changes alone. | Historical |
+
+## Which endings the crash report misses (`crash_abort/`, interfaces.md Section 38.1, fault 4)
+
+| Script | What it did | Status |
+|---|---|---|
+| `crash_abort/crash_abort_probe.cpp` | A program with the repository's crash report built in, ended in one of six ways (null write, `abort()`, an exception out of a `noexcept` function, an exception escaping a thread, a pure virtual call, an invalid C library argument); a second argument `handlers` adds a plain SIGABRT handler and an invalid-parameter handler. | Current |
+| `crash_abort/crash_abort_probe.ps1` | Builds the probe with MSVC into a folder given as argument and runs every way, without and with the plain handlers; prints whether a report came and the exit code. Run from the repository root. | Current |
+| `crash_abort/crash_abort_probe.sh` | The same on Linux with g++. Arguments: the repository root, an output folder. | Current |
+| `crash_abort/fault4_text.md`, `crash_abort/insert_fault4.py` | The text added to interfaces.md Section 38.1 after the faults, and its insertion with these rows. Argument: the repository root. | Historical |
+| `crash_abort/commit_fault4.py` | The commit of the text, the output and these scripts through a temporary index. | Historical |
+
