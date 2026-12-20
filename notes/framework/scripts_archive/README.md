@@ -2211,6 +2211,14 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `asio_plan/e2x2_asio_numbers.py` | The E2x2's latencies beyond one buffer, their rule, and Eq. (448)'s loop delay with Eq. (42)'s crossover for the fast path in the callback and in a thread fed by it, from the probe's record. Prints only. | Current |
 | `asio_plan/insert_section110_16.py` | Inserts Section 110.16 before Section 111 and corrects Section 110.4's remark on Thesycon's single buffer size, refusing unless the plan's highest section, equation, table and figure are 111, 464, 284 and 355 (another session's Table 284 came first). | Historical |
 | `asio_plan/readme_asio_plan_8.py` | These rows. | Historical |
+| `asio_plan/section110_17.md` | The text of plan Section 110.17 (step 5 as built: the ASIO stream, whose work at each buffer switch is a portable core checked with a simulated driver, and its first runs on the E2x2), as inserted. | Plan |
+| `asio_plan/section110_17_fixes.py` | Corrections of that text before its insertion: each clock rate named with its buffer size, the run timer's resolution, asio.h's remark on the buffer-size message. | Historical |
+| `asio_plan/insert_section110_17.py` | Inserts Section 110.17 before Section 111 without numbered items, refusing unless the plan's highest section, equation, table and figure are 111, 464, 284 and 355. | Historical |
+| `asio_plan/register_asio_stream_build.py` | The step's one-off edits of the clone, in four steps: the guard word beyond each simulated half, the core, glue and check in the build files and check runners, the live check for ASIO builds, and the new check and tool in the diagnostics README, BUILDING.md and the engine's README. | Historical |
+| `asio_plan/asio_stream_runs.ps1` | The Windows side of the step: the builds, the mutation test of the simulated-driver check (`-Mutation`), and the recorded runs of the stream on the E2x2 with silent outputs. | Current |
+| `asio_plan/asio_core_checks_linux.sh` | The Linux side: the core and its check built with GCC in release and with ThreadSanitizer from an export in a scratch folder, run (TSan with `setarch -R`), the outputs saved, the folder removed. | Current |
+| `asio_plan/records_110_17.py` | Writes the step's three records into `research_records/asio_plan/` from the saved outputs. | Historical |
+| `asio_plan/readme_asio_plan_9.py` | These rows. | Historical |
 
 ## A curve fit of poles and zeros, as on the 35670A and the SR785 (`pz_fit/`, plan Section 111)
 

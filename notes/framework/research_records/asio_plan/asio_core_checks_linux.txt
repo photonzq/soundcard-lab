@@ -1,0 +1,114 @@
+=== asio_core_checks, GCC 13.3, linux-release (0 warnings in the build of engine_core and the check)
+the sample types
+  ok   supported types with the wrong size in bytes (of 9): value 0, reference 0, error 0, tolerance 0
+  ok   big-endian and DSD types taken (of 5): value 0, reference 0, error 0, tolerance 0
+  ok   set up with an Int32MSB input refused: value 1, reference 1, error 0, tolerance 0
+  ok   set up with a DSD output refused: value 1, reference 1, error 0, tolerance 0
+  ok   set up with a size of 0 refused: value 1, reference 1, error 0, tolerance 0
+a duplex stream: inputs Int32LSB, Int16LSB, Int24LSB, Int32LSB20; outputs Int32LSB, Int16LSB, Int24LSB, Float32LSB, Float64LSB, Int32LSB18; 64 frames per half at 48 kHz, L_in 160, L_out 224; the output's largest write 48 frames, so that each half takes two renders
+  ok   the ingest takes full-scale 32-bit words (FMT_I32 = 4): value 4, reference 4, error 0, tolerance 0
+  ok   switches served: value 221, reference 221, error 0, tolerance 0
+  ok   switches seen from the other thread, at most: value 0, reference 0, error 0, tolerance 0
+  ok   jumps: value 1, reference 1, error 0, tolerance 0
+  ok   frames jumped (3 halves): value 192, reference 192, error 0, tolerance 0
+  ok   positions back: value 1, reference 1, error 0, tolerance 0
+  ok   restarts: value 1, reference 1, error 0, tolerance 0
+  ok   input samples that differ from the driver's codes: value 0, reference 0, error 0, tolerance 0
+  ok   input samples compared: value 56576, reference 56576, error 0, tolerance 0
+  ok   input records off Eq. (446), the position, the size or the discontinuity mark: value 0, reference 0, error 0, tolerance 0
+  ok   input gap records: value 1, reference 1, error 0, tolerance 0
+  ok   input frames in the ring (switches x N + the 3 halves of zeros): value 14336, reference 14336, error 0, tolerance 0
+  ok   ingest: packets: value 221, reference 221, error 0, tolerance 0
+  ok   ingest: gap frames: value 192, reference 192, error 0, tolerance 0
+  ok   ingest: sessions (the start, the position back, the restart): value 3, reference 3, error 0, tolerance 0
+  ok   ingest: positions back: value 1, reference 1, error 0, tolerance 0
+  ok   ingest: discontinuities (the jump, the position back): value 2, reference 2, error 0, tolerance 0
+  ok   ingest: repeats dropped in the burst: value 0, reference 0, error 0, tolerance 0
+  ok   ingest: packets refused or dropped by the time rule: value 0, reference 0, error 0, tolerance 0
+  ok   output 1: codes in the half that differ from the published frames: value 0, reference 0, error 0, tolerance 0
+  ok   output 2: codes in the half that differ from the published frames: value 0, reference 0, error 0, tolerance 0
+  ok   output 3: codes in the half that differ from the published frames: value 0, reference 0, error 0, tolerance 0
+  ok   output 4: codes in the half that differ from the published frames: value 0, reference 0, error 0, tolerance 0
+  ok   output 5: codes in the half that differ from the published frames: value 0, reference 0, error 0, tolerance 0
+  ok   output 6: codes in the half that differ from the published frames: value 0, reference 0, error 0, tolerance 0
+  ok   output samples compared: value 84864, reference 84864, error 0, tolerance 0
+  ok   output records off n0 - L_out and the switch's time, or out of sequence: value 0, reference 0, error 0, tolerance 0
+  ok   output gap records: value 1, reference 1, error 0, tolerance 0
+  ok   output render records (two per half): value 442, reference 442, error 0, tolerance 0
+  ok   output frames in the ring (switches x N + the 3 halves skipped): value 14336, reference 14336, error 0, tolerance 0
+  ok   output: frames skipped: value 192, reference 192, error 0, tolerance 0
+  ok   output: underruns: value 1, reference 1, error 0, tolerance 0
+  ok   output: samples held at the level limit, some: value 1, reference 1, error 0, tolerance 0
+  ok   output: the first record starts the session: value 1, reference 1, error 0, tolerance 0
+  ok   output: the first record's time (none: no frame of the stream sounds yet): value 0, reference 0, error 0, tolerance 0
+  (the other thread polled the counts 14212 times)
+inputs Float32LSB and Float64LSB, no output attached (outputs Int24LSB and Float64LSB)
+  ok   the ingest takes floats (FMT_F32 = 5): value 5, reference 5, error 0, tolerance 0
+  ok   input samples that differ from the driver's values: value 0, reference 0, error 0, tolerance 0
+  ok   input records off Eq. (446) or the position: value 0, reference 0, error 0, tolerance 0
+  ok   output bytes not silent, or written beyond the half: value 0, reference 0, error 0, tolerance 0
+inputs Float32LSB (to +-1.5) and Int24LSB, no time known, input only
+  ok   the ingest takes full-scale words (FMT_I32 = 4): value 4, reference 4, error 0, tolerance 0
+  ok   input samples that differ (floats held at +-1): value 0, reference 0, error 0, tolerance 0
+  ok   input records with a time or off the position: value 0, reference 0, error 0, tolerance 0
+the ingest's default policy in a burst of 8 silent halves 3 us apart
+  ok   repeats dropped with the default policy (all but the first): value 7, reference 7, error 0, tolerance 0
+PASS: 0 failed
+
+=== asio_core_checks, GCC 13.3, linux-tsan (ThreadSanitizer; run with setarch -R, as this TSan needs the address randomisation off)
+the sample types
+  ok   supported types with the wrong size in bytes (of 9): value 0, reference 0, error 0, tolerance 0
+  ok   big-endian and DSD types taken (of 5): value 0, reference 0, error 0, tolerance 0
+  ok   set up with an Int32MSB input refused: value 1, reference 1, error 0, tolerance 0
+  ok   set up with a DSD output refused: value 1, reference 1, error 0, tolerance 0
+  ok   set up with a size of 0 refused: value 1, reference 1, error 0, tolerance 0
+a duplex stream: inputs Int32LSB, Int16LSB, Int24LSB, Int32LSB20; outputs Int32LSB, Int16LSB, Int24LSB, Float32LSB, Float64LSB, Int32LSB18; 64 frames per half at 48 kHz, L_in 160, L_out 224; the output's largest write 48 frames, so that each half takes two renders
+  ok   the ingest takes full-scale 32-bit words (FMT_I32 = 4): value 4, reference 4, error 0, tolerance 0
+  ok   switches served: value 221, reference 221, error 0, tolerance 0
+  ok   switches seen from the other thread, at most: value 0, reference 0, error 0, tolerance 0
+  ok   jumps: value 1, reference 1, error 0, tolerance 0
+  ok   frames jumped (3 halves): value 192, reference 192, error 0, tolerance 0
+  ok   positions back: value 1, reference 1, error 0, tolerance 0
+  ok   restarts: value 1, reference 1, error 0, tolerance 0
+  ok   input samples that differ from the driver's codes: value 0, reference 0, error 0, tolerance 0
+  ok   input samples compared: value 56576, reference 56576, error 0, tolerance 0
+  ok   input records off Eq. (446), the position, the size or the discontinuity mark: value 0, reference 0, error 0, tolerance 0
+  ok   input gap records: value 1, reference 1, error 0, tolerance 0
+  ok   input frames in the ring (switches x N + the 3 halves of zeros): value 14336, reference 14336, error 0, tolerance 0
+  ok   ingest: packets: value 221, reference 221, error 0, tolerance 0
+  ok   ingest: gap frames: value 192, reference 192, error 0, tolerance 0
+  ok   ingest: sessions (the start, the position back, the restart): value 3, reference 3, error 0, tolerance 0
+  ok   ingest: positions back: value 1, reference 1, error 0, tolerance 0
+  ok   ingest: discontinuities (the jump, the position back): value 2, reference 2, error 0, tolerance 0
+  ok   ingest: repeats dropped in the burst: value 0, reference 0, error 0, tolerance 0
+  ok   ingest: packets refused or dropped by the time rule: value 0, reference 0, error 0, tolerance 0
+  ok   output 1: codes in the half that differ from the published frames: value 0, reference 0, error 0, tolerance 0
+  ok   output 2: codes in the half that differ from the published frames: value 0, reference 0, error 0, tolerance 0
+  ok   output 3: codes in the half that differ from the published frames: value 0, reference 0, error 0, tolerance 0
+  ok   output 4: codes in the half that differ from the published frames: value 0, reference 0, error 0, tolerance 0
+  ok   output 5: codes in the half that differ from the published frames: value 0, reference 0, error 0, tolerance 0
+  ok   output 6: codes in the half that differ from the published frames: value 0, reference 0, error 0, tolerance 0
+  ok   output samples compared: value 84864, reference 84864, error 0, tolerance 0
+  ok   output records off n0 - L_out and the switch's time, or out of sequence: value 0, reference 0, error 0, tolerance 0
+  ok   output gap records: value 1, reference 1, error 0, tolerance 0
+  ok   output render records (two per half): value 442, reference 442, error 0, tolerance 0
+  ok   output frames in the ring (switches x N + the 3 halves skipped): value 14336, reference 14336, error 0, tolerance 0
+  ok   output: frames skipped: value 192, reference 192, error 0, tolerance 0
+  ok   output: underruns: value 1, reference 1, error 0, tolerance 0
+  ok   output: samples held at the level limit, some: value 1, reference 1, error 0, tolerance 0
+  ok   output: the first record starts the session: value 1, reference 1, error 0, tolerance 0
+  ok   output: the first record's time (none: no frame of the stream sounds yet): value 0, reference 0, error 0, tolerance 0
+  (the other thread polled the counts 54404 times)
+inputs Float32LSB and Float64LSB, no output attached (outputs Int24LSB and Float64LSB)
+  ok   the ingest takes floats (FMT_F32 = 5): value 5, reference 5, error 0, tolerance 0
+  ok   input samples that differ from the driver's values: value 0, reference 0, error 0, tolerance 0
+  ok   input records off Eq. (446) or the position: value 0, reference 0, error 0, tolerance 0
+  ok   output bytes not silent, or written beyond the half: value 0, reference 0, error 0, tolerance 0
+inputs Float32LSB (to +-1.5) and Int24LSB, no time known, input only
+  ok   the ingest takes full-scale words (FMT_I32 = 4): value 4, reference 4, error 0, tolerance 0
+  ok   input samples that differ (floats held at +-1): value 0, reference 0, error 0, tolerance 0
+  ok   input records with a time or off the position: value 0, reference 0, error 0, tolerance 0
+the ingest's default policy in a burst of 8 silent halves 3 us apart
+  ok   repeats dropped with the default policy (all but the first): value 7, reference 7, error 0, tolerance 0
+PASS: 0 failed
+ThreadSanitizer warnings: 0
