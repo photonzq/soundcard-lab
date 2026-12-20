@@ -47,7 +47,7 @@
     },
     {
       "name": "msvc-asio-debug",
-      "displayName": "MSVC, debug, with ASIO (needs the ASIO SDK in third_party/asiosdk)",
+      "displayName": "MSVC, debug, with ASIO (the SDK's host files in third_party/asiosdk; GPLv3)",
       "inherits": "windows-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",

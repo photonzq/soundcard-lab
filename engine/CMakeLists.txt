@@ -8,18 +8,25 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(ENGINE_ASAN "Build with AddressSanitizer (MSVC: /fsanitize=address; use a build type without /RTC)" OFF)
 option(ENGINE_TSAN "Build with ThreadSanitizer (Clang or GCC on Linux or macOS only)" OFF)
 
-# ASIO support from Steinberg's ASIO SDK, used under the SDK's GPLv3 option: a build with ENGINE_WITH_ASIO is
-# distributed under GPLv3. The SDK is not part of the repository; unpack it into third_party/asiosdk (ignored by git)
-# or point ASIO_SDK_DIR at it. Nothing uses it yet; the first prototypes use WASAPI.
+# ASIO support from Steinberg's ASIO SDK 2.3.5, whose host files the repository holds in third_party/asiosdk (SOURCE.md
+# there), used under the SDK's GPLv3 option: a build with ENGINE_WITH_ASIO is distributed under GPLv3 (framework_plan.md,
+# Sections 38.4 and 110). Windows only. The three host-side sources are compiled into asio_sdk in a directory of its
+# own (cmake/asio_sdk), added here before the engine's directory-wide options and definitions; the Windows audio layer
+# links it, and its code sees SCM_ASIO.
 option(ENGINE_WITH_ASIO "Build ASIO support from the Steinberg ASIO SDK (GPLv3 option)" OFF)
 set(ASIO_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/asiosdk" CACHE PATH
-    "Folder of the unpacked ASIO SDK, the one that contains common/asio.h")
+    "Folder of the ASIO SDK, the one that contains common/asio.h")
 if(ENGINE_WITH_ASIO)
-    if(NOT EXISTS "${ASIO_SDK_DIR}/common/asio.h")
-        message(FATAL_ERROR "ENGINE_WITH_ASIO is ON, but ${ASIO_SDK_DIR}/common/asio.h was not found. Download the "
-                            "SDK from https://www.steinberg.net/asiosdk and unpack it there, or set ASIO_SDK_DIR.")
+    if(NOT WIN32)
+        message(FATAL_ERROR "ENGINE_WITH_ASIO is ON, but ASIO is a Windows interface: configure without it here.")
     endif()
-    message(STATUS "ASIO SDK found in ${ASIO_SDK_DIR}; builds with ASIO are distributed under GPLv3")
+    if(NOT EXISTS "${ASIO_SDK_DIR}/common/asio.h")
+        message(FATAL_ERROR "ENGINE_WITH_ASIO is ON, but ${ASIO_SDK_DIR}/common/asio.h was not found. The repository "
+                            "holds the SDK's host files in third_party/asiosdk: check that the folder is complete, or "
+                            "set ASIO_SDK_DIR to another copy of the SDK.")
+    endif()
+    add_subdirectory(cmake/asio_sdk)
+    message(STATUS "ASIO SDK in ${ASIO_SDK_DIR}; builds with ASIO are distributed under GPLv3")
 endif()
 
 if(MSVC)
@@ -140,6 +147,10 @@ if(WIN32)
         src/wasapi_input_controls.cpp
         src/device_list.cpp)
     target_link_libraries(engine_win PUBLIC engine_platform ole32 avrt shell32)
+    if(ENGINE_WITH_ASIO)
+        target_link_libraries(engine_win PUBLIC asio_sdk)
+        target_compile_definitions(engine_win PUBLIC SCM_ASIO)
+    endif()
 
     add_executable(engine apps/engine_main.cpp)
     target_link_libraries(engine PRIVATE engine_win)

@@ -552,15 +552,16 @@ since Windows 10 version 1703 ([USB Audio 2.0 drivers](https://learn.microsoft.c
 No ASIO SDK is needed for it.
 
 ASIO is planned under the ASIO SDK's GPLv3 option, which needs no agreement with Steinberg. A build that includes it is
-distributed under GPLv3, with its source. To prepare it:
+distributed under GPLv3, with its source. To make one:
 
-1. Download the SDK from <https://www.steinberg.net/asiosdk> and unpack it into `third_party/asiosdk/`, so that
-   `third_party/asiosdk/common/asio.h` exists. The folder is ignored by git.
-2. Configure with the preset `msvc-asio-debug` (or set `ENGINE_WITH_ASIO=ON` and, for another location,
-   `ASIO_SDK_DIR`). Nothing uses the SDK yet; the option only checks that it is in place.
-3. Under both of the SDK's licences, Steinberg's trademark rules apply: no "ASIO" in the product name, the sentence
-   "ASIO is a registered trademark of Steinberg Media Technologies GmbH." in the credits and documentation, and the
-   ASIO logo in the dialog that switches ASIO on.
+1. The SDK's host files, version 2.3.5, are in `third_party/asiosdk/`; its `SOURCE.md` says where they come from and
+   under which licences, so a build needs no download.
+2. Configure with the preset `msvc-asio-debug` (or set `ENGINE_WITH_ASIO=ON` and, for another copy of the SDK,
+   `ASIO_SDK_DIR`). The option compiles the SDK's host files into the library `asio_sdk`, which the Windows audio layer
+   links, and defines `SCM_ASIO` for its code.
+3. Under GPLv3 the name ASIO and its logo are optional, but where they are used Steinberg's trademark rules apply, as
+   under its own licence: no "ASIO" in the product name, the sentence "ASIO is a registered trademark of Steinberg
+   Media Technologies GmbH." in the credits and documentation, and the ASIO logo in the dialog that switches ASIO on.
 
 ## Next steps
 
