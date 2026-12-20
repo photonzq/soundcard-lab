@@ -447,22 +447,61 @@ static float* table_from_spectrum(const double* half, uint32_t length) {
 
 static bool power_of_two(uint32_t n) { return n >= 4 && (n & (n - 1)) == 0; }
 
-int gen_add_periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, bool pink, double f_lo, double f_hi,
-                           double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames,
-                           bool speech) {
+// The spectra of periodic noise (gen_add_periodic_noise and gen_add_sti_speech_noise).
+enum PeriodicShape { PS_WHITE, PS_PINK, PS_SPEECH_SHAPED, PS_STI_SPEECH };
+
+// IEC 60268-16:2020 Table A.4, male speech: the octave levels relative to the A-weighted speech level, 125 Hz to 8 kHz,
+// in dB (as the Architectural Institute of Japan's benchmark A-21 prints the table,
+// https://news-sv.aij.or.jp/kankyo/s24/benchmark/a21/a21.html; framework_plan.md, Section 106).
+static const double kStiSpeechOctaveDb[7] = {-2.5, 0.5, 0.0, -6.0, -12.0, -18.0, -24.0};
+
+// The octave of IEC 60268-16's seven (0 for 125 Hz .. 6 for 8 kHz) whose base-10 band holds f, -1 for none: the
+// midbands 1000 x 10^(0.3 m), m = -3 .. 3, with the edges 10^(+-0.15) of a midband (IEC 61260-1; plan Eq. 174).
+static int sti_octave_of(double f) {
+    for (int m = -3; m <= 3; ++m) {
+        const double fm = 1000.0 * std::pow(10.0, 0.3 * m);
+        if (f >= fm * std::pow(10.0, -0.15) && f < fm * std::pow(10.0, 0.15)) return m + 3;
+    }
+    return -1;
+}
+
+static int periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, PeriodicShape shape, double f_lo,
+                          double f_hi, double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index,
+                          uint32_t ramp_frames) {
     if (!power_of_two(length)) return -1;
     const double fs = g->sample_rate;
     int64_t k_lo = static_cast<int64_t>(std::ceil(f_lo * length / fs)), k_hi = static_cast<int64_t>(std::floor(f_hi * length / fs));
     if (k_lo < 1) k_lo = 1;
     if (k_hi > static_cast<int64_t>(length / 2) - 1) k_hi = length / 2 - 1;
     if (k_hi < k_lo) return -1;
+    // The speech spectrum of IEC 60268-16: pink within each octave (power 1/f per bin, equal power per fraction of an
+    // octave), each octave's bins scaled together so that its power is 10^(L/10) of Table A.4's level L exactly on
+    // this period's bins; nothing outside the seven octaves (framework_plan.md, Section 106.9).
+    double octave_gain[7] = {0, 0, 0, 0, 0, 0, 0};
+    if (shape == PS_STI_SPEECH) {
+        double sum[7] = {0, 0, 0, 0, 0, 0, 0};
+        for (int64_t k = k_lo; k <= k_hi; ++k) {
+            const int o = sti_octave_of(k * fs / length);
+            if (o >= 0) sum[o] += 1.0 / static_cast<double>(k);
+        }
+        bool any = false;
+        for (int o = 0; o < 7; ++o)
+            if (sum[o] > 0.0) {
+                octave_gain[o] = std::sqrt(std::pow(10.0, kStiSpeechOctaveDb[o] / 10.0) / sum[o]);
+                any = true;
+            }
+        if (!any) return -1;
+    }
     double* half = static_cast<double*>(std::calloc(static_cast<size_t>(length) + 2, sizeof(double)));
     if (!half) return -1;
     for (int64_t k = k_lo; k <= k_hi; ++k) {
-        double a = pink ? 1.0 / std::sqrt(static_cast<double>(k)) : 1.0;
-        if (speech) {
+        double a = shape == PS_PINK ? 1.0 / std::sqrt(static_cast<double>(k)) : 1.0;
+        if (shape == PS_SPEECH_SHAPED) {
             const double f = k * fs / length;
             a = (f / std::hypot(f, 150.0)) / std::hypot(1.0, f / 500.0);
+        } else if (shape == PS_STI_SPEECH) {
+            const int o = sti_octave_of(k * fs / length);
+            a = o >= 0 ? octave_gain[o] / std::sqrt(static_cast<double>(k)) : 0.0;
         }
         double ph = 2.0 * kPi * unit_open(mix64(seed ^ mix64(static_cast<uint64_t>(k))));
         half[2 * k] = a * std::cos(ph);
@@ -478,6 +517,20 @@ int gen_add_periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length,
     int r = gen_add_table(g, channel_mask, tab, length, TABLE_NATIVE, 0.0, 1.0, start_index, stop_index, ramp_frames);
     std::free(tab);
     return r;
+}
+
+int gen_add_periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, bool pink, double f_lo, double f_hi,
+                           double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames,
+                           bool speech) {
+    return periodic_noise(g, channel_mask, length, speech ? PS_SPEECH_SHAPED : (pink ? PS_PINK : PS_WHITE), f_lo, f_hi,
+                          rms, seed, start_index, stop_index, ramp_frames);
+}
+
+int gen_add_sti_speech_noise(Generator* g, uint32_t channel_mask, uint32_t length, double f_lo, double f_hi,
+                             double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index,
+                             uint32_t ramp_frames) {
+    return periodic_noise(g, channel_mask, length, PS_STI_SPEECH, f_lo, f_hi, rms, seed, start_index, stop_index,
+                          ramp_frames);
 }
 
 int gen_add_multitone(Generator* g, uint32_t channel_mask, uint32_t length, const double* freqs, const double* amps,

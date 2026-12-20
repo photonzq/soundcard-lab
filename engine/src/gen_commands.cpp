@@ -590,8 +590,13 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
         if (!(r->freq >= 0.0 && r->freq2 > r->freq)) REFUSE("band low must be below high");
         if (!(r->freq2 <= nyq)) REFUSE("band not in 0 to fs/2");
         if (!level_ok) REFUSE("level must be 0 or more");
-        n = gen_add_periodic_noise(st, mask, r->period, r->sub == 1, r->freq, r->freq2, r->amplitude, r->seed, 0,
-                                   UINT64_MAX, ramp);
+        if (r->sub > 2) REFUSE("spectrum: 0 white, 1 pink, 2 speech");
+        if (r->sub == 2)  // IEC 60268-16's speech spectrum (framework_plan.md, Section 106.9)
+            n = gen_add_sti_speech_noise(st, mask, r->period, r->freq, r->freq2, r->amplitude, r->seed, 0, UINT64_MAX,
+                                         ramp);
+        else
+            n = gen_add_periodic_noise(st, mask, r->period, r->sub == 1, r->freq, r->freq2, r->amplitude, r->seed, 0,
+                                       UINT64_MAX, ramp);
         break;
     case SRK_MULTITONE:
         if (r->period < 16 || (r->period & (r->period - 1)) != 0) REFUSE("period: power of 2, 16 or more");

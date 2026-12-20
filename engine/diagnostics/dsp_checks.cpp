@@ -233,6 +233,61 @@ static void check_noise_kinds() {
     check("periodic noise: in-band bins equal (largest / smallest - 1)", in_hi / in_lo - 1.0, 0.0, 1e-4);
     check("periodic noise: out-of-band bins / in-band bins", out_hi / in_lo, 0.0, 1e-4);
 
+    // The speech spectrum of IEC 60268-16 (framework_plan.md, Section 106.9): over one period of 65536 frames, each
+    // octave's power against Table A.4's levels (as the AIJ benchmark A-21 prints them), no power outside the seven
+    // octaves, pink within an octave (power times bin number constant), and the time the table takes to build.
+    {
+        const uint32_t S = 65536;
+        const double table_a4[7] = {-2.5, 0.5, 0.0, -6.0, -12.0, -18.0, -24.0};
+        const char* names[7] = {"125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz"};
+        gen_init(&g, 1, kFs);
+        const auto t0 = std::chrono::steady_clock::now();
+        const int src = gen_add_sti_speech_noise(&g, 1, S, 20.0, 20000.0, 0.1, 7, 0, UINT64_MAX, 0);
+        const double build_ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        std::vector<float> sp = render(&g, 2 * S);
+        gen_free(&g);
+        check("speech noise: added", src >= 0 ? 1.0 : 0.0, 1.0, 0.0);
+        double ms = 0.0, rep_s = 0.0;
+        for (uint32_t i = 0; i < S; ++i) {
+            ms += static_cast<double>(sp[i]) * sp[i];
+            rep_s = std::max(rep_s, static_cast<double>(std::fabs(sp[i] - sp[i + S])));
+        }
+        check("speech noise: rms (FS)", std::sqrt(ms / S), 0.1, 1e-6);
+        check("speech noise: the second period repeats the first", rep_s, 0.0, 0.0);
+        FftReal* fs_ = fft_real_create(S);
+        std::vector<float> sps(S + 2), wsp(S);
+        fft_real_forward(fs_, sp.data(), sps.data(), wsp.data());
+        fft_real_destroy(fs_);
+        double pw[7] = {0, 0, 0, 0, 0, 0, 0}, outside = 0.0, inside = 0.0, pk_lo = 1e300, pk_hi = 0.0;
+        for (uint32_t k = 1; k < S / 2; ++k) {
+            const double re = sps[2 * k], im = sps[2 * k + 1];
+            const double pk = re * re + im * im;
+            const double fk = static_cast<double>(k) * kFs / S;
+            int o = -1;
+            for (int m = -3; m <= 3; ++m) {
+                const double fm = 1000.0 * std::pow(10.0, 0.3 * m);
+                if (fk >= fm * std::pow(10.0, -0.15) && fk < fm * std::pow(10.0, 0.15)) o = m + 3;
+            }
+            if (o < 0) {
+                outside += pk;
+                continue;
+            }
+            pw[o] += pk;
+            inside += pk;
+            if (o == 3) pk_lo = std::min(pk_lo, pk * k), pk_hi = std::max(pk_hi, pk * k);
+        }
+        for (int o = 0; o < 7; ++o) {
+            char what[96];
+            std::snprintf(what, sizeof(what), "speech noise: %s octave re the 500 Hz octave (dB)", names[o]);
+            check(what, 10.0 * std::log10(pw[o] / pw[2]), table_a4[o] - table_a4[2], 1e-3);
+        }
+        check("speech noise: power outside the seven octaves / inside", outside / inside, 0.0, 1e-9);
+        check("speech noise: pink within the 1 kHz octave (largest / smallest power x bin - 1)", pk_hi / pk_lo - 1.0,
+              0.0, 1e-4);
+        std::printf("  (speech noise: a table of %u frames built in %.2f ms)\n", S, build_ms);
+    }
+
     // Multitone: 30 tones from 50 Hz to 15 kHz, equal amplitudes, on bins of a 65536-frame period.
     const uint32_t M = 65536;
     std::vector<double> fr(30), am(30, 0.02);

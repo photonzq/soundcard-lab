@@ -111,7 +111,7 @@ enum SourceRequestKind : uint32_t {
 struct SourceRequest {
     uint32_t kind;          // SourceRequestKind
     uint32_t sub;           // white noise: 0 uniform, 1 Gaussian; wave: WaveShape; sweep: SweepKind; periodic noise:
-                            // 0 white, 1 pink; multitone: MultitonePhases
+                            // 0 white, 1 pink, 2 IEC 60268-16 speech; multitone: MultitonePhases
     uint32_t channel_mask;  // bit c: output channel c
     uint32_t n_tones;       // multitone: 1 .. 4
     uint64_t seed;          // white, pink and periodic noise, random multitone phases

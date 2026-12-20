@@ -271,6 +271,13 @@ int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint3
 int gen_add_periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, bool pink, double f_lo, double f_hi,
                            double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames,
                            bool speech = false);
+// Periodic noise with the male speech spectrum of IEC 60268-16:2020 Table A.4, the test noise of the speech
+// transmission index's levels (framework_plan.md, Section 106.9): each base-10 octave from 125 Hz to 8 kHz holds its
+// table level exactly over the period's bins inside f_lo to f_hi, pink within the octave, nothing outside the seven
+// octaves; random phases from the seed, scaled to the rms, built once when it is added and played natively.
+int gen_add_sti_speech_noise(Generator* g, uint32_t channel_mask, uint32_t length, double f_lo, double f_hi,
+                             double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index,
+                             uint32_t ramp_frames);
 // Multitone on the bins of a period of `length` frames (a power of two): each frequency is moved to the nearest bin
 // k fs / length; amplitudes per tone (peak, full scale = 1); phases Schroeder, random or zero. *crest_factor, if not
 // null, receives the table's peak over its rms.

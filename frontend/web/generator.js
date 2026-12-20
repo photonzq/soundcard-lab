@@ -772,7 +772,11 @@ function sourceSummary(s, u = unitsOf(s), inRow = false) {
     case "wave": what = `${WAVES[s.sub] || WAVES[0]}, ${hz(s.freq)}`; much = lvl + phaseText(s.phase_deg); break;
     case "white": what = "White noise"; break;
     case "pink": what = "Pink noise"; break;
-    case "periodic": what = `Periodic ${s.sub === 1 ? "pink" : "white"} noise, ${hz(s.freq)} to ${hz(s.freq2)}`; break;
+    case "periodic": {
+        const colour = s.sub === 2 ? "speech-spectrum (IEC 60268-16)" : s.sub === 1 ? "pink" : "white";
+        what = `Periodic ${colour} noise, ${hz(s.freq)} to ${hz(s.freq2)}`;
+        break;
+    }
     case "sweep": what = `Sweep, ${hz(s.freq)} to ${hz(s.freq2)} in ${s.length} s`; break;
     case "multitone":
         what = `Multitone, ${s.tones.length} tone${s.tones.length === 1 ? "" : "s"}`;
