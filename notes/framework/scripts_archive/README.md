@@ -2032,3 +2032,11 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | Script | What it did | Status |
 |---|---|---|
 | `sti_check/sti_compare.m` | The indirect STI of exponential decays (T = 0.5, 1 and 2 s) and of the two REW impulse responses of github.com/Cieslar-Simon/STI, by MATLAB's `speechTransmissionIndex` (Audio Toolbox R2026a) for the response alone, with masking, with its default NC-35 noise and with its defaults, against the analytic Schroeder value and against that repository's `sti_ir.m` method re-implemented from reading it (half-octave and one-octave filters). Argument: the folder holding `P1/IR_REW_position_1.wav` and `P2/IR_REW_position_2.wav`, downloaded from that repository's `control_measurements`. | Current |
+
+## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
+
+| Script | What it did | Status |
+|---|---|---|
+| `clock_pll/section44_6.md` | The text of plan Section 44.6 as inserted. | Historical |
+| `clock_pll/insert_section44_6.py` | Plan Section 44.6 after Section 44.5, and these rows. Argument: the repository root. | Historical |
+| `clock_pll/commit_section44_6.py` | The commit of the section and these scripts through a temporary index. | Historical |
