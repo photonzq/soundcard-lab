@@ -25742,24 +25742,66 @@ $$
 
 which is Eq. (447) in positions. Both rings index the same positions from the same first switch, so while no restart
 or position back intervenes, the input frame taken while output frame $n$ sounds has the input index $n + D$. A
-restart or a position back shifts the input's index by an amount the core knows at that switch. For phase 4 there are
+restart or a position back shifts the input's index by an amount the core knows at that switch. The
+derivation takes the driver's latencies for the true delays; the run with noise below finds the E2x2's
+analog loop 52.7 frames shorter than $D$ at 256 frames. For phase 4 there are
 three ways to use this, and the choice is the user's:
 
 - **(A) Raw stamps and a published offset.** The stamps stay as built, and for an ASIO stream the engine publishes the
   rings' offset, $D$ plus the shift since the last restart, which `capture_origin` and any other mapping use instead of
-  the stamps. The mapping is then exact. It needs a field in the stream's state and a branch in each mapping; any other
-  client still sees stamps that scatter by 0.27 ms rms.
+  the stamps. The mapping then has no scatter, but it keeps whatever error the driver's latencies have, 52.7
+  frames on the E2x2's analog loop at 256 frames (below), as the mapping through the stamps does too. It needs a
+  field in the stream's state and a branch in each mapping; any other client still sees stamps that scatter by
+  0.27 ms rms.
 - **(B) Smoothed stamps.** The core fits a line through the recent pairs of position and $t_\mathrm{cb}$, a
   delay-locked loop with a time constant of about a second, and stamps each packet from the line. If the scatter
   averages as independent errors do, a second's 750 callbacks at 256 frames bring it down to about
   $0.27\ \mathrm{ms}/\sqrt{750} \approx 0.010$ ms. Every client then works unchanged, and the line also follows the
   device clock against the performance counter. It costs a small state in the callback, a settling time after each
   start, during which the stamps are less exact, and a reset of the line at jumps and restarts.
-- **(C) Both.** The smoothed stamps serve every client, and the exact offset serves the mappings that can use it.
+- **(C) Both.** The smoothed stamps serve every client, and the offset serves the mappings that can use it.
 
-**What remains open.** The run with noise on the outputs, `asio_stream_check --noise DBFS`, measures the delay from
-each output to each input against $D$: the E2x2's digital loopback on inputs 3 to 6 and, with a cable, the analog
-path. It plays noise through the device's outputs, so it waits for the user's word. At 32 frames the longest callback
+**With noise on the outputs, the E2x2's analog and digital loops come back 52.7 and 75 frames sooner than the
+driver's latencies say.** At the user's word, `asio_stream_check --size 256 --seconds 3 --noise -40` played uniform white noise at
+−40 dBFS rms, a different sequence on each output, for 3 s at 192 kHz
+(`research_records/asio_plan/asio_stream_e2x2_noise.txt`). It served all 2253 callbacks with no jump. It then
+cross-correlated the last 96,000 frames of each output with each input over lags of 0 to 19,200 frames
+(`estimate_delay`, `engine/src/xcorr.h`). The lag $\ell$ it finds is the input index minus the output index of the
+same sound, the quantity that Eq. (447) predicts as $D = 544 + 672 = 1216$ frames.
+
+- The digital loopback, inputs 3 to 6 (named Loopback 1 to 4), returns outputs 3 to 6 exactly: quality 1.0000, level
+  −40.0 dBFS, and a gain of 0.00 to +0.02 dB, within the spread of a finite record's rms. For 96,000 uniform samples
+  the mean square varies by $\sqrt{4/45} \times 3/\sqrt{96\,000} = 0.29$ %, the rms by half that, 0.012 dB. The lag
+  is $\ell = 1141$ frames, 5.943 ms, which is 75 frames (0.391 ms) less than $D$.
+- The analog loop is cabled from output 1 to input 1 and from output 2 to input 2. Its lag is $\ell = 1163.29$
+  frames, 6.059 ms, which is 52.71 frames (0.275 ms) less than $D$; the fraction comes from the parabola through the
+  correlation's peak. Over the whole band the gain is −34.44 dB, set by the front-panel knobs, and the quality is
+  0.6915 on input 1 and 0.6969 on input 2.
+
+Three things follow. First, the driver's latencies overstate this device's loop: at 256 frames the true analog round
+trip is $D - 52.7$ frames. Eq. (447)'s offset is therefore off by 52.7 frames (0.275 ms) on this path, and so is
+every mapping built on the driver's latencies, the stamps' among them. Only a measurement of the loop removes that error, such
+as the FRA's alignment with its pilot (Section 89), which measures the delay in each run. A loop measured once per
+device, rate and size could be kept instead if it proves the same from one start to the next, which one run cannot
+show. Second, the analog loop takes 22.29 frames (0.116 ms) longer than the digital loopback. That is the
+converters' delay if the loopback taps the stream next to them. Third, the analog quality fits a band limit. A path
+that passes a fraction $\beta$ of white noise's power with a gain $g$ and removes the rest gives the correlation peak
+$g \beta \sum x^2$ and $\sum y^2 = g^2 \beta \sum x^2$, so its quality is
+
+$$
+\frac{g \beta \sum x^2}{\sqrt{\sum x^2 \cdot g^2 \beta \sum x^2}} = \sqrt{\beta} .
+$$
+
+A quality of 0.69 thus means $\beta \approx 0.48$: the path passes about half of the noise's band, which reaches
+96 kHz. The gain within the passband is then about $-34.44\ \mathrm{dB} + 10 \log_{10}(1/0.48) = -31.3$ dB.
+
+With noise playing, the callback's work rose from 0.030 to 0.035 ms on average. One callback took 0.658 ms, 49 % of
+the half, against 0.100 ms at most with silent outputs. The run does not tell whether that was the first callback, which
+uses the noise sources for the first time, or an interruption; phase 4's timing of every callback will tell.
+
+**What remains open.** Whether the driver's latency error stays at 52.7 frames at other buffer sizes is not measured;
+above 256 frames at 192 kHz the driver's output latency follows another rule (Section 110.16), so the same run
+with noise at 32 and 2048 frames would show it. At 32 frames the longest callback
 took 70 % and, in the first run, 89 % of the half, with the outputs silent and no fast path. Phase 4's checks must
 therefore time the callback with the demodulators and the controller running (Section 110.3, item 7), and every
 callback longer than the half goes to the console log.
