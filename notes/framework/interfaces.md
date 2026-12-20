@@ -3370,7 +3370,9 @@ start, `bands` is empty and `message` states why. Otherwise, it analyses broadba
 midband $f_m = 1000\cdot 10^{0.3m}$ Hz ($m = -4,\dots,3$; nominal labels `"63"` to `"8k"`) whose edges
 $f_m \cdot 10^{\pm 0.15}$ lie inside that band. Each octave band is filtered by a 3rd-order Butterworth band-pass (six
 poles, bilinear with prewarped edges) run on the time-reversed response so the filter's own decay falls before the
-start. In each band, Lundeby's iteration estimates the noise floor from the tail, fits the late decay (5 to 25 dB above
+start. As built, the band energy the backward filter moves before the start is not counted, which leaves the direct
+sound out of the octave values (framework_plan.md, Section 106.11). In each band, Lundeby's iteration estimates the
+noise floor from the tail, fits the late decay (5 to 25 dB above
 the noise), places the truncation crossing $t_c$, and adds the late exponential's remaining energy $E_c$ and first
 moment to Schroeder's backward integral. Fits to $10\log_{10}(E(t)/E(0))$ give EDT (0 to $-10$ dB, requiring
 $\mathrm{INR} \ge 20$ dB), $T_{20}$ ($-5$ to $-25$ dB, $\mathrm{INR} \ge 35$ dB) and $T_{30}$ ($-5$ to $-35$ dB,
@@ -3460,7 +3462,9 @@ FRA page and the speech and noise levels at the listener, as `framework_plan.md`
 **What the gateway computes.** After the room parameters of Section 13.4, from the same impulse and over the same
 range (`start_ms` to `end_ms`), the gateway filters each of the seven base-10 octaves from 125 Hz to 8 kHz (midband
 $f_m = 1000 \cdot 10^{0.3m}$ Hz, $m = -3, \dots, 3$, edges $f_m 10^{\pm 0.15}$) by an 8th-order Butterworth band-pass
-run on the time-reversed response (`gateway/src/sti.cpp`), and takes the modulation transfer
+run on the time-reversed response (`gateway/src/sti.cpp`; as built from the start, so the direct sound's band energy,
+which the backward filter moves before the start, is left out: framework_plan.md, Section 106.11), and takes the
+modulation transfer
 $m(F) = \left| \sum_n h^2[n]\, e^{-j 2\pi F n/f_s} \right| / \sum_n h^2[n]$ at $F = 10^{(n-2)/10}$ Hz,
 $n = 0, \dots, 13$. If less than 50 ms remains after the start, or the 8 kHz octave's upper edge reaches half the
 sample rate, `bands` is empty and `message` says why. The levels of the state's `sti` then lower the transfer: the
