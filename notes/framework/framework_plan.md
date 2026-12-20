@@ -384,9 +384,11 @@ copies them into the state record at each heartbeat. The state record is therefo
 enough for a display; exact indices come from the block records and the event ring.
 
 **Events from several threads.** The event ring has several writers, the capture thread among them, so a writer
-reserves its slot with one atomic fetch-and-add on the ring's event count, writes the record, and then stores the
-record's own sequence number, its event count plus one, with release ordering. A reader accepts a record only when its
-sequence number matches the slot it expects. No writer ever waits for another.
+reserves its event with one atomic fetch-and-add on the ring's event count, claims the event's slot with a
+compare-and-swap of the slot's sequence word to a busy value, writes the record, and then stores the record's own
+sequence number, its event count plus one, with release ordering. A writer that finds its slot busy, or already
+holding a newer event, gives its event up (Section 107). A reader accepts a record only when its sequence number
+matches the slot it expects. No writer ever waits for another.
 
 **Naming.** Each engine run creates its control mapping under a fresh name that includes its process ID and start
 time, and gives that name to every client in the reply to its first command (Section 7). A restarted engine therefore
@@ -23863,13 +23865,39 @@ change. From `scripts_archive/event_ring/fig_event_ring.py`.*
 *Figure 329. Waiting for the slot: no event is lost, but a real-time writer can spin behind a stopped one. From
 `scripts_archive/event_ring/fig_event_ring.py`.*
 
-### 107.5 What is left to decide
+### 107.5 The decisions
+
+Two questions were open:
 
 - **The way.** Recommended: claiming the slot, which closes the race without touching the layout or any reader, and
   loses an event only where the ring has already wrapped.
 - **Whether the events given up are counted.** The cases are: not counted, since a reader sees a given-up event as
   missing like an overwritten one; counted in the ring's header, which changes the shared layout and its readers; or
   counted inside the engine and written to its console log, with no layout change.
+
+The user judged the fault minor, since nothing a measurement depends on goes through the ring (Section 107.1), but
+wanted it corrected, and chose the lightest fix: claiming the slot, with the events given up not counted.
+
+### 107.6 The slot claim as built
+
+**The writer** (`engine/src/events.h`, `event_write`). After the fetch-and-add, the writer reads its slot's
+sequence word. If the word carries the busy bit `kEventBusy` (the top bit), or holds the number of a newer event than
+its own, the writer returns false and writes nothing. Otherwise it swaps the word to `kEventBusy` with its own event
+number plus one, and repeats the test if another writer changed the word meanwhile. It then writes the fields as
+before, stores its event number plus one, and returns true. Every existing caller ignores the result. The readers,
+the shared layout and `interfaces.md` are unchanged, since every reader compares the word with its event number plus
+one, which a busy value never equals.
+
+**The checks** (`engine/diagnostics/core_checks.cpp`, `check_events`). The stress test counts the events its writers
+give up. Its test of the last 1024 events now accepts as many missing events as were given up in the run, and no
+more. A new step-by-step case holds a slot busy while a writer a whole ring later reaches it. That writer gives its
+event up, a reader finds the event missing, and the holding writer's record reads whole once it finishes.
+
+**What the checks found.** On Windows, `build.ps1 -RunChecks` passed all 76 check programs. Its one compiler warning
+was C4456 in `dsp_checks.cpp`, line 268, a loop variable `m` that hides an outer one, from the STI's speech-noise
+commit and not from this change. In 30 further runs `core_checks` passed every time, and no record it accepted was
+inconsistent. The writers of its stress test gave up 1194 events over the 30 runs, about 40 a run, and none
+of the last 1024 events was missing at the end of any run. Not done: a build and the checks on Linux.
 
 ## 108. A stepped sine can refine itself where the response changes fast, as the HP 3563A's auto resolution did
 

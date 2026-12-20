@@ -1,7 +1,14 @@
 // Event ring: fixed 64-byte records written by any engine thread, read by any process (framework plan, Section 5).
-// A writer reserves its slot with one fetch-and-add, writes the record, and then stores the record's own sequence
-// number (its event count plus one). No writer waits for another; a reader accepts a record only when its sequence
-// number matches before and after the copy.
+// A writer reserves its event with one fetch-and-add, claims the event's slot with a compare-and-swap of the slot's
+// sequence word to a busy value, writes the record, and then stores the record's own sequence number (its event count
+// plus one). No writer waits for another; a reader accepts a record only when its sequence number matches before and
+// after the copy.
+//
+// The claim keeps a second writer out of a slot whose first writer has not finished (framework plan, Section 107): a
+// writer stopped inside its record can be overtaken by one a whole ring later, and without the claim the late writer's
+// stores would land under the newer record's completed number, which a reader would accept as a whole record. A writer
+// that finds its slot busy, or finds a newer event already complete in it, gives its own event up and writes nothing;
+// the ring has wrapped by then, so a reader that far behind would miss events anyway. Events given up are not counted.
 #pragma once
 
 #include <atomic>
@@ -51,7 +58,8 @@ enum EventCode : uint32_t {
 };
 
 struct EventRecord {
-    std::atomic<uint64_t> seq;  // event count + 1 once complete, 0 while being written
+    std::atomic<uint64_t> seq;  // event count + 1 once complete; kEventBusy | (event count + 1) while a writer holds
+                                // the slot; 0 before its first event
     uint64_t index;             // sample index at the event
     uint64_t qpc_100ns;         // time, 100-ns units (0 if not known)
     uint32_t code;              // EventCode
@@ -87,12 +95,21 @@ struct EventRing {
     EventRecord* recs;
 };
 
-inline void event_write(EventRing* e, uint32_t stream, uint32_t code, uint64_t index, uint64_t qpc_100ns,
+// The top bit of a slot's sequence word while a writer holds the slot; never part of a complete record's number.
+constexpr uint64_t kEventBusy = uint64_t{1} << 63;
+
+// Write one event. Returns false when the event was given up because its slot was busy or already held a newer event
+// (see the top of this file); every caller may ignore that.
+inline bool event_write(EventRing* e, uint32_t stream, uint32_t code, uint64_t index, uint64_t qpc_100ns,
                         uint32_t session, uint64_t arg0, uint64_t arg1, const char* text) {
-    if (e == nullptr || e->hdr == nullptr) return;
+    if (e == nullptr || e->hdr == nullptr) return false;
     uint64_t i = e->hdr->count.fetch_add(1, std::memory_order_acq_rel);
     EventRecord* r = &e->recs[i & e->hdr->mask];
-    r->seq.store(0, std::memory_order_relaxed);
+    uint64_t cur = r->seq.load(std::memory_order_relaxed);
+    do {
+        if ((cur & kEventBusy) != 0 || cur >= i + 1) return false;
+    } while (!r->seq.compare_exchange_weak(cur, kEventBusy | (i + 1), std::memory_order_acq_rel,
+                                           std::memory_order_relaxed));
     std::atomic_thread_fence(std::memory_order_release);
     r->index = index;
     r->qpc_100ns = qpc_100ns;
@@ -107,6 +124,7 @@ inline void event_write(EventRing* e, uint32_t stream, uint32_t code, uint64_t i
         std::memcpy(r->text, text, n < sizeof(r->text) ? n : sizeof(r->text));
     }
     r->seq.store(i + 1, std::memory_order_release);
+    return true;
 }
 
 inline uint64_t event_count(const EventRing* e) { return e->hdr->count.load(std::memory_order_acquire); }

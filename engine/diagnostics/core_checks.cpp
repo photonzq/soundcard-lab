@@ -319,11 +319,13 @@ static void check_events() {
     const int writers = 4;
     const uint64_t per = 200000;
     std::atomic<int> running{writers};
+    std::atomic<uint64_t> given_up{0};  // events whose slot was busy or held a newer event (framework plan, Section 107)
     std::vector<std::thread> th;
     for (int w = 0; w < writers; ++w)
         th.emplace_back([&, w] {
             for (uint64_t k = 0; k < per; ++k)
-                event_write(&cv.events, 0, EV_MARK, uint64_t(w) * 1000000000ull + k, 0, 0, uint64_t(w), k, "x");
+                if (!event_write(&cv.events, 0, EV_MARK, uint64_t(w) * 1000000000ull + k, 0, 0, uint64_t(w), k, "x"))
+                    given_up.fetch_add(1);
             running.fetch_sub(1);
         });
     uint64_t read_ok = 0, torn = 0;
@@ -344,8 +346,46 @@ static void check_events() {
         EventData e;
         if (event_read(&cv.events, i, &e) && e.index == e.arg0 * 1000000000ull + e.arg1) ++last_ok;
     }
-    check("the last 1024 events all readable after the writers stopped", static_cast<double>(last_ok), 1024, 0);
-    std::printf("  (%llu records read while writing)\n", static_cast<unsigned long long>(read_ok));
+    // A writer overtaken by a whole ring gives its event up, so an event of the last 1024 may be missing; never more of
+    // them than were given up in the whole run.
+    const uint64_t missing = 1024 - last_ok, gave_up = given_up.load();
+    check("the last 1024 events readable after the writers stopped, apart from events given up (1 = yes)",
+          missing <= gave_up ? 1 : 0, 1, 0);
+    std::printf("  (%llu records read while writing; %llu events given up, %llu of the last 1024 missing)\n",
+                static_cast<unsigned long long>(read_ok), static_cast<unsigned long long>(gave_up),
+                static_cast<unsigned long long>(missing));
+
+    // The claim step by step (framework plan, Section 107.2): writer A holds its slot, its record not yet written, when
+    // a writer a whole ring later reaches the same slot. The later writer gives its event up, a reader finds that event
+    // missing, and A's record reads whole once A finishes.
+    {
+        ControlLayout L8 = control_layout(8);
+        Block m8 = block_alloc(L8.total_bytes);
+        ControlViews v8;
+        control_init(m8.p, m8.bytes, 8, 1, 0, 100, &v8);
+        EventRing* er = &v8.events;
+        const uint64_t i = er->hdr->count.fetch_add(1, std::memory_order_acq_rel);
+        EventRecord* r = &er->recs[i & er->hdr->mask];
+        r->seq.store(kEventBusy | (i + 1), std::memory_order_relaxed);
+        int written = 0;
+        for (uint64_t k = 1; k <= 8; ++k)
+            written += event_write(er, 0, EV_MARK, 1000000000ull + k, 0, 0, 1, k, "x") ? 1 : 0;
+        check("a whole ring later, the event on the held slot is given up (7 of 8 written)", written, 7, 0);
+        EventData d;
+        check("that event reads as missing (0 = refused)", event_read(er, i + 8, &d) ? 1 : 0, 0, 0);
+        r->index = 7000000005ull;
+        r->qpc_100ns = 0;
+        r->code = EV_MARK;
+        r->session = 0;
+        r->arg0 = 7;
+        r->arg1 = 5;
+        r->stream = 0;
+        std::memset(r->text, 0, sizeof(r->text));
+        r->seq.store(i + 1, std::memory_order_release);
+        check("the holding writer's event reads whole once it finishes (1 = yes)",
+              event_read(er, i, &d) && d.index == d.arg0 * 1000000000ull + d.arg1 && d.arg0 == 7 ? 1 : 0, 1, 0);
+        block_free(&m8);
+    }
     block_free(&mem);
 }
 

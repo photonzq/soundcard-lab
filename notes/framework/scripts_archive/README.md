@@ -2104,7 +2104,7 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 
 | Script | What it did | Status |
 |---|---|---|
-| `event_ring/event_ring_race.cpp` | The race replayed step by step on `engine/src/events.h` as it is (a reader accepts a record of two writers), the same steps with a writer that claims its slot by compare-and-swap, and a stress of 4 and 16 writers with one reader for both writers; plain checks. Build with `cl /O2 /EHsc /std:c++17 /I engine\src`; argument: runs per configuration. Output: `research_records/event_ring/event_ring_race_output.txt`. | Current |
+| `event_ring/event_ring_race.cpp` | Written against `engine/src/events.h` before the slot claim (plan Section 107.6), whose writer its parts 1 and 3 call "as it is": the race replayed step by step on that ring (a reader accepts a record of two writers), the same steps with a writer that claims its slot by compare-and-swap, and a stress of 4 and 16 writers with one reader for both writers; plain checks. Build with `cl /O2 /EHsc /std:c++17 /I engine\src`; argument: runs per configuration. Output: `research_records/event_ring/event_ring_race_output.txt`. | Historical |
 | `event_ring/fig_event_ring.py` | Figures 326 to 329: one flow diagram per way of keeping two writers out of one slot; the PNGs to `figures/`, the PDFs to a folder given as argument. | Current |
 | `event_ring/section107.md` | The text of plan Section 107 as appended. | Historical |
 | `event_ring/insert_section107.py` | Appended Section 107 and these rows. Argument: the repository root. | Historical |
@@ -2114,6 +2114,8 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `event_ring/commit_section107_1.py` | The commit of that change through a temporary index. | Historical |
 | `event_ring/renumber_table107_1.py` | 107.1's table renumbered 255 to 261, since Tables 255 to 260 were claimed for Section 108 first; and its commit through a temporary index (`commit_table107_1.py`). Argument: the repository root. | Historical |
 | `event_ring/table107_1_to_list.py` | 107.1's table of events by thread turned into a list, so that the plan's tables run in reading order and Table 261 is free again; committed by `commit_list107_1.py`. Argument: the repository root. | Historical |
+| `event_ring/notes_claim_built.py` | Plan Section 5's paragraph on the event ring's writers, Section 107.5's decision and the new 107.6 (the slot claim as built and checked), and these rows. Argument: the repository root. | Historical |
+| `event_ring/commit_claim_built.py` | The commit of `events.h`, `core_checks.cpp`, those notes and these scripts through a temporary index. | Historical |
 
 ## Automatic refinement of a stepped sine, the HP 3563A's auto resolution (`auto_refinement/`, plan Section 108)
 
