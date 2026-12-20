@@ -2236,6 +2236,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `asio_plan/insert_section110_18.py` | Inserts Section 110.18 before Section 111 without numbered items, refusing unless the plan's highest section, equation, table and figure are 111, 466, 285 and 357. | Historical |
 | `asio_plan/readme_asio_plan_11.py` | These rows. | Historical |
 | `asio_plan/readme_asio_plan_12.py` | The row of `e2x2_rate/sanitize_slip_log.py` and this one. | Historical |
+| `asio_plan/preferred_size_fix.py` | Corrects the E2x2 driver's preferred buffer size in plan Section 110.16 to 2048 frames at 192 kHz, as the probe's record gives it (the section had 8192), names it where the frame-drops note's Section 12.4 proposes 2048 frames, and adds this row. | Historical |
 
 ## A curve fit of poles and zeros, as on the 35670A and the SR785 (`pz_fit/`, plan Section 111)
 

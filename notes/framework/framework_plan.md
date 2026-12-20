@@ -25580,7 +25580,8 @@ driver for a few seconds with silent outputs and reports the callbacks. Both bui
 (Analogue 1 and 2, Loopback 1 to 4) and six outputs (Playback 1 to 6), all of the sample type Int32LSB, accepts the
 rates from 44.1 to 192 kHz, and runs on one clock source, its own. It reports time information but no overloads, and
 does not support `ASIOOutputReady` or report its own buffering through `kAsioGetInternalBufferSamples`. It offers
-every power of two from 32 to 8192 frames as a buffer size, its preferred size being 8192, so Section 110.4's remark
+every power of two from 32 to 8192 frames as a buffer size, its preferred size being 2048 at 192 kHz (10.67 ms;
+the probe's record, line 19), so Section 110.4's remark
 that Thesycon's drivers offer one size only does not hold for this one. At 48 kHz the sizes of 4096 and 8192 frames
 fail with `ASE_HWMalfunction` although the driver reports them: the largest buffer it takes is 42.7 ms.
 

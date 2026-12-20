@@ -3305,8 +3305,10 @@ openings cannot establish it.
 3. The slip test does not keep the engine's console lines, where the engine on ASIO reports callbacks whose work took
    longer than a half (`framework_plan.md`, Section 110.18). The counters show that none moved the position, but not
    whether a callback ran long near an event; keeping those lines with each opening would show it.
-4. Openings with larger buffers, 2048 frames for example, would show whether a deeper queue absorbs the playback's
-   silences, if they come from transfers that reach the device late.
+4. Openings with larger buffers would show whether a deeper queue absorbs the playback's silences, if they come
+   from transfers that reach the device late: 2048 frames for example, the driver's preferred size at 192 kHz
+   (10.67 ms per half, an output latency of 14.5 ms against 3.5 ms at 256 frames; `framework_plan.md`, Section
+   110.16).
 5. A USB record around an event (Sections 8.15 and 11.5) would show which direction lost what in the capture-path
    events.
 
