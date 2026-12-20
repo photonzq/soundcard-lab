@@ -9619,12 +9619,12 @@ the five octave bands 250 Hz to 4 kHz (63 Hz, 125 Hz and 8 kHz have edges outsid
   30.3 and 34.5 dB (crossings 80–138 ms), so $T_{20}$ and $T_{30}$ are withheld with the INR note; a louder sweep, a
   longer sweep or a dedicated microphone raises the INR above 35–45 dB for full $T_{20}$ and $T_{30}$ estimates.
 
-**The direct sound is cut at the start of the octave bands (found later, Section 109).** Each octave is filtered
-backward from the start, and a backward filter moves each sample's band energy ahead of it (Eq. 445), so the direct
-sound's band energy falls before the start and is not counted: the octave $C_{50}$, $C_{80}$, $D_{50}$, $T_s$ and EDT
-leave it out, while the broadband values keep it. On a synthetic response with a direct spike the octave $C_{50}$ came
-out 3.6 to 6.4 dB low (Table 263). Section 109 sets out three ways to keep it for the user to choose; nothing is
-changed yet.
+**The direct sound is counted in the octave bands (Section 109).** Each octave is filtered backward from the start,
+and a backward filter moves each sample's band energy ahead of it (Eq. 445). As first built, the direct sound's band
+energy therefore fell before the start and was not counted: the octave $C_{50}$, $C_{80}$, $D_{50}$, $T_s$ and EDT
+left it out, while the broadband values kept it, and on a synthetic response with a direct spike the octave $C_{50}$
+came out 3.6 to 6.4 dB low (Table 263). By the user's choice, 0.3 s of zeros now lie before the start, the band
+energy that falls in them is added at the start, and the octaves count the direct sound as the broadband values do.
 
 ## 48. Arbitrary waveforms: short tables and file playback from disk
 
@@ -23671,13 +23671,13 @@ levels. The measured levels are measurements and the recording's name is a file,
 (Table 201); a recording is picked in the Levels dialog (`preset_file_format.md`, Section 7.7). A Generator row of
 periodic noise now keeps its spectrum by name, speech included, and its band, which a preset left out before.
 
-**Checks.** `gateway/checks/sti_check.cpp` checks each step against a closed form or A-21's printed steps, and the
-whole chain against A-21's impulse response where the user places `a21.fb` beside it, since the benchmark page states
-its copyright and the file is not put into the repository (Table 253). On the Linux test computer the engine and the
-gateway built without a warning, every engine diagnostic and gateway check passed (`sti_check` 65 checks without
-`a21.fb`, 74 with it; `preset_check` 108), and the 28 page checks passed. One of twelve runs of the engine's
-`core_checks` failed in its stress case of the event ring, four writers and one reader, with 4 inconsistent records
-among 1.88 million read; this build does not touch the event ring, and the case is reported apart. Section 109
+**Checks.** `gateway/checks/sti_check.cpp` checks each step against a closed form or A-21's printed steps, and the whole
+chain against A-21's impulse response where the user places `a21.fb` beside it, since the benchmark page states its
+copyright and the file is not put into the repository (Table 253). On the Linux test computer the engine and the gateway
+built without a warning, every engine diagnostic and gateway check passed (`sti_check` 65 checks without `a21.fb`, 74
+with it, 76 and 85 since Section 109's fix; `preset_check` 108), and the 28 page checks passed. One of twelve runs of
+the engine's `core_checks` failed in its stress case of the event ring, four writers and one reader, with 4 inconsistent
+records among 1.88 million read; this build does not touch the event ring, and the case is reported apart. Section 109
 compares the program with MATLAB on synthetic responses and finds the direct sound cut at the start of each octave's
 backward filtering.
 
@@ -23689,8 +23689,8 @@ backward filtering.
 | The 1 kHz octave's band-pass | 0 dB at the centre; 52 dB or more at both adjacent centres | Eq. 437 |
 | Eqs. 434 and 435 on A-21's levels | Within $3.8 \times 10^{-6}$ of Steps 6 and 13 | A-21, five digits |
 | Eq. 436 from A-21's Step 3 | MTI within $4.4 \times 10^{-6}$ of Step 17; STI 0.31087 | 0.311 (Step 18) |
-| A decaying noise impulse, $T = 1$ s | STI of the response alone 0.5933 | 0.5883, the closed form |
-| A-21's impulse response through the whole chain | Transfer at 0.63 Hz within 0.0061 of Step 3; STI 0.3119 | 0.311, 0.311 and 0.310; MATLAB 0.3120 |
+| A decaying noise impulse, $T = 1$ s | STI of the response alone 0.5933; 0.5948 with its direct sound counted (Section 109) | 0.5883, the closed form |
+| A-21's impulse response through the whole chain | Transfer at 0.63 Hz within 0.0061 of Step 3; STI 0.3119; 0.0052 and 0.3115 since Section 109's fix | 0.311, 0.311 and 0.310; MATLAB 0.3120 |
 | The octave meter, a 1 kHz sine of peak 0.5 | $-6.0206$ dB; the neighbouring octaves 50 dB under or more | $20 \log_{10} 0.5 = -6.0206$ dB |
 | The test noise (`dsp_checks`) | Octaves within $2 \times 10^{-7}$ dB; $1.1 \times 10^{-14}$ outside; 10.24 ms | Table A.4 |
 
@@ -24389,7 +24389,8 @@ before the start, the energy in them counted at the start.*
 | 500 Hz | 1.22 | 4.92 | 0.570 | 0.757 | 64.9 | 36.7 |
 | 2 kHz | $-0.16$ | 3.45 | 0.491 | 0.689 | 74.0 | 45.2 |
 
-**Three ways to keep the direct sound, for the user to choose (Table 264).** Nothing in the repository was changed.
+**Three ways to keep the direct sound, for the user to choose (Table 264).** The user chose the first; the last
+paragraph of this section gives it as built.
 
 **Zeros before the start (Figure 339).** The response from the start, with zeros placed before it, is filtered
 backward over both, and the energy over both is taken. Nothing recorded before the start enters, so a pre-delay's
@@ -24426,6 +24427,31 @@ decay falls before the start.
 
 | Way | What enters the octaves | What is left to decide | Tried |
 |---|---|---|---|
-| Zeros before the start (Figure 339) | The response from the start; the energy the backward filter moves before it | A fixed length or each octave's own; where the room parameters count the energy before the start | On a copy: all 48 cases within 0.004 of MATLAB |
+| Zeros before the start (Figure 339) | The response from the start; the energy the backward filter moves before it | A fixed length or each octave's own; where the room parameters count the energy before the start | Built, 0.3 s, the energy counted at the start in the room parameters: all 48 cases within 0.004 of MATLAB |
 | The record's samples before the start (Figure 340) | That energy, and the noise and a sweep's harmonic responses before the start | How far back to read | No |
 | Forward filtering (Figure 341) | The response from the start, with each filter's ringing after each sound | Whether the longer decay is accepted against the standards' backward filtering | No |
+
+**The user chose zeros before the start, 0.3 s, in the STI and in the room parameters, with the room parameters' energy
+counted at the start; built.** In `gateway/src/sti.cpp` each octave's band-pass now runs backward over the response and
+over 0.3 s of zeros placed before the start, and Eq. 433 takes the energy over both, the energy moved into the zeros
+kept at its own times, as the trial did. In `gateway/src/room_acoustics.cpp` the same zeros lie before the start, and
+the band energy that falls in them is added to the start's sample, the arrival time ISO 3382-1 defines, as the user
+chose: $C_{50}$, $C_{80}$, $D_{50}$, $T_s$ and the Schroeder curve of each octave now count the direct sound from
+$t = 0$. 0.3 s leaves under $10^{-9}$ of the energy of every octave band-pass of either kind. On the Linux test computer
+the 48 cases give the trial's values to every digit, so Table 262's column with zeros and Figure 337's squares are the
+program's as built: every case within 0.0039 of MATLAB. The echo response's room parameters are those of Table 263's
+columns with zeros: $C_{50}$ 1.22, 4.92 and 3.45 dB at 125 Hz, 500 Hz and 2 kHz, against 3.13 dB broadband. On A-21's
+response with its levels the STI is 0.3115 against the published 0.311, and the transfer at 0.63 Hz lies within 0.0052
+of its Step 3 instead of 0.0061.
+
+Two checks now hold the direct sound in place. `sti_check` compares two equal spikes 0.2 s apart with one: in every
+octave from 500 Hz up the pair's transfer is the single spike's times $\lvert \cos(\pi F \tau) \rvert$, Eq. 433 of
+$e(t) + e(t - \tau)$, at 1.26 and 2.00 Hz, and agrees to $10^{-14}$; without the zeros the first spike is lost and the
+pair reads as one. `room_acoustics_check` gives a response a direct sound as strong as its whole reverberation, which
+makes $D_{50}$ the same in the broadband and in every octave, both spectra being flat; the 2, 4 and 8 kHz octaves read
+0.771, 0.733 and 0.748 against 0.741 broadband, within 0.06, where without the zeros they would read about 0.25 lower.
+The decaying noise impulse of `sti_check`, whose direct sound now counts, gives 0.5948 against the closed form's 0.5883
+of a decay without one (0.5933 before). The engine and the gateway built without a warning, and every engine diagnostic
+and gateway check passed: `sti_check` 76 checks without `a21.fb` and 85 with it, `room_acoustics_check` 75.
+`files_check` failed once, its page not found, because the tree sent for the run held no `frontend/`; with it, it passed
+509 of 509. No page changed, so the page checks were not run again.

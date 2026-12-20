@@ -3,7 +3,7 @@ gateway/src/sti.cpp filters each octave on the reversed response with 0.3 s of z
 the end of the reversed array), and takes the octave's energy over those zeros too. The time-reversed filter moves each
 sample's band energy before it, so without the zeros the direct sound's energy falls before the start and is cut off.
 0.3 s is longer than any octave filter's ringing (the 125 Hz octave's 8th-order band-pass leaves 1e-9 of its energy
-after 278 ms). Not a fix for the repository: the user decides how to fix it.
+after 278 ms). The user then chose this fix, built in sti.cpp and room_acoustics.cpp (plan Section 109).
 Usage: python3 sti_pad_trial.py <copy of gateway/src/sti.cpp>
 """
 import sys

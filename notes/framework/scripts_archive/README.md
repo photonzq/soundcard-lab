@@ -2079,6 +2079,9 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `sti_check/section106_11.md` | The text of plan Section 106.11 as inserted, before it moved to Section 109. | Historical |
 | `sti_check/insert_section106_11.py` | Plan Section 106.11, the pointers in Sections 47 and 106.10 and interfaces.md Sections 13.4 and 13.6, and these rows. Argument: the repository root. | Historical |
 | `sti_check/move_section106_11_to_109.py` | Plan Section 106.11 moved to the plan's end as Section 109, after Section 108, so that its numbers run in reading order; the references to it in the plan, interfaces.md, these rows and the cross-check's scripts. Argument: the repository root. | Historical |
+| `sti_check/zeros_fix_wrap.py` | The zeros-before-the-start fix (0.3 s, the user's choice) in `sti.cpp` and `room_acoustics.cpp`, and its two checks: comments and lines wrapped to 120 characters and the checks' header comments. Argument: the repository root. | Historical |
+| `sti_check/notes_zeros_fix.py` | The fix as built at the end of plan Section 109, Table 264's first row, Section 47's paragraph, Section 106.10's counts and Table 253's moved values, interfaces.md Sections 13.4 and 13.6, and these rows. Argument: the repository root. | Historical |
+| `sti_check/fix_wraps_zeros.py` | After `notes_zeros_fix.py`: interfaces.md Section 13.4's paragraph back to its committed wrapping with only the zeros' sentence replaced, and the fix's plan paragraphs wrapped without breaking inside formulas or code spans. Argument: the repository root. | Historical |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 
