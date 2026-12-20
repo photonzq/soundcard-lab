@@ -2169,9 +2169,10 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 ## ASIO in the engine (`asio_plan/`, plan Section 110)
 
 The plan for an ASIO stream in the engine under the ASIO SDK's GPLv3 licence, with the Settings dialog's driver and
-buffer controls: plan Section 110, Eqs. 446 to 448, Tables 267 to 272, Figures 344 to 347, references [L3] to [L5],
-[U27] and [U28]; Section 110.9 records the user's decisions D1 to D7 and Section 110.10 the reasons for running
-the fast path in the callback (D8). Nothing is built. Run these from this folder.
+buffer controls: plan Section 110, Eqs. 446 to 448, Tables 267 to 273, Figures 344 to 348, references [L3] to [L10],
+[U27], [U28], [W22] and [LX5] to [LX8]; Section 110.9 records the user's decisions D1 to D7, Section 110.10 the
+reasons for running the fast path in the callback (D8), and Section 110.11 what a short loop needs without ASIO
+(D9). Nothing is built. Run these from this folder.
 
 | Script | What it did | Status |
 |---|---|---|
@@ -2186,3 +2187,8 @@ the fast path in the callback (D8). Nothing is built. Run these from this folder
 | `asio_plan/layout_fix_timing.py` | One-off, run twice from standard input: Figure 347's time axis moved below the latency labels and the late thread's arrow rerouted. | Historical |
 | `asio_plan/insert_section110_9_10.py` | Appends Sections 110.9 and 110.10 and makes Sections 38.4, 110.3 (step 7) and 110.6 and Table 269's first phase agree with them, refusing unless the plan's highest section, equation, table and figure are 110, 447, 270 and 346. | Historical |
 | `asio_plan/readme_asio_plan_2.py` | These rows and the section's opening paragraph. | Historical |
+| `asio_plan/section110_11.md` | The text of plan Section 110.11 (a short loop without ASIO: WASAPI, ALSA, JACK and PipeWire, the portable libraries, wrapping ASIO drivers; decision D9), as inserted. | Plan |
+| `asio_plan/fig_duplex_thread.py` | Figure 348: option B of D9, a duplex thread serving the capture and render endpoints of one device, as a flow diagram with a verdict badge; the PDF goes to `../research_records/asio_plan/local/figures/`. | Current |
+| `asio_plan/layout_fix_duplex.py` | One-off, run from standard input: Figure 348's endpoint boxes narrowed and three labels moved off the borders. | Historical |
+| `asio_plan/insert_section110_11.py` | Appends Section 110.11 and inserts [W22], [L6] to [L10] and [LX5] to [LX8], refusing unless the plan's highest section, equation, table and figure are 110, 448, 272 and 347. | Historical |
+| `asio_plan/readme_asio_plan_3.py` | These rows and the section's opening paragraph again. | Historical |
