@@ -1,4 +1,4 @@
-"""Compares the program's STI with MATLAB's on the synthetic cases of gen_sti_cross_cases.py (plan Section 106.11).
+"""Compares the program's STI with MATLAB's on the synthetic cases of gen_sti_cross_cases.py (plan Section 109).
 
 Reads <folder>/matlab_results.csv (sti_matlab_cross.m) and the program's results, <folder>/program_results.csv or
 the file named (sti_matlab_cross.cpp run on the Linux test computer; program_padded.csv with sti_pad_trial.py's

@@ -1,5 +1,5 @@
 // The room parameters of Section 47 as the program computes them (room_acoustics) on the STI cross-check's echo
-// response r5 (framework_plan.md, Section 106.11): each octave's C50, C80, D50 and Ts, to set beside room_cut_effect.py's
+// response r5 (framework_plan.md, Section 109): each octave's C50, C80, D50 and Ts, to set beside room_cut_effect.py's
 // emulation with the cut at the start and with zeros before it. Built on the Linux test computer from a copy of the
 // tree as gateway/checks/room_cut_check.cpp, so that the checks' glob links it to gateway_lib; not kept in the
 // repository. Usage: room_cut_check <path of r5.f32>

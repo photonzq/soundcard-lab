@@ -1,4 +1,4 @@
-"""The synthetic impulse responses and level cases of the STI cross-check against MATLAB (plan Section 106.11).
+"""The synthetic impulse responses and level cases of the STI cross-check against MATLAB (plan Section 109).
 
 Writes, into the folder given, one little-endian float32 file per response and `cases.txt`, one line per case:
     id  file  fs  has_speech  has_noise  absolute  matlab_offset  S1..S7  N1..N7

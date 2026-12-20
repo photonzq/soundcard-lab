@@ -1,4 +1,4 @@
-"""The echo response r5 split into its direct spike, its echo and its diffuse decay (plan Section 106.11), each filtered
+"""The echo response r5 split into its direct spike, its echo and its diffuse decay (plan Section 109), each filtered
 backward by the room parameters' 3rd-order band-pass with 0.3 s of zeros before the start: each part's band energy, the
 share of it before the start, and the share in the first 50 ms. Argument: the cases folder."""
 import sys

@@ -1,4 +1,4 @@
-"""A trial for the cross-check of plan Section 106.11, on a throwaway copy of the tree only: sti_mtf in
+"""A trial for the cross-check of plan Section 109, on a throwaway copy of the tree only: sti_mtf in
 gateway/src/sti.cpp filters each octave on the reversed response with 0.3 s of zeros placed before the start (after
 the end of the reversed array), and takes the octave's energy over those zeros too. The time-reversed filter moves each
 sample's band energy before it, so without the zeros the direct sound's energy falls before the start and is cut off.

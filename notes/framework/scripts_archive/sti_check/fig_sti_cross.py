@@ -1,4 +1,4 @@
-"""Figures 337 and 338 and the numbers of Table 262 of plan Section 106.11, the STI cross-check against MATLAB.
+"""Figures 337 and 338 and the numbers of Table 262 of plan Section 109, the STI cross-check against MATLAB.
 
 Figure 337: the program's STI less MATLAB's for the 48 synthetic cases (8 responses x 6 level cases), as built and
 with sti_pad_trial.py's 0.3 s of zeros before the start, both against MATLAB with a 0.3 s lead.

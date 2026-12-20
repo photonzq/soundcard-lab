@@ -1,4 +1,4 @@
-"""One case's modulation transfer in one octave (plan Section 106.11): MATLAB's and the program's values beside three
+"""One case's modulation transfer in one octave (plan Section 109): MATLAB's and the program's values beside three
 references computed directly on the same file: the octave cut from the spectrum, and SciPy's 8th-order Butterworth
 band-pass run forward and run backward over the whole record. Arguments: the cases folder, the case (e.g. r5_L0), the
 octave index 0 to 6, and the program's results file (program_results.csv or program_padded.csv)."""

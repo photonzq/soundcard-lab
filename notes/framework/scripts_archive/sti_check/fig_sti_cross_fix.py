@@ -1,4 +1,4 @@
-"""Figures 339 to 341 of plan Section 106.11: one flow diagram for each way to keep the direct sound's band energy
+"""Figures 339 to 341 of plan Section 109: one flow diagram for each way to keep the direct sound's band energy
 that the backward octave filters move before the start, for the STI and for the room parameters of Section 47.
   framework_sti_fix_zeros:   zeros placed before the start (suggested)
   framework_sti_fix_before:  the record's own samples before the start (limited)

@@ -1,4 +1,4 @@
-"""How much the cut at the start moves the room parameters of Section 47 (plan Section 106.11): on the cross-check's
+"""How much the cut at the start moves the room parameters of Section 47 (plan Section 109): on the cross-check's
 echo response r5 (a direct spike, a diffuse decay with T = 0.6 s, an echo 150 ms later), each octave filtered as
 room_acoustics.cpp's octave_sos does, here SciPy's 3rd-order Butterworth band-pass (six poles, edges 10^(+-0.15) of
 the base-10 midband; plan Section 106.5), run on the time-reversed response from the start (the first sample within 0.1 s before the peak that reaches -20 dB) to the

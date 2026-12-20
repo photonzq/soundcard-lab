@@ -2068,16 +2068,17 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `sti_check/sti_matlab_cross.m` | MATLAB's `speechTransmissionIndex` on every case of `cases.txt`, with the switches of each case and the noise at $-100$ dB where there is none; writes `matlab_results.csv`. Argument: the cases folder. | Current |
 | `sti_check/sti_matlab_cross.cpp` | The program's `sti_mtf` and `sti_result` on the same cases, built on the Linux test computer from a copy of the tree as `gateway/checks/sti_matlab_cross_check.cpp`; CSV to standard output. Argument: the cases folder. | Current |
 | `sti_check/compare_sti_cross.py` | Both results compared per case: the STIs, the largest MTI difference and the largest transfer difference, and the closed form of the uniform decays. Arguments: the cases folder and the program's results file. | Current |
-| `sti_check/sti_pad_trial.py` | On a copy of the tree only: `sti_mtf` with 0.3 s of zeros before the start, the trial of plan Section 106.11. Argument: the copy's `sti.cpp`. | Historical |
+| `sti_check/sti_pad_trial.py` | On a copy of the tree only: `sti_mtf` with 0.3 s of zeros before the start, the trial of plan Section 109. Argument: the copy's `sti.cpp`. | Historical |
 | `sti_check/sti_cross_probe.py` | One case's transfer in one octave beside the octave cut from the spectrum and SciPy's 8th-order band-pass run forward and backward. Arguments: the cases folder, the case, the octave index, the program's results file. | Current |
 | `sti_check/sti_cross_cut.py` | The program's steps on the echo response's 500 Hz octave, cut at the start and with zeros before it, and each octave band-pass's ringing time. Argument: the cases folder. | Current |
 | `sti_check/room_cut_check.cpp` | The program's room parameters (`room_acoustics`) on the echo response, built on the Linux test computer from a copy of the tree as `gateway/checks/room_cut_check.cpp`. Argument: the response file. | Current |
 | `sti_check/room_cut_effect.py` | The room parameters' octave $C_{50}$, $C_{80}$, $D_{50}$ and $T_s$ of the echo response, cut at the start and with zeros before it (plan Table 263). Argument: the cases folder. | Current |
 | `sti_check/room_split.py` | The echo response's direct sound, echo and diffuse decay, each part's band energy and its share before the start and in the first 50 ms. Argument: the cases folder. | Current |
-| `sti_check/fig_sti_cross.py` | Figures 337 and 338 and the numbers of Table 262 of plan Section 106.11. Argument: the cases folder with the result files. | Current |
+| `sti_check/fig_sti_cross.py` | Figures 337 and 338 and the numbers of Table 262 of plan Section 109. Argument: the cases folder with the result files. | Current |
 | `sti_check/fig_sti_cross_fix.py` | Figures 339 to 341: a flow diagram for each way to keep the direct sound (zeros before the start, the record's samples before it, forward filtering), with the layout check. | Current |
-| `sti_check/section106_11.md` | The text of plan Section 106.11 as inserted. | Historical |
+| `sti_check/section106_11.md` | The text of plan Section 106.11 as inserted, before it moved to Section 109. | Historical |
 | `sti_check/insert_section106_11.py` | Plan Section 106.11, the pointers in Sections 47 and 106.10 and interfaces.md Sections 13.4 and 13.6, and these rows. Argument: the repository root. | Historical |
+| `sti_check/move_section106_11_to_109.py` | Plan Section 106.11 moved to the plan's end as Section 109, after Section 108, so that its numbers run in reading order; the references to it in the plan, interfaces.md, these rows and the cross-check's scripts. Argument: the repository root. | Historical |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 

@@ -1,6 +1,6 @@
 function sti_matlab_cross(folder)
 %STI_MATLAB_CROSS  MATLAB's speechTransmissionIndex (Audio Toolbox R2026a) on the synthetic cases of
-%   gen_sti_cross_cases.py, for the cross-check of plan Section 106.11. Reads <folder>/cases.txt and the float32
+%   gen_sti_cross_cases.py, for the cross-check of plan Section 109. Reads <folder>/cases.txt and the float32
 %   responses beside it, and writes <folder>/matlab_results.csv: one line per case with the STI, the seven MTI and the
 %   fourteen modulation transfer values of each octave as MATLAB returns them (octave by octave, 0.63 to 12.5 Hz).
 %   The switches follow each case: no levels, the response alone (ambient noise and auditory contributions off); speech

@@ -1,4 +1,4 @@
-// The program's side of the STI cross-check against MATLAB (framework_plan.md, Section 106.11): reads the cases of
+// The program's side of the STI cross-check against MATLAB (framework_plan.md, Section 109): reads the cases of
 // gen_sti_cross_cases.py and prints, one CSV line per case, the STI, the seven MTI and the fourteen modulation transfer
 // values of each octave (octave by octave, 0.63 to 12.5 Hz) as the gateway computes them (sti_mtf, sti_result), then
 // the analysed range in ms. Built on the Linux test computer from a copy of the tree, as

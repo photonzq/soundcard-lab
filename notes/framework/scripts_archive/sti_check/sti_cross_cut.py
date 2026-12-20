@@ -1,4 +1,4 @@
-"""The program's steps for the echo response r5's 500 Hz octave in Python (plan Section 106.11): the start as Section 47
+"""The program's steps for the echo response r5's 500 Hz octave in Python (plan Section 109): the start as Section 47
 finds it, the 8th-order band-pass run backward from the start (as built), and with 20, 50, 100 and 200 ms of zeros before
 it; then the time after which each octave band-pass leaves 1e-6 and 1e-9 of its energy. Argument: the cases folder."""
 import sys
