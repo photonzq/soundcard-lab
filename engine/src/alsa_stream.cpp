@@ -15,6 +15,7 @@
 #include "events.h"
 #include "platform.h"
 #include "ring.h"
+#include "seqlock.h"
 
 static snd_pcm_t* pcm_of(AlsaStream* s) { return static_cast<snd_pcm_t*>(s->pcm); }
 
@@ -408,88 +409,98 @@ static int recover(AlsaStream* s, snd_pcm_state_t state) {
     return snd_pcm_prepare(pcm);
 }
 
-int audio_capture_loop(AlsaStream* s, Ingest* in, std::atomic<int>* stop, long* code_out) {
-    raise_priority(s, "capture");
-    snd_pcm_t* pcm = pcm_of(s);
-    snd_pcm_status_t* st;
-    snd_pcm_status_alloca(&st);
-    const double fs = static_cast<double>(s->rate);
-    int end = LOOP_STOPPED;
-    *code_out = 0;
+// The capture loop's state from one wake to the next.
+struct CaptureLoopState {
     uint32_t pending = 0;     // flags for the next packet
     bool have_next = false;   // next_t is the expected capture time of the next frame
     double next_t = 0.0;
     bool restarted = false;   // the PCM was prepared and started again: count the frames lost meanwhile by time
-    while (stop->load(std::memory_order_relaxed) == 0) {
-        int e = wait_next(s);
-        Snap sn;
-        if (e == 0 || e == -EPIPE || e == -ESTRPIPE || e == -EINTR) e = snap(s, st, &sn);
+};
+
+// One wake of the capture loop, after a wait that returned e (0 or a negative errno): the status, a restart after an
+// xrun or a suspend, the frames an overrun lost, and every frame available read and handed to the ingest. Returns
+// false when the stream ends, with *end and *code_out set. The capture loop and the duplex loop share it.
+static bool capture_step(AlsaStream* s, Ingest* in, snd_pcm_status_t* st, CaptureLoopState* c, int e, long* code_out,
+                         int* end) {
+    snd_pcm_t* pcm = pcm_of(s);
+    const double fs = static_cast<double>(s->rate);
+    Snap sn;
+    if (e == 0 || e == -EPIPE || e == -ESTRPIPE || e == -EINTR) e = snap(s, st, &sn);
+    if (e < 0) {
+        *code_out = e;
+        *end = device_gone(e) ? LOOP_DEVICE_LOST : LOOP_ERROR;
+        return false;
+    }
+    if (sn.state == SND_PCM_STATE_DISCONNECTED) {
+        *code_out = -ENODEV;
+        *end = LOOP_DEVICE_LOST;
+        return false;
+    }
+    if (sn.state == SND_PCM_STATE_XRUN || sn.state == SND_PCM_STATE_SUSPENDED) {
+        e = recover(s, sn.state);
+        if (e == 0) e = snd_pcm_start(pcm);
         if (e < 0) {
             *code_out = e;
-            end = device_gone(e) ? LOOP_DEVICE_LOST : LOOP_ERROR;
-            break;
+            *end = device_gone(e) ? LOOP_DEVICE_LOST : LOOP_ERROR;
+            return false;
         }
-        if (sn.state == SND_PCM_STATE_DISCONNECTED) {
-            *code_out = -ENODEV;
-            end = LOOP_DEVICE_LOST;
-            break;
-        }
-        if (sn.state == SND_PCM_STATE_XRUN || sn.state == SND_PCM_STATE_SUSPENDED) {
-            e = recover(s, sn.state);
-            if (e == 0) e = snd_pcm_start(pcm);
-            if (e < 0) {
-                *code_out = e;
-                end = device_gone(e) ? LOOP_DEVICE_LOST : LOOP_ERROR;
-                break;
-            }
-            restarted = true;
-            pending |= BLK_DISCONTINUITY;
-            continue;
-        }
-        uint64_t a = sn.avail;
-        if (a == 0) continue;
-        // An overrun: the hardware overwrote the oldest frames. Skip them and one period more (the hardware may be
-        // writing there now) and count them, so that the ingest fills them with zeros.
-        if (a > s->buffer_frames) {
-            uint64_t lost = a - s->buffer_frames + s->period_frames;
-            if (lost > a) lost = a;
-            const snd_pcm_sframes_t f = snd_pcm_forward(pcm, static_cast<snd_pcm_uframes_t>(lost));
-            if (f > 0) {
-                s->frames += static_cast<uint64_t>(f);
-                a -= static_cast<uint64_t>(f);
-            }
-            pending |= BLK_DISCONTINUITY;
-        }
-        // Eq. (118): the first available frame was captured a / fs before the time stamp.
-        const double t0 = static_cast<double>(sn.t100) - static_cast<double>(a) * 1e7 / fs;
-        if (restarted) {  // the frames between the last frame read and this one were lost while the PCM was stopped
-            if (have_next && t0 > next_t) s->frames += static_cast<uint64_t>(std::llround((t0 - next_t) * fs * 1e-7));
-            restarted = false;
-        }
-        uint64_t done = 0;
-        bool failed = false;
-        while (a > 0) {
-            const uint64_t n = a < s->buffer_frames ? a : s->buffer_frames;
-            const snd_pcm_sframes_t r = snd_pcm_readi(pcm, s->io, static_cast<snd_pcm_uframes_t>(n));
-            if (r == -EAGAIN || r == 0) break;
-            if (r < 0) {
-                if (r == -EPIPE || r == -ESTRPIPE) break;  // the next status shows the xrun or the suspend
-                *code_out = static_cast<long>(r);
-                end = device_gone(static_cast<int>(r)) ? LOOP_DEVICE_LOST : LOOP_ERROR;
-                failed = true;
-                break;
-            }
-            const uint64_t qpc = static_cast<uint64_t>(std::llround(t0 + static_cast<double>(done) * 1e7 / fs));
-            ingest_packet(in, s->io, static_cast<uint32_t>(r), s->frames, qpc, pending);
-            pending = 0;
-            s->frames += static_cast<uint64_t>(r);
-            done += static_cast<uint64_t>(r);
-            a -= static_cast<uint64_t>(r);
-        }
-        if (failed) break;
-        next_t = t0 + static_cast<double>(done) * 1e7 / fs;
-        have_next = true;
+        c->restarted = true;
+        c->pending |= BLK_DISCONTINUITY;
+        return true;
     }
+    uint64_t a = sn.avail;
+    if (a == 0) return true;
+    // An overrun: the hardware overwrote the oldest frames. Skip them and one period more (the hardware may be
+    // writing there now) and count them, so that the ingest fills them with zeros.
+    if (a > s->buffer_frames) {
+        uint64_t lost = a - s->buffer_frames + s->period_frames;
+        if (lost > a) lost = a;
+        const snd_pcm_sframes_t f = snd_pcm_forward(pcm, static_cast<snd_pcm_uframes_t>(lost));
+        if (f > 0) {
+            s->frames += static_cast<uint64_t>(f);
+            a -= static_cast<uint64_t>(f);
+        }
+        c->pending |= BLK_DISCONTINUITY;
+    }
+    // Eq. (118): the first available frame was captured a / fs before the time stamp.
+    const double t0 = static_cast<double>(sn.t100) - static_cast<double>(a) * 1e7 / fs;
+    if (c->restarted) {  // the frames between the last frame read and this one were lost while the PCM was stopped
+        if (c->have_next && t0 > c->next_t)
+            s->frames += static_cast<uint64_t>(std::llround((t0 - c->next_t) * fs * 1e-7));
+        c->restarted = false;
+    }
+    uint64_t done = 0;
+    while (a > 0) {
+        const uint64_t n = a < s->buffer_frames ? a : s->buffer_frames;
+        const snd_pcm_sframes_t r = snd_pcm_readi(pcm, s->io, static_cast<snd_pcm_uframes_t>(n));
+        if (r == -EAGAIN || r == 0) break;
+        if (r < 0) {
+            if (r == -EPIPE || r == -ESTRPIPE) break;  // the next status shows the xrun or the suspend
+            *code_out = static_cast<long>(r);
+            *end = device_gone(static_cast<int>(r)) ? LOOP_DEVICE_LOST : LOOP_ERROR;
+            return false;
+        }
+        const uint64_t qpc = static_cast<uint64_t>(std::llround(t0 + static_cast<double>(done) * 1e7 / fs));
+        ingest_packet(in, s->io, static_cast<uint32_t>(r), s->frames, qpc, c->pending);
+        c->pending = 0;
+        s->frames += static_cast<uint64_t>(r);
+        done += static_cast<uint64_t>(r);
+        a -= static_cast<uint64_t>(r);
+    }
+    c->next_t = t0 + static_cast<double>(done) * 1e7 / fs;
+    c->have_next = true;
+    return true;
+}
+
+int audio_capture_loop(AlsaStream* s, Ingest* in, std::atomic<int>* stop, long* code_out) {
+    raise_priority(s, "capture");
+    snd_pcm_status_t* st;
+    snd_pcm_status_alloca(&st);
+    int end = LOOP_STOPPED;
+    *code_out = 0;
+    CaptureLoopState c;
+    while (stop->load(std::memory_order_relaxed) == 0)
+        if (!capture_step(s, in, st, &c, wait_next(s), code_out, &end)) break;
     if (end == LOOP_DEVICE_LOST)
         event_write(in->events, in->stream_id, EV_DEVICE_LOST, ring_write_count(in->ring), 0, in->session,
                     static_cast<uint64_t>(static_cast<uint32_t>(*code_out)), 0, nullptr);
@@ -516,12 +527,15 @@ static int write_frames(AlsaStream* s, Output* out, uint64_t n, uint64_t play, u
     return left == 0 ? 0 : -EAGAIN;
 }
 
-int audio_render_loop(AlsaStream* s, Output* out, std::atomic<int>* stop, long* code_out, const RenderLoopConfig* cfg) {
-    raise_priority(s, "render");
-    snd_pcm_t* pcm = pcm_of(s);
-    snd_pcm_status_t* st;
-    snd_pcm_status_alloca(&st);
-    const double fs = static_cast<double>(s->rate);
+// The render loop's state from one wake to the next.
+struct RenderLoopState {
+    uint64_t target = 0;  // frames kept queued
+    uint64_t dry_t = 0;   // when the queue last seen would run dry (xrun fallback)
+};
+
+// The render loop's start: the queue, the first fill and the PCM's start. Returns 0 or a negative errno. The render
+// loop and the duplex loop share it.
+static int render_begin(AlsaStream* s, Output* out, const RenderLoopConfig* cfg, RenderLoopState* r) {
     // The queue: event-driven, the whole buffer (the loop wakes when a period has played); timer-driven, queue_frames,
     // at most the buffer less a period.
     uint64_t target = s->buffer_frames;
@@ -531,98 +545,259 @@ int audio_render_loop(AlsaStream* s, Output* out, std::atomic<int>* stop, long* 
         if (target == 0 || target > room) target = room;
     }
     if (target > out->largest_write) target = out->largest_write;
-    int end = LOOP_STOPPED;
-    *code_out = 0;
+    r->target = target;
+    r->dry_t = 0;
     s->frames = 0;  // frames written plus frames skipped: the device's time line
     int e = write_frames(s, out, target, 0, 0);
-    if (e == 0) e = snd_pcm_start(pcm);
+    if (e == 0) e = snd_pcm_start(pcm_of(s));
+    if (e < 0) return e;
+    s->frames = target;
+    return 0;
+}
+
+// One wake of the render loop, after a wait that returned e (0 or a negative errno): the status, a refill and restart
+// after an xrun or a suspend, the frames played without data skipped, and the queue filled again. Returns false when
+// the stream ends, with *end and *code_out set. The render loop and the duplex loop share it.
+static bool render_step(AlsaStream* s, Output* out, snd_pcm_status_t* st, RenderLoopState* r,
+                        const RenderLoopConfig* cfg, int e, long* code_out, int* end) {
+    snd_pcm_t* pcm = pcm_of(s);
+    const double fs = static_cast<double>(s->rate);
+    const uint64_t target = r->target;
+    Snap sn;
+    if (e == 0 || e == -EPIPE || e == -ESTRPIPE || e == -EINTR) e = snap(s, st, &sn);
+    if (e < 0) {
+        *code_out = e;
+        *end = device_gone(e) ? LOOP_DEVICE_LOST : LOOP_ERROR;
+        return false;
+    }
+    if (sn.state == SND_PCM_STATE_DISCONNECTED) {
+        *code_out = -ENODEV;
+        *end = LOOP_DEVICE_LOST;
+        return false;
+    }
+    if (sn.state == SND_PCM_STATE_XRUN || sn.state == SND_PCM_STATE_SUSPENDED) {
+        // The PCM stopped after all: the frames that would have played since the queue ran dry are skipped, and
+        // the stream is filled and started again.
+        const uint64_t now = plat_monotonic_100ns();
+        const uint64_t k = r->dry_t != 0 && now > r->dry_t
+                               ? static_cast<uint64_t>(std::llround(static_cast<double>(now - r->dry_t) * 1e-7 * fs))
+                               : 0;
+        if (k > 0) {
+            output_skip(out, k, s->frames + k, now);
+            s->frames += k;
+        }
+        event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), now, out->session, 0,
+                    s->frames, "xrun");
+        e = recover(s, sn.state);
+        if (e == 0) e = write_frames(s, out, target, s->frames, now);
+        if (e == 0) e = snd_pcm_start(pcm);
+        if (e < 0) {
+            *code_out = e;
+            *end = device_gone(e) ? LOOP_DEVICE_LOST : LOOP_ERROR;
+            return false;
+        }
+        s->frames += target;
+        r->dry_t = 0;
+        return true;
+    }
+    // Eq. (119): the play position is the frames written less the delay. With the stream running free, a delay
+    // below zero means the device has played that many frames of silence past the last frame written.
+    const int64_t d = sn.delay;
+    const uint64_t play = d >= 0 ? (s->frames > static_cast<uint64_t>(d) ? s->frames - static_cast<uint64_t>(d) : 0)
+                                 : s->frames + static_cast<uint64_t>(-d);
+    const uint64_t qpc = sn.t100;
+    if (play > s->frames + cfg->tolerance_frames) {  // the device played frames that were never written
+        const uint64_t k = play - s->frames;
+        output_skip(out, k, play, qpc);
+        const snd_pcm_sframes_t f = snd_pcm_forward(pcm, static_cast<snd_pcm_uframes_t>(k));
+        if (f < static_cast<snd_pcm_sframes_t>(k))
+            std::printf("render: the write position could be moved on by %ld of %llu frames\n",
+                        static_cast<long>(f), static_cast<unsigned long long>(k));
+        s->frames += k;
+    }
+    const uint64_t queued = s->frames > play ? s->frames - play : 0;
+    if (queued == 0)
+        event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), qpc, out->session, 0, play,
+                    "empty");
+    uint64_t n = target > queued ? target - queued : 0;
+    const uint64_t space = s->buffer_frames > queued ? s->buffer_frames - queued : 0;
+    if (n > space) n = space;
+    if (n > out->largest_write) n = out->largest_write;
+    if (n > 0) {
+        e = write_frames(s, out, n, play, qpc);
+        if (e == -EPIPE || e == -ESTRPIPE) return true;  // the next status shows the xrun or the suspend
+        if (e < 0) {
+            *code_out = e;
+            *end = device_gone(e) ? LOOP_DEVICE_LOST : LOOP_ERROR;
+            return false;
+        }
+        s->frames += n;
+    }
+    const uint64_t ahead = s->frames > play ? s->frames - play : 0;
+    r->dry_t = qpc + static_cast<uint64_t>(std::llround(static_cast<double>(ahead) * 1e7 / fs));
+    return true;
+}
+
+int audio_render_loop(AlsaStream* s, Output* out, std::atomic<int>* stop, long* code_out, const RenderLoopConfig* cfg) {
+    raise_priority(s, "render");
+    snd_pcm_status_t* st;
+    snd_pcm_status_alloca(&st);
+    int end = LOOP_STOPPED;
+    *code_out = 0;
+    RenderLoopState r;
+    const int e = render_begin(s, out, cfg, &r);
     if (e < 0) {
         *code_out = e;
         return LOOP_ERROR;
     }
-    s->frames = target;
     const uint64_t t_start = plat_monotonic_100ns();
     bool stalled = false;
-    uint64_t dry_t = 0;  // when the queue last seen would run dry (xrun fallback)
     while (stop->load(std::memory_order_relaxed) == 0) {
-        e = wait_next(s);
+        const int w = wait_next(s);
         if (cfg->stall_ms > 0 && !stalled && plat_monotonic_100ns() - t_start >= uint64_t{cfg->stall_after_ms} * 10000) {
             stalled = true;
             plat_sleep_ms(cfg->stall_ms);  // debug: the render thread is late on purpose
         }
-        Snap sn;
-        if (e == 0 || e == -EPIPE || e == -ESTRPIPE || e == -EINTR) e = snap(s, st, &sn);
-        if (e < 0) {
-            *code_out = e;
-            end = device_gone(e) ? LOOP_DEVICE_LOST : LOOP_ERROR;
-            break;
-        }
-        if (sn.state == SND_PCM_STATE_DISCONNECTED) {
-            *code_out = -ENODEV;
-            end = LOOP_DEVICE_LOST;
-            break;
-        }
-        if (sn.state == SND_PCM_STATE_XRUN || sn.state == SND_PCM_STATE_SUSPENDED) {
-            // The PCM stopped after all: the frames that would have played since the queue ran dry are skipped, and
-            // the stream is filled and started again.
-            const uint64_t now = plat_monotonic_100ns();
-            const uint64_t k = dry_t != 0 && now > dry_t
-                                   ? static_cast<uint64_t>(std::llround(static_cast<double>(now - dry_t) * 1e-7 * fs))
-                                   : 0;
-            if (k > 0) {
-                output_skip(out, k, s->frames + k, now);
-                s->frames += k;
-            }
-            event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), now, out->session, 0,
-                        s->frames, "xrun");
-            e = recover(s, sn.state);
-            if (e == 0) e = write_frames(s, out, target, s->frames, now);
-            if (e == 0) e = snd_pcm_start(pcm);
-            if (e < 0) {
-                *code_out = e;
-                end = device_gone(e) ? LOOP_DEVICE_LOST : LOOP_ERROR;
-                break;
-            }
-            s->frames += target;
-            dry_t = 0;
-            continue;
-        }
-        // Eq. (119): the play position is the frames written less the delay. With the stream running free, a delay
-        // below zero means the device has played that many frames of silence past the last frame written.
-        const int64_t d = sn.delay;
-        const uint64_t play = d >= 0 ? (s->frames > static_cast<uint64_t>(d) ? s->frames - static_cast<uint64_t>(d) : 0)
-                                     : s->frames + static_cast<uint64_t>(-d);
-        const uint64_t qpc = sn.t100;
-        if (play > s->frames + cfg->tolerance_frames) {  // the device played frames that were never written
-            const uint64_t k = play - s->frames;
-            output_skip(out, k, play, qpc);
-            const snd_pcm_sframes_t f = snd_pcm_forward(pcm, static_cast<snd_pcm_uframes_t>(k));
-            if (f < static_cast<snd_pcm_sframes_t>(k))
-                std::printf("render: the write position could be moved on by %ld of %llu frames\n",
-                            static_cast<long>(f), static_cast<unsigned long long>(k));
-            s->frames += k;
-        }
-        const uint64_t queued = s->frames > play ? s->frames - play : 0;
-        if (queued == 0)
-            event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), qpc, out->session, 0, play,
-                        "empty");
-        uint64_t n = target > queued ? target - queued : 0;
-        const uint64_t space = s->buffer_frames > queued ? s->buffer_frames - queued : 0;
-        if (n > space) n = space;
-        if (n > out->largest_write) n = out->largest_write;
-        if (n > 0) {
-            e = write_frames(s, out, n, play, qpc);
-            if (e == -EPIPE || e == -ESTRPIPE) continue;  // the next status shows the xrun or the suspend
-            if (e < 0) {
-                *code_out = e;
-                end = device_gone(e) ? LOOP_DEVICE_LOST : LOOP_ERROR;
-                break;
-            }
-            s->frames += n;
-        }
-        const uint64_t ahead = s->frames > play ? s->frames - play : 0;
-        dry_t = qpc + static_cast<uint64_t>(std::llround(static_cast<double>(ahead) * 1e7 / fs));
+        if (!render_step(s, out, st, &r, cfg, w, code_out, &end)) break;
     }
+    if (end == LOOP_DEVICE_LOST)
+        event_write(out->events, out->stream_id, EV_DEVICE_LOST, output_next_index(out), 0, out->session,
+                    static_cast<uint64_t>(static_cast<uint32_t>(*code_out)), 0, nullptr);
+    return end;
+}
+
+// ---- the duplex mode (stream_types.h, DuplexLink; framework_plan.md, Section 110.12) -------------------------------------
+
+bool audio_same_device(const AlsaStream* a, const AlsaStream* b) {
+    // a card's own PCMs (hw:CARD=<card>,DEV=<n>) share the card's mixer name; the shared PCM is "default"
+    return std::strncmp(a->mixer_name, "hw:CARD=", 8) == 0 && std::strcmp(a->mixer_name, b->mixer_name) == 0;
+}
+
+int audio_duplex_loop(AlsaStream* s, Output* out, std::atomic<int>* stop, long* code_out, const RenderLoopConfig* cfg,
+                      DuplexLink* link) {
+    raise_priority(s, "duplex");
+    snd_pcm_status_t* st;
+    snd_pcm_status_alloca(&st);
+    int end = LOOP_STOPPED;
+    *code_out = 0;
+    // The render stream as the render loop handles it in event-driven mode.
+    RenderLoopState r;
+    int e = render_begin(s, out, cfg, &r);
+    if (e < 0) {
+        *code_out = e;
+        return LOOP_ERROR;
+    }
+    // The attached input, if any: served while it has not failed.
+    AlsaStream* cs = nullptr;
+    Ingest* in = nullptr;
+    std::atomic<int>* in_end = nullptr;
+    long* in_code = nullptr;
+    bool in_failed = false;
+    CaptureLoopState c;
+    // The phase: the time from the latest input event to the next output event, over windows of one second.
+    int64_t t_in = -1;  // the latest input event not yet followed by an output event (100 ns)
+    uint64_t w0 = plat_monotonic_100ns();
+    uint32_t n = 0;
+    double sum = 0.0, lo = 0.0, hi = 0.0;
+    uint64_t windows = 0;
+    const uint64_t t_start = plat_monotonic_100ns();
+    bool stalled = false;
+    // A request posted before this loop started is not served: the main thread posts only while a loop runs.
+    link->ack_seq.store(link->req_seq.load(std::memory_order_acquire), std::memory_order_release);
+    link->running.store(1, std::memory_order_release);
+    while (stop->load(std::memory_order_relaxed) == 0) {
+        const uint64_t rq = link->req_seq.load(std::memory_order_acquire);
+        if (rq != link->ack_seq.load(std::memory_order_relaxed)) {
+            if (cs != nullptr && !in_failed) audio_stop(cs);  // the input attached so far, if any
+            cs = nullptr;
+            in = nullptr;
+            link->result = 0;
+            if (link->op == DUPLEX_ATTACH) {
+                cs = static_cast<AlsaStream*>(link->stream);
+                in = link->ingest;
+                in_end = link->end;
+                in_code = link->code;
+                in_failed = false;
+                c = CaptureLoopState();
+                t_in = -1;
+                if (audio_start(cs) != 0) {
+                    in_end->store(LOOP_ERROR);
+                    cs = nullptr;
+                    in = nullptr;
+                    link->result = -1;
+                }
+            }
+            link->ack_seq.store(rq, std::memory_order_release);
+        }
+        // Wait for either PCM, the input's descriptors first.
+        pollfd fds[32];
+        const bool serve_in = cs != nullptr && !in_failed;
+        int nc = 0;
+        if (serve_in) {
+            nc = snd_pcm_poll_descriptors(pcm_of(cs), fds, 16);
+            if (nc < 0) nc = 0;
+        }
+        int nr = snd_pcm_poll_descriptors(pcm_of(s), fds + nc, 16);
+        if (nr < 0) {
+            *code_out = nr;
+            end = device_gone(nr) ? LOOP_DEVICE_LOST : LOOP_ERROR;
+            break;
+        }
+        const int pr = poll(fds, static_cast<nfds_t>(nc + nr), static_cast<int>(kDuplexPollMs));
+        if (pr < 0 && errno != EINTR) {
+            *code_out = -errno;
+            end = LOOP_ERROR;
+            break;
+        }
+        if (pr <= 0) continue;
+        unsigned short rin = 0, rout = 0;
+        if (nc > 0) snd_pcm_poll_descriptors_revents(pcm_of(cs), fds, static_cast<unsigned int>(nc), &rin);
+        snd_pcm_poll_descriptors_revents(pcm_of(s), fds + nc, static_cast<unsigned int>(nr), &rout);
+        if (nc > 0 && (rin & (POLLIN | POLLERR | POLLHUP))) {
+            // An input period first, as the capture loop takes it.
+            int ie = LOOP_STOPPED;
+            if (!capture_step(cs, in, st, &c, 0, in_code, &ie)) {  // the input ends as its own loop would end
+                if (ie == LOOP_DEVICE_LOST)
+                    event_write(in->events, in->stream_id, EV_DEVICE_LOST, ring_write_count(in->ring), 0, in->session,
+                                static_cast<uint64_t>(static_cast<uint32_t>(*in_code)), 0, nullptr);
+                audio_stop(cs);
+                in_failed = true;
+                in_end->store(ie);
+            }
+            t_in = static_cast<int64_t>(plat_monotonic_100ns());
+        }
+        if (!(rout & (POLLOUT | POLLERR | POLLHUP))) continue;
+        // An output period.
+        const uint64_t t_out = plat_monotonic_100ns();
+        if (t_in >= 0) {
+            const double d = static_cast<double>(static_cast<int64_t>(t_out) - t_in) * 1e-4;  // ms
+            if (n == 0 || d < lo) lo = d;
+            if (n == 0 || d > hi) hi = d;
+            sum += d;
+            ++n;
+            t_in = -1;
+        }
+        if (t_out - w0 >= 10000000ull) {
+            seq_write_begin(&link->phase_seq);
+            link->phase.windows = ++windows;
+            link->phase.count = n;
+            link->phase.mean_ms = n > 0 ? sum / n : 0.0;
+            link->phase.min_ms = lo;
+            link->phase.max_ms = hi;
+            seq_write_end(&link->phase_seq);
+            w0 = t_out;
+            n = 0;
+            sum = 0.0;
+        }
+        if (cfg->stall_ms > 0 && !stalled && t_out - t_start >= uint64_t{cfg->stall_after_ms} * 10000) {
+            stalled = true;
+            plat_sleep_ms(cfg->stall_ms);  // debug: the render thread is late on purpose
+        }
+        if (!render_step(s, out, st, &r, cfg, 0, code_out, &end)) break;
+    }
+    // No input is served after this: stopped before the main thread may give it a thread of its own.
+    if (cs != nullptr && !in_failed) audio_stop(cs);
+    link->running.store(0, std::memory_order_release);
     if (end == LOOP_DEVICE_LOST)
         event_write(out->events, out->stream_id, EV_DEVICE_LOST, output_next_index(out), 0, out->session,
                     static_cast<uint64_t>(static_cast<uint32_t>(*code_out)), 0, nullptr);

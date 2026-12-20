@@ -96,12 +96,16 @@ int audio_capture_loop(AlsaStream* s, Ingest* in, std::atomic<int>* stop, long* 
 // the loop wakes each period; timer-driven, cfg->queue_frames are kept queued. The caller stops it with audio_stop.
 int audio_render_loop(AlsaStream* s, Output* out, std::atomic<int>* stop, long* code_out, const RenderLoopConfig* cfg);
 
-// The duplex mode (stream_types.h, DuplexLink) is not built for ALSA yet (framework_plan.md, Section 110.12, step 3):
-// no two streams count as one device here, so the engine keeps its two threads and never calls the loop.
-constexpr bool kAudioDuplex = false;
-inline bool audio_same_device(const AlsaStream*, const AlsaStream*) { return false; }
-inline int audio_duplex_loop(AlsaStream*, Output*, std::atomic<int>*, long* code_out, const RenderLoopConfig*,
-                             DuplexLink*) {
-    *code_out = 0;
-    return LOOP_ERROR;
-}
+// The duplex mode (stream_types.h, DuplexLink; framework_plan.md, Section 110.12): exclusive, event-driven PCMs of one
+// card.
+constexpr bool kAudioDuplex = true;
+// Whether two streams are PCMs of one card (hw:CARD=<card>,DEV=<n>): the duplex mode's condition, since a card's
+// capture and playback run on its one clock.
+bool audio_same_device(const AlsaStream* a, const AlsaStream* b);
+// The duplex loop: render as audio_render_loop does in event-driven mode, and serve an input of the same card that the
+// main thread attaches, as audio_capture_loop does. Polls both PCMs, the input's descriptors first, and serves the input
+// before the output when both are ready; starts an attached input and stops it again when it is detached or the loop
+// ends; publishes the time from each input event to the next output event (DuplexPhase). Returns the render stream's
+// end; an attached input's end goes to link->end. The caller stops the render stream with audio_stop.
+int audio_duplex_loop(AlsaStream* s, Output* out, std::atomic<int>* stop, long* code_out, const RenderLoopConfig* cfg,
+                      DuplexLink* link);

@@ -225,7 +225,7 @@ static void usage() {
         "                       device's own, 48 kHz on Linux, Windows' mix rate on Windows)\n"
         "  --event | --timer    event-driven or timer-driven waiting (default timer-driven)\n"
         "  --duplex             with --event and exclusive streams of one device: serve the input and the output in\n"
-        "                       one thread, the input first when both are ready (Windows; Linux follows)\n"
+        "                       one thread, the input first when both are ready (WASAPI; ALSA: PCMs of one card)\n"
         "  --buffer-ms B        buffer duration (default 200 ms timer-driven, the period event-driven)\n"
         "  --poll-ms P          poll interval in timer-driven mode (default 2)\n"
         "  --queue-ms Q         frames kept queued ahead of the output (default 100 ms)\n"
