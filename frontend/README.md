@@ -663,6 +663,15 @@ runs `fra_math.js` in Node: the loop margins and the group delay of an integrato
 low-pass and of an integrator with a resonance, against their formulas.
 
 ```powershell
+node frontend\checks\fra_fit_check.js
+```
+
+runs the curve fit's page part (`fra_fit.js`) in Node: the pole-residue form against the 35670A's own example and
+against the function it stands for, the polynomial form, the frequency scale, the gain corrected when a root far above
+the band is deleted, roots typed in, the synthesis, the warning for a resonance with few points in its half-power band,
+and the map's s-plane mode (`polezero.js`); the fit itself is the gateway's (`gateway/checks/pzfit_check.cpp`).
+
+```powershell
 node frontend\checks\sweeps_page_check.js
 ```
 

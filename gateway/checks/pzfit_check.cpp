@@ -24,6 +24,7 @@
 //
 // Every check prints ok or FAIL, its name, value, reference, error and tolerance; the count failed comes last.
 // "pzfit_check --quick" leaves out the fits that took Python more than 5 s (the 20-pole climb), for debug builds.
+// "pzfit_check --reply REQUEST OUT" answers a page's request file as the gateway does (below, reply_mode).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -535,7 +536,32 @@ void check_messages(yyjson_val* cases) {
 
 }  // namespace
 
+// "pzfit_check --reply REQUEST OUT": the gateway's answer to a page's request without the gateway, for the page's
+// rendered check (scripts_archive/pz_fit/pzfit_dialog_render.py): the request read (fra_fit_parse), fitted (pz_fit) and
+// the reply written (fra_fit_reply_json), as fra_fit.cpp's task does.
+int reply_mode(const char* in_path, const char* out_path) {
+    std::ifstream ifs(in_path, std::ios::binary);
+    std::ostringstream ss;
+    ss << ifs.rdbuf();
+    const std::string text = ss.str();
+    yyjson_doc* doc = yyjson_read(text.data(), text.size(), 0);
+    if (doc == nullptr) {
+        std::fprintf(stderr, "Invalid JSON in %s\n", in_path);
+        return 1;
+    }
+    FraFitRequest rq;
+    std::string error;
+    const std::string reply = fra_fit_parse(yyjson_doc_get_root(doc), &rq, &error)
+                                  ? fra_fit_reply_json(rq, pz_fit(rq.f, rq.h, rq.snr_db, rq.settings))
+                                  : fra_fit_error_json(rq, error);
+    yyjson_doc_free(doc);
+    std::ofstream ofs(out_path, std::ios::binary);
+    ofs << reply;
+    return ofs ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string(argv[1]) == "--reply") return reply_mode(argv[2], argv[3]);
     const bool quick = argc > 1 && std::string(argv[1]) == "--quick";
     const std::string path = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/pzfit_reference.json";
     std::ifstream ifs(path, std::ios::binary);
