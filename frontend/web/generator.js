@@ -1156,7 +1156,7 @@ function showDiagram(m) {
         const st = String(o.state || "");
         lineText(outLines[0], o.device);
         lineText(outLines[1], `${st ? st[0].toUpperCase() + st.slice(1) + " · " : ""}${o.rate} Hz, ${o.channels} ` +
-                              `channels, ${o.format}, ${o.share_mode === "exclusive" ? "Exclusive" : "Shared"}, buffer ${o.buffer_frames} frames`);
+                              `channels, ${o.format}, ${outModeName(o)}, buffer ${o.buffer_frames} frames`);
     } else {
         outClip.last = null;
         limSign.classList.toggle("status-error", false);
@@ -2572,7 +2572,8 @@ function parseFrame(buf) {
 // The Output panel shows the stream; its device, mode and rate are chosen in the header's Settings dialog (settings.js;
 // framework_plan.md, Section 78).
 const shortName = name => String(name).replace(/\s*\(.*\)\s*$/, "");
-const outModeName = s => (!s ? "" : s.share_mode === "exclusive" ? "Exclusive" : "Shared");
+// the output's mode by the Mode list's name; "ASIO" on an ASIO driver (framework_plan.md, Section 110.19)
+const outModeName = s => (!s ? "" : s.asio ? "ASIO" : s.share_mode === "exclusive" ? "Exclusive" : "Shared");
 
 function showOutputStream(m) {
     const out = m.output;

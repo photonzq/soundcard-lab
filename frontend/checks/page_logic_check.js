@@ -892,10 +892,11 @@ check(`Windows: the processing line names the mode as the list does and speaks o
       elements["proc-line"].textContent.startsWith("Mode: Shared. Windows processes this input") ? 1 : 0, 1, 0);
 {
     // the Windows words, the Settings dialog's markup's (settings.js): one set of mode names, Shared, raw, Shared and
-    // Exclusive (MAIN-19)
+    // Exclusive (MAIN-19), and ASIO, hidden while no ASIO driver serves the streams (framework_plan.md, Section 110.19)
     const words = elements["in-mode"].options.map(o => `${o.value}=${o.text}`).join(", ");
-    check(`Windows: the input's Mode list reads Shared, raw; Shared; Exclusive (MAIN-19; ${words})`,
-          words === "raw=Shared, raw, default=Shared, exclusive=Exclusive" ? 1 : 0, 1, 0);
+    check(`Windows: the input's Mode list reads Shared, raw; Shared; Exclusive; ASIO (MAIN-19; ${words})`,
+          words === "raw=Shared, raw, default=Shared, exclusive=Exclusive, asio=ASIO" &&
+          modeOption("in-mode", "asio").hidden ? 1 : 0, 1, 0);
     check("the main page holds no device, mode or rate list, no Open or Reopen and no Shut down of its own (1 = yes)",
           !/id="(in|out)-(device|mode|rate|reopen|refresh)"|id="shutdown/.test(html) ? 1 : 0, 1, 0);
 }
@@ -907,6 +908,102 @@ elements["in-mode"].value = "exclusive";
 fire("in-mode");
 check("Windows: a mode is sent without a device, as before (1 = yes)",
       lastInput().action === "exclusive" && !("device" in lastInput()) ? 1 : 0, 1, 0);
+
+// ---- ASIO drivers among the devices, and the buffer lists (framework_plan.md, Section 110.19) -----------------------
+console.log("ASIO drivers among the devices, the buffer lists");
+const DRIVER = "asio:TOPPING Pro USB Audio Device";
+const SIZES = [32, 64, 128, 256, 512, 1024, 2048, 4096, 8192];
+const asioDev = dir => ({direction: dir, id: DRIVER, name: "TOPPING Pro USB Audio Device", default: false, rate: 192000,
+                         channels: 6, format: "int32", exclusive: true, in_use: false, rates: RATES, backend: "asio",
+                         sizes: SIZES, preferred_size: 2048});
+const asioList = JSON.parse(JSON.stringify(winState));
+asioList.devices.inputs.push(asioDev("input"));
+asioList.devices.outputs.push(asioDev("output"));
+deliver(JSON.stringify(asioList));
+const inLabels = elements["in-device"].options.map(o => o.text);
+check(`the input list offers the driver as ASIO: and its name (${inLabels.join("; ")}) (1 = yes)`,
+      inLabels.includes("ASIO: TOPPING Pro USB Audio Device") ? 1 : 0, 1, 0);
+check("  the output list too (1 = yes)",
+      elements["out-device"].options.some(o => o.text === "ASIO: TOPPING Pro USB Audio Device") ? 1 : 0, 1, 0);
+check("  the ASIO Compatible logo shown beside the lists (1 = shown)", elements["asio-mark"].hidden ? 0 : 1, 1, 0);
+check("  ASIO hidden in both mode lists while no driver serves the streams (1 = hidden)",
+      modeOption("in-mode", "asio").hidden && modeOption("out-mode", "asio").hidden ? 1 : 0, 1, 0);
+check(`off a driver the buffer list holds Default and milliseconds, Default selected (${optVals("in-buffer")}) (1 = yes)`,
+      optVals("in-buffer") === "-1,1,2,3,5,10,20,50,100,200,500" && elements["in-buffer"].value === "-1" &&
+      elements["in-buffer"].options[5].text === "10 ms" ? 1 : 0, 1, 0);
+elements["in-buffer"].value = "10";
+fire("in-buffer");
+let ab = lastInput();
+check("10 ms chosen for the input: reopened in its mode, with buffer 10 (1 = yes)",
+      ab.action === "default" && ab.buffer === 10 && !("rate" in ab) ? 1 : 0, 1, 0);
+const asked = JSON.parse(JSON.stringify(asioList));
+asked.input.buffer_asked_ms = 7.5;  // a buffer asked that the list does not hold (--buffer-ms 7.5)
+deliver(JSON.stringify(asked));
+check("a buffer asked outside the list is added and selected (1 = yes)",
+      elements["in-buffer"].value === "7.5" && elements["in-buffer"].options.some(o => o.text === "7.5 ms") ? 1 : 0, 1, 0);
+// the driver chosen in the input list, a tone playing: both directions reopen, so the dialog names the output too
+const asioPlaying = JSON.parse(JSON.stringify(asioList));
+asioPlaying.tone.on = true;
+deliver(JSON.stringify(asioPlaying));
+const nAsioAsk = confirms.length;
+elements["in-device"].value = DRIVER;
+fire("in-device");
+ab = lastInput();
+check("the driver chosen in the input list: the mode asio, the driver, the input's rate, no buffer (1 = yes)",
+      ab.action === "asio" && ab.device === DRIVER && ab.rate === 48000 && !("buffer" in ab) ? 1 : 0, 1, 0);
+check("  asked first, naming the output's tone and sources (1 = yes)",
+      confirms.length === nAsioAsk + 1 && confirms[nAsioAsk].includes("reopens the output too") ? 1 : 0, 1, 0);
+// both streams on the driver
+const onAsio = JSON.parse(JSON.stringify(asioList));
+for (const dir of ["input", "output"])
+    Object.assign(onAsio[dir], {device: "ASIO: TOPPING Pro USB Audio Device", device_id: DRIVER, share_mode: "exclusive",
+                                wait_mode: "event", rate: 192000, channels: 6, format: "int32", buffer_frames: 256,
+                                buffer_asked_ms: 0, asio: true});
+for (const list of [onAsio.devices.inputs, onAsio.devices.outputs]) for (const d of list) d.in_use = d.id === DRIVER;
+deliver(JSON.stringify(onAsio));
+check("on the driver: both device lists select it, both mode lists show ASIO (1 = yes)",
+      elements["in-device"].value === DRIVER && elements["out-device"].value === DRIVER &&
+      elements["in-mode"].value === "asio" && elements["out-mode"].value === "asio" &&
+      !modeOption("in-mode", "asio").hidden && !modeOption("out-mode", "asio").hidden ? 1 : 0, 1, 0);
+check(`  the buffer lists hold the driver's sizes in frames, 256 selected, 2048 marked preferred (${optVals("in-buffer")})`,
+      optVals("in-buffer") === SIZES.join(",") && optVals("out-buffer") === SIZES.join(",") &&
+      elements["in-buffer"].value === "256" && elements["out-buffer"].value === "256" &&
+      elements["in-buffer"].options.find(o => o.value === "2048").text === "2048 frames (preferred)" ? 1 : 0, 1, 0);
+check("  the rate lists hold the driver's rates, 192 kHz selected, on (1 = yes)",
+      optVals("in-rate") === RATES.join(",") && elements["in-rate"].value === "192000" && !elements["in-rate"].disabled ?
+      1 : 0, 1, 0);
+check(`  the Output panel names the mode ASIO ("${elements["out-summary"].textContent}") (1 = yes)`,
+      / \u2014 ASIO$/.test(elements["out-summary"].textContent) ? 1 : 0, 1, 0);
+elements["out-buffer"].value = "1024";
+fire("out-buffer");
+let ao = sent.filter(m => m.type === "output").pop();
+check("1024 frames chosen in the output's list: the output message with the mode asio, the driver, 1024 (1 = yes)",
+      ao.mode === "asio" && ao.device === DRIVER && ao.buffer === 1024 ? 1 : 0, 1, 0);
+elements["in-rate"].value = "96000";
+fire("in-rate");
+ab = lastInput();
+check("96 kHz chosen for the input: the mode asio on the driver at 96000 Hz (1 = yes)",
+      ab.action === "asio" && ab.device === DRIVER && ab.rate === 96000 ? 1 : 0, 1, 0);
+// off the driver: a Windows device in the input list goes with the mode the input used last off it; a mode in the
+// output list with the driver's identifier, which the engine reads as the endpoint used before the driver
+elements["in-device"].value = "{in-1}";
+fire("in-device");
+ab = lastInput();
+check("a Windows device chosen on the driver: its identifier with the input's last mode off it (1 = yes)",
+      ab.device === "{in-1}" && ab.action === "default" ? 1 : 0, 1, 0);
+elements["out-mode"].value = "exclusive";
+fire("out-mode");
+ao = sent.filter(m => m.type === "output").pop();
+check("Exclusive chosen for the output on the driver: the output message with exclusive (1 = yes)",
+      ao.mode === "exclusive" && ao.device === DRIVER ? 1 : 0, 1, 0);
+deliver(JSON.stringify(onAsio));  // still on the driver: the mode lists show ASIO again
+elements["out-device"].value = "{out-1}";
+fire("out-device");
+ao = sent.filter(m => m.type === "output").pop();
+check("a Windows device chosen in the output list on the driver: its identifier with the output's last mode (1 = yes)",
+      ao.device === "{out-1}" && ao.mode === "shared" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(winState));
+check("the lists without a driver: the logo hidden again (1 = hidden)", elements["asio-mark"].hidden ? 1 : 0, 1, 0);
 
 // ---- tone locked to an FFT bin ---------------------------------------------------------------------------------------
 elements["tone-lock-bin"].checked = true;

@@ -155,6 +155,7 @@ warnings are counted in what the run compiled: Ninja recompiles only what change
 | `-Fftw auto` | `--fftw auto` | FFTW for the double-precision transforms of the engine and the gateway: `auto` (the default) links the dependency folder's static FFTW when it is there, else pocketfft; `on` requires it, `off` leaves it out |
 | `-Mkl off` | `--mkl off` | oneMKL instead of FFTW for the double-precision transforms, dynamically linked (below, "oneMKL instead of FFTW"): `off` (the default) leaves it out; `on` links it and leaves FFTW out |
 | `-MklDir DIR` | `--mkl-dir DIR` | oneMKL's folder for `-Mkl on` (default `mkl` in the dependency folder) |
+| `-Asio off` | (Windows only) | The engine with the ASIO drivers among its devices (below, "ASIO"): `off` (the default) leaves ASIO out; `on` builds it in, and the build is then distributed under the GPL version 3 |
 | `-ZlibNg auto` | `--zlib-ng auto` | zlib-ng for the persistence pictures (deflate after the zero-run coding, interfaces.md Section 24.5): `auto` (the default) links the dependency folder's static zlib-ng when it is there; `on` requires it, `off` leaves it out |
 | `-DepsDir DIR` | `--deps DIR` | The dependency folder with `hdf5/`, `zlib/`, `fftw/` and `zlib-ng/` (default `SOUNDCARD_DEPS`, else `soundcard-deps/install` in the home folder), as `packaging/build_deps_*` builds it |
 | `-Checks` | `--checks` | Also builds the engine's diagnostics and the gateway's check programs |
@@ -263,6 +264,20 @@ thread.
 **4. Back to FFTW.** A build folder keeps the choice until the next build changes it: `.\build.ps1` (`./build.sh`)
 without `-Mkl on` configures it for FFTW again. The copied libraries stay in the folder, unused.
 
+## ASIO
+
+On Windows the engine can offer the ASIO® drivers installed on the computer among its devices
+(`notes/framework/framework_plan.md`, Section 110): the Settings dialog lists each as "ASIO: " followed by its name, and
+choosing one runs both the input and the output on that driver. It is built from the Steinberg ASIO SDK 2.3.5, whose
+host files the repository holds in `engine/third_party/asiosdk` (`SOURCE.md` there records where they come from). The
+SDK is used under its GPLv3 option, so a build with ASIO is distributed under the GNU General Public License, version 3.
+
+`.\build.ps1 -Asio on` builds it; by hand, the engine's option `-DENGINE_WITH_ASIO=ON`, or the engine's preset
+`msvc-asio-debug`. `build-info.txt` says `asio: on`. The Windows package (below) is built with it, and its `licenses/`
+then holds the SDK's licence, its host files' notice and the GPLv3's text. Without the option ASIO is left out, and a
+build without it and without FFTW holds no GPL code. ASIO is a registered trademark of Steinberg Media Technologies
+GmbH.
+
 ## Starting a development build
 
 On Windows, `start.ps1` at the repository's root starts the engine and the gateway from the release builds, opens the
@@ -293,7 +308,8 @@ the gateway and the recorder in `bin/`, with `fft_wisdom`, which measures FFTW's
 (`notes/framework/framework_plan.md`, Section 98), the pages in `web/`, the licences in `licenses/`, and the launcher
 `soundcardlab`, which runs `fft_wisdom`, starts both programs, opens the page and stops both together. It links the C and C++ runtimes and
 HDF5, FFTW and zlib-ng statically. FFTW is under the GNU General Public License (version 2 or later), so the package
-as a whole is distributed under the GPL (`licenses/README.txt`).
+as a whole is distributed under the GPL (`licenses/README.txt`). The Windows package's engine also offers the ASIO
+drivers ("ASIO" above), from the ASIO SDK under its GPLv3 option, so that package is distributed under the GPL version 3.
 
 **Windows**, in a developer shell: `packaging\build_deps_windows.cmd` once (it builds zlib, HDF5, FFTW and zlib-ng
 statically into `%USERPROFILE%\soundcard-deps` from their source archives, which it expects in that folder's `src`;

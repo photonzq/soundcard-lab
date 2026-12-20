@@ -8,11 +8,12 @@
   "configurePresets": [
     {
       "name": "package-windows",
-      "displayName": "Package for Windows (MSVC, release, static runtime, static HDF5, FFTW and zlib-ng)",
+      "displayName": "Package for Windows (MSVC, release, static runtime, static HDF5, FFTW and zlib-ng, ASIO)",
       "generator": "Ninja",
       "binaryDir": "$env{USERPROFILE}/soundcard-package-build/windows",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
+        "ENGINE_WITH_ASIO": "ON",
         "GATEWAY_HDF5": "ON",
         "GATEWAY_HDF5_STATIC": "ON",
         "GATEWAY_ZLIB_STATIC": "ON",

@@ -224,7 +224,7 @@ static void* half_of(std::vector<std::vector<uint64_t>>& mem, uint32_t k, int h)
 // full scale on each channel, so that the level limit's +-1 and every code between reach the halves.
 static bool sim_init(Sim* s, const std::vector<int32_t>& in_types, const std::vector<int32_t>& out_types,
                      uint32_t in_latency, uint32_t out_latency, bool attach_in, bool attach_out, uint64_t out_k,
-                     bool default_policy) {
+                     bool default_policy, double dll_hz = 0.0) {
     s->in_types = in_types;
     s->out_types = out_types;
     const uint32_t I = static_cast<uint32_t>(in_types.size()), O = static_cast<uint32_t>(out_types.size());
@@ -233,6 +233,8 @@ static bool sim_init(Sim* s, const std::vector<int32_t>& in_types, const std::ve
         std::printf("  asio_core_init: %s\n", why);
         return false;
     }
+    // the cases with exact times compare the stamps with them exactly: the time loop is off there (0 Hz)
+    s->core.dll_bandwidth_hz = dll_hz;
     // a half's N samples of at most 8 bytes, and 8 bytes beyond them that the core must not write
     s->in_mem.assign(2 * static_cast<size_t>(I), std::vector<uint64_t>(s->N + 1, 0));
     s->out_mem.assign(2 * static_cast<size_t>(O), std::vector<uint64_t>(s->N + 1, 0));
@@ -545,12 +547,72 @@ static void check_default_policy_in_a_burst() {
     sim_free(&s);
 }
 
+// Design C's smoothed times (framework_plan.md, Section 110.19): 30 s of switches of 256 frames at 192 kHz whose device
+// clock runs 40 ppm slow against the performance counter, the callbacks' times scattered evenly by +-0.6 ms about the
+// true line, as the E2x2's USB service scatters them (Section 110.17), with a jump of three halves at 15 s and one
+// callback 5 ms late at 20 s. After the loop has settled (5 s), the input records' times must lie on the true line
+// within a few tens of microseconds, where the callbacks' own times scatter by about 0.35 ms rms; and since both rings
+// started at the same switch and skip the jump alike, their shift must be 0.
+static void check_smoothed_times() {
+    std::printf("design C's smoothed times: 30 s at 256 frames and 192 kHz, the device's clock 40 ppm slow, the "
+                "callbacks scattered by +-0.6 ms, a jump of three halves at 15 s, a callback 5 ms late at 20 s\n");
+    Sim s;
+    s.N = 256;
+    s.fs = 192000;
+    if (!sim_init(&s, {ASIO_T_INT32LSB}, {ASIO_T_INT32LSB}, 544, 672, true, true, 4096, false, 0.5)) {
+        check("set up", 0, 1, 0);
+        return;
+    }
+    const double per_frame = 1e7 / s.fs * (1.0 + 40e-6);  // 100 ns per frame of the device's clock
+    const uint64_t t_start = 10000000;
+    const uint64_t age = static_cast<uint64_t>(std::llround(544 * 1e7 / s.fs));
+    uint64_t rng = 0x243F6A8885A308D3ull;
+    const auto uniform = [&]() {  // in [-1, 1)
+        rng = rng * 6364136223846793005ull + 1442695040888963407ull;
+        return static_cast<double>(rng >> 11) * 0x1p-52 - 1.0;
+    };
+    double ss_smooth = 0, max_smooth = 0, ss_raw = 0;
+    uint64_t n = 0, p = 0;
+    int h = 0;
+    const BlockRing* b = &s.in_s.v.blocks;
+    for (int i = 0; p < static_cast<uint64_t>(30.0 * s.fs); ++i) {
+        if (i == 15 * 750) p += 3 * s.N;  // the jump: three halves skipped
+        const double t_true = static_cast<double>(t_start) + static_cast<double>(p) * per_frame;
+        double t_cb = t_true + 6000.0 * uniform();
+        if (i == 20 * 750) t_cb += 50000.0;  // 5 ms late
+        asio_core_switch(&s.core, h, p, static_cast<uint64_t>(std::llround(t_cb)));
+        const BlockRecord& rec = b->recs[(b->count->load() - 1) & b->mask];
+        if (t_true > static_cast<double>(t_start) + 5e7 && !(rec.flags & BLK_GAP)) {  // after 5 s
+            const double want = t_true - static_cast<double>(age);
+            const double d_smooth = static_cast<double>(rec.qpc_100ns) - want;
+            const double d_raw = t_cb - static_cast<double>(age) - want;
+            ss_smooth += d_smooth * d_smooth;
+            ss_raw += d_raw * d_raw;
+            max_smooth = std::max(max_smooth, std::fabs(d_smooth));
+            ++n;
+        }
+        p += s.N;
+        h ^= 1;
+    }
+    const double rms_smooth_us = std::sqrt(ss_smooth / static_cast<double>(n)) / 10.0;
+    const double rms_raw_us = std::sqrt(ss_raw / static_cast<double>(n)) / 10.0;
+    std::printf("  (after 5 s: %llu input records; the callbacks' own times scatter by %.1f us rms)\n",
+                static_cast<unsigned long long>(n), rms_raw_us);
+    check("smoothed input times off the true line, rms (us)", rms_smooth_us, 0.0, 30.0);
+    check("smoothed input times off the true line, largest (us)", max_smooth / 10.0, 0.0, 100.0);
+    check("the callbacks' own times scatter about 0.35 ms rms (us)", rms_raw_us, 346.4, 20.0);
+    check("the rings' shift is known", s.core.ring_shift_valid.load(), 1, 0);
+    check("the rings' shift (frames)", static_cast<double>(s.core.ring_shift.load()), 0, 0);
+    sim_free(&s);
+}
+
 int main() {
     check_types();
     check_schedule();
     check_floats_no_output();
     check_mixed_inputs();
     check_default_policy_in_a_burst();
+    check_smoothed_times();
     std::printf("%s: %d failed\n", g_failures ? "FAIL" : "PASS", g_failures);
     return g_failures ? 1 : 0;
 }

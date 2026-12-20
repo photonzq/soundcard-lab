@@ -67,6 +67,26 @@ def _seq_copy(mapping, seq_offset, data_offset, nbytes, attempts=1000):
     return None
 
 
+def asio_sizes(lo, hi, preferred, granularity):
+    """An ASIO driver's buffer sizes in frames as the pages offer them (interfaces.md, Section 17.6; the gateway's
+    device list gives the same): every power of two from the smallest to the largest for a granularity of -1; the one
+    size for 0; for steps, the smallest, the largest, the preferred and the powers of two between that the steps reach.
+    Empty when the sizes are not known (a driver not described, or not ASIO)."""
+    if lo <= 0 or hi < lo:
+        return []
+    if granularity == 0:
+        return [preferred if lo <= preferred <= hi else lo]
+    out = {lo, hi}
+    if lo <= preferred <= hi:
+        out.add(preferred)
+    p = 1
+    while p <= hi:
+        if p >= lo and (granularity < 0 or (p - lo) % granularity == 0):
+            out.add(p)
+        p *= 2
+    return sorted(out)
+
+
 class DeviceList:
     """The engine's device list mapping (interfaces.md, Section 17.6): every active capture and render endpoint."""
 
@@ -93,7 +113,11 @@ class DeviceList:
                 "name": _text(bytes(r["name"])), "default": bool(r["is_default"]), "rate": int(r["mix_rate"]),
                 "channels": int(r["mix_channels"]), "format": L.FORMATS.get(int(r["mix_format"]), "?"),
                 "exclusive": int(r["exclusive_formats"]) > 0, "in_use": bool(r["in_use"]),
-                "rates": [f for b, f in enumerate(L.DEVICE_RATES) if int(r["exclusive_rates"]) >> b & 1]} for r in recs]
+                "rates": [f for b, f in enumerate(L.DEVICE_RATES) if int(r["exclusive_rates"]) >> b & 1],
+                "backend": L.DEVICE_BACKENDS.get(int(r["backend"]), "?"),
+                "sizes": asio_sizes(int(r["asio_min_size"]), int(r["asio_max_size"]),
+                                    int(r["asio_preferred_size"]), int(r["asio_granularity"])),
+                "preferred_size": int(r["asio_preferred_size"])} for r in recs]
         return refreshes, out
 
     def close(self):

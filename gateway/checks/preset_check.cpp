@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "engine_link.h"
 #include "gw.h"
 #include "json.h"
 #include "modules.h"
@@ -383,6 +384,175 @@ void check_names() {
                preset_file_name("  THD: lock-in / 997 Hz.json "), "THD lock-in  997 Hz");
 }
 
+// The ASIO driver and the buffers in the audio interface's section (framework_plan.md, Section 110.19): saved from
+// streams on a driver and on Windows' endpoints, and loaded through a device list that holds a driver. The stand-in
+// engine here moves both streams onto the driver that code 60 names with the mode ASIO, as the engine does.
+struct Sent60 {
+    int64_t mode = -1;
+    std::vector<double> args;
+    std::string text;
+};
+std::vector<Sent60> g_sent60;
+void asio_stand_in(uint32_t code, uint32_t, const std::vector<double>& args, const std::vector<int64_t>& iargs,
+                   const char* text, CmdResult* out) {
+    g_codes.push_back(code);
+    out->status = CS_DONE;
+    out->result_code = 0;
+    std::snprintf(out->reply, sizeof(out->reply), "ok");
+    if (code != CMD_INPUT_REOPEN) return;
+    Sent60 s;
+    s.mode = iargs.empty() ? -1 : iargs[0];
+    s.args = args;
+    s.text = text ? text : "";
+    g_sent60.push_back(s);
+    if (s.mode == 3) {
+        for (int k = 0; k < 2; ++k) {
+            StreamStatus& st = G->state.streams[k];
+            std::snprintf(st.device_id, sizeof(st.device_id), "%s", s.text.c_str());
+            std::snprintf(st.device_name, sizeof(st.device_name), "ASIO: %s", s.text.c_str() + 5);
+            st.share_mode = 0;
+            if (args.size() > 0 && args[0] > 0) st.sample_rate = static_cast<uint32_t>(args[0]);
+            if (args.size() > 1 && args[1] > 0) st.buffer_frames = static_cast<uint32_t>(args[1]);
+            st.buffer_asked_us = 0;
+        }
+        std::snprintf(out->reply, sizeof(out->reply), "input and output reopened");
+    } else if (!s.text.empty()) {  // a system endpoint: the input alone, on it
+        StreamStatus& st = G->state.streams[0];
+        std::snprintf(st.device_id, sizeof(st.device_id), "%s", s.text.c_str());
+        st.share_mode = s.mode == 2 ? 0 : 1;
+    }
+}
+
+void check_asio_and_buffers() {
+    std::printf("the ASIO driver and the buffers in the audio interface's section (plan Section 110.19)\n");
+    gw_set_command_hook(asio_stand_in);
+    // saved from streams on a driver: its name in the registry, the mode asio, the buffer in frames
+    set_streams(192000);
+    const char* driver = "asio:TOPPING Pro USB Audio Device";
+    for (int k = 0; k < 2; ++k) {
+        StreamStatus& st = G->state.streams[k];
+        std::snprintf(st.device_id, sizeof(st.device_id), "%s", driver);
+        std::snprintf(st.device_name, sizeof(st.device_name), "ASIO: TOPPING Pro USB Audio Device");
+        st.share_mode = 0;
+        st.buffer_frames = 256;
+    }
+    std::string text = preset_text("asio", "");
+    yyjson_doc* d = yyjson_read(text.data(), text.size(), 0);
+    yyjson_val* r = d ? yyjson_doc_get_root(d) : nullptr;
+    check_text("streams on a driver: the input saved by the driver's name, mode asio, rate, buffer in frames",
+               jfield(r, "/sections/audio_interface/input"),
+               R"({"name":"TOPPING Pro USB Audio Device","mode":"asio","rate":192000,"buffer":256})");
+    check_text("  the output the same", jfield(r, "/sections/audio_interface/output"),
+               R"({"name":"TOPPING Pro USB Audio Device","mode":"asio","rate":192000,"buffer":256})");
+    if (d) yyjson_doc_free(d);
+    // saved from Windows' endpoints: the buffer asked, in ms (0: the mode's default)
+    set_streams(48000);
+    G->state.streams[0].buffer_asked_us = 10000;
+    G->state.streams[0].share_mode = 0;
+    text = preset_text("wasapi", "");
+    d = yyjson_read(text.data(), text.size(), 0);
+    r = d ? yyjson_doc_get_root(d) : nullptr;
+    check_text("Windows' endpoints: the input's buffer asked, 10 ms", jfield(r, "/sections/audio_interface/input/buffer"),
+               "10.0");
+    check_text("  the output's, the mode's default (0)", jfield(r, "/sections/audio_interface/output/buffer"), "0.0");
+    if (d) yyjson_doc_free(d);
+
+    // a device list with an endpoint and a driver in each direction (device_list.h, version 2)
+    SharedMapping dm;
+    std::memset(&dm, 0, sizeof(dm));
+    char err[256];
+    const std::string name = "scm-preset-check-devices-" + std::to_string(static_cast<long long>(std::rand()));
+    if (!shm_create(&dm, name.c_str(), device_list_bytes(), err, sizeof(err))) {
+        report(false, std::string("device list mapping: ") + err, "no", "yes");
+        return;
+    }
+    device_list_init(dm.base);
+    DeviceRecord* recs = device_list_records(dm.base);
+    const char* endpoints[2] = {"Analog 1/2 (3- E2x2)", "Playback 1/2 (3- E2x2)"};
+    for (uint32_t dir = 0; dir < 2; ++dir) {
+        DeviceRecord& e = recs[2 * dir];
+        e.direction = dir;
+        e.mix_rate = 48000;
+        e.mix_channels = 2;
+        e.exclusive_formats = 1;
+        e.exclusive_rates = 0x3F;  // 44.1 to 192 kHz
+        std::snprintf(e.id, sizeof(e.id), "{0.0.%u.00000000}.{check-%u}", dir, dir);
+        std::snprintf(e.name, sizeof(e.name), "%s", endpoints[dir]);
+        DeviceRecord& a = recs[2 * dir + 1];
+        a.direction = dir;
+        a.backend = DEVICE_BACKEND_ASIO;
+        a.mix_rate = 192000;
+        a.mix_channels = 6;
+        a.exclusive_formats = 1;
+        a.exclusive_rates = 0x3F;
+        std::snprintf(a.id, sizeof(a.id), "%s", driver);
+        std::snprintf(a.name, sizeof(a.name), "%s", driver + 5);
+        a.asio_min_size = 32;
+        a.asio_max_size = 8192;
+        a.asio_preferred_size = 2048;
+        a.asio_granularity = -1;
+    }
+    static_cast<DeviceListHeader*>(dm.base)->count = 4;
+    G->devices = devices_open(name.c_str());
+    report(G->devices != nullptr, "the device list opens (1 = yes)", G->devices ? "1" : "0", "1");
+    if (G->devices == nullptr) {
+        shm_close(&dm);
+        return;
+    }
+    check_text("the device list: the driver's sizes, every power of two from 32 to 8192 frames",
+               field("/devices/inputs/1/sizes"), "[32,64,128,256,512,1024,2048,4096,8192]");
+    check_text("  its backend and its preferred size", field("/devices/inputs/1/backend") + " " +
+               field("/devices/inputs/1/preferred_size"), "\"asio\" 2048");
+    check_text("  an endpoint's backend, no sizes", field("/devices/inputs/0/backend") + " " +
+               field("/devices/inputs/0/sizes"), "\"system\" []");
+    // loaded: the input onto the driver at 96 kHz and 512 frames; the output is then found open on it. An engine the
+    // input and output messages can ask for (they ask only whether there is one); the commands go to the stand-in.
+    std::shared_ptr<EngineLink> keep = G->engine;
+    G->engine = std::shared_ptr<EngineLink>(new EngineLink(), [](EngineLink*) {});
+    set_streams(48000);
+    g_sent60.clear();
+    g_codes.clear();
+    std::vector<PresetLine> lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
+        "audio_interface":{"input":{"name":"TOPPING Pro USB Audio Device","mode":"asio","rate":96000,"buffer":512},
+                           "output":{"name":"TOPPING Pro USB Audio Device","mode":"asio","rate":96000,"buffer":512}}}})",
+                                          {"audio_interface"});
+    const Sent60 s = g_sent60.empty() ? Sent60{} : g_sent60[0];
+    report(g_sent60.size() == 1 && s.mode == 3 && s.text == driver && s.args.size() >= 2 && s.args[0] == 96000 &&
+               s.args[1] == 512,
+           "a preset on a driver: one code 60, mode 3, the driver's identifier, 96 kHz and 512 frames (codes 60)",
+           std::to_string(g_sent60.size()), "1");
+    report(sent(CMD_OUTPUT_REOPEN) == 0, "  the output found open on the driver: no code 64 (codes 64)",
+           std::to_string(sent(CMD_OUTPUT_REOPEN)), "0");
+    report(count_kind(lines, "skipped") == 0, "  nothing skipped (skipped lines)",
+           std::to_string(count_kind(lines, "skipped")), "0");
+    // a size the driver does not offer, and a driver that is not there
+    lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
+        "audio_interface":{"input":{"name":"TOPPING Pro USB Audio Device","mode":"asio","rate":96000,"buffer":500}}}})",
+                      {"audio_interface"});
+    report(has_line(lines, "skipped", "does not offer a buffer of 500 frames"),
+           "a buffer the driver does not offer: skipped (1 = said so)",
+           has_line(lines, "skipped", "500 frames") ? "1" : "0", "1");
+    lines = load_text(R"j({"format":"soundcard-preset","version":1,"sections":{
+        "audio_interface":{"input":{"name":"Analog 1/2 (3- E2x2)","mode":"asio"}}}})j", {"audio_interface"});
+    report(has_line(lines, "skipped", "ASIO driver \"Analog 1/2 (3- E2x2)\" is not present"),
+           "an endpoint's name with the mode asio: no such driver (1 = said so)",
+           has_line(lines, "skipped", "is not present") ? "1" : "0", "1");
+    // back to an endpoint with its buffer: the default asked as -1
+    g_sent60.clear();
+    lines = load_text(R"j({"format":"soundcard-preset","version":1,"sections":{
+        "audio_interface":{"input":{"name":"Analog 1/2 (3- E2x2)","mode":"exclusive","rate":48000,"buffer":0}}}})j",
+                      {"audio_interface"});
+    const Sent60 w = g_sent60.empty() ? Sent60{} : g_sent60[0];
+    report(w.mode == 2 && w.text == "{0.0.0.00000000}.{check-0}" && w.args.size() >= 2 && w.args[1] == -1.0,
+           "an endpoint with the buffer 0: mode 2, its identifier, the default asked (-1) (args[1])",
+           w.args.size() >= 2 ? std::to_string(w.args[1]) : "none", "-1");
+    devices_close(G->devices);
+    G->devices = nullptr;
+    shm_close(&dm);
+    G->engine = keep;
+    gw_set_command_hook(stand_in);
+}
+
 // The examples of notes/framework/preset_file_format.md, Section 5 (the names) and Section 3 (the text): each as the
 // document says it behaves.
 void check_format_document() {
@@ -547,6 +717,7 @@ int main() {
     check_names();
     check_format_document();
     check_sti_levels();
+    check_asio_and_buffers();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

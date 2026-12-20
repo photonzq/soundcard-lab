@@ -1,6 +1,7 @@
 // The Settings dialog behind the header's gear (notes/framework/interfaces.md, Section 9.7), the same on every page, in
-// four sections: the audio interface (the input's and the output's device, mode and rate, Refresh the device list, and
-// Open or Reopen for a stream that is not open or whose device was lost), the presets (save, list, load and delete,
+// four sections: the audio interface (the input's and the output's device, mode, rate and buffer, the ASIO drivers
+// among the devices with the ASIO Compatible logo beside the lists (framework_plan.md, Section 110.19), Refresh the
+// device list, and Open or Reopen for a stream that is not open or whose device was lost), the presets (save, list, load and delete,
 // with the load window and the report window; framework_plan.md, Sections 86.8 to 86.16), the display settings
 // (display.js), and Shut down. The interface's controls live here alone: the main page's Input and Output panels and the Generator page's
 // Output panel show the streams but no longer choose them (framework_plan.md, Section 78).
@@ -57,9 +58,53 @@
         const cur = stream ? String(stream.rate) : "";
         if (document.activeElement !== select && select.value !== cur) select.value = cur;
         put(select, "disabled", !exclusive || rates.length < 2);
-        put(select, "title", !stream ? "No stream" : exclusive
+        put(select, "title", !stream ? "No stream" : stream.asio
+            ? "The rate the ASIO driver runs at; the list holds the rates it accepts"
+            : exclusive
             ? "The rate the device runs at; the list holds the rates it accepts in exclusive mode"
             : "Shared mode runs at the system's mixing rate; exclusive mode offers the device's own rates");
+    }
+
+    // ---- the buffer lists (framework_plan.md, Section 110.19, D6) ---------------------------------------------------
+    // On an ASIO driver a list holds the driver's buffer sizes in frames (the device list's `sizes`), the size in use
+    // selected, the same in both directions; otherwise the buffer asked in milliseconds, Default for the mode's own,
+    // the one asked selected (the stream's `buffer_asked_ms`, 0 for Default). The size in use is in the list's title.
+    // A size chosen reopens that direction with it, an ASIO driver both directions (the `buffer` of the `input` or
+    // `output` message: ms, frames on a driver, -1 for the default).
+    const BUFFER_MS = [1, 2, 3, 5, 10, 20, 50, 100, 200, 500];
+    const msText = v => String(Math.round(v * 1000) / 1000);
+    function fillBuffers(select, stream, device) {
+        if (!select) return;
+        const asio = !!stream && !!stream.asio;
+        let items;
+        if (asio) {
+            const sizes = device && Array.isArray(device.sizes) ? device.sizes.slice() : [];
+            if (!sizes.includes(stream.buffer_frames)) sizes.push(stream.buffer_frames);
+            sizes.sort((a, b) => a - b);
+            items = sizes.map(n => [String(n), `${n} frames` +
+                                   (device && n === device.preferred_size ? " (preferred)" : "")]);
+        } else {
+            const ms = BUFFER_MS.slice();
+            const asked = stream ? Number(stream.buffer_asked_ms) || 0 : 0;
+            if (asked > 0 && !ms.includes(asked)) ms.push(asked);
+            ms.sort((a, b) => a - b);
+            items = [["-1", "Default"]].concat(ms.map(v => [String(v), `${msText(v)} ms`]));
+        }
+        const key = items.map(x => x.join(":")).join(",");
+        if (select.bufferKey !== key && document.activeElement !== select) {
+            select.innerHTML = "";
+            for (const [v, t] of items) select.add(new Option(t, v));
+            select.bufferKey = key;
+        }
+        const cur = !stream ? "" : asio ? String(stream.buffer_frames)
+                                        : (Number(stream.buffer_asked_ms) > 0 ? String(stream.buffer_asked_ms) : "-1");
+        if (document.activeElement !== select && select.value !== cur) select.value = cur;
+        put(select, "disabled", !stream);
+        const inUse = stream && stream.rate > 0
+            ? `${stream.buffer_frames} frames = ${msText(1000 * stream.buffer_frames / stream.rate)} ms` : "";
+        put(select, "title", !stream ? "No stream" : asio
+            ? `The ASIO driver's buffer: ${inUse}; the list holds the sizes the driver accepts`
+            : `The buffer asked; in use: ${inUse}`);
     }
 
     // ---- the markup -------------------------------------------------------------------------------------------------
@@ -79,15 +124,21 @@
             '<dialog id="hdr-settings" class="floating settings-dialog" aria-labelledby="hdr-settings-title">' +
             '<h2><span id="hdr-settings-title">Settings</span></h2>' +
             '<h3>Audio interface' + info("set-audio-about",
-                "A device, mode or rate chosen here reopens that stream: the engine closes the device and opens it " +
-                "again as chosen. Input and Output each have a device list, a mode list and a rate list. Shared " +
+                "A device, mode, rate or buffer chosen here reopens that stream: the engine closes the device and " +
+                "opens it again as chosen. Input and Output each have a device list, a mode list, a rate list and a " +
+                "buffer list. Shared " +
                 "goes through the system's mixer (on Linux, PipeWire) and runs at its rate, so the rate list holds " +
                 "that rate alone and is off; Exclusive opens the device alone, and the rate list offers the rates " +
                 "the device accepts. On Windows the input's Shared, raw bypasses Windows' processing of the input, " +
-                "which Shared keeps; on Linux a card opens only in exclusive mode. Open input and Open output open " +
+                "which Shared keeps; on Linux a card opens only in exclusive mode. The buffer list asks the device " +
+                "for a buffer of that many milliseconds, Default for the mode's own: in event-driven exclusive mode " +
+                "it is the device's period, which Windows raises to the device's shortest; timer-driven, the buffer " +
+                "polled (200 ms by default); on Linux, event-driven, the period, with three or four periods " +
+                "buffered. Its tooltip gives the size in use. Open input and Open output open " +
                 "a stream while none is open; Reopen input and Reopen output open it again after its device was " +
                 "unplugged or failed, with the device and mode shown. Refresh the device list asks the engine for " +
                 "its devices again, for one plugged in after it started.") + '</h3>' +
+            '<div class="settings-audio">' +
             '<div class="form settings-form">' +
             '<label for="in-device">Input</label><select id="in-device"></select>' +
             '<span></span><span class="settings-pair"><select id="in-mode" aria-label="Input mode">' +
@@ -96,12 +147,34 @@
             '<option value="default" title="Shared with other programs, through the effects Windows applies to the ' +
             'device">Shared</option>' +
             '<option value="exclusive" title="This program alone uses the device, without Windows\' mixing or ' +
-            'effects">Exclusive</option></select>' +
-            '<select id="in-rate" aria-label="Input rate"></select></span>' +
+            'effects">Exclusive</option>' +
+            '<option value="asio" title="Both directions on the ASIO driver chosen in a device list" hidden ' +
+            'disabled>ASIO</option>' +
+            '</select>' +
+            '<select id="in-rate" aria-label="Input rate"></select>' +
+            '<select id="in-buffer" aria-label="Input buffer"></select></span>' +
             '<label for="out-device">Output</label><select id="out-device"></select>' +
             '<span></span><span class="settings-pair"><select id="out-mode" aria-label="Output mode">' +
-            '<option value="shared">Shared</option><option value="exclusive">Exclusive</option></select>' +
-            '<select id="out-rate" aria-label="Output rate"></select></span>' +
+            '<option value="shared">Shared</option><option value="exclusive">Exclusive</option>' +
+            '<option value="asio" title="Both directions on the ASIO driver chosen in a device list" hidden ' +
+            'disabled>ASIO</option>' +
+            '</select>' +
+            '<select id="out-rate" aria-label="Output rate"></select>' +
+            '<select id="out-buffer" aria-label="Output buffer"></select></span>' +
+            '</div>' +
+            // the ASIO Compatible logo beside the lists while they hold a driver, as Steinberg's Usage Guidelines ask
+            // of a dialog that enables ASIO (Section 1 f); the artwork unaltered, its trademark line its own
+            '<span id="asio-mark" class="asio-mark" hidden><img id="asio-logo" src="/static/asio-compatible-logo.png" ' +
+            'width="80" alt="ASIO Compatible. ASIO is a registered trademark of Steinberg Media Technologies GmbH.">' +
+            info("set-asio-about",
+                "ASIO\u00ae: the device lists offer each ASIO driver on the engine's computer as ASIO: followed by " +
+                "its name. Choosing a driver in either list opens it for both the input and the output, with every " +
+                "channel it has; both mode lists then show ASIO, the rate lists hold the rates the driver accepts, " +
+                "and the buffer lists its buffer sizes in frames, the same in both directions. Choosing a Windows " +
+                "device or a mode in either list closes the driver: that direction opens as chosen, and the other " +
+                "goes back to the device and mode it used before the driver, else to Windows' default device. Any " +
+                "of these stops the tone and the signal sources. ASIO is a registered trademark of Steinberg Media " +
+                "Technologies GmbH.") + '</span>' +
             '</div>' +
             '<div class="buttons"><button type="button" id="dev-refresh">Refresh the device list</button>' +
             '<button type="button" id="in-reopen" disabled>Open input</button>' +
@@ -244,21 +317,35 @@
 
     // The device lists (Section 17.6): filled from the engine's list, the endpoint in use selected; rebuilt only when
     // the list changes, and not set while the user has the list open. Each list's title is the full endpoint name,
-    // which a narrow list cuts off and which often differs only in its brackets (usability review 4.7).
+    // which a narrow list cuts off and which often differs only in its brackets (usability review 4.7). An ASIO driver
+    // (the device list's backend "asio"; framework_plan.md, Section 110.19) is "ASIO: " and its name, as the engine
+    // names a stream on it, the prefix showing even where the list cuts the name off.
+    const isAsio = d => !!d && d.backend === "asio";
+    const deviceLabel = d => (isAsio(d) ? "ASIO: " + d.name : d.name + (d.default ? " (default)" : ""));
     const deviceKey = {};
     function fillDevices(select, list) {
-        const key = JSON.stringify(list.map(d => [d.id, d.name, d.default]));
+        const key = JSON.stringify(list.map(d => [d.id, d.name, d.default, d.backend]));
         if (key !== deviceKey[select.id] && document.activeElement !== select) {
             select.innerHTML = "";
-            for (const d of list) select.add(new Option(d.name + (d.default ? " (default)" : ""), d.id));
+            for (const d of list) select.add(new Option(deviceLabel(d), d.id));
             deviceKey[select.id] = key;
         }
         const used = list.find(d => d.in_use);
         if (used && document.activeElement !== select && select.value !== used.id) select.value = used.id;
         const shown = list.find(d => d.id === select.value);
-        put(select, "title", shown ? shown.name : "");
+        put(select, "title", shown ? (isAsio(shown) ? `${shown.name}, an ASIO driver` : shown.name) : "");
         return used || null;
     }
+
+    // The mode a direction used last off an ASIO driver: the mode a Windows device chosen in the device list opens in
+    // while the lists show ASIO (else the engine's own default, exclusive).
+    const lastMode = {input: null, output: null};
+    const inputModeOf = s => (s.share_mode === "exclusive" ? "exclusive"
+                                                            : (s.processing && s.processing.raw_active ? "raw" : "default"));
+    // The rate to ask of a driver chosen: the stream's own if the driver accepts it, else the rate it runs at (0).
+    const asioRate = (d, s) => (s && d && Array.isArray(d.rates) && d.rates.includes(s.rate) ? s.rate : 0);
+    // Whether the lists hold an ASIO driver: the ASIO Compatible logo is shown beside them then.
+    const anyAsio = dv => (dv.inputs || []).some(isAsio) || (dv.outputs || []).some(isAsio);
 
     // Open / Reopen (plan Sections 61 and 62): enabled while a stream is lost or failed, the engine running on with its
     // results ("Reopen"), and while none is open and the device list holds a device ("Open"); it opens the device
@@ -273,7 +360,8 @@
 
     // What the reply to an input or output request is (generator.cpp, input_message and output_message; the engine's
     // replies to codes 60 to 62 and 64): "error" for a refusal or a failure ("no engine", "reopen failed; input as
-    // before", "switching the enhancements off needs your consent", "write refused", "status 3"), "warning" for "no
+    // before", "ASIO failed; see the console", "reopen failed; ASIO as before", "switching the enhancements off needs
+    // your consent", "write refused", "status 3"), "warning" for "no
     // effect on device; undone", "" for "reopening the input" while the engine reopens it (usability review 5.3), and
     // null for a plain confirmation ("input shared, raw", "output exclusive", "input and output reopened" or "output
     // and input reopened" when a new rate reopened both directions of one card, "enhancements off", "enhancements
@@ -303,15 +391,20 @@
         const inDevice = $("in-device"), inMode = $("in-mode");
         const usedIn = fillDevices(inDevice, dv.inputs);
         fillRates($("in-rate"), m.input || null, usedIn);
+        fillBuffers($("in-buffer"), m.input || null, usedIn);
+        // ASIO in the mode lists only while a driver serves the streams (framework_plan.md, Section 110.19): it is
+        // chosen in a device list, not here
+        const inAsio = !!(m.input && m.input.asio), outAsio = !!(m.output && m.output.asio);
         if (m.input) {
             const p = m.input.processing;
-            const mode = m.input.share_mode === "exclusive" ? "exclusive" : (p && p.raw_active ? "raw" : "default");
+            const mode = inAsio ? "asio" : inputModeOf(m.input);
+            if (!inAsio) lastMode.input = mode;
             if (document.activeElement !== inMode && inMode.value !== mode) inMode.value = mode;
             // Raw is offered where the device states it (known for the device in use); exclusive where it accepts a
             // format, on Linux where a card of the list does.
             const exclusive = m.input.share_mode === "exclusive";
             const exclusiveOk = linux ? exclusive || dv.inputs.some(d => isCard(d) && d.exclusive)
-                                      : !(usedIn && !usedIn.exclusive);
+                                      : inAsio || !(usedIn && !usedIn.exclusive);
             if (document.activeElement !== inMode) {
                 for (const o of inMode.options) {
                     if (o.value === "raw") put(o, "disabled", !!(p && !p.raw_supported && !exclusive));
@@ -319,17 +412,23 @@
                 }
             }
         }
+        for (const o of inMode.options) if (o.value === "asio") { put(o, "hidden", !inAsio); put(o, "disabled", !inAsio); }
         // the output
         const outMode = $("out-mode"), out = m.output;
         const usedOut = fillDevices($("out-device"), dv.outputs);
         fillRates($("out-rate"), out || null, usedOut);
+        fillBuffers($("out-buffer"), out || null, usedOut);
         if (out) {
-            if (document.activeElement !== outMode && outMode.value !== out.share_mode) outMode.value = out.share_mode;
+            const mode = outAsio ? "asio" : out.share_mode;
+            if (!outAsio) lastMode.output = mode;
+            if (document.activeElement !== outMode && outMode.value !== mode) outMode.value = mode;
             const exclusiveOk = linux ? out.share_mode === "exclusive" || dv.outputs.some(d => isCard(d) && d.exclusive)
-                                      : !(usedOut && !usedOut.exclusive);
+                                      : outAsio || !(usedOut && !usedOut.exclusive);
             if (document.activeElement !== outMode)
                 for (const o of outMode.options) if (o.value === "exclusive") put(o, "disabled", !exclusiveOk);
         }
+        for (const o of outMode.options) if (o.value === "asio") { put(o, "hidden", !outAsio); put(o, "disabled", !outAsio); }
+        put($("asio-mark"), "hidden", !anyAsio(dv));
         // the replies to this dialog's requests: the input's and the output's on one line, coloured by the worse
         const parts = [];
         for (const [dir, path] of [["input", "input_message"], ["output", "output_message"]]) {
@@ -356,8 +455,8 @@
     // No connection: the lists keep what they showed, but nothing can be chosen until the gateway answers again.
     function lost() {
         if (!dlg) return;
-        for (const id of ["in-device", "in-mode", "in-rate", "out-device", "out-mode", "out-rate", "dev-refresh",
-                          "in-reopen", "out-reopen"]) put($(id), "disabled", true);
+        for (const id of ["in-device", "in-mode", "in-rate", "in-buffer", "out-device", "out-mode", "out-rate",
+                          "out-buffer", "dev-refresh", "in-reopen", "out-reopen"]) put($(id), "disabled", true);
     }
 
     // Whether anything plays: a tone, a source.
@@ -369,24 +468,36 @@
         if (state) showState(state);
     }
 
-    // Reopening the input (a new device, mode or rate) restarts what the page keeps of the input (the main page's
-    // average and spectrogram, which it registers), and a new rate on a card whose output is open in exclusive mode
-    // reopens that output too, which stops the tone and the sources; the dialog asks first when either applies,
-    // naming it (usability review 5.3). The gateway reports "reopening the input" until the engine answers.
-    function reopenInput(action, device, rate, from) {
+    // What reopening the input restarts on this page (the main page's average and spectrogram, which it registers).
+    const inputLosses = () => losses.flatMap(fn => { try { return fn() || []; } catch { return []; } });
+    // Whether a request moves the streams onto an ASIO driver or off it, or changes the driver's rate or buffer: both
+    // directions then reopen (framework_plan.md, Section 110.19).
+    const bothReopen = asio => asio || !!(state && ((state.input && state.input.asio) ||
+                                                    (state.output && state.output.asio)));
+
+    // Reopening the input (a new device, mode, rate or buffer) restarts what the page keeps of the input, and a new
+    // rate on a card whose output is open in exclusive mode reopens that output too, as does a move onto an ASIO driver
+    // or off it, which stops the tone and the sources; the dialog asks first when either applies, naming it
+    // (usability review 5.3). The gateway reports "reopening the input" until the engine answers.
+    // buffer: ms (frames for the action "asio"); -1 the default; 0 or absent keeps the one asked so far.
+    function reopenInput(action, device, rate, from, buffer) {
         const output = state && state.output;
         const card = id => String(id || "").split(",")[0];  // hw:CARD=X of hw:CARD=X,DEV=0
         const linked = rate && device && String(device).startsWith("hw:CARD=") && output &&
             output.share_mode === "exclusive" && card(device) === card(output.device_id);
-        const lost = losses.flatMap(fn => { try { return fn() || []; } catch { return []; } });
+        const both = bothReopen(action === "asio");
+        const lost = inputLosses();
         const warnings = [];
         if (lost.length) warnings.push(`Reopening the input restarts ${lost.join(" and ")}.`);
-        if (linked && playing(state))
+        if (both && playing(state))
+            warnings.push("This reopens the output too, which stops the tone and the signal sources.");
+        else if (linked && playing(state))
             warnings.push("Changing the rate on this card stops the tone and the signal sources.");
         if (warnings.length && !confirm(warnings.join(" ") + " Reopen it?")) { undoChoice(); return false; }
         const message = {type: "input", action};
         if (device !== undefined) message.device = device;
         if (rate) message.rate = rate;  // the exclusive-mode rate to ask (Section 17.6)
+        if (buffer) message.buffer = buffer;  // Section 110.19
         return send(message, "input", from);
     }
     // A mode chosen: on Windows the device in use, on Linux each mode with a device it takes (Section 27.3).
@@ -396,45 +507,81 @@
                                                action === "exclusive"), 0, from);
     }
     // The device selected with its mode: on Linux a card with exclusive mode and PipeWire's default with shared mode.
+    // An ASIO driver goes with the mode asio, at the input's rate if the driver accepts it, the buffer as asked so far;
+    // a Windows device chosen while the lists show ASIO goes with the mode the input used last off the driver.
     function selectedInput() {
         const id = $("in-device").value;
-        if (!onLinux(state)) return {action: $("in-mode").value, device: id};
-        return {action: cardId(state.devices ? state.devices.inputs : [], id) ? "exclusive" : "default", device: id};
+        const list = state && state.devices ? state.devices.inputs : [];
+        const d = list.find(x => x.id === id);
+        if (isAsio(d)) return {action: "asio", device: id, rate: asioRate(d, state && state.input)};
+        if (!onLinux(state)) {
+            const shown = $("in-mode").value;
+            return {action: shown === "asio" ? lastMode.input || "exclusive" : shown, device: id};
+        }
+        return {action: cardId(list, id) ? "exclusive" : "default", device: id};
     }
-    // The output's device and mode (how: "device", "mode" or "rate", the list the user changed): on Linux a card goes
-    // in exclusive mode and PipeWire's default in shared mode (interfaces.md, Section 27.3); a rate goes with the
-    // device in use in exclusive mode (Section 17.6).
+    // The output's device and mode (how: "device", "mode", "rate" or "buffer", the list the user changed): on Linux a
+    // card goes in exclusive mode and PipeWire's default in shared mode (interfaces.md, Section 27.3); a rate goes with
+    // the device in use in exclusive mode (Section 17.6), or with the driver in use; a buffer with the device and the
+    // mode in use (Section 110.19); an ASIO driver chosen with the mode asio.
     function selectedOutput(how) {
         let mode = $("out-mode").value, device = $("out-device").value;
-        if (how === "rate") return {mode: "exclusive", device, rate: Number($("out-rate").value)};
+        const list = state && state.devices ? state.devices.outputs : [];
+        const out = state && state.output;
+        if (how === "rate") {
+            if (out && out.asio) return {mode: "asio", device: out.device_id, rate: Number($("out-rate").value)};
+            return {mode: "exclusive", device, rate: Number($("out-rate").value)};
+        }
+        if (how === "buffer" && out)
+            return {mode: out.asio ? "asio" : out.share_mode, device: out.device_id,
+                    buffer: Number($("out-buffer").value)};
+        const d = list.find(x => x.id === device);
+        if (how === "device" && isAsio(d)) return {mode: "asio", device, rate: asioRate(d, out)};
+        if (mode === "asio") mode = lastMode.output || "exclusive";  // leaving the driver for a Windows device or mode
         if (onLinux(state)) {
-            const list = state.devices ? state.devices.outputs : [];
             if (how === "device") mode = cardId(list, device) ? "exclusive" : "shared";
             else device = linuxDevice(list, $("out-device"), mode === "exclusive");
         }
         return {mode, device};
     }
-    // Reopening the output makes the generator again: a playing tone or source stops, so the dialog asks first.
+    // Reopening the output makes the generator again: a playing tone or source stops, so the dialog asks first; a move
+    // onto an ASIO driver or off it, or a change of the driver's rate or buffer, reopens the input too, which restarts
+    // what the page keeps of the input.
     function sendOutput(how) {
-        if (playing(state) && !confirm("Changing the output stops the tone and the signal sources. Change it?")) {
+        const message = Object.assign({type: "output"}, selectedOutput(how));
+        const lost = bothReopen(message.mode === "asio") ? inputLosses() : [];
+        const warnings = [];
+        if (playing(state)) warnings.push("Changing the output stops the tone and the signal sources.");
+        if (lost.length) warnings.push(`It reopens the input too, which restarts ${lost.join(" and ")}.`);
+        if (warnings.length && !confirm(warnings.join(" ") + " Change it?")) {
             undoChoice();
             return;
         }
-        send(Object.assign({type: "output"}, selectedOutput(how)), "output");
+        send(message, "output");
     }
 
     if (dlg) {
         $("in-mode").addEventListener("change", () => inputMode($("in-mode").value, "dialog"));
         $("in-device").addEventListener("change", () => {
             const s = selectedInput();
-            reopenInput(s.action, s.device, 0, "dialog");
+            reopenInput(s.action, s.device, s.rate || 0, "dialog");
         });
-        $("in-rate").addEventListener("change", () =>
-            reopenInput("exclusive", state && state.input && state.input.device_id ? state.input.device_id : undefined,
-                        Number($("in-rate").value), "dialog"));
+        $("in-rate").addEventListener("change", () => {
+            const s = state && state.input;
+            reopenInput(s && s.asio ? "asio" : "exclusive", s && s.device_id ? s.device_id : undefined,
+                        Number($("in-rate").value), "dialog");
+        });
+        // a buffer chosen: the input reopened on the device and in the mode in use, with that buffer
+        $("in-buffer").addEventListener("change", () => {
+            const s = state && state.input;
+            if (!s) return;
+            reopenInput(s.asio ? "asio" : inputModeOf(s), s.device_id || undefined, 0, "dialog",
+                        Number($("in-buffer").value));
+        });
         $("out-mode").addEventListener("change", () => sendOutput("mode"));
         $("out-device").addEventListener("change", () => sendOutput("device"));
         $("out-rate").addEventListener("change", () => sendOutput("rate"));
+        $("out-buffer").addEventListener("change", () => sendOutput("buffer"));
         $("in-reopen").addEventListener("click", () => {
             if (state && state.input && !confirm(`Reopen ${state.input.device}?\n\nThe results kept since the device ` +
                 "was lost (the scope, the spectrum, the measurements and an FRA run) are replaced by new ones: save " +

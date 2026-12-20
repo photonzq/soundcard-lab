@@ -65,7 +65,10 @@ struct StreamStatus {
     uint32_t channels;
     uint32_t device_format;  // SampleFormat
     uint32_t buffer_frames;
-    uint32_t reserved0;
+    // The buffer the stream was opened with as asked (--buffer-ms, then codes 60 and 64; microseconds, 0: the mode's
+    // default; framework_plan.md, Section 110.19). In the word that was reserved here: readers that do not know it
+    // read no field there. 0 for a stream on an ASIO driver, whose buffer_frames is the size asked.
+    uint32_t buffer_asked_us;
     uint64_t period_100ns;
     uint64_t packets;
     uint64_t gap_events;            // capture: gaps filled; render: underruns (late render thread)

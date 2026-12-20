@@ -2322,9 +2322,11 @@ function setOutputs(n) {
 }
 
 // A stream's mode by the names of the Mode lists (ui_audit.md, MAIN-19): "Exclusive", "Shared", and "Shared, raw" for
-// an input whose Windows processing is bypassed (`raw` false for the output, whose list has no raw choice).
+// an input whose Windows processing is bypassed (`raw` false for the output, whose list has no raw choice); "ASIO" for
+// a stream on an ASIO driver (framework_plan.md, Section 110.19).
 function modeName(s, raw = true) {
     if (!s) return "";
+    if (s.asio) return "ASIO";
     if (s.share_mode === "exclusive") return "Exclusive";
     return raw && s.processing && s.processing.raw_active ? "Shared, raw" : "Shared";
 }

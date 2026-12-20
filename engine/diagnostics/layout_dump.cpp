@@ -51,7 +51,7 @@ int main() {
     F(StreamStatus, in_use); F(StreamStatus, direction); F(StreamStatus, stream_state); F(StreamStatus, generation);
     F(StreamStatus, session); F(StreamStatus, share_mode); F(StreamStatus, wait_mode); F(StreamStatus, sample_rate);
     F(StreamStatus, channels); F(StreamStatus, device_format); F(StreamStatus, buffer_frames);
-    F(StreamStatus, period_100ns); F(StreamStatus, packets); F(StreamStatus, gap_events); F(StreamStatus, gap_frames);
+    F(StreamStatus, buffer_asked_us); F(StreamStatus, period_100ns); F(StreamStatus, packets); F(StreamStatus, gap_events); F(StreamStatus, gap_frames);
     F(StreamStatus, refused_packets); F(StreamStatus, discontinuities); F(StreamStatus, timestamp_errors);
     F(StreamStatus, silent_packets); F(StreamStatus, repeated_packets); F(StreamStatus, position_corrections);
     F(StreamStatus, largest_correction); F(StreamStatus, clipped_samples); F(StreamStatus, time_mismatches);
@@ -71,7 +71,8 @@ int main() {
     begin("DeviceRecord", sizeof(DeviceRecord));
     F(DeviceRecord, direction); F(DeviceRecord, is_default); F(DeviceRecord, mix_rate); F(DeviceRecord, mix_channels);
     F(DeviceRecord, mix_format); F(DeviceRecord, exclusive_formats); F(DeviceRecord, in_use); F(DeviceRecord, exclusive_rates); F(DeviceRecord, id);
-    F(DeviceRecord, name);
+    F(DeviceRecord, name); F(DeviceRecord, backend); F(DeviceRecord, asio_min_size); F(DeviceRecord, asio_max_size);
+    F(DeviceRecord, asio_preferred_size); F(DeviceRecord, asio_granularity);
     end();
     begin("EventRingHeader", sizeof(EventRingHeader));
     F(EventRingHeader, capacity); F(EventRingHeader, mask); F(EventRingHeader, count);
@@ -162,11 +163,12 @@ int main() {
     std::printf(",\n  \"constants\": {\"layout_version\": %u, \"directory_version\": %u, \"command_version\": %u, "
                 "\"max_streams\": %u, \"sample_type_float32\": %u, \"results_version\": %u, \"max_result_slots\": %u, "
                 "\"results_header_bytes\": %llu, \"result_buffer_header_bytes\": %llu, \"meter_columns\": %u, "
-                "\"harmonics_slot\": %u, \"harmonics_columns\": %u, \"zoom_slot\": %u, \"zoom_values\": %u}",
+                "\"harmonics_slot\": %u, \"harmonics_columns\": %u, \"zoom_slot\": %u, \"zoom_values\": %u, "
+                "\"devices_version\": %u}",
                 kLayoutVersion, kDirectoryLayoutVersion, kCommandLayoutVersion, kMaxStreams, kSampleTypeFloat32,
                 kResultsLayoutVersion, kMaxResultSlots, static_cast<unsigned long long>(kResultsHeaderBytes),
                 static_cast<unsigned long long>(kResultBufferHeaderBytes), kMeterColumns, kHarmonicsSlot,
-                kHarmonicsColumns, kZoomSlot, kZoomValues);
+                kHarmonicsColumns, kZoomSlot, kZoomValues, kDeviceListVersion);
     std::printf("\n}\n");
     return 0;
 }

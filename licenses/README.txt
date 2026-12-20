@@ -23,10 +23,24 @@ turbo-colormap-LICENSE.txt
                         The colour map turbo (Apache License 2.0, Google LLC; Anton Mikhailov): one of the colour
                         maps of the spectrogram and of the persistence pictures.
 
+In the Windows package only:
+
+ASIO-SDK-LICENSE.txt    The Steinberg ASIO SDK 2.3.5 (Steinberg Media Technologies GmbH), its interface files: the
+                        engine's ASIO drivers among the devices. The SDK may be used under the Steinberg ASIO License
+                        or under the GNU General Public License, version 3; this program uses the GPLv3 option.
+ASIO-SDK-host-LICENSE.txt
+                        The ASIO SDK's host files (the driver list and the driver loading), under their own licence.
+GPL-3.0.txt             The GNU General Public License, version 3.
+
+The pages show Steinberg's ASIO Compatible logo, unaltered, beside the device lists when ASIO drivers are offered, as
+Steinberg's usage guidelines for ASIO ask. ASIO is a registered trademark of Steinberg Media Technologies GmbH.
+
 Because the engine and the gateway are linked with FFTW, which is under the GNU General Public License (version 2 or
 later), the package as a whole is distributed under that licence: anyone who passes it on must do so under the GPL and
-make the corresponding source code available, as the GPL describes (FFTW-COPYING.txt). The program's own code keeps its
-licence (soundcardlab-LICENSE.txt), which permits this combination.
+make the corresponding source code available, as the GPL describes (FFTW-COPYING.txt). The Windows package's engine is
+also linked with the ASIO SDK under its GPLv3 option, so the Windows package as a whole is distributed under the GNU
+General Public License, version 3 (GPL-3.0.txt), which FFTW's "version 2 or later" allows. The program's own code keeps
+its licence (soundcardlab-LICENSE.txt), which permits these combinations.
 
 These need no notice and are named for the record: CivetWeb compiles in L. Peter Deutsch's MD5 (zlib-style licence,
 Aladdin Enterprises) and Steve Reid's SHA-1 (public domain) for the WebSocket handshake; the spectrogram's colour maps

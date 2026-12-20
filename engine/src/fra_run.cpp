@@ -599,8 +599,10 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     }
     std::vector<float> reference(plan.record, 0.0f), response(plan.record);
     for (size_t i = 0; i < plan.record; ++i) response[i] = captured[i * in_ch + info.response_channel];
-    // The record frame at which the sweep arrives, from the streams' time stamps; -1 where they give none.
-    const int64_t origin = render_clock.qpc_100ns ? capture_origin(blocks, render_clock, start, run.rate) : -1;
+    // The record frame at which the sweep arrives: on ASIO from the tied rings, otherwise from the streams' time stamps;
+    // -1 where they give none.
+    const int64_t origin = run.tied ? static_cast<int64_t>(start) + run.tied_offset
+                           : render_clock.qpc_100ns ? capture_origin(blocks, render_clock, start, run.rate) : -1;
     const int64_t insertion = origin < 0 ? -1 : origin - static_cast<int64_t>(capture_start);
     if (recorded) {
         for (size_t i = 0; i < plan.record; ++i) reference[i] = captured[i * in_ch + info.reference_channel];
@@ -739,7 +741,8 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
         finish(run, FRA_FAILED, "Recording incomplete.");
         return;
     }
-    const int64_t origin_signed = render_clock.qpc_100ns ? capture_origin(blocks, render_clock, start, run.rate) : -1;
+    const int64_t origin_signed = run.tied ? static_cast<int64_t>(start) + run.tied_offset  // ASIO: the tied rings
+                                  : render_clock.qpc_100ns ? capture_origin(blocks, render_clock, start, run.rate) : -1;
     if (origin_signed < static_cast<int64_t>(capture_start)) {
         finish(run, FRA_FAILED, "Could not align the excitation.");
         return;

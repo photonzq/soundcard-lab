@@ -169,7 +169,37 @@ bool asio_core_init(AsioCore* c, uint32_t inputs, const int32_t* in_types, uint3
     c->column.assign(size, 0.0f);
     c->have_pos = false;
     c->next_pos = 0;
+    c->dll_on = false;
+    c->ring_shift_valid.store(0, std::memory_order_relaxed);
     return true;  // the counts go on: a stream opened again keeps counting
+}
+
+uint64_t asio_core_smoothed_time(AsioCore* c, uint64_t pos, uint64_t qpc_100ns) {
+    if (qpc_100ns == 0) return 0;
+    if (!(c->dll_bandwidth_hz > 0.0)) return qpc_100ns;
+    const double half = static_cast<double>(c->size) * 1e7 / c->rate;  // a half's duration, 100 ns
+    if (!c->dll_on || pos < c->dll_pos) {  // the first switch, or a position back: the loop starts from this callback
+        // Adriaensen's second-order loop, Section 3: w = 2 pi B T for a period T = N / fs, b = sqrt(2) w, c = w^2
+        const double w = 2.0 * 3.14159265358979323846 * c->dll_bandwidth_hz * static_cast<double>(c->size) / c->rate;
+        c->dll_b = std::sqrt(2.0) * w;
+        c->dll_c = w * w;
+        c->dll_base = qpc_100ns;
+        c->dll_e2 = half;
+        c->dll_t0 = 0.0;
+        c->dll_t1 = half;
+        c->dll_pos = pos + c->size;
+        c->dll_on = true;
+        return qpc_100ns;
+    }
+    if (pos > c->dll_pos)  // halves skipped: the prediction moves on by them
+        c->dll_t1 += static_cast<double>(pos - c->dll_pos) * c->dll_e2 / static_cast<double>(c->size);
+    const double tm = static_cast<double>(static_cast<int64_t>(qpc_100ns - c->dll_base));
+    const double e = tm - c->dll_t1;
+    c->dll_t0 = c->dll_t1;
+    c->dll_t1 += c->dll_b * e + c->dll_e2;
+    c->dll_e2 += c->dll_c * e;
+    c->dll_pos = pos + c->size;
+    return static_cast<uint64_t>(static_cast<int64_t>(c->dll_base) + std::llround(c->dll_t0));
 }
 
 void asio_core_set_halves(AsioCore* c, bool input, uint32_t k, void* half0, void* half1) {
@@ -201,8 +231,12 @@ void asio_core_switch(AsioCore* c, int index, uint64_t pos, uint64_t qpc_100ns) 
     }
     c->have_pos = true;
     c->next_pos = pos + N;
+    // The switch's time: the loop's smoothed time for it (design C, Section 110.19), or the callback's own.
+    const uint64_t t_sw = asio_core_smoothed_time(c, pos, qpc_100ns);
 
     // The input first (Section 110.3, item 7). Eq. (446): its first frame was taken L_in before the switch.
+    bool have_in = false;
+    uint64_t in_first = 0;  // the ingest's index of the half's first frame
     if (c->ingest != nullptr && c->inputs > 0) {
         const void* data = nullptr;
         if (c->ingest_format == FMT_F32) {
@@ -216,8 +250,11 @@ void asio_core_switch(AsioCore* c, int index, uint64_t pos, uint64_t qpc_100ns) 
         }
         const double l_in = static_cast<double>(c->in_latency.load(std::memory_order_relaxed));
         const uint64_t age = static_cast<uint64_t>(std::llround(l_in * 1e7 / c->rate));
-        const uint64_t t0 = qpc_100ns > age ? qpc_100ns - age : 0;
-        ingest_packet(c->ingest, data, N, pos, t0, flags);
+        const uint64_t t0 = t_sw > age ? t_sw - age : 0;
+        if (ingest_packet(c->ingest, data, N, pos, t0, flags) == INGEST_WRITTEN) {
+            in_first = ring_write_count(c->ingest->ring) - N;
+            have_in = true;
+        }
     }
 
     Output* o = c->output;
@@ -229,9 +266,9 @@ void asio_core_switch(AsioCore* c, int index, uint64_t pos, uint64_t qpc_100ns) 
     // The frame sounding at the switch, which the half's first frame follows L_out frames later.
     const uint64_t l_out = c->out_latency.load(std::memory_order_relaxed);
     const uint64_t n0 = output_next_index(o) + skip;
-    const bool timed = n0 >= l_out && qpc_100ns != 0;
+    const bool timed = n0 >= l_out && t_sw != 0;
     const uint64_t play = timed ? n0 - l_out : 0;
-    const uint64_t t = timed ? qpc_100ns : 0;
+    const uint64_t t = timed ? t_sw : 0;
     if (skip > 0) output_skip(o, skip, play, t);
     for (uint32_t done = 0; done < N;) {  // in pieces of at most the output's K
         const uint32_t n = static_cast<uint32_t>(N - done < o->largest_write ? N - done : o->largest_write);
@@ -239,10 +276,16 @@ void asio_core_switch(AsioCore* c, int index, uint64_t pos, uint64_t qpc_100ns) 
         for (uint32_t k = 0; k < c->outputs; ++k) output_column(c, k, c->out_halves[2 * k + h], done, x, n);
         done += n;
     }
+    if (have_in) {  // both rings hold this half: their shift (Section 110.19)
+        c->ring_shift.store(static_cast<int64_t>(in_first - n0), std::memory_order_relaxed);
+        c->ring_shift_valid.store(1, std::memory_order_release);
+    }
 }
 
 void asio_core_restart(AsioCore* c) {
     c->have_pos = false;
+    c->dll_on = false;
+    c->ring_shift_valid.store(0, std::memory_order_relaxed);  // the new sessions' shift comes with the next switch
     bump(c->restarts);
     if (c->ingest != nullptr) ingest_end_session(c->ingest);
     if (c->output != nullptr) output_new_session(c->output);

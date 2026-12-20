@@ -43,6 +43,8 @@ static const char* const kPassStates[] = {"off", "measuring", "playing", "refuse
 // The output's modes of code 64 and the input's of code 60.
 static const int64_t kOutputShared = 0, kOutputExclusive = 2;
 static const int64_t kInputSharedRaw = 0, kInputSharedDefault = 1, kInputExclusive = 2;
+// Codes 60 and 64: both directions on the ASIO driver the text names ("asio:NAME"; framework_plan.md, Section 110.19)
+static const int64_t kStreamAsio = 3;
 
 static const double kDegToRad = 3.141592653589793 / 180.0;  // Python's math.radians
 
@@ -1317,8 +1319,11 @@ static void input_message(const Msg* m) {
         return;
     }
     CmdResult r;
-    if (action == "raw" || action == "default" || action == "exclusive") {
-        int64_t mode = action == "raw" ? kInputSharedRaw : action == "default" ? kInputSharedDefault : kInputExclusive;
+    if (action == "raw" || action == "default" || action == "exclusive" || action == "asio") {
+        const int64_t mode = action == "raw"       ? kInputSharedRaw
+                             : action == "default" ? kInputSharedDefault
+                             : action == "asio"    ? kStreamAsio
+                                                   : kInputExclusive;
         std::string device;  // an endpoint identifier from the device list; empty: the same one
         if (!device_text(m, &device)) {
             G->input_message = "endpoint identifier too long for the command";
@@ -1326,12 +1331,15 @@ static void input_message(const Msg* m) {
         }
         // the exclusive-mode rate the page asks (Hz; absent or 0: the one asked so far), args[0] of code 60
         const double rate = mhas(m, "rate") ? mnum(m, "rate", 0.0) : 0.0;
+        // the buffer the page asks, args[1] (ms, frames on ASIO; absent or 0: the one asked so far; negative: the
+        // default; framework_plan.md, Section 110.19)
+        const double buffer = mhas(m, "buffer") ? mnum(m, "buffer", 0.0) : 0.0;
         // the reopening takes up to some seconds: the pages say so until the engine answers (usability review 5.3)
         G->input_message = "reopening the input";
         G->state_dirty = true;
-        // without a rate the command has no args[0], as before (the engine reads it as 0)
-        r = rate != 0 ? gw_cmd(CMD_INPUT_REOPEN, 0, {rate}, {mode}, device.c_str(), 10.0)
-                      : gw_cmd(CMD_INPUT_REOPEN, 0, {}, {mode}, device.c_str(), 10.0);
+        // without a rate or a buffer the command has no args, as before (the engine reads them as 0)
+        r = rate != 0 || buffer != 0 ? gw_cmd(CMD_INPUT_REOPEN, 0, {rate, buffer}, {mode}, device.c_str(), 10.0)
+                                     : gw_cmd(CMD_INPUT_REOPEN, 0, {}, {mode}, device.c_str(), 10.0);
     } else if (action == "sysfx_off") {
         yyjson_val* c = mget(m, "consent");
         if (!(c != nullptr && yyjson_is_true(c))) {  // the page asks the user first; without the answer, nothing happens
@@ -1350,10 +1358,13 @@ static void input_message(const Msg* m) {
     else if (action == "sysfx_restore" && ok)
         g_sysfx_by_us = false;
     G->input_message = reply_or_status(r);
-    // a new rate on a card the output also uses reopened the output too (code 60, interfaces.md, Section 17.6): the
-    // engine made the generator again, so every tone and source has stopped, as after an output reopen
+    // a new rate on a card the output also uses reopened the output too (code 60, interfaces.md, Section 17.6), and so
+    // does a move onto an ASIO driver or off it, done or not (framework_plan.md, Section 110.19): the engine made the
+    // generator again, so every tone and source has stopped, as after an output reopen
     if (std::strcmp(r.reply, "input and output reopened") == 0 ||
-        std::strcmp(r.reply, "rate change failed, stopped") == 0) outputs_off(true);
+        std::strcmp(r.reply, "rate change failed, stopped") == 0 ||
+        std::strcmp(r.reply, "ASIO failed; see the console") == 0 ||
+        std::strcmp(r.reply, "reopen failed; ASIO as before") == 0) outputs_off(true);
 }
 
 static void outputs_off(bool clear_messages) {
@@ -1381,7 +1392,9 @@ static void output_message(const Msg* m) {
         G->output_message = "no engine";
         return;
     }
-    int64_t mode = mstr_is(m, "mode", "exclusive") ? kOutputExclusive : kOutputShared;
+    const int64_t mode = mstr_is(m, "mode", "exclusive") ? kOutputExclusive
+                         : mstr_is(m, "mode", "asio")    ? kStreamAsio
+                                                         : kOutputShared;
     std::string device;
     if (!device_text(m, &device)) {
         G->output_message = "endpoint identifier too long for the command";
@@ -1389,8 +1402,11 @@ static void output_message(const Msg* m) {
     }
     // the exclusive-mode rate the page asks (Hz; absent or 0: the one asked so far), args[0] of code 64
     const double rate = mhas(m, "rate") ? mnum(m, "rate", 0.0) : 0.0;
-    CmdResult r = rate != 0 ? gw_cmd(CMD_OUTPUT_REOPEN, 0, {rate}, {mode}, device.c_str(), 10.0)
-                            : gw_cmd(CMD_OUTPUT_REOPEN, 0, {}, {mode}, device.c_str(), 10.0);
+    // the buffer, args[1], as for the input
+    const double buffer = mhas(m, "buffer") ? mnum(m, "buffer", 0.0) : 0.0;
+    CmdResult r = rate != 0 || buffer != 0
+                      ? gw_cmd(CMD_OUTPUT_REOPEN, 0, {rate, buffer}, {mode}, device.c_str(), 10.0)
+                      : gw_cmd(CMD_OUTPUT_REOPEN, 0, {}, {mode}, device.c_str(), 10.0);
     outputs_off(true);
     G->output_message = reply_or_status(r);
 }

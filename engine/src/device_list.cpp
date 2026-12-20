@@ -22,7 +22,7 @@ static void mark(DeviceRecord* recs, uint32_t count, const char* cap, const char
 }
 
 int device_list_refresh(void* base, const wchar_t* capture_in_use, const wchar_t* render_in_use, char* err,
-                        size_t errlen) {
+                        size_t errlen, const DeviceRecord* extra, uint32_t n_extra) {
     std::vector<DeviceInfo> devs(kMaxListedDevices);
     std::vector<DeviceRecord> out;
     for (int pass = 0; pass < 2; ++pass) {
@@ -63,6 +63,7 @@ int device_list_refresh(void* base, const wchar_t* capture_in_use, const wchar_t
             out.push_back(r);
         }
     }
+    for (uint32_t i = 0; i < n_extra && out.size() < kMaxListedDevices; ++i) out.push_back(extra[i]);
     char cap[256], ren[256];
     utf8_of(capture_in_use, cap, sizeof(cap));
     utf8_of(render_in_use, ren, sizeof(ren));

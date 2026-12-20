@@ -127,6 +127,12 @@ struct FraRun {
     // Seconds by which a stepped run's or an alignment's pilot is searched for beyond search_frames (fra_pilot_search):
     // the engine's --pilot-search-s less 0.5 s, set once at start (framework_plan.md, Section 89.9).
     double pilot_search_extra_s = 0.0;
+    // Where the engine runs on ASIO, the rings are tied (framework_plan.md, Section 110.19, design C): the input frame
+    // taken while output frame n sounds has the index n + tied_offset, the rings' shift plus the driver's latencies.
+    // The caller sets both before fra_start and fra_align_start; a run then maps the output onto the input by them
+    // instead of through the time stamps (capture_origin).
+    bool tied = false;
+    int64_t tied_offset = 0;
     // The automatic refinement (framework_plan.md, Section 108.10; interfaces.md, Section 13.7). `refine_next` is code
     // 89's setting for the next stepped run, the command thread's: fra_start takes it into `refine` and clears it, so
     // that a run started without code 89 does not refine. A refining run measures in passes inside the run: after a

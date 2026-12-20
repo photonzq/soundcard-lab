@@ -1,6 +1,7 @@
 // The gateway's core: a port of frontend/gateway.py's engine connection (_connect, _disconnect, _check_stream,
 // _read_devices, _read_events), main loop (pump), page dispatch (handle), state message (_state_message), routes
 // (make_app) and main. The parts it calls are declared in modules.h.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -614,6 +615,10 @@ static yyjson_mut_val* stream_info(yyjson_mut_doc* d, int slot, const StreamStat
     jset_int(d, o, "channels", s.channels);
     jset_str(d, o, "format", s.device_format < 6 ? kFormats[s.device_format] : "?");
     jset_int(d, o, "buffer_frames", s.buffer_frames);
+    // the buffer asked (ms; 0: the mode's default; framework_plan.md, Section 110.19), and whether the stream runs on
+    // an ASIO driver, whose buffer_frames is the size asked
+    jset_num(d, o, "buffer_asked_ms", s.buffer_asked_us * 1e-3);
+    jset_bool(d, o, "asio", std::strncmp(s.device_id, "asio:", 5) == 0);
     jset_num(d, o, "measured_rate_hz", s.measured_rate_hz);
     jset_int(d, o, "session", s.session);
     yyjson_mut_val* c = yyjson_mut_obj(d);
@@ -670,6 +675,27 @@ static yyjson_mut_val* stream_info(yyjson_mut_doc* d, int slot, const StreamStat
     return o;
 }
 
+// An ASIO driver's buffer sizes in frames as the pages offer them (interfaces.md, Section 17.6;
+// frontend/scm_client/engine.py, asio_sizes, gives the same): every power of two from the smallest to the largest for a
+// granularity of -1; the one size for 0; for steps, the smallest, the largest, the preferred and the powers of two
+// between that the steps reach. Empty when the sizes are not known (a driver not described, or not ASIO).
+static std::vector<int64_t> asio_sizes(int64_t lo, int64_t hi, int64_t preferred, int64_t granularity) {
+    std::vector<int64_t> out;
+    if (lo <= 0 || hi < lo) return out;
+    if (granularity == 0) {
+        out.push_back(preferred >= lo && preferred <= hi ? preferred : lo);
+        return out;
+    }
+    out.push_back(lo);
+    out.push_back(hi);
+    if (preferred >= lo && preferred <= hi) out.push_back(preferred);
+    for (int64_t p = 1; p <= hi; p *= 2)
+        if (p >= lo && (granularity < 0 || (p - lo) % granularity == 0)) out.push_back(p);
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
 static void device_view(yyjson_mut_doc* d, yyjson_mut_val* m) {
     static const char* const kFormats[] = {"unknown", "int16", "int24", "int24-in-32", "int32", "float32"};
     yyjson_mut_val* v = yyjson_mut_obj(d);
@@ -694,6 +720,14 @@ static void device_view(yyjson_mut_doc* d, yyjson_mut_val* m) {
                 if (r.exclusive_rates & (1u << b)) yyjson_mut_arr_append(rates, yyjson_mut_uint(d, kDeviceRates[b]));
             jset_val(d, o, "rates", rates);
             jset_bool(d, o, "in_use", r.in_use != 0);
+            // version 2 (framework_plan.md, Section 110.19): the system's interface or an ASIO driver, which serves
+            // both directions under one identifier; a driver's buffer sizes (frames) and its preferred one
+            jset_str(d, o, "backend", r.backend == DEVICE_BACKEND_ASIO ? "asio" : "system");
+            yyjson_mut_val* sizes = yyjson_mut_arr(d);
+            for (int64_t n : asio_sizes(r.asio_min_size, r.asio_max_size, r.asio_preferred_size, r.asio_granularity))
+                yyjson_mut_arr_append(sizes, yyjson_mut_sint(d, n));
+            jset_val(d, o, "sizes", sizes);
+            jset_int(d, o, "preferred_size", r.asio_preferred_size);
             yyjson_mut_arr_append(r.direction == 0 ? ins : outs, o);
         }
     }

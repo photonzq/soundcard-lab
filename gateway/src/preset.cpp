@@ -182,22 +182,34 @@ void keys(D d, V out, yyjson_val* src, std::initializer_list<const char*> ks) {
 }
 bool has_fields(V o) { return o != nullptr && yyjson_mut_obj_size(o) > 0; }
 
+// A stream on an ASIO driver (framework_plan.md, Section 110.19): its identifier is "asio:" and the driver's name.
+bool on_asio(yyjson_val* stream) { return str(get(stream, "device_id")).rfind("asio:", 0) == 0; }
+
+// Each direction by its device's name, its mode and rate, and its buffer (Section 110.19): on an ASIO driver the
+// driver's name, the mode "asio" and the buffer's size in frames; otherwise the buffer asked, in ms (0: the mode's
+// default).
 V sec_audio(D d, const State& st) {
     V s = yyjson_mut_obj(d);
     yyjson_val* in = st("/input");
     if (in && yyjson_is_obj(in)) {
         V o = yyjson_mut_obj(d);
-        jset_str(d, o, "name", str(get(in, "device")));
-        jset_str(d, o, "mode", str(at(in, "/processing/mode"), "default"));
+        const bool asio = on_asio(in);
+        jset_str(d, o, "name", asio ? str(get(in, "device_id")).substr(5) : str(get(in, "device")));
+        jset_str(d, o, "mode", asio ? "asio" : str(at(in, "/processing/mode"), "default"));
         jset_int(d, o, "rate", inum(get(in, "rate"), 0));
+        if (asio) jset_int(d, o, "buffer", inum(get(in, "buffer_frames"), 0));
+        else jset_num(d, o, "buffer", num(get(in, "buffer_asked_ms"), 0.0));
         jset_val(d, s, "input", o);
     }
     yyjson_val* out = st("/output");
     if (out && yyjson_is_obj(out)) {
         V o = yyjson_mut_obj(d);
-        jset_str(d, o, "name", str(get(out, "device")));
-        jset_str(d, o, "mode", str(get(out, "share_mode"), "shared"));
+        const bool asio = on_asio(out);
+        jset_str(d, o, "name", asio ? str(get(out, "device_id")).substr(5) : str(get(out, "device")));
+        jset_str(d, o, "mode", asio ? "asio" : str(get(out, "share_mode"), "shared"));
         jset_int(d, o, "rate", inum(get(out, "rate"), 0));
+        if (asio) jset_int(d, o, "buffer", inum(get(out, "buffer_frames"), 0));
+        else jset_num(d, o, "buffer", num(get(out, "buffer_asked_ms"), 0.0));
         jset_val(d, s, "output", o);
     }
     return has_fields(s) ? s : nullptr;
@@ -784,19 +796,27 @@ private:
     }
 
     // ---- the audio interface ----
+    // Each direction's device by its name, in its mode, at its rate and buffer (notes/framework/preset_file_format.md).
+    // The mode "asio" names an ASIO driver, which serves both directions (framework_plan.md, Section 110.19): it is
+    // looked for among the drivers only, and the other modes among the system's endpoints only; once the input is on
+    // the driver, the output is found already open on it. A buffer the preset holds is asked again: frames on a driver,
+    // which must offer that size; otherwise ms, 0 for the mode's default. A preset without one keeps the buffer in use.
     void load_audio(yyjson_val* a) {
         unknown("audio_interface", a, {"input", "output"});
         for (const char* dir : {"input", "output"}) {
             yyjson_val* want = get(a, dir);
             if (!want || !yyjson_is_obj(want)) continue;
-            unknown("audio_interface", want, {"name", "mode", "rate"}, std::string("the ") + dir);
+            unknown("audio_interface", want, {"name", "mode", "rate", "buffer"}, std::string("the ") + dir);
             const State st;  // read again for each direction: the input's reopening may have reopened the output too
             const bool in = std::strcmp(dir, "input") == 0;
+            const std::string mode = str(get(want, "mode"), in ? "default" : "shared");
+            const bool asio = mode == "asio";
             std::vector<std::string> names, ids;
             std::vector<yyjson_val*> recs;
             size_t i, n;
             yyjson_val* r;
             yyjson_arr_foreach(st(in ? "/devices/inputs" : "/devices/outputs"), i, n, r) {
+                if ((str(get(r, "backend"), "system") == "asio") != asio) continue;
                 names.push_back(str(get(r, "name")));
                 ids.push_back(str(get(r, "id")));
                 recs.push_back(r);
@@ -805,7 +825,8 @@ private:
             std::vector<std::string> others;
             const int k = preset_match_device(str(get(want, "name")), names, &how, &others);
             if (k < 0) {
-                skip("audio_interface", std::string("the ") + dir + " device \"" + str(get(want, "name")) +
+                skip("audio_interface", std::string("the ") + dir + (asio ? " ASIO driver \"" : " device \"") +
+                                            str(get(want, "name")) +
                                             "\" is not present; the other sections were checked against the " + dir +
                                             " in use");
                 continue;
@@ -816,24 +837,40 @@ private:
                 note("audio_interface", std::string("the ") + dir + " name \"" + str(get(want, "name")) + "\" also matches " +
                                              list + "; the first, \"" + names[k] + "\", was taken");
             }
-            const std::string mode = str(get(want, "mode"), in ? "default" : "shared");
             const int64_t rate = inum(get(want, "rate"), 0);
             const bool exclusive = mode == "exclusive";
-            if (exclusive && rate > 0) {
+            if ((exclusive || asio) && rate > 0) {
                 bool offered = false;
                 yyjson_val* rv;
                 yyjson_arr_foreach(get(recs[k], "rates"), i, n, rv) { offered = offered || inum(rv, 0) == rate; }
                 if (!offered) {
                     skip("audio_interface", std::string("the ") + dir + " device \"" + names[k] + "\" does not offer " +
-                                                std::to_string(rate) + " Hz in exclusive mode");
+                                                std::to_string(rate) + (asio ? " Hz" : " Hz in exclusive mode"));
+                    continue;
+                }
+            }
+            yyjson_val* bv = get(want, "buffer");
+            const bool has_buffer = is_num(bv);
+            const double buffer = num(bv, 0.0);
+            if (asio && has_buffer && buffer > 0) {
+                bool offered = false;
+                yyjson_val* sv;
+                yyjson_arr_foreach(get(recs[k], "sizes"), i, n, sv) { offered = offered || num(sv, 0.0) == buffer; }
+                if (!offered) {
+                    skip("audio_interface", std::string("the ASIO driver \"") + names[k] + "\" does not offer a " +
+                                                "buffer of " + std::to_string(std::llround(buffer)) + " frames");
                     continue;
                 }
             }
             yyjson_val* cur = st(in ? "/input" : "/output");
-            const std::string cur_mode = in ? str(at(cur, "/processing/mode")) : str(get(cur, "share_mode"));
+            const std::string cur_mode = cur && on_asio(cur) ? "asio"
+                                         : in               ? str(at(cur, "/processing/mode"))
+                                                            : str(get(cur, "share_mode"));
+            const bool same_buffer = !has_buffer || (asio ? buffer <= 0 || inum(get(cur, "buffer_frames"), 0) == buffer
+                                                          : num(get(cur, "buffer_asked_ms"), 0.0) == buffer);
             const bool same = cur && str(get(cur, "device_id")) == ids[k] && cur_mode == mode &&
-                              (!exclusive || rate == 0 || inum(get(cur, "rate"), 0) == rate) &&
-                              str(get(cur, "state")) == "running";
+                              (!(exclusive || asio) || rate == 0 || inum(get(cur, "rate"), 0) == rate) &&
+                              same_buffer && str(get(cur, "state")) == "running";
             if (same) {
                 add("audio_interface", "set", std::string("Audio interface: the ") + dir + " \"" + names[k] +
                                                   "\" already open as the preset has it");
@@ -843,7 +880,9 @@ private:
             if (in) jset_str(m.d, m.o, "action", mode);
             else jset_str(m.d, m.o, "mode", mode);
             jset_str(m.d, m.o, "device", ids[k]);
-            if (exclusive && rate > 0) jset_int(m.d, m.o, "rate", rate);
+            if ((exclusive || asio) && rate > 0) jset_int(m.d, m.o, "rate", rate);
+            // the buffer: its value, or for 0 the default, which -1 asks for (0 would keep the one in use)
+            if (has_buffer) jset_num(m.d, m.o, "buffer", buffer > 0 ? buffer : -1.0);
             send(m.d, m.o);
             // the engine reopens the stream: wait until it runs on that device, at most 15 s
             bool running = false;

@@ -12,24 +12,38 @@
 #include "seqlock.h"
 
 constexpr char kDeviceListMagic[8] = {'S', 'C', 'M', 'D', 'E', 'V', '0', '1'};
-constexpr uint32_t kDeviceListVersion = 1;
+// Version 2 (framework_plan.md, Section 110.19): each record also gives its backend and, for an ASIO driver, its
+// buffer sizes; version 1's fields keep their places.
+constexpr uint32_t kDeviceListVersion = 2;
 constexpr uint32_t kMaxListedDevices = 32;
 // The rates of DeviceRecord::exclusive_rates, bit k for kDeviceRates[k] (interfaces.md, Section 17.6).
 constexpr uint32_t kDeviceRates[8] = {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000};
 
+// DeviceRecord::backend: the system's audio interface (WASAPI on Windows, ALSA on Linux), or an ASIO driver, whose
+// record serves both directions' lists under one identifier, "asio:" followed by the driver's name in the registry.
+enum DeviceBackend : uint32_t { DEVICE_BACKEND_SYSTEM = 0, DEVICE_BACKEND_ASIO = 1 };
+
 struct DeviceRecord {
     uint32_t direction;          // DIR_CAPTURE or DIR_RENDER (shm_layout.h)
     uint32_t is_default;         // the default endpoint of its direction for the console role
-    uint32_t mix_rate;           // the shared-mode mix format
-    uint32_t mix_channels;
+    uint32_t mix_rate;           // the shared-mode mix format; an ASIO driver's rate when it was described
+    uint32_t mix_channels;       // an ASIO driver's inputs (capture record) or outputs (render record)
     uint32_t mix_format;         // SampleFormat (sample.h)
     uint32_t exclusive_formats;  // formats the endpoint accepts in exclusive mode among those tried (0: none)
     uint32_t in_use;             // the engine's input or output uses this endpoint
-    uint32_t exclusive_rates;    // bit k: kDeviceRates[k] accepted in exclusive mode with some format (0: none known)
+    uint32_t exclusive_rates;    // bit k: kDeviceRates[k] accepted in exclusive mode with some format (0: none known);
+                                 // an ASIO driver's: the rates it accepts (ASIOCanSampleRate)
     char id[256];                // the endpoint's identifier, UTF-8, zero-terminated
-    char name[128];              // its friendly name, UTF-8, zero-terminated
+    char name[128];              // its friendly name, UTF-8, zero-terminated; an ASIO driver's name in the registry
+    // version 2
+    uint32_t backend;             // DeviceBackend
+    int32_t asio_min_size;        // an ASIO driver's buffer sizes in frames, as ASIOGetBufferSize gives them; 0: not
+    int32_t asio_max_size;        // known (a driver not described, or not ASIO)
+    int32_t asio_preferred_size;
+    int32_t asio_granularity;     // -1: every power of two from the smallest to the largest; 0: one size; above 0: steps
+    uint32_t reserved[3];
 };
-static_assert(sizeof(DeviceRecord) == 416, "DeviceRecord layout");
+static_assert(sizeof(DeviceRecord) == 448, "DeviceRecord layout");
 
 struct DeviceListHeader {
     char magic[8];
@@ -63,6 +77,8 @@ inline void device_list_init(void* base) {
 // identifiers are capture_in_use and render_in_use (null or empty: none). Returns the number listed, or -1 (the list is
 // then unchanged). Lists every endpoint's exclusive-mode formats, so it takes a moment; call it at start-up and on
 // request, and device_list_mark when only the endpoints in use change.
+// The records in `extra` (n_extra of them; the ASIO drivers, which the engine lists through its ASIO control thread)
+// follow the system's endpoints, as far as the list has room.
 int device_list_refresh(void* base, const wchar_t* capture_in_use, const wchar_t* render_in_use, char* err,
-                        size_t errlen);
+                        size_t errlen, const DeviceRecord* extra = nullptr, uint32_t n_extra = 0);
 void device_list_mark(void* base, const wchar_t* capture_in_use, const wchar_t* render_in_use);

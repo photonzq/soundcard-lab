@@ -232,12 +232,13 @@ static void usage() {
         "  --event | --timer    event-driven or timer-driven waiting (default timer-driven)\n"
         "  --duplex             with --event and exclusive streams of one device: serve the input and the output in\n"
         "                       one thread, the input first when both are ready (WASAPI; ALSA: PCMs of one card)\n"
-        "  --asio NAME          both streams on the ASIO driver NAME instead of WASAPI, with every channel of it, the\n"
-        "                       driver's callback feeding both (builds with ENGINE_WITH_ASIO; asio_probe lists the\n"
-        "                       drivers); --rate sets its rate (default: the driver's); the device options, the modes\n"
-        "                       and codes 60 and 64 do not apply\n"
-        "  --asio-size N        with --asio: frames per half of the driver's buffer (default: its preferred size)\n"
-        "  --buffer-ms B        buffer duration (default 200 ms timer-driven, the period event-driven)\n"
+        "  --asio NAME          start with both streams on the ASIO driver NAME instead of WASAPI, with every channel\n"
+        "                       of it, the driver's callback feeding both (builds with ENGINE_WITH_ASIO; the device\n"
+        "                       list and asio_probe list the drivers); --rate sets its rate (default: the driver's);\n"
+        "                       the device options and the modes do not apply; a page's Settings can change it\n"
+        "  --asio-size N        frames per half of an ASIO driver's buffer (default: its preferred size)\n"
+        "  --buffer-ms B        buffer duration (default 200 ms timer-driven, the period event-driven); a page's\n"
+        "                       Settings can change it for each direction\n"
         "  --poll-ms P          poll interval in timer-driven mode (default 2)\n"
         "  --queue-ms Q         frames kept queued ahead of the output (default 100 ms)\n"
         "  --ring-seconds T     ring length (default 10)\n"
@@ -434,10 +435,27 @@ static bool device_id_of_text(const char* text, size_t len, wchar_t* id, size_t 
     return plat_utf8_to_wide(buf, id, n);
 }
 
+#ifdef SCM_ASIO
+// The ASIO driver a command's text names: "asio:" and the driver's name, as the device list gives it (framework_plan.md,
+// Section 110.19); false if the text names none.
+static bool asio_name_of_text(const char* text, size_t len, char* name, size_t n) {
+    char buf[128];
+    const size_t k = len < sizeof(buf) - 1 ? len : sizeof(buf) - 1;
+    std::memcpy(buf, text, k);
+    buf[k] = 0;
+    if (std::strncmp(buf, "asio:", 5) != 0 || buf[5] == 0) return false;
+    std::snprintf(name, n, "%s", buf + 5);
+    return true;
+}
+#endif
+
 // The rate each direction asks of an endpoint opened in exclusive mode (Hz; 0: the device's default, 48 kHz on Linux,
 // the mix rate on Windows): from --rate at the start, then as codes 60 and 64 set it (interfaces.md, Section 5).
 // Index 0 the input, 1 the output; shared mode always takes the shared rate.
 static uint32_t g_rate_req[2] = {0, 0};
+// The buffer each direction asks (ms; 0: the mode's default, Table 268 of the plan): from --buffer-ms at the start,
+// then as codes 60 and 64 set it in args[1] (framework_plan.md, Section 110.19, D6). Index 0 the input, 1 the output.
+static double g_buffer_req[2] = {0.0, 0.0};
 
 // Open a stream on an endpoint (null or empty: the default endpoint of the direction).
 static bool open_stream(AudioStream* ws, bool render, const wchar_t* id, ShareMode share, ProcessingMode processing,
@@ -447,7 +465,7 @@ static bool open_stream(AudioStream* ws, bool render, const wchar_t* id, ShareMo
     sc.rate = share == SHARE_EXCLUSIVE ? g_rate_req[render ? 1 : 0] : 0;
     sc.share = share;
     sc.wait = o.wait;
-    sc.buffer_100ns = static_cast<uint64_t>(o.buffer_ms * 1e4);
+    sc.buffer_100ns = static_cast<uint64_t>(g_buffer_req[render ? 1 : 0] * 1e4);
     sc.poll_ms = o.poll_ms;
     sc.render = render;
     sc.processing = processing;
@@ -462,6 +480,8 @@ static void print_stream(const char* what, const AudioStream& ws) {
                 ws.buffer_frames, ws.buffer_100ns / 1e4);
 }
 
+static bool asio_mode();  // below, with the ASIO stream
+
 static void set_status(StreamStatus* st, const AudioStream& ws) {
     std::snprintf(st->device_name, sizeof(st->device_name), "%s", ws.name);
     plat_wide_to_utf8(ws.id, st->device_id, sizeof(st->device_id));
@@ -469,6 +489,9 @@ static void set_status(StreamStatus* st, const AudioStream& ws) {
     st->wait_mode = ws.wait;
     st->buffer_frames = ws.buffer_frames;
     st->period_100ns = ws.period_100ns;
+    // the buffer asked of the direction (g_buffer_req), in microseconds up to the field's largest value; 0 on ASIO
+    const double asked_us = asio_mode() ? 0.0 : g_buffer_req[ws.render ? 1 : 0] * 1e3;
+    st->buffer_asked_us = asked_us >= 4294967295.0 ? 4294967295u : static_cast<uint32_t>(std::llround(asked_us));
 }
 
 // The processing state of an input (interfaces.md Section 17).
@@ -740,7 +763,8 @@ static void asio_describe(AudioStream* ws, bool render) {
     ws->buffer_frames = static_cast<uint32_t>(s.size);
     ws->period_100ns = static_cast<uint64_t>(std::llround(s.size * 1e7 / s.rate));
     ws->buffer_100ns = 2 * ws->period_100ns;
-    std::snprintf(ws->name, sizeof(ws->name), "ASIO: %s", s.desc.name);
+    // "ASIO: " and the driver's name in the registry, as the pages' device lists show the driver (Section 110.19)
+    std::snprintf(ws->name, sizeof(ws->name), "ASIO: %s", s.driver);
     char id[sizeof(ws->id) / sizeof(ws->id[0])];
     std::snprintf(id, sizeof(id), "asio:%s", s.driver);
     plat_utf8_to_wide(id, ws->id, sizeof(ws->id) / sizeof(ws->id[0]));
@@ -758,6 +782,71 @@ static bool asio_run(EngineHost* host, int in_slot, int out_slot, char* err, siz
 
 static void asio_halt() {
     if (g_asio != nullptr) g_asio_ctl->run([] { asio_stream_stop(g_asio); });
+}
+
+// The ASIO drivers as entries of the device list (version 2; framework_plan.md, Section 110.19): each driver twice,
+// as an input and as an output, under the identifier "asio:" followed by its name in the registry, with its rate, its
+// channels, the rates it accepts and its buffer sizes. A driver is described once, by loading it on the control
+// thread, and the description is kept: loading a driver while the device streams through WASAPI could disturb that
+// stream, so a refresh loads only drivers not described yet, and none while a driver is open, whose own description
+// comes from its open stream. A driver that cannot be described is listed by its name alone.
+static void asio_device_records(AsioControl* ctl, const AsioStream* open,
+                                std::vector<std::pair<std::string, AsioDesc>>* described,
+                                std::vector<DeviceRecord>* out) {
+    std::vector<std::string> names;
+    ctl->run([&] { names = asio_driver_names(); });
+    for (const std::string& name : names) {
+        const AsioDesc* d = nullptr;
+        if (open != nullptr && name == open->driver) {
+            d = &open->desc;
+        } else {
+            for (const auto& kept : *described)
+                if (kept.first == name) d = &kept.second;
+            if (d == nullptr && open == nullptr) {
+                AsioDesc fresh;
+                bool ok = false;
+                char e[256] = {};
+                ctl->run([&] {
+                    if (asio_load(name.c_str(), ctl->window(), &fresh, e, sizeof(e))) {
+                        ok = asio_describe(&fresh, e, sizeof(e));
+                        asio_unload();
+                    }
+                });
+                if (ok) {
+                    described->emplace_back(name, fresh);
+                    d = &described->back().second;
+                } else {
+                    std::printf("ASIO: the driver \"%s\" could not be described: %s\n", name.c_str(), e);
+                }
+            }
+        }
+        for (int dir = 0; dir < 2; ++dir) {
+            DeviceRecord r;
+            std::memset(&r, 0, sizeof(r));
+            r.direction = dir == 0 ? DIR_CAPTURE : DIR_RENDER;
+            r.backend = DEVICE_BACKEND_ASIO;
+            std::snprintf(r.id, sizeof(r.id), "asio:%s", name.c_str());
+            std::snprintf(r.name, sizeof(r.name), "%s", name.c_str());
+            if (d != nullptr) {
+                r.mix_rate = static_cast<uint32_t>(std::lround(d->rate));
+                r.mix_channels = static_cast<uint32_t>(dir == 0 ? d->inputs : d->outputs);
+                bool all_float = true;
+                for (const AsioChannelDesc& c : d->channels)
+                    if (c.input == (dir == 0))
+                        all_float = all_float && (c.type == ASIO_T_FLOAT32LSB || c.type == ASIO_T_FLOAT64LSB);
+                r.mix_format = all_float ? FMT_F32 : FMT_I32;
+                r.exclusive_formats = 1;
+                for (double rate : d->rates)
+                    for (uint32_t b = 0; b < 8; ++b)
+                        if (std::lround(rate) == static_cast<long>(kDeviceRates[b])) r.exclusive_rates |= 1u << b;
+                r.asio_min_size = d->min_size;
+                r.asio_max_size = d->max_size;
+                r.asio_preferred_size = d->preferred_size;
+                r.asio_granularity = d->granularity;
+            }
+            out->push_back(r);
+        }
+    }
 }
 #endif
 
@@ -859,12 +948,15 @@ static void input_close(Input* in, EngineHost* host) {
 // Reopen the input in a mode, on an endpoint (null: the same one); if that fails, reopen it as it was. Returns true if
 // the new mode is in use. The caller frees the live processing of the old slot before and sets it up for the new
 // slot after (main, reopen_input).
-// rate: the exclusive-mode rate to ask from now on (0: the one asked so far); a failed reopen keeps the one before.
+// rate: the exclusive-mode rate to ask from now on (0: the one asked so far); buffer_ms: the buffer to ask from now on
+// (ms, 0 the mode's default; negative: the one asked so far); a failed reopen keeps the ones before.
 static bool input_reopen(Input* in, EngineHost* host, const Options& o, const wchar_t* device, ShareMode share,
-                         ProcessingMode processing, bool sysfx_held, char* err, size_t errlen, uint32_t rate) {
+                         ProcessingMode processing, bool sysfx_held, char* err, size_t errlen, uint32_t rate,
+                         double buffer_ms = -1.0) {
     const ShareMode old_share = in->share;
     const ProcessingMode old_processing = in->processing;
     const uint32_t old_rate = g_rate_req[0];
+    const double old_buffer = g_buffer_req[0];
     wchar_t old_id[256];
     std::wcsncpy(old_id, in->ws.id, 255);
     old_id[255] = 0;
@@ -873,11 +965,13 @@ static bool input_reopen(Input* in, EngineHost* host, const Options& o, const wc
     new_id[255] = 0;
     input_close(in, host);
     if (rate != 0 || std::wcscmp(old_id, new_id) != 0) g_rate_req[0] = rate;
+    if (buffer_ms >= 0.0) g_buffer_req[0] = buffer_ms;
     if (input_open(in, host, o, new_id, share, processing, sysfx_held, err, errlen)) {
         input_start(in, host);
         return true;
     }
-    g_rate_req[0] = old_rate;  // the input as before, at the rate it was asked
+    g_rate_req[0] = old_rate;  // the input as before, at the rate and the buffer it was asked
+    g_buffer_req[0] = old_buffer;
     char err2[128];
     if (input_open(in, host, o, old_id, old_share, old_processing, sysfx_held, err2, sizeof(err2)))
         input_start(in, host);
@@ -960,6 +1054,7 @@ int main(int argc, char** argv) {
             std::printf("FFT: %s\n", fft_backend_text());
     }
     g_rate_req[0] = g_rate_req[1] = o.rate;
+    g_buffer_req[0] = g_buffer_req[1] = o.buffer_ms;
     char err[256];
     if (!plat_init(&g_stop, err, sizeof(err))) {
         std::printf("%s\n", err);
@@ -983,17 +1078,39 @@ int main(int argc, char** argv) {
 
     // ---- streams -------------------------------------------------------------------------------------------------
 #ifdef SCM_ASIO
-    // --asio: the driver is opened before the streams, which then describe it (asio_describe), and runs from the start
-    // of the main loop to its end; a driver that cannot be opened stops the engine with the driver's reason.
+    // ASIO (framework_plan.md, Sections 110.18 and 110.19): the control thread makes every call to a driver; it lists
+    // the drivers for the device list, and codes 60 and 64 open one for both directions while the engine runs. With
+    // --asio the driver is opened before the streams, which then describe it (asio_describe); a driver that cannot be
+    // opened then stops the engine with the driver's reason.
     AsioControl asio_ctl;
     AsioStream asio_stream;
     uint32_t asio_resets_served = 0, asio_latencies_served = 0;
     uint64_t asio_said[6] = {};  // jumps, frames jumped, positions back, late callbacks, resyncs, overloads, as logged
+    // The drivers described so far, by their names in the registry (asio_device_records).
+    std::vector<std::pair<std::string, AsioDesc>> asio_described;
+    // What the engine used before it went onto a driver: each direction goes back to it when the driver is left.
+    struct BeforeAsio {
+        bool have_in = false, have_out = false;
+        std::wstring in_id, out_id;
+        ShareMode in_share = SHARE_SHARED, out_share = SHARE_SHARED;
+        ProcessingMode in_processing = PROC_RAW;
+    } before_asio;
+    // The buffer asked of a driver (frames per half; 0: its preferred size): --asio-size, then as codes 60 and 64 ask.
+    int32_t asio_size_req = o.asio_size;
+    const bool asio_ok = asio_ctl.start(err, sizeof(err));
+    if (!asio_ok) std::printf("ASIO: %s; the engine offers no ASIO driver\n", err);
+    else g_asio_ctl = &asio_ctl;
+    const auto asio_print = [&]() {
+        std::printf("ASIO: driver \"%s\" (\"%s\", version %d) at %.0f Hz, buffers of %d frames (%.3f ms), %u inputs and "
+                    "%u outputs, latencies %d and %d frames (D = %d), ASIOOutputReady %s; the driver's callback feeds "
+                    "both streams\n",
+                    asio_stream.driver, asio_stream.desc.name, asio_stream.desc.driver_version, asio_stream.rate,
+                    asio_stream.size, 1000.0 * asio_stream.size / asio_stream.rate, asio_stream.core.inputs,
+                    asio_stream.core.outputs, asio_stream.in_latency, asio_stream.out_latency,
+                    asio_stream.in_latency + asio_stream.out_latency, asio_stream.output_ready ? "supported" : "not supported");
+    };
     if (o.asio_driver[0] != 0) {
-        if (!asio_ctl.start(err, sizeof(err))) {
-            std::printf("ASIO: %s\n", err);
-            return 1;
-        }
+        if (!asio_ok) return 1;
         bool opened = false;
         asio_ctl.run([&] {
             opened = asio_stream_open(&asio_stream, o.asio_driver, asio_ctl.window(), o.rate, o.asio_size, err,
@@ -1005,13 +1122,7 @@ int main(int argc, char** argv) {
         }
         g_asio_ctl = &asio_ctl;
         g_asio = &asio_stream;
-        std::printf("ASIO: driver \"%s\" (\"%s\", version %d) at %.0f Hz, buffers of %d frames (%.3f ms), %u inputs and "
-                    "%u outputs, latencies %d and %d frames (D = %d), ASIOOutputReady %s; the driver's callback feeds "
-                    "both streams\n",
-                    asio_stream.driver, asio_stream.desc.name, asio_stream.desc.driver_version, asio_stream.rate,
-                    asio_stream.size, 1000.0 * asio_stream.size / asio_stream.rate, asio_stream.core.inputs,
-                    asio_stream.core.outputs, asio_stream.in_latency, asio_stream.out_latency,
-                    asio_stream.in_latency + asio_stream.out_latency, asio_stream.output_ready ? "supported" : "not supported");
+        asio_print();
         if (o.duplex) std::printf("ASIO: --duplex does not apply: the driver's callback serves both streams\n");
     }
 #endif
@@ -1054,6 +1165,15 @@ int main(int argc, char** argv) {
     // The device list (Section 17.6): every active endpoint, for the page's device selectors.
     SharedMapping dev_map;
     std::memset(&dev_map, 0, sizeof(dev_map));
+    // The list: the system's endpoints, then, in an ASIO build, the ASIO drivers (asio_device_records).
+    auto devices_refresh = [&](char* e, size_t elen) -> int {
+        std::vector<DeviceRecord> extra;
+#ifdef SCM_ASIO
+        if (asio_ok) asio_device_records(&asio_ctl, asio_mode() ? &asio_stream : nullptr, &asio_described, &extra);
+#endif
+        return device_list_refresh(dev_map.base, in.slot >= 0 ? in.ws.id : nullptr, rslot >= 0 ? rs.id : nullptr, e,
+                                   elen, extra.data(), static_cast<uint32_t>(extra.size()));
+    };
     {
         char dev_name[sizeof(host.state.devices_mapping)];  // the name as the state record publishes it, whole
         const bool fits = std::snprintf(dev_name, sizeof(dev_name), "%s-dev-%u-%llu", plat_name_prefix(), host.pid,
@@ -1064,9 +1184,7 @@ int main(int argc, char** argv) {
                         static_cast<int>(sizeof(dev_name)) - 1);
         } else if (shm_create(&dev_map, dev_name, device_list_bytes(), err, sizeof(err))) {
             device_list_init(dev_map.base);
-            if (device_list_refresh(dev_map.base, in.slot >= 0 ? in.ws.id : nullptr, rslot >= 0 ? rs.id : nullptr, err,
-                                    sizeof(err)) < 0)
-                std::printf("device list: %s\n", err);
+            if (devices_refresh(err, sizeof(err)) < 0) std::printf("device list: %s\n", err);
             std::snprintf(host.state.devices_mapping, sizeof(host.state.devices_mapping), "%s", dev_name);
         } else {
             std::printf("device list mapping: %s\n", err);
@@ -1629,14 +1747,29 @@ int main(int argc, char** argv) {
         }
         return k;
     };
+    // On ASIO the rings are tied (framework_plan.md, Section 110.19, design C): the FRA maps the output onto the input
+    // by the rings' shift and the driver's latencies instead of through the time stamps. Set with fra_keys before a run.
+    auto fra_tie = [&]() {
+        fra.tied = false;
+        fra.tied_offset = 0;
+#ifdef SCM_ASIO
+        const AsioCore& ac = asio_stream.core;
+        if (asio_mode() && ac.ring_shift_valid.load(std::memory_order_acquire)) {
+            fra.tied = true;
+            fra.tied_offset = ac.ring_shift.load(std::memory_order_relaxed) +
+                              static_cast<int64_t>(ac.in_latency.load(std::memory_order_relaxed)) +
+                              static_cast<int64_t>(ac.out_latency.load(std::memory_order_relaxed));
+        }
+#endif
+    };
     auto fail = [](CommandRecord* r, uint32_t* status, int32_t code, const char* text) {
         reply(r, code, text);
         *status = CS_FAILED;
     };
     // Reopen the input (Section 17): the live processing of the old slot is freed first and set up for the new one.
-    // rate: the exclusive-mode rate to ask from now on (0: the one asked so far)
+    // rate: the exclusive-mode rate to ask from now on (0: the one asked so far); buffer_ms: the buffer (input_reopen)
     auto reopen_input = [&](const wchar_t* device, ShareMode sh, ProcessingMode pm, bool held, char* e,
-                            size_t elen, uint32_t rate = 0) -> bool {
+                            size_t elen, uint32_t rate = 0, double buffer_ms = -1.0) -> bool {
         fra_cancel(fra, queue);
         if (fra.worker.joinable()) fra.worker.join();
         if (!pass_detach()) {  // the render thread may still read the old input: nothing is closed (RACE-9)
@@ -1644,7 +1777,7 @@ int main(int argc, char** argv) {
             return false;
         }
         live_detach();
-        const bool ok = input_reopen(&in, &host, o, device, sh, pm, held, e, elen, rate);
+        const bool ok = input_reopen(&in, &host, o, device, sh, pm, held, e, elen, rate, buffer_ms);
         if (in.slot >= 0) live_attach();
         pass_attach();
         devices_mark();
@@ -1655,9 +1788,12 @@ int main(int argc, char** argv) {
     // A shared hardware clock makes a rate change one operation. Close playback first and
     // restore capture before playback if the second half fails. The old generator is gone
     // even on rollback, so the gateway must clear its playing flags in either case.
-    auto reopen_pair = [&](const wchar_t* input_id, const wchar_t* output_id, uint32_t rate) {
+    // in_buffer, out_buffer: the buffers to ask from now on (ms, 0 the mode's default; negative: the ones asked so far)
+    auto reopen_pair = [&](const wchar_t* input_id, const wchar_t* output_id, uint32_t rate, double in_buffer = -1.0,
+                           double out_buffer = -1.0) {
         const std::wstring old_in(in.ws.id), old_out(rs.id);
         const uint32_t old_in_rate = g_rate_req[0], old_out_rate = g_rate_req[1];
+        const double old_in_buffer = g_buffer_req[0], old_out_buffer = g_buffer_req[1];
         const ShareMode old_in_share = in.share, old_out_share = render_share;
         const ProcessingMode old_processing = in.processing;
         for (int& k : tone_owner) k = -1;
@@ -1665,9 +1801,10 @@ int main(int argc, char** argv) {
         if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) scope.tone_step = ~0ull;
         if (rectrig.k.set && rectrig.k.s.scope.trigger.type == TRIG_GENERATOR) rectrig.k.tone_step = ~0ull;
         render_close();
-        bool ok = reopen_input(input_id, SHARE_EXCLUSIVE, PROC_RAW, sysfx_held, err, sizeof(err), rate);
+        bool ok = reopen_input(input_id, SHARE_EXCLUSIVE, PROC_RAW, sysfx_held, err, sizeof(err), rate, in_buffer);
         if (ok) {
             g_rate_req[1] = rate;
+            if (out_buffer >= 0.0) g_buffer_req[1] = out_buffer;
             ok = render_open(output_id, SHARE_EXCLUSIVE, err, sizeof(err));
             if (!ok) {
                 char why[160];
@@ -1675,13 +1812,14 @@ int main(int argc, char** argv) {
                 // device's rate from its argument)
                 g_rate_req[0] = old_in_rate;
                 if (!reopen_input(old_in.c_str(), old_in_share, old_processing, sysfx_held, why, sizeof(why),
-                                  old_in_rate))
+                                  old_in_rate, old_in_buffer))
                     std::printf("restoring input: %s\n", why);
             }
         }
         if (!ok) {
             std::printf("changing rate: %s\n", err);
             g_rate_req[1] = old_out_rate;
+            g_buffer_req[1] = old_out_buffer;
             char why[160];
             if (!render_open(old_out.c_str(), old_out_share, why, sizeof(why)))
                 std::printf("restoring output: %s\n", why);
@@ -1691,6 +1829,201 @@ int main(int argc, char** argv) {
         host_publish_state(&host);
         return ok;
     };
+#ifdef SCM_ASIO
+    // Codes 60 and 64 with the mode ASIO (framework_plan.md, Section 110.19): both directions onto one driver, the one
+    // named at the rate and buffer asked (0: the rate the driver runs at, the driver's preferred size). What runs is
+    // closed first: the WASAPI streams, kept for going back (before_asio), or the driver in use. Both slots open on the
+    // driver as one stream; the generator is made again, so every tone and source stops. If the driver cannot be
+    // opened, what ran is opened again. The FRA, the pass-through's input and the live processing follow the streams,
+    // as for reopen_pair.
+    auto asio_streams_up = [&](char* e, size_t elen) -> bool {  // the slots on the open driver, started
+        bool ok = input_open(&in, &host, o, nullptr, SHARE_EXCLUSIVE, PROC_RAW, false, e, elen);
+        char e2[256] = {};
+        if (!render_open(nullptr, SHARE_EXCLUSIVE, e2, sizeof(e2))) {
+            if (ok) std::snprintf(e, elen, "%s", e2);
+            ok = false;
+        }
+        if (in.slot >= 0) input_start(&in, &host);
+        if (rslot >= 0) render_start();
+        if ((in.slot >= 0 || rslot >= 0) && !asio_run(&host, in.slot, rslot, e2, sizeof(e2))) {
+            std::snprintf(e, elen, "%s", e2);
+            ok = false;
+        }
+        asio_resets_served = asio_stream.reset_requests.load();
+        asio_latencies_served = asio_stream.latency_requests.load();
+        return ok;
+    };
+    auto streams_down = [&]() -> bool {  // everything that runs closed; false (nothing closed) if the render thread
+        fra_cancel(fra, queue);           // still holds the pass-through's input (RACE-9)
+        if (fra.worker.joinable()) fra.worker.join();
+        if (asio_mode()) asio_halt();
+        if (!pass_detach()) return false;
+        live_detach();
+        for (int& k : tone_owner) k = -1;  // the generator is made again: every tone and source stops
+        for (int& k : source_owner) k = -1;
+        if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) scope.tone_step = ~0ull;
+        if (rectrig.k.set && rectrig.k.s.scope.trigger.type == TRIG_GENERATOR) rectrig.k.tone_step = ~0ull;
+        input_close(&in, &host);
+        render_close();
+        if (asio_mode()) {
+            asio_ctl.run([&] { asio_stream_close(&asio_stream); });
+            g_asio = nullptr;
+        }
+        return true;
+    };
+    auto streams_after = [&]() {
+        if (in.slot >= 0) live_attach();
+        pass_attach();
+        devices_mark();
+        controls_update(true, true);
+        host_publish_state(&host);
+    };
+    auto use_asio = [&](const char* driver, double rate, int32_t size, char* e, size_t elen) -> bool {
+        if (!asio_ok) {
+            std::snprintf(e, elen, "the ASIO control thread did not start");
+            return false;
+        }
+        const bool was_asio = asio_mode();
+        const std::string old_driver = was_asio ? asio_stream.driver : "";
+        const double old_rate = was_asio ? asio_stream.rate : 0.0;
+        const int32_t old_size = was_asio ? asio_stream.size : 0;
+        if (!was_asio) {  // the WASAPI streams, to go back to
+            before_asio.have_in = in.slot >= 0;
+            before_asio.have_out = rslot >= 0;
+            if (in.slot >= 0) {
+                before_asio.in_id = in.ws.id;
+                before_asio.in_share = in.share;
+                before_asio.in_processing = in.processing;
+            }
+            if (rslot >= 0) {
+                before_asio.out_id = rs.id;
+                before_asio.out_share = render_share;
+            }
+        }
+        if (!streams_down()) {
+            std::snprintf(e, elen, "%s", kOutputBusy);
+            return false;
+        }
+        bool opened = false;
+        asio_ctl.run([&] { opened = asio_stream_open(&asio_stream, driver, asio_ctl.window(), rate, size, e, elen); });
+        bool ok = opened;
+        if (opened) {
+            g_asio = &asio_stream;
+            ok = asio_streams_up(e, elen);
+            asio_print();
+        } else {  // what ran before, again
+            std::printf("ASIO: %s\n", e);
+            char e2[256];
+            bool back = false;
+            if (was_asio) {
+                asio_ctl.run([&] {
+                    back = asio_stream_open(&asio_stream, old_driver.c_str(), asio_ctl.window(), old_rate, old_size, e2,
+                                            sizeof(e2));
+                });
+                if (back) {
+                    g_asio = &asio_stream;
+                    back = asio_streams_up(e2, sizeof(e2));
+                }
+            } else {
+                back = true;
+                if (before_asio.have_in && !input_open(&in, &host, o, before_asio.in_id.c_str(), before_asio.in_share,
+                                                       before_asio.in_processing, sysfx_held, e2, sizeof(e2)))
+                    back = false;
+                if (before_asio.have_out &&
+                    !render_open(before_asio.out_id.c_str(), before_asio.out_share, e2, sizeof(e2)))
+                    back = false;
+                if (in.slot >= 0) input_start(&in, &host);
+                if (rslot >= 0) render_start();
+            }
+            if (!back) std::printf("the streams could not be opened again as they were: %s\n", e2);
+        }
+        streams_after();
+        return ok;
+    };
+    // Codes 60 and 64 with a WASAPI mode while a driver is in use: the driver is closed and the direction asked opens
+    // on the endpoint named (null or empty: the default), in the mode asked. If it cannot, the driver opens again as it
+    // was. The other direction goes back to what it used before the driver (before_asio), else to the default endpoint
+    // in the engine's own mode for it; if neither opens, the engine runs without it (plan Section 62).
+    auto leave_asio = [&](bool input_asked, const wchar_t* dev, ShareMode sh, ProcessingMode pm, char* e,
+                          size_t elen) -> bool {
+        const std::string old_driver = asio_stream.driver;
+        const double old_rate = asio_stream.rate;
+        const int32_t old_size = asio_stream.size;
+        if (!streams_down()) {
+            std::snprintf(e, elen, "%s", kOutputBusy);
+            return false;
+        }
+        const bool asked = input_asked ? input_open(&in, &host, o, dev, sh, pm, false, e, elen)
+                                       : render_open(dev, sh, e, elen);
+        if (!asked) {
+            log_status("opening the %s: %s; the ASIO driver is opened again", input_asked ? "input" : "output", e);
+            char e2[256] = {};
+            bool back = false;
+            asio_ctl.run([&] {
+                back = asio_stream_open(&asio_stream, old_driver.c_str(), asio_ctl.window(), old_rate, old_size, e2,
+                                        sizeof(e2));
+            });
+            if (back) {
+                g_asio = &asio_stream;
+                back = asio_streams_up(e2, sizeof(e2));
+                asio_print();
+            }
+            if (!back) log_status("ASIO: the driver could not be opened again: %s", e2);
+            streams_after();
+            return false;
+        }
+        char e2[256] = {};
+        if (input_asked) {
+            const bool out_ok =
+                (before_asio.have_out && render_open(before_asio.out_id.c_str(), before_asio.out_share, e2, sizeof(e2))) ||
+                render_open(nullptr, o.render_share, e2, sizeof(e2));
+            if (!out_ok) log_status("the output could not be opened: %s; the engine runs without one", e2);
+        } else {
+            const bool in_ok = (before_asio.have_in && input_open(&in, &host, o, before_asio.in_id.c_str(),
+                                                                   before_asio.in_share, before_asio.in_processing,
+                                                                   false, e2, sizeof(e2))) ||
+                               input_open(&in, &host, o, nullptr, o.capture_share, o.processing, false, e2, sizeof(e2));
+            if (!in_ok) log_status("the input could not be opened: %s; the engine runs without one", e2);
+        }
+        if (in.slot >= 0) input_start(&in, &host);
+        if (rslot >= 0) render_start();
+        if (in.slot >= 0) print_stream("input", in.ws);
+        if (rslot >= 0) print_stream("output", rs);
+        streams_after();
+        return true;
+    };
+    // Codes 60 and 64 with the mode ASIO (iargs[0] = 3): the driver the text names ("asio:" and its name), at the rate
+    // in args[0] (0: the rate it runs at now, if it is the driver in use, else the driver's own) and the buffer in
+    // args[1] (frames per half; 0: the size asked so far, negative: the driver's preferred size). Both directions and
+    // the generator are new: the reply "input and output reopened" tells the gateway so. Leaving a Windows endpoint
+    // puts its enhancements back if the engine had switched them off, as moving the input to another endpoint does.
+    auto asio_command = [&](CommandRecord* r, uint32_t* status, double rq, double bq) {
+        char name[128];
+        if (!asio_name_of_text(r->text, sizeof(r->text), name, sizeof(name))) {
+            fail(r, status, 2, "no ASIO driver named");
+            return;
+        }
+        const bool same = asio_mode() && std::strcmp(name, asio_stream.driver) == 0;
+        const double rate = rq != 0 ? rq : (same ? asio_stream.rate : 0.0);
+        const int32_t old_size_req = asio_size_req;
+        if (bq > 0) asio_size_req = static_cast<int32_t>(bq);
+        else if (bq < 0) asio_size_req = 0;
+        if (sysfx_held && !asio_mode() && in.slot >= 0 && sysfx_restore(in.ws.id, journal, err, sizeof(err)) == 0) {
+            sysfx_held = false;
+            sysfx_owner = -1;
+        }
+        char e[256] = {};
+        if (use_asio(name, rate, asio_size_req, e, sizeof(e))) {
+            r->results[0] = in.slot;
+            r->results[1] = rslot;
+            reply(r, 0, "input and output reopened");
+            return;
+        }
+        asio_size_req = old_size_req;
+        log_status("ASIO: %s", e);
+        fail(r, status, 6, std::strcmp(e, kOutputBusy) == 0 ? kOutputBusy : "ASIO failed; see the console");
+    };
+#endif
     // SCM_TEST_DEVICE_LOSS=input:S or output:S: that stream ends S seconds after the start as a lost device would,
     // to check the path below without unplugging anything (plan Section 61).
     int loss_test = -1;  // 0 the input, 1 the output; -1 none
@@ -3407,10 +3740,6 @@ int main(int argc, char** argv) {
                     fail(r, &status, 6, "cancel the FRA sweep first");
                     break;
                 }
-                if (asio_mode()) {
-                    fail(r, &status, 6, "the engine runs on an ASIO driver (--asio): start it again to change the input");
-                    break;
-                }
                 const int64_t m = r->iargs[0];
                 ShareMode sh = m == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
                 ProcessingMode pm = m == 1 ? PROC_DEFAULT : PROC_RAW;
@@ -3419,11 +3748,54 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "rate out of range");
                     break;
                 }
+                // args[1]: the buffer to ask, in ms (frames per half on ASIO); 0 keeps the one asked so far, a negative
+                // value asks for the default (framework_plan.md, Section 110.19, D6). Refused only where it would
+                // break the arithmetic, as --buffer-ms and --asio-size are.
+                const double bq = r->args[1];
+                if (!std::isfinite(bq) || bq > (m == 3 ? 1048576.0 : 1e9) || (m == 3 && bq != std::floor(bq))) {
+                    fail(r, &status, 3, "buffer out of range");
+                    break;
+                }
+                const double buf = bq > 0 ? bq : (bq < 0 ? o.buffer_ms : g_buffer_req[0]);
+                if (m == 3) {  // ASIO: both directions on the driver named (framework_plan.md, Section 110.19)
+#ifdef SCM_ASIO
+                    asio_command(r, &status, rq, bq);
+#else
+                    fail(r, &status, 2, "this engine has no ASIO");
+#endif
+                    break;
+                }
+#ifdef SCM_ASIO
+                if (asio_mode()) {  // the driver is left for a Windows endpoint: the one named, else the one before
+                    wchar_t dev[256];
+                    const bool named = device_id_of_text(r->text, sizeof(r->text), dev, 256) &&
+                                       std::wcsncmp(dev, L"asio:", 5) != 0;
+                    const wchar_t* target =
+                        named ? dev : (before_asio.have_in ? before_asio.in_id.c_str() : nullptr);
+                    const uint32_t old_rate = g_rate_req[0];
+                    const double old_buf = g_buffer_req[0];
+                    if (rq != 0) g_rate_req[0] = static_cast<uint32_t>(std::llround(rq));
+                    g_buffer_req[0] = buf;
+                    if (leave_asio(true, target, sh, pm, err, sizeof(err))) {
+                        r->results[0] = in.slot;
+                        r->results[1] = rslot;
+                        reply(r, 0, "input and output reopened");
+                    } else {
+                        g_rate_req[0] = old_rate;
+                        g_buffer_req[0] = old_buf;
+                        fail(r, &status, 6,
+                             std::strcmp(err, kOutputBusy) == 0 ? kOutputBusy : "reopen failed; ASIO as before");
+                    }
+                    break;
+                }
+#endif
                 if (in.slot < 0) {  // no input open: open one, on the endpoint named or the default (plan Section 62)
                     wchar_t dev[256];
                     if (!device_id_of_text(r->text, sizeof(r->text), dev, 256)) dev[0] = 0;
                     const uint32_t in_old = g_rate_req[0];
+                    const double in_old_buf = g_buffer_req[0];
                     if (rq != 0) g_rate_req[0] = static_cast<uint32_t>(std::llround(rq));  // the rate asked, for it
+                    g_buffer_req[0] = buf;
                     if (input_open(&in, &host, o, dev, sh, pm, false, err, sizeof(err))) {
                         input_start(&in, &host);
                         live_attach();
@@ -3436,6 +3808,7 @@ int main(int argc, char** argv) {
                         reply(r, 0, m == 2 ? "input exclusive" : (m == 1 ? "input shared, default" : "input shared, raw"));
                     } else {
                         g_rate_req[0] = in_old;
+                        g_buffer_req[0] = in_old_buf;
                         std::printf("opening the input: %s\n", err);
                         fail(r, &status, 6, "open failed; no input");
                     }
@@ -3457,7 +3830,7 @@ int main(int argc, char** argv) {
                                     render_share == SHARE_EXCLUSIVE && same_card(other ? dev : in.ws.id, rs.id);
                 if (linked) {
                     const std::wstring out_id(rs.id);
-                    if (reopen_pair(other ? dev : nullptr, out_id.c_str(), rate)) {
+                    if (reopen_pair(other ? dev : nullptr, out_id.c_str(), rate, buf)) {
                         r->results[0] = in.slot;
                         reply(r, 0, "input and output reopened");
                     } else {
@@ -3465,7 +3838,8 @@ int main(int argc, char** argv) {
                     }
                     break;
                 }
-                const bool in_ok = reopen_input(other ? dev : nullptr, sh, pm, sysfx_held, err, sizeof(err), rate);
+                const bool in_ok =
+                    reopen_input(other ? dev : nullptr, sh, pm, sysfx_held, err, sizeof(err), rate, buf);
                 if (in_ok) {
                     r->results[0] = in.slot;
                     reply(r, 0, m == 2 ? "input exclusive" : (m == 1 ? "input shared, default" : "input shared, raw"));
@@ -3487,7 +3861,7 @@ int main(int argc, char** argv) {
                     break;
                 }
                 if (asio_mode()) {  // the ASIO driver's input passes no Windows enhancement
-                    fail(r, &status, 1, "the engine runs on an ASIO driver (--asio): no Windows enhancement applies");
+                    fail(r, &status, 1, "no enhancements on ASIO");
                     break;
                 }
                 if (r->code == CMD_SYSFX_DISABLE && r->iargs[0] != 1) {
@@ -3603,8 +3977,7 @@ int main(int argc, char** argv) {
                     fail(r, &status, 1, "no device list");
                     break;
                 }
-                const int n = device_list_refresh(dev_map.base, in.slot >= 0 ? in.ws.id : nullptr,
-                                                  rslot >= 0 ? rs.id : nullptr, err, sizeof(err));
+                const int n = devices_refresh(err, sizeof(err));
                 if (n < 0) {
                     std::printf("device list: %s\n", err);
                     fail(r, &status, 6, "could not list the devices");
@@ -3619,23 +3992,60 @@ int main(int argc, char** argv) {
                     fail(r, &status, 6, "cancel the FRA sweep first");
                     break;
                 }
-                if (asio_mode()) {
-                    fail(r, &status, 6, "the engine runs on an ASIO driver (--asio): start it again to change the output");
-                    break;
-                }
-                const ShareMode sh = r->iargs[0] == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
+                const int64_t m = r->iargs[0];
+                const ShareMode sh = m == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
                 const double rq = r->args[0];  // the exclusive-mode rate to ask (Hz); 0 keeps the one asked so far
                 if (rq != 0 && (!(rq >= 8000 && rq <= 768000) || rq != std::floor(rq))) {
                     fail(r, &status, 3, "rate out of range");
                     break;
                 }
+                const double bq = r->args[1];  // the buffer, as for code 60
+                if (!std::isfinite(bq) || bq > (m == 3 ? 1048576.0 : 1e9) || (m == 3 && bq != std::floor(bq))) {
+                    fail(r, &status, 3, "buffer out of range");
+                    break;
+                }
+                const double buf = bq > 0 ? bq : (bq < 0 ? o.buffer_ms : g_buffer_req[1]);
+                if (m == 3) {  // ASIO: both directions on the driver named (framework_plan.md, Section 110.19)
+#ifdef SCM_ASIO
+                    asio_command(r, &status, rq, bq);
+#else
+                    fail(r, &status, 2, "this engine has no ASIO");
+#endif
+                    break;
+                }
+#ifdef SCM_ASIO
+                if (asio_mode()) {  // the driver is left for a Windows endpoint: the one named, else the one before
+                    wchar_t dev[256];
+                    const bool named = device_id_of_text(r->text, sizeof(r->text), dev, 256) &&
+                                       std::wcsncmp(dev, L"asio:", 5) != 0;
+                    const wchar_t* target =
+                        named ? dev : (before_asio.have_out ? before_asio.out_id.c_str() : nullptr);
+                    const uint32_t old_rate = g_rate_req[1];
+                    const double old_buf = g_buffer_req[1];
+                    if (rq != 0) g_rate_req[1] = static_cast<uint32_t>(std::llround(rq));
+                    g_buffer_req[1] = buf;
+                    if (leave_asio(false, target, sh, PROC_RAW, err, sizeof(err))) {
+                        r->results[0] = rslot;
+                        r->results[1] = in.slot;
+                        reply(r, 0, "output and input reopened");
+                    } else {
+                        g_rate_req[1] = old_rate;
+                        g_buffer_req[1] = old_buf;
+                        fail(r, &status, 6,
+                             std::strcmp(err, kOutputBusy) == 0 ? kOutputBusy : "reopen failed; ASIO as before");
+                    }
+                    break;
+                }
+#endif
                 const uint32_t old_rate = g_rate_req[1];
+                const double old_buf = g_buffer_req[1];
                 if (rslot < 0) {  // no output open: open one, on the endpoint named or the default (plan Section 62)
                     wchar_t dev[256];
                     if (!device_id_of_text(r->text, sizeof(r->text), dev, 256)) dev[0] = 0;
                     for (int& k : tone_owner) k = -1;
                     for (int& k : source_owner) k = -1;
                     if (rq != 0) g_rate_req[1] = static_cast<uint32_t>(std::llround(rq));  // the rate asked, for it
+                    g_buffer_req[1] = buf;
                     if (render_open(dev, sh, err, sizeof(err))) {
                         render_start();
                         pass_attach();  // the pass-through's input, now that an output plays it
@@ -3646,6 +4056,7 @@ int main(int argc, char** argv) {
                         reply(r, 0, sh == SHARE_EXCLUSIVE ? "output exclusive" : "output shared");
                     } else {
                         g_rate_req[1] = old_rate;
+                        g_buffer_req[1] = old_buf;
                         std::printf("opening the output: %s\n", err);
                         fail(r, &status, 6, "open failed; no output");
                     }
@@ -3658,7 +4069,7 @@ int main(int argc, char** argv) {
                 const uint32_t rate = static_cast<uint32_t>(rq);
                 if (rate && sh == SHARE_EXCLUSIVE && in.slot >= 0 && in.share == SHARE_EXCLUSIVE &&
                     same_card(dev, in.ws.id)) {
-                    if (reopen_pair(nullptr, dev, rate)) {
+                    if (reopen_pair(nullptr, dev, rate, -1.0, buf)) {
                         r->results[0] = rslot;
                         reply(r, 0, "output and input reopened");
                     } else {
@@ -3673,10 +4084,12 @@ int main(int argc, char** argv) {
                 if (rectrig.k.set && rectrig.k.s.scope.trigger.type == TRIG_GENERATOR) rectrig.k.tone_step = ~0ull;
                 render_close();
                 if (rate != 0 || std::wcscmp(dev, old_id) != 0) g_rate_req[1] = rate;
+                g_buffer_req[1] = buf;
                 bool ok = render_open(dev, sh, err, sizeof(err));
                 if (!ok) {
                     std::printf("reopening the output: %s\n", err);
-                    g_rate_req[1] = old_rate;  // the output as before, at the rate it was asked
+                    g_rate_req[1] = old_rate;  // the output as before, at the rate and the buffer it was asked
+                    g_buffer_req[1] = old_buf;
                     char e2[128];
                     if (!render_open(old_id, old_share, e2, sizeof(e2))) std::printf("the output could not be reopened: %s\n", e2);
                 }
@@ -3748,6 +4161,7 @@ int main(int argc, char** argv) {
                 fra.results = host.results;  // the worker publishes the result so far into the run's slot (Section 13.2)
                 fra.filtered_input = use_filtered;  // before the worker starts: its partial results carry the flag
                 fra.keys = fra_keys();  // a stepped run without a reference input uses the alignment kept for these
+                fra_tie();
                 const char* why;
                 if (external) why = fra_start_external(fra, cfg, fra_in);
                 else {
@@ -3855,6 +4269,7 @@ int main(int argc, char** argv) {
                 fra.results = host.results;
                 fra.filtered_input = use_filtered;
                 fra.keys = fra_keys();
+                fra_tie();
                 auto& output = host.slots[rslot];
                 const char* why = fra_align_start(fra, cfg, r->args[1], staging, *queue, fra_in, output.views,
                                                   output.output.counters, limit, search, &gfbank);
@@ -4149,6 +4564,8 @@ int main(int argc, char** argv) {
             const uint32_t resets = asio_stream.reset_requests.load(std::memory_order_acquire);
             if (resets != asio_resets_served) {
                 asio_resets_served = resets;
+                fra_cancel(fra, queue);  // the rings' shift may change with the driver's restart: no run spans it
+                if (fra.worker.joinable()) fra.worker.join();
                 bool again = false;
                 asio_ctl.run([&] { again = asio_stream_reopen(&asio_stream, asio_ctl.window(), err, sizeof(err)); });
                 if (again) {
@@ -4255,8 +4672,8 @@ int main(int argc, char** argv) {
     if (live_ready) live_free(&live);
     live_ready = false;
 #ifdef SCM_ASIO
-    // --asio: the driver's callback renders with the pass-through and writes the input: it stops before either is
-    // taken back (pass_detach does not wait for it, as it waits for a render thread)
+    // On a driver: its callback renders with the pass-through and writes the input: it stops before either is taken
+    // back (pass_detach does not wait for it, as it waits for a render thread)
     if (asio_mode()) asio_halt();
 #endif
     // a render thread that still holds the pass-through's input ends first: render_close waits for it (RACE-9)
@@ -4268,9 +4685,9 @@ int main(int argc, char** argv) {
     if (asio_mode()) {  // the slots are closed: the driver's buffers are disposed of and the driver unloaded
         asio_ctl.run([&] { asio_stream_close(&asio_stream); });
         g_asio = nullptr;
-        g_asio_ctl = nullptr;
-        asio_ctl.stop();
     }
+    g_asio_ctl = nullptr;
+    asio_ctl.stop();  // the control thread ends (it does nothing if it never started)
 #endif
     for (PlaybackView* v : play_views) {  // no render thread reads them any more
         shm_close(&v->map);

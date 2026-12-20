@@ -224,7 +224,11 @@ def main():
                 "web/index.html",
                 "README.txt", "VERSION", "licenses/README.txt", "licenses/HDF5-COPYING.txt",
                 "licenses/CivetWeb-LICENSE.md", "licenses/SciPy-LICENSE.txt", "licenses/FFTW-COPYING.txt",
-                "licenses/FFTW-COPYRIGHT.txt", "licenses/zlib-ng-LICENSE.md", "licenses/turbo-colormap-LICENSE.txt"):
+                "licenses/FFTW-COPYRIGHT.txt", "licenses/zlib-ng-LICENSE.md", "licenses/turbo-colormap-LICENSE.txt",
+                # ASIO in the package (framework_plan.md, Sections 110.6 and 110.9, D1): its licences, the GPLv3's
+                # text and the logo the Settings dialog shows
+                "licenses/ASIO-SDK-LICENSE.txt", "licenses/ASIO-SDK-host-LICENSE.txt", "licenses/GPL-3.0.txt",
+                "web/asio-compatible-logo.png"):
         check(f"{rel} is there", (root / rel).is_file())
     check("the program's own licence is there (licenses/soundcardlab-LICENSE.txt)",
           (root / "licenses" / "soundcardlab-LICENSE.txt").is_file())

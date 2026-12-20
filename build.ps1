@@ -31,6 +31,11 @@ from -MklDir (default mkl\ in -DepsDir, where conda's mkl-devel is installed) an
 programs, so that they and the checks start from the build folders; FFTW is then left out. off (the default) leaves
 oneMKL out. A build folder keeps the choice until another build changes it.
 
+ASIO (BUILDING.md, "ASIO"; framework_plan.md, Sections 110.6 and 110.19): -Asio on builds the engine with the ASIO
+drivers among its devices (ENGINE_WITH_ASIO), from the Steinberg ASIO SDK's files in engine\third_party\asiosdk under
+the SDK's GPLv3 option, so that a build with ASIO is distributed under the GNU General Public License, version 3. off
+(the default) leaves ASIO out.
+
 .PARAMETER Preset
 The configure and build preset of both projects (default msvc-release; msvc-debug builds the same with debugging).
 
@@ -48,6 +53,9 @@ off (default) or on, as above.
 
 .PARAMETER MklDir
 oneMKL's folder for -Mkl on (default: mkl\ in -DepsDir): a conda prefix holding mkl-devel, or an install of oneMKL.
+
+.PARAMETER Asio
+off (default) or on, as above.
 
 .PARAMETER DepsDir
 The install folder of the static libraries (default: the environment variable SOUNDCARD_DEPS, else
@@ -68,6 +76,7 @@ Configures both projects from scratch.
 .\build.ps1 -RunChecks
 .\build.ps1 -Preset msvc-debug -Hdf5 off
 .\build.ps1 -Mkl on -RunChecks
+.\build.ps1 -Asio on
 #>
 param(
     [string]$Preset = "msvc-release",
@@ -76,6 +85,7 @@ param(
     [ValidateSet("auto", "on", "off")][string]$ZlibNg = "auto",
     [ValidateSet("off", "on")][string]$Mkl = "off",
     [string]$MklDir = "",
+    [ValidateSet("off", "on")][string]$Asio = "off",
     [string]$DepsDir = $(if ($env:SOUNDCARD_DEPS) { $env:SOUNDCARD_DEPS } else { Join-Path $env:USERPROFILE "soundcard-deps\install" }),
     [switch]$Checks,
     [switch]$RunChecks,
@@ -148,6 +158,8 @@ $engineOptions = @(if ($Fftw -eq "on") { @("-DENGINE_FFTW=ON", "-DFFTW3_ROOT=$de
 $gatewayOptions += if ($Fftw -eq "on") { @("-DGATEWAY_FFTW=ON", "-DFFTW3_ROOT=$depsFftw") } else { @("-DGATEWAY_FFTW=OFF") }
 $gatewayOptions += if ($ZlibNg -eq "on") { @("-DGATEWAY_ZLIBNG=ON", "-Dzlib-ng_ROOT=$depsZlibNg") } else { @("-DGATEWAY_ZLIBNG=OFF") }
 $engineOptions += if ($Mkl -eq "on") { @("-DENGINE_MKL=ON", "-DMKL_ROOT=$mklRoot") } else { @("-DENGINE_MKL=OFF") }
+# ASIO: the SDK's files are in the repository (engine\third_party\asiosdk); nothing to find
+$engineOptions += if ($Asio -eq "on") { @("-DENGINE_WITH_ASIO=ON") } else { @("-DENGINE_WITH_ASIO=OFF") }
 $gatewayOptions += if ($Mkl -eq "on") { @("-DGATEWAY_MKL=ON", "-DMKL_ROOT=$mklRoot") } else { @("-DGATEWAY_MKL=OFF") }
 if (($Fftw -eq "on" -or $ZlibNg -eq "on") -and $gatewayOptions -notcontains $staticRuntime) { $gatewayOptions += $staticRuntime }
 
@@ -255,6 +267,9 @@ foreach ($project in "engine", "gateway") {
         "compiler warnings in this run: $script:warnings$(if (-not $Fresh) { ' (in what this run compiled; -Fresh compiles and counts everything)' })",
         "fft: $fftText"
     )
+    if ($project -eq "engine") {
+        $lines += "asio: $(if ($Asio -eq 'on') { 'on (the Steinberg ASIO SDK in engine\third_party\asiosdk, its GPLv3 option)' } else { 'off' })"
+    }
     if ($project -eq "gateway") {
         $lines += "hdf5: $mode$(if ($hdf5Version) { ", version $hdf5Version" })"
         if ($mode -eq "static") { $lines += "zlib: static$(if ($zlibVersion) { ", version $zlibVersion" })" }

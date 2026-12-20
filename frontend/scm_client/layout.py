@@ -45,7 +45,7 @@ STREAM_STATUS = _struct([
     ("in_use", "<u4", 0), ("direction", "<u4", 4), ("stream_state", "<u4", 8), ("generation", "<u4", 12),
     ("session", "<u4", 16), ("share_mode", "<u4", 20), ("wait_mode", "<u4", 24), ("sample_rate", "<u4", 28),
     ("channels", "<u4", 32), ("device_format", "<u4", 36), ("buffer_frames", "<u4", 40),
-    ("period_100ns", "<u8", 48), ("packets", "<u8", 56), ("gap_events", "<u8", 64), ("gap_frames", "<u8", 72),
+    ("buffer_asked_us", "<u4", 44), ("period_100ns", "<u8", 48), ("packets", "<u8", 56), ("gap_events", "<u8", 64), ("gap_frames", "<u8", 72),
     ("refused_packets", "<u8", 80), ("discontinuities", "<u8", 88), ("timestamp_errors", "<u8", 96),
     ("silent_packets", "<u8", 104), ("repeated_packets", "<u8", 112), ("position_corrections", "<u8", 120),
     ("largest_correction", "<u8", 128), ("clipped_samples", "<u8", 136), ("time_mismatches", "<u8", 144),
@@ -67,7 +67,7 @@ STATE_RECORD_FIELDS = 8
 
 # The device list mapping (engine/src/device_list.h; interfaces.md, Section 17.6).
 MAGIC_DEVICES = b"SCMDEV01"
-DEVICES_VERSION = 1
+DEVICES_VERSION = 2  # version 2 adds the backend and an ASIO driver's buffer sizes (framework_plan.md, Section 110.19)
 DEVICE_LIST_HEADER = _struct([
     ("magic", "S8", 0), ("layout_version", "<u4", 8), ("capacity", "<u4", 12), ("count", "<u4", 24),
     ("refreshes", "<u8", 32)], 64)
@@ -76,7 +76,10 @@ DEVICE_LIST_COUNT = 24  # the sequence count covers everything from here to the 
 DEVICE_RECORD = _struct([
     ("direction", "<u4", 0), ("is_default", "<u4", 4), ("mix_rate", "<u4", 8), ("mix_channels", "<u4", 12),
     ("mix_format", "<u4", 16), ("exclusive_formats", "<u4", 20), ("in_use", "<u4", 24), ("exclusive_rates", "<u4", 28),
-    ("id", "S256", 32), ("name", "S128", 288)], 416)
+    ("id", "S256", 32), ("name", "S128", 288), ("backend", "<u4", 416), ("asio_min_size", "<i4", 420),
+    ("asio_max_size", "<i4", 424), ("asio_preferred_size", "<i4", 428), ("asio_granularity", "<i4", 432)], 448)
+# DEVICE_RECORD["backend"]: the system's audio interface (WASAPI, ALSA) or an ASIO driver (device_list.h, DeviceBackend).
+DEVICE_BACKENDS = {0: "system", 1: "asio"}
 # The rates of DEVICE_RECORD["exclusive_rates"], bit k for DEVICE_RATES[k] (engine/src/device_list.h, kDeviceRates).
 DEVICE_RATES = (44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000)
 
@@ -308,4 +311,4 @@ CONSTANTS = {"layout_version": LAYOUT_VERSION, "directory_version": DIRECTORY_VE
              "results_version": RESULTS_VERSION, "max_result_slots": MAX_RESULT_SLOTS,
              "results_header_bytes": RESULTS_HEADER_BYTES, "result_buffer_header_bytes": RESULT_BUFFER_HEADER_BYTES,
              "meter_columns": METER_COLUMNS, "harmonics_slot": HARMONICS_SLOT, "harmonics_columns": HARMONICS_COLUMNS,
-             "zoom_slot": ZOOM_SLOT, "zoom_values": ZOOM_VALUES}
+             "zoom_slot": ZOOM_SLOT, "zoom_values": ZOOM_VALUES, "devices_version": DEVICES_VERSION}

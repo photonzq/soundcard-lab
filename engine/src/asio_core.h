@@ -64,6 +64,22 @@ struct AsioCore {
     // the sample positions
     bool have_pos = false;
     uint64_t next_pos = 0;  // the position expected at the next switch
+    // The switches' times smoothed (framework_plan.md, Section 110.19, design C): a delay-locked loop of this bandwidth
+    // through the callbacks' times, which scatter by the driver's USB service (Section 110.17), gives the time of each
+    // switch on a line [F. Adriaensen, "Using a DLL to filter time", Linux Audio Conference 2005, Section 3]. 0: the
+    // callbacks' own times. Set before the first switch; asio_core_init keeps it.
+    double dll_bandwidth_hz = 0.5;
+    bool dll_on = false;
+    uint64_t dll_base = 0;              // 100 ns: the times below are counted from it, for the precision of double
+    double dll_t0 = 0.0, dll_t1 = 0.0;  // this switch's smoothed time and the next one's predicted time
+    double dll_e2 = 0.0;                // the period of a half, as the loop estimates it (100 ns)
+    double dll_b = 0.0, dll_c = 0.0;    // the loop's gains, sqrt(2) w and w^2 with w = 2 pi B N / fs
+    uint64_t dll_pos = 0;               // the position dll_t1 is for
+    // The shift between the rings (Section 110.19): the ingest's index of a half's first frame less the output's index
+    // of it, from the latest switch that fed both; the input frame taken while output frame n sounds has the index
+    // n + ring_shift + L_in + L_out, with the driver's latencies taken for the true delays.
+    std::atomic<int64_t> ring_shift{0};
+    std::atomic<uint32_t> ring_shift_valid{0};
     // counts, written at the switches and read by any thread
     std::atomic<uint64_t> switches{0};
     std::atomic<uint64_t> jumps{0}, jumped_frames{0};  // positions beyond the one expected, and the frames skipped
@@ -84,9 +100,10 @@ void asio_core_set_halves(AsioCore* c, bool input, uint32_t k, void* half0, void
 void asio_core_set_latencies(AsioCore* c, uint32_t in_latency, uint32_t out_latency);
 
 // One buffer switch. index: the half to read and to fill (0 or 1); pos: the sample position of the half's first frame;
-// qpc_100ns: the performance counter at the switch, in units of 100 ns (0: unknown).
-//  - The input's packet carries the time t0 = qpc_100ns - L_in / fs of its first frame (Eq. 446).
-//  - The output's block record carries the play position n0 - L_out with the time qpc_100ns, n0 being the output
+// qpc_100ns: the performance counter at the switch, in units of 100 ns (0: unknown). With dll_bandwidth_hz above 0
+// the switch's time t is the loop's smoothed time for it (asio_core_smoothed_time), otherwise qpc_100ns itself.
+//  - The input's packet carries the time t0 = t - L_in / fs of its first frame (Eq. 446).
+//  - The output's block record carries the play position n0 - L_out with the time t, n0 being the output
 //    index of the half's first frame: the frame that sounds at the switch, which the half's first frame follows
 //    L_out frames later. While n0 < L_out no frame of the stream sounds yet, and the record carries no time (0 and 0),
 //    as the first fill of the other backends does.
@@ -96,5 +113,11 @@ void asio_core_set_latencies(AsioCore* c, uint32_t in_latency, uint32_t out_late
 void asio_core_switch(AsioCore* c, int index, uint64_t pos, uint64_t qpc_100ns);
 
 // The driver was started again (after a reset request): the next switch's position is taken as it comes, the ingest
-// starts a new session with it and the output a new one. Only while the driver is stopped.
+// starts a new session with it and the output a new one, and the time loop starts again. Only while the driver is
+// stopped.
 void asio_core_restart(AsioCore* c);
+
+// The smoothed time of the switch at position pos whose callback came at qpc_100ns, and the loop's update with it:
+// the first switch, and the first after a position back, take the callback's own time and start the loop again; a
+// position beyond the one expected moves the loop's prediction on by the frames skipped. Called by asio_core_switch.
+uint64_t asio_core_smoothed_time(AsioCore* c, uint64_t pos, uint64_t qpc_100ns);

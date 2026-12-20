@@ -25,6 +25,12 @@ Starting
   soundcardlab.exe --engine-arg --help    passes an option to the engine (bin\engine.exe --help lists them)
   soundcardlab.exe --help                 all options
 
+ASIO® drivers
+  Settings (the gear at the top right of every page) lists the ASIO drivers installed on this computer among the input
+  and output devices, as "ASIO: " followed by the driver's name. Choosing one opens that driver for both the input and
+  the output, with every channel it has, and offers its buffer sizes in frames; choosing a Windows device again closes
+  the driver. ASIO is a registered trademark of Steinberg Media Technologies GmbH.
+
 Opening the page from another device
   Other computers and phones on the network open the page at http://<this computer's address>:8765/; the gateway
   prints these addresses when it starts, and Windows asks once whether to let the gateway through its firewall.
