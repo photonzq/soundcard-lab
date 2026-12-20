@@ -54,7 +54,7 @@ its documentation (codes at the end). Plan sections are those of `framework_plan
 | Response | Stepped sine with settle and integrate time | 35670A option 1D2 (OG p. 4-13) | Built | FRA page |
 | Response | Stepped sine with automatic resolution, level and range | 35670A option 1D2 (C93 PDF 219); 3563A (D10 pp. 5-10 to 5-11) | Partly | The resolution refines itself where the response changes (framework_plan.md, Section 108.10); the level and the range stay as set |
 | Response | Normalized variance of each point | 35670A (OG PDF 25) | Built | The SNR panel of every FRA method (Section 45) |
-| Response | Curve fit with up to 40 poles and 40 zeros, coherence weighting; synthesis in s and z | 3562A (D11 pp. 16-2 to 16-3, chapter 17); 35670A option 1D3 (TO p. 14) | Missing | The filter editor designs from poles and zeros; a fit of a measured response is planned (Section 34) |
+| Response | Curve fit with up to 40 poles and 40 zeros, coherence weighting; synthesis in s and z | 3562A (D9 p. 6); 3563A (D11 pp. 16-2 to 16-3, chapter 17); 35670A option 1D3, with 20 poles and 20 zeros (TO p. 14) | Missing | The filter editor designs from poles and zeros; a fit of a measured response in the 35670A's and the SR785's style is planned (framework_plan.md, Section 111) |
 | Response | Nyquist, Nichols and polar displays | 35670A (DS15 p. 2); 3563A (D10 p. 2-13) | Built | Nyquist and Nichols loop plots with critical point, nearest approach and sensitivity peak on the FRA page (Section 51.6), plus Nyquist on the Impedance page |
 | Response | Gain and phase margin | 3563A (D10 pp. 8-25 to 8-30) | Built | FRA page, loop margins |
 | Response | Group delay with an aperture | 35670A (OG PDF 112) | Built | FRA page |
@@ -99,9 +99,10 @@ already holds. It is a suggestion for the user to change.
    two points, past a noise margin from each point's SNR; the level and the range at each step are not.
 2. **Nyquist and Nichols displays of a response.** Control-loop work reads stability from them as much as from the
    margins the FRA page already gives. The data is there; only the plots are missing.
-3. **A curve fit of a measured response.** The 3562A's best-known feature: poles and zeros fitted to a measured
-   response, weighted by its coherence (D11 pp. 16-2 to 16-3). The filter editor already has the pole-zero
-   machinery for synthesis; Section 34 plans the fit.
+3. **A curve fit of a measured response.** The 3562A's best-known feature (D9 pp. 33–36), kept in the 3563A (D11
+   pp. 16-2 to 16-3): poles and zeros fitted to a measured response, weighted by its coherence. The filter editor
+   already has the pole-zero machinery for synthesis; framework_plan.md Section 111 plans the fit in the 35670A's
+   and the SR785's style.
 4. **Correlation display.** The gateway already cross-correlates a noise burst's output frames with the input frames
    to measure the output-to-input offset (`gateway/src/delta_est.h`), and the engine aligns its runs the same way
    (`engine/src/xcorr.cpp`); a page that shows auto- and cross-correlation against lag would cover the analysers'
@@ -211,7 +212,7 @@ product page (SR2). Plan sections are those of `framework_plan.md`.*
 | Generator | Output from 0.1 mVp to 5 Vp in 0.1 mVp steps, dc offset to ±5 V, below 5 Ω, ±100 mA | SR1 p. 7 | Hardware | The interface's output; sound cards block dc |
 | Response | Swept sine with 145 dB of dynamic range, the input range, the source level and the frequency resolution chosen automatically | SR1 pp. 3, 7 | Partly | As Table 1: the frequency resolution refines itself (framework_plan.md, Section 108.10); the level and the range stay as set |
 | Response | Up to 2000 points, linear or logarithmic over up to eight decades | SR1 p. 3 | Partly | Any number of logarithmically spaced points (Section 57); no linear spacing; the decades are bounded by the interface's band |
-| Response | Curve fit with 20 poles and 20 zeros (non-iterative rational fraction) of FFT and swept-sine data, the order chosen automatically or by hand; pole-zero, pole-residue and polynomial forms; synthesis with gain, delay and frequency scale | SR1 pp. 4, 7 | Missing | As Table 1: the filter editor synthesises from poles and zeros; the fit is planned (Section 34) |
+| Response | Curve fit with 20 poles and 20 zeros (non-iterative rational fraction) of FFT and swept-sine data, the order chosen automatically or by hand; pole-zero, pole-residue and polynomial forms; synthesis with gain, delay and frequency scale | SR1 pp. 4, 7 | Missing | As Table 1: the filter editor synthesises from poles and zeros; the fit is planned (framework_plan.md, Section 111) |
 | Response | Impact testing: preview and accept or reject each record, force and exponential windows | SR1 pp. 2, 5 | Missing | As Table 1: no hammer workflow |
 | Data | Time capture of both inputs at 262 144 Sa/s, 2 Msamples (8 Msamples optional), played back into every measurement group but swept sine, with the results panned along the capture | SR1 pp. 3, 5, 7 | Partly | As Table 1: recordings stream to disk for hours; reading them back into the analyses is not built |
 | Data | Triggering: continuous, internal, external analogue or TTL, source, automatic or manual arming, GPIB, rpm step, time step; up to 8000 samples before and 100 000 after the trigger | SR1 pp. 5, 6 | Partly | Scope: an edge on any input (which can carry an external trigger) or the generator's tone, auto, normal, free running and single, holdoff and the share before the trigger; no TTL input, rpm or time steps, or delay after the trigger |

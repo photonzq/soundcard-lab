@@ -1,0 +1,144 @@
+Cases: A 128 points, B 400, C 200, E 800
+
+Table 275. Each fitter at each case's own orders: weighted residual per degree of freedom (1 at the noise),
+worst relative error of a mode's natural frequency and of its Q, right-half-plane poles and zeros, the
+monomial design matrix's condition number, the iterations, and the time. '+nl' is the nonlinear refinement
+started from that fitter's result.
+
+case  fitter     P/Z       chi2/nu      df/f      dQ/Q  RHP p/z      cond   it      ms
+(RHP: in-band roots on the right; roots more than a decade outside the band are not counted)
+A     levy       3/1      3.43e+03  6.54e+01  2.09e-01   0/0      4.9e+03    1    21.5
+A     sk         3/1         0.834  4.78e-03  6.54e-04   0/0      1.1e+02    9     3.4
+A     rfp        3/1       1.8e+03  3.47e+01  6.65e-01   0/0            1    1    12.1
+A     rfp+nl     3/1         0.829  1.08e-03  3.45e-04   0/0                13    17.1
+A     rfp-sk     3/1         0.829  1.01e-03  3.65e-04   0/0            1    6     2.7
+A     rfp-sk+nl  3/1         0.829  1.08e-03  3.45e-04   0/0                 3     1.7
+A     vf         3/2         0.832  9.83e-04  4.88e-04   0/0          nan    6     3.3
+A     vf+nl      3/2         0.832  1.05e-03  4.68e-04   0/0                 5     2.1
+B     levy       10/9     2.25e+04  7.64e+00  6.55e-01   2/4      3.8e+10    1     3.3
+B     sk         10/9        0.997  1.90e-05  3.03e-03   0/0      1.3e+03   13    15.4
+B     rfp        10/9     2.35e+04  1.98e+00  6.67e-01   0/0            1    1     6.1
+B     rfp+nl     10/9        0.997  1.89e-05  3.02e-03   0/0               343   838.4
+B     rfp-sk     10/9        0.997  1.88e-05  2.94e-03   0/0            1    7    16.3
+B     rfp-sk+nl  10/9        0.997  1.89e-05  3.02e-03   0/0                 3    10.8
+B     vf         10/9        0.997  1.89e-05  3.01e-03   0/0          nan    5    12.9
+B     vf+nl      10/9        0.997  1.89e-05  3.02e-03   0/0                 3     7.0
+C     levy       8/0      4.98e+09  4.86e-01  1.72e+01   2/0      4.1e+06    1     0.7
+C     sk         8/0         0.967  1.03e-03  4.66e-04   0/0      1.8e+02    6     3.1
+C     rfp        8/0      2.67e+09  5.44e-01  7.72e+00   0/0            1    1     1.1
+C     rfp+nl     8/0          1.05  6.32e-03  3.36e-03   0/0               400   323.3
+C     rfp-sk     8/0         0.967  1.03e-03  4.66e-04   0/0            1    6     5.4
+C     rfp-sk+nl  8/0         0.967  1.03e-03  4.67e-04   0/0                 3     2.4
+C     vf         8/7         0.959  4.83e-02  1.39e-02   0/4          nan   12     6.5
+C     vf+nl      8/7         0.959  4.81e-02  1.38e-02   0/4                19    25.1
+E     levy       20/19    3.47e+04  2.59e+02  1.02e+00   9/9      1.8e+29    1     7.9
+E     sk         20/19    2.85e+04  7.71e+01  1.26e+00   6/6      6.5e+20   30   148.1
+E     rfp        20/19    3.63e+04  9.73e-01  1.94e+00  11/6            1    1    15.7
+E     rfp+nl     20/19  not run: from the single pass the refinement takes hundreds of evaluations at order 10 (case B) and stops unconverged at order 8 (case C)
+E     rfp-sk     20/19       0.972  2.17e-05  2.49e-03   0/0            1   11   119.5
+E     rfp-sk+nl  20/19       0.972  2.19e-05  2.54e-03   0/0                 3    75.1
+E     vf         20/19       0.972  2.18e-05  2.53e-03   0/0          nan    5    20.5
+E     vf+nl      20/19       0.972  2.19e-05  2.54e-03   0/0                 3    43.2
+
+Figure 350. The condition number of Levy's monomial design matrix (frequency normalised to the band's
+geometric mean) against the order, on case B's grid; the orthonormal bases' is 1 by construction.
+
+  order  2/2   cond = 1.58e+02
+  order  4/4   cond = 6.11e+04
+  order  6/6   cond = 1.06e+07
+  order  8/8   cond = 2.08e+09
+  order 10/10  cond = 5.06e+11
+  order 12/12  cond = 1.02e+14
+  order 16/16  cond = 4.28e+18
+  order 20/20  cond = 1.45e+24
+
+Table 281. Case A (plan Section 34's response, 0.25 ms of delay) fitted at its own orders (3 poles,
+1 zero) and at 3/3: the delay ignored, the known delay entered (as the 35670A and the SR785 ask), and the
+delay fitted by the nonlinear refinement from the phase slope over the band's top octave.
+
+  ignored, 1/3   chi2/nu  6.36e+03  RHP zeros 1  resonance  2080.35 Hz Q  1.940
+  ignored, 3/3   chi2/nu  5.03e+03  RHP zeros 3  resonance   971.15 Hz Q  9.800
+  entered, 1/3   chi2/nu     0.829  RHP zeros 0  resonance   999.83 Hz Q  4.998
+  entered, 3/3   chi2/nu     0.827  RHP zeros 0  resonance   999.90 Hz Q  4.995
+  fitted, 1/3    chi2/nu     0.832  RHP zeros 0  resonance   999.83 Hz Q  4.998  delay start 0.2501 ms, fitted 0.2500 ms
+
+The test of Eq. 456 on a right model: one failure in N fits, at each response's own nu.
+
+  A (nu = 251): k = 2: 1 in 37; k = 3: 1 in 387; k = 5: 1 in 215,749
+  B (nu = 780): k = 2: 1 in 39; k = 3: 1 in 498; k = 5: 1 in 595,796
+  C (nu = 391): k = 2: 1 in 38; k = 3: 1 in 433; k = 5: 1 in 334,545
+  E (nu = 1560): k = 2: 1 in 41; k = 3: 1 in 555; k = 5: 1 in 941,044
+
+Table 277. The 35670A's max order (OG pp. 16-7 to 16-9) with the noise from each point: the climb
+from (1,1) with bounds 20/20, a fit good when chi2/nu at most 1 + 3 sqrt(2/nu), then one zero fewer at a time while
+good and the cancellation of pairs whose removal keeps the fit good; the fitter is rfp-sk. Each step:
+poles, zeros and the test's score in dB (at most 0 dB is good).
+
+  A: N/S -40.0 dB; (1,1 38.4) (2,2 27.5) (3,3 -1.9) (3,2 -1.8) (3,1 -1.8) (3,0 27.5)
+      final 3 poles / 1 zeros after 0 pole(s) cancelled; 6 fits, 19 ms; chi2/nu 0.829, worst df/f 1.01e-03, dQ/Q 3.65e-04
+  B: N/S -43.7 dB; (1,1 42.9) (2,2 42.8) (3,3 42.7) (4,4 41.4) (5,5 40.9) (6,6 34.4) (7,7 35.2) (8,8 32.5) (9,9 34.2) (10,10 -0.6) (10,9 -0.6) (10,8 38.0)
+      final 10 poles / 9 zeros after 0 pole(s) cancelled; 12 fits, 358 ms; chi2/nu 0.997, worst df/f 1.88e-05, dQ/Q 2.94e-03
+  C: N/S -97.5 dB; (1,1 94.6) (2,2 89.1) (3,3 82.0) (4,4 70.9) (5,5 55.3) (6,6 34.9) (7,7 8.1) (8,8 -0.8) (8,7 -0.8) (8,6 -0.9) (8,5 -0.9) (8,4 -1.0) (8,3 -1.0) (8,2 -1.0) (8,1 -1.0) (8,0 -1.0)
+      final 8 poles / 0 zeros after 0 pole(s) cancelled; 16 fits, 171 ms; chi2/nu 0.967, worst df/f 1.03e-03, dQ/Q 4.66e-04
+  E: N/S -45.5 dB; (1,1 44.7) (2,2 44.7) (3,3 44.7) (4,4 44.7) (5,5 44.6) (6,6 43.1) (7,7 43.0) (8,8 42.2) (9,9 43.5) (10,10 41.3) (11,11 42.9) (12,12 39.7) (13,13 41.8) (14,14 37.3) (15,15 40.3) (16,16 36.4) (17,17 42.8) (18,18 34.7) (19,19 33.7) (20,20 -0.6) (20,19 -0.6) (20,18 34.7)
+      final 20 poles / 19 zeros after 0 pole(s) cancelled; 22 fits, 2710 ms; chi2/nu 0.972, worst df/f 2.17e-05, dQ/Q 2.49e-03
+
+Table 277. The 35670A's max order (OG pp. 16-7 to 16-9) with the noise from each point: the climb
+from (1,1) with bounds 20/20, a fit good when V0 at most S0 R, S0 = 2 (US 4,654,809, Eqs. 57 and 58), then one zero fewer at a time while
+good and the cancellation of pairs whose removal keeps the fit good; the fitter is rfp-sk. Each step:
+poles, zeros and the test's score in dB (at most 0 dB is good).
+
+  A: N/S -40.0 dB; (1,1 33.4) (2,2 22.4) (3,3 -7.0) (3,2 -6.9) (3,1 -6.9) (3,0 22.5)
+      final 3 poles / 1 zeros after 0 pole(s) cancelled; 6 fits, 20 ms; chi2/nu 0.829, worst df/f 1.01e-03, dQ/Q 3.65e-04
+  B: N/S -43.7 dB; (1,1 37.4) (2,2 37.4) (3,3 37.3) (4,4 36.0) (5,5 35.4) (6,6 28.9) (7,7 29.7) (8,8 27.0) (9,9 28.6) (10,10 -6.2) (10,9 -6.1) (10,8 32.5)
+      final 10 poles / 9 zeros after 0 pole(s) cancelled; 12 fits, 375 ms; chi2/nu 0.997, worst df/f 1.88e-05, dQ/Q 2.94e-03
+  C: N/S -97.5 dB; (1,1 89.4) (2,2 83.8) (3,3 76.7) (4,4 65.6) (5,5 50.0) (6,6 29.5) (7,7 2.7) (8,8 -6.1) (8,7 -6.2) (8,6 -6.2) (8,5 -6.3) (8,4 -6.3) (8,3 -6.3) (8,2 -6.3) (8,1 -6.3) (8,0 -6.3)
+      final 8 poles / 0 zeros after 0 pole(s) cancelled; 16 fits, 179 ms; chi2/nu 0.967, worst df/f 1.03e-03, dQ/Q 4.66e-04
+
+Table 278. Fixed order (OG p. 16-5): case A with its delay entered, fitted by rfp-sk at 6/6, then the pole-zero pairs whose effect stays below each point's noise cancelled (OG p. 16-9).
+
+  pole      -19.962          0.000   (     19.96 Hz, Q 0.500)
+  pole     -100.123 +-j    994.879   (    999.90 Hz, Q 4.993)
+  pole      453.286 +-j   4899.508   (   4920.43 Hz, Q -5.428)
+  pole    28921.058          0.000   (  28921.06 Hz, Q -0.500)
+  zero        0.103          0.000   (      0.10 Hz, Q -0.500)
+  zero      463.279 +-j   4904.216   (   4926.05 Hz, Q -5.317)
+  zero    26300.305          0.000   (  26300.31 Hz, Q -0.500)
+  zero   -12954.269 +-j 104684.918   ( 105483.39 Hz, Q 4.071)
+  before: 6/6, chi2/nu 1.14, E/S -41.2 dB, N/S -40.0 dB
+  point, k_c = 1 : 0 pole(s) cancelled with as many zeros -> 6/6, chi2/nu 1.14, E/S -41.2 dB, worst df/f 1.90e-03, dQ/Q 1.32e-03
+  point, k_c = 3 : 2 pole(s) cancelled with as many zeros -> 4/4, chi2/nu 0.94, E/S -41.4 dB, worst df/f 1.90e-03, dQ/Q 1.32e-03
+  good by V0 <= S0 R: 3 pole(s) cancelled with as many zeros -> 3/3, chi2/nu 2.97, E/S -42.0 dB, worst df/f 1.90e-03, dQ/Q 1.32e-03
+  good by chi2   : 2 pole(s) cancelled with as many zeros -> 4/4, chi2/nu 0.94, E/S -41.4 dB, worst df/f 1.90e-03, dQ/Q 1.32e-03
+
+Table 280. A resonance with Q 50 at 1 kHz on the FRA page's default grid, with and without the
+automatic refinement (plan Section 108.10), fitted by rfp-sk then refined (2 poles, 0 zeros).
+
+  grid only  points   20, within the half-power band   0; f0   999.422 Hz, Q  52.991; chi2/nu 1.12
+  refined    points   74, within the half-power band   7; f0   999.998 Hz, Q  49.952; chi2/nu 0.781
+
+Table 279. The weights: each case fitted by rfp-sk at its own orders with weights from each point's
+noise (1 / sigma^2), uniform (every point alike), and relative (1 / |H|^2); the residual is judged
+with the true noise.
+
+  A noise     chi2/nu      0.829  worst df/f 1.01e-03  dQ/Q 3.65e-04
+  A uniform   chi2/nu      0.846  worst df/f 9.38e-03  dQ/Q 1.75e-03
+  A relative  chi2/nu      0.829  worst df/f 1.13e-03  dQ/Q 3.11e-04
+  C noise     chi2/nu      0.967  worst df/f 1.03e-03  dQ/Q 4.66e-04
+  C uniform   chi2/nu      0.967  worst df/f 1.03e-03  dQ/Q 4.66e-04
+  C relative  chi2/nu   1.91e+09  worst df/f 9.24e-01  dQ/Q 1.14e+01
+
+Table 276. The mean error of the resonance's frequency and Q over 50 noise draws (with its
+standard error), the reweighted orthonormal fit, its nonlinear refinement, and the refinement with a start
+from the largest peak where the reweighting ends with no good fit (chi2/nu over 1 + 3 sqrt(2/nu)).
+
+  A, 10 % noise: the reweighting ends with no good fit in 0 of 50 draws
+    reweighted    df/f -1.90e-05 +- 4.2e-04   dQ/Q +3.52e-03 +- 4.0e-03   (spread of dQ/Q 2.8e-02; 50 of 50 with a resonance)
+    + refinement  df/f +5.26e-05 +- 4.3e-04   dQ/Q +4.44e-03 +- 4.1e-03   (spread of dQ/Q 2.9e-02; 50 of 50 with a resonance)
+    + peak start  df/f +5.26e-05 +- 4.3e-04   dQ/Q +4.44e-03 +- 4.1e-03   (spread of dQ/Q 2.9e-02; 50 of 50 with a resonance)
+  D refined, 20 dB at the peak: the reweighting ends with no good fit in 4 of 50 draws
+    reweighted    df/f -2.28e-05 +- 4.7e-05   dQ/Q -1.63e-01 +- 7.2e-03   (spread of dQ/Q 5.0e-02; 48 of 50 with a resonance)
+    + refinement  df/f -8.35e-06 +- 4.4e-05   dQ/Q -1.47e-03 +- 7.0e-03   (spread of dQ/Q 4.9e-02; 48 of 50 with a resonance)
+    + peak start  df/f -1.73e-05 +- 4.2e-05   dQ/Q -7.96e-04 +- 6.8e-03   (spread of dQ/Q 4.8e-02; 50 of 50 with a resonance)
+
+Total 6.8 s
