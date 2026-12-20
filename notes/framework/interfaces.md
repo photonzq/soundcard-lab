@@ -8187,7 +8187,8 @@ the faulting stack, one frame per line as its module and its offset in the modul
 symbols can be had. Release builds are made without debug information, so the program's own frames show module and
 offset only (the system's libraries name their functions); a map file or a debugger of the same build finds the
 function from them. The report runs inside a process that has already failed and is therefore best effort: on Windows
-an unhandled-exception filter walks the stack with DbgHelp, which may allocate; on Linux handlers of SIGSEGV, SIGBUS,
+an unhandled-exception filter, a SIGABRT handler and an invalid-parameter handler walk the stack with DbgHelp,
+which may allocate; on Linux handlers of SIGSEGV, SIGBUS,
 SIGFPE, SIGILL and SIGABRT, on a stack of their own for the main thread, write `backtrace()` with
 `backtrace_symbols_fd()`, which do not allocate. A stack overflow on Windows gets one line without the stack walk, since
 the overflowed thread has no stack left for it. Afterwards the crash goes on as before: on Windows the filter the report
@@ -8278,7 +8279,7 @@ launcher ends after a crash, and a console window it opened itself closes with i
 the file that the README's start line writes to. The recorder writes into its log in the recording folder.
 
 **Faults found this way.** The first three are fixed, and `gateway/checks/crash_report_check.cpp` checks each, on
-Windows and on the Linux machine; the fourth is open.
+Windows and on the Linux machine; the fourth is fixed in part, for `abort()` and invalid arguments (below).
 
 1. A stack overflow on Windows ended with 0xC0000005 instead of 0xC00000FD, and without a report: the filter needed more
    stack than the overflowed thread had left, and faulted itself. For a stack overflow the filter now writes one line
@@ -8338,6 +8339,32 @@ for faults; for a signal that a process sends, as `abort()` does, the same bytes
 (0x3e8000ea859 is user 1000 and process 0xea859). The address could be written for SIGSEGV, SIGBUS, SIGFPE and SIGILL
 alone, with the sending process named for a sent signal. An overflow of a thread other than the main one remains
 unreported on Linux, as above.
+
+**Fault 4 fixed for `abort()` and invalid arguments.** The user asked for the SIGABRT and the invalid-parameter
+handlers on Windows. `crash_report_install` now also sets `signal(SIGABRT, …)` and
+`_set_invalid_parameter_handler` (`engine/src/crash_report.cpp`).
+
+- **What each handler writes.** Each captures the current context with `RtlCaptureContext` and writes a first line,
+  "crash: abort() (SIGABRT), thread N" or "crash: invalid parameter in a C library call, thread N" (with the
+  expression, function, file and line where the runtime gives them, in debug builds only). Then come the registers
+  and the stack walk, as after an exception. The first frames are the report's own and the C runtime's, then the
+  caller's.
+- **The opt-in dump.** With `SCM_CRASH_DUMP` set, the dump is written as after an exception, with an exception record
+  of `STATUS_FATAL_APP_EXIT` (0x40000015), the code `abort()` reports to the system.
+- **How the process ends.** The SIGABRT handler returns, so that `abort()` ends the process as before. The
+  invalid-parameter handler calls `abort()`, so that the program ends as it did rather than going on with the call's
+  error return. The exit code stays 0xC0000409 in each case.
+- **One report per process.** The exception filter and both handlers share one flag. An uncaught exception, whose
+  filter reports and whose `terminate()` then calls `abort()`, and an invalid argument, whose handler calls `abort()`,
+  each give one report.
+- **The check.** `crash_report_check` adds `abort()` and an invalid argument to its copies. On Windows it checks each
+  report's first line, the registers and frames for `abort()`, one report each, the uncaught exception's single
+  report, and the exit code 0xC0000409. On Linux it checks `abort()`'s SIGABRT report and the invalid argument's
+  SIGSEGV report. On Windows all 76 check programs passed, `crash_report_check` among them with no failure, and the
+  build gave no compiler warning.
+- **Still open.** The exception's type and message on Windows, which a terminate handler could add. The Linux
+  report's "address" for a sent signal. A thread other than the main one overflowing its stack on Linux. Heap
+  corruption and the stack cookie's check on Windows, which no handler inside the process reaches.
 
 ## 39. Programs over HTTP: the REST front end
 

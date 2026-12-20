@@ -39,7 +39,9 @@ static char* put_reg(char* p, int* count, const char* name, uint64_t v, const ch
 // dbghelp.h needs windows.h first
 #include <dbghelp.h>
 
+#include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <cwchar>
 
 #pragma comment(lib, "dbghelp.lib")
@@ -99,22 +101,15 @@ static void write_err(const char* s) {
     WriteFile(GetStdHandle(STD_ERROR_HANDLE), s, static_cast<DWORD>(std::strlen(s)), &written, nullptr);
 }
 
-// The report: the exception, the address, the registers and the stack walk. Its frame holds a CONTEXT and the symbol
-// buffers, several kilobytes, so it never runs on an overflowed stack (crash_report_filter below).
-static __declspec(noinline) void crash_report_write(EXCEPTION_POINTERS* ep) {
-    const EXCEPTION_RECORD* er = ep->ExceptionRecord;
-    std::fprintf(stderr, "crash: exception 0x%08lX at %p, thread %lu\n", static_cast<unsigned long>(er->ExceptionCode),
-                 er->ExceptionAddress, static_cast<unsigned long>(GetCurrentThreadId()));
-    if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2)
-        std::fprintf(stderr, "crash: %s address %p\n",
-                     er->ExceptionInformation[0] == 0 ? "reading" : er->ExceptionInformation[0] == 8 ? "executing" : "writing",
-                     reinterpret_cast<void*>(er->ExceptionInformation[1]));
-    std::fputs(format_registers(ep->ContextRecord), stderr);
+// The registers and the stack walk from a context, after the report's first lines. Its frame holds a CONTEXT and the
+// symbol buffers, several kilobytes, so it never runs on an overflowed stack (crash_report_filter below).
+static __declspec(noinline) void crash_report_stack(const CONTEXT* c) {
+    std::fputs(format_registers(c), stderr);
     std::fflush(stderr);
     HANDLE proc = GetCurrentProcess(), thread = GetCurrentThread();
     SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
     SymInitialize(proc, nullptr, TRUE);
-    CONTEXT ctx = *ep->ContextRecord;
+    CONTEXT ctx = *c;
     STACKFRAME64 f = {};
 #if defined(_M_X64)
     const DWORD machine = IMAGE_FILE_MACHINE_AMD64;
@@ -157,6 +152,18 @@ static __declspec(noinline) void crash_report_write(EXCEPTION_POINTERS* ep) {
         std::fputc('\n', stderr);
     }
     std::fflush(stderr);
+}
+
+// The report of an exception: the exception, the address, then the registers and the stack walk.
+static void crash_report_write(EXCEPTION_POINTERS* ep) {
+    const EXCEPTION_RECORD* er = ep->ExceptionRecord;
+    std::fprintf(stderr, "crash: exception 0x%08lX at %p, thread %lu\n", static_cast<unsigned long>(er->ExceptionCode),
+                 er->ExceptionAddress, static_cast<unsigned long>(GetCurrentThreadId()));
+    if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2)
+        std::fprintf(stderr, "crash: %s address %p\n",
+                     er->ExceptionInformation[0] == 0 ? "reading" : er->ExceptionInformation[0] == 8 ? "executing" : "writing",
+                     reinterpret_cast<void*>(er->ExceptionInformation[1]));
+    crash_report_stack(ep->ContextRecord);
 }
 
 // A stack overflow leaves the thread a few kilobytes of stack at most, too little for the walk: the exception's line and
@@ -233,26 +240,80 @@ static void dump_install() {
         g_dump_go = nullptr;
 }
 
+// One report per process: a crash inside the report, or an ending that passes through more than one of the handlers
+// below (an uncaught exception's filter, then terminate()'s abort()), gives no second one.
+static volatile LONG g_entered = 0;
+
+static void dump_if_asked(EXCEPTION_POINTERS* ep) {  // the opt-in dump, by its own thread
+    if (g_dump_go == nullptr) return;
+    g_dump_ep = ep;
+    g_dump_thread_id = GetCurrentThreadId();
+    SetEvent(g_dump_go);
+    WaitForSingleObject(g_dump_done, 60 * 1000);
+}
+
 static LONG WINAPI crash_report_filter(EXCEPTION_POINTERS* ep) {
-    static volatile LONG entered = 0;
-    if (InterlockedExchange(&entered, 1) == 0) {  // one report: a crash inside the report gives none
+    if (InterlockedExchange(&g_entered, 1) == 0) {
         if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW) crash_report_overflow(ep);
         else crash_report_write(ep);
-        if (g_dump_go != nullptr) {  // the opt-in dump, by its own thread
-            g_dump_ep = ep;
-            g_dump_thread_id = GetCurrentThreadId();
-            SetEvent(g_dump_go);
-            WaitForSingleObject(g_dump_done, 60 * 1000);
-        }
+        dump_if_asked(ep);
     }
     // the C runtime's filter next (terminate() for a C++ exception), then the system's own handling: the exit code stays
     // what it is without the report
     return g_previous != nullptr ? g_previous(ep) : EXCEPTION_CONTINUE_SEARCH;
 }
 
+// The endings that the C runtime finishes with its fail-fast, past every exception filter (interfaces.md, Section 38.1,
+// fault 4): abort(), with it terminate() and a pure virtual call, which both end in abort(), and a C library call with
+// an invalid argument. abort() calls a SIGABRT handler first when one is set, and the invalid-argument handling calls
+// the invalid-parameter handler; each reports from the context of the call, with a record of STATUS_FATAL_APP_EXIT for
+// the opt-in dump, and the process then ends as without the report (exit code 0xC0000409).
+static void report_here(const char* first_line) {
+    static CONTEXT ctx;
+    RtlCaptureContext(&ctx);
+    std::fputs(first_line, stderr);
+    crash_report_stack(&ctx);
+    static EXCEPTION_RECORD rec;
+    rec.ExceptionCode = 0x40000015;  // STATUS_FATAL_APP_EXIT (ntstatus.h), the code abort() reports to the system
+    rec.ExceptionFlags = EXCEPTION_NONCONTINUABLE;
+#if defined(_M_X64)
+    rec.ExceptionAddress = reinterpret_cast<void*>(ctx.Rip);
+#elif defined(_M_ARM64)
+    rec.ExceptionAddress = reinterpret_cast<void*>(ctx.Pc);
+#endif
+    static EXCEPTION_POINTERS ep;
+    ep.ExceptionRecord = &rec;
+    ep.ContextRecord = &ctx;
+    dump_if_asked(&ep);
+}
+
+static void crash_report_abort(int) {
+    if (InterlockedExchange(&g_entered, 1) == 0) {
+        char line[96];
+        std::snprintf(line, sizeof(line), "crash: abort() (SIGABRT), thread %lu\n",
+                      static_cast<unsigned long>(GetCurrentThreadId()));
+        report_here(line);
+    }
+    // returning lets abort() end the process as it would without the handler
+}
+
+static void crash_report_invalid(const wchar_t* expression, const wchar_t* function, const wchar_t* file,
+                                 unsigned int line_number, uintptr_t) {
+    if (InterlockedExchange(&g_entered, 1) == 0) {
+        std::fprintf(stderr, "crash: invalid parameter in a C library call, thread %lu\n",
+                     static_cast<unsigned long>(GetCurrentThreadId()));
+        if (expression != nullptr && function != nullptr && file != nullptr)  // given in debug builds only
+            std::fprintf(stderr, "crash: %ls in %ls, %ls line %u\n", expression, function, file, line_number);
+        report_here("");
+    }
+    std::abort();  // the program ends as before, rather than going on with the call's error return
+}
+
 void crash_report_install() {
     dump_install();
     g_previous = SetUnhandledExceptionFilter(crash_report_filter);
+    std::signal(SIGABRT, crash_report_abort);
+    _set_invalid_parameter_handler(crash_report_invalid);
 }
 
 #else  // Linux

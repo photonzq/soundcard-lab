@@ -3,7 +3,9 @@
 // written: the exception (Windows) or the signal (Linux), the faulting address, frames naming this program's module,
 // the exit code or signal the crash's own. A stack overflow: on Windows one line and the exit code 0xC00000FD, on Linux a
 // report from the handler's own stack. An uncaught C++ exception: a report, and on Windows the C runtime's ending
-// (terminate(), 0xC0000409) as without the report. The registers in every report, the instruction pointer where the
+// (terminate(), 0xC0000409) as without the report. abort() and a C library call with an invalid argument: a report, on
+// Windows from the SIGABRT and the invalid-parameter handlers, one report each, and the exit code 0xC0000409 as without
+// the report (interfaces.md, Section 38.1, fault 4). The registers in every report, the instruction pointer where the
 // crash is. The opt-in dump: on Windows with SCM_CRASH_DUMP naming a folder a minidump there, named in the report, and
 // none without it; on Linux the variable does nothing. And rec_log_reason (record_files.h), which picks the line of a
 // recorder's log that the gateway names: the report's first line. No engine is needed.
@@ -130,6 +132,11 @@ int main(int argc, char** argv) {
             sink = deep(1);
         } else if (mode == "throw") {
             throw std::runtime_error("an uncaught exception");
+        } else if (mode == "abort") {
+            std::abort();
+        } else if (mode == "invalid") {
+            std::FILE* volatile f = nullptr;  // a C library call with an invalid argument
+            std::fclose(f);
         }
         return 0;
     }
@@ -140,6 +147,8 @@ int main(int argc, char** argv) {
     const Run crash = run_copy(argv[0], "crash");
     const Run overflow = run_copy(argv[0], "overflow");
     const Run thrown = run_copy(argv[0], "throw");
+    const Run aborted = run_copy(argv[0], "abort");
+    const Run invalid = run_copy(argv[0], "invalid");
     namespace fs = std::filesystem;
     const fs::path dumps = fs::temp_directory_path() / ("scm-crash-dump-check-" + std::to_string(std::rand()));
     std::error_code ec;
@@ -185,6 +194,23 @@ int main(int argc, char** argv) {
     std::snprintf(code, sizeof(code), "0x%X", static_cast<unsigned>(thrown.status));
     check("uncaught exception: the C runtime's ending as without the report (terminate(), 0xC0000409)",
           static_cast<unsigned>(thrown.status) == 0xC0000409u, code);
+    check("uncaught exception: one report, none again from terminate()'s abort()", !has(thrown.out, "crash: abort()"),
+          "");
+    // abort() and an invalid argument, which the C runtime ends with its fail-fast past the filter (interfaces.md,
+    // Section 38.1, fault 4): reported by the SIGABRT and the invalid-parameter handlers, the exit code as without them
+    check("abort(): reported (SIGABRT handler)", has(aborted.out, "crash: abort() (SIGABRT), thread "), "");
+    check("abort(): the registers and frames naming this program's module",
+          has(aborted.out, "crash: rip ") && has(aborted.out, " " + module + "+0x"), module);
+    std::snprintf(code, sizeof(code), "0x%X", static_cast<unsigned>(aborted.status));
+    check("abort(): the exit code as without the report (0xC0000409)",
+          static_cast<unsigned>(aborted.status) == 0xC0000409u, code);
+    check("invalid argument: reported (invalid-parameter handler)",
+          has(invalid.out, "crash: invalid parameter in a C library call, thread "), "");
+    check("invalid argument: one report, none again from the abort() that follows", !has(invalid.out, "crash: abort()"),
+          "");
+    std::snprintf(code, sizeof(code), "0x%X", static_cast<unsigned>(invalid.status));
+    check("invalid argument: the exit code as without the report (0xC0000409)",
+          static_cast<unsigned>(invalid.status) == 0xC0000409u, code);
     // the registers: four to a line, the instruction pointer where the crash is
     char seen[96];
     std::snprintf(seen, sizeof(seen), "rip %016llX, crash at %016llX", hex_after(crash.out, "rip "),
@@ -221,6 +247,11 @@ int main(int argc, char** argv) {
     check("stack overflow: reported from the handler's own stack (SIGSEGV)", has(overflow.out, "crash: signal 11 (SIGSEGV)"),
           "");
     check("uncaught exception: reported (SIGABRT after terminate())", has(thrown.out, "crash: signal 6 (SIGABRT)"), "");
+    check("abort(): reported (SIGABRT)", has(aborted.out, "crash: signal 6 (SIGABRT)"), "");
+    check("abort(): the copy ended by its signal", WIFSIGNALED(aborted.status) || (WIFEXITED(aborted.status) &&
+          WEXITSTATUS(aborted.status) != 0), "");
+    check("invalid argument: reported (the C library faults, SIGSEGV)", has(invalid.out, "crash: signal 11 (SIGSEGV)"),
+          "");
     // the registers: rip is the faulting frame's address, which backtrace_symbols_fd gives in brackets
     char want[48];
     std::snprintf(want, sizeof(want), "[0x%llx]", hex_after(crash.out, "rip "));
