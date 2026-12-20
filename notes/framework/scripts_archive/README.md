@@ -2195,3 +2195,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `asio_plan/section110_12.md` | The text of plan Section 110.12 (the decisions D8 and D9, the duplex thread's rule, and the order of the build), as inserted. | Plan |
 | `asio_plan/insert_section110_12.py` | Appends Section 110.12, refusing unless the plan's highest section, equation, table and figure are 110, 448, 273 and 348. | Historical |
 | `asio_plan/readme_asio_plan_4.py` | These rows. | Historical |
+| `asio_plan/section110_13.md` | The text of plan Section 110.13 (phase 1 as built: the SDK 2.3.5's host files in `engine/third_party/asiosdk` and the library `asio_sdk`), as inserted. | Plan |
+| `asio_plan/insert_section110_13.py` | Appends Section 110.13 and inserts [L11] after [L10], refusing unless the plan's highest section, equation, table and figure are 110, 448, 273 and 348. | Historical |
+| `auto_refinement/merge_into_main.py` (reused) | Moved the Drive checkout's main from 46c7751d to 48b25563, the branch `asio-duplex` with phase 1, without a checkout there; 19 paths, read back unchanged. | Current |
+| `asio_plan/readme_asio_plan_5.py` | These rows. | Historical |
