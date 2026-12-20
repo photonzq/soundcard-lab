@@ -2160,3 +2160,16 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `crash_abort/commit_fault4_fixed.py` | The commit of `crash_report.cpp`, `crash_report.h`, `crash_report_check.cpp`, that note and these scripts through a temporary index. | Historical |
 | `crash_abort/notes_fault4_linux.py` | interfaces.md Section 38.1: the run on the Linux test computer; this row; committed by `commit_fault4_linux.py`. Argument: the repository root. | Historical |
 
+## ASIO in the engine (`asio_plan/`, plan Section 110)
+
+The plan for an ASIO stream in the engine under the ASIO SDK's GPLv3 licence, with the Settings dialog's driver and
+buffer controls: plan Section 110, Eqs. 446 and 447, Tables 267 to 270, Figures 344 to 346, references [L3] to [L5],
+[U27] and [U28]. Nothing is built. Run these from this folder.
+
+| Script | What it did | Status |
+|---|---|---|
+| `asio_plan/section110.md` | The text of plan Section 110, as inserted. | Plan |
+| `asio_plan/fig_asio_plan.py` | Figures 344 to 346: the ASIO stream's structure, its states, and the Settings dialog's flow, as flow diagrams with a verdict badge; the PDFs go to `../research_records/asio_plan/local/figures/`. | Current |
+| `asio_plan/layout_fix_fig.py` | One-off: wider gaps and shorter labels in the three diagrams after the first renders. | Historical |
+| `asio_plan/insert_section110.py` | Inserts Section 110 at the plan's end and its references, refusing unless the plan's highest section, equation, table and figure are 109, 445, 266 and 343. | Historical |
+| `asio_plan/readme_asio_plan.py` | This section. | Historical |

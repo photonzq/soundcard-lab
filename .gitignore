@@ -22,6 +22,7 @@ notes/framework/research_records/opt_triage/local/
 notes/framework/research_records/cross_review/local/
 notes/framework/research_records/modulation/live_e2x2/local/
 notes/framework/research_records/auto_refinement/local/
+notes/framework/research_records/asio_plan/local/
 
 # The Steinberg ASIO SDK, unpacked locally for builds with ENGINE_WITH_ASIO (see engine/README.md)
 engine/third_party/asiosdk/
