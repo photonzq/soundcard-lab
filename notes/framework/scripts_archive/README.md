@@ -2287,3 +2287,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `pz_fit/fig_pzfit_export.py` | Plan Figures 363 and 364: an export of the curve fit and its measurement made in the page (suggested) or in the gateway (limited), as flow diagrams (flow_style.py, its layout check passing); the PDFs to the ignored `research_records/pz_fit/local/`. | Plan |
 | `pz_fit/notes_pzfit_export_plan.py` | Plan Section 113, the exports for MATLAB and Python (planned: what the tools take, five formats, where the file is made, what it holds, Table 289's decisions, the checks), Section 111.15's sentence on Add to the list and the 1k Norm switch, these rows; each edit a function of the text, which the commit applies to the committed versions. | Historical |
 | `pz_fit/commit_pzfit_export_plan.py` | The commit of Add to the list's 1k Norm (`fra.js`, `fra_fit.js`, the render's check), Section 113 with its figures and these scripts through a temporary index; the plan and this README as their committed versions with these edits alone. | Historical |
+
+## The floating dialogs' title bar (`dialog_bar/`, interfaces.md Section 9.10)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `dialog_bar/dialog_bar_shots.py` | Opens every floating dialog of the main, Generator, Lock-in, FRA and Sweeps pages in a headless Microsoft Edge, the pages served as files by `knob/knob_shots.py`'s server on ports of its own (no gateway, no engine), and checks each one's title bar: the title on one line, Close in the bar, the first focus as with the committed files, a drag by the bar with the browser's mouse events, the stop 8 px inside the window, a press on the information icon, the bar at the top of a scrolled dialog, the glyph shutting the dialog; then a narrower window and a window 600 px high. Arguments: the repository root, an output folder. | Printed; screenshots in the output folder |
+| `dialog_bar/notes_dialog_bar.py` | interfaces.md Section 9.10 inserted before Section 10, and Sections 8.3 and 25.5 brought up to date for Close in the title bar. Argument: the repository root. | Historical |
+| `dialog_bar/commit_dialog_bar.py` | The commit of `header.js`, `style.css`, that note and these scripts through a temporary index. | Historical |
