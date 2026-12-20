@@ -71,6 +71,22 @@ for variant = ["speech and noise", "speech alone"]
         - sum([0.085 0.078 0.065 0.011 0.047 0.095].*sqrt(mtiV(1:6).*mtiV(2:7)));
     fprintf('Masking from %-16s: STI %.4f, MTI %s\n', variant, stiV, sprintf('%.5f ', mtiV));
 end
+
+% What the calibration decides: every level shifted by the same offset (a wrong calibration, or a louder or quieter
+% talker with the noise in proportion) keeps each band's speech-to-noise ratio, so only masking and the reception
+% threshold see it; and the STI without those two terms, which needs no absolute level at all.
+fprintf('Offset of every level (dB) and STI:');
+for off = [-20 -10 -6 -3 0 3 6 10 20 30 40]
+    fprintf('  %+d: %.4f', off, speechTransmissionIndex(h, fs, OperationalSignalLevel=LS + off, ...
+        OperationalNoiseLevel=LN + off));
+end
+fprintf('\nWithout masking and threshold (relative levels only): STI %.4f\n', ...
+    speechTransmissionIndex(h, fs, OperationalSignalLevel=LS, OperationalNoiseLevel=LN, ...
+    AddOperationalAuditoryContributions=false));
+fprintf('Without the noise, with masking and threshold: STI %.4f\n', ...
+    speechTransmissionIndex(h, fs, OperationalSignalLevel=LS, AddOperationalAmbientNoise=false));
+fprintf('Response alone: STI %.4f\n', speechTransmissionIndex(h, fs, AddOperationalAmbientNoise=false, ...
+    AddOperationalAuditoryContributions=false));
 end
 
 function m = mtfPure(h, fs)
