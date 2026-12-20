@@ -52,7 +52,7 @@ its documentation (codes at the end). Plan sections are those of `framework_plan
 | Generator | Source translated into the zoom band | 35670A (TO p. 7) | Missing | Follows a zoom FFT |
 | Response | Two-channel response with coherence | 35670A (OG PDF 24) | Built | FRA page, H1, H2 and coherence |
 | Response | Stepped sine with settle and integrate time | 35670A option 1D2 (OG p. 4-13) | Built | FRA page |
-| Response | Stepped sine with automatic resolution, level and range | 35670A option 1D2 (C93 PDF 219); 3563A (D10 pp. 5-10 to 5-11) | Missing | The steps are fixed before the run, at one level |
+| Response | Stepped sine with automatic resolution, level and range | 35670A option 1D2 (C93 PDF 219); 3563A (D10 pp. 5-10 to 5-11) | Partly | The resolution refines itself where the response changes (framework_plan.md, Section 108.10); the level and the range stay as set |
 | Response | Normalized variance of each point | 35670A (OG PDF 25) | Built | The SNR panel of every FRA method (Section 45) |
 | Response | Curve fit with up to 40 poles and 40 zeros, coherence weighting; synthesis in s and z | 3562A (D11 pp. 16-2 to 16-3, chapter 17); 35670A option 1D3 (TO p. 14) | Missing | The filter editor designs from poles and zeros; a fit of a measured response is planned (Section 34) |
 | Response | Nyquist, Nichols and polar displays | 35670A (DS15 p. 2); 3563A (D10 p. 2-13) | Built | Nyquist and Nichols loop plots with critical point, nearest approach and sensitivity peak on the FRA page (Section 51.6), plus Nyquist on the Impedance page |
@@ -94,7 +94,9 @@ already holds. It is a suggestion for the user to change.
    that only parts of it need. The spacing thus follows the device's response, not a fixed law of frequency such as so
    many points per decade. The engine's stepped sine already measures each step's SNR (Section 45), which is the
    quantity such a rule needs: a step whose SNR falls below a threshold could be repeated at a higher level or a longer
-   dwell, and a phase jump between two steps could insert one between them.
+   dwell, and a phase jump between two steps could insert one between them. The resolution is now built on both the
+   FRA and the Sweeps pages (framework_plan.md, Section 108.10): the 3563A's test with a test for an extreme between
+   two points, past a noise margin from each point's SNR; the level and the range at each step are not.
 2. **Nyquist and Nichols displays of a response.** Control-loop work reads stability from them as much as from the
    margins the FRA page already gives. The data is there; only the plots are missing.
 3. **A curve fit of a measured response.** The 3562A's best-known feature: poles and zeros fitted to a measured
@@ -207,7 +209,7 @@ product page (SR2). Plan sections are those of `framework_plan.md`.*
 | Generator | Sine and two-tone sine with harmonics below −80 dBc, white and pink noise, chirp, burst noise, burst chirp, swept sine | SR1 pp. 3, 5, 7 | Built | Four tones, noises, bursts, chirps and the MLS on the Generator and FRA pages; the distortion is the interface's |
 | Generator | Arbitrary waveform of up to 2 Msamples from its memory or the capture buffer, at a variable output rate | SR1 pp. 3, 7 | Built | Tables from files and recordings, and files played from disk (Section 48) |
 | Generator | Output from 0.1 mVp to 5 Vp in 0.1 mVp steps, dc offset to ±5 V, below 5 Ω, ±100 mA | SR1 p. 7 | Hardware | The interface's output; sound cards block dc |
-| Response | Swept sine with 145 dB of dynamic range, the input range, the source level and the frequency resolution chosen automatically | SR1 pp. 3, 7 | Missing | As Table 1: the steps are fixed before the run, at one level |
+| Response | Swept sine with 145 dB of dynamic range, the input range, the source level and the frequency resolution chosen automatically | SR1 pp. 3, 7 | Partly | As Table 1: the frequency resolution refines itself (framework_plan.md, Section 108.10); the level and the range stay as set |
 | Response | Up to 2000 points, linear or logarithmic over up to eight decades | SR1 p. 3 | Partly | Any number of logarithmically spaced points (Section 57); no linear spacing; the decades are bounded by the interface's band |
 | Response | Curve fit with 20 poles and 20 zeros (non-iterative rational fraction) of FFT and swept-sine data, the order chosen automatically or by hand; pole-zero, pole-residue and polynomial forms; synthesis with gain, delay and frequency scale | SR1 pp. 4, 7 | Missing | As Table 1: the filter editor synthesises from poles and zeros; the fit is planned (Section 34) |
 | Response | Impact testing: preview and accept or reject each record, force and exponential windows | SR1 pp. 2, 5 | Missing | As Table 1: no hammer workflow |

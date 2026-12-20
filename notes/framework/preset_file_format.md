@@ -582,6 +582,7 @@ calibration `"V"`, `"dBV"`, `"dBu"`, `"Pa"`, `"dB SPL"`); for `"level"`, `weight
 | `level_dbfs`, `level` | The stimulus level; `"peak"` or `"rms"` |
 | `settle_ms`, `dwell_ms`, `sweep_s`, `order`, `repeats`, `trigger_level`, `timeout_s`, `tail_s`, `align_s` | As the FRA page's fields (`align_s`: Align time (s), framework_plan.md, Section 89) |
 | `gate` | `{start_ms, end_ms, taper_ms, at_peak}`, `taper_ms` `null` for the automatic taper |
+| `refine` | The automatic refinement (framework_plan.md, Section 108.10; interfaces.md, Section 13.7): `{on, threshold_db, finest, k, cap, phase, phase_deg, trend}` |
 | `sti` | The speech transmission index's levels (framework_plan.md, Section 106.10): `measure_s` (1 to 600 s); `speech`: `{source, dba, typed_db}`, `source` `"curve"`, `"measured"` or `"typed"`, `dba` the curve's A-weighted level (20 to 120), `typed_db` seven levels from 125 Hz to 8 kHz in dB SPL, `null` for a band left empty; `noise`: `{source, typed_db, file_channel}`, `source` `"none"`, `"measured"`, `"typed"` or `"file"`, `file_channel` `"1"`, `"2"`, … or `"mix"`. The measured levels and the recording's name are left out: a `file` field is noted and not set, the recording being picked in the Levels dialog |
 
 ### 7.8 Sweeps
@@ -597,6 +598,7 @@ calibration `"V"`, `"dBV"`, `"dBu"`, `"Pa"`, `"dB SPL"`); for `"level"`, `weight
 | `order`, `window` | `"levels_inner"` or `"freqs_inner"`; `"periods"` or `"hann"` |
 | `settle_ms`, `dwell_ms`, `harmonics`, `thdn_target_pct` | As the Sweeps page's fields |
 | `stops` | `{load_ohm, thdn_db, compression_db, max_vrms, max_w}`, each rule `{on, value}` |
+| `refine` | The automatic refinement (framework_plan.md, Section 108.10; interfaces.md, Section 26.3): `{on, threshold_db, finest, k, cap, phase, phase_deg, trend, quantity}`, `quantity` `"auto"`, `"gain"`, `"phase"` or `"thdn"` |
 
 ### 7.9 Impedance
 
