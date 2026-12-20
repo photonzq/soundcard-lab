@@ -925,7 +925,7 @@ the reweighted fit cannot be good, so the second start from the largest peak run
 real poles for a response of ten modes, the refinement uses all its 100 evaluations: 19 of E's 22 fits run such a start,
 18 of them to the limit, and the second starts take 4.9 s of the 7.5 s the refinements take in Python. Each evaluation's
 cost grows with the points, so in proportion a gated impulse response's 1800 points would make the same climb about 2.3
-times as long, some 12 s. Three ways are open, and the build keeps the first, as Section 111.14 decided:
+times as long, some 12 s. Three ways were open, and the build keeps the first, as Section 111.14 decided:
 
 - (a) the second start at every fit whose reweighted fit is not good, as now: a fit at a low SNR whose reweighting fails
   is refined from the peak at whatever order the climb has reached (Table 276), and a long climb costs about twice the
@@ -935,6 +935,12 @@ times as long, some 12 s. Three ways are open, and the build keeps the first, as
   the climb goes on to a higher order;
 - (c) the second start with a budget of 30 evaluations: the starts that converge need fewer (28 at 2/2 in Figure 356),
   and the second starts' share falls by about two thirds.
+
+The user kept (a), since the order stays in the user's hands. Fixed Order fits exactly the numbers of poles and zeros
+typed, so one pole fewer than Max Order found is one number changed and Fit, with the reweighted fit, the refinement and
+its second start as before. A pole can also be deleted by hand in a free table, with Eq. 464's correction of the gain
+when it lies more than ten times above the band; the remaining roots are not fitted again then, and the table's drawn
+response shows what the deletion changed.
 
 ![Figure 356](figures/framework_pzfit_census.png)
 
@@ -1005,5 +1011,4 @@ waits for a fit.
 
 **What is left.** The loopback through the generator's filter and a real device, the last step of Section 111.14's order
 of the build, is not done: the E2x2 and its loop are on the Windows PC, where the ASIO work of Section 110 uses them and
-an engine ran throughout, and the Linux test computer has no loop. The cost of the second starts waits for the user's
-choice among (a), (b) and (c) above, and the warning's number, 8, for the user's word.
+an engine ran throughout, and the Linux test computer has no loop. The warning's number, 8, waits for the user's word.
