@@ -54,7 +54,7 @@ its documentation (codes at the end). Plan sections are those of `framework_plan
 | Response | Stepped sine with settle and integrate time | 35670A option 1D2 (OG p. 4-13) | Built | FRA page |
 | Response | Stepped sine with automatic resolution, level and range | 35670A option 1D2 (C93 PDF 219); 3563A (D10 pp. 5-10 to 5-11) | Partly | The resolution refines itself where the response changes (framework_plan.md, Section 108.10); the level and the range stay as set |
 | Response | Normalized variance of each point | 35670A (OG PDF 25) | Built | The SNR panel of every FRA method (Section 45) |
-| Response | Curve fit with up to 40 poles and 40 zeros, coherence weighting; synthesis in s and z | 3562A (D9 p. 6); 3563A (D11 pp. 16-2 to 16-3, chapter 17); 35670A option 1D3, with 20 poles and 20 zeros (TO p. 14) | Missing | The filter editor designs from poles and zeros; a fit of a measured response in the 35670A's and the SR785's style is planned (framework_plan.md, Section 111) |
+| Response | Curve fit with up to 40 poles and 40 zeros, coherence weighting; synthesis in s and z | 3562A (D9 p. 6); 3563A (D11 pp. 16-2 to 16-4, 16-36 to 16-37 and 16-48; chapter 17); 35670A option 1D3, with 20 poles and 20 zeros (TO p. 14) | Missing | The filter editor designs from poles and zeros; a fit of a measured response in the 35670A's and the SR785's style is planned (framework_plan.md, Section 111) |
 | Response | Nyquist, Nichols and polar displays | 35670A (DS15 p. 2); 3563A (D10 p. 2-13) | Built | Nyquist and Nichols loop plots with critical point, nearest approach and sensitivity peak on the FRA page (Section 51.6), plus Nyquist on the Impedance page |
 | Response | Gain and phase margin | 3563A (D10 pp. 8-25 to 8-30) | Built | FRA page, loop margins |
 | Response | Group delay with an aperture | 35670A (OG PDF 112) | Built | FRA page |
@@ -100,7 +100,7 @@ already holds. It is a suggestion for the user to change.
 2. **Nyquist and Nichols displays of a response.** Control-loop work reads stability from them as much as from the
    margins the FRA page already gives. The data is there; only the plots are missing.
 3. **A curve fit of a measured response.** The 3562A's best-known feature (D9 pp. 33–36), kept in the 3563A (D11
-   pp. 16-2 to 16-3): poles and zeros fitted to a measured response, weighted by its coherence. The filter editor
+   pp. 16-2 to 16-4 and 16-36 to 16-37): poles and zeros fitted to a measured response, weighted by its coherence. The filter editor
    already has the pole-zero machinery for synthesis; framework_plan.md Section 111 plans the fit in the 35670A's
    and the SR785's style.
 4. **Correlation display.** The gateway already cross-correlates a noise burst's output frames with the input frames

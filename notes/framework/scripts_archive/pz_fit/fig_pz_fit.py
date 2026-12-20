@@ -11,7 +11,8 @@ Plots (the plotting guide's style; the 600 dpi PNG to ../../figures/, the PDF to
 Flow diagrams (flow_style.py, its layout check passing; no numbers in them; PNG to ../../figures/, PDF to local/):
   framework_pzfit_procedure (Figure 349): the fit as the 35670A runs it, judged against each point's noise (as planned).
   framework_pzfit_gateway (Figure 354): the fit in the gateway, beside the filter editor's design (suggested).
-  framework_pzfit_page (Figure 355): the fit in the page's script (limited).
+  framework_pzfit_page (Figure 355): the fit in the page's script, in a Web Worker with a library for the
+      eigenvalues and the SVD and the least squares written again (limited).
 The numbers come from pz_fit_candidates.py, imported, with its seed.
 Run:  python fig_pz_fit.py [figure name ...]   (all of them without a name; a few seconds)
 """
@@ -104,14 +105,14 @@ def gateway_design():
 
 
 def page_design():
-    d = Diagram(cols=5, rows=2, verdict="Limited: no message, but a second numerical library in the page's script "
-                "and its checks in Node only", verdict_kind="limited", **GRID)
+    d = Diagram(cols=5, rows=2, verdict="Limited: no message and a small library for the eigenvalues, but the least "
+                "squares written again and the fit for the page alone", verdict_kind="limited", **GRID)
     d.block("hist", 0, 0, "Measurements", ["kept in the", "browser"], role="page")
-    d.block("script", 1, 0, "Fit script", ["beside the", "page's maths"], role="page")
+    d.block("script", 1, 0, "Fit script", ["in a Web Worker", "beside the", "page"], role="page")
     d.block("table", 2, 0, "Table", ["poles, zeros,", "gain, delay"], role="table")
     d.block("show", 3, 0, "Plots", ["overlay, table", "and map"], role="page")
     d.block("files", 4, 0, "Files", ["the model in", "the page's", "exports only"], role="limit")
-    d.block("lin", 1, 1, "Linear algebra", ["written again", "in the page's", "language"], role="limit")
+    d.block("lin", 1, 1, "Linear algebra", ["a library, and", "least squares", "written again"], role="limit")
     d.block("checks", 2, 1, "Checks", ["in Node, apart", "from the", "gateway's"], role="limit")
     d.link("hist", "script", sa="r", sb="l")
     d.link("script", "table", sa="r", sb="l")
