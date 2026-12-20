@@ -2204,6 +2204,9 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `asio_plan/diag_input_reopens.py` | Diagnostic run in the clone's build folder: the engine with or without `--duplex`, the input reopened N times, then the output, printing the engine's input warnings; showed that the repeated packets and the gap or two per start are the device's in either mode. Arguments: the engine's build folder and the repository. | Historical |
 | `asio_plan/patch_duplex_check.py` | One-off, run twice from standard input: the live check's `--no-duplex` baseline and its warnings at the end, then two gaps allowed per window. | Historical |
 | `asio_plan/readme_asio_plan_6.py` | These rows. | Historical |
+| `asio_plan/section110_15.md` | The text of plan Section 110.15 (step 3 as built: the duplex thread under ALSA, the handover's restart of a dropped PCM, and the checks on the E2x2), as inserted. | Plan |
+| `asio_plan/insert_section110_15.py` | Inserts Section 110.15 before Section 111, refusing unless the plan's highest section, equation, table and figure are 111, 464, 282 and 355. | Historical |
+| `asio_plan/readme_asio_plan_7.py` | These rows. | Historical |
 
 ## A curve fit of poles and zeros, as on the 35670A and the SR785 (`pz_fit/`, plan Section 111)
 

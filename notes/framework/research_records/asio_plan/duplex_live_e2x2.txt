@@ -1,0 +1,48 @@
+engine: <work>/home/soundcard-engine-build/linux-release/engine --event --duplex --capture-exclusive --render-exclusive --capture-device E2x2 --render-device E2x2
+log: <temp>/engine.log
+  ok   the engine says the input is served in the output's thread: value 1, reference 1, error 0, tolerance 0
+  ok   the check reaches the engine it started: value 1, reference 1, error 0, tolerance 0
+  ok   duplex: the input's ring advances at its rate (frames per second): value 48156.7, reference 48000, error 157, tolerance 960
+  ok   duplex: the input's gaps (input) or underruns (output) after the first second: value 0, reference 0, error 0, tolerance 2
+  ok   duplex: the input stream is running: value 1, reference 1, error 0, tolerance 0 (running)
+  ok   duplex: the output's ring advances at its rate (frames per second): value 48188.7, reference 48000, error 189, tolerance 960
+  ok   duplex: the output's gaps (input) or underruns (output) after the first second: value 0, reference 0, error 0, tolerance 2
+  ok   duplex: the output stream is running: value 1, reference 1, error 0, tolerance 0 (running)
+  ok   the engine reports the phase between the input's and the output's events: value 1, reference 1, error 0, tolerance 0
+  phase: mean 0.000 ms, min 0.000 ms, max 0.000 ms; period 10.0 ms
+  ok   the phase's mean lies within one period (ms, from the period's middle): value 0, reference 5, error 5, tolerance 5
+  ok   code 60 reopens the input in exclusive mode: value 1, reference 1, error 0, tolerance 0 (input exclusive)
+  ok   the reopened input joins the output's thread again: value 1, reference 1, error 0, tolerance 0
+  ok   after the input's reopening: the input's ring advances at its rate (frames per second): value 48156.5, reference 48000, error 156, tolerance 960
+  ok   after the input's reopening: the input's gaps (input) or underruns (output) after the first second: value 0, reference 0, error 0, tolerance 2
+  ok   after the input's reopening: the input stream is running: value 1, reference 1, error 0, tolerance 0 (running)
+  ok   after the input's reopening: the output's ring advances at its rate (frames per second): value 48236.5, reference 48000, error 236, tolerance 960
+  ok   after the input's reopening: the output's gaps (input) or underruns (output) after the first second: value 0, reference 0, error 0, tolerance 2
+  ok   after the input's reopening: the output stream is running: value 1, reference 1, error 0, tolerance 0 (running)
+  ok   code 64 reopens the output in exclusive mode: value 1, reference 1, error 0, tolerance 0 (output exclusive)
+  ok   after the output's reopening the input joins the output's thread again: value 1, reference 1, error 0, tolerance 0
+  ok   after the output's reopening: the input's ring advances at its rate (frames per second): value 47997.6, reference 48000, error 2.37, tolerance 960
+  ok   after the output's reopening: the input's gaps (input) or underruns (output) after the first second: value 0, reference 0, error 0, tolerance 2
+  ok   after the output's reopening: the input stream is running: value 1, reference 1, error 0, tolerance 0 (running)
+  ok   after the output's reopening: the output's ring advances at its rate (frames per second): value 48061.6, reference 48000, error 61.6, tolerance 960
+  ok   after the output's reopening: the output's gaps (input) or underruns (output) after the first second: value 0, reference 0, error 0, tolerance 2
+  ok   after the output's reopening: the output stream is running: value 1, reference 1, error 0, tolerance 0 (running)
+  ok   the engine's exit code after SHUTDOWN: value 0, reference 0, error 0, tolerance 0
+  ok   the engine says it stopped: value 1, reference 1, error 0, tolerance 0
+
+log of the engine:
+  duplex thread: real-time priority 80 (SCHED_FIFO)
+  duplex: the input is served in the output's thread
+  duplex: from an input period's event to the next output period's: mean 0.000 ms, min 0.000 ms, max 0.000 ms (99 output periods in the last second)
+  [08:34:31] [engine] client 0 (duplex-check, pid 1964944) connected
+  [08:34:31] [engine] input warnings: gaps=1 repeated=0 time_mismatches=2
+  duplex: the input is served in the output's thread
+  [08:34:35] [engine] cmd INPUT_REOPEN (target 0): ok - input exclusive
+  [08:34:35] [engine] input warnings: gaps=0 repeated=0 time_mismatches=0
+  duplex thread: real-time priority 80 (SCHED_FIFO)
+  duplex: the input is served in the output's thread
+  [08:34:39] [engine] cmd OUTPUT_REOPEN (target 0): ok - output exclusive
+  [08:34:39] [engine] input warnings: gaps=2 repeated=0 time_mismatches=0
+  [08:34:43] [engine] cmd SHUTDOWN (target 0): ok - shutting down
+
+0 failed
