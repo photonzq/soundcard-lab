@@ -8361,7 +8361,8 @@ handlers on Windows. `crash_report_install` now also sets `signal(SIGABRT, …)`
   report's first line, the registers and frames for `abort()`, one report each, the uncaught exception's single
   report, and the exit code 0xC0000409. On Linux it checks `abort()`'s SIGABRT report and the invalid argument's
   SIGSEGV report. On Windows all 76 check programs passed, `crash_report_check` among them with no failure, and the
-  build gave no compiler warning.
+  build gave no compiler warning. On the Linux test computer, at 2a06da12, `build.sh --run-checks` also compiled
+  with no warning and passed all 76 check programs, `crash_report_check` with no failure.
 - **Still open.** The exception's type and message on Windows, which a terminate handler could add. The Linux
   report's "address" for a sent signal. A thread other than the main one overflowing its stack on Linux. Heap
   corruption and the stack cookie's check on Windows, which no handler inside the process reaches.
