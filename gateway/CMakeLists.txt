@@ -189,6 +189,17 @@ if(WIN32)
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(gateway_lib PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+    # mDNS through Avahi (src/announce_linux.cpp; framework_plan.md, Section 112): its headers at build time only, from
+    # libavahi-client-dev; the library is loaded when the gateway starts (dlopen), so that a computer without Avahi
+    # runs the gateway unannounced. Without the headers the gateway is built without mDNS and says so when it starts.
+    find_path(AVAHI_CLIENT_INCLUDE_DIR avahi-client/client.h)
+    if(AVAHI_CLIENT_INCLUDE_DIR)
+        target_compile_definitions(gateway_lib PRIVATE SCM_HAVE_AVAHI=1)
+        target_include_directories(gateway_lib SYSTEM PRIVATE "${AVAHI_CLIENT_INCLUDE_DIR}")
+        message(STATUS "mDNS: Avahi's headers in ${AVAHI_CLIENT_INCLUDE_DIR}")
+    else()
+        message(STATUS "mDNS: Avahi's headers (libavahi-client-dev) not found; the gateway is built without mDNS")
+    endif()
 endif()
 
 add_executable(gateway src/main.cpp)

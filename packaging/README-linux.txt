@@ -64,6 +64,8 @@ Starting
   ./soundcardlab --local-only           the page on this computer only (see below)
   ./soundcardlab --ipv6                 IPv6 as well as IPv4 (see below)
   ./soundcardlab --no-browser           does not open the page
+  ./soundcardlab --no-mdns              does not announce the program on the network (see below)
+  ./soundcardlab --mdns-name "Bench 3"  announces it under another name (see below)
   ./soundcardlab --engine-arg --help    passes an option to the engine (bin/engine --help lists them)
   ./soundcardlab --help                 all options
 
@@ -75,6 +77,13 @@ Opening the page from another device
   computer run
     ssh -L 8765:127.0.0.1:8765 <user>@<this computer>
   and open http://127.0.0.1:8765/ there.
+
+  By name: the gateway announces itself on the network by mDNS as "soundcardlab on <this computer's name>" and
+  prints that name, so that http://<this computer's name>.local:8765/ opens the page on computers and phones that
+  resolve names ending in .local, and service browsers list it. --mdns-name gives another name (at most 63 bytes,
+  no dot or backslash); --no-mdns switches the announcement off, and --local-only leaves it out.
+  The announcement goes through Avahi (avahi-daemon), which an Ubuntu desktop runs; without it the page opens by
+  its address alone, and the gateway prints why.
 
   The gateway listens on IPv4 alone unless asked. With --ipv6 it listens on IPv6 as well and prints this computer's
   IPv6 addresses beside the IPv4 ones (open one as http://[address]:8765/); --local-only --ipv6 adds

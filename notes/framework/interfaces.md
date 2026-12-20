@@ -447,7 +447,7 @@ The gateway is a compiled program on the engine's computer (`gateway/`, plan Sec
 oscilloscope and spectrum with the commands of Section 11.3 and forwards their results (Section 10), computes the rows
 of the spectrogram and the measurements of Section 18, serves the page and its files over HTTP, and talks to the page
 over one WebSocket. It listens on every network interface unless told otherwise (Section 8.9):
-`gateway.exe [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR]`, with `recorder.exe` (Section 15.5) in the same
+`gateway.exe [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR] [--no-mdns] [--mdns-name NAME]`, with `recorder.exe` (Section 15.5) in the same
 folder; `--web` names the folder of the pages, by default `frontend/web`. `start.ps1` in the repository's root starts
 the engine and the gateway together.
 
@@ -1583,6 +1583,27 @@ the gateway offers it on the network unless told not to.
   addresses not in the preferred state and those it marks with a random suffix, its temporary ones. With
   `--local-only --ipv6` the gateway prints `open http://127.0.0.1:PORT/ or http://[::1]:PORT/ (this computer only)`,
   and with an IPv6 address in `--host` that address in brackets.
+- **Announced on the network by mDNS.** Once it listens on the network, the gateway registers the pages' service,
+  `_http._tcp` on its port with the TXT entries `txtvers=1` and `path=/`, with the system's own mDNS responder: the
+  DNS Client on Windows (`DnsServiceRegister`) and Avahi on Linux (`libavahi-client`), each loaded when the gateway
+  starts (`gateway/src/announce.h`; framework_plan.md, Section 112). The service's name is `soundcardlab on HOST`, HOST
+  being the computer's own host name, cut to 63 bytes of UTF-8; `--mdns-name NAME` gives another, of at most 63
+  bytes without control characters, dots or backslashes, and a name refused ends the gateway with exit code 2 and
+  the reason. The responder answers for the computer's own name, so `http://HOST.local:PORT/` opens the page wherever
+  names ending in `.local` resolve, and service browsers list the program. On by default; `--no-mdns` switches it
+  off, and a gateway on this computer only (`--local-only`, `127.0.0.1`, `localhost`, `::1`) is not announced. With
+  `--host` and one address the service is announced on that address's interface alone. Every outcome is a console
+  line that begins with `mDNS:`: `mDNS: announcing "NAME" (_http._tcp, port PORT) through Avahi, so that
+  http://HOST.local:PORT/ opens the page` (on Windows, through Windows's DNS Client) at once; then `mDNS: "NAME" is
+  announced on the network`, or `mDNS: "NAME" is taken on the network; announced as "OTHER"` when another device
+  or gateway holds the name and the responder gives the next one, or `mDNS: not announced: REASON`, which names the
+  missing part and its fix (Avahi not installed or not running, a gateway built without Avahi's headers, a Windows
+  without `DnsServiceRegister`). On Linux a gateway started before `avahi-daemon` says so and announces itself once
+  the daemon runs. When the gateway ends it withdraws the service, and the responder sends its goodbye; a gateway
+  that is killed loses its registration with its process (Windows) or its D-Bus connection (Linux). The launcher
+  (`soundcardlab --no-mdns`, `--mdns-name NAME`), `start.ps1 -NoMdns -MdnsName NAME` and `start.sh --no-mdns
+  --mdns-name NAME` pass the options on. `gateway/checks/announce_check.cpp` checks the names, the cases and the lines;
+  `frontend/checks/mdns_live_check.py` finds a running gateway by mDNS queries as another computer would.
 - **IPv6 only when asked.** Without an option the gateway listens on IPv4 alone, as it always did; IPv6 is opt-in, as
   the user decided. `--ipv6` adds it to the choice above: on every interface one socket takes IPv6 and IPv4 alike
   (CivetWeb's `+PORT`, with `IPV6_V6ONLY` off), and with `--local-only` the gateway listens on `::1` beside

@@ -40,6 +40,7 @@ running groups.
 | For | Packages | What uses them |
 |---|---|---|
 | Building (needed) | `build-essential` (gcc 13), `cmake` (3.28; 3.25 or newer is needed), `ninja-build`, `git`, `pkg-config`, `libasound2-dev` | The compilers, CMake presets, Ninja; git for the build's version and `build-info.txt`; the engine's ALSA audio layer, found through pkg-config |
+| Announcing on the network (optional) | `libavahi-client-dev` to build; `avahi-daemon` and `libavahi-client3` to run, which a desktop installation has | The gateway's announcement by mDNS (`gateway/src/announce_linux.cpp`; interfaces.md, Section 8.9), through Avahi, loaded when the gateway starts; without the headers the gateway builds without it and says so when it starts, and without Avahi on the computer it runs unannounced |
 | HDF5 exports (optional) | `libhdf5-dev` | The gateway's HDF5 snapshots and recording exports; without it the gateway builds without them (raw, WAV, RF64 and CSV remain). `build.sh` links the static HDF5 of `~/soundcard-deps` instead when it is there |
 | Running | `libasound2t64`, and `libhdf5-103-1t64` for a build with the system's HDF5 (both come with the `-dev` packages) | The programs' shared libraries |
 | Running, the engine's PipeWire features | `pipewire-bin`, `wireplumber` | `pw-dump`, `pw-cli` and `wpctl`, which the engine runs to see and set the desktop's sound server; without them it still measures and names the missing tool |
@@ -55,12 +56,14 @@ running groups.
 
 D-Bus is not needed: the engine raises its audio threads to real-time priority itself, within the limit that step 2
 of "A fresh Linux machine" grants, and links no D-Bus library (`ldd` lists only ALSA and the C and C++ libraries).
+The gateway links none either: Avahi's client library, which talks to `avahi-daemon` over D-Bus, is loaded when the
+gateway starts, and only where it is installed.
 
 In one command, everything above for building, running and the checks except Node.js 24 and Chrome:
 
 ```bash
-sudo apt install -y build-essential cmake ninja-build git pkg-config libasound2-dev libhdf5-dev \
-    pipewire-bin wireplumber xdg-utils python3-numpy python3-scipy python3-aiohttp python3-psutil python3-h5py \
+sudo apt install -y build-essential cmake ninja-build git pkg-config libasound2-dev libhdf5-dev libavahi-client-dev \
+    avahi-daemon pipewire-bin wireplumber xdg-utils python3-numpy python3-scipy python3-aiohttp python3-psutil python3-h5py \
     python3-pil
 ```
 

@@ -22,6 +22,13 @@ open the page and control the instrument.
 .PARAMETER IPv6
 IPv6 as well as IPv4 (the gateway's --ipv6): on every interface, or with -LocalOnly also http://[::1]:<Port>/.
 
+.PARAMETER NoMdns
+No announcement on the network (the gateway's --no-mdns); by default the gateway announces itself by mDNS as
+"soundcardlab on HOST", so that http://HOST.local:<Port>/ opens the page.
+
+.PARAMETER MdnsName
+The name the gateway announces instead (the gateway's --mdns-name; at most 63 bytes, no dot or backslash).
+
 .PARAMETER Shared
 Opens the input and the output in shared mode, so that other programs keep using the devices (the engine's
 --capture-shared --render-shared). Without it the engine opens both exclusively, its default.
@@ -45,6 +52,8 @@ param(
     [switch]$Shared,
     [switch]$LocalOnly,
     [switch]$IPv6,
+    [switch]$NoMdns,
+    [string]$MdnsName = "",
     [string[]]$EngineArgs = @(),
     [string]$Preset = "msvc-release",
     [switch]$NoBrowser
@@ -88,6 +97,9 @@ $web = Join-Path $PSScriptRoot "frontend\web"
 $gatewayArgs = @("--port", "$Port", "--web", "`"$web`"")
 if ($LocalOnly) { $gatewayArgs += "--local-only" }
 if ($IPv6) { $gatewayArgs += "--ipv6" }
+if ($NoMdns) { $gatewayArgs += "--no-mdns" }
+# quoted, as the device names above, since Start-Process joins the arguments with spaces
+if ($MdnsName) { $gatewayArgs += "--mdns-name", "`"$MdnsName`"" }
 $gateway = Start-Process -FilePath $gatewayExe -ArgumentList $gatewayArgs -NoNewWindow -PassThru
 $page = "http://127.0.0.1:$Port/"
 if (-not $NoBrowser) {

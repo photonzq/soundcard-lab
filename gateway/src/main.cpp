@@ -12,6 +12,7 @@
 #include "files.h"
 #include "modules.h"
 #include "listen_address.h"
+#include "announce.h"
 #include "net_addresses.h"
 #include "picture_deflate.h"
 
@@ -115,6 +116,9 @@ int main(int argc, char** argv) {
     // Every network interface by default, so that other computers and phones open the page; --local-only (or --host
     // 127.0.0.1) keeps it to this computer (interfaces.md, Section 8.9).
     std::string host = "0.0.0.0", web, fftw_wisdom;
+    // mDNS on by default (framework_plan.md, Section 112): --no-mdns switches it off, --mdns-name sets the instance name
+    bool no_mdns = false;
+    std::string mdns_name;
     bool ipv6 = false;  // --ipv6: IPv6 as well, opt-in (listen_address.h; interfaces.md, Section 8.9)
     int port = 8765;
     double fps = 30.0, persist_rate = 10.0, series_age = kSeriesMaxAge, tcp_unsent = kTcpUnsent;
@@ -123,6 +127,15 @@ int main(int argc, char** argv) {
         if (a == "--host" && i + 1 < argc) host = argv[++i];
         else if (a == "--local-only") host = "127.0.0.1";
         else if (a == "--ipv6") ipv6 = true;
+        else if (a == "--no-mdns") no_mdns = true;
+        else if (a == "--mdns-name" && i + 1 < argc) {
+            mdns_name = argv[++i];
+            const std::string problem = announce_name_problem(mdns_name);
+            if (!problem.empty()) {
+                std::printf("--mdns-name %s: %s\n", mdns_name.c_str(), problem.c_str());
+                return 2;
+            }
+        }
         else if (a == "--port" && i + 1 < argc) {
             // std::strtol, not std::atoi, which is undefined on overflow; a port the server cannot take is refused by it
             const long v = std::strtol(argv[++i], nullptr, 10);
@@ -148,12 +161,16 @@ int main(int argc, char** argv) {
             std::printf("Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, "
                         "Section 8).\n\nusage: gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] "
                         "[--fps 30] [--persist-rate 10] [--series-age 2]\n"
-                        "               [--tcp-unsent 131072] [--web DIR] [--fftw-wisdom FILE|off]\n"
+                        "               [--tcp-unsent 131072] [--web DIR] [--fftw-wisdom FILE|off] [--no-mdns]\n"
+                        "               [--mdns-name NAME]\n"
                         "The gateway listens on every network interface (--host 0.0.0.0) and asks no password, so every "
                         "device on\nthose networks can open the page and control the instrument; --local-only "
                         "(--host 127.0.0.1) keeps it\nto this computer. It listens on IPv4 alone unless asked: --ipv6 "
                         "adds IPv6, on every interface (one socket\nfor both) or with --local-only on ::1 too; --host "
-                        "also takes an IPv6 address (:: is every interface, on both).\nWithout --web the pages are taken from web/ "
+                        "also takes an IPv6 address (:: is every interface, on both).\nOn the network the gateway announces "
+                        "itself by mDNS as \"soundcardlab on HOST\" (_http._tcp), so that\nhttp://HOST.local:PORT/ "
+                        "opens the page; --mdns-name sets the name (at most 63 bytes), --no-mdns switches it\noff.\n"
+                        "Without --web the pages are taken from web/ "
                         "beside the program or one folder up.\nWith FFTW, --fftw-wisdom names the file of measured "
                         "FFT plans, which fft_wisdom fills and the gateway only\nreads (default the engine's: "
                         "fftw-wisdom.txt in soundcard-engine under %%LOCALAPPDATA%% on Windows,\n~/.cache on Linux); "
@@ -230,7 +247,22 @@ int main(int argc, char** argv) {
             for (const std::string& a : lan_ipv6_addresses()) lan.push_back(a);
     }
     for (const std::string& line : page_address_lines(host, ipv6, port, lan)) gw_log("%s", line.c_str());
+    // The announcement by mDNS once the server listens (announce.h): its outcome comes as lines beginning "mDNS:".
+    const AnnouncePlan announce = announce_plan(host, no_mdns);
+    if (!announce.announce) {
+        gw_log("%s", announce_line_failed(announce.why_not).c_str());
+    } else {
+        AnnounceRequest req;
+        req.host_label = announce_host_label();
+        req.name = mdns_name.empty() ? announce_default_name(req.host_label) : mdns_name;
+        req.port = port;
+        req.address = announce.address;
+        std::string announce_why;
+        if (!announce_start(req, [](const std::string& line) { gw_log("%s", line.c_str()); }, &announce_why))
+            gw_log("%s", announce_line_failed(announce_why).c_str());
+    }
     gw_run();
+    announce_stop();  // the goodbye before the server stops taking requests
     gw_shutdown();
     server_stop();
     return 0;

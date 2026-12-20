@@ -68,6 +68,8 @@ struct Options {
     int port = 8765;
     std::string host = "0.0.0.0";  // every network interface; --local-only: this computer only (interfaces.md, 8.9)
     bool ipv6 = false;             // --ipv6: IPv6 as well, opt-in (listen_address.h)
+    bool no_mdns = false;          // --no-mdns: no announcement by mDNS (the gateway's; framework_plan.md, Section 112)
+    std::string mdns_name;         // --mdns-name: the gateway's instance name, empty for its default
     bool shared = false;
     bool browser = true;
     std::vector<std::string> engine_args;
@@ -86,7 +88,7 @@ static void usage() {
         "in the default browser. Ctrl+C, or Shut down in the pages' Settings, stops both; so does closing this\n"
         "window on Windows, while on Linux closing the terminal or ending the SSH session leaves both running.\n\n"
         "usage: soundcardlab [--port 8765] [--local-only | --host 0.0.0.0] [--ipv6] [--shared] [--no-browser]\n"
-        "                    [--engine-arg ARG ...]\n\n"
+        "                    [--no-mdns] [--mdns-name NAME] [--engine-arg ARG ...]\n\n"
         "  --port N          the gateway's port; the page is http://127.0.0.1:N/ on this computer\n"
         "  --local-only      the page on this computer only (--host 127.0.0.1); by default every device on this\n"
         "                    computer's networks can open it and control the instrument, without a password\n"
@@ -94,6 +96,9 @@ static void usage() {
         "                    an IPv6 address listens on IPv6, :: on every interface over IPv6 and IPv4\n"
         "  --ipv6            IPv6 as well as IPv4 (the gateway listens on IPv4 alone without it): every interface,\n"
         "                    or with --local-only also http://[::1]:N/\n"
+        "  --no-mdns         no announcement on the network; by default the gateway announces itself by mDNS as\n"
+        "                    \"soundcardlab on HOST\", so that http://HOST.local:N/ opens the page\n"
+        "  --mdns-name NAME  the name it announces instead (at most 63 bytes, no dot or backslash)\n"
         "  --shared          the input and the output in shared mode, so that other programs keep using them\n"
         "  --no-browser      do not open the page\n"
         "  --engine-arg ARG  one more option for the engine (repeat it; `bin/engine --help` lists them)\n"
@@ -116,6 +121,10 @@ static int parse(int argc, char** argv, Options* o) {
             o->host = "127.0.0.1";
         } else if (a == "--ipv6") {
             o->ipv6 = true;
+        } else if (a == "--no-mdns") {
+            o->no_mdns = true;
+        } else if (a == "--mdns-name" && i + 1 < argc) {
+            o->mdns_name = argv[++i];  // the gateway checks it and says why it refuses one
         } else if (a == "--shared") {
             o->shared = true;
         } else if (a == "--no-browser") {
@@ -346,6 +355,11 @@ int main(int argc, char** argv) {
 
     std::vector<std::wstring> gargs = {L"--port", std::to_wstring(o.port), L"--host", wide(o.host)};
     if (o.ipv6) gargs.push_back(L"--ipv6");
+    if (o.no_mdns) gargs.push_back(L"--no-mdns");
+    if (!o.mdns_name.empty()) {
+        gargs.push_back(L"--mdns-name");
+        gargs.push_back(wide(o.mdns_name));
+    }
     if (dir_exists(root + L"\\web")) {
         gargs.push_back(L"--web");
         gargs.push_back(root + L"\\web");
@@ -555,6 +569,11 @@ int main(int argc, char** argv) {
     }
     std::vector<std::string> gargs = {"--port", std::to_string(o.port), "--host", o.host};
     if (o.ipv6) gargs.push_back("--ipv6");
+    if (o.no_mdns) gargs.push_back("--no-mdns");
+    if (!o.mdns_name.empty()) {
+        gargs.push_back("--mdns-name");
+        gargs.push_back(o.mdns_name);
+    }
     if (dir_exists(root + "/web")) {
         gargs.push_back("--web");
         gargs.push_back(root + "/web");
