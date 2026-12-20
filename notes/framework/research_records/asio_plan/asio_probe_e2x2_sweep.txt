@@ -1,0 +1,45 @@
+Latencies at every buffer size (asio_probe --rate R --size N; the E2x2, TOPPING Pro USB Audio Device, driver version 1354); the device restored to 192000 Hz after
+rate 192000 size 32 :: ASIOSetSampleRate(192000): ok || buffers of 32 frames: input latency 320 frames (1.667 ms), output latency 672 frames (3.500 ms), sum 992 frames (5.167 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 192000 size 64 :: ASIOSetSampleRate(192000): ok || buffers of 64 frames: input latency 352 frames (1.833 ms), output latency 672 frames (3.500 ms), sum 1024 frames (5.333 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 192000 size 128 :: ASIOSetSampleRate(192000): ok || buffers of 128 frames: input latency 416 frames (2.167 ms), output latency 672 frames (3.500 ms), sum 1088 frames (5.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 192000 size 256 :: ASIOSetSampleRate(192000): ok || buffers of 256 frames: input latency 544 frames (2.833 ms), output latency 672 frames (3.500 ms), sum 1216 frames (6.333 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 192000 size 512 :: ASIOSetSampleRate(192000): ok || buffers of 512 frames: input latency 800 frames (4.167 ms), output latency 1056 frames (5.500 ms), sum 1856 frames (9.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 192000 size 1024 :: ASIOSetSampleRate(192000): ok || buffers of 1024 frames: input latency 1312 frames (6.833 ms), output latency 1632 frames (8.500 ms), sum 2944 frames (15.333 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 192000 size 2048 :: ASIOSetSampleRate(192000): ok || buffers of 2048 frames: input latency 2336 frames (12.167 ms), output latency 2784 frames (14.500 ms), sum 5120 frames (26.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 192000 size 4096 :: ASIOSetSampleRate(192000): ok || buffers of 4096 frames: input latency 4384 frames (22.833 ms), output latency 5088 frames (26.500 ms), sum 9472 frames (49.333 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 192000 size 8192 :: ASIOSetSampleRate(192000): ok || buffers of 8192 frames: input latency 8480 frames (44.167 ms), output latency 9696 frames (50.500 ms), sum 18176 frames (94.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 48000 size 32 :: ASIOSetSampleRate(48000): ok || buffers of 32 frames: input latency 104 frames (2.167 ms), output latency 168 frames (3.500 ms), sum 272 frames (5.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 48000 size 64 :: ASIOSetSampleRate(48000): ok || buffers of 64 frames: input latency 136 frames (2.833 ms), output latency 168 frames (3.500 ms), sum 304 frames (6.333 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 48000 size 128 :: ASIOSetSampleRate(48000): ok || buffers of 128 frames: input latency 200 frames (4.167 ms), output latency 264 frames (5.500 ms), sum 464 frames (9.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 48000 size 256 :: ASIOSetSampleRate(48000): ok || buffers of 256 frames: input latency 328 frames (6.833 ms), output latency 408 frames (8.500 ms), sum 736 frames (15.333 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 48000 size 512 :: ASIOSetSampleRate(48000): ok || buffers of 512 frames: input latency 584 frames (12.167 ms), output latency 696 frames (14.500 ms), sum 1280 frames (26.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 48000 size 1024 :: ASIOSetSampleRate(48000): ok || buffers of 1024 frames: input latency 1096 frames (22.833 ms), output latency 1272 frames (26.500 ms), sum 2368 frames (49.333 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 48000 size 2048 :: ASIOSetSampleRate(48000): ok || buffers of 2048 frames: input latency 2120 frames (44.167 ms), output latency 2424 frames (50.500 ms), sum 4544 frames (94.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+rate 48000 size 4096 :: ASIOSetSampleRate(48000): ok || buffers of 4096 frames: ASIOCreateBuffers: hardware malfunction (ASE_HWMalfunction)
+rate 48000 size 8192 :: ASIOSetSampleRate(48000): ok || buffers of 8192 frames: ASIOCreateBuffers: hardware malfunction (ASE_HWMalfunction)
+
+Runs of 3 s at 192000 Hz, outputs silent (asio_probe --size N --run 3)
+=== size 32
+  run: 3.0 s at 192000 Hz, buffers of 32 frames for 6 inputs and 6 outputs, outputs silent
+    callbacks: 18000 (with time info 18000); 18000.0 expected from the rate
+    period: mean 0.1667 ms, min 0.0030 ms, max 1.2867 ms; 0.1667 ms expected (N / fs)
+    sample position: from 0 to 575968, steps from 32 to 32 frames
+    the driver's system time: 3000.000 ms over the run against 3000.141 ms of the performance counter; it changed in 2729 of 17999 callbacks
+    ASIOGetSamplePosition after the stop: 575968
+    messages: reset requests 0, resyncs 0, latencies changed 0, overloads 0, rate changes 0
+=== size 256
+  run: 3.0 s at 192000 Hz, buffers of 256 frames for 6 inputs and 6 outputs, outputs silent
+    callbacks: 2250 (with time info 2250); 2250.0 expected from the rate
+    period: mean 1.3339 ms, min 0.6812 ms, max 3.0505 ms; 1.3333 ms expected (N / fs)
+    sample position: from 0 to 575744, steps from 256 to 256 frames
+    the driver's system time: 2999.000 ms over the run against 2999.936 ms of the performance counter; it changed in 2148 of 2249 callbacks
+    ASIOGetSamplePosition after the stop: 575744
+    messages: reset requests 0, resyncs 0, latencies changed 0, overloads 0, rate changes 0
+=== size 2048
+  run: 3.0 s at 192000 Hz, buffers of 2048 frames for 6 inputs and 6 outputs, outputs silent
+    callbacks: 282 (with time info 282); 281.2 expected from the rate
+    period: mean 10.6717 ms, min 9.7555 ms, max 11.7559 ms; 10.6667 ms expected (N / fs)
+    sample position: from 0 to 575488, steps from 2048 to 2048 frames
+    the driver's system time: 2998.000 ms over the run against 2998.738 ms of the performance counter; it changed in 281 of 281 callbacks
+    ASIOGetSamplePosition after the stop: 575488
+    messages: reset requests 0, resyncs 0, latencies changed 0, overloads 0, rate changes 0

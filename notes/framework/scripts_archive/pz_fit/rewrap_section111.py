@@ -34,9 +34,9 @@ def over(lines):
     return sum(1 for x in lines if len(x) > WIDTH and not x.startswith(("|", "#", "![")))
 
 
-def main():
-    src = SECTION.read_text(encoding="utf-8").split("\n")
-    before = over(src)
+def rewrap_text(text):
+    """The text with its prose refilled to WIDTH, as main() does for section111.md."""
+    src = text.split("\n")
     out = []
     i = 0
     in_math = False
@@ -66,7 +66,13 @@ def main():
             para.append(src[i])
             i += 1
         out.extend(fill(" ".join(para)))
-    text = "\n".join(out)
+    return "\n".join(out)
+
+
+def main():
+    src = SECTION.read_text(encoding="utf-8")
+    before = over(src.split("\n"))
+    text = rewrap_text(src)
     SECTION.write_text(text, encoding="utf-8")
     print(f"lines over {WIDTH}: {before} before, {over(text.split(chr(10)))} after")
 
