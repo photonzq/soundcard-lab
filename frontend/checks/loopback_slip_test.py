@@ -32,7 +32,10 @@ stay within two channels, for the analog loop for example (Section 70.5)
 With --asio NAME (Windows, an engine built with ENGINE_WITH_ASIO) the engine runs both streams on that ASIO driver
 instead of WASAPI, with every channel of it, the driver's callback feeding both (framework_plan.md, Section 110.18);
 --asio-size sets its buffer in frames per half (default: the driver's preferred size), and the device options and
---shared do not apply. On the E2x2, whose ASIO driver gives inputs 3 to 6 as the digital loop of outputs 3 to 6:
+--shared do not apply. Each opening then keeps the engine's console lines on the ASIO stream (`engine_asio_lines`:
+callbacks longer than a half, jumps of the position, the driver's messages), and its end line names the last count.
+On the E2x2, whose ASIO driver gives inputs 3 to 6 as the digital loop of outputs 3 to 6 (its preferred size at
+192 kHz is 2048 frames, and it offers 32 to 8192):
     --asio "TOPPING Pro USB Audio Device" --asio-size 256 --rate 192000 --outputs 1,2,3 --inputs 1,2,3"""
 import argparse
 import json
@@ -262,6 +265,14 @@ def one_opening(a, engine_path, report=None):
         except subprocess.TimeoutExpired:
             eng.kill()
         rec["kernel"] = kernel_messages(since)
+        if a.asio:  # the engine's console lines on the ASIO stream: late callbacks, jumps, the driver's messages
+            try:
+                elog.flush()
+                elog.seek(0)
+                text = elog.read()
+            except (OSError, UnicodeDecodeError):
+                text = ""
+            rec["engine_asio_lines"] = [ln.strip() for ln in text.splitlines() if "ASIO" in ln]
 
 
 def slips_of(rec):
@@ -504,9 +515,10 @@ def main():
                 f"SLIP of {s['frames']} frames ({s['packets']:g} packets) at {s['t_s']:.2f} s on "
                 f"{', '.join(s['inputs'])}" + (f", {s['zero_frames']} zero frames" if s['zero_frames'] else "")
                 for s in rec["slips"]) or "no slip"
+            asio = [ln.split("] ", 2)[-1] for ln in rec.get("engine_asio_lines", []) if "since the start" in ln]
             prog.end(f"opening {k}/{a.openings} ended at {ended}: {result}"
-                     + (f"; output ring events {ring}" if ring else "") + f"; {where}", bool(rec["slips"]),
-                     len(rec["slips"]))
+                     + (f"; output ring events {ring}" if ring else "") + (f"; {asio[-1]}" if asio else "")
+                     + f"; {where}", bool(rec["slips"]), len(rec["slips"]))
         if k < a.openings:
             time.sleep(a.pause)
     print(f"\nseries done: {prog.slipped} of {prog.done} openings slipped ({prog.slips} slips); all openings of "
