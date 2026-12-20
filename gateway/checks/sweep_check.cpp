@@ -3,7 +3,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <complex>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -14,6 +16,7 @@
 #include "gw.h"
 #include "json.h"
 #include "modules.h"
+#include "refine.h"
 #include "server.h"
 #include "sweep_calc.h"
 #include "sweeper.h"
@@ -248,6 +251,9 @@ uint64_t g_wc = 100000;
 uint64_t g_req_counter = 0;
 double g_cur_amp = 0.0;
 double g_cur_freq = 1000.0;
+// the stand-in device's gain at a tone's frequency, before its distortion; null for 1 (the automatic refinement's
+// cases, Section 108.10)
+double (*g_fake_gain)(double f) = nullptr;
 bool g_is_twin = false;
 double g_twin_f[2] = {0.0, 0.0};
 double g_twin_a[2] = {0.0, 0.0};
@@ -340,9 +346,9 @@ bool fake_copy_range(bool, uint64_t first, uint64_t end, std::vector<float>* out
         const double t = static_cast<double>(i) / kFs;
         double ch0 = 0.0, ch1 = 0.0;
         if (!g_is_twin) {
-            const double h2 = (0.002 + 0.05 * g_cur_amp) * g_cur_amp;
-            ch0 = g_cur_amp * std::sin(2.0 * kPi * g_cur_freq * t) +
-                  h2 * std::sin(2.0 * kPi * 2.0 * g_cur_freq * t);
+            const double a = (g_fake_gain ? g_fake_gain(g_cur_freq) : 1.0) * g_cur_amp;
+            const double h2 = (0.002 + 0.05 * a) * a;
+            ch0 = a * std::sin(2.0 * kPi * g_cur_freq * t) + h2 * std::sin(2.0 * kPi * 2.0 * g_cur_freq * t);
             ch1 = 0.5 * g_cur_amp * std::sin(2.0 * kPi * g_cur_freq * t);
         } else {
             const double f1 = g_twin_f[0], a1 = g_twin_a[0], f2 = g_twin_f[1], a2 = g_twin_a[1];
@@ -439,7 +445,7 @@ void cmd_hook(uint32_t code, uint32_t target, const std::vector<double>& args, c
             g_harm_vals[1] = f_req;
             g_harm_vals[2] = static_cast<double>(kDwellN);
             g_harm_vals[3] = 100.0;
-            g_harm_vals[5] = g_cur_amp;
+            g_harm_vals[5] = (g_fake_gain ? g_fake_gain(g_cur_freq) : 1.0) * g_cur_amp;
             g_harm_vals[6] = 0.1;
             g_harm_vals[7] = g_cur_amp * 0.01;
             g_harm_vals[25 + 0] = 1.0;
@@ -1049,6 +1055,172 @@ int main() {
         check_bool("a delay kept that does not fit: the sweep fails, saying to align again",
                    said("The sweep failed: the delay kept does not fit the streams; align again."), true);
         check_bool("  no step measured", harm(0) == nullptr, true);
+    }
+
+
+    // ---- the automatic refinement in the loop (framework_plan.md, Sections 108.9 and 108.10) ------------------------
+    // The final sweep_result sent, parsed; null when none was sent.
+    const auto last_result = []() -> yyjson_doc* {
+        for (auto it = g_sent.rbegin(); it != g_sent.rend(); ++it)
+            if (it->second.find("\"type\":\"sweep_result\"") != std::string::npos)
+                return yyjson_read(it->second.data(), it->second.size(), 0);
+        return nullptr;
+    };
+    const auto num_or_nan = [](yyjson_val* o, const char* k) {
+        yyjson_val* v = yyjson_obj_get(o, k);
+        return v && yyjson_is_num(v) ? yyjson_get_num(v) : kNaN;
+    };
+    // Replays the loop on the sweep's own points in the order measured: each must be the list's next step, or the next
+    // of the steps the rule (refine.h) gave on the points measured before it, which the sweeper measures before the
+    // list's next step; the rule looks again once they are all measured. "" when every point agrees, else the first
+    // disagreement.
+    const auto replay = [&](yyjson_val* res, bool by_freq, double grid_step, RefineSettings s, const char* quantity,
+                            int64_t* added_out) -> std::string {
+        yyjson_val* pts = yyjson_obj_get(res, "points");
+        const int64_t total = yyjson_get_int(yyjson_obj_get(res, "total"));
+        if (std::string(quantity) == "phase") s.phase = true;
+        std::deque<double> expect;
+        std::vector<RefinePoint> seen;
+        int64_t next_list = 0, added = 0;
+        for (size_t k = 0; k < yyjson_arr_size(pts); ++k) {
+            yyjson_val* p = yyjson_arr_get(pts, k);
+            const int64_t index = yyjson_get_int(yyjson_obj_get(p, "index"));
+            const double u = by_freq ? std::log(num_or_nan(p, "freq_hz")) : num_or_nan(p, "level_dbfs");
+            if (!expect.empty()) {
+                if (!(std::fabs(u - expect.front()) <= 1e-9))
+                    return "point " + std::to_string(k) + " at u " + std::to_string(u) + " where the rule gave " +
+                           std::to_string(expect.front());
+                if (index != total + added) return "point " + std::to_string(k) + " added with index " +
+                                                   std::to_string(index);
+                expect.pop_front();
+                ++added;
+            } else {
+                if (index != next_list) return "point " + std::to_string(k) + " is index " + std::to_string(index) +
+                                               " where the list's step " + std::to_string(next_list) + " was due";
+                ++next_list;
+            }
+            const std::string q = quantity;
+            const double level = q == "gain" ? num_or_nan(p, "gain_db") : q == "thdn" ? num_or_nan(p, "thdn_db") : kNaN;
+            seen.push_back({u, level, num_or_nan(p, "phase_deg"), refine_sigma_db(num_or_nan(p, "snr_db"))});
+            if (expect.empty()) {
+                std::vector<RefinePoint> sorted = seen;
+                std::stable_sort(sorted.begin(), sorted.end(),
+                                 [](const RefinePoint& a, const RefinePoint& b) { return a.u < b.u; });
+                const int64_t room = s.cap > 0 ? s.cap - added : -1;
+                if (room != 0)
+                    for (double x : refine_positions(sorted, grid_step, s, room)) expect.push_back(x);
+            }
+        }
+        if (!expect.empty()) return std::to_string(expect.size()) + " steps the rule gave were not measured";
+        if (next_list != total) return "the list's steps measured: " + std::to_string(next_list);
+        *added_out = added;
+        return "";
+    };
+
+    // H. A sweep of frequency through a resonance (a second-order low-pass at 1.1 kHz, Q 5: +14 dB), 100 Hz to 10 kHz
+    // at 3 points a decade, the refinement on with its defaults: the gain compared, points inserted where the gain
+    // changes, measured before the list's next step; a THD+N limit that a point added passes but no step of the list:
+    // the sweep goes on.
+    {
+        sweep_init();
+        fake_delay_reset(kFakeOffset, 0);
+        g_cmds.clear();
+        g_sent.clear();
+        g_wc = 100000;
+        g_req_counter = 0;
+        g_fake_gain = [](double f) {
+            const std::complex<double> s(0.0, f / 1100.0);
+            return std::abs(1.0 / (1.0 + s / 5.0 + s * s));
+        };
+        handle_json(R"({"type":"sweep","action":"start","levels":{"start_dbfs":-20,"stop_dbfs":-20},)"
+                    R"("freqs":{"start_hz":100,"stop_hz":10000,"per_decade":3},"outputs":1,"response":0,)"
+                    R"("settle_ms":30,"dwell_ms":100,"stops":{"thdn_db":-32.5},"refine":{"on":true}})");
+        sweep_wait_idle_for_check();
+        g_fake_gain = nullptr;
+        yyjson_doc* rd = last_result();
+        yyjson_val* res = rd ? yyjson_doc_get_root(rd) : nullptr;
+        check_bool("refinement, sweep of frequency: complete", res && said("\"phase\":\"complete\""), true);
+        if (res) {
+            RefineSettings s;
+            s.on = true;
+            int64_t added = -1;
+            const std::string why = replay(res, true, std::log(std::pow(10.0, 1.0 / 3.0)), s, "gain", &added);
+            check_str("  every step the list's next or the rule's next, on the points measured before it", why, "");
+            check_bool("  points added (some)", added > 0, true);
+            check_num("  the result's count of points added", num_or_nan(res, "added"), static_cast<double>(added), 0.0);
+            check_num("  the list's total unchanged (steps)", num_or_nan(res, "total"), 7.0, 0.0);
+            bool over = false, stopped_any = false;
+            yyjson_val* pts = yyjson_obj_get(res, "points");
+            for (size_t k = 0; k < yyjson_arr_size(pts); ++k) {
+                yyjson_val* p = yyjson_arr_get(pts, k);
+                if (yyjson_get_int(yyjson_obj_get(p, "index")) >= 7 && num_or_nan(p, "thdn_db") > -32.5) over = true;
+                yyjson_val* sb = yyjson_obj_get(p, "stopped_by");
+                if (sb && yyjson_is_str(sb)) stopped_any = true;
+            }
+            check_bool("  a point added passed the THD+N limit of -32.5 dB", over, true);
+            check_bool("  and stopped nothing: the stop rules judge the list's steps only", stopped_any, false);
+            yyjson_val* rs = yyjson_obj_get(yyjson_obj_get(res, "settings"), "refine");
+            check_bool("  the result's settings repeat the refinement's", rs && yyjson_is_obj(rs), true);
+            const std::string& last_status = [] () -> const std::string& {
+                static const std::string none;
+                for (auto it = g_sent.rbegin(); it != g_sent.rend(); ++it)
+                    if (it->second.find("\"type\":\"sweep_status\"") != std::string::npos) return it->second;
+                return none;
+            }();
+            check_bool("  the last status counts the points added",
+                       last_status.find("\"added\":" + std::to_string(added)) != std::string::npos, true);
+        }
+        if (rd) yyjson_doc_free(rd);
+    }
+
+    // I. A sweep of level, -50 to -10 dBFS in 10 dB steps at 1 kHz, the refinement comparing the THD+N (its default on
+    // a sweep of level) with a cap of 3 points: the THD+N rises 1.5 to 8.1 dB a step, and the cap stops the rule.
+    {
+        sweep_init();
+        fake_delay_reset(kFakeOffset, 0);
+        g_cmds.clear();
+        g_sent.clear();
+        g_wc = 100000;
+        g_req_counter = 0;
+        handle_json(R"({"type":"sweep","action":"start","levels":{"start_dbfs":-50,"stop_dbfs":-10,"step_db":10},)"
+                    R"("freqs":{"start_hz":1000},"outputs":1,"response":0,"settle_ms":30,"dwell_ms":100,)"
+                    R"("refine":{"on":true,"cap":3}})");
+        sweep_wait_idle_for_check();
+        yyjson_doc* rd = last_result();
+        yyjson_val* res = rd ? yyjson_doc_get_root(rd) : nullptr;
+        check_bool("refinement, sweep of level: complete", res && said("\"phase\":\"complete\""), true);
+        if (res) {
+            RefineSettings s;
+            s.on = true;
+            s.cap = 3;
+            int64_t added = -1;
+            const std::string why = replay(res, false, 10.0, s, "thdn", &added);
+            check_str("  every step the list's next or the rule's next (THD+N compared)", why, "");
+            check_num("  the cap reached (points added)", static_cast<double>(added), 3.0, 0.0);
+        }
+        if (rd) yyjson_doc_free(rd);
+    }
+
+    // J. Refusals of the refinement's settings, by name.
+    {
+        sweep_init();
+        fake_delay_reset(kFakeOffset, 0);
+        const auto refused = [&](const char* refine, const char* text) {
+            g_sent.clear();
+            handle_json(std::string(R"({"type":"sweep","action":"start","levels":{"start_dbfs":-20,"stop_dbfs":-20},)"
+                                    R"("freqs":{"start_hz":1000},"outputs":1,"refine":)") + refine + "}");
+            sweep_wait_idle_for_check();
+            return said(text);
+        };
+        check_bool("refusal: a threshold of 0 dB", refused(R"({"on":true,"threshold_db":0})",
+                   "the refinement's threshold must be above 0 dB"), true);
+        check_bool("refusal: a finest spacing of 1/0.5", refused(R"({"on":true,"finest":0.5})",
+                   "the refinement's finest spacing must be"), true);
+        check_bool("refusal: a cap of 2.5 points", refused(R"({"on":true,"cap":2.5})",
+                   "the refinement's cap must be a whole number"), true);
+        check_bool("refusal: an unknown quantity", refused(R"({"on":true,"quantity":"noise"})",
+                   "unknown refinement quantity 'noise'"), true);
+        check_bool("refusal: refine not an object", refused("true", "refine must be an object"), true);
     }
 
     sweep_set_test_env(nullptr);
