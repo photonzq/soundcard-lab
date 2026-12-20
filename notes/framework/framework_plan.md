@@ -23897,7 +23897,9 @@ event up, a reader finds the event missing, and the holding writer's record read
 was C4456 in `dsp_checks.cpp`, line 268, a loop variable `m` that hides an outer one, from the STI's speech-noise
 commit and not from this change. In 30 further runs `core_checks` passed every time, and no record it accepted was
 inconsistent. The writers of its stress test gave up 1194 events over the 30 runs, about 40 a run, and none
-of the last 1024 events was missing at the end of any run. Not done: a build and the checks on Linux.
+of the last 1024 events was missing at the end of any run. On the Linux test computer, at aecc8f09,
+`build.sh --run-checks` compiled with no warning and passed all 76 check programs, and `core_checks` passed 20
+runs out of 20; its four cores let the writers give up more events, 1706 over the 20 runs, and none was mixed.
 
 ## 108. A stepped sine can refine itself where the response changes fast, as the HP 3563A's auto resolution did
 

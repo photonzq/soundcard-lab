@@ -2119,6 +2119,7 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `event_ring/table107_1_to_list.py` | 107.1's table of events by thread turned into a list, so that the plan's tables run in reading order and Table 261 is free again; committed by `commit_list107_1.py`. Argument: the repository root. | Historical |
 | `event_ring/notes_claim_built.py` | Plan Section 5's paragraph on the event ring's writers, Section 107.5's decision and the new 107.6 (the slot claim as built and checked), and these rows. Argument: the repository root. | Historical |
 | `event_ring/commit_claim_built.py` | The commit of `events.h`, `core_checks.cpp`, those notes and these scripts through a temporary index. | Historical |
+| `event_ring/notes_claim_linux.py` | Plan Section 107.6: the run on the Linux test computer; this row; committed by `commit_claim_linux.py`. Argument: the repository root. | Historical |
 
 ## Automatic refinement of a stepped sine, the HP 3563A's auto resolution (`auto_refinement/`, plan Section 108)
 
