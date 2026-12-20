@@ -2113,3 +2113,13 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `event_ring/commit_section107_1.py` | The commit of that change through a temporary index. | Historical |
 | `event_ring/renumber_table107_1.py` | 107.1's table renumbered 255 to 261, since Tables 255 to 260 were claimed for Section 108 first; and its commit through a temporary index (`commit_table107_1.py`). Argument: the repository root. | Historical |
 | `event_ring/table107_1_to_list.py` | 107.1's table of events by thread turned into a list, so that the plan's tables run in reading order and Table 261 is free again; committed by `commit_list107_1.py`. Argument: the repository root. | Historical |
+
+## Automatic refinement of a stepped sine, the HP 3563A's auto resolution (`auto_refinement/`, plan Section 108)
+
+| Script | What it did | Status |
+|---|---|---|
+| `auto_refinement/refinement_numbers.py` | Plan Section 108's numbers: the 3563A's test (Eq. 440) on the FRA page's default grid with each feature at 64 positions across one interval (Table 255), the threshold's cases (Table 256), four tests (magnitude, phase, trend, an extreme between two points; Eqs. 441 to 443, Table 257), and the noise margin from the FRA's SNR (Eq. 444, Table 258). Output in `../research_records/auto_refinement/refinement_numbers.txt`. | Historical |
+| `auto_refinement/fig_refinement.py` | Plan Figures 330 to 336: the resonance and the notch with the points the rule adds (plots), the rule, and a flow diagram for each design of Section 108.6 (flow_style.py, its layout check passing). | Historical |
+| `auto_refinement/section108.md` | The text of plan Section 108 as inserted. | Historical |
+| `auto_refinement/notes_refinement_design.py` | Appends plan Section 108, reference [H14] after [H13], Section 108 named in Table 29's row, and these rows; checks the section's numbers are free and its tables' cell counts. | Historical |
+| `auto_refinement/commit_section108.py` | The commit of the section, its figures, its output and these scripts through a temporary index, the plan and this README as the committed versions with these changes alone. | Historical |

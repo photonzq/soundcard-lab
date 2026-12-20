@@ -1,0 +1,68 @@
+
+====================================================================================================
+1. The 3563A's magnitude test, T = 2 dB, finest 1/100, the feature at 64 positions across 885.9 to 1128.8 Hz
+====================================================================================================
+grid: 100 Hz to 10 kHz, 20 points, ratio 1.2743; grid alone 6.20 s
+response                 insertion      mean added max passes median err dB worst err dB mean time s
+Resonance, Q = 10        proportional         39.4          3         0.246        8.201       18.42
+Resonance, Q = 10        bisection            45.6          4         0.887        8.201       20.33
+Resonance, Q = 50        proportional         57.2          5         0.413       21.453       23.93
+Resonance, Q = 50        bisection            58.1          6         4.290       21.453       24.22
+Notch, 40 dB, Q = 5      proportional         33.2          5         1.456       37.697       16.50
+Notch, 40 dB, Q = 5      bisection            22.2          7         6.612       37.697       13.07
+Butterworth, 4th order   proportional         37.9          2           nan          nan       17.95
+Butterworth, 4th order   bisection            61.2          3           nan          nan       25.16
+Flat                     proportional          0.0          0           nan          nan        6.20
+Flat                     bisection             0.0          0           nan          nan        6.20
+
+====================================================================================================
+2. The threshold's cases on the resonance of Q = 50, magnitude test, in proportion to the change
+====================================================================================================
+ T dB mean added max passes median err dB worst err dB mean time s
+  1.0      127.7          5         0.060       21.453       45.80
+  2.0       57.2          5         0.413       21.453       23.93
+  3.0       33.6          5         0.900       21.453       16.63
+  6.0        8.0          4        13.747       21.453        8.68
+
+====================================================================================================
+3. Four tests, in proportion to the change, T = 2 dB, phase 30 degrees, bracket margin T/4
+====================================================================================================
+response                 test       mean added max passes median err dB worst err dB mean time s
+Resonance, Q = 10        magnitude        39.4          3         0.246        8.201       18.42
+Resonance, Q = 10        phase            41.4          3         0.055        0.246       19.04
+Resonance, Q = 10        trend            17.5          4         0.059        4.995       11.62
+Resonance, Q = 10        bracket          43.2          5         0.009        0.082       19.60
+Resonance, Q = 50        magnitude        57.2          5         0.413       21.453       23.93
+Resonance, Q = 50        phase            63.0          4         0.038        0.170       25.72
+Resonance, Q = 50        trend            33.3          5         0.053       17.613       16.54
+Resonance, Q = 50        bracket          64.4          6         0.012        0.074       26.15
+Notch, 40 dB, Q = 5      magnitude        33.2          5         1.456       37.697       16.50
+Notch, 40 dB, Q = 5      phase            44.3          4         0.859        2.943       19.94
+Notch, 40 dB, Q = 5      trend            36.1          7         1.456       37.697       17.40
+Notch, 40 dB, Q = 5      bracket          45.9          5         1.456        3.095       20.44
+Butterworth, 4th order   magnitude        37.9          2           nan          nan       17.95
+Butterworth, 4th order   phase            39.1          2           nan          nan       18.31
+Butterworth, 4th order   trend             1.9          1           nan          nan        6.80
+Butterworth, 4th order   bracket          37.9          2           nan          nan       17.95
+Flat                     magnitude         0.0          0           nan          nan        6.20
+Flat                     phase             0.0          0           nan          nan        6.20
+Flat                     trend             0.0          0           nan          nan        6.20
+Flat                     bracket           0.0          0           nan          nan        6.20
+Flat, 1 ms delay         magnitude         0.0          0           nan          nan        6.20
+Flat, 1 ms delay         phase           106.0          4           nan          nan       39.06
+Flat, 1 ms delay         trend             0.0          0           nan          nan        6.20
+Flat, 1 ms delay         bracket           0.0          0           nan          nan        6.20
+
+====================================================================================================
+4. The noise margin: the scatter of a point's magnitude and phase from its SNR (plan Eq. 157)
+====================================================================================================
+sigma_dB = 6.142 / sqrt(SNR), sigma_diff = sqrt(2) sigma_dB, sigma_phase = 1 / sqrt(2 SNR) rad;
+P(noise alone > 2 dB) = 2 (1 - Phi(2 / sigma_diff)) for two equal points
+ SNR dB  sigma dB  sigma diff dB  3 sigma diff   P > 2 dB  sigma deg
+   10.0    1.9422         2.7467        8.2402   4.67e-01     12.812
+   20.0    0.6142         0.8686        2.6058   2.13e-02      4.051
+   22.3    0.4713         0.6665        1.9996   2.69e-03      3.109
+   30.0    0.1942         0.2747        0.8240   3.30e-13      1.281
+   40.0    0.0614         0.0869        0.2606   0.00e+00      0.405
+   60.0    0.0061         0.0087        0.0261   0.00e+00      0.041
+3 sigma of the difference below 2 dB needs SNR > 169.8 = 22.30 dB
