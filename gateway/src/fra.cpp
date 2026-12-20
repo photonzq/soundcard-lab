@@ -16,6 +16,8 @@
 #include "defaults.h"
 #include "generator.h"
 #include "room_acoustics.h"
+#include "sti.h"
+#include "sti_levels.h"
 #include "sweep_harmonics.h"
 #include "gw.h"
 #include "impedance.h"
@@ -72,6 +74,8 @@ bool g_has_impulse = false;
 FraImpulse g_impulse = {};
 std::string g_gated_json;
 std::string g_room_json;  // fra_room of the impulse kept (Section 13.4)
+StiMtf g_sti_mtf;         // the impulse's transfer per octave for the STI (framework_plan.md, Section 106)
+std::string g_sti_json;  // fra_sti of the impulse kept (Section 13.6)
 std::string g_harmonics_json;  // fra_harmonics of the impulse kept, empty when it has none (Section 13.3)
 
 // Hooks
@@ -100,6 +104,17 @@ void emit_align_views(const std::string& text) {
 void emit_page(int page, const std::string& text) {
     if (g_send_hook) g_send_hook(2, page, text);
     if (page > 0) send_page(page, text, false);
+}
+
+// fra_sti for the transfer kept and the levels as they are now (sti_levels.cpp).
+std::string sti_message_now() {
+    StiLevels lv;
+    std::string speech, noise, note;
+    const bool ok = sti_levels_current(static_cast<int>(g_impulse.response), &lv, &speech, &noise, &note);
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    std::string text = json_text(d, sti_json(d, g_sti_mtf, ok ? &lv : nullptr, speech, noise, note));
+    yyjson_mut_doc_free(d);
+    return text;
 }
 
 bool fra_slot_available() { return G->results != nullptr && results_slot(G->results, "fra") != nullptr; }
@@ -398,6 +413,8 @@ void poll_fra_body() {
             g_gated_json.clear();
             g_harmonics_json.clear();
             g_room_json.clear();
+            g_sti_json.clear();
+            g_sti_mtf = StiMtf{};
             yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
             std::string msg = json_text(d, fra_impulse_json(d, g_impulse));
             yyjson_mut_doc_free(d);
@@ -419,6 +436,14 @@ void poll_fra_body() {
                 g_room_json = json_text(rd, room_acoustics_json(rd, room));
                 yyjson_mut_doc_free(rd);
                 emit_view(g_room_json);
+            }
+            // The speech transmission index (framework_plan.md, Section 106): the response's transfer per octave once
+            // per run, seven filters and fourteen sums each; the levels are applied again when they change.
+            g_sti_mtf = sti_mtf(g_impulse);
+            if (room.ok) sti_attach_room(&g_sti_mtf, room);
+            if (g_sti_mtf.ok || !g_sti_mtf.message.empty()) {
+                g_sti_json = sti_message_now();
+                emit_view(g_sti_json);
             }
         }
     }
@@ -479,6 +504,13 @@ const FraImpulse* fra_impulse() { return g_has_impulse ? &g_impulse : nullptr; }
 const std::string& fra_gated_json() { return g_gated_json; }
 const std::string& fra_harmonics_json() { return g_harmonics_json; }
 const std::string& fra_room_json() { return g_room_json; }
+const std::string& fra_sti_json() { return g_sti_json; }
+
+void fra_sti_refresh() {
+    if (!g_has_impulse || (!g_sti_mtf.ok && g_sti_mtf.message.empty())) return;
+    g_sti_json = sti_message_now();
+    emit_view(g_sti_json);
+}
 
 void fra_set_sweep_running_hook(bool (*running)()) { g_sweep_running = running; }
 void fra_set_calibration_hooks(const FraCalibrationHooks* hooks) { g_cal = hooks; }
@@ -499,12 +531,16 @@ void fra_set_impulse_for_check(const FraImpulse* imp) {
         g_gated_json.clear();
         g_harmonics_json.clear();
         g_room_json.clear();
+        g_sti_json.clear();
+        g_sti_mtf = StiMtf{};
     } else {
         g_has_impulse = false;
         g_impulse = FraImpulse{};
         g_gated_json.clear();
         g_harmonics_json.clear();
         g_room_json.clear();
+        g_sti_json.clear();
+        g_sti_mtf = StiMtf{};
     }
 }
 
@@ -543,6 +579,8 @@ void fra_init() {
     g_gated_json.clear();
     g_harmonics_json.clear();
     g_room_json.clear();
+    g_sti_json.clear();
+    g_sti_mtf = StiMtf{};
     g_test_mode = false;
     g_test_fra = nullptr;
     g_test_imp = nullptr;
@@ -600,6 +638,8 @@ void fra_results_closed() {
     g_gated_json.clear();
     g_harmonics_json.clear();
     g_room_json.clear();
+    g_sti_json.clear();
+    g_sti_mtf = StiMtf{};
     g_status_json.clear();
     g_status_run = -1;
     g_started_run = 0;  // the run went with the engine's results: nothing to wait for
@@ -626,6 +666,7 @@ void fra_views_added(int page, unsigned added) {
         emit_page(page, msg);
         if (!g_harmonics_json.empty()) emit_page(page, g_harmonics_json);
         if (!g_room_json.empty()) emit_page(page, g_room_json);
+        if (!g_sti_json.empty()) emit_page(page, g_sti_json);
     }
 }
 

@@ -290,6 +290,24 @@ Zpk lp2hp_zpk(const Zpk& in, double wo) {
     return out;
 }
 
+// SciPy's lp2bp_zpk: the low-pass prototype to a band-pass of centre wo and width bw (rad/s); each pole and zero
+// becomes the pair h +- sqrt(h^2 - wo^2), h = x bw/2, and the zeros at infinity go to the origin.
+Zpk lp2bp_zpk(const Zpk& in, double wo, double bw) {
+    Zpk out;
+    const int degree = static_cast<int>(in.p.size()) - static_cast<int>(in.z.size());
+    const auto map = [&](const cplx& x, std::vector<cplx>* v) {
+        const cplx h = x * (bw / 2.0);
+        const cplx r = std::sqrt(h * h - cplx(wo * wo, 0.0));
+        v->push_back(h + r);
+        v->push_back(h - r);
+    };
+    for (const cplx& z : in.z) map(z, &out.z);
+    for (const cplx& p : in.p) map(p, &out.p);
+    for (int i = 0; i < degree; ++i) out.z.push_back(cplx(0.0, 0.0));
+    out.k = in.k * std::pow(bw, degree);
+    return out;
+}
+
 Zpk bilinear_zpk(const Zpk& in, double fs) {
     Zpk out;
     const double fs2 = 2.0 * fs;

@@ -16,27 +16,10 @@ const double kNaN = std::numeric_limits<double>::quiet_NaN();
 const double kDecayStepMs = 5.0;
 const char* kLabels[] = {"63", "125", "250", "500", "1k", "2k", "4k", "8k"};
 
-// SciPy's lp2bp_zpk: the low-pass prototype to a band-pass of centre wo and width bw (rad/s).
-Zpk lp2bp(const Zpk& in, double wo, double bw) {
-    Zpk out;
-    const int degree = static_cast<int>(in.p.size()) - static_cast<int>(in.z.size());
-    const auto map = [&](const cplx& x, std::vector<cplx>* v) {
-        const cplx h = x * (bw / 2.0);
-        const cplx r = std::sqrt(h * h - cplx(wo * wo, 0.0));
-        v->push_back(h + r);
-        v->push_back(h - r);
-    };
-    for (const cplx& z : in.z) map(z, &out.z);
-    for (const cplx& p : in.p) map(p, &out.p);
-    for (int i = 0; i < degree; ++i) out.z.push_back(cplx(0.0, 0.0));
-    out.k = in.k * std::pow(bw, degree);
-    return out;
-}
-
 // A 3rd-order Butterworth octave band-pass (six poles) from f1 to f2, its edges prewarped for the bilinear transform.
 std::vector<Biquad> octave_sos(double f1, double f2, double fs) {
     const double w1 = 2.0 * fs * std::tan(kPi * f1 / fs), w2 = 2.0 * fs * std::tan(kPi * f2 / fs);
-    return zpk2sos(bilinear_zpk(lp2bp(buttap(3), std::sqrt(w1 * w2), w2 - w1), fs));
+    return zpk2sos(bilinear_zpk(lp2bp_zpk(buttap(3), std::sqrt(w1 * w2), w2 - w1), fs));
 }
 
 struct Line {

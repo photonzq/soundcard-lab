@@ -27,6 +27,10 @@ const std::string& fra_gated_json();
 const std::string& fra_harmonics_json();
 // fra_room of the impulse kept (interfaces.md, Section 13.4), empty when it has none.
 const std::string& fra_room_json();
+// fra_sti of the impulse kept (interfaces.md, Section 13.6), and its recomputation when the levels change
+// (sti_levels.cpp): the response's transfer kept, the levels applied again.
+const std::string& fra_sti_json();
+void fra_sti_refresh();
 
 // ---- hooks registered by other parts (wiring.cpp) ----------------------------------------------------------------------
 

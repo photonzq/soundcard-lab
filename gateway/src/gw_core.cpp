@@ -16,6 +16,7 @@
 #include "modules.h"
 #include "preset.h"
 #include "remote.h"
+#include "sti_levels.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -306,6 +307,7 @@ static void close_stream() {
         if (G->reader_on) reader_free(&G->reader);
         G->reader_on = false;
         histogram_stream_closed();  // its reader reads this stream's mapping
+        sti_levels_stream_closed();  // a measurement of the STI's levels reads it too
         stream_close(G->stream);
         main_stream_closed();
     }
@@ -760,6 +762,7 @@ static std::string state_message() {
     preview_state(d, m);
     lockin_state(d, m);
     fra_state(d, m);
+    sti_levels_state(d, m);
     meters_state(d, m);
     histogram_state(d, m);
     zoom_state(d, m);
@@ -904,6 +907,7 @@ static void pump() {
             }
         }
         record_tick(t);
+        sti_levels_tick(t);  // a measurement of the STI's levels, live or from a file
         // the traces offered changed (a result arrived, or a restart withdrew one): the state at once
         if (page_count() > 0 && t >= t_avail) {
             t_avail = t + 0.2;
@@ -973,7 +977,7 @@ static void handle(const char* kind, const Msg* m) {
         return;
     } else if (main_handle(kind, m) || preview_handle(kind, m) || gen_handle(kind, m) || lockin_handle(kind, m) ||
                meters_handle(kind, m) || filter_handle(kind, m) || incontrols_handle(kind, m) ||
-               genfilter_handle(kind, m) || fra_handle(kind, m) ||
+               genfilter_handle(kind, m) || fra_handle(kind, m) || sti_levels_handle(kind, m) ||
                sweep_handle(kind, m) || impedance_handle(kind, m) || calibration_handle(kind, m) ||
                histogram_handle(kind, m) || zoom_handle(kind, m) ||
                files_handle(kind, m) || record_handle(kind, m) || preset_handle(kind, m)) {
@@ -1159,6 +1163,7 @@ void gw_init(double fps) {
     lockin_init();
     zoom_init();
     fra_init();
+    sti_levels_init();
     meters_init();
     filter_init();
     incontrols_init();

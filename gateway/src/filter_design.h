@@ -40,6 +40,7 @@ Zpk buttap(int n);                    // Butterworth, cutoff 1 rad/s
 bool besselap_mag(int n, Zpk* out);   // Bessel with norm="mag": -3 dB at 1 rad/s; false if the root finding fails
 Zpk lp2lp_zpk(const Zpk& in, double wo);
 Zpk lp2hp_zpk(const Zpk& in, double wo);
+Zpk lp2bp_zpk(const Zpk& in, double wo, double bw);  // band-pass of centre wo and width bw (rad/s)
 Zpk bilinear_zpk(const Zpk& in, double fs);
 // zpk2sos for a digital filter, pairing "nearest" (SciPy's default): the poles closest to the unit circle last.
 std::vector<Biquad> zpk2sos(const Zpk& in);

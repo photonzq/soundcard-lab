@@ -509,9 +509,10 @@ int main() {
                    j.find("\"rms_dbfs\":-0.5") != std::string::npos && j.find("\"periods\":6") != std::string::npos &&
                        j.find("\"level\":\"rms\"") != std::string::npos, true);
     }
-    // and, the phase having changed, the delay alignment the engine keeps (none here; interfaces.md, Section 13.5)
-    check_num("poll: sent 6 messages (result, impulse, room, status, the alignment to the FRA and the sweep view)",
-              static_cast<double>(g_sent.size()), 6.0, 0.0);
+    // and, the phase having changed, the delay alignment the engine keeps (none here; interfaces.md, Section 13.5);
+    // fra_sti follows fra_room (Section 13.6)
+    check_num("poll: sent 7 messages (result, impulse, room, sti, status, the alignment to the FRA and the sweep view)",
+              static_cast<double>(g_sent.size()), 7.0, 0.0);
     check_bool("poll: the alignment to the sweep view as well (target 3; plan Section 89.7)",
                g_sent.size() >= 2 && g_sent.back().first == 3 && g_sent[g_sent.size() - 2].first == 1 &&
                    g_sent.back().second == g_sent[g_sent.size() - 2].second, true);
