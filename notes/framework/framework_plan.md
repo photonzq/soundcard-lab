@@ -1416,17 +1416,18 @@ eight additions of Section 51 (two-input correlation, clipped-frame rejection, b
 measurements, Nyquist and Nichols plots, a stored FRA response with difference and ratio, and FRA limit lines), the
 lock-in's history and the Meters trend logged on disk (Sections 54 to 56), filters from their poles and zeros (Sections
 32.6 and 64), the 3D waterfall of the spectrogram's rows (Section 80.7), the REST front end (Section 50.10), the PLLs'
-frequency against time on the Lock-in page (Section 92.5) and the Meters page's speed in RPM (Section 93.10): built and
-offered to the user (a feature built in part counts as built, with what is left named in Table 29), present in the
-engine as code but not yet offered, or still to build. The columns are grouped as in the text: the four programs
-surveyed in full, five commercial or freeware programs, two hobby programs and one analyser application, four
-open-source programs, and one column for HP's six analysers from the 3561A to the 35670A, each row taking the best of
-them (Section 25). Eight rows came from the analysers: the histogram of the samples, demodulation, order tracking, the
-stepped sine with automatic resolution, curve fitting, the gain and phase margin, math on traces and limit lines. The
-marks follow the documentation cited in Table 29 [M1–M20] and, for the analysers, their manuals, data sheets and
-catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
+frequency against time on the Lock-in page (Section 92.5), the Meters page's speed in RPM (Section 93.10) and the speech
+transmission index on the FRA page (Section 106): built and offered to the user (a feature built in part counts as
+built, with what is left named in Table 29), present in the engine as code but not yet offered, or still to build. The
+columns are grouped as in the text: the four programs surveyed in full, five commercial or freeware programs, two hobby
+programs and one analyser application, four open-source programs, and one column for HP's six analysers from the 3561A
+to the 35670A, each row taking the best of them (Section 25). Eight rows came from the analysers: the histogram of the
+samples, demodulation, order tracking, the stepped sine with automatic resolution, curve fitting, the gain and phase
+margin, math on traces and limit lines. The marks follow the documentation cited in Table 29 [M1–M20] and, for the
+analysers, their manuals, data sheets and catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing:
+`scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 67 features, 60 are built and offered to the user. The
+**Where the program stands.** Figure 17 shows the result. Of the 67 features, 61 are built and offered to the user. The
 main page gives the oscilloscope with its measurements on the trace (including IEEE 181 pulse parameters, Section 51.5),
 the frequency from its crossings and its persistence, the averaged spectrum with fractional-octave bands, band power
 (Section 51.3), clipped-frame rejection (Section 51.2) and two-input correlation against lag (Section 51.1), and the
@@ -1444,7 +1445,8 @@ difference-frequency methods, multitone distortion and noise, and the crosstalk 
 Section 18). The frequency-response page measures stepped-sine responses with distortion against frequency, and impulse
 responses from sweeps, periodic noise and maximum-length sequences, against a second channel with its coherence, with
 the harmonics' levels against frequency from a synchronised sweep (Section 46) and ISO 3382 room-acoustic parameters and
-Schroeder decay curves from any complete impulse response (Section 47); it gates the impulse response, shows the phase,
+Schroeder decay curves from any complete impulse response (Section 47), and the speech transmission index from it
+with the speech and noise levels at the listener (Section 106); it gates the impulse response, shows the phase,
 smooths the magnitude in fractional octaves, and exports CSV and WAV files; it also reads a loop's gain and phase
 margins and the group delay off a response, draws Nyquist and Nichols loop plots (Section 51.6), stores a response for
 overlay, difference or ratio and checks upper and lower CSV limit lines with pass or fail (Section 51.7), and sweeps the
@@ -1468,7 +1470,7 @@ and their map of roots (Sections 32.6 and 64). The capture's gap records report 
 on an input are flagged (Section 77), a lost device leaves the engine and its results running until it is reopened
 (Section 61), and the test source simulates an input. Programs control the gateway over HTTP with the pages' own
 messages, wait for a run to end and read the state and the traces through the REST front end (Section 50.10), through
-which test runs can be scripted. The remaining 7 are still to build. Half of the 16 programs or more offer 38 of the
+which test runs can be scripted. The remaining 6 are still to build. Half of the 16 programs or more offer 38 of the
 features, at least in part; at least three of the four programs surveyed in full offer 37. Those are the core of parity,
 and all of the 38 but the decay views are built here. Two features appear in none of the 16, the pulse-height spectrum
 and the gain and phase margin of a loop, which is built here (Section 28), and one in a single program, the dynamic
@@ -1478,13 +1480,13 @@ fully and 17 in part; Section 25 compares them with the program. Four of the 16 
 documented to mark the loss at its sample index, as this program's capture does.
 
 **The next items.** Ranked by the number of the 16 programs that offer them, a partial offer counted as half, the
-features still to build lead with the decay views of a response (6.5 of 16), speech intelligibility (3.5), and the
-stepped sine with automatic resolution and clock-drift correction (2.5 each). The automation interface (10.0) is built
-(Section 50.10); short arbitrary waveforms, file playback from disk and the J-test are built (Section 48), and
-stored-response math and CSV limit lines on the FRA page are built in part (Section 51.7). Dither, the part of the test
-signals' row still open, belongs to the output's conversion to the device's word length. The remaining parts of rows
-counted as built are a zoom FFT, AM and FM in the generator (Section 100), dither on the output, general trace
-arithmetic and spectrum limit lines, the minimum phase of a response, the analysis of a recording through the
+features still to build lead with the decay views of a response (6.5 of 16), and the stepped sine with automatic
+resolution and clock-drift correction (2.5 each); speech intelligibility (3.5) is built (Section 106). The automation
+interface (10.0) is built (Section 50.10); short arbitrary waveforms, file playback from disk and the J-test are built
+(Section 48), and stored-response math and CSV limit lines on the FRA page are built in part (Section 51.7). Dither, the
+part of the test signals' row still open, belongs to the output's conversion to the device's word length. The remaining
+parts of rows counted as built are a zoom FFT, AM and FM in the generator (Section 100), dither on the output, general
+trace arithmetic and spectrum limit lines, the minimum phase of a response, the analysis of a recording through the
 measurements, the import of FRD and ZMA files, alarms on the logs, the fit of a model to a measured response, an
 equaliser designed for a device under test, with its sections shown and exported, test sequences with limits and
 reports, and the order spectrum and its maps from a tachometer, on hold (Section 25).
@@ -1560,7 +1562,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | **Acoustics** | | | |
 | Microphone correction and SPL calibration | VA [M1, calibration]; ARTA [M2, pp. 21–22]; Daqarta [M5, dw_00uu]; REW [M6, calfiles.html] | Built | Section 29: the calibrator or the sensitivity, the correction file's equaliser |
 | Room parameters (ISO 3382) | ARTA [M2, §7]; REW [M6, graph_rt60.html] | Built | Section 47: octave bands, Lundeby truncation, Schroeder decay, EDT, T20, T30, C50, C80, D50, Ts |
-| Speech intelligibility (STI) | ARTA [M2, §8]; partly REW, Pro only [M6, sti.html] | To build | Impulse responses |
+| Speech intelligibility (STI) | ARTA [M2, §8]; partly REW, Pro only [M6, sti.html] | Built | Section 106: the full STI of IEC 60268-16 from the FRA page's impulse response, with the speech and noise levels measured, typed, from the standard's speech spectrum or from a recording; STIPA and the direct method to build |
 | Equaliser design | VA [M1, equalization]; REW [M6, eqwindow.html] | Built in part: parametric and graphic equalisers in the filter of each generator source (peaking, notch and shelving sections with $Q$ from 0.1 to 100, a graphic equaliser of 10 or 31 IEC 61260-1 bands, a FIR from a wanted response; Section 31); the calibration's equaliser of peaking and shelving sections, designed to a target by bounded least squares from a loopback curve, a microphone's file or a single-channel response measured on the FRA page, and run on the input (Section 29); an equaliser designed for a device under test, its sections shown and exported, to build, and the input filter's kinds the user's open decision (Section 32.7) | `frontend/web/filterblocks.js`, `gateway/src/calibration_calc.cpp` |
 | Directivity and polar plots | ARTA [M2, §9.1] | To build | Frequency responses |
 | **Calibration, data and automation** | | | |
@@ -3035,11 +3037,12 @@ alias products at least 80 dB below full scale. The 35670A was the last: Keysigh
 | 35670A | 1993, discontinued 1 December 2018 [H10; H11] | 2 or 4 channels; 102.4 kHz on one, 51.2 kHz on two, 25.6 kHz on four [H1, p. 4] | 16 bits in two 8-bit passes, 262 144 per second [H2, pp. 1-9, 8-18] | ≥ 80 dB, 90 dB typical [H2, p. 1-5] | \$16 900, and \$5 000 more for four channels, in 1993 [H10] |
 
 **The analysers lead in network analysis, the program in audio tests.** Of the 67 features of Figure 17, the analysers
-offer 31 fully and 17 in part. Of the 60 that the program offers, they offer 45 at least in part. The other 15 are audio
+offer 31 fully and 17 in part. Of the 61 that the program offers, they offer 45 at least in part. The other 16 are audio
 tests and tools that came after them or lay outside their purpose: THD+N, the dynamic range with a $-60$ dBFS tone, the
 difference-frequency, dynamic and multitone distortion figures, distortion against frequency and against level,
 maximum-length sequences and their responses, impulse responses from logarithmic sweeps, fractional-octave smoothing,
-the J-test, loudspeaker Thiele–Small parameters, the room-acoustic parameters of ISO 3382 and equaliser design. For the
+the J-test, loudspeaker Thiele–Small parameters, the room-acoustic parameters of ISO 3382, the speech transmission
+index and equaliser design. For the
 audio tests HP sold a different instrument, the 8903B audio analyser [H10]. In turn, the analysers fully offer one
 feature that the program does not offer yet, the stepped sine with automatic resolution and level, and two that it
 offers only in part: order tracking with a tachometer, of which it reads the speed in RPM (Section 93.10), and
@@ -16940,7 +16943,7 @@ loader sends for them. Channel, output, tone and item numbers count from 1.*
 | `measurements` | Measurements | `f_lo`, `f_hi`, `harmonics` | `measure` |
 | `lockin` | Lock-in | `rate`, `means`, `stats_window`; `demods` (8): `{on, input, a, b, ref, ref_index, freq_hz, harmonic, phase_deg, poles, tau, periods, ratio_to}`; `plls` (2): `{on, channel, f_start, bandwidth, lock_limit, min_amplitude}`; `fast` (2): `{on, input, ref, tone, freq_hz, harmonic, phase_deg, poles, tau}`; `ctl`: `{on, demod, quantity, actuator, tone, setpoint, kp, ki, out_min, out_max, slew}` | Table 193's messages |
 | `meters` | Meters | `interval_s`; `harmonics`: `{on, tone, window}`; `panels`: `[{reading, channel, unit, digits, history, weighting, time}]`; `trend`: `[{reading, channel, unit, weighting, time}]`; `histogram`: `{bins, lo, hi, window_s}` | `meters` (`interval_s`, `harmonics`), a new `meters` layout message, `histogram` |
-| `fra` | FRA | `method`, `excitation`, `outputs`, `response`, `reference`, `normalize`, `low_hz`, `high_hz`, `points`, `level_dbfs`, `level` ("rms" or "peak"), `settle_ms`, `dwell_ms`, `sweep_s`, `order`, `repeats`, `trigger_level`, `timeout_s`, `tail_s`, `filtered`; `gate`: `{start_ms, end_ms, taper_ms, at_peak}` | a new `fra` `settings` message |
+| `fra` | FRA | `method`, `excitation`, `outputs`, `response`, `reference`, `normalize`, `low_hz`, `high_hz`, `points`, `level_dbfs`, `level` ("rms" or "peak"), `settle_ms`, `dwell_ms`, `sweep_s`, `order`, `repeats`, `trigger_level`, `timeout_s`, `tail_s`, `filtered`; `gate`: `{start_ms, end_ms, taper_ms, at_peak}`; `sti`: `{measure_s, speech, noise}`, the STI's levels without the measured ones (Section 106.10) | a new `fra` `settings` message; `sti` `settings` |
 | `sweeps` | Sweeps | `stimulus`, `outputs`, `response`, `reference`, `input`; `levels`: `{start_dbfs, stop_dbfs, step_db}`; `freqs`: `{mode, start_hz, stop_hz, per_decade}`; `order`, `settle_ms`, `dwell_ms`, `window`, `harmonics`, `thdn_target_pct`; `stops`: each of `thdn_db`, `compression_db`, `max_vrms`, `max_w` as `{on, value}`, and `load_ohm` | a new `sweep` `settings` message |
 | `impedance` | Impedance | `mode`, `u1`, `u2`, `input_type`, `outputs`, `dbfs`, `r`, `low_hz`, `high_hz`, `points`, `settle_ms`, `dwell_ms`, `std`, `skip`, `interp`, `spot_hz`, `spot_tau`; `ts`: `{method, fit_mode, re_ohm, diameter_mm, sd_cm2, added_mass_g, box_volume_l}` | `impedance` `settings`, `impedance_ts` `settings` |
 
@@ -23163,7 +23166,7 @@ response, and the gateway already turns it into the room parameters of Section 4
 response: the speech level and the background noise at the listener, in octave bands, and for two of its steps in
 absolute sound pressure. This section says which step needs which input, the ways each level can reach the program,
 what the microphone's calibration decides, which octave filters the STI needs, where it appears and what the code
-needs; Table 250 lists the decisions. Nothing is built.
+needs; Table 250 lists the decisions. Section 106.9 gives the test noise and Section 106.10 what was built.
 
 The method is that of IEC 60268-16:2020, which has not been read here. Its steps and constants are taken from benchmark
 problem A-21 of the Architectural Institute of Japan [AIJ benchmark A-21, "Speech Transmission Index",
@@ -23422,7 +23425,7 @@ to send the user there for the response.
 - **The computation**, in the gateway beside `room_acoustics.cpp` (`sti.cpp`): the octave filters of Section 106.5,
   Eq. 433 at the fourteen exact modulation frequencies, Eqs. 434 to 436 with the constants of Tables A.1 to A.3 cited
   to the standard and to A-21 where they are typed, and a message `fra_sti` replayed to pages that join, as `fra_room`
-  is (interfaces.md, Section 13.4, gains its form when it is built).
+  is (interfaces.md, Section 13.4); its form, as built, is in interfaces.md, Section 13.6.
 - **The levels' settings**: the source and the seven values for the speech and for the noise, the measuring time, and
   the case of Table 250 without calibration, in the FRA state and its presets (Section 86).
 - **The octave level over a time**, for the measured and the recorded levels: either the main page's averaged
@@ -23439,7 +23442,7 @@ to send the user there for the response.
 
 ### 106.8 The decisions
 
-*Table 250. The decisions of the STI, each with its cases and what follows; none is taken.*
+*Table 250. The decisions of the STI, each with its cases and what follows; the user's choices are in Table 252.*
 
 | Decision | Cases | What follows |
 |---|---|---|
@@ -23453,3 +23456,231 @@ to send the user there for the response.
 | The test noise | A new generator shape with Table A.4; the generator's FIR fed with Table A.4 | A fixed shape against a general tool the user sets |
 | Where it appears | A panel on the FRA page; a page of its own | One page's order against a guided sequence |
 | Scope | Full STI from the response only; later STIPA, direct, played and recorded | STIPA needs its test signal and the direct analysis |
+
+### 106.9 The test noise is built when it is added, from a seed, and needs no file
+
+The speech level is measured with a test noise of Table A.4's spectrum playing (Section 106.2). The user asked that the
+noise be made when it is used, because recordings of several megabytes shipped with the program do not suit the small
+single-board computers the program also aims at, and asked whether a separate tool should make the noise once at the
+first start, as FFTW keeps the wisdom of its planner. The noise is built when its Generator row is added, in about
+10 ms, and kept only while it plays; a file made at the first start would save nothing, so none is made. Figures 319
+to 323 show the five ways considered, and Table 251 compares them.
+
+**A periodic table built when the noise is added (Figure 319), as built.** The Generator's periodic noise
+(`gen_add_periodic_noise`, `engine/src/generator.cpp`) fills the bins $k$ of one period of $N = 2^m$ frames within its
+band with random phases from its seed, turns them into a table of $N$ samples by one inverse transform, and plays the
+table again and again. A third spectrum, Speech, IEC 60268-16 (`gen_add_sti_speech_noise`, sub-kind 2 of source kind
+8), makes the noise pink within each of the seven octaves and scales each octave so that its power is Table A.4's on
+the bins the period holds. With $K_o$ the bins of octave $o$ within the row's band, the bins with
+$f_m 10^{-0.15} \le k f_s/N < f_m 10^{0.15}$ for the octave's midband $f_m$ of Section 106.1, and $T_o$ the octave's
+level in Table A.4, the bin amplitude $a_k = g_o/\sqrt{k}$ gives the octave the power $\sum_{k \in K_o} g_o^2/k$. That
+power equals $10^{T_o/10}$ when
+
+$$
+g_o = \sqrt{\frac{10^{T_o/10}}{\sum_{k \in K_o} 1/k}}, \qquad a_k = \frac{g_o}{\sqrt{k}}\ \ (k \in K_o), \qquad
+a_k = 0\ \ \text{outside the seven octaves} .
+\tag{438}
+$$
+
+The table is then scaled to the row's rms, which moves every octave by the same amount. At $f_s = 48$ kHz and
+$N = 65\,536$ the bins lie $f_s/N = 0.732\,421\,875$ Hz apart. The 1 kHz octave, 707.95 to 1412.54 Hz, holds bins 967
+to 1928, whose $\sum 1/k = 0.690\,816$; with $T = -6$ dB, $10^{-0.6} = 0.251\,189$ and
+$g = \sqrt{0.251\,189/0.690\,816} = 0.603\,002$. The other octaves follow in the same way
+(`scripts_archive/sti_check/sti_testnoise_numbers.py`). When an octave holds hundreds of bins the sum is close to
+$0.3 \ln 10 = 0.690\,776$, but not at short periods: at $N = 4096$ the 125 Hz octave holds only bins 8 to 15, whose
+$\sum 1/k = 0.725\,372$, and $0.3 \ln 10$ in its place would leave that octave
+$10 \log_{10}(0.725\,372/0.690\,776) = 0.21$ dB off. Eq. 438 is exact at any period.
+
+Nothing in the table depends on the machine: the phases come from the seed through the engine's own hash, so a seed
+gives the same noise everywhere. The table holds $4N$ bytes, 256 KiB at $N = 65\,536$, for as long as the row plays.
+While it is built, the spectrum ($N + 2$ doubles), the inverse transform's output ($N$ doubles) and the table ($N$
+floats) take 1.25 MiB together for a moment, besides the transform's plan. The engine's check
+(`engine/diagnostics/dsp_checks.cpp`) builds the noise at 65 536 frames and 48 kHz: every octave lies within
+$2 \times 10^{-7}$ dB of Table A.4 relative to the 500 Hz octave, the power outside the seven octaves is
+$1.1 \times 10^{-14}$ of the power inside, the 1 kHz octave is pink to $9.5 \times 10^{-7}$, and the build took 10.24
+and 10.26 ms in two runs on the Linux test computer.
+
+The row's band must hold the seven octaves, 89.1 Hz to 11.22 kHz. The Generator's dialog offers 1 to 10 kHz unless it
+is changed, which would leave out the 125, 250, 500 Hz and 8 kHz octaves, so the tips of the Generator's Kind and of
+the Levels dialog say so.
+
+![Figure 319](figures/framework_sti_noise_periodic.png)
+
+*Figure 319. The test noise as built: a periodic table of Table A.4's spectrum, made from the seed when the row is
+added and played again and again; exact octave levels and no file.*
+
+**Random noise streamed through a filter fitted to the table (Figure 320).** No table is kept, only a few filter
+sections. But a filter of a few sections only approaches Table A.4's steps, so each octave misses by the fit's error,
+and a random noise's octave level spreads from one measurement to the next (Eq. 439 below). The Generator's FIR from a
+wanted response (Section 31.6) fed with Table A.4, the other case of Table 250, is of this kind as well.
+
+![Figure 320](figures/framework_sti_noise_iir.png)
+
+*Figure 320. Random noise through a filter fitted to Table A.4: no table, but the octaves miss by the fit and the
+levels spread.*
+
+**Pink noise through the Generator's graphic equaliser (Figure 321).** Nothing new is needed: the octave equaliser of
+Section 31.5 with Table A.4's levels as its gains. Its peaking bands overlap and are not corrected for it (Section
+31.5), so two neighbours with different gains add and the octaves miss the table. Its gains are held within
+$\pm 18$ dB, so Table A.4's range of 24.5 dB needs an offset, and the bands at 31.5 Hz, 63 Hz and 16 kHz can lower the
+noise outside the seven octaves by no more than 18 dB.
+
+![Figure 321](figures/framework_sti_noise_geq.png)
+
+*Figure 321. Pink noise through the graphic equaliser with Table A.4's gains: nothing new, but the overlapping bands
+miss the table.*
+
+**A file made at the first start (Figure 322).** A tool run once makes the noise and keeps it, as FFTW keeps its
+wisdom. FFTW's wisdom keeps the planner's timings, which take seconds to measure and differ from one machine to
+another. The test noise takes 10 ms to build and is the same on every machine, so a file would save nothing; it would
+add a file to find, to check and to make again whenever the period, the rate or the program changes. This design was
+considered, as the user asked, and is not needed.
+
+![Figure 322](figures/framework_sti_noise_firstrun.png)
+
+*Figure 322. A file made at the first start, as FFTW's wisdom is: it saves nothing the table built on use does not,
+and adds a file to keep.*
+
+**A recording shipped with the program (Figure 323).** Set aside by the user: a fixed noise takes room that a small
+board lacks, 17.28 MB for 60 s of two channels at 24 bits and 48 kHz, and it fixes the rate and the length.
+
+![Figure 323](figures/framework_sti_noise_shipped.png)
+
+*Figure 323. A recording shipped with the program: set aside by the user for the room it takes on a small board.*
+
+*Table 251. The ways of making the STI's test noise. The spread is the standard deviation of an octave level measured
+over 10 s, from the 8 kHz octave to the 125 Hz octave (Eq. 439).*
+
+| Design | Kept while it plays | Octave levels | Spread over 10 s | Verdict |
+|---|---|---|---|---|
+| A periodic table built when the row is added (Figure 319) | The table, $4N$ bytes: 256 KiB at $N = 65\,536$ | Exact on the period's bins (Eq. 438) | 0.004 to 0.031 dB; none over whole periods | Built |
+| Random noise through a fitted filter (Figure 320) | A few filter sections | Off by the fit | 0.018 to 0.146 dB | Limited |
+| Pink noise through the graphic equaliser (Figure 321) | The equaliser's sections | Off where the bands overlap | 0.018 to 0.146 dB | Limited |
+| A file made at the first start (Figure 322) | The file read from disk, and the file | As made | That of the noise it holds | Limited: not needed |
+| A recording shipped with the program (Figure 323) | The file on disk, 17.28 MB for 60 s | As made | That of the noise it holds | Set aside by the user |
+
+**A periodic noise also holds its level better.** The octave level measured over a time $T_m$ is the mean of the
+octave's power over that time, and for a random noise it spreads from one measurement to the next. An octave of
+bandwidth $B$ gives about $2 B T_m$ independent samples in $T_m$; the square of a Gaussian sample of variance
+$\sigma^2$ has the variance $2\sigma^4$, so the mean of $2 B T_m$ of them has the variance $\sigma^4/(B T_m)$ and the
+relative standard deviation $1/\sqrt{B T_m}$. A periodic noise repeats its power exactly in each period, so only the
+part $T_p$ of $T_m$ beyond its whole periods spreads, with the relative deviation $1/\sqrt{B T_p}$ weighted by
+$T_p/T_m$. In dB, with $10 \log_{10}(1 + \epsilon) \approx 10 \log_{10}(e)\, \epsilon$ for a small $\epsilon$,
+
+$$
+s_\mathrm{random} = \frac{10 \log_{10} e}{\sqrt{B T_m}}, \qquad
+s_\mathrm{periodic} = \frac{10 \log_{10} e}{T_m} \sqrt{\frac{T_p}{B}}, \qquad
+T_p = T_m - \left\lfloor \frac{T_m f_s}{N} \right\rfloor \frac{N}{f_s} .
+\tag{439}
+$$
+
+The 125 Hz octave has $B = 125.89 \times (10^{0.15} - 10^{-0.15}) = 88.7$ Hz. Over the Levels dialog's 10 s,
+$s_\mathrm{random} = 4.343/\sqrt{88.7 \times 10} = 0.146$ dB. The table of 65 536 frames at 48 kHz lasts 1.3653 s, so
+10 s hold 7 periods and $T_p = 10 - 7 \times 1.3653 = 0.4427$ s, and
+$s_\mathrm{periodic} = 4.343 \times \sqrt{0.4427/88.7}/10 = 0.031$ dB. At 8 kHz, $B = 5597$ Hz, they are 0.018 and
+0.004 dB (Figure 324). A measuring time of whole periods would leave the test noise no spread at all; the dialog does
+not round the time to whole periods, a case left to the user, and the background noise at the listener keeps its own
+spread in either case.
+
+![Figure 324](figures/framework_sti_noise_spread.png)
+
+*Figure 324. The spread of an octave level of the test noise measured over 10 s (Eq. 439): random noise, and the
+periodic table of 65 536 frames at 48 kHz, whose 10 s hold 7 periods and 0.44 s.*
+
+### 106.10 The STI as built: computed in the gateway, levels from their sources, a panel on the FRA page
+
+The user agreed with the suggested case of each decision of Table 250 and asked for the build; Table 252 gives each
+choice and where it is built, and Figure 325 shows the whole. The method is that of Section 106.1, Eqs. 433 to 436
+with the constants of Tables A.1 to A.4 as A-21 prints them. The constants alone were checked against the open
+`Cieslar-Simon/STI` repository; no code was taken from it or from any other implementation.
+
+*Table 252. The user's choices among the cases of Table 250, and where each is built.*
+
+| Decision | Choice | Where |
+|---|---|---|
+| Sources offered for the speech level | Measured with the test noise playing; typed per band; Table A.4 at a typed dB(A) | `gateway/src/sti_levels.cpp`; the Levels dialog |
+| Sources offered for the noise | Measured with the system silent; typed per band; a recording of the data folder; none | `sti_levels.cpp`; the Levels dialog |
+| Levels derived from the impulse response | Not offered | |
+| Without the microphone's calibration | Without Eq. 435, said beside the result | `sti_levels_current`; the panel's note |
+| Octave filters | Steeper Butterworth band-passes of order 8, run on the reversed response | `gateway/src/sti.cpp`, `sti_octave_sos` |
+| Masking from the band below | Speech and noise together, as A-21 and MATLAB | `sti_index` |
+| The octave level over a time | The gateway's own octave filters | `StiBandMeter` in `sti_levels.cpp` |
+| The test noise | A new Generator spectrum with Table A.4 | `engine/src/generator.cpp` (Section 106.9) |
+| Where it appears | A panel on the FRA page | `frontend/web/fra.html`, `fra.js` |
+| Scope | The full STI from the impulse response; STIPA later | |
+
+![Figure 325](figures/framework_sti_built.png)
+
+*Figure 325. The STI as built: the FRA page's impulse response through steep octave filters to the modulation
+transfer, the levels of the Levels dialog through the octave meter and the calibration, both joined in the gateway
+and shown in the panel.*
+
+**The computation** (`gateway/src/sti.cpp`). When a complete impulse response arrives, the gateway computes the room
+parameters of Section 47 and then the STI's modulation transfer, keeps it with the impulse and forgets it with the
+impulse. It analyses the range the room parameters analyse: from the first sample within 0.1 s before the peak that
+reaches $-20$ dB to the end of the kept impulse, or to the sweep's tail for a sweep (interfaces.md, Section 13.4).
+Each of the seven octaves is filtered by an 8th-order Butterworth band-pass run on the reversed response: the
+analogue low-pass prototype moved to the band by the low-pass to band-pass transform (`lp2bp_zpk` in
+`filter_design.cpp`, now shared with the room parameters) and mapped by the bilinear transform with prewarped edges.
+Eq. 437 gives it 52.5 dB at the adjacent centres, against the 42 dB that MATLAB states the standard asks for. Eq. 433
+is evaluated at the fourteen modulation frequencies as a sum over the samples,
+$\left| \sum_n h_k^2[n]\, e^{-j 2\pi F n/f_s} \right| / \sum_n h_k^2[n]$, with the phasor turned one sample at a time
+and set again from its exact value every 4096 samples, so that its rounding does not grow over a long response. An
+octave reaching outside the band measured is computed and noted "partly outside the band measured", and each octave
+carries the impulse-to-noise ratio of the room parameters' Lundeby iteration, with a note when it is under 20 dB, where
+the response's own noise lowers the transfer. Eqs. 434 to 436 then give the STI with the levels and, always, the STI
+of the response alone.
+
+**The levels** (`gateway/src/sti_levels.cpp`, kept in the gateway's state as `sti`). The speech comes from Table A.4 at
+a typed dB(A), 60 dB(A) by default, from seven typed levels, or measured; the noise from none, by default, from seven
+typed levels, measured, or a recording. A measured level is taken on the FRA page's response input, refused while an FRA
+run goes, after 0.25 s for the filters to settle, over the measuring time (1 to 600 s, 10 s by default): each octave
+through the forward 8th-order band-pass, its level $10 \log_{10}(2\, \overline{y^2})$ dB re a full-scale sine. A
+recording of the data folder is analysed whole in the same way, about one second of it per gateway tick, on the channel
+given or on the mean of all channels. The response input's sound pressure calibration (`cal_fs_spl`, Section 29) turns
+measured levels into dB SPL; typed levels and the curve are in dB SPL already. When both levels are measured, the speech
+alone is the measured level less the noise, power from power ($L_{S,k}$ of Eq. 434), refused where an octave lies less
+than 0.1 dB above the noise. A mixture of units, a measured level without calibration beside a typed one, is refused.
+Levels that are all relative leave Eq. 435 out, and the panel says that masking and the reception threshold were left
+out. When the levels cannot be used, the panel gives the STI of the response alone and says why.
+
+**The page and the message.** The FRA page's STI panel, under Room acoustics and shown in the impulse method, gives the
+STI with the levels, the response alone and the sources in one line; a row per octave with the MTI, the MTI of the
+response alone, the speech and noise levels, the factors of the noise and of hearing, the impulse-to-noise ratio and
+the note; and the fourteen transfer values of each octave against the modulation frequency. Levels… opens the Levels
+dialog, which is not modal: the sources, the curve's level, the seven typed levels, the recording and its channel,
+the measuring time, Measure noise, Measure speech, Analyse and Cancel, with the measurement's progress. Save STI writes
+`fra-N-sti.csv`. The gateway sends `fra_sti` after `fra_room`, replays it to a page that joins, and sends it again
+whenever the levels change (interfaces.md, Section 13.6).
+
+**Presets.** A saved preset's FRA section holds `sti`: the measuring time, the sources, the curve's level and the typed
+levels. The measured levels are measurements and the recording's name is a file, so a saved preset leaves both out
+(Table 201); a recording is picked in the Levels dialog (`preset_file_format.md`, Section 7.7). A Generator row of
+periodic noise now keeps its spectrum by name, speech included, and its band, which a preset left out before.
+
+**Checks.** `gateway/checks/sti_check.cpp` checks each step against a closed form or A-21's printed steps, and the
+whole chain against A-21's impulse response where the user places `a21.fb` beside it, since the benchmark page states
+its copyright and the file is not put into the repository (Table 253). On the Linux test computer the engine and the
+gateway built without a warning, every engine diagnostic and gateway check passed (`sti_check` 65 checks without
+`a21.fb`, 74 with it; `preset_check` 108), and the 28 page checks passed. One of twelve runs of the engine's
+`core_checks` failed in its stress case of the event ring, four writers and one reader, with 4 inconsistent records
+among 1.88 million read; this build does not touch the event ring, and the case is reported apart.
+
+*Table 253. The STI's checks: what each compares, its value and its reference.*
+
+| Check | Value | Reference |
+|---|---|---|
+| Eq. 433 on exponential decays, $T = 0.5$, 1 and 2 s | Within $3.7 \times 10^{-8}$ | $1/\sqrt{1 + (2\pi F T/13.8)^2}$ |
+| The 1 kHz octave's band-pass | 0 dB at the centre; 52 dB or more at both adjacent centres | Eq. 437 |
+| Eqs. 434 and 435 on A-21's levels | Within $3.8 \times 10^{-6}$ of Steps 6 and 13 | A-21, five digits |
+| Eq. 436 from A-21's Step 3 | MTI within $4.4 \times 10^{-6}$ of Step 17; STI 0.31087 | 0.311 (Step 18) |
+| A decaying noise impulse, $T = 1$ s | STI of the response alone 0.5933 | 0.5883, the closed form |
+| A-21's impulse response through the whole chain | Transfer at 0.63 Hz within 0.0061 of Step 3; STI 0.3119 | 0.311, 0.311 and 0.310; MATLAB 0.3120 |
+| The octave meter, a 1 kHz sine of peak 0.5 | $-6.0206$ dB; the neighbouring octaves 50 dB under or more | $20 \log_{10} 0.5 = -6.0206$ dB |
+| The test noise (`dsp_checks`) | Octaves within $2 \times 10^{-7}$ dB; $1.1 \times 10^{-14}$ outside; 10.24 ms | Table A.4 |
+
+**What is left.** STIPA and the direct method, which need their own test signal and analysis; the speech level and the
+noise derived from the impulse response, and a noise criterion curve, not offered; a measuring time rounded to whole
+periods of the test noise; Measure speech starting and stopping the test noise itself, which the user now plays from
+the Generator; and the Generator setting the band to 89.1 Hz to 11.22 kHz itself when Speech is picked. Each is a case
+for the user.

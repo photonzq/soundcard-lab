@@ -148,6 +148,15 @@ octave bands (63 Hz to 8 kHz inside the measured band): EDT, T20, T30, curvature
 Lundeby-truncated Schroeder backward integration, together with the selected band's Schroeder decay curve and **Save CSV**
 (`notes/framework/framework_plan.md`, Section 47; `notes/framework/interfaces.md`, Section 13.4).
 
+Under it, the foldable **Speech intelligibility (STI)** panel gives the speech transmission index of IEC 60268-16 from
+the same impulse response: the STI with the speech and noise levels at the listener, the STI of the response alone, a
+row per octave from 125 Hz to 8 kHz and each octave's modulation transfer, with **Save STI**. **Levels…** sets where the
+levels come from: the speech from the standard's speech spectrum at a dB(A) level, typed or measured with the test noise
+playing (the Generator's periodic noise with Spectrum Speech, IEC 60268-16, its band 89.1 Hz to 11.22 kHz); the noise
+none, typed, measured with the system silent or analysed from a recording. Masking and the hearing threshold need the
+response input's sound pressure calibration; without it they are left out and the panel says so
+(`notes/framework/framework_plan.md`, Sections 106.9 and 106.10; `notes/framework/interfaces.md`, Section 13.6).
+
 A cancelled or failed run leaves the last completed result available. The [FRA archive](../notes/framework/scripts_archive/fra/README.md)
 contains the development checks and records.
 

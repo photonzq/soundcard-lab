@@ -34,7 +34,8 @@ lines), the lock-in's history and the Meters trend logged on disk (Sections 54 t
 and zeros, entered or imported, with their response and their map of roots (Sections 32.6 and 64), the parametric and
 graphic equalisers of the generator's filter (Section 31) with the calibration's equaliser designed to a target
 (Section 29), the 3D waterfall of the spectrogram's rows (Section 80.7), the REST front end (Section 50.10), the PLLs'
-frequency against time on the Lock-in page (Section 92.5) and the Meters page's speed in RPM (Section 93.10). A
+frequency against time on the Lock-in page (Section 92.5), the Meters page's speed in RPM (Section 93.10) and the
+speech transmission index on the FRA page (Section 106). A
 feature built in part counts as built, with what is left named in Table 29 of the plan, as for minimum phase, the
 logs' alarms, the fit of a model to a measured response, an equaliser designed for a device under test, order
 tracking and automated test runs.
@@ -113,7 +114,7 @@ AREAS = [
     ("Acoustics", [
         ("Microphone and SPL calibration",       "Y Y Y Y  P Y Y Y P  N N Y  Y N P Y  Y", "B"),
         ("Room parameters (ISO 3382)",           "N Y N Y  N P Y Y N  N N P  N N N N  N", "B"),
-        ("Speech intelligibility (STI)",         "N Y N P  N N Y Y N  N N N  N N N N  N", "T"),
+        ("Speech intelligibility (STI)",         "N Y N P  N N Y Y N  N N N  N N N N  N", "B"),
         ("Equaliser design",                     "Y N N Y  N P N P N  N N N  P N Y N  N", "B"),
         ("Directivity and polar plots",          "N Y N N  N N N N N  N N N  N N N P  N", "T"),
     ]),

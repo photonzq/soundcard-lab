@@ -2046,6 +2046,25 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `sti_check/section106.md` | The text of plan Section 106 as inserted. | Historical |
 | `sti_check/insert_section106.py` | Plan Section 106 at the plan's end, these rows and the git-ignore line of `research_records/sti_check/local/`. Argument: the repository root. | Historical |
 
+## The STI built: test noise, gateway, page and presets (`sti_check/`, plan Sections 106.9 and 106.10)
+
+| Script | What it did | Status |
+|---|---|---|
+| `sti_check/sti_testnoise_numbers.py` | Numbers of plan Section 106.9: each octave's bins, $\sum 1/k$ and gain of Eq. 438 at 65 536 frames and 48 kHz with the octave's power against Table A.4, the spread of an octave level over 10 s for random and periodic noise (Eq. 439), the 125 Hz octave at 4096 frames, the band holding the seven octaves, the table's memory and a shipped recording's size. No arguments. | Current |
+| `sti_check/fig_sti_testnoise.py` | Figures 319 to 323 of plan Section 106.9: a flow diagram for each way of making the test noise (the periodic table built, a fitted filter, the graphic equaliser, a file made at the first start, a shipped recording) with verdict badges and the layout check; the PNGs to `figures/`, the PDFs to the git-ignored `research_records/sti_check/local/`. | Current |
+| `sti_check/fig_sti_noise_spread.py` | Figure 324 of plan Section 106.9: the spread of an octave level over 10 s, random noise against the periodic table (Eq. 439). | Current |
+| `sti_check/fig_sti_built.py` | Figure 325 of plan Section 106.10: the flow diagram of the STI as built, with the layout check. | Current |
+| `sti_check/linux_run_all.sh` | The full run on the Linux test computer for the build: every engine diagnostic and gateway check but `engine_link_check` and `recorder_check` through `opt_triage/nuc_checks.sh`, `sti_check` with A-21's `a21.fb`, and every page check under Node, with a status file. Paths under the home folder's work tree. | Current |
+| `sti_check/fra_sti_page.py` | The FRA page's STI panel, its Levels dialog and Save STI in `fra.html`, `fra.css` and `fra.js`. Argument: the repository root. | Historical |
+| `sti_check/fra_sti_page_check.py` | The STI panel's and Levels dialog's cases in `frontend/checks/fra_page_check.js`. Argument: the repository root. | Historical |
+| `sti_check/wrap_sti.py` | The build's lines over 120 characters wrapped in the gateway's STI files. Argument: the repository root. | Historical |
+| `sti_check/wrap_fra_js.py` | The STI part's long lines wrapped in `fra.js`. Argument: the repository root. | Historical |
+| `sti_check/preset_sti_edit.py` | The FRA section's `sti` in `gateway/src/preset.cpp`: saved without the measured levels and the file, loaded as one `sti` settings message. Argument: the file's path. | Historical |
+| `sti_check/preset_check_sti_edit.py` | The `sti` cases of `gateway/checks/preset_check.cpp`. Argument: the file's path. | Historical |
+| `sti_check/section106_9_10.md` | The text of plan Sections 106.9 and 106.10 as inserted. | Historical |
+| `sti_check/interfaces_13_6.md` | The text of interfaces.md Section 13.6 as inserted. | Historical |
+| `sti_check/insert_section106_9_10.py` | Plan Sections 106.9 and 106.10, the plan's updates for the build (Section 106's opening, Tables 29, 200 and 250, Sections 20 and 25, Figure 17's caption), interfaces.md Section 13.6 and the periodic noise's sub-kind 2, the STI's state in `parity_data.py` and these rows. Argument: the repository root. | Historical |
+
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 
 | Script | What it did | Status |
