@@ -1555,7 +1555,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Decay views (waterfall, spectral and burst decay) | Partly VA [M1, frequency-response]; ARTA [M2, §6]; REW [M6, graph_csd.html, graph_waterfall.html] | To build | Windowed responses; Section 80.7 built the waterfall's drawing, for the live spectrogram |
 | Clock-drift correction between two devices | Partly Daqarta, a fixed duplex delay [M5, dw_0udd]; REW [M6, analysis.html] | To build | The recorded reference of Figure 12; set aside for now by the user, since the PLLs' recorded frequency gives the rate difference (Section 92.5, Eq. 429) and a correction after the measurement is post-processing, which the user keeps out of this program (Section 44.6) |
 | Loopback calibration of the interface | VA, an ESS calibration through a cable [M1, frequency-response]; partly ARTA, which cancels it in the ratio [M2, §3.1]; partly Daqarta, gain steps and delay only [M5, dw_0uoo]; REW [M6, calfiles.html] | Built | Section 29: the loopback curve given to the input and compensated by its equaliser |
-| Curve fit and pole-zero synthesis | Daqarta, a response from poles and zeros [M5, dw_0o0q]; REW, modal analysis and a pole-zero plot [M6, eqwindow.html]; partly VA, a proposal of parametric filters [M1, equalization] | Built in part: a filter from its poles and zeros, entered or imported, with its response and its map of roots, on the Filters page and in the generator (Sections 32.6 and 64); the fit of a model to a measured response planned in Section 111 | `gateway/src/coeff_import.cpp`, `frontend/web/polezero.js` |
+| Curve fit and pole-zero synthesis | Daqarta, a response from poles and zeros [M5, dw_0o0q]; REW, modal analysis and a pole-zero plot [M6, eqwindow.html]; partly VA, a proposal of parametric filters [M1, equalization] | Built in part: a filter from its poles and zeros, entered or imported, with its response and its map of roots, on the Filters page and in the generator (Sections 32.6 and 64); the fit of a model to a measured response planned and decided in Section 111 (111.14) | `gateway/src/coeff_import.cpp`, `frontend/web/polezero.js` |
 | Gain and phase margin of a loop | None of the four | Built | The frequency-response page, `frontend/web/fra_math.js` (Section 28) |
 | **Impedance** | | | |
 | Impedance with a reference resistor and calibration | VA [M1, zrlc]; LIMP [M4, §2.1, p. 4; §4.7, pp. 27–28]; Daqarta [M5, dw_0o0z]; REW [M6, impedancemeasurement.html] | Built | The Impedance page, `frontend/scm_client/impedance.py`, on the stepped sine |
@@ -26320,3 +26320,68 @@ reduction, cancellation, forms, synthesis) is written in all three.*
 | (a) The gateway, C++ | The project's own least squares (`lsq_trf`), singular value decomposition (`lsq_svd`) and roots (`poly_roots`) | The eigenvalues of a general matrix (a port of EISPACK's `hqr` or LAPACK's `dhseqr`, a few hundred lines); the message each way | One fit for the page, the REST interface and the Python library; a message each way |
 | (b) The page, with ml-matrix | Eigenvalues and singular value decomposition, ml-matrix (MIT, about 17 kB compressed) [JS1] | The least squares (a port of the gateway's `lsq_trf` to JavaScript, or a Levenberg–Marquardt on ml-matrix's decomposition); balancing; the Web Worker | The first third-party script the pages load, kept with its licence as the fonts are; the fit only in the page |
 | (c) The page, with Pyodide | NumPy and SciPy, everything numerical [JS3] | The exchange of arrays between the page and Python; the fit of `pz_fit_candidates.py` adapted | About 29 MB loaded at first use and served by the gateway for offline use; a start of some seconds |
+
+### 111.14 The curve fit as decided: in the gateway, s only, each fit kept with its measurement, the controls in a dialog
+
+The user answered every decision of Table 282: D2 to D8 in Section 111.12, then D1 after Section 111.13's look at
+JavaScript's libraries, D9 to D13, and the default of D4's test. Table 284 lists the answers, and the design that
+follows from them is this.
+
+**Where the fit runs.** The fit runs in the gateway, in C++, on a worker thread, as the filter editor's design does
+(Section 32.6). The page sends a request with the measurement it shows (the frequencies, $H_m$ and each point's SNR,
+which it already holds) and the fit's settings, and the gateway replies with the table, the sequence of the climb, the
+residual and the synthesized curve. The eigenvalues of Eq. 453 come from a port of EISPACK's `hqr` (in the public
+domain) or of LAPACK's `dhseqr` (under a BSD licence), preceded by EISPACK's balancing (`balanc`), beside the gateway's
+existing `lsq_svd` and `lsq_trf`. The fit then also serves the REST interface and the Python library.
+
+**The fit.** Each fit solves Levy's problem in polynomials orthonormal over the data (Eqs. 450 to 453), reweighted by
+Eq. 451 until the poles stop moving, and then refines it by maximum likelihood (Eq. 454, with `lsq_trf`) every time;
+when the reweighting ends without a good fit, the refinement starts a second time from the largest peaks of the
+response, and the better of the two is kept. The weights come from each point's SNR (Eq. 459) with the floor $\epsilon$
+a setting, 0 by default; uniform and relative weights can be chosen instead. The delay is none, entered, or fitted,
+starting from the phase's slope over the top octave (Eq. 460) and refined with the roots.
+
+**The order.** At most 20 poles and 20 zeros. Max Order, the default, climbs from one pole and one zero within the
+bounds; a fit is good by the test chosen in the settings, Eq. 456 with its margin $k$ (3 by default) or Eq. 457 with its
+$S_0$ (2, as the patent); after a good fit one zero fewer is tried at a time, each fitted again, while the fit stays
+good, the denominator kept; then a pole and a zero are cancelled together while the fit without them stays good. Fixed
+Order fits the numbers given and offers the cancellation as a button. Poles and zeros the user enters as fixed are kept.
+
+**Tables and the synthesized curve.** Each measurement keeps its own fit: its table and the settings that made it. Two
+free tables, as the SR785's, take models typed in or a fit copied into them with "Copy to table 1" and "Copy to table
+2", to be edited by hand; any table is shown in pole-zero, pole-residue or polynomial form with its gain, delay and
+frequency scale (Eqs. 461 to 463), and a root deleted far from the band corrects the gain (Eq. 464). A table's response
+is drawn over the measurement on the magnitude, phase and group-delay plots and is also added to the measurements' list
+as an entry of its own, marked as synthesized with the table that made it, so that it can be the reference, divide a
+measurement, be exported and kept. The roots are drawn on the map of `polezero.js` in the s-plane. There is no $z$
+domain: no fit in $z$ and no conversion of a table to $z$.
+
+**The controls.** The fit's controls sit in a non-modal dialog opened from the measurements' list, which opens with
+`show()` and closes with Escape and Close, as the program's other settings dialogs do. It holds the setup of Section
+111.9, the table, the buttons, and a status line of fixed size; each control is explained behind an info icon. The fit's
+settings are kept with the FRA page's other settings in the gateway and in presets (Section 86), and the request and the
+reply are written into `interfaces.md` when they are built.
+
+*Table 284. The decisions of Table 282 as the user answered them.*
+
+| Decision | Answer |
+|---|---|
+| D1. Where the fit runs | (a) the gateway, in C++ |
+| D2. The fitter | (a) the reweighted orthonormal fit, then maximum likelihood every time, a second start from the peaks |
+| D3. The largest orders | (a) 20 poles and 20 zeros |
+| D4. The test of a good fit | Both tests as a setting; Eq. 456 with $k = 3$ by default |
+| D5. The reduction | (a) one zero fewer at a time while the fit stays good |
+| D6. The cancellation | (a) a pair whose removal keeps the fit good; a button in Fixed Order |
+| D7. The weights | (a) from each point's SNR, the floor $\epsilon$ a setting with 0 by default |
+| D8. The delay | (b) none, entered, or fitted |
+| D9. The tables | (a) each measurement's own fit, and two free tables a fit can be copied into |
+| D10. The synthesized curve | (b) also an entry of the measurements' list |
+| D11. Where the controls sit | (b) a non-modal dialog |
+| D12. The forms and the map | (a) the three forms with the frequency scale, and the map |
+| D13. The z domain | (a) $s$ only |
+
+**The order of the build.** First the gateway's numerics: the eigenvalues with balancing, the bases, the reweighting,
+the refinement, the climb, the reduction and the cancellation, checked against `pz_fit_candidates.py` on responses A to
+E (Section 111.11). Then the request and the reply, the dialog and the table. Then the two free tables, the three forms,
+the synthesis and the measurement entry. Then the presets and the exports, and last the loopback through the generator's
+filter and a real device.

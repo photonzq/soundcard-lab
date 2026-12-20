@@ -2224,3 +2224,6 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `pz_fit/section111_js.md` | The text of Section 111.13, the JavaScript libraries for a fit in the page, as placed. | Historical |
 | `pz_fit/notes_pz_fit_round1.py` | Places the 3563A's paragraph with [H16], D13, Section 111.12 (D2 to D8 answered, D1 kept open) and Section 111.13, the comparison note's 3563A pages, these rows; keeps section111.md equal to the plan's Section 111. | Historical |
 | `pz_fit/commit_round1.py` | The commit of this round through a temporary index, the shared files as the committed versions with these changes alone. | Historical |
+| `pz_fit/section111_14.md` | The text of Section 111.14, the curve fit as decided, as placed. | Historical |
+| `pz_fit/notes_pz_fit_decided.py` | Places Section 111.14 with Table 284, points Table 29's row and the comparison note's curve-fit rows at it, these rows; keeps section111.md equal to the plan's Section 111. | Historical |
+| `pz_fit/commit_decided.py` | The commit of Section 111.14 through a temporary index, the shared files as the committed versions with these changes alone. | Historical |
