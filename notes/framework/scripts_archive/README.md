@@ -2207,6 +2207,10 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `asio_plan/section110_15.md` | The text of plan Section 110.15 (step 3 as built: the duplex thread under ALSA, the handover's restart of a dropped PCM, and the checks on the E2x2), as inserted. | Plan |
 | `asio_plan/insert_section110_15.py` | Inserts Section 110.15 before Section 111, refusing unless the plan's highest section, equation, table and figure are 111, 464, 282 and 355. | Historical |
 | `asio_plan/readme_asio_plan_7.py` | These rows. | Historical |
+| `asio_plan/section110_16.md` | The text of plan Section 110.16 (step 4 as built: the ASIO host and its probe, and what the E2x2's driver reports), as inserted. | Plan |
+| `asio_plan/e2x2_asio_numbers.py` | The E2x2's latencies beyond one buffer, their rule, and Eq. (448)'s loop delay with Eq. (42)'s crossover for the fast path in the callback and in a thread fed by it, from the probe's record. Prints only. | Current |
+| `asio_plan/insert_section110_16.py` | Inserts Section 110.16 before Section 111 and corrects Section 110.4's remark on Thesycon's single buffer size, refusing unless the plan's highest section, equation, table and figure are 111, 464, 284 and 355 (another session's Table 284 came first). | Historical |
+| `asio_plan/readme_asio_plan_8.py` | These rows. | Historical |
 
 ## A curve fit of poles and zeros, as on the 35670A and the SR785 (`pz_fit/`, plan Section 111)
 
