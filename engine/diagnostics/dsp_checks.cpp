@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <new>
 #include <string>
 #include <thread>
@@ -27,6 +28,7 @@
 #include "nco.h"
 #include "fra.h"
 #include "fra_run.h"
+#include "refine.h"
 #include "persistence.h"
 #include "rec_trigger.h"
 #include "spectrum.h"
@@ -5085,6 +5087,150 @@ static void check_fra_dwell_per_point() {
           "|output|)", loop.peak(first + tone_end + ramp, first + at + 4800), 0.0, 0.0);
 }
 
+// ---- automatic refinement's rule (refine.h; framework_plan.md, Sections 108 and 108.10) --------------------------
+
+// The rule's passes on a known response over the FRA page's default grid, 100 Hz to 10 kHz in 20 log-spaced points,
+// as scripts_archive/auto_refinement/refine_check_references.py runs them: every point measured exactly, each with the
+// same SNR (NaN: no noise margin), passes until no interval qualifies or the cap is reached.
+struct RefineOutcome {
+    int passes = 0;
+    int64_t added = 0;
+    double highest = 0.0, lowest = 0.0;  // dB
+    double smallest = 0.0;               // the smallest spacing on ln f over the finest spacing allowed
+};
+
+template <class Response>
+static RefineOutcome refine_outcome(Response response, const RefineSettings& s, double snr_db) {
+    const double lo = 100.0, hi = 10000.0;
+    const int n = 20;
+    std::vector<double> f(n);
+    for (int i = 0; i < n; ++i) f[i] = lo * std::pow(hi / lo, static_cast<double>(i) / (n - 1));
+    f[n - 1] = hi;
+    const double grid_step = std::log(f[1] / f[0]);
+    const double sigma = refine_sigma_db(snr_db);
+    const auto point = [&](double u) {
+        const std::complex<double> h = response(std::exp(u));
+        return RefinePoint{u, 20.0 * std::log10(std::abs(h)), std::arg(h) * 180.0 / kPiD, sigma};
+    };
+    std::vector<RefinePoint> pts;
+    for (double x : f) pts.push_back(point(std::log(x)));
+    RefineOutcome out;
+    for (;;) {
+        const int64_t room = s.cap > 0 ? s.cap - out.added : -1;
+        const std::vector<double> next = refine_positions(pts, grid_step, s, room);
+        if (next.empty()) break;
+        ++out.passes;
+        out.added += static_cast<int64_t>(next.size());
+        for (double u : next) pts.push_back(point(u));
+        std::sort(pts.begin(), pts.end(), [](const RefinePoint& a, const RefinePoint& b) { return a.u < b.u; });
+    }
+    out.highest = out.lowest = pts[0].level_db;
+    out.smallest = 1e300;
+    for (size_t i = 0; i < pts.size(); ++i) {
+        out.highest = std::max(out.highest, pts[i].level_db);
+        out.lowest = std::min(out.lowest, pts[i].level_db);
+        if (i > 0) out.smallest = std::min(out.smallest, (pts[i].u - pts[i - 1].u) / (grid_step / s.finest));
+    }
+    return out;
+}
+
+static void check_refine() {
+    std::printf("automatic refinement's rule on known responses over the FRA's default grid, against "
+                "refine_check_references.py (plan Section 108.10)\n");
+    using cd = std::complex<double>;
+    const auto lowpass2 = [](double f0, double q) {
+        return [=](double f) {
+            const cd s(0.0, f / f0);
+            return 1.0 / (1.0 + s / q + s * s);
+        };
+    };
+    const auto notch = [](double f0, double q, double depth_db) {
+        return [=](double f) {
+            const cd s(0.0, f / f0);
+            const double zp = 1.0 / (2.0 * q), zz = zp * std::pow(10.0, depth_db / 20.0);
+            return (1.0 + 2.0 * zz * s + s * s) / (1.0 + 2.0 * zp * s + s * s);
+        };
+    };
+    const auto butter4 = [](double f0) {
+        return [=](double f) {
+            const cd s(0.0, f / f0);
+            cd h = 1.0;
+            for (double q : {0.54119610, 1.30656296}) h = h / (1.0 + s / q + s * s);
+            return h;
+        };
+    };
+    const auto flat = [](double) { return cd(1.0, 0.0); };
+    const auto delayed = [](double tau) { return [=](double f) { return std::exp(cd(0.0, -2.0 * kPiD * f * tau)); }; };
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    RefineSettings s;  // the decided defaults: T 2 dB, R 100, k 3; no cap here, the phase and trend tests off
+    s.on = true;
+    s.cap = 0;
+    struct Expect {
+        int passes;
+        int64_t added;
+        double highest, lowest, smallest;
+    };
+    const auto compare = [](const char* what, const RefineOutcome& o, const Expect& e) {
+        std::printf("  %s\n", what);
+        check("    passes", o.passes, e.passes, 0);
+        check("    points added", static_cast<double>(o.added), static_cast<double>(e.added), 0);
+        check("    highest level measured (dB)", o.highest, e.highest, 1e-8);
+        check("    lowest level measured (dB)", o.lowest, e.lowest, 1e-8);
+        check("    smallest spacing over the finest", o.smallest, e.smallest, 1e-6);
+    };
+    compare("resonance, Q 50 at 1.1 kHz: the 3563A's test with the extreme test", refine_outcome(lowpass2(1100.0, 50.0), s, nan),
+            {3, 64, 33.908479373, -38.238573840, 1.041666667});
+    compare("notch, 40 dB deep, Q 5 at 1 kHz: its depth found by the extreme test",
+            refine_outcome(notch(1000.0, 5.0, -40.0), s, nan), {3, 45, -0.001771911, -40.000000000, 1.315789474});
+    compare("Butterworth, 4th order at 1 kHz", refine_outcome(butter4(1000.0), s, nan),
+            {1, 37, -0.000000044, -80.000000044, 20.0});
+    compare("flat: nothing added", refine_outcome(flat, s, nan), {0, 0, 0.0, 0.0, 100.0});
+    {
+        RefineSettings p = s;
+        p.phase = true;  // P = 30 degrees
+        compare("flat delayed by 1 ms, the phase test on", refine_outcome(delayed(1e-3), p, nan),
+                {4, 106, 0.0, 0.0, 2.083333333});
+    }
+    {
+        RefineSettings t = s;
+        t.trend = true;
+        compare("Butterworth at 1 kHz, the trend test in place of the 3563A's", refine_outcome(butter4(1000.0), t, nan),
+                {1, 2, -0.000000044, -80.000000044, 50.0});
+    }
+    compare("resonance at 1.1 kHz, every point at 20 dB SNR (3 sigma of a difference 2.61 dB)",
+            refine_outcome(lowpass2(1100.0, 50.0), s, 20.0), {3, 52, 33.849776761, -38.238573840, 1.25});
+    compare("resonance at 1.1 kHz, every point at 40 dB SNR: as without noise",
+            refine_outcome(lowpass2(1100.0, 50.0), s, 40.0), {3, 64, 33.908479373, -38.238573840, 1.041666667});
+    {
+        RefineSettings c = s;
+        c.cap = 20;
+        compare("resonance at 1.1 kHz, a cap of 20 points", refine_outcome(lowpass2(1100.0, 50.0), c, nan),
+                {1, 20, 33.243203135, -38.238573840, 9.090909091});
+    }
+    {
+        RefineSettings r = s;
+        r.finest = 10.0;
+        compare("resonance at 1.1 kHz, the finest spacing 1/10 of the grid's", refine_outcome(lowpass2(1100.0, 50.0), r, nan),
+                {2, 39, 33.243203135, -38.238573840, 1.0});
+    }
+    check("a point's scatter at 20 dB SNR, (20 / ln 10) / sqrt(2 SNR) (dB)", refine_sigma_db(20.0), 0.614185146371, 1e-11);
+    check("  its phase's scatter, 1 / sqrt(2 SNR) rad (degrees)", refine_phase_sigma_deg(refine_sigma_db(20.0)),
+          4.051423422707, 1e-11);
+    check("3 sigma of a difference of two points at 22.298 dB SNR (dB)", 3.0 * std::sqrt(2.0) * refine_sigma_db(22.298111320404),
+          2.0, 1e-9);
+    check("a point without an SNR: no margin (dB)", refine_sigma_db(nan), 0.0, 0.0);
+    // the phase-only quantity (the Sweeps page comparing the phase): levels NaN, the phase test alone
+    {
+        RefineSettings p = s;
+        p.phase = true;
+        std::vector<RefinePoint> pts = {{0.0, nan, 0.0, 0.0}, {1.0, nan, 50.0, 0.0}, {2.0, nan, 60.0, 0.0}};
+        const std::vector<double> next = refine_positions(pts, 1.0, p, -1);
+        // a turn of 50 degrees weighs T 50 / 30 = 3.33 dB, so ceil(3.33 / 2) - 1 = 1 point; 10 degrees splits nothing
+        check("phase alone, turns of 50 and 10 degrees: one point added", static_cast<double>(next.size()), 1.0, 0);
+        check("  in the middle of the first interval", next.empty() ? nan : next[0], 0.5, 1e-12);
+    }
+}
+
 // The live retune of a fixed oscillator (command 76, LOCKIN_RETUNE; interfaces.md, Section 16.8): the bank's
 // lockin_retune and the fast demodulators' fast_retune.
 // Auto phase from the newest 10 time constants of settled outputs, the user's choice (interfaces.md, Section 16.4;
@@ -5553,6 +5699,7 @@ int main() {
     check_fra_replies();
     check_fra_alignment();
     check_fra_dwell_per_point();
+    check_refine();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;
