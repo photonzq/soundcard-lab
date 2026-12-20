@@ -7,6 +7,7 @@
 # C++, Fortran, tools, tests or examples), with zlib's deflate filter; FFTW in double precision only, with its SSE2
 # and AVX2 code (chosen at run time), without threads; zlib-ng with its own interface (zng_ functions), so that it
 # stays apart from zlib. SOUNDCARD_DEPS_BUILD sets where the build folders go (default $HOME/soundcard-deps/build).
+# packaging/build_package_linux.sh calls this script when a library is missing.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEPS="$HOME/soundcard-deps"

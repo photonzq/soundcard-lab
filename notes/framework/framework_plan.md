@@ -7305,15 +7305,17 @@ under the MIT licence with the notices above.
 
 ### 38.5 Building a package
 
-On Windows, with Visual Studio's C++ tools, CMake and Ninja, `packaging\build_deps_windows.cmd` once (zlib and HDF5
-into `%USERPROFILE%\soundcard-deps`), then `packaging\build_package_windows.cmd`, which builds with the root preset
-`package-windows` into `%USERPROFILE%\soundcard-package-build\windows` and writes the zip there. On Linux, with a C++
-compiler, CMake, Ninja, pkg-config and ALSA's headers, `packaging/build_deps_linux.sh` once, then
-`packaging/build_package_linux.sh` (preset `package-linux`, into `~/soundcard-package-build/linux`). The new build and
-dependency folders are in the user's folder, not in `%LOCALAPPDATA%`, where folders a program of this desktop app
-creates are visible to that app alone. `BUILDING.md` at the repository's root gives these steps with the development
-builds and the checks that need no sound card; it and this section name the same scripts and folders, and a change to
-the scripts changes both.
+One script on each system builds a package from start to end (Section 38.11): on Windows, with Visual Studio's C++
+tools, CMake and Ninja, `packaging\build_package_windows.cmd`, which builds with the root preset `package-windows` into
+`%USERPROFILE%\soundcard-package-build\windows` and writes the zip there; on Linux, with a C++ compiler, CMake 3.25 or
+newer, Ninja, pkg-config and ALSA's headers, `packaging/build_package_linux.sh` (preset `package-linux`, into
+`~/soundcard-package-build/linux`). When one of the static libraries is missing from `soundcard-deps/install` in the
+user's folder, each first runs `packaging\build_deps_windows.cmd` or `packaging/build_deps_linux.sh`, which download the
+source releases into `soundcard-deps/src`, check their SHA-256 and build them there; and when its build folder was set
+up from another copy of the sources, each configures it afresh (`cmake --fresh`). The new build and dependency folders
+are in the user's folder, not in `%LOCALAPPDATA%`, where folders a program of this desktop app creates are visible to
+that app alone. `BUILDING.md` at the repository's root gives these steps with the development builds and the checks that
+need no sound card; it and this section name the same scripts and folders, and a change to the scripts changes both.
 
 ### 38.6 How the package is checked
 
@@ -7519,6 +7521,70 @@ running (`research_records/port_taken/package_check_windows_hold_page.txt` and
 child's id and not under the parent's, and none once closed or ended (`scripts_archive/port_taken/
 port_owner_linux_check.cpp`). The Linux package was not built and its check's new run not run, since the instrument
 was running on the Linux test computer.
+
+
+### 38.11 One script per system builds the package from nothing: the libraries when they are missing, and a build folder from another copy of the sources afresh
+
+The user asked that the repository always hold one script per system that gives one archive for a release, which once
+unpacked runs by a double click on Windows and by `./soundcardlab` on Linux, and that the scripts be kept up to date.
+The two package scripts did so only once the static libraries were built and the build folder had been set up from the
+same copy of the sources. A computer without the libraries needed `build_deps_*` first, on Windows with the four source
+releases downloaded by hand; a build folder set up from another copy (an export, another clone) stopped CMake, as on the
+Linux test computer in December.
+
+**What changed.**
+
+- `packaging\build_package_windows.cmd` and `packaging/build_package_linux.sh` look for each library's file in
+  `soundcard-deps/install` in the user's folder (`zlibstatic.lib`, `libhdf5.lib`, `fftw3.lib` and `zlibstatic-ng.lib` on
+  Windows; `libz.a`, `libhdf5.a`, `libfftw3.a` and `libz-ng.a`, in `lib` or `lib64`, on Linux) and run the library
+  script when one is missing.
+- They read `CMAKE_HOME_DIRECTORY` from the build folder's `CMakeCache.txt` and configure with `--fresh` when it names
+  another folder than the one they run from: on Linux the physical path (`pwd -P`), as CMake records it; on Windows
+  compared without regard to letter case. A normal run keeps the folder and compiles only what changed.
+- `packaging\build_deps_windows.cmd` downloads each missing source release with Windows' own `curl.exe` into
+  `soundcard-deps\src` and checks its SHA-256 with `certutil` before using it; a sum that differs stops the script and
+  says so. The Linux script did so already, with wget or curl and `sha256sum`.
+- Both Windows scripts find Visual Studio's C++ tools with vswhere, in any edition, rather than in two Community
+  folders, so that they also run where another edition is installed, as on GitHub's Windows machines. They put vswhere's
+  folder on `PATH` before `vcvars64.bat`, which runs it by name and otherwise prints that it is not found. The package
+  script checks the libraries before it calls `vcvars64.bat`, which the library script calls as well: two calls in one
+  environment can overrun the length of `PATH`.
+- `.gitattributes` keeps Windows batch files in CRLF and shell scripts in LF on every system. With LF alone, CMD can
+  miss a label that `CALL` names, and the download step calls one (`:fetch`); a shell script with CRLF fails at its
+  first command (`set: -: invalid option`), as an archive of the sources made on Windows, whose default line ending is
+  CRLF, gave on Linux.
+
+**How it was checked** (`research_records/packaging/one_script_checks.txt`).
+
+- On the Linux test computer `packaging/build_package_linux.sh` ran with `sh` (dash) from an export of the sources, HOME
+  pointed at an empty folder so that nothing was reused. Without libraries it named the first one missing, downloaded
+  the four releases, matched their sums, and built them and the package in 4 min 42 s. From a second copy of the sources
+  it named the folder the build folder came from, configured afresh and compiled the 122 files in 1 min 59 s. Run again,
+  it compiled nothing (`ninja: no work to do.`) and wrote the archive in 2 s. The three runs gave no compiler warning.
+- On Windows the user was running the program from the unpacked package, so nothing that loads the computer for long
+  ran. `scripts_archive/packaging/check_package_scripts_windows.py` ran the library script's download step alone with
+  USERPROFILE pointed at an empty folder: four downloads, four sums matched, a second run downloaded nothing, and an
+  archive with one byte added was refused with exit code 1. It ran the build folder's check alone against four caches:
+  this folder, the same path in other letter case, another folder, and none. All 22 checks passed. The package script
+  itself, run from the repository's folder at idle priority, found the libraries and its own build folder, neither built
+  the libraries nor configured afresh, and wrote the zip.
+- Not yet run on Windows: the whole path without libraries (some 15 minutes, most of it HDF5) and the whole path from
+  another copy of the sources. Their lines passed on their own above, and the Linux script, which takes the same steps,
+  passed both in full.
+
+**What a build on GitHub still needs.** The user asked how far this is from GitHub's CI. The scripts can now run there
+as they are. What remains:
+
+- A workflow file in `.github/workflows/`, which the repository does not have: a Windows job and a Linux job, each
+  running its script and keeping its archive, with `soundcard-deps/install` cached under the library script's hash, and
+  a release that takes both archives when a tag is pushed.
+- The Linux build packages, installed with apt: `build-essential cmake ninja-build pkg-config libasound2-dev`, and
+  `libavahi-client-dev` for the announcement of Section 112.
+- The choice of Ubuntu: 24.04 gives glibc 2.39; 22.04, with glibc 2.35, reaches more systems, but its GCC 11 may lack
+  parts of C++20 that the code uses.
+- The package checks: their launcher runs need an audio device, which GitHub's machines lack. The archive's layout,
+  licences and version, the gateway's check programs and the engine's diagnostics need none.
+- Signing the Windows programs, item 3 of Section 38.7.
 
 ## 39. Radio reception below about 100 kHz, an idea for later
 

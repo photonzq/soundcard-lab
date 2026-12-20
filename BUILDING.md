@@ -298,16 +298,24 @@ the gateway and the recorder in `bin/`, with `fft_wisdom`, which measures FFTW's
 HDF5, FFTW and zlib-ng statically. FFTW is under the GNU General Public License (version 2 or later), so the package
 as a whole is distributed under the GPL (`licenses/README.txt`).
 
-**Windows**, in a developer shell: `packaging\build_deps_windows.cmd` once (it builds zlib, HDF5, FFTW and zlib-ng
-statically into `%USERPROFILE%\soundcard-deps` from their source archives, which it expects in that folder's `src`;
-the script lists their addresses and SHA-256), then `packaging\build_package_windows.cmd`,
-which builds with the root preset `package-windows` and writes `soundcardlab-<version>-windows-x64.zip` into
-`%USERPROFILE%\soundcard-package-build\windows`.
+One script on each system builds the package from start to end. When one of the static libraries is missing, it builds
+them first, downloading their source releases and checking their SHA-256 (that first run needs a network connection and
+takes some minutes longer); when its build folder was set up from another copy of the sources, which CMake refuses, it
+configures the folder afresh (`cmake --fresh`).
 
-**Linux**: `packaging/build_deps_linux.sh` once (into `~/soundcard-deps`; it needs wget or curl), then
-`packaging/build_package_linux.sh`, which writes `soundcardlab-<version>-linux-<processor>.tar.gz` into
-`~/soundcard-package-build/linux`. The package runs on distributions whose glibc is at least as new as the build
-computer's, so an older build computer reaches more systems.
+**Windows**: `packaging\build_package_windows.cmd`, from any console (a `.cmd` file, which PowerShell's policy for
+scripts does not stop). It finds Visual Studio's C++ tools itself (vswhere, any edition), builds with the root preset
+`package-windows` and writes `soundcardlab-<version>-windows-x64.zip` into
+`%USERPROFILE%\soundcard-package-build\windows`. The libraries (zlib, HDF5, FFTW and zlib-ng) are built by
+`packaging\build_deps_windows.cmd` into `%USERPROFILE%\soundcard-deps\install`, from the source releases it downloads
+into that folder's `src` with Windows' own `curl` and checks with `certutil`.
+
+**Linux**: `packaging/build_package_linux.sh`, which builds with the root preset `package-linux` and writes
+`soundcardlab-<version>-linux-<processor>.tar.gz` into `~/soundcard-package-build/linux`; its libraries are built by
+`packaging/build_deps_linux.sh` into `~/soundcard-deps/install` (it downloads with wget or curl). The package runs on
+distributions whose glibc is at least as new as the build computer's, so an older build computer reaches more systems.
+
+Unpacked anywhere, the zip runs by double-clicking `soundcardlab.exe`, and the archive for Linux with `./soundcardlab`.
 
 The scripts can be run from any folder. `packaging/package_check_windows.py` and `packaging/package_check_linux.py`
 take an archive, unpack it into a folder whose path holds spaces and letters beyond ASCII, check its layout, licences

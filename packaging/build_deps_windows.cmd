@@ -2,23 +2,22 @@
 rem Builds the static libraries that the packaged programs link (notes/framework/framework_plan.md, Sections 38.3 and
 rem 73), with the static C runtime (/MT) of the package build, into %USERPROFILE%\soundcard-deps\install: zlib and
 rem HDF5's C library for the gateway's HDF5 files, FFTW for the engine's and the gateway's transforms, and zlib-ng for
-rem the gateway's persistence pictures. Needs Visual Studio's C++ tools, CMake and Ninja, and the four source releases
-rem in %USERPROFILE%\soundcard-deps\src:
-rem   https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
-rem     sha256 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
-rem   https://github.com/HDFGroup/hdf5/releases/download/hdf5_1.14.6/hdf5-1.14.6.tar.gz
-rem     sha256 e4defbac30f50d64e1556374aa49e574417c9e72c6b1de7a4ff88c4b1bea6e9b
-rem   https://www.fftw.org/fftw-3.3.10.tar.gz
-rem     sha256 56c932549852cddcfafdab3820b0200c7742675be92179e59e6215b340e26467
-rem   https://github.com/zlib-ng/zlib-ng/archive/refs/tags/2.2.4.tar.gz, saved as zlib-ng-2.2.4.tar.gz
-rem     sha256 a73343c3093e5cdc50d9377997c3815b878fd110bf6511c2c7759f2afb90f5a3
-rem Only HDF5's C library is built (no high-level, C++, Fortran, tools, tests or examples), with zlib's deflate filter;
+rem the gateway's persistence pictures. Needs Visual Studio's C++ tools, CMake and Ninja. The four source releases are
+rem downloaded into %USERPROFILE%\soundcard-deps\src with Windows' own curl when they are not there yet, and each one's
+rem SHA-256 is checked with certutil before it is used (the addresses and sums are in the :fetch calls below; zlib-ng's
+rem archive of tag 2.2.4 is saved as zlib-ng-2.2.4.tar.gz). packaging\build_package_windows.cmd calls this script when
+rem a library is missing. Only HDF5's C library is built (no high-level, C++, Fortran, tools, tests or examples), with zlib's deflate filter;
 rem FFTW in double precision only, with its SSE2 and AVX2 code (chosen at run time), without threads; zlib-ng with its
 rem own interface (zng_ functions), so that it stays apart from zlib.
 setlocal
-set VCVARS=C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat
-if not exist "%VCVARS%" set VCVARS=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat
-call "%VCVARS%" >nul || exit /b 1
+rem Visual Studio's C++ tools: the newest installation of any edition that has them, as vswhere names it
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+set "VSDIR="
+if exist "%VSWHERE%" for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
+if not defined VSDIR (echo Visual Studio with its C++ tools was not found: install its workload Desktop development with C++ & exit /b 1)
+rem vcvars64.bat runs vswhere.exe by name, so its folder goes on PATH first
+set "PATH=%PATH%;%ProgramFiles(x86)%\Microsoft Visual Studio\Installer"
+call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 set DEPS=%USERPROFILE%\soundcard-deps
 set SRC=%DEPS%\src
 set OUT=%DEPS%\install
@@ -30,7 +29,12 @@ set CFLAGS=/d1trimfile:%DEPS%\src\ /d1trimfile:%DEPS%\build\
 rem Fresh build folders, so that the flags apply to every file
 if exist "%DEPS%\build" rmdir /s /q "%DEPS%\build"
 
+if not exist "%SRC%" mkdir "%SRC%" || exit /b 1
 cd /d "%SRC%" || exit /b 1
+call :fetch https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz zlib-1.3.1.tar.gz 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23 || exit /b 1
+call :fetch https://github.com/HDFGroup/hdf5/releases/download/hdf5_1.14.6/hdf5-1.14.6.tar.gz hdf5-1.14.6.tar.gz e4defbac30f50d64e1556374aa49e574417c9e72c6b1de7a4ff88c4b1bea6e9b || exit /b 1
+call :fetch https://www.fftw.org/fftw-3.3.10.tar.gz fftw-3.3.10.tar.gz 56c932549852cddcfafdab3820b0200c7742675be92179e59e6215b340e26467 || exit /b 1
+call :fetch https://github.com/zlib-ng/zlib-ng/archive/refs/tags/2.2.4.tar.gz zlib-ng-2.2.4.tar.gz a73343c3093e5cdc50d9377997c3815b878fd110bf6511c2c7759f2afb90f5a3 || exit /b 1
 if not exist zlib-1.3.1 tar -xzf zlib-1.3.1.tar.gz || exit /b 1
 if not exist hdf5-1.14.6 tar -xzf hdf5-1.14.6.tar.gz || exit /b 1
 if not exist fftw-3.3.10 tar -xzf fftw-3.3.10.tar.gz || exit /b 1
@@ -67,3 +71,22 @@ cmake -S zlib-ng-2.2.4 -B "%DEPS%\build\zlib-ng" -G Ninja %RT% -DCMAKE_INSTALL_P
   || exit /b 1
 cmake --build "%DEPS%\build\zlib-ng" --target install || exit /b 1
 echo static zlib, HDF5, FFTW and zlib-ng installed in %OUT%
+exit /b 0
+
+rem :fetch URL FILE SHA256 - downloads FILE from URL into the current folder unless it is there, then checks its SHA-256
+rem (certutil prints the sum on its second line; older Windows put spaces between its bytes, removed here)
+:fetch
+if not exist "%~2" (
+    echo downloading %~1
+    "%SystemRoot%\System32\curl.exe" -fsSL --retry 3 -o "%~2.part" "%~1" || (del /q "%~2.part" 2>nul & echo the download of %~1 failed & exit /b 1)
+    move /y "%~2.part" "%~2" >nul || exit /b 1
+)
+set "HASH="
+for /f "skip=1 delims=" %%h in ('certutil -hashfile "%~2" SHA256') do if not defined HASH set "HASH=%%h"
+set "HASH=%HASH: =%"
+if /i not "%HASH%"=="%~3" (
+    echo %~2: SHA-256 %HASH%, expected %~3; delete the file and run again
+    exit /b 1
+)
+echo %~2: SHA-256 checked
+exit /b 0

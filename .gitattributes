@@ -1,6 +1,13 @@
 # Text files are stored with LF line endings in the repository and checked out as the local settings ask.
 * text=auto
 
+# Except where the line endings decide whether a script runs: Windows batch files with CRLF (with LF alone, CMD can
+# miss a label that CALL or GOTO names), shell scripts with LF on every system (a CR at a line's end breaks the shell),
+# also in an archive made on Windows for Linux
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.sh text eol=lf
+
 # Binary files
 *.png binary
 *.pdf binary
