@@ -2156,4 +2156,5 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `crash_abort/commit_fault4.py` | The commit of the text, the output and these scripts through a temporary index. | Historical |
 | `crash_abort/notes_fault4_fixed.py` | interfaces.md Section 38: the SIGABRT and invalid-parameter handlers as built and checked; and these rows. Argument: the repository root. | Historical |
 | `crash_abort/commit_fault4_fixed.py` | The commit of `crash_report.cpp`, `crash_report.h`, `crash_report_check.cpp`, that note and these scripts through a temporary index. | Historical |
+| `crash_abort/notes_fault4_linux.py` | interfaces.md Section 38.1: the run on the Linux test computer; this row; committed by `commit_fault4_linux.py`. Argument: the repository root. | Historical |
 
