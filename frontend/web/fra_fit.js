@@ -6,7 +6,7 @@
 // roots on the map of polezero.js in the s-plane, its response over the measurement on the magnitude, phase and
 // group-delay plots, and, on request, as an entry of the measurements' list. There is no z domain (D13).
 //
-// FraFit.mount({send, measurement, entryOf, changed}) builds the dialog and returns the page's handle:
+// FraFit.mount({send, measurement, entryOf, changed, shareNorm}) builds the dialog and returns the page's handle:
 //   value()            the kept settings {mode, poles, zeros, test, k, s0, weights, floor, delay_mode, delay}
 //   set(s)             the gateway's kept settings into the dialog, a field with the focus left as typed
 //   onChange(fn)       fn() at each change of a kept setting
@@ -17,8 +17,10 @@
 //                      {result: {rows: [f, dB, deg], unwrapped_phase_deg, ...}, label}
 //   synthesizedName(r) the list's words for a synthesized entry's result
 // The page gives: send(message) (false when the gateway is not connected), measurement() (the entry picked last and
-// its response as measured: {entry, f, re, im, snr, label, normalizedOnly}, or null), entryOf(id) and changed() (the
-// overlay or a fit kept changed: the plots and the list follow).
+// its response as measured: {entry, f, re, im, snr, label, normalizedOnly}, or null), entryOf(id), changed() (the
+// overlay or a fit kept changed: the plots and the list follow) and shareNorm(from, to) (the list's new entry `to`
+// takes the 1k Norm switch of `from` as that one is shown, where the normalization applies to it; true when `to` is
+// then shown normalized).
 // The pure parts (FraFit.math) are checked by frontend/checks/fra_fit_check.js.
 "use strict";
 
@@ -246,7 +248,7 @@ const FraFit = (() => {
     }
     const validTable = t => t && Number.isFinite(t.gain) && Array.isArray(t.poles) && Array.isArray(t.zeros);
 
-    function mount({send, measurement, entryOf, changed}) {
+    function mount({send, measurement, entryOf, changed, shareNorm}) {
         if (typeof document === "undefined" || !(document.body && typeof document.body.append === "function")) {
             // a page check's stand-in document: the settings keep their defaults, nothing is drawn
             let last = {...DEFAULTS};
@@ -274,7 +276,8 @@ const FraFit = (() => {
             "Copy to table 1 or 2 puts it into a free table to edit; Refine fits the measurement again from the table " +
             "shown, its roots refined alone at their numbers and the fixed ones kept, so that a root deleted by hand " +
             "is fitted around. Show on the plots draws the table shown over the " +
-            "measurement, dashed; Add to the list adds its response as a measurement of its own.", head);
+            "measurement, dashed; Add to the list adds its response as a measurement of its own, at the " +
+            "measurement's frequencies and with the 1k Norm switch as the measurement's is set.", head);
         const ofLine = node("p", {id: "fra-fit-of", className: "small value msg-line"}, dlg);
 
         // the setup
@@ -805,9 +808,12 @@ const FraFit = (() => {
                             synthesized: {name, from: m.entry.no, table: {gain: t.gain, delay: t.delay,
                                                                           poles: t.poles, zeros: t.zeros}},
                             rows: r.rows, unwrapped_phase_deg: r.unwrapped_phase_deg};
-            FraHistory.addOwn(`synth:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`, Date.now(), result,
-                              false, false);
-            setTable(`Added to the list: the response of the ${name} at #${m.entry.no}'s ${m.f.length} frequencies`);
+            const entry = FraHistory.addOwn(`synth:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+                                            Date.now(), result, false, false);
+            // the new entry is shown normalized at 1 kHz when the measurement it comes from is
+            const norm = entry && shareNorm ? shareNorm(m.entry, entry) : false;
+            setTable(`Added to the list: the response of the ${name} at #${m.entry.no}'s ${m.f.length} frequencies` +
+                     (norm ? `, 1k Norm as #${m.entry.no}` : ""));
         }
 
         // ---- events ----

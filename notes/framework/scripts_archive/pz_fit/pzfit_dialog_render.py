@@ -3,7 +3,8 @@
 WebSocket is a stand-in that keeps what the page sends and takes what the script delivers. The script puts response A
 (gateway/checks/data/pzfit_reference.json, with each point's SNR) into the measurements' list with the fit the reference
 made of it ("A, delay entered"), opens the dialog with Fit…, and shows the table in each of its three forms, then the fit
-copied into table 1. With --check-exe (the gateway's pzfit_check program) it then makes a fit as the page asks for one:
+copied into table 1. Add to the list is then clicked twice, with A shown as measured and with A's 1k Norm switch on:
+each new entry must take A's switch as it is shown. With --check-exe (the gateway's pzfit_check program) it then makes a fit as the page asks for one:
 the dialog's delay entered as 0.25 ms, Fit clicked, the request the page sent answered by the gateway's own code
 ("pzfit_check --reply"), the reply delivered to the page, and the dialog and the plots shown with it; then roots are
 knocked off by hand: Fixed Order 6/6 with Cancel pairs, the fit copied into table 1, its two extra zeros deleted there,
@@ -201,6 +202,44 @@ async def knock_off(cdp, args, out, set_field):
     await cdp.shot(out / "fit_dialog_refine.png")
 
 
+async def norm_share(cdp, out):
+    """Add to the list takes the 1k Norm switch of the measurement it comes from, as that is shown (the user's request,
+    framework_plan.md, Section 111.15): Add once with A shown as measured and once with A's switch on; each new entry's
+    switch, whether the list shows it normalized, its gain at the point nearest 1 kHz and the table's message are read,
+    and the first entry must keep its own state when A's changes. A's switch is set off again at the end."""
+    src = await cdp.js("FraHistory.last().id")
+    made = []
+    for on in (False, True):
+        if on:
+            await cdp.js("document.getElementById('fra-hist-norm').click()")
+            await asyncio.sleep(0.2)
+        a_on = await cdp.js(f"FraHistory.normShown({src}, !!FraHistory.get({src}).result.normalized)")
+        await cdp.js("document.getElementById('fra-fit-add').click()")
+        await asyncio.sleep(0.3)
+        new = await cdp.js("FraHistory.list()[0].id")
+        made.append(new)
+        state = await cdp.js(
+            f"(() => {{ const e = FraHistory.get({new}); const r = shownResult(e); const f = r.rows[0];"
+            " let k = 0; for (let i = 1; i < f.length; i++) if (Math.abs(Math.log(f[i] / 1000)) <"
+            " Math.abs(Math.log(f[k] / 1000))) k = i;"
+            " return {switch_on: FraHistory.normShown(e.id, !!e.result.normalized), shown_normalized: !!r.normalized,"
+            " f_near: f[k], gain_near: r.rows[1][k], name: e.result.synthesized && e.result.synthesized.name,"
+            " picked_last: FraHistory.last().id}; })()")
+        note = await cdp.js("document.getElementById('fra-fit-table-note') ?"
+                            " document.getElementById('fra-fit-table-note').textContent :"
+                            " [...document.querySelectorAll('#fra-fit-dialog .msg-line')].map(p => p.textContent)"
+                            ".find(t => t.startsWith('Added to the list')) || ''")
+        print(f"  Add to the list with A's 1k Norm {'on' if a_on else 'off'}: the new entry's switch "
+              f"{'on' if state['switch_on'] else 'off'}, shown normalized {state['shown_normalized']}, gain "
+              f"{state['gain_near']:.4f} dB at {state['f_near']:.1f} Hz; A still picked last "
+              f"{state['picked_last'] == src}; message: {note}")
+    first = await cdp.js(f"FraHistory.normShown({made[0]}, false)")
+    print(f"  the first entry's switch after A's changed: {'on' if first else 'off'}")
+    await cdp.shot(out / "fit_add_norm.png")
+    await cdp.js("document.getElementById('fra-hist-norm').click()")
+    await asyncio.sleep(0.2)
+
+
 async def run(args, cdp_port, url, out):
     async with ClientSession() as http:
         for _ in range(100):
@@ -246,6 +285,7 @@ async def run(args, cdp_port, url, out):
             await cdp.shot(out / "fit_dialog_table1.png")
             status = await cdp.js("document.getElementById('fra-fit-status').textContent")
             print(f"  the status line: {status}")
+            await norm_share(cdp, out)
             if args.check_exe:
                 await end_to_end(cdp, args, out)
             errors = [e for e in cdp.errors if "WebSocket" not in e and "/ws" not in e and "ERR_CONNECTION" not in e]

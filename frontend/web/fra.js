@@ -19,6 +19,14 @@ const fitUi = FraFit.mount({
     measurement: () => fitMeasurement(),
     entryOf: id => FraHistory.get(id),
     changed: () => { renderHistory(); redraw(); },
+    // the list's new entry made from a measurement (Add to the list) takes the measurement's 1k Norm switch as it is
+    // shown, where the normalization applies to the new entry (normView); whether the new entry is shown normalized
+    shareNorm: (from, to) => {
+        const on = FraHistory.normShown(from.id, !!from.result.normalized), measured = !!to.result.normalized;
+        if (on !== FraHistory.normShown(to.id, measured) && !normView(to.result, on, to.no).problem)
+            FraHistory.setNorm(to.id, on, measured);
+        return FraHistory.normShown(to.id, measured);
+    },
 });
 const cancel = el("cancel");
 const alignRun = el("align-run");
