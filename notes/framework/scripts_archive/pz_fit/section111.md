@@ -78,6 +78,28 @@ with linear or logarithmic spacing into a data register [H15, pp. 15-25 and 15-2
 range into the other display [H12, pp. 2-76 and 4-162]. Both require a response with real coefficients, which the 35670A
 calls Hermitian [H15, pp. 15-7 and 15-34].
 
+**The 3563A.** HP's control-systems analyser fits in $s$ or in $z$, each with up to 40 poles and 40 zeros, a complex
+pair counting two [H16, p. 16-48]. Its manual describes the fit as a weighted least-squares fit of a ratio of
+polynomials, not iterative and the same for the same data and coherence [H16, pp. 16-2 to 16-3], and its Auto Order as
+the 35670A's: the climb from one pole and one zero, the closest fit kept at the bounds, the reduction and the
+cancellation, the coherence setting both tolerances [H16, pp. 16-3, 16-4 and 16-7 to 16-8]. A fit is good when its
+error-to-signal level lies below a noise-to-signal level made from the coherence and the number of averages; the
+coherence is not used for a swept sine, which gets a pseudo coherence, for synthesized data, which get a coherence of
+1.0, or for fewer than four averages [H16, pp. 16-35 to 16-36 and 16-49]. Its automatic weighting comes from estimates
+of the poles and zeros and from the variance and favours low frequencies, peaks and valleys, and a user weight from 0 to
+1 is edited region by region [H16, pp. 16-37 and 16-56 to 16-57]. Fixed poles and zeros are synthesized and divided out
+of the data before the fit [H16, p. 16-43]. In $s$ the numerator's order never exceeds the denominator's [H16, p. 16-3].
+The $z$ fitter takes a sample frequency of its own, its region must stay below half of it, and it may return poles
+outside the unit circle, which the table highlights [H16, pp. 16-26, 16-30 and 16-50]. A delay is entered by the user in
+both domains, a fraction of a sample as a time delay and whole samples as fixed poles at the origin [H16, pp. 16-38 and
+16-52]. Its synthesis tables hold 22 lines each, convert between the domains by the bilinear transform with an optional
+prewarping frequency, by impulse or step invariance and by their inverses, and can model a zero-order hold between a $z$
+and an $s$ table [H16, pp. 17-2, 17-9 to 17-11 and 17-48 to 17-53]. The manual warns against fitting a response that is
+partly sampled and partly analog, such as a D/A converter followed by an analog filter, with either fitter [H16, p.
+16-34]. An FRA measurement with one input is such a mixture, the digital stimulus against the captured response, which
+is one reason the region stops below the converters' roll-off (Section 34.4); with a reference input the converters'
+filters are common to both inputs and cancel in the ratio.
+
 Table 274 lists these features side by side with what this plan takes from them, and Figure 349 draws the procedure the
 plan takes from the 35670A.
 
@@ -590,8 +612,9 @@ in C++. Drawing: `scripts_archive/pz_fit/fig_pz_fit.py`.*
 
 ![Figure 355](figures/framework_pzfit_page.png)
 
-*Figure 355. The alternative: the page's script fits the measurement it holds, with no message, but with its own copy of
-the linear algebra and checks in Node apart from the gateway's. Drawing: `scripts_archive/pz_fit/fig_pz_fit.py`.*
+*Figure 355. The alternative: the page's script fits the measurement it holds in a Web Worker, with no message, the
+eigenvalues and the singular value decomposition from ml-matrix and the least squares written in JavaScript (Section
+111.13), and checks in Node apart from the gateway's. Drawing: `scripts_archive/pz_fit/fig_pz_fit.py`.*
 
 In the gateway the page sends the measurement it shows (the frequencies, $H_m$ and each point's SNR; 1000 points make
 about 80 kB of JSON) with the fit's settings, and the gateway replies with the table, the sequence of the climb, the
@@ -599,7 +622,7 @@ residual and the synthesized curve. The fit then serves the FRA page, the Python
 (Section 50) alike, and its checks run in C++ beside the gateway's others. In the page the fit needs no message, but the
 page's script must carry its own linear algebra (the bases of Eq. 452, a singular value decomposition, eigenvalues and
 the refinement's solver), which nothing else in the page needs, and its checks run in Node, apart from any fit a script
-outside the page wants.
+outside the page wants. Section 111.13 looks at the libraries the page could take these from.
 
 ### 111.9 The FRA page gains a curve-fit panel, the synthesized curves on its plots, and the map of the roots
 
@@ -635,7 +658,7 @@ one; the thresholds of Eqs. 456 to 459 are stated as cases without a suggestion.
 
 | Decision | Cases | What each does | Suggestion |
 |---|---|---|---|
-| D1. Where the fit runs | (a) the gateway, in C++ (Figure 354); (b) the page's script (Figure 355) | (a) one fit for the page, the Python library and the program interface, checked in C++, with a message each way and a port of the Hessenberg QR eigenvalues; (b) no message, but the linear algebra written again in the page and checked in Node only | (a) |
+| D1. Where the fit runs | (a) the gateway, in C++ (Figure 354); (b) the page, with ml-matrix for the eigenvalues and the singular value decomposition and the least squares written in JavaScript (Figure 355, Section 111.13); (c) the page, with Pyodide's NumPy and SciPy | (a) one fit for the page, the REST interface and the Python library, checked in C++, with a message each way and a port of the Hessenberg QR eigenvalues; (b) no message and a small MIT library, but the least squares written in JavaScript, a Web Worker, and the fit for the page alone; (c) the least numerical code, at about 29 MB loaded and some seconds to start | (a) if programs other than the page are to fit; (b) for the page alone |
 | D2. The fitter | (a) the reweighted orthonormal fit, then the refinement of Eq. 454 every time, with a second start from the largest peaks when the reweighting ends without a good fit; (b) the same with the refinement only when a delay or fixed roots are fitted; (c) vector fitting, then the refinement | (a) unbiased at a low SNR (Table 276) for a few milliseconds more; (b) keeps the 16 % bias of Table 276 at 20 dB; (c) cannot set the zeros apart from the poles (Table 275, C) | (a) |
 | D3. The largest orders | (a) 20 poles and 20 zeros, as the 35670A and the SR785; (b) 40 and 40, as the 3562A | (a) the instruments' size, a climb of at most 20 fits and a reduction of at most 20 more; (b) more modes at once, with more points needed (at least as many as parameters) and a climb twice as long | (a) |
 | D4. The test of a good fit | (a) Eq. 456 with the margin $k$ (cases: 2, 3, 5); (b) Eq. 457 with $S_0$ (cases: 2, as the patent, raised when the bounds are reached without a good fit; or larger) | Both find the orders of Table 277; (b) also cancels the pair that raises $\chi^2_\nu$ to 2.97 in Table 278 | (a) as the test; the margin is the user's |
@@ -647,6 +670,7 @@ one; the thresholds of Eqs. 456 to 459 are stated as cases without a suggestion.
 | D10. The synthesized curve | (a) drawn over the measurement only; (b) also an entry of the measurements' list | (b) lets a model be the reference, be divided into a measurement and be exported, as the 35670A's data register did | (b) |
 | D11. Where the controls sit | (a) a "Curve fit" panel on the FRA page beside "Limits"; (b) a non-modal dialog opened from the measurements' list | (a) always in view, a longer page; (b) out of the way, movable, opened when needed | (a) |
 | D12. The forms and the map | (a) the three forms of Eqs. 461 to 463 with the frequency scale, and the roots on the map of `polezero.js`; (b) the pole-zero form only, the others exported | (a) everything the instruments offer; (b) less to build, the conversions only in files | (a) |
+| D13. The z domain | (a) $s$ only, as the 35670A and the SR785; (b) $s$, and a table converted to $z$ by the bilinear transform with prewarping or by impulse invariance, for the filter editor; (c) also a fit in $z$, as the 3563A | (a) the features of the two instruments the user named; (b) lets a fitted model become a generator or input filter (Sections 31 and 32); (c) fits a digital device in its own terms, with a region below half its sample frequency and poles that may lie outside the unit circle [H16, pp. 16-26 and 16-30] | (a), with (b) as a later step |
 
 ### 111.11 The checks when it is built
 
@@ -663,3 +687,77 @@ and zeros are known from the section and should come back within the bilinear tr
 section's response at $f$ is an analog one's at $(f_s/\pi)\tan(\pi f/f_s)$, and $\tan x \approx x\,(1 + x^2/3)$, so the
 warping is about $(\pi f_0/f_s)^2/3 = 0.14$ % at 48 kHz (Section 34.7 gave $(\pi f_0/f_s)^2 = 0.4$ %, three times too
 large). Then a real device, a filter or an amplifier, against its own model.
+
+### 111.12 The first decisions: the fitter, the orders, the tests, the reduction, the cancellation, the weights and the delay; where the fit runs waits for a look at JavaScript's libraries
+
+The user answered seven of the decisions of Table 282 and asked for D1 to be examined further.
+
+- D2 is (a): the reweighted fit in orthonormal polynomials, followed every time by the maximum-likelihood refinement of
+  Eq. 454, with a second start from the largest peaks when the reweighting ends without a good fit.
+- D3 is (a): at most 20 poles and 20 zeros.
+- D4 is a setting rather than a choice: the fit's settings offer both tests, Eq. 456 with its margin $k$ and Eq. 457
+  with its $S_0$, and the user picks the test and its value.
+- D5 is (a): after a good fit, one zero fewer at a time, each fitted again, while the fit stays good.
+- D6 is (a): a pole-zero pair is cancelled when the fit without it still passes the chosen test, in Max Order and as a
+  button in Fixed Order.
+- D7 is (a) with the floor $\epsilon$ of Eq. 459 at 0 by default: the weights come from each point's SNR alone, uniform
+  and relative weights are selectable, and the floor is a setting.
+- D8 is (b): the delay is none, entered, or fitted from Eq. 460's start by the refinement.
+
+D1 stays open: before choosing between the gateway and the page, the user asked whether ready-made linear-algebra
+routines exist in JavaScript, which Section 111.13 examines. D9 to D13 remain to be answered.
+
+### 111.13 JavaScript offers the eigenvalues and the singular value decomposition, but no sound least-squares solver for a plain page
+
+Before choosing where the fit runs (D1), the user asked whether ready-made linear-algebra routines exist in JavaScript.
+A fit in the page needs the eigenvalues of a general real matrix of up to about 45 rows (Eq. 453), the singular value
+decomposition of a tall real matrix of up to about 5000 rows and 45 columns (the solution of Eq. 452), a nonlinear
+least-squares solver for about 45 parameters and 5000 residuals (Eq. 454), and complex arithmetic. The pages load plain
+scripts, without a bundler or modules (`frontend/web/fra.html`), and the project is under the MIT licence, so a library
+must ship a file a script tag can load, under a licence that allows it in the project. The libraries' documentation,
+source files and issue trackers were read on the web on 20 December 2026; nothing was installed or run. The page already
+holds each point's SNR with each measurement (`snrValues` in `frontend/web/fra.js`), so the weights need nothing from
+the gateway.
+
+**ml-matrix covers the eigenvalues and the singular value decomposition.** It is MIT-licensed and maintained (version
+6.15.1, October 2026), and its browser file `matrix.umd.js` (70 407 bytes, about 17 kB compressed) defines a global
+`mlMatrix` [JS1]. Its `EigenvalueDecomposition` is JAMA's port of EISPACK's reduction to Hessenberg form and Francis
+double-shift QR (`orthes`, `hqr2`), returning the real and imaginary parts of the eigenvalues, with no balancing step
+and no limit on the iterations [JS1, `src/dc/evd.js`]; its own tests of a nonsymmetric matrix are a 3 × 3 and a 2 × 2.
+Its `SingularValueDecomposition` is LINPACK's Golub–Kahan routine as JAMA ported it, which serves a tall matrix and
+computes the right singular vectors alone on request [JS1, `src/dc/svd.js`].
+
+**No plain-script package offers a sound least-squares solver.** The only Levenberg–Marquardt that loads from a script
+tag is version 4 of `ml-levenberg-marquardt` inside the maintainers' "ML" bundle (274 kB); it forms and inverts the
+normal equations, which squares the condition number, keeps no rejected step, stops only on an absolute sum of squares,
+and differentiates with a fixed step of 0.1; version 5 improves some of this but ships only as an ES module [JS2]. Other
+packages offer quasi-Newton or simplex minimisers without the least-squares structure, or are under the GPL.
+
+**Pyodide brings NumPy and SciPy into the page.** It loads from a script tag and gives LAPACK's eigenvalues and singular
+value decomposition and SciPy's `least_squares`, so the fit of `pz_fit_candidates.py` would run nearly as written, at
+the cost of about 29 MB loaded at first use, a start of some seconds, and files to serve from the gateway if the program
+is to work without the internet [JS3].
+
+**The others fall short.** mathjs computes the eigenvalues of a general matrix since version 9.4 (2021), but by
+explicitly shifted QR with a full dense QR at every sweep, which its documentation calls not high-precision, and it has
+no singular value decomposition [JS4]. numeric.js has both, but its last release was in 2012 and its singular value
+decomposition has open bugs [JS5]. stdlib's LAPACK has no driver routine yet, neither `dgeev` nor `dgesvd` [JS7]. Eigen
+compiled to WebAssembly (1 MB) needs a shim to load from a script tag and its memory freed by hand [JS8]. A JavaScript
+translation of reference LAPACK, with `dgeev` (with balancing) and `dgesvd`, appeared in December 2026, ships ES modules
+only and is labelled experimental by its author [JS6].
+
+Table 283 sets out what each place for the fit takes from a library and what it must write. In every place the fit's own
+logic is written once: the bases of Eq. 452 (complex arithmetic in pairs of arrays), the climb, the reduction, the
+cancellation, the forms of Eqs. 461 to 463 and the synthesis. A fit in the page also has to run in a Web Worker, which
+loads `matrix.umd.js` with `importScripts`, so that a climb of a few seconds does not stall the page and a decomposition
+that does not converge can be stopped; and EISPACK's balancing (`balanc`, about 40 lines) is worth adding before the
+eigenvalues, which ml-matrix leaves out.
+
+*Table 283. What each place for the fit takes from a library and what it must write; the fit's own logic (bases, climb,
+reduction, cancellation, forms, synthesis) is written in all three.*
+
+| Place | From a library | Written for the fit | Other costs |
+|---|---|---|---|
+| (a) The gateway, C++ | The project's own least squares (`lsq_trf`), singular value decomposition (`lsq_svd`) and roots (`poly_roots`) | The eigenvalues of a general matrix (a port of EISPACK's `hqr` or LAPACK's `dhseqr`, a few hundred lines); the message each way | One fit for the page, the REST interface and the Python library; a message each way |
+| (b) The page, with ml-matrix | Eigenvalues and singular value decomposition, ml-matrix (MIT, about 17 kB compressed) [JS1] | The least squares (a port of the gateway's `lsq_trf` to JavaScript, or a Levenberg–Marquardt on ml-matrix's decomposition); balancing; the Web Worker | The first third-party script the pages load, kept with its licence as the fonts are; the fit only in the page |
+| (c) The page, with Pyodide | NumPy and SciPy, everything numerical [JS3] | The exchange of arrays between the page and Python; the fit of `pz_fit_candidates.py` adapted | About 29 MB loaded at first use and served by the gateway for offline use; a start of some seconds |

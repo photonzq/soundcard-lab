@@ -2204,6 +2204,9 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `asio_plan/diag_input_reopens.py` | Diagnostic run in the clone's build folder: the engine with or without `--duplex`, the input reopened N times, then the output, printing the engine's input warnings; showed that the repeated packets and the gap or two per start are the device's in either mode. Arguments: the engine's build folder and the repository. | Historical |
 | `asio_plan/patch_duplex_check.py` | One-off, run twice from standard input: the live check's `--no-duplex` baseline and its warnings at the end, then two gaps allowed per window. | Historical |
 | `asio_plan/readme_asio_plan_6.py` | These rows. | Historical |
+| `asio_plan/section110_15.md` | The text of plan Section 110.15 (step 3 as built: the duplex thread under ALSA, the handover's restart of a dropped PCM, and the checks on the E2x2), as inserted. | Plan |
+| `asio_plan/insert_section110_15.py` | Inserts Section 110.15 before Section 111, refusing unless the plan's highest section, equation, table and figure are 111, 464, 282 and 355. | Historical |
+| `asio_plan/readme_asio_plan_7.py` | These rows. | Historical |
 
 ## A curve fit of poles and zeros, as on the 35670A and the SR785 (`pz_fit/`, plan Section 111)
 
@@ -2217,3 +2220,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `pz_fit/renumber_section111.py` | Shifts the section's table, figure and equation numbers in its text and in the two scripts' titles when another session takes numbers first (used once: tables and figures moved up by one after Section 110.11 took Table 273 and Figure 348). | Historical |
 | `pz_fit/notes_pz_fit_design.py` | Appends plan Section 111, references [H15], [H17], [H18] and [MP4] to [MP13], the reading notes of [MP1] to [MP3] and [H12]'s curve-fit pages; Section 111 named in Table 29's row, in Section 32.6 and at the head of Section 34; hp_dsa_comparison.md's curve-fit rows and item 3; these rows and the ignored PDF folder; checks the numbers were free and the tables' cell counts. | Historical |
 | `pz_fit/commit_section111.py` | The commit of the section, its figures, its output and these scripts through a temporary index, the shared files as the committed versions with these changes alone. | Historical |
+| `pz_fit/section111_round1.md` | The 3563A's paragraph of Section 111.1 and decision D13 (the z domain), as placed after the user's first answers. | Historical |
+| `pz_fit/section111_js.md` | The text of Section 111.13, the JavaScript libraries for a fit in the page, as placed. | Historical |
+| `pz_fit/notes_pz_fit_round1.py` | Places the 3563A's paragraph with [H16], D13, Section 111.12 (D2 to D8 answered, D1 kept open) and Section 111.13, the comparison note's 3563A pages, these rows; keeps section111.md equal to the plan's Section 111. | Historical |
+| `pz_fit/commit_round1.py` | The commit of this round through a temporary index, the shared files as the committed versions with these changes alone. | Historical |
