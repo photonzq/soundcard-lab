@@ -2192,3 +2192,6 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `asio_plan/layout_fix_duplex.py` | One-off, run from standard input: Figure 348's endpoint boxes narrowed and three labels moved off the borders. | Historical |
 | `asio_plan/insert_section110_11.py` | Appends Section 110.11 and inserts [W22], [L6] to [L10] and [LX5] to [LX8], refusing unless the plan's highest section, equation, table and figure are 110, 448, 272 and 347. | Historical |
 | `asio_plan/readme_asio_plan_3.py` | These rows and the section's opening paragraph again. | Historical |
+| `asio_plan/section110_12.md` | The text of plan Section 110.12 (the decisions D8 and D9, the duplex thread's rule, and the order of the build), as inserted. | Plan |
+| `asio_plan/insert_section110_12.py` | Appends Section 110.12, refusing unless the plan's highest section, equation, table and figure are 110, 448, 273 and 348. | Historical |
+| `asio_plan/readme_asio_plan_4.py` | These rows. | Historical |
