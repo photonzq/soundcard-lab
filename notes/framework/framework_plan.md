@@ -23077,38 +23077,56 @@ with $c_k$ the complex amplitude of the line at $f_c + k f_m$ referred to output
 radians per frame, and $\arg$ in $(-\pi, \pi]$, which gives $D$ while $\lvert\varphi - \omega_m D\rvert < \pi/2$. In the
 check $\varphi = 0$, tone 2's phase at output frame 0, and $\omega_m = 2\pi/480 = 0.013090$ rad per frame, so a delay of
 15 frames gives $\arg(c_1/c_{-1}) = -2 \times 0.013090 \times 15 = -0.3927$ rad. The run measured $D = 15$ frames to
-$4.1 \times 10^{-8}$ of a frame.
+$2.4 \times 10^{-8}$ of a frame.
 
-**Every check passed through the E2x2's digital loops.** On the Linux test computer the check ran through the E2x2 at 48
-kHz in exclusive mode, from a release build of main in a scratch home folder
-(`scripts_archive/modulation/genmod_live_run.sh`), and all 80 checks passed (Table 247;
+**Every check passed through the E2x2's digital and analog loops.** On the Linux test computer the check ran through the
+E2x2 at 48 kHz in exclusive mode, from a release build of main in a scratch home folder
+(`scripts_archive/modulation/genmod_live_run.sh`), and all 88 checks passed (Table 247;
 `research_records/modulation/live_e2x2/local/genmod_live_check_48k.log`). The output ring matched the closed forms
 within $7.4 \times 10^{-9}$ FS, the rounding of float32. The digital loop returned every sample within
 $5.9 \times 10^{-8}$ FS of what the engine sent, less than half a step of 24 bits ($2^{-24} = 5.96 \times 10^{-8}$ FS),
-so it returns each sample rounded to 24 bits and otherwise unchanged. Every line on the input lay within
+so it returns each sample rounded to 24 bits and otherwise unchanged. Every line on the digital loop's input lay within
 $4.8 \times 10^{-9}$ FS of the theory, down to FM's $J_7(2)$ at $-75.1$ dBc (Figure 307), and FM by another row was 15
 frames late, as Eq. (425) gives.
 
+**Through the analog loop the lines agree to within the loop's own noise and distortion.** Output 1 was cabled to input
+1, so the lines also passed the interface's converters and its front-panel gain, which no program can read: the
+interface's USB mixer gives only its digital volumes, all at their top, 0 dB. In the first case the carrier came back at
+$-44.72$ dBFS for $-20.00$ dBFS sent, a loop gain $G$ of $-24.72$ dB, which the check divides out of every later line.
+In the eight cases at $f_c = 10u$ the 64 lines compared, each over the carrier's level after the loop, matched the
+theory within $1.9 \times 10^{-5}$ of the carrier. The 11 lines that the theory puts at zero held $3.8 \times 10^{-6}$
+of the carrier rms, the loop's noise in one line: with the carrier at $A\,G$ = $5.8 \times 10^{-3}$ FS on the input,
+that noise is a line of $2.2 \times 10^{-8}$ FS rms, the noise of a density of $20\log_{10}(2.2 \times 10^{-8})$ =
+$-153$ dBFS/$\sqrt{\mathrm{Hz}}$ in a bin of 1 Hz (0 dB being a full-scale sine's power in 1 Hz), 7 dB below the $-146$
+dBFS/$\sqrt{\mathrm{Hz}}$ measured on this loop at another gain setting (`loopback_48k.log`). The lines that carry a
+signal differ by more than that noise: the sidebands of AM read up to 59 parts per million of their size low, while the
+sidebands of the suppressed carrier, at the same frequencies, were within 3 parts per million. The excess comes with the
+carrier, so the loop's response, the same at the same frequencies, cannot cause it, while products of the carrier and
+the sidebands through the loop's own distortion fall on the sidebands (`live_check_numbers.py`). A first run, with the
+cable out, found input 1 silent ($-128.76$ dBFS for $-20.00$ dBFS sent) and left the analog comparisons out with that
+message, as designed (`genmod_live_check_48k_cable_out.log`).
+
 *Table 247. The cases of the modulation's live check through the E2x2 at 48 kHz, with the lines of each in units of the
 carrier's level $A$ (carrier $f_c$ = 1 kHz at $-20$ dBFS, $f_m$ = 100 Hz unless given) and the largest differences
-measured, in FS: the output ring against the closed form (for cases 8 and 9, its lines against the theory), the digital
-loop's input 3 against output 3, and input 3's lines against the theory. From
+measured: in FS, the output ring against the closed form (for cases 8 and 9, its lines against the theory), the digital
+loop's input 3 against output 3, and input 3's lines against the theory; as a fraction of the carrier, the analog loop's
+input 1, each line over the carrier's, against the theory. From
 `research_records/modulation/live_e2x2/local/genmod_live_check_48k.log`.*
 
-| Case | Lines, in units of $A$ | Output ring against the closed form (FS) | Input 3 against output 3 (FS) | Input 3's lines against the theory (FS) |
-|---|---|---|---|---|
-| 1. The carrier alone | 1 at $f_c$ | $3.3 \times 10^{-9}$ | $4.8 \times 10^{-8}$ | $2.6 \times 10^{-10}$ |
-| 2. AM by the own sine, $m = 0.5$, its phase 30° at output frame 0 | 1 at $f_c$; $m/2 = 0.25$ at $f_c \pm f_m$ | $7.4 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $2.7 \times 10^{-9}$ |
-| 3. AM with the carrier suppressed, $m = 0.8$ | 0 at $f_c$; $m/2 = 0.4$ at $f_c \pm f_m$ | $3.5 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $4.8 \times 10^{-9}$ |
-| 4. PM by the own sine, $\beta = 1$ rad, its phase 45° | $\lvert J_k(1)\rvert$ at $f_c + k f_m$, $\lvert k\rvert \le 5$ | $3.7 \times 10^{-9}$ | $5.8 \times 10^{-8}$ | $2.3 \times 10^{-9}$ |
-| 5. FM by the own sine, $\Delta f$ = 200 Hz | $\lvert J_k(2)\rvert$, $\lvert k\rvert \le 7$ | $3.6 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $2.4 \times 10^{-9}$ |
-| 6. AM by the own square of 1 kHz, $m = 0.5$, on a carrier of 12 kHz | 1 at $f_c$; $2m/(\pi k)$ at $f_c \pm k f_m$ for odd $k \le 9$, 0 for even $k$ and $k = 11$ | $7.2 \times 10^{-9}$ | $4.8 \times 10^{-8}$ | $4.7 \times 10^{-9}$ |
-| 7. AM by another row, tone 2 at $a = 0.5$ FS, $m = 0.6$ per FS | 1 at $f_c$; $m a/2 = 0.15$ at $f_c \pm f_m$ | $7.0 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $2.5 \times 10^{-9}$ |
-| 8. FM by another row, 400 Hz per FS ($\Delta f$ = 200 Hz) | $\lvert J_k(2)\rvert$, $\lvert k\rvert \le 7$ | its lines: $2.5 \times 10^{-10}$ | $5.9 \times 10^{-8}$ | $2.2 \times 10^{-9}$ |
-| 9. AM by input 4 (tone 2 returned), raw ring, $m = 1$ per FS | 1 at $f_c$; $m a/2 = 0.25$ at $f_c \pm f_m$ | its lines: $1.7 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $2.5 \times 10^{-9}$ |
-| 10. FM by the own sine with an index of 15 at 1 kHz, warned of and played | Lines beyond $0.45\,f_s$ fold; not compared | $3.7 \times 10^{-9}$ | $5.6 \times 10^{-8}$ | — |
-| 11. Tone 2 modulated by tone 1 while tone 1 takes tone 2 | Refused | — | — | — |
-| 12. The modulation switched off | 1 at $f_c$ | $3.3 \times 10^{-9}$ | $4.8 \times 10^{-8}$ | $2.6 \times 10^{-10}$ |
+| Case | Lines, in units of $A$ | Output ring against the closed form (FS) | Input 3 against output 3 (FS) | Input 3's lines against the theory (FS) | Input 1's lines against the theory, analog loop (of the carrier) |
+|---|---|---|---|---|---|
+| 1. The carrier alone | 1 at $f_c$ | $3.3 \times 10^{-9}$ | $4.8 \times 10^{-8}$ | $2.6 \times 10^{-10}$ | its gain, $-24.72$ dB |
+| 2. AM by the own sine, $m = 0.5$, its phase 30° at output frame 0 | 1 at $f_c$; $m/2 = 0.25$ at $f_c \pm f_m$ | $7.4 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $2.7 \times 10^{-9}$ | $1.1 \times 10^{-5}$ |
+| 3. AM with the carrier suppressed, $m = 0.8$ | 0 at $f_c$; $m/2 = 0.4$ at $f_c \pm f_m$ | $3.5 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $4.8 \times 10^{-9}$ | $4.7 \times 10^{-6}$ |
+| 4. PM by the own sine, $\beta = 1$ rad, its phase 45° | $\lvert J_k(1)\rvert$ at $f_c + k f_m$, $\lvert k\rvert \le 5$ | $3.7 \times 10^{-9}$ | $5.8 \times 10^{-8}$ | $2.3 \times 10^{-9}$ | $9.5 \times 10^{-6}$ |
+| 5. FM by the own sine, $\Delta f$ = 200 Hz | $\lvert J_k(2)\rvert$, $\lvert k\rvert \le 7$ | $3.6 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $2.4 \times 10^{-9}$ | $1.3 \times 10^{-5}$ |
+| 6. AM by the own square of 1 kHz, $m = 0.5$, on a carrier of 12 kHz | 1 at $f_c$; $2m/(\pi k)$ at $f_c \pm k f_m$ for odd $k \le 9$, 0 for even $k$ and $k = 11$ | $7.2 \times 10^{-9}$ | $4.8 \times 10^{-8}$ | $4.7 \times 10^{-9}$ | — |
+| 7. AM by another row, tone 2 at $a = 0.5$ FS, $m = 0.6$ per FS | 1 at $f_c$; $m a/2 = 0.15$ at $f_c \pm f_m$ | $7.0 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $2.5 \times 10^{-9}$ | $1.9 \times 10^{-5}$ |
+| 8. FM by another row, 400 Hz per FS ($\Delta f$ = 200 Hz) | $\lvert J_k(2)\rvert$, $\lvert k\rvert \le 7$ | its lines: $2.2 \times 10^{-10}$ | $5.9 \times 10^{-8}$ | $2.1 \times 10^{-9}$ | $1.2 \times 10^{-5}$ |
+| 9. AM by input 4 (tone 2 returned), raw ring, $m = 1$ per FS | 1 at $f_c$; $m a/2 = 0.25$ at $f_c \pm f_m$ | its lines: $1.9 \times 10^{-9}$ | $5.8 \times 10^{-8}$ | $3.5 \times 10^{-9}$ | $1.9 \times 10^{-5}$ |
+| 10. FM by the own sine with an index of 15 at 1 kHz, warned of and played | Lines beyond $0.45\,f_s$ fold; not compared | $3.7 \times 10^{-9}$ | $5.6 \times 10^{-8}$ | — | — |
+| 11. Tone 2 modulated by tone 1 while tone 1 takes tone 2 | Refused | — | — | — | — |
+| 12. The modulation switched off | 1 at $f_c$ | $3.3 \times 10^{-9}$ | $4.8 \times 10^{-8}$ | $2.6 \times 10^{-10}$ | $5.6 \times 10^{-6}$ |
 
 The gateway's highest lines followed the Bessel orders, as in Table 229: 1100 Hz for AM by a sine, 1700 Hz for PM with
 $\beta = 1$ (order 7: $\lvert J_7(1)\rvert = 1.5 \times 10^{-6}$, while $\lvert J_8(1)\rvert = 9.4 \times 10^{-8}$ lies
@@ -23116,19 +23134,17 @@ below the floor of $10^{-7}$), 2000 Hz for FM with $\beta = 2$ (order 10), 21 00
 and 31 000 Hz for FM with an index of 15 at 1 kHz (order 30, $\lvert J_{30}(15)\rvert = 1.04 \times 10^{-7}$), which
 gave the warning "lines above -140 dBc reach 31000 Hz, beyond 0.45 fs (21600 Hz): they fold back" while the setting
 played as set. Tone 2 modulated by tone 1 while tone 1 took tone 2 was refused, "refused: rows modulate each other in a
-loop", and tone 1's setting stayed in the engine. The analog loop was not cabled during the run: output 1 sent the
-carrier at $-20.00$ dBFS by the output ring and input 1 heard $-128.76$ dBFS, so the check left the analog comparisons
-out and said why. A second run gave the analog loop's part to output 5, which the interface returns digitally, to try
-that part of the check: all 88 checks passed, the 8 comparisons of lines over the carrier's within $4.7 \times 10^{-8}$
-of the theory (`genmod_live_check_48k_loop5.log`). The converters' path remains to be measured with the cable in.
+loop", and tone 1's setting stayed in the engine.
 
 ![Figure 307](figures/framework_mod_live_lines.png)
 
-*Figure 307. The lines of a frequency modulation played through the E2x2's digital loop (USB output 3 returned to
-input 3) at 48 kHz in exclusive mode, by the row's own sine (dots, case 5) and by another row (crosses, case 8), each
-with $\Delta f$ = 200 Hz at $f_m$ = 100 Hz on a carrier of 1 kHz at $-20$ dBFS, against $A\,\lvert J_k(2)\rvert$
-(circles): every line within $2.4 \times 10^{-9}$ FS of the theory, down to $-75.1$ dBc
-(`scripts_archive/modulation/fig_mod_live_lines.py`, from the lines the check saved).*
+*Figure 307. The lines of a frequency modulation played through the E2x2 at 48 kHz in exclusive mode, each with
+$\Delta f$ = 200 Hz at $f_m$ = 100 Hz on a carrier of 1 kHz at $-20$ dBFS, against $\lvert J_k(2)\rvert$ (circles):
+through the digital loop (USB output 3 returned to input 3) by the row's own sine (dots, case 5) and by another row
+(crosses, case 8), each line over the carrier's level $A$, within $2.4 \times 10^{-9}$ FS of the theory; and through the
+analog loop (output 1 cabled to input 1, $-24.72$ dB) by the own sine (squares), each line over the carrier's level
+after the loop, within $1.3 \times 10^{-5}$ of the carrier (`scripts_archive/modulation/fig_mod_live_lines.py`, from the
+lines the check saved).*
 
 **The check runs again with one command.** `python frontend/checks/genmod_live_check.py` runs it with the E2x2's loops
 (`--device E2x2 --rate 48000 --carrier-loop 3 --modulator-loop 4 --analog-loop 1 --dbfs -20 --settle 0.5`); the options
