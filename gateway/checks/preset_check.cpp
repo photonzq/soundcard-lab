@@ -503,6 +503,28 @@ void check_sti_levels() {
     report(has_line(lines, "skipped", "FRA: the field \"bogus\" of sti.noise is not one this program knows"),
            "  an unknown field of sti.noise named (1 = said so)",
            has_line(lines, "skipped", "\"bogus\" of sti.noise") ? "1" : "0", "1");
+    // the test noise on the Generator: a periodic noise with the speech spectrum and its band, saved and loaded back
+    send(R"({"type":"source","slot":0,"kind":"periodic","sub":2,"period":65536,"seed":1,"freq":20,"freq2":20000,
+             "level_db":-20,"on":false})");
+    const std::string gen = preset_text("speech noise", "");
+    yyjson_doc* g = yyjson_read(gen.data(), gen.size(), 0);
+    yyjson_val* gr = g ? yyjson_doc_get_root(g) : nullptr;
+    check_text("a periodic noise with the speech spectrum: its colour by name",
+               jfield(gr, "/sections/generator/signals/Source 1/colour"), "\"speech\"");
+    const auto num = [](const std::string& t) { return t == "null" ? -1.0 : std::atof(t.c_str()); };
+    report(num(jfield(gr, "/sections/generator/signals/Source 1/freq")) == 20.0 &&
+               num(jfield(gr, "/sections/generator/signals/Source 1/freq2")) == 20000.0,
+           "  its band saved (freq, freq2)",
+           jfield(gr, "/sections/generator/signals/Source 1/freq") + " " +
+               jfield(gr, "/sections/generator/signals/Source 1/freq2"),
+           "20 20000");
+    if (g) yyjson_doc_free(g);
+    send(R"({"type":"source","slot":0,"kind":"periodic","sub":1,"period":65536,"seed":1,"freq":1000,"freq2":10000,
+             "level_db":-20,"on":false})");
+    lines = load_text(gen, {"generator"}, false);
+    check_text("  loaded back: the speech spectrum (sub 2)", field("/sources/0/sub"), "2");
+    report(num(field("/sources/0/freq")) == 20.0 && num(field("/sources/0/freq2")) == 20000.0,
+           "  and its band", field("/sources/0/freq") + " " + field("/sources/0/freq2"), "20 20000");
 }
 
 }  // namespace
