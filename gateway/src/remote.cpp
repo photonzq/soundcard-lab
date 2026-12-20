@@ -13,6 +13,7 @@
 
 #include "civetweb.h"
 #include "engine_link.h"
+#include "fra_fit.h"
 #include "gw.h"
 #include "modules.h"
 #include "preset.h"
@@ -20,7 +21,7 @@
 
 namespace {
 
-constexpr size_t kMaxBody = size_t{1} << 16;  // a page message's limit on the WebSocket (server.cpp, ws_data)
+constexpr size_t kMaxBody = size_t{1} << 20;  // a page message's limit on the WebSocket (server.cpp, ws_data)
 constexpr double kPollSeconds = 0.05;        // how often a waiting request asks whether its runs still go
 
 // Every answer's headers: any page may read it (Fetch Standard, §3.3.3 and §3.3.5: "*" for requests without
@@ -167,12 +168,12 @@ int r_message(mg_connection* c, void*) {
     }
     const mg_request_info* ri = mg_get_request_info(c);
     if (ri->content_length > static_cast<long long>(kMaxBody)) {
-        answer_error(c, 413, "a page message is at most 65536 bytes");
+        answer_error(c, 413, "a page message is at most 1048576 bytes");
         return 413;
     }
     const std::string body = http_body(c);
     if (body.size() > kMaxBody) {
-        answer_error(c, 413, "a page message is at most 65536 bytes");
+        answer_error(c, 413, "a page message is at most 1048576 bytes");
         return 413;
     }
     Msg m;
@@ -369,6 +370,6 @@ void remote_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
 }
 
 bool remote_runs_going(int page) {
-    return fra_run_going(page) || sweep_run_going(page) || impedance_run_going(page) || record_run_going(page) ||
-           preset_run_going(page);
+    return fra_run_going(page) || fra_fit_going(page) || sweep_run_going(page) || impedance_run_going(page) ||
+           record_run_going(page) || preset_run_going(page);
 }

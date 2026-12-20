@@ -7,11 +7,14 @@
 //      step's score, chi2/nu and the error-to-signal level; the fitted response against Python's, in units of each
 //      point's noise; the poles and zeros within a decade of the region;
 //   4. the rules of the interface: Max Order refused without noise, the table's 20 roots with fixed ones, the compact
-//      form of pairs.
+//      form of pairs;
+//   5. the request and the reply of the FRA page's message (fra_fit.h): a request read, the reply's fields and its
+//      fitted response, the refusals named by their fields, a fit stopped by its caller.
 //
-// The two implementations round differently at every operation, and the refinement's forward-difference Jacobian
-// turns a difference in the last place into one of about 1e-8 in its steps, so their paths part slowly; both stop at
-// the same minimum of Eq. 454, where the fitted response is flat in the parameters. The tolerances are therefore on
+// The two implementations round differently at every operation. With the refinement's analytic Jacobian (the same
+// formula on both sides) their paths agree to about 1e-14 in most fits, but where the objective is flat, in a fit with
+// nearly cancelling pairs or one stopped at its evaluations, a difference in the last place grows; both stop at the
+// same minimum of Eq. 454, where the fitted response is flat in the parameters. The tolerances are therefore on
 // what the fit is for: the response within 1 % of each point's noise, chi2/nu within 1e-4 of itself, the roots that
 // the data determine (those within a decade of the region) within 1e-4 of their modulus, the climb's decisions
 // exactly. Roots outside that decade are printed as information. A fit at an order too low, or one with pairs that
@@ -32,6 +35,7 @@
 #include <string>
 #include <vector>
 
+#include "fra_fit.h"
 #include "json.h"
 #include "pz_fit.h"
 
@@ -406,6 +410,129 @@ void check_rules(yyjson_val* cases) {
     check_num("rules, compact and expanded again", match_roots(back, full, 0.0, kInf, &outside), 0.0, 0.0);
 }
 
+// ---- 5. the request and the reply (fra_fit.h; interfaces.md, Section 13.8) ------------------------------------------
+yyjson_mut_val* mut_list(yyjson_mut_doc* d, const std::vector<double>& v) {
+    yyjson_mut_val* a = yyjson_mut_arr(d);
+    for (double x : v) yyjson_mut_arr_append(a, yyjson_mut_real(d, x));
+    return a;
+}
+
+// A request as the page sends it, with the settings' JSON given as text.
+std::string request_text(const Case& c, const std::string& settings, bool with_snr) {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "type", "fra");
+    jset_str(d, o, "action", "fit");
+    jset_num(d, o, "id", 7);
+    std::vector<double> re, im;
+    for (const cplx& v : c.h) {
+        re.push_back(v.real());
+        im.push_back(v.imag());
+    }
+    jset_val(d, o, "f", mut_list(d, c.f));
+    jset_val(d, o, "re", mut_list(d, re));
+    jset_val(d, o, "im", mut_list(d, im));
+    if (with_snr) jset_val(d, o, "snr_db", mut_list(d, c.snr));
+    std::string text = json_text(d, o);
+    yyjson_mut_doc_free(d);
+    text.pop_back();  // the closing brace: the settings go in as given
+    return text + ",\"settings\":" + settings + "}";
+}
+
+bool parse_request(const std::string& text, FraFitRequest* rq, std::string* error) {
+    yyjson_doc* doc = yyjson_read(text.data(), text.size(), 0);
+    if (doc == nullptr) {
+        *error = "not JSON";
+        return false;
+    }
+    const bool ok = fra_fit_parse(yyjson_doc_get_root(doc), rq, error);
+    yyjson_doc_free(doc);
+    return ok;
+}
+
+void check_messages(yyjson_val* cases) {
+    const Case a = read_case(yyjson_obj_get(cases, "A"));
+    const std::string settings = R"({"mode":"fixed","poles":3,"zeros":1,"test":"chi2","k":3,"s0":2,"weights":"snr",)"
+                                 R"("floor":0,"delay_mode":"entered","delay":0.00025,"f_lo":null,"f_hi":null,)"
+                                 R"("cancel":false,"fixed_poles":[],"fixed_zeros":[]})";
+    FraFitRequest rq;
+    std::string error;
+    const std::string text = request_text(a, settings, true);
+    if (!check_true("message, a request as the page sends it is read", parse_request(text, &rq, &error), error)) return;
+    info(fmt("message, the request for response A's 128 points: %.0f bytes", static_cast<double>(text.size())));
+    check_int("message, its points", static_cast<int>(rq.f.size()), static_cast<int>(a.f.size()));
+    check_true("message, its settings: Fixed Order 3/1, the delay entered, the region whole",
+               !rq.settings.max_order && rq.settings.poles == 3 && rq.settings.zeros == 1 &&
+                   rq.settings.delay_mode == PZ_DELAY_ENTERED && rq.settings.delay == 0.00025 &&
+                   rq.settings.f_lo == 0.0 && std::isinf(rq.settings.f_hi),
+               "read otherwise");
+    const PzResult r = pz_fit(rq.f, rq.h, rq.snr_db, rq.settings);
+    const std::string reply = fra_fit_reply_json(rq, r);
+    yyjson_doc* doc = yyjson_read(reply.data(), reply.size(), 0);
+    if (check_true("message, the reply is JSON", doc != nullptr, "not JSON")) {
+        yyjson_val* o = yyjson_doc_get_root(doc);
+        check_str("message, the reply's type", str(o, "type"), "fra_fit");
+        check_num("message, the reply's id", num(o, "id"), 7.0, 0.0);
+        check_true("message, the reply says ok", flag(o, "ok"), str(o, "error"));
+        check_str("message, the reply's outcome", str(o, "why"), "fixed");
+        check_int("message, the poles as the table gives them: the real pole and the pair",
+                  static_cast<int>(yyjson_arr_size(yyjson_obj_get(o, "poles"))), 2);
+        check_int("message, a fixed flag for each", static_cast<int>(yyjson_arr_size(yyjson_obj_get(o, "pole_fixed"))),
+                  2);
+        check_int("message, the zeros", static_cast<int>(yyjson_arr_size(yyjson_obj_get(o, "zeros"))), 1);
+        check_int("message, the steps", static_cast<int>(yyjson_arr_size(yyjson_obj_get(o, "steps"))), 1);
+        yyjson_val* synth = yyjson_obj_get(o, "synth");
+        const std::vector<double> sre = arr_num(yyjson_obj_get(synth, "re"));
+        const std::vector<double> sim = arr_num(yyjson_obj_get(synth, "im"));
+        check_int("message, the fitted response at each of the request's frequencies", static_cast<int>(sre.size()),
+                  static_cast<int>(a.f.size()));
+        const std::vector<cplx> h = pz_synth(a.f, r.gain, r.delay, r.zeros, r.poles);
+        double worst = 0.0;
+        for (size_t k = 0; k < h.size() && k < sre.size(); ++k)
+            worst = std::max(worst, std::abs(cplx(sre[k], sim[k]) - h[k]) / std::abs(h[k]));
+        check_num("message, the fitted response as written, largest relative difference", worst, 0.0, 1e-15);
+        yyjson_val* st = yyjson_obj_get(o, "settings");
+        check_str("message, the settings echoed (mode)", str(st, "mode"), "fixed");
+        check_true("message, the settings echoed (the region's ends null)",
+                   yyjson_is_null(yyjson_obj_get(st, "f_lo")) && yyjson_is_null(yyjson_obj_get(st, "f_hi")),
+                   "not null");
+        yyjson_doc_free(doc);
+    }
+    // refusals, each named by its field
+    const struct {
+        const char* what;
+        std::string text;
+        const char* error;
+    } bad[] = {
+        {"no frequencies", R"({"re":[1,2],"im":[0,0]})", "f: a list of numbers"},
+        {"lists of two lengths", R"({"f":[1,2,3],"re":[1,2],"im":[0,0,0]})", "f, re and im: lists of one length"},
+        {"an SNR list of another length", R"({"f":[1,2],"re":[1,2],"im":[0,0],"snr_db":[40]})",
+         "snr_db: a list as long as f, or null"},
+        {"21 poles", R"({"f":[1,2],"re":[1,2],"im":[0,0],"settings":{"poles":21}})",
+         "settings.poles: a whole number from 0 to 20"},
+        {"an unknown test", R"({"f":[1,2],"re":[1,2],"im":[0,0],"settings":{"test":"x"}})",
+         "settings.test: one of chi2, hp"},
+        {"a fixed root not a pair", R"({"f":[1,2],"re":[1,2],"im":[0,0],"settings":{"fixed_poles":[[1]]}})",
+         "settings.fixed_poles: each root a pair [real, imaginary] of finite numbers in Hz"},
+        {"the region's ends crossed", R"({"f":[1,2],"re":[1,2],"im":[0,0],"settings":{"f_lo":100,"f_hi":10}})",
+         "settings: f_lo below f_hi"},
+    };
+    for (const auto& b : bad) {
+        FraFitRequest q;
+        std::string e;
+        const bool ok = parse_request(b.text, &q, &e);
+        check_str(std::string("message, refused: ") + b.what, ok ? "taken" : e, b.error);
+    }
+    // a fit stopped by its caller
+    PzSettings s;
+    s.delay_mode = PZ_DELAY_ENTERED;
+    s.delay = 0.25e-3;
+    int calls = 0;
+    const PzResult stopped = pz_fit(a.f, a.h, a.snr, s, [&](const PzStep&) { return ++calls < 2; });
+    check_true("message, a fit stopped after its second step ends without a result, \"cancelled\"",
+               !stopped.ok && stopped.error == "cancelled" && calls == 2, stopped.error);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -430,6 +557,7 @@ int main(int argc, char** argv) {
     check_linear(yyjson_obj_get(root, "linear"), cases);
     check_fits(yyjson_obj_get(root, "fits"), cases, quick);
     check_rules(cases);
+    check_messages(cases);
     yyjson_doc_free(doc);
     std::printf("%d of %d checks failed\n", g_failed, g_count);
     return g_failed == 0 ? 0 : 1;

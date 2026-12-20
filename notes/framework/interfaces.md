@@ -505,7 +505,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `counters` | `action` `reset` with `streams` (`input`, `output` or `both`): the streams' health counters back to zero, code 66 (Section 8.4); the gateway's reply goes into the state's `counters_message` |
 | `impedance` | the impedance page (Section 13.1), `action`: `settings` with any of `mode` (`series` or `shunt`), `u1`, `u2` (the inputs read as $U_1$ and $U_2$, from 0), `input_type` (`mic`, `line`, `instrument` or `custom`), `input_ohm` (the resistance in ohms that `custom` stands in with, a number above 0; written into the state once entered; impedance_plan.md, Section 9.2), `outputs` (mask), `dbfs`, `low_hz`, `high_hz`, `points` (2 or more), `settle_ms`, `dwell_ms`, `r` and `std` (the reference resistor and the load standard: `ohm`, `extra` (`none`, `c` or `l`), `c_pf`, `l_nh`), `skip` (`thru`, `open`, `short`, `load`: true to skip), `interp` (`linear` or `pchip`), `spot_hz`, `spot_tau`; `measure` with `role` (`thru`, `open`, `short`, `load` or `device`): a stepped sine, code 70; `cancel` (code 71); `clear` with `role` (`device` from the Sweep panel's Clear, after a question; impedance_plan.md, Section 9.4); `spot_start` (with the settings) and `spot_stop`; `spot_clear` (the Spot reading's ×: code 65 starts the statistics of the spot's two demodulators again while the spot runs; impedance_plan.md, Section 9.5); `set_save` with `name` and `comment`; `set_load` with `name` and `keep_thru`; `set_delete` with `name`; `set_import` with `data` (a set as exported) and `name` |
 | `impedance_ts` | loudspeaker Thiele–Small extraction on the impedance page (Section 13.1; `framework_plan.md`, Section 49), `action`: `capture_free`, `capture_loaded`, `clear_free`, `clear_loaded`, `clear_all`, `hello`, or `settings` (`method`: `free`, `mass` or `box`; `fit_mode`: `model` or `three_point`; optional positive numbers or null `re_ohm`, `diameter_mm`, `sd_cm2`, `added_mass_g`, `box_volume_l`) |
-| `fra` | the FRA page (Section 13), from a page that shows the `fra` view: `action` `start` with `method` (`stepped` or `impulse`), `low_hz`, `high_hz`, `dbfs` (the level, dBFS), `outputs` (a mask; absent: the setting of Section 8.5), `output`, `response` and `reference` (input channels from 0; the reference −1 uses the generator), `filtered` (true: measured on the filtered input, Section 20.4); for `stepped` also `points`, `settle_ms`, `dwell_ms` and `normalize`; for `impulse` also `sweep_s`, `tail_s`, `trigger_level`, `excitation` (the codes of Section 13), `order`, `repeats` (the periods averaged, 1 to 65535) and `level` (`peak`, the default, or `rms`: the level as the stimulus's rms re a full-scale sine's; any other value is refused); a start is refused while a sweep of the Sweeps page runs. `cancel`. `gate` with `run`, `start_ms`, `end_ms`, `taper_ms`, `at_peak` (true: the phase from the peak) and `revision` (returned with the answer) |
+| `fra` | the FRA page (Section 13), from a page that shows the `fra` view: `action` `start` with `method` (`stepped` or `impulse`), `low_hz`, `high_hz`, `dbfs` (the level, dBFS), `outputs` (a mask; absent: the setting of Section 8.5), `output`, `response` and `reference` (input channels from 0; the reference −1 uses the generator), `filtered` (true: measured on the filtered input, Section 20.4); for `stepped` also `points`, `settle_ms`, `dwell_ms` and `normalize`; for `impulse` also `sweep_s`, `tail_s`, `trigger_level`, `excitation` (the codes of Section 13), `order`, `repeats` (the periods averaged, 1 to 65535) and `level` (`peak`, the default, or `rms`: the level as the stimulus's rms re a full-scale sine's; any other value is refused); a start is refused while a sweep of the Sweeps page runs. `cancel`. `gate` with `run`, `start_ms`, `end_ms`, `taper_ms`, `at_peak` (true: the phase from the peak) and `revision` (returned with the answer). From any page, also `fit` and `fit_cancel`, the curve fit of a measurement the page sends (Section 13.8) |
 
 **Gateway to page**: text messages (JSON) and binary messages for traces.
 
@@ -3569,6 +3569,74 @@ order.
 
 **The page.** The tick box "Automatic refinement" below Minimum dwell, with a gear that opens the popup of the settings
 (`frontend/web/refine_ui.js`; not modal, Close and Escape shut it) and an information icon.
+
+### 13.8 Curve fit of poles and zeros
+
+The FRA page fits a measurement it shows with poles and zeros in $s = jf$, as `framework_plan.md`, Section 111,
+designs it and Section 111.15 builds it. The gateway makes the fit (`gateway/src/pz_fit.cpp`; the messages in
+`fra_fit.cpp`), so that a program can ask for one too.
+
+**The request.** `{type: "fra", action: "fit", id, f, re, im, snr_db, settings}`, from any page or program: the fit
+needs neither the `fra` view nor the engine. `id`, a number or a text, comes back with the progress and the reply. `f`
+(Hz), `re` and `im` are lists of one length, the measured response $H$ at each frequency; the page sends $H_1$ as
+measured, a normalised result's `norm_db` and `norm_deg` added back (the `fra_result` row of Section 8). `snr_db`, each
+point's SNR in dB with `null` for a point without one, is as long, or `null` when the measurement has none. A point
+whose frequency is not above 0, with a value `null`, or with $H = 0$ is left out. At most 20 000 points. Each field of
+`settings` is optional, with the default given:
+
+| Field | Meaning |
+|---|---|
+| `mode` | `max` (Max Order, the default) or `fixed` (Fixed Order) |
+| `poles`, `zeros` | 0 to 20 (20 and 20): Max Order's bounds or Fixed Order's orders, of the free roots; the table holds 20 poles and 20 zeros at most, the fixed ones included |
+| `test` | `chi2` (Eq. 456 of the plan, the default) or `hp` (Eq. 457) |
+| `k` | Eq. 456's margin, 0 to 1000 (3) |
+| `s0` | Eq. 457's $S_0$, 0.001 to 1000 (2) |
+| `weights` | `snr` (from each point's SNR, the default), `uniform` or `relative` ($1/\lvert H \rvert^2$) |
+| `floor` | Eq. 459's floor of a point's relative noise, 0 to 1 (0) |
+| `delay_mode` | `none` (the default), `entered` or `fitted` |
+| `delay` | The entered delay, s, −10 to 10 (0) |
+| `f_lo`, `f_hi` | The region's ends, Hz; `null` for the measurement's own ends (the default) |
+| `cancel` | Fixed Order: cancel the pole-zero pairs whose removal keeps the fit good (false) |
+| `fixed_poles`, `fixed_zeros` | At most 20 roots each, `[real, imaginary]` in Hz, a complex root standing for its pair (none) |
+
+A request that does not read so is answered at once with `fra_fit`, `ok` false and `error` naming the field, such as
+"settings.poles: a whole number from 0 to 20".
+
+**The fit.** It runs on a task of its own with the gateway's lock released. After each fit of the climb and of the
+reduction the page gets `{type: "fra_fit_progress", id, poles, zeros, score}`, `score` the chosen test's ratio, at most
+1 for a good fit (`null` without noise). A page's newer request stops its older one, and
+`{type: "fra", action: "fit_cancel"}` stops the page's fit: the fit ends after the step it is making, and its reply
+says `ok` false with `error` "cancelled". A fit needs the points' noise for Max Order and for the cancellation (an SNR,
+or the floor above 0); without it they are refused.
+
+**The reply.** `{type: "fra_fit", id, ok}`, with `error` alone when `ok` is false, and otherwise:
+
+| Field | Content |
+|---|---|
+| `why` | `good` (a good fit), `bounds` (none within the bounds: the closest kept), `points` (the climb stopped where a fit would have as many parameters as the data have real values: the closest kept) or `fixed` (Fixed Order) |
+| `gain`, `delay` | $K$ and $T$ (s) of Eq. 449 |
+| `poles`, `zeros` | The table: `[real, imaginary]` in Hz for each real root and the upper member of each pair (imaginary part above 0), the fixed ones included, ordered by modulus |
+| `pole_fixed`, `zero_fixed` | For each root of the table, true where it was entered as fixed |
+| `steps` | Each fit made, `[poles, zeros, score]`: the climb, then the zeros reduced |
+| `cancelled` | The poles cancelled with as many zeros |
+| `free_poles`, `free_zeros` | The free roots, each pair counting two |
+| `has_noise` | Whether the points had a noise, from their SNR or the floor |
+| `chi2_nu`, `score` | $\chi^2_\nu$ and the chosen test's ratio of the fit kept (`null` without noise) |
+| `es_db`, `ns_db` | The error-to-signal and the noise-to-signal level over the region, dB (`ns_db` `null` without noise) |
+| `points`, `f_lo`, `f_hi` | The points fitted, and their lowest and highest frequency |
+| `synth` | `{re, im}`: the fitted response of Eq. 449 at each of the request's frequencies, `null` where it is not finite |
+| `settings` | The settings as read, every field given |
+
+**The kept form and the presets.** The store's `fra_settings.fit` holds the page's settings
+`{mode, poles, zeros, test, k, s0, weights, floor, delay_mode, delay}` with the defaults above
+(`gateway/src/state_defaults.inc`), merged from `{type: "fra", action: "settings", settings: {fit: {...}}}` as the
+form's other fields are. The region and the fixed roots belong to a measurement's fit and are not kept. A preset's FRA
+section carries `fit` (`preset_file_format.md`, Section 7.7).
+
+**Programs.** `POST /api/v1/message` takes the request as a page's (Section 39.2); its `wait` also waits for a fit the
+remote page asked for, until the reply is sent, and the reply is among the answer's `messages`. A page message may be
+1 MiB, on the WebSocket and on that route (it was 64 KiB): room for a request of some thousands of points, about 80 kB
+for a gated impulse response's 1800.
 
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 
@@ -7985,7 +8053,7 @@ state and writes it back into its own storage, so that an older copy in a browse
 
 | State field | Holds | Set by | Pages |
 |---|---|---|---|
-| `fra_settings` | The FRA page's form: `method`, `excitation`, `mode`, `response`, `reference`, `normalize`, `low_hz`, `high_hz`, `points`, `level_dbfs`, `level`, `settle_ms`, `dwell_ms`, `sweep_s`, `order`, `repeats`, `timeout_s`, `trigger_level`, `tail_s`, `filtered`, and `gate`: `{start_ms, end_ms, taper_ms, at_peak}` (`taper_ms` `null` for the page's automatic taper). It has defaults (`state_defaults.inc`), never `null` | `{type: "fra", action: "settings", settings: {...}}`, from any page; each field merged only as the kind the kept one has; nothing is answered and nothing starts | `fra.js` sends the fields of its form that changed and follows the state, a field with the focus or one sent and not yet shown left alone (below) |
+| `fra_settings` | The FRA page's form: `method`, `excitation`, `mode`, `response`, `reference`, `normalize`, `low_hz`, `high_hz`, `points`, `level_dbfs`, `level`, `settle_ms`, `dwell_ms`, `sweep_s`, `order`, `repeats`, `timeout_s`, `trigger_level`, `tail_s`, `filtered`, `gate`: `{start_ms, end_ms, taper_ms, at_peak}` (`taper_ms` `null` for the page's automatic taper), `refine` (Section 13.7) and `fit` (Section 13.8). It has defaults (`state_defaults.inc`), never `null` | `{type: "fra", action: "settings", settings: {...}}`, from any page; each field merged only as the kind the kept one has; nothing is answered and nothing starts | `fra.js` sends the fields of its form that changed and follows the state, a field with the focus or one sent and not yet shown left alone (below) |
 | `sweep_settings` | The Sweeps page's form as the start message's fields (`stimulus`, `outputs`, `response`, `reference`, `input`, `levels`, `freqs`, `order`, `settle_ms`, `dwell_ms`, `window`, `harmonics`, `thdn_target_pct`), and `stops` with each rule as `{on, value}` plus `load_ohm` | `{type: "sweep", action: "settings", settings: {...}}`; the fields named replace the kept ones whole | `sweeps.js` sends the fields that changed after the first state, and follows the state as `fra.js` does |
 | `meters_layout` | The Meters page's `panels`, `trend: {span, traces}` and the harmonic box `harmonics: {on, tone, window}` | `{type: "meters", layout: {...}}`; the fields named replace the kept ones whole | `meters.js` adopts it at the first state or seeds it, then sends the interval, the harmonic fit and the log's traces; it no longer sends them at each connection; a layout it sent is held against a state that does not show it yet (below) |
 | `spectrum_view` | The main page's `units` ("power" or "density"), `octave_bands: {on, bands}`, `band_power: {on, lo_hz, hi_hz}`, `level_axis` and `sg_level_axis` ("db" or "linear", the spectrum's and the spectrogram's Level axes, plan Section 96); the page computes all of them as before | `{type: "spectrum_view", units, octave_bands, band_power, level_axis, sg_level_axis}`; the fields given replace the kept ones whole | `app.js` sends the views that changed and follows the state as `fra.js` does |
@@ -8472,7 +8540,7 @@ message), so the state's `replies` name it as they name a page (Section 8.3).
 ### 39.2 POST /api/v1/message
 
 The body is one page message, a JSON object with its `type`, exactly as Section 8 gives it (the page's own number,
-which a page never sends, is the remote page's); at most 65 536 bytes, as on the WebSocket. Any `Content-Type` is
+which a page never sends, is the remote page's); at most 1 048 576 bytes, as on the WebSocket. Any `Content-Type` is
 taken. The gateway hands the message to the same handler as a page's, with the gateway's lock held as for a page, so a
 refusal reads as it would on the page. The handler returns once the engine has answered every command the message sent
 (`gw_cmd` waits for each answer).
@@ -8481,7 +8549,8 @@ refusal reads as it would on the page. The handler returns once the engine has a
 started is still going, or for $S$ seconds, whichever comes first, asking every 50 ms with the lock released. The runs
 are: an FRA run or alignment, until its status is `complete`, `cancelled` or `failed` (or a later run's status, or the
 engine's FRA gone); a sweep of the Sweeps page; an impedance sweep, until its end is read; a recording's start, until the
-recorder has registered or failed, and an export, until it is written; and a preset's load, until its report is sent.
+recorder has registered or failed, and an export, until it is written; a preset's load, until its report is sent; and
+a curve fit (Section 13.8), until its reply is sent.
 A recording itself is not waited for, since it runs until it is stopped or its length ends: a program reads its
 progress in the state's `record`. The program gives $S$ with each request; the gateway has no wait of its own.
 
@@ -8498,7 +8567,7 @@ The answer is a JSON object:
 | `sequences` | Every name the remote page keeps, with its newest sequence number, so that a program can ask for what comes after its command (`after=` in Section 39.4) |
 
 A body that is not a JSON object or has no `type`, and a `wait` that is not a number of 0 or more, are answered 400; a
-method other than POST 405; a body over 65 536 bytes 413.
+method other than POST 405; a body over 1 048 576 bytes 413.
 
 Every message but `views` and `display`, which only set what the remote page receives, counts as a change made by a
 program: the state's `remote` field (Section 8, the `state` row) holds the last one, `address` (the program's network

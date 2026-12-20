@@ -15,6 +15,7 @@
 
 #include "civetweb.h"
 #include "defaults.h"
+#include "fra_fit.h"
 #include "generator.h"
 #include "room_acoustics.h"
 #include "sti.h"
@@ -725,6 +726,16 @@ bool fra_handle(const char* kind, const Msg* m) {
     if (std::strcmp(kind, "fra") != 0) return false;
     if (mstr_is(m, "action", "settings")) {  // from any page (Section 86.14), before the view check below
         fra_settings_message(m);
+        return true;
+    }
+    // the curve fit of a measurement the page sends, from any page: it needs neither the view nor the engine
+    // (interfaces.md, Section 13.8)
+    if (mstr_is(m, "action", "fit")) {
+        fra_fit_message(m);
+        return true;
+    }
+    if (mstr_is(m, "action", "fit_cancel")) {
+        fra_fit_cancel(m);
         return true;
     }
     // Python checks `ws not in self._wanted("fra")`: ignore when the sender page does not show V_FRA (unless page == 0

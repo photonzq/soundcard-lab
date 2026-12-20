@@ -74,10 +74,11 @@ struct PzResult {
 };
 
 // The fit. f in hertz, h the measured response at f, snr_db each point's SNR in dB (NaN where a point has none; empty
-// when none has). on_step, when given, is called after each fit of the climb and the reduction.
+// when none has). on_step, when given, is called after each fit of the climb and the reduction, and returns whether to
+// go on: false ends the fit without a result, its error "cancelled".
 PzResult pz_fit(const std::vector<double>& f, const std::vector<std::complex<double>>& h,
                 const std::vector<double>& snr_db, const PzSettings& s,
-                const std::function<void(const PzStep&)>& on_step = nullptr);
+                const std::function<bool(const PzStep&)>& on_step = nullptr);
 
 // The model of Eq. 449 at the frequencies f; the roots as full lists (both members of each pair).
 std::vector<std::complex<double>> pz_synth(const std::vector<double>& f, double gain, double delay,

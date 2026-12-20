@@ -538,7 +538,8 @@ V sec_fra(D d, const State& st) {
     jset_val(d, s, "response", from1(d, get(f, "response")));
     jset_val(d, s, "reference", str(get(f, "mode")) == "pair" ? from1(d, get(f, "reference")) : yyjson_mut_null(d));
     keys(d, s, f, {"normalize", "low_hz", "high_hz", "points", "level_dbfs", "level", "settle_ms", "dwell_ms", "sweep_s",
-                   "order", "repeats", "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate", "refine"});
+                   "order", "repeats", "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate", "refine",
+                   "fit"});
     if (V t = sec_fra_sti(d, st)) jset_val(d, s, "sti", t);
     return s;
 }
@@ -1702,10 +1703,13 @@ private:
     void load_fra(yyjson_val* x) {
         unknown("fra", x, {"method", "excitation", "outputs", "response", "reference", "normalize", "low_hz", "high_hz",
                            "points", "level_dbfs", "level", "settle_ms", "dwell_ms", "sweep_s", "order", "repeats",
-                           "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate", "sti", "refine"});
+                           "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate", "sti", "refine",
+                           "fit"});
         unknown("fra", get(x, "gate"), {"start_ms", "end_ms", "taper_ms", "at_peak"}, "gate");
         unknown("fra", get(x, "refine"), {"on", "threshold_db", "finest", "k", "cap", "phase", "phase_deg", "trend"},
                 "refine");
+        unknown("fra", get(x, "fit"),
+                {"mode", "poles", "zeros", "test", "k", "s0", "weights", "floor", "delay_mode", "delay"}, "fit");
         int set = 0;
         if (yyjson_val* t = get(x, "sti")) load_fra_sti(t, &set);
         std::string why;
@@ -1714,7 +1718,7 @@ private:
         V st = yyjson_mut_obj(o.d);
         keys(o.d, st, x, {"method", "normalize", "low_hz", "high_hz", "points", "level_dbfs", "level", "settle_ms",
                           "dwell_ms", "sweep_s", "order", "repeats", "trigger_level", "timeout_s", "tail_s", "align_s",
-                          "filtered", "gate", "refine"});
+                          "filtered", "gate", "refine", "fit"});
         if (yyjson_val* ex = get(x, "excitation")) {
             int64_t code = -1;
             for (int k = 0; k < 7; ++k)

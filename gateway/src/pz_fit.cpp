@@ -1097,7 +1097,7 @@ std::vector<cplx> pz_expand(const std::vector<cplx>& compact) {
 }
 
 PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, const std::vector<double>& snr_db,
-                const PzSettings& s, const std::function<void(const PzStep&)>& on_step) {
+                const PzSettings& s, const std::function<bool(const PzStep&)>& on_step) {
     PzResult res;
     res.chi2_nu = res.score = res.es_db = res.ns_db = kNaN;
     if (f_in.size() != h_in.size() || (!snr_db.empty() && snr_db.size() != f_in.size())) {
@@ -1211,13 +1211,18 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
         return res;
     }
     auto too_many = [&](int p, int z) { return 1 + p + z + (d.fit_t ? 1 : 0) >= static_cast<int>(2 * m); };
+    // each fit made, recorded and reported; false when the caller has stopped the fit
     auto record = [&](int p, int z, const Fit& fit) {
         PzStep st;
         st.poles = p;
         st.zeros = z;
         st.score = fit.ok ? fit.score : kInf;
         res.steps.push_back(st);
-        if (on_step) on_step(st);
+        if (on_step && !on_step(st)) {
+            res.error = "cancelled";
+            return false;
+        }
+        return true;
     };
     auto score_or_inf = [](const Fit& fit) { return fit.ok && !std::isnan(fit.score) ? fit.score : kInf; };
 
@@ -1234,7 +1239,7 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
                 break;
             }
             const Fit cur = fit_once(d, p, z, t0);
-            record(p, z, cur);
+            if (!record(p, z, cur)) return res;
             if (cur.ok && (!best.ok || score_or_inf(cur) < score_or_inf(best))) {
                 best = cur;
                 best_p = p;
@@ -1258,7 +1263,7 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
             int zt = best_z - 1;
             while (zt >= 0) {
                 const Fit cand = fit_once(d, best_p, zt, t0);
-                record(best_p, zt, cand);
+                if (!record(best_p, zt, cand)) return res;
                 if (!cand.ok || !(cand.score <= 1.0)) break;
                 kept = cand;
                 --zt;
@@ -1272,7 +1277,7 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
             return res;
         }
         kept = fit_once(d, s.poles, s.zeros, t0);
-        record(s.poles, s.zeros, kept);
+        if (!record(s.poles, s.zeros, kept)) return res;
         if (!kept.ok) {
             res.error = "no fit could be made";
             return res;
