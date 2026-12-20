@@ -1,0 +1,408 @@
+{
+ "source": "notes/framework/scripts_archive/pz_fit/pzfit_nfev_census.py",
+ "case": "E",
+ "steps": [
+  {
+   "poles": 1,
+   "zeros": 1,
+   "score": 29778.276850190683,
+   "refinements": [
+    {
+     "parameters": 2,
+     "evaluations": 18,
+     "status": 2,
+     "seconds": 0.017632200004300103
+    }
+   ]
+  },
+  {
+   "poles": 2,
+   "zeros": 2,
+   "score": 22360.534092861344,
+   "refinements": [
+    {
+     "parameters": 4,
+     "evaluations": 22,
+     "status": 2,
+     "seconds": 0.01248259999556467
+    },
+    {
+     "parameters": 4,
+     "evaluations": 28,
+     "status": 2,
+     "seconds": 0.018520399986300617
+    }
+   ]
+  },
+  {
+   "poles": 3,
+   "zeros": 3,
+   "score": 22482.27757906044,
+   "refinements": [
+    {
+     "parameters": 6,
+     "evaluations": 25,
+     "status": 2,
+     "seconds": 0.0171734000032302
+    },
+    {
+     "parameters": 6,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.08085629998822697
+    }
+   ]
+  },
+  {
+   "poles": 4,
+   "zeros": 4,
+   "score": 22493.984208125017,
+   "refinements": [
+    {
+     "parameters": 8,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.09372510001412593
+    },
+    {
+     "parameters": 8,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.10002330000861548
+    }
+   ]
+  },
+  {
+   "poles": 5,
+   "zeros": 5,
+   "score": 17224.41404870012,
+   "refinements": [
+    {
+     "parameters": 10,
+     "evaluations": 51,
+     "status": 2,
+     "seconds": 0.05392030000803061
+    },
+    {
+     "parameters": 10,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.11375000001862645
+    }
+   ]
+  },
+  {
+   "poles": 6,
+   "zeros": 6,
+   "score": 11511.464442494702,
+   "refinements": [
+    {
+     "parameters": 12,
+     "evaluations": 28,
+     "status": 2,
+     "seconds": 0.04195169999729842
+    },
+    {
+     "parameters": 12,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.146367499983171
+    }
+   ]
+  },
+  {
+   "poles": 7,
+   "zeros": 7,
+   "score": 11490.793161725347,
+   "refinements": [
+    {
+     "parameters": 14,
+     "evaluations": 24,
+     "status": 2,
+     "seconds": 0.04058659999282099
+    },
+    {
+     "parameters": 14,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.14737890000105835
+    }
+   ]
+  },
+  {
+   "poles": 8,
+   "zeros": 8,
+   "score": 10201.509403314958,
+   "refinements": [
+    {
+     "parameters": 16,
+     "evaluations": 25,
+     "status": 2,
+     "seconds": 0.04215160000603646
+    },
+    {
+     "parameters": 16,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.20979870000155643
+    }
+   ]
+  },
+  {
+   "poles": 9,
+   "zeros": 9,
+   "score": 10068.877890439568,
+   "refinements": [
+    {
+     "parameters": 18,
+     "evaluations": 82,
+     "status": 2,
+     "seconds": 0.15718300000298768
+    },
+    {
+     "parameters": 18,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.22004509999533184
+    }
+   ]
+  },
+  {
+   "poles": 10,
+   "zeros": 10,
+   "score": 8982.519053436145,
+   "refinements": [
+    {
+     "parameters": 20,
+     "evaluations": 28,
+     "status": 2,
+     "seconds": 0.06205849998514168
+    },
+    {
+     "parameters": 20,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.21858009998686612
+    }
+   ]
+  },
+  {
+   "poles": 11,
+   "zeros": 11,
+   "score": 8830.644135812749,
+   "refinements": [
+    {
+     "parameters": 22,
+     "evaluations": 49,
+     "status": 2,
+     "seconds": 0.11618689997703768
+    },
+    {
+     "parameters": 22,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.2606472999905236
+    }
+   ]
+  },
+  {
+   "poles": 12,
+   "zeros": 12,
+   "score": 6950.061682542375,
+   "refinements": [
+    {
+     "parameters": 24,
+     "evaluations": 15,
+     "status": 2,
+     "seconds": 0.036539900000207126
+    },
+    {
+     "parameters": 24,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.23723349999636412
+    }
+   ]
+  },
+  {
+   "poles": 13,
+   "zeros": 13,
+   "score": 6858.424363343541,
+   "refinements": [
+    {
+     "parameters": 26,
+     "evaluations": 48,
+     "status": 2,
+     "seconds": 0.1528738000197336
+    },
+    {
+     "parameters": 26,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.3067012000246905
+    }
+   ]
+  },
+  {
+   "poles": 14,
+   "zeros": 14,
+   "score": 4492.5140578839455,
+   "refinements": [
+    {
+     "parameters": 28,
+     "evaluations": 8,
+     "status": 2,
+     "seconds": 0.029529299994464964
+    },
+    {
+     "parameters": 28,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.333799000014551
+    }
+   ]
+  },
+  {
+   "poles": 15,
+   "zeros": 15,
+   "score": 4507.8774771569515,
+   "refinements": [
+    {
+     "parameters": 30,
+     "evaluations": 49,
+     "status": 2,
+     "seconds": 0.17989850000594743
+    },
+    {
+     "parameters": 30,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.37010020000161603
+    }
+   ]
+  },
+  {
+   "poles": 16,
+   "zeros": 16,
+   "score": 3727.0388401430923,
+   "refinements": [
+    {
+     "parameters": 32,
+     "evaluations": 8,
+     "status": 2,
+     "seconds": 0.03439499999512918
+    },
+    {
+     "parameters": 32,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.3952593000140041
+    }
+   ]
+  },
+  {
+   "poles": 17,
+   "zeros": 17,
+   "score": 3731.5779882168304,
+   "refinements": [
+    {
+     "parameters": 34,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.4437358000141103
+    },
+    {
+     "parameters": 34,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.39110700000310317
+    }
+   ]
+  },
+  {
+   "poles": 18,
+   "zeros": 18,
+   "score": 2634.779688830778,
+   "refinements": [
+    {
+     "parameters": 36,
+     "evaluations": 6,
+     "status": 2,
+     "seconds": 0.034254099999088794
+    },
+    {
+     "parameters": 36,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.454601300007198
+    }
+   ]
+  },
+  {
+   "poles": 19,
+   "zeros": 19,
+   "score": 2110.5833308142096,
+   "refinements": [
+    {
+     "parameters": 38,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.5948412999860011
+    },
+    {
+     "parameters": 38,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.4824977999960538
+    }
+   ]
+  },
+  {
+   "poles": 20,
+   "zeros": 20,
+   "score": 0.8799160187886955,
+   "refinements": [
+    {
+     "parameters": 40,
+     "evaluations": 3,
+     "status": 4,
+     "seconds": 0.01747680001426488
+    }
+   ]
+  },
+  {
+   "poles": 20,
+   "zeros": 19,
+   "score": 0.8774975402404657,
+   "refinements": [
+    {
+     "parameters": 39,
+     "evaluations": 3,
+     "status": 4,
+     "seconds": 0.016764900006819516
+    }
+   ]
+  },
+  {
+   "poles": 20,
+   "zeros": 18,
+   "score": 2100.6179673008482,
+   "refinements": [
+    {
+     "parameters": 38,
+     "evaluations": 56,
+     "status": 2,
+     "seconds": 0.31605779999517836
+    },
+    {
+     "parameters": 38,
+     "evaluations": 100,
+     "status": 0,
+     "seconds": 0.4567275999870617
+    }
+   ]
+  }
+ ],
+ "seconds": 7.455413600022439,
+ "seconds_second_starts": 4.943994500004919
+}

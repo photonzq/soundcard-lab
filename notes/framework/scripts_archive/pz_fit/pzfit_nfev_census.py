@@ -1,9 +1,13 @@
 """Where the time of response E's climb goes (plan Section 111.15): for each fit of the climb and the reduction, the
 refinements it ran (from the reweighted fit, and from the largest peak when the reweighted fit is not good), each with
 its parameters, evaluations, SciPy's status (0: the 100 evaluations used up; 2: ftol; 4: ftol and xtol) and time.
+Prints them and writes ../../research_records/pz_fit/pzfit_nfev_census.json for fig_pzfit_built.py. With --case C
+(response C's climb) or --case A66 (response A in Fixed Order 6/6 with the cancellation, the delay entered) it prints
+the same for those fits only, to see where the gateway's and the reference's scores part (Table 285).
 
-Run:  python pzfit_nfev_census.py   (about 10 s)
+Run:  python pzfit_nfev_census.py [--case C|A66]   (about 10 s)
 """
+import json
 import sys
 import time
 from pathlib import Path
@@ -39,13 +43,33 @@ def main():
     pr.least_squares = lsq_spy
     pr.fit_once = fit_once_spy
     rng = np.random.default_rng(pc.RNG_SEED)
-    pc.case_a(rng), pc.case_b(rng), pc.case_c(rng)  # the same draws as the reference: E is the fourth response
+    ca, cb, cc = pc.case_a(rng), pc.case_b(rng), pc.case_c(rng)  # the reference's draws: E is the fourth response
     ce = pc.case_e(rng)
     base = {"mode": "max", "poles": 20, "zeros": 20, "test": "chi2", "k": 3.0, "s0": 2.0, "weights": "snr",
             "floor": 0.0}
+    case = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "--case" else "E"
+    if case != "E":
+        if case == "C":
+            pr.fit(cc["f"], cc["h"], pr.snr_of(cc["h"], cc["sig"]), base)
+        else:
+            pr.fit(ca["f"], ca["h"], pr.snr_of(ca["h"], ca["sig"]),
+                   dict(base, mode="fixed", poles=6, zeros=6, cancel=True, delay_mode="entered", delay=ca["delay"]))
+        for p, z, sc, cl in steps:
+            desc = "; ".join(f"{c[0]} parameters, {c[1]} evaluations, status {c[2]}" for c in cl)
+            print(f"({p:2d},{z:2d}) score {sc:10.4g}: {desc}")
+        print("refinements after the climb (the cancellation's):",
+              "; ".join(f"{c[0]} parameters, {c[1]} evaluations, status {c[2]}" for c in calls[sum(len(s[3]) for s in steps):]))
+        return
     pr.fit(ce["f"], ce["h"], pr.snr_of(ce["h"], ce["sig"]), base)
     total = sum(c[3] for _, _, _, cl in steps for c in cl)
     second = sum(cl[1][3] for _, _, _, cl in steps if len(cl) > 1)
+    record = {"source": "notes/framework/scripts_archive/pz_fit/pzfit_nfev_census.py", "case": "E",
+              "steps": [{"poles": p, "zeros": z, "score": sc,
+                         "refinements": [{"parameters": c[0], "evaluations": int(c[1]), "status": int(c[2]),
+                                          "seconds": c[3]} for c in cl]} for p, z, sc, cl in steps],
+              "seconds": total, "seconds_second_starts": second}
+    out = HERE.parents[1] / "research_records" / "pz_fit" / "pzfit_nfev_census.json"
+    out.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
     for p, z, sc, cl in steps:
         desc = "; ".join(f"{c[0]} parameters, {c[1]} evaluations, status {c[2]}, {c[3] * 1e3:.0f} ms" for c in cl)
         print(f"({p:2d},{z:2d}) score {sc:10.4g}: {desc}")

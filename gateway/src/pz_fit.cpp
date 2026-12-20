@@ -33,8 +33,10 @@ constexpr double kPeakQMin = 0.6;   // the peak start's Q at least this (pz_fit_
 double fsign(double a, double b) { return b >= 0.0 ? std::fabs(a) : -std::fabs(a); }  // Fortran's sign(a, b)
 
 // ---- EISPACK: balanc, elmhes, hqr -----------------------------------------------------------------------------------
-// Ports of the routines of EISPACK (B. T. Smith et al., Matrix Eigensystem Routines - EISPACK Guide, 1976; the 1983
-// versions), 0-based, row-major. The radix of balanc is 2, so that its scaling is exact in binary arithmetic.
+// Ports of EISPACK's routines as netlib holds them (balanc.f and elmhes.f dated August 1983, hqr.f September 1989;
+// translations of the ALGOL procedures of the Handbook for Automatic Computation, Vol. II, pp. 315-326, 339-358 and
+// 359-371), 0-based, row-major. The radix of balanc is 2 where EISPACK's is 16: both scale exactly in binary
+// arithmetic, and 2 balances in finer steps (framework_plan.md, Section 111.15, [MP14]).
 
 // Permutations isolating eigenvalues, then scaling of rows and columns low..igh by powers of the radix until each
 // row and its column have about equal norms; the eigenvalues outside low..igh lie on the diagonal.

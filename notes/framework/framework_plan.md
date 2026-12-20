@@ -1555,7 +1555,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Decay views (waterfall, spectral and burst decay) | Partly VA [M1, frequency-response]; ARTA [M2, §6]; REW [M6, graph_csd.html, graph_waterfall.html] | To build | Windowed responses; Section 80.7 built the waterfall's drawing, for the live spectrogram |
 | Clock-drift correction between two devices | Partly Daqarta, a fixed duplex delay [M5, dw_0udd]; REW [M6, analysis.html] | To build | The recorded reference of Figure 12; set aside for now by the user, since the PLLs' recorded frequency gives the rate difference (Section 92.5, Eq. 429) and a correction after the measurement is post-processing, which the user keeps out of this program (Section 44.6) |
 | Loopback calibration of the interface | VA, an ESS calibration through a cable [M1, frequency-response]; partly ARTA, which cancels it in the ratio [M2, §3.1]; partly Daqarta, gain steps and delay only [M5, dw_0uoo]; REW [M6, calfiles.html] | Built | Section 29: the loopback curve given to the input and compensated by its equaliser |
-| Curve fit and pole-zero synthesis | Daqarta, a response from poles and zeros [M5, dw_0o0q]; REW, modal analysis and a pole-zero plot [M6, eqwindow.html]; partly VA, a proposal of parametric filters [M1, equalization] | Built in part: a filter from its poles and zeros, entered or imported, with its response and its map of roots, on the Filters page and in the generator (Sections 32.6 and 64); the fit of a model to a measured response planned and decided in Section 111 (111.14) | `gateway/src/coeff_import.cpp`, `frontend/web/polezero.js` |
+| Curve fit and pole-zero synthesis | Daqarta, a response from poles and zeros [M5, dw_0o0q]; REW, modal analysis and a pole-zero plot [M6, eqwindow.html]; partly VA, a proposal of parametric filters [M1, equalization] | Built: a filter from its poles and zeros, entered or imported, with its response and its map of roots, on the Filters page and in the generator (Sections 32.6 and 64), and the fit of a model to a measured response on the FRA page, with its tables, forms and synthesis (Section 111.15) | `gateway/src/coeff_import.cpp`, `frontend/web/polezero.js`, `gateway/src/pz_fit.cpp`, `frontend/web/fra_fit.js` |
 | Gain and phase margin of a loop | None of the four | Built | The frequency-response page, `frontend/web/fra_math.js` (Section 28) |
 | **Impedance** | | | |
 | Impedance with a reference resistor and calibration | VA [M1, zrlc]; LIMP [M4, §2.1, p. 4; §4.7, pp. 27–28]; Daqarta [M5, dw_0o0z]; REW [M6, impedancemeasurement.html] | Built | The Impedance page, `frontend/scm_client/impedance.py`, on the stepped sine |
@@ -13679,6 +13679,12 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
 - [MP13] L. De Tommasi, B. Gustavsen, "Accurate transmission line modeling through optimal time delay identification",
   International Conference on Power Systems Transients (IPST'07), Lyon, June 2007, paper 07IPST025.
   https://www.ipstconf.org/papers/Proc_IPST2007/07IPST025.pdf
+- [MP14] EISPACK, netlib (https://www.netlib.org/eispack/): `balanc.f` (dated August 1983), a translation of
+  B. N. Parlett and C. Reinsch's ALGOL procedure balance, Numerische Mathematik 13, 293-304 (1969), and the
+  Handbook for Automatic Computation, Vol. II, Linear Algebra, 315-326 (1971); `elmhes.f` (August 1983),
+  R. S. Martin and J. H. Wilkinson's elmhes, Numerische Mathematik 12, 349-368 (1968), Handbook 339-358;
+  `hqr.f` (September 1989, its loops' indices restored), R. S. Martin, G. Peters and J. H. Wilkinson's hqr,
+  Numerische Mathematik 14, 219-231 (1970), Handbook 359-371. In the public domain; read 20 December 2026.
 - [JS1] mljs, ml-matrix 6.15.1 (19 October 2026), MIT licence: `src/dc/evd.js` (`EigenvalueDecomposition`, with
   `orthes`, `hqr2`, `tred2` and `tql2`), `src/dc/svd.js` (`SingularValueDecomposition`) and the browser file
   `matrix.umd.js` (70 407 bytes); read 20 December 2026. https://github.com/mljs/matrix and
@@ -26592,3 +26598,184 @@ the refinement, the climb, the reduction and the cancellation, checked against `
 E (Section 111.11). Then the request and the reply, the dialog and the table. Then the two free tables, the three forms,
 the synthesis and the measurement entry. Then the presets and the exports, and last the loopback through the generator's
 filter and a real device.
+
+### 111.15 The curve fit as built: the gateway fits as the Python reference does, to rounding, and the FRA page keeps each measurement's fit
+
+The curve fit decided in Section 111.14 is built: the fit in the gateway, its request and reply among the FRA page's
+messages (`interfaces.md`, Section 13.8), and the page's dialog. This section says what was built, what the build chose
+where Section 111.14 left a detail open, how it was checked, and what is left.
+
+**The gateway makes the fit.** `gateway/src/pz_fit.cpp` holds it. The eigenvalues of the confederate matrices of Eq. 453
+come from ports of EISPACK's `balanc`, `elmhes` and `hqr` [MP14], whose loops, convergence test, exceptional shifts and
+limit of $30n$ iterations the port keeps; the radix of the balancing is 2 where EISPACK's is 16, since both scale
+exactly in binary arithmetic and 2 balances in finer steps. The bases of Eqs. 450 to 452 come from Arnoldi's process
+over the points mirrored to $-f$, reweighted by Eq. 451 until no pole moves by more than $10^{-9}$ of its modulus, in 30
+passes at most, as `pz_fit_candidates.py` did. The refinement of Eq. 454 eliminates the gain, which for each set of
+roots is its weighted least-squares value, and moves the roots in units of $f_s$ within $\pm 10^4$, a pair's imaginary
+part from 0; `lsq_trf` stops at SciPy's tolerances of $10^{-8}$ or after 100 evaluations. A fit whose reweighted start
+is not good is refined a second time from the largest peak, and the better of the two is kept. The tests of Eqs. 456 and
+457, Max Order's climb, the zeros reduced one at a time, the cancelled pairs, Fixed Order, the weights, the delay and
+the fixed roots follow Section 111.14. `gateway/src/fra_fit.cpp` answers the page's request on a task of its own, with
+the gateway's lock released and a progress message after each fit.
+
+**The refinement's Jacobian is computed, not differenced.** With $q_m$ the model's shape at point $m$ (Eq. 449 with
+$K = 1$), $N = \sum_m w_m \operatorname{Re}(\bar{q}_m H_m)$, $D = \sum_m w_m \lvert q_m \rvert^2$ and $K = N/D$, the
+residual $r_m = \sqrt{w_m}\,(H_m - K q_m)$ has the derivatives
+
+$$
+\frac{\partial r_m}{\partial x_j} = -\sqrt{w_m}\,\left(\frac{\partial K}{\partial x_j} + K g_{mj}\right) q_m, \qquad
+\frac{\partial K}{\partial x_j} = \frac{1}{D} \sum_m w_m \operatorname{Re}\left(\overline{q_m g_{mj}}\, H_m\right)
+- \frac{2K}{D} \sum_m w_m \lvert q_m \rvert^2 \operatorname{Re} g_{mj}, \tag{465}
+$$
+
+where $g_{mj} = \partial \ln q_m / \partial x_j$ for the parameter $x_j$, a root in units of $f_s$ or the delay times
+$f_s$, at $s_m = j f_m$:
+
+$$
+g_{mj} = \begin{cases}
+-\epsilon f_s / (s_m - r) & \text{for a real root } r, \\
+-\epsilon f_s \left[ 1/(s_m - r) + 1/(s_m - \bar{r}) \right] & \text{for the real part of a pair } r, \bar{r}, \\
+j \epsilon f_s \left[ 1/(s_m - \bar{r}) - 1/(s_m - r) \right] & \text{for its imaginary part}, \\
+-j 2 \pi f_m / f_s & \text{for the delay},
+\end{cases} \tag{466}
+$$
+
+with $\epsilon = +1$ for a zero and $-1$ for a pole. The real and imaginary parts of Eq. 465 make the rows of the
+Jacobian. `lsq_trf` takes it where SciPy's `least_squares` takes a callable `jac`, at the start and after each step
+taken; the calibration's equaliser keeps the forward differences, and its check is unchanged (0 of 124 failed). The
+Jacobian agrees with SciPy's central differences within $3 \times 10^{-7}$ to $3 \times 10^{-6}$ of its largest entry on
+responses A and B (`scripts_archive/pz_fit/pzfit_jacobian_check.py`), which is the error of the differences themselves.
+With it the climb of response E takes 5.3 s in the gateway rather than 8.4 s with forward differences, and the gateway's
+path stays with the Python reference's to about $10^{-14}$, where with forward differences a step's score parted by up
+to $5.5 \times 10^{-3}$.
+
+**The gateway agrees with the Python reference to rounding.** `scripts_archive/pz_fit/pzfit_reference.py` is the same
+algorithm in Python, function by function, with the eigenvalues from NumPy and the refinement from SciPy's
+`least_squares` on the path that `lsq_trf` ports. It writes `gateway/checks/data/pzfit_reference.json`: responses A to E
+of Section 111.3 with each point's SNR, ten test matrices with NumPy's eigenvalues, the reweighted fit of A, B, C and E
+at their own orders, and the whole fit for fourteen settings. `gateway/checks/pzfit_check.cpp` compares the gateway with
+it: the eigenvalues within $10^{-10}$ of the largest modulus, the climb's fits and its outcome exactly, each step's
+score within 5 % of the scatter of $\chi^2_\nu$ itself, $\sqrt{2/\nu}$, then $\chi^2_\nu$ within $10^{-4}$, the fitted
+response within 1 % of each point's noise, and the roots within a decade of the region within $10^{-4}$ of their
+modulus; then the request and the reply of `interfaces.md`, Section 13.8, and the interface's rules. Table 285 gives the
+fits. In release on Windows 0 of 275 checks failed (`research_records/pz_fit/pzfit_check_release_windows.txt`), in debug
+with `--quick`, which leaves out the twenty-pole climb, 0 of 237, and on the Linux test computer, built with GCC 13.3
+for release, 0 of 275, where all 39 gateway check programs, the 11 engine diagnostics and the 29 page checks passed
+without a warning, among them `engine_link_check`, `recorder_check` and `rec_trigger_check`, which on Windows could not
+run beside the engine there; the climb of E takes 6.2 s on that computer. The agreement is far closer than the
+tolerances: the fitted responses differ by $2 \times 10^{-15}$ to $4 \times 10^{-9}$ of the noise and the roots by at
+most $1.3 \times 10^{-12}$ of their modulus. Only two fits differ in a score, both where a refinement stops at its 100
+evaluations in a flat valley of Eq. 454: Fixed Order 6/6 on A, whose nearly cancelling pairs make the valley, by
+$2.4 \times 10^{-3}$, and the steps of C's climb with more zeros than the data need, 8/8 to 8/3, by $6.7 \times 10^{-4}$
+(`scripts_archive/pz_fit/pzfit_nfev_census.py`, `--case C` and `--case A66`).
+
+*Table 285. The fit as built against the Python reference on responses A to E (Section 111.3): the outcome, the fits
+made, the free poles and zeros kept and the poles cancelled, $\chi^2_\nu$, the largest difference of the gateway's
+fitted response from the reference's in units of each point's noise, and the time of the gateway (release, Windows) and
+of the reference. The delay is entered as 0.25 ms on A unless the row says otherwise.*
+
+| Response and setting | Outcome | Fits | Poles / zeros | Cancelled | $\chi^2_\nu$ | Response difference | Gateway | Python |
+|---|---|---|---|---|---|---|---|---|
+| A | Good | 6 | 3 / 1 | 0 | 0.8294 | $3.4 \times 10^{-14}$ | 6 ms | 61 ms |
+| A, delay fitted | Good | 6 | 3 / 1 | 0 | 0.8316 | $8.8 \times 10^{-14}$ | 10 ms | 169 ms |
+| A, test of Eq. 457 | Good | 6 | 3 / 1 | 0 | 0.8294 | $3.4 \times 10^{-14}$ | 6 ms | 57 ms |
+| A, Fixed Order 6/6 with the cancellation | Fixed Order | 1 | 3 / 3 | 3 | 0.8275 | $4.4 \times 10^{-9}$ | 16 ms | 85 ms |
+| A, region 100 Hz to 10 kHz | Good | 6 | 3 / 1 | 0 | 0.8737 | $4.4 \times 10^{-14}$ | 4 ms | 52 ms |
+| A, a fixed pole at -20 Hz | Good | 4 | 2 / 1 | 0 | 0.8263 | $6.5 \times 10^{-14}$ | 4 ms | 58 ms |
+| A, uniform weights, Fixed Order 3/1 | Fixed Order | 1 | 3 / 1 | 0 | 0.9035 | $5.0 \times 10^{-14}$ | 1 ms | 5 ms |
+| A, floor 2 % | Good | 6 | 3 / 1 | 0 | 0.2073 | $8.0 \times 10^{-14}$ | 7 ms | 57 ms |
+| A, no SNR, Fixed Order 3/1 | Fixed Order | 1 | 3 / 1 | 0 | – | $4.4 \times 10^{-13}$ of $\lvert H \rvert / 1000$ | 1 ms | 8 ms |
+| B | Good | 12 | 10 / 9 | 0 | 0.9967 | $7.6 \times 10^{-13}$ | 590 ms | 1736 ms |
+| C | Good | 16 | 8 / 0 | 0 | 0.9666 | $1.1 \times 10^{-10}$ | 204 ms | 1119 ms |
+| A, relative weights, Fixed Order 3/1 | Fixed Order | 1 | 3 / 1 | 0 | 0.8295 | $1.1 \times 10^{-13}$ | 0 ms | 5 ms |
+| D, Fixed Order 2/0 | Fixed Order | 1 | 2 / 0 | 0 | 0.6008 | $2.2 \times 10^{-15}$ | 0 ms | 3 ms |
+| E | Good | 22 | 20 / 19 | 0 | 0.9718 | $7.6 \times 10^{-12}$ | 5310 ms | 10047 ms |
+
+**Where the time goes.** A fit is cheap: each of A's fits in Table 285 takes at most 16 ms in the gateway, B's climb 0.6
+s and C's 0.2 s. The twenty-pole climb of E takes 5.3 s, and Figure 356 shows where it goes. At every order below twenty
+the reweighted fit cannot be good, so the second start from the largest peak runs, and from that start, one pair and
+real poles for a response of ten modes, the refinement uses all its 100 evaluations: 19 of E's 22 fits run such a start,
+18 of them to the limit, and the second starts take 4.9 s of the 7.5 s the refinements take in Python. Each evaluation's
+cost grows with the points, so in proportion a gated impulse response's 1800 points would make the same climb about 2.3
+times as long, some 12 s. Three ways are open, and the build keeps the first, as Section 111.14 decided:
+
+- (a) the second start at every fit whose reweighted fit is not good, as now: a fit at a low SNR whose reweighting fails
+  is refined from the peak at whatever order the climb has reached (Table 276), and a long climb costs about twice the
+  time;
+- (b) the second start only for the fit that ends the climb, and in Fixed Order: one refinement more in all, but where
+  at the right order only the peak's start would make the fit good, as in Table 276's draws whose reweighting failed,
+  the climb goes on to a higher order;
+- (c) the second start with a budget of 30 evaluations: the starts that converge need fewer (28 at 2/2 in Figure 356),
+  and the second starts' share falls by about two thirds.
+
+![Figure 356](figures/framework_pzfit_census.png)
+
+*Figure 356. Response E's climb with Max Order (ten modes, 800 points, Section 111.3): for each fit, the evaluations of
+the refinement from the reweighted fit and, where that fit is not good, from the largest peak; the dashed line is the
+limit of 100. From 3/3 on every second start reaches the limit. Data: `research_records/pz_fit/pzfit_nfev_census.json`
+(`scripts_archive/pz_fit/pzfit_nfev_census.py`); drawing: `scripts_archive/pz_fit/fig_pzfit_built.py`.*
+
+**The FRA page's dialog.** `frontend/web/fra_fit.js` builds the dialog that Fit… under the measurements' list opens
+(Figure 357); it is not modal, and Close and Escape shut it. It fits the measurement picked last, $H_1$ as measured (a
+normalised result's 1 kHz value added back) with each point's SNR. Its setup is the order (Max Order with the bounds, or
+Fixed Order with the numbers), the region, the test with $k$ or $S_0$, the weights with the floor, the delay (none,
+entered in ms, or fitted) and the fixed poles and zeros typed as `-20; -500 ± 2000j`, each explained behind an
+information icon. A status line of one line gives the progress and the outcome: good or not, the roots kept,
+$\chi^2_\nu$, the fits made, the poles cancelled, and a resonance with fewer than 8 points in its half-power band, the
+35670A's number [H15, p. 16-25], with a pointer to the automatic refinement. The table shows the measurement's own fit,
+which the browser's history keeps with the measurement, or one of two free tables, into which Copy to table 1 or Copy to
+table 2 puts the table shown to be edited: roots typed in place, added or deleted, a root deleted more than ten times
+above the band corrected for by Eq. 464, and the gain and the delay typed. Each table reads in the pole-zero,
+pole-residue or polynomial form with the frequency scale; the pole-residue form gives the 35670A's example residue of
+Section 111.7, 86.154, and the scale 0.159155 shows a pole at $-1$ Hz as $-6.28318$, the 35670A's rad/s
+(`frontend/checks/fra_fit_check.js`). The roots are drawn on the map of `polezero.js`, which now takes roots in the
+s-plane in hertz, its logarithmic radius ending a decade above the band. While Show on the plots is ticked, the table's
+response is drawn dashed over the measurement picked last on the magnitude, phase and group-delay plots, normalised as
+that measurement is shown. Add to the list adds it, at the measurement's own frequencies, as an entry of its own, "fit
+of #N" or "table 1", which can be the reference, be saved (its CSV names the table in a comment line) and be kept. The
+setup's settings travel in the kept form, `fra_settings.fit`, and in presets; the region and the fixed roots belong to a
+fit and are kept with it.
+
+![Figure 357](figures/framework_pzfit_dialog.png)
+
+*Figure 357. The FRA page with the curve-fit dialog, rendered without engine or gateway
+(`scripts_archive/pz_fit/pzfit_dialog_render.py`): response A of Section 111.3 in the measurements' list, the fit the
+page asked for and the gateway's own code made (`pzfit_check --reply`): three poles and one zero with the delay entered,
+the zero at 0.083 Hz greyed as far below the region, the fit dashed over the measured points, and the roots on the map.*
+
+**Checked without a gateway.** No gateway ran for the page's checks: an engine this build did not start ran on the
+Windows PC throughout, and a gateway would have attached to it. `scripts_archive/pz_fit/pzfit_dialog_render.py` serves
+the page from a static server to a headless Edge with a stand-in WebSocket: response A and the reference's fit of it are
+put into the list, and the dialog is drawn in its three forms and with a free table. Then Fit is clicked with the delay
+entered as 0.25 ms, the request the page sent (128 frequencies, SNRs and the settings) is answered by
+`pzfit_check --reply`, which reads, fits and writes the reply with the gateway's own functions in 0.05 s, and the reply
+is handed back to the page: $\chi^2_\nu = 0.8293921574194995$, against the reference's 0.8293921574195005, and the
+dialog of Figure 357. Every Node page check passes, 29 programs, `fra_page_check.js` with the dialog's stand-in.
+
+**A page message may be 1 MiB.** The page's request carries the measurement: response A's 128 points make 10 kB and a
+gated impulse response's 1800 about 80 kB, more than the 64 KiB a page message could be. The WebSocket and
+`POST /api/v1/message` now take 1 MiB (`interfaces.md`, Sections 13.8 and 39.2), and the REST front end's wait also
+waits for a fit.
+
+**Choices the build made.** Where Section 111.14 left a detail open, the build chose as follows. Each is a constant of
+`pz_fit.cpp` or `fra_fit.js` and can be changed:
+
+- The second start takes the largest peak only: one pair at its frequency with $Q$ from the points around it within 3 dB
+  of it, at least 0.6, the other poles real and spread over the region. Section 111.3's start counted every point above
+  the half-power level, which on a response of several modes takes in the other modes' points.
+- A point's relative noise is at least $10^{-15}$, so that no weight is infinite.
+- The table's 20 poles and 20 zeros include the fixed ones, so the bounds of the free roots shrink by them.
+- A fixed complex root stands for its pair; the fixed roots are divided out of the data and are no parameters.
+- The fitted delay starts from the phase of $H$ divided by the fixed roots' response.
+- The half-power warning counts the points for each pair with $Q$ above 2 inside the region, against 8.
+- Eq. 464 corrects the gain when the deleted root lies more than ten times above the band's top: the fitted region's, or
+  for a typed table the span of the measurement picked last.
+- The drawn response takes 600 logarithmically spaced points over the measurement's span, and stays while Show on the
+  plots is ticked, whether the dialog is open or not.
+- A synthesized entry does not become the measurement picked last, so that the dialog stays with the measurement it
+  fits.
+
+**What is left.** The loopback through the generator's filter and a real device, the last step of Section 111.14's order
+of the build, is not done: the E2x2 and its loop are on the Windows PC, where the ASIO work of Section 110 uses them and
+an engine ran throughout, and the Linux test computer has no loop. The cost of the second starts waits for the user's
+choice among (a), (b) and (c) above, and the warning's number, 8, for the user's word.
