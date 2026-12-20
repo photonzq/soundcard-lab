@@ -67,7 +67,8 @@ struct StiResult {
 };
 
 // Eq. 433 for the impulse: the part the room parameters analyse (Section 47), each octave filtered on the time-reversed
-// response by sti_octave_sos.
+// response by sti_octave_sos with 0.3 s of zeros before the start, so that the direct sound's band energy, which the
+// backward filter moves ahead of the start, is counted at its own times (framework_plan.md, Section 109).
 StiMtf sti_mtf(const FraImpulse& imp);
 
 // The room parameters' impulse-to-noise ratio of each octave, and a note where it is under 20 dB.

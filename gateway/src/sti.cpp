@@ -20,6 +20,11 @@ const double kPi = 3.14159265358979323846;
 const double kNaN = std::numeric_limits<double>::quiet_NaN();
 const char* kLabels[kStiBands] = {"125", "250", "500", "1k", "2k", "4k", "8k"};
 const double kInrLow = 20.0;  // the impulse-to-noise ratio under which an octave's transfer is flagged (Section 106.6)
+// Zeros placed before the start: the backward band-pass moves each sample's band energy ahead of it (Eq. 445), so the
+// direct sound's band energy lands in them and is counted. 0.3 s, the user's choice, leaves under 1e-9 of the
+// energy of every octave band-pass; the slowest, the 125 Hz octave's of order 8, after 278 ms (framework_plan.md,
+// Section 109).
+const double kZerosBeforeStartS = 0.3;
 
 }  // namespace
 
@@ -157,7 +162,8 @@ StiMtf sti_mtf(const FraImpulse& imp) {
     R.low_hz = lo;
     R.high_hz = hi;
     const size_t n = static_cast<size_t>(end - start);
-    std::vector<double> rev(n), y(n), e(n);
+    const size_t np = n + static_cast<size_t>(std::ceil(kZerosBeforeStartS * fs));  // the response and the zeros
+    std::vector<double> rev(np, 0.0), y(np), e(np);
     for (int k = 0; k < kStiBands; ++k) {
         const double fm = 1000.0 * std::pow(10.0, 0.3 * (k - 3));
         const double f1 = fm * std::pow(10.0, -0.15), f2 = fm * std::pow(10.0, 0.15);
@@ -168,12 +174,14 @@ StiMtf sti_mtf(const FraImpulse& imp) {
             R.message = "No STI: the 8 kHz octave reaches past half the sample rate.";
             return R;
         }
-        // time-reversed filtering, so that the filter's own ringing falls before the start (Section 106.5)
+        // time-reversed filtering, so that the filter's own ringing falls before the start (Section 106.5);
+        // rev[n .. np) stay zero, the silence before the start, where the energy moved ahead of the start is kept
+        // at its own times
         const std::vector<Biquad> sos = sti_octave_sos(f1, f2, fs);
         for (size_t i = 0; i < n; ++i) rev[i] = at(start + static_cast<int64_t>(n - 1 - i));
-        sosfilt(sos, rev.data(), n, y.data(), nullptr);
-        for (size_t i = 0; i < n; ++i) e[i] = y[n - 1 - i] * y[n - 1 - i];
-        for (int j = 0; j < kStiMods; ++j) R.m[k][j] = sti_mtf_of(e.data(), n, fs, sti_mod_hz(j));
+        sosfilt(sos, rev.data(), np, y.data(), nullptr);
+        for (size_t i = 0; i < np; ++i) e[i] = y[np - 1 - i] * y[np - 1 - i];
+        for (int j = 0; j < kStiMods; ++j) R.m[k][j] = sti_mtf_of(e.data(), np, fs, sti_mod_hz(j));
         if (f1 < lo || f2 > hi) {
             char buf[120];
             std::snprintf(buf, sizeof(buf), "partly outside the band measured (octave %.0f to %.0f Hz)", f1, f2);

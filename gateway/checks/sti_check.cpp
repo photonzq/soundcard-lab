@@ -3,7 +3,8 @@
 // band-pass's attenuation at the next octave's centre; Table A.2's masking slope and its joins; the factors of Eqs. 434
 // and 435 against Steps 6 and 13 of the Architectural Institute of Japan's benchmark A-21
 // (https://news-sv.aij.or.jp/kankyo/s24/benchmark/a21/a21.html), and Eq. 436 against its Steps 17 and 18 from its own
-// Step 3; a decaying noise impulse against the closed form; A-21's impulse response itself through the whole chain when
+// Step 3; a decaying noise impulse against the closed form; two equal spikes against one, the direct sound counted
+// (Section 109); A-21's impulse response itself through the whole chain when
 // its file a21.fb is given (the benchmark page states its copyright, so the file is not in the repository); the octave
 // meter on a sine; the levels' sources, units and subtraction from the settings; and fra_sti after fra_room in the
 // poll, its replay and its recomputation when the levels change. Each check prints ok or FAIL, its name, value,
@@ -218,6 +219,43 @@ int main(int argc, char** argv) {
         check("STI of the response alone", alone.sti, closed_form_sti(1.0), 0.015);
         check("the start: the direct sound at 100 ms (ms)", mtf.start_ms, 100.0, 0.05);
         check("no note in the octaves measured (1 = none)", mtf.note[0].empty() && mtf.note[6].empty() ? 1 : 0, 1, 0);
+    }
+
+    // Filtered backward, a spike at the start puts its band energy before the start; counted in the zeros placed there
+    // (framework_plan.md, Section 109), two equal spikes tau apart give each octave the transfer of one spike times
+    // |cos(pi F tau)| (Eq. 433 of e(t) + e(t - tau)), the two band-limited copies not overlapping from 500 Hz up, whose
+    // band-passes ring well under tau. Without the zeros the first spike is lost and the pair reads as one spike.
+    std::printf("the direct sound counted: two equal spikes 0.2 s apart against one (plan Section 109)\n");
+    {
+        const double tau = 0.2;
+        const auto spikes = [&](bool second) {
+            FraImpulse s = {};
+            s.run = 8;
+            s.sample_rate = static_cast<int32_t>(kFs);
+            s.excitation = 6;
+            s.low_hz = 20.0;
+            s.high_hz = 20000.0;
+            const size_t pre = static_cast<size_t>(0.1 * kFs), n = static_cast<size_t>(2.0 * kFs);
+            s.samples.assign(pre + n, 0.0f);
+            s.samples[pre] = 1.0f;
+            if (second) s.samples[pre + static_cast<size_t>(tau * kFs)] = 1.0f;
+            s.first_frame = 0;
+            s.peak_frame = static_cast<int64_t>(pre);
+            s.end_frame = static_cast<int64_t>(pre + n);
+            return s;
+        };
+        const StiMtf one = sti_mtf(spikes(false)), two = sti_mtf(spikes(true));
+        check("both computed (1 = yes)", one.ok && two.ok ? 1 : 0, 1, 0);
+        if (one.ok && two.ok)
+            for (int k = 2; k < kStiBands; ++k)
+                for (int j : {3, 5}) {
+                    const double f = sti_mod_hz(j);
+                    char name[120];
+                    std::snprintf(name, sizeof(name),
+                                  "octave %d, F = %.2f Hz: the pair's transfer, one spike's x |cos(pi F tau)|",
+                                  k + 1, f);
+                    check(name, two.m[k][j], one.m[k][j] * std::fabs(std::cos(kPi * f * tau)), 2e-3);
+                }
     }
 
     if (argc > 1) {

@@ -2079,6 +2079,9 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `sti_check/section106_11.md` | The text of plan Section 106.11 as inserted, before it moved to Section 109. | Historical |
 | `sti_check/insert_section106_11.py` | Plan Section 106.11, the pointers in Sections 47 and 106.10 and interfaces.md Sections 13.4 and 13.6, and these rows. Argument: the repository root. | Historical |
 | `sti_check/move_section106_11_to_109.py` | Plan Section 106.11 moved to the plan's end as Section 109, after Section 108, so that its numbers run in reading order; the references to it in the plan, interfaces.md, these rows and the cross-check's scripts. Argument: the repository root. | Historical |
+| `sti_check/zeros_fix_wrap.py` | The zeros-before-the-start fix (0.3 s, the user's choice) in `sti.cpp` and `room_acoustics.cpp`, and its two checks: comments and lines wrapped to 120 characters and the checks' header comments. Argument: the repository root. | Historical |
+| `sti_check/notes_zeros_fix.py` | The fix as built at the end of plan Section 109, Table 264's first row, Section 47's paragraph, Section 106.10's counts and Table 253's moved values, interfaces.md Sections 13.4 and 13.6, and these rows. Argument: the repository root. | Historical |
+| `sti_check/fix_wraps_zeros.py` | After `notes_zeros_fix.py`: interfaces.md Section 13.4's paragraph back to its committed wrapping with only the zeros' sentence replaced, and the fix's plan paragraphs wrapped without breaking inside formulas or code spans. Argument: the repository root. | Historical |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 
@@ -2116,6 +2119,7 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `event_ring/table107_1_to_list.py` | 107.1's table of events by thread turned into a list, so that the plan's tables run in reading order and Table 261 is free again; committed by `commit_list107_1.py`. Argument: the repository root. | Historical |
 | `event_ring/notes_claim_built.py` | Plan Section 5's paragraph on the event ring's writers, Section 107.5's decision and the new 107.6 (the slot claim as built and checked), and these rows. Argument: the repository root. | Historical |
 | `event_ring/commit_claim_built.py` | The commit of `events.h`, `core_checks.cpp`, those notes and these scripts through a temporary index. | Historical |
+| `event_ring/notes_claim_linux.py` | Plan Section 107.6: the run on the Linux test computer; this row; committed by `commit_claim_linux.py`. Argument: the repository root. | Historical |
 
 ## Automatic refinement of a stepped sine, the HP 3563A's auto resolution (`auto_refinement/`, plan Section 108)
 
@@ -2129,3 +2133,14 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `auto_refinement/section108_9.md` | The text of plan Section 108.9 as placed: the automatic refinement as decided and why no pass needs a new pilot. | Historical |
 | `auto_refinement/notes_refinement_decided.py` | Places plan Section 108.9 at the end of Section 108, and these rows. | Historical |
 | `auto_refinement/commit_section108_9.py` | The commit of Section 108.9 and these scripts through a temporary index, the plan and this README as the committed versions with these changes alone. | Historical |
+
+## Which endings the crash report misses (`crash_abort/`, interfaces.md Section 38.1, fault 4)
+
+| Script | What it did | Status |
+|---|---|---|
+| `crash_abort/crash_abort_probe.cpp` | A program with the repository's crash report built in, ended in one of six ways (null write, `abort()`, an exception out of a `noexcept` function, an exception escaping a thread, a pure virtual call, an invalid C library argument); a second argument `handlers` adds a plain SIGABRT handler and an invalid-parameter handler. | Current |
+| `crash_abort/crash_abort_probe.ps1` | Builds the probe with MSVC into a folder given as argument and runs every way, without and with the plain handlers; prints whether a report came and the exit code. Run from the repository root. | Current |
+| `crash_abort/crash_abort_probe.sh` | The same on Linux with g++. Arguments: the repository root, an output folder. | Current |
+| `crash_abort/fault4_text.md`, `crash_abort/insert_fault4.py` | The text added to interfaces.md Section 38.1 after the faults, and its insertion with these rows. Argument: the repository root. | Historical |
+| `crash_abort/commit_fault4.py` | The commit of the text, the output and these scripts through a temporary index. | Historical |
+

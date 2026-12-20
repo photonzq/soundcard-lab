@@ -267,9 +267,9 @@ static void check_noise_kinds() {
             const double pk = re * re + im * im;
             const double fk = static_cast<double>(k) * kFs / S;
             int o = -1;
-            for (int m = -3; m <= 3; ++m) {
-                const double fm = 1000.0 * std::pow(10.0, 0.3 * m);
-                if (fk >= fm * std::pow(10.0, -0.15) && fk < fm * std::pow(10.0, 0.15)) o = m + 3;
+            for (int band = -3; band <= 3; ++band) {
+                const double fm = 1000.0 * std::pow(10.0, 0.3 * band);
+                if (fk >= fm * std::pow(10.0, -0.15) && fk < fm * std::pow(10.0, 0.15)) o = band + 3;
             }
             if (o < 0) {
                 outside += pk;

@@ -1,0 +1,23 @@
+crash_abort_probe.ps1 (Windows, MSVC /O2 /EHsc, the repository's engine/src/crash_report.cpp at aecc8f09):
+segv      reported      exit 0xC0000005  crash: exception 0xC0000005 at 00007FF7931F14F3, thread 34012
+abort     NOT reported  exit 0xC0000409
+noexcept  NOT reported  exit 0xC0000409
+thread    NOT reported  exit 0xC0000409
+purecall  NOT reported  exit 0xC0000409
+invalid   NOT reported  exit 0xC0000409
+with a plain SIGABRT handler and an invalid-parameter handler installed (the probe's second argument "handlers"):
+segv      reported      exit 0xC0000005  crash: exception 0xC0000005 at 00007FF6E1B015B3, thread 32636
+abort     NOT reported  exit 0xC0000409  probe: SIGABRT handler ran
+noexcept  NOT reported  exit 0xC0000409  probe: SIGABRT handler ran
+thread    NOT reported  exit 0xC0000409  probe: SIGABRT handler ran
+purecall  NOT reported  exit 0xC0000409  probe: SIGABRT handler ran
+invalid   NOT reported  exit 0xC0000409  probe: invalid-parameter handler ran
+("NOT reported" there means no "crash: " line: the plain handlers write only the line shown.)
+
+crash_abort_probe.sh (the Linux test computer, g++ -O2, the same crash_report.cpp at aecc8f09):
+segv      reported      exit 139  crash: signal 11 (SIGSEGV), address 0x0
+abort     reported      exit 134  crash: signal 6 (SIGABRT), address 0x3e8000ea859
+noexcept  reported      exit 134  crash: signal 6 (SIGABRT), address 0x3e8000ea8a4
+thread    reported      exit 134  crash: signal 6 (SIGABRT), address 0x3e8000ea8ac
+purecall  reported      exit 134  crash: signal 6 (SIGABRT), address 0x3e8000ea8f6
+invalid   reported      exit 139  crash: signal 11 (SIGSEGV), address 0x0
