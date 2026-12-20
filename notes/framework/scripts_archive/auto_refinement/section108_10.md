@@ -119,11 +119,12 @@ computer a release build of the branch ran them, with no compiler warning.
   refinement."), and the rows in frequency order.
 - The page checks `frontend/checks/sweeps_page_check.js` and `fra_page_check.js` cover the popup, the messages, the
   kept form, the order of the curves and of the CSV, and the result line's count.
-- Every engine diagnostic (15 on Windows) and gateway check program (38) passes, except one case of
-  `crash_report_check` in the Windows debug build, whose C runtime ends `abort` with code 3 instead of 0xC0000409; the
-  release build passes it, as does the Linux build (interfaces.md, Section 38.1). On the Linux test computer
-  `build.sh --run-checks` passed the 10 engine diagnostics it runs, the 38 gateway check programs and the 28 page checks
-  (`research_records/auto_refinement/linux_build_checks.txt`).
+- Every engine diagnostic (15 on Windows) and gateway check program (38) passes, except `crash_report_check` in the
+  Windows debug build, whose C runtime ends `abort` with code 3 instead of 0xC0000409: one case fails on the branch and
+  five on the tree merged with main, whose newer cases test that ending (interfaces.md, Section 38.1). The release
+  builds of the branch and of the merged tree pass it, as does the Linux build of the branch. On the Linux test
+  computer `build.sh --run-checks` passed the 10 engine diagnostics it runs, the 38 gateway check programs and the 28
+  page checks (`research_records/auto_refinement/linux_build_checks.txt`).
 - Both pages were rendered in headless Edge from a static copy with the popup open, and looked at.
 
 *Table 266. The rule's checks in the engine (`dsp_checks`, `check_refine`) against `refine_check_references.py`, on
