@@ -26,6 +26,7 @@
 .plot.minimized { min-height: 0; }
 .panel.minimized { flex: none; }
 .panel.minimized canvas, .panel.minimized .fra-room-body, .panel.minimized #fra-room-note, .panel.minimized #fra-dist-note { display: none; }
+.panel.minimized #fra-sti-note, .panel.minimized #fra-sti-value { display: none; }
 .fra-zoom { margin-left: auto; white-space: nowrap; }
 .fra-phase-mode { margin-left: auto; white-space: nowrap; }
 .fra-phase-mode input { vertical-align: middle; margin: 0 4px 0 0; }
@@ -47,6 +48,12 @@
 .fra-room-table tbody tr.selected { background: color-mix(in srgb, var(--accent-dark1, #385C9E) 12%, transparent); }
 .fra-room-table td:last-child, .fra-room-table th:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #fra-room-decay { flex: none; height: 170px; width: 100%; }
+/* Speech intelligibility (interfaces.md, Section 13.6): the index on its own line, the octaves' table, the transfer
+   plot; the Levels dialog's table of seven levels per source. */
+.fra-sti-value { margin: 2px 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#fra-sti-mtf { flex: none; height: 170px; width: 100%; }
+.fra-sti-levels input { width: 6ch; }
+.fra-sti-levels th { text-align: left; white-space: nowrap; }
 
 /* The measurement history (fra_history.js; interfaces.md, Section 30.6): a list a few rows tall that scrolls, each row
    a toggle button: a colour square, the legend of the measurement's traces, kept in its room while the measurement is

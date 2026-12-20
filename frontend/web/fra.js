@@ -15,6 +15,8 @@ let lastEnginePid = null;  // kept across disconnects so an engine restart while
 let steppedResult, gatedResult, impulse, impulseSamples, gateRevision = 0;
 let sweepHarmonics = null;  // the newest fra_harmonics (interfaces.md, Section 13.3); shown with the impulse of its run
 let roomResult = null;      // the newest fra_room (interfaces.md, Section 13.4); shown with the impulse of its run
+let stiResult = null;       // the newest fra_sti (interfaces.md, Section 13.6); shown with the impulse of its run
+let stiState = null;        // the state's "sti": the levels' settings and the measurement's status
 let roomCursor = null;      // sample index into the selected band's Schroeder decay curve
 // The impulse plot shows the full record or the gate (the Zoom button); the choice is kept across reloads.
 const fullKey = "scm-ui:/fra:full-impulse";
@@ -53,13 +55,15 @@ const plots = [
     readout: el(config.id + "-cursor"),
 }));
 const roomPlot = new Plot(el("room-decay"), 18, () => requestDraw.now("room"), {boxedAxes: true});
+const stiPlot = new Plot(el("sti-mtf"), 18, () => requestDraw.now("sti"), {boxedAxes: true});
 const impulsePlot = new Plot(el("impulse"), 20, () => requestDraw.now("impulse"), {boxedAxes: true});
 const polarPlot = new Plot(el("polar"), 18, () => requestDraw.now("polar"), {boxedAxes: true});  // Nyquist or Nichols
 
 // Coalesce changes to the response and the gate. A gate drag only needs the impulse canvas.
 const RESPONSE_PLOTS = plots.map(item => item.id);
-const requestDraw = ScmDisplay.scheduler([...RESPONSE_PLOTS, "impulse", "room", "polar"], due => {
+const requestDraw = ScmDisplay.scheduler([...RESPONSE_PLOTS, "impulse", "room", "sti", "polar"], due => {
     if (due.has("room")) drawRoomDecay();
+    if (due.has("sti")) drawSti();
     if (due.has("polar")) drawPolar();
     if (due.has("impulse")) drawImpulse();
     if (RESPONSE_PLOTS.some(id => due.has(id))) drawResponse(due);
@@ -609,7 +613,7 @@ function nearestIndex(frequencies, f) {
 
 // The secondary plots fold to their heading (Coherence, SNR, Distortion, Room acoustics), each remembered in this
 // browser, as the main page's plots are (app.js): the minimize button's glyph and title say what a click does.
-const FOLDABLE = ["coherence", "snr", "distortion", "room"];
+const FOLDABLE = ["coherence", "snr", "distortion", "room", "sti"];
 const foldKey = v => "scm-ui:/fra:minimized-" + v;
 function setFolded(v, on, draw = true) {  // draw: false while the page loads, before the plots exist
     el(v + "-panel").classList.toggle("minimized", on);
@@ -621,7 +625,7 @@ function setFolded(v, on, draw = true) {  // draw: false while the page loads, b
         b.setAttribute("aria-label", b.title);
     }
     if (draw) {
-        if (v === "room") requestDraw("room");
+        if (v === "room" || v === "sti") requestDraw(v);
         else redraw();
     }
 }
@@ -723,6 +727,7 @@ function displayResult() {
     showUnitsNote(unitsNote(gainScale(data), data));
     requestDraw([...RESPONSE_PLOTS, "impulse", "polar"]);
     showRoom();
+    showSti();
 }
 
 // ---- room acoustics (interfaces.md, Section 13.4) -------------------------------------------------------------------
@@ -1526,6 +1531,8 @@ function renderHistory() {
     put(el("dist-csv"), "hidden", !harmonicsShown());
     const roomNow = roomShown();
     put(el("room-csv"), "hidden", !(roomNow && roomNow.bands && roomNow.bands.length));
+    const stiNow = stiShown();
+    put(el("sti-csv"), "hidden", !(stiNow && stiNow.bands && stiNow.bands.length));
     const shown = rows.filter(r => r.shown).length;
     const kept = FraHistory.problem() || (FraHistory.persistent() ? "" : "kept for this page only");
     const count = list.length ? `${list.length} measurement${list.length === 1 ? "" : "s"}, ${shown} shown` +
@@ -2191,6 +2198,7 @@ function connect() {
             if (pid !== null && lastEnginePid !== null && pid !== lastEnginePid) {
                 status = {run: 0, phase: "idle", done: 0, total: 0};
                 impulse = impulseSamples = gatedResult = steppedResult = loadingImpulse = sweepHarmonics = roomResult = null;
+                stiResult = null;
                 alignment = null;  // the delay was the old engine's; the gateway says the new one's
                 showAlign();
                 displayResult();
@@ -2202,6 +2210,8 @@ function connect() {
             // the calibration in force (Section 22.4); when it or the units it allows change, the page redraws at once
             CalUnits.update(m);
             followSettings(m.fra_settings);  // before the rows are laid out, which read the method and the mode
+            stiState = m.sti || null;
+            showStiDialog();
             showState();
         } else if (m.type === "fra_status") showStatus(m);
         else if (m.type === "fra_align") {
@@ -2217,6 +2227,10 @@ function connect() {
         }
         else if (m.type === "fra_room") {
             roomResult = m;
+            displayResult();
+        }
+        else if (m.type === "fra_sti") {
+            stiResult = m;
             displayResult();
         }
         else if (m.type === "fra_gate" && m.revision === gateRevision) {
@@ -2551,6 +2565,248 @@ el("dist-csv").addEventListener("click", () => {
                   "hd4_noise_dbc,hd5_noise_dbc", ...lines, ""].join("\r\n");
     const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
     downloadFile(url, fileStem("impulse", h.run) + "-harmonics.csv");
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+
+// ---- speech transmission index (interfaces.md, Section 13.6; framework_plan.md, Section 106) ---------------------
+const STI_BANDS = ["125", "250", "500", "1k", "2k", "4k", "8k"];
+function stiShown() {
+    if (!stiResult || !impulse || stiResult.run !== impulse.run) return null;
+    if (!result || result.method !== "impulse" || result.run !== stiResult.run) return null;  // the one picked last's
+    return stiResult;
+}
+
+function stiNum(v, d) { return typeof v === "number" && Number.isFinite(v) ? v.toFixed(d) : "-"; }
+
+function stiSourceText(r) {
+    const s = stiState?.speech || {};
+    const speech = r.speech_source === "curve" ? "speech spectrum at " + stiNum(s.dba, 1) + " dB(A)" :
+        r.speech_source === "measured" ? "speech measured" : "speech typed";
+    const noise = r.noise_source === "none" ? "no noise" : r.noise_source === "measured" ? "noise measured" :
+        r.noise_source === "file" ? "noise from a recording" : "noise typed";
+    return speech + ", " + noise;
+}
+
+function showSti() {
+    const r = impulseMode() ? stiShown() : null;
+    el("sti-panel").hidden = !r;
+    if (!r) return;
+    const value = el("sti-value");
+    const alone = "response alone " + stiNum(r.sti_response, 3);
+    if (typeof r.sti === "number" && Number.isFinite(r.sti))
+        value.textContent = "STI " + r.sti.toFixed(3) + " · " + alone + " · " + stiSourceText(r);
+    else value.textContent = "STI not given · " + alone;
+    value.title = value.textContent;
+    const note = el("sti-note");
+    const parts = [r.message, r.levels_note].filter(Boolean);
+    if (r.sti !== null && !r.auditory_applied && r.speech_source)
+        parts.push("masking and the threshold left out");
+    note.textContent = [...new Set(parts)].join("; ");
+    note.className = "small msg-line" + (r.message || r.sti === null ? " status-warning" : "");
+    note.title = note.textContent;
+    const rows = (r.bands || []).map(b => {
+        const tr = document.createElement("tr");
+        const add = (text, cls = "", tip = "") => {
+            const td = document.createElement("td");
+            td.textContent = text;
+            if (cls) td.className = cls;
+            if (tip) td.title = tip;
+            tr.append(td);
+        };
+        add(b.label.endsWith("k") ? b.label.slice(0, -1) + " kHz" : b.label + " Hz", "",
+            stiNum(b.low_hz, 1) + " to " + stiNum(b.high_hz, 1) + " Hz");
+        add(stiNum(b.mti, 3), "num");
+        add(stiNum(b.mti_response, 3), "num");
+        add(stiNum(b.speech_db, 1), "num");
+        add(stiNum(b.noise_db, 1), "num");
+        add(stiNum(b.c_noise, 3), "num");
+        add(stiNum(b.c_aud, 3), "num");
+        add(stiNum(b.inr_db, 1), "num");
+        add(b.note || "", b.note ? "status-warning" : "", b.note || "");
+        return tr;
+    });
+    el("sti-rows").replaceChildren(...rows);
+    requestDraw("sti");
+}
+
+function drawSti() {
+    if (!stiPlot.visible) return;
+    const p = stiPlot;
+    p.begin();
+    const r = impulseMode() ? stiShown() : null;
+    if (!r || !r.bands || !r.bands.length) {
+        p.frame("Hz", "m");
+        p.message(r?.message || "No transfer");
+        return;
+    }
+    const lx0 = Math.log10(0.5), lx1 = Math.log10(16);
+    const xpos = f => p.pw * (Math.log10(f) - lx0) / (lx1 - lx0);
+    const ypos = v => p.ph * (1 - v);
+    for (const f of [0.63, 1, 2, 4, 8, 12.5]) p.gridX(xpos(f), String(f));
+    for (let v = 0; v <= 1.0001; v += 0.2) p.gridY(ypos(v), v.toFixed(1));
+    p.clip();
+    const c = p.ctx;
+    const withLevels = typeof r.sti === "number" && Number.isFinite(r.sti);
+    r.bands.forEach((b, k) => {
+        const m = withLevels ? b.m_eff : b.m;
+        if (!Array.isArray(m)) return;
+        c.strokeStyle = cssVar(TRACES[k % TRACES.length]);
+        c.lineWidth = 1.5;
+        c.beginPath();
+        m.forEach((v, n) => {
+            const x = p.m.l + xpos(r.mod_hz[n]), y = p.m.t + ypos(Math.max(0, Math.min(1, v)));
+            if (n) c.lineTo(x, y); else c.moveTo(x, y);
+        });
+        c.stroke();
+        c.fillStyle = c.strokeStyle;
+        c.font = FONT;
+        c.textAlign = "left";
+        c.textBaseline = "middle";
+        const last = m[m.length - 1];
+        c.fillText(b.label, p.m.l + xpos(r.mod_hz[m.length - 1]) + 4, p.m.t + ypos(Math.max(0, Math.min(1, last))));
+    });
+    p.unclip();
+    p.frame("modulation frequency (Hz)", "m");
+}
+
+// The Levels dialog: opened with show(), never modal; its fields follow the state's "sti" unless one has the focus.
+const STI_ROWS = [["speech", "typed_db", "Speech typed (dB SPL)", true],
+                  ["speech", "measured_dbfs", "Speech measured (dBFS)"],
+                  ["noise", "typed_db", "Noise typed (dB SPL)", true],
+                  ["noise", "measured_dbfs", "Noise measured (dBFS)"],
+                  ["noise", "file_dbfs", "Noise of the recording (dBFS)"]];
+function stiBuildLevelRows() {
+    el("sti-level-rows").replaceChildren(...STI_ROWS.map(([part, key, label, editable]) => {
+        const tr = document.createElement("tr");
+        const th = document.createElement("th");
+        th.textContent = label;
+        tr.append(th);
+        for (let k = 0; k < STI_BANDS.length; ++k) {
+            const td = document.createElement("td");
+            td.className = "num";
+            if (editable) {
+                const inp = document.createElement("input");
+                inp.type = "number";
+                inp.step = "0.1";
+                inp.id = `fra-sti-${part}-${key}-${k}`;
+                inp.setAttribute("aria-label", `${label}, ${STI_BANDS[k]}`);
+                inp.addEventListener("change", () => stiSendTyped(part));
+                td.append(inp);
+            } else {
+                td.id = `fra-sti-${part}-${key}-${k}`;
+            }
+            tr.append(td);
+        }
+        return tr;
+    }));
+}
+
+function stiSendTyped(part) {
+    const vals = STI_BANDS.map((_, k) => {
+        const v = parseFloat(el(`sti-${part}-typed_db-${k}`).value);
+        return Number.isFinite(v) ? v : null;
+    });
+    stiSend({action: "settings", [part]: {typed_db: vals}});
+}
+
+function stiSend(fields) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(Object.assign({type: "sti"}, fields)));
+}
+
+function showStiDialog() {
+    const s = stiState;
+    if (!s) return;
+    const focused = document.activeElement;
+    const setField = (id, v) => {
+        const f = el(id);
+        if (f && f !== focused && v !== undefined && v !== null && String(v) !== f.value) f.value = String(v);
+    };
+    setField("sti-speech-src", s.speech?.source);
+    setField("sti-dba", s.speech?.dba);
+    setField("sti-noise-src", s.noise?.source);
+    setField("sti-file", s.noise?.file);
+    setField("sti-file-ch", s.noise?.file_channel);
+    setField("sti-time", s.measure_s);
+    for (const [part, key, , editable] of STI_ROWS) {
+        const arr = s[part]?.[key];
+        for (let k = 0; k < STI_BANDS.length; ++k) {
+            const v = Array.isArray(arr) ? arr[k] : null;
+            const id = `sti-${part}-${key}-${k}`;
+            if (editable) setField(id, typeof v === "number" ? v : "");
+            else put(el(id), "textContent", typeof v === "number" ? v.toFixed(1) : "-");
+        }
+    }
+    const st = s.status || {};
+    const busy = Boolean(st.measuring);
+    const prog = el("sti-progress");
+    const text = busy ? `Measuring ${st.measuring === "file" ? "the recording" : st.measuring}: ` +
+        `${stiNum(st.done_s, 1)} of ${stiNum(st.total_s, 1)} s` : (st.message || "");
+    put(prog, "textContent", text);
+    put(prog, "title", text);
+    const warn = !busy && st.message && !/measured\.$/.test(st.message);
+    put(prog, "className", "small msg-line" + (warn ? " status-warning" : ""));
+    for (const b of ["sti-measure-noise", "sti-measure-speech", "sti-analyse"]) put(el(b), "disabled", busy);
+    put(el("sti-cancel"), "disabled", !busy);
+    const curve = s.speech?.source === "curve", file = s.noise?.source === "file";
+    put(el("sti-dba"), "disabled", !curve);
+    put(el("sti-file"), "disabled", !file);
+    put(el("sti-file-ch"), "disabled", !file);
+}
+
+function stiOpen() {
+    const dlg = el("sti-dialog");
+    showStiDialog();
+    if (!dlg.open) dlg.show();
+    const panel = el("sti-panel").getBoundingClientRect(), r = dlg.getBoundingClientRect();
+    dlg.style.left = Math.round(Math.max(8, Math.min(panel.left, window.innerWidth - r.width - 8))) + "px";
+    const top = Math.min(panel.top - r.height - 8, window.innerHeight - r.height - 8);
+    dlg.style.top = Math.round(Math.max(8, top)) + "px";
+}
+
+stiBuildLevelRows();
+el("sti-levels").addEventListener("click", stiOpen);
+el("sti-close").addEventListener("click", () => el("sti-dialog").close());
+el("sti-speech-src").addEventListener("change", e => stiSend({action: "settings", speech: {source: e.target.value}}));
+el("sti-noise-src").addEventListener("change", e => stiSend({action: "settings", noise: {source: e.target.value}}));
+el("sti-dba").addEventListener("change", e => {
+    const v = parseFloat(e.target.value);
+    if (Number.isFinite(v)) stiSend({action: "settings", speech: {dba: v}});
+});
+el("sti-file").addEventListener("change", e => stiSend({action: "settings", noise: {file: e.target.value.trim()}}));
+el("sti-file-ch").addEventListener("change",
+    e => stiSend({action: "settings", noise: {file_channel: e.target.value.trim()}}));
+el("sti-time").addEventListener("change", e => {
+    const v = parseFloat(e.target.value);
+    if (Number.isFinite(v)) stiSend({action: "settings", measure_s: v});
+});
+el("sti-measure-noise").addEventListener("click", () => stiSend({action: "measure", what: "noise"}));
+el("sti-measure-speech").addEventListener("click", () => stiSend({action: "measure", what: "speech"}));
+el("sti-analyse").addEventListener("click", () => stiSend({action: "measure", what: "file"}));
+el("sti-cancel").addEventListener("click", () => stiSend({action: "cancel"}));
+// A dialog that is not modal has no Escape of its own: Escape anywhere on the page shuts it (an Escape that a field or
+// a dropdown used first does not).
+document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (el("sti-dialog").open) el("sti-dialog").close();
+});
+el("sti-csv").addEventListener("click", () => {
+    const r = stiShown();
+    if (!r || !r.bands || !r.bands.length) return;
+    const num = v => (typeof v === "number" && Number.isFinite(v) ? String(v) : "");
+    const textCell = s => (!s ? "" : /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s);
+    const mods = (r.mod_hz || []).map(f => f.toFixed(2));
+    const cols = ["band", "centre_hz", "low_hz", "high_hz", "mti", "mti_response", "speech_db", "noise_db", "c_noise",
+                  "c_aud", "inr_db", ...mods.map(f => "m_" + f + "_hz"), ...mods.map(f => "m_eff_" + f + "_hz"),
+                  "note"];
+    const lines = r.bands.map(b => [b.label, num(b.centre_hz), num(b.low_hz), num(b.high_hz), num(b.mti),
+        num(b.mti_response), num(b.speech_db), num(b.noise_db), num(b.c_noise), num(b.c_aud), num(b.inr_db),
+        ...(b.m || []).map(num), ...(b.m_eff || []).map(num), textCell(b.note || "")].join(","));
+    const head = [...CsvTime.header(CsvTime.now()), "# sti," + num(r.sti) + ",sti_response," + num(r.sti_response) +
+        ",speech," + r.speech_source + ",noise," + r.noise_source + ",auditory_applied," + r.auditory_applied];
+    const text = [...head, cols.join(","), ...lines, ""].join("\r\n");
+    const url = URL.createObjectURL(new Blob([text], {type: "text/csv"}));
+    downloadFile(url, fileStem("impulse", r.run) + "-sti.csv");
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 

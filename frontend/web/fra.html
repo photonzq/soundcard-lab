@@ -136,6 +136,7 @@
                 <button id="fra-hist-save-rel" type="button" disabled title="Saves the measurement picked last relative to the reference, as CSV">Save norm.</button>
                 <button id="fra-dist-csv" type="button" hidden title="Saves the THD and the 2nd to the 5th harmonic of the measurement picked last, a synchronised sweep, with their noise floors, on their own frequencies (1/24 octave apart), as CSV">Save harm.</button>
                 <button id="fra-room-csv" type="button" hidden title="Saves the ISO 3382 room parameters per band of the measurement picked last, as CSV">Save room</button>
+                <button id="fra-sti-csv" type="button" hidden title="Saves the speech transmission index of the measurement picked last, per octave, as CSV">Save STI</button>
             </div>
             <p id="fra-history-note" class="small msg-line"></p>
         </section>
@@ -290,8 +291,73 @@
                 <canvas id="fra-room-decay" aria-label="Schroeder decay curve against time"></canvas>
             </div>
         </div>
+        <div id="fra-sti-panel" class="panel plot fra-room-panel fra-sti-panel" hidden>
+            <div class="plot-head">
+                <h2>Speech intelligibility (STI)</h2><button type="button" class="info" id="fra-sti-help-i" data-info="fra-sti-help" aria-label="Information">&#xE946;</button><span id="fra-sti-help" class="info-pop" popover="manual">The speech transmission index of the measured impulse response, by IEC 60268-16:2020's indirect method. Each octave from 125 Hz to 8 kHz (base-10 midbands, edges at 10^±0.15 of the midband) is filtered by an 8th-order Butterworth band-pass run on the time-reversed response, over the part the room parameters analyse, and its modulation transfer m(F) = |∫h²(t)·e^(−j2πFt)dt| / ∫h²(t)dt is taken at the fourteen modulation frequencies F = 10^(n/10) Hz from 0.63 to 12.5 Hz. The levels set in Levels… then lower it: the background noise by 1/(1 + 10^(−ρ/10)), ρ being the octave's speech level less its noise level in dB; and, where the levels are in dB SPL, masking from the octave below and the hearing threshold by I/(I + Iam + Irt), with I the octave's speech and noise intensity, Iam the masking of IEC 60268-16's Table A.2 and Irt the reception threshold of its Table A.3. Each m gives an apparent signal-to-noise ratio 10·log10(m/(1−m)) clipped to ±15 dB, its transmission index (SNR + 15)/30, and the octave's MTI is their mean; the STI is Σαk·MTIk − Σβk·√(MTIk·MTIk+1) with the male weights αk and βk of Table A.1. Response alone is the STI without any level: a quiet room heard loud enough. Noise and Hearing are the two factors applied to each octave's transfer. INR is the octave's impulse-to-noise ratio from the room parameters; under 20 dB the response's own noise lowers the transfer. An octave partly outside the band measured is noted: the sweep should run from 89 Hz to 11.2 kHz at least. The plot shows m against F for each octave, with the levels applied.</span>
+                <span id="fra-sti-cursor" class="cursor-readout small value"></span>
+                <button id="fra-sti-levels" type="button" title="Opens the levels the index takes: the speech and the background noise at the listener">Levels…</button>
+                <span class="caption" data-panel="sti"><button type="button" id="fra-sti-min" data-act="min" title="Minimize" aria-label="Minimize">&#xE921;</button></span>
+            </div>
+            <p id="fra-sti-value" class="fra-sti-value"></p>
+            <p id="fra-sti-note" class="small msg-line" role="status"></p>
+            <div class="fra-room-body fra-sti-body">
+                <div class="fra-room-table-wrap">
+                    <table id="fra-sti-table" class="counters small fra-room-table fra-sti-table">
+                        <colgroup>
+                            <col style="width: 6.5em"><col style="width: 7ch"><col style="width: 9ch"><col style="width: 9ch">
+                            <col style="width: 9ch"><col style="width: 7ch"><col style="width: 8ch"><col style="width: 7ch"><col>
+                        </colgroup>
+                        <thead><tr>
+                            <th>Band</th><th class="num">MTI</th><th class="num">Response alone</th><th class="num">Speech (dB)</th>
+                            <th class="num">Noise (dB)</th><th class="num">Noise</th><th class="num">Hearing</th>
+                            <th class="num">INR (dB)</th><th>Note</th>
+                        </tr></thead>
+                        <tbody id="fra-sti-rows"></tbody>
+                    </table>
+                </div>
+                <canvas id="fra-sti-mtf" aria-label="Modulation transfer against modulation frequency, per octave"></canvas>
+            </div>
+        </div>
     </section>
 </main>
+<dialog id="fra-sti-dialog" class="floating fra-sti-dialog" aria-labelledby="fra-sti-d-title">
+    <h2><span id="fra-sti-d-title" tabindex="-1" autofocus>STI levels</span><button type="button" class="info" id="fra-sti-d-help-i" data-info="fra-sti-d-help" aria-label="Information">&#xE946;</button><span id="fra-sti-d-help" class="info-pop" popover="manual">The speech level and the background noise at the listener, per octave from 125 Hz to 8 kHz. Speech: Speech spectrum at a level takes IEC 60268-16's male speech spectrum (its Table A.4) at the A-weighted level typed, 60 dB(A) for normal and 66 dB(A) for raised vocal effort; Typed takes the seven levels in dB SPL of the table; Measured takes the octave levels of the FRA page's response input while the test noise plays at the talker's level: on the Generator page, Periodic noise with Spectrum Speech, IEC 60268-16, its level set so that a sound level meter 1 m in front of the loudspeaker reads the speech level; then, with the microphone at the listener, Measure speech. Noise: None leaves the noise out; Measured takes the octave levels with the system silent (Measure noise); Typed takes the seven levels in dB SPL of the table; From a recording analyses a WAV file or a recording of the data folder, the channel given (1, 2, … or mix), as if recorded through the response input. Measuring time is how long Measure noise and Measure speech average, after a quarter of a second for the octave filters to settle. With both measured, the speech alone is the measured level less the noise, power from power; the noise's effect needs only their difference, so it holds without a calibration. Masking and the threshold need levels in dB SPL, which the Calibration page's sound pressure calibration of the response input gives; without it they are left out, and the panel says so. Measured levels are shown in dB re a full-scale sine (dBFS) as measured.</span></h2>
+    <div class="form fra-sti-form">
+        <label for="fra-sti-speech-src">Speech</label>
+        <select id="fra-sti-speech-src">
+            <option value="curve">Speech spectrum at a level</option>
+            <option value="measured">Measured, test noise playing</option>
+            <option value="typed">Typed per octave</option>
+        </select>
+        <label for="fra-sti-dba">Speech level (dB(A))</label>
+        <input id="fra-sti-dba" type="number" min="20" max="120" step="0.5">
+        <label for="fra-sti-noise-src">Noise</label>
+        <select id="fra-sti-noise-src">
+            <option value="none">None</option>
+            <option value="measured">Measured, system silent</option>
+            <option value="typed">Typed per octave</option>
+            <option value="file">From a recording</option>
+        </select>
+        <label for="fra-sti-file">Recording</label>
+        <input id="fra-sti-file" type="text" placeholder="name in the data folder" spellcheck="false">
+        <label for="fra-sti-file-ch">Channel</label>
+        <input id="fra-sti-file-ch" type="text" value="1" spellcheck="false">
+        <label for="fra-sti-time">Measuring time (s)</label>
+        <input id="fra-sti-time" type="number" min="1" max="600" step="1">
+    </div>
+    <table class="counters small fra-sti-levels">
+        <thead><tr><th></th><th class="num">125</th><th class="num">250</th><th class="num">500</th><th class="num">1k</th><th class="num">2k</th><th class="num">4k</th><th class="num">8k</th></tr></thead>
+        <tbody id="fra-sti-level-rows"></tbody>
+    </table>
+    <p id="fra-sti-progress" class="small msg-line" role="status"></p>
+    <div class="buttons dialog-buttons">
+        <button id="fra-sti-measure-noise" type="button" title="Measures the octave levels of the response input for the measuring time, with the system silent">Measure noise</button>
+        <button id="fra-sti-measure-speech" type="button" title="Measures the octave levels of the response input for the measuring time, while the test noise plays at the speech level">Measure speech</button>
+        <button id="fra-sti-analyse" type="button" title="Analyses the recording named into octave levels">Analyse recording</button>
+        <button id="fra-sti-cancel" type="button" title="Stops the measurement under way; the levels before it stay">Cancel</button>
+        <button id="fra-sti-close" type="button">Close</button>
+    </div>
+</dialog>
 <script src="/static/display.js"></script>
 <script src="/static/settings.js"></script>
 <script src="/static/plot.js"></script>
