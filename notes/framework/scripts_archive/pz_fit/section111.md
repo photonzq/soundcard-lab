@@ -1,0 +1,665 @@
+## 111. A curve fit of poles and zeros to a measured response, kept in tables and synthesized, as on the 35670A and the SR785
+
+The FRA page measures a device's complex response $H_m$ at the frequencies $f_m$, but a designer often wants what the
+response is made of: the natural frequency and $Q$ of each resonance, the corners hidden under a slope, whether the
+device has more poles than its slope suggests, and a model to compare with a design or to use elsewhere. The Agilent
+35670A with its option 1D3 and the SRS SR785 fit a ratio of polynomials in $s$ to a measured response, list the fitted
+poles and zeros in hertz in a table, and draw the table's response over the measurement, which their manuals call the
+synthesis; a table can also be typed in, edited and converted to other forms. The user asked for this feature in their
+style. Section 34 planned a smaller fit, of orders up to 8 by Tonebench's method in a Python gateway that has since been
+retired, and nothing of it was built. This section replaces Section 34's design. It states what the instruments do, as
+their manuals and HP's papers describe it (Section 111.1); the fitter, from the methods' papers (Section 111.2); a
+comparison of the candidate fitters on responses of known poles and zeros (Section 111.3); how the order is found
+(Section 111.4); the weights and the points (Section 111.5); the delay (Section 111.6); the tables and the synthesis
+(Section 111.7); where the fit runs (Section 111.8); what the FRA page shows (Section 111.9); and the decisions, which
+are the user's (Section 111.10). Section 111.11 lists the checks for when it is built. Nothing of it is built. The
+numbers come from `scripts_archive/pz_fit/pz_fit_candidates.py` (about 8 s) and the figures from
+`scripts_archive/pz_fit/fig_pz_fit.py`.
+
+### 111.1 The instruments fit a ratio of polynomials in s, judge each fit against the noise, and keep the roots in tables
+
+**The model and its size.** The 35670A fits a ratio of polynomials in $s$ with real coefficients, by weighted least
+squares, to a response measured by its FFT or its swept sine; the roots are therefore real or come in conjugate pairs,
+and $s$ is in hertz, so that a pole at $-250$ in the table is a corner at 250 Hz [H15, pp. 16-3, 15-3 and 15-5]. It fits
+up to 20 poles and 20 zeros [H15, p. 16-2] with a fitter the guide calls non-iterative, so that the same data always
+give the same fit [H15, p. 16-6]. The SR785 fits up to 20 poles and 20 zeros as well [H12, p. 4-149], "in a single pass"
+[H12, p. 2-76], and its data sheet calls the fitter a non-iterative rational fraction fit [H17, p. 7]. The HP 3562A, an
+earlier HP analyser whose fitter HP's papers describe, fitted up to 40 poles and 40 zeros [H9, p. 6].
+
+**How the 3562A's fitter works.** Its designer's article and HP's patent on it describe the fitter [H9, pp. 33–36; H18].
+It multiplies the error of the ratio $P/Q$ through by $Q$, which makes the least-squares problem linear, as Levy did
+(Section 111.2), and solves it once; "non-iterative" means that no step of it is repeated. Because the product with $Q$
+weights the points unevenly, it weights them before the fit from an estimate of where the poles lie, raised at the zeros
+as well, so that the fit holds on a decibel scale, and lowered where the data are noisy [H9, p. 35]; the patent builds
+that weight from the derivative of the phase, which is large near poles and zeros, times a factor of the coherence [H18,
+col. 5 to 8, Eq. 20]. It writes $P$ and $Q$ in Chebyshev polynomials of the normalised frequency instead of powers,
+because powers of the frequency make the least-squares matrix ill-conditioned, and it subtracts the noise variance from
+$\lvert H \rvert^2$ in the denominator's block of the normal equations, because the noise on $H$ biases the fit
+otherwise [H9, pp. 34–36; H18, col. 9 to 12, Eq. 46]. The roots come from the polynomials converted to powers of
+$j\omega$ [H9, p. 36].
+
+**The order.** In the 35670A's default mode, Max Order, the instrument fits one pole and one zero, compares the fit's
+synthesis with the measurement, and raises both orders by one until the fit is good or each order reaches the bound the
+user set; the bound reached first is held while the other order climbs, and if neither bound gives a good fit, the fit
+that came closest is kept [H15, p. 16-7]. A good fit is one whose error-to-signal level lies below the noise-to-signal
+level that the instrument computes from the coherence and the number of averages; a coherence of 0.99 stands for a noise
+20 dB below the signal, and a swept sine uses a "pseudo coherence" that allows for its nonlinearity [H15, p. 16-9]. The
+patent states the test: the weighted error-to-signal ratio $V_0$ may not exceed $S_0$ times the weighted noise-to-signal
+ratio $R$, with $S_0 = 2$ chosen empirically and raised when the bounds are reached without a good fit, the data then
+being judged contaminated [H18, col. 17, Eqs. 57 and 58]; the 35670A's description of a good fit matches this test.
+After a good fit the 35670A lowers the orders, and raises them one at a time until the fit is good again (its Table 16-1
+shows the sequences (5,5), (5,3), (5,1), and (6,6), (6,1), (6,2), (6,3), (6,2), (6,3)); it then factors the polynomials
+into poles and zeros and cancels the pole-zero pairs that lie close enough together, the coherence setting how close
+[H15, pp. 16-8 to 16-9]. In the patent only the numerator's order is lowered, to a threshold set by its Chebyshev
+coefficients against the noise, and a reduction is undone when $V_0$ grows by 5 % [H18, col. 17 to 18, Eqs. 59 to 62].
+The 35670A takes its starting estimates of the poles and zeros from the peaks of the second derivative of the real and
+imaginary parts [H15, p. 16-8]. In its other mode, Fixed Order, the user sets both orders [H15, p. 16-5]. The SR785's
+manual offers only that mode, the numbers of poles and zeros from 0 to 20, a complex pair counting as two [H12, p.
+4-163], although its data sheet lists the order selection as "Auto or manual" [H17, p. 7].
+
+**Weights, region, delay and fixed roots.** The 35670A's automatic weighting comes from the variance of the measurement
+and from estimates of the poles and zeros, and emphasises the low frequencies and the peaks; the user can store a
+weighting function instead [H15, p. 16-23]. The SR785 weights by the coherence of a live FFT measurement, by the
+normalised variance of channel 2 of a live swept sine, uniformly for a measurement read back, or by a trace the user
+chooses [H12, pp. 2-76 and 4-163]. Both fit the whole span or a region set by the user [H15, p. 16-17; H12, p. 4-163].
+Neither fits a delay: the user enters it, the data are divided by $e^{-j2\pi fT}$ before the fit, and the synthesis
+multiplies by it again [H15, pp. 16-24 and 15-20; H12, p. 2-75]; the patent does the same, so that a delay does not
+inject "virtual" poles and zeros [H18, col. 4]. The 35670A keeps poles and zeros the user enters as fixed, for instance
+an integrator at 0 Hz [H15, pp. 16-24 and 16-28], and both instruments scale the frequency by a factor that turns hertz
+into radians or into another unit [H15, p. 15-21; H12, p. 2-75].
+
+**Tables and synthesis.** The 35670A puts the fit in a curve-fit table, in pole-zero form, which it can copy into a
+synthesis table [H15, p. 15-34]; a synthesis table holds up to 20 poles and 20 zeros in pole-zero, pole-residue or
+polynomial form with a gain, a time delay and a frequency scale, and converts between the forms, the pole-zero form
+being the most accurate [H15, pp. 15-4 and 15-13]. The SR785 has two such tables, the fit going to the first, with the
+same three forms, a copy from one table to the other, and editing in which a typed "3 j 7" enters the pair $3 \pm 7j$
+[H12, pp. 2-75 to 2-77 and 4-164 to 4-166]. Both synthesize a table's response: the 35670A over the measurement's span
+with linear or logarithmic spacing into a data register [H15, pp. 15-25 and 15-29], the SR785 over the active display's
+range into the other display [H12, pp. 2-76 and 4-162]. Both require a response with real coefficients, which the 35670A
+calls Hermitian [H15, pp. 15-7 and 15-34].
+
+Table 274 lists these features side by side with what this plan takes from them, and Figure 349 draws the procedure the
+plan takes from the 35670A.
+
+*Table 274. The curve fit and the synthesis of the 35670A (option 1D3) and the SR785, from their manuals, and what this
+plan takes.*
+
+| Feature | 35670A option 1D3 | SR785 | This plan |
+|---|---|---|---|
+| Model | $K\,N(s)/D(s)$, real coefficients, $s$ in hertz [H15, pp. 16-3, 15-5] | The same [H12, p. 2-75] | The same (Eq. 449) |
+| Orders | Up to 20 poles and 20 zeros [H15, p. 16-2] | Up to 20 and 20 [H12, p. 4-149] | D3 (Section 111.10) |
+| Fitter | Non-iterative least squares [H15, p. 16-6] | A single pass [H12, p. 2-76] | Levy's problem in orthonormal polynomials, reweighted, then maximum likelihood (Section 111.2) |
+| Order | Max Order, the default, or Fixed Order [H15, pp. 16-5, 16-7] | Fixed numbers only in the manual [H12, p. 4-163] | Both, Max Order judged against each point's noise (Section 111.4) |
+| Good fit | Error-to-signal below noise-to-signal, from coherence and averages [H15, p. 16-9] | No test | Eq. 456 or Eq. 457 (D4) |
+| Reduction and cancellation | Zeros lowered, then raised until good; pairs cancelled within the noise [H15, pp. 16-8, 16-9] | None | One zero fewer at a time, each fitted again; pairs cancelled while the fit stays good (D5, D6) |
+| Weights | From the variance and the estimated roots, or stored by the user [H15, p. 16-23] | Coherence, normalised variance, uniform, or a trace [H12, pp. 2-76, 4-163] | From each point's SNR (Eq. 459), uniform, or relative (D7) |
+| Region | Full span or the user's [H15, p. 16-17] | Set by the user [H12, p. 4-163] | The same |
+| Delay | Entered, not fitted [H15, pp. 16-24, 15-20] | Entered, not fitted [H12, p. 2-75] | Entered, or fitted (D8) |
+| Fixed roots | Kept as entered [H15, pp. 16-24, 16-28] | None found in the manual | Kept as entered |
+| Tables | A curve-fit table and a synthesis table [H15, p. 15-34] | Two tables [H12, p. 4-149] | D9 |
+| Forms | Pole-zero, pole-residue, polynomial [H15, p. 15-4] | The same [H12, p. 2-75] | The same (Eqs. 461 to 463) |
+| Synthesis | Over the span, linear or logarithmic [H15, p. 15-25] | Over the active display's range [H12, p. 4-162] | At the measurement's frequencies and on a dense grid (D10) |
+
+![Figure 349](figures/framework_pzfit_procedure.png)
+
+*Figure 349. The fit as planned: the 35670A's climb in order, its reduction of the zeros and its cancellation of
+pole-zero pairs, each fit judged against the noise of the measured points; a known delay is taken out first, the result
+is refined by maximum likelihood (with the delay, if it is fitted), and the table's response is synthesized over the
+whole span. Drawing: `scripts_archive/pz_fit/fig_pz_fit.py`.*
+
+### 111.2 The fitter solves Levy's linearised problem in polynomials orthonormal over the data, reweighted, and refines the result by maximum likelihood
+
+**The model.** The fitted response is the instruments' (Section 111.1), with $s = jf$ in hertz:
+
+$$
+\hat{H}(f) = K\,\frac{\prod_{i=1}^{Z} (jf - z_i)}{\prod_{k=1}^{P} (jf - p_k)}\; e^{-j 2\pi f T}, \tag{449}
+$$
+
+with $Z$ zeros $z_i$ and $P$ poles $p_k$ in hertz, each real or one of a conjugate pair, a real gain $K$ and a delay
+$T$. A pole at $p = -\sigma + j\beta$ has the natural frequency $\lvert p \rvert$ and $Q = \lvert p \rvert / (2\sigma)$.
+Fitted directly, Eq. 449 is a nonlinear problem in the roots, which needs a start; the linear methods below give one.
+
+**Levy's linearisation.** Writing $\hat{H} = N/D$ with polynomials $N$ of degree $Z$ and $D$ of degree $P$ and
+multiplying the error by $D$ gives a problem linear in the coefficients [MP1, Eq. (10), p. 38]:
+
+$$
+\min_{N,\,D}\ \sum_{m=1}^{M} w_m \left\lvert N(x_m) - H_m\, D(x_m) \right\rvert^2,
+\qquad x_m = \frac{j f_m}{f_\mathrm{s}}, \tag{450}
+$$
+
+with $w_m$ the weight of point $m$, $f_\mathrm{s}$ a frequency scale (here the geometric mean of the band's ends) and
+one coefficient of $D$ fixed, which Levy chose as $D(0) = 1$ and notes is not restrictive [MP1, p. 43]. The product with
+$D$ makes Eq. 450 a fit of the response weighted by $\lvert D \rvert^2$ [MP1, p. 42]: that weight grows as $f^{2P}$, so
+the solution favours the top of the band, and near a peak, where $\lvert D \rvert$ is small, the error grows with
+$\lvert H \rvert$; Levy's remedy was more points there [MP1, pp. 42–43].
+
+**Sanathanan and Koerner's reweighting.** Solving Eq. 450 again with the weights divided by $\lvert D \rvert^2$ from the
+previous solution removes that weight as the iteration converges [MP2; read in the authors' report, Eq. (6), p. 6]:
+
+$$
+w_m^{(i)} = \frac{w_m}{\left\lvert D^{(i-1)}(x_m) \right\rvert^2}, \qquad D^{(0)} \equiv 1. \tag{451}
+$$
+
+The first pass is Levy's. The iteration is not guaranteed to converge [MP9, Section 3.6, citing Whitfield (1987)], and
+its result stays biased by the noise on $H_m$, which enters through the product $H_m D$, a bias that does not shrink as
+points are added [MP10, Theorem 1 and Table I]; HP's noise correction (Section 111.1) addresses the same bias.
+
+**The basis.** In powers of $x$, the columns of Eq. 450 differ by many orders of magnitude and the problem is
+ill-conditioned: Sanathanan and Koerner had to scale their matrix [MP2, report pp. 11 and 14], Richardson and Formenti
+note that a twelfth-order term at 1 kHz is about $10^{36}$ [MP4, pp. 1–2], and Figure 350 shows the condition number of
+Eq. 450's matrix in powers of $x$ passing $1/\varepsilon \approx 4.5 \times 10^{15}$ of double precision at 13 poles and
+13 zeros. Richardson and Formenti wrote $N$ and $D$ in polynomials orthogonal over the data points instead, $N$'s with
+the weights and $D$'s with the weights times $\lvert H_m \rvert^2$, which also separates the two sets of coefficients
+[MP4, Eqs. (16) to (22), pp. 8–9]; the 3562A used Chebyshev polynomials, which do not depend on the data [H9, p. 34].
+Both converted the result to powers before finding the roots [MP4, p. 10; H9, p. 36], which brings the ill-conditioning
+back at high orders; finding the roots in the orthogonal basis itself avoids it [MP12, p. 4, on Vold (1990)].
+
+This plan builds the orthonormal polynomials by the Arnoldi process over the points $x_m$ and their mirror images
+$\bar{x}_m = -x_m$ (with $\bar{H}_m$), so that the polynomials have real coefficients: $\phi_0$ is the constant
+normalised over the points, and each $\phi_{k+1}$ is $x\,\phi_k$ with its projections on $\phi_0, \dots, \phi_k$ removed
+and normalised, which is the recurrence
+
+$$
+x\,\phi_k(x) = \sum_{l=0}^{k+1} h_{lk}\,\phi_l(x), \qquad
+\sum_{m} \lvert v_m \rvert^2\, \overline{\phi_l(x_m)}\, \phi_k(x_m) = \delta_{lk}, \tag{452}
+$$
+
+with $v_m = \sqrt{w_m}$ for $N$'s basis and $v_m = \sqrt{w_m}\,H_m$ for $D$'s (each with its own coefficients $h_{lk}$).
+With $N = \sum c_k \phi_k$ and $D = \sum d_k \psi_k$, Eq. 450 becomes $\min \lVert \Phi c - \Psi d \rVert$, the columns
+of $\Phi$ and $\Psi$ orthonormal; the best $c$ for a given $d$ is $c = \Phi^{\mathrm{H}} \Psi d$, and with
+$\lVert d \rVert = 1$ the best $d$ is the right singular vector of $(I - \Phi\Phi^{\mathrm{H}})\Psi$ for its smallest
+singular value. The roots of $D = \sum_{k=0}^{P} d_k \psi_k$ follow from Eq. 452 without any conversion to powers: at a
+root $x^\ast$, the row $\Psi^\ast = [\psi_0(x^\ast), \dots, \psi_{P-1}(x^\ast)]$ satisfies
+$x^\ast \Psi^\ast = \Psi^\ast H_P + h_{P,P-1}\,\psi_P(x^\ast)\,e_{P-1}^{\mathrm{T}}$, and
+$\psi_P(x^\ast) = -\Psi^\ast d_{0:P-1}/d_P$ since $D(x^\ast) = 0$, so that
+
+$$
+x^\ast\, \Psi^\ast = \Psi^\ast \left( H_P - \frac{h_{P,P-1}}{d_P}\, d_{0:P-1}\, e_{P-1}^{\mathrm{T}} \right), \tag{453}
+$$
+
+$H_P$ being the $P \times P$ block of the $h_{lk}$, $d_{0:P-1}$ the first $P$ coefficients as a column and $e_{P-1}$ the
+last unit vector: the roots are the eigenvalues of the bracket, a Hessenberg matrix with its last column changed, and
+the poles in hertz are $f_\mathrm{s}$ times them. The zeros follow in the same way from $N$. The gain comes last, by
+least squares with the roots fixed. Each reweighting of Eq. 451 rebuilds the bases with the new weights.
+
+**Vector fitting.** Gustavsen and Semlyen fit partial fractions over a set of poles, relocate the poles to the zeros of
+a fitted weighting function, and repeat [MP3, Eqs. (2) to (8), pp. 1052–1053]; it is Sanathanan and Koerner's iteration
+in a partial-fraction basis, and the relaxed form converges in a few iterations with noise [MP5, pp. 1587–1589]. Its
+basis is well conditioned, but its numerator has one zero fewer than its poles, or as many with a constant term [MP3,
+Eq. (2)], so the numbers of poles and zeros cannot be set apart as the instruments set them.
+
+**AAA.** The AAA algorithm builds a barycentric rational function point by point and stops at a tolerance, which sets
+the order itself [MP6, pp. 2–8]. It fits numerators and denominators of equal degree, breaks the real symmetry unless
+modified [MP6, Sections 8 and 9, p. 22], and, with noise, follows the noise: in Gosea and Güttel's test with noise of
+$10^{-2}$, vector fitting reached the noise and AAA stayed one to two orders of magnitude above it [MP7, Section 5.6,
+pp. 13–16]. It is therefore not compared here.
+
+**Maximum likelihood.** For Gaussian noise of known standard deviation $\sigma_m$ on each point, the maximum-likelihood
+fit minimises
+
+$$
+V = \sum_{m=1}^{M} \frac{\left\lvert H_m - \hat{H}(f_m) \right\rvert^2}{\sigma_m^2} \tag{454}
+$$
+
+over $K$, the roots and, if wanted, $T$ [MP8, Eq. (22), p. 172, with noise on the output only; MP9, Eqs. (25) to (32)].
+Its result is consistent, unlike the linear methods' [MP10, Theorem 1], and it is reached by Gauss–Newton steps from a
+linear fit [MP8, pp. 172–173]. The gateway already has such a solver, the trust-region least squares ported from SciPy
+for the calibration's equaliser (`gateway/src/lsq_trf.h`).
+
+![Figure 350](figures/framework_pzfit_cond.png)
+
+*Figure 350. The condition number of Levy's design matrix (Eq. 450) in powers of $s/f_\mathrm{s}$, $f_\mathrm{s}$ the
+geometric mean of the band's ends, against the order, on response B's grid (Section 111.3); past 13 poles and 13 zeros
+it exceeds what double precision resolves (dashed). In polynomials orthonormal over the data (Eq. 452) it is 1. Drawing:
+`scripts_archive/pz_fit/fig_pz_fit.py`.*
+
+### 111.3 On five responses of known roots, the reweighted fit in orthonormal polynomials reaches the noise at every order up to twenty, and the refinement removes its bias at a low SNR
+
+`pz_fit_candidates.py` fits five synthetic responses whose poles and zeros are known, each with complex Gaussian noise
+of a known standard deviation $\sigma_m$ at each point:
+
+- Response A is Section 34's: a first-order high-pass at 20 Hz times a resonance at 1 kHz with $Q = 5$, behind a delay
+  of 0.25 ms, measured at 128 log-spaced points from 20 Hz to 20 kHz with a noise of 1 % of $\lvert H \rvert$ at each
+  point.
+- Response B is a structure's mobility with five modes between 120 Hz and 3.3 kHz and $Q$ from 25 to 50 (ten poles, nine
+  zeros), measured at 400 log-spaced points from 50 Hz to 10 kHz with a noise 60 dB below the highest peak, the same at
+  every point, as a stepped sine's input noise gives it.
+- Response C is an eighth-order Butterworth low-pass at 1 kHz (eight poles, no zero), measured at 200 points from 20 Hz
+  to 20 kHz with a noise 100 dB below the passband, so that the stopband above about 4 kHz is noise alone.
+- Response D is a resonance with $Q = 50$ at 1 kHz, measured on the FRA page's default grid (100 Hz to 10 kHz in 20
+  points) with and without the automatic refinement of Section 108.10, with the noise 60 dB below the peak (Section
+  111.5).
+- Response E has ten modes from 40 Hz to 12 kHz (twenty poles and nineteen zeros, the 35670A's largest order), measured
+  at 800 points from 20 Hz to 20 kHz with a noise 60 dB below the highest peak.
+
+Each fit is judged by its weighted residual per degree of freedom,
+
+$$
+\chi^2_\nu = \frac{2}{\nu} \sum_{m=1}^{M} \frac{\left\lvert H_m - \hat{H}(f_m) \right\rvert^2}{\sigma_m^2},
+\qquad \nu = 2M - (1 + P + Z), \tag{455}
+$$
+
+which is 1 when the fit follows the points within their noise: each complex point has two real degrees of freedom and
+the model $1 + P + Z$ real parameters, a conjugate pair counting two, so that the expected value of the sum in Eq. 454
+is $M - (1 + P + Z)/2$ for the right model [MP8, Eq. (30), p. 174]. The other measures are the worst relative error of a
+pole's natural frequency and of a pole's $Q$, and the poles and zeros in the right half-plane within a decade of the
+band. Table 275 gives the results at each response's own orders, with the known delay of A entered, and Figure 351 shows
+the fits of E.
+
+*Table 275. The candidate fitters at each response's own orders: $\chi^2_\nu$ (Eq. 455, 1 at the noise), the worst
+relative error of a pole's natural frequency and of a pole's $Q$, the poles and zeros in the right half-plane within a
+decade of the band, the condition number $\kappa$ of the design matrix in powers, the iterations (for the refinement,
+the evaluations of the residual), and the time in Python on this computer. "Powers" is Eq. 450 in powers of $x$ with
+$D(0) = 1$; "orthonormal" is Eqs. 450, 452 and 453; a single pass is Levy's, "reweighted" adds Eq. 451; "+ refinement"
+minimises Eq. 454 from the fitter's result. Vector fitting's numerator has one zero fewer than its poles, so it fits A
+with 3 poles and 2 zeros and C with 8 and 7.*
+
+| Response | Fitter | Poles / zeros | $\chi^2_\nu$ | Frequency error | $Q$ error | Right half-plane, poles / zeros | $\kappa$ | Iterations | Time (ms) |
+|---|---|---|---|---|---|---|---|---|---|
+| A | Powers, single pass | 3 / 1 | 3430 | 65 | 0.21 | 0 / 0 | $4.9 \times 10^{3}$ | 1 | 22 |
+| | Powers, reweighted | 3 / 1 | 0.834 | $4.8 \times 10^{-3}$ | $6.5 \times 10^{-4}$ | 0 / 0 | 110 | 9 | 3 |
+| | Orthonormal, single pass | 3 / 1 | 1800 | 35 | 0.67 | 0 / 0 | 1 | 1 | 12 |
+| | Orthonormal, reweighted | 3 / 1 | 0.829 | $1.0 \times 10^{-3}$ | $3.7 \times 10^{-4}$ | 0 / 0 | 1 | 6 | 3 |
+| | Reweighted + refinement | 3 / 1 | 0.829 | $1.1 \times 10^{-3}$ | $3.5 \times 10^{-4}$ | 0 / 0 | | 3 | 2 |
+| | Vector fitting | 3 / 2 | 0.832 | $9.8 \times 10^{-4}$ | $4.9 \times 10^{-4}$ | 0 / 0 | | 6 | 3 |
+| B | Powers, single pass | 10 / 9 | 22 500 | 7.6 | 0.66 | 2 / 4 | $3.8 \times 10^{10}$ | 1 | 3 |
+| | Powers, reweighted | 10 / 9 | 0.997 | $1.9 \times 10^{-5}$ | $3.0 \times 10^{-3}$ | 0 / 0 | $1.3 \times 10^{3}$ | 13 | 15 |
+| | Orthonormal, single pass | 10 / 9 | 23 500 | 2.0 | 0.67 | 0 / 0 | 1 | 1 | 6 |
+| | Single pass + refinement | 10 / 9 | 0.997 | $1.9 \times 10^{-5}$ | $3.0 \times 10^{-3}$ | 0 / 0 | | 343 | 838 |
+| | Orthonormal, reweighted | 10 / 9 | 0.997 | $1.9 \times 10^{-5}$ | $2.9 \times 10^{-3}$ | 0 / 0 | 1 | 7 | 16 |
+| | Vector fitting | 10 / 9 | 0.997 | $1.9 \times 10^{-5}$ | $3.0 \times 10^{-3}$ | 0 / 0 | | 5 | 13 |
+| C | Powers, single pass | 8 / 0 | $5.0 \times 10^{9}$ | 0.49 | 17 | 2 / 0 | $4.1 \times 10^{6}$ | 1 | 1 |
+| | Powers, reweighted | 8 / 0 | 0.967 | $1.0 \times 10^{-3}$ | $4.7 \times 10^{-4}$ | 0 / 0 | 180 | 6 | 3 |
+| | Orthonormal, single pass | 8 / 0 | $2.7 \times 10^{9}$ | 0.54 | 7.7 | 0 / 0 | 1 | 1 | 1 |
+| | Single pass + refinement | 8 / 0 | 1.05 | $6.3 \times 10^{-3}$ | $3.4 \times 10^{-3}$ | 0 / 0 | | 400 | 323 |
+| | Orthonormal, reweighted | 8 / 0 | 0.967 | $1.0 \times 10^{-3}$ | $4.7 \times 10^{-4}$ | 0 / 0 | 1 | 6 | 5 |
+| | Vector fitting | 8 / 7 | 0.959 | $4.8 \times 10^{-2}$ | $1.4 \times 10^{-2}$ | 0 / 4 | | 12 | 6 |
+| E | Powers, single pass | 20 / 19 | 34 700 | 260 | 1.0 | 9 / 9 | $1.8 \times 10^{29}$ | 1 | 8 |
+| | Powers, reweighted | 20 / 19 | 28 500 | 77 | 1.3 | 6 / 6 | $6.5 \times 10^{20}$ | 30 | 148 |
+| | Orthonormal, single pass | 20 / 19 | 36 300 | 0.97 | 1.9 | 11 / 6 | 1 | 1 | 16 |
+| | Orthonormal, reweighted | 20 / 19 | 0.972 | $2.2 \times 10^{-5}$ | $2.5 \times 10^{-3}$ | 0 / 0 | 1 | 11 | 120 |
+| | Reweighted + refinement | 20 / 19 | 0.972 | $2.2 \times 10^{-5}$ | $2.5 \times 10^{-3}$ | 0 / 0 | | 3 | 75 |
+| | Vector fitting | 20 / 19 | 0.972 | $2.2 \times 10^{-5}$ | $2.5 \times 10^{-3}$ | 0 / 0 | | 5 | 20 |
+
+![Figure 351](figures/framework_pzfit_twenty.png)
+
+*Figure 351. Response E, ten modes, fitted with twenty poles and nineteen zeros by Sanathanan and Koerner's reweighting
+in powers (dashed) and in polynomials orthonormal over the data (solid). The fit in powers, whose design matrix has a
+condition number of $6.5 \times 10^{20}$, loses the modes below 2 kHz; the orthonormal fit follows the points within
+their noise. Drawing: `scripts_archive/pz_fit/fig_pz_fit.py`.*
+
+**A single pass of Levy's problem with plain weights is not a fit of the response.** In either basis its residual is
+1800 to $5 \times 10^{9}$ times the noise, and its poles are off by up to 65 times their frequency (A's pole at 20 Hz):
+the weight $\lvert D \rvert^2$ of Eq. 450 hands the fit to the top of the band, as Levy found. The 3562A's single pass,
+by its designer's account, gives results close to those of the unlinearised fit because its weights, set from an
+estimate of the poles before the fit, undo that weight in advance [H9, p. 35], which a reweighting does after the fact.
+
+**The reweighting reaches the noise in 5 to 13 iterations, in an orthonormal basis at every order.** In powers it works
+up to ten poles, where the reweighted matrix's condition number stays near $10^{3}$, but at twenty poles the condition
+number is $6.5 \times 10^{20}$ and the fit loses the lower modes (Figure 351). In the orthonormal basis the reweighted
+fit reaches the noise at every order up to twenty, with E's ten modes within $2.2 \times 10^{-5}$ in frequency and
+$2.5 \times 10^{-3}$ in $Q$.
+
+**Vector fitting matches it where its numerator has the right degree.** On B and E, with one zero fewer than poles, it
+gives the same residual and the same modes in 5 iterations. Where the device has fewer zeros it must still fit $P - 1$
+of them: on C it puts four of its seven zeros in the right half-plane within the band and misses the poles by 4.8 % in
+frequency.
+
+**At 40 dB and more, the refinement adds nothing to a converged reweighting; at 20 dB it removes a bias of 16 % in
+$Q$.** Started from the reweighted fit, the refinement of Eq. 454 stops after 3 evaluations with the same residual;
+started from a single pass, it needs 343 evaluations on B and stops unconverged after 400 on C. Table 276 repeats two
+fits 50 times with fresh noise at an SNR of 20 dB. With A's relative noise of 10 %, the reweighted fit and its
+refinement agree and neither is biased beyond the scatter. With D's noise the same at every point, 20 dB below the peak,
+so that most points away from the resonance lie below the noise, the reweighted fit's $Q$ is 16.3 % low on average, the
+noise's bias that Section 111.2 expects of the linearised fit, and the refinement's is right within its standard error
+of 0.7 %. In 4 of the 50 draws the reweighting ended with no good fit, in 2 of them with two real poles instead of the
+resonance; a refinement started from the response's largest peak, as the 35670A takes its starting estimates from peaks
+[H15, p. 16-8], found the resonance in all 50.
+
+*Table 276. The mean error of the resonance's natural frequency and $Q$ over 50 noise draws at an SNR of 20 dB, with its
+standard error; responses A (noise 10 % of $\lvert H \rvert$, delay entered) and D (with the refinement's 74 points, the
+noise 20 dB below the peak at every point).*
+
+| Response | Fit | Draws with a resonance | Frequency error | $Q$ error |
+|---|---|---|---|---|
+| A | Reweighted | 50 of 50 | $(-0.2 \pm 4.2) \times 10^{-4}$ | $(+3.5 \pm 4.0) \times 10^{-3}$ |
+| | + refinement | 50 of 50 | $(+0.5 \pm 4.3) \times 10^{-4}$ | $(+4.4 \pm 4.1) \times 10^{-3}$ |
+| D | Reweighted | 48 of 50 | $(-2.3 \pm 4.7) \times 10^{-5}$ | $(-16.3 \pm 0.7) \times 10^{-2}$ |
+| | + refinement | 48 of 50 | $(-0.8 \pm 4.4) \times 10^{-5}$ | $(-0.15 \pm 0.70) \times 10^{-2}$ |
+| | + refinement, from the peak where no good fit | 50 of 50 | $(-1.7 \pm 4.2) \times 10^{-5}$ | $(-0.08 \pm 0.68) \times 10^{-2}$ |
+
+**The time is small.** The reweighted orthonormal fit takes 3 to 120 ms in Python, the largest for twenty poles at 800
+points, and the refinement 2 to 75 ms after it. Compiled code takes less, so even a climb through twenty orders (Section
+111.4) stays within a few seconds. The plan's fitter is therefore Eqs. 450 to 453 with the reweighting of Eq. 451,
+followed by the refinement of Eq. 454, with a second start from the largest peaks when the reweighting ends without a
+good fit (D2, Section 111.10).
+
+### 111.4 The order is found as the 35670A finds it, each fit judged against the noise of the measured points
+
+**The test of a good fit.** The plainest test compares Eq. 455 with its spread: for the right model $\chi^2_\nu$ has the
+mean 1 and the standard deviation $\sqrt{2/\nu}$, so a fit is good when
+
+$$
+\chi^2_\nu \;\le\; 1 + k \sqrt{\frac{2}{\nu}}, \tag{456}
+$$
+
+with $k$ a setting. The $\chi^2$ distribution's tail is heavier than a normal one's, so at $k = 3$ a right model fails
+once in 387 fits at $\nu = 251$ (response A, where the limit is 1.27) and once in 555 at $\nu = 1560$ (response E). The
+patent's test, with its weights $W_m$, is [H18, col. 17, Eqs. 57 and 58]
+
+$$
+V_0 = \sqrt{\frac{\sum_m W_m \lvert \hat{H}(f_m) - H_m \rvert^2}{\sum_m W_m \lvert H_m \rvert^2}}
+\;\le\; S_0\, R, \qquad
+R = \sqrt{\frac{\sum_m W_m\, \sigma_m^2}{\sum_m W_m \lvert H_m \rvert^2}}, \qquad S_0 = 2. \tag{457}
+$$
+
+With the weights $W_m = 1/\sigma_m^2$ of this plan, Eq. 457 reads
+$\sum_m \lvert \hat{H} - H_m \rvert^2/\sigma_m^2 \le S_0^2 M$, that is about $\chi^2_\nu \le S_0^2 = 4$: a residual up
+to twice the noise passes, the margin the patent chose for data whose noise is not all in $\sigma_m$, and raises further
+when the bounds are reached without a good fit.
+
+**The climb and the reduction.** The script climbs as the 35670A does, from one pole and one zero, both bounds at 20.
+The patent's reduction lowers the numerator to a threshold computed from its Chebyshev coefficients [H18, Eqs. 59 to
+62], whose meaning as printed is not certain and which has no counterpart in an orthonormal basis; the script instead
+removes one zero at a time, fitting again at each order, while the fit stays good, and keeps the denominator, as the
+patent does. Table 277 lists the climbs and Figure 352 draws those with the test of Eq. 456.
+
+*Table 277. The 35670A's Max Order on responses A, B, C and E (A with its delay entered), bounds 20 and 20, the fitter
+of Section 111.2 without the refinement, the zeros reduced one at a time: where the climb is first good, where it ends,
+the number of fits, the time in Python, and the end's worst frequency error and $\chi^2_\nu$.*
+
+| Response (its own orders) | Test | Good first at | Ends at | Fits | Time (ms) | Worst frequency error | $\chi^2_\nu$ |
+|---|---|---|---|---|---|---|---|
+| A (3 / 1) | Eq. 456, $k = 3$ | 3 / 3 | 3 / 1 | 6 | 19 | $1.0 \times 10^{-3}$ | 0.829 |
+| | Eq. 457, $S_0 = 2$ | 3 / 3 | 3 / 1 | 6 | 20 | $1.0 \times 10^{-3}$ | 0.829 |
+| B (10 / 9) | Eq. 456 | 10 / 10 | 10 / 9 | 12 | 358 | $1.9 \times 10^{-5}$ | 0.997 |
+| | Eq. 457 | 10 / 10 | 10 / 9 | 12 | 375 | $1.9 \times 10^{-5}$ | 0.997 |
+| C (8 / 0) | Eq. 456 | 8 / 8 | 8 / 0 | 16 | 171 | $1.0 \times 10^{-3}$ | 0.967 |
+| | Eq. 457 | 8 / 8 | 8 / 0 | 16 | 179 | $1.0 \times 10^{-3}$ | 0.967 |
+| E (20 / 19) | Eq. 456 | 20 / 20 | 20 / 19 | 22 | 2710 | $2.2 \times 10^{-5}$ | 0.972 |
+
+![Figure 352](figures/framework_pzfit_climb.png)
+
+*Figure 352. The 35670A's Max Order with the test of Eq. 456 and one zero fewer at a time: each fit's $\chi^2_\nu$ over
+its limit, in decibels, in the order the fits are made. Each climb falls below the line at the device's number of poles,
+and the reduction stops one zero below the device's. Drawing: `scripts_archive/pz_fit/fig_pz_fit.py`.*
+
+Both tests find every response's orders: the climb is good as soon as the number of poles is the device's, with one or
+more zeros too many, and the reduction removes them until one more would spoil the fit. The tests differ in the
+cancellation below.
+
+**The cancellation of pole-zero pairs.** In Fixed Order, or when the bounds stop the climb above the device's order, the
+fit spends its extra roots on the noise, often as a pole and a zero close together. Table 278 fits A with 6 poles and 6
+zeros: besides the device's roots, the fit has a pair of poles at 4920 Hz in the right half-plane next to a pair of
+zeros at 4926 Hz, a real pole at 28.9 kHz next to a real zero at 26.3 kHz, and a pair of zeros at 105 kHz. Three rules
+for the cancellation are compared. The first cancels a pole $p$ with the nearest zero $z$ of its kind when the pair's
+effect on the response stays within $k_c$ times each point's relative noise; removing the pair multiplies the response
+by $(jf - p)/(jf - z)$, which differs from 1 by $(z - p)/(jf - z)$, so the rule is
+
+$$
+\frac{\lvert p - z \rvert}{\lvert j f_m - p \rvert} \;\le\; k_c\, \frac{\sigma_m}{\lvert H_m \rvert}
+\quad \text{at every } f_m. \tag{458}
+$$
+
+The second and third cancel a pair when the fit without it, its gain fitted again, still passes Eq. 457 or Eq. 456, the
+pair doing least harm first, until none can go.
+
+*Table 278. Response A (delay entered) in Fixed Order at 6 poles and 6 zeros, before and after the cancellation by each
+rule; the resonance's pole, 999.90 Hz with $Q = 4.993$, is the same in every row.*
+
+| Cancellation | Pairs cancelled | Ends at | $\chi^2_\nu$ |
+|---|---|---|---|
+| None (the fit) | | 6 / 6 | 1.14 |
+| Eq. 458, $k_c = 1$ | none | 6 / 6 | 1.14 |
+| Eq. 458, $k_c = 3$ | the pairs at 4.9 kHz | 4 / 4 | 0.94 |
+| Kept good by Eq. 457, $S_0 = 2$ | those and the real pair at 26 to 29 kHz | 3 / 3 | 2.97 |
+| Kept good by Eq. 456, $k = 3$ | the pairs at 4.9 kHz | 4 / 4 | 0.94 |
+
+The pair at 4.9 kHz changes the response by up to 2.4 % where the noise is 1 %, so Eq. 458 keeps it at $k_c = 1$ and
+removes it at $k_c = 3$; the test of Eq. 456 removes it as well. The test of Eq. 457 goes further and removes the real
+pair near 27 kHz, whose effect lies at the top of the band: $\chi^2_\nu$ rises to 2.97, three times the noise, which Eq.
+457's margin of $S_0^2 = 4$ lets pass. The pair of zeros at 105 kHz, five times the band's top, has no pole to cancel
+and stays; Section 111.7's editing removes such a root by hand, with the gain corrected (Eq. 464).
+
+**The settings.** The thresholds are the user's, as cases: the margin $k$ of Eq. 456 ($k = 2$, a right model failing
+once in 37 to 41 fits for $\nu$ from 251 to 1560; $k = 3$, once in 387 to 555; $k = 5$, once in $2 \times 10^{5}$ or
+fewer, at the cost of accepting slightly poorer fits), or $S_0$ of Eq. 457 (2 as the patent, or larger); the bounds on
+the orders; and the cancellation's rule.
+
+### 111.5 The weights and the test come from each point's noise, which the FRA already measures, and the points must resolve the resonances
+
+**The noise of each point.** The weights $w_m = 1/\sigma_m^2$ and the tests of Eqs. 455 to 458 need the standard
+deviation of each point's noise. The FRA gives each point an SNR (Section 45): the stepped sine from the scatter of its
+window's segments (Section 45.2, Eq. 157), the sweeps from the noise after the impulse (Sections 45.4 and 45.6). So
+
+$$
+\sigma_m = \lvert H_m \rvert\, \max\!\left(10^{-\mathrm{SNR}_m/20},\ \epsilon\right), \tag{459}
+$$
+
+with $\mathrm{SNR}_m$ in decibels as a power ratio and $\epsilon$ a floor on the relative noise. The floor plays the
+part of the 35670A's pseudo coherence [H15, p. 16-9] and of the patent's margin $S_0$: an SNR counts only the noise,
+while a device's distortion, a drift of the level or a converter's ripple leave errors the SNR does not see, and with
+distortion present the variance that linear theory predicts is too small [MP11, p. 35]. With no floor, a fit right to
+0.01 dB would fail the test of Eq. 456 at an SNR of 80 dB. The floor is a setting, as cases: $\epsilon = 0$ (the noise
+alone), $10^{-3}$ (0.009 dB and $0.06^\circ$), $10^{-2}$ (0.09 dB and $0.6^\circ$). The SR785's coherence and normalised
+variance [H12, p. 2-76] measure the same quantity another way; the FRA's SNR exists for every method, with one input or
+two, so the fit needs no coherence.
+
+**The weights matter.** Table 279 fits A, whose noise is relative (1 % of $\lvert H \rvert$), and C, whose noise is the
+same at every point, with three weightings: from the noise, uniform, and relative ($w_m = 1/\lvert H_m \rvert^2$, every
+point alike in decibels).
+
+*Table 279. Responses A (delay entered) and C at their own orders, the reweighted orthonormal fit, with three
+weightings; the residual is judged with the true noise.*
+
+| Response | Weights | $\chi^2_\nu$ | Worst frequency error | Worst $Q$ error |
+|---|---|---|---|---|
+| A (noise 1 % of $\lvert H \rvert$) | From the noise, $1/\sigma_m^2$ | 0.829 | $1.0 \times 10^{-3}$ | $3.7 \times 10^{-4}$ |
+| | Uniform | 0.846 | $9.4 \times 10^{-3}$ | $1.8 \times 10^{-3}$ |
+| | Relative, $1/\lvert H_m \rvert^2$ | 0.829 | $1.1 \times 10^{-3}$ | $3.1 \times 10^{-4}$ |
+| C (noise the same everywhere) | From the noise | 0.967 | $1.0 \times 10^{-3}$ | $4.7 \times 10^{-4}$ |
+| | Uniform | 0.967 | $1.0 \times 10^{-3}$ | $4.7 \times 10^{-4}$ |
+| | Relative | $1.9 \times 10^{9}$ | 0.92 | 11 |
+
+Each simple weighting is right for one kind of noise and wrong for the other: uniform weights let the peak dominate A
+and miss its high-pass corner ninefold, and relative weights give C's stopband, which is noise alone, the largest
+weights of all and wreck the fit. Weights from each point's noise are right in both.
+
+**The points must resolve what is fitted.** The 35670A asks for at least eight spectral lines across the half-power
+bandwidth of a resonance and no more than 0.2 dB from one line to the next [H15, p. 16-25], and Richardson and Formenti
+list too coarse a resolution among the causes of a poor fit [MP4, p. 12]. The FRA page's default stepped sine, 20 points
+from 100 Hz to 10 kHz, puts its points 26 % apart, so a resonance with $Q = 50$, whose half-power bandwidth is 2 % of
+its frequency, may have none inside it. Table 280 and Figure 353 fit such a resonance (response D) on the default grid
+and with the automatic refinement of Section 108.10 at its defaults (2 dB, finest spacing 1/200 of the grid's, $k = 3$).
+
+*Table 280. Response D, a low-pass resonance with $Q = 50$ at 1 kHz, SNR 60 dB at the peak, fitted with two poles.*
+
+| Points | Inside the half-power band | Natural frequency | $Q$ | Largest error of the fit's magnitude |
+|---|---|---|---|---|
+| The default grid, 20 | 0 | 999.42 Hz | 52.99 | 0.65 dB |
+| With the refinement, 74 | 7 | 999.998 Hz | 49.95 | 0.006 dB |
+
+![Figure 353](figures/framework_pzfit_grid.png)
+
+*Figure 353. Response D on the FRA page's default grid (circles) and with the points the automatic refinement adds
+(squares), each fitted with two poles; below, each fit's magnitude minus the device's. The grid has no point within the
+peak's half-power band, and its fit errs by up to 0.65 dB there; with the refinement the fit is within 0.006 dB.
+Drawing: `scripts_archive/pz_fit/fig_pz_fit.py`.*
+
+The refinement places the points the fit needs: with 7 points inside the half-power band, close to the 35670A's 8, the
+fitted $Q$ is within 0.1 %. A fit of a stepped sine with sharp resonances therefore wants the refinement on; the page
+can say so when a fitted resonance's half-power band holds fewer points than a set number (Section 111.9).
+
+### 111.6 A delay is entered as on the instruments, or fitted from the phase's slope
+
+A pure delay $e^{-j2\pi fT}$ is not a ratio of polynomials. Left in the data, it is fitted as extra poles and zeros with
+the zeros in the right half-plane, and the device's own roots move (Section 34.3, Figure 80). With one input the FRA's
+alignment by its pilot removes the converters' own delay (Sections 24.6 and 89), and with a reference input the delay
+common to both inputs cancels in the ratio, so what remains is the device's: a digital device's latency, an acoustic
+path, a long cable. The instruments leave the delay to the user (Section 111.1). Section 34.3 proposed fitting it by a
+scan over $T$ of about 160 fits; De Tommasi and Gustavsen estimate it as the phase in excess of the minimum phase
+computed from the magnitude, then optimise it by repeated fits [MP13, Eqs. (13) and (14)]. A cheaper start is the
+phase's slope over the top octave of the region, where most devices' own phase changes slowly,
+
+$$
+T_0 = -\frac{1}{2\pi}\, \frac{\mathrm{d}\varphi}{\mathrm{d}f}, \tag{460}
+$$
+
+taken as the slope of a straight line fitted to the unwrapped phase $\varphi(f)$ in radians against $f$ over that
+octave; the fit is made on $H_m e^{j2\pi f_m T_0}$, and the refinement of Eq. 454 then carries $T$ as a further
+parameter, as McKelvey notes a delay is easily included [MP9, Conclusions]. Table 281 compares the cases on response A.
+
+*Table 281. Response A, its delay of 0.25 ms ignored, entered, and fitted from Eq. 460's start.*
+
+| Delay | Poles / zeros | $\chi^2_\nu$ | Zeros in the right half-plane | Resonance | Delay found |
+|---|---|---|---|---|---|
+| Ignored | 3 / 1 | 6360 | 1 | 2080 Hz, $Q = 1.94$ | |
+| Ignored | 3 / 3 | 5030 | 3 | 971 Hz, $Q = 9.80$ | |
+| Entered, 0.25 ms | 3 / 1 | 0.829 | 0 | 999.83 Hz, $Q = 4.998$ | |
+| Entered, 0.25 ms | 3 / 3 | 0.827 | 0 | 999.90 Hz, $Q = 4.995$ | |
+| Fitted | 3 / 1 | 0.832 | 0 | 999.83 Hz, $Q = 4.998$ | 0.2501 ms from Eq. 460, then 0.2500 ms |
+
+The slope alone comes within 0.04 % of the delay, and the refinement finds it to the digits shown. A device whose phase
+still turns over the top octave (a resonance near the band's top, a high-order low-pass) biases Eq. 460's start; the
+refinement then has to move further, and De Tommasi and Gustavsen's minimum-phase estimate or a typed start serves
+instead.
+
+### 111.7 The tables hold poles and zeros in hertz, convert to the two other forms, and synthesize over the span
+
+**The forms.** A table holds the gain $K$, the delay $T$, the frequency scale $f_\mathrm{scale}$ and the roots, in the
+pole-zero form of Eq. 449. The pole-residue form is the partial fractions of the same function [H15, p. 15-6]:
+
+$$
+K\,\frac{\prod_{i=1}^{Z} (s - z_i)}{\prod_{k=1}^{P} (s - p_k)}
+= \sum_{l=0}^{Z-P} c_l\, s^l + \sum_{k=1}^{P} \frac{r_k}{s - p_k}, \qquad
+r_k = K\,\frac{\prod_{i=1}^{Z} (p_k - z_i)}{\prod_{l \ne k} (p_k - p_l)}, \tag{461}
+$$
+
+for distinct poles, the polynomial part $c_l$ present only when $Z \ge P$; repeated poles need the powers
+$1/(s - p_k)^n$, which the 35670A writes as such [H15, p. 15-6]. The 35670A's example checks the residue: for
+$H(s) = 10^{6}(s + 600)/((s + 250)(s + 500 - 2000j)(s + 500 + 2000j))$, Eq. 461 gives at $s = -250$
+$r = 10^{6} \times 350/(250^2 + 2000^2) = 86.154$, as its table does [H15, p. 15-7]. The polynomial form multiplies out
+the products,
+
+$$
+K\,\frac{\prod_{i=1}^{Z} (s - z_i)}{\prod_{k=1}^{P} (s - p_k)} = K\,\frac{a_0 + a_1 s + \dots + a_Z s^Z}{b_0 + b_1 s + \dots + b_P s^P}. \tag{462}
+$$
+
+In hertz the coefficients of a twentieth-order polynomial span a range of about $f^{20}$, which is why the 35670A calls
+the pole-zero form the most accurate and warns that conversions are not exact [H15, pp. 15-4 and 15-13]; the 3562A's
+conversions estimate their own rounding and set terms at that level to zero [H9, p. 27]. The frequency scale divides
+every root by $f_\mathrm{scale}$ and keeps the coefficients near one:
+
+$$
+K\,\frac{\prod (s - z_i)}{\prod (s - p_k)} = K'\,\frac{\prod (s' - z_i/f_\mathrm{scale})}{\prod (s' - p_k/f_\mathrm{scale})},
+\qquad s' = \frac{s}{f_\mathrm{scale}}, \qquad K' = K\, f_\mathrm{scale}^{\,Z - P}. \tag{463}
+$$
+
+**Editing.** A root is added, changed or deleted in a table, a pair entered by its upper half as $a \pm bj$, as the
+SR785 takes "3 j 7" [H12, p. 4-166]. Deleting a root far above the band would change the gain inside it, so the gain is
+corrected as the 35670A advises [H15, p. 16-25]:
+
+$$
+K \to -\frac{K}{p}\ \text{when a pole } p \text{ is deleted}, \qquad K \to -K z\ \text{when a zero } z \text{ is deleted}, \tag{464}
+$$
+
+since $s - z \approx -z$ and $1/(s - p) \approx -1/p$ for $\lvert s \rvert \ll \lvert z \rvert, \lvert p \rvert$.
+
+**The synthesis.** A table's response is computed at the measurement's own frequencies, so that it can be subtracted
+from or divided into the measurement, and on a dense logarithmic grid for a smooth curve. The 35670A synthesizes over
+the whole span after fitting a region [H15, pp. 16-17 to 16-18], which shows where the model stops holding outside the
+region.
+
+### 111.8 The fit belongs in the gateway, beside the filter editor's design
+
+The fit could run in the gateway or in the page's script (Figures 354 and 355). Section 34.5 weighed the same two places
+when the gateway was in Python. Since then the gateway has been written in C++ and holds most of the numerical parts the
+fit needs: the trust-region least squares ported from SciPy (`gateway/src/lsq_trf.h`, `lsq_trf`), a thin singular value
+decomposition (`lsq_svd`), polynomial roots by the Aberth–Ehrlich iteration (`gateway/src/filter_design.h`,
+`poly_roots`) and LAPACK's $2 \times 2$ eigenvalue step (`gateway/src/genfilter_design.cpp`). It lacks the eigenvalues
+of a general real matrix, which Eq. 453 needs; a port of the Hessenberg QR algorithm from EISPACK (`hqr`, in the public
+domain) or from LAPACK (`dhseqr`, under a BSD licence) supplies them in a few hundred lines. The filter editor's design
+already runs this way: the page sends its blocks, a worker thread of the gateway designs them and replies with the
+response and the roots (`genfilter_view`, Section 32.6).
+
+![Figure 354](figures/framework_pzfit_gateway.png)
+
+*Figure 354. Suggested: the page sends a measurement with each point's noise and the fit's settings; a worker thread of
+the gateway fits it and replies with the table, the climb and the synthesized curve; the gateway's checks run the fitter
+in C++. Drawing: `scripts_archive/pz_fit/fig_pz_fit.py`.*
+
+![Figure 355](figures/framework_pzfit_page.png)
+
+*Figure 355. The alternative: the page's script fits the measurement it holds, with no message, but with its own copy of
+the linear algebra and checks in Node apart from the gateway's. Drawing: `scripts_archive/pz_fit/fig_pz_fit.py`.*
+
+In the gateway the page sends the measurement it shows (the frequencies, $H_m$ and each point's SNR; 1000 points make
+about 80 kB of JSON) with the fit's settings, and the gateway replies with the table, the sequence of the climb, the
+residual and the synthesized curve. The fit then serves the FRA page, the Python library and the program interface
+(Section 50) alike, and its checks run in C++ beside the gateway's others. In the page the fit needs no message, but the
+page's script must carry its own linear algebra (the bases of Eq. 452, a singular value decomposition, eigenvalues and
+the refinement's solver), which nothing else in the page needs, and its checks run in Node, apart from any fit a script
+outside the page wants.
+
+### 111.9 The FRA page gains a curve-fit panel, the synthesized curves on its plots, and the map of the roots
+
+The FRA page would gain a panel, "Curve fit", beside "Limits" and "Impulse gate", or a non-modal dialog opened from the
+measurements' list (D11). Its controls, each explained behind an info icon and kept terse:
+
+- the measurement to fit, which is the one picked last in the measurements' list;
+- the region, which is the whole span or from and to, typed or taken from the plot's cursors;
+- the order, which is Max Order with the bounds for poles and zeros, or Fixed Order with the numbers;
+- the weights, from the noise, uniform or relative, and the floor $\epsilon$ of Eq. 459;
+- the delay, which is none, entered or fitted;
+- the fixed poles and zeros, typed as in the table;
+- the buttons Fit, Synthesize and Copy to the other table, and the table's form (pole-zero, pole-residue, polynomial);
+- a status line of fixed size, which gives the orders reached, $\chi^2_\nu$, and why a fit stopped (good, bounds
+  reached, no points in the region).
+
+The table lists each root on one line, a pair as $a \pm bj$ as the instruments do, with its natural frequency and $Q$
+beside it, as the filter editor's list of roots does (`frontend/web/polezero.js`); roots more than a decade outside the
+region are dimmed, since the data hardly determine them (Section 34.4). The synthesized response is drawn over the
+measurement on the magnitude, phase and group-delay plots, and the roots on the map of `polezero.js` in the s-plane with
+a logarithmic radius. When a fitted resonance's half-power band holds fewer than a set number of points, the status line
+says so and suggests the automatic refinement (Section 111.5). The synthesized curve could also become an entry of the
+measurements' list, as the 35670A stores it in a data register [H15, p. 15-29], so that it can be marked as the
+reference, divided into another measurement, exported and kept (D10). The fit's settings are kept with the FRA page's
+other settings in the gateway and in presets (Section 86), as the automatic refinement's are (Section 108.10).
+
+### 111.10 The decisions left to the user
+
+Table 282 lists the decisions, each with its cases, what each does, and a suggestion where the section's numbers support
+one; the thresholds of Eqs. 456 to 459 are stated as cases without a suggestion.
+
+*Table 282. The decisions of the curve fit, their cases and what each does; the suggestion is a suggestion only.*
+
+| Decision | Cases | What each does | Suggestion |
+|---|---|---|---|
+| D1. Where the fit runs | (a) the gateway, in C++ (Figure 354); (b) the page's script (Figure 355) | (a) one fit for the page, the Python library and the program interface, checked in C++, with a message each way and a port of the Hessenberg QR eigenvalues; (b) no message, but the linear algebra written again in the page and checked in Node only | (a) |
+| D2. The fitter | (a) the reweighted orthonormal fit, then the refinement of Eq. 454 every time, with a second start from the largest peaks when the reweighting ends without a good fit; (b) the same with the refinement only when a delay or fixed roots are fitted; (c) vector fitting, then the refinement | (a) unbiased at a low SNR (Table 276) for a few milliseconds more; (b) keeps the 16 % bias of Table 276 at 20 dB; (c) cannot set the zeros apart from the poles (Table 275, C) | (a) |
+| D3. The largest orders | (a) 20 poles and 20 zeros, as the 35670A and the SR785; (b) 40 and 40, as the 3562A | (a) the instruments' size, a climb of at most 20 fits and a reduction of at most 20 more; (b) more modes at once, with more points needed (at least as many as parameters) and a climb twice as long | (a) |
+| D4. The test of a good fit | (a) Eq. 456 with the margin $k$ (cases: 2, 3, 5); (b) Eq. 457 with $S_0$ (cases: 2, as the patent, raised when the bounds are reached without a good fit; or larger) | Both find the orders of Table 277; (b) also cancels the pair that raises $\chi^2_\nu$ to 2.97 in Table 278 | (a) as the test; the margin is the user's |
+| D5. The reduction after a good fit | (a) one zero fewer at a time, each fitted again, while the fit stays good; (b) none, the climb's orders kept | (a) ends at the device's zeros in Table 277 for up to 20 fits more; (b) keeps the extra zeros, which then lie where the data are silent | (a) |
+| D6. The cancellation | (a) a pair whose removal keeps the fit good by the chosen test; (b) Eq. 458 with $k_c$ (cases: 1, 3); (c) none, pairs deleted by hand | (a) and (b) at $k_c = 3$ remove the noise's pair in Table 278; (b) at $k_c = 1$ keeps it; (c) leaves it to the user, as the SR785 does | (a), in Max Order and as a button in Fixed Order |
+| D7. The weights | (a) from each point's SNR (Eq. 459) with the floor $\epsilon$ (cases: 0, $10^{-3}$, $10^{-2}$), uniform and relative selectable; (b) uniform only, as a read-back measurement on the SR785 | (a) right for both kinds of noise in Table 279; (b) misses A's corner ninefold | (a); the floor is the user's |
+| D8. The delay | (a) entered only, as the instruments; (b) entered, or fitted from Eq. 460's start by the refinement | (a) the user must know the delay; (b) finds Table 281's 0.2500 ms, with a typed start where the phase still turns at the top | (b) |
+| D9. The tables | (a) each measurement keeps its own fit, and two free tables as on the SR785 take typed or copied models; (b) the SR785's two tables only, the fit going to the first; (c) the 35670A's curve-fit table and one synthesis table | (a) a fit travels with its measurement and two models can be compared; (b) and (c) keep one fit at a time, as the instruments did | (a) |
+| D10. The synthesized curve | (a) drawn over the measurement only; (b) also an entry of the measurements' list | (b) lets a model be the reference, be divided into a measurement and be exported, as the 35670A's data register did | (b) |
+| D11. Where the controls sit | (a) a "Curve fit" panel on the FRA page beside "Limits"; (b) a non-modal dialog opened from the measurements' list | (a) always in view, a longer page; (b) out of the way, movable, opened when needed | (a) |
+| D12. The forms and the map | (a) the three forms of Eqs. 461 to 463 with the frequency scale, and the roots on the map of `polezero.js`; (b) the pole-zero form only, the others exported | (a) everything the instruments offer; (b) less to build, the conversions only in files | (a) |
+
+### 111.11 The checks when it is built
+
+The fitter in C++ is checked against `pz_fit_candidates.py`, which writes it again in Python: on responses A to E with
+fixed noise, the roots within $10^{-9}$ relative of the script's, the climbs of Table 277 fit for fit, the cancellations
+of Table 278, and the bias of Table 276 within its standard error. The eigenvalue routine is checked on companion
+matrices of polynomials with known roots and against NumPy's on random Hessenberg matrices. The conversions are checked
+on the 35670A's examples: the residue 86.154 of Eq. 461 [H15, p. 15-7] and the pole at $-6.28318$ with a frequency scale
+of 0.159155 equal to a pole at $-1$ Hz [H15, p. 15-21]. The message's refusals are checked: orders beyond the bounds, a
+region with fewer points than parameters, no SNR. The page's panel, table and overlay are checked in Node with the page
+checks' stand-ins. Then a loopback through the generator's filter (Section 31), as Section 34.7 proposed: a peaking
+section at 1 kHz with $Q = 5$ and +12 dB on the FRA's slot, measured through a cable with the refinement on, whose poles
+and zeros are known from the section and should come back within the bilinear transform's warping at 1 kHz. The digital
+section's response at $f$ is an analog one's at $(f_s/\pi)\tan(\pi f/f_s)$, and $\tan x \approx x\,(1 + x^2/3)$, so the
+warping is about $(\pi f_0/f_s)^2/3 = 0.14$ % at 48 kHz (Section 34.7 gave $(\pi f_0/f_s)^2 = 0.4$ %, three times too
+large). Then a real device, a filter or an amplifier, against its own model.
