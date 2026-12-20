@@ -1,0 +1,39 @@
+event_ring_race.exe 10 (Windows, 8 logical processors; built with cl /O2 /EHsc /std:c++17 /I engine\src)
+
+Part 1. The ring as it is (events.h): writer A stopped after its first two fields
+  pass  event j read before A resumes: accepted (1 = yes): value 1, reference 1, error +0, tolerance 0
+  pass    and consistent (1 = yes): value 1, reference 1, error +0, tolerance 0
+  pass  event j read after A's later fields, before A's last store: accepted (1 = yes): value 1, reference 1, error +0, tolerance 0
+      the record accepted as event 8: index 1000000008 (writer 1, event 8), arg0 7, arg1 5 (writer 7, event 5)
+  pass    and consistent (0 = no: its fields come from two writers): value 0, reference 0, error +0, tolerance 0
+  pass  event i after A's last store: accepted (1 = yes): value 1, reference 1, error +0, tolerance 0
+  pass    and consistent (0 = no: A's first two fields were writer 1's): value 0, reference 0, error +0, tolerance 0
+  pass  event j after A's last store: refused (0 = refused): value 0, reference 0, error +0, tolerance 0
+Part 2. The claiming writer: the same steps
+  pass  A claims its slot (1 = yes): value 1, reference 1, error +0, tolerance 0
+  pass  writer 1's eight events: the one on A's busy slot given up (7 written): value 7, reference 7, error +0, tolerance 0
+  pass  event j while A writes: refused (0 = refused): value 0, reference 0, error +0, tolerance 0
+  pass  event i after A's last store: accepted and consistent (1 = yes): value 1, reference 1, error +0, tolerance 0
+  pass  A, overtaken before claiming, finds a newer event complete and gives its own up (1 = yes): value 1, reference 1, error +0, tolerance 0
+  pass  event j stays accepted and consistent (1 = yes): value 1, reference 1, error +0, tolerance 0
+Part 3. Stress, 200 000 events a writer, a ring of 1024, one reader on the newest 512 (8 logical CPUs)
+  as it is (events.h):                     4 writers, 10 runs: 51402179 records read, 0 inconsistent in 0 runs; 0 events given up; 0 of the last 1024 missing over all runs
+  claiming writer:                         4 writers, 10 runs: 61351018 records read, 0 inconsistent in 0 runs; 524 events given up; 0 of the last 1024 missing over all runs
+  pass      claiming writer: inconsistent records accepted: value 0, reference 0, error +0, tolerance 0
+  pass      claiming writer: events missing among the last 1024 equal events given up near the end (<=): value 0, reference 0, error +0, tolerance 0
+  as it is (events.h):                     16 writers, 10 runs: 159045512 records read, 0 inconsistent in 0 runs; 0 events given up; 0 of the last 1024 missing over all runs
+  claiming writer:                         16 writers, 10 runs: 193896065 records read, 0 inconsistent in 0 runs; 10258 events given up; 0 of the last 1024 missing over all runs
+  pass      claiming writer: inconsistent records accepted: value 0, reference 0, error +0, tolerance 0
+  pass      claiming writer: events missing among the last 1024 equal events given up near the end (<=): value 0, reference 0, error +0, tolerance 0
+Part 3 took 1.7 s
+All checks pass.
+
+event_ring_race.exe 300 (same build; Parts 1 and 2 as above, all pass), Part 3:
+  as it is (events.h):                     4 writers, 300 runs: 1762634335 records read, 0 inconsistent in 0 runs; 0 events given up; 0 of the last 1024 missing over all runs
+  claiming writer:                         4 writers, 300 runs: 2165041479 records read, 0 inconsistent in 0 runs; 8464 events given up; 0 of the last 1024 missing over all runs
+  pass      claiming writer: inconsistent records accepted: value 0, reference 0, error +0, tolerance 0
+  as it is (events.h):                     16 writers, 300 runs: 4002523914 records read, 0 inconsistent in 0 runs; 0 events given up; 0 of the last 1024 missing over all runs
+  claiming writer:                         16 writers, 300 runs: 4955412666 records read, 0 inconsistent in 0 runs; 481919 events given up; 0 of the last 1024 missing over all runs
+  pass      claiming writer: inconsistent records accepted: value 0, reference 0, error +0, tolerance 0
+Part 3 took 52.0 s
+All checks pass.
