@@ -6,7 +6,7 @@
 // roots on the map of polezero.js in the s-plane, its response over the measurement on the magnitude, phase and
 // group-delay plots, and, on request, as an entry of the measurements' list. There is no z domain (D13).
 //
-// FraFit.mount({send, measurement, entryOf, changed}) builds the dialog and returns the page's handle:
+// FraFit.mount({send, measurement, entryOf, changed, shareNorm}) builds the dialog and returns the page's handle:
 //   value()            the kept settings {mode, poles, zeros, test, k, s0, weights, floor, delay_mode, delay}
 //   set(s)             the gateway's kept settings into the dialog, a field with the focus left as typed
 //   onChange(fn)       fn() at each change of a kept setting
@@ -17,8 +17,10 @@
 //                      {result: {rows: [f, dB, deg], unwrapped_phase_deg, ...}, label}
 //   synthesizedName(r) the list's words for a synthesized entry's result
 // The page gives: send(message) (false when the gateway is not connected), measurement() (the entry picked last and
-// its response as measured: {entry, f, re, im, snr, label, normalizedOnly}, or null), entryOf(id) and changed() (the
-// overlay or a fit kept changed: the plots and the list follow).
+// its response as measured: {entry, f, re, im, snr, label, normalizedOnly}, or null), entryOf(id), changed() (the
+// overlay or a fit kept changed: the plots and the list follow) and shareNorm(from, to) (the list's new entry `to`
+// takes the 1k Norm switch of `from` as that one is shown, where the normalization applies to it; true when `to` is
+// then shown normalized).
 // The pure parts (FraFit.math) are checked by frontend/checks/fra_fit_check.js.
 "use strict";
 
@@ -146,12 +148,14 @@ const FraFit = (() => {
         const list = (t[side] || []).slice();
         const [re, im] = list[index];
         list.splice(index, 1);
+        const key = side === "poles" ? "pole_fixed" : "zero_fixed";  // the fixed marks, one per root, kept in step
+        const marks = Array.isArray(t[key]) ? t[key].filter((_, i) => i !== index) : undefined;
         let factor = 1;
         if (Number.isFinite(top) && top > 0 && Math.hypot(re, im) > FAR * top) {
             const m2 = re * re + im * im;
             factor = im === 0 ? (side === "poles" ? -1 / re : -re) : (side === "poles" ? 1 / m2 : m2);
         }
-        return {table: {...t, [side]: list, gain: t.gain * factor}, factor};
+        return {table: {...t, [side]: list, ...(marks ? {[key]: marks} : {}), gain: t.gain * factor}, factor};
     }
 
     // Roots typed as a list separated by ";" or ",": "-20" (real), "-500 ± 2000j", "-500+2000j", or "-500 j 2000" as
@@ -244,7 +248,7 @@ const FraFit = (() => {
     }
     const validTable = t => t && Number.isFinite(t.gain) && Array.isArray(t.poles) && Array.isArray(t.zeros);
 
-    function mount({send, measurement, entryOf, changed}) {
+    function mount({send, measurement, entryOf, changed, shareNorm}) {
         if (typeof document === "undefined" || !(document.body && typeof document.body.append === "function")) {
             // a page check's stand-in document: the settings keep their defaults, nothing is drawn
             let last = {...DEFAULTS};
@@ -269,8 +273,11 @@ const FraFit = (() => {
             "the SR785 do: H(f) = K Π(jf − zᵢ) / Π(jf − pₖ) e^(−j2πfT). The gateway makes the fit: the reweighted " +
             "orthonormal fit, then maximum likelihood, the orders found by Max Order's climb or given in Fixed Order, " +
             "each fit judged against the points' noise from their SNR. The fit is kept with the measurement; " +
-            "Copy to table 1 or 2 puts it into a free table to edit. Show on the plots draws the table shown over the " +
-            "measurement, dashed; Add to the list adds its response as a measurement of its own.", head);
+            "Copy to table 1 or 2 puts it into a free table to edit; Refine fits the measurement again from the table " +
+            "shown, its roots refined alone at their numbers and the fixed ones kept, so that a root deleted by hand " +
+            "is fitted around. Show on the plots draws the table shown over the " +
+            "measurement, dashed; Add to the list adds its response as a measurement of its own, at the " +
+            "measurement's frequencies and with the 1k Norm switch as the measurement's is set.", head);
         const ofLine = node("p", {id: "fra-fit-of", className: "small value msg-line"}, dlg);
 
         // the setup
@@ -354,6 +361,9 @@ const FraFit = (() => {
         const actions = node("div", {className: "buttons"}, dlg);
         const fitBtn = node("button", {type: "button", id: "fra-fit-go", className: "button-primary", textContent: "Fit"},
                             actions);
+        const refineBtn = node("button", {type: "button", id: "fra-fit-refine", textContent: "Refine",
+                                          title: "Fits the measurement again from the table shown: its roots refined " +
+                                              "alone, at their numbers, the fixed ones kept"}, actions);
         const stopBtn = node("button", {type: "button", id: "fra-fit-stop", textContent: "Stop", disabled: true},
                              actions);
         const pairsBtn = node("button", {type: "button", id: "fra-fit-pairs", textContent: "Cancel pairs",
@@ -607,7 +617,7 @@ const FraFit = (() => {
                 renderTable();
                 return;
             }
-            tables[view.which] = {...t, pole_fixed: undefined, zero_fixed: undefined};
+            tables[view.which] = {...t};
             saveTables();
             setTable(note);
             renderTable();
@@ -637,6 +647,7 @@ const FraFit = (() => {
             if (ofLine.textContent !== text) { ofLine.textContent = text; ofLine.title = text; }
             whichSel.options[0].textContent = m ? `Fit of #${m.entry.no}` : "Fit";
             fitBtn.disabled = !m || !!pending;
+            refineBtn.disabled = !m || !!pending || !shownTable();
             copy1.disabled = copy2.disabled = !entryFit() && view.which === "fit";
             addPole.disabled = addZero.disabled = !editable();
             addBtn.disabled = !m || !shownTable();
@@ -653,7 +664,8 @@ const FraFit = (() => {
             const chi = Number.isFinite(fit.chi2_nu) ? `, χ²/ν ${+fit.chi2_nu.toPrecision(3)}` : "";
             const fits = `${fit.steps.length} fit${fit.steps.length === 1 ? "" : "s"}`;
             const words = {good: "Good fit", bounds: "No good fit within the bounds: the closest",
-                           points: "No good fit before the points ran out: the closest", fixed: "Fixed Order"}[fit.why] ||
+                           points: "No good fit before the points ran out: the closest", fixed: "Fixed Order",
+                           refined: "Refined"}[fit.why] ||
                 fit.why;
             let text = `${words}: ${orders}${chi} (${fits}` +
                 (fit.cancelled ? `, ${fit.cancelled} pole${fit.cancelled === 1 ? "" : "s"} cancelled` : "") + ")";
@@ -688,16 +700,36 @@ const FraFit = (() => {
             return {...s, f_lo: lo, f_hi: hi, cancel: !!cancel, fixed_poles: fp.roots, fixed_zeros: fz.roots};
         }
 
-        function startFit(cancel) {
+        // Fit (cancel: Fixed Order's Cancel pairs), or with refine the page's Refine (interfaces.md, Section 13.8): the
+        // table shown's roots not marked fixed are the start, its fixed ones stay fixed, and the result replaces it
+        function startFit(cancel, refine = false) {
             const m = measurement();
             if (!m) { setStatus("Pick a measurement in the list first", "warning"); return; }
             const s = fitSettings(cancel);
             if (s.error) { setStatus(s.error, "warning"); return; }
+            const msg = {type: "fra", action: "fit", f: m.f, re: m.re, im: m.im, snr_db: m.snr, settings: s};
+            const t = refine ? shownTable() : null;
+            if (refine) {
+                if (!t) { setStatus("No table to refine", "warning"); return; }
+                const split = side => {
+                    const marks = t[side === "poles" ? "pole_fixed" : "zero_fixed"] || [];
+                    const out = {fixed: [], free: []};
+                    t[side].forEach((r, i) => (marks[i] ? out.fixed : out.free).push(r));
+                    return out;
+                };
+                const ps = split("poles"), zs = split("zeros");
+                s.fixed_poles = ps.fixed;
+                s.fixed_zeros = zs.fixed;
+                s.cancel = false;
+                msg.start = {poles: ps.free, zeros: zs.free, delay: t.delay || 0};
+            }
             const id = ++requestId;
-            const ok = send({type: "fra", action: "fit", id, f: m.f, re: m.re, im: m.im, snr_db: m.snr, settings: s});
-            if (!ok) { setStatus("The gateway is not connected", "error"); return; }
-            pending = {id, entryId: m.entry.id, no: m.entry.no, sig: signature(m), settings: s, steps: 0};
-            setStatus(`Fitting #${m.entry.no}…`);
+            msg.id = id;
+            if (!send(msg)) { setStatus("The gateway is not connected", "error"); return; }
+            pending = {id, entryId: m.entry.id, no: m.entry.no, sig: signature(m), settings: s, steps: 0,
+                       refine, target: view.which};
+            setStatus(refine ? `Refining the ${view.which === "fit" ? `fit of #${m.entry.no}` :
+                `table ${view.which === "t1" ? 1 : 2}`}…` : `Fitting #${m.entry.no}…`);
             stopBtn.disabled = false;
             showSetup();
             refresh();
@@ -730,12 +762,21 @@ const FraFit = (() => {
                          signature: p.sig, made_at: Date.now()};
             const e = entryOf(p.entryId);
             if (!e) { setStatus(`#${p.no} was deleted before its fit came`, "warning"); return; }
-            FraHistory.setFit(p.entryId, fit);
-            view.which = "fit";
-            whichSel.value = "fit";
+            if (p.refine && p.target !== "fit") {
+                tables[p.target] = {gain: fit.gain, delay: fit.delay, poles: fit.poles, zeros: fit.zeros,
+                                    pole_fixed: fit.pole_fixed, zero_fixed: fit.zero_fixed, region: fit.region};
+                saveTables();
+                view.which = p.target;
+                setTable(`Table ${p.target === "t1" ? 1 : 2} refined from its roots`);
+            } else {
+                FraHistory.setFit(p.entryId, fit);
+                view.which = "fit";
+                setTable(p.refine ? "The fit refined from its roots" : "");
+            }
+            whichSel.value = view.which;
             saveView();
-            setTable("");
-            refresh();
+            refresh();  // which shows the measurement's own fit's summary: a refined free table's replaces it
+            if (p.refine && p.target !== "fit") setStatus(summary(fit, measurement()));
             changed();
         }
 
@@ -767,13 +808,17 @@ const FraFit = (() => {
                             synthesized: {name, from: m.entry.no, table: {gain: t.gain, delay: t.delay,
                                                                           poles: t.poles, zeros: t.zeros}},
                             rows: r.rows, unwrapped_phase_deg: r.unwrapped_phase_deg};
-            FraHistory.addOwn(`synth:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`, Date.now(), result,
-                              false, false);
-            setTable(`Added to the list: the response of the ${name} at #${m.entry.no}'s ${m.f.length} frequencies`);
+            const entry = FraHistory.addOwn(`synth:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+                                            Date.now(), result, false, false);
+            // the new entry is shown normalized at 1 kHz when the measurement it comes from is
+            const norm = entry && shareNorm ? shareNorm(m.entry, entry) : false;
+            setTable(`Added to the list: the response of the ${name} at #${m.entry.no}'s ${m.f.length} frequencies` +
+                     (norm ? `, 1k Norm as #${m.entry.no}` : ""));
         }
 
         // ---- events ----
         fitBtn.addEventListener("click", () => startFit(false));
+        refineBtn.addEventListener("click", () => startFit(false, true));
         pairsBtn.addEventListener("click", () => startFit(true));
         stopBtn.addEventListener("click", () => { if (pending) send({type: "fra", action: "fit_cancel"}); });
         whichSel.value = view.which;
@@ -805,6 +850,8 @@ const FraFit = (() => {
             if (!t) return;
             const [lo, hi] = bandOf(t);
             tables[key] = {gain: t.gain, delay: t.delay, poles: t.poles.slice(), zeros: t.zeros.slice(),
+                           pole_fixed: (t.pole_fixed || t.poles.map(() => false)).slice(),
+                           zero_fixed: (t.zero_fixed || t.zeros.map(() => false)).slice(),
                            region: Number.isFinite(lo) ? [lo, hi] : undefined};
             saveTables();
             view.which = key;
@@ -822,7 +869,9 @@ const FraFit = (() => {
                 {gain: 1, delay: 0, poles: [], zeros: []};
             const [lo, hi] = bandOf(t);
             const f = Number.isFinite(lo) ? Math.sqrt(lo * hi) : 1000;  // a real root at the band's middle
-            change({...t, [side]: t[side].concat([[-+f.toPrecision(3), 0]])});
+            const key = side === "poles" ? "pole_fixed" : "zero_fixed";
+            change({...t, [side]: t[side].concat([[-+f.toPrecision(3), 0]]),
+                    [key]: (t[key] || t[side].map(() => false)).concat([false])});
         };
         addPole.addEventListener("click", () => addRoot("poles"));
         addZero.addEventListener("click", () => addRoot("zeros"));

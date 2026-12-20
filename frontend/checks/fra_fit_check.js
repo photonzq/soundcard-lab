@@ -119,6 +119,10 @@ console.log("4. A root deleted far above the band corrects the gain (Eq. 464), s
     }
     const inBand = M.deleteRoot({gain: 5, delay: 0, zeros: [], poles: [[-100, 0], [-500, 0]]}, "poles", 1, band);
     check("a pole inside the band: no correction (factor 1)", inBand.factor, 1, 0);
+    const marked = {gain: 5, delay: 0, zeros: [], poles: [[-100, 0], [-1e6, 0], [-300, 400]],
+                    pole_fixed: [false, true, false]};
+    checkText("a table's fixed marks follow the deletion (the fixed pole deleted)",
+              JSON.stringify(M.deleteRoot(marked, "poles", 1, band).table.pole_fixed), "[false,false]");
 }
 
 console.log("5. Roots typed in: -20, -500 ± 2000j, -500+2000j, -500-2000j, the SR785's 3 j 7, and a refusal");

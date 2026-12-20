@@ -40,6 +40,7 @@ running groups.
 | For | Packages | What uses them |
 |---|---|---|
 | Building (needed) | `build-essential` (gcc 13), `cmake` (3.28; 3.25 or newer is needed), `ninja-build`, `git`, `pkg-config`, `libasound2-dev` | The compilers, CMake presets, Ninja; git for the build's version and `build-info.txt`; the engine's ALSA audio layer, found through pkg-config |
+| Announcing on the network (optional) | `libavahi-client-dev` to build; `avahi-daemon` and `libavahi-client3` to run, which a desktop installation has | The gateway's announcement by mDNS (`gateway/src/announce_linux.cpp`; interfaces.md, Section 8.9), through Avahi, loaded when the gateway starts; without the headers the gateway builds without it and says so when it starts, and without Avahi on the computer it runs unannounced; `-DSCM_MDNS=OFF` builds it without the announcement on any system |
 | HDF5 exports (optional) | `libhdf5-dev` | The gateway's HDF5 snapshots and recording exports; without it the gateway builds without them (raw, WAV, RF64 and CSV remain). `build.sh` links the static HDF5 of `~/soundcard-deps` instead when it is there |
 | Running | `libasound2t64`, and `libhdf5-103-1t64` for a build with the system's HDF5 (both come with the `-dev` packages) | The programs' shared libraries |
 | Running, the engine's PipeWire features | `pipewire-bin`, `wireplumber` | `pw-dump`, `pw-cli` and `wpctl`, which the engine runs to see and set the desktop's sound server; without them it still measures and names the missing tool |
@@ -55,12 +56,14 @@ running groups.
 
 D-Bus is not needed: the engine raises its audio threads to real-time priority itself, within the limit that step 2
 of "A fresh Linux machine" grants, and links no D-Bus library (`ldd` lists only ALSA and the C and C++ libraries).
+The gateway links none either: Avahi's client library, which talks to `avahi-daemon` over D-Bus, is loaded when the
+gateway starts, and only where it is installed.
 
 In one command, everything above for building, running and the checks except Node.js 24 and Chrome:
 
 ```bash
-sudo apt install -y build-essential cmake ninja-build git pkg-config libasound2-dev libhdf5-dev \
-    pipewire-bin wireplumber xdg-utils python3-numpy python3-scipy python3-aiohttp python3-psutil python3-h5py \
+sudo apt install -y build-essential cmake ninja-build git pkg-config libasound2-dev libhdf5-dev libavahi-client-dev \
+    avahi-daemon pipewire-bin wireplumber xdg-utils python3-numpy python3-scipy python3-aiohttp python3-psutil python3-h5py \
     python3-pil
 ```
 
@@ -311,16 +314,24 @@ HDF5, FFTW and zlib-ng statically. FFTW is under the GNU General Public License 
 as a whole is distributed under the GPL (`licenses/README.txt`). The Windows package's engine also offers the ASIO
 drivers ("ASIO" above), from the ASIO SDK under its GPLv3 option, so that package is distributed under the GPL version 3.
 
-**Windows**, in a developer shell: `packaging\build_deps_windows.cmd` once (it builds zlib, HDF5, FFTW and zlib-ng
-statically into `%USERPROFILE%\soundcard-deps` from their source archives, which it expects in that folder's `src`;
-the script lists their addresses and SHA-256), then `packaging\build_package_windows.cmd`,
-which builds with the root preset `package-windows` and writes `soundcardlab-<version>-windows-x64.zip` into
-`%USERPROFILE%\soundcard-package-build\windows`.
+One script on each system builds the package from start to end. When one of the static libraries is missing, it builds
+them first, downloading their source releases and checking their SHA-256 (that first run needs a network connection and
+takes some minutes longer); when its build folder was set up from another copy of the sources, which CMake refuses, it
+configures the folder afresh (`cmake --fresh`).
 
-**Linux**: `packaging/build_deps_linux.sh` once (into `~/soundcard-deps`; it needs wget or curl), then
-`packaging/build_package_linux.sh`, which writes `soundcardlab-<version>-linux-<processor>.tar.gz` into
-`~/soundcard-package-build/linux`. The package runs on distributions whose glibc is at least as new as the build
-computer's, so an older build computer reaches more systems.
+**Windows**: `packaging\build_package_windows.cmd`, from any console (a `.cmd` file, which PowerShell's policy for
+scripts does not stop). It finds Visual Studio's C++ tools itself (vswhere, any edition), builds with the root preset
+`package-windows` and writes `soundcardlab-<version>-windows-x64.zip` into
+`%USERPROFILE%\soundcard-package-build\windows`. The libraries (zlib, HDF5, FFTW and zlib-ng) are built by
+`packaging\build_deps_windows.cmd` into `%USERPROFILE%\soundcard-deps\install`, from the source releases it downloads
+into that folder's `src` with Windows' own `curl` and checks with `certutil`.
+
+**Linux**: `packaging/build_package_linux.sh`, which builds with the root preset `package-linux` and writes
+`soundcardlab-<version>-linux-<processor>.tar.gz` into `~/soundcard-package-build/linux`; its libraries are built by
+`packaging/build_deps_linux.sh` into `~/soundcard-deps/install` (it downloads with wget or curl). The package runs on
+distributions whose glibc is at least as new as the build computer's, so an older build computer reaches more systems.
+
+Unpacked anywhere, the zip runs by double-clicking `soundcardlab.exe`, and the archive for Linux with `./soundcardlab`.
 
 The scripts can be run from any folder. `packaging/package_check_windows.py` and `packaging/package_check_linux.py`
 take an archive, unpack it into a folder whose path holds spaces and letters beyond ASCII, check its layout, licences

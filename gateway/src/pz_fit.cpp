@@ -562,6 +562,10 @@ struct Fit {
     double k = 0.0, t = 0.0;
     double score = kNaN;
     int n_par = 0;
+    // the reweighted fit it started from, for a second start from the largest peak later (second_start)
+    std::vector<cplx> lin_zeros;
+    double lin_score = kNaN;
+    int p = 0;
 };
 
 // The model's shape (gain 1): the fixed roots first, then the free ones.
@@ -801,10 +805,29 @@ bool better(const Data& d, const Fit& b, const Fit& a) {
     return objective(d, b) < objective(d, a);
 }
 
+// The second start (D2): when the reweighted fit a fit started from is not good (or cannot be judged), the refinement
+// again from the response's largest peak, the better of the two kept. Fixed Order takes it for its fit, Max Order only
+// for the fit that ends a climb without a good fit (way (b) of framework_plan.md, Section 111.15, the user's choice: a
+// climb of many poles gains nothing from a start of one pair and real poles, and paid twice for it).
+Fit second_start(const Data& d, const Fit& fit, double t0) {
+    if (!fit.ok || fit.lin_score <= 1.0 || fit.p < 2) return fit;
+    const size_t m = d.f.size();
+    std::vector<cplx> hw(m);
+    for (size_t i = 0; i < m; ++i) {
+        const double ph = 2.0 * kPi * d.f[i] * t0;
+        hw[i] = d.h[i] * cplx(std::cos(ph), std::sin(ph)) / d.big_f[i];
+    }
+    Fit alt = refine(d, fit.lin_zeros, peak_start(d.f, hw, fit.p), t0, fit.n_par);
+    alt.lin_zeros = fit.lin_zeros;
+    alt.lin_score = fit.lin_score;
+    alt.p = fit.p;
+    return better(d, alt, fit) ? alt : fit;
+}
+
 // One fit at the free orders p and z (D2): the reweighted orthonormal fit of the data with the delay t0 and the fixed
-// roots divided out, then the refinement; when the reweighted fit is not good (or cannot be judged), a second
-// refinement from the largest peak, the better kept.
-Fit fit_once(const Data& d, int p, int z, double t0) {
+// roots divided out, then the refinement; with second, the second start too. The fit keeps the reweighted fit's zeros
+// and judgement, so that its second start can come later.
+Fit fit_once(const Data& d, int p, int z, double t0, bool second) {
     const size_t m = d.f.size();
     std::vector<cplx> hw(m);
     std::vector<double> ww(m);
@@ -822,11 +845,10 @@ Fit fit_once(const Data& d, int p, int z, double t0) {
     shape(d, lin.zeros, lin.poles, t0, &q);
     const double lin_score = score_of(d, lin.zeros, lin.poles, gain_of(d.h, q, d.w), t0, n_par);
     Fit best = refine(d, lin.zeros, lin.poles, t0, n_par);
-    if (!(lin_score <= 1.0) && p >= 2) {
-        const Fit alt = refine(d, lin.zeros, peak_start(d.f, hw, p), t0, n_par);
-        if (better(d, alt, best)) best = alt;
-    }
-    return best;
+    best.lin_zeros = lin.zeros;
+    best.lin_score = lin_score;
+    best.p = p;
+    return second ? second_start(d, best, t0) : best;
 }
 
 // The cancellation (D6): each free pole (real, or a pair) with the nearest free zero of its kind; the pair goes
@@ -1188,7 +1210,7 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
         return res;
     }
     const int p_max = std::min(s.poles, kPzMaxOrder - nfp), z_max = std::min(s.zeros, kPzMaxOrder - nfz);
-    if (!s.max_order && (s.poles > p_max || s.zeros > z_max)) {
+    if (!s.refine_only && !s.max_order && (s.poles > p_max || s.zeros > z_max)) {
         res.error = "the fixed and the free poles, or zeros, number more than 20";
         return res;
     }
@@ -1208,7 +1230,7 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
         for (size_t j = 0; j < m; ++j) hr[j] = d.h[j] / d.big_f[j];
         t0 = delay_start(d.f, hr);
     }
-    if ((s.max_order || s.cancel) && !noise) {
+    if (!s.refine_only && (s.max_order || s.cancel) && !noise) {
         res.error = "the points have no noise (no SNR and the floor 0): Max Order and the cancellation need it";
         return res;
     }
@@ -1229,7 +1251,29 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
     auto score_or_inf = [](const Fit& fit) { return fit.ok && !std::isnan(fit.score) ? fit.score : kInf; };
 
     Fit kept;
-    if (s.max_order) {
+    if (s.refine_only) {
+        // the page's Refine (interfaces.md, Section 13.8): the refinement alone, from the roots given
+        const std::vector<cplx> zs = pz_expand(s.start_zeros), ps = pz_expand(s.start_poles);
+        for (const std::vector<cplx>* v : {&zs, &ps})
+            for (const cplx& r : *v)
+                if (!std::isfinite(r.real()) || !std::isfinite(r.imag())) {
+                    res.error = "a root to refine is not finite";
+                    return res;
+                }
+        const int p = static_cast<int>(ps.size()), z = static_cast<int>(zs.size());
+        if (p + nfp > kPzMaxOrder || z + nfz > kPzMaxOrder) {
+            res.error = "the table holds more than 20 poles or zeros";
+            return res;
+        }
+        if (too_many(p, z)) {
+            res.error = "too few points for the table's roots";
+            return res;
+        }
+        const double ts = d.fit_t ? s.start_delay : t0;
+        kept = refine(d, zs, ps, ts, 1 + p + z + (d.fit_t ? 1 : 0));
+        if (!record(p, z, kept)) return res;
+        res.why = "refined";
+    } else if (s.max_order) {
         int p = std::min(1, p_max), z = std::min(1, z_max);
         Fit best;
         int best_p = 0, best_z = 0;
@@ -1240,7 +1284,7 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
                 res.why = "points";
                 break;
             }
-            const Fit cur = fit_once(d, p, z, t0);
+            const Fit cur = fit_once(d, p, z, t0, false);
             if (!record(p, z, cur)) return res;
             if (cur.ok && (!best.ok || score_or_inf(cur) < score_or_inf(best))) {
                 best = cur;
@@ -1260,11 +1304,17 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
                                                                  : "no fit could be made";
             return res;
         }
+        // the fit that ends a climb without a good fit takes the second start (way (b)); one it makes good goes on as
+        // a good fit does
+        if (!good) {
+            best = second_start(d, best, t0);
+            good = best.ok && best.score <= 1.0;
+        }
         kept = best;
         if (good) {
             int zt = best_z - 1;
             while (zt >= 0) {
-                const Fit cand = fit_once(d, best_p, zt, t0);
+                const Fit cand = fit_once(d, best_p, zt, t0, false);
                 if (!record(best_p, zt, cand)) return res;
                 if (!cand.ok || !(cand.score <= 1.0)) break;
                 kept = cand;
@@ -1278,7 +1328,7 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
             res.error = "too few points for the orders given";
             return res;
         }
-        kept = fit_once(d, s.poles, s.zeros, t0);
+        kept = fit_once(d, s.poles, s.zeros, t0, true);
         if (!record(s.poles, s.zeros, kept)) return res;
         if (!kept.ok) {
             res.error = "no fit could be made";

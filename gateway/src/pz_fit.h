@@ -4,13 +4,15 @@
 //   H(f) = K prod(j f - z_i) / prod(j f - p_k) e^{-j 2 pi f T}          (Eq. 449, the roots in hertz)
 //
 // Each fit solves Levy's problem in polynomials orthonormal over the data (Eqs. 450 to 453), reweighted by
-// 1 / |D_prev|^2 until the poles stop moving (Eq. 451), and refines it by maximum likelihood (Eq. 454) with lsq_trf;
-// when the reweighted fit is not good, the refinement starts a second time from the response's largest peak and the
-// better of the two is kept. Max Order climbs the orders until a fit is good by the test chosen (Eq. 456 or Eq. 457),
-// tries one zero fewer at a time while the fit stays good, and cancels the pole-zero pairs whose removal keeps it good;
-// Fixed Order fits the orders given, and cancels pairs on request. Weights come from each point's SNR (Eq. 459), or are
-// uniform or relative; the delay is none, entered, or fitted from the phase's slope over the top octave (Eq. 460);
-// poles and zeros entered as fixed are divided out of the data and kept.
+// 1 / |D_prev|^2 until the poles stop moving (Eq. 451), and refines it by maximum likelihood (Eq. 454) with lsq_trf.
+// Max Order climbs the orders until a fit is good by the test chosen (Eq. 456 or Eq. 457), tries one zero fewer at a
+// time while the fit stays good, and cancels the pole-zero pairs whose removal keeps it good; Fixed Order fits the
+// orders given, and cancels pairs on request. Where the reweighted fit is not good, the refinement starts a second time
+// from the response's largest peak and the better of the two is kept: in Fixed Order, and for the fit that ends a Max
+// Order climb without a good fit (way (b) of Section 111.15, the user's choice). The page's Refine refines the roots
+// it is given, alone. Weights come from each point's SNR (Eq. 459), or are uniform or relative; the delay is none,
+// entered, or fitted from the phase's slope over the top octave (Eq. 460); poles and zeros entered as fixed are divided
+// out of the data and kept.
 //
 // notes/framework/scripts_archive/pz_fit/pzfit_reference.py is the same algorithm in Python, and checks/pzfit_check.cpp
 // compares the two on the plan's responses A to E (gateway/checks/data/pzfit_reference.json).
@@ -44,6 +46,12 @@ struct PzSettings {
     double f_hi = std::numeric_limits<double>::infinity();
     bool cancel = false;          // Fixed Order: cancel the pairs whose removal keeps the fit good
     std::vector<std::complex<double>> fixed_poles, fixed_zeros;  // hertz; a complex root stands for its pair
+    // The page's Refine: the refinement alone, from these free roots (hertz; a complex root stands for its pair), at
+    // their orders, with no reweighted fit, no climb and no second start; a fitted delay starts at start_delay.
+    // max_order, poles, zeros and cancel are not used then, and the points need no noise.
+    bool refine_only = false;
+    std::vector<std::complex<double>> start_poles, start_zeros;
+    double start_delay = 0.0;
 };
 
 struct PzStep {
@@ -56,7 +64,7 @@ struct PzResult {
     std::string error;  // why there is no fit, when !ok
     std::string why;    // "good": a good fit; "bounds": none within the bounds, the closest kept; "points": the climb
                         // stopped where a fit would have as many parameters as the data have values; "fixed": Fixed
-                        // Order
+                        // Order; "refined": the refinement alone from the roots given (refine_only)
     double gain = 0.0;  // K
     double delay = 0.0; // T, seconds
     std::vector<std::complex<double>> poles, zeros;  // all of them, fixed included, each pair as both members

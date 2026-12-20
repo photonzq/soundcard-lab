@@ -23,13 +23,17 @@ The fit, step by step as pz_fit.cpp takes it (each function here has its namesak
      parts from 0), by scipy.optimize.least_squares on the path that the gateway's lsq_trf ports (method trf,
      jac 2-point, x_scale 1, ftol = xtol = gtol = 1e-8, at most 100 evaluations); when the reweighted fit is not good
      (or cannot be judged), a second refinement from the largest peak of H/F (a pair at its frequency, Q from the
-     points within 3 dB around it, at least 0.6, the other poles real and spread over the region), the better kept;
+     points within 3 dB around it, at least 0.6, the other poles real and spread over the region), the better kept:
+     in Fixed Order, and for the fit that ends a Max Order climb without a good fit (way (b) of the plan's Section
+     111.15, the user's choice; SECOND_START = "every" gives way (a), every fit of the climb, for Figure 356);
   7. the test: chi2/nu over 1 + k sqrt(2/nu) (Eq. 456) or (V0 / (S0 R))^2 with the fit's weights (Eq. 457);
   8. Max Order: orders (1, 1), then one more of each until a fit is good, each bound held once reached, the climb
      stopped where a fit would have as many parameters as the data have real values; no good fit: the closest kept; a
      good fit: one zero fewer at a time, each fitted again, while it stays good; then the pole-zero pairs whose removal
      keeps the fit good cancelled (the pair of least harm first, the gain fitted again) and the fit refined again;
-  9. Fixed Order: the fit at the orders given, the pairs cancelled on request.
+  9. Fixed Order: the fit at the orders given, the pairs cancelled on request;
+ 10. Refine (settings "start": the free roots to start from and a fitted delay's start): the refinement alone at the
+     start's orders, with no reweighted fit, no climb and no second start.
 
 Run:  python pzfit_reference.py      (writes the JSON)
 """
@@ -57,6 +61,7 @@ MAX_NFEV = 100      # the refinement's evaluations at most
 REL_MIN = 1e-15     # a point's relative noise at least this
 PEAK_Q_MIN = 0.6    # the peak start's Q at least this (pz_fit_candidates.peak_start)
 MAX_ORDER = 20      # poles and zeros at most in a table (D3)
+SECOND_START = "end"  # "end": way (b), the gateway's; "every": way (a), the second start at every fit of the climb
 
 
 # ---- roots -----------------------------------------------------------------------------------------------------------
@@ -95,6 +100,17 @@ def unpack(vals, kinds, scale):
             out += [complex(re, im), complex(re, -im)]
             i += 2
     return out, i
+
+
+def expand_compact(lst):
+    """[real, imaginary] pairs, a complex one standing for its pair, as the full list (the gateway's pz_expand)."""
+    out = []
+    for re, im in lst:
+        if im == 0.0:
+            out.append(complex(re, 0.0))
+        else:
+            out += [complex(re, abs(im)), complex(re, -abs(im))]
+    return out
 
 
 def gain_of(h, q, w):
@@ -168,6 +184,7 @@ class Data:
 class Fit:
     def __init__(self, zeros, poles, k, t, score, n_par):
         self.zeros, self.poles, self.k, self.t, self.score, self.n_par = zeros, poles, k, t, score, n_par
+        self.lin_zeros, self.lin_score, self.p = [], math.nan, 0  # the reweighted fit it started from
 
 
 def shape(D, zeros, poles, t):
@@ -301,7 +318,18 @@ def better(D, b, a):
     return objective(D, b) < objective(D, a)
 
 
-def fit_once(D, p, z, t0):
+def second_start(D, ft, t0):
+    """The refinement again from the largest peak when the reweighted fit ft started from is not good (or cannot be
+    judged), the better of the two kept."""
+    if ft is None or ft.lin_score <= 1.0 or ft.p < 2:
+        return ft
+    hw = D.h * np.exp(2j * math.pi * D.f * t0) / D.big_f
+    alt = refine(D, ft.lin_zeros, peak_start(D.f, hw, ft.p), t0, ft.n_par)
+    alt.lin_zeros, alt.lin_score, alt.p = ft.lin_zeros, ft.lin_score, ft.p
+    return alt if better(D, alt, ft) else ft
+
+
+def fit_once(D, p, z, t0, second):
     hw = D.h * np.exp(2j * math.pi * D.f * t0) / D.big_f
     ww = D.w * np.abs(D.big_f) ** 2
     n_par = 1 + p + z + (1 if D.fit_t else 0)
@@ -312,11 +340,8 @@ def fit_once(D, p, z, t0):
     q = shape(D, lin["zeros"], lin["poles"], t0)
     lin_score = score_of(D, lin["zeros"], lin["poles"], gain_of(D.h, q, D.w), t0, n_par)
     best = refine(D, lin["zeros"], lin["poles"], t0, n_par)
-    if not (lin_score <= 1.0) and p >= 2:
-        alt = refine(D, lin["zeros"], peak_start(D.f, hw, p), t0, n_par)
-        if better(D, alt, best):
-            best = alt
-    return best
+    best.lin_zeros, best.lin_score, best.p = lin["zeros"], lin_score, p
+    return second_start(D, best, t0) if second else best
 
 
 def cancel_pairs(D, fit):
@@ -416,7 +441,8 @@ def fit(f_in, h_in, snr_in, s):
     elif D.fit_t:
         t0 = delay_start(D.f, D.h / D.big_f)
     max_order = s.get("mode", "max") == "max"
-    if (max_order or s.get("cancel")) and D.sigma is None:
+    start = s.get("start")
+    if start is None and (max_order or s.get("cancel")) and D.sigma is None:
         return {"ok": False, "error": "no noise"}
     m = D.f.size
     steps = []
@@ -431,14 +457,24 @@ def fit(f_in, h_in, snr_in, s):
         return ft.score if ft is not None and not math.isnan(ft.score) else math.inf
 
     n_cancel = 0
-    if max_order:
+    every = SECOND_START == "every"
+    if start is not None:
+        zs, ps = expand_compact(start.get("zeros", [])), expand_compact(start.get("poles", []))
+        p, z = len(ps), len(zs)
+        if p + len(D.fp) > MAX_ORDER or z + len(D.fz) > MAX_ORDER or too_many(p, z):
+            return {"ok": False, "error": "the table's roots"}
+        ts = float(start.get("delay", 0.0)) if D.fit_t else t0
+        kept = refine(D, zs, ps, ts, 1 + p + z + (1 if D.fit_t else 0))
+        record(p, z, kept)
+        why = "refined"
+    elif max_order:
         p, z = min(1, p_max), min(1, z_max)
         best, best_p, best_z, good, why = None, 0, 0, False, "bounds"
         while True:
             if too_many(p, z):
                 why = "points"
                 break
-            cur = fit_once(D, p, z, t0)
+            cur = fit_once(D, p, z, t0, every)
             record(p, z, cur)
             if cur is not None and (best is None or score_or_inf(cur) < score_or_inf(best)):
                 best, best_p, best_z = cur, p, z
@@ -450,11 +486,14 @@ def fit(f_in, h_in, snr_in, s):
             p, z = min(p + 1, p_max), min(z + 1, z_max)
         if best is None:
             return {"ok": False, "error": "no fit could be made"}
+        if not good and not every:  # the fit that ends a climb without a good fit takes the second start (way (b))
+            best = second_start(D, best, t0)
+            good = best.score <= 1.0
         kept = best
         if good:
             zt = best_z - 1
             while zt >= 0:
-                cand = fit_once(D, best_p, zt, t0)
+                cand = fit_once(D, best_p, zt, t0, every)
                 record(best_p, zt, cand)
                 if cand is None or not (cand.score <= 1.0):
                     break
@@ -466,7 +505,7 @@ def fit(f_in, h_in, snr_in, s):
         p, z = int(s.get("poles", 20)), int(s.get("zeros", 20))
         if p > p_max or z > z_max or too_many(p, z):
             return {"ok": False, "error": "the orders given"}
-        kept = fit_once(D, p, z, t0)
+        kept = fit_once(D, p, z, t0, True)
         record(p, z, kept)
         if kept is None:
             return {"ok": False, "error": "no fit could be made"}
@@ -592,7 +631,8 @@ def main():
         ("E", "E", base),
     ]
     fits = []
-    for name, case, settings in runs:
+
+    def run(name, case, settings):
         cdat = cases["A"] if case == "A-nosnr" else cases[case]
         snr = None if case == "A-nosnr" else cdat["snr_db"]
         h = np.array(cdat["re"]) + 1j * np.array(cdat["im"])
@@ -605,6 +645,21 @@ def main():
               f"{len(out.get('steps', []))} fits, {dt:.1f} s")
         fits.append({"name": name, "case": "A" if case == "A-nosnr" else case, "snr": snr is not None,
                      "settings": settings, "expect": out, "seconds": dt})
+
+    for name, case, settings in runs:
+        run(name, case, settings)
+    # Refine (the page's, interfaces.md Section 13.8) from tables made of the fits above: a root knocked off, or the
+    # delay started elsewhere
+    by_name = {f["name"]: f["expect"] for f in fits}
+    a_fit, a66, e_fit = by_name["A, delay entered"], by_name["A, Fixed Order 6/6 with the cancellation"], by_name["E"]
+    a66_zero = min(a66["zeros"], key=lambda r: math.hypot(*r))  # the zero near 0 Hz: the two others are extra
+    e_poles = sorted(e_fit["poles"], key=lambda r: math.hypot(*r))
+    run("A, Refine from the 6/6 fit with its two extra zeros removed", "A",
+        dict(ent, mode="fixed", start={"poles": a66["poles"], "zeros": [a66_zero], "delay": t_a}))
+    run("A, Refine with the delay fitted from 0.245 ms", "A",
+        dict(base, delay_mode="fitted", start={"poles": a_fit["poles"], "zeros": a_fit["zeros"], "delay": 0.245e-3}))
+    run("E, Refine from its fit with its highest pair removed", "E",
+        dict(base, mode="fixed", start={"poles": e_poles[:-1], "zeros": e_fit["zeros"], "delay": 0.0}))
     data = {"source": "notes/framework/scripts_archive/pz_fit/pzfit_reference.py", "seed": pc.RNG_SEED,
             "numpy": np.__version__, "constants": {"sk_passes": SK_PASSES, "sk_moved": SK_MOVED, "bound": BOUND,
                                                    "max_nfev": MAX_NFEV, "rel_min": REL_MIN},

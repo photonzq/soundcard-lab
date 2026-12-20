@@ -1,0 +1,213 @@
+engine: --capture-device "Analog 1/2" --render-device "Playback 1/2" --rate 192000
+input Analog 1/2 (3- E2x2), 192000 Hz, 2 channels, exclusive; output Playback 1/2 (3- E2x2), 192000 Hz, 2 channels, exclusive
+pilot: output 1 to input 1, 5 points from 200 Hz to 20 kHz at -30 dBFS
+  pilot: reply ok True, run 1, total 5, message 'Aligning output and input.', warning ''
+  pilot: status complete, 5 of 5, 'Measurement complete.'
+         200.0 Hz  gain   -33.66 dB  phase     2.00 deg  SNR   76.6 dB
+         632.5 Hz  gain   -33.66 dB  phase     0.99 deg  SNR   79.8 dB
+        2000.0 Hz  gain   -33.66 dB  phase     1.44 deg  SNR   79.5 dB
+        6324.6 Hz  gain   -33.67 dB  phase     4.00 deg  SNR   83.2 dB
+       20000.0 Hz  gain   -33.75 dB  phase    11.83 deg  SNR   78.7 dB
+main run: 81 points from 2 Hz to 95000 Hz at -10.00 dBFS (largest pilot gain -33.66 dB), about 80 s
+  main: reply ok True, run 2, total 81, message 'Aligning output and input.', warning ''
+  main: status complete, 81 of 81, 'Measurement complete.'
+  result fields: run 2, level_dbfs -10.0, settle_ms 70.0, dwell_ms 240.0, dwell_max_ms 8000.0, offset_frames 9907.362532472529, sample_rate 192000.0, output 0, response 0, reference -1, normalized False, filtered False
+      f (Hz)   gain (dB)  phase (deg)  SNR (dB)
+         2.000   -43.132     129.581      63.3
+         2.288   -41.668     119.175      63.4
+         2.618   -40.370     109.074      63.5
+         2.995   -39.231      99.343      63.6
+         3.427   -38.243      90.045      64.1
+         3.920   -37.396      81.234      64.7
+         4.485   -36.680      72.958      65.4
+         5.131   -36.083      65.251      66.0
+         5.871   -35.591      58.138      66.9
+         6.717   -35.189      51.629      68.1
+         7.685   -34.866      45.716      70.2
+         8.792   -34.607      40.382      72.9
+        10.059   -34.402      35.598      76.2
+        11.508   -34.240      31.330      81.9
+        13.166   -34.113      27.537      88.0
+        15.063   -34.014      24.177      87.4
+        17.233   -33.937      21.211      86.5
+        19.716   -33.877      18.597      84.3
+        22.557   -33.831      16.297      83.6
+        25.807   -33.795      14.278      86.1
+        29.526   -33.767      12.506      91.5
+        33.780   -33.745      10.950      95.1
+        38.647   -33.728       9.589      86.9
+        44.216   -33.715       8.399      95.3
+        50.587   -33.705       7.356      95.0
+        57.876   -33.697       6.444      96.2
+        66.215   -33.691       5.648      95.1
+        75.755   -33.686       4.953      96.4
+        86.671   -33.683       4.346     100.0
+        99.159   -33.680       3.817      96.2
+       113.446   -33.677       3.357      98.8
+       129.792   -33.675       2.957     101.2
+       148.493   -33.674       2.609     101.2
+       169.889   -33.673       2.308      99.2
+       194.368   -33.672       2.049     100.5
+       222.374   -33.671       1.827     102.9
+       254.415   -33.670       1.637     102.4
+       291.072   -33.670       1.477     102.9
+       333.012   -33.669       1.343     104.3
+       380.994   -33.669       1.232     101.3
+       435.890   -33.668       1.145     103.4
+       498.696   -33.668       1.076     104.2
+       570.551   -33.667       1.027     103.1
+       652.759   -33.667       0.997     104.8
+       746.812   -33.667       0.985     105.1
+       854.418   -33.667       0.990     105.3
+       977.527   -33.667       1.013     101.8
+      1118.375   -33.666       1.054     105.0
+      1279.517   -33.666       1.114     105.4
+      1463.878   -33.666       1.195     103.9
+      1674.802   -33.666       1.296     104.0
+      1916.118   -33.666       1.420     104.2
+      2192.203   -33.666       1.569     103.6
+      2508.069   -33.666       1.747     102.8
+      2869.447   -33.665       1.954     102.0
+      3282.894   -33.665       2.194     106.5
+      3755.913   -33.666       2.474     105.2
+      4297.087   -33.666       2.794     106.0
+      4916.238   -33.668       3.162     107.0
+      5624.599   -33.670       3.586     105.4
+      6435.024   -33.674       4.075     104.4
+      7362.221   -33.678       4.641     105.0
+      8423.015   -33.683       5.293     104.6
+      9636.652   -33.688       6.038     107.8
+     11025.159   -33.693       6.872     107.6
+     12613.730   -33.698       7.792     104.9
+     14431.192   -33.710       8.811     104.0
+     16510.525   -33.728       9.973     102.9
+     18889.461   -33.745      11.263     102.9
+     21611.168   -33.767      12.622     104.6
+     24725.035   -33.803      14.037     104.9
+     28287.566   -33.847      15.508     105.1
+     32363.408   -33.907      16.818     103.5
+     37026.523   -33.992      17.885     103.1
+     42361.523   -34.102      18.248     102.1
+     48465.227   -34.243      17.380      98.5
+     55448.387   -34.437      14.113      97.2
+     63437.723   -34.694       6.156      91.3
+     72578.211   -35.022     -11.585      84.9
+     83035.719   -35.649     -53.737      74.5
+     95000.000   -46.391     127.824      68.0
+fit 1, Max Order 20/20, delay fitted, SNR weights: 1.11 s, 20 progress messages
+  outcome bounds; 20 poles and 20 zeros free; chi2/nu 67.89768852574281; score 48.9423845119115; 20 fits; cancelled 0; points 81; region 2.0 to 95000.0 Hz; noise known True
+  gain K 0.002062924975403545; delay 1.3079123135581509e-05 s; Es -64.87668213417321 dB; Ns -77.23310030802729 dB
+  pole 1: real -1.91891 Hz (left half-plane)
+  pole 2: real -3.68629 Hz (left half-plane)
+  pole 3: real -25.9905 Hz (left half-plane)
+  pole 4: real -289.055 Hz (left half-plane)
+  pole 5: pair -4134.9 +/- j5755.56 Hz (|r| 7086.88 Hz, Q 0.857)
+  pole 6: pair -3335.82 +/- j14698 Hz (|r| 15071.8 Hz, Q 2.259)
+  pole 7: pair -2790.36 +/- j26303 Hz (|r| 26450.6 Hz, Q 4.74)
+  pole 8: pair -2175.72 +/- j37310.3 Hz (|r| 37373.7 Hz, Q 8.589)
+  pole 9: pair 18275.9 +/- j58769.1 Hz (|r| 61545.3 Hz, Q 1.684)
+  pole 10: pair 63055.7 +/- j9734.16 Hz (|r| 63802.6 Hz, Q 0.5059)
+  pole 11: pair 47465.5 +/- j46546.7 Hz (|r| 66479.8 Hz, Q 0.7003)
+  pole 12: pair -7127.61 +/- j91448.8 Hz (|r| 91726.1 Hz, Q 6.435)
+  zero 1: pair 0.404779 +/- j0.488671 Hz (|r| 0.634543 Hz, Q 0.7838)
+  zero 2: real -25.9197 Hz (left half-plane)
+  zero 3: real -288.907 Hz (left half-plane)
+  zero 4: pair -4140.99 +/- j5761.65 Hz (|r| 7095.38 Hz, Q 0.8567)
+  zero 5: pair -3337.02 +/- j14703.4 Hz (|r| 15077.3 Hz, Q 2.259)
+  zero 6: pair -2787.23 +/- j26303.3 Hz (|r| 26450.5 Hz, Q 4.745)
+  zero 7: pair -2175.23 +/- j37308.5 Hz (|r| 37371.9 Hz, Q 8.59)
+  zero 8: real -47371.8 Hz (left half-plane)
+  zero 9: pair 18667.6 +/- j58801.5 Hz (|r| 61693.6 Hz, Q 1.652)
+  zero 10: pair -46694.7 +/- j47275.8 Hz (|r| 66448.4 Hz, Q 0.7115)
+  zero 11: pair 2781.4 +/- j95033.1 Hz (|r| 95073.8 Hz, Q 17.09)
+  zero 12: real -798410 Hz (left half-plane)
+    step: [1, 1, 14693918.74905911]
+    step: [2, 2, 13853305.092906136]
+    step: [3, 3, 13573334.147782942]
+    step: [4, 4, 12697792.567144733]
+    step: [5, 5, 12823227.945225505]
+    step: [6, 6, 24005.714548440497]
+    step: [7, 7, 23220.22913516527]
+    step: [8, 8, 2094.9856828968664]
+    step: [9, 9, 2057.8268145438547]
+    step: [10, 10, 991.6085812426564]
+    step: [11, 11, 763.5052945246085]
+    step: [12, 12, 768.7164807783277]
+    step: [13, 13, 529.560911357259]
+    step: [14, 14, 544.922359434736]
+    step: [15, 15, 232.97097504360005]
+    step: [16, 16, 479.07236373380164]
+    step: [17, 17, 142.57739651048595]
+    step: [18, 18, 59.28113079774616]
+    step: [19, 19, 63.73155567036207]
+    step: [20, 20, 48.9423845119115]
+fit 2, Max Order 20/20, no delay: 1.08 s, 20 progress messages
+  outcome bounds; 20 poles and 20 zeros free; chi2/nu 21.6944292225623; score 15.655995988270307; 20 fits; cancelled 0; points 81; region 2.0 to 95000.0 Hz; noise known True
+  gain K 0.022004822277305817; delay 0.0 s; Es -65.68903405515523 dB; Ns -77.23310030802729 dB
+  pole 1: real -1.93623 Hz (left half-plane)
+  pole 2: real -3.66956 Hz (left half-plane)
+  pole 3: real -23.0609 Hz (left half-plane)
+  pole 4: real -245.534 Hz (left half-plane)
+  pole 5: pair -4566.23 +/- j4705.89 Hz (|r| 6557.12 Hz, Q 0.718)
+  pole 6: pair -3801.62 +/- j12478 Hz (|r| 13044.2 Hz, Q 1.716)
+  pole 7: pair -4154.52 +/- j20443.3 Hz (|r| 20861.2 Hz, Q 2.511)
+  pole 8: pair -1276.05 +/- j29196.2 Hz (|r| 29224.1 Hz, Q 11.45)
+  pole 9: pair 4884.54 +/- j37830.1 Hz (|r| 38144.1 Hz, Q 3.905)
+  pole 10: pair -7733.64 +/- j93319.2 Hz (|r| 93639.1 Hz, Q 6.054)
+  pole 11: real 105247 Hz (right half-plane)
+  pole 12: pair -30118.2 +/- j102967 Hz (|r| 107282 Hz, Q 1.781)
+  pole 13: real 354413 Hz (right half-plane)
+  zero 1: pair 0.402514 +/- j0.482237 Hz (|r| 0.628148 Hz, Q 0.7803)
+  zero 2: real -22.9904 Hz (left half-plane)
+  zero 3: real -245.402 Hz (left half-plane)
+  zero 4: pair -4575.52 +/- j4706.2 Hz (|r| 6563.82 Hz, Q 0.7173)
+  zero 5: pair -3807.9 +/- j12475.2 Hz (|r| 13043.4 Hz, Q 1.713)
+  zero 6: pair -4158.46 +/- j20438.8 Hz (|r| 20857.5 Hz, Q 2.508)
+  zero 7: pair -1276.89 +/- j29195.5 Hz (|r| 29223.4 Hz, Q 11.44)
+  zero 8: pair 4882.43 +/- j37834.5 Hz (|r| 38148.2 Hz, Q 3.907)
+  zero 9: pair 24789.9 +/- j91036.4 Hz (|r| 94351.3 Hz, Q 1.903)
+  zero 10: pair 1952.27 +/- j95122.8 Hz (|r| 95142.8 Hz, Q 24.37)
+  zero 11: real -107723 Hz (left half-plane)
+  zero 12: real -407878 Hz (left half-plane)
+    step: [1, 1, 22425238.88017065]
+    step: [2, 2, 15512888.959092319]
+    step: [3, 3, 12740364.154259287]
+    step: [4, 4, 261102.1093784586]
+    step: [5, 5, 117902.2106041652]
+    step: [6, 6, 23003.338721315187]
+    step: [7, 7, 2265.549830590522]
+    step: [8, 8, 1881.7548188648145]
+    step: [9, 9, 859.9686366190233]
+    step: [10, 10, 797.8010924267022]
+    step: [11, 11, 871.2143857493844]
+    step: [12, 12, 754.5702657347482]
+    step: [13, 13, 451.81420583430304]
+    step: [14, 14, 510.3406824221547]
+    step: [15, 15, 250.5329517589928]
+    step: [16, 16, 180.9508494758548]
+    step: [17, 17, 145.52895639080572]
+    step: [18, 18, 49.87915919138554]
+    step: [19, 19, 23.85938344981979]
+    step: [20, 20, 15.655995988270307]
+fit 3, Fixed Order 2/1, delay fitted: 0.06 s, 1 progress messages
+  outcome fixed; 2 poles and 1 zeros free; chi2/nu 18624261.69300495; score 13913243.249866765; 1 fits; cancelled 0; points 81; region 2.0 to 95000.0 Hz; noise known True
+  gain K 1515.7142088093779; delay 5.641681320203018e-06 s; Es -6.531792085897637 dB; Ns -77.23310030802729 dB
+  pole 1: pair 57413.3 +/- j26508.5 Hz (|r| 63237.5 Hz, Q 0.5507)
+  zero 1: real -54580.7 Hz (left half-plane)
+    step: [2, 1, 13913243.249866765]
+engine: shutting down
+engine log, last lines:
+[16:58:46] [engine] client 0 (gateway, pid 41120) connected
+[16:58:46] [engine] cmd SPECTRUM_SET (target 0): ok - spectrum set
+[16:58:46] [engine] cmd FRA_START (target 0): ok - Aligning output and input.
+[16:58:46] [engine] FRA state -> aligning
+[16:58:48] [engine] FRA state -> measuring
+[16:58:48] [engine] FRA state -> complete: Measurement complete.
+[16:58:48] [engine] cmd FRA_START (target 0): ok - Aligning output and input.
+[16:58:48] [engine] FRA state -> aligning: Measurement complete.
+[16:58:48] [engine] FRA state -> measuring: Measurement complete.
+[17:00:11] [engine] FRA state -> complete: Measurement complete.
+[17:00:13] [engine] cmd SHUTDOWN (target 0): ok - shutting down
+stopped
+
+exit code 0

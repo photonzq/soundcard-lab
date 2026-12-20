@@ -1,0 +1,73 @@
+Checks of the one-script package builds (plan Section 38.11), 2026-12-20
+
+== Linux test computer: packaging/build_package_linux.sh run with sh (dash) from an export of the sources, HOME an empty folder
+== test 1: no libraries 18:08:21
+test 1 exit 0
+== test 2: build folder from another copy 18:13:03
+test 2 exit 0
+== test 3: normal 18:15:02
+test 3 exit 0
+-rw-rw-r-- 1 a a 12284462 Dec 20 18:15 <test folder>/home/soundcard-package-build/linux/soundcardlab-0.1.0-linux-x86_64.tar.gz
+== done 18:15:04
+--- test 1
+<test folder>/home/soundcard-deps/install/zlib: libz.a is missing: building the static libraries first
+zlib-1.3.1.tar.gz: OK
+hdf5-1.14.6.tar.gz: OK
+fftw-3.3.10.tar.gz: OK
+zlib-ng-2.2.4.tar.gz: OK
+static zlib, HDF5, FFTW and zlib-ng installed in <test folder>/home/soundcard-deps/install
+CPack: - package: <test folder>/home/soundcard-package-build/linux/soundcardlab-0.1.0-linux-x86_64.tar.gz generated.
+--- test 2
+the build folder was set up from <test folder>/srcA: configuring it afresh from <test folder>/srcB
+CPack: - package: <test folder>/home/soundcard-package-build/linux/soundcardlab-0.1.0-linux-x86_64.tar.gz generated.
+122
+--- test 3
+ninja: no work to do.
+CPack: - package: <test folder>/home/soundcard-package-build/linux/soundcardlab-0.1.0-linux-x86_64.tar.gz generated.
+0
+--- warnings
+0
+
+(the counts after test 2 and test 3 are the C and C++ files compiled; the last line is the compiler warnings in the three logs)
+
+== Windows: the light checks (check_package_scripts_windows.py)
+== the download step of build_deps_windows.cmd
+downloading https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+zlib-1.3.1.tar.gz: SHA-256 checked
+downloading https://github.com/HDFGroup/hdf5/releases/download/hdf5_1.14.6/hdf5-1.14.6.tar.gz
+hdf5-1.14.6.tar.gz: SHA-256 checked
+downloading https://www.fftw.org/fftw-3.3.10.tar.gz
+fftw-3.3.10.tar.gz: SHA-256 checked
+downloading https://github.com/zlib-ng/zlib-ng/archive/refs/tags/2.2.4.tar.gz
+zlib-ng-2.2.4.tar.gz: SHA-256 checked
+downloads checked
+ok   first run: exit code: value 0, reference 0
+ok   first run: archives downloaded: value 4, reference 4
+ok   first run: sums checked: value 4, reference 4
+ok   first run: archives in soundcard-deps\src: value ['fftw-3.3.10.tar.gz', 'hdf5-1.14.6.tar.gz', 'zlib-1.3.1.tar.gz', 'zlib-ng-2.2.4.tar.gz'], reference ['fftw-3.3.10.tar.gz', 'hdf5-1.14.6.tar.gz', 'zlib-1.3.1.tar.gz', 'zlib-ng-2.2.4.tar.gz']
+ok   first run: no partial download left: value [], reference []
+ok   second run: exit code: value 0, reference 0
+ok   second run: nothing downloaded: value 0, reference 0
+ok   second run: sums checked: value 4, reference 4
+zlib-1.3.1.tar.gz: SHA-256 5bbc0e3710996572de69d2f804186e6bf9e8f364f4878ede69acc8e7fdb4ce0e, expected 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23; delete the file and run again
+ok   a changed archive: exit code: value 1, reference 1
+ok   a changed archive: refused by its sum (1 = yes): value 1, reference 1
+== the build folder's check of build_package_windows.cmd
+ok   a cache naming this folder: exit code: value 0, reference 0
+ok   a cache naming this folder: choice: value 'FRESH=[]', reference 'FRESH=[]'
+ok   a cache naming this folder: the afresh message shown (1 = yes): value 0, reference 0
+ok   the same path in other letter case: exit code: value 0, reference 0
+ok   the same path in other letter case: choice: value 'FRESH=[]', reference 'FRESH=[]'
+ok   the same path in other letter case: the afresh message shown (1 = yes): value 0, reference 0
+ok   a cache naming another folder: exit code: value 0, reference 0
+ok   a cache naming another folder: choice: value 'FRESH=[--fresh]', reference 'FRESH=[--fresh]'
+ok   a cache naming another folder: the afresh message shown (1 = yes): value 1, reference 1
+ok   no cache: exit code: value 0, reference 0
+ok   no cache: choice: value 'FRESH=[]', reference 'FRESH=[]'
+ok   no cache: the afresh message shown (1 = yes): value 0, reference 0
+all checks passed
+
+== Windows: packaging\build_package_windows.cmd from the repository's folder (libraries there, build folder set up from it), at idle priority
+-- Package version 0.1.0+a227994-dirty
+CPack: - package: %USERPROFILE%/soundcard-package-build/windows/soundcardlab-0.1.0-a227994-dirty-windows-x64.zip generated.
+compiled: 71 files (main had moved, and the version is compiled in); 'missing' or 'afresh' lines: 0

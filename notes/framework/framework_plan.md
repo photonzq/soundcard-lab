@@ -7305,15 +7305,17 @@ under the MIT licence with the notices above.
 
 ### 38.5 Building a package
 
-On Windows, with Visual Studio's C++ tools, CMake and Ninja, `packaging\build_deps_windows.cmd` once (zlib and HDF5
-into `%USERPROFILE%\soundcard-deps`), then `packaging\build_package_windows.cmd`, which builds with the root preset
-`package-windows` into `%USERPROFILE%\soundcard-package-build\windows` and writes the zip there. On Linux, with a C++
-compiler, CMake, Ninja, pkg-config and ALSA's headers, `packaging/build_deps_linux.sh` once, then
-`packaging/build_package_linux.sh` (preset `package-linux`, into `~/soundcard-package-build/linux`). The new build and
-dependency folders are in the user's folder, not in `%LOCALAPPDATA%`, where folders a program of this desktop app
-creates are visible to that app alone. `BUILDING.md` at the repository's root gives these steps with the development
-builds and the checks that need no sound card; it and this section name the same scripts and folders, and a change to
-the scripts changes both.
+One script on each system builds a package from start to end (Section 38.11): on Windows, with Visual Studio's C++
+tools, CMake and Ninja, `packaging\build_package_windows.cmd`, which builds with the root preset `package-windows` into
+`%USERPROFILE%\soundcard-package-build\windows` and writes the zip there; on Linux, with a C++ compiler, CMake 3.25 or
+newer, Ninja, pkg-config and ALSA's headers, `packaging/build_package_linux.sh` (preset `package-linux`, into
+`~/soundcard-package-build/linux`). When one of the static libraries is missing from `soundcard-deps/install` in the
+user's folder, each first runs `packaging\build_deps_windows.cmd` or `packaging/build_deps_linux.sh`, which download the
+source releases into `soundcard-deps/src`, check their SHA-256 and build them there; and when its build folder was set
+up from another copy of the sources, each configures it afresh (`cmake --fresh`). The new build and dependency folders
+are in the user's folder, not in `%LOCALAPPDATA%`, where folders a program of this desktop app creates are visible to
+that app alone. `BUILDING.md` at the repository's root gives these steps with the development builds and the checks that
+need no sound card; it and this section name the same scripts and folders, and a change to the scripts changes both.
 
 ### 38.6 How the package is checked
 
@@ -7519,6 +7521,70 @@ running (`research_records/port_taken/package_check_windows_hold_page.txt` and
 child's id and not under the parent's, and none once closed or ended (`scripts_archive/port_taken/
 port_owner_linux_check.cpp`). The Linux package was not built and its check's new run not run, since the instrument
 was running on the Linux test computer.
+
+
+### 38.11 One script per system builds the package from nothing: the libraries when they are missing, and a build folder from another copy of the sources afresh
+
+The user asked that the repository always hold one script per system that gives one archive for a release, which once
+unpacked runs by a double click on Windows and by `./soundcardlab` on Linux, and that the scripts be kept up to date.
+The two package scripts did so only once the static libraries were built and the build folder had been set up from the
+same copy of the sources. A computer without the libraries needed `build_deps_*` first, on Windows with the four source
+releases downloaded by hand; a build folder set up from another copy (an export, another clone) stopped CMake, as on the
+Linux test computer in December.
+
+**What changed.**
+
+- `packaging\build_package_windows.cmd` and `packaging/build_package_linux.sh` look for each library's file in
+  `soundcard-deps/install` in the user's folder (`zlibstatic.lib`, `libhdf5.lib`, `fftw3.lib` and `zlibstatic-ng.lib` on
+  Windows; `libz.a`, `libhdf5.a`, `libfftw3.a` and `libz-ng.a`, in `lib` or `lib64`, on Linux) and run the library
+  script when one is missing.
+- They read `CMAKE_HOME_DIRECTORY` from the build folder's `CMakeCache.txt` and configure with `--fresh` when it names
+  another folder than the one they run from: on Linux the physical path (`pwd -P`), as CMake records it; on Windows
+  compared without regard to letter case. A normal run keeps the folder and compiles only what changed.
+- `packaging\build_deps_windows.cmd` downloads each missing source release with Windows' own `curl.exe` into
+  `soundcard-deps\src` and checks its SHA-256 with `certutil` before using it; a sum that differs stops the script and
+  says so. The Linux script did so already, with wget or curl and `sha256sum`.
+- Both Windows scripts find Visual Studio's C++ tools with vswhere, in any edition, rather than in two Community
+  folders, so that they also run where another edition is installed, as on GitHub's Windows machines. They put vswhere's
+  folder on `PATH` before `vcvars64.bat`, which runs it by name and otherwise prints that it is not found. The package
+  script checks the libraries before it calls `vcvars64.bat`, which the library script calls as well: two calls in one
+  environment can overrun the length of `PATH`.
+- `.gitattributes` keeps Windows batch files in CRLF and shell scripts in LF on every system. With LF alone, CMD can
+  miss a label that `CALL` names, and the download step calls one (`:fetch`); a shell script with CRLF fails at its
+  first command (`set: -: invalid option`), as an archive of the sources made on Windows, whose default line ending is
+  CRLF, gave on Linux.
+
+**How it was checked** (`research_records/packaging/one_script_checks.txt`).
+
+- On the Linux test computer `packaging/build_package_linux.sh` ran with `sh` (dash) from an export of the sources, HOME
+  pointed at an empty folder so that nothing was reused. Without libraries it named the first one missing, downloaded
+  the four releases, matched their sums, and built them and the package in 4 min 42 s. From a second copy of the sources
+  it named the folder the build folder came from, configured afresh and compiled the 122 files in 1 min 59 s. Run again,
+  it compiled nothing (`ninja: no work to do.`) and wrote the archive in 2 s. The three runs gave no compiler warning.
+- On Windows the user was running the program from the unpacked package, so nothing that loads the computer for long
+  ran. `scripts_archive/packaging/check_package_scripts_windows.py` ran the library script's download step alone with
+  USERPROFILE pointed at an empty folder: four downloads, four sums matched, a second run downloaded nothing, and an
+  archive with one byte added was refused with exit code 1. It ran the build folder's check alone against four caches:
+  this folder, the same path in other letter case, another folder, and none. All 22 checks passed. The package script
+  itself, run from the repository's folder at idle priority, found the libraries and its own build folder, neither built
+  the libraries nor configured afresh, and wrote the zip.
+- Not yet run on Windows: the whole path without libraries (some 15 minutes, most of it HDF5) and the whole path from
+  another copy of the sources. Their lines passed on their own above, and the Linux script, which takes the same steps,
+  passed both in full.
+
+**What a build on GitHub still needs.** The user asked how far this is from GitHub's CI. The scripts can now run there
+as they are. What remains:
+
+- A workflow file in `.github/workflows/`, which the repository does not have: a Windows job and a Linux job, each
+  running its script and keeping its archive, with `soundcard-deps/install` cached under the library script's hash, and
+  a release that takes both archives when a tag is pushed.
+- The Linux build packages, installed with apt: `build-essential cmake ninja-build pkg-config libasound2-dev`, and
+  `libavahi-client-dev` for the announcement of Section 112.
+- The choice of Ubuntu: 24.04 gives glibc 2.39; 22.04, with glibc 2.35, reaches more systems, but its GCC 11 may lack
+  parts of C++20 that the code uses.
+- The package checks: their launcher runs need an audio device, which GitHub's machines lack. The archive's layout,
+  licences and version, the gateway's check programs and the engine's diagnostics need none.
+- Signing the Windows programs, item 3 of Section 38.7.
 
 ## 39. Radio reception below about 100 kHz, an idea for later
 
@@ -10402,8 +10468,8 @@ answers to the earlier ones are read, which a raw socket also allows. A continuo
 since SCPI asks and answers: the gateway's WebSocket already sends the traces as binary frames, a recording reaches a
 program as files over REST (`/api/files`, `/api/download/...`), and a live stream of samples to a program would be a
 resource of its own on the remote layer, not an SCPI query. Discovery by multicast DNS (port 5353, which the LXI Consortium
-lists for service discovery [RC6]) would let VISA find the program on the network; the service names to announce were
-not confirmed in this reading.
+lists for service discovery [RC6]) would let VISA find the program on the network; Section 112 gives the services an
+LXI instrument announces and the ways the program could announce its own.
 
 VXI-11 "builds upon Sun-RPC and port-mapper" and uses port 111 [RC6], where the port mapper is a system service of the
 computer rather than the program's, so it is not pursued. LXI itself is a certification: conformance starts with
@@ -13838,6 +13904,10 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
   has an ok status such as 200 or 204); §3.3.5 "CORS protocol and credentials" (`*` serves requests without
   credentials, not those with); §4.4 "HTTP fetch", step 4.1, and §4.8 "CORS-preflight fetch" (a request with a header
   that is not safelisted is preceded by a preflight). https://fetch.spec.whatwg.org/ (read 18 December 2026)
+- [RC12] lxi-tools, libhislip, README ("A client/server HiSLIP library", HiSLIP v1.1, BSD-3, "STATUS: WORK IN PROGRESS
+  (PRE-ALPHA)", API "To be done"). https://github.com/lxi-tools/libhislip (read 18 December 2026)
+- [RC13] Atmelfan, lxi-rs, README (Rust; GPL-3.0, core crates MIT and Apache 2.0; HiSLIP v2.0 among its standards;
+  example services per protocol). https://github.com/atmelfan/lxi-rs (read 18 December 2026)
 - [RC14] W3C, Secure Contexts, Editor's Draft of 10 November 2023, §3.1 "Is origin potentially trustworthy?" (127.0.0.0/8
   and ::1/128 are potentially trustworthy; no rule makes a private network address so).
   https://w3c.github.io/webappsec-secure-contexts/ (read 18 December 2026)
@@ -13849,10 +13919,83 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
   site's requests to the local network or the loopback need the user's permission, the prompt launching
   in Chrome 142; such requests to a private address given as a number are exempt from mixed-content checks; it
   replaces Private Network Access). https://developer.chrome.com/blog/local-network-access (read 18 December 2026)
-- [RC12] lxi-tools, libhislip, README ("A client/server HiSLIP library", HiSLIP v1.1, BSD-3, "STATUS: WORK IN PROGRESS
-  (PRE-ALPHA)", API "To be done"). https://github.com/lxi-tools/libhislip (read 18 December 2026)
-- [RC13] Atmelfan, lxi-rs, README (Rust; GPL-3.0, core crates MIT and Apache 2.0; HiSLIP v2.0 among its standards;
-  example services per protocol). https://github.com/atmelfan/lxi-rs (read 18 December 2026)
+- [RC17] LXI Consortium, LXI Device Specification 2023, Revision 1.6.2 (4 April 2026): §9.5.1, p. 62 (the default
+  description); §9.14, p. 65 (paths beginning with "lxi" reserved); §10.2 and §10.3, p. 66 (the identification
+  document; mDNS as RFC 6762 and 6763 define it); §10.3.1.1, p. 67 (a host name taken: a number appended); §10.4.2 to
+  §10.4.2.3, p. 68 (one instance name for all services, its default, "(2)" on a conflict); §10.4.3 to §10.4.3.9,
+  pp. 68–70 (the required services `_http._tcp` and `_lxi._tcp` and their TXT keys, the table on p. 69; the TXT rules);
+  §10.4.3.10, pp. 70–71 (`_scpi-raw._tcp` and `_scpi-telnet._tcp` recommended); §10.5 and §10.7, p. 72 (mDNS on by
+  default with a switch; names won in a conflict kept).
+  https://lxistandard.org/wp-content/uploads/2026/06/LXI_Device_Specification_1.6.2_2026-04-02.pdf (read 20 December 2026)
+- [RC18] LXI Consortium, LXI Device Specification 2011, Revision 1.4 (18 May 2011), revision history, pp. 10–12 (mDNS and
+  DNS-SD future rules in 1.2, rules from 1.3 of 8 September 2008).
+  https://lxistandard.org/wp-content/uploads/2025/10/LXI_Device_Specification_1.4_2011-05-18.pdf (read 20 December 2026)
+- [RC19] LXI Consortium, LXI HiSLIP Extended Function, Revision 1.4 (10 September 2025), §20.7.1 to §20.7.6, pp. 9–11
+  (`_hislip._tcp` announced by an instrument with HiSLIP, under the same instance name, with the keys of `_lxi._tcp`
+  and the HiSLIP port). https://lxistandard.org/wp-content/uploads/2025/10/LXI_HiSLIP_Extended_Function_1.4_2025-09-10.pdf
+  (read 20 December 2026)
+- [RC20] LXI Consortium, LXI API Extended Function, Revision 1.1 (10 March 2025), §23.10.7, p. 17 (`GET
+  /lxi/identification`, the identification schema, `text/xml`, no authentication).
+  https://lxistandard.org/wp-content/uploads/2025/10/LXI_API_Extended_Function_1.1_2025-03-10.pdf (read 20 December 2026)
+- [RC21] LXI Consortium, Trademark, Patent and Licensing Policies, Revision 1.0 (31 August 2016), §2.2.2, p. 8 (only
+  certified products use or display the mark); Policy for Certifying Conformance to LXI Consortium Standards, V1.6
+  Revision 2.4 (28 June 2026), §2.5.1 to §2.5.5, pp. 8–11 (complaints of illegitimate claims of conformance); and the
+  Interpretations and Clarifications for LXI 1.6.1 (16 February 2025), the Guide to LXI Documentation 1.6 and the
+  conformance, FAQ and protocols pages, none of which mentions DNS-SD service types for uncertified devices.
+  https://lxistandard.org/specifcation-library/ (the site's spelling; read 20 December 2026)
+- [RC22] IANA, Service Name and Transport Protocol Port Number Registry, updated 18 December 2026 (`http` 80; `lxi`
+  without a port; `scpi-raw` 5025; `scpi-telnet` 5024; `hislip` 4880; `vxi-11` without a port).
+  https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml (read 20 December 2026)
+- [RC23] S. Cheshire and M. Krochmal, RFC 6762, Multicast DNS, February 2013: §3, p. 6 (names of one label before
+  `.local`); §8.1, p. 26 (a random delay of 0 to 250 ms, three probes 250 ms apart); §8.3, p. 30 (announcements at least
+  twice, 1 s apart); §9 (conflicts); §15.1 to §15.4 (several responders on one computer; one shared responder
+  recommended). https://www.rfc-editor.org/rfc/rfc6762
+- [RC24] S. Cheshire and M. Krochmal, RFC 6763, DNS-Based Service Discovery, February 2013: §4.1.1 (instance names: at
+  most 63 bytes of UTF-8, changeable but not needing a change, no MAC address or serial number in a default); §6 (TXT
+  records). https://www.rfc-editor.org/rfc/rfc6763
+- [RC25] Microsoft, Win32 API reference, `windns.h`: `DnsServiceRegister` (Windows 10, desktop programs; `dnsapi.lib`;
+  asynchronous; the registration tied to the program's lifetime), `DNS_SERVICE_REGISTER_REQUEST`,
+  `DNS_SERVICE_INSTANCE`, `DnsServiceConstructInstance`, `DnsServiceDeRegister` and `DnsServiceBrowse`; and the
+  Windows Runtime's `DnssdServiceInstance` (a name collision resolved by a number in parentheses).
+  https://learn.microsoft.com/en-us/windows/win32/api/windns/nf-windns-dnsserviceregister and the pages it links;
+  https://learn.microsoft.com/en-us/uwp/api/windows.networking.servicediscovery.dnssd.dnssdserviceinstance
+  (read 20 December 2026)
+- [RC26] Microsoft Networking Blog, "mDNS in the Enterprise", 4 April 2022, updated 9 November 2023 (mDNS in Windows
+  since Windows 10 version 1703; several resolvers sharing UDP port 5353; the inbound "mDNS (UDP-In)" rules for the
+  domain, private and public profiles). https://techcommunity.microsoft.com/blog/networkingblog/mdns-in-the-enterprise/3275777
+  (read 20 December 2026)
+- [RC27] Avahi: `avahi-client/publish.h` (entry groups, `avahi_entry_group_add_service`, `avahi_entry_group_add_address`,
+  `AVAHI_ENTRY_GROUP_COLLISION`), `avahi-common/alternative.h` and `examples/client-publish-service.c`, LGPL 2.1 or
+  later, https://github.com/avahi/avahi; nss-mdns, README (resolution through a running Avahi),
+  https://github.com/lathiat/nss-mdns (read 20 December 2026)
+- [RC28] Ubuntu 24.04: packages `ubuntu-desktop-minimal` 1.539 (recommends `avahi-daemon` and `libnss-mdns`),
+  `ubuntu-server` 1.539 and `libavahi-client-dev`, https://packages.ubuntu.com/noble/; Launchpad bug 2038894
+  (systemd-resolved's mDNS off by default), https://bugs.launchpad.net/cloud-images/+bug/2038894; the manual pages
+  resolved.conf(5) and systemd.dnssd(5), https://manpages.ubuntu.com/manpages/noble/ (read 20 December 2026)
+- [RC29] pyvisa-py 0.8.1, `pyvisa_py/tcpip.py`, lines 89–90, 116–126, 429 on, 849–860 and 1093–1095,
+  https://github.com/pyvisa/pyvisa-py/blob/0.8.1/pyvisa_py/tcpip.py; its main branch, pull request 623 "List resources
+  return socket" (19 August 2026). (read 20 December 2026)
+- [RC30] lxi-tools, liblxi, `src/avahi.c`, lines 197–205 (the service types it browses). https://github.com/lxi-tools/liblxi
+  (read 20 December 2026)
+- [RC31] NI, NI-VISA 17.5 readme (LXI devices that support mDNS and DNS-SD detected automatically since NI-VISA 4.4 on
+  Windows), https://ni.com/pdf/manuals/374899g.html; NI forum, 2017 thread on LXI mDNS and DNS-SD discovery in NI MAX
+  (a user's report), https://forums.ni.com/t5/Instrument-Control-GPIB-Serial/LXI-mDNS-DNS-SD-implemntation-vs-VXI-11-for-its-discovery-in-NI/td-p/3636539
+  (read 20 December 2026)
+- [RC32] Keysight, IO Libraries Suite help, "Instrument Discovery and Identification on Specific Interface Types" and
+  "viFindRsrc and the Instrument Discovery Service".
+  https://helpfiles.keysight.com/IO_Libraries_Suite/English/IOLS_Windows/IOLS/Content/Conceptual_Topics/InstrumentDiscoveryAndIdentificationOnSpecificInterfaceTypes.htm
+  (read 20 December 2026)
+- [RC33] Open Connectivity Foundation, UPnP Device Architecture 2.0, 17 April 2020: §1.2.2, pp. 24–27 (`NOTIFY` with
+  `ssdp:alive`, at least 1800 s); §2.3, pp. 50–53 (the device description and `presentationURL`).
+- [RC34] Microsoft, Win32 API reference, `IUPnPRegistrar` (`upnphost.h`) and `RegisterRunningDevice` (the caller must be
+  able to act as the Local Service account). https://learn.microsoft.com/en-us/windows/win32/api/upnphost/nn-upnphost-iupnpregistrar
+  (read 20 December 2026)
+- [RC35] mjansson, mdns, README and `mdns.h` (public domain under the Unlicense; queries, answers and announcements, no
+  probing; release 1.4.3 of 11 June 2023). https://github.com/mjansson/mdns (read 20 December 2026)
+- [RC36] Microsoft, "Windows Firewall rules", updated 8 October 2026 (the prompt when a program first listens; block
+  rules for a user without administrator rights).
+  https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules
+  (read 20 December 2026)
 - [N1] W. J. Riley, Handbook of Frequency Stability Analysis, NIST Special Publication 1065 (July 2008):
   Figure 3(a), p. 10 (the slopes of the Allan deviation for each kind of noise and for a drift); p. 12 (a $+\tau$
   slope at long $\tau$ as the sign of a linear frequency drift; the Hadamard deviation rejects it); Section 5.2.4,
@@ -25580,7 +25723,8 @@ driver for a few seconds with silent outputs and reports the callbacks. Both bui
 (Analogue 1 and 2, Loopback 1 to 4) and six outputs (Playback 1 to 6), all of the sample type Int32LSB, accepts the
 rates from 44.1 to 192 kHz, and runs on one clock source, its own. It reports time information but no overloads, and
 does not support `ASIOOutputReady` or report its own buffering through `kAsioGetInternalBufferSamples`. It offers
-every power of two from 32 to 8192 frames as a buffer size, its preferred size being 8192, so Section 110.4's remark
+every power of two from 32 to 8192 frames as a buffer size, its preferred size being 2048 at 192 kHz (10.67 ms;
+the probe's record, line 19), so Section 110.4's remark
 that Thesycon's drivers offer one size only does not hold for this one. At 48 kHz the sizes of 4096 and 8192 frames
 fail with `ASE_HWMalfunction` although the driver reports them: the largest buffer it takes is 42.7 ms.
 
@@ -25857,6 +26001,32 @@ to 41 packets in the playback, which lengthen the loop by their length as Linux'
 packets of zeros in the capture that shorten the loop by one packet, a kind that Linux showed once in all its runs.
 None came in the first minute. The drops therefore lie below the driver's callbacks, as `e2x2_frame_drops.md`,
 Section 10.7, expected, and that note's Section 12 analyses them (Table 27, Figure 16).
+
+### 110.19 The user's decisions for the pages: the ASIO driver as an entry of the device lists, every mode's buffer now, and time stamps of design C
+
+On the way to steps 6 and 7 of Section 110.12 (the engine, the gateway and the pages), the user decided three things:
+
+- **The ASIO driver is an entry of the device lists**, not a Driver list of its own as Section 110.5 drew it. In the
+  Settings dialog, the input's and the output's device lists both offer each ASIO driver as the driver's name followed
+  by "(ASIO)". Choosing it in either list opens the driver for both directions (D4), and while it is in use both mode
+  lists show ASIO. Choosing a Windows endpoint in either list while the driver is in use closes the driver and opens
+  that endpoint; the other direction goes back to the endpoint and mode it had before the driver was chosen, or to
+  Windows' default endpoint if it had none.
+- **Every mode's buffer comes now**, D6 in full. Each direction's row gains a Buffer list. With ASIO it lists the
+  driver's sizes in frames, the same in both rows, since one driver serves both directions. Otherwise it lists
+  milliseconds, and the size chosen reopens that direction with it: the device's buffer, equal to its period, in
+  WASAPI's event-driven exclusive mode, and the stream's buffer in the timer-driven modes and in ALSA (Table 268).
+- **The time stamps follow design C of Section 110.17.** The core smooths the callback's time with a delay-locked
+  loop of about 0.5 Hz bandwidth, so that every client gets stamps that lie on a line instead of scattering by
+  0.27 ms rms. Where the engine runs on ASIO, the FRA maps the output onto the input through the rings' offset, $D$
+  plus the shift between the rings since the last restart, instead of through the stamps; the error of the driver's
+  latencies (Section 110.17) remains in both.
+
+The interface follows D7. Codes 60 and 64 gain the mode ASIO, 3, with the identifier `asio:` followed by the driver's
+name, and both take the buffer in `args[1]`: milliseconds, or frames with ASIO, where 0 keeps the size asked so far
+and a negative value asks for the default. The device list's version 2 marks the ASIO drivers and gives their buffer
+sizes. The "ASIO Compatible" logo stands beside the device lists whenever they offer an ASIO driver, with the ® sign
+and Steinberg's trademark sentence in its information text (D3).
 
 ## 111. A curve fit of poles and zeros to a measured response, kept in tables and synthesized, as on the 35670A and the SR785
 
@@ -26700,11 +26870,14 @@ exactly in binary arithmetic and 2 balances in finer steps. The bases of Eqs. 45
 over the points mirrored to $-f$, reweighted by Eq. 451 until no pole moves by more than $10^{-9}$ of its modulus, in 30
 passes at most, as `pz_fit_candidates.py` did. The refinement of Eq. 454 eliminates the gain, which for each set of
 roots is its weighted least-squares value, and moves the roots in units of $f_s$ within $\pm 10^4$, a pair's imaginary
-part from 0; `lsq_trf` stops at SciPy's tolerances of $10^{-8}$ or after 100 evaluations. A fit whose reweighted start
-is not good is refined a second time from the largest peak, and the better of the two is kept. The tests of Eqs. 456 and
-457, Max Order's climb, the zeros reduced one at a time, the cancelled pairs, Fixed Order, the weights, the delay and
-the fixed roots follow Section 111.14. `gateway/src/fra_fit.cpp` answers the page's request on a task of its own, with
-the gateway's lock released and a progress message after each fit.
+part from 0; `lsq_trf` stops at SciPy's tolerances of $10^{-8}$ or after 100 evaluations. The fit that ends Max Order's
+climb without a good fit, and a fit of Fixed Order, are refined a second time from the largest peak when their
+reweighted start is not good, and the better of the two is kept (way (b) below); the climb's other fits and the zeros'
+reduction keep the reweighted start alone. A Refine (below) runs the refinement alone, from roots the page gives, at
+their orders, with no reweighted fit, no climb and no second start. The tests of Eqs. 456 and 457, Max Order's climb,
+the zeros reduced one at a time, the cancelled pairs, Fixed Order, the weights, the delay and the fixed roots follow
+Section 111.14. `gateway/src/fra_fit.cpp` answers the page's request on a task of its own, with the gateway's lock
+released and a progress message after each fit.
 
 **The refinement's Jacobian is computed, not differenced.** With $q_m$ the model's shape at point $m$ (Eq. 449 with
 $K = 1$), $N = \sum_m w_m \operatorname{Re}(\bar{q}_m H_m)$, $D = \sum_m w_m \lvert q_m \rvert^2$ and $K = N/D$, the
@@ -26733,59 +26906,65 @@ Jacobian. `lsq_trf` takes it where SciPy's `least_squares` takes a callable `jac
 taken; the calibration's equaliser keeps the forward differences, and its check is unchanged (0 of 124 failed). The
 Jacobian agrees with SciPy's central differences within $3 \times 10^{-7}$ to $3 \times 10^{-6}$ of its largest entry on
 responses A and B (`scripts_archive/pz_fit/pzfit_jacobian_check.py`), which is the error of the differences themselves.
-With it the climb of response E takes 5.3 s in the gateway rather than 8.4 s with forward differences, and the gateway's
-path stays with the Python reference's to about $10^{-14}$, where with forward differences a step's score parted by up
-to $5.5 \times 10^{-3}$.
+With it the climb of response E took 5.3 s in the gateway rather than 8.4 s with forward differences, both with the
+second start at every fit (way (a) below), and the gateway's path stays with the Python reference's to about $10^{-14}$,
+where with forward differences a step's score parted by up to $5.5 \times 10^{-3}$.
 
 **The gateway agrees with the Python reference to rounding.** `scripts_archive/pz_fit/pzfit_reference.py` is the same
 algorithm in Python, function by function, with the eigenvalues from NumPy and the refinement from SciPy's
 `least_squares` on the path that `lsq_trf` ports. It writes `gateway/checks/data/pzfit_reference.json`: responses A to E
 of Section 111.3 with each point's SNR, ten test matrices with NumPy's eigenvalues, the reweighted fit of A, B, C and E
-at their own orders, and the whole fit for fourteen settings. `gateway/checks/pzfit_check.cpp` compares the gateway with
-it: the eigenvalues within $10^{-10}$ of the largest modulus, the climb's fits and its outcome exactly, each step's
-score within 5 % of the scatter of $\chi^2_\nu$ itself, $\sqrt{2/\nu}$, then $\chi^2_\nu$ within $10^{-4}$, the fitted
-response within 1 % of each point's noise, and the roots within a decade of the region within $10^{-4}$ of their
-modulus; then the request and the reply of `interfaces.md`, Section 13.8, and the interface's rules. Table 285 gives the
-fits. In release on Windows 0 of 275 checks failed (`research_records/pz_fit/pzfit_check_release_windows.txt`), in debug
-with `--quick`, which leaves out the twenty-pole climb, 0 of 237, and on the Linux test computer, built with GCC 13.3
-for release, 0 of 275, where all 39 gateway check programs, the 11 engine diagnostics and the 29 page checks passed
-without a warning, among them `engine_link_check`, `recorder_check` and `rec_trigger_check`, which on Windows could not
-run beside the engine there; the climb of E takes 6.2 s on that computer. The agreement is far closer than the
-tolerances: the fitted responses differ by $2 \times 10^{-15}$ to $4 \times 10^{-9}$ of the noise and the roots by at
-most $1.3 \times 10^{-12}$ of their modulus. Only two fits differ in a score, both where a refinement stops at its 100
-evaluations in a flat valley of Eq. 454: Fixed Order 6/6 on A, whose nearly cancelling pairs make the valley, by
-$2.4 \times 10^{-3}$, and the steps of C's climb with more zeros than the data need, 8/8 to 8/3, by $6.7 \times 10^{-4}$
-(`scripts_archive/pz_fit/pzfit_nfev_census.py`, `--case C` and `--case A66`).
+at their own orders, and the whole fit for fourteen settings and three Refines. `gateway/checks/pzfit_check.cpp`
+compares the gateway with it: the eigenvalues within $10^{-10}$ of the largest modulus, the climb's fits and its outcome
+exactly, each step's score within 5 % of the scatter of $\chi^2_\nu$ itself, $\sqrt{2/\nu}$, then $\chi^2_\nu$ within
+$10^{-4}$, the fitted response within 1 % of each point's noise, and the roots within a decade of the region within
+$10^{-4}$ of their modulus; then the request and the reply of `interfaces.md`, Section 13.8, and the interface's rules.
+Table 285 gives the fits. In release on Windows 0 of 324 checks failed
+(`research_records/pz_fit/pzfit_check_release_windows.txt`), in debug with `--quick`, which leaves out the twenty-pole
+climb, 0 of 310, and on the Linux test computer, built with GCC 13.3 for release, 0 of 324, where all 39 gateway check
+programs, the 11 engine diagnostics and the 29 page checks passed without a warning, among them `engine_link_check`,
+`recorder_check` and `rec_trigger_check`, which on Windows could not run beside the engine there; the climb of E takes
+3.7 s on that computer. The agreement is far closer than the tolerances: the fitted responses differ by
+$2 \times 10^{-15}$ to $4 \times 10^{-9}$ of the noise and the roots by at most $1.3 \times 10^{-12}$ of their modulus.
+Only two fits differ in a score, both where a refinement stops at its 100 evaluations in a flat valley of Eq. 454: Fixed
+Order 6/6 on A, whose nearly cancelling pairs make the valley, by $2.4 \times 10^{-3}$, and the steps of C's climb with
+more zeros than the data need, 8/8 to 8/3, by $6.7 \times 10^{-4}$ (`scripts_archive/pz_fit/pzfit_nfev_census.py`,
+`--case C` and `--case A66`).
 
-*Table 285. The fit as built against the Python reference on responses A to E (Section 111.3): the outcome, the fits
-made, the free poles and zeros kept and the poles cancelled, $\chi^2_\nu$, the largest difference of the gateway's
-fitted response from the reference's in units of each point's noise, and the time of the gateway (release, Windows) and
-of the reference. The delay is entered as 0.25 ms on A unless the row says otherwise.*
+*Table 285. The fit as built against the Python reference on responses A to E (Section 111.3), with the second start of
+way (b) below, and three Refines: the outcome, the fits made, the free poles and zeros kept and the poles cancelled,
+$\chi^2_\nu$, the largest difference of the gateway's fitted response from the reference's in units of each point's
+noise, and the time of the gateway (release, Windows) and of the reference. The delay is entered as 0.25 ms on A unless
+the row says otherwise.*
 
 | Response and setting | Outcome | Fits | Poles / zeros | Cancelled | $\chi^2_\nu$ | Response difference | Gateway | Python |
 |---|---|---|---|---|---|---|---|---|
-| A | Good | 6 | 3 / 1 | 0 | 0.8294 | $3.4 \times 10^{-14}$ | 6 ms | 61 ms |
-| A, delay fitted | Good | 6 | 3 / 1 | 0 | 0.8316 | $8.8 \times 10^{-14}$ | 10 ms | 169 ms |
-| A, test of Eq. 457 | Good | 6 | 3 / 1 | 0 | 0.8294 | $3.4 \times 10^{-14}$ | 6 ms | 57 ms |
-| A, Fixed Order 6/6 with the cancellation | Fixed Order | 1 | 3 / 3 | 3 | 0.8275 | $4.4 \times 10^{-9}$ | 16 ms | 85 ms |
-| A, region 100 Hz to 10 kHz | Good | 6 | 3 / 1 | 0 | 0.8737 | $4.4 \times 10^{-14}$ | 4 ms | 52 ms |
-| A, a fixed pole at -20 Hz | Good | 4 | 2 / 1 | 0 | 0.8263 | $6.5 \times 10^{-14}$ | 4 ms | 58 ms |
-| A, uniform weights, Fixed Order 3/1 | Fixed Order | 1 | 3 / 1 | 0 | 0.9035 | $5.0 \times 10^{-14}$ | 1 ms | 5 ms |
-| A, floor 2 % | Good | 6 | 3 / 1 | 0 | 0.2073 | $8.0 \times 10^{-14}$ | 7 ms | 57 ms |
-| A, no SNR, Fixed Order 3/1 | Fixed Order | 1 | 3 / 1 | 0 | – | $4.4 \times 10^{-13}$ of $\lvert H \rvert / 1000$ | 1 ms | 8 ms |
-| B | Good | 12 | 10 / 9 | 0 | 0.9967 | $7.6 \times 10^{-13}$ | 590 ms | 1736 ms |
-| C | Good | 16 | 8 / 0 | 0 | 0.9666 | $1.1 \times 10^{-10}$ | 204 ms | 1119 ms |
+| A | Good | 6 | 3 / 1 | 0 | 0.8294 | $3.4 \times 10^{-14}$ | 4 ms | 50 ms |
+| A, delay fitted | Good | 6 | 3 / 1 | 0 | 0.8316 | $8.8 \times 10^{-14}$ | 8 ms | 135 ms |
+| A, test of Eq. 457 | Good | 6 | 3 / 1 | 0 | 0.8294 | $3.4 \times 10^{-14}$ | 4 ms | 41 ms |
+| A, Fixed Order 6/6 with the cancellation | Fixed Order | 1 | 3 / 3 | 3 | 0.8275 | $4.4 \times 10^{-9}$ | 11 ms | 104 ms |
+| A, region 100 Hz to 10 kHz | Good | 6 | 3 / 1 | 0 | 0.8737 | $4.4 \times 10^{-14}$ | 2 ms | 34 ms |
+| A, a fixed pole at -20 Hz | Good | 4 | 2 / 1 | 0 | 0.8263 | $6.5 \times 10^{-14}$ | 1 ms | 22 ms |
+| A, uniform weights, Fixed Order 3/1 | Fixed Order | 1 | 3 / 1 | 0 | 0.9035 | $5.0 \times 10^{-14}$ | 0 ms | 4 ms |
+| A, floor 2 % | Good | 6 | 3 / 1 | 0 | 0.2073 | $8.0 \times 10^{-14}$ | 4 ms | 42 ms |
+| A, no SNR, Fixed Order 3/1 | Fixed Order | 1 | 3 / 1 | 0 | – | $4.4 \times 10^{-13}$ of $\lvert H \rvert / 1000$ | 1 ms | 6 ms |
+| B | Good | 12 | 10 / 9 | 0 | 0.9967 | $7.6 \times 10^{-13}$ | 314 ms | 1016 ms |
+| C | Good | 16 | 8 / 0 | 0 | 0.9666 | $1.1 \times 10^{-10}$ | 151 ms | 825 ms |
 | A, relative weights, Fixed Order 3/1 | Fixed Order | 1 | 3 / 1 | 0 | 0.8295 | $1.1 \times 10^{-13}$ | 0 ms | 5 ms |
 | D, Fixed Order 2/0 | Fixed Order | 1 | 2 / 0 | 0 | 0.6008 | $2.2 \times 10^{-15}$ | 0 ms | 3 ms |
-| E | Good | 22 | 20 / 19 | 0 | 0.9718 | $7.6 \times 10^{-12}$ | 5310 ms | 10047 ms |
+| E | Good | 22 | 20 / 19 | 0 | 0.9718 | $7.6 \times 10^{-12}$ | 3234 ms | 5273 ms |
+| A, Refine from the 6/6 fit with its two extra zeros removed | Refined | 1 | 3 / 1 | 0 | 0.8294 | $8.2 \times 10^{-14}$ | 0 ms | 2 ms |
+| A, Refine with the delay fitted from 0.245 ms | Refined | 1 | 3 / 1 | 0 | 0.8316 | $5.6 \times 10^{-14}$ | 0 ms | 3 ms |
+| E, Refine from its fit with its highest pair removed | Refined | 1 | 18 / 19 | 0 | 1612.6411 | $1.6 \times 10^{-11}$ | 54 ms | 130 ms |
 
-**Where the time goes.** A fit is cheap: each of A's fits in Table 285 takes at most 16 ms in the gateway, B's climb 0.6
-s and C's 0.2 s. The twenty-pole climb of E takes 5.3 s, and Figure 356 shows where it goes. At every order below twenty
-the reweighted fit cannot be good, so the second start from the largest peak runs, and from that start, one pair and
-real poles for a response of ten modes, the refinement uses all its 100 evaluations: 19 of E's 22 fits run such a start,
-18 of them to the limit, and the second starts take 4.9 s of the 7.5 s the refinements take in Python. Each evaluation's
-cost grows with the points, so in proportion a gated impulse response's 1800 points would make the same climb about 2.3
-times as long, some 12 s. Three ways are open, and the build keeps the first, as Section 111.14 decided:
+**Where the time goes.** A fit is cheap: each of A's fits in Table 285 takes at most 11 ms in the gateway, B's climb 0.3
+s and C's 0.15 s. With the second start at every fit whose reweighted fit is not good, way (a) below, the twenty-pole
+climb of E took 5.3 s, and Figure 356 shows where it went. At every order below twenty the reweighted fit cannot be
+good, so the second start from the largest peak ran, and from that start, one pair and real poles for a response of ten
+modes, the refinement used all its 100 evaluations: 19 of E's 22 fits ran such a start, 18 of them to the limit, and the
+second starts took 4.9 s of the 7.5 s the refinements took in Python. Each evaluation's cost grows with the points, so
+in proportion a gated impulse response's 1800 points would have made the same climb about 2.3 times as long, some 12 s.
+Three ways were open, and the build first kept the first, as Section 111.14 decided:
 
 - (a) the second start at every fit whose reweighted fit is not good, as now: a fit at a low SNR whose reweighting fails
   is refined from the peak at whatever order the climb has reached (Table 276), and a long climb costs about twice the
@@ -26796,12 +26975,26 @@ times as long, some 12 s. Three ways are open, and the build keeps the first, as
 - (c) the second start with a budget of 30 evaluations: the starts that converge need fewer (28 at 2/2 in Figure 356),
   and the second starts' share falls by about two thirds.
 
+The user first kept (a), since the order stays in the user's hands: Fixed Order fits exactly the numbers of poles and
+zeros typed, so one pole fewer than Max Order found is one number changed and Fit, and a pole can be deleted by hand in
+a free table, with Eq. 464's correction of the gain when it lies more than ten times above the band. Then the user chose
+(b), since a fit of twenty poles is hard without a good start, whatever its second start: the second start now runs
+where it can change the outcome, for the closest fit that ends a climb without a good fit and for Fixed Order, and when
+it makes that fit good, the zeros are reduced and the pairs cancelled as for any good fit. A start the user gives, a
+table edited by hand, is fitted again with Refine (below). The climb of E now takes 3.2 s in the gateway rather than 5.3
+s (release, Windows; Table 285) and 3.7 s on the Linux test computer rather than 6.2 s; in Python 5.3 s, and run back to
+back on the same PC 5.6 to 6.3 s against 11.1 to 11.3 s with (a). Its fits and outcome are those of (a), as are every
+other setting's in Table 285: every climb there ends good and so runs no second start, and the rows of Fixed Order run
+it as before.
+
 ![Figure 356](figures/framework_pzfit_census.png)
 
-*Figure 356. Response E's climb with Max Order (ten modes, 800 points, Section 111.3): for each fit, the evaluations of
-the refinement from the reweighted fit and, where that fit is not good, from the largest peak; the dashed line is the
-limit of 100. From 3/3 on every second start reaches the limit. Data: `research_records/pz_fit/pzfit_nfev_census.json`
-(`scripts_archive/pz_fit/pzfit_nfev_census.py`); drawing: `scripts_archive/pz_fit/fig_pzfit_built.py`.*
+*Figure 356. Response E's climb with Max Order (ten modes, 800 points, Section 111.3) with the second start of way (a),
+at every fit whose reweighted fit is not good: for each fit, the evaluations of the refinement from the reweighted fit
+and, where that fit is not good, from the largest peak; with way (b) no second start runs, since the climb ends good;
+the dashed line is the limit of 100. From 3/3 on every second start reaches the limit. Data:
+`research_records/pz_fit/pzfit_nfev_census.json` (`scripts_archive/pz_fit/pzfit_nfev_census.py`); drawing:
+`scripts_archive/pz_fit/fig_pzfit_built.py`.*
 
 **The FRA page's dialog.** `frontend/web/fra_fit.js` builds the dialog that Fit… under the measurements' list opens
 (Figure 357); it is not modal, and Close and Escape shut it. It fits the measurement picked last, $H_1$ as measured (a
@@ -26813,16 +27006,23 @@ $\chi^2_\nu$, the fits made, the poles cancelled, and a resonance with fewer tha
 35670A's number [H15, p. 16-25], with a pointer to the automatic refinement. The table shows the measurement's own fit,
 which the browser's history keeps with the measurement, or one of two free tables, into which Copy to table 1 or Copy to
 table 2 puts the table shown to be edited: roots typed in place, added or deleted, a root deleted more than ten times
-above the band corrected for by Eq. 464, and the gain and the delay typed. Each table reads in the pole-zero,
-pole-residue or polynomial form with the frequency scale; the pole-residue form gives the 35670A's example residue of
-Section 111.7, 86.154, and the scale 0.159155 shows a pole at $-1$ Hz as $-6.28318$, the 35670A's rad/s
-(`frontend/checks/fra_fit_check.js`). The roots are drawn on the map of `polezero.js`, which now takes roots in the
-s-plane in hertz, its logarithmic radius ending a decade above the band. While Show on the plots is ticked, the table's
-response is drawn dashed over the measurement picked last on the magnitude, phase and group-delay plots, normalised as
-that measurement is shown. Add to the list adds it, at the measurement's own frequencies, as an entry of its own, "fit
-of #N" or "table 1", which can be the reference, be saved (its CSV names the table in a comment line) and be kept. The
-setup's settings travel in the kept form, `fra_settings.fit`, and in presets; the region and the fixed roots belong to a
-fit and are kept with it.
+above the band corrected for by Eq. 464, and the gain and the delay typed. Refine fits the table shown again: its roots
+not marked fixed are the start and the marked ones stay fixed, the refinement of Eq. 454 runs alone at the table's
+orders, from the table's delay when the setup fits one, and the result, which the status line calls Refined, replaces
+the table, or the measurement's fit when that is shown (`interfaces.md`, Section 13.8). So a pole knocked off a fit by
+hand, or one added, is fitted again with the others. A free table keeps its roots' fixed marks: a copy takes them along,
+and a deleted root takes its mark with it. Each table reads in the pole-zero, pole-residue or polynomial form with the
+frequency scale; the pole-residue form gives the 35670A's example residue of Section 111.7, 86.154, and the scale
+0.159155 shows a pole at $-1$ Hz as $-6.28318$, the 35670A's rad/s (`frontend/checks/fra_fit_check.js`). The roots are
+drawn on the map of `polezero.js`, which now takes roots in the s-plane in hertz, its logarithmic radius ending a decade
+above the band. While Show on the plots is ticked, the table's response is drawn dashed over the measurement picked last
+on the magnitude, phase and group-delay plots, normalised as that measurement is shown. Add to the list adds it, at the
+measurement's own frequencies, as an entry of its own, "fit of #N" or "table 1", which can be the reference, be saved
+(its CSV names the table in a comment line) and be kept. It takes the 1k Norm switch of that measurement as the list
+shows it when it is added, so that the fit of a measurement shown normalized at 1 kHz is shown normalized too, as the
+user asked (where the normalization can apply to the new entry; `scripts_archive/pz_fit/pzfit_dialog_render.py` checks
+both states). The setup's settings travel in the kept form, `fra_settings.fit`, and in presets; the region and the fixed
+roots belong to a fit and are kept with it.
 
 ![Figure 357](figures/framework_pzfit_dialog.png)
 
@@ -26838,7 +27038,11 @@ put into the list, and the dialog is drawn in its three forms and with a free ta
 entered as 0.25 ms, the request the page sent (128 frequencies, SNRs and the settings) is answered by
 `pzfit_check --reply`, which reads, fits and writes the reply with the gateway's own functions in 0.05 s, and the reply
 is handed back to the page: $\chi^2_\nu = 0.8293921574194995$, against the reference's 0.8293921574195005, and the
-dialog of Figure 357. Every Node page check passes, 29 programs, `fra_page_check.js` with the dialog's stand-in.
+dialog of Figure 357. Refine was rendered the same way: A's fit at Fixed Order 6/6 with Cancel pairs, 3 poles and 3
+zeros left, copied to table 1, its pair of zeros deleted and Refine clicked; the page sent a start of a pair and a real
+pole, one zero and the delay of 0.25 ms, and the reply, refined at 3 poles and 1 zero with
+$\chi^2_\nu = 0.8293921574195227$, replaced table 1. Every Node page check passes, 29 programs, `fra_page_check.js` with
+the dialog's stand-in.
 
 **A page message may be 1 MiB.** The page's request carries the measurement: response A's 128 points make 10 kB and a
 gated impulse response's 1800 about 80 kB, more than the 64 KiB a page message could be. The WebSocket and
@@ -26863,7 +27067,618 @@ waits for a fit.
 - A synthesized entry does not become the measurement picked last, so that the dialog stays with the measurement it
   fits.
 
-**What is left.** The loopback through the generator's filter and a real device, the last step of Section 111.14's order
-of the build, is not done: the E2x2 and its loop are on the Windows PC, where the ASIO work of Section 110 uses them and
-an engine ran throughout, and the Linux test computer has no loop. The cost of the second starts waits for the user's
-choice among (a), (b) and (c) above, and the warning's number, 8, for the user's word.
+**What is left.** The loop through a real device is measured and fitted in Section 111.16, the E2x2's analog loop; the
+loop through the generator's filter, whose roots are known, is not measured yet. The warning's number, 8, and the
+floor's default (Section 111.16) wait for the user's word.
+
+### 111.16 The E2x2's analog loop fitted live: its corners at 4.50 Hz and 89.3 kHz are four high-pass poles and the converters' filter edge
+
+Section 111.14's order of the build ends with a loop through a real device. The user asked for the E2x2's analog loop,
+recalling two poles near 5 Hz and 90 kHz, and freed the interface for it. The loop was measured through the engine and
+the gateway as the FRA page measures and fitted by the gateway's code. This section gives the runs, the fits of Table
+286 and Figure 358, and what they say about the loop and about the floor of Eq. 459.
+
+**The runs.** `scripts_archive/pz_fit/pzfit_loopback_live.py` starts the engine in exclusive mode at 192 kHz on the
+E2x2's endpoints Analog 1/2 and Playback 1/2, with line output 1 cabled to line input 1, and the gateway on a port and a
+home folder of its own, and sends the FRA page's messages over the WebSocket. A pilot run of five points at $-30$ dBFS
+read the loop's gain, $-33.67$ dB at mid band, so the runs played at $-10$ dBFS and the input stayed below $-43$ dBFS.
+The first session's stepped run took 81 points from 2 Hz to 95 kHz in 83 s, with an SNR of 63 dB at 2 Hz, 99 to 108 dB
+from 100 Hz to 20 kHz and 68 dB at 95 kHz, and its fits were asked for as the dialog asks
+(`research_records/pz_fit/loopback_live_first_session.txt`). Its two highest points lie on a steep edge and its lowest
+on the high-pass's slope, so a second session added 12 points from 0.5 to 20 Hz, with the engine's ring at 40 s for the
+32 s that the lowest point dwells, and 25 points from 60 to 95.9 kHz (`loopback_live_second_session.txt`). Output 1 to
+input 1 answered at once; the script would have tried the second pair had the pilot found no signal.
+
+**The second session's phase carried one USB packet.** A stepped run takes the delay kept from the session's first
+alignment (Section 89). In the second session the loop's delay changed by one USB packet after the pilot run had
+aligned, 24 frames at 192 kHz, a step that the kept delay does not follow (Section 89.5): against the first session, the
+top band's phase carries an advance of 23.9956 frames, and the two sessions' kept delays, 9931.3588 and 9907.3625
+frames, differ by 23.9963. Shifted by that difference, the second session agrees with the first within 0.0016 dB and
+0.19° from 63 to 83 kHz, and within 0.015 dB and 0.23° from 2.7 to 20 Hz, where the first session's points are
+interpolated between their neighbours (`scripts_archive/pz_fit/pzfit_loopback_merge.py`,
+`research_records/pz_fit/loopback_merged_fits.txt`). The merged measurement takes the second session's points below 2 Hz
+and from 60 kHz and the first's between them: 107 points from 0.5 Hz to 95.9 kHz, each with its SNR.
+
+**The corners lie where the user recalled them, but neither is one pole.** The gain is 3 dB below its mid-band value at
+4.50 Hz and at 89.3 kHz, interpolated in $\log f$ between points (Figure 358a). Below 1 Hz it falls by 16 dB per octave
+and its phase reaches 240.3° at 0.5 Hz, where one pole gives at most 6 dB per octave and 90°. Above 88.7 kHz it falls by
+12.7 dB to $-15.5$ dB at 95.9 kHz, 222 dB per octave over the last step, while the phase turns from $-100^\circ$ to
+$-287^\circ$: the edge of the converters' digital filters below the Nyquist frequency of 96 kHz, which no pole of an
+analog circuit gives.
+
+**At a floor of 0 the fit follows departures of thousandths of a dB.** With the dialog's defaults, Max Order with the
+bounds 20 and 20, SNR weights and a floor of 0, the first session's 81 points ended at the bounds: the closest fit, 20
+poles and 20 zeros with $\chi^2_\nu = 67.9$, made in the gateway in 1.1 s and within 0.051 dB and 0.09° of every point
+(Table 286). No rational function of that order follows the filters' edge within the noise of its points. Without the
+edge, up to 50 kHz, the fit is good, but at 18 or 19 poles and as many zeros, most of them pairs of a pole and a zero
+within 0.3 % of each other: at 21, 101 and 408 Hz and at 7.3, 14.3, 24.4 and 33.6 kHz in the first session's fit. At an
+SNR of 100 dB the test of Eq. 456 asks the fit to stay within about $10^{-5}$ of each point, 0.0001 dB, and these pairs
+follow departures from a fit of few roots of up to 0.014 dB and 0.1°, which a measurement at that SNR resolves (Figure
+358c). None of the pairs is cancelled: without any one of them the fit no longer passes the test.
+
+**A floor of $10^{-3}$ gives the loop's own roots.** The floor of Eq. 459 bounds each point's relative noise from below.
+At $10^{-3}$, 0.0087 dB and 0.057°, Max Order ends good at 6 poles and 5 zeros up to 50 kHz in 0.05 s, within 0.014 dB
+and 0.10° of every point, and at 13 poles and 12 zeros over all 107 points. Each Max Order fit at a floor of $10^{-3}$
+or $10^{-2}$ has the same three lowest poles within 0.2 %, 0.83, 1.56 and 3.81 Hz, and three zeros within 0.2 Hz of the
+origin, at $+0.187$ Hz and $0.023 \pm j0.191$ Hz, below the lowest point.
+
+**The zeros near the origin stand for a fourth pole below the band.** Three zeros at $+a$ and $\pm ja$ make
+$(s - a)(s^2 + a^2) = s^3 - a s^2 + a^2 s - a^3$, which is $s^4/(s + a)$ without its remainder $a^4/(s + a)$; at 0.5 Hz
+with $a = 0.19$ Hz the remainder is $(0.19/0.5)^4 = 2$ % of $s^3$. Three zeros so placed are thus the fit's stand-in for
+four zeros at the origin and a fourth pole near $-a$. With four zeros fixed at the origin, Fixed Order with four poles
+passes the test from 0.5 Hz to 1 kHz ($\chi^2_\nu = 1.13$ at the floor $10^{-3}$), and Max Order up to 50 kHz and over
+all points ends good with the same four poles within 0.3 % (Table 286). The fit over all points, drawn in Figure 358,
+gives the high-pass
+
+$$
+H_\mathrm{HP}(f) = \prod_{i=1}^{4} \frac{jf}{jf + p_i}, \qquad
+p_i = 0.269,\ 0.762,\ 1.608,\ 3.795\ \mathrm{Hz}, \tag{467}
+$$
+
+with $p_i$ the poles of Table 286's last row in hertz. At the measured corner, $f = 4.499$ Hz, its gain is
+
+$$
+\begin{aligned}
+\lvert H_\mathrm{HP}(f) \rvert^2 &= \prod_{i=1}^{4} \frac{f^2}{f^2 + p_i^2} \\
+&= 0.99644 \times 0.97214 \times 0.88671 \times 0.58425 = 0.50183,
+\end{aligned} \tag{468}
+$$
+
+which is $-2.994$ dB. At 0.5 Hz Eq. 467 gives $-34.54$ dB and a phase of $\sum_i \arctan(p_i/f) = 240.2^\circ$, against
+the measured $-34.56$ dB and 240.31°. The pole near 5 Hz is thus the corner of four poles, of which the highest, 3.795
+Hz, gives $-2.33$ dB of the $-2.99$ dB at the corner. Which part of the loop each pole belongs to, the fit cannot say.
+
+**The edge takes pairs of high $Q$ near the Nyquist frequency.** Over all points the fit also needs 7 poles and 11 zeros
+above 38 kHz (Table 286's last row): pole pairs of $Q$ 13.6 and 9.5 at 91.3 and 95.1 kHz, a zero pair of $Q$ 46 at 96.0
+kHz, the Nyquist frequency, and a real pole and a pole pair in the right half-plane at 56 and 68 kHz. Such pairs crowd a
+sharp filter's edge, as an elliptic filter's do; they describe the converters' filters as measured, not an analog pole
+near 90 kHz. Below the edge the gain falls by 0.58 dB at 48.5 kHz while the phase leads by up to 18° at 42 kHz, after
+the alignment; a pole in the left half-plane would lag. The fits take that with roots in the right half-plane, which,
+with zeros near their mirror images about the imaginary axis, act much as all-pass sections, and the fitted delay trades
+with them: it lies between $-0.77$ and $+2.85$ frames across Table 286 and is not the loop's latency, which is the kept
+delay, 9907.36 frames or 51.60 ms.
+
+**What follows for the settings.** The floor's default of 0 suits the synthetic responses of Section 111.3, whose noise
+is their only departure from the model, and measurements of modest SNR. A stepped sine at 100 dB resolves departures of
+0.01 dB, and Max Order then climbs to near-cancelling pairs or to the bounds. Three cases, for the user to choose:
+
+- (1) the default stays 0, and the user raises the floor when a fit ends at the bounds or keeps near-cancelling pairs;
+- (2) a default of $10^{-3}$, which here gives the loop's high-pass poles in one Fit, and which a measurement whose
+  noise lies above it, such as Section 111.3's at an SNR of 20 dB, does not feel;
+- (3) the default stays 0, and the status line names the floor when Max Order ends at the bounds or keeps pairs whose
+  pole and zero lie within 1 % of each other.
+
+*Table 286. Fits of the E2x2's analog loop (line output 1 to line input 1, 192 kHz): the data and region, the setting
+(SNR weights and the delay fitted unless the row says otherwise), the outcome, the fits made, the free poles and zeros,
+$\chi^2_\nu$, the fit's largest deviation from the points of its region in gain and phase, and the poles below 5 Hz in
+hertz (a pair by its modulus and $Q$). The first two rows were fitted in the gateway during the run, the others by
+`pzfit_check --reply`, the gateway's own code; every root is in
+`research_records/pz_fit/loopback_refit_first_session.txt` and `loopback_merged_fits.txt`.*
+
+| Data | Setting | Outcome | Fits | Poles / zeros free | $\chi^2_\nu$ | Largest deviation | Poles below 5 Hz |
+|---|---|---|---|---|---|---|---|
+| First session, 2 Hz to 95 kHz | Max Order, floor 0 (in the gateway) | Closest within the bounds | 20 | 20 / 20 | 67.9 | 0.0514 dB, 0.086° | 1.919, 3.686 |
+| First session, 2 Hz to 95 kHz | Max Order, floor 0, no delay (in the gateway) | Closest within the bounds | 20 | 20 / 20 | 21.7 | 0.0490 dB, 0.092° | 1.936, 3.670 |
+| First session, to 50 kHz | Max Order, floor 0 | Good | 19 | 18 / 18 | 0.959 | 0.0018 dB, 0.013° | 1.60 (pair, $Q$ 0.53), 3.837 |
+| Merged, 0.5 Hz to 50 kHz | Max Order, floor 0 | Good | 20 | 19 / 19 | 1.11 | 0.0031 dB, 0.052° | 0.264, 0.728, 1.669, 3.725 |
+| Merged, 0.5 Hz to 50 kHz | Max Order, floor $10^{-3}$ | Good | 8 | 6 / 5 | 0.958 | 0.0137 dB, 0.099° | 0.828, 1.565, 3.810 |
+| Merged, 0.5 Hz to 86 kHz | Max Order, floor $10^{-3}$ | Good | 9 | 8 / 8 | 1.28 | 0.0138 dB, 0.141° | 0.829, 1.564, 3.810 |
+| Merged, all points | Max Order, floor $10^{-3}$ | Good | 15 | 13 / 12 | 0.781 | 0.0133 dB, 0.099° | 0.828, 1.566, 3.809 |
+| Merged, 0.5 Hz to 50 kHz | Max Order, floor $10^{-2}$ | Good | 6 | 5 / 5 | 0.0666 | 0.0175 dB, 0.667° | 0.830, 1.563, 3.811 |
+| Merged, 0.5 Hz to 1 kHz | Fixed Order 3/0, three zeros fixed at 0 Hz, floor 0 | Fixed Order | 1 | 3 / 0 | 3903 | 1.6084 dB, 13.011° | 1.33 (pair, $Q$ 0.60), 4.276 |
+| Merged, 0.5 Hz to 1 kHz | Fixed Order 3/3, floor $10^{-3}$ | Fixed Order | 1 | 3 / 3 | 1.04 | 0.0120 dB, 0.101° | 0.824, 1.571, 3.804 |
+| Merged, 0.5 Hz to 1 kHz | Fixed Order 4/0, four zeros fixed at 0 Hz, floor $10^{-3}$ | Fixed Order | 1 | 4 / 0 | 1.13 | 0.0119 dB, 0.111° | 0.269, 0.759, 1.612, 3.791 |
+| Merged, 0.5 Hz to 50 kHz | Max Order, floor $10^{-3}$, four zeros fixed at 0 Hz | Good | 6 | 4 / 3 | 1.17 | 0.0139 dB, 0.118° | 0.269, 0.762, 1.608, 3.795 |
+| Merged, all points | Max Order, floor $10^{-3}$, four zeros fixed at 0 Hz | Good | 12 | 11 / 11 | 1.01 | 0.0138 dB, 0.118° | 0.269, 0.762, 1.608, 3.795 |
+
+![Figure 358](figures/framework_pzfit_loopback.png)
+
+*Figure 358. The E2x2's analog loop, line output 1 to line input 1 at 192 kHz, as measured in two sessions (the second
+shifted by 23.9963 frames, one USB packet), and the fit over all 107 points (Max Order, floor $10^{-3}$, four zeros
+fixed at 0 Hz; 11 poles and 11 zeros free, $\chi^2_\nu = 1.01$): (a) the gain against its mid-band value of $-33.67$ dB,
+with the points 3 dB down at 4.50 Hz and 89.3 kHz and the four high-pass poles of Eq. 467 as ticks; (b) the phase; (c)
+the relative deviation $\lvert H_\mathrm{fit} / H - 1 \rvert$ of this fit and of the fit at a floor of 0 up to 50 kHz
+(19 poles and 19 zeros), against each point's noise $10^{-\mathrm{SNR}/20}$ and the floor. Roots:
+`research_records/pz_fit/loopback_merged_fits.txt`; drawing: `scripts_archive/pz_fit/fig_pzfit_loopback.py`.*
+
+## 112. Announcing the program on the network: a name ending in .local and its services, as LXI instruments announce theirs (the announcement built, Section 112.7)
+
+An instrument on a network is found by its name, without an address that someone must look up first. An LXI
+instrument claims a name ending in `.local` with multicast DNS (mDNS) and announces its services with DNS service
+discovery (DNS-SD), so that a VISA tool's search lists it and a browser opens it by that name. Section 50.6 left
+discovery for later. This section reads what the LXI specification asks for, what the VISA tools look for and what
+Windows and Linux already offer; it weighs four ways to announce the program, UPnP among them, and says what each
+costs. Nothing of it is built.
+
+### 112.1 An LXI instrument claims a name and announces at least two services
+
+LXI made mDNS and DNS-SD mandatory in its version 1.3 of 2008; version 1.2 had them as future rules only [RC18,
+revision history, pp. 10–12]. The current specification, revision 1.6.2, requires mDNS as RFC 6762 and RFC 6763 define
+it [RC17, §10.3, p. 66]. The instrument claims a host name ending in `.local` and, when another device holds it, takes
+the next free one by appending a number, `Instr-ABC-2` and then `Instr-ABC-3` [RC17, §10.3.1.1, p. 67]. All its
+services carry one instance name, by default its description of manufacturer, type, model and serial number, which a
+conflict turns into `Vendor Instrument (2)` [RC17, §10.4.2 to §10.4.2.3, p. 68, and §9.5.1, p. 62]. A name won in a
+conflict is kept in non-volatile storage, with the name wanted beside it, so that the instrument returns to that name
+once it is free [RC17, §10.7, p. 72]. mDNS is on by default, and there must be a way to switch it off [RC17, §10.5,
+p. 72]. An LXI instrument also serves an identification document, an XML file at `/lxi/identification` with its
+manufacturer, model, serial number and firmware revision [RC17, §10.2, p. 66; RC20, §23.10.7, p. 17], and paths that
+begin with `lxi` are reserved for the uses the Consortium defines [RC17, §9.14, p. 65].
+
+Two services are required, `_http._tcp` and `_lxi._tcp`, and the SCPI services are recommended where an instrument has
+them (Table 287). Every service carries a TXT record of `key=value` entries: `txtvers` comes first, keys are printable
+ASCII and their case is ignored, and keys that begin with `LXI` are the Consortium's [RC17, §10.4.3 to §10.4.3.9,
+pp. 68–70]. The four keys after `txtvers` of `_lxi._tcp` are the first four fields of the instrument's answer to
+`*IDN?` [RC17, §10.4.3, p. 69]. The registry of service names gives the ports [RC22].
+
+*Table 287. The services an LXI instrument announces, and what the program could announce under each.*
+
+| Service | Port in the registry [RC22] | TXT keys | What the program would offer under it | When the program could announce it |
+|---|---|---|---|---|
+| `_http._tcp`, required | 80; the program's own is 8765 | `txtvers`, `path` | The pages and the REST routes of Section 50.9 | Now |
+| `_lxi._tcp`, required | None: a name only, announced with the web server's port | `txtvers`, `Manufacturer`, `Model`, `SerialNumber`, `FirmwareVersion` | The identification document and the instrument's services | With `/lxi/identification` served, and the question of the name settled (Section 112.6) |
+| `_scpi-raw._tcp`, recommended | 5025 | As for `_lxi._tcp` | The SCPI socket of Section 50.5 | Once that socket is built |
+| `_hislip._tcp`, required of an instrument with HiSLIP [RC19, §20.7, pp. 9–11] | 4880 | As for `_lxi._tcp` | HiSLIP (Section 50.6) | Once HiSLIP is built |
+| `_vxi-11._tcp` | None; VXI-11 itself goes through the port mapper on port 111 | As for `_lxi._tcp`, with `Address` | Nothing: VXI-11 is not pursued (Section 50.6) | Never |
+
+### 112.2 The VISA tools look for different services
+
+What a VISA tool lists depends on the tool, and none of the tools read here lists an instrument by its web page alone.
+PyVISA's back end written in Python, pyvisa-py 0.8.1, lists instruments found by VXI-11's broadcast and by
+`_hislip._tcp`, which it browses with the `zeroconf` package; it lists no socket instruments, and it reads `_lxi._tcp`
+only to find LeCroy's VICP instruments [RC29, `pyvisa_py/tcpip.py`, lines 89–90, 116–126, 429 on, 849–860 and
+1093–1095]. Its unreleased main branch also browses `_scpi-raw._tcp` for socket instruments [RC29, pull request 623];
+those show only with `list_resources('?*')`, since the default pattern lists `INSTR` resources alone, and the names it
+gives carry the address found, not the name ending in `.local`. The library of lxi-tools browses `_lxi._tcp`,
+`_vxi-11._tcp`, `_scpi-raw._tcp`, `_scpi-telnet._tcp` and `_hislip._tcp` [RC30]. NI-VISA has found LXI instruments that
+announce themselves with mDNS since its version 4.4 on Windows [RC31], and Keysight's IO Libraries find instruments on
+the same subnet that announce themselves with mDNS [RC32]; neither names the services it browses. A developer reported
+in NI's forum that NI MAX listed a device that announced `_http._tcp` and `_lxi._tcp` and then read its
+`/lxi/identification`; that is a forum report, not NI's documentation [RC31]. The program, once it announces itself,
+would therefore be listed by lxi-tools under any service of Table 287, by pyvisa-py once it has HiSLIP or, from its next
+release on, the SCPI socket, and by NI's and Keysight's tools probably only under `_lxi._tcp`, which was not confirmed.
+
+### 112.3 Windows and Linux each run a responder that a program can register with
+
+Windows has resolved and answered mDNS in its DNS Client service since Windows 10 version 1703 [RC26]. A program
+registers a service with `DnsServiceRegister` (`windns.h`, `dnsapi.lib`, Windows 10): it gives the instance name, a
+host name, addresses, the port and the TXT entries, built with `DnsServiceConstructInstance`; the call returns at once
+and a callback reports the result; the registration ends when the program ends, and `DnsServiceDeRegister` ends it
+earlier [RC25]. The DNS Client answers the queries, so the program opens no socket on UDP port 5353, and Windows's own
+firewall rules for mDNS, which allow port 5353 to the DNS Client for the domain, private and public profiles, already
+cover the answers [RC26]. On the Windows computer of the checks (Windows 11 Enterprise, build 26300) the six
+rules are on, the inbound ones for the private and public profiles limited to the local subnet, and Apple's Bonjour
+responder shares the port with the DNS Client. Microsoft documents three things nowhere that were looked for: whether
+Windows answers for its own name, `COMPUTERNAME.local`; whether a host name other than the computer's gets address
+answers; and whether `DnsServiceRegister` renames a service whose name is taken, as the Windows Runtime's
+`DnssdServiceInstance` does by appending a number in parentheses [RC25]. An administrator can switch Windows's mDNS off
+by the group policy "Configure multicast DNS (mDNS) protocol" (`EnableMDNS`), as a managed computer may have it.
+
+A test between the two computers of the checks settles part of this. From the Linux test computer, the Windows
+computer's name ending in `.local` resolved through nss-mdns to its address on the network. From the Windows
+computer, the Linux computer's name resolved through the system's resolver (`getaddrinfo`), which browsers use, to
+its IPv4 and IPv6 addresses, while PowerShell's `Resolve-DnsName` reported the same name as not existing. Apple's
+Bonjour runs on the Windows computer beside the DNS Client, so the test does not tell which of the two answered
+for the Windows computer's name; on a Windows computer without Bonjour that remains to be tried.
+
+Linux has Avahi, a responder that publishes the computer's name and the services that programs register with it over
+D-Bus, and nss-mdns, which resolves names ending in `.local` through it [RC27]. A program uses the client library
+`libavahi-client` (LGPL 2.1 or later): it makes an entry group, adds its services with
+`avahi_entry_group_add_service`, leaving the host name to the daemon, and commits the group; a conflict arrives as the
+group's state `AVAHI_ENTRY_GROUP_COLLISION`, and `avahi_alternative_service_name` gives the next name, `Name #2`; and
+`avahi_entry_group_add_address` adds a host name of the program's own [RC27]. Ubuntu 24.04's desktop installs Avahi and
+nss-mdns; its server installs neither, and systemd-resolved's own mDNS is off there by default [RC28]. systemd-resolved
+can publish services from `.dnssd` files, but only with its mDNS on, and on a desktop it then competes with Avahi
+[RC28]. On the Linux test computer (Ubuntu 24.04.5) `avahi-daemon` 0.8 runs and is enabled, publishing the computer's
+name; nss-mdns 0.15.1 is in the host lookup (`mdns4_minimal`); systemd-resolved's mDNS is off on every link; and the
+client library `libavahi-client3` is installed while its headers, `libavahi-client-dev` in Ubuntu's archive, are not.
+Table 288 sets the two systems side by side.
+
+*Table 288. What Windows and Linux offer a program that announces itself.*
+
+| | Windows 10 and 11 | Ubuntu 24.04 |
+|---|---|---|
+| Resolves other computers' `.local` names | Yes, since version 1703, unless a group policy switches it off | On the desktop, through nss-mdns and Avahi, for IPv4 with `mdns4_minimal`; not on the server |
+| Answers for its own name | Not documented by Microsoft (see the test above) | Yes, wherever Avahi runs |
+| The interface for a service | `DnsServiceRegister`, in `dnsapi.lib` | `libavahi-client`, or Avahi's D-Bus interface directly |
+| Who answers on UDP port 5353 | The DNS Client service | `avahi-daemon` |
+| A service name already taken | Not documented for this interface | Reported to the program, which takes the next name |
+| What the computer needs | Windows 10 or later, whose mDNS firewall rules are there | `avahi-daemon`, there on a desktop; the library's headers to build the program |
+
+### 112.4 Four ways to announce the program
+
+The program can register with the system's own responder on each system (Figure 359), run a responder of its own
+(Figure 360), announce itself to Windows's Network folder with UPnP (Figure 361), or announce nothing and rely on the
+computer's own name (Figure 362).
+
+**Registering with the system's own responder is recommended** (Figure 359). On Windows the gateway calls
+`DnsServiceRegister`, on Linux `libavahi-client`; the system's responder answers and probes for the names, and on Linux
+it reports a conflict to the program. The program needs no socket of its own on UDP port 5353 and on Windows no
+firewall rule of its own, and nothing on the computer answers twice. Its limits are the systems' own: a Linux server
+without Avahi announces nothing, and Windows's interface documents neither its answers for a host name of the
+program's own nor its renaming.
+
+![Figure 359](figures/framework_discovery_system.png)
+
+*Figure 359. Registering with the system's own responder: the gateway registers its services with the DNS Client on
+Windows or with Avahi on Linux when it starts, and withdraws them when it ends; the system's responder answers.
+Recommended.*
+
+**A responder of the program's own is limited** (Figure 360). One code would serve both systems, but a second
+responder on a computer that runs one already shares UDP port 5353 with it: answers sent to one address reach only the
+socket that bound the port first, so the program must not ask for such answers, and the two keep caches of their own
+[RC23, §15.1 to §15.3]. RFC 6762 recommends one responder per computer, shared by every program, while allowing that one
+embedded in a program usually works [RC23, §15.4]. The small libraries do not probe for their names or handle
+conflicts: `mdns.h` (mjansson, public domain) has building blocks for queries, answers and announcements but no probing
+[RC35], and Apple's `mDNSResponder`, a full responder, is heavy to embed. On Windows the program's own socket on UDP
+port 5353 is not covered by the DNS Client's firewall rules, so Windows asks when the program first listens, and for a
+user without administrator rights it makes a rule that blocks the program whatever the user answers [RC36].
+
+![Figure 360](figures/framework_discovery_own.png)
+
+*Figure 360. A responder of the program's own, one code for both systems, beside the system's responder on the same
+port. Limited: two answerers for one computer, no probing in the small libraries, and on Windows a firewall prompt.*
+
+**UPnP for Windows's Network folder is limited** (Figure 361). A UPnP device multicasts `NOTIFY` messages to
+239.255.255.250 on port 1900, three for a root device, each valid for at least 1800 s and renewed before it expires;
+it answers searches; and it serves a description with its type, name, manufacturer, model and identifier and,
+recommended, the address of its page [RC33, §1.2.2, pp. 24–27, and §2.3, pp. 50–53]. Windows offers a device host for
+it, `IUPnPRegistrar`, a COM interface whose caller must be able to act as the Local Service account [RC34]. A socket of
+the program's own on port 1900, beside Windows's SSDP Discovery service, which binds that port on the computer's own
+addresses, may also receive the searches; that was not tried. How Windows 10 and 11 show such a device in Explorer's
+Network folder, and whether a double click opens its page, is not in Microsoft's current documentation. The VISA tools
+of Section 112.2 do not read UPnP, so this design serves people at Windows computers only, at several times the work of
+the recommended one.
+
+![Figure 361](figures/framework_discovery_ssdp.png)
+
+*Figure 361. UPnP's notices and a device description, for Windows Explorer's Network folder. Limited: VISA tools look
+for mDNS services and find none here.*
+
+**Announcing nothing is limited** (Figure 362). Where Avahi runs, the computer's own name resolves already, so
+`http://HOST.local:8765/` opens the pages with no code, and on Windows the test above found the name answered with
+Bonjour installed beside the DNS Client. No service is announced, so a person must know the port, and no VISA tool
+lists the program.
+
+![Figure 362](figures/framework_discovery_none.png)
+
+*Figure 362. Nothing announced: the system's responder answers for the computer's own name, and a person types it with
+the port. Limited: no service is listed, so VISA tools find nothing.*
+
+### 112.5 The names, and how soon they are answered
+
+An instance name is at most 63 bytes of UTF-8 and may hold any character but the control characters, spaces and dots
+included; it should be one the user can change, but it must not need changing to work, and a default name should not
+carry a MAC address or a serial number [RC24, §4.1.1]. LXI's default carries the serial number, which RFC 6763 advises
+against (Section 112.1). A host name is a single label before `.local` [RC23, §3, p. 6]. Either name can be taken by
+another device, after which the responder takes the next one (Section 112.1), and LXI keeps the name won for the next
+start [RC17, §10.7, p. 72].
+
+A responder claims its names before it announces them. It waits a random delay $t_\mathrm{d}$, spread evenly over 0
+to 250 ms, sends three probes $\Delta_\mathrm{p} = 250$ ms apart, and announces when no conflicting answer has come
+$\Delta_\mathrm{p}$ after the third [RC23, §8.1, p. 26]; it repeats the announcement at least once, 1 s later [RC23,
+§8.3, p. 30]. The first announcement therefore follows the registration by
+
+$$t_\mathrm{a} = t_\mathrm{d} + 3\,\Delta_\mathrm{p}, \qquad 0 \le t_\mathrm{d} \le 250\ \mathrm{ms}, \tag{469}$$
+
+with $t_\mathrm{a}$ the time from the registration to the first announcement. For $t_\mathrm{d} = 0$,
+$t_\mathrm{a} = 0 + 3 \times 250$ ms $= 750$ ms; for $t_\mathrm{d} = 250$ ms, $t_\mathrm{a} = 250 + 750$ ms
+$= 1000$ ms. The program is announced 0.75 to 1.0 s after it registers. A conflict sends the responder back to probing
+with the next name [RC23, §9], which takes as long again.
+
+### 112.6 The work, and the choices it leaves
+
+The recommended design is small in code; most of what an LXI instrument has besides it depends on servers that do not
+exist yet. The work would be:
+
+1. A small interface in the gateway, `announce.h`, with one source file for each system. `main.cpp` calls it once the
+   server listens and the page's addresses are printed, and withdraws the services before `server_stop`. With
+   `--local-only` nothing is announced, since nothing outside the computer can reach it; with `--host` and one address
+   the announcement names that address alone.
+2. On Windows, `DnsServiceConstructInstance`, `DnsServiceRegister` with a callback that logs the name registered or the
+   failure, and `DnsServiceDeRegister` at the end, linked with `dnsapi.lib`: one file about the size of
+   `net_addresses.cpp` (170 lines).
+3. On Linux, `libavahi-client`, loaded when the gateway starts (`dlopen` of `libavahi-client.so.3`), so that a gateway
+   on a computer without Avahi still starts and says why it announces nothing, naming Avahi, the failure and
+   the fix, such as installing and starting `avahi-daemon`. Avahi's threaded poll runs
+   the client's events on a thread of its own; on a conflict the gateway takes the next name and commits the group
+   again. One file somewhat larger than the Windows one; building it needs `libavahi-client-dev` on the build
+   computer, which the Linux test computer does not have yet.
+4. A check program that browses with the same interfaces (`DnsServiceBrowse` on Windows, an Avahi service browser on
+   Linux) and finds the gateway's service with its port and TXT keys, on both systems; and a section of
+   interfaces.md, `BUILDING.md` and the Linux package's notes brought to it.
+
+That announces `_http._tcp`, so that a browser opens the program by name and lxi-tools lists it. To be listed as an
+instrument by the other VISA tools the program also needs the SCPI socket of Section 50.5 or HiSLIP, and to behave as
+an LXI instrument it needs the identification document, a welcome page under `/lxi`, `_lxi._tcp` and the names kept
+across starts, besides the question of the name.
+
+**Whether an uncertified program may announce `_lxi._tcp` is not settled by any rule found.** The specification, the
+Consortium's trademark and conformance policies, its interpretations and its web pages say nothing of DNS-SD service
+types for uncertified devices [RC21]. Only certified products may use or display the LXI mark [RC21, Trademark
+Policies, §2.2.2, p. 8]; the conformance policy has a process for complaints of illegitimate claims of conformance
+[RC21, Conformance Policy, §2.5.1 to §2.5.5, pp. 8–11]; and the VISA tools present a device that announces `_lxi._tcp`
+as an LXI instrument. Only the Consortium can say whether announcing it counts as such a claim.
+
+The choices are the user's:
+
+1. *Whether the program announces itself by default.* It can announce by default, with an option that switches it
+   off, as LXI asks of an instrument [RC17, §10.5, p. 72], or only when an option asks for it. Announcing by default
+   tells every device on the network the computer's name and that the program runs there, which the pages already
+   offer to every device that knows the address (interfaces.md, Section 8.9). Announcing by default is recommended,
+   since the gateway already listens on the network by default.
+2. *The instance name.* It can be fixed, such as "Sound card lab on HOST", given by an option, or set in the gear's
+   Settings dialog and kept with the settings. A fixed name needs nothing new; a name kept with the settings is what
+   LXI asks for.
+3. *The host name.* The program can use the computer's own name, for which the systems answer already, or a name of
+   its own, such as `soundcardlab.local`, which Avahi publishes with `avahi_entry_group_add_address` and for which
+   Windows's answers are not documented. The computer's own name is recommended, since it needs no record of the
+   program's own.
+4. *The services.* `_http._tcp` can be announced now, and `_scpi-raw._tcp` and `_hislip._tcp` as their servers are
+   built. `_lxi._tcp`, with the identification document, waits for the Consortium's answer to the question above.
+5. *UPnP.* It can be left out, or added later through a socket of the program's own on port 1900, to be tried first,
+   or through Windows's device host.
+
+The user decided the first four for the first build: the program announces itself by default, and `--no-mdns`
+switches it off; the name is "soundcardlab on HOST", `--mdns-name` gives another, and the console prints the name
+announced; the host name is the computer's own; and the service is `_http._tcp` alone. UPnP stays open. Section 112.7
+records the build.
+
+### 112.7 The announcement as built: the system's responder on Windows and Linux, on by default
+
+**What was built.** The gateway registers `_http._tcp` on its port, with the TXT entries `txtvers=1` and `path=/`,
+with the system's own responder once its server listens, and withdraws it before the server stops
+(`gateway/src/announce.h`; interfaces.md, Section 8.9). On Windows it calls `DnsServiceRegister` from `dnsapi.dll`,
+loaded from the system folder when the gateway starts (`announce_win.cpp`); on Linux it uses Avahi's client library,
+`libavahi-client.so.3`, loaded the same way, with Avahi's headers needed to build only (`announce_linux.cpp`). A
+gateway built without the headers, or on a computer without Avahi or with a Windows that lacks the function, runs
+unannounced and says why. The name is "soundcardlab on HOST", HOST the computer's own host name, cut to 63 bytes;
+`--mdns-name` gives another of at most 63 bytes, without control characters, dots or backslashes, and refuses any
+other with exit code 2 and the reason. `--no-mdns` switches the announcement off, and a gateway on this computer only
+is not announced. With `--host` and one address, the service is announced on that address's interface. The console
+prints every outcome on a line that begins with `mDNS:`: the name and the page's address at once, then the name
+announced, a new name when the one asked for was taken, or why nothing was announced. The launcher, `start.ps1` and
+`start.sh` pass both options on. The build switch `SCM_MDNS`, on by default, builds the gateway without the
+announcement on every system when it is OFF (`cmake -DSCM_MDNS=OFF`), and on Linux a build without Avahi's headers
+does the same; such a gateway says at its start that it was built so.
+
+**What the tests found on Windows.** Five things came out that Microsoft's pages do not say (Section 112.3).
+
+1. The DNS Client answers a query that asks for a unicast answer (RFC 6762, Section 5.4) and a standard query sent
+   from port 5353, but a one-shot query from another port without that bit went unanswered, from this computer and
+   from the Linux test computer alike, although RFC 6762, Section 6.7 has a responder answer it as well. The live
+   check therefore asks for unicast answers (`scripts_archive/mdns/diag_mdns.py`).
+2. A name that is taken becomes `NAME(1)`, a number in parentheses without a space, where Avahi gives `NAME #2` and
+   LXI's example is `Vendor Instrument (2)` (Section 112.1). The gateway reports the name it got.
+3. A renamed instance is withdrawn only by a deregistration that names it, with its port and its TXT entries. The
+   first build withdrew under the name asked for, and `NAME(1)` went on answering after its gateway had ended, until it
+   was withdrawn by hand (`scripts_archive/mdns/withdraw.py`; a try without the port and the TXT entries was refused
+   with error 87). The gateway now keeps the instance the DNS Client returns and withdraws that one (commit c3d605c9).
+4. A registration ends with its process: a gateway ended with `Stop-Process -Force` was no longer answered 3 s
+   later. A crashed gateway therefore leaves no name behind.
+5. The DNS Client's answer to a query for the service's SRV record carried the computer's IPv4 address for
+   `HOST.local`, so the name the SRV record points to resolves through the same responder.
+
+From the Linux test computer, the same queries found the Windows gateway's instance: the case of another computer on
+the network.
+
+**The checks.** `gateway/checks/announce_check.cpp` checks the names, their cut and their refusals, when the gateway
+announces itself, the TXT entries, the instance's label in a full name and the console lines: 43 of 43 on Windows and
+on Linux. `frontend/checks/mdns_live_check.py` starts gateways without an engine and finds them by mDNS queries: the
+console's lines, the instance with its SRV port and TXT entries, its absence after the gateway's shutdown,
+`--no-mdns`, `--local-only`, a refused name, the default name, two gateways that ask for one name, which get two, and
+both names gone afterwards: 15 of 15 on Windows. It refuses to run while an engine runs, since its gateways would
+attach to it and stop it at their end. The Windows build with MSVC at warning level 4 has no warnings; on Linux, built
+without Avahi's headers, gcc's `-Wall -Wextra` gives none, `announce_check` passes 43 of 43, and the gateway says
+`mDNS: not announced: this gateway was built without Avahi's headers (libavahi-client-dev), so it cannot announce
+itself`.
+
+**What the tests found on Linux.** On the Linux test computer, with `libavahi-client-dev` installed, the gateway
+builds with gcc's `-Wall -Wextra` without warnings, `announce_check` passes 43 of 43 and `mdns_live_check.py` 15 of
+15; Avahi gave the second of two gateways that asked for one name `NAME #2`. The Windows computer found a gateway on
+the Linux computer by the same queries, and 3 s after that gateway was ended with `kill -9` it was no longer
+answered: Avahi drops a client's services when the client's connection to the daemon ends. Built with
+`-DSCM_MDNS=OFF`, the gateway builds without warnings on Linux and says `mDNS: not announced: this gateway was built
+with mDNS switched off (SCM_MDNS=OFF)`; on Windows `announce_win.cpp` compiles with the switch off.
+
+**What is open.** The last run of the live check on Windows came before the switch was added, which moved one
+helper of `announce_win.cpp` and changed nothing in the registration; an engine started outside this build was then
+running on the Windows computer and kept the check from running again, since it refuses to run beside an engine. Whether
+Windows answers a name ending in `.local` other than the computer's own, which `DnsServiceRegister` takes as the
+host name, was not tried, since the gateway uses the computer's own name. UPnP and `_lxi._tcp` stay open
+(Section 112.6).
+
+## 113. The curve fit and its measurement exported for MATLAB and Python (decided)
+
+The user asked that the curve fit and the measurement it was made from can be exported to common formats, for use in
+MATLAB and in Python's control-system packages. The page saves a measurement as CSV (gain in dB and phase in degrees,
+`interfaces.md`, Section 8.2) and keeps a fit in the browser only, as its table (Section 111.15). Neither gives a
+control-system tool its model or its data without work by hand: the roots are in hertz where the tools take radians per
+second, a complex pair is listed once where the tools list both roots, and the gain changes with the variable. This
+section sets out what the tools take, the formats, where the file is made, what it holds, and the decisions for the user
+(Table 289).
+
+### 113.1 What the tools take
+
+- MATLAB's Control System Toolbox builds a model from zeros, poles and gain with `zpk(z, p, k)`, meaning
+  $H(s) = k \prod_i (s - z_i) / \prod_k (s - p_k)$ with $s$ in radians per second and every complex root listed with its
+  conjugate; a delay is exact, as the property `InputDelay` in seconds. Measured data become
+  `frd(H, f, 'FrequencyUnit', 'Hz')`, one complex value per frequency; the System Identification Toolbox's `idfrd` takes
+  the same data in rad/s.
+- Python's `control` package (python-control) builds `control.zpk(z, p, k)` and `control.frd(H, omega)` in rad/s. It has
+  no exact delay, only a Padé approximant (`control.pade`). SciPy's `scipy.signal.ZerosPolesGain` takes the same roots,
+  and `scipy.io.loadmat` reads MATLAB's MAT-files of version 5, not those of version 7.3, which are HDF5 files.
+- The fit's model (Eq. 449) has its roots in hertz:
+  $H(f) = K \prod_i (jf - z_i) / \prod_k (jf - p_k)\, e^{-j 2\pi f T}$. With $s = j 2\pi f$, each factor $(jf - r)$ is
+  $(s - 2\pi r)/(2\pi)$, so in rad/s each root is $2\pi$ times its value in hertz and the gain is $k = K (2\pi)^{P-Z}$,
+  with $P$ and $Z$ the numbers of poles and zeros, a pair counted as two and the fixed roots included. The delay $T$
+  stays in seconds and becomes `InputDelay` as it is. The dialog shows the roots this way already with the frequency
+  scale 0.159155 (Section 111.15).
+
+### 113.2 Five formats
+
+1. **A MATLAB script (`.m`).** The numbers written into a script that builds `sys = zpk(z, p, k, 'InputDelay', T)` and
+   `meas = frd(H, f, 'FrequencyUnit', 'Hz')` where the Control System Toolbox is there, and leaves the arrays otherwise.
+   Each number has 17 significant digits, so every double comes back exactly. It runs as it is and can be read; 1800
+   points make some 150 kB of text.
+2. **A Python script (`.py`).** The same numbers as lists, the model built with `control.zpk` and `control.frd` where
+   python-control can be imported, else with SciPy's `ZerosPolesGain`. The delay is a number beside the model (Section
+   113.4).
+3. **A MAT-file (`.mat`, version 5).** One binary file with the arrays (the frequencies, H as complex numbers, each
+   point's SNR, the roots in hertz and in rad/s, both gains, the delay) and text fields for the units and the source,
+   read by MATLAB's `load`, SciPy's `loadmat`, Octave and Julia. The doubles are exact, but nothing is built: the user
+   writes `zpk(z, p, k, 'InputDelay', T)`. A writer of version 5 is about 150 lines, a header and one element per array.
+4. **JSON (`.json`).** The same arrays as text, read by MATLAB's `jsondecode(fileread(name))` and by Python's
+   `json.load`, complex values as pairs. Every tool reads it; nothing is built.
+5. **CSV.** The measurement's CSV exists (Save); the roots would go in a second CSV, one root to a line with its real
+   and imaginary parts in hertz and in rad/s. Two files, and the reader must know the conventions.
+
+The suggestion is 1, 2 and 3: the two scripts give each tool its model and its data in one step, and the MAT-file is the
+exact binary that both read; JSON and CSV add little beside them.
+
+### 113.3 Where the file is made
+
+- **In the page (suggested, Figure 363).** The dialog writes the file from what the page holds, the table shown and the
+  measurement it was fitted to, and the browser saves it, as Save does with a CSV. No message and nothing in the
+  gateway; it works on any device that has the page open, and the file lands where the user is. The writers are pure
+  functions, checked in Node, and the download in headless Edge.
+- **In the gateway (limited, Figure 364).** The page sends the table and the measurement, and the gateway writes the
+  file into the recordings folder, where the Files page lists it. It takes a new message and a C++ writer for each
+  format, and the file lands on the computer that runs the gateway, not on the device the user is at. The gateway's HDF5
+  could write a MAT-file of version 7.3, which SciPy's `loadmat` does not read.
+
+![Figure 363](figures/framework_pzfit_export_page.png)
+
+*Figure 363. The export made in the page (suggested): the measurement as the fit took it and the table shown, the roots
+in rad/s with each pair listed twice, written as a MATLAB script, a Python script or a MAT-file, and saved by the
+browser on the device the user is at; the writers checked in Node, the download in headless Edge. Drawing:
+`scripts_archive/pz_fit/fig_pzfit_export.py`.*
+
+![Figure 364](figures/framework_pzfit_export_gateway.png)
+
+*Figure 364. The export made in the gateway (limited): a new message, a writer in C++ for each format, and the file in
+the recordings folder of the computer that runs the gateway, listed by the Files page; a MAT-file of version 7.3 through
+the gateway's HDF5 would not load in SciPy. Drawing: `scripts_archive/pz_fit/fig_pzfit_export.py`.*
+
+### 113.4 What the file holds
+
+- **The model:** the table shown (the measurement's own fit, table 1 or table 2) with its fixed roots marked; the roots
+  in hertz and in rad/s under names that say so (`z_hz`, `p_hz`, `K_hz` and `z`, `p`, `k`), every pair listed twice, and
+  the delay $T$ in seconds. For the measurement's own fit also its outcome, $\chi^2_\nu$, the region and the settings.
+- **The measurement:** $H_1$ as the fit took it, a run normalized when measured with its 1 kHz value added back, at its
+  frequencies in hertz, with each point's SNR in dB (suggested); or as the list shows it, with the 1k Norm switch. The
+  fit describes the first; the switch is a view, which the tool can apply by dividing by the value at 1 kHz.
+- **The delay in Python:** a number beside the model, with the response at $\omega$ multiplied by $e^{-j\omega T}$ in
+  one line of the script (suggested); or a Padé approximant of an order the user sets, which adds poles and zeros that
+  the fit does not have.
+- **The source:** the measurement's number and time, its run, inputs, output and level, and the program's version, as
+  the CSV's comment lines give them.
+
+### 113.5 Where it is in the page
+
+- In the curve-fit dialog, an Export control beside Add to the list: a list of the formats and a button, for the table
+  shown with its measurement.
+- In the measurements' list, the same formats for a measurement alone, without a fit, beside Save: a measurement without
+  a fit is data for those tools as well. The suggestion is both.
+
+### 113.6 The decisions
+
+*Table 289. The export's decisions, their cases, the suggestion and the user's answer (Section 113.8).*
+
+| Decision | Cases | Suggestion | Decided |
+|---|---|---|---|
+| D1 The formats | MATLAB script; Python script; MAT-file of version 5; JSON; CSV | MATLAB script, Python script and MAT-file | MATLAB script and Python script |
+| D2 Where the file is made | In the page, saved by the browser (Figure 363); in the gateway, in the recordings folder (Figure 364) | In the page | In the page |
+| D3 The measurement written | As the fit took it ($H_1$ as measured); as the list shows it (the 1k Norm switch) | As the fit took it | As the list shows it, and among the list's Save buttons |
+| D4 The delay in Python | A number beside the model, applied as $e^{-j\omega T}$; a Padé approximant of a set order | A number beside the model | A number beside the model, the scripts showing its use |
+| D5 Where it is in the page | The dialog only; the dialog and the measurements' list | The dialog and the list | The dialog and the list |
+| D6 The units of the model | rad/s with the values in hertz beside them; hertz only | rad/s with hertz beside | rad/s with hertz beside |
+
+### 113.7 The checks once it is built
+
+- In Node: each writer's output read back, the scripts' numbers parsed and compared to 17 digits, the MAT-file decoded
+  by a reader in the check; every pair listed twice and the gain converted as in Section 113.1.
+- In Python: the `.py` run, its model's response compared with the page's synthesis at the measurement's frequencies,
+  and the MAT-file loaded with SciPy.
+- In MATLAB, which runs on the Windows computer: the `.m` run, its model's `freqresp` compared with the same synthesis,
+  and the MAT-file loaded.
+- In headless Edge: the dialog's Export and the list's export each give a download of the expected name and content.
+
+### 113.8 The decisions as the user answered them
+
+The user answered each decision of Table 289, its last column:
+
+- D1: the MATLAB script and the Python script; no MAT-file and no JSON.
+- D2 and D5: the file made in the page and saved by the browser, from the curve-fit dialog (the table shown with its
+  measurement) and from the measurements' list (a measurement, with its own fit when it has one).
+- D3: the measurement as the list shows it, the 1k Norm switch applied when it is on; "also in UI, show it among the
+  save buttons": the list's export stands with Save and Save norm. The model written stays the fit of $H_1$ as measured
+  (Section 113.9). When the measurement is shown normalized, the scripts also carry the complex value at 1 kHz it was
+  divided by, and divide the model's response by it, so that model and data compare as the page draws them.
+- D4 and D6: the model in rad/s with the values in hertz beside it, and the delay a number; "the generated .py and .m
+  file should show the use of the delay value": MATLAB's model takes it as `InputDelay`, and both scripts compute the
+  model's response at the measurement's frequencies with the delay applied, $e^{-j\omega T}$ written out, beside the
+  data.
+
+### 113.9 Why the fit and the exported model take $H_1$ as measured
+
+The user asked whether the fit of a measurement normalized at 1 kHz should be based on the normalized result. It should
+not, and the dialog has never done so: it fits $H_1$ as measured, a run measured normalized with its 1 kHz value added
+back (Section 111.15). Only what is drawn follows the normalization.
+
+- The 1k Norm switch divides every point by one complex number, $c = H(1\ \mathrm{kHz})$. A constant factor moves no
+  pole and no zero; it changes the gain only, $K \to K/c$.
+- The magnitude of $c$ is harmless. $K/\lvert c \rvert$ is a gain like any other, each point's SNR stays as it was,
+  since signal and noise are divided alike, and the fit is the same.
+- The phase of $c$ is not. $K/c$ is complex: a rotation by $-\arg c$ at every frequency. A model with real coefficients,
+  a real gain and its complex roots in pairs has $H(-f) = \overline{H(f)}$, and no such model turns the phase by one
+  angle at every frequency, except 180° with a negative gain; a delay turns it in proportion to $f$. The fit then builds
+  the rotation from roots the system does not have, a ladder of real poles and zeros alternating over the band, as a
+  rational function approximates a constant phase, and the system's own roots move or are lost.
+- The 1 kHz value is itself measured or interpolated. Dividing by it puts its error on every point alike, and the 1 kHz
+  point becomes exactly one, with no variance; the test of Eq. 456 takes each point's noise as its own and independent,
+  which then no longer holds.
+
+Table 290 shows it on response A of Section 111.3, fitted by the gateway's own code
+(`scripts_archive/pz_fit/pzfit_norm_question.py`, `research_records/pz_fit/norm_question.txt`). Dividing by the
+magnitude leaves the roots and $\chi^2_\nu$ as they were and divides $K$ by 4.94. A's phase at 1 kHz is $-179.35^\circ$,
+nearly a sign, which a negative gain gives; the $0.65^\circ$ left still adds a right-half-plane pair near 166 Hz and
+moves the 19.98 Hz pole to 19.33 Hz. With A's delay of 0.25 ms taken out, the phase at 1 kHz is $-89.34^\circ$, and the
+normalized data take 11 poles and 10 zeros, a ladder from 18 Hz to 25 kHz, with no pole near 20 Hz left.
+
+*Table 290. Response A of Section 111.3 fitted by the gateway (Max Order, SNR weights, the test of Eq. 456 with $k = 3$)
+as measured and normalized at 1 kHz: the phase divided out, the outcome, the free poles and zeros, $\chi^2_\nu$ and the
+roots. The delay is entered as A's 0.25 ms in the first three rows and none in the last two; with the delay fitted the
+normalized rows give 4 poles and 2 zeros, and 11 and 9.*
+
+| Data fitted | Phase divided out | Outcome | Poles / zeros | $\chi^2_\nu$ | Roots |
+|---|---|---|---|---|---|
+| A as measured | none | Good | 3 / 1 | 0.829 | 19.98 Hz; 999.83 Hz with $Q$ 5.00; a zero at 0.083 Hz |
+| A, its magnitude at 1 kHz divided out | none | Good | 3 / 1 | 0.829 | The same; $K$ divided by 4.94 |
+| A, 1k Norm | $-179.35^\circ$ | Good | 4 / 3 | 1.07 | 19.33 Hz; 998.75 Hz with $Q$ 4.99; a right-half-plane pole and zero at 167 and 165 Hz; zeros at 0.23 Hz and 932 kHz |
+| A without its delay, as measured | none | Good | 3 / 1 | 0.829 | As in the first row |
+| A without its delay, 1k Norm | $-89.34^\circ$ | Good | 11 / 10 | 1.10 | 999.16 Hz with $Q$ 4.97, and 19 real roots from 18 Hz to 25 kHz alternating between poles and zeros, 9 in the right half-plane; no pole near 20 Hz |
+
+So the fit and the exported model keep $H_1$ as measured, and the normalization is shown where it belongs: the overlay
+is normalized by the value the data it is drawn over were divided by (`fitOverlay` in `fra.js`), the list's new entry
+takes the measurement's 1k Norm switch (Section 111.15), and the exported scripts divide the model's response by the
+same value as the data (Section 113.8).

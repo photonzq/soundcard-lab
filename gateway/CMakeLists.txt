@@ -184,11 +184,31 @@ if(MSVC)
 else()
     target_compile_options(gateway_lib PUBLIC -Wall -Wextra)
 endif()
+# The announcement by mDNS (src/announce.h; framework_plan.md, Section 112): on by default; OFF builds the gateway
+# without it on every system, and it then says at its start that it was built so.
+option(SCM_MDNS "Announce the gateway on the network by mDNS" ON)
+if(NOT SCM_MDNS)
+    target_compile_definitions(gateway_lib PRIVATE SCM_NO_MDNS=1)
+    message(STATUS "mDNS: off (SCM_MDNS=OFF)")
+endif()
 if(WIN32)
     target_link_libraries(gateway_lib PUBLIC ws2_32 iphlpapi)  # iphlpapi: the network addresses (net_addresses.cpp)
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(gateway_lib PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+    # mDNS through Avahi (src/announce_linux.cpp; framework_plan.md, Section 112): its headers at build time only, from
+    # libavahi-client-dev; the library is loaded when the gateway starts (dlopen), so that a computer without Avahi
+    # runs the gateway unannounced. Without the headers the gateway is built without mDNS and says so when it starts.
+    if(SCM_MDNS)
+        find_path(AVAHI_CLIENT_INCLUDE_DIR avahi-client/client.h)
+    endif()
+    if(SCM_MDNS AND AVAHI_CLIENT_INCLUDE_DIR)
+        target_compile_definitions(gateway_lib PRIVATE SCM_HAVE_AVAHI=1)
+        target_include_directories(gateway_lib SYSTEM PRIVATE "${AVAHI_CLIENT_INCLUDE_DIR}")
+        message(STATUS "mDNS: Avahi's headers in ${AVAHI_CLIENT_INCLUDE_DIR}")
+    elseif(SCM_MDNS)
+        message(STATUS "mDNS: Avahi's headers (libavahi-client-dev) not found; the gateway is built without mDNS")
+    endif()
 endif()
 
 add_executable(gateway src/main.cpp)

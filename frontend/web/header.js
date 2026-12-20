@@ -493,19 +493,101 @@
         }, true);
     }
 
+    // ---- floating dialogs: a title bar to drag them by, the close button in it (interfaces.md, Section 9.10) --------
+    // Every floating dialog (dialog.floating, not modal, opened with show()) begins with its title, an h2, and ends
+    // with a row of buttons whose Close shuts it. Here the h2 becomes a title bar, as a window's: the title on the
+    // left, the dialog's own Close button moved to its right end as the system's close glyph (its listeners and id
+    // unchanged), and the bar to drag the dialog by. A row left without buttons goes. Dialogs the pages hold are done
+    // now, and those a script builds later at their first show(). Each opener still places its dialog at its button
+    // when it opens.
+    const DIALOG_MARGIN = 8;  // px kept between a dialog and the window's edges, as the openers keep it
+    const fitDialog = dialog => {
+        if (!dialog.open) return;
+        const r = dialog.getBoundingClientRect();
+        const left = Math.max(DIALOG_MARGIN, Math.min(r.left, innerWidth - r.width - DIALOG_MARGIN));
+        const top = Math.max(DIALOG_MARGIN, Math.min(r.top, innerHeight - r.height - DIALOG_MARGIN));
+        if (left !== r.left) dialog.style.left = left + "px";
+        if (top !== r.top) dialog.style.top = top + "px";
+    };
     // A floating editor can change size as settings appear, or outlive a window resize.
-    if (typeof ResizeObserver !== "undefined") {
-        const fitDialog = dialog => {
-            if (!dialog.open) return;
-            const r = dialog.getBoundingClientRect();
-            const left = Math.max(8, Math.min(r.left, innerWidth - r.width - 8));
-            const top = Math.max(8, Math.min(r.top, innerHeight - r.height - 8));
-            if (left !== r.left) dialog.style.left = left + "px";
-            if (top !== r.top) dialog.style.top = top + "px";
-        };
-        const observer = new ResizeObserver(entries => entries.forEach(e => fitDialog(e.target)));
-        document.querySelectorAll("dialog.floating").forEach(dialog => observer.observe(dialog));
+    const resized = typeof ResizeObserver !== "undefined" ?
+        new ResizeObserver(entries => entries.forEach(e => fitDialog(e.target))) : null;
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function")
         window.addEventListener("resize", () => document.querySelectorAll("dialog.floating[open]").forEach(fitDialog));
+
+    // Dragging by the title bar: the dialog follows the pointer and stays inside the window; a press on the bar's
+    // buttons (the information icon, Close) does what it did. An open information bubble of the dialog shuts first,
+    // since it would stay where it was.
+    const dragBy = (dialog, bar) => {
+        bar.addEventListener("pointerdown", ev => {
+            if (ev.button !== 0 || ev.target.closest("button, a, input, select, .info-pop")) return;
+            const r = dialog.getBoundingClientRect();
+            const dx = ev.clientX - r.left, dy = ev.clientY - r.top;
+            dialog.querySelectorAll(".info-pop").forEach(p => {
+                try { if (p.matches(":popover-open")) p.hidePopover(); } catch (e) { /* no popovers */ }
+            });
+            const move = e => {
+                const w = dialog.offsetWidth, h = dialog.offsetHeight;
+                dialog.style.left = Math.round(Math.max(DIALOG_MARGIN, Math.min(e.clientX - dx,
+                    innerWidth - w - DIALOG_MARGIN))) + "px";
+                dialog.style.top = Math.round(Math.max(DIALOG_MARGIN, Math.min(e.clientY - dy,
+                    innerHeight - h - DIALOG_MARGIN))) + "px";
+            };
+            const end = e => {
+                if (bar.hasPointerCapture && bar.hasPointerCapture(e.pointerId)) bar.releasePointerCapture(e.pointerId);
+                bar.removeEventListener("pointermove", move);
+                bar.removeEventListener("pointerup", end);
+                bar.removeEventListener("pointercancel", end);
+            };
+            if (bar.setPointerCapture) bar.setPointerCapture(ev.pointerId);
+            bar.addEventListener("pointermove", move);
+            bar.addEventListener("pointerup", end);
+            bar.addEventListener("pointercancel", end);
+            ev.preventDefault();  // no text selected while dragging
+        });
+    };
+
+    const titleBar = dialog => {
+        if (!dialog || !dialog.classList || !dialog.classList.contains("floating") || !dialog.dataset ||
+            dialog.dataset.titleBar) return;
+        dialog.dataset.titleBar = "1";
+        if (resized) resized.observe(dialog);
+        const kids = el => Array.from((el && el.children) || []);
+        const bar = kids(dialog).find(c => c.tagName === "H2");
+        if (!bar || !bar.classList) return;
+        bar.classList.add("dlg-bar");
+        const row = kids(dialog).find(c => c.classList && c.classList.contains("dialog-buttons"));
+        const close = kids(row).find(b => b.tagName === "BUTTON" && /close$/.test(b.id || ""));
+        if (close && bar.appendChild) {
+            close.classList.add("dlg-close");
+            close.textContent = "\uE8BB";  // ChromeClose, the title bar's close glyph in Segoe Fluent Icons
+            if (close.setAttribute) close.setAttribute("aria-label", "Close");
+            close.title = "Close";
+            bar.appendChild(close);
+            if (!kids(row).length && row.remove) row.remove();
+        }
+        if (bar.addEventListener) dragBy(dialog, bar);
+    };
+    document.querySelectorAll("dialog.floating").forEach(titleBar);
+    // Opening a dialog focuses its field with autofocus or, without one, its first control in the document's order
+    // (the dialog focusing steps of show()), which the close glyph has become now that it heads the dialog: a press of
+    // Enter or Space would then shut what was just opened. The glyph is disabled while show() runs, so the focus goes
+    // where it went before the glyph moved; a dialog with no other control (Preset loaded) then holds the focus
+    // itself, and it goes to the glyph, as it went to Close at the dialog's foot.
+    if (typeof HTMLDialogElement !== "undefined" && HTMLDialogElement.prototype.show) {
+        const show = HTMLDialogElement.prototype.show;
+        HTMLDialogElement.prototype.show = function () {
+            titleBar(this);
+            const close = !this.open && this.querySelector && this.querySelector(":scope > h2.dlg-bar > .dlg-close");
+            if (!close || close.disabled) return show.apply(this, arguments);
+            close.disabled = true;
+            try {
+                return show.apply(this, arguments);
+            } finally {
+                close.disabled = false;
+                if (document.activeElement === this) close.focus();
+            }
+        };
     }
 
     // ---- clipped text shown whole on hover --------------------------------------------------------------------------

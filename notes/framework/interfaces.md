@@ -447,7 +447,7 @@ The gateway is a compiled program on the engine's computer (`gateway/`, plan Sec
 oscilloscope and spectrum with the commands of Section 11.3 and forwards their results (Section 10), computes the rows
 of the spectrogram and the measurements of Section 18, serves the page and its files over HTTP, and talks to the page
 over one WebSocket. It listens on every network interface unless told otherwise (Section 8.9):
-`gateway.exe [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR]`, with `recorder.exe` (Section 15.5) in the same
+`gateway.exe [--local-only | --host 0.0.0.0] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR] [--no-mdns] [--mdns-name NAME]`, with `recorder.exe` (Section 15.5) in the same
 folder; `--web` names the folder of the pages, by default `frontend/web`. `start.ps1` in the repository's root starts
 the engine and the gateway together.
 
@@ -1073,7 +1073,8 @@ Controller off; on the Impedance page Save result CSV, Save spot CSV, Start spot
 Export set; on the Calibration page one Start tone or Stop tone per output; on the Filters page Switch off, or Switch
 off input n while one channel is chosen; removing an item is "×" with a title "Remove …", the Calibration page's curves
 "Remove input n's curve", a Generator row "Remove Tone 2", a meter panel "Remove Ch 1 · RMS", a trend trace and a filter
-block likewise; the Close glyph closes only a plot panel, and a settings button reads "Settings…", except a meter
+block likewise; the Close glyph closes only a plot panel or, in its title bar, a floating dialog (Section 9.10), and a
+settings button reads "Settings…", except a meter
 panel's head, which keeps the Settings glyph (titled "Settings") so that the panel's title has its room (the user's
 choice); the Lock-in page's demodulator buttons take two rows, Set demodulator and Demodulator off then Auto phase and
 Restart, and the fast demodulator's two, since the longer names do not fit one row of a side panel); Save CSV and Save
@@ -1583,6 +1584,28 @@ the gateway offers it on the network unless told not to.
   addresses not in the preferred state and those it marks with a random suffix, its temporary ones. With
   `--local-only --ipv6` the gateway prints `open http://127.0.0.1:PORT/ or http://[::1]:PORT/ (this computer only)`,
   and with an IPv6 address in `--host` that address in brackets.
+- **Announced on the network by mDNS.** Once it listens on the network, the gateway registers the pages' service,
+  `_http._tcp` on its port with the TXT entries `txtvers=1` and `path=/`, with the system's own mDNS responder: the
+  DNS Client on Windows (`DnsServiceRegister`) and Avahi on Linux (`libavahi-client`), each loaded when the gateway
+  starts (`gateway/src/announce.h`; framework_plan.md, Section 112). The service's name is `soundcardlab on HOST`, HOST
+  being the computer's own host name, cut to 63 bytes of UTF-8; `--mdns-name NAME` gives another, of at most 63
+  bytes without control characters, dots or backslashes, and a name refused ends the gateway with exit code 2 and
+  the reason. The responder answers for the computer's own name, so `http://HOST.local:PORT/` opens the page wherever
+  names ending in `.local` resolve, and service browsers list the program. On by default; `--no-mdns` switches it
+  off, and a gateway on this computer only (`--local-only`, `127.0.0.1`, `localhost`, `::1`) is not announced. With
+  `--host` and one address the service is announced on that address's interface alone. Every outcome is a console
+  line that begins with `mDNS:`: `mDNS: announcing "NAME" (_http._tcp, port PORT) through Avahi, so that
+  http://HOST.local:PORT/ opens the page` (on Windows, through Windows's DNS Client) at once; then `mDNS: "NAME" is
+  announced on the network`, or `mDNS: "NAME" is taken on the network; announced as "OTHER"` when another device
+  or gateway holds the name and the responder gives the next one, or `mDNS: not announced: REASON`, which names the
+  missing part and its fix (Avahi not installed or not running, a gateway built without Avahi's headers, a Windows
+  without `DnsServiceRegister`). On Linux a gateway started before `avahi-daemon` says so and announces itself once
+  the daemon runs. When the gateway ends it withdraws the service, and the responder sends its goodbye; a gateway
+  that is killed loses its registration with its process (Windows) or its D-Bus connection (Linux). The launcher
+  (`soundcardlab --no-mdns`, `--mdns-name NAME`), `start.ps1 -NoMdns -MdnsName NAME` and `start.sh --no-mdns
+  --mdns-name NAME` pass the options on. `gateway/checks/announce_check.cpp` checks the names, the cases and the lines;
+  `frontend/checks/mdns_live_check.py` finds a running gateway by mDNS queries as another computer would. A gateway
+  built with `-DSCM_MDNS=OFF`, or on Linux without Avahi's headers, announces nothing and says so at its start.
 - **IPv6 only when asked.** Without an option the gateway listens on IPv4 alone, as it always did; IPv6 is opt-in, as
   the user decided. `--ipv6` adds it to the choice above: on every interface one socket takes IPv6 and IPv4 alike
   (CivetWeb's `+PORT`, with `IPV6_V6ONLY` off), and with `--local-only` the gateway listens on `::1` beside
@@ -2689,6 +2712,63 @@ its far ones, where the grid's last lines lie, so that a frame comes out pixel f
 only the plot area"), and no text is drawn twice, which would thicken it on an opaque canvas. Opted in: the main page's scope and spectrum, the lock-in's strip chart and the
 Meters trend, the plots that redraw many times a second; every other plot paints whole, as before.
 
+### 9.10 Floating dialogs have a title bar to move them by, with Close in it
+
+The user asked for the dialogs to be movable, with a title bar that holds the close button where a dialog has one. The
+pages' floating dialogs (`dialog.floating`: not modal, opened with `show()`, placed by their opener beside the button
+that opened them) all begin with their title, an `h2`, and end with a row of buttons whose Close shuts them. So
+`header.js`, which every page loads, gives them all the bar in one place (`titleBar`), and no page's markup changed.
+
+1. **The bar.** The title spans the dialog's top, over the browser's padding of 1em, as a window's title bar does: at
+   least 32 px high, in the page background (`--page`, `#F3F3F3`) with a divider in the plot frame's colour (`--frame`)
+   under it, and the move pointer over it. It keeps the title's information icon where there is one, and it stays at
+   the top while a dialog taller than the window scrolls (`position: sticky`). The styles are `h2.dlg-bar` and
+   `button.dlg-close` in `style.css`.
+2. **Close in the bar.** The dialog's own Close button, the button of its button row whose id ends in "close", moves to
+   the bar's right end with its id and its listeners unchanged, so every page's code that shuts the dialog still does.
+   It shows the close glyph of the Windows icon font (ChromeClose, U+E8BB; Section 9's icon font where Segoe is
+   missing) without a frame, 40 px wide over the bar's height; under the pointer it turns red, in the pages' error
+   colour (`SystemFillColorCritical` [U1]) with a white glyph, as a Windows window's close button does, and a little
+   darker when pressed. Its name for screen readers and its tooltip are "Close". A row left without buttons goes: the
+   knob, the FFT length and window, Settings, Preset loaded, Curve fit, both Automatic refinement dialogs and Plots. A
+   row with other buttons keeps them at the dialog's foot: Start (Source, Tone generator), Refresh (Gain and
+   microphone), Load (Load preset), Apply, Revert and Off (the filter editor), Apply and Off (the modulation editor),
+   and Measure noise, Measure speech, Analyse recording and Cancel (STI levels). Escape shuts every dialog as before.
+3. **Dragging.** A press of the left button on the bar, outside its buttons and the information icon, moves the dialog
+   with the pointer until the button is released (the bar captures the pointer), and the dialog stays 8 px inside the
+   window, the margin the openers keep. An information bubble of the dialog shuts at the press, since it would stay
+   where it was. A press on the icon or on Close does what it did. The dialog keeps its new place while it is open; each
+   opener places it again beside its button when it opens, as before (the user did not ask for places to be kept). A
+   resize of the window, or a dialog grown by settings that appear, brings an open dialog back inside the window.
+4. **The first focus.** Opening a dialog with `show()` focuses its element with `autofocus` or, without one, its first
+   control in the document's order (the dialog focusing steps of HTML). With Close moved to the top, that control
+   became the close glyph in six dialogs (Settings, Load preset, Preset loaded, both Automatic refinement dialogs and
+   Plots), where a press of Enter or Space would have shut the dialog just opened. So the glyph is disabled while
+   `show()` runs, and the focus goes where it went before the glyph moved, which the check below compares with the
+   committed files for every dialog; Preset loaded, whose only control is Close, gives the focus to the glyph, as it
+   gave it to Close at its foot. Opening Settings focuses its first information icon, which shows its bubble; it did
+   so before.
+5. **Dialogs built later.** The dialogs a script builds (the filter and modulation editors, Curve fit, both Automatic
+   refinement dialogs, Settings and the preset windows) get their bar at their first `show()`, through a wrapper of
+   `HTMLDialogElement.prototype.show` in `header.js`; the dialogs a page's markup holds get it when `header.js` loads.
+
+Checks. `scripts_archive/dialog_bar/dialog_bar_shots.py` opens each dialog in a headless Microsoft Edge, the pages
+served as files without a gateway: on the main page the knob, the FFT length and window, Gain and microphone,
+Settings, Load preset and Preset loaded; on the Generator page Source, Tone generator, the filter editor and the
+modulation editor; on the Lock-in page the knob; on the FRA page STI levels, Curve fit and Automatic refinement; on the
+Sweeps page Plots and Automatic refinement (the Generator page's knob and FFT dialogs are the main page's markup and
+were not opened there). Then it opens Settings, the filter editor and Curve fit again in a window 600 px high, where
+they scroll. For each it checks that the title takes one line, that Close is in the bar, that the first focus is the
+one before the glyph moved, that a drag of the bar with the browser's own mouse events moves the dialog by the
+pointer's path (or up to 8 px from an edge), that a drag far past the top left corner stops 8 px inside, that a press
+on the bar's information icon leaves the dialog in place, that the bar stays at the top of a scrolled dialog, and that
+a click on the glyph shuts the dialog. It also places the Tone generator dialog against the right edge of a window
+1600 px wide and narrows the window to 1280 px: the dialog comes back to 8 px inside. All 128 checks pass, and the
+screenshots of every dialog, with the glyph under the pointer and scrolled, were looked at. The pages' node checks
+(`frontend/checks/*.js`, 29 of them) pass. Two earlier runs failed on whole pages (no title bar on any of a page's
+dialogs, an opener that threw) while another session's screenshot script used the same fixed ports, those of
+`knob_shots.py`; a third could not start its file server for that reason. The script now takes ports of its own.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared
@@ -3602,6 +3682,13 @@ whose frequency is not above 0, with a value `null`, or with $H = 0$ is left out
 A request that does not read so is answered at once with `fra_fit`, `ok` false and `error` naming the field, such as
 "settings.poles: a whole number from 0 to 20".
 
+**Refine.** With `start`, `{poles, zeros, delay}`, the roots to start from as a table gives them (`[real, imaginary]`
+in Hz, a complex root standing for its pair) and a fitted delay's start (s), the gateway refines those roots alone at
+their numbers by Eq. 454 of the plan: no reweighted fit, no climb and no second start. `settings.fixed_poles` and
+`fixed_zeros` stay fixed beside them; `mode`, `poles`, `zeros` and `cancel` are not used, and the points need no noise.
+The reply's `why` is `refined`, with one step. The page's Refine sends the table shown this way, its roots marked fixed
+as the fixed ones.
+
 **The fit.** It runs on a task of its own with the gateway's lock released. After each fit of the climb and of the
 reduction the page gets `{type: "fra_fit_progress", id, poles, zeros, score}`, `score` the chosen test's ratio, at most
 1 for a good fit (`null` without noise). A page's newer request stops its older one, and
@@ -3613,7 +3700,7 @@ or the floor above 0); without it they are refused.
 
 | Field | Content |
 |---|---|
-| `why` | `good` (a good fit), `bounds` (none within the bounds: the closest kept), `points` (the climb stopped where a fit would have as many parameters as the data have real values: the closest kept) or `fixed` (Fixed Order) |
+| `why` | `good` (a good fit), `bounds` (none within the bounds: the closest kept), `points` (the climb stopped where a fit would have as many parameters as the data have real values: the closest kept), `fixed` (Fixed Order) or `refined` (a Refine) |
 | `gain`, `delay` | $K$ and $T$ (s) of Eq. 449 |
 | `poles`, `zeros` | The table: `[real, imaginary]` in Hz for each real root and the upper member of each pair (imaginary part above 0), the fixed ones included, ordered by modulus |
 | `pole_fixed`, `zero_fixed` | For each root of the table, true where it was entered as fixed |
@@ -5552,7 +5639,7 @@ field and what it keeps on Save, and the rules for a later version.
 | `set_sensitivity` | `input`, `s_v_per_pa` | $L_\mathrm{FS}$ from $S$ and the input's $K$ (Eq. 79) |
 | `curve_from_fra` | `input`, `run`, `range_rule`, `boost_limit_db` (each optional) | The latest single-channel FRA result, gain and phase, as the input's loopback curve; with `run`, refused unless the latest such result is that run ("refused: input n: the FRA result changed since the preview (run 12, now 13); preview it again"); the rule and limit as `curve_settings` takes them, the input's earlier ones without them |
 | `curve_preview` | `input`, `from` (`fra` or `file`), `run` (optional, with `fra`), `source`, `file`, `text` (with `file`), `range_rule`, `boost_limit_db` | Reads the curve as `curve_from_fra` or `curve_csv` would, designs the equaliser it would load (the rule and limit given, the compensation's tolerance, the sections the input's filter leaves) and sends `calibration_preview` to the page that asked; stores nothing and reloads nothing. Refused as those actions are; an equaliser that cannot be designed is no refusal, the preview then has no equaliser and says why |
-| `curve_csv` | `input`, `source`, `file`, `text`, `range_rule` and `boost_limit_db` (optional) | Reads a curve, or a microphone file with its sensitivity; the rule and limit as for `curve_from_fra` |
+| `curve_csv` | `input`, `source` (`csv`, `mic` or `loopback`, the last for an FRA measurement the page sends as text), `file`, `text`, `range_rule` and `boost_limit_db` (optional) | Reads a curve, or a microphone file with its sensitivity; the rule and limit as for `curve_from_fra` |
 | `curve_settings` | `input`, `range_rule`, `boost_limit_db`, `clear` | Sets the rule and the limit, or removes the curve |
 | `compensation` | `on`, `tolerance_db` | Designs and loads the equalisers, or removes them |
 | `import_csv` | `part`, `text` | Reads factors or SPL offsets |
@@ -5662,6 +5749,19 @@ gateway keeps the kind only as the curve's label. The volume panel names each op
 readable" where the system gives none, "slider at 0" below -120 dB; "No streams." only without a stream. The plot's key
 names each input in its traces' colour on one line. The links read "Save CSV:", the import row is labelled "Import CSV",
 and the values are written through `setText`.
+
+**From FRA takes a measurement of the FRA page's list.** The box beside From FRA holds the measurement's number as
+the FRA page's list shows it (`#1`, `#2` and so on; Section 30.6), 1 at first. From FRA reads that
+measurement from this browser's FRA history (IndexedDB `scm-fra-history`, store `entries`), without changing it:
+where the database does not exist yet, its opening is undone, so that the FRA page still makes it with its store. It
+refuses, on the panel's line, a number that is not a whole number from 1, a number the list does not hold in this
+browser, an incomplete measurement, a two-channel one and one of fewer than two points, as the gateway refuses its
+own latest result (`curve_from_fra`). It sends the measurement's rows as measured, frequency, gain and phase, sorted
+by frequency with a frequency measured twice kept once, as a curve file's text: `curve_preview` with `from` `file`,
+`source` `loopback` and `file` `FRA #N, run R`, and Apply then sends `curve_csv` with the same text. The list is the
+browser's own, so From FRA finds a measurement only in the browser where the FRA page showed it. `curve_from_fra`, the
+gateway's latest result, stays for other clients. `frontend/checks/calibration_page_check.js` checks the box, the
+read, the refusals and the text sent, with a stand-in for IndexedDB.
 
 **A curve is previewed before it applies.** From FRA and a curve file send `curve_preview` with the row's range rule
 and boost limit as they stand, so that the calibration changes only when the user has seen what the curve does. The
@@ -6508,8 +6608,9 @@ As built, the editor also has Revert, which takes back the applied blocks. Its s
 problems, the roots' list, note and the gateway's reply) keep no room (the user's choice, reversing ui_audit.md,
 GEN-18): each takes none while empty and grows to its full text, wrapped, its text also as title (`.gf-line`,
 `generator.css`). The block list takes the height its blocks need and does not scroll on its own; the dialog as a
-whole scrolls when it is taller than the window, with Apply, Revert, Off and Close kept at its bottom over the blocks
-scrolling under them (the dialog's bottom padding moved into their row).
+whole scrolls when it is taller than the window, with Apply, Revert and Off kept at its bottom over the blocks
+scrolling under them (the dialog's bottom padding moved into their row), and Close, the glyph in its title bar, kept
+at its top (Section 9.10).
 It opens beside its filter box unless that covers an open
 settings dialog; then right of that dialog, left of it, or at either window edge, the first place that covers none, else
 the one that covers least. A settings dialog opened later moves it clear (`GenFilter.avoidDialogs`). It keeps each

@@ -10,7 +10,7 @@
 # SIGKILL, the programs keep running: stop them with Ctrl+C in a new run of this script, or kill -INT their processes.
 #
 #   ./start.sh [--shared] [--port 8765] [--local-only | --host 0.0.0.0] [--ipv6] [--no-browser]
-#              [--preset linux-release] [--engine-arg ARG ...]
+#              [--no-mdns] [--mdns-name NAME] [--preset linux-release] [--engine-arg ARG ...]
 #
 # The gateway listens on every network interface by default; --local-only keeps the page to this computer. It listens
 # on IPv4 alone unless --ipv6, or an IPv6 address in --host, asks for IPv6 as well.
@@ -23,6 +23,8 @@ set -u
 port=8765
 host=0.0.0.0
 ipv6=0
+no_mdns=0
+mdns_name=""
 shared=0
 browser=1
 preset=linux-release
@@ -33,7 +35,7 @@ nl='
 usage() {
     cat <<'EOF'
 usage: ./start.sh [--shared] [--port 8765] [--local-only | --host 0.0.0.0] [--ipv6] [--no-browser]
-                  [--preset linux-release] [--engine-arg ARG ...]
+                  [--no-mdns] [--mdns-name NAME] [--preset linux-release] [--engine-arg ARG ...]
 
   --shared          the input and the output through PipeWire's shared device, so that other programs keep using
                     the sound card (by default the engine opens the card itself, exclusively)
@@ -46,6 +48,9 @@ usage: ./start.sh [--shared] [--port 8765] [--local-only | --host 0.0.0.0] [--ip
   --ipv6            IPv6 as well as IPv4 (the gateway listens on IPv4 alone without it): every interface, or with
                     --local-only also http://[::1]:N/
   --no-browser      does not open the page
+  --no-mdns         no announcement on the network; by default the gateway announces itself by mDNS as
+                    "soundcardlab on HOST", so that http://HOST.local:N/ opens the page
+  --mdns-name NAME  the name it announces instead (at most 63 bytes, no dot or backslash)
   --preset P        the preset build to start (linux-release, linux-debug, linux-tsan)
   --engine-arg ARG  one more option for the engine (repeat it; the engine's --help lists them)
 
@@ -61,13 +66,15 @@ while [ $# -gt 0 ]; do
         --local-only) host=127.0.0.1 ;;
         --ipv6) ipv6=1 ;;
         --no-browser) browser=0 ;;
-        --port|--host|--preset|--engine-arg)
+        --no-mdns) no_mdns=1 ;;
+        --port|--host|--preset|--engine-arg|--mdns-name)
             if [ $# -lt 2 ]; then say "$1 needs a value."; usage >&2; exit 2; fi
             case "$1" in
                 --port) port=$2 ;;
                 --host) host=$2 ;;
                 --preset) preset=$2 ;;
                 --engine-arg) engine_args="$engine_args$2$nl" ;;
+                --mdns-name) mdns_name=$2 ;;
             esac
             shift ;;
         -h|--help) usage; exit 0 ;;
@@ -162,7 +169,10 @@ gpid=""
 if [ -z "$stop" ]; then
     gw_ipv6=""  # empty, or the one word --ipv6, so it is left unquoted below
     if [ "$ipv6" -eq 1 ]; then gw_ipv6=--ipv6; fi
-    setsid "$gateway" --host "$host" $gw_ipv6 --port "$port" --web "$root/frontend/web" &
+    gw_mdns=""  # empty, or the one word --no-mdns; a name, which may hold spaces, goes quoted below
+    if [ "$no_mdns" -eq 1 ]; then gw_mdns=--no-mdns; fi
+    setsid "$gateway" --host "$host" $gw_ipv6 $gw_mdns ${mdns_name:+--mdns-name} ${mdns_name:+"$mdns_name"} \
+        --port "$port" --web "$root/frontend/web" &
     gpid=$!
 fi
 

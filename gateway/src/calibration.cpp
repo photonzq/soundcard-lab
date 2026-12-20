@@ -1391,8 +1391,10 @@ bool do_curve_preview(int ch, const Msg* m, std::string* say_out, std::string* e
             return false;
         }
         pts = got.points;
+        // loopback: an FRA measurement the Calibration page took from its browser's FRA history and sent as a file's
+        // text (interfaces.md, Section 22.5)
         const std::string src = mstr(m, "source", "csv");
-        source = (src == "csv" || src == "mic") ? src : "csv";
+        source = (src == "csv" || src == "mic" || src == "loopback") ? src : "csv";
         file = utf8_prefix(mstr(m, "file", ""), 120);
         if (got.has_sensitivity_dbfs)
             note = "applying also sets a full-scale sine of " + fmt_f(93.98 - got.sensitivity_dbfs, 2) +
@@ -1862,7 +1864,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         const std::string src = mstr(m, "source", "csv");
         e.has_curve = true;
         e.curve = CalCurveData{};
-        e.curve.source = (src == "csv" || src == "mic") ? src : "csv";
+        e.curve.source = (src == "csv" || src == "mic" || src == "loopback") ? src : "csv";
         e.curve.file = utf8_prefix(mstr(m, "file", ""), 120);
         e.curve.points = got.points;
         e.curve.range_rule = old_rule;

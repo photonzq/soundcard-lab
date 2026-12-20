@@ -37,17 +37,17 @@ ok   reweighted fit, B at 10/9 runs: value true, reference true, error 0, tolera
 ok   reweighted fit, B at 10/9, poles within a decade of the region, largest relative difference: value 1.75544182993e-15, reference 0, error 1.76e-15, tolerance 1e-06
 ok   reweighted fit, B at 10/9, zeros within a decade of the region, largest relative difference: value 2.29185517574e-15, reference 0, error 2.29e-15, tolerance 1e-06
 ok   reweighted fit, B at 10/9, gain: value 99.2803621288, reference 99.2803621288, error 5.73e-16, tolerance 1e-06
-info reweighted fit, B at 10/9: 7 passes (Python 7), 11.3 ms; roots outside the decade differ by 3.11e-13
+info reweighted fit, B at 10/9: 7 passes (Python 7), 11.7 ms; roots outside the decade differ by 3.11e-13
 ok   reweighted fit, C at 8/0 runs: value true, reference true, error 0, tolerance 0
 ok   reweighted fit, C at 8/0, poles within a decade of the region, largest relative difference: value 1.25513824344e-13, reference 0, error 1.26e-13, tolerance 1e-06
 ok   reweighted fit, C at 8/0, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 1e-06
 ok   reweighted fit, C at 8/0, gain: value 9.99906428331e+23, reference 9.99906428331e+23, error 6.85e-15, tolerance 1e-06
-info reweighted fit, C at 8/0: 6 passes (Python 6), 2.5 ms; roots outside the decade differ by 0.00e+00
+info reweighted fit, C at 8/0: 6 passes (Python 6), 2.4 ms; roots outside the decade differ by 0.00e+00
 ok   reweighted fit, E at 20/19 runs: value true, reference true, error 0, tolerance 0
 ok   reweighted fit, E at 20/19, poles within a decade of the region, largest relative difference: value 2.60047709125e-15, reference 0, error 2.6e-15, tolerance 1e-06
 ok   reweighted fit, E at 20/19, zeros within a decade of the region, largest relative difference: value 2.70328451071e-15, reference 0, error 2.7e-15, tolerance 1e-06
 ok   reweighted fit, E at 20/19, gain: value 448.473134669, reference 448.473134669, error 8.87e-16, tolerance 1e-06
-info reweighted fit, E at 20/19: 11 passes (Python 11), 107.9 ms; roots outside the decade differ by 7.58e-12
+info reweighted fit, E at 20/19: 11 passes (Python 11), 99.1 ms; roots outside the decade differ by 7.58e-12
 ok   fit, A, delay entered fits: value true, reference true, error 0, tolerance 0
 ok   fit, A, delay entered, outcome: value good, reference good, error 0, tolerance 0
 ok   fit, A, delay entered, the fits made: value (1,1)(2,2)(3,3)(3,2)(3,1)(3,0), reference (1,1)(2,2)(3,3)(3,2)(3,1)(3,0), error 0, tolerance 0
@@ -63,7 +63,7 @@ ok   fit, A, delay entered, gain: value 999590.085501, reference 999590.085501, 
 ok   fit, A, delay entered, the fitted response against Python's, largest difference over the noise: value 3.40890700822e-14, reference 0, error 3.41e-14, tolerance 0.01
 ok   fit, A, delay entered, poles within a decade of the region, largest relative difference: value 2.84266250794e-17, reference 0, error 2.84e-17, tolerance 0.0001
 ok   fit, A, delay entered, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
-info fit, A, delay entered: 6 ms (Python 61 ms); roots outside the decade differ by 5.49e-15; chi2/nu 0.8294
+info fit, A, delay entered: 4 ms (Python 50 ms); roots outside the decade differ by 5.49e-15; chi2/nu 0.8294
 ok   fit, A, delay fitted fits: value true, reference true, error 0, tolerance 0
 ok   fit, A, delay fitted, outcome: value good, reference good, error 0, tolerance 0
 ok   fit, A, delay fitted, the fits made: value (1,1)(2,2)(3,3)(3,2)(3,1)(3,0), reference (1,1)(2,2)(3,3)(3,2)(3,1)(3,0), error 0, tolerance 0
@@ -80,7 +80,7 @@ ok   fit, A, delay fitted, delay, s: value 0.000250009429019, reference 0.000250
 ok   fit, A, delay fitted, the fitted response against Python's, largest difference over the noise: value 8.83242350638e-14, reference 0, error 8.83e-14, tolerance 0.01
 ok   fit, A, delay fitted, poles within a decade of the region, largest relative difference: value 1.77822776637e-16, reference 0, error 1.78e-16, tolerance 0.0001
 ok   fit, A, delay fitted, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
-info fit, A, delay fitted: 10 ms (Python 169 ms); roots outside the decade differ by 2.53e-14; chi2/nu 0.8316
+info fit, A, delay fitted: 8 ms (Python 135 ms); roots outside the decade differ by 2.53e-14; chi2/nu 0.8316
 ok   fit, A, test of Eq. 457 fits: value true, reference true, error 0, tolerance 0
 ok   fit, A, test of Eq. 457, outcome: value good, reference good, error 0, tolerance 0
 ok   fit, A, test of Eq. 457, the fits made: value (1,1)(2,2)(3,3)(3,2)(3,1)(3,0), reference (1,1)(2,2)(3,3)(3,2)(3,1)(3,0), error 0, tolerance 0
@@ -96,7 +96,7 @@ ok   fit, A, test of Eq. 457, gain: value 999590.085501, reference 999590.085501
 ok   fit, A, test of Eq. 457, the fitted response against Python's, largest difference over the noise: value 3.40890700822e-14, reference 0, error 3.41e-14, tolerance 0.01
 ok   fit, A, test of Eq. 457, poles within a decade of the region, largest relative difference: value 2.84266250794e-17, reference 0, error 2.84e-17, tolerance 0.0001
 ok   fit, A, test of Eq. 457, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
-info fit, A, test of Eq. 457: 6 ms (Python 57 ms); roots outside the decade differ by 5.49e-15; chi2/nu 0.8294
+info fit, A, test of Eq. 457: 4 ms (Python 41 ms); roots outside the decade differ by 5.49e-15; chi2/nu 0.8294
 ok   fit, A, Fixed Order 6/6 with the cancellation fits: value true, reference true, error 0, tolerance 0
 ok   fit, A, Fixed Order 6/6 with the cancellation, outcome: value fixed, reference fixed, error 0, tolerance 0
 ok   fit, A, Fixed Order 6/6 with the cancellation, the fits made: value (6,6), reference (6,6), error 0, tolerance 0
@@ -112,7 +112,7 @@ ok   fit, A, Fixed Order 6/6 with the cancellation, gain: value 1.19863986261e-0
 ok   fit, A, Fixed Order 6/6 with the cancellation, the fitted response against Python's, largest difference over the noise: value 4.42576648843e-09, reference 0, error 4.43e-09, tolerance 0.01
 ok   fit, A, Fixed Order 6/6 with the cancellation, poles within a decade of the region, largest relative difference: value 1.29764857592e-12, reference 0, error 1.3e-12, tolerance 0.0001
 ok   fit, A, Fixed Order 6/6 with the cancellation, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
-info fit, A, Fixed Order 6/6 with the cancellation: 16 ms (Python 85 ms); roots outside the decade differ by 3.70e-09; chi2/nu 0.8275
+info fit, A, Fixed Order 6/6 with the cancellation: 11 ms (Python 104 ms); roots outside the decade differ by 3.70e-09; chi2/nu 0.8275
 ok   fit, A, region 100 Hz to 10 kHz fits: value true, reference true, error 0, tolerance 0
 ok   fit, A, region 100 Hz to 10 kHz, outcome: value good, reference good, error 0, tolerance 0
 ok   fit, A, region 100 Hz to 10 kHz, the fits made: value (1,1)(2,2)(3,3)(3,2)(3,1)(3,0), reference (1,1)(2,2)(3,3)(3,2)(3,1)(3,0), error 0, tolerance 0
@@ -128,7 +128,7 @@ ok   fit, A, region 100 Hz to 10 kHz, gain: value 1000347.98329, reference 10003
 ok   fit, A, region 100 Hz to 10 kHz, the fitted response against Python's, largest difference over the noise: value 4.44795632431e-14, reference 0, error 4.45e-14, tolerance 0.01
 ok   fit, A, region 100 Hz to 10 kHz, poles within a decade of the region, largest relative difference: value 8.16173087092e-16, reference 0, error 8.16e-16, tolerance 0.0001
 ok   fit, A, region 100 Hz to 10 kHz, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
-info fit, A, region 100 Hz to 10 kHz: 4 ms (Python 52 ms); roots outside the decade differ by 1.19e-14; chi2/nu 0.8737
+info fit, A, region 100 Hz to 10 kHz: 2 ms (Python 34 ms); roots outside the decade differ by 1.19e-14; chi2/nu 0.8737
 ok   fit, A, a fixed pole at -20 Hz fits: value true, reference true, error 0, tolerance 0
 ok   fit, A, a fixed pole at -20 Hz, outcome: value good, reference good, error 0, tolerance 0
 ok   fit, A, a fixed pole at -20 Hz, the fits made: value (1,1)(2,2)(2,1)(2,0), reference (1,1)(2,2)(2,1)(2,0), error 0, tolerance 0
@@ -144,7 +144,7 @@ ok   fit, A, a fixed pole at -20 Hz, gain: value 999637.656539, reference 999637
 ok   fit, A, a fixed pole at -20 Hz, the fitted response against Python's, largest difference over the noise: value 6.49659400057e-14, reference 0, error 6.5e-14, tolerance 0.01
 ok   fit, A, a fixed pole at -20 Hz, poles within a decade of the region, largest relative difference: value 1.42134556981e-17, reference 0, error 1.42e-17, tolerance 0.0001
 ok   fit, A, a fixed pole at -20 Hz, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
-info fit, A, a fixed pole at -20 Hz: 4 ms (Python 58 ms); roots outside the decade differ by 1.31e-14; chi2/nu 0.8263
+info fit, A, a fixed pole at -20 Hz: 1 ms (Python 22 ms); roots outside the decade differ by 1.31e-14; chi2/nu 0.8263
 ok   fit, A, uniform weights, Fixed Order 3/1 fits: value true, reference true, error 0, tolerance 0
 ok   fit, A, uniform weights, Fixed Order 3/1, outcome: value fixed, reference fixed, error 0, tolerance 0
 ok   fit, A, uniform weights, Fixed Order 3/1, the fits made: value (3,1), reference (3,1), error 0, tolerance 0
@@ -160,7 +160,7 @@ ok   fit, A, uniform weights, Fixed Order 3/1, gain: value 1002643.07471, refere
 ok   fit, A, uniform weights, Fixed Order 3/1, the fitted response against Python's, largest difference over the noise: value 4.99608560949e-14, reference 0, error 5e-14, tolerance 0.01
 ok   fit, A, uniform weights, Fixed Order 3/1, poles within a decade of the region, largest relative difference: value 1.42124425913e-17, reference 0, error 1.42e-17, tolerance 0.0001
 ok   fit, A, uniform weights, Fixed Order 3/1, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
-info fit, A, uniform weights, Fixed Order 3/1: 1 ms (Python 5 ms); roots outside the decade differ by 4.49e-14; chi2/nu 0.9035
+info fit, A, uniform weights, Fixed Order 3/1: 0 ms (Python 4 ms); roots outside the decade differ by 4.49e-14; chi2/nu 0.9035
 ok   fit, A, floor 2 % fits: value true, reference true, error 0, tolerance 0
 ok   fit, A, floor 2 %, outcome: value good, reference good, error 0, tolerance 0
 ok   fit, A, floor 2 %, the fits made: value (1,1)(2,2)(3,3)(3,2)(3,1)(3,0), reference (1,1)(2,2)(3,3)(3,2)(3,1)(3,0), error 0, tolerance 0
@@ -176,7 +176,7 @@ ok   fit, A, floor 2 %, gain: value 999486.330146, reference 999486.330146, erro
 ok   fit, A, floor 2 %, the fitted response against Python's, largest difference over the noise: value 8.02946165625e-14, reference 0, error 8.03e-14, tolerance 0.01
 ok   fit, A, floor 2 %, poles within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
 ok   fit, A, floor 2 %, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
-info fit, A, floor 2 %: 7 ms (Python 57 ms); roots outside the decade differ by 3.24e-14; chi2/nu 0.2073
+info fit, A, floor 2 %: 4 ms (Python 42 ms); roots outside the decade differ by 3.24e-14; chi2/nu 0.2073
 ok   fit, A, no SNR, Fixed Order 3/1 fits: value true, reference true, error 0, tolerance 0
 ok   fit, A, no SNR, Fixed Order 3/1, outcome: value fixed, reference fixed, error 0, tolerance 0
 ok   fit, A, no SNR, Fixed Order 3/1, the fits made: value (3,1), reference (3,1), error 0, tolerance 0
@@ -189,7 +189,7 @@ ok   fit, A, no SNR, Fixed Order 3/1, gain: value 1002643.07445, reference 10026
 ok   fit, A, no SNR, Fixed Order 3/1, the fitted response against Python's, largest difference over the noise: value 4.42029582076e-13, reference 0, error 4.42e-13, tolerance 0.01
 ok   fit, A, no SNR, Fixed Order 3/1, poles within a decade of the region, largest relative difference: value 1.42124425918e-17, reference 0, error 1.42e-17, tolerance 0.0001
 ok   fit, A, no SNR, Fixed Order 3/1, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
-info fit, A, no SNR, Fixed Order 3/1: 1 ms (Python 8 ms); roots outside the decade differ by 1.10e-15; chi2/nu nan
+info fit, A, no SNR, Fixed Order 3/1: 1 ms (Python 6 ms); roots outside the decade differ by 1.10e-15; chi2/nu nan
 ok   fit, B fits: value true, reference true, error 0, tolerance 0
 ok   fit, B, outcome: value good, reference good, error 0, tolerance 0
 ok   fit, B, the fits made: value (1,1)(2,2)(3,3)(4,4)(5,5)(6,6)(7,7)(8,8)(9,9)(10,10)(10,9)(10,8), reference (1,1)(2,2)(3,3)(4,4)(5,5)(6,6)(7,7)(8,8)(9,9)(10,10)(10,9)(10,8), error 0, tolerance 0
@@ -205,7 +205,7 @@ ok   fit, B, gain: value 99.2763242485, reference 99.2763242485, error 7.16e-16,
 ok   fit, B, the fitted response against Python's, largest difference over the noise: value 7.58708561855e-13, reference 0, error 7.59e-13, tolerance 0.01
 ok   fit, B, poles within a decade of the region, largest relative difference: value 9.10935026724e-18, reference 0, error 9.11e-18, tolerance 0.0001
 ok   fit, B, zeros within a decade of the region, largest relative difference: value 1.66946360781e-16, reference 0, error 1.67e-16, tolerance 0.0001
-info fit, B: 590 ms (Python 1736 ms); roots outside the decade differ by 3.57e-13; chi2/nu 0.9967
+info fit, B: 314 ms (Python 1016 ms); roots outside the decade differ by 3.57e-13; chi2/nu 0.9967
 ok   fit, C fits: value true, reference true, error 0, tolerance 0
 ok   fit, C, outcome: value good, reference good, error 0, tolerance 0
 ok   fit, C, the fits made: value (1,1)(2,2)(3,3)(4,4)(5,5)(6,6)(7,7)(8,8)(8,7)(8,6)(8,5)(8,4)(8,3)(8,2)(8,1)(8,0), reference (1,1)(2,2)(3,3)(4,4)(5,5)(6,6)(7,7)(8,8)(8,7)(8,6)(8,5)(8,4)(8,3)(8,2)(8,1)(8,0), error 0, tolerance 0
@@ -221,7 +221,7 @@ ok   fit, C, gain: value 9.9990611349e+23, reference 9.9990611349e+23, error 3.4
 ok   fit, C, the fitted response against Python's, largest difference over the noise: value 1.1322097734e-10, reference 0, error 1.13e-10, tolerance 0.01
 ok   fit, C, poles within a decade of the region, largest relative difference: value 5.40567360294e-14, reference 0, error 5.41e-14, tolerance 0.0001
 ok   fit, C, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
-info fit, C: 204 ms (Python 1119 ms); roots outside the decade differ by 0.00e+00; chi2/nu 0.9666
+info fit, C: 151 ms (Python 825 ms); roots outside the decade differ by 0.00e+00; chi2/nu 0.9666
 ok   fit, A, relative weights, Fixed Order 3/1 fits: value true, reference true, error 0, tolerance 0
 ok   fit, A, relative weights, Fixed Order 3/1, outcome: value fixed, reference fixed, error 0, tolerance 0
 ok   fit, A, relative weights, Fixed Order 3/1, the fits made: value (3,1), reference (3,1), error 0, tolerance 0
@@ -257,8 +257,8 @@ info fit, D, Fixed Order 2/0: 0 ms (Python 3 ms); roots outside the decade diffe
 ok   fit, E fits: value true, reference true, error 0, tolerance 0
 ok   fit, E, outcome: value good, reference good, error 0, tolerance 0
 ok   fit, E, the fits made: value (1,1)(2,2)(3,3)(4,4)(5,5)(6,6)(7,7)(8,8)(9,9)(10,10)(11,11)(12,12)(13,13)(14,14)(15,15)(16,16)(17,17)(18,18)(19,19)(20,20)(20,19)(20,18), reference (1,1)(2,2)(3,3)(4,4)(5,5)(6,6)(7,7)(8,8)(9,9)(10,10)(11,11)(12,12)(13,13)(14,14)(15,15)(16,16)(17,17)(18,18)(19,19)(20,20)(20,19)(20,18), error 0, tolerance 0
-ok   fit, E, each step's score, largest relative difference over 0.05 sqrt(2/nu): value 5.20523675145e-06, reference 0, error 5.21e-06, tolerance 1
-info fit, E: the steps' scores differ by 9.22e-09 relative at most
+ok   fit, E, each step's score, largest relative difference over 0.05 sqrt(2/nu): value 6.39692075511e-11, reference 0, error 6.4e-11, tolerance 1
+info fit, E: the steps' scores differ by 1.14e-13 relative at most
 ok   fit, E, free poles: value 20, reference 20, error 0, tolerance 0
 ok   fit, E, free zeros: value 19, reference 19, error 0, tolerance 0
 ok   fit, E, poles cancelled: value 0, reference 0, error 0, tolerance 0
@@ -269,7 +269,56 @@ ok   fit, E, gain: value 448.461863569, reference 448.461863569, error 1.65e-15,
 ok   fit, E, the fitted response against Python's, largest difference over the noise: value 7.55434164465e-12, reference 0, error 7.55e-12, tolerance 0.01
 ok   fit, E, poles within a decade of the region, largest relative difference: value 1.88504305288e-16, reference 0, error 1.89e-16, tolerance 0.0001
 ok   fit, E, zeros within a decade of the region, largest relative difference: value 2.91338510688e-17, reference 0, error 2.91e-17, tolerance 0.0001
-info fit, E: 5310 ms (Python 10047 ms); roots outside the decade differ by 2.80e-13; chi2/nu 0.9718
+info fit, E: 3234 ms (Python 5273 ms); roots outside the decade differ by 2.80e-13; chi2/nu 0.9718
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed fits: value true, reference true, error 0, tolerance 0
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, outcome: value refined, reference refined, error 0, tolerance 0
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, the fits made: value (3,1), reference (3,1), error 0, tolerance 0
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, each step's score, largest relative difference over 0.05 sqrt(2/nu): value 5.32327111383e-13, reference 0, error 5.32e-13, tolerance 1
+info fit, A, Refine from the 6/6 fit with its two extra zeros removed: the steps' scores differ by 2.38e-15 relative at most
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, free poles: value 3, reference 3, error 0, tolerance 0
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, free zeros: value 1, reference 1, error 0, tolerance 0
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, poles cancelled: value 0, reference 0, error 0, tolerance 0
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, points: value 128, reference 128, error 0, tolerance 0
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, chi2/nu: value 0.82939215742, reference 0.82939215742, error 2.41e-15, tolerance 0.0001
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, error-to-signal level, dB: value -41.771512969, reference -41.771512969, error 1.85e-13, tolerance 0.001
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, gain: value 999590.086216, reference 999590.086216, error 5.82e-16, tolerance 0.0001
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, the fitted response against Python's, largest difference over the noise: value 8.20483864351e-14, reference 0, error 8.2e-14, tolerance 0.01
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, poles within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
+ok   fit, A, Refine from the 6/6 fit with its two extra zeros removed, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
+info fit, A, Refine from the 6/6 fit with its two extra zeros removed: 0 ms (Python 2 ms); roots outside the decade differ by 2.33e-15; chi2/nu 0.8294
+ok   fit, A, Refine with the delay fitted from 0.245 ms fits: value true, reference true, error 0, tolerance 0
+ok   fit, A, Refine with the delay fitted from 0.245 ms, outcome: value refined, reference refined, error 0, tolerance 0
+ok   fit, A, Refine with the delay fitted from 0.245 ms, the fits made: value (3,1), reference (3,1), error 0, tolerance 0
+ok   fit, A, Refine with the delay fitted from 0.245 ms, each step's score, largest relative difference over 0.05 sqrt(2/nu): value 4.16474762028e-13, reference 0, error 4.16e-13, tolerance 1
+info fit, A, Refine with the delay fitted from 0.245 ms: the steps' scores differ by 1.86e-15 relative at most
+ok   fit, A, Refine with the delay fitted from 0.245 ms, free poles: value 3, reference 3, error 0, tolerance 0
+ok   fit, A, Refine with the delay fitted from 0.245 ms, free zeros: value 1, reference 1, error 0, tolerance 0
+ok   fit, A, Refine with the delay fitted from 0.245 ms, poles cancelled: value 0, reference 0, error 0, tolerance 0
+ok   fit, A, Refine with the delay fitted from 0.245 ms, points: value 128, reference 128, error 0, tolerance 0
+ok   fit, A, Refine with the delay fitted from 0.245 ms, chi2/nu: value 0.83163136896, reference 0.83163136896, error 1.87e-15, tolerance 0.0001
+ok   fit, A, Refine with the delay fitted from 0.245 ms, error-to-signal level, dB: value -41.7578766446, reference -41.7578766446, error 1.49e-13, tolerance 0.001
+ok   fit, A, Refine with the delay fitted from 0.245 ms, gain: value 999603.193024, reference 999603.193024, error 3.49e-16, tolerance 0.0001
+ok   fit, A, Refine with the delay fitted from 0.245 ms, delay, s: value 0.00025000942902, reference 0.00025000942902, error 0, tolerance 1e-09
+ok   fit, A, Refine with the delay fitted from 0.245 ms, the fitted response against Python's, largest difference over the noise: value 5.59068898443e-14, reference 0, error 5.59e-14, tolerance 0.01
+ok   fit, A, Refine with the delay fitted from 0.245 ms, poles within a decade of the region, largest relative difference: value 1.7782277634e-16, reference 0, error 1.78e-16, tolerance 0.0001
+ok   fit, A, Refine with the delay fitted from 0.245 ms, zeros within a decade of the region, largest relative difference: value 0, reference 0, error 0, tolerance 0.0001
+info fit, A, Refine with the delay fitted from 0.245 ms: 0 ms (Python 3 ms); roots outside the decade differ by 1.48e-14; chi2/nu 0.8316
+ok   fit, E, Refine from its fit with its highest pair removed fits: value true, reference true, error 0, tolerance 0
+ok   fit, E, Refine from its fit with its highest pair removed, outcome: value refined, reference refined, error 0, tolerance 0
+ok   fit, E, Refine from its fit with its highest pair removed, the fits made: value (18,19), reference (18,19), error 0, tolerance 0
+ok   fit, E, Refine from its fit with its highest pair removed, each step's score, largest relative difference over 0.05 sqrt(2/nu): value 8.72654358111e-14, reference 0, error 8.73e-14, tolerance 1
+info fit, E, Refine from its fit with its highest pair removed: the steps' scores differ by 1.56e-16 relative at most
+ok   fit, E, Refine from its fit with its highest pair removed, free poles: value 18, reference 18, error 0, tolerance 0
+ok   fit, E, Refine from its fit with its highest pair removed, free zeros: value 19, reference 19, error 0, tolerance 0
+ok   fit, E, Refine from its fit with its highest pair removed, poles cancelled: value 0, reference 0, error 0, tolerance 0
+ok   fit, E, Refine from its fit with its highest pair removed, points: value 800, reference 800, error 0, tolerance 0
+ok   fit, E, Refine from its fit with its highest pair removed, chi2/nu: value 1612.64112553, reference 1612.64112553, error 2.82e-16, tolerance 0.0001
+ok   fit, E, Refine from its fit with its highest pair removed, error-to-signal level, dB: value -13.5184634978, reference -13.5184634978, error 1.78e-15, tolerance 0.001
+ok   fit, E, Refine from its fit with its highest pair removed, gain: value 3.63797640313e-08, reference 3.63797640313e-08, error 5.33e-14, tolerance 0.0001
+ok   fit, E, Refine from its fit with its highest pair removed, the fitted response against Python's, largest difference over the noise: value 1.6397688076e-11, reference 0, error 1.64e-11, tolerance 0.01
+ok   fit, E, Refine from its fit with its highest pair removed, poles within a decade of the region, largest relative difference: value 2.6770813594e-16, reference 0, error 2.68e-16, tolerance 0.0001
+ok   fit, E, Refine from its fit with its highest pair removed, zeros within a decade of the region, largest relative difference: value 5.86265925594e-13, reference 0, error 5.86e-13, tolerance 0.0001
+info fit, E, Refine from its fit with its highest pair removed: 54 ms (Python 130 ms); roots outside the decade differ by 5.01e-14; chi2/nu 1612.6411
 ok   rules, Max Order without an SNR and with the floor 0 is refused: value true, reference true, error 0, tolerance 0
 ok   rules, Max Order without an SNR runs on the floor's noise: value true, reference true, error 0, tolerance 0
 ok   rules, Fixed Order with 19 free and 2 fixed poles is refused (20 at most): value true, reference true, error 0, tolerance 0
@@ -304,5 +353,11 @@ ok   message, refused: 21 poles: value settings.poles: a whole number from 0 to 
 ok   message, refused: an unknown test: value settings.test: one of chi2, hp, reference settings.test: one of chi2, hp, error 0, tolerance 0
 ok   message, refused: a fixed root not a pair: value settings.fixed_poles: each root a pair [real, imaginary] of finite numbers in Hz, reference settings.fixed_poles: each root a pair [real, imaginary] of finite numbers in Hz, error 0, tolerance 0
 ok   message, refused: the region's ends crossed: value settings: f_lo below f_hi, reference settings: f_lo below f_hi, error 0, tolerance 0
+ok   message, refused: a start that is no object: value start: an object {poles, zeros, delay}, reference start: an object {poles, zeros, delay}, error 0, tolerance 0
+ok   message, refused: a start's root not a pair: value start.poles: each root a pair [real, imaginary] of finite numbers in Hz, reference start.poles: each root a pair [real, imaginary] of finite numbers in Hz, error 0, tolerance 0
+ok   message, a request with a start is read: value true, reference true, error 0, tolerance 0
+ok   message, the start read: refine only, two poles listed, one zero, its delay: value true, reference true, error 0, tolerance 0
+ok   message, a Refine's outcome: value refined, reference refined, error 0, tolerance 0
+ok   message, a Refine makes one fit, at the start's orders (3 poles): value 3, reference 3, error 0, tolerance 0
 ok   message, a fit stopped after its second step ends without a result, "cancelled": value true, reference true, error 0, tolerance 0
-0 of 275 checks failed
+0 of 324 checks failed

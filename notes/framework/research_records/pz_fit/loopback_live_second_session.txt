@@ -1,0 +1,73 @@
+engine: --capture-device "Analog 1/2" --render-device "Playback 1/2" --rate 192000 --ring-seconds 40
+input Analog 1/2 (3- E2x2), 192000 Hz, 2 channels, exclusive; output Playback 1/2 (3- E2x2), 192000 Hz, 2 channels, exclusive
+pilot: output 1 to input 1, 5 points from 200 Hz to 20 kHz at -30 dBFS
+  pilot: reply ok True, run 1, total 5, message 'Aligning output and input.', warning ''
+  pilot: status complete, 5 of 5, 'Measurement complete.'
+         200.0 Hz  gain   -33.66 dB  phase     1.99 deg  SNR   76.4 dB
+         632.5 Hz  gain   -33.66 dB  phase     0.99 deg  SNR   80.7 dB
+        2000.0 Hz  gain   -33.66 dB  phase     1.44 deg  SNR   81.5 dB
+        6324.6 Hz  gain   -33.67 dB  phase     3.95 deg  SNR   79.4 dB
+       20000.0 Hz  gain   -33.75 dB  phase    11.68 deg  SNR   80.9 dB
+main run: 12 points from 0.5 Hz to 20 Hz at -10.00 dBFS (largest pilot gain -33.66 dB), about 111 s
+  main: reply ok True, run 2, total 12, message 'Aligning output and input.', warning ''
+  main: status complete, 12 of 12, 'Measurement complete.'
+  result fields: run 2, level_dbfs -10.0, settle_ms 70.0, dwell_ms 800.0, dwell_max_ms 32000.0, offset_frames 9931.358808891964, sample_rate 192000.0, output 0, response 0, reference -1, normalized False, filtered False
+      f (Hz)   gain (dB)  phase (deg)  SNR (dB)
+         0.500   -68.221    -119.663      58.0
+         0.699   -60.491    -145.468      65.6
+         0.978   -53.804    -172.500      65.3
+         1.367   -48.191     160.082      64.2
+         1.912   -43.658     133.110      63.6
+         2.674   -40.179     107.510      64.1
+         3.740   -37.678      84.264      65.2
+         5.230   -36.008      64.450      66.7
+         7.313   -34.976      48.152      68.9
+        10.227   -34.379      35.504      74.1
+        14.302   -34.049      26.067      86.2
+        20.000   -33.872      19.238      90.5
+main run: 25 points from 60000 Hz to 95900 Hz at -10.00 dBFS (largest pilot gain -33.66 dB), about 8 s
+  main: reply ok True, run 3, total 25, message 'Aligning output and input.', warning ''
+  main: status complete, 25 of 25, 'Measurement complete.'
+  result fields: run 3, level_dbfs -10.0, settle_ms 70.0, dwell_ms 240.0, dwell_max_ms 240.0, offset_frames 9931.358808891964, sample_rate 192000.0, output 0, response 0, reference -1, normalized False, filtered False
+      f (Hz)   gain (dB)  phase (deg)  SNR (dB)
+     60000.000   -34.582    -170.199      92.7
+     61183.934   -34.621    -118.205      92.7
+     62391.227   -34.661     -65.314      93.2
+     63622.344   -34.700     -11.536      92.4
+     64877.754   -34.741      43.123      90.4
+     66157.938   -34.785      98.668      90.5
+     67463.383   -34.834     155.114      90.7
+     68794.578   -34.883    -147.541      89.6
+     70152.047   -34.932     -89.327      89.7
+     71536.305   -34.983     -30.282      86.9
+     72947.875   -35.037      29.568      85.6
+     74387.297   -35.099      90.184      82.9
+     75855.125   -35.169     151.538      82.7
+     77351.914   -35.249    -146.426      83.7
+     78878.242   -35.335     -83.832      83.0
+     80434.680   -35.433     -20.814      82.5
+     82021.836   -35.558      42.450      80.2
+     83640.312   -35.705     105.787      79.7
+     85290.719   -35.879     168.798      79.4
+     86973.695   -36.089    -129.207      78.3
+     88689.875   -36.418     -69.524      77.9
+     90439.922   -37.156     -13.994      76.4
+     92224.500   -38.932      35.512      74.9
+     94044.297   -42.907      74.318      71.5
+     95900.000   -49.160      67.498      64.1
+engine: shutting down
+engine log, last lines:
+[17:04:57] [engine] FRA state -> measuring
+[17:04:57] [engine] FRA state -> complete: Measurement complete.
+[17:04:57] [engine] cmd FRA_START (target 0): ok - Aligning output and input.
+[17:04:57] [engine] FRA state -> aligning: Measurement complete.
+[17:04:57] [engine] FRA state -> measuring: Measurement complete.
+[17:06:49] [engine] FRA state -> complete: Measurement complete.
+[17:06:49] [engine] cmd FRA_START (target 0): ok - Aligning output and input.
+[17:06:49] [engine] FRA state -> aligning: Measurement complete.
+[17:06:49] [engine] FRA state -> measuring: Measurement complete.
+[17:06:58] [engine] FRA state -> complete: Measurement complete.
+[17:06:58] [engine] cmd SHUTDOWN (target 0): ok - shutting down
+stopped
+
+exit code 0

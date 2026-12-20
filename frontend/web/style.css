@@ -734,6 +734,43 @@ dialog.floating {
 }
 dialog.floating p { contain: inline-size; }
 
+/* A floating dialog's title bar (header.js, titleBar): its h2 across the dialog's top, over the browser's padding of
+   1em, as a window's title bar is, in the page's background with a divider under it; it stays at the top while the
+   dialog scrolls, and the dialog is dragged by it (interfaces.md, Section 9.10). The close button at its right end is
+   drawn as on a Windows window's title bar: the close glyph ChromeClose, 40 px wide over the bar's height, without a
+   frame, red under the pointer in the pages' error colour (SystemFillColorCritical [U1]), a little darker pressed. */
+dialog.floating > h2.dlg-bar {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    margin: -1em -1em 8px -1em;
+    padding: 0 0 0 1em;
+    background: var(--page);
+    border-bottom: 1px solid var(--frame);
+    position: sticky;
+    top: -1em;
+    z-index: 1;
+    cursor: move;
+    user-select: none;
+    touch-action: none;
+}
+dialog.floating > h2.dlg-bar > button.info { cursor: help; }
+button.dlg-close {
+    margin-left: auto;
+    align-self: stretch;
+    width: 40px;
+    min-width: 40px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    font-family: var(--icons);
+    font-size: 10px;
+    font-weight: normal;
+    cursor: default;
+}
+button.dlg-close:enabled:hover { background: var(--error); color: #fff; }
+button.dlg-close:enabled:active { background: color-mix(in srgb, var(--error), black 10%); color: #fff; }
+
 dialog .form {
     grid-template-columns: auto 230px;
 }
