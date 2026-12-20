@@ -1595,6 +1595,10 @@ stay in `e2x2_rate/`. Run these from this folder unless a row says otherwise.
 | `frame_drops_note/readme_step7_revise.py` | Step 7 of `engine/README.md` brought into line with Section 11: the cause left open between the firmware and the USB controller's timing, the queue the flag keeps named, about one transfer queued without it. | Historical |
 | `frame_drops_note/stage_readme_rows.py` | Stages only these rows of the archive README when another session has uncommitted rows in it: the committed README with these rows becomes the staged blob, the working file is left as it is. | Historical |
 | `frame_drops_note/readme_revision_rows.py` | These rows. | Historical |
+| `frame_drops_note/section10_7.md` | The text of the note's Section 10.7, as inserted: ASIO runs above the driver's USB layer, so it cannot queue more than WASAPI with the same buffer setting, but it bypasses Windows' audio engine, keeps input and output aligned at the interface, and gives every channel at once. | Note |
+| `frame_drops_note/insert_section10_7.py` | Inserts Section 10.7 before Section 11, adds [FD12] (the driver's history, V4.86.0), extends [FD1] with the manual's Sections 1.2 and 1.3, and points Section 10.5's digital-loop item to 10.7. | Historical |
+| `frame_drops_note/point_section10_7.py` | Names Section 10.7 in Section 10's opening paragraph. | Historical |
+| `frame_drops_note/readme_section10_7_rows.py` | These rows. | Historical |
 | `frame_drops_note/readme_frame_drops.py` | These rows and the three figure rows' new wording. | Historical |
 
 The sources of Section 10 and what each says are listed in
