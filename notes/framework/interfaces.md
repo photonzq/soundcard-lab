@@ -4766,6 +4766,13 @@ page can move either to another endpoint while the engine runs:
    At startup `--capture-device` and `--render-device` also accept a word of the identifier or name such as
    `E2x2`. `--rate 192000` sets both exclusive streams. Space-separated `SCM_ENGINE_ARGS` follow the command
    line, so `--capture-exclusive --render-exclusive` can override shared mode in a launcher.
+   With `--asio NAME` (Windows builds with `ENGINE_WITH_ASIO`), the engine runs both streams on that ASIO driver
+   instead of WASAPI, with every channel of it, and the driver's callback feeds both. The input and the output are
+   the driver's inputs and outputs. Their status carries the name `ASIO: ` followed by the driver's own name, and the
+   identifier `asio:NAME`. The input takes positions as exact, keeps every half and has no time rule.
+   `--asio-size N` chooses the driver's buffer in frames per half (default: its preferred size), and `--rate` its
+   rate (default: the driver's). While the engine runs on ASIO, codes 60 and 64 and the codes that switch Windows'
+   enhancements are refused (`framework_plan.md`, Section 110.18).
 2. **Reopening on another endpoint.** Code 60 takes an endpoint identifier in its text field and code 64 does
    the same for the output (Section 5); an identifier is 55 characters on this computer and the field holds 63.
    A reopened input gets a new stream slot and new live processing (Section 17.4); a reopened output gets a new

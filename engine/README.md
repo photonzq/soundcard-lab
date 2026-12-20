@@ -565,7 +565,8 @@ distributed under GPLv3, with its source. To make one:
 4. Built so far: the control thread, the driver list and the probe `asio_probe` (`--driver`, `--size`, `--rate`,
    `--run SECONDS`), and the ASIO stream (`src/asio_stream.h`), whose work at each buffer switch is the portable core
    `src/asio_core.h`. `asio_core_checks` checks the core with a simulated driver on every platform, and
-   `asio_stream_check` (in the diagnostics) runs the stream on a real driver. The engine does not use the stream yet.
+   `asio_stream_check` (in the diagnostics) runs the stream on a real driver. `engine --asio NAME` (with
+   `--asio-size N`) runs both of the engine's streams on that driver; the pages cannot choose it yet.
 
 ## Next steps
 
