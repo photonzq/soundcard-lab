@@ -3,11 +3,13 @@ Section 8.9; gateway/src/announce.h).
 
 It starts gateways of its own, without an engine, on every network interface (the announcement's case) and finds them
 as any computer on the network would: by multicast DNS queries for _http._tcp.local, sent from a port of its own to
-224.0.0.251:5353, whose answers come back to that port (RFC 6762, Section 6.7). For each gateway it checks the
+224.0.0.251:5353 with the bit that asks for a unicast answer (RFC 6762, Section 5.4), which comes back to that port.
+Windows's DNS Client answered such queries but not the same query without the bit (framework_plan.md, Section
+112.7), which RFC 6762, Section 6.7 has a responder answer too. For each gateway it checks the
 console's lines that begin with "mDNS:", the service instance in the answers (its name, the SRV record's port and the
 TXT entries txtvers=1 and path=/), and that the instance is gone once the gateway has shut down. It also checks
 --no-mdns, --local-only, a name --mdns-name refuses, the default name "soundcardlab on HOST", and two gateways that ask
-for the same name, of which the responder renames one.
+for the same name, of which the responder renames one, and both names gone once both have shut down.
 
     python frontend/checks/mdns_live_check.py
 
@@ -122,8 +124,8 @@ def local_ipv4():
 
 
 def query(name, qtype, seconds=1.5):
-    """Every record answered within the time to a one-shot query for (name, qtype), sent three times out of each
-    interface from a port of its own."""
+    """Every record answered within the time to a query for (name, qtype) that asks for unicast answers, sent three
+    times out of each interface from a port of its own."""
     records = []
     socks = []
     for addr in [None] + local_ipv4():
@@ -140,7 +142,8 @@ def query(name, qtype, seconds=1.5):
         s.setblocking(False)
         socks.append(s)
     qid = random.randrange(1, 65535)
-    packet = struct.pack("!6H", qid, 0, 1, 0, 0, 0) + encode_name(name) + struct.pack("!HH", qtype, 1)
+    # class IN (1) with the top bit set: the question asks for a unicast answer (RFC 6762, Section 5.4)
+    packet = struct.pack("!6H", qid, 0, 1, 0, 0, 0) + encode_name(name) + struct.pack("!HH", qtype, 0x8001)
     end = time.monotonic() + seconds
     next_send, sends = 0.0, 0
     while time.monotonic() < end:
@@ -327,6 +330,9 @@ def main():
         a.shutdown()
         if b is not None:
             b.shutdown()
+    time.sleep(1.0)
+    left = sorted(l for l in instances() if l.startswith(twin))
+    check("both names gone after both shutdowns", left, [])
 
     print(f"\n{count - failed} of {count} checks passed")
     return 0 if failed == 0 else 1

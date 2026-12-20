@@ -90,6 +90,10 @@ struct State {
     decltype(&DnsServiceDeRegister) dereg = nullptr;
     decltype(&DnsServiceFreeInstance) free_instance = nullptr;
     PDNS_SERVICE_INSTANCE instance = nullptr;  // the gateway's own, freed after the deregistration
+    // The DNS Client's copy of what it registered, kept for the deregistration: when the name asked for was taken it
+    // carries the name the DNS Client gave instead (NAME(1)), and only a deregistration with that name, the port and
+    // the TXT entries withdraws it (framework_plan.md, Section 112.7).
+    PDNS_SERVICE_INSTANCE registered = nullptr;
     DNS_SERVICE_REGISTER_REQUEST request{};
     IP4_ADDRESS ip4 = 0;
     IP6_ADDRESS ip6{};
@@ -104,11 +108,17 @@ struct State {
 State g;
 
 // The DNS Client's answer to the registration, on a thread of its own: the instance it registered (a copy for the
-// caller to free), which may carry another name than the one asked for when that was taken.
+// caller to free), which carries another name than the one asked for when that was taken. It is kept for the
+// deregistration.
 VOID WINAPI on_registered(DWORD status, PVOID, PDNS_SERVICE_INSTANCE instance) {
     if (status == ERROR_SUCCESS) {
         const std::string got = instance ? announce_instance_label(narrow(instance->pszInstanceName)) : g.name;
         g.log(got.empty() || got == g.name ? announce_line_done(g.name) : announce_line_renamed(g.name, got));
+        std::lock_guard<std::mutex> lock(g.mu);
+        if (instance != nullptr && g.registered == nullptr) {
+            g.registered = instance;
+            return;
+        }
     } else {
         g.log(announce_line_failed("the DNS Client did not register the service: " + error_text(status)));
     }
@@ -203,6 +213,11 @@ bool announce_start(const AnnounceRequest& r, AnnounceLog log, std::string* why)
 void announce_stop() {
     if (!g.registering) return;
     g.registering = false;
+    {
+        // the instance as registered, under the name the DNS Client gave it; before its answer, the one asked for
+        std::lock_guard<std::mutex> lock(g.mu);
+        if (g.registered != nullptr) g.request.pServiceInstance = g.registered;
+    }
     g.request.pRegisterCompletionCallback = on_withdrawn;  // the deregistration reports through the same request
     if (g.dereg(&g.request, nullptr) == DNS_REQUEST_PENDING) {
         // The responder's goodbye goes out before the gateway ends; the registration would also end with the
@@ -213,6 +228,9 @@ void announce_stop() {
     }
     g.free_instance(g.instance);
     g.instance = nullptr;
+    std::lock_guard<std::mutex> lock(g.mu);
+    if (g.registered != nullptr) g.free_instance(g.registered);
+    g.registered = nullptr;
 }
 
 #endif  // _WIN32
