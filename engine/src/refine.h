@@ -21,8 +21,9 @@
 // wider than one finest spacing, leaving parts down to half of it; plan Section 108.10.) At most `room` positions are
 // returned: the intervals with the largest changes first.
 //
-// The decided defaults (plan Section 108.9 and the user's settings at the build): T = 2 dB, R = 100, k = 3, a cap of
-// 200 points added, the phase test off with P = 30 degrees, the trend test off.
+// The decided defaults (plan Sections 108.9 and 108.10, the user's settings): T = 2 dB, R = 200, k = 3, a cap of 200
+// points added, the phase test off with P = 30 degrees, the trend test off. R = 200, finer than the 3563A's 100, gives
+// the accuracy the design's model had at 100 (plan Section 108.10, Table 265), which the user chose.
 #pragma once
 
 #include <algorithm>
@@ -34,7 +35,7 @@
 struct RefineSettings {
     bool on = false;
     double threshold_db = 2.0;  // T, the 3563A's
-    double finest = 100.0;      // R: no interval split below 1/R of the grid's spacing (the 3563A's 100)
+    double finest = 200.0;      // R: no part of a split interval finer than 1/R of the grid's spacing (the 3563A's 100)
     double k = 3.0;             // the noise margin, standard deviations of the difference's scatter
     int64_t cap = 200;          // points added at most; 0: no cap
     bool phase = false;         // the phase test

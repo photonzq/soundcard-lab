@@ -434,7 +434,7 @@ int main() {
         if (g_cmds.size() == 2) {
             check_num("refining start: code 89 first", static_cast<double>(g_cmds[0].code),
                       static_cast<double>(CMD_FRA_REFINE), 0.0);
-            check_vec("refining start: args T, R, k, P (the decided defaults)", g_cmds[0].args, {2.0, 100.0, 3.0, 30.0},
+            check_vec("refining start: args T, R, k, P (the decided defaults)", g_cmds[0].args, {2.0, 200.0, 3.0, 30.0},
                       0.0);
             check_num("refining start: iargs[0] on (bit 0)", static_cast<double>(g_cmds[0].iargs[0]), 1.0, 0.0);
             check_num("refining start: iargs[1] the cap", static_cast<double>(g_cmds[0].iargs[1]), 200.0, 0.0);

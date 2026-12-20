@@ -1371,8 +1371,8 @@ process.exitCode = failed.length ? 1 : 0;
         deliver(stateMsg());
         $("start").click();
         const off = lastStart()?.refine;
-        check("Run sends the refinement off with the decided settings (1 = off, 2 dB, 1/100, k 3, cap 200, P 30, no " +
-              "phase or trend test)", off && off.on === false && off.threshold_db === 2 && off.finest === 100 &&
+        check("Run sends the refinement off with the decided settings (1 = off, 2 dB, 1/200, k 3, cap 200, P 30, no " +
+              "phase or trend test)", off && off.on === false && off.threshold_db === 2 && off.finest === 200 &&
               off.k === 3 && off.cap === 200 && off.phase_deg === 30 && off.phase === false && off.trend === false &&
               !("quantity" in off) ? 1 : 0, 1, 0);
         vm.runInContext("pending = false; status = {run: 0, phase: 'idle', done: 0, total: 0}", sandbox);

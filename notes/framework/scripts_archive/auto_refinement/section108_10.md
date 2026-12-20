@@ -3,6 +3,7 @@
 The user asked for the refinement to be built in a separate clone of the repository, and set the five software
 settings of Table 260 when the build started: the threshold $T = 2$ dB, the finest spacing 1/100 of the grid's, the
 noise margin $k = 3$, a cap of 200 points added, and the phase test's $P = 30^\circ$, the 3563A's values where it has one.
+After item 2's comparison the user changed the finest spacing's default to 1/200.
 The build follows Section 108.9, with one correction to the design's model (item 2) and one to the text of Section
 108.9 (the paragraph after the list). The 3563A's auto gain (Section 108.1) is not part of it. What was built:
 
@@ -28,7 +29,8 @@ The build follows Section 108.9, with one correction to the design's model (item
    rises from 3.095 dB to 3.235 dB, with 8.4 points fewer. The resonance of $Q = 10$, the Butterworth response and the
    flat response do not change. Figure 342 shows at which positions of the resonance the error grows. With the finest
    spacing at 1/200 the rule as built measures the resonance exactly as the model did at 1/100, at every one of the 64
-   positions. The finest spacing is a setting of the popup and stays at the 1/100 the user set.
+   positions. After this comparison the user set the finest spacing's default to 1/200, so that the rule as built
+   keeps the design's accuracy; the popup still sets any other fraction.
 3. **The Sweeps page refines in its loop** (`gateway/src/sweeper.cpp`, `run_sweep`). The start message's `refine`
    turns it on; `gateway/src/refine_msg.h` reads it, for the FRA's start as well. After a step is measured, and once
    the steps the rule inserted in that inner sweep are all measured, the rule runs on the inner sweep's points sorted
@@ -99,7 +101,10 @@ the grid's, and for the design's model at 1/100; the last two lie on each other 
 `scripts_archive/auto_refinement/fig_refine_built.py`.*
 
 **The checks pass on Windows and on the Linux test computer.** On Windows the debug builds ran them; on the Linux test
-computer a release build of the branch ran them, with no compiler warning.
+computer a release build of the branch ran them, with no compiler warning. Both ran with the finest spacing's default
+at 1/100; after the change to 1/200 the checks it touches ran again on Windows and pass (`dsp_checks`, `fra_check`,
+`sweep_check`, `preset_check`, `main_check` and the two page checks), with Table 266's values at the new default and
+the other numbers below unchanged.
 
 - `check_refine` in `engine/diagnostics/dsp_checks.cpp` compares the rule with `refine_check_references.py`, which
   writes it again in Python, on known responses over the FRA page's default grid (Table 266), and checks the scatter of
@@ -128,21 +133,21 @@ computer a release build of the branch ran them, with no compiler warning.
 - Both pages were rendered in headless Edge from a static copy with the popup open, and looked at.
 
 *Table 266. The rule's checks in the engine (`dsp_checks`, `check_refine`) against `refine_check_references.py`, on
-the FRA page's default grid with the decided settings unless the case says otherwise, every point measured exactly
-(no noise) unless an SNR is given; the passes until nothing qualifies. Spacing: the smallest spacing between two points
-over the finest spacing allowed.*
+the FRA page's default grid with the decided settings (the finest spacing 1/200 of the grid's) unless the case says
+otherwise, every point measured exactly (no noise) unless an SNR is given; the passes until nothing qualifies.
+Spacing: the smallest spacing between two points over the finest spacing allowed.*
 
 | Case | Passes | Points added | Highest (dB) | Lowest (dB) | Spacing |
 |---|---|---|---|---|---|
-| Resonance, $Q = 50$ at 1.1 kHz | 3 | 64 | 33.908 | −38.239 | 1.042 |
-| Notch, 40 dB, $Q = 5$ at 1 kHz | 3 | 45 | −0.002 | −40.000 | 1.316 |
-| Butterworth, 4th order at 1 kHz | 1 | 37 | 0.000 | −80.000 | 20.000 |
-| Flat | 0 | 0 | 0.000 | 0.000 | 100.000 |
-| Flat delayed by 1 ms, the phase test on | 4 | 106 | 0.000 | 0.000 | 2.083 |
-| Butterworth at 1 kHz, the trend test on | 1 | 2 | 0.000 | −80.000 | 50.000 |
-| Resonance at 1.1 kHz, every point at 20 dB SNR | 3 | 52 | 33.850 | −38.239 | 1.250 |
-| Resonance at 1.1 kHz, every point at 40 dB SNR | 3 | 64 | 33.908 | −38.239 | 1.042 |
-| Resonance at 1.1 kHz, a cap of 20 | 1 | 20 | 33.243 | −38.239 | 9.091 |
+| Resonance, $Q = 50$ at 1.1 kHz | 4 | 65 | 33.978 | −38.239 | 1.250 |
+| Notch, 40 dB, $Q = 5$ at 1 kHz | 3 | 53 | −0.002 | −40.000 | 1.053 |
+| Butterworth, 4th order at 1 kHz | 1 | 37 | 0.000 | −80.000 | 40.000 |
+| Flat | 0 | 0 | 0.000 | 0.000 | 200.000 |
+| Flat delayed by 1 ms, the phase test on | 4 | 106 | 0.000 | 0.000 | 4.167 |
+| Butterworth at 1 kHz, the trend test on | 1 | 2 | 0.000 | −80.000 | 100.000 |
+| Resonance at 1.1 kHz, every point at 20 dB SNR | 3 | 52 | 33.850 | −38.239 | 2.500 |
+| Resonance at 1.1 kHz, every point at 40 dB SNR | 4 | 65 | 33.978 | −38.239 | 1.250 |
+| Resonance at 1.1 kHz, a cap of 20 | 1 | 20 | 33.243 | −38.239 | 18.182 |
 | Resonance at 1.1 kHz, the finest spacing 1/10 | 2 | 39 | 33.243 | −38.239 | 1.000 |
 
 ![Figure 343](figures/framework_refine_built.png)

@@ -1,7 +1,7 @@
 """Numbers for plan Section 108.10, the automatic refinement as built. Prints:
 
 1. The decided rule as built (engine/src/refine.h, written again in refine_check_references.positions): the 3563A's
-   test with the test for an extreme, T = 2 dB, the finest spacing 1/100 of the grid's, no noise, intervals split in
+   test with the test for an extreme, T = 2 dB, the finest spacing 1/100 or 1/200 of the grid's, no noise, intervals split in
    proportion to their change, no part of a split interval finer than the finest spacing. On the FRA page's default
    grid (100 Hz to 10 kHz, 20 points) with each feature at 64 positions across 885.9 to 1128.8 Hz
    (refinement_numbers.positions): per response the mean points added, the largest number of passes, the median and
@@ -104,12 +104,13 @@ def main():
     print(f"{'response':<24} {'rule':<9} {'mean added':>10} {'max passes':>10} {'median err dB':>13} "
           f"{'worst err dB':>12} {'mean time s':>11}")
     for name, make, kind, true in rn.families():
-        for label, fn in (("as built", refine_built), ("R = 200", lambda r: refine_built(r, R=200.0)),
+        for label, fn in (("R = 100", lambda r: refine_built(r, R=100.0)), ("R = 200", lambda r: refine_built(r, R=200.0)),
                           ("model", lambda r: rn.refine(r, criterion="bracket"))):
             ma, mp, med, worst, mt = statistics(make, kind, true, fn)
             print(f"{name:<24} {label:<9} {ma:10.1f} {mp:10d} {med:13.3f} {worst:12.3f} {mt:11.2f}")
     print()
-    print("2. The FRA's check in the simulated loop: biquad low-pass 1.1 kHz, Q 5, x 0.5, 300 Hz to 3 kHz, 6 points")
+    print("2. The FRA's check in the simulated loop: biquad low-pass 1.1 kHz, Q 5, x 0.5, 300 Hz to 3 kHz, 6 points, "
+          "the decided settings (finest 1/200)")
     grid, levels, passes, device = biquad_case()
     print("grid:", ", ".join(f"{f:.1f} Hz {g:.3f} dB" for f, g in zip(grid, levels)))
     total = 0

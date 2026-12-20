@@ -11,7 +11,8 @@ those of refinement_numbers.py (the FRA page's default grid, 100 Hz to 10 kHz in
 noise margin, the phase test and the cap, the rule is refinement_numbers.py's criterion "bracket" but for the finest
 spacing: the model bisected any interval wider than one finest spacing, leaving parts down to half of it, where the
 build splits an interval only when its parts stay at or above the finest spacing, as the plan states. The model's own
-numbers are printed after the build's for comparison.
+numbers are printed after the build's for comparison. The finest spacing's default is 1/200 of the grid's (R = 200),
+which the user chose after plan Section 108.10's comparison; the first run of this script, for the build, had R = 100.
 
 Prints, for each case: the passes, the points added, the highest and the lowest level measured (dB), and the smallest
 spacing on ln f between two points over the finest spacing allowed.
@@ -36,7 +37,7 @@ def phase_sigma_deg(s_db):
     return s_db * (180.0 / math.pi) / (20.0 / math.log(10.0))
 
 
-def positions(pts, grid_step, T=2.0, R=100.0, k=3.0, phase=False, P=30.0, trend=False, room=-1):
+def positions(pts, grid_step, T=2.0, R=200.0, k=3.0, phase=False, P=30.0, trend=False, room=-1):
     """pts: list of (u, level_db, phase_deg, sigma_db) sorted by u. Returns the positions on u to measure next."""
     n = len(pts)
     if n < 2 or room == 0:
@@ -125,7 +126,7 @@ def run(response, snr_db=None, cap=0, **kw):
         added += len(new)
         pts = sorted(pts + [point(u) for u in new])
     us = [p[0] for p in pts]
-    smallest = min(b - a for a, b in zip(us, us[1:])) / (grid_step / kw.get("R", 100.0))
+    smallest = min(b - a for a, b in zip(us, us[1:])) / (grid_step / kw.get("R", 200.0))
     levels = [p[1] for p in pts]
     return passes, added, max(levels), min(levels), smallest
 

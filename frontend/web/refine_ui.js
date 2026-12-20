@@ -17,7 +17,7 @@
 "use strict";
 
 (() => {
-    const DEFAULTS = {on: false, threshold_db: 2, finest: 100, k: 3, cap: 200, phase: false, phase_deg: 30,
+    const DEFAULTS = {on: false, threshold_db: 2, finest: 200, k: 3, cap: 200, phase: false, phase_deg: 30,
                       trend: false, quantity: "auto"};
     const info = (id, text) => `<button type="button" class="info" id="${id}-i" data-info="${id}" ` +
         `aria-label="Information">&#xE946;</button><span id="${id}" class="info-pop" popover="manual">${text}</span>`;

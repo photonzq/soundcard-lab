@@ -4,7 +4,7 @@
 //   {"on": bool, "threshold_db": T, "finest": R, "k": k, "cap": n, "phase": bool, "phase_deg": P, "trend": bool,
 //    "quantity": "auto" | "gain" | "phase" | "thdn"}
 //
-// every field optional, a missing one taking the decided default of refine.h (T 2 dB, R 100, k 3, a cap of 200, the
+// every field optional, a missing one taking the decided default of refine.h (T 2 dB, R 200, k 3, a cap of 200, the
 // phase test off with P 30 degrees, the trend test off). R is the finest spacing as a fraction of the grid's, 1/R; the
 // cap is the points added at most (on the Sweeps page in each inner sweep), 0 for none; the quantity is the Sweeps
 // page's choice of what the rule compares, "auto" being the gain on a sweep of frequency and the THD+N on a sweep of

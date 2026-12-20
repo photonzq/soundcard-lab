@@ -69,7 +69,7 @@ def fra_check_figure():
     peak = 20.0 * math.log10(abs(device(peak_f)))
     highest = max(levels + [g for _, g in added])
     lines = [r"Biquad low-pass, 1.1 kHz, $Q = 5$, $\times 0.5$",
-             r"$T = 2$ dB, finest 1/100, $k = 3$",
+             r"$T = 2$ dB, finest 1/200, $k = 3$",
              f"{len(passes)} passes adding {counts}",
              f"Peak {peak:.3f} dB at {peak_f:.0f} Hz",
              f"Highest point {highest:.3f} dB",
@@ -84,7 +84,7 @@ def fra_check_figure():
 def error_figure():
     true = 20.0 * math.log10(50.0 / math.sqrt(1.0 - 1.0 / (4.0 * 50.0 * 50.0)))
     pos = rn.positions()
-    rules = [("As built, finest 1/100", lambda r: built.refine_built(r), COLORS["primary"], "-", "o"),
+    rules = [("As built, finest 1/100", lambda r: built.refine_built(r, R=100.0), COLORS["primary"], "-", "o"),
              ("As built, finest 1/200", lambda r: built.refine_built(r, R=200.0), COLORS["warm_accent"], (0, (5, 2)),
               "s"),
              ("Design's model, finest 1/100", lambda r: rn.refine(r, criterion="bracket"), COLORS["grey_accent"], ":",

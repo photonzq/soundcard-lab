@@ -1055,9 +1055,9 @@ console.log("the delay shared with the FRA page (framework_plan.md, Section 89.7
     R.set("sw-refine-phase", false);
     R.click("sw-start");
     const m = R.sent.filter(x => x.type === "sweep" && x.action === "start").at(-1);
-    yes("  the start message carries the rule's settings: on, 3 dB, 1/100, k 3, a cap of 200, THD+N, the phase and " +
+    yes("  the start message carries the rule's settings: on, 3 dB, 1/200, k 3, a cap of 200, THD+N, the phase and " +
         "trend tests off, 30 degrees",
-        m?.refine?.on === true && m.refine.threshold_db === 3 && m.refine.finest === 100 && m.refine.k === 3 &&
+        m?.refine?.on === true && m.refine.threshold_db === 3 && m.refine.finest === 200 && m.refine.k === 3 &&
         m.refine.cap === 200 && m.refine.quantity === "thdn" && m.refine.phase === false && m.refine.trend === false &&
         m.refine.phase_deg === 30);
     R.deliver({type: "sweep_reply", action: "start", ok: false, message: "x", run: null, total: null, warning: ""});

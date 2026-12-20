@@ -3543,7 +3543,7 @@ Sections 108.9 and 108.10, design and build it.
 
 **The page's message.** The start message (`{type: "fra", action: "start", ...}`) carries `refine`, an object
 `{on, threshold_db, finest, k, cap, phase, phase_deg, trend}` whose fields are each optional, a missing one taking the
-default of `engine/src/refine.h` (off, 2 dB, 100, 3, 200, off, 30, off). `threshold_db` is the threshold $T$, above
+default of `engine/src/refine.h` (off, 2 dB, 200, 3, 200, off, 30, off). `threshold_db` is the threshold $T$, above
 0 dB; `finest` is $R$, from 1 to $10^6$, the finest spacing being $1/R$ of the grid's; `k` is the noise margin in
 standard deviations, 0 or more; `cap` is the points added at most, a whole number, 0 for none; `phase_deg` is the phase
 test's step $P$, above 0 and at most 180 degrees. A stepped start with `on` true sends code 89 right before code 70. A

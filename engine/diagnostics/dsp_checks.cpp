@@ -5354,7 +5354,7 @@ static void check_refine() {
     const auto flat = [](double) { return cd(1.0, 0.0); };
     const auto delayed = [](double tau) { return [=](double f) { return std::exp(cd(0.0, -2.0 * kPiD * f * tau)); }; };
     const double nan = std::numeric_limits<double>::quiet_NaN();
-    RefineSettings s;  // the decided defaults: T 2 dB, R 100, k 3; no cap here, the phase and trend tests off
+    RefineSettings s;  // the decided defaults: T 2 dB, R 200, k 3; no cap here, the phase and trend tests off
     s.on = true;
     s.cap = 0;
     struct Expect {
@@ -5371,33 +5371,33 @@ static void check_refine() {
         check("    smallest spacing over the finest", o.smallest, e.smallest, 1e-6);
     };
     compare("resonance, Q 50 at 1.1 kHz: the 3563A's test with the extreme test", refine_outcome(lowpass2(1100.0, 50.0), s, nan),
-            {3, 64, 33.908479373, -38.238573840, 1.041666667});
+            {4, 65, 33.977617943, -38.238573840, 1.25});
     compare("notch, 40 dB deep, Q 5 at 1 kHz: its depth found by the extreme test",
-            refine_outcome(notch(1000.0, 5.0, -40.0), s, nan), {3, 45, -0.001771911, -40.000000000, 1.315789474});
+            refine_outcome(notch(1000.0, 5.0, -40.0), s, nan), {3, 53, -0.001771911, -40.000000000, 1.052631579});
     compare("Butterworth, 4th order at 1 kHz", refine_outcome(butter4(1000.0), s, nan),
-            {1, 37, -0.000000044, -80.000000044, 20.0});
-    compare("flat: nothing added", refine_outcome(flat, s, nan), {0, 0, 0.0, 0.0, 100.0});
+            {1, 37, -0.000000044, -80.000000044, 40.0});
+    compare("flat: nothing added", refine_outcome(flat, s, nan), {0, 0, 0.0, 0.0, 200.0});
     {
         RefineSettings p = s;
         p.phase = true;  // P = 30 degrees
         compare("flat delayed by 1 ms, the phase test on", refine_outcome(delayed(1e-3), p, nan),
-                {4, 106, 0.0, 0.0, 2.083333333});
+                {4, 106, 0.0, 0.0, 4.166666667});
     }
     {
         RefineSettings t = s;
         t.trend = true;
         compare("Butterworth at 1 kHz, the trend test in place of the 3563A's", refine_outcome(butter4(1000.0), t, nan),
-                {1, 2, -0.000000044, -80.000000044, 50.0});
+                {1, 2, -0.000000044, -80.000000044, 100.0});
     }
     compare("resonance at 1.1 kHz, every point at 20 dB SNR (3 sigma of a difference 2.61 dB)",
-            refine_outcome(lowpass2(1100.0, 50.0), s, 20.0), {3, 52, 33.849776761, -38.238573840, 1.25});
+            refine_outcome(lowpass2(1100.0, 50.0), s, 20.0), {3, 52, 33.849776761, -38.238573840, 2.5});
     compare("resonance at 1.1 kHz, every point at 40 dB SNR: as without noise",
-            refine_outcome(lowpass2(1100.0, 50.0), s, 40.0), {3, 64, 33.908479373, -38.238573840, 1.041666667});
+            refine_outcome(lowpass2(1100.0, 50.0), s, 40.0), {4, 65, 33.977617943, -38.238573840, 1.25});
     {
         RefineSettings c = s;
         c.cap = 20;
         compare("resonance at 1.1 kHz, a cap of 20 points", refine_outcome(lowpass2(1100.0, 50.0), c, nan),
-                {1, 20, 33.243203135, -38.238573840, 9.090909091});
+                {1, 20, 33.243203135, -38.238573840, 18.181818182});
     }
     {
         RefineSettings r = s;
