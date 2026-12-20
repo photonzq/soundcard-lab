@@ -1,0 +1,26 @@
+1. The decided rule as built (finest 1/100, and 1/200) against the design's model, T = 2 dB, 64 positions
+response                 rule      mean added max passes median err dB worst err dB mean time s
+Resonance, Q = 10        as built        43.2          5         0.009        0.082       19.60
+Resonance, Q = 10        R = 200         43.2          5         0.009        0.082       19.60
+Resonance, Q = 10        model           43.2          5         0.009        0.082       19.60
+Resonance, Q = 50        as built        63.7          5         0.023        0.194       25.95
+Resonance, Q = 50        R = 200         64.4          6         0.012        0.074       26.15
+Resonance, Q = 50        model           64.4          6         0.012        0.074       26.15
+Notch, 40 dB, Q = 5      as built        37.5          5         1.456        3.235       17.82
+Notch, 40 dB, Q = 5      R = 200         45.8          5         0.582        3.095       20.39
+Notch, 40 dB, Q = 5      model           45.9          5         1.456        3.095       20.44
+Butterworth, 4th order   as built        37.9          2           nan          nan       17.95
+Butterworth, 4th order   R = 200         37.9          2           nan          nan       17.95
+Butterworth, 4th order   model           37.9          2           nan          nan       17.95
+Flat                     as built         0.0          0           nan          nan        6.20
+Flat                     R = 200          0.0          0           nan          nan        6.20
+Flat                     model            0.0          0           nan          nan        6.20
+
+2. The FRA's check in the simulated loop: biquad low-pass 1.1 kHz, Q 5, x 0.5, 300 Hz to 3 kHz, 6 points
+grid: 300.0 Hz -5.366 dB, 475.5 Hz -4.278 dB, 753.6 Hz -0.810 dB, 1194.3 Hz 4.980 dB, 1892.9 Hz -12.090 dB, 3000.0 Hz -22.451 dB
+pass 1: 16 points: 598.6, 878.6, 1024.4, 1257.0, 1323.0, 1392.5, 1465.6, 1542.5, 1623.5, 1708.7, 1798.5, 2043.9, 2206.9, 2383.0, 2573.1, 2778.4
+pass 2: 8 points: 671.6, 813.7, 924.7, 973.3, 1106.1, 1225.3, 1289.6, 1357.3
+pass 3: 2 points: 1064.4, 1149.4
+pass 4: 1 points: 1085.1
+4 passes, 27 points added
+device peak 8.0024 dB at 1088.98 Hz; highest point measured 7.9970 dB; error 0.0055 dB

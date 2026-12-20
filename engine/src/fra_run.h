@@ -9,7 +9,9 @@
 #include <vector>
 
 #include "gen_commands.h"
+#include "gen_filter.h"
 #include "output.h"
+#include "refine.h"
 #include "results_layout.h"
 #include "shm_layout.h"
 
@@ -65,6 +67,17 @@ struct FraAlignment {
 // kFraPilotSigmas / sqrt(N).
 constexpr double kFraPilotSigmas = 6.0;
 
+// A pass of the automatic refinement (framework_plan.md, Section 108.10): the frequencies the rule chose, which the
+// worker hands to the command thread, and the stepped sine the command thread built of them and posted in the FRA's
+// slot, which it hands back. The schedule's fields are the source's own copies (gen_add_stepped_sine_dwells).
+struct FraPass {
+    std::vector<double> freq;                    // the worker's: the frequencies to measure, rising
+    std::vector<uint64_t> step, dwell, begin;    // the command thread's: each step's phase step, window, start
+    uint64_t prelude = 0, settle = 0;            // frames: the silence before the first step, each step's settle
+    uint64_t ticket = 0;                         // the generator's ticket of the pass's source
+    const char* why = nullptr;                   // why it was not posted
+};
+
 // A pilot is searched for over the run's search (fra_start's search_frames: the streams' buffering plus 0.5 s, the
 // impulse methods' slack) widened by FraRun::pilot_search_extra_s, as far as the input ring holds it after the pilot,
 // never less than the search itself (framework_plan.md, Sections 89.8 and 89.9). The engine's start option
@@ -114,6 +127,22 @@ struct FraRun {
     // Seconds by which a stepped run's or an alignment's pilot is searched for beyond search_frames (fra_pilot_search):
     // the engine's --pilot-search-s less 0.5 s, set once at start (framework_plan.md, Section 89.9).
     double pilot_search_extra_s = 0.0;
+    // The automatic refinement (framework_plan.md, Section 108.10; interfaces.md, Section 13.7). `refine_next` is code
+    // 89's setting for the next stepped run, the command thread's: fra_start takes it into `refine` and clears it, so
+    // that a run started without code 89 does not refine. A refining run measures in passes inside the run: after a
+    // pass the worker applies the rule (refine.h) to the table in frequency order, writes the frequencies into `pass`
+    // and sets pass_state 1; the command thread (fra_refine_poll) builds their stepped sine without a pilot, with the
+    // run's settle, dwells and ramps and the FRA slot's filter, posts it, adds its steps to `total` and sets 2, or sets
+    // 3 with pass.why; the worker measures it on the run's alignment. `cfg` and `amplitude` are the run's, for the
+    // passes; `passes` counts those posted (the command thread's) and `added` the points they hold.
+    RefineSettings refine_next = {};
+    RefineSettings refine = {};
+    FraSettings cfg = {};
+    double amplitude = 0.0;
+    std::atomic<uint32_t> pass_state{0};
+    FraPass pass;
+    uint32_t passes = 0;
+    uint32_t added = 0;
 };
 
 inline bool fra_active(const FraRun& run) {
@@ -160,6 +189,10 @@ const FraAlignment* fra_alignment_now(FraRun& run, const FraStreamKeys& keys);
 void fra_alignment_forget(FraRun& run);
 const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews& input);
 void fra_poll(FraRun& run, GenCommandQueue* queue, void* results);
+// Command thread, at each turn of its loop: a refinement pass the worker asked for (FraRun::pass_state 1) built as a
+// stepped sine of its frequencies in `staging` (which must be empty), through the filter of the FRA's slot in
+// `filters`, and posted in the FRA's slot (framework_plan.md, Section 108.10).
+void fra_refine_poll(FraRun& run, Generator& staging, GenCommandQueue& queue, const GfBank* filters);
 // A gateway's request from the FRA status command: `from` the first column of the stepped table it lacks, or -1 for
 // none, which leaves another gateway's request in place. While the run measures, the worker's next window starts
 // there (once); after it, the command thread publishes that window now (complete, or partial for a cancelled or

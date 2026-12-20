@@ -1,0 +1,90 @@
+Sat Dec 19 11:09:06 PM EST 2026
+== the programs start
+   engine: starts
+   gateway: starts
+   fft_wisdom: starts
+   build-info.txt written into both build folders
+== engine diagnostics
+   core_checks                  ok  all checks passed
+   command_checks               ok  all checks passed
+   dsp_checks                   ok  all checks passed
+   fft_checks                   ok  0 of 61 checks failed
+   meters_checks                ok  all checks passed
+   pass_checks                  ok  all checks passed
+   zoom_checks                  ok  passed: 0 failure(s)
+   mod_checks                   ok  
+   platform_checks              ok  all checks passed
+   input_controls_checks        ok  all checks passed
+== gateway check programs
+   arb_stream_check             ok  0 of 100 checks failed
+   arb_table_check              ok  all checks passed
+   calibration_check            ok  489 checks, 0 failed
+   coeff_import_check           ok  184 checks, 0 failed
+   crash_report_check           ok  0 failed
+   csv_time_check               ok  25 of 25 checks passed
+   engine_link_check            ok  0 of 16 checks failed
+   eqfit_check                  ok  0 of 126 checks failed
+   files_check                  ok  509 checks, 0 failed
+   filter_check                 ok  2730 checks, 0 failed
+   fra_check                    ok  192 checks, 0 failed
+   gen_check                    ok  0 of 1813 checks failed
+   genmod_check                 ok  0 of 44 checks failed
+   histogram_check              ok  0 of 67 checks failed
+   impedance_check              ok  0 of 2141 checks failed
+   input_controls_check         ok  157 checks, 0 failed
+   lockin_check                 ok  0 of 670 checks failed
+   lockin_disk_check            ok  66 checks, 0 failed
+   main_check                   ok  1038 checks, 0 failed
+   meters_check                 ok  117 checks, 0 failed
+   meters_log_check             ok  117 checks, 0 failed
+   net_addresses_check          ok  0 of 61 checks failed
+   preset_check                 ok  108 checks, 0 failed
+   preview_check                ok  788 checks, 0 failed
+   queue_check                  ok  127 checks, 0 failed
+   recorder_check               ok  0 failed
+   rec_trigger_check            ok  all checks passed
+   remote_check                 ok  76 checks, 0 failed
+   replies_check                ok  260 checks, 0 failed
+   room_acoustics_check         ok  0 of 71 checks failed
+   sti_check                    ok  0 of 65 checks failed
+   stop_check                   ok  
+   sweep_check                  ok  236 checks, 0 failed
+   sweep_harmonics_check        ok  0 of 81 checks failed
+   text_check                   ok  0 of 27 checks failed
+   ts_params_check              ok  78 checks, 0 failed
+   zero_runs_check              ok  0 of 26 checks failed
+   zoom_check                   ok  0 of 91 checks failed
+== page checks
+   calibration_page_check       ok
+   coeffparse_check             ok
+   display_check                ok
+   files_page_check             ok
+   files_replies_check          ok
+   filters_page_check           ok
+   fra_math_check               ok
+   fra_page_check               ok
+   generator_page_check         ok
+   genfilter_page_check         ok
+   header_check                 ok
+   impedance_page_check         ok
+   info_icons_check             ok
+   input_controls_page_check    ok
+   line_snap_check              ok
+   lockin_history_check         ok
+   lockin_units_check           ok
+   meters_page_check            ok
+   page_logic_check             ok
+   record_page_check            ok
+   replies_check                ok
+   save_snapshot_check          ok
+   scale_controls_check         ok
+   settings_check               ok
+   sweeps_page_check            ok
+   waterfall_page_check         ok
+   zoom_logic_check             ok
+   zoomspectrum_page_check      ok
+all checks passed
+compiler warnings in this run: 0 (in what this run compiled; --fresh compiles and counts everything)
+done: <work>/home/soundcard-engine-build/linux-release/engine, <work>/home/soundcard-gateway-build/linux-release/gateway
+exit 0
+Sat Dec 19 11:13:36 PM EST 2026

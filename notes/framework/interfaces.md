@@ -287,6 +287,7 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 77 | `GEN_REFERENCE` | none (the engine's output) | `iargs[0]`: 0 a tone, 1 a source slot, 2 the generator's last applied change (`results[0]` only; framework_plan.md, Section 89.7), 3 a row's own modulating oscillator (Section 42.2, with `iargs[2]` its part); `iargs[1]`: its number, or the row | `results[0]`: the output index $n_0$; `results[1]`, `results[2]`: the phase $\phi_0$'s high and low 32 bits; `results[3]`: the phase step per frame | A tone's or periodic source's phase reference, for the preview's phase trigger (Section 8.10); result code 3 when it does not play or keeps no phase |
 | 85 to 87 | the zoom spectrum: `ZOOM_SET`, `ZOOM_OFF`, `ZOOM_AVERAGE` | the demodulator (85) | as in Section 40.2 | as in Section 40.2 | as in Section 40.2 |
 | 88 | `GEN_MOD_SET` | the row (0 to 11) | as in Section 42.2 | as in Section 42.2 | A row's modulation (Section 42) |
+| 89 | `FRA_REFINE` | none | as in Section 13.7 | none | The automatic refinement of the next stepped run (Section 13.7) |
 | 99 | `SHUTDOWN` | none | none | none | Stops the streams and ends the engine |
 
 Amplitudes above the output's level limit are held at the limit, and the reply says so; for code 40 this applies to
@@ -3534,6 +3535,40 @@ replay. `engine/diagnostics/dsp_checks.cpp`: the test noise's octaves. `gateway/
 field of a preset and the speech spectrum of a Generator row. `frontend/checks/fra_page_check.js`: the panel, its
 table and plot, its replay and the Levels dialog.
 
+### 13.7 Automatic refinement of the stepped sine
+
+The stepped sine can add points where the response changes fast, in passes inside one run, as `framework_plan.md`,
+Sections 108.9 and 108.10, design and build it.
+
+**The page's message.** The start message (`{type: "fra", action: "start", ...}`) carries `refine`, an object
+`{on, threshold_db, finest, k, cap, phase, phase_deg, trend}` whose fields are each optional, a missing one taking the
+default of `engine/src/refine.h` (off, 2 dB, 100, 3, 200, off, 30, off). `threshold_db` is the threshold $T$, above
+0 dB; `finest` is $R$, from 1 to $10^6$, the finest spacing being $1/R$ of the grid's; `k` is the noise margin in
+standard deviations, 0 or more; `cap` is the points added at most, a whole number, 0 for none; `phase_deg` is the phase
+test's step $P$, above 0 and at most 180 degrees. A stepped start with `on` true sends code 89 right before code 70. A
+value out of range refuses the start with "Invalid refinement settings." before anything is sent, and an engine that
+does not know code 89 (result code 5) refuses it with "This engine has no refinement.". A swept start ignores
+`refine`.
+
+**Code 89**, `FRA_REFINE`: `args[0]` the threshold $T$ (dB), `args[1]` $R$, `args[2]` $k$, `args[3]` $P$ (degrees);
+`iargs[0]` bit 0 on, bit 1 the phase test, bit 2 the trend test; `iargs[1]` the cap (0: none). It sets the refinement
+for the next FRA start only (code 70 or 73), which takes it whether or not that start is refused. Refused with result
+code 3, "Refinement settings invalid.", for a setting out of range while on.
+
+**The run.** The grid is measured as before. Then the engine measures passes, each a stepped sine of the frequencies
+the rule chose, with the run's settle, dwells and ramps, no pilot, placed by the run's offset between input and output.
+The status command's `results[3]` (the steps) grows by each pass's steps when the pass is posted, and its reply reads
+"Refining the stepped sine." while a pass plays. The result slot's table keeps the order measured, the grid's columns
+before each pass's; the windows of Section 13.2 are unchanged. The gateway's `fra_result` gives the rows in frequency
+order.
+
+**The kept form and the presets.** The store's `fra_settings.refine` holds the page's settings, with the defaults above
+(`gateway/src/state_defaults.inc`); a preset's FRA section carries it as `refine` (`preset_file_format.md`, Section
+7.7).
+
+**The page.** The tick box "Automatic refinement" below Minimum dwell, with a gear that opens the popup of the settings
+(`frontend/web/refine_ui.js`; not modal, Close and Escape shut it) and an information icon.
+
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 
 The page offers the averages of Section 11.2 with a length set as a number of segments, as a duration, or open until
@@ -6715,6 +6750,19 @@ $-60$ dBFS within 1 dB of it, which is 60 dB less THD+N at $-60$ dBFS, as Eq. (1
 frequency only the gain and the least THD+N with its frequency are read. The CSV is written by the page (Section 26.4).
 `frontend/checks/sweeper_check.py` runs the gateway's sweeps through `sweep_standin.py`, a stand-in for the engine whose
 code 97 fits the block as `engine/src/harmonics.h` does.
+
+**The automatic refinement** (framework_plan.md, Sections 108.9 and 108.10). The start message's `refine`,
+`{on, threshold_db, finest, k, cap, phase, phase_deg, trend, quantity}` with the fields and defaults of Section 13.7
+and `quantity` `"auto"` (the default), `"gain"`, `"phase"` or `"thdn"`, inserts steps into each inner sweep where its
+quantity changes fast. After a step, once the steps inserted before are measured, the rule (`engine/src/refine.h`) runs
+on the inner sweep's points on $\ln f$ or the level, the list's spacing standing for the grid's, and its steps are
+measured next. `"auto"` compares the gain in a sweep of frequency and the THD+N in a sweep of level; `"phase"` compares
+the phase alone, with the phase test's step. A step added has the index `total` plus the steps added before it; the
+stop rules judge the list's steps only; the cap counts the steps added in each inner sweep. While the refinement is on,
+`sweep_status` and `sweep_result` carry `added`, the steps added so far, and the result's `settings` repeat `refine`.
+Each inner sweep's readings take its points in the order of its variable. The store's `sweep_settings.refine` keeps the
+page's settings, and the presets carry them (`preset_file_format.md`, Section 7.8). The page has the tick box and the
+gear below Dwell.
 
 ### 26.4 The page
 

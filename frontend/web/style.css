@@ -809,6 +809,13 @@ button.hdr-icon {
     align-self: center;
 }
 
+/* The automatic refinement's tick box and its gear (refine_ui.js; framework_plan.md, Section 108.10), side by side in a
+   setup form's field column, the gear the Settings glyph of the icon font as on the meters' heads; its popup's fields
+   in a narrow column. */
+.refine-row { display: flex; align-items: center; gap: 6px; }
+button.refine-gear { font-family: var(--icons); font-size: 12px; line-height: 16px; min-width: 28px; }
+dialog.refine-dialog .form { grid-template-columns: auto 90px; }
+
 /* The Settings dialog under the gear (settings.js; framework_plan.md, Section 78): its sections' headings, each with
    its information icon; the device lists wide enough for an endpoint's name, a direction's mode and rate side by side
    under its device; and Open and Reopen of one width, so that the label's change moves nothing (plan Section 62). */

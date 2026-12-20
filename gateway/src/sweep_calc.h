@@ -157,8 +157,9 @@ struct SweepReadings {
         clipped_dbfs;
     std::string stopped_by;  // "" for None
 };
-// The readings of one inner sweep (Section 26.3) from its points in the order measured. kind is "level" for an inner
-// sweep of level, "frequency" for one of frequency; thdn_target_pct NaN for None.
+// The readings of one inner sweep (Section 26.3) from its points taken in the order of its own variable, which rises:
+// the order measured, but for the steps the automatic refinement inserted (framework_plan.md, Section 108.10). kind is
+// "level" for an inner sweep of level, "frequency" for one of frequency; thdn_target_pct NaN for None.
 SweepReadings sweep_readings(const std::vector<SweepPoint>& points, const std::string& kind, double thdn_target_pct,
                              int64_t outer, double outer_value);
 // The readings of every inner sweep that has points, in the order of the outer values.

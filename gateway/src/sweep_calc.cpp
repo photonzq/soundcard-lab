@@ -385,6 +385,11 @@ SweepReadings sweep_readings(const std::vector<SweepPoint>& points, const std::s
     std::vector<SweepPoint> pts;
     for (const SweepPoint& p : points)
         if (p.outer == outer) pts.push_back(p);
+    // in the order of the inner sweep, which rises: the order measured, but for the steps the automatic refinement
+    // inserted between two measured ones (framework_plan.md, Section 108.10)
+    std::stable_sort(pts.begin(), pts.end(), [&](const SweepPoint& a, const SweepPoint& b) {
+        return kind == "level" ? a.level_dbfs < b.level_dbfs : a.freq_hz < b.freq_hz;
+    });
     SweepReadings out;
     out.outer = outer;
     out.kind = kind;

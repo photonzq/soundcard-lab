@@ -2137,6 +2137,12 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `auto_refinement/section108_9.md` | The text of plan Section 108.9 as placed: the automatic refinement as decided and why no pass needs a new pilot. | Historical |
 | `auto_refinement/notes_refinement_decided.py` | Places plan Section 108.9 at the end of Section 108, and these rows. | Historical |
 | `auto_refinement/commit_section108_9.py` | The commit of Section 108.9 and these scripts through a temporary index, the plan and this README as the committed versions with these changes alone. | Historical |
+| `auto_refinement/refine_check_references.py` | The rule as built (engine/src/refine.h) written again in Python, and its numbers on known responses over the FRA page's default grid, which the engine's `check_refine` (dsp_checks) compares with (plan Table 266). Output in `../research_records/auto_refinement/refine_check_references.txt`. | Current |
+| `auto_refinement/refine_as_built_numbers.py` | Plan Section 108.10's numbers: the 64 positions of Table 255 with the rule as built at the finest spacing 1/100 and 1/200 against the design's model (Table 265), and the passes of the FRA's check in the simulated loop. Output in `../research_records/auto_refinement/refine_as_built_numbers.txt`. | Historical |
+| `auto_refinement/fig_refine_built.py` | Plan Figures 342 (the peak error against the resonance's position, three rules) and 343 (the FRA check's passes on a resonant device); PDFs to the ignored `research_records/auto_refinement/local/`. | Historical |
+| `auto_refinement/section108_10.md` | The text of plan Section 108.10 as placed: the automatic refinement as built, the finest spacing held strictly, a correction to Section 108.9, the checks. | Historical |
+| `auto_refinement/notes_refinement_built.py` | Places Section 108.10, Table 29's row, interfaces.md's code 89, Section 13.7 and the paragraph of Section 26.3, the presets' rows, hp_dsa_comparison.md's rows and item 1, these rows and the ignored PDF folder; checks the numbers are free and the tables' cells. | Historical |
+| `auto_refinement/linux_build_run.sh` | The release build of the branch with `build.sh --run-checks` on the Linux test computer, in a scratch HOME (summary in `../research_records/auto_refinement/linux_build_checks.txt`). | Historical |
 
 ## Which endings the crash report misses (`crash_abort/`, interfaces.md Section 38.1, fault 4)
 

@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <limits>
 #include <map>
 #include <set>
@@ -21,6 +22,7 @@
 #include "gw.h"
 #include "modules.h"
 #include "processing.h"
+#include "refine_msg.h"
 #include "server.h"
 
 namespace {
@@ -59,6 +61,11 @@ struct SweepPlan {
     // without one, as before.
     bool use_kept = false;
     double kept_offset = std::numeric_limits<double>::quiet_NaN();
+    // The automatic refinement (framework_plan.md, Sections 108.9 and 108.10): off unless the start message's "refine"
+    // turns it on; the quantity compared, "auto", "gain", "phase" or "thdn" (refine_msg.h).
+    bool has_refine = false;  // the start message carried "refine", which the result's settings then repeat
+    RefineSettings refine;
+    std::string refine_quantity = "auto";
 };
 
 struct SweepLive {
@@ -83,6 +90,8 @@ std::string g_slot;  // "" (null), "tone0", or "source0" .. "source5" (two tones
 std::string g_phase = "idle";
 int64_t g_done = 0;
 int64_t g_total = 0;
+bool g_refining = false;  // the running sweep refines: its statuses count the points added (Section 108.10)
+int64_t g_added = 0;      // the points the refinement added so far, beside the list's g_done of g_total
 int g_twin_source = 0;    // the engine source of a sweep of two tones: the first free of 0 to 5, chosen at its start
 std::string g_stimulus;   // the running sweep's stimulus ("tone", "ccif", ...); empty while none runs
 int64_t g_outputs = 0;    // its output mask
@@ -484,6 +493,11 @@ bool parse_plan(const Msg* m, SweepPlan* plan, std::string* err) {
         }
     }
 
+    if (yyjson_val* rv = mget(m, "refine"); rv != nullptr && !yyjson_is_null(rv)) {
+        if (!refine_settings_from_json(rv, &plan->refine, &plan->refine_quantity, err)) return false;
+        plan->has_refine = true;
+    }
+
     yyjson_mut_val* mc = store_obj(&G->store, "measure");
     plan->f_lo = jnum(mc, "f_lo", 20.0);
     plan->f_hi = std::min(jnum(mc, "f_hi", 20000.0), fs / 2.0);
@@ -513,7 +527,8 @@ bool parse_plan(const Msg* m, SweepPlan* plan, std::string* err) {
         // no floor on the dwell's periods: each step dwells at least 16 periods of its lowest tone (step_dwell_frames)
     }
 
-    // Snapshot the 14 requested fields so sweep_result.settings matches Python's dict(plan["requested"]).
+    // Snapshot the 14 requested fields so sweep_result.settings matches Python's dict(plan["requested"]), and the
+    // refinement's settings when the message carried them (Section 108.10).
     {
         static const char* const kReqKeys[] = {
             "levels", "freqs", "order", "stimulus", "outputs", "response", "reference",
@@ -526,6 +541,7 @@ bool parse_plan(const Msg* m, SweepPlan* plan, std::string* err) {
             if (v != nullptr) jset_val(d, o, k, jcopy_imm(d, v));
             else jset_null(d, o, k);
         }
+        if (plan->has_refine) jset_val(d, o, "refine", jcopy_imm(d, mget(m, "refine")));
         plan->requested_json = json_text(d, o);
         yyjson_mut_doc_free(d);
     }
@@ -603,6 +619,12 @@ std::string build_result_json(const SweepLive& live) {
     jset_str(d, o, "phase", live.phase);
     jset_str(d, o, "message", live.message);
     jset_int(d, o, "total", static_cast<int64_t>(plan.steps.size()));
+    if (plan.refine.on) {  // the points the refinement added, beside the list's total (Section 108.10)
+        int64_t added = 0;
+        for (const SweepPoint& p : live.points)
+            if (p.index >= static_cast<int64_t>(plan.steps.size())) ++added;
+        jset_int(d, o, "added", added);
+    }
 
     yyjson_mut_val* jpts = yyjson_mut_arr(d);
     for (const SweepPoint& p : live.points) yyjson_mut_arr_append(jpts, sweep_point_json(d, p));
@@ -628,6 +650,7 @@ void say(const std::string& phase, const std::string& message, const SweepPoint*
     jset_str(d, o, "phase", phase);
     jset_int(d, o, "done", g_done);
     jset_int(d, o, "total", g_total);
+    if (g_refining) jset_int(d, o, "added", g_added);
     jset_str(d, o, "message", message);
     g_status_json = json_text(d, o);
     if (point != nullptr) {
@@ -1033,6 +1056,56 @@ static int64_t step_dwell_frames(const SweepPlan& plan, double f) {
     return static_cast<int64_t>(round_half_even(seconds * plan.sample_rate));
 }
 
+// ---- the automatic refinement (framework_plan.md, Sections 108.6, 108.9 and 108.10) ------------------------------
+
+// Whether the inner sweeps run on frequency (u = ln f) rather than on level (u = the level in dB).
+static bool inner_is_frequency(const SweepPlan& plan) { return plan.order == "freqs_inner"; }
+
+// The list's own spacing on u: the step between its first two levels, or ln of the ratio of its first two frequencies
+// (evenly spaced on a logarithmic axis, sweep_freq_list); 0 for an inner sweep of one point, which nothing refines.
+static double inner_grid_step(const SweepPlan& plan) {
+    if (inner_is_frequency(plan))
+        return plan.freqs.size() >= 2 ? std::log(plan.freqs[1] / plan.freqs[0]) : 0.0;
+    return plan.levels.size() >= 2 ? plan.levels[1] - plan.levels[0] : 0.0;
+}
+
+// The steps the rule inserts in the inner sweep `outer` among its points measured so far (refine.h): the quantity
+// compared, the gain on a sweep of frequency and the THD+N on a sweep of level unless the settings choose the gain,
+// the phase or the THD+N, each point's scatter from its own SNR (Eq. 444), at most the cap less the points this inner
+// sweep has added, and none once the sweep's steps reach the memory guard. In the order of the inner sweep, which
+// rises.
+static std::vector<SweepStep> refine_steps(const SweepPlan& plan, const std::vector<SweepPoint>& points, int64_t outer,
+                                           int64_t added_here, int64_t added_all) {
+    std::vector<SweepStep> out;
+    const double grid_step = inner_grid_step(plan);
+    if (!plan.refine.on || !(grid_step > 0.0)) return out;
+    if (static_cast<int64_t>(plan.steps.size()) + added_all >= kSweepMaxSteps) return out;
+    int64_t room = -1;
+    if (plan.refine.cap > 0) {
+        room = plan.refine.cap - added_here;
+        if (room <= 0) return out;
+    }
+    const bool by_freq = inner_is_frequency(plan);
+    std::string quantity = plan.refine_quantity;
+    if (quantity == "auto") quantity = by_freq ? "gain" : "thdn";
+    RefineSettings s = plan.refine;
+    if (quantity == "phase") s.phase = true;  // the phase compared: the phase test alone
+    std::vector<RefinePoint> pts;
+    const SweepPoint* any = nullptr;
+    for (const SweepPoint& p : points) {
+        if (p.outer != outer) continue;
+        any = &p;
+        const double u = by_freq ? std::log(p.freq_hz) : p.level_dbfs;
+        const double level = quantity == "gain" ? p.gain_db : quantity == "thdn" ? p.thdn_db : kNaN;
+        pts.push_back({u, level, p.phase_deg, refine_sigma_db(p.snr_db)});
+    }
+    if (any == nullptr) return out;
+    std::stable_sort(pts.begin(), pts.end(), [](const RefinePoint& a, const RefinePoint& b) { return a.u < b.u; });
+    for (double u : refine_positions(pts, grid_step, s, room))
+        out.push_back(by_freq ? SweepStep{outer, any->level_dbfs, std::exp(u)} : SweepStep{outer, u, any->freq_hz});
+    return out;
+}
+
 void run_sweep(SweepPlan plan) {
     const double fs = plan.sample_rate;
     const int64_t settle_n = static_cast<int64_t>(round_half_even(plan.settle_s * fs));
@@ -1104,14 +1177,32 @@ void run_sweep(SweepPlan plan) {
         // the delay shared with the FRA, measured first when the sweep needs one and none is kept (Section 89.7)
         if (!sweep_delay(&plan, &message)) broke = true;
         if (!broke) say("measuring", "Sweep started.", nullptr);
-        for (size_t i = 0; !broke && i < plan.steps.size(); ++i) {
+        // The list's steps in order; with the refinement on, the steps its rule inserts in an inner sweep go first in
+        // the queue, measured before the list's next step, and the rule looks again once they are all measured
+        // (Section 108.10). A step added takes the index after the list's and the points added before it.
+        std::deque<SweepStep> inserted;
+        std::map<int64_t, int64_t> added_in;  // the points added in each inner sweep
+        int64_t added = 0;
+        size_t i = 0;
+        while (!broke) {
             if (!g_cancel_reason.empty()) {
                 broke = true;
                 break;
             }
-            g_done = static_cast<int64_t>(i);
-            const SweepStep& st = plan.steps[i];
-            if (stopped.count(st.outer)) continue;
+            SweepStep st;
+            bool is_added = false;
+            if (!inserted.empty()) {
+                st = inserted.front();
+                inserted.pop_front();
+                is_added = true;
+            } else if (i < plan.steps.size()) {
+                g_done = static_cast<int64_t>(i);
+                st = plan.steps[i++];
+                if (stopped.count(st.outer)) continue;
+            } else {
+                break;
+            }
+            const int64_t index = is_added ? static_cast<int64_t>(plan.steps.size()) + added : static_cast<int64_t>(i - 1);
             g_step_level = st.level_dbfs;  // the Generator page names the step its sweep's row plays (Section 26.3)
             g_step_freq = st.freq_hz;
             g_has_step = true;
@@ -1172,8 +1263,7 @@ void run_sweep(SweepPlan plan) {
                 break;
             }
 
-            SweepPoint rec =
-                sweep_blank_point(static_cast<int64_t>(i), st.outer, st.level_dbfs, st.freq_hz, plan.harmonics);
+            SweepPoint rec = sweep_blank_point(index, st.outer, st.level_dbfs, st.freq_hz, plan.harmonics);
             std::string why;
             if (!measure_step(plan, &rec, raw, flt, first, end, &why)) {
                 message = "The sweep failed: " + why + ".";
@@ -1181,17 +1271,32 @@ void run_sweep(SweepPlan plan) {
                 break;
             }
 
-            std::vector<SweepPoint> earlier;
-            for (const SweepPoint& p : g_live.points)
-                if (p.outer == st.outer) earlier.push_back(p);
-            const std::string rule = sweep_stop_rule(plan.stops, rec, earlier, level_kind);
-            if (!rule.empty()) {
-                rec.stopped_by = rule;
-                stopped[st.outer] = rule;
+            // the stop rules judge the list's steps only: a step added lies between two measured ones (Section 108.9)
+            if (!is_added) {
+                std::vector<SweepPoint> earlier;
+                for (const SweepPoint& p : g_live.points)
+                    if (p.outer == st.outer) earlier.push_back(p);
+                const std::string rule = sweep_stop_rule(plan.stops, rec, earlier, level_kind);
+                if (!rule.empty()) {
+                    rec.stopped_by = rule;
+                    stopped[st.outer] = rule;
+                }
             }
             g_live.points.push_back(rec);
-            g_done = static_cast<int64_t>(i + 1);
+            if (is_added) {
+                ++added;
+                ++added_in[st.outer];
+                g_added = added;
+            } else {
+                g_done = static_cast<int64_t>(i);
+            }
             say("measuring", "Measured " + std::to_string(g_live.points.size()) + " steps.", &rec);
+            // the rule on this inner sweep once the steps it inserted are measured; an inner sweep a stop rule ended
+            // is not refined further
+            if (plan.refine.on && inserted.empty() && !stopped.count(st.outer)) {
+                for (const SweepStep& s : refine_steps(plan, g_live.points, st.outer, added_in[st.outer], added))
+                    inserted.push_back(s);
+            }
         }
 
         if (!broke) {
@@ -1352,6 +1457,8 @@ void do_start(const Msg* m, bool* ok, std::string* message, bool* has_run, int64
     g_phase = "measuring";
     g_done = 0;
     g_total = static_cast<int64_t>(plan.steps.size());
+    g_refining = plan.refine.on;
+    g_added = 0;
     g_running = true;
     g_run_page = m->page;
     G->state_dirty = true;
@@ -1411,6 +1518,8 @@ void sweep_init() {
     g_phase = "idle";
     g_done = 0;
     g_total = 0;
+    g_refining = false;
+    g_added = 0;
     g_status_json.clear();
     g_result_json.clear();
     g_has_live = false;
@@ -1424,7 +1533,7 @@ void sweep_init() {
 // rules each as {on, value} so that a value set while its rule is off is kept.
 static const char* const kSweepSettingKeys[] = {"stimulus", "outputs", "response", "reference", "input", "levels",
                                                 "freqs", "order", "settle_ms", "dwell_ms", "window", "harmonics",
-                                                "thdn_target_pct", "stops"};
+                                                "thdn_target_pct", "stops", "refine"};
 
 // {type: "sweep", action: "settings", settings: {...}}: the fields named above replace the kept ones whole; others
 // are left out. From any page; nothing starts and nothing is answered.

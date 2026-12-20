@@ -149,6 +149,13 @@ enum CommandCode : uint32_t {
     // results: [0] the output index when it was posted, [1] 1 if a playing wave was built again from its harmonics.
     // Refused for a setting out of range, a row taking itself, rows taking one another in a loop, or a full queue.
     CMD_GEN_MOD_SET = 88,
+    // The automatic refinement of the next stepped run (fra_run.h, FraRun::refine_next; framework_plan.md, Section
+    // 108.10; interfaces.md, Section 13.7): args[0] the threshold T (dB, above 0), [1] R, the finest spacing being 1/R
+    // of the grid's (1 to 10^6), [2] the noise margin k (standard deviations, 0 or more), [3] the phase test's P
+    // (degrees, above 0, at most 180); iargs[0] bit 0 on, bit 1 the phase test, bit 2 the trend test; iargs[1] the cap
+    // on points added (0: none). The next FRA start (code 70 or 73) takes it, whether or not the run starts, so that a
+    // run started without it does not refine; a swept run ignores it.
+    CMD_FRA_REFINE = 89,
     CMD_FILTER_LOAD = 90,  // one second-order section of the input filter into the staging area (input_filter.h)
     CMD_FILTER_APPLY = 91,  // the staged sections (and a Gaussian FIR) become the filter of the channels named
     CMD_FILTER_OFF = 92,    // no filter on the channels named

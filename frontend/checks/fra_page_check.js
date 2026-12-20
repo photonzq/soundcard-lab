@@ -201,7 +201,8 @@ const sandbox = {
     fetch: async () => ({ok: false}),
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "fra_math.js", "fra_history.js", "fra.js"])
+for (const f of ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "fra_math.js", "fra_history.js",
+                 "refine_ui.js", "fra.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The stand-in gateway never echoes the settings the page sends, which follow.js would hold back for ScmFollow.HOLD_MS
 // (race_audit.md, RACE-14): the checks' states count as far apart, each reading of the clock 10 s after the last. The
@@ -1355,6 +1356,35 @@ process.exitCode = failed.length ? 1 : 0;
         check("Run sends the level as set, -24 dBFS, not 0 (dBFS)", startMsg ? startMsg.dbfs : NaN, -24, 1e-9);
         check("  and the field keeps no minimum (1 = none)", $("level").min === "" || $("level").min === undefined ? 1 : 0,
               1, 0);
+    }
+
+    // ---- the automatic refinement (framework_plan.md, Section 108.10; interfaces.md, Section 13.7) -----------------
+    // The tick box's state and the rule's settings go in the start message, which the gateway turns into code 89 for a
+    // stepped run; the gateway's kept form sets them. (This stand-in document takes no added markup, so the popup is
+    // not built and the settings keep their values: the Sweeps page's check covers the popup.)
+    console.log("the automatic refinement (Section 108.10)");
+    {
+        const sock = sockets[sockets.length - 1];
+        const lastStart = () => sock.sent.filter(q => q.type === "fra" && q.action === "start").at(-1);
+        vm.runInContext("pending = false; status = {run: 0, phase: 'idle', done: 0, total: 0}", sandbox);
+        $("method").value = "stepped";
+        deliver(stateMsg());
+        $("start").click();
+        const off = lastStart()?.refine;
+        check("Run sends the refinement off with the decided settings (1 = off, 2 dB, 1/100, k 3, cap 200, P 30, no " +
+              "phase or trend test)", off && off.on === false && off.threshold_db === 2 && off.finest === 100 &&
+              off.k === 3 && off.cap === 200 && off.phase_deg === 30 && off.phase === false && off.trend === false &&
+              !("quantity" in off) ? 1 : 0, 1, 0);
+        vm.runInContext("pending = false; status = {run: 0, phase: 'idle', done: 0, total: 0}", sandbox);
+        deliver(Object.assign(stateMsg(), {fra_settings: {method: "stepped", refine: {on: true, threshold_db: 3,
+            finest: 10, k: 2, cap: 50, phase: true, phase_deg: 45, trend: false}}}));
+        check("the gateway's kept refinement ticks the box (1 = ticked)", $("refine").checked ? 1 : 0, 1, 0);
+        $("start").click();
+        const on = lastStart()?.refine;
+        check("  and Run sends it as kept (1 = on, 3 dB, 1/10, k 2, cap 50, the phase test at 45 degrees)",
+              on && on.on === true && on.threshold_db === 3 && on.finest === 10 && on.k === 2 && on.cap === 50 &&
+              on.phase === true && on.phase_deg === 45 && on.trend === false ? 1 : 0, 1, 0);
+        vm.runInContext("pending = false; status = {run: 0, phase: 'idle', done: 0, total: 0}", sandbox);
     }
 
     // ---- the setup kept by the gateway (framework_plan.md, Section 86.14) ------------------------------------------
