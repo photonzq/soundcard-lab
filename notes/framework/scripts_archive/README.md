@@ -2124,3 +2124,6 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `auto_refinement/section108.md` | The text of plan Section 108 as inserted. | Historical |
 | `auto_refinement/notes_refinement_design.py` | Appends plan Section 108, reference [H14] after [H13], Section 108 named in Table 29's row, and these rows; checks the section's numbers are free and its tables' cell counts. | Historical |
 | `auto_refinement/commit_section108.py` | The commit of the section, its figures, its output and these scripts through a temporary index, the plan and this README as the committed versions with these changes alone. | Historical |
+| `auto_refinement/section108_9.md` | The text of plan Section 108.9 as placed: the automatic refinement as decided and why no pass needs a new pilot. | Historical |
+| `auto_refinement/notes_refinement_decided.py` | Places plan Section 108.9 at the end of Section 108, and these rows. | Historical |
+| `auto_refinement/commit_section108_9.py` | The commit of Section 108.9 and these scripts through a temporary index, the plan and this README as the committed versions with these changes alone. | Historical |
