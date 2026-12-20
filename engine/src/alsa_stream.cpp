@@ -246,8 +246,20 @@ int audio_open(AlsaStream* s, const StreamConfig* cfg, char* err, size_t errlen)
 
 int audio_start(AlsaStream* s) {
     if (s->render) return 0;  // the render loop starts its stream after the first fill
-    s->frames = 0;
-    return snd_pcm_start(pcm_of(s)) < 0 ? -1 : 0;
+    snd_pcm_t* pcm = pcm_of(s);
+    if (snd_pcm_state(pcm) == SND_PCM_STATE_SETUP) {
+        // Stopped by audio_stop (snd_pcm_drop), as the duplex mode's handover does: prepared and started again, the
+        // frame count goes on and the next read counts the frames lost meanwhile by time, as after an xrun.
+        if (snd_pcm_prepare(pcm) < 0) return -1;
+        s->cap_restarted = true;
+        s->cap_pending |= BLK_DISCONTINUITY;
+    } else {
+        s->frames = 0;
+        s->cap_pending = 0;
+        s->cap_have_next = false;
+        s->cap_restarted = false;
+    }
+    return snd_pcm_start(pcm) < 0 ? -1 : 0;
 }
 
 int audio_stop(AlsaStream* s) { return s->pcm != nullptr && snd_pcm_drop(pcm_of(s)) < 0 ? -1 : 0; }
@@ -409,19 +421,11 @@ static int recover(AlsaStream* s, snd_pcm_state_t state) {
     return snd_pcm_prepare(pcm);
 }
 
-// The capture loop's state from one wake to the next.
-struct CaptureLoopState {
-    uint32_t pending = 0;     // flags for the next packet
-    bool have_next = false;   // next_t is the expected capture time of the next frame
-    double next_t = 0.0;
-    bool restarted = false;   // the PCM was prepared and started again: count the frames lost meanwhile by time
-};
-
 // One wake of the capture loop, after a wait that returned e (0 or a negative errno): the status, a restart after an
 // xrun or a suspend, the frames an overrun lost, and every frame available read and handed to the ingest. Returns
-// false when the stream ends, with *end and *code_out set. The capture loop and the duplex loop share it.
-static bool capture_step(AlsaStream* s, Ingest* in, snd_pcm_status_t* st, CaptureLoopState* c, int e, long* code_out,
-                         int* end) {
+// false when the stream ends, with *end and *code_out set. The capture loop and the duplex loop share it; what it
+// carries from one read to the next is kept in the stream (cap_*), so that either loop can take the stream over.
+static bool capture_step(AlsaStream* s, Ingest* in, snd_pcm_status_t* st, int e, long* code_out, int* end) {
     snd_pcm_t* pcm = pcm_of(s);
     const double fs = static_cast<double>(s->rate);
     Snap sn;
@@ -444,8 +448,8 @@ static bool capture_step(AlsaStream* s, Ingest* in, snd_pcm_status_t* st, Captur
             *end = device_gone(e) ? LOOP_DEVICE_LOST : LOOP_ERROR;
             return false;
         }
-        c->restarted = true;
-        c->pending |= BLK_DISCONTINUITY;
+        s->cap_restarted = true;
+        s->cap_pending |= BLK_DISCONTINUITY;
         return true;
     }
     uint64_t a = sn.avail;
@@ -460,14 +464,14 @@ static bool capture_step(AlsaStream* s, Ingest* in, snd_pcm_status_t* st, Captur
             s->frames += static_cast<uint64_t>(f);
             a -= static_cast<uint64_t>(f);
         }
-        c->pending |= BLK_DISCONTINUITY;
+        s->cap_pending |= BLK_DISCONTINUITY;
     }
     // Eq. (118): the first available frame was captured a / fs before the time stamp.
     const double t0 = static_cast<double>(sn.t100) - static_cast<double>(a) * 1e7 / fs;
-    if (c->restarted) {  // the frames between the last frame read and this one were lost while the PCM was stopped
-        if (c->have_next && t0 > c->next_t)
-            s->frames += static_cast<uint64_t>(std::llround((t0 - c->next_t) * fs * 1e-7));
-        c->restarted = false;
+    if (s->cap_restarted) {  // the frames between the last frame read and this one were lost while the PCM was stopped
+        if (s->cap_have_next && t0 > s->cap_next_t)
+            s->frames += static_cast<uint64_t>(std::llround((t0 - s->cap_next_t) * fs * 1e-7));
+        s->cap_restarted = false;
     }
     uint64_t done = 0;
     while (a > 0) {
@@ -481,14 +485,14 @@ static bool capture_step(AlsaStream* s, Ingest* in, snd_pcm_status_t* st, Captur
             return false;
         }
         const uint64_t qpc = static_cast<uint64_t>(std::llround(t0 + static_cast<double>(done) * 1e7 / fs));
-        ingest_packet(in, s->io, static_cast<uint32_t>(r), s->frames, qpc, c->pending);
-        c->pending = 0;
+        ingest_packet(in, s->io, static_cast<uint32_t>(r), s->frames, qpc, s->cap_pending);
+        s->cap_pending = 0;
         s->frames += static_cast<uint64_t>(r);
         done += static_cast<uint64_t>(r);
         a -= static_cast<uint64_t>(r);
     }
-    c->next_t = t0 + static_cast<double>(done) * 1e7 / fs;
-    c->have_next = true;
+    s->cap_next_t = t0 + static_cast<double>(done) * 1e7 / fs;
+    s->cap_have_next = true;
     return true;
 }
 
@@ -498,9 +502,8 @@ int audio_capture_loop(AlsaStream* s, Ingest* in, std::atomic<int>* stop, long* 
     snd_pcm_status_alloca(&st);
     int end = LOOP_STOPPED;
     *code_out = 0;
-    CaptureLoopState c;
     while (stop->load(std::memory_order_relaxed) == 0)
-        if (!capture_step(s, in, st, &c, wait_next(s), code_out, &end)) break;
+        if (!capture_step(s, in, st, wait_next(s), code_out, &end)) break;
     if (end == LOOP_DEVICE_LOST)
         event_write(in->events, in->stream_id, EV_DEVICE_LOST, ring_write_count(in->ring), 0, in->session,
                     static_cast<uint64_t>(static_cast<uint32_t>(*code_out)), 0, nullptr);
@@ -693,7 +696,6 @@ int audio_duplex_loop(AlsaStream* s, Output* out, std::atomic<int>* stop, long* 
     std::atomic<int>* in_end = nullptr;
     long* in_code = nullptr;
     bool in_failed = false;
-    CaptureLoopState c;
     // The phase: the time from the latest input event to the next output event, over windows of one second.
     int64_t t_in = -1;  // the latest input event not yet followed by an output event (100 ns)
     uint64_t w0 = plat_monotonic_100ns();
@@ -718,7 +720,6 @@ int audio_duplex_loop(AlsaStream* s, Output* out, std::atomic<int>* stop, long* 
                 in_end = link->end;
                 in_code = link->code;
                 in_failed = false;
-                c = CaptureLoopState();
                 t_in = -1;
                 if (audio_start(cs) != 0) {
                     in_end->store(LOOP_ERROR);
@@ -756,7 +757,7 @@ int audio_duplex_loop(AlsaStream* s, Output* out, std::atomic<int>* stop, long* 
         if (nc > 0 && (rin & (POLLIN | POLLERR | POLLHUP))) {
             // An input period first, as the capture loop takes it.
             int ie = LOOP_STOPPED;
-            if (!capture_step(cs, in, st, &c, 0, in_code, &ie)) {  // the input ends as its own loop would end
+            if (!capture_step(cs, in, st, 0, in_code, &ie)) {  // the input ends as its own loop would end
                 if (ie == LOOP_DEVICE_LOST)
                     event_write(in->events, in->stream_id, EV_DEVICE_LOST, ring_write_count(in->ring), 0, in->session,
                                 static_cast<uint64_t>(static_cast<uint32_t>(*in_code)), 0, nullptr);

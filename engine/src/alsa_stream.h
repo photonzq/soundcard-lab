@@ -57,6 +57,12 @@ struct AlsaStream {
     uint32_t effects_switched_off;
     void* io;         // buffer_frames frames in the device format, for reading or writing
     uint64_t frames;  // capture: frames read and lost since the start; render: frames written and skipped
+    // Capture: what a loop carries from one read to the next (alsa_stream.cpp, capture_step), kept with the stream so
+    // that a loop that takes the stream over (the duplex mode's handover) goes on counting its frames.
+    uint32_t cap_pending;   // flags for the next packet
+    bool cap_have_next;     // cap_next_t is the expected capture time of the next frame
+    double cap_next_t;
+    bool cap_restarted;     // the PCM was prepared and started again: count the frames lost meanwhile by time
 };
 
 using AudioStream = AlsaStream;
