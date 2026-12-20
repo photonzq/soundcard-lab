@@ -8847,6 +8847,18 @@ fields. `frontend/checks/generator_page_check.js`: the boxes, the dialog's field
 warnings, the trigger on a modulator and the spans; `generator_render_check.py`: the layout, the boxes and the dialog in
 a headless Edge; `notes/framework/scripts_archive/splitter/splitter_check.py`: the Generator page's separator.
 
+`frontend/checks/genmod_live_check.py` plays the modulation through an interface's loops and reads it back
+(framework_plan.md, Section 105). It starts its own engine on the interface in exclusive mode (`--device`, E2x2 by
+default, at `--rate`, 48 kHz) and a gateway on its own port (`--port`, 8794), sets the tones and the modulation over
+`POST /api/v1/message`, and reads the engine's output and input rings through `scm_client`. Its twelve cases are AM, AM
+with the carrier suppressed, PM and FM by the row's own sine, AM by its own square, AM and FM by another row, AM by an
+input, the band rule's warning, a loop refused and the modulation switched off. Each compares the output ring with the
+closed form at the output index within $10^{-7}$ FS, a digital loop's input (`--carrier-loop`, 3) with the output within
+two steps of 24 bits, the input's lines with the theory within $10^{-6}$ FS, and, through an analog loop
+(`--analog-loop`, 1; 0 for none), each line over the carrier's within $10^{-3}$; the gateway's state must hold each
+setting in the engine with its warning and highest line. `--modulator-loop` (4) names a second digital loop for the
+modulating row and the input case, and `--save FILE` writes the lines measured.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme

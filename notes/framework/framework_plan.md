@@ -22949,8 +22949,118 @@ through changes, the corrected integrator 15 frames late, the rows' order and lo
 by an input, the modulators' references, FM of a sawtooth without an alias), `genmod_check` (44), `preview_check` (788,
 with the modulators' references, a span of 10 s and the history over its moves), `gen_check` (1813; its reference data
 maintained for the state's two new fields), the page checks (`generator_page_check.js` with a section on the modulation,
-`generator_render_check.py`, and `splitter_check.py` with the Generator page's separator) pass. On Windows every check
-program passed but `engine_link_check`, `rec_trigger_check` and `recorder_check`, which could not make the engine's
-directory while another session's engine held it; on the Linux test computer `build.sh --run-checks` passed in full,
-those three included, and so did the render and separator checks in a headless Chrome. No modulation was played on an
-interface.
+`generator_render_check.py`, and `splitter_check.py` with the Generator page's separator) pass. On Windows
+`build.ps1 -RunChecks` and on the Linux test computer `build.sh --run-checks` passed in full, as did the render and
+separator checks, in a headless Edge on Windows and a headless Chrome on Linux. None of these plays the modulation on an
+interface; the live check below does.
+
+**A live check plays the modulation through an interface's loops.** The checks above test the engine, the gateway and
+the page without a sound card. `frontend/checks/genmod_live_check.py` plays the modulation through an interface and
+reads it back, so that the chain a user meets is tested whole: the setting as a program sends it, the gateway's checks
+and its code 88, the engine's rendering, the interface and the input. It starts its own engine on the interface, both
+streams in exclusive mode, and a gateway on its own port, sets the tones and their modulation over the REST route
+(`interfaces.md`, Section 39), and reads the engine's output ring, which holds what the engine sends to the interface,
+and its input ring, which holds what comes back. Its loops are the Topping E2x2's: the interface returns its USB output
+channels 3 to 6 to the input channels of the same numbers digitally (`research_records/e2x2_loopback/loopback_48k.log`),
+and a cable can take analog output 1 to input 1. Every frequency is a whole multiple of $u = f_s/480$, 100 Hz at 48 kHz,
+and each window holds $N = 48\,000$ frames, 100 periods of $u$, so that every line falls on a bin and a rectangular
+window measures it without leakage. The carrier is tone 1, $f_c = 10u$ at $-20$ dBFS ($A = 0.1$ FS) on outputs 3 and 1;
+the modulating row is tone 2, $f_m = u$ at $a = 0.5$ FS on output 4, which input 4 returns for the case of a modulating
+input. Table 247 lists the twelve cases.
+
+**Each case compares four things.** First, the check compares the output ring with the closed form of the modulation at
+the output index $n$, sample by sample. For AM by the row's own sine that form is
+$x[n] = A\big(1 + m\sin(\omega_m n + \varphi_m)\big)\sin(\omega_c n)$, with $\omega = 2\pi f/f_s$ and the modulator's
+phase $\varphi_m$ at output frame 0, so the depth, both frequencies and the phase origin the user chose are tested at
+once. The tolerance is $10^{-7}$ FS, since the ring holds float32, which rounds a sample below 0.25 FS by at most
+$2^{-27} = 7.5 \times 10^{-9}$ FS. Second, it compares the digital loop's input with the output ring's frames at the lag
+that matches best, found modulo the signals' common period of 480 frames. The tolerance is two steps of 24 bits,
+$2 \times 2^{-23} = 2.4 \times 10^{-7}$ FS, since the interface carries 24 or 32 bits in slots of 4 bytes
+(`research_records/e2x2_link/usb_descriptors/e2x2_lsusb_v.txt`). Third, it compares the input's lines with Eqs. (390)
+and (393): $A$ and $Am/2$ for AM by a sine, $A\,\lvert J_k(\beta)\rvert$ for PM and FM by a sine, and $A\,m\,b_k/2$ for
+AM by a shape whose series has the coefficients $b_k$. Its tolerance, $10^{-6}$ FS, lies far above the share of the
+24-bit steps in one line, $2^{-23}/\sqrt{12} \times \sqrt{2/N} = 2.2 \times 10^{-10}$ FS. Fourth, in the cases at
+$f_c = 10u$, it compares each line on the analog loop's input, taken over the carrier's line in the first case, with the
+same theory. Its tolerance, $10^{-3}$, leaves room above the loop's distortion of $-89$ dB and its noise of $-106$ dBFS
+rms (`loopback_48k.log`). In every case the gateway's state must hold the setting in the engine, with the band rule's
+warning and highest line as `interfaces.md`, Section 42.3, defines them. `live_check_numbers.py` gives the numbers of
+this paragraph and the next.
+
+**The lines show the integrator's delay.** FM by another row whose signal is $s[n] = a\sin(\omega_m n + \varphi)$ has,
+through the corrected integrator of Eq. (425), the phase term
+$\Phi[n] = -\beta\cos\big(\omega_m (n - D) + \varphi\big) + C$, with $\beta = \Delta f\,a/f_m$, the delay $D$ and a
+constant $C$ from the integrator's start. The generating function of [A20, Eq. 10.12.1] with $t = -i\,e^{i\psi}$, for
+which $\tfrac{1}{2}z\big(t - t^{-1}\big) = -iz\cos\psi$, gives
+$e^{-i\beta\cos\psi} = \sum_k (-i)^k J_k(\beta)\,e^{ik\psi}$, so the line at $f_c + k f_m$, referred to output frame 0,
+is proportional to $(-i)^k J_k(\beta)\,e^{ik(\varphi - \omega_m D)}$ with a factor common to all lines. Since
+$J_{-1}(\beta) = -J_1(\beta)$, the ratio of the first two lines holds the delay alone:
+
+$$
+\frac{c_{1}}{c_{-1}} = e^{2i(\varphi - \omega_m D)}, \qquad D = \frac{\varphi - \tfrac{1}{2}\arg\left(c_{1}/c_{-1}\right)}{\omega_m}, \tag{430}
+$$
+
+with $c_k$ the complex amplitude of the line at $f_c + k f_m$ referred to output frame 0, $\omega_m = 2\pi f_m/f_s$ in
+radians per frame, and $\arg$ in $(-\pi, \pi]$, which gives $D$ while $\lvert\varphi - \omega_m D\rvert < \pi/2$. In the
+check $\varphi = 0$, tone 2's phase at output frame 0, and $\omega_m = 2\pi/480 = 0.013090$ rad per frame, so a delay of
+15 frames gives $\arg(c_1/c_{-1}) = -2 \times 0.013090 \times 15 = -0.3927$ rad. The run measured $D = 15$ frames to
+$4.1 \times 10^{-8}$ of a frame.
+
+**Every check passed through the E2x2's digital loops.** On the Linux test computer the check ran through the E2x2 at 48
+kHz in exclusive mode, from a release build of main in a scratch home folder
+(`scripts_archive/modulation/genmod_live_run.sh`), and all 80 checks passed (Table 247;
+`research_records/modulation/live_e2x2/local/genmod_live_check_48k.log`). The output ring matched the closed forms
+within $7.4 \times 10^{-9}$ FS, the rounding of float32. The digital loop returned every sample within
+$5.9 \times 10^{-8}$ FS of what the engine sent, less than half a step of 24 bits ($2^{-24} = 5.96 \times 10^{-8}$ FS),
+so it returns each sample rounded to 24 bits and otherwise unchanged. Every line on the input lay within
+$4.8 \times 10^{-9}$ FS of the theory, down to FM's $J_7(2)$ at $-75.1$ dBc (Figure 307), and FM by another row was 15
+frames late, as Eq. (425) gives.
+
+*Table 247. The cases of the modulation's live check through the E2x2 at 48 kHz, with the lines of each in units of the
+carrier's level $A$ (carrier $f_c$ = 1 kHz at $-20$ dBFS, $f_m$ = 100 Hz unless given) and the largest differences
+measured, in FS: the output ring against the closed form (for cases 8 and 9, its lines against the theory), the digital
+loop's input 3 against output 3, and input 3's lines against the theory. From
+`research_records/modulation/live_e2x2/local/genmod_live_check_48k.log`.*
+
+| Case | Lines, in units of $A$ | Output ring against the closed form (FS) | Input 3 against output 3 (FS) | Input 3's lines against the theory (FS) |
+|---|---|---|---|---|
+| 1. The carrier alone | 1 at $f_c$ | $3.3 \times 10^{-9}$ | $4.8 \times 10^{-8}$ | $2.6 \times 10^{-10}$ |
+| 2. AM by the own sine, $m = 0.5$, its phase 30° at output frame 0 | 1 at $f_c$; $m/2 = 0.25$ at $f_c \pm f_m$ | $7.4 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $2.7 \times 10^{-9}$ |
+| 3. AM with the carrier suppressed, $m = 0.8$ | 0 at $f_c$; $m/2 = 0.4$ at $f_c \pm f_m$ | $3.5 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $4.8 \times 10^{-9}$ |
+| 4. PM by the own sine, $\beta = 1$ rad, its phase 45° | $\lvert J_k(1)\rvert$ at $f_c + k f_m$, $\lvert k\rvert \le 5$ | $3.7 \times 10^{-9}$ | $5.8 \times 10^{-8}$ | $2.3 \times 10^{-9}$ |
+| 5. FM by the own sine, $\Delta f$ = 200 Hz | $\lvert J_k(2)\rvert$, $\lvert k\rvert \le 7$ | $3.6 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $2.4 \times 10^{-9}$ |
+| 6. AM by the own square of 1 kHz, $m = 0.5$, on a carrier of 12 kHz | 1 at $f_c$; $2m/(\pi k)$ at $f_c \pm k f_m$ for odd $k \le 9$, 0 for even $k$ and $k = 11$ | $7.2 \times 10^{-9}$ | $4.8 \times 10^{-8}$ | $4.7 \times 10^{-9}$ |
+| 7. AM by another row, tone 2 at $a = 0.5$ FS, $m = 0.6$ per FS | 1 at $f_c$; $m a/2 = 0.15$ at $f_c \pm f_m$ | $7.0 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $2.5 \times 10^{-9}$ |
+| 8. FM by another row, 400 Hz per FS ($\Delta f$ = 200 Hz) | $\lvert J_k(2)\rvert$, $\lvert k\rvert \le 7$ | its lines: $2.5 \times 10^{-10}$ | $5.9 \times 10^{-8}$ | $2.2 \times 10^{-9}$ |
+| 9. AM by input 4 (tone 2 returned), raw ring, $m = 1$ per FS | 1 at $f_c$; $m a/2 = 0.25$ at $f_c \pm f_m$ | its lines: $1.7 \times 10^{-9}$ | $5.9 \times 10^{-8}$ | $2.5 \times 10^{-9}$ |
+| 10. FM by the own sine with an index of 15 at 1 kHz, warned of and played | Lines beyond $0.45\,f_s$ fold; not compared | $3.7 \times 10^{-9}$ | $5.6 \times 10^{-8}$ | — |
+| 11. Tone 2 modulated by tone 1 while tone 1 takes tone 2 | Refused | — | — | — |
+| 12. The modulation switched off | 1 at $f_c$ | $3.3 \times 10^{-9}$ | $4.8 \times 10^{-8}$ | $2.6 \times 10^{-10}$ |
+
+The gateway's highest lines followed the Bessel orders, as in Table 229: 1100 Hz for AM by a sine, 1700 Hz for PM with
+$\beta = 1$ (order 7: $\lvert J_7(1)\rvert = 1.5 \times 10^{-6}$, while $\lvert J_8(1)\rvert = 9.4 \times 10^{-8}$ lies
+below the floor of $10^{-7}$), 2000 Hz for FM with $\beta = 2$ (order 10), 21 000 Hz for the square's ninth harmonic,
+and 31 000 Hz for FM with an index of 15 at 1 kHz (order 30, $\lvert J_{30}(15)\rvert = 1.04 \times 10^{-7}$), which
+gave the warning "lines above -140 dBc reach 31000 Hz, beyond 0.45 fs (21600 Hz): they fold back" while the setting
+played as set. Tone 2 modulated by tone 1 while tone 1 took tone 2 was refused, "refused: rows modulate each other in a
+loop", and tone 1's setting stayed in the engine. The analog loop was not cabled during the run: output 1 sent the
+carrier at $-20.00$ dBFS by the output ring and input 1 heard $-128.76$ dBFS, so the check left the analog comparisons
+out and said why. A second run gave the analog loop's part to output 5, which the interface returns digitally, to try
+that part of the check: all 88 checks passed, the 8 comparisons of lines over the carrier's within $4.7 \times 10^{-8}$
+of the theory (`genmod_live_check_48k_loop5.log`). The converters' path remains to be measured with the cable in.
+
+![Figure 307](figures/framework_mod_live_lines.png)
+
+*Figure 307. The lines of a frequency modulation played through the E2x2's digital loop (USB output 3 returned to
+input 3) at 48 kHz in exclusive mode, by the row's own sine (dots, case 5) and by another row (crosses, case 8), each
+with $\Delta f$ = 200 Hz at $f_m$ = 100 Hz on a carrier of 1 kHz at $-20$ dBFS, against $A\,\lvert J_k(2)\rvert$
+(circles): every line within $2.4 \times 10^{-9}$ FS of the theory, down to $-75.1$ dBc
+(`scripts_archive/modulation/fig_mod_live_lines.py`, from the lines the check saved).*
+
+**The check runs again with one command.** `python frontend/checks/genmod_live_check.py` runs it with the E2x2's loops
+(`--device E2x2 --rate 48000 --carrier-loop 3 --modulator-loop 4 --analog-loop 1 --dbfs -20 --settle 0.5`); the options
+name another interface's loops, `--analog-loop 0` leaves the analog part out, and `--save FILE` writes the lines
+measured. It refuses to start while another engine runs, plays on the loops' outputs for about half a minute, and tries
+the exclusive opening three times, since a mixer such as PipeWire may hold an idle device for a few seconds after
+another program closed it. On Windows the E2x2's driver offers stereo devices only (Section 70.5), so its digital loops
+are reached on Linux. The Linux end-to-end suite (`scripts_archive/linux_port/e2e_suite_linux.sh`) runs every
+`*_check.py` and so this check too; it was run alone here, not yet in the suite.

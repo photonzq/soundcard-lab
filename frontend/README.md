@@ -863,6 +863,19 @@ python frontend/checks/loopback_page_check.py --device E2x2 --rate 192000 --out 
 python frontend/checks/loopback_page_check.py --device E2x2 --rate 48000 --high-freq 15000 --high 20000 --out DIR
 ```
 
+`frontend/checks/genmod_live_check.py` checks the generator's modulation through an interface's loops (interfaces note,
+Section 42.5; framework_plan.md, Section 105): it starts the engine on the interface in exclusive mode and the gateway,
+sets tones and their modulation over the REST route, and compares the engine's output ring with the closed form of each
+modulation, a digital loop's input with the output, and the input's lines with the theory; through an analog loop it
+compares each line over the carrier's. The E2x2 returns its USB outputs 3 to 6 to the inputs of the same numbers
+digitally; on Windows its driver offers stereo devices only, so the check runs on Linux there. It refuses to start while
+another engine runs and plays sound on the loops' outputs:
+
+```
+python frontend/checks/genmod_live_check.py
+python frontend/checks/genmod_live_check.py --device E2x2 --rate 48000 --carrier-loop 3 --modulator-loop 4 --analog-loop 1 --save lines.json
+```
+
 `frontend/checks/loopback_slip_test.py` counts how often an interface's output-to-input alignment slips
 (framework_plan.md, Section 70): it opens the streams again and again in exclusive mode, plays a tone on the outputs
 given while recording the inputs given, finds in each opening the lasting phase steps of whole frames, the runs of exact
