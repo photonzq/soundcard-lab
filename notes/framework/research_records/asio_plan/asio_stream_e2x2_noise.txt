@@ -1,0 +1,35 @@
+=== asio_stream_check --size 256 --seconds 3 --noise -40 (release build; -40 dBFS rms white noise on every output)
+driver "TOPPING Pro USB Audio Device" ("TOPPING Pro USB Audio Device", version 1354): 192000 Hz, buffers of 256 frames (1.333 ms), 6 inputs, 6 outputs
+  in  1: Analogue 1 (Int32LSB)
+  in  2: Analogue 2 (Int32LSB)
+  in  3: Loopback 1 (Int32LSB)
+  in  4: Loopback 2 (Int32LSB)
+  in  5: Loopback 3 (Int32LSB)
+  in  6: Loopback 4 (Int32LSB)
+  out 1: Playback 1 (Int32LSB)
+  out 2: Playback 2 (Int32LSB)
+  out 3: Playback 3 (Int32LSB)
+  out 4: Playback 4 (Int32LSB)
+  out 5: Playback 5 (Int32LSB)
+  out 6: Playback 6 (Int32LSB)
+  latencies: input 544 frames, output 672 frames, D = 1216 frames (6.333 ms); ASIOOutputReady: not supported; the ingest takes 32-bit words
+  outputs: uniform white noise, a different sequence on each
+  noise level: -40.0 dBFS rms (0.0100), peaks 0.0173
+run of 3.0 s
+  callbacks: 2253 (2250.0 expected from the rate), without time information 0, without a position 0
+  the callback's work: mean 0.0351 ms, longest 0.6577 ms, against a half of 1.3333 ms; longer than a half: 0
+  positions: jumps 0 (0 frames), back 0, restarts 0
+  the driver's messages: reset requests 0, resyncs 0, overloads 0, latencies changed 0, rate changes 0; reopenings 0 (0 failed)
+  input ring: 576768 frames; packets 2253, gaps 0 (0 frames), sessions 1, discontinuities 0, refused 0, repeats dropped 0, clipped samples 0
+  output ring: 576768 frames; renders 2253, underruns 0 (0 frames skipped), clipped samples 0
+  input times (Eq. 446) against a line through 2253 records: rate 191997.491 frames/s, residuals rms 0.2778 ms, largest 0.8232 ms; steps between them from 0.8617 to 2.1858 ms
+  output times (play position n0 - L_out) through 2250 records: rate 191997.679 frames/s, residuals rms 0.2773 ms, largest 0.6404 ms
+  delay from output to input over 96000 frames (lags 0 to 19200), D = 1216 frames:
+    in 1: from out 1, lag 1163.29 frames (D -52.71), quality 0.6915, gain -34.44 dB, level -74.4 dBFS rms
+    in 2: from out 2, lag 1163.29 frames (D -52.71), quality 0.6969, gain -34.44 dB, level -74.4 dBFS rms
+    in 3: from out 3, lag 1141.00 frames (D -75.00), quality 1.0000, gain +0.02 dB, level -40.0 dBFS rms
+    in 4: from out 4, lag 1141.00 frames (D -75.00), quality 1.0000, gain +0.00 dB, level -40.0 dBFS rms
+    in 5: from out 5, lag 1141.00 frames (D -75.00), quality 1.0000, gain +0.02 dB, level -40.0 dBFS rms
+    in 6: from out 6, lag 1141.00 frames (D -75.00), quality 1.0000, gain +0.00 dB, level -40.0 dBFS rms
+PASS: every callback served, its frames in both rings, no jump, no refusal
+exit code 0

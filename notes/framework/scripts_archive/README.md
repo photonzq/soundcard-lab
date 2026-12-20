@@ -2219,6 +2219,10 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `asio_plan/asio_core_checks_linux.sh` | The Linux side: the core and its check built with GCC in release and with ThreadSanitizer from an export in a scratch folder, run (TSan with `setarch -R`), the outputs saved, the folder removed. | Current |
 | `asio_plan/records_110_17.py` | Writes the step's three records into `research_records/asio_plan/` from the saved outputs. | Historical |
 | `asio_plan/readme_asio_plan_9.py` | These rows. | Historical |
+| `asio_plan/records_110_17_noise.py` | Writes the record of the stream's run with -40 dBFS noise on the E2x2's outputs (`asio_stream_e2x2_noise.txt`) from the saved output; its docstring holds the command line. | Historical |
+| `asio_plan/section110_17_noise.py` | Writes that run into Section 110.17: the delays from each output to each input against Eq. (447)'s D (digital loopback 75 frames, analog loop 52.7 frames shorter), what follows, option (A) corrected to keep the driver's latency error, and the open item it leaves. | Historical |
+| `asio_plan/section110_17_noise_fixes.py` | Wording fixes in that paragraph. | Historical |
+| `asio_plan/readme_asio_plan_10.py` | These rows. | Historical |
 
 ## A curve fit of poles and zeros, as on the 35670A and the SR785 (`pz_fit/`, plan Section 111)
 
