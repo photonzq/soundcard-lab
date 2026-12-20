@@ -23690,11 +23690,63 @@ for the user.
 The engine's event ring (Section 5) promises that a reader accepts only whole records: a record whose sequence number
 matches the slot's expected event before and after the copy. A run of the engine's `core_checks` broke that promise once
 in twelve runs. In its stress test, `check_events`, four writers and one reader share a ring of 1024 records, and 4 of
-the 1.88 million records read had fields that disagreed with each other. This section shows the cause and how often it
-arises, and sets out the ways to close it. Nothing in the engine has been changed yet. The step-by-step replay and the
+the 1.88 million records read had fields that disagreed with each other. This section sets out what the ring carries
+and what a bad record costs, shows the cause and how often it arises, and sets out the ways to close it. Nothing in the engine has been changed yet. The step-by-step replay and the
 stress runs are `scripts_archive/event_ring/event_ring_race.cpp`, built against `engine/src/events.h` as it is.
 
-### 107.1 Two writers can share a slot, and the reader's check does not see the second
+### 107.1 What the ring carries, who reads it, and what a bad record costs
+
+The ring is the engine's channel for notices. Each thing that happens gets one 64-byte record holding the stream's slot,
+the sample index where it happened, the time, a code, two arguments and a short text. Three kinds of thread write it,
+which is why it has several writers: each input's capture thread, the render thread, and the main thread (Table 255).
+The codes `stream open`, `stream start`, `stream stop`, `error` and `mark` are defined but written nowhere at present;
+`core_checks`' stress test writes marks.
+
+*Table 255. What the engine writes into the event ring, by the thread that writes it (`engine/src/events.h`; writers in
+`ingest.cpp`, `input_filter.cpp`, `output.cpp`, `passthrough.cpp`, `wasapi_stream.cpp`, `alsa_stream.cpp` and
+`engine_main.cpp`).*
+
+| Thread | Events | Index | Arguments |
+|---|---|---|---|
+| Capture, one per input | session start, gap, refused, discontinuity, position back, long gap, time mismatch, repeat dropped, time rebase, zero run, filter change, device lost | The input's sample index | The device position, the frames filled, dropped or missing, a zero run's channel and length, a filter change's generation and settling frames |
+| Render | underrun, clipped, pass offset, pass missing, pass drift, device lost | The output's index | The frames skipped and the play position, the pass-through's offsets and drift |
+| Main | volume changed, effects changed, device lost | The stream's index, or 0 | Mute and level, effect bits |
+
+**What does not go through it.** The data, and everything a measurement depends on, travel elsewhere. A gap's frames
+are zeros in the stream's ring, and its range is a block record. A filter change is a flag on a block record and an
+index the input filter publishes. The counts that the status lines and the checks use (gaps, frames filled, refused and
+repeated packets, discontinuities, time-stamp errors) are counters in the state record.
+
+**Who reads it.**
+
+- **The gateway** reads every new event at each pass of its loop (`gw_core.cpp`, `read_events`). It keeps the newest 30
+  and sends the newest 12 in the state message, which the main page lists, one line each with the number, name, stream,
+  index and first argument, and sums up in its summary row as the latest event's name. It also counts the input's zero-run
+  events for the status line "runs of exact zeros in the input", with the last run's channel and length
+  (`zero_runs_take`, Section 77).
+- **The recorder** collects the engine's events once a second. It writes those of the recorded streams, and those of
+  the engine as a whole, into each recording's sidecar (`gateway/recorder/recorder_main.cpp`; `recording.md`, Section
+  6.1).
+- **The Python client** reads them through `events` in `frontend/scm_client/engine.py`. The loopback slip test counts
+  them in each opening.
+- **The engine itself** does not read the ring.
+
+**What a lost or a mixed record costs.** No sample, no gap, no count of breaks and no measurement result depends on the
+ring.
+
+- **A lost event** is one given up under the claiming design, or overwritten before a reader reached it, as can happen
+  now. It is a missing line in the main page's list and in a recording's sidecar. A lost zero-run event lowers the count
+  in the zero-run status line by one, or leaves the line out if it was the only one.
+- **A mixed record**, the present fault, is worse because it looks valid. Its line on the page or in the sidecar names
+  one event's code, stream and arguments with another event's index and time: the older writer's stores run in the
+  order index, time, code, session, arguments, stream, text, so the fields after its stop are its own. The sidecar can
+  then place a gap, an underrun or a device loss at the wrong sample. A mixed zero-run record can add a run to the count
+  or change the channel and length shown.
+- **How likely either is in use.** The engine's ring holds 4096 records, so either fault needs thousands of events in
+  the time one writer is stopped inside a record. In use that takes an event storm together with a stalled writer: for
+  instance the pass-through's input missing for many blocks, which writes one event a block.
+
+### 107.2 Two writers can share a slot, and the reader's check does not see the second
 
 `event_write` reserves event $i$ with one fetch-and-add on the ring's count, stores 0 in slot $i \bmod C$'s sequence
 word, writes the record's fields, and stores $i + 1$. `event_read` copies the slot when its sequence word reads $i + 1$
@@ -23716,13 +23768,13 @@ writer 7's event 5. Event $i$ is accepted after A's last store with its first tw
 ordering of each writer on its own is not at fault. The reader's check is sound for one writer per slot, and the slot
 simply has two.
 
-### 107.2 How often it arises
+### 107.3 How often it arises
 
 An overtake needs $C$ events to be written while one writer is stopped between its first store and its last. A torn
 read needs more: the reader's copy of that slot must fall inside the stopped writer's remaining stores. On this computer
 (8 logical processors), 300 runs of the stress test with 4 writers and 300 with 16 read 1.76 and 4.00 billion records
 from the ring as it is, and none was inconsistent. The overtakes themselves were frequent, though. The claiming writer
-of Section 107.3, which gives an event up exactly when it finds its slot overtaken, gave up 8464 events in the runs with
+of Section 107.4, which gives an event up exactly when it finds its slot overtaken, gave up 8464 events in the runs with
 4 writers and 481 919 in those with 16. The reported failure, 4 records in one run in twelve, matches this picture of
 frequent overtakes and rare torn reads.
 
@@ -23731,7 +23783,7 @@ events while one writer is stopped inside its record, and the engine writes even
 so the risk in use is small. Still, the check fails now and then, and the ring's promise that every record it hands out
 is whole does not hold.
 
-### 107.3 The ways to close it
+### 107.4 The ways to close it
 
 Table 254 sets out the four ways weighed here.
 
@@ -23795,7 +23847,7 @@ change. From `scripts_archive/event_ring/fig_event_ring.py`.*
 *Figure 329. Waiting for the slot: no event is lost, but a real-time writer can spin behind a stopped one. From
 `scripts_archive/event_ring/fig_event_ring.py`.*
 
-### 107.4 What is left to decide
+### 107.5 What is left to decide
 
 - **The way.** Recommended: claiming the slot, which closes the race without touching the layout or any reader, and
   loses an event only where the ring has already wrapped.
