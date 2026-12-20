@@ -14,6 +14,11 @@ namespace {
 const double kPi = 3.14159265358979323846;
 const double kNaN = std::numeric_limits<double>::quiet_NaN();
 const double kDecayStepMs = 5.0;
+// Zeros placed before the start: the backward band-pass moves each sample's band energy ahead of it, so the direct
+// sound's band energy lands in them; it is counted at the start (framework_plan.md, Section 109, Eq. 445, the
+// user's choices). 0.3 s leaves under 1e-9 of the energy of every octave band-pass of order 3; the slowest, 63 Hz,
+// after 208 ms.
+const double kZerosBeforeStartS = 0.3;
 const char* kLabels[] = {"63", "125", "250", "500", "1k", "2k", "4k", "8k"};
 
 // A 3rd-order Butterworth octave band-pass (six poles) from f1 to f2, its edges prewarped for the bilinear transform.
@@ -299,16 +304,22 @@ RoomResult room_acoustics(const FraImpulse& imp) {
     bb.high_hz = hi;
     R.bands.push_back(bb);
     // octave bands with base-10 midbands 1000 x 10^(0.3 m), edges at 10^(+-0.15), inside the band measured, each
-    // filtered on the time-reversed response so that the filter's own decay falls before the start
-    std::vector<double> rev(n), y(n);
+    // filtered on the time-reversed response so that the filter's own decay falls before the start; rev[n .. np) stay
+    // zero, the silence before the start, and the band energy the filter moves into it is the direct sound's, added to
+    // the start's sample (Section 109)
+    const size_t np = n + static_cast<size_t>(std::ceil(kZerosBeforeStartS * fs));
+    std::vector<double> rev(np, 0.0), y(np);
     for (int m = -4; m <= 3; ++m) {
         const double fm = 1000.0 * std::pow(10.0, 0.3 * m);
         const double f1 = fm * std::pow(10.0, -0.15), f2 = fm * std::pow(10.0, 0.15);
         if (f1 < lo || f2 > hi) continue;
         const std::vector<Biquad> sos = octave_sos(f1, f2, fs);
         for (size_t i = 0; i < n; ++i) rev[i] = x[n - 1 - i];
-        sosfilt(sos, rev.data(), n, y.data(), nullptr);
+        sosfilt(sos, rev.data(), np, y.data(), nullptr);
         for (size_t i = 0; i < n; ++i) e[i] = y[n - 1 - i] * y[n - 1 - i];
+        double before = 0.0;
+        for (size_t i = n; i < np; ++i) before += y[i] * y[i];
+        e[0] += before;
         RoomBand b = room_band(e, fs, f2 - f1, kDecayStepMs);
         b.label = kLabels[m + 4];
         b.centre_hz = fm;

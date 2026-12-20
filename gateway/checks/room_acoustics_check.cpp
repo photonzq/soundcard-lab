@@ -4,8 +4,9 @@
 // - 1), C50 alike, D50 = 1 - e^(-0.05 a), Ts = 1/a. Checked: the decay without noise; the same decay over a noise
 // floor, which Lundeby's truncation and compensation must undo; too little dynamic range for T30 and T20; a record that
 // ends before the noise; a full impulse with a direct sound: its start, its octave bands, each with the room's T, and
-// a sweep's end at the tail; the message's fields; the poll's order and replay. Each check prints ok or FAIL, its name,
-// value, reference, error and tolerance. The noise is the same on every compiler (PortableNormal), and each statistical
+// a sweep's end at the tail; a direct sound as strong as the reverberation, counted in every octave's D50 as in the
+// broadband's (plan Section 109); the message's fields; the poll's order and replay. Each check prints ok or FAIL, its
+// name, value, reference, error and tolerance. The noise is the same on every compiler (PortableNormal), and each statistical
 // tolerance is |bias| + 4 standard deviations from 1000 independent rooms (kT30Bias and the rest below), so that a
 // correct analysis passes with any rooms, not only with these.
 #include <algorithm>
@@ -233,6 +234,43 @@ int main() {
         const RoomBand short_b = room_band(squared(decaying_noise(0.08, 0.5, 1e-3, 7)), kFs, kFs / 2.0, 5.0);
         check("short decay (< 80 ms crossing): D50, Ts and C50 still finite (1 = yes)",
               std::isfinite(short_b.d50) && std::isfinite(short_b.ts_ms) && std::isfinite(short_b.c50_db) ? 1 : 0, 1, 0);
+    }
+
+    // The octaves are filtered backward, which moves the direct sound's band energy before the start; it is counted
+    // there (framework_plan.md, Section 109). A direct sound as strong as the whole reverberation makes D50 about
+    // (1 + s)/2, s the reverberation's early share, in the broadband and in every octave alike (both spectra are flat);
+    // without the direct sound an octave's D50 would fall to about s, some 0.25 lower.
+    std::printf("the direct sound counted in the octaves: its energy equal to the reverberation's "
+                "(plan Section 109)\n");
+    {
+        const size_t pre = 4800, rev = pre + static_cast<size_t>(0.012 * kFs);
+        const std::vector<double> room = decaying_noise(T, 2.5, 0.0, 8), floor = decaying_noise(1e9, 2.62, 0.0, 9);
+        double er = 0.0;
+        for (double v : room) er += v * v;
+        std::vector<double> h(rev + room.size());
+        for (size_t i = 0; i < h.size(); ++i)
+            h[i] = std::pow(10.0, -3.5) * floor[i % floor.size()] + (i >= rev ? room[i - rev] : 0.0);
+        h[pre] = std::sqrt(er);  // the direct sound at the origin, its energy that of the reverberation
+        FraImpulse d = {};
+        d.run = 12;
+        d.low_hz = 20;
+        d.high_hz = 20000;
+        d.sample_rate = static_cast<int32_t>(kFs);
+        d.excitation = 2;  // periodic noise: the whole record is analysed
+        d.first_frame = -static_cast<int64_t>(pre);
+        d.end_frame = static_cast<int64_t>(h.size() - pre);
+        d.samples.assign(h.size(), 0.0f);
+        for (size_t i = 0; i < h.size(); ++i) d.samples[i] = static_cast<float>(h[i]);
+        d.peak_frame = 0;
+        const RoomResult r = room_acoustics(d);
+        check("bands: broadband and the eight octaves", static_cast<double>(r.bands.size()), 9, 0);
+        if (r.bands.size() == 9) {
+            std::printf("    (broadband D50 %.3f; 2 to 8 kHz: %.3f %.3f %.3f)\n", r.bands[0].d50, r.bands[6].d50,
+                        r.bands[7].d50, r.bands[8].d50);
+            for (size_t k = 6; k < 9; ++k)
+                check(std::string("D50 of the ") + kBandName[k] + " against the broadband's", r.bands[k].d50,
+                      r.bands[0].d50, 0.06);
+        }
     }
 
     std::printf("32 independent rooms: each band's mean T30 and the broadband's mean clarity (a bias survives the mean)\n");
