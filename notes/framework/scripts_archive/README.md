@@ -2077,3 +2077,10 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `clock_pll/section44_7.md` | The text of plan Section 44.7 as inserted. | Historical |
 | `clock_pll/insert_section44_7.py` | Plan Section 44.7 after Section 44.6, the pointer to it in 44.6, and these rows. Argument: the repository root. | Historical |
 | `clock_pll/commit_section44_7.py` | The commit of that change through a temporary index. | Historical |
+
+## Automatic resolution of a stepped sine, as the HP 3563A has it (`sweep_auto_resolution/`, hp_dsa_comparison.md item 1)
+
+| Script | What it did | Status |
+|---|---|---|
+| `sweep_auto_resolution/notes_auto_resolution.py` | hp_dsa_comparison.md, item 1 of the suggested order: the HP 3563A's auto resolution (D10 p. 5-29, Figure 5-12) and that its spacing follows the response, not a fixed law of frequency; the item reflowed to 120 characters; these rows. | Historical |
+| `sweep_auto_resolution/commit_auto_resolution.py` | The commit of that note and these scripts through a temporary index, the two shared files as the committed versions with these changes alone. | Historical |

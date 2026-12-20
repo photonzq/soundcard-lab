@@ -84,11 +84,17 @@ hardware. Drawing: `scripts_archive/fig_hp_dsa_gaps.py`, which reads the marks f
 The order weighs how often a bench user of these analysers needed a capability against how much of it the program
 already holds. It is a suggestion for the user to change.
 
-1. **Stepped sine with automatic resolution and level.** The analysers' 130 to 140 dB of dynamic range in a stepped
-   sine (OG p. 4-13; D14 p. 132) came from adapting the level and the range at each step, and from refining the
-   steps where the response changes fast. The engine's stepped sine already measures each step's SNR (Section 45),
-   which is the quantity such a rule needs: a step whose SNR falls below a threshold could be repeated at a higher
-   level or a longer dwell, and a phase jump between two steps could insert one between them.
+1. **Stepped sine with automatic resolution and level.** The analysers' 130 to 140 dB of dynamic range in a stepped sine
+   (OG p. 4-13; D14 p. 132) came from adapting the level and the range at each step, and from refining the steps where
+   the response changes fast. The 3563A's auto resolution shows how (D10 p. 5-29, Figure 5-12): it compares each point
+   with the one before, and where the response changed by more than 2 dB it measures again at a finer spacing, by a
+   factor based on the transfer function's variance, up to 100 times the resolution set with RESLTN, which stays the
+   coarsest spacing used; where the change is smaller, it sets the spacing to anticipate the change at the next point.
+   The manual gives the reason: a narrow resonance is not skipped, and the whole sweep does not pay for a resolution
+   that only parts of it need. The spacing thus follows the device's response, not a fixed law of frequency such as so
+   many points per decade. The engine's stepped sine already measures each step's SNR (Section 45), which is the
+   quantity such a rule needs: a step whose SNR falls below a threshold could be repeated at a higher level or a longer
+   dwell, and a phase jump between two steps could insert one between them.
 2. **Nyquist and Nichols displays of a response.** Control-loop work reads stability from them as much as from the
    margins the FRA page already gives. The data is there; only the plots are missing.
 3. **A curve fit of a measured response.** The 3562A's best-known feature: poles and zeros fitted to a measured
