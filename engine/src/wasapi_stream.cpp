@@ -14,11 +14,15 @@
 #include <mmreg.h>
 #include <propsys.h>
 
+#include "seqlock.h"
 #include "wasapi_devices.h"
 
 // System.Devices.AudioDevice.RawProcessingSupported (propkey.h).
 static const PROPERTYKEY kRawSupported = {{0x8943B373, 0x388C, 0x4395, {0xB5, 0x57, 0xBC, 0x6D, 0xBA, 0xFF, 0xAF, 0xDB}},
                                           2};
+// PKEY_Device_ContainerId (functiondiscoverykeys_devpkey.h): one GUID for every endpoint of one physical device.
+static const PROPERTYKEY kContainerId = {{0x8C7ED206, 0x3F8A, 0x4827, {0xB3, 0xAB, 0xAE, 0x9E, 0x1F, 0xAE, 0xFC, 0x6C}},
+                                         2};
 
 const char* effect_bit_name(uint32_t k) {
     static const char* names[] = {"echo cancellation", "noise suppression", "gain control", "beamforming",
@@ -492,6 +496,190 @@ int wasapi_render_loop(WasapiStream* s, Output* out, std::atomic<int>* stop, lon
             written += n;
         }
     }
+    if (end == LOOP_DEVICE_LOST)
+        event_write(out->events, out->stream_id, EV_DEVICE_LOST, output_next_index(out), 0, out->session,
+                    static_cast<uint64_t>(static_cast<uint32_t>(*hr_out)), 0, nullptr);
+    if (task) AvRevertMmThreadCharacteristics(task);
+    return end;
+}
+
+// ---- the duplex mode (stream_types.h, DuplexLink; framework_plan.md, Section 110.12) -------------------------------------
+
+static bool container_of(const WasapiStream* s, GUID* g) {
+    IMMDevice* dev = static_cast<IMMDevice*>(s->device);
+    IPropertyStore* props = nullptr;
+    if (dev == nullptr || FAILED(dev->OpenPropertyStore(STGM_READ, &props))) return false;
+    PROPVARIANT v;
+    PropVariantInit(&v);
+    const bool ok = SUCCEEDED(props->GetValue(kContainerId, &v)) && v.vt == VT_CLSID && v.puuid != nullptr;
+    if (ok) *g = *v.puuid;
+    PropVariantClear(&v);
+    release(&props);
+    return ok;
+}
+
+bool wasapi_same_device(const WasapiStream* a, const WasapiStream* b) {
+    GUID x, y;
+    return container_of(a, &x) && container_of(b, &y) && IsEqualGUID(x, y);
+}
+
+static int64_t qpc_now() {
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return t.QuadPart;
+}
+
+int wasapi_duplex_loop(WasapiStream* s, Output* out, std::atomic<int>* stop, long* hr_out, const RenderLoopConfig* cfg,
+                       DuplexLink* link) {
+    DWORD task_index = 0;
+    HANDLE task = AvSetMmThreadCharacteristicsW(L"Pro Audio", &task_index);
+    IAudioClient* cl = client_of(s);
+    int end = LOOP_STOPPED;
+    *hr_out = 0;
+    // The render stream as wasapi_render_loop handles it in exclusive event-driven mode: one buffer before the start,
+    // then a whole buffer at each of its events [W3].
+    uint64_t target = s->buffer_frames;
+    if (target > out->largest_write) target = out->largest_write;
+    uint64_t written = 0;  // frames written plus frames skipped: the device's time line
+    HRESULT hr = write_frames(s, out, static_cast<uint32_t>(target), 0, 0);
+    if (FAILED(hr) || FAILED(hr = cl->Start())) {
+        *hr_out = hr;
+        if (task) AvRevertMmThreadCharacteristics(task);
+        return LOOP_ERROR;
+    }
+    written += target;
+    // The attached input, if any: served while it has not failed.
+    WasapiStream* cs = nullptr;
+    Ingest* in = nullptr;
+    std::atomic<int>* in_end = nullptr;
+    long* in_code = nullptr;
+    bool in_failed = false;
+    // The phase: the time from the latest input event to the next output event, over windows of one second.
+    LARGE_INTEGER qf;
+    QueryPerformanceFrequency(&qf);
+    const double ms_per_tick = 1000.0 / static_cast<double>(qf.QuadPart);
+    int64_t t_in = -1;  // the latest input event not yet followed by an output event
+    int64_t w0 = qpc_now();
+    uint32_t n = 0;
+    double sum = 0.0, lo = 0.0, hi = 0.0;
+    uint64_t windows = 0;
+    const ULONGLONG t0 = GetTickCount64();
+    bool stalled = false;
+    // A request posted before this loop started is not served: the main thread posts only while a loop runs.
+    link->ack_seq.store(link->req_seq.load(std::memory_order_acquire), std::memory_order_release);
+    link->running.store(1, std::memory_order_release);
+    while (stop->load(std::memory_order_relaxed) == 0) {
+        const uint64_t rq = link->req_seq.load(std::memory_order_acquire);
+        if (rq != link->ack_seq.load(std::memory_order_relaxed)) {
+            if (cs != nullptr && !in_failed) wasapi_stop(cs);  // the input attached so far, if any
+            cs = nullptr;
+            in = nullptr;
+            link->result = 0;
+            if (link->op == DUPLEX_ATTACH) {
+                cs = static_cast<WasapiStream*>(link->stream);
+                in = link->ingest;
+                in_end = link->end;
+                in_code = link->code;
+                in_failed = false;
+                t_in = -1;
+                if (wasapi_start(cs) != 0) {
+                    in_end->store(LOOP_ERROR);
+                    cs = nullptr;
+                    in = nullptr;
+                    link->result = -1;
+                }
+            }
+            link->ack_seq.store(rq, std::memory_order_release);
+        }
+        HANDLE h[2];
+        DWORD count = 0;
+        const bool serve_in = cs != nullptr && !in_failed;
+        if (serve_in) h[count++] = static_cast<HANDLE>(cs->event);  // first: taken first when both are signalled
+        const DWORD render_index = count;
+        h[count++] = static_cast<HANDLE>(s->event);
+        const DWORD w = WaitForMultipleObjects(count, h, FALSE, kDuplexPollMs);
+        if (w == WAIT_TIMEOUT) continue;
+        if (w >= WAIT_OBJECT_0 + count) {
+            end = LOOP_ERROR;
+            *hr_out = static_cast<long>(GetLastError());
+            break;
+        }
+        if (w - WAIT_OBJECT_0 != render_index) {
+            // An input period: every packet ready, as wasapi_capture_loop takes them.
+            IAudioCaptureClient* cap = capture_of(cs);
+            for (;;) {
+                BYTE* data = nullptr;
+                UINT32 frames = 0;
+                DWORD flags = 0;
+                UINT64 position = 0, qpc = 0;
+                hr = cap->GetBuffer(&data, &frames, &flags, &position, &qpc);
+                if (hr == AUDCLNT_S_BUFFER_EMPTY) break;
+                if (FAILED(hr)) {
+                    // The input ends as its own loop would end; the output goes on.
+                    *in_code = hr;
+                    const bool lost = hr == AUDCLNT_E_DEVICE_INVALIDATED;
+                    if (lost)
+                        event_write(in->events, in->stream_id, EV_DEVICE_LOST, ring_write_count(in->ring), 0,
+                                    in->session, static_cast<uint64_t>(static_cast<uint32_t>(hr)), 0, nullptr);
+                    wasapi_stop(cs);
+                    in_failed = true;
+                    in_end->store(lost ? LOOP_DEVICE_LOST : LOOP_ERROR);
+                    break;
+                }
+                uint32_t bf = 0;
+                if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) bf |= BLK_DISCONTINUITY;
+                if (flags & AUDCLNT_BUFFERFLAGS_SILENT) bf |= BLK_SILENT;
+                if (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) bf |= BLK_TIMESTAMP_ERROR;
+                if (frames > 0) ingest_packet(in, data, frames, position, qpc, bf);
+                cap->ReleaseBuffer(frames);  // a refused packet is released too: the next position shows the gap
+            }
+            t_in = qpc_now();
+            continue;  // an output event signalled meanwhile is taken at the next wait, at once
+        }
+        // An output period.
+        const int64_t t_out = qpc_now();
+        if (t_in >= 0) {
+            const double d = static_cast<double>(t_out - t_in) * ms_per_tick;
+            if (n == 0 || d < lo) lo = d;
+            if (n == 0 || d > hi) hi = d;
+            sum += d;
+            ++n;
+            t_in = -1;
+        }
+        if (t_out - w0 >= qf.QuadPart) {
+            seq_write_begin(&link->phase_seq);
+            link->phase.windows = ++windows;
+            link->phase.count = n;
+            link->phase.mean_ms = n > 0 ? sum / n : 0.0;
+            link->phase.min_ms = lo;
+            link->phase.max_ms = hi;
+            seq_write_end(&link->phase_seq);
+            w0 = t_out;
+            n = 0;
+            sum = 0.0;
+        }
+        if (cfg->stall_ms > 0 && !stalled && GetTickCount64() - t0 >= cfg->stall_after_ms) {
+            stalled = true;
+            Sleep(cfg->stall_ms);  // debug: the render thread is late on purpose
+        }
+        uint64_t qpc = 0;
+        const uint64_t play = play_frames(s, &qpc);
+        if (play > written + cfg->tolerance_frames) {  // the device played frames that were never written
+            const uint64_t k = play - written;
+            output_skip(out, k, play, qpc);
+            written += k;
+        }
+        hr = write_frames(s, out, s->buffer_frames, play, qpc);
+        if (FAILED(hr)) {
+            *hr_out = hr;
+            end = (hr == AUDCLNT_E_DEVICE_INVALIDATED) ? LOOP_DEVICE_LOST : LOOP_ERROR;
+            break;
+        }
+        written += s->buffer_frames;
+    }
+    // No input is served after this: stopped before the main thread may give it a thread of its own.
+    if (cs != nullptr && !in_failed) wasapi_stop(cs);
+    link->running.store(0, std::memory_order_release);
     if (end == LOOP_DEVICE_LOST)
         event_write(out->events, out->stream_id, EV_DEVICE_LOST, output_next_index(out), 0, out->session,
                     static_cast<uint64_t>(static_cast<uint32_t>(*hr_out)), 0, nullptr);

@@ -37,6 +37,7 @@
 #include "passthrough.h"
 #include "playback.h"
 #include "platform.h"
+#include "seqlock.h"
 #include "sysfx.h"
 
 static std::atomic<int> g_stop{0};
@@ -205,6 +206,7 @@ struct Options {
     double position_tolerance_ms;
     bool no_capture;
     bool no_render;
+    bool duplex;  // --duplex: an input of the output's device is served in the output's thread (Section 110.12)
     ProcessingMode processing;  // shared input: raw (default) or Windows' processing
     uint32_t rt_priority;       // Linux: SCHED_FIFO priority of the stream threads (0: normal scheduling)
     char fftw_wisdom[1024];     // --fftw-wisdom: the FFT wisdom file, "off" (every plan estimated), or empty: the default
@@ -222,6 +224,8 @@ static void usage() {
         "  --rate HZ            the rate asked of an endpoint opened in exclusive mode, 8000 to 768000 (default: the\n"
         "                       device's own, 48 kHz on Linux, Windows' mix rate on Windows)\n"
         "  --event | --timer    event-driven or timer-driven waiting (default timer-driven)\n"
+        "  --duplex             with --event and exclusive streams of one device: serve the input and the output in\n"
+        "                       one thread, the input first when both are ready (Windows; Linux follows)\n"
         "  --buffer-ms B        buffer duration (default 200 ms timer-driven, the period event-driven)\n"
         "  --poll-ms P          poll interval in timer-driven mode (default 2)\n"
         "  --queue-ms Q         frames kept queued ahead of the output (default 100 ms)\n"
@@ -292,6 +296,7 @@ static bool parse(int argc, char** argv, Options* o) {
         else if (!std::strcmp(a, "--render-exclusive")) o->render_share = SHARE_EXCLUSIVE;
         else if (!std::strcmp(a, "--event")) o->wait = WAIT_EVENT;
         else if (!std::strcmp(a, "--timer")) o->wait = WAIT_TIMER;
+        else if (!std::strcmp(a, "--duplex")) o->duplex = true;
         else if (!std::strcmp(a, "--no-capture")) o->no_capture = true;
         else if (!std::strcmp(a, "--no-render")) o->no_render = true;
         else if (!has_value) return false;
@@ -626,7 +631,51 @@ struct Input {
     long hr;
     ShareMode share;
     ProcessingMode processing;
+    bool attached = false;  // served by the render thread's duplex loop instead of a thread of its own
 };
+
+// The duplex mode (framework_plan.md, Section 110.12; stream_types.h, DuplexLink): with --duplex, the render thread runs
+// the duplex loop on an exclusive, event-driven render stream, and an exclusive, event-driven input of the same device
+// at the same rate attaches to it instead of running a capture thread of its own. Each direction still opens, closes
+// and reopens on its own: an input closing detaches first, and an output closing hands its input back to a thread of
+// the input's own, so that neither reopening stops the other direction.
+static DuplexLink g_duplex;
+static AudioStream* g_duplex_render = nullptr;  // the render stream of the duplex loop that runs, for the checks below
+
+// Why an input cannot join the duplex loop that runs; null when it can.
+static const char* duplex_refusal(const Input* in) {
+    const AudioStream* r = g_duplex_render;
+    if (!kAudioDuplex) return "not built for this system yet";
+    if (r == nullptr || g_duplex.running.load(std::memory_order_acquire) == 0) return "no duplex loop runs";
+    if (in->slot < 0) return "no input is open";
+    if (in->ws.share != SHARE_EXCLUSIVE || in->ws.wait != WAIT_EVENT) return "the input is not exclusive and event-driven";
+    if (in->ws.rate != r->rate) return "the input's rate differs from the output's";
+    if (!audio_same_device(&in->ws, r)) return "the input and the output are not endpoints of one device";
+    return nullptr;
+}
+
+// Post a request to the duplex loop and wait until it is served, or until the loop has ended. The loop wakes at least
+// every kDuplexPollMs, so the wait is short; while it lasts, a line every second says so. Returns true if the loop
+// served the request with success.
+static bool duplex_request(int op, Input* in, EngineHost* host) {
+    if (g_duplex.running.load(std::memory_order_acquire) == 0) return false;
+    g_duplex.op = op;
+    g_duplex.stream = op == DUPLEX_ATTACH ? static_cast<void*>(&in->ws) : nullptr;
+    g_duplex.ingest = op == DUPLEX_ATTACH ? &host->slots[in->slot].ingest : nullptr;
+    g_duplex.end = &in->end;
+    g_duplex.code = &in->hr;
+    g_duplex.result = -1;
+    const uint64_t seq = g_duplex.req_seq.load(std::memory_order_relaxed) + 1;
+    g_duplex.req_seq.store(seq, std::memory_order_release);
+    for (uint64_t waited = 0;; ++waited) {
+        if (g_duplex.ack_seq.load(std::memory_order_acquire) == seq) return g_duplex.result == 0;
+        if (g_duplex.running.load(std::memory_order_acquire) == 0) return false;  // ended: it serves no input now
+        if (waited > 0 && waited % 1000 == 0)
+            std::printf("duplex: still waiting for the output's thread to %s the input\n",
+                        op == DUPLEX_ATTACH ? "take" : "release");
+        plat_sleep_ms(1);
+    }
+}
 
 // The fast demodulators and the controller (feedback.h): made once, before the streams, so that every reopened stream
 // is handed the same ones.
@@ -667,7 +716,8 @@ static bool input_open(Input* in, EngineHost* host, const Options& o, const wcha
     return true;
 }
 
-static void input_start(Input* in, EngineHost* host) {
+// The input's own capture thread.
+static void input_thread_start(Input* in, EngineHost* host) {
     in->stop.store(0);
     in->end.store(-1);
     in->thread = std::thread([in, host] {
@@ -682,8 +732,33 @@ static void input_start(Input* in, EngineHost* host) {
     host_status(host, in->slot)->stream_state = ST_RUNNING;
 }
 
+// Start the input: in the duplex loop that runs when it may join it (duplex_refusal), else in a thread of its own.
+static void input_start(Input* in, EngineHost* host) {
+    if (duplex_refusal(in) == nullptr) {
+        in->stop.store(0);
+        in->end.store(-1);
+        if (duplex_request(DUPLEX_ATTACH, in, host)) {
+            in->attached = true;
+            host_status(host, in->slot)->stream_state = ST_RUNNING;
+            std::printf("duplex: the input is served in the output's thread\n");
+            return;
+        }
+        if (in->end.load() >= 0) return;  // the loop could not start it; the watcher in main reports it
+        // the duplex loop ended meanwhile: a thread of its own
+    }
+    input_thread_start(in, host);
+}
+
+// Detach the input from the duplex loop, which stops it; a loop that has ended has stopped it already.
+static void input_detach(Input* in, EngineHost* host) {
+    if (!in->attached) return;
+    duplex_request(DUPLEX_DETACH, in, host);
+    in->attached = false;
+}
+
 static void input_close(Input* in, EngineHost* host) {
     in->stop.store(1);
+    input_detach(in, host);
     if (in->thread.joinable()) in->thread.join();
     if (in->slot >= 0) {
         host_status(host, in->slot)->stream_state = ST_CLOSED;
@@ -942,15 +1017,41 @@ int main(int argc, char** argv) {
         rend.store(-1);
         rcfg.queue_frames = static_cast<uint64_t>(o.queue_ms * 1e-3 * rs.rate);
         rcfg.tolerance_frames = rs.rate / 1000;
-        render = std::thread([&] {
+        // --duplex: the duplex loop on an exclusive, event-driven output (framework_plan.md, Section 110.12)
+        const bool duplex = o.duplex && kAudioDuplex && rs.share == SHARE_EXCLUSIVE && rs.wait == WAIT_EVENT;
+        if (o.duplex && !duplex)
+            std::printf("duplex: the output is not exclusive and event-driven; input and output keep a thread each\n");
+        render = std::thread([&, duplex] {
             plat_thread_begin();
-            rend.store(audio_render_loop(&rs, &host.slots[rslot].output, &rstop, &rhr, &rcfg));
+            if (duplex) rend.store(audio_duplex_loop(&rs, &host.slots[rslot].output, &rstop, &rhr, &rcfg, &g_duplex));
+            else rend.store(audio_render_loop(&rs, &host.slots[rslot].output, &rstop, &rhr, &rcfg));
             audio_stop(&rs);
             plat_thread_end();
         });
         host_status(&host, rslot)->stream_state = ST_RUNNING;
+        if (duplex) {
+            // once the loop runs (it fills the first buffer and starts the stream), the input moves into it
+            for (int ms = 0; ms < 2000 && g_duplex.running.load() == 0 && rend.load() < 0; ++ms) plat_sleep_ms(1);
+            if (g_duplex.running.load() != 0) {
+                g_duplex_render = &rs;
+                const char* why = duplex_refusal(&in);
+                if (why == nullptr && !in.attached && in.end.load() < 0) {
+                    in.stop.store(1);
+                    if (in.thread.joinable()) in.thread.join();  // its loop stops the stream on the way out
+                    input_start(&in, &host);
+                } else if (why != nullptr && in.slot >= 0) {
+                    std::printf("duplex: the input keeps a thread of its own: %s\n", why);
+                }
+            }
+        }
     };
     auto render_close = [&]() {
+        // An input that the duplex loop serves goes on in a thread of its own; no input joins the loop from here on.
+        g_duplex_render = nullptr;
+        if (in.attached) {
+            input_detach(&in, &host);
+            if (in.slot >= 0 && in.end.load() < 0) input_thread_start(&in, &host);
+        }
         rstop.store(1);
         if (render.joinable()) render.join();
         if (rslot >= 0) {
@@ -1348,6 +1449,7 @@ int main(int argc, char** argv) {
     PassConfig pass_cfg = {0.002, 0.0, 0.0, 0};
     double pass_gain_limit_db = 0.0;
     uint64_t last_beat[kClientSlots] = {}, beat_seen_ms[kClientSlots] = {};
+    uint64_t duplex_said = 0;  // the duplex loop's phase window last printed (0: none since the input joined)
     uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0, t_volume = 0;
     VolumeSeen vol_in, vol_out;  // the last Windows volume settings read for the input and the output
     bool shutdown = false;
@@ -3865,9 +3967,25 @@ int main(int argc, char** argv) {
             else
                 vol_out.valid = false;
         }
+        // The duplex mode's phase (framework_plan.md, Section 110.12): the first second's once the input has joined the
+        // output's thread, then once a minute.
+        if (in.attached) {
+            const uint64_t s0 = seq_read_begin(&g_duplex.phase_seq);
+            const DuplexPhase ph = g_duplex.phase;
+            if (seq_read_valid(&g_duplex.phase_seq, s0) && ph.count > 0 && ph.windows != duplex_said &&
+                (duplex_said == 0 || ph.windows >= duplex_said + 60)) {
+                std::printf("duplex: from an input period's event to the next output period's: mean %.3f ms, min %.3f "
+                            "ms, max %.3f ms (%u output periods in the last second)\n",
+                            ph.mean_ms, ph.min_ms, ph.max_ms, ph.count);
+                duplex_said = ph.windows;
+            }
+        } else {
+            duplex_said = 0;
+        }
         if (loss_test >= 0 && t >= loss_test_ms) {  // SCM_TEST_DEVICE_LOSS: as the platform's loop does on a lost device
             if (loss_test == 0 && in.slot >= 0 && in.end.load() < 0) {
                 in.stop.store(1);
+                input_detach(&in, &host);  // in duplex mode the output's thread serves it: it stops serving it
                 if (in.thread.joinable()) in.thread.join();
                 event_write(&host.control.events, static_cast<uint32_t>(in.slot), EV_DEVICE_LOST,
                             ring_write_count(&host.slots[in.slot].views.ring), 0, 0, 0, 0, nullptr);
@@ -3900,6 +4018,11 @@ int main(int argc, char** argv) {
         if (rslot >= 0 && rend.load() >= 0 && !out_lost_said) {
             const bool lost = rend.load() == LOOP_DEVICE_LOST;
             if (render.joinable()) render.join();
+            g_duplex_render = nullptr;
+            if (in.attached) {  // the duplex loop stopped its input on the way out: the input goes on in its own thread
+                in.attached = false;
+                if (in.slot >= 0 && in.end.load() < 0) input_thread_start(&in, &host);
+            }
             host_status(&host, rslot)->stream_state = lost ? ST_DEVICE_LOST : ST_ERROR;
             fra_cancel(fra, queue);  // a measurement without its output
             if (fra.worker.joinable()) fra.worker.join();

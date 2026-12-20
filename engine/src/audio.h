@@ -47,6 +47,13 @@ inline int audio_render_loop(AudioStream* s, Output* out, std::atomic<int>* stop
                              const RenderLoopConfig* cfg) {
     return wasapi_render_loop(s, out, stop, code_out, cfg);
 }
+// The duplex mode (stream_types.h, DuplexLink): exclusive, event-driven streams of one device.
+constexpr bool kAudioDuplex = true;
+inline bool audio_same_device(const AudioStream* a, const AudioStream* b) { return wasapi_same_device(a, b); }
+inline int audio_duplex_loop(AudioStream* s, Output* out, std::atomic<int>* stop, long* code_out,
+                             const RenderLoopConfig* cfg, DuplexLink* link) {
+    return wasapi_duplex_loop(s, out, stop, code_out, cfg, link);
+}
 
 #else
 

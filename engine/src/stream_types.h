@@ -4,10 +4,13 @@
 // uses either through audio.h.
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
 #include "sample.h"
+
+struct Ingest;  // ingest.h
 
 // Exclusive: the engine owns the device and its format (WASAPI's exclusive mode; on Linux the card's own PCM,
 // hw:CARD=<card>,DEV=<device>). Shared: the system mixes the stream with other programs' (WASAPI's shared mode; on Linux
@@ -58,6 +61,39 @@ struct RenderLoopConfig {
                                 // as an underrun (allows for position jitter)
     uint32_t stall_after_ms;    // debug: hold the render thread once, this long after the start (0: never)
     uint32_t stall_ms;
+};
+
+// The duplex mode (framework_plan.md, Sections 110.11 and 110.12). The render thread runs the duplex loop, which serves
+// the render stream and, once the main thread has attached it, an input stream of the same device: it waits for either
+// stream, takes the input first when both are ready, and so ingests an input period, with the fast demodulators,
+// before it renders an output period that is due, with the controller. The main thread attaches or detaches the input
+// one request at a time; the loop serves a request at its next wake-up, within kDuplexPollMs, and stops an attached
+// input before it ends, so that the main thread can give the input a thread of its own again.
+enum DuplexOp : int { DUPLEX_ATTACH = 1, DUPLEX_DETACH = 2 };
+constexpr uint32_t kDuplexPollMs = 20;
+
+// The time from an input period's event to the next output period's event, over a window of about one second: the
+// part of the loop's delay that the phase between the two streams gives (framework_plan.md, Section 110.12).
+struct DuplexPhase {
+    uint64_t windows;  // windows published since the loop started
+    uint32_t count;    // output events in the window that followed an input event
+    double mean_ms, min_ms, max_ms;
+};
+
+struct DuplexLink {
+    // The request, written by the main thread before it raises req_seq.
+    int op;                 // DuplexOp
+    void* stream;           // DUPLEX_ATTACH: the input's stream (the platform's AudioStream), opened and not started
+    Ingest* ingest;         // and its ingest
+    std::atomic<int>* end;  // where the loop reports the input's end (LoopEnd) when the input fails or does not start
+    long* code;             // and the failing code
+    // Written by the loop before it raises ack_seq: 0 served, -1 the input did not start.
+    int result;
+    std::atomic<uint64_t> req_seq{0};
+    std::atomic<uint64_t> ack_seq{0};
+    std::atomic<int> running{0};         // the duplex loop runs and serves requests
+    std::atomic<uint64_t> phase_seq{0};  // phase, published under this sequence count (seqlock.h)
+    DuplexPhase phase;
 };
 
 // One endpoint of a direction, as the device list (device_list.h) records it.

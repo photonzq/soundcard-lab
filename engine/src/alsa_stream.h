@@ -95,3 +95,13 @@ int audio_capture_loop(AlsaStream* s, Ingest* in, std::atomic<int>* stop, long* 
 // output_render, and record the frames played as silence with output_skip. Event-driven, the buffer is kept full and
 // the loop wakes each period; timer-driven, cfg->queue_frames are kept queued. The caller stops it with audio_stop.
 int audio_render_loop(AlsaStream* s, Output* out, std::atomic<int>* stop, long* code_out, const RenderLoopConfig* cfg);
+
+// The duplex mode (stream_types.h, DuplexLink) is not built for ALSA yet (framework_plan.md, Section 110.12, step 3):
+// no two streams count as one device here, so the engine keeps its two threads and never calls the loop.
+constexpr bool kAudioDuplex = false;
+inline bool audio_same_device(const AlsaStream*, const AlsaStream*) { return false; }
+inline int audio_duplex_loop(AlsaStream*, Output*, std::atomic<int>*, long* code_out, const RenderLoopConfig*,
+                             DuplexLink*) {
+    *code_out = 0;
+    return LOOP_ERROR;
+}

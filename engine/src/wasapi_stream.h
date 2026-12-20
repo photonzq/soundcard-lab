@@ -92,3 +92,16 @@ int wasapi_capture_loop(WasapiStream* s, Ingest* in, std::atomic<int>* stop, lon
 // output_render, and when the play position runs ahead of the frames written, record the frames played without new
 // data with output_skip. Starts the stream itself (after the first fill); the caller stops it with wasapi_stop.
 int wasapi_render_loop(WasapiStream* s, Output* out, std::atomic<int>* stop, long* hr_out, const RenderLoopConfig* cfg);
+
+// Whether two streams' endpoints belong to one physical device, by the device's container identifier
+// (PKEY_Device_ContainerId): the duplex mode's condition, since both then run on the device's one clock.
+bool wasapi_same_device(const WasapiStream* a, const WasapiStream* b);
+
+// The duplex loop (DuplexLink, stream_types.h): render as wasapi_render_loop does in exclusive event-driven mode, and
+// serve an input stream of the same device that the main thread attaches, as wasapi_capture_loop does. Waits for either
+// stream's event, the input's first; starts an attached input and stops it again when it is detached or the loop ends;
+// publishes the time from each input event to the next output event (DuplexPhase). Both streams must be exclusive and
+// event-driven. Returns the render stream's end; an attached input's end goes to link->end. The caller stops the render
+// stream with wasapi_stop.
+int wasapi_duplex_loop(WasapiStream* s, Output* out, std::atomic<int>* stop, long* hr_out, const RenderLoopConfig* cfg,
+                       DuplexLink* link);
