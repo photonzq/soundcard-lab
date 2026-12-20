@@ -13,8 +13,11 @@ function sti_compare(dataFolder)
 %                  Schroeder MTF of h^2 ~ exp(-13.8 t/T), then the STI chain without masking (equal MTI in every band).
 %     ML pure      speechTransmissionIndex with AddOperationalAuditoryContributions and AddOperationalAmbientNoise off:
 %                  the MTF alone (octave filter bank of order 24, filtered backwards, exact modulation frequencies).
-%     ML default   speechTransmissionIndex with its defaults: the operational speech levels of IEC 60268-16:2020
-%                  Table A.4 (60 dB + [-2.5 0.5 0 -6 -12 -18 -24] dB, the function's default), with masking and the
+%     ML masking   the function's default operational speech levels (IEC 60268-16:2020 Table A.4, 60 dB + [-2.5 0.5
+%                  0 -6 -12 -18 -24] dB) with masking and the reception threshold, but AddOperationalAmbientNoise off.
+%     ML noise     its default operational noise (NC-35, [52 45 40 36 34 33 32] dB) against those speech levels, with
+%                  AddOperationalAuditoryContributions off.
+%     ML default   speechTransmissionIndex with its defaults: those speech levels, the NC-35 noise, masking and the
 %                  reception threshold.
 %     repo         the repository's sti_ir.m as read: octaveFilter(fc, '1/2 octave', FilterOrder 18) run forwards, the
 %                  nominal modulation frequencies, each sum over a whole number of modulation periods, no masking
@@ -30,7 +33,8 @@ alpha = [0.085 0.127 0.230 0.233 0.309 0.224 0.173];
 beta = [0.085 0.078 0.065 0.011 0.047 0.095];
 
 rng(1);
-fprintf('%-34s %8s %8s %10s %8s %10s\n', 'Case', 'analytic', 'ML pure', 'ML default', 'repo', 'repo 1-oct');
+fprintf('%-34s %8s %8s %10s %8s %10s %8s %10s\n', 'Case', 'analytic', 'ML pure', 'ML masking', 'ML noise', ...
+    'ML default', 'repo', 'repo 1-oct');
 for T = [0.5 1 2]
     n = round(fs*max(3, 5*T));
     t = (0:n-1)'/fs;
@@ -48,10 +52,13 @@ end
 
 function report(name, stiA, h, fs, fmNominal, alpha, beta)
 stiPure = speechTransmissionIndex(h, fs, AddOperationalAuditoryContributions=false, AddOperationalAmbientNoise=false);
+stiMask = speechTransmissionIndex(h, fs, AddOperationalAmbientNoise=false);
+stiNoise = speechTransmissionIndex(h, fs, AddOperationalAuditoryContributions=false);
 stiDefault = speechTransmissionIndex(h, fs);
 stiRepo = stiFromMtf(repoMtf(h, fs, fmNominal, '1/2 octave'), alpha, beta);
 stiRepo1 = stiFromMtf(repoMtf(h, fs, fmNominal, '1 octave'), alpha, beta);
-fprintf('%-34s %8.3f %8.3f %10.3f %8.3f %10.3f\n', name, stiA, stiPure, stiDefault, stiRepo, stiRepo1);
+fprintf('%-34s %8.3f %8.3f %10.3f %8.3f %10.3f %8.3f %10.3f\n', name, stiA, stiPure, stiMask, stiNoise, ...
+    stiDefault, stiRepo, stiRepo1);
 end
 
 function mk = repoMtf(h, fs, fm, bw)
