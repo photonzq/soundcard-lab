@@ -149,6 +149,22 @@ std::string cal_state_text(const char* key) {
     return out;
 }
 
+// A text field of an input's curve in the state (calibration.inputs[].curve.<key>): "(none)" without a curve.
+std::string cal_curve_text(int channel, const char* key) {
+    yyjson_doc* d = cal_state_doc();
+    yyjson_val* ins = d ? yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "calibration"), "inputs") : nullptr;
+    std::string out = "(none)";
+    for (size_t i = 0; ins && i < yyjson_arr_size(ins); ++i) {
+        yyjson_val* e = yyjson_arr_get(ins, i);
+        yyjson_val* ch = yyjson_obj_get(e, "channel");
+        if (!ch || !yyjson_is_num(ch) || yyjson_get_int(ch) != channel) continue;
+        yyjson_val* v = yyjson_obj_get(yyjson_obj_get(e, "curve"), key);
+        if (v && yyjson_is_str(v)) out = yyjson_get_str(v);
+    }
+    if (d) yyjson_doc_free(d);
+    return out;
+}
+
 // The reply to the last request (the state's calibration.message).
 std::string cal_message() { return cal_state_text("message"); }
 
@@ -1366,6 +1382,17 @@ int main() {
                     "error", "0");
         handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":9})", 7);
         check_panel("Apply of the previewed run", "curves", "input 1: loopback curve from FRA run 9, 3 points", "ok", "0");
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        // From FRA on the Calibration page sends a measurement of the browser's FRA history as a file's text with the
+        // source loopback (interfaces.md, Section 22.5): the curve keeps that source and the page's name for it
+        handle_cal_from(R"({"type":"calibration","action":"curve_csv","input":0,"source":"loopback",)"
+                        R"("file":"FRA #1, run 12","text":"20 -1.5 10\n1000 0 0\n20000 -3 -20\n"})", 7);
+        check_panel("curve_csv of an FRA measurement", "curves", "input 1: curve of 3 points read", "ok", "0");
+        check_str("an FRA measurement's curve: its source", cal_curve_text(0, "source"), "loopback");
+        check_str("an FRA measurement's curve: its name", cal_curve_text(0, "file"), "FRA #1, run 12");
+        handle_cal_from(R"({"type":"calibration","action":"curve_csv","input":0,"source":"other","file":"x",)"
+                        R"("text":"20 0\n1000 0\n"})", 7);
+        check_str("a source curve_csv does not know is read as csv", cal_curve_text(0, "source"), "csv");
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
     }
 

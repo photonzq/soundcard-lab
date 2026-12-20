@@ -91,7 +91,44 @@ for (const s of html.matchAll(/<select\b[^>]*\bid="([\w-]+)"[^>]*>([\s\S]*?)<\/s
     }
 for (const m of html.matchAll(/<input\b[^>]*\bid="([\w-]+)"[^>]*\bvalue="([^"]*)"/g)) byIdMap.get(m[1])._value = m[2];
 const page = {sent: [], socket: null, confirms: [], answer: true, active: null, selection: null, timers: [],
-              stored: {}};
+              stored: {}, fraEntries: null, fraAborted: 0};
+// The FRA page's measurement history in this browser (fra_history.js; interfaces.md, Section 30.6), as From FRA reads
+// it: #1 unsorted, with 20 Hz twice (the first kept) and a missing phase; #2 two-channel; #3 incomplete; #5 one point.
+const FRA_ENTRIES = [
+    {id: 1, no: 1, result: {type: "fra_result", run: 12, method: "stepped", response: 1, reference: -1,
+                            rows: [[1000, 20, 20000, 20], [0, -1.5, -3, -1.4], [0, 10, -20, null]]}},
+    {id: 2, no: 2, result: {type: "fra_result", run: 13, response: 0, reference: 1, rows: [[20, 1000], [0, 0], [0, 0]]}},
+    {id: 3, no: 3, result: {type: "fra_result", run: 14, response: 0, reference: -1, partial: true,
+                            rows: [[20, 1000], [0, 0], [0, 0]]}},
+    {id: 4, no: 5, result: {type: "fra_result", run: 15, response: 0, reference: -1, rows: [[1000], [0], [0]]}},
+];
+page.fraEntries = FRA_ENTRIES;
+// A stand-in for the browser's IndexedDB that holds page.fraEntries as the FRA history's store, or no database at all
+// when page.fraEntries is null; then the opening asks for an upgrade, which the page must undo (page.fraAborted).
+const fakeIndexedDB = {
+    open(name) {
+        const req = {};
+        setImmediate(() => {
+            if (name !== "scm-fra-history" || page.fraEntries === null) {
+                req.transaction = {abort() { page.fraAborted++; }};
+                if (req.onupgradeneeded) req.onupgradeneeded();
+                if (req.onerror) req.onerror();
+                return;
+            }
+            req.result = {
+                objectStoreNames: {contains: n => n === "entries"},
+                transaction: () => ({objectStore: () => ({getAll() {
+                    const r = {};
+                    setImmediate(() => { r.result = page.fraEntries.slice(); if (r.onsuccess) r.onsuccess(); });
+                    return r;
+                }})}),
+                close() {},
+            };
+            if (req.onsuccess) req.onsuccess();
+        });
+        return req;
+    },
+};
 // An id written in the HTML, or one the script gave an element it built into a table.
 const getById = id => {
     if (byIdMap.has(id)) return byIdMap.get(id);
@@ -134,6 +171,7 @@ const sandbox = {
     requestAnimationFrame: cb => cb(),
     ResizeObserver: class { observe() {} },
     localStorage: {getItem: () => null, setItem: (k, v) => { page.stored[k] = v; }},
+    indexedDB: fakeIndexedDB,
 };
 vm.createContext(sandbox);
 for (const f of ["display.js", "plot.js", "replies.js", "units.js", "calibration.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
@@ -402,9 +440,8 @@ check("CAL-19: with the field right it is sent again, and the page's refusal goe
 
 console.log("5. The curves: from the FRA, settings, removal");
 const c0 = rowsOf("cal-curves")[0];
-buttonIn(c0, "From FRA").fire("click");
-check("From FRA asks for a preview of input 1 (curve_preview, from fra)",
-      last().action === "curve_preview" && last().from === "fra" ? last().input : NaN, 0, 0);
+check("From FRA has its measurement box beside it, 1 at first (1 = yes)",
+      getById("cal-fra-no-0")?.value === "1" && getById("cal-fra-no-0").type === "number" ? 1 : 0, 1, 0);
 getById("cal-rule-0").value = "taper";
 getById("cal-limit-0").value = "";
 buttonIn(c0, "Apply").fire("click");
@@ -1051,34 +1088,63 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
         check(`a flat curve ("${thumbTitle(thumb0)}") (1 = the smallest scale, ±3 dB)`,
               thumbTitle(thumb0) === "input 1's curve, ±3 dB" ? 1 : 0, 1, 0);
 
-        // From FRA on input 2: the request, then the gateway's preview
+        // From FRA on input 2: measurement #1 of this browser's FRA history, sent as a loopback curve's text, sorted by
+        // frequency with 20 Hz once; then the gateway's preview
         const c1 = rowsOf("cal-curves")[1];
         getById("cal-rule-1").value = "hold";
         getById("cal-limit-1").value = "";
-        buttonIn(c1, "From FRA").fire("click");
-        let m = last();
-        check("From FRA: curve_preview of input 2 with the row's rule and no limit (1 = yes)",
-              m.action === "curve_preview" && m.from === "fra" && m.input === 1 && m.range_rule === "hold" &&
+        const FRA_TEXT = "20 -1.5 10\n1000 0 0\n20000 -3 -20\n";
+        const fromFra = async () => {
+            const n0 = page.sent.length;
+            buttonIn(c1, "From FRA").fire("click");
+            for (let k = 0; k < 8; k++) await new Promise(r => setImmediate(r));
+            return page.sent.length > n0 ? last() : null;
+        };
+        let m = await fromFra();
+        check("From FRA #1: curve_preview of input 2 as a loopback curve's text, the row's rule, no limit (1 = yes)",
+              m && m.action === "curve_preview" && m.from === "file" && m.source === "loopback" &&
+              m.file === "FRA #1, run 12" && m.text === FRA_TEXT && m.input === 1 && m.range_rule === "hold" &&
               m.boost_limit_db === null ? 1 : 0, 1, 0);
-        const PREVIEW = {type: "calibration_preview", input: 1, source: "loopback", file: "FRA run 12", run: 12, points: 301,
+        const PREVIEW = {type: "calibration_preview", input: 1, source: "loopback", file: "FRA #1, run 12", run: null, points: 301,
                          f_lo: 20, f_hi: 20000, range_rule: "hold", boost_limit_db: null, biquads: 6, max_error_db: 0.081,
                          design_error: null, note: "", ...traces(x => Math.log10(x) - 3, 30)};
         deliver(Object.assign({}, PREVIEW, {input: 0}));  // an answer for another input than asked: not this preview
         check("a preview of another input than asked is not shown (1 = still none)", off() ? 1 : 0, 1, 0);
         deliver(PREVIEW);
         check(`the preview line ("${pvText.textContent}")`,
-              pvText.textContent === "Preview of input 2: FRA run 12, 301 points, 20 Hz to 20 kHz; 6 biquads within 0.081 dB" &&
+              pvText.textContent === "Preview of input 2: FRA #1, run 12, 301 points, 20 Hz to 20 kHz; 6 biquads within 0.081 dB" &&
               pvText.title === pvText.textContent && !off() && !/status-warning/.test(pvText.className) ? 1 : 0, 1, 0);
         check(`the key names the preview last (${keys()})`,
               keys() === "trace-key-1:input 1 | trace-key-2:preview of input 2" ? 1 : 0, 1, 0);
-        // Apply: the FRA run shown, with its rule and limit; the preview closes
+        // Apply: the measurement's text shown, with its rule and limit; the preview closes
         getById("cal-preview-apply").fire("click");
         m = last();
-        check("Apply: curve_from_fra of run 12 for input 2 with the preview's rule and limit (1 = yes)",
-              m.action === "curve_from_fra" && m.input === 1 && m.run === 12 && m.range_rule === "hold" &&
-              m.boost_limit_db === null ? 1 : 0, 1, 0);
+        check("Apply: curve_csv of FRA #1 for input 2 as a loopback curve, with the preview's rule and limit (1 = yes)",
+              m.action === "curve_csv" && m.input === 1 && m.source === "loopback" && m.file === "FRA #1, run 12" &&
+              m.text === FRA_TEXT && m.range_rule === "hold" && m.boost_limit_db === null ? 1 : 0, 1, 0);
         check("Apply closes the preview (1 = line empty, buttons hidden)", off() && pvText.textContent === "" ? 1 : 0, 1, 0);
         check(`after Apply the key has no preview (${keys()})`, keys() === "trace-key-1:input 1" ? 1 : 0, 1, 0);
+        // the measurements From FRA refuses, on the curves panel's line, with nothing sent
+        const refused = async (no, says) => {
+            getById("cal-fra-no-1").value = no;
+            const n0 = page.sent.length;
+            buttonIn(c1, "From FRA").fire("click");
+            for (let k = 0; k < 8; k++) await new Promise(r => setImmediate(r));
+            check(`From FRA with ${JSON.stringify(no)} ("${line("curves").text}") (1 = refused here, nothing sent)`,
+                  page.sent.length === n0 && line("curves").text === "refused here: " + says ? 1 : 0, 1, 0);
+        };
+        await refused("4", "input 2: the FRA page's list in this browser has no measurement #4");
+        await refused("2", "input 2: FRA measurement #2 is a two-channel one; measure the loopback with a single channel");
+        await refused("3", "input 2: FRA measurement #3 is incomplete; measure the loopback to the end");
+        await refused("5", "input 2: FRA measurement #5 has too few points");
+        await refused("1.5", "input 2's FRA measurement: a whole number from 1, as the FRA page's list numbers them");
+        await refused("0", "input 2's FRA measurement: a whole number from 1, as the FRA page's list numbers them");
+        page.fraEntries = null;  // a browser without the FRA history
+        const abortedBefore = page.fraAborted;
+        await refused("1", "input 2: the FRA page's list in this browser has no measurement #1");
+        check("without the history the database's making is undone (number of openings undone)",
+              page.fraAborted - abortedBefore, 1, 0);
+        page.fraEntries = FRA_ENTRIES;
 
         // a file on input 1: its text kept for Apply; a preview without an equaliser is a caution
         const file0 = [...rowsOf("cal-curves")[0].walk()].find(e => e.tagName === "INPUT" && e.type === "file");
@@ -1130,7 +1196,7 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
               m.action === "curve_csv" && m.input === 0 && m.text === TEXT && m.file === "line.csv" && m.source === "csv" &&
               m.range_rule === "hold" && m.boost_limit_db === 2.5 ? 1 : 0, 1, 0);
         // Discard: nothing sent, the preview gone
-        buttonIn(rowsOf("cal-curves")[1], "From FRA").fire("click");
+        await fromFra();
         deliver(PREVIEW);
         sent = page.sent.length;
         getById("cal-preview-discard").fire("click");

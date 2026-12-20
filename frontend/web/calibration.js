@@ -388,8 +388,18 @@ function buildInputs(n) {
         thumb.setAttribute("viewBox", "0 0 64 20");
         cell(tr, thumb);
         // From FRA and a file show the curve first (Section 22.5); Apply on the preview line makes it the input's curve.
-        cell(tr, button("From FRA", () => previewFrom(c, {from: "fra"}),
-                        "Preview the latest single-channel FRA result, measured through a loopback cable"));
+        // From FRA takes the FRA page's measurement #N, N in the box beside it (1 at first), as this browser keeps it.
+        const fraNo = input("number", {min: 1, step: 1, value: "1", id: `cal-fra-no-${c}`, className: "cal-fra-no"});
+        fraNo.setAttribute("aria-label", `Input ${c + 1}: the number of the FRA measurement to take`);
+        fraNo.title = "The FRA measurement to take, by its number in the FRA page's list (#1, #2 and so on), " +
+            "as this browser keeps the list";
+        const hash = document.createElement("span");
+        hash.textContent = " #";
+        const fra = document.createElement("span");
+        fra.append(button("From FRA", () => previewFromFra(c),
+                          "Preview the FRA measurement whose number is in the box beside, a complete single-channel " +
+                          "response measured through a loopback cable"), hash, fraNo);
+        cell(tr, fra);
         const file = input("file", {accept: ".csv,.txt,.cal,.frd"});
         file.addEventListener("change", async () => {
             const f = file.files[0];
@@ -472,6 +482,77 @@ function previewFrom(c, src) {
     }
     if (!send({action: "curve_preview", input: c, ...src, range_rule: rule, boost_limit_db: limit})) return;
     pending = {input: c, src};
+}
+
+// The FRA page's measurement history in this browser (fra_history.js; interfaces.md, Section 30.6), read without
+// changing it: where the database does not exist yet, opening it would make it without its store, which would keep the
+// FRA page from making it, so that opening is undone. Resolves to the entry numbered no, or null.
+function fraHistoryEntry(no) {
+    return new Promise(resolve => {
+        let req;
+        try { req = indexedDB.open("scm-fra-history"); } catch (_) { resolve(null); return; }
+        req.onupgradeneeded = () => req.transaction.abort();
+        req.onerror = () => resolve(null);
+        req.onblocked = () => resolve(null);
+        req.onsuccess = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains("entries")) {
+                db.close();
+                resolve(null);
+                return;
+            }
+            const all = db.transaction("entries", "readonly").objectStore("entries").getAll();
+            all.onsuccess = () => {
+                db.close();
+                resolve((all.result || []).find(e => e.no === no) ?? null);
+            };
+            all.onerror = () => {
+                db.close();
+                resolve(null);
+            };
+        };
+    });
+}
+
+// An FRA measurement as a curve's text, as Load file sends one: lines of frequency (Hz), gain (dB) and, where there is
+// one, phase (degrees), rising in frequency, from its rows as measured (fra_result, interfaces.md, Section 8); or the
+// reason it cannot be a loopback curve, as the gateway refuses its own latest result (calibration.cpp,
+// latest_fra_curve).
+function fraEntryCurve(entry, no) {
+    const r = entry?.result;
+    if (!r) return {problem: `the FRA page's list in this browser has no measurement #${no}`};
+    if (r.partial) return {problem: `FRA measurement #${no} is incomplete; measure the loopback to the end`};
+    if (r.reference >= 0)
+        return {problem: `FRA measurement #${no} is a two-channel one; measure the loopback with a single channel`};
+    const rows = Array.isArray(r.rows) ? r.rows : [], f = rows[0] || [], g = rows[1] || [], p = rows[2] || [];
+    const pts = [];
+    for (let i = 0; i < f.length; i++)
+        if (f[i] > 0 && Number.isFinite(g[i])) pts.push([f[i], g[i], Number.isFinite(p[i]) ? p[i] : null]);
+    pts.sort((a, b) => a[0] - b[0]);
+    const lines = [];
+    let last = -Infinity;
+    for (const [fr, db, deg] of pts) {
+        if (fr <= last) continue;  // a frequency measured twice: the first kept, as the curve's frequencies must rise
+        last = fr;
+        lines.push(deg === null ? `${fr} ${db}` : `${fr} ${db} ${deg}`);
+    }
+    if (lines.length < 2) return {problem: `FRA measurement #${no} has too few points`};
+    return {text: lines.join("\n") + "\n", file: `FRA #${no}, run ${r.run}`};
+}
+
+// From FRA (Section 22.5): the measurement whose number is in the row's box, previewed as a loopback curve through the
+// file's path, so that Apply loads exactly the points shown.
+async function previewFromFra(c) {
+    const box = document.getElementById(`cal-fra-no-${c}`);
+    const no = checked("curves", box, v => Number.isInteger(v) && v >= 1,
+                       `input ${c + 1}'s FRA measurement: a whole number from 1, as the FRA page's list numbers them`);
+    if (no === null) return;
+    const got = fraEntryCurve(await fraHistoryEntry(no), no);
+    if (got.problem) {
+        refuseHere("curves", `input ${c + 1}: ${got.problem}`);
+        return;
+    }
+    previewFrom(c, {from: "file", source: "loopback", file: got.file, text: got.text});
 }
 
 function closePreview() {
