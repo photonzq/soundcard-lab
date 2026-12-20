@@ -10,6 +10,9 @@
 // sent them.
 
 const $ = id => document.getElementById(id);
+// The automatic refinement's tick box and gear (refine_ui.js; framework_plan.md, Section 108.10): its settings travel in
+// the start message and the kept form; the steps it adds come with indexes after the list's.
+const refineUi = ScmRefine.mount({prefix: "sw", box: $("sw-refine"), gear: $("sw-refine-gear"), sweeps: true});
 // A property of an element written only when it changes: every write of a text, a class, a title or a state makes the
 // browser work out the page's style and layout again, which on a slow processor is much of what a status message costs
 // (notes/framework/performance_review.md, The pages on weak computers).
@@ -180,6 +183,7 @@ function startMessage() {
         window: $("sw-window").value, harmonics: num("sw-harmonics"), thdn_target_pct: num("sw-target"),
         stops: {thdn_db: stopValue("sw-stop-thdn"), compression_db: stopValue("sw-stop-comp"), max_vrms: vrms,
                 max_w: w, load_ohm: w !== null ? num("sw-stop-load") : null},
+        refine: refineUi.value(),
     };
 }
 
@@ -278,6 +282,7 @@ function showState() {
     const rates = available && ins.rate !== outs.rate;
     const active = measuring();
     put($("sw-settings"), "disabled", active || pending);
+    refineUi.disable(active || pending);
     // the stop rules and the Units list lie outside the settings' fieldset, and are held with it while a sweep runs
     // (ui_audit.md, SWP-19): the rules went with the start and a change would not reach the sweep; Units, which changes
     // only what is shown, is held as well, as the audit asks
@@ -342,15 +347,20 @@ function unitsOf(r) {
     return {output: ax.output, input: ax.input, ref: refAx, gain};
 }
 
-// The curves: the points of each inner sweep, in the order measured.
+// The curves: the points of each inner sweep in the order of its variable, which rises: the order measured, but for the
+// steps the automatic refinement inserted between two measured ones (framework_plan.md, Section 108.10).
 function curvesOf(r) {
     const by = new Map();
     for (const p of r?.points ?? []) {
         if (!by.has(p.outer)) by.set(p.outer, []);
         by.get(p.outer).push(p);
     }
+    const key = r?.settings?.order === "freqs_inner" ? "freq_hz" : "level_dbfs";
+    for (const pts of by.values()) pts.sort((a, b) => a[key] - b[key]);  // stable: equal values keep their order
     return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([outer, pts]) => ({outer, pts}));
 }
+// A point of the list's steps, not one the refinement added (indexed after the list's total).
+const listStep = (r, p) => !(Number.isFinite(r?.total) && p.index >= r.total);
 
 // The name of an inner sweep: its frequency in a family of level sweeps, its level in a family of frequency sweeps.
 function curveName(r, outer, u) {
@@ -695,13 +705,14 @@ function keyEntries(r, u) {
 // how many it has passed so far; a result without one (an earlier gateway's) counts the rest of each inner sweep a stop
 // rule ended, the steps being in the order of the inner sweeps.
 function skippedSteps(r) {
-    const measured = r.points?.length ?? 0;
+    const measured = (r.points ?? []).filter(p => listStep(r, p)).length;
     if (r.phase === "complete") return Math.max(0, (r.total ?? measured) - measured);
     if (status.run === r.run && !r.earlier) return Math.max(0, (status.done || 0) - measured);
     const s = r.settings || {};
     const inner = (s.order === "freqs_inner" ? s.freqs_hz : s.levels_dbfs)?.length || 0;
     let n = 0;
-    for (const c of curvesOf(r)) if (c.pts.some(p => p.stopped_by)) n += Math.max(0, inner - c.pts.length);
+    for (const c of curvesOf(r))
+        if (c.pts.some(p => p.stopped_by)) n += Math.max(0, inner - c.pts.filter(p => listStep(r, p)).length);
     return n;
 }
 
@@ -735,11 +746,15 @@ function showKeys(r, u, folded) {
         // the words of the setup's lists, capitalised as labels (ui_audit.md, SWP-21)
         const stim = {tone: "Tone", smpte: "SMPTE", din: "DIN", aes17: "AES17", ccif: "CCIF"}[s.stimulus] || s.stimulus;
         const input = {raw: "Raw", filtered: "Filtered"}[s.input || "raw"] || s.input;
-        const measured = r.points.length, total = r.total ?? measured, skipped = skippedSteps(r);
+        const measured = r.points.filter(p => listStep(r, p)).length, total = r.total ?? measured;
+        const skipped = skippedSteps(r), added = r.points.length - measured;
         const d = String(total).length;
+        // the steps the refinement added, in room for its cap's digits from the start (Section 108.10)
+        const da = Math.max(d, String(s.refine?.cap || 9999).length);
         html = `Sweep ${r.run} · ${stim} · Input ${(s.response ?? 0) + 1}` +
             (s.reference !== null && s.reference !== undefined ? `, reference ${s.reference + 1}` : "") +
             ` (${input}) · ${fnum(measured, d, 0, false)} of ${fnum(total, d, 0, false)} steps measured` +
+            (s.refine?.on ? `, ${fnum(added, da, 0, false)} added` : "") +
             (skipped ? `, ${fnum(skipped, d, 0, false)} skipped by stop rules` : "") +
             (r.phase && r.phase !== "measuring" ? ` · ${r.phase}` : "");
     }
@@ -852,7 +867,8 @@ function csvText(r) {
                   "clipped", "break", "stopped_by", ...extra.map(([h]) => h),
                   ...(extra.length ? ["calibration"] : [])];
     const lines = [...CsvTime.header(CsvTime.now()), head.join(",")];  // written, interfaces.md, Section 37
-    for (const p of r.points) {
+    // inner sweep by inner sweep in the order of its variable, the steps the refinement added among the list's
+    for (const p of curvesOf(r).flatMap(c => c.pts)) {
         const hd = Array.from({length: k}, (_, i) => (p.hd_dbc || [])[i]);
         lines.push([p.index, p.outer, p.level_dbfs, p.freq_hz, p.tones_hz ? p.tones_hz[0] : null,
                     p.tones_hz ? p.tones_hz[1] : null, p.input_dbfs, p.gain_db, p.phase_deg, p.thdn_db, p.thdn_pct,
@@ -1075,6 +1091,7 @@ $("sw-form").addEventListener("submit", ev => ev.preventDefault());  // Enter in
 $("sw-start").addEventListener("click", () => {
     if ($("sw-start").disabled || !socket || socket.readyState !== WebSocket.OPEN) return;
     if (typeof $("sw-form").reportValidity === "function" && !$("sw-form").reportValidity()) return;
+    if ($("sw-refine").checked && !refineUi.valid()) return;
     const m = startMessage();
     if (m.error) {
         say(m.error, "status-error");
@@ -1138,7 +1155,7 @@ function formSetup() {
             levels: {start_dbfs: n("sw-lstart"), stop_dbfs: n("sw-lstop"), step_db: n("sw-lstep")},
             freqs: {mode: $("sw-fmode").value, start_hz: n("sw-fstart"), stop_hz: n("sw-fstop"), per_decade: n("sw-fppd")},
             order: $("sw-order").value, settle_ms: n("sw-settle"), dwell_ms: n("sw-dwell"), window: $("sw-window").value,
-            harmonics: n("sw-harmonics"), thdn_target_pct: n("sw-target"), stops};
+            harmonics: n("sw-harmonics"), thdn_target_pct: n("sw-target"), stops, refine: refineUi.value()};
 }
 
 const setupFollow = ScmFollow.form();  // what the gateway holds, and the fields sent that it has not shown yet
@@ -1189,6 +1206,8 @@ function followSetup(s) {
                 if (r && typeof r === "object") { field(id + "-on", r.on); field(id, r.value); }
             }
             field("sw-stop-load", v.load_ohm);
+        } else if (key === "refine" && v) {
+            refineUi.set(v);
         } else if (key === "outputs" && Number.isFinite(v) && v > 0) {
             for (const cb of $("sw-outputs").querySelectorAll("input"))
                 if (document.activeElement !== cb) put(cb, "checked", (v >>> Number(cb.value) & 1) === 1);
@@ -1203,6 +1222,7 @@ function syncSetup(s) {
     else if (typeof s === "object") followSetup(s);
 }
 for (const id of SETUP_FIELDS) $(id).addEventListener("change", sendSetup);
+refineUi.onChange(sendSetup);  // its tick box and the popup's fields
 // Align time (s) is the FRA's setting align_s, shared by both pages (Section 89.7)
 $("sw-align").addEventListener("change", () => {
     const v = Number($("sw-align").value);

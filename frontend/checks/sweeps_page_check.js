@@ -228,7 +228,8 @@ function parseInto(root, html) {
 }
 
 const pageHtml = fs.readFileSync(path.join(WEB, "sweeps.html"), "utf8");
-const scripts = ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "fra_math.js", "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+const scripts = ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "fra_math.js", "refine_ui.js",
+                 "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
 const sweepsJs = scripts.find(([f]) => f === "sweeps.js")[1];
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
@@ -250,6 +251,8 @@ function openPage(store) {
         console, JSON, Object, Array, Math, Number, String, Map, Set, parseFloat, parseInt, isFinite, Infinity,
         document: {getElementById: byId, createElement: tag => { const e = new El(tag); page.created.push(e); return e; },
                    documentElement: body,
+                   // markup a script adds at the end of the page (refine_ui.js's popup), parsed as the page's
+                   body: Object.assign(body, {insertAdjacentHTML: (where, html) => parseInto(body, html)}),
                    querySelectorAll: sel => body.querySelectorAll(sel), activeElement: null,
                    addEventListener: (t, fn) => { (page.docListeners[t] = page.docListeners[t] || []).push(fn); }},
         getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
@@ -1018,6 +1021,67 @@ console.log("the delay shared with the FRA page (framework_plan.md, Section 89.7
     T.deliver({type: "fra_reply", action: "align", ok: false, run: null, total: null,
                message: "A sweep is running on the Sweeps page: cancel it first.", warning: ""});
     yes("a refused Align delay: in the error colour", /status-error/.test(T.byId("sw-message").className));
+}
+
+// ---- the automatic refinement (framework_plan.md, Section 108.10; interfaces.md, Section 26.3) ----------------------
+// The tick box and its gear in the setup, the popup beside the page (not modal; Close and Escape shut it), its settings
+// in the kept form and the start message, the gateway's form into the popup; a result with a step added: the curve and
+// the CSV in the order of the inner variable, and the result line counting the steps added beside the list's.
+{
+    const R = openPage({});
+    R.deliver(state());
+    const dlg = R.byId("sw-refine-dialog");
+    yes("refinement: the tick box and the gear in the setup, the popup built floating beside the page",
+        !!R.byId("sw-refine") && !!R.byId("sw-refine-gear") && !!dlg && dlg.className.split(" ").includes("floating"));
+    R.click("sw-refine-gear");
+    yes("  the gear opens the popup, not modal", dlg.open && !dlg.modal);
+    R.key("Escape");
+    yes("  Escape shuts it", !dlg.open);
+    R.click("sw-refine-gear");
+    R.click("sw-refine-close");
+    yes("  Close shuts it", !dlg.open);
+    const icons = dlg.querySelectorAll("button.info");
+    yes(`  its settings explained behind information icons (${icons.length})`,
+        icons.length >= 5 && icons.every(b => R.byId(b.dataset.info)?.attrs.popover === "manual"));
+    R.set("sw-refine", true);
+    R.set("sw-refine-threshold", "3");
+    const kept = R.sent.filter(m => m.type === "sweep" && m.action === "settings").at(-1)?.settings;
+    yes("  the tick box and a threshold of 3 dB go to the gateway's form",
+        kept?.refine?.on === true && kept.refine.threshold_db === 3);
+    R.set("sw-refine-quantity", "thdn");
+    yes("  the phase step off while neither the phase test nor the phase is chosen", R.byId("sw-refine-phase-deg").disabled);
+    R.set("sw-refine-phase", true);
+    yes("  and on with the phase test", !R.byId("sw-refine-phase-deg").disabled);
+    R.set("sw-refine-phase", false);
+    R.click("sw-start");
+    const m = R.sent.filter(x => x.type === "sweep" && x.action === "start").at(-1);
+    yes("  the start message carries the rule's settings: on, 3 dB, 1/100, k 3, a cap of 200, THD+N, the phase and " +
+        "trend tests off, 30 degrees",
+        m?.refine?.on === true && m.refine.threshold_db === 3 && m.refine.finest === 100 && m.refine.k === 3 &&
+        m.refine.cap === 200 && m.refine.quantity === "thdn" && m.refine.phase === false && m.refine.trend === false &&
+        m.refine.phase_deg === 30);
+    R.deliver({type: "sweep_reply", action: "start", ok: false, message: "x", run: null, total: null, warning: ""});
+    R.deliver(state({sweep_settings: {refine: {on: false, threshold_db: 1, finest: 1000, k: 2, cap: 50, phase: true,
+                                               phase_deg: 45, trend: true, quantity: "gain"}}}));
+    yes("  the gateway's form into the box and the popup",
+        !R.byId("sw-refine").checked && R.byId("sw-refine-threshold").value === "1" &&
+        R.byId("sw-refine-finest").value === "1000" && R.byId("sw-refine-k").value === "2" &&
+        R.byId("sw-refine-cap").value === "50" && R.byId("sw-refine-phase").checked &&
+        R.byId("sw-refine-phase-deg").value === "45" && R.byId("sw-refine-trend").checked &&
+        R.byId("sw-refine-quantity").value === "gain");
+    // a sweep of frequency, three steps of the list (indexes 0 to 2) and one added at 316 Hz (index 3), measured after
+    // the 1 kHz step that showed the change
+    const fset = Object.assign({}, settings, {order: "freqs_inner", levels_dbfs: [-20], freqs_hz: [100, 1000, 10000],
+                                              refine: {on: true, cap: 200}});
+    const fp = [point(0, 0, -20, 100), point(1, 0, -20, 1000), point(3, 0, -20, 316.2), point(2, 0, -20, 10000)];
+    R.deliver(resultMsg({run: 9, settings: fset, total: 3, added: 1, points: fp, readings: []}));
+    const line = R.byId("sw-result-info").textContent;
+    yes(`  the result line: the list's 3 of 3 steps measured and 1 added ("${line}")`,
+        /3 of\s*3 steps measured,\s*1 added/.test(line.replace(/\u2007/g, " ")));
+    R.click("sw-export");
+    const rows = csvSplit(R.blobs.at(-1).text).rest.slice(1, 5).map(l => Number(l.split(",")[0]));
+    yes(`  the CSV's steps in the order of frequency, the one added among the list's (indexes ${rows.join(", ")})`,
+        rows.join(",") === "0,3,1,2");
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : `${passed} of ${passed} checks pass`);

@@ -5,6 +5,9 @@ const form = el("form");
 const mode = el("mode");
 const method = el("method");
 const start = el("start");
+// The automatic refinement's tick box and gear (refine_ui.js; framework_plan.md, Section 108.10): its settings travel
+// in the start message, from which the gateway sends a stepped run's code 89, and in the kept form.
+const refineUi = ScmRefine.mount({prefix: "fra", box: el("refine"), gear: el("refine-gear"), sweeps: false});
 const cancel = el("cancel");
 const alignRun = el("align-run");
 const alignForget = el("align-forget");
@@ -410,6 +413,7 @@ function showState() {
     const incompatible = available && !external && ins.rate !== outs.rate;
     const insufficient = paired && (ins?.channels ?? 0) < 2;
     put(el("settings"), "disabled", !available || active || pending);
+    refineUi.disable(!available || active || pending);
     put(start, "disabled", !available || active || pending || incompatible || insufficient);
     put(cancel, "disabled", !available || !active || pending);
     // Align delay plays its burst as Run would play the stimulus (Section 89); x forgets a delay kept
@@ -2410,6 +2414,7 @@ for (const name of ["mode", "response", "reference", "low", "high"])  // FRA-19
     for (const type of ["input", "change"]) el(name).addEventListener(type, fieldCheck);
 start.addEventListener("click", () => {
     if (!form.reportValidity()) return;
+    if (method.value === "stepped" && el("refine").checked && !refineUi.valid()) return;
     if (start.disabled || socket.readyState !== WebSocket.OPEN) return;
     const get = name => Number(el(name).value);
     const ref = mode.value === "pair" ? get("reference") : -1;
@@ -2432,6 +2437,7 @@ start.addEventListener("click", () => {
         excitation: get("excitation"), order: get("order"), repeats: get("repeats"), trigger_level: get("trigger"),
         level: levelAsRms() ? "rms" : "peak",
         filtered: el("filtered").checked,  // interfaces.md, Section 20.4
+        refine: refineUi.value(),  // a stepped run's automatic refinement (interfaces.md, Section 13.7)
     }));
 });
 cancel.addEventListener("click", () => {
@@ -2488,6 +2494,7 @@ function formSettings() {
     if (Number.isFinite(dbfs)) s.level_dbfs = dbfs;
     if (lastGate) s.gate = {start_ms: lastGate.start, end_ms: lastGate.end, taper_ms: lastGate.taper,
                             at_peak: lastGate.atPeak};
+    s.refine = refineUi.value();
     return s;
 }
 
@@ -2501,6 +2508,7 @@ function sendSettings() {
 // the output boxes send the shared fra_outputs themselves (outputBoxes); the settings hold no outputs, so a box's
 // change finds them unchanged and sends nothing more
 form.addEventListener("change", () => sendSettings());
+refineUi.onChange(() => sendSettings());  // the popup lies outside the form
 
 // The gateway's settings into the form, field by field through settingsFollow: each field that differs and has not
 // the focus, unless this page sent it and the state does not show it yet; the level re-expressed in the field's
@@ -2523,6 +2531,10 @@ function followSettings(s) {
             if (v && typeof v === "object" && Number.isFinite(v.start_ms) && Number.isFinite(v.end_ms))
                 lastGate = {start: v.start_ms, end: v.end_ms, taper: Number.isFinite(v.taper_ms) ? v.taper_ms : null,
                             atPeak: v.at_peak !== false};
+            return;
+        }
+        if (key === "refine") {
+            refineUi.set(v);
             return;
         }
         const id = SETTING_FIELDS[key];
