@@ -78,8 +78,8 @@ For the same two positions the paper reports 0.77 and 0.77 from REW itself, 0.79
 MATLAB with the response alone reproduces the analytic values within 0.006, which is the spread expected of a single
 noise realisation. The repository's method differs from MATLAB by up to 0.015, and the half-octave filters account for
 almost all of it: with one-octave filters it agrees with MATLAB within 0.002 on both REW responses. At Table A.4's
-speech levels, masking and the reception threshold lower the STI by only 0.002 to 0.004. The drop of the defaults, 0.03 to
-0.07 on the decays and 0.08 to 0.09 on the REW responses, comes almost entirely from the NC-35 background noise. The
+speech levels, masking and the reception threshold lower the STI by only 0.002 to 0.004. The drop of the defaults, 0.03
+to 0.07 on the decays and 0.08 to 0.09 on the REW responses, comes almost entirely from the NC-35 background noise. The
 assumed speech and noise levels therefore move the result more than any difference in the filters. REW's own 0.77 at
 both positions lies nearer the values without noise; which levels REW assumed is not stated in the paper.
 
