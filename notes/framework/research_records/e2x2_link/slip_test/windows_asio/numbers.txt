@@ -1,0 +1,12 @@
+opening, time (s), step (frames), longest zero run (frames): packets, ms, run modulo 192, step modulo 192
+   4    59.508    -24    24:  1.000 packets,  0.125 ms, run mod 192 =  24, step mod 192 = 168
+   5   306.358   -192   632: 26.333 packets,  3.292 ms, run mod 192 =  56, step mod 192 =   0
+   6    59.961    -24    24:  1.000 packets,  0.125 ms, run mod 192 =  24, step mod 192 = 168
+   6   213.039    +25   985: 41.042 packets,  5.130 ms, run mod 192 =  25, step mod 192 =  25
+   7   212.453    -24    24:  1.000 packets,  0.125 ms, run mod 192 =  24, step mod 192 = 168
+  10   382.695     +2   962: 40.083 packets,  5.010 ms, run mod 192 =   2, step mod 192 =   2
+events 6, pairs from different openings 14; the closest gaps (s): 0.453, 0.586, 76.337, 93.319
+Eq. (34): delta = 0.59 s, T = 500 s: p = 0.002359; lambda = 14 x p = 0.03302; chance of two or more pairs that close = 5.333e-04
+capture-path events 3, playback-path events 3 in 3 openings, in 5000 s
+capture-path rate against Linux (1 in 87100 s): chance of 3 or more = 6.140e-04; against WASAPI (0 in 4655 s): 0.139
+openings with a playback slip, ASIO 3 of 10 against 54 of 58: Fisher's exact test, one-sided p = 3.413e-05; playback slips 3 in 5000 s against 85 in 29000 s: expected 14.66, chance of 3 or fewer = 5.771e-04

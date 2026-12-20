@@ -1,0 +1,10 @@
+=== ASIO: 10 openings, 6 events (../../research_records/e2x2_link/slip_test/windows_asio/slip_results_asio_256.jsonl)
+  opening   4 2026-12-20T12:25:09     59.508 s  step   -24 frames  exact zeros {'input 1': 24, 'input 2': 24, 'input 3': 24}  -> capture
+  opening   5 2026-12-20T12:34:07    306.358 s  step  -192 frames  exact zeros {'input 1': 0, 'input 2': 0, 'input 3': 632}  -> playback
+  opening   6 2026-12-20T12:43:05     59.961 s  step   -24 frames  exact zeros {'input 1': 24, 'input 2': 24, 'input 3': 24}  -> capture
+  opening   6 2026-12-20T12:43:05    213.039 s  step   +25 frames  exact zeros {'input 1': 0, 'input 2': 0, 'input 3': 985}  -> playback
+  opening   7 2026-12-20T12:52:15    212.453 s  step   -24 frames  exact zeros {'input 1': 24, 'input 2': 24, 'input 3': 24}  -> capture
+  opening  10 2026-12-20T13:19:29    382.695 s  step    +2 frames  exact zeros {'input 1': 0, 'input 2': 0, 'input 3': 962}  -> playback
+  ASIO: openings 10, recorded 5000 s, openings with a playback-path event 3, playback-path events 3, openings with a first event within 10 s 0, capture-path events 3
+
+summary: {"ASIO": {"playback": 3, "capture": 3, "openings": 10, "seconds": 5000, "slipped": 3, "early": 0}}

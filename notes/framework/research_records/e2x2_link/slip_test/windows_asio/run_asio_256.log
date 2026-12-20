@@ -1,0 +1,44 @@
+Slip test: 10 openings of 500 s each at 192000 Hz on the ASIO driver 'TOPPING Pro USB Audio Device' with buffers of 256 frames, 1000 Hz at -10 dBFS on outputs [1, 2, 3], recording inputs [1, 2, 3]
+  engine:  engine.exe of the clone's release build with FFTW and ASIO (commit d0f5acc0)
+  label:   'windows asio 256 frames'
+  results: appended to slip_results_asio_256.jsonl (0 openings in it before this run)
+opening 1/10 started at 11:58:05
+  opening 1/10: recorded 500 s, analysing; so far 0 of 0 openings slipped (0 slips)
+opening 1/10 ended at 12:07:06: no slip; appended as opening 1 of slip_results_asio_256.jsonl
+opening 2/10 started at 12:07:09
+  opening 2/10: recorded 500 s, analysing; so far 0 of 1 openings slipped (0 slips)
+opening 2/10 ended at 12:16:05: no slip; appended as opening 2 of slip_results_asio_256.jsonl
+opening 3/10 started at 12:16:08
+  opening 3/10: recorded 500 s, analysing; so far 0 of 2 openings slipped (0 slips)
+opening 3/10 ended at 12:25:06: no slip; appended as opening 3 of slip_results_asio_256.jsonl
+opening 4/10 started at 12:25:09
+  opening 4/10: recorded 500 s, analysing; so far 0 of 3 openings slipped (0 slips)
+opening 4/10 ended at 12:34:04: SLIP of -24 frames (-1 packets) at 59.51 s on input 1, input 2, input 3, 24 zero frames; appended as opening 4 of slip_results_asio_256.jsonl
+opening 5/10 started at 12:34:07
+  opening 5/10: recorded 500 s, analysing; so far 1 of 4 openings slipped (1 slips)
+opening 5/10 ended at 12:43:02: SLIP of -192 frames (-8 packets) at 306.36 s on input 2, 632 zero frames; appended as opening 5 of slip_results_asio_256.jsonl
+opening 6/10 started at 12:43:05
+  opening 6/10: recorded 500 s, analysing; so far 2 of 5 openings slipped (2 slips)
+opening 6/10 ended at 12:52:12: SLIP of -24 frames (-1 packets) at 59.96 s on input 1, input 2, input 3, 24 zero frames; SLIP of 25 frames (1.042 packets) at 213.04 s on input 3, input 1, input 2, 985 zero frames; appended as opening 6 of slip_results_asio_256.jsonl
+opening 7/10 started at 12:52:15
+  opening 7/10: recorded 500 s, analysing; so far 3 of 6 openings slipped (4 slips)
+opening 7/10 ended at 13:01:19: SLIP of -24 frames (-1 packets) at 212.45 s on input 1, input 2, input 3, 24 zero frames; appended as opening 7 of slip_results_asio_256.jsonl
+opening 8/10 started at 13:01:22
+  opening 8/10: recorded 500 s, analysing; so far 4 of 7 openings slipped (5 slips)
+opening 8/10 ended at 13:10:23: no slip; appended as opening 8 of slip_results_asio_256.jsonl
+opening 9/10 started at 13:10:26
+  opening 9/10: recorded 500 s, analysing; so far 4 of 8 openings slipped (5 slips)
+opening 9/10 ended at 13:19:26: no slip; appended as opening 9 of slip_results_asio_256.jsonl
+opening 10/10 started at 13:19:29
+  opening 10/10: recorded 500 s, analysing; so far 4 of 9 openings slipped (5 slips)
+opening 10/10 ended at 13:28:29: SLIP of 2 frames (0.083 packets) at 382.70 s on input 1, input 2, input 3, 962 zero frames; appended as opening 10 of slip_results_asio_256.jsonl
+
+series done: 5 of 10 openings slipped (6 slips); all openings of slip_results_asio_256.jsonl:
+
+windows asio 256 frames: 10 openings (0 failed), rates [192000] Hz, each recorded 500 s from about 0.5 s after the streams started
+  openings with a slip: 5 of 10 = 50 % (95 % interval 19 to 81 %); slips in all: 6; openings with more than one: 1
+  slip times after the streams started (s): 59.51, 59.96, 212.45, 213.04, 306.36, 382.70
+  median 212.75 s, from 59.51 to 382.70 s
+  sizes (USB packets of 125 us: count): -8: 1, -1: 3, 0.083: 1, 1.042: 1
+  slips with a run of zeros on an input at the same time: 6 of 6
+  runs of exact zeros in the inputs: 12; events in the engine's output ring: 0; engine counter increments: 0

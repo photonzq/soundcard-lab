@@ -1,0 +1,22 @@
+=== the openings through ASIO, one line each
+  1 2026-12-20T11:58:05  recorded 0.50 to 500.50 s  events: none  zero runs 0  other events 0  counter increments 0  frames lost 0
+  2 2026-12-20T12:07:09  recorded 0.42 to 500.42 s  events: none  zero runs 0  other events 0  counter increments 0  frames lost 0
+  3 2026-12-20T12:16:08  recorded 0.41 to 500.41 s  events: none  zero runs 0  other events 0  counter increments 0  frames lost 0
+  4 2026-12-20T12:25:09  recorded 0.45 to 500.45 s  events: -24 frames at 59.508 s  zero runs 3  other events 3  counter increments 0  frames lost 0
+  5 2026-12-20T12:34:07  recorded 0.45 to 500.45 s  events: -192 frames at 306.358 s  zero runs 1  other events 3  counter increments 0  frames lost 0
+  6 2026-12-20T12:43:05  recorded 0.44 to 500.44 s  events: -24 frames at 59.961 s; +25 frames at 213.039 s  zero runs 4  other events 6  counter increments 0  frames lost 0
+  7 2026-12-20T12:52:15  recorded 0.59 to 500.59 s  events: -24 frames at 212.453 s  zero runs 3  other events 3  counter increments 0  frames lost 0
+  8 2026-12-20T13:01:22  recorded 0.43 to 500.43 s  events: none  zero runs 0  other events 0  counter increments 0  frames lost 0
+  9 2026-12-20T13:10:26  recorded 0.45 to 500.45 s  events: none  zero runs 0  other events 0  counter increments 0  frames lost 0
+ 10 2026-12-20T13:19:29  recorded 0.48 to 500.48 s  events: +2 frames at 382.695 s  zero runs 1  other events 3  counter increments 0  frames lost 0
+
+ASIO: 5 of 10 openings slipped = 50 % (95 % interval 19 to 81 %); 6 events in 5000 s recorded; first event before 2 s in 0, before 10 s in 0
+BASE500: 54 of 58 openings slipped = 93 % (95 % interval 83 to 98 %); 85 events in 29000 s recorded; first event before 2 s in 18, before 10 s in 29
+FLAG: 0 of 8 openings slipped = 0 % (95 % interval 0 to 37 %); 0 events in 4000 s recorded; first event before 2 s in 0, before 10 s in 0
+WINDOWS: 3 of 33 openings slipped = 9 % (95 % interval 2 to 24 %); 3 events in 3300 s recorded; first event before 2 s in 0, before 10 s in 0
+
+openings that slipped, ASIO 5 of 10 against BASE500 54 of 58: Fisher's exact test, two-sided p = 0.00231, one-sided (ASIO less) p = 0.00231
+openings that slipped, ASIO 5 of 10 against FLAG 0 of 8: Fisher's exact test, two-sided p = 0.0359, one-sided (ASIO less) p = 1
+within the first 100 s: ASIO 2 of 10 against WINDOWS 3 of 33: Fisher's exact test, two-sided p = 0.575
+rate, the note's Eq. (17): 6 events in 5000 s against 85 in 29000 s; at BASE500's rate 14.66 expected; chance of 6 or fewer = 0.0143
+wrote ../../research_records/e2x2_link/slip_test/windows_asio/compare.json
