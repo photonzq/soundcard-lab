@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,7 @@
 #include "impedance.h"
 #include "input_filter.h"
 #include "modules.h"
+#include "refine_msg.h"
 
 namespace {
 
@@ -281,6 +283,18 @@ void poll_fra_body() {
         std::vector<std::vector<double>> rows(nrows);
         for (uint32_t r = 0; r < nrows; ++r)
             rows[r].assign(g_table[r].begin(), g_table[r].begin() + static_cast<std::ptrdiff_t>(g_table_have));
+        // in frequency order: the engine appends the automatic refinement's points after the grid's (framework_plan.md,
+        // Section 108.10), and every reader of the rows takes them as a response along frequency
+        if (nrows >= 1 && !std::is_sorted(rows[0].begin(), rows[0].end())) {
+            std::vector<size_t> order(rows[0].size());
+            std::iota(order.begin(), order.end(), size_t{0});
+            std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return rows[0][a] < rows[0][b]; });
+            for (auto& row : rows) {
+                std::vector<double> sorted(row.size());
+                for (size_t c = 0; c < order.size() && c < row.size(); ++c) sorted[c] = row[order[c]];
+                row.swap(sorted);
+            }
+        }
         // the table as measured, before the normalization, for the value it is divided by (norm_db and norm_deg below)
         const std::vector<std::vector<double>> plain = normalized ? rows : std::vector<std::vector<double>>();
         // H1 travels un-normalized: divided here by the 1 kHz value in the result's info
@@ -807,6 +821,10 @@ bool fra_handle(const char* kind, const Msg* m) {
 
         int64_t a0 = 0, out_ch = 0, resp_ch = 0, ref_ch = 0;
         bool ok_args = true;
+        // the stepped sine's automatic refinement (framework_plan.md, Section 108.10; interfaces.md, Section 13.7)
+        RefineSettings refine;
+        std::string refine_err;
+        const bool refine_ok = swept || refine_settings_from_json(mget(m, "refine"), &refine, nullptr, &refine_err);
         if (swept) {
             // iargs[0]: the periods averaged in bits 0 to 15, and bit 16 when `level` is "rms" (the level asked for is
             // the excitation's rms re a full-scale sine's, not its peak; interfaces.md, Section 13)
@@ -840,6 +858,10 @@ bool fra_handle(const char* kind, const Msg* m) {
             reply.status = -1;
             reply.result_code = -1;
             std::snprintf(reply.reply, sizeof(reply.reply), "Invalid measurement settings.");
+        } else if (!refine_ok) {
+            reply.status = -1;
+            reply.result_code = -1;
+            std::snprintf(reply.reply, sizeof(reply.reply), "Invalid refinement settings.");
         } else {
             uint32_t lowest = 0;
             uint64_t tmp = mask;
@@ -858,7 +880,17 @@ bool fra_handle(const char* kind, const Msg* m) {
             warning = gen_fra_warning(static_cast<uint32_t>(mask));
 
             const std::vector<int64_t> iargs = {a0, packed_i64, resp_ch, ref_ch};
-            reply = gw_cmd_v(swept ? CMD_FRA_SWEEP_START : CMD_FRA_START, 0, args, iargs, "", 2.0);
+            // code 89 right before the start, which takes it (an engine without it refuses a refining start)
+            bool refine_sent = true;
+            if (!swept && refine.on) {
+                const int64_t flags = 1 | (refine.phase ? 2 : 0) | (refine.trend ? 4 : 0);
+                reply = gw_cmd_v(CMD_FRA_REFINE, 0, {refine.threshold_db, refine.finest, refine.k, refine.phase_deg},
+                                 {flags, refine.cap, 0, 0}, "", 2.0);
+                refine_sent = cmd_ok(&reply);
+                if (!refine_sent && reply.result_code == 5)
+                    std::snprintf(reply.reply, sizeof(reply.reply), "This engine has no refinement.");
+            }
+            if (refine_sent) reply = gw_cmd_v(swept ? CMD_FRA_SWEEP_START : CMD_FRA_START, 0, args, iargs, "", 2.0);
             G->state_dirty = true;
         }
     } else if (action == "align") {

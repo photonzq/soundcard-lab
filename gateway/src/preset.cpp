@@ -538,7 +538,7 @@ V sec_fra(D d, const State& st) {
     jset_val(d, s, "response", from1(d, get(f, "response")));
     jset_val(d, s, "reference", str(get(f, "mode")) == "pair" ? from1(d, get(f, "reference")) : yyjson_mut_null(d));
     keys(d, s, f, {"normalize", "low_hz", "high_hz", "points", "level_dbfs", "level", "settle_ms", "dwell_ms", "sweep_s",
-                   "order", "repeats", "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate"});
+                   "order", "repeats", "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate", "refine"});
     if (V t = sec_fra_sti(d, st)) jset_val(d, s, "sti", t);
     return s;
 }
@@ -552,7 +552,7 @@ V sec_sweeps(D d, const State& st) {
     if (get(w, "response")) jset_val(d, s, "response", from1(d, get(w, "response")));
     if (get(w, "reference")) jset_val(d, s, "reference", from1_or_null(d, get(w, "reference")));
     keys(d, s, w, {"input", "levels", "freqs", "order", "settle_ms", "dwell_ms", "window", "harmonics", "thdn_target_pct",
-                   "stops"});
+                   "stops", "refine"});
     return s;
 }
 
@@ -1702,8 +1702,10 @@ private:
     void load_fra(yyjson_val* x) {
         unknown("fra", x, {"method", "excitation", "outputs", "response", "reference", "normalize", "low_hz", "high_hz",
                            "points", "level_dbfs", "level", "settle_ms", "dwell_ms", "sweep_s", "order", "repeats",
-                           "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate", "sti"});
+                           "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate", "sti", "refine"});
         unknown("fra", get(x, "gate"), {"start_ms", "end_ms", "taper_ms", "at_peak"}, "gate");
+        unknown("fra", get(x, "refine"), {"on", "threshold_db", "finest", "k", "cap", "phase", "phase_deg", "trend"},
+                "refine");
         int set = 0;
         if (yyjson_val* t = get(x, "sti")) load_fra_sti(t, &set);
         std::string why;
@@ -1712,7 +1714,7 @@ private:
         V st = yyjson_mut_obj(o.d);
         keys(o.d, st, x, {"method", "normalize", "low_hz", "high_hz", "points", "level_dbfs", "level", "settle_ms",
                           "dwell_ms", "sweep_s", "order", "repeats", "trigger_level", "timeout_s", "tail_s", "align_s",
-                          "filtered", "gate"});
+                          "filtered", "gate", "refine"});
         if (yyjson_val* ex = get(x, "excitation")) {
             int64_t code = -1;
             for (int k = 0; k < 7; ++k)
@@ -1782,7 +1784,9 @@ private:
     }
     void load_sweeps(yyjson_val* x) {
         unknown("sweeps", x, {"stimulus", "outputs", "response", "reference", "input", "levels", "freqs", "order",
-                              "settle_ms", "dwell_ms", "window", "harmonics", "thdn_target_pct", "stops"});
+                              "settle_ms", "dwell_ms", "window", "harmonics", "thdn_target_pct", "stops", "refine"});
+        unknown("sweeps", get(x, "refine"),
+                {"on", "threshold_db", "finest", "k", "cap", "phase", "phase_deg", "trend", "quantity"}, "refine");
         unknown("sweeps", get(x, "levels"), {"start_dbfs", "stop_dbfs", "step_db"}, "levels");
         unknown("sweeps", get(x, "freqs"), {"mode", "start_hz", "stop_hz", "per_decade"}, "freqs");
         unknown("sweeps", get(x, "stops"), {"load_ohm", "thdn_db", "compression_db", "max_vrms", "max_w"}, "stops");
@@ -1791,7 +1795,7 @@ private:
         jset_str(o.d, o.o, "action", "settings");
         V st = yyjson_mut_obj(o.d);
         keys(o.d, st, x, {"stimulus", "input", "levels", "freqs", "order", "settle_ms", "dwell_ms", "window", "harmonics",
-                          "thdn_target_pct", "stops"});
+                          "thdn_target_pct", "stops", "refine"});
         int c = 0;
         if (get(x, "response")) {
             if (!index_of(get(x, "response"), s_.in_ch, "the response input", &c, &why)) {

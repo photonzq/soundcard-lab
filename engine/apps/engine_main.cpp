@@ -3432,6 +3432,10 @@ int main(int argc, char** argv) {
             }
             case CMD_FRA_START:
             case CMD_FRA_SWEEP_START: {
+                // code 89's refinement is this start's alone, refused or not (plan Section 108.10): taken here, given
+                // back to fra_start just before it is called, which takes it for a stepped run
+                const RefineSettings refine_asked = fra.refine_next;
+                fra.refine_next = {};
                 const bool swept = r->code == CMD_FRA_SWEEP_START;
                 if (swept && (!(r->args[6] >= 0 && r->args[6] <= 6) || std::floor(r->args[6]) != r->args[6])) {
                     fail(r, &status, 3, "Unknown excitation.");
@@ -3486,6 +3490,7 @@ int main(int argc, char** argv) {
                 const char* why;
                 if (external) why = fra_start_external(fra, cfg, fra_in);
                 else {
+                    fra.refine_next = refine_asked;
                     auto& output = host.slots[rslot];
                     why = fra_start(fra, cfg, staging, *queue, fra_in, output.views,
                                     output.output.counters, limit, search, &gfbank);

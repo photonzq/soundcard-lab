@@ -156,6 +156,7 @@ static double g_fake_status[4] = {0, 0, 0, 0};
 static std::string g_fake_reply = "ok";
 // code 79's read: the offset (NaN: none kept), the quality, the age (s) and the packed output, input and flags
 static double g_fake_align[4] = {NAN, NAN, NAN, 0.0};
+static bool g_fake_no_refine = false;  // an engine without code 89 (plan Section 108.10)
 
 static void cmd_hook(uint32_t code, uint32_t target, const std::vector<double>& args,
                      const std::vector<int64_t>& iargs, const char*, CmdResult* out) {
@@ -163,7 +164,10 @@ static void cmd_hook(uint32_t code, uint32_t target, const std::vector<double>& 
     std::memset(out, 0, sizeof(*out));
     out->status = CS_DONE;
     out->result_code = 0;
-    if (code == CMD_FRA_START || code == CMD_FRA_SWEEP_START) {
+    if (code == CMD_FRA_REFINE && g_fake_no_refine) {
+        out->result_code = 5;  // the engine's answer to a code it does not know
+        std::snprintf(out->reply, sizeof(out->reply), "unknown command");
+    } else if (code == CMD_FRA_START || code == CMD_FRA_SWEEP_START) {
         out->results[0] = 42.0;
         out->results[1] = 20.0;
         std::snprintf(out->reply, sizeof(out->reply), "started");
@@ -415,6 +419,66 @@ int main() {
     check_num("stepped start: iargs[1] packed mask", static_cast<double>(g_cmds[0].iargs[1]),
               static_cast<double>((5ull << 32) | 0ull), 0.0);
     check_num("stepped start: shared fra_outputs updated", static_cast<double>(gen_fra_outputs_mask()), 5.0, 0.0);
+
+    // The automatic refinement (plan Section 108.10; interfaces.md, Section 13.7): a stepped start whose "refine" is on
+    // sends code 89 right before code 70, with the rule's settings; off, a swept start or none sends no code 89; a
+    // setting out of range is refused before anything is sent; an engine without code 89 refuses the start by name.
+    {
+        const std::string stepped = R"({"type":"fra","action":"start","method":"stepped","low_hz":100,"high_hz":10000,)"
+                                    R"("dbfs":-24,"settle_ms":70,"dwell_ms":240,"normalize":true,"points":20,"output":0,)"
+                                    R"("response":0,"reference":-1,"refine":)";
+        g_cmds.clear();
+        g_sent.clear();
+        handle_json(stepped + R"({"on":true}})");
+        check_num("refining start: 2 commands", static_cast<double>(g_cmds.size()), 2.0, 0.0);
+        if (g_cmds.size() == 2) {
+            check_num("refining start: code 89 first", static_cast<double>(g_cmds[0].code),
+                      static_cast<double>(CMD_FRA_REFINE), 0.0);
+            check_vec("refining start: args T, R, k, P (the decided defaults)", g_cmds[0].args, {2.0, 100.0, 3.0, 30.0},
+                      0.0);
+            check_num("refining start: iargs[0] on (bit 0)", static_cast<double>(g_cmds[0].iargs[0]), 1.0, 0.0);
+            check_num("refining start: iargs[1] the cap", static_cast<double>(g_cmds[0].iargs[1]), 200.0, 0.0);
+            check_num("refining start: then code 70", static_cast<double>(g_cmds[1].code),
+                      static_cast<double>(CMD_FRA_START), 0.0);
+        }
+        g_cmds.clear();
+        handle_json(stepped + R"({"on":true,"threshold_db":3,"finest":10,"k":2,"cap":7,"phase":true,"phase_deg":45,)"
+                              R"("trend":true}})");
+        if (g_cmds.size() == 2) {
+            check_vec("refining start, every setting: args", g_cmds[0].args, {3.0, 10.0, 2.0, 45.0}, 0.0);
+            check_num("refining start, every setting: iargs[0] on, phase and trend (1 + 2 + 4)",
+                      static_cast<double>(g_cmds[0].iargs[0]), 7.0, 0.0);
+            check_num("refining start, every setting: iargs[1] the cap", static_cast<double>(g_cmds[0].iargs[1]), 7.0,
+                      0.0);
+        } else {
+            check_num("refining start, every setting: 2 commands", static_cast<double>(g_cmds.size()), 2.0, 0.0);
+        }
+        g_cmds.clear();
+        handle_json(stepped + R"({"on":false,"cap":7}})");
+        check_num("refinement off: code 70 alone", static_cast<double>(g_cmds.size()), 1.0, 0.0);
+        g_cmds.clear();
+        handle_json(R"({"type":"fra","action":"start","method":"impulse","low_hz":20,"high_hz":20000,"dbfs":-18,)"
+                    R"("sweep_s":2.0,"tail_s":1.0,"trigger_level":0.1,"excitation":0,"order":15,"repeats":3,"output":1,)"
+                    R"("outputs":2,"response":0,"reference":-1,"refine":{"on":true}})");
+        check_num("refinement on a swept start: code 73 alone", static_cast<double>(g_cmds.size()), 1.0, 0.0);
+        g_cmds.clear();
+        g_sent.clear();
+        handle_json(stepped + R"({"on":true,"threshold_db":0}})");
+        check_num("refinement out of range: nothing sent", static_cast<double>(g_cmds.size()), 0.0, 0.0);
+        check_bool("refinement out of range: refused by name",
+                   !g_sent.empty() && g_sent.back().second.find("Invalid refinement settings.") != std::string::npos,
+                   true);
+        g_fake_no_refine = true;
+        g_cmds.clear();
+        g_sent.clear();
+        handle_json(stepped + R"({"on":true}})");
+        g_fake_no_refine = false;
+        check_num("an engine without code 89: no start sent (code 89 alone)", static_cast<double>(g_cmds.size()), 1.0,
+                  0.0);
+        check_bool("an engine without code 89: refused by name",
+                   !g_sent.empty() && g_sent.back().second.find("This engine has no refinement.") != std::string::npos,
+                   true);
+    }
 
     // Swept start command packing (outputs mask 0b10 -> lowest 1).
     g_cmds.clear();
@@ -689,6 +753,43 @@ int main() {
         g_cmds.clear();
         fra_poll_once_for_check();
         check_num("windows: nothing asked for once all columns are held (iargs[0] = 0)", asked(), 0.0, 0.0);
+    }
+
+    // A refined run's table (plan Section 108.10): the engine appends the points the refinement added after the grid's;
+    // the result's rows are in frequency order, each column's values with it.
+    {
+        Result r = {};
+        const float f[5] = {100.0f, 200.0f, 400.0f, 300.0f, 150.0f};  // the grid's three, then two added
+        r.number = 30;
+        r.h.channels = kFraRows;
+        r.h.points = 5;
+        r.h.sample_rate = 48000.0;
+        r.h.flags = 0;
+        FraResultInfo wi = {21, -20.0, 0.07, 0.24, 12.5, 0, 0, -1, 0, 0, 5, 0.0, 0.0, 0.24};
+        std::memcpy(r.raw_header + 152, &wi, sizeof(wi));
+        std::vector<float> v(kFraRows * 5, std::numeric_limits<float>::quiet_NaN());
+        for (uint32_t c = 0; c < 5; ++c) {
+            v[0 * 5 + c] = f[c];
+            v[1 * 5 + c] = f[c] / 100.0f;  // H1 dB: the frequency over 100, to follow each column
+            v[2 * 5 + c] = 10.0f;
+        }
+        r.values.resize(v.size() * sizeof(float));
+        std::memcpy(r.values.data(), v.data(), r.values.size());
+        g_fake_status[0] = 21.0; g_fake_status[1] = 3.0; g_fake_status[2] = 5.0; g_fake_status[3] = 5.0;
+        g_fake_reply = "Measurement complete.";
+        fra_set_test_results(&r, nullptr);
+        fra_poll_once_for_check();
+        fra_set_test_results(nullptr, nullptr);
+        std::vector<double> rf, rh;
+        yyjson_doc* jd = yyjson_read(fra_result_json().data(), fra_result_json().size(), 0);
+        yyjson_val* rows = jd ? yyjson_obj_get(yyjson_doc_get_root(jd), "rows") : nullptr;
+        for (int k = 0; k < 2; ++k) {
+            yyjson_val* jr = rows ? yyjson_arr_get(rows, static_cast<size_t>(k)) : nullptr;
+            for (size_t i = 0; jr && i < yyjson_arr_size(jr); ++i) (k ? rh : rf).push_back(yyjson_get_num(yyjson_arr_get(jr, i)));
+        }
+        if (jd) yyjson_doc_free(jd);
+        check_vec("refined table: the rows' frequencies rising (Hz)", rf, {100.0, 150.0, 200.0, 300.0, 400.0}, 0.0);
+        check_vec("refined table: H1 follows its column (dB)", rh, {1.0, 1.5, 2.0, 3.0, 4.0}, 1e-6);
     }
 
     // The main loop's tick reads the FRA's status while a page shows the FRA or the impedance view, and also while
