@@ -23,20 +23,21 @@
 
 namespace {
 
+std::string narrow_name(const wchar_t* w) {
+    if (w == nullptr || *w == 0) return std::string();
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+    std::string s(static_cast<size_t>(n > 0 ? n - 1 : 0), '\0');
+    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
+    return s;
+}
+
+#ifndef SCM_NO_MDNS
 std::wstring wide(const std::string& s) {
     if (s.empty()) return std::wstring();
     const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
     std::wstring w(static_cast<size_t>(n), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), &w[0], n);
     return w;
-}
-
-std::string narrow(const wchar_t* w) {
-    if (w == nullptr || *w == 0) return std::string();
-    const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
-    std::string s(static_cast<size_t>(n > 0 ? n - 1 : 0), '\0');
-    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
-    return s;
 }
 
 // Windows's text for an error number, with the number.
@@ -112,7 +113,7 @@ State g;
 // deregistration.
 VOID WINAPI on_registered(DWORD status, PVOID, PDNS_SERVICE_INSTANCE instance) {
     if (status == ERROR_SUCCESS) {
-        const std::string got = instance ? announce_instance_label(narrow(instance->pszInstanceName)) : g.name;
+        const std::string got = instance ? announce_instance_label(narrow_name(instance->pszInstanceName)) : g.name;
         g.log(got.empty() || got == g.name ? announce_line_done(g.name) : announce_line_renamed(g.name, got));
         std::lock_guard<std::mutex> lock(g.mu);
         if (instance != nullptr && g.registered == nullptr) {
@@ -133,15 +134,18 @@ VOID WINAPI on_withdrawn(DWORD, PVOID, PDNS_SERVICE_INSTANCE instance) {
     g.cv.notify_all();
 }
 
+#endif  // !SCM_NO_MDNS
+
 }  // namespace
 
 std::string announce_host_label() {
     wchar_t buf[256];
     DWORD n = static_cast<DWORD>(sizeof(buf) / sizeof(buf[0]));
     if (!GetComputerNameExW(ComputerNameDnsHostname, buf, &n)) return std::string();
-    return narrow(buf);
+    return narrow_name(buf);
 }
 
+#ifndef SCM_NO_MDNS
 bool announce_start(const AnnounceRequest& r, AnnounceLog log, std::string* why) {
     g.dll = LoadLibraryExW(L"dnsapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (g.dll == nullptr) {
@@ -233,4 +237,14 @@ void announce_stop() {
     g.registered = nullptr;
 }
 
+#else  // built with SCM_MDNS=OFF
+
+bool announce_start(const AnnounceRequest&, AnnounceLog, std::string* why) {
+    *why = "this gateway was built with mDNS switched off (SCM_MDNS=OFF)";
+    return false;
+}
+
+void announce_stop() {}
+
+#endif  // SCM_NO_MDNS
 #endif  // _WIN32

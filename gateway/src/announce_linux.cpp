@@ -19,7 +19,7 @@ std::string announce_host_label() {
     return dot == std::string::npos ? h : h.substr(0, dot);
 }
 
-#ifdef SCM_HAVE_AVAHI
+#if defined(SCM_HAVE_AVAHI) && !defined(SCM_NO_MDNS)
 
 #include <arpa/inet.h>
 #include <avahi-client/client.h>
@@ -262,14 +262,18 @@ void announce_stop() {
     g.poll = nullptr;
 }
 
-#else  // no Avahi headers at build time
+#else  // built with SCM_MDNS=OFF, or without Avahi's headers
 
 bool announce_start(const AnnounceRequest&, AnnounceLog, std::string* why) {
+#ifdef SCM_NO_MDNS
+    *why = "this gateway was built with mDNS switched off (SCM_MDNS=OFF)";
+#else
     *why = "this gateway was built without Avahi's headers (libavahi-client-dev), so it cannot announce itself";
+#endif
     return false;
 }
 
 void announce_stop() {}
 
-#endif  // SCM_HAVE_AVAHI
+#endif  // SCM_HAVE_AVAHI and not SCM_NO_MDNS
 #endif  // !_WIN32
