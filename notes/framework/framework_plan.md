@@ -23698,19 +23698,22 @@ stress runs are `scripts_archive/event_ring/event_ring_race.cpp`, built against 
 
 The ring is the engine's channel for notices. Each thing that happens gets one 64-byte record holding the stream's slot,
 the sample index where it happened, the time, a code, two arguments and a short text. Three kinds of thread write it,
-which is why it has several writers: each input's capture thread, the render thread, and the main thread (Table 261).
+which is why it has several writers: each input's capture thread, the render thread, and the main thread, as listed below.
 The codes `stream open`, `stream start`, `stream stop`, `error` and `mark` are defined but written nowhere at present;
 `core_checks`' stress test writes marks.
 
-*Table 261. What the engine writes into the event ring, by the thread that writes it (`engine/src/events.h`; writers in
-`ingest.cpp`, `input_filter.cpp`, `output.cpp`, `passthrough.cpp`, `wasapi_stream.cpp`, `alsa_stream.cpp` and
-`engine_main.cpp`).*
+The writers and what each writes (`engine/src/events.h`; writers in `ingest.cpp`, `input_filter.cpp`, `output.cpp`,
+`passthrough.cpp`, `wasapi_stream.cpp`, `alsa_stream.cpp` and `engine_main.cpp`):
 
-| Thread | Events | Index | Arguments |
-|---|---|---|---|
-| Capture, one per input | session start, gap, refused, discontinuity, position back, long gap, time mismatch, repeat dropped, time rebase, zero run, filter change, device lost | The input's sample index | The device position, the frames filled, dropped or missing, a zero run's channel and length, a filter change's generation and settling frames |
-| Render | underrun, clipped, pass offset, pass missing, pass drift, device lost | The output's index | The frames skipped and the play position, the pass-through's offsets and drift |
-| Main | volume changed, effects changed, device lost | The stream's index, or 0 | Mute and level, effect bits |
+- **Each input's capture thread** writes session start, gap, refused, discontinuity, position back, long gap, time
+  mismatch, repeat dropped, time rebase, zero run, filter change and device lost. The index is the input's sample index,
+  and the arguments are the device position, the frames filled, dropped or missing, a zero run's channel and length, or
+  a filter change's generation and settling frames.
+- **The render thread** writes underrun, clipped, pass offset, pass missing, pass drift and device lost. The index is
+  the output's index, and the arguments are the frames skipped and the play position, or the pass-through's offsets and
+  drift.
+- **The main thread** writes volume changed, effects changed and device lost. The index is the stream's index, or 0,
+  and the arguments are mute and level, or effect bits.
 
 **What does not go through it.** The data, and everything a measurement depends on, travel elsewhere. A gap's frames
 are zeros in the stream's ring, and its range is a block record. A filter change is a flag on a block record and an
