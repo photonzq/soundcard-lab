@@ -38,7 +38,8 @@
 /* The noise floor of a synchronised sweep's harmonics in the Distortion plot (interfaces.md, Section 13.3): the
    secondary text's grey, as its dashed line. */
 .trace-key-noise { color: var(--text2); font-weight: 600; }
-/* Room acoustics (interfaces.md, Section 13.4): parameter table per band and the selected band's Schroeder decay. */
+/* Room acoustics (interfaces.md, Section 13.4): parameter table per band and the selected band's energy decay
+   (Schroeder) curve. */
 .fra-room-panel { flex: none; min-height: 0; }
 .fra-room-pick { white-space: nowrap; flex: none; }
 .fra-room-body { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }

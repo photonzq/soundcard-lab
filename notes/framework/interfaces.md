@@ -3394,7 +3394,8 @@ when present), and is replayed in the same order to a new subscriber:
 
 **The page.** With the impulse method, the FRA page's foldable **Room acoustics** panel (`#fra-room-panel`) shows the
 per-band ISO 3382 parameter table (clicking a row or changing the band list selects its band), a plot of the selected
-band's Schroeder decay curve against time with a dashed marker at Lundeby's crossing and a cursor readout, the panel's
+band's energy decay (Schroeder) curve against time with a dashed marker at Lundeby's crossing and a cursor readout, the
+panel's
 message/window line. **Save room**, in the Measurements panel after Save harm. and shown only while the
 measurement picked last has room parameters, writes `fra-N-room.csv` (N the measurement's number in the history,
 Section 30.6; one row per band). In stepped mode the panel is

@@ -20,7 +20,7 @@ let sweepHarmonics = null;  // the newest fra_harmonics (interfaces.md, Section 
 let roomResult = null;      // the newest fra_room (interfaces.md, Section 13.4); shown with the impulse of its run
 let stiResult = null;       // the newest fra_sti (interfaces.md, Section 13.6); shown with the impulse of its run
 let stiState = null;        // the state's "sti": the levels' settings and the measurement's status
-let roomCursor = null;      // sample index into the selected band's Schroeder decay curve
+let roomCursor = null;      // sample index into the selected band's energy decay (Schroeder) curve
 // The impulse plot shows the full record or the gate (the Zoom button); the choice is kept across reloads.
 const fullKey = "scm-ui:/fra:full-impulse";
 const recallFull = () => { try { return localStorage.getItem(fullKey) === "1"; } catch (_) { return false; } };
@@ -831,7 +831,7 @@ function drawRoomDecay() {
     const stepMs = r && r.decay_step_ms > 0 ? r.decay_step_ms : 5;
     if (!curve.length) {
         p.frame("ms", "dB");
-        p.message(r?.message || "No decay curve");
+        p.message(r?.message || "No energy decay curve");
         el("room-cursor").textContent = "";
         el("room-cursor").title = "";
         return;

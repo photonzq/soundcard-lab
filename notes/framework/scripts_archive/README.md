@@ -2086,6 +2086,8 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `sti_check/zeros_fix_wrap.py` | The zeros-before-the-start fix (0.3 s, the user's choice) in `sti.cpp` and `room_acoustics.cpp`, and its two checks: comments and lines wrapped to 120 characters and the checks' header comments. Argument: the repository root. | Historical |
 | `sti_check/notes_zeros_fix.py` | The fix as built at the end of plan Section 109, Table 264's first row, Section 47's paragraph, Section 106.10's counts and Table 253's moved values, interfaces.md Sections 13.4 and 13.6, and these rows. Argument: the repository root. | Historical |
 | `sti_check/fix_wraps_zeros.py` | After `notes_zeros_fix.py`: interfaces.md Section 13.4's paragraph back to its committed wrapping with only the zeros' sentence replaced, and the fix's plan paragraphs wrapped without breaking inside formulas or code spans. Argument: the repository root. | Historical |
+| `sti_check/ui_energy_decay_name.py` | The FRA page's room decay plot named the energy decay (Schroeder) curve, as the user asked: the band picker's label, the canvas's accessible name, the empty plot's message, the Room acoustics tip (both tips also saying that the band energy moved before the start counts), the code comments, interfaces.md Section 13.4 and frontend/README.md. Argument: the repository root. | Historical |
+| `sti_check/ui_energy_decay_wrap.py` | After `ui_energy_decay_name.py`: each line it lengthened past 120 characters split in two outside formulas and code spans. Argument: the repository root. | Historical |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 
