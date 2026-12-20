@@ -119,9 +119,11 @@ bool clipped(const std::vector<float>& data, uint32_t stride, uint32_t channel) 
     return false;
 }
 
-uint64_t await_output(FraRun& run, const GenCommandQueue& queue) {
+// The output index at which the source posted with `ticket` (the run's, or a refinement pass's) started playing, once
+// the render thread has placed it; UINT64_MAX (the run finished with its cause) if it did not start.
+uint64_t await_output(FraRun& run, const GenCommandQueue& queue, uint64_t ticket) {
     const auto deadline = Clock::now() + 3s;
-    while (queue.fra_ticket.load(std::memory_order_acquire) != run.id) {
+    while (queue.fra_ticket.load(std::memory_order_acquire) != ticket) {
         if (stopped(run) || Clock::now() >= deadline) {
             finish(run, FRA_FAILED, "The output did not start.");
             return UINT64_MAX;
@@ -219,10 +221,27 @@ bool find_pilot(FraRun& run, const StreamViews& input, const StreamViews& output
     return true;
 }
 
+// The frequencies of a refinement pass from the rule's positions on ln f (framework_plan.md, Section 108.10): each
+// position's frequency, left out where the table's single precision would not tell it from a point measured (`have`,
+// rising) or from the position before it, which only a finest spacing below 1e-7 of the frequency can do.
+std::vector<double> pass_frequencies(const std::vector<double>& positions, const std::vector<double>& have) {
+    std::vector<double> out;
+    for (const double u : positions) {
+        const double f = std::exp(u);
+        const float ff = static_cast<float>(f);
+        const auto above = std::lower_bound(have.begin(), have.end(), f);
+        const bool same_above = above != have.end() && static_cast<float>(*above) == ff;
+        const bool same_below = above != have.begin() && static_cast<float>(*(above - 1)) == ff;
+        const bool same_last = !out.empty() && static_cast<float>(out.back()) == ff;
+        if (!same_above && !same_below && !same_last) out.push_back(f);
+    }
+    return out;
+}
+
 void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
                const StreamViews& input, const StreamViews& output, const OutputCounters& counters,
                uint64_t capture_start, uint64_t search, uint64_t underruns, uint64_t limited, double amplitude) {
-    const uint64_t start = await_output(run, queue);
+    const uint64_t start = await_output(run, queue, run.id);
     if (start == UINT64_MAX) return;
 
     const StepSchedule& s = plan.steps;
@@ -254,68 +273,34 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
     }
     run.state.store(FRA_MEASURING, std::memory_order_release);
 
-    // one value per step, any number of steps (plan Section 57)
-    std::vector<std::complex<double>> h1(s.n), h2(s.n);
-    std::vector<double> coherence(s.n, 0.0);
-    std::vector<double> thd_dbc(s.n, kMissing), h2_dbc(s.n, kMissing), h3_dbc(s.n, kMissing), h4_dbc(s.n, kMissing),
-        snr_db(s.n, kMissing);
-    std::vector<char> valid(s.n, 0);
+    // One step's values: H1 (and for two inputs H2 and the coherence), the distortion and the SNR.
+    struct StepValue {
+        bool valid = false;
+        std::complex<double> h1, h2;
+        double coherence = 0.0;
+        double thd_dbc = kMissing, h2_dbc = kMissing, h3_dbc = kMissing, h4_dbc = kMissing, snr_db = kMissing;
+    };
     run.first = pilot_index + s.prelude + s.settle;
-    // Point k's column appended to run.table, H1 un-normalized (the reader divides by the 1 kHz value of the result's
-    // info), so that a column never changes once published. A hidden 1 kHz point (outside the range) is not a column.
-    const auto db = [](std::complex<double> h) { return static_cast<float>(20.0 * std::log10(std::abs(h))); };
-    const auto deg = [](std::complex<double> h) { return static_cast<float>(std::arg(h) * 180.0 / kPi); };
-    uint32_t usable = 0;
-    const auto add_column = [&](uint32_t k) {
-        if (plan.hide_anchor && static_cast<int>(k) == plan.anchor) return;
-        const bool ok = valid[k] != 0;
-        const bool pair = info.reference_channel >= 0 && ok;
-        std::array<float, kFraRows> c;
-        c[0] = static_cast<float>(freq[k]);
-        c[1] = ok ? db(h1[k]) : kMissing;
-        c[2] = ok ? deg(h1[k]) : kMissing;
-        c[3] = pair ? db(h2[k]) : kMissing;
-        c[4] = pair ? deg(h2[k]) : kMissing;
-        c[5] = pair ? static_cast<float>(coherence[k]) : kMissing;
-        c[6] = ok ? static_cast<float>(thd_dbc[k]) : kMissing;
-        c[7] = ok ? static_cast<float>(h2_dbc[k]) : kMissing;
-        c[8] = ok ? static_cast<float>(h3_dbc[k]) : kMissing;
-        c[9] = ok ? static_cast<float>(h4_dbc[k]) : kMissing;
-        c[10] = ok ? static_cast<float>(snr_db[k]) : kMissing;
-        run.table.push_back(c);
-        usable += ok ? 1u : 0u;
-    };
-    // the 1 kHz value the reader normalizes H1 by, in the result's info
-    const auto with_norm = [&](FraResultInfo out, bool have) {
-        out.normalized = have ? 1u : 0u;
-        out.norm_db = have ? 20.0 * std::log10(std::abs(h1[plan.anchor])) : 0.0;
-        out.norm_deg = have ? std::arg(h1[plan.anchor]) * 180.0 / kPi : 0.0;
-        return out;
-    };
-    for (uint32_t k = 0; k < s.n; ++k) {
-        if (stopped(run)) {
-            finish(run, FRA_CANCELLED, "Measurement cancelled.");
-            return;
-        }
-        const uint64_t step = s.prelude + plan.begin[k];
-        const uint64_t window = pilot_index + step + s.settle;
-        const uint64_t dwell = plan.dwell[k];  // this step's own (plan Section 90, Eq. 335)
+    // The step at f (phase step `step`): its window `dwell` frames long from input index `window`, `settle` frames
+    // after its tone's phase reset, measured into *v; false when the run finished with its cause.
+    const auto measure = [&](double f, uint64_t step, uint64_t window, uint64_t dwell, uint64_t settle,
+                             StepValue* v) {
         if (counters.underruns.load(std::memory_order_relaxed) != underruns) {
             finish(run, FRA_FAILED, "Output stream interrupted.");
-            return;
+            return false;
         }
         if (output_clipped_on(counters, run.output_mask) != limited) {
             finish(run, FRA_FAILED, "Output reached its level limit.");
-            return;
+            return false;
         }
         if (!read_window(run, input, window, dwell, captured, blocks)) {
             finish(run, FRA_FAILED, "Input stream interrupted.");
-            return;
+            return false;
         }
         if (clipped(captured, in_ch, info.response_channel) ||
             (info.reference_channel >= 0 && clipped(captured, in_ch, alignment_channel))) {
             finish(run, FRA_FAILED, "Input clipped: lower the level.");
-            return;
+            return false;
         }
         const float* y = captured.data() + info.response_channel;
         // Harmonics 2 to 10, those below 0.49 fs (the shared demodulator, harmonics.h, decides which): THD counts all
@@ -324,51 +309,96 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
         const auto to_dbc = [](double r) { return 20.0 * std::log10(std::max(r, 1e-10)); };
         const auto keep_harmonics = [&](const SteppedPoint& p) {
             if (p.harmonics < 2) return;
-            thd_dbc[k] = to_dbc(p.thd);
-            h2_dbc[k] = to_dbc(p.harmonic[0]);
-            if (p.harmonics >= 3) h3_dbc[k] = to_dbc(p.harmonic[1]);
-            if (p.harmonics >= 4) h4_dbc[k] = to_dbc(p.harmonic[2]);
+            v->thd_dbc = to_dbc(p.thd);
+            v->h2_dbc = to_dbc(p.harmonic[0]);
+            if (p.harmonics >= 3) v->h3_dbc = to_dbc(p.harmonic[1]);
+            if (p.harmonics >= 4) v->h4_dbc = to_dbc(p.harmonic[2]);
         };
         // The point's SNR from the scatter of its window's segments (plan Section 45.2, Eq. 157), in dB; a point with
         // no response above the noise (an estimate at or below 0.001) is stored as -30 dB, a noiseless one as 200 dB.
         const auto keep_snr = [&](double snr) {
             if (std::isnan(snr)) return;
-            snr_db[k] = 10.0 * std::log10(std::clamp(snr, 1e-3, 1e20));
+            v->snr_db = 10.0 * std::log10(std::clamp(snr, 1e-3, 1e20));
         };
         if (info.reference_channel >= 0) {
             SteppedPair point;
-            valid[k] = fra_stepped_pair(captured.data() + alignment_channel, y, in_ch, dwell, step_of[k], &point);
-            if (valid[k]) {
-                h1[k] = point.h1;
-                h2[k] = point.h2;
-                coherence[k] = point.coherence;
-                keep_snr(fra_stepped_snr(captured.data() + alignment_channel, in_ch, y, in_ch, 0, dwell, 0, 0,
-                                         step_of[k], amplitude, 0, dwell, nullptr));
+            v->valid = fra_stepped_pair(captured.data() + alignment_channel, y, in_ch, dwell, step, &point);
+            if (v->valid) {
+                v->h1 = point.h1;
+                v->h2 = point.h2;
+                v->coherence = point.coherence;
+                keep_snr(fra_stepped_snr(captured.data() + alignment_channel, in_ch, y, in_ch, 0, dwell, 0, 0, step,
+                                         amplitude, 0, dwell, nullptr));
                 SteppedPoint dist;
-                if (fra_stepped_point(nullptr, 0, y, in_ch, 0, dwell, 0, 0, step_of[k], amplitude, 0, dwell, n_harm,
+                if (fra_stepped_point(nullptr, 0, y, in_ch, 0, dwell, 0, 0, step, amplitude, 0, dwell, n_harm,
                                       &dist) && dist.y_amplitude > 1e-6)
                     keep_harmonics(dist);
             }
         } else {
             SteppedPoint point;
-            // The copied window starts s.settle frames after this tone's phase reset.
-            valid[k] = fra_stepped_point(nullptr, 0, y, in_ch, s.settle, dwell, 0, 0, step_of[k], amplitude,
-                                         s.settle, dwell, n_harm, &point) && point.y_amplitude > 1e-6;
-            if (valid[k]) {
-                h1[k] = std::complex<double>(point.h_re, point.h_im) *
-                        std::polar(1.0, 2.0 * kPi * freq[k] * residual / run.rate);
+            // The copied window starts `settle` frames after this tone's phase reset.
+            v->valid = fra_stepped_point(nullptr, 0, y, in_ch, settle, dwell, 0, 0, step, amplitude, settle, dwell,
+                                         n_harm, &point) && point.y_amplitude > 1e-6;
+            if (v->valid) {
+                v->h1 = std::complex<double>(point.h_re, point.h_im) * std::polar(1.0, 2.0 * kPi * f * residual / run.rate);
                 keep_harmonics(point);
-                keep_snr(fra_stepped_snr(nullptr, 0, y, in_ch, s.settle, dwell, 0, 0, step_of[k], amplitude, s.settle,
-                                         dwell, nullptr));
+                keep_snr(fra_stepped_snr(nullptr, 0, y, in_ch, settle, dwell, 0, 0, step, amplitude, settle, dwell,
+                                         nullptr));
             }
         }
+        return true;
+    };
+    // A step's column appended to run.table, H1 un-normalized (the reader divides by the 1 kHz value of the result's
+    // info), so that a column never changes once published.
+    const auto db = [](std::complex<double> h) { return static_cast<float>(20.0 * std::log10(std::abs(h))); };
+    const auto deg = [](std::complex<double> h) { return static_cast<float>(std::arg(h) * 180.0 / kPi); };
+    uint32_t usable = 0;
+    // the columns' exact frequencies, for the refinement's rule (the table holds them in single precision)
+    std::vector<double> column_freq;
+    const auto add_column = [&](double f, const StepValue& v) {
+        const bool ok = v.valid;
+        const bool pair = info.reference_channel >= 0 && ok;
+        std::array<float, kFraRows> c;
+        c[0] = static_cast<float>(f);
+        c[1] = ok ? db(v.h1) : kMissing;
+        c[2] = ok ? deg(v.h1) : kMissing;
+        c[3] = pair ? db(v.h2) : kMissing;
+        c[4] = pair ? deg(v.h2) : kMissing;
+        c[5] = pair ? static_cast<float>(v.coherence) : kMissing;
+        c[6] = ok ? static_cast<float>(v.thd_dbc) : kMissing;
+        c[7] = ok ? static_cast<float>(v.h2_dbc) : kMissing;
+        c[8] = ok ? static_cast<float>(v.h3_dbc) : kMissing;
+        c[9] = ok ? static_cast<float>(v.h4_dbc) : kMissing;
+        c[10] = ok ? static_cast<float>(v.snr_db) : kMissing;
+        run.table.push_back(c);
+        column_freq.push_back(f);
+        usable += ok ? 1u : 0u;
+    };
+    // the 1 kHz value the reader normalizes H1 by, in the result's info
+    std::vector<StepValue> values(s.n);
+    const auto with_norm = [&](FraResultInfo out, bool have) {
+        out.normalized = have ? 1u : 0u;
+        out.norm_db = have ? 20.0 * std::log10(std::abs(values[plan.anchor].h1)) : 0.0;
+        out.norm_deg = have ? std::arg(values[plan.anchor].h1) * 180.0 / kPi : 0.0;
+        return out;
+    };
+    for (uint32_t k = 0; k < s.n; ++k) {
+        if (stopped(run)) {
+            finish(run, FRA_CANCELLED, "Measurement cancelled.");
+            return;
+        }
+        const uint64_t window = pilot_index + s.prelude + plan.begin[k] + s.settle;
+        const uint64_t dwell = plan.dwell[k];  // this step's own (plan Section 90, Eq. 335)
+        if (!measure(freq[k], step_of[k], window, dwell, s.settle, &values[k])) return;
         run.end = window + dwell;
-        add_column(k);
+        // a hidden 1 kHz point (outside the range) is not a column
+        if (!(plan.hide_anchor && static_cast<int>(k) == plan.anchor)) add_column(freq[k], values[k]);
         run.done.store(k + 1, std::memory_order_relaxed);
         // The points so far as a partial result (the user's choice: not normalized until the 1 kHz point is measured;
         // the result's `normalized` says which).
         if (run.results) {
-            const bool have_anchor = plan.anchor >= 0 && static_cast<uint32_t>(plan.anchor) <= k && valid[plan.anchor];
+            const bool have_anchor =
+                plan.anchor >= 0 && static_cast<uint32_t>(plan.anchor) <= k && values[plan.anchor].valid;
             // from the column a gateway asked for, if any (the request is served once)
             publish_result(run, false, RESF_PARTIAL, with_norm(run.info, have_anchor),
                            run.want_from.exchange(-1, std::memory_order_relaxed));
@@ -383,7 +413,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
         finish(run, FRA_FAILED, "Output reached its level limit.");
         return;
     }
-    if (plan.anchor >= 0 && !valid[plan.anchor]) {
+    if (plan.anchor >= 0 && !values[plan.anchor].valid) {
         finish(run, FRA_FAILED, "The 1 kHz point was too weak.");
         return;
     }
@@ -391,6 +421,88 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
     if (usable == 0) {
         finish(run, FRA_FAILED, "No usable response detected.");
         return;
+    }
+
+    // The automatic refinement (framework_plan.md, Section 108.10): passes inside the run, each the rule (refine.h)
+    // applied to the table in frequency order, H1's level and phase and the SNR as the table holds them, on ln f with
+    // the grid's own spacing; the points it adds measured as a stepped sine of their own that the command thread posts
+    // (fra_refine_poll), placed by the run's offset between input and output, without a pilot. The passes end when no
+    // interval qualifies or the cap is reached.
+    if (run.refine.on && run.cfg.points >= 2) {
+        const double grid_step = std::log(run.cfg.high_hz / run.cfg.low_hz) / static_cast<double>(run.cfg.points - 1);
+        const double offset = run.info.offset_frames;
+        uint32_t measured = s.n;
+        int64_t added = 0;
+        for (;;) {
+            std::vector<size_t> order(run.table.size());
+            for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+            std::stable_sort(order.begin(), order.end(),
+                             [&](size_t a, size_t b) { return column_freq[a] < column_freq[b]; });
+            std::vector<RefinePoint> pts;
+            std::vector<double> have;
+            for (const size_t i : order) {
+                const auto& c = run.table[i];
+                pts.push_back({std::log(column_freq[i]), c[1], c[2], refine_sigma_db(c[10])});
+                have.push_back(column_freq[i]);
+            }
+            const int64_t room = run.refine.cap > 0 ? run.refine.cap - added : -1;
+            if (room == 0) break;
+            const std::vector<double> next =
+                pass_frequencies(refine_positions(pts, grid_step, run.refine, room), have);
+            if (next.empty()) break;
+            // the pass handed to the command thread, which posts its stepped sine (fra_refine_poll)
+            run.pass.freq = next;
+            run.pass.why = nullptr;
+            run.pass_state.store(1, std::memory_order_release);
+            const auto deadline = Clock::now() + 3s;
+            uint32_t got = 1;
+            for (;;) {
+                got = run.pass_state.load(std::memory_order_acquire);
+                if (got == 2 || got == 3) break;
+                if (got == 1 && (stopped(run) || Clock::now() >= deadline)) {
+                    uint32_t asked = 1;  // withdrawn, unless the command thread has taken it meanwhile
+                    if (run.pass_state.compare_exchange_strong(asked, 0, std::memory_order_acq_rel)) {
+                        finish(run, FRA_FAILED, "The refinement did not start.");
+                        return;
+                    }
+                    continue;
+                }
+                std::this_thread::sleep_for(2ms);
+            }
+            run.pass_state.store(0, std::memory_order_relaxed);
+            if (got == 3) {
+                finish_with(run, FRA_FAILED, run.pass.why ? run.pass.why : fit("The refinement did not start."));
+                return;
+            }
+            const FraPass& p = run.pass;
+            const uint64_t pass_start = await_output(run, queue, p.ticket);
+            if (pass_start == UINT64_MAX) return;
+            const uint64_t pass_index = static_cast<uint64_t>(static_cast<int64_t>(pass_start) + std::llround(offset));
+            for (size_t j = 0; j < p.freq.size(); ++j) {
+                if (stopped(run)) {
+                    finish(run, FRA_CANCELLED, "Measurement cancelled.");
+                    return;
+                }
+                const uint64_t window = pass_index + p.prelude + p.begin[j] + p.settle;
+                StepValue v;
+                if (!measure(p.freq[j], p.step[j], window, p.dwell[j], p.settle, &v)) return;
+                run.end = window + p.dwell[j];
+                add_column(p.freq[j], v);
+                run.done.store(++measured, std::memory_order_relaxed);
+                if (run.results)
+                    publish_result(run, false, RESF_PARTIAL, run.info,
+                                   run.want_from.exchange(-1, std::memory_order_relaxed));
+            }
+            added += static_cast<int64_t>(p.freq.size());
+        }
+        if (counters.underruns.load(std::memory_order_relaxed) != underruns) {
+            finish(run, FRA_FAILED, "Output stream interrupted.");
+            return;
+        }
+        if (output_clipped_on(counters, run.output_mask) != limited) {
+            finish(run, FRA_FAILED, "Output reached its level limit.");
+            return;
+        }
     }
     finish(run, FRA_COMPLETE, "Measurement complete.");
 }
@@ -400,7 +512,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
 void run_align(FraRun& run, uint64_t pilot, const GenCommandQueue& queue, const StreamViews& input,
                const StreamViews& output, const OutputCounters& counters, uint64_t capture_start, uint64_t search,
                uint64_t underruns, uint64_t limited) {
-    const uint64_t start = await_output(run, queue);
+    const uint64_t start = await_output(run, queue, run.id);
     if (start == UINT64_MAX) return;
     DelayEstimate delay;
     if (!find_pilot(run, input, output, start, pilot, capture_start, search, run.info.response_channel, &delay)) return;
@@ -446,7 +558,7 @@ bool has_signal(const std::vector<float>& data) {
 void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
                const StreamViews& input, const StreamViews& output, const OutputCounters& counters,
                uint64_t capture_start, uint64_t search, uint64_t underruns, uint64_t limited) {
-    const uint64_t start = await_output(run, queue);
+    const uint64_t start = await_output(run, queue, run.id);
     if (start == UINT64_MAX) return;
     run.state.store(FRA_MEASURING, std::memory_order_release);
 
@@ -599,7 +711,7 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
 void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue, const StreamViews& input,
                   const StreamViews& output, const OutputCounters& counters, uint64_t capture_start, uint64_t search,
                   uint64_t underruns, uint64_t limited) {
-    const uint64_t start = await_output(run, queue);
+    const uint64_t start = await_output(run, queue, run.id);
     if (start == UINT64_MAX) return;
     const auto& info = run.impulse_info;
     const uint32_t in_ch = input.ring.channels, out_ch = output.ring.channels;
@@ -917,6 +1029,48 @@ bool fra_excitation_reference(const Source& unfiltered, uint32_t rate, uint64_t 
     return ok;
 }
 
+// The stepped sine of `freqs` (distinct, in the order played) for the run's settings into `staging`, which must be
+// empty: each step's settle, its dwell (the longer of the minimum dwell and 16 of its periods, plan Eq. 335), its 5 ms
+// ramps and its 20 ms gap, after `pilot` frames of noise and 0.10 s of silence; the schedule's own copies into `plan`,
+// the source keeping its memory. The caller has checked the longest dwell against the input ring. A run's grid uses it
+// (prepare_steps) and so does each pass of the automatic refinement, without a pilot (fra_refine_poll).
+static const char* stage_stepped(const FraSettings& cfg, Generator& staging, const std::vector<double>& freqs,
+                                 double amplitude, uint64_t pilot, StepPlan& plan) {
+    const uint32_t fs = staging.sample_rate;
+    const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
+    const uint64_t prelude = pilot + frames(0.10), ramp = frames(0.005);
+    const uint64_t settle = frames(cfg.settle_s), gap = frames(0.02);
+    std::vector<uint64_t> dwells;
+    try {
+        dwells.reserve(freqs.size());
+    } catch (const std::exception&) {
+        return fit("No memory for that many points.");
+    }
+    for (const double f : freqs) dwells.push_back(frames(fra_step_dwell_s(cfg.dwell_s, f)));
+    const int n = gen_add_stepped_sine_dwells(&staging, fra_output_mask(cfg), freqs.data(), dwells.data(),
+                                              static_cast<uint32_t>(freqs.size()), amplitude, settle, ramp, gap, 0);
+    if (n < 0) return fit("No memory for the steps.");
+    Source& source = staging.src[n];
+    source.seed = 0x3eda12u;
+    source.ramp_frames = static_cast<uint32_t>(ramp);
+    source.steps->pilot = pilot;
+    source.steps->prelude = prelude;
+    plan.steps = *source.steps;
+    plan.steps.freq = nullptr;  // the schedule belongs to the source: the run keeps its own copies
+    plan.steps.step = nullptr;
+    plan.steps.dwell = nullptr;
+    plan.steps.begin = nullptr;
+    try {
+        plan.freq.assign(source.steps->freq, source.steps->freq + source.steps->n);
+        plan.step.assign(source.steps->step, source.steps->step + source.steps->n);
+        plan.dwell.assign(source.steps->dwell, source.steps->dwell + source.steps->n);
+        plan.begin.assign(source.steps->begin, source.steps->begin + source.steps->n + 1);
+    } catch (const std::exception&) {
+        return fit("No memory for that many points.");
+    }
+    return nullptr;
+}
+
 // With `skip_pilot` (an alignment kept for these streams; framework_plan.md, Section 89) the schedule has no pilot:
 // 0.10 s of silence, then the first step. Otherwise `search` becomes the pilot's search, widened by `pilot_extra_s`
 // (fra_pilot_search, Sections 89.8 and 89.9).
@@ -934,8 +1088,7 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
     const bool normalize = cfg.reference < 0 && cfg.normalize;
     if (normalize && kAnchorHz >= 0.5 * fs) return fit("Rate too low to normalize.");
     const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
-    const uint64_t pilot = skip_pilot ? 0 : frames(0.35), prelude = pilot + frames(0.10), ramp = frames(0.005);
-    const uint64_t settle = frames(cfg.settle_s), gap = frames(0.02);
+    const uint64_t pilot = skip_pilot ? 0 : frames(0.35);
     const double min_frequency = normalize ? std::min(cfg.low_hz, kAnchorHz) : cfg.low_hz;
     // Each step dwells the longer of the minimum dwell and 16 periods of its own frequency (plan Section 90, Eq. 335),
     // so the longest is the lowest frequency's; it must fit in the input ring. One longer than any ring becomes
@@ -974,35 +1127,8 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
         plan.anchor = static_cast<int>(freqs.size());
         freqs.push_back(kAnchorHz);
     }
-    std::vector<uint64_t> dwells;
-    try {
-        dwells.reserve(freqs.size());
-    } catch (const std::exception&) {
-        return fit("No memory for that many points.");
-    }
-    for (const double f : freqs) dwells.push_back(frames(dwell_of(f)));  // none longer than `longest`, checked above
-    const int n = gen_add_stepped_sine_dwells(&staging, fra_output_mask(cfg), freqs.data(), dwells.data(),
-                                              static_cast<uint32_t>(freqs.size()), amplitude, settle, ramp, gap, 0);
-    if (n < 0) return fit("No memory for the steps.");
-    Source& source = staging.src[n];
-    source.seed = 0x3eda12u;
-    source.ramp_frames = static_cast<uint32_t>(ramp);
-    source.steps->pilot = pilot;
-    source.steps->prelude = prelude;
-    plan.steps = *source.steps;
-    plan.steps.freq = nullptr;  // the schedule belongs to the source: the run keeps its own copies
-    plan.steps.step = nullptr;
-    plan.steps.dwell = nullptr;
-    plan.steps.begin = nullptr;
-    try {
-        plan.freq.assign(source.steps->freq, source.steps->freq + source.steps->n);
-        plan.step.assign(source.steps->step, source.steps->step + source.steps->n);
-        plan.dwell.assign(source.steps->dwell, source.steps->dwell + source.steps->n);
-        plan.begin.assign(source.steps->begin, source.steps->begin + source.steps->n + 1);
-    } catch (const std::exception&) {
-        return fit("No memory for that many points.");
-    }
-    return nullptr;
+    // no step dwells longer than `longest`, checked above
+    return stage_stepped(cfg, staging, freqs, amplitude, pilot, plan);
 }
 
 // The level of an impulse method's excitation (interfaces.md, Section 13). `level` is 10^(L/20) for the level L asked
@@ -1134,6 +1260,10 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
 const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, GenCommandQueue& queue,
                       StreamViews& input, StreamViews& output, const OutputCounters& counters, double limit,
                       uint64_t search, const GfBank* filters) {
+    // code 89's setting of the automatic refinement is for this start alone, taken whether or not the run starts
+    // (framework_plan.md, Section 108.10)
+    const RefineSettings refine = run.refine_next;
+    run.refine_next = {};
     const uint32_t fs = output.hdr->sample_rate;
     if (input.hdr->sample_rate != fs) return fit("Input and output rates differ.");
     if (!(cfg.low_hz > 0)) return fit("Start: above 0 Hz.");
@@ -1216,6 +1346,14 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
         return fit("Generator busy: try again.");
     }
     run.id = start.ticket;
+    // a stepped run's refinement and what its passes need (Section 108.10)
+    run.refine = swept ? RefineSettings{} : refine;
+    run.cfg = cfg;
+    run.amplitude = amplitude;
+    run.pass_state.store(0, std::memory_order_relaxed);
+    run.pass = {};
+    run.passes = 0;
+    run.added = 0;
     // the shortest and the longest step's dwell (plan Section 90); a swept run has no steps
     const uint64_t dwell_lo = steps.dwell.empty() ? 0 : *std::min_element(steps.dwell.begin(), steps.dwell.end());
     const uint64_t dwell_hi = steps.dwell.empty() ? 0 : *std::max_element(steps.dwell.begin(), steps.dwell.end());
@@ -1443,4 +1581,51 @@ void fra_want(FraRun& run, int64_t from, void* results) {
     run.results = results;
     publish_result(run, false, complete ? RESF_COMPLETE : RESF_PARTIAL, run.info, from);
     run.results = held;
+}
+
+void fra_refine_poll(FraRun& run, Generator& staging, GenCommandQueue& queue, const GfBank* filters) {
+    uint32_t asked = 1;  // taken, unless the worker has withdrawn it
+    if (!run.pass_state.compare_exchange_strong(asked, 4, std::memory_order_acq_rel)) return;
+    FraPass& p = run.pass;
+    const char* why = stopped(run) ? fit("Measurement cancelled.") : nullptr;
+    StepPlan plan = {};
+    // the pass's stepped sine with the run's settle, dwells and ramps, no pilot: 0.10 s of silence, then its steps
+    if (why == nullptr) why = stage_stepped(run.cfg, staging, p.freq, run.amplitude, 0, plan);
+    // through the filter of the FRA's slot, exactly, as the run's own steps (fra_start)
+    if (why == nullptr && filters != nullptr) why = gf_bank_prepare(filters, kGfFraSlot, &staging.src[0]);
+    if (why == nullptr) {
+        GenCommand c = {};
+        c.kind = GC_FRA_SET;
+        c.tone = kFraSourceSlot;
+        // a ticket of its own, which no run's (run.id, counting from 1) can equal
+        c.ticket = run.id + (static_cast<uint64_t>(run.passes + 1) << 48);
+        c.source = staging.src[0];
+        staging.src[0] = {};
+        staging.n_sources = 0;
+        if (!gen_commands_post(&queue, &c)) {
+            gen_source_release(&c.source);
+            why = fit("Generator busy: try again.");
+        } else {
+            p.ticket = c.ticket;
+            p.step = plan.step;
+            p.dwell = plan.dwell;
+            p.begin = plan.begin;
+            p.prelude = plan.steps.prelude;
+            p.settle = plan.steps.settle;
+            ++run.passes;
+            run.added += static_cast<uint32_t>(p.freq.size());
+            run.total += static_cast<uint32_t>(p.freq.size());  // the status counts the steps added
+        }
+    }
+    if (why != nullptr) {
+        if (staging.n_sources != 0) {
+            gen_source_release(&staging.src[0]);
+            staging.src[0] = {};
+            staging.n_sources = 0;
+        }
+        p.why = why;
+        run.pass_state.store(3, std::memory_order_release);
+        return;
+    }
+    run.pass_state.store(2, std::memory_order_release);
 }

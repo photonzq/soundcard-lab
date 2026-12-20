@@ -4734,8 +4734,15 @@ struct FraLoop {
     double gain = 0.5, noise = 0.0;
     uint64_t delay = kDelay;  // the path's delay in frames (a longer one for the search's checks, Section 89.8)
     uint64_t state = 0x2545F4914F6CDD1Dull;  // the noise's own generator: the other checks' sequences stay as they were
+    // A device with a response of its own on input 0 (the automatic refinement's checks, plan Section 108.10): a
+    // biquad b / a (a[0] = 1) before the gain, off unless `filtered`.
+    bool filtered = false;
+    double fb[3] = {1.0, 0.0, 0.0}, fa[3] = {1.0, 0.0, 0.0}, fz[2] = {0.0, 0.0};
+    // the command thread's staging generator for the refinement's passes (fra_refine_poll)
+    Generator* pass_staging = new Generator;
     FraLoop() {
         gen_init(play, 2, kFs);
+        gen_init(pass_staging, 2, kFs);
         gen_commands_init(q, 0);
         const std::vector<float> zeros(2 * kAhead, 0.0f);
         ring_write(&in.v.ring, zeros.data(), kAhead);
@@ -4743,7 +4750,9 @@ struct FraLoop {
     ~FraLoop() {
         gen_commands_free(q);
         gen_free(play);
+        gen_free(pass_staging);
         delete play;
+        delete pass_staging;
         delete q;
     }
     FraLoop(const FraLoop&) = delete;
@@ -4768,7 +4777,13 @@ struct FraLoop {
             for (uint32_t f = 0; f < k; ++f) {
                 const uint64_t m = first + f;  // this instant's output index; its input index is m + kAhead
                 const double x = m >= delay ? line[m - delay] : 0.0;
-                i[2 * f] = static_cast<float>(gain * x + (noise > 0.0 ? noise * gaussian() : 0.0));
+                double d = x;
+                if (filtered) {  // transposed direct form II
+                    d = fb[0] * x + fz[0];
+                    fz[0] = fb[1] * x - fa[1] * d + fz[1];
+                    fz[1] = fb[2] * x - fa[2] * d;
+                }
+                i[2 * f] = static_cast<float>(gain * d + (noise > 0.0 ? noise * gaussian() : 0.0));
                 i[2 * f + 1] = static_cast<float>(x);
             }
             ring_write(&in.v.ring, i.data(), k);
@@ -4781,6 +4796,7 @@ struct FraLoop {
     void drive(FraRun& run) {
         const uint64_t from = ring_write_count(&out.v.ring);
         for (int k = 0; k < 2000 && fra_active(run) && ring_write_count(&out.v.ring) - from < 400000; ++k) {
+            fra_refine_poll(run, *pass_staging, *q, nullptr);  // the command thread's part of a refinement pass
             advance(2400);
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
@@ -5085,6 +5101,182 @@ static void check_fra_dwell_per_point() {
           "|output|)", loop.peak(first + tone_end - 480, first + tone_end), 0.1, 0.002);
     check("dwell per point, reference input 2: silence after the last ramp, through the gap and 0.1 s more (largest "
           "|output|)", loop.peak(first + tone_end + ramp, first + at + 4800), 0.0, 0.0);
+}
+
+// The automatic refinement's passes inside a stepped run (fra_run.cpp; framework_plan.md, Section 108.10): a device
+// with a resonance (a biquad low-pass at 1.1 kHz, Q 5, times 0.5: +8 dB at its peak) measured from 300 Hz to 3 kHz in 6
+// points, the rule on with the decided settings. Each pass's points must be the rule's on the table measured before it
+// (replayed here as the worker applies it: the table's levels, phases and SNRs as stored, on ln f of the steps' exact
+// frequencies, a frequency the table could not tell from another's left out), and every point the device's response,
+// the passes placed by the run's own offset without a pilot.
+static void check_fra_refinement() {
+    std::printf("FRA automatic refinement: passes inside a stepped run, the rule's points measured on the run's "
+                "alignment (plan Section 108.10)\n");
+    const double f0 = 1100.0, q = 5.0;
+    const double w0 = 2.0 * kPiD * f0 / kFs, alpha = std::sin(w0) / (2.0 * q), cw = std::cos(w0), a0 = 1.0 + alpha;
+    const double b[3] = {(1.0 - cw) / 2.0 / a0, (1.0 - cw) / a0, (1.0 - cw) / 2.0 / a0};
+    const double a[3] = {1.0, -2.0 * cw / a0, (1.0 - alpha) / a0};
+    const auto device = [&](double f) {  // the response on input 0 re the output, 0.5 times the biquad's
+        const std::complex<double> z1 = std::polar(1.0, -2.0 * kPiD * f / kFs), z2 = z1 * z1;
+        return 0.5 * (b[0] + b[1] * z1 + b[2] * z2) / (a[0] + a[1] * z1 + a[2] * z2);
+    };
+    const FraSettings cfg = {300.0, 3000.0, -20.0, 0.01, 0.02, 6, 0, 0, -1, false, false, 0.0, 0.0, 0u, 0u, 0.0, 1u};
+    const FraStreamKeys keys = {7, 7, 7, 7};
+    // the grid's frequencies as prepare_steps places them
+    std::vector<double> grid;
+    for (int k = 0; k < 6; ++k) grid.push_back(cfg.low_hz * std::pow(cfg.high_hz / cfg.low_hz, k / 5.0));
+    grid.back() = cfg.high_hz;
+    const double grid_step = std::log(cfg.high_hz / cfg.low_hz) / 5.0;
+    // The run's table replayed: the grid's columns, then each pass's, the rule's on the columns before it. Returns ""
+    // or the first disagreement, with the passes and points added.
+    const auto replay = [&](const FraRun& run, const RefineSettings& s, int* passes, int64_t* added) -> std::string {
+        std::vector<double> freq;  // the columns' exact frequencies, as the worker keeps them
+        size_t next = 0;
+        for (; next < grid.size(); ++next) {
+            if (next >= run.table.size() || run.table[next][0] != static_cast<float>(grid[next]))
+                return "grid column " + std::to_string(next);
+            freq.push_back(grid[next]);
+        }
+        *passes = 0;
+        *added = 0;
+        for (;;) {
+            std::vector<size_t> order(freq.size());
+            for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+            std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) { return freq[x] < freq[y]; });
+            std::vector<RefinePoint> pts;
+            std::vector<double> have;
+            for (size_t i : order) {
+                const auto& c = run.table[i];
+                pts.push_back({std::log(freq[i]), c[1], c[2], refine_sigma_db(c[10])});
+                have.push_back(freq[i]);
+            }
+            const int64_t room = s.cap > 0 ? s.cap - *added : -1;
+            if (room == 0) break;
+            std::vector<double> pass;
+            for (double u : refine_positions(pts, grid_step, s, room)) {
+                const double f = std::exp(u);
+                const float ff = static_cast<float>(f);
+                const auto above = std::lower_bound(have.begin(), have.end(), f);
+                if ((above != have.end() && static_cast<float>(*above) == ff) ||
+                    (above != have.begin() && static_cast<float>(*(above - 1)) == ff) ||
+                    (!pass.empty() && static_cast<float>(pass.back()) == ff))
+                    continue;
+                pass.push_back(f);
+            }
+            if (pass.empty()) break;
+            for (double f : pass) {
+                if (next >= run.table.size() || run.table[next][0] != static_cast<float>(f))
+                    return "pass " + std::to_string(*passes + 1) + ", column " + std::to_string(next);
+                freq.push_back(f);
+                ++next;
+            }
+            ++*passes;
+            *added += static_cast<int64_t>(pass.size());
+        }
+        if (next != run.table.size()) return std::to_string(run.table.size() - next) + " columns beyond the rule's";
+        return "";
+    };
+    // Every point against the device's response. A run without a reference input aligns on its pilot through the
+    // device, whose group delay moves the correlation's peak: its offset exceeds the path's delay (kAhead + kDelay) by
+    // delta frames, and every point it measures, the grid's and the passes' alike, carries the phase 360 f delta / fs
+    // on top of the device's; a point measured on another offset would not.
+    const auto accuracy = [&](const FraRun& run, double* worst_db, double* worst_deg) {
+        *worst_db = *worst_deg = 0.0;
+        const double delta = run.info.reference_channel >= 0
+            ? 0.0 : run.info.offset_frames - static_cast<double>(FraLoop::kAhead + FraLoop::kDelay);
+        std::printf("  (the alignment's offset beyond the path's delay: %.3f frames)\n", delta);
+        size_t at = 0;
+        for (size_t i = 0; i < run.table.size(); ++i) {
+            const auto& c = run.table[i];
+            const double f = static_cast<double>(c[0]);
+            const std::complex<double> h = device(f);
+            *worst_db = std::max(*worst_db, std::fabs(static_cast<double>(c[1]) - 20.0 * std::log10(std::abs(h))));
+            const double expect = std::arg(h) * 180.0 / kPiD + 360.0 * f * delta / kFs;
+            const double e = std::fabs(std::remainder(static_cast<double>(c[2]) - expect, 360.0));
+            if (e > *worst_deg) {
+                *worst_deg = e;
+                at = i;
+            }
+        }
+        if (!run.table.empty())
+            std::printf("  (the largest phase error at column %zu of %zu, %.3f Hz)\n", at, run.table.size(),
+                        static_cast<double>(run.table[at][0]));
+    };
+    RefineSettings on;  // the decided settings: T 2 dB, R 100, k 3, a cap of 200, the phase and trend tests off
+    on.on = true;
+    for (int with_reference = 0; with_reference < 2; ++with_reference) {
+        const char* label = with_reference ? "refinement, reference input 2" : "refinement, single input";
+        FraLoop loop;
+        loop.filtered = true;
+        std::copy(b, b + 3, loop.fb);
+        std::copy(a, a + 3, loop.fa);
+        FraRun run;
+        run.refine_next = on;  // as code 89 sets it
+        FraSettings c = cfg;
+        c.reference = with_reference ? 1 : -1;
+        uint64_t first = 0;
+        const char* why = loop.stepped(run, c, keys, &first);
+        char name[256];
+        std::snprintf(name, sizeof name, "%s: started (1 = no refusal)", label);
+        check(name, why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+        std::snprintf(name, sizeof name, "%s: complete (1 = yes)", label);
+        check(name, run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+        std::snprintf(name, sizeof name, "%s: code 89's setting taken by the start (1 = cleared)", label);
+        check(name, run.refine_next.on ? 0.0 : 1.0, 1.0, 0.0);
+        int passes = 0;
+        int64_t added = 0;
+        const std::string disagree = replay(run, on, &passes, &added);
+        std::printf("  (%s: %d passes, %lld points added: %s)\n", label, passes, static_cast<long long>(added),
+                    disagree.empty() ? "every column the grid's or the rule's" : disagree.c_str());
+        std::snprintf(name, sizeof name, "%s: the table's columns the grid's, then each pass's the rule's (1 = yes)",
+                      label);
+        check(name, disagree.empty() ? 1.0 : 0.0, 1.0, 0.0);
+        std::snprintf(name, sizeof name, "%s: passes posted (as replayed)", label);
+        check(name, run.passes, passes, 0.0);
+        std::snprintf(name, sizeof name, "%s: points added (as replayed, some)", label);
+        check(name, static_cast<double>(run.added), static_cast<double>(added > 0 ? added : -1), 0.0);
+        std::snprintf(name, sizeof name, "%s: the status's steps, the grid's 6 and those added", label);
+        check(name, run.total, 6.0 + static_cast<double>(added), 0.0);
+        std::snprintf(name, sizeof name, "%s: steps measured", label);
+        check(name, run.done.load(), 6.0 + static_cast<double>(added), 0.0);
+        double worst_db = 0.0, worst_deg = 0.0;
+        accuracy(run, &worst_db, &worst_deg);
+        std::snprintf(name, sizeof name, "%s: largest |gain - the device's| over every point (dB)", label);
+        check(name, worst_db, 0.0, 0.02);
+        std::snprintf(name, sizeof name, "%s: largest |phase - the device's and the alignment's| over every point "
+                      "(degrees)", label);
+        check(name, worst_deg, 0.0, 0.2);
+    }
+    // the cap: 5 points added at most
+    {
+        FraLoop loop;
+        loop.filtered = true;
+        std::copy(b, b + 3, loop.fb);
+        std::copy(a, a + 3, loop.fa);
+        FraRun run;
+        RefineSettings capped = on;
+        capped.cap = 5;
+        run.refine_next = capped;
+        uint64_t first = 0;
+        loop.stepped(run, cfg, keys, &first);
+        int passes = 0;
+        int64_t added = 0;
+        const std::string disagree = replay(run, capped, &passes, &added);
+        check("refinement, a cap of 5: the columns the grid's and the rule's (1 = yes)", disagree.empty() ? 1.0 : 0.0,
+              1.0, 0.0);
+        check("refinement, a cap of 5: points added", static_cast<double>(run.added), 5.0, 0.0);
+    }
+    // a run started without code 89 does not refine
+    {
+        FraLoop loop;
+        loop.filtered = true;
+        std::copy(b, b + 3, loop.fb);
+        std::copy(a, a + 3, loop.fa);
+        FraRun run;
+        uint64_t first = 0;
+        loop.stepped(run, cfg, keys, &first);
+        check("no code 89: the grid's 6 points only", static_cast<double>(run.table.size()), 6.0, 0.0);
+    }
 }
 
 // ---- automatic refinement's rule (refine.h; framework_plan.md, Sections 108 and 108.10) --------------------------
@@ -5700,6 +5892,7 @@ int main() {
     check_fra_alignment();
     check_fra_dwell_per_point();
     check_refine();
+    check_fra_refinement();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

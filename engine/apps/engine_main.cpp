@@ -132,6 +132,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_ZOOM_OFF: return "ZOOM_OFF";
     case CMD_ZOOM_AVERAGE: return "ZOOM_AVERAGE";
     case CMD_GEN_MOD_SET: return "GEN_MOD_SET";
+    case CMD_FRA_REFINE: return "FRA_REFINE";
     case CMD_FILTER_LOAD: return "FILTER_LOAD";
     case CMD_FILTER_APPLY: return "FILTER_APPLY";
     case CMD_FILTER_OFF: return "FILTER_OFF";
@@ -170,12 +171,14 @@ static constexpr char kFraWaitExcitation[] = "Waiting for excitation.";
 static constexpr char kFraAligning[] = "Aligning output and input.";
 static constexpr char kFraRecording[] = "Recording the response.";
 static constexpr char kFraStepping[] = "Measuring stepped sine.";
+static constexpr char kFraRefining[] = "Refining the stepped sine.";  // a refinement pass (plan Section 108.10)
 static constexpr char kFraAnalyzing[] = "Computing the impulse response.";
 static_assert(sizeof(kFraWaitTrigger) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraWaitExcitation) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraAligning) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraRecording) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraStepping) <= sizeof(CommandRecord::reply) &&
+                  sizeof(kFraRefining) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraAnalyzing) <= sizeof(CommandRecord::reply),
               "an FRA reply holds at most 31 characters");
 
@@ -1464,6 +1467,8 @@ int main(int argc, char** argv) {
             stop_drops_said = d;
         }
         fra_poll(fra, queue, host.results);
+        // a refinement pass the FRA's worker asked for, posted as its stepped sine (plan Section 108.10)
+        if (queue != nullptr) fra_refine_poll(fra, staging, *queue, &gfbank);
         const uint64_t t = now_ms();
         uint64_t number = 0;
         while (CommandRecord* r = command_next(&cmd, t, 1000, &since, &number)) {
@@ -2394,6 +2399,25 @@ int main(int argc, char** argv) {
                             : r->code == CMD_GEN_FILTER_TAPS ? "taps staged"
                             : r->code == CMD_GEN_FILTER_OFF  ? "filter off"
                                                              : "filter applied");
+                break;
+            }
+            case CMD_FRA_REFINE: {  // the next stepped run's automatic refinement (interfaces.md, Section 13.7)
+                RefineSettings s;
+                s.on = (r->iargs[0] & 1) != 0;
+                s.phase = (r->iargs[0] & 2) != 0;
+                s.trend = (r->iargs[0] & 4) != 0;
+                s.threshold_db = r->args[0];
+                s.finest = r->args[1];
+                s.k = r->args[2];
+                s.phase_deg = r->args[3];
+                s.cap = r->iargs[1];
+                if (s.on && (!(s.threshold_db > 0.0 && s.threshold_db <= 1e9) || !(s.finest >= 1.0 && s.finest <= 1e6) ||
+                             !(s.k >= 0.0 && s.k <= 1e9) || !(s.phase_deg > 0.0 && s.phase_deg <= 180.0) || s.cap < 0)) {
+                    fail(r, &status, 3, "Refinement settings invalid.");
+                    break;
+                }
+                fra.refine_next = s.on ? s : RefineSettings{};
+                reply(r, 0, s.on ? "refinement set" : "refinement off");
                 break;
             }
             case CMD_GEN_MOD_SET: {  // a row's modulation (gen_mod.h; interfaces.md, Section 42.2)
@@ -3607,7 +3631,7 @@ int main(int argc, char** argv) {
                 const bool swept = external || fra.impulse_info.sweep_s > 0;
                 const char* message = phase == FRA_ALIGNING
                     ? (external ? kFraWaitTrigger : swept ? kFraWaitExcitation : kFraAligning)
-                    : phase == FRA_MEASURING ? (swept ? kFraRecording : kFraStepping)
+                    : phase == FRA_MEASURING ? (swept ? kFraRecording : fra.passes > 0 ? kFraRefining : kFraStepping)
                     : phase == FRA_ANALYZING ? kFraAnalyzing : fra.message;
                 reply(r, 0, message);
                 break;
