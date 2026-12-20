@@ -321,6 +321,8 @@ void sti_levels_init() {
     store_default("sti", "sti");
 }
 
+const std::string& sti_levels_message() { return g_message; }
+
 bool sti_levels_handle(const char* kind, const Msg* m) {
     if (std::strcmp(kind, "sti") != 0) return false;
     const std::string action = mstr(m, "action", "settings");

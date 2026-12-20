@@ -23,6 +23,7 @@
 #include "record_files.h"
 #include "reply.h"
 #include "server.h"
+#include "sti_levels.h"
 
 namespace fs = std::filesystem;
 
@@ -505,6 +506,27 @@ V sec_meters(D d, const State& st) {
     return has_fields(s) ? s : nullptr;
 }
 
+// The STI's levels settings (plan Section 106.10): the sources, the curve's level, the typed levels and the measuring
+// time. The measured levels are measurements and the recording's name is a file, which a saved preset leaves out
+// (Table 201).
+V sec_fra_sti(D d, const State& st) {
+    yyjson_val* t = st("/sti");
+    if (!t || !yyjson_is_obj(t)) return nullptr;
+    V o = yyjson_mut_obj(d);
+    keys(d, o, t, {"measure_s"});
+    if (yyjson_val* sp = get(t, "speech"); sp && yyjson_is_obj(sp)) {
+        V p = yyjson_mut_obj(d);
+        keys(d, p, sp, {"source", "dba", "typed_db"});
+        jset_val(d, o, "speech", p);
+    }
+    if (yyjson_val* np = get(t, "noise"); np && yyjson_is_obj(np)) {
+        V p = yyjson_mut_obj(d);
+        keys(d, p, np, {"source", "typed_db", "file_channel"});
+        jset_val(d, o, "noise", p);
+    }
+    return has_fields(o) ? o : nullptr;
+}
+
 V sec_fra(D d, const State& st) {
     yyjson_val* f = st("/fra_settings");
     if (!f || !yyjson_is_obj(f)) return nullptr;
@@ -517,6 +539,7 @@ V sec_fra(D d, const State& st) {
     jset_val(d, s, "reference", str(get(f, "mode")) == "pair" ? from1(d, get(f, "reference")) : yyjson_mut_null(d));
     keys(d, s, f, {"normalize", "low_hz", "high_hz", "points", "level_dbfs", "level", "settle_ms", "dwell_ms", "sweep_s",
                    "order", "repeats", "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate"});
+    if (V t = sec_fra_sti(d, st)) jset_val(d, s, "sti", t);
     return s;
 }
 
@@ -1679,9 +1702,10 @@ private:
     void load_fra(yyjson_val* x) {
         unknown("fra", x, {"method", "excitation", "outputs", "response", "reference", "normalize", "low_hz", "high_hz",
                            "points", "level_dbfs", "level", "settle_ms", "dwell_ms", "sweep_s", "order", "repeats",
-                           "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate"});
+                           "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate", "sti"});
         unknown("fra", get(x, "gate"), {"start_ms", "end_ms", "taper_ms", "at_peak"}, "gate");
         int set = 0;
+        if (yyjson_val* t = get(x, "sti")) load_fra_sti(t, &set);
         std::string why;
         Out o("fra");
         jset_str(o.d, o.o, "action", "settings");
@@ -1700,6 +1724,7 @@ private:
         if (get(x, "response")) {
             if (!index_of(get(x, "response"), s_.in_ch, "the response input", &c, &why)) {
                 skip("fra", "the FRA's settings skipped: " + why);
+                done("fra", set);
                 return;
             }
             jset_int(o.d, st, "response", c);
@@ -1709,6 +1734,7 @@ private:
                 jset_str(o.d, st, "mode", "single");
             } else if (!index_of(rf, s_.in_ch, "the reference input", &c, &why)) {
                 skip("fra", "the FRA's settings skipped: " + why);
+                done("fra", set);
                 return;
             } else {
                 jset_str(o.d, st, "mode", "pair");
@@ -1722,6 +1748,37 @@ private:
         ++set;
         if (yyjson_val* fo = get(x, "outputs")) load_fra_outputs(fo, "fra", &set);
         done("fra", set);
+    }
+    // The STI's levels settings within the FRA's section (plan Section 106.10), as one "sti" settings message. A value
+    // the gateway refuses is reported and the rest are set; a recording's name is a file, picked in the Levels dialog.
+    void load_fra_sti(yyjson_val* t, int* set) {
+        if (!yyjson_is_obj(t)) {
+            skip("fra", "the STI's levels skipped: the field \"sti\" is not an object");
+            return;
+        }
+        unknown("fra", t, {"measure_s", "speech", "noise"}, "sti");
+        unknown("fra", get(t, "speech"), {"source", "dba", "typed_db"}, "sti.speech");
+        unknown("fra", get(t, "noise"), {"source", "typed_db", "file_channel", "file"}, "sti.noise");
+        if (get(get(t, "noise"), "file"))
+            note("fra",
+                 "the STI's noise recording is a file, which a preset does not set; pick it in the Levels dialog");
+        Out o("sti");
+        jset_str(o.d, o.o, "action", "settings");
+        keys(o.d, o.o, t, {"measure_s"});
+        if (yyjson_val* sp = get(t, "speech"); sp && yyjson_is_obj(sp)) {
+            V p = yyjson_mut_obj(o.d);
+            keys(o.d, p, sp, {"source", "dba", "typed_db"});
+            jset_val(o.d, o.o, "speech", p);
+        }
+        if (yyjson_val* np = get(t, "noise"); np && yyjson_is_obj(np)) {
+            V p = yyjson_mut_obj(o.d);
+            keys(o.d, p, np, {"source", "typed_db", "file_channel"});
+            jset_val(o.d, o.o, "noise", p);
+        }
+        send(o.d, o.o);
+        if (!sti_levels_message().empty())
+            skip("fra", "the STI's levels: " + sti_levels_message() + "; the others were set");
+        ++*set;
     }
     void load_sweeps(yyjson_val* x) {
         unknown("sweeps", x, {"stimulus", "outputs", "response", "reference", "input", "levels", "freqs", "order",

@@ -19,6 +19,9 @@ void sti_levels_tick(double t);
 // The state's "sti": the settings and the measurement's status.
 void sti_levels_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 void sti_levels_stream_closed();
+// The last refusal of a request, or what the last measurement gave; empty when there is nothing to say (the presets
+// report a refused value with it).
+const std::string& sti_levels_message();
 
 // The levels for the computation, from the settings and the calibration of `input` (the response input of the
 // impulse). False with a reason in *note when the levels cannot be used together (then the STI is the response's
