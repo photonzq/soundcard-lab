@@ -1,0 +1,1332 @@
+// The curve fit of a measured frequency response with poles and zeros (pz_fit.h; framework_plan.md, Section 111).
+//
+// The steps follow notes/framework/scripts_archive/pz_fit/pzfit_reference.py function by function, so that the check
+// (checks/pzfit_check.cpp) can compare them: the eigenvalues (EISPACK's balanc, elmhes and hqr), the bases
+// (pz_fit_candidates.arnoldi), the reweighted fit (pz_fit_candidates.fit_rfp), the refinement, the peak start, the
+// tests, the climb, the reduction and the cancellation.
+#include "pz_fit.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <utility>
+
+#include "lsq_trf.h"
+
+namespace {
+
+typedef std::complex<double> cplx;
+
+constexpr double kPi = 3.14159265358979323846;
+const double kNaN = std::numeric_limits<double>::quiet_NaN();
+const double kInf = std::numeric_limits<double>::infinity();
+constexpr int kSkPasses = 30;       // the reweighting's passes at most (pz_fit_candidates.py: fit_rfp, iters=30)
+constexpr double kSkMoved = 1e-9;   // ... until no pole moves by more than this part of its modulus (fit_rfp's tol)
+constexpr double kConjTol = 1e-9;   // an imaginary part within this part of the modulus is zero (clean_conj's tol)
+constexpr double kLeadTol = 1e-10;  // a leading coefficient below this part of the norm lowers the degree
+                                    // (basis_roots' tol)
+constexpr double kBound = 1e4;      // the refinement's bounds: roots within 1e4 f_s, the delay within 1e4 / f_s
+constexpr int kMaxNfev = 100;       // the refinement's evaluations at most, as LsqResult::nfev counts them
+constexpr double kRelMin = 1e-15;   // a point's relative noise at least this, so that no weight is infinite
+constexpr double kPeakQMin = 0.6;   // the peak start's Q at least this (pz_fit_candidates.peak_start)
+
+double fsign(double a, double b) { return b >= 0.0 ? std::fabs(a) : -std::fabs(a); }  // Fortran's sign(a, b)
+
+// ---- EISPACK: balanc, elmhes, hqr -----------------------------------------------------------------------------------
+// Ports of the routines of EISPACK (B. T. Smith et al., Matrix Eigensystem Routines - EISPACK Guide, 1976; the 1983
+// versions), 0-based, row-major. The radix of balanc is 2, so that its scaling is exact in binary arithmetic.
+
+// Permutations isolating eigenvalues, then scaling of rows and columns low..igh by powers of the radix until each
+// row and its column have about equal norms; the eigenvalues outside low..igh lie on the diagonal.
+void balanc(std::vector<double>* am, size_t n, size_t* low, size_t* igh) {
+    std::vector<double>& a = *am;
+    auto A = [&](size_t i, size_t j) -> double& { return a[i * n + j]; };
+    const double radix = 2.0;
+    const double b2 = radix * radix;
+    size_t k = 0, l = n - 1;
+    auto exchange = [&](size_t j, size_t m) {
+        if (j == m) return;
+        for (size_t i = 0; i <= l; ++i) std::swap(A(i, j), A(i, m));
+        for (size_t i = k; i < n; ++i) std::swap(A(j, i), A(m, i));
+    };
+    // rows isolating an eigenvalue, pushed down
+    for (bool again = true; again;) {
+        again = false;
+        for (size_t jj = 0; jj <= l; ++jj) {
+            const size_t j = l - jj;
+            bool zero = true;
+            for (size_t i = 0; i <= l && zero; ++i)
+                if (i != j && A(j, i) != 0.0) zero = false;
+            if (!zero) continue;
+            exchange(j, l);
+            if (l == 0) {
+                *low = k;
+                *igh = l;
+                return;
+            }
+            --l;
+            again = true;
+            break;
+        }
+    }
+    // columns isolating an eigenvalue, pushed left
+    for (bool again = true; again;) {
+        again = false;
+        for (size_t j = k; j <= l; ++j) {
+            bool zero = true;
+            for (size_t i = k; i <= l && zero; ++i)
+                if (i != j && A(i, j) != 0.0) zero = false;
+            if (!zero) continue;
+            exchange(j, k);
+            ++k;
+            again = true;
+            break;
+        }
+    }
+    // the scaling; each accepted step lowers the norm sum by 5 % at least, the cap only guards against a value
+    // that is not finite
+    for (int pass = 0; pass < 1000; ++pass) {
+        bool noconv = false;
+        for (size_t i = k; i <= l; ++i) {
+            double c = 0.0, r = 0.0;
+            for (size_t j = k; j <= l; ++j) {
+                if (j == i) continue;
+                c += std::fabs(A(j, i));
+                r += std::fabs(A(i, j));
+            }
+            if (c == 0.0 || r == 0.0) continue;
+            double g = r / radix;
+            double f = 1.0;
+            const double s = c + r;
+            while (c < g) {
+                f *= radix;
+                c *= b2;
+            }
+            g = r * radix;
+            while (c >= g) {
+                f /= radix;
+                c /= b2;
+            }
+            if ((c + r) / f < 0.95 * s) {
+                g = 1.0 / f;
+                noconv = true;
+                for (size_t j = k; j < n; ++j) A(i, j) *= g;
+                for (size_t j = 0; j <= l; ++j) A(j, i) *= f;
+            }
+        }
+        if (!noconv) break;
+    }
+    *low = k;
+    *igh = l;
+}
+
+// Reduction of rows and columns low..igh to upper Hessenberg form by elementary similarity transformations with
+// partial pivoting; the multipliers are left below the subdiagonal.
+void elmhes(std::vector<double>* am, size_t n, size_t low, size_t igh) {
+    std::vector<double>& a = *am;
+    auto A = [&](size_t i, size_t j) -> double& { return a[i * n + j]; };
+    if (igh < low + 2) return;
+    for (size_t m = low + 1; m + 1 <= igh; ++m) {
+        const size_t mm1 = m - 1;
+        double x = 0.0;
+        size_t i = m;
+        for (size_t j = m; j <= igh; ++j) {
+            if (std::fabs(A(j, mm1)) > std::fabs(x)) {
+                x = A(j, mm1);
+                i = j;
+            }
+        }
+        if (i != m) {
+            for (size_t j = mm1; j < n; ++j) std::swap(A(i, j), A(m, j));
+            for (size_t j = 0; j <= igh; ++j) std::swap(A(j, i), A(j, m));
+        }
+        if (x == 0.0) continue;
+        for (size_t ii = m + 1; ii <= igh; ++ii) {
+            double y = A(ii, mm1);
+            if (y == 0.0) continue;
+            y /= x;
+            A(ii, mm1) = y;
+            for (size_t j = m; j < n; ++j) A(ii, j) -= y * A(m, j);
+            for (size_t j = 0; j <= igh; ++j) A(j, m) += y * A(j, ii);
+        }
+    }
+}
+
+// The eigenvalues of an upper Hessenberg matrix by the shifted double QR iteration (Francis); hqr's eigenvalues
+// only, with its exceptional shifts after 10 and 20 iterations at one eigenvalue.
+bool hqr(std::vector<double>* hm, ptrdiff_t n, ptrdiff_t low, ptrdiff_t igh, std::vector<double>* wr,
+         std::vector<double>* wi) {
+    std::vector<double>& hv = *hm;
+    auto H = [&](ptrdiff_t i, ptrdiff_t j) -> double& { return hv[static_cast<size_t>(i * n + j)]; };
+    double norm = 0.0;
+    ptrdiff_t k = 0;
+    for (ptrdiff_t i = 0; i < n; ++i) {
+        for (ptrdiff_t j = k; j < n; ++j) norm += std::fabs(H(i, j));
+        k = i;
+        if (i < low || i > igh) {
+            (*wr)[static_cast<size_t>(i)] = H(i, i);
+            (*wi)[static_cast<size_t>(i)] = 0.0;
+        }
+    }
+    ptrdiff_t en = igh;
+    double t = 0.0;
+    ptrdiff_t itn = 30 * n;
+    while (en >= low) {
+        ptrdiff_t its = 0;
+        const ptrdiff_t na = en - 1;
+        const ptrdiff_t enm2 = na - 1;
+        for (;;) {
+            // a single small subdiagonal element
+            ptrdiff_t l = en;
+            for (; l > low; --l) {
+                double s = std::fabs(H(l - 1, l - 1)) + std::fabs(H(l, l));
+                if (s == 0.0) s = norm;
+                const double tst1 = s;
+                const double tst2 = tst1 + std::fabs(H(l, l - 1));
+                if (tst2 == tst1) break;
+            }
+            double x = H(en, en);
+            if (l == en) {  // one root found
+                (*wr)[static_cast<size_t>(en)] = x + t;
+                (*wi)[static_cast<size_t>(en)] = 0.0;
+                en = na;
+                break;
+            }
+            double y = H(na, na);
+            double w = H(en, na) * H(na, en);
+            if (l == na) {  // two roots found
+                const double p = (y - x) / 2.0;
+                const double q = p * p + w;
+                double zz = std::sqrt(std::fabs(q));
+                x += t;
+                if (q >= 0.0) {
+                    zz = p + fsign(zz, p);
+                    (*wr)[static_cast<size_t>(na)] = x + zz;
+                    (*wr)[static_cast<size_t>(en)] = (*wr)[static_cast<size_t>(na)];
+                    if (zz != 0.0) (*wr)[static_cast<size_t>(en)] = x - w / zz;
+                    (*wi)[static_cast<size_t>(na)] = 0.0;
+                    (*wi)[static_cast<size_t>(en)] = 0.0;
+                } else {
+                    (*wr)[static_cast<size_t>(na)] = x + p;
+                    (*wr)[static_cast<size_t>(en)] = x + p;
+                    (*wi)[static_cast<size_t>(na)] = zz;
+                    (*wi)[static_cast<size_t>(en)] = -zz;
+                }
+                en = enm2;
+                break;
+            }
+            if (itn == 0) return false;
+            if (its == 10 || its == 20) {  // the exceptional shift
+                t += x;
+                for (ptrdiff_t i = low; i <= en; ++i) H(i, i) -= x;
+                const double s = std::fabs(H(en, na)) + std::fabs(H(na, enm2));
+                x = 0.75 * s;
+                y = x;
+                w = -0.4375 * s * s;
+            }
+            ++its;
+            --itn;
+            // two consecutive small subdiagonal elements
+            ptrdiff_t m = enm2;
+            double p = 0.0, q = 0.0, r = 0.0, zz = 0.0;
+            for (; m >= l; --m) {
+                zz = H(m, m);
+                r = x - zz;
+                double s = y - zz;
+                p = (r * s - w) / H(m + 1, m) + H(m, m + 1);
+                q = H(m + 1, m + 1) - zz - r - s;
+                r = H(m + 2, m + 1);
+                s = std::fabs(p) + std::fabs(q) + std::fabs(r);
+                p /= s;
+                q /= s;
+                r /= s;
+                if (m == l) break;
+                const double tst1 =
+                    std::fabs(p) * (std::fabs(H(m - 1, m - 1)) + std::fabs(zz) + std::fabs(H(m + 1, m + 1)));
+                const double tst2 = tst1 + std::fabs(H(m, m - 1)) * (std::fabs(q) + std::fabs(r));
+                if (tst2 == tst1) break;
+            }
+            const ptrdiff_t mp2 = m + 2;
+            for (ptrdiff_t i = mp2; i <= en; ++i) {
+                H(i, i - 2) = 0.0;
+                if (i != mp2) H(i, i - 3) = 0.0;
+            }
+            // the double QR step on rows l to en and columns m to en
+            for (ptrdiff_t kk = m; kk <= na; ++kk) {
+                const bool notlas = kk != na;
+                if (kk != m) {
+                    p = H(kk, kk - 1);
+                    q = H(kk + 1, kk - 1);
+                    r = notlas ? H(kk + 2, kk - 1) : 0.0;
+                    x = std::fabs(p) + std::fabs(q) + std::fabs(r);
+                    if (x == 0.0) continue;
+                    p /= x;
+                    q /= x;
+                    r /= x;
+                }
+                const double s = fsign(std::sqrt(p * p + q * q + r * r), p);
+                if (kk != m)
+                    H(kk, kk - 1) = -s * x;
+                else if (l != m)
+                    H(kk, kk - 1) = -H(kk, kk - 1);
+                p += s;
+                x = p / s;
+                y = q / s;
+                zz = r / s;
+                q /= p;
+                r /= p;
+                const ptrdiff_t jmax = std::min(en, kk + 3);
+                if (!notlas) {
+                    for (ptrdiff_t j = kk; j <= en; ++j) {
+                        const double pp = H(kk, j) + q * H(kk + 1, j);
+                        H(kk, j) -= pp * x;
+                        H(kk + 1, j) -= pp * y;
+                    }
+                    for (ptrdiff_t i = l; i <= jmax; ++i) {
+                        const double pp = x * H(i, kk) + y * H(i, kk + 1);
+                        H(i, kk) -= pp;
+                        H(i, kk + 1) -= pp * q;
+                    }
+                } else {
+                    for (ptrdiff_t j = kk; j <= en; ++j) {
+                        const double pp = H(kk, j) + q * H(kk + 1, j) + r * H(kk + 2, j);
+                        H(kk, j) -= pp * x;
+                        H(kk + 1, j) -= pp * y;
+                        H(kk + 2, j) -= pp * zz;
+                    }
+                    for (ptrdiff_t i = l; i <= jmax; ++i) {
+                        const double pp = x * H(i, kk) + y * H(i, kk + 1) + zz * H(i, kk + 2);
+                        H(i, kk) -= pp;
+                        H(i, kk + 1) -= pp * q;
+                        H(i, kk + 2) -= pp * r;
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// ---- roots ----------------------------------------------------------------------------------------------------------
+
+// (re + j im) times (s - r) at s = j f, that is times (-Re r) + j (f - Im r).
+inline void mul_factor(double f, const cplx& r, double* re, double* im) {
+    const double a = -r.real(), b = f - r.imag();
+    const double t = *re * a - *im * b;
+    *im = *re * b + *im * a;
+    *re = t;
+}
+
+// The model of Eq. 449: k times the zeros' factors (z1, then z2) over the poles' factors (p1, then p2), one complex
+// division per point (Smith's), the delay last. The products stay within the range of doubles: 40 factors of at most
+// about 1e9 (the refinement's bounds) make 1e180 at most.
+void eval_pz(const std::vector<double>& f, double k, const std::vector<cplx>& z1, const std::vector<cplx>& z2,
+             const std::vector<cplx>& p1, const std::vector<cplx>& p2, double delay, std::vector<cplx>* out) {
+    out->resize(f.size());
+    for (size_t i = 0; i < f.size(); ++i) {
+        double nr = k, ni = 0.0, dr = 1.0, di = 0.0;
+        for (const cplx& z : z1) mul_factor(f[i], z, &nr, &ni);
+        for (const cplx& z : z2) mul_factor(f[i], z, &nr, &ni);
+        for (const cplx& p : p1) mul_factor(f[i], p, &dr, &di);
+        for (const cplx& p : p2) mul_factor(f[i], p, &dr, &di);
+        double vr, vi;
+        if (std::fabs(dr) >= std::fabs(di)) {
+            const double r = di / dr, d = dr + di * r;
+            vr = (nr + ni * r) / d;
+            vi = (ni - nr * r) / d;
+        } else {
+            const double r = dr / di, d = dr * r + di;
+            vr = (nr * r + ni) / d;
+            vi = (ni * r - nr) / d;
+        }
+        if (delay != 0.0) {
+            const double ph = -2.0 * kPi * f[i] * delay;
+            const double c = std::cos(ph), s = std::sin(ph);
+            (*out)[i] = cplx(vr * c - vi * s, vr * s + vi * c);
+        } else {
+            (*out)[i] = cplx(vr, vi);
+        }
+    }
+}
+
+void eval_pz(const std::vector<double>& f, double k, const std::vector<cplx>& zeros, const std::vector<cplx>& poles,
+             double delay, std::vector<cplx>* out) {
+    static const std::vector<cplx> none;
+    eval_pz(f, k, none, zeros, none, poles, delay, out);
+}
+
+// The real gain of least weighted squares for the shape q: Re sum w conj(q) h over sum w |q|^2.
+double gain_of(const std::vector<cplx>& h, const std::vector<cplx>& q, const std::vector<double>& w) {
+    double num = 0.0, den = 0.0;
+    for (size_t i = 0; i < h.size(); ++i) {
+        num += w[i] * (std::conj(q[i]) * h[i]).real();
+        const double a = std::abs(q[i]);
+        den += w[i] * a * a;
+    }
+    return num / den;
+}
+
+// Roots of a real polynomial (pz_fit_candidates.clean_conj): an imaginary part within kConjTol of the modulus set to
+// zero, each other root paired with the nearest remaining one to its conjugate and both made exact conjugates.
+std::vector<cplx> clean_conj(const std::vector<cplx>& r) {
+    std::vector<cplx> out;
+    std::vector<bool> used(r.size(), false);
+    for (size_t i = 0; i < r.size(); ++i) {
+        if (used[i]) continue;
+        used[i] = true;
+        const cplx a = r[i];
+        if (std::fabs(a.imag()) <= kConjTol * std::max(1.0, std::abs(a))) {
+            out.push_back(cplx(a.real(), 0.0));
+            continue;
+        }
+        size_t jb = r.size();
+        double db = kInf;
+        for (size_t j = 0; j < r.size(); ++j) {
+            if (used[j]) continue;
+            const double d = std::abs(r[j] - std::conj(a));
+            if (d < db) {
+                db = d;
+                jb = j;
+            }
+        }
+        if (jb == r.size()) {
+            out.push_back(cplx(a.real(), 0.0));
+            continue;
+        }
+        used[jb] = true;
+        const cplx m = 0.5 * (a + std::conj(r[jb]));
+        out.push_back(cplx(m.real(), std::fabs(m.imag())));
+        out.push_back(cplx(m.real(), -std::fabs(m.imag())));
+    }
+    return out;
+}
+
+// clean_conj, then the real roots and the pairs ordered by modulus (then real part), each pair as upper then lower,
+// so that a fit's parameters come in one order whatever order the eigenvalues came in.
+std::vector<cplx> canon(const std::vector<cplx>& r) {
+    std::vector<cplx> units;
+    for (const cplx& x : clean_conj(r))
+        if (x.imag() >= 0.0) units.push_back(x);
+    std::stable_sort(units.begin(), units.end(), [](const cplx& a, const cplx& b) {
+        const double ma = std::abs(a), mb = std::abs(b);
+        if (ma != mb) return ma < mb;
+        return a.real() < b.real();
+    });
+    std::vector<cplx> out;
+    for (const cplx& x : units) {
+        out.push_back(x);
+        if (x.imag() > 0.0) out.push_back(std::conj(x));
+    }
+    return out;
+}
+
+// The refinement's parameters (pz_fit_candidates.pack): a real root as its value, a pair as its real and imaginary
+// parts (imaginary > 0), each divided by scale.
+void pack(const std::vector<cplx>& roots, double scale, std::vector<double>* vals, std::vector<int>* kinds) {
+    for (const cplx& r : canon(roots)) {
+        if (r.imag() == 0.0) {
+            vals->push_back(r.real() / scale);
+            kinds->push_back(0);
+        } else if (r.imag() > 0.0) {
+            vals->push_back(r.real() / scale);
+            vals->push_back(r.imag() / scale);
+            kinds->push_back(1);
+        }
+    }
+}
+
+// The roots of the parameters vals[0..) of the kinds, each times scale, appended to *out; returns the parameters read.
+size_t unpack(const double* vals, const std::vector<int>& kinds, double scale, std::vector<cplx>* out) {
+    size_t i = 0;
+    for (int kd : kinds) {
+        if (kd == 0) {
+            out->push_back(cplx(vals[i] * scale, 0.0));
+            i += 1;
+        } else {
+            const double re = vals[i] * scale, im = vals[i + 1] * scale;
+            out->push_back(cplx(re, im));
+            out->push_back(cplx(re, -im));
+            i += 2;
+        }
+    }
+    return i;
+}
+
+// The roots without r and, for a complex r, without its conjugate (each once).
+std::vector<cplx> drop_root(const std::vector<cplx>& roots, const cplx& r) {
+    bool gone_r = false, gone_c = r.imag() == 0.0;
+    std::vector<cplx> out;
+    for (const cplx& x : roots) {
+        if (!gone_r && x == r) {
+            gone_r = true;
+            continue;
+        }
+        if (!gone_c && x == std::conj(r)) {
+            gone_c = true;
+            continue;
+        }
+        out.push_back(x);
+    }
+    return out;
+}
+
+// The complex pair of natural frequency f0 (Hz) and quality factor q: s^2 + (f0 / q) s + f0^2 = 0.
+void push_pair(double f0, double q, std::vector<cplx>* out) {
+    const double re = -f0 / (2.0 * q);
+    const double im = f0 * std::sqrt(1.0 - 1.0 / (4.0 * q * q));
+    out->push_back(cplx(re, im));
+    out->push_back(cplx(re, -im));
+}
+
+// ---- the orthonormal bases and the reweighted fit ------------------------------------------------------------------
+
+// Arnoldi on diag(x) from v0 (pz_fit_candidates.arnoldi): q[k] (columns of length m, stored one after another) holds
+// p_k(x) v0 / |v0| with p_k of degree k, orthonormal over the points, and x q[0..n) = q[0..n] H with H (n + 1) x n
+// (row-major; its real part, as the points mirrored to -f make it real). Gram-Schmidt run twice.
+bool arnoldi(const std::vector<cplx>& x, const std::vector<cplx>& v0, size_t n, std::vector<cplx>* qm,
+             std::vector<double>* hr) {
+    const size_t m = x.size();
+    std::vector<cplx>& q = *qm;
+    q.assign(m * (n + 1), cplx(0.0, 0.0));
+    std::vector<cplx> hc((n + 1) * n, cplx(0.0, 0.0));
+    double nv = 0.0;
+    for (const cplx& v : v0) nv += v.real() * v.real() + v.imag() * v.imag();
+    nv = std::sqrt(nv);
+    if (!(nv > 0.0) || !std::isfinite(nv)) return false;
+    for (size_t i = 0; i < m; ++i) q[i] = v0[i] / nv;
+    std::vector<cplx> v(m), c(n + 1);
+    for (size_t k = 0; k < n; ++k) {
+        for (size_t i = 0; i < m; ++i) v[i] = x[i] * q[k * m + i];
+        for (int pass = 0; pass < 2; ++pass) {
+            for (size_t j = 0; j <= k; ++j) {
+                cplx sum(0.0, 0.0);
+                for (size_t i = 0; i < m; ++i) sum += std::conj(q[j * m + i]) * v[i];
+                c[j] = sum;
+            }
+            for (size_t i = 0; i < m; ++i) {
+                cplx sum(0.0, 0.0);
+                for (size_t j = 0; j <= k; ++j) sum += q[j * m + i] * c[j];
+                v[i] -= sum;
+            }
+            for (size_t j = 0; j <= k; ++j) hc[j * n + k] += c[j];
+        }
+        double hn = 0.0;
+        for (const cplx& e : v) hn += e.real() * e.real() + e.imag() * e.imag();
+        hn = std::sqrt(hn);
+        if (!(hn > 0.0) || !std::isfinite(hn)) return false;
+        hc[(k + 1) * n + k] = hn;
+        for (size_t i = 0; i < m; ++i) q[(k + 1) * m + i] = v[i] / hn;
+    }
+    hr->resize(hc.size());
+    for (size_t i = 0; i < hc.size(); ++i) (*hr)[i] = hc[i].real();
+    return true;
+}
+
+// The roots of sum_k c_k p_k(x) for the polynomials of an Arnoldi run (pz_fit_candidates.basis_roots): the
+// eigenvalues of H[:n, :n] - outer(c[:n], H[n, :n]) / c[n], a confederate matrix (Eq. 453). A leading coefficient
+// below kLeadTol of |c| lowers the degree (a root at infinity).
+bool basis_roots(const std::vector<double>& hr, size_t n, const std::vector<double>& c, std::vector<cplx>* roots) {
+    roots->clear();
+    double nc = 0.0;
+    for (double v : c) nc += v * v;
+    nc = std::sqrt(nc);
+    size_t nn = n;
+    while (nn > 0 && std::fabs(c[nn]) < kLeadTol * nc) --nn;
+    if (nn == 0) return true;
+    std::vector<double> mm(nn * nn);
+    for (size_t i = 0; i < nn; ++i)
+        for (size_t j = 0; j < nn; ++j) mm[i * nn + j] = hr[i * n + j] - c[i] * hr[nn * n + j] / c[nn];
+    return pz_eigenvalues(mm, nn, roots);
+}
+
+// ---- the fit's data, models and tests -------------------------------------------------------------------------------
+
+struct Data {
+    std::vector<double> f;      // the region's points, ascending
+    std::vector<cplx> h;
+    std::vector<double> sigma;  // each point's noise; empty without one
+    std::vector<double> w;      // the fit's weights
+    double fs = 1.0;            // the geometric mean of the region's ends
+    std::vector<cplx> fz, fp;   // the fixed roots, full lists
+    std::vector<cplx> big_f;    // their response at the points
+    bool fit_t = false;
+    int test = PZ_TEST_CHI2;
+    double k = 3.0, s0 = 2.0;
+};
+
+struct Fit {
+    bool ok = false;
+    std::vector<cplx> zeros, poles;  // the free roots
+    double k = 0.0, t = 0.0;
+    double score = kNaN;
+    int n_par = 0;
+};
+
+// The model's shape (gain 1): the fixed roots first, then the free ones.
+void shape(const Data& d, const std::vector<cplx>& zeros, const std::vector<cplx>& poles, double t,
+           std::vector<cplx>* q) {
+    eval_pz(d.f, 1.0, d.fz, zeros, d.fp, poles, t, q);
+}
+
+// The chosen test's ratio, at most 1 for a good fit: (V0 / (S0 R))^2 with the fit's weights (Eq. 457, squared so that
+// both tests are power ratios), or chi2/nu over 1 + k sqrt(2 / nu) (Eq. 456). NaN without noise.
+double score_of(const Data& d, const std::vector<cplx>& zeros, const std::vector<cplx>& poles, double k, double t,
+                int n_par) {
+    if (d.sigma.empty()) return kNaN;
+    std::vector<cplx> q;
+    shape(d, zeros, poles, t, &q);
+    const size_t m = d.f.size();
+    if (d.test == PZ_TEST_HP) {
+        double num = 0.0, den = 0.0, ns = 0.0;
+        for (size_t i = 0; i < m; ++i) {
+            const double e = std::abs(k * q[i] - d.h[i]);
+            const double a = std::abs(d.h[i]);
+            num += d.w[i] * e * e;
+            den += d.w[i] * a * a;
+            ns += d.w[i] * d.sigma[i] * d.sigma[i];
+        }
+        const double v0 = std::sqrt(num / den);
+        const double r = std::sqrt(ns / den);
+        const double x = v0 / (d.s0 * r);
+        return x * x;
+    }
+    const double nu = static_cast<double>(2 * m) - n_par;
+    double sum = 0.0;
+    for (size_t i = 0; i < m; ++i) {
+        const double e = std::abs(d.h[i] - k * q[i]);
+        sum += e * e / (d.sigma[i] * d.sigma[i]);
+    }
+    const double chi = 2.0 * sum / nu;
+    return chi / (1.0 + d.k * std::sqrt(2.0 / nu));
+}
+
+// The refinement's objective: sum w |H - K q|^2.
+double objective(const Data& d, const Fit& fit) {
+    std::vector<cplx> q;
+    shape(d, fit.zeros, fit.poles, fit.t, &q);
+    double sum = 0.0;
+    for (size_t i = 0; i < d.f.size(); ++i) {
+        const double e = std::abs(d.h[i] - fit.k * q[i]);
+        sum += d.w[i] * e * e;
+    }
+    return sum;
+}
+
+// ---- the refinement -------------------------------------------------------------------------------------------------
+
+struct RefineProblem {
+    const Data* d = nullptr;
+    std::vector<int> zk, pk;  // the kinds of the free zeros' and poles' parameters
+    double t = 0.0;           // the delay when it is not fitted
+    std::vector<double> sw;   // sqrt(w)
+    std::vector<cplx> zz, pp, q, g;
+};
+
+void refine_roots(const RefineProblem& rp, const std::vector<double>& x, std::vector<cplx>* zz,
+                  std::vector<cplx>* pp, double* t) {
+    const Data& d = *rp.d;
+    zz->clear();
+    pp->clear();
+    const size_t nz = unpack(x.data(), rp.zk, d.fs, zz);
+    const size_t np = unpack(x.data() + nz, rp.pk, d.fs, pp);
+    *t = d.fit_t ? x[nz + np] / d.fs : rp.t;
+}
+
+// Eq. 454 with the gain eliminated (its weighted least-squares value for each set of roots): the real and then the
+// imaginary parts of sqrt(w) (H - K q).
+void refine_residual(const std::vector<double>& x, std::vector<double>* r, void* user) {
+    RefineProblem& rp = *static_cast<RefineProblem*>(user);
+    const Data& d = *rp.d;
+    double t = 0.0;
+    refine_roots(rp, x, &rp.zz, &rp.pp, &t);
+    shape(d, rp.zz, rp.pp, t, &rp.q);
+    const double k = gain_of(d.h, rp.q, d.w);
+    const size_t m = d.f.size();
+    r->resize(2 * m);
+    for (size_t i = 0; i < m; ++i) {
+        const cplx e = rp.sw[i] * (d.h[i] - k * rp.q[i]);
+        (*r)[i] = e.real();
+        (*r)[m + i] = e.imag();
+    }
+}
+
+// The Jacobian of refine_residual. With g = d ln q / dx for each parameter (a zero's factor (s - r) gives
+// -f_s / (s - r) for a real zero, minus f_s times the sum of 1 / (s - r) over a pair's two members for its real
+// part and j f_s times their difference, 1 / (s - r*) - 1 / (s - r), for its imaginary part; a pole's the opposite;
+// the delay -j 2 pi f / f_s), the gain's derivative is dK = (dN D - N dD) / D^2 with N = sum w Re(q* H),
+// D = sum w |q|^2, dN = sum w Re((q g)* H) and dD = 2 sum w |q|^2 Re(g), and that of sqrt(w) (H - K q) is
+// -sqrt(w) (dK + K g) q.
+void refine_jacobian(const std::vector<double>& x, std::vector<double>* J, void* user) {
+    RefineProblem& rp = *static_cast<RefineProblem*>(user);
+    const Data& d = *rp.d;
+    double t = 0.0;
+    refine_roots(rp, x, &rp.zz, &rp.pp, &t);
+    shape(d, rp.zz, rp.pp, t, &rp.q);
+    const size_t m = d.f.size(), n = x.size();
+    double num = 0.0, den = 0.0;
+    for (size_t i = 0; i < m; ++i) {
+        num += d.w[i] * (std::conj(rp.q[i]) * d.h[i]).real();
+        const double a = std::abs(rp.q[i]);
+        den += d.w[i] * a * a;
+    }
+    const double k = num / den;
+    J->assign(2 * m * n, 0.0);
+    rp.g.resize(m);
+    size_t col = 0;
+    auto fill = [&]() {
+        double dnum = 0.0, dden = 0.0;
+        for (size_t i = 0; i < m; ++i) {
+            const cplx qg = rp.q[i] * rp.g[i];
+            dnum += d.w[i] * (std::conj(qg) * d.h[i]).real();
+            const double a = std::abs(rp.q[i]);
+            dden += 2.0 * d.w[i] * a * a * rp.g[i].real();
+        }
+        const double dk = (dnum * den - num * dden) / (den * den);
+        for (size_t i = 0; i < m; ++i) {
+            const cplx de = -rp.sw[i] * (dk * rp.q[i] + k * rp.q[i] * rp.g[i]);
+            (*J)[i * n + col] = de.real();
+            (*J)[(m + i) * n + col] = de.imag();
+        }
+        ++col;
+    };
+    for (int side = 0; side < 2; ++side) {
+        const double e = side == 0 ? 1.0 : -1.0;  // the factor's exponent: a zero's +1, a pole's -1
+        const std::vector<int>& kinds = side == 0 ? rp.zk : rp.pk;
+        const std::vector<cplx>& roots = side == 0 ? rp.zz : rp.pp;
+        size_t ri = 0;
+        for (int kd : kinds) {
+            if (kd == 0) {
+                const cplx r = roots[ri++];
+                for (size_t i = 0; i < m; ++i) rp.g[i] = -e * d.fs / (cplx(0.0, d.f[i]) - r);
+                fill();
+            } else {
+                const cplx r = roots[ri], rc = roots[ri + 1];
+                ri += 2;
+                for (size_t i = 0; i < m; ++i) {
+                    const cplx s(0.0, d.f[i]);
+                    rp.g[i] = -e * d.fs * (1.0 / (s - r) + 1.0 / (s - rc));
+                }
+                fill();
+                for (size_t i = 0; i < m; ++i) {
+                    const cplx s(0.0, d.f[i]);
+                    rp.g[i] = e * d.fs * cplx(0.0, 1.0) * (1.0 / (s - rc) - 1.0 / (s - r));
+                }
+                fill();
+            }
+        }
+    }
+    if (d.fit_t) {
+        for (size_t i = 0; i < m; ++i) rp.g[i] = cplx(0.0, -2.0 * kPi * d.f[i] / d.fs);
+        fill();
+    }
+}
+
+// The maximum-likelihood refinement from the roots given (free ones) and the delay t0: the roots in units of f_s
+// within +-kBound (the pairs' imaginary parts from 0), the delay times f_s within +-kBound when it is fitted.
+Fit refine(const Data& d, const std::vector<cplx>& zeros0, const std::vector<cplx>& poles0, double t0, int n_par) {
+    RefineProblem rp;
+    rp.d = &d;
+    rp.t = t0;
+    std::vector<double> x0;
+    pack(zeros0, d.fs, &x0, &rp.zk);
+    pack(poles0, d.fs, &x0, &rp.pk);
+    if (d.fit_t) x0.push_back(t0 * d.fs);
+    std::vector<double> lb, ub;
+    for (const std::vector<int>* kinds : {&rp.zk, &rp.pk}) {
+        for (int kd : *kinds) {
+            lb.push_back(-kBound);
+            ub.push_back(kBound);
+            if (kd != 0) {
+                lb.push_back(0.0);
+                ub.push_back(kBound);
+            }
+        }
+    }
+    if (d.fit_t) {
+        lb.push_back(-kBound);
+        ub.push_back(kBound);
+    }
+    for (size_t i = 0; i < x0.size(); ++i) x0[i] = std::min(std::max(x0[i], lb[i]), ub[i]);
+    rp.sw.resize(d.w.size());
+    for (size_t i = 0; i < d.w.size(); ++i) rp.sw[i] = std::sqrt(d.w[i]);
+    std::vector<double> x = x0;
+    if (!x0.empty()) {
+        LsqResult res;
+        if (lsq_trf(refine_residual, &rp, x0, lb, ub, kMaxNfev, &res, 1e-8, 1e-8, 1e-8, refine_jacobian)) x = res.x;
+    }
+    Fit out;
+    out.ok = true;
+    out.n_par = n_par;
+    refine_roots(rp, x, &out.zeros, &out.poles, &out.t);
+    std::vector<cplx> q;
+    shape(d, out.zeros, out.poles, out.t, &q);
+    out.k = gain_of(d.h, q, d.w);
+    out.score = score_of(d, out.zeros, out.poles, out.k, out.t, n_par);
+    return out;
+}
+
+// A start from the response's largest peak (pz_fit_candidates.peak_start, as the 35670A takes its starting estimates
+// from peaks, OG p. 16-8): a pair at the frequency of the largest |H| with Q from the points around it within 3 dB of
+// it (their span at least half the spacing there), at least kPeakQMin; the other poles real and spread
+// logarithmically over the region.
+std::vector<cplx> peak_start(const std::vector<double>& f, const std::vector<cplx>& h, int n_poles) {
+    const size_t m = f.size();
+    size_t ip = 0;
+    for (size_t i = 1; i < m; ++i)
+        if (std::abs(h[i]) > std::abs(h[ip])) ip = i;
+    const double half = std::abs(h[ip]) / std::sqrt(2.0);
+    size_t lo = ip, hi = ip;
+    while (lo > 0 && std::abs(h[lo - 1]) >= half) --lo;
+    while (hi + 1 < m && std::abs(h[hi + 1]) >= half) ++hi;
+    const size_t a = ip > 0 ? ip - 1 : 0;
+    const size_t b = std::min(m - 1, ip + 1);
+    const double width = std::max(f[hi] - f[lo], (f[b] - f[a]) / 2.0);
+    std::vector<cplx> poles;
+    push_pair(f[ip], std::max(kPeakQMin, f[ip] / width), &poles);
+    const int n_real = n_poles - 2;
+    const double span = f.back() / f.front();
+    for (int j = 0; j < n_real; ++j) {
+        const double x = n_real == 1 ? f.front() : f.front() * std::pow(span, static_cast<double>(j) / (n_real - 1));
+        poles.push_back(cplx(-x, 0.0));
+    }
+    return poles;
+}
+
+bool better(const Data& d, const Fit& b, const Fit& a) {
+    if (!a.ok) return b.ok;
+    if (!b.ok) return false;
+    if (!d.sigma.empty()) return b.score < a.score;
+    return objective(d, b) < objective(d, a);
+}
+
+// One fit at the free orders p and z (D2): the reweighted orthonormal fit of the data with the delay t0 and the fixed
+// roots divided out, then the refinement; when the reweighted fit is not good (or cannot be judged), a second
+// refinement from the largest peak, the better kept.
+Fit fit_once(const Data& d, int p, int z, double t0) {
+    const size_t m = d.f.size();
+    std::vector<cplx> hw(m);
+    std::vector<double> ww(m);
+    for (size_t i = 0; i < m; ++i) {
+        const double ph = 2.0 * kPi * d.f[i] * t0;
+        hw[i] = d.h[i] * cplx(std::cos(ph), std::sin(ph)) / d.big_f[i];
+        const double a = std::abs(d.big_f[i]);
+        ww[i] = d.w[i] * a * a;
+    }
+    const int n_par = 1 + p + z + (d.fit_t ? 1 : 0);
+    PzLinear lin;
+    std::string err;
+    if (!pz_linear_fit(d.f, hw, ww, p, z, &lin, &err)) return Fit();
+    std::vector<cplx> q;
+    shape(d, lin.zeros, lin.poles, t0, &q);
+    const double lin_score = score_of(d, lin.zeros, lin.poles, gain_of(d.h, q, d.w), t0, n_par);
+    Fit best = refine(d, lin.zeros, lin.poles, t0, n_par);
+    if (!(lin_score <= 1.0) && p >= 2) {
+        const Fit alt = refine(d, lin.zeros, peak_start(d.f, hw, p), t0, n_par);
+        if (better(d, alt, best)) best = alt;
+    }
+    return best;
+}
+
+// The cancellation (D6): each free pole (real, or a pair) with the nearest free zero of its kind; the pair goes
+// when the fit without it, its gain fitted again, stays good, the one of least harm first, until none can go; then
+// the fit is refined again. Returns the poles cancelled.
+int cancel_pairs(const Data& d, Fit* fit) {
+    std::vector<cplx> zs = canon(fit->zeros), ps = canon(fit->poles);
+    int n_cancel = 0;
+    std::vector<cplx> q;
+    for (;;) {
+        bool found = false;
+        double best_sc = kInf;
+        std::vector<cplx> best_z, best_p;
+        int best_n = 0;
+        for (const cplx& p : ps) {
+            if (p.imag() < 0.0) continue;
+            const bool real_p = p.imag() == 0.0;
+            bool have = false;
+            cplx zb;
+            double db = kInf;
+            for (const cplx& z : zs) {
+                if (z.imag() < 0.0 || (z.imag() == 0.0) != real_p) continue;
+                const double dz = std::abs(z - p);
+                if (!have || dz < db) {
+                    have = true;
+                    db = dz;
+                    zb = z;
+                }
+            }
+            if (!have) continue;
+            const std::vector<cplx> zs2 = drop_root(zs, zb), ps2 = drop_root(ps, p);
+            shape(d, zs2, ps2, fit->t, &q);
+            const double k2 = gain_of(d.h, q, d.w);
+            const int n2 = 1 + static_cast<int>(zs2.size() + ps2.size()) + (d.fit_t ? 1 : 0);
+            const double sc = score_of(d, zs2, ps2, k2, fit->t, n2);
+            if (sc <= 1.0 && (!found || sc < best_sc)) {
+                found = true;
+                best_sc = sc;
+                best_z = zs2;
+                best_p = ps2;
+                best_n = real_p ? 1 : 2;
+            }
+        }
+        if (!found) break;
+        zs = best_z;
+        ps = best_p;
+        n_cancel += best_n;
+    }
+    if (n_cancel == 0) return 0;
+    const int n_par = 1 + static_cast<int>(zs.size() + ps.size()) + (d.fit_t ? 1 : 0);
+    *fit = refine(d, zs, ps, fit->t, n_par);
+    return n_cancel;
+}
+
+// numpy.unwrap of the phases ph (discont pi, period 2 pi).
+std::vector<double> unwrap(const std::vector<double>& ph) {
+    std::vector<double> up(ph);
+    double cum = 0.0;
+    for (size_t i = 1; i < ph.size(); ++i) {
+        const double dd = ph[i] - ph[i - 1];
+        double ddmod = std::fmod(dd + kPi, 2.0 * kPi);
+        if (ddmod < 0.0) ddmod += 2.0 * kPi;
+        ddmod -= kPi;
+        if (ddmod == -kPi && dd > 0.0) ddmod = kPi;
+        double corr = ddmod - dd;
+        if (std::fabs(dd) < kPi) corr = 0.0;
+        cum += corr;
+        up[i] = ph[i] + cum;
+    }
+    return up;
+}
+
+// Eq. 460: the delay's start, minus the slope of the unwrapped phase against 2 pi f over the region's top octave
+// (0 with fewer than 3 points there).
+double delay_start(const std::vector<double>& f, const std::vector<cplx>& h) {
+    std::vector<double> ph(h.size());
+    for (size_t i = 0; i < h.size(); ++i) ph[i] = std::arg(h[i]);
+    const std::vector<double> up = unwrap(ph);
+    const double top = f.back() / 2.0;
+    double sx = 0.0, sy = 0.0;
+    size_t n = 0;
+    for (size_t i = 0; i < f.size(); ++i) {
+        if (f[i] < top) continue;
+        sx += 2.0 * kPi * f[i];
+        sy += up[i];
+        ++n;
+    }
+    if (n < 3) return 0.0;
+    const double mx = sx / static_cast<double>(n), my = sy / static_cast<double>(n);
+    double sxy = 0.0, sxx = 0.0;
+    for (size_t i = 0; i < f.size(); ++i) {
+        if (f[i] < top) continue;
+        const double dx = 2.0 * kPi * f[i] - mx;
+        sxy += dx * (up[i] - my);
+        sxx += dx * dx;
+    }
+    return sxx > 0.0 ? -sxy / sxx : 0.0;
+}
+
+double median(std::vector<double> v) {
+    std::sort(v.begin(), v.end());
+    const size_t n = v.size();
+    return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+}
+
+}  // namespace
+
+// ---- the interface -------------------------------------------------------------------------------------------------
+
+bool pz_eigenvalues(std::vector<double> a, size_t n, std::vector<cplx>* ev) {
+    ev->clear();
+    if (n == 0) return true;
+    if (a.size() != n * n) return false;
+    for (double v : a)
+        if (!std::isfinite(v)) return false;
+    size_t low = 0, igh = 0;
+    balanc(&a, n, &low, &igh);
+    elmhes(&a, n, low, igh);
+    for (size_t i = 2; i < n; ++i)
+        for (size_t j = 0; j + 1 < i; ++j) a[i * n + j] = 0.0;  // elmhes's multipliers, not needed here
+    std::vector<double> wr(n, 0.0), wi(n, 0.0);
+    if (!hqr(&a, static_cast<ptrdiff_t>(n), static_cast<ptrdiff_t>(low), static_cast<ptrdiff_t>(igh), &wr, &wi))
+        return false;
+    for (size_t i = 0; i < n; ++i) {
+        if (!std::isfinite(wr[i]) || !std::isfinite(wi[i])) return false;
+        ev->push_back(cplx(wr[i], wi[i]));
+    }
+    return true;
+}
+
+bool pz_linear_fit(const std::vector<double>& f, const std::vector<cplx>& h, const std::vector<double>& w,
+                   int n_poles, int n_zeros, PzLinear* out, std::string* error) {
+    const size_t m = f.size();
+    const size_t m2 = 2 * m;
+    const size_t np1 = static_cast<size_t>(n_poles) + 1, nz1 = static_cast<size_t>(n_zeros) + 1;
+    if (m == 0 || h.size() != m || w.size() != m || n_poles < 0 || n_zeros < 0 || np1 > 2 * m2) {
+        *error = "invalid sizes";
+        return false;
+    }
+    double fmin = f[0], fmax = f[0];
+    for (double x : f) {
+        fmin = std::min(fmin, x);
+        fmax = std::max(fmax, x);
+    }
+    const double fs = std::sqrt(fmin * fmax);
+    std::vector<cplx> xm(m2), hm(m2);
+    std::vector<double> wm(m2);
+    for (size_t i = 0; i < m; ++i) {
+        xm[i] = cplx(0.0, f[i] / fs);
+        xm[m + i] = std::conj(xm[i]);
+        hm[i] = h[i];
+        hm[m + i] = std::conj(h[i]);
+        wm[i] = wm[m + i] = w[i];
+    }
+    std::vector<double> lw(m2, 0.0);  // log |D_prev| at the points, 0 for Levy's pass
+    std::vector<cplx> zeros, poles, prev;
+    bool have_prev = false;
+    std::vector<cplx> qn, qd, v0n(m2), v0d(m2), cm(nz1 * np1);
+    std::vector<double> hn, hd, ar(2 * m2 * np1), u, sv, vv, d(np1), c(nz1);
+    int used = 0;
+    for (int it = 0; it < kSkPasses; ++it) {
+        used = it + 1;
+        double mean = 0.0;
+        for (double x : lw) mean += x;
+        mean /= static_cast<double>(m2);
+        for (size_t i = 0; i < m2; ++i) {
+            const double sw = std::sqrt(wm[i]) * std::exp(-(lw[i] - mean));
+            v0n[i] = cplx(sw, 0.0);
+            v0d[i] = sw * hm[i];
+        }
+        if (!arnoldi(xm, v0n, static_cast<size_t>(n_zeros), &qn, &hn) ||
+            !arnoldi(xm, v0d, static_cast<size_t>(n_poles), &qd, &hd)) {
+            *error = "the orthonormal basis broke down";
+            return false;
+        }
+        // C = Q_N^H Q_D, then A = Q_D - Q_N C with its real and imaginary parts stacked
+        for (size_t a = 0; a < nz1; ++a) {
+            for (size_t b = 0; b < np1; ++b) {
+                cplx sum(0.0, 0.0);
+                for (size_t i = 0; i < m2; ++i) sum += std::conj(qn[a * m2 + i]) * qd[b * m2 + i];
+                cm[a * np1 + b] = sum;
+            }
+        }
+        for (size_t i = 0; i < m2; ++i) {
+            for (size_t b = 0; b < np1; ++b) {
+                cplx s = qd[b * m2 + i];
+                cplx sub(0.0, 0.0);
+                for (size_t a = 0; a < nz1; ++a) sub += qn[a * m2 + i] * cm[a * np1 + b];
+                s -= sub;
+                ar[i * np1 + b] = s.real();
+                ar[(m2 + i) * np1 + b] = s.imag();
+            }
+        }
+        if (!lsq_svd(ar, 2 * m2, np1, &u, &sv, &vv)) {
+            *error = "the singular value decomposition failed";
+            return false;
+        }
+        for (size_t b = 0; b < np1; ++b) d[b] = vv[b * np1 + (np1 - 1)];  // the smallest singular value's vector
+        for (size_t a = 0; a < nz1; ++a) {
+            cplx sum(0.0, 0.0);
+            for (size_t b = 0; b < np1; ++b) sum += cm[a * np1 + b] * d[b];
+            c[a] = sum.real();
+        }
+        std::vector<cplx> rz, rp;
+        if (n_zeros > 0 && !basis_roots(hn, static_cast<size_t>(n_zeros), c, &rz)) {
+            *error = "the eigenvalues of the numerator did not converge";
+            return false;
+        }
+        if (n_poles > 0 && !basis_roots(hd, static_cast<size_t>(n_poles), d, &rp)) {
+            *error = "the eigenvalues of the denominator did not converge";
+            return false;
+        }
+        zeros = clean_conj(rz);
+        poles = clean_conj(rp);
+        for (size_t i = 0; i < m2; ++i) {
+            double s = 0.0;
+            for (const cplx& p : poles) s += std::log(std::abs(xm[i] - p) + 1e-300);
+            lw[i] = s;
+        }
+        if (poles.empty()) break;  // without poles every pass is the first
+        if (have_prev && poles.size() == prev.size()) {
+            double moved = 0.0;
+            for (const cplx& p : poles) {
+                double dmin = kInf;
+                for (const cplx& qv : prev) dmin = std::min(dmin, std::abs(p - qv));
+                moved = std::max(moved, dmin / std::max(std::abs(p), 1e-300));
+            }
+            if (moved < kSkMoved) break;
+        }
+        prev = poles;
+        have_prev = true;
+    }
+    for (cplx& z : zeros) z *= fs;
+    for (cplx& p : poles) p *= fs;
+    out->zeros = canon(zeros);
+    out->poles = canon(poles);
+    std::vector<cplx> q;
+    eval_pz(f, 1.0, out->zeros, out->poles, 0.0, &q);
+    out->k = gain_of(h, q, w);
+    out->passes = used;
+    return true;
+}
+
+std::vector<cplx> pz_synth(const std::vector<double>& f, double gain, double delay, const std::vector<cplx>& zeros,
+                           const std::vector<cplx>& poles) {
+    std::vector<cplx> out;
+    eval_pz(f, gain, zeros, poles, delay, &out);
+    return out;
+}
+
+std::vector<cplx> pz_compact(const std::vector<cplx>& full) {
+    std::vector<cplx> out;
+    for (const cplx& r : canon(full))
+        if (r.imag() >= 0.0) out.push_back(r);
+    return out;
+}
+
+std::vector<cplx> pz_expand(const std::vector<cplx>& compact) {
+    std::vector<cplx> out;
+    for (const cplx& r : compact) {
+        if (r.imag() == 0.0) {
+            out.push_back(cplx(r.real(), 0.0));
+        } else {
+            const double im = std::fabs(r.imag());
+            out.push_back(cplx(r.real(), im));
+            out.push_back(cplx(r.real(), -im));
+        }
+    }
+    return out;
+}
+
+PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, const std::vector<double>& snr_db,
+                const PzSettings& s, const std::function<void(const PzStep&)>& on_step) {
+    PzResult res;
+    res.chi2_nu = res.score = res.es_db = res.ns_db = kNaN;
+    if (f_in.size() != h_in.size() || (!snr_db.empty() && snr_db.size() != f_in.size())) {
+        res.error = "the frequencies, the response and the SNR differ in length";
+        return res;
+    }
+    if (s.poles < 0 || s.poles > kPzMaxOrder || s.zeros < 0 || s.zeros > kPzMaxOrder) {
+        res.error = "the orders must lie from 0 to 20";
+        return res;
+    }
+    if (!(s.k >= 0.0) || !std::isfinite(s.k) || !(s.s0 > 0.0) || !std::isfinite(s.s0) || !(s.floor >= 0.0) ||
+        !std::isfinite(s.floor) || !std::isfinite(s.delay) || !(s.f_lo < s.f_hi) || std::isnan(s.f_lo)) {
+        res.error = "invalid settings (k, S0, floor, delay or region)";
+        return res;
+    }
+    // the region: points with f > 0 and a finite, non-zero response within the region's ends, ascending in f
+    std::vector<size_t> idx;
+    for (size_t i = 0; i < f_in.size(); ++i) {
+        const double fi = f_in[i];
+        const cplx hi = h_in[i];
+        if (!(fi > 0.0) || !std::isfinite(fi) || !std::isfinite(hi.real()) || !std::isfinite(hi.imag())) continue;
+        if (std::abs(hi) == 0.0 || fi < s.f_lo || fi > s.f_hi) continue;
+        idx.push_back(i);
+    }
+    std::stable_sort(idx.begin(), idx.end(), [&](size_t a, size_t b) { return f_in[a] < f_in[b]; });
+    const size_t m = idx.size();
+    if (m < 2) {
+        res.error = "fewer than 2 points in the region";
+        return res;
+    }
+    Data d;
+    d.test = s.test == PZ_TEST_HP ? PZ_TEST_HP : PZ_TEST_CHI2;
+    d.k = s.k;
+    d.s0 = s.s0;
+    std::vector<double> rel(m, kNaN);
+    for (size_t j = 0; j < m; ++j) {
+        d.f.push_back(f_in[idx[j]]);
+        d.h.push_back(h_in[idx[j]]);
+        if (!snr_db.empty() && std::isfinite(snr_db[idx[j]])) rel[j] = std::pow(10.0, -snr_db[idx[j]] / 20.0);
+    }
+    // each point's noise (Eq. 459): sigma = |H| max(10^(-SNR/20), floor); a point without an SNR takes the median of
+    // the others' relative noise; without any SNR, the floor alone (or no noise when it is 0)
+    std::vector<double> known;
+    for (double r : rel)
+        if (std::isfinite(r)) known.push_back(r);
+    const double rmin = std::max(s.floor, kRelMin);
+    if (!known.empty()) {
+        const double med = median(known);
+        for (size_t j = 0; j < m; ++j) {
+            const double r = std::isfinite(rel[j]) ? rel[j] : med;
+            d.sigma.push_back(std::abs(d.h[j]) * std::max(r, rmin));
+        }
+    } else if (s.floor > 0.0) {
+        for (size_t j = 0; j < m; ++j) d.sigma.push_back(std::abs(d.h[j]) * rmin);
+    }
+    const bool noise = !d.sigma.empty();
+    for (size_t j = 0; j < m; ++j) {
+        double wj = 1.0;
+        if (s.weights == PZ_WEIGHTS_SNR && noise) {
+            wj = 1.0 / (d.sigma[j] * d.sigma[j]);
+        } else if (s.weights == PZ_WEIGHTS_RELATIVE) {
+            const double a = std::abs(d.h[j]);
+            wj = 1.0 / (a * a);
+        }
+        d.w.push_back(wj);
+    }
+    d.fs = std::sqrt(d.f.front() * d.f.back());
+    // the fixed roots, each complex one with its conjugate
+    for (const std::vector<cplx>* src : {&s.fixed_zeros, &s.fixed_poles}) {
+        std::vector<cplx> full;
+        for (const cplx& r : *src) {
+            if (!std::isfinite(r.real()) || !std::isfinite(r.imag())) {
+                res.error = "a fixed root is not finite";
+                return res;
+            }
+            full.push_back(r);
+            if (r.imag() != 0.0) full.push_back(std::conj(r));
+        }
+        (src == &s.fixed_zeros ? d.fz : d.fp) = canon(full);
+    }
+    // the table holds 20 poles and 20 zeros at most, the fixed ones included (D3): the free ones are bounded by the
+    // rest
+    const int nfz = static_cast<int>(d.fz.size()), nfp = static_cast<int>(d.fp.size());
+    if (nfz > kPzMaxOrder || nfp > kPzMaxOrder) {
+        res.error = "more than 20 fixed poles or zeros";
+        return res;
+    }
+    const int p_max = std::min(s.poles, kPzMaxOrder - nfp), z_max = std::min(s.zeros, kPzMaxOrder - nfz);
+    if (!s.max_order && (s.poles > p_max || s.zeros > z_max)) {
+        res.error = "the fixed and the free poles, or zeros, number more than 20";
+        return res;
+    }
+    eval_pz(d.f, 1.0, d.fz, d.fp, 0.0, &d.big_f);
+    for (const cplx& v : d.big_f) {
+        if (!std::isfinite(v.real()) || !std::isfinite(v.imag()) || std::abs(v) == 0.0) {
+            res.error = "a fixed root lies on a point of the region";
+            return res;
+        }
+    }
+    d.fit_t = s.delay_mode == PZ_DELAY_FITTED;
+    double t0 = 0.0;
+    if (s.delay_mode == PZ_DELAY_ENTERED) {
+        t0 = s.delay;
+    } else if (d.fit_t) {
+        std::vector<cplx> hr(m);
+        for (size_t j = 0; j < m; ++j) hr[j] = d.h[j] / d.big_f[j];
+        t0 = delay_start(d.f, hr);
+    }
+    if ((s.max_order || s.cancel) && !noise) {
+        res.error = "the points have no noise (no SNR and the floor 0): Max Order and the cancellation need it";
+        return res;
+    }
+    auto too_many = [&](int p, int z) { return 1 + p + z + (d.fit_t ? 1 : 0) >= static_cast<int>(2 * m); };
+    auto record = [&](int p, int z, const Fit& fit) {
+        PzStep st;
+        st.poles = p;
+        st.zeros = z;
+        st.score = fit.ok ? fit.score : kInf;
+        res.steps.push_back(st);
+        if (on_step) on_step(st);
+    };
+    auto score_or_inf = [](const Fit& fit) { return fit.ok && !std::isnan(fit.score) ? fit.score : kInf; };
+
+    Fit kept;
+    if (s.max_order) {
+        int p = std::min(1, p_max), z = std::min(1, z_max);
+        Fit best;
+        int best_p = 0, best_z = 0;
+        bool good = false;
+        res.why = "bounds";
+        for (;;) {
+            if (too_many(p, z)) {
+                res.why = "points";
+                break;
+            }
+            const Fit cur = fit_once(d, p, z, t0);
+            record(p, z, cur);
+            if (cur.ok && (!best.ok || score_or_inf(cur) < score_or_inf(best))) {
+                best = cur;
+                best_p = p;
+                best_z = z;
+            }
+            if (cur.ok && cur.score <= 1.0) {
+                good = true;
+                break;
+            }
+            if (p >= p_max && z >= z_max) break;
+            p = std::min(p + 1, p_max);
+            z = std::min(z + 1, z_max);
+        }
+        if (!best.ok) {
+            res.error = res.why == "points" && res.steps.empty() ? "too few points for one pole and one zero"
+                                                                 : "no fit could be made";
+            return res;
+        }
+        kept = best;
+        if (good) {
+            int zt = best_z - 1;
+            while (zt >= 0) {
+                const Fit cand = fit_once(d, best_p, zt, t0);
+                record(best_p, zt, cand);
+                if (!cand.ok || !(cand.score <= 1.0)) break;
+                kept = cand;
+                --zt;
+            }
+            res.cancelled = cancel_pairs(d, &kept);
+            res.why = "good";
+        }
+    } else {
+        if (too_many(s.poles, s.zeros)) {
+            res.error = "too few points for the orders given";
+            return res;
+        }
+        kept = fit_once(d, s.poles, s.zeros, t0);
+        record(s.poles, s.zeros, kept);
+        if (!kept.ok) {
+            res.error = "no fit could be made";
+            return res;
+        }
+        res.why = "fixed";
+        if (s.cancel) res.cancelled = cancel_pairs(d, &kept);
+    }
+
+    // the table: fixed roots and free ones, each ordered by modulus
+    std::vector<cplx> q;
+    shape(d, kept.zeros, kept.poles, kept.t, &q);
+    res.ok = true;
+    res.gain = kept.k;
+    res.delay = kept.t;
+    res.free_poles = static_cast<int>(kept.poles.size());
+    res.free_zeros = static_cast<int>(kept.zeros.size());
+    for (int side = 0; side < 2; ++side) {
+        const std::vector<cplx>& fixed = side == 0 ? d.fz : d.fp;
+        const std::vector<cplx> free = canon(side == 0 ? kept.zeros : kept.poles);
+        std::vector<std::pair<cplx, bool>> all;
+        for (const cplx& r : fixed) all.push_back({r, true});
+        for (const cplx& r : free) all.push_back({r, false});
+        std::stable_sort(all.begin(), all.end(), [](const std::pair<cplx, bool>& a, const std::pair<cplx, bool>& b) {
+            const double ma = std::abs(a.first), mb = std::abs(b.first);
+            if (ma != mb) return ma < mb;
+            return a.first.real() < b.first.real();
+        });
+        std::vector<cplx>& roots = side == 0 ? res.zeros : res.poles;
+        std::vector<bool>& flags = side == 0 ? res.zero_fixed : res.pole_fixed;
+        for (const auto& e : all) {
+            roots.push_back(e.first);
+            flags.push_back(e.second);
+        }
+    }
+    double es = 0.0, sig = 0.0, ns = 0.0, chi = 0.0;
+    for (size_t j = 0; j < m; ++j) {
+        const double e = std::abs(d.h[j] - kept.k * q[j]);
+        const double a = std::abs(d.h[j]);
+        es += e * e;
+        sig += a * a;
+        if (noise) {
+            ns += d.sigma[j] * d.sigma[j];
+            chi += e * e / (d.sigma[j] * d.sigma[j]);
+        }
+    }
+    res.es_db = 10.0 * std::log10(es / sig);
+    res.has_noise = noise;
+    if (noise) {
+        res.ns_db = 10.0 * std::log10(ns / sig);
+        res.chi2_nu = 2.0 * chi / (static_cast<double>(2 * m) - kept.n_par);
+        res.score = kept.score;
+    }
+    res.points = static_cast<int>(m);
+    res.f_lo = d.f.front();
+    res.f_hi = d.f.back();
+    return res;
+}

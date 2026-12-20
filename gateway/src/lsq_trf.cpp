@@ -6,8 +6,9 @@
 // evaluate_quadratic, check_termination) and scipy/optimize/_numdiff.py (approx_derivative with method "2-point",
 // _compute_absolute_step, _adjust_scheme_to_bounds), as of SciPy 1.18. SciPy is distributed under the BSD-3-Clause
 // licence, copyright the SciPy developers. Only the path least_squares takes for method="trf" with bounds,
-// loss="linear", x_scale=1.0, jac="2-point" with diff_step=None and tr_solver="exact" is ported; the singular value
-// decomposition, which SciPy takes from LAPACK, is written here (Householder QR, then one-sided Jacobi rotations).
+// loss="linear", x_scale=1.0, jac="2-point" with diff_step=None (or a callable jac, called where least_squares calls
+// it) and tr_solver="exact" is ported; the singular value decomposition, which SciPy takes from LAPACK, is written
+// here (Householder QR, then one-sided Jacobi rotations).
 #include "lsq_trf.h"
 
 #include <algorithm>
@@ -600,7 +601,8 @@ bool lsq_svd(const std::vector<double>& a, size_t m, size_t n, std::vector<doubl
 }
 
 bool lsq_trf(LsqResidualFn fun, void* user, const std::vector<double>& x0_in, const std::vector<double>& lb,
-             const std::vector<double>& ub, int max_nfev, LsqResult* out, double ftol, double xtol, double gtol) {
+             const std::vector<double>& ub, int max_nfev, LsqResult* out, double ftol, double xtol, double gtol,
+             LsqJacobianFn jac) {
     *out = LsqResult();
     const size_t n = x0_in.size();
     if (n == 0 || lb.size() != n || ub.size() != n || max_nfev <= 0) return false;
@@ -618,7 +620,14 @@ bool lsq_trf(LsqResidualFn fun, void* user, const std::vector<double>& x0_in, co
     const size_t m = f.size();
     if (m == 0 || !all_finite(f)) return false;
     std::vector<double> J;
-    jacobian_2point(fun, user, x, f, lb, ub, &J);
+    auto jacobian = [&]() {
+        if (jac)
+            jac(x, &J, user);
+        else
+            jacobian_2point(fun, user, x, f, lb, ub, &J);
+        return J.size() == m * n;
+    };
+    if (!jacobian()) return false;
 
     // trf_bounds with x_scale = 1 (scale = scale_inv = 1) and no loss function.
     int nfev = 1;
@@ -710,7 +719,7 @@ bool lsq_trf(LsqResidualFn fun, void* user, const std::vector<double>& x0_in, co
             x = x_new;
             f = f_new;
             cost = cost_new;
-            jacobian_2point(fun, user, x, f, lb, ub, &J);
+            if (!jacobian()) return false;
             ++njev;
             compute_grad(J, m, n, f, &g);
         }
