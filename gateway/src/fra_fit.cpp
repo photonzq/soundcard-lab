@@ -56,11 +56,12 @@ bool read_numbers(yyjson_val* a, const char* name, std::vector<double>* out, std
     return true;
 }
 
-bool read_roots(yyjson_val* a, const char* name, std::vector<cplx>* out, std::string* error) {
+// A list of roots, [real, imaginary] in Hz; name is the field's path for the error ("settings.fixed_poles").
+bool read_roots(yyjson_val* a, const std::string& name, std::vector<cplx>* out, std::string* error) {
     out->clear();
     if (a == nullptr || yyjson_is_null(a)) return true;
     if (!yyjson_is_arr(a) || yyjson_arr_size(a) > static_cast<size_t>(kPzMaxOrder)) {
-        *error = std::string("settings.") + name + ": a list of at most 20 [real, imaginary] pairs in Hz";
+        *error = name + ": a list of at most 20 [real, imaginary] pairs in Hz";
         return false;
     }
     for (size_t i = 0; i < yyjson_arr_size(a); ++i) {
@@ -69,7 +70,7 @@ bool read_roots(yyjson_val* a, const char* name, std::vector<cplx>* out, std::st
         yyjson_val* im = re != nullptr ? yyjson_arr_get(e, 1) : nullptr;
         if (!yyjson_is_num(re) || !yyjson_is_num(im) || !std::isfinite(yyjson_get_num(re)) ||
             !std::isfinite(yyjson_get_num(im))) {
-            *error = std::string("settings.") + name + ": each root a pair [real, imaginary] of finite numbers in Hz";
+            *error = name + ": each root a pair [real, imaginary] of finite numbers in Hz";
             return false;
         }
         out->push_back(cplx(yyjson_get_num(re), yyjson_get_num(im)));
@@ -146,8 +147,8 @@ bool parse_settings(yyjson_val* s, PzSettings* ps, std::string* error) {
         return false;
     }
     ps->cancel = c != nullptr && yyjson_get_bool(c);
-    return read_roots(yyjson_obj_get(s, "fixed_poles"), "fixed_poles", &ps->fixed_poles, error) &&
-           read_roots(yyjson_obj_get(s, "fixed_zeros"), "fixed_zeros", &ps->fixed_zeros, error);
+    return read_roots(yyjson_obj_get(s, "fixed_poles"), "settings.fixed_poles", &ps->fixed_poles, error) &&
+           read_roots(yyjson_obj_get(s, "fixed_zeros"), "settings.fixed_zeros", &ps->fixed_zeros, error);
 }
 
 // ---- writing the reply -----------------------------------------------------------------------------------------------
@@ -233,7 +234,29 @@ bool fra_fit_parse(yyjson_val* root, FraFitRequest* out, std::string* error) {
             return false;
         }
     }
-    return parse_settings(yyjson_obj_get(root, "settings"), &out->settings, error);
+    if (!parse_settings(yyjson_obj_get(root, "settings"), &out->settings, error)) return false;
+    // the page's Refine: the table's free roots to start from (and its delay, for a fitted one)
+    yyjson_val* start = yyjson_obj_get(root, "start");
+    if (start == nullptr || yyjson_is_null(start)) return true;
+    if (!yyjson_is_obj(start)) {
+        *error = "start: an object {poles, zeros, delay}";
+        return false;
+    }
+    PzSettings& s = out->settings;
+    if (!read_roots(yyjson_obj_get(start, "poles"), "start.poles", &s.start_poles, error) ||
+        !read_roots(yyjson_obj_get(start, "zeros"), "start.zeros", &s.start_zeros, error))
+        return false;
+    yyjson_val* dl = yyjson_obj_get(start, "delay");
+    if (dl != nullptr && !yyjson_is_null(dl)) {
+        const double v = yyjson_is_num(dl) ? yyjson_get_num(dl) : kNaN;
+        if (!std::isfinite(v) || std::fabs(v) > kMaxDelay) {
+            *error = "start.delay: seconds, from -10 to 10";
+            return false;
+        }
+        s.start_delay = v;
+    }
+    s.refine_only = true;
+    return true;
 }
 
 std::string fra_fit_error_json(const FraFitRequest& rq, const std::string& error) {

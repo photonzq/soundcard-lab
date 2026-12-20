@@ -1,7 +1,9 @@
 """Where the time of response E's climb goes (plan Section 111.15): for each fit of the climb and the reduction, the
 refinements it ran (from the reweighted fit, and from the largest peak when the reweighted fit is not good), each with
 its parameters, evaluations, SciPy's status (0: the 100 evaluations used up; 2: ftol; 4: ftol and xtol) and time.
-Prints them and writes ../../research_records/pz_fit/pzfit_nfev_census.json for fig_pzfit_built.py. With --case C
+Prints them and writes ../../research_records/pz_fit/pzfit_nfev_census.json for fig_pzfit_built.py. It runs the
+reference with way (a), the second start at every fit of the climb, as the gateway was first built (Figure 356 shows
+its cost); the gateway now takes way (b). With --case C
 (response C's climb) or --case A66 (response A in Fixed Order 6/6 with the cancellation, the delay entered) it prints
 the same for those fits only, to see where the gateway's and the reference's scores part (Table 285).
 
@@ -32,14 +34,15 @@ def lsq_spy(fun, x0, jac=None, **kw):
     return sol
 
 
-def fit_once_spy(D, p, z, t0):
+def fit_once_spy(D, p, z, t0, second):
     n0 = len(calls)
-    out = orig_fit_once(D, p, z, t0)
+    out = orig_fit_once(D, p, z, t0, second)
     steps.append((p, z, out.score if out else None, calls[n0:]))
     return out
 
 
 def main():
+    pr.SECOND_START = "every"  # Figure 356 and Table 285's first runs: way (a), the second start at every fit
     pr.least_squares = lsq_spy
     pr.fit_once = fit_once_spy
     rng = np.random.default_rng(pc.RNG_SEED)

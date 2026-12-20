@@ -1,0 +1,315 @@
+request loopback_o1i1_fit1_request.json: 81 points from 2 Hz to 95000 Hz; settings {"mode": "max", "poles": 20, "zeros": 20, "test": "chi2", "k": 3, "s0": 2, "weights": "snr", "floor": 0, "delay_mode": "fitted", "delay": 0, "f_lo": null, "f_hi": null, "cancel": false, "fixed_poles": [], "fixed_zeros": []}
+
+Max Order 20/20 to 50 kHz, delay fitted (max_50k_delay): 0.77 s, exit 0
+  outcome good; 18 poles and 18 zeros free; chi2/nu 0.958745; score 0.686112; 19 fits; cancelled 0; points 76; region 2.0 to 48465.2265625 Hz
+  gain K 0.270220054; delay -4.61678e-07 s; Es -86.84 dB; Ns -77.15 dB
+  pole 1: pair -1.50103 +/- j0.543945 Hz (|r| 1.59655 Hz, Q 0.5318)
+  pole 2: real -3.83703 Hz (left half-plane)
+  pole 3: real -21.0442 Hz (left half-plane)
+  pole 4: real -100.893 Hz (left half-plane)
+  pole 5: real -408.493 Hz (left half-plane)
+  pole 6: pair -4903.47 +/- j5366.79 Hz (|r| 7269.56 Hz, Q 0.7413)
+  pole 7: pair -4049 +/- j13704.7 Hz (|r| 14290.3 Hz, Q 1.765)
+  pole 8: real 24352.5 Hz (right half-plane)
+  pole 9: pair -4124.61 +/- j24034.1 Hz (|r| 24385.4 Hz, Q 2.956)
+  pole 10: pair -2636.82 +/- j33483.1 Hz (|r| 33586.7 Hz, Q 6.369)
+  pole 11: pair 72148.1 +/- j126902 Hz (|r| 145977 Hz, Q 1.012)
+  pole 12: real -264682 Hz (left half-plane)
+  zero 1: pair 0.313232 +/- j0.329749 Hz (|r| 0.454806 Hz, Q 0.726)
+  zero 2: real -1.046 Hz (left half-plane)
+  zero 3: real -20.9951 Hz (left half-plane)
+  zero 4: real -100.842 Hz (left half-plane)
+  zero 5: real -408.372 Hz (left half-plane)
+  zero 6: pair -4915.46 +/- j5373.06 Hz (|r| 7282.28 Hz, Q 0.7408)
+  zero 7: pair -4056.48 +/- j13709.8 Hz (|r| 14297.3 Hz, Q 1.762)
+  zero 8: pair -4125.3 +/- j24041.2 Hz (|r| 24392.6 Hz, Q 2.956)
+  zero 9: real 24449.8 Hz (right half-plane)
+  zero 10: pair -2635.24 +/- j33485.6 Hz (|r| 33589.1 Hz, Q 6.373)
+  zero 11: real -70524.9 Hz (left half-plane)
+  zero 12: pair 27049.3 +/- j73134.5 Hz (|r| 77976.4 Hz, Q 1.441)
+  steps (poles, zeros, score): 1/1 1.511e+07; 2/2 1.989e+06; 3/3 9.383e+04; 4/4 2.351e+04; 5/5 1878; 6/6 856.2; 7/7 819.6; 8/8 478; 9/9 559.5; 10/10 415.3; 11/11 222.5; 12/12 416.9; 13/13 116.5; 14/14 89.47; 15/15 36.79; 16/16 4.269; 17/17 1.202; 18/18 0.6861; 18/17 1.119
+  inside the region (76 points): gain off by at most 0.0018 dB (rms 0.0004), phase by at most 0.013 deg (rms 0.003)
+  above the region at 55448.4 Hz: gain off by +0.069 dB, phase by +0.25 deg
+  above the region at 63437.7 Hz: gain off by +0.392 dB, phase by +1.76 deg
+  above the region at 72578.2 Hz: gain off by +1.408 dB, phase by +9.01 deg
+  above the region at 83035.7 Hz: gain off by +3.899 dB, phase by +39.27 deg
+  above the region at 95000.0 Hz: gain off by +17.658 dB, phase by -150.01 deg
+
+Max Order 20/20 to 50 kHz, no delay (max_50k_nodelay): 0.67 s, exit 0
+  outcome good; 18 poles and 18 zeros free; chi2/nu 0.960026; score 0.687881; 19 fits; cancelled 0; points 76; region 2.0 to 48465.2265625 Hz
+  gain K 0.519539602; delay 0 s; Es -86.89 dB; Ns -77.15 dB
+  pole 1: pair -1.49908 +/- j0.541841 Hz (|r| 1.59399 Hz, Q 0.5317)
+  pole 2: real -3.83644 Hz (left half-plane)
+  pole 3: real -20.9947 Hz (left half-plane)
+  pole 4: real -100.498 Hz (left half-plane)
+  pole 5: real -407.361 Hz (left half-plane)
+  pole 6: pair -4909.52 +/- j5363.92 Hz (|r| 7271.52 Hz, Q 0.7406)
+  pole 7: pair -4055.07 +/- j13697 Hz (|r| 14284.6 Hz, Q 1.761)
+  pole 8: pair -4136.42 +/- j24011.4 Hz (|r| 24365.1 Hz, Q 2.945)
+  pole 9: real 24820.6 Hz (right half-plane)
+  pole 10: pair -2632.02 +/- j33451.4 Hz (|r| 33554.8 Hz, Q 6.374)
+  pole 11: pair 78448.1 +/- j117394 Hz (|r| 141193 Hz, Q 0.8999)
+  pole 12: real -546712 Hz (left half-plane)
+  zero 1: pair 0.312883 +/- j0.329274 Hz (|r| 0.454221 Hz, Q 0.7259)
+  zero 2: real -1.04086 Hz (left half-plane)
+  zero 3: real -20.9456 Hz (left half-plane)
+  zero 4: real -100.447 Hz (left half-plane)
+  zero 5: real -407.24 Hz (left half-plane)
+  zero 6: pair -4921.57 +/- j5370.19 Hz (|r| 7284.28 Hz, Q 0.74)
+  zero 7: pair -4062.62 +/- j13702 Hz (|r| 14291.6 Hz, Q 1.759)
+  zero 8: pair -4137.23 +/- j24018.6 Hz (|r| 24372.3 Hz, Q 2.945)
+  zero 9: real 24927.6 Hz (right half-plane)
+  zero 10: pair -2630.49 +/- j33453.9 Hz (|r| 33557.2 Hz, Q 6.378)
+  zero 11: real -70905.5 Hz (left half-plane)
+  zero 12: pair 27276.5 +/- j73022 Hz (|r| 77950.2 Hz, Q 1.429)
+  steps (poles, zeros, score): 1/1 1.629e+07; 2/2 3.171e+06; 3/3 1.744e+05; 4/4 2.336e+04; 5/5 1866; 6/6 856.9; 7/7 787.6; 8/8 446.2; 9/9 583.6; 10/10 252.1; 11/11 231; 12/12 169.2; 13/13 112.3; 14/14 101.8; 15/15 37.02; 16/16 4.254; 17/17 1.204; 18/18 0.6879; 18/17 1.112
+  inside the region (76 points): gain off by at most 0.0018 dB (rms 0.0004), phase by at most 0.013 deg (rms 0.003)
+  above the region at 55448.4 Hz: gain off by +0.069 dB, phase by +0.25 deg
+  above the region at 63437.7 Hz: gain off by +0.388 dB, phase by +1.79 deg
+  above the region at 72578.2 Hz: gain off by +1.387 dB, phase by +9.11 deg
+  above the region at 83035.7 Hz: gain off by +3.822 dB, phase by +39.38 deg
+  above the region at 95000.0 Hz: gain off by +17.477 dB, phase by -150.22 deg
+
+Max Order 20/20 to 50 kHz, delay fitted, two zeros fixed at 0 Hz (max_50k_delay_origin): 0.73 s, exit 0
+  outcome good; 17 poles and 16 zeros free; chi2/nu 1.15227; score 0.827643; 19 fits; cancelled 0; points 76; region 2.0 to 48465.2265625 Hz
+  gain K 1.35944678e-06; delay -1.22156e-07 s; Es -85.97 dB; Ns -77.15 dB
+  pole 1: real -1.01024 Hz (left half-plane)
+  pole 2: real -1.46518 Hz (left half-plane)
+  pole 3: real -3.78502 Hz (left half-plane)
+  pole 4: real -18.7068 Hz (left half-plane)
+  pole 5: real -95.6045 Hz (left half-plane)
+  pole 6: real -417.456 Hz (left half-plane)
+  pole 7: pair -4667.22 +/- j5346.24 Hz (|r| 7096.85 Hz, Q 0.7603)
+  pole 8: pair -3829.02 +/- j13706.7 Hz (|r| 14231.5 Hz, Q 1.858)
+  pole 9: real 22021.1 Hz (right half-plane)
+  pole 10: pair -3803.03 +/- j24046.1 Hz (|r| 24345 Hz, Q 3.201)
+  pole 11: pair -2412.2 +/- j33616.8 Hz (|r| 33703.2 Hz, Q 6.986)
+  pole 12: pair 80261.8 +/- j152769 Hz (|r| 172570 Hz, Q 1.075)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  zero 3: real 0.154068 Hz (right half-plane)
+  zero 4: real -18.6552 Hz (left half-plane)
+  zero 5: real -95.551 Hz (left half-plane)
+  zero 6: real -417.33 Hz (left half-plane)
+  zero 7: pair -4677.36 +/- j5351.51 Hz (|r| 7107.49 Hz, Q 0.7598)
+  zero 8: pair -3835.32 +/- j13711 Hz (|r| 14237.3 Hz, Q 1.856)
+  zero 9: real 22084.1 Hz (right half-plane)
+  zero 10: pair -3803.53 +/- j24051.9 Hz (|r| 24350.8 Hz, Q 3.201)
+  zero 11: pair -2410.67 +/- j33618.8 Hz (|r| 33705.2 Hz, Q 6.991)
+  zero 12: real -72810.9 Hz (left half-plane)
+  zero 13: pair 27017.9 +/- j73912.3 Hz (|r| 78695.6 Hz, Q 1.456)
+  steps (poles, zeros, score): 1/1 9.31e+09; 2/2 5.46e+05; 3/3 9202; 4/4 6462; 5/5 1921; 6/6 927.3; 7/7 748.8; 8/8 750.8; 9/9 483.7; 10/10 496.6; 11/11 246.1; 12/12 349.9; 13/13 115.7; 14/14 42.11; 15/15 25.93; 16/16 1.635; 17/17 0.7209; 17/16 0.8276; 17/15 1.599
+  inside the region (76 points): gain off by at most 0.0026 dB (rms 0.0005), phase by at most 0.018 deg (rms 0.004)
+  above the region at 55448.4 Hz: gain off by +0.066 dB, phase by +0.22 deg
+  above the region at 63437.7 Hz: gain off by +0.374 dB, phase by +1.62 deg
+  above the region at 72578.2 Hz: gain off by +1.364 dB, phase by +8.41 deg
+  above the region at 83035.7 Hz: gain off by +3.864 dB, phase by +37.49 deg
+  above the region at 95000.0 Hz: gain off by +17.765 dB, phase by -153.67 deg
+
+Max Order 20/20 to 30 kHz, delay fitted (max_30k_delay): 0.48 s, exit 0
+  outcome good; 15 poles and 15 zeros free; chi2/nu 0.923263; score 0.659054; 16 fits; cancelled 0; points 72; region 2.0 to 28287.56640625 Hz
+  gain K 0.0176173219; delay -1.34394e-06 s; Es -88.45 dB; Ns -76.92 dB
+  pole 1: pair -1.4312 +/- j0.454758 Hz (|r| 1.50171 Hz, Q 0.5246)
+  pole 2: real -3.81583 Hz (left half-plane)
+  pole 3: real -19.2527 Hz (left half-plane)
+  pole 4: real -87.2618 Hz (left half-plane)
+  pole 5: real -370.763 Hz (left half-plane)
+  pole 6: pair -5098.21 +/- j5005.05 Hz (|r| 7144.39 Hz, Q 0.7007)
+  pole 7: pair -4818.2 +/- j13377.3 Hz (|r| 14218.6 Hz, Q 1.476)
+  pole 8: pair -9683.51 +/- j21937.8 Hz (|r| 23980 Hz, Q 1.238)
+  pole 9: pair 687.153 +/- j37169.2 Hz (|r| 37175.6 Hz, Q 27.05)
+  pole 10: real 51663.3 Hz (right half-plane)
+  zero 1: pair 0.299207 +/- j0.312353 Hz (|r| 0.432539 Hz, Q 0.7228)
+  zero 2: real -0.859636 Hz (left half-plane)
+  zero 3: real -19.2043 Hz (left half-plane)
+  zero 4: real -87.2141 Hz (left half-plane)
+  zero 5: real -370.642 Hz (left half-plane)
+  zero 6: pair -5112.55 +/- j5007.41 Hz (|r| 7156.28 Hz, Q 0.6999)
+  zero 7: pair -4835.07 +/- j13381.5 Hz (|r| 14228.2 Hz, Q 1.471)
+  zero 8: pair -9795.59 +/- j21911.8 Hz (|r| 24001.6 Hz, Q 1.225)
+  zero 9: pair 920.829 +/- j37240.6 Hz (|r| 37252 Hz, Q 20.23)
+  zero 10: real 60161.9 Hz (right half-plane)
+  steps (poles, zeros, score): 1/1 5.619e+05; 2/2 1.187e+05; 3/3 2.462e+04; 4/4 2.466e+04; 5/5 1886; 6/6 721.6; 7/7 694; 8/8 490.8; 9/9 456.1; 10/10 62.42; 11/11 26.66; 12/12 5.106; 13/13 2.418; 14/14 1.148; 15/15 0.6591; 15/14 7.037
+  inside the region (72 points): gain off by at most 0.0015 dB (rms 0.0004), phase by at most 0.010 deg (rms 0.002)
+  above the region at 32363.4 Hz: gain off by +0.075 dB, phase by -0.22 deg
+  above the region at 37026.5 Hz: gain off by +2.465 dB, phase by +5.12 deg
+  above the region at 42361.5 Hz: gain off by -0.163 dB, phase by +8.86 deg
+  above the region at 48465.2 Hz: gain off by -0.100 dB, phase by +11.39 deg
+  above the region at 55448.4 Hz: gain off by +0.012 dB, phase by +17.65 deg
+  above the region at 63437.7 Hz: gain off by +0.184 dB, phase by +29.24 deg
+  above the region at 72578.2 Hz: gain off by +0.429 dB, phase by +51.18 deg
+  above the region at 83035.7 Hz: gain off by +0.977 dB, phase by +98.15 deg
+  above the region at 95000.0 Hz: gain off by +11.647 dB, phase by -77.89 deg
+
+Max Order 20/20 to 70 kHz, delay fitted (max_70k_delay): 1.12 s, exit 0
+  outcome bounds; 20 poles and 20 zeros free; chi2/nu 1.52301; score 1.08992; 20 fits; cancelled 0; points 78; region 2.0 to 63437.72265625 Hz
+  gain K -0.023737738; delay 8.58487e-07 s; Es -78.68 dB; Ns -77.25 dB
+  pole 1: pair -2.0284 +/- j0.771566 Hz (|r| 2.17019 Hz, Q 0.535)
+  pole 2: real -4.05979 Hz (left half-plane)
+  pole 3: real -36.9005 Hz (left half-plane)
+  pole 4: real -281.565 Hz (left half-plane)
+  pole 5: pair -5478.58 +/- j5264.65 Hz (|r| 7598.12 Hz, Q 0.6934)
+  pole 6: pair -4589.36 +/- j13672.3 Hz (|r| 14422 Hz, Q 1.571)
+  pole 7: pair -7750.02 +/- j25107.5 Hz (|r| 26276.4 Hz, Q 1.695)
+  pole 8: pair -5388.87 +/- j27857.9 Hz (|r| 28374.3 Hz, Q 2.633)
+  pole 9: pair 24193.4 +/- j18454.8 Hz (|r| 30428.6 Hz, Q 0.6289)
+  pole 10: pair 1153.45 +/- j38537.3 Hz (|r| 38554.6 Hz, Q 16.71)
+  pole 11: real 78227.9 Hz (right half-plane)
+  pole 12: pair -17495.6 +/- j95980.5 Hz (|r| 97562 Hz, Q 2.788)
+  zero 1: pair 0.354694 +/- j0.38839 Hz (|r| 0.52598 Hz, Q 0.7415)
+  zero 2: real -2.39275 Hz (left half-plane)
+  zero 3: real -36.8431 Hz (left half-plane)
+  zero 4: real -281.436 Hz (left half-plane)
+  zero 5: pair -5497.2 +/- j5272.51 Hz (|r| 7617 Hz, Q 0.6928)
+  zero 6: pair -4601.41 +/- j13679.7 Hz (|r| 14432.9 Hz, Q 1.568)
+  zero 7: pair -7793.32 +/- j25163.3 Hz (|r| 26342.5 Hz, Q 1.69)
+  zero 8: pair -5391.48 +/- j27829.7 Hz (|r| 28347.1 Hz, Q 2.629)
+  zero 9: pair 24171.3 +/- j18322.3 Hz (|r| 30330.8 Hz, Q 0.6274)
+  zero 10: pair 1152.68 +/- j38538.1 Hz (|r| 38555.4 Hz, Q 16.72)
+  zero 11: real -81600.4 Hz (left half-plane)
+  zero 12: pair 17059.9 +/- j87486.2 Hz (|r| 89134.1 Hz, Q 2.612)
+  steps (poles, zeros, score): 1/1 1.319e+07; 2/2 1.327e+07; 3/3 5.326e+05; 4/4 2.31e+04; 5/5 2009; 6/6 1897; 7/7 876.3; 8/8 794.3; 9/9 754.5; 10/10 748.9; 11/11 443.5; 12/12 715.9; 13/13 230.4; 14/14 138.2; 15/15 136.9; 16/16 48.67; 17/17 21.81; 18/18 13.44; 19/19 10.32; 20/20 1.09
+  inside the region (78 points): gain off by at most 0.0036 dB (rms 0.0009), phase by at most 0.052 deg (rms 0.010)
+  above the region at 72578.2 Hz: gain off by +0.079 dB, phase by -0.16 deg
+  above the region at 83035.7 Hz: gain off by +1.087 dB, phase by +2.53 deg
+  above the region at 95000.0 Hz: gain off by +14.198 dB, phase by +112.56 deg
+
+Max Order 20/20 over all points, delay fitted, two zeros fixed at 0 Hz (max_all_delay_origin): 1.08 s, exit 0
+  outcome bounds; 19 poles and 18 zeros free; chi2/nu 53.0317; score 38.358; 20 fits; cancelled 0; points 81; region 2.0 to 95000.0 Hz
+  gain K -8.28082957e-08; delay 1.30874e-05 s; Es -63.50 dB; Ns -77.23 dB
+  pole 1: pair -1.2145 +/- j0.492983 Hz (|r| 1.31074 Hz, Q 0.5396)
+  pole 2: real -3.95088 Hz (left half-plane)
+  pole 3: real -99.3979 Hz (left half-plane)
+  pole 4: real -8149.91 Hz (left half-plane)
+  pole 5: real -8152.67 Hz (left half-plane)
+  pole 6: pair -3883.77 +/- j12594.6 Hz (|r| 13179.8 Hz, Q 1.697)
+  pole 7: pair -3570.96 +/- j23648.8 Hz (|r| 23916.9 Hz, Q 3.349)
+  pole 8: pair -1683.16 +/- j33678.6 Hz (|r| 33720.6 Hz, Q 10.02)
+  pole 9: real 46936.5 Hz (right half-plane)
+  pole 10: pair 42010.5 +/- j35392.8 Hz (|r| 54932.1 Hz, Q 0.6538)
+  pole 11: pair 30685.5 +/- j60246.6 Hz (|r| 67611 Hz, Q 1.102)
+  pole 12: pair -7295.18 +/- j91898.6 Hz (|r| 92187.7 Hz, Q 6.318)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  zero 3: real 0.0651235 Hz (right half-plane)
+  zero 4: real -99.2848 Hz (left half-plane)
+  zero 5: real -7490 Hz (left half-plane)
+  zero 6: real -8991.68 Hz (left half-plane)
+  zero 7: pair -3892.5 +/- j12592.3 Hz (|r| 13180.2 Hz, Q 1.693)
+  zero 8: pair -3572.6 +/- j23653.8 Hz (|r| 23922 Hz, Q 3.348)
+  zero 9: pair -1682.12 +/- j33679.8 Hz (|r| 33721.8 Hz, Q 10.02)
+  zero 10: real -47515.8 Hz (left half-plane)
+  zero 11: pair -47756.5 +/- j50721.3 Hz (|r| 69665.9 Hz, Q 0.7294)
+  zero 12: pair 37789.6 +/- j60549.9 Hz (|r| 71374.7 Hz, Q 0.9444)
+  zero 13: pair 2533.06 +/- j95065.2 Hz (|r| 95099 Hz, Q 18.77)
+  zero 14: real -127843 Hz (left half-plane)
+  steps (poles, zeros, score): 1/1 8.978e+09; 2/2 1.202e+07; 3/3 2.16e+06; 4/4 5.697e+05; 5/5 1.911e+05; 6/6 2.162e+04; 7/7 6990; 8/8 6275; 9/9 1830; 10/10 815.2; 11/11 738.6; 12/12 556.7; 13/13 490.6; 14/14 489.8; 15/15 370.3; 16/16 190; 17/17 152.6; 18/18 55.23; 19/18 38.36; 20/18 54.78
+  inside the region (81 points): gain off by at most 0.0202 dB (rms 0.0052), phase by at most 0.277 deg (rms 0.049)
+
+Fixed Order 2 poles and 2 zeros to 20 kHz, delay fitted (fixed_2_2_20k): 0.03 s, exit 0
+  outcome fixed; 2 poles and 2 zeros free; chi2/nu 41728.9; score 30475.2; 1 fits; cancelled 0; points 69; region 2.0 to 18889.4609375 Hz
+  gain K 0.0203796171; delay -1.60406e-06 s; Es -25.98 dB; Ns -76.72 dB
+  pole 1: real -4.96666 Hz (left half-plane)
+  pole 2: real 19850 Hz (right half-plane)
+  zero 1: real 1.58109 Hz (right half-plane)
+  zero 2: real 20201.9 Hz (right half-plane)
+  steps (poles, zeros, score): 2/2 3.048e+04
+  inside the region (69 points): gain off by at most 3.0238 dB (rms 0.4955), phase by at most 23.185 deg (rms 4.712)
+  above the region at 21611.2 Hz: gain off by +0.021 dB, phase by +0.38 deg
+  above the region at 24725.0 Hz: gain off by +0.047 dB, phase by +0.75 deg
+  above the region at 28287.6 Hz: gain off by +0.082 dB, phase by +1.32 deg
+  above the region at 32363.4 Hz: gain off by +0.133 dB, phase by +2.33 deg
+  above the region at 37026.5 Hz: gain off by +0.211 dB, phase by +3.93 deg
+  above the region at 42361.5 Hz: gain off by +0.314 dB, phase by +6.61 deg
+  above the region at 48465.2 Hz: gain off by +0.450 dB, phase by +10.97 deg
+  above the region at 55448.4 Hz: gain off by +0.639 dB, phase by +18.23 deg
+  above the region at 63437.7 Hz: gain off by +0.892 dB, phase by +30.77 deg
+  above the region at 72578.2 Hz: gain off by +1.217 dB, phase by +53.76 deg
+  above the region at 83035.7 Hz: gain off by +1.841 dB, phase by +101.92 deg
+  above the region at 95000.0 Hz: gain off by +12.581 dB, phase by -72.76 deg
+
+Fixed Order 2 poles, two zeros fixed at 0 Hz, to 20 kHz, delay fitted (fixed_2_0o_20k): 0.02 s, exit 0
+  outcome fixed; 2 poles and 0 zeros free; chi2/nu 89794.2; score 65710.7; 1 fits; cancelled 0; points 69; region 2.0 to 18889.4609375 Hz
+  gain K 0.0207124171; delay -1.70605e-06 s; Es -32.49 dB; Ns -76.72 dB
+  pole 1: pair -3.22692 +/- j1.17823 Hz (|r| 3.43529 Hz, Q 0.5323)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  steps (poles, zeros, score): 2/0 6.571e+04
+  inside the region (69 points): gain off by at most 2.0712 dB (rms 0.4349), phase by at most 8.431 deg (rms 1.277)
+  above the region at 21611.2 Hz: gain off by +0.091 dB, phase by +0.67 deg
+  above the region at 24725.0 Hz: gain off by +0.127 dB, phase by +1.16 deg
+  above the region at 28287.6 Hz: gain off by +0.172 dB, phase by +1.88 deg
+  above the region at 32363.4 Hz: gain off by +0.231 dB, phase by +3.07 deg
+  above the region at 37026.5 Hz: gain off by +0.317 dB, phase by +4.87 deg
+  above the region at 42361.5 Hz: gain off by +0.427 dB, phase by +7.78 deg
+  above the region at 48465.2 Hz: gain off by +0.568 dB, phase by +12.39 deg
+  above the region at 55448.4 Hz: gain off by +0.762 dB, phase by +19.95 deg
+  above the region at 63437.7 Hz: gain off by +1.019 dB, phase by +32.81 deg
+  above the region at 72578.2 Hz: gain off by +1.347 dB, phase by +56.17 deg
+  above the region at 83035.7 Hz: gain off by +1.974 dB, phase by +104.74 deg
+  above the region at 95000.0 Hz: gain off by +12.716 dB, phase by -69.47 deg
+
+Fixed Order 3 poles and 1 zero, two zeros fixed at 0 Hz, to 20 kHz, delay fitted (fixed_3_1o_20k): 0.02 s, exit 0
+  outcome fixed; 3 poles and 1 zeros free; chi2/nu 17138.2; score 12516.3; 1 fits; cancelled 0; points 69; region 2.0 to 18889.4609375 Hz
+  gain K 0.0203861279; delay -1.60594e-06 s; Es -32.52 dB; Ns -76.72 dB
+  pole 1: pair -3.22783 +/- j1.03422 Hz (|r| 3.38947 Hz, Q 0.525)
+  pole 2: real 19643.8 Hz (right half-plane)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  zero 3: real 19984.9 Hz (right half-plane)
+  steps (poles, zeros, score): 3/1 1.252e+04
+  inside the region (69 points): gain off by at most 1.9692 dB (rms 0.4203), phase by at most 9.466 deg (rms 1.467)
+  above the region at 21611.2 Hz: gain off by +0.022 dB, phase by +0.38 deg
+  above the region at 24725.0 Hz: gain off by +0.048 dB, phase by +0.75 deg
+  above the region at 28287.6 Hz: gain off by +0.083 dB, phase by +1.32 deg
+  above the region at 32363.4 Hz: gain off by +0.134 dB, phase by +2.34 deg
+  above the region at 37026.5 Hz: gain off by +0.212 dB, phase by +3.94 deg
+  above the region at 42361.5 Hz: gain off by +0.316 dB, phase by +6.63 deg
+  above the region at 48465.2 Hz: gain off by +0.451 dB, phase by +10.99 deg
+  above the region at 55448.4 Hz: gain off by +0.641 dB, phase by +18.26 deg
+  above the region at 63437.7 Hz: gain off by +0.894 dB, phase by +30.81 deg
+  above the region at 72578.2 Hz: gain off by +1.219 dB, phase by +53.80 deg
+  above the region at 83035.7 Hz: gain off by +1.844 dB, phase by +101.97 deg
+  above the region at 95000.0 Hz: gain off by +12.584 dB, phase by -72.70 deg
+
+Fixed Order 3 poles, two zeros fixed at 0 Hz, to 50 kHz, delay fitted (fixed_3_0o_50k): 0.02 s, exit 0
+  outcome fixed; 3 poles and 0 zeros free; chi2/nu 4.26882e+06; score 3.16226e+06; 1 fits; cancelled 0; points 76; region 2.0 to 48465.2265625 Hz
+  gain K -2359.83829; delay -8.31948e-08 s; Es -30.31 dB; Ns -77.15 dB
+  pole 1: pair -3.2639 +/- j0.715762 Hz (|r| 3.34146 Hz, Q 0.5119)
+  pole 2: real 113626 Hz (right half-plane)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  steps (poles, zeros, score): 3/0 3.162e+06
+  inside the region (76 points): gain off by at most 1.9380 dB (rms 0.4146), phase by at most 10.820 deg (rms 1.951)
+  above the region at 55448.4 Hz: gain off by -0.142 dB, phase by +13.57 deg
+  above the region at 63437.7 Hz: gain off by -0.136 dB, phase by +24.92 deg
+  above the region at 72578.2 Hz: gain off by -0.116 dB, phase by +46.33 deg
+  above the region at 83035.7 Hz: gain off by +0.139 dB, phase by +92.39 deg
+  above the region at 95000.0 Hz: gain off by +10.437 dB, phase by -85.08 deg
+
+Fixed Order 4 poles, two zeros fixed at 0 Hz, to 50 kHz, delay fitted (fixed_4_0o_50k): 0.02 s, exit 0
+  outcome fixed; 4 poles and 0 zeros free; chi2/nu 4.30001e+06; score 3.18254e+06; 1 fits; cancelled 0; points 76; region 2.0 to 48465.2265625 Hz
+  gain K -7.35284209e+09; delay -1.35342e-07 s; Es -30.30 dB; Ns -77.15 dB
+  pole 1: pair -3.26391 +/- j0.715878 Hz (|r| 3.34149 Hz, Q 0.5119)
+  pole 2: real 113716 Hz (right half-plane)
+  pole 3: real -3.11337e+06 Hz (left half-plane)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  steps (poles, zeros, score): 4/0 3.183e+06
+  inside the region (76 points): gain off by at most 1.9381 dB (rms 0.4146), phase by at most 10.820 deg (rms 1.951)
+  above the region at 55448.4 Hz: gain off by -0.142 dB, phase by +13.57 deg
+  above the region at 63437.7 Hz: gain off by -0.136 dB, phase by +24.93 deg
+  above the region at 72578.2 Hz: gain off by -0.116 dB, phase by +46.34 deg
+  above the region at 83035.7 Hz: gain off by +0.138 dB, phase by +92.40 deg
+  above the region at 95000.0 Hz: gain off by +10.436 dB, phase by -85.06 deg
+
+Fixed Order 3 poles, two zeros fixed at 0 Hz, over all points, delay fitted (fixed_3_0o_all): 0.02 s, exit 0
+  outcome fixed; 3 poles and 0 zeros free; chi2/nu 1.34902e+07; score 1.00778e+07; 1 fits; cancelled 0; points 81; region 2.0 to 95000.0 Hz
+  gain K -1974.63746; delay 2.49291e-07 s; Es -14.93 dB; Ns -77.23 dB
+  pole 1: real -2.87046 Hz (left half-plane)
+  pole 2: real -3.68976 Hz (left half-plane)
+  pole 3: real 94847.8 Hz (right half-plane)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  steps (poles, zeros, score): 3/0 1.008e+07
+  inside the region (81 points): gain off by at most 9.7429 dB (rms 1.1596), phase by at most 91.299 deg (rms 15.235)

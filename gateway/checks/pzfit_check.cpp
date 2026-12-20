@@ -212,6 +212,13 @@ PzSettings read_settings(yyjson_val* s) {
     ps.cancel = flag(s, "cancel");
     ps.fixed_poles = arr_cplx(yyjson_obj_get(s, "fixed_poles"));
     ps.fixed_zeros = arr_cplx(yyjson_obj_get(s, "fixed_zeros"));
+    yyjson_val* start = yyjson_obj_get(s, "start");  // a Refine: the reference keeps its start with the settings
+    if (start != nullptr && yyjson_is_obj(start)) {
+        ps.refine_only = true;
+        ps.start_poles = arr_cplx(yyjson_obj_get(start, "poles"));
+        ps.start_zeros = arr_cplx(yyjson_obj_get(start, "zeros"));
+        ps.start_delay = num(start, "delay", 0.0);
+    }
     return ps;
 }
 
@@ -517,12 +524,33 @@ void check_messages(yyjson_val* cases) {
          "settings.fixed_poles: each root a pair [real, imaginary] of finite numbers in Hz"},
         {"the region's ends crossed", R"({"f":[1,2],"re":[1,2],"im":[0,0],"settings":{"f_lo":100,"f_hi":10}})",
          "settings: f_lo below f_hi"},
+        {"a start that is no object", R"({"f":[1,2],"re":[1,2],"im":[0,0],"start":[1]})",
+         "start: an object {poles, zeros, delay}"},
+        {"a start's root not a pair", R"({"f":[1,2],"re":[1,2],"im":[0,0],"start":{"poles":[[-1,2,3]]}})",
+         "start.poles: each root a pair [real, imaginary] of finite numbers in Hz"},
     };
     for (const auto& b : bad) {
         FraFitRequest q;
         std::string e;
         const bool ok = parse_request(b.text, &q, &e);
         check_str(std::string("message, refused: ") + b.what, ok ? "taken" : e, b.error);
+    }
+    // a Refine: the table's free roots read as the start, the fit then refines them alone
+    {
+        FraFitRequest q;
+        std::string e;
+        const std::string refine = text.substr(0, text.size() - 1) +
+                                   R"(,"start":{"poles":[[-20,0],[-100,995]],"zeros":[[0.1,0]],"delay":0.00025}})";
+        if (check_true("message, a request with a start is read", parse_request(refine, &q, &e), e)) {
+            check_true("message, the start read: refine only, two poles listed, one zero, its delay",
+                       q.settings.refine_only && q.settings.start_poles.size() == 2 &&
+                           q.settings.start_zeros.size() == 1 && q.settings.start_delay == 0.00025,
+                       "read otherwise");
+            const PzResult rr = pz_fit(q.f, q.h, q.snr_db, q.settings);
+            check_str("message, a Refine's outcome", rr.ok ? rr.why : rr.error, "refined");
+            check_int("message, a Refine makes one fit, at the start's orders (3 poles)",
+                      rr.ok ? rr.steps.size() == 1 ? rr.steps[0].poles : -1 : -1, 3);
+        }
     }
     // a fit stopped by its caller
     PzSettings s;

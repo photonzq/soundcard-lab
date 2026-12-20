@@ -3602,6 +3602,13 @@ whose frequency is not above 0, with a value `null`, or with $H = 0$ is left out
 A request that does not read so is answered at once with `fra_fit`, `ok` false and `error` naming the field, such as
 "settings.poles: a whole number from 0 to 20".
 
+**Refine.** With `start`, `{poles, zeros, delay}`, the roots to start from as a table gives them (`[real, imaginary]`
+in Hz, a complex root standing for its pair) and a fitted delay's start (s), the gateway refines those roots alone at
+their numbers by Eq. 454 of the plan: no reweighted fit, no climb and no second start. `settings.fixed_poles` and
+`fixed_zeros` stay fixed beside them; `mode`, `poles`, `zeros` and `cancel` are not used, and the points need no noise.
+The reply's `why` is `refined`, with one step. The page's Refine sends the table shown this way, its roots marked fixed
+as the fixed ones.
+
 **The fit.** It runs on a task of its own with the gateway's lock released. After each fit of the climb and of the
 reduction the page gets `{type: "fra_fit_progress", id, poles, zeros, score}`, `score` the chosen test's ratio, at most
 1 for a good fit (`null` without noise). A page's newer request stops its older one, and
@@ -3613,7 +3620,7 @@ or the floor above 0); without it they are refused.
 
 | Field | Content |
 |---|---|
-| `why` | `good` (a good fit), `bounds` (none within the bounds: the closest kept), `points` (the climb stopped where a fit would have as many parameters as the data have real values: the closest kept) or `fixed` (Fixed Order) |
+| `why` | `good` (a good fit), `bounds` (none within the bounds: the closest kept), `points` (the climb stopped where a fit would have as many parameters as the data have real values: the closest kept), `fixed` (Fixed Order) or `refined` (a Refine) |
 | `gain`, `delay` | $K$ and $T$ (s) of Eq. 449 |
 | `poles`, `zeros` | The table: `[real, imaginary]` in Hz for each real root and the upper member of each pair (imaginary part above 0), the fixed ones included, ordered by modulus |
 | `pole_fixed`, `zero_fixed` | For each root of the table, true where it was entered as fixed |

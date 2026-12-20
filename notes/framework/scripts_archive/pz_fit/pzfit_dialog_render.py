@@ -5,8 +5,9 @@ WebSocket is a stand-in that keeps what the page sends and takes what the script
 made of it ("A, delay entered"), opens the dialog with Fit…, and shows the table in each of its three forms, then the fit
 copied into table 1. With --check-exe (the gateway's pzfit_check program) it then makes a fit as the page asks for one:
 the dialog's delay entered as 0.25 ms, Fit clicked, the request the page sent answered by the gateway's own code
-("pzfit_check --reply"), the reply delivered to the page, and the dialog and the plots shown with it. Each view is saved
-as a PNG; the console's JavaScript errors are printed.
+("pzfit_check --reply"), the reply delivered to the page, and the dialog and the plots shown with it; then roots are
+knocked off by hand: Fixed Order 6/6 with Cancel pairs, the fit copied into table 1, its two extra zeros deleted there,
+and Refine answered the same way. Each view is saved as a PNG; the console's JavaScript errors are printed.
 
     python pzfit_dialog_render.py OUT_DIR [--check-exe PATH] [--width 1600 --height 1100]
 """
@@ -144,6 +145,60 @@ async def end_to_end(cdp, args, out):
     await asyncio.sleep(0.5)
     print("  the status line: " + await cdp.js("document.getElementById('fra-fit-status').textContent"))
     await cdp.shot(out / "fit_dialog_end_to_end.png")
+    await knock_off(cdp, args, out, set_field)
+
+
+async def answer_last(cdp, args, out, tag):
+    """The page's newest fit request answered by the gateway's code (pzfit_check --reply) and handed back."""
+    sent = [json.loads(m) for m in await cdp.js("window.__sent")]
+    req = next((m for m in reversed(sent) if m.get("action") == "fit"), None)
+    if req is None:
+        print(f"  FAIL the page sent no fit request ({tag})")
+        return None, None
+    req_path, reply_path = out / f"{tag}_request.json", out / f"{tag}_reply.json"
+    req_path.write_text(json.dumps(req), encoding="utf-8")
+    subprocess.run([args.check_exe, "--reply", str(req_path), str(reply_path)], check=True)
+    reply = json.loads(reply_path.read_text(encoding="utf-8"))
+    await cdp.js(f"window.__deliver({json.dumps(reply)})")
+    await asyncio.sleep(0.5)
+    return req, reply
+
+
+async def knock_off(cdp, args, out, set_field):
+    """Knocking roots off by hand: Fixed Order 6/6 with Cancel pairs keeps two extra zeros (a pair); the fit copied
+    into table 1, every zero but the one near 0 Hz deleted there, and Refine fits the rest again."""
+    await cdp.js(f"({set_field})('fra-fit-mode', 'fixed')")
+    await cdp.js(f"({set_field})('fra-fit-poles', '6')")
+    await cdp.js(f"({set_field})('fra-fit-zeros', '6')")
+    await cdp.js("document.getElementById('fra-fit-pairs').click()")
+    await asyncio.sleep(0.2)
+    req, reply = await answer_last(cdp, args, out, "fixed66")
+    if reply is None:
+        return
+    print(f"  Fixed Order 6/6 with Cancel pairs: {reply.get('free_poles')} poles, {reply.get('free_zeros')} zeros, "
+          f"chi2/nu {reply.get('chi2_nu')}")
+    await cdp.js("document.getElementById('fra-fit-copy1').click()")
+    await asyncio.sleep(0.2)
+    # the zeros come last in the table, ordered by modulus, a pair on one row: every zero row but the first (the zero
+    # near 0 Hz) is deleted, the last first
+    extra = len(reply.get("zeros", [])) - 1
+    print(f"  the table's zero rows: {reply.get('zeros')}; deleting the last {extra}")
+    for _ in range(extra):
+        await cdp.js("(() => { const b = [...document.querySelectorAll('#fra-fit-table .fit-del')]; b.at(-1).click(); })()")
+        await asyncio.sleep(0.2)
+    await cdp.js("window.__sent.length = 0; document.getElementById('fra-fit-refine').click()")
+    await asyncio.sleep(0.2)
+    req, reply = await answer_last(cdp, args, out, "refine")
+    if reply is None:
+        return
+    st = req.get("start") or {}
+    print(f"  Refine's request: start with {len(st.get('poles', []))} poles and {len(st.get('zeros', []))} zeros listed "
+          f"(pairs once), delay {st.get('delay')} s, settings mode {req['settings']['mode']}")
+    print(f"  Refine's reply: {reply.get('why')}, {reply.get('free_poles')} poles, {reply.get('free_zeros')} zeros, "
+          f"chi2/nu {reply.get('chi2_nu')}")
+    print("  the status line: " + await cdp.js("document.getElementById('fra-fit-status').textContent"))
+    print("  the table shown: " + await cdp.js("document.getElementById('fra-fit-which').value"))
+    await cdp.shot(out / "fit_dialog_refine.png")
 
 
 async def run(args, cdp_port, url, out):

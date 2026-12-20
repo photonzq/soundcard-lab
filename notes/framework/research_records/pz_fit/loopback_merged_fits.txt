@@ -1,0 +1,604 @@
+first session, 2 Hz to 95 kHz: run 2, 81 points, offset 9907.362532 frames, level -10.0 dBFS
+second session, 0.5 to 20 Hz: run 2, 12 points, offset 9931.358809 frames, level -10.0 dBFS
+second session, 60 to 95.9 kHz: run 3, 25 points, offset 9931.358809 frames, level -10.0 dBFS
+offsets of the two sessions differ by 23.996276 frames
+run 2 against the first, 7 points from 2.7 to 20.0 Hz: gain differs by +0.0005 to +0.0154 dB; the phase as a delay of -21.8951 frames
+    re-referenced (23.996276 frames), at      2.674 Hz: gain +0.0107 dB, phase -0.147 deg
+    re-referenced (23.996276 frames), at      3.740 Hz: gain +0.0154 dB, phase -0.228 deg
+    re-referenced (23.996276 frames), at      5.230 Hz: gain +0.0060 dB, phase -0.036 deg
+    re-referenced (23.996276 frames), at      7.313 Hz: gain +0.0083 dB, phase -0.069 deg
+    re-referenced (23.996276 frames), at     10.227 Hz: gain +0.0022 dB, phase -0.027 deg
+    re-referenced (23.996276 frames), at     14.302 Hz: gain +0.0029 dB, phase -0.048 deg
+    re-referenced (23.996276 frames), at     20.000 Hz: gain +0.0005 dB, phase -0.014 deg
+run 3 against the first, 3 points from 63437.7 to 83035.7 Hz: gain differs by -0.0016 to +0.0003 dB; the phase as a delay of -23.9956 frames
+    re-referenced (23.996276 frames), at  63437.723 Hz: gain +0.0003 dB, phase -0.013 deg
+    re-referenced (23.996276 frames), at  72578.211 Hz: gain -0.0007 dB, phase -0.040 deg
+    re-referenced (23.996276 frames), at  83035.719 Hz: gain -0.0016 dB, phase -0.185 deg
+merged: 107 points from 0.5 Hz to 95900 Hz (5 below 2 Hz, 77 from the first session, 25 from 60 kHz)
+mid-band gain -33.6667 dB; -3 dB at 4.499 Hz and 89275.1 Hz (log interpolation between points)
+slope below 1 Hz: 15.98, 13.82 dB per octave; phase at 0.5 Hz 240.31 deg (0 to 360)
+top edge: 88690 Hz -2.75 dB; 90440 Hz -3.49 dB; 92224 Hz -5.27 dB; 94044 Hz -9.24 dB; 95900 Hz -15.49 dB
+  last step: -221.8 dB per octave
+
+Max Order to 50 kHz, floor 0 (m_max_50k): 0.92 s, exit 0
+  outcome good; 19 poles and 19 zeros free; chi2/nu 1.11269; score 0.803904; 20 fits; cancelled 0; points 81; region 0.5 to 48465.2265625 Hz
+  gain K 0.253797486; delay -4.08713e-07 s (-0.0785 frames)
+  pole 1: real -0.263755 Hz (left half-plane)
+  pole 2: real -0.727947 Hz (left half-plane)
+  pole 3: real -1.669 Hz (left half-plane)
+  pole 4: real -3.7252 Hz (left half-plane)
+  pole 5: real -12.6193 Hz (left half-plane)
+  pole 6: real -59.5429 Hz (left half-plane)
+  pole 7: real -321.623 Hz (left half-plane)
+  pole 8: pair -5080.43 +/- j5248.56 Hz (|r| 7304.67 Hz, Q 0.7189)
+  pole 9: pair -4102.27 +/- j13618.3 Hz (|r| 14222.8 Hz, Q 1.734)
+  pole 10: pair -4181.23 +/- j23957 Hz (|r| 24319.2 Hz, Q 2.908)
+  pole 11: real 24624.8 Hz (right half-plane)
+  pole 12: pair -2654.36 +/- j33423.3 Hz (|r| 33528.5 Hz, Q 6.316)
+  pole 13: pair 72574.3 +/- j122560 Hz (|r| 142436 Hz, Q 0.9813)
+  pole 14: real -258898 Hz (left half-plane)
+  zero 1: real 0.0397583 Hz (right half-plane)
+  zero 2: real 0.0441941 Hz (right half-plane)
+  zero 3: pair -0.0352459 +/- j0.0833467 Hz (|r| 0.0904928 Hz, Q 1.284)
+  zero 4: real -12.5652 Hz (left half-plane)
+  zero 5: real -59.4952 Hz (left half-plane)
+  zero 6: real -321.497 Hz (left half-plane)
+  zero 7: pair -5094.34 +/- j5254.69 Hz (|r| 7318.75 Hz, Q 0.7183)
+  zero 8: pair -4110.43 +/- j13623.1 Hz (|r| 14229.7 Hz, Q 1.731)
+  zero 9: pair -4182.33 +/- j23964.4 Hz (|r| 24326.7 Hz, Q 2.908)
+  zero 10: real 24727.8 Hz (right half-plane)
+  zero 11: pair -2652.87 +/- j33425.9 Hz (|r| 33531 Hz, Q 6.32)
+  zero 12: real -70068.4 Hz (left half-plane)
+  zero 13: pair 27121.2 +/- j72999.3 Hz (|r| 77874.7 Hz, Q 1.436)
+  steps (poles, zeros, score): 1/1 5.455e+07; 2/2 2.596e+06; 3/3 8.358e+05; 4/4 7.793e+05; 5/5 6759; 6/6 1811; 7/7 816; 8/8 783; 9/9 514.3; 10/10 749.3; 11/11 229.5; 12/12 214.6; 13/13 387.8; 14/14 107.8; 15/15 89.33; 16/16 31.85; 17/17 2.092; 18/18 1.975; 19/19 0.8039; 19/18 1.882
+  inside the region (81 points): gain off by at most 0.0031 dB (rms 0.0008), phase by at most 0.052 deg (rms 0.008)
+  above the region at 55448.4 Hz: gain off by +0.069 dB, phase by +0.25 deg
+  above the region at 60000.0 Hz: gain off by +0.209 dB, phase by +0.87 deg
+  above the region at 61183.9 Hz: gain off by +0.264 dB, phase by +1.13 deg
+  above the region at 62391.2 Hz: gain off by +0.328 dB, phase by +1.45 deg
+  above the region at 63622.3 Hz: gain off by +0.404 dB, phase by +1.86 deg
+  above the region at 64877.8 Hz: gain off by +0.494 dB, phase by +2.40 deg
+  above the region at 66157.9 Hz: gain off by +0.602 dB, phase by +3.08 deg
+  above the region at 67463.4 Hz: gain off by +0.732 dB, phase by +3.91 deg
+  above the region at 68794.6 Hz: gain off by +0.881 dB, phase by +4.92 deg
+  above the region at 70152.0 Hz: gain off by +1.051 dB, phase by +6.17 deg
+  above the region at 71536.3 Hz: gain off by +1.245 dB, phase by +7.74 deg
+  above the region at 72947.9 Hz: gain off by +1.467 dB, phase by +9.69 deg
+  above the region at 74387.3 Hz: gain off by +1.723 dB, phase by +12.09 deg
+  above the region at 75855.1 Hz: gain off by +2.014 dB, phase by +15.02 deg
+  above the region at 77351.9 Hz: gain off by +2.343 dB, phase by +18.57 deg
+  above the region at 78878.2 Hz: gain off by +2.705 dB, phase by +22.93 deg
+  above the region at 80434.7 Hz: gain off by +3.108 dB, phase by +28.26 deg
+  above the region at 82021.8 Hz: gain off by +3.564 dB, phase by +34.79 deg
+  above the region at 83640.3 Hz: gain off by +4.069 dB, phase by +42.74 deg
+  above the region at 85290.7 Hz: gain off by +4.624 dB, phase by +52.55 deg
+  above the region at 86973.7 Hz: gain off by +5.238 dB, phase by +64.96 deg
+  above the region at 88689.9 Hz: gain off by +5.992 dB, phase by +81.31 deg
+  above the region at 90439.9 Hz: gain off by +7.171 dB, phase by +103.47 deg
+  above the region at 92224.5 Hz: gain off by +9.405 dB, phase by +133.36 deg
+  above the region at 94044.3 Hz: gain off by +13.850 dB, phase by +175.68 deg
+  above the region at 95900.0 Hz: gain off by +20.584 dB, phase by -94.60 deg
+
+Max Order to 50 kHz, floor 1e-3 (m_max_50k_fl3): 0.05 s, exit 0
+  outcome good; 6 poles and 5 zeros free; chi2/nu 0.957793; score 0.710755; 8 fits; cancelled 0; points 81; region 0.5 to 48465.2265625 Hz
+  gain K -7246.54272; delay -3.99783e-06 s (-0.7676 frames)
+  pole 1: real -0.828368 Hz (left half-plane)
+  pole 2: real -1.56463 Hz (left half-plane)
+  pole 3: real -3.81012 Hz (left half-plane)
+  pole 4: pair -38266.3 +/- j83338.4 Hz (|r| 91703.9 Hz, Q 1.198)
+  pole 5: real 321370 Hz (right half-plane)
+  zero 1: real 0.186676 Hz (right half-plane)
+  zero 2: pair 0.0231588 +/- j0.190721 Hz (|r| 0.192121 Hz, Q 4.148)
+  zero 3: pair 31377.3 +/- j82121.3 Hz (|r| 87911.5 Hz, Q 1.401)
+  steps (poles, zeros, score): 1/1 3.152e+05; 2/2 1939; 3/3 1782; 4/4 132.7; 5/5 4.945; 6/6 0.6849; 6/5 0.7108; 6/4 1.75
+  inside the region (81 points): gain off by at most 0.0137 dB (rms 0.0063), phase by at most 0.099 deg (rms 0.034)
+  above the region at 55448.4 Hz: gain off by -0.014 dB, phase by +0.20 deg
+  above the region at 60000.0 Hz: gain off by -0.016 dB, phase by +0.68 deg
+  above the region at 61183.9 Hz: gain off by -0.015 dB, phase by +0.86 deg
+  above the region at 62391.2 Hz: gain off by -0.015 dB, phase by +1.09 deg
+  above the region at 63622.3 Hz: gain off by -0.016 dB, phase by +1.39 deg
+  above the region at 64877.8 Hz: gain off by -0.015 dB, phase by +1.79 deg
+  above the region at 66157.9 Hz: gain off by -0.011 dB, phase by +2.28 deg
+  above the region at 67463.4 Hz: gain off by -0.002 dB, phase by +2.88 deg
+  above the region at 68794.6 Hz: gain off by +0.009 dB, phase by +3.60 deg
+  above the region at 70152.0 Hz: gain off by +0.021 dB, phase by +4.50 deg
+  above the region at 71536.3 Hz: gain off by +0.036 dB, phase by +5.63 deg
+  above the region at 72947.9 Hz: gain off by +0.058 dB, phase by +7.04 deg
+  above the region at 74387.3 Hz: gain off by +0.091 dB, phase by +8.81 deg
+  above the region at 75855.1 Hz: gain off by +0.137 dB, phase by +10.98 deg
+  above the region at 77351.9 Hz: gain off by +0.197 dB, phase by +13.65 deg
+  above the region at 78878.2 Hz: gain off by +0.268 dB, phase by +16.97 deg
+  above the region at 80434.7 Hz: gain off by +0.359 dB, phase by +21.12 deg
+  above the region at 82021.8 Hz: gain off by +0.483 dB, phase by +26.33 deg
+  above the region at 83640.3 Hz: gain off by +0.636 dB, phase by +32.81 deg
+  above the region at 85290.7 Hz: gain off by +0.823 dB, phase by +41.02 deg
+  above the region at 86973.7 Hz: gain off by +1.055 dB, phase by +51.70 deg
+  above the region at 88689.9 Hz: gain off by +1.413 dB, phase by +66.19 deg
+  above the region at 90439.9 Hz: gain off by +2.186 dB, phase by +86.41 deg
+  above the region at 92224.5 Hz: gain off by +4.004 dB, phase by +114.27 deg
+  above the region at 94044.3 Hz: gain off by +8.026 dB, phase by +154.52 deg
+  above the region at 95900.0 Hz: gain off by +14.330 dB, phase by -117.86 deg
+
+Max Order to 86 kHz, floor 1e-3 (m_max_86k_fl3): 0.06 s, exit 0
+  outcome good; 8 poles and 8 zeros free; chi2/nu 1.28207; score 0.976609; 9 fits; cancelled 0; points 101; region 0.5 to 85290.71875 Hz
+  gain K 0.0066411431; delay 6.28182e-06 s (+1.2061 frames)
+  pole 1: real -0.828596 Hz (left half-plane)
+  pole 2: real -1.56426 Hz (left half-plane)
+  pole 3: real -3.81046 Hz (left half-plane)
+  pole 4: real 71704.4 Hz (right half-plane)
+  pole 5: pair 61430.4 +/- j42661 Hz (|r| 74790.8 Hz, Q 0.6087)
+  pole 6: pair -12229.3 +/- j92446.7 Hz (|r| 93252.1 Hz, Q 3.813)
+  zero 1: real 0.186546 Hz (right half-plane)
+  zero 2: pair 0.0231965 +/- j0.190647 Hz (|r| 0.192053 Hz, Q 4.14)
+  zero 3: pair -68109.5 +/- j30568.1 Hz (|r| 74654.6 Hz, Q 0.548)
+  zero 4: pair 11191.7 +/- j94983.5 Hz (|r| 95640.6 Hz, Q 4.273)
+  zero 5: real 213485 Hz (right half-plane)
+  steps (poles, zeros, score): 1/1 6.711e+05; 2/2 2.702e+05; 3/3 1.121e+04; 4/4 9187; 5/5 1376; 6/6 1378; 7/7 1.181; 8/8 0.9766; 8/7 1.003
+  inside the region (101 points): gain off by at most 0.0138 dB (rms 0.0059), phase by at most 0.141 deg (rms 0.048)
+  above the region at 86973.7 Hz: gain off by -0.028 dB, phase by +1.17 deg
+  above the region at 88689.9 Hz: gain off by +0.014 dB, phase by +4.17 deg
+  above the region at 90439.9 Hz: gain off by +0.411 dB, phase by +11.01 deg
+  above the region at 92224.5 Hz: gain off by +1.806 dB, phase by +23.81 deg
+  above the region at 94044.3 Hz: gain off by +5.394 dB, phase by +47.78 deg
+  above the region at 95900.0 Hz: gain off by +11.294 dB, phase by +118.61 deg
+
+Max Order over all points, floor 1e-3 (m_max_all_fl3): 0.28 s, exit 0
+  outcome good; 13 poles and 12 zeros free; chi2/nu 0.780544; score 0.59572; 15 fits; cancelled 0; points 107; region 0.5 to 95900.0 Hz
+  gain K 2311.06799; delay 1.01685e-05 s (+1.9524 frames)
+  pole 1: real -0.827764 Hz (left half-plane)
+  pole 2: real -1.5656 Hz (left half-plane)
+  pole 3: real -3.80923 Hz (left half-plane)
+  pole 4: pair 75432.7 +/- j15977.7 Hz (|r| 77106.3 Hz, Q 0.5111)
+  pole 5: pair 61477.7 +/- j51821.4 Hz (|r| 80405.1 Hz, Q 0.6539)
+  pole 6: pair -7073.71 +/- j88727.4 Hz (|r| 89008.9 Hz, Q 6.292)
+  pole 7: pair -6511.37 +/- j93558.3 Hz (|r| 93784.6 Hz, Q 7.202)
+  pole 8: pair -6297 +/- j102400 Hz (|r| 102593 Hz, Q 8.146)
+  zero 1: real 0.187071 Hz (right half-plane)
+  zero 2: pair 0.0230384 +/- j0.190933 Hz (|r| 0.192318 Hz, Q 4.174)
+  zero 3: real -60171 Hz (left half-plane)
+  zero 4: pair -58237.3 +/- j50624.1 Hz (|r| 77164.7 Hz, Q 0.6625)
+  zero 5: pair -6463.08 +/- j88259.9 Hz (|r| 88496.2 Hz, Q 6.846)
+  zero 6: pair 1005 +/- j96004.6 Hz (|r| 96009.9 Hz, Q 47.77)
+  zero 7: pair 12783.9 +/- j98026.4 Hz (|r| 98856.5 Hz, Q 3.866)
+  steps (poles, zeros, score): 1/1 5.178e+05; 2/2 4.596e+05; 3/3 3.807e+05; 4/4 3.557e+05; 5/5 1.357e+05; 6/6 2953; 7/7 1789; 8/8 473.5; 9/9 277.2; 10/10 3.149; 11/11 2.253; 12/12 2.093; 13/13 0.5924; 13/12 0.5957; 13/11 1.242
+  inside the region (107 points): gain off by at most 0.0133 dB (rms 0.0054), phase by at most 0.099 deg (rms 0.031)
+
+Max Order to 50 kHz, floor 1e-2 (m_max_50k_fl2): 0.05 s, exit 0
+  outcome good; 5 poles and 5 zeros free; chi2/nu 0.0666047; score 0.0494684; 6 fits; cancelled 0; points 81; region 0.5 to 48465.2265625 Hz
+  gain K 0.00170804347; delay 2.06819e-06 s (+0.3971 frames)
+  pole 1: real -0.829514 Hz (left half-plane)
+  pole 2: real -1.56297 Hz (left half-plane)
+  pole 3: real -3.81143 Hz (left half-plane)
+  pole 4: real 60523.9 Hz (right half-plane)
+  pole 5: real -118088 Hz (left half-plane)
+  zero 1: real 0.186622 Hz (right half-plane)
+  zero 2: pair 0.0230501 +/- j0.190548 Hz (|r| 0.191938 Hz, Q 4.163)
+  zero 3: real -58532 Hz (left half-plane)
+  zero 4: real 1.48156e+06 Hz (right half-plane)
+  steps (poles, zeros, score): 1/1 1757; 2/2 21.48; 3/3 19.93; 4/4 1.327; 5/5 0.04947; 5/4 1.339
+  inside the region (81 points): gain off by at most 0.0175 dB (rms 0.0072), phase by at most 0.667 deg (rms 0.134)
+  above the region at 55448.4 Hz: gain off by +0.043 dB, phase by +3.26 deg
+  above the region at 60000.0 Hz: gain off by +0.068 dB, phase by +6.32 deg
+  above the region at 61183.9 Hz: gain off by +0.075 dB, phase by +7.33 deg
+  above the region at 62391.2 Hz: gain off by +0.081 dB, phase by +8.47 deg
+  above the region at 63622.3 Hz: gain off by +0.086 dB, phase by +9.78 deg
+  above the region at 64877.8 Hz: gain off by +0.091 dB, phase by +11.26 deg
+  above the region at 66157.9 Hz: gain off by +0.098 dB, phase by +12.96 deg
+  above the region at 67463.4 Hz: gain off by +0.109 dB, phase by +14.85 deg
+  above the region at 68794.6 Hz: gain off by +0.119 dB, phase by +16.99 deg
+  above the region at 70152.0 Hz: gain off by +0.128 dB, phase by +19.40 deg
+  above the region at 71536.3 Hz: gain off by +0.136 dB, phase by +22.16 deg
+  above the region at 72947.9 Hz: gain off by +0.148 dB, phase by +25.32 deg
+  above the region at 74387.3 Hz: gain off by +0.166 dB, phase by +28.93 deg
+  above the region at 75855.1 Hz: gain off by +0.190 dB, phase by +33.05 deg
+  above the region at 77351.9 Hz: gain off by +0.223 dB, phase by +37.76 deg
+  above the region at 78878.2 Hz: gain off by +0.260 dB, phase by +43.21 deg
+  above the region at 80434.7 Hz: gain off by +0.308 dB, phase by +49.56 deg
+  above the region at 82021.8 Hz: gain off by +0.382 dB, phase by +57.01 deg
+  above the region at 83640.3 Hz: gain off by +0.476 dB, phase by +65.76 deg
+  above the region at 85290.7 Hz: gain off by +0.595 dB, phase by +76.23 deg
+  above the region at 86973.7 Hz: gain off by +0.749 dB, phase by +89.16 deg
+  above the region at 88689.9 Hz: gain off by +1.021 dB, phase by +105.85 deg
+  above the region at 90439.9 Hz: gain off by +1.700 dB, phase by +128.18 deg
+  above the region at 92224.5 Hz: gain off by +3.416 dB, phase by +158.06 deg
+  above the region at 94044.3 Hz: gain off by +7.329 dB, phase by -159.83 deg
+  above the region at 95900.0 Hz: gain off by +13.518 dB, phase by -70.50 deg
+
+Fixed Order 3 poles, three zeros fixed at 0 Hz, to 1 kHz (m_fixed_3_0o_1k): 0.02 s, exit 0
+  outcome fixed; 3 poles and 0 zeros free; chi2/nu 3903.41; score 2736.54; 1 fits; cancelled 0; points 52; region 0.5 to 977.5271606445312 Hz
+  gain K 0.0207295203; delay -1.83306e-06 s (-0.3519 frames)
+  pole 1: pair -1.09783 +/- j0.744537 Hz (|r| 1.32649 Hz, Q 0.6041)
+  pole 2: real -4.27564 Hz (left half-plane)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  zero 3: real 0 Hz (right half-plane) (fixed)
+  steps (poles, zeros, score): 3/0 2737
+  inside the region (52 points): gain off by at most 1.6084 dB (rms 0.2941), phase by at most 13.011 deg (rms 2.017)
+  above the region at 1118.4 Hz: gain off by -0.002 dB, phase by +0.02 deg
+  above the region at 1279.5 Hz: gain off by -0.002 dB, phase by +0.02 deg
+  above the region at 1463.9 Hz: gain off by -0.002 dB, phase by +0.02 deg
+  above the region at 1674.8 Hz: gain off by -0.002 dB, phase by +0.03 deg
+  above the region at 1916.1 Hz: gain off by -0.002 dB, phase by +0.04 deg
+  above the region at 2192.2 Hz: gain off by -0.003 dB, phase by +0.05 deg
+  above the region at 2508.1 Hz: gain off by -0.003 dB, phase by +0.06 deg
+  above the region at 2869.4 Hz: gain off by -0.003 dB, phase by +0.07 deg
+  above the region at 3282.9 Hz: gain off by -0.003 dB, phase by +0.08 deg
+  above the region at 3755.9 Hz: gain off by -0.002 dB, phase by +0.10 deg
+  above the region at 4297.1 Hz: gain off by -0.002 dB, phase by +0.13 deg
+  above the region at 4916.2 Hz: gain off by -0.001 dB, phase by +0.16 deg
+  above the region at 5624.6 Hz: gain off by +0.002 dB, phase by +0.19 deg
+  above the region at 6435.0 Hz: gain off by +0.006 dB, phase by +0.23 deg
+  above the region at 7362.2 Hz: gain off by +0.010 dB, phase by +0.27 deg
+  above the region at 8423.0 Hz: gain off by +0.015 dB, phase by +0.31 deg
+  above the region at 9636.7 Hz: gain off by +0.020 dB, phase by +0.36 deg
+  above the region at 11025.2 Hz: gain off by +0.024 dB, phase by +0.44 deg
+  above the region at 12613.7 Hz: gain off by +0.030 dB, phase by +0.56 deg
+  above the region at 14431.2 Hz: gain off by +0.042 dB, phase by +0.74 deg
+  above the region at 16510.5 Hz: gain off by +0.060 dB, phase by +0.94 deg
+  above the region at 18889.5 Hz: gain off by +0.077 dB, phase by +1.22 deg
+  above the region at 21611.2 Hz: gain off by +0.098 dB, phase by +1.66 deg
+  above the region at 24725.0 Hz: gain off by +0.134 dB, phase by +2.29 deg
+  above the region at 28287.6 Hz: gain off by +0.179 dB, phase by +3.17 deg
+  above the region at 32363.4 Hz: gain off by +0.239 dB, phase by +4.55 deg
+  above the region at 37026.5 Hz: gain off by +0.324 dB, phase by +6.56 deg
+  above the region at 42361.5 Hz: gain off by +0.434 dB, phase by +9.72 deg
+  above the region at 48465.2 Hz: gain off by +0.575 dB, phase by +14.61 deg
+  above the region at 55448.4 Hz: gain off by +0.769 dB, phase by +22.48 deg
+  above the region at 60000.0 Hz: gain off by +0.914 dB, phase by +29.38 deg
+  above the region at 61183.9 Hz: gain off by +0.953 dB, phase by +31.44 deg
+  above the region at 62391.2 Hz: gain off by +0.993 dB, phase by +33.66 deg
+  above the region at 63622.3 Hz: gain off by +1.032 dB, phase by +36.09 deg
+  above the region at 64877.8 Hz: gain off by +1.072 dB, phase by +38.74 deg
+  above the region at 66157.9 Hz: gain off by +1.116 dB, phase by +41.64 deg
+  above the region at 67463.4 Hz: gain off by +1.165 dB, phase by +44.79 deg
+  above the region at 68794.6 Hz: gain off by +1.215 dB, phase by +48.22 deg
+  above the region at 70152.0 Hz: gain off by +1.264 dB, phase by +51.98 deg
+  above the region at 71536.3 Hz: gain off by +1.314 dB, phase by +56.13 deg
+  above the region at 72947.9 Hz: gain off by +1.369 dB, phase by +60.72 deg
+  above the region at 74387.3 Hz: gain off by +1.431 dB, phase by +65.82 deg
+  above the region at 75855.1 Hz: gain off by +1.501 dB, phase by +71.47 deg
+  above the region at 77351.9 Hz: gain off by +1.581 dB, phase by +77.77 deg
+  above the region at 78878.2 Hz: gain off by +1.667 dB, phase by +84.86 deg
+  above the region at 80434.7 Hz: gain off by +1.765 dB, phase by +92.90 deg
+  above the region at 82021.8 Hz: gain off by +1.890 dB, phase by +102.09 deg
+  above the region at 83640.3 Hz: gain off by +2.037 dB, phase by +112.64 deg
+  above the region at 85290.7 Hz: gain off by +2.211 dB, phase by +124.98 deg
+  above the region at 86973.7 Hz: gain off by +2.421 dB, phase by +139.81 deg
+  above the region at 88689.9 Hz: gain off by +2.750 dB, phase by +158.48 deg
+  above the region at 90439.9 Hz: gain off by +3.488 dB, phase by -177.16 deg
+  above the region at 92224.5 Hz: gain off by +5.264 dB, phase by -145.19 deg
+  above the region at 94044.3 Hz: gain off by +9.239 dB, phase by -100.92 deg
+  above the region at 95900.0 Hz: gain off by +15.492 dB, phase by -9.38 deg
+
+Fixed Order 3 poles and 3 zeros to 1 kHz, floor 1e-3 (m_fixed_3_3_1k_fl3): 0.02 s, exit 0
+  outcome fixed; 3 poles and 3 zeros free; chi2/nu 1.03822; score 0.724501; 1 fits; cancelled 0; points 52; region 0.5 to 977.5271606445312 Hz
+  gain K 0.0207144757; delay -1.88069e-06 s (-0.3611 frames)
+  pole 1: real -0.824451 Hz (left half-plane)
+  pole 2: real -1.57096 Hz (left half-plane)
+  pole 3: real -3.80428 Hz (left half-plane)
+  zero 1: real 0.189096 Hz (right half-plane)
+  zero 2: pair 0.0224383 +/- j0.192057 Hz (|r| 0.193363 Hz, Q 4.309)
+  steps (poles, zeros, score): 3/3 0.7245
+  inside the region (52 points): gain off by at most 0.0120 dB (rms 0.0062), phase by at most 0.101 deg (rms 0.038)
+  above the region at 1118.4 Hz: gain off by -0.008 dB, phase by +0.03 deg
+  above the region at 1279.5 Hz: gain off by -0.008 dB, phase by +0.04 deg
+  above the region at 1463.9 Hz: gain off by -0.008 dB, phase by +0.05 deg
+  above the region at 1674.8 Hz: gain off by -0.009 dB, phase by +0.06 deg
+  above the region at 1916.1 Hz: gain off by -0.009 dB, phase by +0.07 deg
+  above the region at 2192.2 Hz: gain off by -0.009 dB, phase by +0.08 deg
+  above the region at 2508.1 Hz: gain off by -0.009 dB, phase by +0.10 deg
+  above the region at 2869.4 Hz: gain off by -0.009 dB, phase by +0.12 deg
+  above the region at 3282.9 Hz: gain off by -0.009 dB, phase by +0.14 deg
+  above the region at 3755.9 Hz: gain off by -0.009 dB, phase by +0.17 deg
+  above the region at 4297.1 Hz: gain off by -0.008 dB, phase by +0.20 deg
+  above the region at 4916.2 Hz: gain off by -0.007 dB, phase by +0.24 deg
+  above the region at 5624.6 Hz: gain off by -0.004 dB, phase by +0.29 deg
+  above the region at 6435.0 Hz: gain off by -0.001 dB, phase by +0.34 deg
+  above the region at 7362.2 Hz: gain off by +0.004 dB, phase by +0.39 deg
+  above the region at 8423.0 Hz: gain off by +0.009 dB, phase by +0.45 deg
+  above the region at 9636.7 Hz: gain off by +0.014 dB, phase by +0.52 deg
+  above the region at 11025.2 Hz: gain off by +0.018 dB, phase by +0.63 deg
+  above the region at 12613.7 Hz: gain off by +0.024 dB, phase by +0.78 deg
+  above the region at 14431.2 Hz: gain off by +0.036 dB, phase by +0.99 deg
+  above the region at 16510.5 Hz: gain off by +0.053 dB, phase by +1.23 deg
+  above the region at 18889.5 Hz: gain off by +0.071 dB, phase by +1.55 deg
+  above the region at 21611.2 Hz: gain off by +0.092 dB, phase by +2.03 deg
+  above the region at 24725.0 Hz: gain off by +0.128 dB, phase by +2.72 deg
+  above the region at 28287.6 Hz: gain off by +0.173 dB, phase by +3.66 deg
+  above the region at 32363.4 Hz: gain off by +0.232 dB, phase by +5.10 deg
+  above the region at 37026.5 Hz: gain off by +0.318 dB, phase by +7.19 deg
+  above the region at 42361.5 Hz: gain off by +0.428 dB, phase by +10.44 deg
+  above the region at 48465.2 Hz: gain off by +0.569 dB, phase by +15.44 deg
+  above the region at 55448.4 Hz: gain off by +0.763 dB, phase by +23.43 deg
+  above the region at 60000.0 Hz: gain off by +0.907 dB, phase by +30.41 deg
+  above the region at 61183.9 Hz: gain off by +0.947 dB, phase by +32.49 deg
+  above the region at 62391.2 Hz: gain off by +0.986 dB, phase by +34.73 deg
+  above the region at 63622.3 Hz: gain off by +1.025 dB, phase by +37.18 deg
+  above the region at 64877.8 Hz: gain off by +1.066 dB, phase by +39.85 deg
+  above the region at 66157.9 Hz: gain off by +1.110 dB, phase by +42.78 deg
+  above the region at 67463.4 Hz: gain off by +1.159 dB, phase by +45.95 deg
+  above the region at 68794.6 Hz: gain off by +1.209 dB, phase by +49.40 deg
+  above the region at 70152.0 Hz: gain off by +1.258 dB, phase by +53.18 deg
+  above the region at 71536.3 Hz: gain off by +1.308 dB, phase by +57.36 deg
+  above the region at 72947.9 Hz: gain off by +1.363 dB, phase by +61.97 deg
+  above the region at 74387.3 Hz: gain off by +1.425 dB, phase by +67.09 deg
+  above the region at 75855.1 Hz: gain off by +1.495 dB, phase by +72.78 deg
+  above the region at 77351.9 Hz: gain off by +1.575 dB, phase by +79.10 deg
+  above the region at 78878.2 Hz: gain off by +1.661 dB, phase by +86.21 deg
+  above the region at 80434.7 Hz: gain off by +1.759 dB, phase by +94.28 deg
+  above the region at 82021.8 Hz: gain off by +1.884 dB, phase by +103.50 deg
+  above the region at 83640.3 Hz: gain off by +2.031 dB, phase by +114.08 deg
+  above the region at 85290.7 Hz: gain off by +2.204 dB, phase by +126.44 deg
+  above the region at 86973.7 Hz: gain off by +2.415 dB, phase by +141.31 deg
+  above the region at 88689.9 Hz: gain off by +2.744 dB, phase by +160.00 deg
+  above the region at 90439.9 Hz: gain off by +3.482 dB, phase by -175.61 deg
+  above the region at 92224.5 Hz: gain off by +5.258 dB, phase by -143.61 deg
+  above the region at 94044.3 Hz: gain off by +9.233 dB, phase by -99.30 deg
+  above the region at 95900.0 Hz: gain off by +15.486 dB, phase by -7.73 deg
+
+Fixed Order 2 poles, two zeros fixed at 0 Hz, to 1 kHz (m_fixed_2_0o_1k): 0.02 s, exit 0
+  outcome fixed; 2 poles and 0 zeros free; chi2/nu 117554; score 82536.7; 1 fits; cancelled 0; points 52; region 0.5 to 977.5271606445312 Hz
+  gain K 0.0207264524; delay -1.85886e-06 s (-0.3569 frames)
+  pole 1: pair -3.21354 +/- j1.67249 Hz (|r| 3.62271 Hz, Q 0.5637)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  steps (poles, zeros, score): 2/0 8.254e+04
+  inside the region (52 points): gain off by at most 3.1363 dB (rms 0.9319), phase by at most 74.330 deg (rms 13.936)
+  above the region at 1118.4 Hz: gain off by -0.003 dB, phase by +0.02 deg
+  above the region at 1279.5 Hz: gain off by -0.003 dB, phase by +0.03 deg
+  above the region at 1463.9 Hz: gain off by -0.003 dB, phase by +0.04 deg
+  above the region at 1674.8 Hz: gain off by -0.004 dB, phase by +0.05 deg
+  above the region at 1916.1 Hz: gain off by -0.004 dB, phase by +0.05 deg
+  above the region at 2192.2 Hz: gain off by -0.004 dB, phase by +0.07 deg
+  above the region at 2508.1 Hz: gain off by -0.004 dB, phase by +0.08 deg
+  above the region at 2869.4 Hz: gain off by -0.004 dB, phase by +0.09 deg
+  above the region at 3282.9 Hz: gain off by -0.004 dB, phase by +0.11 deg
+  above the region at 3755.9 Hz: gain off by -0.004 dB, phase by +0.14 deg
+  above the region at 4297.1 Hz: gain off by -0.003 dB, phase by +0.17 deg
+  above the region at 4916.2 Hz: gain off by -0.002 dB, phase by +0.20 deg
+  above the region at 5624.6 Hz: gain off by +0.001 dB, phase by +0.24 deg
+  above the region at 6435.0 Hz: gain off by +0.004 dB, phase by +0.29 deg
+  above the region at 7362.2 Hz: gain off by +0.009 dB, phase by +0.34 deg
+  above the region at 8423.0 Hz: gain off by +0.014 dB, phase by +0.39 deg
+  above the region at 9636.7 Hz: gain off by +0.019 dB, phase by +0.45 deg
+  above the region at 11025.2 Hz: gain off by +0.023 dB, phase by +0.54 deg
+  above the region at 12613.7 Hz: gain off by +0.029 dB, phase by +0.68 deg
+  above the region at 14431.2 Hz: gain off by +0.041 dB, phase by +0.87 deg
+  above the region at 16510.5 Hz: gain off by +0.058 dB, phase by +1.10 deg
+  above the region at 18889.5 Hz: gain off by +0.076 dB, phase by +1.40 deg
+  above the region at 21611.2 Hz: gain off by +0.097 dB, phase by +1.86 deg
+  above the region at 24725.0 Hz: gain off by +0.133 dB, phase by +2.52 deg
+  above the region at 28287.6 Hz: gain off by +0.178 dB, phase by +3.44 deg
+  above the region at 32363.4 Hz: gain off by +0.237 dB, phase by +4.85 deg
+  above the region at 37026.5 Hz: gain off by +0.323 dB, phase by +6.90 deg
+  above the region at 42361.5 Hz: gain off by +0.433 dB, phase by +10.11 deg
+  above the region at 48465.2 Hz: gain off by +0.574 dB, phase by +15.06 deg
+  above the region at 55448.4 Hz: gain off by +0.768 dB, phase by +23.00 deg
+  above the region at 60000.0 Hz: gain off by +0.912 dB, phase by +29.94 deg
+  above the region at 61183.9 Hz: gain off by +0.952 dB, phase by +32.00 deg
+  above the region at 62391.2 Hz: gain off by +0.991 dB, phase by +34.24 deg
+  above the region at 63622.3 Hz: gain off by +1.030 dB, phase by +36.68 deg
+  above the region at 64877.8 Hz: gain off by +1.071 dB, phase by +39.34 deg
+  above the region at 66157.9 Hz: gain off by +1.115 dB, phase by +42.26 deg
+  above the region at 67463.4 Hz: gain off by +1.164 dB, phase by +45.42 deg
+  above the region at 68794.6 Hz: gain off by +1.214 dB, phase by +48.86 deg
+  above the region at 70152.0 Hz: gain off by +1.263 dB, phase by +52.63 deg
+  above the region at 71536.3 Hz: gain off by +1.313 dB, phase by +56.79 deg
+  above the region at 72947.9 Hz: gain off by +1.368 dB, phase by +61.40 deg
+  above the region at 74387.3 Hz: gain off by +1.430 dB, phase by +66.51 deg
+  above the region at 75855.1 Hz: gain off by +1.500 dB, phase by +72.18 deg
+  above the region at 77351.9 Hz: gain off by +1.580 dB, phase by +78.49 deg
+  above the region at 78878.2 Hz: gain off by +1.666 dB, phase by +85.59 deg
+  above the region at 80434.7 Hz: gain off by +1.764 dB, phase by +93.64 deg
+  above the region at 82021.8 Hz: gain off by +1.889 dB, phase by +102.85 deg
+  above the region at 83640.3 Hz: gain off by +2.036 dB, phase by +113.42 deg
+  above the region at 85290.7 Hz: gain off by +2.209 dB, phase by +125.77 deg
+  above the region at 86973.7 Hz: gain off by +2.420 dB, phase by +140.62 deg
+  above the region at 88689.9 Hz: gain off by +2.749 dB, phase by +159.30 deg
+  above the region at 90439.9 Hz: gain off by +3.487 dB, phase by -176.32 deg
+  above the region at 92224.5 Hz: gain off by +5.263 dB, phase by -144.33 deg
+  above the region at 94044.3 Hz: gain off by +9.238 dB, phase by -100.04 deg
+  above the region at 95900.0 Hz: gain off by +15.491 dB, phase by -8.49 deg
+
+Fixed Order 4 poles, four zeros fixed at 0 Hz, to 1 kHz, floor 1e-3 (m_fixed_4_0o4_1k_fl3): 0.02 s, exit 0
+  outcome fixed; 4 poles and 0 zeros free; chi2/nu 1.12785; score 0.789492; 1 fits; cancelled 0; points 52; region 0.5 to 977.5271606445312 Hz
+  gain K 0.0207134708; delay -1.88307e-06 s (-0.3615 frames)
+  pole 1: real -0.26929 Hz (left half-plane)
+  pole 2: real -0.759459 Hz (left half-plane)
+  pole 3: real -1.61227 Hz (left half-plane)
+  pole 4: real -3.79065 Hz (left half-plane)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  zero 3: real 0 Hz (right half-plane) (fixed)
+  zero 4: real 0 Hz (right half-plane) (fixed)
+  steps (poles, zeros, score): 4/0 0.7895
+  inside the region (52 points): gain off by at most 0.0119 dB (rms 0.0067), phase by at most 0.111 deg (rms 0.040)
+  above the region at 1118.4 Hz: gain off by -0.009 dB, phase by +0.03 deg
+  above the region at 1279.5 Hz: gain off by -0.009 dB, phase by +0.04 deg
+  above the region at 1463.9 Hz: gain off by -0.009 dB, phase by +0.05 deg
+  above the region at 1674.8 Hz: gain off by -0.009 dB, phase by +0.06 deg
+  above the region at 1916.1 Hz: gain off by -0.009 dB, phase by +0.07 deg
+  above the region at 2192.2 Hz: gain off by -0.009 dB, phase by +0.08 deg
+  above the region at 2508.1 Hz: gain off by -0.009 dB, phase by +0.10 deg
+  above the region at 2869.4 Hz: gain off by -0.010 dB, phase by +0.12 deg
+  above the region at 3282.9 Hz: gain off by -0.010 dB, phase by +0.14 deg
+  above the region at 3755.9 Hz: gain off by -0.009 dB, phase by +0.17 deg
+  above the region at 4297.1 Hz: gain off by -0.009 dB, phase by +0.20 deg
+  above the region at 4916.2 Hz: gain off by -0.007 dB, phase by +0.25 deg
+  above the region at 5624.6 Hz: gain off by -0.005 dB, phase by +0.29 deg
+  above the region at 6435.0 Hz: gain off by -0.001 dB, phase by +0.34 deg
+  above the region at 7362.2 Hz: gain off by +0.003 dB, phase by +0.40 deg
+  above the region at 8423.0 Hz: gain off by +0.009 dB, phase by +0.46 deg
+  above the region at 9636.7 Hz: gain off by +0.013 dB, phase by +0.53 deg
+  above the region at 11025.2 Hz: gain off by +0.018 dB, phase by +0.64 deg
+  above the region at 12613.7 Hz: gain off by +0.023 dB, phase by +0.79 deg
+  above the region at 14431.2 Hz: gain off by +0.035 dB, phase by +1.00 deg
+  above the region at 16510.5 Hz: gain off by +0.053 dB, phase by +1.24 deg
+  above the region at 18889.5 Hz: gain off by +0.071 dB, phase by +1.56 deg
+  above the region at 21611.2 Hz: gain off by +0.092 dB, phase by +2.05 deg
+  above the region at 24725.0 Hz: gain off by +0.128 dB, phase by +2.74 deg
+  above the region at 28287.6 Hz: gain off by +0.172 dB, phase by +3.68 deg
+  above the region at 32363.4 Hz: gain off by +0.232 dB, phase by +5.13 deg
+  above the region at 37026.5 Hz: gain off by +0.317 dB, phase by +7.23 deg
+  above the region at 42361.5 Hz: gain off by +0.427 dB, phase by +10.48 deg
+  above the region at 48465.2 Hz: gain off by +0.568 dB, phase by +15.48 deg
+  above the region at 55448.4 Hz: gain off by +0.763 dB, phase by +23.48 deg
+  above the region at 60000.0 Hz: gain off by +0.907 dB, phase by +30.46 deg
+  above the region at 61183.9 Hz: gain off by +0.946 dB, phase by +32.54 deg
+  above the region at 62391.2 Hz: gain off by +0.986 dB, phase by +34.79 deg
+  above the region at 63622.3 Hz: gain off by +1.025 dB, phase by +37.23 deg
+  above the region at 64877.8 Hz: gain off by +1.066 dB, phase by +39.91 deg
+  above the region at 66157.9 Hz: gain off by +1.110 dB, phase by +42.83 deg
+  above the region at 67463.4 Hz: gain off by +1.159 dB, phase by +46.01 deg
+  above the region at 68794.6 Hz: gain off by +1.208 dB, phase by +49.46 deg
+  above the region at 70152.0 Hz: gain off by +1.257 dB, phase by +53.24 deg
+  above the region at 71536.3 Hz: gain off by +1.308 dB, phase by +57.42 deg
+  above the region at 72947.9 Hz: gain off by +1.362 dB, phase by +62.03 deg
+  above the region at 74387.3 Hz: gain off by +1.424 dB, phase by +67.16 deg
+  above the region at 75855.1 Hz: gain off by +1.494 dB, phase by +72.84 deg
+  above the region at 77351.9 Hz: gain off by +1.574 dB, phase by +79.16 deg
+  above the region at 78878.2 Hz: gain off by +1.660 dB, phase by +86.28 deg
+  above the region at 80434.7 Hz: gain off by +1.758 dB, phase by +94.34 deg
+  above the region at 82021.8 Hz: gain off by +1.883 dB, phase by +103.57 deg
+  above the region at 83640.3 Hz: gain off by +2.030 dB, phase by +114.15 deg
+  above the region at 85290.7 Hz: gain off by +2.204 dB, phase by +126.51 deg
+  above the region at 86973.7 Hz: gain off by +2.414 dB, phase by +141.38 deg
+  above the region at 88689.9 Hz: gain off by +2.743 dB, phase by +160.08 deg
+  above the region at 90439.9 Hz: gain off by +3.481 dB, phase by -175.53 deg
+  above the region at 92224.5 Hz: gain off by +5.257 dB, phase by -143.53 deg
+  above the region at 94044.3 Hz: gain off by +9.232 dB, phase by -99.22 deg
+  above the region at 95900.0 Hz: gain off by +15.485 dB, phase by -7.65 deg
+
+Fixed Order 4 poles, four zeros fixed at 0 Hz, to 1 kHz, floor 0 (m_fixed_4_0o4_1k): 0.02 s, exit 0
+  outcome fixed; 4 poles and 0 zeros free; chi2/nu 806.241; score 564.368; 1 fits; cancelled 0; points 52; region 0.5 to 977.5271606445312 Hz
+  gain K 0.0207286761; delay -1.83349e-06 s (-0.3520 frames)
+  pole 1: real -0.22008 Hz (left half-plane)
+  pole 2: pair -1.13324 +/- j0.119763 Hz (|r| 1.13955 Hz, Q 0.5028)
+  pole 3: real -3.98377 Hz (left half-plane)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  zero 3: real 0 Hz (right half-plane) (fixed)
+  zero 4: real 0 Hz (right half-plane) (fixed)
+  steps (poles, zeros, score): 4/0 564.4
+  inside the region (52 points): gain off by at most 0.1244 dB (rms 0.0330), phase by at most 0.933 deg (rms 0.268)
+  above the region at 1118.4 Hz: gain off by -0.002 dB, phase by +0.02 deg
+  above the region at 1279.5 Hz: gain off by -0.002 dB, phase by +0.02 deg
+  above the region at 1463.9 Hz: gain off by -0.002 dB, phase by +0.02 deg
+  above the region at 1674.8 Hz: gain off by -0.003 dB, phase by +0.03 deg
+  above the region at 1916.1 Hz: gain off by -0.003 dB, phase by +0.04 deg
+  above the region at 2192.2 Hz: gain off by -0.003 dB, phase by +0.05 deg
+  above the region at 2508.1 Hz: gain off by -0.003 dB, phase by +0.06 deg
+  above the region at 2869.4 Hz: gain off by -0.003 dB, phase by +0.07 deg
+  above the region at 3282.9 Hz: gain off by -0.003 dB, phase by +0.09 deg
+  above the region at 3755.9 Hz: gain off by -0.003 dB, phase by +0.10 deg
+  above the region at 4297.1 Hz: gain off by -0.002 dB, phase by +0.13 deg
+  above the region at 4916.2 Hz: gain off by -0.001 dB, phase by +0.16 deg
+  above the region at 5624.6 Hz: gain off by +0.002 dB, phase by +0.19 deg
+  above the region at 6435.0 Hz: gain off by +0.005 dB, phase by +0.23 deg
+  above the region at 7362.2 Hz: gain off by +0.010 dB, phase by +0.27 deg
+  above the region at 8423.0 Hz: gain off by +0.015 dB, phase by +0.31 deg
+  above the region at 9636.7 Hz: gain off by +0.020 dB, phase by +0.36 deg
+  above the region at 11025.2 Hz: gain off by +0.024 dB, phase by +0.44 deg
+  above the region at 12613.7 Hz: gain off by +0.030 dB, phase by +0.56 deg
+  above the region at 14431.2 Hz: gain off by +0.042 dB, phase by +0.74 deg
+  above the region at 16510.5 Hz: gain off by +0.059 dB, phase by +0.95 deg
+  above the region at 18889.5 Hz: gain off by +0.077 dB, phase by +1.22 deg
+  above the region at 21611.2 Hz: gain off by +0.098 dB, phase by +1.66 deg
+  above the region at 24725.0 Hz: gain off by +0.134 dB, phase by +2.30 deg
+  above the region at 28287.6 Hz: gain off by +0.179 dB, phase by +3.18 deg
+  above the region at 32363.4 Hz: gain off by +0.238 dB, phase by +4.56 deg
+  above the region at 37026.5 Hz: gain off by +0.323 dB, phase by +6.56 deg
+  above the region at 42361.5 Hz: gain off by +0.434 dB, phase by +9.72 deg
+  above the region at 48465.2 Hz: gain off by +0.575 dB, phase by +14.62 deg
+  above the region at 55448.4 Hz: gain off by +0.769 dB, phase by +22.49 deg
+  above the region at 60000.0 Hz: gain off by +0.913 dB, phase by +29.39 deg
+  above the region at 61183.9 Hz: gain off by +0.953 dB, phase by +31.45 deg
+  above the region at 62391.2 Hz: gain off by +0.992 dB, phase by +33.67 deg
+  above the region at 63622.3 Hz: gain off by +1.031 dB, phase by +36.10 deg
+  above the region at 64877.8 Hz: gain off by +1.072 dB, phase by +38.75 deg
+  above the region at 66157.9 Hz: gain off by +1.116 dB, phase by +41.65 deg
+  above the region at 67463.4 Hz: gain off by +1.165 dB, phase by +44.80 deg
+  above the region at 68794.6 Hz: gain off by +1.215 dB, phase by +48.23 deg
+  above the region at 70152.0 Hz: gain off by +1.264 dB, phase by +51.99 deg
+  above the region at 71536.3 Hz: gain off by +1.314 dB, phase by +56.14 deg
+  above the region at 72947.9 Hz: gain off by +1.369 dB, phase by +60.73 deg
+  above the region at 74387.3 Hz: gain off by +1.431 dB, phase by +65.83 deg
+  above the region at 75855.1 Hz: gain off by +1.501 dB, phase by +71.49 deg
+  above the region at 77351.9 Hz: gain off by +1.581 dB, phase by +77.78 deg
+  above the region at 78878.2 Hz: gain off by +1.666 dB, phase by +84.87 deg
+  above the region at 80434.7 Hz: gain off by +1.765 dB, phase by +92.91 deg
+  above the region at 82021.8 Hz: gain off by +1.890 dB, phase by +102.10 deg
+  above the region at 83640.3 Hz: gain off by +2.036 dB, phase by +112.65 deg
+  above the region at 85290.7 Hz: gain off by +2.210 dB, phase by +124.99 deg
+  above the region at 86973.7 Hz: gain off by +2.421 dB, phase by +139.83 deg
+  above the region at 88689.9 Hz: gain off by +2.750 dB, phase by +158.49 deg
+  above the region at 90439.9 Hz: gain off by +3.487 dB, phase by -177.14 deg
+  above the region at 92224.5 Hz: gain off by +5.264 dB, phase by -145.18 deg
+  above the region at 94044.3 Hz: gain off by +9.239 dB, phase by -100.90 deg
+  above the region at 95900.0 Hz: gain off by +15.492 dB, phase by -9.36 deg
+
+Max Order to 50 kHz, floor 1e-3, four zeros fixed at 0 Hz (m_max_50k_fl3_o4): 0.04 s, exit 0
+  outcome good; 4 poles and 3 zeros free; chi2/nu 1.16971; score 0.870967; 6 fits; cancelled 0; points 81; region 0.5 to 48465.2265625 Hz
+  gain K 4.19086001e-17; delay -1.13874e-06 s (-0.2186 frames)
+  pole 1: real -0.268704 Hz (left half-plane)
+  pole 2: real -0.761753 Hz (left half-plane)
+  pole 3: real -1.60796 Hz (left half-plane)
+  pole 4: real -3.79541 Hz (left half-plane)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  zero 3: real 0 Hz (right half-plane) (fixed)
+  zero 4: real 0 Hz (right half-plane) (fixed)
+  zero 5: real -75131.1 Hz (left half-plane)
+  zero 6: pair 30811 +/- j75042.2 Hz (|r| 81121.2 Hz, Q 1.316)
+  steps (poles, zeros, score): 1/1 7.201e+05; 2/2 6.549e+05; 3/3 6.209e+05; 4/4 0.7483; 4/3 0.871; 4/2 36.24
+  inside the region (81 points): gain off by at most 0.0139 dB (rms 0.0065), phase by at most 0.118 deg (rms 0.043)
+  above the region at 55448.4 Hz: gain off by +0.085 dB, phase by +0.79 deg
+  above the region at 60000.0 Hz: gain off by +0.219 dB, phase by +1.87 deg
+  above the region at 61183.9 Hz: gain off by +0.269 dB, phase by +2.26 deg
+  above the region at 62391.2 Hz: gain off by +0.327 dB, phase by +2.73 deg
+  above the region at 63622.3 Hz: gain off by +0.392 dB, phase by +3.31 deg
+  above the region at 64877.8 Hz: gain off by +0.469 dB, phase by +4.01 deg
+  above the region at 66157.9 Hz: gain off by +0.560 dB, phase by +4.86 deg
+  above the region at 67463.4 Hz: gain off by +0.668 dB, phase by +5.87 deg
+  above the region at 68794.6 Hz: gain off by +0.791 dB, phase by +7.06 deg
+  above the region at 70152.0 Hz: gain off by +0.930 dB, phase by +8.48 deg
+  above the region at 71536.3 Hz: gain off by +1.087 dB, phase by +10.21 deg
+  above the region at 72947.9 Hz: gain off by +1.267 dB, phase by +12.29 deg
+  above the region at 74387.3 Hz: gain off by +1.475 dB, phase by +14.81 deg
+  above the region at 75855.1 Hz: gain off by +1.712 dB, phase by +17.82 deg
+  above the region at 77351.9 Hz: gain off by +1.982 dB, phase by +21.41 deg
+  above the region at 78878.2 Hz: gain off by +2.282 dB, phase by +25.76 deg
+  above the region at 80434.7 Hz: gain off by +2.618 dB, phase by +31.03 deg
+  above the region at 82021.8 Hz: gain off by +3.006 dB, phase by +37.43 deg
+  above the region at 83640.3 Hz: gain off by +3.440 dB, phase by +45.20 deg
+  above the region at 85290.7 Hz: gain off by +3.925 dB, phase by +54.76 deg
+  above the region at 86973.7 Hz: gain off by +4.470 dB, phase by +66.85 deg
+  above the region at 88689.9 Hz: gain off by +5.157 dB, phase by +82.81 deg
+  above the region at 90439.9 Hz: gain off by +6.274 dB, phase by +104.51 deg
+  above the region at 92224.5 Hz: gain off by +8.449 dB, phase by +133.88 deg
+  above the region at 94044.3 Hz: gain off by +12.842 dB, phase by +175.62 deg
+  above the region at 95900.0 Hz: gain off by +19.529 dB, phase by -95.31 deg
+
+Max Order over all points, floor 1e-3, four zeros fixed at 0 Hz (m_max_all_fl3_o4): 0.18 s, exit 0
+  outcome good; 11 poles and 11 zeros free; chi2/nu 1.01351; score 0.774979; 12 fits; cancelled 0; points 107; region 0.5 to 95900.0 Hz
+  gain K -1.06579665e-21; delay 1.48315e-05 s (+2.8476 frames)
+  pole 1: real -0.268727 Hz (left half-plane)
+  pole 2: real -0.761661 Hz (left half-plane)
+  pole 3: real -1.60813 Hz (left half-plane)
+  pole 4: real -3.79522 Hz (left half-plane)
+  pole 5: real 55952.1 Hz (right half-plane)
+  pole 6: pair 52380.7 +/- j44138.2 Hz (|r| 68497.6 Hz, Q 0.6538)
+  pole 7: pair -3359.28 +/- j91190.4 Hz (|r| 91252.2 Hz, Q 13.58)
+  pole 8: pair -4986.37 +/- j94977.6 Hz (|r| 95108.4 Hz, Q 9.537)
+  zero 1: real 0 Hz (right half-plane) (fixed)
+  zero 2: real 0 Hz (right half-plane) (fixed)
+  zero 3: real 0 Hz (right half-plane) (fixed)
+  zero 4: real 0 Hz (right half-plane) (fixed)
+  zero 5: real -38597 Hz (left half-plane)
+  zero 6: pair -37693.9 +/- j32963.3 Hz (|r| 50074.1 Hz, Q 0.6642)
+  zero 7: pair -33370.9 +/- j65956.9 Hz (|r| 73918.4 Hz, Q 1.108)
+  zero 8: pair -3556.66 +/- j91302.9 Hz (|r| 91372.2 Hz, Q 12.85)
+  zero 9: pair 1039.63 +/- j95990.9 Hz (|r| 95996.5 Hz, Q 46.17)
+  zero 10: pair 13213.2 +/- j96303.1 Hz (|r| 97205.3 Hz, Q 3.678)
+  steps (poles, zeros, score): 1/1 7.686e+05; 2/2 6.586e+05; 3/3 6.101e+05; 4/4 3.068e+05; 5/5 2.636e+04; 6/6 1.913e+04; 7/7 38.62; 8/8 3.663; 9/9 3.204; 10/10 3.112; 11/11 0.775; 11/10 1.802
+  inside the region (107 points): gain off by at most 0.0138 dB (rms 0.0063), phase by at most 0.118 deg (rms 0.036)
