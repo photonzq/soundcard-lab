@@ -1564,7 +1564,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | **Acoustics** | | | |
 | Microphone correction and SPL calibration | VA [M1, calibration]; ARTA [M2, pp. 21–22]; Daqarta [M5, dw_00uu]; REW [M6, calfiles.html] | Built | Section 29: the calibrator or the sensitivity, the correction file's equaliser |
 | Room parameters (ISO 3382) | ARTA [M2, §7]; REW [M6, graph_rt60.html] | Built | Section 47: octave bands, Lundeby truncation, Schroeder decay, EDT, T20, T30, C50, C80, D50, Ts |
-| Speech intelligibility (STI) | ARTA [M2, §8]; partly REW, Pro only [M6, sti.html] | Built | Section 106: the full STI of IEC 60268-16 from the FRA page's impulse response, with the speech and noise levels measured, typed, from the standard's speech spectrum or from a recording; STIPA and the direct method to build |
+| Speech intelligibility (STI) | ARTA [M2, §8]; partly REW, Pro only [M6, sti.html] | Built | Section 106: the full STI of IEC 60268-16 from the FRA page's impulse response, with the speech and noise levels measured, typed, from the standard's speech spectrum or from a recording; STIPA and the direct method set aside by the user, not needed while the impulse response is measured well (Section 106.10) |
 | Equaliser design | VA [M1, equalization]; REW [M6, eqwindow.html] | Built in part: parametric and graphic equalisers in the filter of each generator source (peaking, notch and shelving sections with $Q$ from 0.1 to 100, a graphic equaliser of 10 or 31 IEC 61260-1 bands, a FIR from a wanted response; Section 31); the calibration's equaliser of peaking and shelving sections, designed to a target by bounded least squares from a loopback curve, a microphone's file or a single-channel response measured on the FRA page, and run on the input (Section 29); an equaliser designed for a device under test, its sections shown and exported, to build, and the input filter's kinds the user's open decision (Section 32.7) | `frontend/web/filterblocks.js`, `gateway/src/calibration_calc.cpp` |
 | Directivity and polar plots | ARTA [M2, §9.1] | To build | Frequency responses |
 | **Calibration, data and automation** | | | |
@@ -23648,7 +23648,7 @@ with the constants of Tables A.1 to A.4 as A-21 prints them. The constants alone
 | The octave level over a time | The gateway's own octave filters | `StiBandMeter` in `sti_levels.cpp` |
 | The test noise | A new Generator spectrum with Table A.4 | `engine/src/generator.cpp` (Section 106.9) |
 | Where it appears | A panel on the FRA page | `frontend/web/fra.html`, `fra.js` |
-| Scope | The full STI from the impulse response; STIPA later | |
+| Scope | The full STI from the impulse response; STIPA set aside, not needed while the impulse response is measured well | |
 
 ![Figure 325](figures/framework_sti_built.png)
 
@@ -23722,11 +23722,16 @@ backward filtering.
 | The octave meter, a 1 kHz sine of peak 0.5 | $-6.0206$ dB; the neighbouring octaves 50 dB under or more | $20 \log_{10} 0.5 = -6.0206$ dB |
 | The test noise (`dsp_checks`) | Octaves within $2 \times 10^{-7}$ dB; $1.1 \times 10^{-14}$ outside; 10.24 ms | Table A.4 |
 
-**What is left.** STIPA and the direct method, which need their own test signal and analysis; the speech level and the
-noise derived from the impulse response, and a noise criterion curve, not offered; a measuring time rounded to whole
-periods of the test noise; Measure speech starting and stopping the test noise itself, which the user now plays from
-the Generator; and the Generator setting the band to 89.1 Hz to 11.22 kHz itself when Speech is picked. Each is a case
-for the user.
+**STIPA and the direct method are set aside by the user: a good impulse response makes them unnecessary.** From the
+impulse response the indirect method gives the full STI, all 98 modulation transfer values against STIPA's 14, and
+the noise comes from its own measurement. The two would still differ where the path is not linear and time-invariant,
+as through a public-address chain that compresses or limits, or where the noise changes during the measurement: the
+impulse response does not see either, while STIPA records them in one signal.
+
+**What is left.** The speech level and the noise derived from the impulse response, and a noise criterion curve, not
+offered; a measuring time rounded to whole periods of the test noise; Measure speech starting and stopping the test
+noise itself, which the user now plays from the Generator; and the Generator setting the band to 89.1 Hz to 11.22 kHz
+itself when Speech is picked. Each is a case for the user.
 
 ## 107. The event ring can hand a reader a record written by two writers
 

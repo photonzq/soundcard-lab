@@ -2088,6 +2088,8 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `sti_check/fix_wraps_zeros.py` | After `notes_zeros_fix.py`: interfaces.md Section 13.4's paragraph back to its committed wrapping with only the zeros' sentence replaced, and the fix's plan paragraphs wrapped without breaking inside formulas or code spans. Argument: the repository root. | Historical |
 | `sti_check/ui_energy_decay_name.py` | The FRA page's room decay plot named the energy decay (Schroeder) curve, as the user asked: the band picker's label, the canvas's accessible name, the empty plot's message, the Room acoustics tip (both tips also saying that the band energy moved before the start counts), the code comments, interfaces.md Section 13.4 and frontend/README.md. Argument: the repository root. | Historical |
 | `sti_check/ui_energy_decay_wrap.py` | After `ui_energy_decay_name.py`: each line it lengthened past 120 characters split in two outside formulas and code spans. Argument: the repository root. | Historical |
+| `sti_check/note_stipa_set_aside.py` | STIPA and the direct method set aside by the user (not needed while the impulse response is measured well): plan Table 29's STI row, Table 252's scope row and Section 106.10, staged from the committed text so that another session's uncommitted edits stay out. Argument: the repository root. | Historical |
+| `sti_check/stipa_wrap_fix.py` | After `note_stipa_set_aside.py`: Section 106.10's paragraph on what is left rewrapped at 120 characters, in the staged text and the working file alike. Argument: the repository root. | Historical |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 
