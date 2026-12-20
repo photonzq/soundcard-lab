@@ -2032,6 +2032,7 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | Script | What it did | Status |
 |---|---|---|
 | `sti_check/sti_compare.m` | The indirect STI of exponential decays (T = 0.5, 1 and 2 s) and of the two REW impulse responses of github.com/Cieslar-Simon/STI, by MATLAB's `speechTransmissionIndex` (Audio Toolbox R2026a) for the response alone, with masking, with its default NC-35 noise and with its defaults, against the analytic Schroeder value and against that repository's `sti_ir.m` method re-implemented from reading it (half-octave and one-octave filters). Argument: the folder holding `P1/IR_REW_position_1.wav` and `P2/IR_REW_position_2.wav`, downloaded from that repository's `control_measurements`. | Current |
+| `sti_check/sti_aij_a21.m` | MATLAB's `speechTransmissionIndex` on benchmark problem A-21 of the Architectural Institute of Japan (impulse response `a21.fb`, its speech and noise levels): the MTF at 0.63 and 12.5 Hz, the MTI per band and the STI against the published values, and the STI with the masking taken from the speech alone. Argument: the path of `a21.fb`, downloaded from the benchmark page. | Current |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 

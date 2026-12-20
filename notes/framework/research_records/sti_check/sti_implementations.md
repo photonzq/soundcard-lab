@@ -83,10 +83,53 @@ to 0.07 on the decays and 0.08 to 0.09 on the REW responses, comes almost entire
 assumed speech and noise levels therefore move the result more than any difference in the filters. REW's own 0.77 at
 both positions lies nearer the values without noise; which levels REW assumed is not stated in the paper.
 
+## A third open implementation, and a public benchmark that prints the tables
+
+**ahmad-abosrea/ISIMPA-STI-tools** (https://github.com/ahmad-abosrea/ISIMPA-STI-tools) is Python under
+GPL-3.0-or-later, created and last pushed on 10 September 2026. It adds the full STI (male weighting, from an impulse
+response) and %ALcons to I-Simpa, the room-acoustics simulator, whose licence it must follow. Its `sti_math.py` holds
+the weights, the masking slope and the reception thresholds, and applies background noise, masking from the band below
+and the threshold together, $m' = m\,I_s/(I_s + I_n + I_{\mathrm{am}} + I_{\mathrm{rt}})$; its masking intensity comes
+from the speech level of the band below. Its `sti_tool` separates the octave bands by setting the FFT bins outside
+$f_c/\sqrt 2$ to $f_c\sqrt 2$ to zero. Its `THIRD-PARTY-NOTICES.md` states that it holds no third-party code, that the
+rajmic repository was only consulted for lack of a licence, and that its constants were checked against two open
+sources: H. J. M. Steeneken's "Basics of the STI measuring method" (https://www.steeneken.nl, Tables I and II, not read
+here) and the benchmark below. It reports the benchmark's STI of 0.311 as 0.3107 (`tests/BENCHMARK_A21.md`).
+
+**Benchmark problem A-21 of the Architectural Institute of Japan**
+(https://news-sv.aij.or.jp/kankyo/s24/benchmark/a21/a21.html) gives an impulse response (`a21.fb`, 288 000
+little-endian float32 samples at 48 kHz: white noise decaying with a reverberation time of about 3 s), the speech level
+with the noise included and the background noise level per octave band, and the STI computed to IEC 60268-16:2020 by
+three contributors: 0.311 (Hoshi), 0.311 (Okubo) and 0.310 (Nishikawa). The page works the calculation through in 18
+steps, with the MTF to five decimals at every band and modulation frequency, and prints the standard's Table A.1
+(weights), Table A.2 (masking against the level of the band below) and Table A.3 (reception threshold). Its Steps 8 to
+11 take the masking from the speech and noise of the band below, $I_k = 10^{L_k/10}$ with $L_k$ the combined level,
+as MATLAB does. The notes of its Steps 9 and 11 refer to Tables A.3 and A.2 the other way round from its own table
+captions; the captions agree with MATLAB's and the GPL code's numbering. Its Step 3 lists 5.3 Hz where 6.3 Hz is
+meant.
+
+`scripts_archive/sti_check/sti_aij_a21.m` runs MATLAB's function on A-21 with the page's speech and noise levels:
+
+| Quantity | MATLAB | A-21 |
+|---|---|---|
+| STI | 0.3120 | 0.311, 0.311, 0.310 |
+| MTI, 125 Hz to 8 kHz | 0.132, 0.290, 0.329, 0.326, 0.324, 0.319, 0.292 | 0.131, 0.284, 0.330, 0.324, 0.322, 0.319, 0.292 |
+| MTF at 0.63 Hz, 125 Hz to 8 kHz | 0.737, 0.764, 0.740, 0.759, 0.754, 0.751, 0.753 | 0.740, 0.770, 0.740, 0.760, 0.754, 0.752, 0.754 |
+
+The STI agrees within 0.001 and every MTI within 0.006. The MTF differs most in the two lowest bands and at the highest
+modulation frequencies, where it is small and its apparent signal-to-noise ratio is clipped at $-15$ dB in any case;
+the octave filters differ there. Taking the masking from the speech intensity alone instead changes no MTI by more
+than 0.00004 and leaves the STI at 0.3120: at A-21's levels, 50 dB and below, the masking intensity is $10^{-4}$ of
+the band below or less. The choice matters only at high levels with loud noise in the lower bands.
+
 ## What this means for building STI here
 
-- The tables themselves are in IEC 60268-16:2020 Annex A, which can be bought. MATLAB's function, licensed to the user,
-  can serve as an independent numerical reference for the project's checks, beside the analytic decays.
+- The tables themselves are in IEC 60268-16:2020 Annex A, which can be bought. The AIJ benchmark page prints Tables A.1
+  to A.3 openly, with a complete worked example, so the numbers can be cited to a public source rather than taken from
+  anyone's code. MATLAB's function, licensed to the user, can serve as an independent numerical reference for the
+  project's checks, beside the analytic decays.
+- Benchmark A-21 is a ready check for an implementation of our own: an impulse response, the levels, the MTF at every
+  band and modulation frequency, and the STI from three contributors.
 - The GPL repository adds a third implementation and measured data for comparison: REW impulse responses and STIPA
   recordings at two positions, and a 94 dB calibration recording.
 - Copying the table values from the GPL code, from MathWorks' code or from the standard into the program is a licence
