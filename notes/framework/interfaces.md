@@ -1603,7 +1603,8 @@ the gateway offers it on the network unless told not to.
   that is killed loses its registration with its process (Windows) or its D-Bus connection (Linux). The launcher
   (`soundcardlab --no-mdns`, `--mdns-name NAME`), `start.ps1 -NoMdns -MdnsName NAME` and `start.sh --no-mdns
   --mdns-name NAME` pass the options on. `gateway/checks/announce_check.cpp` checks the names, the cases and the lines;
-  `frontend/checks/mdns_live_check.py` finds a running gateway by mDNS queries as another computer would.
+  `frontend/checks/mdns_live_check.py` finds a running gateway by mDNS queries as another computer would. A gateway
+  built with `-DSCM_MDNS=OFF`, or on Linux without Avahi's headers, announces nothing and says so at its start.
 - **IPv6 only when asked.** Without an option the gateway listens on IPv4 alone, as it always did; IPv6 is opt-in, as
   the user decided. `--ipv6` adds it to the choice above: on every interface one socket takes IPv6 and IPv4 alike
   (CivetWeb's `+PORT`, with `IPV6_V6ONLY` off), and with `--local-only` the gateway listens on `::1` beside
