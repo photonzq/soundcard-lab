@@ -1549,7 +1549,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Windows, minimum phase, group delay | Partly VA, gating [M1, frequency-response]; ARTA [M2, §6, pp. 93–96]; REW [M6, analysis.html, minimumphase.html, graph_groupdelay.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp`: gate, phase and group delay (Section 28); minimum phase to add |
 | Fractional-octave smoothing | ARTA [M2, §4.1, p. 66]; REW [M6, analysis.html] | Built | The frequency-response page's smoothing, `frontend/web/fra.js` |
 | Decay views (waterfall, spectral and burst decay) | Partly VA [M1, frequency-response]; ARTA [M2, §6]; REW [M6, graph_csd.html, graph_waterfall.html] | To build | Windowed responses; Section 80.7 built the waterfall's drawing, for the live spectrogram |
-| Clock-drift correction between two devices | Partly Daqarta, a fixed duplex delay [M5, dw_0udd]; REW [M6, analysis.html] | To build | The recorded reference of Figure 12 |
+| Clock-drift correction between two devices | Partly Daqarta, a fixed duplex delay [M5, dw_0udd]; REW [M6, analysis.html] | To build | The recorded reference of Figure 12; set aside for now by the user, since the PLLs' recorded frequency gives the rate difference (Section 92.5, Eq. 429) and a correction after the measurement is post-processing, which the user keeps out of this program (Section 44.6) |
 | Loopback calibration of the interface | VA, an ESS calibration through a cable [M1, frequency-response]; partly ARTA, which cancels it in the ratio [M2, §3.1]; partly Daqarta, gain steps and delay only [M5, dw_0uoo]; REW [M6, calfiles.html] | Built | Section 29: the loopback curve given to the input and compensated by its equaliser |
 | Curve fit and pole-zero synthesis | Daqarta, a response from poles and zeros [M5, dw_0o0q]; REW, modal analysis and a pole-zero plot [M6, eqwindow.html]; partly VA, a proposal of parametric filters [M1, equalization] | Built in part: a filter from its poles and zeros, entered or imported, with its response and its map of roots, on the Filters page and in the generator (Sections 32.6 and 64); the fit of a model to a measured response to build | `gateway/src/coeff_import.cpp`, `frontend/web/polezero.js` |
 | Gain and phase margin of a loop | None of the four | Built | The frequency-response page, `frontend/web/fra_math.js` (Section 28) |
@@ -8754,8 +8754,13 @@ Treating the difference as a PLL problem gives four things that one ratio per me
 
 The loop needs a tone to follow while the measurement runs: the measured tone itself in a stepped sine or a lock-in
 measurement, or a pilot outside the band of interest during a sweep or a noise measurement. The pilot's frequency and
-level, the loop's bandwidth, and whether to steer the reference or resample the capture are the design's open choices.
-Nothing is designed or built yet.
+level, the loop's bandwidth, and whether to steer the reference or resample the capture would be the design's open
+choices.
+
+**Set aside for now, by the user's decision.** The Lock-in page already records each PLL's frequency against time
+(Section 92.5), so Eq. (429) gives $\delta(t)$ from a recording wherever a measurement needs it. A correction applied
+after the measurement, the way REW corrects its impulse responses, is post-processing, and the user keeps
+post-processing out of this program. Nothing is designed or built.
 
 ## 45. The signal-to-noise ratio of a measured frequency response
 

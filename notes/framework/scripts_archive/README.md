@@ -2046,3 +2046,5 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `clock_pll/section44_6.md` | The text of plan Section 44.6 as inserted. | Historical |
 | `clock_pll/insert_section44_6.py` | Plan Section 44.6 after Section 44.5, and these rows. Argument: the repository root. | Historical |
 | `clock_pll/commit_section44_6.py` | The commit of the section and these scripts through a temporary index. | Historical |
+| `clock_pll/decision_section44_6.py` | Section 44.6's closing paragraph and Table 29's row: set aside for now by the user. Argument: the repository root. | Historical |
+| `clock_pll/commit_decision44_6.py` | The commit of that change through a temporary index. | Historical |
