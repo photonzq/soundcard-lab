@@ -8,6 +8,18 @@ const start = el("start");
 // The automatic refinement's tick box and gear (refine_ui.js; framework_plan.md, Section 108.10): its settings travel
 // in the start message, from which the gateway sends a stepped run's code 89, and in the kept form.
 const refineUi = ScmRefine.mount({prefix: "fra", box: el("refine"), gear: el("refine-gear"), sweeps: false});
+// The curve fit of poles and zeros (fra_fit.js; framework_plan.md, Section 111.15; interfaces.md, Section 13.8): a
+// non-modal dialog that Fit… under the measurements' list opens; its settings travel in the kept form.
+const fitUi = FraFit.mount({
+    send: m => {
+        if (socket?.readyState !== WebSocket.OPEN) return false;
+        socket.send(JSON.stringify(m));
+        return true;
+    },
+    measurement: () => fitMeasurement(),
+    entryOf: id => FraHistory.get(id),
+    changed: () => { renderHistory(); redraw(); },
+});
 const cancel = el("cancel");
 const alignRun = el("align-run");
 const alignForget = el("align-forget");
@@ -1372,6 +1384,52 @@ function shownResult(entry) {
     const on = FraHistory.normShown(entry.id, !!entry.result.normalized);
     return normView(entry.result, on, entry.no).result || entry.result;
 }
+// The measurement picked last as the curve fit takes it (fra_fit.js; interfaces.md, Section 13.8): H1 as measured, a
+// result normalized when measured with its 1 kHz value added back (normView), as frequencies, real and imaginary parts
+// and each point's SNR (null where it has none); null without a measurement. normalizedOnly: measured normalized
+// before the program kept the value it was divided by, so taken as shown.
+const fitArrays = new WeakMap();
+function fitMeasurement() {
+    const entry = FraHistory.last();
+    if (!entry) return null;
+    const r = normView(entry.result, false, entry.no).result || entry.result;
+    let a = fitArrays.get(r);
+    if (!a) {
+        const f = r.rows[0], db = r.rows[1], deg = r.rows[2], snr = snrValues(r);
+        a = {f: [], re: [], im: [], snr: Array.isArray(snr) ? [] : null};
+        for (let i = 0; i < f.length; i++) {
+            const ok = Number.isFinite(f[i]) && Number.isFinite(db[i]) && Number.isFinite(deg[i]);
+            const mag = ok ? 10 ** (db[i] / 20) : 0, ph = ok ? deg[i] * Math.PI / 180 : 0;
+            a.f.push(Number.isFinite(f[i]) ? f[i] : null);
+            a.re.push(ok ? mag * Math.cos(ph) : null);
+            a.im.push(ok ? mag * Math.sin(ph) : null);
+            if (a.snr) a.snr.push(Number.isFinite(snr[i]) ? snr[i] : null);
+        }
+        fitArrays.set(r, a);
+    }
+    return {entry, ...a, label: historyText(entry), normalizedOnly: !!r.normalized};
+}
+// The curve fit's response over the measurement picked last (fra_fit.js), as that measurement is shown: normalized at
+// 1 kHz by the same value where it is shown so, the shown result's fields (its gain's units) kept; null for none.
+function fitOverlay(last) {
+    const o = fitUi.overlay();
+    if (!o || !last) return null;
+    const shown = shownResult(last), measured = normView(last.result, false, last.no).result || last.result;
+    let dDb = 0, dDeg = 0;
+    if (shown !== measured) {
+        const k = shown.rows[1].findIndex((v, i) => Number.isFinite(v) && Number.isFinite(measured.rows[1][i]) &&
+            Number.isFinite(shown.rows[2][i]) && Number.isFinite(measured.rows[2][i]));
+        if (k >= 0) {
+            dDb = measured.rows[1][k] - shown.rows[1][k];
+            dDeg = measured.rows[2][k] - shown.rows[2][k];
+        }
+    }
+    const wrap = v => ((v + 180) % 360 + 360) % 360 - 180;
+    const rows = [o.result.rows[0], o.result.rows[1].map(v => (v === null ? v : v - dDb)),
+                  o.result.rows[2].map(v => (v === null ? v : wrap(v - dDeg)))];
+    const unwrapped = o.result.unwrapped_phase_deg.map(v => (v === null ? v : v - dDeg));
+    return {result: {...shown, rows, unwrapped_phase_deg: unwrapped, reference: -1, partial: false}, label: o.label};
+}
 // How a shown result is normalized, for a title: "" when it is not.
 function normWords(r) {
     if (!r || !r.normalized) return "";
@@ -1463,6 +1521,8 @@ function historyText(entry) {
     const today = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
     const time = (today ? "" : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} `) +
         `${two(d.getHours())}:${two(d.getMinutes())}`;
+    const synthesized = FraFit.synthesizedName(r);  // a curve fit's response added to the list (fra_fit.js)
+    if (synthesized) return `#${entry.no} ${synthesized} · ${time}`;
     const how = r.stored_only ? "stored" : r.method === "impulse" ? "impulse" : "stepped";
     const inputs = r.reference >= 0 ? `In ${r.response + 1}/${r.reference + 1}` : `In ${r.response + 1}`;
     const partial = !r.partial ? "" : status.run === r.run && measuring() ? " · measuring" : " · incomplete";
@@ -1529,6 +1589,7 @@ function renderHistory() {
         lastShown.normalized ? `Shown ${normWords(lastShown)}: a click shows it without the normalization` :
             "Shown as measured: a click normalizes it at 1 kHz, by its 1 kHz point or between the points either side");
     put(el("hist-save-rel"), "disabled", !last || !ref || last.id === ref.id);
+    put(el("hist-fit"), "disabled", !last);
     // a swept run's harmonics (1/24 octave apart) and room parameters (per band), whose frequencies are not the
     // response's, in files of their own, beside Save and shown only while the measurement picked last has them (the
     // user's choice); last in the row, so that their coming and going moves no other button
@@ -1561,6 +1622,7 @@ function renderHistory() {
 // The history changed: the list, the result shown and the plots follow.
 function onHistoryChange() {
     displayResult();
+    fitUi.refresh();
 }
 
 // The measurement picked last relative to the reference, as CSV (Save norm.): H1's gain difference in dB and as a
@@ -1928,9 +1990,10 @@ function drawResponse(due) {
         const several = entries.length > 1;
         let series;
         if (multi) {
-            series = entries.flatMap(entry => {
-                const r = shownResult(entry), f = r.rows[0], rSwept = r.method === "impulse";
-                const colour = cssVar(historyColourVar(entry.id)), tag = several ? "#" + entry.no + " " : "";
+            // one measurement's series; fitted: the curve fit's response over the measurement picked last
+            // (fra_fit.js), dashed in the text's colour without markers, on top of the measurements
+            const seriesOf = (r, colour, tag, fitted) => {
+                const f = r.rows[0], rSwept = fitted || r.method === "impulse";
                 if (relative) {
                     const rel = relativeTo(r, curve);
                     let v;
@@ -1943,7 +2006,7 @@ function drawResponse(due) {
                         // Scale on Linear: the ratio |H| / |H_ref| = 10^(dB / 20), after the smoothing in dB
                         if (linear) v = v.map(x => (Number.isFinite(x) ? 10 ** (x / 20) : null));
                     }
-                    return [{f, v, colour, dash: false, hollow: false, label: tag, swept: rSwept}];
+                    return [{f, v, colour, dash: fitted, hollow: false, label: tag, swept: rSwept}];
                 }
                 const rDual = r.reference >= 0 && !rSwept, sc = gainScale(r);
                 const anchorR = r.normalized ? f.indexOf(1000) : -1;
@@ -1963,10 +2026,14 @@ function drawResponse(due) {
                         v = smooth > 0 ? smoothFractionalOctave(f, values, smooth) : values;
                         if (linear) v = v.map(shownMag);
                     }
-                    return {f, v, colour, dash: i === 1, hollow: i === 1,
+                    return {f, v, colour, dash: fitted || i === 1, hollow: !fitted && i === 1,
                             label: tag + (rDual ? "H" + (i + 1) + " " : ""), swept: rSwept};
                 });
-            });
+            };
+            series = entries.flatMap(entry => seriesOf(shownResult(entry), cssVar(historyColourVar(entry.id)),
+                                                       several ? "#" + entry.no + " " : "", false));
+            const fitted = fitOverlay(last);
+            if (fitted) series.push(...seriesOf(fitted.result, cssVar("--text"), fitted.label + " ", true));
         } else {
             const rowIndices = distortion ? item.rows.filter(r => r < rows.length) : item.rows.slice(0, dual ? 2 : 1);
             // a plot of one trace (the SNR, the coherence) in the colour of the measurement picked last, its square in
@@ -2224,6 +2291,8 @@ function connect() {
             showState();
         }
         else if (m.type === "fra_result") showResult(m);
+        else if (m.type === "fra_fit") fitUi.onReply(m);
+        else if (m.type === "fra_fit_progress") fitUi.onProgress(m);
         else if (m.type === "fra_impulse") loadImpulse(m);
         else if (m.type === "fra_harmonics") {
             sweepHarmonics = m;
@@ -2353,6 +2422,7 @@ el("hist-del").addEventListener("click", () => { const e = FraHistory.last(); if
 el("hist-ref").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.toggleRef(e.id); });
 el("hist-save").addEventListener("click", () => { const e = FraHistory.last(); if (e) saveResultCsv(shownResult(e), e.no); });
 el("hist-save-rel").addEventListener("click", saveRelativeCsv);
+el("hist-fit").addEventListener("click", () => fitUi.open());
 // the 1k Norm switch of the measurement picked last; a change it cannot make leaves it as it is, and the note line says
 // why (the user's choice) until the next action in the list
 el("hist-norm").addEventListener("click", () => {
@@ -2369,7 +2439,7 @@ el("hist-norm").addEventListener("click", () => {
     FraHistory.setNorm(e.id, on, measured);
 });
 // any other action in the list ends a refusal's note
-for (const id of ["hist-del", "hist-ref", "hist-save", "hist-save-rel", "history-list"])
+for (const id of ["hist-del", "hist-ref", "hist-save", "hist-save-rel", "hist-fit", "history-list"])
     el(id).addEventListener("click", () => { if (normRefused) { normRefused = null; renderHistory(); } }, true);
 el("limits-load").addEventListener("click", () => el("limits-file").click());
 el("limits-file").addEventListener("change", async () => {
@@ -2495,6 +2565,7 @@ function formSettings() {
     if (lastGate) s.gate = {start_ms: lastGate.start, end_ms: lastGate.end, taper_ms: lastGate.taper,
                             at_peak: lastGate.atPeak};
     s.refine = refineUi.value();
+    s.fit = fitUi.value();
     return s;
 }
 
@@ -2509,6 +2580,7 @@ function sendSettings() {
 // change finds them unchanged and sends nothing more
 form.addEventListener("change", () => sendSettings());
 refineUi.onChange(() => sendSettings());  // the popup lies outside the form
+fitUi.onChange(() => sendSettings());     // so does the curve fit's dialog
 
 // The gateway's settings into the form, field by field through settingsFollow: each field that differs and has not
 // the focus, unless this page sent it and the state does not show it yet; the level re-expressed in the field's
@@ -2535,6 +2607,10 @@ function followSettings(s) {
         }
         if (key === "refine") {
             refineUi.set(v);
+            return;
+        }
+        if (key === "fit") {
+            fitUi.set(v);
             return;
         }
         const id = SETTING_FIELDS[key];
@@ -2890,7 +2966,12 @@ function saveResultCsv(result, no) {
     // a measurement the 1k Norm switch shows otherwise than measured says so in a comment line
     const normLine = !result.norm_view ? [] : ["# " + (result.normalized ? normWords(result) + " by the 1k Norm switch" :
         "as measured: the run's normalization at 1 kHz undone by the 1k Norm switch")];
-    const lines = [...CsvTime.header(CsvTime.now()), ...normLine, headers, ...columns, ""];
+    // a curve fit's response added to the list (fra_fit.js) says which table made it: K, T and the roots in Hz, each
+    // pair by its upper member
+    const s = result.synthesized, roots = list => (list || []).map(([a, b]) => (b ? `${a}+-${b}j` : `${a}`)).join(" ");
+    const synthLine = !s || !s.table ? [] : [`# the response of the ${s.name}: K = ${s.table.gain}, T = ` +
+        `${s.table.delay} s, poles ${roots(s.table.poles) || "none"}, zeros ${roots(s.table.zeros) || "none"}`];
+    const lines = [...CsvTime.header(CsvTime.now()), ...normLine, ...synthLine, headers, ...columns, ""];
     const url = URL.createObjectURL(new Blob([lines.join("\r\n")],
         {type: "text/csv"}));
     downloadFile(url, "fra-" + no + (result.partial ? "-partial" : "") + (swept ? "-gated.csv" : ".csv"));

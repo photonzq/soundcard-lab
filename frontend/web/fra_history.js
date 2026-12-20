@@ -7,8 +7,10 @@
 // one above the largest number in the list when it arrives, so that a deleted measurement's number can come again (the
 // user's choice); key "<engine pid>:<method>:<run>" (a run's
 // partial results, a new gate on its impulse and the gateway sending it again all update the same entry), saved_at the
-// time it first arrived (ms since 1970), result the gateway's fra_result message as received. Where IndexedDB is
-// missing or refused, the history lives in memory for the page's life.
+// time it first arrived (ms since 1970), result the gateway's fra_result message as received; fit, where the page's
+// curve fit was made of it, its table and the settings that made it (fra_fit.js; framework_plan.md, Section 111.15),
+// kept when the gateway sends the result again. Where IndexedDB is missing or refused, the history lives in memory for
+// the page's life.
 const FraHistory = (() => {
     const DB_NAME = "scm-fra-history", STORE = "entries", STATE_KEY = "scm-ui:/fra:history";
     const COLOURS = 6;          // the colours fra.js cycles through (its HISTORY_COLOURS)
@@ -139,13 +141,16 @@ const FraHistory = (() => {
             if (entry) listener();
             return entry;
         },
-        // An entry made from something other than a gateway result (the old stored response), shown and the reference.
-        addOwn(key, savedAt, result, asRef) {
+        // An entry made from something other than a gateway result (the old stored response, a curve fit's synthesized
+        // response), shown, and the reference where asRef; picked last unless pick is false, which keeps the
+        // measurement picked last as it was.
+        addOwn(key, savedAt, result, asRef, pick = true) {
             if (entries.some(e => e.key === key)) return null;
             const entry = {id: state.next++, no: nextNo(), key, saved_at: savedAt, result};
             entries.push(entry);
             state.shown.push(entry.id);
-            state.picks.push(entry.id);
+            if (pick) state.picks.push(entry.id);
+            else state.picks.unshift(entry.id);
             assignColour(entry.id);
             if (asRef) state.ref = entry.id;
             saveState();
@@ -215,6 +220,15 @@ const FraHistory = (() => {
             if (!api.get(id)) return;
             state.ref = state.ref === id ? null : id;
             saveState();
+            listener();
+        },
+        // The curve fit kept with an entry (its table and the settings that made it), or null to forget it.
+        setFit(id, fit) {
+            const e = api.get(id);
+            if (!e) return;
+            if (fit) e.fit = fit;
+            else delete e.fit;
+            write(e);
             listener();
         },
         problem() { return failed; },

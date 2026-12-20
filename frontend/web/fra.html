@@ -136,6 +136,7 @@
                 <button id="fra-hist-norm" type="button" disabled aria-pressed="false" title="Normalizes the measurement picked last at 1 kHz, or shows it as measured">1k Norm</button>
                 <button id="fra-hist-save" type="button" disabled title="Saves the measurement picked last as CSV">Save</button>
                 <button id="fra-hist-save-rel" type="button" disabled title="Saves the measurement picked last relative to the reference, as CSV">Save norm.</button>
+                <button id="fra-hist-fit" type="button" disabled title="Opens the curve fit of poles and zeros for the measurement picked last">Fit&#x2026;</button>
                 <button id="fra-dist-csv" type="button" hidden title="Saves the THD and the 2nd to the 5th harmonic of the measurement picked last, a synchronised sweep, with their noise floors, on their own frequencies (1/24 octave apart), as CSV">Save harm.</button>
                 <button id="fra-room-csv" type="button" hidden title="Saves the ISO 3382 room parameters per band of the measurement picked last, as CSV">Save room</button>
                 <button id="fra-sti-csv" type="button" hidden title="Saves the speech transmission index of the measurement picked last, per octave, as CSV">Save STI</button>
@@ -370,6 +371,8 @@
 <script src="/static/fra_math.js"></script>
 <script src="/static/fra_history.js"></script>
 <script src="/static/refine_ui.js"></script>
+<script src="/static/polezero.js"></script>
+<script src="/static/fra_fit.js"></script>
 <script src="/static/fra.js"></script>
 <script src="/static/splitter.js"></script>
 <script src="/static/header.js"></script>

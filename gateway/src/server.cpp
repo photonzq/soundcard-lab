@@ -842,7 +842,9 @@ static int ws_data(mg_connection* conn, int bits, char* data, size_t len, void*)
     if (opcode == MG_WEBSOCKET_OPCODE_CONNECTION_CLOSE) return 0;
     if (opcode == MG_WEBSOCKET_OPCODE_TEXT || opcode == MG_WEBSOCKET_OPCODE_CONTINUATION) {
         p->partial.append(data, len);
-        if (p->partial.size() > (1u << 16)) {  // longer than any page message (the Python gateway's limit)
+        // longer than any page message: 1 MiB, room for a curve fit's request with the measurement it fits
+        // (interfaces.md, Section 13.8)
+        if (p->partial.size() > (1u << 20)) {
             p->partial.clear();
             return 1;
         }

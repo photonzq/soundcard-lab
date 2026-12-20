@@ -4,7 +4,9 @@
 // s-plane the radius is logarithmic from 0.1 Hz at the centre to fs/2 at the edge, so that roots from a fraction of a
 // hertz to the top of the band are seen together at their true angle (the angle from the frequency axis sets Q), or
 // linear up to 100 Hz, 1 kHz or 10 kHz. Poles are crosses, zeros circles, and roots that fall on one place are drawn
-// once with their count. list() gives each block's roots as a natural frequency and a Q.
+// once with their count. list() gives each block's roots as a natural frequency and a Q. A view with s: true holds roots
+// already in the s-plane, s / 2 pi in hertz, as the FRA page's curve fit gives them (framework_plan.md, Section
+// 111.15): no z-plane then, and the log radius ends at view.edge (Hz) in place of fs/2.
 "use strict";
 
 const PoleZero = (() => {
@@ -22,10 +24,14 @@ const PoleZero = (() => {
 
     const logRho = (r, fs) => Math.min(1, Math.log10(r / F_MIN) / Math.log10(fs / 2 / F_MIN));
 
-    // Where a root lies on the map's disk of radius 1: {u, v}, or null beyond a linear radius.
-    function onDisk(re, im, fs, mode) {
-        if (mode === "z") return {u: re / Z_EDGE, v: im / Z_EDGE};
-        const s = sHz(re, im, fs), r = Math.hypot(s.x, s.y);
+    // Where a root lies on the map's disk of radius 1: {u, v}, or null beyond a linear radius. sPlane: (re, im) is s / 2 pi
+    // in hertz already.
+    function onDisk(re, im, fs, mode, sPlane) {
+        if (mode === "z") {
+            if (!sPlane) return {u: re / Z_EDGE, v: im / Z_EDGE};
+            mode = "log";  // no z-plane for roots given in the s-plane
+        }
+        const s = sPlane ? {x: re, y: im} : sHz(re, im, fs), r = Math.hypot(s.x, s.y);
         if (!isFinite(r)) return {u: -1, v: 0};  // z = 0: a pure delay, at sigma = -infinity
         if (mode === "log") {
             if (!(r > F_MIN)) return {u: 0, v: 0};
@@ -46,7 +52,10 @@ const PoleZero = (() => {
         const out = {poles: 0, zeros: 0, beyond: 0};
         if (!P.visible) return out;
         P.begin();
-        const c = P.ctx, fs = view && view.fs ? view.fs : 48000;
+        const sPlane = !!(view && view.s);
+        if (sPlane && mode === "z") mode = "log";
+        // the log radius ends at fs/2, or at the view's edge for roots given in the s-plane
+        const c = P.ctx, fs = sPlane ? 2 * (view.edge > 0 ? view.edge : 24000) : view && view.fs ? view.fs : 48000;
         // The map in units of the disk's radius: at home the disk fills the plot's shorter side less 4 px about the
         // area's centre; where the plot has a Zoom (interfaces.md, Section 9.8; equal scales) it is drawn over the view.
         const R0 = Math.max(10, Math.min(P.pw, P.ph) / 2 - 4);
@@ -92,7 +101,7 @@ const PoleZero = (() => {
                 if ((1 - rho) * R >= 12) label(hz(f), X(rho * DIAG) + 2, Y(rho * DIAG) - 1);
             }
             ring(1, true);
-            label(`${hz(fs / 2)} (fs/2)`, X(DIAG) + 2, Y(DIAG) - 1);
+            label(sPlane ? hz(fs / 2) : `${hz(fs / 2)} (fs/2)`, X(DIAG) + 2, Y(DIAG) - 1);
             unit = "Hz, log radius";
         } else {
             const Rhz = Number(mode);
@@ -107,7 +116,7 @@ const PoleZero = (() => {
         const roots = view && view.roots ? view.roots : {poles: [], zeros: []};
         for (const [list, kind] of [[roots.zeros || [], "z"], [roots.poles || [], "p"]]) {
             for (const r of list) {
-                const d = onDisk(r[0], r[1], fs, mode);
+                const d = onDisk(r[0], r[1], fs, mode, sPlane);
                 if (!d) { out.beyond++; continue; }
                 const px = Math.round(X(d.u)), py = Math.round(Y(d.v)), key = `${kind},${px},${py}`;
                 const e = spots.get(key);

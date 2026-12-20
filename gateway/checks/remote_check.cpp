@@ -12,7 +12,8 @@
 //      another site's Origin taken; every answer, errors included, allows any origin and exposes the sequence headers.
 //   4. POST /api/v1/message: a tone set, its reply tagged for the remote page in the answer, the state following it,
 //      the program's last change in the state (a views message not counted); an engine's refusal in the replies;
-//      wrong requests refused (not JSON, no type, a bad wait, a GET, a body over 64 KiB).
+//      wrong requests refused (not JSON, no type, a bad wait, a GET, a body over 1 MiB), a body over 64 KiB taken
+//      (the limit until the curve fit's requests, interfaces.md, Section 13.8).
 //   5. GET /api/v1/traces/{name}: a scope frame byte for byte with its sequence number and input span; after=N with a
 //      wait that ends with no content, and one that ends when the next frame comes; a text message by its type; a name
 //      under which nothing came, with the view to ask for.
@@ -316,8 +317,11 @@ static void check_message() {
     check_int("a negative wait: status", r.status, 400);
     r = http("GET", "/api/v1/message");
     check_int("GET /api/v1/message: status", r.status, 405);
-    r = post("/api/v1/message", "{\"type\":\"run\",\"pad\":\"" + std::string(70000, 'x') + "\"}");
-    check_int("a body over 64 KiB: status", r.status, 413);
+    // a message that changes nothing (display without max_rate), long enough to need the larger limit
+    r = post("/api/v1/message", "{\"type\":\"display\",\"pad\":\"" + std::string(70000, 'x') + "\"}");
+    check_int("a body over 64 KiB, within 1 MiB: status", r.status, 200);
+    r = post("/api/v1/message", "{\"type\":\"run\",\"pad\":\"" + std::string(1100000, 'x') + "\"}");
+    check_int("a body over 1 MiB: status", r.status, 413);
     r = http("GET", "/api/v1/nothing");
     check_int("a path under /api/v1/ that is no route: status", r.status, 404);
     check_cors("a path that is no route", r);

@@ -1555,7 +1555,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Decay views (waterfall, spectral and burst decay) | Partly VA [M1, frequency-response]; ARTA [M2, §6]; REW [M6, graph_csd.html, graph_waterfall.html] | To build | Windowed responses; Section 80.7 built the waterfall's drawing, for the live spectrogram |
 | Clock-drift correction between two devices | Partly Daqarta, a fixed duplex delay [M5, dw_0udd]; REW [M6, analysis.html] | To build | The recorded reference of Figure 12; set aside for now by the user, since the PLLs' recorded frequency gives the rate difference (Section 92.5, Eq. 429) and a correction after the measurement is post-processing, which the user keeps out of this program (Section 44.6) |
 | Loopback calibration of the interface | VA, an ESS calibration through a cable [M1, frequency-response]; partly ARTA, which cancels it in the ratio [M2, §3.1]; partly Daqarta, gain steps and delay only [M5, dw_0uoo]; REW [M6, calfiles.html] | Built | Section 29: the loopback curve given to the input and compensated by its equaliser |
-| Curve fit and pole-zero synthesis | Daqarta, a response from poles and zeros [M5, dw_0o0q]; REW, modal analysis and a pole-zero plot [M6, eqwindow.html]; partly VA, a proposal of parametric filters [M1, equalization] | Built in part: a filter from its poles and zeros, entered or imported, with its response and its map of roots, on the Filters page and in the generator (Sections 32.6 and 64); the fit of a model to a measured response planned and decided in Section 111 (111.14) | `gateway/src/coeff_import.cpp`, `frontend/web/polezero.js` |
+| Curve fit and pole-zero synthesis | Daqarta, a response from poles and zeros [M5, dw_0o0q]; REW, modal analysis and a pole-zero plot [M6, eqwindow.html]; partly VA, a proposal of parametric filters [M1, equalization] | Built: a filter from its poles and zeros, entered or imported, with its response and its map of roots, on the Filters page and in the generator (Sections 32.6 and 64), and the fit of a model to a measured response on the FRA page, with its tables, forms and synthesis (Section 111.15) | `gateway/src/coeff_import.cpp`, `frontend/web/polezero.js`, `gateway/src/pz_fit.cpp`, `frontend/web/fra_fit.js` |
 | Gain and phase margin of a loop | None of the four | Built | The frequency-response page, `frontend/web/fra_math.js` (Section 28) |
 | **Impedance** | | | |
 | Impedance with a reference resistor and calibration | VA [M1, zrlc]; LIMP [M4, §2.1, p. 4; §4.7, pp. 27–28]; Daqarta [M5, dw_0o0z]; REW [M6, impedancemeasurement.html] | Built | The Impedance page, `frontend/scm_client/impedance.py`, on the stepped sine |
@@ -13679,6 +13679,12 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
 - [MP13] L. De Tommasi, B. Gustavsen, "Accurate transmission line modeling through optimal time delay identification",
   International Conference on Power Systems Transients (IPST'07), Lyon, June 2007, paper 07IPST025.
   https://www.ipstconf.org/papers/Proc_IPST2007/07IPST025.pdf
+- [MP14] EISPACK, netlib (https://www.netlib.org/eispack/): `balanc.f` (dated August 1983), a translation of
+  B. N. Parlett and C. Reinsch's ALGOL procedure balance, Numerische Mathematik 13, 293-304 (1969), and the
+  Handbook for Automatic Computation, Vol. II, Linear Algebra, 315-326 (1971); `elmhes.f` (August 1983),
+  R. S. Martin and J. H. Wilkinson's elmhes, Numerische Mathematik 12, 349-368 (1968), Handbook 339-358;
+  `hqr.f` (September 1989, its loops' indices restored), R. S. Martin, G. Peters and J. H. Wilkinson's hqr,
+  Numerische Mathematik 14, 219-231 (1970), Handbook 359-371. In the public domain; read 20 December 2026.
 - [JS1] mljs, ml-matrix 6.15.1 (19 October 2026), MIT licence: `src/dc/evd.js` (`EigenvalueDecomposition`, with
   `orthes`, `hqr2`, `tred2` and `tql2`), `src/dc/svd.js` (`SingularValueDecomposition`) and the browser file
   `matrix.umd.js` (70 407 bytes); read 20 December 2026. https://github.com/mljs/matrix and
@@ -25602,6 +25608,256 @@ exactly one buffer each time and no reset, resync or overload message. Their mea
 transfers once a millisecond and calls the host several times in a row. The driver's system time moved in steps of a
 millisecond, as Section 110.3 expected, and kept within 0.94 ms of the performance counter over each run.
 
+### 110.17 Step 5 as built: the ASIO stream, whose work at each buffer switch is a portable core checked with a simulated driver, and its first runs on the E2x2
+
+Step 5 of Section 110.12 is built and merged into the main branch (2dbac6ad; the branch's commit 47b2c35a). The stream
+has two parts. The work at each buffer switch is a portable core, `engine/src/asio_core.h`, in the engine's core
+library. It includes no header of the SDK, so it builds on every platform and a simulated driver checks it there.
+Around it, `engine/src/asio_stream.h` holds what needs the SDK: opening the driver with buffers for every channel
+(D5), the callbacks, and the driver's requests. The engine does not use the stream yet; that is phase 4, step 6.
+
+**What the core does at each switch.** At a switch the driver hands over one half of every channel's double buffer:
+the inputs' half it has just filled and the outputs' half it plays next. The core carries out Section 110.3's items 3
+to 5 in this order:
+
+1. It converts every input channel's half and interleaves the channels into one packet for `ingest_packet`, with the
+   switch's sample position as the device position and the time of Eq. (446),
+   $t_0 = t_\mathrm{cb} - L_\mathrm{in}/f_s$, for the packet's first frame. The ingest receives full-scale 32-bit
+   words (`FMT_I32`), as from a WASAPI exclusive stream of 32-bit integers, unless every input has a float type; then
+   it receives floats.
+2. Only then does it render the output with `output_render`, so that the fast demodulators, which `ingest_packet`
+   feeds, run before the controller, which `output_render` runs (item 7). It renders in pieces of at most the output's
+   largest write and converts each output channel's samples into that channel's half.
+3. A position beyond the one expected is a drop-out. The ingest fills the input's gap with zeros, `output_skip` moves
+   the output's index on by the same number of frames, and the input's packet is marked `BLK_DISCONTINUITY`. A
+   position before the one expected is marked too; the ingest starts a new session there, and the output goes on.
+   After a restart, which follows a reset request, both start new sessions.
+4. Without an output attached, the core fills the output halves with silence, so that the driver never plays stale
+   buffers.
+
+The output's block record carries the play position $n_0 - L_\mathrm{out}$ with the switch's time $t_\mathrm{cb}$,
+where $n_0$ is the output index of the half's first frame. That frame sounds $L_\mathrm{out}$ frames after the switch,
+so the frame sounding at the switch is $n_0 - L_\mathrm{out}$. While $n_0 < L_\mathrm{out}$, no frame of the stream
+sounds yet, and the record carries no time, as the first fill of the WASAPI and ALSA paths does.
+
+**The sample types.** The core converts every little-endian type of `asio.h`. These are the 16-bit, packed 24-bit and
+32-bit integers, the 32-bit words that hold 16, 18, 20 or 24 bits right-aligned (`Int32LSB16` to `Int32LSB24`), and
+the 32-bit and 64-bit floats. On the way in, the core moves a right-aligned code to the top of a full-scale word; on the
+way out, it rounds the sample to the code's width and extends the code's sign through the word. A float input among
+integer inputs is rounded to a full-scale word and held at the largest words. The stream refuses big-endian and DSD
+types when it opens and names the channel and its type. The E2x2's twelve channels are all `Int32LSB`.
+
+**The ASIO stream's ingest takes positions as exact, keeps every half and skips the time rule.** By default the ingest
+drops a packet as a repeat if it is identical to the previous one and its time stamp advanced by less than half its
+duration (`is_repeat`, `engine/src/ingest.cpp`, lines 185 to 195). A USB driver calls the host in bursts, at 32
+frames from 3 µs apart (Section 110.16), and a silent input gives identical halves. In the check below, the default
+policy dropped 7 of 8 silent halves that came 3 µs apart, and the ingest would then have counted their frames as a
+gap. Every half the driver hands over holds new frames at the position it names, so the ASIO stream's ingest must take
+positions as exact, keep every half and skip the time rule: `ingest_set_policy(in, 0, false)` and
+`ingest_set_time_tolerance(in, 0)`. The engine sets the policy from a stream's settings (`engine/src/engine_host.cpp`,
+lines 123 to 125), so phase 4 gives the ASIO stream these settings.
+
+**What the SDK's part does.** `asio_stream_open` loads the driver, sets the rate, reads the description, creates
+buffers of the chosen size for every channel, reads the latencies and asks whether `ASIOOutputReady` is supported.
+The callback takes the sample position from the time information, or asks for it with `ASIOGetSamplePosition` when
+the driver calls the callback without time information. It reads the performance counter at its entry as
+$t_\mathrm{cb}$, hands the switch to the core, calls `ASIOOutputReady` where the driver supports it, and times its
+own work against the half. A reset request, and a rate changed from outside the program, count up a request that the
+control thread serves by reopening the driver: stop, dispose, unload, load, create the buffers and start again with
+the same ingest and output, which begin new sessions. A change of the latencies is read again on the control thread
+and applies from the next switch. Resynchronisations and overloads are counted for the console log of phase 4. The
+stream answers `kAsioBufferSizeChange` with 0: `asio.h` (line 462) marks this selector as not yet supported and has
+drivers use `kAsioResetRequest` instead.
+
+**The core passes 48 checks with a simulated driver.** The check program `asio_core_checks` (`engine/diagnostics`)
+acts as the driver. It owns both halves of every channel, writes known codes into the input halves and hands the
+switches to the core from a thread of its own, while the main thread reads the core's counts, as the engine's main
+thread will. Its main schedule has four inputs (`Int32LSB`, `Int16LSB`, `Int24LSB`, `Int32LSB20`) and six outputs
+(`Int32LSB`, `Int16LSB`, `Int24LSB`, `Float32LSB`, `Float64LSB`, `Int32LSB18`) at 64 frames per half and 48 kHz. The
+output's largest write is 48 frames, so that each half takes two renders. The schedule has 221 switches in this order:
+
+- 100 switches as they should come;
+- a jump over three missed periods, then 21 switches;
+- a burst of eight silent halves 3 µs apart;
+- a callback 5 ms late;
+- a change of the latencies from 160 and 224 frames to 200 and 256, then 20 switches;
+- a position two halves back, then 21 switches;
+- a restart, then 50 switches from position 0.
+
+After every switch the check compares the input ring's newest frames with the codes it wrote, the output halves with
+the frames the output published, and the block records with Eq. (446) and the play position $n_0 - L_\mathrm{out}$.
+Three shorter cases cover float inputs without an output, float inputs beyond full scale with an integer input and no
+time, and the ingest's default policy in a burst.
+
+All 48 checks pass (`research_records/asio_plan/asio_core_checks_output.txt`). The 56,576 input samples and 84,864
+output samples of the main schedule equal what the types' definitions give, exactly. Every record carries the time of
+Eq. (446) or the play position, the jump leaves one gap of 192 frames in each ring, the burst loses nothing, and the
+ingest counts three sessions and two discontinuities. Two faults put in on purpose showed that the check sees such
+errors: 18 instead of 20 valid bits for `Int32LSB20` made 13,632 input samples differ, and a play position one frame
+late made 434 output records wrong. The check and the core build with 0 warnings with MSVC (debug with ASIO, and
+release with FFTW and ASIO) and with GCC 13.3 on Linux, and pass under ThreadSanitizer with no report
+(`asio_core_checks_linux.txt`). That build's only warnings say that ThreadSanitizer does not support the
+`atomic_thread_fence` of the block ring (`engine/src/block_log.h`), which is not this step's code.
+
+**The stream ran on the E2x2 without a missed callback.** `asio_stream_check` (`engine/diagnostics`, built with ASIO
+only) runs the stream on a driver with rings in memory and the ingest's policy above, and serves the driver's requests
+from its main thread, as the engine will. Three runs of 3 s at 192 kHz, with the outputs silent and a release build,
+gave these results (`research_records/asio_plan/asio_stream_e2x2.txt`):
+
+- At 32 frames (a half of 0.167 ms), with latencies of 320 and 672 frames, $D = 992$ frames: 17,982 callbacks
+  against 18,000 from the rate. The callback's work took 0.0055 ms on average and 0.117 ms at most, 70 % of the half;
+  in a first run of the same build it took 0.149 ms at most, 89 %.
+- At 256 frames (1.333 ms), with latencies of 544 and 672 frames, $D = 1216$: 2251 callbacks against 2250. The work
+  took 0.030 ms on average and 0.100 ms at most.
+- At 2048 frames (10.667 ms), with latencies of 2336 and 2784 frames, $D = 5120$: 282 callbacks against 281.2. The
+  work took 0.230 ms on average and 0.470 ms at most.
+
+In every run each callback was served, both rings hold exactly the number of callbacks times the buffer in frames, and
+there was no jump, gap, refusal, late callback or message from the driver. The counts differ from the rate's by the
+run's timing: the program measures the 3 s with `GetTickCount64`, whose resolution is that of the system timer,
+typically 10 to 16 ms. The latencies are those the probe
+reported (Section 110.16).
+
+**The callback's time scatters by the driver's millisecond, so a mapping through the time stamps is off by about
+0.4 ms.** A straight line through each run's packet times $t_0$ against their positions gives 191,998.0, 191,993.7 and
+191,992.9 frames per second of the performance counter at 32, 256 and 2048 frames, within $4 \times 10^{-5}$ of
+192 kHz. The
+times scatter about the line by 0.26 to 0.29 ms rms and by up to 0.89 ms, and the steps between consecutive callbacks
+run from 4 µs to 1.47 ms at 32 frames, because the driver serves its USB transfers once a millisecond (Section
+110.16). Eq. (446) holds on average, but a single packet's time can be off by almost a millisecond, 170 frames at
+192 kHz. Nothing in the stream depends on this, since the time rule is off.
+
+It matters where the engine maps one ring onto the other through the time stamps. `capture_origin`
+(`engine/src/fra_run.cpp`, lines 533 to 552) takes the input record whose time lies nearest the output record's.
+That record comes from a callback some $L_\mathrm{in}/N$ switches later, so the mapping carries the scatter of two
+callbacks, about $\sqrt{2} \times 0.27\ \mathrm{ms} = 0.38$ ms rms, 73 frames at 192 kHz. The swept FRA without a
+recorded reference places its reference by that origin (line 603), so the error would show as a delay in the measured
+response; the periodic excitations start their alignment from it (line 742).
+
+With ASIO the two rings can be mapped without time stamps, because capture and render count the same positions. Let
+the switch at position $p_k$ come at $t_k$. The output frame at position $p = p_k + j$, with $0 \le j < N$, sounds at
+$t_k + (L_\mathrm{out} + j)/f_s$. The input frame at position $q = p_m + i$ was taken at
+$t_m - (L_\mathrm{in} - i)/f_s$. With the switches on the driver's clock, $t_k = t_\mathrm{s} + p_k/f_s$ for a
+start time $t_\mathrm{s}$, so the output frame sounds at $t_\mathrm{s} + (p + L_\mathrm{out})/f_s$, and the input
+frame taken at that instant satisfies
+
+$$
+t_\mathrm{s} + \frac{q - L_\mathrm{in}}{f_s} = t_\mathrm{s} + \frac{p + L_\mathrm{out}}{f_s} ,
+\qquad q = p + L_\mathrm{in} + L_\mathrm{out} = p + D ,
+$$
+
+which is Eq. (447) in positions. Both rings index the same positions from the same first switch, so while no restart
+or position back intervenes, the input frame taken while output frame $n$ sounds has the input index $n + D$. A
+restart or a position back shifts the input's index by an amount the core knows at that switch. The
+derivation takes the driver's latencies for the true delays; the run with noise below finds the E2x2's
+analog loop 52.7 frames shorter than $D$ at 256 frames. For phase 4 there are
+three ways to use this, and the choice is the user's:
+
+- **(A) Raw stamps and a published offset.** The stamps stay as built, and for an ASIO stream the engine publishes the
+  rings' offset, $D$ plus the shift since the last restart, which `capture_origin` and any other mapping use instead of
+  the stamps. The mapping then has no scatter, but it keeps whatever error the driver's latencies have, 52.7
+  frames on the E2x2's analog loop at 256 frames (below), as the mapping through the stamps does too. It needs a
+  field in the stream's state and a branch in each mapping; any other client still sees stamps that scatter by
+  0.27 ms rms.
+- **(B) Smoothed stamps.** The core fits a line through the recent pairs of position and $t_\mathrm{cb}$, a
+  delay-locked loop with a time constant of about a second, and stamps each packet from the line. If the scatter
+  averages as independent errors do, a second's 750 callbacks at 256 frames bring it down to about
+  $0.27\ \mathrm{ms}/\sqrt{750} \approx 0.010$ ms. Every client then works unchanged, and the line also follows the
+  device clock against the performance counter. It costs a small state in the callback, a settling time after each
+  start, during which the stamps are less exact, and a reset of the line at jumps and restarts.
+- **(C) Both.** The smoothed stamps serve every client, and the offset serves the mappings that can use it.
+
+**With noise on the outputs, the E2x2's analog and digital loops come back 52.7 and 75 frames sooner than the
+driver's latencies say.** At the user's word, `asio_stream_check --size 256 --seconds 3 --noise -40` played uniform white noise at
+−40 dBFS rms, a different sequence on each output, for 3 s at 192 kHz
+(`research_records/asio_plan/asio_stream_e2x2_noise.txt`). It served all 2253 callbacks with no jump. It then
+cross-correlated the last 96,000 frames of each output with each input over lags of 0 to 19,200 frames
+(`estimate_delay`, `engine/src/xcorr.h`). The lag $\ell$ it finds is the input index minus the output index of the
+same sound, the quantity that Eq. (447) predicts as $D = 544 + 672 = 1216$ frames.
+
+- The digital loopback, inputs 3 to 6 (named Loopback 1 to 4), returns outputs 3 to 6 exactly: quality 1.0000, level
+  −40.0 dBFS, and a gain of 0.00 to +0.02 dB, within the spread of a finite record's rms. For 96,000 uniform samples
+  the mean square varies by $\sqrt{4/45} \times 3/\sqrt{96\,000} = 0.29$ %, the rms by half that, 0.012 dB. The lag
+  is $\ell = 1141$ frames, 5.943 ms, which is 75 frames (0.391 ms) less than $D$.
+- The analog loop is cabled from output 1 to input 1 and from output 2 to input 2. Its lag is $\ell = 1163.29$
+  frames, 6.059 ms, which is 52.71 frames (0.275 ms) less than $D$; the fraction comes from the parabola through the
+  correlation's peak. Over the whole band the gain is −34.44 dB, set by the front-panel knobs, and the quality is
+  0.6915 on input 1 and 0.6969 on input 2.
+
+Three things follow. First, the driver's latencies overstate this device's loop: at 256 frames the true analog round
+trip is $D - 52.7$ frames. Eq. (447)'s offset is therefore off by 52.7 frames (0.275 ms) on this path, and so is
+every mapping built on the driver's latencies, the stamps' among them. Only a measurement of the loop removes that error, such
+as the FRA's alignment with its pilot (Section 89), which measures the delay in each run. A loop measured once per
+device, rate and size could be kept instead if it proves the same from one start to the next, which one run cannot
+show. Second, the analog loop takes 22.29 frames (0.116 ms) longer than the digital loopback. That is the
+converters' delay if the loopback taps the stream next to them. Third, the analog quality fits a band limit. A path
+that passes a fraction $\beta$ of white noise's power with a gain $g$ and removes the rest gives the correlation peak
+$g \beta \sum x^2$ and $\sum y^2 = g^2 \beta \sum x^2$, so its quality is
+
+$$
+\frac{g \beta \sum x^2}{\sqrt{\sum x^2 \cdot g^2 \beta \sum x^2}} = \sqrt{\beta} .
+$$
+
+A quality of 0.69 thus means $\beta \approx 0.48$: the path passes about half of the noise's band, which reaches
+96 kHz. The gain within the passband is then about $-34.44\ \mathrm{dB} + 10 \log_{10}(1/0.48) = -31.3$ dB.
+
+With noise playing, the callback's work rose from 0.030 to 0.035 ms on average. One callback took 0.658 ms, 49 % of
+the half, against 0.100 ms at most with silent outputs. The run does not tell whether that was the first callback, which
+uses the noise sources for the first time, or an interruption; phase 4's timing of every callback will tell.
+
+**What remains open.** Whether the driver's latency error stays at 52.7 frames at other buffer sizes is not measured;
+above 256 frames at 192 kHz the driver's output latency follows another rule (Section 110.16), so the same run
+with noise at 32 and 2048 frames would show it. At 32 frames the longest callback
+took 70 % and, in the first run, 89 % of the half, with the outputs silent and no fast path. Phase 4's checks must
+therefore time the callback with the demodulators and the controller running (Section 110.3, item 7), and every
+callback longer than the half goes to the console log.
+
+### 110.18 The engine runs both streams on one ASIO driver with `--asio`, so that the slip test runs through ASIO unchanged
+
+The user asked for the E2x2's slip test (`e2x2_frame_drops.md`, Section 5) through ASIO, ten openings of 500 s, and
+for the existing test to be reused and extended rather than a new one written. The test drives the engine: it starts
+the engine on the interface, plays the engine's tone and reads the engine's rings and counters
+(`frontend/checks/loopback_slip_test.py`). The engine therefore got the smallest part of phase 4 (step 6 of Section
+110.12), the ASIO stream of Section 110.17 as its two streams from the start, and the test one option that starts the
+engine that way (branch commit d0f5acc0).
+
+**The engine's option.** `engine --asio NAME [--asio-size N] [--rate HZ]` opens the ASIO stream before the streams
+and runs both of the engine's streams on it, with every channel of the driver:
+
+- The input's and the output's stream records describe the ASIO stream: its rate, its channels, the format the
+  ingest takes, its buffer, and the name `ASIO: ` followed by the driver's own name. No WASAPI object stands behind
+  them, so the slots, the generator and its commands, the live processing, the pass-through and the status take them
+  as they take WASAPI streams. Closing such a record, reading its volume and listing its input controls do nothing.
+- The input's ingest takes positions as exact, keeps every half and has no time rule (Section 110.17).
+- Neither stream gets a thread. Once both slots are set, the driver starts, and its callback feeds the input and
+  renders the output, the fast demodulators before the controller (D8).
+- The main loop serves the driver's reset requests, by opening and starting the driver again with the same slots,
+  which begin new sessions, and the driver's changes of its latencies, both on the control thread. It writes to the
+  console, as they happen, the position's jumps, positions back, callbacks whose work took longer than a half, and
+  the driver's resynchronisations and overloads.
+- While the engine runs on ASIO, it refuses codes 60 and 64 and the codes that switch Windows' enhancements. Choosing
+  ASIO from the pages, an ASIO mode in codes 60 and 64, and the device list's version 2 (D6, D7) remain phase 4's.
+- At the stop, the driver stops before the pass-through's input is taken back, since the engine waits there for a
+  render thread and the driver's callback is none, and the driver closes after the slots.
+
+`interfaces.md`, Section 17, states the option. The builds with ASIO (debug, and release with FFTW) and without it
+have 0 warnings, and a build without ASIO refuses the option.
+
+**The slip test's option.** `loopback_slip_test.py --asio NAME [--asio-size N]` starts the engine with `--asio`
+instead of the device options. Each opening's line records the driver and the size, and the analysis is the test's
+own. A trial opening of 20 s, with buffers of 256 frames at 192 kHz, 1 kHz at −10 dBFS on outputs 1 to 3 and inputs 1
+to 3 recorded, began 0.49 s after the streams started, found no event and lost no frame in reading. The digital loop
+on input 3 returned the tone at −10.0 dBFS and the analog loop on inputs 1 and 2 at −43.7 dBFS
+(`scripts_archive/asio_plan/slip_asio_trial_levels.py`).
+
+**Ten openings of 500 s through ASIO: the frame drops remain, below the driver's callbacks.** With buffers of 256
+frames at 192 kHz, the slip test's ten openings of 500 s ran without a jump of the ASIO position, a gap, an underrun
+or a frame lost in reading, but five of them had an event that the test counts as a slip. Three were silences of 26
+to 41 packets in the playback, which lengthen the loop by their length as Linux's slips of two packets do; three were
+packets of zeros in the capture that shorten the loop by one packet, a kind that Linux showed once in all its runs.
+None came in the first minute. The drops therefore lie below the driver's callbacks, as `e2x2_frame_drops.md`,
+Section 10.7, expected, and that note's Section 12 analyses them (Table 27, Figure 16).
+
 ## 111. A curve fit of poles and zeros to a measured response, kept in tables and synthesized, as on the 35670A and the SR785
 
 The FRA page measures a device's complex response $H_m$ at the frequencies $f_m$, but a designer often wants what the
@@ -26430,3 +26686,184 @@ the refinement, the climb, the reduction and the cancellation, checked against `
 E (Section 111.11). Then the request and the reply, the dialog and the table. Then the two free tables, the three forms,
 the synthesis and the measurement entry. Then the presets and the exports, and last the loopback through the generator's
 filter and a real device.
+
+### 111.15 The curve fit as built: the gateway fits as the Python reference does, to rounding, and the FRA page keeps each measurement's fit
+
+The curve fit decided in Section 111.14 is built: the fit in the gateway, its request and reply among the FRA page's
+messages (`interfaces.md`, Section 13.8), and the page's dialog. This section says what was built, what the build chose
+where Section 111.14 left a detail open, how it was checked, and what is left.
+
+**The gateway makes the fit.** `gateway/src/pz_fit.cpp` holds it. The eigenvalues of the confederate matrices of Eq. 453
+come from ports of EISPACK's `balanc`, `elmhes` and `hqr` [MP14], whose loops, convergence test, exceptional shifts and
+limit of $30n$ iterations the port keeps; the radix of the balancing is 2 where EISPACK's is 16, since both scale
+exactly in binary arithmetic and 2 balances in finer steps. The bases of Eqs. 450 to 452 come from Arnoldi's process
+over the points mirrored to $-f$, reweighted by Eq. 451 until no pole moves by more than $10^{-9}$ of its modulus, in 30
+passes at most, as `pz_fit_candidates.py` did. The refinement of Eq. 454 eliminates the gain, which for each set of
+roots is its weighted least-squares value, and moves the roots in units of $f_s$ within $\pm 10^4$, a pair's imaginary
+part from 0; `lsq_trf` stops at SciPy's tolerances of $10^{-8}$ or after 100 evaluations. A fit whose reweighted start
+is not good is refined a second time from the largest peak, and the better of the two is kept. The tests of Eqs. 456 and
+457, Max Order's climb, the zeros reduced one at a time, the cancelled pairs, Fixed Order, the weights, the delay and
+the fixed roots follow Section 111.14. `gateway/src/fra_fit.cpp` answers the page's request on a task of its own, with
+the gateway's lock released and a progress message after each fit.
+
+**The refinement's Jacobian is computed, not differenced.** With $q_m$ the model's shape at point $m$ (Eq. 449 with
+$K = 1$), $N = \sum_m w_m \operatorname{Re}(\bar{q}_m H_m)$, $D = \sum_m w_m \lvert q_m \rvert^2$ and $K = N/D$, the
+residual $r_m = \sqrt{w_m}\,(H_m - K q_m)$ has the derivatives
+
+$$
+\frac{\partial r_m}{\partial x_j} = -\sqrt{w_m}\,\left(\frac{\partial K}{\partial x_j} + K g_{mj}\right) q_m, \qquad
+\frac{\partial K}{\partial x_j} = \frac{1}{D} \sum_m w_m \operatorname{Re}\left(\overline{q_m g_{mj}}\, H_m\right)
+- \frac{2K}{D} \sum_m w_m \lvert q_m \rvert^2 \operatorname{Re} g_{mj}, \tag{465}
+$$
+
+where $g_{mj} = \partial \ln q_m / \partial x_j$ for the parameter $x_j$, a root in units of $f_s$ or the delay times
+$f_s$, at $s_m = j f_m$:
+
+$$
+g_{mj} = \begin{cases}
+-\epsilon f_s / (s_m - r) & \text{for a real root } r, \\
+-\epsilon f_s \left[ 1/(s_m - r) + 1/(s_m - \bar{r}) \right] & \text{for the real part of a pair } r, \bar{r}, \\
+j \epsilon f_s \left[ 1/(s_m - \bar{r}) - 1/(s_m - r) \right] & \text{for its imaginary part}, \\
+-j 2 \pi f_m / f_s & \text{for the delay},
+\end{cases} \tag{466}
+$$
+
+with $\epsilon = +1$ for a zero and $-1$ for a pole. The real and imaginary parts of Eq. 465 make the rows of the
+Jacobian. `lsq_trf` takes it where SciPy's `least_squares` takes a callable `jac`, at the start and after each step
+taken; the calibration's equaliser keeps the forward differences, and its check is unchanged (0 of 124 failed). The
+Jacobian agrees with SciPy's central differences within $3 \times 10^{-7}$ to $3 \times 10^{-6}$ of its largest entry on
+responses A and B (`scripts_archive/pz_fit/pzfit_jacobian_check.py`), which is the error of the differences themselves.
+With it the climb of response E takes 5.3 s in the gateway rather than 8.4 s with forward differences, and the gateway's
+path stays with the Python reference's to about $10^{-14}$, where with forward differences a step's score parted by up
+to $5.5 \times 10^{-3}$.
+
+**The gateway agrees with the Python reference to rounding.** `scripts_archive/pz_fit/pzfit_reference.py` is the same
+algorithm in Python, function by function, with the eigenvalues from NumPy and the refinement from SciPy's
+`least_squares` on the path that `lsq_trf` ports. It writes `gateway/checks/data/pzfit_reference.json`: responses A to E
+of Section 111.3 with each point's SNR, ten test matrices with NumPy's eigenvalues, the reweighted fit of A, B, C and E
+at their own orders, and the whole fit for fourteen settings. `gateway/checks/pzfit_check.cpp` compares the gateway with
+it: the eigenvalues within $10^{-10}$ of the largest modulus, the climb's fits and its outcome exactly, each step's
+score within 5 % of the scatter of $\chi^2_\nu$ itself, $\sqrt{2/\nu}$, then $\chi^2_\nu$ within $10^{-4}$, the fitted
+response within 1 % of each point's noise, and the roots within a decade of the region within $10^{-4}$ of their
+modulus; then the request and the reply of `interfaces.md`, Section 13.8, and the interface's rules. Table 285 gives the
+fits. In release on Windows 0 of 275 checks failed (`research_records/pz_fit/pzfit_check_release_windows.txt`), in debug
+with `--quick`, which leaves out the twenty-pole climb, 0 of 237, and on the Linux test computer, built with GCC 13.3
+for release, 0 of 275, where all 39 gateway check programs, the 11 engine diagnostics and the 29 page checks passed
+without a warning, among them `engine_link_check`, `recorder_check` and `rec_trigger_check`, which on Windows could not
+run beside the engine there; the climb of E takes 6.2 s on that computer. The agreement is far closer than the
+tolerances: the fitted responses differ by $2 \times 10^{-15}$ to $4 \times 10^{-9}$ of the noise and the roots by at
+most $1.3 \times 10^{-12}$ of their modulus. Only two fits differ in a score, both where a refinement stops at its 100
+evaluations in a flat valley of Eq. 454: Fixed Order 6/6 on A, whose nearly cancelling pairs make the valley, by
+$2.4 \times 10^{-3}$, and the steps of C's climb with more zeros than the data need, 8/8 to 8/3, by $6.7 \times 10^{-4}$
+(`scripts_archive/pz_fit/pzfit_nfev_census.py`, `--case C` and `--case A66`).
+
+*Table 285. The fit as built against the Python reference on responses A to E (Section 111.3): the outcome, the fits
+made, the free poles and zeros kept and the poles cancelled, $\chi^2_\nu$, the largest difference of the gateway's
+fitted response from the reference's in units of each point's noise, and the time of the gateway (release, Windows) and
+of the reference. The delay is entered as 0.25 ms on A unless the row says otherwise.*
+
+| Response and setting | Outcome | Fits | Poles / zeros | Cancelled | $\chi^2_\nu$ | Response difference | Gateway | Python |
+|---|---|---|---|---|---|---|---|---|
+| A | Good | 6 | 3 / 1 | 0 | 0.8294 | $3.4 \times 10^{-14}$ | 6 ms | 61 ms |
+| A, delay fitted | Good | 6 | 3 / 1 | 0 | 0.8316 | $8.8 \times 10^{-14}$ | 10 ms | 169 ms |
+| A, test of Eq. 457 | Good | 6 | 3 / 1 | 0 | 0.8294 | $3.4 \times 10^{-14}$ | 6 ms | 57 ms |
+| A, Fixed Order 6/6 with the cancellation | Fixed Order | 1 | 3 / 3 | 3 | 0.8275 | $4.4 \times 10^{-9}$ | 16 ms | 85 ms |
+| A, region 100 Hz to 10 kHz | Good | 6 | 3 / 1 | 0 | 0.8737 | $4.4 \times 10^{-14}$ | 4 ms | 52 ms |
+| A, a fixed pole at -20 Hz | Good | 4 | 2 / 1 | 0 | 0.8263 | $6.5 \times 10^{-14}$ | 4 ms | 58 ms |
+| A, uniform weights, Fixed Order 3/1 | Fixed Order | 1 | 3 / 1 | 0 | 0.9035 | $5.0 \times 10^{-14}$ | 1 ms | 5 ms |
+| A, floor 2 % | Good | 6 | 3 / 1 | 0 | 0.2073 | $8.0 \times 10^{-14}$ | 7 ms | 57 ms |
+| A, no SNR, Fixed Order 3/1 | Fixed Order | 1 | 3 / 1 | 0 | – | $4.4 \times 10^{-13}$ of $\lvert H \rvert / 1000$ | 1 ms | 8 ms |
+| B | Good | 12 | 10 / 9 | 0 | 0.9967 | $7.6 \times 10^{-13}$ | 590 ms | 1736 ms |
+| C | Good | 16 | 8 / 0 | 0 | 0.9666 | $1.1 \times 10^{-10}$ | 204 ms | 1119 ms |
+| A, relative weights, Fixed Order 3/1 | Fixed Order | 1 | 3 / 1 | 0 | 0.8295 | $1.1 \times 10^{-13}$ | 0 ms | 5 ms |
+| D, Fixed Order 2/0 | Fixed Order | 1 | 2 / 0 | 0 | 0.6008 | $2.2 \times 10^{-15}$ | 0 ms | 3 ms |
+| E | Good | 22 | 20 / 19 | 0 | 0.9718 | $7.6 \times 10^{-12}$ | 5310 ms | 10047 ms |
+
+**Where the time goes.** A fit is cheap: each of A's fits in Table 285 takes at most 16 ms in the gateway, B's climb 0.6
+s and C's 0.2 s. The twenty-pole climb of E takes 5.3 s, and Figure 356 shows where it goes. At every order below twenty
+the reweighted fit cannot be good, so the second start from the largest peak runs, and from that start, one pair and
+real poles for a response of ten modes, the refinement uses all its 100 evaluations: 19 of E's 22 fits run such a start,
+18 of them to the limit, and the second starts take 4.9 s of the 7.5 s the refinements take in Python. Each evaluation's
+cost grows with the points, so in proportion a gated impulse response's 1800 points would make the same climb about 2.3
+times as long, some 12 s. Three ways are open, and the build keeps the first, as Section 111.14 decided:
+
+- (a) the second start at every fit whose reweighted fit is not good, as now: a fit at a low SNR whose reweighting fails
+  is refined from the peak at whatever order the climb has reached (Table 276), and a long climb costs about twice the
+  time;
+- (b) the second start only for the fit that ends the climb, and in Fixed Order: one refinement more in all, but where
+  at the right order only the peak's start would make the fit good, as in Table 276's draws whose reweighting failed,
+  the climb goes on to a higher order;
+- (c) the second start with a budget of 30 evaluations: the starts that converge need fewer (28 at 2/2 in Figure 356),
+  and the second starts' share falls by about two thirds.
+
+![Figure 356](figures/framework_pzfit_census.png)
+
+*Figure 356. Response E's climb with Max Order (ten modes, 800 points, Section 111.3): for each fit, the evaluations of
+the refinement from the reweighted fit and, where that fit is not good, from the largest peak; the dashed line is the
+limit of 100. From 3/3 on every second start reaches the limit. Data: `research_records/pz_fit/pzfit_nfev_census.json`
+(`scripts_archive/pz_fit/pzfit_nfev_census.py`); drawing: `scripts_archive/pz_fit/fig_pzfit_built.py`.*
+
+**The FRA page's dialog.** `frontend/web/fra_fit.js` builds the dialog that Fit… under the measurements' list opens
+(Figure 357); it is not modal, and Close and Escape shut it. It fits the measurement picked last, $H_1$ as measured (a
+normalised result's 1 kHz value added back) with each point's SNR. Its setup is the order (Max Order with the bounds, or
+Fixed Order with the numbers), the region, the test with $k$ or $S_0$, the weights with the floor, the delay (none,
+entered in ms, or fitted) and the fixed poles and zeros typed as `-20; -500 ± 2000j`, each explained behind an
+information icon. A status line of one line gives the progress and the outcome: good or not, the roots kept,
+$\chi^2_\nu$, the fits made, the poles cancelled, and a resonance with fewer than 8 points in its half-power band, the
+35670A's number [H15, p. 16-25], with a pointer to the automatic refinement. The table shows the measurement's own fit,
+which the browser's history keeps with the measurement, or one of two free tables, into which Copy to table 1 or Copy to
+table 2 puts the table shown to be edited: roots typed in place, added or deleted, a root deleted more than ten times
+above the band corrected for by Eq. 464, and the gain and the delay typed. Each table reads in the pole-zero,
+pole-residue or polynomial form with the frequency scale; the pole-residue form gives the 35670A's example residue of
+Section 111.7, 86.154, and the scale 0.159155 shows a pole at $-1$ Hz as $-6.28318$, the 35670A's rad/s
+(`frontend/checks/fra_fit_check.js`). The roots are drawn on the map of `polezero.js`, which now takes roots in the
+s-plane in hertz, its logarithmic radius ending a decade above the band. While Show on the plots is ticked, the table's
+response is drawn dashed over the measurement picked last on the magnitude, phase and group-delay plots, normalised as
+that measurement is shown. Add to the list adds it, at the measurement's own frequencies, as an entry of its own, "fit
+of #N" or "table 1", which can be the reference, be saved (its CSV names the table in a comment line) and be kept. The
+setup's settings travel in the kept form, `fra_settings.fit`, and in presets; the region and the fixed roots belong to a
+fit and are kept with it.
+
+![Figure 357](figures/framework_pzfit_dialog.png)
+
+*Figure 357. The FRA page with the curve-fit dialog, rendered without engine or gateway
+(`scripts_archive/pz_fit/pzfit_dialog_render.py`): response A of Section 111.3 in the measurements' list, the fit the
+page asked for and the gateway's own code made (`pzfit_check --reply`): three poles and one zero with the delay entered,
+the zero at 0.083 Hz greyed as far below the region, the fit dashed over the measured points, and the roots on the map.*
+
+**Checked without a gateway.** No gateway ran for the page's checks: an engine this build did not start ran on the
+Windows PC throughout, and a gateway would have attached to it. `scripts_archive/pz_fit/pzfit_dialog_render.py` serves
+the page from a static server to a headless Edge with a stand-in WebSocket: response A and the reference's fit of it are
+put into the list, and the dialog is drawn in its three forms and with a free table. Then Fit is clicked with the delay
+entered as 0.25 ms, the request the page sent (128 frequencies, SNRs and the settings) is answered by
+`pzfit_check --reply`, which reads, fits and writes the reply with the gateway's own functions in 0.05 s, and the reply
+is handed back to the page: $\chi^2_\nu = 0.8293921574194995$, against the reference's 0.8293921574195005, and the
+dialog of Figure 357. Every Node page check passes, 29 programs, `fra_page_check.js` with the dialog's stand-in.
+
+**A page message may be 1 MiB.** The page's request carries the measurement: response A's 128 points make 10 kB and a
+gated impulse response's 1800 about 80 kB, more than the 64 KiB a page message could be. The WebSocket and
+`POST /api/v1/message` now take 1 MiB (`interfaces.md`, Sections 13.8 and 39.2), and the REST front end's wait also
+waits for a fit.
+
+**Choices the build made.** Where Section 111.14 left a detail open, the build chose as follows. Each is a constant of
+`pz_fit.cpp` or `fra_fit.js` and can be changed:
+
+- The second start takes the largest peak only: one pair at its frequency with $Q$ from the points around it within 3 dB
+  of it, at least 0.6, the other poles real and spread over the region. Section 111.3's start counted every point above
+  the half-power level, which on a response of several modes takes in the other modes' points.
+- A point's relative noise is at least $10^{-15}$, so that no weight is infinite.
+- The table's 20 poles and 20 zeros include the fixed ones, so the bounds of the free roots shrink by them.
+- A fixed complex root stands for its pair; the fixed roots are divided out of the data and are no parameters.
+- The fitted delay starts from the phase of $H$ divided by the fixed roots' response.
+- The half-power warning counts the points for each pair with $Q$ above 2 inside the region, against 8.
+- Eq. 464 corrects the gain when the deleted root lies more than ten times above the band's top: the fitted region's, or
+  for a typed table the span of the measurement picked last.
+- The drawn response takes 600 logarithmically spaced points over the measurement's span, and stays while Show on the
+  plots is ticked, whether the dialog is open or not.
+- A synthesized entry does not become the measurement picked last, so that the dialog stays with the measurement it
+  fits.
+
+**What is left.** The loopback through the generator's filter and a real device, the last step of Section 111.14's order
+of the build, is not done: the E2x2 and its loop are on the Windows PC, where the ASIO work of Section 110 uses them and
+an engine ran throughout, and the Linux test computer has no loop. The cost of the second starts waits for the user's
+choice among (a), (b) and (c) above, and the warning's number, 8, for the user's word.

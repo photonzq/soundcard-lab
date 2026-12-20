@@ -1,0 +1,137 @@
+=== asio_stream_check --size 256 --seconds 3 (release build; outputs silent)
+driver "TOPPING Pro USB Audio Device" ("TOPPING Pro USB Audio Device", version 1354): 192000 Hz, buffers of 256 frames (1.333 ms), 6 inputs, 6 outputs
+  in  1: Analogue 1 (Int32LSB)
+  in  2: Analogue 2 (Int32LSB)
+  in  3: Loopback 1 (Int32LSB)
+  in  4: Loopback 2 (Int32LSB)
+  in  5: Loopback 3 (Int32LSB)
+  in  6: Loopback 4 (Int32LSB)
+  out 1: Playback 1 (Int32LSB)
+  out 2: Playback 2 (Int32LSB)
+  out 3: Playback 3 (Int32LSB)
+  out 4: Playback 4 (Int32LSB)
+  out 5: Playback 5 (Int32LSB)
+  out 6: Playback 6 (Int32LSB)
+  latencies: input 544 frames, output 672 frames, D = 1216 frames (6.333 ms); ASIOOutputReady: not supported; the ingest takes 32-bit words
+  outputs: silent
+run of 3.0 s
+  callbacks: 2251 (2250.0 expected from the rate), without time information 0, without a position 0
+  the callback's work: mean 0.0297 ms, longest 0.0999 ms, against a half of 1.3333 ms; longer than a half: 0
+  positions: jumps 0 (0 frames), back 0, restarts 0
+  the driver's messages: reset requests 0, resyncs 0, overloads 0, latencies changed 0, rate changes 0; reopenings 0 (0 failed)
+  input ring: 576256 frames; packets 2251, gaps 0 (0 frames), sessions 1, discontinuities 0, refused 0, repeats dropped 0, clipped samples 0
+  output ring: 576256 frames; renders 2251, underruns 0 (0 frames skipped), clipped samples 0
+  input times (Eq. 446) against a line through 2251 records: rate 191993.688 frames/s, residuals rms 0.2702 ms, largest 0.7323 ms; steps between them from 0.3117 to 2.3520 ms
+  output times (play position n0 - L_out) through 2248 records: rate 191993.847 frames/s, residuals rms 0.2701 ms, largest 0.7321 ms
+PASS: every callback served, its frames in both rings, no jump, no refusal
+exit code 0
+
+=== asio_stream_check --size 32 --seconds 3 (release build; outputs silent)
+driver "TOPPING Pro USB Audio Device" ("TOPPING Pro USB Audio Device", version 1354): 192000 Hz, buffers of 32 frames (0.167 ms), 6 inputs, 6 outputs
+  in  1: Analogue 1 (Int32LSB)
+  in  2: Analogue 2 (Int32LSB)
+  in  3: Loopback 1 (Int32LSB)
+  in  4: Loopback 2 (Int32LSB)
+  in  5: Loopback 3 (Int32LSB)
+  in  6: Loopback 4 (Int32LSB)
+  out 1: Playback 1 (Int32LSB)
+  out 2: Playback 2 (Int32LSB)
+  out 3: Playback 3 (Int32LSB)
+  out 4: Playback 4 (Int32LSB)
+  out 5: Playback 5 (Int32LSB)
+  out 6: Playback 6 (Int32LSB)
+  latencies: input 320 frames, output 672 frames, D = 992 frames (5.167 ms); ASIOOutputReady: not supported; the ingest takes 32-bit words
+  outputs: silent
+run of 3.0 s
+  callbacks: 17982 (18000.0 expected from the rate), without time information 0, without a position 0
+  the callback's work: mean 0.0055 ms, longest 0.1166 ms, against a half of 0.1667 ms; longer than a half: 0
+  positions: jumps 0 (0 frames), back 0, restarts 0
+  the driver's messages: reset requests 0, resyncs 0, overloads 0, latencies changed 0, rate changes 0; reopenings 0 (0 failed)
+  input ring: 575424 frames; packets 17982, gaps 0 (0 frames), sessions 1, discontinuities 0, refused 0, repeats dropped 0, clipped samples 0
+  output ring: 575424 frames; renders 17982, underruns 0 (0 frames skipped), clipped samples 0
+  input times (Eq. 446) against a line through 17982 records: rate 191997.988 frames/s, residuals rms 0.2637 ms, largest 0.8867 ms; steps between them from 0.0043 to 1.4731 ms
+  output times (play position n0 - L_out) through 17961 records: rate 191998.062 frames/s, residuals rms 0.2637 ms, largest 0.8867 ms
+PASS: every callback served, its frames in both rings, no jump, no refusal
+exit code 0
+
+=== asio_stream_check --size 2048 --seconds 3 (release build; outputs silent)
+driver "TOPPING Pro USB Audio Device" ("TOPPING Pro USB Audio Device", version 1354): 192000 Hz, buffers of 2048 frames (10.667 ms), 6 inputs, 6 outputs
+  in  1: Analogue 1 (Int32LSB)
+  in  2: Analogue 2 (Int32LSB)
+  in  3: Loopback 1 (Int32LSB)
+  in  4: Loopback 2 (Int32LSB)
+  in  5: Loopback 3 (Int32LSB)
+  in  6: Loopback 4 (Int32LSB)
+  out 1: Playback 1 (Int32LSB)
+  out 2: Playback 2 (Int32LSB)
+  out 3: Playback 3 (Int32LSB)
+  out 4: Playback 4 (Int32LSB)
+  out 5: Playback 5 (Int32LSB)
+  out 6: Playback 6 (Int32LSB)
+  latencies: input 2336 frames, output 2784 frames, D = 5120 frames (26.667 ms); ASIOOutputReady: not supported; the ingest takes 32-bit words
+  outputs: silent
+run of 3.0 s
+  callbacks: 282 (281.2 expected from the rate), without time information 0, without a position 0
+  the callback's work: mean 0.2304 ms, longest 0.4700 ms, against a half of 10.6667 ms; longer than a half: 0
+  positions: jumps 0 (0 frames), back 0, restarts 0
+  the driver's messages: reset requests 0, resyncs 0, overloads 0, latencies changed 0, rate changes 0; reopenings 0 (0 failed)
+  input ring: 577536 frames; packets 282, gaps 0 (0 frames), sessions 1, discontinuities 0, refused 0, repeats dropped 0, clipped samples 0
+  output ring: 577536 frames; renders 282, underruns 0 (0 frames skipped), clipped samples 0
+  input times (Eq. 446) against a line through 282 records: rate 191992.928 frames/s, residuals rms 0.2864 ms, largest 0.8293 ms; steps between them from 9.7694 to 11.2811 ms
+  output times (play position n0 - L_out) through 280 records: rate 191994.380 frames/s, residuals rms 0.2827 ms, largest 0.6897 ms
+PASS: every callback served, its frames in both rings, no jump, no refusal
+exit code 0
+=== The first runs of the same release build, before the runs above, as printed (outputs silent; of the 32- and 2048-frame runs only the lines from "outputs" on were kept)
+=== asio_stream_check --size 256 --seconds 3
+driver "TOPPING Pro USB Audio Device" ("TOPPING Pro USB Audio Device", version 1354): 192000 Hz, buffers of 256 frames (1.333 ms), 6 inputs, 6 outputs
+  in  1: Analogue 1 (Int32LSB)
+  in  2: Analogue 2 (Int32LSB)
+  in  3: Loopback 1 (Int32LSB)
+  in  4: Loopback 2 (Int32LSB)
+  in  5: Loopback 3 (Int32LSB)
+  in  6: Loopback 4 (Int32LSB)
+  out 1: Playback 1 (Int32LSB)
+  out 2: Playback 2 (Int32LSB)
+  out 3: Playback 3 (Int32LSB)
+  out 4: Playback 4 (Int32LSB)
+  out 5: Playback 5 (Int32LSB)
+  out 6: Playback 6 (Int32LSB)
+  latencies: input 544 frames, output 672 frames, D = 1216 frames (6.333 ms); ASIOOutputReady: not supported; the ingest takes 32-bit words
+  outputs: silent
+run of 3.0 s
+  callbacks: 2255 (2250.0 expected from the rate), without time information 0, without a position 0
+  the callback's work: mean 0.0299 ms, longest 0.1595 ms, against a half of 1.3333 ms; longer than a half: 0
+  positions: jumps 0 (0 frames), back 0, restarts 0
+  the driver's messages: reset requests 0, resyncs 0, overloads 0, latencies changed 0, rate changes 0; reopenings 0 (0 failed)
+  input ring: 577280 frames; packets 2255, gaps 0 (0 frames), sessions 1, discontinuities 0, refused 0, repeats dropped 0, clipped samples 0
+  output ring: 577280 frames; renders 2255, underruns 0 (0 frames skipped), clipped samples 0
+  input times (Eq. 446) against a line through 2255 records: rate 191992.111 frames/s, residuals rms 0.2808 ms, largest 0.7167 ms; steps between them from 0.6742 to 2.2946 ms
+  output times (play position n0 - L_out) through 2252 records: rate 191992.154 frames/s, residuals rms 0.2809 ms, largest 0.7172 ms
+PASS: every callback served, its frames in both rings, no jump, no refusal
+exit code 0
+=== asio_stream_check --size 32 --seconds 3
+  outputs: silent
+run of 3.0 s
+  callbacks: 18006 (18000.0 expected from the rate), without time information 0, without a position 0
+  the callback's work: mean 0.0046 ms, longest 0.1492 ms, against a half of 0.1667 ms; longer than a half: 0
+  positions: jumps 0 (0 frames), back 0, restarts 0
+  the driver's messages: reset requests 0, resyncs 0, overloads 0, latencies changed 0, rate changes 0; reopenings 0 (0 failed)
+  input ring: 576192 frames; packets 18006, gaps 0 (0 frames), sessions 1, discontinuities 0, refused 0, repeats dropped 0, clipped samples 0
+  output ring: 576192 frames; renders 18006, underruns 0 (0 frames skipped), clipped samples 0
+  input times (Eq. 446) against a line through 18006 records: rate 191989.956 frames/s, residuals rms 0.2691 ms, largest 0.6376 ms; steps between them from 0.0042 to 1.2384 ms
+  output times (play position n0 - L_out) through 17985 records: rate 191989.967 frames/s, residuals rms 0.2691 ms, largest 0.6375 ms
+PASS: every callback served, its frames in both rings, no jump, no refusal
+exit code 0
+=== asio_stream_check --size 2048 --seconds 3
+  outputs: silent
+run of 3.0 s
+  callbacks: 281 (281.2 expected from the rate), without time information 0, without a position 0
+  the callback's work: mean 0.2335 ms, longest 0.5290 ms, against a half of 10.6667 ms; longer than a half: 0
+  positions: jumps 0 (0 frames), back 0, restarts 0
+  the driver's messages: reset requests 0, resyncs 0, overloads 0, latencies changed 0, rate changes 0; reopenings 0 (0 failed)
+  input ring: 575488 frames; packets 281, gaps 0 (0 frames), sessions 1, discontinuities 0, refused 0, repeats dropped 0, clipped samples 0
+  output ring: 575488 frames; renders 281, underruns 0 (0 frames skipped), clipped samples 0
+  input times (Eq. 446) against a line through 281 records: rate 191989.705 frames/s, residuals rms 0.2827 ms, largest 0.6993 ms; steps between them from 9.8497 to 11.2533 ms
+  output times (play position n0 - L_out) through 279 records: rate 191989.691 frames/s, residuals rms 0.2834 ms, largest 0.6992 ms
+PASS: every callback served, its frames in both rings, no jump, no refusal
+exit code 0

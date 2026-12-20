@@ -202,7 +202,7 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 for (const f of ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "fra_math.js", "fra_history.js",
-                 "refine_ui.js", "fra.js"])
+                 "refine_ui.js", "polezero.js", "fra_fit.js", "fra.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The stand-in gateway never echoes the settings the page sends, which follow.js would hold back for ScmFollow.HOLD_MS
 // (race_audit.md, RACE-14): the checks' states count as far apart, each reading of the clock 10 s after the last. The

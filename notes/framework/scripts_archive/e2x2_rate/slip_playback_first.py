@@ -41,7 +41,7 @@ def load(path):
             if ev and abs(s["t_s"] - ev[-1][0]) < MERGE_S and (s["frames"] - ev[-1][1]) % period == 0:
                 continue
             ev.append([s["t_s"], s["frames"]])
-        kernel = r.get("kernel", [])
+        kernel = r.get("kernel") or []  # None under Windows, where the test reads no kernel messages
         start = {
             "playback_urbs": [ln_ for ln_ in kernel if "URBs submitted for EP 0x1" in ln_],
             "held_back": any("No URB submission due to implicit fb sync" in ln_ for ln_ in kernel),
