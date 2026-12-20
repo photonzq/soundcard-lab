@@ -39,6 +39,10 @@
 #include "platform.h"
 #include "seqlock.h"
 #include "sysfx.h"
+#ifdef SCM_ASIO
+#include "asio_host.h"
+#include "asio_stream.h"
+#endif
 
 static std::atomic<int> g_stop{0};
 
@@ -207,6 +211,8 @@ struct Options {
     bool no_capture;
     bool no_render;
     bool duplex;  // --duplex: an input of the output's device is served in the output's thread (Section 110.12)
+    char asio_driver[64];  // --asio: both streams on this ASIO driver instead of WASAPI (Section 110.18); empty: none
+    int32_t asio_size;     // --asio-size: frames per half of its buffer (0: the driver's preferred size)
     ProcessingMode processing;  // shared input: raw (default) or Windows' processing
     uint32_t rt_priority;       // Linux: SCHED_FIFO priority of the stream threads (0: normal scheduling)
     char fftw_wisdom[1024];     // --fftw-wisdom: the FFT wisdom file, "off" (every plan estimated), or empty: the default
@@ -226,6 +232,11 @@ static void usage() {
         "  --event | --timer    event-driven or timer-driven waiting (default timer-driven)\n"
         "  --duplex             with --event and exclusive streams of one device: serve the input and the output in\n"
         "                       one thread, the input first when both are ready (WASAPI; ALSA: PCMs of one card)\n"
+        "  --asio NAME          both streams on the ASIO driver NAME instead of WASAPI, with every channel of it, the\n"
+        "                       driver's callback feeding both (builds with ENGINE_WITH_ASIO; asio_probe lists the\n"
+        "                       drivers); --rate sets its rate (default: the driver's); the device options, the modes\n"
+        "                       and codes 60 and 64 do not apply\n"
+        "  --asio-size N        with --asio: frames per half of the driver's buffer (default: its preferred size)\n"
         "  --buffer-ms B        buffer duration (default 200 ms timer-driven, the period event-driven)\n"
         "  --poll-ms P          poll interval in timer-driven mode (default 2)\n"
         "  --queue-ms Q         frames kept queued ahead of the output (default 100 ms)\n"
@@ -348,6 +359,13 @@ static bool parse(int argc, char** argv, Options* o) {
         }
         else if (!std::strcmp(a, "--fftw-wisdom") && has_value)
             std::snprintf(o->fftw_wisdom, sizeof(o->fftw_wisdom), "%s", argv[++i]);
+        else if (!std::strcmp(a, "--asio"))
+            std::snprintf(o->asio_driver, sizeof(o->asio_driver), "%s", argv[++i]);
+        else if (!std::strcmp(a, "--asio-size")) {
+            double v = 0.0;
+            if (!number_option(a, argv[++i], 0.0, 1048576.0, "frames per half of the driver's buffer", &v)) return false;
+            o->asio_size = static_cast<int32_t>(v);
+        }
         else if (!std::strcmp(a, "--processing")) {
             const char* m = argv[++i];
             if (!std::strcmp(m, "raw")) o->processing = PROC_RAW;
@@ -686,9 +704,70 @@ static PassThrough* g_pass = nullptr;
 // The input's channel mapping (interfaces.md, Section 28.5): kept for the engine's run, handed to every input opened.
 static uint32_t g_channel_map = CHMAP_LR;
 
+// --asio (framework_plan.md, Section 110.18): the input and the output run on one ASIO driver instead of WASAPI. The
+// driver's callback feeds both slots (asio_stream.h), so neither has a thread of its own. The input's and the output's
+// stream records then only describe the ASIO stream, with no WASAPI object behind them (asio_describe), so that the
+// slots, their status and the rest of the engine take it as they take a WASAPI stream; closing such a record, reading
+// its volume and listing its controls do nothing.
+#ifdef SCM_ASIO
+static AsioControl* g_asio_ctl = nullptr;
+static AsioStream* g_asio = nullptr;
+#endif
+
+static bool asio_mode() {
+#ifdef SCM_ASIO
+    return g_asio != nullptr;
+#else
+    return false;
+#endif
+}
+
+#ifdef SCM_ASIO
+// The stream record of the ASIO stream's input or output side. The input's format is what the core hands the ingest
+// (asio_core.h); the output's, a full-scale 32-bit word unless every output takes floats, is only reported.
+static void asio_describe(AudioStream* ws, bool render) {
+    const AsioStream& s = *g_asio;
+    *ws = AudioStream{};
+    ws->render = render;
+    ws->share = SHARE_EXCLUSIVE;
+    ws->wait = WAIT_EVENT;
+    bool all_float = s.core.outputs > 0;
+    for (int32_t t : s.core.out_types) all_float = all_float && (t == ASIO_T_FLOAT32LSB || t == ASIO_T_FLOAT64LSB);
+    ws->format = render ? (all_float ? FMT_F32 : FMT_I32) : s.core.ingest_format;
+    ws->rate = static_cast<uint32_t>(std::lround(s.rate));
+    ws->channels = render ? s.core.outputs : s.core.inputs;
+    ws->valid_bits = 32;
+    ws->buffer_frames = static_cast<uint32_t>(s.size);
+    ws->period_100ns = static_cast<uint64_t>(std::llround(s.size * 1e7 / s.rate));
+    ws->buffer_100ns = 2 * ws->period_100ns;
+    std::snprintf(ws->name, sizeof(ws->name), "ASIO: %s", s.desc.name);
+    char id[sizeof(ws->id) / sizeof(ws->id[0])];
+    std::snprintf(id, sizeof(id), "asio:%s", s.driver);
+    plat_utf8_to_wide(id, ws->id, sizeof(ws->id) / sizeof(ws->id[0]));
+}
+
+// Start the driver feeding the input's and the output's slots (either may be closed), or stop it: no callback runs
+// after the stop returns. Both run on the ASIO control thread, as every call to the driver does.
+static bool asio_run(EngineHost* host, int in_slot, int out_slot, char* err, size_t errlen) {
+    Ingest* in = in_slot >= 0 ? &host->slots[in_slot].ingest : nullptr;
+    Output* out = out_slot >= 0 ? &host->slots[out_slot].output : nullptr;
+    bool ok = false;
+    g_asio_ctl->run([&] { ok = asio_stream_start(g_asio, in, out, err, errlen); });
+    return ok;
+}
+
+static void asio_halt() {
+    if (g_asio != nullptr) g_asio_ctl->run([] { asio_stream_stop(g_asio); });
+}
+#endif
+
 static bool input_open(Input* in, EngineHost* host, const Options& o, const wchar_t* device, ShareMode share,
                        ProcessingMode processing, bool sysfx_held, char* err, size_t errlen) {
-    if (!open_stream(&in->ws, false, device, share, processing, o, err, errlen)) return false;
+    const bool asio = asio_mode();
+#ifdef SCM_ASIO
+    if (asio) asio_describe(&in->ws, false);
+#endif
+    if (!asio && !open_stream(&in->ws, false, device, share, processing, o, err, errlen)) return false;
     StreamSizing csz = {};
     csz.sample_rate = in->ws.rate;
     csz.channels = in->ws.channels;
@@ -697,9 +776,11 @@ static bool input_open(Input* in, EngineHost* host, const Options& o, const wcha
     csz.min_packet_frames = in->ws.rate / 1000;
     csz.ring_seconds = o.ring_seconds;
     csz.gap_max_seconds = 2.0;
-    csz.position_tolerance_seconds = o.position_tolerance_ms * 1e-3;
-    csz.drop_repeats = true;
-    csz.time_tolerance_seconds = 5e-3;  // the time rule of ingest.h, with the tolerance of the FFT demo
+    // An ASIO driver hands over new frames at the position it names in every half, and its callbacks can come in
+    // bursts microseconds apart: positions exact, no half dropped as a repeat, no time rule (asio_core.h).
+    csz.position_tolerance_seconds = asio ? 0.0 : o.position_tolerance_ms * 1e-3;
+    csz.drop_repeats = !asio;
+    csz.time_tolerance_seconds = asio ? 0.0 : 5e-3;  // the time rule of ingest.h, with the tolerance of the FFT demo
     in->slot = host_open_capture(host, &csz, err, errlen);
     if (in->slot < 0) {
         audio_close(&in->ws);
@@ -720,6 +801,10 @@ static bool input_open(Input* in, EngineHost* host, const Options& o, const wcha
 static void input_thread_start(Input* in, EngineHost* host) {
     in->stop.store(0);
     in->end.store(-1);
+    if (asio_mode()) {  // the ASIO driver's callback feeds the input (asio_run)
+        host_status(host, in->slot)->stream_state = ST_RUNNING;
+        return;
+    }
     in->thread = std::thread([in, host] {
         plat_thread_begin();
         if (audio_start(&in->ws) != 0) in->end.store(LOOP_ERROR);
@@ -758,6 +843,9 @@ static void input_detach(Input* in, EngineHost* host) {
 
 static void input_close(Input* in, EngineHost* host) {
     in->stop.store(1);
+#ifdef SCM_ASIO
+    if (asio_mode()) asio_halt();  // the driver's callback writes into the slot: it stops first
+#endif
     input_detach(in, host);
     if (in->thread.joinable()) in->thread.join();
     if (in->slot >= 0) {
@@ -848,6 +936,12 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (!env_words.empty()) std::printf("options from SCM_ENGINE_ARGS: %s\n", env_args.c_str());
+#ifndef SCM_ASIO
+    if (o.asio_driver[0] != 0) {
+        std::printf("--asio %s: this engine was built without ASIO (ENGINE_WITH_ASIO, Windows only)\n", o.asio_driver);
+        return 2;
+    }
+#endif
     if (o.pilot_search_s > 0.5)
         std::printf("FRA: a pilot searched for over the streams' buffering plus %g s (--pilot-search-s)\n",
                     o.pilot_search_s);
@@ -888,6 +982,39 @@ int main(int argc, char** argv) {
     }
 
     // ---- streams -------------------------------------------------------------------------------------------------
+#ifdef SCM_ASIO
+    // --asio: the driver is opened before the streams, which then describe it (asio_describe), and runs from the start
+    // of the main loop to its end; a driver that cannot be opened stops the engine with the driver's reason.
+    AsioControl asio_ctl;
+    AsioStream asio_stream;
+    uint32_t asio_resets_served = 0, asio_latencies_served = 0;
+    uint64_t asio_said[6] = {};  // jumps, frames jumped, positions back, late callbacks, resyncs, overloads, as logged
+    if (o.asio_driver[0] != 0) {
+        if (!asio_ctl.start(err, sizeof(err))) {
+            std::printf("ASIO: %s\n", err);
+            return 1;
+        }
+        bool opened = false;
+        asio_ctl.run([&] {
+            opened = asio_stream_open(&asio_stream, o.asio_driver, asio_ctl.window(), o.rate, o.asio_size, err,
+                                      sizeof(err));
+        });
+        if (!opened) {
+            std::printf("ASIO: %s\n", err);
+            return 1;
+        }
+        g_asio_ctl = &asio_ctl;
+        g_asio = &asio_stream;
+        std::printf("ASIO: driver \"%s\" (\"%s\", version %d) at %.0f Hz, buffers of %d frames (%.3f ms), %u inputs and "
+                    "%u outputs, latencies %d and %d frames (D = %d), ASIOOutputReady %s; the driver's callback feeds "
+                    "both streams\n",
+                    asio_stream.driver, asio_stream.desc.name, asio_stream.desc.driver_version, asio_stream.rate,
+                    asio_stream.size, 1000.0 * asio_stream.size / asio_stream.rate, asio_stream.core.inputs,
+                    asio_stream.core.outputs, asio_stream.in_latency, asio_stream.out_latency,
+                    asio_stream.in_latency + asio_stream.out_latency, asio_stream.output_ready ? "supported" : "not supported");
+        if (o.duplex) std::printf("ASIO: --duplex does not apply: the driver's callback serves both streams\n");
+    }
+#endif
     AudioStream rs = {};
     Input in;
     in.ws = AudioStream{};  // no endpoint until one opens (an engine may run without an input: plan Section 62)
@@ -917,10 +1044,11 @@ int main(int argc, char** argv) {
     bool have_gen = false;
     // An endpoint missing at the start (the interface unplugged, an index that names none) leaves the engine running
     // without that stream; codes 60 and 64 open one later (plan Section 62).
-    wchar_t cap_id[256], ren_id[256];
-    bool have_cap_id = device_id_at(false, o.capture_device, o.capture_name, cap_id, 256, err, sizeof(err));
+    wchar_t cap_id[256] = L"", ren_id[256] = L"";
+    // With --asio the streams are the driver's: no endpoint is looked up.
+    bool have_cap_id = asio_mode() || device_id_at(false, o.capture_device, o.capture_name, cap_id, 256, err, sizeof(err));
     if (!have_cap_id && !o.no_capture) std::printf("capture endpoint: %s; the engine runs without an input; plug the device in, refresh the device list and choose it in a page's Settings\n", err);
-    bool have_ren_id = device_id_at(true, o.render_device, o.render_name, ren_id, 256, err, sizeof(err));
+    bool have_ren_id = asio_mode() || device_id_at(true, o.render_device, o.render_name, ren_id, 256, err, sizeof(err));
     if (!have_ren_id && !o.no_render) std::printf("render endpoint: %s; the engine runs without an output; plug the device in, refresh the device list and choose it in a page's Settings\n", err);
     // Probe before opening either exclusive PCM. ALSA cannot probe a busy endpoint a second time.
     // The device list (Section 17.6): every active endpoint, for the page's device selectors.
@@ -962,7 +1090,10 @@ int main(int argc, char** argv) {
     uint32_t all_channels = 0;
     double fs_out = 0.0;
     auto render_open = [&](const wchar_t* id, ShareMode sh, char* e, size_t elen) -> bool {
-        if (!open_stream(&rs, true, id, sh, PROC_RAW, o, e, elen)) return false;
+#ifdef SCM_ASIO
+        if (asio_mode()) asio_describe(&rs, true);
+#endif
+        if (!asio_mode() && !open_stream(&rs, true, id, sh, PROC_RAW, o, e, elen)) return false;
         gen_init(&gen, rs.channels, rs.rate);
         gen_init(&staging, rs.channels, rs.rate);
         queue = new GenCommandQueue;
@@ -1017,6 +1148,10 @@ int main(int argc, char** argv) {
         rend.store(-1);
         rcfg.queue_frames = static_cast<uint64_t>(o.queue_ms * 1e-3 * rs.rate);
         rcfg.tolerance_frames = rs.rate / 1000;
+        if (asio_mode()) {  // the ASIO driver's callback renders the output once main starts the driver (asio_run)
+            host_status(&host, rslot)->stream_state = ST_RUNNING;
+            return;
+        }
         // --duplex: the duplex loop on an exclusive, event-driven output (framework_plan.md, Section 110.12)
         const bool duplex = o.duplex && kAudioDuplex && rs.share == SHARE_EXCLUSIVE && rs.wait == WAIT_EVENT;
         if (o.duplex && !duplex)
@@ -1046,6 +1181,9 @@ int main(int argc, char** argv) {
         }
     };
     auto render_close = [&]() {
+#ifdef SCM_ASIO
+        if (asio_mode()) asio_halt();  // the driver's callback renders into the slot: it stops first
+#endif
         // An input that the duplex loop serves goes on in a thread of its own; no input joins the loop from here on.
         g_duplex_render = nullptr;
         if (in.attached) {
@@ -1383,6 +1521,15 @@ int main(int argc, char** argv) {
     // ---- threads -------------------------------------------------------------------------------------------------
     if (in.slot >= 0) input_start(&in, &host);
     if (rslot >= 0) render_start();
+#ifdef SCM_ASIO
+    // --asio: both slots are set; the driver starts and its callback feeds them from now on. A driver that does not
+    // start ends both streams as failed, which the main loop reports as for any stream that fails.
+    if (asio_mode() && (in.slot >= 0 || rslot >= 0) && !asio_run(&host, in.slot, rslot, err, sizeof(err))) {
+        std::printf("ASIO: %s\n", err);
+        if (in.slot >= 0) in.end.store(LOOP_ERROR);
+        if (rslot >= 0) rend.store(LOOP_ERROR);
+    }
+#endif
     controls_update(true, true);  // after the capture starts, so that the codec shows the converter that records
     std::printf("running; Ctrl+C or the SHUTDOWN command stops the engine\n");
     std::fflush(stdout);
@@ -3260,6 +3407,10 @@ int main(int argc, char** argv) {
                     fail(r, &status, 6, "cancel the FRA sweep first");
                     break;
                 }
+                if (asio_mode()) {
+                    fail(r, &status, 6, "the engine runs on an ASIO driver (--asio): start it again to change the input");
+                    break;
+                }
                 const int64_t m = r->iargs[0];
                 ShareMode sh = m == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
                 ProcessingMode pm = m == 1 ? PROC_DEFAULT : PROC_RAW;
@@ -3333,6 +3484,10 @@ int main(int argc, char** argv) {
                 }
                 if (in.slot < 0 || !journal[0]) {
                     fail(r, &status, 1, "no input stream");
+                    break;
+                }
+                if (asio_mode()) {  // the ASIO driver's input passes no Windows enhancement
+                    fail(r, &status, 1, "the engine runs on an ASIO driver (--asio): no Windows enhancement applies");
                     break;
                 }
                 if (r->code == CMD_SYSFX_DISABLE && r->iargs[0] != 1) {
@@ -3462,6 +3617,10 @@ int main(int argc, char** argv) {
             case CMD_OUTPUT_REOPEN: {
                 if (fra.worker.joinable()) {
                     fail(r, &status, 6, "cancel the FRA sweep first");
+                    break;
+                }
+                if (asio_mode()) {
+                    fail(r, &status, 6, "the engine runs on an ASIO driver (--asio): start it again to change the output");
                     break;
                 }
                 const ShareMode sh = r->iargs[0] == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
@@ -3982,6 +4141,55 @@ int main(int argc, char** argv) {
         } else {
             duplex_said = 0;
         }
+#ifdef SCM_ASIO
+        if (asio_mode()) {
+            // The driver's requests (asio_stream.h), served on the control thread: a reset opens and starts the driver
+            // again with the same slots, which begin new sessions; changed latencies are read again. A driver that
+            // cannot be opened again ends both streams as lost, which the code below reports.
+            const uint32_t resets = asio_stream.reset_requests.load(std::memory_order_acquire);
+            if (resets != asio_resets_served) {
+                asio_resets_served = resets;
+                bool again = false;
+                asio_ctl.run([&] { again = asio_stream_reopen(&asio_stream, asio_ctl.window(), err, sizeof(err)); });
+                if (again) {
+                    log_status("ASIO: the driver asked for a reset: opened and started again; the input and the output "
+                               "begin new sessions");
+                } else {
+                    log_status("ASIO: the driver asked for a reset and could not be opened again: %s", err);
+                    if (in.slot >= 0 && in.end.load() < 0) in.end.store(LOOP_DEVICE_LOST);
+                    if (rslot >= 0 && rend.load() < 0) rend.store(LOOP_DEVICE_LOST);
+                }
+            }
+            const uint32_t latencies = asio_stream.latency_requests.load(std::memory_order_acquire);
+            if (latencies != asio_latencies_served) {
+                asio_latencies_served = latencies;
+                bool read = false;
+                asio_ctl.run([&] { read = asio_stream_update_latencies(&asio_stream, err, sizeof(err)); });
+                if (read)
+                    log_status("ASIO: the driver's latencies changed: input %d, output %d frames", asio_stream.in_latency,
+                               asio_stream.out_latency);
+                else
+                    log_status("ASIO: the driver's latencies changed and could not be read: %s", err);
+            }
+            // What the callbacks met, in the console as it happens: jumps of the position (frames the driver skipped),
+            // positions back, callbacks whose work took longer than a half (a stall of the stream's thread), the
+            // driver's resyncs and overloads.
+            const AsioCore& ac = asio_stream.core;
+            const AsioStreamCounts& ak = asio_stream.counts;
+            const uint64_t seen[6] = {ac.jumps.load(), ac.jumped_frames.load(), ac.backs.load(), ak.late.load(),
+                                      ak.resyncs.load(), ak.overloads.load()};
+            if (std::memcmp(seen, asio_said, sizeof(seen)) != 0) {
+                log_status("ASIO since the start: %llu jumps of the position (%llu frames skipped), %llu positions back, "
+                           "%llu callbacks longer than a half of %.3f ms (the longest %.3f ms), %llu resyncs, %llu "
+                           "overloads",
+                           static_cast<unsigned long long>(seen[0]), static_cast<unsigned long long>(seen[1]),
+                           static_cast<unsigned long long>(seen[2]), static_cast<unsigned long long>(seen[3]),
+                           1000.0 * asio_stream.size / asio_stream.rate, ak.work_max_100ns.load() * 1e-4,
+                           static_cast<unsigned long long>(seen[4]), static_cast<unsigned long long>(seen[5]));
+                std::memcpy(asio_said, seen, sizeof(seen));
+            }
+        }
+#endif
         if (loss_test >= 0 && t >= loss_test_ms) {  // SCM_TEST_DEVICE_LOSS: as the platform's loop does on a lost device
             if (loss_test == 0 && in.slot >= 0 && in.end.load() < 0) {
                 in.stop.store(1);
@@ -4046,11 +4254,24 @@ int main(int argc, char** argv) {
     if (fra.worker.joinable()) fra.worker.join();
     if (live_ready) live_free(&live);
     live_ready = false;
+#ifdef SCM_ASIO
+    // --asio: the driver's callback renders with the pass-through and writes the input: it stops before either is
+    // taken back (pass_detach does not wait for it, as it waits for a render thread)
+    if (asio_mode()) asio_halt();
+#endif
     // a render thread that still holds the pass-through's input ends first: render_close waits for it (RACE-9)
     const bool pass_free = pass_detach();
     if (pass_free) input_close(&in, &host);
     render_close();
     if (!pass_free) input_close(&in, &host);
+#ifdef SCM_ASIO
+    if (asio_mode()) {  // the slots are closed: the driver's buffers are disposed of and the driver unloaded
+        asio_ctl.run([&] { asio_stream_close(&asio_stream); });
+        g_asio = nullptr;
+        g_asio_ctl = nullptr;
+        asio_ctl.stop();
+    }
+#endif
     for (PlaybackView* v : play_views) {  // no render thread reads them any more
         shm_close(&v->map);
         delete v;

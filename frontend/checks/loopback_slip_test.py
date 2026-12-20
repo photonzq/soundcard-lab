@@ -27,7 +27,13 @@ On Windows the E2x2's driver offers stereo devices only ('Analog 1/2', 'Loopback
 'Playback 1/2', 'Playback 3/4', 'Playback 5/6' for render) and accepts exclusive mode only at the rate set in its
 control panel, and the engine opens one capture device, so name the two devices, give that rate (or --shared) and
 stay within two channels, for the analog loop for example (Section 70.5)
-    --capture-device "Analog 1/2" --render-device "Playback 1/2" --rate 192000 --outputs 1 --inputs 1,2"""
+    --capture-device "Analog 1/2" --render-device "Playback 1/2" --rate 192000 --outputs 1 --inputs 1,2
+
+With --asio NAME (Windows, an engine built with ENGINE_WITH_ASIO) the engine runs both streams on that ASIO driver
+instead of WASAPI, with every channel of it, the driver's callback feeding both (framework_plan.md, Section 110.18);
+--asio-size sets its buffer in frames per half (default: the driver's preferred size), and the device options and
+--shared do not apply. On the E2x2, whose ASIO driver gives inputs 3 to 6 as the digital loop of outputs 3 to 6:
+    --asio "TOPPING Pro USB Audio Device" --asio-size 256 --rate 192000 --outputs 1,2,3 --inputs 1,2,3"""
 import argparse
 import json
 import math
@@ -134,12 +140,16 @@ def one_opening(a, engine_path, report=None):
            "dbfs": a.dbfs, "seconds": a.seconds, "outputs": a.outputs, "inputs": a.inputs, "device": a.device,
            "capture_name": a.capture_device, "render_name": a.render_device, "shared": a.shared,
            "system": platform.system()}
+    if a.asio:
+        rec.update({"asio": a.asio, "asio_size": a.asio_size})
     since = time.strftime("%Y-%m-%d %H:%M:%S")
     elog = tempfile.TemporaryFile(mode="w+")
-    eng = subprocess.Popen([str(engine_path), "--capture-device", a.capture_device, "--render-device",
-                            a.render_device, "--rate", str(a.rate)]
-                           + (["--capture-shared", "--render-shared"] if a.shared else []),
-                           stdout=elog, stderr=subprocess.STDOUT)
+    if a.asio:  # both streams on the ASIO driver (framework_plan.md, Section 110.18)
+        streams = ["--asio", a.asio, "--rate", str(a.rate)] + (["--asio-size", str(a.asio_size)] if a.asio_size else [])
+    else:
+        streams = (["--capture-device", a.capture_device, "--render-device", a.render_device, "--rate", str(a.rate)]
+                   + (["--capture-shared", "--render-shared"] if a.shared else []))
+    eng = subprocess.Popen([str(engine_path)] + streams, stdout=elog, stderr=subprocess.STDOUT)
     e = None
     try:
         t0 = time.monotonic()
@@ -432,6 +442,10 @@ def main():
     ap.add_argument("--rate", type=int, default=192000)
     ap.add_argument("--shared", action="store_true", help="open both streams in shared mode, for drivers that "
                     "refuse exclusive mode; the streams then run at the rate the device runs at")
+    ap.add_argument("--asio", metavar="NAME", help="run both streams on this ASIO driver instead of WASAPI (Windows, "
+                    "an engine built with ENGINE_WITH_ASIO); the device options and --shared do not apply")
+    ap.add_argument("--asio-size", type=int, default=0, help="with --asio: frames per half of the driver's buffer "
+                    "(default: the driver's preferred size)")
     ap.add_argument("--openings", type=int, default=30)
     ap.add_argument("--seconds", type=float, default=100.0, help="recording per opening")
     ap.add_argument("--outputs", type=channel_list, default=[1, 3], help="outputs that play the tone, from 1")
@@ -451,6 +465,9 @@ def main():
     if a.rate % a.freq:
         print(f"the tone's frequency {a.freq} Hz does not divide the rate {a.rate} Hz")
         return 2
+    if a.asio and a.shared:
+        print("--shared does not apply with --asio: the ASIO driver is the only client of the device")
+        return 2
     if engine_running():
         print("an engine already runs; stop it first (only one engine can use the device)")
         return 2
@@ -459,6 +476,9 @@ def main():
     held = sum(1 for ln in results.read_text(encoding="utf-8").splitlines() if ln.strip()) if results.exists() else 0
     where_dev = (f"'{a.device}'" if a.capture_device == a.render_device == a.device else
                  f"capture '{a.capture_device}' and render '{a.render_device}'")
+    if a.asio:
+        where_dev = (f"the ASIO driver '{a.asio}'"
+                     + (f" with buffers of {a.asio_size} frames" if a.asio_size else " at its preferred buffer size"))
     print(f"Slip test: {a.openings} openings of {a.seconds:g} s each at {a.rate} Hz on {where_dev}, {a.freq} Hz at "
           f"{a.dbfs:g} dBFS on outputs {a.outputs}, recording inputs {a.inputs}", flush=True)
     print(f"  engine:  {engine_path}", flush=True)
