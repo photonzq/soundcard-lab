@@ -1,0 +1,43 @@
+response A: 128 points from 20 to 20000 Hz; its value at 1 kHz 4.94373 (13.881 dB) at -179.353 degrees
+
+== as measured: phase 42.88 degrees at 20 Hz, -179.50 at 20000 Hz
+  delay entered: good, 3 poles and 1 zeros, chi2/nu 0.8294, 6 fits, gain K 999590, delay 0.2500 ms
+    poles: 19.98 Hz real; 999.83 Hz, Q 4.998
+    zeros: 0.08339 Hz real, right half-plane
+  delay fitted: good, 3 poles and 1 zeros, chi2/nu 0.8316, 6 fits, gain K 999603, delay 0.2500 ms
+    poles: 19.98 Hz real; 999.83 Hz, Q 4.998
+    zeros: 0.0834 Hz real, right half-plane
+
+== magnitude at 1 kHz divided out: phase 42.88 degrees at 20 Hz, -179.50 at 20000 Hz
+  delay entered: good, 3 poles and 1 zeros, chi2/nu 0.8294, 6 fits, gain K 202194, delay 0.2500 ms
+    poles: 19.98 Hz real; 999.83 Hz, Q 4.998
+    zeros: 0.08339 Hz real, right half-plane
+  delay fitted: good, 3 poles and 1 zeros, chi2/nu 0.8316, 6 fits, gain K 202196, delay 0.2500 ms
+    poles: 19.98 Hz real; 999.83 Hz, Q 4.998
+    zeros: 0.0834 Hz real, right half-plane
+
+== gain and phase at 1 kHz divided out (1k Norm): phase -137.76 degrees at 20 Hz, -0.15 at 20000 Hz
+  delay entered: good, 4 poles and 3 zeros, chi2/nu 1.071, 6 fits, gain K 0.21711, delay 0.2500 ms
+    poles: 19.33 Hz real; 167.4 Hz real, right half-plane; 998.75 Hz, Q 4.995
+    zeros: 0.2346 Hz real, right half-plane; 165.1 Hz real, right half-plane; 9.325e+05 Hz real, right half-plane
+  delay fitted: good, 4 poles and 2 zeros, chi2/nu 1.069, 7 fits, gain K -202458, delay 0.2502 ms
+    poles: 19.33 Hz real; 168.1 Hz real, right half-plane; 998.75 Hz, Q 4.994
+    zeros: 0.2337 Hz real, right half-plane; 165.8 Hz real, right half-plane
+
+response A without its delay: its value at 1 kHz at -89.343 degrees
+
+== without the delay, as measured: phase 44.68 degrees at 20 Hz, -179.50 at 20000 Hz
+  delay none: good, 3 poles and 1 zeros, chi2/nu 0.8294, 6 fits, gain K 999590, delay 0.0000 ms
+    poles: 19.98 Hz real; 999.83 Hz, Q 4.998
+    zeros: 0.08339 Hz real, right half-plane
+  delay fitted: good, 3 poles and 1 zeros, chi2/nu 0.8316, 6 fits, gain K 999603, delay 0.0000 ms
+    poles: 19.98 Hz real; 999.83 Hz, Q 4.998
+    zeros: 0.0834 Hz real, right half-plane
+
+== without the delay, 1k Norm: phase 134.03 degrees at 20 Hz, -90.16 at 20000 Hz
+  delay none: good, 11 poles and 10 zeros, chi2/nu 1.1, 13 fits, gain K 4.90699, delay 0.0000 ms
+    poles: 45.05 Hz real, right half-plane; 55.06 Hz real; 193 Hz real, right half-plane; 291 Hz real; 795.4 Hz real, right half-plane; 999.16 Hz, Q 4.974; 1441 Hz real; 2923 Hz real, right half-plane; 8097 Hz real; 1.064e+04 Hz real, right half-plane
+    zeros: 18.21 Hz real, right half-plane; 93.39 Hz real, right half-plane; 130.7 Hz real; 392.6 Hz real, right half-plane; 643.8 Hz real; 1546 Hz real, right half-plane; 3370 Hz real; 5442 Hz real, right half-plane; 2.29e+04 Hz real; 2.5e+04 Hz real, right half-plane
+  delay fitted: good, 11 poles and 9 zeros, chi2/nu 0.9962, 14 fits, gain K -201740, delay 0.0055 ms
+    poles: 45.71 Hz real, right half-plane; 54.28 Hz real; 197.7 Hz real, right half-plane; 267.1 Hz real; 839.2 Hz real, right half-plane; 999.7 Hz, Q 4.952; 1216 Hz real; 3405 Hz real, right half-plane; 6348 Hz real; 1.585e+04 Hz real, right half-plane
+    zeros: 18.39 Hz real, right half-plane; 95.15 Hz real, right half-plane; 125.2 Hz real; 406.1 Hz real, right half-plane; 562.9 Hz real; 1693 Hz real, right half-plane; 2776 Hz real; 6939 Hz real, right half-plane; 1.557e+04 Hz real

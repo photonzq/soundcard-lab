@@ -27507,7 +27507,7 @@ Windows answers a name ending in `.local` other than the computer's own, which `
 host name, was not tried, since the gateway uses the computer's own name. UPnP and `_lxi._tcp` stay open
 (Section 112.6).
 
-## 113. The curve fit and its measurement exported for MATLAB and Python (planned)
+## 113. The curve fit and its measurement exported for MATLAB and Python (decided)
 
 The user asked that the curve fit and the measurement it was made from can be exported to common formats, for use in
 MATLAB and in Python's control-system packages. The page saves a measurement as CSV (gain in dB and phase in degrees,
@@ -27602,16 +27602,16 @@ the gateway's HDF5 would not load in SciPy. Drawing: `scripts_archive/pz_fit/fig
 
 ### 113.6 The decisions
 
-*Table 289. The export's decisions, their cases and the suggestion; the suggestion is a suggestion only.*
+*Table 289. The export's decisions, their cases, the suggestion and the user's answer (Section 113.8).*
 
-| Decision | Cases | Suggestion |
-|---|---|---|
-| D1 The formats | MATLAB script; Python script; MAT-file of version 5; JSON; CSV | MATLAB script, Python script and MAT-file |
-| D2 Where the file is made | In the page, saved by the browser (Figure 363); in the gateway, in the recordings folder (Figure 364) | In the page |
-| D3 The measurement written | As the fit took it ($H_1$ as measured); as the list shows it (the 1k Norm switch) | As the fit took it |
-| D4 The delay in Python | A number beside the model, applied as $e^{-j\omega T}$; a Padé approximant of a set order | A number beside the model |
-| D5 Where it is in the page | The dialog only; the dialog and the measurements' list | The dialog and the list |
-| D6 The units of the model | rad/s with the values in hertz beside them; hertz only | rad/s with hertz beside |
+| Decision | Cases | Suggestion | Decided |
+|---|---|---|---|
+| D1 The formats | MATLAB script; Python script; MAT-file of version 5; JSON; CSV | MATLAB script, Python script and MAT-file | MATLAB script and Python script |
+| D2 Where the file is made | In the page, saved by the browser (Figure 363); in the gateway, in the recordings folder (Figure 364) | In the page | In the page |
+| D3 The measurement written | As the fit took it ($H_1$ as measured); as the list shows it (the 1k Norm switch) | As the fit took it | As the list shows it, and among the list's Save buttons |
+| D4 The delay in Python | A number beside the model, applied as $e^{-j\omega T}$; a Padé approximant of a set order | A number beside the model | A number beside the model, the scripts showing its use |
+| D5 Where it is in the page | The dialog only; the dialog and the measurements' list | The dialog and the list | The dialog and the list |
+| D6 The units of the model | rad/s with the values in hertz beside them; hertz only | rad/s with hertz beside | rad/s with hertz beside |
 
 ### 113.7 The checks once it is built
 
@@ -27622,3 +27622,63 @@ the gateway's HDF5 would not load in SciPy. Drawing: `scripts_archive/pz_fit/fig
 - In MATLAB, which runs on the Windows computer: the `.m` run, its model's `freqresp` compared with the same synthesis,
   and the MAT-file loaded.
 - In headless Edge: the dialog's Export and the list's export each give a download of the expected name and content.
+
+### 113.8 The decisions as the user answered them
+
+The user answered each decision of Table 289, its last column:
+
+- D1: the MATLAB script and the Python script; no MAT-file and no JSON.
+- D2 and D5: the file made in the page and saved by the browser, from the curve-fit dialog (the table shown with its
+  measurement) and from the measurements' list (a measurement, with its own fit when it has one).
+- D3: the measurement as the list shows it, the 1k Norm switch applied when it is on; "also in UI, show it among the
+  save buttons": the list's export stands with Save and Save norm. The model written stays the fit of $H_1$ as measured
+  (Section 113.9). When the measurement is shown normalized, the scripts also carry the complex value at 1 kHz it was
+  divided by, and divide the model's response by it, so that model and data compare as the page draws them.
+- D4 and D6: the model in rad/s with the values in hertz beside it, and the delay a number; "the generated .py and .m
+  file should show the use of the delay value": MATLAB's model takes it as `InputDelay`, and both scripts compute the
+  model's response at the measurement's frequencies with the delay applied, $e^{-j\omega T}$ written out, beside the
+  data.
+
+### 113.9 Why the fit and the exported model take $H_1$ as measured
+
+The user asked whether the fit of a measurement normalized at 1 kHz should be based on the normalized result. It should
+not, and the dialog has never done so: it fits $H_1$ as measured, a run measured normalized with its 1 kHz value added
+back (Section 111.15). Only what is drawn follows the normalization.
+
+- The 1k Norm switch divides every point by one complex number, $c = H(1\ \mathrm{kHz})$. A constant factor moves no
+  pole and no zero; it changes the gain only, $K \to K/c$.
+- The magnitude of $c$ is harmless. $K/\lvert c \rvert$ is a gain like any other, each point's SNR stays as it was,
+  since signal and noise are divided alike, and the fit is the same.
+- The phase of $c$ is not. $K/c$ is complex: a rotation by $-\arg c$ at every frequency. A model with real coefficients,
+  a real gain and its complex roots in pairs has $H(-f) = \overline{H(f)}$, and no such model turns the phase by one
+  angle at every frequency, except 180° with a negative gain; a delay turns it in proportion to $f$. The fit then builds
+  the rotation from roots the system does not have, a ladder of real poles and zeros alternating over the band, as a
+  rational function approximates a constant phase, and the system's own roots move or are lost.
+- The 1 kHz value is itself measured or interpolated. Dividing by it puts its error on every point alike, and the 1 kHz
+  point becomes exactly one, with no variance; the test of Eq. 456 takes each point's noise as its own and independent,
+  which then no longer holds.
+
+Table 290 shows it on response A of Section 111.3, fitted by the gateway's own code
+(`scripts_archive/pz_fit/pzfit_norm_question.py`, `research_records/pz_fit/norm_question.txt`). Dividing by the
+magnitude leaves the roots and $\chi^2_\nu$ as they were and divides $K$ by 4.94. A's phase at 1 kHz is $-179.35^\circ$,
+nearly a sign, which a negative gain gives; the $0.65^\circ$ left still adds a right-half-plane pair near 166 Hz and
+moves the 19.98 Hz pole to 19.33 Hz. With A's delay of 0.25 ms taken out, the phase at 1 kHz is $-89.34^\circ$, and the
+normalized data take 11 poles and 10 zeros, a ladder from 18 Hz to 25 kHz, with no pole near 20 Hz left.
+
+*Table 290. Response A of Section 111.3 fitted by the gateway (Max Order, SNR weights, the test of Eq. 456 with $k = 3$)
+as measured and normalized at 1 kHz: the phase divided out, the outcome, the free poles and zeros, $\chi^2_\nu$ and the
+roots. The delay is entered as A's 0.25 ms in the first three rows and none in the last two; with the delay fitted the
+normalized rows give 4 poles and 2 zeros, and 11 and 9.*
+
+| Data fitted | Phase divided out | Outcome | Poles / zeros | $\chi^2_\nu$ | Roots |
+|---|---|---|---|---|---|
+| A as measured | none | Good | 3 / 1 | 0.829 | 19.98 Hz; 999.83 Hz with $Q$ 5.00; a zero at 0.083 Hz |
+| A, its magnitude at 1 kHz divided out | none | Good | 3 / 1 | 0.829 | The same; $K$ divided by 4.94 |
+| A, 1k Norm | $-179.35^\circ$ | Good | 4 / 3 | 1.07 | 19.33 Hz; 998.75 Hz with $Q$ 4.99; a right-half-plane pole and zero at 167 and 165 Hz; zeros at 0.23 Hz and 932 kHz |
+| A without its delay, as measured | none | Good | 3 / 1 | 0.829 | As in the first row |
+| A without its delay, 1k Norm | $-89.34^\circ$ | Good | 11 / 10 | 1.10 | 999.16 Hz with $Q$ 4.97, and 19 real roots from 18 Hz to 25 kHz alternating between poles and zeros, 9 in the right half-plane; no pole near 20 Hz |
+
+So the fit and the exported model keep $H_1$ as measured, and the normalization is shown where it belongs: the overlay
+is normalized by the value the data it is drawn over were divided by (`fitOverlay` in `fra.js`), the list's new entry
+takes the measurement's 1k Norm switch (Section 111.15), and the exported scripts divide the model's response by the
+same value as the data (Section 113.8).
