@@ -2866,8 +2866,9 @@ What ASIO does change lies above that layer:
 
 ASIO is thus not the layer of the mechanism that Section 11 weighs; it is the better instrument for looking at it
 under Windows, and for a program that needs input and output aligned, a cleaner interface. The engine does not use
-ASIO yet: its build option only checks that Steinberg's SDK is in place (`engine/README.md`, "Drivers: WASAPI first,
-ASIO later"), so the openings through ASIO wait for that work, while the openings in WASAPI's exclusive mode can run
+ASIO yet: its build option only checks that Steinberg's SDK is in place (`engine/README.md`, "Drivers: WASAPI, and
+ASIO® in a build with it", then headed "Drivers: WASAPI first, ASIO later"), so the openings through ASIO wait for
+that work, while the openings in WASAPI's exclusive mode can run
 now. Since then the engine runs on ASIO (`framework_plan.md`, Section 110.18), and Section 12 records the slip
 test through it.
 
