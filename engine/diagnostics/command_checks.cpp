@@ -490,6 +490,16 @@ static void check_sources() {
     bad.order = 21;
     bad.amplitude = 0.1;
     check("maximum-length sequence of order 21 refused", gen_commands_build(&staging, &bad, 480, &s, &info, &why), 0, 0);
+    // a duty of 0 or 1 refused with its own reason (framework_plan.md, Section 126.7), once "no room for another source"
+    for (double duty : {0.0, 1.0}) {
+        bad = w;
+        bad.duty = duty;
+        why = "";
+        const bool built = gen_commands_build(&staging, &bad, 480, &s, &info, &why);
+        char name[96];
+        std::snprintf(name, sizeof(name), "wave of duty %g refused, saying why (1 = refused with that reason)", duty);
+        check(name, !built && std::strcmp(why, "duty not between 0 and 100 %") == 0 ? 1 : 0, 1, 0);
+    }
     render_blocks(&q, &g, &n, 20, &x);
     gen_commands_reclaim(&q);
     gen_commands_free(&q);

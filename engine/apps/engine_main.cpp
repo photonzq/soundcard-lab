@@ -2880,9 +2880,9 @@ int main(int argc, char** argv) {
                 }
                 q.freq = r->args[0];
                 q.amplitude = r->args[1];
-                q.duty = r->args[2] > 0.0 ? r->args[2] : 0.5;
-                if (q.kind == SRK_WAVE && !(r->args[2] > 0.0))
-                    DETAIL("adjusted: source %u duty %g -> 0.5 (0 or less means the default)", r->target, r->args[2]);
+                // the wave's duty as sent: one outside 0 to 1 is refused with its reason (gen_commands_build), no longer
+                // read as the default 0.5 (framework_plan.md, Section 126.7)
+                q.duty = r->args[2];
                 q.freq2 = r->args[3];
                 q.length_s = r->args[4];
                 q.fade_s = r->args[5];

@@ -735,12 +735,15 @@
                 <label for="src-tone-db" data-kind="multitone">Tone levels (dB)</label>
                 <input id="src-tone-db" data-kind="multitone" type="text" value="0 0">
                 <label for="src-level" data-kind="wave white pink sweep periodic multitone mls">Peak level (dBFS)</label>
-                <input id="src-level" data-negative-level data-kind="wave white pink sweep periodic multitone mls" type="number" max="0"
-                       step="0.5" value="-20">
+                <span class="knob-field"><input id="src-level" data-negative-level
+                       data-kind="wave white pink sweep periodic multitone mls" type="number" max="0" step="0.5"
+                       value="-20"><button type="button" class="info" id="src-level-help-i" data-info="src-level-help" aria-label="Information">&#xE946;</button><span id="src-level-help" class="info-pop info-wide" popover="manual"><span class="info-head">The level</span><span class="info-text">A peak in dB re full scale: a sine at 0 dBFS reaches full scale. For the noises it is their rms re a full-scale sine, for a multitone the peak of its tones' sum, for a square or pulse half its peak to peak.</span><span class="info-head">The headroom of a square, pulse or sawtooth</span><span class="info-item">• Their edges are band-limited, and each overshoots by 8.9 % of its step: a square peaks 1.4 dB above its level, a pulse two samples wide, where both overshoots meet, 2.34 times its level above its baseline, 7.4 dB.</span><span class="info-item">• Between the samples the waveform can rise above its largest sample.</span><span class="info-head">Digital and analog clipping</span><span class="info-item">• Digital: every sample above the output's level limit, 0 dBFS unless the engine was started with a lower one, is held at the limit. That always happens, and the Generator page's sum block turns red when it does.</span><span class="info-item">• Analog: the converter rebuilds the waveform between the samples, its peaks included, so the signal can pass full scale where no sample does. Whether the output then clips depends on the headroom of the converter and the stages after it, which the program does not know: it may not clip at all.</span><span class="info-item">• A level that keeps the waveform's peak under 0 dBFS avoids both.</span></span></span>
                 <label for="src-value" data-kind="dc">Value (FS)</label>
                 <input id="src-value" data-kind="dc" type="number" min="-1" max="1" step="0.01" value="0">
                 <label for="src-duty" data-kind="wave">Duty or symmetry (%)</label>
-                <input id="src-duty" data-kind="wave" type="number" min="1" max="99" step="any" value="50">
+                <input id="src-duty" data-kind="wave" type="number" min="0" max="100" step="any" value="50">
+                <label for="src-pwidth" data-kind="wave" title="A square of this width, in samples of the output or in microseconds, its duty following the frequency; empty for none">Pulse width</label>
+                <span class="knob-field"><input id="src-pwidth" data-kind="wave" type="number" min="0" step="any" placeholder="none"><select id="src-punit" data-kind="wave" aria-label="Unit of the pulse width"><option value="samples" selected>samples</option><option value="us">µs</option></select></span>
                 <label for="src-phase" data-kind="wave">Starting phase (degrees)</label>
                 <input id="src-phase" data-kind="wave" type="number" min="0" max="360" step="any" value="0">
                 <label for="src-length" data-kind="sweep">Length (s)</label>

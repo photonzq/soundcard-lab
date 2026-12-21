@@ -47,6 +47,10 @@ struct GenSource {
     double length, fade_ms, repeat, ramp_ms;
     std::vector<std::pair<double, double>> tones;  // multitone: [frequency, level dB], at most 4
     std::string signal;  // multitone: the standard signal its tones came from (framework_plan.md, Section 123), or ""
+    // square: the pulse's width, 0 for none, in output samples or microseconds; while set, the duty follows it at the
+    // frequency (framework_plan.md, Section 126.7)
+    double pulse_width = 0.0;
+    std::string pulse_unit = "samples";  // "samples" or "us"
     int64_t channels;
     bool on;
     double gain_db;

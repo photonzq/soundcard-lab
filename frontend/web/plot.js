@@ -439,6 +439,24 @@ const MT_SIGNALS = {
     cordell: {name: "Cordell", tones: [9000, 10050, 20000], ratio: [1, 1, 1]},
     klingelnberg: {name: "Klingelnberg", tones: [10504, 19027, 19997], ratio: [1, 1, 1]},
 };
+// A square set by its pulse width (framework_plan.md, Section 126.7): the duty, 0 to 1, that a width `w` in output
+// samples (unit "samples") or microseconds ("us") gives at `f` Hz and the output's rate `fs` (d = w f / fs or
+// w 1e-6 f), as the gateway sets it; null with no width, or in samples while the rate is not known.
+function pulseDuty(w, unit, f, fs) {
+    if (!(w > 0) || !(f > 0)) return null;
+    const seconds = unit === "us" ? w * 1e-6 : fs > 0 ? w / fs : NaN;
+    return Number.isFinite(seconds) ? seconds * f : null;
+}
+// Why a wave's duty or pulse width cannot be sent, or "": a square with a width needs it shorter than the period; any
+// other wave a duty or symmetry strictly between 0 and 100 %, as the engine takes it.
+function dutyProblem(kind, shape, dutyPct, w, unit, f, fs) {
+    if (kind !== "wave") return "";
+    if (Number(shape) === 0 && w > 0) {
+        const d = pulseDuty(w, unit, f, fs);
+        return d !== null && !(d < 1) ? "The pulse width must be shorter than the period." : "";
+    }
+    return dutyPct > 0 && dutyPct < 100 ? "" : "The duty or symmetry must lie between 0 and 100 %, both left out.";
+}
 // The numbers typed in a list field, separated by spaces, commas or semicolons.
 const numList = text => String(text).split(/[\s,;]+/).map(parseFloat).filter(Number.isFinite);
 // A signal's tone levels as the Tone levels field shows them: each in dB re the strongest, to 0.01 dB.

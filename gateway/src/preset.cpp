@@ -116,7 +116,7 @@ const Variant* variant_of(const std::string& kind) {
 
 // The fields each kind of source uses besides those every source has (Table 200; interfaces.md, Section 12).
 const std::map<std::string, std::vector<const char*>> kKindFields = {
-    {"wave", {"freq", "duty"}},
+    {"wave", {"freq", "duty", "pulse_width", "pulse_unit"}},  // a pulse by its width: Section 126.7
     {"dc", {"value"}},
     {"white", {"seed"}},
     {"pink", {"seed"}},

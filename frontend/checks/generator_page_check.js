@@ -719,6 +719,45 @@ check("an empty level in the dialog sends nothing (count of source messages)",
       sent.filter(m => m.type === "source").length - nSrc, 0, 0);
 check("and the dialog names the field (1 = yes)", /d-level|level/i.test(elements["d-msg"].textContent) ? 1 : 0, 1, 0);
 elements["d-level"].value = "-20";
+// ---- plan Section 126.7: the duty's ends refused with their reason; a square set by its pulse width ------------------
+const kindWas = elements["d-kind"].value;
+const sourceSets = () => sent.filter(m => m.type === "source").length;  // sentOf comes later
+elements["d-kind"].value = "wave";
+fire(elements["d-kind"], "change");
+elements["d-shape"].value = "0";
+elements["d-freq"].value = "1000";
+for (const v of ["0", "100"]) {
+    elements["d-duty"].value = v;
+    const n0 = sourceSets();
+    fire(elements["d-duty"], "change");
+    check(`duty ${v} %: refused with its reason, nothing sent (1 = yes)`,
+          sourceSets() === n0 && elements["d-msg"].textContent.includes("between 0 and 100 %") ? 1 : 0, 1, 0);
+}
+elements["d-duty"].value = "50";
+elements["d-pwidth"].value = "10";
+elements["d-punit"].value = "us";
+fire(elements["d-pwidth"], "input");
+check("a width of 10 us at 1000 Hz: the duty field shows 1 % and takes no typing (1 = yes)",
+      elements["d-duty"].value === "1" && elements["d-duty"].disabled === true ? 1 : 0, 1, 0);
+fire(elements["d-pwidth"], "change");
+const pulseMsg = sent.filter(m => m.type === "source").pop();
+check("  sent with its width and unit (1 = 10 us)", pulseMsg.pulse_width === 10 && pulseMsg.pulse_unit === "us" ? 1 : 0,
+      1, 0);
+elements["d-pwidth"].value = "2000";
+const nWide = sourceSets();
+fire(elements["d-pwidth"], "change");
+check("2000 us at 1000 Hz, a period of 1 ms: refused, nothing sent (1 = yes)",
+      sourceSets() === nWide && elements["d-msg"].textContent.includes("shorter than the period") ? 1 : 0, 1, 0);
+elements["d-shape"].value = "1";
+fire(elements["d-shape"], "change");
+check("a triangle: the width's fields disabled, the duty typed again (1 = yes)",
+      elements["d-pwidth"].disabled === true && elements["d-punit"].disabled === true &&
+      elements["d-duty"].disabled === false ? 1 : 0, 1, 0);
+elements["d-pwidth"].value = "";
+elements["d-shape"].value = "0";
+fire(elements["d-shape"], "change");
+elements["d-kind"].value = kindWas;
+fire(elements["d-kind"], "change");
 // ---- the FRA beside the tone and the sources (Section 8.5) --------------------------------------------------------------
 // Rows: 0 tone 1, 1 to 8 the sources, 9 to 11 tones 2 to 4, 12 the FRA stimulus.
 const fraState = JSON.parse(stateMsg(stream("output", 2), srcs));

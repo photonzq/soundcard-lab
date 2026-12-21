@@ -1091,6 +1091,60 @@ static void multitone_text_checks() {
     check_text("two tones: six digits, as before", a.text, want);
 }
 
+// 11. A pulse set by its width (framework_plan.md, Section 126.7): while a square's pulse_width is set, the duty sent
+// follows it, d = w f / fs in output samples or w 1e-6 f in microseconds, also when only the frequency changes; a width
+// not shorter than the period is refused and nothing is sent; any other shape takes its duty as given.
+static void pulse_width_checks() {
+    std::printf("11. A pulse set by its width\n");
+    gw_lock();
+    json_store_init(&G->store);
+    gen_init();
+    genfilter_init();
+    gw_set_command_hook(stand_in);
+    std::shared_ptr<EngineLink> fake(new EngineLink(), [](EngineLink* e) { delete e; });
+    StreamMap* in = new StreamMap();
+    in->rate = 48000;
+    in->channels = 2;
+    G->engine = fake;
+    G->stream = in;
+    set_output(1);
+    auto sets = []() {
+        std::lock_guard<std::mutex> lk(g_hook_mu);
+        size_t n = 0;
+        for (const SentCommand& c : g_sent) n += c.code == CMD_SOURCE_SET;
+        return n;
+    };
+    auto last_duty = []() {
+        std::lock_guard<std::mutex> lk(g_hook_mu);
+        for (auto it = g_sent.rbegin(); it != g_sent.rend(); ++it)
+            if (it->code == CMD_SOURCE_SET && it->args.size() > 2) return it->args[2];
+        return -1.0;
+    };
+    page_says("{\"type\": \"source\", \"slot\": 1, \"kind\": \"wave\", \"sub\": 0, \"freq\": 1000, \"level_db\": -20, "
+              "\"duty\": 0.5, \"pulse_width\": 1, \"pulse_unit\": \"samples\", \"channels\": 1, \"on\": true}");
+    check_num("one sample at 1000 Hz and 48 kHz: the duty sent", last_duty(), 1000.0 / 48000.0, 1e-15);
+    check_num("  the duty in the state", gen_source_data(1)->duty, 1000.0 / 48000.0, 1e-15);
+    page_says("{\"type\": \"source\", \"slot\": 1, \"freq\": 250, \"on\": true}");
+    check_num("the frequency alone to 250 Hz: the width kept (duty)", last_duty(), 250.0 / 48000.0, 1e-15);
+    page_says("{\"type\": \"source\", \"slot\": 1, \"pulse_width\": 10, \"pulse_unit\": \"us\", \"on\": true}");
+    check_num("10 us at 250 Hz (duty)", last_duty(), 10e-6 * 250.0, 1e-15);
+    const size_t before = sets();
+    page_says("{\"type\": \"source\", \"slot\": 1, \"pulse_width\": 5000, \"pulse_unit\": \"us\", \"on\": true}");
+    check_text("5 ms at 250 Hz, a period of 4 ms: refused", gen_source_data(1)->message,
+               "pulse width refused: not shorter than the period");
+    check_num("  nothing sent (source sets)", static_cast<double>(sets() - before), 0, 0);
+    page_says("{\"type\": \"source\", \"slot\": 1, \"sub\": 1, \"duty\": 0.3, \"on\": true}");
+    check_num("a triangle with the width still set: its duty as given", last_duty(), 0.3, 0);
+    page_says("{\"type\": \"source\", \"slot\": 1, \"sub\": 0, \"duty\": 0.4, \"pulse_width\": 0, \"on\": true}");
+    check_num("the width cleared: the square's duty as given", last_duty(), 0.4, 0);
+    gw_set_command_hook(nullptr);
+    G->engine.reset();
+    G->stream = nullptr;
+    G->have_state = false;
+    gw_unlock();
+    delete in;
+}
+
 int main() {
     std::string dir = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/";
     yyjson_doc* dd = read_file(dir + "gen_design.json");
@@ -1111,6 +1165,7 @@ int main() {
     late_answer_checks();
     no_output_checks();
     multitone_text_checks();
+    pulse_width_checks();
     yyjson_doc_free(dd);
     yyjson_doc_free(mdoc);
     std::printf("%d of %d checks failed\n", g_failed, g_count);

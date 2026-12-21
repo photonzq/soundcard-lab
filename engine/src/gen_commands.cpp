@@ -578,6 +578,9 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
     case SRK_WAVE:
         if (!(r->freq > 0.0 && r->freq < nyq)) REFUSE("frequency not in 0 to fs/2");
         if (r->sub > WAVE_SAWTOOTH) REFUSE("wave shape out of range");
+        // a pulse of duty 0 or 1 has no edge to place, a triangle of symmetry 0 or 1 no slope on one side
+        // (framework_plan.md, Section 126.7); refused with its reason, not as "no room for another source"
+        if (!(r->duty > 0.0 && r->duty < 1.0)) REFUSE("duty not between 0 and 100 %");
         if (!level_ok) REFUSE("level must be 0 or more");
         n = gen_add_wave(st, mask, static_cast<WaveShape>(r->sub), r->freq, r->amplitude, r->duty, r->phase_rad, 0,
                          UINT64_MAX, ramp);

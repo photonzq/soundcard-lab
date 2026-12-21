@@ -1597,7 +1597,7 @@ function follow(id, value, prop = "value") {
 const DIALOG_FIELDS = ["d-kind", "d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-tbl-play", "d-freq", "d-freq2", "d-level",
                        "d-volts", "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat", "d-period",
                        "d-order", "d-seed", "d-ramp", "d-bperiod", "d-bon", "d-tones", "d-tone-db", "d-signal",
-                       "t-freq", "t-level", "t-volts",
+                       "d-pwidth", "d-punit", "t-freq", "t-level", "t-volts",
                        "t-phase", "d-input", "d-ring", "d-gain", "d-cq", "d-demod", "d-scale", "d-offset",
                        "d-pmargin", "d-platency", "d-plimit", "d-str-file", "d-str-ch", "d-str-with", "d-str-gain",
                        "d-str-rate"];
@@ -1628,6 +1628,9 @@ function loadSource(k, fresh) {
     follow("d-tones", s.tones.map(t => t[0]).join(" "));
     follow("d-tone-db", mtRelText(mtRel(s.tones)));
     follow("d-signal", MT_SIGNALS[s.signal] ? s.signal : "");
+    follow("d-pwidth", s.pulse_width > 0 ? s.pulse_width : "");
+    follow("d-punit", s.pulse_unit === "us" ? "us" : "samples");
+    pulseFields();
     inputOptions();
     follow("d-input", String(s.input)); follow("d-gain", s.gain_db); follow("d-demod", String(s.demod));
     follow("d-scale", s.scale); follow("d-offset", s.offset);
@@ -1658,7 +1661,20 @@ function kindFields() {
     }
     if (kind === "stream") streamKindFields();
     sourceUnitLabels();
+    pulseFields();
     keepInside($("src-dialog"));  // a kind with more fields can take the dialog past the window's bottom
+}
+
+// A square set by its pulse width (Section 126.7): the width and its unit apply to the square alone, and while a
+// width is set the duty field shows the duty it gives, as the gateway will set it, and takes no typing.
+function pulseFields() {
+    const square = $("d-kind").value === "wave" && Number($("d-shape").value) === 0;
+    for (const id of ["d-pwidth", "d-punit"]) put($(id), "disabled", !square);
+    const w = num("d-pwidth", 0), byWidth = square && w > 0;
+    put($("d-duty"), "disabled", byWidth);
+    if (!byWidth) return;
+    const d = pulseDuty(w, $("d-punit").value, num("d-freq", 0), outputRateKnown());
+    if (d !== null && d > 0 && d < 1) put($("d-duty"), "value", String(+(d * 100).toPrecision(6)));
 }
 
 // The level's labels in dBV or dBu and in volts (Section 22.6), kept short; what they mean for each kind is in the
@@ -1742,6 +1758,13 @@ const DIALOG_NUM = ["d-freq", "d-freq2", "d-level", "d-volts", "d-value", "d-dut
                     "d-offset"];
 function dialogOk() {
     if (!fieldNote("d-msg", badFields(DIALOG_NUM))) return false;
+    const why = dutyProblem($("d-kind").value, $("d-shape").value, num("d-duty", NaN), num("d-pwidth", 0),
+                            $("d-punit").value, num("d-freq", 0), outputRateKnown());
+    if (why) {  // the duty's ends and a width not shorter than the period (Section 126.7)
+        $("d-msg").textContent = why;
+        $("d-msg").className = "small status-error";
+        return false;
+    }
     const n = $("d-tones").value.split(/[\s,;]+/).filter(x => x).length;
     if ($("d-kind").value === "multitone" && n > 4) {
         $("d-msg").textContent = `Only the first four of the ${n} tones are played.`;
@@ -1766,6 +1789,7 @@ function dialogMessage() {
             fade_ms: num("d-fade", 10), repeat: num("d-repeat", 0), period: parseInt($("d-period").value, 10),
             order: parseInt($("d-order").value, 10) || 16, seed: parseInt($("d-seed").value, 10) || 1,
             ramp_ms: num("d-ramp", 10), tones, signal, burst_period: num("d-bperiod", 0), burst_on: num("d-bon", 0),
+            pulse_width: num("d-pwidth", 0) > 0 ? num("d-pwidth", 0) : 0, pulse_unit: $("d-punit").value,
             input: parseInt($("d-input").value, 10) || 0, gain_db: num("d-gain", 0),
             demod: parseInt($("d-demod").value, 10) || 0, scale: num("d-scale", 1), offset: num("d-offset", 0)};
     if (kind === "stream") Object.assign(m, streamMessage());
@@ -2755,11 +2779,14 @@ $("row-add").addEventListener("click", addRow);
 // keeps it for its next start, and the diagram shows it.
 ["d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-tones", "d-tone-db", "d-level",
  "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed", "d-ramp",
- "d-ring", "d-input", "d-gain",
+ "d-ring", "d-input", "d-gain", "d-pwidth", "d-punit",
  "d-cq", "d-demod", "d-scale", "d-offset"].forEach(id =>
     $(id).addEventListener("change", () => { if (dialogOk()) { send(dialogMessage()); sentDialog(); } }));
 // A standard signal fills the multitone's tones and their levels and goes to the gateway; tones or levels typed set
 // the list to the signal they hold, or to Custom (Section 123).
+// the duty a pulse width gives, shown as it is typed and when the frequency, the unit or the shape changes
+for (const id of ["d-pwidth", "d-punit", "d-freq", "d-shape"]) $(id).addEventListener("input", pulseFields);
+$("d-shape").addEventListener("change", pulseFields);
 $("d-signal").addEventListener("change", () => {
     const key = $("d-signal").value;
     if (MT_SIGNALS[key]) {

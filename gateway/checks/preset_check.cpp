@@ -381,6 +381,31 @@ void check_multitone_signal() {
            std::to_string(count_kind(lines, "skipped")), "0");
 }
 
+// A square set by its pulse width (framework_plan.md, Section 126.7): the width and its unit saved with the wave and
+// loaded back; a wave without a width saves none.
+void check_pulse_width() {
+    std::printf("a square set by its pulse width (plan Section 126.7)\n");
+    gw_set_command_hook(stand_in);
+    set_streams(48000);
+    send(R"({"type":"source","slot":3,"kind":"wave","sub":0,"freq":500,"level_db":-20,"duty":0.5,
+             "pulse_width":2,"pulse_unit":"us","channels":1,"on":false})");
+    const std::string text = preset_text("pulse", "");
+    yyjson_doc* d = yyjson_read(text.data(), text.size(), 0);
+    yyjson_val* r = d ? yyjson_doc_get_root(d) : nullptr;
+    check_text("saved: the width and its unit",
+               jfield(r, "/sections/generator/signals/Source 4/pulse_width") + " " +
+                   jfield(r, "/sections/generator/signals/Source 4/pulse_unit"),
+               "2.0 \"us\"");
+    if (d) yyjson_doc_free(d);
+    send(R"({"type":"source","slot":3,"pulse_width":0,"on":false})");
+    check_text("the width cleared: none in the state", field("/sources/3/pulse_width"), "null");
+    std::vector<PresetLine> lines = load_text(text, {"generator"});
+    check_text("loaded back: the width and its unit",
+               field("/sources/3/pulse_width") + " " + field("/sources/3/pulse_unit"), "2.0 \"us\"");
+    report(count_kind(lines, "skipped") == 0, "  nothing skipped (skipped lines)",
+           std::to_string(count_kind(lines, "skipped")), "0");
+}
+
 void check_example() {
     std::printf("the example of Section 86.9 sends Table 193's messages\n");
     g_codes.clear();
@@ -772,6 +797,7 @@ int main() {
     check_example();
     check_no_output_rows();
     check_multitone_signal();
+    check_pulse_width();
     check_tables();
     check_names();
     check_format_document();

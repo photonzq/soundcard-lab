@@ -2055,7 +2055,7 @@ const TONE_FIELDS = ["freq", "level"];
 const SOURCE_FIELDS = ["src-kind", "src-shape", "src-sweep", "src-dist", "src-colour", "src-phases", "src-freq",
                        "src-freq2", "src-level", "src-value", "src-duty", "src-phase", "src-length", "src-fade",
                        "src-repeat", "src-period", "src-order", "src-seed", "src-ramp", "src-bperiod", "src-bon",
-                       "src-tones", "src-tone-db", "src-signal"];
+                       "src-tones", "src-tone-db", "src-signal", "src-pwidth", "src-punit"];
 const SUB_FIELD = {wave: "src-shape", sweep: "src-sweep", white: "src-dist", periodic: "src-colour",
                    multitone: "src-phases"};
 
@@ -2122,6 +2122,8 @@ function followSource(k, fresh) {
     follow("src-tones", s.tones.map(t => t[0]).join(" "));
     follow("src-tone-db", mtRelText(mtRel(s.tones)));
     follow("src-signal", MT_SIGNALS[s.signal] ? s.signal : "");
+    follow("src-pwidth", s.pulse_width > 0 ? s.pulse_width : "");
+    follow("src-punit", s.pulse_unit === "us" ? "us" : "samples");
     followMask("src-outs", s.channels || 0);
     if (fresh || $("src-kind").value !== kindBefore) kindFields();
 }
@@ -2131,6 +2133,21 @@ function kindFields() {
     showFields("kind", $("src-kind").value);
     const lab = document.querySelector ? document.querySelector('label[for="src-level"]') : null;
     if (lab) lab.textContent = sourceLevelLabel($("src-kind").value);
+    pulseFields();
+}
+
+// A square set by its pulse width (framework_plan.md, Section 126.7): the width and its unit apply to the square
+// alone, and while a width is set the duty field shows the duty it gives, as the gateway will set it, and takes no
+// typing.
+const outputRateNow = () => (state && state.output && state.output.rate > 0 ? state.output.rate : 0);
+function pulseFields() {
+    const square = $("src-kind").value === "wave" && Number($("src-shape").value) === 0;
+    for (const id of ["src-pwidth", "src-punit"]) $(id).disabled = !square;
+    const w = num("src-pwidth", 0), byWidth = square && w > 0;
+    $("src-duty").disabled = byWidth;
+    if (!byWidth) return;
+    const d = pulseDuty(w, $("src-punit").value, num("src-freq", 0), outputRateNow());
+    if (d !== null && d > 0 && d < 1) $("src-duty").value = String(+(d * 100).toPrecision(6));
 }
 
 function maskOf(boxId) {
@@ -2155,11 +2172,18 @@ function sourceMessage() {
             fade_ms: num("src-fade", 10), repeat: num("src-repeat", 0), period: parseInt($("src-period").value, 10),
             order: parseInt($("src-order").value, 10) || 16, seed: parseInt($("src-seed").value, 10) || 1,
             ramp_ms: num("src-ramp", 10), tones, signal, channels: maskOf("src-outs"),
+            pulse_width: num("src-pwidth", 0) > 0 ? num("src-pwidth", 0) : 0, pulse_unit: $("src-punit").value,
             burst_period: num("src-bperiod", 0), burst_on: num("src-bon", 0)};
 }
 
 function startSource() {
     if (!fieldNote("src-msg", badFields(["src-freq", "src-freq2", "src-level", "src-value", "src-duty", "src-phase", "src-length", "src-fade", "src-repeat", "src-order", "src-seed", "src-ramp"]))) return;
+    const why = dutyProblem($("src-kind").value, $("src-shape").value, num("src-duty", NaN), num("src-pwidth", 0),
+                            $("src-punit").value, num("src-freq", 0), outputRateNow());
+    if (why) {  // the duty's ends and a width not shorter than the period (Section 126.7)
+        actionNote("src-msg", why, "small");
+        return;
+    }
     const m = sourceMessage();
     // The engine reads a mask of 0 as every channel, so a source with no output ticked is not started.
     if (m.channels === 0 && document.querySelectorAll("#src-outs input").length > 0) {
@@ -3613,7 +3637,7 @@ $("src-start").addEventListener("click", () => {
     else startSource();
 });
 ["src-shape", "src-sweep", "src-dist", "src-colour", "src-phases", "src-freq", "src-freq2", "src-tones",
- "src-tone-db", "src-level",
+ "src-tone-db", "src-level", "src-pwidth", "src-punit",
  "src-value", "src-duty", "src-phase", "src-length", "src-fade", "src-repeat", "src-period", "src-order", "src-seed",
  "src-ramp"].forEach(id => $(id).addEventListener("change", () => { if (sourcePlays()) startSource(); }));
 // A standard signal fills the multitone's tones and their levels, and a playing source changes to it; tones or
@@ -3630,6 +3654,9 @@ for (const id of ["src-tones", "src-tone-db"])
     $(id).addEventListener("input", () => {
         $("src-signal").value = mtSignalOf($("src-tones").value, $("src-tone-db").value);
     });
+// the duty a pulse width gives, shown as it is typed and when the frequency, the unit or the shape changes
+for (const id of ["src-pwidth", "src-punit", "src-freq", "src-shape"]) $(id).addEventListener("input", pulseFields);
+$("src-shape").addEventListener("change", pulseFields);
 $("src-burst").addEventListener("click", () => {
     send(Object.assign(sourceMessage(), {burst: true}));
     sentEdits(["src-bperiod", "src-bon"]);

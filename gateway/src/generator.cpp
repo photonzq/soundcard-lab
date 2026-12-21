@@ -306,6 +306,8 @@ static void source_from(yyjson_val* o, GenSource* s) {
         s->tones.push_back({1000.0, -20.0});
     }
     s->signal = dstr(o, "signal", "");
+    s->pulse_width = dnum(o, "pulse_width", 0.0);
+    s->pulse_unit = dstr(o, "pulse_unit", "samples") == "us" ? "us" : "samples";
     s->channels = dint(o, "channels", kDefaultOutputs);
     s->on = dbool(o, "on", false);
     s->gain_db = dnum(o, "gain_db", 0.0);
@@ -1147,6 +1149,27 @@ void gen_source_message(const Msg* m) {
         s.signal = mstr(m, "signal", "");
     else if (tl != nullptr && yyjson_is_arr(tl))
         s.signal.clear();
+    // A pulse set by its width (framework_plan.md, Section 126.7): `pulse_width` in samples of the output or in
+    // microseconds (`pulse_unit` "samples" or "us"), 0 for none. While it is set, the square's duty follows it at every
+    // change, d = w f / fs or w 1e-6 f, so that the width stays put when the frequency changes; a width not shorter
+    // than the period is refused, and nothing is sent.
+    if (mhas(m, "pulse_width")) {
+        const double w = mnum(m, "pulse_width", s.pulse_width);
+        s.pulse_width = std::isfinite(w) && w > 0.0 ? w : 0.0;
+    }
+    if (mhas(m, "pulse_unit")) s.pulse_unit = mstr(m, "pulse_unit", s.pulse_unit.c_str()) == "us" ? "us" : "samples";
+    if (s.kind == "wave" && s.sub == 0 && s.pulse_width > 0.0) {
+        const StreamStatus* so = output_status();
+        const double fs = so != nullptr && so->sample_rate > 0 ? static_cast<double>(so->sample_rate) : 0.0;
+        const double seconds = s.pulse_unit == "us" ? s.pulse_width * 1e-6 : (fs > 0.0 ? s.pulse_width / fs : NAN);
+        const double d = seconds * s.freq;
+        if (std::isfinite(d) && !(d < 1.0)) {
+            s.message = "pulse width refused: not shorter than the period";
+            G->state_dirty = true;
+            return;
+        }
+        if (std::isfinite(d) && d > 0.0) s.duty = d;  // no output stream yet: the duty follows at the next change
+    }
     if (!G->engine) {
         s.message = "no engine";
         return;
@@ -1704,6 +1727,10 @@ static yyjson_mut_val* source_json(yyjson_mut_doc* d, const GenSource& s, bool p
     }
     jset_val(d, o, "tones", tl);
     if (s.kind == "multitone" && !s.signal.empty()) jset_str(d, o, "signal", s.signal);  // none for a custom one
+    if (s.pulse_width > 0.0) {  // a pulse set by its width; none while the duty is set directly
+        set_opt(d, o, "pulse_width", s.pulse_width);
+        jset_str(d, o, "pulse_unit", s.pulse_unit);
+    }
     jset_int(d, o, "channels", s.channels);
     jset_bool(d, o, "on", s.on);
     set_opt(d, o, "gain_db", s.gain_db);
