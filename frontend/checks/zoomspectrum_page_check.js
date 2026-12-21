@@ -127,6 +127,8 @@ const sandbox = {
     Event: function (type) { this.type = type; },
     Option: function (text, value) { this.text = text; this.value = value; this.dataset = {}; },
     matchMedia: () => ({addEventListener() {}, matches: false}),
+    // the header's status line (header.js), as the window writes it: every call kept
+    ScmHeader: {calls: [], connection(socket, m, pageState) { this.calls.push({socket, m, pageState}); }, retrying() {}},
 };
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
@@ -169,6 +171,10 @@ const baseState = (zoom) => ({type: "state", input: {rate: 48000}, tone: {on: tr
     zoom: Object.assign({on: false, demod: 0, stages: 10, points: 2048, window: "hft144d", count: 0, rate: 10, message: "",
                          level: "ok"}, zoom || {})});
 deliverText(baseState());
+console.log("the header's status line");
+const hdr = sandbox.ScmHeader.calls.at(-1);
+check("a state message reaches the header's status line with the window's connection (1 = yes), so that " +
+      "\"connecting to the gateway\" gives way", yes(!!hdr && hdr.socket === ws && hdr.m?.type === "state"), 1, 0);
 console.log("the Span list and the default update rate");
 check("Span: twenty spans, m = 1 to 20", elements["zs-span"].options.length, 20, 0);
 checkText("Span m = 10 at 48 kHz reads 36.62 Hz", elements["zs-span"].options[9].text, "36.62 Hz (m = 10)");

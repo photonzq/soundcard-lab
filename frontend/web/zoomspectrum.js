@@ -227,6 +227,9 @@ function follow(id, v) {
 }
 function showState(m) {
     state = m;
+    // the header's status line (header.js): the gateway's warnings and errors only, in place of the markup's first
+    // text, "connecting to the gateway", which stays until a page passes its state on (interfaces.md, Section 8.3)
+    globalThis.ScmHeader?.connection(ws, m);
     CalUnits.update(m);
     buildSpans();
     const z = m.zoom || {};

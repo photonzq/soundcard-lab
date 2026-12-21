@@ -425,6 +425,19 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
     const oldWords = fs.readdirSync(WEB).filter(f => /\.(js|html)$/.test(f))
         .flatMap(f => (fs.readFileSync(path.join(WEB, f), "utf8").match(OLD) || []).map(w => `${f}: ${w}`));
     check(`older wordings of a lost connection in web/ (count; ${oldWords.join("; ") || "none"})`, oldWords.length, 0, 0);
+    // Every page with the status line has a script of its own that writes it: one that passes its state to
+    // ScmHeader.gateway or ScmHeader.connection, or a window that sets scmStatusFromHeader for the header's own
+    // connection. Without one the line keeps the markup's first text, "connecting to the gateway", as the zoom
+    // spectrum window did.
+    const FEEDS = /ScmHeader\?\.(?:gateway|connection)\(|scmStatusFromHeader\s*=\s*true/;
+    for (const page of pages) {
+        const html = fs.readFileSync(path.join(WEB, page), "utf8");
+        if (!html.includes('id="status"')) continue;
+        const own = [...html.matchAll(/<script src="\/static\/([^"]+\.js)"><\/script>/g)].map(m => m[1])
+            .filter(f => f !== "header.js" && FEEDS.test(fs.readFileSync(path.join(WEB, f), "utf8")));
+        check(`${page}: a script of its own writes the status line (${own.join(", ") || "none"}) (1 = yes)`,
+              own.length > 0 ? 1 : 0, 1, 0);
+    }
 
     // ---- the titles of the lists (ui_audit.md, SWP-14, FRA-15, LCK-20, GEN-17, IMP-22, FIL-13) ----------------------
     // header.js run whole once more, in a document holding three lists: one whose title the page set itself (as

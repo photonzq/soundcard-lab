@@ -948,7 +948,11 @@ recordings, the link shows a count and Files offers individual stops.
    nothing is wrong, otherwise before the trouble and in its colour ("sweeping · running, with breaks in the input").
    The pages write it through `ScmHeader` (header.js): `gateway(m, pageState)`, `connection(socket, m, pageState)`,
    `retrying()`, `notSent()`, `status(text, level, pageState, detail)`; `ScmHeader.last` holds the last call for the
-   checks. The page scripts call it as `globalThis.ScmHeader?.…`, since they load before header.js.
+   checks. The page scripts call it as `globalThis.ScmHeader?.…`, since they load before header.js. Every page with
+   the status line has a script of its own that writes it, through `gateway` or `connection` with each state message
+   or by `scmStatusFromHeader`; the zoom spectrum window passes each state to `connection`, since without it the
+   line kept "connecting to the gateway" while the window worked. `header_check.js` checks, for every page whose
+   markup has the status line, that one of the page's own scripts does so.
 5. **The page's connection.** Each page registers every WebSocket it opens with `(globalThis.scmSockets ||=
    []).push(ws)`, before header.js runs or after (a reconnection); `header.js` listens on the newest one for the
    messages that start as a state message (`{"type":"state"`) and parses only those, so that a tab has one connection
