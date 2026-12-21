@@ -2429,6 +2429,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `multitone_presets/notes_section123_built.py` | Plan Section 123 as built: Table 307's two added signals, the ten signals in Figure 377's text, Figure 378's caption, Table 309's chosen cases, and Subsection 123.7 from `section123_built.md`. | Historical |
 | `multitone_presets/readme_rows_multitone.py` | These rows, and the two above them now counting ten signals. | Historical |
 | `multitone_presets/commit_multitone.py` | The build's two commits, code and notes, through a private index: the plan and this README built from HEAD's text by this work's scripts, since they hold other sessions' lines; every committed blob checked against its text. | Historical |
+| `multitone_presets/refresh_package_windows.ps1` | The Windows package in `%USERPROFILE%\soundcard-build\soundcardlab` refreshed from a commit of main: a `git archive` export, `packaging\build_package_windows.cmd` at BelowNormal priority with `GIT_DIR`, `GIT_WORK_TREE` and a private `GIT_INDEX_FILE` (so the version reads the clean hash), the zip unpacked in place of the old folder when no program runs from it. Arguments: `-Repo`, `-Commit`. | Current |
 
 ## Level fields that take a positive entry as its negative (`negative_levels/`, plan Section 124)
 
