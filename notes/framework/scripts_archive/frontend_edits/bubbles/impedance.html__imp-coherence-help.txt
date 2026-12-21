@@ -1,0 +1,38 @@
+# impedance.html, imp-coherence-help: the cursor table's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: ed3eebe7
+T: A click on a plot pins the cursor, so that these values stay when the pointer leaves and can be copied; another click
+  releases it. The table gives the corrected impedance [[0]] at the cursor's test frequency [[1]] in every
+  representation, the coherence [[2]] and the point's flags.
+
+H: The coherence
+- The magnitude-squared coherence [[3]] at each test frequency comes from the stepped sine. The step's measuring window,
+  which starts Settle (ms) after the step and lasts Minimum dwell (ms) or 16 periods of the step's own frequency,
+  whichever is longer, is cut into [[4]] equal segments.
+- In segment [[5]] the engine fits each input, with Hann weights, to [[6]], with [[7]] the sample and [[8]] the exact
+  phase of the test tone, and takes the complex amplitude [[9]] (FS): [[10]] for U1 input, the driven end, as the
+  reference, and [[11]] for U2 input, the node between R and the device.
+- From the sums over the segments [[12|block]]
+  [[13|block]]
+  it lies between 0 and 1 (the Cauchy–Schwarz inequality); [[14]] is the measured ratio [[15]].
+- It is 1 when [[16]] in every segment, a fixed linear response [[17]]; noise on either input, distortion or a drift
+  within the step lowers it.
+- With only four segments the estimate is biased upwards: two unrelated signals give [[18]] on average, so only values
+  well above 0.25 show a relation.
+
+H: The flags
+T: Their limits are fixed in the program; [[19]] is the resistance of Reference resistor R in Ω and [[20]] the
+  uncorrected impedance of the dashed trace. Points with a flag are drawn as open circles.
+- ratio: [[21]] below 0.01 or above 100;
+- no signal: [[22]] without a value, the stepped sine having none at that step;
+- coherence: [[23]] below 0.9;
+- suppression: [[24]] or [[25]] above 10, where the smaller of the pair is poorly determined (marked on the
+  representation's plots only);
+- strong compensation: [[26]];
+- near a standard: [[27]], [[28]] being the impedance the Short found in series with the device, or in the shunt mode
+  also [[29]], [[30]] being the stray admittance the Open found across the clips;
+- input loading (series mode): [[31]], [[32]] being the admittance from U2's node to ground that the Open found, or
+  [[33]] of Input U2's type while the Open is not used;
+- band edge: [[34]] below 20 Hz or above [[35]], [[36]] being the sample rate of the device's sweep;
+- outside the calibration: [[37]] outside the frequency range of a step in use, whose end value is then held;
+- negative resistance: [[38]].
