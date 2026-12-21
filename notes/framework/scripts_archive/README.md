@@ -2178,6 +2178,9 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `pulse_check/insert_section126_7.py` | Section 126.7 at the end of Section 126 and these rows. Run from the repository root. | Historical |
 | `pulse_check/rewrap_section126_7.py` | After the insert: a line of 124 characters rewrapped in `section126_7.md` and the plan. Run from the repository root. | Historical |
 | `pulse_check/reflow_section126_7.py` | After the rewrap: the paragraph it touched reflowed at 120 characters, formulas and code spans never split. Run from the repository root. | Historical |
+| `pulse_check/naive_commensurate.py` | Plan Section 126.7: the naive 50 % square at $f_s/48$, its odd harmonics against $4A/(\pi k)$ by the DFT formula and by an FFT, and the naive edge's timing error. No arguments. | Current |
+| `pulse_check/section126_7_why.md` | The paragraph of Section 126.7 on why the folding is kept out, as inserted. | Historical |
+| `pulse_check/insert_section126_7_why.py` | That paragraph after 126.7's first one, and these rows. Run from the repository root. | Historical |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 
