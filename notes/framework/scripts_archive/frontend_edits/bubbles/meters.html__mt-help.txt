@@ -1,0 +1,59 @@
+# meters.html, mt-help: the Meters page's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: d84d98c2
+T: Each meter works on every input sample [[0]] of its Channel, full scale being 1, the filtered input when an input
+  filter of the Filters page is on; [[1]] is the input's sample rate.
+
+H: Sound level
+- The Weighting gives [[2]]: A and C are filters from the analytic curves of IEC 61672-1 (bilinear transform), set to
+  exactly 0 dB at 1 kHz, and Z is no filter.
+- At 48 kHz the A filter follows its curve within 0.7 dB up to 12.5 kHz and falls below it above, 11.8 dB below it at
+  20 kHz; below a sample rate of 27.1 kHz the double pole at 12.2 kHz takes the plain transform, which keeps the filter
+  stable.
+- The time weightings Fast and Slow (Time) are [[3|block]]
+  with [[4]] = 0.125 s for Fast (F) or 1 s for Slow (S), read at the end of each update interval; a level is [[5]]
+  dBFS, 0 dBFS for a full-scale sine (AES17).
+- Leq and Max (Fast) run over the [[6]] frames since Reset Leq and holds, or since the meters last started afresh (when
+  the input opens, or when a Meters page opens while none showed the meters); the line Leq and Max (Fast) over … s
+  gives [[7]]: [[8|block]]
+  [[9]] being the Fast [[10]].
+
+H: Levels over each update interval
+- Each update interval holds [[11]] frames, [[12]] being the time in Update every.
+- DC (mean) is [[13]], RMS [[14]] (with the DC), AC RMS [[15]] and Peak [[16]]; Maximum and Minimum are the largest and
+  smallest [[17]], Peak to peak their difference, and Crest factor Peak/RMS.
+- Peak hold is the largest [[18]] since Reset Leq and holds.
+- In dBFS an RMS reads [[19]] and a peak [[20]], so a full-scale sine's RMS and peak both read 0 dBFS and its crest
+  factor 3.01 dB.
+
+H: Frequency, distortion and the fit
+- Peak frequency, THD, THD+N and SNR are the main page's measurements from its spectrum, with its spectrum settings;
+  Frequency (crossings) is its measurement from the scope's trace.
+- The readings marked (fit), THD, harmonics 2 to 5, the fundamental and its phase, are the engine's harmonic fit
+  instead (Harmonics): a different measurement over each update interval, against the generator tone's own phase, which
+  counts the tone's harmonics alone and exactly, where the spectrum's THD counts the power in each harmonic's bins, with
+  the main page's window and averaging.
+- The Peak frequency of a tone with strong harmonics can read wrong below [[33]], [[34]] being the window's lobe half
+  width in bins (7 for HFT144D: 82 Hz at 48 kHz and 8192 points), and a harmonic that is the largest line names its own
+  note.
+- The Frequency (crossings) needs two periods of the tone in the main page's time span (200 Hz at its default 10 ms);
+  below that it can rest on one period or fall back to another line.
+- Both also read in samples, the periodicity [[35]]; in s, the period [[36]]; and in RPM, [[37]], [[38]] being the
+  events per revolution: the Count of Events per revolution or of a Two-stroke engine's cylinders, or half the
+  cylinders of a Four-stroke engine (Machine).
+
+H: Note panels
+- A Note panel names the frequency [[21]] of its Source, the Peak frequency or the Frequency (crossings), on the
+  chromatic scale against its A4 (Hz), [[22]]: [[23]] semitones from A4, the nearest [[24]], the MIDI number [[25]] (A4
+  is 69, middle C 60, counted on past 127 and below 0), its note C, C♯, D, D♯, E, F, F♯, G, G♯, A, A♯ or B by [[26]],
+  and its octave [[27]].
+- On its right stand the note's own frequency [[28]], the offset [[29]] cents, from −50 up to +50, with Digits
+  decimals, and [[30]] in Hz.
+- Unit Note keeps [[31]] in the history line, the trend and the CSV log, Cents keeps [[32]]; the panel looks the same
+  with either.
+- While the main page's spectrum gives the channel's fundamental below the Gate (dBFS), or no level, the panel shows a
+  dash and keeps nothing.
+
+H: Traces in the trend
+- A trace added from the trend's list takes the Peak frequency, A4 440 Hz, a gate of −60 dBFS and one event per
+  revolution; Add to trend in a panel's settings takes the panel's own.
