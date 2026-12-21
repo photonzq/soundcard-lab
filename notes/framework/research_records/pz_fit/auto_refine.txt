@@ -1,0 +1,74 @@
+1. The closest fit of the dialog's defaults, refined again at its own orders:
+   the automatic fit: bounds, 20 poles and 20 zeros, chi2/nu 82.33, T 0 s, 4 poles in the right half-plane
+      (at +682.3 Hz +- j39.98 kHz, |p| 39.99 kHz, |Q| 29.3; +96.08 kHz +- j34.54 kHz, |p| 102.1 kHz, |Q| 0.531)
+      (checks: the synthesis from the roots against the gateway's, 1.6e-15; chi2/nu 82.3329 against the gateway's 82.3329)
+           0 to     20 Hz: largest deviation 0.036 dB and 0.222 deg, up to 11.3 times the noise
+          20 to   2000 Hz: largest deviation 0.00187 dB and 0.00894 deg, up to 10.2 times the noise
+        2000 to  20000 Hz: largest deviation 0.000846 dB and 0.00583 deg, up to 18.4 times the noise
+       20000 to  40000 Hz: largest deviation 0.00116 dB and 0.00501 deg, up to 23.6 times the noise
+       40000 to  95000 Hz: largest deviation 0.00655 dB and 0.0133 deg, up to 18.1 times the noise
+   Refine 1: chi2/nu 82.2458 (0.106 % less)
+   Refine 2: chi2/nu 82.1469 (0.12 % less)
+   Refine 3: chi2/nu 81.9916 (0.189 % less)
+   Refine 4: chi2/nu 81.9916 (5.98e-07 % less)
+   after the Refines: refined, 20 poles and 20 zeros, chi2/nu 81.99, T 0 s, 4 poles in the right half-plane
+      (at +718.5 Hz +- j39.99 kHz, |p| 39.99 kHz, |Q| 27.8; +99.66 kHz +- j35.51 kHz, |p| 105.8 kHz, |Q| 0.531)
+      (checks: the synthesis from the roots against the gateway's, 1.4e-15; chi2/nu 81.9916 against the gateway's 81.9916)
+           0 to     20 Hz: largest deviation 0.036 dB and 0.222 deg, up to 11.2 times the noise
+          20 to   2000 Hz: largest deviation 0.00186 dB and 0.00895 deg, up to 10.2 times the noise
+        2000 to  20000 Hz: largest deviation 0.000837 dB and 0.00593 deg, up to 18.7 times the noise
+       20000 to  40000 Hz: largest deviation 0.00118 dB and 0.00538 deg, up to 24.2 times the noise
+       40000 to  95000 Hz: largest deviation 0.00651 dB and 0.0163 deg, up to 18.4 times the noise
+
+2. The near-cancelling pairs of the defaults' fit (a pole and its nearest zero within 1 % of the pole's modulus):
+   pole -91.9754 +0j Hz, zero -91.8683 +0j Hz: 0.116 % apart; deleting both changes the band by at most 0.0101 dB (Eq. 473)
+   pole -3863.92 +11471j Hz, zero -3867.37 +11463.5j Hz: 0.0686 % apart; deleting both changes the band by at most 0.0373 dB (Eq. 473)
+   pole -4135.13 +20136.2j Hz, zero -4138.71 +20130.6j Hz: 0.0324 % apart; deleting both changes the band by at most 0.028 dB (Eq. 473)
+   pole -2237.79 +30453.6j Hz, zero -2239.81 +30453.2j Hz: 0.00674 % apart; deleting both changes the band by at most 0.016 dB (Eq. 473)
+   pole 682.255 +39980.8j Hz, zero 681.356 +39981.3j Hz: 0.0025 % apart; deleting both changes the band by at most 0.0254 dB (Eq. 473)
+   9 of its 20 poles have such a zero
+
+3. The automatic fit at the floor of 1e-3, judged also as the defaults' fit is (floor 0):
+   good, 8 poles and 8 zeros, chi2/nu 0.923, T 0 s, 1 poles in the right half-plane
+      (at +92.13 kHz)
+      (checks: the synthesis from the roots against the gateway's, 8.9e-16; chi2/nu 0.923008 against the gateway's 0.923008)
+   chi2/nu against the points' own noise (floor 0): 8735
+           0 to     20 Hz: largest deviation 0.0134 dB and 0.0595 deg, up to 38.2 times the noise
+          20 to   2000 Hz: largest deviation 0.0112 dB and 0.0437 deg, up to 91.8 times the noise
+        2000 to  20000 Hz: largest deviation 0.00785 dB and 0.0566 deg, up to 268 times the noise
+       20000 to  40000 Hz: largest deviation 0.00688 dB and 0.0733 deg, up to 182 times the noise
+       40000 to  95000 Hz: largest deviation 0.0124 dB and 0.104 deg, up to 164 times the noise
+
+4. Each automatic fit made on the even-numbered points and judged on the odd-numbered ones it never saw, between the lowest and the highest point fitted:
+   defaults, floor 0: good, 19 poles and 18 zeros, chi2/nu 0.9997, T 0 s, 5 poles in the right half-plane
+      (at +1.927 kHz +- j21.79 kHz, |p| 21.88 kHz, |Q| 5.68; +24.57 kHz +- j56 kHz, |p| 61.15 kHz, |Q| 1.24; +85.48 kHz)
+        fitted, 50 points: chi2/nu 0.9997 against the points' own noise; deviation median 8e-06, largest 0.0001 (0.000878 dB) at 2.52488 Hz
+        fitted, the 47 of them below 50 kHz: chi2/nu 1.107
+           0 to     20 Hz: largest deviation 0.000779 dB and 0.00522 deg, up to 0.305 times the noise
+          20 to   2000 Hz: largest deviation 0.000103 dB and 0.00123 deg, up to 1.93 times the noise
+        2000 to  20000 Hz: largest deviation 4.95e-05 dB and 0.000651 deg, up to 2.14 times the noise
+       20000 to  40000 Hz: largest deviation 4.22e-06 dB and 7.64e-05 deg, up to 0.213 times the noise
+       40000 to 84614.3 Hz: largest deviation 6.94e-06 dB and 4.86e-05 deg, up to 0.129 times the noise
+      held out, 49 points: chi2/nu 1711 against the points' own noise; deviation median 1.1e-05, largest 0.015 (0.132 dB) at 75363.9 Hz
+      held out, the 47 of them below 50 kHz: chi2/nu 542
+           0 to     20 Hz: largest deviation 0.000644 dB and 0.00552 deg, up to 0.713 times the noise
+          20 to   2000 Hz: largest deviation 8.36e-05 dB and 0.000543 deg, up to 1.34 times the noise
+        2000 to  20000 Hz: largest deviation 0.000881 dB and 0.0114 deg, up to 34.7 times the noise
+       20000 to  40000 Hz: largest deviation 0.00327 dB and 0.0345 deg, up to 101 times the noise
+       40000 to 75363.9 Hz: largest deviation 0.0857 dB and 0.675 deg, up to 227 times the noise
+   floor 1e-3: good, 7 poles and 6 zeros, chi2/nu 1.368, T 0 s, 1 poles in the right half-plane
+      (at +81.89 kHz)
+        fitted, 50 points: chi2/nu 1.671e+04 against the points' own noise; deviation median 0.00086, largest 0.0031 (0.0267 dB) at 53250.5 Hz
+        fitted, the 47 of them below 50 kHz: chi2/nu 1.702e+04
+           0 to     20 Hz: largest deviation 0.0143 dB and 0.0631 deg, up to 41 times the noise
+          20 to   2000 Hz: largest deviation 0.0123 dB and 0.0428 deg, up to 80 times the noise
+        2000 to  20000 Hz: largest deviation 0.0108 dB and 0.042 deg, up to 308 times the noise
+       20000 to  40000 Hz: largest deviation 0.0161 dB and 0.0424 deg, up to 334 times the noise
+       40000 to 84614.3 Hz: largest deviation 0.0259 dB and 0.0613 deg, up to 192 times the noise
+      held out, 49 points: chi2/nu 1.703e+04 against the points' own noise; deviation median 0.00091, largest 0.022 (0.191 dB) at 75363.9 Hz
+      held out, the 47 of them below 50 kHz: chi2/nu 1.393e+04
+           0 to     20 Hz: largest deviation 0.014 dB and 0.0603 deg, up to 39 times the noise
+          20 to   2000 Hz: largest deviation 0.0114 dB and 0.0418 deg, up to 82.2 times the noise
+        2000 to  20000 Hz: largest deviation 0.0111 dB and 0.0548 deg, up to 349 times the noise
+       20000 to  40000 Hz: largest deviation 0.0171 dB and 0.0912 deg, up to 306 times the noise
+       40000 to 75363.9 Hz: largest deviation 0.118 dB and 1.02 deg, up to 331 times the noise

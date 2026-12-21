@@ -1,0 +1,48 @@
+The acquisition: 100 points from 1 to 95000 Hz at 192000 Hz, -10.0 dBFS; SNR 61.8 to 107.5 dB, so a point's relative noise is 4.2e-06 to 0.00081 (3.7e-05 to 0.007 dB)
+
+1. The automatic fit with the dialog's defaults: bounds, 20 poles and 20 zeros, chi2/nu 82.33, T 0 s, 4 poles in the right half-plane
+      (at +682.3 Hz +- j39.98 kHz, |p| 39.99 kHz, |Q| 29.3; +96.08 kHz +- j34.54 kHz, |p| 102.1 kHz, |Q| 0.531)
+
+2. Where its closest fit leaves the data (each point's deviation |H_fit/H - 1| against its relative noise):
+        0 to     20 Hz,  26 points: largest deviation 0.036 dB and 0.222 deg; noise 0.00055 (median); deviation over noise up to 11.3, 23 points beyond 3
+       20 to   2000 Hz,  40 points: largest deviation 0.00187 dB and 0.00894 deg; noise 8.9e-06 (median); deviation over noise up to 10.2, 37 points beyond 3
+     2000 to  20000 Hz,  20 points: largest deviation 0.000846 dB and 0.00583 deg; noise 5.6e-06 (median); deviation over noise up to 18.4, 18 points beyond 3
+    20000 to  40000 Hz,   6 points: largest deviation 0.00116 dB and 0.00501 deg; noise 6.6e-06 (median); deviation over noise up to 23.6, 5 points beyond 3
+    40000 to  95000 Hz,   8 points: largest deviation 0.00655 dB and 0.0133 deg; noise 3e-05 (median); deviation over noise up to 18.1, 5 points beyond 3
+
+3. The automatic fit with the tolerance raised (the floor of Eq. 459), without and with the delay fitted:
+   floor 0.0001, delay none: bounds, 18 poles and 18 zeros, chi2/nu 1.43, T 0 s, 5 poles in the right half-plane
+      (at +2.587 kHz +- j43.42 kHz, |p| 43.49 kHz, |Q| 8.41; +42.2 kHz +- j26.46 kHz, |p| 49.81 kHz, |Q| 0.59; +72.16 kHz)
+   floor 0.0001, delay fitted: bounds, 20 poles and 20 zeros, chi2/nu 1.362, T 1.47e-05 s, 5 poles in the right half-plane
+      (at +42.42 kHz; +44.16 kHz +- j27.25 kHz, |p| 51.89 kHz, |Q| 0.588; +42.7 kHz +- j59.05 kHz, |p| 72.87 kHz, |Q| 0.853)
+   floor 0.0003, delay none: good, 10 poles and 9 zeros, chi2/nu 1.195, T 0 s, 2 poles in the right half-plane
+      (at +129.5 kHz +- j21.45 kHz, |p| 131.3 kHz, |Q| 0.507)
+   floor 0.0003, delay fitted: good, 12 poles and 12 zeros, chi2/nu 0.8946, T 1.42e-05 s, 6 poles in the right half-plane
+      (at +51.56 kHz +- j17.66 kHz, |p| 54.5 kHz, |Q| 0.529; +46.51 kHz +- j53.14 kHz, |p| 70.62 kHz, |Q| 0.759; +7.026 kHz +- j83.61 kHz, |p| 83.9 kHz, |Q| 5.97)
+   floor 0.001, delay none: good, 8 poles and 8 zeros, chi2/nu 0.923, T 0 s, 1 poles in the right half-plane
+      (at +92.13 kHz)
+   floor 0.001, delay fitted: good, 9 poles and 8 zeros, chi2/nu 1.14, T 1.35e-05 s, 4 poles in the right half-plane
+      (at +47.38 kHz +- j17.85 kHz, |p| 50.63 kHz, |Q| 0.534; +42.44 kHz +- j54.18 kHz, |p| 68.82 kHz, |Q| 0.811)
+   floor 0.003, delay none: good, 8 poles and 8 zeros, chi2/nu 0.1026, T 0 s, 1 poles in the right half-plane
+      (at +92.13 kHz)
+   floor 0.003, delay fitted: good, 9 poles and 8 zeros, chi2/nu 0.1266, T 1.35e-05 s, 4 poles in the right half-plane
+      (at +47.38 kHz +- j17.85 kHz, |p| 50.63 kHz, |Q| 0.534; +42.44 kHz +- j54.18 kHz, |p| 68.82 kHz, |Q| 0.811)
+   floor 0.01, delay none: good, 7 poles and 6 zeros, chi2/nu 1.23, T 0 s, 1 poles in the right half-plane
+      (at +64.46 kHz)
+   floor 0.01, delay fitted: good, 6 poles and 6 zeros, chi2/nu 0.9856, T 7.2e-06 s, 2 poles in the right half-plane
+      (at +45.3 kHz +- j28.8 kHz, |p| 53.68 kHz, |Q| 0.593)
+
+4. Each passing fit with every pole moved to the left half-plane, then refined (the dialog's Refine):
+   floor 0.0003, delay none: refined, 10 poles and 9 zeros, chi2/nu 482.2, T 0 s, 2 poles in the right half-plane
+      (at +165.9 kHz +- j141.7 kHz, |p| 218.1 kHz, |Q| 0.658)
+   floor 0.0003, delay fitted: refined, 12 poles and 12 zeros, chi2/nu 1.146e+06, T -1.5e-05 s, 2 poles in the right half-plane
+      (at +1.958 Hz; +338.6 Hz)
+   floor 0.001, delay none: refined, 8 poles and 8 zeros, chi2/nu 13.58, T 0 s, 2 poles in the right half-plane
+      (at +114.7 kHz +- j101.7 kHz, |p| 153.3 kHz, |Q| 0.668)
+   floor 0.001, delay fitted: refined, 9 poles and 8 zeros, chi2/nu 4.266e+05, T 1.06e-05 s, 0 poles in the right half-plane
+   floor 0.003, delay none: refined, 8 poles and 8 zeros, chi2/nu 1.509, T 0 s, 2 poles in the right half-plane
+      (at +114.7 kHz +- j101.7 kHz, |p| 153.3 kHz, |Q| 0.668)
+   floor 0.003, delay fitted: refined, 9 poles and 8 zeros, chi2/nu 4.74e+04, T 1.06e-05 s, 0 poles in the right half-plane
+   floor 0.01, delay none: refined, 7 poles and 6 zeros, chi2/nu 177.5, T 0 s, 2 poles in the right half-plane
+      (at +28.71 kHz +- j145.5 kHz, |p| 148.3 kHz, |Q| 2.58)
+   floor 0.01, delay fitted: refined, 6 poles and 6 zeros, chi2/nu 94.23, T -1.37e-06 s, 0 poles in the right half-plane

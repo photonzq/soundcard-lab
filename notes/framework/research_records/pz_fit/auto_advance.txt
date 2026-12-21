@@ -1,0 +1,26 @@
+1. Eq. 460's start over the top octave (53250.5 to 95000 Hz, 6 points): T0 = 14.7 us (2.83 frames); the unwrapped phase there: -344.9 deg at 53.3 kHz, -349.9 deg at 59.8 kHz, -360.0 deg at 67.1 kHz, -380.2 deg at 75.4 kHz, -424.3 deg at 84.6 kHz, -592.7 deg at 95.0 kHz
+
+2. The automatic fit with the delay entered:
+   floor 0.001, T +0 us: good, 8 poles and 8 zeros, chi2/nu 0.923, T 0 s, 1 poles in the right half-plane
+      (at +92.13 kHz); largest deviation 0.0134 dB and 0.104 deg
+   floor 0.001, T -1 us: good, 8 poles and 8 zeros, chi2/nu 0.7764, T -1e-06 s, 1 poles in the right half-plane
+      (at +106.8 kHz); largest deviation 0.0134 dB and 0.0596 deg
+   floor 0.001, T -2 us: good, 8 poles and 8 zeros, chi2/nu 0.8703, T -2e-06 s, 1 poles in the right half-plane
+      (at +129.7 kHz); largest deviation 0.0134 dB and 0.0909 deg
+   floor 0.001, T -3 us: good, 8 poles and 7 zeros, chi2/nu 1.133, T -3e-06 s, 1 poles in the right half-plane
+      (at +132.7 kHz); largest deviation 0.0146 dB and 0.119 deg
+   floor 0.001, T -4 us: good, 8 poles and 7 zeros, chi2/nu 1.206, T -4e-06 s, 1 poles in the right half-plane
+      (at +343.7 kHz); largest deviation 0.0268 dB and 0.144 deg
+   floor 0.001, T -5 us: good, 8 poles and 7 zeros, chi2/nu 1.205, T -5e-06 s, 0 poles in the right half-plane; largest deviation 0.0257 dB and 0.142 deg
+   floor 0, T +0 us: bounds, 20 poles and 20 zeros, chi2/nu 82.33, T 0 s, 4 poles in the right half-plane
+      (at +682.3 Hz +- j39.98 kHz, |p| 39.99 kHz, |Q| 29.3; +96.08 kHz +- j34.54 kHz, |p| 102.1 kHz, |Q| 0.531); largest deviation 0.036 dB and 0.222 deg
+   floor 0, T -1 us: bounds, 19 poles and 19 zeros, chi2/nu 104.5, T -1e-06 s, 4 poles in the right half-plane
+      (at +991.5 Hz +- j38.98 kHz, |p| 39 kHz, |Q| 19.7; +119.1 kHz; +397.1 kHz); largest deviation 0.0359 dB and 0.22 deg
+   floor 0, T -2 us: bounds, 20 poles and 20 zeros, chi2/nu 76.82, T -2e-06 s, 3 poles in the right half-plane
+      (at +2.55 kHz +- j40.98 kHz, |p| 41.05 kHz, |Q| 8.05; +119 kHz); largest deviation 0.0355 dB and 0.219 deg
+   floor 0, T -3 us: bounds, 20 poles and 20 zeros, chi2/nu 75.23, T -3e-06 s, 3 poles in the right half-plane
+      (at +1.658 kHz +- j41.36 kHz, |p| 41.4 kHz, |Q| 12.5; +122 kHz); largest deviation 0.0357 dB and 0.22 deg
+   floor 0, T -4 us: bounds, 20 poles and 20 zeros, chi2/nu 95.17, T -4e-06 s, 5 poles in the right half-plane
+      (at +667 Hz +- j39.68 kHz, |p| 39.69 kHz, |Q| 29.7; +71.88 Hz +- j74.58 kHz, |p| 74.58 kHz, |Q| 519; +95.08 kHz); largest deviation 0.0334 dB and 0.209 deg
+   floor 0, T -5 us: bounds, 20 poles and 20 zeros, chi2/nu 89.37, T -5e-06 s, 2 poles in the right half-plane
+      (at +13.02 kHz +- j106.5 kHz, |p| 107.3 kHz, |Q| 4.12); largest deviation 0.0359 dB and 0.224 deg
