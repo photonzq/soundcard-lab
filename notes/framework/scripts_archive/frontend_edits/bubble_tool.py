@@ -70,9 +70,11 @@ UNITS = r"dB|dBFS|dBV|dBu|Hz|kHz|MHz|ms|µs|s|min|h|px|frames|samples|bins|perio
 
 def keep_together(text):
     """Outside equations, a number and its unit, and the groups of a number written 36 860, joined by no-break spaces,
-    so that no line ends between them."""
+    and an equation and its ordinal's suffix ("-th") by a no-break hyphen, so that no line ends between them."""
     parts = re.split(r"(\$\$.+?\$\$|\$.+?\$|\[\[\d+(?:\|block)?\]\])", text)
     for i in range(0, len(parts), 2):
+        if i:  # right after an equation: an ordinal's suffix, as in "the k-th", joined to it by a no-break hyphen
+            parts[i] = re.sub(r"^-(th|st|nd|rd)\b", "\u2011\\1", parts[i])
         parts[i] = re.sub(r"(\d) (" + UNITS + r")(?![\w])", "\\1\u00a0\\2", parts[i])
         parts[i] = re.sub(r"(\d) (\d{3})(?!\d)", "\\1\u00a0\\2", parts[i])
     return "".join(parts)

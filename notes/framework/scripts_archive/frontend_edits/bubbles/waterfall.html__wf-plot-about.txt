@@ -1,0 +1,27 @@
+# waterfall.html, wf-plot-about: the 3D waterfall's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: 1b4659da
+T: The main page's spectrogram rows drawn one behind another in an oblique view, as the SR785's waterfall: the newest
+  slice at the back, at the top right, and each older one a step further toward the front, at the bottom left, so that
+  a component at a constant frequency forms a ridge across the slices.
+
+H: The slices
+- Each slice is one row of the main page's spectrogram, with the Channel, FFT length, Window and Overlap set in its
+  Spectrogram box: the power per bin in dBFS (0 dBFS a full-scale sine at a bin's centre).
+- A row averages as many FFT frames as keep the rows to 100 a second or fewer, so that a row comes every hop times that
+  number of frames, the hop being the FFT length times one less the Overlap.
+- One slice is taken every so many rows (One slice every).
+- Each pixel column of a slice draws the largest of the bins whose centres fall in it, or, where a bin is wider than a
+  pixel, the level interpolated between the two bins around the column's centre.
+
+H: The axes
+- The frequency axis lies along the front slice, from the main page's Lowest frequency to its Highest frequency
+  (Display panel) unless X under Ranges sets other ends.
+- The level scale stands at the front slice's left edge, and the times at the slices' right ends count back from the
+  newest.
+- The Ranges panel sets the part of each axis drawn: the frequencies (x), the levels (y) and the slices' ages (z).
+
+H: Drawing
+- A new slice moves the picture one step toward the front and is drawn behind what is there.
+- Every slice is drawn again after a change of the settings, once the stack has moved on by all its slices, and when no
+  new slice has come for a second.

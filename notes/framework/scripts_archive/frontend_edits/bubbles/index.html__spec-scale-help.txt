@@ -1,0 +1,26 @@
+# index.html, spec-scale-help: the spectrum's scale note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: 48dadc88
+H: The frames
+- Each FFT frame takes [[0]] samples [[1]] of one channel, full scale being 1, [[2]] being the FFT length (the Spectrum
+  panel's FFT length, or FFT on this plot); the samples are the input's after the input filter when the plot says
+  filtered.
+- A new frame starts every [[3]] samples, [[4]] being the Overlap, or with Trigger with scope at each scope trigger.
+- Each frame's mean [[5]] is removed and the Window [[6]] applied: [[7|block]]
+  bin [[8]] lying at [[9]], [[10]] being the input's sample rate.
+
+H: The level of a bin
+- The power of bin [[11]] (FS²) and the level plotted are [[12|block]]
+  with [[13]], [[14]] (1 at 0 Hz and at [[15]], the one-sided spectrum) and [[16]] the average chosen in Averaging's
+  Mode.
+- A sine of peak amplitude [[17]] (FS) at a bin's centre reads [[18]]: 0 dBFS is a full-scale sine (AES17).
+- Between two bins its highest bin reads lower by the window's scalloping loss: up to 3.92 dB with Rectangular, 1.42 dB
+  with Hann, 0.83 dB with Blackman-Harris, 4 terms, 0.49 dB with the two 7-term windows and 0.01 dB or less with the
+  flat tops.
+
+H: Noise
+- Noise of one-sided density [[19]] (FS²/Hz) reads [[20|block]]
+  so the floor falls by 3 dB for each doubling of [[21]] and rises with the window's noise bandwidth [[22]] in bins:
+  1.00 Rectangular; 1.50 Hann; 2.00 Blackman-Harris, 4 terms; 2.63 Blackman-Harris, 7 terms and Albrecht minimum
+  sidelobe, 7 terms; 3.77 Flat top, SciPy; 3.88 Flat top, HFT90D; 4.22 Flat top, HFT116D; 4.54 Flat top, HFT144D.
+- With the Spectrum panel's Units set to dBFS/√Hz the plot shows [[23]] instead.

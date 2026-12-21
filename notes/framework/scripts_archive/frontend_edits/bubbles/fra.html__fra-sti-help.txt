@@ -1,0 +1,33 @@
+# fra.html, fra-sti-help: the STI panel's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts. The formulas the old text wrote in plain
+# Unicode are set as equations.
+# base: 98422909
+T: The speech transmission index of the measured impulse response, by IEC 60268-16:2020's indirect method.
+
+H: The modulation transfer
+- Each octave from 125 Hz to 8 kHz (base-10 midbands, edges at $10^{\pm 0.15}$ of the midband) is filtered by an
+  8th‑order Butterworth band-pass run on the time-reversed response, over the part the room parameters analyse and the
+  energy the filter moves before its start.
+- Its modulation transfer, $$m(F)=\frac{\left|\int h^2(t)\,e^{-j2\pi Ft}\,dt\right|}{\int h^2(t)\,dt},$$
+  is taken at the fourteen modulation frequencies $F = 10^{n/10}$ Hz from 0.63 to 12.5 Hz.
+
+H: The levels set in Levels…
+- The background noise lowers it by $1/(1 + 10^{-\rho/10})$, $\rho$ being the octave's speech level less its noise
+  level in dB.
+- Where the levels are in dB SPL, masking from the octave below and the hearing threshold lower it by
+  $I/(I + I_\mathrm{am} + I_\mathrm{rt})$, with $I$ the octave's speech and noise intensity, $I_\mathrm{am}$ the masking
+  of IEC 60268-16's Table A.2 and $I_\mathrm{rt}$ the reception threshold of its Table A.3.
+
+H: From transfer to index
+- Each $m$ gives an apparent signal-to-noise ratio $10\log_{10}(m/(1-m))$ clipped to ±15 dB, its transmission index
+  $(\mathrm{SNR} + 15)/30$, and the octave's MTI is their mean.
+- The STI is $$\mathrm{STI}=\sum_k \alpha_k\,\mathrm{MTI}_k-\sum_k \beta_k\sqrt{\mathrm{MTI}_k\,\mathrm{MTI}_{k+1}}$$
+  with the male weights $\alpha_k$ and $\beta_k$ of Table A.1.
+
+H: The table and the plot
+- Response alone is the STI without any level: a quiet room heard loud enough.
+- Noise and Hearing are the two factors applied to each octave's transfer.
+- INR is the octave's impulse-to-noise ratio from the room parameters; under 20 dB the response's own noise lowers the
+  transfer.
+- An octave partly outside the band measured is noted: the sweep should run from 89 Hz to 11.2 kHz at least.
+- The plot shows $m$ against $F$ for each octave, with the levels applied.

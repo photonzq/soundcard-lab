@@ -2524,3 +2524,10 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `negative_levels/edit_negative_levels.py` | The shared listener at the end of units.js (change and Enter, at the document in the capture phase) and the attribute data-negative-level on the ten fields of Table 310 (index.html, generator.html, fra.html, impedance.html, sweeps.html, lockin.html, calibration.js). Argument: the repository root. | Historical |
 | `negative_levels/notes_negative_levels.py` | Plan Section 124 (the request, Table 310 and the fields left out, how, the checks) and interfaces.md Section 9.11. Argument: the repository root. | Historical |
 | `negative_levels/commit_negative_levels.py` | The commit: the shared files rebuilt from HEAD's versions by the two scripts above, these rows, the render check and the scripts, through a temporary index. | Historical |
+
+## The filter figures' alt text matched to their captions (`figure_alt_text/`, plan Section 27)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `figure_alt_text/plan_numbers_check.py` | The plan's numbering at a commit: the headings from a given section on, each equation, table and figure number defined once with none missing among the last fifteen, and every image whose alt text names another figure than the caption below it. It found the images of Figures 49 to 53 in Section 27 naming the next figure each. Arguments: the repository's root, the commit and the first section to list. | Check |
+| `figure_alt_text/commit_alt_text.py` | The five alt texts set to their captions' numbers and these rows, applied to the working files and committed through a temporary index from main's versions. Run from the repository's root. | Historical |

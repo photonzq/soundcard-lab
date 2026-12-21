@@ -3493,7 +3493,7 @@ filtered frame $n$ is raw frame $n$ after the filter. Its block records repeat t
 each change of the filter. A reader takes either ring, through the same reader code, and the raw frames stay
 available. The lock-in stream (Section 22) is already such a derived mapping, so nothing in the readers is new.
 
-![Figure 50](figures/framework_filter_stream.png)
+![Figure 49](figures/framework_filter_stream.png)
 
 *Figure 49. Chosen: the capture thread filters each packet after ingest and writes a filtered ring beside the raw
 ring, with the same indices and breaks. The scope, the spectrum and the meters read the filtered ring; the lock-in and
@@ -3507,11 +3507,11 @@ measure the filter's response along with the device's. A filter inside each read
 alone, but each copy has its own state and starts again at its own breaks, so the scope, the spectrum and the meters
 would each show the transient of a change at a different time, and the cost grows with the number of readers.
 
-![Figure 51](figures/framework_filter_ingest.png)
+![Figure 50](figures/framework_filter_ingest.png)
 
 *Figure 50. Limited: the filter inside ingest, so that the only ring holds filtered frames.*
 
-![Figure 52](figures/framework_filter_reader.png)
+![Figure 51](figures/framework_filter_reader.png)
 
 *Figure 51. Rejected: a filter inside each reader, each with its own state and restarts.*
 
@@ -3628,7 +3628,7 @@ less than a continuous Gaussian. It has no overshoot and a delay of $\lceil 4\si
 96 kHz, 7 taps and 3 samples, 10 dB down at twice the corner. With at most 255 taps its lowest corner is about
 $f_s/240$, 200.3 Hz at 48 kHz.
 
-![Figure 53](figures/framework_filter_bode.png)
+![Figure 52](figures/framework_filter_bode.png)
 
 *Figure 52. An example of the Filters page's plot: a fourth-order high-pass at 20 Hz and an eighth-order low-pass at
 20 kHz, Butterworth and Bessel, sampled at 96 kHz. (a) Gain against log frequency, with a line at −3 dB. (b) Phase,
@@ -3703,7 +3703,7 @@ the 32-bit filter does at a 3 Hz corner: a peak of 5.3 dB at 8.2 Hz and its −3
 coefficient quantisation that the instrument of Table 50 warns about [D2, p. 13]. Here, 64-bit coefficients remove it
 down to 0.1 Hz at every common sample rate.
 
-![Figure 54](figures/framework_filter_precision.png)
+![Figure 53](figures/framework_filter_precision.png)
 
 *Figure 53. (a) Relative error of the realised pole of a second-order Butterworth high-pass at 192 kHz against its
 corner, with the coefficients rounded to 32-bit and to 64-bit float; crosses mark corners where the 32-bit filter is
@@ -15582,6 +15582,48 @@ It now opens with what the panel extracts from which sweeps and has four heads: 
 complex model fit, the 3-point method, the DC resistance, the overlay), the second sweep's Method (added mass or closed
 box, each with its resonance and Q), and the parameters. The facts and all 65 equations are the same. Its text is 779 px
 tall and scrolls; nothing runs past its width. `impedance_page_check.js` and `info_icons_check.js` pass.
+
+**The Lock-in page's Demodulators note** (`li-demod-help`). It was one paragraph of 2474 characters with 37 equations.
+It now opens with the mixing and filtering and has four heads: the input, the reference (one item per kind), the
+readings (one item per column, and the ratio), and State (one item per state). The facts and all 37 equations are the
+same. Its text is 748 px tall and scrolls; nothing runs past its width. `lockin_units_check.js` and `info_icons_check.js`
+pass.
+
+**The FRA page's Distortion note** (`fra-dist-help`). It was one paragraph of 1947 characters with 25 equations. It now
+opens with one line and has three heads: stepped sine, logarithmic sweep, and the noise floor. The facts and all 25
+equations are the same. Its text is 656 px tall and scrolls; nothing runs past its width. `bubble_tool.py` now also
+joins an equation and an ordinal's suffix ("the K-th") with a no-break hyphen. `fra_page_check.js` and
+`info_icons_check.js` pass.
+
+**The main page's J-test note** (`m-jtest-help`). It was one paragraph of 1863 characters, its symbols written in plain
+text. It now opens with what J-test reads and has four heads: the pattern and the spectrum, the lines, the jitter, and
+the marks on the spectrum. The facts are the same; the symbols ($f_t$, $k f_t/48$, $J = 4S/(2\pi f_t)$ and the others)
+are set as equations. The bubble is 340 px wide, so its text, 702 px tall, scrolls. `page_logic_check.js`,
+`info_icons_check.js` and `header_check.js` pass.
+
+**The main page's spectrum scale note** (`spec-scale-help`). It was one paragraph of 1564 characters with 24 equations.
+It now has three heads: the frames, the level of a bin (with the scalloping loss of each window), and noise (with each
+window's noise bandwidth, and the density units). The facts and all 24 equations are the same. Its text is 631 px tall
+and scrolls; nothing runs past its width. `page_logic_check.js`, `info_icons_check.js` and `header_check.js` pass.
+
+**The Generator filter dialog's Kinds note** (`gf-kinds`). `genfilter.js` builds its notes from plain strings through
+`textContent`, so that they could hold no heads; its `infoIcon` now also takes a list of parts, `[kind, text]`, each built
+as a span of class `info-head`, `info-text` or `info-item` through `textContent`, an item with its bullet
+(`scripts_archive/frontend_edits/genfilter_kinds_note.py`). The Kinds note, one paragraph of plain text before, is such
+a list with one head for each kind of filter (High-pass and Low-pass, the cookbook sections, Graphic equaliser, FIR from
+a response, Coefficients (imported)) and one for the limits; the facts are the same, and a number and its unit are
+joined by a no-break space in the strings. The bubble is 340 px wide, so its text, 678 px tall, scrolls.
+`genfilter_page_check.js`, `generator_page_check.js` and `info_icons_check.js` pass.
+
+**The FRA page's STI note** (`fra-sti-help`). It was one paragraph of 1623 characters, its formulas written in plain
+Unicode. It now opens with the method and has four heads: the modulation transfer, the levels set in Levels…, from
+transfer to index, and the table and the plot. The facts are the same; the formulas ($m(F)$, the noise and hearing
+factors, the apparent SNR, the transmission index and the STI's sum) are set as equations. The bubble is 340 px wide, so
+its text, about 720 px tall, scrolls; nothing runs past its width. `fra_page_check.js` and `info_icons_check.js` pass.
+
+**The 3D waterfall window's note** (`wf-plot-about`). It was one paragraph of 1591 characters of plain text. It now
+opens with what the view shows and has three heads: the slices, the axes, and drawing. The facts are the same. The
+bubble is 340 px wide, so its text, 582 px tall, scrolls. `waterfall_page_check.js` and `info_icons_check.js` pass.
 
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
