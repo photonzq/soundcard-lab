@@ -101,7 +101,8 @@ const page = {sent: [], socket: null, confirms: [], answer: true, active: null, 
 const FRA_ENTRIES = [
     {id: 1, no: 1, result: {type: "fra_result", run: 12, method: "stepped", response: 1, reference: -1,
                             rows: [[1000, 20, 20000, 20], [0, -1.5, -3, -1.4], [0, 10, -20, null]]}},
-    {id: 2, no: 2, result: {type: "fra_result", run: 13, response: 0, reference: 1, rows: [[20, 1000], [0, 0], [0, 0]]}},
+    {id: 2, no: 2, result: {type: "fra_result", run: 13, response: 0, reference: 1, normalized: true, norm_deg: -3,
+                            rows: [[20, 1000], [0, 0], [0, 0]]}},
     {id: 3, no: 3, result: {type: "fra_result", run: 14, response: 0, reference: -1, partial: true,
                             rows: [[20, 1000], [0, 0], [0, 0]]}},
     {id: 4, no: 5, result: {type: "fra_result", run: 15, response: 0, reference: -1, rows: [[1000], [0], [0]]}},
@@ -894,6 +895,9 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
     compWith({on: false, tolerance_db: 0.1, loaded: []});
     check(`CAL-9: off: the line empty ("${compText()}") (1 = yes)`, compText() === "" ? 1 : 0, 1, 0);
     const curveOf = ch => Object.assign({}, CAL.inputs[0], {channel: ch});
+    compWith({on: true, mode: "phase", loaded: [], phase_tolerance_deg: 1},
+             [{...curveOf(0), curve: {...curveOf(0).curve, identity: true, biquads: 0, max_phase_deg: 0}}]);
+    check("zero-section phase fit is not a missing filter", compText() === "Input 1: no filter needed" ? 1 : 0, 1, 0);
     compWith({on: true, tolerance_db: 0.1, loaded: [0, 1]}, [curveOf(0), curveOf(1)]);
     check(`CAL-9: two inputs loaded ("${compText()}") (1 = 'Loaded on inputs 1 and 2')`,
           compText() === "Loaded on inputs 1 and 2" ? 1 : 0, 1, 0);
@@ -1150,8 +1154,13 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
             const pm = last();
             check("From FRA #2 (two-channel): accepted and sends curve_preview",
                   page.sent.length === n0 + 1 && pm.action === "curve_preview" && pm.source === "loopback" &&
-                  pm.file === "FRA #2, run 13" ? 1 : 0, 1, 0);
-            getById("cal-preview-discard").fire("click");
+                  pm.file === "FRA #2, run 13" && pm.response === 0 && pm.reference === 1 &&
+                  pm.text === "20 0 -3\n1000 0 -3\n" ? 1 : 0, 1, 0);
+            deliver({...PREVIEW, file: pm.file});
+            getById("cal-preview-apply").fire("click");
+            check("Apply keeps the FRA numerator and denominator even on the denominator row",
+                  last().action === "curve_csv" && last().input === 1 && last().response === 0 &&
+                  last().reference === 1 ? 1 : 0, 1, 0);
         }
         await refused("3", "input 2: FRA measurement #3 is incomplete; measure the loopback to the end");
         await refused("5", "input 2: FRA measurement #5 has too few points");

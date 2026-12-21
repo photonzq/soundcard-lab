@@ -729,23 +729,8 @@ double cal_wrap_deg(double deg) {
 }
 
 std::vector<double> cal_curve_deg_at(const std::vector<CalCurvePoint>& points, const std::vector<double>& f) {
-    if (points.empty()) return {};
-    for (const auto& p : points)
-        if (!p.has_phase || !std::isfinite(p.phase_deg)) return {};
-    std::vector<double> fp(points.size()), pp(points.size()), lf(f.size());
-    for (size_t i = 0; i < points.size(); ++i) {
-        fp[i] = std::log10(points[i].freq_hz);
-        if (i == 0) {
-            pp[i] = points[i].phase_deg;
-        } else {  // the step to the next point taken as the shortest way round, so a wrapped phase is unwrapped
-            double step = points[i].phase_deg - points[i - 1].phase_deg;
-            step -= 360.0 * std::round(step / 360.0);
-            pp[i] = pp[i - 1] + step;
-        }
-    }
-    for (size_t i = 0; i < f.size(); ++i) lf[i] = std::log10(f[i]);
-    std::vector<double> out = np_interp(lf, fp, pp);
-    for (double& v : out) v = cal_wrap_deg(v);
+    std::vector<double> out = cal_curve_unwrapped_rad_at(points, f);
+    for (double& v : out) v = cal_wrap_deg(v * (180.0 / kPi));
     return out;
 }
 
@@ -810,9 +795,11 @@ std::vector<double> cal_curve_unwrapped_rad_at(const std::vector<CalCurvePoint>&
     if (points.empty()) return {};
     for (const auto& p : points)
         if (!p.has_phase || !std::isfinite(p.phase_deg)) return {};
-    std::vector<double> fp(points.size()), pp(points.size()), lf(f.size());
+    // Delay is linear in Hz. Interpolation in log Hz bends even a pure delay and makes the
+    // phase fitter spend all-pass sections trying to correct the interpolation error.
+    std::vector<double> fp(points.size()), pp(points.size());
     for (size_t i = 0; i < points.size(); ++i) {
-        fp[i] = std::log10(points[i].freq_hz);
+        fp[i] = points[i].freq_hz;
         if (i == 0) {
             pp[i] = points[i].phase_deg;
         } else {
@@ -821,8 +808,7 @@ std::vector<double> cal_curve_unwrapped_rad_at(const std::vector<CalCurvePoint>&
             pp[i] = pp[i - 1] + step;
         }
     }
-    for (size_t i = 0; i < f.size(); ++i) lf[i] = std::log10(f[i]);
-    std::vector<double> out = np_interp(lf, fp, pp);
+    std::vector<double> out = np_interp(f, fp, pp);
     for (double& v : out) v *= (kPi / 180.0);
     return out;
 }
@@ -1455,8 +1441,12 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
         } else {
             const int ap_budget = std::max(0, max_sections - static_cast<int>(sos_mag.size()));
             // Fit Stage 2 on a dense in-band grid reaching [max(10, p_lo), min(0.45*fs, p_hi)] cleanly.
-            const double fp_lo = std::max(10.0, std::min(0.44 * fs, p_lo));
-            const double fp_hi = std::max(fp_lo * 1.01, std::min(0.45 * fs, p_hi));
+            const double fp_lo = std::max(10.0, p_lo);
+            const double fp_hi = std::min(0.45 * fs, p_hi);
+            if (!(fp_hi > fp_lo)) {
+                if (err) *err = "the phase curve is outside the fitting range";
+                return false;
+            }
             const std::vector<double> fp = np_geomspace(fp_lo, fp_hi, std::max(grid_points, 120));
             const std::vector<double> phi_cp = cal_curve_unwrapped_rad_at(points, fp);
             std::vector<std::complex<double>> hm(fp.size(), {1.0, 0.0});

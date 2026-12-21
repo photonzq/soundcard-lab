@@ -525,9 +525,16 @@ does the same.
 | `ap_sections` | integer or null | Number of causal all-pass phase sections following magnitude EQ in `sos` | 0 when none |
 | `max_phase_deg` | real, deg, or null | Maximum in-band residual phase error when phase compensation was designed | Absent in `gain` mode |
 | `rms_phase_deg` | real, deg, or null | RMS in-band residual phase error when phase compensation was designed | Absent in `gain` mode |
-| `added_delay_samples` | real or null | Common nonnegative delay (samples) allowed when designing causal phase compensation | 0 |
+| `added_delay_samples` | real or null | Delay target in samples, which can include delay already present in the measurement | 0 |
 
-The phase, when given, is kept; in `gain` mode the equaliser fits gain only (minimum phase), while `gain_phase` and `phase` follow both peaking/shelving magnitude EQ (optional) and causal all-pass phase compensation.
+The gain fit uses logarithmic frequency interpolation. For phase, unwrap by the shortest angular step and
+interpolate in Hz. In `gain` mode the equaliser fits gain only. The `gain_phase` mode follows the gain fit with
+all-pass sections, and `phase` uses all-pass sections alone. An empty `sos` with phase fit metrics and a
+matching sample rate in `phase` mode represents a valid identity correction.
+
+A two-channel FRA import stores two ordinary loopback curves. The selected input holds its response relative
+to the other input. The other curve is labelled “FRA unity reference for input N” and has two points of zero
+gain in dB and zero phase at the measured band edges. Either curve can have all-pass sections after matching.
 
 ### 4.5 How the gateway reads a calibration file
 
@@ -543,13 +550,17 @@ missing or not a list. Everything else is optional and read as follows.
   takes the last; the gateway never writes two.
 - In `points`, an element that is not a list of at least two values is skipped, and a value in a kept point that is not
   a number reads as 0. In `sos`, a row that is not a list of at least six values is skipped, and a value that is not a
-  number reads as 0; an empty `sos` list counts as none. `max_error_db` and `fs` are read only together with `sos`, and
+  number reads as 0. An empty `sos` counts as none except for a phase-only identity fit with numeric `max_phase_deg`.
+  `max_error_db` and `fs` are read only together with `sos`, and
   `sensitivity_dbfs` and `sens_factor_db` are written again whenever either key was present.
 - `devices.*.rate` is read only from an integer; a real reads as 0.
 - The reader keeps every key it does not know, at the top level, in `compensation`, in each output and input entry and
   in a curve, and Save writes those keys back after the known ones (`unknown_keys`, `append_extra`). Keys it does not
   know inside `devices` and `volume`, sides other than `input` and `output`, and values after the third of a point or
   the sixth of a section are lost on Save.
+
+Load fits any missing or stale equalisers at the current stream rate before switching the active file. A failed
+fit leaves the previous calibration and `current.txt` in place.
 
 The reader checks no relation between the values: that $K$ agrees with `v_dmm` and `a_fs` by Eq. (5), that the
 frequencies rise, that a section's $a_0$ is 1, or that the equaliser is stable. A file written by hand must keep these

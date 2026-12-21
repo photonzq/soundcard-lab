@@ -4286,7 +4286,35 @@ their own frequencies, the recorder raw. Drawing: `scripts_archive/fig_calibrati
   1. `Linear phase` fits $-d_i\omega$ independently per channel (preserving single-channel waveform symmetry, but letting different channels settle on different delays $d_1 \neq d_2$).
   2. `Match channels` aligns all calibrated channels to the selected `Reference input`'s compensated phase ($\phi_{\mathrm{res},r} + \arg H_{P,r}$), adding causal delay or symmetric two-channel Schur all-pass dispersion cancellation only as needed without straightening shared non-linear phase. In a DAC-to-ADC loopback where both inputs share one DAC, the DAC's phase and bulk latency cancel out automatically between channels.
   3. `Match + linear phase` solves for a single shared causal delay $d_{\mathrm{common}} \ge \max_i d_i$ and fits every channel to $-d_{\mathrm{common}}\omega$, simultaneously flattening each channel to linear phase and matching all channels to $0^\circ$ difference (requiring more all-pass sections per channel, and linearizing any DAC dispersion present in loopback curves unless excluded).
-- **Calibrating two channels with a loopback (`Output 1 -> splitter -> Input 1 & Input 2`):** Single-channel FRA runs (`Reference: None`) estimate and subtract loopback delay per run via the pilot; to keep true inter-channel skew across two single-channel runs, keep streams open, run **Align** once so both runs share the same kept delay $\Delta$, and turn **Normalize** off (since normalization divides by the $1\text{ kHz}$ complex point). Selecting `Phase only` + `Match channels` then compensates only inter-channel phase/delay without baking DAC roll-off into input gain. Alternatively, a simultaneous two-channel FRA (`Response: Input 1`, `Reference: Input 2`, Normalize off) measures $\mathrm{ADC}_1(f)/\mathrm{ADC}_2(f)$ directly with zero DAC response or pilot jitter and is accepted directly by **From FRA** (`curve_from_fra`).
+
+#### Calibrating two inputs from one splitter
+
+With input compensation off, split one output into both inputs. Run a two-channel FRA with input 1 as response
+and input 2 as reference. The common output response cancels in the ratio $R=C_1/C_2$. Any difference between
+the splitter branches or cables remains in the measurement. Use the same input gains and sample rate for
+calibration and measurement. Current FRA normalisation changes gain only (Section 115). The calibration importer
+restores the recorded phase offset on older normalised runs that stored one.
+
+On the Calibration page, start with a fresh file and select **From FRA** on input 1. Apply stores $R$ on input 1
+and a unity curve (0 dB, 0 degrees) on input 2. Selecting input 2 instead stores $1/R$ on input 2 and unity on
+input 1. This choice sets a relative reference. It supplies no absolute phase information about either input.
+The preview identifies the unity input, and the importer refuses to replace a measured curve on that input.
+
+Choose **Phase only** and **Match channels** to remove differential phase while keeping gain unchanged.
+The fitter can put all-pass sections on either input, including the unity input. Check the corrected ratio
+with another simultaneous FRA. A two-channel ratio alone cannot establish the common phase needed to linearise
+the absolute waveform. For that use two independently measured channel responses with a common time origin.
+When using separate single-channel loopbacks, keep the streams open and reuse one alignment so that separate
+delay estimates do not remove the skew being measured.
+
+The fitter unwraps phase by the shortest step between neighbours. Space points closely enough to keep the
+true phase step below 180 degrees. Interpolate that unwrapped phase linearly in Hz, since a delay contributes
+$-2\pi f\tau$. Gain retains its logarithmic frequency grid. The reported delay is a target for the corrected
+response. A pure delay already meets a linear-phase target and can require zero sections.
+
+The gateway check uses a synthetic 0.2-sample difference at 48 kHz. Across 1,000 frequencies from 20 Hz
+through 20 kHz the largest phase difference fell from 30 degrees to about 0.075 degree with a 1-degree
+tolerance. It checks both orientations, file reload and preservation of the previous fit after a refused change.
 
 ### 29.5 Every calibration reads and writes CSV
 
@@ -4354,11 +4382,11 @@ input, consistent within the DMM's stated accuracy. Table 56 is settled; the int
 | Decision | Cases | Consequence |
 |---|---|---|
 | How the engine realises the compensation | A minimum-phase FIR by partitioned convolution | Follows any curve within $f_s/N$, and can use a file's own phase; new engine code; the filtered ring lags by one block (Eq. 81) |
-| | An IIR equaliser filter: peaking and shelving biquads whose settings the gateway chooses by least squares, run in the input filter's 64-bit stage. Decided | No new engine code, no lag, nine operations per biquad and frame at any resolution; minimum phase; its remaining error shown, since a curve with fine ripple needs many biquads or misses the tolerance |
+| | IIR equaliser in the 64-bit input filter, selected | Peaking and shelving sections fit gain. Optional all-pass sections fit phase. Each section costs nine operations per sample with no added block buffering. The page shows the residual error. |
 | Where it acts | Ahead of the filtered ring, raw readers corrected at their frequencies (Figure 59). Follows from the IIR equaliser in the input filter's stage | Scope, meters, spectra, FRA and lock-in agree; the recorder stays raw |
 | | Spectra and FRA results only (Figure 60) | Not available with the IIR equaliser, which filters the samples |
-| Phase | Minimum phase from the magnitude. Decided, with the IIR equaliser | Corrects minimum-phase responses in phase too |
-| | The file's phase when it has one | Needs the FIR; not available with the IIR equaliser |
+| Phase | Minimum phase from the magnitude, default | Corrects minimum-phase responses in phase too |
+| | Measured phase, optional | The all-pass stage fits a causal approximation within the available section count (Section 29.4). |
 | Outside the curve's range and above a boost limit | Decided: both rules offered for each curve, taper to 0 dB or hold the band-edge value; a boost limit optional, off unless set, its value in dB | Taper leaves the band without data uncorrected; hold keeps the correction continuous but can boost noise where nothing was measured; a limit bounds the noise raised where the response has rolled off |
 | A loopback curve | Given to the input, the output taken as flat to its datasheet. Decided | Corrects every reading of that input |
 | | Kept for the output and input pair | Applied to single-channel FRA results only, as REW does |
@@ -23159,8 +23187,8 @@ $G_{ab}$ being a power, so that 1° reads $-0.0007$ dB low, 10° $-0.067$ dB, 45
 difference comes from paths that differ (two preamplifiers, coupling capacitors near their high-pass corners, anti-alias
 filters near $f_s/2$) and from any delay between the channels, $\Delta\varphi = 2\pi f \tau$: one frame at 48 kHz, 20.8
 µs, is 150° at 20 kHz. Two inputs of one interface are sampled together; inputs of two interfaces are not. The Magnitude
-form does not depend on the phase but keeps a residue of the noise. The review suggests a complex compensation of each
-channel's response; it was not built and is open for the user.
+form does not depend on the phase but keeps a residue of the noise. Section 29.4 describes how to match input phase
+before the cross-spectrum using a splitter measurement and causal all-pass filters.
 
 ### 101.5 What was built and checked
 
@@ -23202,8 +23230,8 @@ Not done: a run with an input at a high overlap on the page, and the build on Li
 
 ### 101.6 Decisions
 
-Built: Sections 101.1 and 101.2, and case C of Section 101.3, which the user chose. Open: the complex compensation of
-Section 101.4.
+Sections 101.1 and 101.2 and case C of Section 101.3 are implemented. Section 29.4 addresses the differential
+phase error of Section 101.4 in the input filters. The spectrum applies no further complex correction per bin.
 
 ## 102. A sweep's harmonic responses lie ahead of the linear response without breaking causality
 

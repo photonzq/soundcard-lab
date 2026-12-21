@@ -5957,7 +5957,7 @@ the grid `f`:
 
 - `response_db`: the curve, $C_\mathrm{dB}(f) - C_\mathrm{dB}(f_\mathrm{cal})$, interpolated linearly in $\log f$ as
   the target is, null outside the curve's first and last frequency;
-- `response_deg`: the curve's phase, unwrapped over its points, interpolated linearly in $\log f$ and wrapped to
+- `response_deg`: the curve's phase, unwrapped over its points, interpolated linearly in Hz and wrapped to
   $(-180°, 180°]$; null outside the curve's range, and all null when a point of the curve has no phase;
 - `realised_deg`: the equaliser's phase, $\arg H_\mathrm{eq}(f)$ in degrees, null without an equaliser;
 - `compensated_db` and `compensated_deg`: the input as the compensation leaves it, `response_db` + `realised_db` and
@@ -6027,6 +6027,19 @@ gateway keeps the kind only as the curve's label. The volume panel names each op
 readable" where the system gives none, "slider at 0" below -120 dB; "No streams." only without a stream. The plot's key
 names each input in its traces' colour on one line. The links read "Save CSV:", the import row is labelled "Import CSV",
 and the values are written through `setText`.
+
+**Two-channel loopback curves.** A browser importing a two-channel run sends zero-based `response` and
+`reference` alongside `source: loopback` on both `curve_preview` and `curve_csv`. For the gateway's latest
+result, `curve_from_fra` and the corresponding preview read those indices from the result. Either measured
+input can be selected. Choosing the denominator negates both dB and degrees. The other input receives an
+explicit unity curve spanning the same band and keeps its voltage and SPL factors. The request fails if
+that would replace an existing measured curve. A legacy normalised run with a recorded `norm_deg` has
+that angle restored before conversion. A plain curve file without pair metadata retains single-input semantics.
+
+The page previews using the applied Compensation settings. The gateway fits a private candidate, including
+the other channels for a joint fit. A rejected fit leaves the existing calibration in force. A fitted
+phase-only curve with zero sections has `identity: true` in its current curve state. It requires no filter
+and is absent from `loaded`. The delay target can include delay already present in the measured response.
 
 **From FRA takes a measurement of the FRA page's list.** The box beside From FRA holds the measurement's number as
 the FRA page's list shows it (`#1`, `#2` and so on; Section 30.6), 1 at first. From FRA reads that

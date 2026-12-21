@@ -78,11 +78,11 @@ std::string cal_write_spl(const std::vector<CalSplRow>& rows);
 
 std::vector<double> cal_curve_db_at(const std::vector<CalCurvePoint>& points, const std::vector<double>& f);
 // The curve's phase at the frequencies f (interfaces.md, Section 22.4, response_deg): the points' phase unwrapped,
-// interpolated linearly in log f as the gain is, wrapped to (-180, 180]. Empty when a point has no phase.
+// interpolated linearly in Hz, wrapped to (-180, 180]. Empty when a point has no phase.
 std::vector<double> cal_curve_deg_at(const std::vector<CalCurvePoint>& points, const std::vector<double>& f);
 // An angle in degrees wrapped to (-180, 180].
 double cal_wrap_deg(double deg);
-// Unwrapped phase in radians interpolated linearly in log f. Empty when any point has no phase.
+// Unwrapped phase in radians interpolated linearly in Hz. Empty when any point has no phase.
 std::vector<double> cal_curve_unwrapped_rad_at(const std::vector<CalCurvePoint>& points, const std::vector<double>& f);
 // Designs a pair of Schur all-pass cascades (ap_a, ap_b) jointly so arg(H_a) - arg(H_b) matches phi_res_b - phi_res_a
 // within phase_tol_deg using as few all-pass sections as possible (ideal for 2-channel Match channels).

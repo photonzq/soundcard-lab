@@ -388,8 +388,8 @@ CalOutputEntry* find_output(int ch) {
     return nullptr;
 }
 
-CalInputEntry* find_input(int ch) {
-    for (auto& e : g_cal.inputs)
+CalInputEntry* find_input(int ch, CalFile& file = g_cal) {
+    for (auto& e : file.inputs)
         if (e.channel == ch) return &e;
     return nullptr;
 }
@@ -404,14 +404,14 @@ CalOutputEntry& ensure_output(int ch) {
     return *find_output(ch);
 }
 
-CalInputEntry& ensure_input(int ch) {
-    if (CalInputEntry* p = find_input(ch)) return *p;
+CalInputEntry& ensure_input(int ch, CalFile& file = g_cal) {
+    if (CalInputEntry* p = find_input(ch, file)) return *p;
     CalInputEntry e;
     e.channel = ch;
-    g_cal.inputs.push_back(e);
-    std::sort(g_cal.inputs.begin(), g_cal.inputs.end(),
+    file.inputs.push_back(e);
+    std::sort(file.inputs.begin(), file.inputs.end(),
               [](const CalInputEntry& a, const CalInputEntry& b) { return a.channel < b.channel; });
-    return *find_input(ch);
+    return *find_input(ch, file);
 }
 
 // Parse JSON float (strict, matching Python float()).
@@ -813,7 +813,8 @@ bool parse_cal_file_json(const std::string& text, CalFile* out, std::string* err
                     e.curve.points.push_back(pt);
                 }
             }
-            if (yyjson_val* jsos = yyjson_obj_get(co, "sos"); jsos && yyjson_is_arr(jsos) && yyjson_arr_size(jsos) > 0) {
+            if (yyjson_val* jsos = yyjson_obj_get(co, "sos"); jsos && yyjson_is_arr(jsos) &&
+                (yyjson_arr_size(jsos) > 0 || (f.comp_mode == "phase" && yyjson_is_num(yyjson_obj_get(co, "max_phase_deg"))))) {
                 e.curve.has_sos = true;
                 for (size_t j = 0; j < yyjson_arr_size(jsos); ++j) {
                     yyjson_val* jr = yyjson_arr_get(jsos, j);
@@ -865,7 +866,7 @@ bool write_file_text(const fs::path& p, const std::string& text) {
 void restore_eq_from_cal() {
     g_eq.clear();
     for (const auto& e : g_cal.inputs) {
-        if (e.has_curve && e.curve.has_sos && !e.curve.sos.empty()) {
+        if (e.has_curve && e.curve.has_sos) {
             CalEqEntry eq;
             eq.sos = e.curve.sos;
             eq.max_error_db = e.curve.max_error_db;
@@ -1001,7 +1002,7 @@ std::string reload_all_filters() {
     for (const auto& kv : g_eq) {
         std::vector<FilterRow> rows;
         cal_eq_rows(kv.first, &rows);
-        if (rows.empty()) continue;
+        if (rows.empty() && !(kv.second.sos.empty() && std::isfinite(kv.second.max_phase_deg))) continue;
         if (!parts.empty()) parts += "; ";
         parts += "input " + std::to_string(kv.first + 1) + ", " + std::to_string(kv.second.sos.size()) +
                  " biquads, \xC2\xB1" + fmt_f(kv.second.max_error_db, 3) + " dB";
@@ -1024,186 +1025,92 @@ int sections_left(int ch, double fs) {
     return kCalMaxSections - used;
 }
 
-bool same_curve_points(const std::vector<CalCurvePoint>& a, const std::vector<CalCurvePoint>& b) {
-    if (a.size() != b.size()) return false;
-    for (size_t i = 0; i < a.size(); ++i) {
-        if (a[i].freq_hz != b[i].freq_hz || a[i].gain_db != b[i].gain_db || a[i].has_phase != b[i].has_phase ||
-            (a[i].has_phase && a[i].phase_deg != b[i].phase_deg))
-            return false;
-    }
-    return true;
-}
-
-std::vector<Biquad> extract_mag_sos(const CalEqEntry& eq) {
-    if (eq.mag_sections >= 0 && eq.mag_sections <= static_cast<int>(eq.sos.size())) {
-        return std::vector<Biquad>(eq.sos.begin(), eq.sos.begin() + eq.mag_sections);
-    }
-    return eq.sos;
-}
-
-bool design_single_channel(int ch, const std::string& mode, double phase_tol_deg, const std::string& phase_ref,
-                           int phase_ref_ch, std::string* err) {
-    CalInputEntry* e = find_input(ch);
+// Preview and Apply fit the same private copy. The optimiser releases the gateway lock, so no part
+// of a proposed calibration (including changes to the reference input) is live until the fit succeeds.
+bool fit_channels(CalFile& file, const std::vector<int>& chs, int* failed_ch, std::string* err) {
     const double fs_now = current_fs();
-    if (!e || !e->has_curve || fs_now <= 0.0) return true;
-
-    const int left = sections_left(ch, fs_now);
-    const int min_left = (mode == "phase") ? 0 : 2;
-    if (left < min_left) {
-        g_eq.erase(ch);
-        if (err) *err = "input " + std::to_string(ch + 1) + ": the input filter leaves no room for the equaliser";
+    if (fs_now <= 0.0 || chs.empty()) return true;
+    const std::string& mode = file.comp_mode;
+    const double ptol = file.comp_phase_tol_deg;
+    const int ref_ch = file.comp_phase_ref_ch;
+    const double f_cal = file.f_cal_hz;
+    const double tol_db = file.comp_tol_db;
+    const bool is_linear_match = file.comp_phase_ref == "linear_match";
+    const bool match = mode != "gain" && file.comp_phase_ref == "match";
+    const CalInputEntry* ref = find_input(ref_ch, file);
+    const bool have_reference = match && ref && ref->has_curve &&
+        !cal_curve_unwrapped_rad_at(ref->curve.points, {f_cal}).empty();
+    if (match && chs.size() > 1 && !have_reference) {
+        if (err) *err = "choose a reference input with a measured phase curve";
         return false;
     }
-
-    const std::vector<CalCurvePoint> pts = e->curve.points;
-    const double f_cal = g_cal.f_cal_hz;
-    const std::string rule = e->curve.range_rule;
-    const double blim = e->curve.boost_limit_db;
-    const double tol = g_cal.comp_tol_db;
-
-    std::vector<CalCurvePoint> ref_pts_copy;
-    std::vector<Biquad> ref_mag_copy;
-    bool have_ref = false;
-    bool self_ref = false;
-    if ((mode == "gain_phase" || mode == "phase") && phase_ref == "match") {
-        if (ch == phase_ref_ch) {
-            self_ref = true;
-            have_ref = true;
-        } else if (const CalInputEntry* re = find_input(phase_ref_ch); re && re->has_curve) {
-            ref_pts_copy = re->curve.points;
-            if (mode == "gain_phase") {
-                auto it = g_eq.find(phase_ref_ch);
-                if (it != g_eq.end() && std::fabs(fs_or0(it->second.fs) - fs_now) <= 0.5 && !it->second.sos.empty()) {
-                    ref_mag_copy = extract_mag_sos(it->second);
-                } else if (const int rleft = sections_left(phase_ref_ch, fs_now); rleft >= 2) {
-                    CalEqualiserDesign rdes;
-                    const int rcap = (rleft >= 8) ? std::max(4, rleft - 4) : rleft;
-                    if (cal_design_equaliser(ref_pts_copy, fs_now, f_cal, re->curve.range_rule, re->curve.boost_limit_db,
-                                             tol, rcap, 160, &rdes, nullptr)) {
-                        ref_mag_copy = std::move(rdes.sos);
-                    }
+    if (chs.size() == 1 || mode == "gain" || (!is_linear_match && !match)) {
+        for (int ch : chs) {
+            CalInputEntry* e = find_input(ch, file);
+            if (!e || !e->has_curve) continue;
+            CalCurveData& curve = e->curve;
+            const int left = sections_left(ch, fs_now);
+            CalPhaseDesignOptions opts;
+            opts.mode = mode;
+            opts.phase_tol_deg = ptol;
+            if (have_reference && ch == ref_ch) {
+                // A lone reference already matches itself, including the phase of its gain EQ.
+                opts.phase_ref = "match";
+                opts.ref_points = &curve.points;
+                opts.fixed_common_delay_samples = 0.0;
+            }
+            CalEqualiserDesign des;
+            std::string why;
+            if (left < (mode == "phase" ? 0 : 2)) {
+                why = "the input filter leaves no room for the equaliser";
+            } else {
+                gw_unlock();
+                const bool ok = cal_design_equaliser_ex(curve.points, fs_now, f_cal, curve.range_rule,
+                    curve.boost_limit_db, tol_db, left, 160, opts, &des, &why);
+                gw_lock();
+                if (ok) {
+                    curve.has_sos = true;
+                    curve.sos = std::move(des.sos);
+                    curve.fs = fs_now;
+                    curve.max_error_db = des.max_error_db;
+                    curve.mag_sections = des.mag_sections;
+                    curve.ap_sections = des.ap_sections;
+                    curve.max_phase_deg = des.max_phase_deg;
+                    curve.rms_phase_deg = des.rms_phase_deg;
+                    curve.added_delay_samples = des.added_delay_samples;
+                    continue;
                 }
             }
-            have_ref = true;
+            if (failed_ch) *failed_ch = ch;
+            if (err) *err = "input " + std::to_string(ch + 1) + ": " + why;
+            return false;
         }
+        return true;
     }
 
-    CalPhaseDesignOptions opts;
-    opts.mode = mode;
-    opts.phase_tol_deg = phase_tol_deg;
-    opts.phase_ref = (have_ref ? "match" : "linear");
-    if (self_ref) {
-        opts.ref_points = &pts;
-        opts.fixed_common_delay_samples = 0.0;
-    } else if (have_ref) {
-        opts.ref_points = &ref_pts_copy;
-        opts.ref_sos_mag = ref_mag_copy.empty() ? nullptr : &ref_mag_copy;
-        opts.ref_f_cal = f_cal;
+    // Match only where the channels were both measured. A common linear delay can instead be
+    // fitted over the union, using each channel's own in-band weights.
+    double fp_lo = is_linear_match ? fs_now : 10.0;
+    double fp_hi = is_linear_match ? 0.0 : 0.45 * fs_now;
+    for (int ch : chs) {
+        const auto* e = find_input(ch, file);
+        if (!e || !e->has_curve || e->curve.points.size() < 2) continue;
+        const auto& pts = e->curve.points;
+        if (mode == "gain_phase" && cal_curve_unwrapped_rad_at(pts, {f_cal}).empty()) continue;
+        fp_lo = is_linear_match ? std::min(fp_lo, pts.front().freq_hz) : std::max(fp_lo, pts.front().freq_hz);
+        fp_hi = is_linear_match ? std::max(fp_hi, pts.back().freq_hz) : std::min(fp_hi, pts.back().freq_hz);
     }
-
-    CalEqualiserDesign des;
-    std::string derr;
-    gw_unlock();
-    const bool ok = cal_design_equaliser_ex(pts, fs_now, f_cal, rule, blim, tol, left, 160, opts, &des, &derr);
-    gw_lock();
-    if (!ok) {
-        if (err) *err = "input " + std::to_string(ch + 1) + ": " + derr;  // the reply names the input
+    fp_lo = std::max(10.0, fp_lo);
+    fp_hi = std::min(0.45 * fs_now, fp_hi);
+    if (is_linear_match && fp_lo == fs_now && fp_hi == 0.0) {
+        fp_lo = 10.0;
+        fp_hi = 0.45 * fs_now;
+    }
+    if (!(fp_hi > fp_lo)) {
+        if (err) *err = "the phase curves have no common frequency band within the fitting range";
         return false;
     }
-
-    CalEqEntry eq;
-    eq.sos = des.sos;
-    eq.max_error_db = des.max_error_db;
-    eq.fs = fs_now;
-    eq.mag_sections = des.mag_sections;
-    eq.ap_sections = des.ap_sections;
-    eq.max_phase_deg = des.max_phase_deg;
-    eq.rms_phase_deg = des.rms_phase_deg;
-    eq.added_delay_samples = des.added_delay_samples;
-    g_eq[ch] = eq;
-
-    // The fit ran with the lock released: if the curve was replaced meanwhile (a new curve, a file loaded or a new
-    // file), its result does not belong in the new curve; Python writes it into the old curve's detached dict.
-    if (CalInputEntry* e2 = find_input(ch); e2 && e2->has_curve && same_curve_points(e2->curve.points, pts)) {
-        e2->curve.has_sos = true;
-        e2->curve.sos = des.sos;
-        e2->curve.max_error_db = des.max_error_db;
-        e2->curve.fs = fs_now;
-        e2->curve.mag_sections = des.mag_sections;
-        e2->curve.ap_sections = des.ap_sections;
-        e2->curve.max_phase_deg = des.max_phase_deg;
-        e2->curve.rms_phase_deg = des.rms_phase_deg;
-        e2->curve.added_delay_samples = des.added_delay_samples;
-    }
-    return true;
-}
-
-bool design_channels_matched(const std::vector<int>& chs, bool reload, int* failed_ch, std::string* err) {
-    const double fs_now = current_fs();
-    if (fs_now <= 0.0 || chs.empty()) {
-        if (reload) reload_all_filters();
-        return true;
-    }
-    const std::string mode = g_cal.comp_mode;
-    const std::string pref = g_cal.comp_phase_ref;
-    const double ptol = g_cal.comp_phase_tol_deg;
-    const int ref_ch = g_cal.comp_phase_ref_ch;
-
-    if (mode == "gain" || (pref != "match" && pref != "linear_match") || chs.size() <= 1) {
-        const std::string single_pref = (pref == "linear_match") ? "linear" : pref;
-        for (int ch : chs) {
-            if (!design_single_channel(ch, mode, ptol, single_pref, ref_ch, err)) {
-                if (failed_ch) *failed_ch = ch;
-                return false;
-            }
-        }
-        if (reload) reload_all_filters();
-        return true;
-    }
-
-    // Check reference channel existence and phase availability (for "match"); fall back to linear per channel if
-    // missing.
-    const bool is_linear_match = (pref == "linear_match");
-    const CalInputEntry* ref_entry = find_input(ref_ch);
-    double fp_lo = 10.0, fp_hi = 0.45 * fs_now;
-    if (is_linear_match) {
-        double p_lo = 1e9, p_hi = 0.0;
-        for (int ch : chs) {
-            if (const CalInputEntry* e = find_input(ch); e && e->has_curve && e->curve.points.size() >= 2) {
-                p_lo = std::min(p_lo, e->curve.points.front().freq_hz);
-                p_hi = std::max(p_hi, e->curve.points.back().freq_hz);
-            }
-        }
-        if (p_hi > p_lo * 1.05) {
-            fp_lo = std::max(10.0, std::min(0.44 * fs_now, p_lo));
-            fp_hi = std::min(0.45 * fs_now, p_hi);
-        }
-    } else if (ref_entry && ref_entry->has_curve && ref_entry->curve.points.size() >= 2) {
-        double p_lo = ref_entry->curve.points.front().freq_hz;
-        double p_hi = ref_entry->curve.points.back().freq_hz;
-        for (int ch : chs) {
-            if (const CalInputEntry* e = find_input(ch); e && e->has_curve && e->curve.points.size() >= 2) {
-                p_lo = std::max(p_lo, e->curve.points.front().freq_hz);
-                p_hi = std::min(p_hi, e->curve.points.back().freq_hz);
-            }
-        }
-        if (p_hi > p_lo * 1.05) {
-            fp_lo = std::max(10.0, std::min(0.44 * fs_now, p_lo));
-            fp_hi = std::min(0.45 * fs_now, p_hi);
-        }
-    }
     const std::vector<double> f = np_geomspace(fp_lo, fp_hi, 160);
-    if (!is_linear_match &&
-        (!ref_entry || !ref_entry->has_curve || cal_curve_unwrapped_rad_at(ref_entry->curve.points, f).empty())) {
-        for (int ch : chs) {
-            if (!design_single_channel(ch, mode, ptol, "linear", ref_ch, err)) {
-                if (failed_ch) *failed_ch = ch;
-                return false;
-            }
-        }
-        if (reload) reload_all_filters();
-        return true;
-    }
 
     struct Snap {
         int ch;
@@ -1214,11 +1121,15 @@ bool design_channels_matched(const std::vector<int>& chs, bool reload, int* fail
     };
     std::vector<Snap> snaps;
     for (int ch : chs) {
-        const CalInputEntry* e = find_input(ch);
+        const CalInputEntry* e = find_input(ch, file);
         if (!e || !e->has_curve) continue;
+        if (e->curve.points.size() < 2) {
+            if (failed_ch) *failed_ch = ch;
+            if (err) *err = "input " + std::to_string(ch + 1) + ": invalid curve or sample rate";
+            return false;
+        }
         const int left = sections_left(ch, fs_now);
         if (left < (mode == "phase" ? 0 : 2)) {
-            g_eq.erase(ch);
             if (failed_ch) *failed_ch = ch;
             if (err) *err = "input " + std::to_string(ch + 1) + ": the input filter leaves no room for the equaliser";
             return false;
@@ -1226,12 +1137,9 @@ bool design_channels_matched(const std::vector<int>& chs, bool reload, int* fail
         snaps.push_back({ch, left, e->curve.points, e->curve.range_rule, e->curve.boost_limit_db});
     }
     if (snaps.empty()) {
-        if (reload) reload_all_filters();
         return true;
     }
 
-    const double f_cal = g_cal.f_cal_hz;
-    const double tol_db = g_cal.comp_tol_db;
     const bool do_mag = (mode == "gain_phase");
 
     struct ChWork {
@@ -1503,52 +1411,45 @@ bool design_channels_matched(const std::vector<int>& chs, bool reload, int* fail
 
     for (size_t i = 0; i < works.size(); ++i) {
         const ChWork& w = works[i];
-        CalEqEntry eq;
-        eq.mag_sections = static_cast<int>(w.mag.sos.size());
-        eq.ap_sections = static_cast<int>(w.ap_sos.size());
-        eq.sos = w.mag.sos;
-        eq.sos.insert(eq.sos.end(), w.ap_sos.begin(), w.ap_sos.end());
-        eq.max_error_db = w.mag.max_error_db;
-        eq.fs = fs_now;
-        eq.max_phase_deg = w.max_phase_deg;
-        eq.rms_phase_deg = w.rms_phase_deg;
-        eq.added_delay_samples = w.delay_samples;
-        g_eq[w.ch] = eq;
-
-        if (CalInputEntry* e2 = find_input(w.ch); e2 && e2->has_curve && same_curve_points(e2->curve.points, snaps[i].pts)) {
-            e2->curve.has_sos = true;
-            e2->curve.sos = eq.sos;
-            e2->curve.max_error_db = eq.max_error_db;
-            e2->curve.fs = fs_now;
-            e2->curve.mag_sections = eq.mag_sections;
-            e2->curve.ap_sections = eq.ap_sections;
-            e2->curve.max_phase_deg = eq.max_phase_deg;
-            e2->curve.rms_phase_deg = eq.rms_phase_deg;
-            e2->curve.added_delay_samples = eq.added_delay_samples;
-        }
+        auto& curve = find_input(w.ch, file)->curve;
+        curve.has_sos = true;
+        curve.mag_sections = static_cast<int>(w.mag.sos.size());
+        curve.ap_sections = static_cast<int>(w.ap_sos.size());
+        curve.sos = w.mag.sos;
+        curve.sos.insert(curve.sos.end(), w.ap_sos.begin(), w.ap_sos.end());
+        curve.max_error_db = w.mag.max_error_db;
+        curve.fs = fs_now;
+        curve.max_phase_deg = w.max_phase_deg;
+        curve.rms_phase_deg = w.rms_phase_deg;
+        curve.added_delay_samples = w.delay_samples;
     }
+    return true;
+}
+
+std::vector<int> design_inputs(const CalFile& file, int ch) {
+    if (ch >= 0 && (file.comp_mode == "gain" || file.comp_phase_ref == "linear")) return {ch};
+    std::vector<int> chs;
+    for (const auto& e : file.inputs)
+        if (e.has_curve) chs.push_back(e.channel);
+    return chs;
+}
+
+bool apply_design(CalFile file, int ch, bool reload, int* failed_ch, std::string* err) {
+    const double rate = current_fs();
+    const std::string before = serialize_cal_file(g_cal);
+    if (!fit_channels(file, design_inputs(file, ch), failed_ch, err)) return false;
+    if (rate != current_fs() || before != serialize_cal_file(g_cal)) {
+        *err = "the calibration or sample rate changed during the fit, please try again";
+        return false;
+    }
+    g_cal = std::move(file);
+    restore_eq_from_cal();
     if (reload) reload_all_filters();
     return true;
 }
 
 bool design_channel(int ch, bool reload, std::string* err) {
-    if ((g_cal.comp_mode == "gain_phase" || g_cal.comp_mode == "phase") &&
-        (g_cal.comp_phase_ref == "match" || g_cal.comp_phase_ref == "linear_match")) {
-        std::vector<int> chs;
-        for (const auto& e : g_cal.inputs)
-            if (e.has_curve) chs.push_back(e.channel);
-        if (chs.size() > 1) {
-            int fch = -1;
-            return design_channels_matched(chs, reload, &fch, err);
-        }
-    }
-    const std::string single_pref = (g_cal.comp_phase_ref == "linear_match") ? "linear" : g_cal.comp_phase_ref;
-    if (!design_single_channel(ch, g_cal.comp_mode, g_cal.comp_phase_tol_deg, single_pref,
-                               g_cal.comp_phase_ref_ch, err)) {
-        return false;
-    }
-    if (reload) reload_all_filters();
-    return true;
+    return apply_design(g_cal, ch, reload, nullptr, err);
 }
 
 // ---- view message ---------------------------------------------------------------------------------------------------
@@ -1626,7 +1527,7 @@ std::string build_view_json() {
             jset_int(d, item, "channel", e.channel);
             auto it = g_eq.find(e.channel);
             const bool eq_ok =
-                it != g_eq.end() && std::fabs(fs_or0(it->second.fs) - fs_now) <= 0.5 && !it->second.sos.empty();
+                it != g_eq.end() && std::fabs(fs_or0(it->second.fs) - fs_now) <= 0.5;
             put_traces(d, item, e.curve.points, f, g_cal.f_cal_hz, e.curve.range_rule, e.curve.boost_limit_db,
                        eq_ok ? &it->second.sos : nullptr, fs_now);
             yyjson_mut_val* jcf = yyjson_mut_arr(d);
@@ -1799,6 +1700,11 @@ bool latest_fra_curve(int ch, int64_t want_run, std::vector<CalCurvePoint>* pts_
             c.reference = (rfv && yyjson_is_num(rfv)) ? static_cast<int>(yyjson_get_int(rfv)) : -1;
             yyjson_val* pv = yyjson_obj_get(root, "partial");
             c.partial = pv != nullptr && yyjson_is_true(pv);
+            // Older normalized measurements divided by the complex 1 kHz point. Current
+            // measurements normalize gain only and carry a zero phase offset.
+            yyjson_val* norm_deg = yyjson_obj_get(root, "norm_deg");
+            const double offset = yyjson_is_true(yyjson_obj_get(root, "normalized")) && yyjson_is_num(norm_deg)
+                                      ? yyjson_get_num(norm_deg) : 0.0;
             yyjson_val* r0 = yyjson_arr_get(rows, 0);
             yyjson_val* r1 = yyjson_arr_get(rows, 1);
             yyjson_val* r2 = yyjson_arr_get(rows, 2);
@@ -1812,7 +1718,7 @@ bool latest_fra_curve(int ch, int64_t want_run, std::vector<CalCurvePoint>* pts_
                 const double g = yyjson_get_num(vg);
                 if (!(f > 0.0) || !std::isfinite(g)) continue;
                 const bool has_p = vp && yyjson_is_num(vp);
-                c.pts.push_back({f, g, has_p ? yyjson_get_num(vp) : 0.0, has_p});
+                c.pts.push_back({f, g, has_p ? yyjson_get_num(vp) + offset : 0.0, has_p});
             }
             cands.push_back(std::move(c));
         }
@@ -1857,6 +1763,51 @@ void take_rule_limit(const Msg* m, CalCurveData* c) {
     }
 }
 
+// A two-input FRA measures a ratio. Its denominator is the unit response by convention, not
+// another measured transfer function. Keep both curves so matching can delay either input.
+// Selecting the denominator row instead requires the reciprocal (negate dB and degrees).
+bool prepare_ratio(CalFile& file, int ch, int response, int reference, std::vector<CalCurvePoint>& pts,
+                   std::string* err) {
+    if (reference < 0) return true;
+    if (response < 0 || response == reference || (ch != response && ch != reference) ||
+        std::max(response, reference) >= 256 || pts.size() < 2) {
+        *err = "choose one of the two measured FRA inputs";
+        return false;
+    }
+    const int other = ch == response ? reference : response;
+    auto& base = ensure_input(other, file);
+    const std::string label = "FRA unity reference for input " + std::to_string(ch + 1);
+    if (base.has_curve && !(base.curve.source == "loopback" && base.curve.file == label &&
+        std::all_of(base.curve.points.begin(), base.curve.points.end(), [](const CalCurvePoint& p) {
+            return p.has_phase && p.phase_deg == 0.0 && p.gain_db == 0.0;
+        }))) {
+        *err = "input " + std::to_string(other + 1) +
+               " already has a curve. Use a new calibration or clear that curve before importing a ratio";
+        return false;
+    }
+    if (ch == reference) {
+        for (auto& p : pts) {
+            p.gain_db = -p.gain_db;
+            if (p.has_phase) p.phase_deg = -p.phase_deg;
+        }
+    }
+    base.has_curve = true;
+    base.curve = CalCurveData{};
+    base.curve.source = "loopback";
+    base.curve.has_sens = false;
+    base.curve.file = label;
+    base.curve.points = {{pts.front().freq_hz, 0, 0, true}, {pts.back().freq_hz, 0, 0, true}};
+    return true;
+}
+
+bool history_ratio(const Msg* m, int* response, int* reference, std::string* err) {
+    if (mstr(m, "source", "") != "loopback" || !mhas(m, "reference")) return true;
+    if (parse_json_int(mget(m, "reference"), reference) && *reference >= -1 &&
+        parse_json_int(mget(m, "response"), response)) return true;
+    *err = "invalid FRA input pair";
+    return false;
+}
+
 bool do_curve_from_fra(int ch, int64_t want_run, const Msg* m, std::string* say_out, std::string* err) {
     struct {
         std::vector<CalCurvePoint> pts;
@@ -1865,7 +1816,9 @@ bool do_curve_from_fra(int ch, int64_t want_run, const Msg* m, std::string* say_
         int64_t run = 0;
     } d;
     if (!latest_fra_curve(ch, want_run, &d.pts, &d.response, &d.reference, &d.run, err)) return false;
-    CalInputEntry& e = ensure_input(ch);
+    CalFile next = g_cal;
+    if (!prepare_ratio(next, ch, d.response, d.reference, d.pts, err)) return false;
+    CalInputEntry& e = ensure_input(ch, next);
     const std::string old_rule = e.has_curve ? e.curve.range_rule : "taper";
     const double old_blim = e.has_curve ? e.curve.boost_limit_db : kNaN;
     e.has_curve = true;
@@ -1877,7 +1830,7 @@ bool do_curve_from_fra(int ch, int64_t want_run, const Msg* m, std::string* say_
     e.curve.range_rule = old_rule;
     e.curve.boost_limit_db = old_blim;
     take_rule_limit(m, &e.curve);  // the preview's rule and limit, when Apply sends them
-    if (!design_channel(ch, true, err)) return false;
+    if (!apply_design(std::move(next), d.reference >= 0 ? -1 : ch, true, nullptr, err)) return false;
     std::string note;
     if (d.reference >= 0) {
         note = " (input " + std::to_string(d.response + 1) + " / input " + std::to_string(d.reference + 1) + ")";
@@ -1902,11 +1855,11 @@ bool do_curve_preview(int ch, const Msg* m, std::string* say_out, std::string* e
     std::string source, file, note;
     int64_t run = -1;
     const std::string from = mstr(m, "from", "");
+    int response = ch, reference = -1;
     if (from == "fra") {
         int64_t want = -1;
         double rv = kNaN;
         if (mhas(m, "run") && parse_json_num(mget(m, "run"), &rv) && rv >= 0.0) want = static_cast<int64_t>(rv);
-        int response = ch, reference = -1;
         if (!latest_fra_curve(ch, want, &pts, &response, &reference, &run, err)) return false;
         source = "loopback";
         file = "FRA run " + std::to_string(run);
@@ -1927,6 +1880,7 @@ bool do_curve_preview(int ch, const Msg* m, std::string* say_out, std::string* e
             return false;
         }
         pts = got.points;
+        if (!history_ratio(m, &response, &reference, err)) return false;
         // loopback: an FRA measurement the Calibration page took from its browser's FRA history and sent as a file's
         // text (interfaces.md, Section 22.5)
         const std::string src = mstr(m, "source", "csv");
@@ -1954,7 +1908,6 @@ bool do_curve_preview(int ch, const Msg* m, std::string* say_out, std::string* e
         blim = (parse_json_num(mget(m, "boost_limit_db"), &b) && b > 0.0) ? b : kNaN;
     }
     const double f_cal = g_cal.f_cal_hz;
-    const double tol = g_cal.comp_tol_db;
     std::string pmode = mstr(m, "mode", g_cal.comp_mode.c_str());
     if (pmode != "gain" && pmode != "gain_phase" && pmode != "phase") pmode = g_cal.comp_mode;
     double ptol = g_cal.comp_phase_tol_deg;
@@ -1964,66 +1917,36 @@ bool do_curve_preview(int ch, const Msg* m, std::string* say_out, std::string* e
     }
     std::string pref = mstr(m, "phase_ref", g_cal.comp_phase_ref.c_str());
     if (pref != "linear" && pref != "match" && pref != "linear_match") pref = g_cal.comp_phase_ref;
-    if (pref == "linear_match") pref = "linear";  // single-channel preview shows linear phase fit
     int pref_ch = g_cal.comp_phase_ref_ch;
     if (mhas(m, "phase_ref_channel")) {
         int rc = -1;
         if (parse_json_int(mget(m, "phase_ref_channel"), &rc) && rc >= 0) pref_ch = rc;
     }
 
-    std::vector<CalCurvePoint> ref_pts_copy;
-    std::vector<Biquad> ref_mag_copy;
-    bool have_ref = false;
-    bool self_ref = false;
-    if ((pmode == "gain_phase" || pmode == "phase") && pref == "match") {
-        if (ch == pref_ch) {
-            self_ref = true;
-            have_ref = true;
-        } else if (const CalInputEntry* re = find_input(pref_ch); re && re->has_curve) {
-            ref_pts_copy = re->curve.points;
-            if (pmode == "gain_phase") {
-                auto it = g_eq.find(pref_ch);
-                if (it != g_eq.end() && std::fabs(fs_or0(it->second.fs) - fs_now) <= 0.5 && !it->second.sos.empty()) {
-                    ref_mag_copy = extract_mag_sos(it->second);
-                } else if (const int rleft = sections_left(pref_ch, fs_now); rleft >= 2) {
-                    CalEqualiserDesign rdes;
-                    const int rcap = (rleft >= 8) ? std::max(4, rleft - 4) : rleft;
-                    if (cal_design_equaliser(ref_pts_copy, fs_now, f_cal, re->curve.range_rule, re->curve.boost_limit_db,
-                                             tol, rcap, 160, &rdes, nullptr)) {
-                        ref_mag_copy = std::move(rdes.sos);
-                    }
-                }
-            }
-            have_ref = true;
-        }
+    CalFile candidate = g_cal;
+    candidate.comp_mode = pmode;
+    candidate.comp_phase_tol_deg = ptol;
+    candidate.comp_phase_ref = pref;
+    candidate.comp_phase_ref_ch = pref_ch;
+    if (!prepare_ratio(candidate, ch, response, reference, pts, err)) return false;
+    if (reference >= 0) {
+        const int other = ch == response ? reference : response;
+        if (!note.empty()) note += ". ";
+        note += "Apply sets input " + std::to_string(other + 1) + " as the unity reference";
+        if (ch == reference) note += " and inverts the measured ratio";
     }
-
-    CalPhaseDesignOptions opts;
-    opts.mode = pmode;
-    opts.phase_tol_deg = ptol;
-    opts.phase_ref = have_ref ? "match" : "linear";
-    if (self_ref) {
-        opts.ref_points = &pts;
-        opts.fixed_common_delay_samples = 0.0;
-    } else if (have_ref) {
-        opts.ref_points = &ref_pts_copy;
-        opts.ref_sos_mag = ref_mag_copy.empty() ? nullptr : &ref_mag_copy;
-        opts.ref_f_cal = f_cal;
-    }
-
-    // The equaliser that applying this curve would load (design_channel), the lock released during the fit.
-    CalEqualiserDesign des;
+    auto& row = ensure_input(ch, candidate);
+    row.has_curve = true;
+    auto& des = row.curve;
+    des = CalCurveData{};
+    des.points = pts;
+    des.range_rule = rule;
+    des.boost_limit_db = blim;
     std::string derr;
-    bool has_eq = false;
-    const int left = sections_left(ch, fs_now);
-    const int min_left = (pmode == "phase") ? 0 : 2;
-    if (left < min_left) {
-        derr = "the input filter leaves no room for the equaliser";
-    } else {
-        gw_unlock();
-        has_eq = cal_design_equaliser_ex(pts, fs_now, f_cal, rule, blim, tol, left, 160, opts, &des, &derr);
-        gw_lock();
-    }
+    const auto chs = design_inputs(candidate, reference >= 0 ? -1 : ch);
+    const bool has_eq = fit_channels(candidate, chs, nullptr, &derr);
+    const std::string prefix = in + ": ";
+    if (derr.find(prefix) == 0) derr.erase(0, prefix.size());
 
     yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
     yyjson_mut_val* o = yyjson_mut_obj(d);
@@ -2106,21 +2029,24 @@ bool do_file(const Msg* m, std::string* say_out, std::string* err) {
         }
         CalFile loaded;
         if (!parse_cal_file_json(txt, &loaded, err)) return false;
+        const double fs_now = current_fs();
+        std::vector<int> stale;
+        for (const auto& e : loaded.inputs)
+            if (e.has_curve && (!e.curve.has_sos || std::fabs(fs_or0(e.curve.fs) - fs_now) > 0.5))
+                stale.push_back(e.channel);
+        if (fs_now > 0.0 && !stale.empty()) {
+            // A matched set is one design. Independent channels retain any current saved coefficients.
+            const auto chs = design_inputs(loaded, stale.front());
+            const auto before = serialize_cal_file(g_cal);
+            if (!fit_channels(loaded, chs.size() > 1 ? chs : stale, nullptr, err)) return false;
+            if (current_fs() != fs_now || serialize_cal_file(g_cal) != before) {
+                *err = "the calibration or sample rate changed during the fit, please try again";
+                return false;
+            }
+        }
         g_cal = std::move(loaded);
         write_file_text(cal_folder() / "current.txt", name);
         restore_eq_from_cal();
-        const double fs_now = current_fs();
-        // the channels to design again, copied first: design_channel releases the lock while it fits, and a page's
-        // message may change the list meanwhile (Python's loop keeps iterating its own list)
-        std::vector<int> stale;
-        for (const auto& e : g_cal.inputs) {
-            if (e.has_curve) {
-                const double cfs = std::isfinite(e.curve.fs) ? e.curve.fs : 0.0;
-                if (std::fabs(cfs - fs_now) > 0.5) stale.push_back(e.channel);
-            }
-        }
-        for (int ch : stale)  // a design that fails stops the load before the reload, as Python's raise does
-            if (!design_channel(ch, false, err)) return false;
         reload_all_filters();
         *say_out = "loaded " + name;
         return true;
@@ -2460,7 +2386,11 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             *err = in + ": " + *err;
             return false;
         }
-        CalInputEntry& e = ensure_input(ch);
+        CalFile next = g_cal;
+        int response = ch, reference = -1;
+        if (!history_ratio(m, &response, &reference, err) ||
+            !prepare_ratio(next, ch, response, reference, got.points, err)) return false;
+        CalInputEntry& e = ensure_input(ch, next);
         const std::string old_rule = e.has_curve ? e.curve.range_rule : "taper";
         const double old_blim = e.has_curve ? e.curve.boost_limit_db : kNaN;
         const std::string src = mstr(m, "source", "csv");
@@ -2483,7 +2413,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         } else if (got.has_sens_factor_db) {
             extra = "; its Sens Factor is kept but not used (it holds for its own USB microphone's input volume)";
         }
-        if (!design_channel(ch, true, err)) return false;
+        if (!apply_design(std::move(next), reference >= 0 ? -1 : ch, true, nullptr, err)) return false;
         *say_out = "input " + std::to_string(ch + 1) + ": curve of " + std::to_string(got.points.size()) +
                    " points read" + extra;
         ans->warning = !extra.empty();  // the sensitivity line used, or the Sens Factor kept but not used
@@ -2497,12 +2427,12 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             return false;
         }
         ans->channel = ch;
-        CalInputEntry& e = ensure_input(ch);
+        CalFile next = g_cal;
+        CalInputEntry& e = ensure_input(ch, next);
         if (mbool(m, "clear", false)) {
             e.has_curve = false;
             e.curve = CalCurveData{};
-            g_eq.erase(ch);
-            reload_all_filters();
+            if (!apply_design(std::move(next), ch, true, nullptr, err)) return false;
             *say_out = "input " + std::to_string(ch + 1) + ": curve removed";
             return true;
         }
@@ -2517,19 +2447,20 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             if (parse_json_num(mget(m, "boost_limit_db"), &b) && b > 0.0) e.curve.boost_limit_db = b;
             else e.curve.boost_limit_db = kNaN;
         }
-        if (!design_channel(ch, true, err)) return false;
+        if (!apply_design(std::move(next), ch, true, nullptr, err)) return false;
         *say_out = "input " + std::to_string(ch + 1) + ": curve settings applied";
         return true;
     }
 
     if (action == "compensation") {
+        CalFile next = g_cal;
         if (mhas(m, "tolerance_db")) {
             double tol = kNaN;
             if (!parse_json_num(mget(m, "tolerance_db"), &tol) || !(tol >= 0.005 && tol <= 3.0)) {
                 *err = "the tolerance must be 0.005 to 3 dB";
                 return false;
             }
-            g_cal.comp_tol_db = tol;
+            next.comp_tol_db = tol;
         }
         if (mhas(m, "mode")) {
             const std::string mode = mstr(m, "mode", "");
@@ -2537,7 +2468,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
                 *err = "the compensation mode must be gain, gain_phase or phase";
                 return false;
             }
-            g_cal.comp_mode = mode;
+            next.comp_mode = mode;
         }
         if (mhas(m, "phase_tolerance_deg")) {
             double ptol = kNaN;
@@ -2545,7 +2476,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
                 *err = "the phase tolerance must be 0.05 to 45 deg";
                 return false;
             }
-            g_cal.comp_phase_tol_deg = ptol;
+            next.comp_phase_tol_deg = ptol;
         }
         if (mhas(m, "phase_ref")) {
             const std::string pref = mstr(m, "phase_ref", "");
@@ -2553,7 +2484,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
                 *err = "the phase reference must be linear, match or linear_match";
                 return false;
             }
-            g_cal.comp_phase_ref = pref;
+            next.comp_phase_ref = pref;
         }
         if (mhas(m, "phase_ref_channel")) {
             int rch = -1;
@@ -2561,22 +2492,21 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
                 *err = "the reference input must be 0 or more";
                 return false;
             }
-            g_cal.comp_phase_ref_ch = rch;
+            next.comp_phase_ref_ch = rch;
         }
         if (mhas(m, "on")) {
             yyjson_val* onv = mget(m, "on");
-            g_cal.comp_on = onv && yyjson_is_true(onv);
+            next.comp_on = onv && yyjson_is_true(onv);
         }
-        if (g_cal.comp_on) {
-            std::vector<int> chs;
-            for (const auto& e : g_cal.inputs)
-                if (e.has_curve) chs.push_back(e.channel);
+        if (next.comp_on) {
             int fail_ch = -1;
-            if (!design_channels_matched(chs, false, &fail_ch, err)) {
+            if (!apply_design(std::move(next), -1, false, &fail_ch, err)) {
                 ans->channel = fail_ch;
                 return false;
             }
             ans->channel = -1;
+        } else {
+            g_cal = std::move(next);
         }
         *say_out = reload_all_filters();  // with what went wrong in the reload, after "; "
         return true;
@@ -2734,12 +2664,14 @@ void cal_refresh_for_rate() {
     // An equaliser that cannot be designed again at a new rate is the gateway's own reply, with no tag (interfaces.md,
     // Section 8.3): the compensation panel's, a warning, since the compensation stays on without that input's.
     if (!g_cal.comp_on || current_fs() <= 0.0) return;
+    const bool joint = g_cal.comp_mode != "gain" && g_cal.comp_phase_ref != "linear";
     for (int ch : stale_eq_channels()) {
         std::string err;
         if (!design_channel(ch, false, &err)) {
             g_message.set(err, 0);
             panel_say(CP_COMPENSATION, err, "warning", ch, true);
         }
+        if (joint) break;
     }
 }
 
@@ -3207,6 +3139,9 @@ void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
             auto it = g_eq.find(e.channel);
             if (it != g_eq.end()) {
                 jset_int(d, co, "biquads", static_cast<int64_t>(it->second.sos.size()));
+                if (it->second.sos.empty() && std::isfinite(it->second.max_phase_deg) &&
+                    std::fabs(it->second.fs - current_fs()) <= 0.5)
+                    jset_bool(d, co, "identity", true);
                 jset_num_or_null(d, co, "max_error_db", it->second.max_error_db);
                 jset_num_or_null(d, co, "fs", it->second.fs);
                 const int mag_s = (it->second.mag_sections >= 0) ? it->second.mag_sections

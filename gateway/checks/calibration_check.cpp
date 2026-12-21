@@ -1111,9 +1111,16 @@ int main() {
             std::ofstream out(tmp_dir / "calibration" / "one point.json", std::ios::binary);
             out << one_point;
         }
+        const std::string previous_name = cal_state_text("name");
         handle_cal(R"({"type":"calibration","action":"file","op":"load","name":"one point"})");
         check_panel("a load whose equaliser cannot be designed at 48 kHz", "file",
                     "refused: input 1: invalid curve or sample rate", "error", "null");
+        check_str("failed load keeps the previous file", cal_state_text("name"), previous_name);
+        // Load at the saved rate so the filter is actually in use before the rate changes.
+        env.stream_rate = 44100;
+        handle_cal(R"({"type":"calibration","action":"file","op":"load","name":"one point"})");
+        check_bool("stored filter loaded at 44.1 kHz", cal_has_eq(0), true);
+        env.stream_rate = 48000;
         cal_refresh_for_rate();  // as the gateway does after a new rate, on its own
         check_panel("the gateway's own design again at the rate", "compensation",
                     "input 1: invalid curve or sample rate", "warning", "0");
@@ -1413,6 +1420,8 @@ int main() {
         check_bool("AP1+AP2 cascade is strictly stable (pole radius < 1)", cal_max_pole_radius({ap1, ap2, app}) < 1.0, true);
 
         // 6b. Phase-only compensation of pure bulk delay -> 0 AP sections, exact common delay
+        const std::vector<CalCurvePoint> sparse = {{1000, 0, -90, true}, {2500, 0, 135, true}};
+        check_num("wrapped delay interpolates linearly in Hz", cal_curve_deg_at(sparse, {1500})[0], -135, 1e-9);
         std::vector<CalCurvePoint> delay_pts;
         for (int i = 0; i < 240; ++i) {
             const double fr = 20.0 * std::pow(20000.0 / 20.0, static_cast<double>(i) / 239.0);
@@ -1625,12 +1634,76 @@ int main() {
             const char* note2 = pr2 ? yyjson_get_str(yyjson_obj_get(pr2, "note")) : nullptr;
             check_num("two-channel FRA preview accepted (run 10)", run2, 10.0, 0.0);
             check_str("two-channel FRA preview note names input pair", note2 ? note2 : "",
-                      "two-channel FRA (input 1 / input 2)");
+                      "two-channel FRA (input 1 / input 2). Apply sets input 2 as the unity reference");
             if (pd2) yyjson_doc_free(pd2);
         }
         handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":10})", 7);
         check_panel("two-channel FRA curve_from_fra accepted", "curves",
                     "input 1: loopback curve from FRA run 10 (input 1 / input 2), 3 points", "ok", "0");
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+
+        // A single two-input measurement is sufficient. The second input has no separate calibration.
+        // Check the actual complex correction (including its sign), not just the fitter's reported error.
+        const int nf = 100;
+        fra2.number++;
+        fra2.h.points = nf;
+        FraResultInfo info3 = {11, -20.0, 0.07, 0.24, 12.5, 0, 0, 1, 0};
+        std::memcpy(fra2.raw_header + 152, &info3, sizeof(info3));
+        fv2.assign(kFraRows * nf, std::numeric_limits<float>::quiet_NaN());
+        std::string ratio;
+        for (int i = 0; i < nf; ++i) {
+            fv2[i] = static_cast<float>(20.0 * std::pow(1000.0, i / 99.0));
+            fv2[nf + i] = 0.f;
+            fv2[2 * nf + i] = -360.f * fv2[i] * 0.2f / 48000.f;
+            ratio += std::to_string(fv2[i]) + " 0 " + std::to_string(fv2[2 * nf + i]) + "\n";
+        }
+        fra2.values.resize(fv2.size() * sizeof(float));
+        std::memcpy(fra2.values.data(), fv2.data(), fra2.values.size());
+        fra_set_test_results(&fra2, nullptr);
+        fra_poll_once_for_check();
+        auto mismatch = []() {
+            double worst = 0.0;
+            for (int i = 1; i <= 1000; ++i) {
+                const double f = i * 20.0;
+                const auto h = cal_eq_response_c(0, f) / cal_eq_response_c(1, f);
+                worst = std::max(worst, std::fabs(cal_wrap_deg(std::arg(h) * 180.0 / 3.141592653589793 -
+                                                              360.0 * f * 0.2 / 48000.0)));
+            }
+            return worst;
+        };
+        const char* match = R"({"type":"calibration","action":"compensation","on":true,"mode":"phase","phase_ref":"match","phase_ref_channel":1})";
+        handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":11})", 7);
+        handle_cal(match);
+        check_num("two-channel FRA only: residual phase error (deg)", mismatch(), 0.0, 1.0);
+        handle_cal(R"({"type":"calibration","action":"file","op":"save","name":"ratio test"})");
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        handle_cal(R"({"type":"calibration","action":"file","op":"load","name":"ratio test"})");
+        check_num("two-channel FRA match after reload", mismatch(), 0.0, 1.0);
+        handle_cal(R"({"type":"calibration","action":"file","op":"delete","name":"ratio test"})");
+        handle_cal_from(R"({"type":"calibration","action":"curve_csv","input":0,"file":"no phase.csv","text":"20 0\n20000 0\n"})", 7);
+        check_num("phase-only import failure keeps the previous equaliser", mismatch(), 0.0, 1.0);
+        handle_cal(R"({"type":"calibration","action":"compensation","mode":"gain","phase_tolerance_deg":90})");
+        handle_cal(R"({"type":"calibration","action":"compensation","on":true})");
+        check_num("refused settings preserve the working match", mismatch(), 0.0, 1.0);
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        handle_cal_from(R"({"type":"calibration","action":"curve_csv","source":"loopback","input":1,"response":0,"reference":1,"text":")" +
+                        json_escape_str(ratio) + R"("})", 7);
+        handle_cal(match);
+        check_num("browser FRA on denominator input: residual phase error (deg)", mismatch(), 0.0, 1.0);
+        handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":11})", 7);
+        check_bool("ratio cannot overwrite the other input's measured curve",
+                   cal_message().find("already has a curve") != std::string::npos, true);
+        check_num("refused ratio leaves both inputs alone", mismatch(), 0.0, 1.0);
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        handle_cal_from(R"({"type":"calibration","action":"curve_csv","input":0,"text":"1000 0 -15\n5000 0 -75\n"})", 7);
+        handle_cal(R"({"type":"calibration","action":"compensation","on":true,"mode":"phase","phase_ref":"linear"})");
+        check_bool("linear delay needs no biquads", cal_has_eq(0), false);
+        check_bool("linear delay recognised as a fitted curve", cal_message().find("0 biquads") != std::string::npos, true);
+        handle_cal(R"({"type":"calibration","action":"file","op":"save","name":"identity test"})");
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        handle_cal(R"({"type":"calibration","action":"file","op":"load","name":"identity test"})");
+        check_bool("identity design stays current on reload", calibration_needs_reload(), false);
+        handle_cal(R"({"type":"calibration","action":"file","op":"delete","name":"identity test"})");
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
     }
 

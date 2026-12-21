@@ -481,16 +481,9 @@ function previewFrom(c, src) {
         limit = checked("curves", lim, within(0, 30), `input ${c + 1}'s boost limit: empty for none, or 0 to 30 dB`);
         if (limit === null) return;
     }
-    const pmode = $("comp-mode")?.value || "gain";
-    const extra = {mode: pmode};
-    if (pmode !== "gain") {
-        const pt = fieldValue($("comp-ptol"));
-        if (pt !== null) extra.phase_tolerance_deg = pt;
-        extra.phase_ref = $("comp-pref")?.value || "linear";
-        const rc = Number($("comp-rchan")?.value);
-        if (Number.isInteger(rc) && rc >= 0) extra.phase_ref_channel = rc;
-    }
-    if (!send({action: "curve_preview", input: c, ...src, range_rule: rule, boost_limit_db: limit, ...extra})) return;
+    // A curve's Apply does not change Compensation. Preview with those same applied settings,
+    // not edits still pending in the separate Compensation panel.
+    if (!send({action: "curve_preview", input: c, ...src, range_rule: rule, boost_limit_db: limit})) return;
     pending = {input: c, src};
 }
 
@@ -533,9 +526,10 @@ function fraEntryCurve(entry, no) {
     if (!r) return {problem: `the FRA page's list in this browser has no measurement #${no}`};
     if (r.partial) return {problem: `FRA measurement #${no} is incomplete; measure the loopback to the end`};
     const rows = Array.isArray(r.rows) ? r.rows : [], f = rows[0] || [], g = rows[1] || [], p = rows[2] || [];
+    const offset = r.normalized && Number.isFinite(r.norm_deg) ? r.norm_deg : 0;
     const pts = [];
     for (let i = 0; i < f.length; i++)
-        if (f[i] > 0 && Number.isFinite(g[i])) pts.push([f[i], g[i], Number.isFinite(p[i]) ? p[i] : null]);
+        if (f[i] > 0 && Number.isFinite(g[i])) pts.push([f[i], g[i], Number.isFinite(p[i]) ? p[i] + offset : null]);
     pts.sort((a, b) => a[0] - b[0]);
     const lines = [];
     let last = -Infinity;
@@ -545,7 +539,9 @@ function fraEntryCurve(entry, no) {
         lines.push(deg === null ? `${fr} ${db}` : `${fr} ${db} ${deg}`);
     }
     if (lines.length < 2) return {problem: `FRA measurement #${no} has too few points`};
-    return {text: lines.join("\n") + "\n", file: `FRA #${no}, run ${r.run}`};
+    const pair = Number.isInteger(r.reference) && r.reference >= 0
+        ? {response: r.response, reference: r.reference} : {};
+    return {text: lines.join("\n") + "\n", file: `FRA #${no}, run ${r.run}`, ...pair};
 }
 
 // From FRA (Section 22.5): the measurement whose number is in the row's box, previewed as a loopback curve through the
@@ -560,7 +556,7 @@ async function previewFromFra(c) {
         refuseHere("curves", `input ${c + 1}: ${got.problem}`);
         return;
     }
-    previewFrom(c, {from: "file", source: "loopback", file: got.file, text: got.text});
+    previewFrom(c, {from: "file", source: "loopback", ...got});
 }
 
 function closePreview() {
@@ -591,7 +587,7 @@ function showPreview() {
         if (d.max_phase_deg != null)
             t += `, ${Number(d.max_phase_deg).toFixed(2)} deg max / ${Number(d.rms_phase_deg ?? 0).toFixed(2)} deg RMS`;
         if (d.added_delay_samples > 0)
-            t += `, +${Number(d.added_delay_samples).toFixed(2)} smp delay`;
+            t += `, delay target ${Number(d.added_delay_samples).toFixed(2)} samples`;
     } else {
         t += `; ${d.biquads} biquads within ${Number(d.max_error_db).toFixed(3)} dB`;
     }
@@ -608,7 +604,8 @@ $("preview-apply").addEventListener("click", () => {
     // the curve shown, with the rule and limit it was shown with, so that the equaliser loaded is the one drawn
     const common = {input: c, range_rule: d.range_rule, boost_limit_db: d.boost_limit_db ?? null};
     const m = s.from === "fra" ? {action: "curve_from_fra", ...common, run: d.run}
-                               : {action: "curve_csv", ...common, source: s.source, file: s.file, text: s.text};
+                               : {action: "curve_csv", ...common, source: s.source, file: s.file, text: s.text,
+                                  response: s.response, reference: s.reference};
     if (!send(m)) return;
     closePreview();
 });
@@ -736,14 +733,14 @@ function render() {
         const cv = e?.curve;
         // The curve's kind and range in its cell of fixed width, the whole description in its tooltip (CAL-2).
         let eqTitle = "; no equaliser";
-        if (cv?.biquads) {
+        if (cv?.biquads || cv?.max_phase_deg != null) {
             if (cv.ap_sections > 0 || cv.max_phase_deg != null) {
                 eqTitle = `; ${cv.mag_sections ?? cv.biquads} mag + ${cv.ap_sections ?? 0} all-pass ` +
                     `(${cv.biquads} / 16 biquads), max ${cv.max_error_db.toFixed(3)} dB`;
                 if (cv.max_phase_deg != null)
                     eqTitle += `, ${cv.max_phase_deg.toFixed(2)} deg max / ${(cv.rms_phase_deg ?? 0).toFixed(2)} deg RMS`;
                 if (cv.added_delay_samples > 0)
-                    eqTitle += `, +${cv.added_delay_samples.toFixed(2)} samples delay`;
+                    eqTitle += `, delay target ${cv.added_delay_samples.toFixed(2)} samples`;
             } else {
                 eqTitle = `; its equaliser has ${cv.biquads} biquads, within ${cv.max_error_db.toFixed(3)} dB of the target over the curve's range`;
             }
@@ -801,11 +798,18 @@ const andList = xs => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") 
 function showCompensation(cal) {
     const el = $("comp-info"), comp = cal.compensation;
     const loaded = comp.loaded || [];
-    const missing = comp.on ? cal.inputs.filter(e => e.curve && !loaded.includes(e.channel)).map(e => e.channel) : [];
+    const missing = comp.on ? cal.inputs.filter(e => e.curve && !e.curve.identity && !loaded.includes(e.channel))
+        .map(e => e.channel) : [];
     const reply = cal.messages?.compensation?.text || "";
     const parts = [];
     if (comp.on && loaded.length)
         parts.push({text: `Loaded on input${loaded.length > 1 ? "s" : ""} ${andList(loaded.map(c => String(c + 1)))}`});
+    if (comp.on) for (const e of cal.inputs) {
+        if (!e.curve?.identity) continue;
+        const missed = e.curve.max_phase_deg > comp.phase_tolerance_deg;
+        parts.push({text: `Input ${e.channel + 1}: ${missed ? "phase tolerance missed" : "no filter needed"}`,
+                    warn: missed, title: "The fitted correction is unity"});
+    }
     for (const c of missing) parts.push({text: `Input ${c + 1}: curve, no equaliser loaded`, warn: true,
                                          title: reply || `Input ${c + 1} has a curve, but its equaliser is not loaded; ` +
                                                          "Apply designs and loads it again"});
