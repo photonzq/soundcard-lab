@@ -1,0 +1,47 @@
+# meters.html, mt-harm-help: the harmonic fit's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: 50f21e32
+T: The harmonic fit is a measurement of its own, not the main page's spectrum from which the readings THD, THD+N and
+  SNR come.
+
+H: The fit
+- Over each update interval, set by Update every, the engine fits every input channel by least squares: a constant and
+  the cosine and sine of every harmonic of the tone chosen in the list beside this box, all at once, to the samples
+  [[0]] (full scale 1): [[1|block]]
+  with [[2]] the input frame and [[3]] the constant.
+- Tone 1 is the tone generator of the main and generator pages; Tones 2 to 4 are set on the Generator page.
+- [[4]] is the tone's own phase, read from the generator at the output frame [[5]] that input frame [[6]] carries, [[7]]
+  being the Output-to-input offset of the Lock-in page, so that the frequency [[8]] is known exactly and nothing is
+  looked for in a spectrum.
+- [[9]] takes every harmonic below [[10]], up to 10, [[11]] being the sample rate. Harmonic [[12]] is the component
+  [[13]], with peak amplitude [[14]] (FS) and phase [[15]].
+- Fitted together, the harmonics take nothing of the fundamental whatever the interval, and their levels are exact, with
+  no loss between the bins of an FFT.
+
+H: The table, per channel
+- f (Hz).
+- The Fundamental, [[16]] in dB re a full-scale sine (dBFS, or the units chosen).
+- The fundamental's Phase (°), [[17]], positive when the channel leads the tone.
+- THD [[18]] (harmonics 2 to 10), as [[19]] of it in dB and as 100 times it in %.
+- Harmonics 2 to 5 as [[20]] dBc.
+
+H: The window
+- The window list chooses the weights, a bin being [[21]] over the number of frames weighted.
+- Whole periods gives weight 1 to the largest whole number of the tone's periods in the interval, from its start: the
+  least noise, a bandwidth of 1 bin.
+- Hann puts the whole interval under a Hann window, a bandwidth of 1.5 bins, and far less of a line that is not a
+  harmonic of the tone (the mains, intermodulation, a second tone) leaks into a harmonic's reading: about −54 dB of a
+  line 5.5 bins away, against −25 dB with Whole periods.
+- Such lines, the noise and the rest of the spectrum are no part of this THD, whereas the spectrum's THD and THD+N count
+  what falls in their bins and band.
+
+H: When it reads, and what it costs
+- An interval gives no reading while the tone is off, or when it holds a change of the tone (its frequency or level, a
+  start or a stop, or the ramp after it), a break in the data, a change of the window, or fewer than two periods of the
+  tone.
+- The readings marked (fit) in the lists of meters and trend traces are these: THD (fit), 2nd to 5th harmonic (fit),
+  Fundamental (fit) and Fundamental phase (fit).
+- The engine computes the fit only while the tone plays, and only while this box is ticked or a meter or trace takes
+  one of these readings, with this tone and window, and a Meters page is open or the trend's log is being saved; it is
+  off by default, and costs nothing while the tone is off.
+- The box shows the table.
