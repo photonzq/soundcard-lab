@@ -33,7 +33,8 @@ MEASURE = """(async id => {
   for (let e = pop.parentElement; e && e !== document.body; e = e.parentElement) {
     if (e.tagName === 'DETAILS' && !e.open) e.open = true;
     if (e.tagName === 'DIALOG' && !e.open) e.show();
-    if (e.hidden) e.hidden = false;
+    // a page may set hidden again as it redraws (fra.js its SNR panel): an inline display that outranks it
+    if (e.hidden) { e.hidden = false; e.style.setProperty('display', 'block', 'important'); }
     if (getComputedStyle(e).display === 'none') e.style.display = 'block';
   }
   if (btn) btn.click(); else pop.showPopover();

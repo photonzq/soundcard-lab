@@ -1,0 +1,57 @@
+# fra.html, fra-snr-help: the SNR plot's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts. The segments' estimate, one
+# equation too wide for the bubble ([[13]]), is written again on two lines.
+# base: f95940ca
+T: The signal-to-noise ratio of the measured response at each frequency: the power of the response over the expected
+  power ([[0]] the expectation) of the error that noise not locked to the stimulus leaves on it, [[1|block]]
+  after everything the method does to lower the noise (the Minimum dwell, the Periods averaged, the Sweep length, the
+  Impulse gate). It rises with a longer measurement, unlike the device's own signal-to-noise ratio, which the main page
+  measures from the spectrum.
+
+H: What it means for the gain and the phase
+- Half of the error lies along [[2]] and half across it, so for [[3]] the standard deviations of the gain and of the
+  phase are [[4|block]]
+- 20 dB gives 0.61 dB and 4.1°, 40 dB gives 0.061 dB and 0.41°, 60 dB gives 0.0061 dB and 0.041°.
+
+H: Stepped sine
+- The step's measuring window of [[5]] frames, the Minimum dwell (ms) or 16 periods of the step's own frequency if that
+  is longer, is cut into [[6]] equal segments, with [[7]] the cycles of the test frequency [[8]] in the window and [[9]]
+  the sample rate; each segment is fitted with Hann weights as the whole window is.
+- A segment's response is [[10]], with [[11]] the Response input's complex amplitude and [[12]] the Reference input's,
+  or with one input the stimulus's, so that with two inputs the noise on both counts.
+- From the segments' mean and scatter,
+  $$\bar{H}=\frac{1}{M}\sum_{m=1}^{M}H_m,\qquad\hat{v}=\frac{\sum_{m=1}^{M}|H_m-\bar{H}|^2}{M(M-1)},$$
+  $$\mathrm{SNR}=\frac{M-2}{M-1}\,\frac{|\bar{H}|^2}{\hat{v}}-1,$$
+  an estimate without bias of the plotted point's SNR, since the mean of the segments has the whole window's noise
+  bandwidth [[14]].
+- It assumes the noise flat over a segment's wider bandwidth [[15]], so hum a few hertz from a low test frequency lowers
+  it below the true value.
+- It scatters by about +2.0/−3.7 dB with [[16]] and +1.0/−1.3 dB with [[17]].
+- A point with no response above the noise, an estimate of 0.001 or less, shows −30 dB.
+
+H: Periodic noise and MLS
+- The [[18]] periods averaged (Periods averaged), [[19]] being sample [[20]] of the response's period [[21]], taken with
+  alternating signs, cancel the response in pairs and keep noise of the mean's variance: [[22|block]]
+  and the same for the Reference input, [[23]] (zero for a reference taken from the output).
+- With [[24]] the transform of the mean reference period at bin [[25]], [[26]] the response there, and [[27]] and [[28]]
+  the transforms of [[29]] and [[30]], they are divided as the response is: [[31|block]]
+  [[32]] from Start (Hz) to Stop (Hz) and [[33]] outside; their inverse transform is the noise impulse response.
+- One period averaged has no SNR.
+
+H: Sweeps
+- The run records a stretch of silence about as long as the impulse response (plus the path's latency) after the sweep
+  and its Decay tail, and divides the longer record as a whole.
+- The frames right after the impulse response hold the noise of every frequency of the sweep and no response, and serve
+  as the noise impulse. This lengthens a run by about 1.7 s at the default settings.
+- Where that stretch does not fit in the input's buffer (10 s of input by default, rounded up to a power of two of
+  frames: [[34]] at 48 kHz), or clips, the run has no SNR.
+
+H: External trigger
+- As many frames as are recorded, just before them, are the noise impulse: with one input as they are, with two divided
+  by the triggered Reference input's spectrum as the impulse is.
+
+H: The gated response (periodic noise, MLS, sweeps, External trigger)
+- The noise impulse passes the same gate as the impulse, and its power [[35]] is averaged over ±1/12 octave around each
+  frequency, at least the bin and its two neighbours: [[36|block]]
+  with [[37]] and [[38]] the gated transforms of the impulse and of the noise impulse.
+- The gain's smoothing does not apply to the SNR.

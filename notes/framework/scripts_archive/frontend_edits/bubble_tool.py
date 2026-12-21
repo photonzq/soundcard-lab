@@ -10,7 +10,7 @@ A source file has one element a line: "T: ..." a text line (info-text), "H: ..."
 that start with "#" are skipped. In the text, [[k]] stands for the bubble's equation k as extract numbered it, inline,
 and [[k|block]] for it on a line of its own, its MathML taken unchanged from the bubble at the commit the source's
 line "# base: <commit>" names; $...$ stands for a new inline equation in LaTeX (latex2mathml), $$...$$ for one on a
-line of its own. apply refuses an [[k]] that does not exist and names every old equation the source leaves out, so
+line of its own. A number and its unit are kept on one line. apply refuses an [[k]] that does not exist and names every old equation the source leaves out, so
 that none is dropped unseen. Run from the repository's root."""
 import html
 import re
@@ -65,7 +65,21 @@ def extract(page, pid):
         print(f"[[{i}]] {'block ' if 'display=\"block\"' in mh else ''}{preview(mh)}")
 
 
+UNITS = r"dB|dBFS|dBV|dBu|Hz|kHz|MHz|ms|µs|s|min|h|px|frames|samples|bins|periods|cycles|V|Pa|%|°"
+
+
+def keep_together(text):
+    """Outside equations, a number and its unit, and the groups of a number written 36 860, joined by no-break spaces,
+    so that no line ends between them."""
+    parts = re.split(r"(\$\$.+?\$\$|\$.+?\$|\[\[\d+(?:\|block)?\]\])", text)
+    for i in range(0, len(parts), 2):
+        parts[i] = re.sub(r"(\d) (" + UNITS + r")(?![\w])", "\\1\u00a0\\2", parts[i])
+        parts[i] = re.sub(r"(\d) (\d{3})(?!\d)", "\\1\u00a0\\2", parts[i])
+    return "".join(parts)
+
+
 def render(line, maths, used):
+    line = keep_together(line)
     def old(m):
         i = int(m.group(1))
         if i >= len(maths):
