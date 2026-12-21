@@ -13167,6 +13167,45 @@ count changes, the plot's note with no output ticked, and the rows hidden with o
 `scripts_archive/channel_default/generator_ticks_shot.py` showed the two rows inside Preview settings at 1600 and
 1280 px.
 
+### 68.5 A choice kept from a two-channel stream shows all six channels of the ASIO stream
+
+On Windows the E2x2 can now be opened through its ASIO driver (Section 110.20), as one stream of six inputs: Analog 1
+and 2, and four loopback channels. The user found that the scope then showed all six channels from the moment the page
+connected, every box ticked, where channels 1 and 2 were wanted and the loopback channels off. The default of Section
+68.1 gives exactly that, but only while no choice is kept. A box ticked or unticked once is kept in the browser, for
+the gateway's address, under `scm-ui:/:plot-scope-hidden` (the channels unticked, counted from 0; `plot-spec-hidden`
+for the Spectrum, and two keys of their own for the Generator page's preview plots), and a kept choice is applied to
+every count of channels, a channel beyond the count it was made for being shown. A tick made on the two-channel
+endpoint Analog 1/2, or one made before Section 68, when every channel was shown, keeps an empty list, and the
+six-channel stream then shows all six. Nothing else writes these keys: `channelTicks` in `frontend/web/plot.js` writes
+one only from a box's change, and `app.js` builds the boxes again from the input's count of channels with every state
+message, so the default itself works whenever nothing is kept.
+
+The rule for a kept choice can change in three ways. Each of them starts the six-channel ASIO stream with channels 1
+and 2 at the first connection after the change, on the Scope, the Spectrum and the Generator's two preview plots
+alike, since they share `channelTicks`.
+
+- **A choice per count of channels.** Each count keeps its own list under a key of its own (`plot-scope-hidden-6` and
+  so on), and a count with no list yet starts with channels 1 and 2. Switching between the two-channel endpoint and
+  the six-channel driver brings back each one's boxes. The single list kept today is no longer read, so each plot
+  starts once more from channels 1 and 2. With this rule two interfaces with the same count of channels share a
+  choice, and a channel unticked on the two-channel endpoint is shown on the six-channel stream until it is unticked
+  there as well.
+- **One choice that records its count.** The kept list also records the count it was made for. Channels beyond that
+  count start unticked, and a tick made on another count makes that count the choice's. A choice made on the
+  two-channel endpoint with both channels shown then gives channels 1 and 2 on the six-channel stream, and a channel
+  unticked on either stays unticked on the other. The list kept today, which has no count, is read as made for two
+  channels. With this rule, unticking channel 2 on the six-channel stream to look at channel 1 alone hides it on the
+  two-channel endpoint as well, and after a tick on the two-channel endpoint a loopback channel that had been shown on
+  the six-channel stream starts unticked there again.
+- **Nothing kept.** Every page load starts with channels 1 and 2, and a tick holds until the page is reloaded or the
+  count of channels changes. With this rule a loopback channel shown for a loop test has to be ticked again after
+  every reload, while the rest of the plots' layout (the panels' sizes, the Show boxes) is still kept.
+
+The recommendation is a choice per count of channels. What a stream shows then depends only on its own count and the
+ticks made on it, the default the user asked for holds on every count not yet ticked, and the two Windows modes of the
+E2x2, which differ in their count, keep separate boxes.
+
 ## 69. Packets lost or inserted below ALSA: a chopped output and the two-packet slip
 
 Moved to `e2x2_frame_drops.md`, Section 4. In the note its Tables 135, 136 and 137 are the note's Tables 1, 2 and 3, and its Figures 170 and 171 are the note's Figures 3 and 4. The note's Section 10 asks whether the findings carry over to Windows.
