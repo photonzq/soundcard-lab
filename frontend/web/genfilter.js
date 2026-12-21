@@ -30,23 +30,35 @@ const GenFilter = (() => {
         "FRA stimulus's among them, play through it, and nothing divides it out. A level set for a source is its " +
         "level before the filter. Apply loads the blocks into the engine, Revert takes back the applied ones, Off " +
         "removes the filter; a bypassed block is kept but left out. The plots show the blocks being edited.";
-    const KINDS_ABOUT = "High-pass and Low-pass take the Filters page's families in Type, Butterworth and Bessel " +
-        "(bilinear), and for Low-pass also Bessel (step-invariant) and Gaussian FIR, of Order 1 to 8 (not for the " +
-        "Gaussian FIR), 3 dB down at the Corner, -3 dB (Hz); a filter holds one step-invariant Bessel. Peaking, " +
-        "Notch, Low shelf and High shelf are second-order sections of the Audio EQ Cookbook at the Frequency (Hz), " +
-        "with Q (0.1 to 100) as there and the Gain (dB) (the shelves' frequency is where they reach half their gain " +
-        "in dB). Graphic equaliser puts a peaking section per band at the base-10 centres of IEC 61260-1, 10 octave " +
-        "bands from 31.5 Hz or 31 third-octave bands from 20 Hz (Bands: Octave or Third-octave), with " +
-        "Q = √r/(r − 1) for the ratio r between neighbouring centres (10^0.3 or 10^0.1), so that neighbours cross " +
-        "where each is at half its gain in dB; gains are within ±18 dB, a band at 0 dB adds nothing, and a band at " +
-        "or above 0.45 fs is left out, fs being the output's sample rate. FIR from a response is a linear-phase FIR " +
-        "(as SciPy's firwin2, Hann window) through the Points (Hz dB, …), each a frequency in Hz and a level in dB, " +
-        "separated by commas, the level linear in dB against log frequency and held beyond the first and last " +
-        "point; an odd number of Taps L from 15 to 4095 delays everything by (L − 1)/(2 fs), and features narrower " +
-        "than about 2 fs/L are lost. Coefficients (imported) are second-order sections, zeros and poles with a " +
-        "gain, or FIR taps of any length and shape, designed with another tool at the output's sample rate, pasted " +
-        "or loaded from a .csv or .txt file. A filter holds at most 48 sections and 4095 taps; white and pink " +
-        "noise, sweeps, the inputs' pass-through, control outputs and file playback take at most 1023 taps.";
+    const KINDS_ABOUT = [
+        ["head", "High-pass and Low-pass"],
+        ["item", "The Filters page's families in Type, Butterworth and Bessel (bilinear), and for Low-pass also Bessel " +
+                 "(step-invariant) and Gaussian FIR, of Order 1 to 8 (not for the Gaussian FIR), 3 dB down at the " +
+                 "Corner, -3 dB (Hz)."],
+        ["item", "A filter holds one step-invariant Bessel."],
+        ["head", "Peaking, Notch, Low shelf and High shelf"],
+        ["item", "Second-order sections of the Audio EQ Cookbook at the Frequency (Hz), with Q (0.1 to 100) as there " +
+                 "and the Gain (dB); the shelves' frequency is where they reach half their gain in dB."],
+        ["head", "Graphic equaliser"],
+        ["item", "A peaking section per band at the base-10 centres of IEC 61260-1: 10 octave bands from 31.5 Hz or 31 " +
+                 "third-octave bands from 20 Hz (Bands: Octave or Third-octave)."],
+        ["item", "Q = √r/(r − 1) for the ratio r between neighbouring centres (10^0.3 or 10^0.1), so that neighbours " +
+                 "cross where each is at half its gain in dB."],
+        ["item", "Gains are within ±18 dB; a band at 0 dB adds nothing, and a band at or above 0.45 fs is left out, fs " +
+                 "being the output's sample rate."],
+        ["head", "FIR from a response"],
+        ["item", "A linear-phase FIR (as SciPy's firwin2, Hann window) through the Points (Hz dB, …), each a frequency " +
+                 "in Hz and a level in dB, separated by commas, the level linear in dB against log frequency and held " +
+                 "beyond the first and last point."],
+        ["item", "An odd number of Taps L from 15 to 4095 delays everything by (L − 1)/(2 fs), and features narrower " +
+                 "than about 2 fs/L are lost."],
+        ["head", "Coefficients (imported)"],
+        ["item", "Second-order sections, zeros and poles with a gain, or FIR taps of any length and shape, designed with " +
+                 "another tool at the output's sample rate, pasted or loaded from a .csv or .txt file."],
+        ["head", "Limits"],
+        ["item", "A filter holds at most 48 sections and 4095 taps; white and pink noise, sweeps, the inputs' " +
+                 "pass-through, control outputs and file playback take at most 1023 taps."],
+    ];
     const PHASE_ABOUT = "The FIR part (the Gaussian low-pass, FIR from a response and imported taps, convolved " +
         "into one FIR of L taps, as the design line gives them) is linear-phase when its taps are symmetric or " +
         "antisymmetric; its constant delay, (L − 1)/(2 fs) with fs the output's sample rate, is then taken out of " +
@@ -85,11 +97,17 @@ const GenFilter = (() => {
     }
 
     // An information icon and its bubble (Section 9.3), given their behaviour by header.js.
+    // The text is a string, or a list of parts [kind, text], kind "head", "text" or "item", built as the spans the
+    // other long notes use (style.css: info-head, info-text, info-item; framework_plan.md, Section 78.6).
     function infoIcon(id, text, parent) {
         const b = node("button", {type: "button", className: "info", id: id + "-i", textContent: "\uE946"}, parent);
         b.dataset.info = id;
         b.setAttribute("aria-label", "Information");
-        const p = node("span", {className: "info-pop", id, textContent: text}, parent);
+        const p = node("span", {className: "info-pop", id}, parent);
+        if (Array.isArray(text)) {
+            for (const [kind, t] of text)
+                node("span", {className: "info-" + kind, textContent: kind === "item" ? "\u2022 " + t : t}, p);
+        } else p.textContent = text;
         p.setAttribute("popover", "manual");
         return b;
     }
