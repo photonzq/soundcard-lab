@@ -2185,6 +2185,11 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `pulse_check/fig_compare_elliptic_blep.py` | Figure 385: the two magnitude responses at 44.1 kHz. No arguments. | Current |
 | `pulse_check/section127.md` | The text of plan Section 127 as inserted. | Historical |
 | `pulse_check/insert_section127.py` | Section 127 at the plan's end and these rows. Run from the repository root. | Historical |
+| `pulse_check/other_waveforms.py` | Plan Section 128: the folded level by the order of the derivative that jumps (Eq. 496) against the exact series of the square, triangle and parabolic wave; the folded sidebands of a 1 kHz square amplitude-modulated by a sine; the envelope lines of bursts with raised-cosine ramps. No arguments. | Current |
+| `pulse_check/fig_alias_order.py` | Figure 386: Eq. 496 against the fundamental at 48 kHz for $n$ = 0 to 4. No arguments. | Current |
+| `pulse_check/section128.md` | The text of plan Section 128 as inserted. | Historical |
+| `pulse_check/insert_section128.py` | Section 128 at the plan's end and these rows. Run from the repository root. | Historical |
+| `pulse_check/reflow_section128.py` | After the insert: the paragraph of 128.1 whose formula was split across two lines reflowed at 120 characters. Run from the repository root. | Historical |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 
