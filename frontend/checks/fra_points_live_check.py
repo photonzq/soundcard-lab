@@ -4,7 +4,8 @@ shared mode) and a gateway, and measures 300 points from 200 Hz to 10 kHz throug
 microphone, normalized at 1 kHz:
 
 1. Gateway A starts the run. Its partial results must grow past 128 columns, never shrink, and end in a complete
-   table of 301 columns (the 300 points and the 1 kHz point added between them) whose frequencies rise from 200 Hz to 10 kHz and whose 1 kHz column reads 0 dB and 0 degrees.
+   table of 301 columns (the 300 points and the 1 kHz point added between them) whose frequencies rise from 200 Hz
+   to 10 kHz and whose 1 kHz column reads 0 dB, its phase as measured (the gain alone is normalized, plan Section 115).
 2. Gateway B, started while the run measures, first sees only the newest window. It asks with the status command for
    the columns it lacks, the engine's worker serves them, and at the end B must hold the same 301 columns as A.
 3. Gateway C, started after the run, gets the earlier windows from the engine's command thread and must hold the
@@ -134,7 +135,12 @@ async def run(args, start_gateway):
             k = min(range(len(f)), key=lambda i: abs(f[i] - 1000.0))
             check("A: a column at 1 kHz (Hz)", f[k], 1000.0, 1e-3)
             check("A: the 1 kHz column's gain after normalizing (dB)", a["rows"][1][k], 0.0, 1e-4)
-            check("A: the 1 kHz column's phase after normalizing (deg)", a["rows"][2][k], 0.0, 1e-3)
+            # the 1k Norm divides the gain only, the phase stays as measured (framework_plan.md, Section 115.1, Eq. 471)
+            check("A: the phase not divided at 1 kHz (norm_deg, deg)", a.get("norm_deg", math.nan), 0.0, 1e-9)
+            p1k = a["rows"][2][k]
+            check("A: the 1 kHz column's phase as measured, an angle within +-180 deg (1 = yes)",
+                  float(p1k is not None and math.isfinite(p1k) and abs(p1k) <= 180.0), 1.0, 0)
+            print(f"  A: the phase at 1 kHz as measured {p1k} deg")
             valid = sum(1 for v in a["rows"][1] if v is not None)
             print(f"  A: {valid} of {columns(a)} columns with a gain; gain at 300 Hz "
                   f"{a['rows'][1][min(range(len(f)), key=lambda i: abs(f[i] - 300))]}, at 5 kHz "

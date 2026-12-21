@@ -145,8 +145,14 @@ async def xy(cdp, base, out, tag):
     trace = await cdp.js(f"{CENTROID}(plot, {f_col}, {y_axis}, {colour})")
     zr.check(f"{tag}: X-Y window, the axis found alone, a line's weight (at least 0.8 device px)",
              line["weight"] >= 0.8 * line["dpr"], f"{line['weight']:.2f}")
-    zr.check(f"{tag}: X-Y window, the trace found (weight at least 0.8 device px)",
-             trace["weight"] >= 0.8 * trace["dpr"], f"{trace['weight']:.2f}")
+    # The trace counts as found from half a device pixel per CSS pixel. At one device pixel per CSS pixel the browser
+    # covers the 1 CSS px polyline of 800 short segments less than fully: 0.72 of the one row it lies on where the plot
+    # puts Y = 0 on a row's centre (Linux, the plot 769 px tall) and 0.87 over the two rows it straddles (Windows, 768
+    # px), so that a weight of 0.8 lay inside what a drawn trace gives (0.79 on Linux; xy_trace_weight_diag.py in
+    # notes/framework/scripts_archive/linux_port). A column without the trace weighs 0; the centroid below checks where
+    # the trace is.
+    zr.check(f"{tag}: X-Y window, the trace found (weight at least 0.5 device px)",
+             trace["weight"] >= 0.5 * trace["dpr"], f"{trace['weight']:.2f}")
     check_close(f"{tag}: X-Y window, a trace along Y = 0 on the X axis (centroid of the trace - the axis's, device px)",
                 trace["c"] - line["c"], 0, 0.6)
     await shot(cdp, out, f"xy_{tag.replace(' ', '_')}", "plot", y_axis)

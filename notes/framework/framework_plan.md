@@ -6895,6 +6895,40 @@ and its FRA $-105$ dB near 1 kHz, so that the interface's cabling or gains had c
 (`soundcardlab-0.1.0-a2954c5-linux-x86_64`) was built and passed `packaging/package_check_linux.py` in full, its
 launcher running `fft_wisdom` before the engine each time (Section 98.8).
 
+**A third run, after the zoom window's route.** At 07cef767 the same run
+(`scripts_archive/linux_port/linux_full_test.sh`, the package now built on the machine's SSD) compiled without a
+compiler warning, and all its checks passed: 11 engine diagnostics, 41 gateway check programs and 30 page checks. The
+end-to-end suite, now 66 checks, passed 57 and failed 8, and `options_check.py` passed with the programs' paths. The
+eight checks added since a2954c52 (`asio_switch_live_check.py`, `duplex_live_check.py`, `event_console_live_check.py`,
+`fra_decay_render_check.py`, `genmod_live_check.py`, `mdns_live_check.py`, `zoom_route_live_check.py` and
+`zoomspectrum_render_check.py`) pass, the event console's by saying that the E2x2's endpoints it watches are Windows'.
+`arb_live_check.py`, `calibration_end_to_end_check.py`, `fra_live_check.py`, `fra_partial_live_check.py` and
+`fra_periodic_live_check.py`, which failed at a2954c52, pass. Of the eight that failed:
+
+- Two were the checks' own, fixed after the run and passing there when run again. `grid_lines_render_check.py` found the
+  X-Y window's trace with a weight of 0.79 device px at one device pixel per CSS pixel, where it asked 0.8. Measured on
+  that column (`scripts_archive/linux_port/xy_trace_weight_diag.py`), the plot is 769 px tall there (768 on Windows,
+  whose fonts differ), so that $Y = 0$ falls on a row's centre, and the browser covers the 1 px polyline of 800 short
+  segments 0.72 on that row: its pixel (221, 57, 157) lies 0.72 of the way from the axis's (206, 206, 206) to the
+  trace's colour (227, 0, 140). On Windows the trace straddles two rows, covered 0.43 and 0.44, and weighs 1.01 with the
+  axis's darker row under it. A weight of 0.8 thus lay inside what a drawn trace gives; the check now counts the trace
+  as found from 0.5 device px per CSS pixel, where a column it does not cross weighs 0, and leaves its place to the
+  centroid test, and it passes with 0.79, 1.59 and 2.00 at the three scales. `fra_points_live_check.py` still expected
+  the phase at 1 kHz to read 0° after the normalization, which since Section 115 divides the gain alone (Eq. 471); it
+  now checks the result's `norm_deg` of 0 and a measured angle at 1 kHz, 4.14° when run again on the loop, and passes.
+- Three because the loop now returns little of the tone. `loopback_page_check.py`, with the E2x2 in exclusive mode at
+  192 kHz, reads a loop gain of $-37.1$ dB at 1 kHz on both inputs where it expects $-20.4$ dB ($-4.7$ dB at a2954c52,
+  $+12.6$ dB in the two runs before it), so that the interface's gains have changed again. Through PipeWire the tone
+  reaches the inputs at $2.0 \times 10^{-5}$ FS rms ($-93.9$ dBFS): `retune_live_check.py` asks above $10^{-4}$ FS rms
+  before it retunes, and in `lockin_end_to_end_check.py` PLL 1 follows the tone, its phase error 0.005 rad rms, without
+  reporting lock within 10 s. Both passed at a2954c52; their other checks pass.
+- Three as before: `histogram_live_check.py` counted 36 860 samples in 1 s where it asks 38 400, `preset_live_check.py`
+  skips the presets' "Default input" and "Default output", which this computer does not have, and
+  `pages_header_check.py` fails on the header's outline and the Stop reply as at a2954c52.
+
+The package (`soundcardlab-0.1.0-07cef76-linux-x86_64`) was built without a compiler warning and passed
+`packaging/package_check_linux.py` in full (94 checks).
+
 ### 37.6 Setting up a Linux machine
 
 `engine/README.md` lists the steps: the packages to install, the `audio` group and its limit for real-time priority, a
