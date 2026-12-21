@@ -2829,6 +2829,17 @@ screenshots of every dialog, with the glyph under the pointer and scrolled, were
 dialogs, an opener that threw) while another session's screenshot script used the same fixed ports, those of
 `knob_shots.py`; a third could not start its file server for that reason. The script now takes ports of its own.
 
+### 9.11 A positive entry in a level field that takes only values at or under 0 dBFS is taken as its negative
+
+A number field that sets a level in dBFS and takes only values at or under 0 carries the attribute `data-negative-level`
+(framework_plan.md, Section 124, Table 310). While the field's `max` is 0 or less, an entry above 0 is taken as its
+negative when it is committed: `units.js` listens at the document, in the capture phase, for `change` and for a key
+press of Enter, puts a minus sign before the text, and sends an `input` event, so that the field shows the negative
+value and the page's listeners read it. An empty field, 0 and a negative value stay as typed, and so does any value
+while the field's top lies above 0, as a level in dBV or dBu can have. Values a page writes itself are not touched. A
+new level field of this kind takes the attribute; a field without it keeps every entry as typed. Checks:
+`frontend/checks/negative_levels_render_check.py`.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared

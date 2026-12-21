@@ -295,7 +295,7 @@
         <label for="d-tones" data-kind="multitone">Tones (Hz)</label>
         <input id="d-tones" data-kind="multitone" type="text" value="1000 3000">
         <label id="d-level-lab" for="d-level" data-kind="wave white pink sweep periodic multitone mls table">Peak level (dBFS)</label>
-        <span class="knob-field"><input id="d-level" data-kind="wave white pink sweep periodic multitone mls table" type="number" max="0" step="any"
+        <span class="knob-field"><input id="d-level" data-negative-level data-kind="wave white pink sweep periodic multitone mls table" type="number" max="0" step="any"
                value="-20"><button type="button" class="knob-open" id="d-level-knob" aria-label="Step the level digit by digit" title="Step the level digit by digit">±</button></span>
         <label id="d-volts-lab" for="d-volts" hidden>Level (V rms)</label>
         <span class="knob-field"><input id="d-volts" type="number" min="0" step="any" hidden><button type="button" class="knob-open" id="d-volts-knob" aria-label="Step the level digit by digit" title="Step the level digit by digit">±</button></span>
@@ -467,7 +467,7 @@
         <label for="t-lock-bin" id="t-lock-lab" title="Plays the centre of the main page's spectrum bin nearest to the frequency asked for, so that a rectangular window shows the tone without leakage. The bin follows the FFT length of the Spectrum panel on the main page, not the generator preview's.">Lock to a bin of the main page's spectrum</label>
         <input id="t-lock-bin" type="checkbox">
         <label id="t-level-lab" for="t-level" title="The peak amplitude in dB relative to full scale; a full-scale sine is 0 dBFS">Peak level (dBFS)</label>
-        <span class="knob-field"><input id="t-level" type="number" max="0" step="any" value="-20"><button type="button" class="knob-open" id="t-level-knob" aria-label="Step the level digit by digit" title="Step the level digit by digit">±</button></span>
+        <span class="knob-field"><input id="t-level" data-negative-level type="number" max="0" step="any" value="-20"><button type="button" class="knob-open" id="t-level-knob" aria-label="Step the level digit by digit" title="Step the level digit by digit">±</button></span>
         <label id="t-volts-lab" for="t-volts" hidden>Level (V rms)</label>
         <span class="knob-field"><input id="t-volts" type="number" min="0" step="any" hidden><button type="button" class="knob-open" id="t-volts-knob" aria-label="Step the level digit by digit" title="Step the level digit by digit">±</button></span>
         <label for="t-phase" title="The phase at output frame 0, shared by every tone and wave: two signals of one frequency keep the difference of their phases whenever each was started">Phase (degrees)</label>

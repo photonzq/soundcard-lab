@@ -272,3 +272,26 @@ const CalUnits = (() => {
             levelUnit, linearUnit, common,
             dbfsFromLevel, describe, calibration: () => cal};
 })();
+
+// Level fields in dBFS that take only values at or under 0 (interfaces.md, Section 9.11; framework_plan.md, Section
+// 124): a positive entry is taken as its negative, so that typing 20 sets -20 dBFS without the minus sign. A field
+// opts in with the attribute data-negative-level, and counts only while its largest allowed value, its max, is 0 or
+// less, so that a level shown in dBV or dBu whose top lies above 0 keeps a positive entry as typed. The sign is turned
+// when the entry is committed, before the page reads it: on change, and on Enter, which some panels take as their Set
+// before change fires. Both listen at the document in the capture phase, which runs before the field's own listeners.
+// The field then shows the negative value, and an input event tells the page's listeners of the new text.
+(() => {
+    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+    function turn(e) {
+        const t = e && e.target;
+        if (!t || t.tagName !== "INPUT" || t.type !== "number" || typeof t.hasAttribute !== "function" ||
+            !t.hasAttribute("data-negative-level")) return;
+        const top = parseFloat(t.max);
+        if (!(Number.isFinite(top) && top <= 0)) return;
+        if (t.value === "" || !(Number(t.value) > 0)) return;
+        t.value = "-" + t.value;
+        t.dispatchEvent(new Event("input", {bubbles: true}));
+    }
+    document.addEventListener("change", turn, true);
+    document.addEventListener("keydown", e => { if (e && e.key === "Enter") turn(e); }, true);
+})();

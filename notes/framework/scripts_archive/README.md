@@ -2412,3 +2412,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `multitone_presets/fig_multitone_presets.py` | Figure 377, the eight signals' tones and levels, and Figure 378, the design's flow diagram with the layout check; the PNGs to `figures/`, the PDFs to the git-ignored `research_records/multitone_presets/local/`. | Current |
 | `multitone_presets/section123.md` | The text of plan Section 123 as inserted. | Historical |
 | `multitone_presets/insert_section123.py` | Plan Section 123 at the plan's end, the git-ignore line of `research_records/multitone_presets/local/` and these rows, each staged from the committed text. Argument: the repository root. | Historical |
+
+## Level fields that take a positive entry as its negative (`negative_levels/`, plan Section 124)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `negative_levels/edit_negative_levels.py` | The shared listener at the end of units.js (change and Enter, at the document in the capture phase) and the attribute data-negative-level on the ten fields of Table 310 (index.html, generator.html, fra.html, impedance.html, sweeps.html, lockin.html, calibration.js). Argument: the repository root. | Historical |
+| `negative_levels/notes_negative_levels.py` | Plan Section 124 (the request, Table 310 and the fields left out, how, the checks) and interfaces.md Section 9.11. Argument: the repository root. | Historical |
+| `negative_levels/commit_negative_levels.py` | The commit: the shared files rebuilt from HEAD's versions by the two scripts above, these rows, the render check and the scripts, through a temporary index. | Historical |

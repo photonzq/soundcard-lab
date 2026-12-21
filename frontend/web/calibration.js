@@ -281,6 +281,7 @@ function buildOutputs(n) {
         const tr = document.createElement("tr");
         cell(tr, String(c + 1));
         const lvl = input("number", {min: -60, max: 0, step: "any", value: -10, id: `cal-out-lvl-${c}`});
+        lvl.dataset.negativeLevel = "";  // a positive entry is taken as its negative (units.js; interfaces.md, Section 9.11)
         cell(tr, lvl);
         // One button per row, "Start tone" or "Stop tone" from the state (ui_audit.md, CAL-11), as on the main page.
         // Stop stops tone 1 wherever it plays and leaves its outputs as they were (the gateway gets no channels with

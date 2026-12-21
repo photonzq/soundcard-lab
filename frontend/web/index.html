@@ -645,7 +645,7 @@
                 <label for="tone-lock-bin" title="Plays the centre of the main page's spectrum bin nearest to the frequency asked for, so that a rectangular window shows the tone without leakage. The bin follows the FFT length of the Spectrum panel on the main page, not the generator preview's.">Lock to a spectrum bin</label>
                 <input id="tone-lock-bin" type="checkbox">
                 <label for="level" title="The peak amplitude in dB relative to full scale; a full-scale sine is 0 dBFS">Peak level (dBFS)</label>
-                <span class="knob-field"><input id="level" type="number" max="0" step="any" value="-20"><button type="button" class="knob-open" id="level-knob" aria-label="Step the level digit by digit" title="Step the level digit by digit">±</button></span>
+                <span class="knob-field"><input id="level" data-negative-level type="number" max="0" step="any" value="-20"><button type="button" class="knob-open" id="level-knob" aria-label="Step the level digit by digit" title="Step the level digit by digit">±</button></span>
                 <span>Outputs</span>
                 <span id="outs" class="small">no output stream</span>
             </div>
@@ -715,7 +715,7 @@
                 <label for="src-tones" data-kind="multitone">Tones (Hz)</label>
                 <input id="src-tones" data-kind="multitone" type="text" value="1000 3000">
                 <label for="src-level" data-kind="wave white pink sweep periodic multitone mls">Peak level (dBFS)</label>
-                <input id="src-level" data-kind="wave white pink sweep periodic multitone mls" type="number" max="0"
+                <input id="src-level" data-negative-level data-kind="wave white pink sweep periodic multitone mls" type="number" max="0"
                        step="0.5" value="-20">
                 <label for="src-value" data-kind="dc">Value (FS)</label>
                 <input id="src-value" data-kind="dc" type="number" min="-1" max="1" step="0.01" value="0">
