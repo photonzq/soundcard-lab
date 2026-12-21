@@ -1,0 +1,60 @@
+# index.html, m-spec-help: the Measurements panel's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: 97558c67
+T: The figures come from each channel's averaged spectrum over the band from Band from (Hz) to Band to (Hz); Harmonics
+  sets [[0]].
+
+H: The spectrum they read
+- [[1]] is the power of bin [[2]] in FS² (a full-scale sine centred on a bin gives [[3]], its plotted level [[4]] dBFS),
+  the bins being [[5]] apart for the input's sample rate [[6]] and the FFT length [[7]].
+- [[8]] is the Window's noise bandwidth in bins: 1.00 Rectangular; 1.50 Hann; 2.00 Blackman-Harris, 4 terms; 2.63 the
+  two 7-term windows; 3.77 to 4.54 the flat tops.
+- [[9]] is its main lobe's half width in bins: 1 Rectangular; 2 Hann; 4 Blackman-Harris, 4 terms; 5 Flat top, SciPy
+  and Flat top, HFT90D; 6 Flat top, HFT116D; 7 Blackman-Harris, 7 terms, Albrecht minimum sidelobe, 7 terms and Flat
+  top, HFT144D.
+- The band's bins run from [[10]], the first at or above Band from but at least [[11]] so that the lobe at 0 Hz stays
+  out, to [[12]], the last at or below Band to and [[13]]; [[14]].
+- With physical Units the levels take the channel's offset; ratios do not change.
+
+H: Fundamental and harmonics
+- The Fundamental is the largest bin [[15]] in the band: [[16|block]]
+  and its frequency [[17]] is the lobe's power-weighted centre.
+- The rows Harmonic 2 to Harmonic [[18]] give, for [[19]] (so 9 means the 2nd to the 10th), [[20]] in the same way at
+  the bin nearest [[21]] up to the band's top, with the lobe clipped to the band, and [[22]] dBc; a harmonic whose lobe
+  overlaps one already counted is left out.
+
+H: THD, THD+N, SINAD and SNR
+- With [[23]]: [[24|block]]
+  [[25|block]]
+  THD and THD+N in % are 100 times these ratios, in dB [[26]] of them.
+- For the noise the bins within [[27]] of the fundamental and of each harmonic counted are left out, and the mean of
+  the [[28]] bins left is taken over the whole band: [[29]].
+
+H: Noise and dynamic range
+- Noise in band is [[30]] dBFS, and Noise density is [[31]] dBFS/√Hz, a full-scale sine's power in 1 Hz being 0 dB.
+- Noise, A-weighted and SNR, A-weighted weight each bin by [[32]], the A-weighting's power gain of IEC 61672-1 (0 dB
+  at 1 kHz); they scale the noise to the band by [[33]] and take the SNR against [[34]].
+- ENOB, full scale is [[35]] bits with [[36]].
+- The same figure is Dynamic range, tone at -60 dBFS (AES17), shown while the Level lies from −61 to −59 dBFS, with
+  Dynamic range, A-weighted beside it.
+
+H: Two tones: IMD
+T: With a second tone in the band within 20 dB of the strongest, the rows IMD method, Tone 1 and Tone 2 ([[37]], powers
+  [[38]] and [[39]]), IMD, Second order, d2 and Third order, d3 follow the ratio [[40]]:
+- Above 7, SMPTE/DIN: IMD is the root-sum-square of the sidebands at [[41]] and [[42]] relative to the tone at [[43]],
+  d2 of the first pair and d3 of the second.
+- Below 2, CCIF: d2 is the amplitude at [[44]] and d3 the sum of the amplitudes at [[45]] and [[46]], each over the two
+  tones' summed amplitudes, and IMD the root-sum-square of the three over [[47]].
+- In between, Power: IMD is the root-sum-square of the six products of orders 2 and 3 over [[48]], without d2 and d3.
+
+H: Multitone, crosstalk and dynamic intermodulation
+- With three tones or more within 12 dB of the strongest and 20 dB above the band's median bin, Multitone tones counts
+  them and Multitone TD+N is [[49]], [[50]] being their lobes' summed power.
+- Crosstalk takes the channel with the strongest line in the band and gives, on each other channel, its lobe power at
+  that line's bin relative to the line, where 20 dB or more below it.
+- The rows DIM, DIM d2 and DIM d3 need DIM 30 or DIM 100: a 3.15 kHz filtered square plus a 15 kHz sine, 4:1, on the
+  Generator page under Kind Arbitrary waveform, Waveform source Built-in preset, Preset DIM 30 (3.15 + 15 kHz) or DIM
+  100 (3.15 + 15 kHz).
+- DIM is the root-sum-square of the nine products from 0.75 to 13.35 kHz over the 15 kHz sine, d2 of the five beats of
+  the square's odd harmonics with the sine and d3 of the four beats of their even differences; use the Window
+  Blackman-Harris, 7 terms at 96 kHz (DIM 30) or 192 kHz (DIM 100).

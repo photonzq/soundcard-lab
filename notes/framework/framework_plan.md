@@ -15506,6 +15506,13 @@ the 39 old equations are kept and two new ones added. Its text is 1413 px tall a
 `bubble_tool.py` now joins a number and its unit, and the groups of a number such as 36 860, with no-break spaces
 outside the equations, so that no line ends between them. `fra_page_check.js` and `info_icons_check.js` pass.
 
+**The main page's Measurements note** (`m-spec-help`). It was one paragraph of 4033 characters with 51 equations. It
+now opens with the band and has six heads: the spectrum the figures read (the bins, the windows' noise bandwidths and
+lobe widths, the band's bins, the units), fundamental and harmonics, THD, THD+N, SINAD and SNR, noise and dynamic range,
+two tones and their IMD by method, and multitone, crosstalk and dynamic intermodulation. The facts and all 51 equations
+are the same. Its text is 1318 px tall and scrolls; nothing runs past its width. `page_logic_check.js`,
+`info_icons_check.js` and `header_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
