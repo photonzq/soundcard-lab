@@ -108,8 +108,15 @@
     }
 
     // ---- the markup -------------------------------------------------------------------------------------------------
-    const info = (id, text) => `<button type="button" class="info" id="${id}-i" data-info="${id}" ` +
-        `aria-label="Information">&#xE946;</button><span id="${id}" class="info-pop" popover="manual">${text}</span>`;
+    // cls: an extra class of the bubble, info-wide for a long note that would otherwise scroll (style.css)
+    const info = (id, text, cls = "") => `<button type="button" class="info" id="${id}-i" data-info="${id}" ` +
+        `aria-label="Information">&#xE946;</button><span id="${id}" class="info-pop${cls ? " " + cls : ""}" ` +
+        `popover="manual">${text}</span>`;
+    // a long note's parts, inline elements that style.css lays out as blocks (the note sits inside a heading): a head,
+    // a line of text, and a bulleted item whose wrapped lines hang under its first word
+    const nHead = s => `<span class="info-head">${s}</span>`;
+    const nText = s => `<span class="info-text">${s}</span>`;
+    const nItem = s => `<span class="info-item">\u2022 ${s}</span>`;
     const D = globalThis.ScmDisplay;
     const redrawChoice = v => `<option value="${v}">${v ? `${v} frames/s` : "Automatic"}</option>`;
     const built = !!(document.body && typeof document.body.insertAdjacentHTML === "function" &&
@@ -123,21 +130,35 @@
         document.body.insertAdjacentHTML("beforeend",
             '<dialog id="hdr-settings" class="floating settings-dialog" aria-labelledby="hdr-settings-title">' +
             '<h2><span id="hdr-settings-title">Settings</span></h2>' +
+            // the note in short sentences under three heads, a line each (the user: the earlier single paragraph was
+            // too hard to read); inline markup only, as it sits inside the heading
             '<h3>Audio interface' + info("set-audio-about",
-                "A device, mode, rate or buffer chosen here reopens that stream: the engine closes the device and " +
-                "opens it again as chosen. Input and Output each have a device list, a mode list, a rate list and a " +
-                "buffer list. Shared " +
-                "goes through the system's mixer (on Linux, PipeWire) and runs at its rate, so the rate list holds " +
-                "that rate alone and is off; Exclusive opens the device alone, and the rate list offers the rates " +
-                "the device accepts. On Windows the input's Shared, raw bypasses Windows' processing of the input, " +
-                "which Shared keeps; on Linux a card opens only in exclusive mode. The buffer list asks the device " +
-                "for a buffer of that many milliseconds, Default for the mode's own: in event-driven exclusive mode " +
-                "it is the device's period, which Windows raises to the device's shortest; timer-driven, the buffer " +
-                "polled (200 ms by default); on Linux, event-driven, the period, with three or four periods " +
-                "buffered. Its tooltip gives the size in use. Open input and Open output open " +
-                "a stream while none is open; Reopen input and Reopen output open it again after its device was " +
-                "unplugged or failed, with the device and mode shown. Refresh the device list asks the engine for " +
-                "its devices again, for one plugged in after it started.") + '</h3>' +
+                nText("<b>Choosing anything here reopens that stream.</b> The engine closes the device and opens " +
+                      "it again as chosen. Input and Output each have four lists: the device, the mode, the rate and " +
+                      "the buffer.") +
+                nHead("Mode") +
+                nItem("Shared lets other programs use the device at the same time. The sound passes through the " +
+                      "system's mixer (on Linux, PipeWire) at the mixer's rate, so the rate list shows that one rate " +
+                      "and is greyed out.") +
+                nItem("Shared, raw is the input's Shared on Windows without Windows' processing of the input (its " +
+                      "effects).") +
+                nItem("Exclusive gives this program the device alone, and the rate list offers every rate the " +
+                      "device accepts.") +
+                nItem("On Linux a sound card opens only in Exclusive; Shared uses PipeWire's default device.") +
+                nHead("Buffer") +
+                nText("The buffer list asks the device for a buffer of that many milliseconds; Default leaves it " +
+                      "to the mode. What the number means depends on how the engine waits for the device:") +
+                nItem("In event-driven Exclusive mode on Windows it is one device period. Windows raises a request " +
+                      "below the device's shortest period to that period.") +
+                nItem("Timer-driven, it is the buffer the engine polls, 200 ms by default.") +
+                nItem("On Linux, event-driven, it is one period, with three or four periods buffered.") +
+                nText("The list's tooltip shows the size in use.") +
+                nHead("Buttons") +
+                nItem("Open input and Open output open a stream when none is open.") +
+                nItem("Reopen input and Reopen output open it again after its device was unplugged or failed, with " +
+                      "the device and the mode shown.") +
+                nItem("Refresh the device list looks for devices again, for one plugged in after the engine " +
+                      "started."), "info-wide") + '</h3>' +
             '<div class="settings-audio">' +
             '<div class="form settings-form">' +
             '<label for="in-device">Input</label><select id="in-device"></select>' +
@@ -167,14 +188,18 @@
             '<span id="asio-mark" class="asio-mark" hidden><img id="asio-logo" src="/static/asio-compatible-logo.png" ' +
             'width="80" alt="ASIO Compatible. ASIO is a registered trademark of Steinberg Media Technologies GmbH.">' +
             info("set-asio-about",
-                "ASIO\u00ae: the device lists offer each ASIO driver on the engine's computer as ASIO: followed by " +
-                "its name. Choosing a driver in either list opens it for both the input and the output, with every " +
-                "channel it has; both mode lists then show ASIO, the rate lists hold the rates the driver accepts, " +
-                "and the buffer lists its buffer sizes in frames, the same in both directions. Choosing a Windows " +
-                "device or a mode in either list closes the driver: that direction opens as chosen, and the other " +
-                "goes back to the device and mode it used before the driver, else to Windows' default device. Any " +
-                "of these stops the tone and the signal sources. ASIO is a registered trademark of Steinberg Media " +
-                "Technologies GmbH.") + '</span>' +
+                nHead("ASIO\u00ae") +
+                nText("The device lists show each ASIO driver on the engine's computer as \u201cASIO:\u201d " +
+                      "followed by its name.") +
+                nItem("Choosing a driver in either list opens it for both the input and the output, with all its " +
+                      "channels. Both mode lists then show ASIO, the rate lists show the rates the driver accepts, " +
+                      "and the buffer lists show its buffer sizes in frames, the same in both directions.") +
+                nItem("Choosing a Windows device or a mode in either list closes the driver. That direction opens " +
+                      "as chosen; the other goes back to the device and mode it used before the driver, or else to " +
+                      "Windows' default device.") +
+                nItem("Opening or closing a driver stops the tone and the signal sources.") +
+                nText("ASIO is a registered trademark of Steinberg Media Technologies GmbH."), "info-wide") +
+            '</span>' +
             '</div>' +
             '<div class="buttons"><button type="button" id="dev-refresh">Refresh the device list</button>' +
             '<button type="button" id="in-reopen" disabled>Open input</button>' +

@@ -15213,6 +15213,31 @@ the gateway in a browser was run (`pages_header_check.py`, `page_render_check.py
 | The launcher, in the package build | Compiled with the new texts | Compiled, 0 warnings |
 | `scripts_archive/settings_dialog/render_settings.py` | The dialog in headless Edge on the main and Lock-in pages, Windows and Linux states, looked at by eye; no page errors | Figure 194 |
 
+### 78.4 The audio interface's two notes rewritten to be read at a glance
+
+The user found the note behind the information icon of the heading Audio interface too hard to read: "the text note for
+the device open window shall be written, current too difficult for the user to read". It was a single paragraph that ran
+the lists, the modes, Windows and Linux, both ways the engine waits for the device and the buttons together. It and the
+note beside the ASIO Compatible logo are rewritten with the same facts, in short sentences under heads, one line to each
+point:
+
+- The note on the audio interface opens with what any choice does, that it reopens the stream, and the four lists. Three
+  heads follow: Mode (Shared, Shared raw, Exclusive and Linux's cards, a line each), Buffer (what the list asks, what
+  the number means in each way the engine waits, a line each, and the tooltip with the size in use) and Buttons (Open,
+  Reopen and Refresh the device list, a line each).
+- The ASIO note gives how the drivers appear in the lists, then a line each for choosing a driver, for leaving it and
+  for what both stop, with the trademark line as before.
+- Each point is a bulleted line whose wrapped lines hang under its first word. The notes sit inside the heading, which
+  takes inline elements only, so `settings.js` builds them from spans (`nHead`, `nText`, `nItem`) that `style.css` lays
+  out as blocks (`.info-head`, `.info-text`, `.info-item`).
+- Both notes take the bubble class `info-wide`, 460 px wide and up to 640 px tall, so that the audio note, 486 px tall,
+  reads without scrolling. Elsewhere a bubble stays 340 px wide and at most 400 px tall, which leaves the plots it
+  explains in view; the Settings dialog has no plots behind it.
+
+Checks: `settings_check.js`, `info_icons_check.js`, `header_check.js` and `page_logic_check.js` pass.
+`scripts_archive/settings_dialog/render_settings_notes.py` renders the dialog in a headless Edge with each note open,
+looked at by eye: neither scrolls, and the page reports no error. The dialog was not used with a live engine.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the

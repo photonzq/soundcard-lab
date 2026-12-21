@@ -426,6 +426,15 @@ button.info:focus-visible {
 
 /* A bubble with equations (MathML, the browser's own rendering): wider, with the block equations spaced. */
 .info-pop.info-math { max-width: 460px; }
+/* a long note in a dialog without plots behind it (the Settings dialog's audio interface): wider and taller, so
+   that it reads without scrolling */
+.info-pop.info-wide { max-width: 460px; max-height: min(640px, calc(100vh - 16px)); }
+/* a long note's parts (settings.js: nHead, nText, nItem): inline elements laid out as blocks, an item's wrapped
+   lines hanging under its first word */
+.info-pop .info-head { display: block; font-weight: bold; margin-top: 8px; }
+.info-pop .info-head:first-child { margin-top: 0; }
+.info-pop .info-text { display: block; }
+.info-pop .info-item { display: block; padding-left: 0.9em; text-indent: -0.9em; }
 .info-math math[display="block"] { margin: 6px 0; font-size: 14px; }
 
 dialog.floating, .info-pop { border: 1px solid #707070; }
