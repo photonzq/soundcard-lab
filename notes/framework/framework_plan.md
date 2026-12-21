@@ -6952,9 +6952,14 @@ the loop, the engine rebuilt without a compiler warning:
   (`engine/src/alsa_stream.cpp`; `interfaces.md`, Section 27.3; `preset_file_format.md`), and the check finds both
   directions "already open as the preset has it", nothing skipped.
 
-The suite was not run again as a whole after these. Of the run's failures, `retune_live_check.py` and
-`lockin_end_to_end_check.py` remain, which need more of the tone at the inputs in shared mode than the loop now returns
-($2.0 \times 10^{-5}$ FS rms).
+The suite was not run again as a whole after these. `retune_live_check.py` and `lockin_end_to_end_check.py` needed more
+of the tone at the inputs in shared mode than the loop then returned ($2.0 \times 10^{-5}$ FS rms). After the user
+raised the interface's gains, the three checks the loop's level had failed pass when run again on the loop, the engine
+and the gateway rebuilt at aa4f9e98 without a compiler warning: `loopback_page_check.py` reads a loop gain of $-22.32$
+dB on input 1 and $-18.17$ dB on input 2 at 1 kHz, and $-22.32$ dB in its FRA, 0.0007 dB from the tone's; through
+PipeWire the tone reaches the inputs at $1.10 \times 10^{-4}$ FS rms ($-79.2$ dBFS), just above the $10^{-4}$ FS rms
+`retune_live_check.py` asks; and in `lockin_end_to_end_check.py` PLL 1 locks, its phase error 0.029 rad rms. No failure
+of the third run remains, though the suite has not been run again as a whole.
 
 ### 37.6 Setting up a Linux machine
 
