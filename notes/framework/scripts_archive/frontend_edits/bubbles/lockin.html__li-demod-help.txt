@@ -1,0 +1,40 @@
+# lockin.html, li-demod-help: the Demodulators table's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: 38d6ae82
+T: Each demodulator mixes its input [[0]] with its reference and filters the product: [[1|block]]
+  [[2|block]]
+  [[3]] is the input frame. LP is the low-pass filter chosen in Filter, followed by the Means before each output.
+
+H: The input
+- [[4]] is the sample of Channel A with Input One channel, or that of Channel A less that of Channel B with Difference
+  A − B; full scale is 1.
+- The lock-in reads the unfiltered input: the input filter of the Filters page does not act here.
+
+H: The reference
+- Its phase is [[5]] for a Fixed oscillator or a Generator tone and [[6]] for a PLL (Reference), with [[7]] the Harmonic
+  and [[8]] the Phase offset (°).
+- Fixed oscillator: [[9]], with [[10]] its Frequency (Hz) and [[11]] the input's sample rate, 0 at input frame 0; a step
+  of its digits retunes it and the phase goes on from there.
+- Generator tone: the phase of the tone in Tone (1: the tone generator) at output frame [[12]], [[13]] being the
+  Output-to-input offset in frames.
+- PLL: the phase of the oscillator of the PLL in PLL number, which follows the cosine of its input.
+
+H: The readings
+- For [[14]] it gives [[15]] and [[16]]: [[17]] is then the component's rms value (FS rms, or the Units chosen).
+- [[18]], [[19]] means in phase with the reference's sine (with the reference input's cosine for a PLL), and a component
+  that leads has a positive [[20]], the column θ (°).
+- R (dB) is [[21]] dBFS, 0 dBFS for a full-scale sine.
+- Ref. (Hz) is the demodulation frequency [[22]], [[23]] being the reference's frequency (for a PLL, as at Set
+  demodulator).
+- ENBW (Hz) is the one-sided noise bandwidth of the filter with the means.
+- With Ratio to demodulator [[24]], [[25]] gives the amplitude ratio [[26]] and the phase difference [[27]]; R (dB) is
+  then [[28]], without the [[29]], and the ratio reads 0 while demodulator [[30]] is off or reads 0.
+
+H: State
+- settling until the settling time to 99 % of the filter with the means has passed since Set demodulator, Restart or a
+  retune, and settled after that.
+- no reference while its PLL is stopped or still finding its frequency.
+- overload while a sample of Channel A, or of Channel B with Difference A − B, reached [[31]] within the hold before the
+  latest output, so that the filter still carries the clipped sample: the hold is [[32]] for the poles ([[33]] the Time
+  constant), and for the Synchronous mean its length plus the means' [[34]] frames, [[35]] being the Means before each
+  output and [[36]] the input frames per output.
