@@ -26206,9 +26206,11 @@ engine has ASIO, since the guidelines bind it to ASIO-compatible products; `pack
 files.
 
 **Checks.** On Windows, `build.ps1 -Asio on -RunChecks -Fresh` compiled everything with no warning and passed the 11
-engine diagnostics, the 39 gateway check programs and the 29 page checks; after main was merged in, the same without
-`-Fresh` passed again. On Linux, a `git archive` export of the merged branch built with `build.sh --run-checks` and a
-scratch home folder: no warning, 11 engine diagnostics, 40 gateway check programs and 29 page checks passed (286 s).
+engine diagnostics, the 39 gateway check programs and the 29 page checks. With main merged in, which brought a 40th
+gateway check program, the branch's last commit passed the same run without `-Fresh` (no warning in what it compiled:
+11, 40 and 29). On Linux, `git archive` exports of the merged branch and of its last commit built with
+`build.sh --run-checks` and a scratch home folder: no warning, 11 engine diagnostics, 40 gateway check programs and 29
+page checks passed each time (286 s).
 Among them:
 
 - `asio_core_checks`: the earlier cases and design C's (the numbers above): smoothed scatter 21.6 µs rms against a
