@@ -2181,6 +2181,10 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `pulse_check/naive_commensurate.py` | Plan Section 126.7: the naive 50 % square at $f_s/48$, its odd harmonics against $4A/(\pi k)$ by the DFT formula and by an FFT, and the naive edge's timing error. No arguments. | Current |
 | `pulse_check/section126_7_why.md` | The paragraph of Section 126.7 on why the folding is kept out, as inserted. | Historical |
 | `pulse_check/insert_section126_7_why.py` | That paragraph after 126.7's first one, and these rows. Run from the repository root. | Historical |
+| `pulse_check/compare_elliptic_blep.py` | Plan Section 127: the elliptic BLEP's filter built from its design script's values, its passband, attenuation and group delay; the engine's kernel at 44.1 and 48 kHz; the largest folded line of a 50 % square at 997 Hz for both; the estimate of the elliptic BLEP's placement error. `--json <path>` writes the responses. | Current |
+| `pulse_check/fig_compare_elliptic_blep.py` | Figure 385: the two magnitude responses at 44.1 kHz. No arguments. | Current |
+| `pulse_check/section127.md` | The text of plan Section 127 as inserted. | Historical |
+| `pulse_check/insert_section127.py` | Section 127 at the plan's end and these rows. Run from the repository root. | Historical |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 
