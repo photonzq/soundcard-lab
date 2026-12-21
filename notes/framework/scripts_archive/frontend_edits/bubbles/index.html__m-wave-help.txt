@@ -1,0 +1,40 @@
+# index.html, m-wave-help: the waveform measurements' note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: fbb9b590
+T: From the samples [[0]], [[1]], of each channel's trace shown, full scale being 1, [[2]] being the Time span times the
+  input's sample rate [[3]] (the input after the input filter when one is set; while the scope shows the triggered
+  average, the average's samples).
+
+H: Levels
+- Mean, rms and AC RMS, RMS level and crest factor: [[4|block]]
+  [[5|block]]
+  [[6|block]]
+  with [[7]] and [[8]] the Maximum and the Minimum and [[9]] the Peak to peak, [[10]] being the mean and [[11]] the rms
+  with the mean in it.
+- The RMS level follows AES17: a full-scale sine reads 0 dBFS, a full-scale square +3.01 dBFS.
+- The values are in FS, or with physical Units in V or Pa ([[12]] for a channel of [[13]] volts per full scale), the RMS
+  level then in dBV, dBu or dB SPL.
+
+H: Frequency
+- It first takes a line [[14]]: the same channel's Fundamental from the table below when the trace holds at least two
+  periods of it, otherwise the trace's own largest line from a Hann-windowed FFT zero-padded four times.
+- A moving average over one period of [[15]], [[16]] samples, is removed, and the rising crossings of the result's mean
+  are counted with a hysteresis of 10 % of half its peak-to-peak value, each crossing interpolated between samples:
+  [[17|block]]
+  for [[18]] crossings, [[19]] and [[20]] being the first and the last in sample periods.
+- With fewer than two crossings it is [[21]].
+
+H: Pulse rows (IEEE 181)
+- The Low level [[22]] and the High level [[23]] are the most common values in the lower and the upper half of a
+  histogram of the trace with 100 bins from its minimum to its maximum, each the centre of its bin; [[24]].
+- The Rise time runs from the first upward crossing of [[25]] to the next upward crossing of [[26]], and the Fall time
+  from the first downward crossing of [[27]] to the next downward crossing of [[28]], each crossing interpolated between
+  samples.
+- The Overshoot is [[29]] %, at least 0.
+- The Pulse width runs from the first upward crossing of [[30]] to the next downward one, and the Duty cycle is the width
+  times the Frequency, shown only up to 100 % (above, the two do not belong to one pulse train).
+- The trace counts as a pulse train only when [[31]] exceeds a tenth of the Peak to peak and at least half of its
+  samples lie within [[32]] of one of the two levels (a square wave or a train of pulses, not a sine or noise);
+  otherwise every pulse row shows "⁠-⁠".
+- The edges are those of the trace shown: at least a few samples per edge are needed, so a rise time near one sample
+  period is the trace's resolution, not the signal's.

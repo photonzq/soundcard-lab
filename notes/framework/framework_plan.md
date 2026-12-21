@@ -15542,6 +15542,12 @@ independent frames, and vector averaging with the scope's trigger. The facts and
 text is 942 px tall and scrolls; nothing runs past its width. `page_logic_check.js`, `info_icons_check.js` and
 `header_check.js` pass.
 
+**The main page's waveform measurements note** (`m-wave-help`). It was one paragraph of 2505 characters with 33
+equations. It now opens with the samples it reads and has three heads: levels (mean, rms, AC RMS, RMS level and crest
+factor, AES17, units), frequency (the line it starts from and the counted crossings), and the pulse rows of IEEE 181.
+The facts and all 33 equations are the same. Its text is 858 px tall and scrolls; nothing runs past its width.
+`page_logic_check.js`, `info_icons_check.js` and `header_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
