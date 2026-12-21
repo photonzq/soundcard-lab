@@ -8,6 +8,19 @@ const start = el("start");
 // The automatic refinement's tick box and gear (refine_ui.js; framework_plan.md, Section 108.10): its settings travel
 // in the start message, from which the gateway sends a stepped run's code 89, and in the kept form.
 const refineUi = ScmRefine.mount({prefix: "fra", box: el("refine"), gear: el("refine-gear"), sweeps: false});
+// The decay views, a pop-up of the Room acoustics panel (fra_decay.js; interfaces.md, Section 13.10).
+const decayUi = FraDecay.mount({
+    send: m => {
+        if (socket?.readyState !== WebSocket.OPEN) return false;
+        socket.send(JSON.stringify(m));
+        return true;
+    },
+    impulse: () => (impulse && impulseMode() ? impulse : null),
+    band: () => roomBandSelected(roomShown()),
+    fileStem: run => fileStem("impulse", run),
+    panel: el("room-panel"),
+    button: el("room-decay-open"),
+});
 // The curve fit of poles and zeros (fra_fit.js; framework_plan.md, Section 111.15; interfaces.md, Section 13.8): a
 // non-modal dialog that Fit… under the measurements' list opens; its settings travel in the kept form.
 const fitUi = FraFit.mount({
@@ -780,6 +793,7 @@ function showRoom() {
     const r = impulseMode() ? roomShown() : null;
     el("room-panel").hidden = !r;
     if (!r) {
+        decayUi.close();  // a pop-up of the panel goes with it
         roomCursor = null;
         el("room-cursor").textContent = "";
         el("room-cursor").title = "";
@@ -817,6 +831,7 @@ function showRoom() {
             el("room-band").value = b.label;
             roomCursor = null;
             showRoom();
+            decayUi.onBand();
         });
         const add = (text, cls = "", tip = "") => {
             const td = document.createElement("td");
@@ -976,6 +991,7 @@ async function loadImpulse(data) {
     loadingImpulse = null;
     impulse = data;
     impulseSamples = samples;
+    decayUi.onImpulse();  // the pop-up, when open, asks for the new impulse's slices
     // the old gated result stays on show until the new gate's reply replaces it (requestGate below); on the stepped
     // method's view nothing of it shows, and the method's change asks for the new impulse's gate
     if (!impulseMode()) gatedResult = undefined;
@@ -2511,7 +2527,9 @@ function connect() {
         else if (m.type === "fra_room") {
             roomResult = m;
             displayResult();
+            decayUi.onBand();  // a new run's bands
         }
+        else if (m.type === "fra_decay") decayUi.onMessage(m);
         else if (m.type === "fra_sti") {
             stiResult = m;
             displayResult();
@@ -3111,7 +3129,7 @@ el("sti-csv").addEventListener("click", () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-el("room-band").addEventListener("change", () => { roomCursor = null; showRoom(); });
+el("room-band").addEventListener("change", () => { roomCursor = null; showRoom(); decayUi.onBand(); });
 roomPlot.canvas.addEventListener("pointermove", event => {
     const r = impulseMode() ? roomShown() : null;
     const b = roomBandSelected(r);

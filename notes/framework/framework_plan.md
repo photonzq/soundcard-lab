@@ -29196,7 +29196,7 @@ the FRA page's Room acoustics panel. The panel already resolves the decay in tim
 frequency as finely as its window allows, so that a mode or a resonance that rings longer than its neighbours shows as a
 ridge of its own. Room modes inside one octave, and a loudspeaker's resonances over a few milliseconds, are what such
 views are for. This section sets out the views, what the program has for them, the two places they can be computed, and
-the settings and questions for the user. Nothing is built yet.
+the settings and questions for the user; Section 122.8 says what was built.
 
 ### 122.1 The octave's decay curve hides what rings inside the octave
 
@@ -29235,7 +29235,7 @@ plots it, slice by slice, against frequency.
 
 **The cumulative spectral decay (CSD).** The integral of Eq. 479, with a taper $w_L$ that rises over the rise time $T_r$
 up to the delay, so that the cut makes no step, and with its right end fixed at $t_0 + T_w$, $t_0$ the impulse's peak
-and $T_w$ the window's width:
+and $T_w$ the width of the window's right side, which REW calls the Window [M6, graph_waterfall.html]:
 
 $$
 C(\tau, f) = \int_{\tau - T_r}^{t_0 + T_w} h(t)\, w_L(t - \tau)\, w_R(t)\, e^{-j2\pi f t}\, dt . \tag{480}
@@ -29245,15 +29245,18 @@ Each slice is shorter than the one before, so its frequency resolution worsens a
 CSD mode and recommends it where the late response sinks into the noise, for drive units and cabinets [M6,
 graph_csd.html].
 
-**The sliding window (waterfall).** The whole window, of fixed width $T_w$, moves with the delay:
+**The sliding window (waterfall).** The whole window, the rise time $T_r$ before the delay and the right side $T_w$
+after it, moves with the delay, and the two widths together set the resolution [M6, graph_waterfall.html]:
 
 $$
-W(\tau, f) = \int h(t)\, w(t - \tau)\, e^{-j2\pi f t}\, dt, \qquad \Delta f \approx \frac{1}{T_w} . \tag{481}
+W(\tau, f) = \int h(t)\, w(t - \tau)\, e^{-j2\pi f t}\, dt, \qquad \Delta f \approx \frac{1}{T_r + T_w} . \tag{481}
 $$
 
-Every slice keeps the resolution $\Delta f$ of its width: 500 ms gives 2 Hz, enough for the modes of Figure 374, and 10
-ms, a gated loudspeaker measurement, gives 100 Hz. REW draws its waterfall so, with a Hann left side of width $T_r$
-ending at the delay and a Tukey 0.25 right side [M6, graph_waterfall.html].
+Every slice keeps the resolution $\Delta f$ of its whole width: a rise time of 100 ms and a window of 500 ms give
+$1/(0.1\ \mathrm{s} + 0.5\ \mathrm{s}) = 1.67$ Hz, enough for the modes of Figure 374, and a rise time of 1 ms with a
+window of 10 ms, a gated loudspeaker measurement, give $1/(0.011\ \mathrm{s}) = 90.9$ Hz. REW draws its waterfall so,
+with a Hann left side of width $T_r$ ending at the delay and a Tukey 0.25 right side of width $T_w$ [M6,
+graph_waterfall.html].
 
 **How the panel's curve and the slices meet.** With a rectangular left edge and the octave's band-filtered response
 $h_b$, $C_b(\tau, f)$ is the Fourier transform of $h_b$ cut before $\tau$, and Parseval's theorem gives the panel's
@@ -29314,8 +29317,8 @@ them.*
 
 | View | What moves | Frequency resolution | Time axis | Suits | Offered by |
 |---|---|---|---|---|---|
-| Cumulative spectral decay (Eq. 480) | The left edge only; the right end stays | Coarser with each slice, $1/(t_0 + T_w - \tau)$ | Seconds | Drive units and cabinets over a few milliseconds, where the late response is noise | REW's CSD mode [M6, graph_csd.html]; ARTA [M2, §6] |
-| Sliding window (Eq. 481) | The whole window, of fixed width | The same in every slice, $1/T_w$ | Seconds | Room modes over hundreds of milliseconds | REW's Fourier waterfall [M6, graph_waterfall.html]; ARTA's STFT sonogram [M2, §6] |
+| Cumulative spectral decay (Eq. 480) | The left edge only; the right end stays | Coarser with each slice, $1/(t_0 + T_w + T_r - \tau)$ | Seconds | Drive units and cabinets over a few milliseconds, where the late response is noise | REW's CSD mode [M6, graph_csd.html]; ARTA [M2, §6] |
+| Sliding window (Eq. 481) | The whole window, of fixed width | The same in every slice, $1/(T_r + T_w)$ | Seconds | Room modes over hundreds of milliseconds | REW's Fourier waterfall [M6, graph_waterfall.html]; ARTA's STFT sonogram [M2, §6] |
 | Burst decay (Eq. 483) | The envelope at each frequency | A fraction of each frequency, $b$ octaves (Eq. 484) | Periods of each frequency | Resonances of different frequencies compared by their $Q$ (Eq. 485) | REW [M6, graph_waterfall.html]; ARTA [M2, p. 119] |
 
 ### 122.3 What the program has
@@ -29380,7 +29383,7 @@ the user's to set (none is chosen here).*
 | Setting | View | REW's documentation | Here |
 |---|---|---|---|
 | Rise time $T_r$, the left side's width | CSD, sliding window | 100 ms by default, "aimed at revealing room resonances"; 1.0 ms or lower for drive units and cabinets [M6, graph_csd.html] | To set |
-| Window width $T_w$ | CSD, sliding window | Sets the resolution, shown beside it; around 10 ms for drive units [M6, graph_csd.html] | To set |
+| Window $T_w$, the right side's width | CSD, sliding window | With the rise time it sets the resolution, shown beside it [M6, graph_waterfall.html]; around 10 ms for drive units [M6, graph_csd.html] | To set |
 | Time range and slices | CSD, sliding window | The slice interval is the range over the slices less one: 300 ms and 51 slices give 6 ms [M6, graph_waterfall.html] | To set |
 | Points and smoothing | CSD, sliding window | 96 points per octave, 1/48 octave smoothing at least, up to 1/3 octave [M6, graph_csd.html] | To set |
 | Bandwidth $b$ | Burst decay | 1/3 or 1/6 octave [M6, graph_waterfall.html] | To set |
@@ -29395,4 +29398,132 @@ the user's to set (none is chosen here).*
    slices as curves on one plot, as Figure 374(b); or both, with a switch.
 4. **Which frequency range:** the band picked in the Room acoustics table (Broadband the measured band, an octave row
    that octave), or always the measured band, with range fields of the pop-up's own.
-5. **The settings' values** of Table 305, and whether the pop-up saves its slices as CSV, as REW exports them. 
+5. **The settings' values** of Table 305, and whether the pop-up saves its slices as CSV, as REW exports them.
+
+### 122.7 The user's choices, and the export exchangeable with REW
+
+The user chose all three views of Table 304, computed in the gateway (design A, Figure 375), drawn in 3D as the
+waterfall window draws its slices (`wf3d.js`), over the band picked in the Room acoustics table (Broadband the measured
+band, an octave row that octave). The settings start from one of two cases the pop-up offers, each field editable after:
+**Room**, the sliding window with a rise time of 100 ms, a window of 500 ms, 300 ms in 51 slices, 1/48 octave smoothing
+at 96 points per octave, and for the burst decay 1/3 octave over 40 periods in 201 slices at 48 points per octave; and
+**Speaker**, the cumulative spectral decay with a rise time of 1 ms, a window of 10 ms and 10 ms in 51 slices. The
+pop-up saves its slices with **Save CSV**.
+
+The user asked that the export be exchangeable with REW. REW's documentation says what it can take in: a frequency
+response or an impedance as text, frequency then magnitude and, optionally, phase, one point per line, only lines that
+begin with a number read, at least five of them with rising frequency; and an impulse response as WAV, AIFF, FLAC or
+MP3, up to about 60 s, from which REW generates its own spectral decay and waterfall [M6, dataimport.html]. It takes in
+no decay or waterfall data in any form: its spectral decay and waterfall need the impulse response, "not possible when
+importing frequency response text files" [M6, dataimport.html]. Its own export of slices is "as text" [M6,
+graph_csd.html; graph_waterfall.html], and no page of its help states that text's layout, so it cannot be copied
+exactly. Hence:
+
+1. **The impulse response is what goes to REW.** The FRA page's impulse WAV (`fra_impulse_wav`,
+   `gateway/src/fra_calc.cpp`) is 32-bit IEEE float, mono, at the run's rate, with a cue at the reference origin, a few
+   seconds long: within what REW documents it loads. REW sets its decay windows from the impulse's peak [M6,
+   graph_csd.html], so the cue does not change its slices. Not tried in REW itself, which is not installed on this
+   computer.
+2. **The views compute as REW's do,** so that REW given the same impulse and settings draws the same slices: the
+   reference at the impulse's peak, a Hann left side of the rise time ending at the reference, a Tukey 0.25 right side,
+   the CSD with its right end fixed, 96 points per octave with 1/48 octave smoothing, and the burst decay from a complex
+   Morlet wavelet of 1/3 or 1/6 octave at 48 points per octave from 10 Hz [M6, graph_csd.html; graph_waterfall.html].
+   The pop-up names its settings as REW does (Rise time, Window, Time range, Slices, Smoothing, CSD mode; for the burst
+   decay its bandwidth and the span in periods), so that the user can set REW the same way.
+3. **The CSV follows REW's text conventions:** header lines that begin with `* ` and give the measurement, the view, the
+   band and every setting; values separated by a comma and a space; the frequency in Hz first, rising; then one column
+   of levels in dB per slice, headed by its delay in ms (or in periods for the burst decay). A spreadsheet or a script
+   reads it as it reads REW's text exports. REW itself can import no file of slices; one slice saved alone, frequency
+   and level, is a frequency response REW can import.
+ 
+
+### 122.8 The decay views as built
+
+The decay views are built as design A (Figure 375) with the choices of Section 122.7, so that the analysis stays in C++
+beside the gate and the room parameters and the page only draws. The gateway computes the slices from the impulse it
+keeps (`gateway/src/decay_views.cpp`, the FRA's action `decay` in `gateway/src/fra.cpp`), and the pop-up of the Room
+acoustics panel asks for them and draws them (`frontend/web/fra_decay.js`, opened by **Decay…** beside the panel's band
+list). Interfaces.md, Section 13.10, gives the request, the computation, the reply, the page and the CSV. Building them
+settled what the design left open on the points below and moved one setting of the Speaker case. Neither a live
+measurement nor REW has been tried with them; REW is not installed on this computer.
+
+**The Window is REW's right side, and the resolution takes both sides.** REW's help says that its Window control "sets
+the Right Hand window width" and that the overall width, left side plus right side, sets each slice's resolution [M6,
+graph_waterfall.html]. The design took the window as the whole width; Eqs. 480 and 481 and Tables 304 and 305 now say it
+as REW does. The resolution the pop-up shows is the first slice's, by Eq. 481: for the Room case
+$1/(0.1\ \mathrm{s} + 0.5\ \mathrm{s}) = 1.67$ Hz, where the design had 2 Hz, and for the Speaker case
+$1/(0.001\ \mathrm{s} + 0.010\ \mathrm{s}) = 90.9$ Hz, where it had 100 Hz.
+
+**The Speaker case's time range is 9 ms.** In the CSD the right end stays at $t_0 + T_w$, so the slice at a delay $\tau$
+after the peak is $T_r + T_w - \tau$ wide, and at $\tau = T_w$ only its rising left side would be left; REW's help says
+that in CSD mode the window should be longer than the time range [M6, graph_waterfall.html]. The gateway refuses a time
+range that is not shorter than the window. The user chose the Speaker case with a window of 10 ms and a range of 10 ms;
+the case starts with a range of 9 ms instead, 51 slices 0.18 ms apart, the last from 8 ms to 10 ms after the peak, 2 ms
+wide, a resolution of $1/(0.002\ \mathrm{s}) = 500$ Hz. A window of 11 ms with the range of 10 ms is the other way,
+keeping the user's range.
+
+**The burst decay's level is its own band's.** Eq. 483 leaves the wavelet's scale open. Each frequency's band is a
+Gaussian of unit gain at $f$, and its envelope is divided by the band's own response, at its centre, to a unit impulse
+there, so that a unit impulse reads 0 dB at the reference at every frequency and for either band. REW's help gives no
+scale, so its burst levels may differ from these by a constant for each bandwidth; the slopes of Eq. 485 do not.
+
+**The burst decay stops a little lower than REW's.** REW's help takes the burst from 10 Hz up to where its band reaches
+half the sample rate [M6, graph_waterfall.html]. Here the band's upper edge $f\,2^{b/2}$ stays under $0.45 f_s$, the top
+of the room parameters' band (interfaces.md, Section 13.4) and of the other two views. At 48 kHz with 1/3 octave the
+burst decay reaches $0.45 \times 48\,000 \times 2^{-1/6} = 19\,243$ Hz, where REW's would reach
+$24\,000 \times 2^{-1/6} = 21\,382$ Hz.
+
+**Slices too many for the plot's height are thinned in the drawing only.** `wf3d.js` gives a slice its share of the
+height, $0.55 H$, and each step between two slices' baselines the rest shared out, at least one device pixel; more
+slices than the rest holds run off the plot's top, as the burst case's 201 slices did in the first render. The pop-up
+draws every slice while each step keeps 2 px, and otherwise every $s$-th from the first: $s$ the smallest step that
+fits, or a larger one that divides the slices less one, so that the slices drawn keep even delays and end on the last,
+as long as it still draws at least half as many as fit. In the render check's plot the burst case draws 51 of its 201
+slices, every fourth, and the band line says "51 of 201 slices drawn"; the cursor reads the slices drawn, and Save CSV
+writes all 201.
+
+**The level range is the pop-up's.** The plot's top is the next 10 dB step above the largest level plus 1 dB, and a
+field Level range (dB), 60 dB to begin with, sets how far below it the floor lies, as REW's colour scheme has a top and
+a range (Table 305).
+
+**The delays are written as short decimals.** The gateway rounded each delay to $10^{-6}$ by multiplying a whole number
+by $10^{-6}$, which wrote 0.2 periods as 0.19999999999999998; it now divides the whole number by $10^{6}$, which gives
+the double nearest the decimal, so that Save CSV's column names read 0.2 periods. The check counts each delay's
+characters in the reply.
+
+**The checks** (Table 306). The gateway's check program works on made-up responses at 48 kHz whose decay is known: the
+wavelet's width against Eq. 484, a unit impulse, one resonance at 1 kHz with $Q = 20$, and the three modes of Figure
+374. A resonance $h(t) = e^{-\sigma t} \sin(2\pi f t)$ with
+$\sigma = \pi f/Q = \pi \times 1000/20 = 157.08\ \mathrm{s^{-1}}$ decays, by Eq. 486 with
+$60/T_{60} = 20 \log_{10}(e)\,\sigma$, at $8.6859 \times 157.08 = 1364.4$ dB/s, that is 1.3644 dB/ms ($T_{60} = 44.0$
+ms), and by Eq. 485 at $27.29/20 = 1.3644$ dB per period. The render check runs the pop-up in a headless Edge against a
+stand-in gateway whose slices NumPy computes as interfaces.md, Section 13.10, says; `fra_page_check.js` loads the module
+with the page's other scripts. On Windows the full build with its checks (`build.ps1 -RunChecks`) passes, 82 check
+programs with none failing and no compiler warning, and the render check, which runs on its own, passes; the Linux test
+computer has not built it yet.
+
+*Table 306. The decay views' checks: the gateway's on made-up responses at 48 kHz
+(`gateway/checks/decay_views_check.cpp`, 24 checks) and the pop-up's in a headless Edge
+(`frontend/checks/fra_decay_render_check.py`, 20 checks), all passing.*
+
+| Check | Value | Reference | Error |
+|---|---|---|---|
+| Wavelet width of 1/3 octave, Eq. 484 | 1.144440 periods | 1.14444 periods | $1.1 \times 10^{-7}$ |
+| Wavelet width of 1/6 octave, Eq. 484 | 2.292700 periods | 2.2927 periods | $3.1 \times 10^{-7}$ |
+| Unit impulse: first slice of the sliding window and of the CSD, largest level from 100 Hz to 10 kHz | $1.9 \times 10^{-15}$ dB | 0 dB | $1.9 \times 10^{-15}$ dB |
+| Unit impulse: burst decay at the reference, largest level | $1.2 \times 10^{-14}$ dB | 0 dB | $1.2 \times 10^{-14}$ dB |
+| Resonance at 1 kHz, $Q = 20$: the sliding window's slope at 1 kHz, Eq. 486 | $-1.364376$ dB/ms | $-1.364376$ dB/ms | $6.9 \times 10^{-10}$ dB/ms |
+| Resonance at 1 kHz, $Q = 20$: the burst decay's slope at 1 kHz, Eq. 485 | $-1.364355$ dB per period | $-1.364376$ dB per period | $2.1 \times 10^{-5}$ dB per period |
+| Resonance at 1 kHz, $Q = 20$: the CSD's last slice under its first | at least 20 dB | 20 dB | held |
+| Three modes of Figure 374 at 200 ms, Room case: 54 Hz under the lower of 50 Hz and 58 Hz | 15.7 dB (levels 25.3, 6.8 and 22.5 dB) | at least 10 dB | held |
+| Refusals, the reach past the response's end, the reply's fields (957 points, 1.6667 Hz) | the texts and counts | as in interfaces.md, Section 13.10 | none |
+| Delays in the burst decay's reply, 201 slices over 40 periods | 201 delays, the longest 4 characters | 4 characters | none |
+| The pop-up: the three cases' requests, the form's pairs (9 and 7), the band line, the drawing, the cursor, the slices drawn (51 of 201), Save CSV, a refusal, no script errors | 20 checks | all pass | none |
+
+Left for the user:
+
+1. **The Speaker case's time range:** 9 ms as built, or a window of 11 ms with the range of 10 ms.
+2. **The Level range's starting value,** 60 dB.
+3. **The thinning of the drawing** at 2 px a step, or fewer slices in the burst case than 201.
+4. **A measurement in a room and the same impulse in REW,** compared slice by slice, which only the user's setup can
+   give.

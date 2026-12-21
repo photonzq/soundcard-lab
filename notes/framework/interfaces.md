@@ -3848,6 +3848,115 @@ and SciPy, else skipped and said so, plan Section 121.5; `--write DIR` for MATLA
 `notes/framework/scripts_archive/fra_export/fra_export_matlab_check.m`, `fra_page_check.js` (the list's buttons) and
 `notes/framework/scripts_archive/pz_fit/pzfit_dialog_render.py` (the buttons in a headless Edge, the downloads run).
 
+### 13.10 Decay views of the impulse response
+
+The FRA page's decay views (framework_plan.md, Section 122): slices of the impulse response kept for the run, each a
+level against frequency at a delay after the impulse's peak, in three views, the sliding window, the cumulative spectral
+decay (CSD) and the burst decay, with REW's definitions and names (framework_plan.md, Section 122.7). The gateway
+computes them on the page's request (`gateway/src/decay_views.cpp`); a pop-up of the Room acoustics panel draws them
+(`web/fra_decay.js`).
+
+**The request.** The page sends `{type: "fra", action: "decay", run, revision, view, low_hz, high_hz, ...}` with the
+fields of its view; a field left out takes the default.
+
+| Field | Views | Meaning | Default |
+|---|---|---|---|
+| `run` | All | The run of the impulse kept (`fra_impulse`'s `run`) | Needed |
+| `revision` | All | Any value, returned as it came, so that the page drops the replies to its older requests | `null` |
+| `view` | All | `"window"` (sliding window), `"csd"` or `"burst"` | `"window"` |
+| `low_hz`, `high_hz` | All | The band (Hz), low above 0 and below high | 20, 20 000 |
+| `slices` | All | The slices, 2 to 401, whole | 51 |
+| `ppo` | All | Points per octave of the frequency grid, 1 to 192, whole | 96 |
+| `rise_ms` | Window, CSD | Rise time: the left side's width, before the delay (ms, more than 0) | 100 |
+| `window_ms` | Window, CSD | Window: the right side's width, after the delay (sliding window) or after the peak (CSD) (ms, more than 0) | 500 |
+| `range_ms` | Window, CSD | Time range: the last slice's delay (ms, 0 or more; in the CSD less than `window_ms`) | 300 |
+| `smoothing` | Window, CSD | $N$ of the 1/$N$ octave smoothing, 1 to 96, 0 for none, whole | 48 |
+| `bandwidth` | Burst | The band, 3 for 1/3 octave or 6 for 1/6 octave | 3 |
+| `periods` | Burst | The span in periods of each frequency, more than 0 and at most 200 | 40 |
+
+**What the gateway computes.** The delays count from the impulse's peak $t_0$ (`peak_frame`, the largest
+$\lvert h \rvert$); samples outside the kept impulse count as zeros. Below, $f_\mathrm{lo}$ and $f_\mathrm{hi}$ are
+`low_hz` and `high_hz`, $K$ the slices, $P$ the points per octave, $R$ the time range and $S$ the span in periods. The
+work runs on a copy of the impulse with the gateway's lock released, as the gate's response does.
+
+- **Sliding window and CSD** (the plan's Eqs. 480 and 481). Slice $k$ lies at the delay $\tau_k = R\,k/(K - 1)$, rounded
+  to a sample. Its window starts the rise time before the delay with a Hann half rising over $n_r$ samples,
+  $w_j = 0.5 - 0.5\cos(\pi (j + 0.5)/n_r)$, and goes on with the right side of $n_w$ samples, flat and then a Hann half
+  over its last quarter (Tukey 0.25), which starts at the delay in the sliding window and at the peak in the CSD, whose
+  right end so stays at $t_0 +$ `window_ms` for every slice. The windowed samples are transformed with a real FFT of the
+  power of two at least $\max(4(n_r + n_w), 16\,384)$, and each level is $10 \log_{10}$ of the power averaged over the
+  bins within half of 1/$N$ octave on either side of the point, or, where no bin falls inside (or with no smoothing),
+  interpolated linearly between the two bins around it; a unit impulse at the peak reads 0 dB in the first slice. The
+  grid is $f_i = f_1\, 2^{i/P}$ from $f_1 = \max(f_\mathrm{lo}, 1\ \mathrm{Hz})$ up to $\min(f_\mathrm{hi}, 0.45 f_s)$.
+  The resolution reported is the first slice's, $f_s/(n_r + n_w)$.
+- **Burst decay** (the plan's Eqs. 483 and 484). The grid runs from $\max(f_\mathrm{lo}, 10\ \mathrm{Hz})$ up to
+  $\min(f_\mathrm{hi}, 0.45 f_s\, 2^{-b/2})$, $b$ the band in octaves (1/3 or 1/6). At each frequency $f$, with
+  $\sigma_t f$ from Eq. 484 and $\sigma_f = 1/(2\pi\sigma_t)$, the response from $t_0 - 6\sigma_t$ to
+  $t_0 + S/f + 6\sigma_t$ is transformed, multiplied by the Gaussian $e^{-(f' - f)^2/(2\sigma_f^2)}$, and turned back
+  with its Hilbert transform (the spectrum times $-j$); the envelope, the magnitude of the two, is divided by the band's
+  own response to a unit impulse at its centre, $(1/N)$ times the Gaussian summed over all $N$ bins, so that a unit
+  impulse reads 0 dB at the reference. Slice $k$ reads it at $t_0 + n_k/f$, $n_k = S\,k/(K - 1)$, linearly between
+  samples, as $20 \log_{10}$ of it.
+
+**The reply.** `fra_decay`, to the page that asked:
+
+| Field | Meaning |
+|---|---|
+| `run`, `revision`, `view` | As asked (`run` 0 when the request had none) |
+| `error` | Present only when refused, with none of the fields below |
+| `settings` | The settings used: `low_hz`, `high_hz`, `slices`, `ppo`, and `rise_ms`, `window_ms`, `range_ms`, `smoothing` or `bandwidth`, `periods` |
+| `freq_hz` | The grid (Hz, to $10^{-4}$) |
+| `delays`, `delay_unit` | Each slice's delay from the peak, to $10^{-6}$ and written as the shortest decimal, in `"ms"` or, for the burst decay, `"periods"` |
+| `levels` | One array per slice, the first at the peak: a level in dB (to 0.01) per point of `freq_hz`, `null` where there is none |
+| `resolution_hz` | Sliding window and CSD only: the first slice's resolution, $1/(T_r + T_w)$ |
+| `peak_ms` | The peak, the delays' reference, in ms after the reference origin (frame 0 of the impulse) |
+| `note` | Empty, or "The later slices reach past the recorded response's end, N ms after its peak, and take zeros there." when the burst decay's span at its lowest frequency, the CSD's fixed right end (its window) or the sliding window's range plus window passes the kept impulse's end |
+
+The refusals: "Choose the view: window, csd or burst."; "Enter whole numbers for the slices, the points per octave, the
+smoothing and the band."; "The impulse response is no longer available." (no `run`, another run kept, or none); "There
+is no impulse response."; "The impulse response has no peak inside it."; "Give the band a low frequency above 0 and
+below its high one."; "Take 2 to 401 slices."; "Take 1 to 192 points per octave."; for the burst decay "The burst
+decay's band is 1/3 or 1/6 octave.", "Take a span of more than 0 and at most 200 periods." and "The band lies outside
+what the burst decay shows: from 10 Hz to just under 0.45 times the rate."; for the other two "Enter finite times.",
+"Give the rise time more than 0 ms.", "Give the window more than 0 ms.", "Give a time range of 0 ms or more.", "The rise
+time and the window need a few samples each at this rate.", "Make the rise time and the window shorter: at most 2^20
+samples together.", "Take a smoothing of 1/1 to 1/96 octave, or 0 for none.", in the CSD "In the cumulative spectral
+decay the window's right end stays: make the time range shorter than the window.", and "The band lies outside what the
+views show: up to 0.45 times the rate."; and "Out of memory for the transform.".
+
+**The page.** **Decay…** (`#fra-room-decay-open`), beside the Room acoustics panel's band list, opens the floating
+dialog `#fra-decay-dialog` (Section 9.10) beside the panel; Close and Escape shut it, and it shuts when the panel is
+hidden. It holds View and Case, then the view's fields: Rise time (ms), Window (ms), Time range (ms) and Smoothing, or
+Band (1/3 or 1/6 octave) and Span (periods); then Slices, Points per octave and Level range (dB). Each field's label is
+hidden with it. The cases fill the fields: **Room**, the sliding window with 100 ms, 500 ms, 300 ms, 51 slices, 1/48
+octave and 96 points per octave; **Speaker**, the CSD with 1 ms, 10 ms, 9 ms, 51 slices, 1/48 octave and 96 points per
+octave; both with the burst decay's 1/3 octave, 40 periods, 201 slices and 48 points per octave. The band is the room
+table's picked row (Broadband the measured band, up to $0.45 f_s$). The page asks when the dialog opens and at once when
+the view or the case changes, 250 ms after another field changes or a new impulse or band arrives (Level range only
+draws again), and ignores a reply whose `revision` is not its last. A line under the form gives the band, its edges and
+the resolution, and, when the plot cannot hold every slice, how many it draws; the message line gives the note or the
+refusal in the error colour.
+
+The plot draws the slices one behind another in 3D with `wf3d.js` at 45 degrees, each slice $0.55$ of the plot's height,
+the first at the back, over a logarithmic frequency axis, its top the next 10 dB above the largest level plus 1 dB and
+its floor Level range below that (60 dB at first). It draws every slice while each step between two slices' baselines
+keeps 2 px, else every $s$-th from the first, $s$ the smallest step that fits or a larger one dividing the slices less
+one while it draws at least half as many (framework_plan.md, Section 122.8). The cursor line gives the frequency, the
+delay and the level of the slice drawn nearest the pointer, and is emptied by new slices.
+
+**Save CSV** writes `fra-N-decay-<view>.csv` (N as Save room's) in REW's text conventions, lines ending in CR LF: header
+lines that begin with `* ` (the measurement and run, the view, the band and resolution, the settings, the reference, the
+unit), the last `* Freq(Hz), 0 ms, 6 ms, ...` (or periods); then a line per frequency, rising, the frequency to
+$10^{-4}$ Hz and a level per slice to 0.01 dB, empty where there is none, separated by a comma and a space. REW imports
+no decay data; it computes its own decay views from the impulse WAV (**Save WAV**, `fra_impulse_wav`), and with the same
+settings it should draw the same slices, which has not been tried (framework_plan.md, Section 122.8).
+
+**Checks.** `gateway/checks/decay_views_check.cpp` (Eq. 484's widths, a unit impulse, a resonance's slopes against Eqs.
+485 and 486, three modes, the refusals, the reach past the end, the reply's fields and its delays' text);
+`frontend/checks/fra_decay_render_check.py` (the pop-up in a headless Edge against a stand-in gateway: the cases'
+requests, the form's pairs, the band line, the drawing, the cursor, the slices drawn, Save CSV, a refusal);
+`fra_page_check.js` loads `wf3d.js` and `fra_decay.js` with the page.
+
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 
 The page offers the averages of Section 11.2 with a length set as a number of segments, as a duration, or open until

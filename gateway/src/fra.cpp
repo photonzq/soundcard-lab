@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "civetweb.h"
+#include "decay_views.h"
 #include "defaults.h"
 #include "fra_fit.h"
 #include "generator.h"
@@ -806,6 +807,51 @@ bool fra_handle(const char* kind, const Msg* m) {
             emit_page(m->page, json_text(d, o));
             yyjson_mut_doc_free(d);
         }
+        return true;
+    }
+
+    // The decay views of the impulse kept (interfaces.md, Section 13.10): computed from a copy with the lock released,
+    // as the gate is, and sent to the page that asked.
+    if (action == "decay") {
+        yyjson_val* rev = mget(m, "revision");
+        int64_t req_run = -1;
+        const bool have_run = parse_int_arg(mget(m, "run"), &req_run);
+        DecayRequest rq;
+        DecayResult res;
+        bool whole = true;
+        auto whole_of = [&](const char* key, int def) {
+            const double v = mnum(m, key, def);
+            if (!std::isfinite(v) || v != std::floor(v) || std::fabs(v) > 1e6) {
+                whole = false;
+                return def;
+            }
+            return static_cast<int>(v);
+        };
+        rq.low_hz = mnum(m, "low_hz", rq.low_hz);
+        rq.high_hz = mnum(m, "high_hz", rq.high_hz);
+        rq.rise_ms = mnum(m, "rise_ms", rq.rise_ms);
+        rq.window_ms = mnum(m, "window_ms", rq.window_ms);
+        rq.range_ms = mnum(m, "range_ms", rq.range_ms);
+        rq.periods = mnum(m, "periods", rq.periods);
+        rq.slices = whole_of("slices", rq.slices);
+        rq.ppo = whole_of("ppo", rq.ppo);
+        rq.smoothing = whole_of("smoothing", rq.smoothing);
+        rq.bandwidth = whole_of("bandwidth", rq.bandwidth);
+        if (!decay_view_of(mstr(m, "view", "window"), &rq.view)) res.error = "Choose the view: window, csd or burst.";
+        else if (!whole)
+            res.error = "Enter whole numbers for the slices, the points per octave, the smoothing and the band.";
+        else if (!g_has_impulse || !have_run || static_cast<uint64_t>(req_run) != g_impulse.run)
+            res.error = "The impulse response is no longer available.";
+        if (res.error.empty()) {
+            const FraImpulse imp_copy = g_impulse;
+            gw_unlock();
+            res = decay_compute(imp_copy, rq);
+            gw_lock();
+        }
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* o = decay_json(d, res, rq, have_run && req_run >= 0 ? static_cast<uint64_t>(req_run) : 0, rev);
+        emit_page(m->page, json_text(d, o));
+        yyjson_mut_doc_free(d);
         return true;
     }
 
