@@ -15637,6 +15637,12 @@ time. The facts are the same; the four energy ratios, the equation too wide, are
 the 18 old equations are kept and two new ones added. Its text is 658 px tall and scrolls; nothing runs past its width.
 `fra_page_check.js` and `info_icons_check.js` pass.
 
+**The FRA page's loop plot note** (`fra-polar-help`). It was one paragraph of 1788 characters with 10 equations. It now
+opens with what the plot draws from which measurement and has three heads: Nyquist (the curve, the critical point,
+stability, the nearest approach and the sensitivity, Range), Nichols, and the cursor. The facts and all 10 equations
+are the same. Its text is 576 px tall and scrolls; nothing runs past its width. `fra_page_check.js` and
+`info_icons_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the

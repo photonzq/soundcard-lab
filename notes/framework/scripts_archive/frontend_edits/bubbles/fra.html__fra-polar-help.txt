@@ -1,0 +1,30 @@
+# fra.html, fra-polar-help: the loop plot's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: 0c4b2ec0
+T: Loop plot draws the loop's response in one plot, Nyquist or Nichols, from the gain and phase of the measurement
+  picked last under Measurements (H1 solid, H2 dashed with a reference input), in the ratio the loop margins use: V/V
+  under a Volts choice of Units with both factors K known, FS/FS otherwise.
+
+H: Nyquist
+- It draws [[0|block]]
+  on equal scales, [[1]] being the unwrapped phase, with the unit circle dashed (where the curve meets it the gain is
+  0 dB) and the critical point [[2]], or [[3]] when Loop margins is Unstable at 0° (the response is then the ratio
+  across an injection point, minus the loop gain).
+- Only the measured positive frequencies are drawn; the negative ones would be the curve's mirror image in the real
+  axis.
+- For a loop gain measured with the loop opened, and an open loop that is stable itself, the closed loop is stable when
+  the curve with its mirror image does not encircle the critical point.
+- The line above the plot gives the nearest approach of H1 to the critical point, [[4|block]]
+  with [[5]] the loop gain ([[6]], or [[7]] at Unstable at 0°) and [[8]] the sensitivity, whose peak it gives in dB,
+  [[9]]: a common single figure of robustness (6 dB is a usual limit).
+- Range limits the plot to ±2, ±5 or ±20 about 0 on its shorter side, for a loop whose gain at low frequencies is
+  large; All points fits the whole curve, at least ±1.2.
+
+H: Nichols
+- It draws the gain in dB against the unwrapped phase in degrees, with the critical points at 0 dB and at the unstable
+  phase plus any multiple of 360°.
+- The phase margin is the curve's horizontal distance from the nearest one where it crosses 0 dB, the gain margin its
+  vertical distance where it crosses that phase.
+
+H: The cursor
+- The pointer on either plot moves the frequency cursor of the other plots.
