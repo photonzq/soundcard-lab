@@ -2141,6 +2141,12 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `sti_check/stipa_wrap_fix.py` | After `note_stipa_set_aside.py`: Section 106.10's paragraph on what is left rewrapped at 120 characters, in the staged text and the working file alike. Argument: the repository root. | Historical |
 | `sti_check/notes_fra_running.py` | The STI's levels refused after any FRA run, as the user found: plan Section 106.10's paragraph on a run that has ended (its phase complete, cancelled or failed, kept until the next start) and the phases that refuse in interfaces.md's `sti` `measure` row. Run from the repository root. |
 | `sti_check/readme_fra_running.py` | These two rows. Run from the repository root. |
+| `sti_check/sti_dialog_procedure.py` | The STI levels dialog's information note (`fra.html`, `fra-sti-d-help`) rewritten as the user asked: the measurement in four numbered steps, then how the levels are taken, the other sources and the calibration, in the Settings notes' headed layout (`info-wide`). Run from the repository root. |
+| `sti_check/render_sti_dialog_note.py` | The dialog with that note open in a headless Edge on free ports, pages served as files (`settings_dialog/render_settings.py`'s helpers): whether the note scrolls, its size and a picture. Arguments: the repository root, an output folder. |
+| `sti_check/sti_averaging_time.py` | Plan Section 125's numbers: the octave filters' statistical bandwidth, each level's scatter against the averaging time (Eq. 489) with a Monte Carlo of the meter, the periodic test noise's scatter, and the speech-to-noise ratio's and the STI's (Eqs. 490 and 491; Tables 311 and 312). `--json <path>` writes them for the figures. |
+| `sti_check/fig_sti_averaging.py` | Figures 379 and 380 from those numbers; the PNGs to `figures/`, the PDFs to the git-ignored `research_records/sti_averaging/local/`. Argument: the numbers' JSON. |
+| `sti_check/section125.md` | The text of plan Section 125 as inserted. |
+| `sti_check/insert_section125.py` | Section 125 at the plan's end, the git-ignore line and these rows. Run from the repository root. |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 
