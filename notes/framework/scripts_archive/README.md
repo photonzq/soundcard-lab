@@ -2172,6 +2172,12 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `pulse_check/probe_windows.cmd` | Builds `engine_core` into a folder of its own and the probe against it with Visual Studio's tools, then runs it. Arguments: the repository root, the build folder. | Current |
 | `pulse_check/section126_6.md` | The text of plan Section 126.6 as inserted. | Historical |
 | `pulse_check/insert_section126_6.py` | Section 126.6 after Table 316, the table's new row and these rows. Run from the repository root. | Historical |
+| `pulse_check/why_blep.py` | Plan Section 126.7's numbers: a 50 % square at 997 Hz with band-limited steps and naive, the oversampled naive square's remaining aliases (Eq. 495), the work a frame takes against additive synthesis, and the kernel's Kaiser design (Table 318). `--json <path>` writes them. | Current |
+| `pulse_check/fig_why_blep.py` | Figure 383: the two spectra. Argument: the numbers' JSON. | Current |
+| `pulse_check/section126_7.md` | The text of plan Section 126.7 as inserted. | Historical |
+| `pulse_check/insert_section126_7.py` | Section 126.7 at the end of Section 126 and these rows. Run from the repository root. | Historical |
+| `pulse_check/rewrap_section126_7.py` | After the insert: a line of 124 characters rewrapped in `section126_7.md` and the plan. Run from the repository root. | Historical |
+| `pulse_check/reflow_section126_7.py` | After the rewrap: the paragraph it touched reflowed at 120 characters, formulas and code spans never split. Run from the repository root. | Historical |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 
