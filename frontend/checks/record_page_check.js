@@ -130,9 +130,12 @@ check(`FIL-3: the size line ("${e1.size}") (1 = 'Size: 1.00 GB, 43 min 3 s (387 
 check(`FIL-3: the free line ("${e1.free}") (1 = 'Free: 120.00 GB, about 86.1 h', numbers in boxes)`,
       e1.free === "Free: 120.00 GB, about 86.1 h" && e1.freeEl.title === e1.free &&
       (e1.freeEl.innerHTML.match(/class="fw"/g) || []).length === 2 && !/status-/.test(e1.freeEl.className) ? 1 : 0, 1, 0);
+// The text of the panel's bubble as it reads, its heads' and items' tags left out (framework_plan.md, Section 78.6)
+const aboutText = () => ((root.innerHTML.match(/id="rec-about" class="info-pop"[^>]*>([\s\S]*?)<\/span><\/h2>/) || [])[1] || "")
+    .replace(/<[^>]*>/g, "");
 check("FIL-3: the rules are not on the lines but in the panel's bubble (1 = yes)",
       !/size limit stops|needs about the same/.test(e1.size + e1.free) &&
-      /id="rec-about" class="info-pop"[^>]*>[^<]*Size limit set to Stop at a size stops it at Stop at \(GB\)/.test(root.innerHTML) &&
+      /Size limit set to Stop at a size stops it at Stop at \(GB\)/.test(aboutText()) &&
       /<h2>Record<button type="button" class="info" id="rec-about-i" data-info="rec-about"/.test(root.innerHTML) ? 1 : 0, 1, 0);
 deliver(stateMsg({estimate: {bytes_per_s: 387200, streams: {}, free_bytes: 1.5e9, free_seconds: 3874,
                              seconds: 2582.64, bytes: 1e9, limit_seconds: 2582.64},
@@ -194,7 +197,7 @@ for (const [what, est, settings, text, caution] of [
           /msg-line/.test(f.el.className) ? 1 : 0, 1, 0);
 }
 check("the bubble names the file-size limit and RF64 (1 = yes)",
-      /id="rec-about" class="info-pop"[^>]*>[^<]*file system limits a file's size[^<]*RF64/.test(root.innerHTML) ? 1 : 0,
+      /file system limits a file's size[\s\S]*RF64/.test(aboutText()) ? 1 : 0,
       1, 0);
 $("rec-limit").value = "none";
 $("rec-limit").fire("change");

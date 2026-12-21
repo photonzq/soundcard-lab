@@ -1,0 +1,37 @@
+# record.js, rec-about: the Record panel's note, in the headed form (framework_plan.md, Section 78.6). The bubble is
+# written in record.js's template string, so the text holds no backquote and no dollar sign followed by a brace.
+# Written from the bubble as bubble_tool.py extract gave it; the same facts. The name's pattern is written with
+# no-break hyphens, so that it is not split across lines.
+# base: 39a5247b
+T: The panel records the Streams chosen into the Folder as the engine delivers them: the 32-bit float samples (.f32),
+  the block records (.blocks) and a sidecar (.json), always.
+
+H: What Record writes
+- When it ends, also save as: WAV saves the recording when it ends as WAV too, 32-bit float (RF64 past 4 GB); HDF5
+  as one file with the samples, the block records and the sidecar. Either needs about the recording's size again.
+- Start in the past (s) takes frames the engine's ring still holds, as far back as the recorder reaches (with the
+  engine's default ring, about 10.6 s at 48 kHz).
+- An empty Folder is the default folder, ~/ the home folder; an empty Name is rec- with the date and time.
+
+H: Size, free space and the file system
+- The Size line gives what the recording writes, 4 bytes per sample of each channel of each stream at its sample rate,
+  for the Length (s) or per hour; a GB here is 10⁹ bytes.
+- Size limit set to Stop at a size stops it at Stop at (GB).
+- The Free line gives the free space on the folder's disk and how long it lasts at that rate. A recording with a length
+  or a size limit that would not fit, with its export, is not started.
+- The third line warns when the folder's file system limits a file's size (FAT32: 4.29 GB, which Windows also reports
+  for Google Drive's drive): a recording with a length or a size limit whose file would pass it is not started, and one
+  without stops there with a write error.
+- With the WAV export, a file past WAV's 4.29 GB is saved as RF64, which the third line notes.
+
+H: Recording on a trigger: Arm once, Arm repeatedly
+- They start a recorder that waits for the Trigger (its box below) and records each event into files of its own, named
+  by the Name as a prefix (rec when it is empty), the trigger's date and time and the event's number:
+  NAME‑YYYYMMDD‑HHMMSS‑N.
+- An event runs from Start in the past (s) before its first trigger, as far as the ring reaches, to Time after the last
+  trigger (s) after its last; a trigger within that time extends the event.
+- Armed once, it ends after one event; armed repeatedly, it records every event until Disarm, which lets an event that
+  runs finish, or Stop, which ends it at once.
+- A length and a size limit apply to Record only.
+- The bar shows the time since the event's last trigger against the time after it.
+- Before arming, the folder's disk must hold one event of the two times, with its export.
