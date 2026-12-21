@@ -6,7 +6,9 @@ after --also go into the same commit as read, and this script's README row is ad
 from the repository's root:
 
     python <this file> <page> <id>                    (writes the paragraph into the working plan)
-    python <this file> <page> <id> --commit [--also <file> ...]"""
+    python <this file> <page> <id> --commit [--also <file> ...]
+    python <this file> --fix <name> [--commit --also <file> ...]   (a change that is no bubble, its paragraph
+                                                                     bubbles/<name>.plan.md)"""
 import os
 import subprocess
 import sys
@@ -51,8 +53,54 @@ def with_row(text):
     return "\n".join(lines)
 
 
+def fix(a):
+    """A change that goes with the rewrites but is no bubble (a check that reads a bubble's text): its paragraph
+    bubbles/<name>.plan.md at the end of Section 78.6 and the files after --also, committed as read."""
+    name = a[1]
+    parf = f"{FE}/bubbles/{name}.plan.md"
+    par = (REPO / parf).read_text(encoding="utf-8")
+    if "--commit" not in a:
+        p = REPO / PLAN
+        p.write_text(with_paragraph(p.read_text(encoding="utf-8"), par), encoding="utf-8", newline="\n")
+        print("written", PLAN)
+        return
+    also = a[a.index("--also") + 1:]
+    head = git("rev-parse", "HEAD").decode().strip()
+    work_plan = (REPO / PLAN).read_bytes().decode("utf-8").replace("\r\n", "\n")
+    if par.strip() not in work_plan:
+        sys.exit("plan: the working file lacks the paragraph")
+    blobs = {PLAN: with_paragraph(git("show", f"{head}:{PLAN}").decode("utf-8"), par).encode("utf-8"),
+             parf: par.encode("utf-8")}
+    for f in also:
+        blobs[f] = (REPO / f).read_bytes()
+    msg = f"{name}: what the bubble rewrites needed besides the bubbles (plan Section 78.6)\n\n{' '.join(par.split())}\n"
+    write_commit(head, blobs, msg, name)
+
+
+def write_commit(head, blobs, msg, label):
+    fd, idx = tempfile.mkstemp(prefix="scm-index-")
+    os.close(fd)
+    os.remove(idx)
+    env = dict(os.environ, GIT_INDEX_FILE=idx)
+    git("read-tree", head, env=env)
+    for f, data in blobs.items():
+        if b"\0" in data:
+            sys.exit(f"{f}: NUL bytes, a stale read")
+        sha = git("hash-object", "-w", "--stdin", f"--path={f}", inp=data).decode().strip()
+        git("update-index", "--add", "--cacheinfo", f"100644,{sha},{f}", env=env)
+    tree = git("write-tree", env=env).decode().strip()
+    c = git("commit-tree", tree, "-p", head, "-F", "-", inp=msg.encode()).decode().strip()
+    git("update-ref", "-m", f"commit: {label}", "refs/heads/main", c, head)
+    os.remove(idx)
+    print(head[:8], "->", c[:8])
+    print(git("diff", "--stat", head, c).decode())
+
+
 def main():
     a = sys.argv[1:]
+    if a[:1] == ["--fix"]:
+        fix(a)
+        return
     page, pid = a[0], a[1]
     src = f"{FE}/bubbles/{page}__{pid}.txt"
     parf = f"{FE}/bubbles/{page}__{pid}.plan.md"
@@ -83,25 +131,9 @@ def main():
         blobs[README] = with_row(head_readme).encode("utf-8")
     for f in also:
         blobs[f] = (REPO / f).read_bytes()
-    first = par.strip().split("\n")[0]
     body = " ".join(par.split())
     msg = f"{page}: the {pid} information bubble rewritten under heads (plan Section 78.6)\n\n{body}\n"
-    fd, idx = tempfile.mkstemp(prefix="scm-index-")
-    os.close(fd)
-    os.remove(idx)
-    env = dict(os.environ, GIT_INDEX_FILE=idx)
-    git("read-tree", head, env=env)
-    for f, data in blobs.items():
-        if b"\0" in data:
-            sys.exit(f"{f}: NUL bytes, a stale read")
-        sha = git("hash-object", "-w", "--stdin", f"--path={f}", inp=data).decode().strip()
-        git("update-index", "--add", "--cacheinfo", f"100644,{sha},{f}", env=env)
-    tree = git("write-tree", env=env).decode().strip()
-    c = git("commit-tree", tree, "-p", head, "-F", "-", inp=msg.encode()).decode().strip()
-    git("update-ref", "-m", f"commit: bubble {pid}", "refs/heads/main", c, head)
-    os.remove(idx)
-    print(head[:8], "->", c[:8], first[:60])
-    print(git("diff", "--stat", head, c).decode())
+    write_commit(head, blobs, msg, f"bubble {pid}")
 
 
 if __name__ == "__main__":

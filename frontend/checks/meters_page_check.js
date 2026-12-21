@@ -281,6 +281,9 @@ function openPage(store) {
     return page;
 }
 
+// The text of an element and of everything inside it, as a browser's textContent gives it (this stand-in's textContent
+// holds an element's own text only): an information bubble written in heads and items (framework_plan.md, 78.6)
+const allText = e => [e.textContent, ...e.children.map(allText)].join(" ");
 const titleOf = p => p.querySelector(".meter-title").textContent;
 const textOf = p => p.querySelector(".meter-value .num .fw").textContent;
 const shown = p => {  // the number a panel shows, or NaN for the dash of no value
@@ -1612,8 +1615,8 @@ console.log("the harmonic fit's readings as meters and trend traces");
     check("  the tone and window lists disabled again (1 = yes)",
           F.byId("mt-harm-tone").disabled && F.byId("mt-harm-window").disabled ? 1 : 0, 1, 0);
     check("the information texts: the fit as a measurement of its own, the readings marked (fit) (1 = yes)",
-          F.byId("mt-harm-help").textContent.includes("is a measurement of its own") &&
-          F.byId("mt-help").textContent.includes("The readings marked (fit)") ? 1 : 0, 1, 0);
+          allText(F.byId("mt-harm-help")).includes("is a measurement of its own") &&
+          allText(F.byId("mt-help")).includes("The readings marked (fit)") ? 1 : 0, 1, 0);
 }
 
 // ---- the layout kept by the gateway (plan Section 86.14; interfaces.md, Section 19.4) ---------------------------------
@@ -1833,9 +1836,9 @@ console.log("the Note reading and the samples, s and RPM units");
           fp.querySelector(".meter-value .num").title === "The gateway gives no sample rate for the periodicity" ? 1 : 0,
           1, 0);
     check("the information text describes the Note, its gate and the units (1 = yes)",
-          N.byId("mt-help").textContent.includes("A Note panel names") &&
-          N.byId("mt-help").textContent.includes("Gate (dBFS)") &&
-          N.byId("mt-help").textContent.includes("Four-stroke engine") ? 1 : 0, 1, 0);
+          allText(N.byId("mt-help")).includes("A Note panel names") &&
+          allText(N.byId("mt-help")).includes("Gate (dBFS)") &&
+          allText(N.byId("mt-help")).includes("Four-stroke engine") ? 1 : 0, 1, 0);
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
