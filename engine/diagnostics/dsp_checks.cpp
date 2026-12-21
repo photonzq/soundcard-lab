@@ -166,6 +166,43 @@ static void check_waves() {
           0.0, 0.01);
 }
 
+// Edges on frames (framework_plan.md, Section 126.6): at fs / N every edge of a pulse one frame wide and of a 50 %
+// square falls on a frame, a 64-bit phase a little short of it where N times the step falls short of 2^64. Such an edge
+// was once put on the wrong side of its frame, a whole step off in one to three of the first periods at 323 of these
+// frequencies; every period must now repeat the last one's samples.
+static void check_edges_on_frames() {
+    std::printf("band-limited edges that fall on frames: every period the same\n");
+    int bad_freqs = 0;
+    double worst = 0.0;
+    for (int shape_case = 0; shape_case < 2; ++shape_case) {
+        for (int N = 8; N <= 400; ++N) {
+            if (shape_case == 1 && N % 2) continue;
+            const double d = shape_case == 0 ? 1.0 / N : 0.5;
+            const int periods = 400;
+            Generator g;
+            gen_init(&g, 1, kFs);
+            gen_add_wave(&g, 1, WAVE_SQUARE, static_cast<double>(kFs) / N, 0.5, d, 0.0, 0, UINT64_MAX, 0);
+            std::vector<float> y = render(&g, static_cast<uint32_t>((periods + 1) * N));
+            gen_free(&g);
+            double w = 0.0;
+            for (int i = 0; i < periods * N; ++i) w = std::max(w, std::fabs(static_cast<double>(y[i]) - y[i + N]));
+            if (w > 1e-6) ++bad_freqs;
+            worst = std::max(worst, w);
+        }
+    }
+    check("frequencies fs/N, N = 8 to 400, a pulse one frame wide and a 50 % square: any period unlike the next",
+          bad_freqs, 0, 0);
+    check("  the largest difference between a sample and the one a period later (FS)", worst, 0.0, 1e-6);
+    // the case found first: 1000 Hz, frames 48 and 49 as frames 96 and 97
+    Generator g;
+    gen_init(&g, 1, kFs);
+    gen_add_wave(&g, 1, WAVE_SQUARE, 1000.0, 0.5, 1.0 / 48.0, 0.0, 0, UINT64_MAX, 0);
+    std::vector<float> y = render(&g, 200);
+    gen_free(&g);
+    check("1000 Hz, a pulse one frame wide: frame 48 as frame 96 (FS)", y[48], y[96], 1e-6);
+    check("  frame 49 as frame 97 (FS)", y[49], y[97], 1e-6);
+}
+
 static void check_noise_kinds() {
     std::printf("pink noise, periodic noise and multitone\n");
     const uint32_t n = 1u << 20;
@@ -5850,6 +5887,7 @@ static void check_lockin_phase() {
 int main() {
     std::printf("checks of the engine's signal generation and processing\n");
     check_waves();
+    check_edges_on_frames();
     check_noise_kinds();
     check_mls_sweep_table_burst();
     check_averaging();

@@ -726,12 +726,25 @@ static double tone_value(const Generator* g, Source* s, uint64_t n, uint64_t dph
 }
 
 // The corrections of all events of one kind (phase position theta, as a 64-bit phase) within the kernel around frame
-// n: `a` frames since the latest event, one event per cycle of `period` frames.
+// n, one event per cycle of `period` frames: `since` frames since the latest event and `until` frames until the next.
+// Each is taken from the exact 64-bit difference that is the smaller of the two, phase - theta or theta - phase, so
+// that its conversion to a double keeps its few significant bits. Converting phase - theta when it lies just under
+// 2^64 rounded it up to 2^64, which put an event lying up to 1024 phase units after the frame exactly on it (until =
+// 0, counted as after the event) while the naive level, from the exact comparison, still counted the frame as before
+// it: a whole step off (framework_plan.md, Section 126.6).
 static double blep_sum(uint64_t phase, uint64_t theta, double period, bool ramp) {
-    double a = static_cast<double>(phase - theta) / kTwoTo64 * period;  // frames since the latest event
+    const uint64_t x = phase - theta;  // phase units since the latest event
+    double since, until;
+    if (x < (uint64_t(1) << 63)) {
+        since = static_cast<double>(x) / kTwoTo64 * period;
+        until = period - since;
+    } else {
+        until = static_cast<double>(uint64_t(0) - x) / kTwoTo64 * period;  // 2^64 - x, exact
+        since = period - until;
+    }
     double sum = 0.0;
-    for (double tau = a; tau < kZ; tau += period) sum += ramp ? blep_q(tau) : blep_r(tau);
-    for (double tau = a - period; tau > -kZ; tau -= period) sum += ramp ? blep_q(tau) : blep_r(tau);
+    for (double tau = since; tau < kZ; tau += period) sum += ramp ? blep_q(tau) : blep_r(tau);
+    for (double tau = -until; tau > -kZ; tau -= period) sum += ramp ? blep_q(tau) : blep_r(tau);
     return sum;
 }
 

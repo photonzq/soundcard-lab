@@ -41,25 +41,39 @@ static double series(uint32_t shape, uint32_t K, uint64_t P, bool integral) {
     return v;
 }
 
-// The corrections of the events of one kind within the stretched edge kernel: `a` frames since the latest event, one
-// event per `period` frames, the kernel's time axis scaled by alpha (its cutoff 0.45 alpha fs). A step J gives J times
-// the sum of r(alpha tau); a change D of slope per frame gives D times the sum of q(alpha tau) / alpha (generator.cpp).
-static double edge_sum(double a, double period, double alpha, bool ramp) {
+// Frames since the latest event at the 64-bit phase e and until the next, for the phase P and `period` frames a
+// cycle, each from the exact difference that is the smaller of the two (as blep_sum in generator.cpp): a double
+// made of a difference just under 2^64 rounds up to 2^64 and puts an event lying just after the frame on it, while
+// the level, from the exact comparison, still counts the frame as before it (framework_plan.md, Section 126.6).
+static void since_until(uint64_t P, uint64_t e, double period, double* since, double* until) {
+    const uint64_t d = P - e;
+    if (d < (uint64_t(1) << 63)) {
+        *since = static_cast<double>(d) / kTwoTo64 * period;
+        *until = period - *since;
+    } else {
+        *until = static_cast<double>(uint64_t(0) - d) / kTwoTo64 * period;
+        *since = period - *until;
+    }
+}
+
+// The corrections of the events of one kind within the stretched edge kernel: the events at the 64-bit phase e, one
+// per `period` frames, about the phase P; the kernel's time axis scaled by alpha (its cutoff 0.45 alpha fs). A step J
+// gives J times the sum of r(alpha tau); a change D of slope per frame gives D times the sum of q(alpha tau) / alpha
+// (generator.cpp).
+static double edge_sum(uint64_t P, uint64_t e, double period, double alpha, bool ramp) {
     const double zt = static_cast<double>(kGenEdgeHalfWidth) / alpha;
+    double since, until;
+    since_until(P, e, period, &since, &until);
     double sum = 0.0;
-    for (double tau = a; tau < zt; tau += period)
+    for (double tau = since; tau < zt; tau += period)
         sum += ramp ? gen_blep_ramp_residual(alpha * tau) / alpha : gen_blep_residual(alpha * tau);
-    for (double tau = a - period; tau > -zt; tau -= period)
+    for (double tau = -until; tau > -zt; tau -= period)
         sum += ramp ? gen_blep_ramp_residual(alpha * tau) / alpha : gen_blep_residual(alpha * tau);
     return sum;
 }
 
-// Frames since the latest event at phase e (cycles) for a phase x.
-static double since(double x, double e, double period) {
-    double d = x - e;
-    d -= std::floor(d);
-    return d * period;
-}
+// The events' phases: a quarter, a half and three quarters of a cycle.
+constexpr uint64_t kQuarter = uint64_t(1) << 62, kHalf = uint64_t(1) << 63, kThreeQuarters = kHalf + kQuarter;
 
 // The shape's value s, or its integral S, at the 64-bit phase P, band-limited as the part is (gen_mod.h).
 static double shape_eval(uint32_t shape, uint32_t K, double alpha, double period, uint64_t P, bool integral) {
@@ -69,7 +83,10 @@ static double shape_eval(uint32_t shape, uint32_t K, double alpha, double period
         return integral ? -c / (2.0 * kPi) : s;
     }
     if (alpha <= 0.0) return series(shape, K, P, integral);
-    const double x = static_cast<double>(P) / kTwoTo64;
+    // the phase's top 53 bits, exact, so that x stays below 1 and compares with 1/4, 1/2 and 3/4 exactly as P does;
+    // the edges' times come from P itself (edge_sum). Rounded to the nearest double, a phase within 1024 of 2^64
+    // became 1.0 (framework_plan.md, Section 126.6).
+    const double x = static_cast<double>(P >> 11) * (1.0 / 9007199254740992.0);  // 2^-53
     const double p = period;
     switch (shape) {
     case MOD_TRIANGLE:
@@ -78,30 +95,30 @@ static double shape_eval(uint32_t shape, uint32_t K, double alpha, double period
             return v - 0.125;
         } else {
             double v = x < 0.25 ? 4.0 * x : x < 0.75 ? 2.0 - 4.0 * x : 4.0 * x - 4.0;
-            v += (-8.0 / p) * edge_sum(since(x, 0.25, p), p, alpha, true);
-            v += (8.0 / p) * edge_sum(since(x, 0.75, p), p, alpha, true);
+            v += (-8.0 / p) * edge_sum(P, kQuarter, p, alpha, true);
+            v += (8.0 / p) * edge_sum(P, kThreeQuarters, p, alpha, true);
             return v;
         }
     case MOD_SQUARE:
         if (integral) {
             double v = (x < 0.5 ? x : 1.0 - x) - 0.25;
-            v += (2.0 / p) * edge_sum(since(x, 0.0, p), p, alpha, true);
-            v -= (2.0 / p) * edge_sum(since(x, 0.5, p), p, alpha, true);
+            v += (2.0 / p) * edge_sum(P, 0, p, alpha, true);
+            v -= (2.0 / p) * edge_sum(P, kHalf, p, alpha, true);
             return v;
         } else {
             double v = x < 0.5 ? 1.0 : -1.0;
-            v += 2.0 * edge_sum(since(x, 0.0, p), p, alpha, false);
-            v -= 2.0 * edge_sum(since(x, 0.5, p), p, alpha, false);
+            v += 2.0 * edge_sum(P, 0, p, alpha, false);
+            v -= 2.0 * edge_sum(P, kHalf, p, alpha, false);
             return v;
         }
     case MOD_SAWTOOTH:
         if (integral) {
             double v = (x < 0.5 ? x * x : (1.0 - x) * (1.0 - x)) - 1.0 / 12.0;
-            v -= (2.0 / p) * edge_sum(since(x, 0.5, p), p, alpha, true);
+            v -= (2.0 / p) * edge_sum(P, kHalf, p, alpha, true);
             return v;
         } else {
             double v = x < 0.5 ? 2.0 * x : 2.0 * x - 2.0;
-            v -= 2.0 * edge_sum(since(x, 0.5, p), p, alpha, false);
+            v -= 2.0 * edge_sum(P, kHalf, p, alpha, false);
             return v;
         }
     default: return 0.0;
