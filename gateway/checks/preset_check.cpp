@@ -79,8 +79,8 @@ void check_kept_settings() {
     send(R"({"type":"fra","action":"settings","settings":{"fit":{"mode":"fixed","poles":6,"k":2.5,"floor":"x"}}})");
     check_text("  the curve fit's settings set inside fit, one of the wrong kind left out (floor)",
                field("/fra_settings/fit"),
-               R"({"mode":"fixed","poles":6,"zeros":20,"test":"chi2","k":2.5,"s0":2.0,"weights":"snr","floor":0.0,)"
-               R"("delay_mode":"none","delay":0.0})");
+               R"({"mode":"fixed","poles":6,"zeros":20,"test":"chi2","k":2.5,"s0":2.0,"weights":"snr","floor":0.003,)"
+               R"("delay_mode":"fitted","delay":0.0,"stable":true})");
 
     check_text("the Sweeps' settings at the start: none held (null)", field("/sweep_settings"), "null");
     send(R"({"type":"sweep","action":"settings","settings":{"stimulus":"din","response":1,"reference":null,

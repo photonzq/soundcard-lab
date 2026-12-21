@@ -147,6 +147,12 @@ bool parse_settings(yyjson_val* s, PzSettings* ps, std::string* error) {
         return false;
     }
     ps->cancel = c != nullptr && yyjson_get_bool(c);
+    yyjson_val* st = yyjson_obj_get(s, "stable");
+    if (st != nullptr && !yyjson_is_bool(st)) {
+        *error = "settings.stable: true or false";
+        return false;
+    }
+    if (st != nullptr) ps->stable = yyjson_get_bool(st);  // absent: the default, true
     return read_roots(yyjson_obj_get(s, "fixed_poles"), "settings.fixed_poles", &ps->fixed_poles, error) &&
            read_roots(yyjson_obj_get(s, "fixed_zeros"), "settings.fixed_zeros", &ps->fixed_zeros, error);
 }
@@ -196,6 +202,7 @@ yyjson_mut_val* settings_json(yyjson_mut_doc* d, const PzSettings& s) {
     jset_num_or_null(d, o, "f_lo", s.f_lo > 0.0 ? s.f_lo : kNaN);
     jset_num_or_null(d, o, "f_hi", s.f_hi);
     jset_bool(d, o, "cancel", s.cancel);
+    jset_bool(d, o, "stable", s.stable);
     jset_val(d, o, "fixed_poles", root_list(d, s.fixed_poles));
     jset_val(d, o, "fixed_zeros", root_list(d, s.fixed_zeros));
     return o;

@@ -39,12 +39,15 @@ struct PzSettings {
     double k = 3.0;               // Eq. 456: chi2/nu at most 1 + k sqrt(2 / nu)
     double s0 = 2.0;              // Eq. 457: V0 at most S0 R
     int weights = PZ_WEIGHTS_SNR;
-    double floor = 0.0;           // Eq. 459: the relative noise of a point at least this
-    int delay_mode = PZ_DELAY_NONE;
+    double floor = 3e-3;          // Eq. 459: the relative noise of a point at least this (plan Section 118.5, O1)
+    int delay_mode = PZ_DELAY_FITTED;  // fitted by default (Section 118.5, O2)
     double delay = 0.0;           // seconds, when entered
     double f_lo = 0.0;            // the region in hertz; the points outside it are left out of the fit
     double f_hi = std::numeric_limits<double>::infinity();
     bool cancel = false;          // Fixed Order: cancel the pairs whose removal keeps the fit good
+    // the free poles held in the left half-plane (Section 118.5, O3): a pole the reweighted fit puts on the right is
+    // moved to its mirror image, and the refinement keeps every free pole's real part at or below 0
+    bool stable = true;
     std::vector<std::complex<double>> fixed_poles, fixed_zeros;  // hertz; a complex root stands for its pair
     // The page's Refine: the refinement alone, from these free roots (hertz; a complex root stands for its pair), at
     // their orders, with no reweighted fit, no climb and no second start; a fitted delay starts at start_delay.

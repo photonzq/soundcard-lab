@@ -62,7 +62,7 @@ static const char kStateDefaults[] =
         R"json("refine":{"on":false,"threshold_db":2.0,"finest":200.0,"k":3.0,"cap":200,"phase":false,"phase_deg":30.0,)json"
         R"json("trend":false},)json"
         R"json("fit":{"mode":"max","poles":20,"zeros":20,"test":"chi2","k":3.0,"s0":2.0,"weights":"snr",)json"
-        R"json("floor":0.0,"delay_mode":"none","delay":0.0})json"
+        R"json("floor":0.003,"delay_mode":"fitted","delay":0.0,"stable":true})json"
       R"json(},)json"
       R"json("generator":{)json"
         R"json("added":[],"engine_slots":null,"filter_messages":{},"filters":{},"inputs":["source6","source7"],)json"

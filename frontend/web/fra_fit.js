@@ -33,8 +33,9 @@
 "use strict";
 
 const FraFit = (() => {
-    const DEFAULTS = {mode: "max", poles: 20, zeros: 20, test: "chi2", k: 3, s0: 2, weights: "snr", floor: 0,
-                      delay_mode: "none", delay: 0};
+    // the floor 0.003, the delay fitted and the poles stable by default (framework_plan.md, Section 118.5)
+    const DEFAULTS = {mode: "max", poles: 20, zeros: 20, test: "chi2", k: 3, s0: 2, weights: "snr", floor: 0.003,
+                      delay_mode: "fitted", delay: 0, stable: true};
     const TABLES_KEY = "scm-ui:/fra:fit-tables", VIEW_KEY = "scm-ui:/fra:fit-view";
     const OVERLAY_POINTS = 600;   // the drawn response's log-spaced frequencies over the measurement's span
     const HALF_POWER_POINTS = 8;  // a resonance wants this many points in its half-power band (35670A, OG p. 16-25)
@@ -343,7 +344,8 @@ const FraFit = (() => {
         label("Weights", "fra-fit-weights",
             "From the SNR: each point weighs 1/σ², σ = |H| max(10^(−SNR/20), floor), as maximum likelihood wants. " +
             "Uniform: every point alike, which favours the loud parts. Relative: 1/|H|², every point alike in dB. The " +
-            "floor is the least relative noise of a point (0: the noise alone); a measurement without an SNR has " +
+            "floor is the least relative noise of a point, 0.003 by default (0.026 dB and 0.17°), so that a fit that " +
+            "close counts as good however low the noise; 0: the noise alone. A measurement without an SNR has " +
             "noise only from the floor, and Max Order and the cancellation need some.");
         const weightRow = row();
         const weightsSel = select("fra-fit-weights", [["snr", "From the SNR"], ["uniform", "Uniform"],
@@ -360,6 +362,16 @@ const FraFit = (() => {
         const delayIn = numberInput("fra-fit-delay", {min: -10000, max: 10000, step: "any", required: "",
                                                       "aria-label": "Delay (ms)"}, delayRow);
         node("span", {className: "small", textContent: "ms"}, delayRow);
+        label("Stability", "fra-fit-stable",
+            "On: every free pole stays in the left half-plane, so that the model is stable read as a causal system, " +
+            "as MATLAB, python-control and SciPy read it. A pole the fit puts on the right is moved to its mirror " +
+            "image, and the refinement keeps it on the left. A response that leads its alignment then needs the " +
+            "delay fitted, which takes the lead as a negative delay. Off: the poles go where the fit puts them; one " +
+            "on the right then stands for response before t = 0.");
+        const stableRow = row();
+        const stableLabel = node("label", {className: "small"}, stableRow);
+        const stableBox = node("input", {type: "checkbox", id: "fra-fit-stable"}, stableLabel);
+        stableLabel.append(" Stable poles");
         label("Fixed poles", "fra-fit-fixed-p",
             "Roots kept as typed, in Hz, separated by semicolons: -20 for a real root, -500 ± 2000j for a pair. " +
             "They are divided out of the measurement before the fit and stand in the table, marked fixed.");
@@ -453,7 +465,8 @@ const FraFit = (() => {
                     zeros: numberOf(zerosIn, "zeros", 0, 20, true), test: testSel.value,
                     k: numberOf(kIn, "k", 0, 1000, false), s0: numberOf(s0In, "s0", 0.001, 1000, false),
                     weights: weightsSel.value, floor: numberOf(floorIn, "floor", 0, 1, false),
-                    delay_mode: delaySel.value, delay: numberOf(delayIn, "delay", -10, 10, false, 1e-3)};
+                    delay_mode: delaySel.value, delay: numberOf(delayIn, "delay", -10, 10, false, 1e-3),
+                    stable: stableBox.checked};
         }
         function set(s) {
             if (!s || typeof s !== "object") return;
@@ -474,6 +487,7 @@ const FraFit = (() => {
             put(floorIn, s.floor);
             put(delaySel, s.delay_mode);
             put(delayIn, s.delay, 1e-3);
+            if (typeof s.stable === "boolean" && document.activeElement !== stableBox) stableBox.checked = s.stable;
             showSetup();
         }
         function showSetup() {
@@ -485,7 +499,8 @@ const FraFit = (() => {
         }
         set(DEFAULTS);
         const settingsChanged = () => { showSetup(); for (const fn of listeners) fn(); };
-        for (const f of [modeSel, polesIn, zerosIn, testSel, kIn, s0In, weightsSel, floorIn, delaySel, delayIn])
+        for (const f of [modeSel, polesIn, zerosIn, testSel, kIn, s0In, weightsSel, floorIn, delaySel, delayIn,
+                         stableBox])
             f.addEventListener("change", settingsChanged);
 
         // ---- status ----

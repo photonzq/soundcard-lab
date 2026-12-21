@@ -203,13 +203,14 @@ PzSettings read_settings(yyjson_val* s) {
     ps.s0 = num(s, "s0", 2.0);
     const std::string w = str(s, "weights", "snr");
     ps.weights = w == "uniform" ? PZ_WEIGHTS_UNIFORM : w == "relative" ? PZ_WEIGHTS_RELATIVE : PZ_WEIGHTS_SNR;
-    ps.floor = num(s, "floor", 0.0);
-    const std::string dm = str(s, "delay_mode", "none");
+    ps.floor = num(s, "floor", 3e-3);  // the defaults of PzSettings where the reference leaves a setting out
+    const std::string dm = str(s, "delay_mode", "fitted");
     ps.delay_mode = dm == "entered" ? PZ_DELAY_ENTERED : dm == "fitted" ? PZ_DELAY_FITTED : PZ_DELAY_NONE;
     ps.delay = num(s, "delay", 0.0);
     ps.f_lo = num(s, "f_lo", 0.0);
     ps.f_hi = num(s, "f_hi", kInf);
     ps.cancel = flag(s, "cancel");
+    ps.stable = yyjson_obj_get(s, "stable") == nullptr || flag(s, "stable");
     ps.fixed_poles = arr_cplx(yyjson_obj_get(s, "fixed_poles"));
     ps.fixed_zeros = arr_cplx(yyjson_obj_get(s, "fixed_zeros"));
     yyjson_val* start = yyjson_obj_get(s, "start");  // a Refine: the reference keeps its start with the settings
@@ -328,14 +329,24 @@ void check_fits(yyjson_val* list, yyjson_val* cases, bool quick) {
         check_str(name + ", the fits made", seq_mine, seq_ref);
         if (seq_mine == seq_ref && has_snr) {
             double worst = 0.0, worst_rel = 0.0;
+            int verdicts = 0;
             for (size_t k = 0; k < r.steps.size(); ++k) {
                 const int n_par = 1 + r.steps[k].poles + r.steps[k].zeros + (ps.delay_mode == PZ_DELAY_FITTED ? 1 : 0);
                 const double nu = 2.0 * r.points - n_par;
                 const double rel = std::fabs(r.steps[k].score - scores[k]) / std::max(scores[k], 1e-300);
                 worst_rel = std::max(worst_rel, rel);
                 worst = std::max(worst, rel / (kScoreFrac * std::sqrt(2.0 / nu)));
+                if ((r.steps[k].score <= 1.0) != (scores[k] <= 1.0)) ++verdicts;
             }
-            check_num(name + ", each step's score, largest relative difference over 0.05 sqrt(2/nu)", worst, 0.0, 1.0);
+            // a run marked loose (pzfit_reference.py) climbs through ill-conditioned fits, whose scores far above 1
+            // may differ: the fits made, each step's verdict and the fit kept are judged, the scores reported
+            yyjson_val* strict = yyjson_obj_get(e, "strict_steps");
+            if (strict == nullptr || yyjson_get_bool(strict))
+                check_num(name + ", each step's score, largest relative difference over 0.05 sqrt(2/nu)", worst, 0.0,
+                          1.0);
+            else
+                check_int(name + ", each step's verdict, good or not, as Python's (the steps' scores not judged)",
+                          verdicts, 0);
             info(name + fmt(": the steps' scores differ by %.2e relative at most", worst_rel));
         }
         check_int(name + ", free poles", r.free_poles, static_cast<int>(num(ex, "free_poles")));
@@ -377,6 +388,7 @@ void check_fits(yyjson_val* list, yyjson_val* cases, bool quick) {
 void check_rules(yyjson_val* cases) {
     const Case a = read_case(yyjson_obj_get(cases, "A"));
     PzSettings s;
+    s.floor = 0.0;
     PzResult r = pz_fit(a.f, a.h, std::vector<double>(), s);
     check_true("rules, Max Order without an SNR and with the floor 0 is refused", !r.ok && !r.error.empty(),
                "a fit was made");
@@ -409,6 +421,28 @@ void check_rules(yyjson_val* cases) {
         }
         check_int("rules, the table's poles: 3 free and the fixed pair", static_cast<int>(r.poles.size()), 5);
         check_int("rules, the fixed poles flagged", fixed, 2);
+    }
+    // stable poles (the plan's Section 118.5, O3): A's response with 0.25 ms of advance left (its delay entered as
+    // 0.5 ms), fitted with the poles free and held stable
+    {
+        PzSettings sv;
+        sv.delay_mode = PZ_DELAY_ENTERED;
+        sv.delay = 0.5e-3;
+        sv.stable = false;
+        const PzResult free_fit = pz_fit(a.f, a.h, a.snr, sv);
+        sv.stable = true;
+        const PzResult held = pz_fit(a.f, a.h, a.snr, sv);
+        auto right = [](const PzResult& res) {
+            int n = 0;
+            for (size_t k = 0; k < res.poles.size(); ++k)
+                if (!res.pole_fixed[k] && res.poles[k].real() > 0.0) ++n;
+            return n;
+        };
+        if (check_true("rules, the advanced response fits with the poles free and held stable", free_fit.ok && held.ok,
+                       free_fit.ok ? held.error : free_fit.error)) {
+            info(fmt("rules, the poles free: %.0f of the table's poles in the right half-plane", right(free_fit)));
+            check_int("rules, the poles held stable: none in the right half-plane", right(held), 0);
+        }
     }
     const std::vector<cplx> full = {cplx(-1.0, 2.0), cplx(-3.0, 0.0), cplx(-1.0, -2.0), cplx(-0.5, 0.0)};
     const std::vector<cplx> comp = pz_compact(full);
@@ -474,6 +508,21 @@ void check_messages(yyjson_val* cases) {
                    rq.settings.delay_mode == PZ_DELAY_ENTERED && rq.settings.delay == 0.00025 &&
                    rq.settings.f_lo == 0.0 && std::isinf(rq.settings.f_hi),
                "read otherwise");
+    check_true("message, a request without \"stable\" holds the poles stable (the default)", rq.settings.stable,
+               "read as off");
+    {
+        FraFitRequest off;
+        std::string e2;
+        const std::string t_off = request_text(a, R"({"mode":"fixed","poles":3,"zeros":1,"stable":false})", true);
+        check_true("message, \"stable\": false is read as off", parse_request(t_off, &off, &e2) && !off.settings.stable,
+                   e2.empty() ? "read as on" : e2);
+        const std::string t_bad = request_text(a, R"({"mode":"fixed","poles":3,"zeros":1,"stable":1})", true);
+        check_true("message, \"stable\" other than true or false is refused", !parse_request(t_bad, &off, &e2),
+                   "read");
+        check_true("message, the defaults: the floor 0.003, the delay fitted, the poles stable",
+                   PzSettings().floor == 3e-3 && PzSettings().delay_mode == PZ_DELAY_FITTED && PzSettings().stable,
+                   "other defaults");
+    }
     const PzResult r = pz_fit(rq.f, rq.h, rq.snr_db, rq.settings);
     const std::string reply = fra_fit_reply_json(rq, r);
     yyjson_doc* doc = yyjson_read(reply.data(), reply.size(), 0);

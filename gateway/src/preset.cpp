@@ -1763,7 +1763,8 @@ private:
         unknown("fra", get(x, "refine"), {"on", "threshold_db", "finest", "k", "cap", "phase", "phase_deg", "trend"},
                 "refine");
         unknown("fra", get(x, "fit"),
-                {"mode", "poles", "zeros", "test", "k", "s0", "weights", "floor", "delay_mode", "delay"}, "fit");
+                {"mode", "poles", "zeros", "test", "k", "s0", "weights", "floor", "delay_mode", "delay", "stable"},
+                "fit");
         int set = 0;
         if (yyjson_val* t = get(x, "sti")) load_fra_sti(t, &set);
         std::string why;

@@ -28503,9 +28503,10 @@ comes out at 7.2 to 14.7 µs, and among the passing fits it brings two to six su
 two.
 
 Nor does a stable model lie near any of them. With each pole moved to the left half-plane, its real part's sign changed
-as vector fitting does with an unstable pole [MP3, p. 1053], and the table refined as the dialog's Refine does it, the
-refinement either takes poles back to the right half-plane (five of the eight passing fits, $\chi^2_\nu$ from 1.5 to
-$1.1 \times 10^{6}$) or stays stable and fails (three, $\chi^2_\nu$ from 94 to $4.3 \times 10^{5}$).
+as vector fitting does with an unstable pole [MP3, Section 2, after Eq. (8), p. 1053], and the table refined as the
+dialog's Refine does it, the refinement either takes poles back to the right half-plane (five of the eight passing fits,
+$\chi^2_\nu$ from 1.5 to $1.1 \times 10^{6}$) or stays stable and fails (three, $\chi^2_\nu$ from 94 to
+$4.3 \times 10^{5}$).
 
 *Table 299. The automatic fit (Max Order to 20 poles and 20 zeros, all points) with the floor of Eq. 459 raised, without
 the delay and with it fitted from Eq. 460's start: the outcome, the poles and zeros, $\chi^2_\nu$ against the floor, the
@@ -28593,7 +28594,7 @@ response spreads on both sides of that instant, as a linear-phase filter's does 
 $t = 0$ in this frame, which is an advance. For the curve fit only the sign matters: as aligned, the loop's response is
 that of no causal model without an advance.
 
-### 118.5 What could change
+### 118.5 What could change (O1 with the floor 0.003, O2 and O3 built, Section 120)
 
 For this loop the automatic fit needs two changes to give a stable model that passes: a tolerance, and a way to the
 advance. They are the user's to choose, as cases; none is built. The examples for the exported scripts, not yet
@@ -28619,11 +28620,12 @@ committed, carry this acquisition and will carry its automatic fit as chosen.
   Python, both made for a delay, so they would have to treat a negative $T$ as the advance it is; whether `zpk` takes a
   negative `InputDelay` was not checked here, since the Control System Toolbox is not installed.
 - O3, stable poles only: each reweighting pass moves a pole that comes out in the right half-plane to its mirror image,
-  as vector fitting does [MP3, p. 1053], and the refinement keeps every pole's real part at or below 0. Every model is
-  then stable. Without O2 the fit can then no longer make this loop's lead: the flipped and refined fits of Section
-  118.3 stayed stable only at $\chi^2_\nu$ from 94 to $4.3 \times 10^{5}$, so the climb would end at its bounds or in
-  more roots; with O2 it may pass. A loop gain measured by injection (Section 28), whose open-loop response may have
-  poles on the right while the closed loop is stable, could no longer be fitted as it is, so O3 would be a setting.
+  as vector fitting does [MP3, Section 2, after Eq. (8), p. 1053], and the refinement keeps every pole's real part at or
+  below 0. Every model is then stable. Without O2 the fit can then no longer make this loop's lead: the flipped and
+  refined fits of Section 118.3 stayed stable only at $\chi^2_\nu$ from 94 to $4.3 \times 10^{5}$, so the climb would
+  end at its bounds or in more roots; with O2 it may pass. A loop gain measured by injection (Section 28), whose
+  open-loop response may have poles on the right while the closed loop is stable, could no longer be fitted as it is, so
+  O3 would be a setting.
 - O4, a hint: the status line names the poles in the right half-plane and what they may stand for, an advance or a delay
   left unfitted, a band that holds a converter's edge, as Section 34.4 listed them. It changes no fit.
 
@@ -28798,3 +28800,107 @@ change. Not run: the live checks that play sound through the interface, whose se
 `0xFFFFFFFF` (`end_to_end_check.py`, `lockin_end_to_end_check.py`, `feedback_end_to_end_check.py`,
 `histogram_live_check.py`, `meters_live_check.py`, `retune_live_check.py`, `tone_bin_lock_check.py`,
 `engine_results_check.py`, `passthrough_live_check.py`, `lockin_page_render_check.py`), and the Linux test computer.
+
+## 120. The curve fit's new defaults as built: the floor 0.003, the delay fitted from three starts, and stable poles
+
+The user chose among Section 118.5's options: "let's take O1: set limit to 3e-3, O2: yes, O3: as an option, controlled
+by a tickbox", and for the tick box, "default to on". This section gives what was built, the start of the fitted delay
+that O2 left open, chosen by measuring the ways on the loop and on Section 111.3's responses, and the checks. With
+nothing set by hand, the automatic fit now gives the E2x2's loop a stable model of 8 poles and 7 zeros within 0.019 dB
+of every point (Figure 372).
+
+### 120.1 The floor, the delay and the stable poles
+
+- The floor of Eq. 459 is 0.003 by default, 0.026 dB and 0.17°: in the dialog (`DEFAULTS` in `fra_fit.js`), in the
+  gateway (`PzSettings` in `pz_fit.h`), in the store's defaults (`state_defaults.inc`) and in the Python reference
+  (`pzfit_reference.py`). This settles Section 111.16's question of the floor's default, at three times the value
+  suggested there.
+- The delay is fitted by default, from three starts (Section 120.2).
+- Stable poles: the tick box Stable poles in the dialog's new row Stability, on by default, and the setting `stable`
+  (true by default) in the request, the store, the presets and the reply's `settings` (interfaces.md, Section 13.8).
+  With it on, the reweighted fit's poles in the right half-plane are moved to their mirror images, their real parts'
+  signs changed, as vector fitting does [MP3, Section 2, after Eq. (8), p. 1053], and the refinement of Eq. 454 bounds
+  every free pole's real part at 0 (`flipped` and `refine` in `pz_fit.cpp`); a Refine's start is flipped the same way,
+  and fixed poles stay as entered.
+
+The flip needs doing only once, after the reweighting: a pole $p$ and its mirror image $-\bar{p}$ lie at the same
+distance from every point $jf$,
+
+$$
+\lvert jf - p \rvert^2 = (\mathrm{Re}\,p)^2 + (f - \mathrm{Im}\,p)^2 = \lvert jf - (-\bar{p}) \rvert^2, \tag{476}
+$$
+
+so the weights of Eq. 451, $w_m / \lvert D(x_m) \rvert^2$, are the same with either, and the passes run as before. The
+zeros are left to the refinement: fitting them again to the flipped poles first did no better on the loop and failed on
+response B, at its bounds with $\chi^2_\nu = 840$ (`scripts_archive/pz_fit/pzfit_stable_proto.py`,
+`research_records/pz_fit/stable_proto.txt`).
+
+### 120.2 The delay fitted from three starts, the fit with the fewest roots kept
+
+Eq. 460 takes the delay's start from the phase's slope over the region's top octave. With the poles held stable, the
+start decides where the climb ends. On the loop the top octave holds the converters' edge, and its start of +14.7 µs
+leads the climb to 12 poles and 12 zeros. No one start serves every response (Table 302): the octave below the top
+serves the loop and A but leaves B and E at their bounds; 0 serves the loop, B, C and E but not A, whose 0.25 ms it
+cannot reach; the top octave serves A and B but leaves E at its bounds. The three starts are therefore all made, Eq. 460
+over the top octave, over the octave below it, and 0, each once and each a whole fit, and Max Order's own rule picks
+among them: a good fit before one that is not, among the good ones the fewest free roots and then the lower score, among
+the others the lower score; a tie goes to the earlier start (`delay_starts` and `rank` in `pz_fit.cpp`). Over the loop
+and the five responses the rule keeps the right fit every time, at the price of three climbs instead of one: on the loop
+32 fits instead of 10.
+
+*Table 302. The automatic fit with stable poles and the delay fitted from each start alone, and the fit the rule keeps:
+the outcome, the free poles / zeros and the delay found. The loop is Section 118's; A to E are Section 111.3's
+responses, whose own models are A 3/1 with a delay of 0.25 ms, B 10/9, C 8/0, D 2/0 and E 20/19, all without a delay but
+A's. Record: `research_records/pz_fit/stable_proto_chosen.txt`, Python (`pzfit_stable_proto.py`).*
+
+| Data, floor | Top octave (Eq. 460) | Octave below it | 0 | Kept |
+|---|---|---|---|---|
+| Loop, 0.003 | Good, 12 / 12, $-8.29$ µs | Good, 8 / 7, $-5.32$ µs | Good, 8 / 8, $-4.76$ µs | 8 / 7, the octave below |
+| Loop, 0 | Bounds, $\chi^2_\nu = 1753$ | Bounds, $\chi^2_\nu = 352$ | Bounds, $\chi^2_\nu = 358$ | The octave below, the closest |
+| A, 0 | Good, 3 / 1, 250 µs | Good, 3 / 1, 250 µs | Good, 13 / 13, 61.7 µs | 3 / 1, the top octave |
+| B, 0 | Good, 10 / 9, 0.09 µs | Bounds, $\chi^2_\nu = 870$ | Good, 10 / 9, 0.09 µs | 10 / 9, the top octave |
+| C, 0 | Good, 8 / 4, $-78$ µs | Good, 8 / 4, $-85.5$ µs | Good, 8 / 0, 0.03 µs | 8 / 0, the start 0 |
+| C, 0.003 | Good, 7 / 2, 72.9 µs | Good, 7 / 2, 72.9 µs | Good, 7 / 2, 72.9 µs | 7 / 2, the top octave |
+| D, 0 | Good, 2 / 0, $-1.47$ µs | Good, 2 / 0, $-1.47$ µs | Good, 2 / 0, $-1.47$ µs | 2 / 0, the top octave |
+| E, 0 | Bounds, $\chi^2_\nu = 1886$ | Bounds, $\chi^2_\nu = 3348$ | Good, 20 / 19, 0.003 µs | 20 / 19, the start 0 |
+
+C at the floor 0.003 comes out at 7 poles and 2 zeros with a delay of 72.9 µs rather than its own 8 poles: its noise
+lies 100 dB down, and the floor admits that model, as Section 118.5 foresaw for a measurement of high SNR whose model is
+exact.
+
+### 120.3 The loop's automatic fit: 8 poles and 7 zeros, all stable, and an advance of 5.32 µs
+
+With nothing set by hand the dialog sends Max Order to 20 poles and 20 zeros, the floor 0.003, the delay fitted and
+stable poles, and the gateway's fit ends good at 8 poles and 7 zeros, $\chi^2_\nu = 0.13$, $T = -5.32$ µs, every pole in
+the left half-plane, within 0.0189 dB and 0.166° of every point, 0.0062 dB and 0.043° rms (Figure 372;
+`scripts_archive/fra_export/fra_example_export.py`). The poles are a double real pole at $-1.2378$ Hz and a real one at
+$-3.8437$ Hz, the loop's high-pass, with a real zero at $-0.308$ Hz and a pair at 0.314 Hz in the right half-plane near
+0 Hz, as Section 111.16 found; and pairs at 91.9 kHz ($Q$ 6.67) and 95.4 kHz ($Q$ 1.28) and a real pole at $-185$ kHz,
+the converters' edge, with zero pairs in the right half-plane at 92.7 and 95.0 kHz. Zeros may lie on either side; only
+the poles decide stability. The advance of 5.32 µs, about one frame, is close to the 5 µs that Table 300 entered by
+hand. A double pole is what a pair gives when the refinement brings it to the real axis, where the bound of its
+imaginary part holds it; Section 121.3 takes it into the time-domain example.
+
+![Figure 372](figures/framework_pzfit_defaults.png)
+
+*Figure 372. The E2x2's loop of Figure 369: each point's deviation from the automatic fit with the dialog's old defaults
+(the floor 0, no delay, the poles free: at the bounds, 20 poles and 20 zeros, 4 poles in the right half-plane) and with
+its new ones (the floor 0.003, the delay fitted from three starts, stable poles: good, 8 poles and 7 zeros, $T = -5.32$
+µs, none on the right), against the point's noise $10^{-\mathrm{SNR}/20}$ and the floor 0.003. Drawing:
+`scripts_archive/pz_fit/fig_pzfit_defaults.py`.*
+
+### 120.4 The checks
+
+- `gateway/checks/pzfit_check.cpp`, 432 checks, none failed. The Python reference was made again with six runs more: the
+  defaults on A and on C, Fixed Order from the three starts, A with 0.25 ms of advance left (its delay entered as 0.5
+  ms) with the poles free and held stable, C at the floor 0 from the three starts, and a Refine with stable poles from a
+  table with poles on the right. Two rules more: with the poles free the advanced fit has 12 poles on the right, held
+  stable none. Four runs climb through ill-conditioned fits, whose scores far above 1 differ between Python and C++ as
+  each lands in a different flat valley of Eq. 454; for them the check judges each step's verdict, good or not, and the
+  fit kept, and reports the scores (`strict_steps` in the reference).
+- `fra_check` (192), `preset_check` (129: the store's new fit defaults; a preset's `stable` known to the loader),
+  `fra_page_check.js`, `fra_fit_check.js`, `fra_export_check.js`, and the dialog's headless check
+  (`pzfit_dialog_render.py`): the page sends the floor 0.003 and `stable` true, and the flows run as before.
+- What the change does to settings kept earlier: the store lives with the gateway, so a gateway started anew has the new
+  defaults. A preset saved before carries its floor and delay as saved and no `stable`, so loading it leaves the store's
+  `stable` as it is, true by default.

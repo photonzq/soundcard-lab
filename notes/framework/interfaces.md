@@ -3733,11 +3733,12 @@ optional, with the default given:
 | `k` | Eq. 456's margin, 0 to 1000 (3) |
 | `s0` | Eq. 457's $S_0$, 0.001 to 1000 (2) |
 | `weights` | `snr` (from each point's SNR, the default), `uniform` or `relative` ($1/\lvert H \rvert^2$) |
-| `floor` | Eq. 459's floor of a point's relative noise, 0 to 1 (0) |
-| `delay_mode` | `none` (the default), `entered` or `fitted` |
+| `floor` | Eq. 459's floor of a point's relative noise, 0 to 1 (0.003, plan Section 118.5) |
+| `delay_mode` | `none`, `entered` or `fitted` (the default): fitted from three starts, Eq. 460's slope over the region's top octave, over the octave below it, and 0, each a whole fit; the fit kept is a good one before one that is not, among the good ones the one with the fewest free roots, then the lower score, and among the others the lower score (plan Section 120) |
 | `delay` | The entered delay, s, −10 to 10 (0) |
 | `f_lo`, `f_hi` | The region's ends, Hz; `null` for the measurement's own ends (the default) |
 | `cancel` | Fixed Order: cancel the pole-zero pairs whose removal keeps the fit good (false) |
+| `stable` | Hold the free poles in the left half-plane (true): a pole the reweighted fit puts on the right is moved to its mirror image, and the refinement keeps every free pole's real part at or below 0; false lets them lie on either side, where one on the right stands for response before $t = 0$ (plan Section 118.6) |
 | `fixed_poles`, `fixed_zeros` | At most 20 roots each, `[real, imaginary]` in Hz, a complex root standing for its pair (none) |
 
 A request that does not read so is answered at once with `fra_fit`, `ok` false and `error` naming the field, such as
@@ -3745,7 +3746,8 @@ A request that does not read so is answered at once with `fra_fit`, `ok` false a
 
 **Refine.** With `start`, `{poles, zeros, delay}`, the roots to start from as a table gives them (`[real, imaginary]`
 in Hz, a complex root standing for its pair) and a fitted delay's start (s), the gateway refines those roots alone at
-their numbers by Eq. 454 of the plan: no reweighted fit, no climb and no second start. `settings.fixed_poles` and
+their numbers by Eq. 454 of the plan: no reweighted fit, no climb and no second start; with `stable`, a start's poles
+on the right are moved to their mirror images first. `settings.fixed_poles` and
 `fixed_zeros` stay fixed beside them; `mode`, `poles`, `zeros` and `cancel` are not used, and the points need no noise.
 The reply's `why` is `refined`, with one step. The page's Refine sends the table shown this way, its roots marked fixed
 as the fixed ones.
@@ -3765,7 +3767,7 @@ or the floor above 0); without it they are refused.
 | `gain`, `delay` | $K$ and $T$ (s) of Eq. 449 |
 | `poles`, `zeros` | The table: `[real, imaginary]` in Hz for each real root and the upper member of each pair (imaginary part above 0), the fixed ones included, ordered by modulus |
 | `pole_fixed`, `zero_fixed` | For each root of the table, true where it was entered as fixed |
-| `steps` | Each fit made, `[poles, zeros, score]`: the climb, then the zeros reduced |
+| `steps` | Each fit made, `[poles, zeros, score]`: the climb, then the zeros reduced; with the delay fitted, those from each start in turn |
 | `cancelled` | The poles cancelled with as many zeros |
 | `free_poles`, `free_zeros` | The free roots, each pair counting two |
 | `has_noise` | Whether the points had a noise, from their SNR or the floor |
@@ -3788,7 +3790,7 @@ and times the reference as measured for a table with `relative_to`, in `rows`, a
 `{name, from, table, relative_to}`.
 
 **The kept form and the presets.** The store's `fra_settings.fit` holds the page's settings
-`{mode, poles, zeros, test, k, s0, weights, floor, delay_mode, delay}` with the defaults above
+`{mode, poles, zeros, test, k, s0, weights, floor, delay_mode, delay, stable}` with the defaults above
 (`gateway/src/state_defaults.inc`), merged from `{type: "fra", action: "settings", settings: {fit: {...}}}` as the
 form's other fields are. The region and the fixed roots belong to a measurement's fit and are not kept. A preset's FRA
 section carries `fit` (`preset_file_format.md`, Section 7.7).

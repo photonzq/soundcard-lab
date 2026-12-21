@@ -7,6 +7,7 @@
 #include "pz_fit.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <utility>
@@ -552,9 +553,22 @@ struct Data {
     std::vector<cplx> fz, fp;   // the fixed roots, full lists
     std::vector<cplx> big_f;    // their response at the points
     bool fit_t = false;
+    bool stable = false;        // the free poles held in the left half-plane (Section 118.5, O3)
     int test = PZ_TEST_CHI2;
     double k = 3.0, s0 = 2.0;
 };
+
+// Each root moved to the left half-plane: its real part's sign made negative, its imaginary part kept. This is the
+// mirror image of a root on the right, as vector fitting moves an unstable pole: B. Gustavsen, A. Semlyen, "Rational
+// approximation of frequency domain responses by vector fitting", IEEE Transactions on Power Delivery 14(3),
+// 1052-1061 (1999), https://doi.org/10.1109/61.772353, Section 2, the end of Stage #1 (pole identification), the
+// paragraph after Eq. (8), p. 1053 (framework_plan.md, reference MP3).
+std::vector<cplx> flipped(const std::vector<cplx>& r) {
+    std::vector<cplx> out;
+    out.reserve(r.size());
+    for (const cplx& x : r) out.emplace_back(-std::fabs(x.real()), x.imag());
+    return out;
+}
 
 struct Fit {
     bool ok = false;
@@ -728,20 +742,22 @@ void refine_jacobian(const std::vector<double>& x, std::vector<double>* J, void*
 }
 
 // The maximum-likelihood refinement from the roots given (free ones) and the delay t0: the roots in units of f_s
-// within +-kBound (the pairs' imaginary parts from 0), the delay times f_s within +-kBound when it is fitted.
+// within +-kBound (the pairs' imaginary parts from 0), the delay times f_s within +-kBound when it is fitted. With
+// stable poles (d.stable) the poles given start in the left half-plane (flipped) and their real parts stay at or
+// below 0.
 Fit refine(const Data& d, const std::vector<cplx>& zeros0, const std::vector<cplx>& poles0, double t0, int n_par) {
     RefineProblem rp;
     rp.d = &d;
     rp.t = t0;
     std::vector<double> x0;
     pack(zeros0, d.fs, &x0, &rp.zk);
-    pack(poles0, d.fs, &x0, &rp.pk);
+    pack(d.stable ? flipped(poles0) : poles0, d.fs, &x0, &rp.pk);
     if (d.fit_t) x0.push_back(t0 * d.fs);
     std::vector<double> lb, ub;
     for (const std::vector<int>* kinds : {&rp.zk, &rp.pk}) {
         for (int kd : *kinds) {
             lb.push_back(-kBound);
-            ub.push_back(kBound);
+            ub.push_back(d.stable && kinds == &rp.pk ? 0.0 : kBound);
             if (kd != 0) {
                 lb.push_back(0.0);
                 ub.push_back(kBound);
@@ -841,6 +857,7 @@ Fit fit_once(const Data& d, int p, int z, double t0, bool second) {
     PzLinear lin;
     std::string err;
     if (!pz_linear_fit(d.f, hw, ww, p, z, &lin, &err)) return Fit();
+    if (d.stable) lin.poles = canon(flipped(lin.poles));  // its poles on the right moved to their mirror images
     std::vector<cplx> q;
     shape(d, lin.zeros, lin.poles, t0, &q);
     const double lin_score = score_of(d, lin.zeros, lin.poles, gain_of(d.h, q, d.w), t0, n_par);
@@ -921,31 +938,47 @@ std::vector<double> unwrap(const std::vector<double>& ph) {
     return up;
 }
 
-// Eq. 460: the delay's start, minus the slope of the unwrapped phase against 2 pi f over the region's top octave
-// (0 with fewer than 3 points there).
-double delay_start(const std::vector<double>& f, const std::vector<cplx>& h) {
-    std::vector<double> ph(h.size());
-    for (size_t i = 0; i < h.size(); ++i) ph[i] = std::arg(h[i]);
-    const std::vector<double> up = unwrap(ph);
-    const double top = f.back() / 2.0;
+// Eq. 460 over a band of the region: minus the slope of the unwrapped phase up against 2 pi f over the points from lo
+// to hi times the region's top (hi 1 taking the top in); false with fewer than 3 points there.
+bool slope_start(const std::vector<double>& f, const std::vector<double>& up, double lo, double hi, double* t) {
+    const double top = f.back();
+    auto in = [&](double fi) { return fi >= top * lo && (hi >= 1.0 || fi < top * hi); };
     double sx = 0.0, sy = 0.0;
     size_t n = 0;
     for (size_t i = 0; i < f.size(); ++i) {
-        if (f[i] < top) continue;
+        if (!in(f[i])) continue;
         sx += 2.0 * kPi * f[i];
         sy += up[i];
         ++n;
     }
-    if (n < 3) return 0.0;
+    if (n < 3) return false;
     const double mx = sx / static_cast<double>(n), my = sy / static_cast<double>(n);
     double sxy = 0.0, sxx = 0.0;
     for (size_t i = 0; i < f.size(); ++i) {
-        if (f[i] < top) continue;
+        if (!in(f[i])) continue;
         const double dx = 2.0 * kPi * f[i] - mx;
         sxy += dx * (up[i] - my);
         sxx += dx * dx;
     }
-    return sxx > 0.0 ? -sxy / sxx : 0.0;
+    *t = sxx > 0.0 ? -sxy / sxx : 0.0;
+    return true;
+}
+
+// A fitted delay's starts (the plan's Section 118.5, O2): Eq. 460 over the region's top octave, over the octave below
+// it, and 0, each once; a whole fit is made from each and the best kept (rank in pz_fit).
+std::vector<double> delay_starts(const std::vector<double>& f, const std::vector<cplx>& h) {
+    std::vector<double> ph(h.size());
+    for (size_t i = 0; i < h.size(); ++i) ph[i] = std::arg(h[i]);
+    const std::vector<double> up = unwrap(ph);
+    std::vector<double> out;
+    auto add = [&](double v) {
+        if (std::find(out.begin(), out.end(), v) == out.end()) out.push_back(v);
+    };
+    double t = 0.0;
+    if (slope_start(f, up, 0.5, 1.0, &t)) add(t);
+    if (slope_start(f, up, 0.25, 0.5, &t)) add(t);
+    add(0.0);
+    return out;
 }
 
 double median(std::vector<double> v) {
@@ -1222,14 +1255,18 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
         }
     }
     d.fit_t = s.delay_mode == PZ_DELAY_FITTED;
+    d.stable = s.stable;
     double t0 = 0.0;
+    std::vector<double> starts;  // a fitted delay's starts (Section 118.5, O2), each a whole fit
     if (s.delay_mode == PZ_DELAY_ENTERED) {
         t0 = s.delay;
     } else if (d.fit_t) {
         std::vector<cplx> hr(m);
         for (size_t j = 0; j < m; ++j) hr[j] = d.h[j] / d.big_f[j];
-        t0 = delay_start(d.f, hr);
+        starts = delay_starts(d.f, hr);
+        t0 = starts.front();
     }
+    if (starts.empty()) starts.push_back(t0);
     if (!s.refine_only && (s.max_order || s.cancel) && !noise) {
         res.error = "the points have no noise (no SNR and the floor 0): Max Order and the cancellation need it";
         return res;
@@ -1273,69 +1310,105 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
         kept = refine(d, zs, ps, ts, 1 + p + z + (d.fit_t ? 1 : 0));
         if (!record(p, z, kept)) return res;
         res.why = "refined";
-    } else if (s.max_order) {
-        int p = std::min(1, p_max), z = std::min(1, z_max);
-        Fit best;
-        int best_p = 0, best_z = 0;
-        bool good = false;
-        res.why = "bounds";
-        for (;;) {
-            if (too_many(p, z)) {
-                res.why = "points";
-                break;
-            }
-            const Fit cur = fit_once(d, p, z, t0, false);
-            if (!record(p, z, cur)) return res;
-            if (cur.ok && (!best.ok || score_or_inf(cur) < score_or_inf(best))) {
-                best = cur;
-                best_p = p;
-                best_z = z;
-            }
-            if (cur.ok && cur.score <= 1.0) {
-                good = true;
-                break;
-            }
-            if (p >= p_max && z >= z_max) break;
-            p = std::min(p + 1, p_max);
-            z = std::min(z + 1, z_max);
-        }
-        if (!best.ok) {
-            res.error = res.why == "points" && res.steps.empty() ? "too few points for one pole and one zero"
-                                                                 : "no fit could be made";
-            return res;
-        }
-        // the fit that ends a climb without a good fit takes the second start (way (b)); one it makes good goes on as
-        // a good fit does
-        if (!good) {
-            best = second_start(d, best, t0);
-            good = best.ok && best.score <= 1.0;
-        }
-        kept = best;
-        if (good) {
-            int zt = best_z - 1;
-            while (zt >= 0) {
-                const Fit cand = fit_once(d, best_p, zt, t0, false);
-                if (!record(best_p, zt, cand)) return res;
-                if (!cand.ok || !(cand.score <= 1.0)) break;
-                kept = cand;
-                --zt;
-            }
-            res.cancelled = cancel_pairs(d, &kept);
-            res.why = "good";
-        }
     } else {
-        if (too_many(s.poles, s.zeros)) {
+        if (!s.max_order && too_many(s.poles, s.zeros)) {
             res.error = "too few points for the orders given";
             return res;
         }
-        kept = fit_once(d, s.poles, s.zeros, t0, true);
-        if (!record(s.poles, s.zeros, kept)) return res;
-        if (!kept.ok) {
-            res.error = "no fit could be made";
+        // One whole fit from the delay's start ts, Max Order's climb or Fixed Order: 0 with a fit (out, why and
+        // cancelled set), 1 when the caller stopped it (res.error "cancelled"), 2 when it made none (error set).
+        auto from_start = [&](double ts, Fit* out, std::string* why, int* cancelled, std::string* error) -> int {
+            *cancelled = 0;
+            if (s.max_order) {
+                int p = std::min(1, p_max), z = std::min(1, z_max);
+                Fit best;
+                int best_p = 0, best_z = 0;
+                bool good = false;
+                *why = "bounds";
+                for (;;) {
+                    if (too_many(p, z)) {
+                        *why = "points";
+                        break;
+                    }
+                    const Fit cur = fit_once(d, p, z, ts, false);
+                    if (!record(p, z, cur)) return 1;
+                    if (cur.ok && (!best.ok || score_or_inf(cur) < score_or_inf(best))) {
+                        best = cur;
+                        best_p = p;
+                        best_z = z;
+                    }
+                    if (cur.ok && cur.score <= 1.0) {
+                        good = true;
+                        break;
+                    }
+                    if (p >= p_max && z >= z_max) break;
+                    p = std::min(p + 1, p_max);
+                    z = std::min(z + 1, z_max);
+                }
+                if (!best.ok) {
+                    *error = *why == "points" && res.steps.empty() ? "too few points for one pole and one zero"
+                                                                   : "no fit could be made";
+                    return 2;
+                }
+                // the fit that ends a climb without a good fit takes the second start (way (b)); one it makes good
+                // goes on as a good fit does
+                if (!good) {
+                    best = second_start(d, best, ts);
+                    good = best.ok && best.score <= 1.0;
+                }
+                *out = best;
+                if (good) {
+                    int zt = best_z - 1;
+                    while (zt >= 0) {
+                        const Fit cand = fit_once(d, best_p, zt, ts, false);
+                        if (!record(best_p, zt, cand)) return 1;
+                        if (!cand.ok || !(cand.score <= 1.0)) break;
+                        *out = cand;
+                        --zt;
+                    }
+                    *cancelled = cancel_pairs(d, out);
+                    *why = "good";
+                }
+                return 0;
+            }
+            *out = fit_once(d, s.poles, s.zeros, ts, true);
+            if (!record(s.poles, s.zeros, *out)) return 1;
+            if (!out->ok) {
+                *error = "no fit could be made";
+                return 2;
+            }
+            *why = "fixed";
+            if (s.cancel) *cancelled = cancel_pairs(d, out);
+            return 0;
+        };
+        // Of the whole fits from the delay's starts (Section 118.5, O2): a good fit before one that is not, the fewer
+        // free roots first among the good ones, then the lower score; among the others the lower score; without
+        // noise the lower weighted residual. The first start wins a tie.
+        auto rank = [&](const Fit& ft) -> std::array<double, 3> {
+            if (!noise) return {1.0, 0.0, objective(d, ft)};
+            if (ft.score <= 1.0) return {0.0, static_cast<double>(ft.zeros.size() + ft.poles.size()), ft.score};
+            return {1.0, 0.0, score_or_inf(ft)};
+        };
+        bool have = false;
+        std::string error;
+        for (double ts : starts) {
+            Fit cand;
+            std::string why;
+            int cancelled = 0;
+            const int st = from_start(ts, &cand, &why, &cancelled, &error);
+            if (st == 1) return res;
+            if (st == 2) continue;
+            if (!have || rank(cand) < rank(kept)) {
+                kept = cand;
+                res.why = why;
+                res.cancelled = cancelled;
+                have = true;
+            }
+        }
+        if (!have) {
+            res.error = error;
             return res;
         }
-        res.why = "fixed";
-        if (s.cancel) res.cancelled = cancel_pairs(d, &kept);
     }
 
     // the table: fixed roots and free ones, each ordered by modulus

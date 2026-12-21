@@ -7,20 +7,25 @@ residual).
 
 The fit, step by step as pz_fit.cpp takes it (each function here has its namesake there):
   1. the region: the points with f > 0, a finite and non-zero response, and f within the region's ends, ascending;
-  2. each point's noise from its SNR (Eq. 459): sigma = |H| max(10^(-SNR/20), floor, 1e-15); a point without an SNR
+  2. each point's noise from its SNR (Eq. 459): sigma = |H| max(10^(-SNR/20), floor, 1e-15), the floor 3e-3 by
+     default (Section 118.5, O1); a point without an SNR
      takes the median of the others' relative noise; with no SNR at all the floor alone, or no noise when it is 0
      (then Max Order and the cancellation are refused);
   3. the fit's weights: 1/sigma^2 ("snr"), 1 ("uniform") or 1/|H|^2 ("relative");
   4. fixed poles and zeros (each complex one standing for its pair) divided out of the data, the weights multiplied by
      |F|^2; the table holds 20 poles and 20 zeros at most, the fixed ones included;
-  5. the delay: none, entered, or fitted, its start minus the slope of the unwrapped phase of H/F against 2 pi f over
-     the region's top octave (Eq. 460);
+  5. the delay: none, entered, or fitted (the default), its starts minus the slope of the unwrapped phase of H/F
+     against 2 pi f over the region's top octave (Eq. 460), over the octave below it, and 0, each once; steps 8 and 9
+     run from each start and the fit kept is a good one before one that is not, among the good ones the fewer free
+     roots, then the lower score, among the others the lower score (the plan's Section 118.5, O2);
   6. each fit at free orders P and Z: Levy's problem in polynomials orthonormal over the data (the points mirrored to
      -f), reweighted by 1/|D_prev|^2 until no pole moves by 1e-9 of its modulus, 30 passes at most (Eqs. 450 to 453;
      pz_fit_candidates.fit_rfp, with the confederate matrix real); then the maximum-likelihood refinement (Eq. 454) of
      the free roots and of a fitted delay, the gain eliminated (its weighted least-squares value for each set of
      roots), the roots in units of f_s (the geometric mean of the region's ends) within +-1e4 (the pairs' imaginary
-     parts from 0), by scipy.optimize.least_squares on the path that the gateway's lsq_trf ports (method trf,
+     parts from 0); with stable poles (the default, Section 118.5, O3) the reweighted fit's poles on the right moved
+     to their mirror images first and every free pole's real part bounded at 0 (a start's poles flipped too);
+     by scipy.optimize.least_squares on the path that the gateway's lsq_trf ports (method trf,
      jac 2-point, x_scale 1, ftol = xtol = gtol = 1e-8, at most 100 evaluations); when the reweighted fit is not good
      (or cannot be judged), a second refinement from the largest peak of H/F (a pair at its frequency, Q from the
      points within 3 dB around it, at least 0.6, the other poles real and spread over the region), the better kept:
@@ -177,6 +182,15 @@ def linear_fit(f, h, w, n_poles, n_zeros):
 
 
 # ---- the data, the model and the tests -------------------------------------------------------------------------------
+def flipped(roots):
+    """Each root moved to the left half-plane: its real part's sign made negative, its imaginary part kept. This is the
+    mirror image of a root on the right, as vector fitting moves an unstable pole: B. Gustavsen, A. Semlyen, "Rational
+    approximation of frequency domain responses by vector fitting", IEEE Transactions on Power Delivery 14(3),
+    1052-1061 (1999), https://doi.org/10.1109/61.772353, Section 2, the end of Stage #1 (pole identification), the
+    paragraph after Eq. (8), p. 1053 (framework_plan.md, reference MP3)."""
+    return [complex(-abs(r.real), r.imag) for r in roots]
+
+
 class Data:
     pass
 
@@ -216,13 +230,13 @@ def objective(D, fit):
 # ---- the refinement, the peak start, one fit -------------------------------------------------------------------------
 def refine(D, zeros0, poles0, t0, n_par):
     zv, zk = pack(zeros0, D.fs)
-    pv, pk = pack(poles0, D.fs)
+    pv, pk = pack(flipped(poles0) if D.stable else poles0, D.fs)
     x0 = zv + pv + ([t0 * D.fs] if D.fit_t else [])
     lb, ub = [], []
     for kinds in (zk, pk):
         for kd in kinds:
             lb.append(-BOUND)
-            ub.append(BOUND)
+            ub.append(0.0 if D.stable and kinds is pk else BOUND)
             if kd:
                 lb.append(0.0)
                 ub.append(BOUND)
@@ -337,6 +351,8 @@ def fit_once(D, p, z, t0, second):
         lin = linear_fit(D.f, hw, ww, p, z)
     except (FitError, np.linalg.LinAlgError):
         return None
+    if D.stable:
+        lin["poles"] = canon(flipped(lin["poles"]))  # its poles on the right moved to their mirror images
     q = shape(D, lin["zeros"], lin["poles"], t0)
     lin_score = score_of(D, lin["zeros"], lin["poles"], gain_of(D.h, q, D.w), t0, n_par)
     best = refine(D, lin["zeros"], lin["poles"], t0, n_par)
@@ -378,15 +394,27 @@ def cancel_pairs(D, fit):
     return refine(D, zs, ps, fit.t, n_par), n_cancel
 
 
-def delay_start(f, h):
-    up = np.unwrap(np.angle(h))
-    top = f >= f[-1] / 2.0
-    if np.count_nonzero(top) < 3:
-        return 0.0
-    x, y = 2.0 * math.pi * f[top], up[top]
+def slope_start(f, up, lo, hi):
+    """Eq. 460 over a band of the region: minus the slope of the unwrapped phase up against 2 pi f over the points
+    from lo to hi times the region's top (hi 1 taking the top in); None with fewer than 3 points there."""
+    band = (f >= f[-1] * lo) & ((f < f[-1] * hi) if hi < 1.0 else np.ones(f.size, bool))
+    if np.count_nonzero(band) < 3:
+        return None
+    x, y = 2.0 * math.pi * f[band], up[band]
     dx = x - np.mean(x)
     sxx = float(np.sum(dx * dx))
     return -float(np.sum(dx * (y - np.mean(y)))) / sxx if sxx > 0 else 0.0
+
+
+def delay_starts(f, h):
+    """A fitted delay's starts (the plan's Section 118.5, O2): Eq. 460 over the region's top octave, over the octave
+    below it, and 0, each once; a whole fit is made from each and the best kept (fit's rank)."""
+    up = np.unwrap(np.angle(h))
+    out = []
+    for t in (slope_start(f, up, 0.5, 1.0), slope_start(f, up, 0.25, 0.5), 0.0):
+        if t is not None and all(t != u for u in out):
+            out.append(t)
+    return out
 
 
 # ---- the fit ---------------------------------------------------------------------------------------------------------
@@ -404,7 +432,7 @@ def fit(f_in, h_in, snr_in, s):
     D.f, D.h, snr = f_in[idx], h_in[idx], snr_in[idx]
     D.test, D.k, D.s0 = s.get("test", "chi2"), float(s.get("k", 3.0)), float(s.get("s0", 2.0))
     rel = np.where(np.isfinite(snr), 10.0 ** (-snr / 20.0), np.nan)
-    floor = float(s.get("floor", 0.0))
+    floor = float(s.get("floor", 3e-3))
     rmin = max(floor, REL_MIN)
     known = rel[np.isfinite(rel)]
     if known.size:
@@ -434,12 +462,17 @@ def fit(f_in, h_in, snr_in, s):
     p_max = min(int(s.get("poles", 20)), MAX_ORDER - len(D.fp))
     z_max = min(int(s.get("zeros", 20)), MAX_ORDER - len(D.fz))
     D.big_f = pc.eval_pz(D.f, 1.0, D.fz, D.fp)
-    D.fit_t = s.get("delay_mode", "none") == "fitted"
+    D.fit_t = s.get("delay_mode", "fitted") == "fitted"
+    D.stable = bool(s.get("stable", True))
     t0 = 0.0
-    if s.get("delay_mode", "none") == "entered":
+    starts = []
+    if s.get("delay_mode", "fitted") == "entered":
         t0 = float(s.get("delay", 0.0))
     elif D.fit_t:
-        t0 = delay_start(D.f, D.h / D.big_f)
+        starts = delay_starts(D.f, D.h / D.big_f)
+        t0 = starts[0]
+    if not starts:
+        starts = [t0]
     max_order = s.get("mode", "max") == "max"
     start = s.get("start")
     if start is None and (max_order or s.get("cancel")) and D.sigma is None:
@@ -467,51 +500,78 @@ def fit(f_in, h_in, snr_in, s):
         kept = refine(D, zs, ps, ts, 1 + p + z + (1 if D.fit_t else 0))
         record(p, z, kept)
         why = "refined"
-    elif max_order:
-        p, z = min(1, p_max), min(1, z_max)
-        best, best_p, best_z, good, why = None, 0, 0, False, "bounds"
-        while True:
-            if too_many(p, z):
-                why = "points"
-                break
-            cur = fit_once(D, p, z, t0, every)
-            record(p, z, cur)
-            if cur is not None and (best is None or score_or_inf(cur) < score_or_inf(best)):
-                best, best_p, best_z = cur, p, z
-            if cur is not None and cur.score <= 1.0:
-                good = True
-                break
-            if p >= p_max and z >= z_max:
-                break
-            p, z = min(p + 1, p_max), min(z + 1, z_max)
-        if best is None:
-            return {"ok": False, "error": "no fit could be made"}
-        if not good and not every:  # the fit that ends a climb without a good fit takes the second start (way (b))
-            best = second_start(D, best, t0)
-            good = best.score <= 1.0
-        kept = best
-        if good:
-            zt = best_z - 1
-            while zt >= 0:
-                cand = fit_once(D, best_p, zt, t0, every)
-                record(best_p, zt, cand)
-                if cand is None or not (cand.score <= 1.0):
-                    break
-                kept = cand
-                zt -= 1
-            kept, n_cancel = cancel_pairs(D, kept)
-            why = "good"
     else:
-        p, z = int(s.get("poles", 20)), int(s.get("zeros", 20))
-        if p > p_max or z > z_max or too_many(p, z):
+        pf, zf = int(s.get("poles", 20)), int(s.get("zeros", 20))  # Fixed Order's orders
+        if not max_order and (pf > p_max or zf > z_max or too_many(pf, zf)):
             return {"ok": False, "error": "the orders given"}
-        kept = fit_once(D, p, z, t0, True)
-        record(p, z, kept)
+
+        def from_start(t0):
+            """One whole fit from the delay's start t0: Max Order's climb or Fixed Order; (kept, why, n_cancel), or
+            (None, error, 0)."""
+            n_cancel = 0
+            if max_order:
+                p, z = min(1, p_max), min(1, z_max)
+                best, best_p, best_z, good, why = None, 0, 0, False, "bounds"
+                while True:
+                    if too_many(p, z):
+                        why = "points"
+                        break
+                    cur = fit_once(D, p, z, t0, every)
+                    record(p, z, cur)
+                    if cur is not None and (best is None or score_or_inf(cur) < score_or_inf(best)):
+                        best, best_p, best_z = cur, p, z
+                    if cur is not None and cur.score <= 1.0:
+                        good = True
+                        break
+                    if p >= p_max and z >= z_max:
+                        break
+                    p, z = min(p + 1, p_max), min(z + 1, z_max)
+                if best is None:
+                    return None, "no fit could be made", 0
+                if not good and not every:  # the fit ending a climb without a good fit takes the second start (b)
+                    best = second_start(D, best, t0)
+                    good = best.score <= 1.0
+                kept = best
+                if good:
+                    zt = best_z - 1
+                    while zt >= 0:
+                        cand = fit_once(D, best_p, zt, t0, every)
+                        record(best_p, zt, cand)
+                        if cand is None or not (cand.score <= 1.0):
+                            break
+                        kept = cand
+                        zt -= 1
+                    kept, n_cancel = cancel_pairs(D, kept)
+                    why = "good"
+                return kept, why, n_cancel
+            kept = fit_once(D, pf, zf, t0, True)
+            record(pf, zf, kept)
+            if kept is None:
+                return None, "no fit could be made", 0
+            if s.get("cancel"):
+                kept, n_cancel = cancel_pairs(D, kept)
+            return kept, "fixed", n_cancel
+
+        def rank(ft):
+            """Of the whole fits from the delay's starts (Section 118.5, O2): a good fit before one that is not, the
+            fewer free roots first among the good ones, then the lower score; among the others the lower score;
+            without noise the lower weighted residual. The first start wins a tie."""
+            if D.sigma is None:
+                return (1, 0, objective(D, ft))
+            if ft.score <= 1.0:
+                return (0, len(ft.zeros) + len(ft.poles), ft.score)
+            return (1, 0, score_or_inf(ft))
+
+        kept = None
+        for ts in starts:
+            cand, why_c, n_c = from_start(ts)
+            if cand is None:
+                error = why_c
+                continue
+            if kept is None or rank(cand) < rank(kept):
+                kept, why, n_cancel = cand, why_c, n_c
         if kept is None:
-            return {"ok": False, "error": "no fit could be made"}
-        why = "fixed"
-        if s.get("cancel"):
-            kept, n_cancel = cancel_pairs(D, kept)
+            return {"ok": False, "error": error}
     q = shape(D, kept.zeros, kept.poles, kept.t)
     e = np.abs(D.h - kept.k * q)
     a = np.abs(D.h)
@@ -611,8 +671,9 @@ def main():
     t_a = ca["delay"]
     linear = [linear_entry("A", cases["A"], 3, 1, t_a), linear_entry("B", cases["B"], 10, 9, 0.0),
               linear_entry("C", cases["C"], 8, 0, 0.0), linear_entry("E", cases["E"], 20, 19, 0.0)]
+    # the runs of Section 111.15, with the poles free as they were then; the defaults of Section 118.5 below
     base = {"mode": "max", "poles": 20, "zeros": 20, "test": "chi2", "k": 3.0, "s0": 2.0, "weights": "snr",
-            "floor": 0.0, "delay_mode": "none", "delay": 0.0}
+            "floor": 0.0, "delay_mode": "none", "delay": 0.0, "stable": False}
     ent = dict(base, delay_mode="entered", delay=t_a)
     runs = [
         ("A, delay entered", "A", ent),
@@ -629,8 +690,23 @@ def main():
         ("A, relative weights, Fixed Order 3/1", "A", dict(ent, mode="fixed", poles=3, zeros=1, weights="relative")),
         ("D, Fixed Order 2/0", "D", dict(base, mode="fixed", poles=2, zeros=0)),
         ("E", "E", base),
+        # the defaults of the plan's Section 118.5: the floor 3e-3, the delay fitted from three starts, stable poles
+        ("A, the defaults", "A", {}),
+        ("A, Fixed Order 3/1, the defaults otherwise", "A", {"mode": "fixed", "poles": 3, "zeros": 1}),
+        ("A, an advance of 0.25 ms left (the delay entered as 0.5 ms), the poles free", "A",
+         {"delay_mode": "entered", "delay": 2 * t_a, "stable": False}),
+        ("A, the same advance with stable poles, Fixed Order 3/1", "A",
+         {"mode": "fixed", "poles": 3, "zeros": 1, "delay_mode": "entered", "delay": 2 * t_a}),
+        ("C, the defaults", "C", {}),
+        ("C, the floor 0, the delay fitted from three starts, stable poles", "C", {"floor": 0.0}),
     ]
     fits = []
+    # Runs whose climbs pass through ill-conditioned fits (a start far from the delay, or a response that leads its
+    # delay with the poles free): their steps' scores far above 1 may differ between the two implementations, which
+    # land in different flat valleys of Eq. 454, so pzfit_check compares the fits made, their verdicts and the fit
+    # kept, and reports the steps' scores without judging them.
+    loose = {"A, the defaults", "A, an advance of 0.25 ms left (the delay entered as 0.5 ms), the poles free",
+             "C, the defaults", "C, the floor 0, the delay fitted from three starts, stable poles"}
 
     def run(name, case, settings):
         cdat = cases["A"] if case == "A-nosnr" else cases[case]
@@ -644,7 +720,7 @@ def main():
               f"{out.get('free_zeros')}, cancelled {out.get('cancelled')}, chi2/nu {out.get('chi2_nu')}, "
               f"{len(out.get('steps', []))} fits, {dt:.1f} s")
         fits.append({"name": name, "case": "A" if case == "A-nosnr" else case, "snr": snr is not None,
-                     "settings": settings, "expect": out, "seconds": dt})
+                     "settings": settings, "expect": out, "seconds": dt, "strict_steps": name not in loose})
 
     for name, case, settings in runs:
         run(name, case, settings)
@@ -660,6 +736,10 @@ def main():
         dict(base, delay_mode="fitted", start={"poles": a_fit["poles"], "zeros": a_fit["zeros"], "delay": 0.245e-3}))
     run("E, Refine from its fit with its highest pair removed", "E",
         dict(base, mode="fixed", start={"poles": e_poles[:-1], "zeros": e_fit["zeros"], "delay": 0.0}))
+    adv = by_name["A, an advance of 0.25 ms left (the delay entered as 0.5 ms), the poles free"]
+    run("A, Refine with stable poles from the advanced fit, its poles on the right flipped", "A",
+        {"mode": "fixed", "delay_mode": "entered", "delay": 2 * t_a,
+         "start": {"poles": adv["poles"], "zeros": adv["zeros"], "delay": 0.0}})
     data = {"source": "notes/framework/scripts_archive/pz_fit/pzfit_reference.py", "seed": pc.RNG_SEED,
             "numpy": np.__version__, "constants": {"sk_passes": SK_PASSES, "sk_moved": SK_MOVED, "bound": BOUND,
                                                    "max_nfev": MAX_NFEV, "rel_min": REL_MIN},
