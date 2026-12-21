@@ -2330,6 +2330,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `pz_fit/fig_pzfit_auto_advance.py` | Plan Figure 370: the loop's gain and phase from 5 to 85 kHz against one pole at -a and its mirror image at +a (Eq. 474); the PDF to the ignored `research_records/pz_fit/local/`. | Plan |
 | `pz_fit/notes_pzfit_auto.py` | Plan Section 118 (Eq. 474, Tables 297 to 300, Figures 369 and 370) and these rows; each edit a function of the text, which the commit applies to the committed versions. | Historical |
 | `pz_fit/commit_pzfit_auto.py` | The commit of Section 118, its scripts, records and figures through a temporary index; the plan and this README as their committed versions with these edits alone. | Historical |
+| `pz_fit/notes_pzfit_causality.py` | Plan Section 118.6 (Eq. 475), what the curve fit holds the model to and what it leaves free, and these rows; each edit a function of the text, which the commit applies to the committed versions. | Historical |
+| `pz_fit/commit_pzfit_causality.py` | The commit of Section 118.6 through a temporary index; the plan and this README as their committed versions with these edits alone. | Historical |
 
 ## The floating dialogs' title bar (`dialog_bar/`, interfaces.md Section 9.10)
 
