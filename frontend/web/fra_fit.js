@@ -6,8 +6,8 @@
 // roots on the map of polezero.js in the s-plane, its response over the measurement on the magnitude, phase and
 // group-delay plots, and, on request, as an entry of the measurements' list. There is no z domain (D13).
 //
-// FraFit.mount({send, measurement, entryOf, changed, shareNorm, measuredModel}) builds the dialog and returns the
-// page's handle:
+// FraFit.mount({send, measurement, entryOf, changed, shareNorm, measuredModel, saveScript}) builds the dialog and
+// returns the page's handle:
 //   value()            the kept settings {mode, poles, zeros, test, k, s0, weights, floor, delay_mode, delay}
 //   set(s)             the gateway's kept settings into the dialog, a field with the focus left as typed
 //   onChange(fn)       fn() at each change of a kept setting
@@ -24,7 +24,9 @@
 // fit kept changed: the plots and the list follow), shareNorm(from, to) (the list's new entry `to` takes the 1k Norm
 // switch of `from` as that one is shown, where the normalization applies to it; true when `to` is then shown
 // normalized) and measuredModel(table, result) (a table's response as a model of the measurement as measured, its
-// shown_db taken off and its reference, relative_to, multiplied in; null once the reference is gone). A fit keeps the
+// shown_db taken off and its reference, relative_to, multiplied in; null once the reference is gone) and
+// saveScript(kind, entry, table, name, stem) (the table and the measurement it describes saved as a MATLAB, "m", or a
+// Python, "py", script, fra_export.js; {name} or {error}). A fit keeps the
 // data's shown_db and, made relative to a reference, the reference as relative_to, {id, no}; so do the free tables
 // copied from it or refined, and a free table begun empty takes those of the data shown then.
 // The pure parts (FraFit.math) are checked by frontend/checks/fra_fit_check.js.
@@ -254,7 +256,8 @@ const FraFit = (() => {
     }
     const validTable = t => t && Number.isFinite(t.gain) && Array.isArray(t.poles) && Array.isArray(t.zeros);
 
-    function mount({send, measurement, entryOf, changed, shareNorm, measuredModel = (t, r) => r}) {
+    function mount({send, measurement, entryOf, changed, shareNorm, measuredModel = (t, r) => r,
+                    saveScript = () => ({error: "no page to save it"})}) {
         if (typeof document === "undefined" || !(document.body && typeof document.body.append === "function")) {
             // a page check's stand-in document: the settings keep their defaults, nothing is drawn
             let last = {...DEFAULTS};
@@ -409,6 +412,21 @@ const FraFit = (() => {
         const addBtn = node("button", {type: "button", id: "fra-fit-add", textContent: "Add to the list",
                                        title: "Adds the table's response at the measurement's frequencies to the list"},
                             showRow);
+        // the table shown and the measurement it describes as scripts for MATLAB and Python (plan Section 116)
+        const saveM = node("button", {type: "button", id: "fra-fit-save-m", textContent: "Save .m",
+                                      title: "Saves the table shown and the measurement as it was fitted, as a MATLAB " +
+                                          "script"}, showRow);
+        const savePy = node("button", {type: "button", id: "fra-fit-save-py", textContent: "Save .py",
+                                       title: "Saves the table shown and the measurement as it was fitted, as a Python " +
+                                           "script"}, showRow);
+        infoIcon("fra-fit-scripts",
+                 "Save .m and Save .py write the table shown and the measurement as the table was fitted to it (over its " +
+                 "reference, its gain as the 1k Norm switch showed it) as a script that builds both: the roots in " +
+                 "hertz (z_hz, p_hz, K_hz, each pair twice) and in rad/s (z, p, k = K_hz (2\u03c0)^(P \u2212 Z)), the " +
+                 "delay T in seconds, and the model's response at the measurement's frequencies with the delay " +
+                 "applied as exp(\u2212j\u03c9T). MATLAB builds zpk(z, p, k, 'InputDelay', T) and frd where the " +
+                 "Control System Toolbox is there; Python builds python-control's zpk, else SciPy's ZerosPolesGain, " +
+                 "with T beside the model.", showRow);
         const tableNote = node("p", {id: "fra-fit-table-note", className: "small msg-line"}, dlg);
 
         // the map
@@ -664,7 +682,7 @@ const FraFit = (() => {
             refineBtn.disabled = !m || !!pending || !shownTable();
             copy1.disabled = copy2.disabled = !entryFit() && view.which === "fit";
             addPole.disabled = addZero.disabled = !editable();
-            addBtn.disabled = !m || !shownTable();
+            addBtn.disabled = saveM.disabled = savePy.disabled = !m || !shownTable();
             if (!pending) {
                 const fit = entryFit();
                 setStatus(fit ? summary(fit, m) : "");
@@ -920,6 +938,17 @@ const FraFit = (() => {
         addPole.addEventListener("click", () => addRoot("poles"));
         addZero.addEventListener("click", () => addRoot("zeros"));
         addBtn.addEventListener("click", addToList);
+        const saveTable = kind => {
+            const m = measurement(), t = shownTable();
+            if (!m || !t) return;
+            const own = view.which === "fit";
+            const name = own ? `the fit of #${m.entry.no}` : `table ${view.which === "t1" ? 1 : 2}`;
+            const stem = `fra_${m.entry.no}_${own ? "fit" : view.which === "t1" ? "table1" : "table2"}`;
+            const r = saveScript(kind, m.entry, t, name, stem);
+            setTable(r.error ? `${r.error}: not saved` : `Saved ${r.name}`, r.error ? "warning" : "");
+        };
+        saveM.addEventListener("click", () => saveTable("m"));
+        savePy.addEventListener("click", () => saveTable("py"));
         closeBtn.addEventListener("click", () => dlg.close());
         document.addEventListener("keydown", e => {
             if (e.key !== "Escape" || e.defaultPrevented) return;

@@ -16,6 +16,8 @@
 //   plot's left margin from its measured y labels, with the gate form's label column (FRA-15),
 // - the 1k Norm switch dividing the gain only, the phase as measured, a run kept from before with its phase divided
 //   shown with its phase added back, and the phase unwrapped alike either way (Section 115),
+// - the list's Save .m and Save .py: the measurement as the list shows it, with its own fit where it has one, and
+//   without the model when the fit's reference is gone (Section 116),
 // - the curve fit's data with a reference marked: H over the reference, the reference interpolated against log f,
 //   nothing beyond its span, each point's SNR from both (Section 114); the gain as the 1k Norm switches show it, with
 //   the dB it is raised by (Section 115); and a table's response as a model of the measurement as measured
@@ -208,7 +210,7 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 for (const f of ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "fra_math.js", "fra_history.js",
-                 "refine_ui.js", "polezero.js", "fra_fit.js", "fra.js"])
+                 "refine_ui.js", "polezero.js", "fra_fit.js", "fra_export.js", "fra.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The stand-in gateway never echoes the settings the page sends, which follow.js would hold back for ScmFollow.HOLD_MS
 // (race_audit.md, RACE-14): the checks' states count as far apart, each reading of the clock 10 s after the last. The
@@ -1767,6 +1769,59 @@ process.exitCode = failed.length ? 1 : 0;
         a = m();
         check("no Ref: not relative (1 = yes)", a.relative === null && a.re[0] !== null ? 1 : 0, 1, 0);
         run(`FraHistory.remove(${idH}); FraHistory.remove(${idR})`);
+    }
+
+    // ---- the list's Save .m and Save .py (framework_plan.md, Section 116) -----------------------------------------------
+    console.log("the list's Save .m and Save .py (Section 116)");
+    {
+        const run = code => vm.runInContext(code, sandbox);
+        const f = [100, 1000, 10000];
+        const rows = [f, [0, -6, -20], [-5, -45, -85], ...Array.from({length: 7}, () => f.map(() => null)), [40, 50, 30]];
+        const r = {type: "fra_result", run: 0, method: "stepped", output: 0, response: 1, reference: -1,
+                   normalized: false, stored_only: true, level_dbfs: -20, rows};
+        const id = run(`FraHistory.addOwn("check:script", Date.now(), ${JSON.stringify(r)}, false).id`);
+        const no = run(`FraHistory.get(${id}).no`);
+        let blob = null;
+        const made = [];
+        const createElement = sandbox.document.createElement;
+        sandbox.document.createElement = tag => { const e = createElement(tag); if (tag === "a") made.push(e); return e; };
+        sandbox.Blob = class { constructor(parts) { this.text = parts.join(""); } };
+        sandbox.URL = {createObjectURL: b => { blob = b; return "blob:fra"; }, revokeObjectURL() {}};
+        check("Save .m and Save .py enabled with a measurement picked (1 = yes)",
+              !$("hist-save-m").disabled && !$("hist-save-py").disabled ? 1 : 0, 1, 0);
+        $("hist-save-m").dispatch("click");
+        checkText("Save .m: the file's name", made.length ? made.at(-1).download : "", `fra_${no}.m`);
+        check("  a measurement without a fit: no model (1 = no z_hz)", blob && !blob.text.includes("z_hz") ? 1 : 0, 1, 0);
+        check("  its gain as measured: H at 1 kHz is 10^(-6/20) at -45 deg (re)", Number((blob.text.match(
+              /^H = complex\(\[\n\s*\S+\n\s*(\S+)/m) || [])[1]), 10 ** (-6 / 20) * Math.cos(-Math.PI / 4), 1e-15);
+        // with the 1k Norm switch on, the data as the list shows them: the gain raised by 6 dB, the phase as measured
+        run(`FraHistory.setNorm(${id}, true, false)`);
+        $("hist-save-py").dispatch("click");
+        checkText("Save .py: the file's name", made.at(-1).download, `fra_${no}.py`);
+        check("  1k Norm on: H at 1 kHz of magnitude 1, its phase -45 deg (re)", Number((blob.text.match(
+              /^H = np\.array\(\[\n\s*\S+, (\S+),/m) || [])[1]), Math.cos(-Math.PI / 4), 1e-15);
+        check("  the comment says so (1 = yes)", blob.text.includes("its gain raised by 6 dB from its gain as measured") ?
+              1 : 0, 1, 0);
+        run(`FraHistory.setNorm(${id}, false, false)`);
+        // its own fit: the model with it, the data in the fit's basis
+        run(`FraHistory.setFit(${id}, {gain: 2, delay: 0.001, poles: [[-100, 0]], zeros: [], pole_fixed: [false],
+             zero_fixed: [], why: "fixed", free_poles: 1, free_zeros: 0, steps: [[1, 0, 1]], chi2_nu: 1.5,
+             region: [100, 10000], settings: {mode: "fixed", poles: 1, zeros: 0, test: "chi2", k: 3, s0: 2,
+             weights: "snr", floor: 0, delay_mode: "entered", delay: 0.001}, shown_db: 0})`);
+        $("hist-save-m").dispatch("click");
+        check("its own fit: the model in the file (1 = K_hz 2 and T 0.001)",
+              blob.text.includes("\nK_hz = 2;") && blob.text.includes("\nT = 0.001;") ? 1 : 0, 1, 0);
+        check("  the fit's outcome and setup in the comments (1 = yes)", blob.text.includes(`% The model: the fit of #${no}.`) &&
+              blob.text.includes("% Fixed Order: 1 pole and 0 zeros free, chi-square per degree of freedom 1.5") ?
+              1 : 0, 1, 0);
+        // a fit made over a reference that is gone: the measurement as the list shows it, without the model
+        run(`FraHistory.setFit(${id}, {...FraHistory.get(${id}).fit, relative_to: {id: -9, no: 99}})`);
+        $("hist-save-py").dispatch("click");
+        check("a fit over a reference that is gone: no model, the reason in the comments (1 = yes)",
+              !blob.text.includes("z_hz") && blob.text.includes("Its fit was made over #99, which is gone: the model is " +
+              "left out.") ? 1 : 0, 1, 0);
+        sandbox.document.createElement = createElement;
+        run(`FraHistory.remove(${id})`);
     }
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

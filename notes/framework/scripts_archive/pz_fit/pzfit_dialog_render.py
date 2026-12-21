@@ -14,8 +14,10 @@ gateway's fit is A's own; the overlay, drawn relative to L, must be the table's 
 add the table times L. L is then unmarked, and deleted. Then the fit of the data as shown (Section 115): A with its
 1k Norm switch on, which divides the gain only, is fitted again; the data sent must be A's divided by its gain at 1 kHz,
 the table A's roots with K divided so too, the overlay the table's own response; switched off, the status line must say
-that the 1k Norm has changed and the overlay must follow A as measured. Each view is saved as a PNG; the console's
-JavaScript errors are printed.
+that the 1k Norm has changed and the overlay must follow A as measured. Last, the scripts (Section 116): the dialog's
+Save .m and Save .py and the list's are clicked, the downloads caught, and the Python ones run: their data must be A
+divided by its gain at 1 kHz, as shown, and their model the fit's, its response within the fit's deviation of the data.
+Each view is saved as a PNG; the console's JavaScript errors are printed.
 
     python pzfit_dialog_render.py OUT_DIR [--check-exe PATH] [--width 1600 --height 1100]
 """
@@ -443,6 +445,52 @@ async def norm_fit(cdp, args, out):
     print("  1k Norm on again: the status line: " + await cdp.js("document.getElementById('fra-fit-status').textContent"))
 
 
+async def export_scripts(cdp, args, out):
+    """The dialog's and the list's Save .m and Save .py (framework_plan.md, Section 116), with A picked last, shown with
+    its 1k Norm switch on and its fit made so (norm_fit): the browser's downloads go to OUT/downloads; each file's name,
+    the dialog's line, and the Python scripts run here: their data against A divided by its gain at 1 kHz, their K_hz
+    against the fit's, and their model's response against their data."""
+    import cmath
+    import math
+    import runpy
+    dl = out / "downloads"
+    dl.mkdir(exist_ok=True)
+    for old in dl.iterdir():
+        old.unlink()
+    await cdp.call("Page.setDownloadBehavior", behavior="allow", downloadPath=str(dl))
+    fit_gain = await cdp.js("FraHistory.last().fit.gain")
+    for bid in ("fra-fit-save-m", "fra-fit-save-py", "fra-hist-save-m", "fra-hist-save-py"):
+        await cdp.js(f"document.getElementById('{bid}').click()")
+        await asyncio.sleep(0.6)
+        if bid == "fra-fit-save-m":
+            print("  the dialog's line after Save .m: " + await cdp.js(
+                "document.getElementById('fra-fit-table-note').textContent"))
+    for _ in range(40):
+        names = sorted(x.name for x in dl.iterdir() if not x.name.endswith(".crdownload"))
+        if len(names) >= 4:
+            break
+        await asyncio.sleep(0.25)
+    print(f"  downloads: {names}")
+    ref = json.loads((REPO / "gateway" / "checks" / "data" / "pzfit_reference.json").read_text(encoding="utf-8"))
+    c = ref["cases"]["A"]
+    a = [complex(x, y) for x, y in zip(c["re"], c["im"])]
+    for name in [n for n in names if n.endswith(".py")]:
+        g = runpy.run_path(str(dl / name))
+        h, hm = list(g["H"]), list(g["H_model"])
+        k1k = min(range(len(c["f"])), key=lambda i: abs(math.log(c["f"][i] / 1000.0)))
+        ratio = abs(h[k1k]) / abs(a[k1k])
+        worst = max(abs(x / y / ratio - 1) for x, y in zip(h, a))
+        dev = max(abs(20 * math.log10(abs(x) / abs(y))) for x, y in zip(hm, h))
+        dph = max(abs(math.degrees(cmath.phase(x / y))) for x, y in zip(hm, h))
+        print(f"  {name}: {len(h)} points, the data A times {ratio:.6f} ({20 * math.log10(ratio):.4f} dB) at every point "
+              f"within {worst:.1e}; K_hz {g['K_hz']} against the fit's {fit_gain}; the model's response within "
+              f"{dev:.3f} dB and {dph:.2f} deg of the data; the model object {type(g['model']).__name__}")
+    for name in [n for n in names if n.endswith(".m")]:
+        text = (dl / name).read_text(encoding="ascii")
+        print(f"  {name}: {len(text.splitlines())} lines, ASCII, K_hz line: "
+              f"{next(ln for ln in text.splitlines() if ln.startswith('K_hz'))}")
+
+
 async def run(args, cdp_port, url, out):
     async with ClientSession() as http:
         for _ in range(100):
@@ -493,6 +541,7 @@ async def run(args, cdp_port, url, out):
                 await end_to_end(cdp, args, out)
                 await relative_fit(cdp, args, out)
                 await norm_fit(cdp, args, out)
+                await export_scripts(cdp, args, out)
             errors = [e for e in cdp.errors if "WebSocket" not in e and "/ws" not in e and "ERR_CONNECTION" not in e]
             print(f"  console errors (the WebSocket's left out): {len(errors)}")
             for e in errors:

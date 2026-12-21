@@ -27799,7 +27799,7 @@ Windows answers a name ending in `.local` other than the computer's own, which `
 host name, was not tried, since the gateway uses the computer's own name. UPnP and `_lxi._tcp` stay open
 (Section 112.6).
 
-## 113. The curve fit and its measurement exported for MATLAB and Python (decided)
+## 113. The curve fit and its measurement exported for MATLAB and Python (decided; built, Section 116)
 
 The user asked that the curve fit and the measurement it was made from can be exported to common formats, for use in
 MATLAB and in Python's control-system packages. The page saves a measurement as CSV (gain in dB and phase in degrees,
@@ -28184,3 +28184,81 @@ refuse such a run or add `norm_db` back is the user's call.
 
 So the 1k Norm now rescales the gain alone wherever it is made, and the fit of a normalized measurement is the fit of
 what the plots show, with the measurement's own roots.
+
+## 116. The scripts for MATLAB and Python as built
+
+Section 113 planned the export, and the user chose the MATLAB script and the Python script, made in the page and offered
+in the curve-fit dialog and among the measurements' list's save buttons, the model in rad/s with hertz beside it and the
+delay shown in use (Section 113.8). For the page the user added: "in the UI they shall be separate buttons". Since then
+the fit is made relative to the reference marked (Section 114) and of the data as the plots show them (Section 115), so
+each script pairs a model with the data it was fitted to. It is built: `frontend/web/fra_export.js` writes the scripts,
+`fra.js` gathers what they hold and saves them, and `fra_fit.js` has the dialog's buttons.
+
+### 116.1 Separate buttons in the list and in the dialog, each script with the data its model was fitted to
+
+- The measurements' list has Save .m and Save .py after Save norm., for the measurement picked last with its own fit
+  where it has one: `fra_5.m` and `fra_5.py` for measurement 5. Without a fit the file holds the measurement alone, as
+  the list shows it, its gain as the 1k Norm switch shows it.
+- The curve-fit dialog has Save .m and Save .py beside Add to the list, for the table shown: `fra_5_fit`, `fra_5_table1`
+  or `fra_5_table2`, with `.m` or `.py`. Its line under the table says "Saved fra_5_fit.m", or why not. An information
+  icon beside the buttons says what the scripts hold (Figure 367).
+- The names hold letters, digits and underscores only, so that MATLAB can run a script by its name and Python can import
+  it; the CSVs' names, `fra-5.csv`, keep their hyphen.
+- The data are those the table was fitted to: $H_1$ as measured, over the table's reference as measured where it has one
+  (Eq. 470 for each point's SNR), the gain raised by the table's `shown_db` (Section 115.2). So model and data agree
+  even after the 1k Norm switches or the reference marked change; while nothing has changed since the fit, they are the
+  measurement as the list and the plots show it, as decision D3 asked. A table whose reference is gone is refused in the
+  dialog; the list writes the measurement as it shows it, without the model, and a comment line says why.
+- Comment lines open each file: the measurement's number, the list's words, its run, method, inputs, output and level;
+  how its data were taken; the model's source, with a measurement's own fit's outcome, region and setup; and the time it
+  was written, as the CSVs give it (`interfaces.md`, Section 37). The page knows no version of the program to write.
+- Each number is written as the shortest decimal text that reads back as the same double, JavaScript's `String`, which
+  MATLAB and Python both read exactly; Section 113.2 had 17 significant digits, which reach the same with longer text. A
+  missing value is `NaN` in MATLAB and `nan` in Python. The files are ASCII: the page's words with $\chi$, $\nu$, a
+  superscript, a minus sign or a degree sign are spelt out.
+- The delay, as the user asked, is shown in use. MATLAB's model takes it as `InputDelay`; both scripts compute
+  `H_model`, the model's response at the measurement's frequencies, with $e^{-j\omega T}$ written out. Python's model is
+  python-control's `zpk` where it is installed, else SciPy's `ZerosPolesGain`, with $T$ beside it; a comment names
+  `control.pade(T, n)` for a Pade approximant.
+
+*Table 294. The variables each script leaves: the measurement's data, and with a table the model in hertz (Eq. 449) and
+in rad/s (Section 113.1), its response and the tools' objects.*
+
+| Variable | Content | MATLAB | Python |
+|---|---|---|---|
+| `f_hz` | The measurement's frequencies (Hz) | Column | Array |
+| `H` | The data at each frequency, NaN where a point has no value | Complex column | Complex array |
+| `snr_db` | Each point's SNR (dB), NaN where it has none | Column | Array |
+| `z_hz`, `p_hz` | The zeros and the poles in hertz, each pair listed twice | Complex columns | Complex arrays |
+| `z_fixed`, `p_fixed` | The roots entered as fixed | `logical` | `bool` arrays |
+| `K_hz`, `T` | The gain $K$ of Eq. 449 and the delay $T$ (s) | Numbers | Numbers |
+| `z`, `p`, `k` | The model in rad/s: $2\pi z_\mathrm{Hz}$, $2\pi p_\mathrm{Hz}$, $K (2\pi)^{P - Z}$ | Computed in the script | Computed in the script |
+| `H_model` | $k \prod (s - z) / \prod (s - p)\, e^{-j\omega T}$ at `f_hz`, $s = j\omega$ | Column | Array |
+| `sys`, `model` | The model as the tools' object | `sys = zpk(z, p, k, 'InputDelay', T)` with the Control System Toolbox | `model = control.zpk(z, p, k)`, else `scipy.signal.ZerosPolesGain(z, p, k)` |
+| `meas` | The data as frequency-response data | `frd(H, f_hz, 'FrequencyUnit', 'Hz')` with the toolbox, the points with a value | `control.frd(H, 2 pi f_hz)` with python-control, else `None` |
+
+![Figure 367](figures/framework_fra_export_buttons.png)
+
+*Figure 367. The scripts' buttons, rendered without engine or gateway (`scripts_archive/pz_fit/pzfit_dialog_render.py`;
+cropped by `scripts_archive/fra_export/fig_fra_export_buttons.py`): Save .m and Save .py in the measurements' list after
+Save norm., and in the curve-fit dialog beside Add to the list with their information icon; response A picked last,
+shown with its 1k Norm switch on, and the fit made of it so.*
+
+### 116.2 The checks
+
+Table 295 lists the checks (`research_records/fra_export/scripts_checks.txt`). The writers are checked in Node with the
+Python script run, the MATLAB script in MATLAB, the list's buttons in the page check, and both buttons of each place in
+a headless Edge, whose downloads are run in Python and one in MATLAB.
+
+*Table 295. The checks of the scripts: each check, what it reads and what it found.*
+
+| Check | What it reads | Found |
+|---|---|---|
+| `frontend/checks/fra_export_check.js` | Both scripts of a table with a fixed pole, a pair and a delay, and of data with a missing point and awkward numbers ($10^{-300}$, $5 \times 10^{300}$, $-0$); the Python script run with `runpy` | 31 checks pass: every number read back as the same double, NaN where missing, ASCII; the Python script's `H` exact, `H_model` within $1.2 \times 10^{-15}$ of `fra_fit.js`'s synthesis with the delay, `k` exact, its model SciPy's `ZerosPolesGainContinuous`; a measurement without model or SNR, a model without roots |
+| `scripts_archive/fra_export/fra_export_matlab_check.m` in MATLAB | The same MATLAB script run | `H_model` within $1.19 \times 10^{-15}$ of the synthesis, the data the same doubles and the missing point NaN, `k` exact; no Control System Toolbox there, so `zpk` and `frd` not built |
+| `frontend/checks/fra_page_check.js` | The list's buttons on a measurement of three points | 10 checks pass: the names, no model without a fit, $H$ at 1 kHz as measured and of magnitude 1 at $-45^\circ$ with 1k Norm on, the own fit's model and words, no model and the reason when its reference is gone |
+| `pzfit_dialog_render.py` | The four buttons clicked with A shown normalized and its fit made so; the downloads run in Python, one in MATLAB | `fra_1_fit.m`, `fra_1_fit.py`, `fra_1.m`, `fra_1.py`; the dialog's line "Saved fra_1_fit.m"; the data A times 0.202277 ($-13.8811$ dB) within $8.1 \times 10^{-16}$, `K_hz` the fit's, `H_model` within 0.157 dB and 0.87° of the data, the same in MATLAB |
+
+Two branches have not run here: python-control is not installed beside SciPy, so the Python scripts built SciPy's model
+and left `meas` empty, and the MATLAB has no Control System Toolbox, so `zpk` and `frd` were not built. Both follow the
+tools' documented calls of Section 113.1.

@@ -3746,6 +3746,42 @@ remote page asked for, until the reply is sent, and the reply is among the answe
 1 MiB, on the WebSocket and on that route (it was 64 KiB): room for a request of some thousands of points, about 80 kB
 for a gated impulse response's 1800.
 
+### 13.9 The measurement and the curve fit as MATLAB and Python scripts
+
+The FRA page writes a measurement, with a table of the curve fit, as a script for MATLAB or for Python, and the browser
+saves it (`framework_plan.md`, Sections 113 and 116; `web/fra_export.js`). No message goes to the gateway.
+
+**Where.** The measurements' list's `#fra-hist-save-m` (Save .m) and `#fra-hist-save-py` (Save .py), after Save norm.,
+write the measurement picked last with its own fit where it has one, as `fra_N.m` or `fra_N.py`, N its number. The
+curve-fit dialog's `#fra-fit-save-m` and `#fra-fit-save-py`, beside Add to the list, write the table shown with the
+measurement as `fra_N_fit`, `fra_N_table1` or `fra_N_table2` with `.m` or `.py`; its line, `#fra-fit-table-note`, says
+"Saved fra_5_fit.m" or why not. The names hold letters, digits and underscores only, so that MATLAB runs a script by its
+name and Python imports it.
+
+**The data.** With a table, the measurement as the table was fitted to it: $H_1$ as measured, over its reference's $H_1$
+as measured when the table has `relative_to` (the reference interpolated against $\log f$, NaN beyond its span, each
+point's SNR from both by the plan's Eq. 470), the gain raised by the table's `shown_db` (Section 13.8). The dialog
+refuses a table whose reference is gone; the list then writes the measurement without the model, and a comment line says
+why. Without a table, the measurement as the list shows it, its gain as the 1k Norm switch shows it.
+
+**The variables** (the plan's Table 294). `f_hz`; `H`, complex, NaN where a point has no value; `snr_db`, NaN where a
+point has none. With a table: `z_hz` and `p_hz`, complex, each pair listed twice; `z_fixed` and `p_fixed`; `K_hz`; `T`
+in seconds; `z`, `p` and `k` in rad/s ($z = 2\pi z_\mathrm{Hz}$, $p = 2\pi p_\mathrm{Hz}$, $k = K (2\pi)^{P-Z}$);
+`H_model`, the model at `f_hz` with $e^{-j\omega T}$; the model as an object, MATLAB's
+`sys = zpk(z, p, k, 'InputDelay', T)` where the Control System Toolbox is there and Python's `model`, python-control's
+`zpk` or else SciPy's `ZerosPolesGain`. Last `meas`, the data as frequency-response data: MATLAB's `frd` in hertz, the
+points with a value, or python-control's `frd` in rad/s, else `None`.
+
+**The text.** Comment lines first: the measurement (its number, the list's words, run, method, inputs, output and
+level), how its data were taken, the model's source with a fit's outcome, region and setup, and the time written as
+`written:` and `written_unix:` (Section 37). Each number is the shortest decimal text that reads back as the same
+double; a missing one is `NaN` in MATLAB and `nan` in Python. The files are ASCII: the page's words with $\chi$, $\nu$,
+a superscript, a minus sign or a degree sign are spelt out.
+
+**Checks.** `frontend/checks/fra_export_check.js` (the writers, the Python script run; `--write DIR` for MATLAB),
+`notes/framework/scripts_archive/fra_export/fra_export_matlab_check.m`, `fra_page_check.js` (the list's buttons) and
+`notes/framework/scripts_archive/pz_fit/pzfit_dialog_render.py` (the buttons in a headless Edge, the downloads run).
+
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 
 The page offers the averages of Section 11.2 with a length set as a number of segments, as a duration, or open until

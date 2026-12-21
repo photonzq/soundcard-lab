@@ -1,0 +1,80 @@
+The checks of plan Section 116, the MATLAB and Python scripts.
+
+1. node frontend/checks/fra_export_check.js --python PYTHON (anaconda's Python with NumPy and SciPy, no python-control):
+
+the roots and the model in rad/s
+  ok   poles: a pair listed twice, as conjugates: value "[[-19.978420841509518,-100.01721068039639,-100.01721068039639],[0,994.8119114889112,-994.8119114889112]]", reference "[[-19.978420841509518,-100.01721068039639,-100.01721068039639],[0,994.8119114889112,-994.8119114889112]]"
+  ok     their fixed marks with them: value "[true,false,false]", reference "[true,false,false]"
+  ok   k = K (2 pi)^(P - Z), 3 poles and 1 zero: value 39462234.828564934, reference 39462234.828564934, error 0, tolerance 0
+  ok     a pole in rad/s: 2 pi times its hertz: value 6250.587585674366, reference 6250.587585674366, error 0, tolerance 0
+every number read back (MATLAB)
+  ok   f_hz (1 = every double the same): value 1, reference 1, error 0, tolerance 0
+  ok   H's real parts: value 1, reference 1, error 0, tolerance 0
+  ok   H's imaginary parts: value 1, reference 1, error 0, tolerance 0
+  ok   snr_db, NaN where none: value 1, reference 1, error 0, tolerance 0
+  ok   p_hz's real parts, each pair twice: value 1, reference 1, error 0, tolerance 0
+  ok   p_hz's imaginary parts: value 1, reference 1, error 0, tolerance 0
+  ok   K_hz: value 999590.0855005214, reference 999590.0855005214, error 0, tolerance 0
+  ok   T (s): value 0.00025, reference 0.00025, error 0, tolerance 0
+  ok   the fixed marks of the poles: value "logical([1; 0; 0])", reference "logical([1; 0; 0])"
+  ok   ASCII only (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   the page's words spelt out: chi2/nu and the minus (1 = yes): value 1, reference 1, error 0, tolerance 0
+every number read back (Python)
+  ok   f_hz: value 1, reference 1, error 0, tolerance 0
+  ok   H's real parts: value 1, reference 1, error 0, tolerance 0
+  ok   H's imaginary parts: value 1, reference 1, error 0, tolerance 0
+  ok   ASCII only (1 = yes): value 1, reference 1, error 0, tolerance 0
+the Python script run (C:/ProgramData/anaconda3/python.exe)
+  ok   its H against the data written (largest relative difference): value 0, reference 0, error 0, tolerance 0
+  ok     a point without a value is nan (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   its model's response against fra_fit.js's synthesis, the delay applied (largest relative difference): value 1.2275972711234823e-15, reference 0, error 1.2275972711234823e-15, tolerance 1e-12
+  ok   its k against k = K (2 pi)^(P - Z) (relative): value 0, reference 0, error 0, tolerance 1e-15
+  ok   its poles in rad/s, each pair twice (count): value 3, reference 3, error 0, tolerance 0
+  ok   its model object, ZerosPolesGainContinuous (1 = python-control's or SciPy's): value 1, reference 1, error 0, tolerance 0
+a measurement without a model and without an SNR, and a model without roots
+  ok   MATLAB: no model (1 = no z_hz, no zpk): value 1, reference 1, error 0, tolerance 0
+  ok     snr_db NaN at every point (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     frd still built (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   Python: runs without a model (points read): value 2, reference 2, error 0, tolerance 0
+  ok   MATLAB: a model without roots: empty columns: value "complex(zeros(0, 1), zeros(0, 1))", reference "complex(zeros(0, 1), zeros(0, 1))"
+  ok   Python: a model without roots, its response K at every frequency: value 2.5, reference 2.5, error 0, tolerance 0
+all checks passed
+
+2. MATLAB (without the Control System Toolbox):
+
+export_dir = 'OUT_DIR'; run('notes/framework/scripts_archive/fra_export/fra_export_matlab_check.m')
+H_model against the synthesis: largest relative difference 1.19e-15, tolerance 1e-12: true
+H against the data written: 6 of 6 points the same double, the missing one NaN: true
+k against K (2 pi)^(P - Z): relative difference 0
+No Control System Toolbox: zpk and frd not built
+
+The headless check's download fra_1_fit.m, run in MATLAB:
+fra_1_fit.m: 128 points, K_hz 202193.58549300267, model within 0.157 dB and 0.87 deg of the data
+
+3. node frontend/checks/fra_page_check.js, its block on the list's buttons:
+
+the list's Save .m and Save .py (Section 116)
+  ok   Save .m and Save .py enabled with a measurement picked (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   Save .m: the file's name: value "fra_25.m", reference "fra_25.m"
+  ok     a measurement without a fit: no model (1 = no z_hz): value 1, reference 1, error 0, tolerance 0
+  ok     its gain as measured: H at 1 kHz is 10^(-6/20) at -45 deg (re): value 0.3543928915419707, reference 0.3543928915419707, error 0, tolerance 1e-15
+  ok   Save .py: the file's name: value "fra_25.py", reference "fra_25.py"
+  ok     1k Norm on: H at 1 kHz of magnitude 1, its phase -45 deg (re): value 0.7071067811865475, reference 0.7071067811865476, error 1.1102230246251565e-16, tolerance 1e-15
+  ok     the comment says so (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   its own fit: the model in the file (1 = K_hz 2 and T 0.001): value 1, reference 1, error 0, tolerance 0
+  ok     the fit's outcome and setup in the comments (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   a fit over a reference that is gone: no model, the reason in the comments (1 = yes): value 1, reference 1, error 0, tolerance 0
+all checks passed
+
+
+4. notes/framework/scripts_archive/pz_fit/pzfit_dialog_render.py OUT_DIR --check-exe PZFIT_CHECK, its step on the scripts:
+
+  the dialog's line after Save .m: Saved fra_1_fit.m
+  downloads: ['fra_1.m', 'fra_1.py', 'fra_1_fit.m', 'fra_1_fit.py']
+  fra_1.py: 128 points, the data A times 0.202277 (-13.8811 dB) at every point within 8.1e-16; K_hz 202193.58549300267 against the fit's 202193.58549300267; the model's response within 0.157 dB and 0.87 deg of the data; the model object ZerosPolesGainContinuous
+  fra_1_fit.py: 128 points, the data A times 0.202277 (-13.8811 dB) at every point within 8.1e-16; K_hz 202193.58549300267 against the fit's 202193.58549300267; the model's response within 0.157 dB and 0.87 deg of the data; the model object ZerosPolesGainContinuous
+  fra_1.m: 572 lines, ASCII, K_hz line: K_hz = 202193.58549300267;
+  fra_1_fit.m: 572 lines, ASCII, K_hz line: K_hz = 202193.58549300267;
+  console errors (the WebSocket's left out): 1
+    log: Failed to load resource: the server responded with a status of 404 (Not Found)
+  paths the static server does not have: ['/favicon.ico']

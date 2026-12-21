@@ -29,6 +29,8 @@ const fitUi = FraFit.mount({
     },
     // a table's response as a model of the measurement as measured (null once its reference is gone)
     measuredModel: (t, r) => asMeasuredModel(t, r),
+    // the table shown and the measurement it describes as a MATLAB or a Python script (Section 116)
+    saveScript: (kind, entry, table, name, stem) => saveScript(kind, entry, table, name, stem),
 });
 const cancel = el("cancel");
 const alignRun = el("align-run");
@@ -1430,13 +1432,12 @@ function shownDb(e) {
     const k = s.rows[1].findIndex((v, i) => Number.isFinite(v) && Number.isFinite(m.rows[1][i]));
     return k >= 0 ? s.rows[1][k] - m.rows[1][k] : 0;
 }
-const fitArrays = new WeakMap();
-function fitMeasurement() {
-    const entry = FraHistory.last();
-    if (!entry) return null;
-    const r = asMeasured(entry), ref = FraHistory.ref();
-    const refR = ref && ref.id !== entry.id ? asMeasured(ref) : null;
-    const kept = fitArrays.get(r);
+// H1 of a result as measured, r, over a reference's as measured, refR (or alone without one), at r's frequencies, as
+// {f, re, im, snr}: the reference interpolated against log f as the plots do it (relativeTo), null beyond its span, and
+// each point's SNR from both (Eq. 470); kept per pair of results.
+const ratioKept = new WeakMap();
+function ratioArrays(r, refR) {
+    const kept = ratioKept.get(r);
     let a = kept && kept.refR === refR ? kept.a : null;
     if (!a) {
         const f = r.rows[0], db = r.rows[1], deg = r.rows[2], snr = snrValues(r), c = refR ? curveOf(refR) : null;
@@ -1458,8 +1459,16 @@ function fitMeasurement() {
             a.im.push(ok ? mag * Math.sin(ph) : null);
             if (a.snr) a.snr.push(s);
         }
-        fitArrays.set(r, {refR, a});
+        ratioKept.set(r, {refR, a});
     }
+    return a;
+}
+function fitMeasurement() {
+    const entry = FraHistory.last();
+    if (!entry) return null;
+    const r = asMeasured(entry), ref = FraHistory.ref();
+    const refR = ref && ref.id !== entry.id ? asMeasured(ref) : null;
+    const a = ratioArrays(r, refR);
     const sDb = shownDb(entry) - (refR ? shownDb(ref) : 0), g = 10 ** (sDb / 20);
     const scaled = list => (sDb ? list.map(v => (v === null ? null : v * g)) : list);
     return {entry, f: a.f, re: scaled(a.re), im: scaled(a.im), snr: a.snr, shown_db: sDb, label: historyText(entry),
@@ -1517,6 +1526,103 @@ function fitOverlay(last) {
     const unwrapped = o.result.unwrapped_phase_deg.map(v => (v === null ? v : v - dDeg));
     return {result: {...shown, rows, unwrapped_phase_deg: unwrapped, reference: -1, partial: false}, label: o.label};
 }
+// ---- the measurement and a table as MATLAB and Python scripts (fra_export.js; plan Section 116; interfaces.md, Section
+// 13.9) ----
+// A fit's outcome and setup in words, for a script's comment lines.
+function fitWords(fit) {
+    const out = [];
+    const why = {good: "Good fit", bounds: "No good fit within the bounds: the closest", points: "No good fit before " +
+                 "the points ran out: the closest", fixed: "Fixed Order", refined: "Refined"}[fit.why] || fit.why;
+    if (why) {
+        const n = (v, w) => `${v} ${w}${v === 1 ? "" : "s"}`;
+        out.push(`${why}: ${n(fit.free_poles, "pole")} and ${n(fit.free_zeros, "zero")} free` +
+                 (Number.isFinite(fit.chi2_nu) ? `, chi-square per degree of freedom ${+fit.chi2_nu.toPrecision(4)}` : "") +
+                 (Array.isArray(fit.steps) ? `, ${fit.steps.length} fits` : "") + ".");
+    }
+    if (Array.isArray(fit.region) && fit.region.length === 2)
+        out.push(`Fitted over ${+Number(fit.region[0]).toPrecision(6)} to ${+Number(fit.region[1]).toPrecision(6)} Hz` +
+                 (Number.isFinite(fit.points) ? `, ${fit.points} points` : "") + ".");
+    const s = fit.settings;
+    if (s && typeof s === "object") {
+        out.push(`Setup: ${s.mode === "fixed" ? "Fixed Order" : "Max Order"} ${s.poles} poles and ${s.zeros} zeros, test ` +
+                 `${s.test === "hp" ? `hp with S0 ${s.s0}` : `chi2 with k ${s.k}`}, weights ${s.weights} with floor ` +
+                 `${s.floor}, delay ${s.delay_mode}` + (s.delay_mode === "entered" ? ` ${s.delay} s` : "") + ".");
+    }
+    return out;
+}
+// The measurement and a table as the scripts take them: the measurement in the table's basis, as the fit took it
+// (Sections 114 and 115), so that model and data agree: H1 as measured, over the table's reference as measured where it
+// has one (relative_to), its gain raised by the table's shown_db; without a table, the measurement as the list shows
+// it, its gain as the 1k Norm switch shows it. name: the table's words ("the fit of #5", "table 1"); stem: the file's.
+// Returns {x} for fra_export.js, or {error} once the table's reference is gone.
+function scriptData(entry, table, name, stem, extra = []) {
+    const rel = table && table.relative_to ? table.relative_to : null;
+    let refR = null;
+    if (rel) {
+        const e = FraHistory.get(rel.id);
+        if (!e) return {error: `#${rel.no}, the reference ${name} was fitted against, is gone`};
+        refR = asMeasured(e);
+    }
+    const r = asMeasured(entry), a = ratioArrays(r, refR);
+    const sDb = table ? (Number.isFinite(table.shown_db) ? table.shown_db : 0) : shownDb(entry);
+    const g = 10 ** (sDb / 20), scaled = list => (sDb ? list.map(v => (v === null ? null : v * g)) : list);
+    const res = entry.result, swept = res.method === "impulse";
+    const inputs = res.reference >= 0 ? `response input ${res.response + 1} over reference input ${res.reference + 1}` :
+        `input ${res.response + 1} over the stimulus`;
+    const head = [`Measurement #${entry.no} (${historyText(entry)}): run ${res.run}, ${swept ? "swept" : "stepped"}, ` +
+                  `${inputs}, output ${res.output + 1}` +
+                  (Number.isFinite(res.level_dbfs) ? ` at ${res.level_dbfs.toFixed(2)} dBFS` : "") + "."];
+    const dB = v => `${+v.toPrecision(6)} dB`;
+    const gainWords = sDb ? `, its gain raised by ${dB(sDb)} from its gain as measured, as the 1k Norm switch shows it ` +
+        "(the gain divided by its value at 1 kHz; the phase as measured)" : "";
+    if (r.normalized) {
+        head.push("The data: H1 normalized at 1 kHz when it was measured, its phase too, before the program kept the " +
+                  "value it was divided by" + (rel ? `, over #${rel.no}'s H1` : "") + ".");
+    } else if (rel) {
+        head.push(`The data: H1 over #${rel.no}'s H1 as the table was fitted to them: both as measured, #${rel.no}'s ` +
+                  `interpolated against log f at these frequencies, NaN beyond its span, each point's SNR from both` +
+                  `${sDb ? `, the gain raised by ${dB(sDb)} as the 1k Norm switches showed it then` : ""}.`);
+    } else {
+        head.push(`The data: H1 ${table ? "as the table was fitted to it" : "as the list shows it"}` +
+                  (sDb ? gainWords : ", as measured") + ".");
+    }
+    let model = null;
+    if (table) {
+        model = {gain: table.gain, delay: table.delay || 0, poles: table.poles, zeros: table.zeros,
+                 pole_fixed: table.pole_fixed, zero_fixed: table.zero_fixed};
+        head.push(`The model: ${name}.`);
+        if (table === entry.fit) head.push(...fitWords(table));
+    }
+    head.push(...extra);
+    return {x: {name: stem, head, written: CsvTime.header(CsvTime.now(), null, ""), f: a.f, re: scaled(a.re),
+                im: scaled(a.im), snr: a.snr, model}};
+}
+// Saves a script ("m" or "py") of the measurement and a table (scriptData); {name} or {error}.
+function saveScript(kind, entry, table, name, stem, extra) {
+    const d = scriptData(entry, table, name, stem, extra);
+    if (d.error) return d;
+    const text = kind === "m" ? FraExport.matlab(d.x) : FraExport.python(d.x);
+    const file = stem + (kind === "m" ? ".m" : ".py");
+    const url = URL.createObjectURL(new Blob([text], {type: "text/plain"}));
+    downloadFile(url, file);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return {name: file};
+}
+// The list's Save .m and Save .py: the measurement picked last, with its own fit where it has one. A fit made over a
+// reference that is gone cannot give its data's basis: the measurement is then written as the list shows it, without
+// the model, and a comment line says why.
+function saveListScript(kind) {
+    const e = FraHistory.last();
+    if (!e) return;
+    const fit = e.fit && Number.isFinite(e.fit.gain) && Array.isArray(e.fit.poles) && Array.isArray(e.fit.zeros) ?
+        e.fit : null;
+    let r = saveScript(kind, e, fit, `the fit of #${e.no}`, `fra_${e.no}`);
+    if (r.error && fit) {
+        r = saveScript(kind, e, null, "", `fra_${e.no}`,
+                       [`Its fit was made over #${fit.relative_to.no}, which is gone: the model is left out.`]);
+    }
+}
+
 // How a shown result is normalized, for a title: "" when it is not.
 function normWords(r) {
     if (!r || !r.normalized) return "";
@@ -1686,6 +1792,8 @@ function renderHistory() {
             "Shown as measured: a click normalizes its gain at 1 kHz, by its 1 kHz point or between the points either " +
             "side; the phase stays as measured");
     put(el("hist-save-rel"), "disabled", !last || !ref || last.id === ref.id);
+    put(el("hist-save-m"), "disabled", !last);
+    put(el("hist-save-py"), "disabled", !last);
     put(el("hist-fit"), "disabled", !last);
     // a swept run's harmonics (1/24 octave apart) and room parameters (per band), whose frequencies are not the
     // response's, in files of their own, beside Save and shown only while the measurement picked last has them (the
@@ -2519,6 +2627,8 @@ el("hist-del").addEventListener("click", () => { const e = FraHistory.last(); if
 el("hist-ref").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.toggleRef(e.id); });
 el("hist-save").addEventListener("click", () => { const e = FraHistory.last(); if (e) saveResultCsv(shownResult(e), e.no); });
 el("hist-save-rel").addEventListener("click", saveRelativeCsv);
+el("hist-save-m").addEventListener("click", () => saveListScript("m"));
+el("hist-save-py").addEventListener("click", () => saveListScript("py"));
 el("hist-fit").addEventListener("click", () => fitUi.open());
 // the 1k Norm switch of the measurement picked last; a change it cannot make leaves it as it is, and the note line says
 // why (the user's choice) until the next action in the list
@@ -2536,7 +2646,8 @@ el("hist-norm").addEventListener("click", () => {
     FraHistory.setNorm(e.id, on, measured);
 });
 // any other action in the list ends a refusal's note
-for (const id of ["hist-del", "hist-ref", "hist-save", "hist-save-rel", "hist-fit", "history-list"])
+for (const id of ["hist-del", "hist-ref", "hist-save", "hist-save-rel", "hist-save-m", "hist-save-py", "hist-fit",
+                  "history-list"])
     el(id).addEventListener("click", () => { if (normRefused) { normRefused = null; renderHistory(); } }, true);
 el("limits-load").addEventListener("click", () => el("limits-file").click());
 el("limits-file").addEventListener("change", async () => {
