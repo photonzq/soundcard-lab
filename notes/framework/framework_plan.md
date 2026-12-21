@@ -13206,6 +13206,10 @@ The recommendation is a choice per count of channels. What a stream shows then d
 ticks made on it, the default the user asked for holds on every count not yet ticked, and the two Windows modes of the
 E2x2, which differ in their count, keep separate boxes.
 
+The user kept the rule as it stands. Unticking the four loopback channels once on the six-channel stream makes that
+the choice kept in the browser, and it serves both Windows modes, since it hides only channels 3 to 6, which the
+two-channel endpoint does not have. The code is unchanged.
+
 ## 69. Packets lost or inserted below ALSA: a chopped output and the two-packet slip
 
 Moved to `e2x2_frame_drops.md`, Section 4. In the note its Tables 135, 136 and 137 are the note's Tables 1, 2 and 3, and its Figures 170 and 171 are the note's Figures 3 and 4. The note's Section 10 asks whether the findings carry over to Windows.
