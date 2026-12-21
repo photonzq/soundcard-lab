@@ -1,0 +1,74 @@
+# fra.html, fra-ir-help: the impulse response plot's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts, each once.
+# base: 66214a24
+T: The impulse response [[9]], response over reference, at sample [[10]] from time zero, by regularized division:
+  [[2|block]]
+- [[3]], [[4]]: the discrete Fourier transforms of the stimulus [[0]] (a sweep, periodic noise or an MLS) and of the
+  response [[1]], one block each, at bin [[5]] ([[6]]: the complex conjugate).
+- [[7]] from Start (Hz) to Stop (Hz) and [[8]] outside: the impulse is band-limited.
+
+H: The block that is divided
+- Sweep: the whole record, the sweep with 0.1 s before it and its Decay tail (s) after it, zero-padded to a power of
+  two at least twice its length.
+- Periodic stimulus: one period, [[24]] samples ([[25]] for the MLS; order is the Sequence order), the mean of the
+  Periods averaged, divided once rather than period by period.
+- The reference [[26]]: with two inputs, the recorded Reference input; with one, the samples rendered for the output,
+  placed on the input's time line by the streams' time stamps, which sets time zero.
+- External trigger: with one input, the impulse is the recorded Response input itself, from 0.1 s before the trigger
+  sample (time zero) to the Decay tail after it; with two, the division above of that stretch.
+
+H: The plot
+- Full record shows the whole recording; otherwise the gate with 10 ms on either side.
+- Time runs to the right, ← earlier and later →, its unit (ms, µs or s) in the axis's title.
+- Units in volts or pascals scale the impulse with the gain.
+- On the filtered input the impulse is shown as measured, through the filter; its gated response (Impulse gate) is
+  divided by the filter's response.
+
+H: H1 to H5 (complete Logarithmic sweep only)
+- H1, the solid line (Peak in the heading), is the peak of the linear response, the sample of the largest [[38]] over
+  the impulse kept, from [[39]] before time zero (less where that would pass 524 288 samples) to the Decay tail. It is
+  the peak, not the onset, and moves with the path's delay.
+- The sweep reaches [[11]] a time [[12]] after it reaches [[13]], so the deconvolution puts the [[14]]-th harmonic's
+  response that much ahead of H1. The dashed lines, labelled H2 up to the [[21]]-th harmonic with [[22]], stand at
+  [[15]], with [[16]] the time of H1 and the sweep's rate constant [[17|block]]
+  [[18]] being the Sweep (s) and [[19]] to [[20]] Start (Hz) to Stop (Hz).
+- They are placed, not searched for: each stands where the [[41]]-th harmonic's response would lie, whether or not one
+  is there. A linear device shows nothing at them; a response well away from them is not a harmonic of this sweep.
+- They lie left of H1, at negative times unless the path's delay exceeds [[23]].
+
+H: Keep the Impulse gate clear of them
+- H2 to H5 are the device's distortion, not its linear response: a linear, causal device puts nothing ahead of H1.
+- A gate that starts before a harmonic's response has died away adds that harmonic to the Magnitude and Phase plots,
+  at [[27]] the [[28]]-th harmonic made from [[29]], an error that changes with the Stimulus peak (dBFS).
+- The default gate, Start −5 ms and End 50 ms, is far from them with the default sweep (H2 298 ms ahead of the peak).
+  A short sweep over a wide band brings them close (0.5 s from 20 Hz to 20 kHz puts H2 35 ms ahead); a longer sweep
+  moves them away in proportion to [[30]].
+
+H: Their place ahead of H1 breaks no causality
+- The device makes the [[31]]-th harmonic while the sweep plays [[32]], after its input. But that harmonic's waveform
+  is, sample for sample, the sweep's own [[33]] later: [[34|block]]
+  with [[35]] the sweep's phase and [[36]] a whole number of cycles.
+- The deconvolution times each frequency of the response from the moment the sweep played it, so it files the
+  harmonic [[37]] ahead: the time axis is the lag between the recorded response and the stimulus, not the time at
+  which the device answered.
+
+H: The harmonic levels (the Distortion plot, its readout, Save harm.)
+- The Distortion plot shows the 2nd to the 4th harmonic and the THD over all read.
+- At each harmonic's place the gateway cuts a window from [[42]] to [[43]], with half-Hann tapers of length [[44]] at
+  both ends: [[45|block]]
+  [[46]] is then at most [[47]], so no window reaches the next response, that of harmonic [[48]], [[49]] later (H1
+  for [[50]]).
+- Each window, zero-padded to the power of two at least twice its length and half the sample rate, gives a spectrum
+  [[51]]; the levels at [[52]] are [[53|block]]
+  with [[54]] the mean of [[55]] from [[56]] to [[57]] (interpolated at [[58]] where that band holds fewer than two
+  bins), and the THD the sum over the harmonics read at [[59]].
+- So the 2nd harmonic at [[62]] is the response at [[63]] in the window at H2 over the linear response at [[64]] in
+  the window at H1.
+- A level is read only where [[60]], [[61]] s being the sweep's fades.
+- With the input filter on, each level is multiplied by [[65]], [[66]] being the filter's response.
+- The window at H1 serves only as their reference: the Magnitude and Phase plots come from the Impulse gate, wherever
+  it is set.
+- Each level's noise floor is the same reading of a window as long that ends where the Decay tail ends, where no
+  response lies.
+- A harmonic whose window would start before the first sample kept is cut, read nowhere, and the Distortion plot's
+  note names it.

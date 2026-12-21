@@ -15407,6 +15407,83 @@ Checks: `info_icons_check.js`, `lockin_units_check.js`, `header_check.js` and `p
 `scripts_archive/frontend_edits/render_lockin_pll_bubble.py` opens the bubble in a headless Edge without a gateway: 460
 by 360 px, not scrolling, looked at by eye. The note was not opened against a live engine.
 
+### 78.6 The other long information bubbles, one by one
+
+After the PLL note (Section 78.5) the user asked to look at the other bubbles in the same way, one by one.
+`scripts_archive/frontend_edits/bubble_inventory.py` lists the 163 bubbles written into the 13 pages, of which 117 hold
+600 characters or more. `bubble_render.py` opens each of the 261 bubbles, with those the scripts build, in a headless
+Edge without a gateway, the panel shown where the page hides it until a measurement, and measures it: 34 scroll in their
+400 px (Table 314).
+
+*Table 314. The information bubbles that scroll in their 400 px, by how far, at 66214a24: the page, the bubble's id and the height of the text beyond the bubble's (`scripts_archive/frontend_edits/bubble_render.py`, 1400 by 900 px, one device pixel per CSS pixel).*
+
+| Page | Bubble | Scrolls by (px) |
+|---|---|---|
+| fra.html | `fra-ir-help` | 1142 |
+| index.html | `cross-help` | 937 |
+| fra.html | `fra-snr-help` | 827 |
+| index.html | `m-spec-help` | 644 |
+| meters.html | `mt-help` | 559 |
+| generator.html | `d-kind-help` | 431 |
+| index.html | `avg-help` | 390 |
+| index.html | `m-wave-help` | 306 |
+| meters.html | `mt-harm-help` | 292 |
+| files.html | `rec-about` | 254 |
+| fra.html | `fra-mag-help` | 246 |
+| impedance.html | `imp-coherence-help` | 234 |
+| fra.html | `fra-history-help` | 225 |
+| impedance.html | `imp-ts-help` | 220 |
+| lockin.html | `li-demod-help` | 172 |
+| fra.html | `fra-dist-help` | 168 |
+| index.html | `m-jtest-help` | 142 |
+| index.html | `spec-scale-help` | 119 |
+| generator.html | `gf-kinds` | 110 |
+| fra.html | `fra-sti-help` | 94 |
+| waterfall.html | `wf-plot-about` | 78 |
+| zoomspectrum.html | `zs-zoom-about` | 78 |
+| fra.html | `fra-room-help` | 74 |
+| fra.html | `fra-polar-help` | 56 |
+| sweeps.html | `sw-p-imd-help` | 48 |
+| sweeps.html | `sw-help` | 46 |
+| impedance.html | `imp-fixture-help` | 45 |
+| fra.html | `fra-align-help` | 39 |
+| index.html | `persist-help` | 30 |
+| generator.html | `pv-trig-help` | 30 |
+| generator.html | `gf-about` | 30 |
+| filters.html | `f-co-about` | 30 |
+| meters.html | `mt-hist-help` | 25 |
+| impedance.html | `imp-cal-help` | 17 |
+
+**How a bubble is rewritten.** `bubble_tool.py extract` gives a bubble's text with each equation as a numbered
+placeholder and a plain-text look at each; the rewrite is a source file, `bubbles/<page>__<id>.txt`, of text lines,
+heads and items in the form of Sections 78.4 and 78.5, which `bubble_tool.py apply` turns into the bubble with the
+equations' MathML taken unchanged from the commit the source names. It names every equation the source leaves out, so
+that none is dropped unseen.
+
+**The first: the FRA page's impulse response note** (`fra-ir-help`). It was one paragraph of 6094 characters with 67
+equations, the longest of all. It now has an opening line with the deconvolution and six heads: the block that is
+divided, the plot, H1 to H5, keeping the Impulse gate clear of them, why their place ahead of H1 breaks no causality,
+and how the harmonic levels are read. The facts are the same, each given once: the equation of $t_k = t_1 - L\ln k$,
+which stood twice, now stands once, so that 66 of the 67 equations are kept. Its text is 1617 px tall, so it still
+scrolls in its 400 px, now under heads.
+
+**Open: what a note still too tall should do.** Some notes hold more than 400 px even when written tersely, and the 400
+px cap was set so that a bubble leaves the plot it explains in view (Section 78.4). The choice is the user's:
+
+1. Keep the cap: a long note scrolls inside its bubble, its heads showing where each part begins; the plot stays in
+   view.
+2. Long notes take the bubble class `info-wide`, 640 px tall, as the Settings dialog's do: the impulse note still
+   scrolls (1617 px), and a note between 400 and 640 px no longer does, but the bubble covers more of the plot.
+3. Long notes are wider, for example 640 px: lines hold about 40 % more text, so the impulse note's text would shrink to
+   about 1617 / 1.4 = 1150 px, its display equations keeping their height, roughly 1200 px in all, still scrolling, and
+   the bubble covers more of the page beside it.
+4. A long note is split: the bubble keeps what the plot shows and how to read it, and the derivations (for the impulse,
+   why the harmonics' place breaks no causality, and how their levels are read) go behind a second information icon, on
+   the same heading or on the plot whose numbers they explain (the Distortion plot).
+
+Checks: `fra_page_check.js`, `info_icons_check.js` and `header_check.js` pass; `bubble_render.py --full` renders the
+whole note with the cap lifted, looked at by eye.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
