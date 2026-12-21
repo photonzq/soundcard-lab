@@ -2055,7 +2055,7 @@ const TONE_FIELDS = ["freq", "level"];
 const SOURCE_FIELDS = ["src-kind", "src-shape", "src-sweep", "src-dist", "src-colour", "src-phases", "src-freq",
                        "src-freq2", "src-level", "src-value", "src-duty", "src-phase", "src-length", "src-fade",
                        "src-repeat", "src-period", "src-order", "src-seed", "src-ramp", "src-bperiod", "src-bon",
-                       "src-tones"];
+                       "src-tones", "src-tone-db", "src-signal"];
 const SUB_FIELD = {wave: "src-shape", sweep: "src-sweep", white: "src-dist", periodic: "src-colour",
                    multitone: "src-phases"};
 
@@ -2113,12 +2113,15 @@ function followSource(k, fresh) {
     follow("src-kind", s.kind);
     const sub = SUB_FIELD[s.kind];
     if (sub) follow(sub, String(s.sub));
-    follow("src-freq", s.freq); follow("src-freq2", s.freq2); follow("src-level", s.level_db);
+    follow("src-freq", s.freq); follow("src-freq2", s.freq2);
+    follow("src-level", s.kind === "multitone" ? mtLevelDb(s) : s.level_db);  // a multitone's: the sum's peak
     follow("src-value", s.value); follow("src-duty", +(s.duty * 100).toFixed(6)); follow("src-phase", s.phase_deg);
     follow("src-length", s.length); follow("src-fade", s.fade_ms); follow("src-repeat", s.repeat);
     follow("src-period", String(s.period)); follow("src-order", s.order); follow("src-seed", s.seed);
     follow("src-ramp", s.ramp_ms); follow("src-bperiod", s.burst_period); follow("src-bon", s.burst_on);
     follow("src-tones", s.tones.map(t => t[0]).join(" "));
+    follow("src-tone-db", mtRelText(mtRel(s.tones)));
+    follow("src-signal", MT_SIGNALS[s.signal] ? s.signal : "");
     followMask("src-outs", s.channels || 0);
     if (fresh || $("src-kind").value !== kindBefore) kindFields();
 }
@@ -2140,13 +2143,18 @@ function sourceMessage() {
     const kind = $("src-kind").value;
     const sub = {wave: "src-shape", sweep: "src-sweep", white: "src-dist", periodic: "src-colour", multitone: "src-phases"}[kind];
     const level = num("src-level", -20);
-    const tones = $("src-tones").value.split(/[\s,;]+/).map(parseFloat).filter(isFinite).slice(0, 4).map(f => [f, level]);
+    // a multitone: each tone's level from Tone levels and the level, the peak of the tones' sum (Section 123); the
+    // signal the list shows, if the fields still hold it
+    const shown = $("src-signal").value;
+    const signal = kind === "multitone" && shown && mtSignalOf($("src-tones").value, $("src-tone-db").value) === shown ?
+        shown : "";
+    const tones = mtTones($("src-tones").value, $("src-tone-db").value, level, signal);
     return {type: "source", slot: parseInt($("src-slot").value, 10), kind, sub: sub ? parseInt($(sub).value, 10) : 0,
             freq: num("src-freq", 1000), freq2: num("src-freq2", 10000), level_db: level, value: num("src-value", 0),
             duty: num("src-duty", 50) / 100, phase_deg: num("src-phase", 0), length: num("src-length", 1),
             fade_ms: num("src-fade", 10), repeat: num("src-repeat", 0), period: parseInt($("src-period").value, 10),
             order: parseInt($("src-order").value, 10) || 16, seed: parseInt($("src-seed").value, 10) || 1,
-            ramp_ms: num("src-ramp", 10), tones, channels: maskOf("src-outs"),
+            ramp_ms: num("src-ramp", 10), tones, signal, channels: maskOf("src-outs"),
             burst_period: num("src-bperiod", 0), burst_on: num("src-bon", 0)};
 }
 
@@ -2171,13 +2179,14 @@ const SOURCE_NAMES = {wave: ["square", "triangle", "sawtooth"], white: "white no
 
 // A source's level says whether it is a peak or an rms (interfaces.md, Section 8.3; ui_audit.md, MAIN-19), as the
 // source's level field does (sourceLevelLabel, plot.js): "-20.0 dBFS peak", "dBFS rms" for the noises, and the peak
-// of each tone for a multitone.
-const sourceLevelWords = kind => RMS_KINDS.includes(kind) ? "dBFS rms" : kind === "multitone" ? "dBFS peak per tone" :
+// of the tones' sum for a multitone (Section 123).
+const sourceLevelWords = kind => RMS_KINDS.includes(kind) ? "dBFS rms" : kind === "multitone" ? "dBFS peak of the sum" :
     "dBFS peak";
 
 function sourceText(s, k) {
     let name = SOURCE_NAMES[s.kind];
     if (Array.isArray(name)) name = name[s.sub] || name[0];
+    if (s.kind === "multitone" && MT_SIGNALS[s.signal]) name += `, ${MT_SIGNALS[s.signal].name}`;
     let t = `Source ${k + 1}: ${name}`;
     if (s.applied_db !== null) t += `, ${s.applied_db.toFixed(1)} ${sourceLevelWords(s.kind)}`;
     if (s.kind === "multitone" && s.info) t += `, crest factor ${s.info.toFixed(2)}`;
@@ -3603,9 +3612,24 @@ $("src-start").addEventListener("click", () => {
     if (sourcePlays()) send({type: "source", slot: parseInt($("src-slot").value, 10), on: false});
     else startSource();
 });
-["src-shape", "src-sweep", "src-dist", "src-colour", "src-phases", "src-freq", "src-freq2", "src-tones", "src-level",
+["src-shape", "src-sweep", "src-dist", "src-colour", "src-phases", "src-freq", "src-freq2", "src-tones",
+ "src-tone-db", "src-level",
  "src-value", "src-duty", "src-phase", "src-length", "src-fade", "src-repeat", "src-period", "src-order", "src-seed",
  "src-ramp"].forEach(id => $(id).addEventListener("change", () => { if (sourcePlays()) startSource(); }));
+// A standard signal fills the multitone's tones and their levels, and a playing source changes to it; tones or
+// levels typed set the list to the signal they hold, or to Custom (Section 123).
+$("src-signal").addEventListener("change", () => {
+    const key = $("src-signal").value;
+    if (MT_SIGNALS[key]) {
+        $("src-tones").value = MT_SIGNALS[key].tones.join(" ");
+        $("src-tone-db").value = mtRelText(mtSignalRel(key));
+    }
+    if (sourcePlays()) startSource();
+});
+for (const id of ["src-tones", "src-tone-db"])
+    $(id).addEventListener("input", () => {
+        $("src-signal").value = mtSignalOf($("src-tones").value, $("src-tone-db").value);
+    });
 $("src-burst").addEventListener("click", () => {
     send(Object.assign(sourceMessage(), {burst: true}));
     sentEdits(["src-bperiod", "src-bon"]);

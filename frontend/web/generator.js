@@ -215,13 +215,13 @@ function db(v) {
 
 const outputsOf = mask => { const o = []; for (let j = 0; j < 32; j++) if (mask >> j & 1) o.push(j); return o; };
 
-// The kinds whose level is the peak of a wave that is not a sine: the square, triangle and sawtooth, and the sequence.
-// In volts their level field gives the dBV or dBu of a sine of that peak, and the field beside it their peak, K a,
-// with their rms (peakRms) shown beside it; for the others (a tone, the sweep, each tone of a multitone, the noises) it
-// gives their rms, K a / sqrt 2. A square or pulse (isPulse) shows its peak to peak, 2 K a, instead (the user's
-// decision): the engine's pulse of duty d runs from -2ad to 2a(1 - d), so K a is half its peak to peak and its true
-// peak depends on the duty.
-const PEAK_KINDS = ["wave", "mls", "table"];
+// The kinds whose level is the peak of a wave that is not a sine: the square, triangle and sawtooth, the sequence, the
+// arbitrary waveform, and the multitone, whose level is the peak of its tones' sum (Section 123). In volts their level
+// field gives the dBV or dBu of a sine of that peak, and the field beside it their peak, K a, with their rms (peakRms)
+// shown beside it; for the others (a tone, the sweep, the noises) it gives their rms, K a / sqrt 2. A square or
+// pulse (isPulse) shows its peak to peak, 2 K a, instead (the user's decision): the engine's pulse of duty d runs
+// from -2ad to 2a(1 - d), so K a is half its peak to peak and its true peak depends on the duty.
+const PEAK_KINDS = ["wave", "mls", "table", "multitone"];
 const isPulse = (kind, shape) => kind === "wave" && Number(shape) === 0;
 
 // How a block's levels show: in the units of the first output it plays on (u.ch), with u.off the dB added to a level in
@@ -280,6 +280,7 @@ function voltText(v) {
 // so its rms is a exactly. The bubble beside the dialog's rms says this in short.
 function peakRms(kind, shape, duty, rec) {
     if (kind === "mls") return 1;
+    if (kind === "multitone") return rec ? mtRmsPerPeak(rec.tones) : null;  // the sum's rms per unit of its peak
     // a table: the engine plays its prepared samples times a, so its rms per unit of a is the prepared table's rms,
     // its rms over its peak with Normalise peak ticked and its own rms as loaded without (plan Section 83.4)
     if (kind === "table") return rec && rec.table_rms > 0 ? rec.table_rms : null;
@@ -768,7 +769,10 @@ const WINDOW_NAMES = {rect: "rectangular", hann: "Hann", blackmanharris: "Blackm
 // diagram. An input's row (inRow) says only whether its input is filtered or raw: the diagram shows which input feeds
 // it.
 function sourceSummary(s, u = unitsOf(s), inRow = false) {
-    const dbfs = s.applied_db !== null && s.applied_db !== undefined ? s.applied_db : s.level_db;
+    // the level the engine applied, else the one asked for; a multitone's, the peak of its tones' sum (Section 123),
+    // from its tones where the engine gave none
+    const dbfs = s.applied_db !== null && s.applied_db !== undefined ? s.applied_db :
+        s.kind === "multitone" ? mtPeakDb(s.tones) : s.level_db;
     const lvl = levelText(dbfs, s.kind, u, s);
     let what, much = lvl;
     switch (s.kind) {
@@ -782,8 +786,8 @@ function sourceSummary(s, u = unitsOf(s), inRow = false) {
     }
     case "sweep": what = `Sweep, ${hz(s.freq)} to ${hz(s.freq2)} in ${s.length} s`; break;
     case "multitone":
-        what = `Multitone, ${s.tones.length} tone${s.tones.length === 1 ? "" : "s"}`;
-        much = `${lvl} per tone`;
+        what = MT_SIGNALS[s.signal] ? `Multitone, ${MT_SIGNALS[s.signal].name}` :
+            `Multitone, ${s.tones.length} tone${s.tones.length === 1 ? "" : "s"}`;
         break;
     case "mls": what = `Maximum-length sequence, order ${s.order}`; break;
     case "table": {
@@ -996,8 +1000,8 @@ function showModBox(i) {
 // excitation), the carrier of a row (a tone's frequency, a wave's or a table's played as one cycle; 0 for the others)
 // and a row's peak in FS as its level gives it, before its filter (null where it has none: the noises, a control
 // output): a tone's or a sequence's or a sweep's peak a = 10^(L/20); a square or pulse of duty d, 2a max(d, 1 - d); a
-// triangle or sawtooth a; a table a times its peak; a multitone its crest factor times its rms, a sqrt(M/2) for M
-// tones. An input's row and a file play what comes in, whose level the page does not know: null.
+// triangle or sawtooth a; a table a times its peak; a multitone its crest factor times the rms of its tones' sum
+// (Eq. 488). An input's row and a file play what comes in, whose level the page does not know: null.
 function rowCarrier(slot) {
     const i = rowOf(slot);
     if (i === null || i === FRA_ROW || !state) return 0;
@@ -1020,8 +1024,8 @@ function rowPeak(slot) {
     case "sine": case "sweep": case "mls": return a;
     case "table": return a * tablePeak(s.kind, s);
     case "multitone": {
-        const M = Array.isArray(s.tones) ? s.tones.length : 0;
-        return s.info > 0 && M > 0 ? s.info * a * Math.sqrt(M / 2) : null;
+        const r = mtRmsPerPeak(s.tones);
+        return s.info > 0 && r !== null ? s.info * r * 10 ** (mtPeakDb(s.tones) / 20) : null;
     }
     default: return null;
     }
@@ -1592,7 +1596,8 @@ function follow(id, value, prop = "value") {
 
 const DIALOG_FIELDS = ["d-kind", "d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-tbl-play", "d-freq", "d-freq2", "d-level",
                        "d-volts", "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat", "d-period",
-                       "d-order", "d-seed", "d-ramp", "d-bperiod", "d-bon", "d-tones", "t-freq", "t-level", "t-volts",
+                       "d-order", "d-seed", "d-ramp", "d-bperiod", "d-bon", "d-tones", "d-tone-db", "d-signal",
+                       "t-freq", "t-level", "t-volts",
                        "t-phase", "d-input", "d-ring", "d-gain", "d-cq", "d-demod", "d-scale", "d-offset",
                        "d-pmargin", "d-platency", "d-plimit", "d-str-file", "d-str-ch", "d-str-with", "d-str-gain",
                        "d-str-rate"];
@@ -1611,15 +1616,18 @@ function loadSource(k, fresh) {
     follow("d-kind", s.kind);
     if (SUB_FIELD[s.kind]) follow(SUB_FIELD[s.kind], String(s.sub));
     dlgUnits = unitsOf(s);
-    follow("d-freq", s.freq); follow("d-freq2", s.freq2); followField("d-level", s.level_db, levelConv(dlgUnits));
+    const level = s.kind === "multitone" ? mtLevelDb(s) : s.level_db;  // a multitone's: the peak of the sum
+    follow("d-freq", s.freq); follow("d-freq2", s.freq2); followField("d-level", level, levelConv(dlgUnits));
     if (dlgUnits.volts)
-        followField("d-volts", s.level_db, voltsConv(dlgUnits, $("d-kind").value, String(s.sub), tablePeak(s.kind, s)));
+        followField("d-volts", level, voltsConv(dlgUnits, $("d-kind").value, String(s.sub), tablePeak(s.kind, s)));
     followField("d-value", s.value, valueConv(dlgUnits));
     follow("d-duty", +(s.duty * 100).toFixed(6)); follow("d-phase", s.phase_deg);
     follow("d-length", s.length); follow("d-fade", s.fade_ms); follow("d-repeat", s.repeat);
     follow("d-period", String(s.period)); follow("d-order", s.order); follow("d-seed", s.seed);
     follow("d-ramp", s.ramp_ms); follow("d-bperiod", s.burst_period); follow("d-bon", s.burst_on);
     follow("d-tones", s.tones.map(t => t[0]).join(" "));
+    follow("d-tone-db", mtRelText(mtRel(s.tones)));
+    follow("d-signal", MT_SIGNALS[s.signal] ? s.signal : "");
     inputOptions();
     follow("d-input", String(s.input)); follow("d-gain", s.gain_db); follow("d-demod", String(s.demod));
     follow("d-scale", s.scale); follow("d-offset", s.offset);
@@ -1657,21 +1665,20 @@ function kindFields() {
 // dialog's bubble (SOURCE_UNITS).
 function levelLabel(kind, unit) {
     if (RMS_KINDS.includes(kind)) return `RMS level (${unit})`;
-    return kind === "multitone" ? `Level of each tone (${unit})` : `Level (${unit})`;
+    return `Level (${unit})`;
 }
 
 function voltsLabel(kind, shape) {
     if (RMS_KINDS.includes(kind)) return "RMS level (V)";
-    if (kind === "multitone") return "Each tone (V rms)";
     if (isPulse(kind, shape)) return "Peak to peak (V)";
     return PEAK_KINDS.includes(kind) ? "Peak (V)" : "Level (V rms)";
 }
 
 const SOURCE_UNITS = "A level L in dBFS shows as L + 20 log10(K/√2) in dBV, 2.2185 dB more in dBu " +
-    "(0 dBu = √0.6 V). For the sweep, each tone of a multitone (Level of each tone) and the noises (RMS level) " +
-    "it is their rms at the connector, given in V by Level (V rms), Each tone (V rms) and RMS level (V). For the " +
-    "square, triangle, sawtooth, maximum-length sequence and arbitrary waveform, whose level is a peak " +
-    "a = 10^(L/20) FS, it is the rms of a sine of that peak; Peak (V) gives K·a (for an arbitrary waveform times its " +
+    "(0 dBu = √0.6 V). For the sweep and the noises (RMS level) it is their rms at the connector, given in V by " +
+    "Level (V rms) and RMS level (V). For the square, triangle, sawtooth, maximum-length sequence, arbitrary " +
+    "waveform and multitone (the peak of its tones' sum), whose level is a peak a = 10^(L/20) FS, it is the rms " +
+    "of a sine of that peak; Peak (V) gives K·a (for an arbitrary waveform times its " +
     "table's peak, 1 with Normalise peak ticked) and, for a square or pulse, Peak " +
     "to peak (V) gives 2K·a, since a pulse of duty d (Duty or symmetry over 100) runs from −2ad to 2a(1 − d); RMS " +
     "gives their own rms in V. Value (V) of DC is K times the value in FS, which an output coupled through a " +
@@ -1747,13 +1754,18 @@ function dialogOk() {
 function dialogMessage() {
     const kind = $("d-kind").value, sub = SUB_FIELD[kind];
     const level = readField("d-level", -20);
-    const tones = $("d-tones").value.split(/[\s,;]+/).map(parseFloat).filter(isFinite).slice(0, 4).map(f => [f, level]);
+    // a multitone: each tone's level from Tone levels and the level, the peak of the tones' sum (Section 123); the
+    // signal the list shows, if the fields still hold it
+    const shown = $("d-signal").value;
+    const signal = kind === "multitone" && shown && mtSignalOf($("d-tones").value, $("d-tone-db").value) === shown ?
+        shown : "";
+    const tones = mtTones($("d-tones").value, $("d-tone-db").value, level, signal);
     const m = {type: "source", slot: editing, kind, sub: sub ? parseInt($(sub).value, 10) : 0,
             freq: num("d-freq", 1000), freq2: num("d-freq2", 10000), level_db: level, value: readField("d-value", 0),
             duty: num("d-duty", 50) / 100, phase_deg: num("d-phase", 0), length: num("d-length", 1),
             fade_ms: num("d-fade", 10), repeat: num("d-repeat", 0), period: parseInt($("d-period").value, 10),
             order: parseInt($("d-order").value, 10) || 16, seed: parseInt($("d-seed").value, 10) || 1,
-            ramp_ms: num("d-ramp", 10), tones, burst_period: num("d-bperiod", 0), burst_on: num("d-bon", 0),
+            ramp_ms: num("d-ramp", 10), tones, signal, burst_period: num("d-bperiod", 0), burst_on: num("d-bon", 0),
             input: parseInt($("d-input").value, 10) || 0, gain_db: num("d-gain", 0),
             demod: parseInt($("d-demod").value, 10) || 0, scale: num("d-scale", 1), offset: num("d-offset", 0)};
     if (kind === "stream") Object.assign(m, streamMessage());
@@ -2741,10 +2753,25 @@ $("t-kind").addEventListener("change", () => {
 $("row-add").addEventListener("click", addRow);
 // A changed setting goes to the gateway at once: a source that plays changes (with a cross-fade); one that does not
 // keeps it for its next start, and the diagram shows it.
-["d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-tones", "d-level", "d-value", "d-duty",
- "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed", "d-ramp", "d-ring", "d-input", "d-gain",
+["d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-tones", "d-tone-db", "d-level",
+ "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed", "d-ramp",
+ "d-ring", "d-input", "d-gain",
  "d-cq", "d-demod", "d-scale", "d-offset"].forEach(id =>
     $(id).addEventListener("change", () => { if (dialogOk()) { send(dialogMessage()); sentDialog(); } }));
+// A standard signal fills the multitone's tones and their levels and goes to the gateway; tones or levels typed set
+// the list to the signal they hold, or to Custom (Section 123).
+$("d-signal").addEventListener("change", () => {
+    const key = $("d-signal").value;
+    if (MT_SIGNALS[key]) {
+        $("d-tones").value = MT_SIGNALS[key].tones.join(" ");
+        $("d-tone-db").value = mtRelText(mtSignalRel(key));
+    }
+    if (dialogOk()) { send(dialogMessage()); sentDialog(); }
+});
+for (const id of ["d-tones", "d-tone-db"])
+    $(id).addEventListener("input", () => {
+        $("d-signal").value = mtSignalOf($("d-tones").value, $("d-tone-db").value);
+    });
 if ($("d-tbl-play")) $("d-tbl-play").addEventListener("change", () => {
     tablePlayFields();
     if (dialogOk()) { send(dialogMessage()); sentDialog(); }

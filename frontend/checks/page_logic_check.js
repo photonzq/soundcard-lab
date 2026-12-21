@@ -691,6 +691,31 @@ elements["src-tones"].value = "700, 2100 3500";
 fire("src-start");
 srcm = sent.filter(m => m.type === "source").pop();
 check("multitone: three tones parsed from the field", srcm.tones.length, 3, 0);
+// plan Section 123: each tone's share of the level, the peak of the tones' sum (Eq. 488)
+const sumPeakDb = tones => 20 * Math.log10(tones.reduce((a, t) => a + 10 ** (t[1] / 20), 0));
+check("multitone: the tones' sum peaks at the level (dBFS)", sumPeakDb(srcm.tones), srcm.level_db, 1e-9);
+check("  levels not typed for the third tone: equal to the others (dB)", srcm.tones[2][1] - srcm.tones[0][1], 0,
+      1e-12);
+check("  a custom signal: no name sent (1 = empty)", srcm.signal === "" ? 1 : 0, 1, 0);
+elements["src-signal"].value = "smpte";
+fire("src-signal");
+check("SMPTE picked: its tones and levels in the fields (1 = 60 7000, 0 -12.04)",
+      elements["src-tones"].value === "60 7000" && elements["src-tone-db"].value === "0 -12.04" ? 1 : 0, 1, 0);
+fire("src-start");
+srcm = sent.filter(m => m.type === "source").pop();
+check("SMPTE sent with its name (1 = yes)", srcm.signal === "smpte" ? 1 : 0, 1, 0);
+check("  the 60 Hz tone 4/5 of the peak (dB re the level)", srcm.tones[0][1] - srcm.level_db, 20 * Math.log10(0.8),
+      1e-9);
+check("  the 7 kHz tone 1/5 of it (dB re the level)", srcm.tones[1][1] - srcm.level_db, 20 * Math.log10(0.2), 1e-9);
+elements["src-tones"].value = "60 7001";
+fire("src-tones");
+check("another tone typed: the list back to Custom (1 = yes)", elements["src-signal"].value === "" ? 1 : 0, 1, 0);
+elements["src-tones"].value = "60 7000";
+fire("src-tones");
+check("  the signal's tones again: the list on SMPTE (1 = yes)", elements["src-signal"].value === "smpte" ? 1 : 0,
+      1, 0);
+elements["src-signal"].value = "";
+elements["src-tones"].value = "700, 2100 3500";
 elements["src-slot"].value = "2";  // source 3 plays in the state: its one button stops it
 fire("src-slot");
 fire("src-start");
@@ -1621,6 +1646,21 @@ st.sources[kSrc].message = "bursts kept; they start with the source";
 deliver(JSON.stringify(st));
 check("this page's \"bursts kept; …\": a warning in the caution colour (1 = yes)",
       line("src-state").text.includes("bursts kept") && line("src-state").warning ? 1 : 0, 1, 0);
+// a CCIF multitone playing in the chosen slot (plan Section 123): its fields follow, its line names it
+st = JSON.parse(JSON.stringify(baseState));
+st.sources[kSrc] = Object.assign(st.sources[kSrc], {kind: "multitone", sub: 0, level_db: -20, applied_db: -20,
+    tones: [[19000, -20 + 20 * Math.log10(0.5)], [20000, -20 + 20 * Math.log10(0.5)]], signal: "ccif", info: 2,
+    on: true, playing: true, message: ""});
+deliver(JSON.stringify(st));
+check("a CCIF multitone in the state: the list, tones, levels and level follow (1 = yes)",
+      elements["src-signal"].value === "ccif" && elements["src-tones"].value === "19000 20000" &&
+      elements["src-tone-db"].value === "0 0" && Number(elements["src-level"].value) === -20 ? 1 : 0, 1, 0);
+check(`  its line: the signal and the peak of the sum ("${line("src-state").text}"; 1 = yes)`,
+      line("src-state").text.includes(`Source ${kSrc + 1}: multitone, CCIF, -20.0 dBFS peak of the sum, ` +
+                                      "crest factor 2.00") ? 1 : 0, 1, 0);
+st.sources[kSrc].signal = undefined;
+deliver(JSON.stringify(st));
+check("  the state without a name: the list on Custom (1 = yes)", elements["src-signal"].value === "" ? 1 : 0, 1, 0);
 // Reset counters: the Generator page's reset does not show under this page's button (MAIN-8)
 deliver(JSON.stringify(tagged({counters_message: "output counters: no such stream open"}, {counters_message: 9})));
 check("the Generator page's counters refusal: not under this page's Reset counters (1 = empty)",

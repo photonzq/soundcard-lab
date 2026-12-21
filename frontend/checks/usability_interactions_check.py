@@ -151,9 +151,9 @@ async def generator_page(cdp, args, out):
         await js(f"{prc.SET}('d-kind', '{kind}')")
         await asyncio.sleep(0.4)
         labels[kind] = await js("document.querySelector('label[for=\"d-level\"]').textContent")
-    prc.check("the source level's label follows the kind (peak, rms re a full-scale sine, each tone's peak)",
+    prc.check("the source level's label follows the kind (peak, rms re a full-scale sine, the peak of the tones' sum)",
               labels == {"wave": "Peak level (dBFS)", "white": "RMS level (dBFS, a full-scale sine is 0)",
-                         "multitone": "Peak level of each tone (dBFS)"}, json.dumps(labels))
+                         "multitone": "Peak level of the sum (dBFS)"}, json.dumps(labels))
     await js(f"{prc.SET}('d-kind', 'wave')")
     await cdp.shot(out / "generator_1_dialog.png")
     await js("document.body.focus(); document.body.dispatchEvent(new KeyboardEvent('keydown', "

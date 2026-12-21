@@ -112,6 +112,20 @@ static void drop_play(Source* s) {
     s->play = nullptr;
 }
 
+bool gen_hold_multitone(double* amps, uint32_t n, double limit, double* before, double* after) {
+    double sum = 0.0;
+    for (uint32_t i = 0; i < n; ++i)
+        if (amps[i] > 0.0) sum += amps[i];
+    *before = sum;
+    if (sum > limit) {
+        for (uint32_t i = 0; i < n; ++i)
+            if (amps[i] > 0.0) amps[i] *= limit / sum;
+        sum = limit;
+    }
+    *after = sum;
+    return *before > limit * (1.0 + 1e-3);
+}
+
 void gen_source_release(Source* s) {
     drop_play(s);
     std::free(s->steps);

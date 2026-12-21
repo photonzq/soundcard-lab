@@ -1603,8 +1603,10 @@ check("a long summary: its first line still 'Square, 1 kHz', the level, phase an
       btL[1].lines[1] === "-17.0 dBV, 400 mV p-p, 200 mV rms, 90°, bursts of 0.1 s every 1 s" ? 1 : 0, 1, 0);
 check("that second line, longer than the about 35 characters a line holds, keeps its full text as its title (1 = yes)",
       btL[1].lines[1].length > 35 && tL[3].title === btL[1].lines[1] ? 1 : 0, 1, 0);
-check("a multitone: 'Multitone, 2 tones' over its level per tone (1 = yes)",
-      btL[4].lines.join("|") === "Multitone, 2 tones|-17.0 dBV, 141.4 mV rms per tone" ? 1 : 0, 1, 0);
+// two tones of -20 dBFS each: the sum's peak -13.98 dBFS, -10.97 dBV with K = 2 V (+3.01 dB), 2 x 0.1 x 2 V =
+// 400 mV peak and half that rms (Eq. 488: sqrt(2 x 0.01 / 2) / 0.2 = 0.5)
+check("a multitone: 'Multitone, 2 tones' over the peak of their sum, its peak and rms (1 = yes)",
+      btL[4].lines.join("|") === "Multitone, 2 tones|-11.0 dBV, 400 mV peak, 200 mV rms" ? 1 : 0, 1, 0);
 fire(settingsOf("Source 3"), "click");
 check("source 3's dialog: 'Playing', the plain confirmation 'source set' left out, no colour (1 = yes)",
       elements["d-state"].textContent === "Playing" && elements["d-state"].className === "small value" &&

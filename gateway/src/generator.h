@@ -46,6 +46,7 @@ struct GenSource {
     int64_t seed, period, order;
     double length, fade_ms, repeat, ramp_ms;
     std::vector<std::pair<double, double>> tones;  // multitone: [frequency, level dB], at most 4
+    std::string signal;  // multitone: the standard signal its tones came from (framework_plan.md, Section 123), or ""
     int64_t channels;
     bool on;
     double gain_db;

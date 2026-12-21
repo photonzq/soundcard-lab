@@ -2934,7 +2934,8 @@ int main(int argc, char** argv) {
                     q.table_data = slot.samples.data();
                     q.table_len = static_cast<uint32_t>(slot.samples.size());
                 }
-                if (!passing && std::fabs(q.amplitude) > limit) {  // peak, rms or value: held at the level limit
+                // peak, rms or value: held at the level limit (a multitone's tones are held below, by their sum)
+                if (!passing && q.kind != SRK_MULTITONE && std::fabs(q.amplitude) > limit) {
                     DETAIL("clipped: source %u level %g -> %g FS (the level limit, %.2f dBFS)", r->target, q.amplitude,
                            q.amplitude < 0.0 ? -limit : limit, 20.0 * std::log10(limit));
                     q.amplitude = q.amplitude < 0.0 ? -limit : limit;
@@ -2945,16 +2946,20 @@ int main(int argc, char** argv) {
                     std::memcpy(buf, r->text, sizeof(r->text));
                     buf[sizeof(r->text)] = 0;
                     char* p = buf;
-                    for (uint32_t i = 0; i < q.n_tones && i < 4; ++i) {
+                    const uint32_t n = q.n_tones < 4 ? q.n_tones : 4;
+                    for (uint32_t i = 0; i < n; ++i) {
                         q.tone_freq[i] = std::strtod(p, &p);
                         q.tone_amp[i] = std::strtod(p, &p);
-                        if (q.tone_amp[i] > limit) {
-                            DETAIL("clipped: source %u tone %u (%g Hz) amplitude %g -> %g FS peak (the level limit)",
-                                   r->target, i + 1, q.tone_freq[i], q.tone_amp[i], limit);
-                            q.tone_amp[i] = limit;
-                            text = "held at the level limit";
-                        }
                     }
+                    // the peak of the tones' sum held at the level limit, and the reply's amplitude that sum as played
+                    // (gen_hold_multitone; framework_plan.md, Section 123)
+                    double before = 0.0, after = 0.0;
+                    if (gen_hold_multitone(q.tone_amp, n, limit, &before, &after)) {
+                        DETAIL("clipped: source %u multitone peak %g -> %g FS (the level limit, %.2f dBFS)", r->target,
+                               before, after, 20.0 * std::log10(limit));
+                        text = "held at the level limit";
+                    }
+                    q.amplitude = after;
                 }
                 Source src;
                 double info = 0.0;

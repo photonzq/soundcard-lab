@@ -350,6 +350,37 @@ void check_no_output_rows() {
            std::to_string(count_kind(lines, "skipped")), "1 or more");
 }
 
+// A multitone's standard signal (framework_plan.md, Section 123): kept with the source, saved in a preset with its
+// tones and loaded back; tones sent without it make the source a custom one, which a preset saves without a name.
+void check_multitone_signal() {
+    std::printf("a multitone's standard signal (plan Section 123)\n");
+    gw_set_command_hook(stand_in);
+    set_streams(48000);
+    send(R"({"type":"source","slot":2,"kind":"multitone","sub":0,"period":65536,"level_db":-20,
+             "tones":[[19000,-26.0206],[20000,-26.0206]],"signal":"ccif","channels":1,"on":false})");
+    check_text("the source keeps the signal's name", field("/sources/2/signal"), "\"ccif\"");
+    const std::string text = preset_text("ccif", "");
+    yyjson_doc* d = yyjson_read(text.data(), text.size(), 0);
+    yyjson_val* r = d ? yyjson_doc_get_root(d) : nullptr;
+    check_text("saved: the signal's name with its tones",
+               jfield(r, "/sections/generator/signals/Source 3/signal") + " " +
+                   jfield(r, "/sections/generator/signals/Source 3/tones"),
+               "\"ccif\" [[19000.0,-26.0206],[20000.0,-26.0206]]");
+    if (d) yyjson_doc_free(d);
+    send(R"({"type":"source","slot":2,"kind":"multitone","tones":[[1000,-26],[3000,-26]],"on":false})");
+    check_text("tones sent without a signal: a custom multitone, no name", field("/sources/2/signal"), "null");
+    const std::string custom = preset_text("custom", "");
+    d = yyjson_read(custom.data(), custom.size(), 0);
+    r = d ? yyjson_doc_get_root(d) : nullptr;
+    check_text("  saved without a name", jfield(r, "/sections/generator/signals/Source 3/signal"), "null");
+    if (d) yyjson_doc_free(d);
+    std::vector<PresetLine> lines = load_text(text, {"generator"});
+    check_text("loaded back: the signal's name and its upper tone",
+               field("/sources/2/signal") + " " + field("/sources/2/tones/1/0"), "\"ccif\" 20000.0");
+    report(count_kind(lines, "skipped") == 0, "  nothing skipped (skipped lines)",
+           std::to_string(count_kind(lines, "skipped")), "0");
+}
+
 void check_example() {
     std::printf("the example of Section 86.9 sends Table 193's messages\n");
     g_codes.clear();
@@ -740,6 +771,7 @@ int main() {
     check_partial_and_skips();
     check_example();
     check_no_output_rows();
+    check_multitone_signal();
     check_tables();
     check_names();
     check_format_document();

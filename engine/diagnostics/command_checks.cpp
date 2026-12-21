@@ -1850,6 +1850,36 @@ static void check_stream() {
     }
 }
 
+// A multitone held at the level limit by the peak of its tones' sum (gen_hold_multitone; framework_plan.md, Section
+// 123): the sum of the amplitudes is the peak, every tone is scaled alike, and an excess within the gateway's rounding
+// is held without a word.
+static void check_multitone_hold() {
+    std::printf("a multitone held at the level limit by the peak of its tones' sum\n");
+    double before = 0.0, after = 0.0;
+    double smpte[2] = {0.8, 0.2};  // SMPTE 4:1 at 0 dBFS, the limit 0 dBFS
+    bool held = gen_hold_multitone(smpte, 2, 1.0, &before, &after);
+    check("4:1 pair at the limit: the sum asked for", before, 1.0, 1e-15);
+    check("  played as asked (sum)", after, 1.0, 1e-15);
+    check("  not reported held (1 = held)", held ? 1.0 : 0.0, 0.0, 0.0);
+    check("  the lower tone unchanged", smpte[0], 0.8, 0.0);
+    double three[3] = {0.5, 0.5, 0.5};  // three tones of -6.02 dBFS each against a limit of -6.02 dBFS
+    held = gen_hold_multitone(three, 3, 0.5, &before, &after);
+    check("three tones of 0.5 against a limit of 0.5: the sum asked for", before, 1.5, 1e-15);
+    check("  held at the limit (sum)", after, 0.5, 1e-15);
+    check("  reported held (1 = held)", held ? 1.0 : 0.0, 1.0, 0.0);
+    check("  each tone a third of the limit", three[2], 0.5 / 3.0, 1e-15);
+    double rounded[2] = {0.400002, 0.600001};  // 3e-6 over the limit: the gateway's rounding
+    held = gen_hold_multitone(rounded, 2, 1.0, &before, &after);
+    check("a sum 3e-6 over the limit: played at the limit (sum)", after, 1.0, 1e-15);
+    check("  not reported held (1 = held)", held ? 1.0 : 0.0, 0.0, 0.0);
+    check("  the tones' ratio kept", rounded[1] / rounded[0], 0.600001 / 0.400002, 1e-12);
+    double negative[2] = {-0.1, 0.3};  // a negative amplitude is left for the build to refuse
+    held = gen_hold_multitone(negative, 2, 0.2, &before, &after);
+    check("a negative amplitude left out of the sum: the sum asked for", before, 0.3, 1e-15);
+    check("  the negative amplitude untouched", negative[0], -0.1, 0.0);
+    check("  the other held at the limit", negative[1], 0.2, 1e-15);
+}
+
 int main() {
     std::printf("checks of the command path\n");
     check_layout();
@@ -1868,6 +1898,7 @@ int main() {
     check_harmonics_command();
     check_arb_table();
     check_stream();
+    check_multitone_hold();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

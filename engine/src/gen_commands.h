@@ -212,6 +212,14 @@ void gen_commands_stop(GenCommandQueue* q, Generator* g, uint64_t index, uint64_
 bool gen_commands_build(Generator* staging, const SourceRequest* r, uint32_t default_ramp, Source* out, double* info,
                         const char** why);
 
+// Command thread: a multitone's tones held at the level limit by the peak of their sum. The sum never exceeds the sum
+// of the tones' amplitudes and reaches it where they peak together (framework_plan.md, Section 123, Eq. 488), so when
+// that sum passes `limit` every tone of `amps` (n of them, negatives left to the build's refusal) is scaled alike to
+// bring it to `limit`. *before is the sum asked for and *after the sum as it will play, the multitone's level. Returns
+// true when the sum passed the limit by more than 1e-3 of it (0.009 dB): a smaller excess is at most the gateway's
+// rounding of each amplitude to four or more significant digits (5e-4), and is held without a word.
+bool gen_hold_multitone(double* amps, uint32_t n, double limit, double* before, double* after);
+
 // Free the memory a source owns (a built source that could not be posted).
 void gen_source_release(Source* s);
 

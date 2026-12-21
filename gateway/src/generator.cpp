@@ -305,6 +305,7 @@ static void source_from(yyjson_val* o, GenSource* s) {
     } else {
         s->tones.push_back({1000.0, -20.0});
     }
+    s->signal = dstr(o, "signal", "");
     s->channels = dint(o, "channels", kDefaultOutputs);
     s->on = dbool(o, "on", false);
     s->gain_db = dnum(o, "gain_db", 0.0);
@@ -468,11 +469,21 @@ GenCommandArgs gen_source_command(const GenSource& s) {
     }
     out.args = {f1, amp, s.duty, s.freq2, s.length, fade, s.repeat, s.phase_deg * kDegToRad};
     if (kind == "multitone") {
+        // Up to four pairs "frequency amplitude" in the command's text, which holds 63 characters (CommandRecord,
+        // engine/src/command_ring.h) and was cut there before: each frequency to six significant digits, as before,
+        // and each amplitude with the most significant digits, 6 down to 4, at which all fit. Four tones whose
+        // frequencies need more room than that are cut as before.
+        const size_t room = sizeof(CommandRecord::text) - 1;
         char buf[80];
-        for (size_t k = 0; k < s.tones.size() && k < 4; ++k) {
-            std::snprintf(buf, sizeof(buf), "%.6g %.6g", s.tones[k].first, std::pow(10.0, s.tones[k].second / 20.0));
-            if (k) out.text += " ";
-            out.text += buf;
+        for (int digits = 6; digits >= 4; --digits) {
+            out.text.clear();
+            for (size_t k = 0; k < s.tones.size() && k < 4; ++k) {
+                std::snprintf(buf, sizeof(buf), "%.6g %.*g", s.tones[k].first, digits,
+                              std::pow(10.0, s.tones[k].second / 20.0));
+                if (k) out.text += " ";
+                out.text += buf;
+            }
+            if (out.text.size() <= room) break;
         }
     }
     out.iargs = {code, s.channels, i2, i3};
@@ -1130,6 +1141,12 @@ void gen_source_message(const Msg* m) {
                 s.tones.push_back({vnum(yyjson_arr_get(e, 0), 1000.0), vnum(yyjson_arr_get(e, 1), -20.0)});
         }
     }
+    // The multitone's standard signal (framework_plan.md, Section 123): the name the pages' Signal list shows, kept
+    // with the tones it came with; tones sent without it make the source a custom one.
+    if (mhas(m, "signal"))
+        s.signal = mstr(m, "signal", "");
+    else if (tl != nullptr && yyjson_is_arr(tl))
+        s.signal.clear();
     if (!G->engine) {
         s.message = "no engine";
         return;
@@ -1686,6 +1703,7 @@ static yyjson_mut_val* source_json(yyjson_mut_doc* d, const GenSource& s, bool p
         yyjson_mut_arr_append(tl, pair);
     }
     jset_val(d, o, "tones", tl);
+    if (s.kind == "multitone" && !s.signal.empty()) jset_str(d, o, "signal", s.signal);  // none for a custom one
     jset_int(d, o, "channels", s.channels);
     jset_bool(d, o, "on", s.on);
     set_opt(d, o, "gain_db", s.gain_db);

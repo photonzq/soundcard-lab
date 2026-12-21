@@ -412,12 +412,77 @@ function setText(el, text) {
 }
 
 // What a source's level means, by kind (usability review 6.3; interfaces.md, the `source` message): a peak amplitude
-// for the wave, the sweep, each tone of the multitone and the sequence; an rms value referred to a full-scale sine for
-// the noises, so that a sine and a noise of the same dBFS have the same rms.
+// for the wave, the sweep and the sequence, and the peak of the tones' sum for the multitone (framework_plan.md,
+// Section 123, the user's choice); an rms value referred to a full-scale sine for the noises, so that a sine and a
+// noise of the same dBFS have the same rms.
 const RMS_KINDS = ["white", "pink", "periodic"];
 function sourceLevelLabel(kind) {
     if (RMS_KINDS.includes(kind)) return "RMS level (dBFS, a full-scale sine is 0)";
-    return kind === "multitone" ? "Peak level of each tone (dBFS)" : "Peak level (dBFS)";
+    return kind === "multitone" ? "Peak level of the sum (dBFS)" : "Peak level (dBFS)";
+}
+
+// The multitone's standard signals (framework_plan.md, Section 123, Table 307), each with its tones in Hz and their
+// amplitudes' ratio. SMPTE (SMPTE RP120-1983) and DIN (DIN 45403, 250 Hz or 70 Hz with the upper tone) as B. Metzler,
+// Audio Measurement Handbook (Audio Precision), pp. 36-38, gives them; the CCIF twin tones, pp. 38-40 there, 13 and
+// 14 kHz for systems limited to 15 kHz; AES17's MD pair, Rohde & Schwarz application note 1GA64, p. 18; AES17's DFD
+// pair, the FADGI guideline, p. 22; the three-tone signals, REW's signal generator help, section "Triple Tone"
+// (https://www.roomeqwizard.com/help/help_en-GB/html/siggen.html).
+const MT_SIGNALS = {
+    smpte: {name: "SMPTE", tones: [60, 7000], ratio: [4, 1]},
+    din: {name: "DIN", tones: [250, 8000], ratio: [4, 1]},
+    din70: {name: "DIN, 70 Hz", tones: [70, 7000], ratio: [4, 1]},
+    ccif: {name: "CCIF", tones: [19000, 20000], ratio: [1, 1]},
+    ccif13: {name: "CCIF, 13 kHz", tones: [13000, 14000], ratio: [1, 1]},
+    aes17md: {name: "AES17 MD", tones: [41, 7993], ratio: [4, 1]},
+    aes17dfd: {name: "AES17 DFD", tones: [18000, 20000], ratio: [1, 1]},
+    borberly: {name: "Borberly", tones: [9000, 19030, 20000], ratio: [1, 1, 1]},
+    cordell: {name: "Cordell", tones: [9000, 10050, 20000], ratio: [1, 1, 1]},
+    klingelnberg: {name: "Klingelnberg", tones: [10504, 19027, 19997], ratio: [1, 1, 1]},
+};
+// The numbers typed in a list field, separated by spaces, commas or semicolons.
+const numList = text => String(text).split(/[\s,;]+/).map(parseFloat).filter(Number.isFinite);
+// A signal's tone levels as the Tone levels field shows them: each in dB re the strongest, to 0.01 dB.
+const mtRelText = rel => rel.map(v => String(Number(v.toFixed(2)) || 0)).join(" ");
+const mtSignalRel = key => MT_SIGNALS[key].ratio.map(r => 20 * Math.log10(r / Math.max(...MT_SIGNALS[key].ratio)));
+// The multitone's tones as the gateway takes them, [Hz, dBFS] each (the first four frequencies typed): each tone's
+// level relative to the others in dB (0 where none is typed), the level L the peak of their sum, which each tone shares
+// in proportion to its amplitude (Eq. 488: a_i = A r_i / sum r_j, A = 10^(L/20)). A standard signal whose fields are
+// unchanged gives its exact ratio.
+function mtTones(freqText, relText, level, signal) {
+    const f = numList(freqText).slice(0, 4), rel = numList(relText);
+    const exact = signal && MT_SIGNALS[signal] && mtSignalOf(freqText, relText) === signal;
+    const r = f.map((_, i) => exact ? MT_SIGNALS[signal].ratio[i] : 10 ** ((rel[i] ?? 0) / 20));
+    const sum = r.reduce((a, b) => a + b, 0);
+    return f.map((fi, i) => [fi, level + 20 * Math.log10(r[i] / sum)]);
+}
+// The peak of a multitone's sum in dBFS, the sum of its tones' amplitudes (Eq. 488).
+function mtPeakDb(tones) {
+    const s = (tones || []).reduce((a, t) => a + 10 ** (t[1] / 20), 0);
+    return s > 0 ? 20 * Math.log10(s) : -Infinity;
+}
+// The rms of a multitone's sum per unit of its peak: sqrt(sum a_i^2 / 2) / sum a_i (Eq. 488).
+function mtRmsPerPeak(tones) {
+    const a = (tones || []).map(t => 10 ** (t[1] / 20)), s = a.reduce((x, y) => x + y, 0);
+    return s > 0 ? Math.sqrt(a.reduce((x, y) => x + y * y, 0) / 2) / s : null;
+}
+// Each tone's level re the strongest, in dB, from the gateway's tones.
+const mtRel = tones => (tones || []).map(t => t[1] - Math.max(...tones.map(x => x[1])));
+// A multitone source's level as its fields show it: the level sent, where it is the peak of the tones' sum, else that
+// peak from the tones themselves (a source set when the level was each tone's), to 0.0001 dB.
+function mtLevelDb(s) {
+    const peak = mtPeakDb(s.tones);
+    return Math.abs(s.level_db - peak) < 0.005 ? s.level_db : Number(peak.toFixed(4));
+}
+// The standard signal whose tones and levels the fields hold (to 0.01 Hz and 0.01 dB), or "" for a custom one.
+function mtSignalOf(freqText, relText) {
+    const f = numList(freqText), rel = numList(relText);
+    for (const [key, s] of Object.entries(MT_SIGNALS)) {
+        if (f.length !== s.tones.length) continue;
+        const want = mtSignalRel(key);
+        if (s.tones.every((x, i) => Math.abs(x - f[i]) < 0.01) &&
+            want.every((x, i) => Math.abs(x - (rel[i] ?? 0)) < 0.01)) return key;
+    }
+    return "";
 }
 
 // The left or right margin of a plot that holds the widest of its tick labels `labels` (texts, or null for a line

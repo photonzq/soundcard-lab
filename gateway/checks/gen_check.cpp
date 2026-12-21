@@ -34,6 +34,7 @@
 #include <thread>
 #include <vector>
 
+#include "command_ring.h"
 #include "generator.h"
 #include "genfilter_design.h"
 #include "gw.h"
@@ -1051,6 +1052,45 @@ static void no_output_checks() {
     gw_unlock();
 }
 
+// 10. A multitone's tones in the engine's text (framework_plan.md, Section 123): the 63 characters of CommandRecord's
+// text hold four tones whose levels differ, each amplitude with fewer digits where six do not fit, and two tones keep
+// the six digits of before.
+static void multitone_text_checks() {
+    std::printf("10. A multitone's tones in the engine's text\n");
+    GenSource s{};
+    s.kind = "multitone";
+    s.period = 65536;
+    s.channels = 3;
+    s.tones = {{12345.6, -21.3}, {13456.7, -23.7}, {14567.8, -25.1}, {15678.9, -27.9}};
+    char six[160];
+    std::snprintf(six, sizeof(six), "%.6g %.6g %.6g %.6g %.6g %.6g %.6g %.6g", 12345.6, std::pow(10.0, -21.3 / 20.0),
+                  13456.7, std::pow(10.0, -23.7 / 20.0), 14567.8, std::pow(10.0, -25.1 / 20.0), 15678.9,
+                  std::pow(10.0, -27.9 / 20.0));
+    check_num("four tones of uneven levels: six digits would take (characters, more than 63)",
+              static_cast<double>(std::strlen(six)), 71, 0);
+    GenCommandArgs a = gen_source_command(s);
+    check_num("  the text sent fits the 63 characters (characters, 63 or fewer)",
+              a.text.size() <= sizeof(CommandRecord::text) - 1 ? 1.0 : 0.0, 1.0, 0);
+    const char* p = a.text.c_str();
+    char* end = nullptr;
+    for (size_t k = 0; k < s.tones.size(); ++k) {
+        const double f = std::strtod(p, &end);
+        p = end;
+        const double amp = std::strtod(p, &end);
+        p = end;
+        const double want = std::pow(10.0, s.tones[k].second / 20.0);
+        check_num("  tone " + std::to_string(k + 1) + ": its frequency read back (Hz)", f, s.tones[k].first, 1e-9);
+        check_num("  tone " + std::to_string(k + 1) + ": its amplitude read back, relative error (5e-4: four digits)",
+                  std::fabs(amp / want - 1.0), 0.0, 5e-4);
+    }
+    s.tones = {{19000.0, -26.0206}, {20000.0, -26.0206}};  // CCIF at -20 dBFS, the peak of the sum
+    a = gen_source_command(s);
+    char want[80];
+    std::snprintf(want, sizeof(want), "19000 %.6g 20000 %.6g", std::pow(10.0, -26.0206 / 20.0),
+                  std::pow(10.0, -26.0206 / 20.0));
+    check_text("two tones: six digits, as before", a.text, want);
+}
+
 int main() {
     std::string dir = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/";
     yyjson_doc* dd = read_file(dir + "gen_design.json");
@@ -1070,6 +1110,7 @@ int main() {
     zero_run_checks();
     late_answer_checks();
     no_output_checks();
+    multitone_text_checks();
     yyjson_doc_free(dd);
     yyjson_doc_free(mdoc);
     std::printf("%d of %d checks failed\n", g_failed, g_count);

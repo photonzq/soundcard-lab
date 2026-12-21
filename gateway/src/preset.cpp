@@ -121,7 +121,7 @@ const std::map<std::string, std::vector<const char*>> kKindFields = {
     {"white", {"seed"}},
     {"pink", {"seed"}},
     {"periodic", {"period", "seed", "freq", "freq2"}},
-    {"multitone", {"tones", "period"}},
+    {"multitone", {"tones", "period", "signal"}},  // signal: the standard signal, framework_plan.md, Section 123
     {"mls", {"order"}},
     {"sweep", {"freq", "freq2", "length", "fade_ms", "repeat"}},
     {"pass", {"gain_db"}},
