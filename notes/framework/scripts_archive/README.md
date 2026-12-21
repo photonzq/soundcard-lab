@@ -2340,6 +2340,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `pz_fit/fig_pzfit_defaults.py` | Plan Figure 372: each point's deviation from the automatic fit of the loop with the old defaults and the new ones, against its noise and the floor 0.003; the PDF to the ignored `research_records/pz_fit/local/`. Argument: the `pzfit_check` program. | Plan |
 | `pz_fit/notes_pzfit_defaults_built.py` | Plan Sections 120 and 121 (Eqs. 476 to 478, Tables 302 and 303, Figures 372 and 373), Section 118's citations of MP3 and 118.5's heading, Table 294's rows, `interfaces.md` Section 13.9, `BUILDING.md` and these rows; each edit a function of the text. | Historical |
 | `pz_fit/commit_pzfit_defaults_built.py` | The two commits of the fit's new defaults (`--part fit`) and of the examples (`--part examples`) through a temporary index; the shared files as their committed versions with these edits alone. | Historical |
+| `pz_fit/notes_pzfit_builds.py` | Plan Section 121.5 (the builds and checks of 5573cf3e on Linux and Windows, and their two fixes), interfaces.md Section 13.9's line on fra_export_check and these rows; each edit a function of the text. | Historical |
+| `pz_fit/commit_pzfit_builds.py` | The commit of the two fixes and Section 121.5 through a temporary index; the shared files as their committed versions with these edits alone. | Historical |
 
 ## The floating dialogs' title bar (`dialog_bar/`, interfaces.md Section 9.10)
 

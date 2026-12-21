@@ -8,6 +8,11 @@
 // With --write DIR the two scripts of the first case and the expected response (expected.json) go into DIR, for a
 // run in MATLAB (notes/framework/scripts_archive/fra_export/fra_export_matlab_check.m).
 //
+// The Python script needs a Python with NumPy and SciPy: --python PATH, else $PYTHON, else the first of the system's
+// names that imports both (python3 and python, and on Windows also the launcher's py -3; Windows' own "python" can be
+// the Store's stand-in, which runs nothing). A Python given that cannot is a failure; with none found the scripts' runs
+// are skipped and said so, the checks of their text stay.
+//
 //     node frontend/checks/fra_export_check.js [--python PATH] [--write DIR]
 "use strict";
 const fs = require("fs");
@@ -20,8 +25,21 @@ const FraExport = require(path.join(WEB, "fra_export.js"));
 const FraFit = require(path.join(WEB, "fra_fit.js"));
 
 const arg = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
-const PYTHON = arg("--python") || process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 const failed = [];
+// the Python to run the scripts with: [program, its first arguments], or null with the reason why none
+function findPython() {
+    const given = arg("--python") || process.env.PYTHON;
+    const tries = given ? [[given]] : process.platform === "win32" ? [["python"], ["py", "-3"], ["python3"]] :
+        [["python3"], ["python"]];
+    for (const [exe, ...pre] of tries) {
+        try {
+            execFileSync(exe, [...pre, "-c", "import numpy, scipy.signal"], {stdio: "ignore", timeout: 120000});
+            return {cmd: [exe, ...pre], given: !!given};
+        } catch (_) { /* the next name */ }
+    }
+    return {cmd: null, given: !!given, tried: tries.map(x => x.join(" ")).join(", ")};
+}
+const PYTHON = findPython();
 function check(name, value, reference, tolerance) {
     const err = Math.abs(value - reference), ok = err <= tolerance;
     if (!ok) failed.push(name);
@@ -116,17 +134,30 @@ function runPython(text, file) {
         "    out.update(H_model=c(g['H_model']), z=c(g['z']), p=c(g['p']), k=float(g['k']), T=float(g['T']),\n" +
         "               model=type(g['model']).__name__, region=[float(v) for v in g['region_hz']])\n" +
         "print(json.dumps(out).replace('NaN', 'null'))\n";
-    const r = execFileSync(PYTHON, ["-c", probe, script], {encoding: "utf8"});
+    const r = execFileSync(PYTHON.cmd[0], [...PYTHON.cmd.slice(1), "-c", probe, script], {encoding: "utf8"});
     fs.rmSync(dir, {recursive: true, force: true});
     return JSON.parse(r);
 }
-console.log("the Python script run (" + PYTHON + ")");
+// the scripts' runs: with a Python found, each run must work; with a Python given that cannot import NumPy and SciPy,
+// that is a failure; with none found, the runs are skipped and said so
+const pyRuns = PYTHON.cmd !== null;
+if (PYTHON.cmd) {
+    console.log("the Python script run (" + PYTHON.cmd.join(" ") + ")");
+} else if (PYTHON.given) {
+    failed.push("the Python given runs NumPy and SciPy");
+    console.log(`  FAIL the Python given (${PYTHON.tried}) cannot import NumPy and SciPy`);
+} else {
+    console.log(`the Python script run: skipped, no Python with NumPy and SciPy found (tried ${PYTHON.tried}); ` +
+                "pass --python PATH or set PYTHON");
+}
 let py = null;
-try {
-    py = runPython(P, "fra_5_fit.py");
-} catch (e) {
-    failed.push("the Python script runs");
-    console.log(`  FAIL the Python script runs: ${String(e.message).split("\n")[0]}`);
+if (pyRuns) {
+    try {
+        py = runPython(P, "fra_5_fit.py");
+    } catch (e) {
+        failed.push("the Python script runs");
+        console.log(`  FAIL the Python script runs: ${String(e.message).split("\n")[0]}`);
+    }
 }
 if (py) {
     const worst = (a, re, im) => Math.max(...a.map(([x, y], i) => (re[i] === null ? 0 :
@@ -152,24 +183,28 @@ console.log("a measurement without a model and without an SNR, and a model witho
     check("MATLAB: no model (1 = no z_hz, no zpk)", !m.includes("z_hz") && !m.includes("zpk(") ? 1 : 0, 1, 0);
     check("  snr_db NaN at every point (1 = yes)", m.includes("snr_db = nan(size(f_hz));") ? 1 : 0, 1, 0);
     check("  frd still built (1 = yes)", m.includes("meas = frd(H(ok), f_hz(ok), 'FrequencyUnit', 'Hz');") ? 1 : 0, 1, 0);
-    try {
-        const g = runPython(p, "fra_7.py");
-        check("Python: runs without a model (points read)", g.f.length, 2, 0);
-    } catch (e) {
-        failed.push("the bare Python script runs");
-        console.log(`  FAIL the bare Python script runs: ${String(e.message).split("\n")[0]}`);
+    if (pyRuns) {
+        try {
+            const g = runPython(p, "fra_7.py");
+            check("Python: runs without a model (points read)", g.f.length, 2, 0);
+        } catch (e) {
+            failed.push("the bare Python script runs");
+            console.log(`  FAIL the bare Python script runs: ${String(e.message).split("\n")[0]}`);
+        }
     }
     const flat = {...bare, name: "fra_8_table1", model: {gain: 2.5, delay: 0, poles: [], zeros: []}};
     checkText("MATLAB: a model without roots: empty columns", (FraExport.matlab(flat).match(/^z_hz = (.*);$/m) || [])[1],
               "complex(zeros(0, 1), zeros(0, 1))");
     check("  and without a region: NaN, NaN (1 = yes)",
           FraExport.matlab(flat).includes("region_hz = [NaN, NaN];  % no band kept with this table") ? 1 : 0, 1, 0);
-    try {
-        const g = runPython(FraExport.python(flat), "fra_8_table1.py");
-        check("Python: a model without roots, its response K at every frequency", g.H_model[1][0], 2.5, 0);
-    } catch (e) {
-        failed.push("the flat Python script runs");
-        console.log(`  FAIL the flat Python script runs: ${String(e.message).split("\n")[0]}`);
+    if (pyRuns) {
+        try {
+            const g = runPython(FraExport.python(flat), "fra_8_table1.py");
+            check("Python: a model without roots, its response K at every frequency", g.H_model[1][0], 2.5, 0);
+        } catch (e) {
+            failed.push("the flat Python script runs");
+            console.log(`  FAIL the flat Python script runs: ${String(e.message).split("\n")[0]}`);
+        }
     }
 }
 

@@ -28988,3 +28988,29 @@ $-1.2378$ Hz among them, agree with SciPy's response of `(z, p, k)` within $2.7 
   for the five files; `BUILDING.md` names the folder.
 - `fra_export_check.js` checks `region_hz`, the MATLAB delay's two branches and that the scripts name no notes;
   `fra_page_check.js` the data's new sentence; both examples ran on the bundled file as Table 303 gives.
+
+### 121.5 The builds and checks on Linux and Windows
+
+5573cf3e was built and checked on the Linux test computer, as the user asked ("Check on Linux"), and the Windows build
+trees beside the package were brought to it ("update windows files as well"). Two check programs failed at first; both
+are fixed here, and the checks were run again on both systems.
+
+- The Linux test computer, from an export of 5573cf3e in a scratch home: `build.sh --run-checks` with no warning.
+  `pzfit_check` failed 5 of 432 checks, all in one run: the Refine with stable poles from the advanced fit's 28 roots, a
+  fit that fails far above the noise ($\chi^2_\nu \approx 8000$) in a flat valley of Eq. 454, where gcc's and MSVC's
+  arithmetic end its 100 evaluations in different places. It is replaced by a Refine with stable poles from A's own fit
+  with its real pole put in the right half-plane, which Python and both systems refine back to A's fit
+  ($\chi^2_\nu = 0.8294$): 432 checks pass on both.
+- `fra_export_check.js` failed there for want of a Python with NumPy and SciPy, the system's `python3` having neither,
+  and on Windows `build.ps1` failed it the same way, where `python` is the Store's stand-in that runs nothing; the other
+  session had seen it too. The check now takes `--python` or `PYTHON`, else the first of the system's names that imports
+  both (`python3` and `python`, and on Windows also the launcher's `py -3`); with none it skips the scripts' runs and
+  says so, and a Python given that cannot is a failure.
+- The Linux package from `packaging/build_package_linux.sh`, as a user runs it: no warning, `package_check_linux.py`
+  passed (94 checks), installed beside the earlier ones and made current; both examples ran from its `examples/` with
+  the results of Table 303, as on Windows.
+- Windows: `build.ps1 -Asio on -RunChecks` into the permanent build folder, no warning, every check program passed but
+  `fra_export_check`, as above; the release package 0.1.0+5573cf3 passed its 93 checks (Section 121.4).
+
+Run again with both fixes, `build.sh --run-checks` on Linux and `build.ps1 -Asio on -RunChecks` on Windows pass in full,
+each with no warning: 11 engine diagnostics, 40 gateway check programs and 30 page checks.

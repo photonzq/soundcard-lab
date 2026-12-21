@@ -3839,7 +3839,8 @@ a superscript, a minus sign or a degree sign are spelt out. The scripts name no 
 `fra_script_lti.py` read such scripts, and `fra_loopback_e2x2.py` is one, the E2x2's loop with its automatic fit (plan
 Section 121).
 
-**Checks.** `frontend/checks/fra_export_check.js` (the writers, the Python script run; `--write DIR` for MATLAB),
+**Checks.** `frontend/checks/fra_export_check.js` (the writers; the Python script run with a Python that has NumPy
+and SciPy, else skipped and said so, plan Section 121.5; `--write DIR` for MATLAB),
 `notes/framework/scripts_archive/fra_export/fra_export_matlab_check.m`, `fra_page_check.js` (the list's buttons) and
 `notes/framework/scripts_archive/pz_fit/pzfit_dialog_render.py` (the buttons in a headless Edge, the downloads run).
 

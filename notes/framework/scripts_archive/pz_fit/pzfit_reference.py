@@ -736,10 +736,12 @@ def main():
         dict(base, delay_mode="fitted", start={"poles": a_fit["poles"], "zeros": a_fit["zeros"], "delay": 0.245e-3}))
     run("E, Refine from its fit with its highest pair removed", "E",
         dict(base, mode="fixed", start={"poles": e_poles[:-1], "zeros": e_fit["zeros"], "delay": 0.0}))
-    adv = by_name["A, an advance of 0.25 ms left (the delay entered as 0.5 ms), the poles free"]
-    run("A, Refine with stable poles from the advanced fit, its poles on the right flipped", "A",
-        {"mode": "fixed", "delay_mode": "entered", "delay": 2 * t_a,
-         "start": {"poles": adv["poles"], "zeros": adv["zeros"], "delay": 0.0}})
+    # Refine with stable poles from A's own fit with its real pole put in the right half-plane: the flip brings it
+    # back and the refinement ends at A's fit (a refinement from the advanced fit's 28 roots, ill-conditioned, ended
+    # in different places on Windows and Linux)
+    a_right = [[abs(re), im] if im == 0.0 else [re, im] for re, im in a_fit["poles"]]
+    run("A, Refine with stable poles from A's fit with its real pole put in the right half-plane", "A",
+        dict(ent, mode="fixed", stable=True, start={"poles": a_right, "zeros": a_fit["zeros"], "delay": t_a}))
     data = {"source": "notes/framework/scripts_archive/pz_fit/pzfit_reference.py", "seed": pc.RNG_SEED,
             "numpy": np.__version__, "constants": {"sk_passes": SK_PASSES, "sk_moved": SK_MOVED, "bound": BOUND,
                                                    "max_nfev": MAX_NFEV, "rel_min": REL_MIN},
