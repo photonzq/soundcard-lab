@@ -6923,11 +6923,38 @@ eight checks added since a2954c52 (`asio_switch_live_check.py`, `duplex_live_che
   before it retunes, and in `lockin_end_to_end_check.py` PLL 1 follows the tone, its phase error 0.005 rad rms, without
   reporting lock within 10 s. Both passed at a2954c52; their other checks pass.
 - Three as before: `histogram_live_check.py` counted 36 860 samples in 1 s where it asks 38 400, `preset_live_check.py`
-  skips the presets' "Default input" and "Default output", which this computer does not have, and
-  `pages_header_check.py` fails on the header's outline and the Stop reply as at a2954c52.
+  found a preset's own input and output, "Default input" and "Default output", not present when loading it on the
+  computer that saved it (the engine's fault, below), and `pages_header_check.py` fails on the header's outline and the
+  Stop reply as at a2954c52.
 
 The package (`soundcardlab-0.1.0-07cef76-linux-x86_64`) was built without a compiler warning and passed
 `packaging/package_check_linux.py` in full (94 checks).
+
+**The failures fixed after the third run.** On the user's word four more were fixed, and each passes when run again on
+the loop, the engine rebuilt without a compiler warning:
+
+- `loopback_page_check.py` takes any loop gain at 1 kHz from $-40$ dB up (`--min-loop-gain`, the user's limit), as the
+  interface's gains are set by hand on its front panel and change between runs, in place of $-20.4$ dB within 1 dB; the
+  FRA's gain near 1 kHz must agree with the tone's on input 1 within 1 dB, so that the FRA's absolute gain is still
+  checked. It reads $-37.11$ and $-37.13$ dB on the two inputs and $-37.11$ dB in the FRA, 0.001 dB from the tone's.
+- `pages_header_check.py` expected the header's outline without the remote-control mark `span#hdr-remote`, which
+  `header.js` has placed after Stop output's reply since 79fe687d, and its Stop reply of about 110 characters fitted the
+  messages' room of 680 px at the check's 1600 px, so that it was rightly not cut. The outline now holds the mark, and
+  the reply is four times as long (2165 px), as the status's test text is four times its sentence; it is cut, with its
+  text in its title, on every page.
+- `histogram_live_check.py` took the newest message 1 s after Hold off, which can be up to a message interval older and
+  count only part of that second; it takes the first message that arrives at least 1 s after Hold off, and counts 49 660
+  samples where it asks 38 400.
+- `preset_live_check.py` had found a fault of the engine on Linux, not of the check: the device list names PipeWire's
+  default "Default input (PipeWire)" and "Default output (PipeWire)", but the shared stream open on it called itself
+  "Default input" or "Default output", so that a preset saved in shared mode named a device the list does not hold and
+  skipped its own audio interface when loaded on the same computer. The stream now takes the name the list gives it
+  (`engine/src/alsa_stream.cpp`; `interfaces.md`, Section 27.3; `preset_file_format.md`), and the check finds both
+  directions "already open as the preset has it", nothing skipped.
+
+The suite was not run again as a whole after these. Of the run's failures, `retune_live_check.py` and
+`lockin_end_to_end_check.py` remain, which need more of the tone at the inputs in shared mode than the loop now returns
+($2.0 \times 10^{-5}$ FS rms).
 
 ### 37.6 Setting up a Linux machine
 

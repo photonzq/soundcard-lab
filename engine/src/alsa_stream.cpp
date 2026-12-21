@@ -231,10 +231,12 @@ int audio_open(AlsaStream* s, const StreamConfig* cfg, char* err, size_t errlen)
     std::snprintf(s->pcm_name, sizeof(s->pcm_name), "%s", pcm_name);
     plat_utf8_to_wide(pcm_name, s->id, 256);
     mixer_of(pcm_name, s->mixer_name, sizeof(s->mixer_name));
-    if (shared)
+    // The name the device list gives the PCM, for the shared one "Default input (PipeWire)" where ALSA's configuration
+    // describes it so (audio_list), so that a name kept from the state, a preset's, finds the device in the list again
+    // (framework_plan.md, Section 37.5); "Default input" or "Default output" where the list has no entry for it.
+    friendly_name(pcm_name, cfg->render, s->name, sizeof(s->name));
+    if (shared && std::strcmp(s->name, pcm_name) == 0)
         std::snprintf(s->name, sizeof(s->name), "Default %s", cfg->render ? "output" : "input");
-    else
-        friendly_name(pcm_name, cfg->render, s->name, sizeof(s->name));
     s->io = std::calloc(static_cast<size_t>(buffer) * channels, format_bytes(s->format));
     if (s->io == nullptr) {
         std::snprintf(err, errlen, "out of memory");

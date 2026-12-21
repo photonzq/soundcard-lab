@@ -365,8 +365,8 @@ file has it. A preset saved while the engine runs on a driver holds the driver f
 
 | Field | Windows | Linux |
 |---|---|---|
-| `input.mode` | `"raw"` (shared, Windows' processing bypassed), `"default"` (shared, with it), `"exclusive"`, `"asio"` (an ASIO driver, in a build with ASIO) | `"default"` for the device "Default input" (PipeWire's, shared); `"exclusive"` for a card |
-| `output.mode` | `"shared"`, `"exclusive"` or `"asio"` | `"shared"` for "Default output"; `"exclusive"` for a card |
+| `input.mode` | `"raw"` (shared, Windows' processing bypassed), `"default"` (shared, with it), `"exclusive"`, `"asio"` (an ASIO driver, in a build with ASIO) | `"default"` for the device "Default input (PipeWire)" (PipeWire's, shared); `"exclusive"` for a card |
+| `output.mode` | `"shared"`, `"exclusive"` or `"asio"` | `"shared"` for "Default output (PipeWire)"; `"exclusive"` for a card |
 | `rate` | In exclusive mode and with `"asio"`, a rate the device offers (the Settings dialog's Rate list), else the section is skipped with the reason; in shared mode, ignored, since the system's mixer sets it | The same, without `"asio"` |
 | `buffer` | With `"asio"` the driver's buffer in frames, one of the sizes it offers (the Buffer list), else skipped with the reason; otherwise the buffer asked in milliseconds, 0 for the mode's default. Absent: the buffer in use is kept | Milliseconds, as on Windows |
 
@@ -406,7 +406,7 @@ were checked against the input in use".
   find the E2x2's first input pair whatever Windows numbered it: `*` takes "3- " or nothing. With a space before the
   name, `Analog 1/2 (* E2x2)` finds "(3- E2x2)" but not the unnumbered "(E2x2)", which has no space after the bracket.
 - **The first match in the list is taken**, so a pattern that is too wide may take another device: `*` alone takes
-  the first device listed, which on Linux is "Default input" or "Default output".
+  the first device listed, which on Linux is "Default input (PipeWire)" or "Default output (PipeWire)".
 
 ### 6.4 Examples
 
@@ -454,7 +454,7 @@ A file that finds the E2x2 by pattern and opens it shared on Windows, with Windo
 
 A pattern such as `*E2x2*` finds the same interface on Windows and on Linux, but the modes do not carry over: on
 Windows the E2x2 opens shared or exclusive under its own names, while on Linux a card opens only in exclusive mode and
-shared mode is PipeWire's "Default input" (Table 6). An `audio_interface` section written for one system is therefore
+shared mode is PipeWire's "Default input (PipeWire)" (Table 6). An `audio_interface` section written for one system is therefore
 skipped or opens another device on the other. There are two ways to handle it, and the choice is the user's:
 
 - **One file per system**, each with its own `audio_interface`, the rest of the sections the same.

@@ -35,7 +35,7 @@ PAGES = [("/", "Scope and spectrum"), ("/generator", "Generator"), ("/lockin", "
 # The header's outline: each element's tag and id (or, without an id, its first class) by depth, the links inside the
 # nav left out (checked by their texts). Classes that follow the state (the status colours, "off") are not part of it.
 OUTLINE = ["header", "  h1", "  nav.page-links", "  div.header-end", "    span.header-msgs", "      span.stop-message",
-           "      button#hdr-rec-stop", "      span#hdr-clip-in", "      span#hdr-clip-out", "      span#status",
+           "      span#hdr-remote", "      button#hdr-rec-stop", "      span#hdr-clip-in", "      span#hdr-clip-out", "      span#status",
            "    span#hdr-health", "    button#hdr-health-clear", "    button#hdr-settings-open", "    span#hdr-output",
            "    button.stop-engine"]
 OUTLINE_JS = """(() => {
@@ -70,8 +70,10 @@ LAYOUT_JS = """(() => {
                 reply: reply.textContent, replyTitle: reply.title, cin: cin.className, cout: cout.className};
   const LONG = ('no engine running (the directory mapping could not be opened: the engine is not running or runs ' +
                 'as another user; start the engine first) ').repeat(4).trim();
-  const REPLY = '12:00:00: a generator request was not understood (ValueError: invalid literal for int() with ' +
-                'base 10: abc)';
+  // longer than any room the header gives the messages, as LONG is: one reply of about 110 characters fits the room
+  // at 1600 px and is rightly not cut
+  const REPLY = ('12:00:00: a generator request was not understood (ValueError: invalid literal for int() with ' +
+                 'base 10: abc) ').repeat(4).trim();
   window.ScmHeader.status(LONG, 'error', 'measuring', 'a detail of the status');
   cin.classList.remove('off');
   cout.classList.remove('off');
@@ -80,6 +82,7 @@ LAYOUT_JS = """(() => {
   const after = measure();
   const filled = {statusText: line.textContent, statusTitle: line.title, statusCut: line.scrollWidth > line.clientWidth,
                   replyCut: reply.scrollWidth > reply.clientWidth, replyTitle: reply.title === REPLY,
+                  replyWidth: reply.scrollWidth, room: reply.parentElement.clientWidth,
                   badges: getComputedStyle(cin).visibility + ' ' + getComputedStyle(cout).visibility,
                   inRow1: rect(line)[1] < rect(stop)[1] + rect(stop)[3] &&
                           rect(line)[1] + rect(line)[3] > rect(stop)[1]};
@@ -197,7 +200,8 @@ async def run(args, out):
                       f["statusCut"] and f["statusTitle"].startswith(f["statusText"]) and f["inRow1"],
                       f"cut {f['statusCut']}, in row 1 {f['inRow1']}")
             prc.check(f"{path}: the Stop reply cut, its full text in the title",
-                      f["replyCut"] and f["replyTitle"], f"cut {f['replyCut']}, title {f['replyTitle']}")
+                      f["replyCut"] and f["replyTitle"], f"cut {f['replyCut']}, title {f['replyTitle']} (the reply "
+                      f"{f['replyWidth']} px, the messages' room {f['room']} px)")
             prc.check(f"{path}: both badges shown while filled (visibility)", f["badges"] == "visible visible",
                       f["badges"])
             # a picture only: the next state message or the header's one-second refresh may already have written over

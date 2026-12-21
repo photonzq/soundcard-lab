@@ -7417,10 +7417,14 @@ The device list holds first `default` once per direction, named "Default input" 
 "(PipeWire)" when ALSA's configuration describes it so), `is_default` 1, and the rate and channels the engine asks
 of it (48 kHz, 2 channels, float32), and then each card's PCM devices of the direction, named "<card>, <PCM>" (for
 example "HDA Intel PCH, ALC283 Analog"), with `exclusive_formats` the formats its hardware accepts (0 while another
-program holds the card) and `mix_rate` and `mix_channels` zero. Shared mode takes `default` only; a card's identifier
-with shared mode is refused, and so is `default` with exclusive mode. With no identifier, exclusive mode opens the
-first card's PCM of the direction. A card that PipeWire holds cannot be opened exclusively: the open fails with a
-message saying so (Section 37.1 of the plan).
+program holds the card) and `mix_rate` and `mix_channels` zero. A stream open on a device carries the name the list
+gives it (the state's `input.device` and `output.device`), the shared one too ("Default input (PipeWire)" where the list
+names it so), so that a name kept from the state, as a preset keeps it, finds the device in the list again; up to
+07cef767 the shared stream was named "Default input" without the description, and a preset saved in shared mode skipped
+its own device as not present (framework_plan.md, Section 37.5). Shared mode takes `default` only; a card's identifier
+with shared mode is refused, and so is `default` with exclusive mode. With no identifier, exclusive mode opens the first
+card's PCM of the direction. A card that PipeWire holds cannot be opened exclusively: the open fails with a message
+saying so (Section 37.1 of the plan).
 
 ### 27.4 The stream status and the commands that do not apply
 

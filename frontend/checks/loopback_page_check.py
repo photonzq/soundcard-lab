@@ -22,7 +22,7 @@ the tolerance. Plays sound on the interface's outputs only.
 
     python frontend/checks/loopback_page_check.py [--device E2x2] [--rate 192000] [--port 8792] [--out DIR]
         [--tone-dbfs -10] [--high-freq 40000 80000] [--fra-dbfs -10] [--low 20] [--high 80000] [--points 31]
-        [--loop-gain -20.4] [--shared]
+        [--min-loop-gain -40] [--shared]
     (SCM_ENGINE_BIN: the engine's folder; SCM_GATEWAY_BIN: the gateway program; SCM_BROWSER: the browser)"""
 import argparse
 import asyncio
@@ -229,6 +229,7 @@ async def run(args, out):
         await page.js("document.getElementById('fold-tone').open = true; true")
         await asyncio.sleep(1.0)
         off_rms, _ = await levels(page)
+        tone_gain_1k = None  # input 1's loop gain with the 1 kHz tone, for the FRA's below
         print("  tone off, input rms per channel: " + ", ".join(f"{v:.1f}" for v in off_rms) + " dBFS")
         for k, f in enumerate([1000.0] + list(args.high_freq)):
             await page.js(f"(function () {{ for (const [id, v] of [['freq', {f}], ['level', {args.tone_dbfs}]]) {{ "
@@ -259,7 +260,11 @@ async def run(args, out):
                 check(f"{f:.0f} Hz: input {c + 1}'s largest tone is the tone (Hz, within two bins)",
                       pk["freq_hz"] if pk else -1.0, f, 2 * bin_hz)
                 if k == 0:
-                    check(f"1 kHz: input {c + 1}'s loop gain (dB)", gains[c], args.loop_gain, 1.0)
+                    # the interface's gains are set by hand and change between runs: any loop from
+                    # --min-loop-gain up will do (the user's limit, -40 dB)
+                    check_at_least(f"1 kHz: input {c + 1}'s loop gain (dB)", gains[c], args.min_loop_gain)
+                    if c == 0:
+                        tone_gain_1k = gains[c]
             check_at_least(f"{f:.0f} Hz: headroom at the input (dB below full scale at the peak)", -max(on_peak), 1.0)
             if k == 0:
                 await page.js("document.getElementById('fold-measure') && (document.getElementById('fold-measure').open"
@@ -339,7 +344,10 @@ async def run(args, out):
                   f"{snr[i] if snr[i] is not None else float('nan'):6.1f} dB")
         check("the result was measured at the rate chosen (Hz)", res["rate"], args.rate, 0)
         g1k = min(range(len(fr)), key=lambda i: abs(math.log(fr[i] / 1000.0)))
-        check(f"FRA: the loop's gain near 1 kHz ({fr[g1k]:.0f} Hz, dB)", gain[g1k], args.loop_gain, 1.0)
+        check_at_least(f"FRA: the loop's gain near 1 kHz ({fr[g1k]:.0f} Hz, dB)", gain[g1k], args.min_loop_gain)
+        if tone_gain_1k is not None:
+            check(f"FRA: the loop's gain near 1 kHz against the 1 kHz tone's on input 1 (dB)", gain[g1k],
+                  tone_gain_1k, 1.0)
         band = [i for i in range(len(fr)) if 100 <= fr[i] <= 20000 and gain[i] is not None]
         spread = max(gain[i] for i in band) - min(gain[i] for i in band)
         check("FRA: flat from 100 Hz to 20 kHz (largest minus smallest gain, dB)", spread, 0.0, 0.5)
@@ -400,7 +408,8 @@ def main():
     ap.add_argument("--low", type=float, default=20.0)
     ap.add_argument("--high", type=float, default=80000.0)
     ap.add_argument("--points", type=int, default=31)
-    ap.add_argument("--loop-gain", type=float, default=-20.4, help="the cabled loop's gain at 1 kHz (dB)")
+    ap.add_argument("--min-loop-gain", type=float, default=-40.0,
+                    help="the smallest gain at 1 kHz that counts as the cabled loop (dB)")
     ap.add_argument("--shared", action="store_true", help="start the engine on PipeWire, as start.sh --shared")
     args = ap.parse_args()
     try:  # only one engine can run on a computer: never start a second one or stop another program's

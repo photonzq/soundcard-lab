@@ -315,9 +315,13 @@ async def run(args, gw_pid):
             check("hold: samples counted after 1.5 s held, change (count)",
                   (later[-1]["ch"][0]["n"] if later else held["ch"][0]["n"]) - held["ch"][0]["n"], 0.0, 0)
             check("hold: messages while held and nothing counted (count)", float(len(later)), 0.0, 0)
+            t_off = time.monotonic()
             await page.settings(hold=False, seq=6)
-            await asyncio.sleep(1.0)
-            h = page.newest()
+            # the first message that arrives at least 1 s after Hold off: the newest one 1 s after it can be up to a
+            # message interval older and count only part of that second (0.77 s, 36 860 samples at 48 kHz, on the Linux
+            # computer at 07cef767; framework_plan.md, Section 37.5)
+            ok = await page.wait(lambda: page.hist_since(t_off + 1.0), 3)
+            h = page.hist_since(t_off + 1.0)[0] if ok else page.newest()
             check_true("hold off: not held (flags bit 0 clear)", (h["flags"] & 1) == 0)
             check_at_least("hold off: samples counted grew again in 1 s (count)", h["ch"][0]["n"] - held["ch"][0]["n"],
                            0.8 * fs)
