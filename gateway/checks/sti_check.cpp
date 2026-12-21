@@ -414,6 +414,35 @@ int main(int argc, char** argv) {
         check("a change of level sends fra_sti again (1 = yes)", index_of("fra_sti") >= 0 ? 1 : 0, 1, 0);
         fra_set_impulse_for_check(nullptr);
         check("an impulse forgotten forgets fra_sti (1 = empty)", fra_sti_json().empty() ? 1 : 0, 1, 0);
+
+        // The levels are refused only while an FRA run goes on (aligning, measuring, analyzing): a run that ended keeps
+        // its phase (complete, cancelled, failed), which once refused them too. No input stream here, so a level the
+        // FRA lets through is refused for that instead.
+        static int phase_now = 0;
+        gw_set_command_hook([](uint32_t code, uint32_t, const std::vector<double>&, const std::vector<int64_t>&,
+                               const char*, CmdResult* out) {
+            std::memset(out, 0, sizeof(*out));
+            out->status = CS_DONE;
+            if (code == CMD_FRA_STATUS) {
+                out->results[0] = 12;
+                out->results[1] = phase_now;
+            }
+        });
+        const char* const phases[7] = {"idle", "aligning", "measuring", "complete", "cancelled", "failed", "analyzing"};
+        const bool runs[7] = {false, true, true, false, false, false, true};
+        for (int ph = 0; ph < 7; ++ph) {
+            phase_now = ph;
+            fra_poll_once_for_check();
+            handle(R"({"type":"sti","action":"measure","what":"speech"})");
+            const bool refused = sti_levels_message().rfind("An FRA run is going", 0) == 0;
+            char name[128];
+            std::snprintf(name, sizeof(name), "FRA %s: the levels %s (1 = refused for the run)", fra_phase(),
+                          runs[ph] ? "refused" : "not refused for it");
+            check(name, refused ? 1 : 0, runs[ph] ? 1 : 0, 0);
+            check(std::string("  the phase polled is ") + phases[ph] + " (1 = yes)",
+                  std::strcmp(fra_phase(), phases[ph]) == 0 ? 1 : 0, 1, 0);
+        }
+        gw_set_command_hook(nullptr);
         gw_unlock();
     }
 

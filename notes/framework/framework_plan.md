@@ -24325,6 +24325,16 @@ the noise comes from its own measurement. The two would still differ where the p
 as through a public-address chain that compresses or limits, or where the noise changes during the measurement: the
 impulse response does not see either, while STIPA records them in one signal.
 
+**A run that has ended no longer refuses the levels.** The FRA's phase stays at complete, cancelled or failed from
+a run's end until the next run starts (interfaces.md, Section 8, `fra_status`); only a gateway that has seen no run,
+or has lost its engine, reads idle. Measure speech and Measure noise refused every phase but idle, so after any FRA
+run, with nothing running, they answered "An FRA run is going: measure the levels before or after it.", as the user
+found. They now refuse only while a run goes on, aligning, measuring or analyzing, which is how the Sweeps page, the
+Impedance page and the generator already count a run (`fra_running` in `gateway/src/fra.cpp`). The end phase stays,
+since the FRA page reads it: "complete" shows the run's end, and a partial result of a run that has ended is marked
+"incomplete" rather than "measuring". `sti_check` polls each of the seven phases and asks for the speech level:
+refused for the run in the three, and in the other four refused only for the check's want of an input stream.
+
 **What is left.** The speech level and the noise derived from the impulse response, and a noise criterion curve, not
 offered; a measuring time rounded to whole periods of the test noise; Measure speech starting and stopping the test
 noise itself, which the user now plays from the Generator; and the Generator setting the band to 89.1 Hz to 11.22 kHz

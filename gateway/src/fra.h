@@ -15,6 +15,10 @@
 // The FRA's phase as last polled ("idle", "aligning", "measuring", "complete", "cancelled", "failed", "analyzing").
 const char* fra_phase();
 
+// Whether an FRA run goes on: aligning, measuring or analyzing, as the Sweeps and Impedance pages count it. A run that
+// ended keeps its phase, complete, cancelled or failed, until the next one starts, and does not run.
+bool fra_running();
+
 // The newest stepped-sine fra_result JSON text, "" if none (Files page).
 const std::string& fra_result_json();
 

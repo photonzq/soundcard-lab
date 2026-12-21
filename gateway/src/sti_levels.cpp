@@ -174,12 +174,14 @@ void apply_settings(const Msg* m) {
 }
 
 void start_live(Job job) {
-    if (G->stream == nullptr) {
-        g_message = "No input stream: open the audio interface first.";
+    // Only a run that goes on refuses: a run that ended keeps its phase (complete, cancelled or failed), which once
+    // refused here too, after any sweep and while nothing ran.
+    if (fra_running()) {
+        g_message = "An FRA run is going: measure the levels before or after it.";
         return;
     }
-    if (std::strcmp(fra_phase(), "idle") != 0) {
-        g_message = "An FRA run is going: measure the levels before or after it.";
+    if (G->stream == nullptr) {
+        g_message = "No input stream: open the audio interface first.";
         return;
     }
     const int ch = response_input();

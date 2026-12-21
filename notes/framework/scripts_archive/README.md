@@ -2136,6 +2136,8 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `sti_check/ui_energy_decay_wrap.py` | After `ui_energy_decay_name.py`: each line it lengthened past 120 characters split in two outside formulas and code spans. Argument: the repository root. | Historical |
 | `sti_check/note_stipa_set_aside.py` | STIPA and the direct method set aside by the user (not needed while the impulse response is measured well): plan Table 29's STI row, Table 252's scope row and Section 106.10, staged from the committed text so that another session's uncommitted edits stay out. Argument: the repository root. | Historical |
 | `sti_check/stipa_wrap_fix.py` | After `note_stipa_set_aside.py`: Section 106.10's paragraph on what is left rewrapped at 120 characters, in the staged text and the working file alike. Argument: the repository root. | Historical |
+| `sti_check/notes_fra_running.py` | The STI's levels refused after any FRA run, as the user found: plan Section 106.10's paragraph on a run that has ended (its phase complete, cancelled or failed, kept until the next start) and the phases that refuse in interfaces.md's `sti` `measure` row. Run from the repository root. |
+| `sti_check/readme_fra_running.py` | These two rows. Run from the repository root. |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 

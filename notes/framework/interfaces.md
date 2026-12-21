@@ -3652,7 +3652,7 @@ new subscriber, and is sent again after every `sti` request, so that a change of
 | `action` | Fields and effect |
 |---|---|
 | `"settings"` | Any of `speech: {source, dba, typed_db}` (`source` `"curve"`, `"measured"` or `"typed"`; `dba` 20 to 120; `typed_db` seven numbers from $-50$ to 150 dB or `null`), `noise: {source, typed_db, file, file_channel}` (`source` `"none"`, `"measured"`, `"typed"` or `"file"`; `file` a WAV file or recording of the data folder; `file_channel` `"1"`, `"2"`, … or `"mix"`; another file or channel forgets the file's levels) and `measure_s` (1 to 600 s). A field out of range is refused and the others are set |
-| `"measure"` | `what`: `"noise"` or `"speech"` measures the FRA page's response input (`fra_settings.response`) for 0.25 s plus `measure_s`, refused while an FRA run goes or another measurement is under way; `"file"` analyses the whole file named in `noise.file` |
+| `"measure"` | `what`: `"noise"` or `"speech"` measures the FRA page's response input (`fra_settings.response`) for 0.25 s plus `measure_s`, refused while an FRA run goes (aligning, measuring or analyzing; a run that has ended, complete, cancelled or failed, does not refuse) or another measurement is under way; `"file"` analyses the whole file named in `noise.file` |
 | `"cancel"` | Stops the measurement under way; the levels before it stay |
 | `"clear"` | `what`: `"speech"` or `"noise"` forgets its measured levels (and the file's, for the noise) |
 

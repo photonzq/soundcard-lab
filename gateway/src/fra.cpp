@@ -515,6 +515,7 @@ int r_impulse_data(mg_connection* c, void*) {
 // ---- public API (fra.h) ------------------------------------------------------------------------------------------------
 
 const char* fra_phase() { return g_phase.c_str(); }
+bool fra_running() { return g_phase == "aligning" || g_phase == "measuring" || g_phase == "analyzing"; }
 const std::string& fra_result_json() { return g_result_json; }
 const FraImpulse* fra_impulse() { return g_has_impulse ? &g_impulse : nullptr; }
 const std::string& fra_gated_json() { return g_gated_json; }
