@@ -27,6 +27,8 @@ const fitUi = FraFit.mount({
             FraHistory.setNorm(to.id, on, measured);
         return FraHistory.normShown(to.id, measured);
     },
+    // a table fitted relative to a reference, times that reference as measured (null once it is gone)
+    timesBasis: (rel, r) => timesBasis(rel, r),
 });
 const cancel = el("cancel");
 const alignRun = el("align-run");
@@ -1394,34 +1396,72 @@ function shownResult(entry) {
 }
 // The measurement picked last as the curve fit takes it (fra_fit.js; interfaces.md, Section 13.8): H1 as measured, a
 // result normalized when measured with its 1 kHz value added back (normView), as frequencies, real and imaginary parts
-// and each point's SNR (null where it has none); null without a measurement. normalizedOnly: measured normalized
-// before the program kept the value it was divided by, so taken as shown.
+// and each point's SNR (null where it has none); null without a measurement. With another measurement marked Ref, H1
+// relative to the reference (the user's request): both as measured, the reference interpolated against log f as the
+// plots do it (relativeTo), null beyond the reference's frequencies, and each point's SNR from both, the noise powers
+// relative to the signal adding. normalizedOnly and refNormalizedOnly: the measurement or the reference measured
+// normalized before the program kept the value it was divided by, so taken as shown; relative: the reference's
+// {id, no}, or null.
+const asMeasured = e => normView(e.result, false, e.no).result || e.result;
 const fitArrays = new WeakMap();
 function fitMeasurement() {
     const entry = FraHistory.last();
     if (!entry) return null;
-    const r = normView(entry.result, false, entry.no).result || entry.result;
-    let a = fitArrays.get(r);
+    const r = asMeasured(entry), ref = FraHistory.ref();
+    const refR = ref && ref.id !== entry.id ? asMeasured(ref) : null;
+    const kept = fitArrays.get(r);
+    let a = kept && kept.refR === refR ? kept.a : null;
     if (!a) {
-        const f = r.rows[0], db = r.rows[1], deg = r.rows[2], snr = snrValues(r);
+        const f = r.rows[0], db = r.rows[1], deg = r.rows[2], snr = snrValues(r), c = refR ? curveOf(refR) : null;
         a = {f: [], re: [], im: [], snr: Array.isArray(snr) ? [] : null};
         for (let i = 0; i < f.length; i++) {
-            const ok = Number.isFinite(f[i]) && Number.isFinite(db[i]) && Number.isFinite(deg[i]);
-            const mag = ok ? 10 ** (db[i] / 20) : 0, ph = ok ? deg[i] * Math.PI / 180 : 0;
+            let gDb = Number.isFinite(db[i]) ? db[i] : NaN, gDeg = Number.isFinite(deg[i]) ? deg[i] : NaN;
+            let s = a.snr && Number.isFinite(snr[i]) ? snr[i] : null;
+            if (c) {
+                const rDb = interpLog(c.f, c.db, f[i]), rDeg = interpLog(c.f, c.deg, f[i]);
+                gDb = rDb === null ? NaN : gDb - rDb;
+                gDeg = rDeg === null ? NaN : gDeg - rDeg;
+                const rSnr = c.snr ? interpLog(c.f, c.snr, f[i]) : null;
+                if (s !== null && rSnr !== null) s = -10 * Math.log10(10 ** (-s / 10) + 10 ** (-rSnr / 10));
+            }
+            const ok = Number.isFinite(f[i]) && Number.isFinite(gDb) && Number.isFinite(gDeg);
+            const mag = ok ? 10 ** (gDb / 20) : 0, ph = ok ? gDeg * Math.PI / 180 : 0;
             a.f.push(Number.isFinite(f[i]) ? f[i] : null);
             a.re.push(ok ? mag * Math.cos(ph) : null);
             a.im.push(ok ? mag * Math.sin(ph) : null);
-            if (a.snr) a.snr.push(Number.isFinite(snr[i]) ? snr[i] : null);
+            if (a.snr) a.snr.push(s);
         }
-        fitArrays.set(r, a);
+        fitArrays.set(r, {refR, a});
     }
-    return {entry, ...a, label: historyText(entry), normalizedOnly: !!r.normalized};
+    return {entry, ...a, label: historyText(entry), normalizedOnly: !!r.normalized,
+            refNormalizedOnly: !!(refR && refR.normalized), relative: refR ? {id: ref.id, no: ref.no} : null};
+}
+// A synthesized result {rows: [f, dB, deg], unwrapped_phase_deg} of a table fitted relative to a reference (its
+// relative_to, {id, no}) times that reference as measured, at the result's own frequencies: a model of the measurement
+// itself, which the plots then show as they show the measurement. The result as it is without relative_to; null once
+// the reference is gone.
+function timesBasis(rel, r) {
+    if (!rel) return r;
+    const e = FraHistory.get(rel.id);
+    if (!e) return null;
+    const c = curveOf(asMeasured(e)), f = r.rows[0];
+    const db = f.map(x => interpLog(c.f, c.db, x)), deg = f.map(x => interpLog(c.f, c.deg, x));
+    const add = (v, b) => (Number.isFinite(v) && b !== null ? v + b : null);
+    return {...r, rows: [f, r.rows[1].map((v, i) => add(v, db[i])),
+                         r.rows[2].map((v, i) => { const s = add(v, deg[i]); return s === null ? null : wrap180(s); })],
+            unwrapped_phase_deg: r.unwrapped_phase_deg.map((v, i) => add(v, deg[i]))};
 }
 // The curve fit's response over the measurement picked last (fra_fit.js), as that measurement is shown: normalized at
-// 1 kHz by the same value where it is shown so, the shown result's fields (its gain's units) kept; null for none.
+// 1 kHz by the same value where it is shown so, the shown result's fields (its gain's units) kept; null for none. A
+// table fitted relative to a reference is first multiplied by that reference as measured (timesBasis), so that the
+// plots, which show the measurement relative to the reference marked, show the table's own response when that is the
+// same reference: the two interpolations of it cancel exactly.
 function fitOverlay(last) {
-    const o = fitUi.overlay();
-    if (!o || !last) return null;
+    const fit = fitUi.overlay();
+    if (!fit || !last) return null;
+    const based = timesBasis(fit.relative_to, fit.result);
+    if (!based) return null;
+    const o = {...fit, result: based};
     const shown = shownResult(last), measured = normView(last.result, false, last.no).result || last.result;
     let dDb = 0, dDeg = 0;
     if (shown !== measured) {
@@ -1462,17 +1502,23 @@ function migrateStored(history) {
     }, true);
 }
 
-// The reference's H1 sorted by frequency: gain in dB of the raw ratio and unwrapped phase, kept while it is the same.
+// A result's H1 sorted by frequency: the gain in dB, the unwrapped phase and each point's SNR in dB (null where it has
+// none), as the plots and the curve fit take a reference.
+function curveOf(r) {
+    const f = r.rows[0], anchor = r.normalized ? f.indexOf(1000) : -1;
+    const deg = r.unwrapped_phase_deg ?? unwrapPhase(r.rows[2], anchor), snr = snrValues(r);
+    const order = f.map((_, n) => n).filter(n => f[n] > 0).sort((a, b) => f[a] - f[b]);
+    const num = v => (Number.isFinite(v) ? v : null);
+    return {f: order.map(n => f[n]), db: order.map(n => num(r.rows[1][n])), deg: order.map(n => num(deg[n])),
+            snr: Array.isArray(snr) ? order.map(n => num(snr[n])) : null};
+}
+// The reference's H1 as shown, sorted by frequency (curveOf), kept while it is the same.
 let refCurveKept = {result: null, curve: null};
 function refCurve() {
     const r = shownResult(FraHistory.ref());
     if (!r) return null;
     if (refCurveKept.result === r) return refCurveKept.curve;
-    const f = r.rows[0], anchor = r.normalized ? f.indexOf(1000) : -1;
-    const deg = r.unwrapped_phase_deg ?? unwrapPhase(r.rows[2], anchor);
-    const order = f.map((_, n) => n).filter(n => f[n] > 0).sort((a, b) => f[a] - f[b]);
-    const num = v => (Number.isFinite(v) ? v : null);
-    const curve = {f: order.map(n => f[n]), db: order.map(n => num(r.rows[1][n])), deg: order.map(n => num(deg[n]))};
+    const curve = curveOf(r);
     refCurveKept = {result: r, curve};
     return curve;
 }

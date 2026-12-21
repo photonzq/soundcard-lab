@@ -13,7 +13,10 @@
 //   impulse plot and gate panel kept with the old impulse until the new one's samples are here (FRA-12),
 // - the rates' mismatch on the warning line above Run, not on the device line (FRA-8), the page's own field problems
 //   gone once the fields are fixed and the setup bubble written only when its text changes (FRA-19), and the impulse
-//   plot's left margin from its measured y labels, with the gate form's label column (FRA-15).
+//   plot's left margin from its measured y labels, with the gate form's label column (FRA-15),
+// - the curve fit's data with a reference marked: H over the reference, both as measured, the reference
+//   interpolated against log f, nothing beyond its span, each point's SNR from both; and a table's response
+//   times the reference (timesBasis) (Section 114).
 //
 //     node frontend/checks/fra_page_check.js
 "use strict";
@@ -1650,6 +1653,76 @@ process.exitCode = failed.length ? 1 : 0;
                  filtered: false, by: "align", seconds: 1});
         deliver(stateMsg({pid: 101}));
         checkText("an engine restart: the line says none", $("align-text").textContent, none);
+    }
+
+    // ---- the curve fit relative to the reference marked (framework_plan.md, Section 114) ----------------------------
+    console.log("the curve fit relative to the reference (Section 114)");
+    {
+        const run = code => vm.runInContext(code, sandbox);
+        // a measurement H and a reference R over a narrower span, R's points fewer: the fit takes H/R, R interpolated
+        // against log f between its points, nothing beyond them, and each point's SNR from both
+        const fH = [100, 200, 500, 1000, 2000, 5000, 10000], fR = [200, 1000, 5000];
+        const hDb = [-1, -2, -3, -4, -5, -6, -7], hDeg = [-10, -20, -30, -40, -50, -60, -70];
+        const hSnr = [40, 41, 42, 43, 44, 45, 46];
+        const rDb = [1, 2, 4], rDeg = [5, 10, 20], rSnr = [30, 35, 40];
+        const rows = (f, db, deg, snr) => [f, db, deg, ...Array.from({length: 7}, () => f.map(() => null)), snr];
+        const own = (key, f, db, deg, snr) => ({type: "fra_result", run: 0, method: "stepped", output: 0, response: 0,
+            reference: -1, normalized: false, stored_only: true, rows: rows(f, db, deg, snr)});
+        const idR = run(`FraHistory.addOwn("check:refR", Date.now(), ${JSON.stringify(own("R", fR, rDb, rDeg, rSnr))},
+                                           true).id`);
+        const idH = run(`FraHistory.addOwn("check:refH", Date.now(), ${JSON.stringify(own("H", fH, hDb, hDeg, hSnr))},
+                                           false).id`);
+        const noR = run(`FraHistory.get(${idR}).no`);
+        const m = () => JSON.parse(run("JSON.stringify(fitMeasurement())"));
+        // R at f against log f, as interpLog takes it
+        const at = (v, f) => {
+            const k = fR.findIndex((x, i) => i + 1 < fR.length && f >= x && f <= fR[i + 1]);
+            if (k < 0) return null;
+            const u = Math.log10(f / fR[k]) / Math.log10(fR[k + 1] / fR[k]);
+            return v[k] + (v[k + 1] - v[k]) * u;
+        };
+        let a = m();
+        check("the picked measurement is H (1 = yes)", a && a.entry.id === idH ? 1 : 0, 1, 0);
+        checkText("relative: the reference's id and number", JSON.stringify(a.relative), JSON.stringify({id: idR, no: noR}));
+        let worst = 0, nulls = 0, snrWorst = 0;
+        fH.forEach((f, i) => {
+            const gDb = at(rDb, f) === null ? null : hDb[i] - at(rDb, f);
+            if (gDb === null) { nulls += a.re[i] === null && a.im[i] === null ? 1 : 0; return; }
+            const gDeg = hDeg[i] - at(rDeg, f), mag = 10 ** (gDb / 20), ph = gDeg * Math.PI / 180;
+            worst = Math.max(worst, Math.abs(a.re[i] - mag * Math.cos(ph)), Math.abs(a.im[i] - mag * Math.sin(ph)));
+            const s = -10 * Math.log10(10 ** (-hSnr[i] / 10) + 10 ** (-at(rSnr, f) / 10));
+            snrWorst = Math.max(snrWorst, Math.abs(a.snr[i] - s));
+        });
+        check("H/R at H's frequencies within R's span: largest error of re and im", worst, 0, 1e-12);
+        check("  none beyond R's span (points at 100 Hz and 10 kHz)", nulls, 2, 0);
+        check("  each point's SNR from both, the noise powers adding: largest error (dB)", snrWorst, 0, 1e-9);
+        // 1k Norm switched on for R changes nothing: the fit takes both as measured
+        run(`FraHistory.setNorm(${idR}, true, false)`);
+        const b = m();
+        check("1k Norm on for R: the same data (1 = yes)",
+              JSON.stringify([b.re, b.im]) === JSON.stringify([a.re, a.im]) ? 1 : 0, 1, 0);
+        run(`FraHistory.setNorm(${idR}, false, false)`);
+        // timesBasis: a table's response times R as measured, at the response's own frequencies
+        const tb = JSON.parse(run(`JSON.stringify(timesBasis({id: ${idR}, no: ${noR}},
+            {rows: [[500, 1000, 10000], [3, 3, 3], [175, 10, 10]], unwrapped_phase_deg: [175, 10, 10]}))`));
+        check("timesBasis: the gain at 500 Hz, R interpolated (dB)", tb.rows[1][0], 3 + at(rDb, 500), 1e-12);
+        check("  the phase at 500 Hz, within +-180 (deg)", tb.rows[2][0], 175 + at(rDeg, 500) - 360, 1e-12);
+        check("  and unwrapped (deg)", tb.unwrapped_phase_deg[0], 175 + at(rDeg, 500), 1e-12);
+        check("  nothing beyond R's span (1 = null)", tb.rows[1][2] === null && tb.rows[2][2] === null ? 1 : 0, 1, 0);
+        check("  no reference: the result itself (1 = yes)",
+              run("(() => { const r = {rows: [[1], [2], [3]], unwrapped_phase_deg: [3]}; return timesBasis(null, r) === r; })()")
+                  ? 1 : 0, 1, 0);
+        check("  a reference that is gone: null (1 = null)",
+              run("timesBasis({id: -5, no: 99}, {rows: [[1], [2], [3]], unwrapped_phase_deg: [3]})") === null ? 1 : 0, 1, 0);
+        // the measurement marked Ref itself, or no Ref: H as measured
+        run(`FraHistory.toggleRef(${idH})`);
+        a = m();
+        check("H marked Ref itself: not relative (1 = yes)", a.relative === null ? 1 : 0, 1, 0);
+        check("  H as measured at 1 kHz (re)", a.re[3], 10 ** (-4 / 20) * Math.cos(-40 * Math.PI / 180), 1e-12);
+        run(`FraHistory.toggleRef(${idH})`);
+        a = m();
+        check("no Ref: not relative (1 = yes)", a.relative === null && a.re[0] !== null ? 1 : 0, 1, 0);
+        run(`FraHistory.remove(${idH}); FraHistory.remove(${idR})`);
     }
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

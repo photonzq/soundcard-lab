@@ -1,0 +1,73 @@
+The checks of plan Section 114, the curve fit relative to the reference marked.
+
+1. frontend/checks/fra_page_check.js, its block on the data the dialog takes (the lines from that block on):
+
+the curve fit relative to the reference (Section 114)
+  ok   the picked measurement is H (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   relative: the reference's id and number: value "{"id":28,"no":24}", reference "{"id":28,"no":24}"
+  ok   H/R at H's frequencies within R's span: largest error of re and im: value 1.1102230246251565e-16, reference 0, error 1.1102230246251565e-16, tolerance 1e-12
+  ok     none beyond R's span (points at 100 Hz and 10 kHz): value 2, reference 2, error 0, tolerance 0
+  ok     each point's SNR from both, the noise powers adding: largest error (dB): value 1.4210854715202004e-14, reference 0, error 1.4210854715202004e-14, tolerance 1e-9
+  ok   1k Norm on for R: the same data (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   timesBasis: the gain at 500 Hz, R interpolated (dB): value 4.569323441926606, reference 4.569323441926607, error 8.881784197001252e-16, tolerance 1e-12
+  ok     the phase at 500 Hz, within +-180 (deg): value -177.15338279036698, reference -177.15338279036698, error 0, tolerance 1e-12
+  ok     and unwrapped (deg): value 182.84661720963302, reference 182.84661720963302, error 0, tolerance 1e-12
+  ok     nothing beyond R's span (1 = null): value 1, reference 1, error 0, tolerance 0
+  ok     no reference: the result itself (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     a reference that is gone: null (1 = null): value 1, reference 1, error 0, tolerance 0
+  ok   H marked Ref itself: not relative (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     H as measured at 1 kHz (re): value 0.4833413675841588, reference 0.4833413675841588, error 0, tolerance 1e-12
+  ok   no Ref: not relative (1 = yes): value 1, reference 1, error 0, tolerance 0
+all checks passed
+
+
+2. notes/framework/scripts_archive/pz_fit/pzfit_dialog_render.py OUT_DIR --check-exe PZFIT_CHECK, the program
+   pzfit_check of a release build of the gateway's fit as committed in 5ed3177f (unchanged since); its whole
+   output, the fit relative to the reference from "H is #5" on:
+  screenshot OUT_DIR\fit_dialog_pz.png
+  Pole-zero, the fit of #1
+  screenshot OUT_DIR\fit_dialog_residue.png
+  Pole-residue
+  screenshot OUT_DIR\fit_dialog_poly.png
+  Polynomial
+  screenshot OUT_DIR\fit_dialog_table1.png
+  the status line: Good fit: 3 poles and 1 zero, χ²/ν 0.829 (6 fits); the resonance at 999.8 Hz (Q 5) has 4 points in its half-power band, fewer than 8: the automatic refinement adds them
+  Add to the list with A's 1k Norm off: the new entry's switch off, shown normalized False, gain 13.9280 dB at 1004.2 Hz; A still picked last True; message: Added to the list: the response of the table 1 at #1's 128 frequencies
+  Add to the list with A's 1k Norm on: the new entry's switch on, shown normalized True, gain 0.0377 dB at 1004.2 Hz; A still picked last True; message: Added to the list: the response of the table 1 at #1's 128 frequencies, 1k Norm as #1
+  the first entry's switch after A's changed: off
+  screenshot OUT_DIR\fit_add_norm.png
+  the request: 128 frequencies, 128 real and 128 imaginary parts, 128 SNRs; settings mode max, delay_mode entered, delay 0.00025 s, region None to None
+  the gateway's code answered in 0.03 s
+  the reply: ok True, good, poles [[-19.978420841509518, 0.0], [-100.01721068039639, 994.8119114889112]], zeros [[0.08339391803485867, 0.0]], K 999590.0855005214, chi2/nu 0.8293921574194995
+  the status line: Good fit: 3 poles and 1 zero, χ²/ν 0.829 (6 fits); the resonance at 999.8 Hz (Q 5) has 4 points in its half-power band, fewer than 8: the automatic refinement adds them
+  screenshot OUT_DIR\fit_dialog_end_to_end.png
+  Fixed Order 6/6 with Cancel pairs: 3 poles, 3 zeros, chi2/nu 0.8274968727819371
+  the table's zero rows: [[0.06703375378065624, 0.0], [2575.4388324523147, 288845.95830876194]]; deleting the last 1
+  Refine's request: start with 2 poles and 1 zeros listed (pairs once), delay 0.00025 s, settings mode fixed
+  Refine's reply: refined, 3 poles, 1 zeros, chi2/nu 0.8293921574195227
+  the status line: Refined: 3 poles and 1 zero, χ²/ν 0.829 (1 fit); the resonance at 999.8 Hz (Q 5) has 4 points in its half-power band, fewer than 8: the automatic refinement adds them
+  the table shown: t1
+  screenshot OUT_DIR\fit_dialog_refine.png
+  H is #5, L is #4, marked Ref
+  the of-line: #5 stored · In 2 · 19:02 · relative to Ref #4 · 128 points
+  the request: H/L against A, largest relative difference 2.02e-15; each SNR at most 4.50e-04 dB below A's (L's 80 dB adding its noise)
+  the fit: good, 3 poles, 1 zeros, chi2/nu 0.8293091951518222, K 999590.0751345243, T 0.00025 s
+    poles -19.978 Hz (real); 999.83 Hz Q 4.998; zeros 0.083394 Hz (real)
+  A's own fit (the reference data): K 999590.0855005215, T 0.00025 s
+    poles -19.978 Hz (real); 999.83 Hz Q 4.998; zeros 0.083394 Hz (real)
+  the two fits' responses at A's frequencies: largest relative difference 1.14e-08
+  the overlay drawn relative to L against the table's own response: {'n': 600, 'dDb': 7.105427357601002e-15, 'dDeg': 1.0231815394945443e-12}
+  screenshot OUT_DIR\fit_relative.png
+  Add to the list: fit of #5 relative to #4, times #4 (relative_to {'id': 4, 'no': 4}); relative to L against the table's own gain: 7.11e-15 dB at most; against H as measured: 0.157 dB at most
+  the message: Added to the list: the response of the fit of #5 relative to #4, times #4, at #5's 128 frequencies
+  L unmarked: the of-line: #5 stored · In 2 · 19:02 · 128 points
+    the status line: Good fit: 3 poles and 1 zero, χ²/ν 0.829 (6 fits); the resonance at 999.8 Hz (Q 5) has 4 points in its half-power band, fewer than 8: the automatic refinement adds them; fitted relative to #4
+    the overlay (the table times L) against H as measured, H interpolated: {'n': 600, 'd': 0.23315870792239224}
+  screenshot OUT_DIR\fit_relative_unmarked.png
+  L deleted: no overlay True; the table's line: Relative to #4, which is gone: no overlay
+    the status line: Good fit: 3 poles and 1 zero, χ²/ν 0.829 (6 fits); the resonance at 999.8 Hz (Q 5) has 4 points in its half-power band, fewer than 8: the automatic refinement adds them; fitted relative to #4, which is gone: no overlay
+    Add to the list: #4, the reference this table was fitted against, is gone: not added
+  screenshot OUT_DIR\fit_relative_ref_gone.png
+  console errors (the WebSocket's left out): 1
+    log: Failed to load resource: the server responded with a status of 404 (Not Found)
+  paths the static server does not have: ['/favicon.ico']

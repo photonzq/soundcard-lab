@@ -27229,31 +27229,31 @@ the dashed line is the limit of 100. From 3/3 on every second start reaches the 
 
 **The FRA page's dialog.** `frontend/web/fra_fit.js` builds the dialog that Fit… under the measurements' list opens
 (Figure 357); it is not modal, and Close and Escape shut it. It fits the measurement picked last, $H_1$ as measured (a
-normalised result's 1 kHz value added back) with each point's SNR. Its setup is the order (Max Order with the bounds, or
-Fixed Order with the numbers), the region, the test with $k$ or $S_0$, the weights with the floor, the delay (none,
-entered in ms, or fitted) and the fixed poles and zeros typed as `-20; -500 ± 2000j`, each explained behind an
-information icon. A status line of one line gives the progress and the outcome: good or not, the roots kept,
-$\chi^2_\nu$, the fits made, the poles cancelled, and a resonance with fewer than 8 points in its half-power band, the
-35670A's number [H15, p. 16-25], with a pointer to the automatic refinement. The table shows the measurement's own fit,
-which the browser's history keeps with the measurement, or one of two free tables, into which Copy to table 1 or Copy to
-table 2 puts the table shown to be edited: roots typed in place, added or deleted, a root deleted more than ten times
-above the band corrected for by Eq. 464, and the gain and the delay typed. Refine fits the table shown again: its roots
-not marked fixed are the start and the marked ones stay fixed, the refinement of Eq. 454 runs alone at the table's
-orders, from the table's delay when the setup fits one, and the result, which the status line calls Refined, replaces
-the table, or the measurement's fit when that is shown (`interfaces.md`, Section 13.8). So a pole knocked off a fit by
-hand, or one added, is fitted again with the others. A free table keeps its roots' fixed marks: a copy takes them along,
-and a deleted root takes its mark with it. Each table reads in the pole-zero, pole-residue or polynomial form with the
-frequency scale; the pole-residue form gives the 35670A's example residue of Section 111.7, 86.154, and the scale
-0.159155 shows a pole at $-1$ Hz as $-6.28318$, the 35670A's rad/s (`frontend/checks/fra_fit_check.js`). The roots are
-drawn on the map of `polezero.js`, which now takes roots in the s-plane in hertz, its logarithmic radius ending a decade
-above the band. While Show on the plots is ticked, the table's response is drawn dashed over the measurement picked last
-on the magnitude, phase and group-delay plots, normalised as that measurement is shown. Add to the list adds it, at the
-measurement's own frequencies, as an entry of its own, "fit of #N" or "table 1", which can be the reference, be saved
-(its CSV names the table in a comment line) and be kept. It takes the 1k Norm switch of that measurement as the list
-shows it when it is added, so that the fit of a measurement shown normalized at 1 kHz is shown normalized too, as the
-user asked (where the normalization can apply to the new entry; `scripts_archive/pz_fit/pzfit_dialog_render.py` checks
-both states). The setup's settings travel in the kept form, `fra_settings.fit`, and in presets; the region and the fixed
-roots belong to a fit and are kept with it.
+normalised result's 1 kHz value added back) with each point's SNR, or, with another measurement marked Ref, $H_1$
+relative to it (Section 114). Its setup is the order (Max Order with the bounds, or Fixed Order with the numbers), the
+region, the test with $k$ or $S_0$, the weights with the floor, the delay (none, entered in ms, or fitted) and the fixed
+poles and zeros typed as `-20; -500 ± 2000j`, each explained behind an information icon. A status line of one line gives
+the progress and the outcome: good or not, the roots kept, $\chi^2_\nu$, the fits made, the poles cancelled, and a
+resonance with fewer than 8 points in its half-power band, the 35670A's number [H15, p. 16-25], with a pointer to the
+automatic refinement. The table shows the measurement's own fit, which the browser's history keeps with the measurement,
+or one of two free tables, into which Copy to table 1 or Copy to table 2 puts the table shown to be edited: roots typed
+in place, added or deleted, a root deleted more than ten times above the band corrected for by Eq. 464, and the gain and
+the delay typed. Refine fits the table shown again: its roots not marked fixed are the start and the marked ones stay
+fixed, the refinement of Eq. 454 runs alone at the table's orders, from the table's delay when the setup fits one, and
+the result, which the status line calls Refined, replaces the table, or the measurement's fit when that is shown
+(`interfaces.md`, Section 13.8). So a pole knocked off a fit by hand, or one added, is fitted again with the others. A
+free table keeps its roots' fixed marks: a copy takes them along, and a deleted root takes its mark with it. Each table
+reads in the pole-zero, pole-residue or polynomial form with the frequency scale; the pole-residue form gives the
+35670A's example residue of Section 111.7, 86.154, and the scale 0.159155 shows a pole at $-1$ Hz as $-6.28318$, the
+35670A's rad/s (`frontend/checks/fra_fit_check.js`). The roots are drawn on the map of `polezero.js`, which now takes
+roots in the s-plane in hertz, its logarithmic radius ending a decade above the band. While Show on the plots is ticked,
+the table's response is drawn dashed over the measurement picked last on the magnitude, phase and group-delay plots,
+normalised as that measurement is shown. Add to the list adds it, at the measurement's own frequencies, as an entry of
+its own, "fit of #N" or "table 1", which can be the reference, be saved (its CSV names the table in a comment line) and
+be kept. It takes the 1k Norm switch of that measurement as the list shows it when it is added, so that the fit of a
+measurement shown normalized at 1 kHz is shown normalized too, as the user asked (where the normalization can apply to
+the new entry; `scripts_archive/pz_fit/pzfit_dialog_render.py` checks both states). The setup's settings travel in the
+kept form, `fra_settings.fit`, and in presets; the region and the fixed roots belong to a fit and are kept with it.
 
 ![Figure 357](figures/framework_pzfit_dialog.png)
 
@@ -27913,3 +27913,116 @@ So the fit and the exported model keep $H_1$ as measured, and the normalization 
 is normalized by the value the data it is drawn over were divided by (`fitOverlay` in `fra.js`), the list's new entry
 takes the measurement's 1k Norm switch (Section 111.15), and the exported scripts divide the model's response by the
 same value as the data (Section 113.8).
+
+## 114. The curve fit relative to the reference marked
+
+With a measurement marked Ref, the FRA page draws every other measurement relative to it, $H_1/H_{1,\mathrm{ref}}$
+(Section 51.7), and Save norm. saves that ratio. The curve fit took $H_1$ itself (Section 111.15), so with a fixture, a
+cable or the loop without the device measured as the reference, its table held the reference's roots beside the device's
+while the plots showed the device alone. The user asked for the ratio: "when another trace is used as reference, the fit
+shall be carried out with normalized result, this shall be fixed first". The dialog now fits the ratio the plots show,
+which removes the reference's roots as the plots remove its curve.
+
+### 114.1 The dialog fits the measurement over the reference, both as measured
+
+- With another measurement marked Ref, the dialog sends the gateway $G = H_1/R_1$ at the measurement's own frequencies,
+  $R_1$ the reference's $H_1$ (`fitMeasurement` in `fra.js`). Both are taken as measured, a run normalized when measured
+  with its 1 kHz value added back, as the fit has always taken $H_1$; the 1k Norm switches do not enter, since the
+  switch divides by a complex value whose phase no real model can follow (Section 113.9).
+- The reference is interpolated as the plots interpolate it (`relativeTo` in `fra.js`): its gain in dB and its unwrapped
+  phase, each linear in $\log f$ between its two points around the frequency. A point outside the reference's span has
+  no value; it is sent as `null`, which the gateway leaves out (`interfaces.md`, Section 13.8).
+- Each point's SNR comes from both (Eq. 470).
+- With the measurement itself marked Ref, or none marked, the dialog fits $H_1$ as before.
+- The dialog's line names the reference, "relative to Ref #4", and, as it did for the measurement alone, says when
+  either of the two was normalized when measured before the program kept the value it was divided by.
+
+The SNR of a point is $\mathrm{SNR} = \lvert H \rvert^2 / \mathrm{E}\,\lvert \Delta H \rvert^2$ (Eq. 154), the inverse
+of the relative noise power $\epsilon_H = \mathrm{E}\,\lvert \Delta H \rvert^2 / \lvert H \rvert^2$. For the ratio
+$G = H/R$ of two measurements whose errors $\Delta H$ and $\Delta R$ are small and independent, to first order
+$\Delta G/G = \Delta H/H - \Delta R/R$, so the relative noise powers add, $\epsilon_G = \epsilon_H + \epsilon_R$. In
+SNRs, and in the decibels of the SNR row, $s = 10 \log_{10} \mathrm{SNR}$:
+
+$$
+\begin{aligned}
+\frac{1}{\mathrm{SNR}_G} &= \frac{1}{\mathrm{SNR}_H} + \frac{1}{\mathrm{SNR}_R}, \\
+s_G &= -10 \log_{10}\!\left(10^{-s_H/10} + 10^{-s_R/10}\right)\ \mathrm{dB},
+\end{aligned} \tag{470}
+$$
+
+with $s_H$ and $s_R$ the two measurements' SNRs in dB at the frequency. A measurement at $s_H = 43$ dB over a reference
+at $s_R = 35$ dB gives $10^{-4.3} + 10^{-3.5} = 5.01 \times 10^{-5} + 3.16 \times 10^{-4} = 3.66 \times 10^{-4}$, so
+$s_G = -10 \log_{10}(3.66 \times 10^{-4}) = 34.36$ dB: the poorer of the two sets the ratio's noise. A reference 40 dB
+above the measurement costs $10 \log_{10}(1 + 10^{-4}) = 4.3 \times 10^{-4}$ dB. A reference without an SNR, such as a
+stored response or a fit added to the list, counts as free of noise, $s_G = s_H$.
+
+Between the reference's points the interpolated value is a weighted mean of two noisy points, whose noise differs from
+what the interpolated SNR says (it is half as large at the middle when the two are alike) and is shared by the
+measurement's points between the same two; Eq. 470 and the test of Eq. 456, which takes each point's noise as its own,
+then hold only approximately. A reference measured at the measurement's own frequencies, as two runs of one setup are,
+avoids it, and Eq. 470 then holds point by point.
+
+### 114.2 The table, the overlay and the list keep the reference the fit was made against
+
+- The fit kept with the measurement records the reference as `relative_to`, `{id, no}`: its entry in the browser's
+  history and its number (`interfaces.md`, Section 13.8). Copy to table 1 or 2 keeps it, and so does Refine of a free
+  table while a reference is marked; a free table refined with none marked is a fit of $H_1$ and loses it. The table
+  shown says "Relative to #4" above its roots.
+- The overlay multiplies the table's response by the reference as measured (`timesBasis` in `fra.js`) and is then drawn
+  as the measurement is drawn. With the same reference marked, the plots divide by it again with the same interpolation,
+  so the two cancel and the overlay is the table's own response over the relative data. With the reference unmarked the
+  overlay is a model of the measurement itself, and with another reference marked it is drawn relative to that one, as
+  the measurement is.
+- Add to the list adds the table's response times the reference as measured, at the measurement's frequencies: a model
+  of the measurement itself, as every entry of the list is a measurement as measured, which the list then shows relative
+  to whichever reference is marked. Its name says so, "fit of #5 relative to #4, times #4", and the entry keeps
+  `relative_to` with its table.
+- The status line adds "fitted relative to #4" while the reference marked is another or none, and "which is gone: no
+  overlay" once the reference is deleted. The table's line then reads "Relative to #4, which is gone: no overlay" in the
+  caution colour, there is no overlay, and Add to the list refuses with "#4, the reference this table was fitted
+  against, is gone: not added".
+
+### 114.3 Response A times a known response, with that response as the reference, gives A's own fit
+
+The headless check of the dialog (`scripts_archive/pz_fit/pzfit_dialog_render.py` with the gateway's
+`pzfit_check --reply`; `research_records/pz_fit/relative_fit_checks.txt`) puts response A of Section 111.3 times a known
+response $L$ into the list as the measurement $H$, at A's 128 frequencies and with A's SNR, and $L$ itself, with an SNR
+of 80 dB at each point, marked Ref. $L$ is a high-pass at 50 Hz times a low-pass of second order at 5 kHz with
+$Q = 0.8$, in the roots of Eq. 449 with $f$ in Hz:
+$L(f) = \frac{jf}{jf + 50} \cdot \frac{5000^2}{(jf)^2 + jf \cdot 5000/0.8 + 5000^2}$. The page must send $H/L$, which is
+A, so the gateway's fit must be A's own, with the delay entered as A's 0.25 ms as in Table 290. Table 291 gives what the
+check read, and Figure 365 shows the page.
+
+*Table 291. The fit relative to the reference in the headless check: $H$ = A × $L$ with $L$ marked Ref, Max Order with
+SNR weights, the test of Eq. 456 with $k = 3$ and the delay entered as 0.25 ms; each quantity read, its value and what
+it is compared with.*
+
+| Quantity read | Value | Compared with |
+|---|---|---|
+| The data sent, $H/L$, against A | $2.0 \times 10^{-15}$ relative, at most | Rounding |
+| Each point's SNR sent | At most $4.5 \times 10^{-4}$ dB below A's | Eq. 470 with $L$'s 80 dB |
+| The fit | Good: 3 poles and 1 zero, $\chi^2_\nu$ 0.82931; poles at −19.978 Hz and at 999.83 Hz with $Q$ 4.998, a zero at 0.0834 Hz | A's own fit (the reference data of Section 111.15): the same roots, $\chi^2_\nu$ 0.82939 |
+| The two fits' responses at A's frequencies | $1.1 \times 10^{-8}$ relative, at most | Small, not 0: the SNRs sent are lower by Eq. 470, and the fit weights each point by its SNR |
+| The overlay drawn relative to $L$, 600 points, against the table's own response | $7.1 \times 10^{-15}$ dB and $1.0 \times 10^{-12}$° at most | 0: the two interpolations of $L$ cancel |
+| The entry Add to the list made, relative to $L$, against the table's own gain | $7.1 \times 10^{-15}$ dB at most | 0 |
+| The same entry against $H$ as measured | 0.157 dB at most | The fit's deviation from A's noisy points |
+| $L$ unmarked: the overlay against $H$ as measured, $H$ interpolated | 0.233 dB at most | The fit's deviation, and $H$ interpolated between its points |
+| $L$ deleted | No overlay; the status line and the table say so; Add to the list refuses | As designed |
+
+![Figure 365](figures/framework_pzfit_relative.png)
+
+*Figure 365. The FRA page, rendered without engine or gateway (`scripts_archive/pz_fit/pzfit_dialog_render.py`; cropped
+by `fig_pzfit_relative.py`): the measurement #5, response A times $L$, drawn relative to $L$, which is marked Ref as #4,
+in dB re Ref, and its fit relative to $L$ dashed over it in black, A's own three poles and one zero. The dialog's line
+names the reference and the table says "Relative to #4"; the entries of the check's earlier steps are drawn relative to
+$L$ too.*
+
+The page's own check, `frontend/checks/fra_page_check.js`, adds 15 checks on the data the dialog takes: a measurement
+over a reference with fewer points and a narrower span gives $H/R$ to $1.1 \times 10^{-16}$, nothing beyond the
+reference's span, and each point's SNR by Eq. 470 to $1.4 \times 10^{-14}$ dB; the reference's 1k Norm switch changes
+nothing; `timesBasis` multiplies the reference back, its phase within ±180° and unwrapped, nothing beyond its span, and
+gives null once the reference is gone; and with the measurement itself or nothing marked Ref the dialog takes $H_1$
+alone. The fit's own check, `fra_fit_check.js`, passes unchanged.
+
+So the fit relative to a reference finds the device's roots without the reference's, and the table, its overlay and its
+entry in the list stay consistent with the plots whichever reference is marked afterwards.

@@ -3663,10 +3663,12 @@ designs it and Section 111.15 builds it. The gateway makes the fit (`gateway/src
 **The request.** `{type: "fra", action: "fit", id, f, re, im, snr_db, settings}`, from any page or program: the fit
 needs neither the `fra` view nor the engine. `id`, a number or a text, comes back with the progress and the reply. `f`
 (Hz), `re` and `im` are lists of one length, the measured response $H$ at each frequency; the page sends $H_1$ as
-measured, a normalised result's `norm_db` and `norm_deg` added back (the `fra_result` row of Section 8). `snr_db`, each
-point's SNR in dB with `null` for a point without one, is as long, or `null` when the measurement has none. A point
-whose frequency is not above 0, with a value `null`, or with $H = 0$ is left out. At most 20 000 points. Each field of
-`settings` is optional, with the default given:
+measured, a normalised result's `norm_db` and `norm_deg` added back (the `fra_result` row of Section 8), and with
+another measurement marked Ref, $H_1$ over the reference's $H_1$ taken so, the reference interpolated against $\log f$
+as the plots do it and `null` beyond its span (plan Section 114). `snr_db`, each point's SNR in dB with `null` for a
+point without one, is as long, or `null` when the measurement has none; over a reference, each point's SNR comes from
+both by Eq. 470 of the plan. A point whose frequency is not above 0, with a value `null`, or with $H = 0$ is left out.
+At most 20 000 points. Each field of `settings` is optional, with the default given:
 
 | Field | Meaning |
 |---|---|
@@ -3717,6 +3719,16 @@ or the floor above 0); without it they are refused.
 | `points`, `f_lo`, `f_hi` | The points fitted, and their lowest and highest frequency |
 | `synth` | `{re, im}`: the fitted response of Eq. 449 at each of the request's frequencies, `null` where it is not finite |
 | `settings` | The settings as read, every field given |
+
+**What the page keeps.** The FRA page keeps a measurement's fit with it, as its history entry's `fit` (Section 30.6):
+the reply's `gain`, `delay`, `poles`, `zeros`, `pole_fixed`, `zero_fixed`, `why`, `steps`, `cancelled`, `free_poles`,
+`free_zeros`, `chi2_nu`, `score`, `es_db`, `ns_db`, `points` and `settings`, with `region` (`[f_lo, f_hi]`), `signature`
+(the data fitted, so that a change shows) and `made_at` (ms since 1970); a fit made over a reference adds `relative_to`,
+`{id, no}`, the reference's entry and number. The two free tables, in `localStorage` under `scm-ui:/fra:fit-tables`,
+hold `gain`, `delay`, `poles`, `zeros`, the marks and `region`, and `relative_to` when copied from such a fit or refined
+over a reference. Add to the list makes an entry whose `result` is a stepped `fra_result` with `stored_only` true: the
+table's response at the measurement's frequencies, times the reference as measured for a table with `relative_to`, in
+`rows`, and `synthesized`, `{name, from, table, relative_to}`.
 
 **The kept form and the presets.** The store's `fra_settings.fit` holds the page's settings
 `{mode, poles, zeros, test, k, s0, weights, floor, delay_mode, delay}` with the defaults above

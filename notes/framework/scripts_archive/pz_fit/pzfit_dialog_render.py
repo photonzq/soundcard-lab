@@ -8,7 +8,11 @@ each new entry must take A's switch as it is shown. With --check-exe (the gatewa
 the dialog's delay entered as 0.25 ms, Fit clicked, the request the page sent answered by the gateway's own code
 ("pzfit_check --reply"), the reply delivered to the page, and the dialog and the plots shown with it; then roots are
 knocked off by hand: Fixed Order 6/6 with Cancel pairs, the fit copied into table 1, its two extra zeros deleted there,
-and Refine answered the same way. Each view is saved as a PNG; the console's JavaScript errors are printed.
+and Refine answered the same way. Last, the fit relative to the reference marked (Section 114): A times a known
+response L is put into the list as the measurement H, with L marked Ref; the page must send H/L, which is A, so that the
+gateway's fit is A's own; the overlay, drawn relative to L, must be the table's own response, and Add to the list must
+add the table times L. L is then unmarked, and deleted. Each view is saved as a PNG; the console's JavaScript errors
+are printed.
 
     python pzfit_dialog_render.py OUT_DIR [--check-exe PATH] [--width 1600 --height 1100]
 """
@@ -240,6 +244,141 @@ async def norm_share(cdp, out):
     await asyncio.sleep(0.2)
 
 
+def expanded(roots):
+    """Roots listed as [re, im] in Hz, a pair once (im > 0), as the complex roots they stand for."""
+    out = []
+    for re, im in roots:
+        out += [complex(re, im), complex(re, -im)] if im else [complex(re, 0)]
+    return out
+
+
+def response(t, f):
+    """A table's response K prod(jf - z) / prod(jf - p) exp(-j 2 pi f T) at the frequencies f (Eq. 449)."""
+    import cmath
+    out = []
+    for x in f:
+        s, v = 1j * x, complex(t["gain"], 0)
+        for z in expanded(t["zeros"]):
+            v *= s - z
+        for p in expanded(t["poles"]):
+            v /= s - p
+        out.append(v * cmath.exp(-2j * cmath.pi * x * (t.get("delay") or 0)))
+    return out
+
+
+def roots_words(roots):
+    """Roots as their natural frequencies and Q, a real one as its value in Hz, in a few digits."""
+    words = []
+    for re, im in roots:
+        f0 = (re * re + im * im) ** 0.5
+        words.append(f"{f0:.5g} Hz Q {f0 / (-2 * re):.4g}" if im else f"{re:.5g} Hz (real)")
+    return "; ".join(words)
+
+
+async def relative_fit(cdp, args, out):
+    """The fit relative to the reference marked (the user's request; framework_plan.md, Section 114). The
+    measurement H is response A times a known L (a high-pass at 50 Hz and a low-pass of second order at 5 kHz, Q 0.8),
+    at A's frequencies with A's SNR; L, with an SNR of 80 dB at each point, is marked Ref. The page must send H/L, which
+    is A, so that the gateway's fit is A's own; the overlay, drawn relative to L, must be the table's own response (the
+    two interpolations of L cancel); Add to the list must add the table times L. L is then unmarked, which the dialog
+    must say, and deleted, after which there is no overlay and Add to the list refuses."""
+    import cmath
+    import math
+    ref = json.loads((REPO / "gateway" / "checks" / "data" / "pzfit_reference.json").read_text(encoding="utf-8"))
+    c = ref["cases"]["A"]
+    f, snr = c["f"], c["snr_db"]
+    a = [complex(x, y) for x, y in zip(c["re"], c["im"])]
+
+    def l_of(x):
+        s = 1j * x
+        return s / (s + 50) * 5000 ** 2 / (s * s + s * 5000 / 0.8 + 5000 ** 2)
+    lv = [l_of(x) for x in f]
+    h = [x * y for x, y in zip(a, lv)]
+
+    def result(run_no, vals, s):
+        nulls = [None] * len(f)
+        rows = [f, [20 * math.log10(abs(v)) for v in vals], [math.degrees(cmath.phase(v)) for v in vals],
+                nulls, nulls, nulls, nulls, nulls, nulls, nulls, s]
+        return {"type": "fra_result", "run": run_no, "method": "stepped", "output": 0, "response": 1, "reference": -1,
+                "normalized": False, "level_dbfs": -24, "settle_ms": 70, "dwell_ms": 240, "dwell_max_ms": 240,
+                "offset_frames": 0, "sample_rate": 48000, "filtered": False, "stored_only": True, "rows": rows}
+    id_l = await cdp.js(f"FraHistory.addOwn('render:L', Date.now(), {json.dumps(result(2, lv, [80.0] * len(f)))},"
+                        " true).id")
+    id_h = await cdp.js(f"FraHistory.addOwn('render:H', Date.now(), {json.dumps(result(3, h, snr))}, false).id")
+    await asyncio.sleep(0.3)
+    no_l, no_h = await cdp.js(f"FraHistory.get({id_l}).no"), await cdp.js(f"FraHistory.get({id_h}).no")
+    print(f"  H is #{no_h}, L is #{no_l}, marked Ref")
+    print("  the of-line: " + await cdp.js("document.getElementById('fra-fit-of').textContent"))
+    set_field = ("(id, v) => { const f = document.getElementById(id); f.value = v;"
+                 " f.dispatchEvent(new Event('change')); }")
+    for fid, v in (("fra-fit-mode", "max"), ("fra-fit-poles", "20"), ("fra-fit-zeros", "20"),
+                   ("fra-fit-delay-mode", "entered"), ("fra-fit-delay", "0.25")):
+        await cdp.js(f"({set_field})('{fid}', '{v}')")
+    await cdp.js("window.__sent.length = 0; document.getElementById('fra-fit-go').click()")
+    await asyncio.sleep(0.2)
+    req, reply = await answer_last(cdp, args, out, "relative")
+    if reply is None:
+        return
+    worst = max(abs(complex(x, y) - v) / abs(v) for x, y, v in zip(req["re"], req["im"], a))
+    loss = max(s - q for s, q in zip(snr, req["snr_db"]))
+    print(f"  the request: H/L against A, largest relative difference {worst:.2e}; each SNR at most {loss:.2e} dB "
+          f"below A's (L's 80 dB adding its noise)")
+    e = next(x for x in ref["fits"] if x["name"] == "A, delay entered")["expect"]
+    print(f"  the fit: {reply.get('why')}, {reply.get('free_poles')} poles, {reply.get('free_zeros')} zeros, "
+          f"chi2/nu {reply.get('chi2_nu')}, K {reply.get('gain')}, T {reply.get('delay')} s")
+    print(f"    poles {roots_words(reply['poles'])}; zeros {roots_words(reply['zeros'])}")
+    print(f"  A's own fit (the reference data): K {e['gain']}, T {e['delay']} s")
+    print(f"    poles {roots_words(e['poles'])}; zeros {roots_words(e['zeros'])}")
+    mine, theirs = response(reply, f), response(e, f)
+    print("  the two fits' responses at A's frequencies: largest relative difference "
+          f"{max(abs(x - y) / abs(y) for x, y in zip(mine, theirs)):.2e}")
+    cancel = await cdp.js(
+        "(() => { const own = fitUi.overlay(), shown = fitOverlay(FraHistory.last());"
+        " if (!own || !shown) return null;"
+        " const rel = relativeTo(shown.result, refCurve()); let n = 0, dDb = 0, dDeg = 0;"
+        " own.result.rows[0].forEach((x, i) => { const p = own.result.rows[1][i], q = rel.db[i];"
+        " if (p === null || q === null) return; n++; dDb = Math.max(dDb, Math.abs(p - q));"
+        " const d = ((own.result.rows[2][i] - rel.deg[i]) % 360 + 540) % 360 - 180;"
+        " dDeg = Math.max(dDeg, Math.abs(d)); }); return {n, dDb, dDeg}; })()")
+    print(f"  the overlay drawn relative to L against the table's own response: {cancel}")
+    await cdp.shot(out / "fit_relative.png")
+    await cdp.js("document.getElementById('fra-fit-add').click()")
+    await asyncio.sleep(0.3)
+    added = await cdp.js(
+        f"(() => {{ const e = FraHistory.list()[0], t = FraHistory.get({id_h}).fit, f = e.result.rows[0];"
+        " const d = FraFit.math.dbDeg(FraFit.math.synth(t, f)), rel = relativeTo(e.result, refCurve());"
+        f" const hRows = FraHistory.get({id_h}).result.rows; let dRel = 0, dH = 0;"
+        " f.forEach((x, i) => { if (rel.db[i] !== null) dRel = Math.max(dRel, Math.abs(rel.db[i] - d.db[i]));"
+        " if (e.result.rows[1][i] !== null) dH = Math.max(dH, Math.abs(e.result.rows[1][i] - hRows[1][i])); });"
+        " return {name: e.result.synthesized.name, relative_to: e.result.synthesized.relative_to || null,"
+        " dRel, dH}; })()")
+    print(f"  Add to the list: {added['name']} (relative_to {added['relative_to']}); relative to L against the "
+          f"table's own gain: {added['dRel']:.2e} dB at most; against H as measured: {added['dH']:.3g} dB at most")
+    print("  the message: " + await cdp.js("document.getElementById('fra-fit-table-note').textContent"))
+    await cdp.js(f"FraHistory.toggleRef({id_l})")
+    await asyncio.sleep(0.3)
+    print("  L unmarked: the of-line: " + await cdp.js("document.getElementById('fra-fit-of').textContent"))
+    print("    the status line: " + await cdp.js("document.getElementById('fra-fit-status').textContent"))
+    unmarked = await cdp.js(
+        f"(() => {{ const o = fitOverlay(FraHistory.last()), h = FraHistory.get({id_h}).result.rows;"
+        " if (!o) return null; let n = 0, d = 0; const f = o.result.rows[0];"
+        " f.forEach((x, i) => { const v = interpLog(h[0], h[1], x); if (v === null || o.result.rows[1][i] === null)"
+        " return; n++; d = Math.max(d, Math.abs(v - o.result.rows[1][i])); }); return {n, d}; })()")
+    print(f"    the overlay (the table times L) against H as measured, H interpolated: {unmarked}")
+    await cdp.shot(out / "fit_relative_unmarked.png")
+    await cdp.js(f"FraHistory.toggleRef({id_l}); FraHistory.remove({id_l})")
+    await asyncio.sleep(0.3)
+    gone = await cdp.js("fitOverlay(FraHistory.last()) === null")
+    caption = await cdp.js("(() => { const p = document.querySelector('#fra-fit-table p');"
+                           " return p ? p.textContent : ''; })()")
+    print(f"  L deleted: no overlay {gone}; the table's line: {caption}")
+    print("    the status line: " + await cdp.js("document.getElementById('fra-fit-status').textContent"))
+    await cdp.js("document.getElementById('fra-fit-add').click()")
+    await asyncio.sleep(0.2)
+    print("    Add to the list: " + await cdp.js("document.getElementById('fra-fit-table-note').textContent"))
+    await cdp.shot(out / "fit_relative_ref_gone.png")
+
+
 async def run(args, cdp_port, url, out):
     async with ClientSession() as http:
         for _ in range(100):
@@ -288,6 +427,7 @@ async def run(args, cdp_port, url, out):
             await norm_share(cdp, out)
             if args.check_exe:
                 await end_to_end(cdp, args, out)
+                await relative_fit(cdp, args, out)
             errors = [e for e in cdp.errors if "WebSocket" not in e and "/ws" not in e and "ERR_CONNECTION" not in e]
             print(f"  console errors (the WebSocket's left out): {len(errors)}")
             for e in errors:
