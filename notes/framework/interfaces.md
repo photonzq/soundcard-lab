@@ -524,7 +524,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `fra_reply` | to the page that sent a `fra` `start` or `cancel` | `action`, `ok`, `message` (the engine's reply), `warning` (other signals on the driven outputs, Section 8.5), and after an accepted start `run` and `total` (the steps or stages), else null |
 | `fra_status` | when the measurement's status changes, to pages that show the `fra` view | `run`, `phase` (`idle`, `aligning`, `measuring`, `analyzing`, `complete`, `cancelled` or `failed`; a run ends in one of the last three, which the engine keeps until the next start), `done`, `total`, `message`, and `origin` = `"impedance"` for a run the Impedance page started (the FRA page then only
 says that page is measuring, and keeps its own result; ui_audit.md, ACT-1) |
-| `fra_result` | after a stepped sine, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `settle_ms`, `dwell_ms` (the shortest point's dwell), `dwell_max_ms` (the longest, equal to `dwell_ms` where every point dwelt the same; framework_plan.md, Section 90), `offset_frames`, `sample_rate`, `output`, `response`, `reference`, `normalized` (with `norm_db` and `norm_deg` when true: the value at 1 kHz that H1 was divided by, after the filter's and the calibration's corrections, so that H1's gain plus `norm_db` and its phase plus `norm_deg` are the corrected H1 as measured; framework_plan.md, Section 88), `filtered`, `rows` (the rows of Section 13, null where the engine has no value), and `origin` =
+| `fra_result` | after a stepped sine, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `settle_ms`, `dwell_ms` (the shortest point's dwell), `dwell_max_ms` (the longest, equal to `dwell_ms` where every point dwelt the same; framework_plan.md, Section 90), `offset_frames`, `sample_rate`, `output`, `response`, `reference`, `normalized` (true: H1's gain divided by its magnitude at 1 kHz, the phase as measured; with `norm_db` and `norm_deg` when true: the value at 1 kHz that H1 was divided by, after the filter's and the calibration's corrections, so that H1's gain plus `norm_db` and its phase plus `norm_deg` are the corrected H1 as measured, `norm_deg` 0 since the phase is not divided, a result kept from before carrying the phase it was divided by; framework_plan.md, Sections 88 and 115), `filtered`, `rows` (the rows of Section 13, null where the engine has no value), and `origin` =
 `"impedance"` for a run the Impedance page started, which the FRA page does not show as its own (ACT-1) |
 | `fra_impulse` | after a swept measurement, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs` (the peak as played), `low_hz`, `high_hz`, `sweep_s` (the length played, Section 13), `tail_s`, `first_frame`, `end_frame`, `peak_frame`, `sample_rate`, `output`, `response`, `reference`, `excitation`, `rms_dbfs` (the rms as played re a full-scale sine's, or null), `periods` (the periods averaged, 0 for a sweep), `level` (`peak` or `rms`, as asked); the samples come from `GET /fra/impulse/{run}` |
 | `fra_gate` | to the page that sent a `fra` `gate` | the fields of `fra_impulse`, with `method`, `start_ms`, `end_ms` and `taper_ms` as applied (on whole samples), `at_peak`, `gate_resolution_hz`, `rows` (frequency in Hz, magnitude in dB, phase in degrees), `unwrapped_phase_deg`, `snr_db` (the SNR in dB on the same frequencies, only when the impulse came with a noise impulse, Section 13) and `revision`; or `error` and `revision` |
@@ -793,7 +793,7 @@ The HTTP routes, all answering 404 for a name that is not there:
 | Route | Answer |
 |---|---|
 | `GET /api/files` | The data folder: `dir`, `recordings` (newest first: `name`, `files` with `file` and `bytes`, `bytes`, `running`, `streams` with `stream`, `sidecar`, `phase`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `device`, `started_utc`, `wav`, true when the WAV export exists, is newer than the sidecar and is at least the samples' length plus its 58-byte header, `wav_exporting` and `h5_exporting`, true while the gateway exports the stream to WAV or HDF5 (a link's export or the Record panel's); `wav_done` and `h5_done`, the share of the samples' length that the export's temporary file (OUT.PID.SERIAL.tmp, renamed when complete) holds while it runs, 1 once the file is written, or null), `snapshots` (`name`, `time_utc`, `files`, `traces`), `hdf5` |
-| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, the stepped-sine result with eleven named columns (`frequency_hz`, then `h1_db`, `h1_phase_deg`, `h2_db`, `h2_phase_deg`, `coherence` with a reference input, `relative_gain_db`, `relative_phase_deg` when normalized or `gain_db`, `phase_deg` otherwise, and `thd_dbc`, `hd2_dbc`, `hd3_dbc`, `hd4_dbc`, `snr_db`, the names of the FRA page's Export CSV; a result of ten rows has no `snr_db`), `fra_impulse`, the impulse of the newest swept measurement, `fra_gated`, the newest gated response a page asked for (with an `snr_db` column when it has one), `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links. `spectrum.csv?units=density` gives the spectrum in dBFS/sqrt(Hz), each value less $10\log_{10}$ of the window's noise bandwidth in Hz, −300 kept, with `units` and `enbw_hz` in its info (the main page's density view, plan Section 60); `axis=linear`, alone or with `units=density` (`?units=density&axis=linear`), gives rms amplitudes in FS rms or FS rms/sqrt(Hz), $10^{L/20}/\sqrt{2}$ of each level $L$ and 0 for −300, the signed cross row as $\mathrm{sgn}(x)\sqrt{\lvert x \rvert/2}$, with `level_axis` in its info (the main page's linear Level axis, plan Section 96; `spectrum_csv_value`) |
+| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, the stepped-sine result with eleven named columns (`frequency_hz`, then `h1_db`, `h1_phase_deg`, `h2_db`, `h2_phase_deg`, `coherence` with a reference input, `relative_gain_db`, `phase_deg` when normalized (the gain alone; framework_plan.md, Section 115) or `gain_db`, `phase_deg` otherwise, and `thd_dbc`, `hd2_dbc`, `hd3_dbc`, `hd4_dbc`, `snr_db`, the names of the FRA page's Export CSV; a result of ten rows has no `snr_db`), `fra_impulse`, the impulse of the newest swept measurement, `fra_gated`, the newest gated response a page asked for (with an `snr_db` column when it has one), `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links. `spectrum.csv?units=density` gives the spectrum in dBFS/sqrt(Hz), each value less $10\log_{10}$ of the window's noise bandwidth in Hz, −300 kept, with `units` and `enbw_hz` in its info (the main page's density view, plan Section 60); `axis=linear`, alone or with `units=density` (`?units=density&axis=linear`), gives rms amplitudes in FS rms or FS rms/sqrt(Hz), $10^{L/20}/\sqrt{2}$ of each level $L$ and 0 for −300, the signed cross row as $\mathrm{sgn}(x)\sqrt{\lvert x \rvert/2}$, with `level_axis` in its info (the main page's linear Level axis, plan Section 96; `spectrum_csv_value`) |
 | `GET /api/download/PATH` | A file of the data folder, `PATH` being its name or `snapshots/NAME/FILE` |
 | `GET /api/zip/recording/NAME`, `GET /api/zip/snapshot/NAME` | A zip of a recording's files or of a snapshot's folder, stored without compression and written while it is sent, so a large recording is neither held in memory nor copied on disk |
 | `GET /api/h5/NAME_STREAM.json` | A finished recording's stream as HDF5 (Section 15.5), exported beside the recording first if it has not been; a second request while an export of the same stream to that format runs is answered 409 |
@@ -3150,7 +3150,7 @@ signals give $\gamma^2 \approx 1/M = 0.25$ on average. The impedance page's $\ga
 U1 as the reference and U2 as the response. Both pages give this definition, with the equations, in an information
 bubble (the FRA page's Coherence panel, the impedance page's table at the cursor). `FraResultInfo` at buffer byte 152 holds the run ID, level, settle, the shortest point's dwell
 (`dwell_s`), pilot offset, channel selections and normalization flag, since results layout version 6 the window's first column, the
-table's columns so far and the 1 kHz value (`norm_db`, `norm_deg`) that $H_1$ is to be divided by (Section 13.2), and since version 10 the longest point's dwell (`dwell_max_s`, at its byte 80; 88 bytes in all). The gateway sends `fra_status` and `fra_result` messages only
+table's columns so far and the 1 kHz value (`norm_db`, `norm_deg`) that $H_1$ is to be normalized by, the gateway dividing its gain by the magnitude alone (Section 13.2; framework_plan.md, Section 115), and since version 10 the longest point's dwell (`dwell_max_s`, at its byte 80; 88 bytes in all). The gateway sends `fra_status` and `fra_result` messages only
 to sockets subscribed to the `fra` view and replays the latest result to a new subscriber.
 
 Excitation codes are 0 synchronized logarithmic sweep, 1 linear sweep, 2 periodic white noise, 3 periodic pink
@@ -3316,12 +3316,13 @@ the FRA's slot (`fra`) and in the impulse slot (`impulse`). The run's worker pub
 - *Stepped sine, any number of points (framework_plan.md, Section 57):* the run keeps its table in memory, one column
   per point, limited only by memory, and each result holds a window of it: at most `kFraWindowColumns` = 128 columns
   from `FraResultInfo::first_column`, with `columns` the table's columns so far (all of them in the complete result).
-  The window is the newest columns, or those from the first column a gateway lacks, which it asks for with `iargs[0]`
-  of the status command (code 72: 1 + that column, 0 for none). The worker serves such a request with its next window,
+  The window is the newest columns, or those from the first column a gateway lacks, which it asks for with `iargs[0]` of
+  the status command (code 72: 1 + that column, 0 for none). The worker serves such a request with its next window,
   once, and a status command without one leaves it in place; after the run the command thread publishes the window at
   once, complete for a complete run and partial for a cancelled or failed one. $H_1$ (rows 1 and 2) travels
-  un-normalized, so that a column never changes once published: `norm_db` and `norm_deg` give the 1 kHz value, which
-  the reader subtracts when `normalized` is 1.
+  un-normalized, so that a column never changes once published: `norm_db` and `norm_deg` give the 1 kHz value; when
+  `normalized` is 1 the gateway subtracts `norm_db` from the gain, and the phase stays as measured (framework_plan.md,
+  Section 115).
 - *Periodic noise and MLS:* after each period $p$ but the last, the impulse response of the means so far,
   $\bar{x}_p[i] = \frac{1}{p}\sum_{q=1}^{p} x_q[i]$ and $\bar{y}_p[i] = \frac{1}{p}\sum_{q=1}^{p} y_q[i]$ for
   $i = 0 \ldots N - 1$, by the deconvolution of the complete result, with `periods` $= p$ and its first and end
@@ -3662,13 +3663,15 @@ designs it and Section 111.15 builds it. The gateway makes the fit (`gateway/src
 
 **The request.** `{type: "fra", action: "fit", id, f, re, im, snr_db, settings}`, from any page or program: the fit
 needs neither the `fra` view nor the engine. `id`, a number or a text, comes back with the progress and the reply. `f`
-(Hz), `re` and `im` are lists of one length, the measured response $H$ at each frequency; the page sends $H_1$ as
-measured, a normalised result's `norm_db` and `norm_deg` added back (the `fra_result` row of Section 8), and with
-another measurement marked Ref, $H_1$ over the reference's $H_1$ taken so, the reference interpolated against $\log f$
-as the plots do it and `null` beyond its span (plan Section 114). `snr_db`, each point's SNR in dB with `null` for a
-point without one, is as long, or `null` when the measurement has none; over a reference, each point's SNR comes from
-both by Eq. 470 of the plan. A point whose frequency is not above 0, with a value `null`, or with $H = 0$ is left out.
-At most 20 000 points. Each field of `settings` is optional, with the default given:
+(Hz), `re` and `im` are lists of one length, the measured response $H$ at each frequency; the page sends $H_1$ as the
+plots show it: its gain as the 1k Norm switch shows it, which divides the gain only, and with another measurement marked
+Ref, over the reference's $H_1$ shown so, the reference interpolated against $\log f$ as the plots do it and `null`
+beyond its span (plan Sections 114 and 115). It makes them from both as measured, a normalised result's `norm_db` and
+`norm_deg` added back (the `fra_result` row of Section 8), and raises the gain by the dB the plots show it above that,
+`shown_db`. `snr_db`, each point's SNR in dB with `null` for a point without one, is as long, or `null` when the
+measurement has none; over a reference, each point's SNR comes from both by Eq. 470 of the plan. A point whose frequency
+is not above 0, with a value `null`, or with $H = 0$ is left out. At most 20 000 points. Each field of `settings` is
+optional, with the default given:
 
 | Field | Meaning |
 |---|---|
@@ -3723,12 +3726,14 @@ or the floor above 0); without it they are refused.
 **What the page keeps.** The FRA page keeps a measurement's fit with it, as its history entry's `fit` (Section 30.6):
 the reply's `gain`, `delay`, `poles`, `zeros`, `pole_fixed`, `zero_fixed`, `why`, `steps`, `cancelled`, `free_poles`,
 `free_zeros`, `chi2_nu`, `score`, `es_db`, `ns_db`, `points` and `settings`, with `region` (`[f_lo, f_hi]`), `signature`
-(the data fitted, so that a change shows) and `made_at` (ms since 1970); a fit made over a reference adds `relative_to`,
-`{id, no}`, the reference's entry and number. The two free tables, in `localStorage` under `scm-ui:/fra:fit-tables`,
-hold `gain`, `delay`, `poles`, `zeros`, the marks and `region`, and `relative_to` when copied from such a fit or refined
-over a reference. Add to the list makes an entry whose `result` is a stepped `fra_result` with `stored_only` true: the
-table's response at the measurement's frequencies, times the reference as measured for a table with `relative_to`, in
-`rows`, and `synthesized`, `{name, from, table, relative_to}`.
+(the data fitted, so that a change shows), `made_at` (ms since 1970) and `shown_db`, the dB the data fitted were shown
+above their gain as measured (plan Section 115); a fit made over a reference adds `relative_to`, `{id, no}`, the
+reference's entry and number. The two free tables, in `localStorage` under `scm-ui:/fra:fit-tables`, hold `gain`,
+`delay`, `poles`, `zeros`, the marks, `region` and `shown_db`, and `relative_to` when copied from such a fit or refined
+over a reference; one begun empty takes those of the data shown then. Add to the list makes an entry whose `result` is a
+stepped `fra_result` with `stored_only` true: the table's response at the measurement's frequencies, less its `shown_db`
+and times the reference as measured for a table with `relative_to`, in `rows`, and `synthesized`,
+`{name, from, table, relative_to}`.
 
 **The kept form and the presets.** The store's `fra_settings.fit` holds the page's settings
 `{mode, poles, zeros, test, k, s0, weights, floor, delay_mode, delay}` with the defaults above
@@ -5495,12 +5500,13 @@ its generation, `arg1` the frames until it has settled, so that a recording carr
 the filtered stream when bit 16 of `iargs[1]` of code 70 or 73 is set; its result then has `RESF_FILTERED` set. The
 gateway divides such a result by the filter's known response: $H_1$ and $H_2$ by
 $H_\mathrm{response}/H_\mathrm{reference}$ ($H_\mathrm{reference} = 1$ against the generator), the levels of the second
-to fourth harmonics relative to the fundamental by $\lvert H(f)\rvert/\lvert H(kf)\rvert$, and the THD row follows
-from the corrected second to fourth harmonics, with the fifth, which the result does not keep apart, as measured (the
-same after the calibration's equaliser, Section 22.2). For a result normalized at 1 kHz the correction is taken
-relative to its value at 1 kHz, so that the 1 kHz point stays at 0 dB and 0°. For the swept methods the impulse is
-kept as measured, through the filter, and each gated response is divided by $H_\mathrm{response}/H_\mathrm{reference}$
-as the filter was set for that measurement. `frontend/checks/fra_filtered_check.py` checks the three.
+to fourth harmonics relative to the fundamental by $\lvert H(f)\rvert/\lvert H(kf)\rvert$, and the THD row follows from
+the corrected second to fourth harmonics, with the fifth, which the result does not keep apart, as measured (the same
+after the calibration's equaliser, Section 22.2). For a result normalized at 1 kHz the correction is divided by its
+magnitude at 1 kHz, so that the 1 kHz point stays at 0 dB, and the phase is the corrected one (framework_plan.md,
+Section 115). For the swept methods the impulse is kept as measured, through the filter, and each gated response is
+divided by $H_\mathrm{response}/H_\mathrm{reference}$ as the filter was set for that measurement.
+`frontend/checks/fra_filtered_check.py` checks the three.
 
 ### 20.5 The gateway and the pages
 
@@ -7649,21 +7655,22 @@ significant digits, in the caution colour (the user's choice); its title names t
 they have none, then the count.
 
 **The 1k Norm switch** (framework_plan.md, Section 88). Each measurement is shown as its switch says (`shownResult` in
-`web/fra.js`): as measured while the switch agrees with how the run was measured; normalized afterwards, H1 (and H2 with
-a reference input) divided by its own value at 1 kHz, the run's 1 kHz point or the value between the nearest points
-either side, linear in dB and in degrees against $\log f$ (`responseAt` in `web/fra_math.js`, plan Eq. 327); or, for a
-run normalized when measured, H1 with the result's `norm_db` and `norm_deg` added back. A run whose points do not lie on
-both sides of 1 kHz, or one normalized when measured whose result lacks `norm_db`, is refused: `#fra-history-note` says
-why in the caution colour, "#4 covers 2 kHz to 20 kHz, not 1 kHz: not normalized" or "#4 was measured normalized, its 1
-kHz value not kept" (the user's choice), while that measurement is picked last and until the next action in the list,
-and the measurement stays as it was. The list's 1k Norm mark follows the switch, and the row's and the button's titles
-say how the measurement is normalized: at its 1 kHz point, interpolated between which two points, or when measured.
-Everything that reads a measurement reads it as shown: the plots and their readouts, the units (a normalized gain stays
-relative), the result line ("normalized at 1 kHz (interpolated)"), the plots relative to the reference, the loop plots
-and margins, the limit lines' verdict, Save and Save norm. Save's CSV names its columns as shown and, when the switch
-differs from how the run was measured, adds a comment line after the time lines: "# normalized at 1 kHz, interpolated
-between 909 Hz and 1.1 kHz by the 1k Norm switch" or "# as measured: the run's normalization at 1 kHz undone by the 1k
-Norm switch".
+`web/fra.js`): as measured while the switch agrees with how the run was measured; normalized afterwards, the gain of H1
+(and of H2 with a reference input) divided by its own gain at 1 kHz, the run's 1 kHz point or the value between the
+nearest points either side, linear in dB against $\log f$ (`responseAt` in `web/fra_math.js`, plan Eq. 327), the phase
+as measured (plan Section 115); or, for a run normalized when measured, H1 with the result's `norm_db` and `norm_deg`
+added back. A run normalized when measured before the gateway divided the gain only, its `norm_deg` not 0, is shown
+switched on with `norm_deg` added back to its phase. A run whose points do not lie on both sides of 1 kHz, or one
+normalized when measured whose result lacks `norm_db`, is refused: `#fra-history-note` says why in the caution colour,
+"#4 covers 2 kHz to 20 kHz, not 1 kHz: not normalized" or "#4 was measured normalized, its 1 kHz value not kept" (the
+user's choice), while that measurement is picked last and until the next action in the list, and the measurement stays
+as it was. The list's 1k Norm mark follows the switch, and the row's and the button's titles say how the measurement is
+normalized: at its 1 kHz point, interpolated between which two points, or when measured. Everything that reads a
+measurement reads it as shown: the plots and their readouts, the units (a normalized gain stays relative), the result
+line ("normalized at 1 kHz (interpolated)"), the plots relative to the reference, the loop plots and margins, the limit
+lines' verdict, Save and Save norm. Save's CSV names its columns as shown and, when the switch differs from how the run
+was measured, adds a comment line after the time lines: "# normalized at 1 kHz, interpolated between 909 Hz and 1.1 kHz
+by the 1k Norm switch" or "# as measured: the run's normalization at 1 kHz undone by the 1k Norm switch".
 
 **What is drawn.** The magnitude, phase and group-delay plots draw every measurement shown, the one picked last on top,
 in its colour: `--ch1` to `--ch4`, `--cross` and `--marker` in turn, the first colour no other shown measurement has;
@@ -7694,9 +7701,10 @@ history holds no entry for keeps `fra-run-` and the engine's run.
 hides and shows, the ticks, squares and outline, two shown in two colours, Ref and its mark, the buttons' states,
 Difference, Ratio and Off at the cursor, Save's and Save norm.'s names and lines, the note line, the state in
 `localStorage`, 1k Norm, the 1k Norm switch (on by interpolation, refused for a run without 1 kHz, off with `norm_db`
-and `norm_deg`, refused without them, the CSV's comment line), Delete and a result sent again staying deleted, the
-reference deleted, and Store's response moved into the history. `scripts_archive/frontend_edits/fra_history_shots.py`
-draws the panel and the plots in a headless Edge and reloads the page to see the history come back from IndexedDB.
+and `norm_deg`, refused without them, the CSV's comment line, the phase as measured, a run kept from before with its
+phase added back), Delete and a result sent again staying deleted, the reference deleted, and Store's response moved
+into the history. `scripts_archive/frontend_edits/fra_history_shots.py` draws the panel and the plots in a headless Edge
+and reloads the page to see the history come back from IndexedDB.
 ## 31. The scope's triggered average and the spectrum's vector average
 
 framework_plan.md, Section 52, defines both (Eqs. 208 to 216). This section gives the contract between the engine, the
@@ -8063,6 +8071,37 @@ the input's counters reset and clears both counts; it is off while both are zero
 `engine/diagnostics/core_checks` (runs of exact zeros), `gateway/checks/gen_check` (part 7),
 `gateway/checks/main_check` (the status's detail), `frontend/checks/page_logic_check.js` (input zero runs) and
 `frontend/checks/header_check.js` (the header's Clear with the status); framework_plan.md, Section 77.3.
+
+### 34.6 The engine's console: each run of zeros and each drop, with when it happened
+
+The engine writes a line to its console for every run of zeros and for every event that says frames were lost,
+dropped or skipped, on WASAPI, ALSA and an ASIO driver alike (framework_plan.md, Section 110.21;
+`engine/apps/engine_main.cpp`, `events_to_console`). Its main loop reads the control ring's events as they come, and
+each line gives the moment the event happened, as the local time of day to the millisecond, and the frame's index in
+the stream's ring, which a recording of the stream keeps. The moment is the frame's time from the stream's block
+records, that is from the packets' time stamps (on an ASIO driver the callbacks' times, smoothed:
+`block_log.h`, `blocks_time_of`), else the event's own time stamp, else the moment the line is written, which the line
+then says ("read then; no time stamp"). The lines, after the console's usual "[hh:mm:ss] [engine]" of the moment they
+are written:
+
+| Event | Line |
+|---|---|
+| `EV_ZERO_RUN`, `arg1` 0 | "input: channel 3 exactly zero from 14:02:07.415, longer than 10 frames so far (frame 1234567)" |
+| `EV_ZERO_RUN`, its length | "input: channel 3 exactly zero from 14:02:07.415 for 48 frames (0.250 ms) (frame 1234567)" |
+| `EV_GAP` | "input: 192 frames (1.000 ms) missing at 14:02:07.415, written as zeros (frame 1234567)" |
+| `EV_LONG_GAP` | "input: N frames (… s) missing at …, more than a gap may be: a new session starts (frame …)" |
+| `EV_POSITION_BACK` | "input: the device's position went back by N frames at …: a new session starts (frame …)" |
+| `EV_TIME_MISMATCH` | "input: a packet of N frames dropped at …, its position and time stamp M frames apart (frame …)" |
+| `EV_REFUSED` | "input: a packet of N frames refused at …, the ring's lossless reader behind (frame …)" |
+| `EV_REPEAT_DROPPED` | "input: a packet of N frames that repeated the one before dropped at …, the first in this session (frame …)" |
+| `EV_DISCONTINUITY` | "input: the driver marked a discontinuity at … (frame …)" |
+| `EV_UNDERRUN` | "output: N frames (… ms) skipped at …, the device ran out of frames (frame …)" |
+
+A run that starts at one frame on several channels is one line ("channels 1 and 3", "all 6 channels"). The driver's
+discontinuity mark on the packet right after a gap (an ASIO driver's jump, a WASAPI glitch) adds no line of its own. At
+most 20 lines are written in a second; the events past that are counted in a line of their own when the second ends,
+and events the ring overwrote before they were read are counted too. The engine's line with the input's counts
+("input warnings: gaps=… repeated=… time_mismatches=…") stays as it was.
 
 ## 35. The 3D waterfall window and the main page
 

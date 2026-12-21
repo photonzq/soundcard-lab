@@ -17909,7 +17909,8 @@ the run does not reach on both sides of 1 kHz, the change is to be refused with 
 beside the history's others, acting on the measurement picked last as they do, and the refusal on the history's note
 line. It is built: the gateway sends the value a normalized result was divided by (Section 88.2), the page shows each
 measurement as its switch says (Section 88.3), and the value at 1 kHz between two points is close for smooth responses
-and not for a resonance near 1 kHz, which the page says it interpolated (Section 88.4).
+and not for a resonance near 1 kHz, which the page says it interpolated (Section 88.4). Since Section 115 the
+normalization divides the gain only, in the page and in the gateway, and the phase stays as measured.
 
 ### 88.1 The normalization was done once, when measuring
 
@@ -26259,6 +26260,66 @@ driver's reset while in use.
    digital loop at $D - 75$ frames at 256 frames, Section 110.17).
 3. **The slip test with buffers of 8192 frames**, which the user put off.
 
+### 110.21 Each drop and each run of zeros on the engine's console, with when it happened
+
+The user asked that every dropped segment and every run of exact zeros be printed to the engine's console, on ASIO and
+on the original Windows interface alike, "with the best effort time stamp to allow pin point the time". Until now the
+console had only the input's counts ("input warnings: gaps=… repeated=… time_mismatches=…", written with the moment
+the count was seen), the ASIO stream's counts, and nothing for the runs of zeros, which only the gateway counted
+(interfaces.md, Section 34.2).
+
+**What the engine writes.** Its main loop reads the control ring's events as they come, every pass of 2 to 5 ms, and
+writes a line for each event that says frames were lost, dropped or skipped, in either direction: a gap filled with
+zeros, a gap too long that starts a new session, the device's position going back, a packet dropped by the time rule,
+refused, or dropped as a repeat, the driver's discontinuity mark, and the output's underrun, which on an ASIO driver
+is also how a jump of the driver's position shows on the output (`output_skip`). It writes a line for each run of
+exact zeros on the input (Section 77): one when the run passes 10 frames and one with its length when it ends. Each
+line gives the moment the event happened as the local time of day to the millisecond, and the frame's index in the
+stream's ring, which a recording of the stream keeps; interfaces.md, Section 34.6, lists the lines.
+
+**Where the moment comes from.** An event carries the frame's index in the stream's ring and, except for the runs of
+zeros, the packet's time stamp. The engine takes the frame's time from the stream's block records
+(`blocks_time_of`, in `block_log.h`): the time stamp of the packet that holds the frame, moved by the frames before it
+at the nominal rate, or for a frame that no packet holds (the first frame of a gap) the nearer packet's stamp moved to
+it. A gap's record and a dropped packet's record count for nothing, since the one has no stamp and the other carries
+the stamp the time rule doubted. On WASAPI and ALSA the stamps are the packets' own positions in time; on an ASIO
+driver they are the callbacks' times smoothed by the delay-locked loop of design C (Section 110.20). Only if no record
+holds a stamp does the engine take the event's own stamp, and only if that too is missing the moment the line is
+written, which the line then says. The moment, in the packets' clock (the performance counter on Windows,
+CLOCK_MONOTONIC on Linux), becomes a time of day through the two clocks read together:
+$t_\text{local} = t_\text{UTC, now} - (t_\text{mono, now} - t_\text{mono, event})$, converted to local time by the
+time zone's rule for that moment (`plat_local_clock`).
+
+How close that is depends on the stamps, not on the console: a WASAPI packet's stamp is the moment its first frame was
+captured, as the driver gives it; an ASIO callback's smoothed time scatters by about 21.6 µs rms in the core's check
+(Section 110.20); and the nominal rate moves the moment from the stamped frame to the event's frame with an error of
+the two clocks' relative difference, some tens of parts per million, times that distance: under a microsecond within
+a packet of 10 ms, and $50 \times 10^{-6} \times 1\ \text{s} = 50$ µs for a frame in the middle of a gap of 2 s, the
+longest gap the ingest fills (`gap_max_seconds`).
+
+**How much it writes.** A run that starts at one frame on several channels is one line ("all 6 channels"); the
+driver's discontinuity mark on the packet right after a gap adds no line of its own. At most 20 lines a second are
+written, the rest counted in a line of their own when the second ends, so that a stream that fails continuously
+cannot flood the console or slow the main loop. Events that the ring overwrote before the console read them are
+counted too. The line with the input's counts stays.
+
+**Checks.** `core_checks` gained eight checks of `blocks_time_of`. From three packets with 50 frames lost between the
+second and the third, a frame inside a packet, the gap's first frame, a frame in the gap nearer the packet after it and
+a frame after the last packet each get their own time within 100 ns, the stamps being rounded to 100 ns; records
+without a stamp give 0, a dropped packet's record is passed over, and no rate gives 0. The shared checkout held
+another session's work in progress, so the change was checked on an export of main with the change laid over it:
+`build.ps1 -Asio on -RunChecks` compiled it with no warning and passed the 11 engine diagnostics, the 40 gateway check
+programs and the 29 page checks, and `build.sh --run-checks` on Linux did the same, with no warning, in 286 s.
+
+`event_console_live_check.py` (new) ran the E2x2's digital loop at 192 kHz, and its 13 checks passed. Through WASAPI
+(exclusive, timer-driven), stopping the tone on Playback 3/4 gave one line for both loop channels, "all 2 channels
+exactly zero from 19:37:56.572, longer than 10 frames so far (frame 507740)", whose time lay 0.124 s after the stop was
+sent, within the loop's delay through buffers of 200 ms, and one line with the run's length, 1.490 s against the
+1.508 s for which the tone was off. On the ASIO driver at 256 frames, output 3 to input 3 gave the lines for "channel
+3", 0.015 s after the stop (the tone's ramp of 10 ms, the loop of about 6 ms and the command's way through the
+gateway), and a length of 1.497 s against 1.507 s. No gap, dropped packet or underrun can be made on demand, so their
+lines were not seen live; they pass through the same reading, timing and limit as the runs of zeros.
+
 ## 111. A curve fit of poles and zeros to a measured response, kept in tables and synthesized, as on the 35670A and the SR785
 
 The FRA page measures a device's complex response $H_m$ at the frequencies $f_m$, but a designer often wants what the
@@ -27912,7 +27973,8 @@ normalized rows give 4 poles and 2 zeros, and 11 and 9.*
 So the fit and the exported model keep $H_1$ as measured, and the normalization is shown where it belongs: the overlay
 is normalized by the value the data it is drawn over were divided by (`fitOverlay` in `fra.js`), the list's new entry
 takes the measurement's 1k Norm switch (Section 111.15), and the exported scripts divide the model's response by the
-same value as the data (Section 113.8).
+same value as the data (Section 113.8). The user then had the 1k Norm divide the gain only, after which the fit takes
+the data as shown (Section 115).
 
 ## 114. The curve fit relative to the reference marked
 
@@ -27928,7 +27990,8 @@ which removes the reference's roots as the plots remove its curve.
 - With another measurement marked Ref, the dialog sends the gateway $G = H_1/R_1$ at the measurement's own frequencies,
   $R_1$ the reference's $H_1$ (`fitMeasurement` in `fra.js`). Both are taken as measured, a run normalized when measured
   with its 1 kHz value added back, as the fit has always taken $H_1$; the 1k Norm switches do not enter, since the
-  switch divides by a complex value whose phase no real model can follow (Section 113.9).
+  switch divides by a complex value whose phase no real model can follow (Section 113.9). Since Section 115 the switch
+  divides the gain only, and the fit takes both as shown.
 - The reference is interpolated as the plots interpolate it (`relativeTo` in `fra.js`): its gain in dB and its unwrapped
   phase, each linear in $\log f$ between its two points around the frequency. A point outside the reference's span has
   no value; it is sent as `null`, which the gateway leaves out (`interfaces.md`, Section 13.8).
@@ -28026,3 +28089,98 @@ alone. The fit's own check, `fra_fit_check.js`, passes unchanged.
 
 So the fit relative to a reference finds the device's roots without the reference's, and the table, its overlay and its
 entry in the list stay consistent with the plots whichever reference is marked afterwards.
+
+## 115. The 1k Norm divides the gain only, and the curve fit takes the data as shown
+
+Section 113.9 found that the 1k Norm switch, dividing every point by the complex value at 1 kHz, turned the phase by one
+angle at every frequency, which no model with real coefficients follows, so the fit had to take $H_1$ as measured. The
+user had asked whether a fit of a normalized result should take the normalized data, as normalizing means, and decided:
+"we can just change the behavior of the 1k Norm to do only the mag / no need for the tickbox". Divided by its magnitude
+alone, a response keeps its phase and every root; only its gain moves, by one real factor. So the page, the gateway and
+the files now normalize the gain alone, and the fit takes the data as the plots show them.
+
+### 115.1 The gain is divided by its magnitude at 1 kHz, and the phase stays as measured
+
+The normalization at $f_0 = 1$ kHz is now
+
+$$
+\begin{aligned}
+H_\mathrm{n}(f) &= \frac{H(f)}{\lvert H(f_0) \rvert}, \\
+L_\mathrm{n}(f) &= L(f) - L(f_0), \qquad \varphi_\mathrm{n}(f) = \varphi(f),
+\end{aligned} \tag{471}
+$$
+
+with $L = 20 \log_{10} \lvert H \rvert$ the gain in dB and $\varphi = \arg H$ the phase; before,
+$\varphi_\mathrm{n}(f) = \varphi(f) - \varphi(f_0)$ too. $L(f_0)$ is the run's 1 kHz point or, without one, the value
+interpolated against $\log f$ between the points either side (Section 88.4). For response A of Section 111.3,
+$L(f_0) = 13.88$ dB and, with its delay of 0.25 ms taken out, $\varphi(f_0) = -89.34^\circ$: the switch used to turn A's
+phase by $+89.34^\circ$ at every frequency (by $+179.35^\circ$ with the delay, Table 290), and now leaves it as measured
+(Figure 366). Table 292 lists each part that normalizes, before and now.
+
+*Table 292. Where the normalization at 1 kHz is made or read, what each part did before and what it does now.*
+
+| Part | Before | Now |
+|---|---|---|
+| The page's 1k Norm switch (`normalizeRows` in `fra_math.js`) | The gains and the phases of $H_1$ (and of $H_2$ with a reference input) less their values at 1 kHz | The gains only; the phases and the unwrapped phase as they are |
+| The gateway's Normalize at 1 kHz (`fra.cpp`) | $H_1$'s gain less `norm_db` and its phase less `norm_deg` of the engine's 1 kHz value | The gain less `norm_db` only |
+| The input filter's correction of a normalized run (`fra_unfilter` in `fra_calc.cpp`) | The filter's response divided by its complex value at 1 kHz | By its magnitude there: the gain stays 0 dB at 1 kHz, the phase is the corrected one |
+| The calibration's renormalization (`fra_renormalize`) | Gains and phases by the equaliser's complex value at 1 kHz | Gains by its magnitude only |
+| A normalized result's `norm_db` and `norm_deg` | The dB and the degrees $H_1$ was divided by | `norm_deg` 0, as the phase is not divided |
+| A run kept in the browser from before, with its `norm_deg` | Shown as kept | Switched on, shown with `norm_deg` added back to its phase; off, as before |
+| A run from before the program kept the value | Shown normalized, its phase too | The same; the list calls it normalized at 1 kHz when measured, its phase too |
+| Where the phase unwraps from | A normalized run's 1 kHz point | The first point, normalized or not (`phaseAnchor` in `fra.js`); the 1 kHz point only for a run whose phase was divided and its value not kept |
+| A normalized result's CSV columns (the page's Save, the gateway's trace) | `relative_gain_db`, `relative_phase_deg` | `relative_gain_db`, `phase_deg`; `relative_phase_deg` for a run whose phase was divided |
+| Words | Normalized at 1 kHz, 0 dB and 0° there | Gain normalized at 1 kHz; the information texts say that the phase stays as measured |
+
+The check of `fra_renormalize` compares it with values the retired Python gateway wrote
+(`gateway/checks/data/fra_calc.json`, case `renormalize`); the case's phase rows are now its input's
+(`scripts_archive/fra_norm/fra_calc_renormalize_magnitude.py`), as the reference data follow a deliberate change.
+
+![Figure 366](figures/framework_fra_norm_gain_only.png)
+
+*Figure 366. The phase of response A of Section 111.3, its 0.25 ms delay taken out, as the 1k Norm switch showed it
+before, less its value at 1 kHz ($-89.34^\circ$), and as it shows it now, as measured; the gain is divided by
+$\lvert H(1\ \mathrm{kHz}) \rvert$, 13.88 dB, in both (`scripts_archive/fra_norm/fig_fra_norm_gain_only.py`).*
+
+### 115.2 The fit takes the data as the plots show them
+
+- A real positive factor moves no root and leaves each point's SNR as it is, so a fit of normalized data has the
+  measured data's roots and $\chi^2_\nu$, with $K$ divided by $\lvert H(f_0) \rvert$ (Table 290, the second row). The
+  fit therefore takes what the plots show, as the user expected of a normalized result: $H_1$'s gain as the 1k Norm
+  switch shows it, and with a reference marked, over the reference's as shown. Section 114.1 took both as measured while
+  the switch divided the phase too. $K$ is then for the data on the plots: A shown normalized gives $K = 202194$, A's
+  own $999590$ divided by $10^{13.8811/20} = 4.94$.
+- The dialog makes the data from both as measured, as before, and raises their gain by $s_\mathrm{n}$, the dB by which
+  the plots show the ratio's gain above its gain as measured: $s_\mathrm{n} = \Delta L_H - \Delta L_R$, with
+  $\Delta L = L_\mathrm{shown} - L_\mathrm{measured}$ of each and $\Delta L_R = 0$ without a reference. For A shown
+  normalized, $s_\mathrm{n} = \Delta L_H = -13.8811$ dB.
+- The fit keeps it as `shown_db`, and so do a table copied from it, a table refined, and a table begun empty, which
+  takes that of the data shown then. The overlay and Add to the list take it off again and multiply by the reference as
+  measured (`asMeasuredModel` in `fra.js`) before showing the model as the measurement is shown. With the switches as
+  when it was fitted, the overlay is the table's own response; switched since, it follows the measurement, and the
+  status line says "the 1k Norm has changed since: K is for the gain 13.8811 dB below the one shown".
+- A fit kept from before has no `shown_db`: it was made as measured, which 0 says.
+
+### 115.3 The checks
+
+Table 293 lists the checks, each run on this change: the gateway's on the release build of the change
+(`research_records/fra_norm/gain_only_checks.txt`), the page's in Node and in a headless Edge with the gateway's own fit
+(`scripts_archive/pz_fit/pzfit_dialog_render.py`, whose last step fits A shown normalized).
+
+*Table 293. The checks of the gain-only normalization and of the fit of the data as shown: each check, what it reads and
+what it found.*
+
+| Check | What it reads | Found |
+|---|---|---|
+| `gateway/checks/fra_check.cpp` | A normalized result from the engine's 1 kHz value of 2 dB and −20°: column 0's phase, `norm_db`, `norm_deg`; with a stand-in calibration, $H_1$ plus `norm_db` and `norm_deg` against the corrected $H_1$; `fra_renormalize` against the reference case | 192 checks pass: the phase 170° as measured, `norm_db` 2 dB, `norm_deg` 0, the corrected phase to $10^{-6}$° |
+| `gateway/checks/files_check.cpp` | The trace CSVs | 507 checks pass |
+| `frontend/checks/fra_math_check.js` | `normalizeRows` on a low-pass with its corner at 1 kHz and $H_2$ 6 dB above | $H_1$ 0 dB at 1 kHz and its phase $-45^\circ$ there as measured; the phase rows and the unwrapped phase unchanged; undone with `norm_deg` 0 |
+| `frontend/checks/fra_page_check.js` | The switch on a run without a 1 kHz point; a run kept with `norm_deg` −30°; one kept without it; one the gateway normalizes now; the fit's data with the switches on | 363 checks pass: the phase as measured and unwrapped alike, the header `relative_gain_db,phase_deg`; the kept run's phase added back; the oldest unwrapped from 1 kHz, `relative_phase_deg`; `shown_db` 2 dB with the reference switched on and 6 dB with the measurement too, the phase unchanged |
+| `pzfit_dialog_render.py` with `pzfit_check --reply` | A with 1k Norm on: the data sent, the fit, the overlay; then switched off | The data A divided by 13.8811 dB to $1.4 \times 10^{-16}$, the phase within $2.5 \times 10^{-14}$°; the same three poles and one zero, $\chi^2_\nu$ 0.82939, $K$ lower by 13.8811 dB; the overlay against the table's own response within $7.1 \times 10^{-15}$ dB; switched off, the status line's words and the overlay within 0.233 dB of A as measured |
+
+One thing is open. The Calibration page's From FRA (`interfaces.md`, Section 22.5) reads a run as the history keeps it
+and does not look at `normalized`, so a run measured normalized gives its gain normalized at 1 kHz; whether it should
+refuse such a run or add `norm_db` back is the user's call.
+
+So the 1k Norm now rescales the gain alone wherever it is made, and the fit of a normalized measurement is the fit of
+what the plots show, with the measurement's own roots.

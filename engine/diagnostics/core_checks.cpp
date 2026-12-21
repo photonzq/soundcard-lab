@@ -310,6 +310,53 @@ static void check_zero_runs() {
     block_free(&cmem);
 }
 
+// The moment of a frame from the block records (blocks_time_of, block_log.h), which the engine's console gives for each
+// drop and each run of zeros (framework_plan.md, Section 110.21): a frame inside a packet takes that packet's time
+// stamp moved by the frames before it; the first frame of a gap, whose record has no stamp, the nearer packet's stamp
+// moved to it; a frame after the last packet that packet's stamp moved on; a dropped packet's record (frames 0) and gap
+// records count for nothing; with no stamped record, 0.
+static void check_block_times() {
+    std::printf("block records: the moment of a frame\n");
+    TestStream t;
+    test_stream(&t, 4096, 2, 128, 256);
+    ControlLayout CL = control_layout(64);
+    Block cmem = block_alloc(CL.total_bytes);
+    ControlViews cv;
+    control_init(cmem.p, cmem.bytes, 64, 1, 0, 100, &cv);
+    Ingest in;
+    ingest_init(&in, &t.v.ring, &t.v.blocks, &cv.events, FMT_F32, 2, 48000, 128, 300);
+    ingest_set_policy(&in, 0, false);
+    const double base = 1.0e9;  // 100 s of the packets' clock, in 100 ns
+    auto stamp = [&](uint64_t position) {
+        return static_cast<uint64_t>(std::llround(base + static_cast<double>(position) * 1e7 / 48000.0));
+    };
+    auto at = [&](double index) { return base + index * 1e7 / 48000.0; };
+    std::vector<float> d(2 * 100, 0.25f);
+    ingest_packet(&in, d.data(), 100, 0, stamp(0), 0);
+    ingest_packet(&in, d.data(), 100, 100, stamp(100), 0);
+    ingest_packet(&in, d.data(), 100, 250, stamp(250), 0);  // 50 frames lost: a gap from index 200 to 250
+    std::vector<BlockRecord> recs(16);
+    bool complete = false;
+    const uint64_t n = blocks_copy_since(&t.v.blocks, 0, recs.data(), recs.size(), &complete);
+    check("records: three packets and the gap", static_cast<double>(n), 4, 0);
+    check("a frame inside the second packet (index 130; 100 ns)",
+          static_cast<double>(blocks_time_of(recs.data(), n, 130, 48000)), at(130), 1);
+    check("the gap's first frame (index 200; 100 ns)",
+          static_cast<double>(blocks_time_of(recs.data(), n, 200, 48000)), at(200), 1);
+    check("a frame inside the gap, nearer the packet after it (index 240; 100 ns)",
+          static_cast<double>(blocks_time_of(recs.data(), n, 240, 48000)), at(240), 1);
+    check("a frame after the last packet (index 400; 100 ns)",
+          static_cast<double>(blocks_time_of(recs.data(), n, 400, 48000)), at(400), 1);
+    BlockRecord only_gap = {0, 0, 0, 10, BLK_GAP};
+    check("no record with a stamp: 0", static_cast<double>(blocks_time_of(&only_gap, 1, 5, 48000)), 0, 0);
+    BlockRecord dropped[2] = {{500, 500, 123456, 0, BLK_TIME_MISMATCH}, {500, 600, stamp(600), 100, 0}};
+    check("a dropped packet's record (frames 0) passed over (100 ns)",
+          static_cast<double>(blocks_time_of(dropped, 2, 500, 48000)), static_cast<double>(stamp(600)), 0);
+    check("no rate: 0", static_cast<double>(blocks_time_of(recs.data(), n, 130, 0)), 0, 0);
+    ingest_free(&in);
+    block_free(&cmem);
+}
+
 static void check_events() {
     std::printf("event ring, four writers and one reader\n");
     ControlLayout L = control_layout(1024);
@@ -1954,6 +2001,7 @@ int main() {
     check_ring_single_thread();
     check_ingest();
     check_zero_runs();
+    check_block_times();
     check_lossy_reader();
     check_events();
     check_seqlock();

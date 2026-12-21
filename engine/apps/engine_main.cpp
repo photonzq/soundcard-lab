@@ -2055,6 +2055,211 @@ int main(int argc, char** argv) {
         }
     }
     bool in_lost_said = false, out_lost_said = false;  // the loss of the stream now open has been dealt with
+    // A console line for each drop and each run of zeros (framework_plan.md, Section 110.21): the events of the
+    // control ring that say frames were lost, dropped or skipped, in either direction
+    // and on WASAPI, ALSA or an ASIO driver alike, and the input's runs of exact zeros (Section 77), each with the moment
+    // it happened as well as it can be known. That moment is the frame's time from the stream's block records, that is
+    // the packets' time stamps (on an ASIO driver the callbacks' times smoothed, Section 110.20; blocks_time_of), else
+    // the event's own stamp, else the moment the line is written, which the line then says. It is given as the local
+    // time of day to the millisecond, beside the frame's index in the stream's ring, which a recording keeps. A run of
+    // zeros that starts on several channels at one frame is one line. At most kEventLines lines a second; the rest are
+    // counted in a line of their own. The "input warnings" line with the counts stays.
+    constexpr uint32_t kEventLines = 20;
+    uint64_t ev_next = 0;           // the next event of the ring to read
+    uint64_t ev_stuck_ms = 0;       // since when ev_next could not be read (a writer may have given it up: events.h)
+    uint64_t ev_window_ms = 0;      // the second the line count belongs to
+    uint32_t ev_lines = 0;          // lines written in it
+    uint64_t ev_held = 0;           // events of it past the limit, not written
+    std::vector<BlockRecord> ev_blocks(1024);
+    uint64_t ev_gap_end = ~0ull;    // where the last gap ended, and in which stream: the driver's discontinuity mark on
+    uint32_t ev_gap_stream = ~0u;   // the packet after a gap (an ASIO driver's jump, a WASAPI glitch) adds nothing to it
+    struct ZeroRuns {               // runs of zeros at one frame, on one or more channels, gathered into one line
+        bool on = false;
+        uint32_t stream = 0, rate = 0, channels = 0;
+        uint64_t index = 0, length = 0, moment = 0;
+        std::vector<uint32_t> list;
+    } ev_zero;
+    auto ev_say = [&](const char* fmt, ...) {
+        if (ev_lines >= kEventLines) {
+            ++ev_held;
+            return;
+        }
+        ++ev_lines;
+        char line[400];
+        va_list ap;
+        va_start(ap, fmt);
+        std::vsnprintf(line, sizeof(line), fmt, ap);
+        va_end(ap);
+        log_status("%s", line);
+    };
+    // The local time of day of a moment of the packets' clock, from the two clocks read together; "?" for none.
+    auto ev_clock = [](uint64_t moment, uint64_t mono_now, uint64_t utc_now, char* out, size_t n) {
+        if (moment == 0) {
+            std::snprintf(out, n, "?");
+            return;
+        }
+        const int64_t back = static_cast<int64_t>(mono_now - moment);  // positive: before now
+        unsigned h = 0, m = 0, s = 0, ms = 0;
+        plat_local_clock(static_cast<uint64_t>(static_cast<int64_t>(utc_now) - back), &h, &m, &s, &ms);
+        std::snprintf(out, n, "%02u:%02u:%02u.%03u", h, m, s, ms);
+    };
+    auto ev_duration = [](uint64_t frames, uint32_t rate, char* out, size_t n) {
+        if (rate == 0) out[0] = 0;
+        else if (frames >= rate) std::snprintf(out, n, " (%.3f s)", static_cast<double>(frames) / rate);
+        else std::snprintf(out, n, " (%.3f ms)", 1000.0 * static_cast<double>(frames) / rate);
+    };
+    auto events_to_console = [&](uint64_t t_ms) {
+        EventRing* er = &host.control.events;
+        if (t_ms - ev_window_ms >= 1000) {  // the second's limit: what it held back is said once it ends
+            if (ev_held > 0)
+                log_status("%llu more drop or zero-run event(s) in the second before were not written here; the "
+                           "streams' counters keep them", static_cast<unsigned long long>(ev_held));
+            ev_window_ms = t_ms;
+            ev_lines = 0;
+            ev_held = 0;
+        }
+        const uint64_t count = event_count(er);
+        if (ev_next >= count) return;
+        const uint64_t cap = er->hdr->capacity;
+        if (count - ev_next > cap) {  // the ring went round before the console read them
+            log_status("%llu event(s) were overwritten before the console read them",
+                       static_cast<unsigned long long>(count - ev_next - cap));
+            ev_next = count - cap;
+        }
+        const uint64_t mono_now = plat_monotonic_100ns(), utc_now = plat_utc_100ns();
+        auto rate_of = [&](uint32_t stream) -> uint32_t {
+            return stream < kMaxStreams && host.slots[stream].open && host.slots[stream].views.hdr != nullptr
+                       ? host.slots[stream].views.hdr->sample_rate
+                       : 0u;
+        };
+        auto moment_of = [&](const EventData& e) -> uint64_t {
+            uint64_t moment = 0;
+            if (const uint32_t rate = rate_of(e.stream)) {
+                bool complete = false;
+                const uint64_t n = blocks_copy_since(&host.slots[e.stream].views.blocks, e.index, ev_blocks.data(),
+                                                     ev_blocks.size(), &complete);
+                moment = blocks_time_of(ev_blocks.data(), n, e.index, rate);
+            }
+            return moment != 0 ? moment : e.qpc_100ns;
+        };
+        auto flush_zero = [&]() {
+            if (!ev_zero.on) return;
+            ev_zero.on = false;
+            char when[32], dur[32], who[96];
+            ev_clock(ev_zero.moment, mono_now, utc_now, when, sizeof(when));
+            const size_t k = ev_zero.list.size();
+            if (k == 1) {
+                std::snprintf(who, sizeof(who), "channel %u", ev_zero.list[0] + 1);
+            } else if (ev_zero.channels > 1 && k == ev_zero.channels) {
+                std::snprintf(who, sizeof(who), "all %zu channels", k);
+            } else {
+                size_t used = static_cast<size_t>(std::snprintf(who, sizeof(who), "channels"));
+                for (size_t i = 0; i < k && used < sizeof(who); ++i)
+                    used += static_cast<size_t>(std::snprintf(who + used, sizeof(who) - used, "%s%u",
+                                                              i == 0 ? " " : i + 1 == k ? " and " : ", ",
+                                                              ev_zero.list[i] + 1));
+            }
+            if (ev_zero.length == 0) {
+                ev_say("input: %s exactly zero from %s, longer than %u frames so far (frame %llu)", who, when,
+                       kZeroRunFlag, static_cast<unsigned long long>(ev_zero.index));
+            } else {
+                ev_duration(ev_zero.length, ev_zero.rate, dur, sizeof(dur));
+                ev_say("input: %s exactly zero from %s for %llu frames%s (frame %llu)", who, when,
+                       static_cast<unsigned long long>(ev_zero.length), dur,
+                       static_cast<unsigned long long>(ev_zero.index));
+            }
+            ev_zero.list.clear();
+        };
+        for (; ev_next < count; ++ev_next) {
+            EventData e;
+            if (!event_read(er, ev_next, &e)) {  // still being written, or given up: waited for up to 100 ms
+                if (ev_stuck_ms == 0) ev_stuck_ms = t_ms;
+                if (t_ms - ev_stuck_ms < 100) break;
+                ev_stuck_ms = 0;
+                continue;
+            }
+            ev_stuck_ms = 0;
+            if (e.code == EV_ZERO_RUN) {
+                if (ev_zero.on && (ev_zero.stream != e.stream || ev_zero.index != e.index || ev_zero.length != e.arg1))
+                    flush_zero();
+                if (!ev_zero.on) {
+                    ev_zero.on = true;
+                    ev_zero.stream = e.stream;
+                    ev_zero.index = e.index;
+                    ev_zero.length = e.arg1;
+                    ev_zero.rate = rate_of(e.stream);
+                    ev_zero.channels = ev_zero.rate != 0 ? host.slots[e.stream].views.ring.channels : 0u;
+                    ev_zero.moment = moment_of(e);
+                }
+                ev_zero.list.push_back(static_cast<uint32_t>(e.arg0));
+                continue;
+            }
+            const bool wanted = e.code == EV_GAP || e.code == EV_LONG_GAP || e.code == EV_POSITION_BACK ||
+                                e.code == EV_TIME_MISMATCH || e.code == EV_REFUSED || e.code == EV_REPEAT_DROPPED ||
+                                e.code == EV_DISCONTINUITY || e.code == EV_UNDERRUN;
+            if (!wanted) continue;
+            flush_zero();
+            if (e.code == EV_DISCONTINUITY && e.stream == ev_gap_stream && e.index == ev_gap_end) continue;
+            const uint32_t rate = rate_of(e.stream);
+            const uint64_t moment = moment_of(e);
+            char when[48], dur[32];
+            ev_clock(moment, mono_now, utc_now, when, sizeof(when));
+            if (moment == 0) {  // no time stamp at all: the moment the line is written
+                unsigned h = 0, m = 0, s = 0, ms = 0;
+                plat_local_clock(utc_now, &h, &m, &s, &ms);
+                std::snprintf(when, sizeof(when), "%02u:%02u:%02u.%03u (read then; no time stamp)", h, m, s, ms);
+            }
+            const auto idx = static_cast<unsigned long long>(e.index);
+            switch (e.code) {
+            case EV_GAP:
+                ev_duration(e.arg0, rate, dur, sizeof(dur));
+                ev_say("input: %llu frames%s missing at %s, written as zeros%s (frame %llu)",
+                       static_cast<unsigned long long>(e.arg0), dur, when,
+                       e.arg1 ? ", after a packet refused" : "", idx);
+                ev_gap_stream = e.stream;
+                ev_gap_end = e.index + e.arg0;
+                break;
+            case EV_LONG_GAP:
+                ev_duration(e.arg0, rate, dur, sizeof(dur));
+                ev_say("input: %llu frames%s missing at %s, more than a gap may be: a new session starts (frame %llu)",
+                       static_cast<unsigned long long>(e.arg0), dur, when, idx);
+                break;
+            case EV_POSITION_BACK:
+                ev_say("input: the device's position went back by %llu frames at %s: a new session starts (frame "
+                       "%llu)", static_cast<unsigned long long>(e.arg1), when, idx);
+                break;
+            case EV_TIME_MISMATCH:
+                ev_say("input: a packet of %llu frames dropped at %s, its position and time stamp %lld frames apart "
+                       "(frame %llu)", static_cast<unsigned long long>(e.arg1), when,
+                       static_cast<long long>(static_cast<int64_t>(e.arg0)), idx);
+                break;
+            case EV_REFUSED:
+                ev_say("input: a packet of %llu frames refused at %s, the ring's lossless reader behind (frame %llu)",
+                       static_cast<unsigned long long>(e.arg1), when, idx);
+                break;
+            case EV_REPEAT_DROPPED:
+                ev_say("input: a packet of %llu frames that repeated the one before dropped at %s, the first in this "
+                       "session (frame %llu)", static_cast<unsigned long long>(e.arg1), when, idx);
+                break;
+            case EV_DISCONTINUITY:
+                ev_say("%s: the driver marked a discontinuity at %s (frame %llu)",
+                       e.stream == static_cast<uint32_t>(rslot) ? "output" : "input", when, idx);
+                break;
+            case EV_UNDERRUN:
+                if (e.arg0 > 0) {
+                    ev_duration(e.arg0, rate, dur, sizeof(dur));
+                    ev_say("output: %llu frames%s skipped at %s, the device ran out of frames (frame %llu)",
+                           static_cast<unsigned long long>(e.arg0), dur, when, idx);
+                } else {
+                    ev_say("output: the device ran out of frames at %s (frame %llu)", when, idx);
+                }
+                break;
+            default:
+                break;
+            }
+        }
+        flush_zero();
+    };
     while (!g_stop.load() && !shutdown) {
         observe_stop();
         if (queue != nullptr) {
@@ -4624,6 +4829,7 @@ int main(int argc, char** argv) {
             }
         }
 #endif
+        events_to_console(t);  // the drops and the runs of zeros, each when it happened
         if (loss_test >= 0 && t >= loss_test_ms) {  // SCM_TEST_DEVICE_LOSS: as the platform's loop does on a lost device
             if (loss_test == 0 && in.slot >= 0 && in.end.load() < 0) {
                 in.stop.store(1);

@@ -24,6 +24,10 @@ uint64_t plat_monotonic_100ns();
 // The local time of day, for the console's log lines.
 void plat_local_time(unsigned* hour, unsigned* minute, unsigned* second);
 
+// The local time of day of a UTC moment in plat_utc_100ns's units, to the millisecond (truncated), for the console's
+// lines that say when a drop happened (engine_main.cpp, events_to_console).
+void plat_local_clock(uint64_t utc_100ns, unsigned* hour, unsigned* minute, unsigned* second, unsigned* millisecond);
+
 void plat_sleep_ms(uint32_t ms);
 // A wait that keeps to the millisecond: on Windows Sleep rounds up to the system timer's tick, 15.6 ms by default,
 // so this waits on a high-resolution waitable timer (Sleep where the system has none); on Linux nanosleep already does.

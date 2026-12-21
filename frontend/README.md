@@ -716,6 +716,16 @@ It checks the streams, the replies, the device list and that the live processing
 Section 110.20). Nothing is played.
 
 ```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\event_console_live_check.py --rate 192000 --asio
+```
+
+checks the engine's console lines for runs of exact zeros (framework_plan.md, Section 110.21; interfaces.md, Section
+34.6) on the E2x2's digital loop: through WASAPI in exclusive mode (Playback 3/4 to Loopback 1/2) and, with `--asio`,
+on its ASIO driver (output 3 to input 3). It stops a tone on the loop and starts it again, and checks that the console
+names the run, with its first frame and the local time of it, after the stop by no more than the loop's delay, and its
+length against the time the tone was off. Only the loop's digital channels play.
+
+```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\impedance_check.py
 ```
 

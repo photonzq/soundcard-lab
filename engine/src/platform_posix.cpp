@@ -49,6 +49,18 @@ void plat_local_time(unsigned* hour, unsigned* minute, unsigned* second) {
     *second = static_cast<unsigned>(tm.tm_sec);
 }
 
+void plat_local_clock(uint64_t utc_100ns, unsigned* hour, unsigned* minute, unsigned* second, unsigned* millisecond) {
+    const uint64_t epoch = kUnixEpochFrom1601s * 10000000ull;
+    const uint64_t unix_100ns = utc_100ns > epoch ? utc_100ns - epoch : 0;
+    const time_t t = static_cast<time_t>(unix_100ns / 10000000ull);
+    struct tm tm = {};
+    localtime_r(&t, &tm);
+    *hour = static_cast<unsigned>(tm.tm_hour);
+    *minute = static_cast<unsigned>(tm.tm_min);
+    *second = static_cast<unsigned>(tm.tm_sec);
+    *millisecond = static_cast<unsigned>((unix_100ns % 10000000ull) / 10000ull);
+}
+
 void plat_sleep_ms(uint32_t ms) {
     timespec ts{static_cast<time_t>(ms / 1000u), static_cast<long>(ms % 1000u) * 1000000L};
     while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {

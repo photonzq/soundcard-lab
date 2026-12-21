@@ -53,6 +53,19 @@ void plat_local_time(unsigned* hour, unsigned* minute, unsigned* second) {
     *second = st.wSecond;
 }
 
+void plat_local_clock(uint64_t utc_100ns, unsigned* hour, unsigned* minute, unsigned* second, unsigned* millisecond) {
+    FILETIME ft;
+    ft.dwLowDateTime = static_cast<DWORD>(utc_100ns & 0xFFFFFFFFu);
+    ft.dwHighDateTime = static_cast<DWORD>(utc_100ns >> 32);
+    SYSTEMTIME utc = {}, local = {};
+    // the time zone's rule for that moment (daylight saving included); UTC itself should the conversion fail
+    if (!FileTimeToSystemTime(&ft, &utc) || !SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local)) local = utc;
+    *hour = local.wHour;
+    *minute = local.wMinute;
+    *second = local.wSecond;
+    *millisecond = local.wMilliseconds;
+}
+
 void plat_sleep_ms(uint32_t ms) { Sleep(ms); }
 
 void plat_sleep_ms_precise(uint32_t ms) {

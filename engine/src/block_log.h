@@ -184,3 +184,36 @@ inline uint64_t blocks_pieces(const BlockRecord* recs, uint64_t n, uint64_t from
     if (break_owed) *break_owed = brk;
     return cursor;
 }
+
+// The moment of a frame (the packets' clock, 100 ns) from the block records, oldest first, that hold or surround it:
+// the time stamp of the record that holds the frame, else of the nearer of the last record before it and the first
+// after it, moved by the frames between at the nominal rate. Only records of frames with a time stamp count: a gap's
+// record has none, and a dropped packet's record (frames 0) carries the stamp that was doubted. 0 when no record counts.
+// The engine's console says with it when a drop or a run of zeros happened (engine_main.cpp, events_to_console).
+inline uint64_t blocks_time_of(const BlockRecord* recs, uint64_t n, uint64_t index, uint32_t rate) {
+    if (rate == 0) return 0;
+    const BlockRecord* before = nullptr;
+    const BlockRecord* after = nullptr;
+    const BlockRecord* holds = nullptr;
+    for (uint64_t j = 0; j < n; ++j) {
+        const BlockRecord* r = &recs[j];
+        if (r->qpc_100ns == 0 || r->frames == 0) continue;
+        if (index >= r->first_index && index < r->first_index + r->frames) {
+            holds = r;
+            break;
+        }
+        if (r->first_index <= index) before = r;
+        else if (after == nullptr) after = r;
+    }
+    const BlockRecord* use = holds;
+    if (use == nullptr) {
+        if (before != nullptr && after != nullptr)
+            use = index - (before->first_index + before->frames) <= after->first_index - index ? before : after;
+        else
+            use = before != nullptr ? before : after;
+    }
+    if (use == nullptr) return 0;
+    const double frames = static_cast<double>(static_cast<int64_t>(index - use->first_index));
+    const double t = static_cast<double>(use->qpc_100ns) + frames * 1e7 / rate;
+    return t > 0.0 ? static_cast<uint64_t>(t + 0.5) : 0;
+}
