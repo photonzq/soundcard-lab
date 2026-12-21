@@ -1,9 +1,9 @@
 """One bubble's rewrite into the record and into git (framework_plan.md, Section 78.6): its paragraph,
-bubbles/<page>__<id>.plan.md, goes at the end of Section 78.6, and with --commit the page (its only change the bubble's
-line), the plan as HEAD's with only that paragraph, the source and the paragraph are committed through a temporary
-index on top of main (each blob from bytes Python read; update-ref with the old HEAD as guard). The scripts given
-after --also go into the same commit as read, and this script's README row is added where HEAD's README lacks it. Run
-from the repository's root:
+bubbles/<page>__<id>.plan.md, goes at the end of Section 78.6, and with --commit the page (HEAD's with only the
+bubble's content from the working page, so that other sessions' uncommitted edits stay out), the plan as HEAD's with
+only that paragraph, the source and the paragraph are committed through a temporary index on top of main (each blob
+from bytes Python read; update-ref with the old HEAD as guard). The scripts given after --also go into the same commit
+as read, and this script's README row is added where HEAD's README lacks it. Run from the repository's root:
 
     python <this file> <page> <id>                    (writes the paragraph into the working plan)
     python <this file> <page> <id> --commit [--also <file> ...]
@@ -117,13 +117,25 @@ def main():
         sys.exit("not on main")
     head = git("rev-parse", "HEAD").decode().strip()
     web = f"frontend/web/{page}"
-    numstat = git("diff", "--numstat", head, "--", web).decode().split()
-    if numstat[:2] != ["1", "1"]:
-        sys.exit(f"{web}: more changed than the bubble's line: {numstat}")
+    # the page as HEAD has it with only this bubble's content from the working page: other sessions' uncommitted edits
+    # of the page stay out; HEAD's bubble must still be the one the source was written from
+    sys.path.insert(0, str(REPO / FE))
+    import bubble_tool as bt
+    base = next((ln.split(":", 1)[1].strip() for ln in (REPO / src).read_text(encoding="utf-8").split("\n")
+                 if ln.startswith("# base:")), None)
+    head_page = git("show", f"{head}:{web}").decode("utf-8")
+    base_page = git("show", f"{base}:{web}").decode("utf-8")
+    work_page = (REPO / web).read_bytes().decode("utf-8").replace("\r\n", "\n")
+    ha, hb = bt.bubble_span(head_page, pid)
+    ba, bb = bt.bubble_span(base_page, pid)
+    wa, wb = bt.bubble_span(work_page, pid)
+    if head_page[ha:hb] != base_page[ba:bb]:
+        sys.exit(f"{web}: the bubble at HEAD is not the one at {base}")
+    page_blob = (head_page[:ha] + work_page[wa:wb] + head_page[hb:]).encode("utf-8")
     work_plan = (REPO / PLAN).read_bytes().decode("utf-8").replace("\r\n", "\n")
     if par.strip() not in work_plan:
         sys.exit("plan: the working file lacks the paragraph")
-    blobs = {web: (REPO / web).read_bytes(),
+    blobs = {web: page_blob,
              PLAN: with_paragraph(git("show", f"{head}:{PLAN}").decode("utf-8"), par).encode("utf-8"),
              src: (REPO / src).read_bytes(), parf: par.encode("utf-8")}
     head_readme = git("show", f"{head}:{README}").decode("utf-8")

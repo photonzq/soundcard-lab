@@ -1,0 +1,41 @@
+# index.html, avg-help: the Averaging note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: a212ece2
+T: Mode sets how each new FFT frame [[0]], counted from the start of the average, updates the average power [[1]] of
+  every bin [[2]] with a weight [[3]]: [[4|block]]
+  [[5]] being the frame's own power in bin [[6]] (FS²). Below, [[20]] is the FFT length, [[21]] the input's sample rate
+  and [[22]] the hop between frames for the Overlap [[23]].
+
+H: The modes
+- Linear, until stopped takes [[7]], the arithmetic mean of every frame since the start.
+- Linear, FFT frames takes the same mean of [[8]] frames, [[9]] being the number in FFT frames, and Linear, duration of
+  the frames that fit in [[10]] seconds, [[11]] being the Duration (s): [[12|block]]
+  at least 1. Both then stop, and the line under the buttons says complete.
+- Exponential, FFT frames takes [[13]] for the first [[14]] frames and then [[15]], a time constant of [[16]] frames or
+  [[17]] seconds; Exponential, seconds takes [[18]] from the Duration (s) as above.
+- Peak hold keeps [[19]] over every frame since the start.
+- None (latest FFT frame) shows the newest frame alone.
+
+H: What an average is worth
+- The number of independent frames the average is worth, which sets how far the scatter of a noise floor falls, is
+  [[24|block]]
+  [[25]] being frame [[26]]'s weight in the average now (the weights sum to 1), [[27]] its first sample and [[28]] how
+  much frames [[29]] and [[30]] overlap, from the overlap correlation [[31]] of frames [[32]] samples apart, summed over
+  the [[33]] where both lie in the frame: 1 for a frame with itself and 0 for frames that do not overlap.
+- Without overlap [[34]] for a linear average of [[35]] frames and for Peak hold; it tends to [[36]] for an exponential
+  one, and it is 1 for None.
+- Overlap makes it less: 100 frames are worth 100 with HFT144D at 50 % and 17.7 at 96.875 %, and 94.8 and 6.8 with
+  Hann.
+
+H: Vector averaging (Trigger with scope)
+- With Trigger with scope ticked each frame starts at a scope trigger, and Mode also offers Vector, FFT frames, Vector,
+  until stopped and Vector, exponential.
+- These average the frames' complex spectra instead, each rotated to its trigger, with the weights above (written here
+  for the linear ones): [[37|block]]
+  with [[38]] the transform of frame [[39]] after its mean [[40]] is removed and the Window [[41]] applied, [[42]],
+  [[43]] (1 at 0 Hz and at [[44]]), and [[45]], [[46]] being trigger [[47]]'s interpolated crossing in sample periods,
+  so that the frame starts [[48]] sample periods after it.
+- The row shows [[49]] dBFS, the spectrum of the time-averaged frame.
+- A tone locked to the trigger keeps its level while noise not locked to it falls by [[50]] dB (18 dB for 64 frames),
+  which the line under the buttons gives, where a power average only steadies the noise at its level.
+- Vector, exponential counts as [[51]] frames once settled.

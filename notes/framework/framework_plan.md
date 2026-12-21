@@ -15536,6 +15536,12 @@ and "these three ... the first two" as the kinds they meant (multitone, periodic
 sequence; a multitone or a periodic noise). Its text is about 1120 px tall and scrolls; nothing runs past its width.
 `generator_page_check.js` and `info_icons_check.js` pass.
 
+**The main page's Averaging note** (`avg-help`). It was one paragraph of 2689 characters with 52 equations. It now opens
+with the update rule and the symbols, and has three heads: the modes, one item each, what an average is worth in
+independent frames, and vector averaging with the scope's trigger. The facts and all 52 equations are the same. Its
+text is 942 px tall and scrolls; nothing runs past its width. `page_logic_check.js`, `info_icons_check.js` and
+`header_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
