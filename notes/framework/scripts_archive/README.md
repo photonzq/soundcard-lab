@@ -2403,3 +2403,12 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `decay_views/commit_decay_built.py` | The commit: the shared files rebuilt from HEAD's versions by the three scripts above, these rows, the new gateway and page files and the scripts, through a temporary index. | Historical |
 | `decay_views/edit_decay_speaker.py` | The user's decision to keep the Speaker case's time range at 9 ms with its 10 ms window: plan Sections 122.7 and 122.8 (the decision, the case's settings, the refusal of a longer range; the item taken off the list left for the user), interfaces.md Section 13.10, and fra_decay.js (the cases' comment, the information note). Argument: the repository root. | Historical |
 | `decay_views/commit_decay_speaker.py` | The commit: those three files rebuilt from HEAD's versions by that script, these rows and the two scripts, through a temporary index. | Historical |
+
+## Standard two- and three-tone signals in the multitone source (`multitone_presets/`, plan Section 123)
+
+| Script | What it did | Status |
+|---|---|---|
+| `multitone_presets/preset_numbers.py` | Numbers of plan Section 123: each two- and three-tone signal's tones as the multitone plays them on its period's bins at 48 and 44.1 kHz (Eq. 487), each tone's level for a combined peak of 1 FS, the sum's rms and crest factor (Eq. 488; Tables 307 and 308). No arguments. | Current |
+| `multitone_presets/fig_multitone_presets.py` | Figure 377, the eight signals' tones and levels, and Figure 378, the design's flow diagram with the layout check; the PNGs to `figures/`, the PDFs to the git-ignored `research_records/multitone_presets/local/`. | Current |
+| `multitone_presets/section123.md` | The text of plan Section 123 as inserted. | Historical |
+| `multitone_presets/insert_section123.py` | Plan Section 123 at the plan's end, the git-ignore line of `research_records/multitone_presets/local/` and these rows, each staged from the committed text. Argument: the repository root. | Historical |
