@@ -15621,6 +15621,10 @@ transfer to index, and the table and the plot. The facts are the same; the formu
 factors, the apparent SNR, the transmission index and the STI's sum) are set as equations. The bubble is 340 px wide, so
 its text, about 720 px tall, scrolls; nothing runs past its width. `fra_page_check.js` and `info_icons_check.js` pass.
 
+**The 3D waterfall window's note** (`wf-plot-about`). It was one paragraph of 1591 characters of plain text. It now
+opens with what the view shows and has three heads: the slices, the axes, and drawing. The facts are the same. The
+bubble is 340 px wide, so its text, 582 px tall, scrolls. `waterfall_page_check.js` and `info_icons_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
