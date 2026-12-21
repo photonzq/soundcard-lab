@@ -1379,22 +1379,45 @@ bool fit_channels(CalFile& file, const std::vector<int>& chs, int* failed_ch, st
                 std::vector<Biquad> ap_r, ap_o;
                 std::vector<int> kr, ko;
                 double md = 1e9, rd = 1e9;
-                std::vector<double> pw(f.size(), 1.0);
+                std::vector<double> pw(f.size(), 0.0);
+                for (size_t k = 0; k < f.size(); ++k)
+                    pw[k] = works[ref_idx].weight[k] * works[other_idx].weight[k];
                 if (cal_design_matched_allpass_pair(f, works[ref_idx].phi_res, works[other_idx].phi_res, pw, fs_now,
                                                     ptol, works[ref_idx].ap_budget, works[other_idx].ap_budget,
                                                     &ap_r, &kr, &ap_o, &ko, &md, &rd, nullptr) &&
                     md < best_worst) {
+                    // Estimate the actual causal group delay (samples) added to the reference channel by ap_r.
+                    double d_pair = 0.0;
+                    if (!ap_r.empty()) {
+                        std::vector<std::complex<double>> hr(f.size(), {1.0, 0.0});
+                        cal_response(ap_r, f.data(), f.size(), fs_now, hr.data());
+                        std::vector<double> harg(f.size());
+                        for (size_t k = 0; k < f.size(); ++k) harg[k] = std::arg(hr[k]);
+                        harg = np_unwrap(harg);
+                        double sw = 0.0, sw2 = 0.0, sd = 0.0, swd = 0.0, wt = 0.0;
+                        for (size_t k = 0; k < f.size(); ++k) {
+                            if (!(pw[k] > 0.0)) continue;
+                            const double wn = 2.0 * 3.14159265358979323846 * f[k] / fs_now;
+                            sw += wn;
+                            sw2 += wn * wn;
+                            sd += -harg[k];
+                            swd += wn * (-harg[k]);
+                            wt += 1.0;
+                        }
+                        const double det = wt * sw2 - sw * sw;
+                        if (det > 1e-18) d_pair = std::max(0.0, (wt * swd - sw * sd) / det);
+                    }
                     std::vector<ChWork> trial = works;
                     trial[ref_idx].ap_sos = std::move(ap_r);
                     trial[ref_idx].ap_kinds = std::move(kr);
                     trial[ref_idx].max_phase_deg = 0.0;
                     trial[ref_idx].rms_phase_deg = 0.0;
-                    trial[ref_idx].delay_samples = 0.0;
+                    trial[ref_idx].delay_samples = d_pair;
                     trial[other_idx].ap_sos = std::move(ap_o);
                     trial[other_idx].ap_kinds = std::move(ko);
                     trial[other_idx].max_phase_deg = md;
                     trial[other_idx].rms_phase_deg = rd;
-                    trial[other_idx].delay_samples = 0.0;
+                    trial[other_idx].delay_samples = d_pair;
                     best_works = std::move(trial);
                 }
             }
@@ -1763,12 +1786,25 @@ void take_rule_limit(const Msg* m, CalCurveData* c) {
     }
 }
 
+void clear_ratio_partner(CalFile& file, int ch) {
+    const std::string label = "FRA unity reference for input " + std::to_string(ch + 1);
+    for (auto& e : file.inputs) {
+        if (e.channel != ch && e.has_curve && e.curve.source == "loopback" && e.curve.file == label) {
+            e.has_curve = false;
+            e.curve = CalCurveData{};
+        }
+    }
+}
+
 // A two-input FRA measures a ratio. Its denominator is the unit response by convention, not
 // another measured transfer function. Keep both curves so matching can delay either input.
 // Selecting the denominator row instead requires the reciprocal (negate dB and degrees).
 bool prepare_ratio(CalFile& file, int ch, int response, int reference, std::vector<CalCurvePoint>& pts,
                    std::string* err) {
-    if (reference < 0) return true;
+    if (reference < 0) {
+        clear_ratio_partner(file, ch);
+        return true;
+    }
     if (response < 0 || response == reference || (ch != response && ch != reference) ||
         std::max(response, reference) >= 256 || pts.size() < 2) {
         *err = "choose one of the two measured FRA inputs";
@@ -1947,6 +1983,18 @@ bool do_curve_preview(int ch, const Msg* m, std::string* say_out, std::string* e
     const bool has_eq = fit_channels(candidate, chs, nullptr, &derr);
     const std::string prefix = in + ": ";
     if (derr.find(prefix) == 0) derr.erase(0, prefix.size());
+    if (reference >= 0) {
+        const int other = ch == response ? reference : response;
+        if (has_eq) {
+            if (const auto* oc = find_input(other, candidate); oc && oc->has_curve && !oc->curve.sos.empty()) {
+                note += "; input " + std::to_string(other + 1) + " gets " + std::to_string(oc->curve.sos.size()) +
+                        " biquad" + (oc->curve.sos.size() == 1 ? "" : "s");
+            }
+        }
+        if ((pmode == "gain_phase" || pmode == "phase") && pref == "linear") {
+            note += "; use Match channels or Match + linear phase to align both inputs";
+        }
+    }
 
     yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
     yyjson_mut_val* o = yyjson_mut_obj(d);
@@ -2390,6 +2438,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         int response = ch, reference = -1;
         if (!history_ratio(m, &response, &reference, err) ||
             !prepare_ratio(next, ch, response, reference, got.points, err)) return false;
+        if (mstr(m, "source", "csv") != "loopback" || !mhas(m, "reference")) clear_ratio_partner(next, ch);
         CalInputEntry& e = ensure_input(ch, next);
         const std::string old_rule = e.has_curve ? e.curve.range_rule : "taper";
         const double old_blim = e.has_curve ? e.curve.boost_limit_db : kNaN;
@@ -2432,7 +2481,8 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         if (mbool(m, "clear", false)) {
             e.has_curve = false;
             e.curve = CalCurveData{};
-            if (!apply_design(std::move(next), ch, true, nullptr, err)) return false;
+            clear_ratio_partner(next, ch);
+            if (!apply_design(std::move(next), -1, true, nullptr, err)) return false;
             *say_out = "input " + std::to_string(ch + 1) + ": curve removed";
             return true;
         }

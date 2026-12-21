@@ -1634,7 +1634,7 @@ int main() {
             const char* note2 = pr2 ? yyjson_get_str(yyjson_obj_get(pr2, "note")) : nullptr;
             check_num("two-channel FRA preview accepted (run 10)", run2, 10.0, 0.0);
             check_str("two-channel FRA preview note names input pair", note2 ? note2 : "",
-                      "two-channel FRA (input 1 / input 2). Apply sets input 2 as the unity reference");
+                      "two-channel FRA (input 1 / input 2). Apply sets input 2 as the unity reference; input 2 gets 2 biquads");
             if (pd2) yyjson_doc_free(pd2);
         }
         handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":10})", 7);
@@ -1675,6 +1675,13 @@ int main() {
         handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":11})", 7);
         handle_cal(match);
         check_num("two-channel FRA only: residual phase error (deg)", mismatch(), 0.0, 1.0);
+        // Clearing the primary curve via curve_settings also removes the synthetic partner on input 2.
+        handle_cal_from(R"({"type":"calibration","action":"curve_settings","input":0,"clear":true})", 7);
+        check_bool("clear removes ratio partner input 2 curve", !cal_has_eq(0) && !cal_has_eq(1), true);
+        handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":11})", 7);
+        handle_cal(match);
+        // Paired AP match reports non-zero added delay on 192 kHz differential skew test when AP sections are used.
+        check_num("two-channel FRA re-apply still matches <= 1 deg", mismatch(), 0.0, 1.0);
         handle_cal(R"({"type":"calibration","action":"file","op":"save","name":"ratio test"})");
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
         handle_cal(R"({"type":"calibration","action":"file","op":"load","name":"ratio test"})");

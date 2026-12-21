@@ -1229,16 +1229,34 @@ bool cal_design_matched_allpass_pair(const std::vector<double>& f, const std::ve
         return true;
     }
 
-    // Try compact Schur topologies: (S1 vs S1), (S2 vs S2), (S1+S2 vs S1+S2), (2xS2 vs 2xS2).
+    // Try compact Schur topologies first, then Cookbook AP2 pair for low/midband dispersive mismatches.
     struct Topo {
         std::vector<int> a, b;
+        bool is_cb2 = false;
     };
     const std::vector<Topo> topos = {
-        {{AP_PARAM_S1}, {AP_PARAM_S1}},
-        {{AP_PARAM_S2}, {AP_PARAM_S2}},
-        {{AP_PARAM_S1, AP_PARAM_S2}, {AP_PARAM_S1, AP_PARAM_S2}},
-        {{AP_PARAM_S2, AP_PARAM_S2}, {AP_PARAM_S2, AP_PARAM_S2}},
+        {{AP_PARAM_S1}, {AP_PARAM_S1}, false},
+        {{AP_PARAM_S2}, {AP_PARAM_S2}, false},
+        {{AP_PARAM_S1, AP_PARAM_S2}, {AP_PARAM_S1, AP_PARAM_S2}, false},
+        {{AP_PARAM_S2, AP_PARAM_S2}, {AP_PARAM_S2, AP_PARAM_S2}, false},
+        {{AP_PARAM_CB2}, {AP_PARAM_CB2}, true},
     };
+
+    double f_seed = 1000.0;
+    {
+        double best_d = -1.0;
+        size_t j = 0;
+        for (size_t i = 0; i < f.size(); ++i) {
+            if (!(weight[i] > 0.0)) continue;
+            const double d = std::fabs(cal_wrap_deg(prob.delta_rad[j] * (180.0 / kPi)));
+            if (d > best_d) {
+                best_d = d;
+                f_seed = f[i];
+            }
+            ++j;
+        }
+        f_seed = std::max(10.0, std::min(0.45 * fs, f_seed));
+    }
 
     double best_max = 1e9, best_rms = 1e9;
     std::vector<double> best_x;
@@ -1252,6 +1270,12 @@ bool cal_design_matched_allpass_pair(const std::vector<double>& f, const std::ve
         for (int pk : t.a) ap_section_bounds(pk, fs, &lo, &hi);
         for (int pk : t.b) ap_section_bounds(pk, fs, &lo, &hi);
         std::vector<double> x0(lo.size(), 0.0);
+        if (t.is_cb2 && x0.size() == 4) {
+            x0[0] = std::log10(f_seed);
+            x0[1] = std::log10(0.707);
+            x0[2] = std::log10(f_seed);
+            x0[3] = std::log10(0.707);
+        }
         LsqResult lres;
         std::vector<double> xf = lsq_trf(ap_pair_cb, &p, x0, lo, hi, 200, &lres) ? lres.x : x0;
         double md = 0.0, rd = 0.0;
@@ -1320,7 +1344,7 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
     std::vector<Biquad> sos_mag;
     std::vector<int> kinds_mag;
     if (do_mag) {
-        const int mag_cap = (do_phase && max_sections >= 8) ? std::max(4, max_sections - 4) : max_sections;
+        const int mag_cap = (do_phase && max_sections >= 6) ? max_sections - 2 : max_sections;
         CalEqualiserDesign stage1;
         if (mag_cap < 2) {
             if (err) *err = "no sections left for the equaliser";
