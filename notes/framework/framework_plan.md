@@ -15601,6 +15601,11 @@ the marks on the spectrum. The facts are the same; the symbols ($f_t$, $k f_t/48
 are set as equations. The bubble is 340 px wide, so its text, 702 px tall, scrolls. `page_logic_check.js`,
 `info_icons_check.js` and `header_check.js` pass.
 
+**The main page's spectrum scale note** (`spec-scale-help`). It was one paragraph of 1564 characters with 24 equations.
+It now has three heads: the frames, the level of a bin (with the scalloping loss of each window), and noise (with each
+window's noise bandwidth, and the density units). The facts and all 24 equations are the same. Its text is 631 px tall
+and scrolls; nothing runs past its width. `page_logic_check.js`, `info_icons_check.js` and `header_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
