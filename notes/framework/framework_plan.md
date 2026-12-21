@@ -3493,7 +3493,7 @@ filtered frame $n$ is raw frame $n$ after the filter. Its block records repeat t
 each change of the filter. A reader takes either ring, through the same reader code, and the raw frames stay
 available. The lock-in stream (Section 22) is already such a derived mapping, so nothing in the readers is new.
 
-![Figure 50](figures/framework_filter_stream.png)
+![Figure 49](figures/framework_filter_stream.png)
 
 *Figure 49. Chosen: the capture thread filters each packet after ingest and writes a filtered ring beside the raw
 ring, with the same indices and breaks. The scope, the spectrum and the meters read the filtered ring; the lock-in and
@@ -3507,11 +3507,11 @@ measure the filter's response along with the device's. A filter inside each read
 alone, but each copy has its own state and starts again at its own breaks, so the scope, the spectrum and the meters
 would each show the transient of a change at a different time, and the cost grows with the number of readers.
 
-![Figure 51](figures/framework_filter_ingest.png)
+![Figure 50](figures/framework_filter_ingest.png)
 
 *Figure 50. Limited: the filter inside ingest, so that the only ring holds filtered frames.*
 
-![Figure 52](figures/framework_filter_reader.png)
+![Figure 51](figures/framework_filter_reader.png)
 
 *Figure 51. Rejected: a filter inside each reader, each with its own state and restarts.*
 
@@ -3628,7 +3628,7 @@ less than a continuous Gaussian. It has no overshoot and a delay of $\lceil 4\si
 96 kHz, 7 taps and 3 samples, 10 dB down at twice the corner. With at most 255 taps its lowest corner is about
 $f_s/240$, 200.3 Hz at 48 kHz.
 
-![Figure 53](figures/framework_filter_bode.png)
+![Figure 52](figures/framework_filter_bode.png)
 
 *Figure 52. An example of the Filters page's plot: a fourth-order high-pass at 20 Hz and an eighth-order low-pass at
 20 kHz, Butterworth and Bessel, sampled at 96 kHz. (a) Gain against log frequency, with a line at −3 dB. (b) Phase,
@@ -3703,7 +3703,7 @@ the 32-bit filter does at a 3 Hz corner: a peak of 5.3 dB at 8.2 Hz and its −3
 coefficient quantisation that the instrument of Table 50 warns about [D2, p. 13]. Here, 64-bit coefficients remove it
 down to 0.1 Hz at every common sample rate.
 
-![Figure 54](figures/framework_filter_precision.png)
+![Figure 53](figures/framework_filter_precision.png)
 
 *Figure 53. (a) Relative error of the realised pole of a second-order Butterworth high-pass at 192 kHz against its
 corner, with the coefficients rounded to 32-bit and to 64-bit float; crosses mark corners where the 32-bit filter is
