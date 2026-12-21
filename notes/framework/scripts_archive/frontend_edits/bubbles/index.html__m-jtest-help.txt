@@ -1,0 +1,33 @@
+# index.html, m-jtest-help: the J-test's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts. The symbols the old text wrote in plain
+# text (f_t, k f_t / 48, J = 4 S / (2 pi f_t)) are set as equations.
+# base: 67844cc7
+T: J-test reads the lines of Dunn's J-test in each channel's averaged spectrum and the jitter they show; choose the
+  word length of the pattern that plays (16-bit pattern, 24-bit pattern), or Off.
+
+H: The pattern and the spectrum
+- It needs the J-test pattern at the converter under test, which it does not check: load it on the Generator page (an
+  arbitrary waveform, preset J-test, 16 or 24 bit, which plays at 0 dB) on an output open in Exclusive mode at the
+  pattern's word length or longer, or play the same pattern from another source.
+- Set for the J-test sets the spectrum to 65536 points or more, the 7-term Blackman-Harris window and a linear average
+  until stopped; a longer average lowers the floor's spread, not the floor.
+
+H: The lines
+- The tone is the largest line of the spectrum, at the frequency $f_t$, and the pattern's rate $4f_t$; the lines $k$
+  lie at $k f_t/48$, and the reading takes $k = 1$ and $3$ and $k = 35$ to $61$, the lines within $13 f_t/48$ of the
+  tone.
+- Each line's level $M$ (dBc, relative to the tone) is set against $E$, the level the pattern gives it, and against the
+  floor $F$ beside it: the median bin between its neighbouring lines, as the power a line's lobe of bins would collect.
+- A line counts when $M$ stands more than Floor margin (dB) above $F$.
+
+H: The jitter
+- A jitter sideband $S$ adds to a line with an unknown phase, so, as amplitudes relative to the tone and with the noise
+  a lobe may hold, $f_a$, the floor plus the margin, a line that counts allows $S$ from $|M - E| - f_a$ to
+  $M + E + f_a$, and $S$ is the jitter $J = 4S/(2\pi f_t)$, peak to peak.
+- Jitter, at least is the largest lower end over the lines that count: the least jitter the lines prove; 0 where they
+  prove none.
+- When no line counts it reads < and the most jitter the lines allow.
+
+H: On the spectrum
+- A triangle in the channel's colour marks each line, its tip at the level the pattern gives it: filled when the line
+  counts, open when it lies within the floor.
