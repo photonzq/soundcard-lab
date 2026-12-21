@@ -8,8 +8,9 @@
 // frequency under its spectrum cursor on the browser channel "scm-spectrum-cursor" while the mouse hovers over its
 // spectrum; this window keeps the last one for the centre "Spectrum cursor".
 //
-// What it draws: the average (the RMS average of the completed records) as the trace, the record in progress lighter
-// beside it, and a progress bar of its fill; a spectrogram of the rows, one per completed record, and a 3D view of them
+// What it draws: the last completed record (the average Off, the newest row) or the average (the RMS average of the
+// completed records) as the trace, the record in progress lighter beside it while Record in progress is ticked, and
+// a progress bar of its fill with its text in a fixed slot (plan Section 99.15); a spectrogram of the rows, one per completed record, and a 3D view of them
 // drawn by the 3D waterfall's code (wf3d.js), each folding to its heading. Levels in the main spectrum's units
 // (units.js), per line or as a density, or relative to each trace's centre line, dBc and dBc/Hz; the frequency axis as
 // the offset from the centre, or absolute.
@@ -47,6 +48,9 @@ let lastRowAt = -Infinity, restDrawn = true;  // the 3D view drawn again once wh
 const d3 = Wf3d.stack();
 let d3Cols = null;
 let localMsgAt = -Infinity;  // when this window last said something on the Zoom panel's line itself
+// Each view's Clear (plan Section 99.15): the newest row it no longer draws, {generation, epoch, q}, or null; rows of
+// another setting or start are all drawn
+const clearMarks = {sg: null, d3: null};
 
 const num = id => { const v = String($(id).value).trim(); return v === "" ? NaN : parseFloat(v); };
 // The Zoom panel's line: this window's own words stay 5 s before the gateway's reply takes the line again.
@@ -119,6 +123,16 @@ function timeText(s) {
     return `${Number((s / 3600).toPrecision(3))} h`;
 }
 
+// A time for the progress text's fixed slot: three significant digits in µs, ms, s, min or h, padded on the left with
+// no-break spaces to 8 characters, which the slot's monospace font draws one digit wide each.
+function fixedTime(s) {
+    if (!Number.isFinite(s) || s < 0) return "-".padStart(8, "\u00A0");
+    const [v, u] = s < 1e-3 ? [s * 1e6, "µs"] : s < 1 ? [s * 1e3, "ms"] : s < 120 ? [s, "s"] :
+        s < 7200 ? [s / 60, "min"] : [s / 3600, "h"];
+    return `${Number(v.toPrecision(3))} ${u}`.padStart(8, "\u00A0");
+}
+const fixedCount = n => String(n).padStart(5, "\u00A0");  // up to N = 16 384, five digits
+
 for (let j = 0; j < DEMODS; j++) $("zs-demod").add(new Option(`${j + 1}`, `${j}`));
 buildSpans();
 
@@ -170,15 +184,18 @@ function zoomFields() {
     return {demod: demodNow(), stages: stagesNow(), points: pointsNow(), window: $("zs-window").value, count,
             rate: rateNow()};
 }
-function sendZoom() {
+function sendZoom(action = "set") {
     sentAt = performance.now();
-    return send(Object.assign({type: "zoom", action: "set"}, zoomFields()));
+    return send(Object.assign({type: "zoom", action}, zoomFields()));
 }
+// The average Off (plan Section 99.15): the window draws the newest row; the engine's average, kept until Clear, is
+// not drawn.
+const avgOff = () => $("zs-records").value === "off";
 
 // Start (or a new centre): the tapped demodulator's reference set as the Centre says, through the Lock-in page's own
 // message, then the zoom. A centre that breaks the band rule, a PLL that is off or no cursor yet is said and nothing is
-// sent.
-function start() {
+// sent. Single does the same with the zoom's action single: the gateway ends the acquisition and switches it off.
+function start(action = "set") {
     const j = demodNow(), d = demodCfg(j), h = d && d.harmonic > 0 ? d.harmonic : 1;
     const from = $("zs-from").value;
     let lockin = null, centre = null;
@@ -212,7 +229,7 @@ function start() {
     if (!send(lockin)) return false;
     localMsgAt = -Infinity;
     say("zs-msg", "", "");
-    return sendZoom();
+    return sendZoom(action);
 }
 
 // ---- following the gateway ----------------------------------------------------------------------------------------------
@@ -239,13 +256,17 @@ function showState(m) {
         follow("zs-lines", z.points);
         follow("zs-window", z.window);
         if (performance.now() - sentAt >= 3000 && document.activeElement !== $("zs-records")) {
-            follow("zs-records", z.count > 0 ? "count" : "clear");
+            // the engine knows a Count or none; Off, the window's own, and Until Clear both send none, so none leaves
+            // either as it is
+            if (z.count > 0) follow("zs-records", "count");
+            else if ($("zs-records").value === "count") follow("zs-records", "clear");
             if (z.count > 0 && document.activeElement !== $("zs-count")) $("zs-count").value = String(z.count);
         }
     }
     $("zs-on").textContent = z.on ? "Set" : "Start";
     $("zs-off").disabled = !z.on;
-    $("zs-clear").disabled = $("zs-stop").disabled = !z.on;
+    $("zs-clear").disabled = $("zs-stop").disabled = !z.on || avgOff();
+    $("zs-single").disabled = !!z.single;  // a single acquisition under way
     const msg = z.message && ScmReplies.mine(m, "zoom.message") ? z.message : "";
     if (performance.now() - localMsgAt > 5000) say("zs-msg", msg, z.level === "error" ? "status-error" : "");
     showDemod();
@@ -295,6 +316,10 @@ function takeRows(buf) {
     showSgInfo();
     requestDraw("sg");
     requestDraw("d3");
+    if (avgOff()) {  // the average Off draws the newest row: the plot and the Average panel's line follow it
+        showReading();
+        requestDraw("zs");
+    }
 }
 
 // A new row: the newest at the front; the 3D view's picture moves one step and the row is drawn at its back (design B
@@ -447,8 +472,12 @@ function drawMain() {
     }
     const s = frame, L = s.L, wholeEnbw = s.enbwLines * s.dx;
     const avg = sized("avg", L), prog = sized("prog", L);
-    const unit = levels(s.avg, wholeEnbw, avg);
-    const showProg = (s.info & 4) !== 0;
+    // the solid trace: the last completed record (the average Off) or the average; none before the first record
+    const last = avgOff() ? lastRow() : null;
+    const solid = avgOff() ? (last ? last.data : null) : (s.records > 0 ? s.avg : null);
+    let unit = levelUnit();
+    if (solid) unit = levels(solid, wholeEnbw, avg); else avg.fill(NaN);
+    const showProg = $("zs-live").checked && (s.info & 4) !== 0;
     if (showProg) levels(s.prog, s.progEnbwHz, prog); else prog.fill(NaN);
     const {top, bottom} = yRange([avg, prog]);
     showScale();
@@ -465,14 +494,15 @@ function drawMain() {
     c.setLineDash([]);
     const Lk = look();
     if (showProg) tracePath(c, P, prog, ax, s, top, bottom, Wf3d.mix(Lk.bg, Lk.lineRgb, 0.4), 1);
-    if (s.records > 0) tracePath(c, P, avg, ax, s, top, bottom, Lk.line, 1.5);
+    if (solid) tracePath(c, P, avg, ax, s, top, bottom, Lk.line, 1.5);
     if (hoverX !== null) {  // the readout's line
         c.strokeStyle = cssVar("--frame");
         c.beginPath(); c.moveTo(lineAt(hoverX, P.dpr), P.m.t); c.lineTo(lineAt(hoverX, P.dpr), P.m.t + P.ph); c.stroke();
     }
     P.unclip();
+    if (!solid && !showProg) P.message("The first record is still filling");
     P.frame(ax.unit, unit);
-    if (s.flags & FLAG_HELD) P.held("average stopped");
+    if ((s.flags & FLAG_HELD) && !avgOff()) P.held("average stopped");
     const on = state && state.zoom && state.zoom.on;
     const quiet = performance.now() - frameAt > Math.max(3000, 3000 / rateNow());
     if (on && quiet) P.stale("no new result for 3 s");
@@ -487,7 +517,7 @@ function showReadout(ax, avg, prog, unit) {
     const f = ax.at(u), i = Math.max(0, Math.min(s.L - 1, Math.round((f - ax.base - s.x0) / s.dx)));
     const fl = ax.base + s.x0 + i * s.dx;
     const parts = [`${fmt(fl / ax.scale, s.dx / ax.scale / 10)} ${ax.unit.split(" ")[0]}`];
-    if (Number.isFinite(avg[i])) parts.push(`average ${avg[i].toFixed(1)} ${unit}`);
+    if (Number.isFinite(avg[i])) parts.push(`${avgOff() ? "last record" : "average"} ${avg[i].toFixed(1)} ${unit}`);
     if (Number.isFinite(prog[i])) parts.push(`in progress ${prog[i].toFixed(1)}`);
     say("zs-readout", parts.join("  "));
 }
@@ -508,14 +538,14 @@ function showProgress() {
     if (!frame) return;
     const s = frame, fout = s.rate / Math.pow(2, s.m);
     $("zs-progress").value = s.N > 0 ? s.n / s.N : 0;
-    say("zs-progress-text", `${s.n} of ${s.N}, ${timeText(s.n / fout)} of ${timeText(s.N / fout)}`);
+    say("zs-progress-text", `${fixedCount(s.n)} of ${fixedCount(s.N)}, ${fixedTime(s.n / fout)} of ${fixedTime(s.N / fout)}`);
 }
 
 function showReading() {
     const s = frame;
     const on = state && state.zoom && state.zoom.on;
     if (!s) {
-        say("zs-r-centre", ""); say("zs-r-span", ""); say("zs-r-res", "");
+        say("zs-r-centre", ""); say("zs-r-span", ""); showResolution("", "", "");
         say("zs-r-state", on ? "Waiting for the zoom's first result." : "The zoom is off.", "");
         say("zs-avg-info", "");
         return;
@@ -525,18 +555,54 @@ function showReading() {
         `following PLL ${d.ref_index + 1}` : "a fixed oscillator") : "";
     say("zs-r-centre", `Centre ${Engineering.cursorFrequency(s.centre, s.dx / 10)}, demodulator ${s.demod + 1}${ref ? ", " + ref : ""}`);
     say("zs-r-span", `Span ${spanText(SPAN_SHARE * fout)}, lines ${spanText(s.dx)} apart; output ${spanText(fout).replace("Hz", "Sa/s")} (m = ${s.m})`);
-    const resNow = s.info & 4 ? spanText(s.progEnbwHz) : "-", resWhole = spanText(s.enbwLines * s.dx);
-    say("zs-r-res", `Resolution ${resNow} now, ${resWhole} whole; record ${timeText(s.N / fout)}`);
+    showResolution(s.info & 4 ? spanText(s.progEnbwHz) : "-", spanText(s.enbwLines * s.dx), timeText(s.N / fout));
     const clips = [(s.info & 1) && "an averaged record held a clipped sample", (s.info & 2) && "the record in progress holds one"]
         .filter(Boolean);
     const lost = s.lost ? `${s.lost} record${s.lost === 1 ? "" : "s"} lost (the engine's worker fell behind)` : "";
     const text = [s.state === 2 ? "Running" : stateText(s).replace(/^./, ch => ch.toUpperCase()), ...clips, lost]
         .filter(Boolean).join("; ") + ".";
     say("zs-r-state", text, s.state === 2 && !clips.length && !lost ? "" : "status-warning");
-    const avg = s.records === 0 ? "No record averaged yet" :
+    const last = avgOff() ? lastRow() : null;
+    const avg = avgOff() ? (last ? "Off: the last completed record is drawn" +
+        (rowCtx && rowCtx.rpr > 1 ? `, the average of ${rowCtx.rpr} records as its row is` : "") :
+        "Off: no record completed yet") : s.records === 0 ? "No record averaged yet" :
         `${s.records} record${s.records === 1 ? "" : "s"} averaged` +
         (s.flags & FLAG_COMPLETE ? `: complete` : s.count ? ` of ${s.count}` : "") + (s.flags & FLAG_HELD ? ", stopped" : "");
     say("zs-avg-info", avg + ".");
+}
+
+// The resolution readout: the record in progress's and a whole record's in slots of fixed width (plan Section 99.15),
+// the record's length after them; the whole line is the paragraph's title.
+function showResolution(now, whole, rec) {
+    for (const [id, t] of [["zs-r-res-now", now], ["zs-r-res-whole", whole], ["zs-r-res-rec", rec]])
+        if ($(id).textContent !== t) $(id).textContent = t;
+    const title = now || whole ? `Resolution ${now} now, ${whole} whole; record ${rec}` : "";
+    if ($("zs-r-res").title !== title) $("zs-r-res").title = title;
+}
+
+// The newest row of the frame's setting and start: the last completed record when the average is Off.
+function lastRow() {
+    const s = frame;
+    if (!s || !rowCtx || !rows.length) return null;
+    return rowCtx.generation === s.generation && rowCtx.epoch === s.epoch && rowCtx.L === s.L ? rows[0] : null;
+}
+
+// The rows a view draws: those newer than its Clear's mark, or all of them for a mark of another setting or start.
+function shownRows(v) {
+    const k = clearMarks[v];
+    if (!k || !rowCtx || k.generation !== rowCtx.generation || k.epoch !== rowCtx.epoch) return rows;
+    let n = 0;
+    while (n < rows.length && rows[n].q > k.q) n++;
+    return n === rows.length ? rows : rows.slice(0, n);
+}
+// Clear on a view: its mark at the newest row, and the gateway's kept rows dropped, so that a reload does not bring
+// them back; the other view and the last record keep theirs.
+function clearView(v) {
+    clearMarks[v] = rows.length && rowCtx ? {generation: rowCtx.generation, epoch: rowCtx.epoch, q: rows[0].q} : null;
+    send({type: "zoom", action: "clear_rows"});
+    if (v === "d3") d3RepaintDue = true;
+    showSgInfo();
+    requestDraw(v);
 }
 
 // ---- the spectrogram ------------------------------------------------------------------------------------------------------
@@ -554,10 +620,11 @@ function rowLevels(row) {
 
 function showSgInfo() {
     if (!rowCtx) { say("zs-sg-info", ""); say("zs-3d-info", ""); return; }
-    const text = `${rows.length} row${rows.length === 1 ? "" : "s"}, ${timeText(rowCtx.rowSeconds)} each` +
+    const sgRows = shownRows("sg"), d3Rows = shownRows("d3");
+    const text = `${sgRows.length} row${sgRows.length === 1 ? "" : "s"}, ${timeText(rowCtx.rowSeconds)} each` +
         (rowCtx.rpr > 1 ? ` (${rowCtx.rpr} records)` : "");
     say("zs-sg-info", text);
-    say("zs-3d-info", `${Math.min(rows.length, slicesN())} of ${slicesN()} slices`);
+    say("zs-3d-info", `${Math.min(d3Rows.length, slicesN())} of ${slicesN()} slices`);
 }
 
 let sgImage = null;
@@ -566,6 +633,7 @@ function drawSg() {
     if (!P.visible) return;
     P.m.l = 64; P.m.r = 16;
     P.begin();
+    const rows = shownRows("sg");  // this view's rows: those after its Clear
     if (!rows.length || !rowCtx) {
         P.message("One row comes with each completed record");
         P.frame("", "");
@@ -625,6 +693,7 @@ const d3Key = (g, C, sc, L) => [g.W, g.H, g.n, g.hs, g.dy, g.dx, C.key, sc.top, 
                                 L.line, L.marker, L.bg.join(","), $("zs-level").value, CalUnits.system()].join("|");
 // The slices, newest first, as many as the stack and the places past its front show.
 function slices3d(g) {
+    const rows = shownRows("d3");  // this view's rows: those after its Clear
     const n = Math.min(rows.length, g.n + Wf3d.spill(g));
     const out = new Array(n);
     for (let k = 0; k < n; k++) out[k] = {data: rowLevels(rows[k]), brk: rows[k].brk};
@@ -635,7 +704,7 @@ function draw3d() {
     if (!P.visible) return;
     P.m.l = 64; P.m.r = 72;
     P.begin();
-    if (!rows.length || !rowCtx) {
+    if (!shownRows("d3").length || !rowCtx) {
         P.message("One slice comes with each completed record");
         P.frame("", "");
         return;
@@ -677,7 +746,11 @@ for (const v of ["sg", "3d"]) {
 // ---- the controls -------------------------------------------------------------------------------------------------------
 
 const zoomOn = () => !!(state && state.zoom && state.zoom.on);
-$("zs-on").addEventListener("click", start);
+$("zs-on").addEventListener("click", () => start());
+$("zs-single").addEventListener("click", () => start("single"));
+$("zs-sg-clear").addEventListener("click", () => clearView("sg"));
+$("zs-3d-clear").addEventListener("click", () => clearView("d3"));
+$("zs-live").addEventListener("change", () => requestDraw("zs"));
 $("zs-off").addEventListener("click", () => send({type: "zoom", action: "off"}));
 $("zs-clear").addEventListener("click", () => send({type: "zoom", action: "clear"}));
 $("zs-stop").addEventListener("click", () => send({type: "zoom", action: frame && (frame.flags & FLAG_HELD) ? "continue" : "stop"}));
@@ -695,6 +768,11 @@ for (const id of ["zs-span", "zs-lines", "zs-window", "zs-records", "zs-count", 
     $(id).addEventListener("change", () => {
         showFrom();
         showRate();
+        if (id === "zs-records") {  // Off or an average: the line, the plot and its buttons at once
+            showReading();
+            requestDraw("zs");
+            $("zs-clear").disabled = $("zs-stop").disabled = !zoomOn() || avgOff();
+        }
         if (zoomOn()) {
             const bad = id === "zs-span" && frame ? bandProblem(frame.centre) : null;
             if (bad) sayLocal(bad); else sendZoom();

@@ -6,7 +6,9 @@
 // it finds later. Each pass, the engine's newest result in the slot "zoom" goes to the pages that show the view "zoom"
 // as a binary message of kind 10 (the average and the record in progress, newest only), and its rows not sent yet as
 // one of kind 11 (a time series); the gateway keeps the newest rows of the zoom running (at most 4 MiB, 256 rows) and
-// sends them to a page that starts showing the view, so that a window opened again shows them.
+// sends them to a page that starts showing the view, so that a window opened again shows them. A single acquisition
+// (plan Section 99.15) sets the zoom, waits for the average as set, one record without a count, and switches the zoom
+// off; the page's clear_rows drops the kept rows, so that a window opened later starts from new ones.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -34,6 +36,14 @@ std::string g_level = "ok";  // "ok" or "error"
 uint64_t g_n = 0;            // the number of the result read last
 Result g_res;
 double g_tag = 0.0;          // the number of the setting sent last
+// A single acquisition under way (plan Section 99.15): the tag of its setting, whose results alone count, and the
+// records it waits for. Not stored with the settings: a gateway started again runs the zoom as set, not a single.
+struct Single {
+    bool on = false;
+    double tag = 0.0;
+    uint64_t target = 1;
+};
+Single g_single;
 
 // The rows sent so far: of which setting and reset, and the newest row's last record.
 uint64_t g_rows_gen = 0, g_rows_epoch = UINT64_MAX;
@@ -144,6 +154,12 @@ void forget_rows() {
     g_rows_last = -1;
 }
 
+// The kept rows dropped (the page's clear_rows), the newest one sent remembered, so that no row is sent twice.
+void drop_kept_rows() {
+    g_kept.clear();
+    g_kept_bytes = 0;
+}
+
 // The result's rows not sent yet: kept, and sent to the pages that show the view.
 void take_rows(const Result& r, const ZoomResultInfo& info) {
     if (info.generation != g_rows_gen || info.epoch != g_rows_epoch) {  // another setting or a reset: rows anew
@@ -201,14 +217,16 @@ void zoom_init() {
     store_default("zoom", "zoom");
 }
 
-// The page message {"type": "zoom", "action": "set" | "off" | "clear" | "stop" | "continue", ...} (interfaces.md,
-// Section 40.3).
+// The page message {"type": "zoom", "action": "set" | "single" | "off" | "clear" | "stop" | "continue" |
+// "clear_rows", ...} (interfaces.md, Section 40.3).
 bool zoom_handle(const char* kind, const Msg* m) {
     if (std::strcmp(kind, "zoom") != 0) return false;
     yyjson_mut_doc* d = G->store.doc;
     yyjson_mut_val* c = cfg();
     const std::string action = mstr(m, "action", "");
-    if (action == "set") {
+    if (action == "set" || action == "single") {
+        const bool single = action == "single";
+        g_single.on = false;  // a setting, or another single, ends one under way
         // the candidate: the stored settings with the fields given, kept only when the engine takes them
         yyjson_mut_val* next = jcopy(d, c);
         static const char* const kInts[] = {"demod", "stages", "points", "count"};
@@ -222,9 +240,22 @@ bool zoom_handle(const char* kind, const Msg* m) {
         if (mstr_in(m, "window", kWindowNames, kProcWindows)) jset_str(d, next, "window", mstr(m, "window", "hft144d"));
         jset_bool(d, next, "on", true);
         if (G->engine == nullptr || !has_slot()) {
+            if (single) {  // a single acquisition needs the engine now; the setting is left as it was
+                say("a single acquisition needs the engine", "error");
+                return true;
+            }
             yyjson_mut_obj_put(G->store.root, yyjson_mut_strcpy(d, "zoom"), next);
             say("the zoom needs the engine; it starts when the engine is found", "ok");
             return true;
+        }
+        // A single on a zoom that runs starts its average again first: the setting sent after it carries a new tag,
+        // and only results with that tag count, so a result from before the Clear cannot end the acquisition.
+        if (single && jbool(c, "on", false)) {
+            CmdResult cl = gw_cmd(CMD_ZOOM_AVERAGE, 0, {}, {0});
+            if (!cmd_ok(&cl)) {
+                say(gw_said(cl), "error");
+                return true;
+            }
         }
         CmdResult r = send_set(next);
         if (!cmd_ok(&r)) {
@@ -233,10 +264,18 @@ bool zoom_handle(const char* kind, const Msg* m) {
         }
         jset_int(d, next, "generation", static_cast<int64_t>(r.results[0]));
         yyjson_mut_obj_put(G->store.root, yyjson_mut_strcpy(d, "zoom"), next);
-        say(r.reply, "ok");
+        if (single) {
+            const int64_t count = jint(next, "count", 0);
+            g_single = {true, g_tag, count > 0 ? static_cast<uint64_t>(count) : 1u};
+            say("single acquisition: " + std::to_string(g_single.target) + (g_single.target == 1 ? " record" : " records"),
+                "ok");
+        } else {
+            say(r.reply, "ok");
+        }
         return true;
     }
     if (action == "off") {
+        g_single.on = false;
         jset_bool(d, c, "on", false);
         if (G->engine != nullptr) {
             CmdResult r = gw_cmd(CMD_ZOOM_OFF, 0);
@@ -257,7 +296,11 @@ bool zoom_handle(const char* kind, const Msg* m) {
         say(cmd_ok(&r) ? std::string(r.reply) : gw_said(r), cmd_ok(&r) ? "ok" : "error");
         return true;
     }
-    say("zoom: action must be set, off, clear, stop or continue", "error");
+    if (action == "clear_rows") {  // the rows kept for a window opened later; the windows open keep theirs
+        drop_kept_rows();
+        return true;
+    }
+    say("zoom: action must be set, single, off, clear, stop, continue or clear_rows", "error");
     return true;
 }
 
@@ -283,6 +326,17 @@ void zoom_tick() {
     take_rows(g_res, info);
     if (info.lines == 0) return;
     gw_send_frame(V_ZOOM, traces_frame(g_res, info));
+    // A single acquisition ends once a result of its setting holds the records it waits for: the zoom is switched off
+    // after that result's traces and rows went out, and its rows and frame stay for the windows.
+    if (g_single.on && info.tag == g_single.tag && g_res.h.segments >= g_single.target) {
+        g_single.on = false;
+        jset_bool(G->store.doc, cfg(), "on", false);
+        CmdResult r = gw_cmd(CMD_ZOOM_OFF, 0);
+        const uint64_t n = g_res.h.segments;
+        say(cmd_ok(&r) ? "single acquisition done: " + std::to_string(n) + (n == 1 ? " record" : " records")
+                       : gw_said(r), cmd_ok(&r) ? "ok" : "error");
+        G->state_dirty = true;
+    }
 }
 
 // A page that starts showing the view gets the kept rows (the newest trace comes from the frames' cache).
@@ -297,5 +351,6 @@ void zoom_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     yyjson_mut_val* z = jcopy(d, cfg());
     jset_reply(d, z, "message", g_message, "zoom.message");
     jset_str(d, z, "level", g_level);
+    jset_bool(d, z, "single", g_single.on);  // a single acquisition under way
     jset_val(d, m, "zoom", z);
 }

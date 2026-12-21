@@ -100,11 +100,15 @@ async def window(cdp, base, out):
     await zr.open_page(cdp, base, "/static/zoomspectrum.html", "typeof takeTraces === 'function' && typeof d3 === 'object'")
     await cdp.js(SYNTH)
     await cdp.js("showState(__state); true")
+    # the average Until Clear first: the frame's average is the solid trace (the window opens with the average Off,
+    # whose solid trace is the newest row, checked after the rows below; plan Section 99.15)
+    await cdp.js("document.getElementById('zs-records').value = 'clear'; true")
     await cdp.js("takeTraces(__traces(12, 512)); true")
     await settle(cdp)
     lit = await cdp.js("""(() => { const P = plot, d = P.ctx.getImageData(P.m.l * P.dpr, P.m.t * P.dpr, P.pw * P.dpr, P.ph * P.dpr).data;
       let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 200 || d[i + 1] < 200) n++; return n; })()""")
-    check("the zoom's plot drew its traces (pixels darker than the background)", lit > 500, f"{lit} pixels")
+    check("the zoom's plot drew its traces, the average Until Clear (pixels darker than the background)", lit > 500,
+          f"{lit} pixels")
     prog = await cdp.js("document.getElementById('zs-progress').value")
     check("the progress bar a quarter filled", abs(prog - 0.25) < 1e-9, f"value {prog}")
     # rows one at a time: the 3D view by design B
@@ -114,6 +118,15 @@ async def window(cdp, base, out):
     await settle(cdp)
     n = await cdp.js("rows.length")
     check("40 rows kept", n == 40, f"rows {n}")
+    # the average Off, as the window opens, without the record in progress: the newest row alone as the solid trace
+    await cdp.js("document.getElementById('zs-records').value = 'off'; document.getElementById('zs-live').checked = false; "
+                 "requestDraw.now('zs'); true")
+    await settle(cdp)
+    lit = await cdp.js("""(() => { const P = plot, d = P.ctx.getImageData(P.m.l * P.dpr, P.m.t * P.dpr, P.pw * P.dpr, P.ph * P.dpr).data;
+      let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 200 || d[i + 1] < 200) n++; return n; })()""")
+    check("the average Off without the record in progress: the last record drawn alone (pixels darker than the "
+          "background)", lit > 500, f"{lit} pixels")
+    await cdp.js("document.getElementById('zs-live').checked = true; requestDraw.now('zs'); true")
     shifted = await cdp.js(PIXELS)
     await cdp.js("d3RepaintDue = true; requestDraw.now('d3'); true")
     await settle(cdp)

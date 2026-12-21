@@ -6,7 +6,11 @@
 //     Continue) and 86 (off), and an action it does not know;
 //   - the engine's results read from a zoom slot in shared memory and passed on to a page that shows the view "zoom"
 //     (the remote page stands in for one): the kind 10 message field by field, the rows as kind 11 messages, each row
-//     sent once, and the rows kept sent to a page that starts showing the view, marked as history.
+//     sent once, and the rows kept sent to a page that starts showing the view, marked as history;
+//   - plan Section 99.15: clear_rows (no kept rows for a page that starts showing the view, no row sent twice) and a
+//     single acquisition (Clear first while the zoom runs, then a setting with a new tag; ended by a result of that
+//     tag with the records it waits for, the zoom then switched off; one record without a count; a setting cancels
+//     it).
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; at the end the number
 // that failed. Exit code 1 if any failed.
 #include <cmath>
@@ -161,8 +165,9 @@ static float f32_at(const std::string& s, size_t off) {
 
 // Publish a zoom result as the engine's worker does (results_layout.h, RES_ZOOM): L lines, the average's line i at
 // -100 + i / 10, the record in progress's at -120 + i / 10, rows r with their lines at -140 + r + i / 100, the rows'
-// last records first_row .. first_row + rows - 1.
-static void publish_zoom(void* base, uint32_t L, uint32_t rows, uint64_t first_row, uint64_t epoch) {
+// last records first_row .. first_row + rows - 1; tag and segments as the result's setting and records averaged.
+static void publish_zoom(void* base, uint32_t L, uint32_t rows, uint64_t first_row, uint64_t epoch, double tag = 2.0,
+                         uint64_t segments = 7) {
     ResultBuffer* b = results_begin(base, 0);
     float* v = results_values(b);
     for (uint32_t i = 0; i < L; ++i) {
@@ -185,7 +190,7 @@ static void publish_zoom(void* base, uint32_t L, uint32_t rows, uint64_t first_r
     b->x0 = -50.0 * 5.859375;
     b->dx = 5.859375;
     b->sample_rate = 48000.0;
-    b->segments = 7;
+    b->segments = segments;
     b->window = 7;
     b->average_count = 7;
     b->enbw_bins = 4.5386048;
@@ -196,7 +201,7 @@ static void publish_zoom(void* base, uint32_t L, uint32_t rows, uint64_t first_r
     info.first_out = 3718;
     info.lost = 3;
     info.centre_hz = 1000.0;
-    info.tag = 2.0;
+    info.tag = tag;
     info.progress_enbw_hz = 40.5;
     info.state = 2;
     info.demod = 2;
@@ -326,6 +331,82 @@ static void check_results() {
     gr = remote_latest("zoom_rows", rows.seq, 0.0, &rows);
     report(gr, "kind 11 after a reset", gr ? "yes" : "no", "yes", gr ? 0 : 1, 0);
     if (gr) check_num("after a reset: row 0 sent again (its epoch 2)", u32_at(*rows.data, 88), 2, 0);
+
+    // clear_rows (plan Section 99.15): the kept rows dropped, the newest row sent remembered
+    handle(R"({"type":"zoom","action":"clear_rows"})");
+    gw_lock();
+    zoom_views_added(page, 1u << V_ZOOM);
+    gw_unlock();
+    gr = remote_latest("zoom_rows", rows.seq, 0.0, &rows);
+    report(!gr, "clear_rows: no kept rows for a page that starts showing the view", gr ? "sent" : "none", "none",
+           gr ? 1 : 0, 0);
+    publish_zoom(rm.base, L, 1, 0, 2);  // row 0 of epoch 2 once more
+    gw_lock();
+    zoom_tick();
+    gw_unlock();
+    gr = remote_latest("zoom_rows", rows.seq, 0.0, &rows);
+    report(!gr, "clear_rows: a row sent before is not sent again", gr ? "sent" : "none", "none", gr ? 1 : 0, 0);
+
+    // Single (plan Section 99.15), the zoom on: Clear, then the setting with a new tag
+    size_t n0 = sent_count();
+    handle(R"({"type":"zoom","action":"single","count":3})");
+    std::vector<Sent> since;
+    {
+        std::lock_guard<std::mutex> g(g_mu);
+        since.assign(g_sent.begin() + static_cast<long>(n0), g_sent.end());
+    }
+    check_num("single while on: two commands", since.size(), 2, 0);
+    if (since.size() == 2) {
+        check_num("single while on: first Clear (code 87, 0)", since[0].code, CMD_ZOOM_AVERAGE, 0);
+        check_num("single while on: Clear's action 0", since[0].iargs.empty() ? -1 : since[0].iargs[0], 0, 0);
+        check_num("single while on: then the setting (code 85)", since[1].code, CMD_ZOOM_SET, 0);
+        check_num("single: its count 3", since[1].iargs.size() > 3 ? since[1].iargs[3] : -1, 3, 0);
+    }
+    const double tag = last_sent().args.size() > 1 ? last_sent().args[1] : -1.0;
+    yyjson_val* z = zoom_state_now();
+    check_num("single: under way in the state", znum(z, "single"), 1, 0);
+    check_str("single: the reply", zstr(z, "message"), "single acquisition: 3 records");
+    publish_zoom(rm.base, L, 0, 0, 2, tag - 1.0, 5);  // a result of the setting before: does not count
+    gw_lock();
+    zoom_tick();
+    gw_unlock();
+    z = zoom_state_now();
+    check_num("single: a result of another tag does not end it", znum(z, "single"), 1, 0);
+    publish_zoom(rm.base, L, 0, 0, 2, tag, 2);
+    gw_lock();
+    zoom_tick();
+    gw_unlock();
+    z = zoom_state_now();
+    check_num("single: 2 of 3 records does not end it", znum(z, "single"), 1, 0);
+    check_num("single: the zoom still on", znum(z, "on"), 1, 0);
+    publish_zoom(rm.base, L, 0, 0, 2, tag, 3);
+    gw_lock();
+    zoom_tick();
+    gw_unlock();
+    z = zoom_state_now();
+    check_num("single: 3 of 3 ends it", znum(z, "single"), 0, 0);
+    check_num("single ended: the zoom switched off (code 86)", last_sent().code, CMD_ZOOM_OFF, 0);
+    check_num("single ended: off in the state", znum(z, "on"), 0, 0);
+    check_str("single ended: the reply", zstr(z, "message"), "single acquisition done: 3 records");
+    // the zoom off: no Clear; without a count, one record
+    n0 = sent_count();
+    handle(R"({"type":"zoom","action":"single","count":0})");
+    check_num("single while off: the setting alone", sent_count() - n0, 1, 0);
+    check_num("single while off: code 85", last_sent().code, CMD_ZOOM_SET, 0);
+    z = zoom_state_now();
+    check_str("single without a count: one record", zstr(z, "message"), "single acquisition: 1 record");
+    publish_zoom(rm.base, L, 0, 0, 2, last_sent().args.size() > 1 ? last_sent().args[1] : -1.0, 1);
+    gw_lock();
+    zoom_tick();
+    gw_unlock();
+    z = zoom_state_now();
+    check_str("single without a count: ended after one record", zstr(z, "message"), "single acquisition done: 1 record");
+    // a setting cancels a single under way
+    handle(R"({"type":"zoom","action":"single","count":0})");
+    handle(R"({"type":"zoom","action":"set"})");
+    z = zoom_state_now();
+    check_num("a setting during a single cancels it", znum(z, "single"), 0, 0);
+    check_num("  the zoom stays on", znum(z, "on"), 1, 0);
     results_close(G->results);
     G->results = nullptr;
     shm_close(&rm);
@@ -405,7 +486,8 @@ int main() {
     check_str("clear while off: it says so", zstr(z, "message"), "the zoom is off");
     handle(R"({"type":"zoom","action":"jump"})");
     z = zoom_state_now();
-    check_str("an action it does not know", zstr(z, "message"), "zoom: action must be set, off, clear, stop or continue");
+    check_str("an action it does not know", zstr(z, "message"),
+              "zoom: action must be set, single, off, clear, stop, continue or clear_rows");
     if (G->results) results_close(G->results);
     G->results = nullptr;
     shm_close(&rm);

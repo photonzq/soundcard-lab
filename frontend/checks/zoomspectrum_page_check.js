@@ -79,6 +79,7 @@ for (const m of html.matchAll(/<(\w+)\b[^>]*\bid="([\w-]+)"[^>]*>/g)) {
     const el = element(id, {hidden: /\bhidden\b/.test(whole), tag});
     const val = /\bvalue="([^"]*)"/.exec(whole);
     if (tag === "input" && val) el.value = val[1];
+    if (tag === "input" && /\bchecked\b/.test(whole)) el.checked = true;  // a box ticked at first
     if (tag === "select") {
         const body = html.slice(m.index, html.indexOf("</select>", m.index));
         el.options = [...body.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)<\/option>/g)]
@@ -289,7 +290,9 @@ function traces({L = 101, n = 32, N = 128, state = 2, records = 4, count = 0, fl
 }
 deliverBin(traces({avg: i => (i === 50 ? -6 : -100), prog: i => (i === 50 ? -6.5 : -105)}));
 check("the progress bar: n / N", elements["zs-progress"].value, 32 / 128, 1e-12);
-check("  and its text names the record's time (1 = yes)", yes(/32 of 128, 0\.0427 s of 0\.171 s/.test(elements["zs-progress-text"].textContent)), 1, 0);
+checkText("  and its text: n of N and their times, in its fixed slot (no-break spaces as padding)",
+          elements["zs-progress-text"].textContent,
+          "\u00A0\u00A0\u00A032 of \u00A0\u00A0128, \u00A042.7 ms of \u00A0\u00A0171 ms");
 check("the reading: the span and the spacing (1 = yes)", yes(/Span 585\.9 Hz, lines 5\.859 Hz apart/.test(elements["zs-r-span"].textContent)), 1, 0);
 check("the average's count (1 = yes)", yes(/4 records averaged/.test(elements["zs-avg-info"].textContent)), 1, 0);
 // the levels: per line, density, dBc and dBc/Hz of the average's centre line and of a line beside it
@@ -355,6 +358,88 @@ const g = run("d3Geometry(d3Plot)");
 check("  copied one step toward the front: x by -dx", shift ? shift.args[1] : NaN, -g.dx, 0);
 check("  y by +dy", shift ? shift.args[2] : NaN, g.dy, 0);
 void before;
+
+console.log("the controls of plan Section 99.15");
+// the progress text: 36 characters whatever the values, in the monospace slot the markup gives it
+check("the progress text: 36 characters at n = 32 of N = 128", elements["zs-progress-text"].textContent.length, 36, 0);
+deliverBin(traces({n: 1000, N: 16384, avg: i => (i === 50 ? -6 : -100), prog: i => (i === 50 ? -6.5 : -105)}));
+checkText("  at n = 1000 of N = 16384 (1.33 s of 21.8 s at 750 Sa/s)", elements["zs-progress-text"].textContent,
+          "\u00A01000 of 16384, \u00A0\u00A01.33 s of \u00A0\u00A021.8 s");
+check("  36 characters", elements["zs-progress-text"].textContent.length, 36, 0);
+check("  the slot: class fw (monospace, right-aligned) and 36ch wide (1 = yes)",
+      yes(/id="zs-progress-text" class="small value fw"/.test(html) && /#zs-progress-text \{ width: 36ch; \}/.test(html)), 1, 0);
+// the resolution readout: the two resolutions in slots of their own
+deliverBin(traces({avg: i => (i === 50 ? -6 : -100), prog: i => (i === 50 ? -6.5 : -105)}));
+checkText("the resolution now, in its slot", elements["zs-r-res-now"].textContent, "40 Hz");
+checkText("  a whole record's, in its slot", elements["zs-r-res-whole"].textContent, "26.59 Hz");
+checkText("  the line whole in its title", elements["zs-r-res"].title, "Resolution 40 Hz now, 26.59 Hz whole; record 0.171 s");
+check("  both slots class fw, 9ch wide (1 = yes)", yes(/id="zs-r-res-now" class="fw"/.test(html) &&
+      /id="zs-r-res-whole" class="fw"/.test(html) && /#zs-r-res \.fw \{ width: 9ch; \}/.test(html)), 1, 0);
+// the average Off, first in the list and chosen at first
+check("Records: Off first and chosen in the markup (1 = yes)",
+      yes(/<option value="off" selected>Off<\/option>\s*<option value="clear">Until Clear<\/option>/.test(html)), 1, 0);
+deliverText(baseState({on: true, demod: 2, stages: 6, points: 128, window: "hann", count: 0}));
+setSel("zs-records", "off");
+check("Off: Clear and Stop have nothing to act on (1 = both disabled)",
+      yes(elements["zs-clear"].disabled && elements["zs-stop"].disabled), 1, 0);
+checkText("  the state's count of 0 leaves Off as it is", (deliverText(baseState({on: true, demod: 2, stages: 6, points: 128,
+          window: "hann", count: 0})), elements["zs-records"].value), "off");
+deliverBin(rowsMsg([0], {epoch: 9}));  // rows of another start than the frame's: no last record yet
+deliverBin(traces({avg: i => (i === 50 ? -6 : -100), prog: i => (i === 50 ? -6.5 : -105)}));
+checkText("  before the first record: the Average panel says so", elements["zs-avg-info"].textContent,
+          "Off: no record completed yet.");
+const hoverAt = x => { run(`hoverX = ${x}`); run("requestDraw.now('zs')"); return elements["zs-readout"].textContent; };
+elements["zs-live"].checked = false;
+elements["zs-live"].dispatchEvent({type: "change"}); flush();
+run("requestDraw.now('zs')");
+const said = elements["zs"].ctx.ops.some(o => o.name === "fillText" && o.args[0] === "The first record is still filling");
+check("  without the record in progress and before the first record: the plot says it is filling (1 = yes)", yes(said), 1, 0);
+deliverBin(rowsMsg([0, 1, 2], {epoch: 1, level: -90}));  // three completed records of the frame's start
+checkText("  with rows: the last record drawn, says the Average panel", elements["zs-avg-info"].textContent,
+          "Off: the last completed record is drawn.");
+let ro = hoverAt(64 + 0.6 * run("plot.pw"));
+check(`  the readout names the last record and no record in progress ("${ro}") (1 = yes)`,
+      yes(/last record -?\d/.test(ro) && !/in progress/.test(ro)), 1, 0);
+check("  the solid trace is the newest row (record 2: -92 dBFS beside the centre line)",
+      run("(() => { const o = new Float32Array(101); levels(lastRow().data, 1, o); return o[60]; })()"), -92, 1e-6);
+elements["zs-live"].checked = true;
+elements["zs-live"].dispatchEvent({type: "change"}); flush();
+ro = hoverAt(64 + 0.6 * run("plot.pw"));
+check(`  Record in progress ticked: the readout has it too ("${ro}") (1 = yes)`, yes(/in progress -?\d/.test(ro)), 1, 0);
+run("hoverX = null");
+// Single: the reference as Start sends it, then the zoom's single with the window's settings
+let n5 = ws.sent.length;
+setSel("zs-from", "typed");
+elements["zs-centre"].value = "1000";  // inside the band rule at m = 6
+n5 = ws.sent.length;
+elements["zs-single"].click(); flush();
+const sg1 = sentSince(n5), zm = sg1.find(m => m.type === "zoom");
+checkText("Single: the Lock-in's message, then the zoom's single", sg1.map(m => m.type + ":" + m.action).join(","),
+          `lockin:${sg1[0].action},zoom:single`);
+check("  with the window's settings, no count with Off (1 = yes)",
+      yes(zm && zm.demod === 2 && zm.stages === 6 && zm.points === parseInt(elements["zs-lines"].value, 10) &&
+          zm.window === elements["zs-window"].value && zm.count === 0), 1, 0);
+deliverText(baseState({on: true, demod: 2, stages: 6, points: 128, window: "hann", count: 0, single: true}));
+check("  disabled while the gateway acquires (1 = yes)", yes(elements["zs-single"].disabled), 1, 0);
+deliverText(baseState({on: false, demod: 2, stages: 6, points: 128, window: "hann", count: 0, single: false}));
+check("  enabled again once it ended (1 = yes)", yes(!elements["zs-single"].disabled), 1, 0);
+// Clear on each view: its own rows from its mark on, and the gateway's kept rows dropped
+deliverBin(rowsMsg([0, 1, 2, 3], {epoch: 1}));
+n5 = ws.sent.length;
+elements["zs-sg-clear"].click(); flush();
+checkText("Clear on the spectrogram sends clear_rows", sentSince(n5).map(m => m.action).join(","), "clear_rows");
+check("  the spectrogram empty (1 = \"0 rows\")", yes(/^0 rows/.test(elements["zs-sg-info"].textContent)), 1, 0);
+checkText("  the 3D view keeps its slices", elements["zs-3d-info"].textContent, "4 of 40 slices");
+deliverBin(rowsMsg([4, 5], {epoch: 1}));
+check("  new rows come to it (1 = \"2 rows\")", yes(/^2 rows/.test(elements["zs-sg-info"].textContent)), 1, 0);
+checkText("  and to the 3D view", elements["zs-3d-info"].textContent, "6 of 40 slices");
+elements["zs-3d-clear"].click(); flush();
+checkText("Clear on the 3D view: its slices gone", elements["zs-3d-info"].textContent, "0 of 40 slices");
+check("  the spectrogram keeps its rows (1 = \"2 rows\")", yes(/^2 rows/.test(elements["zs-sg-info"].textContent)), 1, 0);
+check("  the last record stays drawn (record 5)", run("lastRow().q"), 5, 0);
+deliverBin(rowsMsg([0], {epoch: 3}));
+check("a new start after a Clear: its rows drawn in both views (1 = yes)",
+      yes(/^1 row/.test(elements["zs-sg-info"].textContent) && elements["zs-3d-info"].textContent === "1 of 40 slices"), 1, 0);
 
 console.log("the panels that fold");
 elements["zs-sg-min"].click(); flush();
