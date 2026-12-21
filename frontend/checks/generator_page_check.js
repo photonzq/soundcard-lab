@@ -2522,6 +2522,21 @@ console.log("outputs 1 and 2 by default in the preview");
     check("  sent: AM by row tone1, PM of 90 degrees as pi/2 rad (1 = yes)",
           gmsg.am.source === "row" && gmsg.am.row === "tone1" && !("freq" in gmsg.am) && gmsg.angle.type === "pm" ? 1 : 0, 1, 0);
     check("  the PM deviation (rad)", gmsg.angle.depth, Math.PI / 2, 1e-12);
+    // the stated band of another row or an input (framework_plan.md, Section 129)
+    check("  the Band field shown for another row, empty, and no band sent (1 = yes)",
+          !P.am.bandF.control.hidden && P.am.bandF.control.value === "" && !("band_hz" in gmsg.am) ? 1 : 0, 1, 0);
+    P.am.bandF.control.value = "3000";
+    fire(btn("Apply"), "click");
+    gmsg = last("genmod");
+    check("  a band of 3000 Hz typed: sent as band_hz", gmsg.am.band_hz, 3000, 0);
+    const beforeBand = sent.length;
+    P.am.bandF.control.value = "-5";
+    fire(btn("Apply"), "click");
+    check("  a band below 0: nothing sent (messages)", sent.length - beforeBand, 0, 0);
+    check("  the dialog says why (1 = yes)",
+          descendants(GM.dialog).find(e => e.id === "gm-msg").textContent === "Not sent: Band: a number 0 or more, or empty"
+              ? 1 : 0, 1, 0);
+    P.am.bandF.control.value = "";
     const before = sent.length;
     P.am.depth.value = "abc";
     fire(btn("Apply"), "click");
@@ -2601,6 +2616,21 @@ console.log("outputs 1 and 2 by default in the preview");
           pm.span === 10 && /^Preview: 10 s,/.test(elements["pv-sum"].textContent) ? 1 : 0, 1, 0);
     elements["pv-span"].value = "0.005";
     fire(elements["pv-span"], "change");
+
+    // a stated band in the state fills the Band field exactly; the own oscillator hides it
+    fire(btn("Close"), "click");
+    const byInput = {type: "am", source: "input", shape: "sine", depth: 0.5, freq: 0, phase_deg: 0, row: "", input: 2,
+                     ring: "raw", band_hz: 12345};
+    deliver(withMod({source2: {am: byInput, angle: offPart, in_engine: true, held_by_sweep: false, warning: "",
+                               top_hz: null}}));
+    fire(mb("Source 3"), "click");
+    check("AM by an input with the band 12345 Hz stated: the Band field shows 12345, shown (1 = yes)",
+          P.am.bandF.control.value === "12345" && !P.am.bandF.control.hidden ? 1 : 0, 1, 0);
+    P.am.source.value = "own";
+    fire(P.am.source, "change");
+    check("  the own oscillator chosen: the Band field hidden (1 = yes)", P.am.bandF.control.hidden ? 1 : 0, 1, 0);
+    fire(btn("Close"), "click");
+    deliver(withMod({source2: set3}));
 
     // Escape, and a row that goes
     fire(mb("Source 3"), "click");

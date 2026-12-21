@@ -106,6 +106,19 @@ static bool carrier_kind(const std::string& kind, int64_t sub) {
     return kind == "tone" || kind == "wave" || (kind == "table" && sub == 0);
 }
 
+// A carrier the engine plays from its harmonics under amplitude modulation, leaving room for the sidebands: a wave, or a
+// table played as one cycle (gen_mod.h; plan Section 129).
+static bool harmonic_kind(const std::string& kind, int64_t sub) {
+    return kind == "wave" || (kind == "table" && sub == 0);
+}
+
+static bool harmonic_row(const std::string& slot) {
+    const int f = row_index(slot);
+    if (f < 4) return false;
+    const GenSource* s = gen_source_data(f - 4);
+    return s != nullptr && harmonic_kind(s->kind, s->sub);
+}
+
 static std::string say(const std::string& slot, const std::string& text) {
     bool found = false;
     for (auto& e : g_messages)
@@ -144,6 +157,7 @@ bool gm_read_part(yyjson_val* v, bool angle, GmPart* out, std::string* why) {
     p.depth = p.freq = p.phase_deg = 0.0;
     p.input = 1;
     p.ring = "filtered";
+    p.band_hz = 0.0;
     if (v == nullptr || yyjson_is_null(v)) {
         *out = p;
         return true;
@@ -161,6 +175,7 @@ bool gm_read_part(yyjson_val* v, bool angle, GmPart* out, std::string* why) {
     p.row = text_of(v, "row", "");
     p.input = static_cast<int64_t>(num_of(v, "input", 1.0));
     p.ring = text_of(v, "ring", "filtered");
+    p.band_hz = num_of(v, "band_hz", 0.0);
     static const char* const am_types[] = {"off", "am", "dsb"};
     static const char* const angle_types[] = {"off", "pm", "fm"};
     const char* const* types = angle ? angle_types : am_types;
@@ -202,6 +217,8 @@ static std::string check_part(const std::string& slot, const GmPart& p, bool ang
         if (!(p.freq > 0.0 && p.freq < 0.5 * fs))
             return what + ": the modulating frequency must lie above 0 and below " + fmt(0.5 * fs) + " Hz";
         if (!std::isfinite(p.phase_deg)) return what + ": the phase is not a number";
+    } else if (!angle && !(std::isfinite(p.band_hz) && p.band_hz >= 0.0)) {
+        return "AM: the modulating signal's band is not a number 0 or more";
     } else if (p.source == "row") {
         const int r = row_index(p.row);
         if (r < 0) return what + ": no row " + p.row + " to modulate with";
@@ -273,19 +290,33 @@ static int64_t pack(const GmPart& p, bool angle) {
     return kind + 16 * from + 256 * shape_code(p.shape) + 65536 * src + (int64_t{1} << 24) * ring;
 }
 
-void gm_command(const GmSetting& s, double fs, double fc, std::vector<double>* args, std::vector<int64_t>* iargs) {
-    // each own modulator's lines kept below 0.45 fs - fc, so that the products stay below 0.45 fs (plan Section 100.10);
-    // a band below the fundamental keeps the fundamental (gen_mod.h)
-    const double band = fc > 0.0 ? std::max(0.45 * fs - fc, 1.0) : 0.45 * fs;
+// The band of an own oscillator's lines: 0.45 fs - fc, so that the products stay below 0.45 fs (plan Section 100.10),
+// at least 1 Hz (a band below the fundamental keeps the fundamental, gen_mod.h), or 0.45 fs without a carrier. A
+// triangle, square or sawtooth in the amplitude part of a row played from its harmonics shares 0.45 fs with them, half
+// each (the user's choice, plan Section 129), and takes no more than the band its carrier's fundamental leaves.
+static double own_band(const GmPart& p, bool am, double fs, double fc, bool harmonic) {
+    const double rule = fc > 0.0 ? std::max(0.45 * fs - fc, 1.0) : 0.45 * fs;
+    return am && harmonic && p.shape != "sine" ? std::min(0.225 * fs, rule) : rule;
+}
+
+// The band sent for another row or an input in the amplitude part: as the user states it, at most 0.45 fs; half of
+// 0.45 fs when none is stated (plan Section 129).
+static double stated_band(const GmPart& p, double fs) {
+    return p.band_hz > 0.0 ? std::min(p.band_hz, 0.45 * fs) : 0.225 * fs;
+}
+
+void gm_command(const GmSetting& s, double fs, double fc, bool harmonic, std::vector<double>* args,
+                std::vector<int64_t>* iargs) {
     const GmPart* parts[2] = {&s.am, &s.angle};
     args->assign(8, 0.0);
     for (int i = 0; i < 2; ++i) {
         const GmPart& p = *parts[i];
         if (!part_on(p)) continue;
+        const bool own = p.source == "own";
         (*args)[4 * i + 0] = p.depth;
-        (*args)[4 * i + 1] = p.source == "own" ? p.freq : 0.0;
-        (*args)[4 * i + 2] = p.source == "own" ? p.phase_deg * kPi / 180.0 : 0.0;
-        (*args)[4 * i + 3] = p.source == "own" ? band : 0.0;
+        (*args)[4 * i + 1] = own ? p.freq : 0.0;
+        (*args)[4 * i + 2] = own ? p.phase_deg * kPi / 180.0 : 0.0;
+        (*args)[4 * i + 3] = own ? own_band(p, i == 0, fs, fc, harmonic) : i == 0 ? stated_band(p, fs) : 0.0;
     }
     *iargs = {pack(s.am, false), pack(s.angle, true), 0, 0};
 }
@@ -349,20 +380,21 @@ static int envelope_top(const GmPart& p, double band) {
     return -1;
 }
 
-double gm_top_line(const GmSetting& s, double fs, double fc) {
+double gm_top_line(const GmSetting& s, double fs, double fc, bool harmonic) {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     if (!(fc > 0.0)) return nan;
     const bool am = part_on(s.am), an = part_on(s.angle);
-    if ((am && s.am.source != "own") || (an && s.angle.source != "own")) return nan;
-    const double band = std::max(0.45 * fs - fc, 1.0);
+    if ((am && s.am.source != "own" && !(s.am.band_hz > 0.0)) || (an && s.angle.source != "own")) return nan;
     double top = fc;
     if (an) {
-        const int k = envelope_top(s.angle, band);
+        const int k = envelope_top(s.angle, own_band(s.angle, false, fs, fc, harmonic));
         if (k < 0) return std::numeric_limits<double>::infinity();
         top += k * s.angle.freq;
     }
-    if (am) {
-        const int K = harmonics_in(s.am, band);
+    if (am && s.am.source != "own") {
+        top += stated_band(s.am, fs);  // the stated band: its top line
+    } else if (am) {
+        const int K = harmonics_in(s.am, own_band(s.am, true, fs, fc, harmonic));
         int top_k = 0;
         for (int k = 1; k <= K; ++k)
             if (std::fabs(series_coef(s.am.shape, k)) * s.am.depth / 2.0 >= kFloor) top_k = k;
@@ -382,6 +414,7 @@ yyjson_mut_val* gm_part_json(yyjson_mut_doc* d, const GmPart& p) {
     jset_str(d, o, "row", p.row);
     jset_int(d, o, "input", p.input);
     jset_str(d, o, "ring", p.ring);
+    jset_num(d, o, "band_hz", p.band_hz);
     return o;
 }
 
@@ -402,7 +435,7 @@ static std::string warning_of(const GmSetting& s, double fs, double fc, const st
     if (part_on(s.angle) && !kind.empty() && !carrier_kind(kind, sub))
         return "PM and FM need a carrier (a tone, a wave or a table played as one cycle): the angle part does nothing "
                "while the row plays " + kind;
-    *top = gm_top_line(s, fs, fc);
+    *top = gm_top_line(s, fs, fc, harmonic_kind(kind, sub));
     if (std::isinf(*top)) return "the angle part's lines are too wide to check against 0.45 fs";
     if (std::isfinite(*top) && *top > 0.45 * fs)
         return "lines above -140 dBc reach " + fmt(*top) + " Hz, beyond 0.45 fs (" + fmt(0.45 * fs) +
@@ -420,7 +453,7 @@ static bool send_row(const std::string& slot, const GmSetting& s, bool off, doub
         args.assign(8, 0.0);
         iargs = {0, 0, 0, 0};
     } else {
-        gm_command(s, output_rate(), fc, &args, &iargs);
+        gm_command(s, output_rate(), fc, harmonic_row(slot), &args, &iargs);
     }
     CmdResult r = gw_cmd_v(CMD_GEN_MOD_SET, static_cast<uint32_t>(row_index(slot)), args, iargs, "", 2.0);
     if (!cmd_ok(&r)) {

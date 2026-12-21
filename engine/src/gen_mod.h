@@ -7,7 +7,10 @@
 //                             g[n] = 1 + m s[n]   (AM_ON, plan Eq. 390),   m s[n]   (AM_SUPPRESSED: the double-sideband
 //                             product),   1   (off);
 //                         a factor below zero is kept as it is (the exact product; plan Section 100.11, item 5);
-//   the angle part        a source that keeps a carrier phase (a tone; a table played as one cycle; a wave, which is then
+//                         a wave in the row (or a table played from its harmonics) then plays from its harmonics, those
+//                         above the fundamental below 0.45 fs less the part's top line B_m (gen_mod_am_top_hz), so that
+//                         the product's sidebands stay below 0.45 fs (plan Eq. 497, Section 129);
+//   the angle part       a source that keeps a carrier phase (a tone; a table played as one cycle; a wave, which is then
 //                         played from its harmonics) adds Phi[n] to its 64-bit phase, after its filter's response at the
 //                         carrier (Eq. 396):
 //                             Phi[n] = beta s[n]                       (ANGLE_PM, Eq. 391),
@@ -22,7 +25,8 @@
 //              frame 0 as the tones' phases are (interfaces.md, Section 8.6): a sine, a triangle, a square or a
 //              sawtooth between -1 and 1, in phase with a sine of the same phase (rising through 0 at x = 0). Its lines
 //              k f_m are kept below the part's band, `band` Hz (the gateway sends 0.45 fs - f_c for a row with a carrier,
-//              0.45 fs otherwise; the fundamental is always kept): with fewer than kModSeriesMax harmonics below the band
+//              0.45 fs otherwise, and to the amplitude part of a wave's row a band shared with the wave, plan Section 129;
+//              the fundamental is always kept): with fewer than kModSeriesMax harmonics below the band
 //              the shape is its Fourier series cut there, otherwise its steps and corners are band-limited by the
 //              generator's edge kernel (generator.cpp) with its time axis stretched by alpha = band / (0.45 fs). S is the
 //              shape's integral over a cycle with zero mean, band-limited the same way for a square or a sawtooth (whose
@@ -32,6 +36,14 @@
 //              is broken, its rows' row inputs giving 0.
 //   MOD_INPUT  input channel `src` of the pass-through's filtered or raw ring (passthrough.h), late by the pass-through's
 //              offset; frames that are missing or not read give 0.
+//   A row's or an input's band is not known to the engine: the amplitude part's `band` is then the one the user states
+//   (0: none, and a wave in the row makes no room for the sidebands).
+//
+// The top line B_m of an amplitude part: f_m for an own sine; the highest harmonic kept, K f_m, for an own shape cut to
+// its Fourier series; the band for an own shape whose edges are band-limited (its lines fall from there to -140 dB at
+// 1.107 times the band, all below fs/2 beside a wave kept below 0.45 fs - B_m); the stated band for a row or an input.
+// While a setting fades in, the row's B_m is the larger of the two settings', so the harmonics kept change at the
+// fade's start and end, as they do under phase modulation with the deviation.
 //
 // Changes. A new setting fades in from the one playing over the command queue's ramp (raised cosine): the factor and
 // the phase term are the weighted sums of the two settings' (a part that is off gives 1 and 0). A frequency modulation by
@@ -76,7 +88,8 @@ struct ModPartSet {
     double depth;    // m (AM), beta in rad (PM), delta f in Hz (FM); per FS for MOD_ROW and MOD_INPUT
     double freq;     // MOD_OWN: the modulating frequency f_m, Hz
     double phase;    // MOD_OWN: its phase at output frame 0, rad
-    double band;     // MOD_OWN: its lines are kept below this, Hz (the fundamental always)
+    double band;     // MOD_OWN: its lines are kept below this, Hz (the fundamental always); the amplitude part by
+                     // MOD_ROW or MOD_INPUT: the modulating signal's band as stated, Hz (0: none)
 };
 
 struct ModSet {
@@ -106,6 +119,7 @@ struct ModSlot {
     ModSet next;
     double offset;         // cycles: the phase left by integrating parts that have faded out
     double peak_hz;        // the angle parts' largest deviation of the fundamental's frequency (harmonic counts)
+    double am_top_hz;      // the amplitude parts' largest top line B_m, Hz (0: none; harmonic tables make room)
     uint32_t on;           // some part on in [0] or [1]
     uint32_t links;        // some part takes another row (bit 0) or an input (bit 1 + its ring)
 };
@@ -138,7 +152,8 @@ GenMod* gen_mod_attach(Generator* g, uint32_t ramp_frames);
 void gen_mod_detach(Generator* g);
 
 // The command thread's reading of code 88 (interfaces.md, Section 42.2) for row `row`: args[0..3] the amplitude part's
-// depth, modulating frequency, phase (rad, at output frame 0) and band (Hz; 0: 0.45 fs), args[4..7] the angle part's;
+// depth, modulating frequency, phase (rad, at output frame 0) and band (Hz; own: 0 gives 0.45 fs; another row or an
+// input: the stated band of the amplitude part, 0 none), args[4..7] the angle part's;
 // iargs[0] and iargs[1] the two parts packed as kind + 16 from + 256 shape + 65536 src + 2^24 ring. Returns null with
 // *out set, or the reason the setting is refused (at most 31 characters).
 const char* gen_mod_parse(uint32_t row, const double* args, const int64_t* iargs, double fs, ModSet* out);
@@ -167,3 +182,6 @@ uint32_t gen_mod_order(Generator* g, uint32_t* order);
 // The largest frequency deviation of row r's angle parts, Hz (0: none); a wave's harmonics are counted at the carrier
 // plus it.
 double gen_mod_peak_hz(const Generator* g, uint32_t r);
+// The top line B_m of row r's amplitude parts, Hz (0: none, or no band known): a harmonic table in the row keeps its
+// harmonics above the fundamental below 0.45 fs - B_m (plan Eq. 497, Section 129).
+double gen_mod_am_top_hz(const Generator* g, uint32_t r);

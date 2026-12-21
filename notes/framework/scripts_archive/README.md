@@ -2206,12 +2206,16 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 
 | Script | What it did | Status |
 |---|---|---|
-| `am_fold/am_fold_probe.cpp` | The real `gen_add_wave`, `gen_mod_set` and `gen_render`: a 997 Hz square at 48 kHz modulated 100 % by a sine of 1 to 10 kHz, one second of each written as float32. Argument: the output folder. | Current |
-| `am_fold/probe_am_windows.cmd` | Builds `engine_core` into a folder of its own and a probe against it with Visual Studio's tools, then runs it. Arguments: the repository root, the build folder, the probe's name, the output folder. | Current |
-| `am_fold/am_fold_lines.py` | Table 321: the largest folded line of each probe file, overall and below 20 kHz, beside the prediction. Argument: the probe's output folder. | Current |
-| `am_fold/fig_am_fold.py` | Figures 387 (the lines at 5003 Hz) and 388 (the proposed fix, a flow diagram with its layout check). Argument: the probe's output folder. | Current |
+| `am_fold/am_fold_probe.cpp` | The real `gen_add_wave`, `gen_mod_set` and `gen_render`: a 997 Hz square at 48 kHz modulated 100 % by a sine of 1 to 10 kHz, one second of each written as float32. Arguments: the output folder, and `harmonic` to build the wave as a harmonic table first, as code 88 does since the fix (Section 129.4). | Current |
+| `am_fold/probe_am_windows.cmd` | Builds `engine_core` into a folder of its own and a probe against it with Visual Studio's tools, then runs it. Arguments: the repository root, the build folder, the probe's name, the output folder, and an argument for the probe. | Current |
+| `am_fold/am_fold_lines.py` | Tables 321 and 323: the largest folded line of each probe file, overall and below 20 kHz, beside the prediction, or with `harmonic` for the fixed path's files the highest harmonic kept. Arguments: the probe's output folder, and `harmonic`. | Current |
+| `am_fold/fig_am_fold.py` | Figures 387 (the lines at 5003 Hz) and 388 (the proposed fix, a flow diagram with its layout check); with `built`, Figures 389 (the fix as built, a flow diagram) and 390 (the lines before the fix and as built). Arguments: the probe's output folder, and `built`. | Current |
 | `am_fold/section129.md` | The text of plan Section 129 as inserted. | Historical |
 | `am_fold/insert_section129.py` | Section 129 at the plan's end, the git-ignore line and these rows. Run from the repository root. | Historical |
+| `am_fold/check_am_fold_windows.cmd` | Builds and runs on this computer, each in a build folder of its own, the engine's `mod_checks`, `dsp_checks` and `command_checks` and the gateway's `genmod_check`, `preset_check` and `gen_check`, a log each. Arguments: the repository root, the engine's and the gateway's build folders, the log folder. | Current |
+| `am_fold/edit_notes_am_fold.py` | The fix in `interfaces.md` (Section 42 and the message table) and `preset_file_format.md` (`band_hz`), the paragraphs touched filled again to 120 characters. Argument: the `notes/framework` folder. | Historical |
+| `am_fold/section129_4.md` | The text of plan Section 129.4 as inserted, before it was filled. | Historical |
+| `am_fold/insert_section129_4.py` | Section 129.4 after Figure 388, the opening sentence of Section 129, Table 322's last column and these rows. Run from the repository root. | Historical |
 
 ## A rate difference between two devices treated as a PLL problem (`clock_pll/`, plan Section 44.6)
 

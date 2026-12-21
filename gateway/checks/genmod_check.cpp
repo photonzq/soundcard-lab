@@ -5,9 +5,12 @@
 //     out of range, an input channel out of range, the FRA's row;
 //   - loops of rows taking one another;
 //   - code 88's arguments: each part's depth, frequency, phase in radians and band (0.45 fs - f_c), and its packing
-//     kind + 16 from + 256 shape + 65536 src + 2^24 ring;
+//     kind + 16 from + 256 shape + 65536 src + 2^24 ring; on a wave's row (framework_plan.md, Section 129) a non-sine
+//     own modulator in the amplitude part takes half of 0.45 fs, at most 0.45 fs - f_c, and another row or an input
+//     there its stated band (at most 0.45 fs) or, not stated, half of 0.45 fs;
 //   - the band rule's highest line at -140 dBc for PM and FM by a sine, which must reach the orders of the plan's
-//     Table 229 (beta 1: 7, beta 10: 23, beta 100: 126), and for AM by a sine and a square;
+//     Table 229 (beta 1: 7, beta 10: 23, beta 100: 126), for AM by a sine and a square, on a wave's row with the square
+//     in half the band, and for AM by another row with a stated band;
 //   - the page message "genmod" through gw_handle without an engine: the setting kept and said so, a refusal, off.
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; at the end the number
 // that failed. Exit code 1 if any failed.
@@ -86,6 +89,10 @@ static void parts() {
     check_str("... and why", why, "the shape is not sine, triangle, square or sawtooth");
     p = part(R"({"type":"fm"})", false, &why);
     check_str("FM in the AM part: refused", p.type, "refused");
+    p = part(R"({"type":"am","source":"input","input":2,"depth":0.5,"band_hz":3000})", false, &why);
+    check_num("AM by an input: its stated band, Hz", p.band_hz, 3000, 0);
+    p = part(R"({"type":"am","source":"row","row":"tone1","depth":0.5})", false, &why);
+    check_num("AM by a row: no band stated (0)", p.band_hz, 0, 0);
 }
 
 static void checks() {
@@ -114,6 +121,10 @@ static void checks() {
     check_str("input channel 65", gm_check("tone0", setting(R"({"type":"am","source":"input","input":65,"depth":0.5})",
                                                              "null"), fs, 1000.0, "tone"),
               "AM: the input channel must lie from 1 to 64");
+    check_str("AM by a row with a band of -5 Hz",
+              gm_check("source0", setting(R"({"type":"am","source":"row","row":"tone1","depth":0.5,"band_hz":-5})",
+                                          "null"), fs, 1000.0, "wave"),
+              "AM: the modulating signal's band is not a number 0 or more");
 }
 
 static void loops() {
@@ -132,7 +143,7 @@ static void command() {
     std::vector<int64_t> iargs;
     const GmSetting s = setting(R"({"type":"dsb","source":"own","shape":"sawtooth","depth":0.25,"freq":7,"phase_deg":90})",
                                 R"({"type":"pm","source":"input","input":3,"ring":"raw","depth":2})");
-    gm_command(s, 48000.0, 1000.0, &args, &iargs);
+    gm_command(s, 48000.0, 1000.0, false, &args, &iargs);
     check_num("AM depth", args[0], 0.25, 0);
     check_num("AM frequency", args[1], 7, 0);
     check_num("AM phase, rad", args[2], 3.14159265358979323846 / 2, 1e-15);
@@ -143,8 +154,23 @@ static void command() {
     check_num("PM packed: pm 1 + 16 input 2 + 65536 channel 2 + 2^24 raw",
               static_cast<double>(iargs[1]), 1 + 16 * 2 + 65536 * 2 + 16777216.0, 0);
     const GmSetting r = setting(R"({"type":"am","source":"row","row":"source3","depth":1})", "null");
-    gm_command(r, 48000.0, 0.0, &args, &iargs);
+    gm_command(r, 48000.0, 0.0, false, &args, &iargs);
     check_num("AM by row source3 (the engine's row 7)", static_cast<double>(iargs[0]), 1 + 16 * 1 + 65536 * 7, 0);
+    check_num("AM by a row, no band stated: half of 0.45 fs", args[3], 0.225 * 48000, 1e-9);
+    // a wave's row (plan Section 129): the amplitude part's band shared with the wave's harmonics
+    gm_command(s, 48000.0, 1000.0, true, &args, &iargs);
+    check_num("a wave of 1000 Hz, AM by a sawtooth: half of 0.45 fs", args[3], 0.225 * 48000, 1e-9);
+    gm_command(s, 48000.0, 15000.0, true, &args, &iargs);
+    check_num("a wave of 15 kHz, AM by a sawtooth: 0.45 fs - f_c, below the half", args[3], 0.45 * 48000 - 15000, 1e-9);
+    const GmSetting sine = setting(R"({"type":"am","depth":1,"freq":5003})", "null");
+    gm_command(sine, 48000.0, 997.0, true, &args, &iargs);
+    check_num("a wave of 997 Hz, AM by a sine: 0.45 fs - f_c, as before", args[3], 0.45 * 48000 - 997, 1e-9);
+    const GmSetting stated = setting(R"({"type":"am","source":"input","input":1,"depth":1,"band_hz":3000})", "null");
+    gm_command(stated, 48000.0, 1000.0, true, &args, &iargs);
+    check_num("AM by an input with the band 3000 Hz stated", args[3], 3000, 0);
+    const GmSetting wide = setting(R"({"type":"am","source":"input","input":1,"depth":1,"band_hz":40000})", "null");
+    gm_command(wide, 48000.0, 1000.0, true, &args, &iargs);
+    check_num("AM by an input with the band 40 kHz stated: at most 0.45 fs", args[3], 0.45 * 48000, 1e-9);
 }
 
 static void band_rule() {
@@ -160,18 +186,28 @@ static void band_rule() {
         std::snprintf(fmj, sizeof(fmj), R"({"type":"fm","depth":%g,"freq":%g})", c.beta * fm, fm);
         char name[96];
         std::snprintf(name, sizeof(name), "PM, beta %g: f_c + N f_m (Table 229: N = %d)", c.beta, c.n);
-        check_num(name, gm_top_line(setting(am, pm), fs, fc), fc + c.n * fm, 0);
+        check_num(name, gm_top_line(setting(am, pm), fs, fc, false), fc + c.n * fm, 0);
         std::snprintf(name, sizeof(name), "FM, deviation %g f_m: the same", c.beta);
-        check_num(name, gm_top_line(setting(am, fmj), fs, fc), fc + c.n * fm, 0);
+        check_num(name, gm_top_line(setting(am, fmj), fs, fc, false), fc + c.n * fm, 0);
     }
     check_num("AM by a sine at 100 Hz: f_c + f_m",
-              gm_top_line(setting(R"({"type":"am","depth":0.3,"freq":100})", "null"), fs, fc), fc + fm, 0);
+              gm_top_line(setting(R"({"type":"am","depth":0.3,"freq":100})", "null"), fs, fc, false), fc + fm, 0);
     // a square at 1300 Hz on 5000 Hz: 12 harmonics below the band 21600 - 5000 = 16600 Hz, the 11th the last odd one
     check_num("AM by a square at 1300 Hz on 5000 Hz: its 11th harmonic",
-              gm_top_line(setting(R"({"type":"am","shape":"square","depth":0.5,"freq":1300})", "null"), fs, 5000.0),
+              gm_top_line(setting(R"({"type":"am","shape":"square","depth":0.5,"freq":1300})", "null"), fs, 5000.0,
+                          false),
               5000.0 + 11 * 1300.0, 0);
+    // on a wave's row the square takes half of 0.45 fs, 10 800 Hz: 8 harmonics, the 7th the last odd one
+    check_num("AM by a square at 1300 Hz on a wave of 1000 Hz: its 7th harmonic",
+              gm_top_line(setting(R"({"type":"am","shape":"square","depth":0.5,"freq":1300})", "null"), fs, fc, true),
+              fc + 7 * 1300.0, 0);
     check_num("AM by another row: not checked (NaN)",
-              gm_top_line(setting(R"({"type":"am","source":"row","row":"tone1","depth":0.5})", "null"), fs, fc), NAN, 0);
+              gm_top_line(setting(R"({"type":"am","source":"row","row":"tone1","depth":0.5})", "null"), fs, fc, false),
+              NAN, 0);
+    check_num("AM by another row with the band 3000 Hz stated: f_c + 3000",
+              gm_top_line(setting(R"({"type":"am","source":"row","row":"tone1","depth":0.5,"band_hz":3000})", "null"),
+                          fs, fc, true),
+              fc + 3000.0, 0);
 }
 
 static yyjson_doc* g_state = nullptr;
@@ -217,6 +253,12 @@ static void messages() {
     yyjson_val* g = gen_state_now();
     check_str("kept: its AM type", sget(g, "modulation.tone1.am.type"), "am");
     check_str("kept: said so", sget(g, "modulation_messages.tone1"), "kept; sent when the engine has an output stream");
+    handle(R"({"type":"genmod","slot":"tone2","am":{"type":"am","source":"input","input":1,"depth":0.4,"band_hz":2500}})");
+    g = gen_state_now();
+    yyjson_val* b = g ? yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(g, "modulation"), "tone2"), "am"),
+                                       "band_hz") : nullptr;
+    check_num("the state carries the stated band, Hz", b && yyjson_is_num(b) ? yyjson_get_num(b) : -1.0, 2500, 0);
+    handle(R"({"type":"genmod","slot":"tone2","action":"off"})");
     handle(R"({"type":"genmod","slot":"tone1","am":{"type":"am","source":"row","row":"tone1","depth":1}})");
     g = gen_state_now();
     check_str("refused: a row taking itself", sget(g, "modulation_messages.tone1"),

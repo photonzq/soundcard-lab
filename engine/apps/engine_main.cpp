@@ -2980,7 +2980,8 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, refused);
                     break;
                 }
-                // a wave in a row modulated in angle plays from its harmonics (gen_mod.h; plan Section 100.11)
+                // a wave in a row modulated in angle, or in amplitude by a signal of known band, plays from its
+                // harmonics (gen_mod.h; plan Sections 100.11 and 129)
                 if (gfbank.harmonic[kGfSourceSlot0 + r->target]) {
                     if (const char* refused = gf_wave_harmonic(nullptr, &src)) {
                         gen_source_release(&src);
@@ -3252,11 +3253,14 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "rows modulate in a loop");
                     break;
                 }
-                // A wave playing in the row plays from its harmonics while the row's angle part is on (gen_filter.h,
-                // gf_wave_harmonic): built again and posted after the setting, to cross-fade with the playing one in
-                // phase. A filtered wave already plays from its harmonics.
+                // A wave playing in the row plays from its harmonics while the row's angle part is on, or its
+                // amplitude part with a modulating signal of known band, so that the harmonics leave room for the
+                // sidebands (gen_filter.h, gf_wave_harmonic; plan Section 129): built again and posted after the
+                // setting, to cross-fade with the playing one in phase. A filtered wave already plays from its
+                // harmonics.
                 const uint32_t f = row;
-                const bool harmonic = set.angle.kind != ANGLE_OFF;
+                const bool harmonic = set.angle.kind != ANGLE_OFF ||
+                                      (set.am.kind != AM_OFF && (set.am.from == MOD_OWN || set.am.band > 0.0));
                 Source src;
                 std::memset(&src, 0, sizeof(src));
                 bool rebuilt = false;

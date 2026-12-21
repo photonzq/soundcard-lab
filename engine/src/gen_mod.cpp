@@ -184,17 +184,19 @@ static const char* parse_part(uint32_t row, bool angle, const double* a, int64_t
     case MOD_ROW:
         if (p->src >= kModRows) return "modulating row out of range";
         if (p->src == row) return "a row cannot modulate itself";
-        p->freq = p->phase = p->band = 0.0;
+        p->freq = p->phase = 0.0;
         p->shape = p->ring = 0;
         break;
     case MOD_INPUT:
         if (p->src >= 64) return "input channel out of range";
         if (p->ring > PASS_RAW) return "input ring out of range";
-        p->freq = p->phase = p->band = 0.0;
+        p->freq = p->phase = 0.0;
         p->shape = 0;
         break;
     default: return "modulating source unknown";
     }
+    // another row's or an input's band as the user states it, kept for the amplitude part only (plan Section 129)
+    if (p->from != MOD_OWN && (angle || !(std::isfinite(p->band) && p->band > 0.0))) p->band = 0.0;
     return nullptr;
 }
 
@@ -274,10 +276,19 @@ static uint32_t fade_length(const GenMod* gm, const ModSlot* ms) {
     return static_cast<uint32_t>(std::ceil(f));
 }
 
+// The top line B_m of an amplitude part, Hz (gen_mod.h): what a harmonic table in its row leaves room for.
+static double am_top(const ModPart* p, double fs) {
+    if (p->set.kind == AM_OFF) return 0.0;
+    if (p->set.from != MOD_OWN) return p->set.band;  // as stated (0: none)
+    if (p->set.shape == MOD_SINE) return p->set.freq;
+    return p->alpha > 0.0 ? p->alpha * 0.45 * fs : p->K * p->set.freq;
+}
+
 static void row_flags(GenMod* gm, ModSlot* ms) {
     ms->on = 0;
     ms->links = 0;
     ms->peak_hz = 0.0;
+    ms->am_top_hz = 0.0;
     const ModPart* parts[4] = {&ms->am[0], &ms->am[1], &ms->angle[0], &ms->angle[1]};
     for (const ModPart* p : parts) {
         if (!part_on(p)) continue;
@@ -291,6 +302,8 @@ static void row_flags(GenMod* gm, ModSlot* ms) {
         if (p->set.kind == ANGLE_FM) d = std::fabs(p->set.depth);
         else if (p->set.kind == ANGLE_PM && p->set.from == MOD_OWN) d = std::fabs(p->set.depth) * p->set.freq;
         if (d > ms->peak_hz) ms->peak_hz = d;
+        const double b = am_top(&ms->am[i], gm->fs);
+        if (b > ms->am_top_hz) ms->am_top_hz = b;
     }
     gm->on = 0;
     for (uint32_t r = 0; r < kModRows; ++r)
@@ -370,6 +383,12 @@ double gen_mod_peak_hz(const Generator* g, uint32_t r) {
     const GenMod* gm = g->mod;
     if (gm == nullptr || r >= kModRows || !gm->row[r].on) return 0.0;
     return gm->row[r].peak_hz;
+}
+
+double gen_mod_am_top_hz(const Generator* g, uint32_t r) {
+    const GenMod* gm = g->mod;
+    if (gm == nullptr || r >= kModRows || !gm->row[r].on) return 0.0;
+    return gm->row[r].am_top_hz;
 }
 
 // ---- the order of the rows ------------------------------------------------------------------------------------------

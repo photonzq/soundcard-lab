@@ -26,6 +26,12 @@
 //  10. AM by an input through the pass block, and the rings the pass-through must read.
 //  11. The modulators' phase references through the command queue.
 //  12. FM of a sawtooth played from its harmonics, counted at the highest instantaneous frequency: no alias.
+//  13. AM by a square whose edges fall on frames: every period the same (Section 126.6).
+//  14. AM of a square played from its harmonics (framework_plan.md, Section 129): the top line B_m of each kind of
+//      modulator; by the row's own sine, the harmonics above the fundamental kept below 0.45 fs - f_m with their
+//      sidebands exactly and nothing else above the floor; by the row's own square (by the series and by the kernel)
+//      and by another row with a stated band, no line off the products' grid (100 Hz, 1000 Hz), where a line folded
+//      about fs/2 would fall; a row without a stated band makes no room.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -639,6 +645,126 @@ static void edges_on_frames() {
     check("frequencies found with edges a few phase units after their frames", found, 3, 0);
 }
 
+// 14 ------------------------------------------------------------------------------------------------------------------
+// A 50 % square of 1000 Hz played from its harmonics (C_k = 4 A / (pi k) for odd k), amplitude-modulated in row 4.
+static Generator* am_wave(int* n) {
+    Generator* g = new_gen();
+    *n = gen_add_wave(g, 1, WAVE_SQUARE, 1000.0, kA, 0.5, 0.0, 0, UINT64_MAX, 480);
+    g->src[*n].slot = 4;
+    gf_wave_harmonic(nullptr, &g->src[*n]);
+    return g;
+}
+
+// the largest bin off the grid of `grid` Hz, over A: where a product line folded about fs/2 = 32768 Hz would fall
+static double off_grid(const std::vector<double>& amp, uint32_t grid) {
+    double worst = 0.0;
+    for (uint32_t bin = 1; bin < amp.size(); ++bin)
+        if (bin % grid != 0) worst = std::max(worst, amp[bin]);
+    return worst / kA;
+}
+
+static void wave_am() {
+    std::printf("14. AM of a square played from its harmonics: room for the sidebands, nothing folded\n");
+    const double fs = kFs, f = 1000.0, top = 0.45 * fs, half = 0.225 * fs;
+    // the top lines (gen_mod.h)
+    {
+        int n;
+        Generator* g = am_wave(&n);
+        ModSet s = am_set(AM_ON, MOD_SINE, 1.0, 7100.0, 0.0, band_of(f));
+        gen_mod_set(g, 4, &s, 0);
+        check("B_m of the own sine of 7100 Hz, Hz", gen_mod_am_top_hz(g, 4), 7100.0, 0.0);
+        s = am_set(AM_ON, MOD_SQUARE, 1.0, 1100.0, 0.0, half);
+        gen_mod_set(g, 5, &s, 0);
+        check("B_m of the own square of 1100 Hz in a band of 0.225 fs (13 harmonics, the series), Hz",
+              gen_mod_am_top_hz(g, 5), 13 * 1100.0, 1e-9);
+        s = am_set(AM_ON, MOD_SQUARE, 1.0, 300.0, 0.0, half);
+        gen_mod_set(g, 6, &s, 0);
+        check("B_m of the own square of 300 Hz in a band of 0.225 fs (49 harmonics, the kernel), Hz",
+              gen_mod_am_top_hz(g, 6), half, 1e-9);
+        check("a row without amplitude part: B_m 0", gen_mod_am_top_hz(g, 7), 0.0, 0.0);
+        free_gen(g);
+        const double a[8] = {0.5, 0.0, 0.0, 3000.0, 0.0, 0.0, 0.0, 0.0};
+        int64_t ia[4] = {AM_ON + 16 * MOD_ROW + 65536 * 5, 0, 0, 0};
+        ModSet r;
+        const char* why = gen_mod_parse(4, a, ia, fs, &r);
+        check("AM by another row: its stated band of 3000 Hz is kept, Hz", why == nullptr ? r.am.band : -1.0, 3000.0,
+              0.0);
+        ia[0] = 0;
+        ia[1] = ANGLE_PM + 16 * MOD_ROW + 65536 * 5;
+        const double b[8] = {0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 3000.0};
+        why = gen_mod_parse(4, b, ia, fs, &r);
+        check("PM by another row: the band is not kept, Hz", why == nullptr ? r.angle.band : -1.0, 0.0, 0.0);
+    }
+    // the row's own sine: every line known
+    {
+        const double fm = 7100.0, m = 1.0;
+        int n;
+        Generator* g = am_wave(&n);
+        ModSet s = am_set(AM_ON, MOD_SINE, m, fm, 0.0, band_of(f));
+        gen_mod_set(g, 4, &s, 0);
+        const std::vector<double> amp = lines(render(g, 3 * kN));
+        free_gen(g);
+        // harmonic k is kept while k f + f_m <= 0.45 fs, faded by the raised cosine from 0.40 fs to 0.45 fs counted at
+        // k f + f_m (generator.cpp, harmonic_value); its sidebands at k f +- f_m (|k f - f_m| below 0 Hz) take m / 2
+        std::map<uint32_t, double> expect;
+        int kept = 0;
+        for (uint32_t k = 1; k * f <= 0.5 * fs; k += 2) {
+            const double at = k == 1 ? k * f : k * f + fm;
+            double w = at > top ? 0.0 : at > 0.40 * fs ? 0.5 + 0.5 * std::cos(kPi * (at - 0.40 * fs) / (0.05 * fs)) : 1.0;
+            const double c = 4.0 * kA / (kPi * k) * w;
+            if (c == 0.0) continue;
+            kept = static_cast<int>(k);
+            expect[static_cast<uint32_t>(k * f)] = c;
+            expect[static_cast<uint32_t>(k * f + fm)] = c * m / 2.0;
+            expect[static_cast<uint32_t>(std::fabs(k * f - fm))] = c * m / 2.0;
+        }
+        check("the highest harmonic kept: k f + f_m below 0.45 fs (21)", kept, 21, 0);
+        compare_lines("AM by the own sine of 7100 Hz", amp, expect, kA);
+        double gone = 0.0;
+        for (uint32_t k = 23; k <= 29; k += 2) gone = std::max(gone, amp[k * 1000]);
+        check_at_most("harmonics 23 to 29, beyond 0.45 fs - f_m: largest / A", gone / kA, 1e-7);
+    }
+    // the row's own square, by the series (1100 Hz, 13 harmonics) and by the kernel (300 Hz), in half the band
+    for (const double fm : {1100.0, 300.0}) {
+        int n;
+        Generator* g = am_wave(&n);
+        ModSet s = am_set(AM_ON, MOD_SQUARE, 1.0, fm, 0.0, half);
+        gen_mod_set(g, 4, &s, 0);
+        const std::vector<double> amp = lines(render(g, 3 * kN));
+        free_gen(g);
+        char name[160];
+        std::snprintf(name, sizeof(name), "AM by the own square of %g Hz in 0.225 fs: largest bin off the 100 Hz grid / A"
+                      " (a line folded)", fm);
+        check_at_most(name, off_grid(amp, 100), 1e-7);
+        std::snprintf(name, sizeof(name), "  and harmonic 17, beyond 0.45 fs - B_m: its bin / A");
+        if (fm == 1100.0) check_at_most(name, amp[17000] / kA, 1e-7);
+    }
+    // another row, a tone of 5000 Hz at A, with the band 5000 Hz stated, and without one: harmonic 25 at 25 kHz, below
+    // 0.40 fs and so not faded, lies beyond 0.45 fs - 5000 Hz; the 29th's upper sideband, 34 kHz, folds to 31 536 Hz
+    for (const double band : {5000.0, 0.0}) {
+        int n;
+        Generator* g = am_wave(&n);
+        tone(g, 5, 5000.0, kA);
+        ModSet s = {};
+        s.am.kind = AM_ON;
+        s.am.from = MOD_ROW;
+        s.am.src = 5;
+        s.am.depth = 1.0;
+        s.am.band = band;
+        gen_mod_set(g, 4, &s, 0);
+        const std::vector<double> amp = lines(render(g, 3 * kN));
+        free_gen(g);
+        if (band > 0.0) {
+            check_at_most("AM by another row, band 5000 Hz stated: largest bin off the 1000 Hz grid / A (a line folded)",
+                          off_grid(amp, 1000), 1e-7);
+            check_at_most("  and harmonic 25, beyond 0.45 fs - 5000 Hz: its bin / A", amp[25000] / kA, 1e-7);
+        } else {
+            check("AM by another row, no band stated: harmonic 25 as without modulation, / A", amp[25000] / kA,
+                  4.0 / (kPi * 25), 1e-6);
+        }
+    }
+}
+
 int main() {
     am_sine();
     angle_sine();
@@ -653,6 +779,7 @@ int main() {
     references();
     fm_harmonics();
     edges_on_frames();
+    wave_am();
     std::printf("%s: %d failure(s)\n", g_failures == 0 ? "PASS" : "FAIL", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

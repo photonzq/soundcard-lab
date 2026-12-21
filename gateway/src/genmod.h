@@ -23,6 +23,9 @@ struct GmPart {
     std::string row;     // "row": the modulating row's slot
     int64_t input;       // "input": the input channel, from 1
     std::string ring;    // "input": "filtered" or "raw"
+    double band_hz;      // the amplitude part by "row" or "input": the modulating signal's band as the user states it,
+                         // Hz, for which a wave in the row makes room (0: not stated, half the band is taken; plan
+                         // Section 129)
 };
 
 struct GmSetting {
@@ -38,12 +41,19 @@ bool gm_read_part(yyjson_val* v, bool angle, GmPart* out, std::string* why);
 std::string gm_check(const std::string& slot, const GmSetting& s, double fs, double fc, const std::string& kind);
 // True if the settings take one another in a loop (slots: the rows' names, settings: theirs).
 bool gm_loop(const std::vector<std::pair<std::string, GmSetting>>& rows);
-// Code 88's arguments for row `slot`, each own modulator limited to the band 0.45 fs - fc (0.45 fs without a carrier).
-void gm_command(const GmSetting& s, double fs, double fc, std::vector<double>* args, std::vector<int64_t>* iargs);
-// The band rule (plan Eq. 395) at -140 dBc for a carrier fc: the highest line above the floor, Hz, of the own
-// modulators' lines (the series cut at the band, as the engine plays them); NaN when nothing can be checked (no
-// carrier, or a part taking another row or an input).
-double gm_top_line(const GmSetting& s, double fs, double fc);
+// Code 88's arguments for a row whose carrier is fc (0: none). Each own modulator is limited to the band 0.45 fs - fc
+// (0.45 fs without a carrier, at least 1 Hz); on a row that plays from its harmonics under amplitude modulation
+// (`harmonic`: a wave, or a table played as one cycle), a triangle, square or sawtooth in the amplitude part takes half
+// of 0.45 fs, at most that band, and leaves the rest to the wave's harmonics (plan Section 129). Another row or an input
+// in the amplitude part is sent with its stated band, at most 0.45 fs, or half of 0.45 fs when none is stated.
+void gm_command(const GmSetting& s, double fs, double fc, bool harmonic, std::vector<double>* args,
+                std::vector<int64_t>* iargs);
+// The band rule (plan Eqs. 395 and 497) at -140 dBc for a carrier fc: the highest line above the floor, Hz, of the own
+// modulators' lines (the series cut at the band, as the engine plays them) about the fundamental, whose harmonics the
+// engine keeps below 0.45 fs less the amplitude part's top line; a stated band counts as another row's or an input's top
+// line in the amplitude part. NaN when nothing can be checked (no carrier, an angle part taking another row or an input,
+// or an amplitude part taking one without a stated band).
+double gm_top_line(const GmSetting& s, double fs, double fc, bool harmonic);
 // The JSON object of a part, as the state and the presets carry it.
 yyjson_mut_val* gm_part_json(yyjson_mut_doc* d, const GmPart& p);
 

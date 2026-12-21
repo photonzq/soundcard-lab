@@ -17,19 +17,27 @@ const GenMod = (() => {
         "multiplies what the row plays by 1 + m s(t), or by m s(t) with its carrier suppressed, s being the " +
         "modulating signal between −1 and 1: each sideband of a sine is 20 log10(m/2) dBc, and the peak grows by the " +
         "factor 1 + m (a factor below zero is kept: the exact product). PM adds β s(t) to the phase of the row's " +
-        "carrier, FM the integral of the deviation Δf s(t); a sine then makes lines J_n(β) at f_c + n f_m, " +
-        "β = Δf/f_m for FM. PM and FM need a carrier: a tone, a wave (then played from its harmonics) or a table " +
-        "played as one cycle. The level set stays the carrier's, and the lock-in's and the preview's references " +
-        "stay the unmodulated carrier's. A change fades in over the engine's ramp; FM by the row's own oscillator " +
-        "over at least one of its periods, at most 10 s. A row the Sweeps page's sweep borrows plays unmodulated " +
-        "while the sweep runs.";
+        "carrier, FM the integral of the deviation Δf s(t); a sine then makes lines J_n(β) at f_c + n f_m, β = " +
+        "Δf/f_m for FM. PM and FM need a carrier: a tone, a wave (then played from its harmonics) or a table played " +
+        "as one cycle. A wave under AM is played from its harmonics too, those below 0.45 fs less the modulating " +
+        "signal's highest line, so that no sideband folds back. The level set stays the carrier's, and the lock-in's " +
+        "and the preview's references stay the unmodulated carrier's. A change fades in over the engine's ramp; FM " +
+        "by the row's own oscillator over at least one of its periods, at most 10 s. A row the Sweeps page's sweep " +
+        "borrows plays unmodulated while the sweep runs.";
     const SOURCE_ABOUT = "Own oscillator: a sine, triangle, square or sawtooth at its frequency, with its phase at " +
         "output frame 0, as a tone's phase is; 0° is its rising zero crossing (the square's rising edge), and the " +
         "preview can trigger on it. Its lines are kept below 0.45 fs − f_c, fs being the output's rate and f_c the " +
-        "carrier, so that the products stay below 0.45 fs. Another row: what that row plays, after its filter and " +
-        "its own modulation, in full scale, so that the depth or deviation is per FS; a row cannot take itself, and " +
-        "rows cannot take one another in a loop. An input: an input channel through the pass-through, Filtered " +
-        "(after the Filters page's filter) or Raw, late by the pass-through's offset.";
+        "carrier, so that the products stay below 0.45 fs; for AM of a wave or a table played as one cycle, a " +
+        "triangle, square or sawtooth keeps half of 0.45 fs and the wave the other half. Another row: what that " +
+        "row plays, after its filter and its own modulation, in full scale, so that the depth or deviation is per " +
+        "FS; a row cannot take itself, and rows cannot take one another in a loop. An input: an input channel " +
+        "through the pass-through, Filtered (after the Filters page's filter) or Raw, late by the pass-through's " +
+        "offset.";
+    const BAND_ABOUT = "The highest frequency in the other row's or the input's signal, as you know it. A wave, or a " +
+        "table played as one cycle, in this row then keeps its harmonics above the fundamental below 0.45 fs less " +
+        "this band, so that the sidebands stay below 0.45 fs and nothing folds back about fs/2. Left empty, half of " +
+        "0.45 fs is taken, and the wave keeps the other half. Lines of the signal above the band fold back. A tone " +
+        "in this row needs no room and is played as it is.";
     const DEPTH_ABOUT = "AM: the depth m in %, or the level of each sideband of a sine in dBc, 20 log10(m/2). PM: " +
         "the peak deviation in rad or degrees. FM: the peak deviation Δf in Hz, or in % of the carrier, as wow and " +
         "flutter is quoted; the index Δf/f_m shows below it for the row's own oscillator. With another row or an " +
@@ -104,6 +112,13 @@ const GenMod = (() => {
         p.rowF = field(form, `gm-${key}-row`, "Row", select(`gm-${key}-row`, []));
         p.inputF = field(form, `gm-${key}-input`, "Input", select(`gm-${key}-input`, [["1", "Input 1"]]));
         p.ringF = field(form, `gm-${key}-ring`, "Signal", select(`gm-${key}-ring`, [["filtered", "Filtered"], ["raw", "Raw"]]));
+        // the band of another row or an input in the amplitude part, for which a wave makes room (framework_plan.md,
+        // Section 129)
+        if (key === "am") {
+            p.bandF = field(form, `gm-${key}-band`, "Band (Hz)",
+                            node("input", {id: `gm-${key}-band`, type: "number", min: "0", step: "any",
+                                           placeholder: "half of 0.45 fs"}), BAND_ABOUT);
+        }
         const dl = node("label", {htmlFor: `gm-${key}-depth`, textContent: key === "am" ? "Depth" : "Deviation"}, form);
         if (key === "am") infoIcon("gm-depth-about", DEPTH_ABOUT, dl);
         const box = node("span", {className: "gm-depth"}, form);
@@ -258,6 +273,7 @@ const GenMod = (() => {
         p.rowF.show(active && src === "row");
         p.inputF.show(active && src === "input");
         p.ringF.show(active && src === "input");
+        if (p.bandF) p.bandF.show(active && src !== "own");
         p.depth.disabled = p.unit.disabled = !active;
         const list = unitsOf(kind), want = list.map(u => u[0]).join(",");
         if (p.unit.dataset.units !== want) {
@@ -290,6 +306,7 @@ const GenMod = (() => {
         p.phaseF.control.value = v && Number.isFinite(v.phase_deg) ? fmt(v.phase_deg) : "0";
         fillLists(p, v ? v.row : "", v ? v.input : 1);
         p.ringF.control.value = v && v.ring === "raw" ? "raw" : "filtered";
+        if (p.bandF) p.bandF.control.value = v && v.band_hz > 0 ? String(v.band_hz) : "";  // exact, as stated
         p.unit.dataset.units = "";
         showFields(p);
         if (on(v)) writeDepth(p, v.depth);
@@ -318,6 +335,11 @@ const GenMod = (() => {
             out.row = p.rowF.control.value;
         } else {
             Object.assign(out, {input: parseInt(p.inputF.control.value, 10) || 1, ring: p.ringF.control.value});
+        }
+        if (p.bandF && out.source !== "own") {  // empty: not stated
+            const t = p.bandF.control.value.trim(), b = Number(t);
+            if (t !== "" && !(b >= 0)) { why.push("Band: a number 0 or more, or empty"); return null; }
+            if (t !== "") out.band_hz = b;
         }
         return out;
     }

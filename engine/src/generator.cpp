@@ -793,37 +793,52 @@ static double sweep_value(const Generator* g, const Source* s, uint64_t n) {
     return s->amplitude * e * std::sin(gen_sweep_phase(sw, static_cast<double>(rel) / fs, fs));
 }
 
-// The raised-cosine weights of the harmonics faded at one step, k0 to k0 + n - 1 (those with k f > 0.40 up to the
-// most harmonic_value plays at that step), kept for the frames that follow: at a fixed frequency they are the same
-// every frame (performance_review.md, "Suggested optimizations", C14). Per thread; a new step fills them afresh. At most
-// 0.05 x 2047 / 0.45 + 3 = 230 are faded, so 256 always suffice; fade_weights returns null otherwise and the caller
-// evaluates them as before.
+// The frequency at which harmonic k is counted and faded, cycles per frame: k f, and for the harmonics above the
+// fundamental k f + cut, cut being the row's amplitude part's top line B_m / fs (gen_mod.h; plan Section 129), so that
+// they stay below 0.45 fs - B_m and the product's sidebands below 0.45 fs. The fundamental is kept as without a cut.
+static inline double counted_at(uint32_t k, double f, double cut) { return k > 1 ? k * f + cut : k * f; }
+
+// The most harmonics played at f with the cut, given K, those below 0.45 fs at f.
+static inline uint32_t harmonics_with_cut(uint32_t K, double f, double cut) {
+    if (!(cut > 0.0) || K <= 1) return K;
+    const double kc = (0.45 - cut) / f;
+    return kc < static_cast<double>(K) ? (kc < 1.0 ? 1u : static_cast<uint32_t>(kc)) : K;
+}
+
+// The raised-cosine weights of the harmonics faded at one step and cut, k0 to k0 + n - 1 (those counted above 0.40 up
+// to the most harmonic_value plays there), kept for the frames that follow: at a fixed frequency they are the same every
+// frame (performance_review.md, "Suggested optimizations", C14). Per thread; a new step or cut fills them afresh.
+// Without a cut at most 0.05 x 2047 / 0.45 + 3 = 230 are faded, so 256 suffice; with a cut more can be, and
+// fade_weights returns null when more than 256 are and the caller evaluates them as before.
 struct FadeWeights {
     uint64_t step;  // 0: none kept (a step of 0 plays nothing)
+    double cut;
     uint32_t k0, n;
     double w[256];
 };
 static thread_local FadeWeights t_fade;
 
-static const FadeWeights* fade_weights(uint64_t step, double f) {
+static const FadeWeights* fade_weights(uint64_t step, double f, double cut) {
     FadeWeights& c = t_fade;
-    if (c.step == step) return c.n <= 256 ? &c : nullptr;
+    if (c.step == step && c.cut == cut) return c.n <= 256 ? &c : nullptr;
     c.step = step;
+    c.cut = cut;
     c.n = 0;
     c.k0 = UINT32_MAX;  // no harmonic faded
     const double kmax = 0.45 / f;
-    const uint32_t k1 = kmax >= kMaxCycleHarmonics ? kMaxCycleHarmonics : static_cast<uint32_t>(kmax);
-    const double kf = 0.40 / f;
+    const uint32_t k1 = harmonics_with_cut(
+        kmax >= kMaxCycleHarmonics ? kMaxCycleHarmonics : static_cast<uint32_t>(kmax), f, cut);
+    const double kf = (0.40 - cut) / f;
     if (!(kf < static_cast<double>(k1))) return &c;
-    uint32_t k = kf < 1.0 ? 1u : static_cast<uint32_t>(kf);  // the first k with k f > 0.40, as the loop tests it
-    while (k > 1 && (k - 1) * f > 0.40) --k;
-    while (k <= k1 && !(k * f > 0.40)) ++k;
+    uint32_t k = kf < 1.0 ? 1u : static_cast<uint32_t>(kf);  // the first k counted above 0.40, as the loop tests it
+    while (k > 1 && counted_at(k - 1, f, cut) > 0.40) --k;
+    while (k <= k1 && !(counted_at(k, f, cut) > 0.40)) ++k;
     if (k > k1) return &c;
     c.k0 = k;
     c.n = k1 - k + 1;
     if (c.n > 256) return nullptr;
     for (uint32_t j = 0; j < c.n; ++j) {
-        const double fk = (k + j) * f;
+        const double fk = counted_at(k + j, f, cut);
         c.w[j] = 0.5 + 0.5 * std::cos(kPi * (fk - 0.40) / 0.05);
     }
     return &c;
@@ -834,8 +849,10 @@ static const FadeWeights* fade_weights(uint64_t step, double f) {
 // a change of frequency moves none in or out abruptly. The result is the table's band-limited waveform, without
 // aliasing and with the precision of double arithmetic (about K * 1e-16 for K harmonics).
 // dphi: the row's phase term as a 64-bit phase (gen_mod.h), which harmonic k takes k times; peak: the step of the row's
-// largest frequency deviation, by which the harmonics are counted and faded at the highest instantaneous frequency.
-static double harmonic_value(const Generator* g, const Source* s, uint64_t n, uint64_t dphi = 0, uint64_t peak = 0) {
+// largest frequency deviation, by which the harmonics are counted and faded at the highest instantaneous frequency;
+// cut: the row's amplitude part's top line over fs, which the harmonics above the fundamental leave room for.
+static double harmonic_value(const Generator* g, const Source* s, uint64_t n, uint64_t dphi = 0, uint64_t peak = 0,
+                             double cut = 0.0) {
     const uint64_t P = tone_phase_at(&s->tone, n) + dphi, step = tone_step_at(&s->tone, n) + peak;
     const double f = static_cast<double>(step) / kTwoTo64;  // cycles per frame
     if (!(f > 0.0)) return 0.0;
@@ -844,11 +861,12 @@ static double harmonic_value(const Generator* g, const Source* s, uint64_t n, ui
     const double kmax = 0.45 / f;
     if (kmax < K) K = static_cast<uint32_t>(kmax);
     if (K == 0) return 0.0;
+    K = harmonics_with_cut(K, f, cut);  // below 0.45 fs - B_m (plan Section 129)
     double zr, zi;
     nco_cos_sin_exact(P, &zr, &zi);
     const double* c = s->coef;
     double ar = 0.0, ai = 0.0;
-    const FadeWeights* fw = fade_weights(step, f);
+    const FadeWeights* fw = fade_weights(step, f, cut);
     if (fw != nullptr) {  // the faded harmonics with their kept weights, then the rest, whose weight is 1
         uint32_t k = K;
         for (; k >= fw->k0 && k >= 1; --k) {
@@ -866,7 +884,7 @@ static double harmonic_value(const Generator* g, const Source* s, uint64_t n, ui
         }
     } else {
         for (uint32_t k = K; k >= 1; --k) {
-            double w = 1.0, fk = k * f;
+            double w = 1.0, fk = counted_at(k, f, cut);
             if (fk > 0.40) w = 0.5 + 0.5 * std::cos(kPi * (fk - 0.40) / 0.05);
             double cr = w * c[2 * (k - 1)], ci = w * c[2 * (k - 1) + 1];
             double tr = ar * zr - ai * zi + cr, ti = ar * zi + ai * zr + ci;
@@ -878,11 +896,12 @@ static double harmonic_value(const Generator* g, const Source* s, uint64_t n, ui
     return ar * zr - ai * zi;  // Re(acc * z)
 }
 
-static double table_value(const Generator* g, const Source* s, uint64_t n, uint64_t dphi = 0, uint64_t peak = 0) {
+static double table_value(const Generator* g, const Source* s, uint64_t n, uint64_t dphi = 0, uint64_t peak = 0,
+                          double cut = 0.0) {
     const float* t = s->table;
     const uint32_t L = s->table_len;
     if (s->table_play == TABLE_NATIVE) return t[(s->coherent ? n : n - s->start_index) % L];
-    if (s->table_play == TABLE_HARMONIC) return harmonic_value(g, s, n, dphi, peak);
+    if (s->table_play == TABLE_HARMONIC) return harmonic_value(g, s, n, dphi, peak, cut);
     double x = static_cast<double>(tone_phase_at(&s->tone, n)) / kTwoTo64 * L;
     uint32_t i = static_cast<uint32_t>(x);
     if (i >= L) i = L - 1;
@@ -1061,13 +1080,14 @@ static void stream_render(Source* s, uint64_t first, uint32_t frames, float* out
 
 // One source's frames first .. first + frames - 1, added to out (interleaved). With its row's modulation (gen_mod.h):
 // gain[i] multiplies what it plays after its filter, phi[i] (rad) is added to a carrier's phase after its filter's
-// response at the carrier, and peak_hz is the row's largest frequency deviation, by which a harmonic table counts its
-// harmonics; what it plays is added to record[i]. pass_off is the first frame's place in the pass block (PassBlock), and
+// response at the carrier, peak_hz is the row's largest frequency deviation, by which a harmonic table counts its
+// harmonics, and am_top_hz the top line of the row's amplitude part, which a harmonic table's harmonics above the
+// fundamental leave room for (plan Section 129); what it plays is added to record[i]. pass_off is the first frame's place in the pass block (PassBlock), and
 // blk_off and blk_frames place the frames within the render block, over which a control output moves to its newest
 // value and a stream moves its gains.
 static void render_source(Generator* g, Source* s, uint64_t first, uint32_t frames, float* out, uint32_t pass_off,
                           uint32_t blk_off, uint32_t blk_frames, const double* gain, const double* phi, double peak_hz,
-                          double* record) {
+                          double am_top_hz, double* record) {
     const uint32_t ch = g->channels;
     if (s->kind == SRC_STREAM) {
         stream_render(s, first, frames, out, ch, gain, record, blk_off, blk_frames);
@@ -1079,6 +1099,7 @@ static void render_source(Generator* g, Source* s, uint64_t first, uint32_t fram
     if (!(s->kind == SRC_TONE || (s->kind == SRC_TABLE && s->table_play == TABLE_HARMONIC))) phi = nullptr;
     const double fs = static_cast<double>(g->sample_rate);
     const uint64_t peak = phi != nullptr && peak_hz > 0.0 ? nco_step(peak_hz < 0.49 * fs ? peak_hz : 0.49 * fs, fs) : 0;
+    const double cut = gain != nullptr && am_top_hz > 0.0 ? (am_top_hz < 0.45 * fs ? am_top_hz : 0.45 * fs) / fs : 0.0;
     if (s->kind == SRC_TONE || s->kind == SRC_WAVE || (s->kind == SRC_TABLE && s->table_play != TABLE_NATIVE))
         tone_fold(&s->tone, first);
     // a kind without a period through its slot's streaming filter, its envelope included (gen_filter.h): its values
@@ -1133,7 +1154,7 @@ static void render_source(Generator* g, Source* s, uint64_t first, uint32_t fram
             break;
         case SRC_TABLE: {
             double e = envelope(s, n);
-            if (e != 0.0) v = s->amplitude * e * table_value(g, s, n, dphi, peak);
+            if (e != 0.0) v = s->amplitude * e * table_value(g, s, n, dphi, peak, cut);
             break;
         }
         case SRC_PASS: {
@@ -1204,7 +1225,7 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
     GenMod* gm = g->mod;
     if (gm == nullptr || !gm->on) {  // no row modulated: every source over the whole block
         for (uint32_t si = 0; si < g->n_sources; ++si)
-            render_source(g, &g->src[si], first, frames, out, 0, 0, frames, nullptr, nullptr, 0.0, nullptr);
+            render_source(g, &g->src[si], first, frames, out, 0, 0, frames, nullptr, nullptr, 0.0, 0.0, nullptr);
         return;
     }
     // Some row is modulated (gen_mod.h): chunks of kGfBlock frames, in each the rows in the order of gen_mod_order (a
@@ -1225,7 +1246,8 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
                 if (s->slot != r) continue;
                 if (mod && !gm->ready[r]) gen_mod_chunk(g, r, first + c0, n, c0);
                 render_source(g, s, first + c0, n, o, c0, c0, frames, mod ? gm->gain[r] : nullptr,
-                              mod ? gm->phi[r] : nullptr, mod ? gen_mod_peak_hz(g, r) : 0.0, gm->out[r]);
+                              mod ? gm->phi[r] : nullptr, mod ? gen_mod_peak_hz(g, r) : 0.0,
+                              mod ? gen_mod_am_top_hz(g, r) : 0.0, gm->out[r]);
             }
             // a row that plays nothing keeps its integrals going, so that it continues where a new source takes it up
             if (mod && !gm->ready[r]) gen_mod_chunk(g, r, first + c0, n, c0);
@@ -1233,7 +1255,7 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
         for (uint32_t si = 0; si < g->n_sources; ++si) {
             Source* s = &g->src[si];
             if (s->slot >= kGfSlots)
-                render_source(g, s, first + c0, n, o, c0, c0, frames, nullptr, nullptr, 0.0, nullptr);
+                render_source(g, s, first + c0, n, o, c0, c0, frames, nullptr, nullptr, 0.0, 0.0, nullptr);
         }
     }
 }

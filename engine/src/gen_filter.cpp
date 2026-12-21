@@ -833,7 +833,7 @@ static const char* set_filter(GfBank* b, GenCommandQueue* q, Generator* staging,
             src.burst_period = b->burst_period[f];
             src.burst_on = b->burst_on[f];
             why = gf_prepare(nf, &src, b->ramp);
-            if (why == nullptr && b->harmonic[f]) why = gf_wave_harmonic(nullptr, &src);  // modulated in angle
+            if (why == nullptr && b->harmonic[f]) why = gf_wave_harmonic(nullptr, &src);  // modulated (gen_mod.h)
             if (why != nullptr) gen_source_release(&src);
             rebuilt = why == nullptr;
         }
