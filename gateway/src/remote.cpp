@@ -18,6 +18,7 @@
 #include "modules.h"
 #include "preset.h"
 #include "server.h"
+#include "sti_levels.h"
 
 namespace {
 
@@ -371,5 +372,5 @@ void remote_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
 
 bool remote_runs_going(int page) {
     return fra_run_going(page) || fra_fit_going(page) || sweep_run_going(page) || impedance_run_going(page) ||
-           record_run_going(page) || preset_run_going(page);
+           record_run_going(page) || preset_run_going(page) || sti_levels_run_going(page) || zoom_run_going(page);
 }

@@ -19,6 +19,7 @@ void remote_init();
 // The state's field "remote": the program's last change (its address, the message's type, its time in seconds since
 // 1970 and a count of the changes), or null before the first; every page's header shows it for 5 s.
 void remote_state(yyjson_mut_doc* d, yyjson_mut_val* m);
-// Whether a run that the page started is still going: the FRA's run or alignment, a sweep, an impedance sweep, a
-// recording's start or an export, a preset's load. The caller holds the gateway's lock.
+// Whether a run that the page started is still going: the FRA's run or alignment, a curve fit, a sweep, an impedance
+// sweep, a recording's start or an export, a preset's load, the STI levels' measurement, the zoom spectrum's single
+// acquisition. The caller holds the gateway's lock.
 bool remote_runs_going(int page);

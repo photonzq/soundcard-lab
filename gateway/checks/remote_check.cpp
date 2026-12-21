@@ -20,16 +20,22 @@
 //   6. Messages to the remote page alone, gathered in the answer: the FRA's reply to a start.
 //   7. wait=S: an impedance sweep that the remote page started keeps the request waiting until S; a wait ends when the
 //      sweep ends, well before S.
+//   8. wait=S for the STI levels' measurement of a file (plan Section 50.11): not done while it runs; done when the
+//      main loop's passes end it, its end among the replies of the remote page that started it.
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -38,6 +44,8 @@
 #include "impedance.h"
 #include "modules.h"
 #include "remote.h"
+#include "server.h"
+#include "sti_levels.h"
 
 static int g_checks = 0, g_failed = 0;
 
@@ -434,6 +442,67 @@ static void check_wait() {
                json_of(reply_at(j.root, "impedance.message")), "The device sweep cancelled: cancelled");
 }
 
+// A WAV file of 16-bit samples, one channel: deterministic noise of about -20 dBFS rms.
+static bool write_noise_wav(const std::string& path, uint32_t rate, uint32_t frames) {
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    auto u32 = [f](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+    auto u16 = [f](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+    std::fwrite("RIFF", 1, 4, f);
+    u32(36 + 2 * frames);
+    std::fwrite("WAVEfmt ", 1, 8, f);
+    u32(16);
+    u16(1);  // PCM
+    u16(1);
+    u32(rate);
+    u32(2 * rate);
+    u16(2);
+    u16(16);
+    std::fwrite("data", 1, 4, f);
+    u32(2 * frames);
+    std::mt19937 gen(7);
+    std::normal_distribution<double> nd(0.0, 0.1 * 32767.0);
+    for (uint32_t i = 0; i < frames; ++i) {
+        const double x = std::max(-32767.0, std::min(32767.0, nd(gen)));
+        u16(static_cast<uint16_t>(static_cast<int16_t>(std::lround(x))));
+    }
+    return std::fclose(f) == 0;
+}
+
+// Plan Section 50.11: the STI levels' measurement (here of a file in a data folder of its own) holds the wait of the
+// remote page that started it, and its end, which the main loop's pass reads, is among that page's replies.
+static void check_sti_wait() {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() /
+                                      ("scm-remote-check-" + std::to_string(static_cast<long long>(mono_seconds() * 1e6)));
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const bool wav = write_noise_wav((dir / "noise.wav").string(), 48000, 2 * 48000);
+    check_bool("STI: a 2 s WAV of noise in a data folder of its own", wav, true);
+    post("/api/v1/message", R"({"type":"record","dir":")" + dir.generic_string() + R"("})");
+    post("/api/v1/message",
+         R"({"type":"sti","action":"settings","noise":{"source":"file","file":"noise.wav","file_channel":"1"}})");
+    Reply r = post("/api/v1/message?wait=0.4", R"({"type":"sti","action":"measure","what":"file"})");
+    {
+        Json j(r.body);
+        check_text("STI: the measurement under way: done", json_of(at(j.root, "done")), "false");
+        check_range("STI: the measurement under way: waited, s", yyjson_get_num(at(j.root, "waited_s")), 0.4, 2.0);
+    }
+    std::thread ticks([]() {  // the main loop's passes, which this check does not run
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        gw_lock();
+        for (int k = 0; k < 20 && sti_levels_run_going(remote_page_id()); ++k) sti_levels_tick(0.0);
+        gw_unlock();
+    });
+    r = post("/api/v1/message?wait=10", R"({"type":"run","running":true})");
+    ticks.join();
+    Json j(r.body);
+    check_text("STI: the wait ends with the measurement: done", json_of(at(j.root, "done")), "true");
+    check_range("STI: the wait ends with the measurement: waited, s", yyjson_get_num(at(j.root, "waited_s")), 0.35, 5.0);
+    check_text("STI: its end, among the replies of the page that started it",
+               json_of(reply_at(j.root, "sti.status.message")), "File's noise measured.");
+    std::filesystem::remove_all(dir, ec);
+}
+
 int main() {
     gw_init(30.0);
     const uint64_t nonce = static_cast<uint64_t>(mono_seconds() * 1e6);
@@ -454,6 +523,7 @@ int main() {
     check_traces();
     check_direct_messages();
     check_wait();
+    check_sti_wait();
 
     server_stop();
     gw_lock();

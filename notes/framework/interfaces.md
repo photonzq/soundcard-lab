@@ -3647,7 +3647,8 @@ new subscriber, and is sent again after every `sti` request, so that a change of
 | `message` | Empty, or why no STI was computed |
 
 **The requests.** A page sends `{type: "sti", action, ...}`; a refusal or what a measurement gave appears in the state's
-`sti.status.message`.
+`sti.status.message`, tagged with the page whose request it answers (Section 8.3): a refusal with the page that asked,
+a measurement's end, which the gateway's loop reads, with the page that started the measurement.
 
 | `action` | Fields and effect |
 |---|---|
@@ -8968,7 +8969,9 @@ started is still going, or for $S$ seconds, whichever comes first, asking every 
 are: an FRA run or alignment, until its status is `complete`, `cancelled` or `failed` (or a later run's status, or the
 engine's FRA gone); a sweep of the Sweeps page; an impedance sweep, until its end is read; a recording's start, until the
 recorder has registered or failed, and an export, until it is written; a preset's load, until its report is sent; and
-a curve fit (Section 13.8), until its reply is sent.
+a curve fit (Section 13.8), until its reply is sent; the STI levels' measurement (Section 13.6), until its levels
+are taken, it is stopped or its input stream changes; and the zoom spectrum's single acquisition (Section 40.3), until
+a result holds the records it waits for.
 A recording itself is not waited for, since it runs until it is stopped or its length ends: a program reads its
 progress in the state's `record`. The program gives $S$ with each request; the gateway has no wait of its own.
 
@@ -9208,7 +9211,7 @@ zoom with a new generation, after a reopen of the input, without the band's refu
 | `set` | Any of `demod` (0 to 7), `stages`, `points`, `window` (the spectrum's names, Section 8), `count` (0: until Clear), `rate` (updates a second) | The stored settings with the fields given, sent as code 85, kept only when the engine takes them; while there is no engine or no zoom slot they are kept and sent when one is found |
 | `off` | none | Code 86; the zoom is off in the state |
 | `clear`, `stop`, `continue` | none | Code 87 with 0, 1 or 2; refused while the zoom is off ("the zoom is off") |
-| `single` | The fields of `set` | One acquisition, then the zoom off (plan Section 99.15): as `set`, but while the zoom runs code 87 Clear goes first, and the setting then carries a new tag; the gateway counts only results of that tag and, once one holds the records asked for (the count, or one record with none), sends code 86 after that result's traces and rows went out, keeping its rows and the last frame. The reply reads "single acquisition: N records", then "single acquisition done: N records". A `set` or `off` meanwhile ends it; without an engine it is refused ("a single acquisition needs the engine") |
+| `single` | The fields of `set` | One acquisition, then the zoom off (plan Section 99.15): as `set`, but while the zoom runs code 87 Clear goes first, and the setting then carries a new tag; the gateway counts only results of that tag and, once one holds the records asked for (the count, or one record with none), sends code 86 after that result's traces and rows went out, keeping its rows and the last frame. The reply reads "single acquisition: N records", then "single acquisition done: N records", both answering the page that asked (Section 8.3), the second also when the gateway's loop reads the result that ends it. A `set` or `off` meanwhile ends it; without an engine it is refused ("a single acquisition needs the engine") |
 | `clear_rows` | none | Drops the rows the gateway keeps for a page that starts showing the view; the newest row sent is remembered, so that no row is sent twice. The pages showing the view keep theirs |
 
 **The state.** The field `zoom`: `on`, `demod`, `stages`, `points`, `window`, `count`, `rate`, `generation` (the

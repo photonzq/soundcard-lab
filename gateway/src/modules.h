@@ -67,6 +67,9 @@ void zoom_results_closed();
 void zoom_tick();           // the engine's newest zoom result to the pages, each pass
 void zoom_views_added(int page, unsigned added);
 void zoom_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+// Whether a single acquisition that the page started is still under way: the REST front end's wait (framework_plan.md,
+// Section 50.11).
+bool zoom_run_going(int page);
 
 // ---- the frequency response (fra.cpp) -------------------------------------------------------------------------------------
 void fra_init();

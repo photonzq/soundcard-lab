@@ -36,12 +36,14 @@ std::string g_level = "ok";  // "ok" or "error"
 uint64_t g_n = 0;            // the number of the result read last
 Result g_res;
 double g_tag = 0.0;          // the number of the setting sent last
-// A single acquisition under way (plan Section 99.15): the tag of its setting, whose results alone count, and the
-// records it waits for. Not stored with the settings: a gateway started again runs the zoom as set, not a single.
+// A single acquisition under way (plan Section 99.15): the tag of its setting, whose results alone count, the records
+// it waits for, and the page whose request started it, whose reply its end is and whose REST wait it holds (plan
+// Section 50.11). Not stored with the settings: a gateway started again runs the zoom as set, not a single.
 struct Single {
     bool on = false;
     double tag = 0.0;
     uint64_t target = 1;
+    int page = 0;
 };
 Single g_single;
 
@@ -275,7 +277,7 @@ bool zoom_handle(const char* kind, const Msg* m) {
         yyjson_mut_obj_put(G->store.root, yyjson_mut_strcpy(d, "zoom"), next);
         if (single) {
             const int64_t count = jint(next, "count", 0);
-            g_single = {true, g_tag, count > 0 ? static_cast<uint64_t>(count) : 1u};
+            g_single = {true, g_tag, count > 0 ? static_cast<uint64_t>(count) : 1u, gw_origin()};
             say("single acquisition: " + std::to_string(g_single.target) + (g_single.target == 1 ? " record" : " records"),
                 "ok");
         } else {
@@ -338,6 +340,7 @@ void zoom_tick() {
     // A single acquisition ends once a result of its setting holds the records it waits for: the zoom is switched off
     // after that result's traces and rows went out, and its rows and frame stay for the windows.
     if (g_single.on && info.tag == g_single.tag && g_res.h.segments >= g_single.target) {
+        const GwOrigin origin(g_single.page);  // its end answers the page that started it (reply.h)
         g_single.on = false;
         jset_bool(G->store.doc, cfg(), "on", false);
         CmdResult r = gw_cmd(CMD_ZOOM_OFF, 0);
@@ -363,3 +366,6 @@ void zoom_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_bool(d, z, "single", g_single.on);  // a single acquisition under way
     jset_val(d, m, "zoom", z);
 }
+
+// A single acquisition the page started is under way, while the engine that runs it is there to end it.
+bool zoom_run_going(int page) { return g_single.on && page > 0 && g_single.page == page && has_slot(); }

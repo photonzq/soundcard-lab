@@ -12,7 +12,7 @@
 //      rows, a source, the pass-through, the input and output requests, request_message, the lock-in, the input
 //      filter, a generator filter, the calibration, the meters, the persistence and the scope, the Files page's two
 //      lines (the Snapshots panel's, and the data folder's for the deletions of a recording or a snapshot), the
-//      recorder and the offset. (The input's controls are in the state only with
+//      recorder, the offset and the STI levels. (The input's controls are in the state only with
 //      the engine's mapping of them, which input_controls_check builds; their reply is a GwReply like the others.)
 //   3. Runs and tasks: the replies at the end of an impedance sweep answer the page that started it, whatever thread
 //      reads the end; the offset's measurement, a task the request spawned, answers the page that asked; the replies of
@@ -582,6 +582,15 @@ static void check_tags() {
     refuse(CMD_METERS_SET, nullptr);
     request(5, R"({"type":"meters","interval_s":0.5})");
     expect("an interval taken from page 5: no reply", "meters_message", "", -1);
+
+    // the STI levels (plan Section 50.11): a refusal answers the page that asked; an accepted settings message clears it
+    request(3, R"({"type":"sti","action":"measure","what":"loudness"})");
+    expect("STI levels' measurement refused, from page 3", "sti.status.message", "measure refused: noise, speech or file",
+           3);
+    request(5, R"({"type":"sti","action":"clear","what":"both"})");
+    expect("STI levels' clear refused, from page 5", "sti.status.message", "clear refused: speech or noise", 5);
+    request(3, R"({"type":"sti","action":"clear","what":"speech"})");
+    expect("STI levels' clear taken from page 3: no reply", "sti.status.message", "", -1);
 
     // the persistence (a reply kept in the store) and the scope, then the engine setup made without a request
     request(3, R"({"type":"persist","on":true})");

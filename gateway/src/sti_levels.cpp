@@ -29,7 +29,10 @@ const double kSkipS = 0.25;  // the octave filters settle before a measurement c
 enum Job { JOB_NONE, JOB_NOISE, JOB_SPEECH, JOB_FILE };
 
 Job g_job = JOB_NONE;
-std::string g_message;          // the last refusal or what the last measurement gave
+// The last refusal or what the last measurement gave, tagged with the page whose request it answers (reply.h;
+// interfaces.md, Section 8.3): a refusal the asking page's, a measurement's end the page that started it.
+GwReply g_message;
+int g_job_page = 0;             // the page whose request started the measurement under way (plan Section 50.11)
 StiBandMeter g_meter;
 StreamReader g_reader;
 bool g_reader_on = false;
@@ -202,6 +205,7 @@ void start_live(Job job) {
         return;
     }
     g_job = job;
+    g_job_page = gw_origin();
     g_job_stream = G->stream;
     g_job_channel = ch;
     g_job_channels = G->stream->channels;
@@ -244,6 +248,7 @@ void start_file() {
         return;
     }
     g_job = JOB_FILE;
+    g_job_page = gw_origin();
     g_file_pos = 0;
     g_file_channel = ch;
     g_job_channels = info.channels;
@@ -323,7 +328,9 @@ void sti_levels_init() {
     store_default("sti", "sti");
 }
 
-const std::string& sti_levels_message() { return g_message; }
+const std::string& sti_levels_message() { return g_message.text; }
+
+bool sti_levels_run_going(int page) { return g_job != JOB_NONE && page > 0 && g_job_page == page; }
 
 bool sti_levels_handle(const char* kind, const Msg* m) {
     if (std::strcmp(kind, "sti") != 0) return false;
@@ -361,6 +368,7 @@ bool sti_levels_handle(const char* kind, const Msg* m) {
 
 void sti_levels_tick(double t) {
     if (g_job == JOB_NONE) return;
+    const GwOrigin origin(g_job_page);  // the measurement's end answers the page that started it (reply.h)
     if (g_job == JOB_FILE) {
         // about a second of the file a pass, so that a long file does not hold the gateway
         std::vector<float> buf;
@@ -420,6 +428,7 @@ void sti_levels_tick(double t) {
 
 void sti_levels_stream_closed() {
     if (g_job == JOB_NOISE || g_job == JOB_SPEECH) {
+        const GwOrigin origin(g_job_page);
         stop_job();
         g_message = "The input stream closed: measure again.";
         G->state_dirty = true;
@@ -432,7 +441,7 @@ void sti_levels_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_str(d, st, "measuring", job_name(g_job));
     jset_num(d, st, "done_s", g_meter.fs > 0.0 && g_job != JOB_NONE ? g_job_frames / g_meter.fs : 0.0);
     jset_num(d, st, "total_s", g_meter.fs > 0.0 && g_job != JOB_NONE ? g_job_total / g_meter.fs : 0.0);
-    jset_str(d, st, "message", g_message);
+    jset_reply(d, st, "message", g_message, "sti.status.message");
     double lfs = 0.0;
     const int input = response_input();
     jset_int(d, st, "input", input);

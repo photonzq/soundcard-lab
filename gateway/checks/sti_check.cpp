@@ -7,17 +7,21 @@
 // (Section 109); A-21's impulse response itself through the whole chain when
 // its file a21.fb is given (the benchmark page states its copyright, so the file is not in the repository); the octave
 // meter on a sine; the levels' sources, units and subtraction from the settings; and fra_sti after fra_room in the
-// poll, its replay and its recomputation when the levels change. Each check prints ok or FAIL, its name, value,
-// reference, error and tolerance.
+// poll, its replay and its recomputation when the levels change; and a measurement's page (plan Section 50.11): a
+// file's measurement going for the page that started it and for the REST front end's wait, not for another page,
+// a refusal tagged with the page that asked, its end tagged with the page that started it though the main loop's
+// pass ends it. Each check prints ok or FAIL, its name, value, reference, error and tolerance.
 // Usage: sti_check [path of a21.fb]
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <random>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "engine_link.h"
@@ -25,6 +29,7 @@
 #include "fra_calc.h"
 #include "gw.h"
 #include "modules.h"
+#include "remote.h"
 #include "results_layout.h"
 #include "room_acoustics.h"
 #include "server.h"
@@ -127,6 +132,63 @@ static void handle(const std::string& json) {
     m.page = 1;
     sti_levels_handle("sti", &m);
     msg_free(&m);
+}
+
+// A page message handled as the core handles one from page `page` (the caller holds the gateway's lock).
+static void request(int page, const std::string& json) {
+    Msg m = {};
+    if (!msg_parse(json.data(), json.size(), &m)) return;
+    m.page = page;
+    const std::string kind = mstr(&m, "type", "");
+    gw_handle(kind.c_str(), &m);
+    msg_free(&m);
+}
+
+// The text of the state's field at a dotted path, and the page its reply's tag names (0: none; interfaces.md,
+// Section 8.3). The caller holds the gateway's lock.
+static void state_reply(const char* path, std::string* text, double* tag) {
+    const std::string s = gw_state_message();
+    yyjson_doc* d = yyjson_read(s.data(), s.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    yyjson_val* v = d ? yyjson_doc_get_root(d) : nullptr;
+    std::string p = path;
+    for (size_t start = 0; v != nullptr;) {
+        const size_t dot = p.find('.', start);
+        v = yyjson_obj_get(v, p.substr(start, dot == std::string::npos ? std::string::npos : dot - start).c_str());
+        if (dot == std::string::npos) break;
+        start = dot + 1;
+    }
+    *text = v && yyjson_is_str(v) ? yyjson_get_str(v) : "";
+    yyjson_val* r = d ? yyjson_obj_get(yyjson_doc_get_root(d), "replies") : nullptr;
+    yyjson_val* t = r ? yyjson_obj_get(r, path) : nullptr;
+    *tag = t && yyjson_is_num(t) ? yyjson_get_num(t) : 0.0;
+    if (d) yyjson_doc_free(d);
+}
+
+// A WAV file of 16-bit samples, one channel: deterministic noise of about -20 dBFS rms.
+static bool write_noise_wav(const std::string& path, uint32_t rate, uint32_t frames) {
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    auto u32 = [f](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+    auto u16 = [f](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+    std::fwrite("RIFF", 1, 4, f);
+    u32(36 + 2 * frames);
+    std::fwrite("WAVEfmt ", 1, 8, f);
+    u32(16);
+    u16(1);  // PCM
+    u16(1);
+    u32(rate);
+    u32(2 * rate);
+    u16(2);
+    u16(16);
+    std::fwrite("data", 1, 4, f);
+    u32(2 * frames);
+    std::mt19937 gen(7);
+    std::normal_distribution<double> nd(0.0, 0.1 * 32767.0);
+    for (uint32_t i = 0; i < frames; ++i) {
+        const double x = std::max(-32767.0, std::min(32767.0, nd(gen)));
+        u16(static_cast<uint16_t>(static_cast<int16_t>(std::lround(x))));
+    }
+    return std::fclose(f) == 0;
 }
 
 static void set_store_seven(const char* part, const char* key, const double v[kStiBands]) {
@@ -444,6 +506,41 @@ int main(int argc, char** argv) {
         }
         gw_set_command_hook(nullptr);
         gw_unlock();
+    }
+
+    std::printf("a measurement's page: the REST front end's wait and the replies' origin (plan Section 50.11)\n");
+    {
+        const std::filesystem::path dir = std::filesystem::temp_directory_path() /
+                                          ("scm-sti-check-" + std::to_string(static_cast<long long>(mono_seconds() * 1e6)));
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        const bool wav = write_noise_wav((dir / "noise.wav").string(), 48000, 2 * 48000);
+        check("a 2 s WAV of noise in a data folder of its own (1 = written)", wav ? 1 : 0, 1, 0);
+        gw_lock();
+        request(7, R"({"type":"record","dir":")" + dir.generic_string() + R"("})");
+        request(7, R"({"type":"sti","action":"settings","noise":{"source":"file","file":"noise.wav","file_channel":"1"}})");
+        request(7, R"({"type":"sti","action":"measure","what":"file"})");
+        std::string text;
+        double tag = 0.0;
+        state_reply("sti.status.measuring", &text, &tag);
+        check("page 7's file measurement under way (1 = the state says file)", text == "file" ? 1 : 0, 1, 0);
+        check("  going for page 7 (sti_levels_run_going)", sti_levels_run_going(7) ? 1 : 0, 1, 0);
+        check("  not for page 8", sti_levels_run_going(8) ? 1 : 0, 0, 0);
+        check("  the REST front end's wait holds for page 7 (remote_runs_going)", remote_runs_going(7) ? 1 : 0, 1, 0);
+        request(8, R"({"type":"sti","action":"measure","what":"noise"})");
+        state_reply("sti.status.message", &text, &tag);
+        check("page 8's refusal while it runs (1 = the reply says so)", text == "A measurement is under way: cancel it first." ? 1 : 0,
+              1, 0);
+        check("  tagged with page 8, which asked (replies[\"sti.status.message\"])", tag, 8, 0);
+        int passes = 0;
+        for (; passes < 20 && sti_levels_run_going(7); ++passes) sti_levels_tick(0.0);  // the main loop's, no origin
+        check("the file measured in passes of about a second (passes, at most 4)", passes, std::min(passes, 4), 0);
+        check("  going no more", sti_levels_run_going(7) ? 1 : 0, 0, 0);
+        state_reply("sti.status.message", &text, &tag);
+        check("its end (1 = \"File's noise measured.\")", text == "File's noise measured." ? 1 : 0, 1, 0);
+        check("  tagged with page 7, which started it, though the main loop's pass ended it", tag, 7, 0);
+        gw_unlock();
+        std::filesystem::remove_all(dir, ec);
     }
 
     std::printf("%d of %d checks failed\n", g_failed, g_count);

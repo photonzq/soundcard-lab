@@ -10,7 +10,9 @@
 //   - plan Section 99.15: clear_rows (no kept rows for a page that starts showing the view, no row sent twice) and a
 //     single acquisition (Clear first while the zoom runs, then a setting with a new tag; ended by a result of that
 //     tag with the records it waits for, the zoom then switched off; one record without a count; a setting cancels
-//     it).
+//     it);
+//   - plan Section 50.11: the single acquisition going for the page that asked, and for the REST front end's wait,
+//     not for another page and no more once it ended; its end's reply tagged with the page that asked.
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; at the end the number
 // that failed. Exit code 1 if any failed.
 #include <cmath>
@@ -24,6 +26,7 @@
 #include "defaults.h"
 #include "gw.h"
 #include "modules.h"
+#include "remote.h"
 
 #ifdef _WIN32
 #include <process.h>
@@ -119,6 +122,13 @@ static yyjson_val* zoom_state_now() {
 static double znum(yyjson_val* z, const char* k) {
     yyjson_val* v = z ? yyjson_obj_get(z, k) : nullptr;
     return v && yyjson_is_num(v) ? yyjson_get_num(v) : (v && yyjson_is_bool(v) ? (yyjson_get_bool(v) ? 1.0 : 0.0) : NAN);
+}
+// The page a reply of the last state answers, by the reply's path in the state's "replies" (interfaces.md, Section 8.3);
+// 0 when the state names none.
+static double reply_tag(const char* path) {
+    yyjson_val* r = g_state ? yyjson_obj_get(yyjson_doc_get_root(g_state), "replies") : nullptr;
+    yyjson_val* v = r ? yyjson_obj_get(r, path) : nullptr;
+    return v && yyjson_is_num(v) ? yyjson_get_num(v) : 0.0;
 }
 static std::string zstr(yyjson_val* z, const char* k) {
     yyjson_val* v = z ? yyjson_obj_get(z, k) : nullptr;
@@ -366,6 +376,12 @@ static void check_results() {
     yyjson_val* z = zoom_state_now();
     check_num("single: under way in the state", znum(z, "single"), 1, 0);
     check_str("single: the reply", zstr(z, "message"), "single acquisition: 3 records");
+    // plan Section 50.11: a program's wait follows the single acquisition its request started
+    gw_lock();
+    check_num("single: going for the page that asked (zoom_run_going)", zoom_run_going(1) ? 1 : 0, 1, 0);
+    check_num("single: not for another page", zoom_run_going(2) ? 1 : 0, 0, 0);
+    check_num("single: the REST front end's wait holds (remote_runs_going)", remote_runs_going(1) ? 1 : 0, 1, 0);
+    gw_unlock();
     publish_zoom(rm.base, L, 0, 0, 2, tag - 1.0, 5);  // a result of the setting before: does not count
     gw_lock();
     zoom_tick();
@@ -388,6 +404,11 @@ static void check_results() {
     check_num("single ended: the zoom switched off (code 86)", last_sent().code, CMD_ZOOM_OFF, 0);
     check_num("single ended: off in the state", znum(z, "on"), 0, 0);
     check_str("single ended: the reply", zstr(z, "message"), "single acquisition done: 3 records");
+    check_num("single ended: its reply answers the page that asked (replies[\"zoom.message\"])", reply_tag("zoom.message"),
+              1, 0);
+    gw_lock();
+    check_num("single ended: going no more", zoom_run_going(1) ? 1 : 0, 0, 0);
+    gw_unlock();
     // the zoom off: no Clear; without a count, one record
     n0 = sent_count();
     handle(R"({"type":"zoom","action":"single","count":0})");

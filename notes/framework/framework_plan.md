@@ -10774,6 +10774,26 @@ types are new, `genmod`, `sti` and `zoom`, and five actions, `asio`, `clear_rows
    for it. A program follows `GET /api/v1/traces/zoom` with `after=` and `wait=`, or the state's `zoom.single`. The
    remedy is the page that asked, kept beside `g_single`, and a `zoom_run_going` in the list.
 
+**The three gaps fixed.** The remedies were then built as written. The STI levels' part keeps the page whose request
+started its measurement (`g_job_page`), answers `sti_levels_run_going`, and keeps its reply as a tagged reply written
+with `jset_reply` at `sti.status.message`: a refusal answers the page that asked, and a measurement's end, which the
+main loop's pass reads (`sti_levels_tick`, `sti_levels_stream_closed`), answers the page that started it. The zoom
+part keeps the page beside its single acquisition and answers `zoom_run_going`, and the acquisition's end, read by the
+main loop's pass as well, answers that page too. Both questions joined `remote_runs_going`, so that `wait=` follows
+them. The checks and their results:
+
+- `gateway/checks/sti_check.cpp`, 101 of 101: a measurement of a 2 s WAV of noise in a data folder of its own, started
+  by page 7, is going for page 7 and for the wait, not for page 8; page 8's refusal meanwhile answers page 8; two of the
+  main loop's passes end it, and its end, "File's noise measured.", answers page 7.
+- `gateway/checks/zoom_check.cpp`, 118 of 118: the single acquisition is going for the page that asked and for the
+  wait, not for another page; once its records are in it is going no more, and its end's reply answers that page.
+- `gateway/checks/replies_check.cpp`, 266 of 266: the STI levels' refusals answer the page that asked, and an accepted
+  request leaves no reply.
+- `gateway/checks/remote_check.cpp`, 83 of 83: over HTTP, the file's measurement answers "not done" after a wait of
+  0.4 s, and a later request's wait ends when the main loop's passes end the measurement, 0.44 s in, with "File's
+  noise measured." among its replies.
+- `gateway/checks/preset_check.cpp`, 135 of 135, and the Windows build with MSVC at warning level 4, no warning.
+
 **Done only in a page.** These are the pages' own work on what they receive, so a program does them itself from what
 it reads:
 
