@@ -34,11 +34,13 @@ lines), the lock-in's history and the Meters trend logged on disk (Sections 54 t
 and zeros, entered or imported, with their response and their map of roots (Sections 32.6 and 64), the parametric and
 graphic equalisers of the generator's filter (Section 31) with the calibration's equaliser designed to a target
 (Section 29), the 3D waterfall of the spectrogram's rows (Section 80.7), the REST front end (Section 50.10), the PLLs'
-frequency against time on the Lock-in page (Section 92.5), the Meters page's speed in RPM (Section 93.10) and the
-speech transmission index on the FRA page (Section 106). A
-feature built in part counts as built, with what is left named in Table 29 of the plan, as for minimum phase, the
-logs' alarms, the fit of a model to a measured response, an equaliser designed for a device under test, order
-tracking and automated test runs.
+frequency against time on the Lock-in page (Section 92.5), the Meters page's speed in RPM (Section 93.10), the
+speech transmission index on the FRA page (Section 106), the zoom spectrum (Section 99), the generator's
+amplitude, phase and frequency modulation (Sections 100, 105 and 119), the stepped sine's automatic resolution
+(Section 108) and the curve fit of poles and zeros on the FRA page with its scripts for MATLAB and Python
+(Sections 111 and 116). A feature built in part counts as built, with what is left named in Table 29 of the
+plan, as for minimum phase, the logs' alarms, the stepped sine's automatic level, an equaliser designed for a
+device under test, order tracking and automated test runs.
 """
 
 PROGRAM_GROUPS = [
@@ -95,7 +97,7 @@ AREAS = [
         ("Log-sweep impulse response",           "Y Y N Y  N N P Y P  N N Y  P N P Y  N", "B"),
         ("Reference channel, coherence",         "P Y P Y  Y Y Y Y N  P P P  Y P N P  Y", "B"),
         ("Stepped-sine response",                "N Y Y Y  N Y Y N N  N N P  N N N P  Y", "B"),
-        ("Stepped sine, automatic resolution",   "N P N P  N N P N N  N N P  N N N P  Y", "T"),
+        ("Stepped sine, automatic resolution",   "N P N P  N N P N N  N N P  N N N P  Y", "B"),
         ("Noise or periodic-noise response",     "Y Y Y Y  Y Y Y Y N  P P P  Y P N Y  Y", "B"),
         ("MLS response",                         "N Y N N  N N Y N N  N N N  P N N P  N", "B"),
         ("Windows, phase, group delay",          "P Y N Y  N N N P P  N N P  P N N P  Y", "B"),
