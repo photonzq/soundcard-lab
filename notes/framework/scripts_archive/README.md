@@ -2377,3 +2377,12 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `no_output_rows/no_output_shot.py` | `generator_render_check.py` with Source 1 on and on no output, on ports of its own, for the screenshot of Figure 371. Arguments: the repository root, an output folder. | Screenshots |
 | `no_output_rows/notes_no_output_built.py` | Plan Section 119.5 and Figure 371 (cropped from that screenshot when given), and these rows. Arguments: the repository root, the screenshot. | Historical |
 | `no_output_rows/commit_no_output.py` | The commit: every file above rebuilt from HEAD's version by these scripts, so that other sessions' edits in the same files stay out, compared with the working files; then a temporary index. | Historical |
+
+## Decay views of the impulse response (`decay_views/`, plan Section 122)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `decay_views/fig_decay_example.py` | Figure 374: a made-up room response with three modes in the 63 Hz octave, the octave's energy decay (Schroeder) curve against sliding-window decay slices at five delays; prints the check of Eq. 482 (Parseval) and the slices' levels at the modes that the text quotes. | Figure 374, `framework_decay_example`; printed |
+| `decay_views/fig_decay_designs.py` | Figures 375 and 376: the slices computed in the gateway (suggested) or in the page (limited), as flow diagrams with the layout check. | Figures 375 and 376 |
+| `decay_views/notes_decay_design.py` | Plan Section 122: the views, Eqs. 479 to 486, Tables 304 and 305, the two designs and the questions, its paragraphs wrapped without breaking an inline formula. Argument: the repository root. | Historical |
+| `decay_views/commit_decay_design.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows, the ignore line, the figures and the scripts, through a temporary index. | Historical |
