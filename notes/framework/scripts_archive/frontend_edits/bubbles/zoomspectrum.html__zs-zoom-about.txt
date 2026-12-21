@@ -1,0 +1,27 @@
+# zoomspectrum.html, zs-zoom-about: the zoom window's settings note, in the headed form (framework_plan.md, Section
+# 78.6). Written from the bubble as bubble_tool.py extract gave it; the same facts; the symbols the old text spelled out
+# ("f_s over 2 to the m") are set as equations.
+# base: 2c0fb180
+H: Demodulator and centre
+- Demodulator chooses which of the lock-in's eight demodulators the zoom takes its product from; its input and harmonic
+  are those set on the Lock-in page, and one that is off is switched on with the settings kept for it.
+- Centre sets the demodulator's reference, and the Lock-in page follows:
+- Typed: a centre in hertz (the reference is then a fixed oscillator at the centre over the harmonic).
+- Generator tone: the centre locked to a tone's phase, so that its line stays on the centre line.
+- PLL: the centre following a PLL.
+- Spectrum cursor: the frequency under the main page's spectrum cursor when the mouse last hovered over it.
+
+H: Span, lines and window
+- Span sets the output rate, $f_s/2^m$ for $m$ from 1 to 20, and the span, 25/32 of it.
+- Lines sets the record, $N$ = 128 to 16 384 points for 100 to 12 800 lines; a record takes $N$ over the output rate.
+- The band must lie above 0 Hz and below $0.47 f_s$, the converter's flat band (plan Eq. 376).
+- Window is the window over each record, as the main spectrum's list.
+- Update rate is how often the record in progress is shown: Auto takes 10 a second while the lines lie more than 1 Hz
+  apart and 3 a second otherwise.
+
+H: Start, Off and Single
+- Start sets the zoom (and the reference); a change of Span, Lines or Window, or a new centre, starts it again, the
+  first outputs dropped while the chain settles.
+- The zoom runs on in the engine until Off, also with this window closed.
+- Single sets the zoom as Start does and acquires once: one record with the average Off or Until Clear, the Count's
+  records with Count; then the gateway switches the zoom off, also with this window closed, and the last frame stays.

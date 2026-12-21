@@ -15625,6 +15625,11 @@ its text, about 720 px tall, scrolls; nothing runs past its width. `fra_page_che
 opens with what the view shows and has three heads: the slices, the axes, and drawing. The facts are the same. The
 bubble is 340 px wide, so its text, 582 px tall, scrolls. `waterfall_page_check.js` and `info_icons_check.js` pass.
 
+**The zoom window's settings note** (`zs-zoom-about`). It was one paragraph of 1601 characters of plain text. It now
+has three heads: demodulator and centre (one item for each kind of centre), span, lines and window, and Start, Off and
+Single. The facts are the same; the symbols it spelled out ($f_s/2^m$, $N$, $0.47 f_s$) are set as equations. The bubble
+is 340 px wide, so its text, 606 px tall, scrolls. `zoomspectrum_page_check.js` and `info_icons_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
