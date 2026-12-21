@@ -80,9 +80,13 @@ class El {
 
 const html = fs.readFileSync(path.join(WEB, "calibration.html"), "utf8");
 const byIdMap = new Map();
-for (const m of html.matchAll(/<(\w+)\b[^>]*\bid="([\w-]+)"/g)) byIdMap.set(m[2], new El(m[1], m[2]));
+for (const m of html.matchAll(/<(\w+)\b([^>]*\bid="([\w-]+)"[^>]*)>/g)) {
+    const el = new El(m[1], m[3]);
+    if (/\bhidden\b/.test(m[2])) el.hidden = true;
+    byIdMap.set(m[3], el);
+}
 for (const s of html.matchAll(/<select\b[^>]*\bid="([\w-]+)"[^>]*>([\s\S]*?)<\/select>/g))
-    for (const m of s[2].matchAll(/<option value="([^"]*)">([^<]*)<\/option>/g)) {
+    for (const m of s[2].matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)) {
         const o = new El("option");
         o._value = m[1];
         o.value = m[1];
@@ -1137,7 +1141,18 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
                   page.sent.length === n0 && line("curves").text === "refused here: " + says ? 1 : 0, 1, 0);
         };
         await refused("4", "input 2: the FRA page's list in this browser has no measurement #4");
-        await refused("2", "input 2: FRA measurement #2 is a two-channel one; measure the loopback with a single channel");
+        // Measurement #2 is two-channel (response 0, reference 1) and is now accepted directly
+        {
+            getById("cal-fra-no-1").value = "2";
+            const n0 = page.sent.length;
+            buttonIn(c1, "From FRA").fire("click");
+            for (let k = 0; k < 8; k++) await new Promise(r => setImmediate(r));
+            const pm = last();
+            check("From FRA #2 (two-channel): accepted and sends curve_preview",
+                  page.sent.length === n0 + 1 && pm.action === "curve_preview" && pm.source === "loopback" &&
+                  pm.file === "FRA #2, run 13" ? 1 : 0, 1, 0);
+            getById("cal-preview-discard").fire("click");
+        }
         await refused("3", "input 2: FRA measurement #3 is incomplete; measure the loopback to the end");
         await refused("5", "input 2: FRA measurement #5 has too few points");
         await refused("1.5", "input 2's FRA measurement: a whole number from 1, as the FRA page's list numbers them");
@@ -1215,6 +1230,61 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
               getById("cal-show").options.map(o => o.value).join(",") === "result,eq,all" ? 1 : 0, 1, 0);
         getById("cal-show").value = "result";
         deliver({type: "calibration_view", fs: 48000, inputs: []});
+    }
+
+    console.log("12. Phase compensation controls and readout");
+    {
+        const compMode = getById("cal-comp-mode");
+        const compPtol = getById("cal-comp-ptol");
+        const compPref = getById("cal-comp-pref");
+        const compRchan = getById("cal-comp-rchan");
+        check("default compensation mode is gain; phase controls hidden",
+              compMode.value === "gain" && !getById("cal-comp-tol-wrap").hidden &&
+              getById("cal-comp-ptol-wrap").hidden && getById("cal-comp-phase-row").hidden ? 1 : 0, 1, 0);
+
+        compMode.value = "gain_phase";
+        compMode.fire("change");
+        check("gain_phase shows both tolerance inputs and phase reference",
+              !getById("cal-comp-tol-wrap").hidden && !getById("cal-comp-ptol-wrap").hidden &&
+              !getById("cal-comp-phase-row").hidden && getById("cal-comp-rchan-wrap").hidden ? 1 : 0, 1, 0);
+
+        compPref.value = "match";
+        compPref.fire("change");
+        check("match channels shows reference input selector with Input 1..2",
+              !getById("cal-comp-rchan-wrap").hidden && compRchan.options.length === 2 ? 1 : 0, 1, 0);
+
+        compMode.value = "phase";
+        compMode.fire("change");
+        compPtol.value = "0.5";
+        compPtol.fire("input");
+        compRchan.value = "1";
+        compRchan.fire("change");
+        check("phase mode hides gain tolerance", getById("cal-comp-tol-wrap").hidden ? 1 : 0, 1, 0);
+
+        compPref.value = "linear_match";
+        compPref.fire("change");
+        check("linear_match hides Reference input selector", getById("cal-comp-rchan-wrap").hidden ? 1 : 0, 1, 0);
+        compPref.value = "match";
+        compPref.fire("change");
+
+        getById("cal-comp-apply").fire("click");
+        const m = last();
+        check("comp-apply sends mode, phase_tolerance_deg, phase_ref and phase_ref_channel",
+              m.action === "compensation" && m.mode === "phase" && m.phase_tolerance_deg === 0.5 &&
+              m.phase_ref === "match" && m.phase_ref_channel === 1 && m.tolerance_db === undefined ? 1 : 0, 1, 0);
+
+        deliver(state(Object.assign({}, CAL, {
+            compensation: {on: true, mode: "phase", tolerance_db: 0.1, phase_tolerance_deg: 0.5,
+                           phase_ref: "match", phase_ref_channel: 1, loaded: [0]},
+        })));
+        deliver(state(Object.assign({}, CAL, {
+            compensation: {on: true, mode: "gain_phase", tolerance_db: 0.1, phase_tolerance_deg: 1.0,
+                           phase_ref: "match", phase_ref_channel: 1, loaded: [0]},
+        })));
+        check("state updates compensation phase controls",
+              compMode.value === "gain_phase" && compPref.value === "match" && compRchan.value === "1" ? 1 : 0, 1, 0);
+        // Reset back to gain only for cleanliness
+        deliver(state(CAL));
     }
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

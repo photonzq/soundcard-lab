@@ -396,7 +396,7 @@ takes when the key is missing or holds a value of another type.*
 | `devices` | object | `input` and `output`, each `{"id": string, "name": string, "rate": integer Hz}`, the devices at the latest reading; a side is absent when no device was known | `{}` |
 | `volume` | object | `input` and `output`, each `{"db": real dB, "mute": boolean}`, the system's volume setting at the latest reading, `db` to three decimals; a side is absent when the system gave none | `{}` |
 | `instruments` | string | The reference instruments, free text, at most 2000 bytes of UTF-8 | `""` |
-| `compensation` | object | `{"on": boolean, "tolerance_db": real dB}`: whether the equalisers compensate the inputs, and the error the equaliser's design aims below | `on` false, `tolerance_db` 0.1 |
+| `compensation` | object | `{"on": boolean, "tolerance_db": real dB, "mode": string, "phase_tolerance_deg": real deg, "phase_ref": string, "phase_ref_channel": int}`: whether the equalisers compensate the inputs, whether gain, gain+phase or phase-only all-pass correction is used, the error tolerances and phase reference (`"linear"`, `"match"`, or `"linear_match"`) | `on` false, `tolerance_db` 0.1, `mode` `"gain"`, `phase_tolerance_deg` 1.0, `phase_ref` `"linear"`, `phase_ref_channel` 0 |
 | `outputs` | list | One entry per output channel with a factor (Table 7) | Required: must be a list |
 | `inputs` | list | One entry per input channel with a factor, an offset or a curve (Table 7) | Required: must be a list |
 
@@ -521,8 +521,13 @@ does the same.
 | `sos` | list | The equaliser's sections, rows of six reals in the order of Eq. (11); absent when none was designed | None: the equaliser is designed at the next Load |
 | `max_error_db` | real, dB, or null | The largest difference between the realised response and $T$ within the curve's range | Written with `sos` |
 | `fs` | real, Hz | The sample rate the sections were designed at | Written with `sos`; missing: designed again on Load |
+| `mag_sections` | integer or null | Number of minimum-phase magnitude EQ sections at the start of `sos` | Written when designed |
+| `ap_sections` | integer or null | Number of causal all-pass phase sections following magnitude EQ in `sos` | 0 when none |
+| `max_phase_deg` | real, deg, or null | Maximum in-band residual phase error when phase compensation was designed | Absent in `gain` mode |
+| `rms_phase_deg` | real, deg, or null | RMS in-band residual phase error when phase compensation was designed | Absent in `gain` mode |
+| `added_delay_samples` | real or null | Common nonnegative delay (samples) allowed when designing causal phase compensation | 0 |
 
-The phase, when given, is kept, but the equaliser follows the gain only.
+The phase, when given, is kept; in `gain` mode the equaliser fits gain only (minimum phase), while `gain_phase` and `phase` follow both peaking/shelving magnitude EQ (optional) and causal all-pass phase compensation.
 
 ### 4.5 How the gateway reads a calibration file
 

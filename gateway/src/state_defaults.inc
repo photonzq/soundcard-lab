@@ -10,7 +10,7 @@ static const char kStateDefaults[] =
     R"json({)json"
       R"json("accent_source":"UISettings",)json"
       R"json("calibration":{)json"
-        R"json("compensation":{"loaded":[],"on":false,"tolerance_db":0.1},"devices":{},"f_cal_hz":1000.0,)json"
+        R"json("compensation":{"loaded":[],"mode":"gain","on":false,"phase_ref":"linear","phase_ref_channel":0,"phase_tolerance_deg":1.0,"tolerance_db":0.1},"devices":{},"f_cal_hz":1000.0,)json"
         R"json("files":[],"inputs":[],"instruments":"","message":"","name":"","note":"","outputs":[],)json"
         R"json("reading":null,"volume":{},"volume_message":"","volume_ok":true)json"
       R"json(},)json"

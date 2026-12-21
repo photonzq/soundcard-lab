@@ -60,6 +60,11 @@ struct CalCurveData {
     std::vector<Biquad> sos;
     double max_error_db = kNaN;
     double fs = kNaN;
+    int mag_sections = -1;
+    int ap_sections = 0;
+    double max_phase_deg = kNaN;
+    double rms_phase_deg = kNaN;
+    double added_delay_samples = 0.0;
     std::string extra;
 };
 
@@ -82,6 +87,11 @@ struct CalEqEntry {
     std::vector<Biquad> sos;
     double max_error_db = kNaN;
     double fs = 0.0;  // NaN when the file's curve had no rate (Python's None)
+    int mag_sections = -1;
+    int ap_sections = 0;
+    double max_phase_deg = kNaN;
+    double rms_phase_deg = kNaN;
+    double added_delay_samples = 0.0;
 };
 
 // Python's `d.get("fs") or 0.0`
@@ -132,6 +142,10 @@ struct CalFile {
     std::string instruments;
     bool comp_on = false;
     double comp_tol_db = 0.1;
+    std::string comp_mode = "gain";
+    double comp_phase_tol_deg = 1.0;
+    std::string comp_phase_ref = "linear";
+    int comp_phase_ref_ch = 0;
     CalVolRec vol_in, vol_out;
     CalDevRec dev_in, dev_out;
     std::vector<CalOutputEntry> outputs;
@@ -190,12 +204,14 @@ void append_extra(yyjson_mut_doc* d, yyjson_mut_val* o, const std::string& extra
 
 const char* const kTopKeys[] = {"format", "name", "note", "created", "f_cal_hz", "devices", "volume",
                                 "instruments", "compensation", "outputs", "inputs", nullptr};
-const char* const kCompKeys[] = {"on", "tolerance_db", nullptr};
+const char* const kCompKeys[] = {"on", "tolerance_db", "mode", "phase_tolerance_deg", "phase_ref", "phase_ref_channel",
+                                 nullptr};
 const char* const kOutKeys[] = {"channel", "k_v_per_fs", "v_dmm", "a_fs", "date", nullptr};
 const char* const kInKeys[] = {"channel", "k_v_per_fs", "v_dmm", "x_rms_fs", "fs_spl_db", "l_cal_db",
                                "s_v_per_pa", "date", "curve", nullptr};
 const char* const kCurveKeys[] = {"source", "file", "points", "range_rule", "boost_limit_db", "sensitivity_dbfs",
-                                  "sens_factor_db", "sos", "max_error_db", "fs", nullptr};
+                                  "sens_factor_db", "sos", "max_error_db", "fs", "mag_sections", "ap_sections",
+                                  "max_phase_deg", "rms_phase_deg", "added_delay_samples", nullptr};
 
 CalFile g_cal;
 // Whether the calibration in force holds changes that no file has (ui_audit.md, CAL-24): a factor, an offset, a curve,
@@ -549,6 +565,10 @@ std::string serialize_cal_file(const CalFile& f) {
     yyjson_mut_val* comp = yyjson_mut_obj(d);
     jset_bool(d, comp, "on", f.comp_on);
     jset_num(d, comp, "tolerance_db", f.comp_tol_db);
+    jset_str(d, comp, "mode", f.comp_mode);
+    jset_num(d, comp, "phase_tolerance_deg", f.comp_phase_tol_deg);
+    jset_str(d, comp, "phase_ref", f.comp_phase_ref);
+    jset_int(d, comp, "phase_ref_channel", f.comp_phase_ref_ch);
     append_extra(d, comp, f.comp_extra);
     jset_val(d, o, "compensation", comp);
 
@@ -609,6 +629,14 @@ std::string serialize_cal_file(const CalFile& f) {
                 jset_val(d, co, "sos", jsos);
                 jset_num_or_null(d, co, "max_error_db", e.curve.max_error_db);
                 jset_num_or_null(d, co, "fs", e.curve.fs);
+                if (e.curve.mag_sections >= 0) {
+                    jset_int(d, co, "mag_sections", e.curve.mag_sections);
+                    jset_int(d, co, "ap_sections", e.curve.ap_sections);
+                }
+                if (std::isfinite(e.curve.max_phase_deg)) jset_num(d, co, "max_phase_deg", e.curve.max_phase_deg);
+                if (std::isfinite(e.curve.rms_phase_deg)) jset_num(d, co, "rms_phase_deg", e.curve.rms_phase_deg);
+                if (e.curve.added_delay_samples != 0.0)
+                    jset_num(d, co, "added_delay_samples", e.curve.added_delay_samples);
             }
             append_extra(d, co, e.curve.extra);
             jset_val(d, ei, "curve", co);
@@ -693,6 +721,15 @@ bool parse_cal_file_json(const std::string& text, CalFile* out, std::string* err
         f.comp_on = onv && yyjson_is_true(onv);
         const double tol = opt_num(comp, "tolerance_db");
         f.comp_tol_db = std::isfinite(tol) ? tol : 0.1;
+        const std::string mode = opt_str(comp, "mode", "gain");
+        f.comp_mode = (mode == "gain" || mode == "gain_phase" || mode == "phase") ? mode : "gain";
+        const double ptol = opt_num(comp, "phase_tolerance_deg");
+        f.comp_phase_tol_deg = (std::isfinite(ptol) && ptol >= 0.05 && ptol <= 45.0) ? ptol : 1.0;
+        const std::string pref = opt_str(comp, "phase_ref", "linear");
+        f.comp_phase_ref = (pref == "linear" || pref == "match" || pref == "linear_match") ? pref : "linear";
+        yyjson_val* prch = yyjson_obj_get(comp, "phase_ref_channel");
+        int rch = 0;
+        f.comp_phase_ref_ch = (prch && parse_json_int(prch, &rch) && rch >= 0) ? rch : 0;
         f.comp_extra = unknown_keys(comp, kCompKeys);
     }
     if (yyjson_val* vol = yyjson_obj_get(root, "volume"); vol && yyjson_is_obj(vol)) {
@@ -787,6 +824,15 @@ bool parse_cal_file_json(const std::string& text, CalFile* out, std::string* err
                 }
                 e.curve.max_error_db = opt_num(co, "max_error_db");
                 e.curve.fs = opt_num(co, "fs");
+                yyjson_val* jms = yyjson_obj_get(co, "mag_sections");
+                int v_int = -1;
+                if (jms && parse_json_int(jms, &v_int) && v_int >= 0) e.curve.mag_sections = v_int;
+                yyjson_val* jas = yyjson_obj_get(co, "ap_sections");
+                if (jas && parse_json_int(jas, &v_int) && v_int >= 0) e.curve.ap_sections = v_int;
+                e.curve.max_phase_deg = opt_num(co, "max_phase_deg");
+                e.curve.rms_phase_deg = opt_num(co, "rms_phase_deg");
+                const double adel = opt_num(co, "added_delay_samples");
+                if (std::isfinite(adel) && adel >= 0.0) e.curve.added_delay_samples = adel;
             }
         }
         e.extra = unknown_keys(ei, kInKeys);
@@ -824,6 +870,11 @@ void restore_eq_from_cal() {
             eq.sos = e.curve.sos;
             eq.max_error_db = e.curve.max_error_db;
             eq.fs = e.curve.fs;  // NaN stays unset, as Python's None
+            eq.mag_sections = e.curve.mag_sections;
+            eq.ap_sections = e.curve.ap_sections;
+            eq.max_phase_deg = e.curve.max_phase_deg;
+            eq.rms_phase_deg = e.curve.rms_phase_deg;
+            eq.added_delay_samples = e.curve.added_delay_samples;
             g_eq[e.channel] = std::move(eq);
         }
     }
@@ -954,6 +1005,9 @@ std::string reload_all_filters() {
         if (!parts.empty()) parts += "; ";
         parts += "input " + std::to_string(kv.first + 1) + ", " + std::to_string(kv.second.sos.size()) +
                  " biquads, \xC2\xB1" + fmt_f(kv.second.max_error_db, 3) + " dB";
+        if (std::isfinite(kv.second.max_phase_deg)) {
+            parts += ", \xC2\xB1" + fmt_f(kv.second.max_phase_deg, 2) + " deg";
+        }
     }
     if (parts.empty()) parts = "no curves";
     return "compensation on: " + parts + (pstr.empty() ? "" : ("; " + pstr));
@@ -970,13 +1024,32 @@ int sections_left(int ch, double fs) {
     return kCalMaxSections - used;
 }
 
-bool design_channel(int ch, bool reload, std::string* err) {
+bool same_curve_points(const std::vector<CalCurvePoint>& a, const std::vector<CalCurvePoint>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i].freq_hz != b[i].freq_hz || a[i].gain_db != b[i].gain_db || a[i].has_phase != b[i].has_phase ||
+            (a[i].has_phase && a[i].phase_deg != b[i].phase_deg))
+            return false;
+    }
+    return true;
+}
+
+std::vector<Biquad> extract_mag_sos(const CalEqEntry& eq) {
+    if (eq.mag_sections >= 0 && eq.mag_sections <= static_cast<int>(eq.sos.size())) {
+        return std::vector<Biquad>(eq.sos.begin(), eq.sos.begin() + eq.mag_sections);
+    }
+    return eq.sos;
+}
+
+bool design_single_channel(int ch, const std::string& mode, double phase_tol_deg, const std::string& phase_ref,
+                           int phase_ref_ch, std::string* err) {
     CalInputEntry* e = find_input(ch);
     const double fs_now = current_fs();
     if (!e || !e->has_curve || fs_now <= 0.0) return true;
 
     const int left = sections_left(ch, fs_now);
-    if (left < 2) {
+    const int min_left = (mode == "phase") ? 0 : 2;
+    if (left < min_left) {
         g_eq.erase(ch);
         if (err) *err = "input " + std::to_string(ch + 1) + ": the input filter leaves no room for the equaliser";
         return false;
@@ -988,10 +1061,50 @@ bool design_channel(int ch, bool reload, std::string* err) {
     const double blim = e->curve.boost_limit_db;
     const double tol = g_cal.comp_tol_db;
 
+    std::vector<CalCurvePoint> ref_pts_copy;
+    std::vector<Biquad> ref_mag_copy;
+    bool have_ref = false;
+    bool self_ref = false;
+    if ((mode == "gain_phase" || mode == "phase") && phase_ref == "match") {
+        if (ch == phase_ref_ch) {
+            self_ref = true;
+            have_ref = true;
+        } else if (const CalInputEntry* re = find_input(phase_ref_ch); re && re->has_curve) {
+            ref_pts_copy = re->curve.points;
+            if (mode == "gain_phase") {
+                auto it = g_eq.find(phase_ref_ch);
+                if (it != g_eq.end() && std::fabs(fs_or0(it->second.fs) - fs_now) <= 0.5 && !it->second.sos.empty()) {
+                    ref_mag_copy = extract_mag_sos(it->second);
+                } else if (const int rleft = sections_left(phase_ref_ch, fs_now); rleft >= 2) {
+                    CalEqualiserDesign rdes;
+                    const int rcap = (rleft >= 8) ? std::max(4, rleft - 4) : rleft;
+                    if (cal_design_equaliser(ref_pts_copy, fs_now, f_cal, re->curve.range_rule, re->curve.boost_limit_db,
+                                             tol, rcap, 160, &rdes, nullptr)) {
+                        ref_mag_copy = std::move(rdes.sos);
+                    }
+                }
+            }
+            have_ref = true;
+        }
+    }
+
+    CalPhaseDesignOptions opts;
+    opts.mode = mode;
+    opts.phase_tol_deg = phase_tol_deg;
+    opts.phase_ref = (have_ref ? "match" : "linear");
+    if (self_ref) {
+        opts.ref_points = &pts;
+        opts.fixed_common_delay_samples = 0.0;
+    } else if (have_ref) {
+        opts.ref_points = &ref_pts_copy;
+        opts.ref_sos_mag = ref_mag_copy.empty() ? nullptr : &ref_mag_copy;
+        opts.ref_f_cal = f_cal;
+    }
+
     CalEqualiserDesign des;
     std::string derr;
     gw_unlock();
-    const bool ok = cal_design_equaliser(pts, fs_now, f_cal, rule, blim, tol, left, 160, &des, &derr);
+    const bool ok = cal_design_equaliser_ex(pts, fs_now, f_cal, rule, blim, tol, left, 160, opts, &des, &derr);
     gw_lock();
     if (!ok) {
         if (err) *err = "input " + std::to_string(ch + 1) + ": " + derr;  // the reply names the input
@@ -1002,21 +1115,437 @@ bool design_channel(int ch, bool reload, std::string* err) {
     eq.sos = des.sos;
     eq.max_error_db = des.max_error_db;
     eq.fs = fs_now;
+    eq.mag_sections = des.mag_sections;
+    eq.ap_sections = des.ap_sections;
+    eq.max_phase_deg = des.max_phase_deg;
+    eq.rms_phase_deg = des.rms_phase_deg;
+    eq.added_delay_samples = des.added_delay_samples;
     g_eq[ch] = eq;
 
     // The fit ran with the lock released: if the curve was replaced meanwhile (a new curve, a file loaded or a new
     // file), its result does not belong in the new curve; Python writes it into the old curve's detached dict.
-    auto same_points = [&pts](const std::vector<CalCurvePoint>& now) {
-        if (now.size() != pts.size()) return false;
-        for (size_t i = 0; i < now.size(); ++i)
-            if (now[i].freq_hz != pts[i].freq_hz || now[i].gain_db != pts[i].gain_db) return false;
-        return true;
-    };
-    if (CalInputEntry* e2 = find_input(ch); e2 && e2->has_curve && same_points(e2->curve.points)) {
+    if (CalInputEntry* e2 = find_input(ch); e2 && e2->has_curve && same_curve_points(e2->curve.points, pts)) {
         e2->curve.has_sos = true;
         e2->curve.sos = des.sos;
         e2->curve.max_error_db = des.max_error_db;
         e2->curve.fs = fs_now;
+        e2->curve.mag_sections = des.mag_sections;
+        e2->curve.ap_sections = des.ap_sections;
+        e2->curve.max_phase_deg = des.max_phase_deg;
+        e2->curve.rms_phase_deg = des.rms_phase_deg;
+        e2->curve.added_delay_samples = des.added_delay_samples;
+    }
+    return true;
+}
+
+bool design_channels_matched(const std::vector<int>& chs, bool reload, int* failed_ch, std::string* err) {
+    const double fs_now = current_fs();
+    if (fs_now <= 0.0 || chs.empty()) {
+        if (reload) reload_all_filters();
+        return true;
+    }
+    const std::string mode = g_cal.comp_mode;
+    const std::string pref = g_cal.comp_phase_ref;
+    const double ptol = g_cal.comp_phase_tol_deg;
+    const int ref_ch = g_cal.comp_phase_ref_ch;
+
+    if (mode == "gain" || (pref != "match" && pref != "linear_match") || chs.size() <= 1) {
+        const std::string single_pref = (pref == "linear_match") ? "linear" : pref;
+        for (int ch : chs) {
+            if (!design_single_channel(ch, mode, ptol, single_pref, ref_ch, err)) {
+                if (failed_ch) *failed_ch = ch;
+                return false;
+            }
+        }
+        if (reload) reload_all_filters();
+        return true;
+    }
+
+    // Check reference channel existence and phase availability (for "match"); fall back to linear per channel if
+    // missing.
+    const bool is_linear_match = (pref == "linear_match");
+    const CalInputEntry* ref_entry = find_input(ref_ch);
+    double fp_lo = 10.0, fp_hi = 0.45 * fs_now;
+    if (is_linear_match) {
+        double p_lo = 1e9, p_hi = 0.0;
+        for (int ch : chs) {
+            if (const CalInputEntry* e = find_input(ch); e && e->has_curve && e->curve.points.size() >= 2) {
+                p_lo = std::min(p_lo, e->curve.points.front().freq_hz);
+                p_hi = std::max(p_hi, e->curve.points.back().freq_hz);
+            }
+        }
+        if (p_hi > p_lo * 1.05) {
+            fp_lo = std::max(10.0, std::min(0.44 * fs_now, p_lo));
+            fp_hi = std::min(0.45 * fs_now, p_hi);
+        }
+    } else if (ref_entry && ref_entry->has_curve && ref_entry->curve.points.size() >= 2) {
+        double p_lo = ref_entry->curve.points.front().freq_hz;
+        double p_hi = ref_entry->curve.points.back().freq_hz;
+        for (int ch : chs) {
+            if (const CalInputEntry* e = find_input(ch); e && e->has_curve && e->curve.points.size() >= 2) {
+                p_lo = std::max(p_lo, e->curve.points.front().freq_hz);
+                p_hi = std::min(p_hi, e->curve.points.back().freq_hz);
+            }
+        }
+        if (p_hi > p_lo * 1.05) {
+            fp_lo = std::max(10.0, std::min(0.44 * fs_now, p_lo));
+            fp_hi = std::min(0.45 * fs_now, p_hi);
+        }
+    }
+    const std::vector<double> f = np_geomspace(fp_lo, fp_hi, 160);
+    if (!is_linear_match &&
+        (!ref_entry || !ref_entry->has_curve || cal_curve_unwrapped_rad_at(ref_entry->curve.points, f).empty())) {
+        for (int ch : chs) {
+            if (!design_single_channel(ch, mode, ptol, "linear", ref_ch, err)) {
+                if (failed_ch) *failed_ch = ch;
+                return false;
+            }
+        }
+        if (reload) reload_all_filters();
+        return true;
+    }
+
+    struct Snap {
+        int ch;
+        int left;
+        std::vector<CalCurvePoint> pts;
+        std::string rule;
+        double blim;
+    };
+    std::vector<Snap> snaps;
+    for (int ch : chs) {
+        const CalInputEntry* e = find_input(ch);
+        if (!e || !e->has_curve) continue;
+        const int left = sections_left(ch, fs_now);
+        if (left < (mode == "phase" ? 0 : 2)) {
+            g_eq.erase(ch);
+            if (failed_ch) *failed_ch = ch;
+            if (err) *err = "input " + std::to_string(ch + 1) + ": the input filter leaves no room for the equaliser";
+            return false;
+        }
+        snaps.push_back({ch, left, e->curve.points, e->curve.range_rule, e->curve.boost_limit_db});
+    }
+    if (snaps.empty()) {
+        if (reload) reload_all_filters();
+        return true;
+    }
+
+    const double f_cal = g_cal.f_cal_hz;
+    const double tol_db = g_cal.comp_tol_db;
+    const bool do_mag = (mode == "gain_phase");
+
+    struct ChWork {
+        int ch = 0;
+        int ap_budget = 0;
+        CalEqualiserDesign mag;
+        std::vector<double> phi_res;
+        std::vector<double> weight;
+        bool has_phase = false;
+        std::vector<Biquad> ap_sos;
+        std::vector<int> ap_kinds;
+        double max_phase_deg = kNaN;
+        double rms_phase_deg = kNaN;
+        double delay_samples = 0.0;
+    };
+    std::vector<ChWork> works(snaps.size());
+    int ref_idx = -1;
+    std::string fail_msg;
+    int fail_ch_local = -1;
+
+    gw_unlock();
+    for (size_t i = 0; i < snaps.size(); ++i) {
+        works[i].ch = snaps[i].ch;
+        if (snaps[i].ch == ref_ch) ref_idx = static_cast<int>(i);
+        if (do_mag) {
+            const int cap = (snaps[i].left >= 8) ? std::max(4, snaps[i].left - 4) : snaps[i].left;
+            std::string derr;
+            if (!cal_design_equaliser(snaps[i].pts, fs_now, f_cal, snaps[i].rule, snaps[i].blim, tol_db, cap, 160,
+                                      &works[i].mag, &derr)) {
+                fail_ch_local = snaps[i].ch;
+                fail_msg = "input " + std::to_string(snaps[i].ch + 1) + ": " + derr;
+                break;
+            }
+        } else {
+            works[i].mag.f = f;
+            works[i].mag.target_db = cal_target_db(snaps[i].pts, f, f_cal, snaps[i].rule, snaps[i].blim);
+            works[i].mag.realised_db.assign(f.size(), 0.0);
+            double me = 0.0;
+            const double p_lo = snaps[i].pts.front().freq_hz, p_hi = snaps[i].pts.back().freq_hz;
+            bool any_in = false;
+            for (double fv : f)
+                if (fv >= p_lo && fv <= p_hi) any_in = true;
+            for (size_t k = 0; k < f.size(); ++k)
+                if (!any_in || (f[k] >= p_lo && f[k] <= p_hi)) me = std::max(me, std::fabs(works[i].mag.target_db[k]));
+            works[i].mag.max_error_db = me;
+            works[i].mag.mag_sections = 0;
+        }
+        works[i].ap_budget = std::max(0, snaps[i].left - static_cast<int>(works[i].mag.sos.size()));
+        const std::vector<double> phi_c = cal_curve_unwrapped_rad_at(snaps[i].pts, f);
+        if (phi_c.empty()) {
+            if (mode == "phase") {
+                fail_ch_local = snaps[i].ch;
+                fail_msg = "input " + std::to_string(snaps[i].ch + 1) + ": the calibration curve has no phase";
+                break;
+            }
+            works[i].has_phase = false;
+            continue;
+        }
+        works[i].has_phase = true;
+        std::vector<std::complex<double>> hm(f.size(), {1.0, 0.0});
+        if (!works[i].mag.sos.empty()) cal_response(works[i].mag.sos, f.data(), f.size(), fs_now, hm.data());
+        std::vector<double> hm_arg(f.size());
+        for (size_t k = 0; k < f.size(); ++k) hm_arg[k] = std::arg(hm[k]);
+        hm_arg = np_unwrap(hm_arg);
+        works[i].phi_res.resize(f.size());
+        works[i].weight.resize(f.size());
+        const double p_lo = snaps[i].pts.front().freq_hz, p_hi = snaps[i].pts.back().freq_hz;
+        bool any_in = false;
+        for (double fv : f)
+            if (fv >= p_lo && fv <= p_hi) any_in = true;
+        for (size_t k = 0; k < f.size(); ++k) {
+            works[i].phi_res[k] = phi_c[k] + hm_arg[k];
+            works[i].weight[k] = (!any_in || (f[k] >= p_lo && f[k] <= p_hi)) ? 1.0 : 0.0;
+        }
+    }
+
+    if (fail_ch_local < 0 && is_linear_match) {
+        // Match + linear phase: every channel fits the exact same causal linear-phase target (-d_common * w).
+        const std::vector<double> phi_zero(f.size(), 0.0);
+        double d_base = 0.0;
+        int n_ph = 0;
+        std::vector<double> ind_d(works.size(), 0.0);
+        std::vector<double> ind_md(works.size(), 1e9), ind_rd(works.size(), 1e9);
+        std::vector<std::vector<Biquad>> ind_ap(works.size());
+        std::vector<std::vector<int>> ind_k(works.size());
+        for (size_t i = 0; i < works.size(); ++i) {
+            if (!works[i].has_phase) continue;
+            ++n_ph;
+            std::string derr;
+            cal_design_allpass_phase(f, works[i].phi_res, phi_zero, works[i].weight, fs_now, ptol,
+                                     works[i].ap_budget, std::numeric_limits<double>::quiet_NaN(),
+                                     &ind_ap[i], &ind_k[i], &ind_d[i], &ind_md[i], &ind_rd[i], &derr);
+            d_base = std::max(d_base, ind_d[i]);
+        }
+        if (n_ph > 0) {
+            std::vector<double> cands;
+            auto push_d = [&](double d) {
+                for (double x : cands)
+                    if (std::fabs(x - d) < 1e-4) return;
+                cands.push_back(d);
+            };
+            push_d(d_base);
+            const double ceil_b = std::ceil(d_base);
+            push_d(ceil_b);
+            push_d(d_base + 1.0);
+            push_d(ceil_b + 1.0);
+            push_d(d_base + 2.0);
+            push_d(ceil_b + 2.0);
+            push_d(ceil_b + 3.0);
+
+            double best_worst = 1e9;
+            std::vector<ChWork> best_works = works;
+            for (double d_common : cands) {
+                std::vector<ChWork> trial = works;
+                double worst_deg = 0.0;
+                for (size_t i = 0; i < trial.size(); ++i) {
+                    if (!trial[i].has_phase) continue;
+                    if (std::fabs(d_common - ind_d[i]) < 1e-4 && ind_md[i] <= ptol) {
+                        trial[i].ap_sos = ind_ap[i];
+                        trial[i].ap_kinds = ind_k[i];
+                        trial[i].max_phase_deg = ind_md[i];
+                        trial[i].rms_phase_deg = ind_rd[i];
+                    } else {
+                        std::string derr;
+                        double d_out = 0.0;
+                        cal_design_allpass_phase(f, trial[i].phi_res, phi_zero, trial[i].weight, fs_now, ptol,
+                                                 trial[i].ap_budget, d_common, &trial[i].ap_sos, &trial[i].ap_kinds,
+                                                 &d_out, &trial[i].max_phase_deg, &trial[i].rms_phase_deg, &derr);
+                        if (std::fabs(d_common - ind_d[i]) < 1e-4 && ind_md[i] < trial[i].max_phase_deg) {
+                            trial[i].ap_sos = ind_ap[i];
+                            trial[i].ap_kinds = ind_k[i];
+                            trial[i].max_phase_deg = ind_md[i];
+                            trial[i].rms_phase_deg = ind_rd[i];
+                        }
+                    }
+                    trial[i].delay_samples = d_common;
+                    worst_deg = std::max(worst_deg, trial[i].max_phase_deg);
+                }
+                if (worst_deg < best_worst) {
+                    best_worst = worst_deg;
+                    best_works = std::move(trial);
+                }
+                if (worst_deg <= ptol) break;
+            }
+            works = std::move(best_works);
+        }
+    } else if (fail_ch_local < 0 && ref_idx >= 0 && works[ref_idx].has_phase) {
+        // Estimate maximum slope across non-reference channels so common delay candidates cover causal alignment.
+        double max_slope = 0.0;
+        for (size_t i = 0; i < works.size(); ++i) {
+            if (static_cast<int>(i) == ref_idx || !works[i].has_phase) continue;
+            double sw = 0.0, sw2 = 0.0, sd = 0.0, swd = 0.0, wt = 0.0;
+            for (size_t k = 0; k < f.size(); ++k) {
+                if (works[i].weight[k] <= 0.0 || works[ref_idx].weight[k] <= 0.0) continue;
+                const double wn = 2.0 * 3.14159265358979323846 * f[k] / fs_now;
+                const double dk = works[ref_idx].phi_res[k] - works[i].phi_res[k];
+                sw += wn;
+                sw2 += wn * wn;
+                sd += dk;
+                swd += wn * dk;
+                wt += 1.0;
+            }
+            const double det = wt * sw2 - sw * sw;
+            if (det > 1e-18) max_slope = std::max(max_slope, (wt * swd - sw * sd) / det);
+        }
+
+        std::vector<double> cands;
+        if (max_slope <= 0.1) cands.push_back(0.0);
+        if (max_slope > 1e-4) cands.push_back(max_slope);
+        const double ceil_s = std::floor(std::max(0.0, max_slope)) + 1.0;
+        for (double extra : {0.0, 1.0, 2.0}) cands.push_back(ceil_s + extra);
+
+        double best_worst = 1e9;
+        std::vector<ChWork> best_works = works;
+        for (double d_common : cands) {
+            std::vector<ChWork> trial = works;
+            ChWork& rw = trial[ref_idx];
+            double worst_deg = 0.0;
+            if (d_common == 0.0) {
+                rw.max_phase_deg = 0.0;
+                rw.rms_phase_deg = 0.0;
+                rw.delay_samples = 0.0;
+            } else if (std::fabs(d_common - 1.0) < 1e-9 && rw.ap_budget >= 1) {
+                rw.ap_sos = {cal_biquad_allpass1(0.0)};
+                rw.ap_kinds = {CAL_BQ_ALLPASS1};
+                rw.max_phase_deg = 0.0;
+                rw.rms_phase_deg = 0.0;
+                rw.delay_samples = 1.0;
+            } else if (std::fabs(d_common - 2.0) < 1e-9 && rw.ap_budget >= 1) {
+                rw.ap_sos = {cal_biquad_allpass_pole(1000.0, 0.0, fs_now)};
+                rw.ap_kinds = {CAL_BQ_ALLPASS};
+                rw.max_phase_deg = 0.0;
+                rw.rms_phase_deg = 0.0;
+                rw.delay_samples = 2.0;
+            } else {
+                std::string derr;
+                cal_design_allpass_phase(f, rw.phi_res, rw.phi_res, rw.weight, fs_now, ptol, rw.ap_budget, d_common,
+                                         &rw.ap_sos, &rw.ap_kinds, &rw.delay_samples, &rw.max_phase_deg,
+                                         &rw.rms_phase_deg, &derr);
+            }
+            worst_deg = std::max(worst_deg, rw.max_phase_deg);
+
+            std::vector<std::complex<double>> hap_ref(f.size(), {1.0, 0.0});
+            if (!rw.ap_sos.empty()) cal_response(rw.ap_sos, f.data(), f.size(), fs_now, hap_ref.data());
+            std::vector<double> hap_arg(f.size());
+            for (size_t k = 0; k < f.size(); ++k) hap_arg[k] = std::arg(hap_ref[k]);
+            hap_arg = np_unwrap(hap_arg);
+            std::vector<double> target_match(f.size());
+            for (size_t k = 0; k < f.size(); ++k) target_match[k] = rw.phi_res[k] + hap_arg[k];
+
+            for (size_t i = 0; i < trial.size(); ++i) {
+                if (static_cast<int>(i) == ref_idx || !trial[i].has_phase) continue;
+                std::string derr;
+                double d_out = 0.0;
+                cal_design_allpass_phase(f, trial[i].phi_res, target_match, trial[i].weight, fs_now, ptol,
+                                         trial[i].ap_budget, 0.0, &trial[i].ap_sos, &trial[i].ap_kinds, &d_out,
+                                         &trial[i].max_phase_deg, &trial[i].rms_phase_deg, &derr);
+                trial[i].delay_samples = d_common;
+                worst_deg = std::max(worst_deg, trial[i].max_phase_deg);
+            }
+            if (worst_deg < best_worst) {
+                best_worst = worst_deg;
+                best_works = std::move(trial);
+            }
+            if (worst_deg <= ptol) break;
+        }
+        // For 2-channel matching, check joint Schur all-pass pair optimization when common-delay ladder isn't under tol.
+        if (best_worst > ptol) {
+            int other_idx = -1;
+            int n_phase = 0;
+            for (size_t i = 0; i < works.size(); ++i) {
+                if (!works[i].has_phase) continue;
+                ++n_phase;
+                if (static_cast<int>(i) != ref_idx) other_idx = static_cast<int>(i);
+            }
+            if (n_phase == 2 && other_idx >= 0) {
+                std::vector<Biquad> ap_r, ap_o;
+                std::vector<int> kr, ko;
+                double md = 1e9, rd = 1e9;
+                std::vector<double> pw(f.size(), 1.0);
+                if (cal_design_matched_allpass_pair(f, works[ref_idx].phi_res, works[other_idx].phi_res, pw, fs_now,
+                                                    ptol, works[ref_idx].ap_budget, works[other_idx].ap_budget,
+                                                    &ap_r, &kr, &ap_o, &ko, &md, &rd, nullptr) &&
+                    md < best_worst) {
+                    std::vector<ChWork> trial = works;
+                    trial[ref_idx].ap_sos = std::move(ap_r);
+                    trial[ref_idx].ap_kinds = std::move(kr);
+                    trial[ref_idx].max_phase_deg = 0.0;
+                    trial[ref_idx].rms_phase_deg = 0.0;
+                    trial[ref_idx].delay_samples = 0.0;
+                    trial[other_idx].ap_sos = std::move(ap_o);
+                    trial[other_idx].ap_kinds = std::move(ko);
+                    trial[other_idx].max_phase_deg = md;
+                    trial[other_idx].rms_phase_deg = rd;
+                    trial[other_idx].delay_samples = 0.0;
+                    best_works = std::move(trial);
+                }
+            }
+        }
+        works = std::move(best_works);
+    }
+    gw_lock();
+
+    if (fail_ch_local >= 0) {
+        if (failed_ch) *failed_ch = fail_ch_local;
+        if (err) *err = fail_msg;
+        return false;
+    }
+
+    for (size_t i = 0; i < works.size(); ++i) {
+        const ChWork& w = works[i];
+        CalEqEntry eq;
+        eq.mag_sections = static_cast<int>(w.mag.sos.size());
+        eq.ap_sections = static_cast<int>(w.ap_sos.size());
+        eq.sos = w.mag.sos;
+        eq.sos.insert(eq.sos.end(), w.ap_sos.begin(), w.ap_sos.end());
+        eq.max_error_db = w.mag.max_error_db;
+        eq.fs = fs_now;
+        eq.max_phase_deg = w.max_phase_deg;
+        eq.rms_phase_deg = w.rms_phase_deg;
+        eq.added_delay_samples = w.delay_samples;
+        g_eq[w.ch] = eq;
+
+        if (CalInputEntry* e2 = find_input(w.ch); e2 && e2->has_curve && same_curve_points(e2->curve.points, snaps[i].pts)) {
+            e2->curve.has_sos = true;
+            e2->curve.sos = eq.sos;
+            e2->curve.max_error_db = eq.max_error_db;
+            e2->curve.fs = fs_now;
+            e2->curve.mag_sections = eq.mag_sections;
+            e2->curve.ap_sections = eq.ap_sections;
+            e2->curve.max_phase_deg = eq.max_phase_deg;
+            e2->curve.rms_phase_deg = eq.rms_phase_deg;
+            e2->curve.added_delay_samples = eq.added_delay_samples;
+        }
+    }
+    if (reload) reload_all_filters();
+    return true;
+}
+
+bool design_channel(int ch, bool reload, std::string* err) {
+    if ((g_cal.comp_mode == "gain_phase" || g_cal.comp_mode == "phase") &&
+        (g_cal.comp_phase_ref == "match" || g_cal.comp_phase_ref == "linear_match")) {
+        std::vector<int> chs;
+        for (const auto& e : g_cal.inputs)
+            if (e.has_curve) chs.push_back(e.channel);
+        if (chs.size() > 1) {
+            int fch = -1;
+            return design_channels_matched(chs, reload, &fch, err);
+        }
+    }
+    const std::string single_pref = (g_cal.comp_phase_ref == "linear_match") ? "linear" : g_cal.comp_phase_ref;
+    if (!design_single_channel(ch, g_cal.comp_mode, g_cal.comp_phase_tol_deg, single_pref,
+                               g_cal.comp_phase_ref_ch, err)) {
+        return false;
     }
     if (reload) reload_all_filters();
     return true;
@@ -1240,10 +1769,11 @@ bool do_read(int ch, double freq, double seconds, int averages, std::string* say
     return true;
 }
 
-// The latest complete single-channel FRA result (stepped or gated), as curve_from_fra takes it: its points, the input
-// it was measured on and its run. want_run >= 0: refused unless the latest such result is that run (a preview's).
+// The latest complete FRA result (stepped or gated, single-channel or two-channel), as curve_from_fra takes it: its
+// points, the input it was measured on, its reference channel (-1 for single-channel) and its run. want_run >= 0:
+// refused unless the latest such result is that run (a preview's).
 bool latest_fra_curve(int ch, int64_t want_run, std::vector<CalCurvePoint>* pts_out, int* response_out,
-                      int64_t* run_out, std::string* err) {
+                      int* reference_out, int64_t* run_out, std::string* err) {
     struct Cand {
         int64_t run = -1;
         int response = 0;
@@ -1300,10 +1830,6 @@ bool latest_fra_curve(int ch, int64_t want_run, std::vector<CalCurvePoint>* pts_
         *err = "the latest FRA result is incomplete; measure the loopback to the end";
         return false;
     }
-    if (d.reference >= 0) {
-        *err = "the latest FRA result is a two-channel one; measure the loopback with a single channel";
-        return false;
-    }
     if (d.pts.size() < 2) {
         *err = "the FRA result has too few points";
         return false;
@@ -1315,6 +1841,7 @@ bool latest_fra_curve(int ch, int64_t want_run, std::vector<CalCurvePoint>* pts_
     }
     *pts_out = d.pts;
     *response_out = d.response;
+    if (reference_out) *reference_out = d.reference;
     *run_out = d.run;
     return true;
 }
@@ -1334,9 +1861,10 @@ bool do_curve_from_fra(int ch, int64_t want_run, const Msg* m, std::string* say_
     struct {
         std::vector<CalCurvePoint> pts;
         int response = 0;
+        int reference = -1;
         int64_t run = 0;
     } d;
-    if (!latest_fra_curve(ch, want_run, &d.pts, &d.response, &d.run, err)) return false;
+    if (!latest_fra_curve(ch, want_run, &d.pts, &d.response, &d.reference, &d.run, err)) return false;
     CalInputEntry& e = ensure_input(ch);
     const std::string old_rule = e.has_curve ? e.curve.range_rule : "taper";
     const double old_blim = e.has_curve ? e.curve.boost_limit_db : kNaN;
@@ -1350,8 +1878,12 @@ bool do_curve_from_fra(int ch, int64_t want_run, const Msg* m, std::string* say_
     e.curve.boost_limit_db = old_blim;
     take_rule_limit(m, &e.curve);  // the preview's rule and limit, when Apply sends them
     if (!design_channel(ch, true, err)) return false;
-    const std::string note =
-        d.response == ch ? "" : (" (measured on input " + std::to_string(d.response + 1) + ")");
+    std::string note;
+    if (d.reference >= 0) {
+        note = " (input " + std::to_string(d.response + 1) + " / input " + std::to_string(d.reference + 1) + ")";
+    } else if (d.response != ch) {
+        note = " (measured on input " + std::to_string(d.response + 1) + ")";
+    }
     *say_out = "input " + std::to_string(ch + 1) + ": loopback curve from FRA run " + std::to_string(d.run) + note +
                ", " + std::to_string(d.pts.size()) + " points";
     return true;
@@ -1374,11 +1906,15 @@ bool do_curve_preview(int ch, const Msg* m, std::string* say_out, std::string* e
         int64_t want = -1;
         double rv = kNaN;
         if (mhas(m, "run") && parse_json_num(mget(m, "run"), &rv) && rv >= 0.0) want = static_cast<int64_t>(rv);
-        int response = ch;
-        if (!latest_fra_curve(ch, want, &pts, &response, &run, err)) return false;
+        int response = ch, reference = -1;
+        if (!latest_fra_curve(ch, want, &pts, &response, &reference, &run, err)) return false;
         source = "loopback";
         file = "FRA run " + std::to_string(run);
-        if (response != ch) note = "measured on input " + std::to_string(response + 1);
+        if (reference >= 0)
+            note = "two-channel FRA (input " + std::to_string(response + 1) + " / input " +
+                   std::to_string(reference + 1) + ")";
+        else if (response != ch)
+            note = "measured on input " + std::to_string(response + 1);
     } else if (from == "file") {
         yyjson_val* tv = mget(m, "text");
         if (!tv || !yyjson_is_str(tv)) {
@@ -1419,17 +1955,73 @@ bool do_curve_preview(int ch, const Msg* m, std::string* say_out, std::string* e
     }
     const double f_cal = g_cal.f_cal_hz;
     const double tol = g_cal.comp_tol_db;
+    std::string pmode = mstr(m, "mode", g_cal.comp_mode.c_str());
+    if (pmode != "gain" && pmode != "gain_phase" && pmode != "phase") pmode = g_cal.comp_mode;
+    double ptol = g_cal.comp_phase_tol_deg;
+    if (mhas(m, "phase_tolerance_deg")) {
+        double v = kNaN;
+        if (parse_json_num(mget(m, "phase_tolerance_deg"), &v) && v >= 0.05 && v <= 45.0) ptol = v;
+    }
+    std::string pref = mstr(m, "phase_ref", g_cal.comp_phase_ref.c_str());
+    if (pref != "linear" && pref != "match" && pref != "linear_match") pref = g_cal.comp_phase_ref;
+    if (pref == "linear_match") pref = "linear";  // single-channel preview shows linear phase fit
+    int pref_ch = g_cal.comp_phase_ref_ch;
+    if (mhas(m, "phase_ref_channel")) {
+        int rc = -1;
+        if (parse_json_int(mget(m, "phase_ref_channel"), &rc) && rc >= 0) pref_ch = rc;
+    }
+
+    std::vector<CalCurvePoint> ref_pts_copy;
+    std::vector<Biquad> ref_mag_copy;
+    bool have_ref = false;
+    bool self_ref = false;
+    if ((pmode == "gain_phase" || pmode == "phase") && pref == "match") {
+        if (ch == pref_ch) {
+            self_ref = true;
+            have_ref = true;
+        } else if (const CalInputEntry* re = find_input(pref_ch); re && re->has_curve) {
+            ref_pts_copy = re->curve.points;
+            if (pmode == "gain_phase") {
+                auto it = g_eq.find(pref_ch);
+                if (it != g_eq.end() && std::fabs(fs_or0(it->second.fs) - fs_now) <= 0.5 && !it->second.sos.empty()) {
+                    ref_mag_copy = extract_mag_sos(it->second);
+                } else if (const int rleft = sections_left(pref_ch, fs_now); rleft >= 2) {
+                    CalEqualiserDesign rdes;
+                    const int rcap = (rleft >= 8) ? std::max(4, rleft - 4) : rleft;
+                    if (cal_design_equaliser(ref_pts_copy, fs_now, f_cal, re->curve.range_rule, re->curve.boost_limit_db,
+                                             tol, rcap, 160, &rdes, nullptr)) {
+                        ref_mag_copy = std::move(rdes.sos);
+                    }
+                }
+            }
+            have_ref = true;
+        }
+    }
+
+    CalPhaseDesignOptions opts;
+    opts.mode = pmode;
+    opts.phase_tol_deg = ptol;
+    opts.phase_ref = have_ref ? "match" : "linear";
+    if (self_ref) {
+        opts.ref_points = &pts;
+        opts.fixed_common_delay_samples = 0.0;
+    } else if (have_ref) {
+        opts.ref_points = &ref_pts_copy;
+        opts.ref_sos_mag = ref_mag_copy.empty() ? nullptr : &ref_mag_copy;
+        opts.ref_f_cal = f_cal;
+    }
 
     // The equaliser that applying this curve would load (design_channel), the lock released during the fit.
     CalEqualiserDesign des;
     std::string derr;
     bool has_eq = false;
     const int left = sections_left(ch, fs_now);
-    if (left < 2) {
+    const int min_left = (pmode == "phase") ? 0 : 2;
+    if (left < min_left) {
         derr = "the input filter leaves no room for the equaliser";
     } else {
         gw_unlock();
-        has_eq = cal_design_equaliser(pts, fs_now, f_cal, rule, blim, tol, left, 160, &des, &derr);
+        has_eq = cal_design_equaliser_ex(pts, fs_now, f_cal, rule, blim, tol, left, 160, opts, &des, &derr);
         gw_lock();
     }
 
@@ -1449,10 +2041,20 @@ bool do_curve_preview(int ch, const Msg* m, std::string* say_out, std::string* e
     if (has_eq) {
         jset_int(d, o, "biquads", static_cast<int64_t>(des.sos.size()));
         jset_num(d, o, "max_error_db", des.max_error_db);
+        jset_int(d, o, "mag_sections", des.mag_sections);
+        jset_int(d, o, "ap_sections", des.ap_sections);
+        jset_num_or_null(d, o, "max_phase_deg", des.max_phase_deg);
+        jset_num_or_null(d, o, "rms_phase_deg", des.rms_phase_deg);
+        jset_num(d, o, "added_delay_samples", des.added_delay_samples);
         jset_null(d, o, "design_error");
     } else {
         jset_null(d, o, "biquads");
         jset_null(d, o, "max_error_db");
+        jset_null(d, o, "mag_sections");
+        jset_null(d, o, "ap_sections");
+        jset_null(d, o, "max_phase_deg");
+        jset_null(d, o, "rms_phase_deg");
+        jset_null(d, o, "added_delay_samples");
         jset_str(d, o, "design_error", derr.empty() ? "no equaliser could be designed" : derr);
     }
     jset_str(d, o, "note", note);
@@ -1929,6 +2531,38 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             }
             g_cal.comp_tol_db = tol;
         }
+        if (mhas(m, "mode")) {
+            const std::string mode = mstr(m, "mode", "");
+            if (mode != "gain" && mode != "gain_phase" && mode != "phase") {
+                *err = "the compensation mode must be gain, gain_phase or phase";
+                return false;
+            }
+            g_cal.comp_mode = mode;
+        }
+        if (mhas(m, "phase_tolerance_deg")) {
+            double ptol = kNaN;
+            if (!parse_json_num(mget(m, "phase_tolerance_deg"), &ptol) || !(ptol >= 0.05 && ptol <= 45.0)) {
+                *err = "the phase tolerance must be 0.05 to 45 deg";
+                return false;
+            }
+            g_cal.comp_phase_tol_deg = ptol;
+        }
+        if (mhas(m, "phase_ref")) {
+            const std::string pref = mstr(m, "phase_ref", "");
+            if (pref != "linear" && pref != "match" && pref != "linear_match") {
+                *err = "the phase reference must be linear, match or linear_match";
+                return false;
+            }
+            g_cal.comp_phase_ref = pref;
+        }
+        if (mhas(m, "phase_ref_channel")) {
+            int rch = -1;
+            if (!parse_json_int(mget(m, "phase_ref_channel"), &rch) || rch < 0) {
+                *err = "the reference input must be 0 or more";
+                return false;
+            }
+            g_cal.comp_phase_ref_ch = rch;
+        }
         if (mhas(m, "on")) {
             yyjson_val* onv = mget(m, "on");
             g_cal.comp_on = onv && yyjson_is_true(onv);
@@ -1937,9 +2571,10 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             std::vector<int> chs;
             for (const auto& e : g_cal.inputs)
                 if (e.has_curve) chs.push_back(e.channel);
-            for (int ch : chs) {
-                ans->channel = ch;  // a refusal concerns the input whose equaliser could not be designed
-                if (!design_channel(ch, false, err)) return false;
+            int fail_ch = -1;
+            if (!design_channels_matched(chs, false, &fail_ch, err)) {
+                ans->channel = fail_ch;
+                return false;
             }
             ans->channel = -1;
         }
@@ -2116,6 +2751,13 @@ void cal_compensation_state(yyjson_mut_doc* d, yyjson_mut_val* obj) {
         jset_bool(d, co, "on", !rows.empty());
         jset_int(d, co, "biquads", static_cast<int64_t>(kv.second.sos.size()));
         jset_num_or_null(d, co, "max_error_db", kv.second.max_error_db);
+        const int mag_s = (kv.second.mag_sections >= 0) ? kv.second.mag_sections
+                                                        : static_cast<int>(kv.second.sos.size());
+        jset_int(d, co, "mag_sections", mag_s);
+        jset_int(d, co, "ap_sections", kv.second.ap_sections);
+        jset_num_or_null(d, co, "max_phase_deg", kv.second.max_phase_deg);
+        jset_num_or_null(d, co, "rms_phase_deg", kv.second.rms_phase_deg);
+        jset_num(d, co, "added_delay_samples", kv.second.added_delay_samples);
         const std::string key = std::to_string(kv.first);
         yyjson_mut_val* k = yyjson_mut_strcpy(d, key.c_str());
         yyjson_mut_obj_put(obj, k, co);
@@ -2251,13 +2893,17 @@ void cal_gate_correct(FraGateResult* gr, const FraImpulse& imp) {
     if (cal_has_eq(response)) cal_response(g_eq[response].sos, gr->freq_hz.data(), n, fs_now, hr.data());
     if (ref >= 0 && cal_has_eq(ref)) cal_response(g_eq[ref].sos, gr->freq_hz.data(), n, fs_now, hq.data());
 
+    std::vector<double> h_rad(n);
+    for (size_t i = 0; i < n; ++i) h_rad[i] = std::arg(hr[i] / hq[i]);
+    const std::vector<double> h_unw = np_unwrap(h_rad);
     for (size_t i = 0; i < n; ++i) {
         const std::complex<double> h = hr[i] / hq[i];
         const double db = 20.0 * std::log10(std::max(std::abs(h), 1e-300));
         const double deg = std::arg(h) * (180.0 / kPi);
+        const double udeg = h_unw[i] * (180.0 / kPi);
         if (std::isfinite(gr->mag_db[i])) gr->mag_db[i] += db;
         if (std::isfinite(gr->phase_deg[i])) gr->phase_deg[i] = wrap_deg(gr->phase_deg[i] + deg);
-        if (std::isfinite(gr->unwrapped_phase_deg[i])) gr->unwrapped_phase_deg[i] += deg;
+        if (std::isfinite(gr->unwrapped_phase_deg[i])) gr->unwrapped_phase_deg[i] += udeg;
     }
     gr->equaliser_corrected = true;
 }
@@ -2563,10 +3209,22 @@ void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
                 jset_int(d, co, "biquads", static_cast<int64_t>(it->second.sos.size()));
                 jset_num_or_null(d, co, "max_error_db", it->second.max_error_db);
                 jset_num_or_null(d, co, "fs", it->second.fs);
+                const int mag_s = (it->second.mag_sections >= 0) ? it->second.mag_sections
+                                                                 : static_cast<int>(it->second.sos.size());
+                jset_int(d, co, "mag_sections", mag_s);
+                jset_int(d, co, "ap_sections", it->second.ap_sections);
+                jset_num_or_null(d, co, "max_phase_deg", it->second.max_phase_deg);
+                jset_num_or_null(d, co, "rms_phase_deg", it->second.rms_phase_deg);
+                jset_num(d, co, "added_delay_samples", it->second.added_delay_samples);
             } else {
                 jset_null(d, co, "biquads");
                 jset_null(d, co, "max_error_db");
                 jset_null(d, co, "fs");
+                jset_null(d, co, "mag_sections");
+                jset_null(d, co, "ap_sections");
+                jset_null(d, co, "max_phase_deg");
+                jset_null(d, co, "rms_phase_deg");
+                jset_null(d, co, "added_delay_samples");
             }
             jset_val(d, ei, "curve", co);
         }
@@ -2577,6 +3235,10 @@ void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     yyjson_mut_val* comp = yyjson_mut_obj(d);
     jset_bool(d, comp, "on", g_cal.comp_on);
     jset_num(d, comp, "tolerance_db", g_cal.comp_tol_db);
+    jset_str(d, comp, "mode", g_cal.comp_mode);
+    jset_num(d, comp, "phase_tolerance_deg", g_cal.comp_phase_tol_deg);
+    jset_str(d, comp, "phase_ref", g_cal.comp_phase_ref);
+    jset_int(d, comp, "phase_ref_channel", g_cal.comp_phase_ref_ch);
     yyjson_mut_val* jloaded = yyjson_mut_arr(d);
     for (const auto& kv : g_eq) {
         if (cal_has_eq(kv.first)) yyjson_mut_arr_append(jloaded, yyjson_mut_int(d, kv.first));

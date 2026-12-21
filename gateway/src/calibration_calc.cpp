@@ -308,6 +308,188 @@ std::vector<double> eq_fit(const EqProblem& prob, const std::vector<double>& x0,
     return res.x;
 }
 
+// ---- Stage 2 all-pass phase equaliser fitting -----------------------------------------------------------------------
+
+enum ApParamKind { AP_PARAM_S1 = 0, AP_PARAM_S2 = 1, AP_PARAM_CB2 = 2 };
+
+Biquad ap_schur2_biquad(double k1, double k2) {
+    const double a2 = k2;
+    const double a1 = k1 * (1.0 + k2);
+    return Biquad{{a2, a1, 1.0, 1.0, a1, a2}};
+}
+
+Biquad ap_param_to_biquad(int pkind, const double* p, double fs, int* out_bq_kind) {
+    if (pkind == AP_PARAM_S1) {
+        if (out_bq_kind) *out_bq_kind = CAL_BQ_ALLPASS1;
+        return cal_biquad_allpass1(p[0]);
+    }
+    if (pkind == AP_PARAM_S2) {
+        if (out_bq_kind) *out_bq_kind = CAL_BQ_ALLPASS;
+        return ap_schur2_biquad(p[0], p[1]);
+    }
+    if (out_bq_kind) *out_bq_kind = CAL_BQ_ALLPASS;
+    return cal_biquad_allpass(std::pow(10.0, p[0]), std::pow(10.0, p[1]), fs);
+}
+
+int ap_param_count(int pkind) { return pkind == AP_PARAM_S1 ? 1 : 2; }
+
+void ap_section_bounds(int pkind, double fs, std::vector<double>* lo, std::vector<double>* hi) {
+    if (pkind == AP_PARAM_S1) {
+        lo->push_back(-0.9999);
+        hi->push_back(0.9999);
+    } else if (pkind == AP_PARAM_S2) {
+        lo->push_back(-0.9999);
+        lo->push_back(-0.9999);
+        hi->push_back(0.9999);
+        hi->push_back(0.9999);
+    } else {
+        lo->push_back(std::log10(5.0));
+        lo->push_back(std::log10(0.05));
+        hi->push_back(std::log10(0.49 * fs));
+        hi->push_back(std::log10(20.0));
+    }
+}
+
+struct ApProblem {
+    double fs = 48000.0;
+    double eps_rad = kPi / 180.0;
+    bool free_delay = true;
+    double fixed_delay = 0.0;
+    std::vector<int> pkinds;
+    std::vector<size_t> in_idx;
+    std::vector<double> w_norm;
+    std::vector<double> delta_rad;
+    std::vector<double> weight;
+    std::vector<std::complex<double>> e1, e2;
+};
+
+void ap_eval_residual(const ApProblem& prob, const std::vector<double>& x, std::vector<double>* res) {
+    const double d_common = prob.free_delay ? x[0] : prob.fixed_delay;
+    size_t off = prob.free_delay ? 1 : 0;
+    const size_t m = prob.in_idx.size();
+    std::vector<std::complex<double>> hp(m, {1.0, 0.0});
+    for (size_t s = 0; s < prob.pkinds.size(); ++s) {
+        const Biquad bq = ap_param_to_biquad(prob.pkinds[s], x.data() + off, prob.fs, nullptr);
+        off += static_cast<size_t>(ap_param_count(prob.pkinds[s]));
+        const double b0 = bq.c[0], b1 = bq.c[1], b2 = bq.c[2], a1 = bq.c[4], a2 = bq.c[5];
+        for (size_t k = 0; k < m; ++k) {
+            const std::complex<double> num = b0 + b1 * prob.e1[k] + b2 * prob.e2[k];
+            const std::complex<double> den = 1.0 + a1 * prob.e1[k] + a2 * prob.e2[k];
+            hp[k] *= num / den;
+        }
+    }
+    res->resize(2 * m);
+    for (size_t k = 0; k < m; ++k) {
+        const double theta = d_common * prob.w_norm[k] - prob.delta_rad[k];
+        const std::complex<double> rot(std::cos(theta), std::sin(theta));
+        const std::complex<double> u = hp[k] * rot;
+        const double s = prob.weight[k] / prob.eps_rad;
+        (*res)[2 * k] = s * (u.real() - 1.0);
+        (*res)[2 * k + 1] = s * u.imag();
+    }
+}
+
+void ap_residual_cb(const std::vector<double>& x, std::vector<double>* r, void* user) {
+    ap_eval_residual(*static_cast<const ApProblem*>(user), x, r);
+}
+
+std::vector<double> ap_fit(const ApProblem& prob, const std::vector<double>& x0, const std::vector<double>& lo,
+                           const std::vector<double>& hi, int max_nfev) {
+    LsqResult res;
+    if (!lsq_trf(ap_residual_cb, const_cast<ApProblem*>(&prob), x0, lo, hi, max_nfev, &res)) return x0;
+    return res.x;
+}
+
+void ap_measure_errors(const ApProblem& prob, const std::vector<double>& x, std::vector<double>* err_deg,
+                       double* max_deg, double* rms_deg, double* out_delay) {
+    const double d_common = prob.free_delay ? x[0] : prob.fixed_delay;
+    if (out_delay) *out_delay = d_common;
+    size_t off = prob.free_delay ? 1 : 0;
+    const size_t m = prob.in_idx.size();
+    std::vector<std::complex<double>> hp(m, {1.0, 0.0});
+    for (size_t s = 0; s < prob.pkinds.size(); ++s) {
+        const Biquad bq = ap_param_to_biquad(prob.pkinds[s], x.data() + off, prob.fs, nullptr);
+        off += static_cast<size_t>(ap_param_count(prob.pkinds[s]));
+        const double b0 = bq.c[0], b1 = bq.c[1], b2 = bq.c[2], a1 = bq.c[4], a2 = bq.c[5];
+        for (size_t k = 0; k < m; ++k) {
+            const std::complex<double> num = b0 + b1 * prob.e1[k] + b2 * prob.e2[k];
+            const std::complex<double> den = 1.0 + a1 * prob.e1[k] + a2 * prob.e2[k];
+            hp[k] *= num / den;
+        }
+    }
+    err_deg->resize(m);
+    double wmax = 0.0;
+    double sq_sum = 0.0;
+    double w_sum = 0.0;
+    for (size_t k = 0; k < m; ++k) {
+        const double theta = d_common * prob.w_norm[k] - prob.delta_rad[k];
+        const std::complex<double> rot(std::cos(theta), std::sin(theta));
+        const std::complex<double> u = hp[k] * rot;
+        const double ed = std::atan2(u.imag(), u.real()) * (180.0 / kPi);
+        (*err_deg)[k] = ed;
+        wmax = std::max(wmax, std::fabs(ed));
+        const double wk = prob.weight[k] * prob.weight[k];
+        sq_sum += wk * ed * ed;
+        w_sum += wk;
+    }
+    *max_deg = wmax;
+    *rms_deg = w_sum > 0.0 ? std::sqrt(sq_sum / w_sum) : 0.0;
+}
+
+struct ApPairProblem {
+    double fs = 48000.0;
+    double eps_rad = kPi / 180.0;
+    std::vector<int> pka, pkb;
+    std::vector<double> delta_rad;  // phi_res_b - phi_res_a (so H_a / H_b should match exp(j * delta_rad))
+    std::vector<double> weight;
+    std::vector<std::complex<double>> e1, e2;
+};
+
+void ap_pair_eval(const ApPairProblem& prob, const std::vector<double>& x, std::vector<double>* res,
+                  double* out_max_deg = nullptr, double* out_rms_deg = nullptr) {
+    const size_t m = prob.delta_rad.size();
+    std::vector<std::complex<double>> ha(m, {1.0, 0.0}), hb(m, {1.0, 0.0});
+    size_t off = 0;
+    auto eval_side = [&](const std::vector<int>& pks, std::vector<std::complex<double>>* h) {
+        for (int pk : pks) {
+            const Biquad bq = ap_param_to_biquad(pk, x.data() + off, prob.fs, nullptr);
+            off += static_cast<size_t>(ap_param_count(pk));
+            const double b0 = bq.c[0], b1 = bq.c[1], b2 = bq.c[2], a1 = bq.c[4], a2 = bq.c[5];
+            for (size_t k = 0; k < m; ++k) {
+                const std::complex<double> num = b0 + b1 * prob.e1[k] + b2 * prob.e2[k];
+                const std::complex<double> den = 1.0 + a1 * prob.e1[k] + a2 * prob.e2[k];
+                (*h)[k] *= num / den;
+            }
+        }
+    };
+    eval_side(prob.pka, &ha);
+    eval_side(prob.pkb, &hb);
+    if (res) res->resize(2 * m);
+    double wmax = 0.0, sq_sum = 0.0, w_sum = 0.0;
+    for (size_t k = 0; k < m; ++k) {
+        const std::complex<double> rot(std::cos(-prob.delta_rad[k]), std::sin(-prob.delta_rad[k]));
+        const std::complex<double> u = ha[k] * std::conj(hb[k]) * rot;
+        if (res) {
+            const double s = prob.weight[k] / prob.eps_rad;
+            (*res)[2 * k] = s * (u.real() - 1.0);
+            (*res)[2 * k + 1] = s * u.imag();
+        }
+        if (out_max_deg || out_rms_deg) {
+            const double ed = std::atan2(u.imag(), u.real()) * (180.0 / kPi);
+            wmax = std::max(wmax, std::fabs(ed));
+            const double wk = prob.weight[k] * prob.weight[k];
+            sq_sum += wk * ed * ed;
+            w_sum += wk;
+        }
+    }
+    if (out_max_deg) *out_max_deg = wmax;
+    if (out_rms_deg) *out_rms_deg = w_sum > 0.0 ? std::sqrt(sq_sum / w_sum) : 0.0;
+}
+
+void ap_pair_cb(const std::vector<double>& x, std::vector<double>* r, void* user) {
+    ap_pair_eval(*static_cast<const ApPairProblem*>(user), x, r);
+}
+
 }  // namespace
 
 // ---- conversions ----------------------------------------------------------------------------------------------------
@@ -594,7 +776,55 @@ std::vector<double> cal_target_db(const std::vector<CalCurvePoint>& points, cons
 const char* cal_biquad_kind_name(int kind) {
     if (kind == CAL_BQ_LOW_SHELF) return "low_shelf";
     if (kind == CAL_BQ_HIGH_SHELF) return "high_shelf";
+    if (kind == CAL_BQ_ALLPASS) return "allpass";
+    if (kind == CAL_BQ_ALLPASS1) return "allpass1";
     return "peak";
+}
+
+Biquad cal_biquad_allpass(double f0, double q, double fs) {
+    const double w0 = 2.0 * kPi * f0 / fs;
+    const double c = std::cos(w0);
+    const double s = std::sin(w0);
+    const double alpha = s / (2.0 * std::max(q, 1e-6));
+    const double b0 = 1.0 - alpha;
+    const double b1 = -2.0 * c;
+    const double b2 = 1.0 + alpha;
+    const double d0 = 1.0 + alpha;
+    return Biquad{{b0 / d0, b1 / d0, b2 / d0, 1.0, b1 / d0, b0 / d0}};
+}
+
+Biquad cal_biquad_allpass_pole(double f0, double r, double fs) {
+    const double rr = std::max(0.0, std::min(r, 0.999999));
+    const double w0 = 2.0 * kPi * f0 / fs;
+    const double a1 = -2.0 * rr * std::cos(w0);
+    const double a2 = rr * rr;
+    return Biquad{{a2, a1, 1.0, 1.0, a1, a2}};
+}
+
+Biquad cal_biquad_allpass1(double a) {
+    const double ac = std::max(-0.999999, std::min(a, 0.999999));
+    return Biquad{{ac, 1.0, 0.0, 1.0, ac, 0.0}};
+}
+
+std::vector<double> cal_curve_unwrapped_rad_at(const std::vector<CalCurvePoint>& points, const std::vector<double>& f) {
+    if (points.empty()) return {};
+    for (const auto& p : points)
+        if (!p.has_phase || !std::isfinite(p.phase_deg)) return {};
+    std::vector<double> fp(points.size()), pp(points.size()), lf(f.size());
+    for (size_t i = 0; i < points.size(); ++i) {
+        fp[i] = std::log10(points[i].freq_hz);
+        if (i == 0) {
+            pp[i] = points[i].phase_deg;
+        } else {
+            double step = points[i].phase_deg - points[i - 1].phase_deg;
+            step -= 360.0 * std::round(step / 360.0);
+            pp[i] = pp[i - 1] + step;
+        }
+    }
+    for (size_t i = 0; i < f.size(); ++i) lf[i] = std::log10(f[i]);
+    std::vector<double> out = np_interp(lf, fp, pp);
+    for (double& v : out) v *= (kPi / 180.0);
+    return out;
 }
 
 Biquad cal_biquad(int kind, double f0, double gain_db, double q, double fs) {
@@ -648,142 +878,648 @@ double cal_max_pole_radius(const std::vector<Biquad>& sos) {
     return r;
 }
 
+namespace {
+
+// Initializes Schur k1, k2 pairs for an order-(2*n_ap) Thiran all-pass approximating delay D.
+bool thiran_schur_pairs(int n_ap, double D, std::vector<double>* out_pairs) {
+    const int order = 2 * n_ap;
+    if (order <= 0) return false;
+    const double d_eff = std::max(D, static_cast<double>(order) - 0.35);
+    std::vector<double> den(order + 1, 1.0);
+    for (int k = 1; k <= order; ++k) {
+        double binom = 1.0;
+        for (int j = 1; j <= k; ++j) binom = binom * (order - k + j) / static_cast<double>(j);
+        double prod = 1.0;
+        for (int n = 0; n <= order; ++n) {
+            const double num = d_eff - order + n;
+            const double d = d_eff - order + k + n;
+            if (std::fabs(d) < 1e-12) return false;
+            prod *= num / d;
+        }
+        den[k] = ((k & 1) ? -1.0 : 1.0) * binom * prod;
+    }
+    const auto roots = poly_roots(den);
+    std::vector<std::complex<double>> pos;
+    std::vector<double> reals;
+    for (const auto& r : roots) {
+        std::complex<double> z = r;
+        const double mag = std::abs(z);
+        if (mag >= 0.995) z *= (0.99 / mag);
+        if (z.imag() > 1e-7) pos.push_back(z);
+        else if (std::fabs(z.imag()) <= 1e-7) reals.push_back(z.real());
+    }
+    out_pairs->clear();
+    for (const auto& z : pos) {
+        const double a1 = -2.0 * z.real();
+        const double a2 = std::norm(z);
+        const double k2 = std::max(-0.999, std::min(0.999, a2));
+        const double k1 = std::max(-0.999, std::min(0.999, a1 / (1.0 + k2)));
+        out_pairs->push_back(k1);
+        out_pairs->push_back(k2);
+    }
+    for (size_t i = 0; i + 1 < reals.size(); i += 2) {
+        const double a1 = -(reals[i] + reals[i + 1]);
+        const double a2 = reals[i] * reals[i + 1];
+        const double k2 = std::max(-0.999, std::min(0.999, a2));
+        const double k1 = std::max(-0.999, std::min(0.999, a1 / (1.0 + k2)));
+        out_pairs->push_back(k1);
+        out_pairs->push_back(k2);
+    }
+    return static_cast<int>(out_pairs->size()) == 2 * n_ap;
+}
+
+void ap_make_bounds(const std::vector<int>& pkinds, bool free_delay, double d_max, double fs,
+                    std::vector<double>* lo, std::vector<double>* hi) {
+    lo->clear();
+    hi->clear();
+    if (free_delay) {
+        lo->push_back(0.0);
+        hi->push_back(d_max);
+    }
+    for (int pk : pkinds) ap_section_bounds(pk, fs, lo, hi);
+}
+
+struct ApCandidate {
+    std::vector<int> pkinds;
+    std::vector<double> x;
+    double max_deg = 1e9;
+    double rms_deg = 1e9;
+    double delay = 0.0;
+    std::vector<double> err_deg;
+    bool valid = false;
+};
+
+}  // namespace
+
+bool cal_design_allpass_phase(const std::vector<double>& f, const std::vector<double>& phi_res_rad,
+                            const std::vector<double>& phi_ref_rad, const std::vector<double>& weight,
+                            double fs, double phase_tol_deg, int max_ap_sections,
+                            double fixed_common_delay_samples, std::vector<Biquad>* out_ap,
+                            std::vector<int>* out_kinds, double* out_delay_samples,
+                            double* out_max_phase_deg, double* out_rms_phase_deg, std::string* err) {
+    out_ap->clear();
+    out_kinds->clear();
+    if (f.size() < 2 || phi_res_rad.size() != f.size() || phi_ref_rad.size() != f.size() ||
+        weight.size() != f.size() || !(fs > 0.0)) {
+        if (err) *err = "invalid phase design input";
+        return false;
+    }
+
+    ApProblem prob;
+    prob.fs = fs;
+    prob.eps_rad = std::max(phase_tol_deg, 0.05) * (kPi / 180.0);
+    prob.free_delay = !std::isfinite(fixed_common_delay_samples);
+    prob.fixed_delay = prob.free_delay ? 0.0 : std::max(0.0, fixed_common_delay_samples);
+
+    for (size_t i = 0; i < f.size(); ++i) {
+        if (weight[i] > 0.0) prob.in_idx.push_back(i);
+    }
+    if (prob.in_idx.empty()) {
+        for (size_t i = 0; i < f.size(); ++i) prob.in_idx.push_back(i);
+    }
+    const size_t m = prob.in_idx.size();
+    prob.w_norm.resize(m);
+    prob.delta_rad.resize(m);
+    prob.weight.resize(m);
+    prob.e1.resize(m);
+    prob.e2.resize(m);
+    for (size_t k = 0; k < m; ++k) {
+        const size_t i = prob.in_idx[k];
+        const double wn = 2.0 * kPi * f[i] / fs;
+        prob.w_norm[k] = wn;
+        prob.delta_rad[k] = phi_ref_rad[i] - phi_res_rad[i];
+        prob.weight[k] = weight[i] > 0.0 ? weight[i] : 1.0;
+        prob.e1[k] = {std::cos(-wn), std::sin(-wn)};
+        prob.e2[k] = prob.e1[k] * prob.e1[k];
+    }
+
+    // Linear regression of unwrapped delta vs w_norm to remove integer 2*pi wrap offset and estimate bulk delay.
+    double sw = 0.0, sw2 = 0.0, sd = 0.0, swd = 0.0, wt = 0.0;
+    for (size_t k = 0; k < m; ++k) {
+        const double wk = prob.weight[k] * prob.weight[k];
+        sw += wk * prob.w_norm[k];
+        sw2 += wk * prob.w_norm[k] * prob.w_norm[k];
+        sd += wk * prob.delta_rad[k];
+        swd += wk * prob.w_norm[k] * prob.delta_rad[k];
+        wt += wk;
+    }
+    const double det = wt * sw2 - sw * sw;
+    const double slope = (det > 1e-18) ? (wt * swd - sw * sd) / det : 0.0;
+    const double phi0 = (wt > 0.0) ? (sd - slope * sw) / wt : 0.0;
+    const double wrap_shift = 2.0 * kPi * std::round(phi0 / (2.0 * kPi));
+    for (double& d : prob.delta_rad) d -= wrap_shift;
+
+    // Peak local group delay across smoothed segments (ignoring very low-f tiny dw noise) for non-linear curves.
+    double gd_peak = std::max(0.0, slope);
+    for (size_t k = 2; k < m; ++k) {
+        const double dw = prob.w_norm[k] - prob.w_norm[k - 2];
+        if (dw >= 0.02) gd_peak = std::max(gd_peak, (prob.delta_rad[k] - prob.delta_rad[k - 2]) / dw);
+    }
+    const double d_max = std::max(32.0, std::max(gd_peak, 0.0) + 16.0);
+    auto run_cand = [&](const std::vector<int>& pkinds, const std::vector<double>& x0, int max_nfev) -> ApCandidate {
+        ApCandidate c;
+        c.pkinds = pkinds;
+        ApProblem p = prob;
+        p.pkinds = pkinds;
+        std::vector<double> lo, hi;
+        ap_make_bounds(pkinds, prob.free_delay, d_max, fs, &lo, &hi);
+        std::vector<double> x0c = x0;
+        for (size_t j = 0; j < x0c.size(); ++j) x0c[j] = std::max(lo[j], std::min(hi[j], x0c[j]));
+        c.x = ap_fit(p, x0c, lo, hi, max_nfev);
+        ap_measure_errors(p, c.x, &c.err_deg, &c.max_deg, &c.rms_deg, &c.delay);
+        c.valid = true;
+        return c;
+    };
+
+    // Candidate 0: zero all-pass sections (pure common delay when free_delay).
+    ApCandidate best;
+    {
+        std::vector<double> x0;
+        if (prob.free_delay) x0.push_back(std::max(0.0, slope));
+        best = run_cand({}, x0, 60);
+    }
+
+    if (best.max_deg <= phase_tol_deg || max_ap_sections <= 0) {
+        *out_delay_samples = best.delay;
+        *out_max_phase_deg = best.max_deg;
+        *out_rms_phase_deg = best.rms_deg;
+        return true;
+    }
+
+    const double f_mid = std::sqrt(f[prob.in_idx.front()] * f[prob.in_idx.back()]);
+    auto worst_freq = [&](const ApCandidate& c) -> double {
+        size_t wk = 0;
+        double bv = -1.0;
+        for (size_t k = 0; k < c.err_deg.size(); ++k) {
+            const double v = std::fabs(c.err_deg[k]) * prob.weight[k];
+            if (v > bv) {
+                bv = v;
+                wk = k;
+            }
+        }
+        return f[prob.in_idx[wk]];
+    };
+
+    // Track 1-section candidates: 1x AP1, 1x Schur AP2, 1x Cookbook AP2.
+    ApCandidate c_1sec;
+    {
+        const double d_need = std::max(0.05, (prob.free_delay ? 0.5 : (prob.fixed_delay - slope)));
+        const double a0 = std::max(-0.95, std::min(0.95, (1.0 - d_need) / (1.0 + d_need)));
+        std::vector<double> x0_s1 = prob.free_delay ? std::vector<double>{std::max(0.0, slope + 0.5), a0}
+                                                    : std::vector<double>{a0};
+        ApCandidate s1_a = run_cand({AP_PARAM_S1}, x0_s1, 100);
+        if (prob.free_delay) {
+            for (const auto& seed : std::vector<std::vector<double>>{
+                     {std::max(0.0, slope + 0.1), 0.0},
+                     {std::max(0.0, slope + 1.0), -0.5},
+                 }) {
+                ApCandidate s1_b = run_cand({AP_PARAM_S1}, seed, 100);
+                if (s1_b.max_deg < s1_a.max_deg) s1_a = std::move(s1_b);
+            }
+        }
+        c_1sec = std::move(s1_a);
+    }
+
+    if (c_1sec.max_deg < best.max_deg) best = c_1sec;
+    if (best.max_deg <= phase_tol_deg || max_ap_sections == 1) {
+        if (max_ap_sections == 1 && best.max_deg > phase_tol_deg) {
+            // Also try 1x S2 and 1x CB2 when restricted to 1 biquad.
+            std::vector<double> pairs;
+            const double D2 = prob.free_delay ? 1.65 : std::max(0.4, prob.fixed_delay - slope);
+            thiran_schur_pairs(1, D2, &pairs);
+            std::vector<double> x0_s2;
+            if (prob.free_delay) x0_s2.push_back(std::max(0.0, slope + D2));
+            x0_s2.insert(x0_s2.end(), pairs.begin(), pairs.end());
+            ApCandidate s2 = run_cand({AP_PARAM_S2}, x0_s2, 120);
+            if (s2.max_deg < best.max_deg) best = std::move(s2);
+
+            const double fw = worst_freq(c_1sec.valid ? c_1sec : best);
+            std::vector<double> x0_cb;
+            if (prob.free_delay) x0_cb.push_back(std::max(0.0, slope));
+            x0_cb.push_back(std::log10(fw));
+            x0_cb.push_back(std::log10(0.707));
+            ApCandidate cb = run_cand({AP_PARAM_CB2}, x0_cb, 120);
+            if (cb.max_deg < best.max_deg) best = std::move(cb);
+        } else if (best.max_deg <= phase_tol_deg) {
+            // Done cleanly with 1x AP1!
+        }
+    }
+
+    if (best.max_deg > phase_tol_deg) {
+        // Test 1x S2 and 1x CB2 vs current best before multi-section loop.
+        std::vector<double> pairs;
+        const double D2 = prob.free_delay ? 1.65 : std::max(0.4, prob.fixed_delay - slope);
+        thiran_schur_pairs(1, D2, &pairs);
+        std::vector<double> x0_s2;
+        if (prob.free_delay) x0_s2.push_back(std::max(0.0, slope + D2));
+        x0_s2.insert(x0_s2.end(), pairs.begin(), pairs.end());
+        ApCandidate s2 = run_cand({AP_PARAM_S2}, x0_s2, 120);
+        if (prob.fixed_delay >= 0.0 && !prob.free_delay) {
+            const double d_need = std::max(0.05, prob.fixed_delay - slope);
+            const double a0 = std::max(-0.95, std::min(0.95, (1.0 - d_need) / (1.0 + d_need)));
+            for (const auto& seed : std::vector<std::vector<double>>{{a0, 0.0}, {0.0, 0.0}}) {
+                ApCandidate s2_alt = run_cand({AP_PARAM_S2}, seed, 120);
+                if (s2_alt.max_deg < s2.max_deg) s2 = std::move(s2_alt);
+            }
+        }
+        if (s2.max_deg < best.max_deg) best = std::move(s2);
+
+        const double fw = worst_freq(best);
+        for (double fq : {fw, f_mid}) {
+            for (double d0_cb : (prob.free_delay ? std::vector<double>{std::max(0.0, slope), gd_peak}
+                                                 : std::vector<double>{0.0})) {
+                std::vector<double> x0_cb;
+                if (prob.free_delay) x0_cb.push_back(d0_cb);
+                x0_cb.push_back(std::log10(fq));
+                x0_cb.push_back(std::log10(0.707));
+                ApCandidate cb = run_cand({AP_PARAM_CB2}, x0_cb, 120);
+                if (cb.max_deg < best.max_deg) best = std::move(cb);
+            }
+        }
+    }
+
+    // Track A: Thiran-seeded multi-section Schur AP2 ladder for broadband fractional delay.
+    if (best.max_deg > phase_tol_deg && max_ap_sections >= 2) {
+        const int max_schur = std::min(max_ap_sections, 6);
+        for (int ns = 2; ns <= max_schur; ++ns) {
+            const double D_seed = prob.free_delay ? (2.0 * ns - 0.35)
+                                                  : std::max(0.4, prob.fixed_delay - slope);
+            if (!prob.free_delay && D_seed < static_cast<double>(2 * ns) - 0.5) continue;
+            std::vector<double> pairs;
+            if (!thiran_schur_pairs(ns, D_seed, &pairs)) continue;
+            std::vector<int> pks(ns, AP_PARAM_S2);
+            std::vector<double> x0;
+            if (prob.free_delay) x0.push_back(std::max(0.0, slope + D_seed));
+            x0.insert(x0.end(), pairs.begin(), pairs.end());
+            ApCandidate sc = run_cand(pks, x0, 160);
+            if (sc.max_deg < best.max_deg ||
+                (sc.max_deg <= phase_tol_deg && best.max_deg > phase_tol_deg)) {
+                best = std::move(sc);
+            }
+            if (best.max_deg <= phase_tol_deg) break;
+        }
+    }
+
+    // Track B: Greedy refinement adding AP_PARAM_CB2 (and AP_PARAM_S2 near Nyquist) until tolerance or stall.
+    if (best.max_deg > phase_tol_deg) {
+        ApCandidate cur = best;
+        int stall = 0;
+        while (cur.max_deg > phase_tol_deg && static_cast<int>(cur.pkinds.size()) < max_ap_sections) {
+            const double fw = worst_freq(cur);
+            ApCandidate next_best;
+            {
+                std::vector<int> pks = cur.pkinds;
+                pks.push_back(AP_PARAM_CB2);
+                std::vector<double> x0 = cur.x;
+                x0.push_back(std::log10(fw));
+                x0.push_back(std::log10(1.0));
+                next_best = run_cand(pks, x0, 100);
+            }
+            if (fw > 0.1 * fs) {
+                std::vector<int> pks = cur.pkinds;
+                pks.push_back(AP_PARAM_S2);
+                std::vector<double> x0 = cur.x;
+                x0.push_back(0.0);
+                x0.push_back(0.0);
+                ApCandidate alt = run_cand(pks, x0, 100);
+                if (alt.max_deg < next_best.max_deg) next_best = std::move(alt);
+            }
+            if (next_best.max_deg < cur.max_deg * 0.995) {
+                cur = std::move(next_best);
+                stall = 0;
+            } else {
+                if (++stall >= 2) break;
+                cur = std::move(next_best);
+            }
+            if (cur.max_deg < best.max_deg) best = cur;
+        }
+    }
+
+    // Materialize winning all-pass biquads.
+    size_t off = prob.free_delay ? 1 : 0;
+    for (int pk : best.pkinds) {
+        int bq_kind = CAL_BQ_ALLPASS;
+        Biquad bq = ap_param_to_biquad(pk, best.x.data() + off, fs, &bq_kind);
+        off += static_cast<size_t>(ap_param_count(pk));
+        out_ap->push_back(bq);
+        out_kinds->push_back(bq_kind);
+    }
+    *out_delay_samples = best.delay;
+    *out_max_phase_deg = best.max_deg;
+    *out_rms_phase_deg = best.rms_deg;
+    return true;
+}
+
+bool cal_design_matched_allpass_pair(const std::vector<double>& f, const std::vector<double>& phi_res_a_rad,
+                                     const std::vector<double>& phi_res_b_rad, const std::vector<double>& weight,
+                                     double fs, double phase_tol_deg, int max_ap_a, int max_ap_b,
+                                     std::vector<Biquad>* out_ap_a, std::vector<int>* out_kinds_a,
+                                     std::vector<Biquad>* out_ap_b, std::vector<int>* out_kinds_b,
+                                     double* out_max_phase_deg, double* out_rms_phase_deg, std::string* err) {
+    out_ap_a->clear();
+    out_kinds_a->clear();
+    out_ap_b->clear();
+    out_kinds_b->clear();
+    if (f.size() < 2 || phi_res_a_rad.size() != f.size() || phi_res_b_rad.size() != f.size() ||
+        weight.size() != f.size() || !(fs > 0.0)) {
+        if (err) *err = "invalid paired phase input";
+        return false;
+    }
+
+    ApPairProblem prob;
+    prob.fs = fs;
+    prob.eps_rad = std::max(phase_tol_deg, 0.05) * (kPi / 180.0);
+    for (size_t i = 0; i < f.size(); ++i) {
+        if (!(weight[i] > 0.0)) continue;
+        const double wn = 2.0 * kPi * f[i] / fs;
+        prob.delta_rad.push_back(phi_res_b_rad[i] - phi_res_a_rad[i]);
+        prob.weight.push_back(weight[i]);
+        prob.e1.push_back({std::cos(-wn), std::sin(-wn)});
+        prob.e2.push_back(prob.e1.back() * prob.e1.back());
+    }
+    if (prob.delta_rad.empty()) {
+        *out_max_phase_deg = 0.0;
+        *out_rms_phase_deg = 0.0;
+        return true;
+    }
+
+    // Try compact Schur topologies: (S1 vs S1), (S2 vs S2), (S1+S2 vs S1+S2), (2xS2 vs 2xS2).
+    struct Topo {
+        std::vector<int> a, b;
+    };
+    const std::vector<Topo> topos = {
+        {{AP_PARAM_S1}, {AP_PARAM_S1}},
+        {{AP_PARAM_S2}, {AP_PARAM_S2}},
+        {{AP_PARAM_S1, AP_PARAM_S2}, {AP_PARAM_S1, AP_PARAM_S2}},
+        {{AP_PARAM_S2, AP_PARAM_S2}, {AP_PARAM_S2, AP_PARAM_S2}},
+    };
+
+    double best_max = 1e9, best_rms = 1e9;
+    std::vector<double> best_x;
+    Topo best_t;
+    for (const auto& t : topos) {
+        if (static_cast<int>(t.a.size()) > max_ap_a || static_cast<int>(t.b.size()) > max_ap_b) continue;
+        ApPairProblem p = prob;
+        p.pka = t.a;
+        p.pkb = t.b;
+        std::vector<double> lo, hi;
+        for (int pk : t.a) ap_section_bounds(pk, fs, &lo, &hi);
+        for (int pk : t.b) ap_section_bounds(pk, fs, &lo, &hi);
+        std::vector<double> x0(lo.size(), 0.0);
+        LsqResult lres;
+        std::vector<double> xf = lsq_trf(ap_pair_cb, &p, x0, lo, hi, 200, &lres) ? lres.x : x0;
+        double md = 0.0, rd = 0.0;
+        ap_pair_eval(p, xf, nullptr, &md, &rd);
+        if (md < best_max) {
+            best_max = md;
+            best_rms = rd;
+            best_x = std::move(xf);
+            best_t = t;
+        }
+        if (best_max <= phase_tol_deg) break;
+    }
+
+    size_t off = 0;
+    for (int pk : best_t.a) {
+        int bq_kind = CAL_BQ_ALLPASS;
+        out_ap_a->push_back(ap_param_to_biquad(pk, best_x.data() + off, fs, &bq_kind));
+        out_kinds_a->push_back(bq_kind);
+        off += static_cast<size_t>(ap_param_count(pk));
+    }
+    for (int pk : best_t.b) {
+        int bq_kind = CAL_BQ_ALLPASS;
+        out_ap_b->push_back(ap_param_to_biquad(pk, best_x.data() + off, fs, &bq_kind));
+        out_kinds_b->push_back(bq_kind);
+        off += static_cast<size_t>(ap_param_count(pk));
+    }
+    *out_max_phase_deg = best_max;
+    *out_rms_phase_deg = best_rms;
+    return true;
+}
+
 bool cal_design_equaliser(const std::vector<CalCurvePoint>& points, double fs, double f_cal,
                           const std::string& range_rule, double boost_limit_db, double tolerance_db, int max_sections,
                           int grid_points, CalEqualiserDesign* out, std::string* err) {
-    if (max_sections < 2) {
-        if (err) *err = "no sections left for the equaliser";
-        return false;
-    }
+    return cal_design_equaliser_ex(points, fs, f_cal, range_rule, boost_limit_db, tolerance_db, max_sections,
+                                   grid_points, CalPhaseDesignOptions{}, out, err);
+}
+
+bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs, double f_cal,
+                             const std::string& range_rule, double boost_limit_db, double tolerance_db,
+                             int max_sections, int grid_points, const CalPhaseDesignOptions& opts,
+                             CalEqualiserDesign* out, std::string* err) {
     if (points.size() < 2 || !(fs > 0.0)) {
         if (err) *err = "invalid curve or sample rate";
         return false;
     }
+    const std::string mode = opts.mode.empty() ? std::string("gain") : opts.mode;
+    const bool do_mag = (mode != "phase");
+    const bool do_phase = (mode == "gain_phase" || mode == "phase");
 
     const std::vector<double> f = np_geomspace(10.0, 0.45 * fs, grid_points);
     const std::vector<double> t = cal_target_db(points, f, f_cal, range_rule, boost_limit_db);
     const double p_lo = points.front().freq_hz;
     const double p_hi = points.back().freq_hz;
-
     std::vector<bool> inside(f.size());
-    std::vector<double> weight(f.size());
     bool any_inside = false;
     for (size_t i = 0; i < f.size(); ++i) {
         inside[i] = (f[i] >= p_lo && f[i] <= p_hi);
         if (inside[i]) any_inside = true;
-        weight[i] = inside[i] ? 1.0 : 0.3;
     }
 
-    EqProblem prob;
-    prob.fs = fs;
-    prob.target = t;
-    prob.weight = weight;
-    prob.has_boost_limit = std::isfinite(boost_limit_db);
-    prob.boost_limit_db = boost_limit_db;
-    prob.e1.resize(f.size() + 1);
-    prob.e2.resize(f.size() + 1);
-    for (size_t i = 0; i < f.size(); ++i) {
-        const double ang = -2.0 * kPi * f[i] / fs;
-        prob.e1[i] = {std::cos(ang), std::sin(ang)};
-        prob.e2[i] = prob.e1[i] * prob.e1[i];
-    }
-    {
-        const double ang = -2.0 * kPi * f_cal / fs;
-        prob.e1[f.size()] = {std::cos(ang), std::sin(ang)};
-        prob.e2[f.size()] = prob.e1[f.size()] * prob.e1[f.size()];
-    }
-
-    const double lo_f = std::log10(10.0);
-    const double hi_f = std::log10(0.49 * fs);
-    const double lo_q = std::log10(0.2);
-    const double hi_q = std::log10(20.0);
-    auto make_bounds = [&](size_t nsec, std::vector<double>* lo, std::vector<double>* hi) {
-        lo->resize(3 * nsec);
-        hi->resize(3 * nsec);
-        for (size_t s = 0; s < nsec; ++s) {
-            (*lo)[3 * s] = lo_f;
-            (*lo)[3 * s + 1] = -30.0;
-            (*lo)[3 * s + 2] = lo_q;
-            (*hi)[3 * s] = hi_f;
-            (*hi)[3 * s + 1] = 30.0;
-            (*hi)[3 * s + 2] = hi_q;
-        }
-    };
-
-    auto worst_error = [&](const std::vector<double>& p, std::vector<double>* err_vec) -> double {
-        std::vector<double> rdb;
-        eq_eval_realised(prob, p, &rdb);
-        err_vec->resize(rdb.size());
-        double wmax = 0.0;
-        for (size_t i = 0; i < rdb.size(); ++i) {
-            (*err_vec)[i] = rdb[i] - t[i];
-            if (!any_inside || inside[i]) wmax = std::max(wmax, std::fabs((*err_vec)[i]));
-        }
-        return wmax;
-    };
-
-    prob.kinds = {CAL_BQ_LOW_SHELF, CAL_BQ_HIGH_SHELF};
-    std::vector<double> p = {
-        std::log10(std::max(p_lo, 20.0)), std::max(-29.0, std::min(29.0, t.front())), std::log10(0.707),
-        std::log10(std::min(p_hi, 0.4 * fs)), std::max(-29.0, std::min(29.0, t.back())), std::log10(0.707),
-    };
-    std::vector<double> lo, hi;
-    make_bounds(2, &lo, &hi);
-    p = eq_fit(prob, p, lo, hi, 200);
-
-    std::vector<double> evec;
-    double worst = worst_error(p, &evec);
-    while (worst > tolerance_db && static_cast<int>(prob.kinds.size()) < max_sections) {
-        size_t best_k = 0;
-        double best_we = -1.0;
-        for (size_t i = 0; i < evec.size(); ++i) {
-            const double we = std::fabs(evec[i]) * weight[i];
-            if (we > best_we) {
-                best_we = we;
-                best_k = i;
-            }
-        }
-        std::vector<double> lo1, hi1;
-        make_bounds(1, &lo1, &hi1);
-        std::vector<double> p_new = {
-            std::max(lo1[0], std::min(hi1[0], std::log10(f[best_k]))),
-            std::max(lo1[1], std::min(hi1[1], -evec[best_k])),
-            std::max(lo1[2], std::min(hi1[2], std::log10(2.0))),
-        };
-        prob.kinds.push_back(CAL_BQ_PEAK);
-        prob.fixed = p;
-        p_new = eq_fit(prob, p_new, lo1, hi1, 60);
-        prob.fixed.clear();
-
-        p.insert(p.end(), p_new.begin(), p_new.end());
-        make_bounds(prob.kinds.size(), &lo, &hi);
-        p = eq_fit(prob, p, lo, hi, 40);
-        worst = worst_error(p, &evec);
-    }
-
-    const size_t nsec = prob.kinds.size();
-    out->sos.resize(nsec);
-    for (size_t s = 0; s < nsec; ++s) {
-        out->sos[s] = cal_biquad(prob.kinds[s], std::pow(10.0, p[3 * s]), p[3 * s + 1], std::pow(10.0, p[3 * s + 2]), fs);
-    }
-    std::complex<double> h_cal(1.0, 0.0);
-    cal_response(out->sos, &f_cal, 1, fs, &h_cal);
-    const double g_cal = std::abs(h_cal);
-    if (g_cal > 0.0) {
-        out->sos[0].c[0] /= g_cal;
-        out->sos[0].c[1] /= g_cal;
-        out->sos[0].c[2] /= g_cal;
-    }
-
-    std::vector<std::complex<double>> hf(f.size());
-    cal_response(out->sos, f.data(), f.size(), fs, hf.data());
+    *out = CalEqualiserDesign{};
     out->f = f;
     out->target_db = t;
+
+    std::vector<Biquad> sos_mag;
+    std::vector<int> kinds_mag;
+    if (do_mag) {
+        const int mag_cap = (do_phase && max_sections >= 8) ? std::max(4, max_sections - 4) : max_sections;
+        CalEqualiserDesign stage1;
+        if (mag_cap < 2) {
+            if (err) *err = "no sections left for the equaliser";
+            return false;
+        }
+        // Run existing magnitude fit using the existing solver logic.
+        std::vector<double> weight(f.size());
+        for (size_t i = 0; i < f.size(); ++i) weight[i] = inside[i] ? 1.0 : 0.3;
+
+        EqProblem prob;
+        prob.fs = fs;
+        prob.target = t;
+        prob.weight = weight;
+        prob.has_boost_limit = std::isfinite(boost_limit_db);
+        prob.boost_limit_db = boost_limit_db;
+        prob.e1.resize(f.size() + 1);
+        prob.e2.resize(f.size() + 1);
+        for (size_t i = 0; i < f.size(); ++i) {
+            const double ang = -2.0 * kPi * f[i] / fs;
+            prob.e1[i] = {std::cos(ang), std::sin(ang)};
+            prob.e2[i] = prob.e1[i] * prob.e1[i];
+        }
+        {
+            const double ang = -2.0 * kPi * f_cal / fs;
+            prob.e1[f.size()] = {std::cos(ang), std::sin(ang)};
+            prob.e2[f.size()] = prob.e1[f.size()] * prob.e1[f.size()];
+        }
+
+        const double lo_f = std::log10(10.0), hi_f = std::log10(0.49 * fs);
+        const double lo_q = std::log10(0.2), hi_q = std::log10(20.0);
+        auto make_bounds = [&](size_t nsec, std::vector<double>* lo, std::vector<double>* hi) {
+            lo->resize(3 * nsec);
+            hi->resize(3 * nsec);
+            for (size_t s = 0; s < nsec; ++s) {
+                (*lo)[3 * s] = lo_f;
+                (*lo)[3 * s + 1] = -30.0;
+                (*lo)[3 * s + 2] = lo_q;
+                (*hi)[3 * s] = hi_f;
+                (*hi)[3 * s + 1] = 30.0;
+                (*hi)[3 * s + 2] = hi_q;
+            }
+        };
+        auto worst_error = [&](const std::vector<double>& p, std::vector<double>* err_vec) -> double {
+            std::vector<double> rdb;
+            eq_eval_realised(prob, p, &rdb);
+            err_vec->resize(rdb.size());
+            double wmax = 0.0;
+            for (size_t i = 0; i < rdb.size(); ++i) {
+                (*err_vec)[i] = rdb[i] - t[i];
+                if (!any_inside || inside[i]) wmax = std::max(wmax, std::fabs((*err_vec)[i]));
+            }
+            return wmax;
+        };
+
+        prob.kinds = {CAL_BQ_LOW_SHELF, CAL_BQ_HIGH_SHELF};
+        std::vector<double> p = {
+            std::log10(std::max(p_lo, 20.0)), std::max(-29.0, std::min(29.0, t.front())), std::log10(0.707),
+            std::log10(std::min(p_hi, 0.4 * fs)), std::max(-29.0, std::min(29.0, t.back())), std::log10(0.707),
+        };
+        std::vector<double> lo, hi;
+        make_bounds(2, &lo, &hi);
+        p = eq_fit(prob, p, lo, hi, 200);
+        std::vector<double> evec;
+        double worst = worst_error(p, &evec);
+        while (worst > tolerance_db && static_cast<int>(prob.kinds.size()) < mag_cap) {
+            size_t best_k = 0;
+            double best_we = -1.0;
+            for (size_t i = 0; i < evec.size(); ++i) {
+                const double we = std::fabs(evec[i]) * weight[i];
+                if (we > best_we) {
+                    best_we = we;
+                    best_k = i;
+                }
+            }
+            std::vector<double> lo1, hi1;
+            make_bounds(1, &lo1, &hi1);
+            std::vector<double> p_new = {
+                std::max(lo1[0], std::min(hi1[0], std::log10(f[best_k]))),
+                std::max(lo1[1], std::min(hi1[1], -evec[best_k])),
+                std::max(lo1[2], std::min(hi1[2], std::log10(2.0))),
+            };
+            prob.kinds.push_back(CAL_BQ_PEAK);
+            prob.fixed = p;
+            p_new = eq_fit(prob, p_new, lo1, hi1, 60);
+            prob.fixed.clear();
+            p.insert(p.end(), p_new.begin(), p_new.end());
+            make_bounds(prob.kinds.size(), &lo, &hi);
+            p = eq_fit(prob, p, lo, hi, 40);
+            worst = worst_error(p, &evec);
+        }
+
+        const size_t nsec = prob.kinds.size();
+        sos_mag.resize(nsec);
+        for (size_t s = 0; s < nsec; ++s) {
+            sos_mag[s] = cal_biquad(prob.kinds[s], std::pow(10.0, p[3 * s]), p[3 * s + 1], std::pow(10.0, p[3 * s + 2]),
+                                    fs);
+        }
+        std::complex<double> h_cal(1.0, 0.0);
+        cal_response(sos_mag, &f_cal, 1, fs, &h_cal);
+        const double g_cal = std::abs(h_cal);
+        if (g_cal > 0.0 && !sos_mag.empty()) {
+            sos_mag[0].c[0] /= g_cal;
+            sos_mag[0].c[1] /= g_cal;
+            sos_mag[0].c[2] /= g_cal;
+        }
+        kinds_mag = std::move(prob.kinds);
+    }
+
+    std::vector<Biquad> sos_ap;
+    std::vector<int> kinds_ap;
+    if (do_phase) {
+        const std::vector<double> phi_c = cal_curve_unwrapped_rad_at(points, f);
+        if (phi_c.empty()) {
+            if (!do_mag) {
+                if (err) *err = "the calibration curve has no phase";
+                return false;
+            }
+        } else {
+            const int ap_budget = std::max(0, max_sections - static_cast<int>(sos_mag.size()));
+            // Fit Stage 2 on a dense in-band grid reaching [max(10, p_lo), min(0.45*fs, p_hi)] cleanly.
+            const double fp_lo = std::max(10.0, std::min(0.44 * fs, p_lo));
+            const double fp_hi = std::max(fp_lo * 1.01, std::min(0.45 * fs, p_hi));
+            const std::vector<double> fp = np_geomspace(fp_lo, fp_hi, std::max(grid_points, 120));
+            const std::vector<double> phi_cp = cal_curve_unwrapped_rad_at(points, fp);
+            std::vector<std::complex<double>> hm(fp.size(), {1.0, 0.0});
+            if (!sos_mag.empty()) cal_response(sos_mag, fp.data(), fp.size(), fs, hm.data());
+            std::vector<double> hm_arg(fp.size());
+            for (size_t i = 0; i < fp.size(); ++i) hm_arg[i] = std::arg(hm[i]);
+            hm_arg = np_unwrap(hm_arg);
+            std::vector<double> phi_res(fp.size());
+            for (size_t i = 0; i < fp.size(); ++i) phi_res[i] = phi_cp[i] + hm_arg[i];
+
+            std::vector<double> phi_ref(fp.size(), 0.0);
+            if (opts.phase_ref == "match" && opts.ref_points && !opts.ref_points->empty()) {
+                std::vector<double> ref_c = cal_curve_unwrapped_rad_at(*opts.ref_points, fp);
+                if (!ref_c.empty()) {
+                    std::vector<std::complex<double>> href(fp.size(), {1.0, 0.0});
+                    if (opts.ref_sos_mag && !opts.ref_sos_mag->empty()) {
+                        cal_response(*opts.ref_sos_mag, fp.data(), fp.size(), fs, href.data());
+                    }
+                    std::vector<double> href_arg(fp.size());
+                    for (size_t i = 0; i < fp.size(); ++i) href_arg[i] = std::arg(href[i]);
+                    href_arg = np_unwrap(href_arg);
+                    for (size_t i = 0; i < fp.size(); ++i) phi_ref[i] = ref_c[i] + href_arg[i];
+                }
+            }
+
+            std::vector<double> pweight(fp.size(), 1.0);
+            double d_delay = 0.0, max_p = 0.0, rms_p = 0.0;
+            if (!cal_design_allpass_phase(fp, phi_res, phi_ref, pweight, fs, opts.phase_tol_deg, ap_budget,
+                                          opts.fixed_common_delay_samples, &sos_ap, &kinds_ap, &d_delay, &max_p,
+                                          &rms_p, err)) {
+                return false;
+            }
+            out->added_delay_samples = d_delay;
+            out->max_phase_deg = max_p;
+            out->rms_phase_deg = rms_p;
+            out->target_deg.resize(f.size());
+            std::vector<double> phi_ref_f(f.size(), 0.0);
+            if (opts.phase_ref == "match" && opts.ref_points && !opts.ref_points->empty()) {
+                std::vector<double> rc_f = cal_curve_unwrapped_rad_at(*opts.ref_points, f);
+                if (!rc_f.empty()) phi_ref_f = std::move(rc_f);
+            }
+            for (size_t i = 0; i < f.size(); ++i) {
+                const double wn = 2.0 * kPi * f[i] / fs;
+                out->target_deg[i] = cal_wrap_deg((phi_ref_f[i] - d_delay * wn - phi_c[i]) * (180.0 / kPi));
+            }
+        }
+    }
+
+    out->mag_sections = static_cast<int>(sos_mag.size());
+    out->ap_sections = static_cast<int>(sos_ap.size());
+    out->sos = std::move(sos_mag);
+    out->sos.insert(out->sos.end(), sos_ap.begin(), sos_ap.end());
+    out->kinds = std::move(kinds_mag);
+    out->kinds.insert(out->kinds.end(), kinds_ap.begin(), kinds_ap.end());
+
+    std::vector<std::complex<double>> hf(f.size(), {1.0, 0.0});
+    if (!out->sos.empty()) cal_response(out->sos, f.data(), f.size(), fs, hf.data());
     out->realised_db.resize(f.size());
-    out->kinds = prob.kinds;
+    out->realised_deg.resize(f.size());
     double max_err = 0.0;
     for (size_t i = 0; i < f.size(); ++i) {
         out->realised_db[i] = 20.0 * std::log10(std::max(std::abs(hf[i]), 1e-300));
+        out->realised_deg[i] = cal_wrap_deg(std::arg(hf[i]) * (180.0 / kPi));
         if (!any_inside || inside[i]) max_err = std::max(max_err, std::fabs(out->realised_db[i] - t[i]));
     }
     out->max_error_db = max_err;

@@ -481,7 +481,16 @@ function previewFrom(c, src) {
         limit = checked("curves", lim, within(0, 30), `input ${c + 1}'s boost limit: empty for none, or 0 to 30 dB`);
         if (limit === null) return;
     }
-    if (!send({action: "curve_preview", input: c, ...src, range_rule: rule, boost_limit_db: limit})) return;
+    const pmode = $("comp-mode")?.value || "gain";
+    const extra = {mode: pmode};
+    if (pmode !== "gain") {
+        const pt = fieldValue($("comp-ptol"));
+        if (pt !== null) extra.phase_tolerance_deg = pt;
+        extra.phase_ref = $("comp-pref")?.value || "linear";
+        const rc = Number($("comp-rchan")?.value);
+        if (Number.isInteger(rc) && rc >= 0) extra.phase_ref_channel = rc;
+    }
+    if (!send({action: "curve_preview", input: c, ...src, range_rule: rule, boost_limit_db: limit, ...extra})) return;
     pending = {input: c, src};
 }
 
@@ -523,8 +532,6 @@ function fraEntryCurve(entry, no) {
     const r = entry?.result;
     if (!r) return {problem: `the FRA page's list in this browser has no measurement #${no}`};
     if (r.partial) return {problem: `FRA measurement #${no} is incomplete; measure the loopback to the end`};
-    if (r.reference >= 0)
-        return {problem: `FRA measurement #${no} is a two-channel one; measure the loopback with a single channel`};
     const rows = Array.isArray(r.rows) ? r.rows : [], f = rows[0] || [], g = rows[1] || [], p = rows[2] || [];
     const pts = [];
     for (let i = 0; i < f.length; i++)
@@ -576,8 +583,18 @@ function showPreview() {
     const d = preview.data;
     const what = d.run != null ? `FRA run ${d.run}` : (d.file || curveKind(d.source));
     let t = `Preview of input ${d.input + 1}: ${what}, ${d.points} points, ${fhz(d.f_lo)} to ${fhz(d.f_hi)}`;
-    t += d.design_error ? `; no equaliser: ${d.design_error}` :
-        `; ${d.biquads} biquads within ${Number(d.max_error_db).toFixed(3)} dB`;
+    if (d.design_error) {
+        t += `; no equaliser: ${d.design_error}`;
+    } else if (d.ap_sections > 0 || d.max_phase_deg != null) {
+        t += `; ${d.mag_sections ?? d.biquads} mag + ${d.ap_sections ?? 0} AP (${d.biquads} / 16 biquads)` +
+            `, max ${Number(d.max_error_db).toFixed(3)} dB`;
+        if (d.max_phase_deg != null)
+            t += `, ${Number(d.max_phase_deg).toFixed(2)} deg max / ${Number(d.rms_phase_deg ?? 0).toFixed(2)} deg RMS`;
+        if (d.added_delay_samples > 0)
+            t += `, +${Number(d.added_delay_samples).toFixed(2)} smp delay`;
+    } else {
+        t += `; ${d.biquads} biquads within ${Number(d.max_error_db).toFixed(3)} dB`;
+    }
     if (d.note) t += `; ${d.note}`;
     row.className = "cal-preview";
     text.textContent = t;
@@ -640,6 +657,25 @@ function drawThumbs() {
     }
 }
 
+function buildCompRefChannels(nIn) {
+    const sel = $("comp-rchan");
+    if (!sel) return;
+    const keep = sel.value;
+    const opts = [];
+    for (let c = 0; c < nIn; c++) opts.push(new Option(`Input ${c + 1}`, String(c)));
+    sel.replaceChildren(...opts);
+    if (keep !== "" && Number(keep) >= 0 && Number(keep) < nIn) sel.value = keep;
+}
+
+function syncCompControls() {
+    const mode = $("comp-mode").value || "gain";
+    const pref = $("comp-pref").value || "linear";
+    $("comp-tol-wrap").hidden = (mode === "phase");
+    $("comp-ptol-wrap").hidden = (mode === "gain");
+    $("comp-phase-row").hidden = (mode === "gain");
+    $("comp-rchan-wrap").hidden = (mode === "gain" || pref !== "match");
+}
+
 function render() {
     const m = state;
     globalThis.ScmHeader?.connection(socket, m);  // the header's status line: the gateway's warnings and errors only
@@ -647,7 +683,7 @@ function render() {
     const cal = m.calibration;
     const nOut = m.output?.channels ?? 0, nIn = m.input?.channels ?? 0;
     if (nOut !== builtOut) { buildOutputs(nOut); builtOut = nOut; }
-    if (nIn !== builtIn) { buildInputs(nIn); builtIn = nIn; drawThumbs(); }
+    if (nIn !== builtIn) { buildInputs(nIn); buildCompRefChannels(nIn); builtIn = nIn; drawThumbs(); }
     if (!cal) return;
     for (const id of ["name", "note", "instruments"]) follow($(id), cal[id] || "");
     follow($("fcal"), cal.f_cal_hz);
@@ -699,10 +735,22 @@ function render() {
         put(document.getElementById(`cal-in-spl-${c}`), e?.fs_spl_db == null ? "-" : e.fs_spl_db.toFixed(2) + " dB SPL");
         const cv = e?.curve;
         // The curve's kind and range in its cell of fixed width, the whole description in its tooltip (CAL-2).
+        let eqTitle = "; no equaliser";
+        if (cv?.biquads) {
+            if (cv.ap_sections > 0 || cv.max_phase_deg != null) {
+                eqTitle = `; ${cv.mag_sections ?? cv.biquads} mag + ${cv.ap_sections ?? 0} all-pass ` +
+                    `(${cv.biquads} / 16 biquads), max ${cv.max_error_db.toFixed(3)} dB`;
+                if (cv.max_phase_deg != null)
+                    eqTitle += `, ${cv.max_phase_deg.toFixed(2)} deg max / ${(cv.rms_phase_deg ?? 0).toFixed(2)} deg RMS`;
+                if (cv.added_delay_samples > 0)
+                    eqTitle += `, +${cv.added_delay_samples.toFixed(2)} samples delay`;
+            } else {
+                eqTitle = `; its equaliser has ${cv.biquads} biquads, within ${cv.max_error_db.toFixed(3)} dB of the target over the curve's range`;
+            }
+        }
         put(document.getElementById(`cal-curve-${c}`), !cv ? "none" : `${curveKind(cv.source)}, ${fhz(cv.f_lo)} to ${fhz(cv.f_hi)}`,
             !cv ? "" : `${curveKind(cv.source)}${cv.file ? " (" + cv.file + ")" : ""}: ${cv.points} points from ` +
-            `${Math.round(cv.f_lo)} Hz to ${Math.round(cv.f_hi)} Hz` + (cv.biquads ? `; its equaliser has ${cv.biquads} ` +
-            `biquads, within ${cv.max_error_db.toFixed(3)} dB of the target over the curve's range` : "; no equaliser"));
+            `${Math.round(cv.f_lo)} Hz to ${Math.round(cv.f_hi)} Hz` + eqTitle);
         const csv = document.getElementById(`cal-curve-csv-${c}`);
         if (csv) csv.className = "small" + (cv ? "" : " cal-csv-off");
         if (cv) {
@@ -712,7 +760,12 @@ function render() {
     }
     const comp = cal.compensation;
     if (document.activeElement !== $("comp-on")) $("comp-on").checked = !!comp.on;
+    follow($("comp-mode"), comp.mode || "gain");
     follow($("comp-tol"), comp.tolerance_db);
+    follow($("comp-ptol"), comp.phase_tolerance_deg ?? 1.0);
+    follow($("comp-pref"), comp.phase_ref || "linear");
+    follow($("comp-rchan"), comp.phase_ref_channel ?? 0);
+    syncCompControls();
     showCompensation(cal);
     showFile(cal);
     // Each open stream's volume (interfaces.md, Sections 22.1 and 27.4): "not readable" where the system gives no level
@@ -948,9 +1001,13 @@ function connect() {
 }
 
 const FILE_FIELDS = ["name", "note", "instruments"];
-for (const id of [...FILE_FIELDS, "fcal", "comp-tol"]) $(id).addEventListener("input", () => {
+for (const id of [...FILE_FIELDS, "fcal", "comp-tol", "comp-ptol"]) $(id).addEventListener("input", () => {
     markEdited($(id));
     if (state?.calibration) showFile(state.calibration);  // typed and not saved: the unsaved flag (CAL-24)
+});
+for (const id of ["comp-mode", "comp-pref", "comp-rchan"]) $(id).addEventListener("change", () => {
+    markEdited($(id));
+    syncCompControls();
 });
 // What a New or a Load throws away, for its question: asked only while there is unsaved work (CAL-24).
 const unsavedName = () => (state?.calibration?.name ? `the calibration ${state.calibration.name}` : "this calibration");
@@ -998,9 +1055,28 @@ $("import-file").addEventListener("change", async () => {
     $("import-file").value = "";
 });
 $("comp-apply").addEventListener("click", () => {
-    const tolerance = checked("compensation", $("comp-tol"), within(0.005, 3), "enter the tolerance, 0.005 to 3 dB");
-    if (tolerance === null || !send({action: "compensation", on: $("comp-on").checked, tolerance_db: tolerance})) return;
-    markSent($("comp-tol"), tolerance);
+    const mode = $("comp-mode").value || "gain";
+    const pref = $("comp-pref").value || "linear";
+    const rch = Number($("comp-rchan").value || 0);
+    let tolerance;
+    if (mode !== "phase") {
+        tolerance = checked("compensation", $("comp-tol"), within(0.005, 3), "enter the tolerance, 0.005 to 3 dB");
+        if (tolerance === null) return;
+    }
+    let ptol;
+    if (mode !== "gain") {
+        ptol = checked("compensation", $("comp-ptol"), within(0.05, 45), "enter the phase tolerance, 0.05 to 45 deg");
+        if (ptol === null) return;
+    }
+    const msg = {action: "compensation", on: $("comp-on").checked, mode, phase_ref: pref, phase_ref_channel: rch};
+    if (mode !== "phase") msg.tolerance_db = tolerance;
+    if (mode !== "gain") msg.phase_tolerance_deg = ptol;
+    if (!send(msg)) return;
+    if (mode !== "phase") markSent($("comp-tol"), tolerance);
+    if (mode !== "gain") markSent($("comp-ptol"), ptol);
+    markSent($("comp-mode"), mode);
+    markSent($("comp-pref"), pref);
+    markSent($("comp-rchan"), rch);
 });
 $("comp-on").addEventListener("change", () => send({action: "compensation", on: $("comp-on").checked}));
 

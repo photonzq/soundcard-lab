@@ -5880,13 +5880,15 @@ message gives, per demodulator, the complex factor that turns its $X + iY$ into 
 The gateway keeps the calibrations in the data folder's `calibration` folder, one JSON file per state named by the user,
 and the name of the one in force. A file holds `format` (`scm-calibration-1`), `name`, `note`, `created`, `f_cal_hz`
 (1000 by default), `devices` (the input's and output's `id`, `name` and `rate` when made), `volume` (the input's and
-output's `db` and `mute` when made), `instruments` (free text), `compensation` (`on`, `tolerance_db`), and:
+output's `db` and `mute` when made), `instruments` (free text), `compensation` (`on`, `tolerance_db`, `mode`,
+`phase_tolerance_deg`, `phase_ref`, `phase_ref_channel`), and:
 
 - `outputs`: per channel `channel`, `k_v_per_fs`, `v_dmm`, `a_fs`, `date`;
 - `inputs`: per channel `channel`, `k_v_per_fs`, `v_dmm`, `x_rms_fs`, `fs_spl_db`, `l_cal_db`, `s_v_per_pa`, `date`,
   and `curve`: `source` (`loopback`, `csv` or `mic`), `file` (the name it came from), `points` ($[f, \mathrm{dB}]$ or
   $[f, \mathrm{dB}, \mathrm{deg}]$), `range_rule` (`taper` or `hold`), `boost_limit_db` (null for none), and the
-  equaliser it gave, `sos`, `max_error_db`.
+  equaliser it gave, `sos`, `max_error_db`, `mag_sections`, `ap_sections`, `max_phase_deg`, `rms_phase_deg`,
+  `added_delay_samples`.
 
 Absent values are null. Each part imports and exports alone as CSV in the columns of the plan's Table 54; curves read
 REW's calibration format (frequency in Hz, gain in dB, optional phase in degrees, separated by commas, semicolons, tabs
@@ -5911,11 +5913,11 @@ field and what it keeps on Save, and the rules for a later version.
 | `set_input` | `input`, `v_dmm`, `x_rms_fs` (optional) | $K_\mathrm{in} = V_\mathrm{DMM}/x_\mathrm{rms}$; without `x_rms_fs`, the last `read` of that input; refused with "read input n first" (and "; the last reading is of input m") when there is none or it is of another input |
 | `set_spl` | `input`, `l_cal_db`, `level_dbfs` (optional) | $L_\mathrm{FS} = L_\mathrm{cal} - L_\mathrm{dBFS}$ (plan, Eq. 79); without `level_dbfs`, the last `read` of that input, refused as for `set_input` |
 | `set_sensitivity` | `input`, `s_v_per_pa` | $L_\mathrm{FS}$ from $S$ and the input's $K$ (Eq. 79) |
-| `curve_from_fra` | `input`, `run`, `range_rule`, `boost_limit_db` (each optional) | The latest single-channel FRA result, gain and phase, as the input's loopback curve; with `run`, refused unless the latest such result is that run ("refused: input n: the FRA result changed since the preview (run 12, now 13); preview it again"); the rule and limit as `curve_settings` takes them, the input's earlier ones without them |
-| `curve_preview` | `input`, `from` (`fra` or `file`), `run` (optional, with `fra`), `source`, `file`, `text` (with `file`), `range_rule`, `boost_limit_db` | Reads the curve as `curve_from_fra` or `curve_csv` would, designs the equaliser it would load (the rule and limit given, the compensation's tolerance, the sections the input's filter leaves) and sends `calibration_preview` to the page that asked; stores nothing and reloads nothing. Refused as those actions are; an equaliser that cannot be designed is no refusal, the preview then has no equaliser and says why |
+| `curve_from_fra` | `input`, `run`, `range_rule`, `boost_limit_db` (each optional) | The latest FRA result (single-channel or two-channel), gain and phase, as the input's loopback curve; with `run`, refused unless the latest such result is that run ("refused: input n: the FRA result changed since the preview (run 12, now 13); preview it again"); the rule and limit as `curve_settings` takes them, the input's earlier ones without them |
+| `curve_preview` | `input`, `from` (`fra` or `file`), `run` (optional, with `fra`), `source`, `file`, `text` (with `file`), `range_rule`, `boost_limit_db`, optional `mode`, `phase_tolerance_deg`, `phase_ref`, `phase_ref_channel` | Reads the curve as `curve_from_fra` or `curve_csv` would, designs the equaliser it would load (the rule and limit given, the compensation's mode and tolerances, the sections the input's filter leaves) and sends `calibration_preview` to the page that asked; stores nothing and reloads nothing. Refused as those actions are; an equaliser that cannot be designed is no refusal, the preview then has no equaliser and says why |
 | `curve_csv` | `input`, `source` (`csv`, `mic` or `loopback`, the last for an FRA measurement the page sends as text), `file`, `text`, `range_rule` and `boost_limit_db` (optional) | Reads a curve, or a microphone file with its sensitivity; the rule and limit as for `curve_from_fra` |
 | `curve_settings` | `input`, `range_rule`, `boost_limit_db`, `clear` | Sets the rule and the limit, or removes the curve |
-| `compensation` | `on`, `tolerance_db` | Designs and loads the equalisers, or removes them |
+| `compensation` | `on`, `tolerance_db`, `mode` (`gain`, `gain_phase` or `phase`), `phase_tolerance_deg` (0.05 to 45), `phase_ref` (`linear`, `match` or `linear_match`), `phase_ref_channel` | Designs and loads the equalisers (with optional Stage 2 all-pass phase compensation, relative channel matching, or shared linear-phase channel matching), or removes them |
 | `import_csv` | `part`, `text` | Reads factors or SPL offsets |
 | `file` | `op` (`new`, `save`, `load`, `delete`), `name`, `note`, `f_cal_hz`, `instruments` | Keeps the calibration files |
 
@@ -5934,7 +5936,8 @@ page's; what went wrong in that reload, judged per input, follows the action's r
 calibration in force holds a change no file holds: a factor, an offset, a curve, the compensation, an import or the
 calibration frequency; New, Save and Load clear it; deleting the file in force sets it), `files` (the names in the
 folder), `outputs` and `inputs` (per channel $K$ and, for inputs, $L_\mathrm{FS}$ and the curve's summary: points,
-range, rule, limit, the equaliser's biquads and largest error), `compensation` (`on`, `tolerance_db`, `loaded`),
+range, rule, limit, the equaliser's biquads, `mag_sections`, `ap_sections`, largest gain error, phase errors and added delay),
+`compensation` (`on`, `tolerance_db`, `mode`, `phase_tolerance_deg`, `phase_ref`, `phase_ref_channel`, `loaded`),
 `volume_ok` (false when a volume setting differs from the file's), `volume_message`, and each direction apart:
 `volume_input_ok`, `volume_input_message`, `volume_output_ok`, `volume_output_message` (`volume_ok` and `volume_message`
 cover both). A message begins "Windows' volume differs from the calibration's: " on Windows and "The system volume
@@ -5966,7 +5969,8 @@ the grid `f`:
 
 `calibration_preview` goes only to the page that sent `curve_preview`: `input`, `source` (`loopback`, `csv` or
 `mic`), `file`, `run` (the FRA run, null for a file), `points`, `f_lo`, `f_hi`, `range_rule`, `boost_limit_db`,
-`biquads` and `max_error_db` (null without an equaliser), `design_error` (why there is no equaliser, or null), `note`
+`biquads`, `max_error_db`, `mag_sections`, `ap_sections`, `max_phase_deg`, `rms_phase_deg`, `added_delay_samples`
+(null without an equaliser, or null phase metrics in `gain` mode), `design_error` (why there is no equaliser, or null), `note`
 (what applying would also do, such as a microphone file's sensitivity line setting $L_\mathrm{FS}$, or empty), and the
 traces of `calibration_view` for the candidate curve: `f`, `target_db`, `realised_db`, `response_db`, `response_deg`,
 `realised_deg`, `compensated_db`, `compensated_deg`.
@@ -5982,7 +5986,7 @@ tone, the DMM's reading, $K_\mathrm{in}$); sound pressure (per
 input, the calibrator's level and its reading, or the microphone's sensitivity, giving $L_\mathrm{FS}$); curves (per
 input, from the latest FRA result, a CSV or a microphone file, each previewed before it applies; the range rule; the
 boost limit; a small curve per row; a plot of the curves, the targets, the equalisers and the compensated result, in
-gain and in phase); the compensation (on or off, the tolerance); and the volume settings against the file's, with the
+gain and in phase); the compensation (on or off; Correction: `Gain only`, `Gain and phase` or `Phase only`; Tolerance, dB; Phase tolerance, deg; Phase reference: `Linear phase`, `Match channels` with Reference input, or `Match + linear phase`); and the volume settings against the file's, with the
 warning (the panel "Volume settings"). The output's Set K sends no level: the gateway takes the level the tone plays at.
 Each output row has one button, "Start tone" or "Stop tone" from the state's `tone` as on the main page, the level
 played in its title; Start tone asks first while tone 1 plays on another output ("Tone 1 plays on output 2. Move it to
@@ -6029,8 +6033,8 @@ the FRA page's list shows it (`#1`, `#2` and so on; Section 30.6), 1 at first. F
 measurement from this browser's FRA history (IndexedDB `scm-fra-history`, store `entries`), without changing it:
 where the database does not exist yet, its opening is undone, so that the FRA page still makes it with its store. It
 refuses, on the panel's line, a number that is not a whole number from 1, a number the list does not hold in this
-browser, an incomplete measurement, a two-channel one and one of fewer than two points, as the gateway refuses its
-own latest result (`curve_from_fra`). It sends the measurement's rows as measured, frequency, gain and phase, sorted
+browser, an incomplete measurement and one of fewer than two points, as the gateway refuses its
+own latest result (`curve_from_fra`). Two-channel FRA results are also accepted. It sends the measurement's rows as measured, frequency, gain and phase, sorted
 by frequency with a frequency measured twice kept once, as a curve file's text: `curve_preview` with `from` `file`,
 `source` `loopback` and `file` `FRA #N, run R`, and Apply then sends `curve_csv` with the same text. The list is the
 browser's own, so From FRA finds a measurement only in the browser where the FRA page showed it. `curve_from_fra`, the

@@ -1396,6 +1396,244 @@ int main() {
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
     }
 
+    // 6. All-pass phase compensation: biquad math, Phase only, Gain and phase, Match channels & round-trip
+    std::printf("6. All-pass phase compensation\n");
+    {
+        // 6a. AP1 and AP2 unit magnitude and stability
+        const double fs = 192000.0;
+        const std::vector<double> fg = {20.0, 200.0, 2000.0, 20000.0, 80000.0};
+        const Biquad ap1 = cal_biquad_allpass1(0.4);
+        const Biquad ap2 = cal_biquad_allpass(4000.0, 1.2, fs);
+        const Biquad app = cal_biquad_allpass_pole(10000.0, 0.8, fs);
+        std::vector<std::complex<double>> hr(fg.size());
+        cal_response({ap1, ap2, app}, fg.data(), fg.size(), fs, hr.data());
+        double max_mag_err = 0.0;
+        for (const auto& z : hr) max_mag_err = std::max(max_mag_err, std::fabs(std::abs(z) - 1.0));
+        check_num("AP1+AP2 cascade has unit gain across band", max_mag_err, 0.0, 1e-11);
+        check_bool("AP1+AP2 cascade is strictly stable (pole radius < 1)", cal_max_pole_radius({ap1, ap2, app}) < 1.0, true);
+
+        // 6b. Phase-only compensation of pure bulk delay -> 0 AP sections, exact common delay
+        std::vector<CalCurvePoint> delay_pts;
+        for (int i = 0; i < 240; ++i) {
+            const double fr = 20.0 * std::pow(20000.0 / 20.0, static_cast<double>(i) / 239.0);
+            const double ph = -360.0 * fr * (2.5 / 48000.0);
+            delay_pts.push_back({fr, 0.0, cal_wrap_deg(ph), true});
+        }
+        CalPhaseDesignOptions opt_p;
+        opt_p.mode = "phase";
+        opt_p.phase_tol_deg = 1.0;
+        CalEqualiserDesign des_delay;
+        std::string derr;
+        check_bool("phase-only fit of pure 2.5-sample delay succeeds",
+                   cal_design_equaliser_ex(delay_pts, 48000.0, 1000.0, "taper", kNaN, 0.1, 16, 160, opt_p,
+                                           &des_delay, &derr),
+                   true);
+        check_num("pure delay needs 0 AP sections", static_cast<double>(des_delay.ap_sections), 0.0, 0.0);
+        check_num("pure delay residual max phase error < 0.05 deg", des_delay.max_phase_deg, 0.0, 0.05);
+        check_num("pure delay estimates added_delay_samples ~ 2.5", des_delay.added_delay_samples, 2.5, 0.02);
+
+        // 6c. Gain and phase two-stage fit (magnitude EQ + dispersive phase + fractional delay)
+        std::vector<CalCurvePoint> mix_pts;
+        const std::vector<Biquad> plant_sos = {
+            cal_biquad(CAL_BQ_LOW_SHELF, 55.0, -2.5, 0.707, 48000.0),
+            cal_biquad(CAL_BQ_PEAK, 1200.0, 3.0, 1.5, 48000.0),
+            cal_biquad(CAL_BQ_HIGH_SHELF, 14000.0, -2.0, 0.707, 48000.0),
+        };
+        const Biquad disp_ap = cal_biquad_allpass1(0.25);
+        for (int i = 0; i < 120; ++i) {
+            const double fr = 20.0 * std::pow(20000.0 / 20.0, static_cast<double>(i) / 119.0);
+            std::complex<double> h(1.0, 0.0), hap(1.0, 0.0);
+            cal_response(plant_sos, &fr, 1, 48000.0, &h);
+            cal_response({disp_ap}, &fr, 1, 48000.0, &hap);
+            const double db = 20.0 * std::log10(std::max(std::abs(h), 1e-12));
+            const double deg = std::arg(h * hap) * (180.0 / 3.14159265358979323846) - 360.0 * fr * (1.7 / 48000.0);
+            mix_pts.push_back({fr, db, cal_wrap_deg(deg), true});
+        }
+        CalPhaseDesignOptions opt_gp;
+        opt_gp.mode = "gain_phase";
+        opt_gp.phase_tol_deg = 1.0;
+        CalEqualiserDesign des_gp;
+        check_bool("gain_phase fit succeeds",
+                   cal_design_equaliser_ex(mix_pts, 48000.0, 1000.0, "hold", kNaN, 0.1, 16, 160, opt_gp, &des_gp,
+                                           &derr),
+                   true);
+        check_bool("gain_phase fit achieves gain tolerance <= 0.15 dB", des_gp.max_error_db <= 0.15, true);
+        check_bool("gain_phase fit achieves phase tolerance <= 1.2 deg", des_gp.max_phase_deg <= 1.2, true);
+        check_bool("gain_phase has both mag and ap sections within 16",
+                   des_gp.mag_sections >= 2 && des_gp.ap_sections >= 1 &&
+                       static_cast<int>(des_gp.sos.size()) == des_gp.mag_sections + des_gp.ap_sections &&
+                       des_gp.sos.size() <= 16,
+                   true);
+        check_bool("gain_phase all poles strictly inside unit circle", cal_max_pole_radius(des_gp.sos) < 1.0, true);
+
+        // 6d. End-to-end Match channels + compensation validation + file save/load round-trip at 192 kHz
+        env.stream_rate = 192000;
+        env.input_slot.sample_rate = 192000;
+        env.output_slot.sample_rate = 192000;
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        std::string csv0, csv1;
+        for (int i = 0; i < 80; ++i) {
+            const double fr = 20.0 * std::pow(80000.0 / 20.0, static_cast<double>(i) / 79.0);
+            csv0 += std::to_string(fr) + " 0 " + std::to_string(cal_wrap_deg(-360.0 * fr * (3.0 / 192000.0))) + "\n";
+            csv1 += std::to_string(fr) + " 0 " + std::to_string(cal_wrap_deg(-360.0 * fr * (3.2 / 192000.0))) + "\n";
+        }
+        auto json_escape_str = [](const std::string& s) {
+            std::string out;
+            for (char ch : s) {
+                if (ch == '\n') out += "\\n";
+                else out += ch;
+            }
+            return out;
+        };
+        handle_cal_from(R"({"type":"calibration","action":"curve_csv","input":0,"file":"ch1.csv","text":")" +
+                        json_escape_str(csv0) + R"("})", 7);
+        handle_cal_from(R"({"type":"calibration","action":"curve_csv","input":1,"file":"ch2.csv","text":")" +
+                        json_escape_str(csv1) + R"("})", 7);
+        // Test Match channels referencing input 0 (where input 1 is slower by 0.2 samples -> common delay added)
+        handle_cal(R"({"type":"calibration","action":"compensation","on":true,"mode":"phase","phase_tolerance_deg":1.0,"phase_ref":"match","phase_ref_channel":0})");
+        check_bool("match channels: both channels loaded in g_eq", cal_has_eq(0) && cal_has_eq(1), true);
+        // Check FRA differential correction matches Ch 0 and Ch 1 phase to within 1 deg over 20 Hz .. 80 kHz!
+        std::vector<std::vector<double>> fra_diff(5, std::vector<double>(40));
+        double max_interch_deg = 0.0;
+        for (int i = 0; i < 40; ++i) {
+            const double fr = 20.0 * std::pow(80000.0 / 20.0, static_cast<double>(i) / 39.0);
+            const double raw_diff_deg = cal_wrap_deg(-360.0 * fr * ((3.0 - 3.2) / 192000.0));
+            fra_diff[0][i] = fr;
+            fra_diff[1][i] = 0.0;
+            fra_diff[2][i] = raw_diff_deg;
+            fra_diff[3][i] = 0.0;
+            fra_diff[4][i] = raw_diff_deg;
+        }
+        check_bool("cal_fra_correct runs on matched all-pass filters", cal_fra_correct(&fra_diff, 0, 1, false), true);
+        for (int i = 0; i < 40; ++i) {
+            check_num("matched gain stays 0 dB", fra_diff[1][i], 0.0, 1e-6);
+            max_interch_deg = std::max(max_interch_deg, std::fabs(fra_diff[2][i]));
+        }
+        check_bool("matched channels residual phase diff < 1.0 deg up to 80 kHz (" + std::to_string(max_interch_deg) + ")",
+                   max_interch_deg < 1.0, true);
+
+        // Save, clear, reload and verify new compensation & curve fields survive in calibration_state
+        handle_cal(R"({"type":"calibration","action":"file","op":"save","name":"phase match"})");
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        handle_cal(R"({"type":"calibration","action":"file","op":"load","name":"phase match"})");
+        yyjson_mut_doc* sd = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* sm = yyjson_mut_obj(sd);
+        calibration_state(sd, sm);
+        const std::string st_txt = json_text(sd, sm);
+        yyjson_mut_doc_free(sd);
+        yyjson_doc* sdoc = yyjson_read(st_txt.data(), st_txt.size(), 0);
+        yyjson_val* sroot = yyjson_doc_get_root(sdoc);
+        yyjson_val* scal = yyjson_obj_get(sroot, "calibration");
+        yyjson_val* scomp = scal ? yyjson_obj_get(scal, "compensation") : nullptr;
+        const char* smode = scomp ? yyjson_get_str(yyjson_obj_get(scomp, "mode")) : nullptr;
+        const char* spref = scomp ? yyjson_get_str(yyjson_obj_get(scomp, "phase_ref")) : nullptr;
+        check_str("round-trip compensation mode", smode ? smode : "", "phase");
+        check_str("round-trip phase_ref", spref ? spref : "", "match");
+        check_num("round-trip phase_ref_channel", yyjson_get_num(yyjson_obj_get(scomp, "phase_ref_channel")), 0.0, 0.0);
+        check_num("round-trip phase_tolerance_deg", yyjson_get_num(yyjson_obj_get(scomp, "phase_tolerance_deg")), 1.0,
+                  1e-9);
+        if (sdoc) yyjson_doc_free(sdoc);
+
+        // Validation refusals for new fields
+        handle_cal(R"({"type":"calibration","action":"compensation","mode":"invalid"})");
+        check_panel("invalid mode refused", "compensation", "refused: the compensation mode must be gain, gain_phase or phase",
+                    "error", "null");
+        handle_cal(R"({"type":"calibration","action":"compensation","phase_tolerance_deg":90})");
+        check_panel("invalid phase tolerance refused", "compensation",
+                    "refused: the phase tolerance must be 0.05 to 45 deg", "error", "null");
+
+        handle_cal(R"({"type":"calibration","action":"file","op":"delete","name":"phase match"})");
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+
+        // 6e. Match + linear phase (linear_match): flattens two dispersive channels to ONE shared linear phase
+        env.stream_rate = 48000;
+        env.input_slot.sample_rate = 48000;
+        env.output_slot.sample_rate = 48000;
+        std::vector<Biquad> lpf4;
+        butter_sos(4, 18000.0, 48000.0, BAND_LOWPASS, &lpf4);
+        std::string lmc0, lmc1;
+        for (int i = 0; i < 120; ++i) {
+            const double fr = 20.0 * std::pow(20000.0 / 20.0, static_cast<double>(i) / 119.0);
+            std::complex<double> h(1.0, 0.0);
+            cal_response(lpf4, &fr, 1, 48000.0, &h);
+            const double ph_lpf = std::arg(h) * (180.0 / 3.14159265358979323846);
+            lmc0 += std::to_string(fr) + " 0 " + std::to_string(cal_wrap_deg(ph_lpf - 360.0 * fr * (1.0 / 48000.0))) + "\n";
+            lmc1 += std::to_string(fr) + " 0 " + std::to_string(cal_wrap_deg(-360.0 * fr * (2.5 / 48000.0))) + "\n";
+        }
+        handle_cal_from(R"({"type":"calibration","action":"curve_csv","input":0,"file":"lm0.csv","text":")" +
+                        json_escape_str(lmc0) + R"("})", 7);
+        handle_cal_from(R"({"type":"calibration","action":"curve_csv","input":1,"file":"lm1.csv","text":")" +
+                        json_escape_str(lmc1) + R"("})", 7);
+        handle_cal(R"({"type":"calibration","action":"compensation","on":true,"mode":"phase","phase_tolerance_deg":1.0,"phase_ref":"linear_match"})");
+        check_bool("linear_match: both channels loaded in g_eq", cal_has_eq(0) && cal_has_eq(1), true);
+        {
+            yyjson_mut_doc* lsd = yyjson_mut_doc_new(nullptr);
+            yyjson_mut_val* lsm = yyjson_mut_obj(lsd);
+            calibration_state(lsd, lsm);
+            const std::string lst = json_text(lsd, lsm);
+            yyjson_mut_doc_free(lsd);
+            yyjson_doc* ldoc = yyjson_read(lst.data(), lst.size(), 0);
+            yyjson_val* lins = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(ldoc), "calibration"), "inputs");
+            yyjson_val* c0 = yyjson_arr_get(lins, 0);
+            yyjson_val* c1 = yyjson_arr_get(lins, 1);
+            yyjson_val* cv0 = yyjson_obj_get(c0, "curve");
+            yyjson_val* cv1 = yyjson_obj_get(c1, "curve");
+            const double d0 = yyjson_get_num(yyjson_obj_get(cv0, "added_delay_samples"));
+            const double d1 = yyjson_get_num(yyjson_obj_get(cv1, "added_delay_samples"));
+            const double mp0 = yyjson_get_num(yyjson_obj_get(cv0, "max_phase_deg"));
+            const double mp1 = yyjson_get_num(yyjson_obj_get(cv1, "max_phase_deg"));
+            check_num("linear_match: both channels share identical added_delay_samples", d0, d1, 1e-6);
+            check_bool("linear_match: input 1 linearized <= 1.0 deg", mp0 <= 1.0, true);
+            check_bool("linear_match: input 2 linearized <= 1.0 deg", mp1 <= 1.0, true);
+            if (ldoc) yyjson_doc_free(ldoc);
+        }
+
+        // 6f. Two-channel FRA result accepted directly by curve_preview and curve_from_fra
+        Result fra2 = {};
+        fra2.number = 2;
+        fra2.h.channels = kFraRows;
+        fra2.h.points = 3;
+        fra2.h.sample_rate = 48000.0;
+        fra2.h.flags = 0;
+        const FraResultInfo info2 = {10, -20.0, 0.07, 0.24, 12.5, 0, 0, 1, 0};  // reference=1, response=0
+        std::memcpy(fra2.raw_header + 152, &info2, sizeof(info2));
+        std::vector<float> fv2(kFraRows * 3, std::numeric_limits<float>::quiet_NaN());
+        fv2[0] = 100.f; fv2[1] = 1000.f; fv2[2] = 10000.f;
+        fv2[3] = -0.2f; fv2[4] = 0.f;   fv2[5] = -0.5f;
+        fv2[6] = 2.f;   fv2[7] = 0.f;   fv2[8] = -15.f;
+        fra2.values.resize(fv2.size() * sizeof(float));
+        std::memcpy(fra2.values.data(), fv2.data(), fra2.values.size());
+        fra_set_test_results(&fra2, nullptr);
+        fra_poll_once_for_check();
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        g_sent.clear();
+        handle_cal_from(R"({"type":"calibration","action":"curve_preview","input":0,"from":"fra"})", 7);
+        {
+            yyjson_doc* pd2 = nullptr;
+            for (auto it = g_sent.rbegin(); it != g_sent.rend(); ++it) {
+                yyjson_doc* d = yyjson_read(it->data(), it->size(), 0);
+                yyjson_val* r = d ? yyjson_doc_get_root(d) : nullptr;
+                yyjson_val* tp = r ? yyjson_obj_get(r, "type") : nullptr;
+                if (tp && yyjson_is_str(tp) && std::strcmp(yyjson_get_str(tp), "calibration_preview") == 0) {
+                    pd2 = d;
+                    break;
+                }
+                if (d) yyjson_doc_free(d);
+            }
+            yyjson_val* pr2 = pd2 ? yyjson_doc_get_root(pd2) : nullptr;
+            const double run2 = pr2 ? yyjson_get_num(yyjson_obj_get(pr2, "run")) : -1.0;
+            const char* note2 = pr2 ? yyjson_get_str(yyjson_obj_get(pr2, "note")) : nullptr;
+            check_num("two-channel FRA preview accepted (run 10)", run2, 10.0, 0.0);
+            check_str("two-channel FRA preview note names input pair", note2 ? note2 : "",
+                      "two-channel FRA (input 1 / input 2)");
+            if (pd2) yyjson_doc_free(pd2);
+        }
+        handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":10})", 7);
+        check_panel("two-channel FRA curve_from_fra accepted", "curves",
+                    "input 1: loopback curve from FRA run 10 (input 1 / input 2), 3 points", "ok", "0");
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+    }
+
     calibration_set_test_env(nullptr);
     calibration_set_folder_for_check("");
     G->stream = nullptr;

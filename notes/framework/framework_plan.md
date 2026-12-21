@@ -4249,16 +4249,16 @@ the target $-20 \log_{10} |C_n(f)|$ on a log-frequency grid, and loads the resul
 multiplications and four additions of Eq. (60), so ten cost 90, with no block's lag, since every frame is filtered as
 it arrives. Its resolution does not depend on a length: a shelf at 20 Hz costs as much at 192 kHz as one at 2 kHz,
 where the FIR needs 32768 taps for 5.86 Hz, and the 64-bit coefficients keep such low corners exact (Section 27.4).
-Peaking and shelving biquads have their zeros inside the unit circle as well as their poles, so the equaliser is
-minimum phase, as the FIR is. What it cannot promise is accuracy for every curve: a smooth curve, such as a
-microphone's or an interface's roll-off, needs a handful of biquads, a curve with fine ripple needs many, and the
-least squares may stop short of the tolerance, so the gateway shows the equaliser's remaining error against the target
-before it loads the biquads. The biquads have the forms of the Audio EQ Cookbook [D7]; the gateway adds
-peaking sections one at a time while the largest error exceeds a tolerance, a setting of 0.1 dB by default, and
-sections remain of the 16 the engine holds (interface note, Section 22.2). Minimum phase, in either way, corrects the phase of a minimum-phase response along with
-its magnitude. A curve whose file gives a phase can instead be used as measured, which only the FIR can do, since such
-a phase is in general not minimum phase. The user chose the IIR equaliser, so the compensation is minimum phase
-and a file's phase is not used. Beyond a curve's own range the
+Peaking and shelving biquads have their zeros inside the unit circle as well as their poles, so that stage is
+minimum phase, as a minimum-phase FIR is. What peaking and shelving sections cannot do alone is control phase
+independently of amplitude: an arbitrary measured phase response is in general not minimum phase. Instead of requiring an
+FIR filter, the equaliser can add causal first-order and second-order all-pass biquad sections,
+$$H_{\mathrm{AP}}(z) = \frac{a_2 + a_1 z^{-1} + z^{-2}}{1 + a_1 z^{-1} + a_2 z^{-2}},$$
+which preserve unity magnitude identically while adjusting the phase subject to causality, bandwidth, section count (out
+of the 16 sections the engine holds) and a common nonnegative delay. In Compensation, the user keeps minimum-phase `Gain
+only` by default or chooses `Gain and phase` (magnitude fit followed by all-pass phase fit against the residual phase) or
+`Phase only` (unity amplitude all-pass compensation), targeting `Linear phase`, `Match channels`, or `Match + linear phase`
+(flattening all channels to a single shared constant delay). Beyond a curve's own range the
 user chooses, for each curve, between tapering the correction to 0 dB, which leaves the band without data
 uncorrected, and holding its band-edge value, which keeps the correction continuous but can boost noise where nothing
 was measured. A limit on the boost is optional: off unless the user sets it, it caps the gain the equaliser may add
@@ -4277,6 +4277,16 @@ their own frequencies, the recorder raw. Drawing: `scripts_archive/fig_calibrati
 ![Figure 61](figures/framework_comp_gateway.png)
 
 *Figure 61. The rejected placement: the gateway corrects what it shows. Drawing: `scripts_archive/fig_calibration.py`.*
+
+#### Design rationale: real-time IIR phase compensation vs frequency-domain division and the three phase modes
+
+- **Why a causal IIR equaliser rather than standalone frequency-domain complex division $Y(f)/C_n(f)$:** In steady-state frequency-domain measurements alone (FRA, cross-spectrum, or lock-in), complex division by $C_n(f)$ requires no causality constraint. However, keeping calibration solely in frequency-domain post-processing would leave time-domain instruments (Scope waveforms, triggers, time-domain meters, gated captures) uncorrected, or require block-buffered FIR convolution (introducing 5–11 ms ring lag, potential pre-ringing, and large tap counts for low-frequency corners at 192 kHz). Using one shared causal biquad cascade $H_M(f)\,H_P(f)$ in the engine's real-time path and applying the exact same $H_{\mathrm{eq}}(f)$ to raw-ring readers ensures Scope, Spectrum, Meters, Lock-in, FRA, and Impedance observe a single consistent calibrated response.
+- **What the phase stage compensates:** Sub-sample inter-channel ADC/DAC timing skew (where even $0.2$ samples at $192\text{ kHz}$ gives $30^\circ$ error by $80\text{ kHz}$), low-frequency AC-coupling capacitor tolerances ($5\text{–}20\text{ Hz}$ high-pass phase divergence despite nearly flat gain), and front-end or anti-aliasing filter phase differences, subject to causality (nonnegative added delay) and the 16-section biquad limit per channel.
+- **Choosing among the three `Phase reference` modes:**
+  1. `Linear phase` fits $-d_i\omega$ independently per channel (preserving single-channel waveform symmetry, but letting different channels settle on different delays $d_1 \neq d_2$).
+  2. `Match channels` aligns all calibrated channels to the selected `Reference input`'s compensated phase ($\phi_{\mathrm{res},r} + \arg H_{P,r}$), adding causal delay or symmetric two-channel Schur all-pass dispersion cancellation only as needed without straightening shared non-linear phase. In a DAC-to-ADC loopback where both inputs share one DAC, the DAC's phase and bulk latency cancel out automatically between channels.
+  3. `Match + linear phase` solves for a single shared causal delay $d_{\mathrm{common}} \ge \max_i d_i$ and fits every channel to $-d_{\mathrm{common}}\omega$, simultaneously flattening each channel to linear phase and matching all channels to $0^\circ$ difference (requiring more all-pass sections per channel, and linearizing any DAC dispersion present in loopback curves unless excluded).
+- **Calibrating two channels with a loopback (`Output 1 -> splitter -> Input 1 & Input 2`):** Single-channel FRA runs (`Reference: None`) estimate and subtract loopback delay per run via the pilot; to keep true inter-channel skew across two single-channel runs, keep streams open, run **Align** once so both runs share the same kept delay $\Delta$, and turn **Normalize** off (since normalization divides by the $1\text{ kHz}$ complex point). Selecting `Phase only` + `Match channels` then compensates only inter-channel phase/delay without baking DAC roll-off into input gain. Alternatively, a simultaneous two-channel FRA (`Response: Input 1`, `Reference: Input 2`, Normalize off) measures $\mathrm{ADC}_1(f)/\mathrm{ADC}_2(f)$ directly with zero DAC response or pilot jitter and is accepted directly by **From FRA** (`curve_from_fra`).
 
 ### 29.5 Every calibration reads and writes CSV
 
