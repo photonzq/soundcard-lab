@@ -1,0 +1,66 @@
+# generator.html, d-kind-help: the source dialog's Kind note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts. Speech is named as the Spectrum choice it
+# is ("Speech, IEC 60268-16"), and "these three ... the first two" as the kinds they meant.
+# base: 170a08b2
+T: The level [[0]] in dBFS is the field Peak level (dBFS), RMS level (dBFS, a full-scale sine is 0) for the noises, or
+  Peak level of the sum (dBFS) for a multitone. Below, [[5]] is the output frame and [[6]] the output stream's sample
+  rate.
+
+H: Level
+- The peak, [[1]] FS, for Square, triangle, sawtooth, Sine sweep, Maximum-length sequence and Arbitrary waveform, and
+  for the sum of a Multitone's tones.
+- The rms, [[2]] FS, for White noise, Pink noise and Periodic noise, so that noise at [[3]] dBFS has the rms of a sine
+  of peak level [[4]].
+
+H: White and pink noise
+- White noise has that rms over 0 to [[7]] (one-sided density [[8]] in FS²/Hz), Gaussian or Uniform as Distribution
+  chooses (Uniform has the crest factor [[9]]).
+- Pink noise (Voss-McCartney, 16 rows) falls by 3 dB per octave above about [[10]].
+- Both are drawn from Seed and the output frame.
+
+H: Multitone
+- A multitone is [[11|block]]
+  [[12]] being the first four frequencies in Tones (Hz) and [[13]] the Period (frames); a tone with [[14]] or [[15]] is
+  left out.
+- Each tone's amplitude is [[16]], with [[17]] from its level [[18]] in Tone levels (dB), 0 where none is given, so that
+  the tones' sum peaks at [[19]].
+- Signal fills Tones and Tone levels with a standard two- or three-tone signal (SMPTE, DIN, CCIF, AES17 MD and DFD;
+  Borberly, Cordell and Klingelnberg, as REW's generator offers them); other values typed make it Custom.
+- Phases sets [[20]] to Zero, to Random, or to Schroeder's, [[21|block]]
+  with [[22]] counting the tones from 0 in the order typed ([[23]] for [[24]] equal tones), which keep the crest factor,
+  given on the state line, low.
+
+H: Periodic noise
+- Every bin [[25]] of its Period [[26]] from [[27]] to [[28]], [[29]] being the Frequency (Hz) and [[30]] the To
+  frequency (Hz), at one magnitude (Spectrum White) or at [[31]] (Pink), with random phases from Seed, scaled to the
+  rms [[32]].
+- Spectrum Speech is the male speech spectrum of IEC 60268-16:2020 (its Table A.4), the test noise of the speech
+  transmission index on the FRA page: each octave from 125 Hz to 8 kHz holds its level, −2.5, 0.5, 0, −6, −12, −18 and
+  −24 dB from 125 Hz up, pink within the octave, nothing outside the seven octaves, and only the bins within the band
+  set: 89.1 Hz to 11.22 kHz holds all seven.
+
+H: Maximum-length sequence
+- Of Order [[33]], it is [[34]] with the period [[35]] frames.
+- Multitone, Periodic noise and the maximum-length sequence repeat from output frame 0, so an FFT of any [[36]]
+  consecutive frames of a multitone or a periodic noise holds whole periods and, with the Rectangular window, sees no
+  leakage.
+
+H: Sine sweep
+- From [[37]], the Frequency, to [[38]], the To frequency, in [[39]], the Length (s), it plays [[40]] at the time [[41]]
+  from its start:
+- Exponential: [[42]] with [[43]].
+- Exponential, synchronized: the same with [[44]] rounded to a whole number and the length [[45]], which the state line
+  gives.
+- Linear: [[46]].
+- Fade (ms) ramps both of its ends within [[47]], and Repeat every (s, 0: once) starts it again.
+
+H: Square, triangle, sawtooth
+- With [[48]] the Duty or symmetry (%) over 100, a square or pulse runs from [[49]] to [[50]], zero mean and peak to
+  peak [[51]]; a triangle runs from [[52]] to [[53]], rising over the fraction [[54]] of each cycle; a sawtooth rises
+  from [[55]] to [[56]] and steps back.
+- The engine band-limits all three, flat to [[57]].
+
+H: Arbitrary waveform, DC and Sine
+- An Arbitrary waveform plays its table times [[58]], and DC plays its Value (FS).
+- Sine moves the row to a free tone slot (Tone 2 to 4), which the lock-in can take as its reference, with its frequency,
+  level, phase, outputs and filter.
