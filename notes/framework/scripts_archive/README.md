@@ -2172,6 +2172,17 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `pulse_check/probe_windows.cmd` | Builds `engine_core` into a folder of its own and the probe against it with Visual Studio's tools, then runs it. Arguments: the repository root, the build folder. | Current |
 | `pulse_check/section126_6.md` | The text of plan Section 126.6 as inserted. | Historical |
 | `pulse_check/insert_section126_6.py` | Section 126.6 after Table 316, the table's new row and these rows. Run from the repository root. | Historical |
+| `pulse_check/fix_gen_mod_edges.py` | `gen_mod.cpp`'s modulating shapes take their edges' times from the exact 64-bit difference (`since_until`), their level from the phase's top 53 bits. Run from the repository root. | Historical |
+| `pulse_check/pages_pulse_level.py` | Both dialogs' markup: the level's information note, the Pulse width row, and the main page's duty from 0 to 100. Run from the repository root. | Historical |
+| `pulse_check/scripts_pulse.py` | `plot.js`'s `pulseDuty` and `dutyProblem`; both dialogs follow, send and check the width, show the duty it gives and refuse the duty's ends. Run from the repository root. | Historical |
+| `pulse_check/checks_pulse.py` | The page checks of the duty's ends and the pulse width (`page_logic_check.js`, `generator_page_check.js`). Run from the repository root. | Historical |
+| `pulse_check/mod_check_carrier.py` | `mod_checks`' section 13 on a carrier tone, which the modulation acts on, in place of a row of DC, which it leaves alone; the comparison from the second period on, after the fade-in. Run from the repository root. | Historical |
+| `pulse_check/mod_check_on_old.cmd` | The new `mod_checks` built on a commit's modulation code (an engine export with the gateway's yyjson) and run: it fails there, by 0.5 FS, and passes on the fixed code. Arguments: the repository root, the commit, a scratch folder. | Current |
+| `pulse_check/fig_pulse_width_flow.py` | Figure 384, the pulse width as built, with `flow_style.py`. No arguments. | Current |
+| `pulse_check/render_pulse_dialog.py` | The Generator page's source dialog with the Pulse width row and the level's note open, in a headless Edge on free ports: whether the note scrolls, the duty field. Arguments: the repository root, an output folder. | Current |
+| `pulse_check/notes_interfaces_pulse.py` | `interfaces.md` (code 40's duty, the source's `pulse_width` and `pulse_unit`) and `preset_file_format.md` (Table 9). Run from the repository root. | Historical |
+| `pulse_check/section126_8.md` | The text of plan Section 126.8 as inserted. | Historical |
+| `pulse_check/insert_section126_8.py` | Section 126.8 at the plan's end, Table 316's chosen cases and these rows. Run from the repository root. | Historical |
 | `pulse_check/why_blep.py` | Plan Section 126.7's numbers: a 50 % square at 997 Hz with band-limited steps and naive, the oversampled naive square's remaining aliases (Eq. 495), the work a frame takes against additive synthesis, and the kernel's Kaiser design (Table 318). `--json <path>` writes them. | Current |
 | `pulse_check/fig_why_blep.py` | Figure 383: the two spectra. Argument: the numbers' JSON. | Current |
 | `pulse_check/section126_7.md` | The text of plan Section 126.7 as inserted. | Historical |
