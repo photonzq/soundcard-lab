@@ -115,7 +115,7 @@ async def part_ws(page, args):
     f, d = args.freq, args.delta
     print(f"tone {f} Hz at {args.dbfs} dBFS; demodulators 1 to 3 on fixed oscillators at {f} Hz, {POLES} poles, "
           f"tau {TAU * 1e3:.0f} ms, {RATE:.0f} Sa/s")
-    await page.send(type="tone", on=True, freq_hz=f, dbfs=args.dbfs, channels=0)
+    await page.send(type="tone", on=True, freq_hz=f, dbfs=args.dbfs, channels=0xFFFFFFFF)
     await page.wait(lambda: page.state["tone"]["on"], 5, "tone on")
     for j in range(3):
         print("  gateway:", await page.message_after(action="set", index=j, rate=RATE, settings=dict(DEMOD, freq_hz=f)))

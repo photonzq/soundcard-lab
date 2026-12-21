@@ -2324,7 +2324,9 @@ int main(int argc, char** argv) {
                     c.freq_hz = f;
                     c.amplitude = a;
                     c.phase_rad = std::isfinite(r->args[2]) ? r->args[2] : 0.0;  // at output frame 0 (Section 8.6)
-                    c.channel_mask = r->iargs[0] ? static_cast<uint32_t>(r->iargs[0]) & all_channels : all_channels;
+                    // the outputs of the mask that the stream has; 0 plays on none, as a row that only modulates
+                    // another (interfaces.md, Section 5; framework_plan.md, Section 119)
+                    c.channel_mask = static_cast<uint32_t>(r->iargs[0]) & all_channels;
                     r->results[1] = a;
                 }
                 // a Stop since the command was taken: the start is refused (race_audit.md, RACE-3)
@@ -2836,7 +2838,7 @@ int main(int argc, char** argv) {
                 const uint64_t code = static_cast<uint64_t>(r->iargs[0]);
                 q.kind = code & 0xFF;
                 q.sub = (code >> 8) & 0xFF;
-                q.channel_mask = r->iargs[1] ? static_cast<uint32_t>(r->iargs[1]) & all_channels : all_channels;
+                q.channel_mask = static_cast<uint32_t>(r->iargs[1]) & all_channels;  // 0: no output, as for a tone
                 switch (q.kind) {
                 case SRK_WHITE_NOISE:
                 case SRK_PINK_NOISE: q.seed = static_cast<uint64_t>(r->iargs[2]); break;

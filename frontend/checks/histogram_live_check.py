@@ -253,7 +253,7 @@ async def run(args, gw_pid):
                   f"excess kurtosis {room['ch'][0]['exkurt']:.2f}")
 
             print(f"2. tone 0 at {args.freq:g} Hz, {args.dbfs:g} dBFS on every output, over the last second")
-            await page.send(type="tone", on=True, freq_hz=args.freq, dbfs=args.dbfs, channels=0, lock_fft_bin=False)
+            await page.send(type="tone", on=True, freq_hz=args.freq, dbfs=args.dbfs, channels=0xFFFFFFFF, lock_fft_bin=False)
             tone_on = True
             ok = await page.wait(lambda: page.state["tone"]["on"], 5)
             check_true("state: tone on", ok, page.state["tone"].get("message", ""))

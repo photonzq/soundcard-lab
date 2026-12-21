@@ -107,7 +107,7 @@ async def run():
         await p.send(type="spectrum", nfft=8192, window="rect", average="none", action="restart")
         await asyncio.sleep(0.5)
         # lock off: the tone at the requested frequency, 0.41 bin from a bin centre
-        await p.send(type="tone", on=True, freq_hz=req, dbfs=DBFS, channels=0, lock_fft_bin=False)
+        await p.send(type="tone", on=True, freq_hz=req, dbfs=DBFS, channels=0xFFFFFFFF, lock_fft_bin=False)
         await p.until(lambda: p.state["tone"]["on"], 5, "tone on")
         await asyncio.sleep(1.0)
         k_off = req * 8192 / fs
@@ -115,7 +115,7 @@ async def run():
         print(f"lock off: {p.state['tone']['freq_hz']} Hz ({k_off:.2f} bins); peak in bin {j}, neighbours "
               f"{leak_off:.1f} dB below it")
         # lock on at nfft 8192
-        await p.send(type="tone", on=True, freq_hz=req, dbfs=DBFS, channels=0, lock_fft_bin=True)
+        await p.send(type="tone", on=True, freq_hz=req, dbfs=DBFS, channels=0xFFFFFFFF, lock_fft_bin=True)
         await p.until(lambda: p.state["tone"].get("lock_fft_bin") and p.state["tone"].get("fft_bin") is not None, 5,
                       "lock")
         k1 = int(round(req * 8192 / fs))

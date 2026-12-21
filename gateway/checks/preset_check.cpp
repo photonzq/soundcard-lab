@@ -324,6 +324,32 @@ void check_partial_and_skips() {
            has_line(lines, "skipped", "Missing interface") ? "1" : "0", "1");
 }
 
+// A generator row's outputs (framework_plan.md, Section 119): an empty list is no output, mask 0, and "all" the full
+// mask; saved, mask 0 is an empty list and the full mask "all". Elsewhere an empty list is still refused.
+void check_no_output_rows() {
+    std::printf("a generator row on no output, and on every output\n");
+    gw_set_command_hook(stand_in);
+    set_streams(48000);
+    std::vector<PresetLine> lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{
+        "generator":{"signals":{"Tone 1":{"freq_hz":1000,"dbfs":-20,"outputs":[],"on":false},
+                                "Source 2":{"kind":"wave","freq":500,"outputs":"all","on":false}}}}})");
+    check_text("tone 1 with an empty list: mask 0, no output", field("/tone/channels"), "0");
+    check_text("source 2 with \"all\": the full mask", field("/sources/1/channels"), "4294967295");
+    report(count_kind(lines, "skipped") == 0, "  nothing skipped (skipped lines)",
+           std::to_string(count_kind(lines, "skipped")), "0");
+    const std::string text = preset_text("no output", "");
+    yyjson_doc* d = yyjson_read(text.data(), text.size(), 0);
+    yyjson_val* r = d ? yyjson_doc_get_root(d) : nullptr;
+    check_text("saved: tone 1 on no output as an empty list", jfield(r, "/sections/generator/signals/Tone 1/outputs"),
+               "[]");
+    check_text("saved: source 2 on every output as \"all\"",
+               jfield(r, "/sections/generator/signals/Source 2/outputs"), "\"all\"");
+    if (d) yyjson_doc_free(d);
+    lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{"fra":{"outputs":[]}}})");
+    report(count_kind(lines, "skipped") >= 1, "an empty list for the FRA's outputs is still refused (skipped lines)",
+           std::to_string(count_kind(lines, "skipped")), "1 or more");
+}
+
 void check_example() {
     std::printf("the example of Section 86.9 sends Table 193's messages\n");
     g_codes.clear();
@@ -713,6 +739,7 @@ int main() {
     check_build_and_round_trip();
     check_partial_and_skips();
     check_example();
+    check_no_output_rows();
     check_tables();
     check_names();
     check_format_document();

@@ -98,7 +98,7 @@ def main():
         r = e.command(L.CMD_PASS_SET, args=(args.margin_ms / 1000.0, 0.0, 0.0))
         check("code 44 accepted (1 = yes)", float(ok(r)), 1.0, 0)
         r = e.command(L.CMD_SOURCE_SET, target=0, args=(0.0, gain, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-                      iargs=(L.SOURCE_KINDS["pass"] + 256 * args.ring, 0, 0, 0))
+                      iargs=(L.SOURCE_KINDS["pass"] + 256 * args.ring, L.EVERY_OUTPUT, 0, 0))
         check("pass-through source started (1 = yes)", float(ok(r)), 1.0, 0)
         print(f"  reply: {r['reply']}")
         # follow the state until it plays
@@ -117,7 +117,7 @@ def main():
         burst_s = 0.6
         r = e.command(L.CMD_SOURCE_SET, target=1, args=(0.0, 10.0 ** (-20.0 / 20.0) / math.sqrt(2.0), 0.0, 0.0, 0.0,
                                                         0.0, 0.0, 0.0),
-                      iargs=(L.SOURCE_KINDS["white"] + 256 * 1, 0, 7, 0))
+                      iargs=(L.SOURCE_KINDS["white"] + 256 * 1, L.EVERY_OUTPUT, 7, 0))
         burst_start = int(r["results"][0])
         time.sleep(burst_s)
         e.command(L.CMD_SOURCE_OFF, target=1)

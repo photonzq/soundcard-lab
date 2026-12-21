@@ -254,7 +254,7 @@ async def run(args):
         off1, off2 = page.level_at(sp, f1), page.level_at(sp, f2)
         print(f"tone at {args.dbfs} dBFS from the speakers to the microphone")
         print(f"  tone off: {off1:.1f} dBFS at {f1:.0f} Hz, {off2:.1f} dBFS at {f2:.0f} Hz")
-        await page.send(type="tone", on=True, freq_hz=f1, dbfs=args.dbfs, channels=0)
+        await page.send(type="tone", on=True, freq_hz=f1, dbfs=args.dbfs, channels=0xFFFFFFFF)
         await page.wait(lambda: page.state["tone"]["on"], 5, "tone on")
         check("tone: engine reply level (dBFS)", page.state["tone"]["applied_dbfs"], args.dbfs, 1e-9)
         await asyncio.sleep(0.8)  # output queue, both buffers and the room: no segment of the old tone
@@ -272,7 +272,7 @@ async def run(args):
         await page.wait(lambda: page.readouts > n0 and page.readout["segments"] >= 2, 3, "readout")
         pk = max(page.readout["peaks"], key=lambda p: p["level_dbfs"])
         print(f"  readout's largest tone above 10 Hz: {pk['freq_hz']:.2f} Hz at {pk['level_dbfs']:.1f} dBFS")
-        await page.send(type="tone", on=True, freq_hz=f2, dbfs=args.dbfs, channels=0)
+        await page.send(type="tone", on=True, freq_hz=f2, dbfs=args.dbfs, channels=0xFFFFFFFF)
         await asyncio.sleep(0.8)  # output queue, both buffers and the room: no segment of the old tone
         sp = await page.fresh_spectrum(3)
         on2, after1 = page.level_at(sp, f2), page.level_at(sp, f1)

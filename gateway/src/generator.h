@@ -147,8 +147,12 @@ GenCommandArgs gen_pass_command(const GenPass& p);
 double gen_snap_to_fft_bin(double freq_hz, double fs, double nfft, int64_t* bin);
 
 // ---- the FRA's view of the generator (gateway.py, _outputs_mask, _fra_shared, _fra_warning) ---------------------------
-// A block's channel mask as the outputs it plays on: 0 means every output (Section 5).
+// A block's channel mask as the outputs it plays on, cut to the outputs the stream has: 0 is no output (a row that
+// only modulates another, framework_plan.md Section 119), and a mask with bits above the stream's outputs, as
+// 0xFFFFFFFF, every output there is (interfaces.md, Section 5).
 uint32_t gen_outputs_mask(int64_t channels);
+// Every output of the stream as a mask (all 32 bits without an output stream).
+uint32_t gen_every_output();
 // The outputs (1-based, rising) where a tone or a source that plays shares the mask, and what plays there.
 std::vector<std::pair<int, std::vector<std::string>>> gen_fra_shared(uint32_t mask);
 // A slot of gen_fra_shared by the Generator page's name for its row (ui_audit.md, GEN-23): "tone 1" is "the tone

@@ -2351,3 +2351,19 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `shm_access_build/check_atomics_loading.py` | `atomics.py` with that library: store, load, fetch-and-add and compare-and-swap on a local buffer, and the message when no library is found. Arguments: the repository root, the library's folder, an empty folder. | Printed |
 | `shm_access_build/notes_shm_build_built.py` | Section 7.2's choice and as built, Section 7's opening, and these rows. Argument: the repository root. | Historical |
 | `shm_access_build/commit_shm_build.py` | The commit of the build change, the READMEs, `atomics.py`, the note and these scripts through a temporary index. | Historical |
+
+## A tone or a source on with no output (`no_output_rows/`, plan Section 119)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `no_output_rows/notes_no_output_question.py` | Plan Sections 119 to 119.3: what stops a row on with no output, what the engine does already, the three ways of saying no output (Table 301) and what the page would show. Argument: the repository root. | Historical |
+| `no_output_rows/notes_no_output_choice.py` | Plan Section 119.4: the user's choice, a mask of 0 is no output without a warning, and what it changes. Argument: the repository root. | Historical |
+| `no_output_rows/edit_no_output_engine.py` | Codes 20 and 40 take the mask as it is (`engine_main.cpp`). Argument: the repository root. | Historical |
+| `no_output_rows/edit_no_output_gateway.py` | `gen_outputs_mask` and `gen_every_output`, the offset measurement's burst, a sweep's saved tone, and the presets' row outputs. Argument: the repository root. | Historical |
+| `no_output_rows/edit_no_output_pages.py` | The Generator page (masks as they are, the last output unticked, the line of what plays, the live wire), the main page's boxes and the Calibration page's count. Argument: the repository root. | Historical |
+| `no_output_rows/edit_no_output_checks.py` | The page checks' states and new checks, the Python checks' senders of every output, and `EVERY_OUTPUT` in `scm_client/layout.py`. Argument: the repository root. | Historical |
+| `no_output_rows/edit_no_output_gwchecks.py` | `gen_check` part 9 and `preset_check`'s part for the rows' outputs. Argument: the repository root. | Historical |
+| `no_output_rows/notes_no_output_contract.py` | interfaces.md Sections 5, 8 and 42.1 and preset_file_format.md with the new meaning. Argument: the repository root. | Historical |
+| `no_output_rows/no_output_shot.py` | `generator_render_check.py` with Source 1 on and on no output, on ports of its own, for the screenshot of Figure 371. Arguments: the repository root, an output folder. | Screenshots |
+| `no_output_rows/notes_no_output_built.py` | Plan Section 119.5 and Figure 371 (cropped from that screenshot when given), and these rows. Arguments: the repository root, the screenshot. | Historical |
+| `no_output_rows/commit_no_output.py` | The commit: every file above rebuilt from HEAD's version by these scripts, so that other sessions' edits in the same files stay out, compared with the working files; then a temporary index. | Historical |

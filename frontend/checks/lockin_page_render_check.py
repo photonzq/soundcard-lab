@@ -89,7 +89,7 @@ async def run(args, out):
             # sending to every page once its socket's buffers are full
             drain = asyncio.create_task(_drain(tone))
             await tone.send_str(json.dumps({"type": "tone", "on": True, "freq_hz": args.freq, "dbfs": args.dbfs,
-                                            "channels": 0}))
+                                            "channels": 0xFFFFFFFF}))
             await asyncio.sleep(0.8)
         # demodulator 1: generator tone 1 (or, silent, a fixed oscillator), 4 poles, 50 ms
         await cdp.js(f"{SET}('li-ref', '{'oscillator' if args.silent else 'generator'}')")

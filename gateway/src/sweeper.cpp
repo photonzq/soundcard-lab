@@ -677,7 +677,7 @@ SavedStimulus save_stimulus(bool is_tone0) {
             s.tone.on = t ? jbool(t, "on", false) : false;
             s.tone.freq_hz = t ? jnum(t, "freq_hz", 1000.0) : 1000.0;
             s.tone.dbfs = t ? jnum(t, "dbfs", -20.0) : -20.0;
-            s.tone.channels = t ? jint(t, "channels", 0) : 0;
+            s.tone.channels = t ? jint(t, "channels", 3) : 3;  // outputs 1 and 2 where the record names none
             s.tone.phase_deg = t ? jnum(t, "phase_deg", 0.0) : 0.0;
         }
     } else {

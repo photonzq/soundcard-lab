@@ -150,7 +150,7 @@ def state_message():
     def source(**over):
         s = {"kind": "wave", "sub": 0, "freq": 1000.0, "freq2": 10000.0, "level_db": -20.0, "value": 0.0, "duty": 0.5,
              "phase_deg": 0.0, "seed": 1, "period": 65536, "order": 16, "length": 1.0, "fade_ms": 10.0, "repeat": 0.0,
-             "ramp_ms": 10.0, "tones": [[1000.0, -20.0]], "channels": 0, "on": False, "burst_period": 0.0,
+             "ramp_ms": 10.0, "tones": [[1000.0, -20.0]], "channels": 0xFFFFFFFF, "on": False, "burst_period": 0.0,
              "burst_on": 0.0, "applied_db": None, "info": None, "message": "", "playing": False}
         s.update(over)
         return s
@@ -166,7 +166,7 @@ def state_message():
     return json.dumps({
         "type": "state", "status": "running", "level": "ok", "running": True, "engine": {"pid": 1, "heartbeat_ms": 100},
         "input": stream("input"), "output": stream("output"),
-        "tone": {"on": False, "freq_hz": 1000.0, "dbfs": -20.0, "channels": 0, "applied_dbfs": None, "message": ""},
+        "tone": {"on": False, "freq_hz": 1000.0, "dbfs": -20.0, "channels": 0xFFFFFFFF, "applied_dbfs": None, "message": ""},
         "scope": {}, "spectrum": {}, "spectrogram": {}, "measure": {}, "engine_live": True, "events": [],
         "accent_source": "UISettings", "sources": sources,
         # every row shown (interfaces.md, Section 25.5): the inputs' rows first, as the gateway lists them

@@ -168,7 +168,7 @@ def run(rig, silent):
     if silent:
         return
     print("tone, edge trigger and generator trigger")
-    rig.cmd(L.CMD_TONE_SET, target=0, args=(TONE_HZ, 0.1 * GAIN), iargs=(0,))
+    rig.cmd(L.CMD_TONE_SET, target=0, args=(TONE_HZ, 0.1 * GAIN), iargs=(L.EVERY_OUTPUT,))
     time.sleep(0.5)
     rig.cmd(L.CMD_SCOPE_SET, args=(0.005, 0.1, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0), iargs=(code, 0, 1000, 0))
     rig.fresh("scope")
@@ -214,7 +214,7 @@ def run(rig, silent):
 
     def source(k, kind, sub=0, i2=0, i3=0, args=(), text=""):
         a = list(args) + [0.0] * (8 - len(args))
-        return rig.cmd(L.CMD_SOURCE_SET, target=k, args=tuple(a), iargs=(L.SOURCE_KINDS[kind] + 256 * sub, 0, i2, i3),
+        return rig.cmd(L.CMD_SOURCE_SET, target=k, args=tuple(a), iargs=(L.SOURCE_KINDS[kind] + 256 * sub, L.EVERY_OUTPUT, i2, i3),
                        text=text)
 
     source(0, "wave", 0, args=(500.0, 0.1 * GAIN, 0.5))

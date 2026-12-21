@@ -277,7 +277,7 @@ async def run(args):
             check("binary messages to a page with only the meters view (count)", float(page.binary), 0.0, 0)
 
             print(f"2. tone 0 at {args.freq:g} Hz, {args.dbfs:g} dBFS on every output")
-            await page.send(type="tone", on=True, freq_hz=args.freq, dbfs=args.dbfs, channels=0, lock_fft_bin=False)
+            await page.send(type="tone", on=True, freq_hz=args.freq, dbfs=args.dbfs, channels=0xFFFFFFFF, lock_fft_bin=False)
             tone_on = True
             ok = await page.wait(lambda: page.state["tone"]["on"], 5)
             check_true("state: tone on", ok, page.state["tone"].get("message", ""))

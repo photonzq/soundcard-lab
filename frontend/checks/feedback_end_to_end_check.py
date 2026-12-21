@@ -167,7 +167,7 @@ async def run(args):
 
         a0 = 10 ** (args.dbfs / 20)
         print(f"tone {args.freq} Hz at {args.dbfs} dBFS ({a0:.4e} FS peak) on output 1")
-        await page.send(type="tone", on=True, freq_hz=args.freq, dbfs=args.dbfs, channels=0)
+        await page.send(type="tone", on=True, freq_hz=args.freq, dbfs=args.dbfs, channels=0xFFFFFFFF)
         await page.until(lambda: page.state["tone"]["on"], 5, "tone on")
 
         print(f"fast demodulator 1 on input 1, {ref} reference at {args.freq} Hz, a one-period mean and one section of 20 ms (poles 2)")

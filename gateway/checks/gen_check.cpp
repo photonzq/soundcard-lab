@@ -1037,6 +1037,20 @@ static void late_answer_checks() {
     delete in;
 }
 
+// 9. A row's outputs (framework_plan.md, Section 119): a mask of 0 is no output, a row on and heard nowhere that can
+// modulate another; the full mask is every output of the stream, whatever its outputs.
+static void no_output_checks() {
+    std::printf("9. A row's outputs: a mask of 0 is no output\n");
+    gw_lock();
+    set_output(7);
+    check_num("every output of a stream of two (mask)", gen_every_output(), 3, 0);
+    check_num("mask 0: no output", gen_outputs_mask(0), 0, 0);
+    check_num("the full mask 0xFFFFFFFF: every output", gen_outputs_mask(0xFFFFFFFFll), 3, 0);
+    check_num("output 2 alone", gen_outputs_mask(2), 2, 0);
+    check_num("output 3, which the stream lacks: no output", gen_outputs_mask(4), 0, 0);
+    gw_unlock();
+}
+
 int main() {
     std::string dir = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/";
     yyjson_doc* dd = read_file(dir + "gen_design.json");
@@ -1055,6 +1069,7 @@ int main() {
     shared_sentence_checks();
     zero_run_checks();
     late_answer_checks();
+    no_output_checks();
     yyjson_doc_free(dd);
     yyjson_doc_free(mdoc);
     std::printf("%d of %d checks failed\n", g_failed, g_count);

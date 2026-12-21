@@ -140,7 +140,9 @@ the next time it is switched on.
 - **Inputs, outputs, tones, demodulators, PLLs and fast demodulators count from 1**, as the pages number them. Input
   1 is `1`. A reference to nothing, such as a demodulator with no ratio, is `null`.
 - **Outputs** are a list such as `[1, 2]`, or the text `"all"` for every output of the device. An empty list is
-  refused.
+  refused, except for a tone or a source of the generator, where it is no output: the row plays on none and can
+  modulate another (interfaces.md, Section 42.1). Files saved before keep their meaning, since a row that played
+  on every output was saved as `"all"`.
 - **Choices are words**, the words of the pages' messages: `"hann"`, `"exclusive"`, `"generator"`, `"log sweep"`. A
   Generator source's variant is named (`"shape": "square"`), not numbered. Words are compared exactly unless a table
   says "without regard to case".
@@ -530,7 +532,7 @@ input's rate, or that input is skipped.
 |---|---|
 | `freq_hz` | The frequency asked for, Hz, below half the output's rate |
 | `dbfs` | The peak level, dBFS |
-| `outputs` | A list of outputs, or `"all"` |
+| `outputs` | A list of outputs, `"all"`, or `[]` for no output |
 | `phase_deg` | The phase at output frame 0, degrees |
 | `lock_fft_bin` | Tone 1 only: `true` plays the FFT bin centre nearest `freq_hz` |
 | `on` | `true` starts it at the end of the load (Section 4.2) |
@@ -546,7 +548,7 @@ input's rate, or that input is skipped.
 | `burst_period`, `burst_on` | Seconds: the bursts' period and on time |
 | `table` | For `kind` `"table"`: `{preset, normalize, rate_mode}` loads a built-in table, `preset` one of `"half_sine"`, `"harm13"`, `"sinc"`, `"damped_sine"`, `"chirp_burst"`, `"dim30"`, `"dim100"`, `"jtest16"` and `"jtest24"`; a table from a file is named in `paths.tables` instead (Section 5.4). A saved preset writes `{left_out}` for a table it could not keep. |
 | `file_left_out` | Written by a saved preset for a played file, which only `paths.playback` can name |
-| `outputs` | A list of outputs, or `"all"` |
+| `outputs` | A list of outputs, `"all"`, or `[]` for no output |
 | `on` | `true` starts it at the end of the load (Section 4.2) |
 
 ### 7.5 Lock-in

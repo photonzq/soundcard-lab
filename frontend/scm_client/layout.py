@@ -158,6 +158,9 @@ PERSIST_INFO = _struct([
     ("skipped", "<u8", 24), ("length", "<f8", 32), ("fade", "<f8", 40), ("tag", "<f8", 48), ("dropped", "<u8", 56),
     ("first_row", "<u4", 64), ("end_row", "<u4", 68), ("frames_held", "<u8", 72)], 80)
 CMD_SOURCE_SET, CMD_SOURCE_OFF, CMD_SOURCE_BURST, CMD_SOURCE_STATUS = 40, 41, 42, 43
+# The output mask of codes 20 and 40 for every output: bits above the stream's outputs are cut, so the full mask is
+# every output whatever the device; 0 is no output (interfaces.md, Section 5; framework_plan.md, Section 119).
+EVERY_OUTPUT = 0xFFFFFFFF
 
 # The results mapping (engine/src/results_layout.h; interfaces.md, Section 10).
 RESULT_SLOT_INFO = _struct([

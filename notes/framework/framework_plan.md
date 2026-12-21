@@ -28677,3 +28677,124 @@ parts, which Section 118.5's options take: O3 holds the poles in the left half-p
 lets the delay carry what starts before $t = 0$, an explicit advance $T < 0$ beside a causal and stable rational part.
 O3 without O2 forces a causal model onto points that are not causal in their frame, and the fit then fails instead
 (Section 118.3).
+
+## 119. A tone or a source on with no output, as a modulating signal
+
+The user asked that the Generator page let a tone or a source be on while no output is wired to it, since such a row
+can be another row's modulating signal (interfaces.md, Section 42.1: a part can take "another row", whose being heard
+"is up to its own crossings"). Today a row that is on always plays on at least one output, so a row used only to
+modulate is heard as well.
+
+### 119.1 What stops it now
+
+1. **The page.** A crossing's box routes a row to an output; unticking a row's last box is refused with the note
+   "Tone 2 keeps at least one output; its On box switches it off" (`route` in `frontend/web/generator.js`;
+   interfaces.md, Section 8.1, "Routing"). The page reads a mask of 0 as every output (`maskOf`).
+2. **The contract.** A row's `channels` is a mask of outputs in which 0 means every output (`gen_outputs_mask` in
+   `gateway/src/generator.cpp`); a row that names none takes outputs 1 and 2 (mask 3, Section 68's default).
+3. **The engine.** Codes 20 (`TONE_SET`, `iargs[0]`) and 40 (`SOURCE_SET`, `iargs[1]`) read a mask of 0 as every
+   output channel and any other mask as that mask within the stream's channels (`engine/apps/engine_main.cpp`). A row
+   cannot be told to play nowhere, except by a mask whose bits all lie above the stream's channels, which the engine
+   reduces to nothing; that is an accident of the code, not a use the contract names.
+4. **Off is gone.** A row switched off is taken out of the engine, so as a modulating signal it gives 0.
+
+**What the engine does already.** It renders each source of a row and adds each sample to the row's signal, the one a
+modulated row reads (`record` in `render_source`, `engine/src/generator.cpp`; `gm->out` in `gen_mod.cpp`), before it
+adds the sample to the outputs of its mask. A source whose mask names no output is rendered, feeds its row's signal and
+reaches no output. So nothing in the rendering changes: only the way the page, the gateway and the engine say "no
+output".
+
+### 119.2 Three ways of saying "no output"
+
+*Table 301. The ways a row could be on with no output, what each changes and what can happen.*
+
+| Way | What changes | What can happen |
+|---|---|---|
+| (a) A value of its own, `channels: -1` | The page sends -1 when the last box is unticked; the gateway keeps it in its state and in presets as it is and sends the engine a mask with a flag bit above every output (bit 32 of the 64-bit argument), which the engine reads as no output; 0 stays every output | Nothing saved or sent before changes meaning; a client that does not know -1 sees a negative mask (the page's own code and the gateway's are changed together) |
+| (b) 0 means no output, every output the full mask | The contract, the gateway, the engine's codes and the page | The plainest meaning, but everything that sends 0 for every output goes silent: the Python checks do (`end_to_end_check.py`, `lockin_end_to_end_check.py`, `histogram_live_check.py` and others send `channels=0`), and presets or scripts may |
+| (c) A switch of its own beside the crossings, as `heard: false` | A field per row and a control on each row; the crossings keep their outputs while the row is not heard | The outputs come back as they were when the row is heard again, at the cost of one more control on every row; two controls that both silence a row |
+
+The suggestion is (a): it adds the one meaning that was missing and changes none that exists.
+
+### 119.3 What the page would show
+
+- Unticking a row's last box is allowed; the row stays on with no box ticked, and ticking a box sends that output
+  alone. The note of 119.1, item 1, goes.
+- The playing line under the diagram names the row as playing on no output, "Tone 2 (no output)".
+- A row that is on with no output and that no row takes as its modulating signal plays for nothing: the page could warn
+  of it on the warnings line, in the caution colour, "Tone 2 plays on no output and modulates no row".
+- The main page's tone generator is the Generator page's Tone 1: if Tone 1 has no output, Start tone on the main page
+  starts it on none, and the main page would need to say so.
+
+The questions for the user: which way (Table 301), and whether the page warns of a row on with no output that
+modulates no row.
+
+### 119.4 The user's choice: a mask of 0 is no output, without a warning
+
+The user chose way (b): a row's mask of 0 means that it plays on no output, and every output is the full mask. The
+page does not warn of a row on with no output that modulates no row; the playing line names it. Every output is said
+by a mask with the bit of every output set: a mask with bits above the stream's outputs, as `0xFFFFFFFF`, is cut to
+the outputs there are, so that it means every output whatever the device, as 0 did.
+
+What changes, found before the change:
+
+1. **The engine.** Codes 20 and 40 take the mask as it is, cut to the stream's outputs (`engine_main.cpp`); 0 plays
+   on no output. Rendering is unchanged (Section 119.1).
+2. **The gateway.** `gen_outputs_mask` reads 0 as no output, and a new `gen_every_output` gives every output where
+   the code meant it (the second channel of a file played as two rows, `generator.cpp`). Its own senders that meant
+   every output by 0 send the full mask: the offset measurement's burst (`delta.cpp`, whose own setting keeps 0 for
+   every output) and a sweep's saved tone when the record lacks its mask (`sweeper.cpp`, the default outputs 1 and 2
+   as elsewhere). Presets write a row of no output as an empty list and read it so, for the generator's tones and
+   sources only; `"all"` is the full mask (it was 0), so files saved before keep their meaning.
+3. **The pages.** The Generator page reads a mask as it is, so a row of mask 0 shows no box ticked; unticking a row's
+   last box sends mask 0 and the row stays on; the FRA stimulus and a sweep's row still keep at least one output; the
+   playing line names a row on with no output, "Tone 2 (no output)". The main page's output boxes show mask 0 as none
+   ticked; its Start tone and Start source still ask for a ticked output ("Tick at least one output."), since on that
+   page a row is started to be heard. The Calibration page counts tone 1 as playing on an output only when its mask
+   names it.
+4. **The checks and the contract.** The Python checks that started a tone on every output with `channels=0` send the
+   full mask, as do the engine commands of `engine_results_check.py` and `passthrough_live_check.py`; the page checks'
+   states that meant every output by 0 say the full mask or the outputs they mean; interfaces.md (Sections 5, 8.1 and
+   42.1) and preset_file_format.md say the new meaning.
+
+### 119.5 As built and checked
+
+The change is that of Section 119.4. The engine takes codes 20 and 40's masks as they are, cut to the stream's
+outputs (`engine/apps/engine_main.cpp`). The gateway reads a row's mask of 0 as no output (`gen_outputs_mask`) and
+gives every output with `gen_every_output`; the offset measurement and a sweep's saved tone send the full mask where
+they meant every output; presets write and read a generator row's outputs as an empty list for no output and as
+`"all"` for the full mask (`row_outputs_list` and `outputs_mask` with `row` in `preset.cpp`). On the Generator page a
+tone or a source can untick its last output and stays on; a row of mask 0 shows no box ticked, the line of what plays
+names it "Source 1 (no output)", and its wire is drawn in the accent colour from its block through its filter box to
+its modulation box, where another row can take it, and on no bus (Figure 371). The FRA stimulus still keeps one
+output. The main page shows a mask of 0 with no box ticked, and the Calibration page counts tone 1 on an output only
+where its mask names it. The Python client gives the full mask a name, `EVERY_OUTPUT` (`scm_client/layout.py`).
+
+![Figure 371](figures/framework_no_output_row.png)
+
+*Figure 371. The Generator page with Source 1 on and on no output (a stand-in state, no engine): its On box ticked,
+neither output's box ticked, and its wire in the accent colour through its filter box to its modulation box and on no
+bus. The Tone generator and Source 2 are off on every output (the full mask); Input 1 plays on output 1.*
+
+Checks on Windows, built with `build.ps1 -RunChecks` in a build folder of its own:
+
+- the engine's 11 diagnostics pass; `mod_checks` part 7 already renders a modulating row whose mask is 0 and finds the
+  modulated row's lines with nothing of the modulating row on the output;
+- every gateway check program passes; `gen_check` gains part 9 (5 checks: 0 is no output, the full mask every output
+  of a stream of two, a mask above its outputs none; 0 of 1818 failed), and `preset_check` a part of 6 checks (an
+  empty list loads as mask 0 and `"all"` as the full mask, a saved row of mask 0 writes `[]` and one of the full mask
+  `"all"`, an empty list for the FRA's outputs is still refused), which pass;
+- the page checks of this change pass: `generator_page_check.js` now checks that unticking a source's last output
+  sends mask 0 without `on` and leaves no refusal, that a row on with mask 0 shows no box ticked with its On box ticked,
+  is named "(no output)" and has its wire end before the buses, and that the FRA stimulus's last output is refused;
+  `calibration_page_check.js` checks the full mask on both outputs and mask 0 on none;
+- `generator_render_check.py` passes, its state saying every output by the full mask; with Source 1 on and on no
+  output (`no_output_shot.py`) the line of what plays reads "Playing: Input 1, Source 1 (no output), Source 3,
+  Source 5." and one more wire is live, Source 1's.
+
+`fra_export_check.js` and three curve-fit checks of `preset_check` failed in the same folder at the same time because
+of another change under way there (the curve fit's export and its new setting `stable`); they touch nothing of this
+change. Not run: the live checks that play sound through the interface, whose senders of every output now send
+`0xFFFFFFFF` (`end_to_end_check.py`, `lockin_end_to_end_check.py`, `feedback_end_to_end_check.py`,
+`histogram_live_check.py`, `meters_live_check.py`, `retune_live_check.py`, `tone_bin_lock_check.py`,
+`engine_results_check.py`, `passthrough_live_check.py`, `lockin_page_render_check.py`), and the Linux test computer.

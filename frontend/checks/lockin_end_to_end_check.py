@@ -188,7 +188,7 @@ async def run(args):
                                      settings=dict(DEMOD, ref="generator", ref_index=0))
             await page.settled(1, 5)
             off = (await page.settled(0, 5))["r"]  # the fixed oscillator at the same frequency, before the tone
-            await page.send(type="tone", on=True, freq_hz=args.freq, dbfs=args.dbfs, channels=0)
+            await page.send(type="tone", on=True, freq_hz=args.freq, dbfs=args.dbfs, channels=0xFFFFFFFF)
             await page.wait(lambda: page.state["tone"]["on"], 5, "tone on")
             await asyncio.sleep(1.0)
             on = (await page.settled(1, 5))

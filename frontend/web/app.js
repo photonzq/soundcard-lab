@@ -2026,8 +2026,8 @@ function sendTone(on) {
     if (on && !fieldNote("tone-msg", badFields(["freq", "level"]))) return;
     if (!on) fieldNote("tone-msg", []);
     const mask = outputMask();
-    // The engine reads a mask of 0 as every channel, so a tone with no output ticked is not started; the page says so,
-    // as it does for the sources.
+    // On this page a tone is started to be heard, so one with no output ticked is not started (the engine would play
+    // it on none); the page says so, as it does for the sources.
     if (mask === 0 && on && document.querySelectorAll("#outs input").length > 0) {
         actionNote("tone-msg", "Tick at least one output.", "small");
         return;
@@ -2079,11 +2079,12 @@ const KNOB_TONE = {
                                                          : "The tone is off: Start tone plays this frequency."),
 };
 
-// Output boxes from a channel mask; 0 means every output, as the engine reads it.
+// Output boxes from a channel mask: a mask of 0 is no output (a row the Generator page left on to modulate another,
+// framework_plan.md, Section 119), and a mask with bits above the outputs, as 0xFFFFFFFF, every output.
 function followMask(boxId, mask) {
     const box = $(boxId);
     if (box.dataset.edited || box.contains(document.activeElement)) return;
-    box.querySelectorAll("input").forEach((cb, i) => { cb.checked = mask === 0 || ((mask >> i) & 1) === 1; });
+    box.querySelectorAll("input").forEach((cb, i) => { cb.checked = ((mask >> i) & 1) === 1; });
 }
 
 function followTone(t) {

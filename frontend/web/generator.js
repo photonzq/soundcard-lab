@@ -482,7 +482,7 @@ function place(e, x, y, w, h) {
 const xk = i => i - SOURCES;  // the engine's tone number (1 to 3) of a row of tones 2 to 4
 const isXtone = i => i > SOURCES && i < FRA_ROW;
 const xtone = k => (state && state.tones && state.tones[k - 1]) ||
-    {on: false, freq_hz: 1000 * (k + 1), dbfs: -20, channels: 0, applied_dbfs: null, message: ""};
+    {on: false, freq_hz: 1000 * (k + 1), dbfs: -20, channels: 3, applied_dbfs: null, message: ""};
 // The excitation as a row: its outputs are the measurement's (state.fra_out), and it plays while the measurement runs.
 const fraRecord = () => ({channels: state && state.fra_out ? state.fra_out.outputs : 1,
                           on: !!(state && state.fra_out && state.fra_out.playing)});
@@ -531,8 +531,10 @@ function shownRows(m) {
     return out.concat([FRA_ROW]);
 }
 const allMask = () => built > 0 ? (1 << built) - 1 : 0;
-// The outputs a block plays on: a mask of 0 means every output to the engine (Section 5).
-const maskOf = r => (r.channels ? r.channels & allMask() : allMask()) || allMask();
+// The outputs a block plays on, within the outputs there are: a mask of 0 is no output, a row that only modulates
+// another (interfaces.md, Section 5; framework_plan.md, Section 119), and a mask with bits above the outputs, as
+// 0xFFFFFFFF, every output.
+const maskOf = r => (r.channels || 0) & allMask();
 const unitsOf = r => blockUnits(maskOf(r));
 
 // The blocks' width from their heads (ui_audit.md, GEN-5), as the page's fonts draw them: the widest name with its On
@@ -740,7 +742,8 @@ function drawWires() {
         const mask = maskOf(record(i));
         let last = -1;
         for (let j = 0; j < C; j++) if (mask >> j & 1) { last = j; busLow[j] = i; }
-        if (last >= 0) live.push([X0 + G.bw, midY(i), busX(last), midY(i)]);
+        // a row on with no output plays up to its modulation box's right edge, where another row can take it
+        live.push([X0 + G.bw, midY(i), last >= 0 ? busX(last) : MX + G.mw, midY(i)]);
     }
     for (let j = 0; j < C; j++) {
         const x = busX(j) + 0.5;
@@ -1042,14 +1045,15 @@ function toggleRow(i, cb) {
     note = "";
 }
 
-// A crossing's box routes a block to an output or takes it off. A block keeps at least one output: to silence it, its
-// On box switches it off.
+// A crossing's box routes a block to an output or takes it off. A tone or a source may be left with no output and stay
+// on, to modulate another row (framework_plan.md, Section 119); the FRA stimulus keeps at least one output, since the
+// measurement plays it.
 function route(i, j, cb) {
     if (!state || heldBySweep(i)) return;
     const next = maskOf(record(i)) ^ (1 << j);
-    if (next === 0) {
+    if (next === 0 && i === FRA_ROW) {
         cb.checked = true;
-        note = `${rowName(i)} keeps at least one output; its On box switches it off.`;
+        note = `${rowName(i)} keeps at least one output.`;
         showDiagLines();
         return;
     }
@@ -1176,7 +1180,8 @@ function showDiagram(m) {
     put($("row-add-full-i"), "hidden", !full);
     // under the diagram: what plays; the refusals in the error colour; the warnings in the caution colour, each on a
     // line of its own (usability review 2.6: plain confirmations such as "tone set" are left out)
-    const playing = shown.filter(plays).map(rowName);
+    // a row on with no output, as one that only modulates another, is named so
+    const playing = shown.filter(plays).map(i => (maskOf(record(i)) ? rowName(i) : `${rowName(i)} (no output)`));
     diagPlaying = playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays.";
     diagRefusals = grouped(refusals);
     diagWarnings = grouped(warnings);

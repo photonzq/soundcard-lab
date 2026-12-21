@@ -167,6 +167,15 @@ V from1(D d, yyjson_val* v) { return is_num(v) ? yyjson_mut_sint(d, inum(v, 0) +
 V from1_or_null(D d, yyjson_val* v) {
     return is_num(v) && inum(v, -1) >= 0 ? yyjson_mut_sint(d, inum(v, 0) + 1) : yyjson_mut_null(d);
 }
+// A generator row's outputs (framework_plan.md, Section 119): an empty list for a row on no output (mask 0), "all"
+// for the full mask, which is every output of any device; otherwise the list.
+V row_outputs_list(D d, int64_t mask) {
+    if ((mask & 0xFFFFFFFFll) == 0xFFFFFFFFll) return yyjson_mut_strcpy(d, "all");
+    V a = yyjson_mut_arr(d);
+    for (int b = 0; b < 63; ++b)
+        if ((mask >> b) & 1) yyjson_mut_arr_append(a, yyjson_mut_sint(d, b + 1));
+    return a;
+}
 V outputs_list(D d, int64_t mask) {
     if (mask == 0) return yyjson_mut_strcpy(d, "all");
     V a = yyjson_mut_arr(d);
@@ -264,7 +273,7 @@ V tone_record(D d, yyjson_val* t, bool first) {
     jset_val(d, o, "freq_hz", jcopy_imm(d, get(t, first ? "requested_freq_hz" : "freq_hz")));
     if (first) keys(d, o, t, {"lock_fft_bin"});
     keys(d, o, t, {"dbfs"});
-    jset_val(d, o, "outputs", outputs_list(d, inum(get(t, "channels"), 0)));
+    jset_val(d, o, "outputs", row_outputs_list(d, inum(get(t, "channels"), 3)));
     keys(d, o, t, {"phase_deg", "on"});
     return o;
 }
@@ -299,7 +308,7 @@ V source_record(D d, yyjson_val* s, int slot) {
         jset_val(d, o, "table", tb);
     }
     if (kind == "stream") jset_str(d, o, "file_left_out", str(get(s, "stream_label"), str(get(s, "stream_file")).c_str()));
-    jset_val(d, o, "outputs", outputs_list(d, inum(get(s, "channels"), 0)));
+    jset_val(d, o, "outputs", row_outputs_list(d, inum(get(s, "channels"), 3)));
     keys(d, o, s, {"on"});
     (void)slot;
     return o;
@@ -739,9 +748,15 @@ private:
         *out = static_cast<int>(inum(v, 0) - 1);
         return true;
     }
-    // A list of outputs from 1 (or "all") as a mask; false (and why) for an output the device lacks.
-    bool outputs_mask(yyjson_val* v, int64_t* mask, std::string* why) {
+    // A list of outputs from 1 (or "all") as a mask; false (and why) for an output the device lacks. For a generator
+    // row (`row`), "all" is the full mask and an empty list no output (framework_plan.md, Section 119); elsewhere
+    // "all" is 0 and an empty list is refused.
+    bool outputs_mask(yyjson_val* v, int64_t* mask, std::string* why, bool row = false) {
         if (v && yyjson_is_str(v) && str(v) == "all") {
+            *mask = row ? 0xFFFFFFFFll : 0;
+            return true;
+        }
+        if (row && v && yyjson_is_arr(v) && yyjson_arr_size(v) == 0) {
             *mask = 0;
             return true;
         }
@@ -1165,13 +1180,13 @@ private:
         }
         int64_t mask = 0;
         std::string why;
-        if (outputs_mask(get(g.rec, "outputs"), &mask, &why)) jset_int(d, o, "channels", mask);
+        if (outputs_mask(get(g.rec, "outputs"), &mask, &why, true)) jset_int(d, o, "channels", mask);
         jset_bool(d, o, "on", on);
         return why;
     }
     bool check_signal(const Signal& g, std::string* why) {
         int64_t mask = 0;
-        if (get(g.rec, "outputs") && !outputs_mask(get(g.rec, "outputs"), &mask, why)) return false;
+        if (get(g.rec, "outputs") && !outputs_mask(get(g.rec, "outputs"), &mask, why, true)) return false;
         if (g.tone) {
             if (get(g.rec, "freq_hz") && !below_nyquist(num(get(g.rec, "freq_hz"), 0), s_.out_rate, "its frequency", why))
                 return false;

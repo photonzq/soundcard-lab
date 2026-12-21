@@ -295,8 +295,10 @@ static void measure_steps(StreamMap** in_p, StreamMap** out_p) {
     }
     const double amp = std::pow(10.0, jnum(rec(), "level_db", -20.0) / 20.0) / std::sqrt(2.0);  // rms re a full-scale sine
     const double ramp = 0.005;
+    // the measurement's outputs, 0 being every output in its own setting; the engine reads a mask of 0 as no output
+    // (interfaces.md, Section 5), so every output is sent as the full mask
     CmdResult r = gw_cmd(CMD_SOURCE_SET, static_cast<uint32_t>(k), {0.0, amp, 0.5, 0.0, 0.0, ramp, 0.0, 0.0},
-                         {static_cast<int64_t>(SRK_WHITE_NOISE), mask, burst_seed++, 0});
+                         {static_cast<int64_t>(SRK_WHITE_NOISE), mask ? mask : all, burst_seed++, 0});
     if (!cmd_ok(&r)) {
         set_message(std::string("the burst could not start: ") + r.reply);
         return;

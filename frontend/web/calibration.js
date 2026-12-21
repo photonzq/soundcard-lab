@@ -261,9 +261,9 @@ function noStream(body, text, columns) {
     body.append(tr);
 }
 
-// Whether tone 1 plays on output c: it is on and the output is among its channels (none: every output).
+// Whether tone 1 plays on output c: it is on and the output is among its channels (a mask of 0 is no output).
 function tonePlaysOn(tone, c) {
-    return Boolean(tone?.on) && (!tone.channels || ((tone.channels / 2 ** c) % 2 >= 1));
+    return Boolean(tone?.on) && Math.floor((tone.channels || 0) / 2 ** c) % 2 === 1;
 }
 // The outputs other than c that tone 1 plays on, for the question before it moves: "output 2", "outputs 2 and 3", or
 // "another output" where its channels name none of the stream's.

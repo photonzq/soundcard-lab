@@ -261,7 +261,7 @@ static std::string dstr(yyjson_val* o, const char* key, const char* def) {
     return v != nullptr && yyjson_is_str(v) ? std::string(yyjson_get_str(v), yyjson_get_len(v)) : def;
 }
 
-// A tone's or a source's outputs when its record names none: outputs 1 and 2 (a mask; 0 would be every output), as in
+// A tone's or a source's outputs when its record names none: outputs 1 and 2 (a mask; 0 would be no output), as in
 // state_defaults.inc (framework_plan.md, Section 68: the user's choice of channels 1 and 2 by default).
 static const int64_t kDefaultOutputs = 3;
 
@@ -508,11 +508,14 @@ double gen_snap_to_fft_bin(double freq_hz, double fs, double nfft, int64_t* bin)
 
 // ---- the FRA's view (gateway.py, _outputs_mask, _fra_shared, _fra_out, _fra_warning) ----------------------------------
 
-uint32_t gen_outputs_mask(int64_t channels) {
+uint32_t gen_every_output() {
     const StreamStatus* st = output_status();
     uint32_t n = st ? st->channels : 0;
-    uint64_t every = n ? ((uint64_t(1) << (n < 32 ? n : 32)) - 1) : 0xFFFFFFFFull;
-    return static_cast<uint32_t>(channels ? (static_cast<uint64_t>(channels) & every) : every);
+    return static_cast<uint32_t>(n ? ((uint64_t(1) << (n < 32 ? n : 32)) - 1) : 0xFFFFFFFFull);
+}
+
+uint32_t gen_outputs_mask(int64_t channels) {
+    return static_cast<uint32_t>(static_cast<uint64_t>(channels) & gen_every_output());  // 0: no output
 }
 
 std::vector<std::pair<int, std::vector<std::string>>> gen_fra_shared(uint32_t mask) {
@@ -977,7 +980,7 @@ static void stream_pair(int lead) {
         l.message = "no free row for the file's second channel; it plays its first";
         return;
     }
-    const uint32_t mask = gen_outputs_mask(l.channels), every = gen_outputs_mask(0);
+    const uint32_t mask = gen_outputs_mask(l.channels), every = gen_every_output();
     const uint32_t low = mask & (~mask + 1u);
     const uint32_t next = (low << 1) & every ? low << 1 : low;
     GenSource& s = g_sources[j];

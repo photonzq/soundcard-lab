@@ -908,9 +908,12 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
     check(`CAL-11: tone 1 on output 2: rows "${getById("cal-out-tone-0").textContent}", "${getById("cal-out-tone-1").textContent}" (1 = off, playing)`,
           getById("cal-out-tone-0").textContent === "off" && getById("cal-out-tone-1").textContent === "playing" &&
           /at -6\.02 dBFS peak/.test(getById("cal-out-tone-1").title) ? 1 : 0, 1, 0);
-    deliver(state(CAL, {tone: {on: true, channels: 0}}));
-    check("CAL-11: tone 1 on every output (channels 0): both rows playing (1 = yes)",
+    deliver(state(CAL, {tone: {on: true, channels: 0xFFFFFFFF}}));
+    check("CAL-11: tone 1 on every output (the full mask): both rows playing (1 = yes)",
           getById("cal-out-tone-0").textContent === "playing" && getById("cal-out-tone-1").textContent === "playing" ? 1 : 0, 1, 0);
+    deliver(state(CAL, {tone: {on: true, channels: 0}}));
+    check("CAL-11: tone 1 on with no output (channels 0, framework_plan.md Section 119): both rows off (1 = yes)",
+          getById("cal-out-tone-0").textContent === "off" && getById("cal-out-tone-1").textContent === "off" ? 1 : 0, 1, 0);
     deliver(state(CAL, {tone: {on: false, channels: 3}}));
     check("CAL-11: tone 1 off: both rows off (1 = yes)",
           getById("cal-out-tone-0").textContent === "off" && getById("cal-out-tone-1").textContent === "off" ? 1 : 0, 1, 0);
@@ -919,7 +922,7 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
     const toneBtn = c => getById(`cal-out-btn-${c}`);
     check(`CAL-11: tone 1 off: both buttons 'Start tone' ("${toneBtn(0).textContent}", "${toneBtn(1).textContent}") (1 = yes)`,
           toneBtn(0).textContent === "Start tone" && toneBtn(1).textContent === "Start tone" ? 1 : 0, 1, 0);
-    deliver(state(CAL, {tone: {on: true, channels: 0}}));
+    deliver(state(CAL, {tone: {on: true, channels: 0xFFFFFFFF}}));
     check("CAL-11: tone 1 on every output: both buttons 'Stop tone' (1 = yes)",
           toneBtn(0).textContent === "Stop tone" && toneBtn(1).textContent === "Stop tone" ? 1 : 0, 1, 0);
     deliver(state(CAL, {tone: {on: true, channels: 2, applied_dbfs: -6.02}}));

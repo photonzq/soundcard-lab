@@ -216,13 +216,13 @@ const stream = (dir, ch) => ({slot: dir === "input" ? 0 : 1, direction: dir, dev
 function source(k, over) {
     return Object.assign({kind: "wave", sub: 0, freq: 1000, freq2: 10000, level_db: -20, value: 0, duty: 0.5,
         phase_deg: 0, seed: 1, period: 65536, order: 16, length: 1, fade_ms: 10, repeat: 0, ramp_ms: 10,
-        tones: [[1000, -20]], channels: 0, on: false, burst_period: 0, burst_on: 0, applied_db: null, info: null,
+        tones: [[1000, -20]], channels: 0xFFFFFFFF, on: false, burst_period: 0, burst_on: 0, applied_db: null, info: null,
         message: "", playing: false}, over || {});
 }
 function stateMsg(output, sources, tone) {
     return JSON.stringify({type: "state", status: "running", level: "ok", running: true,
         engine: {pid: 1, heartbeat_ms: 100}, input: stream("input", 2), output,
-        tone: Object.assign({on: false, freq_hz: 1000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""}, tone || {}),
+        tone: Object.assign({on: false, freq_hz: 1000, dbfs: -20, channels: 0xFFFFFFFF, applied_dbfs: null, message: ""}, tone || {}),
         scope: {}, spectrum: {}, spectrogram: {}, measure: {}, engine_live: true, events: [], accent_source: "UISettings",
         preview: {span: 0.005, trigger: "auto", channel: 0, level: 0, nfft: 8192, window: "blackmanharris7", average: 8,
                   pixels: 1000, open: true, rate: 48000, bin_hz: 48000 / 8192},
@@ -232,10 +232,11 @@ function stateMsg(output, sources, tone) {
 // Every row shown, in the order of the slot numbers the checks below use: the tone generator, sources 1 to 8, tones 2
 // to 4, the FRA stimulus (Section 25.5).
 const ALL_ROWS = ["tone0", ...Array.from({length: 8}, (_, k) => `source${k}`), "tone1", "tone2", "tone3", "fra"];
-// Source 3 (number 2) plays a square on output 2 only; source 5 (number 4) plays pink noise on every output (mask 0).
+// Source 3 (number 2) plays a square on output 2 only; source 5 (number 4) plays pink noise on every output (the full
+// mask, 0xFFFFFFFF; a mask of 0 is no output, framework_plan.md Section 119).
 const srcs = Array.from({length: 8}, (_, k) => source(k));
 srcs[2] = source(2, {on: true, playing: true, channels: 2, applied_db: -20});
-srcs[4] = source(4, {kind: "pink", on: true, playing: true, channels: 0, applied_db: -30, level_db: -30});
+srcs[4] = source(4, {kind: "pink", on: true, playing: true, channels: 0xFFFFFFFF, applied_db: -30, level_db: -30});
 deliver(stateMsg(stream("output", 2), srcs));
 
 const d = elements.diagram;
@@ -244,8 +245,8 @@ const junctions = all.filter(e => e.className?.split(" ").includes("junction"));
 check("diagram for two outputs: 13 rows (tone 1, 8 sources, tones 2 to 4, FRA) x 2 crossings", junctions.length, 26, 0);
 const junc = (i, j) => junctions[i * 2 + j];
 check("source 3 routed to output 2 only (1 = boxes off, on)", !junc(3, 0).checked && junc(3, 1).checked ? 1 : 0, 1, 0);
-check("source 5 with mask 0 shown on both outputs (1 = yes)", junc(5, 0).checked && junc(5, 1).checked ? 1 : 0, 1, 0);
-check("the tone, mask 0, shown on both outputs (1 = yes)", junc(0, 0).checked && junc(0, 1).checked ? 1 : 0, 1, 0);
+check("source 5 with the full mask shown on both outputs (1 = yes)", junc(5, 0).checked && junc(5, 1).checked ? 1 : 0, 1, 0);
+check("the tone, the full mask, shown on both outputs (1 = yes)", junc(0, 0).checked && junc(0, 1).checked ? 1 : 0, 1, 0);
 const onBoxes = all.filter(e => e.tagName === "INPUT" && e.type === "checkbox" && !e.className?.split(" ").includes("junction"));
 check("one On box per row", onBoxes.length, 13, 0);
 check("On boxes ticked for the playing sources 3 and 5 only (1 = yes)",
@@ -323,12 +324,45 @@ fire(junc(3, 0), "change");
 let m = sent[sent.length - 1];
 check("ticking output 1 of source 3: source message with channels 3 and no 'on' (1 = yes)",
       sent.length === n0 + 1 && m.type === "source" && m.slot === 2 && m.channels === 3 && !("on" in m) ? 1 : 0, 1, 0);
+// A tone or a source may be left with no output and stay on, to modulate another row (framework_plan.md, Section
+// 119): unticking its last box sends mask 0 without 'on'.
 n0 = sent.length;
 junc(3, 1).checked = false;
 fire(junc(3, 1), "change");
-check("unticking the last output of source 3: refused, box ticked again, no message (1 = yes)",
-      sent.length === n0 && junc(3, 1).checked && elements["diag-refusals"].textContent ===
-      "Source 3 keeps at least one output; its On box switches it off." ? 1 : 0, 1, 0);
+m = sent[sent.length - 1];
+check("unticking the last output of source 3: source message with channels 0 and no 'on', no refusal (1 = yes)",
+      sent.length === n0 + 1 && m.type === "source" && m.slot === 2 && m.channels === 0 && !("on" in m) &&
+      elements["diag-refusals"].textContent === "" ? 1 : 0, 1, 0);
+// the gateway's state with source 3 on no output: no box ticked, its On box ticked, named so on the line of what
+// plays, its wire live from its block to its modulation box's right edge and on no bus
+srcs[2] = source(2, {on: true, playing: true, channels: 0, applied_db: -20});
+deliver(stateMsg(stream("output", 2), srcs));
+{
+    const allN = descendants(d), jN = allN.filter(e => e.className?.split(" ").includes("junction"));
+    const onN = allN.filter(e => e.tagName === "INPUT" && e.type === "checkbox" &&
+                             !e.className?.split(" ").includes("junction"));
+    check("source 3 on no output: both its boxes unticked, its On box ticked (1 = yes)",
+          !jN[3 * 2].checked && !jN[3 * 2 + 1].checked && onN[3].checked ? 1 : 0, 1, 0);
+    check(`the line of what plays names it ('${elements["diag-playing"].textContent}', 1 = 'Playing: Source 3 (no ` +
+          "output), Source 5.')", elements["diag-playing"].textContent === "Playing: Source 3 (no output), Source 5." ?
+          1 : 0, 1, 0);
+    const svgN = allN.find(e => e.tagName === "SVG");
+    const liveN = svgN.children.filter(e => e.tagName === "LINE" && e.attrs.class === "wire live");
+    const rowsN = liveN.filter(e => e.attrs.y1 === e.attrs.y2).sort((a, b) => a.attrs.y1 - b.attrs.y1);
+    check("wires in the accent colour: the rows of sources 3 and 5, and two segments on each bus (count)",
+          liveN.length, 6, 0);
+    check("source 3's live wire ends before the buses, at its modulation box (1 = yes)",
+          rowsN.length === 2 && rowsN[0].attrs.x2 < rowsN[1].attrs.x2 ? 1 : 0, 1, 0);
+}
+srcs[2] = source(2, {on: true, playing: true, channels: 2, applied_db: -20});
+deliver(stateMsg(stream("output", 2), srcs));
+// The FRA stimulus (row 12) keeps at least one output: the measurement plays it.
+n0 = sent.length;
+junc(12, 0).checked = false;
+fire(junc(12, 0), "change");
+check("unticking the FRA stimulus's last output: refused, box ticked again, no message (1 = yes)",
+      sent.length === n0 && junc(12, 0).checked && elements["diag-refusals"].textContent ===
+      "FRA stimulus keeps at least one output." ? 1 : 0, 1, 0);
 check("the page's refusal on the refusals line, not on the line of what plays (1 = yes)",
       elements["diag-refusals"].title === elements["diag-refusals"].textContent &&
       elements["diag-playing"].textContent === "Playing: Source 3, Source 5." ? 1 : 0, 1, 0);
@@ -336,8 +370,8 @@ check("the page's refusal on the refusals line, not on the line of what plays (1
 (docListeners.pointerdown || []).forEach(fn => fn({type: "pointerdown"}));
 check("a pointer pressed anywhere on the page clears the page's refusal, the line keeps its place (1 = yes)",
       elements["diag-refusals"].textContent === "" && !elements["diag-refusals"].hidden ? 1 : 0, 1, 0);
-junc(3, 1).checked = false;
-fire(junc(3, 1), "change");
+junc(12, 0).checked = false;
+fire(junc(12, 0), "change");
 (docListeners.keydown || []).forEach(fn => fn({key: "Tab", defaultPrevented: false}));
 check("a key pressed clears it too (1 = yes)", elements["diag-refusals"].textContent === "" ? 1 : 0, 1, 0);
 onBoxes[1].checked = true;
@@ -689,9 +723,9 @@ elements["d-level"].value = "-20";
 // Rows: 0 tone 1, 1 to 8 the sources, 9 to 11 tones 2 to 4, 12 the FRA stimulus.
 const fraState = JSON.parse(stateMsg(stream("output", 2), srcs));
 fraState.fra_phase = "measuring";
-fraState.tones = [{on: false, freq_hz: 2000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""},
-                  {on: false, freq_hz: 3000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""},
-                  {on: false, freq_hz: 4000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""}];
+fraState.tones = [{on: false, freq_hz: 2000, dbfs: -20, channels: 0xFFFFFFFF, applied_dbfs: null, message: ""},
+                  {on: false, freq_hz: 3000, dbfs: -20, channels: 0xFFFFFFFF, applied_dbfs: null, message: ""},
+                  {on: false, freq_hz: 4000, dbfs: -20, channels: 0xFFFFFFFF, applied_dbfs: null, message: ""}];
 fraState.fra_out = {outputs: 1, playing: true, shared: {"1": ["source 5"]}};  // source 5 plays on every output
 deliver(JSON.stringify(fraState));
 const allF = descendants(d);
@@ -771,7 +805,7 @@ check("no measurement: the FRA row reads 'Idle' (1 = yes)", lineOf(textsI, 12).j
 check("no measurement: no FRA note and no warning under the diagram (1 = yes)",
       elements["diag-warnings"].textContent === "" &&
       !/Other sources|driven output|response contains/.test(diagLines.map(e => e.textContent).join(" ")) ? 1 : 0, 1, 0);
-fraState.tone = Object.assign({}, fraState.tone, {on: false, channels: 0});
+fraState.tone = Object.assign({}, fraState.tone, {on: false, channels: 0xFFFFFFFF});
 fraState.fra_out = {outputs: 1, playing: false, shared: {"1": ["source 5"]}};
 deliver(JSON.stringify(fraState));
 
@@ -788,7 +822,7 @@ const calOut = (k1, k2, volumeOk = true) => ({name: "bench", note: "", f_cal_hz:
 // on output 1; the tone on both outputs.
 const srcU = Array.from({length: 8}, (_, k) => source(k));
 srcU[0] = source(0, {on: true, playing: true, channels: 1});
-srcU[1] = source(1, {kind: "pink", level_db: -30, on: true, playing: true, channels: 0});
+srcU[1] = source(1, {kind: "pink", level_db: -30, on: true, playing: true, channels: 0xFFFFFFFF});
 srcU[2] = source(2, {channels: 2});
 srcU[3] = source(3, {kind: "dc", value: 0.25, channels: 1});
 // Sources 5 to 8, off, on output 1: a triangle of symmetry 30 %, a pulse of duty 10 %, a sawtooth at -80 dBFS and a
@@ -849,7 +883,8 @@ check("tone 1, -20 dBFS, converts with output 1: '-17.0 dBV, 141.4 mV rms' (1 = 
 check("source 2 on both outputs: its row in the caution colour, the warning not in its summary (1 = yes)",
       bt[2].lines.join("|") === "Pink noise|-27.0 dBV, 44.72 mV rms" && bt[2].className.includes("status-warning") ?
       1 : 0, 1, 0);
-// the tone generator and tones 2 to 4 play on both outputs too (mask 0): one warning, the rows named in their order
+// the tone generator and tones 2 to 4 play on both outputs too (the full mask): one warning, the rows named in their
+// order
 check(`and the warnings line says once that output 2 has no factor, naming the rows ('${
       elements["diag-warnings"].textContent}', 1 = yes)`, elements["diag-warnings"].textContent ===
       "Tone generator, Source 2, Tone 2, Tone 3, Tone 4: output 2 has no factor." ? 1 : 0, 1, 0);
@@ -1412,7 +1447,7 @@ deliver(JSON.stringify({type: "generator_rows_reply", action: "convert", ok: fal
 check("a refusal: the tone dialog stays, its Kind back on Sine (1 = yes)",
       elements["tone-dialog"].open && elements["t-kind"].value === "sine" ? 1 : 0, 1, 0);
 const rsR = rowsState(["tone0", "tone1", "tone2", "fra"]);
-rsR.tones = [2000, 3000, 4000].map((f, k) => ({on: false, freq_hz: f, dbfs: -20, channels: 0, applied_dbfs: null,
+rsR.tones = [2000, 3000, 4000].map((f, k) => ({on: false, freq_hz: f, dbfs: -20, channels: 0xFFFFFFFF, applied_dbfs: null,
                                                phase_deg: 0, message: k === 1 ? why : ""}));
 deliver(JSON.stringify(rsR));
 check("the gateway's reason, the row's message, in the dialog's state line and on the refusals line (1 = yes)",
@@ -2358,7 +2393,7 @@ console.log("outputs 1 and 2 by default in the preview");
     console.log("the rows' modulation");
     const srcM = Array.from({length: 8}, (_, k) => source(k));
     srcM[2] = source(2, {on: true, playing: true, channels: 2, applied_db: -20});  // a square of 1 kHz at -20 dBFS
-    srcM[4] = source(4, {kind: "pink", on: true, playing: true, channels: 0, applied_db: -30, level_db: -30});
+    srcM[4] = source(4, {kind: "pink", on: true, playing: true, channels: 0xFFFFFFFF, applied_db: -30, level_db: -30});
     const own = (type, depth, freq, shape = "sine") => ({type, source: "own", shape, depth, freq, phase_deg: 0, row: "",
                                                          input: 1, ring: "filtered"});
     const offPart = {type: "off", source: "own", shape: "sine", depth: 0, freq: 0, phase_deg: 0, row: "", input: 1,
