@@ -2253,6 +2253,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `asio_plan/section110_20.md` | The text of plan Section 110.20 (as built: the ASIO driver among the devices, a buffer list in every mode, time stamps of design C, the checks and what is open), as inserted. | Plan |
 | `asio_plan/insert_section110_20.py` | Inserts Section 110.20 before Section 111 without numbered items, refusing unless the plan's highest section, equation, table and figure are 113, 469, 290 and 364. | Historical |
 | `asio_plan/readme_asio_plan_13.py` | These rows. | Historical |
+| `asio_plan/fix_display_110_20.py` | Puts each display equation of Section 110.20 on lines of its own between `$$` lines, in `section110_20.md` and in the plan, refusing unless the two agree before the change. | Historical |
 
 ## A curve fit of poles and zeros, as on the 35670A and the SR785 (`pz_fit/`, plan Section 111)
 

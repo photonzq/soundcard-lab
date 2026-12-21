@@ -704,6 +704,18 @@ output reopened by its identifier (silent), and `--sysfx` switches Windows' audi
 setting of the system, so only with the consent of the computer's user.
 
 ```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\asio_switch_live_check.py
+```
+
+needs an engine built with ASIO (`build.ps1 -Asio on`) and an interface with an ASIO driver (by default the E2x2 and
+its driver "TOPPING Pro USB Audio Device"; `--device`, `--driver` and `--rate` name others). It starts the engine on
+the interface's Windows endpoints in exclusive mode and the gateway, and sends what the Settings dialog sends: the
+driver from the input's list at a buffer size, another size from the output's list, a Windows endpoint, a buffer in
+milliseconds and the default, the driver from the output's list and a mode from it, and a driver that does not exist.
+It checks the streams, the replies, the device list and that the live processing follows each move (framework_plan.md,
+Section 110.20). Nothing is played.
+
+```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\impedance_check.py
 ```
 

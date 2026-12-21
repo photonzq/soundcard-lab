@@ -544,29 +544,32 @@ a second input, and a deliberate stall of the render thread. The output folder m
 response per step, a summary, the correlation curves and both block logs. On a laptop it plays through the built-in
 loudspeakers, so it is audible.
 
-## Drivers: WASAPI first, ASIO later
+## Drivers: WASAPI, and ASIO® in a build with it
 
 The engine uses WASAPI, which reaches a USB interface through the Windows driver stack: the maker's own driver if it is
 installed, which takes precedence, and otherwise the USB Audio 2.0 class driver (`usbaudio2.sys`) that Windows ships
 since Windows 10 version 1703 ([USB Audio 2.0 drivers](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/usb-2-0-audio-drivers)).
 No ASIO SDK is needed for it.
 
-ASIO is planned under the ASIO SDK's GPLv3 option, which needs no agreement with Steinberg. A build that includes it is
+ASIO comes under the ASIO SDK's GPLv3 option, which needs no agreement with Steinberg. A build that includes it is
 distributed under GPLv3, with its source. To make one:
 
 1. The SDK's host files, version 2.3.5, are in `third_party/asiosdk/`; its `SOURCE.md` says where they come from and
    under which licences, so a build needs no download.
-2. Configure with the preset `msvc-asio-debug` (or set `ENGINE_WITH_ASIO=ON` and, for another copy of the SDK,
-   `ASIO_SDK_DIR`). The option compiles the SDK's host files into the library `asio_sdk`, which the Windows audio layer
-   links, and defines `SCM_ASIO` for its code.
+2. Build with `build.ps1 -Asio on` at the repository's root, or configure with the preset `msvc-asio-debug` (or set
+   `ENGINE_WITH_ASIO=ON` and, for another copy of the SDK, `ASIO_SDK_DIR`). The option compiles the SDK's host files
+   into the library `asio_sdk`, which the Windows audio layer links, and defines `SCM_ASIO` for its code. The Windows
+   package is built with it.
 3. Under GPLv3 the name ASIO and its logo are optional, but where they are used Steinberg's trademark rules apply, as
    under its own licence: no "ASIO" in the product name, the sentence "ASIO is a registered trademark of Steinberg
    Media Technologies GmbH." in the credits and documentation, and the ASIO logo in the dialog that switches ASIO on.
-4. Built so far: the control thread, the driver list and the probe `asio_probe` (`--driver`, `--size`, `--rate`,
+4. Built: the control thread, the driver list and the probe `asio_probe` (`--driver`, `--size`, `--rate`,
    `--run SECONDS`), and the ASIO stream (`src/asio_stream.h`), whose work at each buffer switch is the portable core
    `src/asio_core.h`. `asio_core_checks` checks the core with a simulated driver on every platform, and
-   `asio_stream_check` (in the diagnostics) runs the stream on a real driver. `engine --asio NAME` (with
-   `--asio-size N`) runs both of the engine's streams on that driver; the pages cannot choose it yet.
+   `asio_stream_check` (in the diagnostics) runs the stream on a real driver. The device list offers each driver as
+   "ASIO: " and its name, and codes 60 and 64 with the mode 3 move both streams onto it and off it, with its buffer size
+   (the pages' Settings dialog; `notes/framework/interfaces.md`, Section 17.6). `engine --asio NAME` (with
+   `--asio-size N`) starts on that driver. ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## Next steps
 
