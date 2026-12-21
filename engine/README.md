@@ -391,8 +391,9 @@ sudo rm /etc/modprobe.d/e2x2-playback-first.conf && sudo reboot
 
 ## Building and checking on Linux
 
-From this folder, configure and build with the Linux presets. The default target builds the engine program and
-`libshm_access.so`, the helper library of the Python checks; `diagnostics` builds the check programs:
+From this folder, configure and build with the Linux presets. The default target builds the engine program;
+`diagnostics` builds the check programs and `libshm_access.so`, the helper library of the Python checks
+(`notes/framework/interfaces.md`, Section 7.2):
 
 ```bash
 cmake --preset linux-release

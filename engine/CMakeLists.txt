@@ -180,8 +180,10 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(engine PRIVATE engine_linux)
 endif()
 
-# Atomics for clients that read and write the engine's shared-memory mappings.
-add_library(shm_access SHARED src/shm_access.cpp)
+# Atomics for clients that read and write the engine's shared-memory mappings: the Python client of the checks
+# (frontend/scm_client/atomics.py). No program loads it, so it is built with the check programs (the target
+# `diagnostics`, below) or by its name, not by the default target (interfaces.md, Section 7.2).
+add_library(shm_access SHARED EXCLUDE_FROM_ALL src/shm_access.cpp)
 
 # fft_wisdom, with FFTW only: measures FFTW's plans into the wisdom file that the engine and the gateway read
 # (apps/fft_wisdom.cpp; framework_plan.md, Section 98). oneMKL and pocketfft measure nothing.
@@ -192,3 +194,4 @@ endif()
 
 # The check programs and tools (diagnostics/README.md), built on request: the target `diagnostics` or each by name.
 add_subdirectory(diagnostics EXCLUDE_FROM_ALL)
+add_dependencies(diagnostics shm_access)  # the Python checks' helper library comes with the check programs

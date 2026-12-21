@@ -350,8 +350,8 @@ timing (race_audit.md, RACE-3). The engine's console says how many starts a stop
 
 ## 7. Atomic operations from Python: the helper library
 
-Python has no atomic operations on shared memory, so the engine's build produces a small library, `shm_access.dll`
-on Windows, that a client loads with `ctypes`:
+Python has no atomic operations on shared memory, so the engine's build makes a small library, `shm_access.dll`
+on Windows, that a client loads with `ctypes`; it comes with the engine's check programs (Section 7.2):
 
 | Function | Operation |
 |---|---|
@@ -440,6 +440,53 @@ small DLL and finding it. A single-writer protocol with the library optional giv
 resting on the processor's guarantees and on the unpromised 8-byte copy of CPython and NumPy, with the library used
 where it is found and required on Arm; it needs a new command mapping (Section 4), per-slot mutexes and new checks in
 the engine. Dropping the library entirely is the same as the second case restricted to x86-64.
+
+### 7.2 Where the helper library is built
+
+The user asked whether `shm_access.dll` is still used and, if only the Python test programs use it, for it to be built
+only where they need it. What uses it now:
+
+1. **Built.** `engine/CMakeLists.txt` added it to the default target of every preset
+   (`add_library(shm_access SHARED src/shm_access.cpp)`), so every engine build made it beside `engine.exe`, about
+   100 kB on Windows.
+2. **Not loaded by the program.** The engine, the gateway, the recorder, `fft_wisdom` and the launcher do not load it;
+   the package does not hold it (its `bin` holds `engine`, `gateway`, `recorder` and `fft_wisdom`). The Python gateway,
+   which loaded it, was retired when the compiled gateway took its place (framework_plan.md, Section 36.9).
+3. **Loaded by the Python client only.** `frontend/scm_client/atomics.py` loads it for `engine.py`, `reader.py`,
+   `results.py`, `delta.py` and `shm.py`, and 45 Python programs import these: the live and end-to-end checks in
+   `frontend/checks`, `engine/diagnostics/capture_records_probe.py` and `frontend/tools/persist_measure.py`; the live
+   suite (`gateway/tools/live_suite.py`) runs the checks. `build.ps1 -RunChecks` and `build.sh --run-checks` do not run them: they run
+   the compiled check programs and the page checks, which need no library.
+4. **How the checks find it.** `atomics.py` takes the first folder that holds it: `SCM_ENGINE_BIN`, then each preset's
+   folder under `%LOCALAPPDATA%\soundcard-engine-build` (`msvc-release`, `msvc-debug`, `msvc-asan`; on Linux
+   `~/soundcard-engine-build` with `linux-release`, `linux-debug`, `linux-tsan`). The checks run the release engine as a
+   rule (`programs.engine_dir()` takes `msvc-release` first). The library holds atomic loads, stores, fetch-and-add,
+   compare-and-swap and a fence, nothing of the engine's build: one built for debugging works with a release engine, and
+   only its version (2, `scm_abi_version`) must match.
+
+The ways it could be built:
+
+| Way | What changes | What can happen |
+|---|---|---|
+| (a) In debug builds only | Built where `CMAKE_BUILD_TYPE` is `Debug` (`msvc-debug`, `msvc-asio-debug`, `linux-debug`) | A Python check run against a release engine finds the library only in a debug build's folder, so each computer that runs those checks needs a debug build of the engine as well (this computer has only `msvc-release` under `%LOCALAPPDATA%` now); the sanitizer presets (`RelWithDebInfo`) would not make it either |
+| (b) With the check programs | Left out of the default target (`EXCLUDE_FROM_ALL`) and built by the target `diagnostics`, which `build.ps1 -Checks` and `build.sh --checks` already build, in every preset | A build of the program alone no longer makes it; any build made with the checks has it beside its engine, so the Python checks run against the release engine as now |
+| (c) As now | Nothing | Every build makes it; the program never loads it |
+
+In every way, a library already built stays in its folder until that folder is built afresh, since CMake does not
+remove the outputs of a target it no longer builds.
+
+**The user's choice: (b), with the check programs.** As built, `engine/CMakeLists.txt` adds the library with
+`EXCLUDE_FROM_ALL` and makes the target `diagnostics` depend on it (`add_dependencies(diagnostics shm_access)`), on
+Windows and Linux alike; `cmake --build --preset <preset> --target shm_access` builds it alone, as the hand-built
+commands in `frontend/README.md` already did. When `atomics.py` finds it nowhere, its message says that the engine's
+build makes it with the check programs and names `build.ps1 -Checks`, `build.sh --checks`, the target and
+`SCM_ENGINE_BIN`; `engine/README.md` and `frontend/README.md` say the same. Checks on Windows
+(`scripts_archive/shm_access_build/`): an engine configured afresh with `msvc-release` has no step naming
+`shm_access` among the commands of the default target `all` (0, and 1 naming `engine.exe`) and 2 among those of
+`diagnostics` (its compile and its link); the target `shm_access` alone builds `shm_access.dll`; with that library,
+`atomics.py` stores, loads, adds and compares and swaps on a local buffer as it must (6 checks), and with no library
+to be found it raises the new message. Not checked on Linux, where the same CMake lines apply. The permanent build
+on this computer keeps its `shm_access.dll`, built before; its programs do not change.
 
 ## 8. The gateway and the page
 

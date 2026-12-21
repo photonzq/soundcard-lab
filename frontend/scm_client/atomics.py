@@ -2,8 +2,10 @@
 (shm_access.dll on Windows, libshm_access.so on Linux; notes/framework/interfaces.md, Section 7), which Python cannot
 do on its own.
 
-The library is looked for in the folder named by the environment variable SCM_ENGINE_BIN, then in the engine's build
-trees: %LOCALAPPDATA%\\soundcard-engine-build on Windows, ~/soundcard-engine-build on Linux."""
+The library is built with the engine's check programs (the target diagnostics: build.ps1 -Checks, build.sh --checks)
+or by its name (the target shm_access), not by the default target. It is looked for in the folder named by the
+environment variable SCM_ENGINE_BIN, then in the engine's build trees: %LOCALAPPDATA%\\soundcard-engine-build on
+Windows, ~/soundcard-engine-build on Linux."""
 import ctypes
 import os
 from pathlib import Path
@@ -57,7 +59,9 @@ def library():
             lib.scm_cas_u64.restype = ctypes.c_int
             _lib = lib
             return lib
-    raise FileNotFoundError(f"{LIBRARY} not found; build the engine or set SCM_ENGINE_BIN")
+    raise FileNotFoundError(f"{LIBRARY} not found: the engine's build makes it with its check programs; build them "
+                            "(build.ps1 -Checks, build.sh --checks) or the target shm_access, or set SCM_ENGINE_BIN "
+                            "to a folder that holds it")
 
 
 def load_u64(address):

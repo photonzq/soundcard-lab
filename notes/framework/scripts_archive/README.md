@@ -2331,3 +2331,14 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `dialog_bar/dialog_bar_shots.py` | Opens every floating dialog of the main, Generator, Lock-in, FRA and Sweeps pages in a headless Microsoft Edge, the pages served as files by `knob/knob_shots.py`'s server on ports of its own (no gateway, no engine), and checks each one's title bar: the title on one line, Close in the bar, the first focus as with the committed files, a drag by the bar with the browser's mouse events, the stop 8 px inside the window, a press on the information icon, the bar at the top of a scrolled dialog, the glyph shutting the dialog; then a narrower window and a window 600 px high. Arguments: the repository root, an output folder. | Printed; screenshots in the output folder |
 | `dialog_bar/notes_dialog_bar.py` | interfaces.md Section 9.10 inserted before Section 10, and Sections 8.3 and 25.5 brought up to date for Close in the title bar. Argument: the repository root. | Historical |
 | `dialog_bar/commit_dialog_bar.py` | The commit of `header.js`, `style.css`, that note and these scripts through a temporary index. | Historical |
+
+## Where the helper library is built (`shm_access_build/`, interfaces.md Section 7.2)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `shm_access_build/notes_shm_build_options.py` | interfaces.md Section 7.2: who loads `shm_access` (the Python client of the checks only), how the checks find it, and the three ways the user chose between. Argument: the repository root. | Historical |
+| `shm_access_build/edit_shm_build.py` | The user's way (b): `EXCLUDE_FROM_ALL` and `add_dependencies(diagnostics shm_access)` in `engine/CMakeLists.txt`, the two READMEs, and `atomics.py`'s message when the library is missing. Argument: the repository root. | Historical |
+| `shm_access_build/check_shm_targets.ps1` | Configures the engine afresh with `msvc-release` in a folder of its own (Visual Studio's developer shell found by vswhere) and reads Ninja's commands: none naming `shm_access` in `all`, its compile and link in `diagnostics`; then builds the target `shm_access` alone. Run from the repository root; argument: a scratch folder. | Printed |
+| `shm_access_build/check_atomics_loading.py` | `atomics.py` with that library: store, load, fetch-and-add and compare-and-swap on a local buffer, and the message when no library is found. Arguments: the repository root, the library's folder, an empty folder. | Printed |
+| `shm_access_build/notes_shm_build_built.py` | Section 7.2's choice and as built, Section 7's opening, and these rows. Argument: the repository root. | Historical |
+| `shm_access_build/commit_shm_build.py` | The commit of the build change, the READMEs, `atomics.py`, the note and these scripts through a temporary index. | Historical |
