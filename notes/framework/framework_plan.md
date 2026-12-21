@@ -4255,7 +4255,7 @@ independently of amplitude: an arbitrary measured phase response is in general n
 FIR filter, the equaliser can add causal first-order and second-order all-pass biquad sections,
 $$H_{\mathrm{AP}}(z) = \frac{a_2 + a_1 z^{-1} + z^{-2}}{1 + a_1 z^{-1} + a_2 z^{-2}},$$
 which preserve unity magnitude identically while adjusting the phase subject to causality, bandwidth, section count (out
-of the 16 sections the engine holds) and a common nonnegative delay. In Compensation, the user keeps minimum-phase `Gain
+of the 16 sections the engine holds) and a common nonnegative delay. In `gateway/src/calibration_calc.cpp`, Stage 2 combines three parameterisations: first-order sections $H_{\mathrm{AP1}}(z) = (a + z^{-1})/(1 + a z^{-1})$ (`AP_PARAM_S1`, `cal_biquad_allpass1`, $|a| < 1$); second-order Schur lattice sections with $a_1 = k_1(1 + k_2)$, $a_2 = k_2$ (`AP_PARAM_S2`, `ap_schur2_biquad`, $|k_1|, |k_2| < 1$); and second-order Audio EQ Cookbook `APF` sections (`AP_PARAM_CB2` / "Cookbook AP2", `cal_biquad_allpass`) from Robert Bristow-Johnson's *Cookbook formulae for audio equalizer biquad filter coefficients* [D7, Section "APF: All-Pass Filter"], whose analogue prototype $H(s) = (s^2 - s/Q + 1)/(s^2 + s/Q + 1)$ mapped via the pre-warped bilinear transform ($\omega_0 = 2\pi f_0 / f_s$, $\alpha = \sin\omega_0 / (2Q)$) gives $b_0 = a_2 = 1 - \alpha$, $b_1 = a_1 = -2\cos\omega_0$, and $b_2 = a_0 = 1 + \alpha$ (normalised by $a_0$ into `calibration_file_format.md`, Eq. 11, and executed in Direct Form II Transposed by Eq. 60). In Compensation, the user keeps minimum-phase `Gain
 only` by default or chooses `Gain and phase` (magnitude fit followed by all-pass phase fit against the residual phase) or
 `Phase only` (unity amplitude all-pass compensation), targeting `Linear phase`, `Match channels`, or `Match + linear phase`
 (flattening all channels to a single shared constant delay). Beyond a curve's own range the
@@ -13899,8 +13899,7 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
 - [D2] Liquid Instruments, Moku:Pro Digital Filter Box User Manual, 2023, pp. 11 (the detailed filter interface) and
   13 (filter types, orders, ripple and coefficient quantisation). Distributor's copy:
   https://photonics.laser2000.co.uk/wp-content/uploads/2022/10/Digital-Filter-Box-Usermanual-MokuPro.pdf
-- [D3] R. Bristow-Johnson, Audio EQ Cookbook, ed. R. Toy, W3C Working Group Note, 8 June 2021: the bilinear
-  transform with compensation for frequency warping. https://www.w3.org/TR/2021/NOTE-audio-eq-cookbook-20210608/
+- [D3] R. Bristow-Johnson, *Cookbook formulae for audio equalizer biquad filter coefficients* (*Audio EQ Cookbook*), ed. R. Toy, W3C Working Group Note, 8 June 2021: the bilinear transform with compensation for frequency warping. https://www.w3.org/TR/2021/NOTE-audio-eq-cookbook-20210608/
 - [D4] SciPy 1.18, scipy.signal.bessel: the normalisation `mag` (gain −3 dB at the critical frequency), and the note
   that the bilinear transform keeps the phase only approximately below about $f_s/4$.
   https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.bessel.html
@@ -13908,8 +13907,7 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
   https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfilt_zi.html
 - [D6] SciPy 1.18, scipy.signal.sosfilt: a series of second-order sections in the transposed direct form II.
   https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfilt.html
-- [D7] R. Bristow-Johnson, Audio EQ Cookbook, W3C Working Group Note, 8 June 2021: the peaking and shelving
-  biquads. https://www.w3.org/TR/audio-eq-cookbook/
+- [D7] R. Bristow-Johnson, *Cookbook formulae for audio equalizer biquad filter coefficients* (*Audio EQ Cookbook*), ed. R. Toy, W3C Working Group Note, 8 June 2021: the peaking, shelving (`peakingEQ`, `lowShelf`, `highShelf`), and second-order all-pass (`APF`, $H(s) = (s^2 - s/Q + 1)/(s^2 + s/Q + 1)$) biquads. https://www.w3.org/TR/2021/NOTE-audio-eq-cookbook-20210608/ (latest alias: https://www.w3.org/TR/audio-eq-cookbook/)
 - [D8] SciPy 1.18.1, `scipy/signal/windows/_windows.py`: `blackmanharris` (its coefficients on line 613), `flattop`
   (line 682) and `hann` (`general_hamming(M, 0.5)`, line 876). BSD-3-Clause licence.
 - [D9] A. Kapitanov, blackman_harris_win, README.md at commit c40ce8078ebe962a15b3f82b6f933950a98685b7 (14 August

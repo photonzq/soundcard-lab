@@ -493,8 +493,7 @@ with $G$ interpolated linearly in $\log f$ between the points and held at the en
 of an octave with a raised cosine, and `hold` keeps the edge value; a boost limit, when set, caps $T$ at that many dB
 (`target_db`).
 
-The equaliser realises $T$ as a cascade of second-order sections, a low shelf, a high shelf and peaking sections of the
-Audio EQ Cookbook, at most 16 because the engine's input filter holds 16 (`design_equaliser`, `MAX_SECTIONS`). Each row
+The equaliser realises $T$ as a cascade of second-order sections, a low shelf, a high shelf, peaking sections, and optional causal all-pass phase sections (1st-order `allpass1` $(a + z^{-1})/(1 + a z^{-1})$ and 2nd-order `allpass` in Schur lattice or Audio EQ Cookbook `APF` $Q$-form [J4]), at most 16 because the engine's input filter holds 16 (`design_equaliser`, `MAX_SECTIONS`). Each row
 of `sos` holds one section's coefficients in SciPy's order [J3], $[b_0, b_1, b_2, a_0, a_1, a_2]$ with $a_0 = 1$, so
 that at the sample rate $f_s$ = `fs` the equaliser's response is
 
@@ -756,3 +755,9 @@ parameters `ensure_ascii` and `allow_nan`, and the section "Standard Compliance 
 [J3] SciPy developers, "scipy.signal.sosfilt," SciPy reference: the parameter `sos`, an array of shape
 `(n_sections, 6)` whose rows hold the numerator's three coefficients and then the denominator's three.
 https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfilt.html
+
+[J4] R. Bristow-Johnson, "Cookbook formulae for audio equalizer biquad filter coefficients" (Audio EQ Cookbook),
+ed. R. Toy, W3C Working Group Note, 8 June 2021: sections `peakingEQ`, `lowShelf`, `highShelf`, and `APF`
+(second-order all-pass from $H(s) = (s^2 - s/Q + 1)/(s^2 + s/Q + 1)$ with $\omega_0 = 2\pi f_0 / f_s$,
+$\alpha = \sin\omega_0 / (2Q)$, $b_0 = a_2 = 1 - \alpha$, $b_1 = a_1 = -2\cos\omega_0$, $b_2 = a_0 = 1 + \alpha$).
+https://www.w3.org/TR/2021/NOTE-audio-eq-cookbook-20210608/

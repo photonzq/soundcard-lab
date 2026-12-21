@@ -75,6 +75,9 @@ bool cal_read_spl(const std::string& text, std::vector<CalSplRow>* out, std::str
 std::string cal_write_spl(const std::vector<CalSplRow>& rows);
 
 // ---- equaliser target, Audio EQ Cookbook biquads, and IIR equaliser design (plan, Eq. 80; Section 22.2) ------------
+// Biquad cookbook reference (framework_plan.md [D3], [D7]): R. Bristow-Johnson, "Cookbook formulae for audio equalizer
+// biquad filter coefficients" (Audio EQ Cookbook), ed. R. Toy, W3C Working Group Note, 8 June 2021, sections
+// "peakingEQ", "lowShelf", "highShelf", and "APF: All-Pass Filter", https://www.w3.org/TR/2021/NOTE-audio-eq-cookbook-20210608/.
 
 std::vector<double> cal_curve_db_at(const std::vector<CalCurvePoint>& points, const std::vector<double>& f);
 // The curve's phase at the frequencies f (interfaces.md, Section 22.4, response_deg): the points' phase unwrapped,
@@ -108,8 +111,15 @@ enum CalBiquadKind {
 const char* cal_biquad_kind_name(int kind);
 
 Biquad cal_biquad(int kind, double f0, double gain_db, double q, double fs);
+// Second-order all-pass ("APF") section in Q form from R. Bristow-Johnson's Audio EQ Cookbook (W3C Working Group Note,
+// 8 June 2021; framework_plan.md [D7], Section 29.4; calibration_file_format.md [J4], Eq. 11):
+//   H(s) = (s^2 - s/Q + 1) / (s^2 + s/Q + 1), w0 = 2*pi*f0/fs, alpha = sin(w0)/(2*Q),
+//   b0 = a2 = 1 - alpha, b1 = a1 = -2*cos(w0), b2 = a0 = 1 + alpha (normalised by a0).
 Biquad cal_biquad_allpass(double f0, double q, double fs);
+// Second-order all-pass parameterised directly by pole frequency f0 and radius r:
+//   H(z) = (r^2 - 2*r*cos(w0)*z^-1 + z^-2) / (1 - 2*r*cos(w0)*z^-1 + r^2*z^-2), 0 <= r < 1.
 Biquad cal_biquad_allpass_pole(double f0, double r, double fs);
+// First-order causal all-pass: H_AP1(z) = (a + z^-1) / (1 + a*z^-1), |a| < 1 (framework_plan.md, Section 29.4).
 Biquad cal_biquad_allpass1(double a);
 void cal_response(const std::vector<Biquad>& sos, const double* f, size_t n, double fs, std::complex<double>* out);
 double cal_max_pole_radius(const std::vector<Biquad>& sos);

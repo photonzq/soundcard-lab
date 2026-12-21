@@ -308,8 +308,14 @@ std::vector<double> eq_fit(const EqProblem& prob, const std::vector<double>& x0,
     return res.x;
 }
 
-// ---- Stage 2 all-pass phase equaliser fitting -----------------------------------------------------------------------
-
+// ---- Stage 2 all-pass phase equaliser fitting (framework_plan.md, Section 29.4) --------------------------------------
+// Three all-pass parameterisations share the same palindromic biquad execution (Eq. 60; calibration_file_format.md Eq. 11):
+//   AP_PARAM_S1  : 1st-order Schur/real pole a in (-1, 1): H(z) = (a + z^-1) / (1 + a*z^-1).
+//   AP_PARAM_S2  : 2nd-order Schur lattice (k1, k2) in (-1, 1)^2: a1 = k1*(1 + k2), a2 = k2.
+//   AP_PARAM_CB2 : 2nd-order Audio EQ Cookbook "APF" Q-form in (log10 f0, log10 Q):
+//                  R. Bristow-Johnson, "Cookbook formulae for audio equalizer biquad filter coefficients", ed. R. Toy,
+//                  W3C Working Group Note, 8 June 2021, section "APF: All-Pass Filter"
+//                  (https://www.w3.org/TR/2021/NOTE-audio-eq-cookbook-20210608/; framework_plan.md [D7]).
 enum ApParamKind { AP_PARAM_S1 = 0, AP_PARAM_S2 = 1, AP_PARAM_CB2 = 2 };
 
 Biquad ap_schur2_biquad(double k1, double k2) {
@@ -766,6 +772,10 @@ const char* cal_biquad_kind_name(int kind) {
     return "peak";
 }
 
+// Audio EQ Cookbook (R. Bristow-Johnson, W3C Working Group Note, 8 June 2021, section "APF: All-Pass Filter",
+// https://www.w3.org/TR/2021/NOTE-audio-eq-cookbook-20210608/; framework_plan.md [D7], Section 29.4):
+//   H(s) = (s^2 - s/Q + 1)/(s^2 + s/Q + 1), w0 = 2*pi*f0/fs, alpha = sin(w0)/(2*Q),
+//   b0 = a2 = 1 - alpha, b1 = a1 = -2*cos(w0), b2 = a0 = 1 + alpha (normalised to a0 = 1 per Eq. 11).
 Biquad cal_biquad_allpass(double f0, double q, double fs) {
     const double w0 = 2.0 * kPi * f0 / fs;
     const double c = std::cos(w0);
