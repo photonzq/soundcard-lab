@@ -222,6 +222,9 @@ def main():
     root = tops[0]
     for rel in ("soundcardlab.exe", "bin/engine.exe", "bin/gateway.exe", "bin/recorder.exe", "bin/fft_wisdom.exe",
                 "web/index.html",
+                # the examples (framework_plan.md, Section 118)
+                "examples/README.txt", "examples/rest_example.py", "examples/fra_script_bode.py",
+                "examples/fra_script_lti.py", "examples/fra_loopback_e2x2.py",
                 "README.txt", "VERSION", "licenses/README.txt", "licenses/HDF5-COPYING.txt",
                 "licenses/CivetWeb-LICENSE.md", "licenses/SciPy-LICENSE.txt", "licenses/FFTW-COPYING.txt",
                 "licenses/FFTW-COPYRIGHT.txt", "licenses/zlib-ng-LICENSE.md", "licenses/turbo-colormap-LICENSE.txt",

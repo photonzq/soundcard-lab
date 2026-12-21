@@ -28232,9 +28232,10 @@ in rad/s (Section 113.1), its response and the tools' objects.*
 | `z_hz`, `p_hz` | The zeros and the poles in hertz, each pair listed twice | Complex columns | Complex arrays |
 | `z_fixed`, `p_fixed` | The roots entered as fixed | `logical` | `bool` arrays |
 | `K_hz`, `T` | The gain $K$ of Eq. 449 and the delay $T$ (s) | Numbers | Numbers |
+| `region_hz` | The band the table was fitted over (Hz), NaN without one (Section 121.2) | `[lo, hi]` | `(lo, hi)` |
 | `z`, `p`, `k` | The model in rad/s: $2\pi z_\mathrm{Hz}$, $2\pi p_\mathrm{Hz}$, $K (2\pi)^{P - Z}$ | Computed in the script | Computed in the script |
 | `H_model` | $k \prod (s - z) / \prod (s - p)\, e^{-j\omega T}$ at `f_hz`, $s = j\omega$ | Column | Array |
-| `sys`, `model` | The model as the tools' object | `sys = zpk(z, p, k, 'InputDelay', T)` with the Control System Toolbox | `model = control.zpk(z, p, k)`, else `scipy.signal.ZerosPolesGain(z, p, k)` |
+| `sys`, `model` | The model as the tools' object | `sys = zpk(z, p, k, 'InputDelay', T)` with the Control System Toolbox, `zpk(z, p, k)` when $T < 0$ (Section 121.2) | `model = control.zpk(z, p, k)`, else `scipy.signal.ZerosPolesGain(z, p, k)` |
 | `meas` | The data as frequency-response data | `frd(H, f_hz, 'FrequencyUnit', 'Hz')` with the toolbox, the points with a value | `control.frd(H, 2 pi f_hz)` with python-control, else `None` |
 
 ![Figure 367](figures/framework_fra_export_buttons.png)
@@ -28904,3 +28905,79 @@ its new ones (the floor 0.003, the delay fitted from three starts, stable poles:
 - What the change does to settings kept earlier: the store lives with the gateway, so a gateway started anew has the new
   defaults. A preset saved before carries its floor and delay as saved and no `stable`, so loading it leaves the store's
   `stable` as it is, true by default.
+
+## 121. The examples for the exported scripts, shipped in the release package
+
+The user asked for "example scripts in python to use the exported python", to "put the examples to the release pkg", and
+for an example that would "take an actual acquisition of the loopback". They are built: `frontend/examples/` holds two
+examples and the loop's acquisition with its automatic fit (Section 120.3) as the FRA page saves them, and the package
+installs them in its folder `examples/` beside `rest_example.py`.
+
+### 121.1 Two examples and the loop's acquisition with its automatic fit
+
+*Table 303. The examples' folder as the package installs it, and what each file gives on the bundled acquisition.*
+
+| File | What it is | On the bundled file |
+|---|---|---|
+| `README.txt` | What the examples do, how to run them, the packages they need | |
+| `fra_loopback_e2x2.py` | The loop's stepped-sine acquisition, 100 points from 1 Hz to 95 kHz, with its automatic fit, written by the FRA page's Save .py (`scripts_archive/fra_export/fra_example_export.py`) | 8 poles and 7 zeros, $T = -5.32$ µs |
+| `fra_script_bode.py` | The data and the model in gain and phase, and the model's deviation within the band it was fitted over (`region_hz`); several files at once | Within 0.0189 dB and 0.166° (Figure 373) |
+| `fra_script_lti.py` | The roots with $f_0$, $Q$ and their half-plane; SciPy's response of `(z, p, k)` with the delay against `H_model`; the step response from the partial fractions, the delay as a shift and as a Padé approximant for $T \ge 0$; python-control where it is installed | $1.2 \times 10^{-16}$ against `H_model`; the partial fractions within $2.7 \times 10^{-13}$ |
+| `rest_example.py` | The REST routes (interfaces.md, Section 39), there before | |
+
+![Figure 373](figures/framework_fra_examples_bode.png)
+
+*Figure 373. The bundled file as `frontend/examples/fra_script_bode.py --save` draws it: the loop's gain and phase,
+measured (points) and the automatic fit's model (line), and the model over the data in gain and in phase within the band
+it was fitted over, 1 Hz to 95 kHz (dotted).*
+
+### 121.2 What changed in the scripts the page writes
+
+- `region_hz`, the band the table was fitted over, `[lo, hi]` in MATLAB and `(lo, hi)` in Python, NaN without one (Table
+  294's new row).
+- The model's delay in MATLAB goes into `sys = zpk(z, p, k, 'InputDelay', T)` only when $T \ge 0$. A negative $T$ is an
+  advance (Section 118.4), which no causal model holds: `sys` leaves it out and `H_model` keeps it, and the Python
+  comment says that a Padé approximant serves $T \ge 0$ only. Whether MATLAB's `zpk` would take a negative `InputDelay`
+  was not checked here, since the Control System Toolbox is not installed.
+- The comment lines name no notes of the repository, as the user asked: "do not mention (framework_plan.md, Sections 113
+  and 116) in the generated code"; "Eq. 449 of framework_plan.md" went with them, and `fra_export_check.js` now checks
+  it.
+- The data's sentence, which the user found hard to read, is now two plain sentences: "The data: H1 as the table was
+  fitted to it." and "The gain is divided by its value at 1 kHz (the 1k Norm switch), which raises it by 33.6625 dB; the
+  phase is as measured." Over a reference, and for a run normalized when measured, the same in steps of their own.
+- The setup's line names the poles' setting: "poles held in the left half-plane" or "poles free in either half-plane".
+
+### 121.3 Partial fractions with a pole of any multiplicity
+
+The time-domain example took only distinct poles, and the automatic fit gives the loop a double one. Its partial
+fractions now take a pole $p$ of any multiplicity $m$: the terms $r_j / (s - p)^j$ for $j = 1$ to $m$, with
+$G(s) = H(s)\,(s - p)^m$ and
+
+$$
+\begin{aligned}
+r_{m-n} &= \frac{G^{(n)}(p)}{n!}, \qquad G^{(n)} = G\,a_n, \qquad a_0 = 1, \qquad
+a_n = \sum_{i=1}^{n} \binom{n-1}{i-1} L_i\, a_{n-i}, \\
+L_i &= (-1)^{i-1} (i-1)! \left[ \sum_z \frac{1}{(p - z)^i} - \sum_q \frac{1}{(p - q)^i} \right],
+\end{aligned} \tag{477}
+$$
+
+the $L_i$ being the derivatives of $\ln G$ at $p$, sums over the zeros $z$ and the other poles $q$, and $a_n$ the
+complete Bell polynomials of them, so that nothing passes through a polynomial's coefficients, which roots from 1 Hz to
+185 kHz would make useless. The step response of each term is $r_j I_j(t)$, with
+
+$$
+I_j(t) = \int_0^t \frac{\tau^{j-1} e^{p\tau}}{(j-1)!}\,\mathrm{d}\tau, \qquad
+I_1 = \frac{e^{pt} - 1}{p}, \qquad
+I_j = \frac{1}{p} \left[ \frac{t^{j-1} e^{pt}}{(j-1)!} - I_{j-1} \right], \tag{478}
+$$
+
+by parts. Summed again at the file's frequencies, the partial fractions of the bundled file, its double pole at
+$-1.2378$ Hz among them, agree with SciPy's response of `(z, p, k)` within $2.7 \times 10^{-13}$.
+
+### 121.4 The package and the checks
+
+- `CMakeLists.txt` installs `frontend/examples/` (its `.py` files and `README.txt`) as `examples/`; the package READMEs
+  for Windows and Linux gain a part on MATLAB and Python; `package_check_windows.py` and `package_check_linux.py` look
+  for the five files; `BUILDING.md` names the folder.
+- `fra_export_check.js` checks `region_hz`, the MATLAB delay's two branches and that the scripts name no notes;
+  `fra_page_check.js` the data's new sentence; both examples ran on the bundled file as Table 303 gives.

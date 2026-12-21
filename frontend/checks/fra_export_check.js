@@ -35,7 +35,7 @@ function checkText(name, value, reference) {
 
 // a table of the dialog's form (roots [re, im] in Hz, a pair by its upper member) and a measurement with awkward numbers
 const TABLE = {gain: 999590.0855005214, delay: 0.00025, poles: [[-19.978420841509518, 0], [-100.01721068039639, 994.8119114889112]],
-               zeros: [[0.08339391803485867, 0]], pole_fixed: [true, false], zero_fixed: [false]};
+               zeros: [[0.08339391803485867, 0]], pole_fixed: [true, false], zero_fixed: [false], region: [20, 20000]};
 const F = [20, 1 / 3 * 100, 99.99999999999999, 1000, 1004.2, 12345.678901234567, 20000];
 const H = FraFit.math.synth(TABLE, F);
 const RE = H.re.map((v, i) => (i === 2 ? null : v * (1 + 1e-3 * Math.sin(i))));  // a point without a value
@@ -87,8 +87,15 @@ check("p_hz's imaginary parts", same(mSecond(M, "p_hz"), FraExport.roots(TABLE.p
 check("K_hz", Number((M.match(/^K_hz = (.*);$/m) || [])[1]), TABLE.gain, 0);
 check("T (s)", Number((M.match(/^T = (\S*);/m) || [])[1]), TABLE.delay, 0);
 checkText("the fixed marks of the poles", (M.match(/^p_fixed = (.*);/m) || [])[1], "logical([1; 0; 0])");
+checkText("the region the model was fitted over (Hz)", (M.match(/^region_hz = (\[[^\]]*\]);/m) || [])[1], "[20, 20000]");
 check("ASCII only (1 = yes)", /^[\x0a\x20-\x7e]*$/.test(M) ? 1 : 0, 1, 0);
 check("the page's words spelt out: chi2/nu and the minus (1 = yes)", M.includes("chi2/nu 0.829, -13.9 dB") ? 1 : 0, 1, 0);
+// a delay goes into zpk as InputDelay only when it is 0 or more; a negative one, an advance, stays in H_model alone
+check("MATLAB: InputDelay only for T of 0 or more, zpk without it otherwise (1 = yes)",
+      M.includes("    if T >= 0\n        sys = zpk(z, p, k, 'InputDelay', T);\n    else\n") &&
+      M.includes("\n        sys = zpk(z, p, k);\n    end\n") ? 1 : 0, 1, 0);
+check("the scripts name no notes of the repository (1 = yes)",
+      !/framework_plan|interfaces\.md|Section \d/.test(M + P) ? 1 : 0, 1, 0);
 
 console.log("every number read back (Python)");
 check("f_hz", same(pList(P, "f_hz = np.array(["), F) ? 1 : 0, 1, 0);
@@ -107,7 +114,7 @@ function runPython(text, file) {
         "out = {'f': [float(x) for x in g['f_hz']], 'H': c(g['H'])}\n" +
         "if 'H_model' in g:\n" +
         "    out.update(H_model=c(g['H_model']), z=c(g['z']), p=c(g['p']), k=float(g['k']), T=float(g['T']),\n" +
-        "               model=type(g['model']).__name__)\n" +
+        "               model=type(g['model']).__name__, region=[float(v) for v in g['region_hz']])\n" +
         "print(json.dumps(out).replace('NaN', 'null'))\n";
     const r = execFileSync(PYTHON, ["-c", probe, script], {encoding: "utf8"});
     fs.rmSync(dir, {recursive: true, force: true});
@@ -131,6 +138,7 @@ if (py) {
     const r = FraExport.rad(TABLE);
     check("its k against k = K (2 pi)^(P - Z) (relative)", Math.abs(py.k / r.k - 1), 0, 1e-15);
     check("its poles in rad/s, each pair twice (count)", py.p.length, 3, 0);
+    checkText("its region_hz", JSON.stringify(py.region), "[20,20000]");
     // python-control's zpk gives a TransferFunction; SciPy's ZerosPolesGain a ZerosPolesGainContinuous
     check(`its model object, ${py.model} (1 = python-control's or SciPy's)`,
           ["TransferFunction", "ZerosPolesGainContinuous"].includes(py.model) ? 1 : 0, 1, 0);
@@ -154,6 +162,8 @@ console.log("a measurement without a model and without an SNR, and a model witho
     const flat = {...bare, name: "fra_8_table1", model: {gain: 2.5, delay: 0, poles: [], zeros: []}};
     checkText("MATLAB: a model without roots: empty columns", (FraExport.matlab(flat).match(/^z_hz = (.*);$/m) || [])[1],
               "complex(zeros(0, 1), zeros(0, 1))");
+    check("  and without a region: NaN, NaN (1 = yes)",
+          FraExport.matlab(flat).includes("region_hz = [NaN, NaN];  % no band kept with this table") ? 1 : 0, 1, 0);
     try {
         const g = runPython(FraExport.python(flat), "fra_8_table1.py");
         check("Python: a model without roots, its response K at every frequency", g.H_model[1][0], 2.5, 0);

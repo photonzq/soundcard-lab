@@ -46,6 +46,7 @@ add_subdirectory(launcher)
 #   soundcardlab            the launcher (soundcardlab.exe on Windows)
 #   bin/                 engine, gateway, recorder
 #   web/                 the pages
+#   examples/            Python programs that use the program: its REST routes, and the scripts its FRA page saves
 #   licenses/            the program's licence and every component's
 #   README.txt, VERSION
 install(TARGETS launcher RUNTIME DESTINATION .)
@@ -60,6 +61,10 @@ if(ENGINE_WITH_ASIO)
 else()
     install(DIRECTORY frontend/web/ DESTINATION web PATTERN "asio-compatible-logo.png" EXCLUDE)
 endif()
+# The examples beside them (framework_plan.md, Section 121): the scripts in frontend/examples and their README, with the
+# script the FRA page saved of a measured loop that the scripts' examples take by default
+install(DIRECTORY frontend/examples/ DESTINATION examples FILES_MATCHING PATTERN "*.py" PATTERN "README.txt"
+        PATTERN "__pycache__" EXCLUDE)
 
 set(SCM_LICENSES "${CMAKE_CURRENT_SOURCE_DIR}/licenses")
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")

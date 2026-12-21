@@ -6,8 +6,9 @@
 //     x = {name: the file's stem, a valid name in both languages, as fra_5_fit;
 //          head: comment lines (the measurement, how its data were taken, the model's source), written: their time;
 //          f: frequencies (Hz), re, im: H at each, null where it has none, snr: each point's SNR (dB) or null;
-//          model: null, or a table {gain, delay, poles, zeros, pole_fixed, zero_fixed} with the roots [re, im] in Hz,
-//          a complex pair listed once by its upper member (fra_fit.js)}
+//          model: null, or a table {gain, delay, poles, zeros, pole_fixed, zero_fixed, region} with the roots
+//          [re, im] in Hz, a complex pair listed once by its upper member (fra_fit.js), and region [lo, hi] in Hz, the
+//          band it was fitted over, where the table has one}
 //   FraExport.roots(list, marks): a table's roots with each pair listed twice, and their fixed marks
 //   FraExport.rad(table): the model in rad/s, {z, p, k} (Section 113.1)
 //
@@ -74,12 +75,15 @@ const FraExport = (() => {
     }
     const mLogical = flags => (flags.length ? `logical([${flags.map(f => (f ? 1 : 0)).join("; ")}])` :
         "false(0, 1)");
+    // the band a table was fitted over, [lo, hi] in Hz, or null where it has none
+    const regionOf = m => (Array.isArray(m.region) && m.region.length === 2 &&
+        m.region.every(v => Number.isFinite(v)) ? m.region : null);
 
     function matlab(x) {
         const out = [];
         const c = line => out.push("% " + ascii(line));
         c(`${x.name}: a measurement${x.model ? " and its curve fit of poles and zeros" : ""} from soundcardlab's FRA ` +
-          "page, for MATLAB (framework_plan.md, Sections 113 and 116).");
+          "page, for MATLAB.");
         for (const line of x.head) c(line);
         for (const line of x.written || []) c(line);
         c("Run it as a script; it leaves its variables in the workspace.");
@@ -92,7 +96,7 @@ const FraExport = (() => {
         if (x.model) {
             const z = roots(x.model.zeros, x.model.zero_fixed), p = roots(x.model.poles, x.model.pole_fixed);
             out.push("");
-            c("The model, Eq. 449 of framework_plan.md, with the roots in hertz (each complex pair listed twice):");
+            c("The model, with the roots in hertz (each complex pair listed twice):");
             c("  H(f) = K_hz * prod(1j*f - z_hz) / prod(1j*f - p_hz) * exp(-1j*2*pi*f*T)");
             out.push(`z_hz = ${mRoots(z)};`);
             out.push(`p_hz = ${mRoots(p)};`);
@@ -100,6 +104,9 @@ const FraExport = (() => {
             out.push(`p_fixed = ${mLogical(p.fixed)};  % the poles entered as fixed`);
             out.push(`K_hz = ${num(x.model.gain, "NaN")};`);
             out.push(`T = ${num(x.model.delay || 0, "NaN")};  % the delay (s)`);
+            const rm = regionOf(x.model);
+            out.push(rm ? `region_hz = [${num(rm[0], "NaN")}, ${num(rm[1], "NaN")}];  % the band it was fitted over ` +
+                "(Hz), where it holds" : "region_hz = [NaN, NaN];  % no band kept with this table");
             out.push("");
             c("The same model in rad/s, s = 1j*w with w = 2*pi*f: H(s) = k * prod(s - z) / prod(s - p) * exp(-s*T).");
             c("Each factor (1j*f - r) is (s - 2*pi*r)/(2*pi), so the roots scale by 2*pi and k = K_hz*(2*pi)^(P - Z).");
@@ -119,7 +126,14 @@ const FraExport = (() => {
         out.push("if ~isempty(which('frd'))");
         out.push("    ok = ~isnan(H);");
         out.push("    meas = frd(H(ok), f_hz(ok), 'FrequencyUnit', 'Hz');");
-        if (x.model) out.push("    sys = zpk(z, p, k, 'InputDelay', T);");
+        if (x.model) {
+            out.push("    if T >= 0");
+            out.push("        sys = zpk(z, p, k, 'InputDelay', T);");
+            out.push("    else");
+            out.push("        % a negative T is an advance, which no causal model holds: sys leaves it out, H_model has it");
+            out.push("        sys = zpk(z, p, k);");
+            out.push("    end");
+        }
         out.push("end");
         return out.join("\n") + "\n";
     }
@@ -145,7 +159,7 @@ const FraExport = (() => {
         const out = [];
         const c = line => out.push("# " + ascii(line));
         out.push(`"""${ascii(x.name)}: a measurement${x.model ? " and its curve fit of poles and zeros" : ""} from ` +
-                 "soundcardlab's FRA page, for Python (framework_plan.md, Sections 113 and 116).");
+                 "soundcardlab's FRA page, for Python.");
         out.push("");
         for (const line of x.head) out.push(ascii(line));
         for (const line of x.written || []) out.push(ascii(line));
@@ -163,7 +177,7 @@ const FraExport = (() => {
         if (x.model) {
             const z = roots(x.model.zeros, x.model.zero_fixed), p = roots(x.model.poles, x.model.pole_fixed);
             out.push("");
-            c("The model, Eq. 449 of framework_plan.md, with the roots in hertz (each complex pair listed twice):");
+            c("The model, with the roots in hertz (each complex pair listed twice):");
             c("  H(f) = K_hz * prod(1j*f - z_hz) / prod(1j*f - p_hz) * exp(-1j*2*pi*f*T)");
             out.push(`z_hz = ${pRoots(z)}`);
             out.push(`p_hz = ${pRoots(p)}`);
@@ -171,6 +185,9 @@ const FraExport = (() => {
             out.push(`p_fixed = ${pBools(p.fixed)}  # the poles entered as fixed`);
             out.push(`K_hz = ${num(x.model.gain, "nan")}`);
             out.push(`T = ${num(x.model.delay || 0, "nan")}  # the delay (s)`);
+            const rp = regionOf(x.model);
+            out.push(rp ? `region_hz = (${num(rp[0], "nan")}, ${num(rp[1], "nan")})  # the band it was fitted over ` +
+                "(Hz), where it holds" : "region_hz = (nan, nan)  # no band kept with this table");
             out.push("");
             c("The same model in rad/s, s = 1j*w with w = 2*pi*f: H(s) = k * prod(s - z) / prod(s - p) * exp(-s*T).");
             c("Each factor (1j*f - r) is (s - 2*pi*r)/(2*pi), so the roots scale by 2*pi and k = K_hz*(2*pi)**(P - Z).");
@@ -186,7 +203,8 @@ const FraExport = (() => {
             out.push("");
             c("The model for the control-system packages: python-control's zpk where it is installed, else SciPy's");
             c("ZerosPolesGain. Neither holds a delay exactly: T stays a number beside the model, applied as above;");
-            c("control.pade(T, n) gives a Pade approximant of order n where one is wanted.");
+            c("control.pade(T, n) gives a Pade approximant of order n where one is wanted and T is 0 or more; a");
+            c("negative T is an advance, which no causal model holds.");
             out.push("try:");
             out.push("    import control");
             out.push("    model = control.zpk(z, p, k)");

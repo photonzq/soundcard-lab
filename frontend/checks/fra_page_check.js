@@ -1800,8 +1800,8 @@ process.exitCode = failed.length ? 1 : 0;
         checkText("Save .py: the file's name", made.at(-1).download, `fra_${no}.py`);
         check("  1k Norm on: H at 1 kHz of magnitude 1, its phase -45 deg (re)", Number((blob.text.match(
               /^H = np\.array\(\[\n\s*\S+, (\S+),/m) || [])[1]), Math.cos(-Math.PI / 4), 1e-15);
-        check("  the comment says so (1 = yes)", blob.text.includes("its gain raised by 6 dB from its gain as measured") ?
-              1 : 0, 1, 0);
+        check("  the comment says so (1 = yes)", blob.text.includes("(the 1k Norm switch), which raises it by 6 dB; " +
+              "the phase is as measured.") ? 1 : 0, 1, 0);
         run(`FraHistory.setNorm(${id}, false, false)`);
         // its own fit: the model with it, the data in the fit's basis
         run(`FraHistory.setFit(${id}, {gain: 2, delay: 0.001, poles: [[-100, 0]], zeros: [], pole_fixed: [false],

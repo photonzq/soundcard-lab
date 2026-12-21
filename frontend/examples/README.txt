@@ -1,0 +1,35 @@
+Examples for soundcardlab
+=========================
+
+Python programs that use what the program gives other programs: its REST routes, and the scripts that its FRA page
+saves for MATLAB and Python.
+
+rest_example.py
+    Controls the program from another program over its REST routes: plays a tone, waits for a fresh spectrum, reads
+    the scope trace and the spectrum, and plots them. The program must be running.
+
+fra_script_bode.py
+    Plots the measurement and the curve fit's model from scripts that the FRA page saved (Save .py, in the list of
+    measurements or in the curve-fit dialog), several at once: gain and phase, data as points, the model as a line,
+    and the model's deviation from the data in the band it was fitted over.
+
+fra_script_lti.py
+    Uses the model of such a script as a linear system: its poles and zeros with their natural frequencies and Q, a
+    check that the file's variables agree, and its step response with the delay applied exactly and as a Pade
+    approximant; python-control too where it is installed.
+
+fra_loopback_e2x2.py
+    A script that the FRA page saved: the analog loop of an E2x2 audio interface, its line output 1 cabled to its line
+    input 1 at 192 kHz, measured by stepped sine from 1 Hz to 95 kHz and fitted with poles and zeros by the program.
+    The two fra_script examples take it when no file is given:
+
+        python fra_script_bode.py
+        python fra_script_lti.py
+
+Each runs with Python 3.9 or later and NumPy, SciPy and Matplotlib:
+
+    python -m pip install numpy scipy matplotlib
+
+python-control is optional (python -m pip install control). Run an example with --help for its options. A script
+that the FRA page saved is Python code, which the examples run to read its variables: run only files you saved
+yourself.

@@ -1476,6 +1476,7 @@ the repository root as their argument unless a row says otherwise.
 | `fra_export/fig_fra_export_buttons.py` | Plan Figure 367: the list's and the dialog's Save .m and Save .py, cropped from `pzfit_dialog_render.py`'s screenshot `fit_norm_on.png` and set side by side. | Plan |
 | `fra_export/notes_fra_export_built.py` | Plan Section 116 (Tables 294 and 295, Figure 367), Section 113's heading, `interfaces.md` Section 13.9, these rows and the record `research_records/fra_export/scripts_checks.txt`; each edit a function of the text, which the commit applies to the committed versions. | Historical |
 | `fra_export/commit_fra_export_built.py` | The commit of the scripts (`fra_export.js`, `fra.js`, `fra_fit.js`, `fra.html`, the checks), Section 116 with its figure and record, `interfaces.md` and these scripts through a temporary index; the shared files as their committed versions with these edits alone. | Historical |
+| `fra_export/fra_example_export.py` | The examples' `frontend/examples/fra_loopback_e2x2.py`: the loop's acquisition given to the FRA page in a headless Edge, the dialog's Fit clicked with its defaults untouched (the fully automatic fit; options for studies), answered by `pzfit_check --reply`, and the list's Save .py saved. Arguments: the acquisition, the `pzfit_check` program, the file to write. | Tool |
 
 ## U2's type Custom on the Impedance page (`impedance_custom_type/`, impedance_plan.md Section 9.2)
 

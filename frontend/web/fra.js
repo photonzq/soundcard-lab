@@ -1546,7 +1546,9 @@ function fitWords(fit) {
     if (s && typeof s === "object") {
         out.push(`Setup: ${s.mode === "fixed" ? "Fixed Order" : "Max Order"} ${s.poles} poles and ${s.zeros} zeros, test ` +
                  `${s.test === "hp" ? `hp with S0 ${s.s0}` : `chi2 with k ${s.k}`}, weights ${s.weights} with floor ` +
-                 `${s.floor}, delay ${s.delay_mode}` + (s.delay_mode === "entered" ? ` ${s.delay} s` : "") + ".");
+                 `${s.floor}, delay ${s.delay_mode}` + (s.delay_mode === "entered" ? ` ${s.delay} s` : "") +
+                 (s.stable === true ? ", poles held in the left half-plane" : s.stable === false ?
+                     ", poles free in either half-plane" : "") + ".");
     }
     return out;
 }
@@ -1573,23 +1575,26 @@ function scriptData(entry, table, name, stem, extra = []) {
                   `${inputs}, output ${res.output + 1}` +
                   (Number.isFinite(res.level_dbfs) ? ` at ${res.level_dbfs.toFixed(2)} dBFS` : "") + "."];
     const dB = v => `${+v.toPrecision(6)} dB`;
-    const gainWords = sDb ? `, its gain raised by ${dB(sDb)} from its gain as measured, as the 1k Norm switch shows it ` +
-        "(the gain divided by its value at 1 kHz; the phase as measured)" : "";
     if (r.normalized) {
-        head.push("The data: H1 normalized at 1 kHz when it was measured, its phase too, before the program kept the " +
-                  "value it was divided by" + (rel ? `, over #${rel.no}'s H1` : "") + ".");
+        head.push("The data: H1 as normalized at 1 kHz when it was measured, in gain and in phase." +
+                  (rel ? ` It is divided by #${rel.no}'s H1.` : ""));
+        head.push("The program did not then keep the value it divided by.");
     } else if (rel) {
-        head.push(`The data: H1 over #${rel.no}'s H1 as the table was fitted to them: both as measured, #${rel.no}'s ` +
-                  `interpolated against log f at these frequencies, NaN beyond its span, each point's SNR from both` +
-                  `${sDb ? `, the gain raised by ${dB(sDb)} as the 1k Norm switches showed it then` : ""}.`);
+        head.push(`The data: H1 divided by #${rel.no}'s H1, as the table was fitted to them.`);
+        head.push(`Both are as measured; #${rel.no}'s H1 is interpolated against log f at these frequencies and is ` +
+                  "NaN beyond its span, and each point's SNR combines both.");
+        if (sDb) head.push(`The ratio's gain is raised by ${dB(sDb)}, as the plots showed it when the table was fitted ` +
+                           "(the 1k Norm switches); the phase is as measured.");
     } else {
         head.push(`The data: H1 ${table ? "as the table was fitted to it" : "as the list shows it"}` +
-                  (sDb ? gainWords : ", as measured") + ".");
+                  (sDb ? "." : ", as measured."));
+        if (sDb) head.push(`The gain is divided by its value at 1 kHz (the 1k Norm switch), which raises it by ` +
+                           `${dB(sDb)}; the phase is as measured.`);
     }
     let model = null;
     if (table) {
         model = {gain: table.gain, delay: table.delay || 0, poles: table.poles, zeros: table.zeros,
-                 pole_fixed: table.pole_fixed, zero_fixed: table.zero_fixed};
+                 pole_fixed: table.pole_fixed, zero_fixed: table.zero_fixed, region: table.region};
         head.push(`The model: ${name}.`);
         if (table === entry.fit) head.push(...fitWords(table));
     }

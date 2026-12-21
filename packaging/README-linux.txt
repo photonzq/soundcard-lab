@@ -122,9 +122,15 @@ Your data
   Recordings, snapshots and calibration files are saved in ~/soundcard-recordings. The recorder keeps small status
   files in $XDG_RUNTIME_DIR, and the programs share memory through /dev/shm while they run.
 
+MATLAB and Python
+  The FRA page saves a measurement, with its curve fit of poles and zeros, as a script for MATLAB or for Python (Save .m
+  and Save .py, in the list of measurements and in the curve-fit dialog). The folder examples holds Python programs
+  that use such scripts, and one saved from a measured analog loop to try them on; examples/README.txt says how.
+
 Folders
   soundcardlab   the launcher
   bin/           engine, gateway, recorder (each can also be started by hand; --help lists its options), and
                  fft_wisdom, which measures the FFT plans before the engine starts
   web/           the pages
+  examples/      Python programs that use the program: its REST routes, and the scripts the FRA page saves
   licenses/      the program's licence and those of the components it contains

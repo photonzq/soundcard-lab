@@ -3816,13 +3816,16 @@ name and Python imports it.
 as measured when the table has `relative_to` (the reference interpolated against $\log f$, NaN beyond its span, each
 point's SNR from both by the plan's Eq. 470), the gain raised by the table's `shown_db` (Section 13.8). The dialog
 refuses a table whose reference is gone; the list then writes the measurement without the model, and a comment line says
-why. Without a table, the measurement as the list shows it, its gain as the 1k Norm switch shows it.
+why. Without a table, the measurement as the list shows it, its gain as the 1k Norm switch shows it. The comment lines
+say so in plain sentences (plan Section 121.2).
 
 **The variables** (the plan's Table 294). `f_hz`; `H`, complex, NaN where a point has no value; `snr_db`, NaN where a
 point has none. With a table: `z_hz` and `p_hz`, complex, each pair listed twice; `z_fixed` and `p_fixed`; `K_hz`; `T`
-in seconds; `z`, `p` and `k` in rad/s ($z = 2\pi z_\mathrm{Hz}$, $p = 2\pi p_\mathrm{Hz}$, $k = K (2\pi)^{P-Z}$);
+in seconds; `region_hz`, the band the table was fitted over, `[lo, hi]` or `(lo, hi)` in Hz, NaN without one;
+`z`, `p` and `k` in rad/s ($z = 2\pi z_\mathrm{Hz}$, $p = 2\pi p_\mathrm{Hz}$, $k = K (2\pi)^{P-Z}$);
 `H_model`, the model at `f_hz` with $e^{-j\omega T}$; the model as an object, MATLAB's
-`sys = zpk(z, p, k, 'InputDelay', T)` where the Control System Toolbox is there and Python's `model`, python-control's
+`sys = zpk(z, p, k, 'InputDelay', T)` where the Control System Toolbox is there, `zpk(z, p, k)` when $T < 0$ (an
+advance, which no causal model holds; `H_model` keeps it), and Python's `model`, python-control's
 `zpk` or else SciPy's `ZerosPolesGain`. Last `meas`, the data as frequency-response data: MATLAB's `frd` in hertz, the
 points with a value, or python-control's `frd` in rad/s, else `None`.
 
@@ -3830,7 +3833,11 @@ points with a value, or python-control's `frd` in rad/s, else `None`.
 level), how its data were taken, the model's source with a fit's outcome, region and setup, and the time written as
 `written:` and `written_unix:` (Section 37). Each number is the shortest decimal text that reads back as the same
 double; a missing one is `NaN` in MATLAB and `nan` in Python. The files are ASCII: the page's words with $\chi$, $\nu$,
-a superscript, a minus sign or a degree sign are spelt out.
+a superscript, a minus sign or a degree sign are spelt out. The scripts name no notes of the repository.
+
+**Examples.** `frontend/examples/`, installed in the package's `examples/`: `fra_script_bode.py` and
+`fra_script_lti.py` read such scripts, and `fra_loopback_e2x2.py` is one, the E2x2's loop with its automatic fit (plan
+Section 121).
 
 **Checks.** `frontend/checks/fra_export_check.js` (the writers, the Python script run; `--write DIR` for MATLAB),
 `notes/framework/scripts_archive/fra_export/fra_export_matlab_check.m`, `fra_page_check.js` (the list's buttons) and
