@@ -8,10 +8,10 @@ its equations' MathML exactly as it is.
 A source file has one element a line: "T: ..." a text line (info-text), "H: ..." a head (info-head), "- ..." an item
 (info-item, its bullet added); a line that starts with two spaces continues the one before; blank lines and lines
 that start with "#" are skipped. In the text, [[k]] stands for the bubble's equation k as extract numbered it, inline,
-and [[k|block]] for it on a line of its own (the MathML taken from the page as it is when apply runs, which must be
-the bubble the source was written from, at the commit its line "# base: <commit>" names); $...$ stands for a new inline equation in LaTeX (latex2mathml). apply refuses
-an [[k]] that does not exist and names every old equation the source leaves out, so that none is dropped unseen. Run
-from the repository's root."""
+and [[k|block]] for it on a line of its own, its MathML taken unchanged from the bubble at the commit the source's
+line "# base: <commit>" names; $...$ stands for a new inline equation in LaTeX (latex2mathml), $$...$$ for one on a
+line of its own. apply refuses an [[k]] that does not exist and names every old equation the source leaves out, so
+that none is dropped unseen. Run from the repository's root."""
 import html
 import re
 import subprocess
@@ -77,6 +77,7 @@ def render(line, maths, used):
         return maths[i].replace('display="block"', 'display="inline"')
     line = re.sub(r"\[\[(\d+)(\|block)?\]\]", old, line)
     line = line.replace("\\arg", "\\mathrm{arg}\\,")
+    line = re.sub(r"\$\$(.+?)\$\$", lambda m: convert(m.group(1).strip(), display="block"), line)
     return re.sub(r"\$(.+?)\$", lambda m: convert(m.group(1).strip()), line)
 
 

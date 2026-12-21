@@ -1,0 +1,108 @@
+"""One bubble's rewrite into the record and into git (framework_plan.md, Section 78.6): its paragraph,
+bubbles/<page>__<id>.plan.md, goes at the end of Section 78.6, and with --commit the page (its only change the bubble's
+line), the plan as HEAD's with only that paragraph, the source and the paragraph are committed through a temporary
+index on top of main (each blob from bytes Python read; update-ref with the old HEAD as guard). The scripts given
+after --also go into the same commit as read, and this script's README row is added where HEAD's README lacks it. Run
+from the repository's root:
+
+    python <this file> <page> <id>                    (writes the paragraph into the working plan)
+    python <this file> <page> <id> --commit [--also <file> ...]"""
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path.cwd()
+PLAN = "notes/framework/framework_plan.md"
+README = "notes/framework/scripts_archive/README.md"
+FE = "notes/framework/scripts_archive/frontend_edits"
+NEXT = "## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links\n"
+ROW_AFTER = "| `frontend_edits/notes_bubbles_786.py` |"
+ROW = ("| `frontend_edits/bubble_commit.py` | `../framework_plan.md`, Section 78.6: one bubble's rewrite recorded, its "
+       "paragraph `bubbles/<page>__<id>.plan.md` at the end of the section, and with `--commit` committed with the page "
+       "and its source through a temporary index. Run from the repository's root. | Current |")
+
+
+def git(*args, env=None, inp=None):
+    r = subprocess.run(["git", *args], cwd=REPO, env=env, input=inp, capture_output=True)
+    if r.returncode:
+        sys.exit(f"git {' '.join(args)}: {r.stderr.decode(errors='replace')}")
+    return r.stdout
+
+
+def with_paragraph(text, par):
+    if par.strip() in text:
+        sys.exit("plan: the paragraph is in already")
+    if text.count(NEXT) != 1 or "### 78.6 " not in text:
+        sys.exit("plan: Section 78.6 or the anchor after it not found once")
+    i = text.index(NEXT)
+    return text[:i] + par.rstrip("\n") + "\n\n" + text[i:]
+
+
+def with_row(text):
+    lines = text.split("\n")
+    if ROW in lines:
+        return text
+    at = [k for k, ln in enumerate(lines) if ln.startswith(ROW_AFTER)]
+    if len(at) != 1:
+        sys.exit("README: the anchor row not found once")
+    lines.insert(at[0] + 1, ROW)
+    return "\n".join(lines)
+
+
+def main():
+    a = sys.argv[1:]
+    page, pid = a[0], a[1]
+    src = f"{FE}/bubbles/{page}__{pid}.txt"
+    parf = f"{FE}/bubbles/{page}__{pid}.plan.md"
+    par = (REPO / parf).read_text(encoding="utf-8")
+    if "--commit" not in a:
+        p = REPO / PLAN
+        p.write_text(with_paragraph(p.read_text(encoding="utf-8"), par), encoding="utf-8", newline="\n")
+        r = REPO / README
+        r.write_text(with_row(r.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+        print("written", PLAN)
+        return
+    also = a[a.index("--also") + 1:] if "--also" in a else []
+    if git("symbolic-ref", "HEAD").decode().strip() != "refs/heads/main":
+        sys.exit("not on main")
+    head = git("rev-parse", "HEAD").decode().strip()
+    web = f"frontend/web/{page}"
+    numstat = git("diff", "--numstat", head, "--", web).decode().split()
+    if numstat[:2] != ["1", "1"]:
+        sys.exit(f"{web}: more changed than the bubble's line: {numstat}")
+    work_plan = (REPO / PLAN).read_bytes().decode("utf-8").replace("\r\n", "\n")
+    if par.strip() not in work_plan:
+        sys.exit("plan: the working file lacks the paragraph")
+    blobs = {web: (REPO / web).read_bytes(),
+             PLAN: with_paragraph(git("show", f"{head}:{PLAN}").decode("utf-8"), par).encode("utf-8"),
+             src: (REPO / src).read_bytes(), parf: par.encode("utf-8")}
+    head_readme = git("show", f"{head}:{README}").decode("utf-8")
+    if ROW not in head_readme.split("\n"):
+        blobs[README] = with_row(head_readme).encode("utf-8")
+    for f in also:
+        blobs[f] = (REPO / f).read_bytes()
+    first = par.strip().split("\n")[0]
+    body = " ".join(par.split())
+    msg = f"{page}: the {pid} information bubble rewritten under heads (plan Section 78.6)\n\n{body}\n"
+    fd, idx = tempfile.mkstemp(prefix="scm-index-")
+    os.close(fd)
+    os.remove(idx)
+    env = dict(os.environ, GIT_INDEX_FILE=idx)
+    git("read-tree", head, env=env)
+    for f, data in blobs.items():
+        if b"\0" in data:
+            sys.exit(f"{f}: NUL bytes, a stale read")
+        sha = git("hash-object", "-w", "--stdin", f"--path={f}", inp=data).decode().strip()
+        git("update-index", "--add", "--cacheinfo", f"100644,{sha},{f}", env=env)
+    tree = git("write-tree", env=env).decode().strip()
+    c = git("commit-tree", tree, "-p", head, "-F", "-", inp=msg.encode()).decode().strip()
+    git("update-ref", "-m", f"commit: bubble {pid}", "refs/heads/main", c, head)
+    os.remove(idx)
+    print(head[:8], "->", c[:8], first[:60])
+    print(git("diff", "--stat", head, c).decode())
+
+
+if __name__ == "__main__":
+    main()

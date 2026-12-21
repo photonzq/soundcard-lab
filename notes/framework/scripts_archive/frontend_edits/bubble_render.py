@@ -40,7 +40,8 @@ MEASURE = """(async id => {
   await new Promise(r => setTimeout(r, 150));
   const r = pop.getBoundingClientRect();
   const out = {id, open: pop.matches(':popover-open'), x: r.left + scrollX, y: r.top + scrollY, width: r.width,
-               height: r.height, scroll: pop.scrollHeight - pop.clientHeight};
+               height: r.height, scroll: pop.scrollHeight - pop.clientHeight,
+               wide: pop.scrollWidth - pop.clientWidth};  // wider than the bubble: an equation that does not fit
   return out;
 })"""
 CLOSE = """(id => { const pop = document.getElementById(id);
@@ -99,12 +100,13 @@ async def run(args, port, cdp_port, out):
         await ws.close()
     await runner.cleanup()
     rows.sort(key=lambda m: -(m["height"] + 1000 * (m["scroll"] > 1)))
-    print("| Page | Bubble | Width | Height | Scrolls by (px) |")
-    print("|---|---|---|---|---|")
+    print("| Page | Bubble | Width | Height | Scrolls by (px) | Too wide by (px) |")
+    print("|---|---|---|---|---|---|")
     for m in rows:
         print(f"| {m['page']} | `{m['id']}` | {m['width']:.0f} | {m['height']:.0f} | "
-              f"{m['scroll']:.0f}{'' if m['open'] else ' (did not open)'} |")
-    print(f"\n{len(rows)} bubbles; {sum(1 for m in rows if m['scroll'] > 1)} scroll")
+              f"{m['scroll']:.0f}{'' if m['open'] else ' (did not open)'} | {m.get('wide', 0):.0f} |")
+    print(f"\n{len(rows)} bubbles; {sum(1 for m in rows if m['scroll'] > 1)} scroll; "
+          f"{sum(1 for m in rows if m.get('wide', 0) > 1)} too wide")
 
 
 def main():

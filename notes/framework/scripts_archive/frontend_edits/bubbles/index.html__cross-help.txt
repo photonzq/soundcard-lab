@@ -1,0 +1,65 @@
+# index.html, cross-help: the cross row's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts. The parabola's three results, one
+# equation too wide for the bubble ([[61]]), are written again on two lines.
+# base: b9c9f290
+T: The Form list chooses what the cross row shows for the pair in Channels, channel [[0]] in the first list and channel
+  [[1]] in the second.
+
+H: The frames
+- Both come from the spectrum's own FFT frames: [[2]] samples of each channel ([[3]] the FFT length), their mean
+  removed and the Window [[4]] applied, give [[5]] and [[6]] at bin [[7]], frequency [[8]] ([[9]] the input's sample
+  rate).
+
+H: Real part (preferred) and Magnitude
+- The averaged cross-spectrum is [[10|block]]
+  with [[11]], [[12]] (1 at 0 Hz and at [[13]]) and [[14]] the average of the complex products with the weights of
+  Averaging's Mode (linear under Peak hold).
+- Real part draws [[15]] and Magnitude [[16]], as the trace Cross on the spectrum at [[17]] dBFS: a sine of peak
+  amplitude [[18]] on both channels reads [[19]].
+- Units dBFS/√Hz lower the row by [[20]] as they lower the channels, [[21]]. Physical units take the mean of the two
+  channels' offsets where both are calibrated. With Octave bands (RTA) on, the row is not drawn.
+- A signal common to both channels keeps its level. Noise that the two do not share averages towards zero, as the
+  mean of [[22]] phasors of random phase, so its level falls below one channel's own floor by about [[23|block]]
+  which the line under the lists gives with [[24]].
+- [[25]] is the number of independent frames the average is worth, as Averaging's note gives it: [[26]] for a linear
+  average of [[27]] frames or for Peak hold, tending to [[28]] for an exponential one of [[29]] FFT frames, 1 for None;
+  less with overlap, as overlapping frames share their noise (100 frames of HFT144D at 96.875 % are worth 17.7, 6.2
+  dB rather than 10 dB).
+- The real part has no bias from that noise but needs the common signal in phase on both channels: where it is not
+  positive the row has a gap, and an input that inverts the common signal needs Invert second.
+- The magnitude is never negative but keeps a residue of the noise.
+- Noise the channels share, from a common source or ground, stays.
+
+H: Correlation (delay) and Correlation, phase transform
+- They put in place of the cross row the correlation of channel [[30]] against channel [[31]] at the lag [[32]] in
+  frames (a frame being one sample of each channel, [[33]]), drawn in the plot under the lists over the Lag range.
+  Whole range is [[34]]: the edges of the lags the record of [[35]] frames gives are left out.
+- They come from frames of their own, taken as the spectrum's but with the Hann window [[36]] whatever the Window list
+  says, so that a delay near the edge is found as well as one near 0; their products are averaged as the spectrum's
+  and summed over all [[37]] bins, [[38]], the upper half being the complex conjugate of the lower.
+- Correlation (delay): [[39|block]]
+  [[40|block]]
+  with [[41]] likewise, [[42]] taken modulo [[43]] and [[44]] not below 0.001, for lags from [[45]] to [[46]]; a
+  positive lag means that channel [[47]] is later. Dividing by [[48]] removes the window's pull of the peak towards lag 0.
+- It is a correlation coefficient: 1 for one signal delayed, and otherwise the share of the power the two channels have
+  in common, 0.71 when one channel carries noise of its own as strong as the signal and 0.5 when both do.
+- Correlation, phase transform keeps only the phase of every bin: [[49|block]]
+  so that every frequency counts alike and a broadband signal gives a sharp peak whatever its colour; bins whose
+  [[50]] lies below [[51]] of the largest are left out.
+- It is not divided by [[52]]: a pure delay makes it 1 at its lag, whatever the lag, once the frames are many, and the
+  division would only raise the noise at large lags. Its height depends on the band the channels share.
+
+H: The line under the plot
+- It gives the delay of [[53]] against [[54]] in ms and in frames, and the peak's height: the value of largest magnitude
+  [[55]] among the lags [[56]], at lag [[57]], refined, when [[58]] is no smaller than its neighbours', by a parabola
+  through it and its neighbours [[59]] and [[60]]:
+  $$\delta=\frac{\rho_{-1}-\rho_{+1}}{2(\rho_{-1}-2\rho_0+\rho_{+1})},\qquad\tau=\tau_0+\delta,$$
+  $$\rho_\mathrm{peak}=\rho_0-\frac{(\rho_{-1}-\rho_{+1})\,\delta}{4},$$
+  or no peak when every value is zero.
+- A negative height, marked inverted, means that the second input inverts the signal the channels share; Invert second
+  makes it positive.
+- The averaging is the spectrum's, so the correlation's noise falls as its frames add up.
+- A delay must stay well inside a quarter of the FFT length: at a lag [[62]] only [[63]] samples of a frame overlap, and
+  the plain form's division restores the height but not the noise of the overlap lost; that is why the edges are left
+  out.
+- Snapshot keeps the whole row, from [[64]] to [[65]], with the delay, the peak and the limit in its header.
