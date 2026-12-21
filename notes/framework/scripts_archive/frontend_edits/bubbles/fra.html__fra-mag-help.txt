@@ -1,0 +1,37 @@
+# fra.html, fra-mag-help: the Magnitude plot's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: d58f91ba
+T: The response $H(f)$ as each method measures it, and how the plot shows it.
+
+H: Stepped sine with one input
+- The test frequencies are [[0]], [[1]], with [[2]] the Start (Hz), [[3]] the Stop (Hz) and [[4]] the Log-spaced points.
+- Each step plays [[5]], with [[6]] counted from the step's start, [[7]] the sample rate and [[8]] for the Stimulus peak
+  [[9]] (dBFS).
+- After the Settle (ms) it fits the response over the step's measuring window, the Minimum dwell (ms) or 16 periods of
+  the step's own frequency if that is longer, with Hann weights, to [[10]]: [[11|block]]
+  input full scale over output full scale (0 dB: the input reads the level played), with the path's delay [[12]]
+  removed: the delay kept (Align delay, or an earlier run), or else one found from a 0.35 s noise burst before the steps.
+- Normalize at 1 kHz divides every point's gain by [[13]], measured as a step of its own where 1 kHz is not one of the
+  points; the phase stays as measured.
+
+H: Stepped sine with two inputs: H1 and H2
+- The window is cut into [[14]] equal segments; in segment [[15]] each input is fitted in the same way, with Hann
+  weights, to [[16]], and its complex amplitude [[17]] is [[18]] for the Reference input and [[19]] for the Response
+  input ([[20]] the complex conjugate): [[21|block]]
+  [[22|block]]
+- [[23]] (solid) is unbiased by noise on the response, [[24]] (dashed) by noise on the reference, and they agree where
+  the coherence is 1.
+
+H: The impulse methods
+- They give [[25]] as the spectrum of the gated impulse (Impulse gate).
+
+H: Calibration, units and scale
+- With the Calibration page's Compensation on, [[26]] is multiplied by the Response input's equaliser and divided by the
+  Reference input's.
+- The gain is [[27]] in dB of the ratio Units sets (FS/FS, V/V or Pa/V); Scale Linear shows [[28]] in that ratio.
+
+H: Smoothing
+- Smoothing [[29]] oct ([[30]] from 24 to 1) replaces each point [[31]] by the power mean of the points within [[32]]
+  octave, [[33|block]]
+  with [[34]] and [[35]] each point's share of that axis in octaves.
+- It applies to the magnitude and the group delay, not to the phase.
