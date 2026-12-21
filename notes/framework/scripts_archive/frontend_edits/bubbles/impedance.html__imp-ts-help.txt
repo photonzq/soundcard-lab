@@ -1,0 +1,38 @@
+# impedance.html, imp-ts-help: the Thiele-Small panel's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts. The second sweep's Q, [[45]], is named
+# under each Method.
+# base: ec774703
+T: Extracts loudspeaker Thiele–Small parameters from the corrected impedance [[0]] of device sweeps: Use sweep on a row
+  takes the latest sweep as that row's, Free-air or the second sweep of Method, and Clear drops it.
+
+H: From the free-air sweep
+- [[1]] (Re), the voice coil's DC resistance; [[2]] (fs), the resonance, where [[3]] peaks at [[4]] (Zmax); [[5]],
+  [[6]] and [[7]], the mechanical, electrical and total Q; [[8]] (Le), the voice coil's inductance; and EBP [[9]].
+
+H: Extraction
+- Complex model fit: [[10]], [[11]], [[12]], [[13]] and [[14]] are fitted by least squares to every point with a value,
+  each residual divided by [[15]], [[16|block]]
+  [[17]] the frequency, [[18]] and [[19]], the motional resistance; where the sweep reaches [[20]] the LR-2 branch [[21]]
+  (L2, R2) is added and kept if it lowers the misfit. Fit RMS is [[22]] %.
+- 3-point algebraic, and a model fit that fails, finds [[23]] where [[24]] and takes [[25]] and [[26]] with [[27]], and
+  [[28]] as Le (1 kHz), [[29]] at 1 kHz.
+- DC resistance Re (Ω) holds [[30]] fixed; left blank, [[31]] is fitted (model) or taken as the smallest [[32]] below
+  [[33]] or 1 kHz (3-point), so a DC multimeter's value is recommended.
+- Overlay fitted curve draws the model dashed on |Z| and Phase.
+
+H: The second sweep: Method
+T: For [[34]], [[35]] and [[36]], the moving mass, the suspension's compliance and its mechanical resistance, [[37]],
+  the air volume of that compliance, [[38]], the force factor, [[39]], the reference efficiency, and the sensitivity,
+  choose a Method and capture a second sweep:
+- Added mass: stick a known mass [[40]], Added mass Madd (g), to the cone to lower [[41]] by 20–50 %; the second sweep's
+  resonance is [[43]] (fs') and its [[45]] is [[46]].
+- Closed box: mount in a sealed test box of net volume [[42]], Test box volume Vb (L); the second sweep's resonance is
+  [[44]] (fc) and its [[45]] is [[47]].
+
+H: The parameters
+- Added mass: [[48]], [[49]], [[50]], and ΔCms [[51]] %.
+- Closed box: [[52]], [[53]], [[54]].
+- Both: [[55]], [[56]], [[57]].
+- SPL 1 W is [[58]] dB SPL at 1 m in half space, [[59]] µPa, and SPL 2.83 V adds [[60]].
+- [[61]] (Sd) is Piston area Sd (cm²), or [[62]] from Cone diameter Dd (mm).
+- Air: [[63]] kg/m³ and [[64]] m/s (20 °C).

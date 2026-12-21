@@ -15577,6 +15577,12 @@ equations. It now opens with where the measurements are kept and has four heads:
 the saves among them), 1k Norm, and Ref. The facts and all 9 equations are the same. Its text is 844 px tall and
 scrolls; nothing runs past its width. `fra_page_check.js` and `info_icons_check.js` pass.
 
+**The Impedance page's Thiele–Small note** (`imp-ts-help`). It was one paragraph of 2252 characters with 65 equations.
+It now opens with what the panel extracts from which sweeps and has four heads: from the free-air sweep, extraction (the
+complex model fit, the 3-point method, the DC resistance, the overlay), the second sweep's Method (added mass or closed
+box, each with its resonance and Q), and the parameters. The facts and all 65 equations are the same. Its text is 779 px
+tall and scrolls; nothing runs past its width. `impedance_page_check.js` and `info_icons_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
