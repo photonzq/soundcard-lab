@@ -15589,6 +15589,12 @@ readings (one item per column, and the ratio), and State (one item per state). T
 same. Its text is 748 px tall and scrolls; nothing runs past its width. `lockin_units_check.js` and `info_icons_check.js`
 pass.
 
+**The FRA page's Distortion note** (`fra-dist-help`). It was one paragraph of 1947 characters with 25 equations. It now
+opens with one line and has three heads: stepped sine, logarithmic sweep, and the noise floor. The facts and all 25
+equations are the same. Its text is 656 px tall and scrolls; nothing runs past its width. `bubble_tool.py` now also
+joins an equation and an ordinal's suffix ("the K-th") with a no-break hyphen. `fra_page_check.js` and
+`info_icons_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the

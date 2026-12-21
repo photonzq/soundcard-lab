@@ -1,0 +1,32 @@
+# fra.html, fra-dist-help: the Distortion plot's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: 1aeccf29
+T: The harmonics of the Response input, relative to its fundamental, by method.
+
+H: Stepped sine
+- At each step the Response input alone is fitted, with one Hann window over the measuring window, to its fundamental
+  at the test frequency [[0]], amplitude [[1]], and its harmonics [[2]] at [[3]], [[4]], [[5]] being the largest [[6]]
+  with [[7]] and [[8]] the sample rate: [[9|block]]
+  relative to the response's fundamental.
+- The plot draws the THD and the 2nd to 4th; the THD also counts the 5th to the [[10]]-th, which are not drawn, and no
+  noise. Above [[11]] no harmonic lies in band.
+- On the filtered input, and with the Calibration page's Compensation on, the 2nd to 4th are corrected at their own
+  frequencies and the THD follows from them, with the 5th to the [[12]]-th as measured.
+
+H: Logarithmic sweep
+- The deconvolution places the response of the [[13]]-th harmonic [[14]] ahead of the linear response, with [[15]],
+  [[16]] whole cycles, [[17]] the Start (Hz), [[18]] the Stop (Hz) and [[19]] the Sweep (s); the 2nd to the [[20]]-th
+  are read, here [[21]]. The marks in the impulse plot show where each harmonic's response lies.
+- Each response is cut out with the same window, transformed, and read at 24 frequencies per octave, each the mean power
+  of its band, as [[22|block]]
+  relative to the fundamental, at the sweep's level.
+- A harmonic is read only away from the sweep's 20 ms fades and the band's lower edge, so the [[23]]-th ends below
+  [[24]]; the THD is that of the harmonics read at each frequency, the 5th included, and no noise.
+- The Linear sweep and the other stimuli give no harmonics.
+
+H: The noise floor
+- The dashed grey line, noise, is the noise floor of the 2nd harmonic's reading: the same reading of a window at the
+  end of the Decay tail, where neither the response nor a harmonic lies.
+- A level near it is the measurement's noise, not distortion; a higher level lowers it, and so does a longer sweep, whose
+  window stays at most 100 ms long.
+- Save CSV writes the THD and the 2nd to 5th, with their noise floors.
