@@ -9080,9 +9080,12 @@ zoom with a new generation, after a reopen of the input, without the band's refu
 | `set` | Any of `demod` (0 to 7), `stages`, `points`, `window` (the spectrum's names, Section 8), `count` (0: until Clear), `rate` (updates a second) | The stored settings with the fields given, sent as code 85, kept only when the engine takes them; while there is no engine or no zoom slot they are kept and sent when one is found |
 | `off` | none | Code 86; the zoom is off in the state |
 | `clear`, `stop`, `continue` | none | Code 87 with 0, 1 or 2; refused while the zoom is off ("the zoom is off") |
+| `single` | The fields of `set` | One acquisition, then the zoom off (plan Section 99.15): as `set`, but while the zoom runs code 87 Clear goes first, and the setting then carries a new tag; the gateway counts only results of that tag and, once one holds the records asked for (the count, or one record with none), sends code 86 after that result's traces and rows went out, keeping its rows and the last frame. The reply reads "single acquisition: N records", then "single acquisition done: N records". A `set` or `off` meanwhile ends it; without an engine it is refused ("a single acquisition needs the engine") |
+| `clear_rows` | none | Drops the rows the gateway keeps for a page that starts showing the view; the newest row sent is remembered, so that no row is sent twice. The pages showing the view keep theirs |
 
 **The state.** The field `zoom`: `on`, `demod`, `stages`, `points`, `window`, `count`, `rate`, `generation` (the
-engine's number for the setting in force), and `message` and `level` (`ok` or `error`): the engine's reply to the last
+engine's number for the setting in force), `single` (true while a single acquisition is under way; the gateway's own,
+not kept with the settings), and `message` and `level` (`ok` or `error`): the engine's reply to the last
 setting or action, tagged with the page whose request it answers (Section 8.3, path `zoom.message`).
 
 **To the pages.** Each pass, while the zoom is on, the gateway reads the newest result of the slot `zoom` and sends it to
@@ -9183,16 +9186,26 @@ for a tone, `set` with `ref` `generator` and `ref_index`; for a PLL, `set` with 
 zoom's `set`. Nothing is sent, and the panel's line says why for 5 s, for a centre that breaks the band rule
 (Eq. 376, with the band's ends and $0.47 f_s$), a PLL that is off, no cursor yet or no centre. While the zoom runs, a
 new demodulator, tone or PLL or a typed centre starts it again in the same way, and a new Span, Lines, Window, Records,
-Count or Updates sends the zoom's `set` alone. Off sends `off`. The Average panel: Records (`zs-records`, Until Clear or
-Count, with `zs-count`), Clear, Stop (Continue while stopped); its line gives the records averaged, of how many, and
-whether it is complete or stopped. While the zoom is on, the window follows the state's `zoom`: demodulator, span,
+Count or Updates sends the zoom's `set` alone. Off sends `off`. Single (`zs-single`, between Start and Off) sends what
+Start sends with the zoom's action `single` (Section 40.3), and is disabled while the state's `zoom.single` is true.
+The Average panel: Records (`zs-records`: Off, first and chosen at first; Until Clear; Count, with `zs-count`), Clear,
+Stop (Continue while stopped); its line gives the records averaged, of how many, and whether it is complete or
+stopped. Off is the window's own: it sends no count, as Until Clear, and draws the newest row of the frame's setting
+and start (kind 11; the average of `records_per_row` records where records complete faster than 100 a second) as the
+solid trace, Clear and Stop then disabled and the line reading "Off: the last completed record is drawn" or "Off: no
+record completed yet"; a state with no count leaves Off or Until Clear as it is. While the zoom is on, the window follows the state's `zoom`: demodulator, span,
 lines, window and count, unless the field has the focus or the window sent its own settings less than 3 s ago.
 
-**The display.** The plot: the average in the demodulator input's colour, the record in progress in that colour at
-40 % over the plot's background, beside it on the same axes, and the centre line dashed; where the lines are denser
+**The display.** The plot: the solid trace, the last completed record with the average Off or the average otherwise,
+in the demodulator input's colour, none before the first record; the record in progress in that colour at 40 % over
+the plot's background, beside it on the same axes, while Record in progress (`zs-live`, in the Display panel, ticked
+at first, kept in the browser) is ticked; "The first record is still filling" while neither is drawn; and the centre
+line dashed; where the lines are denser
 than the pixels, each column's lowest to highest value. The level scale is Auto (10 dB steps around the traces, at most
 200 dB) until the heading's Top or Bottom steps it by 10 dB; Auto returns to it. The heading also has the progress bar
-of the record in progress, $n/N$, with "n of N, t of T" (its time and the record's), and a readout of the line under
+of the record in progress, $n/N$, with "n of N, t of T" (its time and the record's) in a slot of fixed width
+(`.fw`, the monospace font, 36 characters): $n$ and $N$ padded to five digits and each time to eight characters,
+three significant digits in µs, ms, s, min or h, with no-break spaces, so that nothing beside it moves; and a readout of the line under
 the pointer. The Display panel: Units (`zs-units`, the main spectrum's, Section 22.6, for the demodulator's input $a$),
 Level (`zs-level`: `line`, the level per line; `density`, less $10\log_{10}$ of the noise bandwidth in Hz, a whole
 record's `enbw_lines` × `dx` or the record in progress's `progress_enbw_hz`, in dBFS/√Hz or the unit per √Hz; `dbc`,
@@ -9200,11 +9213,15 @@ less the trace's own centre line; `dbchz`, both), Frequency axis (`zs-faxis`: `o
 µHz by the span; `absolute`, in Hz) and Colour map (`zs-cmap`). The plot is marked "average stopped" while it is, "no new
 result for 3 s" after $\max(3, 3/\text{rate})$ seconds without a result while the zoom is on, and otherwise the state
 when it is not running. The Reading panel gives the centre and the reference, the span, the spacing and the output
-rate, the resolution of the record in progress and of a whole record, a record's length, and the state, with clipped
+rate, the resolution of the record in progress and of a whole record (each in a slot of fixed width, 9 characters of the
+monospace font, the line whole in its title), a record's length, and the state, with clipped
 records and lost ones; each line's whole text is its tooltip.
 
 **The spectrogram and the 3D view.** Each folds to its heading (minimize, kept in the browser under
-`scm-ui:/static/zoomspectrum.html:minimized-sg` and `-3d`); the rows keep coming. The spectrogram draws the rows the
+`scm-ui:/static/zoomspectrum.html:minimized-sg` and `-3d`); the rows keep coming. Each heading has Clear (`zs-sg-clear`, `zs-3d-clear`): that
+view draws only rows newer than the newest one at its Clear, the other view and the solid trace keep theirs, a new
+setting or start shows all its rows again, and the gateway's kept rows go too (`clear_rows`), so that a reload does not
+bring them back. The spectrogram draws the rows the
 window keeps (at most 400), the newest at the top, coloured by level between Bottom and Top through the colour map, a
 mark at the left edge of a row after a gap, and the rows' ages from the newest. The 3D view draws them one behind
 another with the 3D waterfall window's own drawing (`frontend/web/wf3d.js`, Section 35.4), with Slices (`zs-slices`),
@@ -9228,14 +9245,19 @@ The controls marked `data-persist` keep their values in the browser (Section 8.3
 - `command_checks`: slot 12 laid out after slot 11; `layout_dump` with `frontend/checks/layout_check.py`:
   `ZoomResultInfo` and the zoom's constants in `frontend/scm_client/layout.py`.
 - `gateway/checks/zoom_check`: the message through a stand-in for the engine's commands, the state field, and the slot's
-  results passed on as kinds 10 and 11, field by field, the rows once each and the history.
+  results passed on as kinds 10 and 11, field by field, the rows once each and the history; `clear_rows` (no history
+  afterwards, no row sent twice) and `single` (Clear first while the zoom runs, the new tag's results alone counting,
+  ended at the count or at one record, the zoom then off, a setting cancelling it).
 - `frontend/checks/zoomspectrum_page_check.js`: the window in Node (its sends for each centre, the default rate, the band
-  rule, the state followed, the frames decoded, the levels, the rows, the 3D view's design B, the folding);
+  rule, the state followed, the frames decoded, the levels, the rows, the 3D view's design B, the folding; the
+  progress text and the resolution in their fixed slots, the average Off with and without the record in progress,
+  Single, and each view's Clear);
   `page_logic_check.js` (the main page's Zoom and the cursor on the channel), `header_check.js` and `replies_check.js`
   (the third window, with a connection), `waterfall_page_check.js` (with `wf3d.js`), `lockin_units_check.js` (the Lock-in
   panel's rows).
 - `frontend/checks/zoomspectrum_render_check.py`: the window in a headless Edge without a gateway, made-up results, the
-  3D view's design B against a full repaint, screenshots.
+  solid trace drawn with the average Until Clear and, from the newest row, with it Off, the 3D view's design B against
+  a full repaint, screenshots.
 
 ## 42. Modulation on the generator's rows
 
