@@ -15304,6 +15304,33 @@ Checks: `settings_check.js`, `info_icons_check.js`, `header_check.js` and `page_
 `scripts_archive/settings_dialog/render_settings_notes.py` renders the dialog in a headless Edge with each note open,
 looked at by eye: neither scrolls, and the page reports no error. The dialog was not used with a live engine.
 
+### 78.5 The Lock-in page's PLL note rewritten the same way
+
+The user found the Lock-in page's PLL note hard to read as well: "the pop up page for PLL shall be rewritten, current
+format is hard to read". It was one paragraph of about 5300 characters, its equations inline, that ran the loop, its
+start, the PLL line's three values and the lock test together. It is rewritten in the form of Section 78.4, with the
+same facts checked against `engine/src/pll.cpp` and the PLL line in `lockin.js`, the spans `.info-head`, `.info-text`
+and `.info-item` written into `lockin.html` itself (`scripts_archive/frontend_edits/lockin_pll_bubble.py`):
+
+- A sentence on what the PLL does, then three heads: The loop (the phase error and its detector, the loop filter and the
+  Loop bandwidth, the Start frequency and the search when it is 0), The PLL line (its frequency, phase error and
+  amplitude, each averaged over $1/B_L$, and how the amplitude is shown in dBFS) and Locked (the two conditions held for
+  $2/B_L$, a failing frame clearing the lock).
+- Two facts are new to the note. The averaged squared phase error starts at 1 rad² when the loop starts tracking
+  (`pll.cpp`, `start_tracking`) and decays at best as $e^{-B_L t}$, its time constant $1/B_L$; its root falls below a
+  Lock limit $L$ at $t_1 = 2\ln(1/L)/B_L$, and the lock needs $2/B_L$ more. With the page's defaults, $L = 0.05$ rad and
+  $B_L = 10$ Hz, $t_\mathrm{lock} \ge (2\ln 20 + 2)/(10\ \mathrm{Hz}) = (5.99 + 2)/(10\ \mathrm{Hz}) = 0.80$ s. And the
+  PLL line shows the amplitude $A$ in dBFS for a sine, $20\log_{10}(\sqrt{2}A)$, so the default Minimum amplitude reads
+  $20\log_{10}(\sqrt{2} \times 10^{-4}) = -77.0$ dBFS there.
+- The equations are LaTeX converted to MathML by latex2mathml, as for the other definition bubbles. The root over
+  $\langle e^2\rangle$ in the old note drew taller than its line, so the phase error is now "the rms of $e$". The bubble
+  keeps the 460 px width of a bubble with equations and stays within the 400 px height: it is 360 px tall and does not
+  scroll, so the plots stay in view.
+
+Checks: `info_icons_check.js`, `lockin_units_check.js`, `header_check.js` and `page_logic_check.js` pass.
+`scripts_archive/frontend_edits/render_lockin_pll_bubble.py` opens the bubble in a headless Edge without a gateway: 460
+by 360 px, not scrolling, looked at by eye. The note was not opened against a live engine.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
