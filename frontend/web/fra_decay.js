@@ -16,7 +16,10 @@
 // its opener.
 // Loaded after plot.js (Plot, cssVar, TRACES, FONT, lineAt, niceStep, fmt, freqAxisOf), units.js and wf3d.js.
 const FraDecay = (() => {
-    // The two cases (framework_plan.md, Section 122.7), each field editable after.
+    // The two cases (framework_plan.md, Sections 122.7 and 122.8), each field editable after. The Speaker case's time
+    // range is 9 ms, not the 10 ms first chosen: in the cumulative spectral decay the window's right end stays at the
+    // peak plus the window, so the range must be shorter than the window (10 ms), and the gateway refuses it
+    // otherwise; the user kept 9 ms rather than an 11 ms window (framework_plan.md, Section 122.8).
     const CASES = {
         room: {view: "window", fourier: {rise_ms: 100, window_ms: 500, range_ms: 300, slices: 51, smoothing: 48, ppo: 96},
                burst: {bandwidth: 3, periods: 40, slices: 201, ppo: 48}},
@@ -46,11 +49,13 @@ const FraDecay = (() => {
                 "How the response dies away after each moment, frequency by frequency, from the measured impulse " +
                 "response. Sliding window: a window of fixed width (Rise time before the delay, Window after it) moves " +
                 "along, every slice with the same resolution, for room modes. Cumulative spectral decay: the window's " +
-                "right end stays, each slice is what is left, for drive units and cabinets over a few milliseconds. " +
+                "right end stays, each slice is what is left, for drive units and cabinets over a few milliseconds; " +
+                "its Time range must be shorter than its Window (the Speaker case: 9 ms with a 10 ms window). " +
                 "Burst decay: a band of 1/3 or 1/6 octave around each frequency, its envelope read in periods, so that " +
-                "resonances of equal Q decay alike. The first slice, at the back, starts at the impulse's peak. REW " +
-                "draws the same slices from this measurement's impulse WAV with the same settings. Where the plot is " +
-                "too low for every slice it draws every second, third or so and says so under the band; the cursor " +
+                "resonances of equal Q decay alike. The first slice, at the back, starts at the impulse's peak. Given " +
+                "this measurement's impulse WAV and the same settings, REW should draw the same slices. Where " +
+                "the plot is too low for every slice it draws every second, third or so and says so under the " +
+                "band; the cursor " +
                 "reads the slices drawn, Save CSV writes them all.")}</h2>` +
             '<div class="form fra-decay-form">' +
             `<label for="${id("view")}">View</label><select id="${id("view")}">` +

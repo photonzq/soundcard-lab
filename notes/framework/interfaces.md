@@ -3930,12 +3930,13 @@ hidden. It holds View and Case, then the view's fields: Rise time (ms), Window (
 Band (1/3 or 1/6 octave) and Span (periods); then Slices, Points per octave and Level range (dB). Each field's label is
 hidden with it. The cases fill the fields: **Room**, the sliding window with 100 ms, 500 ms, 300 ms, 51 slices, 1/48
 octave and 96 points per octave; **Speaker**, the CSD with 1 ms, 10 ms, 9 ms, 51 slices, 1/48 octave and 96 points per
-octave; both with the burst decay's 1/3 octave, 40 periods, 201 slices and 48 points per octave. The band is the room
-table's picked row (Broadband the measured band, up to $0.45 f_s$). The page asks when the dialog opens and at once when
-the view or the case changes, 250 ms after another field changes or a new impulse or band arrives (Level range only
-draws again), and ignores a reply whose `revision` is not its last. A line under the form gives the band, its edges and
-the resolution, and, when the plot cannot hold every slice, how many it draws; the message line gives the note or the
-refusal in the error colour.
+octave, its time range of 9 ms shorter than its window of 10 ms as the CSD needs (the user's decision,
+framework_plan.md, Section 122.8); both with the burst decay's 1/3 octave, 40 periods, 201 slices and 48 points per
+octave. The band is the room table's picked row (Broadband the measured band, up to $0.45 f_s$). The page asks when the
+dialog opens and at once when the view or the case changes, 250 ms after another field changes or a new impulse or band
+arrives (Level range only draws again), and ignores a reply whose `revision` is not its last. A line under the form
+gives the band, its edges and the resolution, and, when the plot cannot hold every slice, how many it draws; the message
+line gives the note or the refusal in the error colour.
 
 The plot draws the slices one behind another in 3D with `wf3d.js` at 45 degrees, each slice $0.55$ of the plot's height,
 the first at the back, over a logarithmic frequency axis, its top the next 10 dB above the largest level plus 1 dB and

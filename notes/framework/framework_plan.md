@@ -29407,8 +29407,9 @@ waterfall window draws its slices (`wf3d.js`), over the band picked in the Room 
 band, an octave row that octave). The settings start from one of two cases the pop-up offers, each field editable after:
 **Room**, the sliding window with a rise time of 100 ms, a window of 500 ms, 300 ms in 51 slices, 1/48 octave smoothing
 at 96 points per octave, and for the burst decay 1/3 octave over 40 periods in 201 slices at 48 points per octave; and
-**Speaker**, the cumulative spectral decay with a rise time of 1 ms, a window of 10 ms and 10 ms in 51 slices. The
-pop-up saves its slices with **Save CSV**.
+**Speaker**, the cumulative spectral decay with a rise time of 1 ms, a window of 10 ms and 10 ms in 51 slices; its time
+range became 9 ms, shorter than the window as the cumulative spectral decay needs, which the user kept (Section 122.8).
+The pop-up saves its slices with **Save CSV**.
 
 The user asked that the export be exchangeable with REW. REW's documentation says what it can take in: a frequency
 response or an impedance as text, frequency then magnitude and, optionally, phase, one point per line, only lines that
@@ -29454,13 +29455,18 @@ as REW does. The resolution the pop-up shows is the first slice's, by Eq. 481: f
 $1/(0.1\ \mathrm{s} + 0.5\ \mathrm{s}) = 1.67$ Hz, where the design had 2 Hz, and for the Speaker case
 $1/(0.001\ \mathrm{s} + 0.010\ \mathrm{s}) = 90.9$ Hz, where it had 100 Hz.
 
-**The Speaker case's time range is 9 ms.** In the CSD the right end stays at $t_0 + T_w$, so the slice at a delay $\tau$
-after the peak is $T_r + T_w - \tau$ wide, and at $\tau = T_w$ only its rising left side would be left; REW's help says
-that in CSD mode the window should be longer than the time range [M6, graph_waterfall.html]. The gateway refuses a time
-range that is not shorter than the window. The user chose the Speaker case with a window of 10 ms and a range of 10 ms;
-the case starts with a range of 9 ms instead, 51 slices 0.18 ms apart, the last from 8 ms to 10 ms after the peak, 2 ms
-wide, a resolution of $1/(0.002\ \mathrm{s}) = 500$ Hz. A window of 11 ms with the range of 10 ms is the other way,
-keeping the user's range.
+**The Speaker case's time range is 9 ms, as the user decided.** In the CSD the right end stays at $t_0 + T_w$, so the
+slice at a delay $\tau$ after the peak is $T_r + T_w - \tau$ wide, and at $\tau = T_w$ only its rising left side would
+be left; REW's help says that in CSD mode the window should be longer than the time range [M6, graph_waterfall.html].
+The gateway therefore refuses a time range that is not shorter than the window. The user had chosen the Speaker case
+with a window of 10 ms and a range of 10 ms, which breaks that rule. Of the two ways out, a range of 9 ms with the
+window of 10 ms, or a window of 11 ms with the range of 10 ms, the user kept the range of 9 ms. The Speaker case is so:
+rise time 1 ms, window 10 ms, time range 9 ms in 51 slices 0.18 ms apart, 1/48 octave smoothing at 96 points per octave,
+its burst decay as the Room case's. Its first slice is $1 + 10 = 11$ ms wide, a resolution of
+$1/(0.011\ \mathrm{s}) = 90.9$ Hz, and its last runs from 8 ms to 10 ms after the peak, 2 ms wide,
+$1/(0.002\ \mathrm{s}) = 500$ Hz. A time range of 10 ms or more typed with the window of 10 ms is refused, and the
+pop-up's message line gives the gateway's words, "In the cumulative spectral decay the window's right end stays: make
+the time range shorter than the window."; the pop-up's information note says the same rule.
 
 **The burst decay's level is its own band's.** Eq. 483 leaves the wavelet's scale open. Each frequency's band is a
 Gaussian of unit gain at $f$, and its envelope is divided by the band's own response, at its centre, to a unit impulse
@@ -29520,10 +29526,9 @@ computer has not built it yet.
 | Delays in the burst decay's reply, 201 slices over 40 periods | 201 delays, the longest 4 characters | 4 characters | none |
 | The pop-up: the three cases' requests, the form's pairs (9 and 7), the band line, the drawing, the cursor, the slices drawn (51 of 201), Save CSV, a refusal, no script errors | 20 checks | all pass | none |
 
-Left for the user:
+Left for the user (the Speaker case's time range is settled, above):
 
-1. **The Speaker case's time range:** 9 ms as built, or a window of 11 ms with the range of 10 ms.
-2. **The Level range's starting value,** 60 dB.
-3. **The thinning of the drawing** at 2 px a step, or fewer slices in the burst case than 201.
-4. **A measurement in a room and the same impulse in REW,** compared slice by slice, which only the user's setup can
+1. **The Level range's starting value,** 60 dB.
+2. **The thinning of the drawing** at 2 px a step, or fewer slices in the burst case than 201.
+3. **A measurement in a room and the same impulse in REW,** compared slice by slice, which only the user's setup can
    give.
