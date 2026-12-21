@@ -2522,13 +2522,25 @@ $("li-set").addEventListener("click", () => {
     }
 });
 $("li-off").addEventListener("click", () => sendDemod("off"));
-// The zoom spectrum window with the selected demodulator chosen (framework_plan.md, Section 99.11; interfaces.md,
-// Section 40.5): the main page's spectrum heading opens the same window, named scm-zoom.
-$("li-zoom").addEventListener("click", () => {
-    const w = typeof window.open === "function" ?
-        window.open(`/static/zoomspectrum.html?demod=${demodIndex()}`, "scm-zoom", "popup,width=1200,height=820") : null;
-    if (w && w.focus) w.focus();
+// The zoom spectrum window with the selected demodulator chosen (framework_plan.md, Sections 99.11 and 99.17;
+// interfaces.md, Section 40.5): a link to /zoom?demod=J, its address following the demodulator selected, so that a
+// middle click, a copied address or a bookmark names it too; a plain left click opens the window of 1200 by 820 pixels
+// named scm-zoom, which the main page's spectrum heading opens as well.
+const zoomUrl = () => `/zoom?demod=${demodIndex()}`;
+function showZoomLink() {
+    const url = zoomUrl();
+    if ($("li-zoom").getAttribute("href") !== url) $("li-zoom").setAttribute("href", url);
+}
+$("li-zoom").addEventListener("click", (ev = {}) => {
+    showZoomLink();
+    if ((ev.button ?? 0) !== 0 || ev.ctrlKey || ev.shiftKey || ev.metaKey || ev.altKey) return;
+    const w = typeof window.open === "function" ? window.open(zoomUrl(), "scm-zoom", "popup,width=1200,height=820") : null;
+    if (!w) return;  // the pop-up refused: the link opens as a link
+    if (ev.preventDefault) ev.preventDefault();
+    if (w.focus) w.focus();
 });
+$("li-demod").addEventListener("change", showZoomLink);
+showZoomLink();
 $("li-auto").addEventListener("click", () => sendDemod("autophase"));
 // Restart: the selected demodulator's filters only (command 53 with its number); the others and the PLLs run on
 $("li-reset").addEventListener("click", () => sendDemod("reset"));

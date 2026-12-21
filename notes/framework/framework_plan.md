@@ -21726,6 +21726,81 @@ Off, and the 3D view's design B; its screenshot shows the controls in place.
 throughout, and the window was not opened against a live engine; Single's end and Clear's `clear_rows` were checked
 through the gateway's stand-in for the engine's commands.
 
+### 99.17 The zoom window at a route of its own, opened by links (design)
+
+The zoom window has a connection of its own to the gateway and takes nothing from another page: its traces and rows
+come only to the view `zoom`, and it works with the main page closed (interfaces.md, Section 40.5). Unlike the X–Y and
+3D waterfall windows, which the main page feeds and which close with it (Sections 76.1 and 80.7), it needs no opener.
+The user asked that it therefore be a page the gateway serves at an address of its own, which can be opened directly
+(typed, bookmarked, from another device), still not among the header's links, and that the main page and the Lock-in
+page open it with links instead of buttons. The 3D waterfall stays fed by the main page, since passing its rows on
+saves the gateway sending them twice.
+
+**What changes.** The gateway serves `frontend/web/zoomspectrum.html` at `/zoom`, as it serves the other pages at their
+routes; `/static/zoomspectrum.html` stays served as every file of `frontend/web` is, so that an address kept from before
+still opens. The main page's spectrum heading has a link Zoom to `/zoom` and the Lock-in page a link Zoom spectrum to
+`/zoom?demod=J`, its address kept up to date with the demodulator selected; both name the window `scm-zoom`, so that a
+second click shows the same window. The window keeps its controls' values in the browser under its address
+(`header.js`, "scm-ui:" with the path), so a window at `/zoom` would start without the values kept under
+`/static/zoomspectrum.html`: once, where `/zoom` has none, it takes those, the folded plots included.
+
+**What a plain click on a link does is open.** A link offers what a button cannot: a middle click or Ctrl and a click
+opens it in a new tab, its address can be copied, and it can be bookmarked. Two ways are open for the plain click:
+
+1. *A plain link.* The click opens `/zoom` in the browser's window or tab named `scm-zoom`, as the header's links open
+   each page in a window of its own; in most browsers that is a tab, of the size the browser gives, not the window of
+   1200 by 820 pixels opened today. No script is needed.
+2. *A link that opens the window as today.* The same link, but a plain click (the left button, no modifier key) opens
+   the window of 1200 by 820 pixels named `scm-zoom`, as the buttons do now, and the link's other uses stay: a middle
+   click, Ctrl or Shift and a click, the address copied, a bookmark.
+
+The first is the plainer and behaves as every other page's link; the second keeps the window's size and place beside
+the main page, which the zoom's plots and side panels were laid out for.
+
+**The user's choice: the second.** A plain click opens the window of 1200 by 820 pixels as the buttons did, and the
+link's other uses stay.
+
+### 99.18 The zoom window's route as built
+
+**What was built** (interfaces.md, Sections 8 and 40.5). The gateway's zoom part registers the route `/zoom` in its
+initialisation, before the server starts, as the other parts register theirs (`gateway/src/zoom.cpp`, `zoom_init`).
+The route answers with `frontend/web/zoomspectrum.html` through the function that serves every page file, with its
+ETag and `Cache-Control: no-cache`, so that a browser asks again and fetches a changed page. Its pattern ends with the
+path (`/zoom$`): `/zoom?demod=3` reaches it, since the query is not part of the path, and `/zoomx` does not. The page's
+scripts and styles keep their addresses under `/static/`, so that the page is the same at either address. The main
+page's Zoom and the Lock-in page's Zoom spectrum are now links (`a` elements) in the places of the buttons, the first
+in the spectrum heading's small text, the second alone on its row. A script on each page takes a click on its link: a
+plain left click, without Ctrl, Shift, Alt or Meta, opens the link's address with `window.open` in the window
+`scm-zoom` with the features of before (`popup,width=1200,height=820`), brings that window to the front and stops the
+link; where the browser gives no window, as a pop-up blocker does, the script does nothing more and the link opens the
+address in the window or tab named `scm-zoom`; every other click is left to the browser. The Lock-in page sets its
+link's address, `/zoom?demod=J`, when it loads and whenever the demodulator selected changes. In the window, the keys
+of the folded plots now follow the window's address, as those of `header.js`, `units.js` and `splitter.js` already
+did. Before any of these reads a kept value, the window copies each value kept under `/static/zoomspectrum.html` to the
+same name under its own address where that has none, so that a value set since at `/zoom` is not overwritten; the
+script that copies runs first in `zoomspectrum.js`, which loads before `splitter.js` and `header.js` and attaches the
+unit list itself. The engine is unchanged.
+
+**What stays as it was.** The X–Y and 3D waterfall windows keep their addresses under `/static/` and their buttons,
+since the main page feeds them (Section 99.17). The zoom window is not among the header's links.
+
+**The checks.** The gateway's Windows build with MSVC at warning level 4, from the commit before the change with the
+changed `zoom.cpp`, and its Linux build with gcc's `-Wall -Wextra` have no warnings; `gateway/checks/zoom_check`
+passes 113 of 113 on Linux, as before the change. `frontend/checks/zoom_route_live_check.py` passes 10 of 10 on Windows:
+a gateway of its own, without an engine, local only and without the mDNS announcement, on a free port, serves the
+window's page at `/zoom`, at `/zoom?demod=3` and at `/static/zoomspectrum.html`, each byte for byte the page file, with
+`no-cache` and an ETag, and answers `/zoomx` with 404. `zoomspectrum_page_check.js` passes 112 of 112: with the page
+at `/zoom`, a value kept under the old address copied, a value `/zoom` already has left as it is, the old value kept,
+and a folded plot kept under `/zoom`. `page_logic_check.js` (833 of 833) and `lockin_units_check.js` (398 of 398)
+check the two links' markup and click: a plain click opens the address in `scm-zoom` with the features of before and
+stops the link, a click with Ctrl is left to the browser, and the Lock-in link's address follows the demodulator.
+`header_check.js` and `replies_check.js` pass.
+
+**Not tried.** The links were not clicked in a browser: the page checks give a plain click and a click with Ctrl to a
+stand-in for `window.open`, and neither the fall-back to the link where a browser refuses the pop-up nor a middle click
+was checked. The window was not opened against a live engine, since the user's own program ran from the permanent
+build.
+
 ## 100. Amplitude modulation can follow any source; phase and frequency modulation need the carrier's own phase
 
 The user asked for a plan for one more feature, amplitude, frequency and phase modulation in the generator, and asked

@@ -513,8 +513,8 @@ about $2N$.
 
 The gateway reaches the engine through the engine's own headers (Sections 2 to 6) and serves
 `frontend/web` at `/static/`, the page at `/`, the generator page at `/generator` (Section 8.1), the Files page at
-`/files` and its downloads under `/api/` (Section 8.2), the lock-in page at `/lockin` (Section 16.5), the impedance page at `/impedance` (Section 13.1), the accent
-colours at
+`/files` and its downloads under `/api/` (Section 8.2), the lock-in page at `/lockin` (Section 16.5), the impedance page at `/impedance` (Section 13.1), the zoom spectrum window at `/zoom` (Section 40.5),
+the accent colours at
 `/theme.css` (Section 9), the WebSocket at `/ws`, and the REST routes for programs under `/api/v1/` (Section 39). Settings are shared by every page connected to one gateway, except the views each page shows. The gateway
 uses tone 0 of the generator; other clients can use tones 1 to 3.
 
@@ -9080,7 +9080,7 @@ half-band stages of 160 dB and transforms records of $N$ complex points in a wor
 the RMS average of the completed records, the record in progress and the newest rows in results slot 12 (Sections 40.1
 and 40.2). The gateway sets it with codes 85 to 87 from the page message `zoom`, keeps its settings in the state and
 passes its results on to the pages that show the view `zoom` as binary messages of kinds 10 and 11 (Sections 40.3 and
-40.4). The window `/static/zoomspectrum.html` shows it, opened from the main page's spectrum and from the Lock-in page
+40.4). The window at `/zoom` (the page `zoomspectrum.html`) shows it, opened from the main page's spectrum and from the Lock-in page
 (Section 40.5). The zoom runs on in the engine until it is switched off, with or without a window.
 
 ### 40.1 What the engine computes
@@ -9270,10 +9270,17 @@ new start.
 
 ### 40.5 The window
 
-**Opening.** The main page's spectrum heading has Zoom (`spec-zoom`), which opens `/static/zoomspectrum.html` in the
-window named `scm-zoom` with the features `popup,width=1200,height=820`; the Lock-in page's demodulator panel has Zoom
-spectrum (`li-zoom`), on a row of its own, which opens `/static/zoomspectrum.html?demod=J` in the same window with
-demodulator J (from 0) chosen; the address's demodulator wins over the one kept in the browser. The window's header is
+**Opening.** The gateway serves the window's page at `/zoom` (plan Section 99.17), as it serves the other pages at
+their routes, and still at `/static/zoomspectrum.html` as every file of `frontend/web`; it is not among the header's
+links. The main page's spectrum heading has the link Zoom (`spec-zoom`, `href` `/zoom`) and the Lock-in page's
+demodulator panel, on a row of its own, the link Zoom spectrum (`li-zoom`, `href` `/zoom?demod=J`, its address set
+to the demodulator selected, J from 0), both with the target `scm-zoom`. A plain left click on either opens the
+address in the window named `scm-zoom` with the features `popup,width=1200,height=820`, as the buttons did before;
+a middle click, Ctrl, Shift, Alt or Meta and a click, the address copied and a bookmark use the link as a link, and
+where the browser refuses the pop-up the click follows the link. The address's demodulator wins over the one kept
+in the browser. The window keeps its values in the browser under its address (Section 8.3, `scm-ui:/zoom:…`); once,
+where `/zoom` has none, it takes those kept under `/static/zoomspectrum.html`, the folded plots and the units
+included. The window's header is
 every page's (Section 8.3). Unlike the X–Y and 3D windows it has a connection of its own to the gateway: it asks for the
 views `zoom` and no `scope`, `spectrum`, `spectrogram` or `readout`, takes its connection's page message (Section 8.3)
 and every state.
@@ -9365,6 +9372,11 @@ The controls marked `data-persist` keep their values in the browser (Section 8.3
   `page_logic_check.js` (the main page's Zoom and the cursor on the channel), `header_check.js` and `replies_check.js`
   (the third window, with a connection), `waterfall_page_check.js` (with `wf3d.js`), `lockin_units_check.js` (the Lock-in
   panel's rows).
+- `frontend/checks/zoom_route_live_check.py`: a gateway of its own, without an engine, serves the window's page at
+  `/zoom`, with a demodulator in the address and at `/static/zoomspectrum.html`, byte for byte, and not at `/zoomx`;
+  `page_logic_check.js` and `lockin_units_check.js` check the two links (a plain click's pop-up, a Ctrl and a click
+  left to the browser, the Lock-in link's address following the demodulator), and `zoomspectrum_page_check.js` the
+  values carried over from the old address.
 - `frontend/checks/zoomspectrum_render_check.py`: the window in a headless Edge without a gateway, made-up results, the
   solid trace drawn with the average Until Clear and, from the newest row, with it Off, the 3D view's design B against
   a full repaint, screenshots.

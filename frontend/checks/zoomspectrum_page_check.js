@@ -97,6 +97,10 @@ for (const m of html.matchAll(/<(\w+)\b[^>]*\bid="([\w-]+)"[^>]*>/g)) {
 
 const sockets = [], channels = [], rafs = [], timeouts = [], listeners = {}, docListeners = {}, clock = {t: 50000};
 const storage = new Map();
+// values kept under the window's old address (plan Section 99.17): copied to /zoom where it has none
+storage.set("scm-ui:/static/zoomspectrum.html:zs-cmap", "magma");
+storage.set("scm-ui:/static/zoomspectrum.html:zs-angle", "60");
+storage.set("scm-ui:/zoom:zs-angle", "30");
 class FakeSocket {
     constructor(url) { this.url = url; this.sent = []; this.readyState = 1; sockets.push(this); }
     send(text) { this.sent.push(JSON.parse(text)); }
@@ -122,8 +126,9 @@ const sandbox = {
     setTimeout: fn => { timeouts.push(fn); return timeouts.length; }, clearTimeout: () => {},
     setInterval: () => 0,
     performance: {now: () => clock.t},
-    location: {origin: "http://127.0.0.1:8765", pathname: "/static/zoomspectrum.html", search: "?demod=3", host: "127.0.0.1:8765"},
-    localStorage: {getItem: k => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v))},
+    location: {origin: "http://127.0.0.1:8765", pathname: "/zoom", search: "?demod=3", host: "127.0.0.1:8765"},
+    localStorage: {getItem: k => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)),
+                   get length() { return storage.size; }, key: i => [...storage.keys()][i] ?? null},
     WebSocket: FakeSocket, BroadcastChannel: FakeChannel,
     Event: function (type) { this.type = type; },
     Option: function (text, value) { this.text = text; this.value = value; this.dataset = {}; },
@@ -441,10 +446,15 @@ deliverBin(rowsMsg([0], {epoch: 3}));
 check("a new start after a Clear: its rows drawn in both views (1 = yes)",
       yes(/^1 row/.test(elements["zs-sg-info"].textContent) && elements["zs-3d-info"].textContent === "1 of 40 slices"), 1, 0);
 
+console.log("the window at /zoom (plan Section 99.17)");
+checkText("a value kept under the old address, copied to /zoom", storage.get("scm-ui:/zoom:zs-cmap"), "magma");
+checkText("  one /zoom already has is left as it is", storage.get("scm-ui:/zoom:zs-angle"), "30");
+checkText("  the old address's value stays", storage.get("scm-ui:/static/zoomspectrum.html:zs-cmap"), "magma");
+
 console.log("the panels that fold");
 elements["zs-sg-min"].click(); flush();
 check("the spectrogram minimized (1 = yes)", yes(elements["zs-sg-panel"].classList.contains("minimized")), 1, 0);
-checkText("  kept in the browser", storage.get("scm-ui:/static/zoomspectrum.html:minimized-sg"), "1");
+checkText("  kept in the browser, under the window's address /zoom", storage.get("scm-ui:/zoom:minimized-sg"), "1");
 checkText("  its button now restores", elements["zs-sg-min"].title, "Restore");
 elements["zs-sg-min"].click(); flush();
 check("restored (1 = yes)", yes(!elements["zs-sg-panel"].classList.contains("minimized")), 1, 0);

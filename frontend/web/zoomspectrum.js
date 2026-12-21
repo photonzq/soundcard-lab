@@ -1,7 +1,8 @@
 "use strict";
-// The zoom spectrum window (framework_plan.md, Section 99, as decided in 99.9 and 99.11; notes/framework/interfaces.md,
-// Section 40.5). The main page's spectrum heading (Zoom) and the Lock-in page's demodulator panel (Zoom, with that
-// demodulator chosen) open this page in the window named scm-zoom. It has a connection of its own to the gateway: it
+// The zoom spectrum window (framework_plan.md, Section 99, as decided in 99.9, 99.11 and 99.17; notes/framework/
+// interfaces.md, Section 40.5), served at /zoom. The main page's spectrum heading (Zoom) and the Lock-in page's
+// demodulator panel (Zoom spectrum, with that demodulator chosen) link to it and open it in the window named
+// scm-zoom. It has a connection of its own to the gateway: it
 // asks for the view "zoom", whose binary messages of kind 10 bring the engine's average and record in progress and of
 // kind 11 its completed records' rows, sets the zoom with the page message "zoom", and sets the tapped demodulator's
 // reference with the Lock-in page's own message "lockin", so that the Lock-in page follows. The main page sends the
@@ -22,7 +23,22 @@ const DEMODS = 8, PLLS = 2;
 const SPAN_SHARE = 25 / 32;   // the span over the output rate (plan Eq. 371)
 const FLAT_SHARE = 0.47;      // the top of the converter's flat band over fs (plan Eq. 376)
 const ROWS_KEPT = 400;        // rows this window keeps at most
-const FOLD_KEY = v => "scm-ui:/static/zoomspectrum.html:minimized-" + v;
+const PAGE_PATH = location.pathname.replace(/\/+$/, "") || "/";  // as header.js and units.js key the kept values
+const FOLD_KEY = v => "scm-ui:" + PAGE_PATH + ":minimized-" + v;
+// The window at /zoom (plan Section 99.17): the values kept under its old address, /static/zoomspectrum.html, copied
+// once to the new one where it has none, before they are read: splitter.js and header.js load after this script, and
+// units.js reads its kept unit only when this script attaches the unit list below.
+(function carryKeptValues() {
+    const OLD = "scm-ui:/static/zoomspectrum.html:", NEW = "scm-ui:" + PAGE_PATH + ":";
+    if (NEW === OLD) return;
+    try {
+        const keys = [];
+        for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+        for (const k of keys)
+            if (k && k.startsWith(OLD) && localStorage.getItem(NEW + k.slice(OLD.length)) === null)
+                localStorage.setItem(NEW + k.slice(OLD.length), localStorage.getItem(k));
+    } catch (_) { /* no storage: nothing kept */ }
+})();
 
 const plot = new Plot($("zs"), 16, () => requestDraw("zs"));
 const sgPlot = new Plot($("zs-sg"), 16, () => requestDraw("sg"));

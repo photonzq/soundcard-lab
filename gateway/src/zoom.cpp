@@ -213,8 +213,17 @@ CmdResult send_set(yyjson_mut_val* c) {
 
 }  // namespace
 
+// The window's page at a route of its own (plan Section 99.17; interfaces.md, Section 40.5): zoomspectrum.html at
+// /zoom, with a validator as the other pages (http_send_file); /static/zoomspectrum.html stays served as every file of
+// the pages' folder is.
+static int r_zoom_page(mg_connection* c, void*) {
+    http_send_file(c, web_dir() + "/zoomspectrum.html", "Cache-Control: no-cache\r\n");
+    return 200;
+}
+
 void zoom_init() {
     store_default("zoom", "zoom");
+    server_route("/zoom$", r_zoom_page);
 }
 
 // The page message {"type": "zoom", "action": "set" | "single" | "off" | "clear" | "stop" | "continue" |

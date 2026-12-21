@@ -3594,11 +3594,18 @@ console.log("the 3D waterfall window");
     };
     // The zoom spectrum window (framework_plan.md, Section 99.11; interfaces.md, Section 40.5): the spectrum's Zoom
     // opens it, and the frequency under the spectrum's cursor goes to it on the browser channel scm-spectrum-cursor.
+    // The spectrum's Zoom is a link to /zoom (plan Section 99.17): a plain click opens the window of 1200 by 820 pixels
     const nZoom = xyOpened.length;
     fire("spec-zoom");
-    check("zoom spectrum: the spectrum's Zoom opens /static/zoomspectrum.html in the window named scm-zoom (1 = yes)",
-          xyOpened.length - nZoom === 1 && xyOpened.at(-1).url === "/static/zoomspectrum.html" &&
-          xyOpened.at(-1).name === "scm-zoom" ? 1 : 0, 1, 0);
+    check("zoom spectrum: the spectrum's Zoom opens /zoom in the window named scm-zoom (1 = yes)",
+          xyOpened.length - nZoom === 1 && xyOpened.at(-1).url === "/zoom" &&
+          xyOpened.at(-1).name === "scm-zoom" && xyOpened.at(-1).features === "popup,width=1200,height=820" ? 1 : 0, 1, 0);
+    (listeners["spec-zoom"] || []).forEach(fn => fn({button: 0, ctrlKey: true}));
+    check("zoom spectrum: Ctrl and a click leaves the link to the browser (1 = no pop-up)",
+          xyOpened.length - nZoom === 1 ? 1 : 0, 1, 0);
+    check("zoom spectrum: a link to /zoom in the window scm-zoom, not a button (1 = yes)",
+          /<a id="spec-zoom" class="small" href="\/zoom" target="scm-zoom"/.test(fs.readFileSync(path.join(WEB, "index.html"),
+          "utf8")) ? 1 : 0, 1, 0);
     const cursorCh = channelsOpened.find(c => c.name === "scm-spectrum-cursor");
     check("zoom spectrum: the page opens the browser channel scm-spectrum-cursor (1 = yes)", cursorCh ? 1 : 0, 1, 0);
     if (cursorCh && run("specMap")) {

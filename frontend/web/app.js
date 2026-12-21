@@ -1517,15 +1517,23 @@ $("sg-3d").addEventListener("click", () => {
 });
 
 // ---- the zoom spectrum window (framework_plan.md, Section 99.11; interfaces.md, Section 40.5) --------------------------
-// The spectrum's Zoom opens /static/zoomspectrum.html in the window named scm-zoom (the Lock-in page's Zoom opens the same
-// window with a demodulator chosen). That window has a connection of its own; the frequency under this spectrum's
+// The spectrum's Zoom, a link to /zoom (plan Section 99.17), opens the window named scm-zoom; a plain left click opens it
+// as a window of 1200 by 820 pixels, and the link's other uses (a middle click, Ctrl or Shift and a click, the address
+// copied) stay (the Lock-in page's Zoom spectrum opens the same window with a demodulator chosen). That window has a
+// connection of its own; the frequency under this spectrum's
 // cursor goes to it on the browser channel scm-spectrum-cursor while the mouse hovers over the spectrum, at most every
 // 50 ms and when it changes, and the window keeps the last one for its centre "Spectrum cursor".
-$("spec-zoom").addEventListener("click", () => {
-    const w = typeof window.open === "function" ?
-        window.open("/static/zoomspectrum.html", "scm-zoom", "popup,width=1200,height=820") : null;
-    if (w && w.focus) w.focus();
-});
+$("spec-zoom").addEventListener("click", ev => openZoom(ev, "/zoom"));
+// A plain left click on a link to the zoom window: the window of 1200 by 820 pixels, as the buttons opened it; where the
+// browser refuses the pop-up, the link opens as a link.
+function openZoom(ev, url) {
+    ev = ev || {};
+    if ((ev.button ?? 0) !== 0 || ev.ctrlKey || ev.shiftKey || ev.metaKey || ev.altKey) return;
+    const w = typeof window.open === "function" ? window.open(url, "scm-zoom", "popup,width=1200,height=820") : null;
+    if (!w) return;
+    if (ev.preventDefault) ev.preventDefault();
+    if (w.focus) w.focus();
+}
 const cursorChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("scm-spectrum-cursor") : null;
 let cursorSentHz = NaN, cursorSentAt = -Infinity;
 function sendCursor(hz) {

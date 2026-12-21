@@ -362,7 +362,10 @@ function pageElement(tag, a = {}) {
         appendChild(k) { this.childNodes.push(node(k)); return k; },
         replaceChild(n, o) { const i = this.childNodes.indexOf(o); if (i >= 0) this.childNodes[i] = n; },
         after() {}, cloneNode() { return this; }, contains: () => false,
-        setAttribute() {}, getAttribute: () => null, removeAttribute() {}, hasAttribute: () => false,
+        // attributes kept, so that a link's address the page sets can be read back (the Zoom spectrum link)
+        setAttribute(k, v) { (this.attrs || (this.attrs = {}))[k] = String(v); },
+        getAttribute(k) { return this.attrs && k in this.attrs ? this.attrs[k] : null; },
+        removeAttribute(k) { if (this.attrs) delete this.attrs[k]; }, hasAttribute: () => false,
         getContext() { return this.ctx || (this.ctx = canvasContext()); },
         getBoundingClientRect: () => ({left: 0, top: 0, width: 600, height: 300}),
         checkValidity() {
@@ -418,9 +421,10 @@ class PageSocket {
 }
 PageSocket.OPEN = 1;
 const pageStore = {};
+const zoomOpened = [];  // window.open's calls: the Zoom spectrum link's pop-up
 const pageSandbox = {
     console,
-    window: {devicePixelRatio: 1},
+    window: {devicePixelRatio: 1, open: (url, name, features) => { zoomOpened.push({url, name, features}); return {focus() {}}; }},
     location: {host: "127.0.0.1:8765", pathname: "/lockin"},
     localStorage: {getItem: k => (k in pageStore ? pageStore[k] : null), setItem: (k, v) => { pageStore[k] = String(v); }},
     document: {
@@ -1520,6 +1524,27 @@ console.log("the PLL lines and the Show tickboxes");
           rec.texts.some(t => t.includes("no demodulator ticked in Demodulators shown")) ? 1 : 0, 1, 0);
     pageEls["li-show-d1"].checked = true;
     void want;
+}
+
+console.log("the Zoom spectrum link (plan Section 99.17)");
+{
+    const html = fs.readFileSync(path.join(WEB, "lockin.html"), "utf8");
+    check("a link to /zoom in the window scm-zoom, not a button (1 = yes)",
+          /<a id="li-zoom" href="\/zoom\?demod=0" target="scm-zoom"/.test(html) ? 1 : 0, 1, 0);
+    const z = pageEls["li-zoom"];
+    pageEls["li-demod"].value = "3";
+    pageEls["li-demod"].dispatch("change");
+    check(`its address follows the demodulator selected ("${z.getAttribute("href")}") (1 = /zoom?demod=3)`,
+          z.getAttribute("href") === "/zoom?demod=3" ? 1 : 0, 1, 0);
+    const n0 = zoomOpened.length;
+    let prevented = false;
+    z.dispatch("click", {button: 0, preventDefault() { prevented = true; }});
+    const o = zoomOpened[zoomOpened.length - 1];
+    check("a plain click opens the window of 1200 by 820 pixels named scm-zoom with demodulator 4 (1 = yes)",
+          zoomOpened.length === n0 + 1 && o.url === "/zoom?demod=3" && o.name === "scm-zoom" &&
+          o.features === "popup,width=1200,height=820" && prevented ? 1 : 0, 1, 0);
+    z.dispatch("click", {button: 0, ctrlKey: true, preventDefault() { prevented = false; }});
+    check("Ctrl and a click leaves the link to the browser (1 = no pop-up)", zoomOpened.length === n0 + 1 ? 1 : 0, 1, 0);
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
