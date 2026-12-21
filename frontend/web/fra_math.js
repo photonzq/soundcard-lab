@@ -178,14 +178,16 @@ function responseAt(freqs, db, deg, f0) {
             kind: "interpolated", f1: freqs[below], f2: freqs[above]};
 }
 
-// A result's rows normalized at f0: each [gain row, phase row] pair of `pairs` (H1, and H2 of a run with a reference
-// input) divided by its own value at f0 (responseAt), its gains less that value's dB and its phases less its degrees,
-// wrapped; `unwrapped`, H1's unwrapped phase where the result has one, less H1's degrees. Returns {rows, unwrapped, at}
-// (at: H1's value at f0), or {problem} (responseAt's {lo, hi}, or null) when H1 has no value at f0; a later pair
+// A result's rows normalized at f0: the gain row of each [gain row, phase row] pair of `pairs` (H1, and H2 of a run
+// with a reference input) divided by its own gain at f0 (responseAt), its dB less that value's dB. The phase rows stay
+// as measured: dividing them by the phase at f0 too would turn the response by one angle at every frequency, which no
+// response with real coefficients does (framework_plan.md, Sections 113.9 and 115); `unwrapped`, H1's unwrapped phase
+// where the result has one, stays as it is too. Returns {rows, unwrapped, at} (at: H1's value at f0, its gain divided
+// out and its phase not), or {problem} (responseAt's {lo, hi}, or null) when H1 has no value at f0; a later pair
 // without one is left as it is.
 function normalizeRows(rows, pairs, f0, unwrapped) {
     const out = rows.map(r => (Array.isArray(r) ? r.slice() : r));
-    let at = null, un = Array.isArray(unwrapped) ? unwrapped.slice() : unwrapped;
+    let at = null;
     for (let k = 0; k < pairs.length; ++k) {
         const [g, p] = pairs[k];
         if (!Array.isArray(rows[g]) || !Array.isArray(rows[p])) continue;
@@ -194,14 +196,10 @@ function normalizeRows(rows, pairs, f0, unwrapped) {
             if (k === 0) return {problem: v};
             continue;
         }
-        if (k === 0) {
-            at = v;
-            if (Array.isArray(un)) un = un.map(x => (Number.isFinite(x) ? x - v.deg : x));
-        }
+        if (k === 0) at = v;
         out[g] = rows[g].map(x => (Number.isFinite(x) ? x - v.db : x));
-        out[p] = rows[p].map(x => (Number.isFinite(x) ? wrap180(x - v.deg) : x));
     }
-    return {rows: out, unwrapped: un, at};
+    return {rows: out, unwrapped: Array.isArray(unwrapped) ? unwrapped.slice() : unwrapped, at};
 }
 
 // A normalized result's rows as measured: H1's gain plus normDb and its phase plus normDeg, wrapped, normDb and normDeg

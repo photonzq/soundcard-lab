@@ -424,17 +424,12 @@ void fra_thd_follows(const std::vector<std::vector<double>>& measured, std::vect
 void fra_renormalize(std::vector<std::vector<double>>* rows, std::complex<double> h1k) {
     if (rows == nullptr) return;
     auto& out = *rows;
+    // the gains only: the normalization at 1 kHz divides by a magnitude, the phases stay (plan Section 115)
     const double db = 20.0 * std::log10(std::max(std::abs(h1k), 1e-300));
-    const double deg = std::arg(h1k) * (180.0 / kPi);
-    const int pairs[2][2] = {{1, 2}, {3, 4}};
-    for (const auto& pr : pairs) {
-        if (static_cast<size_t>(pr[1]) >= out.size()) continue;
-        auto& g = out[pr[0]];
-        auto& p = out[pr[1]];
-        for (size_t i = 0; i < g.size(); ++i) {
-            if (std::isfinite(g[i])) g[i] -= db;
-            if (std::isfinite(p[i])) p[i] = wrap_deg(p[i] - deg);
-        }
+    for (const int r : {1, 3}) {
+        if (static_cast<size_t>(r) >= out.size()) continue;
+        for (double& g : out[r])
+            if (std::isfinite(g)) g -= db;
     }
 }
 
@@ -457,11 +452,14 @@ void fra_unfilter(std::vector<std::vector<double>>* rows, int response, int ref,
     for (size_t i = 0; i < n; ++i) h[i] = hr[i] / hq[i];
 
     if (normalized) {
+        // the gain kept normalized at 1 kHz: the filter's magnitude there divided out, its phase not (plan Section 115)
         const FilterRatio ratio = filter_ratio(response, ref);
         const double f1k = 1000.0;
         std::complex<double> h1k(1.0, 0.0);
         filter_ratio_eval(ratio, &f1k, 1, &h1k);
-        for (size_t i = 0; i < n; ++i) h[i] /= h1k;
+        const double m = std::abs(h1k);
+        if (m > 0.0)
+            for (size_t i = 0; i < n; ++i) h[i] /= m;
     }
 
     const int pairs[2][2] = {{1, 2}, {3, 4}};

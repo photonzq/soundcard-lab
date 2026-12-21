@@ -558,13 +558,13 @@ void copy_info(Trace* t, yyjson_mut_val* r, std::initializer_list<const char*> s
 }
 
 // The stepped-sine result's columns (engine/src/results_layout.h, kFraRows), named as the FRA page's Export CSV names
-// them: H1 and H2 with a reference input, the gain relative to 1 kHz when normalized, the plain gain otherwise; the
-// harmonics are hd2 to hd4, so that "h2" means only the H2 estimator.
+// them: H1 and H2 with a reference input, the gain relative to 1 kHz when normalized (the phase as measured, plan
+// Section 115), the plain gain otherwise; the harmonics are hd2 to hd4, so that "h2" means only the H2 estimator.
 std::vector<std::string> fra_columns(bool dual, bool normalized) {
     std::vector<std::string> head;
     if (dual) head = {"frequency_hz", "h1_db", "h1_phase_deg", "h2_db", "h2_phase_deg", "coherence"};
     else if (normalized)
-        head = {"frequency_hz", "relative_gain_db", "relative_phase_deg", "unused_db", "unused_deg", "unused"};
+        head = {"frequency_hz", "relative_gain_db", "phase_deg", "unused_db", "unused_deg", "unused"};
     else head = {"frequency_hz", "gain_db", "phase_deg", "unused_db", "unused_deg", "unused"};
     for (const char* c : {"thd_dbc", "hd2_dbc", "hd3_dbc", "hd4_dbc", "snr_db"}) head.push_back(c);
     return head;

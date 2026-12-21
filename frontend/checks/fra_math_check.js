@@ -290,17 +290,24 @@ console.log("9. The history's 1k Norm switch (framework_plan.md, Section 88): th
     check("a run from 2 kHz to 20 kHz: no value at 1 kHz, its range given (Hz, lo + hi)", out.lo + out.hi, 22000, 0);
     check("  and nothing else (1 = no kind)", out.kind === undefined ? 1 : 0, 1, 0);
     check("no point with both a gain and a phase: null (1 = yes)", responseAt([1000], [null], [0], 1000) === null ? 1 : 0, 1, 0);
-    // normalizing: H1 reads 0 dB and 0 degrees at 1 kHz; H2's pair divided by its own value; then undone
+    // normalizing (plan Section 115): H1 reads 0 dB at 1 kHz and keeps its phase; H2's gain divided by its own gain at
+    // 1 kHz; then undone
     const rows = [f, f.map(x => cdb(lp1(x))), f.map(x => cdeg(lp1(x))), f.map(x => cdb(lp1(x)) + 6),
                   f.map(x => cdeg(lp1(x)) + 30)];
-    const n = normalizeRows(rows, [[1, 2], [3, 4]], 1000, undefined);
+    const un = f.map(x => cdeg(lp1(x)) - 360);  // an unwrapped phase of its own, on another branch
+    const n = normalizeRows(rows, [[1, 2], [3, 4]], 1000, un);
     const n1 = responseAt(f, n.rows[1], n.rows[2], 1000), n2 = responseAt(f, n.rows[3], n.rows[4], 1000);
     check("normalized: H1 at 1 kHz, interpolated again (dB)", n1.db, 0, 1e-9);
-    check("normalized: H1's phase at 1 kHz (deg)", n1.deg, 0, 1e-9);
-    check("normalized: H2 by its own value at 1 kHz (dB)", n2.db, 0, 1e-9);
+    check("normalized: H1's phase at 1 kHz as measured, -45 degrees, the low-pass's at its corner (deg)",
+          n1.deg, cdeg(lp1(1000)), 1e-9);
+    check("normalized: the phase rows as measured (deg, the largest change of H1's and H2's)",
+          Math.max(...[2, 4].flatMap(r => n.rows[r].map((x, k) => Math.abs(x - rows[r][k])))), 0, 0);
+    check("normalized: the unwrapped phase kept as it is (deg, the largest change)",
+          Math.max(...n.unwrapped.map((x, k) => Math.abs(x - un[k]))), 0, 0);
+    check("normalized: H2 by its own gain at 1 kHz (dB)", n2.db, 0, 1e-9);
     check("normalized: the point at 885.9 Hz (dB), its gain less the value at 1 kHz",
           n.rows[1][9], cdb(lp1(f[9])) - (-3.042114), 1e-5);
-    const d = denormalizeRows(n.rows, n.at.db, n.at.deg, undefined);
+    const d = denormalizeRows(n.rows, n.at.db, 0, undefined);  // the gateway's norm_deg for such a result: 0
     check("undone with the value divided by: H1 as before (dB, the largest error)",
           Math.max(...d.rows[1].map((x, k) => Math.abs(x - rows[1][k]))), 0, 1e-9);
     check("undone: H1's phase as before (deg, the largest error)",

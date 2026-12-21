@@ -27,8 +27,8 @@ const fitUi = FraFit.mount({
             FraHistory.setNorm(to.id, on, measured);
         return FraHistory.normShown(to.id, measured);
     },
-    // a table fitted relative to a reference, times that reference as measured (null once it is gone)
-    timesBasis: (rel, r) => timesBasis(rel, r),
+    // a table's response as a model of the measurement as measured (null once its reference is gone)
+    measuredModel: (t, r) => asMeasuredModel(t, r),
 });
 const cancel = el("cancel");
 const alignRun = el("align-run");
@@ -491,8 +491,8 @@ function showState() {
             "phase are the Response input's relative to the Reference input's." :
             swept ? "The stimulus's samples as rendered for the output are the reference, placed on the input's time " +
                 "line by the streams' time stamps, which sets time zero." :
-            el("normalize").checked ? "Normalize at 1 kHz divides every point by the measured 1 kHz point, which so " +
-                "reads 0 dB and 0°." :
+            el("normalize").checked ? "Normalize at 1 kHz divides the gain at every point by the gain measured at " +
+                "1 kHz, which so reads 0 dB; the phase stays as measured." :
                 "Gain is the response over the stimulus as played, in the ratio Units sets (FS/FS under Full scale: " +
                 "0 dB when the input reads the level played). Phase is relative to the stimulus, with the path's " +
                 "delay removed: the delay kept (Align delay), or else one found from a 0.35 s noise burst before " +
@@ -720,13 +720,13 @@ function displayResult() {
             ended ? " · incomplete: what was measured before the run ended" : " · measuring: the result so far";
         // a stepped single-channel curve is normalized only once its 1 kHz point is measured (the user's choice)
         const pendingNorm = !swept && data.partial && !data.normalized && data.reference < 0 && el("normalize").checked;
-        const normNote = data.normalized ? " · normalized at 1 kHz" +
+        const normNote = data.normalized ? (phaseDivided(data) ? " · normalized at 1 kHz" : " · gain normalized at 1 kHz") +
             (data.norm_view?.kind === "interpolated" ? " (interpolated)" : "") : "";
         const input = data.reference >= 0 ?
             "Input " + (data.response + 1) + " / Input " + (data.reference + 1) + normNote :
             "Input " + (data.response + 1) + (data.normalized ? normNote : " / stimulus" +
                 (!pendingNorm ? "" : ended ? ", not normalized: its 1 kHz point was not measured" :
-                    ", normalized at 1 kHz once that point is measured"));
+                    ", gain normalized at 1 kHz once that point is measured"));
         const external = swept && data.excitation === 6;
         const reference = data.reference >= 0 ? "recorded phase reference" :
             external ? "trigger phase reference" : "stimulus phase reference";
@@ -1165,6 +1165,16 @@ function fraLabelMargin(ctx, labels, least = 60) {
     return Math.max(least, Math.ceil(widest) + 10);
 }
 
+// Whether a result's phase was divided by its value at 1 kHz: a run normalized when measured before the program kept
+// that value. The 1k Norm switch and the gateway's normalization divide the gain only (framework_plan.md, Section 115),
+// and a run kept from before with its value is shown with its phase as measured (normView).
+const phaseDivided = r => !!r.normalized && !r.norm_view && !Number.isFinite(r.norm_deg);
+// Where a result's phase unwraps from (unwrapPhase's anchor): the 1 kHz point of a run whose phase was divided by its
+// 1 kHz value, which so reads 0 there; otherwise none (-1), the phase unwrapping from its first point whether the gain
+// is shown normalized or not. f: the result's frequencies, its rows[0].
+function phaseAnchor(r, f = r.rows[0]) {
+    return phaseDivided(r) ? f.indexOf(1000) : -1;
+}
 function unwrapPhase(values, anchor) {
     let previous = null;
     let offset = 0;
@@ -1341,30 +1351,36 @@ function interpLog(fs, vs, f) {
 const HISTORY_COLOURS = ["--ch1", "--ch2", "--ch3", "--ch4", "--cross", "--marker"];
 const historyColourVar = id => HISTORY_COLOURS[FraHistory.colour(id) % HISTORY_COLOURS.length];
 
-// ---- the 1k Norm switch (framework_plan.md, Section 88; interfaces.md, Section 30.6) ----
-// A measurement as the history shows it: as measured, or switched. Switched on, H1 (and H2 of a run with a reference
-// input) is divided by its own value at 1 kHz: the 1 kHz point where the run measured one, else the value interpolated
-// against log f between the points on either side (fra_math.js, responseAt). Switched off, a run normalized when
-// measured shows its corrected H1 as measured: the gateway's norm_db and norm_deg, the value it divided by, added back.
-// The view is kept per result object, so a partial result that arrives makes a new one. normView gives {result} or
-// {problem: {text, title}}, the reason the switch cannot change, which the history's note line shows.
+// ---- the 1k Norm switch (framework_plan.md, Sections 88 and 115; interfaces.md, Section 30.6) ----
+// A measurement as the history shows it: as measured, or switched. Switched on, the gain of H1 (and of H2 with a
+// reference input) is divided by its own gain at 1 kHz: the 1 kHz point where the run measured one, else the value
+// interpolated against log f between the points on either side (fra_math.js, responseAt); the phase stays as measured
+// (Section 115). Switched off, a run normalized when measured shows its corrected H1 as measured: the gateway's norm_db
+// and norm_deg, the value it divided by, added back (norm_deg is 0 since the gateway divides the gain only). A run kept
+// from before that, its phase divided by its phase at 1 kHz too, is shown switched on with norm_deg added back to its
+// phase, so that it reads as the others do. The view is kept per result object, so a partial result that arrives makes
+// a new one. normView gives {result} or {problem: {text, title}}, the reason the switch cannot change, which the
+// history's note line shows.
 const NORM_HZ = 1000;
 const normViews = new WeakMap();
 function normView(result, on, no) {
-    if (!!result.normalized === on) return {result};
+    const restore = on && !!result.normalized && Number.isFinite(result.norm_db) && Number.isFinite(result.norm_deg) &&
+        result.norm_deg !== 0;
+    if (!!result.normalized === on && !restore) return {result};
     const kept = normViews.get(result);
     if (kept && kept.on === on) return kept.view;
     let view;
-    if (on) {
+    if (restore) {
+        // the phase as measured: the 1 kHz phase it was divided by added back; the gain stays normalized
+        const d = denormalizeRows(result.rows, 0, result.norm_deg, result.unwrapped_phase_deg);
+        view = {result: {...result, rows: d.rows, unwrapped_phase_deg: d.unwrapped}};
+    } else if (on) {
         const swept = result.method === "impulse";
         const pairs = result.reference >= 0 && !swept && result.rows.length >= 5 ? [[1, 2], [3, 4]] : [[1, 2]];
         const n = normalizeRows(result.rows, pairs, NORM_HZ, result.unwrapped_phase_deg);
         if (n.problem === undefined) {
-            // H1's unwrapped phase, 0 at 1 kHz: kept from the result's own, or unwrapped from the point nearest 1 kHz,
-            // since an interpolated value has no point of its own to anchor the unwrapping at
-            const unwrapped = Array.isArray(n.unwrapped) ? n.unwrapped :
-                unwrapPhase(n.rows[2], nearestIndex(n.rows[0], NORM_HZ));
-            view = {result: {...result, rows: n.rows, unwrapped_phase_deg: unwrapped, normalized: true,
+            // the phase and its unwrapped form as they were: the gain alone is divided
+            view = {result: {...result, rows: n.rows, unwrapped_phase_deg: n.unwrapped, normalized: true,
                              norm_view: {on: true, kind: n.at.kind, f1: n.at.f1, f2: n.at.f2}}};
         } else if (n.problem) {
             const p = n.problem;
@@ -1394,15 +1410,26 @@ function shownResult(entry) {
     const on = FraHistory.normShown(entry.id, !!entry.result.normalized);
     return normView(entry.result, on, entry.no).result || entry.result;
 }
-// The measurement picked last as the curve fit takes it (fra_fit.js; interfaces.md, Section 13.8): H1 as measured, a
-// result normalized when measured with its 1 kHz value added back (normView), as frequencies, real and imaginary parts
-// and each point's SNR (null where it has none); null without a measurement. With another measurement marked Ref, H1
-// relative to the reference (the user's request): both as measured, the reference interpolated against log f as the
-// plots do it (relativeTo), null beyond the reference's frequencies, and each point's SNR from both, the noise powers
-// relative to the signal adding. normalizedOnly and refNormalizedOnly: the measurement or the reference measured
-// normalized before the program kept the value it was divided by, so taken as shown; relative: the reference's
-// {id, no}, or null.
+// The measurement picked last as the curve fit takes it (fra_fit.js; interfaces.md, Section 13.8): H1 as the plots
+// show it, with each point's SNR (null where it has none), as frequencies, real and imaginary parts; null without a
+// measurement. Its gain is as the 1k Norm switch shows it, which divides the gain only (Section 115), and with another
+// measurement marked Ref it is relative to the reference as shown (Section 114): the reference interpolated against
+// log f as the plots do it (relativeTo), null beyond the reference's frequencies, and each point's SNR from both, the
+// noise powers relative to the signal adding (Eq. 470). It is made from both as measured (a run normalized when
+// measured with its 1 kHz value added back), and shown_db, the dB by which the plots show that ratio's gain above its
+// gain as measured (shownDb), then raises it: a constant, which the fit keeps, so that its overlay and its entry in the
+// list follow the switches when they change later (asMeasuredModel). normalizedOnly and refNormalizedOnly: the
+// measurement or the reference measured normalized before the program kept the value it was divided by, so taken as
+// shown; relative: the reference's {id, no}, or null.
 const asMeasured = e => normView(e.result, false, e.no).result || e.result;
+// The dB by which the plots show an entry's gain above its gain as measured: the 1k Norm switch's divisor, the same at
+// every point (normalizeRows, denormalizeRows), read at the first point both have; 0 when it is shown as measured.
+function shownDb(e) {
+    const s = shownResult(e), m = asMeasured(e);
+    if (s === m) return 0;
+    const k = s.rows[1].findIndex((v, i) => Number.isFinite(v) && Number.isFinite(m.rows[1][i]));
+    return k >= 0 ? s.rows[1][k] - m.rows[1][k] : 0;
+}
 const fitArrays = new WeakMap();
 function fitMeasurement() {
     const entry = FraHistory.last();
@@ -1433,33 +1460,45 @@ function fitMeasurement() {
         }
         fitArrays.set(r, {refR, a});
     }
-    return {entry, ...a, label: historyText(entry), normalizedOnly: !!r.normalized,
-            refNormalizedOnly: !!(refR && refR.normalized), relative: refR ? {id: ref.id, no: ref.no} : null};
+    const sDb = shownDb(entry) - (refR ? shownDb(ref) : 0), g = 10 ** (sDb / 20);
+    const scaled = list => (sDb ? list.map(v => (v === null ? null : v * g)) : list);
+    return {entry, f: a.f, re: scaled(a.re), im: scaled(a.im), snr: a.snr, shown_db: sDb, label: historyText(entry),
+            normalizedOnly: !!r.normalized, refNormalizedOnly: !!(refR && refR.normalized),
+            relative: refR ? {id: ref.id, no: ref.no} : null};
 }
-// A synthesized result {rows: [f, dB, deg], unwrapped_phase_deg} of a table fitted relative to a reference (its
-// relative_to, {id, no}) times that reference as measured, at the result's own frequencies: a model of the measurement
-// itself, which the plots then show as they show the measurement. The result as it is without relative_to; null once
-// the reference is gone.
-function timesBasis(rel, r) {
-    if (!rel) return r;
-    const e = FraHistory.get(rel.id);
-    if (!e) return null;
-    const c = curveOf(asMeasured(e)), f = r.rows[0];
-    const db = f.map(x => interpLog(c.f, c.db, x)), deg = f.map(x => interpLog(c.f, c.deg, x));
+// A table's synthesized response {rows: [f, dB, deg], unwrapped_phase_deg} as a model of the measurement as measured
+// (Sections 114 and 115): its gain less the table's shown_db, the dB by which the data it was fitted to were shown above
+// their gain as measured, and times the reference as measured for a table fitted relative to one (relative_to), at the
+// response's own frequencies. The plots then show it as they show the measurement, so that the overlay is the table's
+// own response while the 1k Norm switches and the reference marked are as when it was fitted, and follows them when
+// they change. The response as it is for a table with neither; null once the reference is gone.
+function asMeasuredModel(t, r) {
+    const shift = t && Number.isFinite(t.shown_db) ? t.shown_db : 0, rel = t ? t.relative_to : null;
+    if (!rel && !shift) return r;
+    const f = r.rows[0];
+    let db = f.map(() => 0), deg = f.map(() => 0);
+    if (rel) {
+        const e = FraHistory.get(rel.id);
+        if (!e) return null;
+        const c = curveOf(asMeasured(e));
+        db = f.map(x => interpLog(c.f, c.db, x));
+        deg = f.map(x => interpLog(c.f, c.deg, x));
+    }
     const add = (v, b) => (Number.isFinite(v) && b !== null ? v + b : null);
-    return {...r, rows: [f, r.rows[1].map((v, i) => add(v, db[i])),
-                         r.rows[2].map((v, i) => { const s = add(v, deg[i]); return s === null ? null : wrap180(s); })],
+    return {...r, rows: [f, r.rows[1].map((v, i) => add(v, db[i] === null ? null : db[i] - shift)),
+                         r.rows[2].map((v, i) => { const x = add(v, deg[i]); return x === null ? null : wrap180(x); })],
             unwrapped_phase_deg: r.unwrapped_phase_deg.map((v, i) => add(v, deg[i]))};
 }
-// The curve fit's response over the measurement picked last (fra_fit.js), as that measurement is shown: normalized at
-// 1 kHz by the same value where it is shown so, the shown result's fields (its gain's units) kept; null for none. A
-// table fitted relative to a reference is first multiplied by that reference as measured (timesBasis), so that the
-// plots, which show the measurement relative to the reference marked, show the table's own response when that is the
-// same reference: the two interpolations of it cancel exactly.
+// The curve fit's response over the measurement picked last (fra_fit.js), as that measurement is shown: the table's
+// response as a model of the measurement as measured (asMeasuredModel), then normalized at 1 kHz by the same value as
+// the measurement where it is shown so, the shown result's fields (its gain's units) kept; null for none. The plots
+// show the measurement relative to the reference marked, and so the overlay: with the reference and the switches as
+// when the table was fitted, the two interpolations of the reference cancel exactly and the overlay is the table's own
+// response.
 function fitOverlay(last) {
     const fit = fitUi.overlay();
     if (!fit || !last) return null;
-    const based = timesBasis(fit.relative_to, fit.result);
+    const based = asMeasuredModel(fit, fit.result);
     if (!based) return null;
     const o = {...fit, result: based};
     const shown = shownResult(last), measured = normView(last.result, false, last.no).result || last.result;
@@ -1482,9 +1521,11 @@ function fitOverlay(last) {
 function normWords(r) {
     if (!r || !r.normalized) return "";
     const v = r.norm_view;
-    if (!v) return "normalized at 1 kHz when measured";
-    return v.kind === "interpolated" ? `normalized at 1 kHz, interpolated between ${shortHz(v.f1)} and ${shortHz(v.f2)}` :
-        "normalized at its 1 kHz point";
+    if (!v) return phaseDivided(r) ? "normalized at 1 kHz when measured, its phase too" :
+        "gain normalized at 1 kHz when measured";
+    return v.kind === "interpolated" ?
+        `gain normalized at 1 kHz, interpolated between ${shortHz(v.f1)} and ${shortHz(v.f2)}` :
+        "gain normalized at its 1 kHz point";
 }
 // The refusal the note line shows (the user's choice), for the entry it belongs to, until the next action in the list.
 let normRefused = null;  // {id, text, title}
@@ -1505,7 +1546,7 @@ function migrateStored(history) {
 // A result's H1 sorted by frequency: the gain in dB, the unwrapped phase and each point's SNR in dB (null where it has
 // none), as the plots and the curve fit take a reference.
 function curveOf(r) {
-    const f = r.rows[0], anchor = r.normalized ? f.indexOf(1000) : -1;
+    const f = r.rows[0], anchor = phaseAnchor(r);
     const deg = r.unwrapped_phase_deg ?? unwrapPhase(r.rows[2], anchor), snr = snrValues(r);
     const order = f.map((_, n) => n).filter(n => f[n] > 0).sort((a, b) => f[a] - f[b]);
     const num = v => (Number.isFinite(v) ? v : null);
@@ -1530,7 +1571,7 @@ const relativeOn = () => !!FraHistory.ref();
 // A measurement's H1 against the reference at the measurement's own frequencies: the gain difference in dB and the
 // phase difference in degrees within +-180, null where either has no value or beyond the reference's frequencies.
 function relativeTo(r, curve) {
-    const f = r.rows[0], anchor = r.normalized ? f.indexOf(1000) : -1;
+    const f = r.rows[0], anchor = phaseAnchor(r);
     const deg = r.unwrapped_phase_deg ?? unwrapPhase(r.rows[2], anchor);
     const db = f.map((fr, n) => {
         const s = interpLog(curve.f, curve.db, fr);
@@ -1639,9 +1680,11 @@ function renderHistory() {
     put(el("hist-norm"), "disabled", !last);
     const normPressed = lastShown && lastShown.normalized ? "true" : "false";
     if (el("hist-norm").getAttribute("aria-pressed") !== normPressed) el("hist-norm").setAttribute("aria-pressed", normPressed);
-    put(el("hist-norm"), "title", !last ? "Normalizes the measurement picked last at 1 kHz, or shows it as measured" :
+    put(el("hist-norm"), "title", !last ? "Normalizes the gain of the measurement picked last at 1 kHz, or shows it as " +
+        "measured" :
         lastShown.normalized ? `Shown ${normWords(lastShown)}: a click shows it without the normalization` :
-            "Shown as measured: a click normalizes it at 1 kHz, by its 1 kHz point or between the points either side");
+            "Shown as measured: a click normalizes its gain at 1 kHz, by its 1 kHz point or between the points either " +
+            "side; the phase stays as measured");
     put(el("hist-save-rel"), "disabled", !last || !ref || last.id === ref.id);
     put(el("hist-fit"), "disabled", !last);
     // a swept run's harmonics (1/24 octave apart) and room parameters (per band), whose frequencies are not the
@@ -1826,7 +1869,7 @@ function drawLimits(p, xpos, ypos, fMin, fMax, shown = v => v) {
 function loopPoints(r) {
     const rows = r.rows, f = rows[0], shift = marginsShift();
     const dual = r.reference >= 0 && r.method !== "impulse";
-    const anchor = r.normalized ? f.indexOf(1000) : -1;
+    const anchor = phaseAnchor(r);
     const critical = el("margins").value === "0" ? 0 : -180;
     const series = (dual ? [[1, 2], [3, 4]] : [[1, 2]]).map(([g, ph], i) => {
         const deg = i === 0 && r.unwrapped_phase_deg ? r.unwrapped_phase_deg : unwrapPhase(rows[ph], anchor);
@@ -2030,7 +2073,7 @@ function drawResponse(due) {
         const wrapped = phase && el("wrap-phase").checked;
         const delay = item.id === "delay";
         const smooth = item.id === "magnitude" || delay ? Number(el("smooth")?.value || 0) : 0;
-        const anchor = phase && result.normalized ? frequencies.indexOf(1000) : -1;
+        const anchor = phase ? phaseAnchor(result, frequencies) : -1;
         // The series to draw, each {f, v, colour, dash, hollow, label, swept}. The magnitude, the phase and the group
         // delay draw every measurement shown in the history (Section 30.6), in its colour, H2 dashed beside H1, the one
         // picked last on top; with a measurement marked Ref, each measurement's H1 relative to it instead, the
@@ -2063,7 +2106,7 @@ function drawResponse(due) {
                     return [{f, v, colour, dash: fitted, hollow: false, label: tag, swept: rSwept}];
                 }
                 const rDual = r.reference >= 0 && !rSwept, sc = gainScale(r);
-                const anchorR = r.normalized ? f.indexOf(1000) : -1;
+                const anchorR = phaseAnchor(r, f);
                 return item.rows.slice(0, rDual ? 2 : 1).map((row, i) => {
                     let v;
                     if (delay) {  // seconds, from the phase (fra_math.js); smoothed as the magnitude is
@@ -2993,7 +3036,8 @@ function saveResultCsv(result, no) {
     const dual = result.reference >= 0 && !swept;
     const hasDist = !swept && result.rows.length >= 10 && result.rows[6].some(Number.isFinite);
     let headers = dual ? "frequency_hz,h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence" :
-        (result.normalized ? "frequency_hz,relative_gain_db,relative_phase_deg" : "frequency_hz,gain_db,phase_deg");
+        (!result.normalized ? "frequency_hz,gain_db,phase_deg" : phaseDivided(result) ?
+            "frequency_hz,relative_gain_db,relative_phase_deg" : "frequency_hz,relative_gain_db,phase_deg");
     const rows = result.rows.slice(0, dual ? 6 : 3);
     if (hasDist) {
         headers += ",thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc";  // hd: harmonics, as the gateway's CSV names them

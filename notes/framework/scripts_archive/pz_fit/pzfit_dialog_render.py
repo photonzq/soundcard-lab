@@ -11,8 +11,11 @@ knocked off by hand: Fixed Order 6/6 with Cancel pairs, the fit copied into tabl
 and Refine answered the same way. Last, the fit relative to the reference marked (Section 114): A times a known
 response L is put into the list as the measurement H, with L marked Ref; the page must send H/L, which is A, so that the
 gateway's fit is A's own; the overlay, drawn relative to L, must be the table's own response, and Add to the list must
-add the table times L. L is then unmarked, and deleted. Each view is saved as a PNG; the console's JavaScript errors
-are printed.
+add the table times L. L is then unmarked, and deleted. Then the fit of the data as shown (Section 115): A with its
+1k Norm switch on, which divides the gain only, is fitted again; the data sent must be A's divided by its gain at 1 kHz,
+the table A's roots with K divided so too, the overlay the table's own response; switched off, the status line must say
+that the 1k Norm has changed and the overlay must follow A as measured. Each view is saved as a PNG; the console's
+JavaScript errors are printed.
 
     python pzfit_dialog_render.py OUT_DIR [--check-exe PATH] [--width 1600 --height 1100]
 """
@@ -379,6 +382,67 @@ async def relative_fit(cdp, args, out):
     await cdp.shot(out / "fit_relative_ref_gone.png")
 
 
+async def norm_fit(cdp, args, out):
+    """The fit of the data as shown with the 1k Norm switch on (framework_plan.md, Section 115): response A picked last
+    with no reference marked, its 1k Norm switch on, which divides the gain by its gain at 1 kHz and keeps the phase;
+    the page must send A so divided, so that the gateway's fit has A's roots and its K divided by A's gain at 1 kHz;
+    the overlay must be the table's own response over the data shown; with the switch off again, the status line must
+    say that the 1k Norm has changed since and the overlay must follow A as measured, the switch's divisor added back."""
+    import math
+    ref = json.loads((REPO / "gateway" / "checks" / "data" / "pzfit_reference.json").read_text(encoding="utf-8"))
+    c = ref["cases"]["A"]
+    a = [complex(x, y) for x, y in zip(c["re"], c["im"])]
+    id_a = await cdp.js("FraHistory.list().find(e => e.key === 'render:A').id")
+    await cdp.js(f"(() => {{ if (FraHistory.ref()) FraHistory.toggleRef(FraHistory.ref().id);"
+                 f" if (FraHistory.isShown({id_a})) FraHistory.toggle({id_a}); FraHistory.toggle({id_a}); }})()")
+    await asyncio.sleep(0.3)
+    if not await cdp.js(f"FraHistory.normShown({id_a}, false)"):
+        await cdp.js("document.getElementById('fra-hist-norm').click()")
+        await asyncio.sleep(0.3)
+    print(f"  A picked last, 1k Norm on: {await cdp.js(f'FraHistory.normShown({id_a}, false)')}; the of-line: "
+          + await cdp.js("document.getElementById('fra-fit-of').textContent"))
+    await cdp.js("window.__sent.length = 0; document.getElementById('fra-fit-go').click()")
+    await asyncio.sleep(0.2)
+    req, reply = await answer_last(cdp, args, out, "norm_fit")
+    if reply is None:
+        return
+    shown = await cdp.js(f"shownResult(FraHistory.get({id_a})).rows")
+    k = min(range(len(c["f"])), key=lambda i: abs(math.log(c["f"][i] / 1000.0)))
+    g1k = shown[1][k] - 20 * math.log10(abs(a[k]))  # the dB the switch shows A's gain at, less A's own
+    worst = max(abs(abs(complex(x, y)) / abs(v) - 10 ** (g1k / 20)) for x, y, v in zip(req["re"], req["im"], a))
+    ph = max(abs(math.remainder(math.atan2(y, x) - math.atan2(v.imag, v.real), 2 * math.pi))
+             for x, y, v in zip(req["re"], req["im"], a))
+    print(f"  the data sent: A's gain shown {g1k:.4f} dB from A's own, every point within {worst:.1e} of that ratio, "
+          f"the phase as measured within {math.degrees(ph):.1e} deg")
+    e = next(x for x in ref["fits"] if x["name"] == "A, delay entered")["expect"]
+    print(f"  the fit: {reply.get('why')}, {reply.get('free_poles')} poles, {reply.get('free_zeros')} zeros, "
+          f"chi2/nu {reply.get('chi2_nu')}, K {reply.get('gain')}, its ratio to A's own fit's K "
+          f"{reply['gain'] / e['gain']:.6f} ({20 * math.log10(reply['gain'] / e['gain']):.4f} dB)")
+    print(f"    poles {roots_words(reply['poles'])}; zeros {roots_words(reply['zeros'])}")
+    print(f"  the fit kept: shown_db {await cdp.js(f'FraHistory.get({id_a}).fit.shown_db')}")
+    over = ("(() => { const own = fitUi.overlay(), o = fitOverlay(FraHistory.last()); if (!own || !o) return null;"
+            " let d = 0, p = 0; own.result.rows[0].forEach((x, i) => { const a = own.result.rows[1][i],"
+            " b = o.result.rows[1][i]; if (a === null || b === null) return; d = Math.max(d, Math.abs(a - b));"
+            " p = Math.max(p, Math.abs(((own.result.rows[2][i] - o.result.rows[2][i]) % 360 + 540) % 360 - 180)); });"
+            " return {dDb: d, dDeg: p}; })()")
+    print(f"  the overlay against the table's own response: {await cdp.js(over)}")
+    await cdp.shot(out / "fit_norm_on.png")
+    await cdp.js("document.getElementById('fra-hist-norm').click()")
+    await asyncio.sleep(0.3)
+    print("  1k Norm off: the status line: " + await cdp.js("document.getElementById('fra-fit-status').textContent"))
+    follow = await cdp.js(
+        f"(() => {{ const o = fitOverlay(FraHistory.last()), own = fitUi.overlay(), h = FraHistory.get({id_a}).result.rows;"
+        " if (!o) return null; let n = 0, d = 0, s = 0; o.result.rows[0].forEach((x, i) => {"
+        " const v = interpLog(h[0], h[1], x); if (v === null || o.result.rows[1][i] === null) return; n++;"
+        " d = Math.max(d, Math.abs(v - o.result.rows[1][i]));"
+        " s = Math.max(s, Math.abs(o.result.rows[1][i] - own.result.rows[1][i])); }); return {n, d, s}; })()")
+    print(f"    the overlay against A as measured, A interpolated: {follow['d']:.3f} dB at most over {follow['n']} "
+          f"points; raised above the table's own response by {follow['s']:.4f} dB")
+    await cdp.js("document.getElementById('fra-hist-norm').click()")
+    await asyncio.sleep(0.3)
+    print("  1k Norm on again: the status line: " + await cdp.js("document.getElementById('fra-fit-status').textContent"))
+
+
 async def run(args, cdp_port, url, out):
     async with ClientSession() as http:
         for _ in range(100):
@@ -428,6 +492,7 @@ async def run(args, cdp_port, url, out):
             if args.check_exe:
                 await end_to_end(cdp, args, out)
                 await relative_fit(cdp, args, out)
+                await norm_fit(cdp, args, out)
             errors = [e for e in cdp.errors if "WebSocket" not in e and "/ws" not in e and "ERR_CONNECTION" not in e]
             print(f"  console errors (the WebSocket's left out): {len(errors)}")
             for e in errors:

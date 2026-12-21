@@ -1,0 +1,116 @@
+The checks of plan Section 115, the 1k Norm dividing the gain only and the fit of the data as shown.
+
+1. gateway/checks/fra_check.cpp on a release build of the change (its lines on the normalization, then the count):
+
+   ok   renormalize: row 1: value 0.000e+00, reference 0, error 0.00e+00, tolerance 1e-12
+   ok   renormalize: row 2: value 0.000e+00, reference 0, error 0.00e+00, tolerance 1e-12
+   ok   renormalize: row 3: value 0.000e+00, reference 0, error 0.00e+00, tolerance 1e-12
+   ok   renormalize: row 4: value 0.000e+00, reference 0, error 0.00e+00, tolerance 1e-12
+   ok   stepped start: normalize: value 1, reference 1, error 0.00e+00, tolerance 0e+00
+   ok   windows: column 0's phase as measured, the 1 kHz value's -20 deg not divided out (deg; Section 115): value 170, reference 170, error 0.00e+00, tolerance 1e-06
+   ok   windows: the normalized result's norm_db, the 1 kHz value (dB): value 2, reference 2, error 0.00e+00, tolerance 1e-09
+   ok   windows: the normalized result's norm_deg, 0: the phase is not divided (deg; Section 115): value 0, reference 0, error 0.00e+00, tolerance 1e-09
+   ok   windows: H1 plus norm_db is H1 as measured (column 4, dB): value 4, reference 4, error 0.00e+00, tolerance 1e-06
+   ok   calibration: H1 plus norm_db at column 0 is the corrected H1 (dB): value 0, reference 0, error 0.00e+00, tolerance 1e-06
+   ok   calibration: H1's phase plus norm_deg at column 0 is the corrected phase (deg): value 170, reference 170, error 0.00e+00, tolerance 1e-06
+   ok   calibration: H1 plus norm_db at column 6 is the corrected H1 (dB): value 9, reference 9, error 0.00e+00, tolerance 1e-06
+   ok   calibration: H1's phase plus norm_deg at column 6 is the corrected phase (deg): value -172, reference -172, error 0.00e+00, tolerance 1e-06
+   192 checks, 0 failed
+
+2. gateway/checks/files_check.cpp on the same build: 507 checks, 0 failed
+
+3. frontend/checks/fra_math_check.js, its lines on normalizeRows:
+
+  ok   a gain normalized at 1 kHz: the factors cancel: value 1, reference 1, error 0, tolerance 0
+  ok   a gain normalized at 1 kHz: unit: value "dB", reference "dB", error 0, tolerance exact
+9. The history's 1k Norm switch (framework_plan.md, Section 88): the value at 1 kHz measured or interpolated against log f, normalizing, and a normalization undone
+  ok   normalized: H1 at 1 kHz, interpolated again (dB): value -1.1102230246251565e-16, reference 0, error 1.1102230246251565e-16, tolerance 1e-9
+  ok   normalized: H1's phase at 1 kHz as measured, -45 degrees, the low-pass's at its corner (deg): value -45.00000000000001, reference -45, error 7.105427357601002e-15, tolerance 1e-9
+  ok   normalized: the phase rows as measured (deg, the largest change of H1's and H2's): value 0, reference 0, error 0, tolerance 0
+  ok   normalized: the unwrapped phase kept as it is (deg, the largest change): value 0, reference 0, error 0, tolerance 0
+  ok   normalized: H2 by its own gain at 1 kHz (dB): value -1.1102230246251565e-16, reference 0, error 1.1102230246251565e-16, tolerance 1e-9
+  ok   normalized: the point at 885.9 Hz (dB), its gain less the value at 1 kHz: value 0.5263157894736858, reference 0.5263158322759618, error 4.280227594577468e-8, tolerance 0.00001
+  ok   undone with the value divided by: H1 as before (dB, the largest error): value 2.0816681711721685e-16, reference 0, error 2.0816681711721685e-16, tolerance 1e-9
+  ok   undone: H1's phase as before (deg, the largest error): value 0, reference 0, error 0, tolerance 1e-9
+  ok   a range without 1 kHz is not normalized (1 = a problem): value 2000, reference 2000, error 0, tolerance 0
+all checks passed
+
+4. frontend/checks/fra_page_check.js, its 1k Norm block and its block on the curve fit's data:
+
+the 1k Norm switch (framework_plan.md, Sections 88 and 115)
+  ok   1k Norm: on once a measurement is picked (1 = enabled): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm: not pressed for a measurement shown as measured (1 = false): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm on: the gain less the value interpolated at 1 kHz, 3 dB: value "[-3,-1,1,3]", reference "[-3,-1,1,3]"
+  ok   1k Norm on: the phase as measured, the gain alone divided (Section 115): value "[-10,-20,-30,-40]", reference "[-10,-20,-30,-40]"
+  ok   1k Norm on: the phase unwrapped as when shown as measured: value "[-10,-20,-30,-40]", reference "[-10,-20,-30,-40]"
+  ok   1k Norm on: where the phase unwraps from, none (-1): value -1, reference -1, error 0, tolerance 0
+  ok   1k Norm on: pressed (1 = true): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm on: the list marks it 1k Norm (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm on: its title says between which points (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm on: the result line says it is interpolated (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm on: kept in this browser with the history's state (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm on: Save writes the comment line (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm on: Save's header names the relative gain and the phase: value "frequency_hz,relative_gain_db,phase_deg", reference "frequency_hz,relative_gain_db,phase_deg"
+  ok   1k Norm off again: the gain as measured: value "[0,2,4,6]", reference "[0,2,4,6]"
+  ok   1k Norm off again: nothing kept for it (1 = none): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm refused: the note line says why: value "#21 covers 2 kHz to 20 kHz, not 1 kHz: not normalized", reference "#21 covers 2 kHz to 20 kHz, not 1 kHz: not normalized"
+  ok     in the caution colour (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     and the measurement stays as measured (1 = not normalized): value 1, reference 1, error 0, tolerance 0
+  ok     the next action in the list ends the note (1 = the count again): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm: pressed for a measurement normalized when measured (1 = true): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm on, a run kept from before: the gain as kept: value "[-6,0,6]", reference "[-6,0,6]"
+  ok   1k Norm on, a run kept from before: the phase with norm_deg added back: value "[0,-30,-60]", reference "[0,-30,-60]"
+  ok     where its phase unwraps from, none (-1): value -1, reference -1, error 0, tolerance 0
+  ok   1k Norm off: the gain plus norm_db: value "[0,6,12]", reference "[0,6,12]"
+  ok   1k Norm off: the phase plus norm_deg: value "[0,-30,-60]", reference "[0,-30,-60]"
+  ok   1k Norm off: no 1k Norm mark (1 = none): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm off: Save says the normalization was undone (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   1k Norm off: Save's header names the gain: value "frequency_hz,gain_db,phase_deg", reference "frequency_hz,gain_db,phase_deg"
+  ok   1k Norm refused for a run without norm_db: the note line: value "#23 was measured normalized, its 1 kHz value not kept", reference "#23 was measured normalized, its 1 kHz value not kept"
+  ok     and it stays normalized (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     its phase as kept, divided at 1 kHz: value "[30,0,-30]", reference "[30,0,-30]"
+  ok     where its phase unwraps from: its 1 kHz point (index 1): value 1, reference 1, error 0, tolerance 0
+  ok     Save's header names its relative phase: value "frequency_hz,relative_gain_db,relative_phase_deg", reference "frequency_hz,relative_gain_db,relative_phase_deg"
+  ok   a run normalized by its gain when measured: shown as kept (deg): value "[10,-20,-40]", reference "[10,-20,-40]"
+  ok     switched off: the gain plus norm_db: value "[0,6,12]", reference "[0,6,12]"
+  ok     switched off: the phase as it was: value "[10,-20,-40]", reference "[10,-20,-40]"
+the curve fit relative to the reference (Sections 114 and 115)
+  ok   the picked measurement is H (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   relative: the reference's id and number: value "{"id":29,"no":25}", reference "{"id":29,"no":25}"
+  ok   H/R at H's frequencies within R's span: largest error of re and im: value 1.1102230246251565e-16, reference 0, error 1.1102230246251565e-16, tolerance 1e-12
+  ok     none beyond R's span (points at 100 Hz and 10 kHz): value 2, reference 2, error 0, tolerance 0
+  ok     each point's SNR from both, the noise powers adding: largest error (dB): value 1.4210854715202004e-14, reference 0, error 1.4210854715202004e-14, tolerance 1e-9
+  ok     shown as measured: shown_db 0: value 0, reference 0, error 0, tolerance 0
+  ok   1k Norm on for R: shown_db, R's 2 dB at 1 kHz (dB): value 2, reference 2, error 0, tolerance 1e-12
+  ok     the data raised by it: largest error of re and im: value 0, reference 0, error 0, tolerance 1e-12
+  ok   and on for H: shown_db, 4 + 2 (dB): value 6, reference 6, error 0, tolerance 1e-12
+  ok     the phase as it was: largest change (deg): value 6.3611093629270335e-15, reference 0, error 6.3611093629270335e-15, tolerance 1e-9
+  ok   asMeasuredModel: the gain at 500 Hz, R interpolated (dB): value 4.569323441926606, reference 4.569323441926607, error 8.881784197001252e-16, tolerance 1e-12
+  ok     the phase at 500 Hz, within +-180 (deg): value -177.15338279036698, reference -177.15338279036698, error 0, tolerance 1e-12
+  ok     and unwrapped (deg): value 182.84661720963302, reference 182.84661720963302, error 0, tolerance 1e-12
+  ok     nothing beyond R's span (1 = null): value 1, reference 1, error 0, tolerance 0
+  ok     no reference: the result itself (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     a reference that is gone: null (1 = null): value 1, reference 1, error 0, tolerance 0
+  ok     with shown_db 6: the gain at 1 kHz, 3 + R's 2 - 6 (dB): value -1, reference -1, error 0, tolerance 1e-12
+  ok     shown_db without a reference: the gain less it, the phase as it was: value "[[100,1000],[-3,-2],[-10,-20]]", reference "[[100,1000],[-3,-2],[-10,-20]]"
+  ok   H marked Ref itself: not relative (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok     H as measured at 1 kHz (re): value 0.4833413675841588, reference 0.4833413675841588, error 0, tolerance 1e-12
+  ok   no Ref: not relative (1 = yes): value 1, reference 1, error 0, tolerance 0
+all checks passed
+
+
+5. notes/framework/scripts_archive/pz_fit/pzfit_dialog_render.py OUT_DIR --check-exe PZFIT_CHECK, the step that fits A shown normalized:
+
+  A picked last, 1k Norm on: True; the of-line: #1 stepped · In 2 · 19:36 · 128 points
+  the data sent: A's gain shown -13.8811 dB from A's own, every point within 1.4e-16 of that ratio, the phase as measured within 2.5e-14 deg
+  the fit: good, 3 poles, 1 zeros, chi2/nu 0.8293921574194993, K 202193.58549300267, its ratio to A's own fit's K 0.202277 (-13.8811 dB)
+    poles -19.978 Hz (real); 999.83 Hz Q 4.998; zeros 0.083394 Hz (real)
+  the fit kept: shown_db -13.881091324700616
+  the overlay against the table's own response: {'dDb': 7.105427357601002e-15, 'dDeg': 1.1368683772161603e-13}
+  screenshot OUT_DIR\fit_norm_on.png
+  1k Norm off: the status line: Good fit: 3 poles and 1 zero, χ²/ν 0.829 (6 fits); the resonance at 999.8 Hz (Q 5) has 4 points in its half-power band, fewer than 8: the automatic refinement adds them; the 1k Norm has changed since: K is for the gain 13.8811 dB below the one shown
+    the overlay against A as measured, A interpolated: 0.233 dB at most over 600 points; raised above the table's own response by 13.8811 dB
+  1k Norm on again: the status line: Good fit: 3 poles and 1 zero, χ²/ν 0.829 (6 fits); the resonance at 999.8 Hz (Q 5) has 4 points in its half-power band, fewer than 8: the automatic refinement adds them
+  console errors (the WebSocket's left out): 1
+    log: Failed to load resource: the server responded with a status of 404 (Not Found)
+  paths the static server does not have: ['/favicon.ico']

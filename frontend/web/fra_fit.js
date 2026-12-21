@@ -6,8 +6,8 @@
 // roots on the map of polezero.js in the s-plane, its response over the measurement on the magnitude, phase and
 // group-delay plots, and, on request, as an entry of the measurements' list. There is no z domain (D13).
 //
-// FraFit.mount({send, measurement, entryOf, changed, shareNorm, timesBasis}) builds the dialog and returns the page's
-// handle:
+// FraFit.mount({send, measurement, entryOf, changed, shareNorm, measuredModel}) builds the dialog and returns the
+// page's handle:
 //   value()            the kept settings {mode, poles, zeros, test, k, s0, weights, floor, delay_mode, delay}
 //   set(s)             the gateway's kept settings into the dialog, a field with the focus left as typed
 //   onChange(fn)       fn() at each change of a kept setting
@@ -18,13 +18,15 @@
 //                      {result: {rows: [f, dB, deg], unwrapped_phase_deg, ...}, label}
 //   synthesizedName(r) the list's words for a synthesized entry's result
 // The page gives: send(message) (false when the gateway is not connected), measurement() (the entry picked last and
-// its response as measured: {entry, f, re, im, snr, label, normalizedOnly, refNormalizedOnly, relative}, or null; with
-// a measurement marked Ref, the response relative to it, relative naming it), entryOf(id), changed() (the overlay or a
+// its response as the plots show it: {entry, f, re, im, snr, shown_db, label, normalizedOnly, refNormalizedOnly,
+// relative}, or null; its gain as the 1k Norm switch shows it, shown_db the dB above its gain as measured, and with a
+// measurement marked Ref the response relative to it, relative naming it), entryOf(id), changed() (the overlay or a
 // fit kept changed: the plots and the list follow), shareNorm(from, to) (the list's new entry `to` takes the 1k Norm
 // switch of `from` as that one is shown, where the normalization applies to it; true when `to` is then shown
-// normalized) and timesBasis(relative_to, result) (a table fitted relative to a reference, times that reference: the
-// model of the measurement itself; null once the reference is gone). A fit made relative to a reference keeps it as
-// relative_to, {id, no}, and so do the free tables copied from it or refined so.
+// normalized) and measuredModel(table, result) (a table's response as a model of the measurement as measured, its
+// shown_db taken off and its reference, relative_to, multiplied in; null once the reference is gone). A fit keeps the
+// data's shown_db and, made relative to a reference, the reference as relative_to, {id, no}; so do the free tables
+// copied from it or refined, and a free table begun empty takes those of the data shown then.
 // The pure parts (FraFit.math) are checked by frontend/checks/fra_fit_check.js.
 "use strict";
 
@@ -252,7 +254,7 @@ const FraFit = (() => {
     }
     const validTable = t => t && Number.isFinite(t.gain) && Array.isArray(t.poles) && Array.isArray(t.zeros);
 
-    function mount({send, measurement, entryOf, changed, shareNorm, timesBasis = (rel, r) => r}) {
+    function mount({send, measurement, entryOf, changed, shareNorm, measuredModel = (t, r) => r}) {
         if (typeof document === "undefined" || !(document.body && typeof document.body.append === "function")) {
             // a page check's stand-in document: the settings keep their defaults, nothing is drawn
             let last = {...DEFAULTS};
@@ -692,9 +694,14 @@ const FraFit = (() => {
             }
             // a fit made against another reference, or against none, than the one marked now
             const madeRe = fit.relative_to ? fit.relative_to.id : null, nowRe = m && m.relative ? m.relative.id : null;
+            const dDb = (fit.shown_db || 0) - (m && m.shown_db ? m.shown_db : 0);
             if (m && madeRe !== nowRe) {
                 const gone = fit.relative_to && !entryOf(fit.relative_to.id) ? ", which is gone: no overlay" : "";
                 text += `; fitted ${fit.relative_to ? `relative to #${fit.relative_to.no}${gone}` : "without a reference"}`;
+            } else if (m && Math.abs(dDb) > 1e-9) {
+                // the gain fitted was shown otherwise then: the 1k Norm switched since (Section 115)
+                text += `; the 1k Norm has changed since: K is for the gain ${num6(Math.abs(dDb))} dB ` +
+                    `${dDb > 0 ? "above" : "below"} the one shown`;
             } else if (m && fit.signature && fit.signature !== signature(m)) text += "; the measurement has changed since";
             return text;
         }
@@ -744,7 +751,7 @@ const FraFit = (() => {
             msg.id = id;
             if (!send(msg)) { setStatus("The gateway is not connected", "error"); return; }
             pending = {id, entryId: m.entry.id, no: m.entry.no, sig: signature(m), settings: s, steps: 0,
-                       refine, target: view.which, relative: m.relative || null};
+                       refine, target: view.which, relative: m.relative || null, shown_db: m.shown_db || 0};
             setStatus(refine ? `Refining the ${view.which === "fit" ? `fit of #${m.entry.no}` :
                 `table ${view.which === "t1" ? 1 : 2}`}…` : `Fitting #${m.entry.no}…`);
             stopBtn.disabled = false;
@@ -776,13 +783,14 @@ const FraFit = (() => {
                          cancelled: msg.cancelled, free_poles: msg.free_poles, free_zeros: msg.free_zeros,
                          chi2_nu: msg.chi2_nu, score: msg.score, es_db: msg.es_db, ns_db: msg.ns_db,
                          points: msg.points, region: [msg.f_lo, msg.f_hi], settings: msg.settings,
-                         signature: p.sig, made_at: Date.now(), ...(p.relative ? {relative_to: p.relative} : {})};
+                         signature: p.sig, made_at: Date.now(), shown_db: p.shown_db,
+                         ...(p.relative ? {relative_to: p.relative} : {})};
             const e = entryOf(p.entryId);
             if (!e) { setStatus(`#${p.no} was deleted before its fit came`, "warning"); return; }
             if (p.refine && p.target !== "fit") {
                 tables[p.target] = {gain: fit.gain, delay: fit.delay, poles: fit.poles, zeros: fit.zeros,
                                     pole_fixed: fit.pole_fixed, zero_fixed: fit.zero_fixed, region: fit.region,
-                                    ...(p.relative ? {relative_to: p.relative} : {})};
+                                    shown_db: p.shown_db, ...(p.relative ? {relative_to: p.relative} : {})};
                 saveTables();
                 view.which = p.target;
                 setTable(`Table ${p.target === "t1" ? 1 : 2} refined from its roots`);
@@ -814,18 +822,18 @@ const FraFit = (() => {
             const f = [];
             for (let i = 0; i < OVERLAY_POINTS; i++) f.push(lo * (hi / lo) ** (i / (OVERLAY_POINTS - 1)));
             const label = view.which === "fit" ? `fit #${m.entry.no}` : `table ${view.which === "t1" ? 1 : 2}`;
-            // a table fitted relative to a reference: the page multiplies it by that reference (timesBasis)
+            // the page makes it a model of the measurement as measured (measuredModel) and shows it as the measurement
             return {result: {...synthesizedResult(t, f), reference: -1, normalized: false, method: "stepped"}, label,
-                    relative_to: t.relative_to || null};
+                    relative_to: t.relative_to || null, shown_db: t.shown_db || 0};
         }
-        // The table shown as a list entry, at the measurement's frequencies. A table fitted relative to a reference is
-        // multiplied by that reference as measured, so that the entry is a model of the measurement itself, as every
-        // entry of the list is a measurement as measured: shown relative to the same reference, it is the table's own
-        // response.
+        // The table shown as a list entry, at the measurement's frequencies, made a model of the measurement as
+        // measured (measuredModel: its shown_db taken off, a reference it was fitted relative to multiplied in), as every
+        // entry of the list is a measurement as measured: shown as the measurement was when the table was fitted, it is
+        // the table's own response.
         function addToList() {
             const m = measurement(), t = shownTable();
             if (!m || !t) return;
-            const r = timesBasis(t.relative_to || null, synthesizedResult(t, m.f));
+            const r = measuredModel(t, synthesizedResult(t, m.f));
             if (!r) {
                 setTable(`#${t.relative_to.no}, the reference this table was fitted against, is gone: not added`,
                          "warning");
@@ -884,7 +892,7 @@ const FraFit = (() => {
             tables[key] = {gain: t.gain, delay: t.delay, poles: t.poles.slice(), zeros: t.zeros.slice(),
                            pole_fixed: (t.pole_fixed || t.poles.map(() => false)).slice(),
                            zero_fixed: (t.zero_fixed || t.zeros.map(() => false)).slice(),
-                           region: Number.isFinite(lo) ? [lo, hi] : undefined,
+                           region: Number.isFinite(lo) ? [lo, hi] : undefined, shown_db: t.shown_db || 0,
                            ...(t.relative_to ? {relative_to: {...t.relative_to}} : {})};
             saveTables();
             view.which = key;
@@ -898,8 +906,11 @@ const FraFit = (() => {
         copy2.addEventListener("click", () => copyTo("t2"));
         const addRoot = side => {
             if (!editable()) return;
+            // a table begun empty belongs to the data as shown now: their shown_db and reference (Section 115)
+            const m = measurement();
             const t = tables[view.which] && validTable(tables[view.which]) ? tables[view.which] :
-                {gain: 1, delay: 0, poles: [], zeros: []};
+                {gain: 1, delay: 0, poles: [], zeros: [], shown_db: m && m.shown_db ? m.shown_db : 0,
+                 ...(m && m.relative ? {relative_to: m.relative} : {})};
             const [lo, hi] = bandOf(t);
             const f = Number.isFinite(lo) ? Math.sqrt(lo * hi) : 1000;  // a real root at the band's middle
             const key = side === "poles" ? "pole_fixed" : "zero_fixed";

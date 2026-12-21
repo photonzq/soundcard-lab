@@ -14,9 +14,12 @@
 // - the rates' mismatch on the warning line above Run, not on the device line (FRA-8), the page's own field problems
 //   gone once the fields are fixed and the setup bubble written only when its text changes (FRA-19), and the impulse
 //   plot's left margin from its measured y labels, with the gate form's label column (FRA-15),
-// - the curve fit's data with a reference marked: H over the reference, both as measured, the reference
-//   interpolated against log f, nothing beyond its span, each point's SNR from both; and a table's response
-//   times the reference (timesBasis) (Section 114).
+// - the 1k Norm switch dividing the gain only, the phase as measured, a run kept from before with its phase divided
+//   shown with its phase added back, and the phase unwrapped alike either way (Section 115),
+// - the curve fit's data with a reference marked: H over the reference, the reference interpolated against log f,
+//   nothing beyond its span, each point's SNR from both (Section 114); the gain as the 1k Norm switches show it, with
+//   the dB it is raised by (Section 115); and a table's response as a model of the measurement as measured
+//   (asMeasuredModel).
 //
 //     node frontend/checks/fra_page_check.js
 "use strict";
@@ -1078,18 +1081,19 @@ process.exitCode = failed.length ? 1 : 0;
                                  freqs.map(() => -90), freqs.map(() => -95)];
         const part = (run, normalized, freqs) => ({type: "fra_result", run, method: "stepped", output: 0, response: 0,
             reference: -1, normalized, partial: true, level_dbfs: -20, settle_ms: 70, dwell_ms: 240, sample_rate: 48000,
-            filtered: false, rows: rowsOf(freqs)});
+            filtered: false, rows: rowsOf(freqs), ...(normalized ? {norm_db: 0, norm_deg: 0} : {})});  // as sent now
         deliver({type: "fra_reply", action: "start", ok: true, run: 60, total: 5, message: "Aligning output and input.",
                  warning: ""});
         deliver({type: "fra_status", run: 60, phase: "measuring", done: 2, total: 5, message: ""});
         deliver(part(60, false, [100, 300]));
         check(`two points so far: the bar says measuring, not yet normalized (1 = yes; "${info()}")`,
               info().includes(" · measuring: the result so far") &&
-              info().includes("Input 1 / stimulus, normalized at 1 kHz once that point is measured") ? 1 : 0, 1, 0);
+              info().includes("Input 1 / stimulus, gain normalized at 1 kHz once that point is measured") ? 1 : 0, 1, 0);
         deliver({type: "fra_status", run: 60, phase: "measuring", done: 3, total: 5, message: ""});
         deliver(part(60, true, [100, 300, 1000]));
         check(`the 1 kHz point measured: normalized, still measuring (1 = yes; "${info()}")`,
-              info().includes("Input 1 · normalized at 1 kHz") && info().includes("measuring: the result so far") ? 1 : 0,
+              info().includes("Input 1 · gain normalized at 1 kHz") && info().includes("measuring: the result so far") ?
+                  1 : 0,
               1, 0);
         deliver({type: "fra_status", run: 60, phase: "cancelled", done: 3, total: 5, message: "Measurement cancelled."});
         checkText("cancelled: the status line says the points measured are kept", $("message").textContent,
@@ -1475,7 +1479,7 @@ process.exitCode = failed.length ? 1 : 0;
         delete sandbox.__followNow;
     }
 
-    console.log("the 1k Norm switch (framework_plan.md, Section 88)");
+    console.log("the 1k Norm switch (framework_plan.md, Sections 88 and 115)");
     {
         const run = code => vm.runInContext(code, sandbox);
         const none = n => Array.from({length: n}, () => null);
@@ -1500,7 +1504,13 @@ process.exitCode = failed.length ? 1 : 0;
               $("hist-norm").getAttribute("aria-pressed") === "false" ? 1 : 0, 1, 0);
         $("hist-norm").dispatch("click");
         checkText("1k Norm on: the gain less the value interpolated at 1 kHz, 3 dB", shownRow(1), "[-3,-1,1,3]");
-        checkText("1k Norm on: the phase less the interpolated -25 degrees", shownRow(2), "[15,5,-5,-15]");
+        checkText("1k Norm on: the phase as measured, the gain alone divided (Section 115)", shownRow(2),
+                  "[-10,-20,-30,-40]");
+        checkText("1k Norm on: the phase unwrapped as when shown as measured", JSON.stringify(run(
+                  "(() => { const r = shownResult(FraHistory.last()); return unwrapPhase(r.rows[2], phaseAnchor(r)); })()")),
+                  "[-10,-20,-30,-40]");
+        check("1k Norm on: where the phase unwraps from, none (-1)", run("phaseAnchor(shownResult(FraHistory.last()))"),
+              -1, 0);
         check("1k Norm on: pressed (1 = true)", $("hist-norm").getAttribute("aria-pressed") === "true" ? 1 : 0, 1, 0);
         check("1k Norm on: the list marks it 1k Norm (1 = yes)", lastRow().textContent.includes("1k Norm") ? 1 : 0, 1, 0);
         check("1k Norm on: its title says between which points (1 = yes)",
@@ -1514,9 +1524,9 @@ process.exitCode = failed.length ? 1 : 0;
         // the CSV's first line that is not a comment: its header (interfaces.md, Sections 8.2 and 37)
         const headerOf = b => (b ? csvSplit(b.text).rest.find(l => !l.startsWith("#")) : "") || "";
         check("1k Norm on: Save writes the comment line (1 = yes)", blob && blob.text.includes(
-              "# normalized at 1 kHz, interpolated between 909 Hz and 1.1 kHz by the 1k Norm switch") ? 1 : 0, 1, 0);
-        checkText("1k Norm on: Save's header names the relative gain", headerOf(blob),
-                  "frequency_hz,relative_gain_db,relative_phase_deg");
+              "# gain normalized at 1 kHz, interpolated between 909 Hz and 1.1 kHz by the 1k Norm switch") ? 1 : 0, 1, 0);
+        checkText("1k Norm on: Save's header names the relative gain and the phase", headerOf(blob),
+                  "frequency_hz,relative_gain_db,phase_deg");
         $("hist-norm").dispatch("click");
         checkText("1k Norm off again: the gain as measured", shownRow(1), "[0,2,4,6]");
         check("1k Norm off again: nothing kept for it (1 = none)",
@@ -1535,10 +1545,14 @@ process.exitCode = failed.length ? 1 : 0;
         check("  the next action in the list ends the note (1 = the count again)",
               $("history-note").textContent.includes("measurements") ? 1 : 0, 1, 0);
 
-        // a run normalized when measured, switched off: the gateway's norm_db and norm_deg added back
+        // a run normalized when measured before the gateway divided the gain only, its phase divided too: shown with
+        // norm_deg added back to its phase; switched off, the gateway's norm_db and norm_deg added back
         deliver(res(33, [100, 1000, 10000], [-6, 0, 6], [30, 0, -30], {normalized: true, norm_db: 6, norm_deg: -30}));
         check("1k Norm: pressed for a measurement normalized when measured (1 = true)",
               $("hist-norm").getAttribute("aria-pressed") === "true" ? 1 : 0, 1, 0);
+        checkText("1k Norm on, a run kept from before: the gain as kept", shownRow(1), "[-6,0,6]");
+        checkText("1k Norm on, a run kept from before: the phase with norm_deg added back", shownRow(2), "[0,-30,-60]");
+        check("  where its phase unwraps from, none (-1)", run("phaseAnchor(shownResult(FraHistory.last()))"), -1, 0);
         $("hist-norm").dispatch("click");
         checkText("1k Norm off: the gain plus norm_db", shownRow(1), "[0,6,12]");
         checkText("1k Norm off: the phase plus norm_deg", shownRow(2), "[0,-30,-60]");
@@ -1556,6 +1570,19 @@ process.exitCode = failed.length ? 1 : 0;
         checkText("1k Norm refused for a run without norm_db: the note line", $("history-note").textContent,
                   `#${no34} was measured normalized, its 1 kHz value not kept`);
         check("  and it stays normalized (1 = yes)", run("shownResult(FraHistory.last()).normalized") ? 1 : 0, 1, 0);
+        checkText("  its phase as kept, divided at 1 kHz", shownRow(2), "[30,0,-30]");
+        check("  where its phase unwraps from: its 1 kHz point (index 1)", run("phaseAnchor(shownResult(FraHistory.last()))"),
+              1, 0);
+        $("hist-save").dispatch("click");
+        checkText("  Save's header names its relative phase", headerOf(blob), "frequency_hz,relative_gain_db,relative_phase_deg");
+
+        // a run the gateway normalized at 1 kHz now, its gain divided only: norm_deg 0
+        deliver(res(35, [100, 1000, 10000], [-6, 0, 6], [10, -20, -40], {normalized: true, norm_db: 6, norm_deg: 0}));
+        checkText("a run normalized by its gain when measured: shown as kept (deg)", shownRow(2), "[10,-20,-40]");
+        $("hist-norm").dispatch("click");
+        checkText("  switched off: the gain plus norm_db", shownRow(1), "[0,6,12]");
+        checkText("  switched off: the phase as it was", shownRow(2), "[10,-20,-40]");
+        $("hist-norm").dispatch("click");
         sandbox.document.createElement = createElement;
     }
 
@@ -1655,8 +1682,8 @@ process.exitCode = failed.length ? 1 : 0;
         checkText("an engine restart: the line says none", $("align-text").textContent, none);
     }
 
-    // ---- the curve fit relative to the reference marked (framework_plan.md, Section 114) ----------------------------
-    console.log("the curve fit relative to the reference (Section 114)");
+    // ---- the curve fit relative to the reference marked (framework_plan.md, Sections 114 and 115) --------------------
+    console.log("the curve fit relative to the reference (Sections 114 and 115)");
     {
         const run = code => vm.runInContext(code, sandbox);
         // a measurement H and a reference R over a narrower span, R's points fewer: the fit takes H/R, R interpolated
@@ -1696,24 +1723,41 @@ process.exitCode = failed.length ? 1 : 0;
         check("H/R at H's frequencies within R's span: largest error of re and im", worst, 0, 1e-12);
         check("  none beyond R's span (points at 100 Hz and 10 kHz)", nulls, 2, 0);
         check("  each point's SNR from both, the noise powers adding: largest error (dB)", snrWorst, 0, 1e-9);
-        // 1k Norm switched on for R changes nothing: the fit takes both as measured
+        check("  shown as measured: shown_db 0", a.shown_db, 0, 0);
+        // the 1k Norm switches (Section 115): the data as shown, H/R raised by H's 1 kHz gain divided out (4 dB) and
+        // lowered by R's (2 dB taken off R raises H/R by 2 dB), the phase as it was
         run(`FraHistory.setNorm(${idR}, true, false)`);
-        const b = m();
-        check("1k Norm on for R: the same data (1 = yes)",
-              JSON.stringify([b.re, b.im]) === JSON.stringify([a.re, a.im]) ? 1 : 0, 1, 0);
-        run(`FraHistory.setNorm(${idR}, false, false)`);
-        // timesBasis: a table's response times R as measured, at the response's own frequencies
-        const tb = JSON.parse(run(`JSON.stringify(timesBasis({id: ${idR}, no: ${noR}},
+        let b = m();
+        check("1k Norm on for R: shown_db, R's 2 dB at 1 kHz (dB)", b.shown_db, 2, 1e-12);
+        check("  the data raised by it: largest error of re and im", Math.max(...a.re.flatMap((v, i) => (v === null ? [] :
+              [Math.abs(b.re[i] - v * 10 ** 0.1), Math.abs(b.im[i] - a.im[i] * 10 ** 0.1)]))), 0, 1e-12);
+        run(`FraHistory.setNorm(${idH}, true, false)`);
+        b = m();
+        check("and on for H: shown_db, 4 + 2 (dB)", b.shown_db, 6, 1e-12);
+        check("  the phase as it was: largest change (deg)", Math.max(...a.re.flatMap((v, i) => (v === null ? [] :
+              [Math.abs(Math.atan2(b.im[i], b.re[i]) - Math.atan2(a.im[i], v)) * 180 / Math.PI]))), 0, 1e-9);
+        run(`FraHistory.setNorm(${idR}, false, false); FraHistory.setNorm(${idH}, false, false)`);
+        // asMeasuredModel: a table's response times R as measured, at the response's own frequencies, its shown_db off
+        const tb = JSON.parse(run(`JSON.stringify(asMeasuredModel({relative_to: {id: ${idR}, no: ${noR}}},
             {rows: [[500, 1000, 10000], [3, 3, 3], [175, 10, 10]], unwrapped_phase_deg: [175, 10, 10]}))`));
-        check("timesBasis: the gain at 500 Hz, R interpolated (dB)", tb.rows[1][0], 3 + at(rDb, 500), 1e-12);
+        check("asMeasuredModel: the gain at 500 Hz, R interpolated (dB)", tb.rows[1][0], 3 + at(rDb, 500), 1e-12);
         check("  the phase at 500 Hz, within +-180 (deg)", tb.rows[2][0], 175 + at(rDeg, 500) - 360, 1e-12);
         check("  and unwrapped (deg)", tb.unwrapped_phase_deg[0], 175 + at(rDeg, 500), 1e-12);
         check("  nothing beyond R's span (1 = null)", tb.rows[1][2] === null && tb.rows[2][2] === null ? 1 : 0, 1, 0);
         check("  no reference: the result itself (1 = yes)",
-              run("(() => { const r = {rows: [[1], [2], [3]], unwrapped_phase_deg: [3]}; return timesBasis(null, r) === r; })()")
+              run("(() => { const r = {rows: [[1], [2], [3]], unwrapped_phase_deg: [3]}; " +
+                  "return asMeasuredModel({}, r) === r; })()")
                   ? 1 : 0, 1, 0);
         check("  a reference that is gone: null (1 = null)",
-              run("timesBasis({id: -5, no: 99}, {rows: [[1], [2], [3]], unwrapped_phase_deg: [3]})") === null ? 1 : 0, 1, 0);
+              run("asMeasuredModel({relative_to: {id: -5, no: 99}}, {rows: [[1], [2], [3]], unwrapped_phase_deg: [3]})") ===
+                  null ? 1 : 0, 1, 0);
+        const sh = JSON.parse(run(`JSON.stringify(asMeasuredModel({relative_to: {id: ${idR}, no: ${noR}}, shown_db: 6},
+            {rows: [[1000], [3], [10]], unwrapped_phase_deg: [10]}))`));
+        check("  with shown_db 6: the gain at 1 kHz, 3 + R's 2 - 6 (dB)", sh.rows[1][0], -1, 1e-12);
+        const only = JSON.parse(run("JSON.stringify(asMeasuredModel({shown_db: 4}, " +
+            "{rows: [[100, 1000], [1, 2], [-10, -20]], unwrapped_phase_deg: [-10, -20]}))"));
+        checkText("  shown_db without a reference: the gain less it, the phase as it was", JSON.stringify(only.rows),
+                  JSON.stringify([[100, 1000], [-3, -2], [-10, -20]]));
         // the measurement marked Ref itself, or no Ref: H as measured
         run(`FraHistory.toggleRef(${idH})`);
         a = m();

@@ -112,10 +112,11 @@ struct FraResultInfo {
     double level_dbfs, settle_s, dwell_s, offset_frames;  // dwell_s: the shortest step's dwell (plan Section 90)
     uint32_t output_channel, response_channel;
     int32_t reference_channel;  // -1 uses the generated sine
-    uint32_t normalized;        // 1: H1 is to be divided by the measured value at 1 kHz, norm_db and norm_deg below
+    uint32_t normalized;        // 1: H1 is to be normalized by the measured value at 1 kHz, norm_db and norm_deg below
     uint32_t first_column;      // the window's first column of the run's table
     uint32_t columns;           // the table's columns so far (all of them in a complete result)
-    double norm_db, norm_deg;   // the 1 kHz value: H1's rows travel un-normalized, the reader subtracts these
+    double norm_db, norm_deg;   // the 1 kHz value: H1's rows travel un-normalized; the gateway subtracts norm_db only
+                                // (its gain; the phase stays as measured, framework_plan.md, Section 115)
     double dwell_max_s;         // the longest step's dwell (version 10; plan Section 90)
 };
 static_assert(sizeof(FraResultInfo) == 88);  // within the 104 bytes from byte 152 of the buffer header

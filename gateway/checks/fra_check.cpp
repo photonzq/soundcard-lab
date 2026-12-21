@@ -621,7 +621,8 @@ int main() {
 
     // The stepped table in windows (interfaces.md, Section 13.2; plan Section 57): each window's columns are appended
     // to the run's table, a window beyond the columns held is left out and asked for with the next status command
-    // (iargs[0] = 1 + the first column lacking), and H1 is divided by the 1 kHz value of the result's info.
+    // (iargs[0] = 1 + the first column lacking), and H1's gain is divided by the magnitude of the 1 kHz value of the
+    // result's info, its phase not (plan Section 115).
     {
         const auto fill = [](Result& r, uint64_t number, uint32_t first, uint32_t width, uint32_t columns,
                              uint32_t flags, uint32_t normalized, double norm_db, double norm_deg) {
@@ -688,8 +689,8 @@ int main() {
         check_num("windows: column 6's frequency (Hz)", f.size() == 7 ? f[6] : -1.0, 106.0, 0.0);
         check_num("windows: column 4's H1 divided by the 1 kHz value (dB, 4 - 2)", h1.size() == 7 ? h1[4] : -1.0, 2.0,
                   1e-6);
-        check_num("windows: column 0's phase less the 1 kHz value, wrapped (170 + 20 = 190 -> -170 deg)",
-                  ph.size() == 7 ? ph[0] : -1.0, -170.0, 1e-6);
+        check_num("windows: column 0's phase as measured, the 1 kHz value's -20 deg not divided out (deg; Section 115)",
+                  ph.size() == 7 ? ph[0] : -1.0, 170.0, 1e-6);
         check_bool("windows: the complete table is not partial",
                    fra_result_json().find("\"partial\"") == std::string::npos, true);
         check_num("windows: dwell_ms, the shortest step's dwell (ms)", result_num("dwell_ms"), 240.0, 1e-9);
@@ -705,11 +706,12 @@ int main() {
             return out;
         };
         check_num("windows: the normalized result's norm_db, the 1 kHz value (dB)", field("norm_db"), 2.0, 1e-9);
-        check_num("windows: the normalized result's norm_deg, the 1 kHz value (deg)", field("norm_deg"), -20.0, 1e-9);
+        check_num("windows: the normalized result's norm_deg, 0: the phase is not divided (deg; Section 115)",
+                  field("norm_deg"), 0.0, 1e-9);
         check_num("windows: H1 plus norm_db is H1 as measured (column 4, dB)", h1.size() == 7 ? h1[4] + field("norm_db") : -1.0,
                   4.0, 1e-6);
-        // With the calibration's correction, which renormalizes a normalized result at 1 kHz by the equaliser's response
-        // there: H1 plus norm_db and norm_deg is the corrected H1 as measured at every point. A stand-in equaliser
+        // With the calibration's correction, which renormalizes a normalized result at 1 kHz by the magnitude of the
+        // equaliser's response there: H1 plus norm_db and norm_deg is the corrected H1 as measured at every point. A stand-in equaliser
         // adds 0.5 dB and 3 degrees per hertz above 100 Hz.
         {
             static const auto eq_db = [](double f) { return 0.5 * (f - 100.0); };

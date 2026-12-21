@@ -71,11 +71,14 @@ void fra_gate_divide(FraGateResult* res, const FilterRatio& ratio);
 // Row 6 (THD, dB) updated after rows 7..9 (HD2..HD4, dBc) were corrected (gateway.py, _thd_follows).
 void fra_thd_follows(const std::vector<std::vector<double>>& measured, std::vector<std::vector<double>>* corrected);
 
-// Divide H1 and H2 rows (1,2 and 3,4) by a correction's value at 1 kHz (gateway.py, _renormalize).
+// Divide H1's and H2's gains (rows 1 and 3) by the magnitude of a correction's value at 1 kHz (gateway.py,
+// _renormalize, which divided the phases, rows 2 and 4, by its phase too; the normalization at 1 kHz divides the gain
+// only since framework_plan.md, Section 115).
 void fra_renormalize(std::vector<std::vector<double>>* rows, std::complex<double> h1k);
 
 // Divide a stepped-sine FRA result measured on the filtered input by the applied input filter's response
-// (gateway.py, _fra_unfilter; Section 20.4).
+// (gateway.py, _fra_unfilter; Section 20.4); a normalized result by that response divided by its magnitude at 1 kHz,
+// so that its gain stays normalized there and its phase is the corrected one (plan Section 115).
 void fra_unfilter(std::vector<std::vector<double>>* rows, int response, int ref, bool normalized);
 
 // Constant-Q fractional-octave power smoothing of a frequency response (scm_client/fra.py, smooth_fractional_octave).

@@ -298,13 +298,11 @@ void poll_fra_body() {
         }
         // the table as measured, before the normalization, for the value it is divided by (norm_db and norm_deg below)
         const std::vector<std::vector<double>> plain = normalized ? rows : std::vector<std::vector<double>>();
-        // H1 travels un-normalized: divided here by the 1 kHz value in the result's info
+        // H1 travels un-normalized: its gain divided here by the magnitude of the 1 kHz value in the result's info. The
+        // phase stays as measured: dividing it by the phase at 1 kHz too would turn the response by one angle at every
+        // frequency, which no response with real coefficients does (framework_plan.md, Sections 113.9 and 115).
         if (normalized && nrows >= 3) {
-            for (size_t c = 0; c < rows[1].size(); ++c) {
-                rows[1][c] -= info.norm_db;
-                const double p = rows[2][c] - info.norm_deg;
-                rows[2][c] = p - 360.0 * std::floor((p + 180.0) / 360.0);
-            }
+            for (size_t c = 0; c < rows[1].size(); ++c) rows[1][c] -= info.norm_db;
         }
         const std::vector<std::vector<double>> measured = rows;
         const bool filtered = (res->h.flags & RESF_FILTERED) != 0;
@@ -335,7 +333,9 @@ void poll_fra_body() {
             // history's 1k Norm switch; framework_plan.md, Section 88): the same corrections on the table before its
             // normalization, against the normalized rows at the first point both have. Every correction multiplies
             // each point by a factor of its own frequency and the normalization divides by one constant, so the
-            // difference is the same at every point.
+            // difference is the same at every point. The normalization divides by a magnitude (Section 115), so
+            // norm_deg comes out 0; it stays in the message, as results kept from before carry the phase they were
+            // divided by there.
             double norm_db = kNaN, norm_deg = kNaN;
             if (normalized && plain.size() >= 3 && rows.size() >= 3) {
                 std::vector<std::vector<double>> un = plain;
