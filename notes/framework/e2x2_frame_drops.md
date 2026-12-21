@@ -3306,9 +3306,9 @@ openings cannot establish it.
    longer than a half (`framework_plan.md`, Section 110.18). The counters show that none moved the position, but not
    whether a callback ran long near an event; keeping those lines with each opening would show it.
 4. Openings with larger buffers would show whether a deeper queue absorbs the playback's silences, if they come
-   from transfers that reach the device late: 2048 frames for example, the driver's preferred size at 192 kHz
-   (10.67 ms per half, an output latency of 14.5 ms against 3.5 ms at 256 frames; `framework_plan.md`, Section
-   110.16).
+   from transfers that reach the device late: 2048 frames for example (10.67 ms per half, an output latency of
+   14.5 ms against 3.5 ms at 256 frames; `framework_plan.md`, Section 110.16). The driver's preferred size gives no
+   hint here: it is the size of the buffers the driver created last (`framework_plan.md`, Section 110.20).
 5. A USB record around an event (Sections 8.15 and 11.5) would show which direction lost what in the capture-path
    events.
 

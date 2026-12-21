@@ -788,21 +788,32 @@ static void asio_halt() {
 // as an input and as an output, under the identifier "asio:" followed by its name in the registry, with its rate, its
 // channels, the rates it accepts and its buffer sizes. A driver is described once, by loading it on the control
 // thread, and the description is kept: loading a driver while the device streams through WASAPI could disturb that
-// stream, so a refresh loads only drivers not described yet, and none while a driver is open, whose own description
-// comes from its open stream. A driver that cannot be described is listed by its name alone.
+// stream, so a refresh loads only drivers not described yet (none with load_new false), and none while a driver is
+// open, whose own description comes from its open stream, at the rate it runs at, and replaces the kept one. A
+// description can change between loads: the E2x2's driver reports as its preferred size the size of the buffers it
+// created last (research_records/asio_plan/asio_probe_preferred_size.txt), and its rate is the one it was last set
+// to; so the engine writes the drivers' records again after each move onto a driver or off it
+// (device_list_set_extra). A driver that cannot be described is listed by its name alone.
 static void asio_device_records(AsioControl* ctl, const AsioStream* open,
                                 std::vector<std::pair<std::string, AsioDesc>>* described,
-                                std::vector<DeviceRecord>* out) {
+                                std::vector<DeviceRecord>* out, bool load_new = true) {
     std::vector<std::string> names;
     ctl->run([&] { names = asio_driver_names(); });
     for (const std::string& name : names) {
         const AsioDesc* d = nullptr;
         if (open != nullptr && name == open->driver) {
             d = &open->desc;
+            bool kept = false;
+            for (auto& k : *described)
+                if (k.first == name) {
+                    k.second = open->desc;
+                    kept = true;
+                }
+            if (!kept) described->emplace_back(name, open->desc);
         } else {
             for (const auto& kept : *described)
                 if (kept.first == name) d = &kept.second;
-            if (d == nullptr && open == nullptr) {
+            if (d == nullptr && open == nullptr && load_new) {
                 AsioDesc fresh;
                 bool ok = false;
                 char e[256] = {};
@@ -1874,7 +1885,13 @@ int main(int argc, char** argv) {
     auto streams_after = [&]() {
         if (in.slot >= 0) live_attach();
         pass_attach();
-        devices_mark();
+        // the drivers' records again, the one in use from its open stream at the rate it runs at; no driver is loaded
+        if (dev_map.base != nullptr) {
+            std::vector<DeviceRecord> extra;
+            asio_device_records(&asio_ctl, asio_mode() ? &asio_stream : nullptr, &asio_described, &extra, false);
+            device_list_set_extra(dev_map.base, extra.data(), static_cast<uint32_t>(extra.size()),
+                                  in.slot >= 0 ? in.ws.id : nullptr, rslot >= 0 ? rs.id : nullptr);
+        }
         controls_update(true, true);
         host_publish_state(&host);
     };

@@ -66,8 +66,8 @@ struct AsioCore {
     uint64_t next_pos = 0;  // the position expected at the next switch
     // The switches' times smoothed (framework_plan.md, Section 110.19, design C): a delay-locked loop of this bandwidth
     // through the callbacks' times, which scatter by the driver's USB service (Section 110.17), gives the time of each
-    // switch on a line [F. Adriaensen, "Using a DLL to filter time", Linux Audio Conference 2005, Section 3]. 0: the
-    // callbacks' own times. Set before the first switch; asio_core_init keeps it.
+    // switch on a line [F. Adriaensen, "Using a DLL to filter time", 2005, Sections 3 and 4; framework_plan.md, [L12]].
+    // 0: the callbacks' own times. Set before the first switch; asio_core_init keeps it.
     double dll_bandwidth_hz = 0.5;
     bool dll_on = false;
     uint64_t dll_base = 0;              // 100 ns: the times below are counted from it, for the precision of double

@@ -82,3 +82,9 @@ inline void device_list_init(void* base) {
 int device_list_refresh(void* base, const wchar_t* capture_in_use, const wchar_t* render_in_use, char* err,
                         size_t errlen, const DeviceRecord* extra = nullptr, uint32_t n_extra = 0);
 void device_list_mark(void* base, const wchar_t* capture_in_use, const wchar_t* render_in_use);
+// Replace the records after the system's endpoints (the ASIO drivers) with `extra`, under the sequence count, and mark
+// the endpoints in use. The system's endpoints are not listed again, so it takes no time: the engine calls it after
+// moving onto a driver or off it, since a driver's description (its rate, its preferred size) can change while it is
+// used (framework_plan.md, Section 110.20).
+void device_list_set_extra(void* base, const DeviceRecord* extra, uint32_t n_extra, const wchar_t* capture_in_use,
+                           const wchar_t* render_in_use);

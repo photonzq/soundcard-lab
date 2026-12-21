@@ -77,6 +77,22 @@ int device_list_refresh(void* base, const wchar_t* capture_in_use, const wchar_t
     return static_cast<int>(out.size());
 }
 
+void device_list_set_extra(void* base, const DeviceRecord* extra, uint32_t n_extra, const wchar_t* capture_in_use,
+                           const wchar_t* render_in_use) {
+    char cap[256], ren[256];
+    utf8_of(capture_in_use, cap, sizeof(cap));
+    utf8_of(render_in_use, ren, sizeof(ren));
+    DeviceListHeader* h = static_cast<DeviceListHeader*>(base);
+    DeviceRecord* recs = device_list_records(base);
+    uint32_t n = 0;  // the system's endpoints come first (device_list_refresh) and stay
+    while (n < h->count && recs[n].backend == DEVICE_BACKEND_SYSTEM) ++n;
+    seq_write_begin(&h->seq);
+    for (uint32_t i = 0; i < n_extra && n < kMaxListedDevices; ++i) recs[n++] = extra[i];
+    h->count = n;
+    mark(recs, n, cap, ren);
+    seq_write_end(&h->seq);
+}
+
 void device_list_mark(void* base, const wchar_t* capture_in_use, const wchar_t* render_in_use) {
     char cap[256], ren[256];
     utf8_of(capture_in_use, cap, sizeof(cap));

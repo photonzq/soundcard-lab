@@ -12,7 +12,7 @@ the WebSocket, sending what the dialog sends. Nothing is played.
 6. The driver chosen in the output's list: both on it again; a mode in the output's list: off it again.
 7. A driver that does not exist: refused, the streams as before.
 
-    python frontend/checks/asio_switch_live_check.py [--port 8769] [--device E2x2] [--rate 192000]
+    python frontend/checks/asio_switch_live_check.py [--port 8779] [--device E2x2] [--rate 192000]
                                                      [--driver "TOPPING Pro USB Audio Device"]
 
 The engine comes from SCM_ENGINE_BIN or the preset builds (it must be built with ASIO: build.ps1 -Asio on), the gateway
@@ -180,6 +180,10 @@ async def run(args):
         used = [d for d in page.state["devices"]["inputs"] + page.state["devices"]["outputs"] if d["in_use"]]
         check_true("  the device list marks the driver in use in both directions",
                    len(used) == 2 and all(d["id"] == driver_id for d in used), f"{[d['id'] for d in used]}")
+        # the driver's records written again from the open stream: its rate, and its sizes at that rate (Section 110.20)
+        check_true(f"  the driver's records describe it at {args.rate} Hz (before the switch: {drv[0]['rate']} Hz, "
+                   f"preferred {preferred}; now preferred {used[0]['preferred_size'] if used else '?'} frames)",
+                   len(used) == 2 and all(d["rate"] == args.rate and d["preferred_size"] in d["sizes"] for d in used))
         await page.live_again("on the driver")
         await measured_rate(page, args.rate)
 
@@ -246,7 +250,7 @@ async def run(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--port", type=int, default=8769)
+    ap.add_argument("--port", type=int, default=8779)
     ap.add_argument("--device", default="E2x2", help="a word of the Windows endpoints' names (the engine's device options)")
     ap.add_argument("--rate", type=int, default=192000)
     ap.add_argument("--driver", default="TOPPING Pro USB Audio Device", help="the ASIO driver's name in the registry")

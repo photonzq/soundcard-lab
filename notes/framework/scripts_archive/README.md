@@ -2245,6 +2245,14 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `asio_plan/readme_asio_plan_11.py` | These rows. | Historical |
 | `asio_plan/readme_asio_plan_12.py` | The row of `e2x2_rate/sanitize_slip_log.py` and this one. | Historical |
 | `asio_plan/preferred_size_fix.py` | Corrects the E2x2 driver's preferred buffer size in plan Section 110.16 to 2048 frames at 192 kHz, as the probe's record gives it (the section had 8192), names it where the frame-drops note's Section 12.4 proposes 2048 frames, and adds this row. | Historical |
+| `asio_plan/section110_19.md` | The text of plan Section 110.19 (the user's decisions for the pages: the ASIO driver as an entry of the device lists, every mode's buffer now, time stamps of design C), as inserted. | Plan |
+| `asio_plan/insert_section110_19.py` | Inserts Section 110.19 before Section 111 without numbered items, refusing unless the plan's highest section, equation, table and figure are 112, 469, 288 and 362. | Historical |
+| `asio_plan/asio_core_restart_dll.py` | The one-off edit of `engine/src/asio_core.cpp` made while design C was built, first through the shell's standard input: a driver's reset starts the delay-locked loop again. Argument: the repository's root. | Historical |
+| `asio_plan/asio_package_licences.py` | Writes the package's `licenses/GPL-3.0.txt` from a copy of the FSF's text whose SHA-256 it checks, and `licenses/ASIO-SDK-host-LICENSE.txt` from the licence block of the SDK's host files, checking that the five carry the same. Arguments: the repository's root and the GPLv3 copy. | Historical |
+| `asio_plan/interfaces_state_row_110_20.py` | Adds the device list's version-2 fields and the streams' `buffer_asked_ms` and `asio` to the state message's row in `interfaces.md`. Argument: the note. | Historical |
+| `asio_plan/section110_20.md` | The text of plan Section 110.20 (as built: the ASIO driver among the devices, a buffer list in every mode, time stamps of design C, the checks and what is open), as inserted. | Plan |
+| `asio_plan/insert_section110_20.py` | Inserts Section 110.20 before Section 111 without numbered items, refusing unless the plan's highest section, equation, table and figure are 113, 469, 290 and 364. | Historical |
+| `asio_plan/readme_asio_plan_13.py` | These rows. | Historical |
 
 ## A curve fit of poles and zeros, as on the 35670A and the SR785 (`pz_fit/`, plan Section 111)
 

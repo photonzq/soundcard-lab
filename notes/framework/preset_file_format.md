@@ -346,20 +346,27 @@ folder, and its files with forward slashes, which work on each:
 
 ### 6.1 The section's fields
 
-`audio_interface` holds `input` and `output`, each `{name, mode, rate}`. The loader finds the device by `name`
-(Section 6.2), checks the mode and rate, and reopens the direction if the device, mode or rate differs from the one
-open, waiting up to 15 s for it to run; a direction already open as the file has it is left running. Each direction
-is handled alone: when its device is not found, its rate is not offered, or it does not open, that direction is
-skipped with the reason, the other direction is still loaded, and the other sections are checked against the
-interface in use.
+`audio_interface` holds `input` and `output`, each `{name, mode, rate, buffer}`, `buffer` optional. The loader finds
+the device by `name` (Section 6.2), checks the mode, the rate and the buffer, and reopens the direction if the device,
+mode, rate or buffer differs from the one open, waiting up to 15 s for it to run; a direction already open as the
+file has it is left running. Each direction is handled alone: when its device is not found, its rate or buffer is not
+offered, or it does not open, that direction is skipped with the reason, the other direction is still loaded, and the
+other sections are checked against the interface in use.
 
-*Table 6. The modes and rates of `audio_interface` on each system (interfaces.md, Sections 17.4, 17.6 and 27.3).*
+The mode `"asio"` names an ASIO driver, by its name in the registry as the Settings dialog shows it after "ASIO: "
+(framework_plan.md, Section 110.20). It is looked for among the drivers only, and the other modes among the system's
+endpoints only. A driver serves both directions, so once the input is on it the output is found open on it as the
+file has it. A preset saved while the engine runs on a driver holds the driver for both directions.
+
+*Table 6. The modes, rates and buffers of `audio_interface` on each system (interfaces.md, Sections 17.4, 17.6 and
+27.3).*
 
 | Field | Windows | Linux |
 |---|---|---|
-| `input.mode` | `"raw"` (shared, Windows' processing bypassed), `"default"` (shared, with it), `"exclusive"` | `"default"` for the device "Default input" (PipeWire's, shared); `"exclusive"` for a card |
-| `output.mode` | `"shared"` or `"exclusive"` | `"shared"` for "Default output"; `"exclusive"` for a card |
-| `rate` | In exclusive mode, a rate the device offers (the Settings dialog's Rate list), else the section is skipped with the reason; in shared mode, ignored, since the system's mixer sets it | The same |
+| `input.mode` | `"raw"` (shared, Windows' processing bypassed), `"default"` (shared, with it), `"exclusive"`, `"asio"` (an ASIO driver, in a build with ASIO) | `"default"` for the device "Default input" (PipeWire's, shared); `"exclusive"` for a card |
+| `output.mode` | `"shared"`, `"exclusive"` or `"asio"` | `"shared"` for "Default output"; `"exclusive"` for a card |
+| `rate` | In exclusive mode and with `"asio"`, a rate the device offers (the Settings dialog's Rate list), else the section is skipped with the reason; in shared mode, ignored, since the system's mixer sets it | The same, without `"asio"` |
+| `buffer` | With `"asio"` the driver's buffer in frames, one of the sizes it offers (the Buffer list), else skipped with the reason; otherwise the buffer asked in milliseconds, 0 for the mode's default. Absent: the buffer in use is kept | Milliseconds, as on Windows |
 
 ### 6.2 How a name is found
 

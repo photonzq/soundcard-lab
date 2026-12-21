@@ -179,7 +179,8 @@ uint64_t asio_core_smoothed_time(AsioCore* c, uint64_t pos, uint64_t qpc_100ns) 
     if (!(c->dll_bandwidth_hz > 0.0)) return qpc_100ns;
     const double half = static_cast<double>(c->size) * 1e7 / c->rate;  // a half's duration, 100 ns
     if (!c->dll_on || pos < c->dll_pos) {  // the first switch, or a position back: the loop starts from this callback
-        // Adriaensen's second-order loop, Section 3: w = 2 pi B T for a period T = N / fs, b = sqrt(2) w, c = w^2
+        // Adriaensen's second-order loop ("Using a DLL to filter time", 2005): Section 3, Eqs. (9) to (12), w = 2 pi B T
+        // for a period T = N / fs, b = sqrt(2) w, c = w^2; Section 4, the start below and the update after it
         const double w = 2.0 * 3.14159265358979323846 * c->dll_bandwidth_hz * static_cast<double>(c->size) / c->rate;
         c->dll_b = std::sqrt(2.0) * w;
         c->dll_c = w * w;

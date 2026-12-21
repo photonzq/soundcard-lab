@@ -1,0 +1,139 @@
+The E2x2's ASIO driver's preferred buffer size against the buffers it created last (asio_probe, built with ASIO from
+branch asio-duplex; the E2x2 at 192 kHz; no other program on the device). A plain run describes the driver and then
+creates buffers of its preferred size, then of its smallest and its largest where they differ from the preferred one
+(asio_probe.cpp, lines 251 to 254); a run with --size N creates N only. In every step the preferred size the
+driver reports is the size of the buffers it created last, in the step before.
+framework_plan.md, Section 110.20.
+
+=== step 1: asio_probe 
+ASIO drivers registered (HKEY_LOCAL_MACHINE\SOFTWARE\ASIO): 1
+  [0] TOPPING Pro USB Audio Device
+
+driver: TOPPING Pro USB Audio Device
+  name: TOPPING Pro USB Audio Device, driver version 1354
+  channels: 6 inputs, 6 outputs
+    in   0: Analogue 1                       Int32LSB (4 bytes), group 0
+    in   1: Analogue 2                       Int32LSB (4 bytes), group 0
+    in   2: Loopback 1                       Int32LSB (4 bytes), group 0
+    in   3: Loopback 2                       Int32LSB (4 bytes), group 0
+    in   4: Loopback 3                       Int32LSB (4 bytes), group 0
+    in   5: Loopback 4                       Int32LSB (4 bytes), group 0
+    out  0: Playback 1                       Int32LSB (4 bytes), group 0
+    out  1: Playback 2                       Int32LSB (4 bytes), group 0
+    out  2: Playback 3                       Int32LSB (4 bytes), group 0
+    out  3: Playback 4                       Int32LSB (4 bytes), group 0
+    out  4: Playback 5                       Int32LSB (4 bytes), group 0
+    out  5: Playback 6                       Int32LSB (4 bytes), group 0
+  buffer sizes: smallest 32, largest 8192, preferred 8192, granularity -1; the sizes: 32 64 128 256 512 1024 2048 4096 8192
+  rate now: 192000 Hz; accepted of those tried: 44100 48000 88200 96000 176400 192000
+  clock sources: [0] Computer (current)
+  time info: yes; reports overloads: no
+  buffers of 8192 frames: input latency 8480 frames (44.167 ms), output latency 9696 frames (50.500 ms), sum 18176 frames (94.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+  buffers of 32 frames: input latency 320 frames (1.667 ms), output latency 672 frames (3.500 ms), sum 992 frames (5.167 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+
+=== step 2: asio_probe --rate 192000 --size 2048
+ASIO drivers registered (HKEY_LOCAL_MACHINE\SOFTWARE\ASIO): 1
+  [0] TOPPING Pro USB Audio Device
+
+driver: TOPPING Pro USB Audio Device
+  ASIOSetSampleRate(192000): ok
+  name: TOPPING Pro USB Audio Device, driver version 1354
+  channels: 6 inputs, 6 outputs
+    in   0: Analogue 1                       Int32LSB (4 bytes), group 0
+    in   1: Analogue 2                       Int32LSB (4 bytes), group 0
+    in   2: Loopback 1                       Int32LSB (4 bytes), group 0
+    in   3: Loopback 2                       Int32LSB (4 bytes), group 0
+    in   4: Loopback 3                       Int32LSB (4 bytes), group 0
+    in   5: Loopback 4                       Int32LSB (4 bytes), group 0
+    out  0: Playback 1                       Int32LSB (4 bytes), group 0
+    out  1: Playback 2                       Int32LSB (4 bytes), group 0
+    out  2: Playback 3                       Int32LSB (4 bytes), group 0
+    out  3: Playback 4                       Int32LSB (4 bytes), group 0
+    out  4: Playback 5                       Int32LSB (4 bytes), group 0
+    out  5: Playback 6                       Int32LSB (4 bytes), group 0
+  buffer sizes: smallest 32, largest 8192, preferred 32, granularity -1; the sizes: 32 64 128 256 512 1024 2048 4096 8192
+  rate now: 192000 Hz; accepted of those tried: 44100 48000 88200 96000 176400 192000
+  clock sources: [0] Computer (current)
+  time info: yes; reports overloads: no
+  buffers of 2048 frames: input latency 2336 frames (12.167 ms), output latency 2784 frames (14.500 ms), sum 5120 frames (26.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+
+=== step 3: asio_probe 
+ASIO drivers registered (HKEY_LOCAL_MACHINE\SOFTWARE\ASIO): 1
+  [0] TOPPING Pro USB Audio Device
+
+driver: TOPPING Pro USB Audio Device
+  name: TOPPING Pro USB Audio Device, driver version 1354
+  channels: 6 inputs, 6 outputs
+    in   0: Analogue 1                       Int32LSB (4 bytes), group 0
+    in   1: Analogue 2                       Int32LSB (4 bytes), group 0
+    in   2: Loopback 1                       Int32LSB (4 bytes), group 0
+    in   3: Loopback 2                       Int32LSB (4 bytes), group 0
+    in   4: Loopback 3                       Int32LSB (4 bytes), group 0
+    in   5: Loopback 4                       Int32LSB (4 bytes), group 0
+    out  0: Playback 1                       Int32LSB (4 bytes), group 0
+    out  1: Playback 2                       Int32LSB (4 bytes), group 0
+    out  2: Playback 3                       Int32LSB (4 bytes), group 0
+    out  3: Playback 4                       Int32LSB (4 bytes), group 0
+    out  4: Playback 5                       Int32LSB (4 bytes), group 0
+    out  5: Playback 6                       Int32LSB (4 bytes), group 0
+  buffer sizes: smallest 32, largest 8192, preferred 2048, granularity -1; the sizes: 32 64 128 256 512 1024 2048 4096 8192
+  rate now: 192000 Hz; accepted of those tried: 44100 48000 88200 96000 176400 192000
+  clock sources: [0] Computer (current)
+  time info: yes; reports overloads: no
+  buffers of 2048 frames: input latency 2336 frames (12.167 ms), output latency 2784 frames (14.500 ms), sum 5120 frames (26.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+  buffers of 32 frames: input latency 320 frames (1.667 ms), output latency 672 frames (3.500 ms), sum 992 frames (5.167 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+  buffers of 8192 frames: input latency 8480 frames (44.167 ms), output latency 9696 frames (50.500 ms), sum 18176 frames (94.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+
+=== step 4: asio_probe --rate 192000 --size 128
+ASIO drivers registered (HKEY_LOCAL_MACHINE\SOFTWARE\ASIO): 1
+  [0] TOPPING Pro USB Audio Device
+
+driver: TOPPING Pro USB Audio Device
+  ASIOSetSampleRate(192000): ok
+  name: TOPPING Pro USB Audio Device, driver version 1354
+  channels: 6 inputs, 6 outputs
+    in   0: Analogue 1                       Int32LSB (4 bytes), group 0
+    in   1: Analogue 2                       Int32LSB (4 bytes), group 0
+    in   2: Loopback 1                       Int32LSB (4 bytes), group 0
+    in   3: Loopback 2                       Int32LSB (4 bytes), group 0
+    in   4: Loopback 3                       Int32LSB (4 bytes), group 0
+    in   5: Loopback 4                       Int32LSB (4 bytes), group 0
+    out  0: Playback 1                       Int32LSB (4 bytes), group 0
+    out  1: Playback 2                       Int32LSB (4 bytes), group 0
+    out  2: Playback 3                       Int32LSB (4 bytes), group 0
+    out  3: Playback 4                       Int32LSB (4 bytes), group 0
+    out  4: Playback 5                       Int32LSB (4 bytes), group 0
+    out  5: Playback 6                       Int32LSB (4 bytes), group 0
+  buffer sizes: smallest 32, largest 8192, preferred 8192, granularity -1; the sizes: 32 64 128 256 512 1024 2048 4096 8192
+  rate now: 192000 Hz; accepted of those tried: 44100 48000 88200 96000 176400 192000
+  clock sources: [0] Computer (current)
+  time info: yes; reports overloads: no
+  buffers of 128 frames: input latency 416 frames (2.167 ms), output latency 672 frames (3.500 ms), sum 1088 frames (5.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+
+=== step 5: asio_probe 
+ASIO drivers registered (HKEY_LOCAL_MACHINE\SOFTWARE\ASIO): 1
+  [0] TOPPING Pro USB Audio Device
+
+driver: TOPPING Pro USB Audio Device
+  name: TOPPING Pro USB Audio Device, driver version 1354
+  channels: 6 inputs, 6 outputs
+    in   0: Analogue 1                       Int32LSB (4 bytes), group 0
+    in   1: Analogue 2                       Int32LSB (4 bytes), group 0
+    in   2: Loopback 1                       Int32LSB (4 bytes), group 0
+    in   3: Loopback 2                       Int32LSB (4 bytes), group 0
+    in   4: Loopback 3                       Int32LSB (4 bytes), group 0
+    in   5: Loopback 4                       Int32LSB (4 bytes), group 0
+    out  0: Playback 1                       Int32LSB (4 bytes), group 0
+    out  1: Playback 2                       Int32LSB (4 bytes), group 0
+    out  2: Playback 3                       Int32LSB (4 bytes), group 0
+    out  3: Playback 4                       Int32LSB (4 bytes), group 0
+    out  4: Playback 5                       Int32LSB (4 bytes), group 0
+    out  5: Playback 6                       Int32LSB (4 bytes), group 0
+  buffer sizes: smallest 32, largest 8192, preferred 128, granularity -1; the sizes: 32 64 128 256 512 1024 2048 4096 8192
+  rate now: 192000 Hz; accepted of those tried: 44100 48000 88200 96000 176400 192000
+  clock sources: [0] Computer (current)
+  time info: yes; reports overloads: no
+  buffers of 128 frames: input latency 416 frames (2.167 ms), output latency 672 frames (3.500 ms), sum 1088 frames (5.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+  buffers of 32 frames: input latency 320 frames (1.667 ms), output latency 672 frames (3.500 ms), sum 992 frames (5.167 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+  buffers of 8192 frames: input latency 8480 frames (44.167 ms), output latency 9696 frames (50.500 ms), sum 18176 frames (94.667 ms); the driver's own buffering: not reported; ASIOOutputReady: not supported
+
