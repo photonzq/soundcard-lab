@@ -1,0 +1,31 @@
+# fra.html, fra-room-help: the room parameters' note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts. The four energy ratios, one equation too
+# wide for the bubble ([[13]]), are written again on two lines.
+# base: 118f872f
+T: ISO 3382 room parameters from the measured impulse response [[0]].
+
+H: The bands
+- Broadband over the band measured (Start (Hz) to Stop (Hz), at most [[1]]; 20 Hz to [[2]] with External trigger), and
+  octave bands with base-10 midbands [[3]] from 63 Hz to 8 kHz whose edges [[4]] lie inside it.
+- Each octave is filtered by a 3rd-order Butterworth band-pass on the time-reversed response, so the filter's own decay
+  falls before the start; the band energy the filter moves before the start, the direct sound's, counts at the start.
+- A band whose width [[14]] times [[15]], its T20 or else its EDT, is under 4 warns that the filter shortens the decay.
+
+H: The decay
+- The analysis starts at the first rise to −20 dB of the peak within 0.1 s before it, [[5]], and ends at the record's
+  end, for a sweep at the Decay tail (s) after time zero.
+- In each band Lundeby's iteration estimates the noise floor, places the truncation point [[6]] where the late decay
+  meets it, and adds the exponential tail [[7]] past it to Schroeder's backward integral, [[8|block]]
+- Energy decay (Schroeder) curve picks the band whose energy decay curve, [[16]], is drawn, every 5 ms from the start
+  to [[17]], the crossing marked.
+
+H: Reverberation times
+- Lines fitted to [[9]] give EDT (0 to −10 dB, requiring INR ≥ 20 dB), T20 (−5 to −25 dB, INR ≥ 35 dB) and T30 (−5 to
+  −35 dB, INR ≥ 45 dB), each the time its line takes to fall 60 dB, and the curvature [[10]] in %.
+- INR, the impulse-to-noise ratio, is the decay envelope's maximum over the noise floor in dB.
+
+H: Clarity, definition and centre time
+- With the energies [[11]], [[12]] counted in the late part:
+  $$C_{50}=10\log_{10}\frac{E_{0,50\,\mathrm{ms}}}{E_{50\,\mathrm{ms},\infty}},\qquad C_{80}=10\log_{10}\frac{E_{0,80\,\mathrm{ms}}}{E_{80\,\mathrm{ms},\infty}},$$
+  $$D_{50}=\frac{E_{0,50\,\mathrm{ms}}}{E_{0,\infty}},\qquad T_s=\frac{\int_0^\infty t\,h^2\,dt}{E_{0,\infty}},$$
+  C50 and C80 in dB, D50 in % and Ts in ms.

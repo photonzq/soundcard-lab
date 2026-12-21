@@ -15630,6 +15630,13 @@ has three heads: demodulator and centre (one item for each kind of centre), span
 Single. The facts are the same; the symbols it spelled out ($f_s/2^m$, $N$, $0.47 f_s$) are set as equations. The bubble
 is 340 px wide, so its text, 606 px tall, scrolls. `zoomspectrum_page_check.js` and `info_icons_check.js` pass.
 
+**The FRA page's room parameters note** (`fra-room-help`). It was one paragraph of 1717 characters with 18 equations,
+one of them 87 px wider than the bubble. It now opens with ISO 3382 and has four heads: the bands, the decay (the start,
+Lundeby's truncation, Schroeder's integral, the curve shown), reverberation times, and clarity, definition and centre
+time. The facts are the same; the four energy ratios, the equation too wide, are written on two lines, so that 17 of
+the 18 old equations are kept and two new ones added. Its text is 658 px tall and scrolls; nothing runs past its width.
+`fra_page_check.js` and `info_icons_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
