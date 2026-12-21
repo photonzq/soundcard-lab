@@ -15572,6 +15572,11 @@ its bounds, what lowers it and its bias with four segments) and the flags, one i
 are the same. Its text is 808 px tall and scrolls; nothing runs past its width. `impedance_page_check.js` and
 `info_icons_check.js` pass.
 
+**The FRA page's measurement history note** (`fra-history-help`). It was one paragraph of 2893 characters with 9
+equations. It now opens with where the measurements are kept and has four heads: the list, the buttons (one item each,
+the saves among them), 1k Norm, and Ref. The facts and all 9 equations are the same. Its text is 844 px tall and
+scrolls; nothing runs past its width. `fra_page_check.js` and `info_icons_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the

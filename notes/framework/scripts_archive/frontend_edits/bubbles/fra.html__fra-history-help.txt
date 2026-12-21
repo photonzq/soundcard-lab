@@ -1,0 +1,42 @@
+# fra.html, fra-history-help: the measurement history's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: 7ff6e80e
+T: Every measurement is kept here, in this browser, newest first, until it is deleted.
+
+H: The list
+- Each line gives its number, the method (stepped or impulse), its inputs (In 2/1: response input 2 over reference
+  input 1), the time it came and whether it is still measuring or incomplete; 1k Norm marks a measurement shown
+  normalized at 1 kHz and Ref the reference.
+- A click shows a measurement on the magnitude, phase and group-delay plots, in the colour of its square, or hides it.
+- The coherence, SNR, distortion, loop and limit results and the result line belong to the measurement picked last,
+  outlined. The buttons act on that one.
+
+H: The buttons
+- Delete removes it for good.
+- Ref marks it as the reference, or unmarks it (below).
+- 1k Norm switches it between normalized at 1 kHz and as measured, kept per measurement in this browser (below).
+- Save writes its result as shown, as CSV. Save norm. writes it relative to the reference: the gain as [[5]] in dB and
+  as the ratio, and the phase difference in degrees within ±180°, [[6]] being the measurement's response and [[7]] the
+  reference's, each its H1 with a reference input.
+- Save .m and Save .py write the measurement picked last, with its curve fit where it has one, as a MATLAB or a Python
+  script that builds the model and the data the fit was made to; the curve fit's dialog saves any of its tables so.
+
+H: 1k Norm
+- Normalized, the gain of H1 (and of H2 with a reference input) is divided by its own gain at [[0]]: the 1 kHz point
+  where the run measured one, otherwise the value between the nearest points [[1]] either side, [[2|block]]
+  with [[3]] for the gain [[4]] in dB, which so reads 0 dB at 1 kHz.
+- A measurement without points on both sides of 1 kHz is not normalized, and the line under the buttons says why.
+- The phase stays as measured: divided by its value at 1 kHz too, the response would turn by one angle at every
+  frequency, which no real system does.
+- A run measured with Normalize at 1 kHz is shown as measured by adding back the value it was divided by, after the
+  filter's and the calibration's corrections. A run kept from before the normalization divided the gain only is shown
+  with its phase as measured, and one measured before the program kept that value stays normalized, its phase too.
+
+H: Ref
+- While a measurement is marked Ref, every measurement shown is drawn against it: the magnitude in dB re Ref, or as
+  [[8]] (× Ref) with the Magnitude plot's Scale on Linear, and the phase in degrees re Ref, with Smoothing applied as to
+  the magnitude.
+- Ref again on the reference unmarks it, and the measurements are drawn as measured.
+- The reference is read at each measurement's frequencies by linear interpolation of its dB and degrees against the
+  logarithm of the frequency, and left out beyond its first and last frequency; while a measurement shown reaches
+  beyond them, the line under the buttons gives the reference's range in the caution colour.
