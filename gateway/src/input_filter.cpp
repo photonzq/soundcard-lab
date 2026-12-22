@@ -41,8 +41,10 @@
 #include <map>
 #include <set>
 
+#include "fft.h"
 #include "gw.h"
 #include "modules.h"
+#include "processing.h"
 // The engine's header of the same name, for the filter slot's columns and the engine's limits (this folder's
 // input_filter.h is the gateway's).
 #include "../../engine/src/input_filter.h"
@@ -557,6 +559,76 @@ std::vector<double> filter_fir_taps(const FilterDesign& d) {
     return out;
 }
 
+// The FIR's response at x = f / fs, the sum of taps[k] exp(-2 pi i k x): the terms advance by one rotation through
+// -2 pi x from tap to tap, and the angle is taken exactly at every 32nd tap so that the rotations' rounding stays
+// within a few tens of units of the last place, instead of a cosine and a sine per tap and frequency, some 6 million
+// at 255 taps for the Filters page's grids (performance_review.md, C24; framework_plan.md, Section 137). The exact
+// angles are the ones the sum of every tap took.
+static cplx fir_response_at(const std::vector<double>& taps, double x) {
+    constexpr size_t kExactEvery = 32;
+    const double step = -2.0 * kPi * x;
+    const double cr = std::cos(step), sr = std::sin(step);
+    double re = 0.0, im = 0.0;
+    for (size_t k0 = 0; k0 < taps.size(); k0 += kExactEvery) {
+        const double ph = -2.0 * kPi * (x * static_cast<double>(k0));
+        double c = std::cos(ph), s = std::sin(ph);
+        const size_t k1 = std::min(taps.size(), k0 + kExactEvery);
+        for (size_t k = k0; k < k1; ++k) {
+            re += c * taps[k];
+            im += s * taps[k];
+            const double cn = c * cr - s * sr;
+            s = s * cr + c * sr;
+            c = cn;
+        }
+    }
+    return cplx(re, im);
+}
+
+// The first y.size() outputs of y convolved with the taps (no history before y[0]). Directly while the products are
+// few, as always; beyond about a million, by overlap-add FFT convolution in blocks of a power of two at least four
+// times the taps, which the Filters page's time responses of up to 2^20 frames need instead of up to 267 million
+// products (performance_review.md, C24; framework_plan.md, Section 137). The two agree to within a few units of the
+// last place of the largest output.
+static std::vector<double> fir_convolve(const std::vector<double>& taps, const std::vector<double>& y) {
+    const size_t n = y.size(), nt = taps.size();
+    std::vector<double> c(n, 0.0);
+    if (n == 0 || nt == 0) return c;
+    constexpr double kDirectProducts = 1048576.0;
+    size_t nfft = 1024;
+    while (nfft < 4 * nt) nfft <<= 1;
+    FftRealD* plan = static_cast<double>(n) * static_cast<double>(nt) > kDirectProducts
+                         ? fft_plan_d(static_cast<uint32_t>(nfft)) : nullptr;
+    if (plan == nullptr) {
+        for (size_t i = 0; i < n; ++i) {
+            double s = 0.0;
+            const size_t kmax = std::min(i, nt - 1);
+            for (size_t k = 0; k <= kmax; ++k) s += y[i - k] * taps[k];
+            c[i] = s;
+        }
+        return c;
+    }
+    const size_t block = nfft - nt + 1;  // inputs a block takes, so that its nfft outputs do not wrap round
+    std::vector<double> buf(nfft, 0.0), H(nfft + 2), X(nfft + 2), work(nfft), out(nfft);
+    std::copy(taps.begin(), taps.end(), buf.begin());
+    fft_reald_forward(plan, buf.data(), H.data(), work.data());
+    for (size_t s = 0; s < n; s += block) {
+        const size_t m = std::min(block, n - s);
+        std::fill(buf.begin(), buf.end(), 0.0);
+        std::copy(y.begin() + static_cast<std::ptrdiff_t>(s), y.begin() + static_cast<std::ptrdiff_t>(s + m),
+                  buf.begin());
+        fft_reald_forward(plan, buf.data(), X.data(), work.data());
+        for (size_t k = 0; k < nfft / 2 + 1; ++k) {
+            const double xr = X[2 * k], xi = X[2 * k + 1], hr = H[2 * k], hi = H[2 * k + 1];
+            X[2 * k] = xr * hr - xi * hi;
+            X[2 * k + 1] = xr * hi + xi * hr;
+        }
+        fft_reald_inverse(plan, X.data(), out.data());
+        const size_t used = std::min(m + nt - 1, n - s);  // the block's outputs that land within the first n
+        for (size_t i = 0; i < used; ++i) c[s + i] += out[i];
+    }
+    return c;
+}
+
 void filter_response(const FilterDesign& d, const double* f, size_t n, double fs, std::complex<double>* h) {
     for (size_t i = 0; i < n; ++i) h[i] = cplx(1.0, 0.0);
     if (!d.sos.empty()) sosfreqz(d.sos, f, n, fs, h);
@@ -564,16 +636,7 @@ void filter_response(const FilterDesign& d, const double* f, size_t n, double fs
         for (size_t i = 0; i < n; ++i) h[i] = cmul2(h[i], par_response_at(d.par, f[i], fs));
     if (d.sigma > 0 || !d.taps.empty()) {
         const std::vector<double> taps = filter_fir_taps(d);
-        for (size_t i = 0; i < n; ++i) {
-            const double x = f[i] / fs;
-            double re = 0.0, im = 0.0;
-            for (size_t k = 0; k < taps.size(); ++k) {
-                const double ph = -2.0 * kPi * (x * static_cast<double>(k));
-                re += std::cos(ph) * taps[k];
-                im += std::sin(ph) * taps[k];
-            }
-            h[i] = cmul2(h[i], cplx(re, im));
-        }
+        for (size_t i = 0; i < n; ++i) h[i] = cmul2(h[i], fir_response_at(taps, f[i] / fs));
     }
 }
 
@@ -588,17 +651,7 @@ std::vector<double> filter_signal(const FilterDesign& d, const std::vector<doubl
         }
         y = sum;
     }
-    if (d.sigma > 0 || !d.taps.empty()) {
-        const std::vector<double> taps = filter_fir_taps(d);
-        std::vector<double> c(y.size(), 0.0);
-        for (size_t i = 0; i < y.size(); ++i) {
-            double s = 0.0;
-            const size_t kmax = std::min(i, taps.size() - 1);
-            for (size_t k = 0; k <= kmax; ++k) s += y[i - k] * taps[k];
-            c[i] = s;
-        }
-        y = c;
-    }
+    if (d.sigma > 0 || !d.taps.empty()) y = fir_convolve(filter_fir_taps(d), y);
     return y;
 }
 

@@ -272,7 +272,12 @@ static void input_filter_checks(yyjson_val* root) {
                 for (size_t m = 0; m < want.size(); ++m) s += want[m] * std::exp(C(0.0, -2.0 * kPi * F[k] / fs * m));
                 href[k] = s;
             }
-            check(name + ": response against the FIR's sum", resp_error(h, href), 0.0, 1e-9);
+            // Deep in the Gaussian's stopband the response is a sum of terms that cancel to below 1e-8 of their
+            // size, and resp_error measures against a floor of 1e-8 of the largest response: two evaluations whose
+            // angles round differently (the response's rotation from tap to tap, framework_plan.md, Section 137, and
+            // this sum's exp per term) then differ by some 5e-17 of the largest, 5e-9 of the floor, about 4e-8 dB
+            // at -160 dB. 1e-8 keeps the check to within 1e-16 of the largest response.
+            check(name + ": response against the FIR's sum", resp_error(h, href), 0.0, 1e-8);
             check(name + ": settling frames, the FIR's length", static_cast<double>(filter_settle_frames(
                       d.sos, d.sigma, d.par, static_cast<int64_t>(fir.size()))), static_cast<double>(want.size()), 0);
         } else {

@@ -9,8 +9,10 @@
 //   5. the gateway's filter messages through a stand-in for the engine (gw_set_command_hook): the commands, the state's
 //      field "filter", the filter_view messages, the request line, the reload for the calibration's equalisers.
 // Each line: ok or FAIL, the name, the value, the reference, the error and the tolerance; at the end the count failed.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -841,6 +843,56 @@ static void message_checks(yyjson_val* ref) {
 // infinity of the part's sign and NaN for a zero part. The references are NumPy's results.
 static std::string part_text(double v) { return std::isnan(v) ? "nan" : std::isinf(v) ? (v > 0 ? "inf" : "-inf") : "finite"; }
 
+// The FIR's two fast routines against the plain sums they replace (framework_plan.md, Section 137;
+// performance_review.md, C24): an FIR of 255 taps of random values at 48 kHz. Its response by rotations with the angle
+// taken exactly every 32 taps, at 600 frequencies to 0.499 fs, against a cosine and a sine per tap; its output over
+// 20 000 frames, past a million products and so by overlap-add FFT convolution, against the direct sum. Both within
+// 1e-12 of the scale: the sum of |taps| for the response, the largest output for the convolution.
+static void fir_fast_checks() {
+    std::printf("-- the FIR's response by rotations and its long convolution by FFT, against the plain sums\n");
+    const double fs = 48000.0, pi = 3.14159265358979323846;
+    FilterDesign d{};
+    d.sigma = 0.0;
+    uint64_t lcg = 7;
+    double sum_abs = 0.0;
+    for (int k = 0; k < 255; ++k) {
+        lcg = lcg * 6364136223846793005ull + 1442695040888963407ull;
+        d.taps.push_back(static_cast<double>(lcg >> 11) / 9007199254740992.0 - 0.5);
+        sum_abs += std::fabs(d.taps.back());
+    }
+    std::vector<double> f(600);
+    for (size_t i = 0; i < f.size(); ++i)
+        f[i] = 0.499 * fs * static_cast<double>(i + 1) / static_cast<double>(f.size());
+    std::vector<std::complex<double>> h(f.size());
+    filter_response(d, f.data(), f.size(), fs, h.data());
+    double worst = 0.0;
+    for (size_t i = 0; i < f.size(); ++i) {
+        double re = 0.0, im = 0.0;
+        for (size_t k = 0; k < d.taps.size(); ++k) {
+            const double ph = -2.0 * pi * (f[i] / fs * static_cast<double>(k));
+            re += std::cos(ph) * d.taps[k];
+            im += std::sin(ph) * d.taps[k];
+        }
+        worst = std::max(worst, std::abs(h[i] - std::complex<double>(re, im)));
+    }
+    check_err("FIR response by rotations: largest |H - plain sum| over the sum of |taps|", worst / sum_abs, 1e-12);
+    std::vector<double> x(20000);
+    for (double& v : x) {
+        lcg = lcg * 6364136223846793005ull + 1442695040888963407ull;
+        v = static_cast<double>(lcg >> 11) / 9007199254740992.0 - 0.5;
+    }
+    const std::vector<double> y = filter_signal(d, x);
+    double err = 0.0, peak = 0.0;
+    for (size_t i = 0; i < x.size(); ++i) {
+        double s = 0.0;
+        for (size_t k = 0; k <= std::min(i, d.taps.size() - 1); ++k) s += x[i - k] * d.taps[k];
+        err = std::max(err, std::fabs(y[i] - s));
+        peak = std::max(peak, std::fabs(s));
+    }
+    check("FIR output by FFT convolution: frames", static_cast<double>(y.size()), static_cast<double>(x.size()), 0.0);
+    check_err("  largest |output - direct sum| over the largest output", err / peak, 1e-12);
+}
+
 static void zero_division_checks() {
     std::printf("complex division by zero, against NumPy\n");
     struct Case {
@@ -876,6 +928,7 @@ int main() {
     meters_set_bank_follow(false);
     message_checks(yyjson_doc_get_root(dm));
     zero_division_checks();
+    fir_fast_checks();
     std::this_thread::sleep_for(std::chrono::milliseconds(500));  // a preview task may still be finishing
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
