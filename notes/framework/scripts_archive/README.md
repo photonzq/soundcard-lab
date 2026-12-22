@@ -2698,3 +2698,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | Script | Purpose | Output |
 |---|---|---|
 | `waterfall_floor/floor_auto_label.py` | The Floor list's default option labelled Auto instead of None (its value stays `none`), what Auto does in the Look panel's information, and interfaces.md's list of the window's controls; applied to the working files or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
+
+## The 3D waterfall's pile lost during a run, as the code reads (`waterfall_redraw/`, plan Section 142)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `waterfall_redraw/waterfall_long_run.py` | The 3D waterfall window over a long run in a headless Edge, with waterfall_render_check.py's server and rows: every repaint counted with its reason, the shifted picture against a full repaint every 70 rows, the repaint 1 s after the rows stop, rows in fours. Started once and stopped at the user's word, the program being in use; no result. Run from the repository's root. | None |
+| `waterfall_redraw/section142.md` | The text of plan Section 142 as inserted. | Historical |
+| `waterfall_redraw/commit_section142.py` | Section 142 and these rows applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
