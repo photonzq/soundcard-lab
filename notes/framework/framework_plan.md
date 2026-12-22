@@ -7023,13 +7023,19 @@ The cases for the user:
 
 - **Push as it is.** The check keeps failing on this loop at its own level, for the reason above.
 - **Compare the floors where noise sets them.** The check would run its comparison of 1 and 8 periods 20 dB under its
-  level (two more runs, about 3 s), so that noise sets the floor through a cable as through the air, and the check still
+  level (two more runs, about 8 s), so that noise sets the floor through a cable as through the air, and the check still
   finds an average that does not lower the noise; it then runs again on the loop before the push.
 - **Turn the interface's input gain down** until noise sets the floor at $-22$ dBFS rms. `retune_live_check.py`, which
   asks for the tone above $10^{-4}$ FS rms through the shared device, then needs checking again.
 
 Recommendation: the second case. It keeps the check able to find an average that does not average, on any loop, and
 needs no change to the hardware.
+
+The user chose the second case. `fra_periodic_live_check.py` now compares the floors of 1 and 8 periods from two more
+runs of the periodic white noise 20 dB under `--rms` (`QUIET_DB`), and checks the impulse's peak over its floor at
+`--rms` alone; the runs at `--rms` keep their other checks, and the sound grows from about 10 s to about 18 s. Run again
+on the loop with b2fe5cc8's programs, it passed in full: at $-22$ dBFS rms the floor fell by 0.3 dB, from $-119.4$ dB to
+$-119.7$ dB, and at $-42$ dBFS rms by 6.1 dB, from $-110.7$ dB to $-116.8$ dB.
 
 ### 37.6 Setting up a Linux machine
 

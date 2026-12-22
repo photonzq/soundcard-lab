@@ -8,16 +8,20 @@ as the FRA page does, and measures the path from the computer's built-in speaker
    to the level asked, the peak as played above it for the noise and 3.01 dB below it for the MLS, the impulse one
    period long from min(0.1 s, N/4) before the origin), the samples from `GET /fra/impulse/{run}`, and the impulse's
    peak over its floor: the rms over the quarter of the period that lies half a period after the peak.
-2. The floor with 8 periods against the floor with 1: noise that is not locked to the stimulus falls by
-   10 log10 8 = 9 dB; the room, the speaker's distortion and its drift are locked or slow, so the check asks for 3 dB.
+2. The floor with 8 periods against the floor with 1, from two more runs of the periodic white noise 20 dB under
+   --rms: noise that is not locked to the stimulus falls by 10 log10 8 = 9 dB; the room, the speaker's distortion and
+   its drift are locked or slow, so the check asks for 3 dB. At --rms itself a loop of little noise leaves a floor
+   locked to the stimulus, its own distortion of the noise, which no average lowers (framework_plan.md, Section 37.5,
+   the fourth run); 20 dB under it noise sets the floor through a cable as through the air.
 3. A synchronized sweep of the same band at the same rms (a sine: its peak level), and the gate of the page round the
    peak (5 ms before it to 50 ms after it) applied to it and, before the sweep replaces it in the gateway, to the
    8-period noise run: the two gated responses
    measure the same path, so their median difference from 300 Hz to 5 kHz stays within 1.5 dB.
 
-About 10 s of sound in all, at --rms dBFS re a full-scale sine on output 1. Each check prints its value, the reference
-or bound, the error and the tolerance; the room enters every acoustic check, so each is judged with the margin its line
-states. At the end the gateway and the engine are stopped (the engine with the SHUTDOWN command).
+About 18 s of sound in all, at --rms dBFS re a full-scale sine on output 1 and 20 dB under it. Each check prints its
+value, the reference or bound, the error and the tolerance; the room enters every acoustic check, so each is judged
+with the margin its line states. At the end the gateway and the engine are stopped (the engine with the SHUTDOWN
+command).
 
     python frontend/checks/fra_periodic_live_check.py [--port 8782] [--rms -22]
 
@@ -42,14 +46,20 @@ from fra_live_check import (FAILED, MID_BAND, Page, check, check_at_least, check
 from fra_live_check import Engine, EngineGone, L, gateway_command, programs  # noqa: E402
 
 LOW, HIGH, ORDER = 100.0, 10000.0, 15
+# The floors of 1 and 8 periods are compared this far under --rms, where noise sets the floor through a cable as
+# through the air (framework_plan.md, Section 37.5, the fourth run: through the USB interface's loop at -22 dBFS rms the
+# floor, 80.7 dB under the impulse's peak, repeated with the stimulus and fell by 0.24 dB; at -42 dBFS rms by 6.3 dB).
+QUIET_DB = 20.0
 
 
-async def periodic_run(http, url, page, rate, args, excitation, periods, what):
-    """One periodic run: its checks, and (run, samples, first frame, peak frame, floor in dB, peak in dB)."""
+async def periodic_run(http, url, page, rate, args, excitation, periods, what, rms=None):
+    """One periodic run at rms dBFS (--rms when not given): its checks, and (run, samples, first frame, peak frame,
+    floor in dB). The impulse's peak over its floor is checked at --rms only: a run under it is for its floor."""
+    level = args.rms if rms is None else rms
     N = (1 << ORDER) - (1 if excitation == 4 else 0)
     print(f"{what}: order {ORDER} ({N} frames, {N / rate:.3f} s), {periods} period(s) averaged after one lead-in, "
-          f"{args.rms:g} dBFS rms on output 1")
-    msg = dict(type="fra", action="start", method="impulse", low_hz=LOW, high_hz=HIGH, dbfs=args.rms, outputs=1,
+          f"{level:g} dBFS rms on output 1")
+    msg = dict(type="fra", action="start", method="impulse", low_hz=LOW, high_hz=HIGH, dbfs=level, outputs=1,
                output=0, response=0, reference=-1, filtered=False, sweep_s=2.0, tail_s=1.0, trigger_level=0.05,
                excitation=excitation, order=ORDER, repeats=periods, level="rms")
     n_imp = len(page.impulses)
@@ -72,13 +82,13 @@ async def periodic_run(http, url, page, rate, args, excitation, periods, what):
     check(f"{what}: periods averaged and level asked as the rms (1 = yes)",
           float(imp.get("periods") == periods and imp.get("level") == "rms" and imp.get("excitation") == excitation),
           1.0, 0)
-    check(f"{what}: rms as played (dBFS re a full-scale sine)", imp.get("rms_dbfs", math.nan), args.rms, 1e-6)
+    check(f"{what}: rms as played (dBFS re a full-scale sine)", imp.get("rms_dbfs", math.nan), level, 1e-6)
     if excitation == 4:
         check(f"{what}: peak as played, 3.01 dB below the rms level (dBFS)", imp.get("level_dbfs", math.nan),
-              args.rms - 20 * math.log10(math.sqrt(2)), 1e-6)
+              level - 20 * math.log10(math.sqrt(2)), 1e-6)
     else:  # the periodic noises' crest factor, 11.5 to 12 dB at order 14 (Section 40.4)
         check_between(f"{what}: peak as played less the rms level (dB; 20 log10 C - 3.01)",
-                      imp.get("level_dbfs", math.nan) - args.rms, 6.0, 11.0)
+                      imp.get("level_dbfs", math.nan) - level, 6.0, 11.0)
     first, end, peak = imp["first_frame"], imp["end_frame"], imp["peak_frame"]
     check(f"{what}: first frame, min(0.1 s, N/4) before the origin", first, -min(round(0.1 * rate), N // 4), 0)
     check(f"{what}: the impulse one period long (frames)", end - first, N, 0)
@@ -93,7 +103,8 @@ async def periodic_run(http, url, page, rate, args, excitation, periods, what):
     floor_db = 20 * math.log10(max(float(np.sqrt(np.mean(x[idx] ** 2))), 1e-30))
     pk_db = 20 * math.log10(max(abs(float(x[i0])), 1e-30))
     print(f"  impulse: peak {pk_db:.1f} dB, floor {floor_db:.1f} dB half a period after it")
-    check_at_least(f"{what}: impulse peak over its floor (dB)", pk_db - floor_db, 20.0)
+    if rms is None:
+        check_at_least(f"{what}: impulse peak over its floor (dB)", pk_db - floor_db, 20.0)
     return run_id, x, first, peak, floor_db
 
 
@@ -131,10 +142,20 @@ async def run(args, url):
             gp = await gated(page, eight[0], rate, eight[2], eight[3], 202, "8-period gate") if eight else None
             await periodic_run(http, url, page, rate, args, 4, 4, "MLS, 4 periods")
             if one and eight:
-                gain = one[4] - eight[4]
-                print(f"  floor with 1 period {one[4]:.1f} dB, with 8 periods {eight[4]:.1f} dB")
-                check_at_least("periodic white noise: floor lowered by averaging 8 periods (dB; 9 dB for noise alone)",
-                               gain, 3.0)
+                print(f"  at {args.rms:g} dBFS rms: floor with 1 period {one[4]:.1f} dB, "
+                      f"with 8 periods {eight[4]:.1f} dB")
+            # the floors compared where noise sets them, QUIET_DB under --rms
+            quiet = args.rms - QUIET_DB
+            one_q = await periodic_run(http, url, page, rate, args, 2, 1,
+                                       f"periodic white noise at {quiet:g} dBFS rms, 1 period", quiet)
+            eight_q = await periodic_run(http, url, page, rate, args, 2, 8,
+                                         f"periodic white noise at {quiet:g} dBFS rms, 8 periods", quiet)
+            if one_q and eight_q:
+                gain = one_q[4] - eight_q[4]
+                print(f"  at {quiet:g} dBFS rms: floor with 1 period {one_q[4]:.1f} dB, "
+                      f"with 8 periods {eight_q[4]:.1f} dB")
+                check_at_least(f"periodic white noise at {quiet:g} dBFS rms: floor lowered by averaging 8 periods (dB; "
+                               "9 dB for noise alone)", gain, 3.0)
             # the reference: a synchronized sweep at the same rms (a sine's rms level is its peak level)
             print(f"synchronized sweep, 2 s, {args.rms:g} dBFS (peak = rms re a full-scale sine)")
             msg = dict(type="fra", action="start", method="impulse", low_hz=LOW, high_hz=HIGH, dbfs=args.rms,
