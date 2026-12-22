@@ -1,0 +1,27 @@
+# index.html, persist-help: the scope's persistence note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: 62145cb2
+T: Every trace the engine takes goes into one picture, as a digital-phosphor oscilloscope draws it: the more often the
+  traces pass through a pixel, the brighter it is, so that the steady waveform stands out and a rare glitch or a
+  jittering edge shows as a faint haze. The picture needs the engine.
+
+H: Length and counts
+- Traces that would overlap the one before are not taken, so that every moment is counted once.
+- With a length in traces (8, 32 or 128 traces) or in seconds (0.5, 2 or 10 s), a hit fades to 1/255 of a fresh one
+  after that many traces or seconds of capture; Infinite keeps every hit. The scope's heading gives the number of traces
+  the picture holds.
+- Counts Once per trace: each pixel the trace passes through counts once per trace (how often the waveform goes there).
+- Counts Per sample (dwell): the time the waveform spends in each pixel, as on an analog oscilloscope, so that slow
+  parts are brighter than fast edges.
+
+H: Colouring
+- Channel colour: each pixel takes its channel's colour with an opacity that grows with the square root of its share of
+  the channel's brightest pixel.
+- Colour map: the Spectrogram panel's Colour map.
+- The newest trace is not drawn while the picture is shown.
+
+H: Starting again
+- A change of a scope setting, of the Vertical range or of the plot's size starts the picture again, as does Clear
+  persistence.
+- Single trace, Run scope and Stop scope do not, so that single traces build up one by one (with a length in seconds
+  they still fade in that time).

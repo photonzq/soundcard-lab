@@ -15704,6 +15704,11 @@ equations are the same; the engine's option `--pilot-search-s` is kept on one li
 a copied option stays as typed. Its text is 583 px tall and scrolls; nothing runs past its width. `fra_page_check.js` and
 `info_icons_check.js` pass.
 
+**The main page's scope persistence note** (`persist-help`). It was one paragraph of 1472 characters of plain text. It
+now opens with what the picture is and has three heads: length and counts, colouring, and starting again. The facts are
+the same. The bubble is 340 px wide, so its text, 550 px tall, scrolls. `page_logic_check.js`, `info_icons_check.js` and
+`header_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
