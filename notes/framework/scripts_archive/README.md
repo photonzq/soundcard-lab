@@ -2611,3 +2611,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `live_analysis_gaps/fig_live_gaps_fix_flow.py` | Figure 402, the fixes as built, with `flow_style.py`. | `figures/framework_live_gaps_fix_flow.png` |
 | `live_analysis_gaps/section134_4.md` | The text of plan Section 134.4 as inserted. | Historical |
 | `live_analysis_gaps/commit_live_gaps.py` | The three commits, the two fixes and the notes, through a private index from HEAD's text; the notes' edits applied to the working files with `apply notes`. Run from the repository's root. | Historical |
+
+## The trace CSVs' old results with no page open and the cases for a fix (`trace_csv/`, plan Section 135)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `trace_csv/fig_trace_csv_flow.py` | Figure 403, the trace CSVs and the copies they read as the code stands, with `flow_style.py`. | `figures/framework_trace_csv_flow.png` |
+| `trace_csv/section135.md` | The text of plan Section 135 as inserted. | Historical |
+| `trace_csv/commit_section135.py` | Section 135, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
