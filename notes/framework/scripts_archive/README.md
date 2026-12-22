@@ -2548,3 +2548,10 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `calibration_fixes/edit_section130_2_decision.py` | Plan Section 130.2 after the user accepted the refusal: when the defect arises, the microphone case found while writing it (handled rightly before the fix, blocked by the refusal), Table 324 by the kind of curve, and the decision's state. Run from the repository's root. | Historical |
 | `calibration_fixes/commit_section130_2.py` | That edit's commit through a private index, the plan and this README built from HEAD's text. Run from the repository's root. | Historical |
 | `calibration_fixes/section130_2_kept.py` | Plan Section 130.2 after the user's decision on the microphone case: the refusal kept for every curve, the user's reason, why a gain-only file cannot keep the phase match, and Table 324's status column; with its own commit through a private index. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
+
+## The Meters CSV and DSP follow-up's claims checked (`meters_dsp_review_triage/`, meters_csv_and_dsp_review.md)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `meters_dsp_review_triage/triage_section.md` | The section appended to meters_csv_and_dsp_review.md: each of its 24 claims with a verdict from the code and an outcome, and four findings beside them. | Historical |
+| `meters_dsp_review_triage/triage_commit.py` | That section and these rows applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
