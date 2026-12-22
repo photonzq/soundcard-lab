@@ -41,6 +41,8 @@ struct Live {
     uint32_t scope_slot, spectrum_slot;
     StreamReader reader;
     uint64_t last_break;  // index of the latest break seen (UINT64_MAX: none)
+    uint64_t lag_max;           // the most frames waiting at a poll's start since live_take_lag (Section 134.4)
+    uint64_t missed_published;  // the lost frames last written into the results mapping's header
     // scope
     bool scope_on;
     LiveScopeSettings scope_set;
@@ -257,6 +259,17 @@ void live_zoom_average(Live* L, ZoomAverageAction a);
 
 // Read, process and publish; returns the number of results published.
 uint32_t live_poll(Live* L);
+
+// The input frames the analysis lost, overwritten before its readers read them (the filtered and the raw reader),
+// since live_init or live_reset_missed; each poll writes the count into the results mapping's header
+// (analysis_missed_frames; framework_plan.md, Section 134.4). live_reset_missed starts it again at 0, with the input's
+// counters.
+uint64_t live_missed_frames(const Live* L);
+void live_reset_missed(Live* L);
+// The most frames that waited for the reader at the start of a poll since the previous call, then 0 again: how far
+// the analysis lagged the input, a few milliseconds' worth while the thread keeps up (framework_plan.md, Section
+// 134.4).
+uint64_t live_take_lag(Live* L);
 
 // Results of a capture stream, including the completed FRA run, the input filter, the scope's persistence, the
 // harmonics of command 97 (slot 8, written by the command's handler, harmonics_command.h), the recording trigger and

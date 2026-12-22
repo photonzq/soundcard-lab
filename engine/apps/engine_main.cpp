@@ -1666,6 +1666,7 @@ int main(int argc, char** argv) {
     FraRunState last_fra_state = FRA_IDLE;
     uint64_t last_gaps = 0, last_repeats = 0, last_time_mm = 0, last_clipped = 0;
     uint64_t last_slow_renders = 0, t_slow_said = 0;  // the generator's slow blocks said so far (Section 133.4)
+    uint64_t live_missed_said = 0;  // the input frames the live analysis lost, said so far (Section 134.4)
     log_status("harmonic playback: %s", harmonic_sum_uses_avx2() ? "four chains, AVX2 and FMA"
                                                                  : "four chains, the portable code");
 
@@ -3695,6 +3696,8 @@ int main(int argc, char** argv) {
                     fail(r, &status, 1, "no such stream open");
                     break;
                 }
+                // the frames the live analysis lost start again with the input's counters (Section 134.4)
+                if ((which & 1) != 0 && live_ready) live_reset_missed(&live);
                 r->results[0] = asked;
                 reply(r, 0, "counters reset at next packet");
                 break;
@@ -4713,6 +4716,24 @@ int main(int argc, char** argv) {
                     c->in_use.store(0, std::memory_order_release);
                     beat_seen_ms[i] = 0;
                 }
+            }
+            if (live_ready) {
+                // The input frames the live analysis lost, its readers having fallen more than the ring behind, and
+                // the lag before that, beyond a second (the user's choice), at most once a second each: its results
+                // start again after a loss, and while it lags the pages show results that old (Section 134.4)
+                constexpr double kLiveLagSaid = 1.0;  // s
+                const uint64_t missed = live_missed_frames(&live);
+                if (missed < live_missed_said) live_missed_said = missed;  // the counters were reset
+                if (missed > live_missed_said) {
+                    log_status("live analysis: %llu input frames overwritten before it read them (%llu in all); its "
+                               "results start again after them",
+                               static_cast<unsigned long long>(missed - live_missed_said),
+                               static_cast<unsigned long long>(missed));
+                    live_missed_said = missed;
+                }
+                const double lag_s = static_cast<double>(live_take_lag(&live)) / live.fs;
+                if (lag_s > kLiveLagSaid)
+                    log_status("live analysis: %.1f s behind the input; its results are that old", lag_s);
             }
             if (live_ready && live.zoom != nullptr) {
                 // the zoom's worker fell behind (records overwritten before it read them), or a feed of the zoom held

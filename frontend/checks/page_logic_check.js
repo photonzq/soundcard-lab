@@ -331,6 +331,20 @@ deliver(JSON.stringify(state0));
 check("shared mode: the Rate list holds the stream's rate alone and is off (1 = yes)",
       optVals("in-rate") === "48000" && elements["in-rate"].disabled && optVals("out-rate") === "48000" &&
       elements["out-rate"].disabled ? 1 : 0, 1, 0);
+// The Scope panel's line of lost input frames: the engine's analysis's first, then the gateway's, each named
+// (framework_plan.md, Section 134.4)
+const missedLine = (gw, eng) => {
+    deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: gw, engine_missed_frames: eng,
+                            segments: 4, run_state: "running"}));
+    return elements["scope-missed"].textContent.replace(/\s+/g, " ").trim();
+};
+check("Scope panel: the engine's lost frames alone (1 = as expected)",
+      missedLine(0, 1234) === "1234 frames missed by the engine's analysis" ? 1 : 0, 1, 0);
+check("  both counts (1 = as expected)",
+      missedLine(56, 1234) === "1234 frames missed by the engine's analysis, 56 by the gateway" ? 1 : 0, 1, 0);
+check("  the gateway's alone, as before (1 = as expected)",
+      missedLine(56, 0) === "56 frames missed by the gateway" ? 1 : 0, 1, 0);
+check("  none: the line empty (1 = as expected)", missedLine(0, 0) === "" ? 1 : 0, 1, 0);
 deliver(JSON.stringify({type: "readout", peaks: [{channel: 0, freq_hz: 1000.01, level_dbfs: -20.0}], triggered: true,
                         missed_frames: 0, segments: 4, run_state: "running"}));
 

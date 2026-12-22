@@ -1501,6 +1501,22 @@ static void check_gateway() {
             check_int("the band set back: measured again", measured(), 2);
             check_int("the band set back: the first text", back == text ? 1 : 0, 1);
         }
+        // The input frames the engine's analysis lost, from the results mapping's header (framework_plan.md, Section
+        // 134.4): 0 as laid out, then the count the engine writes, the gateway's own count left as it was
+        {
+            auto field = [](const std::string& t, const char* k) {
+                yyjson_doc* x = yyjson_read(t.data(), t.size(), 0);
+                const int64_t v = x ? I(yyjson_doc_get_root(x), k) : -1;
+                if (x) yyjson_doc_free(x);
+                return v;
+            };
+            check_int("readout: the engine's lost frames as laid out", field(main_readout(), "engine_missed_frames"),
+                      0);
+            static_cast<ResultsHeader*>(base)->analysis_missed_frames.store(1234, std::memory_order_relaxed);
+            const std::string t = main_readout();
+            check_int("readout: the engine's lost frames from the header", field(t, "engine_missed_frames"), 1234);
+            check_int("readout: the gateway's own count left as it was", field(t, "missed_frames"), 0);
+        }
         G->stream = nullptr;
         G->results = nullptr;
         main_results_closed();

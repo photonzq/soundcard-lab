@@ -355,6 +355,11 @@ uint64_t results_published(const ResultsMap* r, const char* slot) {
     return c->published.load(std::memory_order_acquire);
 }
 
+uint64_t results_analysis_missed(const ResultsMap* r) {
+    if (r == nullptr || r->m.base == nullptr) return 0;  // as results_published
+    return static_cast<const ResultsHeader*>(r->m.base)->analysis_missed_frames.load(std::memory_order_relaxed);
+}
+
 bool results_read_slot(const ResultsMap* r, const char* slot, uint64_t newer_than, Result* out, int tries) {
     const ResultsSlot* s = results_slot(r, slot);
     if (s == nullptr || r->m.base == nullptr) return false;

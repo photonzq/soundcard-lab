@@ -277,9 +277,14 @@ struct ResultsHeader {
     uint64_t total_bytes;
     uint32_t engine_pid;
     uint32_t reserved;
-    uint8_t pad[64 - 32];
+    // The input frames the engine's live analysis lost, overwritten before its readers read them, since the input's
+    // counters were last reset; written by the engine at each poll, 0 from an engine that does not write it
+    // (framework_plan.md, Section 134.4; interfaces.md, Section 10)
+    std::atomic<uint64_t> analysis_missed_frames;
+    uint8_t pad[64 - 40];
     ResultSlotInfo slots[kMaxResultSlots];
 };
+static_assert(offsetof(ResultsHeader, analysis_missed_frames) == 32, "results header layout");
 static_assert(sizeof(ResultsHeader) <= kResultsHeaderBytes, "results header size");
 
 struct alignas(64) ResultSlotControl {

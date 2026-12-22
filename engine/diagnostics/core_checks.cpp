@@ -1261,6 +1261,56 @@ static void check_complete_average_published() {
     block_free(&t.mem);
 }
 
+// The frames the live analysis loses are counted, written into the results mapping's header and started again by
+// live_reset_missed, and its lag is the frames that waited at a poll's start (framework_plan.md, Section 134.4). A
+// ring of 65 536 frames with writes of up to 512: 4096 frames read, then 73 728 written before the next poll, so that
+// the writer stands at w = 77 824 and the oldest frame left intact is w + 512 - 65 536 = 12 800; the reader,
+// expecting 4096, has lost 12 800 - 4096 = 8704.
+static void check_lost_frames_reported() {
+    std::printf("live analysis: its lost frames counted and in the results header, its lag measured\n");
+    TestStream t;
+    test_stream(&t, 1 << 16, 1, 512, 256);
+    Ingest in;
+    ingest_init(&in, &t.v.ring, &t.v.blocks, nullptr, FMT_F32, 1, 48000, 512, 48000);
+    ResultSlotRequest req[kLiveSlots];
+    live_slot_requests(0, 1, 1000, 4096, req);
+    const uint64_t bytes = results_layout_bytes(req, kLiveSlots);
+    Block mem = block_alloc(bytes);
+    results_init(mem.p, bytes, req, kLiveSlots, 99);
+    const ResultsHeader* h = static_cast<const ResultsHeader*>(mem.p);
+    Live L;
+    live_init(&L, &t.v, mem.p, 0, 1, 48000, 4096);
+    reader_start_at(&L.reader, 0);
+    std::vector<float> packet(512);
+    uint64_t pos = 0;
+    auto push = [&](uint64_t frames) {  // a tone, so that no packet repeats the one before
+        for (uint64_t end = pos + frames; pos < end; pos += 512) {
+            for (uint32_t i = 0; i < 512; ++i)
+                packet[i] = static_cast<float>(0.25 * std::sin(2.0 * 3.14159265358979323846 * 1000.0 *
+                                                               static_cast<double>(pos + i) / 48000.0));
+            ingest_packet(&in, packet.data(), 512, pos, 0, 0);
+        }
+    };
+    push(4096);
+    live_poll(&L);
+    check("4096 frames read: frames lost", static_cast<double>(live_missed_frames(&L)), 0, 0);
+    check("  the lag at the poll's start (frames waiting)", static_cast<double>(live_take_lag(&L)), 4096, 0);
+    check("  taken: 0 until the next poll", static_cast<double>(live_take_lag(&L)), 0, 0);
+    push(73728);
+    live_poll(&L);
+    check("73 728 frames written before the next poll: frames lost (12 800 - 4096)",
+          static_cast<double>(live_missed_frames(&L)), 8704, 0);
+    check("  in the results mapping's header", static_cast<double>(h->analysis_missed_frames.load()), 8704, 0);
+    check("  the lag at the poll's start (frames)", static_cast<double>(live_take_lag(&L)), 73728, 0);
+    live_reset_missed(&L);
+    check("reset with the input's counters: the count and the header's (sum)",
+          static_cast<double>(live_missed_frames(&L) + h->analysis_missed_frames.load()), 0, 0);
+    live_free(&L);
+    ingest_free(&in);
+    block_free(&mem);
+    block_free(&t.mem);
+}
+
 // The latest-frame spectrum leaves out the transforms that cannot be published (framework_plan.md, Section 104): two
 // Welch fed the same frames, both published by live.cpp's rule (the newest segment, once it ends at least P frames
 // after the end last published), one told to skip what cannot be published, publish the same ends and bit for bit the
@@ -2017,6 +2067,7 @@ int main() {
     check_output_counter_reset();
     check_live();
     check_complete_average_published();
+    check_lost_frames_reported();
     check_latest_frame_skip();
     check_clip_scan();
     check_live_persist();

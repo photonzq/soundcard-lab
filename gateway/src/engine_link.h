@@ -122,6 +122,9 @@ const ResultsSlot* results_slot(const ResultsMap* r, const char* name);
 uint64_t results_published(const ResultsMap* r, const char* slot);
 // The latest result of a slot newer than `newer_than`, false if none or if the copy was overtaken `tries` times.
 bool results_read_slot(const ResultsMap* r, const char* slot, uint64_t newer_than, Result* out, int tries = 8);
+// The input frames the engine's live analysis lost, from the mapping's header (0 from an engine that does not write
+// it; framework_plan.md, Section 134.4).
+uint64_t results_analysis_missed(const ResultsMap* r);
 
 // ---- the device list mapping ----------------------------------------------------------------------------------------
 

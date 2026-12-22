@@ -2866,10 +2866,22 @@ function showReadout(m) {
     $("scope-info").title = si;
     persistCount();
     showScopeAverage(m);
-    const missed = m.missed_frames || 0;
-    showIn($("scope-missed"), missed > 0 ? `${fnum(missed, 6, 0, false)} frames missed by the gateway` : "");
-    $("scope-missed").title = missed > 0 ? `${missed} frames of the input missed by the gateway since its reader ` +
-        "started or Reset counters (Engine panel)" : "";
+    // The engine's analysis's lost frames on the same line, first (framework_plan.md, Section 134.4): the frames its
+    // readers lost when it fell more than its ring behind, after which its results start again.
+    const missed = m.missed_frames || 0, eMissed = m.engine_missed_frames || 0;
+    const parts = [], tips = [];
+    if (eMissed > 0) {
+        parts.push(`${fnum(eMissed, 6, 0, false)} frames missed by the engine's analysis`);
+        tips.push(`${eMissed} frames of the input lost by the engine's analysis (scope, spectrum, meters, lock-in), ` +
+            "which fell behind by more than its ring holds; its results start again after them");
+    }
+    if (missed > 0) {
+        parts.push(`${fnum(missed, 6, 0, false)} ${eMissed > 0 ? "by" : "frames missed by"} the gateway`);
+        tips.push(`${missed} frames of the input missed by the gateway's own reader since it started`);
+    }
+    showIn($("scope-missed"), parts.join(", "));
+    $("scope-missed").title = tips.length ? `${tips.join("; ")}; Reset counters (Engine panel) starts ` +
+        `${tips.length > 1 ? "both" : "it"} again` : "";
     // Averaging and, with the cross-spectrum on, how far noise the two channels do not share has gone down. The counts
     // and seconds sit in fixed-width boxes (interfaces.md, Section 9).
     const sp = state ? state.spectrum : null;

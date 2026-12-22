@@ -944,6 +944,30 @@ static void publish_rec_trigger(Live* L, uint64_t newest) {
     L->rectrig_due = false;
 }
 
+uint64_t live_missed_frames(const Live* L) {
+    return L->reader.missed_total + (L->raw_separate ? L->raw_reader.missed_total : 0);
+}
+
+// The lost frames into the results mapping's header, when they changed (framework_plan.md, Section 134.4).
+static void publish_missed(Live* L) {
+    const uint64_t missed = live_missed_frames(L);
+    if (missed == L->missed_published) return;
+    static_cast<ResultsHeader*>(L->res)->analysis_missed_frames.store(missed, std::memory_order_relaxed);
+    L->missed_published = missed;
+}
+
+void live_reset_missed(Live* L) {
+    L->reader.missed_total = 0;
+    if (L->raw_separate) L->raw_reader.missed_total = 0;
+    publish_missed(L);
+}
+
+uint64_t live_take_lag(Live* L) {
+    const uint64_t lag = L->lag_max;
+    L->lag_max = 0;
+    return lag;
+}
+
 static void queue_triggered_spectrum(Live* L, const ScopeTrace& trace) {
     if (!trace.triggered || !L->spectrum_on || !L->welch_ready || !L->spectrum_triggered || L->trig_spec_pending)
         return;
@@ -956,6 +980,13 @@ static void queue_triggered_spectrum(Live* L, const ScopeTrace& trace) {
 
 uint32_t live_poll(Live* L) {
     uint32_t published = 0;
+    // How far the input this poll begins with lags the newest frame written: a few milliseconds' worth while the
+    // thread keeps up; the engine's console names a lag beyond a second (framework_plan.md, Section 134.4)
+    if (L->reader.started) {
+        const uint64_t w = L->in->ring.counts->write_count.load(std::memory_order_acquire);
+        const uint64_t lag = w > L->reader.next_index ? w - L->reader.next_index : 0;
+        if (lag > L->lag_max) L->lag_max = lag;
+    }
     if (L->raw_separate) {  // the lock-in reads the raw stream (it bypasses the input filter)
         ReadResult rr = reader_poll(&L->raw_reader);
         for (uint32_t p = 0; p < rr.n_pieces && L->lockin_on; ++p) {
@@ -965,6 +996,7 @@ uint32_t live_poll(Live* L) {
     }
     ReadResult r = reader_poll(&L->reader);
     const uint64_t newest = r.first_index + r.frames;
+    publish_missed(L);
     const uint32_t ch = L->channels;
     ScopeTrace t, last = {};
     bool have_last = false;

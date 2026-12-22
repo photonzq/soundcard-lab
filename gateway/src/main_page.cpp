@@ -774,6 +774,8 @@ static std::string readout_of(const ReadFrom& r) {
     jset_val(d, o, "peaks", peaks);
     jset_bool(d, o, "triggered", false);
     jset_int(d, o, "missed_frames", 0);
+    // the input frames the engine's analysis lost, from the results mapping's header (framework_plan.md, Section 134.4)
+    jset_int(d, o, "engine_missed_frames", live ? static_cast<int64_t>(results_analysis_missed(G->results)) : 0);
     jset_int(d, o, "segments", 0);
     jset_str(d, o, "run_state", g_scope_state);
     yyjson_mut_val* meas = yyjson_mut_obj(d);
