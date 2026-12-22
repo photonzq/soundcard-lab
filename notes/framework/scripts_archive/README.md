@@ -2579,3 +2579,12 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `analysis_load/fig_overlap_limit_flow.py` | Figure 397, the highest overlap as built, with `flow_style.py`. | `figures/framework_overlap_limit_flow.png` |
 | `analysis_load/section132_4.md` | The text of plan Section 132.4 as inserted. | Historical |
 | `analysis_load/commit_overlap_limit.py` | The two commits, code and notes, through a private index from HEAD's text; the notes' edits applied to the working files with `apply notes`. Run from the repository's root. | Historical |
+
+## The harmonic playback's cost and the cases for a fix (`harmonic_playback/`, plan Section 133)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `harmonic_playback/harmonic_bench.cpp` | The harmonic playback's sum timed as `harmonic_value` evaluates it, one Horner chain, against 2, 4 and 8 interleaved chains (Eq. 514), with the largest difference from a long double reference; standalone, built as the engine is (`g++ -O3`) and with AVX2 and FMA; run on the Linux test computer. | `research_records/harmonic_playback/local/bench_sse2.txt`, `bench_avx2.txt` (git-ignored) |
+| `harmonic_playback/fig_harmonic_budget.py` | Figure 398, the harmonics a frame at 192 kHz each method allows (Eq. 513), from the benchmark's outputs. | `figures/framework_harmonic_budget.png` |
+| `harmonic_playback/section133.md` | The text of plan Section 133 as inserted. | Historical |
+| `harmonic_playback/commit_section133.py` | Section 133, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
