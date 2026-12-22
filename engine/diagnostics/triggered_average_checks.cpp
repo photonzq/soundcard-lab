@@ -14,7 +14,9 @@
 //     the tone's level falls, which shows the rotation's sign is right.
 //  6. Live: a 1 kHz tone with noise, the scope triggered on its rising crossings and averaging 16 records: the scope's
 //     slot holds the average (RESF_AVERAGED, ScopeResultInfo), slot 9 the same at full rate, its noise down by about 4;
-//     the triggered spectrum with the vector average lowers the floor against the power average.
+//     the triggered spectrum with the vector average lowers the floor against the power average. The triggered
+//     spectrum is then published only when a trigger's segment entered the average or was left out: not again once
+//     the average is complete or held, and at once for a clipped trigger (framework_plan.md, Section 134.4).
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -287,6 +289,52 @@ static void check_live() {
     check("spectrum: 16 triggered frames in the vector average", static_cast<double>(hdr.segments), 16, 0);
     const double tone = vals[85];
     check("spectrum: the tone at bin 85 (dBFS, 20 log10 0.5 = -6.02)", tone, -6.02, 0.1);
+    // The triggered spectrum is published only when a trigger's segment entered the average or was left out for a
+    // clipped sample (framework_plan.md, Section 134.4): a complete average and a held one are not published again
+    // at the triggers that follow, and a clipped trigger is, so that the left-out count goes up at once.
+    auto feed = [&](int packets, double amp, double n1) {  // n1: channel 1's noise rms
+        for (int p = 0; p < packets; ++p) {
+            for (uint32_t i = 0; i < pkt; ++i) {
+                const double s = amp * std::sin(2.0 * kPi * kTone * static_cast<double>(pos + i) / fs);
+                buf[i * ch] = static_cast<float>(s + 0.02 * g(rng));
+                buf[i * ch + 1] = static_cast<float>(s + n1 * g(rng));
+            }
+            ingest_packet(&in, buf.data(), pkt, pos, 0, 0);
+            pos += pkt;
+            live_poll(&L);
+        }
+    };
+    auto number = [&]() { return results_read(mem.p, 1, &hdr, vals.data(), vals.size()); };
+    const uint64_t n_complete = number();
+    feed(100, 0.5, 0.2);  // 1 s: about eleven more triggered segments' time
+    check("triggered spectrum, complete: results published at the triggers of 1 s more",
+          static_cast<double>(number() - n_complete), 0, 0);
+    live_spectrum_clear(&L);
+    feed(40, 0.5, 0.2);  // 0.4 s: a few segments of a new average
+    const uint64_t n_running = number();
+    const uint64_t seg_running = hdr.segments;
+    check("  a new average after Clear: published, not yet complete (segments 1 to 15)",
+          n_running > n_complete && seg_running >= 1 && seg_running < 16 ? 1 : 0, 1, 0);
+    live_spectrum_hold(&L, true);
+    const uint64_t n_held = number();
+    check("  Hold: published once more, flagged held (1 = yes)",
+          n_held == n_running + 1 && (hdr.flags & RESF_HELD) != 0 ? 1 : 0, 1, 0);
+    feed(100, 0.5, 0.2);
+    check("  held: results published at the triggers of 1 s more", static_cast<double>(number() - n_held), 0, 0);
+    live_spectrum_hold(&L, false);
+    WelchConfig rj = wc;
+    rj.reject_overload = true;
+    check("  with overload rejection", live_set_spectrum(&L, &rj, SCALE_POWER_DBFS, 0, true), 1, 0);
+    feed(40, 0.5, 0.02);  // far from 0.999 FS on both channels
+    const uint64_t n_clean = number();
+    const uint64_t seg_clean = hdr.segments;
+    feed(40, 1.2, 0.02);  // every trigger's segment holds samples beyond 0.999 FS
+    const uint64_t n_clipped = number();
+    SpectrumResultInfo si;
+    std::memcpy(&si, reinterpret_cast<const uint8_t*>(&hdr) + 152, sizeof(si));
+    check("  clipped triggers: published, their segments left out and none added (1 = yes)",
+          seg_clean >= 1 && n_clipped > n_clean && si.rejected_segments > 0 && hdr.segments == seg_clean ? 1 : 0, 1,
+          0);
     live_free(&L);
 }
 

@@ -1118,8 +1118,12 @@ uint32_t live_poll(Live* L) {
                 if (c.frames == nfft && c.first_index == L->trig_spec_start) {
                     welch_break(&L->welch);
                     welch_set_shift(&L->welch, L->trig_spec_shift);
-                    welch_feed(&L->welch, L->trig_spec_buf, nfft, L->trig_spec_start);
-                    if (L->welch.segments > 0) {
+                    // Published when the trigger's segment entered the average or was left out for a clipped
+                    // sample: a completed or held average adds nothing at a trigger and went out once already, as
+                    // on the untriggered path (framework_plan.md, Section 134.4)
+                    const uint64_t rejected = L->welch.rejected;
+                    const uint32_t added = welch_feed(&L->welch, L->trig_spec_buf, nfft, L->trig_spec_start);
+                    if (L->welch.segments > 0 && (added > 0 || L->welch.rejected != rejected)) {
                         publish_spectrum(L);
                         ++published;
                     }
