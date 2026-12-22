@@ -1,0 +1,36 @@
+# sweeps.html, sw-help: the Sweeps page's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: cf239ab4
+H: Each step
+- Each step sets the stimulus to its level [[0]], in dBFS peak at the generator (a full-scale sine is 0 dBFS), and to its
+  frequency [[1]], on the Outputs ticked.
+- Its block starts Settle (ms) after the stimulus reaches the Response input by the delay kept (Align time), or without
+  one Settle (ms) after the step's command, counted in input frames.
+- The block lasts Dwell (ms) or 16 periods of the step's lowest tone, whichever is longer (of two tones the lower: for
+  SMPTE, DIN and AES17 the method's tone, or [[2]] where that is lower; for CCIF [[3]]): [[4]] frames of the Response
+  input (and of the Reference input unless it is None), [[5]] being that time times the sample rate [[6]], which the
+  input and the output must share.
+- A step whose block holds a break in the input (zeros written for a gap or a silent packet, a discontinuity, a new
+  session or a change of the input filter) says so in the cursor's line.
+
+H: What each step reads
+- The engine's demodulator reads the fundamental and harmonics 2 to [[7]] of the block coherently, [[8]] being Harmonics
+  up to, only harmonics below [[9]] counted.
+- For Tone it reads them against the Tone generator's phase with the Window chosen; for two tones it reads each tone
+  alone with Hann.
+- THD+N, the noise and the SNR come from the block's spectrum (7-term Blackman-Harris window) in the band set under
+  Measurements on the Scope and spectrum page (Band from, Band to); for two tones the intermodulation comes from the
+  same spectrum.
+- Each tone must lie inside that band (for two tones, from Band from to [[10]]).
+
+H: Levels, frequencies and the order of the steps
+- The levels run from Start level to Stop level in steps of Level step, the last falling short of Stop level by less
+  than a step.
+- The frequencies are the one typed with Frequencies One, or with Range they run from the start to Stop (Hz), evenly
+  spaced on a logarithmic axis with both ends included and at least Points per decade.
+- The two lists make the steps, one inner sweep of the inner list for each value of the outer list as Order sets, at
+  most 10 000 000 steps.
+
+H: Before and after
+- The stimulus's own settings are kept before the sweep and put back after it, except after Stop output or when the
+  engine went away.

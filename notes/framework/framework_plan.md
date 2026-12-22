@@ -15686,6 +15686,11 @@ $d_2$ and $d_3$, the equation too wide, are written on two lines, so that 21 of 
 ones added. Its text is 577 px tall and scrolls; nothing runs past its width. `sweeps_page_check.js` and
 `info_icons_check.js` pass.
 
+**The Sweeps page's note** (`sw-help`). It was one paragraph of 2085 characters with 11 equations. It now has four
+heads: each step (its level and frequency, its block's start and length, a break in the input), what each step reads,
+levels, frequencies and the order of the steps, and before and after. The facts and all 11 equations are the same. Its
+text is 614 px tall and scrolls; nothing runs past its width. `sweeps_page_check.js` and `info_icons_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
