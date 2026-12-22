@@ -7,8 +7,8 @@ as read, and this script's README row is added where HEAD's README lacks it. Run
 
     python <this file> <page> <id>                    (writes the paragraph into the working plan)
     python <this file> <page> <id> --commit [--also <file> ...]
-    python <this file> --fix <name> [--commit --also <file> ...]   (a change that is no bubble, its paragraph
-                                                                     bubbles/<name>.plan.md)"""
+    python <this file> --fix <name> [--commit [--title <first line>] --also <file> ...]   (a change that is no
+        bubble's span in a page, its paragraph bubbles/<name>.plan.md: a check, or a bubble built in a script)"""
 import os
 import subprocess
 import sys
@@ -65,6 +65,9 @@ def fix(a):
         print("written", PLAN)
         return
     also = a[a.index("--also") + 1:]
+    # --title <text>, given before --also: the commit's first line, for a bubble built in a script (no page's span)
+    title = a[a.index("--title") + 1] if "--title" in a[:a.index("--also")] else \
+        f"{name}: what the bubble rewrites needed besides the bubbles (plan Section 78.6)"
     head = git("rev-parse", "HEAD").decode().strip()
     work_plan = (REPO / PLAN).read_bytes().decode("utf-8").replace("\r\n", "\n")
     if par.strip() not in work_plan:
@@ -73,7 +76,7 @@ def fix(a):
              parf: par.encode("utf-8")}
     for f in also:
         blobs[f] = (REPO / f).read_bytes()
-    msg = f"{name}: what the bubble rewrites needed besides the bubbles (plan Section 78.6)\n\n{' '.join(par.split())}\n"
+    msg = f"{title}\n\n{' '.join(par.split())}\n"
     write_commit(head, blobs, msg, name)
 
 

@@ -16,20 +16,37 @@
 const GenFilter = (() => {
     const {KINDS, KIND_NAMES} = FilterBlocks;
     const RUNNING = ["aligning", "measuring", "analyzing"];
-    const ABOUT = "A filter you set in software on this generator slot. The gateway designs it from the blocks, in " +
-        "their order, at the output's sample rate fs: second-order sections in cascade (those of a step-invariant " +
-        "Bessel in a parallel group) and one FIR, whose response H(f) the plots show. The engine filters what plays " +
-        "in the slot. Exactly, so that they start in the filter's steady state: a tone of peak A and frequency f " +
-        "plays A|H(f)| sin(θ + arg H(f)), its phase θ, the reference of the lock-in and of the preview's trigger, " +
-        "unchanged; DC plays its value times H(0); a square, triangle, sawtooth, or an arbitrary waveform in Cycle, " +
-        "has each harmonic at k·f multiplied by H(k·f); periodic noise, a multitone, a maximum-length sequence and a " +
-        "table at its native rate are filtered over their period. Through a streaming filter that starts from rest: " +
-        "white and pink noise, sweeps, the inputs' pass-through, control outputs and a file played on one row; these " +
-        "take at most 1023 taps, and after the source ends the filter's free response plays on and then fades over " +
-        "the engine's ramp. Rows of one file that play together are not filtered. Measurement runs in the slot, the " +
-        "FRA stimulus's among them, play through it, and nothing divides it out. A level set for a source is its " +
-        "level before the filter. Apply loads the blocks into the engine, Revert takes back the applied ones, Off " +
-        "removes the filter; a bypassed block is kept but left out. The plots show the blocks being edited.";
+    // The dialog's note, as parts under heads (framework_plan.md, Section 78.6); the tone's formula keeps no-break
+    // spaces, and word joiners after its bars (a line may break after a bar), so that it stays on one line.
+    const ABOUT = [
+        ["text", "A filter you set in software on this generator slot; the engine filters what plays in the slot. The " +
+                 "plots show the blocks being edited."],
+        ["head", "How it is built"],
+        ["item", "The gateway designs it from the blocks, in their order, at the output's sample rate fs: " +
+                 "second-order sections in cascade (those of a step-invariant Bessel in a parallel group) and one " +
+                 "FIR, whose response H(f) the plots show."],
+        ["head", "Filtered exactly, from the steady state"],
+        ["text", "These sources start in the filter's steady state:"],
+        ["item", "A tone of peak A and frequency f plays A|\u2060H(f)|\u2060\u00a0sin(θ\u00a0+\u00a0arg\u00a0H(f)); its phase θ, " +
+                 "the reference of the lock-in and of the preview's trigger, is unchanged."],
+        ["item", "DC plays its value times H(0)."],
+        ["item", "A square, triangle, sawtooth, or an arbitrary waveform in Cycle, has each harmonic at k·f multiplied " +
+                 "by H(k·f)."],
+        ["item", "Periodic noise, a multitone, a maximum-length sequence and a table at its native rate are filtered " +
+                 "over their period."],
+        ["head", "Filtered as a stream, from rest"],
+        ["item", "White and pink noise, sweeps, the inputs' pass-through, control outputs and a file played on one row " +
+                 "go through a streaming filter that starts from rest; these take at most 1023\u00a0taps."],
+        ["item", "After the source ends, the filter's free response plays on and then fades over the engine's ramp."],
+        ["item", "Rows of one file that play together are not filtered."],
+        ["head", "Measurements and levels"],
+        ["item", "Measurement runs in the slot, the FRA stimulus's among them, play through it, and nothing divides it " +
+                 "out."],
+        ["item", "A level set for a source is its level before the filter."],
+        ["head", "The buttons"],
+        ["item", "Apply loads the blocks into the engine, Revert takes back the applied ones, Off removes the filter."],
+        ["item", "A bypassed block is kept but left out."],
+    ];
     const KINDS_ABOUT = [
         ["head", "High-pass and Low-pass"],
         ["item", "The Filters page's families in Type, Butterworth and Bessel (bilinear), and for Low-pass also Bessel " +
