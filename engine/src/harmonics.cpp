@@ -75,17 +75,64 @@ void harmonics_fit_start(HarmonicsFit* f, uint32_t harmonics) {
 }
 
 void harmonics_fit_frame(HarmonicsFit* f, const double* b, double w) {
+    const uint32_t K = f->harmonics;
+    f->sum_cos[0] += w;
+    for (uint32_t k = 1; k <= K; ++k) {
+        f->sum_cos[k] += w * b[2 * k - 1];
+        f->sum_sin[k] += w * b[2 * k];
+    }
+    if (K == 0) return;
+    // cos and sin of (K + 1) phi to 2K phi, by the basis's own recurrence continued from its last harmonic
+    const double c1 = b[1], s1 = b[2];
+    double c = b[2 * K - 1], s = b[2 * K];
+    for (uint32_t k = K + 1; k <= 2 * K; ++k) {
+        const double cn = c * c1 - s * s1;
+        s = s * c1 + c * s1;
+        c = cn;
+        f->sum_cos[k] += w * c;
+        f->sum_sin[k] += w * s;
+    }
+}
+
+// The Gram matrix from the sums, by the product-to-sum identities: with C_j = sum w cos(j phi) and
+// S_j = sum w sin(j phi) (S_0 = 0, S_-j = -S_j),
+//   sum w cos(m phi) cos(n phi) = (C_|m-n| + C_m+n) / 2,   sum w sin(m phi) sin(n phi) = (C_|m-n| - C_m+n) / 2,
+//   sum w sin(m phi) cos(n phi) = (S_m+n + S_m-n) / 2,     sum w cos(m phi) sin(n phi) = (S_m+n - S_m-n) / 2,
+// and the constant's row C_0, C_k, S_k. Row i holds the basis function b_i: 0 the constant, 2k - 1 cos(k phi), 2k
+// sin(k phi).
+static void gram_from_sums(HarmonicsFit* f) {
     const uint32_t nb = f->basis;
-    for (uint32_t i = 0; i < nb; ++i) {
-        const double wb = w * b[i];
-        double* row = f->gram + i * B;
-        for (uint32_t j = 0; j <= i; ++j) row[j] += wb * b[j];
+    const double* C = f->sum_cos;
+    const double* S = f->sum_sin;
+    const auto s_signed = [S](int d) { return d >= 0 ? S[d] : -S[-d]; };
+    double* g = f->gram;
+    g[0] = C[0];
+    for (uint32_t i = 1; i < nb; ++i) {
+        const int m = static_cast<int>((i + 1) / 2);
+        const bool i_cos = (i % 2) == 1;
+        double* row = g + i * B;
+        row[0] = i_cos ? C[m] : S[m];
+        for (uint32_t j = 1; j <= i; ++j) {
+            const int n = static_cast<int>((j + 1) / 2);
+            const bool j_cos = (j % 2) == 1;
+            const int dif = m - n, sum = m + n;
+            const double cd = C[dif >= 0 ? dif : -dif];
+            if (i_cos && j_cos)
+                row[j] = 0.5 * (cd + C[sum]);
+            else if (!i_cos && !j_cos)
+                row[j] = 0.5 * (cd - C[sum]);
+            else if (!i_cos)  // sin(m phi) cos(n phi)
+                row[j] = 0.5 * (S[sum] + s_signed(dif));
+            else  // cos(m phi) sin(n phi)
+                row[j] = 0.5 * (S[sum] - s_signed(dif));
+        }
     }
 }
 
 bool harmonics_fit_factor(HarmonicsFit* f) {
     const uint32_t nb = f->basis;
     double* g = f->gram;
+    gram_from_sums(f);
     for (uint32_t i = 0; i < nb; ++i) f->diag[i] = g[i * B + i];
     for (uint32_t j = 0; j < nb; ++j) {
         double d = g[j * B + j];

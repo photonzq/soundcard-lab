@@ -60,13 +60,19 @@ double harmonics_weight(HarmonicsWindow window, uint64_t i, uint64_t frames);
 // The basis at frame n: b[0] = 1, b[2k - 1] = cos(k phi(n)), b[2k] = sin(k phi(n)) for k = 1 to `harmonics`.
 void harmonics_basis(const DemodRef* ref, uint32_t harmonics, uint64_t n, double* b);
 
-// The fit's weighted sums of the basis, built frame by frame, then factorised once and used for every channel.
+// The fit's weighted sums of the basis, built frame by frame, then factorised once and used for every channel. A frame
+// adds w cos(j phi) for j = 0 to 2K and w sin(j phi) for j = 1 to 2K, 4K + 1 sums, from which the factorisation
+// forms the Gram matrix sum w b b^T by the product-to-sum identities, instead of adding its (2K + 1)(2K + 2) / 2
+// products, 231 for K = 10, at every frame (performance_review.md, C11; framework_plan.md, Section 137).
 struct HarmonicsFit {
     uint32_t harmonics;  // K
     uint32_t basis;      // 2K + 1
     bool factored;
-    double gram[kHarmonicsBasis * kHarmonicsBasis];  // sum of w b b^T, lower triangle row by row (stride 21)
-    double diag[kHarmonicsBasis];                     // its diagonal before the factorisation
+    double sum_cos[2 * kHarmonicsMax + 1];           // sum of w cos(j phi), j = 0 to 2K
+    double sum_sin[2 * kHarmonicsMax + 1];           // sum of w sin(j phi), j = 1 to 2K ([0] stays 0)
+    double gram[kHarmonicsBasis * kHarmonicsBasis];  // the Gram matrix's lower triangle row by row (stride 21), then
+                                                     // its Cholesky factor
+    double diag[kHarmonicsBasis];                    // its diagonal before the factorisation
 };
 void harmonics_fit_start(HarmonicsFit* f, uint32_t harmonics);
 void harmonics_fit_frame(HarmonicsFit* f, const double* b, double w);

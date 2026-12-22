@@ -1756,6 +1756,53 @@ static double ref_radians(const DemodRef& r, uint64_t n) {
 }
 static double wrap_pi(double x) { return std::remainder(x, 2.0 * kPiD); }
 
+// The fit's Gram matrix formed from its 4K + 1 weighted sums of cos(j phi) and sin(j phi) (framework_plan.md, Section
+// 135; performance_review.md, C11): on samples in double precision, with no rounding of the input to float, both
+// windows at a whole and at a fractional number of frames per period give the harmonics' amplitudes and phases and the
+// constant to within 1e-12 FS, which a matrix formed wrongly from the sums could not.
+static void check_harmonics_gram_sums() {
+    std::printf("the harmonic fit's Gram matrix from its 4K + 1 sums, on double-precision samples\n");
+    const uint64_t n = 24000, first = 1000000;
+    const double a[10] = {0.5, 1e-3, 3e-4, 0.0, 1e-4, 0.0, 5e-5, 0.0, 2e-5, 1e-5};
+    double th[10];
+    for (int k = 0; k < 10; ++k) th[k] = wrap_pi(0.7 * (k + 1) - 1.0);
+    const double dc = 2e-3;
+    for (double f : {1000.0, 1007.07})
+        for (HarmonicsWindow w : {HARM_PERIODS, HARM_HANN}) {
+            const DemodRef ref = {first - 1234, 0x0123456789ABCDEFull, nco_step(f, kFs), 0.0};
+            uint32_t K = 0;
+            uint64_t frames = 0, periods = 0;
+            harmonics_plan(ref.step, n, 0, w, &K, &frames, &periods);
+            HarmonicsFit fit;
+            harmonics_fit_start(&fit, K);
+            double s[kHarmonicsBasis] = {}, b[kHarmonicsBasis];
+            for (uint64_t i = 0; i < frames; ++i) {
+                const double phi = ref_radians(ref, first + i);
+                double v = dc;
+                for (int k = 0; k < 10; ++k) v += a[k] * std::sin((k + 1) * phi + th[k]);
+                const double wt = harmonics_weight(w, i, frames);
+                harmonics_basis(&ref, K, first + i, b);
+                harmonics_fit_frame(&fit, b, wt);
+                harmonics_project(fit.basis, b, wt * v, s);
+            }
+            char name[200];
+            std::snprintf(name, sizeof name, "%.2f Hz, %s: factorised (1 = yes)", f,
+                          w == HARM_HANN ? "Hann" : "whole periods");
+            const bool ok = harmonics_fit_factor(&fit);
+            check(name, ok, 1, 0);
+            if (!ok) continue;
+            HarmonicsResult r;
+            harmonics_fit_result(&fit, s, &r);
+            double worst = std::fabs(r.dc - dc);
+            for (int k = 0; k < 10; ++k) {
+                worst = std::fmax(worst, std::fabs(r.amplitude[k] - a[k]));
+                if (a[k] > 0.0) worst = std::fmax(worst, a[k] * std::fabs(wrap_pi(r.phase[k] - th[k])));
+            }
+            std::snprintf(name, sizeof name, "  the largest error of a_k, a_k theta_k and the constant (FS)");
+            check(name, worst, 0.0, 1e-12);
+        }
+}
+
 static void check_harmonics() {
     std::printf("the harmonic demodulator on a block with known harmonics, both windows, with and without a whole number "
                 "of frames per period\n");
@@ -5984,6 +6031,7 @@ int main() {
     check_xy_persistence();
     check_fra();
     check_harmonics();
+    check_harmonics_gram_sums();
     check_precision();
     check_harmonic_sum_and_budget();
     check_spectrum_requests();
