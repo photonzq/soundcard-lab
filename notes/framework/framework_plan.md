@@ -31427,27 +31427,33 @@ electrical signal $v$ on input 1 and a sound pressure $p$ at a microphone into i
 corrected by $H_2 = 1/M$, $p\,C_2$, while input 1 reads $v\,C_1 H_1 = v\,C_2$ by Eq. (500). Both corrected readings
 keep the same factor $C_2$, so the two inputs stay matched to each other and the microphone is corrected: the
 difference $C_2' = M$ of Eq. (501) is the correction of a sensor that only input 2 has. For a microphone file the code
-before the fix therefore did what the user would want, and the refusal as built blocks a legitimate step. After two
-inputs are matched by the splitter's ratio, a measurement microphone with its own file cannot go onto the unity input
-without clearing input 1, which gives up the match. Composing would be wrong for it: input 1's correction
-$1/(R\,M)$ would make input 1 read $v\,C_2/M$, a microphone's correction on an input with no microphone. The gateway
-tells the kinds apart only by the page's label. The page sends `mic` for a `.cal` file or a file with a sensitivity
-line (`micFile` in `calibration.js`), `loopback` for FRA and loopback curves, and `csv` for any other file, which may
-hold a sensor's response or an input's own. The check of the refusal uses a microphone file (Table 326), so it holds
-the refusal as built and will change with the user's decision.
+before the fix therefore kept the two inputs matched in gain, and the refusal as built stops that step. After two inputs
+are matched by the splitter's ratio, a measurement microphone with its own file cannot go onto the unity input without
+clearing input 1, which gives up the match. The match in phase is another matter. A microphone file usually holds gain
+alone, so its equaliser is built from peaking and shelving sections, whose phase is the one that goes with their gain;
+that is the microphone's phase only if the microphone is minimum phase. Input 2 then carries a phase that input 1 does
+not, and the pair's phase match holds only as far as that assumption does. Composing would be wrong for it: input 1's
+correction $1/(R\,M)$ would make input 1 read $v\,C_2/M$, a microphone's correction on an input with no microphone. The
+gateway tells the kinds apart only by the page's label. The page sends `mic` for a `.cal` file or a file with a
+sensitivity line (`micFile` in `calibration.js`), `loopback` for FRA and loopback curves, and `csv` for any other file,
+which may hold a sensor's response or an input's own. The check of the refusal uses a microphone file (Table 326) and
+holds the refusal as built, which the user kept.
 
-The user accepted the refusal as built, on the account of this section before the microphone case was worked out.
-That case was found while writing this justification; whether a microphone file may go onto the unity input, the
-third or fourth row of Table 324, is the user's decision.
+The user first accepted the refusal on the account of this section before the microphone case was worked out, and
+kept it for every curve, the microphone file included, once that case was set out. A microphone file is to override
+the pair's calibration rather than join it, and importing it after clearing the ratio's input is acceptable. Such a
+file usually holds no phase, so it cannot take part in the phase matching that the ratio was imported for, and
+calibrating the pair further with it makes no sense. The second row of Table 324 is therefore the one built and kept;
+the third and fourth stay unbuilt.
 
 *Table 324. Ways to treat a new curve on the unity input of an FRA ratio, by what the curve describes.*
 
 | Way | With a microphone file, $C_2' = M$ | With input 2's own response: an FRA or loopback of input 2, or such a CSV file | What can go wrong | Status |
 |---|---|---|---|---|
-| Replace, as before the fix | Right: the inputs stay matched and the microphone is corrected | Wrong: the inputs differ by $C_2'$, Eq. (501) | A curve of input 2's own breaks the match without a word | Removed by the fix |
-| Refuse every curve | Refused: the user clears input 1 first, which gives up the match | Refused: the user clears input 1 first, or starts a new calibration | Blocks a microphone on the unity input | Built; accepted by the user before the microphone case was found |
-| Allow a microphone, refuse the rest | Allowed, as before the fix | Refused, as built | A `csv` file is refused even when it holds a sensor's response | Not built; the user's choice |
-| Allow a microphone, compose the rest | Allowed, as before the fix | Input 1's curve becomes $R\,C_2'$, Eq. (502): both inputs read $C_2/C_2'$ | Joins two grids and bands; changes input 1 on a request about input 2; a `csv` file must be taken as one kind or the other | Not built; the user's choice |
+| Replace, as before the fix | Matched in gain, the microphone corrected; matched in phase only as far as the microphone is minimum phase | Wrong: the inputs differ by $C_2'$, Eq. (501) | A curve of input 2's own breaks the match without a word | Removed by the fix |
+| Refuse every curve | Refused: the user clears input 1 first, which gives up the match | Refused: the user clears input 1 first, or starts a new calibration | Blocks a microphone on the unity input until the ratio's input is cleared | Built; kept by the user's decision, the microphone file included |
+| Allow a microphone, refuse the rest | Allowed, as before the fix | Refused, as built | A `csv` file is refused even when it holds a sensor's response | Not built: the user kept the refusal |
+| Allow a microphone, compose the rest | Allowed, as before the fix | Input 1's curve becomes $R\,C_2'$, Eq. (502): both inputs read $C_2/C_2'$ | Joins two grids and bands; changes input 1 on a request about input 2; a `csv` file must be taken as one kind or the other | Not built: the user kept the refusal |
 | Replace and drop the ratio | Input 1 uncorrected | Input 1 uncorrected | Removes a curve the request did not name | Not built |
 
 ![Figure 392](figures/framework_calfix_unity_flow.png)
