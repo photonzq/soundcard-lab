@@ -1628,7 +1628,7 @@ in its order, numbered here; "Verdict" is whether the claim holds in the code, "
 | C22 | 10 | The correlation computes the largest cross-spectrum magnitude also without the phase transform, which does not use it, and two `hypot` per bin with it | holds | taken (2896eb64), 22 to 39 % less |
 | C23 | 10 | `sweep_power_spectrum` builds its 7-term Blackman-Harris window and its normalization at every call | holds | taken (96f90e14), 6.7 times faster |
 | C24 | 10 | The gateway's FIR response previews evaluate a sine and a cosine per frequency and tap; the engine's recurrence with exact re-evaluation every 32 taps would be cheaper; the uniform grid spans 8192 points including half the rate, spacing $f_s/16382$ | holds, and corrects this note's grid | larger, read below |
-| C25 | 11 | The channels' transforms run one after another on the engine's command thread, so a long transform delays commands; independent channels could be transformed in parallel, and the analysis moved to a worker of its own | holds | larger, read below; a load limit is the user's setting |
+| C25 | 11 | The channels' transforms run one after another on the engine's command thread, so a long transform delays commands; independent channels could be transformed in parallel, and the analysis moved to a worker of its own | holds | larger, read below; the user chose a least hop of $N/32$, built (plan Section 132) |
 | C26 | 12 | On the zoom spectrum (plan Section 99): transform only when a new decimated sample arrives; a complex-to-complex FFT that keeps the complex DC bin; the half-band's zero taps lie at even, not odd, distances from the centre (a wording error in 99.4); no sliding DFT at first | holds: the half-band's wording, and a transform the zoom repeats | wording corrected (da960084); the repeat left to the user (plan Section 99.13) |
 | C27 | 13 | Leave alone: single-precision transforms, the GPU, hand-written FFTs, global fast-math flags, FFT convolution in place of the streaming FIRs | agreed | left alone |
 
@@ -1945,7 +1945,8 @@ and hand results to the publication, is a real redesign, and transforming channe
 computers whose other cores are idle. A limit on the load is the small part and a setting for the user. Its cases: a
 least hop in frames (for example $N/64$, which caps the transforms at 64 per segment length of input), a least hop in
 time (for example 1 ms, which caps them at 1000 a second per channel), or an estimate of the transforms' share of a core
-from the length, the rate and the channels, refused above a share the user sets.
+from the length, the rate and the channels, refused above a share the user sets. The user chose the least
+hop of $N/32$, refused with a reason (plan Section 132).
 
 ### The zoom spectrum's remarks: one correction, one repeated transform left to the user, two already met (C26)
 
@@ -2020,7 +2021,8 @@ The costs measured for the claims left as they are, the same in both builds:
 Fourteen claims are taken: C3, C9, C10, C13, C14, C21, C22 and C23 as small fixes, and on the user's word after
 their reads C18 (plan Section 103) and C1, C2, C4's clip test and Generator preview history, C7 and C8 (plan Section
 104); C4's own claim, the move of each segment's overlap, stays as it was. These reads wait for the user: the FIR
-previews' time response (C24); a limit on the analysis load and its cases (C25); and the harmonic playback's cap at
+previews' time response (C24); a limit on the analysis load (C25, since built as a least hop of $N/32$, plan
+Section 132); and the harmonic playback's cap at
 192 kHz and its cases (found with C14). One finding is a bug rather than a cost, found by reading and not yet tested:
 the Meters log's readout without an open page (found with C7), since fixed in plan Section 131. The half-band's
 wording (C26) is corrected in plan

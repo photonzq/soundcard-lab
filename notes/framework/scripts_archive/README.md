@@ -2575,3 +2575,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `analysis_load/fig_analysis_load.py` | Figure 396, the share of a core against the hop for three lengths. | `figures/framework_analysis_load.png` |
 | `analysis_load/section132.md` | The text of plan Section 132 as inserted. | Historical |
 | `analysis_load/commit_section132.py` | Section 132, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
+| `analysis_load/edit_overlap_limit.py` | The least hop of nfft/32 (plan Section 132.4): the rule in `spectrum.h`, the engine's and the gateway's refusals, the preset's note, `dsp_checks` and `preset_check`. Run from the repository's root. | Historical |
+| `analysis_load/fig_overlap_limit_flow.py` | Figure 397, the highest overlap as built, with `flow_style.py`. | `figures/framework_overlap_limit_flow.png` |
+| `analysis_load/section132_4.md` | The text of plan Section 132.4 as inserted. | Historical |
+| `analysis_load/commit_overlap_limit.py` | The two commits, code and notes, through a private index from HEAD's text; the notes' edits applied to the working files with `apply notes`. Run from the repository's root. | Historical |

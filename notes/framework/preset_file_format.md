@@ -504,7 +504,7 @@ input's rate, or that input is skipped.
 | | `average` | `{mode, length_by, count}`: `mode` `"off"`, `"linear"` or `"exponential"`; `length_by` `"count"` or `"unbounded"` |
 | `spectrum` | `nfft` | A power of two, 256 to 524288 |
 | | `window` | `"hft144d"`, `"hft116d"`, `"hft90d"`, `"flattop"`, `"blackmanharris7"`, `"albrecht7"`, `"blackmanharris"`, `"hann"` or `"rect"` |
-| | `overlap` | 0 up to below 1 |
+| | `overlap` | 0 to 0.96875; a higher one is left out with a note, the section's other settings loaded (framework_plan.md, Section 132) |
 | | `average`, `length_by`, `count`, `seconds` | `"linear"`, `"exponential"`, `"peak"` or `"none"`; `"unbounded"`, `"count"` or `"seconds"`; a whole number; seconds |
 | | `cross`, `pair` | `"off"`, `"real"` or `"magnitude"`; two different inputs from 1, `[1, 2]` |
 | | `invert` | `true`: the pair's second input taken with the opposite sign, Invert second (`framework_plan.md`, Section 85.6) |
