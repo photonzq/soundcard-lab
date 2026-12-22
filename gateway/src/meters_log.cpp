@@ -109,6 +109,7 @@ void drop_all(MetersLog* h) {
     for (const auto& s : h->segs) drop_file(h, s.path);
     h->segs.clear();
     h->pend.clear();
+    h->cals.clear();
     h->has_last = false;
     h->last = 0.0;
 }
@@ -132,6 +133,19 @@ void trim(MetersLog* h) {
         drop_file(h, h->segs.front().path);
         h->segs.erase(h->segs.begin());
     }
+    // the calibrations: the newest at or before the cutoff stays, for the oldest values kept (Section 138)
+    while (h->cals.size() > 1 && h->cals[1].t <= cut) h->cals.erase(h->cals.begin());
+}
+
+bool same_number(double a, double b) { return a == b || (std::isnan(a) && std::isnan(b)); }
+
+bool same_calibration(const MlogCalibration& a, const MlogCalibration& b) {
+    if (a.name != b.name || a.volume_warning != b.volume_warning || a.inputs.size() != b.inputs.size()) return false;
+    for (size_t i = 0; i < a.inputs.size(); ++i)
+        if (a.inputs[i].ch != b.inputs[i].ch || !same_number(a.inputs[i].k_v_per_fs, b.inputs[i].k_v_per_fs) ||
+            !same_number(a.inputs[i].fs_spl_db, b.inputs[i].fs_spl_db))
+            return false;
+    return true;
 }
 
 bool open_segment(MetersLog* h, double first) {
@@ -407,6 +421,11 @@ void mlog_sample(MetersLog* h, const std::string& folder, const char* source, co
             }
         }
     if (h->pend.size() == before) return;  // the message feeds none of the traces
+    // the calibration of these values, recorded at the first value logged under it (framework_plan.md, Section 138)
+    if (h->cals.empty() || !same_calibration(h->cals.back(), h->cal_now)) {
+        h->cals.push_back(h->cal_now);
+        h->cals.back().t = t;
+    }
     h->last = h->has_last ? std::max(h->last, t) : t;  // a clock set back does not shorten the log
     h->has_last = true;
     if (h->pend.back().t - h->pend.front().t >= pend_seconds(h) || h->pend.size() >= kPendRecords) flush_pending(h);
@@ -421,6 +440,8 @@ void mlog_set_recording(MetersLog* h, bool on) {
     h->recording = on;
     if (!on) h->page_keys.erase(kMlogHeldPage);  // nothing more to keep logging for a closed page
 }
+
+void mlog_set_calibration(MetersLog* h, const MlogCalibration& c) { h->cal_now = c; }
 
 void mlog_clear(MetersLog* h) {
     drop_all(h);
@@ -463,6 +484,7 @@ bool mlog_view(MetersLog* h, MlogView* v) {
     }
     v->cutoff = cutoff_of(h);
     v->traces = h->traces;
+    v->cals = h->cals;
     ++h->readers;
     return true;
 }
@@ -477,15 +499,76 @@ void mlog_release(MetersLog* h) {
     h->doomed.clear();
 }
 
-bool mlog_write_csv(const MlogView& v, const std::map<std::string, MlogConversion>* conv, const std::string& calibration,
-                    double written, const std::function<bool(const std::string&)>& sink) {
-    const bool physical = conv != nullptr;
+// One value in a system of physical units with the calibration of its time, by the page's rules (frontend/web/units.js,
+// factor and offset; meters.js, converter and shownUnit): a level in dBFS plus the channel's offset, 20 log10(K/sqrt 2)
+// in dBV, 2.2185 dB more in dBu, L_FS in dB SPL; a value in FS times its factor, K in V or sqrt(2) p0 10^(L_FS / 20)
+// in Pa; a peak kept in dBFS and shown as a value, 10^(v / 20) times the factor. A channel the calibration cannot
+// convert keeps its value and full-scale unit, and any other unit passes as it is (framework_plan.md, Section 138).
+static void convert_value(const MlogTrace& tr, double v, const std::string& sys, const MlogCalibration* c, double* out,
+                          std::string* unit) {
+    const double nan = std::nan("");
+    const double p0 = 20e-6;                                   // Pa, 0 dB SPL (units.js, P0)
+    const double dbu = -20.0 * std::log10(std::sqrt(0.6));     // dBu - dBV (units.js, DBU)
+    double factor = nan, offset = nan;
+    const MlogCalInput* in = nullptr;
+    if (c != nullptr)
+        for (const MlogCalInput& e : c->inputs)
+            if (e.ch == tr.ch) in = &e;
+    if (in != nullptr && sys == "spl" && std::isfinite(in->fs_spl_db)) {
+        factor = std::sqrt(2.0) * p0 * std::pow(10.0, in->fs_spl_db / 20.0);
+        offset = in->fs_spl_db;
+    } else if (in != nullptr && sys != "spl" && std::isfinite(in->k_v_per_fs) && in->k_v_per_fs != 0.0) {
+        factor = in->k_v_per_fs;  // a factor of 0 (a damaged file) converts nothing, as units.js says
+        offset = 20.0 * std::log10(in->k_v_per_fs / std::sqrt(2.0)) + (sys == "dbu" ? dbu : 0.0);
+    }
+    const char* level = sys == "dbv" ? "dBV" : sys == "dbu" ? "dBu" : "dB SPL";
+    const char* linear = sys == "spl" ? "Pa" : "V";
+    const bool in_dbfs = tr.unit == "dBFS";
+    if (in_dbfs && (tr.reading == "peak" || tr.reading == "peak_hold") && std::isfinite(factor)) {
+        *out = std::pow(10.0, v / 20.0) * factor;
+        *unit = linear;
+    } else if (in_dbfs) {
+        *out = std::isfinite(offset) ? v + offset : v;
+        *unit = std::isfinite(offset) ? level : "dBFS";
+    } else if (tr.unit == "FS") {
+        *out = std::isfinite(factor) ? v * factor : v;
+        *unit = std::isfinite(factor) ? linear : "FS";
+    } else {
+        *out = v;
+        *unit = tr.csv_unit.empty() ? tr.unit : tr.csv_unit;
+    }
+}
+
+// A calibration as the page describes one under physical units (units.js, describe): the system, the calibration's
+// name, and the input volume's warning when it disagreed.
+static std::string calibration_text(const std::string& sys, const MlogCalibration* c) {
+    std::string s = sys == "dbv" ? "Volts (dBV, V)" : sys == "dbu" ? "Volts (dBu, V)" : "Pascals (dB SPL, Pa)";
+    s += ", calibration " + (c != nullptr && !c->name.empty() ? c->name : std::string("(unsaved)"));
+    if (c != nullptr && !c->volume_warning.empty()) {
+        std::string w = c->volume_warning;
+        if (w.rfind("The ", 0) == 0) w[0] = 't';  // after a semicolon
+        s += "; " + w;
+    }
+    return s;
+}
+
+bool mlog_write_csv(const MlogView& v, const std::string& system, double written,
+                    const std::function<bool(const std::string&)>& sink) {
+    const bool physical = system == "dbv" || system == "dbu" || system == "spl";
+    // each record's calibration: the newest of the view's that began at or before its time, else the oldest
+    std::vector<std::string> cal_texts;
+    for (const MlogCalibration& c : v.cals) cal_texts.push_back("," + csv_quoted(calibration_text(system, &c)));
+    const std::string no_cal = "," + csv_quoted(calibration_text(system, nullptr));
+    const auto cal_of = [&v](double t) -> size_t {
+        size_t k = 0;
+        while (k + 1 < v.cals.size() && v.cals[k + 1].t <= t) ++k;
+        return k;
+    };
     // the column header follows the time lines, which need the first value's time: both go in front of the rows when
     // the first value is found (before anything is sent), or alone at the end of a view without one
     const std::string columns = std::string("time_utc,seconds,trace,value,unit") +
                                 (physical ? ",value_fs,unit_fs,calibration" : "") + "\r\n";
     std::string out;
-    const std::string cal = physical ? "," + csv_quoted(calibration) : "";
     bool have_first = false;
     double first = 0.0;
     std::vector<MlogRecord> buf(4096);
@@ -517,15 +600,16 @@ bool mlog_write_csv(const MlogView& v, const std::map<std::string, MlogConversio
                 // the unit as the page's CSV names it: a Note's and RPM's self-describing (Section 93.9), any
                 // other's the unit kept
                 const std::string named = csv_field(tr.csv_unit.empty() ? tr.unit : tr.csv_unit);
-                std::string value = has ? mlog_js_number(r.v) : "", unit = named;
+                std::string value = has ? mlog_js_number(r.v) : "", unit = named, cal;
                 if (physical) {
-                    const auto c = conv->find(tr.key);
-                    if (c != conv->end()) {
-                        unit = csv_field(c->second.unit);
-                        if (has)
-                            value = mlog_js_number(c->second.exp ? std::pow(10.0, r.v / 20.0) * c->second.a
-                                                                 : r.v * c->second.a + c->second.b);
-                    }
+                    const size_t ci = cal_of(r.t);
+                    const MlogCalibration* c = v.cals.empty() ? nullptr : &v.cals[ci];
+                    double x = r.v;
+                    std::string u;
+                    convert_value(tr, r.v, system, c, &x, &u);
+                    unit = csv_field(u);
+                    if (has) value = mlog_js_number(x);
+                    cal = c != nullptr ? cal_texts[ci] : no_cal;
                 }
                 char secs[48];
                 std::snprintf(secs, sizeof(secs), "%.3f", r.t - first);

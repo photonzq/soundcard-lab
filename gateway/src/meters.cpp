@@ -14,6 +14,7 @@
 
 #include "defaults.h"
 #include "gw.h"
+#include "calibration.h"
 #include "meters_log.h"
 #include "modules.h"
 // The engine's header of the same name, for the columns of a meters row (this folder's meters.h is the gateway's).
@@ -371,6 +372,28 @@ static bool log_keeps_meters() { return mlog_wants(&g_mlog, "meters"); }
 static bool log_keeps_harmonics() { return mlog_wants_harmonics(&g_mlog); }
 bool meters_log_wants(const char* source) { return mlog_wants(&g_mlog, source); }
 MetersLog* meters_log() { return &g_mlog; }
+// The calibration in force, for the log's record of the calibration of its values (framework_plan.md, Section
+// 138): the numbers the pages convert with (the calibration part's file entries) and the input volume's warning.
+static void log_calibration_now() {
+    if (!g_mlog.enabled || !g_mlog.recording) return;
+    MlogCalibration c;
+    c.name = cal_name();
+    std::vector<int> chans;
+    cal_channels("input", &chans);
+    for (int ch : chans) {
+        MlogCalInput e;
+        e.ch = ch;
+        e.k_v_per_fs = e.fs_spl_db = std::nan("");
+        cal_k("input", ch, &e.k_v_per_fs);
+        cal_fs_spl(ch, &e.fs_spl_db);
+        c.inputs.push_back(e);
+    }
+    CalVolumeStatus vol;
+    cal_volume_parts(&vol);
+    if (!vol.input_ok) c.volume_warning = vol.input_message;
+    mlog_set_calibration(&g_mlog, c);
+}
+
 // A write error stops the log (Section 55): the console says so once, with the folder and the reason, since the log
 // goes on with no page open and the Meters page is the only one that shows it (framework_plan.md, Section 138).
 static void log_error_say() {
@@ -383,6 +406,7 @@ static void log_error_say() {
 }
 
 void meters_log_readout(const std::string& readout) {
+    log_calibration_now();
     mlog_sample(&g_mlog, record_folder(), "readout", readout, unix_now());
     log_error_say();
 }
@@ -524,6 +548,7 @@ void meters_tick(double t) {
     if (!results_read_slot(G->results, "meters", g_seen, &r)) return;
     g_seen = results_published(G->results, "meters");
     std::string text = meters_decode(r);
+    log_calibration_now();
     mlog_sample(&g_mlog, record_folder(), "meters", text, unix_now());  // the trend's traces (plan Section 55)
     log_error_say();
     if (g_send_hook != nullptr)

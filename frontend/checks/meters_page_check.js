@@ -1536,20 +1536,16 @@ check("Stop saving sends log_record false (1 = yes)", L.sent[L.sent.length - 1].
 check("the button's hover text: off at the start, kept on stop, continued with a gap (1 = yes)",
       /off when the gateway starts/.test(L.byId("mt-log-rec").title) && /keeps what was written/.test(L.byId("mt-log-rec").title) &&
       /continues it, with a gap/.test(L.byId("mt-log-rec").title) ? 1 : 0, 1, 0);
-// under dBV the link carries each trace's conversion and the calibration
+// under dBV the link names the system of units alone: the gateway converts each value with the calibration of its
+// time (framework_plan.md, Section 138)
 L.deliver(Object.assign(stateWith(calOf(K1, LFS1)), {meters_log: logState().meters_log}));
 L.byId("mt-units").value = "dbv";
 L.byId("mt-units").fire("change");
 const nC2 = (L.created || []).length;
 L.byId("mt-tr-csv").fire("click");
 const link2 = (L.created || [])[nC2];
-const q = link2 ? new URLSearchParams(link2.href.split("?")[1] || "") : new URLSearchParams("");
-const conv = q.get("conv") ? JSON.parse(q.get("conv")) : [];
-check("dBV: the link names each trace's conversion (traces)", conv.length, L.ev("trend.traces.length"), 0);
-check("dBV: the level's conversion adds 20 log10(K / sqrt 2) and says dBV (dB)",
-      conv[0] && conv[0].unit === "dBV" && conv[0].a === 1 && !conv[0].exp ? conv[0].b : NaN,
-      20 * Math.log10(K1 / Math.SQRT2), 1e-9);
-check("dBV: and the calibration in force (1 = yes)", (q.get("cal") || "").length > 0 ? 1 : 0, 1, 0);
+check("dBV: the link names the system alone (1 = ?system=dbv)",
+      link2 && link2.href === "/api/trace/meters_log.csv?system=dbv" ? 1 : 0, 1, 0);
 
 // ---- the harmonic fit's readings as meters and trend traces (framework_plan.md, Sections 82.6 and 82.8) -------------
 // Both lists offer them; a panel or trace that takes one has the engine compute the fit, also with the Harmonics box

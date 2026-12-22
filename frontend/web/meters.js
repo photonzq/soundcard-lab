@@ -1341,17 +1341,6 @@ function showLogInfo(text, html) {  // the log's status line: plain text, or mar
 }
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 
-// Each trace's conversion to the units shown (converter and unitLabel), for the gateway's CSV under physical units.
-function logConversions() {
-    return trend.traces.map(t => {
-        const c = {key: logKey(t), unit: csvUnit(t), a: 1, b: 0, exp: false};
-        if (peakAsValue(t.unit, t.ch, t.reading)) { c.a = CalUnits.factor(t.ch, "input"); c.exp = true; }
-        else if (t.unit === "dBFS") c.b = CalUnits.offset(t.ch, "input") ?? 0;
-        else if (t.unit === "FS") c.a = CalUnits.factor(t.ch, "input") ?? 1;
-        return c;
-    });
-}
-
 // Update all visible values together when the page returns to the foreground.
 document.addEventListener("visibilitychange", () => {
     if (!document.hidden) showAgain();
@@ -1787,9 +1776,9 @@ function trendCsv() {
 function saveCsv() {
     const lg = lastState && lastState.meters_log;
     if (lg && !lg.error && lg.kept) {  // the gateway's log from disk, converted as this page shows the values
-        const physical = CalUnits.system() !== "fs";
-        const q = physical ? `?conv=${encodeURIComponent(JSON.stringify(logConversions()))}` +
-            `&cal=${encodeURIComponent(CalUnits.describe())}` : "";
+        // the system of units chosen; the gateway converts each value with the calibration of its time
+        // (framework_plan.md, Section 138)
+        const q = CalUnits.system() !== "fs" ? `?system=${CalUnits.system()}` : "";
         const a = document.createElement("a");
         a.href = "/api/trace/meters_log.csv" + q;
         a.setAttribute("download", "");

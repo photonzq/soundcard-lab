@@ -1665,7 +1665,12 @@ static void check_meters_log(int port) {
     meters_from(4, R"({"type": "meters", "log_traces": [{"key": "rms|0|dBFS", "reading": "rms", "ch": 0, "unit": "dBFS",)"
                    R"( "weighting": "a", "time": "f", "title": "Channel 1: RMS"}]})");
     const std::string mm = R"({"type": "meters", "channels": [{"rms": 0.5, "levels": {}}]})";
+    // the calibration in force for these values (framework_plan.md, Section 138): "bench", input 1 at 1 V/FS
+    MlogCalibration bench;
+    bench.name = "bench";
+    bench.inputs = {{0, 1.0, std::nan("")}};
     gw_lock();
+    mlog_set_calibration(meters_log(), bench);
     for (int i = 0; i < 5; ++i) mlog_sample(meters_log(), record_folder(), "meters", mm, 1765584000.0 + 0.1 * i);
     const std::string st = gw_state_message();
     gw_unlock();
@@ -1687,15 +1692,15 @@ static void check_meters_log(int port) {
     const std::string head = times + "time_utc,seconds,trace,value,unit\r\n" + row0;
     check_text("  time lines, header and first row, as the page's Save CSV wrote them",
                r.body.substr(0, std::min(r.body.size(), head.size())), head);
-    // converted: the page under dBV sends each trace's conversion and the calibration
-    r = http(port, "GET", "/api/trace/meters_log.csv?conv=%5B%7B%22key%22%3A%22rms%7C0%7CdBFS%22%2C%22unit%22%3A%22dBV%22"
-                          "%2C%22a%22%3A1%2C%22b%22%3A-3%2C%22exp%22%3Afalse%7D%5D&cal=bench%2C%20dBV");
-    check_text("  converted for dBV, with the full-scale columns",
-               r.body.substr(0, std::min<size_t>(r.body.size(), times.size() + 153)),
-               times + std::string("time_utc,seconds,trace,value,unit,value_fs,unit_fs,calibration\r\n"
-                                   "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: RMS\",-6.010299956639812,dBV,"
-                                   "-3.0102999566398116,dBFS,\"bench, dBV\"\r\n")
-                           .substr(0, 153));
+    // converted: the page under dBV names its system, and the gateway converts each value with the calibration of
+    // its time, "bench" at 1 V/FS (framework_plan.md, Section 138)
+    r = http(port, "GET", "/api/trace/meters_log.csv?system=dbv");
+    const std::string conv_head = times + "time_utc,seconds,trace,value,unit,value_fs,unit_fs,calibration\r\n" +
+                                  "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: RMS\"," +
+                                  mlog_js_number(-3.0102999566398116 + 20.0 * std::log10(1.0 / std::sqrt(2.0))) +
+                                  ",dBV,-3.0102999566398116,dBFS,\"Volts (dBV, V), calibration bench\"\r\n";
+    check_text("  converted for dBV with the calibration of its time, with the full-scale columns",
+               r.body.substr(0, std::min(r.body.size(), conv_head.size())), conv_head);
     gw_page_closed(4);
     gw_lock();
     const size_t now_traces = mlog_traces_now(meters_log());

@@ -68,6 +68,19 @@ struct MlogSegment {
     uint64_t bytes = 0;
 };
 
+// The calibration in force for the log's values (framework_plan.md, Section 138): its name, each input's factor K in
+// V/FS and full-scale level in dB SPL (NaN where the file has none), and the input volume's warning (empty while the
+// volume agrees with the calibration's), from the time of its first value on.
+struct MlogCalInput {
+    int ch = 0;
+    double k_v_per_fs = 0.0, fs_spl_db = 0.0;
+};
+struct MlogCalibration {
+    double t = 0.0;
+    std::string name, volume_warning;
+    std::vector<MlogCalInput> inputs;
+};
+
 struct MetersLog {
     bool enabled = false;      // off in the check programs unless they switch it on
     bool recording = false;    // the page's Start saving / Stop saving, off at the start (plan Section 56)
@@ -85,6 +98,11 @@ struct MetersLog {
     std::vector<std::string> doomed;
     std::string error;
     double error_t = 0.0;  // with an error: the time of the first value not written (Unix seconds)
+    // The calibrations of the values kept, oldest first: one is added at the first value logged under a calibration
+    // other than the newest's; the newest at or before the oldest value kept stays (Section 138). Like the trace
+    // table they are held in memory, as the log itself is readable only while the gateway runs.
+    std::vector<MlogCalibration> cals;
+    MlogCalibration cal_now;  // the calibration in force, as mlog_set_calibration gave it last
 };
 
 // A view of the log for one CSV.
@@ -93,15 +111,12 @@ struct MlogView {
     std::vector<uint64_t> bytes;
     double cutoff = 0.0;              // records before this time are older than the length kept
     std::vector<MlogTrace> traces;    // a copy of the table, by number
+    std::vector<MlogCalibration> cals;  // a copy of the calibrations of the values
 };
 
-// The conversion of one trace to the units a page shows (meters.js, converter and unitLabel), for a CSV under physical
-// units: value = exp ? 10^(v / 20) * a : v * a + b, in `unit`.
-struct MlogConversion {
-    std::string unit;
-    double a = 1.0, b = 0.0;
-    bool exp = false;
-};
+// The calibration in force now (the gateway's, as the pages convert with it): the next values logged are recorded
+// under it.
+void mlog_set_calibration(MetersLog* h, const MlogCalibration& c);
 
 // The traces of one page's trend (each with key, reading, ch, unit, weighting, time and title); an empty list for a
 // page that shows none or closed.
@@ -135,12 +150,14 @@ uint64_t mlog_bytes(const MetersLog* h);
 bool mlog_view(MetersLog* h, MlogView* v);
 void mlog_release(MetersLog* h);
 // The CSV of a view, as the Meters page's Save CSV wrote it (meters.js, trendCsv): the header, then a row per value in
-// time order: the time in UTC, the seconds from the first value, the trace's title, the value and its unit. With
-// conversions (a page under physical units), the value and unit converted and three more columns: the value in
-// full-scale terms, its unit and `calibration`. False if a file could not be read or the sink refused. Before the header,
+// time order: the time in UTC, the seconds from the first value, the trace's title, the value and its unit. With a
+// system of physical units ("dbv", "dbu" or "spl", the page's choice), each value converted by the page's rules with
+// the calibration in force when it was logged (Section 138) and three more columns: the value in full-scale terms,
+// its unit and `calibration`, that calibration as the page describes one. False if a file could not be read or
+// the sink refused. Before the header,
 // the time lines of interfaces.md, Section 37: `written` (Unix seconds) and, when the view holds a value, the time zero
 // of the seconds column, its first value's time.
-bool mlog_write_csv(const MlogView& v, const std::map<std::string, MlogConversion>* conv, const std::string& calibration,
-                    double written, const std::function<bool(const std::string&)>& sink);
+bool mlog_write_csv(const MlogView& v, const std::string& system, double written,
+                    const std::function<bool(const std::string&)>& sink);
 // A number as JavaScript's String(x) writes it (the shortest digits that read back, ECMAScript Number::toString).
 std::string mlog_js_number(double x);

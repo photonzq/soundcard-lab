@@ -60,14 +60,13 @@ static std::string meters_msg(double r, double p, double c, double l) {
 // g_time_lines. The file is written at kWritten, with the UTC offset fixed at -05:00 in main.
 static constexpr double kWritten = 1765900000.25;  // 2025-12-16T15:46:40.250Z
 static std::vector<std::string> g_time_lines;
-static std::vector<std::string> csv_lines(MetersLog* h, const std::map<std::string, MlogConversion>* conv = nullptr,
-                                          const std::string& cal = "") {
+static std::vector<std::string> csv_lines(MetersLog* h, const std::string& system = "") {
     MlogView v;
     std::vector<std::string> out;
     g_time_lines.clear();
     if (!mlog_view(h, &v)) return out;
     std::string all;
-    mlog_write_csv(v, conv, cal, kWritten, [&](const std::string& s) { all += s; return true; });
+    mlog_write_csv(v, system, kWritten, [&](const std::string& s) { all += s; return true; });
     mlog_release(h);
     std::istringstream in(all);
     for (std::string line; std::getline(in, line);) {
@@ -243,14 +242,15 @@ int main() {
               nrows.size() == 3 && ends(nrows[1], ",70,MIDI (A4=440 Hz)") ? 1 : 0, 1, 0);
         check("  its RPM row with the machine, quoted for its comma (1 = yes)",
               nrows.size() == 3 && ends(nrows[2], ",13890,\"RPM (four-stroke, 4 cylinders)\"") ? 1 : 0, 1, 0);
-        std::map<std::string, MlogConversion> nconv;
-        nconv[cr.key] = {"RPM (four-stroke, 4 cylinders)", 1.0, 0.0, false};
-        const std::vector<std::string> prows = csv_lines(&nl, &nconv, "cal");
+        // in volts, with no calibration recorded: the calibration column says so (plan Section 138)
+        const std::vector<std::string> prows = csv_lines(&nl, "dbv");
         check("under physical units the RPM row keeps its unit in both unit columns, quoted (1 = yes)",
               prows.size() == 3 && ends(prows[2], ",13890,\"RPM (four-stroke, 4 cylinders)\",13890,"
-                                                  "\"RPM (four-stroke, 4 cylinders)\",\"cal\"") ? 1 : 0, 1, 0);
+                                                  "\"RPM (four-stroke, 4 cylinders)\","
+                                                  "\"Volts (dBV, V), calibration (unsaved)\"") ? 1 : 0, 1, 0);
         check("  and the Note row its own (1 = yes)",
-              prows.size() == 3 && ends(prows[1], ",70,MIDI (A4=440 Hz),70,MIDI (A4=440 Hz),\"cal\"") ? 1 : 0, 1, 0);
+              prows.size() == 3 && ends(prows[1], ",70,MIDI (A4=440 Hz),70,MIDI (A4=440 Hz),"
+                                                  "\"Volts (dBV, V), calibration (unsaved)\"") ? 1 : 0, 1, 0);
         mlog_clear(&nl);
     }
 
@@ -296,25 +296,98 @@ int main() {
     mlog_sample(&h, folder, "readout", ro, t0 + 0.2);
     check("a readout now feeds none: records unchanged", static_cast<double>(mlog_records(&h)), 3, 0);
 
-    std::printf("the CSV under physical units: each trace converted as the page says\n");
-    std::map<std::string, MlogConversion> conv;
-    conv[trace("rms", 0, "dBFS").key] = {"dBV", 1.0, -3.0103, false};
-    conv[trace("level", 0, "dBFS").key] = {"dB SPL", 1.0, 120.0, false};
-    rows = csv_lines(&h, &conv, "Bench mic, dB SPL");
-    check_text("header with the full-scale columns", rows.empty() ? "" : rows[0],
-               "time_utc,seconds,trace,value,unit,value_fs,unit_fs,calibration");
-    check_text("the rms row: plus the offset, in dBV", rows.size() > 1 ? rows[1] : "",
-               "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: rms\"," + mlog_js_number(-3.0102999566398116 - 3.0103) +
-                   ",dBV,-3.0102999566398116,dBFS,\"Bench mic, dB SPL\"");
-    check_text("the readout's row, no conversion given: as it is", rows.size() > 3 ? rows[3] : "",
-               "2025-12-13T00:00:00.100Z,0.100,\"Channel 1: peak_freq\",997.5,Hz,997.5,Hz,\"Bench mic, dB SPL\"");
-    MlogConversion peak_v = {"V", 2.0, 0.0, true};
-    std::map<std::string, MlogConversion> conv2 = {{trace("rms", 0, "dBFS").key, peak_v}};
-    rows = csv_lines(&h, &conv2, "x");
-    check_text("a peak kept in dBFS shown as a value: 10^(v/20) x factor", rows.size() > 1 ? rows[1] : "",
-               "2025-12-13T00:00:00.000Z,0.000,\"Channel 1: rms\"," +
-                   mlog_js_number(std::pow(10.0, -3.0102999566398116 / 20.0) * 2.0) +
-                   ",V,-3.0102999566398116,dBFS,\"x\"");
+    std::printf("the CSV under physical units: each value with the calibration of its time (plan Section 138)\n");
+    {
+        MetersLog ph;
+        ph.enabled = true;
+        ph.recording = true;
+        const std::string pf = (base / "phys").string();
+        mlog_set_page_traces(&ph, 1, {trace("rms", 0, "dBFS"), trace("rms", 0, "FS"), trace("peak", 0, "dBFS"),
+                                      trace("level", 0, "dBFS")});
+        // calibration A: K = 1 V/FS and a full-scale level of 120 dB SPL; then B: K = 2 V/FS, no dB SPL, and the
+        // input's volume differing from the calibration's
+        MlogCalibration a, b;
+        a.name = "Cal A";
+        a.inputs = {{0, 1.0, 120.0}};
+        b.name = "Cal B";
+        b.inputs = {{0, 2.0, std::nan("")}};
+        b.volume_warning = "The system volume differs from the calibration's: input 50 % against 40 %";
+        mlog_set_calibration(&ph, a);
+        mlog_sample(&ph, pf, "meters", mm, t0);
+        mlog_set_calibration(&ph, b);
+        mlog_sample(&ph, pf, "meters", mm, t0 + 1.0);
+        // the rows: the header, then rms dBFS, rms FS, peak dBFS and level dBFS at t0 under A, the same at t0 + 1
+        // under B; the fields: time, seconds, title, value, unit, value_fs, unit_fs, calibration
+        const std::vector<std::string> fs = csv_lines(&ph), dbv = csv_lines(&ph, "dbv"), dbu = csv_lines(&ph, "dbu"),
+                                       spl = csv_lines(&ph, "spl");
+        const auto field = [](const std::vector<std::string>& rows, size_t row, size_t col) -> std::string {
+            if (row >= rows.size()) return "";
+            std::vector<std::string> out(1);
+            bool quoted = false;
+            const std::string& s = rows[row];
+            for (size_t i = 0; i < s.size(); ++i) {
+                if (s[i] == '"' && quoted && i + 1 < s.size() && s[i + 1] == '"') {
+                    out.back() += '"';
+                    ++i;
+                } else if (s[i] == '"') {
+                    quoted = !quoted;
+                } else if (s[i] == ',' && !quoted) {
+                    out.emplace_back();
+                } else {
+                    out.back() += s[i];
+                }
+            }
+            return col < out.size() ? out[col] : "";
+        };
+        const auto num = [&field](const std::vector<std::string>& rows, size_t row) {
+            const std::string s = field(rows, row, 3);
+            return s.empty() ? std::nan("") : std::stod(s);
+        };
+        check("rows: the header and 8 values", static_cast<double>(dbv.size()), 9, 0);
+        const double rms_db = num(fs, 1), rms = num(fs, 2), peak = num(fs, 3), level = num(fs, 4);
+        const double sq2 = std::sqrt(2.0), dbu_dbv = -20.0 * std::log10(std::sqrt(0.6));
+        const std::string cal_a = "Volts (dBV, V), calibration Cal A";
+        const std::string cal_b = "Volts (dBV, V), calibration Cal B; the system volume differs from the "
+                                  "calibration's: input 50 % against 40 %";
+        check("dBV, rms dBFS under A: plus 20 log10(1/sqrt 2)", num(dbv, 1), rms_db + 20.0 * std::log10(1.0 / sq2),
+              1e-12);
+        check_text("  its unit", field(dbv, 1, 4), "dBV");
+        check_text("  its calibration, A's", field(dbv, 1, 7), cal_a);
+        check("  its full-scale value kept", num(fs, 1), std::stod(field(dbv, 1, 5)), 0);
+        check("dBV, the same under B: plus 20 log10(2/sqrt 2)", num(dbv, 5), rms_db + 20.0 * std::log10(2.0 / sq2),
+              1e-12);
+        check_text("  its calibration, B's with the volume's warning", field(dbv, 5, 7), cal_b);
+        check("dBV, rms FS under A: times 1, in V", num(dbv, 2), rms * 1.0, 1e-15);
+        check("  under B: times 2", num(dbv, 6), rms * 2.0, 1e-15);
+        check_text("  its unit", field(dbv, 6, 4), "V");
+        check("dBV, a peak kept in dBFS under B: 10^(v/20) x 2, in V", num(dbv, 7), std::pow(10.0, peak / 20.0) * 2.0,
+              1e-15);
+        check_text("  its unit", field(dbv, 7, 4), "V");
+        check("dBu, rms dBFS under A: dBV's plus 2.2185 dB", num(dbu, 1),
+              rms_db + 20.0 * std::log10(1.0 / sq2) + dbu_dbv, 1e-12);
+        check_text("  its unit and calibration", field(dbu, 1, 4) + " | " + field(dbu, 1, 7),
+                   "dBu | Volts (dBu, V), calibration Cal A");
+        check("dB SPL, the level under A: plus 120", num(spl, 4), level + 120.0, 1e-12);
+        check_text("  its unit", field(spl, 4, 4), "dB SPL");
+        check("  under B, which has no dB SPL: as it is", num(spl, 8), level, 0);
+        check_text("  in dBFS", field(spl, 8, 4), "dBFS");
+        check("Pa, rms FS under A: times sqrt(2) p0 10^(120/20)", num(spl, 2), rms * sq2 * 20e-6 * 1e6, 1e-12);
+        check_text("  its unit", field(spl, 2, 4), "Pa");
+        check("  under B: as it is, in FS", num(spl, 6), rms, 0);
+        check_text("  its unit", field(spl, 6, 4), "FS");
+        check("a peak under B in dB SPL, no factor: a level as it is", num(spl, 7), peak, 0);
+        check_text("  in dBFS", field(spl, 7, 4), "dBFS");
+        // the length kept: 10 s, a value at t0 + 100; the cutoff t0 + 90 passes B's start, so A leaves and B stays
+        mlog_set_seconds(&ph, 10.0);
+        mlog_sample(&ph, pf, "meters", mm, t0 + 100.0);
+        MlogView pv;
+        const bool viewed = mlog_view(&ph, &pv);
+        check("the length passed: the calibrations kept, B alone (1 = yes)",
+              viewed && pv.cals.size() == 1 && pv.cals[0].name == "Cal B" ? 1 : 0, 1, 0);
+        if (viewed) mlog_release(&ph);
+        mlog_clear(&ph);
+        check("Clear: no calibration kept", static_cast<double>(ph.cals.size()), 0, 0);
+    }
 
     std::printf("Clear while a download reads: the files wait for its end\n");
     MlogView v;

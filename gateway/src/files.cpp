@@ -1300,29 +1300,9 @@ static std::string query_var(const mg_request_info* ri, const char* name) {
 
 static bool meters_log_csv(mg_connection* conn, bool head_only) {
     const mg_request_info* ri = mg_get_request_info(conn);
-    std::map<std::string, MlogConversion> conv;
-    const std::string conv_text = query_var(ri, "conv"), cal = query_var(ri, "cal");
-    const bool physical = !conv_text.empty();
-    if (physical) {
-        yyjson_doc* doc = yyjson_read(conv_text.data(), conv_text.size(), 0);
-        yyjson_val* list = doc != nullptr ? yyjson_doc_get_root(doc) : nullptr;
-        size_t i, n;
-        yyjson_val* o;
-        if (list != nullptr && yyjson_is_arr(list)) yyjson_arr_foreach(list, i, n, o) {
-            yyjson_val* key = yyjson_obj_get(o, "key");
-            if (key == nullptr || !yyjson_is_str(key)) continue;
-            MlogConversion c;
-            yyjson_val* u = yyjson_obj_get(o, "unit");
-            if (u != nullptr && yyjson_is_str(u)) c.unit = yyjson_get_str(u);
-            yyjson_val* a = yyjson_obj_get(o, "a");
-            if (a != nullptr && yyjson_is_num(a)) c.a = yyjson_get_num(a);
-            yyjson_val* b = yyjson_obj_get(o, "b");
-            if (b != nullptr && yyjson_is_num(b)) c.b = yyjson_get_num(b);
-            c.exp = yyjson_is_true(yyjson_obj_get(o, "exp"));
-            conv[yyjson_get_str(key)] = c;
-        }
-        if (doc != nullptr) yyjson_doc_free(doc);
-    }
+    // the page's system of physical units (dbv, dbu or spl; anything else: full scale), each value converted with the
+    // calibration of its time (framework_plan.md, Section 138)
+    const std::string system = query_var(ri, "system");
     MlogView view;
     {
         std::lock_guard<std::mutex> lock(G->mu);
@@ -1340,7 +1320,7 @@ static bool meters_log_csv(mg_connection* conn, bool head_only) {
     mg_printf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/csv; charset=utf-8\r\n%sConnection: close\r\n\r\n",
               attachment(std::string("meters-trend-") + date + ".csv").c_str());
     if (!head_only)
-        mlog_write_csv(view, physical ? &conv : nullptr, cal, csv_time_now(), [conn](const std::string& s) {
+        mlog_write_csv(view, system, csv_time_now(), [conn](const std::string& s) {
             return mg_write(conn, s.data(), s.size()) == static_cast<int>(s.size());
         });
     std::lock_guard<std::mutex> lock(G->mu);
