@@ -2633,3 +2633,17 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `meters_log_error/fig_log_calibration_flow.py` | Figure 406, the log's export in physical units as the code stands, with `flow_style.py`. | `figures/framework_log_calibration_flow.png` |
 | `meters_log_error/section136.md` | The text of plan Section 136 as inserted. | Historical |
 | `meters_log_error/commit_section136.py` | Section 136, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
+
+## Four costs of the readout, the harmonic fit and the Filters page's previews (`cost_fixes/`, plan Section 137)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `cost_fixes/commit_fixes.py` | The four fixes committed on the branch, one commit per fix with its own files and message. Run from the clone's root. | Historical |
+| `cost_fixes/cost_bench_gateway.cpp` | The gateway's costs timed before and after (Table 337): `meas_spectrum` of 2 and 8 rows of 262 145 bins, `meas_waveform` without hints, `filter_analysis` with and without the time responses; each case's median and a hash of its results. | `research_records/cost_fixes/local/gateway_{before,after}_{1,2}.txt` (git-ignored) |
+| `cost_fixes/cost_bench_engine.cpp` | The harmonic fit timed before and after (Table 337): `harmonics_measure` of 1 and 8 channels, both windows, and the meters' frame-by-frame path. | `research_records/cost_fixes/local/engine_{before,after}_{1,2}.txt` (git-ignored) |
+| `cost_fixes/cost_bench_run.sh` | On the Linux test computer: the trees before and after built with `opt_triage/nuc_build.sh`, the two benchmarks compiled against each and run alternately twice, then `build.sh --run-checks` on the after tree. Argument: the base folder. | Check |
+| `cost_fixes/linux_cost_checks.sh` | On the Linux test computer: `build.sh --run-checks` on the final tree, rebased on main. Argument: the base folder. | Check |
+| `cost_fixes/fig_cost_fixes_flow.py` | Figure 407, the four fixes, with `flow_style.py`. | `figures/framework_cost_fixes_flow.png` |
+| `cost_fixes/fig_cost_times.py` | Figure 408, the times of Table 337 from the benchmark's outputs. | `figures/framework_cost_times.png` |
+| `cost_fixes/section137.md` | The text of plan Section 137 as inserted. | Historical |
+| `cost_fixes/commit_section137.py` | Section 137, the review notes' outcomes, these rows and the git-ignore line applied and committed on the branch. Arguments: `apply`, `commit`. Run from the clone's root. | Historical |
