@@ -2566,3 +2566,12 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `meters_log_fresh/section131.md` | The text of plan Section 131 as inserted. | Historical |
 | `meters_log_fresh/insert_section131.py` | Section 131 appended to the plan; plan Section 56.4, interfaces.md Section 19.5, performance_review.md and meters_csv_and_dsp_review.md's triage brought up to date; these rows and the git-ignore line, as edits of a file's text. Run from the repository's root. | Historical |
 | `meters_log_fresh/commit_log_fresh.py` | The two commits, code and notes, through a private index from HEAD's text, every committed blob checked. Run from the repository's root. | Historical |
+
+## The analysis load on the command thread and the cases for a limit (`analysis_load/`, plan Section 132)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `analysis_load/load_cases.py` | Eqs. 509 to 512 and Table 330: the spectrum's share of a core for eight channels at 192 kHz, the overlap's copy, at the hop each case allows, from the performance review's measured times. | `research_records/analysis_load/local/load_cases.txt` (git-ignored) |
+| `analysis_load/fig_analysis_load.py` | Figure 396, the share of a core against the hop for three lengths. | `figures/framework_analysis_load.png` |
+| `analysis_load/section132.md` | The text of plan Section 132 as inserted. | Historical |
+| `analysis_load/commit_section132.py` | Section 132, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
