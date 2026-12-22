@@ -33479,3 +33479,12 @@ Two more details are the user's: whether a lowering for an overflow counts among
 direction of HP's turn rule (if it does, a point lowered below the band is accepted there, marked, after the next raise
 turns back), and what follows when a point still overflows at its last measurement: the point marked as clipped and the
 run going on, or the run ending as it does now.
+
+The user chose, for the rule of no overflow:
+
+- **The drive is lowered from the share of samples at full scale**, Eq. 525: the window's share gives the input's true
+  peak, and Eq. 523 the drive that puts it at the target, in one step.
+- **An overflow counts among a point's 4 measurements, but not as a direction of HP's turn rule**, so that after the
+  lowering the band's rule may still raise the drive back into the band.
+- **A point that still overflows at its last measurement is left out of the result**, with no value, noted as clipped,
+  and the run goes on to the next point.
