@@ -1,0 +1,43 @@
+# impedance.html, imp-cal-help: the fixture calibration's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts. The stand-ins, given before in the steps'
+# order (Thru, Open, Short, Load), now name their step; the Open's two are those of the series and the shunt mode, as
+# the admittances' sentence says.
+# base: dac6bb87
+H: The four steps
+T: Each step is a sweep with the same settings as the device's (the Sweep panel's and the Fixture panel's), started by
+  Measure on its row, with the fixture as the row says:
+- Thru, U2's probe on U1's node;
+- Open, the clips open with the leads in place;
+- Short, the clips joined by a short wire;
+- Load, the Load standard [[0]] at the clips.
+
+H: What they find
+- The Thru finds [[1]], the ratio of U2 to U1 on one node: the channels' gain and phase ratio.
+- The Open, the Short and the Load solve for the fixture's parameters in the equation below: the admittance beside the
+  device ([[2]] from U2's node to ground in the series mode, [[3]] across the clips in the shunt mode), the impedance
+  [[4]] in series with the device, and the effective reference [[5]] in place of [[6]], the Reference resistor.
+- Each step in use shows its parameter at 1 kHz on its row.
+- A step's readings are interpolated onto the device's frequencies in log f, linearly or by PCHIP as Interpolation in
+  log f sets, and held at the step's end values outside its range.
+
+H: Steps skipped or not yet measured
+T: A step whose box is cleared is skipped: its term is then greyed in the equation, a stand-in takes its place, and the
+  warning line below says what the result does not account for. Until a step is measured, its stand-in takes its place
+  in the same way. The stand-ins:
+- Thru, [[7]];
+- Open, [[8]] (series) or [[9]] (shunt);
+- Short, [[10]];
+- Load, [[11]] as entered with its C or L, or [[12]] in the shunt mode, [[13]] being the resistance Input U2's type
+  states.
+
+H: Steps far from their expected size
+T: Such a step is kept, with the reason on its row. The limits are fixed in the program, each the median over the
+  step's frequencies:
+- the Thru's gain beyond ±2 dB;
+- in the series mode, the Open's [[14]] beyond a factor 3 from [[15]];
+- the Short's [[16]] above 1 Ω;
+- the Load's [[17]] more than 5 % from [[18]] (series) or 30 % from [[19]] (shunt).
+
+H: Swapped inputs or the wrong mode
+- An Open or a Short is refused when, against the other one measured in the same mode, the Short's median [[20]] is not
+  the smaller (series) or the Open's is not (shunt): U1 and U2 are swapped or the mode is wrong.

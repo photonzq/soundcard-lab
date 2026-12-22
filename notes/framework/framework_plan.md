@@ -15746,6 +15746,14 @@ each the same expression as before, and nothing runs past the width; the other 8
 The bubble keeps its 460 px width for equations, so its text, 674 px tall, scrolls. `meters_page_check.js` and
 `info_icons_check.js` pass.
 
+**The Impedance page's fixture calibration note** (`imp-cal-help`). It was one paragraph of 1868 characters with 21
+equations. It now has five heads: the four steps (each fixture as an item), what they find, steps skipped or not yet
+measured, steps far from their expected size (one limit per item), and swapped inputs or the wrong mode. The stand-ins,
+given before in the steps' order, now name their step, and the Open's two are marked as those of the series and the
+shunt mode, as the note's sentence on the admittances defines them. The facts and all 21 equations are the same. The
+bubble keeps its 460 px width for equations, so its text, 689 px tall, scrolls; nothing runs past its width.
+`impedance_page_check.js` and `info_icons_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the
