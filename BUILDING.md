@@ -381,11 +381,27 @@ plots in the same headless browser.
 
 The live checks start the engine and the gateway and play and record through the sound card; `frontend/README.md`,
 "Checks", describes each. `python gateway/tools/live_suite.py --dbfs -16 --log live.txt` runs them one after another,
-each with its own engine. The tone checks need the output to reach the input: a loopback cable, or the speakers and the
-microphone of a quiet room at a level the room allows. They find the programs in the preset build folders, or where
-`SCM_ENGINE_BIN` and `SCM_GATEWAY_BIN` say. Only one engine may run at a time: stop any other first. The render checks
-that start the engine (`page_render_check.py`, `pages_header_check.py`, `meters_page_render_check.py`,
-`usability_interactions_check.py` and others) and the package checks above belong here too.
+each with its own engine. They find the programs in the preset build folders, or where `SCM_ENGINE_BIN` and
+`SCM_GATEWAY_BIN` say. Only one engine may run at a time: stop any other first. The render checks that start the engine
+(`page_render_check.py`, `pages_header_check.py`, `meters_page_render_check.py`, `usability_interactions_check.py` and
+others) and the package checks above belong here too.
+
+**The end-to-end checks need a pass-through from the output to the input.** Most of them play a tone on the output and
+look for it on the input, so what the sound card plays must come back to it:
+
+- Connect output 1 to input 1 with a cable, split with a Y-cable to input 2 as well: `loopback_page_check.py` reads both
+  inputs. The Linux test set-up has a Topping E2x2 whose line output 1 is split to its inputs 1 and 2; its suite
+  (`notes/framework/scripts_archive/linux_port/e2e_suite_linux.sh`) switches PipeWire's default output and input to the
+  interface for the run.
+- The loop's gain at 1 kHz must be at least -40 dB (`loopback_page_check.py --min-loop-gain`), without clipping the
+  inputs. Through the shared device the tone must reach the inputs above 1e-4 FS rms for `retune_live_check.py`.
+- The checks written for a laptop (`fra_live_check.py`, `fra_periodic_live_check.py`, `histogram_live_check.py`,
+  `meters_live_check.py`, `tone_bin_lock_check.py` and `passthrough_live_check.py`) work through the cable, and also
+  through the air from a laptop's speakers to its microphone in a quiet room.
+- A few need no pass-through: `device_loss_live_check.py`, `duplex_live_check.py`, `files_live_check.py` and
+  `page_render_check.py --silent`. `event_console_live_check.py` and `genmod_live_check.py` use the E2x2's digital loop,
+  its USB output channels 3 to 6 returned as inputs 3 to 6, and `genmod_live_check.py` also uses the analog cable.
+- Without the pass-through the checks that look for the tone fail. That is the missing loop, not a fault of the program.
 
 ## Notes for a build server
 

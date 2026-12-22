@@ -2682,3 +2682,9 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `launcher_browser/linux_check_run.sh` | On the Linux test computer: the package built from an export of main with this change's files laid over it, and `packaging/package_check_linux.py` on it (runs 7 to 9: the page opened only in a desktop session); nothing installed. Argument: the work folder. | The work folder's `logs/` |
 | `launcher_browser/notes_launcher_browser_built.py` | Plan Section 141.5 (the user's choice as built, the checks) and these rows; each edit a function of the text. `--preview OUT.md` writes the subsection alone. | Historical |
 | `launcher_browser/commit_launcher_browser_built.py` | The commit of the launcher's change, the README, the package check, Section 141.5 and these scripts through a temporary index: the code files from the working files (refused if main's versions changed since the change began), the plan and this README as main's versions with these edits alone. | Historical |
+
+## The end-to-end checks' need for a pass-through from the output to the input, made clear (`e2e_loop_docs/`)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `e2e_loop_docs/commit_e2e_loop_docs.py` | BUILDING.md, frontend/README.md, engine/README.md, the docstring of `gateway/tools/live_suite.py` and the header of `linux_port/e2e_suite_linux.sh` say that the end-to-end checks need a cable from output 1 to inputs 1 and 2, at what loop gain, which checks need no loop, and what fails without it; committed through a temporary index from main's versions. Run from the repository's root. | Historical |

@@ -453,6 +453,13 @@ Values in volts and pascals show with SI prefixes (mV, µV, nV/√Hz, mPa), one 
 
 ## Checks
 
+**The live checks need a pass-through from the output to the input.** Most of them play a tone on the output and look
+for it on the input: connect output 1 to input 1 with a cable, split with a Y-cable to input 2 as well, at a loop gain
+of at least -40 dB at 1 kHz that does not clip the inputs. The checks written for a laptop also work through the air
+from its speakers to its microphone in a quiet room. Without a pass-through the checks that look for the tone fail,
+which is the missing loop and not a fault of the program; `BUILDING.md`, "Checks that need a sound card", lists which
+checks need what.
+
 Build the optional `layout_dump` target before running the layout check from the repository root.
 
 ```powershell
@@ -946,7 +953,8 @@ python frontend/checks/loopback_slip_test.py --capture-device "Analog 1/2" --ren
 ```
 
 runs every live check through the gateway one after the other, each with its own engine, and prints a line per check
-with the failed lines; `--only NAME ...` runs some of them.
+with the failed lines; `--only NAME ...` runs some of them. Like the checks it runs, it needs the pass-through from the
+output to the input described at the start of this section.
 
 ## Profiling
 

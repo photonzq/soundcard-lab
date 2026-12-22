@@ -1,7 +1,10 @@
 """Runs the live checks of frontend/checks one after the other against the gateway (the preset build, or
 SCM_GATEWAY_BIN; gateway_cmd.py), each with its own engine, and prints one summary line per check (its last line, or
 why it stopped) and the lines of failed checks. The engine is SCM_ENGINE_BIN. The checks play quiet tones on the
-default output and record the default input; nothing else may use the engine meanwhile.
+default output and record the default input, so they need a pass-through from the output to the input: a cable
+from output 1 to input 1, split with a Y-cable to input 2 as well, at a loop gain of at least -40 dB at 1 kHz
+that does not clip the inputs (or, for the checks written for a laptop, its speakers and microphone in a quiet
+room). Without it the checks that look for the tone fail. Nothing else may use the engine meanwhile.
 
     python gateway/tools/live_suite.py [--gateway-bin PATH] [--only NAME ...] [--log FILE]"""
 import argparse

@@ -4,6 +4,9 @@
 # were when it ends, whatever way it ends (the user agreed to the switch). The runner is run_checks_linux.sh (beside
 # this script), its summary in $L/summary.txt and each check's output in $L/suite; options_check.py, which needs the
 # programs' paths, is run after it with them. A status file $L/status says where the run stands.
+# It needs the interface's pass-through from the output to the input: line output 1 cabled to inputs 1 and 2 (a
+# Y-cable), its gain at 1 kHz at least -40 dB without clipping the inputs; the interface returns its USB output
+# channels 3 to 6 as inputs 3 to 6 by itself. Without the cable the checks that look for the tone fail.
 # Run on that computer: bash e2e_suite_linux.sh <log folder> <run_checks_linux.sh> [python, default ~/anaconda3/bin/python3]
 #   [check.py ...]   (checks named: only those, as run_checks_linux.sh takes them)
 set -u

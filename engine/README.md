@@ -488,9 +488,11 @@ sudo apt install -y python3-numpy python3-scipy python3-aiohttp python3-psutil
 python3 ../frontend/checks/layout_check.py
 ```
 
-Most live checks play a tone on the output and expect it on the input, so without a cable from the output to the input
-they fail where they look for the tone; that is the missing loopback, not the port. The page logic checks
-(`frontend/checks/*.js`) run with Node.js (`sudo apt install -y nodejs`).
+Most live checks, and so the end-to-end suite, need a pass-through from the output to the input: they play a tone on the
+output and look for it on the input. Connect output 1 to input 1 with a cable, split with a Y-cable to input 2 as well,
+at a loop gain of at least -40 dB at 1 kHz that does not clip the inputs. Without it they fail where they look for the
+tone; that is the missing loop, not the port. The page logic checks (`frontend/checks/*.js`) run with Node.js
+(`sudo apt install -y nodejs`).
 
 ## Running
 
