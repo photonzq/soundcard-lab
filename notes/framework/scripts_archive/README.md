@@ -2692,3 +2692,9 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | Script | Purpose | Output |
 |---|---|---|
 | `e2e_loop_docs/commit_e2e_loop_docs.py` | BUILDING.md, frontend/README.md, engine/README.md, the docstring of `gateway/tools/live_suite.py` and the header of `linux_port/e2e_suite_linux.sh` say that the end-to-end checks need a cable from output 1 to inputs 1 and 2, at what loop gain, which checks need no loop, and what fails without it; committed through a temporary index from main's versions. Run from the repository's root. | Historical |
+
+## The 3D waterfall's Floor default named Auto (`waterfall_floor/`)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `waterfall_floor/floor_auto_label.py` | The Floor list's default option labelled Auto instead of None (its value stays `none`), what Auto does in the Look panel's information, and interfaces.md's list of the window's controls; applied to the working files or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |

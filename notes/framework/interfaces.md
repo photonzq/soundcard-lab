@@ -8434,7 +8434,8 @@ The settings, kept in the browser (`data-persist`, under `scm-ui:/static/waterfa
 the default, or `lines`); Colouring (`wf-colour`: `channel`, the default, or `map`, with `wf-cmap`: viridis, magma,
 inferno, cividis, plasma or turbo); Frequency axis (`wf-faxis`: `log`, the default, or `lin`); Level axis (`wf-laxis`:
 `db`, the default, or `lin`; set to the main page's spectrogram Level axis, the context's `laxis`, when the window
-opens, and the window's own after that); Floor (`wf-floor`: `none`, the default, or −160 to −60 dBFS in steps of 20 dB); in the
+opens, and the window's own after that); Floor (`wf-floor`: `none`, the default, shown as Auto: no floor of
+its own, so that a level below Bottom stands at the baseline; or −160 to −60 dBFS in steps of 20 dB); in the
 Ranges panel, X from and to (`wf-xlo`, `wf-xhi`, Hz, empty by default), Z from and to (`wf-zlo`, `wf-zhi`, s, empty by
 default), Top (`wf-top`: 0, the default, −20, −40 or −60 dBFS) and Bottom (`wf-bottom`: −200 to −80 dBFS in steps of 20
 dB, −140 by default). The level lists are labelled in the unit shown, each value plus `shift`, as the spectrogram's
