@@ -62,9 +62,15 @@ enum WindowKind : uint32_t {
     WIN_ALBRECHT7 = 8,          // Albrecht's minimum-sidelobe window, 7 terms: sidelobes -180.468 dB
 };
 constexpr uint32_t kWindowKinds = 9;  // the window codes are 0 to kWindowKinds - 1
-// The most earlier segments the equivalent count follows the overlap with: the page's highest overlap, 96.875 %,
-// needs 31; a smaller hop counts segments further back as independent.
+// The most earlier segments the equivalent count follows the overlap with: the highest overlap taken, 96.875 %,
+// needs 31; a smaller hop would count segments further back as independent.
 constexpr uint32_t kOverlapLagsMax = 256;
+// The highest overlap the spectrum takes, 31/32, the pages' highest: the hop stays at least nfft/32 frames, which
+// bounds the analysis on the engine's command thread and the overlap's copy, and keeps the equivalent count exact
+// (framework_plan.md, Section 132). The engine refuses a higher one from any client, and the gateway, which compiles
+// this header too, refuses it with the reason.
+constexpr double kWelchMaxOverlap = 0.96875;
+inline bool welch_overlap_ok(double overlap) { return overlap >= 0.0 && overlap <= kWelchMaxOverlap; }
 enum AverageMode : uint32_t { AVG_LINEAR = 0, AVG_EXPONENTIAL = 1, AVG_PEAK_HOLD = 2, AVG_NONE = 3 };
 // CROSS_CORRELATION and CROSS_CORRELATION_PHAT: the cross row holds the correlation of the pair against lag
 // (welch_correlation), not a spectrum (framework_plan.md, Section 51), from transforms of the pair with the Hann window

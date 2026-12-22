@@ -23,6 +23,7 @@
 #include "record_files.h"
 #include "reply.h"
 #include "server.h"
+#include "spectrum.h"  // the engine's rule for the spectrum's highest overlap (welch_overlap_ok)
 #include "sti_levels.h"
 
 namespace fs = std::filesystem;
@@ -1094,8 +1095,23 @@ private:
         unknown("spectrum", get(x, "band_power"), {"on", "lo_hz", "hi_hz"}, "band_power");
         int set = 0;
         Out o("spectrum");
-        keys(o.d, o.o, x, {"nfft", "window", "overlap", "average", "length_by", "count", "seconds", "cross", "invert",
+        keys(o.d, o.o, x, {"nfft", "window", "average", "length_by", "count", "seconds", "cross", "invert",
                            "triggered", "reject_overload", "vector"});
+        // an overlap above 31/32 would refuse the whole spectrum message: it is left out with a note, the section's
+        // other settings loaded (framework_plan.md, Section 132)
+        if (yyjson_val* ov = get(x, "overlap")) {
+            if (yyjson_is_num(ov) && welch_overlap_ok(yyjson_get_num(ov))) {
+                keys(o.d, o.o, x, {"overlap"});
+            } else {
+                char given[48];
+                if (yyjson_is_num(ov))
+                    std::snprintf(given, sizeof(given), "%.6g", yyjson_get_num(ov));
+                else
+                    std::snprintf(given, sizeof(given), "not a number");
+                note("spectrum", std::string("the overlap left as it is: ") + given +
+                                     " is outside 0 to 0.96875 (96.875 %), the most the spectrum takes");
+            }
+        }
         yyjson_val* pair = get(x, "pair");
         if (pair && yyjson_is_arr(pair) && yyjson_arr_size(pair) == 2) {
             int a = 0, b = 0;

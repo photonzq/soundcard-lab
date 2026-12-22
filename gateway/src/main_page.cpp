@@ -1216,13 +1216,28 @@ static SpecKeys spec_keys(yyjson_mut_val* c) {
 static void spectrum_message(const Msg* m) {
     yyjson_mut_doc* d = SD();
     yyjson_mut_val* c = S("spectrum");
+    // An overlap above 31/32, beyond the pages' choices, refuses the whole message with the reason, so that nothing
+    // changes: the hop stays at least nfft/32 frames, which bounds the engine's analysis on its command thread
+    // (framework_plan.md, Section 132; the rule is the engine's, welch_overlap_ok).
+    if (mhas(m, "overlap")) {
+        const double o = mnum(m, "overlap", kNaN);
+        if (!welch_overlap_ok(o)) {
+            char given[48];
+            if (std::isfinite(o))
+                std::snprintf(given, sizeof(given), "%.6g %%", o * 100.0);
+            else
+                std::snprintf(given, sizeof(given), "not a number");
+            say("spectrum", std::string("refused: overlap ") + given +
+                                "; the spectrum takes 0 to 96.875 %, a hop of at least 1/32 of the FFT length");
+            G->state_dirty = true;
+            return;
+        }
+    }
     const SpecKeys before = spec_keys(c);
     int64_t v;
     if (m_int(m, "nfft", &v) && (v & (v - 1)) == 0 && v >= 256 && v <= (1 << 19)) jset_int(d, c, "nfft", v);
     if (mstr_in(m, "window", kWindowNames, kProcWindows)) jset_str(d, c, "window", mstr(m, "window", ""));
-    // below 1: the hop stays at least one frame (plan Section 57)
-    if (mhas(m, "overlap"))
-        jset_num(d, c, "overlap", clampd(mnum(m, "overlap", before.overlap), 0.0, std::nextafter(1.0, 0.0)));
+    if (mhas(m, "overlap")) jset_num(d, c, "overlap", mnum(m, "overlap", before.overlap));  // taken above
     if (mstr_in(m, "average", kAverageModes, 4)) jset_str(d, c, "average", mstr(m, "average", ""));
     if (mstr_in(m, "length_by", kLengths, 3)) jset_str(d, c, "length_by", mstr(m, "length_by", ""));
     if (mhas(m, "count"))

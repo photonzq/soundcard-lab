@@ -324,6 +324,32 @@ void check_partial_and_skips() {
            has_line(lines, "skipped", "Missing interface") ? "1" : "0", "1");
 }
 
+// The highest overlap the spectrum takes, 31/32 (framework_plan.md, Section 132): a message above it is refused whole,
+// with the reason in spectrum.message; 31/32 itself is taken; a preset's overlap above it is left out with a note while
+// the section's other settings load.
+void check_overlap_limit() {
+    std::printf("the spectrum's highest overlap, 96.875 %% (plan Section 132)\n");
+    send(R"({"type":"spectrum","nfft":8192,"overlap":0.5})");
+    send(R"({"type":"spectrum","nfft":4096,"overlap":0.9999})");
+    check_text("overlap 0.9999: the whole message refused (nfft and overlap as they were)",
+               field("/spectrum/nfft") + " " + field("/spectrum/overlap"), "8192 0.5");
+    report(field("/spectrum/message").find("refused: overlap 99.99 %") != std::string::npos,
+           "  the reason in spectrum.message (1 = said so)", field("/spectrum/message"),
+           "\"refused: overlap 99.99 %; the spectrum takes 0 to 96.875 %, a hop of at least 1/32 of the FFT length\"");
+    send(R"({"type":"spectrum","overlap":-0.1})");
+    check_text("overlap -0.1: refused, the overlap as it was", field("/spectrum/overlap"), "0.5");
+    send(R"({"type":"spectrum","overlap":0.96875})");
+    check_text("overlap 0.96875, the pages' highest: taken", field("/spectrum/overlap"), "0.96875");
+    std::vector<PresetLine> lines = load_text(R"({"format":"soundcard-preset","version":1,
+        "sections":{"spectrum":{"nfft":16384,"overlap":0.99}}})");
+    report(has_line(lines, "note", "the overlap left as it is: 0.99 is outside 0 to 0.96875"),
+           "a preset's overlap 0.99: left out with a note (1 = said so)",
+           has_line(lines, "note", "the overlap left as it is") ? "1" : "0", "1");
+    check_text("  the section's other settings loaded, the overlap as it was",
+               field("/spectrum/nfft") + " " + field("/spectrum/overlap"), "16384 0.96875");
+    send(R"({"type":"spectrum","nfft":8192,"overlap":0.5})");
+}
+
 // A generator row's outputs (framework_plan.md, Section 119): an empty list is no output, mask 0, and "all" the full
 // mask; saved, mask 0 is an empty list and the full mask "all". Elsewhere an empty list is still refused.
 void check_no_output_rows() {
@@ -798,6 +824,7 @@ int main() {
     check_no_output_rows();
     check_multitone_signal();
     check_pulse_width();
+    check_overlap_limit();
     check_tables();
     check_names();
     check_format_document();

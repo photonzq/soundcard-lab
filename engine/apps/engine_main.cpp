@@ -2712,8 +2712,8 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "FFT length out of range");
                     break;
                 }
-                if (!(overlap >= 0.0 && overlap < 1.0)) {  // the hop at least one frame (plan Section 57)
-                    DETAIL("requested: overlap %g; allowed: 0 to below 1", overlap);
+                if (!welch_overlap_ok(overlap)) {  // the hop at least nfft/32 frames (plan Section 132)
+                    DETAIL("requested: overlap %g; allowed: 0 to 0.96875, a hop of at least nfft/32 frames", overlap);
                     fail(r, &status, 3, "overlap out of range");
                     break;
                 }

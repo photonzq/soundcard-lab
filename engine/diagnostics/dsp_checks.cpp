@@ -2039,6 +2039,19 @@ static void check_spectrum_requests() {
     check("hop for nfft 1024, overlap 0.5", welch_hop_from_overlap(1024, 0.5), 512, 0);
     check("hop for nfft 8192, overlap 0.875", welch_hop_from_overlap(8192, 0.875), 1024, 0);
     check("hop for nfft 1000, overlap 1/3", welch_hop_from_overlap(1000, 1.0 / 3.0), 667, 0);
+    // The highest overlap taken, 31/32 (framework_plan.md, Section 132): taken at 31/32, refused above it, below 0 and
+    // as NaN; at 31/32 the hop is nfft/32 at every length from 256 to 524 288 points.
+    check("overlap 0.96875 taken (1 = taken)", welch_overlap_ok(0.96875) ? 1 : 0, 1, 0);
+    check("overlap 0.97 refused (0 = refused)", welch_overlap_ok(0.97) ? 1 : 0, 0, 0);
+    check("overlap 0.9999 refused (0 = refused)", welch_overlap_ok(0.9999) ? 1 : 0, 0, 0);
+    check("overlap -0.1 refused (0 = refused)", welch_overlap_ok(-0.1) ? 1 : 0, 0, 0);
+    check("overlap NaN refused (0 = refused)", welch_overlap_ok(std::numeric_limits<double>::quiet_NaN()) ? 1 : 0, 0, 0);
+    {
+        int differ = 0;
+        for (uint32_t n = 256; n <= 524288; n *= 2)
+            if (welch_hop_from_overlap(n, kWelchMaxOverlap) != n / 32) ++differ;
+        check("at the highest overlap the hop is nfft/32, 256 to 524288 points (lengths that differ)", differ, 0, 0);
+    }
     // Independent white noise on two channels: |G_ab| / sqrt(G_aa G_bb) falls 10 dB from 4 to 400 segments.
     {
         const uint32_t nfft = 1024, hop = 512;
