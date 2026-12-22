@@ -1825,11 +1825,46 @@ void clear_ratio_partner(CalFile& file, int ch) {
     }
 }
 
+// The input whose FRA ratio the curve on ch is the unity reference of, or -1. The ratio R on that input was
+// measured against ch's own response, so the pair stands or falls together: a curve of ch's own beside it corrects
+// ch to flat while R still makes the other input equal to ch's uncorrected response.
+int unity_holder(const CalFile& file, int ch) {
+    static const std::string head = "FRA unity reference for input ";
+    for (const auto& e : file.inputs) {
+        if (e.channel != ch || !e.has_curve || e.curve.source != "loopback") continue;
+        if (e.curve.file.compare(0, head.size(), head) != 0) return -1;
+        const std::string tail = e.curve.file.substr(head.size());
+        if (tail.empty() || tail.size() > 3 || !std::all_of(tail.begin(), tail.end(), [](char c) {
+                return c >= '0' && c <= '9';
+            }))
+            return -1;
+        const int n = std::stoi(tail);
+        for (const auto& h : file.inputs)
+            if (h.channel == n - 1 && h.channel != ch && h.has_curve) return h.channel;
+        return -1;
+    }
+    return -1;
+}
+
+// Refused while ch holds the unity reference of another input's ratio (unity_holder); "" when ch is free.
+std::string unity_refusal(const CalFile& file, int ch) {
+    const int holder = unity_holder(file, ch);
+    if (holder < 0) return "";
+    const std::string in = "input " + std::to_string(ch + 1), hold = "input " + std::to_string(holder + 1);
+    return in + " holds the unity reference of " + hold + "'s FRA ratio. Clear " + hold +
+           "'s curve, which removes both, or use a new calibration, before changing " + in + "'s curve";
+}
+
 // A two-input FRA measures a ratio. Its denominator is the unit response by convention, not
 // another measured transfer function. Keep both curves so matching can delay either input.
 // Selecting the denominator row instead requires the reciprocal (negate dB and degrees).
 bool prepare_ratio(CalFile& file, int ch, int response, int reference, std::vector<CalCurvePoint>& pts,
                    std::string* err) {
+    // Every path that gives ch a new curve (curve_preview, curve_from_fra, curve_csv) comes through here.
+    if (const std::string why = unity_refusal(file, ch); !why.empty()) {
+        *err = why;
+        return false;
+    }
     if (reference < 0) {
         clear_ratio_partner(file, ch);
         return true;
@@ -2508,6 +2543,11 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         CalFile next = g_cal;
         CalInputEntry& e = ensure_input(ch, next);
         if (mbool(m, "clear", false)) {
+            // Clearing the unity reference alone would free ch for a curve of its own while the ratio stays.
+            if (const std::string why = unity_refusal(next, ch); !why.empty()) {
+                *err = why;
+                return false;
+            }
             e.has_curve = false;
             e.curve = CalCurveData{};
             clear_ratio_partner(next, ch);

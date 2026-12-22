@@ -1714,8 +1714,10 @@ int main() {
         handle_cal(match);
         check_num("browser FRA on denominator input: residual phase error (deg)", mismatch(), 0.0, 1.0);
         handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":11})", 7);
-        check_bool("ratio cannot overwrite the other input's measured curve",
-                   cal_message().find("already has a curve") != std::string::npos, true);
+        // Input 1 is now the unity reference of input 2's ratio, so the refusal names that pair (plan Section 130.2).
+        check_bool("ratio cannot overwrite the unity reference of the other input's ratio",
+                   cal_message().find("input 1 holds the unity reference of input 2's FRA ratio") != std::string::npos,
+                   true);
         check_num("refused ratio leaves both inputs alone", mismatch(), 0.0, 1.0);
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
         handle_cal_from(R"({"type":"calibration","action":"curve_csv","input":0,"text":"1000 0 -15\n5000 0 -75\n"})", 7);
@@ -1752,6 +1754,38 @@ int main() {
                   cal_curve_num(0, "mag_sections"), 0.0, 0.0);
         check_num("no stream: Phase only designed at the opening, at 48 kHz", cal_curve_num(0, "fs"), 48000.0, 0.0);
         check_bool("no stream: nothing left to design", calibration_needs_reload(), false);
+
+        // (b) The unity reference of a ratio cannot be replaced or cleared alone: it stands or falls with the ratio.
+        const std::string unity_refused = "input 2 holds the unity reference of input 1's FRA ratio. Clear input 1's "
+                                          "curve, which removes both, or use a new calibration, before changing "
+                                          "input 2's curve";
+        const char* mic2 = R"({"type":"calibration","action":"curve_csv","source":"mic","input":1,"file":"mic.csv","text":"20 0\n20000 0\n"})";
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":11})", 7);
+        check_str("unity: input 2 holds the unity reference", cal_curve_text(1, "file"),
+                  "FRA unity reference for input 1");
+        handle_cal_from(mic2, 7);
+        check_bool("unity: a microphone curve on the unity input is refused",
+                   cal_message().find(unity_refused) != std::string::npos, true);
+        check_str("unity: the refused curve leaves the unity reference", cal_curve_text(1, "file"),
+                  "FRA unity reference for input 1");
+        handle_cal_from(R"({"type":"calibration","action":"curve_preview","input":1,"from":"file","text":"20 0\n20000 0\n"})", 7);
+        check_bool("unity: the preview of a curve for the unity input is refused",
+                   cal_message().find(unity_refused) != std::string::npos, true);
+        handle_cal_from(R"({"type":"calibration","action":"curve_settings","input":1,"clear":true})", 7);
+        check_bool("unity: clearing the unity reference alone is refused",
+                   cal_message().find(unity_refused) != std::string::npos, true);
+        check_str("unity: the refused clear leaves the unity reference", cal_curve_text(1, "file"),
+                  "FRA unity reference for input 1");
+        handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":11})", 7);
+        check_str("unity: the ratio taken again onto input 1 is accepted", cal_curve_text(0, "file"), "FRA run 11");
+        handle_cal_from(R"({"type":"calibration","action":"curve_settings","input":0,"clear":true})", 7);
+        check_str("unity: clearing the ratio removes its unity reference", cal_curve_text(1, "file"), "(none)");
+        handle_cal_from(mic2, 7);
+        check_str("unity: input 2 then takes a curve of its own", cal_curve_text(1, "source"), "mic");
+        handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":11})", 7);
+        check_bool("unity: a ratio onto input 1 is refused while input 2 has its own curve",
+                   cal_message().find("input 2 already has a curve") != std::string::npos, true);
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
     }
 
