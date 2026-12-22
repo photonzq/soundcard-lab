@@ -2624,3 +2624,12 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `trace_csv/fig_trace_csv_fix_flow.py` | Figure 404, the trace CSVs as built, with `flow_style.py`. | `figures/framework_trace_csv_fix_flow.png` |
 | `trace_csv/section135_3.md` | The text of plan Section 135.3 as inserted. | Historical |
 | `trace_csv/commit_trace_csv.py` | The two commits, code and notes, through a private index from HEAD's text; the notes' edits applied to the working files with `apply notes`. Run from the repository's root. | Historical |
+
+## The Meters log after a write error and in physical units, and the cases for a fix (`meters_log_error/`, plan Section 136)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `meters_log_error/fig_log_error_flow.py` | Figure 405, the Meters log at a write error as the code stands, with `flow_style.py`. | `figures/framework_log_error_flow.png` |
+| `meters_log_error/fig_log_calibration_flow.py` | Figure 406, the log's export in physical units as the code stands, with `flow_style.py`. | `figures/framework_log_calibration_flow.png` |
+| `meters_log_error/section136.md` | The text of plan Section 136 as inserted. | Historical |
+| `meters_log_error/commit_section136.py` | Section 136, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
