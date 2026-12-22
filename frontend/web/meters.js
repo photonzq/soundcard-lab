@@ -1766,9 +1766,15 @@ function trendCsv() {
     const physical = CalUnits.system() !== "fs";
     const cal = physical ? `,"${CalUnits.describe().replace(/"/g, '""')}"` : "";
     const convOf = new Map(trend.traces.map(t => [t, converter(t.unit, t.ch, t.reading)]));
+    // after a write error of the gateway's log this file is the page's own hour: a header line says so
+    // (framework_plan.md, Section 138)
+    const lg = lastState && lastState.meters_log;
+    const logError = lg && lg.error ? [`# log_error: ${lg.error}` +
+        (Number.isFinite(lg.error_time) ? `, at ${CsvTime.iso(lg.error_time)}` : "") +
+        "; this file holds the Meters page's last hour"] : [];
     // the time lines before the header as the gateway's log writes them (meters_log.cpp, mlog_write_csv;
     // interfaces.md, Section 37): written, and the first value's time as the seconds column's zero
-    const rows = [...CsvTime.header(CsvTime.now(), all.length ? first : NaN),
+    const rows = [...CsvTime.header(CsvTime.now(), all.length ? first : NaN), ...logError,
                   "time_utc,seconds,trace,value,unit" + (physical ? ",value_fs,unit_fs,calibration" : "")];
     for (const [t, tr, v] of all) {
         rows.push(`${new Date(t * 1000).toISOString()},${(t - first).toFixed(3)},"${longTitle(tr)}",` +
@@ -1792,6 +1798,9 @@ function saveCsv() {
         return;
     }
     if (!trend.traces.some(t => t.ts.length)) return trendSay("Nothing to save yet.");
+    // the gateway's log could not be written: the file is this page's hour, and the line says so (Section 138)
+    const stopped = lg && lg.error ? (Number.isFinite(lg.error_time) ? CsvTime.iso(lg.error_time).slice(11, 19)
+                                                                     : "an unknown time") : "";
     const d = new Date(), p2 = n => String(n).padStart(2, "0");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([trendCsv()], {type: "text/csv"}));
@@ -1799,7 +1808,10 @@ function saveCsv() {
                  `${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    trendSay("");  // the download is the answer: "Saved …" would be a plain confirmation (ui_audit.md, MTR-10)
+    // the download is the answer: "Saved …" would be a plain confirmation (ui_audit.md, MTR-10), unless the gateway's
+    // log stopped at a write error, which the saved file does not cover
+    trendSay(stopped ? `Saved this page's last hour only: the log on disk stopped at ${stopped} with a write error.`
+                     : "");
 }
 
 // The unit list of a new trace: its values are the units in full-scale terms, its names the units shown for the

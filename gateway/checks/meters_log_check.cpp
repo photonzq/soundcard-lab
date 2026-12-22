@@ -371,6 +371,7 @@ int main() {
     mlog_sample(&bad, (base / "a_file").string(), "meters", mm, t0);
     check("a view when the values cannot be written (1 = taken)", mlog_view(&bad, &v) ? 1 : 0, 0, 0);
     check("an error is said (1 = yes)", bad.error.empty() ? 0 : 1, 1, 0);
+    check("  the time of the first value not written (framework_plan.md, Section 138)", bad.error_t, t0, 0);
     std::printf("  (the error: %s)\n", bad.error.c_str());
 
     std::printf("saving, the last page closes: its traces stay and are logged on (plan Section 56.4)\n");

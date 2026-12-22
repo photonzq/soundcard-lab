@@ -84,6 +84,7 @@ struct MetersLog {
     int readers = 0;
     std::vector<std::string> doomed;
     std::string error;
+    double error_t = 0.0;  // with an error: the time of the first value not written (Unix seconds)
 };
 
 // A view of the log for one CSV.

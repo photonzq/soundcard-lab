@@ -1480,6 +1480,19 @@ L.ev("trendSample('meters')");
 L.deliver(metersMsg());
 L.byId("mt-tr-csv").fire("click");
 check("  and Save CSV writes this page's own hour (1 = a Blob)", L.blobs.length === nBlobs + 1 ? 1 : 0, 1, 0);
+check("  saying so, with no time of the error known (1 = yes)", L.byId("mt-tr-info").textContent ===
+      "Saved this page's last hour only: the log on disk stopped at an unknown time with a write error." ? 1 : 0, 1, 0);
+// with the time of the first value not written (framework_plan.md, Section 138): the line and the file's header
+L.deliver(logState({error: "the log could not be written to D:/data/meters_log (the disk may be full)",
+                    error_time: Date.UTC(2025, 11, 13, 5, 6, 7) / 1000}));
+L.byId("mt-tr-csv").fire("click");
+const stoppedAt = L.ev("CsvTime.iso(Date.UTC(2025, 11, 13, 5, 6, 7) / 1000)");
+check("  with its time: the line names it (1 = yes)", L.byId("mt-tr-info").textContent ===
+      `Saved this page's last hour only: the log on disk stopped at ${stoppedAt.slice(11, 19)} with a write error.` ?
+      1 : 0, 1, 0);
+check("  and the file's header line says what the file holds (1 = yes)",
+      L.ev("trendCsv()").split("\r\n").includes("# log_error: the log could not be written to D:/data/meters_log " +
+          `(the disk may be full), at ${stoppedAt}; this file holds the Meters page's last hour`) ? 1 : 0, 1, 0);
 L.deliver(logState());
 const nSent = L.sent.length, nQ = L.confirms.length;
 L.answer = false;

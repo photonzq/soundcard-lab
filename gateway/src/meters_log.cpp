@@ -149,6 +149,7 @@ bool open_segment(MetersLog* h, double first) {
     if (h->cur == nullptr) {
         const std::string why = ec ? ec.message() : errno ? std::generic_category().message(errno) : "";
         h->error = "the log could not be written to " + h->dir + (why.empty() ? "" : ": " + why);
+        h->error_t = first;
         return false;
     }
     h->segs.push_back(s);
@@ -170,6 +171,7 @@ void flush_pending(MetersLog* h) {
     }
     if (std::fwrite(h->pend.data(), sizeof(MlogRecord), h->pend.size(), h->cur) != h->pend.size()) {
         h->error = "the log could not be written to " + h->dir + " (the disk may be full)";
+        h->error_t = h->pend.front().t;
         close_current(h);
         h->pend.clear();
         return;

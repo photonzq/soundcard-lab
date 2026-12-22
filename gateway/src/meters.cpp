@@ -371,7 +371,21 @@ static bool log_keeps_meters() { return mlog_wants(&g_mlog, "meters"); }
 static bool log_keeps_harmonics() { return mlog_wants_harmonics(&g_mlog); }
 bool meters_log_wants(const char* source) { return mlog_wants(&g_mlog, source); }
 MetersLog* meters_log() { return &g_mlog; }
-void meters_log_readout(const std::string& readout) { mlog_sample(&g_mlog, record_folder(), "readout", readout, unix_now()); }
+// A write error stops the log (Section 55): the console says so once, with the folder and the reason, since the log
+// goes on with no page open and the Meters page is the only one that shows it (framework_plan.md, Section 138).
+static void log_error_say() {
+    static std::string said;
+    if (g_mlog.error == said) return;
+    said = g_mlog.error;
+    if (!said.empty())
+        gw_log("meters log: %s; logging stopped until Clear or another data folder, and the Meters page's Save CSV "
+               "writes its own last hour", said.c_str());
+}
+
+void meters_log_readout(const std::string& readout) {
+    mlog_sample(&g_mlog, record_folder(), "readout", readout, unix_now());
+    log_error_say();
+}
 void meters_log_page_closed(int page) {
     mlog_page_closed(&g_mlog, page);
     G->state_dirty = true;
@@ -511,6 +525,7 @@ void meters_tick(double t) {
     g_seen = results_published(G->results, "meters");
     std::string text = meters_decode(r);
     mlog_sample(&g_mlog, record_folder(), "meters", text, unix_now());  // the trend's traces (plan Section 55)
+    log_error_say();
     if (g_send_hook != nullptr)
         g_send_hook(text);
     else
@@ -537,6 +552,8 @@ void meters_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
         jset_val(d, lg, "bytes", yyjson_mut_uint(d, mlog_bytes(&g_mlog)));
         jset_int(d, lg, "traces", static_cast<int64_t>(mlog_traces_now(&g_mlog)));
         jset_str(d, lg, "error", g_mlog.error);
+        // the first value not written, for the page's Save CSV notice (framework_plan.md, Section 138)
+        if (!g_mlog.error.empty()) jset_num(d, lg, "error_time", g_mlog.error_t);
         jset_bool(d, lg, "recording", g_mlog.recording);
         jset_val(d, m, "meters_log", lg);
     }
