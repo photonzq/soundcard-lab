@@ -81,6 +81,7 @@ static uint64_t g_log_scope_n = 0, g_log_avg_n = 0, g_log_spec_n = 0;  // number
 static Result g_log_scope, g_log_avg, g_log_spec;
 static bool g_log_have_scope = false, g_log_have_avg = false, g_log_have_spec = false;
 static uint64_t g_log_spec_takes = 0;  // the spectra the log took, counted across engines, for its kept measurements
+static uint64_t g_log_scope_takes = 0;  // and its scope traces (with their averages), for its kept waveform readings
 // The persistence (Section 24.4): the picture's size and each channel's level range follow the page's plot; the tag
 // numbers the settings, so that a picture of older settings is not sent.
 static int64_t g_persist_tag = 0;
@@ -129,17 +130,32 @@ const Result* main_spectrum_result() { return G->results != nullptr && g_have_sp
 // engine), and the readout's spectral measurements kept for the take and the settings they were made for
 // (framework_plan.md, Section 104; performance_review.md, C7 and C8).
 static uint64_t g_spec_takes = 0;
+// The scope traces taken (with the average beside them), counted the same way, for the waveform readings kept
+// (Section 137).
+static uint64_t g_scope_takes = 0;
 struct SpecMeasKept {
     uint64_t take = 0;  // 0: none
     double f_lo = 0.0, f_hi = 0.0, jt_margin = 0.0;
     int harm = 0, jt_bits = 0;
     std::vector<MeasSpectrum> ms;  // per row, with the J-test's and the crosstalk filled in
+    // The correlation form's peak of the spectrum take corr_take (0: none), and the waveform readings of the scope
+    // take wave_take (0: none) with the frequency hints, rate and channels they were made with: a stopped, held or
+    // single trace is measured once instead of at every readout (framework_plan.md, Section 137).
+    uint64_t corr_take = 0;
+    MeasCorrelation corr{};
+    uint64_t wave_take = 0;
+    std::vector<double> wave_hints;
+    double wave_rate = 0.0;
+    uint32_t wave_channels = 0;
+    std::vector<MeasWaveform> wave;
 };
 static SpecMeasKept g_spec_kept;
 static SpecMeasKept g_log_spec_kept;  // the log's own (Section 131), so that the two readouts never undo each other's
 static uint64_t g_spec_meas_runs = 0;
+static uint64_t g_wave_meas_runs = 0;  // the waveform readings made, for the checks
 
 uint64_t main_spectral_measurement_runs() { return g_spec_meas_runs; }
+uint64_t main_waveform_measurement_runs() { return g_wave_meas_runs; }
 const std::vector<PersistRange>& main_persist_ranges() { return g_persist_ranges; }
 const std::string& main_scope_state() { return g_scope_state; }
 int64_t main_persist_tag() { return g_persist_tag; }
@@ -645,6 +661,7 @@ static void send_xy_persist() {
 static void send_engine_traces() {
     if (results_read_slot(G->results, "scope", g_res_scope_n, &g_scratch)) {
         result_take(&g_scope_res, &g_scratch);
+        ++g_scope_takes;  // the waveform readings kept are of an older trace now
         g_have_scope_res = true;
         g_res_scope_n = g_scope_res.number;
         const ResultBuffer& h = g_scope_res.h;
@@ -757,13 +774,14 @@ static void spectrum_power_values(SpecPower* sp, const Result* spec) {
 
 // The results a readout is made of: the scope's newest trace, its full-rate average while the trace is the average,
 // and the spectrum (each null when there is none), with the count of the spectra taken and the measurements kept for
-// them (framework_plan.md, Sections 104 and 131).
+// them (framework_plan.md, Sections 104 and 131), and the count of the scope traces taken (Section 137).
 struct ReadFrom {
     const Result* scope;
     const Result* avg;
     const Result* spec;
     uint64_t takes;
     SpecMeasKept* kept;
+    uint64_t scope_takes;
 };
 
 static std::string readout_of(const ReadFrom& r) {
@@ -804,8 +822,13 @@ static std::string readout_of(const ReadFrom& r) {
         // kCorrLagFraction of the lags the record gives (framework_plan.md, Section 91)
         if ((h.flags & RESF_CROSS) && (h.cross_form == 3 || h.cross_form == 4) && h.channels >= 1) {
             const double max_lag = kCorrLagFraction * static_cast<double>(h.nfft / 4);
-            const MeasCorrelation mc = meas_correlation_peak(r.spec->f32() + static_cast<size_t>(h.channels - 1) * h.points,
-                                                             h.points, h.nfft / 4, h.sample_rate, max_lag);
+            // kept for the take, which the peak depends on alone (Section 137)
+            if (r.takes == 0 || r.kept->corr_take != r.takes) {
+                r.kept->corr = meas_correlation_peak(r.spec->f32() + static_cast<size_t>(h.channels - 1) * h.points,
+                                                     h.points, h.nfft / 4, h.sample_rate, max_lag);
+                r.kept->corr_take = r.takes;
+            }
+            const MeasCorrelation mc = r.kept->corr;
             yyjson_mut_val* co = yyjson_mut_obj(d);
             jset_str(d, co, "form", kCrossKinds[h.cross_form]);
             jset_num_or_null(d, co, "lag_frames", mc.valid ? mc.lag_frames : kNaN);
@@ -881,8 +904,19 @@ static std::string readout_of(const ReadFrom& r) {
         }
     }
     // The raw frames of the trace shown, for the waveform measurements (gateway.py, _trace_frames); while the scope
-    // shows the triggered average, its full-rate frames (slot 9, Section 52).
-    if (live && r.scope != nullptr && G->stream != nullptr) {
+    // shows the triggered average, its full-rate frames (slot 9, Section 52). They are measured once per trace taken
+    // and frequency hints, rate and channels, and kept for the readouts that follow while the trace stays, as a
+    // stopped, single or held one does (Section 137).
+    const SpecMeasKept& wk = *r.kept;
+    const bool wave_kept = live && r.scope != nullptr && G->stream != nullptr && r.scope_takes != 0 &&
+                           wk.wave_take == r.scope_takes && wk.wave_rate == static_cast<double>(G->stream->rate) &&
+                           wk.wave_channels == G->stream->channels && wk.wave_hints.size() == hints.size() &&
+                           (hints.empty() ||
+                            std::memcmp(wk.wave_hints.data(), hints.data(), hints.size() * sizeof(double)) == 0);
+    if (wave_kept) {
+        rate = wk.wave_rate;
+        for (const MeasWaveform& m : wk.wave) yyjson_mut_arr_append(wav, meas_waveform_json(d, &m));
+    } else if (live && r.scope != nullptr && G->stream != nullptr) {
         std::vector<float> x;
         const Result* avg = r.avg;
         bool have = false;
@@ -901,6 +935,12 @@ static std::string readout_of(const ReadFrom& r) {
                 std::vector<MeasWaveform> w = meas_waveform(x.data(), frames, ch, static_cast<double>(G->stream->rate),
                                                             hints.data(), static_cast<uint32_t>(hints.size()));
                 for (const MeasWaveform& m : w) yyjson_mut_arr_append(wav, meas_waveform_json(d, &m));
+                ++g_wave_meas_runs;
+                r.kept->wave_take = r.scope_takes;
+                r.kept->wave_hints = hints;
+                r.kept->wave_rate = rate;
+                r.kept->wave_channels = ch;
+                r.kept->wave = std::move(w);
             }
         }
     }
@@ -934,7 +974,7 @@ static std::string readout_of(const ReadFrom& r) {
 
 std::string main_readout() {
     return readout_of({main_scope_result(), main_scope_average_result(), main_spectrum_result(), g_spec_takes,
-                       &g_spec_kept});
+                       &g_spec_kept, g_scope_takes});
 }
 
 // The engine's newest results into the log's own copies (Section 131): one atomic load a slot when nothing is new.
@@ -943,6 +983,7 @@ static void log_copies_take() {
     if (G->results != nullptr) {
         if (results_read_slot(G->results, "scope", g_log_scope_n, &g_scratch)) {
             result_take(&g_log_scope, &g_scratch);
+            ++g_log_scope_takes;
             g_log_have_scope = true;
             g_log_scope_n = g_log_scope.number;
             if ((g_log_scope.h.flags & RESF_AVERAGED) &&
@@ -968,7 +1009,7 @@ std::string main_log_readout() {
     const Result* avg =
         scope != nullptr && (g_log_scope.h.flags & RESF_AVERAGED) && g_log_have_avg ? &g_log_avg : nullptr;
     return readout_of({scope, avg, live && g_log_have_spec ? &g_log_spec : nullptr, g_log_spec_takes,
-                       &g_log_spec_kept});
+                       &g_log_spec_kept, g_log_scope_takes});
 }
 
 // The pages' copies are current while the gateway's pass takes them (plots running and a page or the REST page open,

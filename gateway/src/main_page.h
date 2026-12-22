@@ -80,3 +80,6 @@ const Result* main_files_spectrum_result();
 // with unchanged measurement settings uses the rows' measurements kept (framework_plan.md, Section 104). For the
 // checks.
 uint64_t main_spectral_measurement_runs();
+// How often the readout has made its waveform readings; a readout of the same scope trace with the same frequency hints
+// uses the readings kept (framework_plan.md, Section 137). For the checks.
+uint64_t main_waveform_measurement_runs();

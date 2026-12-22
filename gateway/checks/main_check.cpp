@@ -1166,15 +1166,18 @@ static void check_commands(const std::string& name, const std::vector<Rec>& got,
     report(ok, name + " commands", mine.empty() ? "(none)" : mine, theirs.empty() ? "(none)" : theirs, ok ? 0.0 : 1.0, 0.0);
 }
 
-// A results mapping in memory with the main page's slots, laid out by the engine's own results_init.
-static ResultsMap* make_results(std::vector<uint64_t>* mem) {
-    ResultSlotRequest req[3] = {{RES_SCOPE, 0, 2, 8192, "scope"},
+// A results mapping in memory with the main page's slots, laid out by the engine's own results_init; with_average
+// adds the scope average's full-rate slot (Section 52).
+static ResultsMap* make_results(std::vector<uint64_t>* mem, bool with_average = false) {
+    ResultSlotRequest req[4] = {{RES_SCOPE, 0, 2, 8192, "scope"},
                                 {RES_SPECTRUM, 0, 3, 8193, "spectrum"},
-                                {RES_PERSIST, 0, 2, 1024, "persist"}};
-    const uint64_t bytes = results_layout_bytes(req, 3);
+                                {RES_PERSIST, 0, 2, 1024, "persist"},
+                                {RES_SCOPE_AVG, 0, 2, 8192, "scope_average"}};
+    const uint32_t n = with_average ? 4 : 3;
+    const uint64_t bytes = results_layout_bytes(req, n);
     mem->assign(static_cast<size_t>(bytes / 8 + 16), 0);
     void* base = mem->data();
-    results_init(base, bytes, req, 3, 1);
+    results_init(base, bytes, req, n, 1);
     ResultsMap* r = new ResultsMap();
     r->m.base = base;
     r->m.bytes = bytes;
@@ -1618,6 +1621,77 @@ static void check_status_detail() {
     if (sd) yyjson_doc_free(sd);
 }
 
+// The readout keeps its waveform readings for the scope trace taken (framework_plan.md, Section 137): a second readout
+// of the same trace measures nothing again and gives the same text, and a new trace is measured again. The trace is the
+// triggered average's full-rate frames (slot 9), two channels of a 1 kHz sine at 48 kHz over 960 frames, so that no
+// ring is needed; there is no spectrum, so that the crossing frequency takes its padded transform, the costly part.
+static void check_readout_kept() {
+    std::printf("the readout's waveform readings kept for the trace taken (plan Section 137)\n");
+    main_init();
+    std::vector<uint64_t> mem;
+    ResultsMap* r = make_results(&mem, true);
+    StreamMap* stream = new StreamMap();
+    stream->rate = 48000;
+    stream->channels = 2;
+    stream->name = "stand-in-str-0";
+    G->stream = stream;
+    G->results = r;
+    const uint32_t n = 960;
+    auto publish = [&](uint64_t first) {
+        for (int k = 0; k < 2; ++k) {  // the average, then the scope's result that names it
+            const uint32_t slot = k == 0 ? 3 : 0;
+            ResultBuffer* b = results_begin(r->m.base, slot);
+            b->kind = k == 0 ? RES_SCOPE_AVG : RES_SCOPE;
+            b->channels = 2;
+            b->points = n;
+            b->flags = k == 0 ? 0u : static_cast<uint32_t>(RESF_TRIGGERED | RESF_AVERAGED);
+            b->first_index = first;
+            b->end_index = first + n;
+            b->trigger_time = static_cast<double>(first + 120);
+            b->x0 = -120.0 / 48000.0;
+            b->dx = 1.0 / 48000.0;
+            b->sample_rate = 48000.0;
+            b->trace_frames = n;
+            float* v = results_values(b);
+            for (uint32_t c = 0; c < 2; ++c)
+                for (uint32_t i = 0; i < n; ++i)
+                    v[c * n + i] = static_cast<float>(
+                        0.5 * std::sin(2.0 * 3.14159265358979323846 * 1000.0 * i / 48000.0 + c));
+            results_publish(r->m.base, slot, b);
+        }
+    };
+    auto freq_of = [](const std::string& text) {
+        yyjson_doc* x = yyjson_read(text.data(), text.size(), 0);
+        yyjson_val* w = x ? J(J(yyjson_doc_get_root(x), "measurements"), "waveform") : nullptr;
+        const double f = w != nullptr && yyjson_arr_size(w) == 2 ? D(yyjson_arr_get(w, 0), "freq_hz") : kNaN;
+        if (x) yyjson_doc_free(x);
+        return f;
+    };
+    publish(1000);
+    main_send_traces();
+    const uint64_t runs0 = main_waveform_measurement_runs();
+    const std::string first = main_readout();
+    const uint64_t runs1 = main_waveform_measurement_runs();
+    const std::string again = main_readout();
+    check_int("readout of a trace: its waveform readings made once", static_cast<int64_t>(runs1 - runs0), 1);
+    report(std::fabs(freq_of(first) - 1000.0) < 1e-3, "  channel 1's frequency (Hz)", std::to_string(freq_of(first)),
+           "1000", std::fabs(freq_of(first) - 1000.0), 1e-3);
+    const uint64_t runs2 = main_waveform_measurement_runs();
+    check_int("the same trace again: not measured again", static_cast<int64_t>(runs2 - runs1), 0);
+    check_int("  the same text", again == first ? 1 : 0, 1);
+    publish(2000);
+    main_send_traces();
+    const std::string next = main_readout();
+    check_int("a new trace: measured again", static_cast<int64_t>(main_waveform_measurement_runs() - runs1), 1);
+    report(std::fabs(freq_of(next) - 1000.0) < 1e-3, "  channel 1's frequency (Hz)", std::to_string(freq_of(next)),
+           "1000", std::fabs(freq_of(next) - 1000.0), 1e-3);
+    G->stream = nullptr;
+    G->results = nullptr;
+    main_results_closed();
+    delete r;
+    delete stream;
+}
+
 // The Meters trend's log takes its spectrum readings from the engine's newest result also when no page takes the results
 // and under Hold plots, which the log ignores (framework_plan.md, Section 131), where it logged the result a page last
 // took (meters_csv_and_dsp_review.md reproduced it): a one-channel 4096-point spectrum at 48 kHz with one line at
@@ -1787,6 +1861,7 @@ int main() {
     check_status_detail();
     check_gateway();
     check_log_readout();
+    check_readout_kept();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
