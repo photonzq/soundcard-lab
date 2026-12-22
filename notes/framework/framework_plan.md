@@ -32764,3 +32764,5 @@ work. What could still be changed:
   taken, leave the waveform readings out instead of measuring the newest raw record. It changes nothing in practice
   (139.1) and makes the rule explicit.
 - **D. Leave it as it is.**
+
+The user chose D: the readings while the scope averages stay as they are.

@@ -2661,3 +2661,4 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `scope_average_cost/fig_savg_flow.py` | Figure 410, the averaged trace from the input to the readout's waveform readings, with `flow_style.py`. | `figures/framework_savg_readings_flow.png` |
 | `scope_average_cost/section139.md` | The text of plan Section 139 as inserted. | Historical |
 | `scope_average_cost/commit_section139.py` | Section 139, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
+| `scope_average_cost/record_choice_139.py` | The user's choice of case D recorded after Section 139's cases, committed through a private index from HEAD's text. Arguments: `prepare`, `finish T`. Run from the repository's root. | Historical |
