@@ -917,7 +917,8 @@ static void pump() {
                 if (G->engine && G->reader_on) {
                     main_read();
                     // for the pages, and for a program through the remote page once it is made (Section 50.9)
-                    if (G->running && (page_count() > 0 || remote_page_id() > 0)) main_send_traces();
+                    const bool traces = G->running && (page_count() > 0 || remote_page_id() > 0);
+                    if (traces) main_send_traces();
                     if (G->results != nullptr) {  // also without a page: the lock-in history keeps filling
                         lockin_tick(t);
                         meters_tick(t);
@@ -928,12 +929,11 @@ static void pump() {
                     // says otherwise), and built only while one does (performance_review.md); a page shows only
                     // the newest, so a newer one takes the place of one still waiting (interfaces.md, Section 8.11)
                     // and while the Meters trend's log is being saved with a spectrum or waveform trace, with or
-                    // without a page (framework_plan.md, Section 56.4)
+                    // without a page (framework_plan.md, Section 56.4), from the engine's newest results also when
+                    // the pages' copies were not taken in this pass (Section 131)
                     if ((view_wanted(V_READOUT) || meters_log_wants("readout")) && t >= t_readout) {
                         t_readout = t + 0.2;
-                        std::string readout = main_readout();
-                        meters_log_readout(readout);  // the Meters trend's traces from the readout (plan Section 55)
-                        send_view_newest(V_READOUT, KEY_READOUT, std::move(readout));
+                        main_readout_due(traces);
                     }
                 }
                 if (G->engine) preview_tick(t);

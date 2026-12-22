@@ -18,6 +18,11 @@ void main_engine_setup();  // a results mapping just found: the offset, the scop
 void main_read();          // the frames since the last pass: the spectrogram
 void main_send_traces();   // the engine's newest trace, spectrum and persistence picture, and spectrogram rows
 std::string main_readout();
+// The Meters trend's log's readout, from the engine's newest results read into the log's own copies, and the readout
+// due every 0.2 s: the pages', and the log's from the pages' copies when traces_taken (send_engine_traces ran in this
+// pass) or else from its own; it returns the readout given to the log, empty for none (framework_plan.md, Section 131).
+std::string main_log_readout();
+std::string main_readout_due(bool traces_taken);
 bool main_handle(const char* kind, const Msg* m);
 void main_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 void main_page_opened(int page);
