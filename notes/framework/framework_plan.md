@@ -15679,6 +15679,13 @@ stability, the nearest approach and the sensitivity, Range), Nichols, and the cu
 are the same. Its text is 576 px tall and scrolls; nothing runs past its width. `fra_page_check.js` and
 `info_icons_check.js` pass.
 
+**The Sweeps page's intermodulation note** (`sw-p-imd-help`). It was one paragraph of 1096 characters with 22 equations,
+one of them 28 px wider than the bubble. It now opens with what is measured and has three heads: the tones and the
+products, the method by the ratio $f_2/f_1$ (one item for each method), and the plot. The facts are the same; SMPTE's
+$d_2$ and $d_3$, the equation too wide, are written on two lines, so that 21 of the 22 old equations are kept and two new
+ones added. Its text is 577 px tall and scrolls; nothing runs past its width. `sweeps_page_check.js` and
+`info_icons_check.js` pass.
+
 ## 79. A web server in front of the gateway adds encryption and a password, and costs the handling of slow links
 
 Web programs are often run behind a web server of their own, nginx for instance, that faces the network and passes the

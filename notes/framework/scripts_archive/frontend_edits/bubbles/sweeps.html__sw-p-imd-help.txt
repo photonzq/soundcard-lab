@@ -1,0 +1,25 @@
+# sweeps.html, sw-p-imd-help: the intermodulation note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts. SMPTE's d2 and d3, one equation too
+# wide for the bubble ([[9]]), are written again on two lines.
+# base: 0a7aa9c2
+T: Intermodulation is measured for two tones only, each value in dB as [[0]] of an amplitude ratio.
+
+H: The tones and the products
+- The block's power spectrum on the Response input (7-term Blackman-Harris window) is read over the band from Band from
+  (under Measurements on the Scope and spectrum page) to [[1]], [[2]] being the sample rate.
+- Its two largest lines are the tones [[3]], of amplitudes [[4]] and [[5]], and [[6]] is the amplitude of the product at
+  [[7]], each from the power over its main lobe of 15 bins; a product whose lobe leaves the band or overlaps a tone's
+  lobe is left out.
+
+H: The method, by the ratio [[8]]
+- Above 7, as for SMPTE, DIN and AES17 at their standard frequencies:
+  $$d_2=\frac{\sqrt{A(f_2-f_1)^2+A(f_2+f_1)^2}}{A_2},$$
+  $$d_3=\frac{\sqrt{A(f_2-2f_1)^2+A(f_2+2f_1)^2}}{A_2},$$
+  and IMD is the root-sum-square of all four sidebands over [[10]].
+- Below 2, as for CCIF with its lower tone above 1 kHz: [[11|block]]
+  [[12|block]]
+- From 2 to 7, IMD is the root-sum-square of the products at [[13]], [[14]], [[15]] and [[16]] over [[17]], with no [[18]]
+  or [[19]].
+
+H: The plot
+- The line is solid for IMD, dashed for [[20]] and dotted for [[21]].
