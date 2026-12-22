@@ -2595,3 +2595,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `harmonic_playback/fig_render_before_after.py` | Figure 400, the render time before and after, from the benchmark's outputs. | `figures/framework_harmonic_render.png` |
 | `harmonic_playback/section133_4.md` | The text of plan Section 133.4 as inserted. | Historical |
 | `harmonic_playback/commit_harmonic_fix.py` | The two commits, code and notes, through a private index from HEAD's text; the notes' edits applied to the working files with `apply notes`. Run from the repository's root. | Historical |
+
+## The triggered spectrum's repeats, the analysis's lost frames and the cases (`live_analysis_gaps/`, plan Section 134)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `live_analysis_gaps/fig_live_gaps_flow.py` | Figure 401, the engine's live analysis as the code stands with its two gaps, with `flow_style.py`. | `figures/framework_live_gaps_flow.png` |
+| `live_analysis_gaps/section134.md` | The text of plan Section 134 as inserted. | Historical |
+| `live_analysis_gaps/commit_section134.py` | Section 134, the review's rows 25 and 27, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
