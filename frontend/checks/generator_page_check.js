@@ -1998,8 +1998,20 @@ console.log("the preview's phase trigger");
     check(`restored with Source 3 (pink noise): Output 2, rising edge instead ("${sel.value}")`,
           sel.value === "auto:1" ? 1 : 0, 1, 0);
     // the information icon says what the phase trigger needs and when it falls back
-    const bubble = ((/<span id="pv-trig-help" class="info-pop[^"]*" popover="manual">([\s\S]*?)<\/span>/.exec(html) || [])[1] ||
-        "").replace(/<[^>]+>/g, "");  // its text, any equations' markup left out
+    // the bubble holds its own head, text and item spans, so its end is the </span> that closes it, found by
+    // counting the spans opened inside it; its text with every tag left out (equations' markup included)
+    const bubble = (() => {
+        const open = /<span id="pv-trig-help" class="info-pop[^"]*" popover="manual">/.exec(html);
+        if (!open) return "";
+        const tags = /<span\b[^>]*>|<\/span>/g;
+        tags.lastIndex = open.index + open[0].length;
+        let depth = 1, t;
+        while ((t = tags.exec(html))) {
+            depth += t[0] === "</span>" ? -1 : 1;
+            if (depth === 0) return html.slice(open.index + open[0].length, t.index).replace(/<[^>]+>/g, "");
+        }
+        return "";
+    })();
     check("the Trigger label's information icon: no signal needed, 0 degrees, the fallback to the last output chosen " +
           "at the level set (1 = yes)",
           /needs no signal at the outputs/.test(bubble) && /0 degrees is a sine's rising zero crossing, a square's rising edge/.test(bubble) &&

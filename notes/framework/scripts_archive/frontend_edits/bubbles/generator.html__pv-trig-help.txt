@@ -1,0 +1,27 @@
+# generator.html, pv-trig-help: the preview's trigger note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: 345d743b
+H: Free running and the edge
+- Free running shows the newest Time span of output without a trigger.
+- Output N, rising edge puts time 0, a tenth of the span from the plot's left edge, where output N rises through the
+  Trigger level (FS, or V at that output's connector).
+
+H: The phase of a tone or a source
+- Tone k, phase (Tone 1 the tone generator, Tones 2 to 4) and Source n, phase put it where that tone's or source's own
+  phase, counted from output frame 0, passes the Trigger phase (degrees).
+- The generator gives that phase, so the phase trigger needs no signal at the outputs; it is the phase before the row's
+  filter, whose phase shift moves the trace against it.
+- 0 degrees is a sine's rising zero crossing, a square's rising edge, a triangle's lowest point, a sawtooth's step down
+  and the first sample of an arbitrary waveform's cycle.
+- The list offers the source rows that keep a phase: Square, triangle, sawtooth and Arbitrary waveform in Cycle
+  (alias‑free harmonic).
+
+H: The phase of a modulator
+- A row's AM, PM or FM modulator's phase does the same with the row's own modulating oscillator, set in its modulation
+  box: its phase is counted from output frame 0 as a tone's, and 0 degrees is its rising zero crossing, a square's
+  rising edge. The list offers it while the row has one.
+
+H: When the phase is gone
+- When the chosen tone, source or modulator does not play or no longer keeps a phase, the preview falls back to the
+  rising edge of the output last chosen in this list (Output 1 if none), at the Trigger level, and says so beside the
+  time plot's heading.
