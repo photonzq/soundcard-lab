@@ -23,6 +23,8 @@ std::string main_readout();
 // pass) or else from its own; it returns the readout given to the log, empty for none (framework_plan.md, Section 131).
 std::string main_log_readout();
 std::string main_readout_due(bool traces_taken);
+// The readout of the copies the trace CSVs read (main_files_spectrum_result; framework_plan.md, Section 135.3).
+std::string main_files_readout();
 bool main_handle(const char* kind, const Msg* m);
 void main_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 void main_page_opened(int page);

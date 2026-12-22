@@ -777,6 +777,49 @@ static void close_parts(Mappings* mp) {
     shm_close(&mp->results);
 }
 
+// The trace CSVs while no page is open read the engine's newest results, and under Hold plots the pages' copies as
+// the pages show them (framework_plan.md, Section 135.3). The pages' copy is the correlation result taken by the check
+// above (segments 4); a plain spectrum of two channels at -40 dBFS (segments 7) is then published and not taken.
+static void check_trace_csv_newest(int port, Mappings* mp) {
+    const double fs = 48000.0;
+    const uint32_t nfft = 64, n = nfft / 2 + 1;
+    ResultBuffer* b = results_begin(mp->results.base, 1);
+    b->kind = RES_SPECTRUM;
+    b->channels = 2;
+    b->points = n;
+    b->flags = 0;
+    b->cross_form = 0;
+    b->x0 = 0.0;
+    b->dx = fs / nfft;
+    b->nfft = nfft;
+    b->window = 1;
+    b->segments = 7;
+    b->enbw_bins = 1.5;
+    b->sample_rate = fs;
+    float* v = results_values(b);
+    for (uint32_t i = 0; i < 2 * n; ++i) v[i] = -40.0f;
+    results_publish(mp->results.base, 1, b);
+    const Reply r = http(port, "GET", "/api/trace/spectrum.csv");
+    check_int("no page open: spectrum.csv, HTTP status", r.status, 200);
+    const CsvText c = csv_parse(r.body);
+    check_num("  the engine's newest spectrum (segments 7; the pages' copy has 4)", info_num(c, "segments"), 7.0, 0.0);
+    check_num("  its first value (dBFS)", c.rows.empty() || c.rows[0].size() < 2 ? NAN : c.rows[0][1], -40.0, 1e-6);
+    check_int("  correlation.csv of that spectrum, which has no correlation row: HTTP status",
+              http(port, "GET", "/api/trace/correlation.csv").status, 404);
+    check_int("  measurements.csv: HTTP status", http(port, "GET", "/api/trace/measurements.csv").status, 200);
+    gw_lock();
+    G->running = false;  // Hold plots
+    gw_unlock();
+    const Reply h = http(port, "GET", "/api/trace/spectrum.csv");
+    check_int("Hold plots: spectrum.csv, HTTP status", h.status, 200);
+    check_num("  the pages' held copy (segments 4)", info_num(csv_parse(h.body), "segments"), 4.0, 0.0);
+    check_int("  correlation.csv of the held copy: HTTP status", http(port, "GET", "/api/trace/correlation.csv").status,
+              200);
+    gw_lock();
+    G->running = true;
+    gw_unlock();
+}
+
 // ---- 2. snapshots --------------------------------------------------------------------------------------------------
 
 static std::string names_of(yyjson_val* obj) {
@@ -1793,6 +1836,7 @@ int main() {
         ring_write(&mp.in.ring, zeros.data(), 1024);
         check_int("an overwritten scope trace: HTTP status", http(port, "GET", "/api/trace/scope.csv").status, 404);
         check_correlation_trace(port, &mp);
+        check_trace_csv_newest(port, &mp);
         close_parts(&mp);
     }
     check_calexport(yyjson_doc_get_root(cal_doc));

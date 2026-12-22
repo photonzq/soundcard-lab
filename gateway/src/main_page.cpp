@@ -24,6 +24,7 @@
 #include "persistence.h"
 #include "picture_deflate.h"
 #include "processing.h"
+#include "server.h"
 #include "spectrum.h"
 #include "trigger.h"
 #include "zero_runs.h"
@@ -936,8 +937,9 @@ std::string main_readout() {
                        &g_spec_kept});
 }
 
-std::string main_log_readout() {
-    // The engine's newest results into the log's own copies (Section 131): one atomic load a slot when nothing is new.
+// The engine's newest results into the log's own copies (Section 131): one atomic load a slot when nothing is new.
+// The trace CSVs read them too while no page keeps the pages' copies current (Section 135.3).
+static void log_copies_take() {
     if (G->results != nullptr) {
         if (results_read_slot(G->results, "scope", g_log_scope_n, &g_scratch)) {
             result_take(&g_log_scope, &g_scratch);
@@ -957,6 +959,10 @@ std::string main_log_readout() {
             g_log_spec_n = g_log_spec.number;
         }
     }
+}
+
+std::string main_log_readout() {
+    log_copies_take();
     const bool live = G->results != nullptr;
     const Result* scope = live && g_log_have_scope ? &g_log_scope : nullptr;
     const Result* avg =
@@ -964,6 +970,33 @@ std::string main_log_readout() {
     return readout_of({scope, avg, live && g_log_have_spec ? &g_log_spec : nullptr, g_log_spec_takes,
                        &g_log_spec_kept});
 }
+
+// The pages' copies are current while the gateway's pass takes them (plots running and a page or the REST page open,
+// gw_core.cpp), and under Hold plots they are what the pages show; otherwise the trace CSVs read the engine's newest
+// results into the log's copies (framework_plan.md, Section 135.3).
+static bool pages_copies_in_force() { return !G->running || page_count() > 0 || remote_page_id() > 0; }
+
+const Result* main_files_scope_result() {
+    if (pages_copies_in_force()) return main_scope_result();
+    log_copies_take();
+    return G->results != nullptr && g_log_have_scope ? &g_log_scope : nullptr;
+}
+
+const Result* main_files_scope_average_result() {
+    if (pages_copies_in_force()) return main_scope_average_result();
+    log_copies_take();
+    return G->results != nullptr && g_log_have_scope && (g_log_scope.h.flags & RESF_AVERAGED) && g_log_have_avg
+               ? &g_log_avg
+               : nullptr;
+}
+
+const Result* main_files_spectrum_result() {
+    if (pages_copies_in_force()) return main_spectrum_result();
+    log_copies_take();
+    return G->results != nullptr && g_log_have_spec ? &g_log_spec : nullptr;
+}
+
+std::string main_files_readout() { return pages_copies_in_force() ? main_readout() : main_log_readout(); }
 
 std::string main_readout_due(bool traces_taken) {
     // The pages' readout from the traces they are sent; the log's from the same copies when they were taken in this

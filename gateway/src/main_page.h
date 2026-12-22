@@ -71,6 +71,11 @@ const Result* main_scope_result();
 const Result* main_scope_average_result();
 MainCmd main_scope_average_command(yyjson_mut_val* scope_average_cfg, int64_t action);
 const Result* main_spectrum_result();
+// The same for the trace CSVs (framework_plan.md, Section 135.3): the pages' copies while plots run and a page or the
+// REST page keeps them current, and under Hold plots; otherwise the engine's newest, read into the Meters log's copies.
+const Result* main_files_scope_result();
+const Result* main_files_scope_average_result();
+const Result* main_files_spectrum_result();
 // How often the readout has measured its spectrum rows since the gateway started; a readout of an unchanged spectrum
 // with unchanged measurement settings uses the rows' measurements kept (framework_plan.md, Section 104). For the
 // checks.

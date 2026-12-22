@@ -199,13 +199,15 @@ bool results_has(const char* slot) {
 // ---- the results as traces -----------------------------------------------------------------------------------------
 
 bool trace_scope(Trace* t) {
-    const Result* r = main_scope_result();
+    // the copies the trace CSVs read: the pages' while a page keeps them current or under Hold plots, else the
+    // engine's newest (framework_plan.md, Section 135.3)
+    const Result* r = main_files_scope_result();
     if (r == nullptr || G->stream == nullptr) return false;
     std::vector<float> x;
     StreamMap* stream = G->stream;
     // The plotted trace can be min/max pairs: the original samples of its range, refused if overwritten; while the
     // scope shows the triggered average, the average's full-rate frames (slot 9; plan Section 52).
-    const Result* avg = main_scope_average_result();
+    const Result* avg = main_files_scope_average_result();
     if (avg != nullptr && avg->h.channels == stream->channels) {
         const uint32_t ch = avg->h.channels, n = avg->h.points;
         x.resize(static_cast<size_t>(ch) * n);
@@ -262,7 +264,7 @@ double spectrum_csv_value(double v, double shift, bool linear, bool signed_row) 
 namespace {
 
 bool trace_spectrum(Trace* t, bool density, bool linear) {
-    const Result* r = main_spectrum_result();
+    const Result* r = main_files_spectrum_result();
     if (r == nullptr) return false;
     const ResultBuffer& h = r->h;
     // a correlation row is against lag, not frequency: it is a trace of its own (trace_correlation, Section 51)
@@ -326,7 +328,7 @@ bool trace_spectrum(Trace* t, bool density, bool linear) {
 // The correlation of the input pair against lag (cross forms 3 and 4, framework_plan.md Section 51): the spectrum
 // result's cross row holds it from lag -nfft/4 to +nfft/4 frames; a positive lag means the second input is later.
 bool trace_correlation(Trace* t) {
-    const Result* r = main_spectrum_result();
+    const Result* r = main_files_spectrum_result();
     if (r == nullptr) return false;
     const ResultBuffer& h = r->h;
     if ((h.flags & RESF_CROSS) == 0 || (h.cross_form != 3 && h.cross_form != 4) || h.channels < 1) return false;
@@ -391,7 +393,7 @@ std::string row_label(const RowSpec& r) {
 }
 
 bool trace_measurements(Trace* t) {
-    const std::string text = g_check.readout != nullptr ? *g_check.readout : main_readout();
+    const std::string text = g_check.readout != nullptr ? *g_check.readout : main_files_readout();
     auto doc = parse_mut(text);
     if (!doc) return false;
     yyjson_mut_val* meas = get(yyjson_mut_doc_get_root(doc.get()), "measurements");
