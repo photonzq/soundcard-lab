@@ -165,6 +165,22 @@ std::string cal_curve_text(int channel, const char* key) {
     return out;
 }
 
+// A number of an input's curve in the state (calibration.inputs[].curve.<key>): NaN when it is null or absent.
+double cal_curve_num(int channel, const char* key) {
+    yyjson_doc* d = cal_state_doc();
+    yyjson_val* ins = d ? yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "calibration"), "inputs") : nullptr;
+    double out = std::numeric_limits<double>::quiet_NaN();
+    for (size_t i = 0; ins && i < yyjson_arr_size(ins); ++i) {
+        yyjson_val* e = yyjson_arr_get(ins, i);
+        yyjson_val* ch = yyjson_obj_get(e, "channel");
+        if (!ch || !yyjson_is_num(ch) || yyjson_get_int(ch) != channel) continue;
+        yyjson_val* v = yyjson_obj_get(yyjson_obj_get(e, "curve"), key);
+        if (v && yyjson_is_num(v)) out = yyjson_get_num(v);
+    }
+    if (d) yyjson_doc_free(d);
+    return out;
+}
+
 // The reply to the last request (the state's calibration.message).
 std::string cal_message() { return cal_state_text("message"); }
 
@@ -1711,6 +1727,31 @@ int main() {
         handle_cal(R"({"type":"calibration","action":"file","op":"load","name":"identity test"})");
         check_bool("identity design stays current on reload", calibration_needs_reload(), false);
         handle_cal(R"({"type":"calibration","action":"file","op":"delete","name":"identity test"})");
+
+        // 6g. Calibration defects found in a review (framework_plan.md, Section 130). A tilt of +2 dB at 1 kHz to
+        // -2 dB at 5 kHz with a pure delay of 2 samples at 48 kHz (-15 deg at 1 kHz, -75 deg at 5 kHz): Gain only needs
+        // gain sections for it, Phase only with a linear reference needs none.
+        const char* tilt = R"({"type":"calibration","action":"curve_csv","input":0,"file":"tilt.csv","text":"1000 2 -15\n5000 -2 -75\n"})";
+
+        // (a) A settings change made with no input stream drops the old design, and the stream's opening designs anew:
+        // the Gain only sections must not come back under Phase only at the same rate.
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        handle_cal_from(tilt, 7);
+        handle_cal(R"({"type":"calibration","action":"compensation","on":true,"mode":"gain"})");
+        check_bool("no stream: Gain only gives the tilt gain sections", cal_curve_num(0, "mag_sections") >= 1.0, true);
+        env.stream_present = false;
+        handle_cal(R"({"type":"calibration","action":"compensation","on":true,"mode":"phase","phase_ref":"linear"})");
+        check_bool("no stream: the Gain only design is dropped on the change to Phase only",
+                   std::isnan(cal_curve_num(0, "mag_sections")), true);
+        check_str("no stream: the reply says when the design follows", cal_message(),
+                  "compensation on: the equalisers are designed when an input stream opens");
+        env.stream_present = true;
+        check_bool("no stream: the opening at the same rate asks for a design", calibration_needs_reload(), true);
+        cal_refresh_for_rate();  // as the gateway does when the stream attaches (input_filter.cpp)
+        check_num("no stream: Phase only designed at the opening has no gain sections",
+                  cal_curve_num(0, "mag_sections"), 0.0, 0.0);
+        check_num("no stream: Phase only designed at the opening, at 48 kHz", cal_curve_num(0, "fs"), 48000.0, 0.0);
+        check_bool("no stream: nothing left to design", calibration_needs_reload(), false);
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
     }
 

@@ -1010,7 +1010,14 @@ std::string reload_all_filters() {
             parts += ", \xC2\xB1" + fmt_f(kv.second.max_phase_deg, 2) + " deg";
         }
     }
-    if (parts.empty()) parts = "no curves";
+    if (parts.empty()) {
+        bool any_curve = false;
+        for (const auto& e : g_cal.inputs) any_curve = any_curve || e.has_curve;
+        // With no input stream there is no rate to design at, so an input's equaliser follows when a stream opens.
+        parts = !any_curve             ? "no curves"
+                : current_fs() <= 0.0 ? "the equalisers are designed when an input stream opens"
+                                      : "no equaliser in force";
+    }
     return "compensation on: " + parts + (pstr.empty() ? "" : ("; " + pstr));
 }
 
@@ -1029,7 +1036,29 @@ int sections_left(int ch, double fs) {
 // of a proposed calibration (including changes to the reference input) is live until the fit succeeds.
 bool fit_channels(CalFile& file, const std::vector<int>& chs, int* failed_ch, std::string* err) {
     const double fs_now = current_fs();
-    if (fs_now <= 0.0 || chs.empty()) return true;
+    if (chs.empty()) return true;
+    if (fs_now <= 0.0) {
+        // No input stream, so no rate to design at. The inputs this change touches lose their stored designs, made
+        // for the settings before it: kept, one made at the rate the next stream opens at would pass as current
+        // (stale_eq_channels compares only the rate) and run, and be saved, under the new mode, tolerance or
+        // reference. Without a design each is stale when a stream opens and cal_refresh_for_rate designs it then.
+        for (int ch : chs) {
+            CalInputEntry* e = find_input(ch, file);
+            if (!e || !e->has_curve) continue;
+            const CalCurveData blank;
+            CalCurveData& c = e->curve;
+            c.has_sos = false;
+            c.sos.clear();
+            c.max_error_db = blank.max_error_db;
+            c.fs = blank.fs;
+            c.mag_sections = blank.mag_sections;
+            c.ap_sections = blank.ap_sections;
+            c.max_phase_deg = blank.max_phase_deg;
+            c.rms_phase_deg = blank.rms_phase_deg;
+            c.added_delay_samples = blank.added_delay_samples;
+        }
+        return true;
+    }
     const std::string& mode = file.comp_mode;
     const double ptol = file.comp_phase_tol_deg;
     const int ref_ch = file.comp_phase_ref_ch;
