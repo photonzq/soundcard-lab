@@ -8,7 +8,9 @@ results: a carrier at the centre at -6 dBFS with a phase-noise skirt, the mains'
 a spur that drifts across the rows, over a floor; the record in progress a quarter filled, its lines broader. Then 40
 rows one at a time, the 3D view drawing each by design B; in the browser's own canvas the picture so drawn must be the
 one that drawing every slice again gives, pixel for pixel but for the edges' rounding. Screenshots: the whole window, in
-dBFS per line, in dBc, and with the absolute frequency axis.
+dBFS per line, in dBc, and with the absolute frequency axis. Before them the cursor readout is read at 60 % of the
+plot's width, and its six slots of fixed width must leave its box and the scale controls where they were without a
+reading (plan Section 140.2).
 
 Each check prints what it found; screenshots go to --out. Nothing plays sound and no engine is started; Edge is stopped
 and its temporary profile deleted at the end.
@@ -140,6 +142,18 @@ async def window(cdp, base, out):
     check("the 3D view: slices added by design B give the picture a full repaint gives, but for the edges' rounding "
           "(pixels off by more than 8 of 255, at most 0.2 %)", len(shifted) == len(full) and len(px) <= 0.002 * total,
           f"{len(px)} of {total} pixels")
+    # the cursor readout (plan Section 140.2): six slots of fixed width, so that its box and the scale controls
+    # after it in the plot's heading hold still between no reading and a reading
+    where = ("(() => { const r = document.getElementById('zs-readout').getBoundingClientRect(); "
+             "const s = document.querySelector('#zs-panel .scales').getBoundingClientRect(); "
+             "return `${r.width.toFixed(1)} px wide, the scales at ${s.left.toFixed(1)} px`; })()")
+    before = await cdp.js(where)
+    await cdp.js("hoverX = plot.m.l + 0.6 * plot.pw; requestDraw.now('zs'); true")
+    await settle(cdp)
+    after = await cdp.js(where)
+    said = await cdp.js("document.getElementById('zs-readout').title")
+    check("the cursor readout reads a frequency and a level (its title)", "Hz" in said and "dB" in said, said)
+    check("  its box and the scale controls after it hold still", before == after, f"{before}, then {after}")
     await cdp.shot(out / "zoomspectrum_line.png")
     await cdp.js("document.getElementById('zs-level').value = 'dbc'; document.getElementById('zs-level').dispatchEvent(new Event('change')); true")
     await settle(cdp)

@@ -9374,26 +9374,31 @@ solid trace, Clear and Stop then disabled and the line reading "Off: the last co
 record completed yet"; a state with no count leaves Off or Until Clear as it is. While the zoom is on, the window follows the state's `zoom`: demodulator, span,
 lines, window and count, unless the field has the focus or the window sent its own settings less than 3 s ago.
 
-**The display.** The plot: the solid trace, the last completed record with the average Off or the average otherwise,
-in the demodulator input's colour, none before the first record; the record in progress in that colour at 40 % over
-the plot's background, beside it on the same axes, while Record in progress (`zs-live`, in the Display panel, ticked
-at first, kept in the browser) is ticked; "The first record is still filling" while neither is drawn; and the centre
-line dashed; where the lines are denser
-than the pixels, each column's lowest to highest value. The level scale is Auto (10 dB steps around the traces, at most
-200 dB) until the heading's Top or Bottom steps it by 10 dB; Auto returns to it. The heading also has the progress bar
-of the record in progress, $n/N$, with "n of N, t of T" (its time and the record's) in a slot of fixed width
-(`.fw`, the monospace font, 36 characters): $n$ and $N$ padded to five digits and each time to eight characters,
-three significant digits in µs, ms, s, min or h, with no-break spaces, so that nothing beside it moves; and a readout of the line under
-the pointer. The Display panel: Units (`zs-units`, the main spectrum's, Section 22.6, for the demodulator's input $a$),
-Level (`zs-level`: `line`, the level per line; `density`, less $10\log_{10}$ of the noise bandwidth in Hz, a whole
-record's `enbw_lines` × `dx` or the record in progress's `progress_enbw_hz`, in dBFS/√Hz or the unit per √Hz; `dbc`,
-less the trace's own centre line; `dbchz`, both), Frequency axis (`zs-faxis`: `offset`, from the centre, in Hz, mHz or
-µHz by the span; `absolute`, in Hz) and Colour map (`zs-cmap`). The plot is marked "average stopped" while it is, "no new
-result for 3 s" after $\max(3, 3/\text{rate})$ seconds without a result while the zoom is on, and otherwise the state
-when it is not running. The Reading panel gives the centre and the reference, the span, the spacing and the output
-rate, the resolution of the record in progress and of a whole record (each in a slot of fixed width, 9 characters of the
-monospace font, the line whole in its title), a record's length, and the state, with clipped
-records and lost ones; each line's whole text is its tooltip.
+**The display.** The plot: the solid trace, the last completed record with the average Off or the average otherwise, in
+the demodulator input's colour, none before the first record; the record in progress in that colour at 40 % over the
+plot's background, beside it on the same axes, while Record in progress (`zs-live`, in the Display panel, ticked at
+first, kept in the browser) is ticked; "The first record is still filling" while neither is drawn; and the centre line
+dashed; where the lines are denser than the pixels, each column's lowest to highest value. The level scale is Auto (10
+dB steps around the traces, at most 200 dB) until the heading's Top or Bottom steps it by 10 dB; Auto returns to it. The
+heading also has a readout of the line under the pointer in six slots of fixed width (`.fw`, the monospace font;
+framework_plan.md, Section 140.2): the frequency with its unit (16 characters), "average" or "last record" (11), the
+level (6) and its unit (10), "in progress" (11) and its level (6), a slot without a value left empty but kept, and the
+whole line in the readout's title, so that nothing beside it moves. The Display panel: Units (`zs-units`, the main
+spectrum's, Section 22.6, for the demodulator's input $a$), Level (`zs-level`: `line`, the level per line; `density`,
+less $10\log_{10}$ of the noise bandwidth in Hz, a whole record's `enbw_lines` × `dx` or the record in progress's
+`progress_enbw_hz`, in dBFS/√Hz or the unit per √Hz; `dbc`, less the trace's own centre line; `dbchz`, both), Frequency
+axis (`zs-faxis`: `offset`, from the centre, in Hz, mHz or µHz by the span; `absolute`, in Hz) and Colour map
+(`zs-cmap`). The plot is marked "average stopped" while it is, "no new result for 3 s" after $\max(3, 3/\text{rate})$
+seconds without a result while the zoom is on, and otherwise the state when it is not running. The Status panel
+(`zs-status-panel`, framework_plan.md, Section 140), the side column's first, holds the progress bar of the record in
+progress across its width, $n/N$, with "n of N, t of T" (its time and the record's) under it in a slot of fixed width
+(`.fw`, the monospace font, 36 characters): $n$ and $N$ padded to five digits and each time to eight characters, three
+significant digits in µs, ms, s, min or h, with no-break spaces. Then, each line in a reserved room (two lines for the
+state, the centre, the span and the resolution, one for the records averaged), so that the panels below hold still: the
+state, with clipped records and lost ones; the records averaged, as the Average panel's line says; the centre and the
+reference; the span, the spacing and the output rate; the resolution of the record in progress and of a whole record
+(each in a slot of fixed width, 9 characters of the monospace font, the line whole in its title) and a record's length.
+Each line's whole text is its tooltip.
 
 **The spectrogram and the 3D view.** Each folds to its heading (minimize, kept in the browser under
 `scm-ui:/static/zoomspectrum.html:minimized-sg` and `-3d`); the rows keep coming. Each heading has Clear (`zs-sg-clear`, `zs-3d-clear`): that

@@ -300,6 +300,23 @@ checkText("  and its text: n of N and their times, in its fixed slot (no-break s
           "\u00A0\u00A0\u00A032 of \u00A0\u00A0128, \u00A042.7 ms of \u00A0\u00A0171 ms");
 check("the reading: the span and the spacing (1 = yes)", yes(/Span 585\.9 Hz, lines 5\.859 Hz apart/.test(elements["zs-r-span"].textContent)), 1, 0);
 check("the average's count (1 = yes)", yes(/4 records averaged/.test(elements["zs-avg-info"].textContent)), 1, 0);
+checkText("  the Status panel says the same", elements["zs-r-avg"].textContent, elements["zs-avg-info"].textContent);
+// the Status panel (plan Section 140, layout A): at the side column's top, the bar and the zoom's lines in it, no
+// Reading panel, the plot's heading without the bar
+{
+    const aside = html.slice(html.indexOf("<aside>"));
+    const status = aside.slice(0, aside.indexOf("</div>"));
+    check("Status is the side column's first panel, with the bar, its text and the zoom's lines (1 = yes)",
+          yes(/^<aside>\s*<div class="panel" id="zs-status-panel">\s*<h2>Status</.test(aside) &&
+              ["zs-progress", "zs-progress-text", "zs-r-state", "zs-r-avg", "zs-r-centre", "zs-r-span", "zs-r-res"]
+                  .every(id => status.includes(`id="${id}"`))), 1, 0);
+    check("  no Reading panel (1 = yes)", yes(!/<h2>Reading</.test(html)), 1, 0);
+    const head = html.slice(html.indexOf('id="zs-panel"'), html.indexOf('id="zs-sg-panel"'));
+    check("  the plot's heading holds no bar (1 = yes)", yes(!/<progress/.test(head)), 1, 0);
+    check("  the readout's six slots in the heading, each class fw (1 = yes)",
+          yes(["zs-ro-f", "zs-ro-avg-name", "zs-ro-avg", "zs-ro-unit", "zs-ro-prog-name", "zs-ro-prog"]
+              .every(id => new RegExp(`id="${id}" class="fw`).test(head))), 1, 0);
+}
 // the levels: per line, density, dBc and dBc/Hz of the average's centre line and of a line beside it
 const lv = mode => { setSel("zs-level", mode); return run(`(() => { const o = new Float32Array(101); const u = levels(frame.avg, frame.enbwLines * frame.dx, o); return [o[50], o[60], u]; })()`); };
 let r = lv("line");
@@ -393,7 +410,12 @@ deliverBin(rowsMsg([0], {epoch: 9}));  // rows of another start than the frame's
 deliverBin(traces({avg: i => (i === 50 ? -6 : -100), prog: i => (i === 50 ? -6.5 : -105)}));
 checkText("  before the first record: the Average panel says so", elements["zs-avg-info"].textContent,
           "Off: no record completed yet.");
-const hoverAt = x => { run(`hoverX = ${x}`); run("requestDraw.now('zs')"); return elements["zs-readout"].textContent; };
+// the readout's slots (plan Section 140.2), joined with a space as its title joins them
+const RO_SLOTS = ["zs-ro-f", "zs-ro-avg-name", "zs-ro-avg", "zs-ro-unit", "zs-ro-prog-name", "zs-ro-prog"];
+const hoverAt = x => {
+    run(`hoverX = ${x}`); run("requestDraw.now('zs')");
+    return RO_SLOTS.map(id => elements[id].textContent).filter(Boolean).join(" ");
+};
 elements["zs-live"].checked = false;
 elements["zs-live"].dispatchEvent({type: "change"}); flush();
 run("requestDraw.now('zs')");

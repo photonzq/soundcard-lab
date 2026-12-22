@@ -32766,3 +32766,69 @@ work. What could still be changed:
 - **D. Leave it as it is.**
 
 The user chose D: the readings while the scope averages stay as they are.
+
+## 140. The zoom window's progress and basic information in a Status panel at the top, and a cursor readout of fixed width (design)
+
+The user asked that the zoom spectrum window put the progress bar at the very top, in a separate panel called Status,
+with some basic information, instead of squeezed into the zoom spectrum's heading, and that the cursor readout use a
+display of fixed width. Now the Zoom spectrum plot's heading holds, in one row, its title and information icon, the
+cursor readout, the record in progress's bar (120 px) with its text in a slot of 36 characters ("512 of 2048, 2.73 s of
+10.9 s", Section 99.15), and the Top and Bottom scale controls. At the window's usual width that row is full. The
+readout is plain text in the proportional font, so it changes width with every value and the row moves as the pointer
+moves. The facts of the running zoom (the centre, the span, the resolution, the state) are in the Reading panel at the
+foot of the side column, below Zoom, Average, Display and 3D view, where its longer lines are cut at the panel's width
+("output 187.5 S…", "reco…").
+
+### 140.1 Two layouts of the Status panel
+
+Both put a panel headed Status at the top of the side column, above Zoom, with the bar across the panel's width and its
+text in its fixed slot under it, and both leave the plot's heading to its title, the readout and the scale controls.
+
+- **Layout A, Status takes the Reading panel's place.** Under the bar: the state (Running, settling, off, a clipped
+  sample, records lost), the records averaged, then the centre with its demodulator and reference, the span with the
+  lines' spacing and the output rate, and the resolution now and whole with the record's length, each on its own line
+  and wrapped where it is long rather than cut. The Reading panel goes, and its information note moves to Status. The
+  running zoom's facts are then in one place at the top, and the side column grows by no more than the bar's two lines.
+- **Layout B, a short Status above, Reading kept.** Under the bar: the state, the records averaged and the resolution
+  now. Reading stays at the foot with the centre, the span and the resolution in full. The state and the resolution then
+  show twice, and the centre and the span stay at the foot.
+
+### 140.2 The cursor readout in slots of fixed width
+
+The readout keeps its place in the plot's heading, which the bar leaves. Its three values, the frequency under the
+pointer, the average's (or the last record's) level there and the record in progress's level, each go in a slot of fixed
+width in the monospace font (`.fw`, as the progress text and the resolution are, Section 99.15), each slot as wide as
+its longest text, so that nothing moves as the pointer moves or a value changes sign. An empty value leaves its slot
+empty but kept.
+
+### 140.3 The question for the user
+
+Layout A or layout B (Section 140.1). The readout's fixed slots (Section 140.2) need no choice. The user chose layout A (Section 140.4).
+
+### 140.4 The user chose layout A: the Status panel as built
+
+The user chose layout A. The zoom window's side column now opens with the panel Status (`zs-status-panel`): the record
+in progress's bar (`zs-progress`) across the panel's width, its text under it in its slot of 36 characters as before
+("512 of 2048, 2.73 s of 10.9 s", Section 99.15), then the state with clipped and lost records (`zs-r-state`), the
+records averaged (`zs-r-avg`, the same words as the Average panel's own line, which stays beside its Clear and Stop),
+the centre with its demodulator and reference (`zs-r-centre`), the span with the lines' spacing and the output rate
+(`zs-r-span`), and the resolution now and whole with the record's length (`zs-r-res`, its two values in slots of 9
+characters as before). The state, the centre, the span and the resolution each keep a room of two lines and wrap within
+it, and the bar's text and the records averaged a room of one, so that the panels below hold still as the lines change;
+each line's whole text stays its tooltip. The Reading panel is gone, and its information note, with a sentence for the
+bar, is Status's. The Zoom spectrum plot's heading keeps its title, its information icon, the cursor readout and the Top
+and Bottom controls.
+
+The readout is six slots of fixed width in the monospace font (Section 140.2), each as wide as its longest text: the
+frequency with its unit, 16 characters ("86400.0000001 Hz"); "average" or "last record", 11; the level, 6 ("-123.4");
+its unit, 10 ("dB SPL/√Hz"); "in progress", 11; and its level, 6; one character between slots. A slot without a value
+stays empty and keeps its width, and the whole line is the readout's title.
+
+The checks. `frontend/checks/zoomspectrum_page_check.js` reads the readout from its slots ("58.5937500 Hz last record
+-92.0 dBFS in progress -105.0") and checks the new structure: Status is the side column's first panel and holds the bar,
+its text and the zoom's five lines; there is no Reading panel; the plot's heading holds no bar, and its six readout
+slots are of class `fw`; the Status panel's records averaged read as the Average panel's ("4 records averaged.").
+`frontend/checks/zoomspectrum_render_check.py` reads the readout in a headless Edge at 60 % of the plot's width
+("14.648437500 Hz last record -102.0 dBFS in progress -101.5") and finds its box 457.0 px wide and the scale controls at
+665.4 px both before and with the reading. Both checks pass, and the window's screenshot was looked at. Nothing was
+tried with a running engine.

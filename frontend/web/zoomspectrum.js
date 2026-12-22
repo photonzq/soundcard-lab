@@ -11,7 +11,8 @@
 //
 // What it draws: the last completed record (the average Off, the newest row) or the average (the RMS average of the
 // completed records) as the trace, the record in progress lighter beside it while Record in progress is ticked, and
-// a progress bar of its fill with its text in a fixed slot (plan Section 99.15); a spectrogram of the rows, one per completed record, and a 3D view of them
+// a progress bar of its fill with its text in a fixed slot (plan Section 99.15), in the Status panel at the top of the side
+// column with the zoom's state and facts (plan Section 140); a spectrogram of the rows, one per completed record, and a 3D view of them
 // drawn by the 3D waterfall's code (wf3d.js), each folding to its heading. Levels in the main spectrum's units
 // (units.js), per line or as a density, or relative to each trace's centre line, dBc and dBc/Hz; the frequency axis as
 // the offset from the centre, or absolute.
@@ -526,16 +527,26 @@ function drawMain() {
     showReadout(ax, avg, prog, unit);
 }
 
+// The cursor readout in its six slots of fixed width (plan Section 140.2): the frequency with its unit, the level's
+// name, value and unit, the record in progress's name and value; a slot without a value is left empty, and the whole
+// line is the readout's title.
+const READOUT_SLOTS = ["zs-ro-f", "zs-ro-avg-name", "zs-ro-avg", "zs-ro-unit", "zs-ro-prog-name", "zs-ro-prog"];
+function sayReadout(texts) {
+    READOUT_SLOTS.forEach((id, k) => { const t = texts[k] || ""; if ($(id).textContent !== t) $(id).textContent = t; });
+    const line = texts.filter(Boolean).join(" ");
+    if ($("zs-readout").title !== line) $("zs-readout").title = line;
+}
+
 function showReadout(ax, avg, prog, unit) {
-    if (hoverX === null || !frame) { say("zs-readout", ""); return; }
+    if (hoverX === null || !frame) { sayReadout([]); return; }
     const P = plot, s = frame, u = (hoverX - P.m.l) / P.pw;
-    if (u < 0 || u > 1) { say("zs-readout", ""); return; }
+    if (u < 0 || u > 1) { sayReadout([]); return; }
     const f = ax.at(u), i = Math.max(0, Math.min(s.L - 1, Math.round((f - ax.base - s.x0) / s.dx)));
     const fl = ax.base + s.x0 + i * s.dx;
-    const parts = [`${fmt(fl / ax.scale, s.dx / ax.scale / 10)} ${ax.unit.split(" ")[0]}`];
-    if (Number.isFinite(avg[i])) parts.push(`${avgOff() ? "last record" : "average"} ${avg[i].toFixed(1)} ${unit}`);
-    if (Number.isFinite(prog[i])) parts.push(`in progress ${prog[i].toFixed(1)}`);
-    say("zs-readout", parts.join("  "));
+    const a = Number.isFinite(avg[i]), p = Number.isFinite(prog[i]);
+    sayReadout([`${fmt(fl / ax.scale, s.dx / ax.scale / 10)} ${ax.unit.split(" ")[0]}`,
+                a ? (avgOff() ? "last record" : "average") : "", a ? avg[i].toFixed(1) : "", a || p ? unit : "",
+                p ? "in progress" : "", p ? prog[i].toFixed(1) : ""]);
 }
 
 function stateText(s) {
@@ -564,6 +575,7 @@ function showReading() {
         say("zs-r-centre", ""); say("zs-r-span", ""); showResolution("", "", "");
         say("zs-r-state", on ? "Waiting for the zoom's first result." : "The zoom is off.", "");
         say("zs-avg-info", "");
+        say("zs-r-avg", "");
         return;
     }
     const fout = s.rate / Math.pow(2, s.m), d = demodCfg(s.demod);
@@ -585,6 +597,7 @@ function showReading() {
         `${s.records} record${s.records === 1 ? "" : "s"} averaged` +
         (s.flags & FLAG_COMPLETE ? `: complete` : s.count ? ` of ${s.count}` : "") + (s.flags & FLAG_HELD ? ", stopped" : "");
     say("zs-avg-info", avg + ".");
+    say("zs-r-avg", avg + ".");  // the Status panel's line (plan Section 140)
 }
 
 // The resolution readout: the record in progress's and a whole record's in slots of fixed width (plan Section 99.15),

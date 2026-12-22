@@ -2662,3 +2662,12 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `scope_average_cost/section139.md` | The text of plan Section 139 as inserted. | Historical |
 | `scope_average_cost/commit_section139.py` | Section 139, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
 | `scope_average_cost/record_choice_139.py` | The user's choice of case D recorded after Section 139's cases, committed through a private index from HEAD's text. Arguments: `prepare`, `finish T`. Run from the repository's root. | Historical |
+
+## The zoom window's Status panel (`zoom_status/`, plan Section 140)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `zoom_status/notes_zoom_status_design.py` | Plan Section 140 to 140.3: the request, layouts A and B of the Status panel, the readout in fixed slots, the question. Argument: the repository root. | Historical |
+| `zoom_status/edit_zoom_status.py` | Layout A as the user chose it: zoomspectrum.html (the Status panel at the side column's top with the bar and the zoom's lines, the Reading panel gone, the readout's six slots), zoomspectrum.js (the slots filled, the records averaged in Status), zoomspectrum_page_check.js and zoomspectrum_render_check.py (the new structure; the readout's box holding still). Argument: the repository root. | Historical |
+| `zoom_status/notes_zoom_status_built.py` | Plan Section 140.4 (the choice, the panel and the readout as built, the checks) and interfaces.md Section 40.5 brought to them. Runs after notes_zoom_status_design.py. Argument: the repository root. | Historical |
+| `zoom_status/commit_zoom_status.py` | The commit: the shared files rebuilt from HEAD's versions by the three scripts above, these rows and the scripts, through a temporary index. | Historical |

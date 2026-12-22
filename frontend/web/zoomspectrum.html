@@ -8,7 +8,8 @@
 <link rel="stylesheet" href="/static/style.css">
 <style>
 /* Layout only (notes/framework/interfaces.md, Section 40.5): the zoom's plot, its spectrogram and its 3D view one
-   above the other beside the side panels; a minimized panel is its heading alone, as on the main page. */
+   above the other beside the side panels, the Status panel at the top of them (plan Section 140); a minimized
+   panel is its heading alone, as on the main page. */
 .zs-plots .plot { min-height: 200px; }
 .zs-plots #zs-panel { flex: 1.4; }
 .plot.minimized { min-height: 0; }
@@ -19,13 +20,23 @@
 .caption button { font-family: var(--icons); font-size: 10px; line-height: 16px; min-width: 28px; }
 .zs-row { grid-column: 1 / -1; }
 .zs-row .form { margin: 0; }
-.zs-progress { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; }
-.zs-progress progress { width: 120px; }
+/* The Status panel at the top of the side column (plan Section 140, layout A): the record in progress's bar across the
+   panel and its text under it, then the zoom's state and facts, each line a reserved room (.msg-line, .msg-line-2), so
+   that the panels below hold still as the lines change. */
+#zs-progress { display: block; width: 100%; margin: 4px 0 2px; }
 /* the progress text and the resolution readout in fixed-width slots (.fw: the monospace font, right-aligned), so
    that nothing beside them moves as their values change (plan Section 99.15): "nnnnn of NNNNN, tttt uuu of tttt uuu"
    is 36 characters, a frequency "1234 mHz" at most 9 */
 #zs-progress-text { width: 36ch; }
 #zs-r-res .fw { width: 9ch; }
+/* The cursor readout in slots of fixed width (plan Section 140.2), each as wide as its longest text: the frequency with
+   its unit ("86400.0000001 Hz", 16), the level's name ("last record", 11), its value ("-123.4", 6), its unit
+   ("dB SPL/√Hz", 10), the record in progress's name ("in progress", 11) and value (6); a slot kept when empty. */
+.zs-ro > .fw + .fw { margin-left: 1ch; }
+#zs-ro-f { width: 16ch; }
+#zs-ro-avg-name, #zs-ro-prog-name { width: 11ch; }
+#zs-ro-avg, #zs-ro-prog { width: 6ch; }
+#zs-ro-unit { width: 10ch; }
 </style>
 </head>
 <body>
@@ -57,7 +68,7 @@
 <main>
     <section class="plots zs-plots">
         <div class="panel plot" id="zs-panel">
-            <div class="plot-head"><h2>Zoom spectrum</h2><button type="button" class="info" id="zs-plot-about-i" data-info="zs-plot-about" aria-label="Information">&#xE946;</button><span id="zs-plot-about" class="info-pop" popover="manual">A narrow band around the centre of one lock-in demodulator, finely resolved (framework plan, Section 99). The engine takes the demodulator's IQ product, the input times the phasor of its reference at its harmonic, before the demodulator's own filter, decimates it by 2 to the m in m half-band stages that keep the span flat and put whatever would fold into it at least 160 dB down, and transforms records of N complex points. The span is 25/32 of the output rate, as the HP 35670A's 1600 lines of 2048 points; the lines lie the output rate over N apart. The dark trace is, with the average Off, the last completed record alone, drawn once the first record has completed, and with an average the RMS average of the completed records, each record standing alone; the light trace beside it is the record still filling, its lines broader while it holds fewer points and as sharp as a whole record's once it is complete, drawn while Record in progress in the Display panel is ticked; the bar shows its fill, with its points and its time in slots that hold still. Levels read as the main spectrum's: a sine on a line reads its level whatever the window, a full-scale sine 0 dBFS; Density divides by the window's noise bandwidth in hertz, dBc refers each trace to its own centre line, dBc/Hz does both. The frequency axis gives the offset from the centre, or, with Absolute, the frequency itself.</span><span id="zs-readout" class="small value"></span><span class="grow"></span><span class="zs-progress"><progress id="zs-progress" max="1" value="0" aria-label="Record in progress"></progress><span id="zs-progress-text" class="small value fw"></span></span><span class="scales"><span class="scale small" title="The top of the level scale"><span>Top</span><button type="button" id="zs-top-dn" title="Lower top of the level scale" aria-label="Lower top of the level scale">&minus;</button><span id="zs-top-val" class="fw" style="width: 5ch"></span><button type="button" id="zs-top-up" title="Higher top of the level scale" aria-label="Higher top of the level scale">+</button></span><span class="scale small" title="The bottom of the level scale"><span>Bottom</span><button type="button" id="zs-bottom-dn" title="Lower bottom of the level scale" aria-label="Lower bottom of the level scale">&minus;</button><span id="zs-bottom-val" class="fw" style="width: 5ch"></span><button type="button" id="zs-bottom-up" title="Higher bottom of the level scale" aria-label="Higher bottom of the level scale">+</button><button type="button" id="zs-y-auto" title="The level scale follows the traces">Auto</button></span></span></div>
+            <div class="plot-head"><h2>Zoom spectrum</h2><button type="button" class="info" id="zs-plot-about-i" data-info="zs-plot-about" aria-label="Information">&#xE946;</button><span id="zs-plot-about" class="info-pop" popover="manual">A narrow band around the centre of one lock-in demodulator, finely resolved (framework plan, Section 99). The engine takes the demodulator's IQ product, the input times the phasor of its reference at its harmonic, before the demodulator's own filter, decimates it by 2 to the m in m half-band stages that keep the span flat and put whatever would fold into it at least 160 dB down, and transforms records of N complex points. The span is 25/32 of the output rate, as the HP 35670A's 1600 lines of 2048 points; the lines lie the output rate over N apart. The dark trace is, with the average Off, the last completed record alone, drawn once the first record has completed, and with an average the RMS average of the completed records, each record standing alone; the light trace beside it is the record still filling, its lines broader while it holds fewer points and as sharp as a whole record's once it is complete, drawn while Record in progress in the Display panel is ticked; the bar in the Status panel shows its fill, with its points and its time in slots that hold still. Levels read as the main spectrum's: a sine on a line reads its level whatever the window, a full-scale sine 0 dBFS; Density divides by the window's noise bandwidth in hertz, dBc refers each trace to its own centre line, dBc/Hz does both. The frequency axis gives the offset from the centre, or, with Absolute, the frequency itself.</span><span id="zs-readout" class="small value zs-ro"><span id="zs-ro-f" class="fw"></span><span id="zs-ro-avg-name" class="fw fw-left"></span><span id="zs-ro-avg" class="fw"></span><span id="zs-ro-unit" class="fw fw-left"></span><span id="zs-ro-prog-name" class="fw fw-left"></span><span id="zs-ro-prog" class="fw"></span></span><span class="grow"></span><span class="scales"><span class="scale small" title="The top of the level scale"><span>Top</span><button type="button" id="zs-top-dn" title="Lower top of the level scale" aria-label="Lower top of the level scale">&minus;</button><span id="zs-top-val" class="fw" style="width: 5ch"></span><button type="button" id="zs-top-up" title="Higher top of the level scale" aria-label="Higher top of the level scale">+</button></span><span class="scale small" title="The bottom of the level scale"><span>Bottom</span><button type="button" id="zs-bottom-dn" title="Lower bottom of the level scale" aria-label="Lower bottom of the level scale">&minus;</button><span id="zs-bottom-val" class="fw" style="width: 5ch"></span><button type="button" id="zs-bottom-up" title="Higher bottom of the level scale" aria-label="Higher bottom of the level scale">+</button><button type="button" id="zs-y-auto" title="The level scale follows the traces">Auto</button></span></span></div>
             <canvas id="zs" aria-label="Zoom spectrum"></canvas>
         </div>
         <div class="panel plot" id="zs-sg-panel">
@@ -70,6 +81,16 @@
         </div>
     </section>
     <aside>
+        <div class="panel" id="zs-status-panel">
+            <h2>Status<button type="button" class="info" id="zs-status-about-i" data-info="zs-status-about" aria-label="Information">&#xE946;</button><span id="zs-status-about" class="info-pop" popover="manual">The zoom as the engine runs it. The bar: the record in progress, its points filled, n of N, and their time of the record's length N / f_out. Its state: settling (twice the chain's delay tau after each new start), running, the demodulator off, its reference missing (a PLL not tracking, the offset Delta not measured for a generator tone), or the band outside the input's; a record that held a clipped input sample is marked, and records the engine lost (its worker thread fell behind) are counted. The records averaged, as the Average panel says. The centre, the span and the lines' spacing, with the output rate f_out and its decimation m. The resolution of the record in progress and of a whole record, the window's noise bandwidth B over n points, B f_out / n, which falls to B f_out / N as the record fills; and a record's length N / f_out.</span></h2>
+            <progress id="zs-progress" max="1" value="0" aria-label="Record in progress"></progress>
+            <p class="small msg-line"><span id="zs-progress-text" class="small value fw"></span></p>
+            <p id="zs-r-state" class="small msg-line-2"></p>
+            <p id="zs-r-avg" class="small value msg-line"></p>
+            <p id="zs-r-centre" class="small value msg-line-2"></p>
+            <p id="zs-r-span" class="small value msg-line-2"></p>
+            <p id="zs-r-res" class="small value msg-line-2">Resolution <span id="zs-r-res-now" class="fw"></span> now, <span id="zs-r-res-whole" class="fw"></span> whole; record <span id="zs-r-res-rec"></span></p>
+        </div>
         <div class="panel">
             <h2>Zoom<button type="button" class="info" id="zs-zoom-about-i" data-info="zs-zoom-about" aria-label="Information">&#xE946;</button><span id="zs-zoom-about" class="info-pop" popover="manual"><span class="info-head">Demodulator and centre</span><span class="info-item">• Demodulator chooses which of the lock-in's eight demodulators the zoom takes its product from; its input and harmonic are those set on the Lock-in page, and one that is off is switched on with the settings kept for it.</span><span class="info-item">• Centre sets the demodulator's reference, and the Lock-in page follows:</span><span class="info-item">• Typed: a centre in hertz (the reference is then a fixed oscillator at the centre over the harmonic).</span><span class="info-item">• Generator tone: the centre locked to a tone's phase, so that its line stays on the centre line.</span><span class="info-item">• PLL: the centre following a PLL.</span><span class="info-item">• Spectrum cursor: the frequency under the main page's spectrum cursor when the mouse last hovered over it.</span><span class="info-head">Span, lines and window</span><span class="info-item">• Span sets the output rate, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>f</mi><mi>s</mi></msub><mo>&#x0002F;</mo><msup><mn>2</mn><mi>m</mi></msup></mrow></math> for <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>m</mi></mrow></math> from 1 to 20, and the span, 25/32 of it.</span><span class="info-item">• Lines sets the record, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>N</mi></mrow></math> = 128 to 16 384 points for 100 to 12 800 lines; a record takes <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>N</mi></mrow></math> over the output rate.</span><span class="info-item">• The band must lie above 0 Hz and below <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>0.47</mn><msub><mi>f</mi><mi>s</mi></msub></mrow></math>, the converter's flat band (plan Eq. 376).</span><span class="info-item">• Window is the window over each record, as the main spectrum's list.</span><span class="info-item">• Update rate is how often the record in progress is shown: Auto takes 10 a second while the lines lie more than 1 Hz apart and 3 a second otherwise.</span><span class="info-head">Start, Off and Single</span><span class="info-item">• Start sets the zoom (and the reference); a change of Span, Lines or Window, or a new centre, starts it again, the first outputs dropped while the chain settles.</span><span class="info-item">• The zoom runs on in the engine until Off, also with this window closed.</span><span class="info-item">• Single sets the zoom as Start does and acquires once: one record with the average Off or Until Clear, the Count's records with Count; then the gateway switches the zoom off, also with this window closed, and the last frame stays.</span></span></h2>
             <div class="form">
@@ -228,13 +249,6 @@
                     <option value="map">By level</option>
                 </select>
             </div>
-        </div>
-        <div class="panel">
-            <h2>Reading<button type="button" class="info" id="zs-reading-about-i" data-info="zs-reading-about" aria-label="Information">&#xE946;</button><span id="zs-reading-about" class="info-pop" popover="manual">The zoom as the engine runs it: the centre, the span and the lines' spacing; the resolution of the record in progress and of a whole record, the window's noise bandwidth B over n points, B f_out / n, which falls to B f_out / N as the record fills; a record's length N / f_out; the chain's settling, twice its delay tau, after each new start; and its state: settling, running, the demodulator off, its reference missing (a PLL not tracking, the offset Delta not measured for a generator tone), or the band outside the input's. A record that held a clipped input sample is marked. Records the engine lost (its worker thread fell behind) are counted.</span></h2>
-            <p id="zs-r-centre" class="small value msg-line"></p>
-            <p id="zs-r-span" class="small value msg-line"></p>
-            <p id="zs-r-res" class="small value msg-line">Resolution <span id="zs-r-res-now" class="fw"></span> now, <span id="zs-r-res-whole" class="fw"></span> whole; record <span id="zs-r-res-rec"></span></p>
-            <p id="zs-r-state" class="small msg-line-2"></p>
         </div>
     </aside>
 </main>
