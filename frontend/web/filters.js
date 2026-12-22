@@ -721,8 +721,8 @@ const imported = {form: "fir", fs_hz: 48000, gain: 1, label: "", fir: [1]};
 const coEditor = CoeffParse.editor($("f-co-fields"), imported, {
     prefix: "f-co",
     changed: () => { $("f-preset").value = ""; schedulePreview(); },
-    limits: "The input filter holds at most 16 sections with the high-pass, the low-pass and the calibration's " +
-        "equaliser, and 255 taps with the Gaussian low-pass's.",
+    limits: "The input filter holds at most 16 sections with the high\u2011pass, the low\u2011pass and the " +
+        "calibration's equaliser, and 255 taps with the Gaussian low\u2011pass's.",
 });
 function importedControls() { coEditor.setDisabled(!$("f-co-on").checked); }
 importedControls();

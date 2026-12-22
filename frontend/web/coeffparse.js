@@ -124,19 +124,37 @@ const CoeffParse = (() => {
         return pl((c.fir || []).length, "tap", "taps");
     }
 
-    const ABOUT = "Coefficients designed with another tool (pyfda, SciPy, MATLAB, Octave) at the sample rate typed " +
-        "under Designed at (Hz); at any other stream rate they are refused, since the same numbers would move every " +
-        "frequency. Form chooses how they are given. Second-order sections: a section per line, b0 b1 b2 a0 a1 a2, " +
-        "the section being (b0 + b1 z⁻¹ + b2 z⁻²)/(a0 + a1 z⁻¹ + a2 z⁻²), as SciPy's sos and MATLAB's SOS matrix " +
-        "give them; each row is divided by its a0. Zeros, poles and gain: the roots of the numerator (Zeros) and of " +
-        "the denominator (Poles) in the z-plane, complex ones as 0.5+0.2j or 0.5 - 0.2i and in conjugate pairs, " +
-        "paired into sections as SciPy's zpk2sos pairs them. FIR taps: the numerator alone, h[0] h[1] …, of any " +
-        "length, symmetric or not. Gain multiplies the whole filter: SciPy's k, or MATLAB's scale values (several " +
-        "numbers are multiplied; in a file they may follow a line Scale Values:). A pole on or outside the unit " +
-        "circle is refused. Numbers are separated by spaces, commas, tabs or new lines; a semicolon starts a row as " +
-        "in MATLAB; brackets, NumPy's array( ), headings and comments after %, # or // are skipped. Load file… " +
-        "reads a .csv, .txt, .tsv, .dat or .fcf file into its box. Text that cannot be read is named on the line " +
-        "below the boxes, and the coefficients read last stay in use.";
+    // The Form field's note, as parts under heads (framework_plan.md, Section 78.6); the editor adds the caller's limits
+    // as the last item. Expressions keep no-break spaces (U+00A0) so that they stay on one line; a word joiner (U+2060)
+    // after the minus of "0.5 - 0.2i" keeps a line from breaking there, and a zero-width space (U+200B) after the
+    // section's "/" is its one place to break.
+    const ABOUT = [
+        ["text", "Coefficients designed with another tool (pyfda, SciPy, MATLAB, Octave) at the sample rate typed " +
+                 "under Designed at (Hz); at any other stream rate they are refused, since the same numbers would move " +
+                 "every frequency. Form chooses how they are given."],
+        ["head", "Second-order sections"],
+        ["item", "A section per line, b0\u00a0b1\u00a0b2\u00a0a0\u00a0a1\u00a0a2, as SciPy's sos and MATLAB's SOS " +
+                 "matrix give them."],
+        ["item", "The section is (b0\u00a0+\u00a0b1\u00a0z⁻¹\u00a0+\u00a0b2\u00a0z⁻²)/\u200b" +
+                 "(a0\u00a0+\u00a0a1\u00a0z⁻¹\u00a0+\u00a0a2\u00a0z⁻²); each row is divided by its a0."],
+        ["head", "Zeros, poles and gain"],
+        ["item", "The roots of the numerator (Zeros) and of the denominator (Poles) in the z-plane, complex ones as " +
+                 "0.5+0.2j or 0.5\u00a0-\u2060\u00a00.2i and in conjugate pairs."],
+        ["item", "They are paired into sections as SciPy's zpk2sos pairs them."],
+        ["head", "FIR taps"],
+        ["item", "The numerator alone, h[0]\u00a0h[1]\u00a0…, of any length, symmetric or not."],
+        ["head", "Gain"],
+        ["item", "Gain multiplies the whole filter: SciPy's k, or MATLAB's scale values (several numbers are " +
+                 "multiplied; in a file they may follow a line Scale Values:)."],
+        ["head", "Reading the numbers"],
+        ["item", "Numbers are separated by spaces, commas, tabs or new lines; a semicolon starts a row as in MATLAB."],
+        ["item", "Brackets, NumPy's array(\u00a0), headings and comments after %, # or // are skipped."],
+        ["item", "Load file… reads a .csv, .txt, .tsv, .dat or .fcf file into its box."],
+        ["item", "Text that cannot be read is named on the line below the boxes, and the coefficients read last stay " +
+                 "in use."],
+        ["head", "Limits"],
+        ["item", "A pole on or outside the unit circle is refused."],
+    ];
 
     function node(tag, props, parent) {
         const e = document.createElement(tag);
@@ -146,11 +164,17 @@ const CoeffParse = (() => {
     }
 
     // An information icon and its bubble (interfaces.md, Section 9.3), given their behaviour by header.js.
+    // The text is a string, or a list of parts [kind, text], kind "head", "text" or "item", built as the spans the
+    // other long notes use (style.css: info-head, info-text, info-item; framework_plan.md, Section 78.6).
     function infoIcon(id, text, parent) {
         const b = node("button", {type: "button", className: "info", id: id + "-i", textContent: ""}, parent);
         b.dataset.info = id;
         b.setAttribute("aria-label", "Information");
-        const p = node("span", {className: "info-pop", id, textContent: text}, parent);
+        const p = node("span", {className: "info-pop", id}, parent);
+        if (Array.isArray(text)) {
+            for (const [kind, t] of text)
+                node("span", {className: "info-" + kind, textContent: kind === "item" ? "\u2022 " + t : t}, p);
+        } else p.textContent = text;
         p.setAttribute("popover", "manual");
         return b;
     }
@@ -172,7 +196,7 @@ const CoeffParse = (() => {
             form.append(keep(input));
             return input;
         };
-        const formSel = field("Form", node("select", {}), ABOUT + (o.limits ? " " + o.limits : ""));
+        const formSel = field("Form", node("select", {}), o.limits ? [...ABOUT, ["item", o.limits]] : ABOUT);
         for (const [v, t] of FORMS) formSel.add(new Option(t, v));
         const fsIn = field("Designed at (Hz)", node("input", {type: "number", min: "1", step: "any"}));
         const gainIn = field("Gain", node("input", {type: "text"}));
