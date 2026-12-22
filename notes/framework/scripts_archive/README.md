@@ -2652,3 +2652,12 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `cost_fixes/fig_cost_times.py` | Figure 408, the times of Table 337 from the benchmark's outputs. | `figures/framework_cost_times.png` |
 | `cost_fixes/section137.md` | The text of plan Section 137 as inserted. | Historical |
 | `cost_fixes/commit_section137.py` | Section 137, the review notes' outcomes, these rows and the git-ignore line applied and committed on the branch. Arguments: `apply`, `commit`. Run from the clone's root. | Historical |
+
+## The readout's measurements while the scope averages, and their cost (`scope_average_cost/`, plan Section 139)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `scope_average_cost/savg_bench.cpp` | The scope's average timed record by record (`scope_average_add`) for spans of 10 ms to 1 s and two or eight channels, beside a prototype that computes four output points a pass and is checked to give the same average bit for bit; compiled with the engine's `scope_average.cpp` alone, run on the Windows computer. | Its printed lines, in Section 139.2 and Table 340 |
+| `scope_average_cost/fig_savg_flow.py` | Figure 410, the averaged trace from the input to the readout's waveform readings, with `flow_style.py`. | `figures/framework_savg_readings_flow.png` |
+| `scope_average_cost/section139.md` | The text of plan Section 139 as inserted. | Historical |
+| `scope_average_cost/commit_section139.py` | Section 139, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
