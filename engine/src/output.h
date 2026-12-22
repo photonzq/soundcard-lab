@@ -30,6 +30,12 @@ struct OutputCounters {
     // thread at its next block as for IngestCounters.
     std::atomic<uint32_t> reset_request;
     std::atomic<uint32_t> reset_done;
+    // The generator's blocks that took longer to render than they last, the longest of them as millionths of its
+    // block, and the harmonics a frame it played (framework_plan.md, Section 133.4): the render thread counts them, the
+    // engine's main loop says so on the console, since the underrun that follows comes from the generator.
+    std::atomic<uint64_t> slow_renders;
+    std::atomic<uint32_t> slow_worst_ppm;
+    std::atomic<uint32_t> slow_harmonics;
 };
 
 constexpr uint32_t kClipChannels = 32;

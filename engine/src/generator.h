@@ -64,6 +64,9 @@ constexpr int kGenEdgeHalfWidth = 48;
 // A cycle-mode table keeps all its harmonics; each frame sums at most this many (the render thread's budget, as the
 // 4096-sample table of before allowed; plan Section 57) and none above 0.45 fs.
 constexpr uint32_t kMaxCycleHarmonics = 2047;
+// The harmonics all the sources together play, a second: 2047 a frame at 192 kHz, 4094 at 96 kHz, 8188 at 48 kHz (the
+// user's choice; framework_plan.md, Section 133.4). Fixed, so that the played waveform does not depend on the computer.
+constexpr double kHarmonicsPerSecond = 2047.0 * 192000.0;
 
 enum SourceKind : uint32_t {
     SRC_NONE = 0,
@@ -213,6 +216,9 @@ struct Source {
     uint32_t play_pos;
     uint64_t play_flush_seen;
     uint32_t play_low_water;  // frames the ring must hold, past a block, for a starved source to resume
+    // SRC_TABLE, TABLE_HARMONIC: the band's lowering over fs that the harmonics' budget sets for this block (0: none),
+    // used as amplitude modulation's cut is (framework_plan.md, Section 133.4)
+    double budget_cut;
 };
 
 struct Generator {
@@ -223,6 +229,7 @@ struct Generator {
     CosTable table;  // interpolated cosine table (nco.h)
     GenMod* mod;     // the rows' modulation (gen_mod.h), null without; made by gen_mod_attach, freed by gen_free
     PassBlock pass;  // the pass-through's frames for the block being rendered (zeros: none)
+    uint32_t harmonics_frame;  // the harmonics a frame the sources play in the block being rendered (Section 133.4)
 };
 
 void gen_init(Generator* g, uint32_t channels, uint32_t sample_rate);

@@ -29,6 +29,7 @@
 #include "fft.h"
 #include "fra_run.h"
 #include "gen_commands.h"
+#include "harmonic_sum.h"
 #include "harmonics.h"
 #include "harmonics_command.h"
 #include "input_controls.h"
@@ -1664,6 +1665,9 @@ int main(int argc, char** argv) {
     std::fflush(stdout);
     FraRunState last_fra_state = FRA_IDLE;
     uint64_t last_gaps = 0, last_repeats = 0, last_time_mm = 0, last_clipped = 0;
+    uint64_t last_slow_renders = 0, t_slow_said = 0;  // the generator's slow blocks said so far (Section 133.4)
+    log_status("harmonic playback: %s", harmonic_sum_uses_avx2() ? "four chains, AVX2 and FMA"
+                                                                 : "four chains, the portable code");
 
     // ---- main loop: commands, live processing, heartbeat, clients --------------------------------------------------
     const double limit = std::pow(10.0, o.limit_dbfs / 20.0);
@@ -4743,6 +4747,19 @@ int main(int argc, char** argv) {
                                static_cast<unsigned long long>(cl),
                                static_cast<unsigned long long>(cl - last_clipped));
                     last_clipped = cl;
+                }
+                // the generator's blocks that took longer to render than they last, at most once a second: the
+                // underrun that follows comes from the generator, not from the device (plan Section 133.4)
+                OutputCounters& oc = host.slots[rslot].output.counters;
+                const uint64_t sr = oc.slow_renders.load(std::memory_order_relaxed);
+                if (sr != last_slow_renders && t - t_slow_said >= 1000) {
+                    const uint32_t worst = oc.slow_worst_ppm.exchange(0, std::memory_order_relaxed);
+                    log_status("generator: %llu block(s) took longer to render than they last (the longest %.0f %% of "
+                               "its block, %u harmonics a frame)",
+                               static_cast<unsigned long long>(sr - last_slow_renders), worst / 1e4,
+                               oc.slow_harmonics.load(std::memory_order_relaxed));
+                    last_slow_renders = sr;
+                    t_slow_said = t;
                 }
             }
         }

@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "fft.h"
+#include "harmonic_sum.h"
 #include "playback.h"
 
 static const double kPi = 3.14159265358979323846;
@@ -808,19 +809,19 @@ static inline uint32_t harmonics_with_cut(uint32_t K, double f, double cut) {
 // The raised-cosine weights of the harmonics faded at one step and cut, k0 to k0 + n - 1 (those counted above 0.40 up
 // to the most harmonic_value plays there), kept for the frames that follow: at a fixed frequency they are the same every
 // frame (performance_review.md, "Suggested optimizations", C14). Per thread; a new step or cut fills them afresh.
-// Without a cut at most 0.05 x 2047 / 0.45 + 3 = 230 are faded, so 256 suffice; with a cut more can be, and
-// fade_weights returns null when more than 256 are and the caller evaluates them as before.
+// Without a cut at most 0.05 x 2047 / 0.45 + 3 = 230 are faded; with a cut, amplitude modulation's or the harmonics'
+// budget's, up to all the harmonics played, so the weights hold kMaxCycleHarmonics (framework_plan.md, Section 133.4).
 struct FadeWeights {
     uint64_t step;  // 0: none kept (a step of 0 plays nothing)
     double cut;
     uint32_t k0, n;
-    double w[256];
+    double w[kMaxCycleHarmonics];
 };
 static thread_local FadeWeights t_fade;
 
 static const FadeWeights* fade_weights(uint64_t step, double f, double cut) {
     FadeWeights& c = t_fade;
-    if (c.step == step && c.cut == cut) return c.n <= 256 ? &c : nullptr;
+    if (c.step == step && c.cut == cut) return &c;
     c.step = step;
     c.cut = cut;
     c.n = 0;
@@ -836,7 +837,6 @@ static const FadeWeights* fade_weights(uint64_t step, double f, double cut) {
     if (k > k1) return &c;
     c.k0 = k;
     c.n = k1 - k + 1;
-    if (c.n > 256) return nullptr;
     for (uint32_t j = 0; j < c.n; ++j) {
         const double fk = counted_at(k + j, f, cut);
         c.w[j] = 0.5 + 0.5 * std::cos(kPi * (fk - 0.40) / 0.05);
@@ -864,36 +864,11 @@ static double harmonic_value(const Generator* g, const Source* s, uint64_t n, ui
     K = harmonics_with_cut(K, f, cut);  // below 0.45 fs - B_m (plan Section 129)
     double zr, zi;
     nco_cos_sin_exact(P, &zr, &zi);
-    const double* c = s->coef;
-    double ar = 0.0, ai = 0.0;
     const FadeWeights* fw = fade_weights(step, f, cut);
-    if (fw != nullptr) {  // the faded harmonics with their kept weights, then the rest, whose weight is 1
-        uint32_t k = K;
-        for (; k >= fw->k0 && k >= 1; --k) {
-            const double w = fw->w[k - fw->k0];
-            double cr = w * c[2 * (k - 1)], ci = w * c[2 * (k - 1) + 1];
-            double tr = ar * zr - ai * zi + cr, ti = ar * zi + ai * zr + ci;
-            ar = tr;
-            ai = ti;
-        }
-        for (; k >= 1; --k) {
-            double cr = c[2 * (k - 1)], ci = c[2 * (k - 1) + 1];
-            double tr = ar * zr - ai * zi + cr, ti = ar * zi + ai * zr + ci;
-            ar = tr;
-            ai = ti;
-        }
-    } else {
-        for (uint32_t k = K; k >= 1; --k) {
-            double w = 1.0, fk = counted_at(k, f, cut);
-            if (fk > 0.40) w = 0.5 + 0.5 * std::cos(kPi * (fk - 0.40) / 0.05);
-            double cr = w * c[2 * (k - 1)], ci = w * c[2 * (k - 1) + 1];
-            double tr = ar * zr - ai * zi + cr, ti = ar * zi + ai * zr + ci;
-            ar = tr;
-            ai = ti;
-        }
-    }
     (void)g;
-    return ar * zr - ai * zi;  // Re(acc * z)
+    // the faded harmonics with their kept weights, the rest with 1, by four interleaved chains, the AVX2 and FMA copy
+    // on the processors that have them (harmonic_sum.h; framework_plan.md, Section 133.4)
+    return harmonic_sum(s->coef, K, fw->n != 0 ? fw->k0 : UINT32_MAX, fw->w, zr, zi);
 }
 
 static double table_value(const Generator* g, const Source* s, uint64_t n, uint64_t dphi = 0, uint64_t peak = 0,
@@ -1099,7 +1074,8 @@ static void render_source(Generator* g, Source* s, uint64_t first, uint32_t fram
     if (!(s->kind == SRC_TONE || (s->kind == SRC_TABLE && s->table_play == TABLE_HARMONIC))) phi = nullptr;
     const double fs = static_cast<double>(g->sample_rate);
     const uint64_t peak = phi != nullptr && peak_hz > 0.0 ? nco_step(peak_hz < 0.49 * fs ? peak_hz : 0.49 * fs, fs) : 0;
-    const double cut = gain != nullptr && am_top_hz > 0.0 ? (am_top_hz < 0.45 * fs ? am_top_hz : 0.45 * fs) / fs : 0.0;
+    double cut = gain != nullptr && am_top_hz > 0.0 ? (am_top_hz < 0.45 * fs ? am_top_hz : 0.45 * fs) / fs : 0.0;
+    if (s->budget_cut > cut) cut = s->budget_cut;  // the harmonics' budget lowers the band further (Section 133.4)
     if (s->kind == SRC_TONE || s->kind == SRC_WAVE || (s->kind == SRC_TABLE && s->table_play != TABLE_NATIVE))
         tone_fold(&s->tone, first);
     // a kind without a period through its slot's streaming filter, its envelope included (gen_filter.h): its values
@@ -1219,9 +1195,63 @@ static void render_source(Generator* g, Source* s, uint64_t first, uint32_t fram
     if (nb > 0) flush();
 }
 
+// The harmonics all the sources play in a frame stay within kHarmonicsPerSecond / fs, 2047 a frame at 192 kHz (the
+// user's choice; framework_plan.md, Section 133.4). When the harmonic sources together would play more, each plays its
+// share K r, r being the budget over their sum, its band lowered through the cut that amplitude modulation uses (plan
+// Section 129), so that its top harmonics are faded as at 0.45 fs. Counted at the block's first frame, at a modulated
+// row's highest frequency and with its sidebands' room, as harmonic_value counts them; a change of the sources moves
+// the shares at the next block. g->harmonics_frame keeps the total, for the render thread's timing (output.cpp).
+static void harmonic_budget(Generator* g, uint64_t first, uint32_t frames) {
+    const double fs = static_cast<double>(g->sample_rate);
+    const GenMod* gm = g->mod;
+    uint32_t K[kMaxSources] = {};
+    double f[kMaxSources] = {}, cut0[kMaxSources] = {};
+    uint64_t total = 0;
+    for (uint32_t si = 0; si < g->n_sources; ++si) {
+        Source* s = &g->src[si];
+        s->budget_cut = 0.0;
+        if (s->kind != SRC_TABLE || s->table_play != TABLE_HARMONIC || s->n_coef == 0) continue;
+        if (s->start_index >= first + frames) continue;  // not playing yet in this block
+        uint64_t step = tone_step_at(&s->tone, first);
+        double cut = 0.0;
+        if (gm != nullptr && gm->on && s->slot < kModRows && gm->row[s->slot].on) {
+            const double peak_hz = gen_mod_peak_hz(g, s->slot), am_top_hz = gen_mod_am_top_hz(g, s->slot);
+            if (peak_hz > 0.0) step += nco_step(peak_hz < 0.49 * fs ? peak_hz : 0.49 * fs, fs);
+            if (am_top_hz > 0.0) cut = (am_top_hz < 0.45 * fs ? am_top_hz : 0.45 * fs) / fs;
+        }
+        const double fk = static_cast<double>(step) / kTwoTo64;
+        if (!(fk > 0.0)) continue;
+        uint32_t k = s->n_coef < kMaxCycleHarmonics ? s->n_coef : kMaxCycleHarmonics;
+        if (0.45 / fk < static_cast<double>(k)) k = static_cast<uint32_t>(0.45 / fk);
+        k = harmonics_with_cut(k, fk, cut);
+        K[si] = k;
+        f[si] = fk;
+        cut0[si] = cut;
+        total += k;
+    }
+    const double budget = kHarmonicsPerSecond / fs;
+    if (static_cast<double>(total) <= budget) {
+        g->harmonics_frame = static_cast<uint32_t>(total);
+        return;
+    }
+    const double r = budget / static_cast<double>(total);
+    uint64_t played = 0;
+    for (uint32_t si = 0; si < g->n_sources; ++si) {
+        if (K[si] == 0) continue;
+        uint32_t share = static_cast<uint32_t>(static_cast<double>(K[si]) * r);
+        if (share < 1) share = 1;
+        // the cut that leaves `share` harmonics: harmonics_with_cut keeps those up to (0.45 - cut) / f = share + 1/2
+        const double cut = 0.45 - (static_cast<double>(share) + 0.5) * f[si];
+        if (cut > cut0[si]) g->src[si].budget_cut = cut;
+        played += share < K[si] ? share : K[si];
+    }
+    g->harmonics_frame = static_cast<uint32_t>(played);
+}
+
 void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
     const uint32_t ch = g->channels;
     std::memset(out, 0, static_cast<size_t>(frames) * ch * sizeof(float));
+    harmonic_budget(g, first, frames);
     GenMod* gm = g->mod;
     if (gm == nullptr || !gm->on) {  // no row modulated: every source over the whole block
         for (uint32_t si = 0; si < g->n_sources; ++si)

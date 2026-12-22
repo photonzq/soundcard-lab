@@ -21,6 +21,7 @@
 #include "gen_commands.h"
 #include "gen_filter.h"
 #include "generator.h"
+#include "harmonic_sum.h"
 #include "harmonics.h"
 #include "ingest.h"
 #include "live.h"
@@ -2033,6 +2034,75 @@ static void check_precision() {
 }
 
 // ---- the cross-spectrum in the spectrum, holding, the hop rule ----------------------------------------------------
+
+// The harmonic playback's sum by four interleaved chains (framework_plan.md, Section 133.4): the portable copy and the
+// copy in use (AVX2 and FMA where the processor has them) against a long double sum of the same harmonics, for one to
+// 2047 harmonics, with and without fade weights, relative to the sum of |C_k|; and the harmonics' budget across the
+// sources: two 30 Hz harmonic tables at 192 kHz share 2047 a frame, one plays its 2047, and at 48 kHz two play in full.
+static void check_harmonic_sum_and_budget() {
+    std::printf("harmonic playback: four chains, the AVX2 and FMA copy, the budget (plan Section 133.4)\n");
+    std::printf("  the copy in use: %s\n", harmonic_sum_uses_avx2() ? "AVX2 and FMA" : "the portable code");
+    uint64_t seed = 12345;
+    auto next = [&]() {  // a uniform value in [-1, 1)
+        seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+        return static_cast<double>(seed >> 11) / 4503599627370496.0 - 1.0;
+    };
+    std::vector<double> c(2 * kMaxCycleHarmonics), w(kMaxCycleHarmonics);
+    for (double& x : c) x = next();
+    for (double& x : w) x = 0.5 + 0.5 * next();
+    double worst_generic = 0.0, worst_used = 0.0, worst_apart = 0.0;
+    for (uint32_t K : {1u, 2u, 3u, 4u, 5u, 7u, 64u, 863u, 864u, 2047u}) {
+        double l1 = 0.0;
+        for (uint32_t k = 0; k < K; ++k) l1 += std::hypot(c[2 * k], c[2 * k + 1]);
+        for (uint32_t k0 : {UINT32_MAX, 1u, K > 6 ? K - 5 : 1u, K > 230 ? K - 229 : 1u}) {
+            for (int p = 0; p < 7; ++p) {
+                const long double phi = 2.0L * 3.141592653589793238462643383279502884L * (p + 0.37L) / 7.0L;
+                const double zr = static_cast<double>(cosl(phi)), zi = static_cast<double>(sinl(phi));
+                long double ref = 0.0L;
+                for (uint32_t k = 1; k <= K; ++k) {
+                    const long double v = k >= k0 ? w[k - k0] : 1.0L;
+                    ref += v * (c[2 * (k - 1)] * cosl(k * phi) - c[2 * (k - 1) + 1] * sinl(k * phi));
+                }
+                const double a = harmonic_sum_generic(c.data(), K, k0, w.data(), zr, zi);
+                const double b = harmonic_sum(c.data(), K, k0, w.data(), zr, zi);
+                worst_generic = std::max(worst_generic, static_cast<double>(std::fabs(a - ref)) / l1);
+                worst_used = std::max(worst_used, static_cast<double>(std::fabs(b - ref)) / l1);
+                worst_apart = std::max(worst_apart, std::fabs(a - b) / l1);
+            }
+        }
+    }
+    check("the portable copy against long double, over sum |C| (below 1e-13)", worst_generic < 1e-13 ? 0 : 1, 0, 0);
+    check("the copy in use against long double, over sum |C| (below 1e-13)", worst_used < 1e-13 ? 0 : 1, 0, 0);
+    check("the two copies apart, over sum |C| (below 1e-13)", worst_apart < 1e-13 ? 0 : 1, 0, 0);
+    std::printf("    largest differences: portable %.3g, in use %.3g, apart %.3g\n", worst_generic, worst_used,
+                worst_apart);
+    // the budget: a square's table at 30 Hz, 2047 harmonics below 0.45 fs at 192 kHz (0.45 x 192000 / 30 = 2880)
+    std::vector<float> sq(4096);
+    for (size_t i = 0; i < sq.size(); ++i) sq[i] = i < sq.size() / 2 ? 0.5f : -0.5f;
+    std::vector<float> out(480 * 2);
+    for (int n_src : {1, 2}) {
+        Generator g;
+        gen_init(&g, 1, 192000);
+        for (int i = 0; i < n_src; ++i)
+            gen_add_table(&g, 1, sq.data(), 4096, TABLE_HARMONIC, 30.0, 0.25, 0, UINT64_MAX, 0);
+        gen_render(&g, 0, 480, out.data());
+        char name[160];
+        std::snprintf(name, sizeof(name), "%d source(s) at 30 Hz, 192 kHz: harmonics a frame (budget 2047)", n_src);
+        check(name, g.harmonics_frame, n_src == 1 ? 2047 : 2046, 0);
+        std::snprintf(name, sizeof(name), "  the first source's band lowered by the budget (1 = lowered)");
+        check(name, g.src[0].budget_cut > 0.0 ? 1 : 0, n_src == 1 ? 0 : 1, 0);
+        gen_free(&g);
+    }
+    {
+        Generator g;
+        gen_init(&g, 1, 48000);
+        for (int i = 0; i < 2; ++i) gen_add_table(&g, 1, sq.data(), 4096, TABLE_HARMONIC, 30.0, 0.25, 0, UINT64_MAX, 0);
+        gen_render(&g, 0, 480, out.data());
+        check("2 sources at 30 Hz, 48 kHz: harmonics a frame, 720 each in full (budget 8188)", g.harmonics_frame, 1440,
+              0);
+        gen_free(&g);
+    }
+}
 
 static void check_spectrum_requests() {
     std::printf("spectrum: cross-spectrum, holding, hop and equivalent count\n");
@@ -5915,6 +5985,7 @@ int main() {
     check_fra();
     check_harmonics();
     check_precision();
+    check_harmonic_sum_and_budget();
     check_spectrum_requests();
     check_lockin();
     check_autophase();

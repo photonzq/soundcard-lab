@@ -55,6 +55,7 @@ find_package(Threads REQUIRED)
 # The portable core: ring, block records, events, shared-memory layout, packet ingest, FFT, spectrum,
 # generator, output ring, demodulator and delay estimator. It uses no operating-system interface, so it also builds on Linux (the linux-tsan preset).
 add_library(engine_core STATIC
+    src/harmonic_sum.cpp
     src/sample.cpp
     src/ingest.cpp
     src/asio_core.cpp
@@ -97,6 +98,18 @@ if(NOT MSVC)
     set_source_files_properties(src/vector_kernels.cpp src/gen_filter.cpp src/gen_mod.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 target_include_directories(engine_core PUBLIC src)
+# The harmonic playback's sum (framework_plan.md, Section 133.4): on x86-64 a second copy built for AVX2 and FMA, which
+# harmonic_sum.cpp chooses at run time on the processors and systems that have them; that file includes nothing the
+# rest of the engine shares, so no code built for AVX2 reaches a processor without it.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64|X64)$")
+    target_sources(engine_core PRIVATE src/harmonic_sum_avx2.cpp)
+    target_compile_definitions(engine_core PRIVATE SCM_HARMONIC_AVX2)
+    if(MSVC)
+        set_source_files_properties(src/harmonic_sum_avx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+    else()
+        set_source_files_properties(src/harmonic_sum_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+    endif()
+endif()
 # yyjson (MIT licence), the gateway's copy (gateway/third_party/yyjson): reads PipeWire's pw-dump output for the
 # input's controls (interfaces.md, Section 28).
 set(SCM_YYJSON_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../gateway/third_party/yyjson)

@@ -4,6 +4,7 @@
 #include "gen_commands.h"
 #include "passthrough.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -32,6 +33,9 @@ bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, ui
     for (auto& a : o->counters.clipped_channel) a.store(0, std::memory_order_relaxed);
     o->counters.reset_request.store(0, std::memory_order_relaxed);
     o->counters.reset_done.store(0, std::memory_order_relaxed);
+    o->counters.slow_renders.store(0, std::memory_order_relaxed);
+    o->counters.slow_worst_ppm.store(0, std::memory_order_relaxed);
+    o->counters.slow_harmonics.store(0, std::memory_order_relaxed);
     output_new_session(o);
     return o->scratch != nullptr;
 }
@@ -118,7 +122,22 @@ const float* output_render(Output* o, uint32_t frames, uint64_t play_position, u
     };
     bool muted = stopped();
     if (!muted) {
+        // timed: a block that takes longer to render than it lasts is counted, the longest kept with its harmonics a
+        // frame, for the console (framework_plan.md, Section 133.4)
+        const auto t0 = std::chrono::steady_clock::now();
         gen_render(o->gen, n0, frames, o->scratch);
+        const double ns = static_cast<double>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+        const double block_ns = o->sample_rate > 0 ? 1e9 * frames / o->sample_rate : 0.0;
+        if (block_ns > 0.0 && ns > block_ns) {
+            o->counters.slow_renders.fetch_add(1, std::memory_order_relaxed);
+            const double ppm = 1e6 * ns / block_ns;
+            const uint32_t q = ppm < 4e9 ? static_cast<uint32_t>(ppm) : 4000000000u;
+            if (q > o->counters.slow_worst_ppm.load(std::memory_order_relaxed)) {
+                o->counters.slow_harmonics.store(o->gen->harmonics_frame, std::memory_order_relaxed);
+                o->counters.slow_worst_ppm.store(q, std::memory_order_relaxed);
+            }
+        }
         muted = stopped();
     }
     if (muted) std::memset(o->scratch, 0, static_cast<size_t>(frames) * o->channels * sizeof(float));
