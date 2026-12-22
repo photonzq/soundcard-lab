@@ -65,7 +65,8 @@ def extract(page, pid):
         print(f"[[{i}]] {'block ' if 'display=\"block\"' in mh else ''}{preview(mh)}")
 
 
-UNITS = r"dB|dBFS|dBV|dBu|Hz|kHz|MHz|ms|µs|s|min|h|px|frames|samples|bins|periods|cycles|V|Pa|%|°"
+UNITS = (r"dB|dBFS|dBV|dBu|dBc|Hz|kHz|MHz|ms|µs|s|min|h|px|frames|samples|bins|periods|cycles|V|Pa|%|°|"
+         r"kΩ|MΩ|Ω|pF|nF|µF|nH|µH|mH|mm|cm²|g|L|GB|MB|kB|bits|bytes|points|lines|taps|sections")
 
 
 def keep_together(text):

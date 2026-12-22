@@ -1,0 +1,30 @@
+# impedance.html, imp-fixture-help: the fixture's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts.
+# base: 5cc08b3c
+T: A reference resistor [[0]] (Reference resistor R) in series with the device, driven with the stepped sine from the
+  outputs ticked under Stimulus outputs, at the peak level Stimulus peak (dBFS).
+
+H: Wiring
+- The input chosen as U1 input reads the driven end; the one chosen as U2 input reads the node between [[1]] and the
+  device.
+- With Mode Series (low Z) the device goes to ground, for impedances below [[2]]; with Shunt (high Z) [[3]] goes to
+  ground, for impedances above [[4]].
+- Each probe connects at the device's clip, and every ground meets at one point.
+
+H: The measured impedance
+- At each test frequency [[5]] (Hz) the measured ratio is [[6]], the stepped sine's [[7]], with [[8]] and [[9]] the
+  complex amplitudes of the tone fitted to U1 and U2 in each of four equal parts of the step's measuring window.
+- With the Calibration page's Compensation on and an equaliser on U1 or U2, it is multiplied by [[10]], the responses of
+  the equalisers of U2 and U1.
+- Before the calibration [[11|block]]
+  with [[12]] the reference as entered: [[13]] (alone), [[14]] (∥ C, [[15]] in pF) or [[16]] (+ L, [[17]] in nH), [[18]]
+  in Ω and [[19]]. This is the dashed, uncorrected trace on |Z| and Phase.
+
+H: Input U2's type
+- It does not correct [[20]]: its stated resistance [[21]] (Mic 3 kΩ, Line 60 kΩ, Instrument 1 MΩ), or with Custom the
+  resistance entered in Ω beside the list, stands in, as the input's loading [[22]], for the Open (series) or the Load
+  (shunt) while that step is not used, skipped or not yet measured.
+- Custom's value is real, without the input's capacitance, and serves for reference: measuring the Open (series) or the
+  Load (shunt) finds U2's input itself, its capacitance included, and is the more precise.
+- Custom starts at the resistance of the type chosen before it, and a change of the value alone does not mark the
+  calibration's steps as measured with other settings.
