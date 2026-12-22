@@ -33450,8 +33450,32 @@ The values of Table 343's other settings, as the user set them, each the popup's
 - **Tries per point**: HP's rule, ending in the band, at the ceiling or at a turn of direction, and at most 4
   measurements of a point; a point stopped by the count is marked as one outside the band is.
 
-With these defaults the band's top, $-1 + 2 = +1$ dBFS, lies above full scale: a point could be accepted with the input
-held reading up to 1 dB past clipping, where its window is clipped and the reading itself is too low. The SR785's manual
-gives the rule that avoids it, the target plus the band's upper limit at or below the input's limit [H12, p. 2-54]; with
-a band of ±2 dB that is a target of $-2$ dBFS at most, or else a band narrower above the target than below it. The user
-decides whether to keep the defaults.
+**No overflow.** The band's top, $-1 + 2 = +1$ dBFS, lies 1 dB past full scale, and a clipped window reads too low, so
+that it could fall inside the band. The user kept the target and the band and added a rule instead: a window in which an
+input overflows is never accepted; the drive is lowered and the point measured again. An input overflows where a sample
+of its window reaches full scale, $|x| \geq 0.99999$, the engine's test of a clipped window (`clipped` in
+`engine/src/fra_run.cpp`), on the input held and on the other. Without the automatic level such a window still ends a
+stepped run with "Input clipped: lower the level.", and the Sweeps runner still stops at 0.999 FS
+(`gateway/src/sweeper.cpp`).
+
+How far the drive is lowered is a case for the user:
+
+- **A fixed step**, for instance 3 dB below the drive that overflowed, after which the band's rule goes on as for any
+  point.
+- **The band's width**, 4 dB with the band of ±2 dB.
+- **From the share of samples at full scale.** A sine of peak $A > 1$ (in FS) clipped at full scale exceeds it over each
+  half period from $\theta = \arcsin(1/A)$ to $\pi - \arcsin(1/A)$, so that the share of its samples at full scale is
+
+$$
+p = 1 - \frac{2}{\pi}\arcsin\frac{1}{A} , \qquad A = \frac{1}{\sin\!\left(\pi (1 - p)/2\right)} . \tag{525}
+$$
+
+The window's share $p$ then gives the input's true peak, $20\log_{10} A$ dBFS, and Eq. 523 with
+$L_\mathrm{in} = 20\log_{10} A$ the drive for the target. The share is 9.6 % at +0.1 dBFS, 30.0 % at +1 dBFS, 41.6 % at
++2 dBFS and 49.9 % at +3 dBFS ($A = 10^{L/20}$; checked against a sampled sine to four places). It is exact for a sine
+clipped by the input; on a waveform already distorted it is an estimate, which the band's rule then corrects.
+
+Two more details are the user's: whether a lowering for an overflow counts among a point's 4 measurements and as a
+direction of HP's turn rule (if it does, a point lowered below the band is accepted there, marked, after the next raise
+turns back), and what follows when a point still overflows at its last measurement: the point marked as clipped and the
+run going on, or the run ending as it does now.
