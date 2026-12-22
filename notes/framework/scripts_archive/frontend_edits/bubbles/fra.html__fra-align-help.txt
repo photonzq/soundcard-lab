@@ -1,0 +1,28 @@
+# fra.html, fra-align-help: the Align delay note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts. The engine's option is kept on one
+# line by a span that does not wrap, so that a copied option stays as typed.
+# base: c9f2aa39
+H: The burst and the search
+- Align delay plays a burst of uniform noise of peak [[0]], [[1]] the Stimulus peak (dBFS), for the Align time (s) [[2]]
+  on the Stimulus outputs, and finds it on the Response input by cross-correlation with the burst as played.
+- It searches over the streams' buffering plus 0.5 s; the engine's start option <span style="white-space: nowrap">--pilot-search-s</span> widens that for a longer
+  path, such as through a wireless link, as far as the input's buffer holds it.
+
+H: The quality
+- The correlation at the peak, [[3|block]]
+  with [[4]] the burst as played, [[5]] the Response input and [[6]] the lag of the peak: 1 for a scaled, delayed copy.
+- Against unrelated noise it scatters with a standard deviation of about [[7]], [[8]] the burst's samples and [[9]] the
+  sample rate, so the burst counts as found when [[10]].
+- With a signal-to-noise ratio [[11]] per sample at the Response input, [[12]]: a longer Align time finds a weaker path,
+  about [[13]] dB for 1 s at 48 kHz and [[14]] dB for 10 s.
+
+H: The delay kept
+- It is [[15]] in samples between the input's and the output's sample counts: the streams' own offset, new each time a
+  stream opens, plus the path's delay.
+- A stepped run with one input then plays no burst (it starts about 0.35 s sooner) and removes this delay from the
+  phase; without a delay kept it plays a 0.35 s burst first, found by the same rule, and keeps what it finds.
+- The line gives the delay in ms and in samples, its quality and when it was taken, and its tooltip the output and
+  input; × forgets it.
+- The delay is kept until either stream reopens: a run on another output, another Response input or the filtered input
+  uses it as it is, so align again after changing the path.
+- Two channels and the impulse methods do not use it; the Sweeps page shares it, its Align time too.
