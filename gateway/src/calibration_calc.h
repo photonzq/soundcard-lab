@@ -148,6 +148,9 @@ struct CalPhaseDesignOptions {
     const std::vector<Biquad>* ref_sos_mag = nullptr;
     double ref_f_cal = 1000.0;
     double fixed_common_delay_samples = std::numeric_limits<double>::quiet_NaN();
+    // The curve is the Match reference itself and no other input is fitted with it: its phase target is its own phase
+    // with its gain sections' phase, so it gets no all-pass section, no added delay and no sections held back for them.
+    bool ref_is_self = false;
 };
 
 // Designs a pair of Schur all-pass cascades (ap_a, ap_b) jointly so arg(H_a) - arg(H_b) matches phi_res_b - phi_res_a

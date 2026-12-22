@@ -1083,10 +1083,10 @@ bool fit_channels(CalFile& file, const std::vector<int>& chs, int* failed_ch, st
             opts.mode = mode;
             opts.phase_tol_deg = ptol;
             if (have_reference && ch == ref_ch) {
-                // A lone reference already matches itself, including the phase of its gain EQ.
+                // A lone reference already matches itself, including the phase of its gain EQ: no all-pass
+                // section, no added delay (cal_design_equaliser_ex, ref_is_self).
                 opts.phase_ref = "match";
-                opts.ref_points = &curve.points;
-                opts.fixed_common_delay_samples = 0.0;
+                opts.ref_is_self = true;
             }
             CalEqualiserDesign des;
             std::string why;

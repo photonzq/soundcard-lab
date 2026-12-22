@@ -1354,7 +1354,9 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
     std::vector<Biquad> sos_mag;
     std::vector<int> kinds_mag;
     if (do_mag) {
-        const int mag_cap = (do_phase && max_sections >= 6) ? max_sections - 2 : max_sections;
+        // Two sections are held back for the all-pass stage, except for a reference that matches itself.
+        const bool hold_back = do_phase && !opts.ref_is_self && max_sections >= 6;
+        const int mag_cap = hold_back ? max_sections - 2 : max_sections;
         CalEqualiserDesign stage1;
         if (mag_cap < 2) {
             if (err) *err = "no sections left for the equaliser";
@@ -1472,6 +1474,17 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
                 if (err) *err = "the calibration curve has no phase";
                 return false;
             }
+        } else if (opts.ref_is_self) {
+            // The target is the curve's own phase with the gain sections' phase, phi_c + arg H_mag, so the residual
+            // is zero by construction: no all-pass section and no added delay. The equaliser's phase target is then
+            // (phi_c + arg H_mag) - phi_c = arg H_mag, which the gain sections already give.
+            std::vector<std::complex<double>> hm(f.size(), {1.0, 0.0});
+            if (!sos_mag.empty()) cal_response(sos_mag, f.data(), f.size(), fs, hm.data());
+            out->added_delay_samples = 0.0;
+            out->max_phase_deg = 0.0;
+            out->rms_phase_deg = 0.0;
+            out->target_deg.resize(f.size());
+            for (size_t i = 0; i < f.size(); ++i) out->target_deg[i] = cal_wrap_deg(std::arg(hm[i]) * (180.0 / kPi));
         } else {
             const int ap_budget = std::max(0, max_sections - static_cast<int>(sos_mag.size()));
             // Fit Stage 2 on a dense in-band grid reaching [max(10, p_lo), min(0.45*fs, p_hi)] cleanly.
@@ -1520,7 +1533,15 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
             std::vector<double> phi_ref_f(f.size(), 0.0);
             if (opts.phase_ref == "match" && opts.ref_points && !opts.ref_points->empty()) {
                 std::vector<double> rc_f = cal_curve_unwrapped_rad_at(*opts.ref_points, f);
-                if (!rc_f.empty()) phi_ref_f = std::move(rc_f);
+                if (!rc_f.empty()) {
+                    // The reference's compensated phase, as phi_ref on the fit grid: its curve with its gain sections.
+                    phi_ref_f = std::move(rc_f);
+                    if (opts.ref_sos_mag && !opts.ref_sos_mag->empty()) {
+                        std::vector<std::complex<double>> hr(f.size(), {1.0, 0.0});
+                        cal_response(*opts.ref_sos_mag, f.data(), f.size(), fs, hr.data());
+                        for (size_t i = 0; i < f.size(); ++i) phi_ref_f[i] += std::arg(hr[i]);
+                    }
+                }
             }
             for (size_t i = 0; i < f.size(); ++i) {
                 const double wn = 2.0 * kPi * f[i] / fs;

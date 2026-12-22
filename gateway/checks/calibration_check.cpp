@@ -1786,6 +1786,34 @@ int main() {
         handle_cal_from(R"({"type":"calibration","action":"curve_from_fra","input":0,"run":11})", 7);
         check_bool("unity: a ratio onto input 1 is refused while input 2 has its own curve",
                    cal_message().find("input 2 already has a curve") != std::string::npos, true);
+
+        // (c) A lone Match reference in Gain and phase matches itself: its equaliser is Gain only's, with no
+        // all-pass section and no added delay. The tilt above falls towards 5 kHz, so its gain sections boost there;
+        // the opposite tilt's sections cut there, with a phase of the other sign. Both are checked.
+        const char* tilt_up = R"({"type":"calibration","action":"curve_csv","input":0,"file":"tilt up.csv","text":"1000 -2 -15\n5000 2 -75\n"})";
+        for (const char* curve : {tilt, tilt_up}) {
+            const std::string which =
+                curve == tilt ? "lone reference, falling tilt: " : "lone reference, rising tilt: ";
+            handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+            handle_cal_from(curve, 7);
+            handle_cal(R"({"type":"calibration","action":"compensation","on":true,"mode":"gain"})");
+            const double gain_only_mag = cal_curve_num(0, "mag_sections");
+            std::vector<std::complex<double>> gain_only_h;
+            for (int i = 0; i <= 40; ++i)
+                gain_only_h.push_back(cal_eq_response_c(0, 20.0 * std::pow(1000.0, i / 40.0)));
+            handle_cal(R"({"type":"calibration","action":"compensation","on":true,"mode":"gain_phase","phase_tolerance_deg":1.0,"phase_ref":"match","phase_ref_channel":0})");
+            check_num(which + "no all-pass sections", cal_curve_num(0, "ap_sections"), 0.0, 0.0);
+            check_num(which + "no added delay (samples)", cal_curve_num(0, "added_delay_samples"), 0.0, 0.0);
+            check_num(which + "phase error against itself (deg)", cal_curve_num(0, "max_phase_deg"), 0.0, 0.0);
+            check_num(which + "as many gain sections as Gain only", cal_curve_num(0, "mag_sections"), gain_only_mag,
+                      0.0);
+            double worst_h = 0.0;
+            for (int i = 0; i <= 40; ++i) {
+                const auto h = cal_eq_response_c(0, 20.0 * std::pow(1000.0, i / 40.0));
+                worst_h = std::max(worst_h, std::abs(h - gain_only_h[static_cast<size_t>(i)]));
+            }
+            check_num(which + "the equaliser's response is Gain only's, |dH| on 41 points", worst_h, 0.0, 1e-12);
+        }
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
     }
 
