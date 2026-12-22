@@ -28,6 +28,7 @@ notes/framework/research_records/auto_refinement/local/
 notes/framework/research_records/asio_plan/local/
 notes/framework/research_records/pz_fit/local/
 notes/framework/research_records/decay_views/local/
+notes/framework/research_records/hp_autolevel/local/
 
 # Build trees (the CMake presets put them outside the repository; these catch builds made inside it)
 build/

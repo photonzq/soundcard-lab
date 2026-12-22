@@ -2709,3 +2709,12 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `waterfall_redraw/fig_waterfall_drain.py` | Plan Section 142.3: the geometry of `Wf3d.geometry` and `Wf3d.spill` for the window's default settings on a 1200 by 600 px canvas, the places kept now and with the picture under the left and lower margins, and Eq. 522's slices and pixels a draw; Figure 414 (the stack, the pile and the edges past which a slice is dropped, drawn as the window draws them with a toy geometry) and Figures 415 to 417 (cases A, B and C), with `flow_style.py`'s layout check. | `../figures/framework_waterfall_drain_*.png`; the PDFs and `drain_numbers.txt` in `../research_records/waterfall_redraw/local/` (git-ignored) |
 | `waterfall_redraw/section142_3.md` | The text of plan Section 142.3 as inserted. | Historical |
 | `waterfall_redraw/commit_section142_3.py` | Section 142.3, its figures, these rows and the PDFs' folder in `.gitignore` applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
+
+## Automatic source level in the stepped sine (`auto_level/`, plan Section 143)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `auto_level/fig_auto_level_example.py` | Figure 418: a made-up device with a peak of +20 dB and a dip of -40 dB (Eq. 524), at a constant drive and with the level held at the response input (Eq. 523); prints the levels the text quotes. | Figure 418, `framework_auto_level_example`; printed |
+| `auto_level/fig_auto_level_designs.py` | Figures 419 to 421: the loop of the engine's stepped sine one step at a time (suggested), in passes, or back to back with an older prediction (both limited), as flow diagrams with the layout check. | Figures 419 to 421 |
+| `auto_level/notes_auto_level_design.py` | Plan Section 143: the analysers' automatic level (Table 342), Eqs. 523 and 524, what the three pages have, the three designs, the settings as cases (Table 343), the questions; the references H19 to H22. Argument: the repository root. | Historical |
+| `auto_level/commit_auto_level_design.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows, the ignore line, the figures, the research records and the scripts, through a temporary index. | Historical |
