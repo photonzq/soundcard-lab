@@ -2619,3 +2619,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `trace_csv/fig_trace_csv_flow.py` | Figure 403, the trace CSVs and the copies they read as the code stands, with `flow_style.py`. | `figures/framework_trace_csv_flow.png` |
 | `trace_csv/section135.md` | The text of plan Section 135 as inserted. | Historical |
 | `trace_csv/commit_section135.py` | Section 135, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
+| `trace_csv/edit_trace_csv.py` | The fix (plan Section 135.3) in two groups: the regression in `files_check.cpp` and the fix in `main_page.cpp`, `main_page.h`, `modules.h` and `files.cpp`. Arguments: the groups. Run from the repository's root. | Historical |
+| `trace_csv/linux_trace_csv_run.sh` | On the Linux test computer: `build.sh --run-checks` on the changed tree. Argument: the work folder. | Check |
+| `trace_csv/fig_trace_csv_fix_flow.py` | Figure 404, the trace CSVs as built, with `flow_style.py`. | `figures/framework_trace_csv_fix_flow.png` |
+| `trace_csv/section135_3.md` | The text of plan Section 135.3 as inserted. | Historical |
+| `trace_csv/commit_trace_csv.py` | The two commits, code and notes, through a private index from HEAD's text; the notes' edits applied to the working files with `apply notes`. Run from the repository's root. | Historical |
