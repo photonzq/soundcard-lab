@@ -5569,7 +5569,10 @@ harmonic fit on (Section 26.6). While
 saving (`recording`), the last page with trend traces that closes leaves its traces in the log, held until a page sends
 `log_traces` again or saving stops, and the gateway keeps the bank on (Section 19.3) and builds the readout for them
 with or without a page; with saving off the bank follows the pages and a closed page's traces leave the log
-(framework_plan.md, Section 56.4). The values go to segment
+(framework_plan.md, Section 56.4). The readout the log takes is made of the engine's newest scope and spectrum: the
+pages' readout while a page is open and plots run, and otherwise, with no page or under Hold plots, which the log
+ignores, a readout of copies the gateway reads from the engine for the log alone (framework_plan.md, Section 131). The
+values go to segment
 files `seg-N.mlg` in a folder `meters_log` of the data folder, 24-byte records (time, value in full-scale terms,
 trace), for a length of 10 s to 1000 h, 10 h at the start (`log_s`), whole segments older than it deleted; a new data
 folder, `log_clear` and an earlier run's files start it again. The state carries `meters_log`: `seconds`, `kept`

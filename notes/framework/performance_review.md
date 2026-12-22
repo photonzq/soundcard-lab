@@ -1784,7 +1784,8 @@ time at 524 288 points and 48 kHz falls from 115 ms to 4.2 ms a second (plan Eq.
 Found beside it, by reading the code and not tested: the readout's spectrum and scope results are taken from the engine
 only in `send_engine_traces`, which runs only while a page is open (`gw_core.cpp`), while the Meters log also builds
 readouts without a page (plan Section 56.4). Without a page the log would therefore record the measurements of the last
-results taken, again and again, as if they were new.
+results taken, again and again, as if they were new. Plan Section 131 fixed it: the log reads the engine's newest
+results into copies of its own whenever the pages' copies are not taken, with no page and under Hold plots.
 
 ### A silent trace was transformed to find no line, through an array of magnitudes (C9, C10)
 
@@ -2021,7 +2022,8 @@ their reads C18 (plan Section 103) and C1, C2, C4's clip test and Generator prev
 104); C4's own claim, the move of each segment's overlap, stays as it was. These reads wait for the user: the FIR
 previews' time response (C24); a limit on the analysis load and its cases (C25); and the harmonic playback's cap at
 192 kHz and its cases (found with C14). One finding is a bug rather than a cost, found by reading and not yet tested:
-the Meters log's readout without an open page (found with C7). The half-band's wording (C26) is corrected in plan
+the Meters log's readout without an open page (found with C7), since fixed in plan Section 131. The half-band's
+wording (C26) is corrected in plan
 Section 99.4 (da960084); the zoom's repeated
 transform of the record in progress, 66 times per output at $m = 20$ and the default 3 Hz (plan Section 99.13), is an
 engine change that also waits for the user.

@@ -2555,3 +2555,14 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 |---|---|---|
 | `meters_dsp_review_triage/triage_section.md` | The section appended to meters_csv_and_dsp_review.md: each of its 24 claims with a verdict from the code and an outcome, and four findings beside them. | Historical |
 | `meters_dsp_review_triage/triage_commit.py` | That section and these rows applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
+
+## The Meters log's readings from the engine's newest results (`meters_log_fresh/`, plan Section 131)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `meters_log_fresh/edit_log_readout.py` | `main_page.cpp`: the log's own copies, the readout of either set of copies, `main_log_readout` and `main_readout_due`; `modules.h` declares them; `gw_core.cpp`'s loop calls the readout due with whether the pages' copies were taken. Run from the repository's root. | Historical |
+| `meters_log_fresh/edit_main_check.py` | `main_check`'s `check_log_readout`: the cases of Table 329 through `main_readout_due` and the real log in a data folder of the check's own. Run from the repository's root. | Historical |
+| `meters_log_fresh/fig_log_readout_flow.py` | Figure 395, the log's readout as built, with `flow_style.py`. | `figures/framework_log_readout_flow.png` |
+| `meters_log_fresh/section131.md` | The text of plan Section 131 as inserted. | Historical |
+| `meters_log_fresh/insert_section131.py` | Section 131 appended to the plan; plan Section 56.4, interfaces.md Section 19.5, performance_review.md and meters_csv_and_dsp_review.md's triage brought up to date; these rows and the git-ignore line, as edits of a file's text. Run from the repository's root. | Historical |
+| `meters_log_fresh/commit_log_fresh.py` | The two commits, code and notes, through a private index from HEAD's text, every committed blob checked. Run from the repository's root. | Historical |
