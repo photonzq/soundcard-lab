@@ -5931,6 +5931,10 @@ limit is answered "output n: held at the level limit, -6.02 dBFS peak", told fro
 change of the calibration (the compensation, a curve, a new or loaded file) the gateway loads every input's filter and
 equaliser again without rewriting the Filters page's reply (`filter.message`), since the request was not the Filters
 page's; what went wrong in that reload, judged per input, follows the action's reply after "; " and makes it a warning.
+With no input stream there is no rate to design at, so such a change drops the stored designs of the inputs it touches
+(the input alone in Gain only or with Linear phase, every curve otherwise); their design fields in the state are null,
+the compensation's reply reads "compensation on: the equalisers are designed when an input stream opens", and the
+gateway designs them when a stream opens, at its rate (framework_plan.md, Section 130.1).
 
 **Gateway to page**: the state message's field `calibration`: `name`, `note`, `f_cal_hz`, `unsaved` (true while the
 calibration in force holds a change no file holds: a factor, an offset, a curve, the compensation, an import or the
@@ -6033,13 +6037,20 @@ and the values are written through `setText`.
 result, `curve_from_fra` and the corresponding preview read those indices from the result. Either measured
 input can be selected. Choosing the denominator negates both dB and degrees. The other input receives an
 explicit unity curve spanning the same band and keeps its voltage and SPL factors. The request fails if
-that would replace an existing measured curve. A legacy normalised run with a recorded `norm_deg` has
+that would replace an existing measured curve. The unity curve then stands or falls with the ratio: while the
+ratio's input holds a curve, a new curve, a preview or a clear for the unity input is refused ("refused: input 2
+holds the unity reference of input 1's FRA ratio. Clear input 1's curve, which removes both, or use a new
+calibration, before changing input 2's curve"), and clearing the ratio's input removes both curves
+(framework_plan.md, Section 130.2). A legacy normalised run with a recorded `norm_deg` has
 that angle restored before conversion. A plain curve file without pair metadata retains single-input semantics.
 
 The page previews using the applied Compensation settings. The gateway fits a private candidate, including
 the other channels for a joint fit. A rejected fit leaves the existing calibration in force. A fitted
 phase-only curve with zero sections has `identity: true` in its current curve state. It requires no filter
 and is absent from `loaded`. The delay target can include delay already present in the measured response.
+With Match channels and a single curve, on the reference input, the reference matches itself: Gain and phase
+gives it Gain only's sections and Phase only none, with `ap_sections` 0, `added_delay_samples` 0 and
+`max_phase_deg` 0 (framework_plan.md, Section 130.3).
 
 **From FRA takes a measurement of the FRA page's list.** The box beside From FRA holds the measurement's number as
 the FRA page's list shows it (`#1`, `#2` and so on; Section 30.6), 1 at first. From FRA reads that

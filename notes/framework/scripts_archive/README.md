@@ -2531,3 +2531,17 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 |---|---|---|
 | `figure_alt_text/plan_numbers_check.py` | The plan's numbering at a commit: the headings from a given section on, each equation, table and figure number defined once with none missing among the last fifteen, and every image whose alt text names another figure than the caption below it. It found the images of Figures 49 to 53 in Section 27 naming the next figure each. Arguments: the repository's root, the commit and the first section to list. | Check |
 | `figure_alt_text/commit_alt_text.py` | The five alt texts set to their captions' numbers and these rows, applied to the working files and committed through a temporary index from main's versions. Run from the repository's root. | Historical |
+
+## The calibration's three defects found in a review (`calibration_fixes/`, plan Section 130)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `calibration_fixes/build_one_check.ps1` | One gateway check program built in an existing gateway build folder and run at BelowNormal priority, its output to a log. Arguments: `-Build`, `-Target` (`calibration_check` when left out), `-Log`. | Check |
+| `calibration_fixes/old_code_check.ps1` | The working `calibration_check.cpp` built on a commit's gateway and engine in a scratch folder (git archive, the options of a build.ps1 build) and run, so that the new checks can be seen failing on the code before the fix (Table 326). Arguments: `-Repo`, `-Work`, `-Log`, `-Commit` (`HEAD` when left out). | Check |
+| `calibration_fixes/phase_probe_patch.py` | A print of the gain sections' magnitude and phase on 1 kHz to 5 kHz added to a scratch copy of `calibration_check.cpp`, for Table 325 and Figure 394. Argument: the scratch copy. | Historical |
+| `calibration_fixes/linux_run_checks.sh` | The exported tree with the changed files built and checked with `build.sh --run-checks` on the Linux test computer under a scratch HOME; the export and the detached start are in its head. Argument: the work folder. | Check |
+| `calibration_fixes/fig_calibration_fix_flows.py` | Figures 391 to 393, the three fixes' flow diagrams, with `flow_style.py`. | `figures/framework_calfix_no_stream_flow.png`, `framework_calfix_unity_flow.png`, `framework_calfix_lone_ref_flow.png` |
+| `calibration_fixes/fig_lone_reference_target.py` | Figure 394, the old all-pass target of a lone reference for the two tilts, from the probe's lines in `research_records/calibration_fixes/local/phase_probe.txt`. | `figures/framework_calfix_lone_ref_target.png` |
+| `calibration_fixes/section130.md` | The text of plan Section 130 as inserted. | Historical |
+| `calibration_fixes/insert_section130.py` | Section 130 appended to the plan, these rows, and the git-ignore line of `research_records/calibration_fixes/local/`, as edits of a file's text. Run from the repository's root. | Historical |
+| `calibration_fixes/commit_calibration_fixes.py` | The four commits, one per fix and the notes, through a private index: each fix's files rebuilt from the final working files with the later fixes' hunks taken out, each stage checked against HEAD's text; the plan, this README and `.gitignore` built from HEAD's text by `insert_section130.py`; every committed blob checked against its text. Run from the repository's root. | Historical |
