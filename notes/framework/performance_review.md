@@ -1863,7 +1863,9 @@ setting for the user, and its cases are these. Keeping 2047 leaves such sources 
 this speed. A cap on harmonics per second instead of per frame, $K f_s \le 2047 \times 96\,000$, would allow 1023 at 192
 kHz: a 50 Hz wave's harmonics would then stop at 51 kHz instead of 86 kHz, all of it above the audio band, but the
 waveform would no longer be band-limited at $0.45 f_s$. A cap from a measured cost per harmonic, taken when the engine
-starts, would fit each computer but make the played waveform depend on the machine.
+starts, would fit each computer but make the played waveform depend on the machine. The user chose four
+interleaved chains with an AVX2 and FMA copy, a budget across the sources and a console line (plan
+Section 133.4).
 
 ### The FRA's transforms, its inverse and its stepped sine repeat small amounts of work (C15, C16, C17)
 
@@ -2022,8 +2024,8 @@ Fourteen claims are taken: C3, C9, C10, C13, C14, C21, C22 and C23 as small fixe
 their reads C18 (plan Section 103) and C1, C2, C4's clip test and Generator preview history, C7 and C8 (plan Section
 104); C4's own claim, the move of each segment's overlap, stays as it was. These reads wait for the user: the FIR
 previews' time response (C24); a limit on the analysis load (C25, since built as a least hop of $N/32$, plan
-Section 132); and the harmonic playback's cap at
-192 kHz and its cases (found with C14). One finding is a bug rather than a cost, found by reading and not yet tested:
+Section 132); and the harmonic playback's cap at 192 kHz and its cases (found with C14, since built: plan Section
+133.4). One finding is a bug rather than a cost, found by reading and not yet tested:
 the Meters log's readout without an open page (found with C7), since fixed in plan Section 131. The half-band's
 wording (C26) is corrected in plan
 Section 99.4 (da960084); the zoom's repeated
