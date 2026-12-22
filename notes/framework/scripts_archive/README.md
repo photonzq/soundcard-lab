@@ -2709,6 +2709,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `waterfall_redraw/fig_waterfall_drain.py` | Plan Section 142.3: the geometry of `Wf3d.geometry` and `Wf3d.spill` for the window's default settings on a 1200 by 600 px canvas, the places kept now and with the picture under the left and lower margins, and Eq. 522's slices and pixels a draw; Figure 414 (the stack, the pile and the edges past which a slice is dropped, drawn as the window draws them with a toy geometry) and Figures 415 to 417 (cases A, B and C), with `flow_style.py`'s layout check. | `../figures/framework_waterfall_drain_*.png`; the PDFs and `drain_numbers.txt` in `../research_records/waterfall_redraw/local/` (git-ignored) |
 | `waterfall_redraw/section142_3.md` | The text of plan Section 142.3 as inserted. | Historical |
 | `waterfall_redraw/commit_section142_3.py` | Section 142.3, its figures, these rows and the PDFs' folder in `.gitignore` applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
+| `waterfall_redraw/section142_4.md` | The text of plan Section 142.4 as inserted: cases B and C as built. | Historical |
+| `waterfall_redraw/commit_section142_4.py` | Section 142.4, the code (`waterfall.js`, `wf3d.js`), `waterfall_page_check.js`, interfaces.md Section 35.4 and these rows, applied to the working files or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
 
 ## Automatic source level in the stepped sine (`auto_level/`, plan Section 143)
 

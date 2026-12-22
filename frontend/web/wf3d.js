@@ -10,29 +10,47 @@
 const Wf3d = (() => {
     // The plan's Eqs. (295) and (296) in device pixels of the plot area, W by H, for the n slices drawn (z: {n, i0},
     // the slices the Z range draws, slice i0 at the back): a slice takes hs = round(eta H); the steps share the rest,
-    // dy = max(1, floor((H - hs) / (n - 1))), the floor keeping the back slice's full height in the picture;
+    // dy = max(1, floor((H - hs) / (n - 1))), the floor keeping the back slice's full height in the plot area;
     // dx = round(dy tan(angle)), at most what leaves the frequency axis half the width, Mw = W - (n - 1) dx. The front
-    // slice's baseline is the picture's last row, the back slice's (n - 1) dy above it.
-    function geometry(P, z, eta, angleDeg) {
+    // slice's baseline is the plot area's last row, the back slice's (n - 1) dy above it. under: the margins left of
+    // the plot area and below it that the picture also covers, {l, b} in CSS px (plan Section 142.4, case B), so that
+    // the slices past the front sink on under the labels; the picture is then PW = W + L by PH = H + B device pixels,
+    // the plot area's left edge at x = L in it. Without under the picture is the plot area.
+    function geometry(P, z, eta, angleDeg, under) {
         const W = Math.max(2, Math.round(P.pw * P.dpr)), H = Math.max(2, Math.round(P.ph * P.dpr));
+        const L = under ? Math.max(0, Math.round(under.l * P.dpr)) : 0;
+        const B = under ? Math.max(0, Math.round(under.b * P.dpr)) : 0;
         const n = z.n, steps = Math.max(1, n - 1);
         const hs = Math.max(1, Math.round(eta * H));
         const dy = Math.max(1, Math.floor((H - hs) / steps));
         const want = Math.round(dy * Math.tan((angleDeg || 0) * Math.PI / 180));
         const dx = Math.max(0, Math.min(want, Math.floor(W / 2 / steps)));
         const yFront = H - 1;
-        return {W, H, n, i0: z.i0, hs, dy, dx, Mw: W - (n - 1) * dx, yFront, y0: yFront - (n - 1) * dy, dpr: P.dpr,
-                angle: Math.atan2(dx, dy) * 180 / Math.PI};
+        return {W, H, L, B, PW: W + L, PH: H + B, n, i0: z.i0, hs, dy, dx, Mw: W - (n - 1) * dx, yFront,
+                y0: yFront - (n - 1) * dy, dpr: P.dpr, angle: Math.atan2(dx, dy) * 180 / Math.PI};
     }
 
-    // The places past the front of the stack whose slice still shows (Section 80.8): a slice at place k (0 at the back)
-    // has its baseline at y0 + k dy, its full height hs above it and its left end at (n - 1 - k) dx, so the j-th place
-    // past the front, k = n - 1 + j, still shows while j dy < hs + the line's width (its top above the picture's last
-    // row) and j dx < Mw (its right end right of the picture's left edge).
+    // The places past the front of the stack whose slice still shows (Section 80.8, Eq. 369; with the margins,
+    // Section 142.4): a slice at place k (0 at the back) has its baseline at y0 + k dy, its full height hs above it and
+    // its left end at (n - 1 - k) dx, so the j-th place past the front, k = n - 1 + j, still shows while
+    // j dy < hs + the line's width + B (its top above the picture's last row, B under the plot area's) and
+    // j dx < Mw + L (its right end right of the picture's left edge, L left of the plot area's). One place more than
+    // can show at most (shown).
     function spill(g) {
         const line = Math.max(1, Math.round(g.dpr));
-        const down = Math.ceil((g.hs + line) / g.dy), left = g.dx > 0 ? Math.ceil(g.Mw / g.dx) : Infinity;
+        const down = Math.ceil((g.hs + line + g.B) / g.dy), left = g.dx > 0 ? Math.ceil((g.Mw + g.L) / g.dx) : Infinity;
         return Math.max(0, Math.min(down, left));
+    }
+
+    // The last place past the front whose slice can show in the picture (plan Section 142.3): its line, of width w,
+    // reaches w / 2 beyond the curve and the curve's last point lies half a pixel inside the slice's right end, so the
+    // j-th place shows while j dy < hs + 1 + w/2 + B and j dx < Mw + L + max(0, (w - 1) / 2). At most spill(g) for line
+    // widths up to 3 device pixels.
+    function shown(g) {
+        const w = Math.max(1, Math.round(g.dpr));
+        const down = Math.ceil((g.hs + 1 + w / 2 + g.B) / g.dy) - 1;
+        const left = g.dx > 0 ? Math.ceil((g.Mw + g.L + Math.max(0, (w - 1) / 2)) / g.dx) - 1 : Infinity;
+        return Math.max(0, Math.min(down, left, spill(g)));
     }
 
     // For each of Mw pixel columns of a slice over the frequency axis ax (plot.js, freqAxisOf, or any {at(u)}), as the
@@ -120,7 +138,7 @@ const Wf3d = (() => {
     // stroked, and the polygon closed down to its baseline filled. behind (destination-over): the stroke first, so that
     // the fill lies behind its own line; otherwise (source-over, back to front) the fill first.
     function drawSlice(cx, g, k, h, st, behind) {
-        const xo = (g.n - 1 - k) * g.dx, yb = g.y0 + k * g.dy;
+        const xo = g.L + (g.n - 1 - k) * g.dx, yb = g.y0 + k * g.dy;  // g.L: the plot area's left edge in the picture
         const curve = () => {
             cx.beginPath();
             for (let c = 0; c < h.length; c++) {
@@ -248,11 +266,11 @@ const Wf3d = (() => {
     function stack() {
         return {pic: null, spare: null, key: "",
             repaint(slices, g, C, sc, L, key) {
-                this.pic = canvasOf(g.W, g.H, this.pic);
-                this.spare = canvasOf(g.W, g.H, this.spare);
+                this.pic = canvasOf(g.PW, g.PH, this.pic);
+                this.spare = canvasOf(g.PW, g.PH, this.spare);
                 const cx = this.pic.cx;
                 cx.globalCompositeOperation = "source-over";
-                cx.clearRect(0, 0, g.W, g.H);
+                cx.clearRect(0, 0, g.PW, g.PH);
                 const h = new Float32Array(g.Mw), n = Math.min(slices.length - g.i0, g.n + spill(g));
                 for (let k = 0; k < n; k++) {
                     const s = slices[g.i0 + k];
@@ -264,7 +282,7 @@ const Wf3d = (() => {
                 if (!this.pic || key !== this.key) return false;
                 const s = this.spare.cx;
                 s.globalCompositeOperation = "source-over";
-                s.clearRect(0, 0, g.W, g.H);
+                s.clearRect(0, 0, g.PW, g.PH);
                 s.drawImage(this.pic.cv, -g.dx, g.dy);
                 [this.pic, this.spare] = [this.spare, this.pic];
                 const back = slices[g.i0];
@@ -277,6 +295,6 @@ const Wf3d = (() => {
             }};
     }
 
-    return {geometry, spill, columns, heights, cssRgb, mix, styles, drawSlice, canvasOf, linearOf, drawFloor, drawLabels,
-            stack};
+    return {geometry, spill, shown, columns, heights, cssRgb, mix, styles, drawSlice, canvasOf, linearOf, drawFloor,
+            drawLabels, stack};
 })();

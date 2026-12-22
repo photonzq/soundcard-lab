@@ -8448,7 +8448,7 @@ baseline, zero by default, not kept, and to sets Top to the level of the amplitu
 fields show the range in force greyed (placeholders). Auto (`wf-x-auto`, `wf-y-auto`, `wf-z-auto`) empties X and Z, and
 sets Top and Bottom back to their defaults and Y's linear from to zero. A from at or above its to is not taken, and the
 panel's message line (`wf-range-msg`) says so. Clear (`wf-clear`) empties the stack, which starts again from the next
-row.
+row, and the side panel's report of a drop (below).
 
 The geometry is the plan's Eqs. (295) and (296) in device pixels of the plot area, $W$ by $H$, for the $n$ slices the Z
 range draws (plan, Eq. 302: slices $i_0$ to $i_1$ by their ages, the stack's $N$ while Z is empty): a slice takes
@@ -8463,12 +8463,17 @@ bin in the column, or where the bins are wider than a pixel the two around its c
 Level axis at its amplitude between Y's from and Top's, $(10^{(L - L_\mathrm{top})/20} - a)/(1 - a)$ with $a$ their
 ratio (plan, Eqs. 300 and 301); above Top at the full height, and at the baseline below the floor or below Y's from. The
 drawing is design B of the plan's Section 80.3 (its functions in `frontend/web/wf3d.js`, shared with the zoom
-spectrum window, Section 40.5): the picture is a transparent canvas of $W \times H$; a new slice makes
-every slice one slice older, copies the picture one step toward the front, $(-\Delta x, \Delta y)$, into a second
+spectrum window, Section 40.5): the picture is a transparent canvas of $(W + L) \times (H + B)$ device pixels, the plot
+area and the margins left of it and below it, $L$ and $B$ being the margins' 64 and 30 CSS px in device pixels
+and the plot area lying at $x = L$ in it; the labels and the frame are drawn over it (plan Section 142.4; the
+zoom spectrum window's picture is its plot area). A new slice makes every slice one slice older, copies the picture
+one step toward the front, $(-\Delta x, \Delta y)$, into a second
 canvas, and draws the slice that now comes to the back, slice $i_0$, there with `destination-over`, its stroke first and
 its fill after it. The slices past the front sink on with each new slice until they leave the picture; the window keeps
-them, as many places as still show by the plan's Eq. (369) (`spill`), and a repaint draws them where the shift has them
-(plan Section 80.8). Every slice is drawn again, back to front with `source-over`, after a change of the settings, of the
+them, as many places as still show by the plan's Eq. (369) (`spill`) with $h_s + w + B$ in place of $h_s + w$ and
+$M_w + L$ in place of $M_w$, so that a slice is dropped only once its whole render has passed the margins' outer
+edges, and a repaint draws them where the shift has them (plan Sections 80.8 and 142.4). Every slice is drawn again,
+back to front with `source-over`, after a change of the settings, of the
 plot's size or of the context, and once when no slice has come for 1 s. A slice is
 filled with its colour at 15 % over the plot's background (by level, the colour map at 40 %), or, drawn as lines, with
 the background; its line is its channel's colour (`--ch1` to `--ch4`), or a vertical gradient through the colour map
@@ -8485,7 +8490,12 @@ slice's age, 0 while Z starts at the newest, and negative toward the front, in s
 3 s" after $\max(3, 3\,T_\mathrm{row})$ seconds without a row, for rows $T_\mathrm{row}$ apart. The side panel has two
 value lines, the slices held of $N$ with the time between them, the stack's span, the slices drawn where Z draws part of
 the stack and the angle drawn where whole pixels make it differ by more than half a degree from the one chosen (the
-whole line in its tooltip), and the rows' input, FFT length and window; and one message line, about the main page.
+whole line in its tooltip), and the rows' input, FFT length and window; and one message line (`wf-message`, two
+lines, the whole text in its tooltip): about the main page, or otherwise the last drop of slices that could still show
+other than by the drain, Clear or a setting of the window (plan Section 142.4), with the time of day, the count
+and the cause (the slices kept fell with the plot's size; the stack rebuilt from the main page's rows that the
+window asked for when it opened; rows of other settings, naming what changed), also written once to the browser's
+console after "3D waterfall: ", and kept until the next such drop or Clear.
 
 ### 35.5 Checks
 

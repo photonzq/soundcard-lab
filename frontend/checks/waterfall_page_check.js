@@ -4,7 +4,8 @@
 // keeps, the geometry of the plan's Eqs. (295) and (296), and the drawing calls of design B (framework_plan.md,
 // Section 80.3): the picture copied one step toward the front, the new slice drawn behind what is there with
 // destination-over, its stroke before its fill, and every slice drawn again, back to front, at the times the plan
-// gives. No browser is used; the drawing calls are recorded, not rendered.
+// gives; the picture under the left and lower margins and the reports of slices dropped while they could still show
+// (Section 142.4). No browser is used; the drawing calls are recorded, not rendered.
 //
 //     node frontend/checks/waterfall_page_check.js
 "use strict";
@@ -166,6 +167,12 @@ check("geometry: at 45 degrees dx = round(dy tan 45) = dy (px)", g.dx, dy, 0);
 check("geometry: the front slice's columns Mw = W - (N - 1) dx (px)", g.Mw, W - 59 * dy, 0);
 check("geometry: the newest slice's baseline (N - 1) dy above the last row (px)", g.y0, H - 1 - 59 * dy, 0);
 check("geometry: the stack and a slice fit the height (1 = yes)", yes(g.y0 - g.hs >= 0), 1, 0);
+check("geometry: the picture also covers the left and lower margins, L = m.l and B = m.b at a pixel ratio of 1 " +
+      "(px, L + B)", g.L + g.B, P.m.l + P.m.b, 0);
+check("  the picture PW = W + L by PH = H + B device pixels (1 = yes)",
+      yes(g.L === 64 && g.B === 30 && g.PW === g.W + g.L && g.PH === g.H + g.B), 1, 0);
+check("  the picture's canvas is that size (1 = yes)", yes(run("pic").cv.width === g.PW && run("pic").cv.height === g.PH),
+      1, 0);
 let ops = picOps();
 const fills = ops.filter(o => o.name === "fill"), strokes = ops.filter(o => o.name === "stroke");
 check("first draw: every slice drawn, five fills and five strokes (count)", fills.length + strokes.length, 10, 0);
@@ -173,8 +180,8 @@ check("  back to front with source-over (1 = yes)", yes(ops.every(o => o.op === 
 const order = ops.filter(o => o.name === "fill" || o.name === "stroke").map(o => o.name[0]).join("");
 check(`  each slice's fill before its stroke ("${order}"; 1 = fsfsfsfsfs)`, yes(order === "fsfsfsfsfs"), 1, 0);
 const starts = ops.filter(o => o.name === "moveTo").map(o => o.args);
-const want = k => [(59 - k) * g.dx, g.y0 + k * g.dy + 0.5];
-check("  slice 0 (the newest) at the back, its area from ((N - 1) dx, y0) (1 = yes)",
+const want = k => [g.L + (59 - k) * g.dx, g.y0 + k * g.dy + 0.5];
+check("  slice 0 (the newest) at the back, its area from (L + (N - 1) dx, y0) (1 = yes)",
       yes(starts[0][0] === want(0)[0] && starts[0][1] === want(0)[1]), 1, 0);
 check("  slice 4 one step in front of slice 3: (-dx, +dy) (1 = yes)",
       yes(starts[8][0] - starts[6][0] === -g.dx && starts[8][1] - starts[6][1] === g.dy), 1, 0);
@@ -183,10 +190,14 @@ check("  slice 2 (after a break) stroked in the marker colour, the others in cha
 check("  filled with channel 1's colour at 15 % over the background (1 = rgb(217, 235, 249))",
       yes(fills[0].fill === "rgb(217, 235, 249)"), 1, 0);
 const vis = elements.wf.ctx.ops, blit = vis.filter(o => o.name === "drawImage").at(-1);
-check("the picture drawn into the plot area at its CSS size (1 = yes)",
-      yes(blit && blit.args[0] === run("pic").cv && blit.args[1] === P.m.l && blit.args[2] === P.m.t &&
-          blit.args[3] === g.W && blit.args[4] === g.H), 1, 0);
+check("the picture drawn from the left margin's outer edge at its CSS size, the plot area at m.l (1 = yes)",
+      yes(blit && blit.args[0] === run("pic").cv && blit.args[1] === P.m.l - g.L / g.dpr && blit.args[1] === 0 &&
+          blit.args[2] === P.m.t && blit.args[3] === g.PW / g.dpr && blit.args[4] === g.PH / g.dpr), 1, 0);
 const texts = () => vis.filter(o => o.name === "fillText").map(o => String(o.args[0]));
+const blitAt = vis.indexOf(blit);
+check("  the labels and the frame drawn over it (1 = yes)",
+      yes(vis.findIndex(o => o.name === "fillText" && o.args[0] === "dBFS") > blitAt &&
+          vis.map(o => o.name).lastIndexOf("strokeRect") > blitAt), 1, 0);
 check("labels: the time of the newest slice, 0 ms, and the level unit (1 = yes)",
       yes(texts().includes("0 ms") && texts().includes("dBFS") && texts().includes("Hz")), 1, 0);
 check(`side panel: "${elements["wf-info"].textContent}" (1 = 5 of 60 slices 10.7 ms apart, over 629 ms)`,
@@ -213,7 +224,7 @@ check(`the new slice: its stroke, then its fill ("${late.map(o => o.name).join("
 check("  both behind what is there: destination-over (1 = yes)",
       yes(late.every(o => o.op === "destination-over")), 1, 0);
 const newStart = ops.slice(ops.indexOf(copy[0]) + 1).find(o => o.name === "moveTo");
-check("  at the back: its curve from x = (N - 1) dx + 0.5 (px)", newStart.args[0], 59 * g.dx + 0.5, 0);
+check("  at the back: its curve from x = L + (N - 1) dx + 0.5 (px)", newStart.args[0], g.L + 59 * g.dx + 0.5, 0);
 check("  the context left at source-over (1 = yes)", yes(after.cx.globalCompositeOperation === "source-over"), 1, 0);
 check("six slices, the new one first (slices, dBFS)", run("slices.length") * 1000 + sliceLevel(0), 6 * 1000 - 50, 0);
 check("only one slice drawn for it: no repaint (fills on the new picture)", ops.filter(o => o.name === "fill").length, 1, 0);
@@ -226,8 +237,15 @@ deliver(rowsMsg(Array.from({length: 19}, (_, i) => -45 + i)));
 deliver(rowsMsg([-20]));
 const gPast = run("geometry(plot)"), spillPast = run("spill(geometry(plot))");
 const lineW = Math.max(1, Math.round(gPast.dpr));
-check("the places past the front that still show: ceil((hs + line) / dy), or fewer at the left edge (places)",
-      spillPast, Math.min(Math.ceil((gPast.hs + lineW) / gPast.dy), gPast.dx > 0 ? Math.ceil(gPast.Mw / gPast.dx) : Infinity), 0);
+check("the places past the front that still show, through the lower margin: ceil((hs + line + B) / dy), or fewer " +
+      "through the left one, ceil((Mw + L) / dx) (places)", spillPast,
+      Math.min(Math.ceil((gPast.hs + lineW + gPast.B) / gPast.dy),
+               gPast.dx > 0 ? Math.ceil((gPast.Mw + gPast.L) / gPast.dx) : Infinity), 0);
+check("  the last that can show, its line's half width counted: ceil((hs + 1 + line/2 + B) / dy) - 1, or through " +
+      "the left ceil((Mw + L + max(0, (line - 1)/2)) / dx) - 1 (places)", run("Wf3d.shown(geometry(plot))"),
+      Math.min(Math.ceil((gPast.hs + 1 + lineW / 2 + gPast.B) / gPast.dy) - 1,
+               gPast.dx > 0 ? Math.ceil((gPast.Mw + gPast.L + Math.max(0, (lineW - 1) / 2)) / gPast.dx) - 1 : Infinity,
+               spillPast), 0);
 const opsPast = run("pic").cx.ops, fromClear = opsPast.slice(opsPast.map(o => o.name).lastIndexOf("clearRect"));
 check("the 20th new slice is shifted in like the others, no repaint every N slices (fills since the clear)",
       fromClear.filter(o => o.name === "fill").length, 1, 0);
@@ -256,6 +274,45 @@ deliver(Object.assign({type: "scm-wf-context"}, CONTEXT, {held: true}));
 run("requestDraw.now('wf')");
 check("held by the main page: the plot marked held (1 = yes)", yes(texts().includes("held")), 1, 0);
 deliver(Object.assign({type: "scm-wf-context"}, CONTEXT));
+
+// ---- slices dropped while they could still show: reported, the drain not (plan Section 142.4, case C) ---------------
+console.log("slices dropped while they could still show");
+const warns = [];
+sandbox.console = Object.assign(Object.create(console), {warn: m => warns.push(String(m))});
+const keepFull = run("keepCount()");
+deliver(rowsMsg(Array.from({length: keepFull + 9 - run("slices.length")}, (_, i) => -60 + (i % 20))));
+check(`a full stack and pile, 9 slices drained past the last place kept: ${keepFull} slices kept (slices)`,
+      run("slices.length"), keepFull, 0);
+check("  the drain reported nowhere: no console line, the side panel's message line empty (1 = yes)",
+      yes(warns.length === 0 && elements["wf-message"].textContent === ""), 1, 0);
+// the plot much taller for a while: Eq. 369 then keeps fewer places past the front
+const g1 = run("geometry(plot)"), shows1 = g1.i0 + g1.n + run("Wf3d.shown(geometry(plot))");
+elements.wf.getBoundingClientRect = () => ({left: 0, top: 0, width: 920, height: 2400});
+run("plot.resize()");
+const g2 = run("geometry(plot)"), keep2 = run("keepCount()");
+deliver(rowsMsg([-61]));
+const lost = Math.min(keepFull + 1, shows1) - keep2;
+check(`a plot of ${g2.W} x ${g2.H} px keeps ${keep2}: the next slice drops ${lost} more that could show (slices)`,
+      run("slices.length"), keep2, 0);
+const said = elements["wf-message"].textContent;
+check(`  said once in the console and on the message line: "${said}" (1 = yes)`,
+      yes(lost > 0 && warns.length === 1 && warns[0] === `3D waterfall: ${said}` &&
+          / \d+ slices? that could still show dropped: the slices kept fell from \d+ to \d+, /.test(said) &&
+          said.includes(`${lost} slice`) && said.includes(`from ${keepFull} to ${keep2}`) &&
+          said.includes(`${g2.W} × ${g2.H} px, not ${g1.W} × ${g1.H} px`) && /^\d\d:\d\d:\d\d: /.test(said) &&
+          elements["wf-message"].title === said), 1, 0);
+elements.wf.getBoundingClientRect = () => ({left: 0, top: 0, width: 920, height: 520});
+run("plot.resize()");
+deliver(rowsMsg([-62, -63]));
+check("  the plot back at its size: nothing more reported, the line kept (1 = yes)",
+      yes(warns.length === 1 && elements["wf-message"].textContent === said), 1, 0);
+setSel("wf-height", "30");
+deliver(rowsMsg([-64]));
+check("a setting of the user's (Height 30 %) keeps fewer: the next slice drops the rest unreported (1 = yes)",
+      yes(warns.length === 1 && run("keepCount()") < keepFull && run("slices.length") === run("keepCount()")), 1, 0);
+setSel("wf-height", "55");
+deliver(rowsMsg([-65]));
+check("  Height 55 % again: nothing reported at the next slice (1 = yes)", yes(warns.length === 1), 1, 0);
 
 // ---- the look ----------------------------------------------------------------------------------------------------------
 console.log("the look");
@@ -501,8 +558,10 @@ check("5 rows per slice: a new request asks for 20 slices of 5 rows (1 = yes)", 
 const seq = h.seq, nSlices = run("slices.length");
 deliver(rowsMsg([-99, -98], [0, 0], {history: true, seq: seq - 1}));
 check("an answer to an older request is ignored (slices)", run("slices.length"), nSlices, 0);
+const warnsBefore = warns.length;
 deliver(rowsMsg([-99, -98], [0, 0], {history: true, seq}));
 check("the answer to this one rebuilds the stack, even with fewer slices (slices)", run("slices.length"), 2, 0);
+check("  the slices it drops unreported: the user asked for it (1 = yes)", yes(warns.length === warnsBefore), 1, 0);
 deliver(rowsMsg([-10, -11, -12, -13, -14]));
 check("five new rows make one slice, the fifth (slices, dBFS)", run("slices.length") * 1000 + sliceLevel(0), 3 * 1000 - 14, 0);
 deliver(rowsMsg([-15, -16, -17, -18], [0, 1, 0, 0]));
@@ -515,12 +574,29 @@ deliver(rowsMsg([-30], [0], {channel: 1}));
 check("rows of another channel start the stack again (slices)", run("slices.length"), 1, 0);
 check("  drawn in that channel's colour (1 = yes)",
       yes(run("pic").cx.ops.filter(o => o.name === "stroke").at(-1).stroke === "--ch2"), 1, 0);
+check(`  the four slices of input 1 reported: "${elements["wf-message"].textContent}" (1 = yes)`,
+      yes(elements["wf-message"].textContent.endsWith(
+          ": 4 slices that could still show dropped: rows of other settings came (input 1 to input 2).") &&
+          warns.length === warnsBefore + 1), 1, 0);
+// the request this window makes when it opens, answered once a pile has built: the answer's N slices replace it
+deliver(rowsMsg(Array.from({length: 30}, (_, i) => -40 - i), undefined, {channel: 1}));
+run("wantHistory('every')");
+flush();
+const openSeq = hellos().at(-1).m.seq, heldNow = run("slices.length");
+deliver(rowsMsg(Array.from({length: 20}, (_, i) => -50 - i), undefined, {history: true, seq: openSeq, channel: 1}));
+check(`the answer to the window's opening request drops ${heldNow - 20} slices of ${heldNow}, reported (1 = yes)`,
+      yes(run("slices.length") === 20 && warns.length === warnsBefore + 2 && elements["wf-message"].textContent.endsWith(
+          `: ${heldNow - 20} slices that could still show dropped: the stack was rebuilt from the main page's rows, ` +
+          "asked for when this window opened.")), 1, 0);
 
 // ---- Clear, other origins, the opener -------------------------------------------------------------------------------------
 console.log("Clear and the opener");
 elements["wf-clear"].click();
 flush();
 check("Clear empties the stack (slices)", run("slices.length"), 0, 0);
+check("  and the message line, the report of the last drop with it (1 = yes)", yes(elements["wf-message"].textContent === ""),
+      1, 0);
+sandbox.console = console;
 run("requestDraw.now('wf')");
 check("  and the plot waits for rows (1 = yes)",
       yes(texts().some(t => t.startsWith("Waiting for the spectrogram's rows"))), 1, 0);

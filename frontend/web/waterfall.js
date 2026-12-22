@@ -15,9 +15,16 @@
 // (the stroke first, then the fill, which so lies behind its own line). A slice that leaves the front goes on sinking
 // down and to the left with each new slice until it has left the picture (spill): the window keeps those slices too,
 // so that a repaint shows them where the shift has them and the pile at the bottom left moves all the way out instead
-// of vanishing at each repaint (framework_plan.md, Section 80.8). Every slice is drawn again, back to front with
-// source-over (design A), after a change of the settings, the plot's size or the main page's units or axis, and once
-// when no new slice has come for 1 s.
+// of vanishing at each repaint (framework_plan.md, Section 80.8). The picture also covers the margins left of the plot
+// area and below it, under the labels and the frame, which are drawn over it, so that a slice past the front sinks on
+// under them and is dropped only once its whole render has passed the margins' outer edges (Section 142.4, case B).
+// Every slice is drawn again, back to front with source-over (design A), after a change of the settings, the plot's
+// size or the main page's units or axis, and once when no new slice has come for 1 s.
+//
+// Slices dropped while they could still show, other than by the user's own action (Clear, or a setting of this
+// window), are reported in the console and on the side panel's message line with their count, the cause and the time
+// of day (Section 142.4, case C): a count kept that fell with the plot's size, a stack rebuilt from the main page's
+// rows that this window asked for when it opened, or rows of other settings.
 //
 // Messages, both ways at this origin only:
 //   to the opener    {type: "scm-wf-hello", seq, slices, every} once a second, and soon after the slices are wanted
@@ -35,7 +42,11 @@
 const $ = id => document.getElementById(id);
 // This window has no connection of its own: the header writes the gateway's status from its own (header.js).
 globalThis.scmStatusFromHeader = true;
-const plot = new Plot($("wf"), 72, () => { repaintDue = true; requestDraw.now("wf"); });
+// The margins (CSS px): the level scale's labels on the left, the slices' times on the right; the top and the bottom
+// are plot.js's own. The picture covers the left and lower ones (geometry).
+const MARGIN_L = 64, MARGIN_R = 72;
+const plot = new Plot($("wf"), MARGIN_R, () => { repaintDue = true; requestDraw.now("wf"); });
+plot.m.l = MARGIN_L;
 const requestDraw = ScmDisplay.scheduler(["wf"], () => draw());
 
 let context = null;     // the newest context from the main page (above)
@@ -47,6 +58,7 @@ let lastSliceAt = -Infinity, lastRowsAt = -Infinity;
 let historySeq = 0;     // the number of the request for slices from the main page's kept rows
 let historyWant = 0;    // the slices that request asks for, 0 when none is open
 let historyWhy = "";    // "every": take the answer whatever it holds; "more": only if it fills more slices
+let historyByUser = false;  // that request made by a change of this window's settings (wantHistory)
 let helloQueued = false;
 let repaintDue = true;  // every slice to be drawn again at the next draw
 let stoppedDrawn = true;  // every slice drawn again since the slices stopped coming
@@ -56,6 +68,8 @@ let cols = null;        // the bins of each pixel column of the frequency axis (
 let openerNote = "";    // the side panel's message about the main page (hello)
 let linFrom = 0;        // Y's from on a linear Level axis: the amplitude at the baseline, in the linear unit; not kept
 let yNote = "";         // why the last value typed in Y was not taken, until a value is taken
+let dropNote = "";      // the side panel's line about the last slices dropped while they could still show (reportDrop)
+let keptWith = {shows: 0, keep: 0, W: 0, H: 0};  // the geometry the slices were last kept with (noteKept)
 
 const N = () => parseInt($("wf-slices").value, 10) || 60;
 const every = () => parseInt($("wf-every").value, 10) || 1;
@@ -90,18 +104,49 @@ function zRange() {
 // ---- the geometry -----------------------------------------------------------------------------------------------------
 
 // The plan's Eqs. (295) and (296) for the n slices the Z range draws (zRange; the stack's N while Z is Auto), with
-// this window's Height and Angle (wf3d.js, Wf3d.geometry); i0 is the index of the slice drawn at the back.
+// this window's Height and Angle (wf3d.js, Wf3d.geometry); i0 is the index of the slice drawn at the back. The picture
+// covers the plot area and the margins left of it and below it (Section 142.4, case B).
 function geometry(P) {
-    return Wf3d.geometry(P, zRange(), (parseFloat($("wf-height").value) || 55) / 100, parseFloat($("wf-angle").value) || 0);
+    const eta = (parseFloat($("wf-height").value) || 55) / 100, angle = parseFloat($("wf-angle").value) || 0;
+    return Wf3d.geometry(P, zRange(), eta, angle, {l: P.m.l, b: P.m.b});
 }
 
 // The places past the front of the stack whose slice still shows (Section 80.8; wf3d.js, Wf3d.spill).
 const spill = Wf3d.spill;
 // The slices kept: those the Z range draws from i0, and those past the front that still show; at least N.
-const keepCount = () => {
-    const g = geometry(plot);
-    return Math.max(N(), g.i0 + g.n + spill(g));
-};
+const keepOf = g => Math.max(N(), g.i0 + g.n + spill(g));
+const keepCount = () => keepOf(geometry(plot));
+
+// ---- slices dropped while they could still show (Section 142.4, case C) ----------------------------------------------
+
+// The geometry the slices are kept with, after each new slice and each change of this window's settings: the slices
+// held up to index `shows` can show in the picture (Wf3d.shown: the stack and the places past its front that can).
+function noteKept(g) {
+    keptWith = {shows: g.i0 + g.n + Wf3d.shown(g), keep: keepOf(g), W: g.W, H: g.H};
+}
+
+// count slices that could still show were dropped, for the cause given: said once in the console and kept on the side
+// panel's message line, with the time of day, until the next such drop or Clear.
+function reportDrop(count, cause) {
+    if (!(count > 0)) return;
+    const text = `${new Date().toTimeString().slice(0, 8)}: ${count} slice${count === 1 ? "" : "s"} that could still ` +
+                 `show dropped: ${cause}.`;
+    console.warn(`3D waterfall: ${text}`);
+    dropNote = text;
+    showNote();
+}
+
+// What changed in rows of other settings (sameSource), for reportDrop.
+function sourceChange(m) {
+    const parts = [];
+    if (src.bins !== m.bins) parts.push(`${nfftOf(src.bins)}-point FFT to ${nfftOf(m.bins)}-point`);
+    if (src.dx !== m.dx) parts.push(`bins of ${src.dx.toPrecision(4)} Hz to ${m.dx.toPrecision(4)} Hz`);
+    if (src.rowInterval !== m.rowInterval)
+        parts.push(`rows ${(1e3 * src.rowInterval).toPrecision(3)} ms apart to ` +
+                   `${(1e3 * m.rowInterval).toPrecision(3)} ms`);
+    if (src.channel !== m.channel) parts.push(`input ${src.channel + 1} to input ${m.channel + 1}`);
+    return `rows of other settings came (${parts.join(", ")})`;
+}
 
 // The frequency axis over the front slice's Mw columns (plot.js, freqAxisOf): logarithmic or linear as the window's
 // Frequency axis says, over X's range (xRange: the main page's lowest and highest frequency while X is Auto; from 20 Hz
@@ -163,17 +208,18 @@ const styles = Wf3d.styles, drawSlice = Wf3d.drawSlice;
 
 const canvasOf = Wf3d.canvasOf;
 
-const pictureKey = (g, C, sc, L) => [g.W, g.H, g.n, g.i0, g.hs, g.dy, g.dx, C.key, sc.top, sc.bottom, sc.floor, sc.off,
-                                     sc.lin, sc.rel, L.draw, L.colour, L.cmap, L.line, L.marker, L.bg.join(",")].join("|");
+const pictureKey = (g, C, sc, L) => [g.W, g.H, g.L, g.B, g.n, g.i0, g.hs, g.dy, g.dx, C.key, sc.top, sc.bottom,
+                                     sc.floor, sc.off, sc.lin, sc.rel, L.draw, L.colour, L.cmap, L.line, L.marker,
+                                     L.bg.join(",")].join("|");
 
 // Every slice drawn again, back to front with source-over (plan Section 80.3, design A): slice i0 + k at place k, the
 // stack's n and the places past its front that still show (spill), where the shift has them.
 function repaint(g, C, sc, L, key) {
-    pic = canvasOf(g.W, g.H, pic);
-    spare = canvasOf(g.W, g.H, spare);
+    pic = canvasOf(g.PW, g.PH, pic);
+    spare = canvasOf(g.PW, g.PH, spare);
     const cx = pic.cx;
     cx.globalCompositeOperation = "source-over";
-    cx.clearRect(0, 0, g.W, g.H);
+    cx.clearRect(0, 0, g.PW, g.PH);
     const h = new Float32Array(g.Mw), n = Math.min(slices.length - g.i0, g.n + spill(g));
     for (let k = 0; k < n; k++) {
         const s = slices[g.i0 + k];
@@ -187,19 +233,27 @@ function repaint(g, C, sc, L, key) {
 // the front sinking on until they leave it, and the slice that now comes to the back, slice i0 (the new one itself
 // while Z starts at the newest), is drawn there behind what is there. Where the picture cannot take it so (none yet,
 // or drawn with other settings), every slice is drawn again at the next draw.
+// A new slice drains one slice from a full stack, past the last place kept, where it can no longer show; where the
+// count kept fell with the plot's size since the last slice (keptWith), the slices dropped beyond it that could still
+// show in that geometry are reported (Section 142.4, case C).
 function addSlice(slice) {
     slices.unshift(slice);
-    const keep = keepCount();
-    if (slices.length > keep) slices.length = keep;
+    const g = geometry(plot), keep = keepOf(g);
+    if (slices.length > keep) {
+        reportDrop(Math.min(slices.length, keptWith.shows) - keep,
+                   `the slices kept fell from ${keptWith.keep} to ${keep}, the plot being ${g.W} × ${g.H} px, ` +
+                   `not ${keptWith.W} × ${keptWith.H} px`);
+        slices.length = keep;
+    }
+    noteKept(g);
     lastSliceAt = performance.now();
     stoppedDrawn = false;
     if (repaintDue || !pic || !src || !context) { repaintDue = true; return; }
-    const g = geometry(plot);
     const C = columns(g), sc = scale(), L = look();
     if (pictureKey(g, C, sc, L) !== picKey) { repaintDue = true; return; }
     const s = spare.cx;
     s.globalCompositeOperation = "source-over";
-    s.clearRect(0, 0, g.W, g.H);
+    s.clearRect(0, 0, g.PW, g.PH);
     s.drawImage(pic.cv, -g.dx, g.dy);
     [pic, spare] = [spare, pic];
     const back = slices[g.i0];
@@ -216,8 +270,12 @@ function say(id, text) {
     if (el.textContent !== text) el.textContent = text;
 }
 
+// The side panel's message line: the note about the main page first, otherwise the last drop of slices that could still
+// show (reportDrop); the whole text in its tooltip, as the line holds two lines.
 function showNote() {
-    say("wf-message", openerNote);
+    const text = openerNote || dropNote;
+    say("wf-message", text);
+    if ($("wf-message").title !== text) $("wf-message").title = text;
 }
 
 const nfftOf = bins => 2 * (bins - 1);
@@ -251,7 +309,7 @@ function drawLabels(c, P, g, ax, sc, unit) {
 function draw() {
     const P = plot, c = P.ctx;
     if (!P.visible) return;
-    P.m.l = 64; P.m.r = 72;
+    P.m.l = MARGIN_L; P.m.r = MARGIN_R;
     P.begin();
     if (!context || !src || slices.length === 0) {
         P.message(window.opener ? "Waiting for the spectrogram's rows from the main page" :
@@ -267,7 +325,8 @@ function draw() {
     drawFloor(c, P, g, C.ax);
     const smooth = c.imageSmoothingEnabled;
     c.imageSmoothingEnabled = false;
-    c.drawImage(pic.cv, P.m.l, P.m.t, g.W / g.dpr, g.H / g.dpr);
+    // the picture from the left margin's outer edge to the lower one's: the plot area at L, B below it (geometry)
+    c.drawImage(pic.cv, P.m.l - g.L / g.dpr, P.m.t, g.PW / g.dpr, g.PH / g.dpr);
     c.imageSmoothingEnabled = smooth;
     drawLabels(c, P, g, C.ax, sc, context.unit || "dBFS");
     if (context.held) P.held();
@@ -417,9 +476,11 @@ restoreTyped();
 // Slices wanted from the rows the main page keeps: N slices of `every` rows. why "every": the slices' spacing changed,
 // so the answer is taken whatever it holds; "more": more slices are wanted, so it is taken only if it fills more. The
 // hello goes out once the page's script and the restored settings have run (helloSoon), not once per setting.
-function wantHistory(why) {
+// byUser: asked for by a change of this window's settings, so that the slices the answer drops are not reported.
+function wantHistory(why, byUser) {
     historyWant = N();
     historyWhy = why;
+    historyByUser = !!byUser;
     historySeq++;
     helloSoon();
 }
@@ -432,11 +493,12 @@ function helloSoon() {
 for (const id of ["wf-slices", "wf-every", "wf-angle", "wf-height", "wf-draw", "wf-colour", "wf-cmap", "wf-faxis",
                   "wf-laxis", "wf-floor", "wf-top", "wf-bottom", "wf-xlo", "wf-xhi", "wf-zlo", "wf-zhi"]) {
     $(id).addEventListener("change", () => {
-        if (id === "wf-every") wantHistory("every");
+        if (id === "wf-every") wantHistory("every", true);
         else if (id === "wf-slices") {
             if (slices.length > keepCount()) slices.length = keepCount();
-            if (slices.length < N()) wantHistory("more");
+            if (slices.length < N()) wantHistory("more", true);
         }
+        noteKept(geometry(plot));  // the slices a setting of the user's drops are not reported
         if (id === "wf-top" || id === "wf-bottom") { dropTyped($(id)); relabel(); }
         $("wf-cmap-row").hidden = $("wf-colour").value !== "map";
         $("wf-bottom").disabled = linearLevels();
@@ -451,6 +513,8 @@ $("wf-clear").addEventListener("click", () => {  // the stack starts again from 
     sinceSlice = 0;
     brkSince = false;
     historyWant = 0;
+    dropNote = "";  // the report of an earlier drop goes with the stack
+    showNote();
     repaintDue = true;
     requestDraw.now("wf");
 });
@@ -486,18 +550,24 @@ function takeRows(m) {
         if (m.seq !== historySeq || historyWant === 0) return;  // an older request's answer, or one cleared
         historyWant = 0;
         if (historyWhy === "more" && sameSource(m) && m.rows <= slices.length) return;
+        // the answer holds at most N slices: the pile past the stack's front goes (Section 142.2)
+        if (!historyByUser)
+            reportDrop(Math.min(slices.length, keptWith.shows) - Math.min(m.rows, N()),
+                       "the stack was rebuilt from the main page's rows, asked for when this window opened");
         src = {bins: m.bins, dx: m.dx, rowInterval: m.rowInterval, channel: m.channel};
         slices = [];
         for (let j = m.rows - 1; j >= 0 && slices.length < N(); j--)
             slices.push({data: m.data.slice(j * m.bins, (j + 1) * m.bins), brk: (m.flags[j] & 1) !== 0});
         sinceSlice = 0;
         brkSince = false;
+        noteKept(geometry(plot));
         repaintDue = true;
         if (m.rows) { lastRowsAt = lastSliceAt = performance.now(); stoppedDrawn = false; }
         requestDraw("wf");
         return;
     }
     if (!sameSource(m)) {
+        if (src) reportDrop(Math.min(slices.length, keptWith.shows), sourceChange(m));
         src = {bins: m.bins, dx: m.dx, rowInterval: m.rowInterval, channel: m.channel};
         slices = [];
         sinceSlice = 0;
