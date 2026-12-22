@@ -2671,3 +2671,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `zoom_status/edit_zoom_status.py` | Layout A as the user chose it: zoomspectrum.html (the Status panel at the side column's top with the bar and the zoom's lines, the Reading panel gone, the readout's six slots), zoomspectrum.js (the slots filled, the records averaged in Status), zoomspectrum_page_check.js and zoomspectrum_render_check.py (the new structure; the readout's box holding still). Argument: the repository root. | Historical |
 | `zoom_status/notes_zoom_status_built.py` | Plan Section 140.4 (the choice, the panel and the readout as built, the checks) and interfaces.md Section 40.5 brought to them. Runs after notes_zoom_status_design.py. Argument: the repository root. | Historical |
 | `zoom_status/commit_zoom_status.py` | The commit: the shared files rebuilt from HEAD's versions by the three scripts above, these rows and the scripts, through a temporary index. | Historical |
+
+## The browser opened on Linux only where a desktop can show it (`launcher_browser/`, plan Section 141)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `launcher_browser/fig_launcher_browser.py` | Figures 411 to 413: the flow of cases A (the launcher's own environment), B (logind's record of its own session, rejected) and C (the user's desktop session, through the desktop portal), with `flow_style.py`'s layout check. | `../figures/framework_launcher_browser_*.png`; the PDFs in `../research_records/launcher_browser/local/` |
+| `launcher_browser/notes_launcher_browser.py` | Plan Section 141 and these rows; each edit a function of the text, which the commit applies to the committed versions. `--preview OUT.md` writes the section alone. | Historical |
+| `launcher_browser/commit_launcher_browser.py` | The commit of Section 141, its figures and scripts through a temporary index: the plan, this README and `.gitignore` as main's versions with these edits alone. | Historical |
