@@ -1,5 +1,6 @@
 // The launcher of a packaged program (notes/framework/framework_plan.md, Section 38): starts the engine and the gateway
-// from the bin/ folder beside it, opens the page in the default browser, and stops both together.
+// from the bin/ folder beside it, opens the page in the default browser (on Linux only in a desktop session), and stops
+// both together.
 //
 // Messages: the engine and the gateway write to the launcher's own console or terminal (they inherit its standard
 // handles), so their lines show as they do when each is started by hand, and a redirection of the launcher's output
@@ -82,6 +83,14 @@ static void say(const char* fmt, const char* a = "", const char* b = "") {
     std::fflush(stdout);
 }
 
+#ifdef _WIN32
+static const char* const kNoBrowserHelp = "  --no-browser      do not open the page\n";
+#else
+static const char* const kNoBrowserHelp =  // Linux: opened only in a desktop session (framework_plan.md, Section 141)
+    "  --no-browser      do not open the page; it is opened only in a desktop session (DISPLAY or\n"
+    "                    WAYLAND_DISPLAY set), and elsewhere the launcher prints its address\n";
+#endif
+
 static void usage() {
     std::printf(
         "Starts soundcardlab, the sound-card measurement program: the engine and the gateway from bin/, and the page\n"
@@ -99,8 +108,9 @@ static void usage() {
         "  --no-mdns         no announcement on the network; by default the gateway announces itself by mDNS as\n"
         "                    \"soundcardlab on HOST\", so that http://HOST.local:N/ opens the page\n"
         "  --mdns-name NAME  the name it announces instead (at most 63 bytes, no dot or backslash)\n"
-        "  --shared          the input and the output in shared mode, so that other programs keep using them\n"
-        "  --no-browser      do not open the page\n"
+        "  --shared          the input and the output in shared mode, so that other programs keep using them\n");
+    std::printf("%s", kNoBrowserHelp);
+    std::printf(
         "  --engine-arg ARG  one more option for the engine (repeat it; `bin/engine --help` lists them)\n"
         "  --version         the version of this package\n");
 }
@@ -502,11 +512,47 @@ static bool page_answers(const std::string& host, int port) {
     return ok;
 }
 
+static bool env_set(const char* name) {
+    const char* v = std::getenv(name);
+    return v != nullptr && v[0] != '\0';
+}
+
+// Whether an executable of this name lies in a folder of PATH, as execlp looks for it (glibc's default path when
+// PATH is not set).
+static bool on_path(const char* name) {
+    const char* path = std::getenv("PATH");
+    const std::string folders = path != nullptr ? path : "/bin:/usr/bin";
+    size_t from = 0;
+    for (;;) {
+        const size_t to = folders.find(':', from);
+        std::string folder = folders.substr(from, to == std::string::npos ? std::string::npos : to - from);
+        if (folder.empty()) folder = ".";
+        if (access((folder + "/" + name).c_str(), X_OK) == 0) return true;
+        if (to == std::string::npos) return false;
+        from = to + 1;
+    }
+}
+
+// The page is opened in the default browser through xdg-open only when the launcher runs in a desktop session, one
+// whose programs have DISPLAY (X11) or WAYLAND_DISPLAY (Wayland) set, as start.sh does (framework_plan.md,
+// Section 141, case A): started over SSH, by cron or as a service, it opens nothing and says where the page is. Without
+// xdg-open it says so too (package xdg-utils).
 static void open_browser(const std::string& url) {
+    if (!env_set("DISPLAY") && !env_set("WAYLAND_DISPLAY")) {
+        say("No desktop session here (neither DISPLAY nor WAYLAND_DISPLAY is set): open %s in a browser.",
+            url.c_str());
+        return;
+    }
+    if (!on_path("xdg-open")) {
+        say("xdg-open was not found (package xdg-utils), so the page is not opened: open %s in a browser.",
+            url.c_str());
+        return;
+    }
     pid_t pid = fork();
     if (pid == 0) {
         const int null = open("/dev/null", O_RDWR);
         if (null >= 0) {
+            dup2(null, 0);  // a browser in text mode cannot take the terminal's input
             dup2(null, 1);
             dup2(null, 2);
         }

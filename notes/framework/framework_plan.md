@@ -32949,3 +32949,27 @@ the address is printed for the browser that person uses, the launcher needs no o
 elsewhere; elsewhere it opens windows on a screen that no one may be looking at. On Windows the launcher stays as it is.
 Whichever is chosen, `packaging/README-linux.txt` and the launcher's usage text say what it does, and
 `package_check_linux.py` checks the line printed without a desktop.
+
+### 141.5 The user chose case A without a new flag: the page opens only where the launcher has a display
+
+The user chose case A, the launcher's own environment, and no new flag. As built in `launcher/launcher.cpp`
+(`open_browser`, Linux only):
+
+- The launcher runs `xdg-open` only when `DISPLAY` or `WAYLAND_DISPLAY` is set and not empty. Otherwise it runs nothing
+  and prints, before its Page line, "No desktop session here (neither DISPLAY nor WAYLAND_DISPLAY is set): open
+  http://127.0.0.1:8765/ in a browser.", the words of `start.sh` with the page's address.
+- When a display is named but no `xdg-open` lies on `PATH`, it says "xdg-open was not found (package xdg-utils), so the
+  page is not opened: open <address> in a browser." Before, the child's `execlp` failed silently.
+- The `xdg-open` it starts gets `/dev/null` as its input as well as its output, so that a browser in text mode cannot
+  take the terminal's input.
+- The usage text says on Linux that the page is opened only in a desktop session and that the address is printed
+  elsewhere; the Windows text and the Windows launcher are unchanged. `packaging/README-linux.txt` (Starting) says what
+  happens over SSH, by cron or as a service.
+
+`packaging/package_check_linux.py` gained runs 7 to 9, each started without `--no-browser` and with a stand-in
+`xdg-open` first on `PATH` that only writes its arguments to a file, so that no browser opens: with `WAYLAND_DISPLAY`
+set the stand-in gets the page's address; with neither variable it is not called and the line above is printed; with
+`WAYLAND_DISPLAY` set but no `xdg-open` on `PATH` the launcher says so. Each run then ends with Shut down in the pages'
+Settings, and nothing of the package is left running. On the Linux test computer the package built from main with these
+files (no compiler warning), and its check passed 114 of 114 (`scripts_archive/launcher_browser/linux_check_run.sh`).
+Nothing was tried on a real desktop: the Linux test computer's desktop session has no shell running (Section 141.2).

@@ -15,6 +15,14 @@ completes a client's connection from its backlog): the gateway cannot listen and
 stops the engine as on Ctrl+C and ends with that code, and it names no page, since the socket on the port is not its
 gateway's (framework_plan.md, Section 38.10). In the other runs it names the page once its gateway holds the port.
 
+Three runs without --no-browser check that the page is opened only in a desktop session (framework_plan.md,
+Section 141): a stand-in xdg-open first on PATH only writes its arguments to a file, so that no browser opens.
+  7. a desktop session (WAYLAND_DISPLAY set): the stand-in gets the page's address;
+  8. no desktop session (neither DISPLAY nor WAYLAND_DISPLAY): the stand-in is not called, and the launcher says why
+     and gives the address;
+  9. a desktop session but no xdg-open on PATH: the launcher says so and gives the address.
+Each then ends with Shut down in the pages' Settings.
+
 The launcher runs in a session of its own, its output (and its programs', which share its descriptors) in a file. It
 plays nothing; the engine opens the shared device (--shared). No other engine may run. Each check prints its value.
 
@@ -183,6 +191,75 @@ def taken_port_case(title, exe, root, port, log_path):
     check("  no engine or gateway of the package is left running", not left, str(left))
 
 
+def browser_case(title, exe, root, port, log_path, how):
+    """The page opened only in a desktop session (framework_plan.md, Section 141): the launcher without --no-browser,
+    a stand-in xdg-open first on PATH that only writes its arguments to a file. how: "desktop" (WAYLAND_DISPLAY set
+    to a name no display listens on, which the stand-in never uses), "no-desktop" (neither variable set) or
+    "no-xdg-open" (WAYLAND_DISPLAY set, and a PATH without xdg-open: the stand-in's folder, /usr/sbin and /sbin)."""
+    print(title)
+    stub_dir = Path(tempfile.mkdtemp(prefix="scm-xdg-open-"))
+    record = stub_dir / "opened.txt"
+    env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+    if how == "no-xdg-open":
+        env["PATH"] = f"{stub_dir}:/usr/sbin:/sbin"
+    else:
+        stub = stub_dir / "xdg-open"
+        stub.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{record}'\n")
+        stub.chmod(0o755)
+        env["PATH"] = f"{stub_dir}:{env.get('PATH', '/usr/bin:/bin')}"
+    if how != "no-desktop":
+        env["WAYLAND_DISPLAY"] = "scm-check-display"
+    url = f"http://127.0.0.1:{port}/"
+    log = open(log_path, "wb")
+    p = subprocess.Popen([str(exe), "--shared", "--local-only", "--port", str(port)], env=env, stdout=log,
+                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    t0 = time.monotonic()
+    status = None
+    while time.monotonic() - t0 < 15 and status is None and p.poll() is None:
+        status, _ = page_answers(port)
+        if status is None:
+            time.sleep(0.2)
+    check("the page answers within 15 s (HTTP status)", status == 200, str(status))
+    named = False  # the launcher decides on the browser just before its Page line
+    while time.monotonic() - t0 < 20 and not named:
+        named = "[launcher] Page:" in Path(log_path).read_text(encoding="utf-8", errors="replace")
+        if not named:
+            time.sleep(0.2)
+    check("  the launcher named the page (a Page: line)", named)
+    t1 = time.monotonic()
+    while how == "desktop" and not record.exists() and time.monotonic() - t1 < 3:
+        time.sleep(0.1)
+    if how != "desktop":
+        time.sleep(1.5)  # time enough for a stand-in that should not run
+    opened = record.read_text().strip() if record.exists() else None
+    text = Path(log_path).read_text(encoding="utf-8", errors="replace")
+    no_desktop = f"No desktop session here (neither DISPLAY nor WAYLAND_DISPLAY is set): open {url} in a browser."
+    no_xdg = f"xdg-open was not found (package xdg-utils), so the page is not opened: open {url} in a browser."
+    if how == "desktop":
+        check("  the launcher ran xdg-open with the page's address", opened == url, str(opened))
+        check("  and printed neither line of a page left unopened",
+              no_desktop not in text and "xdg-open was not found" not in text)
+    elif how == "no-desktop":
+        check("  the launcher ran no xdg-open (the stand-in was not called)", opened is None, str(opened))
+        check("  it says why and gives the address", no_desktop in text, no_desktop)
+    else:
+        check("  it says xdg-open was not found and gives the address", no_xdg in text, no_xdg)
+    code = shutdown(port)
+    check("  Shut down in the pages' Settings, POST /shutdown, is answered (HTTP status)", code == 200, str(code))
+    try:
+        p.wait(timeout=20)
+        ended = True
+    except subprocess.TimeoutExpired:
+        ended = False
+        os.killpg(os.getpgid(p.pid), signal.SIGKILL)
+    log.close()
+    check("  the launcher ended within 20 s", ended, f"{time.monotonic() - t0:.1f} s after its start")
+    time.sleep(0.5)
+    left = processes_named("engine", root) + processes_named("gateway", root)
+    check("  no engine or gateway of the package is left running", not left, str(left))
+    shutil.rmtree(stub_dir, ignore_errors=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("archive")
@@ -238,6 +315,12 @@ def main():
     run_case("5. IPv6 as well (--ipv6), then Shut down in Settings", root / "soundcardlab", root, a.port,
              log_dir / "ipv6.txt", "shutdown", ("--ipv6",))
     taken_port_case("6. The port held by another program", root / "soundcardlab", root, a.port, log_dir / "taken.txt")
+    browser_case("7. A desktop session (WAYLAND_DISPLAY set): the page opened through xdg-open", root / "soundcardlab",
+                 root, a.port, log_dir / "browser-desktop.txt", "desktop")
+    browser_case("8. No desktop session: no browser, the address printed", root / "soundcardlab", root, a.port,
+                 log_dir / "browser-none.txt", "no-desktop")
+    browser_case("9. A desktop session without xdg-open: the launcher says so", root / "soundcardlab", root, a.port,
+                 log_dir / "browser-no-xdg-open.txt", "no-xdg-open")
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)
     print("all checks passed" if not FAILED else f"FAILED: {', '.join(FAILED)}")

@@ -50,8 +50,9 @@ A headset's microphone that is not recorded
 
 Starting
   Run ./soundcardlab in a terminal. It starts the engine and the gateway, whose messages show in the terminal, and opens
-  the page (http://127.0.0.1:8765/) in the default browser through xdg-open. Other computers and phones on the
-  network can open it too (see below).
+  the page (http://127.0.0.1:8765/) in the default browser through xdg-open when it runs in a desktop session
+  (DISPLAY or WAYLAND_DISPLAY set). Started over SSH, by cron or as a service, it opens no browser and prints the
+  page's address instead. Other computers and phones on the network can open it too (see below).
   The first start on a computer takes about a minute longer: before the engine starts, bin/fft_wisdom measures the
   fastest way to compute each FFT length the pages offer and keeps it in a file (fftw-wisdom.txt in
   ~/.cache/soundcard-engine), which the engine and the gateway read; its lines in the terminal say what it does. Later
