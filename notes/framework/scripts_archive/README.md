@@ -2555,6 +2555,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 |---|---|---|
 | `meters_dsp_review_triage/triage_section.md` | The section appended to meters_csv_and_dsp_review.md: each of its 24 claims with a verdict from the code and an outcome, and four findings beside them. | Historical |
 | `meters_dsp_review_triage/triage_commit.py` | That section and these rows applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
+| `meters_dsp_review_triage/open_items_section.md` | The section appended to meters_csv_and_dsp_review.md after plan Sections 131 to 134: the items still open, read again in the code at b0897c99, in order of what they can cost. | Historical |
+| `meters_dsp_review_triage/open_items_commit.py` | That section and these rows applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
 
 ## The Meters log's readings from the engine's newest results (`meters_log_fresh/`, plan Section 131)
 
