@@ -35,6 +35,22 @@ double a_weighting_power(double f) {
     return r * r;
 }
 
+// The A-weighting's power gains at bins 0 to n - 1 of spacing df, kept by each thread for the spacing they were made
+// for: the rows of a spectrum, and the spectra that follow at the same settings, share them instead of evaluating the
+// weighting per bin and row, about 0.7 of a row's 6.3 ms at 262 145 bins on the Linux test computer
+// (performance_review.md, C8; meters_csv_and_dsp_review.md, row 22; framework_plan.md, Section 137). Each gain is
+// a_weighting_power's value, so the results do not change.
+static const double* a_weighting_bins(double df, int64_t n) {
+    thread_local std::vector<double> gains;
+    thread_local double gains_df = -1.0;
+    if (!(gains_df == df) || static_cast<int64_t>(gains.size()) < n) {
+        gains.resize(static_cast<size_t>(std::max<int64_t>(n, 0)));
+        for (size_t i = 0; i < gains.size(); ++i) gains[i] = a_weighting_power(static_cast<double>(i) * df);
+        gains_df = df;
+    }
+    return gains.data();
+}
+
 static int64_t argmax(const double* v, int64_t n) {
     int64_t k = 0;
     for (int64_t i = 1; i < n; ++i)
@@ -857,10 +873,12 @@ MeasSpectrum meas_spectrum(const double* p, uint32_t n_bins, double fs, double n
     const double p_rest = p_band - p1;  // harmonics and noise outside the fundamental's lobe
     const double bw = static_cast<double>(nb) * df;
     const double sinad_fs = p_rest > 0 ? db10(0.5 / p_rest) : kNaN;
-    // A-weighted: every bin's power times the weighting's power gain at its frequency.
+    // A-weighted: every bin's power times the weighting's power gain at its frequency, the gains made once for the bin
+    // spacing and shared by every row and every spectrum after it at the same spacing (a_weighting_bins).
+    const double* gain_a = a_weighting_bins(df, np);
     double band_a = 0.0, lobe_a = 0.0, free_a = 0.0, wa_band = 0.0, w_free = 0.0;
     for (int64_t i = k_lo; i <= k_hi; ++i) {
-        const double wa = a_weighting_power(static_cast<double>(i) * df);
+        const double wa = gain_a[i];
         band_a += p[i] * wa;
         wa_band += wa;
         if (!guarded[i]) {
@@ -869,7 +887,7 @@ MeasSpectrum meas_spectrum(const double* p, uint32_t n_bins, double fs, double n
         }
     }
     for (int64_t i = std::max<int64_t>(0, k1 - h); i < std::min<int64_t>(np, k1 + h + 1); ++i)
-        lobe_a += p[i] * a_weighting_power(static_cast<double>(i) * df);
+        lobe_a += p[i] * gain_a[i];
     const double p_rest_a = (band_a - lobe_a) / enbw_bins;
     // The lobes and guards left out of the noise lie where the weighting is high (1 to 10 kHz for a 1 kHz tone), so
     // the weighted noise is scaled up by the weighting's share of the band, not by the count of bins: exact for a white
