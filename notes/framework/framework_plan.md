@@ -6999,6 +6999,38 @@ PipeWire the tone reaches the inputs at $1.10 \times 10^{-4}$ FS rms ($-79.2$ dB
 `retune_live_check.py` asks; and in `lockin_end_to_end_check.py` PLL 1 locks, its phase error 0.029 rad rms. No failure
 of the third run remains, though the suite has not been run again as a whole.
 
+**A fourth run, after the launcher's browser rule.** At b2fe5cc8 (Section 141.5) the same run compiled without a
+compiler warning, and all the build's checks passed: the engine diagnostics, the gateway's check programs and the page
+checks. The end-to-end suite, now 67 checks, passed 65, and `options_check.py` passed with the programs' paths. The
+package was built without a compiler warning and passed `packaging/package_check_linux.py` in full, 114 checks with the
+three runs of Section 141.5. Every check that the third run failed passes, `retune_live_check.py` and
+`lockin_end_to_end_check.py` among them, with the interface's gains raised. One check failed: in
+`fra_periodic_live_check.py`, averaging 8 periods of periodic white noise lowered the impulse's floor by 0.24 dB, where
+the check asks 3 dB ($-119.5$ dB with 1 period, $-119.7$ dB with 8).
+
+Averaging $P$ periods lowers what is not locked to the stimulus, the noise, by $10 \log_{10} P$, 9.0 dB for 8, and
+leaves what repeats with every period, such as the loop's distortion of the broadband noise. With the gains raised, the
+impulse's peak stands at $-38.8$ dB, where it stood at $-69.3$ dB in the third run, and the floor half a period after
+it, 80.7 dB under the peak, rose with it: $-119.5$ dB here, against $-143.1$ dB with 1 period then. That floor repeats
+with the stimulus and the noise lies under it, so averaging cannot lower it. At 20 dB less, $-42$ dBFS rms
+(`scripts_archive/linux_port/periodic_floor_levels.sh`), the noise sets the floor again: it fell from $-110.6$ dB with 1
+period to $-116.9$ dB with 8, by 6.3 dB, and the check passed in full; at its own $-22$ dBFS rms it failed again, by
+0.22 dB. The check's premise, a floor that noise sets, holds through the air of a laptop and through a weak loop, but
+not through this loop at $-22$ dBFS rms. Nothing in b2fe5cc8 touches the measurement: it changed the launcher alone, and
+the check starts the engine and the gateway without it.
+
+The cases for the user:
+
+- **Push as it is.** The check keeps failing on this loop at its own level, for the reason above.
+- **Compare the floors where noise sets them.** The check would run its comparison of 1 and 8 periods 20 dB under its
+  level (two more runs, about 3 s), so that noise sets the floor through a cable as through the air, and the check still
+  finds an average that does not lower the noise; it then runs again on the loop before the push.
+- **Turn the interface's input gain down** until noise sets the floor at $-22$ dBFS rms. `retune_live_check.py`, which
+  asks for the tone above $10^{-4}$ FS rms through the shared device, then needs checking again.
+
+Recommendation: the second case. It keeps the check able to find an average that does not average, on any loop, and
+needs no change to the hardware.
+
 ### 37.6 Setting up a Linux machine
 
 `engine/README.md` lists the steps: the packages to install, the `audio` group and its limit for real-time priority, a
