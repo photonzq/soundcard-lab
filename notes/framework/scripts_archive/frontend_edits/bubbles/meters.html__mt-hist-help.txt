@@ -1,0 +1,35 @@
+# meters.html, mt-hist-help: the histogram panel's note, in the headed form (framework_plan.md, Section 78.6).
+# Written from the bubble as bubble_tool.py extract gave it; the same facts. The block equation [[7]] held sigma, the
+# skewness and the excess kurtosis in one row, 191 px wider than the bubble; they are now three block equations, each
+# the same expression as before.
+# base: 75299403
+T: Every sample of each input channel is sorted into one of the Bins and counted while this panel is open, the filtered
+  input when an input filter of the Filters page is on.
+
+H: The bins and the time
+- The bins are equal and cover the Range, [[0]] FS, each [[1]] wide, [[2]] being Bins. The last bin also takes the
+  range's high end.
+- They count until cleared, or over the last second, 10 s, minute, 10 minutes, hour or day as Count says, followed in
+  blocks of a hundredth of that time and at least 0.1 s.
+- Samples below and above the range are counted apart, in Below range and Above range, and those at or beyond full
+  scale, [[3]] FS, are counted once more in At full scale.
+
+H: The plot
+- Plot shows the Counts, the Probability density or the Cumulative distribution.
+- The Probability density is a bin's count over all samples counted (Samples) and the bin's width, per FS, or per volt
+  or pascal under physical units, so that its area over the range is the share of samples inside it.
+- The Cumulative distribution is the share of samples up to each bin's upper edge, those below the range included.
+- Normal curve draws the normal distribution of the channel's mean, deviation and number of samples.
+
+H: The statistics
+T: Mean [[4]], Deviation [[5]], RMS, Smallest, Largest, Skewness and Excess kurtosis are those of the [[6]] samples
+  themselves, not of the bins:
+  $$\sigma=\sqrt{\frac{1}{n}\sum\left(x-\overline{x}\right)^2},$$
+  $$\mathrm{skewness}=\frac{1}{n\sigma^3}\sum\left(x-\overline{x}\right)^3,$$
+  $$\mathrm{excess~kurtosis}=\frac{1}{n\sigma^4}\sum\left(x-\overline{x}\right)^4-3.$$
+- A sine reads a deviation of its amplitude over [[8]] and an excess kurtosis of −1.5; Gaussian noise reads 0.
+
+H: Range, clearing and holding
+- Fit picks the smallest range that holds the mean and six deviations of every channel shown.
+- A new range, number of bins or time, and Clear, start the count again; Hold stops the counting and keeps what was
+  counted.
