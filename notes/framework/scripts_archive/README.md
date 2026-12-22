@@ -2633,6 +2633,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `meters_log_error/fig_log_calibration_flow.py` | Figure 406, the log's export in physical units as the code stands, with `flow_style.py`. | `figures/framework_log_calibration_flow.png` |
 | `meters_log_error/section136.md` | The text of plan Section 136 as inserted. | Historical |
 | `meters_log_error/commit_section136.py` | Section 136, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
+| `meters_log_error/edit_log_export.py` | The fixes (plan Section 138) in two groups: the write error said (`meters_log.h`, `meters_log.cpp`, `meters.cpp`, `meters.js` and the checks) and the calibration of each value (the same files with `files.cpp`, `files_check.cpp`). Arguments: the groups. Run from the repository's root. | Historical |
+| `meters_log_error/linux_log_export_run.sh` | On the Linux test computer: `build.sh --run-checks` on the changed tree. Argument: the work folder. | Check |
+| `meters_log_error/fig_log_export_fix_flow.py` | Figure 409, the Meters log as built, with `flow_style.py`. | `figures/framework_log_export_fix_flow.png` |
+| `meters_log_error/section138.md` | The text of plan Section 138 as inserted. | Historical |
+| `meters_log_error/commit_log_export.py` | The three commits, the two fixes and the notes, through a private index from HEAD's text; the notes' edits applied to the working files with `apply notes`. Run from the repository's root. | Historical |
 
 ## Four costs of the readout, the harmonic fit and the Filters page's previews (`cost_fixes/`, plan Section 137)
 

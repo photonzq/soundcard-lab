@@ -5580,7 +5580,8 @@ files `seg-N.mlg` in a folder `meters_log` of the data folder, 24-byte records (
 trace), for a length of 10 s to 1000 h, 10 h at the start (`log_s`), whole segments older than it deleted; a new data
 folder, `log_clear` and an earlier run's files start it again. The state carries `meters_log`: `seconds`, `kept`
 (the values within the length; the oldest segment counted by its span), `bytes` on disk, `traces` logged now and
-`error` (why it is not being written, or empty) and `recording`. Nothing is written until a page sends
+`error` (why it is not being written, or empty; with an error also `error_time`, the time of the first value not
+written, framework_plan.md, Section 138) and `recording`. Nothing is written until a page sends
 `log_record` true (Start saving; off when the gateway starts, framework_plan.md, Section 56); Stop saving keeps the
 files for Save CSV, and Start saving again continues them, with a gap in the times. While the log holds nothing, the
 page's Save CSV writes the hour the page holds.
@@ -5588,10 +5589,15 @@ page's Save CSV writes the hour the page holds.
 `GET /api/trace/meters_log.csv` streams the log in the page's columns: `time_utc` (ISO 8601 with milliseconds),
 `seconds` (from the first value, three decimals), the trace's title in quotes, `value` (as JavaScript writes a
 number) and `unit`, in full-scale terms; a Note's, Cents' and RPM's unit is the one the page sends (Section 19.6),
-quoted when it holds a comma. With `conv`, a JSON list of `{key, unit, a, b, exp}` (the value shown is
-$10^{v/20}\,a$ with `exp`, else $v\,a + b$, in `unit`), and `cal`, the calibration's description, the page under
-physical units gets the converted value and unit and three more columns, `value_fs`, `unit_fs` and `calibration`. It
-answers 404 while the log holds nothing or cannot be written. The Files page lists the log as "Trend log" (no
+quoted when it holds a comma. With `system`, the page's system of physical units (`dbv`, `dbu` or `spl`; any other
+value, or none, gives full scale), each value is converted by the pages' rules (Section 22.6) with the calibration in
+force when it was logged, which the gateway records with the values (the calibration's name, each input's factor $K$
+and full-scale level $L_\mathrm{FS}$, the input volume's warning), and three more columns follow: `value_fs`,
+`unit_fs` and `calibration`, that calibration as the pages describe one (framework_plan.md, Section 138). It
+answers 404 while the log holds nothing or cannot be written. After a write error the gateway's console says so once,
+with the folder and the reason, and the page's Save CSV, which then writes the page's own hour, says so on the
+trend's line and in a header line `# log_error:` of its file, after the time lines (Section 138). The Files page
+lists the log as "Trend log" (no
 conversions). The page's trend plot keeps its own hour: Save CSV and Clear CSV act on the gateway's log, the trend's
 Clear on the plot, and the hover texts of all three say that the two are separate buffers. Clear CSV asks first and
 sends `log_clear`; the entry "Kept by the gateway (h)", right of Clear CSV, sends `log_s` in seconds from hours, 0.01
