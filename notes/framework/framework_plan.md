@@ -33697,3 +33697,39 @@ The pop-up as it will be built, in the front end alone:
 - The readout follows the page's cursor, and a click near a curve moves the page's cursor there.
 - Nothing is saved from it. It is a new `fra_nyquist.js` with its button in `fra.html` and a few lines of `fra.css`,
   checked by the page's Node check with stand-in measurements and by a render check in a headless browser.
+
+### 144.6 The pop-up can serve the Impedance page too, if it is built as a module of its own
+
+The user asked whether the pop-up extends easily to the Impedance page's result: "consider if it's ez to extend this to
+the impedace result". It does, if it is built so from the start.
+
+- **What the Impedance page draws now.** Its Complex plane panel (impedance_plan.md, Section 7; `drawNyquist` in
+  `frontend/web/impedance.js`) plots Im Z against Re Z in ohms for the device's sweep, with its own zoom and a readout
+  at the page's cursor: the frequency, the two parts, and the stimulus level of a sweep made with the automatic level.
+  It ranges the two axes apart, each to its own data, so that a circle, such as a loudspeaker's motional impedance, is
+  drawn as an ellipse; and it draws neither the uncorrected impedance nor the T/S fit, which the |Z| and phase plots can
+  overlay.
+- **What carries over.** The view on equal scales fitted to the curves, the marks at each decade, the colours by
+  frequency with the six maps, the zoom and the readout at the page's cursor depend only on curves of frequency, real
+  part and imaginary part, so they serve an impedance as they serve a response.
+- **What differs.** The page keeps one result, the device's sweep, and no history of measurements; its fixture
+  calibration sets are not measurements. Its curves would be the corrected impedance, the uncorrected one while
+  Uncorrected is ticked (`raw_re`, `raw_im`), and the T/S fit's while its overlay is ticked, made from the fit's
+  `fit_abs` and `fit_phase_deg` as $Z = \lvert Z \rvert e^{j \varphi}$. The unit is the ohm with the page's prefixes,
+  and there is no unit circle and no critical point. Electrochemistry draws $-\mathrm{Im}\,Z$ upward, so that a
+  capacitive arc rises; the page and loudspeaker practice draw $\mathrm{Im}\,Z$ upward.
+- **What it costs.** Built for the FRA page alone, the pop-up would have to be split before a second page could use it.
+  Built as a module of its own, `nyquist_popup.js`, it takes its curves through one accessor of the page: each curve's
+  frequencies, real and imaginary parts, colour, dash and name; the unit; the critical point, if any; the cursor and a
+  way to move it. The FRA page's parts (the history, the 1k Norm switch, the reference, the curve fit) stay in its
+  accessor, and the Impedance page then needs a button, an accessor of some 40 lines and its checks.
+
+The cases this adds:
+
+9. **What to build.** (a) The module of its own, with the FRA page and the Impedance page at once; (b) the module of its
+   own with the FRA page now, the Impedance page later; (c) the FRA page alone.
+10. **The Impedance page's imaginary axis.** (a) $\mathrm{Im}\,Z$ upward, as its panel draws it; (b) $-\mathrm{Im}\,Z$
+    upward, electrochemistry's way; (c) a switch between the two.
+
+Recommendation: 9a, since the second page costs little once the module exists and its circles then read as circles; 10a,
+as the page's panel draws it, with 10c only if electrochemical cells are to be measured.
