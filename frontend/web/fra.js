@@ -351,11 +351,26 @@ function levelDbfs(name) {
     return Math.min(f.max, Math.max(f.min, dbfs));
 }
 
-function channelOptions(input, count, defaultValue) {
-    if (input.options.length === count) return;
+// The active inputs of a stream of count channels, from 0 (framework_plan.md, Section 145.12), and a channel in use
+// that they leave out, -1 for none (Section 145.13).
+function activeOf(count, inUse) {
+    const act = (globalThis.ScmSettings?.activeInputs ? ScmSettings.activeInputs(count)
+                                                      : Array.from({length: count}, (_, i) => i + 1)).map(c => c - 1);
+    const u = Number(inUse);
+    return {act, extra: inUse !== null && inUse !== "" && Number.isInteger(u) && u >= 0 && u < count &&
+        !act.includes(u) ? u : -1};
+}
+// A list of the active inputs, values from 0, the channel in use kept and marked "(not active)"; built again only when
+// what it offers changes.
+function channelOptions(input, count, defaultValue, inUse) {
+    const {act, extra} = activeOf(count, inUse);
+    const key = `${count}|${act.join(",")}|${extra}`;
+    if (input.dataset && input.dataset.chans === key) return;
+    if (input.dataset) input.dataset.chans = key;
     const selected = input.value !== "" ? Number(input.value) : defaultValue;
-    input.replaceChildren(...Array.from({length: count}, (_, i) => new Option(String(i + 1), String(i))));
-    if (count) input.value = String(Math.min(selected, count - 1));
+    const all = extra >= 0 ? [...act, extra].sort((a, b) => a - b) : act;
+    input.replaceChildren(...all.map(i => new Option(String(i + 1) + (i === extra ? " (not active)" : ""), String(i))));
+    if (all.length) input.value = String(all.includes(selected) ? selected : all[0]);
 }
 
 // The stimulus outputs: a tick box per output channel, set from the gateway's shared setting (state.fra_out.outputs),
@@ -483,8 +498,9 @@ function showState() {
     const active = measuring();
     const swept = impulseMode();
     const periodic = !external && Number(el("excitation").value) >= 2;
-    channelOptions(el("response"), ins?.channels ?? 0, 0);
-    channelOptions(el("reference"), ins?.channels ?? 0, 0);
+    const fs = deviceState?.fra_settings || {};
+    channelOptions(el("response"), ins?.channels ?? 0, 0, fs.response);
+    channelOptions(el("reference"), ins?.channels ?? 0, 0, fs.reference);
     outputBoxes(Math.min(outs?.channels ?? 0, 32));
     showShared();
     showRunLength();  // the rate or the method may have changed
@@ -3078,7 +3094,7 @@ function followSettings(s) {
     if (!s || typeof s !== "object") return;
     const ins = deviceState?.input;
     for (const key of ["response", "reference"])  // the channel lists, whatever the state holds back
-        channelOptions(el(SETTING_FIELDS[key]), ins?.channels ?? 0, Number(s[key]) || 0);
+        channelOptions(el(SETTING_FIELDS[key]), ins?.channels ?? 0, Number(s[key]) || 0, s[key]);
     settingsFollow.follow(s, (key, v) => {
         if (key === "level_dbfs") {
             const lf = levelFields[0];

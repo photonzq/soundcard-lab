@@ -243,12 +243,21 @@ function showState(m) {
     if (!m.filter) return;
     if (!ready) setup(m);
     const nch = m.input ? m.input.channels : 0;
+    // the active inputs (framework_plan.md, Section 145.12), the one chosen kept and marked when it is not one (Section
+    // 145.13); built again only when what it offers changes
     const sel = $("f-channel");
-    if (sel.options.length !== nch) {
+    const act = (globalThis.ScmSettings?.activeInputs ? ScmSettings.activeInputs(nch)
+                                                      : Array.from({length: nch}, (_, c) => c + 1)).map(c => c - 1);
+    const cur = sel.value !== "" ? +sel.value : -1;
+    const extra = cur >= 0 && cur < nch && !act.includes(cur) ? cur : -1;
+    const ckey = `${nch}|${act.join(",")}|${extra}`;
+    if (sel.dataset.chans !== ckey) {
+        sel.dataset.chans = ckey;
         const keep = sel.value;
         sel.innerHTML = "";
-        for (let c = 0; c < nch; c++) sel.add(new Option(`Input ${c + 1}`, String(c)));
-        if (keep && +keep < nch) sel.value = keep;
+        for (const c of extra >= 0 ? [...act, extra].sort((a, b) => a - b) : act)
+            sel.add(new Option(`Input ${c + 1}${c === extra ? " (not active)" : ""}`, String(c)));
+        if (keep && (act.includes(+keep) || +keep === extra)) sel.value = keep;
     }
     const f = m.filter;
     showApplied();

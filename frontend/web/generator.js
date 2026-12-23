@@ -1631,7 +1631,7 @@ function loadSource(k, fresh) {
     follow("d-pwidth", s.pulse_width > 0 ? s.pulse_width : "");
     follow("d-punit", s.pulse_unit === "us" ? "us" : "samples");
     pulseFields();
-    inputOptions();
+    inputOptions(s.input);
     follow("d-input", String(s.input)); follow("d-gain", s.gain_db); follow("d-demod", String(s.demod));
     follow("d-scale", s.scale); follow("d-offset", s.offset);
     if (s.table_rate_mode && $("d-tbl-rate")) follow("d-tbl-rate", s.table_rate_mode);
@@ -1797,13 +1797,22 @@ function dialogMessage() {
 }
 
 // The pass-through's inputs: one option per channel of the input stream.
-function inputOptions() {
+// The pass-through's input list: the active inputs (framework_plan.md, Section 145.12), the one in use kept and marked
+// "(not active)" when it is not one (Section 145.13); built again only when what it offers changes.
+function inputOptions(inUse) {
     const n = Math.max(1, state && state.input ? state.input.channels : 1), sel = $("d-input");
-    if (sel.options.length === n) return;
+    const act = (globalThis.ScmSettings?.activeInputs ? ScmSettings.activeInputs(n)
+                                                      : Array.from({length: n}, (_, c) => c + 1)).map(c => c - 1);
+    const u = Number(inUse);
+    const extra = Number.isInteger(u) && u >= 0 && u < n && !act.includes(u) ? u : -1;
+    const key = `${n}|${act.join(",")}|${extra}`;
+    if (sel.dataset && sel.dataset.chans === key) return;
+    if (sel.dataset) sel.dataset.chans = key;
     const keep = sel.value;
     sel.innerHTML = "";
-    for (let c = 0; c < n; c++) sel.add(new Option(`Input ${c + 1}`, String(c)));
-    if (Number(keep) < n) sel.value = keep;
+    for (const c of extra >= 0 ? [...act, extra].sort((a, b) => a - b) : act)
+        sel.add(new Option(`Input ${c + 1}${c === extra ? " (not active)" : ""}`, String(c)));
+    if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
 }
 
 // The pass-through's settings and status (interfaces.md, Section 23.5), and the warning of an acoustic loop.

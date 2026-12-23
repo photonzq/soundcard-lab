@@ -293,10 +293,16 @@ const GenMod = (() => {
         sel.innerHTML = "";
         for (const r of list) sel.add(new Option(r.name, r.slot));
         if (list.some(r => r.slot === row)) sel.value = row;
+        // the active inputs (framework_plan.md, Section 145.12), the one in use kept and marked when it is not one
         const isel = p.inputF.control, n = Math.max(1, ctx ? ctx.inputs() : 1, Number(input) || 1);
+        const act = globalThis.ScmSettings?.activeInputs ? ScmSettings.activeInputs(ctx ? ctx.inputs() : 1) : null;
+        const want = Number(input) || 1;
         isel.innerHTML = "";
-        for (let k = 1; k <= n; k++) isel.add(new Option(`Input ${k}`, String(k)));
-        isel.value = String(Number(input) || 1);
+        for (let k = 1; k <= n; k++) {
+            const on = !act || act.includes(k);
+            if (on || k === want) isel.add(new Option(`Input ${k}${on ? "" : " (not active)"}`, String(k)));
+        }
+        isel.value = String(want);
     }
     function fill(p, v) {
         p.type.value = on(v) ? v.type : "off";

@@ -186,11 +186,26 @@ for (const [id, key] of [["low", "low_hz"], ["high", "high_hz"], ["points", "poi
     });
 $("interp").addEventListener("change", () => settings({interp: $("interp").value}));
 
-function channelOptions(select, count) {
-    if (select.options.length === count) return;
+// The active inputs of a stream of count channels, from 0 (framework_plan.md, Section 145.12), and a channel in use
+// that they leave out, -1 for none (Section 145.13).
+function activeOf(count, inUse) {
+    const act = (globalThis.ScmSettings?.activeInputs ? ScmSettings.activeInputs(count)
+                                                      : Array.from({length: count}, (_, i) => i + 1)).map(c => c - 1);
+    const u = Number(inUse);
+    return {act, extra: inUse !== null && inUse !== "" && Number.isInteger(u) && u >= 0 && u < count &&
+        !act.includes(u) ? u : -1};
+}
+// A list of the active inputs, values from 0, the channel in use kept and marked "(not active)"; built again only when
+// what it offers changes.
+function channelOptions(select, count, inUse) {
+    const {act, extra} = activeOf(count, inUse);
+    const key = `${count}|${act.join(",")}|${extra}`;
+    if (select.dataset && select.dataset.chans === key) return;
+    if (select.dataset) select.dataset.chans = key;
     const keep = select.value;
-    select.replaceChildren(...Array.from({length: count}, (_, i) => new Option(String(i + 1), String(i))));
-    if (keep !== "" && Number(keep) < count) select.value = keep;
+    const all = extra >= 0 ? [...act, extra].sort((a, b) => a - b) : act;
+    select.replaceChildren(...all.map(i => new Option(String(i + 1) + (i === extra ? " (not active)" : ""), String(i))));
+    if (keep !== "" && all.includes(Number(keep))) select.value = keep;
 }
 
 function outputBoxes(count, mask) {
@@ -557,8 +572,8 @@ function showState() {
             ins.rate !== outs.rate ? `The rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz.` :
             "Two input channels are required.");
     }
-    channelOptions($("u1"), ins?.channels ?? 0);
-    channelOptions($("u2"), ins?.channels ?? 0);
+    channelOptions($("u1"), ins?.channels ?? 0, imp?.cfg?.u1);
+    channelOptions($("u2"), ins?.channels ?? 0, imp?.cfg?.u2);
     if (!imp) return;
     const c = imp.cfg;
     setVal($("mode"), c.mode);

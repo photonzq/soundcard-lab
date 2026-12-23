@@ -654,14 +654,22 @@ function drawThumbs() {
     }
 }
 
-function buildCompRefChannels(nIn) {
+// The reference input's list: the active inputs (framework_plan.md, Section 145.12), the one in use kept and marked
+// "(not active)" when it is not one (Section 145.13); built again only when what it offers changes.
+function buildCompRefChannels(nIn, inUse) {
     const sel = $("comp-rchan");
     if (!sel) return;
+    const act = (globalThis.ScmSettings?.activeInputs ? ScmSettings.activeInputs(nIn)
+                                                      : Array.from({length: nIn}, (_, c) => c + 1)).map(c => c - 1);
+    const u = Number(inUse);
+    const extra = Number.isInteger(u) && u >= 0 && u < nIn && !act.includes(u) ? u : -1;
+    const key = `${nIn}|${act.join(",")}|${extra}`;
+    if (sel.dataset && sel.dataset.chans === key) return;
+    if (sel.dataset) sel.dataset.chans = key;
     const keep = sel.value;
-    const opts = [];
-    for (let c = 0; c < nIn; c++) opts.push(new Option(`Input ${c + 1}`, String(c)));
-    sel.replaceChildren(...opts);
-    if (keep !== "" && Number(keep) >= 0 && Number(keep) < nIn) sel.value = keep;
+    const all = extra >= 0 ? [...act, extra].sort((a, b) => a - b) : act;
+    sel.replaceChildren(...all.map(c => new Option(`Input ${c + 1}${c === extra ? " (not active)" : ""}`, String(c))));
+    if (keep !== "" && all.includes(Number(keep))) sel.value = keep;
 }
 
 function syncCompControls() {
@@ -680,7 +688,8 @@ function render() {
     const cal = m.calibration;
     const nOut = m.output?.channels ?? 0, nIn = m.input?.channels ?? 0;
     if (nOut !== builtOut) { buildOutputs(nOut); builtOut = nOut; }
-    if (nIn !== builtIn) { buildInputs(nIn); buildCompRefChannels(nIn); builtIn = nIn; drawThumbs(); }
+    if (nIn !== builtIn) { buildInputs(nIn); builtIn = nIn; drawThumbs(); }
+    buildCompRefChannels(nIn, m.calibration?.compensation?.phase_ref_channel);  // again when the active list changes
     if (!cal) return;
     for (const id of ["name", "note", "instruments"]) follow($(id), cal[id] || "");
     follow($("fcal"), cal.f_cal_hz);

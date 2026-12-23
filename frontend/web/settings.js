@@ -954,5 +954,12 @@
         from: direction => sender[direction],
         replyKind,
         rateLabel,
+        // the active inputs, from 1, of an input stream of n channels (framework_plan.md, Section 145.12): the last
+        // state's list for the device open, or every channel before a state holds one
+        activeInputs(n) {
+            const a = state && state.active && Array.isArray(state.active.inputs) ? state.active.inputs : null;
+            const all = Array.from({length: Math.max(0, n | 0)}, (_, i) => i + 1);
+            return a ? all.filter(c => a.includes(c)) : all;
+        },
     };
 })();

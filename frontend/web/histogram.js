@@ -91,13 +91,19 @@
         if (el.title !== msg) el.title = msg;
     }
 
+    // the active channels (framework_plan.md, Section 145.12), from 0; "all" stands for them
+    const activeOf = n => (globalThis.ScmSettings?.activeInputs ? ScmSettings.activeInputs(n)
+                                                               : Array.from({length: n}, (_, c) => c + 1)).map(c => c - 1);
+    let builtKey = "";
     function fillChannels(n) {
-        if (n === channels) return;
+        const act = activeOf(n), key = `${n}|${act.join(",")}`;
+        if (key === builtKey) return;
+        builtKey = key;
         channels = n;
         const s = $("mt-hist-ch"), keep = s.value;
         s.innerHTML = "";
         s.add(new Option("All channels", "all"));
-        for (let c = 0; c < n; c++) s.add(new Option(`Channel ${c + 1}`, String(c)));
+        for (const c of act) s.add(new Option(`Channel ${c + 1}`, String(c)));
         s.value = [...s.options].some(o => o.value === keep) ? keep : "all";
     }
 
@@ -141,7 +147,7 @@
     const shownChannels = () => {
         if (!frame) return [];
         const v = $("mt-hist-ch").value;
-        return v === "all" ? [...Array(frame.channels).keys()] : [parseInt(v, 10)].filter(c => c < frame.channels);
+        return v === "all" ? activeOf(frame.channels) : [parseInt(v, 10)].filter(c => c < frame.channels);
     };
 
     // The axis's unit and each channel's factor: the channels' unit where every channel shown converts to the same

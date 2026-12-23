@@ -104,13 +104,27 @@ const zoomState = p => JSON.stringify([p.zoom.group.x, p.zoom.yView]);
 // ---- the setup ------------------------------------------------------------------------------------------------------
 const num = id => Number($(id).value);
 
-function channelOptions(sel, count, withNone) {
-    const want = count + (withNone ? 1 : 0);
-    if (sel.options.length === want) return;
+// The active inputs of a stream of count channels, from 0 (framework_plan.md, Section 145.12), and a channel in use
+// that they leave out, -1 for none (Section 145.13).
+function activeOf(count, inUse) {
+    const act = (globalThis.ScmSettings?.activeInputs ? ScmSettings.activeInputs(count)
+                                                      : Array.from({length: count}, (_, i) => i + 1)).map(c => c - 1);
+    const u = Number(inUse);
+    return {act, extra: inUse !== null && inUse !== "" && Number.isInteger(u) && u >= 0 && u < count &&
+        !act.includes(u) ? u : -1};
+}
+// A list of the active inputs, values from 0 (with None first, ""), the channel in use kept and marked "(not
+// active)"; built again only when what it offers changes.
+function channelOptions(sel, count, withNone, inUse) {
+    const {act, extra} = activeOf(count, inUse);
+    const key = `${count}|${withNone}|${act.join(",")}|${extra}`;
+    if (sel.dataset && sel.dataset.chans === key) return;
+    if (sel.dataset) sel.dataset.chans = key;
     const keep = sel.value;
     const opts = [];
     if (withNone) opts.push(new Option("None", ""));
-    for (let c = 0; c < count; c++) opts.push(new Option(String(c + 1), String(c)));
+    for (const c of extra >= 0 ? [...act, extra].sort((a, b) => a - b) : act)
+        opts.push(new Option(String(c + 1) + (c === extra ? " (not active)" : ""), String(c)));
     sel.replaceChildren(...opts);
     if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
     else sel.value = withNone ? "" : "0";
@@ -287,8 +301,9 @@ function fieldCheck() {
 function showState() {
     if (hiddenNow()) return;
     const ins = deviceState?.input, outs = deviceState?.output;
-    channelOptions($("sw-response"), ins?.channels ?? 0, false);
-    channelOptions($("sw-reference"), ins?.channels ?? 0, true);
+    const ss = deviceState?.sweep_settings || {};
+    channelOptions($("sw-response"), ins?.channels ?? 0, false, ss.response);
+    channelOptions($("sw-reference"), ins?.channels ?? 0, true, ss.reference);
     outputBoxes(Math.min(outs?.channels ?? 0, 32));
     const available = Boolean(deviceState?.engine && ins?.state === "running" && outs?.state === "running");
     const rates = available && ins.rate !== outs.rate;

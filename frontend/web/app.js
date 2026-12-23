@@ -2314,12 +2314,22 @@ function zeroRunsDecode(src, n) {
     return out;
 }
 
-function setOptions(select, n, label) {
+// A list of input channels (framework_plan.md, Section 145.11): the active ones of n (every one without a list), each
+// value its index from 0; a channel in use that the list leaves out stays, marked "(not active)" (Section 145.13).
+// Built again only when what it offers changes, its value kept; true when it was built again.
+function setOptions(select, n, label, active, inUse) {
     const keep = select.value;
-    if (select.options.length === n) return;
+    const chans = [];
+    for (let i = 0; i < n; i++) if (!Array.isArray(active) || active.includes(i + 1)) chans.push(i);
+    const extra = Number.isInteger(inUse) && inUse >= 0 && inUse < n && !chans.includes(inUse) ? inUse : -1;
+    const key = `${n}|${chans.join(",")}|${extra}`;
+    if (select.dataset && select.dataset.chans === key) return false;
+    if (select.dataset) select.dataset.chans = key;
     select.innerHTML = "";
-    for (let i = 0; i < n; i++) select.add(new Option(label(i), String(i)));
-    if (keep && parseInt(keep, 10) < n) select.value = keep;
+    const all = extra >= 0 ? [...chans, extra].sort((a, b) => a - b) : chans;
+    for (const i of all) select.add(new Option(label(i) + (i === extra ? " (not active)" : ""), String(i)));
+    if (keep !== "" && all.includes(parseInt(keep, 10))) select.value = keep;
+    return true;
 }
 
 function setSourceOutputs(n) {
@@ -2663,12 +2673,15 @@ function showState(m) {
     followScopeAverage(m);
     showReply("spec-msg", own(m, "spectrum.message", m.spectrum.message));
     const nin = m.input ? m.input.channels : 0;
-    setOptions($("tchan"), nin, i => "Channel " + (i + 1));
-    setOptions($("sg-chan"), nin, i => "Channel " + (i + 1));
-    if ($("cross-a").options.length !== nin) {
-        setOptions($("cross-a"), nin, i => String(i + 1));
-        setOptions($("cross-b"), nin, i => String(i + 1));
-        if (nin >= 2) { $("cross-a").value = String(m.spectrum.pair[0]); $("cross-b").value = String(m.spectrum.pair[1]); }
+    // the active inputs alone, a channel in use kept and marked (framework_plan.md, Sections 145.12 and 145.13)
+    const actIn = m.active && Array.isArray(m.active.inputs) ? m.active.inputs : undefined;
+    const pair = m.spectrum.pair || [0, 1];
+    setOptions($("tchan"), nin, i => "Channel " + (i + 1), actIn, m.scope.channel);
+    setOptions($("sg-chan"), nin, i => "Channel " + (i + 1), actIn, m.spectrogram.channel);
+    const builtA = setOptions($("cross-a"), nin, i => String(i + 1), actIn, pair[0]);
+    const builtB = setOptions($("cross-b"), nin, i => String(i + 1), actIn, pair[1]);
+    if (builtA || builtB) {
+        if (nin >= 2) { $("cross-a").value = String(pair[0]); $("cross-b").value = String(pair[1]); }
         crossFields();
     }
     $("cross-box").hidden = nin < 2;
@@ -3538,8 +3551,9 @@ $("sg-chan-btn").addEventListener("click", () => {
     const sel = $("sg-chan");
     const n = sel.options ? sel.options.length : 0;
     if (n < 2) return;
-    const cur = parseInt(sel.value || "0", 10) || 0;
-    sel.value = String((cur + 1) % n);
+    // the next channel the list offers (the active ones: their values need not follow on)
+    const opts = Array.from(sel.options), at = opts.findIndex(o => o.value === sel.value);
+    sel.value = opts[(at + 1) % n].value;
     syncSgChanBtn();
     sendSpectrogram();
 });

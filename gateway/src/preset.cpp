@@ -677,6 +677,7 @@ public:
         if (yyjson_val* x = section("sweeps")) load_sweeps(x);
         if (yyjson_val* x = section("impedance"); x || (paths_ && get(paths_, "impedance_set"))) load_impedance(x);
         if (yyjson_val* x = section("correlation")) load_correlation(x);
+        note_inactive();  // the items naming an input the active list leaves out (framework_plan.md, Section 145.13)
         size_t idx, mx;
         yyjson_val *k, *v;
         yyjson_obj_foreach(sections_, idx, mx, k, v) {
@@ -2035,6 +2036,69 @@ private:
         jset_val(o.d, o.o, "settings", st);
         send(o.d, o.o);
         done("sweeps", 1);
+    }
+    // Every item of the sections loaded that names an input the active list leaves out (framework_plan.md, Section
+    // 145.13): set as the preset has it, marked "(not active)" where its page chooses it, and named in the report.
+    void note_inactive() {
+        const State st;
+        yyjson_val* act = st("/active/inputs");
+        if (!act || !yyjson_is_arr(act)) return;
+        std::set<int64_t> on;
+        size_t i, n;
+        yyjson_val* v;
+        yyjson_arr_foreach(act, i, n, v) { on.insert(inum(v, 0)); }
+        auto check = [&](const char* sec, std::vector<std::pair<std::string, yyjson_val*>> items) {
+            if (!section(sec)) return;
+            std::string said;
+            for (const auto& [what, x] : items) {
+                if (!x || !is_num(x)) continue;
+                const int64_t c = inum(x, -1) + 1;
+                if (c >= 1 && !on.count(c)) said += (said.empty() ? "" : ", ") + what + " input " + std::to_string(c);
+            }
+            if (!said.empty())
+                note(sec, said + ": not active; set as the preset has it, and marked (not active) where it is chosen");
+        };
+        check("scope", {{"the trigger's", st("/scope/channel")}});
+        check("spectrogram", {{"the spectrogram's", st("/spectrogram/channel")}});
+        if (str(st("/spectrum/cross"), "off") != "off")
+            check("spectrum", {{"the cross pair's first", st("/spectrum/pair/0")},
+                               {"the cross pair's second", st("/spectrum/pair/1")}});
+        std::vector<std::pair<std::string, yyjson_val*>> lk;
+        int k = 0;
+        yyjson_arr_foreach(st("/lockin/demods"), i, n, v) {
+            ++k;
+            if (!yyjson_is_true(get(v, "on"))) continue;
+            lk.push_back({"demodulator " + std::to_string(k) + "'s", get(v, "a")});
+            if (str(get(v, "input")) == "difference")
+                lk.push_back({"demodulator " + std::to_string(k) + "'s B", get(v, "b")});
+        }
+        k = 0;
+        yyjson_arr_foreach(st("/lockin/plls"), i, n, v) {
+            ++k;
+            if (yyjson_is_true(get(v, "on"))) lk.push_back({"PLL " + std::to_string(k) + "'s", get(v, "channel")});
+        }
+        k = 0;
+        yyjson_arr_foreach(st("/lockin/fast"), i, n, v) {
+            ++k;
+            if (yyjson_is_true(get(v, "on")))
+                lk.push_back({"fast demodulator " + std::to_string(k) + "'s", get(v, "input")});
+        }
+        check("lockin", lk);
+        std::vector<std::pair<std::string, yyjson_val*>> mt;
+        k = 0;
+        yyjson_arr_foreach(st("/meters_layout/panels"), i, n, v) {
+            mt.push_back({"meter " + std::to_string(++k) + "'s", get(v, "ch")});
+        }
+        k = 0;
+        yyjson_arr_foreach(st("/meters_layout/trend/traces"), i, n, v) {
+            mt.push_back({"trace " + std::to_string(++k) + "'s", get(v, "ch")});
+        }
+        check("meters", mt);
+        check("fra", {{"the response", st("/fra_settings/response")},
+                      {"the reference", st("/fra_settings/reference")}});
+        check("sweeps", {{"the response", st("/sweep_settings/response")},
+                         {"the reference", st("/sweep_settings/reference")}});
+        check("impedance", {{"U1's", st("/impedance/cfg/u1")}, {"U2's", st("/impedance/cfg/u2")}});
     }
     // Each direction's active channels (framework_plan.md, Section 145.13): set for the device open, when it is the
     // device the preset names.

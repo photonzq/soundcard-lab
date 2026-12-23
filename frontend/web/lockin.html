@@ -104,9 +104,9 @@
                     <option value="difference">Difference A − B</option>
                 </select>
                 <label for="li-a">Channel A</label>
-                <input id="li-a" type="number" min="1" max="32" step="1" value="1">
+                <select id="li-a"><option value="1" selected>Ch 1</option></select>
                 <label for="li-b">Channel B</label>
-                <input id="li-b" type="number" min="1" max="32" step="1" value="2">
+                <select id="li-b"><option value="2" selected>Ch 2</option></select>
                 <label for="li-ref">Reference</label>
                 <select id="li-ref">
                     <option value="oscillator">Fixed oscillator</option>
@@ -165,7 +165,7 @@
                     <label for="li-d-out">Outputs</label>
                     <select id="li-d-out"><option value="0">all</option></select>
                     <label for="li-d-in">Input channel</label>
-                    <input id="li-d-in" type="number" min="1" max="32" step="1" value="1">
+                    <select id="li-d-in"><option value="1" selected>Ch 1</option></select>
                 </div>
                 <div class="buttons"><button id="li-d-measure" title="Plays a short noise burst">Measure</button></div>
                 <div class="form">
@@ -185,7 +185,7 @@
                     <label for="li-f-n">Fast demodulator</label>
                     <select id="li-f-n"><option value="0">1</option><option value="1">2</option></select>
                     <label for="li-f-in">Input channel</label>
-                    <input id="li-f-in" type="number" min="1" max="32" step="1" value="1">
+                    <select id="li-f-in"><option value="1" selected>Ch 1</option></select>
                     <label for="li-f-ref">Reference</label>
                     <select id="li-f-ref">
                         <option value="generator">Generator tone</option>
@@ -251,7 +251,7 @@
                 <label for="li-pll">PLL</label>
                 <select id="li-pll"></select>
                 <label for="li-pch">Input channel</label>
-                <input id="li-pch" type="number" min="1" max="32" step="1" value="1">
+                <select id="li-pch"><option value="1" selected>Ch 1</option></select>
                 <label for="li-pf">Start frequency (Hz, 0: find it)</label>
                 <span class="knob-field"><input id="li-pf" type="number" min="0" step="any" value="1000"><button type="button" class="knob-open" id="li-pf-knob" aria-label="Step the start frequency digit by digit" title="Step the start frequency digit by digit">±</button></span>
                 <label for="li-pbw">Loop bandwidth (Hz)</label>

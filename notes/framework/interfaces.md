@@ -9781,7 +9781,16 @@ direction, device, channels}`, one input staying active. Every page's `settings.
 browser (`scm-active-channels`) and sends it, once a connection, while the gateway holds none. The main page's scope and
 spectrum ticks offer the active inputs alone (`channelTicks`' `build(n, active)`), the default's first two counted among
 them, an inactive channel's tick kept so that it comes back as it was; its Cross-spectrum box offers off, the real part,
-the real part with its sign and the magnitude, without a lag plot or a delay line (Section 30.1).
+the real part with its sign and the magnitude, without a lag plot or a delay line (Section 30.1). Every page's lists of
+an input offer the active inputs alone, an input in use that the list leaves out kept as an option marked "(not active)"
+(framework_plan.md, Section 145.13), each built again when what it offers changes: the main page's trigger, spectrogram
+and cross pair (the spectrogram's Ch button stepping through the channels offered), the lock-in's channels A and B, the
+PLLs', the fast demodulators' and the offset probe's, lists now in place of number fields up to 32 (Section 145.17), the
+FRA's and the Sweeps' response and reference, the Impedance page's U1 and U2, a new meter's and trace's channel, each
+panel's channel and the histogram's (All channels: the active ones), the X-Y window's X and Y, the Filters page's
+channel, the calibration's reference input, and the generator's pass-through and modulation inputs;
+`ScmSettings.activeInputs(n)` gives the active inputs of the last state. The outputs' lists keep every output: the
+active outputs decide only the correlation page's output pairs.
 
 ## 42. Modulation on the generator's rows
 

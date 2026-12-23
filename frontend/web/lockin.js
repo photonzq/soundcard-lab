@@ -1146,8 +1146,30 @@ const FORMS = {
           note: "not applied: press Set controller"},
 };
 
+// The lock-in's channel lists (framework_plan.md, Section 145.17): the active inputs of the stream open, values from 1
+// as the number fields' were; a channel in use that the list leaves out stays, marked "(not active)" (Section
+// 145.13). Built again only when what it offers changes, the value kept.
+const CHAN_IDS = ["li-a", "li-b", "li-pch", "li-f-in", "li-d-in"];
+function buildChans(id, inUse) {
+    const el = $(id);
+    if (!el || !el.options) return;
+    const n = lastState && lastState.input ? lastState.input.channels : 0;
+    const act = globalThis.ScmSettings?.activeInputs ? ScmSettings.activeInputs(n)
+                                                     : Array.from({length: n}, (_, i) => i + 1);
+    const extra = Number.isInteger(inUse) && inUse >= 1 && !act.includes(inUse) ? inUse : 0;
+    const key = `${act.join(",")}|${extra}`;
+    if (el.dataset.chans === key) return;
+    el.dataset.chans = key;
+    const keep = el.value;
+    const all = extra ? [...act, extra].sort((a, b) => a - b) : act;
+    el.innerHTML = "";
+    for (const c of all) el.add(new Option(`Ch ${c}${c === extra ? " (not active)" : ""}`, String(c)));
+    if (all.includes(parseInt(keep, 10))) el.value = keep;
+}
+
 function follow(id, value) {
     const el = $(id);
+    if (CHAN_IDS.includes(id)) buildChans(id, Number(value));  // the channel among the options, marked if inactive
     if (document.activeElement === el || el.dataset.edited || Knob.holds(el)) return;
     if (String(el.value) !== String(value)) el.value = value;
 }
@@ -1491,6 +1513,7 @@ function showState(m) {
     // converted; a change redraws at once (CalUnits.onChange, at the end)
     CalUnits.update(m);
     if (!m.lockin) return;
+    for (const id of CHAN_IDS) buildChans(id, parseInt($(id).value, 10));  // the active inputs as they stand
     const j = demodIndex();
     loadDemod(j, loaded !== j);  // every state: fields not being edited follow the gateway (usability review 3.3)
     loadPll(pllIndex(), pllLoaded !== pllIndex());
@@ -1645,7 +1668,10 @@ function showDelta() {
     }
     for (const [id, key] of [["li-d-level", "level_db"], ["li-d-sec", "seconds"]])
         if (document.activeElement !== $(id) && delta[key] != null) setValue($(id), delta[key]);
-    if (document.activeElement !== $("li-d-in") && delta.input != null) setValue($("li-d-in"), delta.input + 1);
+    if (document.activeElement !== $("li-d-in") && delta.input != null) {
+        buildChans("li-d-in", delta.input + 1);
+        setValue($("li-d-in"), delta.input + 1);
+    }
 }
 
 let histShown = null;  // the history line as last written (showHistory)

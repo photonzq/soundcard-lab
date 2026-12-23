@@ -750,7 +750,9 @@ function fillSettings(p) {
         items.forEach(([v, t]) => s.add(new Option(t, String(v))));
         s.value = String(value);
     };
-    fill("ch", Array.from({length: Math.max(channels, p.ch + 1)}, (_, c) => [c, `${c + 1}`]), p.ch);
+    // the active channels, the panel's own kept and marked when it is not one (framework_plan.md, Section 145.13)
+    const act = activeChannels(), chs = act.includes(p.ch) ? act : [...act, p.ch].sort((a, b) => a - b);
+    fill("ch", chs.map(c => [c, `${c + 1}${act.includes(c) ? "" : " (not active)"}`]), p.ch);
     fill("unit", unitsFor(p.reading, p.ch, p.unit).map(u => [u, UNIT_NAMES[u] || shownUnit(u, p.ch, p.reading)]), p.unit);  // kept in full-scale terms, named as shown
     fill("weighting", Object.entries(WEIGHTINGS), p.weighting);
     fill("time", Object.entries(TIMES), p.time);
@@ -1090,6 +1092,7 @@ function showState(m) {
     if ($("mt-harm-msg").textContent !== hm) { $("mt-harm-msg").textContent = hm; $("mt-harm-msg").title = hm; }
     showHarmonics();
     globalThis.ScmHistogram?.state(m.histogram);
+    if (channels && `${channels}|${activeChannels().join(",")}` !== activeKey) refillChannels();  // the active list
     showLog(m.meters_log);
     // the calibration in force: units.js offers what it allows and calls unitsChanged when the units shown change
     CalUnits.update(m);
@@ -1222,15 +1225,22 @@ function showHarmonics() {
     showIn(table, html);
 }
 
+// The active inputs of the meters' channels, from 0 (framework_plan.md, Section 145.12), and what the lists were last
+// built for.
+const activeChannels = () => (globalThis.ScmSettings?.activeInputs ? ScmSettings.activeInputs(channels)
+                 : Array.from({length: channels}, (_, c) => c + 1)).map(c => c - 1);
+let activeKey = "";
 function refillChannels() {
+    const act = activeChannels();
+    activeKey = `${channels}|${act.join(",")}`;
     const s = $("mt-add-ch"), keep = s.value;
     s.innerHTML = "";
-    for (let c = 0; c < channels; c++) s.add(new Option(`Channel ${c + 1}`, `${c}`));
-    if (keep && parseInt(keep, 10) < channels) s.value = keep;
+    for (const c of act) s.add(new Option(`Channel ${c + 1}`, `${c}`));
+    if (keep && act.includes(parseInt(keep, 10))) s.value = keep;
     const tc = $("mt-tr-ch"), tkeep = tc.value;
     tc.innerHTML = "";
-    for (let c = 0; c < channels; c++) tc.add(new Option(`Channel ${c + 1}`, `${c}`));
-    if (tkeep && parseInt(tkeep, 10) < channels) tc.value = tkeep;
+    for (const c of act) tc.add(new Option(`Channel ${c + 1}`, `${c}`));
+    if (tkeep && act.includes(parseInt(tkeep, 10))) tc.value = tkeep;
     panels.forEach(fillSettings);
     globalThis.ScmHistogram?.channels(channels);
 }

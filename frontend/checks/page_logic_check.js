@@ -3106,6 +3106,23 @@ console.log("the tone generator's level knob");
           run("noDataText()") === "no data" ? 1 : 0, 1, 0);
 }
 
+// ---- the active inputs (framework_plan.md, Sections 145.11 to 145.13) --------------------------------------------------
+console.log("the active inputs: the lists and the ticks");
+{
+    const three = fresh({input: Object.assign({}, baseState.input, {channels: 3}),
+                         scope: Object.assign({}, baseState.scope, {channel: 1}),
+                         active: {input_device: "Analog", inputs: [1, 3], output_device: "", outputs: []}});
+    deliver(JSON.stringify(three));
+    const texts = id => [...(elements[id].options || [])].map(o => o.text).join("|");
+    check(`the trigger's list: inputs 1 and 3, input 2 in use marked ("${texts("tchan")}")`,
+          texts("tchan") === "Channel 1|Channel 2 (not active)|Channel 3" ? 1 : 0, 1, 0);
+    check(`the spectrogram's list: the active inputs ("${texts("sg-chan")}")`,
+          texts("sg-chan") === "Channel 1|Channel 3" ? 1 : 0, 1, 0);
+    check("the scope's ticks: inputs 1 and 3 drawn, input 2 not (1 = yes)",
+          run("scopeShows(0) && !scopeShows(1) && scopeShows(2)") ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(fresh()));
+}
+
 // ---- the cross row, band power, clipped frames, spectrogram slices and pulse rows (framework_plan.md, Section 51) ---
 console.log("the cross row, band power, clipped frames, slices and pulse rows");
 {

@@ -40,13 +40,23 @@ const requestDraw = ScmDisplay.scheduler(["xy"], () => draw());
 
 // The X and Y lists follow the trace's channel count; a choice kept in the browser (data-persist) stays while that
 // channel exists. Defaults: input 1 along X, input 2 along Y.
+// The X and Y lists: the active inputs (framework_plan.md, Section 145.12), an input in use that they leave out kept and
+// marked "(not active)" (Section 145.13); built again only when what they offer changes.
 function channelLists(n) {
+    const act = (globalThis.ScmSettings?.activeInputs ? ScmSettings.activeInputs(n)
+                                                      : Array.from({length: n}, (_, c) => c + 1)).map(c => c - 1);
     for (const [id, dflt] of [["xy-x", 0], ["xy-y", Math.min(1, n - 1)]]) {
         const sel = $(id);
-        if (sel.options.length === n) continue;
-        const keep = sel.value !== "" ? parseInt(sel.value, 10) : (sel.dataset.restored ? parseInt(sel.dataset.restored, 10) : dflt);
-        sel.replaceChildren(...Array.from({length: n}, (_, c) => new Option(`Input ${c + 1}`, String(c))));
-        sel.value = String(Number.isFinite(keep) && keep < n ? keep : dflt);
+        const keep = sel.value !== "" ? parseInt(sel.value, 10)
+                                      : (sel.dataset.restored ? parseInt(sel.dataset.restored, 10) : dflt);
+        const extra = Number.isFinite(keep) && keep >= 0 && keep < n && !act.includes(keep) ? keep : -1;
+        const key = `${n}|${act.join(",")}|${extra}`;
+        if (sel.dataset.chans === key) continue;
+        sel.dataset.chans = key;
+        const all = extra >= 0 ? [...act, extra].sort((a, b) => a - b) : act;
+        sel.replaceChildren(...all.map(c => new Option(`Input ${c + 1}${c === extra ? " (not active)" : ""}`,
+                                                       String(c))));
+        sel.value = String(all.includes(keep) ? keep : all.includes(dflt) ? dflt : (all[0] ?? 0));
     }
 }
 const inputOf = axis => parseInt($(axis === "x" ? "xy-x" : "xy-y").value, 10);

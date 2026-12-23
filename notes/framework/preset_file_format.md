@@ -356,12 +356,17 @@ folder, and its files with forward slashes, which work on each:
 
 ### 6.1 The section's fields
 
-`audio_interface` holds `input` and `output`, each `{name, mode, rate, buffer, active}`, `buffer` and `active` optional; `active` lists the device's active channels from 1 (interfaces.md, Section 41.3), saved for the devices open and set, after the streams, for the device the preset names when it is the one open (framework_plan.md, Section 145.13). The loader finds
-the device by `name` (Section 6.2), checks the mode, the rate and the buffer, and reopens the direction if the device,
-mode, rate or buffer differs from the one open, waiting up to 15 s for it to run; a direction already open as the
-file has it is left running. Each direction is handled alone: when its device is not found, its rate or buffer is not
-offered, or it does not open, that direction is skipped with the reason, the other direction is still loaded, and the
-other sections are checked against the interface in use.
+`audio_interface` holds `input` and `output`, each `{name, mode, rate, buffer, active}`, `buffer` and `active` optional;
+`active` lists the device's active channels from 1 (interfaces.md, Section 41.3), saved for the devices open and set,
+after the streams, for the device the preset names when it is the one open (framework_plan.md, Section 145.13). An item
+of a section loaded that names an input the list leaves out (the trigger's, the spectrogram's, the cross pair's, the
+lock-in's demodulators', PLLs' and fast demodulators', the meters' panels' and traces', the FRA's, the Sweeps' and the
+Impedance page's) is set as the file has it and named in the report as not active; its page marks it (not active). The
+loader finds the device by `name` (Section 6.2), checks the mode, the rate and the buffer, and reopens the direction if
+the device, mode, rate or buffer differs from the one open, waiting up to 15 s for it to run; a direction already open
+as the file has it is left running. Each direction is handled alone: when its device is not found, its rate or buffer is
+not offered, or it does not open, that direction is skipped with the reason, the other direction is still loaded, and
+the other sections are checked against the interface in use.
 
 The mode `"asio"` names an ASIO driver, by its name in the registry as the Settings dialog shows it after "ASIO: "
 (framework_plan.md, Section 110.20). It is looked for among the drivers only, and the other modes among the system's
