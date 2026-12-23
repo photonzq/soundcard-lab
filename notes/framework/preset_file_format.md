@@ -296,7 +296,7 @@ it on; the report says that it loaded or why it did not. A `playback` entry make
 (`"kind": "stream"`), without switching it on; the load does not open the file, so a missing file is named by the
 Generator page when the source is switched on. Only Sources 1 to 6 take either. A WAV or RF64 table file is read only
 up to the end of its data, and one whose data holds more frames than a table takes (4 194 304, about 87 s at 48 kHz)
-is refused before it is read. A played file may state a sample rate from 1 Hz to 10 MHz; one outside is refused when
+is refused before it is read; a table resampled to the output's rate may be at most $2^{26}$ samples long (23 min at 48 kHz), and a longer result is refused before it is made. A played file may state a sample rate from 1 Hz to 10 MHz; one outside is refused when
 the source is switched on (framework_plan.md, Section 147.5).
 
 The `paths` entries are applied after the `generator` section's `signals` and before their outputs start. A source

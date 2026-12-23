@@ -35075,3 +35075,14 @@ check gives it a stand-in connection, as `gen_check` does.
 
 The interfaces are in interfaces.md, Sections 8.3, 8.13, 13.8, 36.2 to 36.4 and 36.7, and the file's rules in
 `preset_file_format.md`, Sections 1, 2, 5.4, 6.3, 7.4 and 7.5.
+
+### 147.7 A table resampled to at most $2^{26}$ samples, the user's choice
+
+Section 147.6 left one path open: a table file whose header states a low rate. The user chose a bound of $2^{26}$
+samples on the length the resampler makes (`kMaxResampledTable` in `arb_table.cpp`), 256 MiB of floats and 23 min at
+48 kHz. `arb_prepare` gives `arb_resample` the smaller of its caller's limit and that bound, and `arb_resample`
+refuses a longer result before it allocates anything, with its own reason ("resampled waveform is too long (DURATION;
+max DURATION)"). A table played at its own rate keeps the 32-bit limit of plan Section 57. The 4 194 304 frames
+stated at 47 Hz of Section 147.6, $4.28\times10^{9}$ samples at 48 kHz, are now refused at once (c2de47b2).
+`arb_table_check`'s `check_resampled_limit` shows it, nothing being kept, and the same samples played at their own
+rate are still taken (102 checks); `gen_check` passes (1837).
