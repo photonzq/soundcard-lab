@@ -34303,6 +34303,35 @@ every channel is active.
 I suggest kept per device: the channels one hides are those a device has and does not use, so the choice belongs to the
 device, and a device met for the first time shows everything.
 
+### 145.13 The user's choices: kept and marked, presets that carry the list, one list for each device
+
+The user took the suggestion in each of the three cases of Section 145.12:
+
+- **A channel made inactive under a page that uses it is kept and marked.** What is set or running keeps its channel,
+  and nothing stops; the page's list shows it as "Ch 3 (not active)" and offers only the active channels for a new
+  choice. The engine and the gateway go on computing what uses it, so the list limits what can be chosen, not what is
+  computed. The views are the exception that Section 145.11 already makes: the main page's scope and spectrum draw the
+  active channels only, an inactive channel's tick kept in the browser so that it comes back as it was, and the
+  correlation page, which builds its entries from the list (Section 145.10), drops an entry on an inactive channel the
+  same way, its tick kept.
+- **A preset carries the list, and an item naming a channel it leaves out is set and marked.** The preset's
+  `audio_interface` holds the active inputs and outputs of the devices it names, loaded right after the streams (preset
+  file format, Section 4.4), so that every later item is checked against the list loaded. An item naming a channel that
+  list leaves out is set, kept and marked as above, with a line in the report; an item naming a channel the device lacks
+  is skipped as now (preset file format, Section 4.5). Saving writes the lists in force for the devices open.
+- **One list for each device.** The gateway, and each browser's copy, keep a list for each device by its name as the
+  Settings dialog shows it, restored when that device opens again; a device seen for the first time starts with every
+  channel active, and so does every device while neither the gateway nor the browser holds a list. The browser's copy
+  holds the whole table and is written back by the rule of the kept forms (`follow.js`, Section 86.14), so a gateway
+  started afresh gets the table from the first page that connects.
+
+What the build adds to the interfaces, to be written into interfaces.md and preset_file_format.md with the code: the
+gateway's state carries the lists of the open devices and the Settings dialog sets them by a message of its own; every
+page's channel list reads them and marks a channel in use that they leave out; the preset's `audio_interface` gains the
+lists; the correlation page's settings carry the offset chosen for the output pairs (Section 145.12).
+
+Left, to be set when the page is built: the record lengths, the average's modes and counts, and their defaults.
+
 ## 146. The curve fit over a band taken from the zoom, several fits of one measurement, each band shown (design)
 
 The user asked whether the curve fit can be applied to one selected resonance only, then asked for a plan: "let's plan
