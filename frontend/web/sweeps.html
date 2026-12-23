@@ -213,8 +213,8 @@
             <canvas id="sw-c-imd" aria-label="Intermodulation against the axis chosen"></canvas>
         </div>
         <div id="sw-p-drive" class="panel plot" data-quantity="drive" hidden>
-            <div class="plot-head"><h2>Drive level</h2><button type="button" class="info" id="sw-p-drive-help-i" data-info="sw-p-drive-help" aria-label="Information">&#xE946;</button><span id="sw-p-drive-help" class="info-pop" popover="manual">The stimulus peak each point was measured at, which the automatic level set (the gear beside Start level), shown for a sweep made with it. A ring marks a point kept outside the band: at a ceiling, turned back, or at the count of measurements; a point left out, its input still at full scale at its last measurement, is ringed as clipping.</span><span id="sw-p-drive-cursor" class="cursor-readout small"></span></div>
-            <canvas id="sw-c-drive" aria-label="Drive level against the axis chosen"></canvas>
+            <div class="plot-head"><h2>Stimulus level</h2><button type="button" class="info" id="sw-p-drive-help-i" data-info="sw-p-drive-help" aria-label="Information">&#xE946;</button><span id="sw-p-drive-help" class="info-pop" popover="manual">The stimulus peak each point was measured at, which the automatic level set (the gear beside Start level), shown for a sweep made with it. A ring marks a point kept outside the band: at a ceiling, turned back, or at the count of measurements; a point left out, its input still at full scale at its last measurement, is ringed as clipping.</span><span id="sw-p-drive-cursor" class="cursor-readout small"></span></div>
+            <canvas id="sw-c-drive" aria-label="Stimulus level against the axis chosen"></canvas>
         </div>
     </section>
     <aside class="sweep-readings">
@@ -235,7 +235,7 @@
         <label for="sw-q-phase">Phase</label><input id="sw-q-phase" type="checkbox" data-q="phase" data-persist>
         <label for="sw-q-snr">SNR</label><input id="sw-q-snr" type="checkbox" data-q="snr" data-persist>
         <label for="sw-q-imd">Intermodulation</label><input id="sw-q-imd" type="checkbox" data-q="imd" data-persist>
-        <label for="sw-q-drive">Drive level</label><input id="sw-q-drive" type="checkbox" data-q="drive" checked data-persist>
+        <label for="sw-q-drive">Stimulus level</label><input id="sw-q-drive" type="checkbox" data-q="drive" checked data-persist>
     </div>
     <div class="buttons dialog-buttons"><button id="sw-plots-close" type="button">Close</button></div>
 </dialog>

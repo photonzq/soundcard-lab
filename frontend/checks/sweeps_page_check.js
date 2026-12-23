@@ -1088,7 +1088,7 @@ console.log("the delay shared with the FRA page (framework_plan.md, Section 89.7
 // The gear beside Start level, the popup beside the page (not modal; Close and Escape shut it); switched on, both
 // level fields show Auto, greyed, the step is greyed, the reference input is held only when one is chosen, and the
 // settings go to the gateway's form and the start message; the gateway's form into the popup; a result made with
-// it: the inner sweep named Automatic level, the Drive level plot shown, the marks in the CSV.
+// it: the inner sweep named Automatic level, the Stimulus level plot shown, the marks in the CSV.
 {
     const R = openPage({});
     R.deliver(state());
@@ -1153,7 +1153,7 @@ console.log("the delay shared with the FRA page (framework_plan.md, Section 89.7
     ap[1].auto_level_mark = 1;
     Object.assign(ap[2], {auto_level_mark: 4, clipped: true, gain_db: null, input_dbfs: null});
     R.deliver(resultMsg({run: 12, settings: aset, total: 3, points: ap, readings: []}));
-    yes("  a result made with it: the Drive level plot shown", !R.byId("sw-p-drive").hidden);
+    yes("  a result made with it: the Stimulus level plot shown", !R.byId("sw-p-drive").hidden);
     yes("  the inner sweep named Automatic level", R.byId("sw-key-chips").text.includes("Automatic level"));
     R.click("sw-export");
     const csv = csvSplit(R.blobs.at(-1).text).rest;
@@ -1163,7 +1163,7 @@ console.log("the delay shared with the FRA page (framework_plan.md, Section 89.7
         csv.slice(1, 4).map(l => l.split(",")[col]).join(",") === "0,1,4");
     R.deliver(resultMsg({run: 13, settings: Object.assign({}, settings, {order: "freqs_inner", levels_dbfs: [-20],
         freqs_hz: [100, 1000]}), total: 2, points: [point(0, 0, -20, 100), point(1, 0, -20, 1000)], readings: []}));
-    yes("  a sweep made without it: the Drive level plot hidden", R.byId("sw-p-drive").hidden);
+    yes("  a sweep made without it: the Stimulus level plot hidden", R.byId("sw-p-drive").hidden);
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : `${passed} of ${passed} checks pass`);

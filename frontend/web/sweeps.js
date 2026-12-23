@@ -610,7 +610,7 @@ function paintPlot(item, g) {
         }
         c.setLineDash([]);
         // a dot per point, the curve's dots in one path filled once, series by series; a ring where the point clipped
-        // or a stop rule acted, or, on the Drive level plot, where the automatic level kept it outside the band,
+        // or a stop rule acted, or, on the Stimulus level plot, where the automatic level kept it outside the band,
         // over the dots before it, as when each dot was filled on its own
         c.beginPath();
         for (let s = 0; s < nSeries; s++) {
@@ -1289,8 +1289,8 @@ function showPlots() {
     showDrivePanel();
     markPlots();
 }
-// The Drive level plot, ticked in Plots, only for a sweep made with the automatic level, whose points carry their
-// marks (framework_plan.md, Section 143.7).
+// The Stimulus level plot, ticked in Plots, only for a sweep made with the automatic level, whose points carry
+// their marks (framework_plan.md, Section 143.7).
 function showDrivePanel() {
     const r = shown();
     put($("sw-p-drive"), "hidden",

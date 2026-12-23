@@ -1536,7 +1536,7 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
     // automatic level the drive's ceiling is, and the start (at or under the ceiling) plays first.
     if (auto_level.on) {
         if (!auto_level_valid(auto_level)) return fit("Auto level settings invalid.");
-        if (!(auto_level.ceiling_dbfs <= 20.0 * std::log10(limit))) return fit("Drive ceiling above the limit.");
+        if (!(auto_level.ceiling_dbfs <= 20.0 * std::log10(limit))) return fit("Stimulus ceiling above limit.");
         if (auto_level.hold != AL_HOLD_RESPONSE && cfg.reference < 0) return fit("Auto level needs a reference.");
         // each step a pass with a ticket of its own (fra_refine_poll), at most 2^16 in a run
         if (cfg.points > 16000) return fit("Too many points for auto level.");

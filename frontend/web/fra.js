@@ -664,9 +664,9 @@ function nearestIndex(frequencies, f) {
     return best;
 }
 
-// The secondary plots fold to their heading (Coherence, SNR, Drive level, Distortion, Room acoustics), each remembered
-// in this browser, as the main page's plots are (app.js): the minimize button's glyph and title say what a click
-// does.
+// The secondary plots fold to their heading (Coherence, SNR, Stimulus level, Distortion, Room acoustics), each
+// remembered in this browser, as the main page's plots are (app.js): the minimize button's glyph and title say what a
+// click does.
 const FOLDABLE = ["coherence", "snr", "drive", "distortion", "room", "sti"];
 const foldKey = v => "scm-ui:/fra:minimized-" + v;
 function setFolded(v, on, draw = true) {  // draw: false while the page loads, before the plots exist

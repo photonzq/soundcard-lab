@@ -9,7 +9,7 @@
 //                  target_dbfs, band_db, ceiling_dbfs, other_ceiling_dbfs, start_dbfs, tries}; a field left empty or
 //                  out of its range gives its last valid value
 //   set(s)         the gateway's settings into the popup, field by field, the one with the focus left as typed
-//   valid()        whether the popup's fields hold valid values (the start at or under the drive's ceiling); if not,
+//   valid()        whether the popup's fields hold valid values (the start at or under the stimulus ceiling); if not,
 //                  the popup opens and the browser says which
 //   disable(off)   the popup's fields disabled while the page's form is
 //   applies(yes)   whether the page's present measurement uses it (the FRA's stepped sine): the level fields show Auto
@@ -24,7 +24,7 @@
 
 (() => {
     // Section 143.7's defaults, the user's: off, a target of -1 dBFS, a band of +-2 dB, ceilings of -0.5 dBFS on the
-    // drive and on the other input, a start of -15.5 dBFS (the ceiling less 15 dB, its own value), 4 measurements
+    // stimulus and on the other input, a start of -15.5 dBFS (the ceiling less 15 dB, its own value), 4 measurements
     const DEFAULTS = {on: false, hold: "response", target_dbfs: -1, band_db: 2, ceiling_dbfs: -0.5,
                       other_ceiling_dbfs: -0.5, start_dbfs: -15.5, tries: 4};
     const info = (id, text) => `<button type="button" class="info" id="${id}-i" data-info="${id}" ` +
@@ -54,23 +54,24 @@
         }
         const fields = [
             ["target", "target_dbfs", "Target (dBFS)", LEVEL, DEFAULTS.target_dbfs,
-             "The level held at the input, the peak of the fundamental. A point is measured again at the drive that " +
-             "brings it there (L<sub>out</sub> + L<sub>target</sub> − L<sub>in</sub>) until it lies in the band."],
+             "The level held at the input, the peak of the fundamental. A point is measured again at the stimulus " +
+             "level that brings it there (L<sub>out</sub> + L<sub>target</sub> − L<sub>in</sub>) until it lies in " +
+             "the band."],
             ["band", "band_db", "Band (± dB)", 'min="0.1" max="40" step="0.1"', DEFAULTS.band_db,
              "A point whose level held lies within the target ± the band is kept. The HP 35665A and 35670A default " +
              "to ±2 dB."],
-            ["ceiling", "ceiling_dbfs", "Drive ceiling (dBFS)", LEVEL, DEFAULTS.ceiling_dbfs,
-             "The drive never goes above it. A point that needs more is kept at the ceiling and marked."],
+            ["ceiling", "ceiling_dbfs", "Stimulus ceiling (dBFS)", LEVEL, DEFAULTS.ceiling_dbfs,
+             "The stimulus never goes above it. A point that needs more is kept at the ceiling and marked."],
             ["other", "other_ceiling_dbfs", "Other input's ceiling (dBFS)", LEVEL, DEFAULTS.other_ceiling_dbfs,
-             "The drive is never raised past the level that puts the input not held above this level. A point it " +
+             "The stimulus is never raised past the level that puts the input not held above this level. A point it " +
              "stops is kept there and marked."],
             ["start", "start_dbfs", "Start level (dBFS)", LEVEL, DEFAULTS.start_dbfs,
-             "The first point's drive, at or under the ceiling; each later point starts from the drive the point " +
-             "before called for, as HP's analysers do."],
+             "The first point's stimulus level, at or under the ceiling; each later point starts from the level the " +
+             "point before called for, as HP's analysers do."],
             ["tries", "tries", "Measurements a point", 'min="0" max="100" step="1"', DEFAULTS.tries,
              "The most measurements of one point, the first included; the last is then kept and marked. 0: no count. " +
-             "A measurement in which an input reaches full scale is never kept: the drive is lowered at once, and a " +
-             "point still overflowing at its last measurement is left out, marked clipped."],
+             "A measurement in which an input reaches full scale is never kept: the stimulus is lowered at once, and " +
+             "a point still overflowing at its last measurement is left out, marked clipped."],
         ];
         const numberRow = ([name, , label, attrs, value, help]) =>
             `<label for="${id(name)}">${label}${info(id(name) + "-help", help)}</label>` +
@@ -80,9 +81,9 @@
             `aria-labelledby="${id("title")}"><h2 id="${id("title")}">Automatic level</h2>` +
             '<div class="form">' +
             `<label for="${id("on")}">On${info(id("on") + "-help",
-                "Each point's drive set from what the point measured, as HP's dynamic signal analysers set their " +
-                "source level: one input held at the target within the band. The level field then shows Auto; each " +
-                "point's drive is kept with the result and drawn.")}</label>` +
+                "Each point's stimulus level set from what the point measured, as HP's dynamic signal analysers set " +
+                "their source level: one input held at the target within the band. The level field then shows Auto; " +
+                "each point's stimulus level is kept with the result and drawn.")}</label>` +
             // the focus on opening (the dialog's focusing steps), not on the information icon before it, whose focus
             // would show its bubble at once
             `<input id="${id("on")}" type="checkbox" autofocus>` +
@@ -131,15 +132,16 @@
 
         const numberOf = (name, key, whole) => {
             const f = $(name), v = Number(f.value);
-            const ok = f.value !== "" && Number.isFinite(v) && (typeof f.checkValidity !== "function" || f.checkValidity());
+            const ok = f.value !== "" && Number.isFinite(v) &&
+                (typeof f.checkValidity !== "function" || f.checkValidity());
             if (ok) last[key] = whole ? Math.round(v) : v;
             return last[key];
         };
-        // the start at or under the drive's ceiling (the engine's rule, auto_level.h)
+        // the start at or under the stimulus ceiling (the engine's rule, auto_level.h)
         function checkStart() {
             const start = Number($("start").value), ceiling = Number($("ceiling").value);
             $("start").setCustomValidity?.(Number.isFinite(start) && Number.isFinite(ceiling) && start > ceiling ?
-                "At most the drive's ceiling." : "");
+                "At most the stimulus ceiling." : "");
         }
         function value() {
             checkStart();

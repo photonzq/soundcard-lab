@@ -144,11 +144,11 @@ RESULT = {"type": "fra_result", "run": 77, "method": "stepped", "output": 0, "re
 
 
 async def drive_panel(cdp, args, live):
-    """The FRA page's Drive level panel for RESULT: shown, its marks drawn, the mark named at the cursor."""
+    """The FRA page's Stimulus level panel for RESULT: shown, its marks drawn, the mark named at the cursor."""
     await live[-1].send_str(json.dumps(RESULT))  # the page's own connection, as the gateway sends a result
     await asyncio.sleep(0.8)
     b = await boxes(cdp, ["fra-drive-panel", "fra-drive"])
-    check("FRA: a result made with the automatic level shows the Drive level panel",
+    check("FRA: a result made with the automatic level shows the Stimulus level panel",
           b["fra-drive-panel"] is not None and b["fra-drive"] is not None and b["fra-drive"]["width"] > 100,
           json.dumps(b))
     info = await cdp.js("document.getElementById('fra-result-info').textContent")

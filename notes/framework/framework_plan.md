@@ -33521,22 +33521,28 @@ Impedance pages, and in the gateway's sweeper for the Sweeps page.
   is noted as clipped, each point carries its mark, the readings name no level, the end message counts the points left
   out, and the output limits are judged at the drive's ceiling.
 - **The pages.** A gear beside the level field opens the popup (`frontend/web/auto_level_ui.js`): the tick box On, the
-  input held, the target, the band, the two ceilings, the start and the measurements of a point, each with its
-  information icon. Its four dBFS fields carry `data-negative-level` (Section 124). While it is on, the level field
-  shows Auto, greyed, in its own place, its value kept; on the Sweeps page both level fields show Auto and the level
-  step is greyed. The popup opens with the focus on its tick box, so that no information bubble opens with it. The FRA
-  page draws each point's drive in a Drive level panel, with a ring in the warning colour on each point kept outside the
-  band and a dot in the error colour on a point left out, names the mark at the cursor, gives the drives' range in the
-  result bar, and writes the drive and the mark into its CSV. The Sweeps page draws the drive as the quantity Drive
-  level, shown for a sweep made with the automatic level, rings the marked points there, names the inner sweep Automatic
-  level, and writes the mark into its CSV after `stopped_by`.
-- **Not built.** The Impedance page shows Auto and holds the settings, but it draws no drive: its result does not carry
-  the drive and the marks of the FRA rows it is computed from.
+  input held, the target, the band, the stimulus ceiling, the other input's ceiling, the start and the measurements of a
+  point, each with its information icon. Its four dBFS fields carry `data-negative-level` (Section 124). While it is on,
+  the level field shows Auto, greyed, in its own place, its value kept; on the Sweeps page both level fields show Auto
+  and the level step is greyed. The popup opens with the focus on its tick box, so that no information bubble opens with
+  it. The FRA page draws each point's stimulus level in a Stimulus level panel, with a ring in the warning colour on
+  each point kept outside the band and a dot in the error colour on a point left out, names the mark at the cursor,
+  gives the drives' range in the result bar, and writes the drive and the mark into its CSV. The Sweeps page draws it as
+  the quantity Stimulus level, shown for a sweep made with the automatic level, rings the marked points there, names the
+  inner sweep Automatic level, and writes the mark into its CSV after `stopped_by`.
+- **The Impedance page's readouts.** In place of a trace of the stimulus level, the user's choice, each plot's cursor
+  readout, the complex plane's too, ends with the stimulus level of the point at the cursor, ", Stim. -12.5 dBFS", for a
+  sweep made with the automatic level: the device's `impedance_result` carries `drive_dbfs`, row 11 of the run, when row
+  12 has a mark, its partial results too.
+- **The words.** The pages call what a measurement plays the stimulus (ui_audit.md, IMP-27), and so does the automatic
+  level, at the user's word: the popup's Stimulus ceiling, the Stimulus level panels, the Impedance readouts' Stim., and
+  the engine's refusal "Stimulus ceiling above limit.". These notes, the code and the data keep the name drive for the
+  stimulus level a point was measured at (`drive_dbfs`, the CSV columns, row 11).
 - **Checks.** `dsp_checks` (the rule, and seven runs of the stepped sine through the worker's loop, 1050 checks in all)
-  and `command_checks`; the gateway's `fra_check` (223), `impedance_check` (2160; its reference data with the new
-  settings, `scripts_archive/auto_level/reference_impedance_auto_level.py`), `sweep_check` (269: a flat device, a peak
-  of +20 dB that overflows the drive carried there twice before the point lies in the band, one try a point, the
-  reference input held at the ceiling, the level off, the refusals) and `preset_check`; the page checks of the FRA,
-  Sweeps and Impedance pages; and `frontend/checks/auto_level_render_check.py` in a headless Edge (the gear on the level
-  field's line, the popup, the Auto fields in the level fields' places, the settings sent, the Drive level panel and its
-  cursor).
+  and `command_checks`; the gateway's `fra_check` (223), `impedance_check` (2163; its reference data with the new
+  settings, `scripts_archive/auto_level/reference_impedance_auto_level.py`, and the stimulus level passed into the
+  Impedance result), `sweep_check` (269: a flat device, a peak of +20 dB that overflows the drive carried there twice
+  before the point lies in the band, one try a point, the reference input held at the ceiling, the level off, the
+  refusals) and `preset_check`; the page checks of the FRA, Sweeps and Impedance pages (the Impedance readouts' Stim.
+  among them); and `frontend/checks/auto_level_render_check.py` in a headless Edge (the gear on the level field's line,
+  the popup, the Auto fields in the level fields' places, the settings sent, the Stimulus level panel and its cursor).

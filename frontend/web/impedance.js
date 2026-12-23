@@ -91,13 +91,13 @@ function send(m) {
 }
 function settings(m) { send({action: "settings", ...m}); }
 // The automatic level's gear beside the level field (auto_level_ui.js; framework_plan.md, Section 143.7): each
-// sweep's drive set point by point, the current through the device held by default (U1 - U2, the voltage across
+// sweep's stimulus set point by point, the current through the device held by default (U1 - U2, the voltage across
 // R), so that the impedance is measured at a constant current; its settings go to the gateway as the page's others.
 const autoUi = ScmAutoLevel.mount({prefix: "imp", gear: $("auto-gear"), levels: [$("level")],
     holds: [["difference", "Current"], ["response", "U2"], ["reference", "U1"]], hold: "difference",
     holdHelp: "What is held at the target: the current through the device, as U1 − U2, the voltage across the " +
         "reference resistor R, which is the current times R, so that the impedance is measured at a constant " +
-        "current; U2, the voltage across the device; or U1, the drive at the resistor's top. The inputs not held " +
+        "current; U2, the voltage across the device; or U1, the stimulus at the resistor's top. The inputs not held " +
         "never go above their ceiling."});
 autoUi.onChange(() => { if (autoUi.valid()) settings({auto_level: autoUi.value()}); });
 const num = el => Number(el.value);
@@ -857,7 +857,7 @@ function drawResponse() {
         const defaultHint = raw ? (tsOverlay ? "dashed: uncorrected / T/S fit" : "dashed: uncorrected") :
             tsOverlay ? "dashed: T/S fit" : "";  // the fit's overlay named also with Uncorrected off
         put($(name + "-cursor"), cursor !== null ? cursorFrequency(f, cursor) + ": " + quantity(key, result.rep[key][cursor]) +
-            (raw ? "  (uncorrected " + quantity(key, raw[cursor]) + ")" : "") : defaultHint);
+            (raw ? "  (uncorrected " + quantity(key, raw[cursor]) + ")" : "") + stimulusText(cursor) : defaultHint);
     }
     showCursorTable();
     if (imp) showDefinitions(imp.cfg.mode, imp.used);
@@ -883,7 +883,15 @@ function drawNyquist(p) {
     }
     p.unclip();
     put($("nyquist-cursor"), cursor !== null ? cursorFrequency(result.f, cursor) + ": " + si(re[cursor], "Ω") + ", " +
-        si(im[cursor], "Ω") + " j" : "");
+        si(im[cursor], "Ω") + " j" + stimulusText(cursor) : "");
+}
+
+// The stimulus level the point at index i was measured at, for a sweep made with the automatic level
+// (framework_plan.md, Section 143.8; the result's drive_dbfs): ", Stim. -12.5 dBFS", the plots' readouts' last
+// part; nothing for a sweep without it.
+function stimulusText(i) {
+    const v = result?.drive_dbfs?.[i];
+    return Number.isFinite(v) ? `, Stim. ${v.toFixed(1)} dBFS` : "";
 }
 
 function showCursorTable() {

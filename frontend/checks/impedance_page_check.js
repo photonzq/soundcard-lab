@@ -708,6 +708,32 @@ $("abs").dispatch("click", {offsetX: 60, offsetY: 20});
 checkText("IMP-32: another click releases it at the pointer", $("defs-at").textContent, atFollow);
 $("abs").dispatch("pointerleave");
 checkText("IMP-32: released, the pointer leaving clears it", $("defs-at").textContent, "(values at the cursor)");
+// the stimulus level at the cursor (framework_plan.md, Section 143.8): a sweep made with the automatic level
+// carries each point's, which the plots' readouts end with; a sweep without it names none
+{
+    const auto = {type: "impedance_result", run: 21, measured_at: now, mode: "series", r: {ohm: 100}, used: ["thru"],
+        skipped: [], set_name: "", f: [100, 1000, 10000], rep: Object.fromEntries(keys.map(k => [k, [1, 2, 3]])),
+        raw_re: [100, 100, 100], raw_im: [0, 0, 0], flags: [0, 0, 0], flag_names: {}, z_re: [1, 2, 3],
+        z_im: [0, 0, 0], params: {}, coherence: [1, 1, 1], h_re: [0.5, 0.5, 0.5], h_im: [0, 0, 0],
+        drive_dbfs: [-12.5, -3, null]};
+    deliver(auto);
+    run("cursor = 1; drawResponse()");
+    check(`the stimulus at the cursor: the |Z| readout ends with it ("${$("abs-cursor").textContent}"; 1 = yes)`,
+          $("abs-cursor").textContent.endsWith(", Stim. -3.0 dBFS") ? 1 : 0, 1, 0);
+    check(`  and the phase readout ("${$("phase-cursor").textContent}"; 1 = yes)`,
+          $("phase-cursor").textContent.endsWith(", Stim. -3.0 dBFS") ? 1 : 0, 1, 0);
+    checkText("  the readout's own text before it", $("abs-cursor").textContent.split(", Stim.")[0].split(": ")[0],
+              run("cursorFrequency(result.f, 1)"));
+    run("cursor = 2; drawResponse()");
+    check(`  a point without one names none ("${$("abs-cursor").textContent}"; 1 = none)`,
+          $("abs-cursor").textContent.includes("Stim.") ? 0 : 1, 1, 0);
+    deliver(Object.assign({}, auto, {run: 22, drive_dbfs: undefined}));
+    run("cursor = 1; drawResponse()");
+    check(`  a sweep made without the automatic level names none ("${$("abs-cursor").textContent}"; 1 = none)`,
+          $("abs-cursor").textContent.includes("Stim.") ? 0 : 1, 1, 0);
+    run("cursor = null; drawResponse()");
+    deliver(Object.assign({}, auto, {run: 3, drive_dbfs: undefined}));  // run 3 shown again, as the checks after need
+}
 check(`IMP-33: the result's time in 24 hours, hh:mm:ss ("${$("result-info").textContent}"; 1 = yes)`,
       /^Run 3 at \d\d:\d\d:\d\d · series mode/.test($("result-info").textContent) ? 1 : 0, 1, 0);
 const d0 = new Date((now - 200000) * 1000), two = n => String(n).padStart(2, "0");

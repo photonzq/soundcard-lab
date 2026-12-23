@@ -93,7 +93,21 @@ struct Reading {
     std::string check, found;
     // the run's shortest and longest point's dwell (ms; framework_plan.md, Section 90), below 0 when not known
     double dwell_ms = -1.0, dwell_max_ms = -1.0;
+    // the drive each point was measured at (dBFS), for a run made with the automatic level; empty otherwise
+    // (framework_plan.md, Section 143.8; drive_of)
+    RVec drive;
 };
+
+// The drive of each point of a run made with the automatic level: row 11 of the stepped table, when row 12, the
+// automatic level's marks, has a value; empty for a run without it, whose row 11 is its one level (interfaces.md,
+// Section 13.11).
+static RVec drive_of(const std::vector<std::vector<double>>& rows) {
+    if (rows.size() < 13 || rows[0].empty()) return {};
+    if (std::none_of(rows[12].begin(), rows[12].end(), [](double v) { return std::isfinite(v); })) return {};
+    RVec d = rows[11];
+    d.resize(rows[0].size(), kNaN);
+    return d;
+}
 
 struct ResultArrays {
     RVec f;
@@ -932,9 +946,11 @@ static double device_rate() { return settings_rate(g_device.settings); }  // the
 // The impedance_result message of a sweep f, h, coh of run `run`, measured at t (rate: its sample rate, for the band
 // edge's flag): the impedance corrected with the calibration in force and everything the page draws. partial marks the
 // points so far of a sweep that still measures (impedance_plan.md, Section 9.6); arrays, when given, takes what the CSV
-// and the Files page's trace keep.
+// and the Files page's trace keep; drive, each point's stimulus level under the automatic level (empty without it),
+// goes into the message as drive_dbfs for the page's readouts (framework_plan.md, Section 143.8).
 static std::string result_message(int64_t run, double t, const RVec& f, const CVec& h, const RVec& coh, double rate,
-                                  bool partial, double dwell_ms, double dwell_max_ms, ResultArrays* arrays) {
+                                  bool partial, double dwell_ms, double dwell_max_ms, ResultArrays* arrays,
+                                  const RVec& drive) {
     std::vector<std::string> used;
     ImpResult res = correct_with(f, h, &used);
     std::vector<int64_t> bits = imp_flags(is_series(), f, res, g_cfg.r.ohm, &coh, rate, kImpLimits);
@@ -974,6 +990,7 @@ static std::string result_message(int64_t run, double t, const RVec& f, const CV
     jset_val(d, m, "raw_re", jlist(d, re_of(res.z_raw)));
     jset_val(d, m, "raw_im", jlist(d, im_of(res.z_raw)));
     jset_val(d, m, "coherence", jlist(d, coh));
+    if (!drive.empty() && drive.size() == f.size()) jset_val(d, m, "drive_dbfs", jlist(d, drive));
     yyjson_mut_val* fl = yyjson_mut_arr(d);
     for (int64_t b : bits) yyjson_mut_arr_add_sint(d, fl, b);
     jset_val(d, m, "flags", fl);
@@ -1006,7 +1023,7 @@ static bool recompute() {
         g_has_arrays = false;
     } else {
         g_result = result_message(g_device_run, g_device_t, g_device.f, g_device.h, g_device.coh, device_rate(), false,
-                                  g_device.dwell_ms, g_device.dwell_max_ms, &g_arrays);
+                                  g_device.dwell_ms, g_device.dwell_max_ms, &g_arrays, g_device.drive);
         g_has_arrays = true;
     }
     send_result(-1);
@@ -1195,6 +1212,7 @@ void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>
     reading.run = std::to_string(run);
     reading.dwell_ms = dwell_ms;
     reading.dwell_max_ms = dwell_max_ms;
+    reading.drive = drive_of(rows);
     std::string role = g_pending_role;
     if (role == "device") {
         g_device = reading;
@@ -1246,7 +1264,7 @@ void impedance_on_fra_partial(int64_t run, const std::vector<std::vector<double>
     imp_from_fra_rows(rows, &f, &h, &coh);
     if (f.empty()) return;
     g_partial_last = result_message(run, now_s(), f, h, coh, settings_rate(g_pending_settings), true, dwell_ms,
-                                    dwell_max_ms, nullptr);
+                                    dwell_max_ms, nullptr, drive_of(rows));
     send_view(V_IMPEDANCE, g_partial_last, false);
 }
 

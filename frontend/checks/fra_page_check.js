@@ -332,15 +332,15 @@ check("SNR: a stepped result with the SNR row shows the SNR panel (1 = shown)", 
     check("SNR scale: no label between the 10 dB steps or past them (count of 5, 45, 65 and 80 found)",
           ["5", "45", "65", "80"].filter(l => drawn.includes(l)).length, 0, 0);
 }
-// The Drive level panel (framework_plan.md, Section 143.7): hidden for a stepped run without the automatic level
+// The Stimulus level panel (framework_plan.md, Section 143.7): hidden for a stepped run without the automatic level
 // (its row 12 missing), shown with it; the result bar gives the drives' range, the CSV the drive and the marks.
 deliver({...steppedRes, rows: [...steppedRes.rows, [42.5, 61.25], [-20, -20], [null, null]]});
-check("Drive level: a stepped run without the automatic level hides the panel (1 = hidden)",
+check("Stimulus level: a stepped run without the automatic level hides the panel (1 = hidden)",
       $("drive-panel").hidden ? 1 : 0, 1, 0);
 deliver({...steppedRes, rows: [...steppedRes.rows, [42.5, 61.25], [-12.5, -0.5], [0, 1]]});
-check("Drive level: a run with the automatic level shows the panel (1 = shown)", $("drive-panel").hidden ? 0 : 1,
+check("Stimulus level: a run with the automatic level shows the panel (1 = shown)", $("drive-panel").hidden ? 0 : 1,
       1, 0);
-check("Drive level: the result bar gives the drives' range (1 = yes)",
+check("Stimulus level: the result bar gives the drives' range (1 = yes)",
       $("result-info").textContent.includes("at the automatic level, -12.50 to -0.50 dBFS") ? 1 : 0, 1, 0);
 {
     let blob = null;
@@ -350,9 +350,9 @@ check("Drive level: the result bar gives the drives' range (1 = yes)",
     vm.runInContext("saveResultCsv(result, 7)", sandbox);
     [sandbox.Blob, sandbox.URL] = kept;
     const lines = blob ? csvSplit(blob.text).rest : [];
-    checkText("Drive level: the CSV's header ends in the drive and the mark", lines[0] || "",
+    checkText("Stimulus level: the CSV's header ends in the drive and the mark", lines[0] || "",
               "frequency_hz,gain_db,phase_deg,thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc,snr_db,drive_dbfs,auto_level_mark");
-    checkText("Drive level: the 1 kHz line, at the ceiling (mark 1)", lines[2] || "",
+    checkText("Stimulus level: the 1 kHz line, at the ceiling (mark 1)", lines[2] || "",
               "1000,0,0,-80,-85,-90,-95,61.25,-0.5,1");
 }
 {

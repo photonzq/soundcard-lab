@@ -1492,6 +1492,36 @@ static void auto_level() {
     if (g_sent.size() - first == 1) check_number("  at the page's level (dBFS)", g_sent[first].args[2], -12.0, 0.0);
     end_run();
     send(R"({"type":"impedance","action":"settings","auto_level":{"on":false,"hold":"difference"}})");
+
+    // The device's sweep made with the automatic level: its result carries each point's drive (row 11 of the stepped
+    // table) as drive_dbfs for the page's readouts, the partial results too; a sweep whose row 12 has no mark (made
+    // without it) carries none (framework_plan.md, Section 143.8).
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const std::vector<double> nans(3, nan);
+    std::vector<std::vector<double>> rows = {{100.0, 1000.0, 10000.0}, {-6.0206, -6.0206, -6.0206}, {0.0, 0.0, 0.0},
+                                             nans, nans, {1.0, 1.0, 1.0}, nans, nans, nans, nans, nans,
+                                             {-12.5, -3.0, -20.0}, {0.0, 1.0, 4.0}};
+    auto drive_in = [](const std::string& text) {
+        yyjson_doc* d = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+        yyjson_val* a = d ? get(yyjson_doc_get_root(d), "drive_dbfs") : nullptr;
+        RVec v = a ? rvec(a) : RVec();
+        const bool there = a != nullptr;
+        if (d) yyjson_doc_free(d);
+        return std::make_pair(there, v);
+    };
+    send(R"({"type":"impedance","action":"measure","role":"device"})");
+    impedance_on_fra_partial(g_run_no, rows, 0, 1, 240.0, 240.0);
+    const auto partial = drive_in(impedance_partial_text());
+    check_int("the device's sweep under the automatic level: its partial result carries drive_dbfs (1 = yes)",
+              partial.first ? 1 : 0, 1);
+    impedance_on_fra_result(g_run_no, rows, 0, 1, 240.0, 240.0);
+    const auto whole = drive_in(impedance_result_text());
+    check_rvec("  and its result, the drive of each point (dBFS)", whole.second, {-12.5, -3.0, -20.0}, 0.0);
+    rows[12] = nans;  // a sweep made without the automatic level: its row 11 is its one level, no drive given
+    rows[11] = {-20.0, -20.0, -20.0};
+    send(R"({"type":"impedance","action":"measure","role":"device"})");
+    impedance_on_fra_result(g_run_no, rows, 0, 1, 240.0, 240.0);
+    check_int("a sweep made without it: no drive_dbfs (1 = none)", drive_in(impedance_result_text()).first ? 0 : 1, 1);
     gw_set_command_hook(nullptr);
 }
 
