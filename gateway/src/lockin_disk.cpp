@@ -105,7 +105,10 @@ void drop_all(LockinDisk* h) {
 // Files of this kind left in the folder by an earlier run: their indices belong to a lock-in stream that is gone.
 void remove_leftovers(LockinDisk* h) {
     std::error_code ec;
-    for (const auto& e : fs::directory_iterator(fs_path(h->dir), ec)) {
+    // every step with an error code, so that a folder that fails while it is read (a network share, a disk
+    // taken out) ends the walk instead of throwing (framework_plan.md, Section 147.8)
+    for (fs::directory_iterator it(fs_path(h->dir), ec), end; !ec && it != end; it.increment(ec)) {
+        const fs::directory_entry& e = *it;
         const std::string name = fs_text(e.path().filename());
         if (name.rfind("seg-", 0) == 0 && name.size() > 8 && name.substr(name.size() - 4) == ".lkh") {
             std::error_code ec2;
