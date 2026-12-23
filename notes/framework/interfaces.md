@@ -1184,7 +1184,9 @@ wording ("Loop about 12.3 ms, crossover about 14 Hz."). While a frequency-respon
 generator's diagram says so and its On boxes wait.
 
 The engine's refusals name the setting at fault, for example "time constant must be above 0", "channel A not in the
-input", "amplitude limits: 0 to 1 FS", "overlap out of range" or, for a source, "1 to 4 tones". A reply holds at most 31
+input", "amplitude limits: 0 to 1 FS", "overlap out of range" or, for a source, "1 to 4 tones"; and since
+framework_plan.md, Section 147.5, "time constant at most 10000 s", "mean longer than 2^26 frames" (a synchronous mean)
+and "period: power of 2, 16 to 2^24" (a periodic noise's or a multitone's). A reply holds at most 31
 characters (`CommandRecord.reply`, 32 bytes of the 256-byte record every client shares), so every reply is written to
 fit; the full explanation goes to the engine's console. The owner decided to keep the field at 32 bytes rather than
 change the shared record's layout. For the lock-in demodulators, the PLLs, the fast demodulators and the controller the
@@ -1960,6 +1962,16 @@ open Settings (the gear at the top right of any page), refresh the device list a
 For checks, the environment variable `SCM_TEST_DEVICE_LOSS=input:S` or `output:S` makes the engine end that stream S
 seconds after its start as a lost device would (the thread stopped, `EV_DEVICE_LOST` written, the loop's end
 `LOOP_DEVICE_LOST`); `frontend/checks/device_loss_live_check.py` uses it.
+
+### 8.13 An error inside the gateway
+
+The gateway catches a C++ exception at four boundaries (framework_plan.md, Section 147.5, fix E): a task (`gw_spawn`),
+a page message, an HTTP request (a route) and a pass of the main loop. What threw is abandoned and the gateway goes
+on: a task ends, a message ends where it was, a request is answered 500 with the text "Not done: " and the error's
+words, and the main loop goes on with its next pass. The console has one line, "WHERE stopped on an error and was
+abandoned; the gateway goes on: WHAT", the same words at most once in 10 s. A preset's load that stops on an error is
+answered as a refused load (Section 36.4). A stack overflow and a corrupted heap cannot be caught; the paths to them
+that framework_plan.md, Section 147, found are closed where they start.
 
 ## 9. Colours and fonts of the page
 
@@ -3871,7 +3883,8 @@ section carries `fit` (`preset_file_format.md`, Section 7.7).
 **Programs.** `POST /api/v1/message` takes the request as a page's (Section 39.2); its `wait` also waits for a fit the
 remote page asked for, until the reply is sent, and the reply is among the answer's `messages`. A page message may be
 1 MiB, on the WebSocket and on that route (it was 64 KiB): room for a request of some thousands of points, about 80 kB
-for a gated impulse response's 1800.
+for a gated impulse response's 1800. Like every JSON the gateway reads, it may nest 64 levels at most, the message's
+own object the first (framework_plan.md, Section 147.5, fix A); a deeper one is dropped as no message.
 
 ### 13.9 The measurement and the curve fit as MATLAB and Python scripts
 
@@ -8710,7 +8723,16 @@ byte-order mark is passed over (`preset_parse`), comments and trailing commas ar
 An interface's `name` is matched against the device list exactly, then with Windows' instance number taken out
 ("(3- E2x2)" read as "(E2x2)"), and, when it holds `?` or `*`, as a pattern without regard to case (`?` one
 character, `*` any run, none included). A pattern that finds more than one device takes the first in the device
-list, and the report names the others in a note.
+list, and the report names the others in a note. The pattern is matched in one pass that goes back only to the last
+`*`, so that its time grows with the name's length times its own.
+
+What a file may hold is bounded (framework_plan.md, Sections 147.5 and 147.6): at most 16 MiB, a larger file being left
+out of the list and refused unread; JSON nested 64 levels at most; the lock-in's first 8 demodulators, 2 PLLs and 2
+fast demodulators, the items past them skipped with one line of the report; a row, an input or a control named twice
+in one object loaded once, from its first entry, with one line for the others. A source's `burst_period` and
+`burst_on` go to the gateway as a message of their own after the source's: numbers set the bursts, a period of 0 or
+`null` turns them off, and a source that leaves both out keeps them; a source that is off keeps them, and they start
+with it.
 
 ### 36.3 Routes
 
@@ -8718,7 +8740,7 @@ list, and the report names the others in a note.
 |---|---|
 | `GET /api/presets` | `{items: [{file, name, note, saved_utc, program, source, bytes, sections}], folder}`, newest first: the files of the data folder's `presets/` (`source` "preset", `file` `presets/NAME.json`) and each saved snapshot's `preset.json` (`source` "snapshot", `file` `snapshots/NAME/preset.json`) |
 | `GET /api/preset/current.json` | A preset of the settings now, named `preset-YYYYMMDD-HHMMSS` (UTC), as a download; nothing is written |
-| `GET /api/preset/file/FILE` | The file `FILE` of the list, as a download; 404 for any other path. `presets/NAME.json` takes letters, digits, spaces, `.`, `-` and `_` in `NAME`; `snapshots/NAME/preset.json` the same without spaces |
+| `GET /api/preset/file/FILE` | The file `FILE` of the list, as a download; 404 for any other path. `presets/NAME.json` takes letters, digits, spaces, `.`, `-` and `_` in `NAME`; `snapshots/NAME/preset.json` the same without spaces; 404 with the reason for a file larger than 16 MiB |
 
 ### 36.4 Messages
 
@@ -8736,7 +8758,10 @@ list, and the report names the others in a note.
 (`replies` key `presets.message`, Section 8.3): "Saved presets/NAME.json.", "A preset named NAME exists; save again
 to replace it, or choose another name.", "Deleted FILE.", "Loading NAME: SECTION…" while a load runs (the section it
 has reached), "Loaded NAME." or "Loaded NAME: N items skipped, see the report", and the refusals beginning "Not
-saved", "Not deleted", "Not loaded" or "A preset is loading". When the load ends, the asking page alone gets
+saved", "Not deleted", "Not loaded" or "A preset is loading". A load from the list refuses a file larger than
+16 MiB ("Not loaded: NAME is larger than 16 MiB, the most a preset may be."), and a load that stops on an error inside
+the gateway ends with "Not loaded: NAME stopped on an error (WHAT); what it set before stays." and takes the next load
+(Section 8.13). When the load ends, the asking page alone gets
 `{type: "preset_report", name, lines: [{section, kind, text}], skipped, notes}` with `kind` "set", "skipped" or
 "note"; the gateway prints the same lines in its console.
 
@@ -8792,6 +8817,11 @@ gear's section, the load and report windows), `files_page_check.js` (the Presets
 `sweeps_page_check.js`, `meters_page_check.js`, `filters_page_check.js` and `page_logic_check.js` (the pages following
 the kept settings), and `frontend/checks/preset_live_check.py` (with the engine: save, every tool changed and loaded
 back, the example's eight demodulators, the skips, the patterns, a snapshot's preset, Delete); plan, Section 86.17.
+A malformed file's paths (plan Section 147): `preset_check.cpp`'s `check_nesting_limit`, `check_bounded_work`,
+`check_preset_size`, `check_exception_boundary` and `check_sources_start`; `arb_table_check.cpp`'s `check_rf64_walk`
+and `check_table_file_extent`; `arb_stream_check.cpp`'s rates; `calibration_check.cpp`'s name outside the code page;
+the engine's `dsp_checks.cpp` (`check_lockin_limits`) and `command_checks.cpp` (`check_period_limit`); plan,
+Section 147.6.
 
 ## 37. The absolute time in every CSV's header
 

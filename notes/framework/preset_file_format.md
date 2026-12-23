@@ -27,7 +27,8 @@ chooses (by default `soundcard-recordings` in the user's home folder). Each `.js
 `soundcard-preset` is listed in the Settings dialog's list Saved and in the Files page's table Presets, with the
 `name`, `note` and `saved_utc` it holds; the list also holds each saved snapshot's `snapshots/NAME/preset.json`.
 A file that is not JSON, or whose `format` is another, is left out of the lists without a message, so a file that
-does not appear has most likely a fault in its text (Section 2).
+does not appear has most likely a fault in its text (Section 2). A file larger than 16 MiB is left out as well, and
+a load from the list refuses it (framework_plan.md, Section 147.5).
 
 A file copied into the folder by hand appears the next time the list is read: when the Settings dialog opens, or on
 the Files page within three seconds. Its file name is the one it is loaded by, and the gateway loads only names made
@@ -62,6 +63,9 @@ The file is JSON as RFC 8259 defines it [R1], encoded as UTF-8, read strictly by
   point wherever the program wants one; where it wants a whole number (an input, an output, a harmonic, `nfft`), a
   fraction is refused or rounded as the field says.
 - **`true`, `false` and `null`** in lower case; `null` has the meanings Section 4 gives.
+
+- **At most 64 levels of nesting.** Each object or list inside another counts as a level, the file's own object the
+  first; a file nested deeper is refused whole, as one that is not JSON. A saved preset needs far fewer.
 
 A file whose text is refused is answered on the reply line with "Not loaded: the file is not JSON." when loaded from
 the list, and with "Not opened: ..." and the browser's reason when opened with From a file.
@@ -289,7 +293,10 @@ the file on disk is spelt.
 A `tables` entry loads the table into the source and makes it a table source (`"kind": "table"`), without switching
 it on; the report says that it loaded or why it did not. A `playback` entry makes the source a file player
 (`"kind": "stream"`), without switching it on; the load does not open the file, so a missing file is named by the
-Generator page when the source is switched on. Only Sources 1 to 6 take either.
+Generator page when the source is switched on. Only Sources 1 to 6 take either. A WAV or RF64 table file is read only
+up to the end of its data, and one whose data holds more frames than a table takes (4 194 304, about 87 s at 48 kHz)
+is refused before it is read. A played file may state a sample rate from 1 Hz to 10 MHz; one outside is refused when
+the source is switched on (framework_plan.md, Section 147.5).
 
 The `paths` entries are applied after the `generator` section's `signals` and before their outputs start. A source
 named in both should therefore have the same kind in `signals` (`"table"` or `"stream"`, with `on`, its level and its
@@ -405,6 +412,8 @@ were checked against the input in use".
 - **Spaces count.** A space in the pattern must be in the name. This is why `Analog 1/2 (*E2x2)` is the pattern to
   find the E2x2's first input pair whatever Windows numbered it: `*` takes "3- " or nothing. With a space before the
   name, `Analog 1/2 (* E2x2)` finds "(3- E2x2)" but not the unnumbered "(E2x2)", which has no space after the bracket.
+- **A pattern is matched in one pass** that goes back only to the last `*`, so that a pattern of many `*` takes no
+  longer than its length times the name's.
 - **The first match in the list is taken**, so a pattern that is too wide may take another device: `*` alone takes
   the first device listed, which on Linux is "Default input (PipeWire)" or "Default output (PipeWire)".
 
@@ -545,11 +554,15 @@ input's rate, or that input is skipped.
 | The variant | By kind, named: `wave`: `shape` `"square"`, `"triangle"` or `"sawtooth"`; `sweep`: `sweep` `"exponential"`, `"synchronized"` or `"linear"`; `white`: `distribution` `"uniform"` or `"gaussian"`; `periodic`: `colour` `"white"`, `"pink"` or `"speech"` (IEC 60268-16's speech spectrum, framework_plan.md, Section 106.9); `multitone`: `phases` `"schroeder"`, `"random"` or `"zero"`; `pass`: `ring` `"filtered"` or `"raw"`; `control`: `quantity` `"x"`, `"y"`, `"r"`, `"phase"` or `"controller"`; `table`: `play` `"cycle"`, `"loop"` or `"once"` (names without regard to case) |
 | The kind's fields | `wave`: `freq`, `duty`, and `pulse_width` with `pulse_unit` (`"samples"` or `"us"`) for a square set by its width (framework_plan.md, Section 126.7), saved only while set; `dc`: `value`; `white`, `pink`: `seed`; `periodic`: `period`, `seed`, `freq`, `freq2` (the band, Hz); `multitone`: `tones` (up to four `[Hz, dBFS]` pairs, each tone at its own level), `period`, `signal` (the standard signal its tones came from, `"smpte"`, `"din"`, `"din70"`, `"ccif"`, `"ccif13"`, `"aes17md"`, `"aes17dfd"`, `"borberly"`, `"cordell"` or `"klingelnberg"`, framework_plan.md, Section 123; absent for a custom multitone); `mls`: `order`; `sweep`: `freq`, `freq2`, `length`, `fade_ms`, `repeat`; `pass`: `gain_db`, `input` (from 1); `control`: `scale`, `offset`, `demod` (from 1); `table`: `freq`; `stream`: `stream_channel`, `stream_rate_mode`, `stream_loop`, `gain_db` |
 | `level_db`, `ramp_ms`, `phase_deg` | The level in dBFS (peak, the peak of the tones' sum for a multitone, or rms referred to a full-scale sine for the noises), the ramp in ms, the phase in degrees |
-| `burst_period`, `burst_on` | Seconds: the bursts' period and on time |
+| `burst_period`, `burst_on` | Seconds: the bursts' period and on time. They are sent after the source's other fields, so that a source that is off keeps them and they start with it. A period of 0 or `null` turns the bursts off; a source that leaves both out keeps its bursts |
 | `table` | For `kind` `"table"`: `{preset, normalize, rate_mode}` loads a built-in table, `preset` one of `"half_sine"`, `"harm13"`, `"sinc"`, `"damped_sine"`, `"chirp_burst"`, `"dim30"`, `"dim100"`, `"jtest16"` and `"jtest24"`; a table from a file is named in `paths.tables` instead (Section 5.4). A saved preset writes `{left_out}` for a table it could not keep. |
 | `file_left_out` | Written by a saved preset for a played file, which only `paths.playback` can name |
 | `outputs` | A list of outputs, `"all"`, or `[]` for no output |
 | `on` | `true` starts it at the end of the load (Section 4.2) |
+
+A row named twice in `signals`, `filters` or `modulation`, or in the `paths` section's `tables` or `playback`
+(names compared without regard to case), is loaded once, from its first entry; the report has one line for the
+others.
 
 ### 7.5 Lock-in
 
@@ -560,6 +573,9 @@ input's rate, or that input is skipped.
 | `plls` | Up to 2 members, each `{on, channel, f_start, bandwidth, lock_limit, min_amplitude}`: `channel` the input from 1; `f_start` Hz, 0 to find it; `bandwidth` Hz; `lock_limit` rad rms; `min_amplitude` full scale |
 | `fast` | Up to 2 members, each `{on, input, ref, tone, freq_hz, harmonic, phase_deg, poles, tau}`: `ref` `"generator"` or `"oscillator"`; `tone` 1 to 4; `poles` 1 or 2 |
 | `ctl` | `{on, demod, quantity, actuator, tone, setpoint, kp, ki, out_min, out_max, slew}`: `demod` the fast demodulator, 1 or 2; `quantity` `"x"`, `"y"`, `"r"` or `"phase"`; `actuator` `"amplitude"`, `"phase"` or `"frequency"`; `tone` 1 to 4 |
+
+Items past these counts, a ninth demodulator or a third PLL or fast demodulator, are skipped with one line of the
+report.
 
 ### 7.6 Meters
 
