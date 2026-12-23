@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 
 #include "gen_commands.h"
 #include "record_files.h"
@@ -231,6 +232,87 @@ bool arb_decode_wav(const uint8_t* data, size_t len, int channel, ArbDecoded* ou
     out->sample_rate = static_cast<double>(sample_rate);
     out->channels = channels;
     out->format = std::string(is_rf64 ? "RF64 " : "WAV ") + (format_tag == 3 ? "float" : "PCM") + std::to_string(bits);
+    return true;
+}
+
+namespace {
+
+// A file opened by its UTF-8 name (Windows: through its wide name), sought and read at 64-bit positions.
+std::FILE* open_utf8(const std::string& path) {
+#ifdef _WIN32
+    return _wfopen(fs_path(path).c_str(), L"rb");
+#else
+    return std::fopen(path.c_str(), "rb");
+#endif
+}
+bool read_at64(std::FILE* f, uint64_t pos, void* buf, size_t n) {
+#ifdef _WIN32
+    if (_fseeki64(f, static_cast<long long>(pos), SEEK_SET) != 0) return false;
+#else
+    if (fseeko(f, static_cast<off_t>(pos), SEEK_SET) != 0) return false;
+#endif
+    return std::fread(buf, 1, n, f) == n;
+}
+
+}  // namespace
+
+bool arb_read_table_file(const std::string& path, std::string* bytes, std::string* error) {
+    std::error_code ec;
+    const uint64_t size = std::filesystem::file_size(fs_path(path), ec);
+    std::FILE* f = ec ? nullptr : open_utf8(path);
+    if (f == nullptr) {
+        *error = "could not read file";
+        return false;
+    }
+    uint8_t h[16];
+    uint64_t extent = size;  // what is read: the whole file, unless it is a WAV or RF64 file
+    if (size >= 12 && read_at64(f, 0, h, 12) &&
+        (std::memcmp(h, "RIFF", 4) == 0 || std::memcmp(h, "RF64", 4) == 0) && std::memcmp(h + 8, "WAVE", 4) == 0) {
+        const bool rf64 = std::memcmp(h, "RF64", 4) == 0;
+        uint64_t pos = 12, ds64_data = 0, data_bytes = 0, end = 12;
+        uint32_t rate = 0, stride = 0;
+        bool have_fmt = false, have_data = false;
+        while (pos + 8 <= size && !(have_fmt && have_data)) {
+            if (!read_at64(f, pos, h, 8)) break;
+            const uint64_t body = pos + 8;
+            uint64_t sz = rd32(h + 4);
+            if (std::memcmp(h, "ds64", 4) == 0 && sz >= 24) {
+                if (read_at64(f, body, h, 16)) ds64_data = rd64(h + 8);
+            } else if (std::memcmp(h, "fmt ", 4) == 0 && sz >= 16) {
+                if (read_at64(f, body, h, 16)) {
+                    const uint32_t channels = rd16(h + 2), bits = rd16(h + 14), align = rd16(h + 12);
+                    rate = rd32(h + 4);
+                    stride = std::max<uint32_t>(align, channels * (bits / 8));
+                    have_fmt = true;
+                }
+            } else if (std::memcmp(h, "data", 4) == 0) {
+                if (rf64 && sz == 0xFFFFFFFFu && ds64_data > 0) sz = ds64_data;
+                data_bytes = std::min<uint64_t>(sz, size - body);  // a trailing data size may say more than there is
+                have_data = true;
+            }
+            if (sz > size - body) sz = size - body;  // against the bytes left, so that no size can wrap the walk
+            end = std::max(end, body + sz);
+            pos = body + sz + (sz & 1u);
+        }
+        if (!have_fmt || !have_data) {
+            std::fclose(f);
+            *error = "WAV file is missing fmt or data chunk";
+            return false;
+        }
+        if (stride > 0 && data_bytes / stride > kMaxRawFrames) {
+            std::fclose(f);
+            *error = "WAV is too long for short arb (" + fmt_duration(data_bytes / stride, rate) + ")";
+            return false;
+        }
+        extent = std::min(size, end);
+    }
+    bytes->assign(static_cast<size_t>(extent), '\0');
+    const bool ok = extent == 0 || read_at64(f, 0, bytes->data(), static_cast<size_t>(extent));
+    std::fclose(f);
+    if (!ok) {
+        *error = "could not read file";
+        return false;
+    }
     return true;
 }
 

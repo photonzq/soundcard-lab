@@ -2308,11 +2308,8 @@ int table_load(const TableReq& rq, std::string* error, std::string* reply) {
             }
             name = path_stem(file_param);
         } else {
-            std::string raw_bytes;
-            if (!read_file(full, &raw_bytes)) {
-                *error = "could not read file";
-                return 400;
-            }
+            std::string raw_bytes;  // a WAV file only as far as its data, and refused unread when too long (fix D)
+            if (!arb_read_table_file(full, &raw_bytes, error)) return 400;
             if (looks_like_wav(raw_bytes, file_param)) {
                 if (!arb_decode_wav(reinterpret_cast<const uint8_t*>(raw_bytes.data()), raw_bytes.size(), channel, &dec)) {
                     *error = dec.error;

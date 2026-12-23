@@ -46,6 +46,12 @@ bool arb_decode_wav(const uint8_t* data, size_t len, int channel, ArbDecoded* ou
 // Decode a CSV or plain-text sample list (single-column, space/comma-separated line, or two-column time,value).
 bool arb_decode_csv(const std::string& text, ArbDecoded* out);
 
+// A table file's bytes as the decoders take them (framework_plan.md, Section 147.5, fix D): a WAV or RF64 file is read
+// only up to the end of its fmt and data chunks, found from the chunks' headers, and refused unread, with the decoder's
+// own reason, when its data holds more frames than a table takes or a chunk is missing; any other file is read whole.
+// false with *error on a refusal or a file that cannot be read.
+bool arb_read_table_file(const std::string& path, std::string* bytes, std::string* error);
+
 // Decode a recorded stream from its sidecar JSON path in the recordings folder (channel: 0-based or -1 for mono mix).
 bool arb_decode_recording(const std::string& sidecar_path, int channel, ArbDecoded* out);
 

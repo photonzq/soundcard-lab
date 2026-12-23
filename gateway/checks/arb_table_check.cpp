@@ -383,12 +383,69 @@ void check_rf64_walk() {
     check("the walk ends and the file is refused (1 = yes)", ok ? 0 : 1, 1, 0);
 }
 
+// A table file read only as far as the decoder needs it (framework_plan.md, Section 147.5, fix D): a WAV whose data
+// holds one frame more than a table takes is refused unread, with the decoder's own reason; a WAV with a large chunk
+// after its data is read only up to its data's end, and decodes as before; a text file is read whole.
+void check_table_file_extent() {
+    std::printf("a table file read only as far as its data\n");
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "scm_arb_table_extent_check";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+    auto write = [](const std::filesystem::path& p, const std::vector<uint8_t>& b) {
+        std::ofstream os(p, std::ios::binary);
+        os.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+    };
+    const std::string base = fs_text(dir);
+    {  // 8-bit mono, 4194305 frames: one more than a table takes
+        std::vector<uint8_t> wav = make_wav(1, 1, 48000, 8, std::vector<uint8_t>(4194305, 128));
+        write(dir / "long.wav", wav);
+        std::string bytes, err;
+        const bool ok = arb_read_table_file(base + "/long.wav", &bytes, &err);
+        check("a WAV of 4194305 frames refused (1 = yes)", ok ? 0 : 1, 1, 0);
+        check("  unread (bytes held)", static_cast<double>(bytes.size()), 0, 0);
+        check("  with the decoder's reason (1 = yes)", err.rfind("WAV is too long for short arb", 0) == 0 ? 1 : 0, 1, 0);
+    }
+    {  // a short WAV with a chunk of 1 MiB after its data
+        std::vector<uint8_t> pcm;
+        for (int i = 0; i < 100; ++i) {
+            push16(&pcm, static_cast<uint16_t>(static_cast<int16_t>(1000 * (i % 7))));
+        }
+        std::vector<uint8_t> wav = make_wav(1, 1, 48000, 16, pcm);
+        const size_t data_end = wav.size();
+        push4(&wav, "junk");
+        push32(&wav, 1u << 20);
+        wav.resize(wav.size() + (1u << 20), 0);
+        write(dir / "tail.wav", wav);
+        std::string bytes, err;
+        const bool ok = arb_read_table_file(base + "/tail.wav", &bytes, &err);
+        check("a WAV with a chunk after its data read (1 = yes)", ok ? 1 : 0, 1, 0);
+        check("  up to its data's end only (bytes)", static_cast<double>(bytes.size()), static_cast<double>(data_end), 0);
+        ArbDecoded out;
+        check("  and decoded (samples)",
+              arb_decode_wav(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), 0, &out)
+                  ? static_cast<double>(out.samples.size())
+                  : -1.0,
+              100, 0);
+    }
+    {  // a text table, read whole
+        const std::string text = "0.1\n0.2\n0.3\n";
+        write(dir / "t.csv", std::vector<uint8_t>(text.begin(), text.end()));
+        std::string bytes, err;
+        const bool ok = arb_read_table_file(base + "/t.csv", &bytes, &err);
+        check("a text table read whole (bytes)", ok ? static_cast<double>(bytes.size()) : -1.0,
+              static_cast<double>(text.size()), 0);
+    }
+    std::filesystem::remove_all(dir, ec);
+}
+
 int main() {
     std::printf("checks of arbitrary waveform tables\n");
     check_wav_formats();
     check_csv_and_recording();
     check_resampling_and_prepare();
     check_rf64_walk();
+    check_table_file_extent();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

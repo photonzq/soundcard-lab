@@ -2061,6 +2061,25 @@ int g_loading_page = 0;  // the page whose request the load in progress is (fram
 
 std::string presets_dir() { return path_join(record_folder(), "presets"); }
 
+// The largest preset file the gateway reads, the user's choice (framework_plan.md, Section 147.5, fix D): a larger one
+// is left out of the list and refused, so that no file of gigabytes in the folder is read whole.
+constexpr uint64_t kMaxPresetBytes = uint64_t{16} << 20;
+
+// A preset file's text; false, with *too_big set, for a file larger than kMaxPresetBytes, which is not read.
+bool read_preset_file(const std::string& path, std::string* text, bool* too_big) {
+    *too_big = false;
+    std::error_code ec;
+    const uint64_t n = fs::file_size(fs_path(path), ec);
+    if (ec) return false;
+    if (n > kMaxPresetBytes) {
+        *too_big = true;
+        return false;
+    }
+    if (!read_file(path, text)) return false;
+    *too_big = text->size() > kMaxPresetBytes;  // a file that grew after it was measured
+    return !*too_big;
+}
+
 // A file of the presets' list by its path in the data folder: "presets/NAME.json" or "snapshots/NAME/preset.json";
 // "" for any other.
 std::string local_path(const std::string& rel) {
@@ -2100,7 +2119,8 @@ std::string list_json() {
     std::vector<Item> found;
     auto read_one = [&](const fs::path& p, const std::string& rel, const std::string& source) {
         std::string text;
-        if (!read_file(fs_text(p), &text)) return;
+        bool too_big = false;
+        if (!read_preset_file(fs_text(p), &text, &too_big)) return;  // left out, as a file that is not JSON (fix D)
         yyjson_doc* fd = preset_parse(text);
         yyjson_val* r = fd ? yyjson_doc_get_root(fd) : nullptr;
         if (r && str(get(r, "format")) == kFormat) {
@@ -2174,8 +2194,11 @@ int r_file(mg_connection* conn, void*) {
     const std::string path = local_path(rel);
     gw_unlock();
     std::string text;
-    if (path.empty() || !read_file(path, &text)) {
-        http_send(conn, 404, "text/plain; charset=utf-8", "no preset " + rel + " in the data folder");
+    bool too_big = false;
+    if (path.empty() || !read_preset_file(path, &text, &too_big)) {
+        http_send(conn, 404, "text/plain; charset=utf-8",
+                  too_big ? rel + " is larger than 16 MiB, the most a preset may be"
+                          : "no preset " + rel + " in the data folder");
         return 404;
     }
     const std::string base = rel.substr(rel.find_last_of('/') + 1);
@@ -2444,8 +2467,11 @@ bool preset_handle(const char* kind, const Msg* m) {
             const std::string rel = mstr(m, "file", "");
             const std::string path = local_path(rel);
             std::string text;
-            if (path.empty() || !read_file(path, &text)) {
-                say("Not loaded: no preset " + rel + " in the data folder.", "error");
+            bool too_big = false;
+            if (path.empty() || !read_preset_file(path, &text, &too_big)) {
+                say(too_big ? "Not loaded: " + rel + " is larger than 16 MiB, the most a preset may be."
+                            : "Not loaded: no preset " + rel + " in the data folder.",
+                    "error");
                 return true;
             }
             doc = preset_parse(text);

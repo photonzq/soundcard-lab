@@ -7,10 +7,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
 #include "engine_link.h"
+#include "record_files.h"
 #include "gw.h"
 #include "json.h"
 #include "modules.h"
@@ -885,6 +888,35 @@ void check_bounded_work() {
     check_text("  the first one loaded (its value)", field("/sources/0/value"), "0.1");
 }
 
+// Fix D: a preset file larger than 16 MiB is refused unread, with the reason on the reply line; one of 16 MiB loads.
+// The data folder is a temporary folder for this check, set as a page sets it.
+void check_preset_size() {
+    std::printf("a preset file larger than 16 MiB (fix D)\n");
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "scm_preset_size_check";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir / "presets", ec);
+    std::string root = fs_text(dir);
+    for (char& c : root)
+        if (c == '\\') c = '/';
+    send("{\"type\":\"record\",\"dir\":\"" + root + "\"}");
+    const std::string head = "{\"format\":\"soundcard-preset\",\"sections\":{}}";
+    for (size_t bytes : {size_t{16} << 20, (size_t{16} << 20) + 1}) {
+        {
+            std::ofstream os(dir / "presets" / "big.json", std::ios::binary);
+            os << head << std::string(bytes - head.size(), ' ');
+        }
+        send(R"({"type":"preset","action":"load","file":"presets/big.json"})");
+        const std::string msg = field("/presets/message");
+        const bool refused = msg.find("larger than 16 MiB") != std::string::npos;
+        report(refused == (bytes > (size_t{16} << 20)),
+               "a preset of " + std::to_string(bytes) + " bytes " + (bytes > (size_t{16} << 20) ? "refused" : "taken"),
+               msg, bytes > (size_t{16} << 20) ? "Not loaded: ... larger than 16 MiB ..." : "no such refusal");
+        for (int i = 0; i < 200 && field("/presets/loading") == "true"; ++i) gw_sleep(0.01);  // a load runs on
+    }
+    std::filesystem::remove_all(dir, ec);
+}
+
 int main() {
     gw_init(30.0);
     gw_lock();  // every part's function runs with the lock held
@@ -905,6 +937,7 @@ int main() {
     check_asio_and_buffers();
     check_nesting_limit();
     check_bounded_work();
+    check_preset_size();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
