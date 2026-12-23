@@ -6,8 +6,8 @@
 // roots on the map of polezero.js in the s-plane, its response over the measurement on the magnitude, phase and
 // group-delay plots, and, on request, as an entry of the measurements' list. There is no z domain (D13).
 //
-// FraFit.mount({send, measurement, entryOf, changed, shareNorm, measuredModel, saveScript}) builds the dialog and
-// returns the page's handle:
+// FraFit.mount({send, measurement, entryOf, changed, shareNorm, measuredModel, saveScript, zoomView, zoomTo,
+// pickEntry}) builds the dialog and returns the page's handle:
 //   value()            the kept settings {mode, poles, zeros, test, k, s0, weights, floor, delay_mode, delay}
 //   set(s)             the gateway's kept settings into the dialog, a field with the focus left as typed
 //   onChange(fn)       fn() at each change of a kept setting
@@ -15,18 +15,27 @@
 //   refresh()          the measurement picked last changed: the dialog's line, table and map follow
 //   onReply(m), onProgress(m)   the gateway's fra_fit and fra_fit_progress
 //   overlay()          the shown table's response over the measurement picked last, for the plots, or null:
-//                      {result: {rows: [f, dB, deg], unwrapped_phase_deg, ...}, label}
+//                      {result: {rows: [f, dB, deg], unwrapped_phase_deg, ...}, label, band}, band the region the
+//                      table was fitted over ([lo, hi] or null); null while a fit of the list is shown
+//   beyond()           whether the list's fits are drawn dashed outside their bands (true) or inside them only
 //   synthesizedName(r) the list's words for a synthesized entry's result
 // The page gives: send(message) (false when the gateway is not connected), measurement() (the entry picked last and
 // its response as the plots show it: {entry, f, re, im, snr, shown_db, label, normalizedOnly, refNormalizedOnly,
-// relative}, or null; its gain as the 1k Norm switch shows it, shown_db the dB above its gain as measured, and with a
-// measurement marked Ref the response relative to it, relative naming it), entryOf(id), changed() (the overlay or a
+// relative, picked}, or null; its gain as the 1k Norm switch shows it, shown_db the dB above its gain as measured, and
+// with a measurement marked Ref the response relative to it, relative naming it; with a fit of the list picked last,
+// the measurement it was fitted from, picked naming that fit's entry, whose table the Fit view then shows, Section
+// 146.5), entryOf(id), changed() (the overlay or a
 // fit kept changed: the plots and the list follow), shareNorm(from, to) (the list's new entry `to` takes the 1k Norm
 // switch of `from` as that one is shown, where the normalization applies to it; true when `to` is then shown
 // normalized) and measuredModel(table, result) (a table's response as a model of the measurement as measured, its
 // shown_db taken off and its reference, relative_to, multiplied in; null once the reference is gone) and
 // saveScript(kind, entry, table, name, stem) (the table and the measurement it describes saved as a MATLAB, "m", or a
-// Python, "py", script, fra_export.js; {name} or {error}). A fit keeps the
+// Python, "py", script, fra_export.js; {name} or {error}), zoomView() (the frequency plots' zoomed view [lo, hi], or
+// null when not zoomed), zoomTo(lo, hi) (the frequency plots zoomed there as one more Undo step) and pickEntry(id)
+// (that entry of the list picked last). Add to the list keeps in the entry's synthesized: the measurement's number and
+// id (from, from_id), the table, the band it was fitted over (region), its shown_db, the fit's outcome and its
+// reference, and names it by its band (Section 146.5); the page draws such an entry solid inside its band. A fit keeps
+// the
 // data's shown_db and, made relative to a reference, the reference as relative_to, {id, no}; so do the free tables
 // copied from it or refined, and a free table begun empty takes those of the data shown then.
 // The pure parts (FraFit.math) are checked by frontend/checks/fra_fit_check.js.
@@ -226,8 +235,48 @@ const FraFit = (() => {
         return out;
     }
 
+    // ---- a fit's band (framework_plan.md, Section 146) ----
+    // A band in words, the unit once where both ends share it: "200 to 450 Hz", "1.5 to 3.8 kHz", "500 Hz to 1.2 kHz".
+    function bandText(lo, hi) {
+        if (!Number.isFinite(lo) || !Number.isFinite(hi)) return "";
+        const k = x => x >= 1000;
+        if (k(lo) === k(hi)) {
+            const s = k(lo) ? 1000 : 1;
+            return `${+(lo / s).toPrecision(4)} to ${+(hi / s).toPrecision(4)} ${k(lo) ? "kHz" : "Hz"}`;
+        }
+        return `${hz(lo)} to ${hz(hi)}`;
+    }
+    // The region's ends from a frequency view [lo, hi] (From the view), at four significant digits; null for none.
+    function regionFromView(v) {
+        if (!Array.isArray(v) || v.length !== 2 || !(v[0] > 0) || !(v[1] > v[0])) return null;
+        return [+v[0].toPrecision(4), +v[1].toPrecision(4)];
+    }
+    // The view that Zoom to its band shows: the band with a tenth of its span on a log scale beyond either end.
+    function zoomAround(lo, hi) {
+        if (!(lo > 0) || !(hi > lo)) return null;
+        const k = (hi / lo) ** 0.1;
+        return [lo / k, hi * k];
+    }
+    // The band a fit's entry of the list was fitted over (its result's synthesized.region), or null.
+    function entryBand(r) {
+        const g = r && r.synthesized ? r.synthesized.region : null;
+        return Array.isArray(g) && g.length === 2 && g[0] > 0 && g[1] > g[0] ? [g[0], g[1]] : null;
+    }
+    // A fit's curve split at its band: inside, the values at the frequencies within it (null elsewhere); outside, the
+    // values beyond it, each side up to and with the nearest point inside, so that the dashed parts join the solid one.
+    // Without a point inside the band, all of it is outside.
+    function splitAtBand(f, v, band) {
+        const lo = band[0], hi = band[1];
+        const ins = f.map(x => x >= lo && x <= hi);
+        const fin = f.filter((x, n) => ins[n]);
+        const f0 = fin.length ? Math.min(...fin) : Infinity, f1 = fin.length ? Math.max(...fin) : -Infinity;
+        return {inside: v.map((x, n) => (ins[n] ? x : null)),
+                outside: v.map((x, n) => (!fin.length || f[n] <= f0 || f[n] >= f1 ? x : null))};
+    }
+
     const math = {expand, synth, natural, residues, polynomial, deleteRoot, parseRoots, rootText, scaledGain, dbDeg,
-                  thinResonances, monic, quotient, HALF_POWER_POINTS};
+                  thinResonances, monic, quotient, HALF_POWER_POINTS, bandText, regionFromView, zoomAround, entryBand,
+                  splitAtBand};
 
     // ---- the dialog ------------------------------------------------------------------------------------------------------
     function node(tag, props, parent) {
@@ -258,19 +307,22 @@ const FraFit = (() => {
     const validTable = t => t && Number.isFinite(t.gain) && Array.isArray(t.poles) && Array.isArray(t.zeros);
 
     function mount({send, measurement, entryOf, changed, shareNorm, measuredModel = (t, r) => r,
-                    saveScript = () => ({error: "no page to save it"})}) {
+                    saveScript = () => ({error: "no page to save it"}), zoomView = () => null, zoomTo = () => {},
+                    pickEntry = () => {}}) {
         if (typeof document === "undefined" || !(document.body && typeof document.body.append === "function")) {
             // a page check's stand-in document: the settings keep their defaults, nothing is drawn
             let last = {...DEFAULTS};
             const listeners = [];
             return {value: () => ({...last}), set: s => { if (s && typeof s === "object") last = {...last, ...s}; },
                     onChange: fn => listeners.push(fn), open() {}, close() {}, refresh() {}, onReply() {},
-                    onProgress() {}, overlay: () => null, synthesizedName, math};
+                    onProgress() {}, overlay: () => null, beyond: () => true, synthesizedName, math};
         }
         const listeners = [];
         let last = {...DEFAULTS};      // the kept settings' last valid values
         let tables = readJson(TABLES_KEY, {});  // {t1, t2}: the free tables
-        const view = {which: "fit", form: "pz", scale: 1, show: true, map: "log", ...readJson(VIEW_KEY, {})};
+        // beyond: the list's fits drawn dashed outside their bands (framework_plan.md, Section 146.5, case 3c)
+        const view = {which: "fit", form: "pz", scale: 1, show: true, map: "log", beyond: true,
+                      ...readJson(VIEW_KEY, {})};
         let requestId = 0, pending = null;      // the fit asked for: {id, entryId, no}
         let statusText = "", statusLevel = "";
         let mapPlot = null, mapZoom = null;
@@ -324,12 +376,22 @@ const FraFit = (() => {
                                     orderRow);
         label("Region (Hz)", "fra-fit-lo",
             "The points fitted: from and to, in Hz; empty for the measurement's own ends. The table's response is " +
-            "drawn over the whole measurement, which shows where the model stops holding outside the region.");
+            "drawn over the whole measurement, which shows where the model stops holding outside the region. From " +
+            "the view takes both ends from the frequency plots' zoomed view (a rectangle drawn with Zoom), at four " +
+            "significant digits, and empties both when they are not zoomed; it changes no view, and Undo and Home " +
+            "of the plots go back as before. Zoom to band zooms the frequency plots to the band of the table shown, " +
+            "with a little room either side, as one more step that their Undo takes back.");
         const regionRow = row();
         const loIn = numberInput("fra-fit-lo", {min: 0, step: "any", placeholder: "lowest", "aria-label": "From (Hz)"},
                                  regionRow);
         node("span", {className: "small", textContent: "to"}, regionRow);
         const hiIn = numberInput("fra-fit-hi", {min: 0, step: "any", placeholder: "highest", "aria-label": "To (Hz)"},
+                                 regionRow);
+        const fromViewBtn = node("button", {type: "button", id: "fra-fit-from-view", textContent: "From the view",
+                                            title: "The region's ends from the frequency plots' zoomed view"},
+                                 regionRow);
+        const zoomBandBtn = node("button", {type: "button", id: "fra-fit-zoom-band", textContent: "Zoom to band",
+                                            title: "Zooms the frequency plots to the band of the table shown"},
                                  regionRow);
         label("Test", "fra-fit-test",
             "A fit is good when χ²/ν ≤ 1 + k √(2/ν), χ²/ν the weighted residual per degree of freedom, 1 at the noise " +
@@ -439,6 +501,19 @@ const FraFit = (() => {
                  "applied as exp(\u2212j\u03c9T). MATLAB builds zpk(z, p, k, 'InputDelay', T) and frd where the " +
                  "Control System Toolbox is there; Python builds python-control's zpk, else SciPy's ZerosPolesGain, " +
                  "with T beside the model.", showRow);
+        // the list's fits outside their bands: dashed, the model extrapolated, or not drawn (Section 146.5, case 3c)
+        const beyondRow = node("div", {className: "buttons fit-show"}, dlg);
+        const beyondLabel = node("label", {className: "small"}, beyondRow);
+        const beyondBox = node("input", {type: "checkbox", id: "fra-fit-beyond"}, beyondLabel);
+        beyondLabel.append(" Fits dashed outside their band");
+        infoIcon("fra-fit-beyond-help",
+                 "Add to the list keeps the band each fit was fitted over, and names the entry by it. Ticked, each " +
+                 "fit of the list is drawn solid inside its band and dashed outside it, its model extrapolated; " +
+                 "unticked, inside its band only. Outside its band a fit can stray far from the measurement, and the " +
+                 "roots it puts there stand for the rest of the response rather than for resonances of their own. The " +
+                 "data of each entry keep the whole span either way. While a fit of the list is the one picked last, " +
+                 "its band is shaded on the magnitude, phase and group-delay plots, and this dialog shows its table " +
+                 "and fits the measurement it was fitted from.", beyondRow);
         const tableNote = node("p", {id: "fra-fit-table-note", className: "small msg-line"}, dlg);
 
         // the map
@@ -517,8 +592,19 @@ const FraFit = (() => {
             const m = measurement();
             return m && m.entry && validTable(m.entry.fit) ? m.entry.fit : null;
         };
+        // A fit of the list picked last (the page's measurement() gives it as m.picked, beside the measurement it was
+        // fitted from, Section 146.5, case 4a): its table as Add to the list kept it, with its band, its reference
+        // and, for a fit, the fit's outcome; shown in the Fit view and not edited there (Copy to a table edits it).
+        const pickedFit = () => {
+            const m = measurement();
+            const s = m && m.picked && m.picked.result ? m.picked.result.synthesized : null;
+            if (!s || !validTable(s.table)) return null;
+            const band = entryBand(m.picked.result);
+            return {...(s.outcome || {}), ...s.table, ...(band ? {region: band} : {}), shown_db: s.shown_db || 0,
+                    ...(s.relative_to ? {relative_to: s.relative_to} : {}), listEntry: m.picked};
+        };
         function shownTable() {
-            if (view.which === "fit") return entryFit();
+            if (view.which === "fit") return pickedFit() || entryFit();
             const t = tables[view.which];
             return validTable(t) ? t : null;
         }
@@ -692,17 +778,30 @@ const FraFit = (() => {
                 (m.normalizedOnly ? " · normalized when measured, its 1 kHz value not kept" : "") +
                 (m.refNormalizedOnly ? ` · #${m.relative.no} normalized when measured, its 1 kHz value not kept` : "");
             if (ofLine.textContent !== text) { ofLine.textContent = text; ofLine.title = text; }
-            whichSel.options[0].textContent = m ? `Fit of #${m.entry.no}` : "Fit";
+            // a fit of the list picked last: the Fit view shows its table, kept as it was added (Section 146.5)
+            const listed = view.which === "fit" ? pickedFit() : null;
+            const listedName = listed ? `#${listed.listEntry.no} ${synthesizedName(listed.listEntry.result)}` : "";
+            whichSel.options[0].textContent = listed ? listedName : m ? `Fit of #${m.entry.no}` : "Fit";
             fitBtn.disabled = !m || !!pending;
-            refineBtn.disabled = !m || !!pending || !shownTable();
-            copy1.disabled = copy2.disabled = !entryFit() && view.which === "fit";
+            refineBtn.disabled = !m || !!pending || !shownTable() || !!listed;
+            copy1.disabled = copy2.disabled = !shownTable();
             addPole.disabled = addZero.disabled = !editable();
-            addBtn.disabled = saveM.disabled = savePy.disabled = !m || !shownTable();
+            addBtn.disabled = !m || !shownTable() || !!listed;
+            saveM.disabled = savePy.disabled = !m || !shownTable();
+            const band = shownTable() ? entryBandOf(shownTable()) : null;
+            zoomBandBtn.disabled = !band;
             if (!pending) {
-                const fit = entryFit();
-                setStatus(fit ? summary(fit, m) : "");
+                const fit = listed || entryFit();
+                setStatus(!fit ? "" : fit.listEntry && !fit.why ?
+                    `#${fit.listEntry.no} ${synthesizedName(fit.listEntry.result)}: a table added to the list` :
+                    summary(fit, m));
             }
             if (dlg.open) renderTable();
+        }
+        // the band of a table to zoom to: the region it was fitted over, when it has one
+        function entryBandOf(t) {
+            const g = t && Array.isArray(t.region) ? t.region : null;
+            return g && g.length === 2 && g[0] > 0 && g[1] > g[0] ? [g[0], g[1]] : null;
         }
 
         function summary(fit, m) {
@@ -784,7 +883,8 @@ const FraFit = (() => {
             msg.id = id;
             if (!send(msg)) { setStatus("The gateway is not connected", "error"); return; }
             pending = {id, entryId: m.entry.id, no: m.entry.no, sig: signature(m), settings: s, steps: 0,
-                       refine, target: view.which, relative: m.relative || null, shown_db: m.shown_db || 0};
+                       refine, target: view.which, relative: m.relative || null, shown_db: m.shown_db || 0,
+                       picked: m.picked ? m.picked.id : null};
             setStatus(refine ? `Refining the ${view.which === "fit" ? `fit of #${m.entry.no}` :
                 `table ${view.which === "t1" ? 1 : 2}`}…` : `Fitting #${m.entry.no}…`);
             stopBtn.disabled = false;
@@ -831,6 +931,9 @@ const FraFit = (() => {
                 FraHistory.setFit(p.entryId, fit);
                 view.which = "fit";
                 setTable(p.refine ? "The fit refined from its roots" : "");
+                // fitted while a fit of the list was picked: the measurement is picked again, so that its new fit,
+                // not the entry's table, is the one shown (Section 146.5, case 4a)
+                if (p.picked !== null) pickEntry(p.entryId);
             }
             whichSel.value = view.which;
             saveView();
@@ -848,16 +951,17 @@ const FraFit = (() => {
         function overlay() {
             if (!view.show) return null;
             const m = measurement(), t = shownTable();
-            if (!m || !t || !m.f.length) return null;
+            if (!m || !t || !m.f.length || t.listEntry) return null;  // a fit of the list is drawn as its own entry
             const pos = m.f.filter(x => x > 0);
             if (!pos.length) return null;
             const lo = Math.min(...pos), hi = Math.max(...pos);
             const f = [];
             for (let i = 0; i < OVERLAY_POINTS; i++) f.push(lo * (hi / lo) ** (i / (OVERLAY_POINTS - 1)));
             const label = view.which === "fit" ? `fit #${m.entry.no}` : `table ${view.which === "t1" ? 1 : 2}`;
-            // the page makes it a model of the measurement as measured (measuredModel) and shows it as the measurement
+            // the page makes it a model of the measurement as measured (measuredModel) and shows it as the measurement;
+            // band: the region the table was fitted over, which the page shades while the overlay is shown
             return {result: {...synthesizedResult(t, f), reference: -1, normalized: false, method: "stepped"}, label,
-                    relative_to: t.relative_to || null, shown_db: t.shown_db || 0};
+                    relative_to: t.relative_to || null, shown_db: t.shown_db || 0, band: entryBandOf(t)};
         }
         // The table shown as a list entry, at the measurement's frequencies, made a model of the measurement as
         // measured (measuredModel: its shown_db taken off, a reference it was fitted relative to multiplied in), as every
@@ -873,18 +977,29 @@ const FraFit = (() => {
                 return;
             }
             const rel = t.relative_to ? ` relative to #${t.relative_to.no}, times #${t.relative_to.no}` : "";
-            const name = (view.which === "fit" ? `fit of #${m.entry.no}` : `table ${view.which === "t1" ? 1 : 2}`) + rel;
+            // the band it was fitted over, in its name and kept with it (Section 146.5, case 1a): so that a
+            // measurement's fits over several bands are told apart, each drawn solid in its band, its band shaded
+            const band = entryBandOf(t);
+            const name = (view.which === "fit" ? `fit of #${m.entry.no}` : `table ${view.which === "t1" ? 1 : 2}`) +
+                (band ? `, ${bandText(band[0], band[1])}` : "") + rel;
+            const fit = view.which === "fit" ? entryFit() : null;
+            const outcome = fit ? {why: fit.why, free_poles: fit.free_poles, free_zeros: fit.free_zeros,
+                                   chi2_nu: fit.chi2_nu, steps: fit.steps, cancelled: fit.cancelled,
+                                   signature: fit.signature, made_at: fit.made_at} : null;
             const result = {type: "fra_result", run: 0, method: "stepped", output: m.entry.result.output ?? 0,
                             response: m.entry.result.response ?? 0, reference: -1, normalized: false, stored_only: true,
-                            synthesized: {name, from: m.entry.no, table: {gain: t.gain, delay: t.delay,
-                                                                          poles: t.poles, zeros: t.zeros},
+                            synthesized: {name, from: m.entry.no, from_id: m.entry.id,
+                                          table: {gain: t.gain, delay: t.delay, poles: t.poles, zeros: t.zeros},
+                                          ...(band ? {region: band} : {}), shown_db: t.shown_db || 0,
+                                          ...(outcome ? {outcome} : {}),
                                           ...(t.relative_to ? {relative_to: t.relative_to} : {})},
                             rows: r.rows, unwrapped_phase_deg: r.unwrapped_phase_deg};
+            // picked at once, so that its band shows and this dialog shows its table (Section 146.6)
             const entry = FraHistory.addOwn(`synth:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
-                                            Date.now(), result, false, false);
+                                            Date.now(), result, false, true);
             // the new entry is shown normalized at 1 kHz when the measurement it comes from is
             const norm = entry && shareNorm ? shareNorm(m.entry, entry) : false;
-            setTable(`Added to the list: the response of the ${name}${rel ? "," : ""} at #${m.entry.no}'s ` +
+            setTable(`Added to the list and picked: the response of the ${name}${rel ? "," : ""} at #${m.entry.no}'s ` +
                      `${m.f.length} frequencies` +
                      (norm ? `, 1k Norm as #${m.entry.no}` : ""));
         }
@@ -912,6 +1027,22 @@ const FraFit = (() => {
             if (scaleIn.value !== "" && Number.isFinite(v) && v > 0) { view.scale = v; saveView(); renderTable(); }
         });
         showBox.addEventListener("change", () => { view.show = showBox.checked; saveView(); changed(); });
+        beyondBox.checked = view.beyond !== false;
+        beyondBox.addEventListener("change", () => { view.beyond = beyondBox.checked; saveView(); changed(); });
+        // the region from the frequency plots' zoomed view, or emptied when they are not zoomed; no view changes
+        fromViewBtn.addEventListener("click", () => {
+            const g = regionFromView(zoomView());
+            loIn.value = g ? String(g[0]) : "";
+            hiIn.value = g ? String(g[1]) : "";
+            setStatus(g ? `The region from the view: ${bandText(g[0], g[1])}` :
+                "The plots are not zoomed: the region is the measurement's own span");
+        });
+        // the frequency plots zoomed to the band of the table shown, one more step for their Undo
+        zoomBandBtn.addEventListener("click", () => {
+            const band = shownTable() ? entryBandOf(shownTable()) : null;
+            const v = band ? zoomAround(band[0], band[1]) : null;
+            if (v) zoomTo(v[0], v[1]);
+        });
         mapSel.addEventListener("change", () => {
             view.map = mapSel.value;
             saveView();
@@ -956,9 +1087,11 @@ const FraFit = (() => {
         const saveTable = kind => {
             const m = measurement(), t = shownTable();
             if (!m || !t) return;
-            const own = view.which === "fit";
-            const name = own ? `the fit of #${m.entry.no}` : `table ${view.which === "t1" ? 1 : 2}`;
-            const stem = `fra_${m.entry.no}_${own ? "fit" : view.which === "t1" ? "table1" : "table2"}`;
+            const own = view.which === "fit", listed = t.listEntry || null;
+            const name = listed ? `#${listed.no}, the ${synthesizedName(listed.result)}` :
+                own ? `the fit of #${m.entry.no}` : `table ${view.which === "t1" ? 1 : 2}`;
+            const stem = listed ? `fra_${m.entry.no}_fit_${listed.no}` :
+                `fra_${m.entry.no}_${own ? "fit" : view.which === "t1" ? "table1" : "table2"}`;
             const r = saveScript(kind, m.entry, t, name, stem);
             setTable(r.error ? `${r.error}: not saved` : `Saved ${r.name}`, r.error ? "warning" : "");
         };
@@ -981,7 +1114,7 @@ const FraFit = (() => {
 
         showSetup();
         return {value, set, onChange: fn => listeners.push(fn), open, close: () => { if (dlg.open) dlg.close(); },
-                refresh, onReply, onProgress, overlay, synthesizedName, math};
+                refresh, onReply, onProgress, overlay, beyond: () => view.beyond !== false, synthesizedName, math};
     }
 
     // The list's words for a synthesized entry: "fit of #5" or "table 1".

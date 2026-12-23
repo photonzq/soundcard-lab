@@ -189,17 +189,37 @@ const FraHistory = (() => {
             saveState();
             listener();
         },
-        // Deletes an entry for good; its key is remembered so that the gateway sending its result again adds nothing.
+        // Shows an entry, where it is hidden, and picks it last (a measurement fitted again while one of its fits of
+        // the list was picked; framework_plan.md, Section 146.5).
+        pick(id) {
+            if (!api.get(id)) return;
+            if (!state.shown.includes(id)) {
+                state.shown.push(id);
+                assignColour(id);
+            }
+            state.picks = state.picks.filter(s => s !== id).concat(id);
+            saveState();
+            listener();
+        },
+        // Deletes an entry for good, and with a measurement its fits of the list: the entries Add to the list made of
+        // it, whose result's synthesized.from_id names it (Section 146.5; an entry added before that names its
+        // measurement by number only and stays). Every key is remembered, so that the gateway sending a result again
+        // adds nothing. Returns the numbers of the fits deleted with it.
         remove(id) {
             const e = api.get(id);
-            if (!e) return;
-            entries = entries.filter(x => x.id !== id);
-            state.deleted = state.deleted.filter(k => k !== e.key).concat(e.key).slice(-DELETED_KEPT);
-            if (writeTimers.has(id)) { clearTimeout(writeTimers.get(id)); writeTimers.delete(id); }
+            if (!e) return [];
+            const fits = entries.filter(x => x.id !== id && x.result && x.result.synthesized &&
+                                             x.result.synthesized.from_id === id);
+            const gone = [e, ...fits], ids = new Set(gone.map(x => x.id)), keys = gone.map(x => x.key);
+            entries = entries.filter(x => !ids.has(x.id));
+            state.deleted = state.deleted.filter(k => !keys.includes(k)).concat(keys).slice(-DELETED_KEPT);
+            for (const x of gone)
+                if (writeTimers.has(x.id)) { clearTimeout(writeTimers.get(x.id)); writeTimers.delete(x.id); }
             tidy();
             saveState();
-            erase(id);
+            for (const x of gone) erase(x.id);
             listener();
+            return fits.map(x => x.no);
         },
         // Whether the 1k Norm switch shows an entry normalized at 1 kHz: as switched, else as measured (`measured`).
         normShown(id, measured) {

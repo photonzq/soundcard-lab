@@ -50,6 +50,12 @@ const fitUi = FraFit.mount({
     measuredModel: (t, r) => asMeasuredModel(t, r),
     // the table shown and the measurement it describes as a MATLAB or a Python script (Section 116)
     saveScript: (kind, entry, table, name, stem) => saveScript(kind, entry, table, name, stem),
+    // the band from the frequency plots' zoom and back (framework_plan.md, Section 146.5, case 5b): their shared x
+    // view, null while they are not zoomed; and a zoom there as one more step that their Undo takes back
+    zoomView: () => (responseZoom.x ? responseZoom.x.slice() : null),
+    zoomTo: (lo, hi) => zoomFrequencies(lo, hi),
+    // a measurement fitted again while one of its fits of the list was picked: picked again (case 4a)
+    pickEntry: id => FraHistory.pick(id),
 });
 const cancel = el("cancel");
 const alignRun = el("align-run");
@@ -127,6 +133,14 @@ function redraw() { requestDraw([...RESPONSE_PLOTS, "polar", "nyquist"]); }
 const responseZoom = new ZoomGroup();
 for (const item of plots)
     zoomButtons("fra-" + item.id, new Zoom(item.plot, {group: responseZoom, onChange: () => requestDraw(item.id)}));
+// The frequency plots zoomed to [lo, hi] Hz (the curve fit's Zoom to band; framework_plan.md, Section 146.5): one more
+// step that their Undo takes back, as a rectangle drawn over them is; their y views stay as they are.
+function zoomFrequencies(lo, hi) {
+    if (!(lo > 0) || !(hi > lo)) return;
+    responseZoom.steps.push(responseZoom.snapshot());
+    responseZoom.x = [lo, hi];
+    responseZoom.changed();
+}
 const impulseZoom = zoomButtons("fra-impulse", new Zoom(impulsePlot, {onChange: () => requestDraw("impulse")}));
 const roomZoom = zoomButtons("fra-room-decay", new Zoom(roomPlot, {onChange: () => requestDraw("room")}));
 const polarZoom = zoomButtons("fra-polar", new Zoom(polarPlot, {onChange: () => requestDraw("polar")}));
@@ -1539,8 +1553,20 @@ function ratioArrays(r, refR) {
     return a;
 }
 function fitMeasurement() {
-    const entry = FraHistory.last();
-    if (!entry) return null;
+    const last = FraHistory.last();
+    if (!last) return null;
+    // A fit of the list picked last stands for the measurement it was fitted from, which the dialog then fits, the
+    // fit's entry given as picked so that the dialog shows its table (framework_plan.md, Section 146.5, case 4a). An
+    // entry added before that, which names its measurement by number only, or another synthesized entry whose
+    // measurement is gone, leaves the dialog asking for a measurement.
+    let entry = last, picked = null;
+    const synthesized = last.result && last.result.synthesized;
+    if (synthesized) {
+        const from = Number.isInteger(synthesized.from_id) ? FraHistory.get(synthesized.from_id) : null;
+        if (!from) return null;
+        entry = from;
+        picked = last;
+    }
     const r = asMeasured(entry), ref = FraHistory.ref();
     const refR = ref && ref.id !== entry.id ? asMeasured(ref) : null;
     const a = ratioArrays(r, refR);
@@ -1548,7 +1574,7 @@ function fitMeasurement() {
     const scaled = list => (sDb ? list.map(v => (v === null ? null : v * g)) : list);
     return {entry, f: a.f, re: scaled(a.re), im: scaled(a.im), snr: a.snr, shown_db: sDb, label: historyText(entry),
             normalizedOnly: !!r.normalized, refNormalizedOnly: !!(refR && refR.normalized),
-            relative: refR ? {id: ref.id, no: ref.no} : null};
+            relative: refR ? {id: ref.id, no: ref.no} : null, picked};
 }
 // A table's synthesized response {rows: [f, dB, deg], unwrapped_phase_deg} as a model of the measurement as measured
 // (Sections 114 and 115): its gain less the table's shown_db, the dB by which the data it was fitted to were shown above
@@ -1599,7 +1625,8 @@ function fitOverlay(last) {
     const rows = [o.result.rows[0], o.result.rows[1].map(v => (v === null ? v : v - dDb)),
                   o.result.rows[2].map(v => (v === null ? v : wrap(v - dDeg)))];
     const unwrapped = o.result.unwrapped_phase_deg.map(v => (v === null ? v : v - dDeg));
-    return {result: {...shown, rows, unwrapped_phase_deg: unwrapped, reference: -1, partial: false}, label: o.label};
+    return {result: {...shown, rows, unwrapped_phase_deg: unwrapped, reference: -1, partial: false}, label: o.label,
+            band: o.band || null};
 }
 // ---- the measurement and a table as MATLAB and Python scripts (fra_export.js; plan Section 116; interfaces.md, Section
 // 13.9) ----
@@ -1715,6 +1742,7 @@ function normWords(r) {
 }
 // The refusal the note line shows (the user's choice), for the entry it belongs to, until the next action in the list.
 let normRefused = null;  // {id, text, title}
+let deletedNote = null;  // what the list's Delete took with a measurement, its fits (Section 146.5), until the next action
 
 // The response Store kept before the history ({run, method, f, db, deg}), moved into it once as an entry marked Ref.
 function migrateStored(history) {
@@ -1899,9 +1927,10 @@ function renderHistory() {
         ". " + count;
     // a refusal of the 1k Norm switch comes first, in the caution colour, while its measurement is the one picked last
     const refused = normRefused && last && normRefused.id === last.id ? normRefused : null;
-    put(el("history-note"), "textContent", refused ? refused.text : note);
-    put(el("history-note"), "title", refused ? refused.title : tip);
-    put(el("history-note"), "className", "small msg-line" + (short || refused ? " status-warning" : ""));
+    // then what Delete took with the measurement, its fits of the list (Section 146.5), until the next action there
+    put(el("history-note"), "textContent", refused ? refused.text : deletedNote ? deletedNote : note);
+    put(el("history-note"), "title", refused ? refused.title : deletedNote ? deletedNote : tip);
+    put(el("history-note"), "className", "small msg-line" + ((short && !deletedNote) || refused ? " status-warning" : ""));
 }
 
 // The history changed: the list, the result shown and the plots follow.
@@ -2252,7 +2281,22 @@ function nyquistCurves() {
             dash: fitted || i === 1, dots: stepped && i === 0, main: picked && i === 0, labelled: picked && i === 0,
         }));
     };
-    const out = entries.flatMap(e => curvesOf(shownResult(e), cssVar(historyColourVar(e.id)), e === last, false));
+    // a fit of the list solid inside its band and dashed or not drawn outside it, as on the plots (splitFit); its
+    // solid part is the one the cursor counts and that carries the decades' labels
+    const bandSplit = (r, list) => {
+        const band = FraFit.math.entryBand(r);
+        if (!band) return list;
+        return list.flatMap(c => {
+            const re = FraFit.math.splitAtBand(c.f, c.re, band), im = FraFit.math.splitAtBand(c.f, c.im, band);
+            const solid = {...c, re: re.inside, im: im.inside};
+            return fitUi.beyond() ? [{...c, re: re.outside, im: im.outside, dash: true, dots: false, main: false,
+                                      labelled: false}, solid] : [solid];
+        });
+    };
+    const out = entries.flatMap(e => {
+        const r = shownResult(e);
+        return bandSplit(r, curvesOf(r, cssVar(historyColourVar(e.id)), e === last, false));
+    });
     const fitted = fitOverlay(last);
     if (fitted) out.push(...curvesOf(fitted.result, cssVar("--text"), false, true));
     const main = out.find(c => c.main);
@@ -2282,6 +2326,35 @@ function nyquistReadout(n, q) {
         cursorHz(q.f, Engineering.spacingAt(result.rows[0], n)) + ", Re " + fnum(q.re, int, dec, true) +
         ", Im " + fnum(q.im, int, dec, true) + " " + nyquistUnit() + ", " + fnum(db, 4, 2, true) + " " +
         (relative ? "dB re Ref" : gainScale(result).dbUnit) + ", " + fnum(deg, 3, 1, true) + "°";
+}
+
+// A fit of the list (Add to the list keeps its band; framework_plan.md, Section 146.5, cases 1a and 3c): each of its
+// series drawn solid inside its band, with its markers, and outside it dashed without markers while the curve fit's
+// dialog says so (fitUi.beyond()), else not at all. The dashed parts set no range and leave the readout to the solid
+// part, which reads the whole curve while the dashed parts are drawn. Other entries are left as they are.
+function splitFit(r, list) {
+    const band = FraFit.math.entryBand(r);
+    if (!band) return list;
+    const beyond = fitUi.beyond();
+    return list.flatMap(s => {
+        const {inside, outside} = FraFit.math.splitAtBand(s.f, s.v, band);
+        const solid = {...s, v: inside, readoutV: beyond ? s.v : inside};
+        return beyond ? [{...s, v: outside, dash: true, hollow: false, swept: true, readout: false, domain: false},
+                         solid] : [solid];
+    });
+}
+
+// The band shaded on the magnitude, phase and group-delay plots (Section 146.5, case 2a): that of the fit of the list
+// picked last, in its colour; else that of the curve fit dialog's table while it is drawn on the plots (fitted, from
+// fitOverlay), in the text's colour; null without one, or where the band holds every frequency of its measurement.
+function shadedBand(last, fitted) {
+    if (!last) return null;
+    const own = FraFit.math.entryBand(last.result);
+    const band = own || (fitted && fitted.band ? fitted.band : null);
+    if (!band) return null;
+    const f = (last.result.rows[0] || []).filter(x => x > 0);
+    if (f.length && band[0] <= Math.min(...f) && band[1] >= Math.max(...f)) return null;
+    return {lo: band[0], hi: band[1], colour: own ? cssVar(historyColourVar(last.id)) : cssVar("--text")};
 }
 
 function drawResponse(due) {
@@ -2339,7 +2412,7 @@ function drawResponse(due) {
         const last = FraHistory.last();
         const entries = multi ? FraHistory.shown().filter(e => e !== last).concat(last ? [last] : []) : [];
         const several = entries.length > 1;
-        let series;
+        let series, band = null;
         if (multi) {
             // one measurement's series; fitted: the curve fit's response over the measurement picked last
             // (fra_fit.js), dashed in the text's colour without markers, on top of the measurements
@@ -2381,10 +2454,16 @@ function drawResponse(due) {
                             label: tag + (rDual ? "H" + (i + 1) + " " : ""), swept: rSwept};
                 });
             };
-            series = entries.flatMap(entry => seriesOf(shownResult(entry), cssVar(historyColourVar(entry.id)),
-                                                       several ? "#" + entry.no + " " : "", false));
+            // a fit of the list drawn solid inside the band it was fitted over and dashed or not at all outside it
+            // (splitAtBand; framework_plan.md, Section 146.5)
+            series = entries.flatMap(entry => {
+                const r = shownResult(entry);
+                return splitFit(r, seriesOf(r, cssVar(historyColourVar(entry.id)), several ? "#" + entry.no + " " : "",
+                                            false));
+            });
             const fitted = fitOverlay(last);
             if (fitted) series.push(...seriesOf(fitted.result, cssVar("--text"), fitted.label + " ", true));
+            band = shadedBand(last, fitted);
         } else {
             const rowIndices = distortion ? item.rows.filter(r => r < rows.length) : item.rows.slice(0, dual ? 2 : 1);
             // a plot of one trace (the SNR, the coherence) in the colour of the measurement picked last, its square in
@@ -2427,7 +2506,9 @@ function drawResponse(due) {
         const spanLo = Math.min(...spans.map(s => s[0])), spanHi = Math.max(...spans.map(s => s[1]));
         const limitValues = limited ? limits.f.flatMap((fr, k) => (fr >= spanLo && fr <= spanHi ?
             [limits.upper[k], limits.lower[k]] : [])).map(v => (v === null ? v : shownMag(v))) : [];
-        const values = series.flatMap(s => s.v).concat(noise || []).concat(limitValues).filter(Number.isFinite);
+        // a fit's dashed parts outside its band set no range: an extrapolated model can stray far from the data
+        const values = series.filter(s => s.domain !== false).flatMap(s => s.v).concat(noise || [])
+            .concat(limitValues).filter(Number.isFinite);
         if (distortion && swept && !series.some(s => s.v.some(Number.isFinite))) {
             p.frame("Hz", item.unit);
             p.message(src.message || "No harmonics read in this band");
@@ -2507,6 +2588,21 @@ function drawResponse(due) {
         }
         p.clip();
         const c = p.ctx;
+        // the band of the fit picked (shadedBand), behind the curves: a light fill in its colour with its edges
+        if (band && band.hi > fMin && band.lo < fMax) {
+            const x0 = p.m.l + xpos(Math.max(band.lo, fMin)), x1 = p.m.l + xpos(Math.min(band.hi, fMax));
+            c.save();
+            c.fillStyle = c.strokeStyle = band.colour;
+            c.globalAlpha = 0.13;
+            c.fillRect(x0, p.m.t, x1 - x0, p.ph);
+            c.globalAlpha = 0.55;
+            c.lineWidth = 1;
+            c.beginPath();
+            for (const [f, x] of [[band.lo, x0], [band.hi, x1]])
+                if (f >= fMin && f <= fMax) { c.moveTo(x + 0.5, p.m.t); c.lineTo(x + 0.5, p.m.t + p.ph); }
+            c.stroke();
+            c.restore();
+        }
         if (limited) drawLimits(p, xpos, ypos, fMin, fMax, shownMag);
         for (const s of series) {
             c.strokeStyle = c.fillStyle = s.colour;
@@ -2576,10 +2672,11 @@ function drawResponse(due) {
             c.stroke();
             // a linear magnitude with three significant digits at the axis's top, at least two decimals
             const dec = linearMag ? Math.min(8, Math.max(2, 2 - Math.floor(Math.log10(domain[1])))) : 2;
-            // each series at the frequency nearest the cursor's, on its own frequencies
-            const val = series.map(s => {
+            // each series at the frequency nearest the cursor's, on its own frequencies; a fit of the list once, its
+            // values as drawn (readoutV: the whole curve while its outside is drawn, else its band's)
+            const val = series.filter(s => s.readout !== false).map(s => {
                 const k = s.f === frequencies ? at : nearestIndex(s.f, frequencies[at]);
-                const value = s.v[k];
+                const value = (s.readoutV || s.v)[k];
                 return s.label + fnum(Number.isFinite(value) ? value : null, 4, dec, true);
             });
             if (noise) val.push("noise " + fnum(Number.isFinite(noise[at]) ? noise[at] : null, 4, 2, true));
@@ -2790,7 +2887,16 @@ el("mag-scale")?.addEventListener("change", redraw);
 el("loop").addEventListener("change", displayResult);
 el("polar-range").addEventListener("change", () => { polarZoom.reset(); requestDraw("polar"); });
 // the measurement history's buttons (Section 30.6): each acts on the measurement picked last
-el("hist-del").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.remove(e.id); });
+// Delete takes the measurement's fits of the list with it (the user's rule, framework_plan.md, Section 146.5), and the
+// note line names them until the next action in the list; a fit of the list deleted alone takes nothing else
+el("hist-del").addEventListener("click", () => {
+    const e = FraHistory.last();
+    if (!e) return;
+    const fits = FraHistory.remove(e.id);
+    deletedNote = fits.length ? `Deleted #${e.no} and its ${fits.length === 1 ? "fit" : fits.length + " fits"}, ` +
+        fits.map(n => "#" + n).join(", ") : null;
+    renderHistory();
+});
 el("hist-ref").addEventListener("click", () => { const e = FraHistory.last(); if (e) FraHistory.toggleRef(e.id); });
 el("hist-save").addEventListener("click", () => { const e = FraHistory.last(); if (e) saveResultCsv(shownResult(e), e.no); });
 el("hist-save-rel").addEventListener("click", saveRelativeCsv);
@@ -2812,10 +2918,14 @@ el("hist-norm").addEventListener("click", () => {
     normRefused = null;
     FraHistory.setNorm(e.id, on, measured);
 });
-// any other action in the list ends a refusal's note
+// any other action in the list ends a refusal's note, and what a Delete took with it
 for (const id of ["hist-del", "hist-ref", "hist-save", "hist-save-rel", "hist-save-m", "hist-save-py", "hist-fit",
                   "history-list"])
-    el(id).addEventListener("click", () => { if (normRefused) { normRefused = null; renderHistory(); } }, true);
+    el(id).addEventListener("click", () => {
+        if (!normRefused && !deletedNote) return;
+        normRefused = deletedNote = null;
+        renderHistory();
+    }, true);
 el("limits-load").addEventListener("click", () => el("limits-file").click());
 el("limits-file").addEventListener("change", async () => {
     const file = el("limits-file").files && el("limits-file").files[0];
