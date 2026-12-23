@@ -2797,6 +2797,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `correlation_page/edit_corr_active_lists.py` | Every page's lists of an input among the active inputs, an input in use kept and marked (not active): settings.js's `activeInputs`, the main page's lists, the lock-in's fields as lists, FRA, Sweeps, Impedance, meters and histogram, X-Y, Filters, calibration, the generator's pass-through and modulation inputs; a preset's items naming an inactive input named in the report; page_logic_check's check. Idempotent. Argument: the repository root. | Historical |
 | `correlation_page/notes_correlation_active_lists.py` | interfaces.md 41.9's paragraph on the lists and preset_file_format.md 6.1's report line. Idempotent. Argument: the repository root. | Historical |
 | `correlation_page/commit_correlation_active_lists.py` | The commit: the shared files rebuilt from HEAD by the two scripts, these rows and the scripts, through a temporary index. | Historical |
+| `correlation_page/notes_correlation_as_built.py` | Plan Section 145.18: the correlation page and the active channels as built, the choices the build made within the design, what was checked and what was not run. Argument: the repository root. | Historical |
+| `correlation_page/commit_correlation_as_built.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows and the two scripts, through a temporary index. | Historical |
 
 ## The curve fit over a band taken from the zoom (`fit_band/`, plan Section 146)
 

@@ -34487,6 +34487,56 @@ The user chose, of the cases of Section 145.16:
 - **The active outputs choose only the correlation page's output pairs;** the other pages' output lists keep every
   output.
 
+### 145.18 As built
+
+The design of Sections 145.7 to 145.17 is built in four parts; interfaces.md, Section 41, gives the interfaces in full.
+
+- **The engine** (`engine/src/correlation.h`, `correlation.cpp`): an averager of its own on the processing thread, fed
+  the pieces of the (filtered) input the spectrum takes; each signal an entry uses is transformed once a record; output
+  signals read from the output ring at $n - \Delta$, the whole part of $\Delta$ picking the frames and its fraction a
+  phase ramp; the main loop hands it the output stream and the offset in force before each poll. Results slot 13
+  (`correlation`, kind 14, $2^{22}$ values, results layout version 14); codes 23 (set), 24 (stage up to eight entries
+  under a load number), 25 (off) and 26 (the average). The spectrum's cross forms 3 and 4 are refused as out of range,
+  and their code is gone.
+- **The gateway** (`gateway/src/correlation.cpp`): the table of active channels (one list per device, null until a page
+  sends its browser's table) and the page's settings (null until a page sends its browser's copy), both kept for every
+  page; the entries whose signals are active and present sent to the engine, again on any change of the settings, the
+  table, the streams or the engine; the slot read each pass and sent as the binary message of kind 12 with each row's
+  automatic peak; the trace `correlation`; presets' `audio_interface` active lists and section `correlation`; the main
+  page's correlation readout gone.
+- **The pages:** `correlation.html` and `correlation.js` at `/correlation`, the eleventh entry of every page's list of
+  links; the Settings dialog's active channels and every page keeping the table in the browser; the main page's ticks
+  among the active inputs and its Cross-spectrum box without the correlation.
+- **Every page's lists of an input** among the active inputs, an input in use kept and marked "(not active)"; the
+  lock-in's five channel fields as lists; a preset's items that name an inactive input named in its report (Section
+  145.13).
+
+**Choices the build made within the design.**
+
+- An autocorrelation's automatic peak is its **largest value** past the first zero crossing after lag 0 (a pair's stays
+  the value of largest magnitude): past the crossing the largest magnitude of a sine is its trough at half the period,
+  which the rule of Section 145.8, the strongest echo or period, does not mean. A region's peak of an autocorrelation
+  follows the same rule where the region lies at positive lags.
+- A setting names at most 1024 entries (`kCorrMaxEntries`), above every entry of 32 inputs (528) and beneath the slot's
+  room at short records; the room decides at long records (Section 145.17).
+- The averager runs on the engine's processing thread, as the spectrum does, its cost by Eq. 509 that of a spectrum of
+  the signals the entries use (Section 145.3); no worker thread.
+- The Settings dialog keeps one input active: the last input's box cannot be unticked.
+
+**What was checked, and what was not run.**
+
+- Checked: `correlation_checks` (110 checks: peaks at known delays with both estimators, the coefficient $1/\sqrt{2}$,
+  the phase transform, autocorrelations at 1 in every mode, inversion, rejection, output signals paired by an integer
+  and half a frame of offset, the waiting states, the room and the refusals, the equivalent count, the latest record,
+  the linear estimator's reach); the engine's command, dsp, core, zoom and triggered-average checks and the layout
+  comparison; all 42 gateway check programs, among them `correlation_check` (98); all 32 page checks in Node, among them
+  `correlation_page_check.js`; `correlation_render_check.py` and `zoom_render_check.py` in a headless Edge with made-up
+  data.
+- Not run: the program on a device (no live run of the averager, the output ring's pairing or the page against a running
+  engine); the live page checks that count the links (`all_pages_render_check.py`, `pages_header_check.py`,
+  `header_row_render_check.py`), updated for eleven links; the build on the Linux test computer. No check loads a preset
+  whose items name an inactive input.
+
 ## 146. The curve fit over a band taken from the zoom, several fits of one measurement, each band shown (design)
 
 The user asked whether the curve fit can be applied to one selected resonance only, then asked for a plan: "let's plan
