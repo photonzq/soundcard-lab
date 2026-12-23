@@ -347,6 +347,28 @@ TS_FIT = """(() => {
   return n; })()"""
 
 
+# A T/S fit's curve made to test the dashes: 400 points along Im Z = 60 ohm from Re Z = 40 to 70 ohm, well under 1 px
+# apart, in a part of the plane no other curve reaches.
+DENSE_FIT = """(() => {
+  const n = 400, f = Array.from({length: n}, (_, k) => 20 * Math.pow(1000, k / (n - 1)));
+  const re = f.map((_, k) => 40 + 30 * k / (n - 1));
+  ts = {result: {ok: true, fit_f: f, fit_abs: re.map(x => Math.hypot(x, 60)),
+                 fit_phase_deg: re.map(x => Math.atan2(60, x) * 180 / Math.PI)}};
+  redraw(); return n; })()"""
+
+# The gaps (runs of at least 3 pixels like the white plot area) along the row of Im = y between Re = xa and xb.
+GAPS_JS = """((xa, xb, yv) => { const P = nyquistUi.plot, L = P.zoom.last, c = P.canvas.getContext('2d');
+  const X = x => P.m.l + (x - L.x[0]) / (L.x[1] - L.x[0]) * P.pw;
+  const Y = y => P.m.t + (L.y[1] - y) / (L.y[1] - L.y[0]) * P.ph;
+  const x0 = Math.round(X(xa) * P.dpr), x1 = Math.round(X(xb) * P.dpr), y = Math.round(Y(yv) * P.dpr);
+  const d = c.getImageData(x0, y, x1 - x0, 1).data;
+  let gaps = 0, run = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (765 - d[i] - d[i + 1] - d[i + 2] > 60) { if (run >= 3) gaps++; run = 0; } else run++;
+  }
+  return gaps; })"""
+
+
 async def impedance(cdp, base, out, feed):
     print("Impedance page")
     feed[:] = []
@@ -405,6 +427,13 @@ async def impedance(cdp, base, out, feed):
     want = await cdp.js(f"{RGB_JS}(NyquistPopup.mapColour(document.getElementById('imp-nyq-map').value, 63.5 / 64))")
     check("Colour by frequency: the scale beside the plot", v["mr"] == 84 and near(top, want), f"{top} / {want}")
     await shot(cdp, "imp-nyq-dialog", out / "nyquist_impedance_2_colour.png")
+    # a dashed curve whose points lie closer than one dash and gap keeps its dashes in colour (lineDashOffset)
+    await cdp.js(DENSE_FIT)
+    await cdp.frames()
+    gaps = await cdp.js(f"{GAPS_JS}(42, 68, 60)")
+    check("a dashed curve of 400 points under 1 px apart keeps its dashes with the colours (gaps over 26 ohm)",
+          gaps >= 8, f"{gaps} gaps")
+    await shot(cdp, "imp-nyq-dialog", out / "nyquist_impedance_3_dense_dashes.png")
     await cdp.key("Escape")
     check("Escape closes the pop-up", await cdp.js("document.getElementById('imp-nyq-dialog').open") is False)
     await cdp.js("Object.keys(localStorage).filter(k => k.includes('imp-nyq-')).forEach(k => localStorage.removeItem(k))")

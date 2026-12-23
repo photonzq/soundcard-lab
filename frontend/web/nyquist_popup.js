@@ -231,15 +231,38 @@ const NyquistPopup = (() => {
             for (const cv of curves) {
                 c.lineWidth = 1.5;
                 c.setLineDash(cv.dash ? [5, 4] : []);
-                if (colourOn) {  // each segment in the colour of its middle frequency on the log scale
+                if (colourOn) {
+                    // each segment in the colour of its middle frequency on the log scale. A dashed curve's pattern
+                    // runs on from segment to segment (lineDashOffset), or a curve whose points lie closer than one
+                    // dash and gap, as the fit's response does, would be drawn solid; a solid curve's segments of one
+                    // colour go in one path.
+                    let run = 0;  // the dashed curve's length drawn so far, in pixels
+                    const solid = new Map();
                     for (let i = 1; i < cv.f.length; i++) {
                         if (![cv.re[i - 1], cv.im[i - 1], cv.re[i], cv.im[i]].every(finite)) continue;
-                        c.strokeStyle = colourAt(cv, Math.sqrt(cv.f[i - 1] * cv.f[i]));
+                        const xa = L + X(cv.re[i - 1]), ya = T + Y(cv.im[i - 1]);
+                        const xb = L + X(cv.re[i]), yb = T + Y(cv.im[i]);
+                        const colour = colourAt(cv, Math.sqrt(cv.f[i - 1] * cv.f[i]));
+                        if (cv.dash) {
+                            c.strokeStyle = colour;
+                            c.lineDashOffset = run;
+                            c.beginPath(); c.moveTo(xa, ya); c.lineTo(xb, yb); c.stroke();
+                            run += Math.hypot(xb - xa, yb - ya);
+                        } else {
+                            if (!solid.has(colour)) solid.set(colour, []);
+                            solid.get(colour).push(xa, ya, xb, yb);
+                        }
+                    }
+                    for (const [colour, seg] of solid) {
+                        c.strokeStyle = colour;
                         c.beginPath();
-                        c.moveTo(L + X(cv.re[i - 1]), T + Y(cv.im[i - 1]));
-                        c.lineTo(L + X(cv.re[i]), T + Y(cv.im[i]));
+                        for (let k = 0; k < seg.length; k += 4) {
+                            c.moveTo(seg[k], seg[k + 1]);
+                            c.lineTo(seg[k + 2], seg[k + 3]);
+                        }
                         c.stroke();
                     }
+                    c.lineDashOffset = 0;
                 } else {
                     c.strokeStyle = cv.colour;
                     c.beginPath();

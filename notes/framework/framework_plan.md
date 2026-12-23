@@ -33781,10 +33781,11 @@ nothing.
   decades, the dot goes without its label and the readout gives the frequency.
 - **Colour by frequency.** The switch is off at first, and the list of the six colour maps of `colormaps.js`, viridis
   first, is greyed while it is off. On, every curve is drawn in segments, each in the colour of its middle frequency
-  (the geometric mean of its ends) on a logarithmic scale that spans the frequencies of every curve drawn. Its dots take
-  their own frequencies' colours, the marks of the decades become rings in the text's colour, and the scale stands in
-  the right margin, a bar 10 px wide with each decade's frequency beside it. Off, each curve keeps its colour of the
-  history or of the page's traces.
+  (the geometric mean of its ends) on a logarithmic scale that spans the frequencies of every curve drawn. A dashed
+  curve's pattern runs on from segment to segment, so that a curve whose points lie closer than one dash and gap, such
+  as the fit's response of 600 points, stays dashed. Its dots take their own frequencies' colours, the marks of the
+  decades become rings in the text's colour, and the scale stands in the right margin, a bar 10 px wide with each
+  decade's frequency beside it. Off, each curve keeps its colour of the history or of the page's traces.
 - **The cursor and the readout.** The pointer moves the page's cursor to the main curve's point nearest it on the
   screen, which a ring marks, so that every plot of the page reads the same point. On the FRA page the cursor follows
   the pointer and goes when the pointer leaves, as on the page's plots and the Loop plot panel; Section 144.5 said that
@@ -33810,7 +33811,8 @@ fit's parts, the flags and an empty sweep. Both pass whole (402 and 259 checks).
 stand-in of its own on free ports with made-up measurements, and checks the dialog, the Range list, the curves, the
 views and their equal scales, the critical point at each setting of Loop margins by the error colour's pixels, the
 pointer moving the page's cursor with both readouts, the pin, the colour scale's top in viridis and in magma, Escape and
-Close, the controls kept across a reload, and both headings at 1280 and 1600 px; its 43 checks pass, and its screenshots
-were looked at. The render checks of the decay views, the automatic level and the negative level fields, and the Node
-checks of the generator's filter editor, the replies, the information icons, the header and the main page's logic still
-pass.
+Close, the controls kept across a reload, both headings at 1280 and 1600 px, and a dashed curve of 400 points under 1 px
+apart keeping its dashes with the colours (with the pattern restarted at each segment that check finds no gap); its 44
+checks pass, and its screenshots were looked at. The render checks of the decay views, the automatic level and the
+negative level fields, and the Node checks of the generator's filter editor, the replies, the information icons, the
+header and the main page's logic still pass.
