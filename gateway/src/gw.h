@@ -101,6 +101,12 @@ std::string gw_zero_runs_text(uint64_t count, int64_t last_channel, int64_t last
 // The lock (see above). gw_lock and gw_unlock are for threads the gateway did not start (the server's).
 void gw_lock();
 void gw_unlock();
+// Whether this thread holds the lock through gw_lock, so that an exception boundary knows whether to release it.
+bool gw_lock_held();
+// An exception caught at one of the gateway's boundaries (a task, a page message, an HTTP request, the main loop;
+// framework_plan.md, Section 147.5, fix E): said in the console with where it was caught, the same words at most once
+// in 10 s; the gateway goes on.
+void gw_caught(const char* where, const char* what);
 // Publish the engine connection to the gateway and its out-of-band Stop handler. The caller holds the gateway lock.
 void gw_set_engine(std::shared_ptr<EngineLink> engine);
 // A task: fn runs on a thread of its own, holding the lock, with the origin of the code that spawned it (reply.h), so

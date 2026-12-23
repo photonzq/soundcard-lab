@@ -112,8 +112,33 @@ std::string gw_zero_runs_text(uint64_t count, int64_t last_channel, int64_t last
     return out;
 }
 
-void gw_lock() { G->mu.lock(); }
-void gw_unlock() { G->mu.unlock(); }
+// Whether this thread holds the lock through gw_lock (fix E): a boundary that catches an exception releases the lock
+// only if it is held, since the exception may have left a part that had released it, as gw_cmd does while it waits.
+static thread_local bool t_locked = false;
+void gw_lock() {
+    G->mu.lock();
+    t_locked = true;
+}
+void gw_unlock() {
+    t_locked = false;
+    G->mu.unlock();
+}
+bool gw_lock_held() { return t_locked; }
+
+void gw_caught(const char* where, const char* what) {
+    static std::mutex mu;
+    static std::string last;
+    static double t_last = -1e9;
+    const std::string text = std::string(where) + ": " + what;
+    {
+        std::lock_guard<std::mutex> lock(mu);
+        const double now = mono_seconds();
+        if (text == last && now - t_last < 10.0) return;
+        last = text;
+        t_last = now;
+    }
+    gw_log("%s stopped on an error and was abandoned; the gateway goes on: %s", where, what);
+}
 
 void gw_set_engine(std::shared_ptr<EngineLink> engine) {
     g_stop_engine.store(engine, std::memory_order_release);
@@ -126,8 +151,14 @@ void gw_spawn(std::function<void()> fn) {
     std::thread([fn, origin]() {
         const GwOrigin o(origin);
         gw_lock();
-        fn();
-        gw_unlock();
+        try {  // an exception on this thread would otherwise end the gateway (fix E)
+            fn();
+        } catch (const std::exception& e) {
+            gw_caught("a task", e.what());
+        } catch (...) {
+            gw_caught("a task", "an error that is not a standard exception");
+        }
+        if (gw_lock_held()) gw_unlock();
     }).detach();
 }
 
@@ -877,88 +908,95 @@ static void pump() {
             gw_unlock();
             return;
         }
-        if (!G->engine) {
-            if (t >= t_retry) {
-                t_retry = t + 1.0;
-                connect_engine();
+        try {  // fix E: a pass that throws is abandoned, said in the console, and the loop goes on
+            if (!G->engine) {
+                if (t >= t_retry) {
+                    t_retry = t + 1.0;
+                    connect_engine();
+                }
             }
-        }
-        if (G->engine) {
-            if (!engine_alive(G->engine.get())) {
-                // A heartbeat that lapses while the same engine process still runs and the directory still names it
-                // belongs to an engine that is busy or paused, not gone: the gateway keeps the link and the settings
-                // the engine holds, and waits. Only an engine that stopped or was replaced is let go; the next one
-                // found gets every setting again (interfaces.md, Section 8).
-                if (!engine_same_runs(G->engine.get())) {
-                    disconnect_engine("the engine stopped (its heartbeat stopped)");
-                } else if (G->engine_quiet_since == 0.0) {
-                    G->engine_quiet_since = t;
-                    gw_set_status("the engine is not answering; waiting for it, settings kept", "warning");
-                }
-            } else {
-                if (G->engine_quiet_since != 0.0) {  // the status follows the stream again at the next check
-                    gw_log("the engine answers again after %.1f s; its settings kept", t - G->engine_quiet_since);
-                    G->engine_quiet_since = 0.0;
-                    t_check = 0.0;
-                }
-                if (t >= t_check) {
-                    t_check = t + 0.25;
-                    check_stream();
-                    preview_check();
-                    genfilter_check();
-                    read_events();
-                    meters_check();
-                }
-                if (G->engine && t >= t_sources && gw_output_slot() >= 0) {
-                    t_sources = t + 1.0;
-                    gen_poll();
-                }
-                if (G->engine) fra_tick(t);
-                if (G->engine && G->reader_on) {
-                    main_read();
-                    // for the pages, and for a program through the remote page once it is made (Section 50.9)
-                    const bool traces = G->running && (page_count() > 0 || remote_page_id() > 0);
-                    if (traces) main_send_traces();
-                    if (G->results != nullptr) {  // also without a page: the lock-in history keeps filling
-                        lockin_tick(t);
-                        meters_tick(t);
-                        filter_tick(t);
-                        zoom_tick();  // the zoom runs on without a page; its rows are kept for one to come
+            if (G->engine) {
+                if (!engine_alive(G->engine.get())) {
+                    // A heartbeat that lapses while the same engine process still runs and the directory still
+                    // names it belongs to an engine that is busy or paused, not gone: the gateway keeps the link
+                    // and the settings the engine holds, and waits. Only an engine that stopped or was replaced is
+                    // let go; the next one found gets every setting again (interfaces.md, Section 8).
+                    if (!engine_same_runs(G->engine.get())) {
+                        disconnect_engine("the engine stopped (its heartbeat stopped)");
+                    } else if (G->engine_quiet_since == 0.0) {
+                        G->engine_quiet_since = t;
+                        gw_set_status("the engine is not answering; waiting for it, settings kept", "warning");
                     }
-                    // the readout only to the connections that show it (the view "readout", on unless a page
-                    // says otherwise), and built only while one does (performance_review.md); a page shows only
-                    // the newest, so a newer one takes the place of one still waiting (interfaces.md, Section 8.11)
-                    // and while the Meters trend's log is being saved with a spectrum or waveform trace, with or
-                    // without a page (framework_plan.md, Section 56.4), from the engine's newest results also when
-                    // the pages' copies were not taken in this pass (Section 131)
-                    if ((view_wanted(V_READOUT) || meters_log_wants("readout")) && t >= t_readout) {
-                        t_readout = t + 0.2;
-                        main_readout_due(traces);
+                } else {
+                    if (G->engine_quiet_since != 0.0) {  // the status follows the stream again at the next check
+                        gw_log("the engine answers again after %.1f s; its settings kept", t - G->engine_quiet_since);
+                        G->engine_quiet_since = 0.0;
+                        t_check = 0.0;
                     }
+                    if (t >= t_check) {
+                        t_check = t + 0.25;
+                        check_stream();
+                        preview_check();
+                        genfilter_check();
+                        read_events();
+                        meters_check();
+                    }
+                    if (G->engine && t >= t_sources && gw_output_slot() >= 0) {
+                        t_sources = t + 1.0;
+                        gen_poll();
+                    }
+                    if (G->engine) fra_tick(t);
+                    if (G->engine && G->reader_on) {
+                        main_read();
+                        // for the pages, and for a program through the remote page once it is made (Section 50.9)
+                        const bool traces = G->running && (page_count() > 0 || remote_page_id() > 0);
+                        if (traces) main_send_traces();
+                        if (G->results != nullptr) {  // also without a page: the lock-in history keeps filling
+                            lockin_tick(t);
+                            meters_tick(t);
+                            filter_tick(t);
+                            zoom_tick();  // the zoom runs on without a page; its rows are kept for one to come
+                        }
+                        // the readout only to the connections that show it (the view "readout", on unless a page
+                        // says otherwise), and built only while one does (performance_review.md); a page shows only
+                        // the newest, so a newer one takes the place of one still waiting (interfaces.md, Section 8.11)
+                        // and while the Meters trend's log is being saved with a spectrum or waveform trace, with or
+                        // without a page (framework_plan.md, Section 56.4), from the engine's newest results also when
+                        // the pages' copies were not taken in this pass (Section 131)
+                        if ((view_wanted(V_READOUT) || meters_log_wants("readout")) && t >= t_readout) {
+                            t_readout = t + 0.2;
+                            main_readout_due(traces);
+                        }
+                    }
+                    if (G->engine) preview_tick(t);
+                    if (G->engine && G->stream != nullptr) histogram_tick(t);  // only while a page shows it
                 }
-                if (G->engine) preview_tick(t);
-                if (G->engine && G->stream != nullptr) histogram_tick(t);  // only while a page shows it
             }
+            record_tick(t);
+            sti_levels_tick(t);  // a measurement of the STI's levels, live or from a file
+            // the traces offered changed (a result arrived, or a restart withdrew one): the state at once
+            if (page_count() > 0 && t >= t_avail) {
+                t_avail = t + 0.2;
+                if (files_available_changed()) G->state_dirty = true;
+            }
+            // Newest-only (interfaces.md, Section 8.11): every state carries every field and every stored reply as it
+            // is now (Section 8.3), so a newer state loses nothing of one still waiting for a slow page and takes its
+            // place.
+            if (page_count() > 0 && (G->state_dirty || t >= t_state)) {
+                t_state = t + 1.0;
+                G->state_dirty = false;
+                send_all_newest(KEY_STATE, state_message());
+            }
+            if (t - G->t_compact > 60.0) {
+                G->t_compact = t;
+                json_store_compact(&G->store);
+            }
+        } catch (const std::exception& e) {
+            gw_caught("the main loop", e.what());
+        } catch (...) {
+            gw_caught("the main loop", "an error that is not a standard exception");
         }
-        record_tick(t);
-        sti_levels_tick(t);  // a measurement of the STI's levels, live or from a file
-        // the traces offered changed (a result arrived, or a restart withdrew one): the state at once
-        if (page_count() > 0 && t >= t_avail) {
-            t_avail = t + 0.2;
-            if (files_available_changed()) G->state_dirty = true;
-        }
-        // Newest-only (interfaces.md, Section 8.11): every state carries every field and every stored reply as it is
-        // now (Section 8.3), so a newer state loses nothing of one still waiting for a slow page and takes its place.
-        if (page_count() > 0 && (G->state_dirty || t >= t_state)) {
-            t_state = t + 1.0;
-            G->state_dirty = false;
-            send_all_newest(KEY_STATE, state_message());
-        }
-        if (t - G->t_compact > 60.0) {
-            G->t_compact = t;
-            json_store_compact(&G->store);
-        }
-        gw_unlock();
+        if (gw_lock_held()) gw_unlock();
         pacer.wait();
     }
 }
@@ -1033,8 +1071,14 @@ void gw_page_message(int page, const char* text, size_t len) {
     m.page = page;
     std::string kind = mstr(&m, "type", "");
     gw_lock();
-    handle(kind.c_str(), &m);
-    gw_unlock();
+    try {  // fix E: a message that throws is abandoned, not the gateway
+        handle(kind.c_str(), &m);
+    } catch (const std::exception& e) {
+        gw_caught(("a page's " + kind + " message").c_str(), e.what());
+    } catch (...) {
+        gw_caught(("a page's " + kind + " message").c_str(), "an error that is not a standard exception");
+    }
+    if (gw_lock_held()) gw_unlock();
     msg_free(&m);
 }
 

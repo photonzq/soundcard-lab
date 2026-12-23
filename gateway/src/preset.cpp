@@ -2248,21 +2248,38 @@ void start_load(yyjson_doc* doc, const PresetLoad& how) {
     say("Loading " + how.name + "…", "ok");
     std::shared_ptr<yyjson_doc> keep(doc, yyjson_doc_free);
     gw_spawn([keep, how]() {
-        yyjson_val* r = yyjson_doc_get_root(keep.get());
-        std::vector<PresetLine> lines;
-        if (inum(get(r, "version"), 1) > kVersion)
-            lines.push_back({"Preset", "note", "Preset: made by a newer program (version " +
-                                                   std::to_string(inum(get(r, "version"), 1)) + "); what this one does not know is named below"});
-        std::vector<PresetLine> more = preset_load(r, how);
-        lines.insert(lines.end(), more.begin(), more.end());
-        int skipped = 0;
-        for (const PresetLine& l : lines) skipped += l.kind == "skipped";
-        g_loading = false;
-        say("Loaded " + how.name + (skipped ? ": " + std::to_string(skipped) + (skipped == 1 ? " item" : " items") +
-                                                  " skipped, see the report"
-                                            : "."),
-            skipped ? "warning" : "ok");
-        send_report(how.page, how.name, lines);
+        // fix E (framework_plan.md, Section 147.5): a load that throws ends as a load that was refused, so that
+        // g_loading is cleared and the next load is taken; what it set before the error stays set
+        auto stopped = [&how](const std::string& what) {
+            if (!gw_lock_held()) gw_lock();
+            g_loading = false;
+            say("Not loaded: " + how.name + " stopped on an error (" + what + "); what it set before stays.",
+                "error");
+            gw_log("preset \"%s\": stopped on an error: %s", how.name.c_str(), what.c_str());
+        };
+        try {
+            yyjson_val* r = yyjson_doc_get_root(keep.get());
+            std::vector<PresetLine> lines;
+            if (inum(get(r, "version"), 1) > kVersion)
+                lines.push_back({"Preset", "note",
+                                 "Preset: made by a newer program (version " +
+                                     std::to_string(inum(get(r, "version"), 1)) +
+                                     "); what this one does not know is named below"});
+            std::vector<PresetLine> more = preset_load(r, how);
+            lines.insert(lines.end(), more.begin(), more.end());
+            int skipped = 0;
+            for (const PresetLine& l : lines) skipped += l.kind == "skipped";
+            g_loading = false;
+            say("Loaded " + how.name + (skipped ? ": " + std::to_string(skipped) + (skipped == 1 ? " item" : " items") +
+                                                      " skipped, see the report"
+                                                : "."),
+                skipped ? "warning" : "ok");
+            send_report(how.page, how.name, lines);
+        } catch (const std::exception& e) {
+            stopped(e.what());
+        } catch (...) {
+            stopped("an error that is not a standard exception");
+        }
     });
 }
 

@@ -2,6 +2,7 @@
 // settings the gateway now keeps for the pages (the FRA's and the Sweeps' forms, the Meters page's layout, the main
 // page's spectrum views), the Generator's rows set by name, and the program's version. Each check prints its value, its
 // reference, the error and the tolerance.
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -9,6 +10,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -917,6 +919,30 @@ void check_preset_size() {
     std::filesystem::remove_all(dir, ec);
 }
 
+// Fix E: a task that throws, holding the lock or after it released it, is caught at gw_spawn's boundary; the check
+// program, a gateway, goes on, and the lock is free afterwards, released once and only by whoever held it.
+void check_exception_boundary() {
+    std::printf("a task that throws (fix E)\n");
+    for (bool release_first : {false, true}) {
+        std::atomic<bool> ran{false};
+        gw_spawn([&ran, release_first]() {
+            ran = true;
+            if (release_first) gw_unlock();
+            throw std::runtime_error("a check's error");
+        });
+        for (int i = 0; i < 300 && !ran; ++i) gw_sleep(0.01);
+        gw_sleep(0.05);  // the task's boundary has run
+        gw_unlock();
+        const bool free = G->mu.try_lock();
+        if (free) G->mu.unlock();
+        gw_lock();
+        report(ran && free,
+               std::string("a task that throws ") + (release_first ? "after releasing the lock" : "holding the lock") +
+                   ": caught, the lock free afterwards (1 = yes)",
+               ran && free ? "1" : "0", "1");
+    }
+}
+
 int main() {
     gw_init(30.0);
     gw_lock();  // every part's function runs with the lock held
@@ -938,6 +964,7 @@ int main() {
     check_nesting_limit();
     check_bounded_work();
     check_preset_size();
+    check_exception_boundary();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

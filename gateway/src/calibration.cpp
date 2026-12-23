@@ -26,6 +26,7 @@
 #include "generator.h"
 #include "gw.h"
 #include "modules.h"
+#include "record_files.h"  // fs_path, fs_text
 #include "server.h"
 #include "sweep_calc.h"
 #include "sweeper.h"
@@ -349,8 +350,10 @@ uint32_t current_channels() {
 }
 
 fs::path cal_folder() {
-    if (!g_check_folder.empty()) return fs::path(g_check_folder);
-    return fs::path(record_folder()) / "calibration";
+    // the folder's text is UTF-8: fs_path takes it whatever the system's code page (framework_plan.md, Section
+    // 147.5, fix E), where fs::path of the narrow text read it in the code page
+    if (!g_check_folder.empty()) return fs_path(g_check_folder);
+    return fs_path(record_folder()) / "calibration";
 }
 
 bool valid_cal_name(const std::string& name) {
@@ -893,14 +896,17 @@ std::vector<std::string> list_cal_files() {
     const fs::path dir = cal_folder();
     if (!fs::exists(dir, ec)) return out;
     std::vector<fs::path> paths;
-    std::string key = dir.string();
-    for (const auto& ent : fs::directory_iterator(dir, ec)) {
-        std::string ext = ent.path().extension().string();
+    std::string key = fs_text(dir);
+    // names as UTF-8 (fs_text), and the walk with an error code: path::string() threw for a name outside the
+    // system's code page, and the walk without one for a folder that fails while it is read (fix E)
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const fs::directory_entry& ent = *it;
+        std::string ext = fs_text(ent.path().extension());
         for (char& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
         if (ent.is_regular_file(ec) && ext == ".json") {
             paths.push_back(ent.path());
             std::error_code e2;
-            key += "\n" + ent.path().filename().string() + "|" + std::to_string(ent.file_size(e2)) + "|" +
+            key += "\n" + fs_text(ent.path().filename()) + "|" + std::to_string(ent.file_size(e2)) + "|" +
                    std::to_string(static_cast<long long>(ent.last_write_time(e2).time_since_epoch().count()));
         }
     }
@@ -909,7 +915,7 @@ std::vector<std::string> list_cal_files() {
         if (key == cache_key) return cache_names;
     }
     std::sort(paths.begin(), paths.end(), [](const fs::path& x, const fs::path& y) {
-        std::string a = x.string(), b = y.string();
+        std::string a = fs_text(x), b = fs_text(y);
         for (char& ch : a) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
         for (char& ch : b) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
         return a < b;
@@ -922,7 +928,7 @@ std::vector<std::string> list_cal_files() {
         yyjson_val* root = yyjson_doc_get_root(doc);
         yyjson_val* fmt = yyjson_is_obj(root) ? yyjson_obj_get(root, "format") : nullptr;
         if (fmt && yyjson_is_str(fmt) && std::strcmp(yyjson_get_str(fmt), kCalFormat) == 0) {
-            out.push_back(p.stem().string());
+            out.push_back(fs_text(p.stem()));
         }
         yyjson_doc_free(doc);
     }
@@ -2708,7 +2714,7 @@ int r_cal_sub(mg_connection* c, void*) {
             http_not_found(c);
             return 404;
         }
-        const std::string disp = "Content-Disposition: attachment; filename=\"" + p.filename().string() + "\"\r\n";
+        const std::string disp = "Content-Disposition: attachment; filename=\"" + fs_text(p.filename()) + "\"\r\n";
         http_send(c, 200, "application/json", body, disp.c_str());
         return 200;
     }
@@ -3077,11 +3083,11 @@ void cal_files_listing(yyjson_mut_doc* d, yyjson_mut_val* arr) {
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code e2;
-        std::string ext = it->path().extension().string();
+        std::string ext = fs_text(it->path().extension());
         for (char& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
         if (ext != ".json" || !it->is_regular_file(e2)) continue;
         Entry e;
-        e.stem = it->path().stem().string();
+        e.stem = fs_text(it->path().stem());
         e.bytes = it->file_size(e2);
         const auto modified = it->last_write_time(e2);
         if (e2) continue;
@@ -3096,7 +3102,7 @@ void cal_files_listing(yyjson_mut_doc* d, yyjson_mut_val* arr) {
         for (char& ch : b) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
         return a < b;
     });
-    std::string key = dir.string();
+    std::string key = fs_text(dir);
     for (const auto& f : found)
         key += "\n" + f.second.stem + "|" + std::to_string(f.second.bytes) + "|" + fmt_g(f.second.mtime, 17);
     std::vector<Entry> list;

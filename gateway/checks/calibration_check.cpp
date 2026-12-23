@@ -1817,6 +1817,31 @@ int main() {
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
     }
 
+    // ---- a calibration named outside the system's code page (framework_plan.md, Section 147.5, fix E) --------------
+    // The listing converted names with path::string(), which on Windows threw for a character its code page lacks
+    // (Omega in code page 1252), at every state message; it now takes names as UTF-8 and lists the file.
+    {
+        const fs::path dir = tmp_dir / "codepage" / "calibration";
+        fs::create_directories(dir, ec);
+        {
+            std::ofstream os(dir / fs::path(u8"Mic \u03A9.json"), std::ios::binary);
+            os << "{\"format\":\"scm-calibration-1\"}";
+        }
+        const std::u8string folder = dir.u8string();
+        calibration_set_folder_for_check(std::string(folder.begin(), folder.end()));
+        yyjson_doc* d = cal_state_doc();
+        std::string names;
+        yyjson_val* files = d ? yyjson_ptr_get(yyjson_doc_get_root(d), "/calibration/files") : nullptr;
+        size_t i, n;
+        yyjson_val* f;
+        yyjson_arr_foreach(files, i, n, f) { names += (names.empty() ? "" : ", ") + std::string(yyjson_get_str(f)); }
+        if (d) yyjson_doc_free(d);
+        const std::u8string want = u8"Mic \u03A9";
+        check_str("a calibration named with an Omega is listed, not the end of the gateway", names,
+                  std::string(want.begin(), want.end()));
+        calibration_set_folder_for_check((tmp_dir / "calibration").string());
+    }
+
     calibration_set_test_env(nullptr);
     calibration_set_folder_for_check("");
     G->stream = nullptr;

@@ -1038,7 +1038,20 @@ static int static_handler(mg_connection* conn, void*) {
 static int route_dispatch(mg_connection* conn, void* cbdata) {
     RouteHandler h = reinterpret_cast<RouteHandler>(cbdata);
     GwOrigin origin(kGwRouteOrigin);
-    return h(conn, nullptr);
+    // fix E (framework_plan.md, Section 147.5): a request that throws is answered 500, not the end of the gateway; a
+    // handler that held the lock when it threw has it released here
+    std::string what;
+    try {
+        return h(conn, nullptr);
+    } catch (const std::exception& e) {
+        what = e.what();
+    } catch (...) {
+        what = "an error that is not a standard exception";
+    }
+    if (gw_lock_held()) gw_unlock();
+    gw_caught("an HTTP request", what.c_str());
+    http_send(conn, 500, "text/plain; charset=utf-8", "Not done: " + what);
+    return 500;
 }
 
 static int g_tcp_unsent = kTcpUnsent;  // --tcp-unsent: bytes a socket may hold unsent in the kernel, 0 the system's
