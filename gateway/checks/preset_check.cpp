@@ -2,6 +2,7 @@
 // settings the gateway now keeps for the pages (the FRA's and the Sweeps' forms, the Meters page's layout, the main
 // page's spectrum views), the Generator's rows set by name, and the program's version. Each check prints its value, its
 // reference, the error and the tolerance.
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -843,6 +844,47 @@ void check_nesting_limit() {
     }
 }
 
+// Fix C: a device-name pattern matched in one pass, so that a pattern of many * cannot take hours; the lock-in's lists
+// cut to the items there are, with one line for the rest; a row named twice, in any case, loaded once.
+void check_bounded_work() {
+    std::printf("patterns, long lists and rows named twice (fix C)\n");
+    const std::vector<std::string> names = {"Analog 1/2 (4- E2x2)", "Speakers (Realtek(R) Audio)", std::string(40, 'a')};
+    std::string how;
+    std::vector<std::string> others;
+    int k = preset_match_device("*realtek*", names, &how, &others);
+    report(k == 1, "the pattern *realtek* finds the speakers", std::to_string(k), "1");
+    k = preset_match_device("*a", names, &how, &others);
+    report(k == 2, "the pattern *a finds the name of a's only", std::to_string(k), "2");
+    k = preset_match_device("a*a*b", names, &how, &others);
+    report(k == -1, "the pattern a*a*b matches nothing", std::to_string(k), "-1");
+    std::string bad;
+    for (int i = 0; i < 20; ++i) bad += "*?";
+    bad += "#";
+    const auto t0 = std::chrono::steady_clock::now();
+    k = preset_match_device(bad, names, &how, &others);
+    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    report(k == -1 && s < 0.1, "20 pairs *? and a # against 40 a's: no match, at once (s; before: hours)",
+           std::to_string(k) + ", " + std::to_string(s), "-1, below 0.1");
+
+    gw_set_command_hook(stand_in);
+    set_streams(48000);
+    std::string demods;
+    for (int i = 0; i < 2000; ++i) demods += i ? ",{}" : "{}";
+    std::vector<PresetLine> lines =
+        load_text(R"({"format":"soundcard-preset","sections":{"lockin":{"demods":[)" + demods + "]}}}");
+    report(has_line(lines, "skipped", "demodulators 9 to 2000 skipped: there are 8"),
+           "2000 demodulators: one line for the 1992 past the 8 there are (1 = yes)",
+           has_line(lines, "skipped", "demodulators 9 to 2000") ? "1" : "0", "1");
+    report(count_kind(lines, "skipped") == 1, "  and no other line skipped", std::to_string(count_kind(lines, "skipped")),
+           "1");
+    lines = load_text(R"({"format":"soundcard-preset","sections":{"generator":{"signals":{
+        "Source 1":{"kind":"dc","value":0.1},"source 1":{"kind":"dc","value":0.2},"SOURCE 1":{"kind":"dc","value":0.3}}}}})");
+    report(has_line(lines, "skipped", "2 more entries name a tone or source named before"),
+           "Source 1 named three times: one line for the two after the first (1 = yes)",
+           has_line(lines, "skipped", "2 more entries name") ? "1" : "0", "1");
+    check_text("  the first one loaded (its value)", field("/sources/0/value"), "0.1");
+}
+
 int main() {
     gw_init(30.0);
     gw_lock();  // every part's function runs with the lock held
@@ -862,6 +904,7 @@ int main() {
     check_sti_levels();
     check_asio_and_buffers();
     check_nesting_limit();
+    check_bounded_work();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

@@ -10,6 +10,11 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kTablePerSample = 512;
+// The rates a played file may state, the user's choice (notes/framework/framework_plan.md, Section 147.5, fix C):
+// StreamResampler sizes its history and its table from the ratio of the rates, about 2.6 million entries for 10 MHz
+// played at 48 kHz, where a rate of 1e300 or 4294967295 Hz asked for no size or for gigabytes under the gateway's lock.
+constexpr double kMinFileRate = 1.0;   // Hz
+constexpr double kMaxFileRate = 1e7;   // Hz
 
 uint16_t rd16(const uint8_t* p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
 uint32_t rd32(const uint8_t* p) {
@@ -76,6 +81,10 @@ bool probe_recording(const std::string& sidecar, StreamFileInfo* info) {
     const char* sname = files ? yyjson_get_str(yyjson_obj_get(files, "samples")) : nullptr;
     if (!(rate > 0.0) || ch == 0 || ch > 64 || sname == nullptr || sname[0] == 0) {
         info->error = "the recording's description is incomplete";
+        return false;
+    }
+    if (!(rate >= kMinFileRate && rate <= kMaxFileRate)) {
+        info->error = "the recording's rate is outside 1 Hz to 10 MHz";
         return false;
     }
     const std::string spath = rec_local_file(path_parent(sidecar), sname);
@@ -173,6 +182,10 @@ bool probe_wav(const std::string& path, StreamFileInfo* info) {
     }
     if (channels == 0 || rate == 0) {
         info->error = "the WAV file states no channels or no sample rate";
+        return false;
+    }
+    if (!(rate >= kMinFileRate && rate <= kMaxFileRate)) {
+        info->error = "the WAV file's sample rate is outside 1 Hz to 10 MHz";
         return false;
     }
     if (!((tag == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32)) || (tag == 3 && (bits == 32 || bits == 64)))) {

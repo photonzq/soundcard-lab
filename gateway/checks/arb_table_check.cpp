@@ -360,11 +360,35 @@ void check_resampling_and_prepare() {
 
 }  // namespace
 
+// An RF64 file whose ds64 chunk gives a data size of 2^64 - 8 (framework_plan.md, Section 147.5, fix C): the walk over
+// its chunks added that size to its position, wrapped below the file's length, and came back to the data chunk for
+// ever; it now compares the size with the bytes left, ends, and refuses the file (no fmt chunk).
+void check_rf64_walk() {
+    std::printf("an RF64 file whose data size wraps the walk over its chunks\n");
+    std::vector<uint8_t> b;
+    push4(&b, "RF64");
+    push32(&b, 0xFFFFFFFFu);
+    push4(&b, "WAVE");
+    push4(&b, "ds64");
+    push32(&b, 28);
+    push64(&b, 0);                       // the RIFF size
+    push64(&b, 0xFFFFFFFFFFFFFFF8ull);  // the data size
+    push64(&b, 0);                       // the sample count
+    push32(&b, 0);                       // the table's length
+    push4(&b, "data");
+    push32(&b, 0xFFFFFFFFu);
+    push64(&b, 0);
+    ArbDecoded out;
+    const bool ok = arb_decode_wav(b.data(), b.size(), -1, &out);
+    check("the walk ends and the file is refused (1 = yes)", ok ? 0 : 1, 1, 0);
+}
+
 int main() {
     std::printf("checks of arbitrary waveform tables\n");
     check_wav_formats();
     check_csv_and_recording();
     check_resampling_and_prepare();
+    check_rf64_walk();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

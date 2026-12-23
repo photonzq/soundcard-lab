@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,7 @@
 #include "generator.h"
 #include "gw.h"
 #include "impedance.h"
+#include "lockin.h"  // kLockinDemods, kLockinPlls, kLockinFast
 #include "modules.h"
 #include "record_files.h"
 #include "reply.h"
@@ -710,10 +712,31 @@ private:
         }
         (void)v;
     }
-    void unknown_each(const char* sec, yyjson_val* list, const std::vector<std::string>& known, const char* what) {
+    void unknown_each(const char* sec, yyjson_val* list, const std::vector<std::string>& known, const char* what,
+                      size_t limit = SIZE_MAX) {
         size_t i, n;
         yyjson_val* r;
-        yyjson_arr_foreach(list, i, n, r) { unknown(sec, r, known, std::string(what) + " " + std::to_string(i + 1)); }
+        yyjson_arr_foreach(list, i, n, r) {
+            if (i >= limit) break;
+            unknown(sec, r, known, std::string(what) + " " + std::to_string(i + 1));
+        }
+    }
+    // How many items of a list the program has room for (n), with one line for the items past them (framework_plan.md,
+    // Section 147.5, fix C): each item costs a reading of the state, so that a list of 10^5 items held the gateway's
+    // lock for minutes.
+    size_t items_kept(const char* sec, yyjson_val* list, size_t n, const char* what) {
+        const size_t have = list && yyjson_is_arr(list) ? yyjson_arr_size(list) : 0;
+        if (have > n)
+            skip(sec, std::string(what) + " " + std::to_string(n + 1) + " to " + std::to_string(have) +
+                          " skipped: there are " + std::to_string(n));
+        return n;
+    }
+    // One line for the entries of an object that name a row, a control or an input named before in it: the first of
+    // each is loaded, the others not (fix C).
+    void twice_note(const char* sec, size_t twice, const char* what) {
+        if (twice)
+            skip(sec, std::to_string(twice) + (twice == 1 ? " more entry names " : " more entries name ") + what +
+                          " named before; the first of each was loaded");
     }
 
     // A page message, handled by the core as the asking page's request.
@@ -926,6 +949,8 @@ private:
             return;
         }
         int set = 0;
+        std::set<int64_t> controls_set;  // each control set once: a second entry for it would cost another command
+        size_t twice = 0;
         size_t i, n;
         yyjson_val* want;
         yyjson_arr_foreach(get(c, "controls"), i, n, want) {
@@ -942,6 +967,10 @@ private:
                 skip("input_controls", "the control \"" + name + "\" is not among the input's writable ones");
                 continue;
             }
+            if (!controls_set.insert(index).second) {
+                ++twice;
+                continue;
+            }
             Out o("input_controls");
             jset_str(o.d, o.o, "action", "set");
             jset_int(o.d, o.o, "index", index);
@@ -952,6 +981,7 @@ private:
             if (msg.find("not set") != std::string::npos) skip("input_controls", msg);
             else ++set;
         }
+        twice_note("input_controls", twice, "a control");
         if (yyjson_val* r = get(c, "route")) {
             Out o("input_controls");
             jset_str(o.d, o.o, "action", "route");
@@ -976,6 +1006,8 @@ private:
         std::map<std::string, std::vector<int>> groups;  // a setting's text -> the inputs (from 0) that take it
         std::map<std::string, yyjson_val*> cfgs;
         std::vector<int> off;
+        std::set<int> named;  // each input's filter loaded once (fix C): a second entry would design and apply it again
+        size_t twice = 0;
         size_t idx, mx;
         yyjson_val *k, *cfg;
         yyjson_obj_foreach(chans, idx, mx, k, cfg) {
@@ -986,6 +1018,10 @@ private:
             if (kd) yyjson_doc_free(kd);
             if (!ok) {
                 skip("input_filter", "input " + str(k) + " skipped: " + why);
+                continue;
+            }
+            if (!named.insert(c).second) {
+                ++twice;
                 continue;
             }
             if (!cfg || yyjson_is_null(cfg)) {
@@ -1001,6 +1037,7 @@ private:
             groups[text].push_back(c);
             cfgs[text] = cfg;
         }
+        twice_note("input_filter", twice, "an input");
         int set = 0;
         for (const auto& g : groups) {
             Out o("filter");
@@ -1280,12 +1317,18 @@ private:
         std::vector<Signal> sig;
         yyjson_val* sigs = get(g, "signals");
         if (sigs && yyjson_is_obj(sigs)) {
+            std::set<std::string> named;
+            size_t twice = 0;
             size_t idx, mx;
             yyjson_val *k, *rec;
             yyjson_obj_foreach(sigs, idx, mx, k, rec) {
                 const std::string slot = row_slot(str(k));
                 if (slot.empty() || slot == "fra" || !yyjson_is_obj(rec)) {
                     skip("generator", "no tone or source \"" + str(k) + "\"");
+                    continue;
+                }
+                if (!named.insert(slot).second) {
+                    ++twice;
                     continue;
                 }
                 Signal s{slot, row_name(slot), rec, slot.rfind("tone", 0) == 0, slot.back() - '0',
@@ -1332,15 +1375,22 @@ private:
                 sig.push_back(s);
                 ++set;
             }
+            twice_note("generator", twice, "a tone or source");
         }
         if (paths_) load_generator_paths(&set);
         if (yyjson_val* filters = get(g, "filters"); filters && yyjson_is_obj(filters)) {
+            std::set<std::string> named;
+            size_t twice = 0;
             size_t idx, mx;
             yyjson_val *k, *blocks;
             yyjson_obj_foreach(filters, idx, mx, k, blocks) {
                 const std::string slot = row_slot(str(k));
                 if (slot.empty()) {
                     skip("generator", "no row \"" + str(k) + "\" for a filter");
+                    continue;
+                }
+                if (!named.insert(slot).second) {
+                    ++twice;
                     continue;
                 }
                 Out o("genfilter");
@@ -1354,14 +1404,21 @@ private:
                 if (msg.find("refused") != std::string::npos) skip("generator", str(k) + "'s filter: " + msg);
                 else ++set;
             }
+            twice_note("generator", twice, "a row's filter");
         }
         if (yyjson_val* mods = get(g, "modulation"); mods && yyjson_is_obj(mods)) {  // after the rows and signals
+            std::set<std::string> named;
+            size_t twice = 0;
             size_t idx, mx;
             yyjson_val *k, *mv;
             yyjson_obj_foreach(mods, idx, mx, k, mv) {
                 const std::string slot = row_slot(str(k));
                 if (slot.empty()) {
                     skip("generator", "no row \"" + str(k) + "\" for a modulation");
+                    continue;
+                }
+                if (!named.insert(slot).second) {
+                    ++twice;
                     continue;
                 }
                 unknown("generator", mv, {"am", "angle"}, str(k) + "'s modulation");
@@ -1384,6 +1441,7 @@ private:
                 if (msg.find("refused") != std::string::npos) skip("generator", str(k) + "'s modulation: " + msg);
                 else ++set;
             }
+            twice_note("generator", twice, "a row's modulation");
         }
         if (yyjson_val* p = get(g, "passthrough")) {
             Out o("passthrough");
@@ -1406,12 +1464,18 @@ private:
     }
     void load_generator_paths(int* set) {
         if (yyjson_val* tables = get(paths_, "tables"); tables && yyjson_is_obj(tables)) {
+            std::set<std::string> named;
+            size_t twice = 0;
             size_t idx, mx;
             yyjson_val *k, *t;
             yyjson_obj_foreach(tables, idx, mx, k, t) {
                 const std::string slot = row_slot(str(k));
                 if (slot.rfind("source", 0) != 0 || slot.back() > '5') {
                     skip("paths", "no source \"" + str(k) + "\" for a table");
+                    continue;
+                }
+                if (!named.insert(slot).second) {
+                    ++twice;
                     continue;
                 }
                 unknown("paths", t, {"file", "channel", "rate_mode", "normalize"}, str(k) + "'s table");
@@ -1426,14 +1490,21 @@ private:
                 else ++*set;
                 if (!warn.empty()) note("paths", str(k) + ": " + warn);
             }
+            twice_note("paths", twice, "a source's table");
         }
         if (yyjson_val* play = get(paths_, "playback"); play && yyjson_is_obj(play)) {
+            std::set<std::string> named;
+            size_t twice = 0;
             size_t idx, mx;
             yyjson_val *k, *p;
             yyjson_obj_foreach(play, idx, mx, k, p) {
                 const std::string slot = row_slot(str(k));
                 if (slot.rfind("source", 0) != 0 || slot.back() > '5') {
                     skip("paths", "no source \"" + str(k) + "\" for a file played from disk");
+                    continue;
+                }
+                if (!named.insert(slot).second) {
+                    ++twice;
                     continue;
                 }
                 unknown("paths", p, {"file", "channel", "loop", "rate_mode", "stream_rate_mode"}, str(k) + "'s file");
@@ -1454,6 +1525,7 @@ private:
                 send(o.d, o.o);
                 ++*set;
             }
+            twice_note("paths", twice, "a source's played file");
         }
     }
     void load_fra_outputs(yyjson_val* fo, const char* sec, int* set) {
@@ -1481,18 +1553,22 @@ private:
         unknown_each("lockin", get(x, "demods"),
                      {"on", "input", "a", "b", "ref", "ref_index", "freq_hz", "harmonic", "phase_deg", "poles", "tau",
                       "periods", "ratio_to"},
-                     "demodulator");
+                     "demodulator", kLockinDemods);
         unknown_each("lockin", get(x, "plls"), {"on", "channel", "f_start", "bandwidth", "lock_limit", "min_amplitude"},
-                     "PLL");
+                     "PLL", kLockinPlls);
         unknown_each("lockin", get(x, "fast"),
                      {"on", "input", "ref", "tone", "freq_hz", "harmonic", "phase_deg", "poles", "tau"},
-                     "fast demodulator");
+                     "fast demodulator", kLockinFast);
         unknown("lockin", get(x, "ctl"),
                 {"on", "demod", "quantity", "actuator", "tone", "setpoint", "kp", "ki", "out_min", "out_max", "slew"},
                 "the controller");
         int set = 0;
         std::string msg, why;
         std::map<int, std::vector<int>> quiet;  // a tone that does not play -> the demodulators (from 1) on it
+        // the items the lock-in has, one line for any past them (fix C)
+        const size_t n_plls = items_kept("lockin", get(x, "plls"), kLockinPlls, "PLLs");
+        const size_t n_demods = items_kept("lockin", get(x, "demods"), kLockinDemods, "demodulators");
+        const size_t n_fast = items_kept("lockin", get(x, "fast"), kLockinFast, "fast demodulators");
         {
             Out o("lockin");
             keys(o.d, o.o, x, {"rate", "means"});
@@ -1504,6 +1580,7 @@ private:
         size_t i, n;
         yyjson_val* r;
         yyjson_arr_foreach(get(x, "plls"), i, n, r) {
+            if (i >= n_plls) break;
             if (!r || yyjson_is_null(r)) continue;
             const std::string what = "PLL " + std::to_string(i + 1);
             // as it is: a field the file leaves out keeps its value, `on` among them (Section 86.9); an item off gets
@@ -1531,6 +1608,7 @@ private:
             else ++set;
         }
         yyjson_arr_foreach(get(x, "demods"), i, n, r) {
+            if (i >= n_demods) break;
             if (!r || yyjson_is_null(r)) continue;
             const std::string what = "demodulator " + std::to_string(i + 1);
             // the demodulator as it is: a field the file leaves out keeps its value, `on` among them (Section 86.9)
@@ -1621,6 +1699,7 @@ private:
                                ", which does not play");
         }
         yyjson_arr_foreach(get(x, "fast"), i, n, r) {
+            if (i >= n_fast) break;
             if (!r || yyjson_is_null(r)) continue;
             const std::string what = "fast demodulator " + std::to_string(i + 1);
             const State now;
@@ -2198,21 +2277,31 @@ int preset_match_device(const std::string& want, const std::vector<std::string>&
             return static_cast<int>(i);
         }
     if (want.find_first_of("?*") == std::string::npos) return -1;
-    // a pattern: ? one character, * any run, none included, without regard to case
-    std::function<bool(const char*, const char*)> match = [&](const char* p, const char* s) -> bool {
-        for (; *p; ++p, ++s) {
+    // a pattern: ? one character, * any run, none included, without regard to case. Matched in one pass that goes back
+    // only to the last * (framework_plan.md, Section 147.5, fix C), so that its time grows with the name's length times
+    // the pattern's, never with the ways a pattern of many * could split the name, which took hours under the lock.
+    auto same = [](char a, char b) {
+        return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+    };
+    auto match = [&](const char* p, const char* s) -> bool {
+        const char* star = nullptr;  // the last * passed, and where the name stood after it
+        const char* resume = s;
+        while (*s) {
             if (*p == '*') {
-                while (*(p + 1) == '*') ++p;
-                for (const char* t = s;; ++t) {
-                    if (match(p + 1, t)) return true;
-                    if (!*t) return false;
-                }
-            }
-            if (!*s) return false;
-            if (*p != '?' && std::tolower(static_cast<unsigned char>(*p)) != std::tolower(static_cast<unsigned char>(*s)))
+                star = p++;
+                resume = s;
+            } else if (*p && (*p == '?' || same(*p, *s))) {
+                ++p;
+                ++s;
+            } else if (star) {  // the last * takes one more character
+                p = star + 1;
+                s = ++resume;
+            } else {
                 return false;
+            }
         }
-        return !*s;
+        while (*p == '*') ++p;
+        return !*p;
     };
     int first = -1;
     for (size_t i = 0; i < names.size(); ++i)

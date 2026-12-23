@@ -134,7 +134,9 @@ bool arb_decode_wav(const uint8_t* data, size_t len, int channel, ArbDecoded* ou
         pos += 8;
         if (is_rf64 && sz == 0xFFFFFFFFu && std::memcmp(id, "data", 4) == 0 && ds64_data_size > 0)
             sz = ds64_data_size;
-        if (pos + sz > len) {
+        // the size against the bytes left (pos <= len here): pos + sz could wrap past 2^64 for a ds64 data size near it
+        // and lead the walk back to this chunk for ever (framework_plan.md, Section 147.5, fix C)
+        if (sz > len - pos) {
             if (std::memcmp(id, "data", 4) == 0 && pos < len) {
                 sz = len - pos;  // tolerate truncated trailing data size if bytes exist
             } else {

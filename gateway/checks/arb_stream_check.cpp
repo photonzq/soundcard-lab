@@ -242,6 +242,28 @@ void check_formats(const fs::path& dir) {
               0);
         check_text("  with the reason", info.error, "not a WAV or RF64 file");
     }
+    {  // the rates a played file may state, 1 Hz to 10 MHz (framework_plan.md, Section 147.5, fix C)
+        const std::vector<uint8_t> pcm = make_pcm(1, 16, 1, 100);
+        for (uint32_t rate : {4294967295u, 10000001u, 10000000u}) {
+            write_bytes(dir / "rate.wav", make_wav(1, 1, rate, 16, pcm, false, false, false));
+            StreamFileInfo info;
+            const bool ok = stream_probe(text(dir / "rate.wav"), &info);
+            const bool want = rate <= 10000000u;
+            check("a WAV file at " + std::to_string(rate) + " Hz " + (want ? "probed" : "refused") + " (1 = yes)",
+                  ok == want ? 1 : 0, 1, 0);
+            if (!want) check_text("  with the reason", info.error, "the WAV file's sample rate is outside 1 Hz to 10 MHz");
+        }
+        for (const char* rate : {"1e300", "0.5"}) {
+            {
+                std::ofstream os(dir / "rec-rate.json");
+                os << "{\"rate\": " << rate << ", \"channels\": 3, \"files\": {\"samples\": \"rec-s1.f32\"}}";
+            }
+            StreamFileInfo info;
+            check(std::string("a recording at ") + rate + " Hz refused (1 = yes)",
+                  stream_probe(text(dir / "rec-rate.json"), &info) ? 0 : 1, 1, 0);
+            check_text("  with the reason", info.error, "the recording's rate is outside 1 Hz to 10 MHz");
+        }
+    }
 }
 
 void check_pick() {
