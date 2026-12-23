@@ -13,6 +13,13 @@ const $ = id => document.getElementById(id);
 // The automatic refinement's tick box and gear (refine_ui.js; framework_plan.md, Section 108.10): its settings travel in
 // the start message and the kept form; the steps it adds come with indexes after the list's.
 const refineUi = ScmRefine.mount({prefix: "sw", box: $("sw-refine"), gear: $("sw-refine-gear"), sweeps: true});
+// The automatic level's gear beside Start level (auto_level_ui.js; framework_plan.md, Section 143.7): a sweep of
+// frequency at one level, each point's drive set from what it measured; both level fields show Auto, the step is
+// greyed; its settings travel in the start message and the kept form.
+const autoUi = ScmAutoLevel.mount({prefix: "sw", gear: $("sw-auto-gear"), levels: [$("sw-lstart"), $("sw-lstop")],
+                                   others: [$("sw-lstep")],
+                                   holds: [["response", "Response"], ["reference", "Reference"]],
+                                   hold: "response"});
 // A property of an element written only when it changes: every write of a text, a class, a title or a state makes the
 // browser work out the page's style and layout again, which on a slow processor is much of what a status message costs
 // (notes/framework/performance_review.md, The pages on weak computers).
@@ -63,6 +70,9 @@ const QUANTITIES = {
     snr: {series: p => [p.snr_db], unit: () => "dB", names: [""]},
     imd: {series: p => [dbOfPct(p.imd_pct), dbOfPct(p.d2_pct), dbOfPct(p.d3_pct)], unit: () => "dB",
           names: ["IMD ", "d2 ", "d3 "]},
+    // the drive each point was measured at, under the automatic level only (its points carry a mark; Section 143.7)
+    drive: {series: (p, u) => [Number.isInteger(p.auto_level_mark) ? p.level_dbfs + u.output.db : null],
+            unit: u => u.output.unit, names: [""]},
 };
 // Each plot with what it was last drawn from (draw): its geometry, computed again only when the data or its size change,
 // and the picture on its canvas, so that a plot whose picture would not change is not drawn again.
@@ -143,6 +153,7 @@ function outputMask() {
 
 // The lists of levels and frequencies as the gateway makes them (scm_client/sweeper.py, level_list and freq_list).
 function levelCount() {
+    if (autoUi.value().on) return 1;  // one level, the automatic level's (Section 143.7)
     const a = num("sw-lstart"), b = num("sw-lstop"), s = num("sw-lstep");
     if (!(Number.isFinite(a) && Number.isFinite(b)) || a > b) return null;
     if (a === b) return 1;
@@ -184,6 +195,7 @@ function startMessage() {
         stops: {thdn_db: stopValue("sw-stop-thdn"), compression_db: stopValue("sw-stop-comp"), max_vrms: vrms,
                 max_w: w, load_ohm: w !== null ? num("sw-stop-load") : null},
         refine: refineUi.value(),
+        auto_level: autoUi.value(),
     };
 }
 
@@ -283,6 +295,8 @@ function showState() {
     const active = measuring();
     put($("sw-settings"), "disabled", active || pending);
     refineUi.disable(active || pending);
+    autoUi.disable(active || pending);
+    autoUi.allowHolds($("sw-reference").value === "" ? ["response"] : ["response", "reference"]);
     // the stop rules and the Units list lie outside the settings' fieldset, and are held with it while a sweep runs
     // (ui_audit.md, SWP-19): the rules went with the start and a change would not reach the sweep; Units, which changes
     // only what is shown, is held as well, as the audit asks
@@ -366,6 +380,7 @@ const listStep = (r, p) => !(Number.isFinite(r?.total) && p.index >= r.total);
 function curveName(r, outer, u) {
     const s = r?.settings || {};
     if (s.order === "freqs_inner") {
+        if (s.auto_level?.on) return "Automatic level";  // each point at its own drive (Section 143.7)
         const lv = (s.levels_dbfs || [])[outer];
         return lv === undefined ? `sweep ${outer + 1}` : `${(lv + u.output.db).toFixed(1)} ${u.output.unit}`;
     }
@@ -595,7 +610,8 @@ function paintPlot(item, g) {
         }
         c.setLineDash([]);
         // a dot per point, the curve's dots in one path filled once, series by series; a ring where the point clipped
-        // or a stop rule acted, over the dots before it, as when each dot was filled on its own
+        // or a stop rule acted, or, on the Drive level plot, where the automatic level kept it outside the band,
+        // over the dots before it, as when each dot was filled on its own
         c.beginPath();
         for (let s = 0; s < nSeries; s++) {
             const Y = line.Y[s], vals = line.values[s];
@@ -604,7 +620,8 @@ function paintPlot(item, g) {
                 const X = line.X[i];
                 c.moveTo(X + 2.2, Y[i]);
                 c.arc(X, Y[i], 2.2, 0, 2 * Math.PI);
-                if (!line.pts[i].clipped && !line.pts[i].stopped_by) continue;
+                const pt = line.pts[i];
+                if (!pt.clipped && !pt.stopped_by && !(item.q === "drive" && pt.auto_level_mark >= 1)) continue;
                 c.fill();
                 c.save();
                 c.strokeStyle = cssVar("--marker");
@@ -645,7 +662,9 @@ function paintPlot(item, g) {
             `${u.output.unit}, ${Engineering.cursorFrequency(q.freq_hz, spacing)}: ${Q.names[s]}${fixedText(v, 2)} ` +
             `${Q.unit(u)}${extra}` +
             (q.clipped ? ", clipping" : "") + (q.break ? ", a break in the input" : "") +
-            (q.stopped_by ? `, stopped (${STOP_WORDS[q.stopped_by]})` : ""));
+            (q.stopped_by ? `, stopped (${STOP_WORDS[q.stopped_by]})` : "") +
+            (item.q !== "drive" || !(q.auto_level_mark >= 1) ? "" :
+                q.auto_level_mark === 4 ? ", left out" : ", " + ScmAutoLevel.MARKS[q.auto_level_mark]));
     } else showReadout(item, "");
     p.unclip();
     p.frame(ax.unit, Q.unit(u));
@@ -820,6 +839,7 @@ function readingsHtml() {
 function redraw() {
     if (hiddenNow()) return;
     showState();
+    showDrivePanel();
     markPlots();
     showReadings();
 }
@@ -861,10 +881,11 @@ function csvText(r) {
         extra.push(["ref_" + name(u.ref.unit), p => (p.ref_dbfs === null ? null : p.ref_dbfs + u.ref.db)]);
     if (u.gain.physical) extra.push(["gain_db_re_1_" + name(u.gain.unit), p => (p.gain_db === null ? null :
         p.gain_db + u.gain.db)]);
+    const marked = r.points.some(p => Number.isInteger(p.auto_level_mark));  // the automatic level (Section 143.7)
     const head = ["index", "outer", "level_dbfs", "freq_hz", "tone_low_hz", "tone_high_hz", "input_dbfs", "gain_db",
                   "phase_deg", "thdn_db", "thdn_pct", "thd_db", "thd_pct", "snr_db", "noise_dbfs",
                   ...Array.from({length: k}, (_, i) => `hd${i + 2}_dbc`), "imd_pct", "d2_pct", "d3_pct", "ref_dbfs",
-                  "clipped", "break", "stopped_by", ...extra.map(([h]) => h),
+                  "clipped", "break", "stopped_by", ...(marked ? ["auto_level_mark"] : []), ...extra.map(([h]) => h),
                   ...(extra.length ? ["calibration"] : [])];
     const lines = [...CsvTime.header(CsvTime.now()), head.join(",")];  // written, interfaces.md, Section 37
     // inner sweep by inner sweep in the order of its variable, the steps the refinement added among the list's
@@ -873,7 +894,8 @@ function csvText(r) {
         lines.push([p.index, p.outer, p.level_dbfs, p.freq_hz, p.tones_hz ? p.tones_hz[0] : null,
                     p.tones_hz ? p.tones_hz[1] : null, p.input_dbfs, p.gain_db, p.phase_deg, p.thdn_db, p.thdn_pct,
                     p.thd_db, p.thd_pct, p.snr_db, p.noise_dbfs, ...hd, p.imd_pct, p.d2_pct, p.d3_pct, p.ref_dbfs,
-                    p.clipped, p.break === true, p.stopped_by, ...extra.map(([, f]) => f(p))].map(v).join(",") +
+                    p.clipped, p.break === true, p.stopped_by, ...(marked ? [p.auto_level_mark] : []),
+                    ...extra.map(([, f]) => f(p))].map(v).join(",") +
                    (extra.length ? "," + cal : ""));
     }
     lines.push("");
@@ -1092,6 +1114,7 @@ $("sw-start").addEventListener("click", () => {
     if ($("sw-start").disabled || !socket || socket.readyState !== WebSocket.OPEN) return;
     if (typeof $("sw-form").reportValidity === "function" && !$("sw-form").reportValidity()) return;
     if ($("sw-refine").checked && !refineUi.valid()) return;
+    if (autoUi.value().on && !autoUi.valid()) return;
     const m = startMessage();
     if (m.error) {
         say(m.error, "status-error");
@@ -1101,7 +1124,8 @@ $("sw-start").addEventListener("click", () => {
     // the settings as the result will carry them, for the curves drawn while the sweep runs
     const fs = deviceState?.input?.rate;
     const nl = levelCount(), nf = freqCount();
-    const levels = Array.from({length: nl}, (_, i) => m.levels.start_dbfs + i * m.levels.step_db);
+    const levels = m.auto_level?.on ? [m.auto_level.start_dbfs] :
+        Array.from({length: nl}, (_, i) => m.levels.start_dbfs + i * m.levels.step_db);
     const freqs = nf === 1 ? [m.freqs.start_hz] : Array.from({length: nf}, (_, i) =>
         m.freqs.start_hz * (m.freqs.stop_hz / m.freqs.start_hz) ** (i / (nf - 1)));
     const order = nf === 1 ? "levels_inner" : nl === 1 ? "freqs_inner" : m.order;
@@ -1155,7 +1179,8 @@ function formSetup() {
             levels: {start_dbfs: n("sw-lstart"), stop_dbfs: n("sw-lstop"), step_db: n("sw-lstep")},
             freqs: {mode: $("sw-fmode").value, start_hz: n("sw-fstart"), stop_hz: n("sw-fstop"), per_decade: n("sw-fppd")},
             order: $("sw-order").value, settle_ms: n("sw-settle"), dwell_ms: n("sw-dwell"), window: $("sw-window").value,
-            harmonics: n("sw-harmonics"), thdn_target_pct: n("sw-target"), stops, refine: refineUi.value()};
+            harmonics: n("sw-harmonics"), thdn_target_pct: n("sw-target"), stops, refine: refineUi.value(),
+            auto_level: autoUi.value()};
 }
 
 const setupFollow = ScmFollow.form();  // what the gateway holds, and the fields sent that it has not shown yet
@@ -1208,6 +1233,8 @@ function followSetup(s) {
             field("sw-stop-load", v.load_ohm);
         } else if (key === "refine" && v) {
             refineUi.set(v);
+        } else if (key === "auto_level" && v) {
+            autoUi.set(v);
         } else if (key === "outputs" && Number.isFinite(v) && v > 0) {
             for (const cb of $("sw-outputs").querySelectorAll("input"))
                 if (document.activeElement !== cb) put(cb, "checked", (v >>> Number(cb.value) & 1) === 1);
@@ -1223,6 +1250,7 @@ function syncSetup(s) {
 }
 for (const id of SETUP_FIELDS) $(id).addEventListener("change", sendSetup);
 refineUi.onChange(sendSetup);  // its tick box and the popup's fields
+autoUi.onChange(() => { sendSetup(); showFields(); });  // the popup's fields; the count of steps follows
 // Align time (s) is the FRA's setting align_s, shared by both pages (Section 89.7)
 $("sw-align").addEventListener("change", () => {
     const v = Number($("sw-align").value);
@@ -1258,7 +1286,15 @@ for (const id of ["sw-response", "sw-reference"]) $(id).addEventListener("change
 // The Plots dialog: not modal, beside the page; Close or Escape shuts it. Each box shows or hides its plot.
 function showPlots() {
     for (const box of document.querySelectorAll("[data-q]")) put($("sw-p-" + box.dataset.q), "hidden", !box.checked);
+    showDrivePanel();
     markPlots();
+}
+// The Drive level plot, ticked in Plots, only for a sweep made with the automatic level, whose points carry their
+// marks (framework_plan.md, Section 143.7).
+function showDrivePanel() {
+    const r = shown();
+    put($("sw-p-drive"), "hidden",
+        !$("sw-q-drive").checked || !r?.points?.some(p => Number.isInteger(p.auto_level_mark)));
 }
 for (const box of document.querySelectorAll("[data-q]")) box.addEventListener("change", showPlots);
 $("sw-plots-open").addEventListener("click", () => {

@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "auto_level_msg.h"
 #include "defaults.h"
 #include "gw.h"
 #include "modules.h"
@@ -66,6 +67,10 @@ struct SweepPlan {
     bool has_refine = false;  // the start message carried "refine", which the result's settings then repeat
     RefineSettings refine;
     std::string refine_quantity = "auto";
+    // The automatic level (framework_plan.md, Section 143.7): off unless the start message's "auto_level" turns it on;
+    // then a sweep of frequency at one level, each point measured until the rule of auto_level.h ends it.
+    bool has_auto = false;  // the start message carried "auto_level", which the result's settings then repeat
+    AutoLevelSettings auto_level;
 };
 
 struct SweepLive {
@@ -498,6 +503,26 @@ bool parse_plan(const Msg* m, SweepPlan* plan, std::string* err) {
         plan->has_refine = true;
     }
 
+    // The automatic level (Section 143.7): a sweep of frequency at one level, the level its start, whatever the levels
+    // asked (the page shows Auto in both level fields); the response input or the reference input held.
+    if (yyjson_val* av = mget(m, "auto_level"); av != nullptr && !yyjson_is_null(av)) {
+        if (!auto_level_from_json(av, &plan->auto_level, err)) return false;
+        plan->has_auto = true;
+        if (plan->auto_level.on) {
+            if (plan->auto_level.hold == AL_HOLD_DIFFERENCE) {
+                *err = "the automatic level holds the response or the reference input here";
+                return false;
+            }
+            if (plan->auto_level.hold == AL_HOLD_REFERENCE && plan->reference < 0) {
+                *err = "the automatic level holds the reference input, and none is chosen";
+                return false;
+            }
+            plan->levels.assign(1, plan->auto_level.start_dbfs);
+            plan->order = sweep_effective_order(1, plan->freqs.size(), order_s);
+            if (!sweep_step_list(plan->levels, plan->freqs, plan->order, &plan->steps, err)) return false;
+        }
+    }
+
     yyjson_mut_val* mc = store_obj(&G->store, "measure");
     plan->f_lo = jnum(mc, "f_lo", 20.0);
     plan->f_hi = std::min(jnum(mc, "f_hi", 20000.0), fs / 2.0);
@@ -542,6 +567,7 @@ bool parse_plan(const Msg* m, SweepPlan* plan, std::string* err) {
             else jset_null(d, o, k);
         }
         if (plan->has_refine) jset_val(d, o, "refine", jcopy_imm(d, mget(m, "refine")));
+        if (plan->has_auto) jset_val(d, o, "auto_level", auto_level_json(d, plan->auto_level));
         plan->requested_json = json_text(d, o);
         yyjson_mut_doc_free(d);
     }
@@ -630,8 +656,11 @@ std::string build_result_json(const SweepLive& live) {
     for (const SweepPoint& p : live.points) yyjson_mut_arr_append(jpts, sweep_point_json(d, p));
     jset_val(d, o, "points", jpts);
 
+    // under the automatic level each point has its own drive (its level_dbfs): the readings name no level for the sweep
+    const std::vector<double> outer_levels =
+        plan.auto_level.on ? std::vector<double>(plan.levels.size(), kNaN) : plan.levels;
     const std::vector<SweepReadings> rds =
-        sweep_all_readings(live.points, plan.order, plan.levels, plan.freqs, plan.thdn_target_pct);
+        sweep_all_readings(live.points, plan.order, outer_levels, plan.freqs, plan.thdn_target_pct);
     yyjson_mut_val* jrds = yyjson_mut_arr(d);
     for (const SweepReadings& r : rds) yyjson_mut_arr_append(jrds, sweep_readings_json(d, r));
     jset_val(d, o, "readings", jrds);
@@ -821,8 +850,11 @@ uint64_t ring_write_count(StreamMap* raw, StreamMap* flt, bool want_filtered) {
     return s != nullptr ? s->v.ring.counts->write_count.load(std::memory_order_acquire) : 0;
 }
 
+// One step's window measured into *rec. shares (when not null): the share of the window's samples at full scale on the
+// response input and on the reference input (0 without one), the automatic level's test of an overflow (auto_level.h,
+// |x| >= 0.99999 on the raw input; framework_plan.md, Section 143.7).
 bool measure_step(const SweepPlan& plan, SweepPoint* rec, StreamMap* raw, StreamMap* flt, uint64_t first, uint64_t end,
-                  std::string* why) {
+                  std::string* why, double* shares = nullptr) {
     const double fs = plan.sample_rate;
     const int ch = plan.response;
     const int ref = plan.reference;
@@ -915,6 +947,15 @@ bool measure_step(const SweepPlan& plan, SweepPoint* rec, StreamMap* raw, Stream
         }
     }
     rec->clipped = clipped;
+    if (shares != nullptr) {
+        shares[0] = shares[1] = 0.0;
+        if (clip_frames > clip_start) {
+            const uint64_t nf = clip_frames - clip_start;
+            shares[0] = auto_level_share(&clip_src[clip_start * nch + static_cast<size_t>(ch)], nch, nf);
+            if (ref >= 0 && static_cast<uint32_t>(ref) < nch)
+                shares[1] = auto_level_share(&clip_src[clip_start * nch + static_cast<size_t>(ref)], nch, nf);
+        }
+    }
 
     const size_t x_frames = nch ? x.size() / nch : 0;
     std::vector<double> xc(x_frames);
@@ -1184,6 +1225,105 @@ void run_sweep(SweepPlan plan) {
         std::map<int64_t, int64_t> added_in;  // the points added in each inner sweep
         int64_t added = 0;
         size_t i = 0;
+
+        // One measurement of step `st` at the drive `level` (dBFS) into *rec, with, when `shares` is not null, the
+        // shares of its window's samples at full scale on the response and the reference input; false when the sweep
+        // breaks here, with `message` set (left as it is on cancellation).
+        const auto measure_at = [&](const SweepStep& st, int64_t index, double level, SweepPoint* rec,
+                                    double* shares) -> bool {
+            g_step_level = level;  // the Generator page names the step its sweep's row plays (Section 26.3)
+            g_step_freq = st.freq_hz;
+            g_has_step = true;
+            G->state_dirty = true;
+
+            // with the delay kept: the stimulus's latest change before it is set, to tell the new one apart
+            uint64_t before = 0;
+            const bool had = plan.use_kept && stimulus_change(plan, &before);
+            CmdResult r = set_stimulus(plan, level, st.freq_hz);
+            if (!cmd_ok(&r)) {
+                message = "The stimulus was refused at " + sweep_fmt_g(level) + " dBFS, " + sweep_fmt_g(st.freq_hz) +
+                          " Hz: " + gw_said(r) + ".";
+                return false;
+            }
+            if (g_test_env == nullptr) {
+                if (G->stream == nullptr || G->stream_key != key0 || G->stream_key_gen != gen0) {
+                    message = "The input stream changed during the sweep.";
+                    return false;
+                }
+            } else if (!g_test_env->stream_present) {
+                message = "The input stream changed during the sweep.";
+                return false;
+            }
+
+            uint64_t first = ring_write_count(raw, flt, want_filtered) + static_cast<uint64_t>(settle_n);
+            if (plan.use_kept) {
+                // the window starts Settle after the change reaches the input: its output index plus the delay kept
+                uint64_t change = 0;
+                if (!await_change(plan, had, before, &change)) {
+                    if (g_cancel_reason.empty())
+                        message = "The sweep failed: the generator did not say when the stimulus changed at " +
+                                  sweep_fmt_g(level) + " dBFS, " + sweep_fmt_g(st.freq_hz) + " Hz.";
+                    return false;
+                }
+                const int64_t at = static_cast<int64_t>(change) + std::llround(plan.kept_offset);
+                const int64_t now_in = static_cast<int64_t>(ring_write_count(raw, flt, want_filtered));
+                const int64_t ten_s = static_cast<int64_t>(10.0 * fs);
+                if (at < now_in - ten_s || at > now_in + ten_s) {
+                    message = "The sweep failed: the delay kept does not fit the streams; align again.";
+                    return false;
+                }
+                first = static_cast<uint64_t>(std::max<int64_t>(at, 0)) + static_cast<uint64_t>(settle_n);
+            }
+            const int64_t dwell_n = step_dwell_frames(plan, st.freq_hz);  // this step's own (Eq. 338)
+            const uint64_t end = first + static_cast<uint64_t>(dwell_n);
+            const double deadline = now_seconds() + 3.0 * static_cast<double>(settle_n + dwell_n) / fs + 2.0;
+            while (g_cancel_reason.empty() && ring_write_count(raw, flt, want_filtered) < end &&
+                   now_seconds() < deadline) {
+                sleep_seconds(0.02);
+            }
+            if (!g_cancel_reason.empty()) return false;
+
+            *rec = sweep_blank_point(index, st.outer, level, st.freq_hz, plan.harmonics);
+            std::string why;
+            if (!measure_step(plan, rec, raw, flt, first, end, &why, shares)) {
+                message = "The sweep failed: " + why + ".";
+                return false;
+            }
+            return true;
+        };
+
+        // The automatic level (auto_level.h; Section 143.7). What its rule reads of a try: the level held and the other
+        // input's (dBFS peak of the fundamental, or of the two tones' sum), from the share at full scale for an input
+        // that overflowed (Eq. 525); a level not measured counts as none (-400 dBFS).
+        const AutoLevelSettings& al = plan.auto_level;
+        double carried = al.start_dbfs;  // the next list point's first drive, carried from the point before (HP's)
+        int64_t left_out = 0;            // the points left out, still overflowing at their last try
+        const auto reading_of = [&](const SweepPoint& p, const double* shares) {
+            const auto level_of = [](double db) { return std::isfinite(db) ? db : -400.0; };
+            const double resp = shares[0] > 0.0 ? auto_level_from_share(shares[0]) : level_of(p.input_dbfs);
+            const double ref = plan.reference < 0  ? kNaN
+                               : shares[1] > 0.0 ? auto_level_from_share(shares[1])
+                                                 : level_of(p.ref_dbfs);
+            AutoLevelReading r;
+            r.held_dbfs = al.hold == AL_HOLD_REFERENCE ? ref : resp;
+            r.other_dbfs = al.hold == AL_HOLD_REFERENCE ? resp : ref;
+            r.overflow = shares[0] > 0.0 || shares[1] > 0.0;
+            return r;
+        };
+        // a point the refinement added starts from the drive of its nearest measured neighbour on ln f
+        const auto nearest_drive = [&](const SweepStep& st) {
+            double best = carried, dist = std::numeric_limits<double>::infinity();
+            for (const SweepPoint& p : g_live.points) {
+                if (p.outer != st.outer || !(p.freq_hz > 0.0) || !std::isfinite(p.level_dbfs)) continue;
+                const double d = std::fabs(std::log(p.freq_hz / st.freq_hz));
+                if (d < dist) {
+                    dist = d;
+                    best = p.level_dbfs;
+                }
+            }
+            return best;
+        };
+
         while (!broke) {
             if (!g_cancel_reason.empty()) {
                 broke = true;
@@ -1203,80 +1343,52 @@ void run_sweep(SweepPlan plan) {
                 break;
             }
             const int64_t index = is_added ? static_cast<int64_t>(plan.steps.size()) + added : static_cast<int64_t>(i - 1);
-            g_step_level = st.level_dbfs;  // the Generator page names the step its sweep's row plays (Section 26.3)
-            g_step_freq = st.freq_hz;
-            g_has_step = true;
-            G->state_dirty = true;
 
-            // with the delay kept: the stimulus's latest change before it is set, to tell the new one apart
-            uint64_t before = 0;
-            const bool had = plan.use_kept && stimulus_change(plan, &before);
-            CmdResult r = set_stimulus(plan, st.level_dbfs, st.freq_hz);
-            if (!cmd_ok(&r)) {
-                message = "The stimulus was refused at " + sweep_fmt_g(st.level_dbfs) + " dBFS, " +
-                          sweep_fmt_g(st.freq_hz) + " Hz: " + gw_said(r) + ".";
-                broke = true;
-                break;
-            }
-            if (g_test_env == nullptr) {
-                if (G->stream == nullptr || G->stream_key != key0 || G->stream_key_gen != gen0) {
-                    message = "The input stream changed during the sweep.";
+            SweepPoint rec;
+            if (!al.on) {
+                if (!measure_at(st, index, st.level_dbfs, &rec, nullptr)) {
                     broke = true;
                     break;
                 }
-            } else if (!g_test_env->stream_present) {
-                message = "The input stream changed during the sweep.";
-                broke = true;
-                break;
-            }
-
-            uint64_t first = ring_write_count(raw, flt, want_filtered) + static_cast<uint64_t>(settle_n);
-            if (plan.use_kept) {
-                // the window starts Settle after the change reaches the input: its output index plus the delay kept
-                uint64_t change = 0;
-                if (!await_change(plan, had, before, &change)) {
-                    if (g_cancel_reason.empty())
-                        message = "The sweep failed: the generator did not say when the stimulus changed at " +
-                                  sweep_fmt_g(st.level_dbfs) + " dBFS, " + sweep_fmt_g(st.freq_hz) + " Hz.";
+            } else {
+                // the automatic level (Section 143.7): the point measured until the rule ends it, from the drive carried
+                // from the list's point before, or, for a point the refinement added, from its nearest neighbour's
+                AutoLevelPoint pt;
+                pt.drive_dbfs = std::min(is_added ? nearest_drive(st) : carried, al.ceiling_dbfs);
+                bool failed = false;
+                for (;;) {
+                    double shares[2] = {0.0, 0.0};
+                    const double at = pt.drive_dbfs;
+                    if (!measure_at(st, index, at, &rec, shares)) {
+                        failed = true;
+                        break;
+                    }
+                    const AutoLevelDecision d = auto_level_rule(al, pt, reading_of(rec, shares));
+                    if (!d.done) continue;
+                    if (d.mark == AL_CLIPPED) {  // still overflowing at its last try: left out, noted as clipped
+                        rec = sweep_blank_point(index, st.outer, at, st.freq_hz, plan.harmonics);
+                        rec.clipped = true;
+                        ++left_out;
+                    }
+                    rec.auto_mark = static_cast<int>(d.mark);
+                    if (!is_added) carried = d.next_dbfs;
+                    break;
+                }
+                if (failed) {
                     broke = true;
                     break;
                 }
-                const int64_t at = static_cast<int64_t>(change) + std::llround(plan.kept_offset);
-                const int64_t now_in = static_cast<int64_t>(ring_write_count(raw, flt, want_filtered));
-                const int64_t ten_s = static_cast<int64_t>(10.0 * fs);
-                if (at < now_in - ten_s || at > now_in + ten_s) {
-                    message = "The sweep failed: the delay kept does not fit the streams; align again.";
-                    broke = true;
-                    break;
-                }
-                first = static_cast<uint64_t>(std::max<int64_t>(at, 0)) + static_cast<uint64_t>(settle_n);
-            }
-            const int64_t dwell_n = step_dwell_frames(plan, st.freq_hz);  // this step's own (Eq. 338)
-            const uint64_t end = first + static_cast<uint64_t>(dwell_n);
-            const double deadline = now_seconds() + 3.0 * static_cast<double>(settle_n + dwell_n) / fs + 2.0;
-            while (g_cancel_reason.empty() && ring_write_count(raw, flt, want_filtered) < end &&
-                   now_seconds() < deadline) {
-                sleep_seconds(0.02);
-            }
-            if (!g_cancel_reason.empty()) {
-                broke = true;
-                break;
             }
 
-            SweepPoint rec = sweep_blank_point(index, st.outer, st.level_dbfs, st.freq_hz, plan.harmonics);
-            std::string why;
-            if (!measure_step(plan, &rec, raw, flt, first, end, &why)) {
-                message = "The sweep failed: " + why + ".";
-                broke = true;
-                break;
-            }
-
-            // the stop rules judge the list's steps only: a step added lies between two measured ones (Section 108.9)
+            // the stop rules judge the list's steps only: a step added lies between two measured ones (Section 108.9);
+            // under the automatic level its rule of no overflow stands for the stop at clipping (Section 143.7)
             if (!is_added) {
                 std::vector<SweepPoint> earlier;
                 for (const SweepPoint& p : g_live.points)
                     if (p.outer == st.outer) earlier.push_back(p);
-                const std::string rule = sweep_stop_rule(plan.stops, rec, earlier, level_kind);
+                SweepPoint judged = rec;
+                if (al.on) judged.clipped = false;
+                const std::string rule = sweep_stop_rule(plan.stops, judged, earlier, level_kind);
                 if (!rule.empty()) {
                     rec.stopped_by = rule;
                     stopped[st.outer] = rule;
@@ -1318,6 +1430,9 @@ void run_sweep(SweepPlan plan) {
                 message = "Sweep complete: " + std::to_string(ended.size()) +
                           " of the inner sweeps ended by a stop rule.";
             }
+            if (left_out > 0)  // the automatic level's points still overflowing at their last try (Section 143.7)
+                message += " " + std::to_string(left_out) + (left_out == 1 ? " point" : " points") +
+                           " left out: the input still overflowed at the last try.";
         }
 
         if (g_cancel_reason == "cancel") {
@@ -1422,8 +1537,11 @@ void do_start(const Msg* m, bool* ok, std::string* message, bool* has_run, int64
             if (g_cal.k_output && g_cal.k_output(c, &k) && k != 0.0 && std::isfinite(k)) k_out[c] = k;
         }
     }
-    const std::string refusal =
-        sweep_output_limit_refusal(plan.stops, plan.outputs, plan.stimulus, plan.steps, k_out, fs);
+    // under the automatic level each step may reach the drive's ceiling, which the output limits then judge
+    std::vector<SweepStep> judged = plan.steps;
+    if (plan.auto_level.on)
+        for (SweepStep& s : judged) s.level_dbfs = plan.auto_level.ceiling_dbfs;
+    const std::string refusal = sweep_output_limit_refusal(plan.stops, plan.outputs, plan.stimulus, judged, k_out, fs);
     if (!refusal.empty()) {
         *message = refusal;
         return;
@@ -1533,7 +1651,7 @@ void sweep_init() {
 // rules each as {on, value} so that a value set while its rule is off is kept.
 static const char* const kSweepSettingKeys[] = {"stimulus", "outputs", "response", "reference", "input", "levels",
                                                 "freqs", "order", "settle_ms", "dwell_ms", "window", "harmonics",
-                                                "thdn_target_pct", "stops", "refine"};
+                                                "thdn_target_pct", "stops", "refine", "auto_level"};
 
 // {type: "sweep", action: "settings", settings: {...}}: the fields named above replace the kept ones whole; others
 // are left out. From any page; nothing starts and nothing is answered.

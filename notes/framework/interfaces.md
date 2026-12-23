@@ -2860,7 +2860,7 @@ The diagnostic `layout_dump.cpp` should print them for clients in other language
 | Offset | Field | Type | Content |
 |---|---|---|---|
 | 0 | `magic` | 8 bytes | `SCMRES01`, written last, so a reader that sees it sees a complete header |
-| 8 | `layout_version` | 32-bit unsigned | 8 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5; version 8 added `PersistResultInfo`'s `frames_held`, Sections 24.4 and 33.5; version 9 fills it in the scope's pictures too, the traces the picture holds, Section 24.4 and plan Section 81; version 10 gives each step of the stepped sine its own dwell and adds `FraResultInfo`'s `dwell_max_s`, Section 13 and plan Section 90; version 11 added slot 11, `rec_trigger`, after the others, Section 15.6; version 12 added slot 12, `zoom`, after the others, Section 40.1). The current version is 12 |
+| 8 | `layout_version` | 32-bit unsigned | 8 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5; version 8 added `PersistResultInfo`'s `frames_held`, Sections 24.4 and 33.5; version 9 fills it in the scope's pictures too, the traces the picture holds, Section 24.4 and plan Section 81; version 10 gives each step of the stepped sine its own dwell and adds `FraResultInfo`'s `dwell_max_s`, Section 13 and plan Section 90; version 11 added slot 11, `rec_trigger`, after the others, Section 15.6; version 12 added slot 12, `zoom`, after the others, Section 40.1; version 13 gave the `fra` slot two rows more, the drive of each point and the automatic level's mark, Section 13.11). The current version is 13 |
 | 12 | `slot_count` | 32-bit unsigned | Result slots in use |
 | 16 | `total_bytes` | 64-bit unsigned | Size of the mapping |
 | 24 | `engine_pid` | 32-bit unsigned | Process ID of the engine |
@@ -3186,10 +3186,11 @@ Cancel ramps the stimulus down at the next render block; the result so far stays
 | 73, impulse response | `args`: lower and upper frequency (Hz), level (dBFS: the peak, or with bit 16 of `iargs[0]` the rms re a full-scale sine's, Eq. 129 of the plan), sweep length or external-trigger timeout (s), decay tail (s; not used by the periodic excitations), signed trigger level (FS), excitation code, sequence order. `iargs`: the periods averaged (bits 0 to 15; 1 to 65535 for the periodic excitations) plus 65536 when the level is the rms, then the three channel selectors used by command 70. |
 | 79, delay alignment | Reads, measures or forgets the delay kept for stepped runs with one input (Section 13.5). |
 
-The `fra` slot of kind 3 stores eleven float32 rows (`kFraRows`): frequency (Hz), gain (dB), wrapped phase
-(degrees), H2 gain, H2 phase, coherence, THD (dB), the 2nd, 3rd and 4th harmonics (dBc), and the signal-to-noise
-ratio of the point (dB; framework_plan.md, Section 45.2: the response over the variance of its own estimate, from
-the scatter of the measuring window's segments, -30 dB where no response stands above the noise). In two-channel
+The `fra` slot of kind 3 stores thirteen float32 rows (`kFraRows`): frequency (Hz), gain (dB), wrapped phase (degrees),
+H2 gain, H2 phase, coherence, THD (dB), the 2nd, 3rd and 4th harmonics (dBc), the signal-to-noise ratio of the point
+(dB; framework_plan.md, Section 45.2: the response over the variance of its own estimate, from the scatter of the
+measuring window's segments, -30 dB where no response stands above the noise), the drive the point was measured at
+(dBFS, the stimulus's peak), and how the automatic level ended the point (Section 13.11; NaN without it). In two-channel
 mode the first gain and phase are H1; with one input, H2 and the coherence are missing. A missing value is NaN in the mapping and `null` in
 the JSON. A run's status ends in `complete`, `cancelled` or `failed`, and the engine keeps it until the next start.
 
@@ -3340,7 +3341,7 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
 - **Fixture calibration sets.** A set is a JSON file `impedance_sets/<name>.json` in the data folder: `format`
   (`soundcard-impedance-calibration`), `version` (1), `name`, `comment`, `saved_at`, `settings` (the present settings
   when saved), `cfg` (the mode, the inputs, the input type, the outputs, the level, the sweep, `r`, `std`, `skip`,
-  `interp`) and `steps` (per step null, or `f`, `re`, `im`, `coherence`, `measured_at`, `settings`, `run`). Names are
+  `interp`, `auto_level`) and `steps` (per step null, or `f`, `re`, `im`, `coherence`, `measured_at`, `settings`, `run`). Names are
   letters, digits, spaces, dots, dashes and underscores, up to 60 characters. `calibration_file_format.md`, Section 3,
   specifies the format, version 1, field by field: the units and types, what Load, Import and Save do with each field,
   and the rules for a later version.
@@ -3975,6 +3976,63 @@ settings it should draw the same slices, which has not been tried (framework_pla
 `frontend/checks/fra_decay_render_check.py` (the pop-up in a headless Edge against a stand-in gateway: the cases'
 requests, the form's pairs, the band line, the drawing, the cursor, the slices drawn, Save CSV, a refusal);
 `fra_page_check.js` loads `wf3d.js` and `fra_decay.js` with the page.
+
+### 13.11 Automatic level of the stepped sine
+
+The stepped sine can set each point's drive from what the point measured, holding one input at a target, as HP's dynamic
+signal analysers set their source level; `framework_plan.md`, Section 143, designs it and Section 143.8 says what was
+built.
+
+**The page's message.** The start message (`{type: "fra", action: "start", ...}`) carries `auto_level`, an object `{on,
+hold, target_dbfs, band_db, ceiling_dbfs, other_ceiling_dbfs, start_dbfs, tries}` whose fields are each optional, a
+missing one taking the default of `engine/src/auto_level.h` (off, `"response"`, -1, 2, -0.5, -0.5, -15.5, 4). `hold` is
+`"response"`, `"reference"` or `"difference"`, the reference input less the response input; the levels are in dBFS from
+-200 to 0, `band_db` lies above 0 and at most 40, `start_dbfs` at or under `ceiling_dbfs`, and `tries` is a whole number
+from 0 (no count) to 100. A stepped start with `on` true sends code 22, then code 89 when the refinement is on, then
+code 70, whose level is then `start_dbfs`. Settings of the wrong kind, or out of range while `on` is true, refuse the
+start with "Invalid auto level settings." before anything is sent; settings that are off refuse nothing. An engine that
+does not know code 22 (result code 5) refuses the start with "This engine has no auto level.". A swept start ignores
+`auto_level`.
+
+**Code 22**, `FRA_AUTO_LEVEL`: `args[0]` the target (dBFS), `args[1]` the band ($\pm$ dB), `args[2]` the drive's ceiling
+(dBFS), `args[3]` the other input's ceiling (dBFS), `args[4]` the first point's drive (dBFS); `iargs[0]` bit 0 on,
+`iargs[1]` what is held (0 the response input, 1 the reference input, 2 their difference), `iargs[2]` the measurements
+of a point at most (0: no count). It sets the automatic level for the next FRA start only (code 70 or 73), which takes
+it whether or not that start is refused. Refused with result code 3, "Auto level settings invalid.", for a setting out
+of range while on. A start that takes it is refused with "Auto level needs a reference." when the reference input or the
+difference is held without a reference input, "Drive ceiling above the limit." when the ceiling lies above the output's
+level limit, and "Too many points for auto level." for more than 16000 points.
+
+**The run.** One point at a time: each try of a point is a pass of one step at its own drive, posted after the try
+before has been measured, with the run's settle, dwell and ramps and no silence before it. The rule of
+`framework_plan.md`, Section 143.8, decides after each try whether the point is kept, measured again or left out. A
+window in which the response or the reference input reaches full scale ($|x| \geq 0.99999$) never ends a run with the
+automatic level on; it lowers the drive instead. The next point starts from the drive the last try called for; a point
+the refinement adds starts from the drive of the nearest point measured. The status command's total grows by one at each
+try past a point's first.
+
+**The result.** Rows 11 and 12 of the stepped table (Section 13): the drive each point was measured at, and its mark, 0
+kept in the band, 1 kept at a ceiling (the drive's, or the level that puts the other input at its own), 2 kept where the
+correction turned back, 3 kept at the count of measurements, 4 left out, its input still at full scale at its last try,
+the point's other rows then missing. A run without the automatic level writes its level into row 11 and leaves row 12
+missing. The gateway's `fra_result` carries the rows; its CSV names them `drive_dbfs` and `auto_level_mark`.
+
+**The Impedance page.** Its settings (`{type: "impedance", action: "settings", auto_level}`) carry the same object,
+merged into the page's own and taken only when the whole is valid; its `hold` defaults to `"difference"`, $U_1 - U_2$,
+the voltage across the reference resistor, so that the device is measured at a constant current. Each Measure sends code
+22 before code 70; a refusal of code 22 is named in the step's row ("This engine has no auto level.", or "The auto level
+was refused: " and the engine's reply). The state's `impedance.cfg.auto_level` and the fixture calibration sets' `cfg`
+hold it.
+
+**The kept forms and the presets.** The store's `fra_settings.auto_level` (defaults in
+`gateway/src/state_defaults.inc`), `impedance.cfg.auto_level` and `sweep_settings.auto_level` hold the pages' settings;
+a preset's FRA, Sweeps and Impedance sections carry `auto_level` (`preset_file_format.md`, Sections 7.7 to 7.9).
+
+**The pages.** A gear beside the level field opens the popup of the settings (`frontend/web/auto_level_ui.js`; not
+modal, Close and Escape shut it), the tick box On first; while it is on, the level field shows Auto, greyed, its value
+kept. The FRA page draws rows 11 and 12 in its Drive level panel (Section 143.8). Checks: `dsp_checks`,
+`gateway/checks/fra_check.cpp`, `impedance_check.cpp`, `sweep_check.cpp`, the pages' checks and
+`frontend/checks/auto_level_render_check.py`.
 
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 
@@ -7254,6 +7312,21 @@ stop rules judge the list's steps only; the cap counts the steps added in each i
 Each inner sweep's readings take its points in the order of its variable. The store's `sweep_settings.refine` keeps the
 page's settings, and the presets carry them (`preset_file_format.md`, Section 7.8). The page has the tick box and the
 gear below Dwell.
+
+**The automatic level** (framework_plan.md, Sections 143.7 and 143.8). The start message's `auto_level`, with the fields
+and defaults of Section 13.11 and `hold` `"response"` or `"reference"` (`"difference"` is refused, and so is
+`"reference"` without a reference input): with `on` true the sweep is one of frequency at one level, the start's,
+whatever `levels` asks. Each step is measured until the rule of `engine/src/auto_level.h` ends it, the stimulus set
+again at each try; the next step starts from the drive the last try called for, a step the refinement inserts from the
+drive of its nearest measured neighbour on $\ln f$. A window in which the response or the reference input reaches full
+scale ($|x| \geq 0.99999$) is never kept, the stop at clipping does not apply, and a step still overflowing at its last
+try is kept with no values and `clipped` true. Each point's `level_dbfs` is the drive it was measured at, and it carries
+`auto_level_mark` (0 to 4, as row 12 of Section 13.11), which the points of a sweep without the automatic level lack;
+the readings' `level_dbfs` is null; the end message counts the steps left out; the output limits are judged at the
+drive's ceiling; the result's `settings` repeat `auto_level`. The store's `sweep_settings.auto_level` keeps the page's
+settings, and the presets carry them. The page has the gear beside Start level; while it is on, both level fields show
+Auto and the step is greyed; it draws the drive as the quantity Drive level, and its CSV has the column
+`auto_level_mark` after `stopped_by`.
 
 ### 26.4 The page
 

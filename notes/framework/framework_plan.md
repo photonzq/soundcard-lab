@@ -33231,7 +33231,7 @@ while it is on the level field would show Auto, greyed. At a constant drive a st
 where its response peaks or leaves too little signal where it falls. An automatic level holds the level at one input,
 usually the device's output, so that every point is measured at the same stress and much the same signal-to-noise ratio.
 This section sets out how the analysers do it, what our three pages have, three ways to add it to the engine's stepped
-sine, the settings as cases and the questions. Nothing is built.
+sine, the settings as cases and the questions; Sections 143.7 and 143.8 give the user's choices and what was built.
 
 ### 143.1 The analysers hold one input at a target by changing the drive at each point
 
@@ -33488,3 +33488,55 @@ The user chose, for the rule of no overflow:
   lowering the band's rule may still raise the drive back into the band.
 - **A point that still overflows at its last measurement is left out of the result**, with no value, noted as clipped,
   and the run goes on to the next point.
+
+### 143.8 The automatic level as built
+
+The automatic level runs as the user chose in Section 143.7, design A: in the engine's stepped sine for the FRA and
+Impedance pages, and in the gateway's sweeper for the Sweeps page.
+
+- **The rule** (`engine/src/auto_level.h`, which the gateway compiles too). Each measurement of a point counts as a try.
+  A window in which an input, held or not, reaches full scale ($|x| \geq 0.99999$) is an overflow: the input's level is
+  taken from its share at full scale (Eq. 525), the drive is lowered to the level of Eq. 523 from it, never raised, and
+  the lowering sets no direction; at the point's last try the point is left out (mark 4). Otherwise the point is kept in
+  the band when the level held lies within the target $\pm$ the band and the other input at or under its ceiling (mark
+  0); kept at a ceiling when the level of Eq. 523 under both ceilings differs from the drive by less than 0.05 dB (mark
+  1); kept when the change would turn back from the point's last one (mark 2); kept at its last try (mark 3); and
+  measured again at the level of Eq. 523 in every other case. The tries are at most the count set, or 200 where the
+  count is 0, so that every point ends. The next point starts from the level of Eq. 523 that the last try gave, as HP's
+  analysers carry the level from point to point.
+- **The engine.** Code 22, `FRA_AUTO_LEVEL`, sets the next stepped run's automatic level as code 89 sets its refinement:
+  the next FRA start takes it, whether or not that start runs. With it on, the run measures one point at a time, each a
+  pass of one step at its own drive with no silence before it, posted only after the point before has been measured; the
+  1 kHz point of a normalized run and the points the refinement adds are measured so too, a point added starting from
+  the drive of the nearest column. The stepped table has two rows more (results layout version 13): the drive each point
+  was measured at, in dBFS, and its mark, NaN without the automatic level; a run without it writes its level into the
+  drive row. A start is refused when the drive's ceiling lies above the output's level limit, when the reference input
+  or the difference is held without a reference input, and for more than 16000 points.
+- **The gateway.** The FRA start's `auto_level` and the Impedance page's settings send code 22 right before code 70
+  (code 89 between them when the refinement is on); an engine without code 22 refuses the start by name. The kept FRA
+  form, the Impedance page's settings and its fixture calibration sets, and the presets of the three pages hold the
+  settings; the FRA CSV gains the columns `drive_dbfs` and `auto_level_mark`. The Sweeps runner, with the automatic
+  level on, sweeps the frequencies at one level, the start, whatever levels were asked, and holds the response or the
+  reference input; the rule of no overflow takes the place of the stop at clipping, a point left out keeps no values and
+  is noted as clipped, each point carries its mark, the readings name no level, the end message counts the points left
+  out, and the output limits are judged at the drive's ceiling.
+- **The pages.** A gear beside the level field opens the popup (`frontend/web/auto_level_ui.js`): the tick box On, the
+  input held, the target, the band, the two ceilings, the start and the measurements of a point, each with its
+  information icon. Its four dBFS fields carry `data-negative-level` (Section 124). While it is on, the level field
+  shows Auto, greyed, in its own place, its value kept; on the Sweeps page both level fields show Auto and the level
+  step is greyed. The popup opens with the focus on its tick box, so that no information bubble opens with it. The FRA
+  page draws each point's drive in a Drive level panel, with a ring in the warning colour on each point kept outside the
+  band and a dot in the error colour on a point left out, names the mark at the cursor, gives the drives' range in the
+  result bar, and writes the drive and the mark into its CSV. The Sweeps page draws the drive as the quantity Drive
+  level, shown for a sweep made with the automatic level, rings the marked points there, names the inner sweep Automatic
+  level, and writes the mark into its CSV after `stopped_by`.
+- **Not built.** The Impedance page shows Auto and holds the settings, but it draws no drive: its result does not carry
+  the drive and the marks of the FRA rows it is computed from.
+- **Checks.** `dsp_checks` (the rule, and seven runs of the stepped sine through the worker's loop, 1050 checks in all)
+  and `command_checks`; the gateway's `fra_check` (223), `impedance_check` (2160; its reference data with the new
+  settings, `scripts_archive/auto_level/reference_impedance_auto_level.py`), `sweep_check` (269: a flat device, a peak
+  of +20 dB that overflows the drive carried there twice before the point lies in the band, one try a point, the
+  reference input held at the ceiling, the level off, the refusals) and `preset_check`; the page checks of the FRA,
+  Sweeps and Impedance pages; and `frontend/checks/auto_level_render_check.py` in a headless Edge (the gear on the level
+  field's line, the popup, the Auto fields in the level fields' places, the settings sent, the Drive level panel and its
+  cursor).

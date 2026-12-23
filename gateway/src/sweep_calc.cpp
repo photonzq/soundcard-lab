@@ -317,6 +317,7 @@ SweepPoint sweep_blank_point(int64_t index, int64_t outer, double level_dbfs, do
     p.clipped = false;
     p.frames = -1;
     p.brk = false;
+    p.auto_mark = -1;
     return p;
 }
 
@@ -596,6 +597,7 @@ yyjson_mut_val* sweep_point_json(yyjson_mut_doc* d, const SweepPoint& p) {
     if (p.frames < 0) jset_null(d, o, "frames");
     else jset_int(d, o, "frames", p.frames);
     jset_bool(d, o, "break", p.brk);
+    if (p.auto_mark >= 0) jset_int(d, o, "auto_level_mark", p.auto_mark);  // only under the automatic level
     return o;
 }
 

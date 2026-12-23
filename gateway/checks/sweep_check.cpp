@@ -1223,6 +1223,179 @@ int main() {
         check_bool("refusal: refine not an object", refused("true", "refine must be an object"), true);
     }
 
+    // K. The automatic level (framework_plan.md, Section 143.7; interfaces.md, Section 26.3): a sweep of frequency at
+    // one level, the start's, whatever levels were asked; each point measured until the rule of auto_level.h ends it,
+    // the drive carried from the point before; a window with an input at full scale never accepted, the drive lowered
+    // from its share at full scale (Eq. 525); a point still overflowing at its last try left out, noted as clipped, and
+    // the sweep going on, the stop at clipping not applied. The stand-in device: the response input reads the device's
+    // gain times the drive (with a second harmonic growing with it, unclipped above full scale), the reference input
+    // half the drive (-6.02 dB). Frequencies 100 Hz, 1 kHz and 10 kHz.
+    {
+        const auto run_auto = [&](const std::string& auto_json, double (*gain)(double), const char* reference) {
+            sweep_init();
+            fake_delay_reset(kFakeOffset, 0);
+            g_cmds.clear();
+            g_sent.clear();
+            g_wc = 100000;
+            g_req_counter = 0;
+            g_fake_gain = gain;
+            handle_json(std::string(R"({"type":"sweep","action":"start","levels":{"start_dbfs":-40,"stop_dbfs":-10,)"
+                                    R"("step_db":10},"freqs":{"start_hz":100,"stop_hz":10000,"per_decade":1},)"
+                                    R"("outputs":1,"response":0,"reference":)") +
+                        reference + R"(,"settle_ms":30,"dwell_ms":100,"auto_level":)" + auto_json + "}");
+            sweep_wait_idle_for_check();
+            g_fake_gain = nullptr;
+            return last_result();
+        };
+        // the drives played (dBFS), in order; not the saved tone put back after the sweep (440 Hz, g_saved_tone0)
+        const auto drives = []() {
+            std::vector<double> v;
+            for (const RecCmd& c : g_cmds)
+                if (c.code == CMD_TONE_SET && c.args.size() >= 2 && std::fabs(c.args[0] - 440.0) > 1e-6)
+                    v.push_back(20.0 * std::log10(c.args[1]));
+            return v;
+        };
+        const auto points_of = [&](yyjson_val* res, const char* key) {
+            std::vector<double> v;
+            yyjson_val* pts = yyjson_obj_get(res, "points");
+            for (size_t k = 0; k < yyjson_arr_size(pts); ++k) v.push_back(num_or_nan(yyjson_arr_get(pts, k), key));
+            return v;
+        };
+        const auto peak_at_1k = [](double f) { return std::fabs(f - 1000.0) < 1.0 ? 10.0 : 1.0; };  // +20 dB at 1 kHz
+
+        // K1. A flat device: the first point from the start (-15.5 dBFS) to Eq. 523's -1 dBFS in one correction, the
+        // next two accepted at the drive carried, every point in the band.
+        {
+            yyjson_doc* rd = run_auto(R"({"on":true})", nullptr, "1");
+            yyjson_val* res = rd ? yyjson_doc_get_root(rd) : nullptr;
+            check_bool("auto level, a flat device: complete", res && said("\"phase\":\"complete\""), true);
+            check_vec("  the drives played (dBFS): the start, Eq. 523's, then carried", drives(),
+                      {-15.5, -1.0, -1.0, -1.0}, 1e-9);
+            if (res) {
+                check_num("  one level only: the list's total (steps)", num_or_nan(res, "total"), 3.0, 0.0);
+                check_vec("  each point's level, the drive it was measured at (dBFS)", points_of(res, "level_dbfs"),
+                          {-1.0, -1.0, -1.0}, 1e-9);
+                check_vec("  each point's mark (0, in the band)", points_of(res, "auto_level_mark"), {0.0, 0.0, 0.0},
+                          0.0);
+                yyjson_val* st = yyjson_obj_get(res, "settings");
+                yyjson_val* al = yyjson_obj_get(st, "auto_level");
+                check_bool("  the result's settings repeat the automatic level's (on)",
+                           al && yyjson_is_true(yyjson_obj_get(al, "on")), true);
+                check_str("  and its hold", al ? yyjson_get_str(yyjson_obj_get(al, "hold")) : "", "response");
+                yyjson_val* lv = yyjson_obj_get(st, "levels_dbfs");
+                check_num("  the levels asked replaced by the start (count)", static_cast<double>(yyjson_arr_size(lv)),
+                          1.0, 0.0);
+                check_num("  (dBFS)", lv ? yyjson_get_num(yyjson_arr_get(lv, 0)) : kNaN, -15.5, 0.0);
+                yyjson_val* r0 = yyjson_arr_get(yyjson_obj_get(res, "readings"), 0);
+                check_bool("  the readings name no level for the sweep (null)",
+                           r0 && yyjson_is_null(yyjson_obj_get(r0, "level_dbfs")), true);
+            }
+            if (rd) yyjson_doc_free(rd);
+        }
+
+        // K2. A peak of +20 dB at 1 kHz: the drive carried (-1 dBFS) overflows the response input there; the drive is
+        // lowered from the share at full scale and the point ends in the band, unclipped; no stop at clipping.
+        {
+            yyjson_doc* rd = run_auto(R"({"on":true})", peak_at_1k, "1");
+            yyjson_val* res = rd ? yyjson_doc_get_root(rd) : nullptr;
+            check_bool("auto level, a peak of +20 dB at 1 kHz: complete", res && said("\"phase\":\"complete\""), true);
+            std::vector<double> at1k;
+            for (const RecCmd& c : g_cmds)
+                if (c.code == CMD_TONE_SET && c.args.size() >= 2 && std::fabs(c.args[0] - 1000.0) < 1.0)
+                    at1k.push_back(20.0 * std::log10(c.args[1]));
+            // the drive carried; the share at full scale 4000 of 4800 samples (83.3 %, Eq. 525: +11.74 dBFS, the
+            // stand-in's second harmonic making it an underestimate), lowered to -13.74 dBFS; there 3200 of 4800
+            // (66.7 %: +6.02 dBFS), lowered to -20.76 dBFS, where the response, -0.76 dBFS, lies in the band
+            check_vec("  the drives played at 1 kHz (dBFS): carried, then lowered at each overflow", at1k,
+                      {-1.0, -13.740, -20.761}, 0.001);
+            if (res) {
+                const std::vector<double> lv = points_of(res, "level_dbfs"), mk = points_of(res, "auto_level_mark");
+                check_num("  three points", static_cast<double>(lv.size()), 3.0, 0.0);
+                if (lv.size() == 3) {
+                    check_num("  the 1 kHz point's response in the band: its level + 20 dB against -1 dBFS (dB)",
+                              lv[1] + 20.0, -1.0, 2.0 + 1e-9);
+                    check_num("  its mark (0, in the band)", mk[1], 0.0, 0.0);
+                }
+                bool clipped = false, stopped = false;
+                yyjson_val* pts = yyjson_obj_get(res, "points");
+                for (size_t k = 0; k < yyjson_arr_size(pts); ++k) {
+                    yyjson_val* p = yyjson_arr_get(pts, k);
+                    clipped = clipped || yyjson_is_true(yyjson_obj_get(p, "clipped"));
+                    stopped = stopped || yyjson_is_str(yyjson_obj_get(p, "stopped_by"));
+                }
+                check_bool("  no point clipped", clipped, false);
+                check_bool("  no stop rule", stopped, false);
+            }
+            if (rd) yyjson_doc_free(rd);
+        }
+
+        // K3. One measurement a point: the first ends at the count of tries (mark 3) at the start; the 1 kHz point
+        // still overflows at its only try and is left out (no values, clipped, mark 4); the sweep goes on to 10 kHz.
+        {
+            yyjson_doc* rd = run_auto(R"({"on":true,"tries":1})", peak_at_1k, "1");
+            yyjson_val* res = rd ? yyjson_doc_get_root(rd) : nullptr;
+            check_bool("auto level, one try a point: complete", res && said("\"phase\":\"complete\""), true);
+            check_bool("  the message names the point left out", said("1 point left out"), true);
+            if (res) {
+                check_vec("  the marks: the tries, left out, the tries", points_of(res, "auto_level_mark"),
+                          {3.0, 4.0, 3.0}, 0.0);
+                yyjson_val* p1 = yyjson_arr_get(yyjson_obj_get(res, "points"), 1);
+                check_bool("  the point left out: noted as clipped", p1 && yyjson_is_true(yyjson_obj_get(p1, "clipped")),
+                           true);
+                check_bool("  with no gain", p1 && yyjson_is_null(yyjson_obj_get(p1, "gain_db")), true);
+                check_num("  at the drive it overflowed at (dBFS)", num_or_nan(p1, "level_dbfs"), -1.0, 1e-9);
+                check_bool("  and no stop rule", p1 && yyjson_is_null(yyjson_obj_get(p1, "stopped_by")), true);
+                const std::vector<double> lv = points_of(res, "level_dbfs");
+                check_num("  the next point starts from the drive the overflow implied (dBFS)",
+                          lv.size() == 3 ? lv[2] : kNaN, -13.740, 0.001);
+            }
+            if (rd) yyjson_doc_free(rd);
+        }
+
+        // K4. The reference input held: -1 dBFS there needs a drive of +5 dBFS, above the drive's ceiling: the first
+        // point is accepted at the ceiling (mark 1) on its second try.
+        {
+            yyjson_doc* rd = run_auto(R"({"on":true,"hold":"reference"})", nullptr, "1");
+            yyjson_val* res = rd ? yyjson_doc_get_root(rd) : nullptr;
+            check_vec("auto level, the reference held: the drives played (dBFS)", drives(), {-15.5, -0.5, -0.5, -0.5},
+                      1e-9);
+            if (res) check_vec("  the marks (1, at the ceiling)", points_of(res, "auto_level_mark"), {1.0, 1.0, 1.0}, 0.0);
+            if (rd) yyjson_doc_free(rd);
+        }
+
+        // K5. Off: the levels asked are swept, and the points carry no mark.
+        {
+            yyjson_doc* rd = run_auto(R"({"on":false,"target_dbfs":-3})", nullptr, "1");
+            yyjson_val* res = rd ? yyjson_doc_get_root(rd) : nullptr;
+            check_num("auto level off: the list's total (4 levels x 3 frequencies)", res ? num_or_nan(res, "total") : kNaN,
+                      12.0, 0.0);
+            bool marked = false;
+            yyjson_val* pts = res ? yyjson_obj_get(res, "points") : nullptr;
+            for (size_t k = 0; k < yyjson_arr_size(pts); ++k)
+                marked = marked || yyjson_obj_get(yyjson_arr_get(pts, k), "auto_level_mark") != nullptr;
+            check_bool("  no point marked", marked, false);
+            if (rd) yyjson_doc_free(rd);
+        }
+
+        // K6. Refusals, by name.
+        const auto refused = [&](const char* auto_json, const char* reference, const char* text) {
+            yyjson_doc* rd = run_auto(auto_json, nullptr, reference);
+            if (rd) yyjson_doc_free(rd);
+            return said(text) && !said("\"phase\":\"complete\"");
+        };
+        check_bool("auto level refused: the difference held",
+                   refused(R"({"on":true,"hold":"difference"})", "1",
+                           "the automatic level holds the response or the reference input here"),
+                   true);
+        check_bool("auto level refused: the reference held, none chosen",
+                   refused(R"({"on":true,"hold":"reference"})", "null",
+                           "the automatic level holds the reference input, and none is chosen"),
+                   true);
+        check_bool("auto level refused: a band of 0 dB",
+                   refused(R"({"on":true,"band_db":0})", "1", "the automatic level's levels must lie"), true);
+        check_bool("auto level refused: not an object", refused("true", "1", "auto_level must be an object"), true);
+    }
+
     sweep_set_test_env(nullptr);
     gw_unlock();
     yyjson_doc_free(doc);

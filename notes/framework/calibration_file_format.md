@@ -174,6 +174,7 @@ wrong kind leaves the page's present setting unchanged.*
 | `std` | object | The load standard $Z_\mathrm{std}$, Eq. (1), as `r` | As `r` |
 | `skip` | object | `thru`, `open`, `short`, `load`: true for a step left out of the correction | Each key's truth value |
 | `interp` | string | How a step is interpolated onto the device's frequencies: `linear` or `pchip`, in $\ln f$, real and imaginary parts apart | `linear` or `pchip`; else unchanged |
+| `auto_level` | object | The automatic level of each sweep (framework_plan.md, Section 143.7; interfaces.md, Section 13.11): `on`, `hold` (`difference`, `response` or `reference`), `target_dbfs`, `band_db`, `ceiling_dbfs`, `other_ceiling_dbfs`, `start_dbfs`, `tries`; absent in a set saved before the automatic level | Each field given over the page's present one, all taken together only when valid (the ranges of interfaces.md, Section 13.11, while `on` is true); else unchanged |
 
 Load also applies `spot_hz` and `spot_tau`, the spot measurement's frequency and time constant, when a `cfg` holds
 them, although Save does not write them. Numbers in `cfg` may also be given as booleans (1 or 0) or as numeric text,
@@ -293,7 +294,9 @@ as `…`.
   "r": {"ohm": 10.885158123053959, "extra": "c", "c_pf": 0.14003425645426307, "l_nh": 0.0},
   "std": {"ohm": 1000.0, "extra": "c", "c_pf": 0.5, "l_nh": 0.0},
   "skip": {"thru": false, "open": false, "short": false, "load": false},
-  "interp": "linear"
+  "interp": "linear",
+  "auto_level": {"on": false, "hold": "difference", "target_dbfs": -1.0, "band_db": 2.0, "ceiling_dbfs": -0.5,
+                 "other_ceiling_dbfs": -0.5, "start_dbfs": -15.5, "tries": 4}
  },
  "steps": {
   "thru": {

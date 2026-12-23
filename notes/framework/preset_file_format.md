@@ -592,6 +592,7 @@ calibration `"V"`, `"dBV"`, `"dBu"`, `"Pa"`, `"dB SPL"`); for `"level"`, `weight
 | `settle_ms`, `dwell_ms`, `sweep_s`, `order`, `repeats`, `trigger_level`, `timeout_s`, `tail_s`, `align_s` | As the FRA page's fields (`align_s`: Align time (s), framework_plan.md, Section 89) |
 | `gate` | `{start_ms, end_ms, taper_ms, at_peak}`, `taper_ms` `null` for the automatic taper |
 | `refine` | The automatic refinement (framework_plan.md, Section 108.10; interfaces.md, Section 13.7): `{on, threshold_db, finest, k, cap, phase, phase_deg, trend}` |
+| `auto_level` | The automatic level (framework_plan.md, Section 143.7; interfaces.md, Section 13.11): `{on, hold, target_dbfs, band_db, ceiling_dbfs, other_ceiling_dbfs, start_dbfs, tries}`, `hold` `"response"` or `"reference"` |
 | `fit` | The curve fit's settings (framework_plan.md, Section 111.15; interfaces.md, Section 13.8): `{mode, poles, zeros, test, k, s0, weights, floor, delay_mode, delay, stable}`, `mode` `"max"` or `"fixed"`, `test` `"chi2"` or `"hp"`, `weights` `"snr"`, `"uniform"` or `"relative"`, `delay_mode` `"none"`, `"entered"` or `"fitted"`, `stable` `true` or `false` (framework_plan.md, Section 120) |
 | `sti` | The speech transmission index's levels (framework_plan.md, Section 106.10): `measure_s` (1 to 600 s); `speech`: `{source, dba, typed_db}`, `source` `"curve"`, `"measured"` or `"typed"`, `dba` the curve's A-weighted level (20 to 120), `typed_db` seven levels from 125 Hz to 8 kHz in dB SPL, `null` for a band left empty; `noise`: `{source, typed_db, file_channel}`, `source` `"none"`, `"measured"`, `"typed"` or `"file"`, `file_channel` `"1"`, `"2"`, … or `"mix"`. The measured levels and the recording's name are left out: a `file` field is noted and not set, the recording being picked in the Levels dialog |
 
@@ -609,6 +610,7 @@ calibration `"V"`, `"dBV"`, `"dBu"`, `"Pa"`, `"dB SPL"`); for `"level"`, `weight
 | `settle_ms`, `dwell_ms`, `harmonics`, `thdn_target_pct` | As the Sweeps page's fields |
 | `stops` | `{load_ohm, thdn_db, compression_db, max_vrms, max_w}`, each rule `{on, value}` |
 | `refine` | The automatic refinement (framework_plan.md, Section 108.10; interfaces.md, Section 26.3): `{on, threshold_db, finest, k, cap, phase, phase_deg, trend, quantity}`, `quantity` `"auto"`, `"gain"`, `"phase"` or `"thdn"` |
+| `auto_level` | The automatic level (framework_plan.md, Section 143.7; interfaces.md, Section 26.3): `{on, hold, target_dbfs, band_db, ceiling_dbfs, other_ceiling_dbfs, start_dbfs, tries}`, `hold` `"response"` or `"reference"` |
 
 ### 7.9 Impedance
 
@@ -620,6 +622,7 @@ calibration `"V"`, `"dBV"`, `"dBu"`, `"Pa"`, `"dB SPL"`); for `"level"`, `weight
 | `input_ohm` | The resistance in Ω that `"custom"` stands in with, a number above 0; saved once entered (`impedance_plan.md`, Section 9.2) |
 | `outputs` | A list or `"all"` |
 | `dbfs`, `r`, `low_hz`, `high_hz`, `points`, `settle_ms`, `dwell_ms`, `std`, `skip`, `interp`, `spot_hz`, `spot_tau` | As the Impedance page's settings (interfaces.md, Section 13.1); `interp` `"linear"` or `"pchip"` |
+| `auto_level` | The automatic level (framework_plan.md, Section 143.7; interfaces.md, Section 13.11): `{on, hold, target_dbfs, band_db, ceiling_dbfs, other_ceiling_dbfs, start_dbfs, tries}`, `hold` `"difference"` (the default: the current, $U_1 - U_2$), `"response"` ($U_2$) or `"reference"` ($U_1$) |
 | `ts` | `{method, fit_mode, re_ohm, diameter_mm, sd_cm2, added_mass_g, box_volume_l}`: `method` `"free"`, `"mass"` or `"box"`; `fit_mode` `"model"` or `"three_point"` |
 
 ## 8. A complete example

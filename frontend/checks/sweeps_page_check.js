@@ -229,7 +229,7 @@ function parseInto(root, html) {
 
 const pageHtml = fs.readFileSync(path.join(WEB, "sweeps.html"), "utf8");
 const scripts = ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "fra_math.js", "refine_ui.js",
-                 "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+                 "auto_level_ui.js", "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
 const sweepsJs = scripts.find(([f]) => f === "sweeps.js")[1];
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
@@ -1082,6 +1082,88 @@ console.log("the delay shared with the FRA page (framework_plan.md, Section 89.7
     const rows = csvSplit(R.blobs.at(-1).text).rest.slice(1, 5).map(l => Number(l.split(",")[0]));
     yes(`  the CSV's steps in the order of frequency, the one added among the list's (indexes ${rows.join(", ")})`,
         rows.join(",") === "0,3,1,2");
+}
+
+// ---- the automatic level (framework_plan.md, Section 143.7; interfaces.md, Section 26.3) ---------------------------
+// The gear beside Start level, the popup beside the page (not modal; Close and Escape shut it); switched on, both
+// level fields show Auto, greyed, the step is greyed, the reference input is held only when one is chosen, and the
+// settings go to the gateway's form and the start message; the gateway's form into the popup; a result made with
+// it: the inner sweep named Automatic level, the Drive level plot shown, the marks in the CSV.
+{
+    const R = openPage({});
+    R.deliver(state());
+    const dlg = R.byId("sw-auto-dialog");
+    const hidden = id => R.byId(id).className.split(" ").includes("auto-level-hide");
+    yes("auto level: the gear beside Start level, the popup built floating beside the page",
+        !!R.byId("sw-auto-gear") && !!dlg && dlg.className.split(" ").includes("floating"));
+    R.click("sw-auto-gear");
+    yes("  the gear opens the popup, not modal", dlg.open && !dlg.modal);
+    R.key("Escape");
+    yes("  Escape shuts it", !dlg.open);
+    R.click("sw-auto-gear");
+    R.click("sw-auto-close");
+    yes("  Close shuts it", !dlg.open);
+    const icons = dlg.querySelectorAll("button.info");
+    yes(`  its settings explained behind information icons (${icons.length})`,
+        icons.length >= 8 && icons.every(b => R.byId(b.dataset.info)?.attrs.popover === "manual"));
+    yes("  off: the level fields show their values", !hidden("sw-lstart") && hidden("sw-lstart-auto") &&
+        !hidden("sw-lstop") && hidden("sw-lstop-auto") && !R.byId("sw-lstep").disabled);
+    yes("  the dBFS fields turn a positive entry negative (data-negative-level, max 0)",
+        ["target", "ceiling", "other", "start"].every(n => R.byId("sw-auto-" + n).hasAttribute("data-negative-level") &&
+                                                         R.byId("sw-auto-" + n).attrs.max === "0"));
+    R.set("sw-auto-on", true);
+    yes("  on: both level fields show Auto, greyed, and the step is greyed",
+        hidden("sw-lstart") && !hidden("sw-lstart-auto") && R.byId("sw-lstart-auto").disabled &&
+        R.byId("sw-lstart-auto").value === "Auto" && hidden("sw-lstop") && !hidden("sw-lstop-auto") &&
+        R.byId("sw-lstep").disabled);
+    yes("  the level fields keep their values", R.byId("sw-lstart").value !== "" && R.byId("sw-lstop").value !== "");
+    yes("  the reference input offered only when one is chosen", R.byId("sw-reference").value !== "" ||
+        R.byId("sw-auto-hold").options.find(o => o.value === "reference")?.disabled === true);
+    R.set("sw-auto-target", "-3");
+    const kept = R.sent.filter(m => m.type === "sweep" && m.action === "settings").at(-1)?.settings;
+    yes("  switched on and a target of -3 dBFS go to the gateway's form",
+        kept?.auto_level?.on === true && kept.auto_level.target_dbfs === -3);
+    R.set("sw-auto-start", "-0.2");
+    R.click("sw-start");
+    yes("  a start above the drive's ceiling: no start, the popup opens on it",
+        !R.sent.some(x => x.type === "sweep" && x.action === "start") && dlg.open);
+    R.set("sw-auto-start", "-15.5");
+    R.click("sw-start");
+    const m = R.sent.filter(x => x.type === "sweep" && x.action === "start").at(-1);
+    yes("  the start message carries its settings: on, the response input, -3 dBFS, 2 dB, -0.5 and -0.5 dBFS, " +
+        "-15.5 dBFS, 4 measurements",
+        m?.auto_level?.on === true && m.auto_level.hold === "response" && m.auto_level.target_dbfs === -3 &&
+        m.auto_level.band_db === 2 && m.auto_level.ceiling_dbfs === -0.5 && m.auto_level.other_ceiling_dbfs === -0.5 &&
+        m.auto_level.start_dbfs === -15.5 && m.auto_level.tries === 4);
+    R.deliver({type: "sweep_reply", action: "start", ok: false, message: "x", run: null, total: null, warning: ""});
+    R.deliver(state({sweep_settings: {auto_level: {on: false, hold: "response", target_dbfs: -6, band_db: 1,
+                                                   ceiling_dbfs: -2, other_ceiling_dbfs: -3, start_dbfs: -30,
+                                                   tries: 0}}}));
+    yes("  the gateway's form into the popup, and off: the level fields back",
+        !R.byId("sw-auto-on").checked && R.byId("sw-auto-target").value === "-6" &&
+        R.byId("sw-auto-band").value === "1" && R.byId("sw-auto-ceiling").value === "-2" &&
+        R.byId("sw-auto-other").value === "-3" && R.byId("sw-auto-start").value === "-30" &&
+        R.byId("sw-auto-tries").value === "0" && !hidden("sw-lstart") && !R.byId("sw-lstep").disabled);
+    // a sweep of frequency made with the automatic level: the 1 kHz point kept at the ceiling, the 10 kHz point left
+    // out (no values, clipped)
+    const aset = Object.assign({}, settings, {order: "freqs_inner", levels_dbfs: [-15.5], freqs_hz: [100, 1000, 10000],
+                                              auto_level: {on: true, hold: "response"}});
+    const ap = [point(0, 0, -1, 100), point(1, 0, -0.5, 1000), point(2, 0, -6, 10000)];
+    ap[0].auto_level_mark = 0;
+    ap[1].auto_level_mark = 1;
+    Object.assign(ap[2], {auto_level_mark: 4, clipped: true, gain_db: null, input_dbfs: null});
+    R.deliver(resultMsg({run: 12, settings: aset, total: 3, points: ap, readings: []}));
+    yes("  a result made with it: the Drive level plot shown", !R.byId("sw-p-drive").hidden);
+    yes("  the inner sweep named Automatic level", R.byId("sw-key-chips").text.includes("Automatic level"));
+    R.click("sw-export");
+    const csv = csvSplit(R.blobs.at(-1).text).rest;
+    const head = csv[0].split(","), col = head.indexOf("auto_level_mark");
+    yes("  the CSV's mark column after stopped_by", col === head.indexOf("stopped_by") + 1);
+    yes(`  the marks 0, 1, 4 (${csv.slice(1, 4).map(l => l.split(",")[col]).join(", ")})`,
+        csv.slice(1, 4).map(l => l.split(",")[col]).join(",") === "0,1,4");
+    R.deliver(resultMsg({run: 13, settings: Object.assign({}, settings, {order: "freqs_inner", levels_dbfs: [-20],
+        freqs_hz: [100, 1000]}), total: 2, points: [point(0, 0, -20, 100), point(1, 0, -20, 1000)], readings: []}));
+    yes("  a sweep made without it: the Drive level plot hidden", R.byId("sw-p-drive").hidden);
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : `${passed} of ${passed} checks pass`);

@@ -127,6 +127,10 @@ struct SweepPoint {
     std::string stopped_by;  // "" for None
     int64_t frames;          // -1 for None
     bool brk;
+    // how the automatic level ended the point (auto_level.h's AutoLevelMark: 0 in the band, 1 at a ceiling, 2 at a turn,
+    // 3 at the count of tries, 4 left out as still overflowing; framework_plan.md, Section 143.7), -1 without it; its
+    // level_dbfs is then the drive the point was measured at
+    int auto_mark;
 };
 
 // A step's record before it is measured: every measured value null.

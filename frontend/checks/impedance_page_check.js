@@ -168,7 +168,8 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 // in the order impedance.html loads them (header.js's status line below)
-for (const f of ["display.js", "plot.js", "replies.js", "units.js", "impedance_equations.js", "impedance.js", "save.js"])
+for (const f of ["display.js", "plot.js", "replies.js", "units.js", "impedance_equations.js",
+                 "auto_level_ui.js", "impedance.js", "save.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status and its own state (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads

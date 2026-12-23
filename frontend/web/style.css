@@ -862,6 +862,14 @@ button.hdr-icon {
 button.refine-gear { font-family: var(--icons); font-size: 12px; line-height: 16px; min-width: 28px; }
 dialog.refine-dialog .form { grid-template-columns: auto 90px; }
 
+/* The automatic level's gear beside a level field (auto_level_ui.js; framework_plan.md, Section 143.7): the field, or
+   the greyed Auto standing in its place, and the gear side by side in the field column, the gear the refinement's.
+   Layout only: the controls keep their default look. */
+.auto-level-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.auto-level-row > input { flex: 1 1 0; min-width: 0; }
+.auto-level-row > .auto-level-hide { display: none; }
+dialog.auto-level-dialog .form { grid-template-columns: auto 100px; }
+
 /* The Settings dialog under the gear (settings.js; framework_plan.md, Section 78): its sections' headings, each with
    its information icon; the device lists wide enough for an endpoint's name, a direction's mode and rate side by side
    under its device; and Open and Reopen of one width, so that the label's change moves nothing (plan Section 62). */

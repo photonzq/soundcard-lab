@@ -8,6 +8,12 @@ const start = el("start");
 // The automatic refinement's tick box and gear (refine_ui.js; framework_plan.md, Section 108.10): its settings travel
 // in the start message, from which the gateway sends a stepped run's code 89, and in the kept form.
 const refineUi = ScmRefine.mount({prefix: "fra", box: el("refine"), gear: el("refine-gear"), sweeps: false});
+// The automatic level's gear beside the level field (auto_level_ui.js; framework_plan.md, Section 143.7): a stepped
+// run's drive set point by point, the level field showing Auto; its settings travel in the start message, from
+// which the gateway sends code 22, and in the kept form.
+const autoUi = ScmAutoLevel.mount({prefix: "fra", gear: el("auto-gear"), levels: [el("level")],
+                                   holds: [["response", "Response"], ["reference", "Reference"]],
+                                   hold: "response"});
 // The decay views, a pop-up of the Room acoustics panel (fra_decay.js; interfaces.md, Section 13.10).
 const decayUi = FraDecay.mount({
     send: m => {
@@ -87,6 +93,9 @@ const plots = [
     // the signal-to-noise ratio of the measured response (framework_plan.md, Section 45): row 10 of a stepped result,
     // snr_db of a gated one (snrValues)
     {id: "snr", unit: "dB", rows: [10]},
+    // the drive each point of a stepped run was measured at, set by the automatic level (framework_plan.md,
+    // Section 143.7): row 11, with the marks of row 12 drawn over it
+    {id: "drive", unit: "dBFS", rows: [11]},
     // the harmonics by number, not "H2": H1 and H2 name the estimators of the response on this page
     {id: "distortion", unit: "dBc", rows: [6, 7, 8, 9], labels: ["THD ", "2nd ", "3rd ", "4th "]},
 ].map(config => ({
@@ -451,6 +460,9 @@ function showState() {
     const insufficient = paired && (ins?.channels ?? 0) < 2;
     put(el("settings"), "disabled", !available || active || pending);
     refineUi.disable(!available || active || pending);
+    autoUi.disable(!available || active || pending);
+    autoUi.applies(!swept);  // the stepped sine's alone: the other methods' level field shows its value
+    autoUi.allowHolds(paired ? ["response", "reference"] : ["response"]);
     put(start, "disabled", !available || active || pending || incompatible || insufficient);
     put(cancel, "disabled", !available || !active || pending);
     // Align delay plays its burst as Run would play the stimulus (Section 89); x forgets a delay kept
@@ -652,9 +664,10 @@ function nearestIndex(frequencies, f) {
     return best;
 }
 
-// The secondary plots fold to their heading (Coherence, SNR, Distortion, Room acoustics), each remembered in this
-// browser, as the main page's plots are (app.js): the minimize button's glyph and title say what a click does.
-const FOLDABLE = ["coherence", "snr", "distortion", "room", "sti"];
+// The secondary plots fold to their heading (Coherence, SNR, Drive level, Distortion, Room acoustics), each remembered
+// in this browser, as the main page's plots are (app.js): the minimize button's glyph and title say what a click
+// does.
+const FOLDABLE = ["coherence", "snr", "drive", "distortion", "room", "sti"];
 const foldKey = v => "scm-ui:/fra:minimized-" + v;
 function setFolded(v, on, draw = true) {  // draw: false while the page loads, before the plots exist
     el(v + "-panel").classList.toggle("minimized", on);
@@ -694,6 +707,11 @@ function freqSpan(r, swept) {
 // The SNR of a result in dB, one value per frequency, or null where it has none: row 10 of a stepped result, snr_db of a
 // gated impulse response that had a noise impulse (framework_plan.md, Section 45).
 const snrValues = data => (data ? (data.method === "impulse" ? data.snr_db : data.rows[10]) ?? null : null);
+// The automatic level's marks of a stepped result, one per point (row 12; auto_level.h's AutoLevelMark: 0 in the
+// band, 1 at a ceiling, 2 turned back, 3 at the count of measurements, 4 left out), or null for a run without it
+// (framework_plan.md, Section 143.7).
+const autoMarks = data => (data && data.method !== "impulse" && Array.isArray(data.rows?.[12]) &&
+                           data.rows[12].some(Number.isFinite) ? data.rows[12] : null);
 
 // The measurement picked last becomes the one shown; the history's list, the panels, the result bar and the plots
 // follow, written only where they change, and not while the tab is hidden (hiddenNow): the result is still taken then.
@@ -715,6 +733,7 @@ function displayResult() {
     put(el("legend"), "hidden", !dual);
     put(el("coherence-panel"), "hidden", !dual);
     put(el("snr-panel"), "hidden", !(snrValues(data) ?? []).some(Number.isFinite));
+    put(el("drive-panel"), "hidden", !autoMarks(data));
     put(el("distortion-panel"), "hidden", !hasDistortion);
     for (const id of ["dist-noise-key", "dist-note"]) put(el(id), "hidden", !swept);
     put(el("dist-note"), "textContent", harmonics?.message || "");
@@ -753,7 +772,9 @@ function displayResult() {
         // a periodic stimulus: its rms (re a full-scale sine's, which converts as a sine's level does) and its peak,
         // as played, and the periods averaged
         const periodic = swept && data.excitation >= 2 && data.excitation <= 5;
-        const level = periodic && Number.isFinite(data.rms_dbfs)
+        const drives = autoMarks(data) ? data.rows[11].filter(Number.isFinite) : [];
+        const level = drives.length ? "the automatic level, " + Math.min(...drives).toFixed(2) + " to " +
+            Math.max(...drives).toFixed(2) + " dBFS" : periodic && Number.isFinite(data.rms_dbfs)
             ? data.rms_dbfs.toFixed(2) + " dBFS rms" + outputLevelText(data.rms_dbfs, data.output) + ", peak " +
               levelStr + " dBFS"
             : levelStr + " dBFS" + (sine ? outputLevelText(data.level_dbfs, data.output) : "");
@@ -2264,12 +2285,24 @@ function drawResponse(due) {
             const rowIndices = distortion ? item.rows.filter(r => r < rows.length) : item.rows.slice(0, dual ? 2 : 1);
             // a plot of one trace (the SNR, the coherence) in the colour of the measurement picked last, its square in
             // the list (the user's choice); the distortion plot's traces keep their own colours, one per harmonic
-            const own = (item.id === "snr" || item.id === "coherence") && last ? cssVar(historyColourVar(last.id)) : null;
+            const own = (item.id === "snr" || item.id === "coherence" || item.id === "drive") && last ?
+                cssVar(historyColourVar(last.id)) : null;
             series = rowIndices.map((row, i) => ({
                 f: frequencies, v: (item.id === "snr" ? snrValues(result) : rows[row]) ?? [],  // a row it lacks: none
                 colour: own ?? cssVar(TRACES[i]), dash: !distortion && i === 1, hollow: i === 1, swept,
                 label: item.labels ? item.labels[i] : (dual && rowIndices.length > 1 ? "H" + (i + 1) + " " : ""),
             }));
+            if (item.id === "drive") {
+                // the automatic level's marks (Section 143.7): a ring in the warning colour where a point was kept
+                // outside the band, a dot in the error colour where it was left out, its input still clipped; each
+                // a series of its one point, drawn as its marker with no line to the next
+                const marks = autoMarks(result) ?? [], drive = rows[11] ?? [];
+                for (const [n, m] of marks.entries())
+                    if (m >= 1 && m <= 4 && Number.isFinite(drive[n]))
+                        series.push({f: [frequencies[n]], v: [drive[n]],
+                                     colour: cssVar(m === 4 ? "--error" : "--warning"), dash: false,
+                                     hollow: m !== 4, swept, label: ""});
+            }
         }
         if (phase) item.unit = relative ? "° re Ref" : "°";
         else if (item.id === "magnitude" && relative) item.unit = linear ? "× Ref" : "dB re Ref";
@@ -2446,10 +2479,17 @@ function drawResponse(due) {
                 return s.label + fnum(Number.isFinite(value) ? value : null, 4, dec, true);
             });
             if (noise) val.push("noise " + fnum(Number.isFinite(noise[at]) ? noise[at] : null, 4, 2, true));
+            // the drive with its unit, then how the automatic level ended the point (the marks' series repeat it)
+            if (item.id === "drive") {
+                val.length = 1;
+                val[0] += " " + item.unit;
+                const mark = autoMarks(result)?.[at];
+                if (Number.isFinite(mark)) val.push(ScmAutoLevel.MARKS[mark] ?? "");
+            }
             // fixed-width fields (interfaces.md, Section 9): hertz with at least one decimal, values with two, "-" where a
             // point has no value; the unit once, after the last value, which all share (ui_audit.md, FRA-18)
             putHtml(item.readout, cursorHz(frequencies[at], Engineering.spacingAt(frequencies, at)) +
-                    ", " + val.join(", ") + " " + item.unit);
+                    ", " + val.join(", ") + (item.id === "drive" ? "" : " " + item.unit));
             put(item.readout, "title", item.readout.textContent);
         } else { putText(item.readout, ""); put(item.readout, "title", ""); }
         p.unclip();
@@ -2716,6 +2756,7 @@ for (const name of ["mode", "response", "reference", "low", "high"])  // FRA-19
 start.addEventListener("click", () => {
     if (!form.reportValidity()) return;
     if (method.value === "stepped" && el("refine").checked && !refineUi.valid()) return;
+    if (method.value === "stepped" && autoUi.value().on && !autoUi.valid()) return;
     if (start.disabled || socket.readyState !== WebSocket.OPEN) return;
     const get = name => Number(el(name).value);
     const ref = mode.value === "pair" ? get("reference") : -1;
@@ -2739,6 +2780,7 @@ start.addEventListener("click", () => {
         level: levelAsRms() ? "rms" : "peak",
         filtered: el("filtered").checked,  // interfaces.md, Section 20.4
         refine: refineUi.value(),  // a stepped run's automatic refinement (interfaces.md, Section 13.7)
+        auto_level: autoUi.value(),  // a stepped run's automatic level (interfaces.md, Section 13.11)
     }));
 });
 cancel.addEventListener("click", () => {
@@ -2796,6 +2838,7 @@ function formSettings() {
     if (lastGate) s.gate = {start_ms: lastGate.start, end_ms: lastGate.end, taper_ms: lastGate.taper,
                             at_peak: lastGate.atPeak};
     s.refine = refineUi.value();
+    s.auto_level = autoUi.value();
     s.fit = fitUi.value();
     return s;
 }
@@ -2811,6 +2854,7 @@ function sendSettings() {
 // change finds them unchanged and sends nothing more
 form.addEventListener("change", () => sendSettings());
 refineUi.onChange(() => sendSettings());  // the popup lies outside the form
+autoUi.onChange(() => sendSettings());    // so does the automatic level's
 fitUi.onChange(() => sendSettings());     // so does the curve fit's dialog
 
 // The gateway's settings into the form, field by field through settingsFollow: each field that differs and has not
@@ -2838,6 +2882,10 @@ function followSettings(s) {
         }
         if (key === "refine") {
             refineUi.set(v);
+            return;
+        }
+        if (key === "auto_level") {
+            autoUi.set(v);
             return;
         }
         if (key === "fit") {
@@ -3181,6 +3229,11 @@ function saveResultCsv(result, no) {
     if (snr && snr.some(Number.isFinite)) {
         headers += ",snr_db";
         rows.push(snr);
+    }
+    const marks = autoMarks(result);  // the automatic level's drive and marks (framework_plan.md, Section 143.7)
+    if (marks) {
+        headers += ",drive_dbfs,auto_level_mark";
+        rows.push(result.rows[11], marks);
     }
     // the gain in physical units after the full-scale columns, H1 and H2 alike; a normalized gain has none
     const scale = gainScale(result);

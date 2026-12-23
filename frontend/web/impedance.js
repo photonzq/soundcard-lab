@@ -90,6 +90,16 @@ function send(m) {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type: "impedance", ...m}));
 }
 function settings(m) { send({action: "settings", ...m}); }
+// The automatic level's gear beside the level field (auto_level_ui.js; framework_plan.md, Section 143.7): each
+// sweep's drive set point by point, the current through the device held by default (U1 - U2, the voltage across
+// R), so that the impedance is measured at a constant current; its settings go to the gateway as the page's others.
+const autoUi = ScmAutoLevel.mount({prefix: "imp", gear: $("auto-gear"), levels: [$("level")],
+    holds: [["difference", "Current"], ["response", "U2"], ["reference", "U1"]], hold: "difference",
+    holdHelp: "What is held at the target: the current through the device, as U1 − U2, the voltage across the " +
+        "reference resistor R, which is the current times R, so that the impedance is measured at a constant " +
+        "current; U2, the voltage across the device; or U1, the drive at the resistor's top. The inputs not held " +
+        "never go above their ceiling."});
+autoUi.onChange(() => { if (autoUi.valid()) settings({auto_level: autoUi.value()}); });
 const num = el => Number(el.value);
 // A number field left empty, or holding text it cannot read (which it gives as empty), sends nothing: it would be
 // read as 0 and clamped. The field gets the gateway's value back and says why in the browser's validation bubble
@@ -571,6 +581,7 @@ function showState() {
         `The ${measuredBy} step measures U2's input itself; the ${how} resistance is only compared with what it found.`);
     outputBoxes(Math.min(outs?.channels ?? 0, 32), c.outputs);
     setVal($("level"), c.dbfs);
+    autoUi.set(c.auto_level);  // the automatic level's settings (Section 143.7)
     showSpec("r", c.r);
     showSpec("std", c.std);
     for (const [id, key] of [["low", "low_hz"], ["high", "high_hz"], ["points", "points"], ["settle", "settle_ms"],

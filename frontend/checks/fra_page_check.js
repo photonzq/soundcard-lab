@@ -210,7 +210,8 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 for (const f of ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "fra_math.js", "fra_history.js",
-                 "refine_ui.js", "polezero.js", "fra_fit.js", "fra_export.js", "wf3d.js", "fra_decay.js", "fra.js"])
+                 "refine_ui.js", "auto_level_ui.js",
+                 "polezero.js", "fra_fit.js", "fra_export.js", "wf3d.js", "fra_decay.js", "fra.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The stand-in gateway never echoes the settings the page sends, which follow.js would hold back for ScmFollow.HOLD_MS
 // (race_audit.md, RACE-14): the checks' states count as far apart, each reading of the clock 10 s after the last. The
@@ -330,6 +331,29 @@ check("SNR: a stepped result with the SNR row shows the SNR panel (1 = shown)", 
           labels.filter(l => drawn.includes(l)).length, 8, 0);
     check("SNR scale: no label between the 10 dB steps or past them (count of 5, 45, 65 and 80 found)",
           ["5", "45", "65", "80"].filter(l => drawn.includes(l)).length, 0, 0);
+}
+// The Drive level panel (framework_plan.md, Section 143.7): hidden for a stepped run without the automatic level
+// (its row 12 missing), shown with it; the result bar gives the drives' range, the CSV the drive and the marks.
+deliver({...steppedRes, rows: [...steppedRes.rows, [42.5, 61.25], [-20, -20], [null, null]]});
+check("Drive level: a stepped run without the automatic level hides the panel (1 = hidden)",
+      $("drive-panel").hidden ? 1 : 0, 1, 0);
+deliver({...steppedRes, rows: [...steppedRes.rows, [42.5, 61.25], [-12.5, -0.5], [0, 1]]});
+check("Drive level: a run with the automatic level shows the panel (1 = shown)", $("drive-panel").hidden ? 0 : 1,
+      1, 0);
+check("Drive level: the result bar gives the drives' range (1 = yes)",
+      $("result-info").textContent.includes("at the automatic level, -12.50 to -0.50 dBFS") ? 1 : 0, 1, 0);
+{
+    let blob = null;
+    const kept = [sandbox.Blob, sandbox.URL];
+    sandbox.Blob = class { constructor(parts) { this.text = parts.join(""); } };
+    sandbox.URL = {createObjectURL: b => { blob = b; return "blob:fra"; }, revokeObjectURL() {}};
+    vm.runInContext("saveResultCsv(result, 7)", sandbox);
+    [sandbox.Blob, sandbox.URL] = kept;
+    const lines = blob ? csvSplit(blob.text).rest : [];
+    checkText("Drive level: the CSV's header ends in the drive and the mark", lines[0] || "",
+              "frequency_hz,gain_db,phase_deg,thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc,snr_db,drive_dbfs,auto_level_mark");
+    checkText("Drive level: the 1 kHz line, at the ceiling (mark 1)", lines[2] || "",
+              "1000,0,0,-80,-85,-90,-95,61.25,-0.5,1");
 }
 {
     // The magnitude's automatic range may shrink to +-0.1 dB (the user's choice: flat interfaces): a curve within
@@ -1394,6 +1418,26 @@ process.exitCode = failed.length ? 1 : 0;
               on && on.on === true && on.threshold_db === 3 && on.finest === 10 && on.k === 2 && on.cap === 50 &&
               on.phase === true && on.phase_deg === 45 && on.trend === false ? 1 : 0, 1, 0);
         vm.runInContext("pending = false; status = {run: 0, phase: 'idle', done: 0, total: 0}", sandbox);
+        // the automatic level (framework_plan.md, Section 143.7): Run sends it with the start, off with the user's
+        // defaults until the gateway's kept setting turns it on, then as kept; with one input it holds the response
+        const al = lastStart()?.auto_level;
+        check("Run sends the automatic level off with the user's defaults (1 = off, the response input, -1 dBFS, " +
+              "2 dB, ceilings -0.5 dBFS, start -15.5 dBFS, 4 measurements)", al && al.on === false &&
+              al.hold === "response" && al.target_dbfs === -1 && al.band_db === 2 && al.ceiling_dbfs === -0.5 &&
+              al.other_ceiling_dbfs === -0.5 && al.start_dbfs === -15.5 && al.tries === 4 ? 1 : 0, 1, 0);
+        deliver(Object.assign(stateMsg(), {fra_settings: {method: "stepped", auto_level: {on: true,
+            hold: "reference", target_dbfs: -3, band_db: 1, ceiling_dbfs: -1, other_ceiling_dbfs: -2,
+            start_dbfs: -20, tries: 6}}}));
+        $("start").click();
+        const alOn = lastStart()?.auto_level;
+        check("  and Run sends it as kept, the reference input read as the response with one input (1 = yes)",
+              alOn && alOn.on === true && alOn.hold === ($("mode").value === "pair" ? "reference" : "response") &&
+              alOn.target_dbfs === -3 && alOn.band_db === 1 && alOn.ceiling_dbfs === -1 &&
+              alOn.other_ceiling_dbfs === -2 && alOn.start_dbfs === -20 && alOn.tries === 6 ? 1 : 0, 1, 0);
+        vm.runInContext("pending = false; status = {run: 0, phase: 'idle', done: 0, total: 0}", sandbox);
+        deliver(Object.assign(stateMsg(), {fra_settings: {auto_level: {on: false, hold: "response",
+            target_dbfs: -1, band_db: 2, ceiling_dbfs: -0.5, other_ceiling_dbfs: -0.5, start_dbfs: -15.5,
+            tries: 4}}}));
     }
 
     // ---- the setup kept by the gateway (framework_plan.md, Section 86.14) ------------------------------------------
