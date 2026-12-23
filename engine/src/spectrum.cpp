@@ -180,9 +180,7 @@ void welch_free(Welch* s) {
     std::free(s->xacc);
     std::free(s->vacc);
     std::free(s->rot);
-    std::free(s->wcorr);
     std::free(s->ovl_rho);
-    std::free(s->corr_window);
     std::free(s->ovl_w);
     std::free(s->ovl_t);
     std::memset(s, 0, sizeof(*s));
@@ -199,7 +197,6 @@ void welch_clear(Welch* s) {
     s->skipped = 0;
     s->fill = 0;
     s->have_index = false;
-    s->xpow_a = s->xpow_b = 0.0;
     s->ovl_extra = 0.0;
     s->ovl_n = 0;
 }
@@ -221,7 +218,6 @@ static void process_segment(Welch* s) {
     if (mode == AVG_EXPONENTIAL && s->cfg.average_count > 0 && s->segments + 1 > s->cfg.average_count)
         w = 1.0 / s->cfg.average_count;
     const bool replace = mode == AVG_NONE || s->segments == 0;
-    double energy_a = 0.0, energy_b = 0.0;  // the cross channels' segment energies, set in the loop below
     if (s->cfg.vector) {  // the rotation to the trigger, exp(-i 2 pi k shift / n): the same for every channel
         const double step = -2.0 * 3.14159265358979323846 * s->shift / n;
         for (uint32_t k = 0; k < bins; ++k) {
@@ -237,10 +233,6 @@ static void process_segment(Welch* s) {
             mean /= n;
         }
         for (uint32_t i = 0; i < n; ++i) s->buf[i] = (x[i] - mean) * s->window[i];
-        // a cross channel's segment energy sum((w x)^2), for the plain correlation's normalisation (welch_correlation)
-        double energy = 0.0;
-        if (s->cross_form != CROSS_OFF && (c == s->cross_a || c == s->cross_b))
-            for (uint32_t i = 0; i < n; ++i) energy += s->buf[i] * s->buf[i];
         fft_reald_forward(s->fft, s->buf, s->spec, s->work);
         double* a = s->acc + size_t{c} * bins;
         if (s->cfg.vector) {
@@ -263,23 +255,8 @@ static void process_segment(Welch* s) {
                 else a[k] += (p - a[k]) * w;
             }
         }
-        if (s->cross_form != CROSS_OFF && (c == s->cross_a || c == s->cross_b)) {
-            double* dst = c == s->cross_a ? s->spec_a : s->spec_b;
-            const bool corr = s->cross_form == CROSS_CORRELATION || s->cross_form == CROSS_CORRELATION_PHAT;
-            if (corr && s->corr_window != nullptr) {
-                // the correlation forms' own frame, with Hann (welch_set_cross); the spectrum's transform is done
-                // with, so its buffer takes the frame
-                energy = 0.0;
-                for (uint32_t i = 0; i < n; ++i) {
-                    s->buf[i] = (x[i] - mean) * s->corr_window[i];
-                    energy += s->buf[i] * s->buf[i];
-                }
-                fft_reald_forward(s->fft, s->buf, dst, s->work);
-            } else {
-                std::memcpy(dst, s->spec, (n + 2) * sizeof(double));
-            }
-            (c == s->cross_a ? energy_a : energy_b) = energy;
-        }
+        if (s->cross_form != CROSS_OFF && (c == s->cross_a || c == s->cross_b))
+            std::memcpy(c == s->cross_a ? s->spec_a : s->spec_b, s->spec, (n + 2) * sizeof(double));
     }
     if (s->cross_form != CROSS_OFF) {  // conj(X_a) X_b, averaged linearly under peak hold; with b inverted, its negative
         const double sign = s->cross_invert ? -1.0 : 1.0;
@@ -293,15 +270,6 @@ static void process_segment(Welch* s) {
                 s->xacc[2 * k] += (gr - s->xacc[2 * k]) * w;
                 s->xacc[2 * k + 1] += (gi - s->xacc[2 * k + 1]) * w;
             }
-        }
-        // the energies with the products' own weights, so that the correlation's normalisation matches its numerator
-        // in every mode (framework_plan.md, Section 101)
-        if (replace) {
-            s->xpow_a = energy_a;
-            s->xpow_b = energy_b;
-        } else {
-            s->xpow_a += (energy_a - s->xpow_a) * w;
-            s->xpow_b += (energy_b - s->xpow_b) * w;
         }
     }
     // The equivalent count (spectrum.h). The segment enters with weight w and the others scale by 1 - w, so
@@ -444,87 +412,14 @@ double welch_equivalent_segments(const Welch* s) {
 void welch_hold(Welch* s, bool held) { s->held = held; }
 
 bool welch_set_cross(Welch* s, CrossForm form, uint32_t a, uint32_t b, bool invert) {
-    if (form != CROSS_OFF && (a >= s->cfg.channels || b >= s->cfg.channels || a == b || form > CROSS_REAL_SIGNED))
-        return false;
-    // The correlation forms transform the pair again with Hann, unless the spectrum's window is Hann already
-    // (framework_plan.md, Section 101.3): a narrow window, such as the default HFT144D, holds little of a delay near
-    // the edge of the lags in a frame.
-    const bool corr = form == CROSS_CORRELATION || form == CROSS_CORRELATION_PHAT;
-    if (corr && s->cfg.window != WIN_HANN && s->corr_window == nullptr) {
-        s->corr_window = static_cast<double*>(std::malloc(s->cfg.nfft * sizeof(double)));
-        if (s->corr_window == nullptr || !window_fill_d(WIN_HANN, s->cfg.nfft, s->corr_window)) {
-            std::free(s->corr_window);
-            s->corr_window = nullptr;
-            return false;
-        }
-    }
+    if (!cross_form_ok(form)) return false;
+    if (form != CROSS_OFF && (a >= s->cfg.channels || b >= s->cfg.channels || a == b)) return false;
     s->cross_form = form;
     s->cross_a = a;
     s->cross_b = b;
     s->cross_invert = form != CROSS_OFF && invert;
     welch_clear(s);
     return true;
-}
-
-void welch_correlation(Welch* s, bool phat, double* out) {
-    const uint32_t n = s->cfg.nfft, bins = n / 2 + 1, quarter = n / 4;
-    if (s->segments == 0 || s->cross_form == CROSS_OFF) {
-        for (uint32_t i = 0; i < bins; ++i) out[i] = 0.0;
-        return;
-    }
-    // The circular autocorrelation of the correlation forms' window, Hann, once: |W_k|^2 transformed back, over its
-    // value at lag 0. The windowed segments' correlation is the signals' correlation times this, which lowers the plain
-    // form's peak at large lags and pulls it towards lag 0; dividing by it removes both. The phase transform is not
-    // divided: a pure delay makes it 1 at its lag once the frames are many, and the division would only raise the noise
-    // at large lags (framework_plan.md, Section 101.3).
-    if (s->wcorr == nullptr) {
-        s->wcorr = static_cast<double*>(std::malloc(n * sizeof(double)));
-        if (s->wcorr == nullptr) {
-            for (uint32_t i = 0; i < bins; ++i) out[i] = 0.0;
-            return;
-        }
-        fft_reald_forward(s->fft, s->corr_window != nullptr ? s->corr_window : s->window, s->spec, s->work);
-        for (uint32_t k = 0; k < bins; ++k) {
-            s->spec[2 * k] = s->spec[2 * k] * s->spec[2 * k] + s->spec[2 * k + 1] * s->spec[2 * k + 1];
-            s->spec[2 * k + 1] = 0.0;
-        }
-        fft_reald_inverse(s->fft, s->spec, s->wcorr);
-        const double w0 = s->wcorr[0] > 0.0 ? s->wcorr[0] : 1.0;
-        for (uint32_t i = 0; i < n; ++i) s->wcorr[i] /= w0;
-    }
-    if (phat) {  // unit magnitude; a bin far below the largest carries no phase worth keeping
-        // each bin's magnitude once, kept in buf until the inverse overwrites it; the plain correlation needs none
-        // (performance_review.md, "Suggested optimizations", C22)
-        double big = 0.0;
-        for (uint32_t k = 0; k < bins; ++k) {
-            s->buf[k] = std::hypot(s->xacc[2 * k], s->xacc[2 * k + 1]);
-            big = std::fmax(big, s->buf[k]);
-        }
-        for (uint32_t k = 0; k < bins; ++k) {
-            double re = s->xacc[2 * k], im = s->xacc[2 * k + 1];
-            const double m = s->buf[k];
-            if (m > 1e-12 * big) { re /= m; im /= m; } else { re = 0.0; im = 0.0; }
-            s->spec[2 * k] = re;
-            s->spec[2 * k + 1] = im;
-        }
-    } else {
-        std::memcpy(s->spec, s->xacc, 2 * size_t{bins} * sizeof(double));
-    }
-    fft_reald_inverse(s->fft, s->spec, s->buf);  // x_n = (1/N) sum_k X_k e^{+2 pi i k n / N}
-    double norm = 1.0;
-    if (!phat) {
-        // Each channel's segment energy sum((w x)^2), the inverse transform at lag 0 of its two-sided |X_k|^2
-        // (Parseval), averaged with the products' own weights in every mode. The displayed power rows would not do:
-        // under Peak hold they hold each bin's largest value and under the vector average the power of the complex
-        // mean, so that one signal on both channels read below or far above 1 (framework_plan.md, Section 101.1).
-        norm = std::sqrt(s->xpow_a * s->xpow_b);
-        if (!(norm > 0.0)) norm = 1.0;
-    }
-    for (uint32_t i = 0; i < bins; ++i) {
-        const uint32_t j = (i + n - quarter) % n;  // lag i - n/4, modulo n
-        const double c = phat ? 1.0 : (s->wcorr[j] > 1e-3 ? s->wcorr[j] : 1e-3);
-        out[i] = s->buf[j] / norm / c;
-    }
 }
 
 void welch_cross(const Welch* s, bool density, double* out) {

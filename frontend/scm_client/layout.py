@@ -19,7 +19,7 @@ MAGIC_RESULTS = b"SCMRES01"
 LAYOUT_VERSION = 7  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 2
-RESULTS_VERSION = 13  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
+RESULTS_VERSION = 14  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
 # 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan Section 45
 # 5 added slot 9, the scope's triggered average at full rate, after the others, plan Section 52
 # 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), plan Section 57
@@ -31,7 +31,9 @@ RESULTS_VERSION = 13  # the results mapping (kResultsLayoutVersion); 3 added slo
 # 11 added slot 11, the recording trigger (kind 12, 64-bit values), after the others, recording.md Section 7
 # 12 added slot 12, the zoom spectrum (kind 13, its values laid out flat), after the others, plan Section 99
 # 13 gave the FRA slot two rows more (13): the drive of each point and the automatic level's mark, plan Section 143.7
-MAX_RESULT_SLOTS = 13
+# 14 added slot 13, the correlation page's averager (kind 14, its values laid out flat), after the others, plan
+# Section 145
+MAX_RESULT_SLOTS = 14
 RESULTS_HEADER_BYTES = 4096
 RESULT_BUFFER_HEADER_BYTES = 256
 MAX_STREAMS = 8
@@ -203,6 +205,16 @@ ZOOM_INFO = _struct([
     ("centre_hz", "<f8", 32), ("tag", "<f8", 40), ("progress_enbw_hz", "<f8", 48), ("state", "<u4", 56),
     ("demod", "<u4", 60), ("stages", "<u4", 64), ("lines", "<u4", 68), ("progress", "<u4", 72), ("rows", "<u4", 76),
     ("records_per_row", "<u4", 80), ("flags", "<u4", 84), ("tau", "<u8", 88)], 96)
+# The correlation page's averager (plan Section 145; interfaces.md, Section 41): slot 13, `correlation`, kind 14, its
+# 32-bit values laid out flat (rows of lags, then one uint32 entry per row), CORR_INFO at byte 152; codes 23 (set the
+# staged entries), 24 (stage up to eight entries), 25 (off) and 26 (the average: 0 Clear, 1 Stop, 2 Continue).
+RES_CORRELATION, CORR_SLOT, CORR_VALUES = 14, 13, 1 << 22
+CMD_CORR_SET, CMD_CORR_ENTRIES, CMD_CORR_OFF, CMD_CORR_AVERAGE = 23, 24, 25, 26
+CORR_INFO_OFFSET = 152
+CORR_INFO = _struct([
+    ("generation", "<u8", 0), ("rejected", "<u8", 8), ("output_lost", "<u8", 16), ("offset_frames", "<f8", 24),
+    ("tag", "<f8", 32), ("rows", "<u4", 40), ("lags", "<u4", 44), ("center", "<u4", 48), ("estimator", "<u4", 52),
+    ("state", "<u4", 56), ("offset_source", "<u4", 60), ("max_entries", "<u4", 64), ("reserved", "<u4", 68)], 72)
 CMD_XY_PERSIST_SET = 49
 PERSIST_XY = 1 << 3
 RESF_AVERAGED = 1 << 9
@@ -294,7 +306,7 @@ CHECKED = {
     "ResultSlotInfo": RESULT_SLOT_INFO, "ResultBuffer": RESULT_BUFFER, "DeviceListHeader": DEVICE_LIST_HEADER,
     "DeviceRecord": DEVICE_RECORD, "PersistResultInfo": PERSIST_INFO, "HarmonicsResultInfo": HARMONICS_INFO,
     "SpectrumResultInfo": SPECTRUM_INFO,
-    "ScopeResultInfo": SCOPE_INFO, "ZoomResultInfo": ZOOM_INFO,
+    "ScopeResultInfo": SCOPE_INFO, "ZoomResultInfo": ZOOM_INFO, "CorrResultInfo": CORR_INFO,
 }
 EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic words read through the helper library)
     ("StateRecord", "seq"): STATE_RECORD_SEQ, ("StateRecord", "fields"): STATE_RECORD_FIELDS,
@@ -315,4 +327,5 @@ CONSTANTS = {"layout_version": LAYOUT_VERSION, "directory_version": DIRECTORY_VE
              "results_version": RESULTS_VERSION, "max_result_slots": MAX_RESULT_SLOTS,
              "results_header_bytes": RESULTS_HEADER_BYTES, "result_buffer_header_bytes": RESULT_BUFFER_HEADER_BYTES,
              "meter_columns": METER_COLUMNS, "harmonics_slot": HARMONICS_SLOT, "harmonics_columns": HARMONICS_COLUMNS,
-             "zoom_slot": ZOOM_SLOT, "zoom_values": ZOOM_VALUES, "devices_version": DEVICES_VERSION}
+             "zoom_slot": ZOOM_SLOT, "zoom_values": ZOOM_VALUES, "corr_slot": CORR_SLOT, "corr_values": CORR_VALUES,
+             "devices_version": DEVICES_VERSION}

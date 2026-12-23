@@ -70,6 +70,8 @@ void live_lockin_stream(Live* L, StreamViews* stream, const char* name, uint32_t
 void live_free(Live* L) {
     zoom_destroy(L->zoom, &L->lockin, false);  // its worker first: it reads the ring the bank's tap feeds
     L->zoom = nullptr;
+    corr_destroy(L->corr);
+    L->corr = nullptr;
     if (L->lockin_on) lockin_free(&L->lockin);
     std::free(L->lockin_out);
     reader_free(&L->reader);
@@ -445,13 +447,7 @@ static void publish_spectrum(Live* L) {
     uint32_t rows = ch, flags = welch_complete(w) ? RESF_COMPLETE : 0u;
     if (w->held) flags |= RESF_HELD;
     if (L->filtered_active) flags |= RESF_FILTERED;
-    if (w->cross_form == CROSS_CORRELATION || w->cross_form == CROSS_CORRELATION_PHAT) {
-        // The cross row as the pair's correlation against lag, linear, lags -nfft/4 .. nfft/4 (Section 51)
-        welch_correlation(w, w->cross_form == CROSS_CORRELATION_PHAT, L->cross);
-        for (uint32_t i = 0; i < bins; ++i) v[ch * bins + i] = static_cast<float>(L->cross[i]);
-        rows = ch + 1;
-        flags |= RESF_CROSS;
-    } else if (w->cross_form != CROSS_OFF) {
+    if (w->cross_form != CROSS_OFF) {
         // The cross row: |G_ab| or max(Re G_ab, 0+) in dB, in the same scaling as the channels' rows; or Re G_ab with
         // its sign (CROSS_REAL_SIGNED) as the linear value whose 10 log10 the dB forms would write (FS^2, or FS^2/Hz).
         const bool density = L->scaling == SCALE_DENSITY_DB;
@@ -703,6 +699,125 @@ void live_zoom_off(Live* L) {
 
 void live_zoom_average(Live* L, ZoomAverageAction a) {
     if (L->zoom != nullptr) zoom_average(L->zoom, a);
+}
+
+// ---- the correlation page's averager (correlation.h) ----------------------------------------------------------------
+
+bool live_corr_init(Live* L, uint32_t slot) {
+    const ResultsHeader* h = static_cast<const ResultsHeader*>(L->res);
+    if (slot >= h->slot_count || h->slots[slot].kind != RES_CORRELATION ||
+        static_cast<uint64_t>(h->slots[slot].max_channels) * h->slots[slot].max_points < kCorrValues)
+        return false;
+    L->corr_slot = slot;
+    L->corr_ready = true;
+    return true;
+}
+
+// The averager's rows, or a result with no rows while it is off (results_layout.h, RES_CORRELATION).
+static void publish_corr(Live* L) {
+    ResultBuffer* b = results_begin(L->res, L->corr_slot);
+    float* v = results_values(b);
+    CorrResultInfo info = {};
+    info.generation = L->corr_generation;
+    info.offset_frames = std::nan("");
+    uint32_t flags = L->filtered_active ? static_cast<uint32_t>(RESF_FILTERED) : 0u;
+    Corr* c = L->corr;
+    b->kind = RES_CORRELATION;
+    b->channels = 1;
+    b->trigger_time = 0.0;
+    b->sample_rate = L->fs;
+    b->dx = 1.0 / L->fs;
+    if (c != nullptr) {
+        const uint32_t lags = corr_lags(c->set.nfft, c->set.estimator);
+        const uint32_t center = corr_center(c->set.nfft, c->set.estimator);
+        corr_rows(c, v);
+        info.rejected = c->rejected;
+        info.output_lost = c->output_lost;
+        if (c->uses_output && c->offset_known) info.offset_frames = c->offset;
+        info.tag = c->set.tag;
+        info.rows = c->n_rows;
+        info.lags = lags;
+        info.center = center;
+        info.estimator = c->set.estimator;
+        info.state = c->state;
+        info.offset_source = c->set.offset;
+        info.max_entries = corr_max_entries(c->set.nfft, c->set.estimator);
+        if (corr_complete(c)) flags |= RESF_COMPLETE;
+        if (c->held) flags |= RESF_HELD;
+        b->points = c->n_rows * (lags + 1);
+        b->x0 = -static_cast<double>(center) / L->fs;
+        b->nfft = c->set.nfft;
+        b->hop = c->set.hop;
+        b->window = c->set.estimator == CORR_CIRCULAR ? WIN_HANN : WIN_RECT;
+        b->segments = c->segments;
+        b->average = c->set.average;
+        b->average_count = c->set.average_count;
+        b->equivalent_segments = corr_equivalent_records(c);
+        b->first_index = c->acc_first_index;
+        b->end_index = c->acc_end_index;
+        L->corr_published_segments = c->segments;
+        L->corr_last_end = c->acc_end_index;
+        L->corr_pub_state = c->state;
+    } else {
+        info.state = CORR_OFF;
+        b->points = 0;
+        b->x0 = 0.0;
+        b->nfft = 0;
+        b->hop = 0;
+        b->segments = 0;
+        b->equivalent_segments = 0.0;
+        b->first_index = b->end_index = 0;
+        L->corr_pub_state = CORR_OFF;
+    }
+    b->flags = flags;
+    std::memcpy(b->pad, &info, sizeof(info));  // the averager's own info at byte 152
+    results_publish(L->res, L->corr_slot, b);
+}
+
+const char* live_corr_set(Live* L, const CorrSettings* s, double min_publish_s, uint64_t generation, bool offset_known,
+                          double offset_frames, char* buf, unsigned len) {
+    if (!L->corr_ready) return "no correlation slot";
+    if (const char* p = corr_settings_problem(s, L->channels, buf, len)) return p;
+    Corr* c = corr_create(s, L->fs, L->channels);
+    if (c == nullptr) return "no memory for the correlation";
+    corr_destroy(L->corr);
+    L->corr = c;
+    corr_set_offset(c, offset_known, offset_frames);
+    L->corr_generation = generation;
+    L->corr_min_publish = min_publish_s > 0.0 ? static_cast<uint64_t>(min_publish_s * L->fs) : 0;
+    L->corr_published_segments = 0;
+    L->corr_last_end = 0;
+    L->corr_due = true;
+    return nullptr;
+}
+
+void live_corr_off(Live* L) {
+    if (L->corr == nullptr) return;
+    corr_destroy(L->corr);
+    L->corr = nullptr;
+    if (L->corr_ready) publish_corr(L);  // a result with no rows: the page sees it off
+}
+
+void live_corr_average(Live* L, CorrAverageAction a) {
+    if (L->corr == nullptr) return;
+    if (a == CORR_AVG_CLEAR) {
+        corr_clear(L->corr);
+        corr_hold(L->corr, false);
+        L->corr_published_segments = 0;
+        L->corr_last_end = 0;
+    } else {
+        corr_hold(L->corr, a == CORR_AVG_STOP);
+    }
+    L->corr_due = true;  // held: the average, flagged, goes out once; cleared: the empty rows
+}
+
+void live_corr_offset(Live* L, bool known, double frames) {
+    if (L->corr == nullptr) return;
+    if (corr_set_offset(L->corr, known, frames)) {
+        L->corr_published_segments = 0;
+        L->corr_last_end = 0;
+        L->corr_due = true;
+    }
 }
 
 // Publish the meters' last completed interval: one row per channel (meters.h, MeterColumn).
@@ -1033,6 +1148,15 @@ uint32_t live_poll(Live* L) {
             L->welch.skip_ahead = L->welch.cfg.average == AVG_NONE && L->min_publish_frames > 0;
             welch_feed(&L->welch, data, pc->frames, pc->first_index);
         }
+        if (L->corr != nullptr) {  // the correlation page's averager takes the pieces the spectrum takes
+            Corr* c = L->corr;
+            if (pc->after_break) corr_break(c);
+            // latest-record mode, as the spectrum's: the records ending before the next publication go untransformed
+            const bool latest = c->set.average == AVG_NONE && L->corr_min_publish > 0;
+            c->skip_before = latest && L->corr_last_end > 0 ? L->corr_last_end + L->corr_min_publish : 0;
+            c->skip_ahead = latest;
+            corr_feed(c, data, pc->frames, pc->first_index, L->out);
+        }
         if (L->lockin_on && !L->raw_separate) lockin_piece(L, data, pc);
         // the X-Y picture: every frame, the piece joined to the one before unless a break lies between them
         if (L->xy_on && persist_add_xy(&L->xy, data, ch, pc->first_index, pc->frames,
@@ -1176,6 +1300,21 @@ uint32_t live_poll(Live* L) {
     if (L->lockin_on && L->lockin.next_index >= L->lockin_last_snapshot + static_cast<uint64_t>(L->fs / 10.0)) {
         live_lockin_snapshot(L);
         ++published;
+    }
+    // The correlation page's averager, as the spectrum: new records at most once every corr_min_publish frames, a
+    // completed linear average at once, and after a setting, a hold, a clear, a new offset or a change of its state.
+    if (L->corr_ready && L->corr != nullptr) {
+        const Corr* c = L->corr;
+        const bool fresh = c->segments > 0 &&
+                           (c->segments != L->corr_published_segments || c->set.average == AVG_NONE) &&
+                           c->acc_end_index != L->corr_last_end &&
+                           (L->corr_min_publish == 0 || corr_complete(c) ||
+                            c->acc_end_index >= L->corr_last_end + L->corr_min_publish);
+        if (L->corr_due || fresh || c->state != L->corr_pub_state) {
+            publish_corr(L);
+            ++published;
+            L->corr_due = false;
+        }
     }
     return published;
 }

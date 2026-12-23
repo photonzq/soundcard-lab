@@ -2786,6 +2786,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `correlation_page/notes_correlation_page_code_findings.py` | Plan Section 145.16 and three corrections in place (the spectrum ticks' key `plot-spec-hidden`, the lock-in's number fields, the Sweeps' `sw-response` and `sw-reference`): what reading the code found and four cases (the slot's room, the linear estimator's peak search, the lock-in's fields, the output lists); `--numbers` prints the rows each room holds and the scatter at each search edge. Runs after `notes_correlation_page_build_choices.py`. Argument: the repository root. | Historical |
 | `correlation_page/notes_correlation_page_code_choices.py` | Plan Section 145.17: the user's choices on those cases. Runs after `notes_correlation_page_code_findings.py`. Argument: the repository root. | Historical |
 | `correlation_page/commit_correlation_page_code.py` | The commit: the plan rebuilt from HEAD's version by the two scripts, these rows and the three scripts, through a temporary index. | Historical |
+| `correlation_page/reflow_comments.py` | Wraps again, to at most 120 characters, every `//` comment paragraph of a C++ or JavaScript file that holds a longer line (a paragraph ends at an empty comment line, a code line or a list item); other paragraphs and the line endings stay. Arguments: the files. | Current |
+| `correlation_page/commit_correlation_engine.py` | The commit of the correlation page's engine part: the code files from the working tree after review, these rows and the two scripts, through a temporary index. | Historical |
 
 ## The curve fit over a band taken from the zoom (`fit_band/`, plan Section 146)
 

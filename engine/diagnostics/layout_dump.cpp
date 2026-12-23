@@ -6,6 +6,7 @@
 
 #include "block_log.h"
 #include "command_ring.h"
+#include "correlation.h"
 #include "device_list.h"
 #include "engine_dir.h"
 #include "events.h"
@@ -160,15 +161,21 @@ int main() {
     F(ZoomResultInfo, progress); F(ZoomResultInfo, rows); F(ZoomResultInfo, records_per_row);
     F(ZoomResultInfo, flags); F(ZoomResultInfo, tau);
     end();
+    begin("CorrResultInfo", sizeof(CorrResultInfo));
+    F(CorrResultInfo, generation); F(CorrResultInfo, rejected); F(CorrResultInfo, output_lost);
+    F(CorrResultInfo, offset_frames); F(CorrResultInfo, tag); F(CorrResultInfo, rows); F(CorrResultInfo, lags);
+    F(CorrResultInfo, center); F(CorrResultInfo, estimator); F(CorrResultInfo, state); F(CorrResultInfo, offset_source);
+    F(CorrResultInfo, max_entries); F(CorrResultInfo, reserved);
+    end();
     std::printf(",\n  \"constants\": {\"layout_version\": %u, \"directory_version\": %u, \"command_version\": %u, "
                 "\"max_streams\": %u, \"sample_type_float32\": %u, \"results_version\": %u, \"max_result_slots\": %u, "
                 "\"results_header_bytes\": %llu, \"result_buffer_header_bytes\": %llu, \"meter_columns\": %u, "
                 "\"harmonics_slot\": %u, \"harmonics_columns\": %u, \"zoom_slot\": %u, \"zoom_values\": %u, "
-                "\"devices_version\": %u}",
+                "\"corr_slot\": %u, \"corr_values\": %u, \"devices_version\": %u}",
                 kLayoutVersion, kDirectoryLayoutVersion, kCommandLayoutVersion, kMaxStreams, kSampleTypeFloat32,
                 kResultsLayoutVersion, kMaxResultSlots, static_cast<unsigned long long>(kResultsHeaderBytes),
                 static_cast<unsigned long long>(kResultBufferHeaderBytes), kMeterColumns, kHarmonicsSlot,
-                kHarmonicsColumns, kZoomSlot, kZoomValues, kDeviceListVersion);
+                kHarmonicsColumns, kZoomSlot, kZoomValues, kCorrSlot, kCorrValues, kDeviceListVersion);
     std::printf("\n}\n");
     return 0;
 }

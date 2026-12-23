@@ -15,6 +15,7 @@
 
 #include <cstdint>
 
+#include "correlation.h"
 #include "feedback.h"
 #include "input_filter.h"
 #include "lockin.h"
@@ -140,6 +141,20 @@ struct Live {
     bool zoom_ready;             // the slot exists (live_zoom_init)
     uint32_t zoom_slot;
     Zoom* zoom;
+    // The correlation page's averager (correlation.h; framework_plan.md, Section 145): null while off. It takes the
+    // pieces the spectrum takes; an entry naming an output reads the output's frames from `out`.
+    bool corr_ready;               // the slot exists (live_corr_init)
+    uint32_t corr_slot;
+    Corr* corr;
+    uint64_t corr_generation;      // the setting's number (0: never set)
+    uint64_t corr_min_publish;     // frames of capture between publications at least (0: every new record)
+    uint64_t corr_published_segments;
+    uint64_t corr_last_end;        // the end index of the last published average
+    uint32_t corr_pub_state;       // the CorrState last published
+    bool corr_due;                 // publish at the next poll: after a setting, a hold, a clear or a new offset
+    // The output stream, for the averager's output signals: the main loop sets it before each poll, null while the
+    // output is not open at the input's rate.
+    const StreamViews* out;
 };
 
 // The longest scope trace (plan Section 57): 10 s of the input, at most its ring less 0.1 s, so that a trace's
@@ -175,10 +190,9 @@ bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling,
 void live_spectrum_clear(Live* L);
 void live_spectrum_off(Live* L);
 // The cross-spectrum of channels a and b as one more row of the spectrum (form CROSS_MAGNITUDE or CROSS_REAL in dB,
-// CROSS_REAL_SIGNED linear with its sign), or
-// their correlation (CROSS_CORRELATION, CROSS_CORRELATION_PHAT), channel b with the opposite sign when invert is set
-// (RESF_CROSS_INVERTED; plan Section 85.6), or
-// none (CROSS_OFF); the average starts again. The spectrum slot needs max_channels of the stream's channels plus 1.
+// CROSS_REAL_SIGNED linear with its sign), channel b with the opposite sign when invert is set (RESF_CROSS_INVERTED;
+// plan Section 85.6), or none (CROSS_OFF); the average starts again. The spectrum slot needs max_channels of the
+// stream's channels plus 1.
 bool live_spectrum_cross(Live* L, CrossForm form, uint32_t a, uint32_t b, bool invert = false);
 // Hold (true) or continue (false) the average; holding publishes the current average once with RESF_HELD.
 void live_spectrum_hold(Live* L, bool held);
@@ -257,6 +271,18 @@ const char* live_zoom_set(Live* L, const ZoomSettings* s, uint64_t generation, b
 void live_zoom_off(Live* L);
 void live_zoom_average(Live* L, ZoomAverageAction a);
 
+// The correlation page's averager (correlation.h; interfaces.md, Section 41): live_corr_init checks the slot (kind
+// RES_CORRELATION, room for kCorrValues values); live_corr_set takes a setting as a new averager numbered `generation`,
+// publishing at most once every min_publish_s of capture, with the offset in force for its output signals; null, or
+// why it refused (into buf). live_corr_off stops it and publishes that it is off; live_corr_average passes an
+// averaging action on; live_corr_offset hands over a new offset (the average starts again when an output is used).
+bool live_corr_init(Live* L, uint32_t slot);
+const char* live_corr_set(Live* L, const CorrSettings* s, double min_publish_s, uint64_t generation, bool offset_known,
+                          double offset_frames, char* buf, unsigned len);
+void live_corr_off(Live* L);
+void live_corr_average(Live* L, CorrAverageAction a);
+void live_corr_offset(Live* L, bool known, double frames);
+
 // Read, process and publish; returns the number of results published.
 uint32_t live_poll(Live* L);
 
@@ -272,9 +298,9 @@ void live_reset_missed(Live* L);
 uint64_t live_take_lag(Live* L);
 
 // Results of a capture stream, including the completed FRA run, the input filter, the scope's persistence, the
-// harmonics of command 97 (slot 8, written by the command's handler, harmonics_command.h), the recording trigger and
-// the zoom spectrum (slot 12, written by the zoom's worker thread).
-constexpr uint32_t kLiveSlots = 13;
+// harmonics of command 97 (slot 8, written by the command's handler, harmonics_command.h), the recording trigger, the
+// zoom spectrum (slot 12, written by the zoom's worker thread) and the correlation page's averager (slot 13).
+constexpr uint32_t kLiveSlots = 14;
 constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls + kFastDemods + 1;  // and the fast ones, the controller
 constexpr uint32_t kLockinColumns = 16;
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
@@ -296,4 +322,6 @@ inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t
     out[kRecTriggerSlot] = {RES_REC_TRIGGER, stream_slot, 1, 4 * kRecTrigRecords, "rec_trigger"};
     // the values laid out flat (results_layout.h, RES_ZOOM)
     out[kZoomSlot] = {RES_ZOOM, stream_slot, 1, kZoomValues, "zoom"};
+    // the rows and their descriptors laid out flat (results_layout.h, RES_CORRELATION)
+    out[kCorrSlot] = {RES_CORRELATION, stream_slot, 1, kCorrValues, "correlation"};
 }

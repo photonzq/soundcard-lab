@@ -5,6 +5,7 @@
 // mapping), ping and shutdown. Clients (the Python gateway, scripts) read the results and the samples.
 //
 // Usage: engine --help
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -140,6 +141,10 @@ static const char* command_code_name(uint32_t code) {
     case CMD_GEN_MOD_SET: return "GEN_MOD_SET";
     case CMD_FRA_REFINE: return "FRA_REFINE";
     case CMD_FRA_AUTO_LEVEL: return "FRA_AUTO_LEVEL";
+    case CMD_CORR_SET: return "CORR_SET";
+    case CMD_CORR_ENTRIES: return "CORR_ENTRIES";
+    case CMD_CORR_OFF: return "CORR_OFF";
+    case CMD_CORR_AVERAGE: return "CORR_AVERAGE";
     case CMD_FILTER_LOAD: return "FILTER_LOAD";
     case CMD_FILTER_APPLY: return "FILTER_APPLY";
     case CMD_FILTER_OFF: return "FILTER_OFF";
@@ -1392,6 +1397,17 @@ int main(int argc, char** argv) {
     bool zoom_keep_set = false;
     ZoomSettings zoom_keep = {};
     uint64_t zoom_generation = 0;
+    // The correlation page's averager as code 23 last set it (framework_plan.md, Section 145), set again, as a new
+    // averager, after a reopen of the input; its settings are numbered from 1 since the engine started. Code 24 stages
+    // the entries of the next setting under a load number.
+    bool corr_keep_set = false;
+    CorrSettings corr_keep = {};
+    std::vector<CorrEntry> corr_keep_entries;
+    double corr_keep_min_publish = 0.0;
+    uint64_t corr_generation = 0;
+    std::vector<CorrEntry> corr_stage(kCorrMaxEntries);
+    std::vector<uint8_t> corr_staged(kCorrMaxEntries, 0);
+    int64_t corr_stage_load = -1;
     double meters_interval = 0.1;  // the meters' update interval, kept across a reopen of the input (Section 19)
     // The meters' harmonic readings as code 82 left them (Section 26.6), set again after a reopen of the input, and the
     // reference tone's phase last handed to them, which the main loop compares with the tone's published one.
@@ -1569,6 +1585,15 @@ int main(int argc, char** argv) {
             bool restarted = false;
             if (const char* p = live_zoom_set(&live, &zoom_keep, ++zoom_generation, false, &restarted, zb, sizeof(zb)))
                 std::printf("zoom spectrum could not be set again: %s\n", p);
+        }
+        if (!live_corr_init(&live, kCorrSlot))  // the correlation page's averager (framework_plan.md, Section 145)
+            std::printf("correlation could not be set up\n");
+        else if (corr_keep_set) {  // as it was set, a new averager; the main loop hands it the offset in force
+            char cb[200] = "";
+            corr_keep.entry = corr_keep_entries.data();
+            if (const char* p = live_corr_set(&live, &corr_keep, corr_keep_min_publish, ++corr_generation, false, 0.0,
+                                              cb, sizeof(cb)))
+                std::printf("correlation could not be set again: %s\n", p);
         }
         if (!live_rec_trigger_init(&live, kRecTriggerSlot))  // the recording trigger (recording.md, Section 7)
             std::printf("recording trigger could not be set up\n");
@@ -2526,6 +2551,118 @@ int main(int argc, char** argv) {
                                                                                            : "average continues");
                 break;
             }
+            case CMD_CORR_ENTRIES: {  // the correlation page's entries, staged (interfaces.md, Section 41)
+                const int64_t first = r->iargs[0], load = r->iargs[1], count = r->iargs[2];
+                if (first < 0 || count < 1 || count > 8 || first + count > static_cast<int64_t>(kCorrMaxEntries)) {
+                    fail(r, &status, 3, "entries out of range");
+                    break;
+                }
+                if (load != corr_stage_load) {  // a new setting's entries: the earlier staged ones go
+                    std::fill(corr_staged.begin(), corr_staged.end(), 0);
+                    corr_stage_load = load;
+                }
+                bool ok = true;
+                for (int64_t i = 0; i < count; ++i) {
+                    const double v = r->args[i];
+                    if (!(v >= 0.0 && v < 16777216.0 && v == std::floor(v))) {
+                        ok = false;
+                        break;
+                    }
+                    corr_stage[static_cast<size_t>(first + i)] = corr_entry_of(static_cast<uint32_t>(v));
+                    corr_staged[static_cast<size_t>(first + i)] = 1;
+                }
+                if (!ok) {
+                    fail(r, &status, 3, "entry out of range");
+                    break;
+                }
+                reply(r, 0, "entries staged");
+                break;
+            }
+            case CMD_CORR_SET: {  // the correlation page's averager (framework_plan.md, Section 145)
+                if (!live_ready || !live.corr_ready) {
+                    fail(r, &status, 1, "no input stream");
+                    break;
+                }
+                const int64_t nfft = r->iargs[0], entries = r->iargs[1], load = r->iargs[2], bits = r->iargs[3];
+                if (nfft < kCorrMinPoints || nfft > kCorrMaxPoints || entries < 1 ||
+                    entries > static_cast<int64_t>(kCorrMaxEntries) || bits < 0 || bits > 63 ||
+                    !(r->args[0] >= 0.0 && r->args[0] <= kWelchMaxOverlap) || !(r->args[1] >= 0.0) ||
+                    r->args[1] > 4294967295.0 || !std::isfinite(r->args[2]) || !(r->args[3] >= 0.0)) {
+                    fail(r, &status, 3, "correlation setting out of range");
+                    break;
+                }
+                bool staged = load == corr_stage_load;
+                for (int64_t i = 0; staged && i < entries; ++i) staged = corr_staged[static_cast<size_t>(i)] != 0;
+                if (!staged) {
+                    fail(r, &status, 3, "entries not staged");
+                    break;
+                }
+                CorrSettings cs = {};
+                cs.nfft = static_cast<uint32_t>(nfft);
+                cs.hop = welch_hop_from_overlap(cs.nfft, r->args[0]);
+                cs.estimator = (bits & 1) ? CORR_LINEAR : CORR_CIRCULAR;
+                const int64_t avg = (bits >> 1) & 3;
+                cs.average = avg == 0 ? AVG_LINEAR : avg == 1 ? AVG_EXPONENTIAL : avg == 3 ? AVG_NONE : AVG_PEAK_HOLD;
+                cs.reject_overload = (bits & 8) != 0;
+                cs.offset = static_cast<CorrOffsetSource>((bits >> 4) & 3);
+                cs.average_count = static_cast<uint32_t>(r->args[1]);
+                cs.tag = r->args[2];
+                cs.entries = static_cast<uint32_t>(entries);
+                std::vector<CorrEntry> list(corr_stage.begin(), corr_stage.begin() + entries);
+                cs.entry = list.data();
+                // the offset in force for its output signals; the main loop follows it from then on
+                bool known = true;
+                double off = 0.0;
+                if (cs.offset == CORR_OFFSET_DELTA) {
+                    off = delta;
+                } else if (cs.offset == CORR_OFFSET_FRA) {
+                    const FraAlignment* a = in.slot >= 0 && rslot >= 0 ? fra_alignment_now(fra, fra_keys()) : nullptr;
+                    known = a != nullptr;
+                    off = a != nullptr ? a->offset_frames : 0.0;
+                }
+                char cb[200] = "";
+                if (const char* p = live_corr_set(&live, &cs, r->args[3], corr_generation + 1, known, off, cb,
+                                                  sizeof(cb))) {
+                    DETAIL("requested: points %u, hop %u, estimator %u, average %u, count %u, entries %u",
+                           cs.nfft, cs.hop, static_cast<unsigned>(cs.estimator), static_cast<unsigned>(cs.average),
+                           cs.average_count, cs.entries);
+                    fail(r, &status, 3, p);
+                    break;
+                }
+                ++corr_generation;
+                corr_keep = cs;
+                corr_keep_entries = std::move(list);
+                corr_keep.entry = corr_keep_entries.data();
+                corr_keep_min_publish = r->args[3];
+                corr_keep_set = true;
+                r->results[0] = static_cast<double>(corr_generation);
+                r->results[1] = corr_lags(cs.nfft, cs.estimator);
+                r->results[2] = corr_max_entries(cs.nfft, cs.estimator);
+                r->results[3] = cs.hop;
+                reply(r, 0, "correlation set");
+                break;
+            }
+            case CMD_CORR_OFF: {
+                corr_keep_set = false;
+                if (live_ready) live_corr_off(&live);
+                reply(r, 0, "correlation off");
+                break;
+            }
+            case CMD_CORR_AVERAGE: {
+                const int64_t a = r->iargs[0];
+                if (a < CORR_AVG_CLEAR || a > CORR_AVG_CONTINUE) {
+                    fail(r, &status, 3, "average action 0 to 2");
+                    break;
+                }
+                if (!live_ready || live.corr == nullptr) {
+                    fail(r, &status, 1, "correlation is off");
+                    break;
+                }
+                live_corr_average(&live, static_cast<CorrAverageAction>(a));
+                reply(r, 0, a == CORR_AVG_CLEAR ? "average cleared" : a == CORR_AVG_STOP ? "average stopped"
+                                                                                           : "average continues");
+                break;
+            }
             case CMD_REC_TRIGGER_OFF: {
                 // iargs[0]: the setting to switch off (its generation), 0 for whichever is set; a newer one stays
                 const uint64_t g = static_cast<uint64_t>(r->iargs[0]);
@@ -2777,7 +2914,9 @@ int main(int argc, char** argv) {
                     fail(r, &status, 1, "no input stream");
                     break;
                 }
-                if (r->iargs[0] < CROSS_OFF || r->iargs[0] > CROSS_REAL_SIGNED) {
+                // forms 3 and 4, the correlation, moved to the correlation page (framework_plan.md, Section 145.9)
+                if (r->iargs[0] < 0 || r->iargs[0] > CROSS_REAL_SIGNED ||
+                    !cross_form_ok(static_cast<uint32_t>(r->iargs[0]))) {
                     fail(r, &status, 3, "cross form out of range");
                     break;
                 }
@@ -4672,6 +4811,21 @@ int main(int argc, char** argv) {
                 }
             }
             meters_harmonics_follow();  // before the poll, so that the meters know of a change before its frames
+            if (live.corr != nullptr) {
+                // the correlation's output signals: the output stream while it runs at the input's rate, and the offset
+                // chosen (framework_plan.md, Section 145.12): none (0), command 35's Delta, or the FRA's delay kept
+                live.out = output_running() && std::fabs(fs_out - fs_in) < 0.5 ? &host.slots[rslot].views : nullptr;
+                bool known = true;
+                double off = 0.0;
+                if (live.corr->set.offset == CORR_OFFSET_DELTA) {
+                    off = delta;
+                } else if (live.corr->set.offset == CORR_OFFSET_FRA) {
+                    const FraAlignment* a = in.slot >= 0 && rslot >= 0 ? fra_alignment_now(fra, fra_keys()) : nullptr;
+                    known = a != nullptr;
+                    off = a != nullptr ? a->offset_frames : 0.0;
+                }
+                live_corr_offset(&live, known, off);
+            }
             live_poll(&live);
             if (in.slot >= 0 && host.slots[in.slot].has_filter) {  // the filter's start and settled breaks
                 const InputFilter& flt = host.slots[in.slot].filter;

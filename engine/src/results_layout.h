@@ -32,15 +32,17 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // added slot 11 (the recording trigger, kind 12) after the others, recording.md Section 7. Version 12 added slot 12
 // (the zoom spectrum, kind 13) after the others, framework_plan.md Section 99. Version 13 gives the stepped table
 // (slot 3) two rows more, the drive each point was measured at and the automatic level's mark (kFraRows 13),
-// framework_plan.md Section 143.7.
-constexpr uint32_t kResultsLayoutVersion = 13;
-constexpr uint32_t kMaxResultSlots = 13;
+// framework_plan.md Section 143.7. Version 14 added slot 13 (the correlation page's averager, kind 14) after the
+// others, framework_plan.md Section 145.
+constexpr uint32_t kResultsLayoutVersion = 14;
+constexpr uint32_t kMaxResultSlots = 14;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
 
 enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
                              RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8, RES_HARMONICS = 9,
-                             RES_SCOPE_AVG = 10, RES_XY_PERSIST = 11, RES_REC_TRIGGER = 12, RES_ZOOM = 13 };
+                             RES_SCOPE_AVG = 10, RES_XY_PERSIST = 11, RES_REC_TRIGGER = 12, RES_ZOOM = 13,
+                             RES_CORRELATION = 14 };
 // RES_RESPONSE (slot 3): a window of the stepped-sine table, at most kFraWindowColumns of its columns (points) from
 // FraResultInfo::first_column; the table itself has no limit (plan Section 57).
 constexpr uint32_t kFraWindowColumns = 128;
@@ -100,6 +102,17 @@ constexpr uint32_t kRecTriggerSlot = 11;
 // indices less tau), and flags RESF_COMPLETE when the average has reached its count and RESF_HELD while it is stopped.
 constexpr uint32_t kZoomSlot = 12;
 constexpr uint32_t kZoomValues = 1u << 19;  // 32-bit values a zoom result holds at most: its traces and its rows
+// RES_CORRELATION (slot 13): the correlation page's averager (correlation.h; framework_plan.md, Section 145;
+// interfaces.md, Section 41). Its values are 32-bit units laid out flat (channels 1, points all of them; the slot's
+// max_channels 1 and max_points kCorrValues of correlation.h): `rows` rows of `lags` float values, row after row, the
+// value i of a row at lag i - center frames (positive: the entry's second signal later), then one uint32 per row, the
+// row's entry (correlation.h, corr_entry_bits). rows, lags, center and the rest are in CorrResultInfo at byte 152; x0
+// is the first lag in seconds and dx 1 / sample_rate; nfft the record length, hop its advance, window WIN_HANN
+// (circular) or WIN_RECT (linear), segments the records averaged, average and average_count the mode and its count,
+// equivalent_segments what the average is worth in independent records; first_index and end_index the capture indices
+// of the averaged records; flags RESF_COMPLETE when a linear average has reached its count, RESF_HELD while it is
+// stopped, RESF_FILTERED when the input filter is on. A result with rows 0 says the averager is off.
+constexpr uint32_t kCorrSlot = 13;
 constexpr uint32_t kHarmonicsColumns = 25;
 enum HarmonicsColumn : uint32_t {
     HC_VALID = 0,      // 1 if the row holds a result of this request, else 0 (and the whole row 0)
@@ -220,6 +233,24 @@ struct ZoomResultInfo {
 };
 static_assert(sizeof(ZoomResultInfo) == 96);  // within the 104 bytes from byte 152 of the buffer header
 
+// RES_CORRELATION metadata at byte 152 of ResultBuffer (layout version 14; correlation.h).
+struct CorrResultInfo {
+    uint64_t generation;      // the setting's number, counted from 1 since the engine started; 0: never set
+    uint64_t rejected;        // records left out for a clipped input sample since the average started
+    uint64_t output_lost;     // input frames whose output frames were not found, since the setting
+    double offset_frames;     // the offset Delta pairing the outputs' frames (n_in = n_out + Delta); NaN: none known
+    double tag;               // the number the client gave with its setting
+    uint32_t rows;            // the rows in the values: the entries, 0 when off
+    uint32_t lags;            // values a row holds: nfft/2 + 1 (circular) or 2 nfft - 1 (linear)
+    uint32_t center;          // the index of lag 0 in a row: nfft/4 or nfft - 1
+    uint32_t estimator;       // CorrEstimator: 0 circular, 1 linear
+    uint32_t state;           // CorrState: 0 off, 1 running, 2 no offset known, 3 no output, 4 output behind
+    uint32_t offset_source;   // CorrOffsetSource: 0 none, 1 the gateway's record (command 35), 2 the FRA's delay kept
+    uint32_t max_entries;     // the most entries the slot's room holds at this record length and estimator
+    uint32_t reserved;
+};
+static_assert(sizeof(CorrResultInfo) == 72);  // within the 104 bytes from byte 152 of the buffer header
+
 // RES_SPECTRUM metadata at byte 152 of ResultBuffer (framework_plan.md, Section 51).
 struct SpectrumResultInfo {
     uint64_t rejected_segments;  // segments left out for a clipped sample since the average started
@@ -254,8 +285,7 @@ enum ResultFlags : uint32_t {
                                 // the stepped points measured so far, or the impulse of the periods averaged so far
     RESF_AVERAGED = 1u << 9,    // scope: the values are the triggered average (ScopeResultInfo at byte 152)
     RESF_CROSS_INVERTED = 1u << 10,  // spectrum, with RESF_CROSS: channel b taken with the opposite sign,
-                                     // G_ab = -conj(X_a) X_b, in the cross row and the correlations (plan
-                                     // Section 85.6)
+                                     // G_ab = -conj(X_a) X_b, in the cross row (plan Section 85.6)
 };
 
 enum SpectrumScaling : uint32_t {
@@ -320,9 +350,8 @@ struct ResultBuffer {  // 256 bytes, then the values
     uint32_t nfft;              // spectrum: segment length
     uint32_t trigger_channel;   // scope
     uint64_t trace_frames;      // scope: frames in the trace before any reduction to min-max pairs
-    uint32_t cross_form;        // spectrum: 0 no cross row, 1 |G_ab|, 2 max(Re G_ab, 0+), 3 and 4 the correlation
-                                // against lag, plain and phase-transformed, 5 Re G_ab with its sign, linear
-                                // (CrossForm, spectrum.h)
+    uint32_t cross_form;        // spectrum: 0 no cross row, 1 |G_ab|, 2 max(Re G_ab, 0+), 5 Re G_ab with its
+                                // sign, linear (CrossForm, spectrum.h); 3 and 4 no longer occur
     uint32_t cross_a;           // spectrum: the pair's channels, G_ab = conj(X_a) X_b
     uint32_t cross_b;
     uint32_t hop;               // spectrum: frames between segment starts

@@ -61,6 +61,7 @@ add_library(engine_core STATIC
     src/asio_core.cpp
     src/fft.cpp
     src/spectrum.cpp
+    src/correlation.cpp
     src/generator.cpp
     src/output.cpp
     src/demod.cpp

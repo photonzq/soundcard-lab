@@ -167,6 +167,24 @@ enum CommandCode : uint32_t {
     // need a reference input); iargs[2] the measurements of a point at most (0: no count; at most 100). The next FRA
     // start (code 70 or 73) takes it, whether or not the run starts; a swept run ignores it.
     CMD_FRA_AUTO_LEVEL = 22,
+    // The correlation page's averager (correlation.h; framework_plan.md, Section 145; interfaces.md, Section 41),
+    // published in the results slot "correlation". Code 24 stages up to eight entries of a setting: iargs[0] the first
+    // entry's index, [1] the load number, [2] the entries in this record (1 to 8); args[0..7] the entries, each
+    // corr_entry_bits as a whole number (signal a in bits 0 to 10, b in 11 to 21, invert bit 22, phase transform bit
+    // 23; a signal from 1024 names output signal - 1024). Code 23 takes the staged entries as a new averager:
+    // iargs[0] the record length (a power of two, 1024 to 524288), [1] the entries (1 to 1024, staged under [2]'s load
+    // number), [2] the load number, [3] bits 0 the estimator (0 circular, 1 linear), 1 to 2 the average (0 linear,
+    // 1 exponential, 3 latest record), 3 leave out a clipped record, 4 to 5 the offset for output signals (0 none,
+    // 1 command 35's Delta, 2 the FRA's delay kept); args[0] the overlap (0 to 31/32), [1] the average's count in
+    // records (linear: it stops there, 0 never; exponential: the time constant), [2] a tag the results carry back,
+    // [3] the shortest time between publications (s). Results: [0] the setting's generation, [1] the lags a row holds,
+    // [2] the most entries the slot holds at this length, [3] the hop (frames). Refused, with the reason, for a setting
+    // out of range, entries not all staged, an input not in the stream, or more entries than the slot holds. Code 25
+    // switches it off. Code 26 acts on its average: iargs[0] 0 Clear (it starts again), 1 Stop, 2 Continue.
+    CMD_CORR_SET = 23,
+    CMD_CORR_ENTRIES = 24,
+    CMD_CORR_OFF = 25,
+    CMD_CORR_AVERAGE = 26,
     CMD_FILTER_LOAD = 90,  // one second-order section of the input filter into the staging area (input_filter.h)
     CMD_FILTER_APPLY = 91,  // the staged sections (and a Gaussian FIR) become the filter of the channels named
     CMD_FILTER_OFF = 92,    // no filter on the channels named

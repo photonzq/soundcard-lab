@@ -25,6 +25,8 @@ endif()
 add_engine_diagnostic(fra_periodic_checks engine_core)
 add_engine_diagnostic(fra_snr_checks engine_core)
 add_engine_diagnostic(spectrum_extras_checks engine_core)
+# The correlation page's averager (correlation.h; framework_plan.md, Section 145).
+add_engine_diagnostic(correlation_checks engine_core)
 # The double-precision FFT behind fft.h, FFTW, oneMKL or pocketfft (framework_plan.md, Sections 73 and 94).
 add_engine_diagnostic(fft_checks engine_core)
 add_engine_diagnostic(triggered_average_checks engine_core)
@@ -51,7 +53,7 @@ if(NOT WIN32)
     target_sources(input_controls_checks PRIVATE ${PROJECT_SOURCE_DIR}/src/tool_run_posix.cpp)
     target_compile_definitions(input_controls_checks PRIVATE SCM_HAVE_TOOL_RUN=1)
 endif()
-add_custom_target(diagnostics DEPENDS core_checks command_checks dsp_checks simd_checks fft_checks fra_periodic_checks fra_snr_checks spectrum_extras_checks triggered_average_checks meters_checks pass_checks zoom_checks mod_checks filter_feed_tool asio_core_checks
+add_custom_target(diagnostics DEPENDS core_checks command_checks dsp_checks simd_checks fft_checks fra_periodic_checks fra_snr_checks spectrum_extras_checks correlation_checks triggered_average_checks meters_checks pass_checks zoom_checks mod_checks filter_feed_tool asio_core_checks
                   floor_flicker_tool platform_checks layout_dump input_controls_checks)
 
 if(WIN32)

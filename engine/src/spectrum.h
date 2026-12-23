@@ -72,14 +72,11 @@ constexpr uint32_t kOverlapLagsMax = 256;
 constexpr double kWelchMaxOverlap = 0.96875;
 inline bool welch_overlap_ok(double overlap) { return overlap >= 0.0 && overlap <= kWelchMaxOverlap; }
 enum AverageMode : uint32_t { AVG_LINEAR = 0, AVG_EXPONENTIAL = 1, AVG_PEAK_HOLD = 2, AVG_NONE = 3 };
-// CROSS_CORRELATION and CROSS_CORRELATION_PHAT: the cross row holds the correlation of the pair against lag
-// (welch_correlation), not a spectrum (framework_plan.md, Section 51), from transforms of the pair with the Hann window
-// whatever the spectrum's window (Section 101.3). CROSS_REAL_SIGNED: the real part with its sign,
-// as linear values rather than dB, for the page's linear level axis (framework_plan.md, Section 96).
-enum CrossForm : uint32_t {
-    CROSS_OFF = 0, CROSS_MAGNITUDE = 1, CROSS_REAL = 2, CROSS_CORRELATION = 3, CROSS_CORRELATION_PHAT = 4,
-    CROSS_REAL_SIGNED = 5
-};
+// CROSS_REAL_SIGNED: the real part with its sign, as linear values rather than dB, for the page's linear level axis
+// (framework_plan.md, Section 96). Forms 3 and 4 were the pair's correlation against lag, which moved to the
+// correlation page's averager (correlation.h; framework_plan.md, Section 145.9): they are refused as out of range.
+enum CrossForm : uint32_t { CROSS_OFF = 0, CROSS_MAGNITUDE = 1, CROSS_REAL = 2, CROSS_REAL_SIGNED = 5 };
+inline bool cross_form_ok(uint32_t f) { return f <= CROSS_REAL || f == CROSS_REAL_SIGNED; }
 
 struct WelchConfig {
     uint32_t nfft;
@@ -110,10 +107,6 @@ struct Welch {
     double* spec_b;   // nfft + 2: of channel b
     double* acc;      // channels * (nfft / 2 + 1): the running average of |X_k|^2
     double* xacc;     // 2 * (nfft / 2 + 1): the running average of conj(X_a) X_b (re, im)
-    double* corr_window;  // nfft: Hann, for the correlation forms' own transforms of the pair while the spectrum's
-                          // window is another (welch_set_cross); null otherwise
-    double xpow_a;    // the running average, with xacc's weights, of channel a's segment energy sum((w x)^2)
-    double xpow_b;    // and of channel b's: the plain correlation's normalisation (welch_correlation)
     double* vacc;     // vector average: channels * 2 * (nfft / 2 + 1), the running average of X_k (re, im)
     double* rot;      // vector average only: 2 * (nfft / 2 + 1), the segment's rotation to its trigger (cos, sin),
                       // shared by the channels (performance_review.md, "Suggested optimizations", C21)
@@ -132,8 +125,6 @@ struct Welch {
     uint64_t skipped;     // segments so left untransformed since the average started
     bool skip_ahead;      // latest-frame mode published after the feed, without overload rejection: of the segments a
                           // feed completes only the last can stay, so the others are not transformed; live.cpp sets it
-    double* wcorr;        // nfft: the window's circular autocorrelation over its value at lag 0, made when the
-                          // first correlation is asked for (welch_correlation)
     // The equivalent count (above): ovl_extra is q less the sum of squared weights, the overlap's share of q, kept as
     // each segment enters; ovl_w and ovl_t hold the weights and start indices of the newest segments a new one can
     // overlap, oldest first.
@@ -190,22 +181,11 @@ void welch_hold(Welch* s, bool held);
 // exp(-i 2 pi k frames / nfft) before it is averaged, which aligns it to the trigger to a fraction of a frame.
 inline void welch_set_shift(Welch* s, double frames) { s->shift = frames; }
 
-// Average the cross-spectrum of channels a and b (form CROSS_MAGNITUDE, CROSS_REAL or CROSS_REAL_SIGNED), or the
-// correlation (CROSS_CORRELATION, CROSS_CORRELATION_PHAT), or stop (CROSS_OFF); the
-// average starts again. With invert, channel b is taken with the opposite sign, G_ab = conj(X_a) (-X_b), for an
-// input that inverts the common signal: the real part and the correlations then see it in phase (plan Section
-// 85.6). Returns false for a channel out of range or a = b.
+// Average the cross-spectrum of channels a and b (form CROSS_MAGNITUDE, CROSS_REAL or CROSS_REAL_SIGNED), or stop
+// (CROSS_OFF); the average starts again. With invert, channel b is taken with the opposite sign, G_ab = conj(X_a)
+// (-X_b), for an input that inverts the common signal: the real part then sees it in phase (plan Section 85.6).
+// Returns false for a form out of range, a channel out of range or a = b.
 bool welch_set_cross(Welch* s, CrossForm form, uint32_t a, uint32_t b, bool invert = false);
 // The averaged cross-spectrum, one-sided, in the power scaling (density = false: FS^2, so that a sine common to both
 // channels of amplitude A reads A^2 / 2) or the density scaling (FS^2/Hz), as welch_bins (re, im) pairs.
 void welch_cross(const Welch* s, bool density, double* out);
-// The pair's correlation against lag, from the averaged cross-spectrum: welch_bins values, value i at lag
-// i - nfft / 4 frames (positive: channel b later than channel a). G_ab here comes from the pair's transforms with the
-// Hann window, whatever the spectrum's window (framework_plan.md, Section 101.3). Plain: the inverse transform of G_ab
-// over the square root of the two channels' mean segment energies, averaged with G_ab's own weights in every mode (Peak
-// hold and the vector average included), and divided by Hann's own correlation at each lag, which the windowed segments
-// carry into the product: a correlation coefficient, one signal on both channels reading 1 at its lag. phat: the
-// inverse transform of G_ab / |G_ab| (the phase transform), not divided, which a pure delay makes 1 at its lag once the
-// frames are many (Section 101.3). Uses the Welch's transform buffers, so call it between feeds. Zero before the first
-// segment or without a cross pair.
-void welch_correlation(Welch* s, bool phat, double* out);
