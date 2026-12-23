@@ -1226,9 +1226,12 @@ private:
                     if (yyjson_val* v = get(g.rec, k)) jset_val(d, o, k, jcopy_imm(d, v));
             if (kind == "pass" && get(g.rec, "input")) jset_int(d, o, "input", inum(get(g.rec, "input"), 1) - 1);
             if (kind == "control" && get(g.rec, "demod")) jset_int(d, o, "demod", inum(get(g.rec, "demod"), 1) - 1);
+            // the bursts go in a message of their own (burst_message): in this one, `burst` would take the bursts'
+            // branch, which ends the message before the source is switched on or off (framework_plan.md, Section
+            // 147.4, fix F)
             for (const char* k : kCommonSourceFields)
-                if (yyjson_val* v = get(g.rec, k)) jset_val(d, o, k, jcopy_imm(d, v));
-            if (get(g.rec, "burst_period") || get(g.rec, "burst_on")) jset_bool(d, o, "burst", true);
+                if (std::strncmp(k, "burst_", 6) != 0)
+                    if (yyjson_val* v = get(g.rec, k)) jset_val(d, o, k, jcopy_imm(d, v));
             jset_bool(d, o, "stream_pair", false);
         }
         int64_t mask = 0;
@@ -1236,6 +1239,21 @@ private:
         if (outputs_mask(get(g.rec, "outputs"), &mask, &why, true)) jset_int(d, o, "channels", mask);
         jset_bool(d, o, "on", on);
         return why;
+    }
+    // A source's bursts as a message of their own, sent after the source's (fix F): numbers set them, a period of 0
+    // (as a saved preset writes a source without bursts) or null turns them off, and a file that leaves both fields
+    // out leaves them as they are (Section 86.9). A source that is off keeps them, and they start with it.
+    void burst_message(const Signal& g) {
+        yyjson_val* p = get(g.rec, "burst_period");
+        yyjson_val* on = get(g.rec, "burst_on");
+        if (g.tone || (!p && !on) || str(get(g.rec, "kind")) == "stream") return;
+        Out o("source");
+        jset_int(o.d, o.o, "slot", g.index);
+        jset_bool(o.d, o.o, "burst", true);
+        const bool set = is_num(p) || is_num(on);
+        jset_num(o.d, o.o, "burst_period", set ? num(p, 0.0) : 0.0);
+        jset_num(o.d, o.o, "burst_on", set ? num(on, 0.0) : 0.0);
+        send(o.d, o.o);
     }
     bool check_signal(const Signal& g, std::string* why) {
         int64_t mask = 0;
@@ -1352,6 +1370,12 @@ private:
                 if (msg.find("refused") != std::string::npos) {
                     skip("generator", s.name + " skipped: " + msg);
                     continue;
+                }
+                if (!s.tone && (get(rec, "burst_period") || get(rec, "burst_on"))) {
+                    burst_message(s);  // kept while the source is off; they start with it (fix F)
+                    State sb;
+                    const std::string bmsg = str(sb(("/sources/" + std::to_string(s.index) + "/message").c_str()));
+                    if (bmsg.find("bursts refused") != std::string::npos) skip("generator", s.name + ": " + bmsg);
                 }
                 yyjson_val* tb = get(rec, "table");
                 if (!s.tone && str(get(rec, "kind")) == "table" && tb) {

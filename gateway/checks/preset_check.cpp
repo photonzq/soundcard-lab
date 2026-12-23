@@ -10,6 +10,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -943,6 +944,44 @@ void check_exception_boundary() {
     }
 }
 
+// Fix F: a source of a saved preset starts. Its bursts, 0 or null as a source without bursts is saved, used to take
+// the source message into the bursts' branch, which ended it before the source was switched on; they now go in a
+// message of their own, and real bursts are sent after the source starts.
+void check_sources_start() {
+    std::printf("a saved preset's sources start (fix F)\n");
+    gw_set_command_hook(stand_in);
+    set_streams(48000);
+    // the generator starts a source only with an engine connected, as gen_check gives it one; the commands go to
+    // the stand-in all the same
+    std::shared_ptr<EngineLink> fake(new EngineLink(), [](EngineLink* e) { delete e; });
+    G->engine = fake;
+    const std::string head = R"({"format":"soundcard-preset","sections":{"generator":{"signals":{"Source 3":)"
+                             R"({"kind":"dc","value":0.1,"outputs":[1],"on":true,)";
+    for (const char* bursts : {"0", "null"}) {
+        g_codes.clear();
+        load_text(head + "\"burst_period\":" + bursts + ",\"burst_on\":" + bursts + "}}}}}");
+        report(sent(CMD_SOURCE_SET) == 1 && field("/sources/2/on") == "true",
+               std::string("a source saved with bursts of ") + bursts + ": started (source sets, on)",
+               std::to_string(sent(CMD_SOURCE_SET)) + ", " + field("/sources/2/on"), "1, true");
+    }
+    g_codes.clear();
+    load_text(head + R"("burst_period":0.5,"burst_on":0.1}}}}})");
+    size_t set_at = g_codes.size(), burst_at = g_codes.size();
+    for (size_t i = 0; i < g_codes.size(); ++i) {
+        if (g_codes[i] == CMD_SOURCE_SET && set_at == g_codes.size()) set_at = i;
+        if (g_codes[i] == CMD_SOURCE_BURST && burst_at == g_codes.size()) burst_at = i;
+    }
+    report(sent(CMD_SOURCE_SET) == 1 && sent(CMD_SOURCE_BURST) == 1 && set_at < burst_at &&
+               field("/sources/2/burst_period") == "0.5",
+           "bursts of 0.5 s and 0.1 s: the source started, its bursts sent after it (sets, bursts, period)",
+           std::to_string(sent(CMD_SOURCE_SET)) + ", " + std::to_string(sent(CMD_SOURCE_BURST)) + ", " +
+               field("/sources/2/burst_period"),
+           "1, 1, 0.5");
+    load_text(head + "\"burst_period\":null,\"burst_on\":null}}}}}");
+    check_text("  then a preset with null bursts turns them off (period)", field("/sources/2/burst_period"), "0.0");
+    G->engine.reset();
+}
+
 int main() {
     gw_init(30.0);
     gw_lock();  // every part's function runs with the lock held
@@ -965,6 +1004,7 @@ int main() {
     check_bounded_work();
     check_preset_size();
     check_exception_boundary();
+    check_sources_start();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
