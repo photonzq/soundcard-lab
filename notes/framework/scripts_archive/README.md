@@ -2736,3 +2736,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `auto_level/edit_auto_level_stimulus_words.py` | The automatic level's visible words say Stimulus, as the pages name what a measurement plays (IMP-27), at the user's word: the Stimulus level panels of the FRA and Sweeps pages and the Sweeps page's box in Plots, the Impedance tip of Input held, the comments and the checks' names; the data's names stay. Runs after `edit_auto_level_pages.py` and `edit_auto_level_scripts.py`. Argument: the repository root. | Historical |
 | `auto_level/notes_auto_level_stimulus.py` | Plan Section 143.8 (the pages, the Impedance readouts, the words, the checks) and interfaces.md (the `impedance_result` row's `drive_dbfs`, Section 13.11, Section 26.3's paragraph), each paragraph unwrapped, edited and wrapped again. Runs after `notes_auto_level_built.py`. Argument: the repository root. | Historical |
 | `auto_level/commit_auto_level_stimulus.py` | The commit: the shared files rebuilt from HEAD's versions by the three scripts above, the gateway's and the engine's files, the popup's module and the render check from the working tree, read hunk by hunk, these rows, through a temporary index. | Historical |
+
+## A Nyquist pop-up for the FRA page (`fra_nyquist/`, plan Section 144)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `fra_nyquist/fig_fra_nyquist.py` | Figure 422, the pop-up's sources in the page (with `flow_style.py`'s layout check), and Figure 423, the E2x2's loop of `frontend/examples/fra_loopback_e2x2.py` as the Loop plot panel draws it and as the pop-up would, with the fit's response and a mark at each decade. | `../figures/framework_fra_nyquist_*.png`; the PDFs in `../research_records/fra_nyquist/local/` |
+| `fra_nyquist/notes_fra_nyquist.py` | Plan Section 144 and these rows; each edit a function of the text. `--preview OUT.md` writes the section alone. | Historical |
+| `fra_nyquist/commit_fra_nyquist.py` | The commit of Section 144, its figures and scripts through a temporary index: the plan, this README and `.gitignore` as main's versions with these edits alone. | Historical |
