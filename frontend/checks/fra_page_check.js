@@ -211,7 +211,8 @@ const sandbox = {
 vm.createContext(sandbox);
 for (const f of ["display.js", "plot.js", "replies.js", "follow.js", "units.js", "csvtime.js", "fra_math.js", "fra_history.js",
                  "refine_ui.js", "auto_level_ui.js",
-                 "polezero.js", "fra_fit.js", "fra_export.js", "wf3d.js", "fra_decay.js", "fra.js"])
+                 "polezero.js", "fra_fit.js", "fra_export.js", "wf3d.js", "fra_decay.js", "colormaps.js",
+                 "nyquist_popup.js", "fra.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The stand-in gateway never echoes the settings the page sends, which follow.js would hold back for ScmFollow.HOLD_MS
 // (race_audit.md, RACE-14): the checks' states count as far apart, each reading of the clock 10 s after the last. The
@@ -1866,6 +1867,76 @@ process.exitCode = failed.length ? 1 : 0;
               "left out.") ? 1 : 0, 1, 0);
         sandbox.document.createElement = createElement;
         run(`FraHistory.remove(${id})`);
+    }
+
+    // ---- the Nyquist pop-up's curves (framework_plan.md, Section 144.7; interfaces.md, Section 9.12) ----------------
+    // The page's accessor of the pop-up (nyquist_popup.js, whose dialog needs a document: checked in a browser by
+    // nyquist_popup_render_check.py): every measurement shown as the magnitude plot draws it, as real and imaginary parts.
+    console.log("the Nyquist pop-up's curves, unit and readout (Section 144.7)");
+    {
+        const run = code => vm.runInContext(code, sandbox);
+        const text = html => String(html).replace(/<[^>]*>/g, "");
+        if (run("!!FraHistory.ref()")) run("FraHistory.toggleRef(FraHistory.ref().id)");
+        const f4 = [10, 100, 1000, 10000];
+        const a = {type: "fra_result", run: 0, method: "stepped", output: 0, response: 0, reference: 1, normalized: false,
+                   stored_only: true, level_dbfs: -20,
+                   rows: [f4, [0, -6, -20, -40], [0, -45, -90, -135], [-1, -7, -21, -41], [0, -40, -85, -130],
+                          [1, 1, 1, 1]]};
+        const b = {type: "fra_result", run: 0, method: "stepped", output: 0, response: 1, reference: -1,
+                   normalized: false, stored_only: true, level_dbfs: -20, rows: [[10, 100, 1000], [-3, -3, -3], [10, 20, 30]]};
+        const idA = run(`FraHistory.addOwn("check:nyquist-a", Date.now(), ${JSON.stringify(a)}, false).id`);
+        run(`for (const e of FraHistory.shown()) if (e.id !== ${idA}) FraHistory.toggle(e.id); displayResult();`);
+        let c = run("nyquistCurves()");
+        check("one measurement with a reference input: H1 and H2 (count)", c.length, 2, 0);
+        check("  H1 solid, the cursor's, its decades labelled, a dot at each point (1 = yes)",
+              !c[0].dash && c[0].main && c[0].labelled && c[0].dots ? 1 : 0, 1, 0);
+        check("  H2 dashed, not the cursor's, unlabelled, no dots (1 = yes)",
+              c[1].dash && !c[1].main && !c[1].labelled && !c[1].dots ? 1 : 0, 1, 0);
+        check("  H1 at 100 Hz: Re = 10^(-6/20) cos(-45°)", c[0].re[1], 10 ** (-6 / 20) * Math.cos(-Math.PI / 4), 1e-12);
+        check("  H1 at 100 Hz: Im = 10^(-6/20) sin(-45°)", c[0].im[1], 10 ** (-6 / 20) * Math.sin(-Math.PI / 4), 1e-12);
+        check("  H2 at 1 kHz: Re = 10^(-21/20) cos(-85°)", c[1].re[2], 10 ** (-21 / 20) * Math.cos(-85 * Math.PI / 180),
+              1e-12);
+        checkText("  the unit under full scale", run("nyquistUnit()"), "FS/FS");
+        const idB = run(`FraHistory.addOwn("check:nyquist-b", Date.now(), ${JSON.stringify(b)}, false).id`);
+        run("displayResult()");
+        c = run("nyquistCurves()");
+        check("a second measurement picked last: A's H1 and H2, then B's H1 on top (count)", c.length, 3, 0);
+        check("  B last and the cursor's, A's curves not (1 = yes)", c[2].main && !c[0].main && !c[1].main ? 1 : 0, 1, 0);
+        checkText("  A in its colour of the history", c[0].colour, run(`cssVar(historyColourVar(${idA}))`));
+        checkText("  B in its own", c[2].colour, run(`cssVar(historyColourVar(${idB}))`));
+        check("  the two colours differ (1 = yes)", c[0].colour !== c[2].colour ? 1 : 0, 1, 0);
+        const noB = run(`FraHistory.get(${idB}).no`);
+        const line = text(run(`nyquistReadout(1, ${JSON.stringify({f: 100, re: c[2].re[1], im: c[2].im[1]})})`));
+        check(`  the readout "${line}": B's number, Re and Im in FS/FS, -3.00 dB and 20.0° (1 = yes)`,
+              line.startsWith(`#${noB} 1`) && line.includes(" Hz, Re ") && line.includes(" FS/FS, ") &&
+              line.includes("-3.00 dB, ") && line.endsWith(" 20.0°") ? 1 : 0, 1, 0);
+        // the curve fit's response of the measurement picked last, as fra_fit.js gives it while it is shown
+        run(`fitUi.overlay = () => ({result: {rows: [[10, 100, 1000], [-3, -3, -3], [10, 20, 30]],
+             unwrapped_phase_deg: [10, 20, 30], reference: -1, normalized: false, method: "stepped"},
+             label: "fit #${noB}", relative_to: null, shown_db: 0})`);
+        c = run("nyquistCurves()");
+        check("the fit shown: its response last, dashed in the text's colour, no dots (1 = yes)",
+              c.length === 4 && c[3].dash && !c[3].dots && !c[3].main && c[3].colour === run('cssVar("--text")') ? 1 : 0,
+              1, 0);
+        check("  its point at 1 kHz: Re = 10^(-3/20) cos 30°", c[3].re[2], 10 ** (-3 / 20) * Math.cos(Math.PI / 6), 1e-12);
+        run("fitUi.overlay = () => null");
+        // A marked Ref: each measurement's H1 over it at its own frequencies, as the magnitude plot shows them
+        run(`FraHistory.toggleRef(${idA})`);
+        checkText("A marked Ref: the unit", run("nyquistUnit()"), "× Ref");
+        c = run("nyquistCurves()");
+        check("  H1 alone, of A and then B (count)", c.length, 2, 0);
+        check("  A over itself: 1 at every point (largest distance from 1)",
+              Math.max(...c[0].re.map((x, i) => Math.hypot(x - 1, c[0].im[i]))), 0, 1e-12);
+        check("  B over A at 100 Hz: Re = 10^(3/20) cos 65°", c[1].re[1], 10 ** (3 / 20) * Math.cos(65 * Math.PI / 180),
+              1e-12);
+        check("  B over A at 1 kHz: Im = 10^(17/20) sin 120°", c[1].im[2],
+              10 ** (17 / 20) * Math.sin(120 * Math.PI / 180), 1e-12);
+        const rel = text(run(`nyquistReadout(1, ${JSON.stringify({f: 100, re: c[1].re[1], im: c[1].im[1]})})`));
+        check(`  the readout "${rel}" in × Ref and dB re Ref (1 = yes)`,
+              rel.includes(" × Ref, ") && rel.includes("3.00 dB re Ref, ") && rel.endsWith(" 65.0°") ? 1 : 0, 1, 0);
+        run(`FraHistory.toggleRef(${idA})`);
+        run(`FraHistory.remove(${idB}); FraHistory.remove(${idA}); displayResult();`);
+        check("no measurement shown: no curves (count)", run("nyquistCurves().length"), 0, 0);
     }
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

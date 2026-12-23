@@ -679,6 +679,22 @@ the band is deleted, roots typed in, the synthesis, the warning for a resonance 
 and the map's s-plane mode (`polezero.js`); the fit itself is the gateway's (`gateway/checks/pzfit_check.cpp`).
 
 ```powershell
+node frontend\checks\nyquist_popup_check.js
+```
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\nyquist_popup_render_check.py
+```
+
+check the Nyquist pop-up of the FRA and Impedance pages (`nyquist_popup.js`; interfaces.md, Section 9.12). The first
+runs the module in Node: the marks at each decade, the view fitted to the curves and the one holding the unit circle on
+equal scales, the colour maps' ends, the decades' texts and the pages' order of scripts. The second starts no engine or
+gateway: it serves the pages itself, gives the FRA page made-up measurements and the Impedance page a made-up sweep,
+opens both pop-ups in a headless Microsoft Edge with a fresh temporary profile, checks what they draw and read, the
+cursor, the colour scale, Escape, Close and the controls kept across a reload, and saves screenshots (in a new temporary
+folder, or `--out`). The pages' accessors are checked by `fra_page_check.js` and `impedance_page_check.js`.
+
+```powershell
 node frontend\checks\sweeps_page_check.js
 ```
 

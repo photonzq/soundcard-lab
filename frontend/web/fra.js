@@ -110,14 +110,16 @@ const polarPlot = new Plot(el("polar"), 18, () => requestDraw.now("polar"), {box
 
 // Coalesce changes to the response and the gate. A gate drag only needs the impulse canvas.
 const RESPONSE_PLOTS = plots.map(item => item.id);
-const requestDraw = ScmDisplay.scheduler([...RESPONSE_PLOTS, "impulse", "room", "sti", "polar"], due => {
+// The Nyquist pop-up (nyquistUi) is drawn with the loop plot, whenever the result, the history or the cursor changes.
+const requestDraw = ScmDisplay.scheduler([...RESPONSE_PLOTS, "impulse", "room", "sti", "polar", "nyquist"], due => {
     if (due.has("room")) drawRoomDecay();
     if (due.has("sti")) drawSti();
     if (due.has("polar")) drawPolar();
+    if (due.has("polar") || due.has("nyquist")) nyquistUi.draw();
     if (due.has("impulse")) drawImpulse();
     if (RESPONSE_PLOTS.some(id => due.has(id))) drawResponse(due);
 });
-function redraw() { requestDraw([...RESPONSE_PLOTS, "polar"]); }
+function redraw() { requestDraw([...RESPONSE_PLOTS, "polar", "nyquist"]); }
 
 // Zooming (interfaces.md, Section 9.8): the plots over frequency share one x view and one list of steps, each with its
 // y of its own; the impulse, the room decay and the loop plot zoom on their own, a Nyquist plot on equal scales. The
@@ -128,6 +130,42 @@ for (const item of plots)
 const impulseZoom = zoomButtons("fra-impulse", new Zoom(impulsePlot, {onChange: () => requestDraw("impulse")}));
 const roomZoom = zoomButtons("fra-room-decay", new Zoom(roomPlot, {onChange: () => requestDraw("room")}));
 const polarZoom = zoomButtons("fra-polar", new Zoom(polarPlot, {onChange: () => requestDraw("polar")}));
+
+// The Nyquist pop-up (nyquist_popup.js; framework_plan.md, Section 144.7; interfaces.md, Section 9.12), opened by
+// Nyquist… in the phase plot's heading: every measurement shown in the history as the magnitude plot draws it, as its
+// imaginary against its real part, with the curve fit's response of the one picked last (nyquistCurves). The pointer
+// on it moves the page's cursor, as on the Loop plot panel.
+const nyquistUi = NyquistPopup.mount({
+    id: "fra-nyq",
+    title: "Nyquist plot",
+    info: "The measurements shown in the history, as the magnitude plot draws them, with the imaginary part against " +
+        "the real part on equal scales: from each point's gain and phase, |H| cos φ and |H| sin φ, in the gain's " +
+        "units, or over the reference when one is marked Ref. H2 is dashed beside H1 for a run with a reference " +
+        "input; the curve fit's response of the measurement picked last is dashed in the text's colour. A dot marks " +
+        "each decade of frequency, labelled on the measurement picked last. Range: Fitted to the curves; Holding the " +
+        "unit circle, as the Loop plot panel's All points; or ±2, ±5 and ±20 on the shorter side. The unit circle and " +
+        "the critical point follow Loop margins: −1, or +1 when it is Unstable at 0°. Colour by frequency draws every " +
+        "curve in the colours of its frequencies on a logarithmic scale, through the map chosen, with the scale beside " +
+        "the plot. The pointer moves the frequency cursor of the page to the nearest point of the measurement picked " +
+        "last; the line under the plot reads it. Nothing is saved from here.",
+    button: el("nyquist-open"),
+    ranges: ["curves", "circle", "2", "5", "20"],
+    curves: () => nyquistCurves(),
+    unit: () => ({base: nyquistUnit(), si: false}),
+    labels: unit => ["Re, " + unit, "Im, " + unit],
+    critical: () => (el("margins").value === "0" ? {x: 1, label: "+1"} : {x: -1, label: "−1"}),
+    cursor: () => cursor,
+    hover: n => {
+        if (!result || n === cursor) return;
+        cursor = n;
+        redraw();
+    },
+    leave: () => { cursor = null; redraw(); },
+    readout: (n, q) => nyquistReadout(n, q),
+    empty: () => (result ? "No point with both gain and phase" :
+        FraHistory.list().length ? "No measurement shown: pick one in the list" : "No measurement yet"),
+});
+let nyquistReach = 1;  // the largest real or imaginary part of the main curve as last drawn, for the readout's digits
 let impulseUnit = null;  // the unit of the impulse's y axis as last drawn: a new one drops its y view
 let polarAxes = null;    // the loop plot's kind and ratio as last drawn: a new one drops its view
 
@@ -2178,6 +2216,72 @@ function drawPolar() {
         `${hzText(nearest.f)}, sensitivity peak ${(-20 * Math.log10(nearest.d)).toFixed(2)} dB` : "";
     putText(el("polar-info"), info);
     put(el("polar-info"), "title", info);
+}
+
+// The Nyquist pop-up's curves (nyquistUi; framework_plan.md, Section 144.7): each measurement shown in the history, the
+// one picked last on top, as the magnitude plot draws it: its gain as the 1k Norm switch shows it (shownResult) in the
+// gain's units (gainScale), or over the reference marked (relativeTo); H2 dashed beside H1 for a stepped run with a
+// reference input; then the curve fit's response of the one picked last (fitOverlay), dashed in the text's colour. Each
+// point is Re = 10^(G/20) cos φ, Im = 10^(G/20) sin φ from its gain G in dB and phase φ in degrees (the phase as
+// measured: its wrapping changes neither). The page's cursor counts the points of H1 of the one picked last, whose
+// marks of the decades carry their frequencies; a stepped run's H1 has a dot at each point, as on the panel.
+function nyquistCurves() {
+    const last = FraHistory.last();
+    if (!result || !last) return [];
+    const relative = relativeOn(), curve = relative ? refCurve() : null;
+    const entries = FraHistory.shown().filter(e => e !== last).concat([last]);
+    const parts = (db, deg) => {
+        const re = [], im = [];
+        db.forEach((g, n) => {
+            const ok = Number.isFinite(g) && Number.isFinite(deg[n]);
+            const m = ok ? 10 ** (g / 20) : 0, a = ok ? deg[n] * Math.PI / 180 : 0;
+            re.push(ok ? m * Math.cos(a) : null);
+            im.push(ok ? m * Math.sin(a) : null);
+        });
+        return {re, im};
+    };
+    const curvesOf = (r, colour, picked, fitted) => {
+        const f = r.rows[0], stepped = !fitted && r.method !== "impulse";
+        if (relative) {
+            const rel = relativeTo(r, curve);
+            return [{f, ...parts(rel.db, rel.deg), colour, dash: fitted, dots: stepped, main: picked, labelled: picked}];
+        }
+        const dual = stepped && r.reference >= 0, sc = gainScale(r);
+        return (dual ? [[1, 2], [3, 4]] : [[1, 2]]).map(([g, ph], i) => ({
+            f, ...parts(r.rows[g].map(v => (Number.isFinite(v) ? v + sc.db : null)), r.rows[ph]), colour,
+            dash: fitted || i === 1, dots: stepped && i === 0, main: picked && i === 0, labelled: picked && i === 0,
+        }));
+    };
+    const out = entries.flatMap(e => curvesOf(shownResult(e), cssVar(historyColourVar(e.id)), e === last, false));
+    const fitted = fitOverlay(last);
+    if (fitted) out.push(...curvesOf(fitted.result, cssVar("--text"), false, true));
+    const main = out.find(c => c.main);
+    nyquistReach = main ? main.re.concat(main.im).reduce((a, v) => (Number.isFinite(v) ? Math.max(a, Math.abs(v)) : a), 0) : 1;
+    return out;
+}
+
+// The unit of the pop-up's axes, as the magnitude plot's on its Linear scale: × Ref with a measurement marked Ref, else
+// the gain's unit, FS/FS under full scale (FS for the waveform an external trigger caught on one input).
+function nyquistUnit() {
+    if (relativeOn()) return "× Ref";
+    const waveform = !!result && result.excitation === 6 && (result.reference ?? -1) < 0;
+    return gainScale(result).unit || (waveform ? "FS" : "FS/FS");
+}
+
+// The pop-up's readout at the page's cursor: the measurement's number when several are shown, H1 for a run with a
+// reference input, the frequency, the real and imaginary parts in the axes' unit, then the point's gain and phase. The
+// parts take four significant digits at the main curve's reach, the same at every point, so that the line holds still.
+function nyquistReadout(n, q) {
+    const last = FraHistory.last(), relative = relativeOn();
+    const several = !!last && FraHistory.shown().some(e => e !== last);
+    const dual = !relative && result.reference >= 0 && result.method !== "impulse";
+    const lead = nyquistReach > 0 ? Math.floor(Math.log10(nyquistReach)) : 0;
+    const dec = Math.max(0, Math.min(9, 3 - lead)), int = Math.max(1, lead + 1);
+    const db = 20 * Math.log10(Math.hypot(q.re, q.im)), deg = Math.atan2(q.im, q.re) * 180 / Math.PI;
+    return (several ? "#" + last.no + " " : "") + (dual ? "H1 " : "") +
+        cursorHz(q.f, Engineering.spacingAt(result.rows[0], n)) + ", Re " + fnum(q.re, int, dec, true) +
+        ", Im " + fnum(q.im, int, dec, true) + " " + nyquistUnit() + ", " + fnum(db, 4, 2, true) + " " +
+        (relative ? "dB re Ref" : gainScale(result).dbUnit) + ", " + fnum(deg, 3, 1, true) + "°";
 }
 
 function drawResponse(due) {

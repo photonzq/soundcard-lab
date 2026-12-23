@@ -169,7 +169,7 @@ const sandbox = {
 vm.createContext(sandbox);
 // in the order impedance.html loads them (header.js's status line below)
 for (const f of ["display.js", "plot.js", "replies.js", "units.js", "impedance_equations.js",
-                 "auto_level_ui.js", "impedance.js", "save.js"])
+                 "auto_level_ui.js", "colormaps.js", "nyquist_popup.js", "impedance.js", "save.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status and its own state (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads
@@ -934,6 +934,40 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
           /87\.60 dB/.test($("ts-table").innerHTML) ? 1 : 0, 1, 0);
     checkText("T/S: |Z| cursor hint notes T/S fit overlay when active", $("abs-cursor").textContent,
               "dashed: uncorrected / T/S fit");
+
+    // ---- the Nyquist pop-up's curves (framework_plan.md, Section 144.7; interfaces.md, Section 9.12) ----------------
+    // The page's accessor of the pop-up (nyquist_popup.js, whose dialog needs a document: checked in a browser by
+    // nyquist_popup_render_check.py): the corrected impedance on top, the uncorrected one and the T/S fit's while ticked.
+    console.log("the Nyquist pop-up's curves (Section 144.7)");
+    {
+        const run = code => vm.runInContext(code, sandbox);
+        let c = run("nyquistCurves()");
+        check("Uncorrected and the T/S overlay ticked: the uncorrected, the fit's, the corrected (count)", c.length, 3, 0);
+        check("  the corrected last: solid, the cursor's, its decades labelled, a dot at each point (1 = yes)",
+              !c[2].dash && c[2].main && c[2].labelled && c[2].dots ? 1 : 0, 1, 0);
+        check("  its parts z_re and z_im at 42 Hz (60 + 0j, Ω)", c[2].re[1] + c[2].im[1], 60, 0);
+        checkText("  the uncorrected dashed in the second trace colour", (c[0].dash ? "dashed " : "") + c[0].colour,
+                  "dashed --ch2");
+        checkText("  the fit's dashed in the third", (c[1].dash ? "dashed " : "") + c[1].colour, "dashed --ch3");
+        check("  the fit's real part at 1 kHz: 12 cos 45° (Ω)", c[1].re[3], 12 * Math.cos(Math.PI / 4), 1e-12);
+        check("  the fit's imaginary part at 20 Hz: 8 sin 14° (Ω)", c[1].im[0], 8 * Math.sin(14 * Math.PI / 180), 1e-12);
+        $("show-raw").checked = false;
+        $("show-raw").dispatch("change");
+        $("ts-overlay").checked = false;
+        $("ts-overlay").dispatch("change");
+        c = run("nyquistCurves()");
+        check("both unticked: the corrected impedance alone (count)", c.length, 1, 0);
+        // a flagged point as the panel marks it: the suppression bit, a representation's, left out
+        deliver({type: "impedance_result", run: 6, measured_at: now, mode: "series", r: {ohm: 10}, used: ["thru"],
+                 skipped: [], set_name: "", f: [20, 42, 100], rep: Object.fromEntries(keys.map(k => [k, [8, 60, 8]])),
+                 raw_re: [8, 60, 8], raw_im: [2, 0, -2], flags: [8, 2, 0], flag_names: {2: "no signal", 8: "suppression"},
+                 z_re: [8, 60, 8], z_im: [2, 0, -2], params: {}, coherence: [1, 1, 1], h_re: [0.5, 0.8, 0.5],
+                 h_im: [0, 0, 0]});
+        c = run("nyquistCurves()");
+        checkText("  the flags of its points: suppression left out, no signal kept", JSON.stringify(c[0].flags), "[0,2,0]");
+        deliver({type: "impedance_result", f: []});
+        check("no sweep: no curves (count)", run("nyquistCurves().length"), 0, 0);
+    }
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exitCode = failed.length ? 1 : 0;

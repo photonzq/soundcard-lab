@@ -33736,3 +33736,81 @@ as the page's panel draws it, with 10c only if electrochemical cells are to be m
 
 The user chose 9a and 10a: one module of its own, `nyquist_popup.js`, built with the FRA page and the Impedance page at
 once, and $\mathrm{Im}\,Z$ upward on the Impedance page, as its panel draws it.
+
+### 144.7 The pop-up as built, on the FRA page and the Impedance page
+
+The user asked to build the pop-up ("build it") with the choices of Sections 144.4 to 144.6. It is one module of its
+own, `frontend/web/nyquist_popup.js` with its style sheet `nyquist_popup.css`, which the FRA page and the Impedance page
+load after `colormaps.js` and mount once each with an accessor of their own (interfaces.md, Section 9.12), in place of
+the `fra_nyquist.js` and the lines of `fra.css` that Sections 144.2 and 144.5 named for the FRA page alone. Each page
+draws it with its plots: the FRA page with its loop plot, whenever the history, a switch, the reference, the fit or the
+cursor changes and while a run's results arrive; the Impedance page with its response plots. While it is shut it draws
+nothing.
+
+- **The dialog.** Nyquist… opens it: on the FRA page in the phase plot's heading beside the Loop plot list, on the
+  Impedance page in the Complex plane panel's heading before its zoom buttons. It is a floating dialog, not modal,
+  placed under its button and kept inside the window, with the title bar of interfaces.md, Section 9.10, which takes its
+  Close; Escape shuts it too. Its heading holds the Range list (on the FRA page), the switch Colour by frequency, the
+  list of colour maps and the zoom's buttons; the line under the plot is the readout. Both headings with the new button
+  stay on one line in windows 1280 and 1600 px wide.
+- **The view.** The Range list offers Fitted to the curves first, then Holding the unit circle, ±2, ±5 and ±20, all on
+  equal scales with the zoom of interfaces.md, Section 9.8. The fitted view centres the box of every point drawn, takes
+  its scale from the side that needs more units per pixel and adds a tenth, so that the curves span 1/1.1 of that side.
+  Holding the unit circle is the Loop plot panel's All points: a half-width of 1.1 times the larger of 1.2 and the
+  curves' reach, rounded up to 1, 2 or 5 times a power of ten. Another Range or another unit drops a zoomed view. The
+  Impedance page has the fitted view alone, and so no Range list. The grid takes one step along both axes, about four
+  along the shorter side, so that its cells are square on the equal scales. The Loop plot panel steps each axis apart;
+  on the pop-up that put the labels of the longer axis about 45 px apart, and the plot left one of them out once the
+  colour scale narrowed it.
+- **The FRA page's curves.** Every measurement shown in the history, as the magnitude plot draws it: its gain as the 1k
+  Norm switch shows it, in the gain's units, H2 dashed beside H1 for a stepped run with a reference input, the one
+  picked last on top; with a measurement marked Ref, each one's H1 over the reference at its own frequencies. The curve
+  fit's response of the measurement picked last is dashed in the text's colour, as on the magnitude and phase plots, and
+  a stepped run's H1 has a dot at each point, as on the panel. The unit is the magnitude plot's on its Linear scale:
+  FS/FS under full scale, the gain's ratio with a calibration, × Ref over a reference. The unit circle and the critical
+  point follow Loop margins as on the panel, $-1$ or, at Unstable at 0°, $+1$, in every Range.
+- **The Impedance page's curves.** The corrected impedance, with a dot at each point and a ring in the warning colour at
+  a flagged point as its panel draws them (the suppression flag, a representation's, left out); the uncorrected
+  impedance, dashed, while Uncorrected is ticked; and the T/S fit's, dashed, while its overlay is ticked, as
+  $Z = \lvert Z \rvert e^{j \varphi}$ from the fit's `fit_abs` and `fit_phase_deg`. Both axes are in ohms with the SI
+  prefix of the view's reach, $\mathrm{Im}\,Z$ upward. There is no unit circle and no critical point.
+- **The marks of the decades.** A dot marks each decade of frequency on every curve, interpolated against log f between
+  the two points around it. The curve that the cursor follows (on the FRA page H1 of the measurement picked last, on the
+  Impedance page the corrected impedance) carries the labels, each at the first of four places around its dot that lies
+  in the plot area and clear of the labels drawn. Where none is free, as where a curve stands still over several
+  decades, the dot goes without its label and the readout gives the frequency.
+- **Colour by frequency.** The switch is off at first, and the list of the six colour maps of `colormaps.js`, viridis
+  first, is greyed while it is off. On, every curve is drawn in segments, each in the colour of its middle frequency
+  (the geometric mean of its ends) on a logarithmic scale that spans the frequencies of every curve drawn. Its dots take
+  their own frequencies' colours, the marks of the decades become rings in the text's colour, and the scale stands in
+  the right margin, a bar 10 px wide with each decade's frequency beside it. Off, each curve keeps its colour of the
+  history or of the page's traces.
+- **The cursor and the readout.** The pointer moves the page's cursor to the main curve's point nearest it on the
+  screen, which a ring marks, so that every plot of the page reads the same point. On the FRA page the cursor follows
+  the pointer and goes when the pointer leaves, as on the page's plots and the Loop plot panel; Section 144.5 said that
+  a click would move it, which the page's plots do not do. On the Impedance page a click pins the cursor and another
+  releases it, as on its plots (ui_audit.md, IMP-32). The FRA page's readout gives the measurement's number when several
+  are shown, H1 for a run with a reference input, the frequency, the real and imaginary parts in the axes' unit with
+  four significant digits at the main curve's reach (the same digits at every point, so that the line holds still), and
+  the point's gain in dB and phase; the render check below read "#2 H1 1258.9 Hz, Re -0.00302, Im -0.02101 FS/FS, -33.46
+  dB, -98.2°". The Impedance page's readout is its Complex plane panel's, "162.2 Hz: 6.5997 Ω, -3.6893 Ω j", with the
+  stimulus level of a sweep made with the automatic level.
+- **What is kept.** The Range, the switch and the map are kept per page across reloads, as every control marked
+  `data-persist` is (`header.js`). Nothing else is saved from the pop-up.
+
+Checks. `frontend/checks/nyquist_popup_check.js` runs the module in Node with `colormaps.js`: the marks of the decades
+(interpolated, in any order of the points, with a gap beside a decade), the fitted view and the view holding the unit
+circle on equal scales, the views about the origin, the colour maps' ends, the decades' texts, and each page's order of
+scripts, style sheet and button; its 44 checks pass. `fra_page_check.js` checks the FRA page's accessor with stand-in
+measurements in 22 new checks: H1 and H2 of a run with a reference input and their real and imaginary parts, the unit, a
+second measurement on top in its own colour, the readout, the fit's response, and each measurement over a reference with
+its readout. `impedance_page_check.js` checks the Impedance page's accessor in 10: the three curves in their order, the
+fit's parts, the flags and an empty sweep. Both pass whole (402 and 259 checks).
+`frontend/checks/nyquist_popup_render_check.py` opens both pop-ups in a headless Microsoft Edge, the pages served by a
+stand-in of its own on free ports with made-up measurements, and checks the dialog, the Range list, the curves, the
+views and their equal scales, the critical point at each setting of Loop margins by the error colour's pixels, the
+pointer moving the page's cursor with both readouts, the pin, the colour scale's top in viridis and in magma, Escape and
+Close, the controls kept across a reload, and both headings at 1280 and 1600 px; its 43 checks pass, and its screenshots
+were looked at. The render checks of the decay views, the automatic level and the negative level fields, and the Node
+checks of the generator's filter editor, the replies, the information icons, the header and the main page's logic still
+pass.

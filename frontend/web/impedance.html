@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/impedance.css">
+<link rel="stylesheet" href="/static/nyquist_popup.css">
 </head>
 <body>
 <header>
@@ -200,7 +201,7 @@
             <canvas id="imp-secondary" aria-label="The representation's second value against frequency"></canvas>
         </div>
         <div class="panel plot">
-            <div class="plot-head"><h2>Complex plane</h2><span id="imp-nyquist-cursor" class="small value cursor-readout"></span></div>
+            <div class="plot-head"><h2>Complex plane</h2><span id="imp-nyquist-cursor" class="small value cursor-readout"></span><button id="imp-nyquist-open" type="button" title="Opens the Nyquist plot of the impedance on equal scales, with the uncorrected impedance and the T/S fit's while ticked">Nyquist…</button></div>
             <canvas id="imp-nyquist" aria-label="Imaginary against real part of the impedance"></canvas>
         </div>
         <div class="panel">
@@ -331,6 +332,8 @@
 <script src="/static/csvtime.js"></script>
 <script src="/static/impedance_equations.js"></script>
 <script src="/static/auto_level_ui.js"></script>
+<script src="/static/colormaps.js"></script>
+<script src="/static/nyquist_popup.js"></script>
 <script src="/static/impedance.js"></script>
 <script src="/static/save.js"></script>
 <script src="/static/splitter.js"></script>

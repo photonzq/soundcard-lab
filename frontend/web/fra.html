@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/fra.css">
+<link rel="stylesheet" href="/static/nyquist_popup.css">
 </head>
 <body>
 <header>
@@ -225,7 +226,7 @@
                             <option value="nyquist">Nyquist</option>
                             <option value="nichols">Nichols</option>
                         </select>
-                    </label>
+                    </label><button id="fra-nyquist-open" type="button" title="Opens the Nyquist plot of every measurement shown: the imaginary against the real part">Nyquist…</button>
                     <label class="fra-phase-mode small"><input id="fra-show-delay" type="checkbox" data-persist> Group delay</label>
                     <label class="fra-phase-mode small"><input id="fra-wrap-phase" type="checkbox" data-persist> Wrap at ±180°</label>
                 </span>
@@ -384,6 +385,8 @@
 <script src="/static/wf3d.js"></script>
 <script src="/static/fra_decay.js"></script>
 <script src="/static/fra_export.js"></script>
+<script src="/static/colormaps.js"></script>
+<script src="/static/nyquist_popup.js"></script>
 <script src="/static/fra.js"></script>
 <script src="/static/splitter.js"></script>
 <script src="/static/header.js"></script>

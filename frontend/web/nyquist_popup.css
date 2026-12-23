@@ -1,0 +1,7 @@
+/* The Nyquist pop-up (nyquist_popup.js; interfaces.md, Section 9.12), on the FRA page and the Impedance page: a
+   floating dialog whose plot keeps an area near square for its equal scales, the zoom's buttons at the heading's right.
+   The sizes are layout only. */
+dialog.nyq-dialog { width: 600px; }
+.nyq-head { margin-bottom: 4px; }
+.nyq-head > .zoom-tools { margin-left: auto; }
+.nyq-plot { display: block; width: 100%; height: min(460px, calc(100vh - 220px)); }

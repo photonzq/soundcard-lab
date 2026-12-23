@@ -635,7 +635,10 @@ const plots = {
     nyquist: new Plot($("nyquist"), 18, () => redraw(), {boxedAxes: true}),
 };
 const requestDraw = ScmDisplay.scheduler(["response", "strip"], due => {
-    if (due.has("response")) drawResponse();
+    if (due.has("response")) {
+        drawResponse();
+        nyquistUi.draw();  // the Nyquist pop-up with the plots, while it is open
+    }
     if (due.has("strip")) drawStrip();
 });
 const stripPlot = new Plot($("strip"), 18, () => requestDraw("strip"), {boxedAxes: true});
@@ -648,6 +651,71 @@ const impZoom = new ZoomGroup();
 for (const name of ["abs", "phase", "primary", "secondary"])
     zoomButtons("imp-" + name, new Zoom(plots[name], {group: impZoom, onChange: () => redraw()}));
 zoomButtons("imp-nyquist", new Zoom(plots.nyquist, {onChange: () => redraw()}));
+
+// The Nyquist pop-up (nyquist_popup.js; framework_plan.md, Section 144.7; interfaces.md, Section 9.12), opened by
+// Nyquist… in the Complex plane panel's heading: the device's impedance on equal scales, Im Z upward as the panel draws
+// it, with the uncorrected impedance and the T/S fit's while their boxes are ticked (nyquistCurves). The pointer on it
+// moves the page's cursor and a click pins it, as on the plots (IMP-32).
+const nyquistUi = NyquistPopup.mount({
+    id: "imp-nyq",
+    title: "Nyquist plot",
+    info: "The device's impedance with its imaginary part against its real part on equal scales, so that a circle, " +
+        "such as a loudspeaker's motional impedance, is drawn as one; Im Z upward, as the Complex plane panel draws " +
+        "it. The uncorrected impedance is dashed while Uncorrected is ticked, and the T/S fit's, from its |Z| and " +
+        "phase, while its overlay is ticked. A dot marks each decade of frequency, labelled on the corrected " +
+        "impedance; a flagged point is a ring. Colour by frequency draws every curve in the colours of its " +
+        "frequencies on a logarithmic scale, through the map chosen, with the scale beside the plot. The pointer " +
+        "moves the page's cursor to the nearest point and a click pins it, as on the plots; the line under the plot " +
+        "reads it. Nothing is saved from here.",
+    button: $("nyquist-open"),
+    ranges: ["curves"],
+    curves: () => nyquistCurves(),
+    unit: () => ({base: "Ω", si: true}),
+    labels: unit => ["Re Z (" + unit + ")", "Im Z (" + unit + ")"],
+    critical: () => null,
+    cursor: () => cursor,
+    hover: i => {
+        if (!result?.f?.length || pinned) return;
+        cursor = i;
+        redraw();
+    },
+    leave: () => {
+        if (pinned) return;
+        cursor = null;
+        redraw();
+    },
+    click: i => {
+        if (!result?.f?.length) return;
+        cursor = i;
+        pinned = !pinned && cursor !== null;
+        redraw();
+    },
+    readout: (i, q) => cursorFrequency(result.f, i) + ": " + si(q.re, "Ω") + ", " + si(q.im, "Ω") + " j" +
+        stimulusText(i),
+    empty: () => "No measurement yet",
+});
+
+// The pop-up's curves, in the order the |Z| and phase plots draw them: the uncorrected impedance (raw_re, raw_im),
+// dashed, while Uncorrected is ticked; the T/S fit's, dashed, while its overlay is ticked, as Z = |Z| e^(jφ) from the
+// fit's fit_abs and fit_phase_deg as tsOverlayCurve takes them; and the corrected impedance on top, a dot at each point
+// and a ring at a flagged one as the panel draws them, the page's cursor counting its points.
+function nyquistCurves() {
+    if (!result?.f?.length) return [];
+    const out = [];
+    if ($("show-raw").checked && result.raw_re && result.raw_im)
+        out.push({f: result.f, re: result.raw_re, im: result.raw_im, colour: cssVar(TRACES[1]), dash: true});
+    const fit = ts?.result, n = fit?.fit_f?.length;
+    if ($("ts-overlay")?.checked && fit?.ok && n && fit.fit_abs?.length === n && fit.fit_phase_deg?.length === n) {
+        const part = trig => fit.fit_abs.map((m, k) => {
+            const p = fit.fit_phase_deg[k];
+            return Number.isFinite(m) && Number.isFinite(p) ? m * trig(p * Math.PI / 180) : null;
+        });
+        out.push({f: fit.fit_f, re: part(Math.cos), im: part(Math.sin), colour: cssVar(TRACES[2]), dash: true});
+    }
+    out.push({f: result.f, re: result.z_re, im: result.z_im, colour: cssVar(TRACES[0]), dash: false, dots: true,
+              flags: result.flags.map(b => b & ~SUPPRESSION), main: true, labelled: true});
+    return out;
+}
 
 function repKeys() { return $("rep").value.split("_"); }
 $("rep").addEventListener("change", () => {

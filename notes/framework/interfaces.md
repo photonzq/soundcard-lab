@@ -2845,6 +2845,40 @@ while the field's top lies above 0, as a level in dBV or dBu can have. Values a 
 new level field of this kind takes the attribute; a field without it keeps every entry as typed. Checks:
 `frontend/checks/negative_levels_render_check.py`.
 
+### 9.12 The Nyquist pop-up shared by the FRA page and the Impedance page
+
+`frontend/web/nyquist_popup.js` draws curves of the imaginary against the real part in a floating dialog (Section 9.10),
+on equal scales with the zoom (Section 9.8), with a view fitted to the curves, a dot at each decade of frequency and,
+behind a switch, the curves coloured by frequency through a map of `colormaps.js` (framework_plan.md, Section 144.7). A
+page loads it after `plot.js`, `units.js` and `colormaps.js`, links `nyquist_popup.css`, puts a button Nyquist… in a
+plot's heading and mounts the module once. `NyquistPopup.mount(o)` builds the dialog and returns
+`{open, close, draw, isOpen, plot}`; the page calls `draw()` wherever it draws its plots again, and the pop-up draws
+only while it is open. Without a document, as in the Node checks' stand-in pages, it returns a handle that does nothing.
+Its Range list, switch and map carry `data-persist`, so that `header.js` keeps them per page. The accessor `o` holds:
+
+1. **`id`, `title`, `info`, `button`.** The prefix of the dialog's element ids (`fra-nyq`, `imp-nyq`), its title, the
+   text of its information bubble, and the button that opens it.
+2. **`ranges`.** The Range list's keys: `curves` (fitted to the curves), `circle` (holding the unit circle) and the
+   half-widths `2`, `5` and `20` on the shorter side. A list of one key is left out.
+3. **`curves()`.** The curves in drawing order, the last on top, each
+   `{f, re, im, colour, dash, dots, flags, main, labelled}`: the frequencies in Hz, the real and imaginary parts (null
+   where there is none), a CSS colour, a dashed line, a dot at each point, the points flagged (drawn as rings in the
+   warning colour), whether the page's cursor counts the curve's points (one curve at most), and whether its marks of
+   the decades carry their frequencies.
+4. **`unit()` and `labels(unit)`.** `{base, si}`: the unit of both axes and whether an SI prefix is chosen from the
+   view's reach; and the two axes' names for the unit with its prefix.
+5. **`critical()`.** Null, or `{x, label}`: the critical point on the real axis, drawn with the unit circle.
+6. **`cursor()`, `hover(i)`, `leave()`, `click(i)`.** The page's cursor, an index of the main curve's points or null;
+   the pointer nearest the main curve's point i, the pointer leaving the plot, and a click there (optional), each of
+   which the page turns into its own cursor's rules.
+7. **`readout(i, point)` and `empty()`.** The readout's HTML at the cursor, point being `{f, re, im}`; and the plot's
+   message when no curve has a point.
+
+The FRA page gives every measurement shown in the history as its magnitude plot draws it, the curve fit's response and
+the critical point of Loop margins; the Impedance page gives the corrected impedance, and the uncorrected one and the
+T/S fit's while they are ticked, in ohms with prefixes. Checks: `frontend/checks/nyquist_popup_check.js`, the two pages'
+Node checks and `frontend/checks/nyquist_popup_render_check.py` (framework_plan.md, Section 144.7).
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared
