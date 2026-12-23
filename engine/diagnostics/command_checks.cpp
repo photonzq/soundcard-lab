@@ -1890,6 +1890,44 @@ static void check_multitone_hold() {
     check("  the other held at the limit", negative[1], 0.2, 1e-15);
 }
 
+// The longest period of a periodic noise or a multitone (framework_plan.md, Section 147.5, fix B): 2^25 and 2^31,
+// which asked 16 GiB before the bound (Eq. 530), are refused before any table is built; 4096 is built as before.
+static void check_period_limit() {
+    std::printf("the periodic sources' longest period\n");
+    Generator staging;
+    gen_init(&staging, 1, 48000);
+    for (uint32_t kind : {static_cast<uint32_t>(SRK_PERIODIC_NOISE), static_cast<uint32_t>(SRK_MULTITONE)}) {
+        const char* name = kind == SRK_PERIODIC_NOISE ? "periodic noise" : "multitone";
+        for (uint32_t period : {1u << 25, 1u << 31, 4096u}) {
+            SourceRequest r = {};
+            r.kind = kind;
+            r.channel_mask = 1;
+            r.seed = 1;
+            r.amplitude = 0.1;
+            r.period = period;
+            if (kind == SRK_PERIODIC_NOISE) {
+                r.freq = 100.0;
+                r.freq2 = 1000.0;
+            } else {
+                r.sub = PHASES_SCHROEDER;
+                r.n_tones = 1;
+                r.tone_freq[0] = 1000.0;
+                r.tone_amp[0] = 0.1;
+            }
+            Source s;
+            double info = 0;
+            const char* why = "";
+            const bool built = gen_commands_build(&staging, &r, 480, &s, &info, &why);
+            if (built) gen_source_release(&s);
+            const bool want = period <= kMaxPeriod;
+            const std::string what = std::string(name) + ", period " + std::to_string(period) + ": " +
+                                     (want ? "built (1 = yes)" : "refused, naming 16777216 (1 = yes)");
+            check(what.c_str(), want ? built : !built && std::strstr(why, "16777216") != nullptr, 1, 0);
+        }
+    }
+    gen_free(&staging);
+}
+
 int main() {
     std::printf("checks of the command path\n");
     check_layout();
@@ -1909,6 +1947,7 @@ int main() {
     check_arb_table();
     check_stream();
     check_multitone_hold();
+    check_period_limit();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

@@ -5903,6 +5903,44 @@ static void check_lockin_retune() {
 // A phase offset set live (command 78; interfaces.md, Section 16.9): a demodulator of the bank turned at once without
 // settling again, a phase beyond pi taken to -pi to pi, a waiting Auto phase cancelled, the refusals; a fast
 // demodulator turned at its next packet and still valid, a retune and a new phase taken together, a Set after them.
+// The lock-in's upper bounds (framework_plan.md, Section 147.5, fix B): a time constant above 10^4 s, which past
+// 2.86e307 s made the noise bandwidth's sum loop for ever (Eq. 528), and a synchronous mean longer than 2^26 frames,
+// which at 1e-20 Hz wrapped to a buffer of no size (Eq. 529), are refused with their reasons, also by a retune, which
+// then changes nothing. The bounds are checked without allocating them: lockin_demod_problem only computes.
+static void check_lockin_limits() {
+    std::printf("lock-in: the time constant's and the synchronous mean's upper bounds\n");
+    LockinBank k;
+    lockin_init(&k, kFs, 1);
+    DemodConfig c = demod_defaults();
+    c.ref = REF_OSCILLATOR;
+    c.freq = 1000.0;
+    c.tau = 1e308;
+    const char* why = lockin_demod_problem(&k, 0, &c);
+    check("tau of 1e308 s refused, naming 10000 s (1 = yes)", why != nullptr && std::strstr(why, "10000 s"), 1, 0);
+    check("  and the demodulator not set (1 = refused)", !lockin_set_demod(&k, 0, &c, nullptr, nullptr), 1, 0);
+    c.tau = kMaxTau;
+    check("tau of 10000 s accepted (1 = yes)", lockin_demod_problem(&k, 0, &c) == nullptr, 1, 0);
+    c.poles = 0;
+    c.sync_periods = 1;
+    c.freq = 1e-20;
+    why = lockin_demod_problem(&k, 0, &c);
+    check("synchronous mean at 1e-20 Hz refused, naming 2^26 (1 = yes)", why != nullptr && std::strstr(why, "2^26"), 1,
+          0);
+    check("  and the demodulator not set (1 = refused)", !lockin_set_demod(&k, 0, &c, nullptr, nullptr), 1, 0);
+    c.freq = kFs / static_cast<double>(kMaxSyncFrames);  // exactly 2^26 frames a period
+    check("a mean of exactly 2^26 frames accepted (1 = yes)", lockin_demod_problem(&k, 0, &c) == nullptr, 1, 0);
+    c.freq = kFs / static_cast<double>(kMaxSyncFrames + 1);
+    check("a mean of 2^26 + 1 frames refused (1 = yes)", lockin_demod_problem(&k, 0, &c) != nullptr, 1, 0);
+    c.freq = 1000.0;
+    check("a mean at 1 kHz set (1 = yes)", lockin_set_demod(&k, 0, &c, nullptr, nullptr), 1, 0);
+    bool restarted = false;
+    why = lockin_retune(&k, 0, 1e-20, 0, &restarted);
+    check("its retune to 1e-20 Hz refused, naming 2^26 (1 = yes)", why != nullptr && std::strstr(why, "2^26"), 1, 0);
+    check("  the demodulator keeps 1 kHz (Hz)", k.d[0].cfg.freq, 1000.0, 0);
+    check("  and its mean's length (frames)", static_cast<double>(k.d[0].L), 48.0, 0);
+    lockin_free(&k);
+}
+
 static void check_lockin_phase() {
     std::printf("lock-in: a phase offset set live\n");
     const double fs = kFs, f = 1000.0, A = 0.2, th = 0.7;
@@ -6302,6 +6340,7 @@ int main() {
     check_lockin_stats_precise();
     check_lockin_restart();
     check_lockin_retune();
+    check_lockin_limits();
     check_feedback();
     check_stats_kept();
     check_overload_hold();

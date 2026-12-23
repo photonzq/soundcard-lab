@@ -603,7 +603,8 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
         break;
     }
     case SRK_PERIODIC_NOISE:
-        if (r->period < 16 || (r->period & (r->period - 1)) != 0) REFUSE("period: power of 2, 16 or more");
+        if (r->period < 16 || r->period > kMaxPeriod || (r->period & (r->period - 1)) != 0)
+            REFUSE("period: power of 2, 16 to 16777216");
         if (!(r->freq >= 0.0 && r->freq2 > r->freq)) REFUSE("band low must be below high");
         if (!(r->freq2 <= nyq)) REFUSE("band not in 0 to fs/2");
         if (!level_ok) REFUSE("level must be 0 or more");
@@ -616,7 +617,8 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
                                        UINT64_MAX, ramp);
         break;
     case SRK_MULTITONE:
-        if (r->period < 16 || (r->period & (r->period - 1)) != 0) REFUSE("period: power of 2, 16 or more");
+        if (r->period < 16 || r->period > kMaxPeriod || (r->period & (r->period - 1)) != 0)
+            REFUSE("period: power of 2, 16 to 16777216");
         if (r->n_tones < 1 || r->n_tones > 4) REFUSE("1 to 4 tones");
         if (r->sub > PHASES_ZERO) REFUSE("phases out of range");
         for (uint32_t i = 0; i < r->n_tones; ++i) {

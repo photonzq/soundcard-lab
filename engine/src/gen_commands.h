@@ -44,6 +44,10 @@ constexpr uint32_t kArbTableVersion = 1;
 // A table's length is limited only by its 32-bit field and memory (plan Section 57); in cycle mode any length is
 // kept, and each frame sums at most kMaxCycleHarmonics of its harmonics (generator.h).
 constexpr uint32_t kMaxArbTable = 0xFFFFFFFFu - 1u;
+// The longest period of a periodic noise or a multitone, in samples, the user's choice (notes/framework/
+// framework_plan.md, Section 147.5, fix B): its table takes 8 bytes a sample (Eq. 530), 128 MiB at this length (5.8
+// min at 48 kHz), where the 32-bit field alone would let a period of 2^31 ask for 16 GiB.
+constexpr uint32_t kMaxPeriod = 1u << 24;
 
 struct ArbTableShmHeader {
     char magic[8];

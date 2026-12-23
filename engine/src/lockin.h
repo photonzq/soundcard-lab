@@ -39,6 +39,12 @@
 
 constexpr uint32_t kMaxDemods = 8;
 constexpr uint32_t kMaxPlls = 2;
+// The longest time constant of a demodulator's filter and the longest synchronous mean, the user's choices
+// (notes/framework/framework_plan.md, Section 147.5, fix B): above about 2.86e307 s the noise bandwidth's sum starts
+// at 0 Hz and never ends (Eq. 528), and a mean of more frames than an integer holds is sized as none (Eq. 529). A
+// mean keeps 16 bytes a frame, so 2^26 frames take 1 GiB (23 min at 48 kHz).
+constexpr double kMaxTau = 1.0e4;                       // s
+constexpr uint64_t kMaxSyncFrames = uint64_t{1} << 26;  // frames
 
 enum LockinInput : uint32_t { LI_SINGLE = 0, LI_DIFFERENCE = 1 };
 enum LockinRef : uint32_t { REF_GENERATOR = 0, REF_OSCILLATOR = 1, REF_PLL = 2 };

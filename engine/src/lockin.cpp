@@ -319,15 +319,21 @@ void lockin_free(LockinBank* k) {
     std::memset(k, 0, sizeof(*k));
 }
 
-// The reference frequency h f_r of a demodulator, as far as it is known (a PLL's is known once it tracks).
-static double ref_hz(const LockinBank* k, const Demodulator* d) {
-    const DemodConfig* c = &d->cfg;
+// The reference frequency h f_r of a demodulator's settings, as far as it is known (a PLL's is known once it tracks).
+static double ref_hz_of(const LockinBank* k, const DemodConfig* c) {
     double f = 0.0;
     if (c->ref == REF_OSCILLATOR) f = c->freq;
     else if (c->ref == REF_GENERATOR) f = static_cast<double>(c->gen_step) / kTwoTo64 * k->fs;
     else if (c->ref == REF_PLL && c->pll < kMaxPlls) f = k->pll_on[c->pll] ? pll_frequency(&k->pll[c->pll]) : 0.0;
     if (f <= 0.0 && c->ref == REF_PLL && c->pll < kMaxPlls) f = k->pll[c->pll].cfg.f_start;
     return f * c->harmonic;
+}
+static double ref_hz(const LockinBank* k, const Demodulator* d) { return ref_hz_of(k, &d->cfg); }
+
+// The length in frames of a synchronous mean over `periods` periods of ref (Hz), as a double, so that a length beyond
+// any integer is seen as such (Eq. 529) before it becomes one.
+static double sync_frames(uint32_t periods, double fs, double ref) {
+    return std::round(static_cast<double>(periods) * fs / ref);
 }
 
 double lockin_ref_hz(const LockinBank* k, uint32_t j) {
@@ -428,6 +434,13 @@ const char* lockin_demod_problem(const LockinBank* k, uint32_t j, const DemodCon
     if (c->harmonic == 0) return "harmonic must be 1 or more";
     if (c->poles > 4) return "filter poles must be 0 to 4";
     if (c->poles > 0 && !(c->tau > 0.0)) return "time constant must be above 0";
+    if (c->poles > 0 && !(c->tau <= kMaxTau)) return "time constant must be at most 10000 s";
+    if (c->poles == 0) {  // the synchronous mean's length, at the reference frequency as far as it is known
+        const double f = ref_hz_of(k, c);
+        if (f > 0.0 && !(sync_frames(c->sync_periods > 0 ? c->sync_periods : 1, k->fs, f) <=
+                         static_cast<double>(kMaxSyncFrames)))
+            return "synchronous mean longer than 2^26 frames: a higher frequency or fewer periods";
+    }
     if (c->ref > REF_PLL) return "reference kind out of range";
     if (c->ref == REF_PLL && c->pll >= kMaxPlls) return "no such PLL for the reference";
     if (c->ref == REF_OSCILLATOR && !(c->freq > 0.0)) return "oscillator Hz must be above 0";
@@ -459,8 +472,9 @@ bool lockin_set_demod(LockinBank* k, uint32_t j, const DemodConfig* c, double* e
     d->ref_hz = ref_hz(k, d);
     if (c->poles == 0) {
         if (!(d->ref_hz > 0.0) || c->sync_periods == 0) return d->enabled = false;
-        d->L = static_cast<uint64_t>(std::llround(c->sync_periods * k->fs / d->ref_hz));
-        if (d->L < 2) d->L = 2;
+        const double L = sync_frames(c->sync_periods, k->fs, d->ref_hz);
+        if (!(L <= static_cast<double>(kMaxSyncFrames))) return d->enabled = false;  // lockin_demod_problem says why
+        d->L = L < 2.0 ? 2 : static_cast<uint64_t>(L);
         d->sbuf = static_cast<double*>(std::calloc(2 * static_cast<size_t>(d->L), sizeof(double)));
         if (!d->sbuf) return d->enabled = false;
     } else {
@@ -482,6 +496,10 @@ const char* lockin_retune(LockinBank* k, uint32_t j, double freq, uint64_t index
     if (d->cfg.ref != REF_OSCILLATOR) return "reference is not an oscillator";
     if (!(freq > 0.0)) return "oscillator Hz must be above 0";
     if (!(freq * d->cfg.harmonic < 0.5 * k->fs)) return "h times Hz must be below fs/2";
+    // a synchronous mean's new length, checked before anything changes (Eq. 529; kMaxSyncFrames)
+    const double L_new = d->cfg.poles == 0 ? sync_frames(d->cfg.sync_periods, k->fs, freq * d->cfg.harmonic) : 0.0;
+    if (!(L_new <= static_cast<double>(kMaxSyncFrames)))
+        return "synchronous mean longer than 2^26 frames: a higher frequency or fewer periods";
     const uint64_t step = nco_step(freq, k->fs);
     // the phase at `index` is kept: base' + step' index = base + step index (64-bit, wrapping)
     d->osc_base += (d->osc_step - step) * index;
@@ -489,7 +507,7 @@ const char* lockin_retune(LockinBank* k, uint32_t j, double freq, uint64_t index
     d->cfg.freq = freq;
     d->ref_hz = ref_hz(k, d);
     if (d->cfg.poles == 0) {  // the mean's length is a whole number of the new periods: it starts again at it
-        const uint64_t L = static_cast<uint64_t>(std::llround(d->cfg.sync_periods * k->fs / d->ref_hz));
+        const uint64_t L = static_cast<uint64_t>(L_new);
         double* b = static_cast<double*>(std::calloc(2 * static_cast<size_t>(L < 2 ? 2 : L), sizeof(double)));
         if (!b) return "no memory for the mean";
         std::free(d->sbuf);
