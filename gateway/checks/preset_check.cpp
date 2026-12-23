@@ -812,6 +812,37 @@ void check_sti_levels() {
 
 }  // namespace
 
+// ---- a malformed preset (framework_plan.md, Section 147) -------------------------------------------------------------
+
+// Fix A: JSON nested deeper than 64 levels is refused when it is read (gateway/CMakeLists.txt), a preset as "not JSON"
+// and a page message as no message, so that no value deep enough to overflow a recursive copy reaches the handlers.
+// The outermost object is level 1; a Sweeps' setting holding `arrays` nested arrays sits at level 3 + arrays.
+std::string deep_preset(int levels) {
+    const int arrays = levels - 3;
+    return "{\"format\":\"soundcard-preset\",\"sections\":{\"sweeps\":{\"levels\":" + std::string(arrays, '[') +
+           std::string(arrays, ']') + "}}}";
+}
+void check_nesting_limit() {
+    std::printf("a preset or a message nested too deep (fix A)\n");
+    for (int levels : {64, 65, 10000}) {
+        yyjson_doc* d = preset_parse(deep_preset(levels));
+        const bool read = d != nullptr;
+        if (d) yyjson_doc_free(d);
+        report(read == (levels <= 64), "a preset nested " + std::to_string(levels) + " levels read (1 = yes)",
+               read ? "1" : "0", levels <= 64 ? "1" : "0");
+    }
+    for (int levels : {64, 65, 100000}) {
+        const int arrays = levels - 2;  // the message object 1, its settings object 2
+        const std::string text = "{\"type\":\"sweep\",\"action\":\"settings\",\"settings\":{\"levels\":" +
+                                 std::string(arrays, '[') + std::string(arrays, ']') + "}}";
+        Msg m;
+        const bool read = msg_parse(text.data(), text.size(), &m);
+        if (read) msg_free(&m);
+        report(read == (levels <= 64), "a page message nested " + std::to_string(levels) + " levels read (1 = yes)",
+               read ? "1" : "0", levels <= 64 ? "1" : "0");
+    }
+}
+
 int main() {
     gw_init(30.0);
     gw_lock();  // every part's function runs with the lock held
@@ -830,6 +861,7 @@ int main() {
     check_format_document();
     check_sti_levels();
     check_asio_and_buffers();
+    check_nesting_limit();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

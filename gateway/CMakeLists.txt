@@ -27,6 +27,12 @@ endif()
 # yyjson (MIT licence): JSON reading and writing.
 add_library(yyjson STATIC third_party/yyjson/yyjson.c)
 target_include_directories(yyjson PUBLIC third_party/yyjson)
+# Every reading (a preset, a page message, a calibration or an impedance set, the store) refuses JSON nested deeper
+# than 64 levels, the user's choice (notes/framework/framework_plan.md, Section 147.5, fix A): a value nested some
+# 10^4 deep would otherwise overflow the stack where it is copied by recursion. The program's own JSON nests 11 deep
+# at most. yyjson leaves the outermost array or object out of its count and refuses a nested level at or above its
+# limit, so 64 lets 64 levels through, the outermost one included (preset_check.cpp, check_nesting_limit).
+target_compile_definitions(yyjson PUBLIC YYJSON_READER_DEPTH_LIMIT=64)
 
 file(GLOB GATEWAY_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 list(REMOVE_ITEM GATEWAY_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
