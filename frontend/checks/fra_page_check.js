@@ -85,8 +85,16 @@ function element(id, props = {}) {
         id, tagName: (props.tagName || "div").toLowerCase(), value: "", checked: false, hidden: false, disabled: false,
         title: "", className: "", style: {}, dataset: {}, options: [], children: [], offsetParent: {}, max: 1,
         selectedIndex: 0, attrs: {}, listeners: {},
-        addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
-        dispatch(type, ev = {}) { for (const fn of this.listeners[type] || []) fn(Object.assign({target: this}, ev)); },
+        // listeners in the browser's order: those for the capture phase first, each kind in the order added
+        addEventListener(type, fn, opts) {
+            const capture = opts === true || !!(opts && opts.capture);
+            (this.listeners[type] = this.listeners[type] || []).push({fn, capture});
+        },
+        dispatch(type, ev = {}) {
+            const list = this.listeners[type] || [];
+            for (const l of [...list.filter(x => x.capture), ...list.filter(x => !x.capture)])
+                l.fn(Object.assign({target: this}, ev));
+        },
         replaceChildren(...kids) {
             this.children = kids;
             this._text = undefined;
@@ -1937,6 +1945,83 @@ process.exitCode = failed.length ? 1 : 0;
         run(`FraHistory.toggleRef(${idA})`);
         run(`FraHistory.remove(${idB}); FraHistory.remove(${idA}); displayResult();`);
         check("no measurement shown: no curves (count)", run("nyquistCurves().length"), 0, 0);
+    }
+
+    // ---- the curve fit over a band (framework_plan.md, Section 146.5) ---------------------------------------------
+    // A measurement with two fits of the list over two bands and an older fit entry without its measurement's id, as
+    // Add to the list makes them: the band shaded while a fit is picked, its curve split at its band, the dialog's
+    // measurement, Zoom to band and Undo, a fit deleted alone, and Delete of the measurement taking its fits.
+    console.log("the curve fit over a band: its entry, its band, the dialog's measurement, Delete (Section 146.5)");
+    {
+        const run = code => vm.runInContext(code, sandbox);
+        if (run("!!FraHistory.ref()")) run("FraHistory.toggleRef(FraHistory.ref().id)");
+        const f = [100, 200, 300, 400, 500, 600], db = [0, -1, -2, -3, -4, -5], deg = [0, -10, -20, -30, -40, -50];
+        const m = {type: "fra_result", run: 0, method: "stepped", output: 0, response: 0, reference: -1,
+                   normalized: false, stored_only: true, level_dbfs: -20, rows: [f, db, deg]};
+        const idM = run(`FraHistory.addOwn("check:band-m", Date.now(), ${JSON.stringify(m)}, false).id`);
+        const noM = run(`FraHistory.get(${idM}).no`);
+        const fitOf = (region, fromId) => ({type: "fra_result", run: 0, method: "stepped", output: 0, response: 0,
+            reference: -1, normalized: false, stored_only: true, rows: [f, db, deg], unwrapped_phase_deg: deg,
+            synthesized: {name: `fit of #${noM}`, from: noM, ...(fromId === null ? {} : {from_id: fromId}),
+                          table: {gain: 1, delay: 0, poles: [[-300, 0]], zeros: []}, region, shown_db: 0,
+                          outcome: {why: "good", free_poles: 1, free_zeros: 0, chi2_nu: 1, steps: [[1, 0, 1]],
+                                    cancelled: 0}}});
+        const add = (key, r) => run(`FraHistory.addOwn("${key}", Date.now(), ${JSON.stringify(r)}, false, true).id`);
+        const idA = add("check:band-a", fitOf([150, 420], idM)), idB = add("check:band-b", fitOf([450, 650], idM));
+        const idOld = add("check:band-old", fitOf([150, 420], null));
+        const noA = run(`FraHistory.get(${idA}).no`);
+        run(`for (const e of FraHistory.shown()) if (![${idM}, ${idA}, ${idB}, ${idOld}].includes(e.id)) ` +
+            "FraHistory.toggle(e.id)");
+        run(`FraHistory.pick(${idA}); displayResult();`);
+        const fm = run("(() => { const m = fitMeasurement(); return m ? [m.entry.id, m.picked && m.picked.id] : null; })()");
+        check("a fit of the list picked: the dialog fits the measurement it came from, the fit given as picked (1 = yes)",
+              fm && fm[0] === idM && fm[1] === idA ? 1 : 0, 1, 0);
+        const sb = run("(() => { const b = shadedBand(FraHistory.last(), null); return b && [b.lo, b.hi, b.colour]; })()");
+        checkText("  its band shaded, in its colour", JSON.stringify(sb),
+                  JSON.stringify([150, 420, run(`cssVar(historyColourVar(${idA}))`)]));
+        const sp = run(`(() => { const r = shownResult(FraHistory.get(${idA}));
+            return splitFit(r, [{f: r.rows[0], v: r.rows[1], colour: "c", dash: false, hollow: false, label: "",
+                                 swept: false}]).map(x => ({v: x.v, dash: x.dash, swept: x.swept, readout: x.readout,
+                                                           domain: x.domain, rv: x.readoutV})); })()`);
+        check("  its curve as two series: dashed outside its band, then solid inside it (count)", sp.length, 2, 0);
+        checkText("  outside: dashed, no markers, no readout, no range",
+                  JSON.stringify([sp[0].dash, sp[0].swept, sp[0].readout, sp[0].domain]), "[true,true,false,false]");
+        checkText("  the values outside, joined to the solid part at the band's own points", JSON.stringify(sp[0].v),
+                  "[0,-1,null,-3,-4,-5]");
+        checkText("  inside: the band's values, the readout over the whole curve", JSON.stringify([sp[1].v, sp[1].rv]),
+                  JSON.stringify([[null, -1, -2, -3, null, null], db]));
+        run(`FraHistory.pick(${idM}); displayResult();`);
+        check("the measurement picked: no band shaded (1 = none)", run("shadedBand(FraHistory.last(), null) === null") ?
+              1 : 0, 1, 0);
+        check("  nor for the dialog's table over the whole span (1 = none)",
+              run("shadedBand(FraHistory.last(), {band: [100, 600]}) === null") ? 1 : 0, 1, 0);
+        checkText("  the dialog's table over a band: shaded in the text's colour",
+                  JSON.stringify(run("(() => { const b = shadedBand(FraHistory.last(), {band: [200, 300]}); " +
+                                     "return b && [b.lo, b.hi, b.colour]; })()")),
+                  JSON.stringify([200, 300, run('cssVar("--text")')]));
+        run(`FraHistory.pick(${idOld}); displayResult();`);
+        check("an older fit entry, without its measurement's id, picked: nothing for the dialog to fit (1 = null)",
+              run("fitMeasurement() === null") ? 1 : 0, 1, 0);
+        const steps0 = run("responseZoom.steps.length");
+        run("zoomFrequencies(184.4, 488)");
+        checkText("Zoom to band: the frequency plots' view", JSON.stringify(run("responseZoom.x")), "[184.4,488]");
+        check("  one more Undo step (count)", run("responseZoom.steps.length") - steps0, 1, 0);
+        run("responseZoom.undo()");
+        checkText("  Undo: the view before it", String(run("responseZoom.x")), "null");
+        check("a fit of the list deleted alone: nothing else goes (count)", run(`FraHistory.remove(${idB}).length`), 0, 0);
+        check("  its measurement and the other fit stay (1 = yes)",
+              run(`!!FraHistory.get(${idM}) && !!FraHistory.get(${idA})`) ? 1 : 0, 1, 0);
+        run(`FraHistory.pick(${idM}); displayResult();`);
+        $("hist-del").dispatch("click");
+        check("Delete of the measurement: its fit goes with it (1 = both gone)",
+              run(`FraHistory.get(${idM}) === null && FraHistory.get(${idA}) === null`) ? 1 : 0, 1, 0);
+        check("  the older entry without its measurement's id stays (1 = yes)", run(`!!FraHistory.get(${idOld})`) ? 1 : 0,
+              1, 0);
+        checkText("  the note line names what went", $("history-note").textContent, `Deleted #${noM} and its fit, #${noA}`);
+        $("history-list").dispatch("click");
+        check("  and gives it up at the next action in the list (1 = yes)",
+              $("history-note").textContent.startsWith("Deleted") ? 0 : 1, 1, 0);
+        run(`FraHistory.remove(${idOld}); displayResult();`);
     }
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

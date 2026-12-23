@@ -1,8 +1,9 @@
 // Checks of the FRA page's curve fit in the page (web/fra_fit.js; framework_plan.md, Section 111.15): the forms of a
 // table against the 35670A's own example and against the function they stand for, the frequency scale, the gain's
 // correction when a root far above the band is deleted, the roots typed in, the synthesis, the warning for a resonance
-// with too few points, the map's s-plane mode (web/polezero.js), and the dialog's stand-in without a document. Each
-// check prints its value, the reference, the error and the tolerance. No browser.
+// with too few points, the map's s-plane mode (web/polezero.js), the dialog's stand-in without a document, and a fit's
+// band (framework_plan.md, Section 146.5): its words, the region from a view, the view around a band, an entry's band
+// and a curve split at its band. Each check prints its value, the reference, the error and the tolerance. No browser.
 //
 //     node frontend/checks/fra_fit_check.js
 "use strict";
@@ -192,6 +193,34 @@ console.log("9. The dialog without a document (a page check's stand-in): the set
     check("a setting followed (poles)", ui.value().poles, 6, 0);
     checkText("no overlay", String(ui.overlay()), "null");
     checkText("a synthesized entry's words", FraFit.synthesizedName({synthesized: {name: "fit of #5"}}), "fit of #5");
+}
+
+console.log("A fit's band (framework_plan.md, Section 146.5)");
+{
+    checkText("the band in words, both in Hz", M.bandText(201.587, 446.06), "201.6 to 446.1 Hz");
+    checkText("  both in kHz", M.bandText(1500, 3800), "1.5 to 3.8 kHz");
+    checkText("  across 1 kHz", M.bandText(500, 1200), "500 Hz to 1.2 kHz");
+    checkText("  no band", M.bandText(NaN, 3), "");
+    checkText("the region from a view, at four significant digits", JSON.stringify(M.regionFromView([198.7349, 452.016])),
+              "[198.7,452]");
+    checkText("  no view: none", String(M.regionFromView(null)), "null");
+    checkText("  a view upside down: none", String(M.regionFromView([450, 200])), "null");
+    const z = M.zoomAround(200, 450);
+    check("the view around a band: its log span 1.2 times the band's", Math.log(z[1] / z[0]) / Math.log(450 / 200), 1.2,
+          1e-12);
+    check("  centred on the band's on a log scale (Hz)", Math.sqrt(z[0] * z[1]), Math.sqrt(200 * 450), 1e-9);
+    checkText("an entry's band", JSON.stringify(M.entryBand({synthesized: {region: [201.6, 446.1]}})), "[201.6,446.1]");
+    checkText("  an entry without one, or a measurement: none",
+              `${M.entryBand({synthesized: {name: "table 1"}})} ${M.entryBand({rows: []})}`, "null null");
+    const f = [100, 200, 300, 400, 500], v = [1, 2, 3, 4, 5];
+    const sp = M.splitAtBand(f, v, [150, 420]);
+    checkText("a curve split at its band: inside, the points within it", JSON.stringify(sp.inside), "[null,2,3,4,null]");
+    checkText("  outside, the points beyond it up to the nearest inside, so that the parts join",
+              JSON.stringify(sp.outside), "[1,2,null,4,5]");
+    checkText("  a band without a point inside: all of it outside", JSON.stringify(M.splitAtBand(f, v, [210, 290]).outside),
+              "[1,2,3,4,5]");
+    checkText("the stand-in dialog draws the fits outside their bands (beyond)", String(FraFit.mount({}).beyond()),
+              "true");
 }
 
 console.log(failed.length ? `${failed.length} checks failed` : "all checks passed");
