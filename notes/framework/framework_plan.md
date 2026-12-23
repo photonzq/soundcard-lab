@@ -34108,6 +34108,230 @@ them. What goes, and what an older preset or program then meets:
 Two choices remain for the build: which inputs the page offers in a browser that does not hold the main page's ticks
 (Section 145.8), and the record lengths, the average's modes and counts and their defaults.
 
+### 145.10 The active channels as a setting of the gateway, and a correlation with the generator's signal
+
+The user chose where the page's list of channels comes from, in place of the main page's ticks kept in one browser
+(Section 145.8), and asked whether an input can be correlated with the generator's signal.
+
+**The active channels, a setting of the gateway for every page.**
+
+- The gateway holds a list of the active channels, the inputs and, where they matter, the outputs, as one setting for
+  every page and every browser. The correlation page builds its entries from it: an autocorrelation for each active
+  input, a cross-correlation for each pair of active inputs, and, below, one for each active output with each active
+  input.
+- Each browser keeps a copy and writes it to the gateway, by the rule of the kept forms (`follow.js`, `ScmFollow`;
+  Section 86.14): while the gateway holds none, as after it starts, a page sends the copy its browser kept; once the
+  gateway holds one, every page follows it, the field with the focus and a change sent but not yet shown held back, and
+  the browser's copy follows it too. A page opened in another browser then shows the same list.
+
+How the list stands to the main page's scope and spectrum ticks, which pick the channels each plot draws and are kept in
+one browser now (`scm-ui:/:plot-scope-hidden`, `scm-ui:/:plot-spectrum-hidden`), is a case for the user:
+
+- **One list for both.** The active channels replace the scope's and the spectrum's ticks: both plots draw the active
+  channels, and ticking a channel on the main page changes the list every page uses.
+- **The list around the ticks.** The active channels are set in one place (the main page's Input and Output panels, or
+  the Settings dialog), and the scope's and the spectrum's ticks keep choosing, per plot and in the browser as now,
+  among the active channels only.
+
+**A correlation with the generator's signal: possible, from the output ring.**
+
+- **The signal is there.** The engine writes every sample it gives the output device into the output stream's ring,
+  which the Generator page's preview reads now (`preview_monitor`, the trace `out_scope`: "the samples given to the
+  output device"). An output channel can therefore be one side of a pair, as an input is.
+- **Aligned by the offset between the rings.** The input and the output rings count their own frames. The averager pairs
+  the input's frames from $n_\mathrm{in}$ with the output's from $n_\mathrm{out} = n_\mathrm{in} - \Delta$ (Eq. 14),
+  $\Delta$ being the offset between the two streams: the FRA's delay kept (command 79, which the engine holds; Section
+  89.7) or the gateway's offset record (`delta` in the state, measured by the loopback probe or typed; Section 18),
+  handed to the averager with its settings. The engine's cross-spectrum of a stimulus and a response aligns its two
+  signals the same way (`engine/src/xspectrum.h`). With $\Delta$ measured over a cable loopback, the peak then gives the
+  delay of the device under test beyond the interface's own loop; with no offset, the lag holds the whole loop's
+  latency, the output's queue and the input's buffer, which the lags must reach (29.87 ms at 8192 points at 48 kHz with
+  the circular form; a longer record or the linear form of Eq. 527 beyond).
+- **One clock.** The output and the input run at one rate on one device clock, as the Sweeps runner already requires one
+  rate. With two devices whose clocks differ by $\varepsilon$, the lag moves by $\varepsilon f_s$ frames each second,
+  $50 \times 10^{-6} \times 48\,000 = 2.4$ frames a second for 50 ppm at 48 kHz, and a long average smears the peak by
+  as much.
+- **What it shows.** With a broadband stimulus, noise, an MLS or a sweep, the correlation of an output with an input is
+  the path's impulse response convolved with the stimulus's own autocorrelation: its peak gives the path's delay and its
+  shape that of the impulse response; the phase transform keeps the delay's peak sharp whatever the stimulus's colour.
+  With music it gives the delay through the device while it plays. With a tone it repeats at the tone's period, as the
+  sine of Figure 428 does. Its counterpart in frequency, the cross-spectrum over the stimulus's power,
+  $H_1 = G_{xy}/G_{xx}$, is what `xspectrum.h` gives the FRA.
+- **A loopback input does it already.** An interface whose inputs include a digital loopback of its outputs, as the
+  E2x2, carries the generator's signal on an input, so a pair of that input and an analog input gives the same
+  correlation on one ring and one clock, with no offset to apply.
+- **What it takes.** The averager reads the output ring as well as the input ring, which the engine's live analysis does
+  not do now (it reads the capture streams; the gateway's preview reads the output mapping); the offset comes with its
+  settings; the page lists "Out 1 - Ch 1 cross" and its like for the active outputs, and says whether the lags are
+  aligned by an offset and by which.
+
+The cases left:
+
+- **The active list and the main page's ticks:** one list for both, or the list around the ticks (above).
+- **The offset of an output's pair:** the FRA's delay kept, the gateway's offset record, or none, the lag then holding
+  the loop's latency; or the page offering the three.
+- **Which outputs are active:** those a source plays on, as the gateway knows from the sources' outputs, or those ticked
+  in the list.
+- **The record lengths, the average's modes and counts, and their defaults,** set when the page is built.
+
+### 145.11 The user's choice: the active list around the plots' ticks
+
+The user chose the list around the ticks (Section 145.10). The active channels are set in one place and held by the
+gateway for every page; the main page's scope and spectrum ticks go on choosing, per plot and in the browser as now, but
+among the active channels only. What follows:
+
+- **The plots.** A channel made inactive leaves both plots and their ticks; its tick stays in the browser
+  (`scm-ui:/:plot-scope-hidden`, `scm-ui:/:plot-spectrum-hidden`), so that the channel comes back as it was when it is
+  made active again. The ticks' rule of channels 1 and 2 until a box is ticked (Section 68) applies among the active
+  channels.
+- **The Measurements tables** take the channels the scope or the spectrum shows (Section 68), so they follow the active
+  channels through the ticks.
+- **The correlation page** offers its entries from the active channels alone (Section 145.10), each computed only while
+  ticked there (Section 145.8).
+
+**Where the active channels are set.** The list bounds what the pages offer, and its boxes come from the channels of the
+open input and output streams, which the device and its mode fix. Two places can hold it:
+
+- **The Settings dialog.** A row of boxes for the input's channels and one for the output's, in the dialog's audio
+  interface section beside the devices (`settings.js`; interfaces.md, Section 9.7). The dialog is the same on every
+  page, behind the header's gear, so the list is set from any page, the correlation page included, without leaving it;
+  it sits with the stream settings whose channels it lists, and a new device or mode changes its boxes in the same
+  place. It is one click away from the plots, so the main page's Input and Output panels say which channels are active
+  in their lines (`in-line`, `out-line`).
+- **The main page's Input and Output panels.** The same boxes in the two panels, which show the streams now without
+  choosing them (Section 78). They sit beside the plots whose ticks they bound, but the two panels are folds, the Input
+  panel shut unless the input has a problem (`proc-fold`, `out-fold`), and from another page the list is changed only by
+  going to the main page, unless that page shows the boxes as well.
+
+I suggest the Settings dialog: the list is a setting of the gateway for every page, as the streams are, and every page
+has the dialog.
+
+**Which other pages honour the list.** Besides the main page and the correlation page, eight pages choose a channel from
+all the stream's channels now: the lock-in's input (`li-input`), the FRA's response and reference (`fra-response`,
+`fra-reference`), the Sweeps' input (`sw-input`), the Impedance page's U1 and U2 (`imp-u1`, `imp-u2`), the channel of a
+new meter or meter trace (`mt-add-ch`, `mt-tr-ch`), the XY page's X and Y inputs (`xy-x`, `xy-y`), the Filters page's
+channel when each channel has its own filter (`f-channel`), and the calibration's reference input for matching channels
+(`cal-comp-rchan`). The cases:
+
+- **The main page and the correlation page only.** The eight pages keep offering every channel. Nothing changes on them,
+  and an inactive channel can still be measured there; the list then means the channels the live plots draw and the
+  correlation page correlates.
+- **Every page that offers a channel.** The eight pages offer the active channels only, so one setting takes unused
+  channels, such as the E2x2's digital loopbacks, out of every list. A channel a page uses can then become inactive
+  under it: the page keeps it and says so, or stops what uses it, a rule for each page; a preset that names an inactive
+  channel loads it so or reports it (Sections 86.8 to 86.16); the eight pages and their checks change.
+- **The views but not the measurements.** The XY page and the meters, which show the live signal, follow the list; the
+  lock-in, the FRA, the Sweeps, the Impedance page, the Filters page and the calibration, which name a channel for a run
+  or a file, keep every channel.
+
+I suggest the main page and the correlation page only for the first build: the measuring pages and their presets name
+their channel for a run, so a list that takes it away under them needs a rule on each page, and widening the list to
+more pages later breaks nothing.
+
+The other choices left:
+
+- **The offset of an output's pair** and **which outputs are active** (Section 145.10).
+- **The record lengths, the average's modes and counts, and their defaults,** set when the page is built.
+
+### 145.12 The user's choices: the list in the Settings dialog and on every page, three offsets, outputs ticked
+
+The user chose the four cases of Sections 145.10 and 145.11:
+
+- **The list is set in the Settings dialog.** A row of boxes for the input's channels and one for the output's, in the
+  audio interface section beside the devices (`settings.js`; interfaces.md, Section 9.7), the same on every page behind
+  the header's gear. The main page's Input and Output panels say which channels are active in their lines (`in-line`,
+  `out-line`).
+- **Every page that offers a channel honours it.** Besides the main page's scope and spectrum ticks and the correlation
+  page, the lists of the lock-in (`li-input`, and the PLLs' inputs), the FRA (`fra-response`, `fra-reference`), the
+  Sweeps (`sw-input`), the Impedance page (`imp-u1`, `imp-u2`), the meters (`mt-add-ch`, `mt-tr-ch`), the XY page
+  (`xy-x`, `xy-y`), the Filters page (`f-channel`) and the calibration (`cal-comp-rchan`) offer the active channels
+  only, and so do the main page's own lists of an input, the trigger's and the spectrogram's.
+- **The page offers the three offsets of an output's pair:** the FRA's delay kept (command 79), the gateway's offset
+  record (`delta`, Section 18), or none, the lag then holding the loop's latency; the page says which aligned the lags.
+- **The active outputs are those ticked in the list,** with the inputs, whether a source plays on them or not.
+
+Honouring the list on every page opens three cases, because a page, a run or a preset can name a channel that the list
+leaves out. They are cases for the user, each with a suggestion.
+
+**A channel made inactive under a page that uses it.** A demodulator or a PLL on input 3, the FRA's response, a sweep
+running on input 3, a meter's panel, the Impedance page's U2, the XY page's Y, the trigger's input: the list can drop
+that channel while it is in use, from the Settings dialog on any page and in any browser.
+
+- **Kept and marked.** What is set or running keeps its channel; the page's list shows it as "Ch 3 (not active)" and
+  offers only the active channels for a new choice. Nothing stops behind the user's back, and a run in another browser
+  goes on; the list then limits what can be chosen, not what is computed.
+- **Stopped and moved.** The page stops what uses the channel (a demodulator off, a run ended, a panel removed) and its
+  list moves to the first active channel. The pages then compute only active channels, but a change in the Settings
+  dialog on one page ends a run on another, perhaps in another browser.
+- **Runs kept, live uses moved.** A run with a start and an end (the FRA, the Sweeps, the Impedance page, the
+  calibration) keeps its channel until it ends, then its list moves; a live use (the lock-in's demodulators and PLLs,
+  the meters, the XY page, the trigger, the spectrogram) moves to the first active channel at once.
+
+I suggest kept and marked: a setting changed on one page should not end what another page is doing, and the mark tells
+the user at once why the channel is still used.
+
+**The presets.** The list is a setting of the gateway, as the streams are, and the presets name channels in many
+sections: the trigger's and the spectrogram's input, the PLLs, the lock-in's demodulators, the meters' panels and trend,
+the FRA's response and reference, the Sweeps' and the Impedance page's inputs (preset file format, Section 7). Two
+questions:
+
+- **Whether a preset carries the list.** Yes: in `audio_interface`, beside the streams, loaded right after them (preset
+  file format, Section 4.4), so that every later item is checked against the list loaded; a preset then restores the
+  channels shown as well as the settings. No: the list stays as set when a preset loads, and a preset saved on one setup
+  does not hide channels on another.
+- **An item that names a channel the list leaves out.** Skipped alone with its reason in the report, as an input number
+  the device lacks is now (preset file format, Section 4.5); or set, with the channel made active and a line in the
+  report; or set and kept as the first case has it, marked "not active", with a line in the report.
+
+I suggest that a preset carries the list, and that an item naming a channel it leaves out is set and kept as the first
+case has it, with a line in the report: the preset then restores what was saved, and no item is lost to the list.
+
+**The list when the streams change.** The list names channels by number, and a new input or output device, or a new
+mode, can change how many there are. While neither the gateway nor the browser holds a list, as at the first start,
+every channel is active.
+
+- **Kept by number.** Channels within the new count keep their state, channels beyond the old count come in active, and
+  numbers beyond the new count drop out, to come back active. Simple, but a channel hidden on one device (the E2x2's
+  digital loopbacks, inputs 3 to 6) hides the same number on the next device.
+- **All active on each change.** Every new device or mode starts with every channel active, and the user hides again
+  what is not wanted. Nothing carries over by mistake, but hiding is redone after each change.
+- **Kept per device.** The gateway, and each browser's copy, keep one list for each device by its name, restored when
+  that device opens again; a device seen for the first time starts with every channel active. What to hide is usually a
+  property of the device, its loopbacks or its unused digital channels, so the list follows the device; the kept copy
+  grows a table of devices.
+
+I suggest kept per device: the channels one hides are those a device has and does not use, so the choice belongs to the
+device, and a device met for the first time shows everything.
+
+### 145.13 The user's choices: kept and marked, presets that carry the list, one list for each device
+
+The user took the suggestion in each of the three cases of Section 145.12:
+
+- **A channel made inactive under a page that uses it is kept and marked.** What is set or running keeps its channel,
+  and nothing stops; the page's list shows it as "Ch 3 (not active)" and offers only the active channels for a new
+  choice. The engine and the gateway go on computing what uses it, so the list limits what can be chosen, not what is
+  computed. The views are the exception that Section 145.11 already makes: the main page's scope and spectrum draw the
+  active channels only, an inactive channel's tick kept in the browser so that it comes back as it was, and the
+  correlation page, which builds its entries from the list (Section 145.10), drops an entry on an inactive channel the
+  same way, its tick kept.
+- **A preset carries the list, and an item naming a channel it leaves out is set and marked.** The preset's
+  `audio_interface` holds the active inputs and outputs of the devices it names, loaded right after the streams (preset
+  file format, Section 4.4), so that every later item is checked against the list loaded. An item naming a channel that
+  list leaves out is set, kept and marked as above, with a line in the report; an item naming a channel the device lacks
+  is skipped as now (preset file format, Section 4.5). Saving writes the lists in force for the devices open.
+- **One list for each device.** The gateway, and each browser's copy, keep a list for each device by its name as the
+  Settings dialog shows it, restored when that device opens again; a device seen for the first time starts with every
+  channel active, and so does every device while neither the gateway nor the browser holds a list. The browser's copy
+  holds the whole table and is written back by the rule of the kept forms (`follow.js`, Section 86.14), so a gateway
+  started afresh gets the table from the first page that connects.
+
+What the build adds to the interfaces, to be written into interfaces.md and preset_file_format.md with the code: the
+gateway's state carries the lists of the open devices and the Settings dialog sets them by a message of its own; every
+page's channel list reads them and marks a channel in use that they leave out; the preset's `audio_interface` gains the
+lists; the correlation page's settings carry the offset chosen for the output pairs (Section 145.12).
+
+Left, to be set when the page is built: the record lengths, the average's modes and counts, and their defaults.
+
 ## 146. The curve fit over a band taken from the zoom, several fits of one measurement, each band shown (design)
 
 The user asked whether the curve fit can be applied to one selected resonance only, then asked for a plan: "let's plan
