@@ -434,12 +434,12 @@ const char* lockin_demod_problem(const LockinBank* k, uint32_t j, const DemodCon
     if (c->harmonic == 0) return "harmonic must be 1 or more";
     if (c->poles > 4) return "filter poles must be 0 to 4";
     if (c->poles > 0 && !(c->tau > 0.0)) return "time constant must be above 0";
-    if (c->poles > 0 && !(c->tau <= kMaxTau)) return "time constant must be at most 10000 s";
+    if (c->poles > 0 && !(c->tau <= kMaxTau)) return "time constant at most 10000 s";  // a reply holds 31 characters
     if (c->poles == 0) {  // the synchronous mean's length, at the reference frequency as far as it is known
         const double f = ref_hz_of(k, c);
         if (f > 0.0 && !(sync_frames(c->sync_periods > 0 ? c->sync_periods : 1, k->fs, f) <=
                          static_cast<double>(kMaxSyncFrames)))
-            return "synchronous mean longer than 2^26 frames: a higher frequency or fewer periods";
+            return "mean longer than 2^26 frames";  // a synchronous mean; a reply holds 31 characters
     }
     if (c->ref > REF_PLL) return "reference kind out of range";
     if (c->ref == REF_PLL && c->pll >= kMaxPlls) return "no such PLL for the reference";
@@ -499,7 +499,7 @@ const char* lockin_retune(LockinBank* k, uint32_t j, double freq, uint64_t index
     // a synchronous mean's new length, checked before anything changes (Eq. 529; kMaxSyncFrames)
     const double L_new = d->cfg.poles == 0 ? sync_frames(d->cfg.sync_periods, k->fs, freq * d->cfg.harmonic) : 0.0;
     if (!(L_new <= static_cast<double>(kMaxSyncFrames)))
-        return "synchronous mean longer than 2^26 frames: a higher frequency or fewer periods";
+        return "mean longer than 2^26 frames";
     const uint64_t step = nco_step(freq, k->fs);
     // the phase at `index` is kept: base' + step' index = base + step index (64-bit, wrapping)
     d->osc_base += (d->osc_step - step) * index;

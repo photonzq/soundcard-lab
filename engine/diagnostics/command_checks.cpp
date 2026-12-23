@@ -1898,7 +1898,8 @@ static void check_multitone_hold() {
 }
 
 // The longest period of a periodic noise or a multitone (framework_plan.md, Section 147.5, fix B): 2^25 and 2^31,
-// which asked 16 GiB before the bound (Eq. 530), are refused before any table is built; 4096 is built as before.
+// which asked 16 GiB before the bound (Eq. 530), are refused before any table is built, with a reason that fits the
+// 31 characters of a command's reply; 4096 is built as before.
 static void check_period_limit() {
     std::printf("the periodic sources' longest period\n");
     Generator staging;
@@ -1928,8 +1929,9 @@ static void check_period_limit() {
             if (built) gen_source_release(&s);
             const bool want = period <= kMaxPeriod;
             const std::string what = std::string(name) + ", period " + std::to_string(period) + ": " +
-                                     (want ? "built (1 = yes)" : "refused, naming 16777216 (1 = yes)");
-            check(what.c_str(), want ? built : !built && std::strstr(why, "16777216") != nullptr, 1, 0);
+                                     (want ? "built (1 = yes)" : "refused, naming 2^24 in 31 characters (1 = yes)");
+            check(what.c_str(),
+                  want ? built : !built && std::strstr(why, "2^24") != nullptr && std::strlen(why) <= 31, 1, 0);
         }
     }
     gen_free(&staging);

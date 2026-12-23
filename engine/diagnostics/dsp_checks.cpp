@@ -5906,7 +5906,8 @@ static void check_lockin_retune() {
 // The lock-in's upper bounds (framework_plan.md, Section 147.5, fix B): a time constant above 10^4 s, which past
 // 2.86e307 s made the noise bandwidth's sum loop for ever (Eq. 528), and a synchronous mean longer than 2^26 frames,
 // which at 1e-20 Hz wrapped to a buffer of no size (Eq. 529), are refused with their reasons, also by a retune, which
-// then changes nothing. The bounds are checked without allocating them: lockin_demod_problem only computes.
+// then changes nothing. The bounds are checked without allocating them: lockin_demod_problem only computes. Each
+// reason fits the 31 characters of a command's reply (interfaces.md, Section 8.3).
 static void check_lockin_limits() {
     std::printf("lock-in: the time constant's and the synchronous mean's upper bounds\n");
     LockinBank k;
@@ -5916,7 +5917,8 @@ static void check_lockin_limits() {
     c.freq = 1000.0;
     c.tau = 1e308;
     const char* why = lockin_demod_problem(&k, 0, &c);
-    check("tau of 1e308 s refused, naming 10000 s (1 = yes)", why != nullptr && std::strstr(why, "10000 s"), 1, 0);
+    check("tau of 1e308 s refused, naming 10000 s within 31 characters (1 = yes)",
+          why != nullptr && std::strstr(why, "10000 s") && std::strlen(why) <= 31, 1, 0);
     check("  and the demodulator not set (1 = refused)", !lockin_set_demod(&k, 0, &c, nullptr, nullptr), 1, 0);
     c.tau = kMaxTau;
     check("tau of 10000 s accepted (1 = yes)", lockin_demod_problem(&k, 0, &c) == nullptr, 1, 0);
@@ -5924,8 +5926,8 @@ static void check_lockin_limits() {
     c.sync_periods = 1;
     c.freq = 1e-20;
     why = lockin_demod_problem(&k, 0, &c);
-    check("synchronous mean at 1e-20 Hz refused, naming 2^26 (1 = yes)", why != nullptr && std::strstr(why, "2^26"), 1,
-          0);
+    check("synchronous mean at 1e-20 Hz refused, naming 2^26 within 31 characters (1 = yes)",
+          why != nullptr && std::strstr(why, "2^26") && std::strlen(why) <= 31, 1, 0);
     check("  and the demodulator not set (1 = refused)", !lockin_set_demod(&k, 0, &c, nullptr, nullptr), 1, 0);
     c.freq = kFs / static_cast<double>(kMaxSyncFrames);  // exactly 2^26 frames a period
     check("a mean of exactly 2^26 frames accepted (1 = yes)", lockin_demod_problem(&k, 0, &c) == nullptr, 1, 0);
