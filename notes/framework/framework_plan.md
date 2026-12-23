@@ -35086,3 +35086,15 @@ max DURATION)"). A table played at its own rate keeps the 32-bit limit of plan S
 stated at 47 Hz of Section 147.6, $4.28\times10^{9}$ samples at 48 kHz, are now refused at once (c2de47b2).
 `arb_table_check`'s `check_resampled_limit` shows it, nothing being kept, and the same samples played at their own
 rate are still taken (102 checks); `gen_check` passes (1837).
+
+### 147.8 The last two folder walks that could throw
+
+Section 147.6 named two more folder walks that stepped with the form of `directory_iterator` that throws: the lock-in's
+history on disk and the Meters log, which each delete an earlier run's segment files when they first write into a data
+folder (`remove_leftovers` in `lockin_disk.cpp` and `meters_log.cpp`). A folder that failed while it was read, such as
+a network share that drops or a disk taken out, threw there. Since fix E the main loop's boundary caught it, but that
+pass's frames or values were not written, and the earlier run's files stayed, since the folder is recorded as current
+before the walk. Both walks now take each step with an error code, as the calibration's listing does, and end the walk
+instead of throwing (abb285c2). No walk of the throwing form remains in the gateway: the Files page's and the tables'
+recursive walks already took error codes. `lockin_disk_check` (66 checks) and `meters_log_check` (140) pass, the
+earlier run's file removed in both.
