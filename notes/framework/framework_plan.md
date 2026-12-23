@@ -34042,6 +34042,52 @@ Three things a build of design B settles, none of which changes the mathematics:
 The other choices of Table 346 remain open: the estimator, the inputs and pairs, the settings of the peak
 identification, the main page afterwards, and older presets and programs.
 
+### 145.8 The user's choices for the page: the correlations listed one by one, and a peak found in a region
+
+The user chose the rest of Table 346, all but the older presets and programs:
+
+- **Both estimators, chosen on the page.** A list picks the circular, windowed estimator of the main page now or the
+  linear, zero-padded one of Eq. 527, and the averager computes the one picked (Section 145.4).
+- **The correlations listed one by one, each computed only while ticked.** The page lists an autocorrelation for each
+  input offered, "Ch 1 auto", "Ch 2 auto", and a cross-correlation for each pair of them, "Ch 1 - Ch 2 cross" (a
+  positive lag meaning the second later, as now), so that an interface with inputs that carry nothing worth correlating,
+  as the E2x2's digital loopback inputs, costs nothing for them and the plot shows only the curves wanted. With two
+  inputs both are offered; with more, only those the main page's scope or spectrum shows, the channels its Measurements
+  tables take (Section 68). Invert second becomes a box of each cross entry.
+- **One peak per curve, as now, and a peak found within a region.** Each curve gives its largest peak, refined by Eq.
+  194, as the main page's correlation does now. On the page, a region dragged on the trace, or its start and stop lags
+  typed, gives the peak within it: its lag in ms and frames and its height, by the same rule.
+- **The main page without the correlation.** The Cross-spectrum box keeps the magnitude, the real part and the signed
+  real part; its correlation forms, its lag range, side plot and readout go, with no link to the new page, which the
+  list of pages reaches.
+
+What the choices imply for a build:
+
+- **The cost follows the entries ticked.** The averager transforms each input that a ticked entry uses once per record,
+  and keeps an accumulator of products for each ticked cross entry; an autocorrelation adds no transform to an input
+  another entry already uses. By Eq. 509 one input at 48 kHz with 8192 points at 50 % overlap takes about 0.038 % of a
+  core, half the pair's 0.075 %.
+- **Where the offered inputs come from.** The main page keeps its scope's and its spectrum's ticks in the browser, under
+  `scm-ui:/:plot-scope-hidden` and `scm-ui:/:plot-spectrum-hidden` (the channels unticked, from 0; channels 1 and 2
+  until a box is ticked; `app.js`, `channelTicks` in `plot.js`). The correlation page, served from the same gateway,
+  reads them from the same browser's storage; another browser holds its own, or none, and would then offer every input.
+- **The autocorrelation's automatic peak lies past its lag-0 lobe.** An autocorrelation's largest value is always its 1
+  at lag 0, so its one automatic peak is sought from the first zero crossing after lag 0 on: the strongest echo or
+  period. A curve that does not cross zero within the lags has no automatic peak, and the region gives one where wanted.
+- **The drag that finds a peak is armed by a button,** as the Zoom button arms a zoom (interfaces.md, Section 9.8), so
+  that a drag on the trace does not do both. The page finds the region's peak in the curve it draws, with the gateway's
+  rule (`meas_correlation_peak` limited to the region), so that it needs no message.
+
+The cases left for the user:
+
+- **The offered inputs in another browser:** every input, as above, or the main page's ticks kept by the gateway in its
+  state, so that every browser and the presets share them.
+- **Older presets and programs** that ask the spectrum for a correlation: a preset's `cross: correlation` moved to the
+  page's list with a note, or refused with a note; command 37's forms 3 and 4 and the readout's `correlation` kept for
+  programs, or refused with the reason by name.
+- **The record lengths, the average's modes and counts, and their defaults** on the page, which the user sets when it is
+  built.
+
 ## 146. The curve fit over a band taken from the zoom, several fits of one measurement, each band shown (design)
 
 The user asked whether the curve fit can be applied to one selected resonance only, then asked for a plan: "let's plan
