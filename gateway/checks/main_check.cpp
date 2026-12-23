@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "arb_table.h"
+#include "correlation.h"  // kCorrSearchFraction (framework_plan.md, Section 145.17)
 #include "fft.h"
 #include "gw.h"
 #include "main_page.h"
@@ -754,10 +755,13 @@ static void check_measure() {
         check_num("pulse of a sine: no rise time (NaN = none)", s.rise_s, kNaN, 0);
         check_num("pulse of a sine: its frequency still read (Hz)", s.freq_hz, 1000.0, 1e-6, 1e-6);
     }
-    // The correlation readout's peak (Section 51): a parabola through the largest point and its neighbours finds the
+    // The correlation peak (Sections 51, 145.8): a parabola through the largest point and its neighbours finds the
     // vertex of a sampled parabola exactly; lags count from the centre index, a positive lag meaning the second input
     // is later.
     {
+        auto meas_correlation_peak = [](const float* r, uint32_t n, uint32_t c, double fs, double lim) {
+            return meas_correlation_peak_range(r, n, c, fs, -lim, lim, false);
+        };
         const double fs = 48000.0;
         const uint32_t nr = 201, centre = 100;
         for (double lag : {37.3, -12.75, 0.0}) {
@@ -804,7 +808,7 @@ static void check_measure() {
         }
         art[0] = 0.95f;        // lag -100
         art[nr - 1] = -0.99f;  // lag +100
-        const MeasCorrelation in = meas_correlation_peak(art.data(), nr, centre, fs, kCorrLagFraction * 100.0);
+        const MeasCorrelation in = meas_correlation_peak(art.data(), nr, centre, fs, kCorrSearchFraction * 100.0);
         check_num("correlation peak within 0.7 of the lags, artifacts at the edges: lag (frames)", in.lag_frames, 20.4,
                   1e-5);
         check_num("  its height", in.peak, 0.6, 1e-6);
@@ -819,6 +823,23 @@ static void check_measure() {
         check_num("  its height, the value there", lim.peak, 0.170, 1e-6);
         check_num("correlation within a limit below one lag: lag 0 only (frames)",
                   meas_correlation_peak(art.data(), nr, centre, fs, 0.5).lag_frames, 0.0, 0);
+        // a range of lags on one side, and the largest value instead of the largest magnitude (an
+        // autocorrelation's echo past its first zero crossing, Section 145.8)
+        const MeasCorrelation one = meas_correlation_peak_range(art.data(), nr, centre, fs, 10.0, 60.0, false);
+        check_num("correlation peak within lags 10 to 60: lag (frames)", one.lag_frames, 20.4, 1e-5);
+        check_num("a ramp within lags -50 to -20: the edge's lag, no parabola past it (frames)",
+                  meas_correlation_peak_range(ramp.data(), nr, centre, fs, -50.0, -20.0, false).lag_frames, -20.0, 0);
+        std::vector<float> echo(nr, 0.0f);
+        echo[centre + 10] = -0.9f;  // a trough larger in magnitude
+        echo[centre + 40] = 0.5f;   // the echo
+        const MeasCorrelation pos = meas_correlation_peak_range(echo.data(), nr, centre, fs, 1.0, 70.0, true);
+        check_num("largest value past a deeper trough: lag (frames)", pos.lag_frames, 40.0, 0);
+        check_num("  its height", pos.peak, 0.5, 1e-6);
+        check_num("largest magnitude there instead: the trough's lag (frames)",
+                  meas_correlation_peak_range(echo.data(), nr, centre, fs, 1.0, 70.0, false).lag_frames, 10.0, 0);
+        std::vector<float> neg(nr, -0.1f);
+        check_num("no value above zero, largest value sought: valid (0 = no)",
+                  meas_correlation_peak_range(neg.data(), nr, centre, fs, 1.0, 70.0, true).valid ? 1.0 : 0.0, 0.0, 0);
     }
     // The gateway's own spectrum with channel b taken with the opposite sign (plan Section 85.6): the setting starts
     // the average again, and the cross-spectrum of the same frames is exactly the negative.

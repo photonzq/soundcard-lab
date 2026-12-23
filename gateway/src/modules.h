@@ -4,9 +4,14 @@
 // with the lock held (gw.h); a part that waits for the engine does it through gw_cmd.
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "json.h"
+
+struct MeasCorrelation;  // measure.h
+struct Result;           // engine_link.h
 
 // ---- the main page: scope, persistence, spectrum, spectrogram, measurements (main_page.cpp) ----------------------------
 void main_init();
@@ -77,6 +82,26 @@ void zoom_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 // Whether a single acquisition that the page started is still under way: the REST front end's wait (framework_plan.md,
 // Section 50.11).
 bool zoom_run_going(int page);
+
+// ---- the correlation page and the active channels (correlation.cpp; interfaces.md, Section 41) -------------------------
+void correlation_init();
+bool correlation_handle(const char* kind, const Msg* m);  // correlation, active_channels
+void correlation_engine_setup();   // a results mapping just found: the entries as set, again
+void correlation_results_closed();
+void correlation_tick();           // the entries again on a change of the streams; the newest rows to the pages
+void correlation_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+// The newest result while entries run, for the Files page's and the REST front end's trace "correlation" (files.cpp).
+bool correlation_latest(const Result** r);
+// A row's automatic peak (framework_plan.md, Section 145.8): a pair's of largest magnitude within the search limit, an
+// autocorrelation's largest value past its first zero crossing after lag 0.
+MeasCorrelation correlation_row_peak(const float* r, uint32_t lags, uint32_t center, double fs, uint32_t nfft,
+                                     uint32_t estimator, bool autoc);
+// For a preset (preset.cpp): the settings as stored (null when none) and merged from a preset's section; the active
+// list of the device open in a direction, and set from a preset's.
+yyjson_mut_val* correlation_settings_value();
+void correlation_load_settings(yyjson_val* src, std::vector<std::string>* refused);
+std::vector<int64_t> correlation_active(bool input);
+bool correlation_load_active(bool input, yyjson_val* channels);
 
 // ---- the frequency response (fra.cpp) -------------------------------------------------------------------------------------
 void fra_init();

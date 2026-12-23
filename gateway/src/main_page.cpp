@@ -138,11 +138,9 @@ struct SpecMeasKept {
     double f_lo = 0.0, f_hi = 0.0, jt_margin = 0.0;
     int harm = 0, jt_bits = 0;
     std::vector<MeasSpectrum> ms;  // per row, with the J-test's and the crosstalk filled in
-    // The correlation form's peak of the spectrum take corr_take (0: none), and the waveform readings of the scope
-    // take wave_take (0: none) with the frequency hints, rate and channels they were made with: a stopped, held or
-    // single trace is measured once instead of at every readout (framework_plan.md, Section 137).
-    uint64_t corr_take = 0;
-    MeasCorrelation corr{};
+    // The waveform readings of the scope take wave_take (0: none) with the frequency hints, rate and channels they were
+    // made with: a stopped, held or single trace is measured once instead of at every readout (framework_plan.md,
+    // Section 137).
     uint64_t wave_take = 0;
     std::vector<double> wave_hints;
     double wave_rate = 0.0;
@@ -250,7 +248,7 @@ MainCmd main_spectrum_command(yyjson_mut_val* c, double fs) {
 }
 
 bool main_spectrum_cross_command(yyjson_mut_val* c, MainCmd* out) {
-    const int form = index_of(kCrossKinds, 6, jstr(c, "cross", "off"));
+    const int form = cross_form_of(jstr(c, "cross", "off"));
     if (form <= 0) return false;
     yyjson_mut_val* pair = jget(c, "pair");
     int64_t a = 0, b = 1;
@@ -474,7 +472,7 @@ static void configure_spectrum() {
     spectrum_configure(sp, jnum(c, "nfft", 8192), window_code(jstr(c, "window", kSpectrumDefaultWindow).c_str()),
                        index_of(kAverageModes, 4, jstr(c, "average", "none")),
                        index_of(kLengths, 3, jstr(c, "length_by", "unbounded")), jnum(c, "count", 100),
-                       jnum(c, "seconds", 1.0), std::min(index_of(kCrossKinds, 6, jstr(c, "cross", "off")), 2), has_pair, pa, pb,
+                       jnum(c, "seconds", 1.0), std::min(cross_form_of(jstr(c, "cross", "off")), 2), has_pair, pa, pb,
                        jnum(c, "overlap", 0.5));
     spectrum_set_invert(sp, jbool(c, "invert", false));  // channel b with the opposite sign (Section 85.6)
     yyjson_mut_doc* d = SD();
@@ -484,9 +482,9 @@ static void configure_spectrum() {
     jset_str(d, c, "length_by", kLengths[sp->length_by]);
     jset_int(d, c, "count", sp->count);
     jset_num(d, c, "seconds", sp->seconds);
-    // the engine's correlation forms and its signed real part stay as set; the gateway's own spectrum computes no
-    // correlation (Section 51) and takes the signed real part as the real part in dB (Section 96)
-    if (index_of(kCrossKinds, 6, jstr(c, "cross", "off")) < 3) jset_str(d, c, "cross", kCrossKinds[sp->cross]);
+    // the engine's signed real part stays as set; the gateway's own spectrum takes it as the real part in dB
+    // (Section 96)
+    if (cross_form_of(jstr(c, "cross", "off")) < 3) jset_str(d, c, "cross", cross_name_of(sp->cross));
     yyjson_mut_val* a = yyjson_mut_arr(d);
     yyjson_mut_arr_append(a, yyjson_mut_sint(d, sp->pair[0]));
     yyjson_mut_arr_append(a, yyjson_mut_sint(d, sp->pair[1]));
@@ -818,28 +816,6 @@ static std::string readout_of(const ReadFrom& r) {
         SpectrumResultInfo sinfo;  // the spectrum's own info at byte 152: the clipped segments left out (Section 51)
         std::memcpy(&sinfo, r.spec->raw_header + 152, sizeof(sinfo));
         jset_int(d, o, "rejected", static_cast<int64_t>(sinfo.rejected_segments));
-        // the correlation form's delay: the peak's lag to a fraction of a frame, its height (Section 51), sought within
-        // kCorrLagFraction of the lags the record gives (framework_plan.md, Section 91)
-        if ((h.flags & RESF_CROSS) && (h.cross_form == 3 || h.cross_form == 4) && h.channels >= 1) {
-            const double max_lag = kCorrLagFraction * static_cast<double>(h.nfft / 4);
-            // kept for the take, which the peak depends on alone (Section 137)
-            if (r.takes == 0 || r.kept->corr_take != r.takes) {
-                r.kept->corr = meas_correlation_peak(r.spec->f32() + static_cast<size_t>(h.channels - 1) * h.points,
-                                                     h.points, h.nfft / 4, h.sample_rate, max_lag);
-                r.kept->corr_take = r.takes;
-            }
-            const MeasCorrelation mc = r.kept->corr;
-            yyjson_mut_val* co = yyjson_mut_obj(d);
-            jset_str(d, co, "form", kCrossKinds[h.cross_form]);
-            jset_num_or_null(d, co, "lag_frames", mc.valid ? mc.lag_frames : kNaN);
-            jset_num_or_null(d, co, "delay_s", mc.valid ? mc.delay_s : kNaN);
-            jset_num_or_null(d, co, "peak", mc.valid ? mc.peak : kNaN);
-            jset_num_or_null(d, co, "lag_limit_s", h.sample_rate > 0.0 ? max_lag / h.sample_rate : kNaN);
-            jset_int(d, co, "a", h.cross_a);
-            jset_int(d, co, "b", h.cross_b);
-            jset_bool(d, co, "inverted", (h.flags & RESF_CROSS_INVERTED) != 0);  // channel b taken as -b (85.6)
-            jset_val(d, o, "correlation", co);
-        }
         // the hold as the page set it: the engine publishes a held average only if it has segments
         jset_bool(d, o, "hold", jbool(S("spectrum"), "hold", false));
         yyjson_mut_val* mc = S("measure");
@@ -1321,7 +1297,7 @@ static void spectrum_message(const Msg* m) {
                  static_cast<int64_t>(clampd(mnum(m, "count", static_cast<double>(before.count)), 1.0, 4294967295.0)));
     // the count and the time only above 0; the engine's count is 32 bits (plan Section 57)
     if (mhas(m, "seconds")) jset_num(d, c, "seconds", clampd(mnum(m, "seconds", before.seconds), 1e-9, 1e12));
-    if (mstr_in(m, "cross", kCrossKinds, 6)) jset_str(d, c, "cross", mstr(m, "cross", ""));
+    if (mstr_in(m, "cross", kCrossKinds, 4)) jset_str(d, c, "cross", mstr(m, "cross", ""));
     yyjson_val* pv = mget(m, "pair");
     if (pv != nullptr && yyjson_is_arr(pv) && yyjson_arr_size(pv) >= 2) {
         const double a = vnum(yyjson_arr_get(pv, 0), kNaN), b = vnum(yyjson_arr_get(pv, 1), kNaN);

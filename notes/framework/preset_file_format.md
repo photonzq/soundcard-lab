@@ -104,6 +104,7 @@ The file is one JSON object. Table 1 lists its members; a member not listed is i
 | `fra` | FRA | The FRA page's settings | 7.7 |
 | `sweeps` | Sweeps | The Sweeps page's settings | 7.8 |
 | `impedance` | Impedance | The Impedance page's settings and the loudspeaker parameters' settings | 7.9 |
+| `correlation` | Correlation | The correlation page's settings | 7.10 |
 
 A section key that is not in Table 2 is named in the report ("Section NAME skipped: this program has no such
 section.") and nothing else happens. The members may come in any order in the file; the loader takes them in the
@@ -355,7 +356,7 @@ folder, and its files with forward slashes, which work on each:
 
 ### 6.1 The section's fields
 
-`audio_interface` holds `input` and `output`, each `{name, mode, rate, buffer}`, `buffer` optional. The loader finds
+`audio_interface` holds `input` and `output`, each `{name, mode, rate, buffer, active}`, `buffer` and `active` optional; `active` lists the device's active channels from 1 (interfaces.md, Section 41.3), saved for the devices open and set, after the streams, for the device the preset names when it is the one open (framework_plan.md, Section 145.13). The loader finds
 the device by `name` (Section 6.2), checks the mode, the rate and the buffer, and reopens the direction if the device,
 mode, rate or buffer differs from the one open, waiting up to 15 s for it to run; a direction already open as the
 file has it is left running. Each direction is handled alone: when its device is not found, its rate or buffer is not
@@ -640,6 +641,20 @@ calibration `"V"`, `"dBV"`, `"dBu"`, `"Pa"`, `"dB SPL"`); for `"level"`, `weight
 | `dbfs`, `r`, `low_hz`, `high_hz`, `points`, `settle_ms`, `dwell_ms`, `std`, `skip`, `interp`, `spot_hz`, `spot_tau` | As the Impedance page's settings (interfaces.md, Section 13.1); `interp` `"linear"` or `"pchip"` |
 | `auto_level` | The automatic level (framework_plan.md, Section 143.7; interfaces.md, Section 13.11): `{on, hold, target_dbfs, band_db, ceiling_dbfs, other_ceiling_dbfs, start_dbfs, tries}`, `hold` `"difference"` (the default: the current, $U_1 - U_2$), `"response"` ($U_2$) or `"reference"` ($U_1$) |
 | `ts` | `{method, fit_mode, re_ohm, diameter_mm, sd_cm2, added_mass_g, box_volume_l}`: `method` `"free"`, `"mass"` or `"box"`; `fit_mode` `"model"` or `"three_point"` |
+
+### 7.10 Correlation
+
+| Field | Value |
+|---|---|
+| `nfft` | The record length, a power of two from 1024 to 524 288 |
+| `estimator` | `"circular"` or `"linear"` |
+| `overlap` | 0 to 0.96875 |
+| `average`, `length_by`, `count`, `seconds` | As the spectrum's (Section 7.3), `average` `"none"`, `"linear"` or `"exponential"` |
+| `reject_overload` | true or false |
+| `offset` | `"none"`, `"delta"` (the offset record) or `"fra"` (the FRA's delay kept) |
+| `entries` | A list of `{a, b, invert, phat}`, `a` and `b` `"in<k>"` or `"out<k>"` from 1 (`a` equal to `b`: an autocorrelation) |
+
+A field refused keeps the value in force and is named in the report (interfaces.md, Section 41.3).
 
 ## 8. A complete example
 

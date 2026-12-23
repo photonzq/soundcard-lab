@@ -745,7 +745,9 @@ static void check_correlation_trace(int port, Mappings* mp) {
     main_send_traces();
     gw_unlock();
     const Reply r = http(port, "GET", "/api/trace/correlation.csv");
-    check_int("correlation.csv: HTTP status", r.status, 200);
+    // the spectrum's correlation forms are gone (framework_plan.md, Section 145.9): the trace "correlation" is the
+    // correlation page's alone (correlation_check.cpp), and a spectrum holding form 3 gives none
+    check_int("correlation.csv of a spectrum marked with the old form 3: HTTP status", r.status, 404);
     if (r.status != 200) return;
     const CsvText c = csv_parse(r.body);
     check_int("correlation.csv: the whole row kept, from lag -16 to +16 (rows)", static_cast<int64_t>(c.rows.size()),
@@ -813,8 +815,8 @@ static void check_trace_csv_newest(int port, Mappings* mp) {
     const Reply h = http(port, "GET", "/api/trace/spectrum.csv");
     check_int("Hold plots: spectrum.csv, HTTP status", h.status, 200);
     check_num("  the pages' held copy (segments 4)", info_num(csv_parse(h.body), "segments"), 4.0, 0.0);
-    check_int("  correlation.csv of the held copy: HTTP status", http(port, "GET", "/api/trace/correlation.csv").status,
-              200);
+    check_int("  correlation.csv of the held copy: HTTP status (the correlation page's alone)",
+              http(port, "GET", "/api/trace/correlation.csv").status, 404);
     gw_lock();
     G->running = true;
     gw_unlock();

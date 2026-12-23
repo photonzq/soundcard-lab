@@ -556,9 +556,10 @@ void check_asio_and_buffers() {
     yyjson_val* r = d ? yyjson_doc_get_root(d) : nullptr;
     check_text("streams on a driver: the input saved by the driver's name, mode asio, rate, buffer in frames",
                jfield(r, "/sections/audio_interface/input"),
-               R"({"name":"TOPPING Pro USB Audio Device","mode":"asio","rate":192000,"buffer":256})");
-    check_text("  the output the same", jfield(r, "/sections/audio_interface/output"),
-               R"({"name":"TOPPING Pro USB Audio Device","mode":"asio","rate":192000,"buffer":256})");
+               R"({"name":"TOPPING Pro USB Audio Device","mode":"asio","rate":192000,"buffer":256,"active":[1,2]})");
+    check_text("  the output the same, with its active channels (Section 145.13)",
+               jfield(r, "/sections/audio_interface/output"),
+               R"({"name":"TOPPING Pro USB Audio Device","mode":"asio","rate":192000,"buffer":256,"active":[1,2]})");
     if (d) yyjson_doc_free(d);
     // saved from Windows' endpoints: the buffer asked, in ms (0: the mode's default)
     set_streams(48000);

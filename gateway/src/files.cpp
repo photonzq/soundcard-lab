@@ -29,7 +29,8 @@
 #include "lockin.h"
 #include "lockin_disk.h"
 #include "main_page.h"
-#include "measure.h"  // meas_correlation_peak, kCorrLagFraction (the correlation's delay, Section 91)
+#include "correlation.h"  // kCorrOutput: the correlation page's signals (framework_plan.md, Section 145)
+#include "measure.h"
 #include "preset.h"
 #include "meters.h"
 #include "meters_log.h"
@@ -267,9 +268,7 @@ bool trace_spectrum(Trace* t, bool density, bool linear) {
     const Result* r = main_files_spectrum_result();
     if (r == nullptr) return false;
     const ResultBuffer& h = r->h;
-    // a correlation row is against lag, not frequency: it is a trace of its own (trace_correlation, Section 51)
-    const bool correlation = (h.flags & RESF_CROSS) != 0 && (h.cross_form == 3 || h.cross_form == 4);
-    const bool cross = (h.flags & RESF_CROSS) != 0 && !correlation;
+    const bool cross = (h.flags & RESF_CROSS) != 0;
     const bool signed_cross = cross && h.cross_form == 5;  // the signed real part, linear (Section 96)
     // The density view (framework_plan.md, Section 60): each value less 10 log10 of the window's noise bandwidth in Hz
     // (ENBW in bins times the bin width), so that broadband noise reads in dBFS/sqrt(Hz), a full-scale sine's power in
@@ -297,7 +296,7 @@ bool trace_spectrum(Trace* t, bool density, bool linear) {
     t->dx = h.dx;
     const size_t n = h.points;
     const size_t have = r->values.size() / sizeof(float);
-    const uint32_t rows = correlation ? h.channels - 1 : h.channels;
+    const uint32_t rows = h.channels;
     t->values.assign(rows, std::vector<double>(n));
     for (uint32_t c = 0; c < rows; ++c) {
         const bool signed_row = signed_cross && c + 1 == rows;
@@ -325,47 +324,59 @@ bool trace_spectrum(Trace* t, bool density, bool linear) {
     return true;
 }
 
-// The correlation of the input pair against lag (cross forms 3 and 4, framework_plan.md Section 51): the spectrum
-// result's cross row holds it from lag -nfft/4 to +nfft/4 frames; a positive lag means the second input is later.
+// A correlation page's signal as the page names it: "in1", "out2" (framework_plan.md, Section 145).
+std::string corr_signal_name(uint32_t id) {
+    return id >= kCorrOutput ? "out" + std::to_string(id - kCorrOutput + 1) : "in" + std::to_string(id + 1);
+}
+
+// The correlation page's rows against lag (framework_plan.md, Section 145; interfaces.md, Section 41.6): a column for
+// each entry running, "in1" for an autocorrelation, "in1-in2" for a pair ("_phat" for the phase transform, "_inv" with
+// the second signal inverted); a positive lag means the entry's second signal is later. Each row's automatic peak, as
+// the page shows it, in the header.
 bool trace_correlation(Trace* t) {
-    const Result* r = main_files_spectrum_result();
-    if (r == nullptr) return false;
+    const Result* r = nullptr;
+    if (!correlation_latest(&r)) return false;
     const ResultBuffer& h = r->h;
-    if ((h.flags & RESF_CROSS) == 0 || (h.cross_form != 3 && h.cross_form != 4) || h.channels < 1) return false;
-    const size_t n = h.points;
-    const size_t have = r->values.size() / sizeof(float);
-    const size_t at = static_cast<size_t>(h.channels - 1) * n;
-    if (at + n > have || h.sample_rate <= 0.0) return false;
+    CorrResultInfo info;
+    std::memcpy(&info, r->raw_header + 152, sizeof(info));
+    const size_t rows = info.rows, n = info.lags;
+    const float* v = r->f32();
+    if (rows == 0 || r->values.size() / sizeof(float) < rows * n + rows || h.sample_rate <= 0.0) return false;
+    const uint32_t* desc = reinterpret_cast<const uint32_t*>(v + rows * n);
     *t = trace_new(TRACE_TIME);
-    t->title = h.cross_form == 4
-                   ? "Correlation of the input pair with the phase transform (only the cross-spectrum's phase), "
-                     "against lag; a positive lag means the second input is later"
-                   : "Correlation coefficient of the input pair against lag; a positive lag means the second input "
-                     "is later";
+    t->title = "Correlations against lag: an autocorrelation for each column named by one signal, the correlation "
+               "coefficient for each named by two (the phase transform for those ending _phat); a positive lag means "
+               "the second signal is later";
     t->unit = "";
-    t->x0 = -static_cast<double>(n / 2) / h.sample_rate;
+    t->x0 = -static_cast<double>(info.center) / h.sample_rate;
     t->dx = 1.0 / h.sample_rate;
-    t->values.assign(1, std::vector<double>(n));
-    for (size_t i = 0; i < n; ++i) t->values[0][i] = r->f32()[at + i];
-    t->columns = {"correlation"};
+    t->values.assign(rows, std::vector<double>(n));
+    yyjson_mut_doc* d = t->doc.get();
+    yyjson_mut_val* peaks = yyjson_mut_arr(d);
+    for (size_t i = 0; i < rows; ++i) {
+        for (size_t k = 0; k < n; ++k) t->values[i][k] = v[i * n + k];
+        const CorrEntry e = corr_entry_of(desc[i]);
+        std::string name = corr_signal_name(e.a);
+        if (e.a != e.b) name += "-" + corr_signal_name(e.b) + (e.phat ? "_phat" : "") + (e.invert ? "_inv" : "");
+        t->columns.push_back(name);
+        const MeasCorrelation p = correlation_row_peak(v + i * n, static_cast<uint32_t>(n), info.center,
+                                                       h.sample_rate, h.nfft, info.estimator, e.a == e.b);
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_str(d, o, "entry", name);
+        jset_num_or_null(d, o, "lag_frames", p.valid ? p.lag_frames : std::nan(""));
+        jset_num_or_null(d, o, "delay_s", p.valid ? p.delay_s : std::nan(""));
+        jset_num_or_null(d, o, "peak", p.valid ? p.peak : std::nan(""));
+        yyjson_mut_arr_append(peaks, o);
+    }
     put_str(t, "source", "engine");
-    put_str(t, "form", h.cross_form == 4 ? "correlation_phat" : "correlation");
-    if (h.flags & RESF_CROSS_INVERTED) put_str(t, "second_input", "inverted");  // plan Section 85.6
+    put_str(t, "estimator", info.estimator == CORR_LINEAR ? "linear" : "circular");
     put_int(t, "nfft", h.nfft);
     put_uint(t, "segments", h.segments);
     put_real(t, "sample_rate", h.sample_rate);
-    // the pair (from 0, as the readout's a and b), the lags the peak is sought in, and the delay readout from this row,
-    // null without a peak; the whole row stays in the file (framework_plan.md, Section 91)
-    put_int(t, "a", h.cross_a);
-    put_int(t, "b", h.cross_b);
-    const double max_lag = kCorrLagFraction * static_cast<double>(h.nfft / 4);
-    const MeasCorrelation mc =
-        meas_correlation_peak(r->f32() + at, static_cast<uint32_t>(n), h.nfft / 4, h.sample_rate, max_lag);
-    put_real(t, "lag_limit_s", max_lag / h.sample_rate);
-    put(t, "lag_frames", mc.valid ? yyjson_mut_real(t->doc.get(), mc.lag_frames) : yyjson_mut_null(t->doc.get()));
-    put(t, "delay_s", mc.valid ? yyjson_mut_real(t->doc.get(), mc.delay_s) : yyjson_mut_null(t->doc.get()));
-    put(t, "peak", mc.valid ? yyjson_mut_real(t->doc.get(), mc.peak) : yyjson_mut_null(t->doc.get()));
-    put(t, "settings", spectrum_settings(t->doc.get()));
+    put_real(t, "lag_limit_s", corr_search_lag(h.nfft, static_cast<CorrEstimator>(info.estimator)) / h.sample_rate);
+    if (std::isfinite(info.offset_frames)) put_real(t, "offset_frames", info.offset_frames);
+    put(t, "peaks", peaks);
+    put(t, "settings", jcopy(d, correlation_settings_value()));
     return true;
 }
 
@@ -1007,8 +1018,10 @@ std::vector<std::string> traces_available() {
     if (main_spectrum_result() != nullptr) {
         out.insert("spectrum");
         out.insert("measurements");
-        const ResultBuffer& h = main_spectrum_result()->h;
-        if ((h.flags & RESF_CROSS) != 0 && (h.cross_form == 3 || h.cross_form == 4)) out.insert("correlation");
+    }
+    {
+        const Result* cr = nullptr;  // the correlation page's rows (framework_plan.md, Section 145)
+        if (correlation_latest(&cr)) out.insert("correlation");
     }
     if (preview_monitor() != nullptr) {
         out.insert("out_scope");

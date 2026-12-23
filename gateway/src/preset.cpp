@@ -154,7 +154,8 @@ const SectionInfo kSections[] = {{"paths", "Paths"},
                                  {"meters", "Meters"},
                                  {"fra", "FRA"},
                                  {"sweeps", "Sweeps"},
-                                 {"impedance", "Impedance"}};
+                                 {"impedance", "Impedance"},
+                                 {"correlation", "Correlation"}};
 std::string label_of(const std::string& key) {
     for (const SectionInfo& s : kSections)
         if (key == s.key) return s.label;
@@ -211,6 +212,8 @@ V sec_audio(D d, const State& st) {
         jset_int(d, o, "rate", inum(get(in, "rate"), 0));
         if (asio) jset_int(d, o, "buffer", inum(get(in, "buffer_frames"), 0));
         else jset_num(d, o, "buffer", num(get(in, "buffer_asked_ms"), 0.0));
+        // the device's active channels as the gateway holds them (framework_plan.md, Section 145.13)
+        if (yyjson_val* l = st("/active/inputs"); l && yyjson_is_arr(l)) jset_val(d, o, "active", jcopy_imm(d, l));
         jset_val(d, s, "input", o);
     }
     yyjson_val* out = st("/output");
@@ -222,6 +225,7 @@ V sec_audio(D d, const State& st) {
         jset_int(d, o, "rate", inum(get(out, "rate"), 0));
         if (asio) jset_int(d, o, "buffer", inum(get(out, "buffer_frames"), 0));
         else jset_num(d, o, "buffer", num(get(out, "buffer_asked_ms"), 0.0));
+        if (yyjson_val* l = st("/active/outputs"); l && yyjson_is_arr(l)) jset_val(d, o, "active", jcopy_imm(d, l));
         jset_val(d, s, "output", o);
     }
     return has_fields(s) ? s : nullptr;
@@ -581,6 +585,17 @@ V sec_sweeps(D d, const State& st) {
     return s;
 }
 
+// The correlation page's settings as the gateway holds them (framework_plan.md, Section 145; interfaces.md, Section
+// 41.3), its entries' signals named "in<k>" and "out<k>" from 1.
+V sec_correlation(D d, const State& st) {
+    yyjson_val* w = st("/correlation_settings");
+    if (!w || !yyjson_is_obj(w)) return nullptr;
+    V s = yyjson_mut_obj(d);
+    keys(d, s, w, {"nfft", "estimator", "overlap", "average", "length_by", "count", "seconds", "reject_overload",
+                   "offset", "entries"});
+    return s;
+}
+
 V sec_impedance(D d, const State& st) {
     yyjson_val* c = st("/impedance/cfg");
     if (!c || !yyjson_is_obj(c)) return nullptr;
@@ -642,7 +657,10 @@ public:
         if (yyjson_val* p = section("paths")) paths_ = p;
         if (paths_) unknown("paths", paths_, {"data_folder", "calibration", "impedance_set", "tables", "playback"});
         if (paths_) load_data_folder();
-        if (yyjson_val* a = section("audio_interface")) load_audio(a);
+        if (yyjson_val* a = section("audio_interface")) {
+            load_audio(a);
+            load_active(a);  // after the streams, so that every later item is checked against the list (Section 145.13)
+        }
         s_ = streams_now();
         if (yyjson_val* c = section("input_controls")) load_input_controls(c);
         if (paths_) load_calibration();
@@ -658,6 +676,7 @@ public:
         if (yyjson_val* x = section("fra")) load_fra(x);
         if (yyjson_val* x = section("sweeps")) load_sweeps(x);
         if (yyjson_val* x = section("impedance"); x || (paths_ && get(paths_, "impedance_set"))) load_impedance(x);
+        if (yyjson_val* x = section("correlation")) load_correlation(x);
         size_t idx, mx;
         yyjson_val *k, *v;
         yyjson_obj_foreach(sections_, idx, mx, k, v) {
@@ -845,7 +864,7 @@ private:
         for (const char* dir : {"input", "output"}) {
             yyjson_val* want = get(a, dir);
             if (!want || !yyjson_is_obj(want)) continue;
-            unknown("audio_interface", want, {"name", "mode", "rate", "buffer"}, std::string("the ") + dir);
+            unknown("audio_interface", want, {"name", "mode", "rate", "buffer", "active"}, std::string("the ") + dir);
             const State st;  // read again for each direction: the input's reopening may have reopened the output too
             const bool in = std::strcmp(dir, "input") == 0;
             const std::string mode = str(get(want, "mode"), in ? "default" : "shared");
@@ -2017,6 +2036,45 @@ private:
         send(o.d, o.o);
         done("sweeps", 1);
     }
+    // Each direction's active channels (framework_plan.md, Section 145.13): set for the device open, when it is the
+    // device the preset names.
+    void load_active(yyjson_val* a) {
+        for (const char* dir : {"input", "output"}) {
+            yyjson_val* want = get(a, dir);
+            yyjson_val* list = want && yyjson_is_obj(want) ? get(want, "active") : nullptr;
+            if (!list) continue;
+            const bool in = std::strcmp(dir, "input") == 0;
+            const State st;
+            yyjson_val* cur = st(in ? "/input" : "/output");
+            const std::string open =
+                cur ? (on_asio(cur) ? str(get(cur, "device_id")).substr(5) : str(get(cur, "device"))) : "";
+            std::string how;
+            std::vector<std::string> others;
+            if (open.empty() || preset_match_device(str(get(want, "name")), {open}, &how, &others) != 0) {
+                skip("audio_interface", std::string("the ") + dir + "'s active channels: its device is not open");
+                continue;
+            }
+            if (!correlation_load_active(in, list)) {
+                skip("audio_interface", std::string("the ") + dir + "'s active channels: a list of channels from 1");
+                continue;
+            }
+            std::string chs;
+            size_t i, n;
+            yyjson_val* v;
+            yyjson_arr_foreach(list, i, n, v) { chs += (chs.empty() ? "" : ", ") + std::to_string(inum(v, 0)); }
+            add("audio_interface", "set", std::string("Audio interface: the ") + dir + "'s active channels " +
+                                              (chs.empty() ? std::string("none") : chs));
+        }
+    }
+    // The correlation page's settings (framework_plan.md, Section 145): merged as a page's, a field refused named.
+    void load_correlation(yyjson_val* x) {
+        unknown("correlation", x, {"nfft", "estimator", "overlap", "average", "length_by", "count", "seconds",
+                                   "reject_overload", "offset", "entries"});
+        std::vector<std::string> refused;
+        correlation_load_settings(x, &refused);
+        for (const std::string& r : refused) note("correlation", "the field " + r + " was refused and kept as it was");
+        done("correlation", 1);
+    }
     void load_impedance(yyjson_val* x) {
         int set = 0;
         std::string why;
@@ -2410,7 +2468,8 @@ std::string preset_text(const std::string& name, const std::string& note) {
                           {"input_filter", sec_input_filter}, {"generator", sec_generator},
                           {"scope", sec_scope}, {"spectrum", sec_spectrum}, {"spectrogram", sec_spectrogram},
                           {"measurements", sec_measurements}, {"lockin", sec_lockin}, {"meters", sec_meters},
-                          {"fra", sec_fra}, {"sweeps", sec_sweeps}, {"impedance", sec_impedance}};
+                          {"fra", sec_fra}, {"sweeps", sec_sweeps}, {"impedance", sec_impedance},
+                          {"correlation", sec_correlation}};
     for (const B& b : builders)
         if (V v = b.fn(d, st)) jset_val(d, s, b.key, v);
     jset_val(d, o, "sections", s);

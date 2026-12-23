@@ -61,10 +61,20 @@ static const int kTerms[kProcWindows] = {1, 2, 4, 5, 7, 5, 6, 7, 7};
 
 const char* const kAverageModes[4] = {"linear", "exponential", "peak", "none"};
 const char* const kLengths[3] = {"unbounded", "count", "seconds"};
-// the cross row's forms; the two correlations are the engine's only (Section 51): the gateway's own spectrum, for an
-// engine without a results mapping, treats them as off; the signed real part (Section 96) is the engine's only too,
-// and the gateway's own spectrum takes it as the real part in dB
-const char* const kCrossKinds[6] = {"off", "magnitude", "real", "correlation", "correlation_phat", "real_signed"};
+// the cross row's forms, their codes the engine's CrossForm (spectrum.h): the signed real part (Section 96) is the
+// engine's only, and the gateway's own spectrum takes it as the real part in dB. The two correlations, codes 3 and 4,
+// moved to the correlation page (framework_plan.md, Section 145.9): their names set nothing now.
+const char* const kCrossKinds[4] = {"off", "magnitude", "real", "real_signed"};
+static const int kCrossCodes[4] = {0, 1, 2, 5};
+int cross_form_of(const std::string& name) {
+    const int i = name_index(kCrossKinds, 4, name.c_str());
+    return i < 0 ? -1 : kCrossCodes[i];
+}
+const char* cross_name_of(int form) {
+    for (int i = 0; i < 4; ++i)
+        if (kCrossCodes[i] == form) return kCrossKinds[i];
+    return "off";
+}
 
 int name_index(const char* const* names, int n, const char* s) {
     if (s == nullptr) return -1;

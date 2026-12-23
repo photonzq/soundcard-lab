@@ -26,7 +26,7 @@
 const char* const kViewNames[V_COUNT] = {"scope",   "spectrum", "spectrogram", "out_scope",   "out_spectrum",
                                          "lockin",  "fra",      "meters",      "impedance",   "filter",
                                          "calibration", "persist", "sweep", "readout", "histogram", "xy_persist",
-                                         "zoom"};
+                                         "zoom", "correlation"};
 
 const char* const kSeriesNames[SERIES_COUNT] = {"spectrogram", "lockin_stream", "meters", "zoom_rows"};
 
@@ -476,7 +476,7 @@ constexpr size_t kRemoteDirectKept = 256;  // text messages to the remote page a
 // The binary kinds by their number in the header (interfaces.md, Section 8), as the remote page names them.
 static const char* const kKindNames[] = {"",         "scope",        "spectrum", "spectrogram", "lockin_stream",
                                          "out_scope", "out_spectrum", "persist",  "histogram",   "xy_persist",
-                                         "zoom",      "zoom_rows"};
+                                         "zoom",      "zoom_rows",    "correlation"};
 
 std::string remote_name_of(const std::string& data, bool binary) {
     if (binary) {

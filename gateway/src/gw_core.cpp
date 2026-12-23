@@ -351,6 +351,7 @@ static void close_stream() {
 static void close_results() {
     lockin_results_closed();
     zoom_results_closed();
+    correlation_results_closed();
     if (G->results != nullptr) results_close(G->results);
     G->results = nullptr;
     G->results_name.clear();
@@ -408,6 +409,7 @@ static void engine_setup() {
     main_engine_setup();
     meters_engine_setup();
     zoom_engine_setup();
+    correlation_engine_setup();
     filter_engine_setup();
     gen_engine_setup();
 }
@@ -831,6 +833,7 @@ static std::string state_message() {
     meters_state(d, m);
     histogram_state(d, m);
     zoom_state(d, m);
+    correlation_state(d, m);
     filter_state(d, m);
     incontrols_state(d, m);
     genfilter_state(d, m);
@@ -956,6 +959,7 @@ static void pump() {
                             meters_tick(t);
                             filter_tick(t);
                             zoom_tick();  // the zoom runs on without a page; its rows are kept for one to come
+                            correlation_tick();  // the entries as the streams allow; the newest rows to the pages
                         }
                         // the readout only to the connections that show it (the view "readout", on unless a page
                         // says otherwise), and built only while one does (performance_review.md); a page shows only
@@ -1051,7 +1055,7 @@ static void handle(const char* kind, const Msg* m) {
                meters_handle(kind, m) || filter_handle(kind, m) || incontrols_handle(kind, m) ||
                genfilter_handle(kind, m) || fra_handle(kind, m) || sti_levels_handle(kind, m) ||
                sweep_handle(kind, m) || impedance_handle(kind, m) || calibration_handle(kind, m) ||
-               histogram_handle(kind, m) || zoom_handle(kind, m) ||
+               histogram_handle(kind, m) || zoom_handle(kind, m) || correlation_handle(kind, m) ||
                files_handle(kind, m) || record_handle(kind, m) || preset_handle(kind, m)) {
     }
     G->state_dirty = true;
@@ -1105,6 +1109,7 @@ static int r_filters(mg_connection* c, void*) { return page_file(c, "filters.htm
 static int r_lockin(mg_connection* c, void*) { return page_file(c, "lockin.html"); }
 static int r_sweeps(mg_connection* c, void*) { return page_file(c, "sweeps.html"); }
 static int r_fra(mg_connection* c, void*) { return page_file(c, "fra.html"); }
+static int r_correlation(mg_connection* c, void*) { return page_file(c, "correlation.html"); }
 
 static int r_favicon(mg_connection* c, void*) {
     http_send(c, 204, "text/plain", "");
@@ -1240,6 +1245,7 @@ void gw_init(double fps) {
     preview_init();
     lockin_init();
     zoom_init();
+    correlation_init();
     fra_init();
     sti_levels_init();
     meters_init();
@@ -1260,6 +1266,7 @@ void gw_init(double fps) {
     server_route("/lockin$", r_lockin);
     server_route("/sweeps$", r_sweeps);
     server_route("/fra$", r_fra);
+    server_route("/correlation$", r_correlation);
     server_route("/theme.css$", r_theme);
     server_route("/favicon.ico$", r_favicon);
     server_route("/stop$", r_stop);

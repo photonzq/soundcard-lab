@@ -2788,6 +2788,9 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `correlation_page/commit_correlation_page_code.py` | The commit: the plan rebuilt from HEAD's version by the two scripts, these rows and the three scripts, through a temporary index. | Historical |
 | `correlation_page/reflow_comments.py` | Wraps again, to at most 120 characters, every `//` comment paragraph of a C++ or JavaScript file that holds a longer line (a paragraph ends at an empty comment line, a code line or a list item); other paragraphs and the line endings stay. Arguments: the files. | Current |
 | `correlation_page/commit_correlation_engine.py` | The commit of the correlation page's engine part: the code files from the working tree after review, these rows and the two scripts, through a temporary index. | Historical |
+| `correlation_page/edit_corr_gateway.py` | The correlation page's edits to the gateway's existing files and checks, as anchored replacements that apply to HEAD's version of a file other sessions also edit: the main page's correlation gone, the peak rule over a range of lags, the trace `correlation`, the view and kind, the part's hooks and route, the store's defaults, the preset section and active lists, and the checks. Idempotent. Argument: the repository root. | Historical |
+| `correlation_page/notes_correlation_interfaces.py` | interfaces.md Section 41 (engine and gateway), Section 5's rows, code 37's row, Section 30.1; preset_file_format.md's `active` lists and section `correlation`. Idempotent. Argument: the repository root. | Historical |
+| `correlation_page/commit_correlation_gateway.py` | The commit of the correlation page's gateway part: the shared files rebuilt from HEAD by the two scripts, the new files, these rows and the scripts, through a temporary index. | Historical |
 
 ## The curve fit over a band taken from the zoom (`fit_band/`, plan Section 146)
 
