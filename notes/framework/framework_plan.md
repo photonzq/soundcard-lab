@@ -33642,3 +33642,33 @@ measurement, the fit's response dashed, and a dot at each decade of frequency.*
 
 Recommendation: 1a, so that the pop-up needs no panel; 2a with both in the list, since most FRA responses are far from
 1; 3a; 4a and 5a, as the plots beside it do; 6a at first. Nichols stays in the panel alone.
+
+### 144.4 The user's choices, and the curves coloured by frequency
+
+The user chose the button beside the Loop plot list (case 1a), the view fitted to the curves as the Range list's first
+choice (2a), a mark at each decade (3a), "and also allow use colormap to label the freq", and the fit of the measurement
+picked last (4a). The readout (case 5) and saving (case 6) are still open.
+
+Colouring by frequency would be a switch in the pop-up. Each curve is drawn in short segments, each in the colour of its
+frequency on a logarithmic scale through a colour map; the scale stands beside the plot in hertz, and the marks of each
+decade are drawn over it (Figure 424). The pages already hold six colour maps for the spectrogram and the X-Y window
+(`frontend/web/colormaps.js`: viridis, magma, inferno, cividis, plasma and turbo), so it needs no new data. The scale
+would span the frequencies of the curves drawn. Figure 424 shows what it adds: the flat band from 100 Hz to 10 kHz,
+where the marks crowd, reads as one colour, and the measurement's sparse points above 20 kHz as another.
+
+![Figure 424](figures/framework_fra_nyquist_colour.png)
+
+*Figure 424. The E2x2's loop of Figure 423 coloured by frequency, as the pop-up's switch would draw it: each segment in
+the colour of its frequency on a logarithmic scale through viridis, the scale beside the plot, and the marks at each
+decade over it.*
+
+Two cases follow from it, beside the readout and saving:
+
+7. **Which curves take the colours.** (a) Only the measurement picked last, the others keeping their colours of the
+   history; (b) every curve shown, the measurements then told apart by their dash and marker alone, which reads poorly
+   beyond two.
+8. **Which colour map.** (a) The one picked for the spectrogram; (b) one fixed map, viridis; (c) a list of the six in
+   the pop-up, viridis first.
+
+Recommendation: 7a, so that the history's colours keep telling the measurements apart; 8c, viridis first, since it is
+uniform in lightness and reads for colour-blind eyes, which turbo does not.

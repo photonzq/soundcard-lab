@@ -7,6 +7,10 @@
       (frontend/examples/fra_loopback_e2x2.py), (a) as the Loop plot panel draws it with Range on All points, whose view
       reaches at least +-1.32 so that the unit circle and the critical point show, and (b) as the pop-up would draw it
       with the view fitted to the curves, the fit's response and marks at each decade of frequency.
+  framework_fra_nyquist_colour: the same measurement coloured by frequency, as the pop-up's option would draw
+      it (Section 144.4): each segment in the colour of its frequency on a logarithmic scale through viridis,
+      one of the colour maps the pages already hold (frontend/web/colormaps.js), with the scale beside the
+      plot and the marks at each decade.
 
 PNGs at 600 dpi go to ../figures/, PDFs with editable text to ../research_records/fra_nyquist/local/, which git does
 not keep. The example's numbers are printed. Run:  python fig_fra_nyquist.py
@@ -182,6 +186,53 @@ def example():
     save(fig, "framework_fra_nyquist_example")
 
 
+
+
+def colour():
+    """The example coloured by frequency (Section 144.4)."""
+    from matplotlib.collections import LineCollection
+    from matplotlib.colors import LogNorm
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        g = runpy.run_path(str(EXAMPLE), run_name="example")
+    f, h = g["f_hz"], g["H"]
+    ok = ~np.isnan(h)
+    f, h = f[ok], h[ok]
+    configure_plot_style()
+    fig, ax = plt.subplots(figsize=(4.6, 3.4), constrained_layout=True)
+    pts = np.column_stack([h.real, h.imag])
+    segs = np.stack([pts[:-1], pts[1:]], axis=1)
+    fmid = np.sqrt(f[:-1] * f[1:])  # each segment in the colour of its middle frequency on a log scale
+    norm = LogNorm(vmin=f[0], vmax=f[-1])
+    lines = LineCollection(segs, cmap="viridis", norm=norm, linewidth=LINEWIDTH)
+    lines.set_array(fmid)
+    ax.add_collection(lines)
+    ax.scatter(h.real, h.imag, c=f, cmap="viridis", norm=norm, s=6, zorder=3)
+    decades = [d for d in (1, 10, 100, 1000, 10000) if f[0] <= d <= f[-1]]
+    for d in decades:
+        v = at_frequency(f, h, d)
+        ax.plot([v.real], [v.imag], marker="o", markersize=4.5, markerfacecolor="none", markeredgewidth=1.2,
+                color=COLORS["text"], linestyle="none", zorder=5)
+        text = f"{d / 1000:g} kHz" if d >= 1000 else f"{d:g} Hz"
+        offset = {1: (5, 4), 10: (6, 4), 100: (8, -2), 1000: (6, -11), 10000: (6, 6)}.get(d, (5, 4))
+        ax.annotate(text, (v.real, v.imag), xytext=offset, textcoords="offset points", color=COLORS["text"])
+    cx, cy = (h.real.max() + h.real.min()) / 2, (h.imag.max() + h.imag.min()) / 2
+    half = 0.55 * max(np.ptp(h.real), np.ptp(h.imag))
+    ax.set_xlim(cx - half, cx + half)
+    ax.set_ylim(cy - half, cy + half)
+    ax.set_aspect("equal")
+    ax.set_xlabel("Re, FS/FS")
+    ax.set_ylabel("Im, FS/FS")
+    for axis in (ax.xaxis, ax.yaxis):
+        fmt = ScalarFormatter(useMathText=True)
+        fmt.set_powerlimits((-2, 3))
+        axis.set_major_formatter(fmt)
+    bar = fig.colorbar(lines, ax=ax, shrink=0.85)
+    bar.set_label("Frequency, $f$ (Hz)")
+    save(fig, "framework_fra_nyquist_colour")
+
+
 if __name__ == "__main__":
     flow()
     example()
+    colour()

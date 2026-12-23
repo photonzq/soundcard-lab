@@ -2741,6 +2741,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 
 | Script | Purpose | Output |
 |---|---|---|
-| `fra_nyquist/fig_fra_nyquist.py` | Figure 422, the pop-up's sources in the page (with `flow_style.py`'s layout check), and Figure 423, the E2x2's loop of `frontend/examples/fra_loopback_e2x2.py` as the Loop plot panel draws it and as the pop-up would, with the fit's response and a mark at each decade. | `../figures/framework_fra_nyquist_*.png`; the PDFs in `../research_records/fra_nyquist/local/` |
+| `fra_nyquist/fig_fra_nyquist.py` | Figure 422, the pop-up's sources in the page (with `flow_style.py`'s layout check), and Figure 423, the E2x2's loop of `frontend/examples/fra_loopback_e2x2.py` as the Loop plot panel draws it and as the pop-up would, with the fit's response and a mark at each decade; Figure 424, the same measurement coloured by frequency through viridis (Section 144.4). | `../figures/framework_fra_nyquist_*.png`; the PDFs in `../research_records/fra_nyquist/local/` |
 | `fra_nyquist/notes_fra_nyquist.py` | Plan Section 144 and these rows; each edit a function of the text. `--preview OUT.md` writes the section alone. | Historical |
 | `fra_nyquist/commit_fra_nyquist.py` | The commit of Section 144, its figures and scripts through a temporary index: the plan, this README and `.gitignore` as main's versions with these edits alone. | Historical |
+| `fra_nyquist/notes_fra_nyquist_choices.py` | Plan Section 144.4: the user's choices, the curves coloured by frequency and the cases still open, and these rows; each edit a function of the text. | Historical |
+| `fra_nyquist/commit_fra_nyquist_choices.py` | The commit of Section 144.4, Figure 424 and these scripts through a temporary index: the plan and this README as main's versions with these edits alone. | Historical |
