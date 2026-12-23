@@ -679,6 +679,15 @@ the band is deleted, roots typed in, the synthesis, the warning for a resonance 
 and the map's s-plane mode (`polezero.js`); the fit itself is the gateway's (`gateway/checks/pzfit_check.cpp`).
 
 ```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\fit_band_render_check.py
+```
+
+checks the curve fit over a band on the FRA page (plan Section 146.5) in a headless Microsoft Edge without an engine or
+a gateway: a zoom rectangle drawn with the mouse, From the view, a fit answered with the gateway's own reply, Add to the
+list, the band's pixels, the switch for the fits outside their bands, Zoom to band and Delete taking a measurement's
+fits; screenshots in a new temporary folder, or `--out`.
+
+```powershell
 node frontend\checks\nyquist_popup_check.js
 ```
 

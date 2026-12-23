@@ -34320,3 +34320,46 @@ a trace deleted all fits shall go as well". The design takes it as follows.
 - **Checks.** `fra_page_check.js`: a measurement with two fits, deleted, takes both with it and the note line names
   them; a fit's entry deleted alone leaves the rest; a deleted reference leaves the fit made relative to it, with the
   dialog's words; an entry without an id survives every deletion.
+
+### 146.6 The curve fit over a band as built
+
+Built from the user's choices of Section 146.5 in `frontend/web/fra_fit.js`, `fra.js` and `fra_history.js`;
+interfaces.md, Sections 13.8 and 30.6, give the data and the buttons.
+
+- **From the view and Zoom to band.** The Region row of the curve fit dialog holds From the view, which puts the
+  frequency plots' zoomed view into From and to at four significant digits, or empties both when they are not zoomed,
+  and changes no view; and Zoom to band, which zooms the frequency plots to the band of the table shown with a tenth of
+  its log span either side, as one more step of their Undo (`zoomFrequencies` in `fra.js`). A zoom taken for a band is
+  undone after the fit as any zoom is.
+- **Each band's fit in the list.** Add to the list keeps in the entry's `synthesized` the measurement's number and id,
+  the table, the band (the reply's `f_lo` and `f_hi`, the ends of the points fitted), the `shown_db`, the fit's outcome
+  and its reference, and names it by its band: "fit of #1, 201.6 to 446.1 Hz". The new entry is picked at once, which
+  Section 146.5 did not say, so that its band shows and the dialog shows its table. A table without a band, one begun
+  empty with roots typed in, keeps none.
+- **Drawn by its band.** On the magnitude, phase and group-delay plots and in the Nyquist pop-up, a fit's entry is drawn
+  solid inside its band, with its markers, and outside it dashed without markers while Fits dashed outside their band is
+  ticked (the dialog's new switch, ticked at first and kept with the dialog's view), else not at all. The dashed parts
+  set no range of the plot, so that a model straying far outside its band does not stretch the axis, and the readout
+  gives one value per fit: the whole curve's while the dashed parts are drawn, else the band's alone.
+- **The band shaded.** While a fit's entry is the one picked last, its band is shaded across the magnitude, phase and
+  group-delay plots in the entry's colour at 13 % with its edges at 55 %, behind the curves; so is the band of the
+  dialog's own table, in the text's colour, while that table is drawn on the plots. A band holding every frequency of
+  its measurement is not shaded.
+- **The dialog with a fit picked.** `fitMeasurement` gives the dialog the measurement a picked fit's entry was fitted
+  from, with the entry as `picked`: the Fit view shows the entry's table, read only (Refine and Add to the list off;
+  Copy to a table, Save .m and Save .py on), and Fit fits the measurement, which the page picks again when the fit comes
+  back, so that its new fit is the one shown. An entry added before this change, which names its measurement by number
+  only, leaves nothing to fit.
+- **Delete.** `FraHistory.remove` deletes a measurement's fits of the list with it and returns their numbers, and the
+  note line says "Deleted #1 and its fit, #2" until the next action in the list. A fit deleted alone takes nothing else.
+  `FraHistory.pick` shows an entry and picks it last.
+- **Checks.** `fra_fit_check.js` (60 checks, 16 new): the band in words, the region from a view, the view around a band,
+  an entry's band and a curve split at its band. `fra_page_check.js` (421, 19 new), whose stand-in elements now call
+  capture listeners first, as a browser does: the dialog's measurement for a picked fit, its band shaded in its colour,
+  its curve split with the rules of the readout and the range, no band for a measurement or for a table over the whole
+  span, an older entry leaving nothing to fit, Zoom to band and Undo, a fit deleted alone, and Delete taking the
+  measurement's fit with the note line. `frontend/checks/fit_band_render_check.py` (16) in a headless Microsoft Edge,
+  with a stand-in gateway answering with the gateway's own reply for the made-up response of Section 146.2: a zoom
+  rectangle drawn with the mouse, From the view, Fit, Add to the list, Undo, the band's pixels in the entry's colour at
+  300 Hz and the plot's own at 120 Hz, the switch, Zoom to band and Delete; its screenshots were looked at. The Nyquist
+  pop-up's checks and `fra_export_check.js` still pass.

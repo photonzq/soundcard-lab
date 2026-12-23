@@ -3844,7 +3844,23 @@ reference's entry and number. The two free tables, in `localStorage` under `scm-
 over a reference; one begun empty takes those of the data shown then. Add to the list makes an entry whose `result` is a
 stepped `fra_result` with `stored_only` true: the table's response at the measurement's frequencies, less its `shown_db`
 and times the reference as measured for a table with `relative_to`, in `rows`, and `synthesized`,
-`{name, from, table, relative_to}`.
+`{name, from, from_id, table, region, shown_db, outcome, relative_to}`: the name with the band ("fit of #1, 201.6 to
+446.1 Hz"), the measurement's number and id, the table, the band the table was fitted over (`[f_lo, f_hi]`, left out for
+a table without one), its `shown_db`, for the measurement's own fit
+`{why, free_poles, free_zeros, chi2_nu, steps, cancelled, signature, made_at}`, and the reference. The new entry is
+picked at once.
+
+**A fit's band on the page** (framework_plan.md, Sections 146.5 and 146.6). The dialog's Region row holds
+`#fra-fit-from-view`, which puts the frequency plots' zoomed view (the response plots' shared x view) into From and to
+at four significant digits, or empties both when they are not zoomed, and `#fra-fit-zoom-band`, which zooms them to the
+band of the table shown with a tenth of its log span either side, as one more Undo step. `#fra-fit-beyond` (Fits dashed
+outside their band, ticked at first, kept as `beyond` in `scm-ui:/fra:fit-view`) draws each fit's entry outside its band
+dashed, else not at all; inside its band an entry is drawn as a measurement is, its dashed parts setting no range and
+leaving the readout to the solid part. While a fit's entry is the one picked last its band is shaded on the magnitude,
+phase and group-delay plots in its colour, and the dialog's own table's band in the text's colour while that table is
+drawn on the plots. With a fit's entry picked last, the dialog shows its table in the Fit view, read only, and fits the
+measurement the entry names by `from_id`, picking that measurement again when the fit comes back; an entry without
+`from_id` leaves nothing to fit.
 
 **The kept form and the presets.** The store's `fra_settings.fit` holds the page's settings
 `{mode, poles, zeros, test, k, s0, weights, floor, delay_mode, delay, stable}` with the defaults above
@@ -8019,21 +8035,22 @@ incomplete" for a partial result), cut with an ellipsis, the whole text as the t
 row picked last is outlined. A click on a hidden measurement shows it and picks it last; a click on a shown one hides
 it. A new measurement is shown and picked last, and the others are hidden (the user's choice); a click shows them again.
 The measurement picked last is the latest picked that is still shown; with none shown there is none, and the buttons are
-disabled. The buttons act on it: `#fra-hist-del` (Delete) removes it for good; `#fra-hist-ref` (Ref) marks it as the
-reference, or unmarks it; `#fra-hist-norm` (1k Norm) switches it between normalized at 1 kHz and as measured (below),
-pressed while it is shown normalized; `#fra-hist-save` (Save) saves it as CSV; `#fra-hist-save-rel` (Save norm.),
-enabled while a reference is marked and another measurement is picked last, saves it relative to the reference;
-`#fra-dist-csv` (Save harm.) and `#fra-room-csv` (Save room) save a synchronised sweep's harmonics and its room
-parameters, which lie on grids of their own (1/24 octave apart; per band) and so go to files of their own (Sections
-13.3 and 13.4). The user chose the buttons together in this row, the files apart; the two are shown only while the
-measurement picked last has what they save, and they stay last in the row, so that no other button moves. While a
-measurement is marked Ref, the magnitude, the phase and the group delay are drawn relative to it, the magnitude in dB re
-Ref or, with `#fra-mag-scale` on `lin`, as × Ref; `#fra-hist-ref` again on the reference unmarks it (framework_plan.md,
-Section 51.7). `#fra-history-note` counts the measurements and the shown ones. While a reference is marked and a
-measurement shown reaches below the reference's first or above its last frequency with a gain, where it has no value
-relative to the reference, the line gives the reference's range instead, "Ref #N covers only 10 Hz to 20 kHz" with three
-significant digits, in the caution colour (the user's choice); its title names those measurements and the side where
-they have none, then the count.
+disabled. The buttons act on it: `#fra-hist-del` (Delete) removes it for good, and a measurement's fits of the list with
+it (the entries whose `result.synthesized.from_id` names it, Section 13.8), the note line naming them until the next
+action in the list; `#fra-hist-ref` (Ref) marks it as the reference, or unmarks it; `#fra-hist-norm` (1k Norm) switches
+it between normalized at 1 kHz and as measured (below), pressed while it is shown normalized; `#fra-hist-save` (Save)
+saves it as CSV; `#fra-hist-save-rel` (Save norm.), enabled while a reference is marked and another measurement is
+picked last, saves it relative to the reference; `#fra-dist-csv` (Save harm.) and `#fra-room-csv` (Save room) save a
+synchronised sweep's harmonics and its room parameters, which lie on grids of their own (1/24 octave apart; per band)
+and so go to files of their own (Sections 13.3 and 13.4). The user chose the buttons together in this row, the files
+apart; the two are shown only while the measurement picked last has what they save, and they stay last in the row, so
+that no other button moves. While a measurement is marked Ref, the magnitude, the phase and the group delay are drawn
+relative to it, the magnitude in dB re Ref or, with `#fra-mag-scale` on `lin`, as × Ref; `#fra-hist-ref` again on the
+reference unmarks it (framework_plan.md, Section 51.7). `#fra-history-note` counts the measurements and the shown ones.
+While a reference is marked and a measurement shown reaches below the reference's first or above its last frequency with
+a gain, where it has no value relative to the reference, the line gives the reference's range instead, "Ref #N covers
+only 10 Hz to 20 kHz" with three significant digits, in the caution colour (the user's choice); its title names those
+measurements and the side where they have none, then the count.
 
 **The 1k Norm switch** (framework_plan.md, Section 88). Each measurement is shown as its switch says (`shownResult` in
 `web/fra.js`): as measured while the switch agrees with how the run was measured; normalized afterwards, the gain of H1
