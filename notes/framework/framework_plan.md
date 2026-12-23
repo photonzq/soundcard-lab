@@ -33733,3 +33733,6 @@ The cases this adds:
 
 Recommendation: 9a, since the second page costs little once the module exists and its circles then read as circles; 10a,
 as the page's panel draws it, with 10c only if electrochemical cells are to be measured.
+
+The user chose 9a and 10a: one module of its own, `nyquist_popup.js`, built with the FRA page and the Impedance page at
+once, and $\mathrm{Im}\,Z$ upward on the Impedance page, as its panel draws it.
