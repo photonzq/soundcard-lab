@@ -2792,3 +2792,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `fit_band/commit_fit_band_choices.py` | Plan Section 146.5: the user's choices (1a, 2a, 3c, 4a, 5b) and the rule that a measurement's fits are deleted with it, with the dependencies it touches; this row; and the commit through a temporary index. `--preview OUT.md` writes the subsection alone. | Historical |
 | `fit_band/notes_fit_band_built.py` | Plan Section 146.6, the curve fit over a band as built; interfaces.md, Sections 13.8 and 30.6; the render check's entry in `frontend/README.md`; these rows. Each edit a function of the text, applied in the checkout it runs in. `--preview OUT.md` writes the texts alone. | Historical |
 | `fit_band/debug_fit_band_zoom.py` | Opens the FRA page with the render check's stand-in in a headless Edge, opens Fit… and prints the dialog's place, whether the magnitude plot's Zoom is on after a click on its button, and the view after a rectangle: it showed that the open dialog covers that button. Takes the repository's root as its argument. | Historical |
+
+## A malformed preset that still crashes or hangs the program (`preset_robustness/`, plan Section 147)
+
+| Script | What it does | Output |
+|---|---|---|
+| `preset_robustness/section147.md` | The text of plan Section 147: how a preset is read, what already holds against a malformed file, the paths that still crash or hang the gateway or the engine (Eqs. 528 to 530, Table 348), the defect that keeps a saved preset's sources from starting, and the fixes as cases. Read from the code at main 87eb295b; nothing built or run. | Plan Section 147 |
+| `preset_robustness/fig_preset_malformed.py` | Figure 432: the way of a preset from its file to the engine and where a malformed one still fails, with `flow_style.py`'s layout check. No arguments. | Figure 432, `framework_preset_malformed_flow.png`; the PDF in the ignored `local/` |
+| `preset_robustness/notes_section147.py` | Plan Section 147 appended after Section 146, these rows, the ignore line and, with `--commit`, the commit through a temporary index. Run from the repository's root. | Historical |
