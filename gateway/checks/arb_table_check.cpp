@@ -439,6 +439,24 @@ void check_table_file_extent() {
     std::filesystem::remove_all(dir, ec);
 }
 
+// A table resampled to more than 2^26 samples (framework_plan.md, Section 147.7): 4194304 samples stated at 47 Hz
+// would resample at 48 kHz to 4.28e9 samples, 17 GB; they are refused before anything is allocated, while the same
+// samples played at their own rate keep the 32-bit limit.
+void check_resampled_limit() {
+    std::printf("a table resampled to more than 2^26 samples\n");
+    ArbDecoded dec;
+    dec.sample_rate = 47.0;
+    dec.samples.assign(4194304, 0.25f);
+    ArbPrepared prep;
+    const bool ok = arb_prepare(dec, 48000.0, ARB_RATE_RESAMPLE, false, kMaxArbTable, &prep);
+    check("4194304 samples at 47 Hz resampled to 48 kHz: refused (1 = yes)", ok ? 0 : 1, 1, 0);
+    check("  with the resampler's reason (1 = yes)", prep.error.rfind("resampled waveform is too long", 0) == 0 ? 1 : 0,
+          1, 0);
+    check("  nothing kept (samples)", static_cast<double>(prep.samples.size()), 0, 0);
+    const bool native = arb_prepare(dec, 48000.0, ARB_RATE_NATIVE, false, kMaxArbTable, &prep);
+    check("  the same samples played at their own rate: taken (1 = yes)", native ? 1 : 0, 1, 0);
+}
+
 int main() {
     std::printf("checks of arbitrary waveform tables\n");
     check_wav_formats();
@@ -446,6 +464,7 @@ int main() {
     check_resampling_and_prepare();
     check_rf64_walk();
     check_table_file_extent();
+    check_resampled_limit();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

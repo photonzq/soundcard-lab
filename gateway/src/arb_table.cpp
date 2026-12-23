@@ -17,6 +17,11 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 // Raw frame cap before resampling, so a multi-gigabyte file is refused before allocating gigabytes.
 constexpr uint64_t kMaxRawFrames = 4194304;  // ~87 s at 48 kHz
+// The longest table the resampler makes, the user's choice (notes/framework/framework_plan.md, Section 147.7):
+// 2^26 samples, 256 MiB of floats (23 min at 48 kHz). A file that states a low rate made it long without bound: 4194304
+// frames stated at 47 Hz resample at 48 kHz to 4.28e9 samples, 17 GB. A table played at its own rate keeps the 32-bit
+// limit of plan Section 57.
+constexpr uint32_t kMaxResampledTable = 1u << 26;
 
 uint16_t rd16(const uint8_t* p) { return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8); }
 uint32_t rd32(const uint8_t* p) {
@@ -557,7 +562,8 @@ bool arb_prepare(const ArbDecoded& dec, double device_fs, ArbRateMode rate_mode,
         }
         if (rate_mode == ARB_RATE_RESAMPLE) {
             std::string rerr;
-            if (!arb_resample(dec.samples, dec.sample_rate, device_fs, max_len, &out->samples, &rerr)) {
+            if (!arb_resample(dec.samples, dec.sample_rate, device_fs, std::min(max_len, kMaxResampledTable),
+                              &out->samples, &rerr)) {
                 out->error = rerr;
                 return false;
             }
