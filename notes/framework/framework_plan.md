@@ -34174,6 +34174,29 @@ The cases left:
   in the list.
 - **The record lengths, the average's modes and counts, and their defaults,** set when the page is built.
 
+### 145.11 The user's choice: the active list around the plots' ticks
+
+The user chose the list around the ticks (Section 145.10). The active channels are set in one place and held by the
+gateway for every page; the main page's scope and spectrum ticks go on choosing, per plot and in the browser as now, but
+among the active channels only. What follows:
+
+- **The plots.** A channel made inactive leaves both plots and their ticks; its tick stays in the browser
+  (`scm-ui:/:plot-scope-hidden`, `scm-ui:/:plot-spectrum-hidden`), so that the channel comes back as it was when it is
+  made active again. The ticks' rule of channels 1 and 2 until a box is ticked (Section 68) applies among the active
+  channels.
+- **The Measurements tables** take the channels the scope or the spectrum shows (Section 68), so they follow the active
+  channels through the ticks.
+- **The correlation page** offers its entries from the active channels alone (Section 145.10), each computed only while
+  ticked there (Section 145.8).
+
+The choices left:
+
+- **Where the active channels are set:** the main page's Input and Output panels, or the Settings dialog.
+- **Which other pages honour the list** (the lock-in, the meters, the FRA's and the Sweeps' input lists), or the main
+  page and the correlation page only.
+- **The offset of an output's pair** and **which outputs are active** (Section 145.10).
+- **The record lengths, the average's modes and counts, and their defaults,** set when the page is built.
+
 ## 146. The curve fit over a band taken from the zoom, several fits of one measurement, each band shown (design)
 
 The user asked whether the curve fit can be applied to one selected resonance only, then asked for a plan: "let's plan

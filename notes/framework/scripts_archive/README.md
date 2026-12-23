@@ -2772,6 +2772,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `correlation_page/commit_correlation_page_nocompat.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows and the two scripts, through a temporary index. | Historical |
 | `correlation_page/notes_correlation_page_channels.py` | Plan Section 145.10: the active inputs and outputs as one setting of the gateway for every page, kept also in each browser by the kept forms' rule, with the case of how it stands to the main page's ticks; and a correlation with the generator's signal, from the output ring aligned by the offset between the rings on one clock, what it shows, what it takes, and the cases. Runs after `notes_correlation_page_nocompat.py`. Argument: the repository root. | Historical |
 | `correlation_page/commit_correlation_page_channels.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows and the two scripts, through a temporary index. | Historical |
+| `correlation_page/notes_correlation_page_ticks.py` | Plan Section 145.11: the user's choice of the active list around the main page's ticks (set in one place, the scope's and the spectrum's ticks choosing among the active channels), what follows for the plots, the Measurements tables and the correlation page, and the choices left. Runs after `notes_correlation_page_channels.py`. Argument: the repository root. | Historical |
+| `correlation_page/commit_correlation_page_ticks.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows and the two scripts, through a temporary index. | Historical |
 
 ## The curve fit over a band taken from the zoom (`fit_band/`, plan Section 146)
 
