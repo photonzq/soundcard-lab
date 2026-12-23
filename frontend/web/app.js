@@ -32,11 +32,10 @@ let scopeMap = null, specMap = null, sgMap = null;  // the axes as last drawn (c
 const scopePlot = new Plot($("scope"), 14, () => onResize("scope"), {keepAxes: true});
 const specPlot = new Plot($("spectrum"), 70, () => onResize("spectrum"), {keepAxes: true});
 const sgramPlot = new Plot($("spectrogram"), 70, () => onResize("spectrogram"));
-// the cross box's correlation and the spectrogram's slices (Section 51), drawn with their own data
-const corrPlot = new Plot($("corr-plot"), 10, () => drawMarked.now("corr"));
+// the spectrogram's slices (Section 51), drawn with their own data
 const sliceRowPlot = new Plot($("sg-slice-row"), 10, () => drawMarked.now("spectrogram"));
 const sliceBinPlot = new Plot($("sg-slice-bin"), 10, () => drawMarked.now("spectrogram"));
-corrPlot.m.l = sliceRowPlot.m.l = sliceBinPlot.m.l = 48;
+sliceRowPlot.m.l = sliceBinPlot.m.l = 48;
 // The scope's and the spectrum's zooms (interfaces.md, Section 9.8, "The scope and the spectrum"): views of what the
 // plots receive; a zoom of the scope's time asks for more points (scopePixels).
 const scopeZoom = zoomButtons("scope", new Zoom(scopePlot, {onChange: scopeZoomed}));
@@ -46,12 +45,11 @@ function scopeZoomed() {
     requestDraw("scope");
     if (synced && scopePixels() !== sentScopePixels) sendScope();  // more points, or the plot's width again at Home
 }
-// Zooming (interfaces.md, Section 9.8): the correlation and the two slices zoom each on its own, with the buttons in the
-// small heading above each. The bin slice's time streams: its view is kept in absolute time (drawSlices).
-const corrZoom = zoomButtons("corr-plot", new Zoom(corrPlot, {onChange: () => requestDraw("corr")}));
+// Zooming (interfaces.md, Section 9.8): the two slices zoom each on its own, with the buttons in the small heading above
+// each. The bin slice's time streams: its view is kept in absolute time (drawSlices).
 const rowZoom = zoomButtons("sg-slice-row", new Zoom(sliceRowPlot, {onChange: () => requestDraw("spectrogram")}));
 const binZoom = zoomButtons("sg-slice-bin", new Zoom(sliceBinPlot, {onChange: () => requestDraw("spectrogram")}));
-let corrForm = null, rowLog = null, sliceUnit = null;  // what the zoomed axes showed when last drawn
+let rowLog = null, sliceUnit = null;  // what the zoomed axes showed when last drawn
 
 // The frequency axis shared by the spectrum and the spectrogram (plot.js), linear or logarithmic and from the lowest
 // to the highest frequency as the Display panel says.
@@ -352,7 +350,7 @@ function specLinMax(f, ax, L, shift) {
     const rta = $("rta-on").checked, b = parseInt($("rta-bands").value, 10) || 3;
     for (let ch = 0; ch < f.channels; ch++) {
         const cross = ch === L.crossRow;
-        if (cross ? corrShown() || rta : !specShows(ch)) continue;
+        if (cross ? rta : !specShows(ch)) continue;
         const o = (cross ? (crossOffset() ?? 0) : lvlOffset(ch)) + shift, ref = L.refs[ch] ?? Math.SQRT1_2;
         const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
         if (rta && !cross) {
@@ -378,7 +376,7 @@ function specLinMax(f, ax, L, shift) {
 }
 function specLinAxis(sc, f, ax) {
     const L = specLinTop(sc, f);
-    L.signed = !!(f && f.crossLin) && !corrShown() && !$("rta-on").checked;
+    L.signed = !!(f && f.crossLin) && !$("rta-on").checked;
     const chosen = Number($("ytop-lin").value);
     if (chosen > 0) L.top = chosen;
     else {
@@ -953,11 +951,10 @@ function drawSpectrum() {
     if (specFrame) {
         const f = specFrame;
         const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;  // the cross-spectrum comes last
-        const corrRow = crossRow >= 0 && corrShown() ? crossRow : -1;  // a correlation: the cross box draws it
         inputRows = crossRow >= 0 ? f.channels - 1 : f.channels;
         legend = [];
         for (let ch = 0; ch < inputRows; ch++) if (specShows(ch)) legend.push([`Ch ${ch + 1}`, TRACES[ch % TRACES.length]]);
-        if (crossRow >= 0 && corrRow < 0 && !$("rta-on").checked) legend.push(["Cross", "--cross"]);
+        if (crossRow >= 0 && !$("rta-on").checked) legend.push(["Cross", "--cross"]);
         if (inputRows < 2 && crossRow < 0) legend = [];  // one trace: nothing to tell apart
         // Each row's levels in the units chosen: dBFS plus the channel's offset (interfaces.md, Section 22.6), and in the
         // density view the spectrum's shift (framework_plan.md, Section 60).
@@ -982,7 +979,7 @@ function drawSpectrum() {
             }
         } else {
             for (let ch = 0; ch < f.channels; ch++) {
-                if (ch === corrRow || (ch !== crossRow && !specShows(ch))) continue;  // unticked beside Spectrum
+                if (ch !== crossRow && !specShows(ch)) continue;  // unticked beside Spectrum
                 const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
                 c.strokeStyle = cssVar(ch === crossRow ? "--cross" : TRACES[ch % TRACES.length]);
                 c.lineWidth = 1;
@@ -1293,12 +1290,11 @@ function drawSpectrogram() {
 // without a plot name, or with something else such as an event, marks all.
 // The plots marked are drawn together, at most as often as the display setting allows (display.js): on a slow computer
 // one frame with all three costs less than three frames with one each.
-const ALL_PLOTS = ["scope", "spectrum", "spectrogram", "corr"];
+const ALL_PLOTS = ["scope", "spectrum", "spectrogram"];
 const drawMarked = ScmDisplay.scheduler(ALL_PLOTS, d => {
     if (d.has("scope")) drawScope();
     if (d.has("spectrum")) drawSpectrum();
     if (d.has("spectrogram")) drawSpectrogram();
-    if (d.has("spectrum") || d.has("corr")) drawCorrelation();  // the cross box's correlation, from the spectrum
 });
 
 function requestDraw(which) {
@@ -1963,9 +1959,9 @@ function averagingInputs() {
 // The cross-spectrum's box: the channel pair and the noise line only while it is on, and the form and pair in its
 // summary line; the whole box is hidden with fewer than two input channels (in showState).
 function crossFields(extra) {
-    const form = $("cross").value, on = form !== "off", corr = CORR_FORMS.includes(form);
+    const form = $("cross").value, on = form !== "off";
     showFields("crosson", on ? "on" : "");
-    showFields("crossform", corr ? "corr" : on ? "spec" : "");  // after crosson: the noise line for a spectrum only
+    showFields("crossform", on ? "spec" : "");  // after crosson: the noise line
     // each list offers every channel but the one chosen in the other: a channel with itself is its own spectrum
     for (const [id, other] of [["cross-a", "cross-b"], ["cross-b", "cross-a"]])
         for (const o of $(id).options || []) {
@@ -1978,7 +1974,6 @@ function crossFields(extra) {
         `${$("cross-inv").checked ? ", second inverted" : ""}${extra || ""}` :
         "Cross-spectrum: off";
     $("cross-sum").title = $("cross-sum").textContent;  // one line, cut with an ellipsis (MAIN-5)
-    requestDraw("corr");
 }
 
 function sendSpectrogram() {
@@ -2609,8 +2604,10 @@ function showState(m) {
     CalUnits.update(m);  // the calibration in force; a change redraws (unitsChanged)
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     showOffset(m);
-    scopeChannelBoxes(inputChannels());
-    specTicks.build(inputChannels());
+    // the ticks among the active inputs, the gateway's list for the device open (framework_plan.md, Section 145.11)
+    const activeIns = m.active && Array.isArray(m.active.inputs) ? m.active.inputs : undefined;
+    scopeChannelBoxes(inputChannels(), activeIns);
+    specTicks.build(inputChannels(), activeIns);
     if (!synced) {
         $("span").value = String(m.scope.span);
         $("tmode").value = m.scope.mode;
@@ -2927,7 +2924,7 @@ function showReadout(m) {
     const mEq = m.equivalent_segments > 0 ? m.equivalent_segments : nSeg;
     // the figures only: the rule (5 dB for every tenfold more frames, overlapping frames, shared noise) is the bubble's
     // (ui_audit.md, MAIN-14)
-    if (sp.cross !== "off" && !CORR_FORMS.includes(sp.cross) && nSeg > 0) {
+    if (sp.cross !== "off" && nSeg > 0) {
         ci = `Noise the two channels do not share: about ${fnum(5 * Math.log10(mEq), 2, 1, false)} dB below one channel's ` +
              `own floor; worth ${fnum(mEq, 6, 1, false)} independent frames.`;
     }
@@ -2937,7 +2934,6 @@ function showReadout(m) {
     if (ci) {
         crossFields(`; uncorrelated noise about ${(5 * Math.log10(mEq)).toFixed(1)} dB down`);
     }
-    showCorrelation(m);
     showMeasurements(m);
     followJtestMarks(m);
 }
@@ -4010,7 +4006,6 @@ function specCursor() {
         const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;
         const i = Math.max(0, Math.min(f.points - 1, Math.round((fr - f.x0) / f.dx)));
         for (let ch = 0; ch < f.channels; ch++) {
-            if (ch === crossRow && corrShown()) continue;  // a correlation, not levels
             if (ch !== crossRow && !specShows(ch)) continue;  // a channel unticked beside Spectrum, not drawn: not read
             const cross = ch === crossRow, co = cross ? crossOffset() : null;
             const o = (cross ? (co ?? 0) : lvlOffset(ch)) + specShift(f);
@@ -4120,21 +4115,11 @@ function vectorOptions() {
     return false;
 }
 
-// ---- correlation, band power and spectrogram slices (framework_plan.md, Section 51) ---------------------------------
+// ---- band power and spectrogram slices (framework_plan.md, Section 51) ----------------------------------------------
 //
-// The cross box's correlation forms: the engine puts the pair's correlation against lag in the cross row, from lag
-// -N/4 to N/4 frames (the row's points, N/2 + 1), which the spectrum leaves out and the box draws; the readout's
-// "correlation" gives the peak's lag, refined to a fraction of a frame by the gateway (interfaces.md, Section 9.1).
-const CORR_FORMS = ["correlation", "correlation_phat"];
-const CROSS_TEXT = {real: "real part", magnitude: "magnitude", correlation: "correlation",
-                    correlation_phat: "correlation, phase transform"};
-const corrShown = () => CORR_FORMS.includes(state && state.spectrum ? state.spectrum.cross : $("cross").value);
-
-// The smallest of 1, 2 and 5 times a power of ten at or above v.
-function niceAbove(v) {
-    const p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p;
-    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
-}
+// The cross box's forms as its summary line names them; the correlation forms moved to the correlation page
+// (framework_plan.md, Section 145.9).
+const CROSS_TEXT = {real: "real part", magnitude: "magnitude", real_signed: "real part with its sign"};
 
 // The path of n values: value i at xOf(i) (pixels from the plot area's left) and vOf(i), mapped by Y. Where several
 // values fall in one pixel column, the column's lowest and highest value as a vertical stroke; otherwise joined.
@@ -4160,92 +4145,6 @@ function valuePath(P, n, xOf, vOf, Y) {
         else { if (v < lo) lo = v; if (v > hi) hi = v; }
     }
     if (col !== null) put();
-}
-
-// The correlation from a record of N frames holds the lags -N/4 to +N/4; the plot, as the gateway's peak search, stops
-// at this fraction of them, the edges carrying artifacts (framework_plan.md, Section 91; gateway/src/measure.h,
-// kCorrLagFraction).
-const CORR_LAG_FRACTION = 0.7;
-
-function drawCorrelation() {
-    const P = corrPlot, c = P.ctx;
-    if (!P.visible) return;  // the box folded, or a form that is not a correlation
-    P.begin();
-    const f = specFrame, rate = inputRate();
-    const row = f && (f.flags & FLAG_CROSS) && corrShown() ? f.channels - 1 : -1;
-    const n = row >= 0 ? f.points : 0, half = (n - 1) / 2;
-    const limit = CORR_LAG_FRACTION * half;  // frames
-    const whole = n > 1 && rate > 0 ? limit / rate : 0.01;
-    const want = parseFloat($("corr-span").value) || 0;
-    const span = want > 0 ? Math.min(want, whole) : whole;
-    const tAx = Engineering.time(span);
-    const d = row >= 0 ? f.data.subarray(row * n, (row + 1) * n) : null;
-    const i0 = d ? Math.max(0, Math.floor(half - span * rate)) : 0;
-    const i1 = d ? Math.min(n - 1, Math.ceil(half + span * rate)) : -1;
-    // The plain form is a coefficient within -1 and 1; the phase transform's height depends on the band the channels
-    // share, so its scale follows the largest magnitude shown.
-    let ymax = 1;
-    if (d && state && state.spectrum && state.spectrum.cross === "correlation_phat") {
-        let big = 0;
-        for (let i = i0; i <= i1; i++) big = Math.max(big, Math.abs(d[i]));
-        ymax = big > 0 ? niceAbove(big) : 1;
-    }
-    // the view (Section 9.8): the lag range and the values' range unless zoomed; another form of the correlation
-    // drops the y view (the Lag range list drops the x view)
-    const form = state && state.spectrum ? state.spectrum.cross : "";
-    if (corrForm !== null && corrForm !== form) corrZoom.reset("y");
-    corrForm = form;
-    const view = corrZoom.view({x: [-span, span], y: [-ymax, ymax]});
-    const [x0, x1] = view.x, [y0, y1] = view.y;
-    const tView = view.xZoomed ? Engineering.time(Math.max(Math.abs(x0), Math.abs(x1))) : tAx;
-    const X = t => (t - x0) / (x1 - x0) * P.pw, Y = v => (y1 - v) / (y1 - y0) * P.ph;
-    const xs = niceStep(x1 - x0, 4);
-    for (let t = Math.ceil(x0 / xs - 1e-9) * xs; t <= x1 + xs * 1e-9; t += xs)
-        P.gridX(X(t), fmt(t / tView.scale, xs / tView.scale));
-    if (view.yZoomed) {
-        const yt = linearTicks(y0, y1, 4);
-        for (const v of yt.values) P.gridY(Y(v), fmt(v, yt.step));
-    } else for (let k = -2; k <= 2; k++) P.gridY(Y(k * ymax / 2), fmt(k * ymax / 2, ymax / 2));
-    P.clip();
-    if (d) {
-        // the lags in the view, from the one at or left of its left edge to the one at or right of its right edge, none
-        // beyond the limit (a view kept from a longer record may reach past it)
-        const j0 = Math.max(0, Math.ceil(half - limit - 1e-9), Math.floor(half + x0 * rate));
-        const j1 = Math.min(n - 1, Math.floor(half + limit + 1e-9), Math.ceil(half + x1 * rate));
-        c.strokeStyle = cssVar("--cross");
-        c.lineWidth = 1;
-        if (j1 >= j0) valuePath(P, j1 - j0 + 1, i => X((j0 + i - half) / rate), i => d[j0 + i], Y);
-        c.stroke();
-        const k = lastReadout && lastReadout.correlation;
-        if (k && Number.isFinite(k.delay_s) && k.delay_s >= x0 && k.delay_s <= x1) {  // the peak the readout gives
-            const x = lineAt(P.m.l + X(k.delay_s), P.dpr);
-            c.strokeStyle = cssVar("--marker");
-            c.setLineDash([3, 3]);
-            c.beginPath(); c.moveTo(x, P.m.t); c.lineTo(x, P.m.t + P.ph); c.stroke();
-            c.setLineDash([]);
-        }
-    }
-    P.unclip();
-    if (!d) P.message(f ? "no correlation yet" : noDataText());
-    if (staleSince) P.stale(staleText());
-    P.frame(tView.unit, "");
-}
-
-// The readout's delay line: channel b's delay against channel a, positive when b is later, in ms and in frames, and
-// the peak's height; numbers in boxes of fixed width (interfaces.md, Section 9).
-function showCorrelation(m) {
-    let t = "";
-    if (corrShown()) {
-        const k = m.correlation;
-        if (!k) t = "Waiting for the first correlation";
-        else if (!Number.isFinite(k.delay_s)) t = "No peak: the correlation is zero";
-        // a negative peak: the second input inverts the signal the two share (Section 85.6)
-        else t = `Ch ${k.b + 1} against Ch ${k.a + 1}: ${fnum(k.delay_s * 1e3, 3, 4, true)} ms, ` +
-                 `${fnum(k.lag_frames, 5, 2, true)} frames; peak ${fnum(k.peak, 1, 3, true)}` +
-                 (k.peak < 0 ? " (inverted)" : "");
-    }
-    showIn($("corr-info"), t);
-    requestDraw("corr");
 }
 
 // Band power: the power of the bins whose centres lie in the band, over the window's ENBW in bins (the box's bubble),
@@ -4442,7 +4341,6 @@ function drawSlices() {
 }
 
 $("avg-reject").addEventListener("change", () => { averagingInputs(); sendSpectrum(); });
-$("corr-span").addEventListener("change", () => { corrZoom.reset("x"); requestDraw("corr"); });  // its scale control
 ["band-on", "band-lo", "band-hi"].forEach(id => $(id).addEventListener("change", bandFields));
 $("sg-slices").addEventListener("change", sliceFields);
 sgramPlot.canvas.addEventListener("click", e => {  // a click holds the slices' point, another releases it

@@ -113,8 +113,8 @@ elementsFrom(html);
 elements.scope = Object.assign(elements.scope, mockCanvas(800, 300));
 elements.spectrum = Object.assign(elements.spectrum, mockCanvas(800, 300));
 elements.spectrogram = Object.assign(elements.spectrogram, mockCanvas(800, 300));
-// the cross box's correlation and the spectrogram's slices (Section 51)
-for (const id of ["corr-plot", "sg-slice-row", "sg-slice-bin"]) elements[id] = Object.assign(elements[id], mockCanvas(300, 150));
+// the spectrogram's slices (Section 51)
+for (const id of ["sg-slice-row", "sg-slice-bin"]) elements[id] = Object.assign(elements[id], mockCanvas(300, 150));
 
 const sent = [];
 const intervals = [];
@@ -3106,8 +3106,8 @@ console.log("the tone generator's level knob");
           run("noDataText()") === "no data" ? 1 : 0, 1, 0);
 }
 
-// ---- correlation, band power, clipped frames, spectrogram slices and pulse rows (framework_plan.md, Section 51) -----
-console.log("correlation, band power, clipped frames, slices and pulse rows");
+// ---- the cross row, band power, clipped frames, spectrogram slices and pulse rows (framework_plan.md, Section 51) ---
+console.log("the cross row, band power, clipped frames, slices and pulse rows");
 {
     const specState = over => fresh({spectrum: Object.assign({}, baseState.spectrum, over)});
     // A spectrum frame of two channels and the cross row: the cross row holds a correlation peaking at lag +37 frames
@@ -3116,7 +3116,7 @@ console.log("correlation, band power, clipped frames, slices and pulse rows");
     const vals = new Float32Array(3 * points).fill(-120);
     for (let i = 0; i < points; i++) vals[2 * points + i] = Math.exp(-0.5 * ((i - half - 37) / 3) ** 2);
     const corrFrame = () => frame(2, 3, points, 2, 0, 48000 / 8192, vals);
-    const sctx = elements.spectrum.getContext("2d"), cctx = elements["corr-plot"].getContext("2d");
+    const sctx = elements.spectrum.getContext("2d");
     const crossStrokes = ctx => (ctx.strokes || []).filter(s => s === "--cross").length;
 
     // the real part: the spectrum draws the cross row, and the cursor names it
@@ -3129,78 +3129,9 @@ console.log("correlation, band power, clipped frames, slices and pulse rows");
     check("cross form real: the spectrum's cursor reads the cross row (1 = 'Cross' in it)",
           /Cross/.test(elements["spec-cursor"].innerHTML) ? 1 : 0, 1, 0);
 
-    // a correlation form: the spectrum leaves the cross row out, the box draws it, the cursor leaves it out
-    deliver(JSON.stringify(specState({cross: "correlation"})));
-    elements.cross.value = "correlation";  // the user's choice in the box (the state follows it)
-    fire("cross");
-    const lastSpec = sent.filter(m => m.type === "spectrum").pop();
-    check("choosing Correlation sends cross 'correlation' (1 = yes)", lastSpec && lastSpec.cross === "correlation" ? 1 : 0, 1, 0);
-    check(`cross form correlation: the box's summary ("${elements["cross-sum"].textContent}")`,
-          elements["cross-sum"].textContent.startsWith("Cross-spectrum: correlation, channels 1 and 2") ? 1 : 0, 1, 0);
-    check("  the spectrum's noise line hidden under a correlation form (1 = hidden)", elements["cross-info"].hidden ? 1 : 0, 1, 0);
-    sctx.strokes = []; cctx.strokes = [];
-    deliver(corrFrame());
-    check("cross form correlation: the spectrum draws no cross row (strokes in --cross)", crossStrokes(sctx), 0, 0);
-    check("  the cross box draws it (strokes in --cross, at least 1)", crossStrokes(cctx) >= 1 ? 1 : 0, 1, 0);
-    run("hover = {plot: 'spectrum', x: 400, y: 100}; specCursor()");
-    check("  the spectrum's cursor leaves it out (1 = no 'Cross')", /Cross/.test(elements["spec-cursor"].innerHTML) ? 0 : 1, 1, 0);
-    run("hover = null");
-    const lag = 37.25;
-    deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 8, target: 0,
-        run_state: "running", rejected: 0,
-        correlation: {form: "correlation", lag_frames: lag, delay_s: lag / 48000, peak: 0.998, a: 0, b: 1}}));
-    const ci = elements["corr-info"].textContent;
-    check(`the delay line ("${ci}"): Ch 2 against Ch 1, ${(lag / 48).toFixed(4)} ms, ${lag.toFixed(2)} frames, peak 0.998 (1 = yes)`,
-          /Ch 2 against Ch 1:/.test(ci) && ci.includes((lag / 48).toFixed(4)) && ci.includes(lag.toFixed(2)) &&
-          ci.includes("0.998") ? 1 : 0, 1, 0);
-    check("no noise line under a correlation form (cross-info empty)", elements["cross-info"].textContent.length, 0, 0);
-    // a negative peak (plan Section 85.6): the second input inverts the signal the two share
-    deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 8, target: 0,
-        run_state: "running", rejected: 0,
-        correlation: {form: "correlation", lag_frames: lag, delay_s: lag / 48000, peak: -0.997, a: 0, b: 1,
-                      inverted: false}}));
-    const cn = elements["corr-info"].textContent;
-    check(`a negative peak: the line gives it and marks it inverted ("${cn}"; 1 = yes)`,
-          cn.includes("0.997") && cn.includes("(inverted)") && cn.includes(lag.toFixed(2)) ? 1 : 0, 1, 0);
-    deliver(JSON.stringify(specState({cross: "correlation", invert: true})));
-    check("a state with invert from another page: the tick follows (1 = ticked)", elements["cross-inv"].checked ? 1 : 0, 1, 0);
-    check(`  and the summary says so ("${elements["cross-sum"].textContent}"; 1 = yes)`,
-          elements["cross-sum"].textContent.includes("second inverted") ? 1 : 0, 1, 0);
-    deliver(JSON.stringify(specState({cross: "correlation", invert: false})));
-    check("a state without invert: the tick follows (1 = unticked)", elements["cross-inv"].checked ? 0 : 1, 1, 0);
-    deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 8, target: 0,
-        run_state: "running", correlation: {form: "correlation", lag_frames: null, delay_s: null, peak: null, a: 0, b: 1}}));
-    check(`a row of zeros: the line says no peak ("${elements["corr-info"].textContent}")`,
-          /No peak/.test(elements["corr-info"].textContent) ? 1 : 0, 1, 0);
-    // the lag range: ±1 ms of the 42.7 ms either side; the x labels of the plot in ms
-    elements["corr-span"].value = "0.001";
-    cctx.texts = [];
-    fire("corr-span");
-    check(`lag range ±1 ms: the plot's x labels reach ±1 ms (${(cctx.texts || []).join(" ")}; 1 = '-1.0', '1.0' and 'ms')`,
-          ["-1.0", "1.0", "ms"].every(t => (cctx.texts || []).includes(t)) ? 1 : 0, 1, 0);
-    elements["corr-span"].value = "0";
-    fire("corr-span");
-    // Whole range: 0.7 of the +-42.7 ms a record of 8192 frames gives at 48 kHz, +-29.9 ms (framework_plan.md, Section
-    // 91): the x labels from -20 to 20 ms, none at 30 or 40 ms as over the whole +-42.7 ms
-    cctx.texts = [];
-    fire("corr-span");
-    const wt = cctx.texts || [];
-    check(`Whole range: 0.7 of the record's lags, labels to +-20 ms and none beyond (${wt.join(" ")}; 1 = yes)`,
-          ["-20", "20", "ms"].every(t => wt.includes(t)) && !["-30", "30", "-40", "40"].some(t => wt.includes(t)) ? 1 : 0,
-          1, 0);
-    // a view wider than the limit, +-50 ms (as one kept from a longer record): the trace stops at +-29.9 ms, that is
-    // between 0.201 and 0.799 of the plot's width
-    const xs = [];
-    cctx.moveTo = x => { if (cctx.strokeStyle === "--cross") xs.push(x); };
-    cctx.lineTo = x => { if (cctx.strokeStyle === "--cross") xs.push(x); };
-    run("corrZoom.group.x = [-0.05, 0.05]; drawCorrelation()");
-    delete cctx.moveTo;
-    delete cctx.lineTo;
-    const ml = run("corrPlot.m.l"), pw = run("corrPlot.pw");
-    const u0 = (Math.min(...xs) - ml) / pw, u1 = (Math.max(...xs) - ml) / pw;
-    check(`a view of +-50 ms: the trace from ${u0.toFixed(3)} to ${u1.toFixed(3)} of the width, no lag beyond +-29.9 ms ` +
-          "(1 = within 0.195 and 0.805)", xs.length > 0 && u0 >= 0.195 && u1 <= 0.805 ? 1 : 0, 1, 0);
-    run("corrZoom.reset('x'); drawCorrelation()");
+    // the correlation forms moved to the correlation page (framework_plan.md, Section 145.9): the list offers none
+    check("the cross list offers no correlation form (count)",
+          [...(elements.cross.options || [])].filter(o => /correlation/.test(o.value)).length, 0, 0);
 
     // clipped frames left out: the box sends reject_overload, the line gives the count
     elements["avg-reject"].checked = true;

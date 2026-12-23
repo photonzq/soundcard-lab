@@ -338,14 +338,15 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
                    ["/lockin", "scm-lockin", "Lock-in"], ["/fra", "scm-fra", "FRA"], ["/sweeps", "scm-sweeps", "Sweeps"],
                    ["/impedance", "scm-impedance", "Impedance"], ["/meters", "scm-meters", "Meters"],
                    ["/files", "scm-files", "Files"], ["/filters", "scm-filters", "Filters"],
-                   ["/calibration", "scm-calibration", "Calibration"]];
+                   ["/calibration", "scm-calibration", "Calibration"],
+                   ["/correlation", "scm-correlation", "Correlation"]];
     const pages = fs.readdirSync(WEB).filter(f => f.endsWith(".html")).sort();
     for (const page of pages) {
         const html = fs.readFileSync(path.join(WEB, page), "utf8");
         const nav = /<nav class="page-links"[^>]*>([\s\S]*?)<\/nav>/.exec(html);
         const got = nav ? [...nav[1].matchAll(/<a (?:id="[^"]*" )?href="([^"]*)" target="([^"]*)">([^<]*)<\/a>/g)]
             .map(m => [m[1], m[2], m[3]]) : [];
-        check(`${page}: the ten links in order, Sweeps after FRA (1 = yes)`,
+        check(`${page}: the eleven links in order, Sweeps after FRA, Correlation last (1 = yes)`,
               JSON.stringify(got) === JSON.stringify(LINKS) ? 1 : 0, 1, 0);
     }
     // The windows a page opens (the X-Y window, from the main page's scope, the 3D waterfall, from its spectrogram, and
@@ -354,7 +355,7 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
     const POPUPS = {"xy.html": "X–Y", "waterfall.html": "3D waterfall", "zoomspectrum.html": "Zoom spectrum"};
     check("the pages with the shared header (sweeps.html among them), and the three windows", pages.filter(p =>
         fs.readFileSync(path.join(WEB, p), "utf8").includes('class="page-links"')).length,
-          10 + Object.keys(POPUPS).length, 0);
+          11 + Object.keys(POPUPS).length, 0);
     // Each page's heading and window title are its link's name (ui_audit.md, SHR-16), a window's its own name.
     for (const page of pages) {
         const html = fs.readFileSync(path.join(WEB, page), "utf8");

@@ -24,7 +24,6 @@ const TRACE_PAGES = [
     ["Scope and spectrum", [
         ["scope", "Scope", "The input's samples of the scope's trace shown, at full rate, with the time from the trigger"],
         ["spectrum", "Spectrum", "The spectrum in dBFS, with the cross-spectrum's row while it is on"],
-        ["correlation", "Correlation", "The correlation of the input pair against lag, while the cross box shows a correlation"],
         ["measurements", "Measurements", "The measurements of the main page, a row each"]]],
     ["Generator", [
         ["out_scope", "Output in time", "The generator page's preview of the output in time"],
@@ -41,6 +40,8 @@ const TRACE_PAGES = [
             "the calibration set and the steps skipped"]]],
     ["Meters", [["meters", "Meters", "The newest interval of the meters: a row per quantity, a column per input channel"],
         ["meters_log", "Trend log", "The gateway's log of the Meters trend's traces, in full-scale units: a row per value"]]],
+    ["Correlation", [["correlation", "Correlations",
+                      "The correlation page's rows against lag while entries run, with each row's automatic peak"]]],
 ];
 // fmsg: the state message that brought fstate, for the replies' tags (replies.js)
 let ws = null, fstate = null, fmsg = null, optsSynced = false, listing = null;

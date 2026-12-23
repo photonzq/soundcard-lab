@@ -33,16 +33,29 @@ const TRACES = ["--ch1", "--ch2", "--ch3", "--ch4"];
 // lists loopback or other channels beside its two analog ones starts with those two. A choice made, an empty one
 // included (every channel shown), stays, and channels beyond the count it was made for are shown. `word` names the
 // plot in the tooltips, `noun` the channel ("channel", "output"); `changed` runs after a tick. One channel: no box.
+// build(n, active): with active, the channels from 1 the gateway's list leaves active (framework_plan.md, Section
+// 145.11), the boxes and the plot are those channels' only, the default's first DEFAULT_CHANNELS counted among them, and
+// an inactive channel's tick stays kept, so that it comes back as it was.
 const DEFAULT_CHANNELS = 2;  // the user's choice (framework_plan.md, Section 68)
 function channelTicks(name, word, changed, store, noun = "channel") {
     const keep = store || {get: () => null, set() {}};
     const hidden = new Set();
-    let built = -1;
+    let built = -1, builtKey = "";
+    let act = [], limited = false;  // the channels offered, from 0; limited: by an active list
     let chosen = false;  // a box ticked or unticked, on this page or before the reload (an empty list kept counts)
-    // with one channel there is no tickbox, so a channel hidden while there were more is shown again
-    const shows = ch => built <= 1 || !hidden.has(ch);
-    function build(n) {
-        if (n === built) return;
+    // with one channel offered there is no tickbox, so a channel hidden while there were more is shown again
+    // without an active list as before (every channel until built, every one with a single channel); with one, the
+    // active channels only
+    const shows = ch => (limited ? act.includes(ch) && (act.length <= 1 || !hidden.has(ch))
+                                 : built <= 1 || !hidden.has(ch));
+    function build(n, active) {
+        const offered = [];
+        for (let ch = 0; ch < n; ch++) if (!Array.isArray(active) || active.includes(ch + 1)) offered.push(ch);
+        const key = `${n}|${offered.join(",")}`;
+        if (key === builtKey) return;
+        builtKey = key;
+        act = offered;
+        limited = Array.isArray(active);
         if (built < 0) {  // the first time: the channels hidden before the reload
             const kept = keep.get(name + "-hidden");
             chosen = kept !== null && kept !== undefined;
@@ -50,11 +63,11 @@ function channelTicks(name, word, changed, store, noun = "channel") {
         }
         if (!chosen) {  // the default, again for each channel count until a choice is made
             hidden.clear();
-            for (let ch = DEFAULT_CHANNELS; ch < n; ch++) hidden.add(ch);
+            for (let i = DEFAULT_CHANNELS; i < act.length; i++) hidden.add(act[i]);
         }
         built = n;
         const items = [];
-        for (let ch = 0; n > 1 && ch < n; ch++) {  // one channel: nothing to choose
+        for (const ch of act.length > 1 ? act : []) {  // one channel: nothing to choose
             const cb = document.createElement("input");
             cb.type = "checkbox";
             cb.id = `${name}-ch-${ch}`;

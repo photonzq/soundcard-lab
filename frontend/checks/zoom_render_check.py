@@ -13,8 +13,8 @@ its view for a Nichols plot; on the impulse response a drag that starts on a gat
 rectangle and moves no edge, and Full record drops the view; a narrow rectangle over the room decay zooms y alone
 (rule 3).
 
-Main page: the correlation and the two slices of the spectrogram, each with its own heading; the bin slice's time
-streams, so a zoom of x stops it following (more rows come and the time drawn stays) and Home lets it follow again.
+Main page: the two slices of the spectrogram, each with its own heading (the correlation moved to its own page,
+framework_plan.md, Section 145.9); the bin slice's time streams, so a zoom of x stops it following (more rows come and the time drawn stays) and Home lets it follow again.
 Meters page: the trend with two axes (a rectangle takes the second axis's same rows), its time stopping while zoomed
 and following at Home; the histogram, whose logarithmic scale drops the y view. Impedance page: the strip chart, its
 time stopping while zoomed. Lock-in page: the strip chart (its buttons before its scale controls, its time stopping
@@ -824,21 +824,10 @@ async def sweeps(cdp, base, out):
     check("another quantity on x drops the shared x view", await cdp.js("sweepZoom.x === null"))
 
 
-# ---- the main page: the correlation and the spectrogram's slices ----------------------------------------------------
+# ---- the main page: the spectrogram's slices --------------------------------------------------------------------------
 
-# A spectrum frame with the cross row holding a correlation against lag (a peak 1 ms late), the cross box open on the
-# correlation, and 200 spectrogram rows of 513 bins (a tone wandering about 1 kHz), the slices on at a held point.
+# 200 spectrogram rows of 513 bins (a tone wandering about 1 kHz), the slices on at a held point.
 MAIN_DATA = """(() => {
-  const n = 4097, half = (n - 1) / 2, rate = 48000;
-  const data = new Float32Array(3 * n);
-  for (let i = 0; i < n; i++) {
-    const t = (i - half) / rate;
-    data[i] = data[n + i] = -100;
-    data[2 * n + i] = Math.exp(-Math.pow((t - 0.001) / 0.0003, 2)) * Math.cos(2 * Math.PI * 3000 * (t - 0.001));
-  }
-  specFrame = {kind: KIND_SPECTRUM, flags: FLAG_CROSS, channels: 3, points: n, data, x0: 0, dx: 1};
-  $("cross").value = "correlation"; crossFields();
-  $("cross-box").open = true;
   window.addRows = (count, first) => {
     const bins = 513, dx = 46.875, ri = 0.05, pad = (4 - count % 4) % 4;
     const buf = new ArrayBuffer(56 + count + pad + 4 * count * bins), dv = new DataView(buf);
@@ -854,33 +843,23 @@ MAIN_DATA = """(() => {
   addRows(200, 0);
   $("sg-slices").checked = true; sliceFields();
   requestDraw();
-  return n;
+  return 200;
 })()"""
 
 
 async def main_page(cdp, base, out):
-    print("Main page: the correlation and the spectrogram's slices")
-    await open_page(cdp, base, "/", "typeof corrZoom === 'object' && typeof sgAddRows === 'function'")
+    print("Main page: the spectrogram's slices")
+    await open_page(cdp, base, "/", "typeof sgAddRows === 'function'")
     await cdp.js(MAIN_DATA)
     await cdp.frames()
     await cdp.js("sgPin = {fr: 1000, age: 2}; requestDraw()")
     await cdp.frames()
-    vis = json.loads(await cdp.js("JSON.stringify({corr: corrPlot.visible, row: sliceRowPlot.visible,"
-                                  " bin: sliceBinPlot.visible, sg: sgramPlot.visible})"))
-    check("the correlation and both slices are shown", all(vis.values()), json.dumps(vis))
-    ids = await cdp.js("['corr-plot', 'sg-slice-row', 'sg-slice-bin'].filter(k => { const b = document.getElementById(k + '-zoom');"
+    vis = json.loads(await cdp.js("JSON.stringify({row: sliceRowPlot.visible, bin: sliceBinPlot.visible,"
+                                  " sg: sgramPlot.visible})"))
+    check("both slices are shown", all(vis.values()), json.dumps(vis))
+    ids = await cdp.js("['sg-slice-row', 'sg-slice-bin'].filter(k => { const b = document.getElementById(k + '-zoom');"
                        " return b && b.closest('.plot-head') === document.getElementById(k).previousElementSibling; }).join(',')")
-    check("Zoom, Undo and Home in the heading right above each of the three plots", ids == "corr-plot,sg-slice-row,sg-slice-bin",
-          ids)
-    # the correlation: x and y
-    g, px, py = await zoom_rect(cdp, "corrPlot", "corr-plot", 0.45, 0.60, 0.10, 0.50)
-    nx, ny = expected_view(g, px, py)
-    cz = json.loads(await cdp.js("JSON.stringify({x: corrZoom.group.x, y: corrZoom.yView})"))
-    check("correlation: the rectangle became its view", cz["x"] is not None and cz["y"] is not None, json.dumps(cz))
-    if cz["x"] and cz["y"]:
-        check_close("correlation: x view's ends against the rectangle's, px", px_error(g, "x", cz["x"], nx), 0, 1.0)
-        check_close("correlation: y view's ends against the rectangle's, px", px_error(g, "y", cz["y"], ny), 0, 1.0)
-    await cdp.shot(out / "main_01_correlation_zoomed.png", "#cross-box")
+    check("Zoom, Undo and Home in the heading right above each of the two plots", ids == "sg-slice-row,sg-slice-bin", ids)
     # the row slice: frequency (its axis's kind) and level
     g, px, py = await zoom_rect(cdp, "sliceRowPlot", "sg-slice-row", 0.30, 0.70, 0.05, 0.60)
     nx, ny = expected_view(g, px, py)

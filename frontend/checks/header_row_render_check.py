@@ -34,7 +34,7 @@ import zoom_render_check as zr  # its static server, DevTools client and printed
 from zoom_render_check import check, check_close
 
 PAGES = ["/", "/generator", "/lockin", "/fra", "/sweeps", "/impedance", "/meters", "/files", "/filters", "/calibration",
-         "/static/xy.html", "/static/waterfall.html"]
+         "/correlation", "/static/xy.html", "/static/waterfall.html"]
 SUMMARY = "192 kHz · exclusive · Gaps 0 · Underruns 0"
 
 # The header's parts that must stay put, and the header's own box; the status line's box and its text's width.

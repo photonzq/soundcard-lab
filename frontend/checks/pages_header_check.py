@@ -1,6 +1,6 @@
 """The shared header on the pages (notes/framework/interfaces.md, Section 8.3): loads /, /generator, /lockin, /fra,
 /sweeps, /impedance, /meters, /files, /filters and /calibration in a headless Microsoft Edge against the engine and the
-gateway (page_render_check.py's start-up, with its run() replaced), and checks on each page that the ten links are
+gateway (page_render_check.py's start-up, with its run() replaced), and checks on each page that the eleven links are
 there with the page's own marked, that Stop output sits to their right, that the header's indicators exist, that the
 header has the same outline on every page (one row: the title, the links, then the messages, that is Stop output's
 reply, Stop recording, both clipping badges and the status line, then the acquisition summary and its Clear, the
@@ -30,7 +30,7 @@ from aiohttp import ClientSession  # noqa: E402
 
 PAGES = [("/", "Scope and spectrum"), ("/generator", "Generator"), ("/lockin", "Lock-in"), ("/fra", "FRA"),
          ("/sweeps", "Sweeps"), ("/impedance", "Impedance"), ("/meters", "Meters"), ("/files", "Files"),
-         ("/filters", "Filters"), ("/calibration", "Calibration")]
+         ("/filters", "Filters"), ("/calibration", "Calibration"), ("/correlation", "Correlation")]
 
 # The header's outline: each element's tag and id (or, without an id, its first class) by depth, the links inside the
 # nav left out (checked by their texts). Classes that follow the state (the status colours, "off") are not part of it.
@@ -181,8 +181,8 @@ async def run(args, out):
                 " stopRight: document.querySelector('.stop-engine').getBoundingClientRect().left >"
                 "  document.querySelector('.page-links').getBoundingClientRect().right,"
                 " badges: ['hdr-output', 'hdr-clip-in', 'hdr-clip-out'].every(i => !!document.getElementById(i))})"))
-            prc.check(f"{path}: ten links, '{name}' marked, Stop at the right, indicators present",
-                      len(h["links"]) == 10 and h["current"] == name and h["stopRight"] and h["badges"], json.dumps(h))
+            prc.check(f"{path}: eleven links, '{name}' marked, Stop at the right, indicators present",
+                      len(h["links"]) == 11 and h["current"] == name and h["stopRight"] and h["badges"], json.dumps(h))
             outline = json.loads(await cdp.js(OUTLINE_JS))
             outlines[path] = outline
             prc.check(f"{path}: the header's outline (one row, the parts in order)", outline == OUTLINE,

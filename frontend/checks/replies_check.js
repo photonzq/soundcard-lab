@@ -78,7 +78,7 @@ check("  the panel shows a state without replies as before (1)", yes(P.mine(unta
 // ---- the pages -----------------------------------------------------------------------------------------------------
 console.log("the ten pages, the X–Y window, the 3D waterfall and the zoom spectrum");
 const pages = fs.readdirSync(WEB).filter(f => f.endsWith(".html")).sort();
-check("pages in web/ (ten and the three windows)", pages.length, 13, 0);
+check("pages in web/ (eleven and the three windows)", pages.length, 14, 0);
 // The X-Y window and the 3D waterfall (interfaces.md, Sections 33 and 35) have no connection to the gateway of their
 // own: the main page hands them its traces, pictures and spectrogram rows, and the header keeps its own connection,
 // which never takes a page message. So they load no replies.js, and their scripts open no WebSocket.
@@ -107,7 +107,8 @@ const TAKES = {"app.js": "ScmReplies.hello(m)", "generator.js": "ScmReplies.hell
                "meters.js": "ScmReplies.hello(m)", "files.js": "ScmReplies.hello(m)", "filters.js": "ScmReplies.hello(m)",
                "calibration.js": "ScmReplies.hello(m)", "record.js": "replies.hello(m)",
                // the zoom spectrum window has a connection of its own (interfaces.md, Section 40.5)
-               "zoomspectrum.js": "ScmReplies.hello(m)"};
+               "zoomspectrum.js": "ScmReplies.hello(m)",
+               "correlation.js": "ScmReplies.hello(m)"};
 for (const [file, call] of Object.entries(TAKES)) {
     const src = fs.readFileSync(path.join(WEB, file), "utf8");
     check(`${file}: takes its connection's page message (1 = yes)`,

@@ -878,6 +878,7 @@ dialog.settings-dialog h2 + h3 { margin-top: 4px; }
 dialog.settings-dialog .settings-form { grid-template-columns: auto 280px; }
 .settings-pair { display: flex; gap: 6px; }
 .settings-form .settings-pair select { flex: 1 1 0; min-width: 0; }
+.settings-active { white-space: normal; }  /* the active channels' boxes wrap within the column (Section 145.12) */
 #in-reopen, #out-reopen { min-width: 8em; }
 /* The audio interface's lists, a direction's mode, rate and buffer side by side under its device (Section 110.19), and
    beside them, while the lists hold an ASIO driver, the ASIO Compatible logo with its information icon. */
@@ -886,9 +887,6 @@ dialog.settings-dialog .settings-audio .settings-form { grid-template-columns: a
 .asio-mark { display: flex; align-items: flex-start; gap: 4px; flex: none; }
 .asio-mark img { display: block; height: auto; }
 
-/* The cross box's correlation against lag and the spectrogram's slices (framework_plan.md, Section 51): plots of a
-   fixed height, outside the panels' flexible canvas. */
-canvas.side-plot { flex: none; height: 150px; }
 /* the slices take as much of the panel's height as the spectrogram, so that neither is squeezed out */
 #sg-slices-box { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 #sg-slices-box[hidden] { display: none; }

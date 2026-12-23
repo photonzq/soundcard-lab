@@ -502,13 +502,15 @@ def apply(root):
             cache[path] = [raw, "\r\n" in raw]
         text = cache[path][0].replace("\r\n", "\n")
         n = text.count(old)
-        if new and text.count(new) == 1:
-            already += 1  # made already: the new text first, since an insertion keeps its anchor
-        elif n == 1:
+        if old in new:  # an insertion keeps its anchor: made already when the new text is there
+            state = "made" if text.count(new) == 1 else "make" if n == 1 else "bad"
+        else:  # a replacement or a removal: to make while the old text is there
+            state = "make" if n == 1 else "made" if (not new or text.count(new) >= 1) else "bad"
+        if state == "made":
+            already += 1
+        elif state == "make":
             text = text.replace(old, new)
             done += 1
-        elif n == 0 and not new:
-            already += 1  # a removal made already (it cannot be told from one never needed)
         else:
             raise SystemExit(f"{path}: the anchor is there {n} times: {old[:70]!r}")
         cache[path][0] = text

@@ -345,8 +345,8 @@ const missing = [...new Set(looked)].filter(id => !P.byId(id));
 check(`every element the script looks up exists in sweeps.html (missing: ${missing.join(", ") || "none"})`,
       missing.length, 0, 0);
 const links = P.body.querySelectorAll("nav.page-links a").map(a => a.attrs.href);
-yes("the shared header: ten links with /sweeps after /fra, Stop output, header.js last",
-    links.length === 10 && links.indexOf("/sweeps") === links.indexOf("/fra") + 1 && !!P.body.querySelector(".stop-engine") &&
+yes("the shared header: eleven links with /sweeps after /fra, Stop output, header.js last",
+    links.length === 11 && links.indexOf("/sweeps") === links.indexOf("/fra") + 1 && !!P.body.querySelector(".stop-engine") &&
     pageHtml.indexOf("/static/header.js") > pageHtml.indexOf("/static/sweeps.js"));
 yes("plot.js, units.js and fra_math.js load before sweeps.js",
     ["plot.js", "units.js", "fra_math.js", "sweeps.js"].map(f => pageHtml.indexOf(`/static/${f}`))

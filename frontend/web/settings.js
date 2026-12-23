@@ -174,6 +174,16 @@
             '</select>' +
             '<select id="in-rate" aria-label="Input rate"></select>' +
             '<select id="in-buffer" aria-label="Input buffer"></select></span>' +
+            '<span class="small">Active' + info("set-active-about",
+                nHead("Active channels") +
+                nText("The channels every page offers: the scope's and the spectrum's ticks, the pages' channel " +
+                      "lists and the correlation page's entries choose among them.") +
+                nItem("A channel in use that is made inactive goes on as set, marked (not active) where it is " +
+                      "chosen.") +
+                nItem("Each device keeps its own list; a device seen for the first time has every channel " +
+                      "active. One input stays active.") +
+                nItem("The outputs' list decides only the correlation page's output pairs."), "info-wide") +
+            '</span><span id="in-active" class="plot-chs settings-active"></span>' +
             '<label for="out-device">Output</label><select id="out-device"></select>' +
             '<span></span><span class="settings-pair"><select id="out-mode" aria-label="Output mode">' +
             '<option value="shared">Shared</option><option value="exclusive">Exclusive</option>' +
@@ -182,6 +192,7 @@
             '</select>' +
             '<select id="out-rate" aria-label="Output rate"></select>' +
             '<select id="out-buffer" aria-label="Output buffer"></select></span>' +
+            '<span class="small">Active</span><span id="out-active" class="plot-chs settings-active"></span>' +
             '</div>' +
             // the ASIO Compatible logo beside the lists while they hold a driver, as Steinberg's Usage Guidelines ask
             // of a dialog that enables ASIO (Section 1 f); the artwork unaltered, its trademark line its own
@@ -471,14 +482,81 @@
                            at: Date.now()};
             refreshAsked = null;
         }
+        showActive("in", m.input, m.active && m.active.inputs, m.active && m.active.input_device);
+        showActive("out", m.output, m.active && m.active.outputs, m.active && m.active.output_device);
         const note = refreshNote && Date.now() - refreshNote.at < 6000 ? refreshNote.text : "";
         put($("dev-refresh-note"), "textContent", note);
         put($("dev-refresh-note"), "title", note);
         for (const id of ["in-device", "in-mode", "out-device", "out-mode", "dev-refresh"])
             put($(id), "disabled", false);
     }
+    // The active channels (framework_plan.md, Section 145.12): a box per channel of the stream open, ticked when the
+    // gateway's list for its device holds it; built again when the count, the device or the list changes, never while
+    // one of its boxes has the focus. One input stays active.
+    const activeBuilt = {in: "", out: ""};
+    function showActive(dir, stream, list, device) {
+        const box = $(dir + "-active");
+        if (!box) return;
+        const n = stream && stream.channels > 0 ? stream.channels : 0;
+        const act = Array.isArray(list) ? list : [];
+        const key = `${n}|${device || ""}|${act.join(",")}`;
+        if (key === activeBuilt[dir] || (typeof box.contains === "function" && box.contains(document.activeElement)) ||
+            typeof document.createElement !== "function")
+            return;
+        activeBuilt[dir] = key;
+        const items = [];
+        for (let c = 1; c <= n; c++) {
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.id = `${dir}-active-${c}`;
+            cb.checked = act.includes(c);
+            cb.addEventListener("change", () => {
+                const chosen = [];
+                for (let k = 1; k <= n; k++) if ($(`${dir}-active-${k}`)?.checked) chosen.push(k);
+                if (dir === "in" && chosen.length === 0) {  // one input stays active
+                    cb.checked = true;
+                    return;
+                }
+                send({type: "active_channels", direction: dir === "in" ? "input" : "output", device: device || "",
+                      channels: chosen});
+            });
+            const lab = document.createElement("label");
+            lab.title = `${dir === "in" ? "Input" : "Output"} ${c} active`;
+            const key = document.createElement("span");
+            key.className = "trace-key-" + ((c - 1) % 4 + 1);  // the colour of its trace
+            key.textContent = String(c);
+            lab.append(cb, key);
+            items.push(lab, " ");
+        }
+        if (!n) items.push("none open");
+        if (typeof box.replaceChildren === "function") box.replaceChildren(...items);
+    }
+    // The table of active channels by the rule of the kept forms (framework_plan.md, Section 86.14): the browser keeps
+    // the gateway's table and sends the one it kept while the gateway holds none (after it started), once a connection.
+    const ACTIVE_KEY = "scm-active-channels";
+    let activeSent = false;
+    function keepActive(m) {
+        if (!m || !("active_channels" in m)) return;
+        try {
+            if (m.active_channels && typeof m.active_channels === "object") {
+                localStorage.setItem(ACTIVE_KEY, JSON.stringify(m.active_channels));
+            } else if (m.active_channels === null && !activeSent) {
+                const kept = localStorage.getItem(ACTIVE_KEY);
+                if (kept) {
+                    activeSent = true;
+                    send({type: "active_channels", table: JSON.parse(kept)});
+                }
+            }
+        } catch (_) { /* no storage, or a copy that does not parse: nothing kept */ }
+    }
+
     // No connection: the lists keep what they showed, but nothing can be chosen until the gateway answers again.
     function lost() {
+        activeSent = false;
+        for (const dir of ["in", "out"]) {
+            activeBuilt[dir] = "";
+            for (const cb of $(dir + "-active")?.querySelectorAll?.("input") || []) cb.disabled = true;
+        }
         if (!dlg) return;
         for (const id of ["in-device", "in-mode", "in-rate", "in-buffer", "out-device", "out-mode", "out-rate",
                           "out-buffer", "dev-refresh", "in-reopen", "out-reopen"]) put($(id), "disabled", true);
@@ -857,6 +935,7 @@
         // header.js: every state message
         state(m) {
             state = m;
+            keepActive(m);
             if (!shutDown) showState(m);
             showPresets(m);
         },

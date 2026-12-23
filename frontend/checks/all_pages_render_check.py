@@ -41,7 +41,8 @@ from gateway_cmd import gateway_command, gateway_name  # noqa: E402
 FAILED = []
 
 # The header's links in their order on every page, and the text of each.
-LINKS = ["/", "/generator", "/lockin", "/fra", "/sweeps", "/impedance", "/meters", "/files", "/filters", "/calibration"]
+LINKS = ["/", "/generator", "/lockin", "/fra", "/sweeps", "/impedance", "/meters", "/files", "/filters", "/calibration",
+         "/correlation"]
 
 # The text a device line shows before any state has arrived (fra.html, sweeps.html, impedance.html).
 WAITING = "Waiting for the audio streams."
@@ -87,6 +88,9 @@ PAGES = [
      "(() => { const o = document.querySelectorAll('#cal-outputs tr').length,"
      " i = document.querySelectorAll('#cal-inputs tr').length;"
      " return {ok: o >= 1 && i >= 1, value: o + ' output rows, ' + i + ' input rows'}; })()"),
+    ("11_correlation", "/correlation", "Correlation", "#co-entries: an entry's box for each active input and pair",
+     "(() => { const n = document.querySelectorAll('#co-entries label input').length;"
+     " return {ok: n >= 1, value: n + ' entries offered'}; })()"),
 ]
 
 # The header's status line (row 2), which every page writes from the state through ScmHeader (header.js) and which
@@ -215,7 +219,7 @@ async def run(args, out):
                 print(f"  input counters: {counters}")
             hd = await cdp.js(HEADER)
             check_number(f"{path}: header has the ten page links", hd["count"], 10, 0)
-            check_text(f"{path}: header links point at the ten pages in order", hd["paths"] == LINKS,
+            check_text(f"{path}: header links point at the eleven pages in order", hd["paths"] == LINKS,
                        " ".join(hd["paths"]), " ".join(LINKS))
             check_text(f"{path}: header marks this page", hd["current"] == link_text, hd["current"], f"'{link_text}'")
             check_text(f"{path}: header output indicator set from the state", bool(hd["output"]), hd["output"],
