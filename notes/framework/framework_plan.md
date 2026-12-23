@@ -34068,9 +34068,9 @@ What the choices imply for a build:
   another entry already uses. By Eq. 509 one input at 48 kHz with 8192 points at 50 % overlap takes about 0.038 % of a
   core, half the pair's 0.075 %.
 - **Where the offered inputs come from.** The main page keeps its scope's and its spectrum's ticks in the browser, under
-  `scm-ui:/:plot-scope-hidden` and `scm-ui:/:plot-spectrum-hidden` (the channels unticked, from 0; channels 1 and 2
-  until a box is ticked; `app.js`, `channelTicks` in `plot.js`). The correlation page, served from the same gateway,
-  reads them from the same browser's storage; another browser holds its own, or none, and would then offer every input.
+  `scm-ui:/:plot-scope-hidden` and `scm-ui:/:plot-spec-hidden` (the channels unticked, from 0; channels 1 and 2 until a
+  box is ticked; `app.js`, `channelTicks` in `plot.js`). The correlation page, served from the same gateway, reads them
+  from the same browser's storage; another browser holds its own, or none, and would then offer every input.
 - **The autocorrelation's automatic peak lies past its lag-0 lobe.** An autocorrelation's largest value is always its 1
   at lag 0, so its one automatic peak is sought from the first zero crossing after lag 0 on: the strongest echo or
   period. A curve that does not cross zero within the lags has no automatic peak, and the region gives one where wanted.
@@ -34125,7 +34125,7 @@ The user chose where the page's list of channels comes from, in place of the mai
   the browser's copy follows it too. A page opened in another browser then shows the same list.
 
 How the list stands to the main page's scope and spectrum ticks, which pick the channels each plot draws and are kept in
-one browser now (`scm-ui:/:plot-scope-hidden`, `scm-ui:/:plot-spectrum-hidden`), is a case for the user:
+one browser now (`scm-ui:/:plot-scope-hidden`, `scm-ui:/:plot-spec-hidden`), is a case for the user:
 
 - **One list for both.** The active channels replace the scope's and the spectrum's ticks: both plots draw the active
   channels, and ticking a channel on the main page changes the list every page uses.
@@ -34181,8 +34181,8 @@ gateway for every page; the main page's scope and spectrum ticks go on choosing,
 among the active channels only. What follows:
 
 - **The plots.** A channel made inactive leaves both plots and their ticks; its tick stays in the browser
-  (`scm-ui:/:plot-scope-hidden`, `scm-ui:/:plot-spectrum-hidden`), so that the channel comes back as it was when it is
-  made active again. The ticks' rule of channels 1 and 2 until a box is ticked (Section 68) applies among the active
+  (`scm-ui:/:plot-scope-hidden`, `scm-ui:/:plot-spec-hidden`), so that the channel comes back as it was when it is made
+  active again. The ticks' rule of channels 1 and 2 until a box is ticked (Section 68) applies among the active
   channels.
 - **The Measurements tables** take the channels the scope or the spectrum shows (Section 68), so they follow the active
   channels through the ticks.
@@ -34207,11 +34207,11 @@ I suggest the Settings dialog: the list is a setting of the gateway for every pa
 has the dialog.
 
 **Which other pages honour the list.** Besides the main page and the correlation page, eight pages choose a channel from
-all the stream's channels now: the lock-in's input (`li-input`), the FRA's response and reference (`fra-response`,
-`fra-reference`), the Sweeps' input (`sw-input`), the Impedance page's U1 and U2 (`imp-u1`, `imp-u2`), the channel of a
-new meter or meter trace (`mt-add-ch`, `mt-tr-ch`), the XY page's X and Y inputs (`xy-x`, `xy-y`), the Filters page's
-channel when each channel has its own filter (`f-channel`), and the calibration's reference input for matching channels
-(`cal-comp-rchan`). The cases:
+all the stream's channels now: the lock-in's channel fields (`li-a`, `li-b`), the FRA's response and reference
+(`fra-response`, `fra-reference`), the Sweeps' response and reference (`sw-response`, `sw-reference`), the Impedance
+page's U1 and U2 (`imp-u1`, `imp-u2`), the channel of a new meter or meter trace (`mt-add-ch`, `mt-tr-ch`), the XY
+page's X and Y inputs (`xy-x`, `xy-y`), the Filters page's channel when each channel has its own filter (`f-channel`),
+and the calibration's reference input for matching channels (`cal-comp-rchan`). The cases:
 
 - **The main page and the correlation page only.** The eight pages keep offering every channel. Nothing changes on them,
   and an inactive channel can still be measured there; the list then means the channels the live plots draw and the
@@ -34242,9 +34242,10 @@ The user chose the four cases of Sections 145.10 and 145.11:
   the header's gear. The main page's Input and Output panels say which channels are active in their lines (`in-line`,
   `out-line`).
 - **Every page that offers a channel honours it.** Besides the main page's scope and spectrum ticks and the correlation
-  page, the lists of the lock-in (`li-input`, and the PLLs' inputs), the FRA (`fra-response`, `fra-reference`), the
-  Sweeps (`sw-input`), the Impedance page (`imp-u1`, `imp-u2`), the meters (`mt-add-ch`, `mt-tr-ch`), the XY page
-  (`xy-x`, `xy-y`), the Filters page (`f-channel`) and the calibration (`cal-comp-rchan`) offer the active channels
+  page, the lock-in's channel fields (`li-a` and `li-b` of a demodulator, `li-pch` of a PLL, `li-f-in` of a fast
+  demodulator and `li-d-in` of the delay probe), the lists of the FRA (`fra-response`, `fra-reference`), the Sweeps
+  (`sw-response`, `sw-reference`), the Impedance page (`imp-u1`, `imp-u2`), the meters (`mt-add-ch`, `mt-tr-ch`), the XY
+  page (`xy-x`, `xy-y`), the Filters page (`f-channel`) and the calibration (`cal-comp-rchan`) offer the active channels
   only, and so do the main page's own lists of an input, the trigger's and the spectrogram's.
 - **The page offers the three offsets of an output's pair:** the FRA's delay kept (command 79), the gateway's offset
   record (`delta`, Section 18), or none, the lag then holding the loop's latency; the page says which aligned the lags.
@@ -34392,6 +34393,99 @@ The user chose, of the cases of Section 145.14:
 - **The main page's defaults with nothing ticked:** 8192 points, the circular estimator, 50 % overlap and the latest
   record only; no entry ticked, so that the averager computes nothing until an entry is ticked; a cross entry's form
   plain when it is ticked; no offset for an output's pair.
+
+### 145.16 What the code holds for the build: three corrections, and four cases
+
+Reading the code for the build (the engine's live analysis and results mapping, the gateway's zoom module and kept
+settings, and every page's channel lists) set three details of the sections above right, in place, and showed four
+choices the design had not reached.
+
+**Corrected above.**
+
+- The main page keeps its spectrum's ticks under `scm-ui:/:plot-spec-hidden` (`channelTicks("spec", ...)` in `app.js`;
+  Section 68.5), not under `plot-spectrum-hidden`.
+- The lock-in's `li-input` chooses one channel or the difference A - B; its channels are number fields from 1 to 32:
+  `li-a` and `li-b` of a demodulator, `li-pch` of a PLL, `li-f-in` of a fast demodulator and `li-d-in` of the delay
+  probe (`lockin.html`).
+- The Sweeps' `sw-input` chooses the raw or the filtered input; its channel lists are `sw-response` and `sw-reference`.
+
+**What else the code shows.**
+
+- **More input lists** than Section 145.11 named: the Generator's pass-through input (`d-input`), the modulation's
+  inputs (`genmod.js`) and the meters' histogram channel (`mt-hist-ch`). Under the user's choice of every page that
+  offers a channel (Section 145.12) they honour the list as well.
+- **No shared list builder.** Every page builds its channel list itself, and nearly every one builds it again only when
+  the channel count changes; each must build it again when the active list changes too.
+- **The pages' list of links** names ten pages, in a copy on each of 13 pages; the zoom spectrum, XY and waterfall
+  windows are not in it. The correlation page becomes its eleventh entry, since the list of pages reaches it (Section
+  145.8): the 13 copies and the checks that count ten links change.
+- **No setting is yet followed by every page.** Each kept form (`spectrum_view`, `fra_settings`, `sweep_settings`,
+  `meters_layout`) belongs to one page, though all follow the same rule (`follow.js`, Section 86.14). The active list is
+  the first held for every page; `header.js`, which reads every state on every page, can hand it to each.
+- **The output ring.** The engine's live analysis never reads it; only the FRA does (`read_window` in `fra_run.cpp`),
+  and the averager reads it the same way for an output's pair. Command 97 already chooses between the offset $\Delta$
+  (command 35) and the FRA's delay kept (bit 21 of its third integer), the precedent for the page's choice of offset
+  (Section 145.12).
+- **The rows go whole.** The main page sends every bin of its spectrum to the page as 32-bit floats, up to 262 145 a
+  row; the correlation's rows go the same way, so that the page finds a region's peak in the values it draws, by the
+  gateway's rule (`meas_correlation_peak`), as Section 145.8 has it.
+
+**The cases,** settings of the program that the user sets:
+
+**1. The room of the correlation's slot.** The results mapping is laid out when the engine starts, each slot with a
+fixed room of 32-bit values, held twice. A row of the circular estimator holds $N/2 + 1$ lags and one of the linear
+estimator $2N - 1$, so the room bounds the entries ticked at a time; a setting beyond it is refused with the most
+entries the record length and the estimator allow. For scale, the scope's triggered average holds 10 s of every channel:
+3.84 MB a buffer for two channels at 48 kHz, 61.4 MB for eight at 192 kHz.
+
+- **$2^{22}$ values:** 16.8 MB a buffer, 33.6 MB the slot; at 524 288 points 15 circular rows or 4 linear ones, at 131
+  072 points 63 or 16.
+- **$2^{23}$ values:** 33.6 MB a buffer, 67.1 MB the slot; at 524 288 points 31 or 8, at 131 072 points 127 or 32.
+- **$2^{24}$ values:** 67.1 MB a buffer, 134 MB the slot; at 524 288 points 63 or 16.
+
+**2. Where the linear estimator's automatic peak is sought.** The circular estimator's is sought within $0.7\,N/4$
+(Section 91). The linear one's lags reach $\pm (N - 1)$, but its sum at lag $\tau$ holds $N - \lvert\tau\rvert$
+products. For two inputs of independent white noise each product has unit variance, so the coefficient there scatters by
+$\sigma(\tau) = 1/\sqrt{K (N - \lvert\tau\rvert)}$ over $K$ independent records: 1 at the last lag with one record, so
+that a value of largest magnitude sought to the ends would often be that scatter. With one record and $N = 1024$, at
+$\lvert\tau\rvert = 0.5 (N - 1) = 511.5$: $\sigma = 1/\sqrt{1024 - 511.5} = 0.0442$. The cases, each with the page
+shading the lags beyond, as Figure 428 shades the circular estimator's:
+
+- **Within $0.5 (N - 1)$:** $\sigma$ at the edge 0.0442 at 1024 points and 0.0156 at 8192, one record.
+- **Within $0.7 (N - 1)$,** the circular estimator's fraction: 0.0570 and 0.0202.
+- **Within $0.9 (N - 1)$:** 0.0984 and 0.0349.
+
+**3. The lock-in's channel fields.** They are numbers from 1 to 32 typed in, not lists, so they cannot offer the active
+channels alone:
+
+- **Lists of the active channels** in place of the five fields, a channel in use that the list leaves out shown as "Ch 3
+  (not active)" (Section 145.13): the lock-in then chooses its channels as every other page does, and the fixed limit of
+  32 goes.
+- **The number fields kept,** their limit the input's channel count, a number naming an inactive channel taken and
+  marked "not active" beside the field.
+
+**4. The output lists.** The active outputs are ticked for the correlation page's output pairs (Section 145.12). Other
+pages choose outputs too: the Generator's tones and sources, the FRA's, the Sweeps' and the Impedance page's output
+boxes, the lock-in's delay probe (`li-d-out`) and the offset measurement.
+
+- **The correlation page only:** the other output lists keep every output, and the active outputs choose only the
+  correlation page's output pairs.
+- **Every output list:** they offer the active outputs only, an output in use kept and marked as an input is; a tone is
+  then sent to an output not yet ticked only after ticking it.
+
+### 145.17 The user's choices: a room of $2^{22}$ values, the search within $0.7 (N - 1)$, lists for the lock-in
+
+The user chose, of the cases of Section 145.16:
+
+- **A room of $2^{22}$ values** for the correlation's slot, 16.8 MB a buffer: at 524 288 points 15 circular rows or 4
+  linear ones, at 131 072 points 63 or 16, at 8192 points 1023 or 256; a setting beyond the room is refused with the
+  most entries allowed.
+- **The linear estimator's automatic peak sought within $0.7 (N - 1)$,** the circular estimator's fraction of its own
+  lags, the lags beyond shaded on the plot.
+- **The lock-in's five channel fields become lists of the active channels** (`li-a`, `li-b`, `li-pch`, `li-f-in`,
+  `li-d-in`), a channel in use that the list leaves out shown as "Ch 3 (not active)"; their fixed limit of 32 goes.
+- **The active outputs choose only the correlation page's output pairs;** the other pages' output lists keep every
+  output.
 
 ## 146. The curve fit over a band taken from the zoom, several fits of one measurement, each band shown (design)
 
