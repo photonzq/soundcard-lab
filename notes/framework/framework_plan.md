@@ -34271,3 +34271,32 @@ the drawing outside the band new.*
 Recommendation: 1a, so that the list holds only the fits kept and the dialog stays the place to try bands; 2a, where the
 fit's response is drawn; 3c with dashed first, the 35670A's practice of judging the model over the whole span [H15, p.
 16-18], the dashes marking where the band ends; 4a; 5b. The delay stays fitted by default (Section 146.2).
+
+### 146.5 The user's choices, and a measurement's fits deleted with it
+
+The user chose the recommendation in each case: Add to the list keeps each band's fit (case 1a), the band of the fit
+picked shaded on the magnitude, phase and group-delay plots (2a), a switch for drawing a fit outside its band, dashed at
+first (3c), From the view with Zoom to its band (5b), and the dialog following a picked fit's entry to the measurement
+it was fitted from (4a). With case 4 the user added a rule: "follow, also need peaceful handling for "dependency", so if
+a trace deleted all fits shall go as well". The design takes it as follows.
+
+- **A fit's entry names its measurement by id.** Add to the list keeps the measurement's id beside its number, since a
+  number can come again after a deletion (interfaces.md, Section 30.6) and an id cannot.
+- **Deleting a measurement deletes its fits.** Delete of a measurement removes, in the same step, every fit's entry made
+  from it, as well as its own fit. Their marks follow as they do for one entry (the Ref mark, the shown state and the
+  picks; `tidy` in `frontend/web/fra_history.js`), their stored copies are erased, and their keys are remembered as
+  deleted, as any entry's are. The list's note line names what went: "Deleted #3 and its 2 fits". Delete stays one
+  click, as it is now.
+- **Deleting a fit's entry deletes only that entry.** Its measurement and the measurement's other fits stay.
+- **A deleted reference leaves the fits made relative to it.** A fit made with a measurement marked Ref is a fit of its
+  measurement, not of the reference: its entry keeps its response, stored as measured when it was added, and the dialog,
+  following that entry, says that the reference it was fitted against is gone, as it says now of a measurement's own fit
+  (no overlay and no Refine for it).
+- **Entries added before the change.** A fit's entry added before this change names its measurement by number only,
+  which may since name another measurement. Such an entry is deleted with no measurement, and picking it leaves the
+  dialog asking for a measurement to be picked.
+- **Hiding is not deleting.** Hiding or showing a measurement leaves its fits' entries as they are, each shown or hidden
+  on its own as a trace.
+- **Checks.** `fra_page_check.js`: a measurement with two fits, deleted, takes both with it and the note line names
+  them; a fit's entry deleted alone leaves the rest; a deleted reference leaves the fit made relative to it, with the
+  dialog's words; an entry without an id survives every deletion.
