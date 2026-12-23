@@ -1412,6 +1412,89 @@ static void live_sweep() {
     gw_set_command_hook(nullptr);
 }
 
+// ---- 8. The automatic level ------------------------------------------------------------------------------------------
+// framework_plan.md, Section 143.7; interfaces.md, Section 13.11. The page's settings carry "auto_level", whose hold
+// defaults to the difference U1 - U2 here (the current); on, a Measure sends code 22 right before code 70, which
+// starts at the start level; settings out of range while on are not taken; off, code 70 alone at the page's level; an
+// engine without code 22 is named in the step's row.
+static bool g_no_auto = false;
+static void auto_hook(uint32_t code, uint32_t target, const std::vector<double>& args,
+                      const std::vector<int64_t>& iargs, const char* text, CmdResult* out) {
+    command_hook(code, target, args, iargs, text, out);
+    if (code == CMD_FRA_AUTO_LEVEL && g_no_auto) {
+        out->result_code = 5;  // the engine's answer to a code it does not know
+        std::snprintf(out->reply, sizeof(out->reply), "unknown command");
+    }
+}
+
+static void auto_level() {
+    std::printf("--- 8. The automatic level\n");
+    impedance_set_hooks(ImpedanceHooks{phase_stand_in, nullptr});
+    gw_set_command_hook(auto_hook);
+    g_phase_now = "idle";
+    auto send = [](const std::string& body) {
+        Msg m;
+        if (msg_parse(body.data(), body.size(), &m)) {
+            m.page = 1;
+            gw_handle("impedance", &m);
+            msg_free(&m);
+        }
+    };
+    auto end_run = [] {
+        impedance_on_fra_status("{\"type\":\"fra_status\",\"run\":" + std::to_string(g_run_no) +
+                                ",\"phase\":\"cancelled\",\"message\":\"\"}");
+    };
+    end_run();
+    check_text("the default hold: the difference U1 - U2", state_path("impedance.cfg.auto_level.hold"), "difference");
+    send(R"({"type":"impedance","action":"settings","dbfs":-12,"auto_level":{"on":true}})");
+    size_t first = g_sent.size();
+    send(R"({"type":"impedance","action":"measure","role":"thru"})");
+    check_int("auto level on, Measure: engine commands sent", static_cast<int64_t>(g_sent.size() - first), 2);
+    if (g_sent.size() - first == 2) {
+        const SentCommand &a = g_sent[first], &s = g_sent[first + 1];
+        check_int("  code 22 first", a.code, CMD_FRA_AUTO_LEVEL);
+        check_rvec("  its args: target, band, ceiling, other ceiling, start (the user's defaults)", a.args,
+                   {-1.0, 2.0, -0.5, -0.5, -15.5}, 0.0);
+        check_int("  its iargs[0]: on", a.iargs.size() > 0 ? a.iargs[0] : -1, 1);
+        check_int("  its iargs[1]: the hold (2, the difference)", a.iargs.size() > 1 ? a.iargs[1] : -1, 2);
+        check_int("  its iargs[2]: the tries", a.iargs.size() > 2 ? a.iargs[2] : -1, 4);
+        check_int("  then code 70", s.code, CMD_FRA_START);
+        check_number("  code 70's level, the start level (dBFS)", s.args[2], -15.5, 0.0);
+    }
+    end_run();
+    send(R"({"type":"impedance","action":"settings","auto_level":{"on":true,"hold":"response","band_db":0}})");
+    check_text("settings out of range while on: not taken (the hold kept)", state_path("impedance.cfg.auto_level.hold"),
+               "difference");
+    send(R"({"type":"impedance","action":"settings","auto_level":{"on":true,"hold":"reference","start_dbfs":-30,)"
+         R"("tries":0}})");
+    check_text("settings in range: taken (the hold)", state_path("impedance.cfg.auto_level.hold"), "reference");
+    first = g_sent.size();
+    send(R"({"type":"impedance","action":"measure","role":"open"})");
+    if (g_sent.size() - first == 2) {
+        check_int("  code 22's hold (1, the reference)", g_sent[first].iargs[1], 1);
+        check_int("  and tries (0, no count)", g_sent[first].iargs[2], 0);
+        check_number("  code 70's level (dBFS)", g_sent[first + 1].args[2], -30.0, 0.0);
+    } else {
+        check_int("settings in range, Measure: engine commands sent", static_cast<int64_t>(g_sent.size() - first), 2);
+    }
+    end_run();
+    g_no_auto = true;
+    first = g_sent.size();
+    send(R"({"type":"impedance","action":"measure","role":"short"})");
+    g_no_auto = false;
+    check_int("an engine without code 22: code 22 alone", static_cast<int64_t>(g_sent.size() - first), 1);
+    check_text("  named in the step's row", state_field("messages.short"), "This engine has no auto level.");
+    check_text("  as an error", state_field("levels.short"), "error");
+    send(R"({"type":"impedance","action":"settings","auto_level":{"on":false}})");
+    first = g_sent.size();
+    send(R"({"type":"impedance","action":"measure","role":"load"})");
+    check_int("auto level off, Measure: code 70 alone", static_cast<int64_t>(g_sent.size() - first), 1);
+    if (g_sent.size() - first == 1) check_number("  at the page's level (dBFS)", g_sent[first].args[2], -12.0, 0.0);
+    end_run();
+    send(R"({"type":"impedance","action":"settings","auto_level":{"on":false,"hold":"difference"}})");
+    gw_set_command_hook(nullptr);
+}
+
 int main() {
     std::string t1, t2;
     yyjson_doc *d1 = nullptr, *d2 = nullptr;
@@ -1425,6 +1508,7 @@ int main() {
     custom_type();
     spot_settling();
     live_sweep();
+    auto_level();
     gw_unlock();
     yyjson_doc_free(d1);
     yyjson_doc_free(d2);

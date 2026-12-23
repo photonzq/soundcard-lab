@@ -139,6 +139,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_ZOOM_AVERAGE: return "ZOOM_AVERAGE";
     case CMD_GEN_MOD_SET: return "GEN_MOD_SET";
     case CMD_FRA_REFINE: return "FRA_REFINE";
+    case CMD_FRA_AUTO_LEVEL: return "FRA_AUTO_LEVEL";
     case CMD_FILTER_LOAD: return "FILTER_LOAD";
     case CMD_FILTER_APPLY: return "FILTER_APPLY";
     case CMD_FILTER_OFF: return "FILTER_OFF";
@@ -3237,6 +3238,24 @@ int main(int argc, char** argv) {
                 reply(r, 0, s.on ? "refinement set" : "refinement off");
                 break;
             }
+            case CMD_FRA_AUTO_LEVEL: {  // the next stepped run's automatic level (interfaces.md, Section 13.11)
+                AutoLevelSettings s;
+                s.on = (r->iargs[0] & 1) != 0;
+                s.hold = static_cast<uint32_t>(r->iargs[1] >= 0 && r->iargs[1] <= 2 ? r->iargs[1] : 99);
+                s.tries = static_cast<uint32_t>(r->iargs[2] >= 0 && r->iargs[2] <= 100 ? r->iargs[2] : 999);
+                s.target_dbfs = r->args[0];
+                s.band_db = r->args[1];
+                s.ceiling_dbfs = r->args[2];
+                s.other_ceiling_dbfs = r->args[3];
+                s.start_dbfs = r->args[4];
+                if (s.on && !auto_level_valid(s)) {
+                    fail(r, &status, 3, "Auto level settings invalid.");
+                    break;
+                }
+                fra.auto_next = s.on ? s : AutoLevelSettings{};
+                reply(r, 0, s.on ? "auto level set" : "auto level off");
+                break;
+            }
             case CMD_GEN_MOD_SET: {  // a row's modulation (gen_mod.h; interfaces.md, Section 42.2)
                 if (!output_running()) {
                     fail(r, &status, 1, rslot < 0 ? "no output stream" : "output device disconnected");
@@ -4350,6 +4369,8 @@ int main(int argc, char** argv) {
                 // back to fra_start just before it is called, which takes it for a stepped run
                 const RefineSettings refine_asked = fra.refine_next;
                 fra.refine_next = {};
+                const AutoLevelSettings auto_asked = fra.auto_next;  // code 22's, as code 89's (plan Section 143.7)
+                fra.auto_next = {};
                 const bool swept = r->code == CMD_FRA_SWEEP_START;
                 if (swept && (!(r->args[6] >= 0 && r->args[6] <= 6) || std::floor(r->args[6]) != r->args[6])) {
                     fail(r, &status, 3, "Unknown excitation.");
@@ -4406,6 +4427,7 @@ int main(int argc, char** argv) {
                 if (external) why = fra_start_external(fra, cfg, fra_in);
                 else {
                     fra.refine_next = refine_asked;
+                    fra.auto_next = auto_asked;
                     auto& output = host.slots[rslot];
                     why = fra_start(fra, cfg, staging, *queue, fra_in, output.views,
                                     output.output.counters, limit, search, &gfbank);

@@ -159,6 +159,14 @@ enum CommandCode : uint32_t {
     // on points added (0: none). The next FRA start (code 70 or 73) takes it, whether or not the run starts, so that a
     // run started without it does not refine; a swept run ignores it.
     CMD_FRA_REFINE = 89,
+    // The automatic level of the next stepped run (auto_level.h; fra_run.h, FraRun::auto_next; framework_plan.md,
+    // Section 143.7; interfaces.md, Section 13.11): args[0] the target (dBFS), [1] the band (± dB, above 0, at most
+    // 40), [2] the drive's ceiling (dBFS, at most the output's level limit), [3] the other input's ceiling (dBFS),
+    // [4] the first point's drive (dBFS, at most the ceiling); levels from -200 to 0 dBFS; iargs[0] bit 0 on;
+    // iargs[1] what is held: 0 the response input, 1 the reference input, 2 the reference less the response (both
+    // need a reference input); iargs[2] the measurements of a point at most (0: no count; at most 100). The next FRA
+    // start (code 70 or 73) takes it, whether or not the run starts; a swept run ignores it.
+    CMD_FRA_AUTO_LEVEL = 22,
     CMD_FILTER_LOAD = 90,  // one second-order section of the input filter into the staging area (input_filter.h)
     CMD_FILTER_APPLY = 91,  // the staged sections (and a Gaussian FIR) become the filter of the channels named
     CMD_FILTER_OFF = 92,    // no filter on the channels named

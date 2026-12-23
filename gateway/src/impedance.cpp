@@ -16,6 +16,8 @@
 #include "generator.h"
 #include "impedance.h"
 
+#include "auto_level_msg.h"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -74,6 +76,9 @@ struct ImpCfg {
     std::string interp;
     double spot_hz, spot_tau;
     std::string set_name, set_comment;
+    // the automatic level of each sweep (framework_plan.md, Section 143.7), holding the current by default: the
+    // reference input U1 less the response input U2, the voltage across R
+    AutoLevelSettings al;
 };
 
 // A step's or the device's reading: f, h (complex), coherence, and as JSON text what came with it (a set loaded from
@@ -501,6 +506,8 @@ static void cfg_reset() {
     c.spot_tau = 0.1;
     c.set_name = "";
     c.set_comment = "";
+    c.al = AutoLevelSettings{};
+    c.al.hold = AL_HOLD_DIFFERENCE;
 }
 
 // The settings from a page message, or from a set's cfg (the Python code's _settings).
@@ -551,6 +558,12 @@ static void settings_apply(yyjson_val* m) {
         }
     v = oget(m, "interp");
     if (vstr_is(v, "linear") || vstr_is(v, "pchip")) c.interp = yyjson_get_str(v);
+    // the automatic level: the fields given over the kept ones, taken all together only when valid (auto_level_msg.h)
+    if ((v = oget(m, "auto_level")) != nullptr && yyjson_is_obj(v)) {
+        AutoLevelSettings al = c.al;
+        std::string err;
+        if (auto_level_from_json(v, &al, &err)) c.al = al;
+    }
 }
 
 // The settings as the state message carries them (full), or the part a calibration set keeps.
@@ -575,6 +588,7 @@ static yyjson_mut_val* cfg_json(yyjson_mut_doc* d, bool full) {
     for (int s = 0; s < IMP_STEPS; ++s) jset_bool(d, skip, kImpSteps[s], c.skip[s]);
     jset_val(d, o, "skip", skip);
     jset_str(d, o, "interp", c.interp);
+    jset_val(d, o, "auto_level", auto_level_json(d, c.al));
     if (full) {
         jset_num(d, o, "spot_hz", c.spot_hz);
         jset_num(d, o, "spot_tau", c.spot_tau);
@@ -1067,6 +1081,21 @@ static bool measure(yyjson_val* role_v) {
                                 0.0};
     // input 1 of the fixture (U1) is the stepped sine's reference, U2 its response: H1 = U2/U1 (Section 8)
     std::vector<int64_t> iargs = {g_cfg.points, packed, g_cfg.u2, g_cfg.u1};
+    // the automatic level: code 22 right before the start, which takes it; the run's level is then the start's
+    // (framework_plan.md, Section 143.7)
+    if (g_cfg.al.on) {
+        const AutoLevelSettings& al = g_cfg.al;
+        args[2] = al.start_dbfs;
+        CmdResult a = gw_cmd_v(CMD_FRA_AUTO_LEVEL, 0,
+                               {al.target_dbfs, al.band_db, al.ceiling_dbfs, al.other_ceiling_dbfs, al.start_dbfs},
+                               {1, static_cast<int64_t>(al.hold), static_cast<int64_t>(al.tries), 0}, "", 2.0);
+        if (!cmd_ok(&a)) {
+            say(panel, a.result_code == 5 ? std::string("This engine has no auto level.")
+                                          : std::string("The auto level was refused: ") + a.reply,
+                "error");
+            return true;
+        }
+    }
     CmdResult r = gw_cmd_v(CMD_FRA_START, 0, args, iargs, "", 2.0);
     if (cmd_ok(&r)) {
         g_pending = true;

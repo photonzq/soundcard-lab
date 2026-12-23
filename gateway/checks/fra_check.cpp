@@ -157,6 +157,7 @@ static std::string g_fake_reply = "ok";
 // code 79's read: the offset (NaN: none kept), the quality, the age (s) and the packed output, input and flags
 static double g_fake_align[4] = {NAN, NAN, NAN, 0.0};
 static bool g_fake_no_refine = false;  // an engine without code 89 (plan Section 108.10)
+static bool g_fake_no_auto = false;    // an engine without code 22 (plan Section 143)
 
 static void cmd_hook(uint32_t code, uint32_t target, const std::vector<double>& args,
                      const std::vector<int64_t>& iargs, const char*, CmdResult* out) {
@@ -164,7 +165,7 @@ static void cmd_hook(uint32_t code, uint32_t target, const std::vector<double>& 
     std::memset(out, 0, sizeof(*out));
     out->status = CS_DONE;
     out->result_code = 0;
-    if (code == CMD_FRA_REFINE && g_fake_no_refine) {
+    if ((code == CMD_FRA_REFINE && g_fake_no_refine) || (code == CMD_FRA_AUTO_LEVEL && g_fake_no_auto)) {
         out->result_code = 5;  // the engine's answer to a code it does not know
         std::snprintf(out->reply, sizeof(out->reply), "unknown command");
     } else if (code == CMD_FRA_START || code == CMD_FRA_SWEEP_START) {
@@ -477,6 +478,97 @@ int main() {
                   0.0);
         check_bool("an engine without code 89: refused by name",
                    !g_sent.empty() && g_sent.back().second.find("This engine has no refinement.") != std::string::npos,
+                   true);
+    }
+
+    // The automatic level (plan Section 143.7; interfaces.md, Section 13.11): a stepped start whose "auto_level" is on
+    // sends code 22 right before code 70, with the settings in args and on, hold and tries in iargs, and starts at the
+    // start level instead of the form's; off, a swept start or none sends no code 22; with the refinement on, code 22,
+    // then 89, then 70; settings out of range while on are refused before anything is sent, while off they refuse
+    // nothing; an engine without code 22 refuses the start by name.
+    {
+        const std::string stepped = R"({"type":"fra","action":"start","method":"stepped","low_hz":100,"high_hz":10000,)"
+                                    R"("dbfs":-24,"settle_ms":70,"dwell_ms":240,"normalize":true,"points":20,"output":0,)"
+                                    R"("response":0,"reference":1,"auto_level":)";
+        auto code_of = [](size_t i) { return i < g_cmds.size() ? static_cast<double>(g_cmds[i].code) : -1.0; };
+        auto iargs_of = [](size_t i) {
+            std::vector<double> v;
+            if (i < g_cmds.size())
+                for (int64_t x : g_cmds[i].iargs) v.push_back(static_cast<double>(x));
+            return v;
+        };
+        g_cmds.clear();
+        g_sent.clear();
+        handle_json(stepped + R"({"on":true}})");
+        check_num("auto level start: 2 commands", static_cast<double>(g_cmds.size()), 2.0, 0.0);
+        check_num("auto level start: code 22 first", code_of(0), static_cast<double>(CMD_FRA_AUTO_LEVEL), 0.0);
+        if (g_cmds.size() == 2) {
+            check_vec("auto level start: args target, band, ceiling, other ceiling, start (the user's defaults)",
+                      g_cmds[0].args, {-1.0, 2.0, -0.5, -0.5, -15.5}, 0.0);
+            check_vec("auto level start: iargs on, hold (0 response), tries, 0", iargs_of(0), {1.0, 0.0, 4.0, 0.0}, 0.0);
+            check_num("auto level start: then code 70", code_of(1), static_cast<double>(CMD_FRA_START), 0.0);
+            check_num("auto level start: code 70's level is the start level (dBFS)", g_cmds[1].args[2], -15.5, 0.0);
+        }
+        g_cmds.clear();
+        handle_json(stepped + R"({"on":true,"hold":"difference","target_dbfs":-3,"band_db":1,"ceiling_dbfs":-1,)"
+                              R"("other_ceiling_dbfs":-2,"start_dbfs":-20,"tries":6}})");
+        check_num("auto level, every setting: 2 commands", static_cast<double>(g_cmds.size()), 2.0, 0.0);
+        if (g_cmds.size() == 2) {
+            check_vec("auto level, every setting: args", g_cmds[0].args, {-3.0, 1.0, -1.0, -2.0, -20.0}, 0.0);
+            check_vec("auto level, every setting: iargs on, hold (2 difference), tries", iargs_of(0),
+                      {1.0, 2.0, 6.0, 0.0}, 0.0);
+            check_num("auto level, every setting: code 70's level (dBFS)", g_cmds[1].args[2], -20.0, 0.0);
+        }
+        g_cmds.clear();
+        handle_json(stepped + R"({"on":true,"hold":"reference","tries":0}})");
+        check_vec("auto level, the reference held and no count of tries: iargs", iargs_of(0), {1.0, 1.0, 0.0, 0.0},
+                  0.0);
+        g_cmds.clear();
+        handle_json(stepped + R"({"on":false,"target_dbfs":-3}})");
+        check_num("auto level off: code 70 alone", static_cast<double>(g_cmds.size()), 1.0, 0.0);
+        check_num("auto level off: code 70's level is the form's (dBFS)", g_cmds.empty() ? kNaN : g_cmds[0].args[2],
+                  -24.0, 0.0);
+        g_cmds.clear();
+        g_sent.clear();
+        handle_json(stepped + R"({"on":false,"start_dbfs":0,"band_db":0}})");
+        check_num("auto level off, settings out of range: code 70 alone", static_cast<double>(g_cmds.size()), 1.0, 0.0);
+        g_cmds.clear();
+        handle_json(stepped + R"({"on":true},"refine":{"on":true}})");
+        check_vec("auto level with the refinement: codes 22, 89, 70",
+                  {code_of(0), code_of(1), code_of(2), static_cast<double>(g_cmds.size())},
+                  {static_cast<double>(CMD_FRA_AUTO_LEVEL), static_cast<double>(CMD_FRA_REFINE),
+                   static_cast<double>(CMD_FRA_START), 3.0},
+                  0.0);
+        g_cmds.clear();
+        handle_json(R"({"type":"fra","action":"start","method":"impulse","low_hz":20,"high_hz":20000,"dbfs":-18,)"
+                    R"("sweep_s":2.0,"tail_s":1.0,"trigger_level":0.1,"excitation":0,"order":15,"repeats":3,"output":1,)"
+                    R"("outputs":2,"response":0,"reference":-1,"auto_level":{"on":true}})");
+        check_num("auto level on a swept start: code 73 alone", static_cast<double>(g_cmds.size()), 1.0, 0.0);
+        check_num("auto level on a swept start: the form's level (dBFS)", g_cmds.empty() ? kNaN : g_cmds[0].args[2],
+                  -18.0, 0.0);
+        const char* refused[] = {R"({"on":true,"band_db":0}})", R"({"on":true,"start_dbfs":-0.2}})",
+                                 R"({"on":true,"hold":"sideways"}})", R"({"on":true,"tries":2.5}})",
+                                 R"({"on":true,"target_dbfs":"loud"}})", R"(7})"};
+        for (const char* r : refused) {
+            g_cmds.clear();
+            g_sent.clear();
+            handle_json(stepped + r);
+            const std::string nm = std::string("auto level refused (") + std::string(r).substr(0, std::strlen(r) - 1) + ")";
+            check_num(nm + ": nothing sent", static_cast<double>(g_cmds.size()), 0.0, 0.0);
+            check_bool(nm + ": refused by name",
+                       !g_sent.empty() &&
+                           g_sent.back().second.find("Invalid auto level settings.") != std::string::npos,
+                       true);
+        }
+        g_fake_no_auto = true;
+        g_cmds.clear();
+        g_sent.clear();
+        handle_json(stepped + R"({"on":true}})");
+        g_fake_no_auto = false;
+        check_num("an engine without code 22: no start sent (code 22 alone)", static_cast<double>(g_cmds.size()), 1.0,
+                  0.0);
+        check_bool("an engine without code 22: refused by name",
+                   !g_sent.empty() && g_sent.back().second.find("This engine has no auto level.") != std::string::npos,
                    true);
     }
 

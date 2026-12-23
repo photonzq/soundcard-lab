@@ -561,14 +561,17 @@ void copy_info(Trace* t, yyjson_mut_val* r, std::initializer_list<const char*> s
 
 // The stepped-sine result's columns (engine/src/results_layout.h, kFraRows), named as the FRA page's Export CSV names
 // them: H1 and H2 with a reference input, the gain relative to 1 kHz when normalized (the phase as measured, plan
-// Section 115), the plain gain otherwise; the harmonics are hd2 to hd4, so that "h2" means only the H2 estimator.
+// Section 115), the plain gain otherwise; the harmonics are hd2 to hd4, so that "h2" means only the H2 estimator; then
+// the drive each point was measured at and the automatic level's mark (plan Section 143.7: 0 in the band, 1 at a
+// ceiling, 2 at a turn of direction, 3 at the count of tries, 4 left out as still overflowing; empty without it).
 std::vector<std::string> fra_columns(bool dual, bool normalized) {
     std::vector<std::string> head;
     if (dual) head = {"frequency_hz", "h1_db", "h1_phase_deg", "h2_db", "h2_phase_deg", "coherence"};
     else if (normalized)
         head = {"frequency_hz", "relative_gain_db", "phase_deg", "unused_db", "unused_deg", "unused"};
     else head = {"frequency_hz", "gain_db", "phase_deg", "unused_db", "unused_deg", "unused"};
-    for (const char* c : {"thd_dbc", "hd2_dbc", "hd3_dbc", "hd4_dbc", "snr_db"}) head.push_back(c);
+    for (const char* c : {"thd_dbc", "hd2_dbc", "hd3_dbc", "hd4_dbc", "snr_db", "drive_dbfs", "auto_level_mark"})
+        head.push_back(c);
     return head;
 }
 

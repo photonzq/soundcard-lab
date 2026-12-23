@@ -561,7 +561,7 @@ V sec_fra(D d, const State& st) {
     jset_val(d, s, "reference", str(get(f, "mode")) == "pair" ? from1(d, get(f, "reference")) : yyjson_mut_null(d));
     keys(d, s, f, {"normalize", "low_hz", "high_hz", "points", "level_dbfs", "level", "settle_ms", "dwell_ms", "sweep_s",
                    "order", "repeats", "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate", "refine",
-                   "fit"});
+                   "auto_level", "fit"});
     if (V t = sec_fra_sti(d, st)) jset_val(d, s, "sti", t);
     return s;
 }
@@ -575,7 +575,7 @@ V sec_sweeps(D d, const State& st) {
     if (get(w, "response")) jset_val(d, s, "response", from1(d, get(w, "response")));
     if (get(w, "reference")) jset_val(d, s, "reference", from1_or_null(d, get(w, "reference")));
     keys(d, s, w, {"input", "levels", "freqs", "order", "settle_ms", "dwell_ms", "window", "harmonics", "thdn_target_pct",
-                   "stops", "refine"});
+                   "stops", "refine", "auto_level"});
     return s;
 }
 
@@ -589,7 +589,7 @@ V sec_impedance(D d, const State& st) {
     keys(d, s, c, {"input_type", "input_ohm"});  // input_ohm: U2's resistance for Custom, once entered
     jset_val(d, s, "outputs", outputs_list(d, inum(get(c, "outputs"), 1)));
     keys(d, s, c, {"dbfs", "r", "low_hz", "high_hz", "points", "settle_ms", "dwell_ms", "std", "skip", "interp", "spot_hz",
-                   "spot_tau"});
+                   "spot_tau", "auto_level"});
     jset_val(d, s, "ts", impedance_ts_settings(d));
     return s;
 }
@@ -1774,8 +1774,11 @@ private:
         unknown("fra", x, {"method", "excitation", "outputs", "response", "reference", "normalize", "low_hz", "high_hz",
                            "points", "level_dbfs", "level", "settle_ms", "dwell_ms", "sweep_s", "order", "repeats",
                            "trigger_level", "timeout_s", "tail_s", "align_s", "filtered", "gate", "sti", "refine",
-                           "fit"});
+                           "auto_level", "fit"});
         unknown("fra", get(x, "gate"), {"start_ms", "end_ms", "taper_ms", "at_peak"}, "gate");
+        unknown("fra", get(x, "auto_level"),
+                {"on", "hold", "target_dbfs", "band_db", "ceiling_dbfs", "other_ceiling_dbfs", "start_dbfs", "tries"},
+                "auto_level");
         unknown("fra", get(x, "refine"), {"on", "threshold_db", "finest", "k", "cap", "phase", "phase_deg", "trend"},
                 "refine");
         unknown("fra", get(x, "fit"),
@@ -1789,7 +1792,7 @@ private:
         V st = yyjson_mut_obj(o.d);
         keys(o.d, st, x, {"method", "normalize", "low_hz", "high_hz", "points", "level_dbfs", "level", "settle_ms",
                           "dwell_ms", "sweep_s", "order", "repeats", "trigger_level", "timeout_s", "tail_s", "align_s",
-                          "filtered", "gate", "refine", "fit"});
+                          "filtered", "gate", "refine", "auto_level", "fit"});
         if (yyjson_val* ex = get(x, "excitation")) {
             int64_t code = -1;
             for (int k = 0; k < 7; ++k)
@@ -1859,7 +1862,11 @@ private:
     }
     void load_sweeps(yyjson_val* x) {
         unknown("sweeps", x, {"stimulus", "outputs", "response", "reference", "input", "levels", "freqs", "order",
-                              "settle_ms", "dwell_ms", "window", "harmonics", "thdn_target_pct", "stops", "refine"});
+                              "settle_ms", "dwell_ms", "window", "harmonics", "thdn_target_pct", "stops", "refine",
+                              "auto_level"});
+        unknown("sweeps", get(x, "auto_level"),
+                {"on", "hold", "target_dbfs", "band_db", "ceiling_dbfs", "other_ceiling_dbfs", "start_dbfs", "tries"},
+                "auto_level");
         unknown("sweeps", get(x, "refine"),
                 {"on", "threshold_db", "finest", "k", "cap", "phase", "phase_deg", "trend", "quantity"}, "refine");
         unknown("sweeps", get(x, "levels"), {"start_dbfs", "stop_dbfs", "step_db"}, "levels");
@@ -1870,7 +1877,7 @@ private:
         jset_str(o.d, o.o, "action", "settings");
         V st = yyjson_mut_obj(o.d);
         keys(o.d, st, x, {"stimulus", "input", "levels", "freqs", "order", "settle_ms", "dwell_ms", "window", "harmonics",
-                          "thdn_target_pct", "stops", "refine"});
+                          "thdn_target_pct", "stops", "refine", "auto_level"});
         int c = 0;
         if (get(x, "response")) {
             if (!index_of(get(x, "response"), s_.in_ch, "the response input", &c, &why)) {
@@ -1921,14 +1928,18 @@ private:
         if (!x) return;
         unknown("impedance", x, {"mode", "u1", "u2", "input_type", "input_ohm", "outputs", "dbfs", "r", "low_hz",
                                  "high_hz", "points",
-                                 "settle_ms", "dwell_ms", "std", "skip", "interp", "spot_hz", "spot_tau", "ts"});
+                                 "settle_ms", "dwell_ms", "std", "skip", "interp", "spot_hz", "spot_tau", "ts",
+                                 "auto_level"});
+        unknown("impedance", get(x, "auto_level"),
+                {"on", "hold", "target_dbfs", "band_db", "ceiling_dbfs", "other_ceiling_dbfs", "start_dbfs", "tries"},
+                "auto_level");
         unknown("impedance", get(x, "ts"),
                 {"method", "fit_mode", "re_ohm", "diameter_mm", "sd_cm2", "added_mass_g", "box_volume_l"}, "ts");
         Out o("impedance");
         jset_str(o.d, o.o, "action", "settings");
         keys(o.d, o.o, x, {"mode", "input_type", "input_ohm", "dbfs", "r", "low_hz", "high_hz", "points", "settle_ms",
                            "dwell_ms", "std",
-                           "skip", "interp", "spot_hz", "spot_tau"});
+                           "skip", "interp", "spot_hz", "spot_tau", "auto_level"});
         for (const char* k : {"u1", "u2"}) {
             int c = 0;
             if (!get(x, k)) continue;

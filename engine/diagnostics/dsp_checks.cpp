@@ -28,6 +28,7 @@
 #include "lockin.h"
 #include "nco.h"
 #include "fra.h"
+#include "auto_level.h"
 #include "fra_run.h"
 #include "refine.h"
 #include "persistence.h"
@@ -6014,6 +6015,262 @@ static void check_lockin_phase() {
     }
 }
 
+// The automatic level's rule alone (auto_level.h; framework_plan.md, Section 143.7): the true level of an overflowing
+// sine from its share of samples at full scale (Eq. 525), and the rule's answers: in the band, at a ceiling, a turn of
+// direction, the count of tries, an overflow lowering the drive without being a direction, a point left out when it
+// still overflows at its last try, and the other input's ceiling.
+static void check_auto_level_rule() {
+    std::printf("automatic level: Eq. 525 and the rule of Section 143.7\n");
+    // the shares of a sampled sine past full scale by 0.1, 1 and 3 dB (plan Section 143.7)
+    check("Eq. 525: the level from a share of 0.0964 (dBFS)", auto_level_from_share(0.0964), 0.1, 0.005);
+    check("  from 0.2997 (dBFS)", auto_level_from_share(0.2997), 1.0, 0.005);
+    check("  from 0.4992 (dBFS)", auto_level_from_share(0.4992), 3.0, 0.005);
+    {
+        // the share of a sampled sine of peak 10^(2/20), its samples with |x| >= 0.99999, against Eq. 525
+        const double a = std::pow(10.0, 2.0 / 20.0);
+        std::vector<float> x(48000);
+        for (size_t i = 0; i < x.size(); ++i) x[i] = static_cast<float>(a * std::sin(2.0 * kPiD * 997.0 * i / 48000.0));
+        check("  a sampled sine at +2 dBFS: its share read back as its level (dBFS)",
+              auto_level_from_share(auto_level_share(x.data(), 1, x.size())), 2.0, 0.01);
+    }
+    AutoLevelSettings s;  // the user's defaults: -1 dBFS, +-2 dB, ceilings -0.5 dBFS, start -15.5 dBFS, 4 tries
+    s.on = true;
+    AutoLevelReading r;
+    {
+        AutoLevelPoint pt;
+        pt.drive_dbfs = -15.5;
+        r.held_dbfs = -2.5;  // in the band
+        const AutoLevelDecision d = auto_level_rule(s, pt, r);
+        check("in the band: done, marked 0 (1 = yes)", d.done && d.mark == AL_IN_BAND ? 1.0 : 0.0, 1.0, 0.0);
+        check("  the next point's first drive, Eq. 523 (dBFS)", d.next_dbfs, -15.5 + (-1.0 + 2.5), 1e-12);
+    }
+    {
+        AutoLevelPoint pt;
+        pt.drive_dbfs = -15.5;
+        r.held_dbfs = -10.0;
+        AutoLevelDecision d = auto_level_rule(s, pt, r);
+        check("below the band: measured again, raised by Eq. 523 (dBFS)", d.done ? 1.0 : pt.drive_dbfs, -6.5, 1e-12);
+        r.held_dbfs = 2.0;  // overshoot past the band: the next change turns back
+        d = auto_level_rule(s, pt, r);
+        check("  then above the band: a turn of direction, done, marked 2 (1 = yes)",
+              d.done && d.mark == AL_TURNED ? 1.0 : 0.0, 1.0, 0.0);
+    }
+    {
+        AutoLevelPoint pt;
+        pt.drive_dbfs = -15.5;
+        r.held_dbfs = -40.0;  // far below: the drive goes to its ceiling, and no further
+        AutoLevelDecision d = auto_level_rule(s, pt, r);
+        check("far below: raised to the ceiling (dBFS)", pt.drive_dbfs, -0.5, 1e-12);
+        r.held_dbfs = -25.0;
+        d = auto_level_rule(s, pt, r);
+        check("  still below at the ceiling: done, marked 1 (1 = yes)", d.done && d.mark == AL_AT_CEILING ? 1.0 : 0.0,
+              1.0, 0.0);
+    }
+    {
+        AutoLevelSettings two = s;  // a target of -30 dBFS, so that the drive stays clear of its ceiling
+        two.tries = 2;
+        two.target_dbfs = -30.0;
+        AutoLevelPoint pt;
+        pt.drive_dbfs = -40.0;
+        r.held_dbfs = -36.0;  // 4 dB below: raised to -34 dBFS
+        auto_level_rule(two, pt, r);
+        r.held_dbfs = -33.0;  // a device that compresses: still 3 dB below, raised the same way again
+        const AutoLevelDecision d = auto_level_rule(two, pt, r);
+        check("at the count of tries: done, marked 3 (1 = yes)", d.done && d.mark == AL_TRIES ? 1.0 : 0.0, 1.0, 0.0);
+    }
+    {
+        AutoLevelPoint pt;
+        pt.drive_dbfs = -0.5;
+        AutoLevelReading over;
+        over.overflow = true;
+        over.held_dbfs = 3.0;  // from the share at full scale
+        AutoLevelDecision d = auto_level_rule(s, pt, over);
+        check("an overflow: measured again, lowered by Eq. 523 from the true level (dBFS)", d.done ? 1.0 : pt.drive_dbfs,
+              -0.5 - 4.0, 1e-12);
+        check("  not a direction (0)", static_cast<double>(pt.direction), 0.0, 0.0);
+        r.held_dbfs = -7.0;  // now below the band: raised, which is no turn after an overflow
+        d = auto_level_rule(s, pt, r);
+        check("  then below the band: raised, not a turn (1 = measured again)", d.done ? 0.0 : 1.0, 1.0, 0.0);
+    }
+    {
+        AutoLevelSettings one = s;
+        one.tries = 1;
+        AutoLevelPoint pt;
+        pt.drive_dbfs = -0.5;
+        AutoLevelReading over;
+        over.overflow = true;
+        over.held_dbfs = 2.0;
+        const AutoLevelDecision d = auto_level_rule(one, pt, over);
+        check("an overflow at the last try: left out, marked 4 (1 = yes)", d.done && d.mark == AL_CLIPPED ? 1.0 : 0.0,
+              1.0, 0.0);
+        check("  the next point's first drive lowered (dBFS)", d.next_dbfs, -0.5 - 3.0, 1e-12);
+    }
+    {
+        AutoLevelPoint pt;
+        pt.drive_dbfs = -5.0;
+        AutoLevelReading o;
+        o.held_dbfs = -1.0;  // in the band, but the other input 0.7 dB above its ceiling
+        o.other_dbfs = 0.2;
+        const AutoLevelDecision d = auto_level_rule(s, pt, o);
+        check("the other input above its ceiling: measured again, lowered to put it there (dBFS)",
+              d.done ? 1.0 : pt.drive_dbfs, -5.0 - 0.7, 1e-12);
+    }
+    AutoLevelSettings bad = s;
+    bad.band_db = 0.0;
+    check("a band of 0 dB refused (1 = invalid)", auto_level_valid(bad) ? 0.0 : 1.0, 1.0, 0.0);
+    bad = s;
+    bad.start_dbfs = 0.0;  // above the ceiling
+    check("a start above the ceiling refused (1 = invalid)", auto_level_valid(bad) ? 0.0 : 1.0, 1.0, 0.0);
+}
+
+// The automatic level in stepped runs through the loopback stand-in (FraLoop): a device of known gain on input 1
+// (index 0) and the output itself on input 2 (index 1). Each point's drive and mark against Eq. 523, the response
+// unchanged by the levels, the steps counted, and the refusals.
+static void check_fra_auto_level() {
+    std::printf("FRA automatic level: one step at a time through a loopback of known gain (plan Section 143.7)\n");
+    // 5 points 1 to 5 kHz on output 1, response input 1, no reference input, not normalized; the level is the start's
+    const FraSettings cfg = {1000.0, 5000.0, -40.0, 0.07, 0.24, 5, 0, 0, -1, false, false, 0.0, 0.0, 0u, 0u, 0.0, 1u};
+    const FraStreamKeys keys = {7, 7, 7, 7};
+    struct Case {
+        const char* label;
+        double gain;
+        int reference;
+        uint32_t hold;
+        double target, start, other_ceiling;
+        uint32_t tries;
+        double drive;      // every point's drive after the first point's tries (dBFS)
+        uint32_t mark;     // every point's mark but the first's where it differs
+        double first_mark; // the first point's mark
+        double total;      // the status's steps: the points and the second tries
+        bool first_left;   // the first point left out (no value)
+    };
+    const double g6 = 20.0 * std::log10(0.5);  // -6.0206 dB
+    const Case cases[] = {
+        {"response held, gain 0.5", 0.5, -1, AL_HOLD_RESPONSE, -20.0, -40.0, -0.5, 4, -20.0 - g6, AL_IN_BAND, 0, 6,
+         false},
+        {"an overflow at the start, gain 2", 2.0, -1, AL_HOLD_RESPONSE, -1.0, -0.5, -0.5, 4, -1.0 + g6, AL_IN_BAND, 0, 6,
+         false},
+        {"an overflow at the only try, gain 2", 2.0, -1, AL_HOLD_RESPONSE, -1.0, -0.5, -0.5, 1, -1.0 + g6, AL_IN_BAND, 4,
+         5, true},
+        {"the drive at its ceiling, gain 0.05", 0.05, -1, AL_HOLD_RESPONSE, -1.0, -15.5, -0.5, 4, -0.5, AL_AT_CEILING, 1,
+         6, false},
+        {"reference held, gain 0.5", 0.5, 1, AL_HOLD_REFERENCE, -20.0, -40.0, -0.5, 4, -20.0, AL_IN_BAND, 0, 6, false},
+        {"the reference less the response held, gain 0.5", 0.5, 1, AL_HOLD_DIFFERENCE, -20.0, -40.0, -0.5, 4,
+         -20.0 - g6, AL_IN_BAND, 0, 6, false},
+        {"the other input's ceiling, gain 0.25", 0.25, 1, AL_HOLD_RESPONSE, -1.0, -15.5, -10.0, 4, -10.0, AL_AT_CEILING,
+         1, 6, false},
+    };
+    for (const Case& k : cases) {
+        FraLoop loop;
+        loop.gain = k.gain;
+        FraRun run;
+        AutoLevelSettings al;
+        al.on = true;
+        al.hold = k.hold;
+        al.target_dbfs = k.target;
+        al.start_dbfs = k.start;
+        al.other_ceiling_dbfs = k.other_ceiling;
+        al.tries = k.tries;
+        run.auto_next = al;  // as code 22 sets it
+        FraSettings c = cfg;
+        c.reference = k.reference;
+        uint64_t first = 0;
+        const char* why = loop.stepped(run, c, keys, &first);
+        char name[256];
+        std::snprintf(name, sizeof name, "%s: started and complete (1 = yes)", k.label);
+        check(name, why == nullptr && run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+        if (why != nullptr || run.state.load() != FRA_COMPLETE) {
+            std::printf("  (%s: %s)\n", k.label, why ? why : run.message);
+            continue;
+        }
+        std::snprintf(name, sizeof name, "%s: code 22's setting taken by the start (1 = cleared)", k.label);
+        check(name, run.auto_next.on ? 0.0 : 1.0, 1.0, 0.0);
+        std::snprintf(name, sizeof name, "%s: points measured", k.label);
+        check(name, static_cast<double>(run.table.size()), 5.0, 0.0);
+        std::snprintf(name, sizeof name, "%s: the status's steps, the points and the second tries", k.label);
+        check(name, static_cast<double>(run.total), k.total, 0.0);
+        double worst_drive = 0.0, worst_gain = 0.0;
+        bool marks = true;
+        for (size_t i = 0; i < run.table.size(); ++i) {
+            const auto& col = run.table[i];
+            if (i == 0) {
+                marks = marks && static_cast<double>(col[12]) == k.first_mark;
+                if (k.first_left) {
+                    std::snprintf(name, sizeof name, "%s: the first point left out, no value (1 = yes)", k.label);
+                    check(name, std::isnan(col[1]) ? 1.0 : 0.0, 1.0, 0.0);
+                    continue;
+                }
+            } else {
+                marks = marks && static_cast<uint32_t>(col[12]) == k.mark;
+                // After a point left out, the next point's drive comes from the overflow's share at full scale (Eq.
+                // 525), measured on 1 kHz at 48 kHz, where each period holds the same 48 phases: the share moves in
+                // steps of 1/48, some 0.45 dB of level at +5.5 dBFS. That point is accepted inside the band at its
+                // first try; the points after it take Eq. 523's exact level.
+                if (k.first_left && i == 1) {
+                    std::snprintf(name, sizeof name, "%s: the point after it, from the share (dBFS)", k.label);
+                    check(name, static_cast<double>(col[11]), k.drive, 0.5);
+                    worst_gain = std::max(worst_gain, std::fabs(static_cast<double>(col[1]) - 20.0 * std::log10(k.gain)));
+                    continue;
+                }
+                worst_drive = std::max(worst_drive, std::fabs(static_cast<double>(col[11]) - k.drive));
+            }
+            worst_gain = std::max(worst_gain, std::fabs(static_cast<double>(col[1]) - 20.0 * std::log10(k.gain)));
+        }
+        std::snprintf(name, sizeof name, "%s: the largest |drive - %.3f dBFS| after the %s point (dB)", k.label,
+                      k.drive, k.first_left ? "second" : "first");
+        check(name, worst_drive, 0.0, 0.05);
+        std::snprintf(name, sizeof name, "%s: the marks as expected (1 = yes)", k.label);
+        check(name, marks ? 1.0 : 0.0, 1.0, 0.0);
+        std::snprintf(name, sizeof name, "%s: the largest |H1 - 20 log10 %.2f| over the points (dB)", k.label, k.gain);
+        check(name, worst_gain, 0.0, 0.01);
+    }
+    // refusals at the start
+    {
+        FraLoop loop;
+        FraRun run;
+        AutoLevelSettings al;
+        al.on = true;
+        al.hold = AL_HOLD_REFERENCE;
+        run.auto_next = al;
+        uint64_t first = 0;
+        const char* why = loop.stepped(run, cfg, keys, &first);
+        check("the reference held without a reference input refused (1 = yes)",
+              why != nullptr && std::strcmp(why, "Auto level needs a reference.") == 0 ? 1.0 : 0.0, 1.0, 0.0);
+        check("  the setting cleared by the refused start (1 = yes)", run.auto_next.on ? 0.0 : 1.0, 1.0, 0.0);
+    }
+    {
+        FraLoop loop;
+        FraRun run;
+        AutoLevelSettings al;
+        al.on = true;
+        al.band_db = -1.0;
+        run.auto_next = al;
+        uint64_t first = 0;
+        const char* why = loop.stepped(run, cfg, keys, &first);
+        check("an invalid setting refused at the start (1 = yes)",
+              why != nullptr && std::strcmp(why, "Auto level settings invalid.") == 0 ? 1.0 : 0.0, 1.0, 0.0);
+    }
+    // a normalized run: the 1 kHz point measured as any, the result normalized by it
+    {
+        FraLoop loop;
+        loop.gain = 0.5;
+        FraRun run;
+        AutoLevelSettings al;
+        al.on = true;
+        al.target_dbfs = -20.0;
+        run.auto_next = al;
+        FraSettings c = cfg;
+        c.low_hz = 2000.0;  // the 1 kHz point outside the range: measured last and hidden
+        c.normalize = true;
+        uint64_t first = 0;
+        const char* why = loop.stepped(run, c, keys, &first);
+        check("normalized, 1 kHz outside the range: complete and normalized (1 = yes)",
+              why == nullptr && run.state.load() == FRA_COMPLETE && run.info.normalized == 1u ? 1.0 : 0.0, 1.0, 0.0);
+        check("  its columns the grid's alone", static_cast<double>(run.table.size()), 5.0, 0.0);
+        check("  the 1 kHz value it normalizes by (dB)", run.info.norm_db, g6, 0.01);
+    }
+}
+
 int main() {
     std::printf("checks of the engine's signal generation and processing\n");
     check_waves();
@@ -6063,6 +6320,8 @@ int main() {
     check_fra_dwell_per_point();
     check_refine();
     check_fra_refinement();
+    check_auto_level_rule();
+    check_fra_auto_level();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

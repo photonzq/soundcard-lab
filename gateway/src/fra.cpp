@@ -26,6 +26,7 @@
 #include "impedance.h"
 #include "input_filter.h"
 #include "modules.h"
+#include "auto_level_msg.h"
 #include "refine_msg.h"
 
 namespace {
@@ -883,6 +884,10 @@ bool fra_handle(const char* kind, const Msg* m) {
         RefineSettings refine;
         std::string refine_err;
         const bool refine_ok = swept || refine_settings_from_json(mget(m, "refine"), &refine, nullptr, &refine_err);
+        // the stepped sine's automatic level (framework_plan.md, Section 143.7; interfaces.md, Section 13.11)
+        AutoLevelSettings autolevel;
+        std::string auto_err;
+        const bool auto_ok = swept || auto_level_from_json(mget(m, "auto_level"), &autolevel, &auto_err);
         if (swept) {
             // iargs[0]: the periods averaged in bits 0 to 15, and bit 16 when `level` is "rms" (the level asked for is
             // the excitation's rms re a full-scale sine's, not its peak; interfaces.md, Section 13)
@@ -920,6 +925,10 @@ bool fra_handle(const char* kind, const Msg* m) {
             reply.status = -1;
             reply.result_code = -1;
             std::snprintf(reply.reply, sizeof(reply.reply), "Invalid refinement settings.");
+        } else if (!auto_ok) {
+            reply.status = -1;
+            reply.result_code = -1;
+            std::snprintf(reply.reply, sizeof(reply.reply), "Invalid auto level settings.");
         } else {
             uint32_t lowest = 0;
             uint64_t tmp = mask;
@@ -938,17 +947,30 @@ bool fra_handle(const char* kind, const Msg* m) {
             warning = gen_fra_warning(static_cast<uint32_t>(mask));
 
             const std::vector<int64_t> iargs = {a0, packed_i64, resp_ch, ref_ch};
+            // code 22 right before the start, which takes it; the run's level is then the start's (the drive of its
+            // first point), the level field showing Auto (framework_plan.md, Section 143.7)
+            bool before_ok = true;  // codes 22 and 89, each sent only when asked for, accepted
+            if (!swept && autolevel.on) {
+                args[2] = autolevel.start_dbfs;
+                reply = gw_cmd_v(CMD_FRA_AUTO_LEVEL, 0,
+                                 {autolevel.target_dbfs, autolevel.band_db, autolevel.ceiling_dbfs,
+                                  autolevel.other_ceiling_dbfs, autolevel.start_dbfs},
+                                 {1, static_cast<int64_t>(autolevel.hold), static_cast<int64_t>(autolevel.tries), 0},
+                                 "", 2.0);
+                before_ok = cmd_ok(&reply);
+                if (!before_ok && reply.result_code == 5)
+                    std::snprintf(reply.reply, sizeof(reply.reply), "This engine has no auto level.");
+            }
             // code 89 right before the start, which takes it (an engine without it refuses a refining start)
-            bool refine_sent = true;
-            if (!swept && refine.on) {
+            if (before_ok && !swept && refine.on) {
                 const int64_t flags = 1 | (refine.phase ? 2 : 0) | (refine.trend ? 4 : 0);
                 reply = gw_cmd_v(CMD_FRA_REFINE, 0, {refine.threshold_db, refine.finest, refine.k, refine.phase_deg},
                                  {flags, refine.cap, 0, 0}, "", 2.0);
-                refine_sent = cmd_ok(&reply);
-                if (!refine_sent && reply.result_code == 5)
+                before_ok = cmd_ok(&reply);
+                if (!before_ok && reply.result_code == 5)
                     std::snprintf(reply.reply, sizeof(reply.reply), "This engine has no refinement.");
             }
-            if (refine_sent) reply = gw_cmd_v(swept ? CMD_FRA_SWEEP_START : CMD_FRA_START, 0, args, iargs, "", 2.0);
+            if (before_ok) reply = gw_cmd_v(swept ? CMD_FRA_SWEEP_START : CMD_FRA_START, 0, args, iargs, "", 2.0);
             G->state_dirty = true;
         }
     } else if (action == "align") {

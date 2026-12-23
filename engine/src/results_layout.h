@@ -30,8 +30,10 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // gateway that reads it there must not run with an engine that leaves it 0. Version 10 gives each step of a stepped
 // sine its own dwell: FraResultInfo's dwell_s is the shortest and dwell_max_s the longest, plan Section 90. Version 11
 // added slot 11 (the recording trigger, kind 12) after the others, recording.md Section 7. Version 12 added slot 12
-// (the zoom spectrum, kind 13) after the others, framework_plan.md Section 99.
-constexpr uint32_t kResultsLayoutVersion = 12;
+// (the zoom spectrum, kind 13) after the others, framework_plan.md Section 99. Version 13 gives the stepped table
+// (slot 3) two rows more, the drive each point was measured at and the automatic level's mark (kFraRows 13),
+// framework_plan.md Section 143.7.
+constexpr uint32_t kResultsLayoutVersion = 13;
 constexpr uint32_t kMaxResultSlots = 13;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
@@ -42,7 +44,10 @@ enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_
 // RES_RESPONSE (slot 3): a window of the stepped-sine table, at most kFraWindowColumns of its columns (points) from
 // FraResultInfo::first_column; the table itself has no limit (plan Section 57).
 constexpr uint32_t kFraWindowColumns = 128;
-constexpr uint32_t kFraRows = 11;  // f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc, SNR dB
+// f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc, SNR dB, and since layout version 13 the
+// drive the point was measured at (dBFS peak) and, with the automatic level, how the point ended (auto_level.h's
+// AutoLevelMark, 0 to 4; NaN without it; framework_plan.md, Section 143.7)
+constexpr uint32_t kFraRows = 13;
 // RES_IMPULSE (slot 4): channel 0 the impulse response, channel 1 the noise impulse on the same frames (plan Section 45);
 // `channels` is 1 when the run has no noise estimate.
 constexpr uint32_t kImpulseChannels = 2;

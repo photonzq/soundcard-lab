@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include "auto_level.h"
 #include "gen_commands.h"
 #include "gen_filter.h"
 #include "output.h"
@@ -72,6 +73,13 @@ constexpr double kFraPilotSigmas = 6.0;
 // slot, which it hands back. The schedule's fields are the source's own copies (gen_add_stepped_sine_dwells).
 struct FraPass {
     std::vector<double> freq;                    // the worker's: the frequencies to measure, rising
+    // The worker's, for a step of the automatic level (framework_plan.md, Section 143.7): one step at its own amplitude
+    // (FS), with no prelude of silence, adding `counts` steps to the status's total (a point's first step was counted
+    // at the start; a second try of a point is one more). A refinement's pass has auto_step false: the run's amplitude,
+    // 0.10 s of silence, and its frequencies added to the total.
+    bool auto_step = false;
+    double amplitude = 0.0;
+    uint32_t counts = 0;
     std::vector<uint64_t> step, dwell, begin;    // the command thread's: each step's phase step, window, start
     uint64_t prelude = 0, settle = 0;            // frames: the silence before the first step, each step's settle
     uint64_t ticket = 0;                         // the generator's ticket of the pass's source
@@ -143,6 +151,11 @@ struct FraRun {
     // passes; `passes` counts those posted (the command thread's) and `added` the points they hold.
     RefineSettings refine_next = {};
     RefineSettings refine = {};
+    // The automatic level (auto_level.h; framework_plan.md, Section 143.7; interfaces.md, Section 13.11): code 22's
+    // setting for the next stepped run, the command thread's, which fra_start takes into `auto_level` and clears, as
+    // the refinement's. A stepped run with it on plays one step at a time, each a pass of one step at its own drive.
+    AutoLevelSettings auto_next = {};
+    AutoLevelSettings auto_level = {};
     FraSettings cfg = {};
     double amplitude = 0.0;
     std::atomic<uint32_t> pass_state{0};
