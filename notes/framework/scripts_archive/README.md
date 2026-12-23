@@ -2774,6 +2774,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `correlation_page/commit_correlation_page_channels.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows and the two scripts, through a temporary index. | Historical |
 | `correlation_page/notes_correlation_page_ticks.py` | Plan Section 145.11: the user's choice of the active list around the main page's ticks (set in one place, the scope's and the spectrum's ticks choosing among the active channels), what follows for the plots, the Measurements tables and the correlation page, and the choices left. Runs after `notes_correlation_page_channels.py`. Argument: the repository root. | Historical |
 | `correlation_page/commit_correlation_page_ticks.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows and the two scripts, through a temporary index. | Historical |
+| `correlation_page/notes_correlation_page_where.py` | Plan Section 145.11, its first two choices left written out before they are asked: where the active channels are set (the Settings dialog or the main page's Input and Output panels) and which other pages honour the list (the main page and the correlation page only, every page that offers a channel, or the views but not the measurements), each with its mechanism, what follows and a suggestion. Runs after `notes_correlation_page_ticks.py`. Argument: the repository root. | Historical |
+| `correlation_page/commit_correlation_page_where.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows and the two scripts, through a temporary index. | Historical |
 
 ## The curve fit over a band taken from the zoom (`fit_band/`, plan Section 146)
 
