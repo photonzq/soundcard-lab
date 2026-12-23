@@ -34088,6 +34088,26 @@ The cases left for the user:
 - **The record lengths, the average's modes and counts, and their defaults** on the page, which the user sets when it is
   built.
 
+### 145.9 The user's choice: no compatibility with what came before
+
+The user wants no compatibility with any earlier preset, program or result: nothing is moved, translated or kept for
+them. What goes, and what an older preset or program then meets:
+
+- **The engine.** Command 37 loses its forms 3 and 4 (`CROSS_CORRELATION`, `CROSS_CORRELATION_PHAT`) and
+  `welch_correlation` its place in `publish_spectrum`; the code that remains takes forms 0 to 2 and 5, and a client
+  asking for 3 or 4 meets the refusal any form out of range meets now, "cross form out of range" (result code 3,
+  `engine_main.cpp`).
+- **The gateway.** The spectrum's `cross` takes `off`, `magnitude`, `real` and `real_signed` only. A spectrum message or
+  a preset holding `correlation` or `correlation_phat` then sets nothing, as any name the list does not hold sets
+  nothing now (`mstr_in` in `main_page.cpp`); the readout loses `correlation`; the trace name `correlation`, the Files
+  page's entry and the REST route `/api/v1/traces/correlation` serve the new page's traces alone, with their own header
+  and columns.
+- **The checks and their reference data** lose the main page's correlation (`main_check`, `files_check`,
+  `page_logic_check`, `spectrum_extras_checks`, `zoom_render_check`), and the new page's checks take its place.
+
+Two choices remain for the build: which inputs the page offers in a browser that does not hold the main page's ticks
+(Section 145.8), and the record lengths, the average's modes and counts and their defaults.
+
 ## 146. The curve fit over a band taken from the zoom, several fits of one measurement, each band shown (design)
 
 The user asked whether the curve fit can be applied to one selected resonance only, then asked for a plan: "let's plan

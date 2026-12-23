@@ -2768,6 +2768,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `correlation_page/commit_correlation_page_choice.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows and the two scripts, through a temporary index. | Historical |
 | `correlation_page/notes_correlation_page_choices2.py` | Plan Section 145.8: the user's choices for the page (both estimators chosen on it; the correlations listed one by one, offering with more than two inputs those the main page's scope or spectrum shows; one peak per curve plus a peak found in a region; the main page without the correlation and without a link), what they imply, and the cases left. Runs after `notes_correlation_page_choice.py`. Argument: the repository root. | Historical |
 | `correlation_page/commit_correlation_page_choices2.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows and the two scripts, through a temporary index. | Historical |
+| `correlation_page/notes_correlation_page_nocompat.py` | Plan Section 145.9: the user's choice of no compatibility with earlier presets, programs or results, what goes and what an older preset or program then meets (command 37 refuses forms 3 and 4, the gateway ignores the two correlation names of `cross`, the readout loses `correlation`, the trace name serves the new page alone), and the two choices left. Runs after `notes_correlation_page_choices2.py`. Argument: the repository root. | Historical |
+| `correlation_page/commit_correlation_page_nocompat.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows and the two scripts, through a temporary index. | Historical |
 
 ## The curve fit over a band taken from the zoom (`fit_band/`, plan Section 146)
 
