@@ -2746,3 +2746,4 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `fra_nyquist/commit_fra_nyquist.py` | The commit of Section 144, its figures and scripts through a temporary index: the plan, this README and `.gitignore` as main's versions with these edits alone. | Historical |
 | `fra_nyquist/notes_fra_nyquist_choices.py` | Plan Section 144.4: the user's choices, the curves coloured by frequency and the cases still open, and these rows; each edit a function of the text. | Historical |
 | `fra_nyquist/commit_fra_nyquist_choices.py` | The commit of Section 144.4, Figure 424 and these scripts through a temporary index: the plan and this README as main's versions with these edits alone. | Historical |
+| `fra_nyquist/commit_fra_nyquist_settled.py` | Plan Section 144.5: every case settled and the pop-up as it will be built, this row, and the commit through a temporary index. `--preview OUT.md` writes the subsection alone. | Historical |

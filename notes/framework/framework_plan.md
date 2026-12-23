@@ -33672,3 +33672,28 @@ Two cases follow from it, beside the readout and saving:
 
 Recommendation: 7a, so that the history's colours keep telling the measurements apart; 8c, viridis first, since it is
 uniform in lightness and reads for colour-blind eyes, which turbo does not.
+
+### 144.5 Every case settled: the pop-up as it will be built
+
+The user settled the cases left: the readout at the page's cursor (case 5a), nothing saved at first (6a), and a list of
+the six colour maps in the pop-up, viridis first (8c). On which curves take the colours (case 7), the user chose every
+curve, behind the switch: "every, with a switch to enable freq color coding or no, disable to distinguish, enable to
+see". With the switch off the measurements keep their colours of the history, which tell them apart; with it on every
+curve shows its frequencies in the colours of the map, which shows where each frequency lies.
+
+The pop-up as it will be built, in the front end alone:
+
+- A button Nyquist… in the phase plot's heading beside the Loop plot list opens a non-modal dialog with its title bar,
+  Close and Escape.
+- It draws every measurement shown in the history as the magnitude plot does, its gain as the 1k Norm switch shows it
+  and relative to the reference when one is marked, H2 dashed beside H1 and the one picked last on top, and the curve
+  fit's response of the measurement picked last, dashed.
+- Its Range list offers the view fitted to the curves first, then the view that holds the unit circle, ±2, ±5 and ±20,
+  on equal scales with the zoom; the unit circle and the critical point follow the Loop margins list.
+- A dot marks each decade of frequency along each curve, labelled on the curve of the measurement picked last.
+- A switch, Colour by frequency, with a list of the six colour maps, viridis first: on, every curve is drawn in the
+  colours of its frequencies on a logarithmic scale, with the scale beside the plot; off, each curve in its colour of
+  the history.
+- The readout follows the page's cursor, and a click near a curve moves the page's cursor there.
+- Nothing is saved from it. It is a new `fra_nyquist.js` with its button in `fra.html` and a few lines of `fra.css`,
+  checked by the page's Node check with stand-in measurements and by a render check in a headless browser.
