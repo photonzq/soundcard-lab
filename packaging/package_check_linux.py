@@ -436,7 +436,7 @@ def main():
     for rel in ("soundcardlab", "bin/engine", "bin/gateway", "bin/recorder", "bin/fft_wisdom", "web/index.html",
                 # the examples (framework_plan.md, Section 118)
                 "examples/README.txt", "examples/rest_example.py", "examples/fra_script_bode.py",
-                "examples/fra_script_lti.py", "examples/fra_loopback_e2x2.py",
+                "examples/fra_script_lti.py", "examples/fra_loopback_e2x2.py", "examples/rest_fra_example.py",
                 "README.txt", "VERSION",
                 "licenses/README.txt", "licenses/HDF5-COPYING.txt", "licenses/CivetWeb-LICENSE.md",
                 "licenses/SciPy-LICENSE.txt", "licenses/FFTW-COPYING.txt", "licenses/FFTW-COPYRIGHT.txt",

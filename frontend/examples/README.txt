@@ -8,6 +8,12 @@ rest_example.py
     Controls the program from another program over its REST routes: plays a tone, waits for a fresh spectrum, reads
     the scope trace and the spectrum, and plots them. The program must be running.
 
+rest_fra_example.py
+    Measures a frequency response over the REST routes: starts a stepped-sine FRA run with one request that waits
+    until the run has ended, prints the points and plots the gain and the phase. Ctrl-C cancels the run. Each run
+    first plays a short pilot to find its delay, which a path through the air may be too weak for; a cable from an
+    output to an input is not. The program must be running.
+
 fra_script_bode.py
     Plots the measurement and the curve fit's model from scripts that the FRA page saved (Save .py, in the list of
     measurements or in the curve-fit dialog), several at once: gain and phase, data as points, the model as a line,

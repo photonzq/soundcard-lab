@@ -9119,8 +9119,9 @@ A program controls the instrument as a page does, over three HTTP routes on the 
 fetches the traces and results the pages are sent. The routes take the gateway's options as the pages do: they listen
 where the pages listen (Section 8.9) and ask no password. One program at a time is assumed, as an instrument serves one
 controller; every request acts as one page of the gateway, the remote page, and programs that reach the gateway at
-once share it. Any language with an HTTP client can use the routes; `frontend/examples/rest_example.py` is a complete
-program in Python.
+once share it. Any language with an HTTP client can use the routes. Two complete programs in Python come with the
+program: `frontend/examples/rest_example.py` sets a tone and reads a fresh spectrum and the scope as binary frames,
+and `frontend/examples/rest_fra_example.py` runs a stepped-sine FRA with `wait=` and draws its result.
 
 | Route | What it does |
 |---|---|
@@ -9294,7 +9295,8 @@ name under which nothing came; the FRA's reply gathered in the answer; and a wai
 page started, ended by the sweep's end. `frontend/checks/remote_live_check.py` starts an engine and a gateway on ports
 of their own and drives the routes over HTTP: the state, a tone set and followed by a page connection's state, a fresh
 spectrum after a restart, the scope, an FRA run with `wait=`, a refused start's reply, the preflight and another site's
-`Origin`, and the example program run once. `frontend/checks/remote_pages_follow_check.py` opens each page in a
+`Origin`, and the two example programs run once each, the FRA example's run counting as passing when it
+completes or ends without a result. `frontend/checks/remote_pages_follow_check.py` opens each page in a
 headless browser, changes one of its settings over `POST /api/v1/message` and waits for the page to show it: the main
 page's FFT length, the Generator diagram's tone (the tone dialog's fields follow the state while the dialog is open and
 when it opens), the lock-in's history, the FRA's points, the Sweeps page's settle time, the impedance's start

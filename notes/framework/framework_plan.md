@@ -10924,6 +10924,23 @@ older routes of the files, the presets, the data folder and the traces' CSVs ans
 request but cannot read the answer [RC11, §3.3.3]. A plug-in that needs them needs that header on them, the remote
 page's `Access-Control-Allow-Origin: *` added to those answers.
 
+**A second example program, an FRA run.** `frontend/examples/rest_fra_example.py` asks for the view `fra`, starts a
+stepped-sine FRA run with one request, `POST /api/v1/message?wait=S` with `{"type": "fra", "action": "start", ...}`,
+and reads the FRA's reply among the answer's messages, the run's end state under `fra_status` and the final result
+under `fra_result`, passing over the partial results the run sends while it measures. It prints the points and draws
+the gain and the phase; Ctrl-C cancels the run. It exits 0 for a complete run, 2 for a run that ended without a result
+(with the status's message) and 1 for an error. Each stepped run first plays a short pilot to find where its
+excitation begins (Section 89), on the reference input when one is named, unless a delay kept by Align delay serves a
+run against the generator. Through a laptop's own loudspeakers and microphones the pilot was not found at −30 or at
+−20 dBFS, whether against the generator or against the second microphone: the runs ended failed after 1.6 s, which the
+example reported with exit code 2. The rest of it was checked against a stand-in for the three routes
+(`scripts_archive/remote_fra_example/standin_check.py`): a complete run's partial result passed over, its 15 points
+printed and drawn, the PNG and the PDF written, and a failed run's message given with exit code 2, all passed.
+`frontend/checks/remote_live_check.py` now runs it once beside `rest_example.py`, a complete run or one that ended
+without a result counting as passing, and expects the thirteen rows a stepped sine's result holds since the drive and
+the automatic level's outcome were added (interfaces.md, Section 13); on the same computer, with both of its FRA runs
+ended failed, all its checks passed.
+
 ## 51. Eight additions on what the program already computes
 
 The comparison with HP's dynamic signal analysers (`hp_dsa_comparison.md`, Section 6) found eight gaps whose
@@ -29801,6 +29818,7 @@ installs them in its folder `examples/` beside `rest_example.py`.
 | `fra_script_bode.py` | The data and the model in gain and phase, and the model's deviation within the band it was fitted over (`region_hz`); several files at once | Within 0.0189 dB and 0.166° (Figure 373) |
 | `fra_script_lti.py` | The roots with $f_0$, $Q$ and their half-plane; SciPy's response of `(z, p, k)` with the delay against `H_model`; the step response from the partial fractions, the delay as a shift and as a Padé approximant for $T \ge 0$; python-control where it is installed | $1.2 \times 10^{-16}$ against `H_model`; the partial fractions within $2.7 \times 10^{-13}$ |
 | `rest_example.py` | The REST routes (interfaces.md, Section 39), there before | |
+| `rest_fra_example.py` | A stepped-sine FRA run over the REST routes, started with `wait=` and drawn in gain and phase (Section 50.11) | |
 
 ![Figure 373](figures/framework_fra_examples_bode.png)
 

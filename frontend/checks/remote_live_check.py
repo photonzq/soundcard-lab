@@ -11,12 +11,14 @@ opens one page connection as a page does, and drives the instrument over the thr
   spectrum's before it; the scope fetched the same way (kind 1, the input's channels);
 - an FRA run (stepped, 5 points from 200 Hz to 2 kHz at --dbfs on output 1, response input 1, reference the
   generator) started with wait=, answered once it has ended: done, its reply among the messages, its status complete
-  under fra_status, its result under fra_result (Section 13's eleven rows over the 5 points);
+  under fra_status, its result under fra_result (Section 13's thirteen rows over the 5 points);
 - a refused message's reply: an FRA start without its channels, answered "Invalid measurement settings.";
 - a preflight of a page of another site answered with an ok status and the CORS headers, and a POST that carries
   another site's Origin taken;
-- the example program (frontend/examples/rest_example.py) run once against the gateway, its PNG and PDF written to the
-  log folder.
+- the example programs run once each against the gateway, their PNGs and PDFs written to the log folder:
+  frontend/examples/rest_example.py, and frontend/examples/rest_fra_example.py with 7 points from 200 Hz to 2 kHz, which
+  exits 0 for a complete run and 2 for a run that ended without a result (without a loopback the alignment through
+  the room may fail).
 
 The tone and the FRA's excitation play on outputs 1 and 2 at --dbfs (-30 dBFS by default) for a few seconds each.
 With a loopback (an output wired to an input) the spectrum shows the tone; without one the check passes as well, and
@@ -244,9 +246,9 @@ async def run(args, logdir):
         else:
             st, h, body = await rest.trace("fra_result")
             check("the FRA's result: status", st, 200, 0)
-        if st == 200:  # the eleven rows of Section 13 (frequency, gain, phase, ...), each over the 5 points
+        if st == 200:  # the thirteen rows of Section 13 (frequency, gain, phase, ...), each over the 5 points
             rows = json.loads(body).get("rows") or []
-            check("the FRA's result: its rows (Section 13's eleven)", len(rows), 11, 0)
+            check("the FRA's result: its rows (Section 13's thirteen)", len(rows), 13, 0)
             check("the FRA's result: the frequency row's points", len(rows[0]) if rows else 0, 5, 0)
 
         # a refused message's reply
@@ -282,6 +284,19 @@ async def run(args, logdir):
     check("the example program's exit code", r.returncode, 0, 0)
     check_yes("the example's PNG and PDF written", out.with_suffix(".png").is_file() and out.with_suffix(".pdf").is_file(),
               out)
+
+    # the FRA example program, once: 7 points, a run of a few seconds
+    out = logdir / "rest_fra_example"
+    r = subprocess.run([sys.executable, str(FRONTEND / "examples" / "rest_fra_example.py"), "--url", url,
+                        "--dbfs", str(args.dbfs), "--low", "200", "--high", "2000", "--points", "7", "--timeout", "120",
+                        "--save", str(out), "--no-show"],
+                       capture_output=True, text=True, timeout=300)
+    print("  " + (r.stdout + r.stderr).strip().replace("\n", "\n  "))
+    check_yes("the FRA example's exit code: 0, or 2 for a run that ended without a result", r.returncode in (0, 2),
+              r.returncode)
+    if r.returncode == 0:
+        check_yes("the FRA example's PNG and PDF written",
+                  out.with_suffix(".png").is_file() and out.with_suffix(".pdf").is_file(), out)
 
 
 def main():
