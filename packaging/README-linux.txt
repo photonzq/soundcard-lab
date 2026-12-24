@@ -61,7 +61,12 @@ Starting
   ./soundcardlab --shared               the input and the output through PipeWire's or PulseAudio's shared device, so
                                         that other programs keep using the sound card (by default the engine opens the
                                         card itself, exclusively)
-  ./soundcardlab --port 8766            another port for the page
+  ./soundcardlab --port 8766            another first port for the page; a port another program holds is passed
+                                        over for the next free one, and the launcher names the page's port
+  ./soundcardlab --port-tries 4         how many ports are tried from it (16 by default), and so how many copies of
+                                        the program may run at once: one for each sound card, or several on one card
+                                        with --shared; each copy has an engine of its own, while an engine started
+                                        by hand (bin/engine) is used and left running
   ./soundcardlab --local-only           the page on this computer only (see below)
   ./soundcardlab --ipv6                 IPv6 as well as IPv4 (see below)
   ./soundcardlab --no-browser           does not open the page

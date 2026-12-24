@@ -289,7 +289,10 @@ page and stops both when the gateway ends (`frontend/README.md`, "Building and s
 either program ending stops both, each as on its own Ctrl+C, and an engine that already runs is used and left running
 (`./start.sh --help` lists its options: `--shared`, `--port`, `--local-only`, `--host`, `--ipv6`, `--no-browser`,
 `--preset`, `--engine-arg`). Each program can also be started by hand (`engine/README.md`, "Running the engine on Linux"
-and "The gateway on Linux"). The page is `http://127.0.0.1:8765/` on the computer itself.
+and "The gateway on Linux"). The page is `http://127.0.0.1:8765/` on the computer itself: the start scripts keep that
+one port (the gateway's `--port-tries 1`), while the packages' launcher takes the next free one when another program
+holds it and runs a copy of the program with an engine of its own for each launcher started
+(`notes/framework/framework_plan.md`, Section 148).
 
 The gateway listens on every network interface and prints at start the addresses where the page is opened, so another
 computer or a phone opens it at `http://<this computer's address>:8765/`. It asks for no password: every device on those

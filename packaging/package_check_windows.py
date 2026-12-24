@@ -10,10 +10,19 @@ Ctrl+C (the engine prints "stopped", the gateway logs "gateway stopped") and end
   5. with --ipv6 (IPv6 is opt-in): the page answers at http://[::1]:PORT/ as well as at 127.0.0.1 and the gateway
      names both addresses; then Shut down stops both programs.
 
-A last run starts the launcher with its port held by another program (a plain listener on 127.0.0.1:PORT, which
-completes a client's connection from its backlog): the gateway cannot listen and ends with exit code 1, the launcher
-stops the engine as on Ctrl+C and ends with that code, and it names no page, since the socket on the port is not its
-gateway's (framework_plan.md, Section 38.10). In the other runs it names the page once its gateway holds the port.
+Then the port and the copies (framework_plan.md, Sections 38.10 and 148):
+
+  7. the port held by another program (a plain listener on 127.0.0.1:PORT, which completes a client's connection from
+     its backlog): the gateway passes over it and listens on PORT + 1, and the launcher names that page, its own
+     gateway's; Shut down then stops both programs;
+  8. both ports of --port-tries 2 held: the gateway cannot listen, says which ports were taken and ends with exit code
+     1, the launcher stops the engine as on Ctrl+C, ends with that code and names no page;
+  9. a second copy while the first runs: it serves instance 2, its engine writes the directory Local\\scm-engine-2,
+     its gateway listens on PORT + 1, and each page's state names its own engine's process; Shut down on the second
+     stops the second copy alone, then on the first the first;
+ 10. an engine started by hand: the launcher uses it as instance 1 and leaves it running when it stops.
+
+In the other runs the launcher names the page once its gateway holds the port.
 
 The launcher runs in a hidden console of its own, its output (and its programs', which share its handles) in a file.
 It plays nothing; the engine opens the default devices in shared mode. No other engine may run. Each check prints its
@@ -23,6 +32,7 @@ value and reference.
 """
 import argparse
 import ctypes
+import json
 import os
 import shutil
 import socket
@@ -171,34 +181,183 @@ def run_case(title, exe, root, port, log_path, how, extra=()):
     return text
 
 
-def taken_port_case(title, exe, root, port, log_path):
-    """The port held by another program, a plain listener on 127.0.0.1:PORT (Section 38.10)."""
-    print(title)
+def hold_port(port):
+    """A plain listener on 127.0.0.1:port, as another program holding the port."""
     other = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     other.bind(("127.0.0.1", port))
     other.listen(8)
+    return other
+
+
+def page_line(log_path, wait=20):
+    """The launcher's Page line in its log, once it is there (at most `wait` s), or ""."""
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < wait:
+        for line in Path(log_path).read_text(encoding="utf-8", errors="replace").splitlines():
+            if "[launcher] Page:" in line:
+                return line
+        time.sleep(0.2)
+    return ""
+
+
+def engine_of_page(port):
+    """The process number of the engine that the page's gateway attaches to (GET /api/v1/state), or None."""
+    for _ in range(50):  # the gateway finds its engine a moment after it listens
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/state", timeout=2) as r:
+                engine = json.loads(r.read().decode("utf-8")).get("engine") or {}
+                if engine.get("pid"):
+                    return int(engine["pid"])
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.2)
+    return None
+
+
+def wait_end(p, log, seconds):
+    try:
+        p.wait(timeout=seconds)
+        ended = True
+    except subprocess.TimeoutExpired:
+        ended = False
+        p.kill()
+    log.close()
+    return ended
+
+
+def engine_stopped(text):
+    return any(line.strip().endswith("stopped") and "gateway" not in line for line in text.splitlines())
+
+
+def next_port_case(title, exe, root, port, log_path):
+    """The port held by another program, a plain listener on 127.0.0.1:PORT: the next one is taken (Section 148.3)."""
+    print(title)
+    other = hold_port(port)
     try:
         p, log = start_launcher(exe, port, log_path)
-        t0 = time.monotonic()
-        try:
-            p.wait(timeout=30)
-            ended = True
-        except subprocess.TimeoutExpired:
-            ended = False
-            p.kill()
-        log.close()
-        took = time.monotonic() - t0
+        line = page_line(log_path)
+        want = f"Page: http://127.0.0.1:{port + 1}/"
+        check("the launcher named the page on the next port", want in line, line.strip() or "no Page line")
+        status, _ = page_answers(port + 1)
+        check("  the page answers there (HTTP status)", status == 200, str(status))
+        check("  one engine and one gateway run from the package's bin",
+              len(processes_named("engine", root)) == 1 and len(processes_named("gateway", root)) == 1)
+        code = shutdown(port + 1)
+        check("  Shut down there is answered (HTTP status)", code == 200, str(code))
+        ended = wait_end(p, log, 20)
     finally:
         other.close()
     text = Path(log_path).read_text(encoding="utf-8", errors="replace")
+    check("  the launcher ended within 20 s", ended)
+    check("  the gateway said the port was taken and the next is tried",
+          f"port {port}: " in text and "the next port is tried" in text)
+    check(f"  and that it listens on port {port + 1}", f"listening on port {port + 1}, the first free one from {port}"
+          in text)
+    check("  the engine stopped as on Ctrl+C (it printed 'stopped')", engine_stopped(text))
+    left = processes_named("engine", root) + processes_named("gateway", root)
+    check("  no engine or gateway of the package is left running", not left, str(left))
+
+
+def range_taken_case(title, exe, root, port, log_path):
+    """Both ports of --port-tries 2 held: the end of Section 38.10, with the range named (Section 148.3)."""
+    print(title)
+    held = [hold_port(port), hold_port(port + 1)]
+    try:
+        p, log = start_launcher(exe, port, log_path, ("--port-tries", "2"))
+        t0 = time.monotonic()
+        ended = wait_end(p, log, 30)
+        took = time.monotonic() - t0
+    finally:
+        for s in held:
+            s.close()
+    text = Path(log_path).read_text(encoding="utf-8", errors="replace")
     check("the launcher ended by itself within 30 s", ended, f"{took:.1f} s after its start")
     check("  with the gateway's exit code, 1", p.returncode == 1, str(p.returncode))
-    check("  the gateway said it could not listen on the port", f"could not listen on 127.0.0.1:{port}" in text)
-    check("  the launcher named no page, the socket on the port not being its gateway's (Page: lines)",
-          "Page:" not in text, str(text.count("Page:")))
-    check("  the engine stopped as on Ctrl+C (it printed 'stopped')",
-          any(line.strip().endswith("stopped") and "gateway" not in line for line in text.splitlines()))
+    check("  the gateway named the range taken and --port",
+          f"every port from {port} to {port + 1} is taken" in text and "--port" in text)
+    check("  the launcher named no page (Page: lines)", "Page:" not in text, str(text.count("Page:")))
+    check("  the engine stopped as on Ctrl+C (it printed 'stopped')", engine_stopped(text))
     check("  nothing was ended outright by the launcher", "it is ended" not in text)
+    left = processes_named("engine", root) + processes_named("gateway", root)
+    check("  no engine or gateway of the package is left running", not left, str(left))
+
+
+def second_copy_case(title, exe, root, port, log_dir):
+    """A second copy while the first runs: instance 2 with its own engine and the next port (Section 148.4)."""
+    print(title)
+    p1, log1 = start_launcher(exe, port, log_dir / "copy1.txt")
+    line1 = page_line(log_dir / "copy1.txt")
+    check("the first copy named its page", f"Page: http://127.0.0.1:{port}/" in line1, line1.strip())
+    p2, log2 = start_launcher(exe, port, log_dir / "copy2.txt")
+    line2 = page_line(log_dir / "copy2.txt", wait=40)
+    check("the second copy named its page on the next port, as instance 2",
+          f"Page: http://127.0.0.1:{port + 1}/  (instance 2)" in line2, line2.strip() or "no Page line")
+    engines = processes_named("engine", root)
+    check("  two engines and two gateways run from the package's bin",
+          len(engines) == 2 and len(processes_named("gateway", root)) == 2, str(engines))
+    e1, e2 = engine_of_page(port), engine_of_page(port + 1)
+    check("  each page's state names an engine of its own (GET /api/v1/state)",
+          e1 is not None and e2 is not None and e1 != e2 and {e1, e2} == set(engines), f"{e1}, {e2}, {engines}")
+    text2 = Path(log_dir / "copy2.txt").read_text(encoding="utf-8", errors="replace")
+    check("  the second engine is instance 2 with its own directory",
+          "instance 2" in text2 and "directory: Local\\scm-engine-2" in text2)
+    code = shutdown(port + 1)
+    check("  Shut down on the second page is answered (HTTP status)", code == 200, str(code))
+    check("  the second copy ended within 20 s", wait_end(p2, log2, 20))
+    status, _ = page_answers(port)
+    check("  the first page still answers (HTTP status)", status == 200, str(status))
+    left = processes_named("engine", root)
+    check("  the first copy's engine alone still runs", left == [e1], f"{left}")
+    code = shutdown(port)
+    check("  Shut down on the first page is answered (HTTP status)", code == 200, str(code))
+    check("  the first copy ended within 20 s", wait_end(p1, log1, 20))
+    text1 = Path(log_dir / "copy1.txt").read_text(encoding="utf-8", errors="replace")
+    text2 = Path(log_dir / "copy2.txt").read_text(encoding="utf-8", errors="replace")
+    check("  both engines stopped as on Ctrl+C (each printed 'stopped')",
+          engine_stopped(text1) and engine_stopped(text2))
+    left = processes_named("engine", root) + processes_named("gateway", root)
+    check("  no engine or gateway of the package is left running", not left, str(left))
+
+
+def hand_engine_case(title, exe, root, port, log_dir):
+    """An engine started by hand: the launcher uses it as instance 1 and leaves it running (Section 148.7, 1c)."""
+    print(title)
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0
+    elog = open(log_dir / "hand-engine.txt", "wb")
+    # Ctrl+C on for the engine, as in a console where someone types the command: a process that ignores Ctrl+C passes
+    # that on to the programs it starts, as this check may have inherited it, and the launcher turns it on for its own
+    # programs in the same way (launcher.cpp, SetConsoleCtrlHandler(nullptr, FALSE))
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
+    eng = subprocess.Popen([str(root / "bin" / "engine.exe"), "--capture-shared", "--render-shared"], stdout=elog,
+                           stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                           creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=si)
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 20 and "directory:" not in Path(log_dir / "hand-engine.txt").read_text(
+            encoding="utf-8", errors="replace"):
+        time.sleep(0.2)
+    p, log = start_launcher(exe, port, log_dir / "hand-launcher.txt")
+    line = page_line(log_dir / "hand-launcher.txt")
+    check("the launcher named its page", f"Page: http://127.0.0.1:{port}/" in line, line.strip())
+    check("  its page's state names the engine started by hand", engine_of_page(port) == eng.pid, str(eng.pid))
+    r = subprocess.run([sys.executable, "-c", HELPER, str(p.pid), "ctrl-c"], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    check("  Ctrl+C delivered to the launcher (helper's exit code)", r.returncode == 0, hex(r.returncode))
+    check("  the launcher ended within 20 s", wait_end(p, log, 20))
+    text = Path(log_dir / "hand-launcher.txt").read_text(encoding="utf-8", errors="replace")
+    check("  it said it uses the engine started by hand",
+          f"An engine started by hand already runs as instance 1 (process {eng.pid})" in text)
+    check("  the engine started by hand still runs", eng.poll() is None)
+    r = subprocess.run([sys.executable, "-c", HELPER, str(eng.pid), "ctrl-c"], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        eng.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        eng.kill()
+    elog.close()
+    check("  then stopped by its own Ctrl+C (it printed 'stopped')",
+          engine_stopped(Path(log_dir / "hand-engine.txt").read_text(encoding="utf-8", errors="replace")))
     left = processes_named("engine", root) + processes_named("gateway", root)
     check("  no engine or gateway of the package is left running", not left, str(left))
 
@@ -258,8 +417,12 @@ def main():
              "shutdown")
     run_case("6. IPv6 as well (--ipv6), then Shut down in Settings", root / "soundcardlab.exe", root, a.port,
              log_dir / "ipv6.txt", "shutdown", ("--ipv6",))
-    taken_port_case("7. The port held by another program", root / "soundcardlab.exe", root, a.port,
-                    log_dir / "taken.txt")
+    next_port_case("7. The port held by another program: the next one", root / "soundcardlab.exe", root, a.port,
+                   log_dir / "taken.txt")
+    range_taken_case("8. Both ports of --port-tries 2 held", root / "soundcardlab.exe", root, a.port,
+                     log_dir / "range-taken.txt")
+    second_copy_case("9. A second copy while the first runs", root / "soundcardlab.exe", root, a.port, log_dir)
+    hand_engine_case("10. An engine started by hand", root / "soundcardlab.exe", root, a.port, log_dir)
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)
     print("all checks passed" if not FAILED else f"FAILED: {', '.join(FAILED)}")

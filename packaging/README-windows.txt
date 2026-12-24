@@ -18,7 +18,12 @@ Starting
 
   soundcardlab.exe --shared               the input and the output in shared mode, so that other programs keep using the
                                           devices (by default the engine opens both exclusively)
-  soundcardlab.exe --port 8766            another port for the page
+  soundcardlab.exe --port 8766            another first port for the page; a port another program holds is passed
+                                          over for the next free one, and the launcher names the page's port
+  soundcardlab.exe --port-tries 4         how many ports are tried from it (16 by default), and so how many copies of
+                                          the program may run at once: one for each sound card, or several on one
+                                          card with --shared; each copy has an engine of its own, while an engine
+                                          started by hand (bin\engine.exe) is used and left running
   soundcardlab.exe --local-only           the page on this computer only (see below)
   soundcardlab.exe --ipv6                 IPv6 as well as IPv4 (see below)
   soundcardlab.exe --no-browser           does not open the page

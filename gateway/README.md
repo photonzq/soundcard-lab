@@ -34,8 +34,8 @@ HDF5 C library (see "HDF5 exports" below); without it the gateway builds and run
 ## Starting
 
 ```text
-gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] [--fps 30] [--persist-rate 10] [--series-age 2]
-        [--tcp-unsent 131072] [--web DIR] [--fftw-wisdom FILE|off]
+gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] [--port-tries 16] [--instance 1] [--fps 30]
+        [--persist-rate 10] [--series-age 2] [--tcp-unsent 131072] [--web DIR] [--fftw-wisdom FILE|off]
 ```
 
 - `--host`: the address the gateway listens on, `0.0.0.0` by default: every network interface, so other computers and
@@ -51,7 +51,15 @@ gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] [--fps 30] [--per
   `127.0.0.1`. With one IPv4 address other than 127.0.0.1 it is refused: give that interface's IPv6 address with
   `--host` instead. On every interface the gateway then also prints this computer's global and unique-local IPv6
   addresses.
-- `--port`: the HTTP and WebSocket port, 8765 by default. A port the server cannot take is refused by it.
+- `--port`: the HTTP and WebSocket port, 8765 by default, or the first free one after it (`--port-tries`).
+- `--port-tries`: the ports tried from `--port`, 16 by default, 1 to 100 (`notes/framework/framework_plan.md`,
+  Section 148). A port that another program holds moves the gateway on to the next, and it prints which ports it
+  passed over and the one it took; any other refusal, such as an address this computer does not have, ends it at once.
+  With every port of the range taken it ends with exit code 1 and names the range. 1 keeps one port: that one or none.
+- `--instance`: the instance of the program this gateway serves, 1 by default, 1 to 100: the engine whose directory
+  is `Local\scm-engine-K` (`/scm-<uid>-engine-K` on Linux) from instance 2 on, and the subfolders `K` of the data
+  folder's `lockin_history` and `meters_log` (interfaces.md, Section 3). The launcher sets it for every copy of the
+  program started while another runs.
 - `--fps`: the rate at which traces are sent to the pages: the gateway's passes per second, each sending the newest
   scope trace, spectrum and persistence picture that came since the pass before. An infinite rate is refused (its pass
   period of 0 would make the loop spin); 0, a negative rate or text that is not a number takes 30.

@@ -161,7 +161,8 @@ Readers follow these rules:
 ## 3. Finding the engine: the directory mapping
 
 Every run of the engine uses fresh mapping names, so a client finds the current ones through a mapping with a fixed
-name, `Local\scm-engine` (the prefix `scm` is a placeholder until the program has a name). The engine creates it, or
+name, `Local\scm-engine` for the program's first instance (the prefix `scm` is a placeholder until the program has a
+name; the instances below). The engine creates it, or
 opens the one an earlier run left behind while a client still held it, and overwrites it at start-up. When it stops it
 withdraws the entry (`engine_dir_withdraw`): if the entry still names it, it writes 0 into `engine_pid`, so that a client
 still holding the mapping reads that no engine runs, and on Linux it removes the mapping's name (Section 27.1).
@@ -182,9 +183,16 @@ and checks that the control header's process ID equals `engine_pid`. The gateway
 the client package (`scm_client/engine.py`, `process_running`) do so; both say "the engine named in the directory has
 stopped" otherwise.
 
-One engine runs per Windows session: the directory mapping's name is fixed, so a second engine that starts while one
-runs takes the directory over (or fails to open a device the first holds in exclusive mode). A client that started an
-engine itself compares the directory's `engine_pid` with the process it started before it trusts the directory.
+**Instances** (framework_plan.md, Section 148). Several copies of the program can run on one computer, each an
+instance with an engine of its own. Instance 1's directory keeps the fixed name, and instance k from 2 on writes
+`Local\scm-engine-k` (`/scm-<uid>-engine-k` on Linux, Section 27.1), so that its gateway finds it and no other: the
+engine and the gateway take `--instance k` (1 to 100), and the client package takes it as `Engine(instance=k)`
+(`scm_client/engine.py`, `directory_name`). The launcher serves the first instance whose directory names no live
+engine; it uses an engine started by hand, and passes over one whose parent process is a running launcher
+(framework_plan.md, Section 148.7). One engine runs per directory: an engine started under an instance's name while
+one runs there takes the directory over (or fails to open a device the first holds in exclusive mode). A client that
+started an engine itself compares the directory's `engine_pid` with the process it started before it trusts the
+directory.
 
 ## 4. Commands: the command mapping
 
@@ -816,25 +824,26 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
   frequency, $\tau$, poles and ENBW; with a PLL, `plls` (per PLL `on`, and for one that is on `channel` and
   `bandwidth_hz`, then `first_s` and `last_s`) and `pll_units`. The calibrated columns `X1_V`, `Y1_V`, … come after
   the PLLs' columns.
-- **The lock-in history on disk** (framework_plan.md, Sections 54 and 56; `gateway/src/lockin_disk.h`). Once a page
-  has started saving (`history_record` true; off when the gateway starts), the gateway program also writes the same
-  frames to segment files `seg-N.lkh` in a folder `lockin_history` of the data folder, for a
-  length of 10 s to 1000 h, 10 h at the start, and the Lock-in page sets it in hours. Save CSV, on the Lock-in page
-  and as the Files page's History link, then streams `lockin_stream.csv` from those files: the response begins at
-  once, a first pass over the files makes the header, and a second pass writes the rows. The rows are those of the
-  memory trace above for the same frames: the frames within `history_s` of the newest, both ends included, the same
-  `time_s` and the same columns. The `info` line has `history_s` and `kept_in` ("files in the data folder") in place
-  of `kept_at_most`. The memory ring stays at 600 s and serves snapshots, which therefore hold the last 10 minutes,
-  and Save CSV when the files cannot be written: the state's `history_error` then says why. A new data folder, Clear
-  CSV (`history_clear`) and what starts the memory history again (above) delete the files, and so do the files left
-  by an earlier run, when the history is first used. Files still being read by a download are deleted once it ends.
-  The Files page does not list the segment files, which are the gateway's binary blocks, not a recording.
-  The Lock-in page's strip chart keeps its own points in the browser. Save CSV and Clear CSV act on the gateway's
-  history only, and the hover texts of both say that the two are separate buffers. The CSV, from memory as from disk,
-  writes each 32-bit value in the shortest digits that read back to it (`repr_float32`); with a calibration, the
-  columns `X1_V`, `Y1_V`, … of $(X + jY)\,h$ in V rms follow, and the whole trace is then written in full digits.
-  Stop saving (`history_record` false) writes what was gathered and keeps the files for Save CSV; Start saving again
-  continues them, with a gap; while nothing is recorded, Save CSV gives the memory ring's last 10 minutes.
+- **The lock-in history on disk** (framework_plan.md, Sections 54 and 56; `gateway/src/lockin_disk.h`). Once a page has
+  started saving (`history_record` true; off when the gateway starts), the gateway program also writes the same frames
+  to segment files `seg-N.lkh` in a folder `lockin_history` of the data folder (`lockin_history/k` for the program's
+  instance k from 2 on, framework_plan.md, Section 148: a first write removes every segment file of its folder), for a
+  length of 10 s to 1000 h, 10 h at the start, and the Lock-in page sets it in hours. Save CSV, on the Lock-in page and
+  as the Files page's History link, then streams `lockin_stream.csv` from those files: the response begins at once, a
+  first pass over the files makes the header, and a second pass writes the rows. The rows are those of the memory trace
+  above for the same frames: the frames within `history_s` of the newest, both ends included, the same `time_s` and the
+  same columns. The `info` line has `history_s` and `kept_in` ("files in the data folder") in place of `kept_at_most`.
+  The memory ring stays at 600 s and serves snapshots, which therefore hold the last 10 minutes, and Save CSV when the
+  files cannot be written: the state's `history_error` then says why. A new data folder, Clear CSV (`history_clear`) and
+  what starts the memory history again (above) delete the files, and so do the files left by an earlier run, when the
+  history is first used. Files still being read by a download are deleted once it ends. The Files page does not list the
+  segment files, which are the gateway's binary blocks, not a recording. The Lock-in page's strip chart keeps its own
+  points in the browser. Save CSV and Clear CSV act on the gateway's history only, and the hover texts of both say that
+  the two are separate buffers. The CSV, from memory as from disk, writes each 32-bit value in the shortest digits that
+  read back to it (`repr_float32`); with a calibration, the columns `X1_V`, `Y1_V`, … of $(X + jY)\,h$ in V rms follow,
+  and the whole trace is then written in full digits. Stop saving (`history_record` false) writes what was gathered and
+  keeps the files for Save CSV; Start saving again continues them, with a gap; while nothing is recorded, Save CSV gives
+  the memory ring's last 10 minutes.
 - **A trace as CSV**: comment lines beginning with `#` (the trace's title, its unit, and an `info` line holding as JSON
   what it was made with), one header line, then one line per point: `time_s` or `frequency_hz` followed by a column
   per channel (`ch1`, `ch2`, … for the input, `out1`, … for the output, `cross`); a table (measurements, frequency
@@ -1670,6 +1679,17 @@ the gateway offers it on the network unless told not to.
   --mdns-name NAME` pass the options on. `gateway/checks/announce_check.cpp` checks the names, the cases and the lines;
   `frontend/checks/mdns_live_check.py` finds a running gateway by mDNS queries as another computer would. A gateway
   built with `-DSCM_MDNS=OFF`, or on Linux without Avahi's headers, announces nothing and says so at its start.
+- **The port searched upward** (framework_plan.md, Section 148). The gateway listens on the first port from `--port`
+  (8765 by default) that no other socket holds, of `--port-tries` ports in all (16 by default, 1 to 100; 1 is the
+  port or none). A port in use moves it on, with the line `port PORT: REASON; the next port is tried`, and the port
+  taken is named as `listening on port PORT, the first free one from FIRST`; the addresses printed and the mDNS
+  announcement name it. A refused bind counts as a port in use for `EADDRINUSE` on Linux, and for `WSAEADDRINUSE` and
+  `WSAEACCES` on Windows, whose `WSAEACCES` is a port another socket holds exclusively or a range the system keeps for
+  itself; any other refusal ends the gateway as before, since every port would be refused alike. With the whole range
+  taken it ends with `every port from FIRST to LAST is taken (the last: REASON); free one, or give another first port
+  with --port`. The launcher (`soundcardlab --port N --port-tries T`) names the page on the port its own gateway
+  holds; `start.ps1` and `start.sh` pass `--port-tries 1`, since they open the page without asking which program
+  holds the port. `gateway/checks/port_search_check.cpp` checks the search.
 - **IPv6 only when asked.** Without an option the gateway listens on IPv4 alone, as it always did; IPv6 is opt-in, as
   the user decided. `--ipv6` adds it to the choice above: on every interface one socket takes IPv6 and IPv4 alike
   (CivetWeb's `+PORT`, with `IPV6_V6ONLY` off), and with `--local-only` the gateway listens on `::1` beside
@@ -5183,8 +5203,10 @@ Windows' sound settings for the second way):
    removed again (an empty value written), so the endpoint ends exactly as it was.
 3. `sysfx_restore_all` puts back every value left in the journal.
 4. The journal is `%LOCALAPPDATA%\soundcard-engine\sysfx_journal.txt`, one line per endpoint (previous value, a tab,
-   the endpoint's identifier), rewritten through a temporary file and a rename. The first value noted for an endpoint
-   is kept, so switching the same endpoint off twice still returns it to the value it had before the first time.
+   the endpoint's identifier), rewritten through a temporary file and a rename; the program's instance k from 2 on
+   keeps `sysfx_journal-k.txt` there, since an engine puts back its whole journal when it starts and when it stops
+   (framework_plan.md, Section 148). The first value noted for an endpoint is kept, so switching the same endpoint
+   off twice still returns it to the value it had before the first time.
    The core checks test these rules on a journal of their own.
 
 The engine executable (the command path's part) calls `sysfx_restore_all` at start-up, before it opens any stream, so a
@@ -5701,7 +5723,8 @@ with or without a page; with saving off the bank follows the pages and a closed 
 pages' readout while a page is open and plots run, and otherwise, with no page or under Hold plots, which the log
 ignores, a readout of copies the gateway reads from the engine for the log alone (framework_plan.md, Section 131). The
 values go to segment
-files `seg-N.mlg` in a folder `meters_log` of the data folder, 24-byte records (time, value in full-scale terms,
+files `seg-N.mlg` in a folder `meters_log` of the data folder (`meters_log/k` for the program's instance k from 2 on,
+framework_plan.md, Section 148), 24-byte records (time, value in full-scale terms,
 trace), for a length of 10 s to 1000 h, 10 h at the start (`log_s`), whole segments older than it deleted; a new data
 folder, `log_clear` and an earlier run's files start it again. The state carries `meters_log`: `seconds`, `kept`
 (the values within the length; the oldest segment counted by its span), `bytes` on disk, `traces` logged now and
@@ -7561,7 +7584,8 @@ What the earlier sections say about Windows' names, clocks and devices, on Linux
 
 On Linux a mapping is a POSIX shared-memory object, which `shm_open` creates in `/dev/shm` and `mmap` maps with
 `MAP_SHARED`. Its name is the Windows name with `/scm-<uid>` in place of `Local\scm`, where `<uid>` is the user's
-numeric id (`getuid`): the directory mapping is `/scm-<uid>-engine` (Section 3), the control mapping
+numeric id (`getuid`): the directory mapping is `/scm-<uid>-engine` (Section 3; `/scm-<uid>-engine-k` for the
+program's instance k from 2 on), the control mapping
 `/scm-<uid>-ctl-<pid>-<start>`, a stream `/scm-<uid>-str-<pid>-<start>-<slot>`, and so on (`kNamePrefix` in
 `engine_host.h`). Windows' `Local\` names are private to a login session; `/dev/shm` is shared by all users, so the
 user's id keeps each user's engine apart. The engine creates the objects with mode 0600, for the owner alone, and

@@ -467,11 +467,18 @@ cd ../gateway && cmake --preset linux-release && cmake --build --preset linux-re
 ~/soundcard-gateway-build/linux-release/gateway
 ```
 
-It listens on every network interface (port 8765) and prints at start the addresses where the page is opened, so
-another computer opens it at `http://<the machine's address>:8765/`. The gateway asks for no password, so every device
-on that network can control the instrument. `--local-only` keeps it to the machine itself (127.0.0.1); an SSH tunnel
-then reaches it from another computer (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`, then open
-`http://127.0.0.1:8765/` there). A firewall such as ufw or firewalld may need the port opened.
+It listens on every network interface (port 8765, or the first free one after it: `--port-tries`) and prints at start
+the addresses where the page is opened, so another computer opens it at `http://<the machine's address>:8765/`. The
+gateway asks for no password, so every device on that network can control the instrument. `--local-only` keeps it to
+the machine itself (127.0.0.1); an SSH tunnel then reaches it from another computer (`ssh -L 8765:127.0.0.1:8765
+<user>@<machine>`, then open `http://127.0.0.1:8765/` there). A firewall such as ufw or firewalld may need the port
+opened.
+
+Several copies of the program can run on one computer, one for each sound card or several on one card in shared mode
+(`notes/framework/framework_plan.md`, Section 148): the engine's `--instance K` (1 to 100, 1 by default) names its
+directory mapping `/scm-<uid>-engine-K` (`Local\scm-engine-K` on Windows) from instance 2 on, so that the gateway
+started with the same `--instance K` finds it and no other; on Windows it also keeps its own journal of the
+enhancements it switched off. The launcher numbers the copies it starts by itself.
 
 ### The Python checks on Linux
 

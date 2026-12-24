@@ -67,8 +67,19 @@ def main():
                        ("--pilot-search-s", "0.2")]:
         taken(a.engine, [opt, value], stop, "must be a finite number")
 
+    print("engine: the instance (framework_plan.md, Section 148)")
+    refused(a.engine, ["--instance", "0"], "--instance 0: the value must be a finite number from 1 to 100")
+    refused(a.engine, ["--instance", "101"], "--instance 101: the value must be a finite number from 1 to 100")
+    refused(a.engine, ["--instance", "2.5"], "--instance 2.5: the instance must be a whole number")
+    taken(a.engine, ["--instance", "3"], stop, "--instance 3:")
+
     print("gateway")
     refused(a.gateway, ["--fps", "inf"], "--fps inf: the passes per second must be finite")
+    for opt in ("--port-tries", "--instance"):  # 1 to 100 (Section 148)
+        refused(a.gateway, [opt, "0"], f"{opt} 0: a whole number from 1 to 100")
+        refused(a.gateway, [opt, "101"], f"{opt} 101: a whole number from 1 to 100")
+        refused(a.gateway, [opt, "1.5"], f"{opt} 1.5: a whole number from 1 to 100")
+        taken(a.gateway, [opt, "16"], ["--no-such-option"], "a whole number")
     taken(a.gateway, ["--fps", "30"], ["--no-such-option"], "must be finite")
     taken(a.gateway, ["--fps", "0"], ["--no-such-option"], "must be finite")  # 0 takes the default 30
     code, out = run(a.gateway, ["--port", "99999999999", "--no-such-option"])
@@ -80,6 +91,10 @@ def main():
         refused(a.launcher, ["--port", "-1"], "the port must be from 1 to 65535")
         code, out = run(a.launcher, ["--port", "8765", "--version"])
         check("--port 8765 --version: taken, exit code 0", code, 0)
+        refused(a.launcher, ["--port-tries", "0"], "--port-tries takes a whole number from 1 to 100")
+        refused(a.launcher, ["--port-tries", "101"], "--port-tries takes a whole number from 1 to 100")
+        code, out = run(a.launcher, ["--port-tries", "4", "--version"])
+        check("--port-tries 4 --version: taken, exit code 0", code, 0)
 
     print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")
     return 1 if FAILED else 0
