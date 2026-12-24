@@ -4673,7 +4673,7 @@ Section 15. Table 60 lists them, with the cases the user decided.
 | Missing frames | Silence with ramps and an event. Decided | No wrong samples; a short drop-out |
 | | Hold the last frame | No drop-out, but a step and a flat stretch that a measurement may take for signal |
 | | Re-choose $L$ after the gap | The latency changes, announced by an event |
-| Protection against howling | A gain limit, 0 dB unless the user raises it. Decided, with the warning below | Cannot howl where the coupling is below 0 dB; limits the uses that need gain |
+| Protection against howling | A gain limit, 0 dB unless the user raises it. Decided, with the warning below | Bounds the rows' gain where the user sets it; stops a howl only where the coupling and the filters stay below 0 dB at every frequency, which the program cannot know (Section 30.8); limits the uses that need gain until raised |
 | | A detector that mutes when a narrow peak grows steadily over a few hundred milliseconds | Allows gain; can mute a wanted steady tone that grows, so its threshold is a setting |
 | | A warning when the input is a microphone and the output a loudspeaker. Decided, with the gain limit | The user's responsibility above the limit; the level limit still caps the howl |
 | The gain range | −60 to 0 dB | No howling through a coupling below 0 dB, but no amplification of a weak input |
@@ -4759,6 +4759,41 @@ drawn at the diagram's left as the outputs' buses are drawn at its right, each w
 Section 31, which acts on the input after the input filter, and its crossings with the outputs, and summed with the
 other rows ahead of the level limit. They are the last two source slots, which the gateway keeps for them, so six
 source slots remain for the other rows (interfaces.md, Sections 25.4 and 25.5).
+
+### 30.8 The gain limit bounds the gain the user allows, and does not keep a loop from howling
+
+The user pointed out that the Generator page's explanation of the Gain limit (dB), which said that its 0 dB keeps a loop
+through the air from a loudspeaker to a microphone from howling, is not correct, and that a pass-through row's gain must
+certainly be able to exceed 1; a limit the user can set is useful, but not as a protection said to hold at 0 dB. By Eq.
+(85) the loop oscillates wherever $|G\,H_\mathrm{room}(f)| \ge 1$, and the limit bounds neither factor.
+$H_\mathrm{room}(f)$ runs from the output's samples to the input's samples, so it holds the power amplifier's volume,
+the loudspeaker's sensitivity, the distance, the room's resonances, the microphone's sensitivity and its preamplifier's
+gain. The $-23$ dB measured at 1 kHz on this computer's built-in pair (Section 30.4) is one case of it, and a loud
+amplifier with a sensitive microphone close by takes it above 0 dB. $G$ is the row's gain times the response of the
+input filter and of the row's own filter (Section 31), and either can rise above 0 dB at some frequency. A limit of 0 dB
+therefore stops a howl only where the coupling and the filters stay below 0 dB at every frequency, which the program
+cannot know. The limit is a bound the user puts on the rows' gain and nothing more. Table 60's row on the protection now
+says so, and the information bubble now says that the limit takes any value in dB, above or below 0 dB, with no bound of
+its own, that it does not keep a loop from howling, and that the level limit caps a howl's level without stopping it.
+
+A limit above 0 dB could also be lost before it was set. The box's three fields, Margin, Latency and Gain limit, go to
+the gateway only with Set the pass-through, but the page cleared their marks of being edited whenever another field of
+the dialog sent the source (generator.js, `sentDialog`), so the next state message refilled them with the gateway's
+settings. Typing a limit of 6 dB and then a Gain of 6 dB on the row therefore sent the gain, which the engine refused as
+above the gain limit, and put 0 dB back into the limit's field before Set was pressed. A source sent from the dialog now
+leaves the box's marks alone; Set the pass-through clears them, and so does opening the dialog afresh. The field also
+took only whole decibels (`step="1"`), so that 2.5 dB was refused as not valid; it now takes any number. The gateway and
+the engine already took any finite limit (Section 57), and the default stays 0 dB.
+
+The default of 0 dB means that a gain above 1 needs the limit raised first. Whether to keep it is the user's choice, and
+the cases are these. Keeping 0 dB leaves a second step before any gain above 1, as now. No limit until the user sets one
+would leave the field empty at start and have the gateway and the engine take an absent limit as none, so that a gain
+above 1 plays at once and a bound exists only when the user wants one. A default above 0 dB, such as +40 dB, the old top
+of the rows' gain, would let gains up to it play at once while the field still shows a bound.
+
+`frontend/checks/generator_page_check.js` now types a limit of 6.5 dB, changes the row's Gain so that the dialog sends
+the source, delivers a state whose limit is still 0 dB, and checks that the field keeps 6.5 and that Set the
+pass-through sends 6.5.
 
 ## 31. A filter on each generator source
 

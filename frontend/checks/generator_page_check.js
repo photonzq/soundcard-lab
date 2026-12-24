@@ -1600,6 +1600,23 @@ mI = sent[sent.length - 1];
 check("a gain typed in Input 1's dialog: source message for number 6, kind pass, input 0, -6 dB (1 = yes)",
       sent.length === nI + 1 && mI.type === "source" && mI.slot === 6 && mI.kind === "pass" && mI.input === 0 &&
       mI.gain_db === -6 ? 1 : 0, 1, 0);
+// framework_plan.md, Section 30.8: a gain limit typed in the pass-through's box is kept, not refilled from the state,
+// when another field of the dialog sends the source, and Set the pass-through sends it
+elements["d-plimit"].value = "6.5";
+fire(elements["d-plimit"], "input");
+elements["d-gain"].value = "6";
+fire(elements["d-gain"], "change");
+const passState = Object.assign(inState(ROWS_IN, false), {passthrough: {margin_ms: 2, latency_ms: 0,
+    gain_limit_db: 0, message: "", state: "off", L: null, D: null, latency_now_ms: null, missing: 0, least: null,
+    headroom_ms: null, headroom_min_ms: null, drift: null, delta_measured: false, acoustic: false}});
+deliver(JSON.stringify(passState));
+check(`a limit of 6.5 dB typed, the gain sent, a state with 0 dB: the field keeps "${elements["d-plimit"].value}"` +
+      " (1 = 6.5)", elements["d-plimit"].value === "6.5" ? 1 : 0, 1, 0);
+fire(elements["d-pset"], "click");
+const mPass = last("passthrough");
+check("Set the pass-through sends the typed limit (dB)", mPass ? mPass.gain_limit_db : NaN, 6.5, 0);
+passState.passthrough.gain_limit_db = 6.5;
+deliver(JSON.stringify(passState));
 fire(settingsOf("Source 1"), "click");
 check("Source 1's settings: Kind shown, the pass-through not offered in it (1 = yes)",
       !elements["d-kind"].hidden && !elements["d-kind-lab"].hidden &&
