@@ -2799,6 +2799,9 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `correlation_page/commit_correlation_active_lists.py` | The commit: the shared files rebuilt from HEAD by the two scripts, these rows and the scripts, through a temporary index. | Historical |
 | `correlation_page/notes_correlation_as_built.py` | Plan Section 145.18: the correlation page and the active channels as built, the choices the build made within the design, what was checked and what was not run. Argument: the repository root. | Historical |
 | `correlation_page/commit_correlation_as_built.py` | The commit: the plan rebuilt from HEAD's version by that script, these rows and the two scripts, through a temporary index. | Historical |
+| `correlation_page/edit_corr_phat_bubble.py` | The correlation page's Entries bubble written out: the entries offered, Inv., and PHAT, the phase transform, in detail (the averaged cross-spectrum divided by its magnitude, why its peak is narrow, what its height means, when to use it, why an autocorrelation has none), the formulas as MathML. Idempotent. Argument: the repository root. | Historical |
+| `correlation_page/view_entries_bubble.py` | correlation_render_check.py's server, Edge and made-up state, its page step replaced by one that opens the Entries bubble, takes screenshots and prints its size and whether it scrolls. Arguments: the repository root, --out, --port, --cdp-port. | Historical |
+| `correlation_page/commit_correlation_phat_bubble.py` | The commit: correlation.html rebuilt from HEAD by the edit script, these rows and the three scripts, through a temporary index. | Historical |
 
 ## The curve fit over a band taken from the zoom (`fit_band/`, plan Section 146)
 
