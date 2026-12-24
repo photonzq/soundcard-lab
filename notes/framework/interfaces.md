@@ -6423,7 +6423,11 @@ the least), Gain limit (dB), the button "Set the pass-through" and the status li
 smallest value, drift, missing frames), its numbers in boxes of fixed width (ms with 1 decimal, frames as integers), the
 plain text as its title, and the warning "Microphone and loudspeaker: the pass-through can howl." when `acoustic` is
 true. For a control output: Value (X, Y, R, the phase or the controller's output), Fast demodulator, Scale (FS per
-unit), Offset (FS) and Ramp. The explanations sit behind information icons.
+unit), Offset (FS) and Ramp. The box's three fields go to the gateway only with Set the pass-through: what is typed in
+them is kept, not refilled from the state, until Set or until the dialog is opened afresh, also when another field of
+the dialog sends the source. Gain limit takes any number in dB, fractions included, above or below 0 dB, with no bound;
+it bounds the rows' gain and does not by itself keep a loop through the air from howling. The explanations sit behind
+information icons.
 
 ### 23.7 Checks
 

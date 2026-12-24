@@ -2802,6 +2802,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `correlation_page/edit_corr_phat_bubble.py` | The correlation page's Entries bubble written out: the entries offered, Inv., and PHAT, the phase transform, in detail (the averaged cross-spectrum divided by its magnitude, why its peak is narrow, what its height means, when to use it, why an autocorrelation has none), the formulas as MathML. Idempotent. Argument: the repository root. | Historical |
 | `correlation_page/view_entries_bubble.py` | correlation_render_check.py's server, Edge and made-up state, its page step replaced by one that opens the Entries bubble, takes screenshots and prints its size and whether it scrolls. Arguments: the repository root, --out, --port, --cdp-port. | Historical |
 | `correlation_page/commit_correlation_phat_bubble.py` | The commit: correlation.html rebuilt from HEAD by the edit script, these rows and the three scripts, through a temporary index. | Historical |
+| `pass_gain_limit/edit_pass_gain_limit.py` | Plan Section 30.8: the pass-through's gain limit takes any value and its bubble no longer says that 0 dB keeps a loop from howling (the user's correction); the source dialog keeps a limit typed in the pass-through box until Set (sentDialog left the box's fields marked), the field's step any; the page check; interfaces.md 23.6; Table 60's row. Idempotent. Argument: the repository root. | Historical |
+| `pass_gain_limit/commit_pass_gain_limit.py` | The commit: the five shared files rebuilt from HEAD by the edit script, these rows and the two scripts, through a temporary index. | Historical |
 
 ## The curve fit over a band taken from the zoom (`fit_band/`, plan Section 146)
 

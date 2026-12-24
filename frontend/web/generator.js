@@ -1602,8 +1602,13 @@ const DIALOG_FIELDS = ["d-kind", "d-shape", "d-sweep", "d-dist", "d-colour", "d-
                        "d-pmargin", "d-platency", "d-plimit", "d-str-file", "d-str-ch", "d-str-with", "d-str-gain",
                        "d-str-rate"];
 
-function sentDialog() {
-    for (const id of DIALOG_FIELDS) if ($(id)) delete $(id).dataset.edited;
+// What is typed in the dialog's fields is kept, not refilled from the state, until it is sent. The pass-through box's
+// fields go to the gateway only with Set the pass-through, which clears their marks itself, so a source sent from the
+// dialog leaves them marked: a gain limit typed and not yet set is not put back to the gateway's (framework_plan.md,
+// Section 30.8). all: the dialog opened afresh, every mark cleared.
+const PASS_BOX = ["d-pmargin", "d-platency", "d-plimit"];
+function sentDialog(all) {
+    for (const id of DIALOG_FIELDS) if ($(id) && (all || !PASS_BOX.includes(id))) delete $(id).dataset.edited;
 }
 
 // The units of the source in the dialog, from the first output it plays on (Section 22.6).
@@ -1611,7 +1616,7 @@ let dlgUnits = blockUnits(0);
 
 function loadSource(k, fresh) {
     const s = state.sources[k];
-    if (fresh) sentDialog();
+    if (fresh) sentDialog(true);
     const kindBefore = $("d-kind").value;
     follow("d-kind", s.kind);
     if (SUB_FIELD[s.kind]) follow(SUB_FIELD[s.kind], String(s.sub));
@@ -1883,7 +1888,7 @@ function openDialog(i) {
         for (const id of ["t-kind", "t-kind-lab"]) $(id).hidden = toneIndex === 0;
         $("t-kind").value = "sine";
         $("t-msg").textContent = "";
-        sentDialog();
+        sentDialog(true);
         followTone();
     } else {
         editing = i - 1;
