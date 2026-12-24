@@ -2828,3 +2828,10 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `preset_robustness/fix_e_calibration_paths.py` | Fix E in `gateway/src/calibration.cpp`: the folder and the names in it through fs_path and fs_text, and the folder's walk with an error code. Run from the repository's root. | Historical |
 | `preset_robustness/notes_section147_7.py` | Plan Section 147.7 (the table resampled to at most 2^26 samples, the user's choice) after Section 147.6, a sentence in preset_file_format.md, Section 5.4, and this row; `--commit MESSAGE_FILE` commits HEAD's blobs with the edits through a temporary index. Run from the repository's root. | Historical |
 | `preset_robustness/notes_section147_8.py` | Plan Section 147.8 (the lock-in history's and the Meters log's folder walks step with an error code) after Section 147.7, and this row; `--commit MESSAGE_FILE` commits HEAD's blobs with the edits through a temporary index. Run from the repository's root. | Historical |
+
+## Several copies on one computer (`instances/`, plan Section 148)
+
+| Script | What it does | Output |
+|---|---|---|
+| `instances/fig_instances.py` | Figures 433 (a port search alone: the second launcher's gateway drives the first copy's engine) and 434 (an engine and a directory for each instance, the port searched from 8765), with `flow_style.py`'s layout check. | Figures 433 and 434, `framework_instances_port_only.png`, `framework_instances_per_engine.png` |
+| `instances/commit_section148.py` | Plan Section 148 appended after Section 147, these rows, the ignore line of the figures' PDFs and the commit of the scripts and figures through a temporary index. `--preview OUT.md` writes the section alone. | Historical |
