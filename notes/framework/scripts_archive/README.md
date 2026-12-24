@@ -2835,3 +2835,4 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 |---|---|---|
 | `instances/fig_instances.py` | Figures 433 (a port search alone: the second launcher's gateway drives the first copy's engine) and 434 (an engine and a directory for each instance, the port searched from 8765), with `flow_style.py`'s layout check. | Figures 433 and 434, `framework_instances_port_only.png`, `framework_instances_per_engine.png` |
 | `instances/commit_section148.py` | Plan Section 148 appended after Section 147, these rows, the ignore line of the figures' PDFs and the commit of the scripts and figures through a temporary index. `--preview OUT.md` writes the section alone. | Historical |
+| `instances/commit_section148_7.py` | Plan Section 148.7 (the user's choices 1c, 2a, 3a, 4b) after Section 148.6, this row and the commit through a temporary index. `--preview OUT.md` writes the subsection alone. | Historical |

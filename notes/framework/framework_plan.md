@@ -35229,3 +35229,28 @@ user's own search from 8765, with the Page line naming the port; 3a, the simples
 - **Documents.** interfaces.md, Sections 3 and 27.1 (the directory's name); `BUILDING.md` (lines 120 and 292–298),
   `engine/README.md` (lines 470–474), `gateway/README.md` (lines 37 and 54), `frontend/README.md` (line 63) and the
   packages' READMEs, which name 8765 as the port.
+
+### 148.7 The user's choices: a launcher's engine is never shared, the port searched, the logs apart by instance
+
+The user chose 1c, 2a, 3a and 4b of Section 148.5:
+
+- **1c, a new instance when the running engine came from a launcher.** A launcher still uses an engine started by hand,
+  as `start.ps1` and the checks start one, and starts a new instance when the engine that runs was started by another
+  launcher. The mark can be read rather than written: a launcher's engine is its child, and it does not outlive its
+  launcher (the parent-death signal on Linux, the job object on Windows; `launcher/launcher.cpp`, lines 13–18), so an
+  engine whose parent process is a running `soundcardlab` was started by a launcher, and any other was started by hand.
+  The launcher would read the parent from `/proc/PID/stat` and its program from `/proc/PPID/exe` on Linux, and from the
+  system's snapshot of processes on Windows. The directory's layout then stays as it is; the other way, a field that the
+  engine writes into its entry, would raise the directory's layout version and change every reader of it. Two launchers
+  started after one engine started by hand both use it, as today.
+- **2a, the port searched from 8765 for every instance,** up to `--port-tries` ports, 16 by default; the launcher's Page
+  line names the port taken.
+- **3a, a subfolder for each instance from $k = 2$:** `lockin_history/2/` and `meters_log/2/`, and so on; instance 1
+  keeps today's folders.
+- **4b, nothing new on the page:** the address tells the instances apart, and the gateway's console and the launcher's
+  lines name the instance.
+
+The launcher then goes through $k = 1, 2, \ldots$ up to the limit and reads instance $k$'s directory. A live engine
+started by hand is used: the launcher starts only a gateway for instance $k$. A live engine started by a launcher sends
+it on to the next $k$. A directory that names no live engine gives instance $k$ a new engine and gateway. With every
+instance taken by a launcher's engine, it ends with a line that says so and starts nothing.
