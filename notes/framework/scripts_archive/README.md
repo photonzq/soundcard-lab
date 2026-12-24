@@ -2853,3 +2853,12 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `instances/linux_safe_checks.sh` | The Section 148 checks that can run on the Linux test computer beside a copy of the program in use: `build.sh --checks` at the lowest priority in a scratch HOME, `platform_checks`, `port_search_check`, `lockin_disk_check`, `meters_log_check`, `options_check.py` with the launcher compiled alone, and `parent_check_linux.cpp`. Arguments: the work folder (with `tree/`), the dependency folder, the log folder. | `status` and logs in the log folder |
 | `manual_outline/notes_survey.py` | The survey behind `notes/manual/manual_outline.md`: every note's lines, words, numbered equations, display and inline formulas and images; the design log's sections with their equations, tables and figures, and with `--subsections` the equations of each subsection; the pages' information bubbles and MathML formulas. Arguments: the repository root, optionally `--subsections N,M,...`. | Reusable |
 | `manual_outline/commit_manual_outline.py` | The commit: the outline, the survey script and these rows, through a temporary index. | Historical |
+
+## The correlation of one noise on two inputs (`correlation_audit/`, plan Section 149)
+
+| Script | What it does | Output |
+|---|---|---|
+| `correlation_audit/corr_negative_model.py` | The correlation of one noise on both signals by the engine's definitions (circular with the periodic Hann window, linear with the $N-\lvert\tau\rvert$ division, the phase transform): white noise, the same noise through a stand-in low-pass at 0.454 fs, and that noise with each input's own noise 100 dB below; prints Table 351, and with `--figure` writes Figure 435's PNG to `notes/framework/figures` and its PDF to the ignored `research_records/correlation_audit/local/`. | Reusable |
+| `correlation_audit/section149.md` | The text of plan Section 149, as `notes_section149.py` appends it. | Historical |
+| `correlation_audit/reflow_section149.py` | A one-off rewrap of three passages of `section149.md` to lines of at most 120 characters. Run from its folder. | Historical |
+| `correlation_audit/notes_section149.py` | Plan Section 149 appended after Section 148, the ignore line of the model's local folder and these rows; `--commit MESSAGE_FILE` commits HEAD's blobs with the edits, the section's text, the model and Figure 435's PNG through a temporary index. Run from the repository's root. | Historical |
