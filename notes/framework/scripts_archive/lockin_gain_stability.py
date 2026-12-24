@@ -40,6 +40,7 @@ Run:  python lockin_gain_stability.py [path to the CSV [figure-name suffix [setu
 """
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -110,7 +111,8 @@ def export(fig, stem):
     fig.savefig(FIG / f"{stem}.png", dpi=600)
     fig.savefig(FIG / f"{stem}.pdf")
     plt.close(fig)
-    print(f"  wrote figures/{stem}.png and .pdf")
+    where = "figures/" if FIG == HERE.parent / "figures" else str(FIG) + os.sep  # the folder --fig-dir names
+    print(f"  wrote {where}{stem}.png and .pdf")
 
 
 # ---- checks ----------------------------------------------------------------------------------------------------------
@@ -200,6 +202,19 @@ def load(path):
         raise SystemExit(f"{path}: the header row {names} has no column {missing}")
     data = np.loadtxt(path, delimiter=",", comments="#", skiprows=n_head, usecols=[names.index(c) for c in want])
     return info, data
+
+
+def bridge(t, cols, a_s, b_s):
+    """Replaces the frames from a_s to b_s seconds of the record (from its first frame) in each array of cols by a
+    straight line between the frames just outside the span (--exclude); returns the first and last index replaced."""
+    n = len(t)
+    k0 = int(np.searchsorted(t - t[0], a_s))
+    k1 = int(np.searchsorted(t - t[0], b_s, side="right")) - 1
+    if not 0 < k0 <= k1 < n - 1:
+        raise SystemExit(f"--exclude {a_s:g}:{b_s:g} lies outside the record (0 to {t[-1] - t[0]:.1f} s)")
+    for v in cols:
+        v[k0:k1 + 1] = np.interp(t[k0:k1 + 1], [t[k0 - 1], t[k1 + 1]], [v[k0 - 1], v[k1 + 1]])
+    return k0, k1
 
 
 def main():
@@ -295,12 +310,7 @@ def main():
     # otherwise dominate the deviations and the spectra is bridged, X and Y of both demodulators replaced by a straight
     # line between the frames just outside the span; every later number then describes the record without it
     for a_s, b_s in excludes:
-        k0 = int(np.searchsorted(t - t[0], a_s))
-        k1 = int(np.searchsorted(t - t[0], b_s, side="right")) - 1
-        if not 0 < k0 <= k1 < n - 1:
-            raise SystemExit(f"--exclude {a_s:g}:{b_s:g} lies outside the record (0 to {t[-1] - t[0]:.1f} s)")
-        for v in (x1, y1, x2, y2):
-            v[k0:k1 + 1] = np.interp(t[k0:k1 + 1], [t[k0 - 1], t[k1 + 1]], [v[k0 - 1], v[k1 + 1]])
+        k0, k1 = bridge(t, (x1, y1, x2, y2), a_s, b_s)
         print(f"  --exclude: {t[k0] - t[0]:.1f} to {t[k1] - t[0]:.1f} s of the record ({k1 - k0 + 1} frames, "
               f"{100 * (k1 - k0 + 1) / n:.4f} % of the record; stream {t[k0]:.1f} to {t[k1]:.1f} s) bridged by a "
               f"straight line")
