@@ -171,8 +171,10 @@ if [ -z "$stop" ]; then
     if [ "$ipv6" -eq 1 ]; then gw_ipv6=--ipv6; fi
     gw_mdns=""  # empty, or the one word --no-mdns; a name, which may hold spaces, goes quoted below
     if [ "$no_mdns" -eq 1 ]; then gw_mdns=--no-mdns; fi
+    # --port-tries 1: this port or none, since the page is named on it without asking which program holds it (the
+    # launcher instead looks for the port its gateway took; framework_plan.md, Section 148)
     setsid "$gateway" --host "$host" $gw_ipv6 $gw_mdns ${mdns_name:+--mdns-name} ${mdns_name:+"$mdns_name"} \
-        --port "$port" --web "$root/frontend/web" &
+        --port "$port" --port-tries 1 --web "$root/frontend/web" &
     gpid=$!
 fi
 

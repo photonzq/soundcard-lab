@@ -2,8 +2,9 @@
 // numbers written as JavaScript writes them, each trace's value taken from a meters or readout message by the page's
 // rules, the union of the pages' traces, a closed page's traces leaving, the length kept by whole segments, the CSV
 // as the page's Save CSV wrote it (in full-scale terms, and converted for physical units), Clear and its deferral while
-// a download reads, another data folder and an earlier run's files, a folder that cannot be written, and nothing
-// written while it is off. Each check prints value, reference, error and tolerance.
+// a download reads, another data folder and an earlier run's files, a folder that cannot be written, nothing written
+// while it is off, and two instances in one data folder, each with its own files (Section 148). Each check prints
+// value, reference, error and tolerance.
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "csv_time.h"
+#include "instance.h"  // gw_set_instance: two instances in one data folder
 #include "meters_log.h"
 
 namespace fs = std::filesystem;
@@ -483,6 +485,36 @@ int main() {
     check("saving, a page closes while another shows traces: its traces leave as before (traces)",
           static_cast<double>(mlog_traces_now(&k)), 1, 0);
     mlog_clear(&k);
+
+    std::printf("two instances in one data folder (framework_plan.md, Section 148): the second keeps meters_log/2\n");
+    {
+        const fs::path shared = base / "shared";
+        MetersLog one, two;
+        for (MetersLog* m : {&one, &two}) {
+            m->enabled = true;
+            mlog_set_recording(m, true);
+            mlog_set_page_traces(m, 1, {trace("rms", 0, "dBFS")});
+        }
+        auto written = [](MetersLog* m) {  // a view writes the gathered records first (mlog_view)
+            MlogView v;
+            if (mlog_view(m, &v)) mlog_release(m);
+        };
+        gw_set_instance(1);
+        mlog_sample(&one, shared.string(), "meters", mm, t0 + 500.0);
+        written(&one);
+        const int first = seg_files(shared / "meters_log");
+        gw_set_instance(2);
+        mlog_sample(&two, shared.string(), "meters", mm, t0 + 500.0);
+        written(&two);
+        check("instance 1 wrote one segment file", first, 1, 0);
+        check("  still there after instance 2's first write", seg_files(shared / "meters_log"), first, 0);
+        check("  instance 2's in meters_log/2", seg_files(shared / "meters_log" / "2"), 1, 0);
+        check("  instance 1's records", static_cast<double>(mlog_records(&one)), 1, 0);
+        check("  instance 2's records", static_cast<double>(mlog_records(&two)), 1, 0);
+        mlog_clear(&one);
+        mlog_clear(&two);
+        gw_set_instance(1);
+    }
 
     mlog_clear(&h);
     std::error_code ec;

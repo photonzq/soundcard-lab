@@ -1,7 +1,7 @@
 // Plain check runner for the platform layer (framework plan, Section 37.3; interfaces.md, Section 27): the names'
 // prefix, the clocks, whether a process runs, UTF-8 and wide strings, the shared memory (create, open, refuse a name
 // that exists, remove the name at close), the engine's directory withdrawn at the engine's stop and, on Linux, the
-// removal of stale objects and the stop signals. Each check
+// removal of stale objects and the stop signals, and the instances' directory names (Section 148). Each check
 // prints its value, reference, error and tolerance; the program returns 1 if any check fails.
 #include <atomic>
 #include <chrono>
@@ -223,6 +223,37 @@ static void check_signals() {
 // The engine's directory (interfaces.md, Section 3) under a test name: published, then withdrawn as the engine does
 // when it stops. A client still holding it reads process number 0, and once every holder has closed it the name is
 // gone for new clients (on Linux the withdrawal removes it at once); an entry that names another engine is left.
+// The directory's name of each instance (engine_dir.h; framework_plan.md, Section 148), written out as the gateway's
+// instance.h and the Python client's engine.py write them, so that the three agree: instance 1 the fixed name,
+// instance k from 2 on with "-k" added, and engine_dir_name() following engine_dir_set_instance.
+static void check_instance_names() {
+    std::printf("the instances' directory names\n");
+    char base[48], want[64], got[64];
+#if defined(_WIN32)
+    std::snprintf(base, sizeof(base), "Local\\scm-engine");
+#else
+    std::snprintf(base, sizeof(base), "/scm-%u-engine", static_cast<unsigned>(getuid()));
+#endif
+    engine_dir_name_for(1, got, sizeof(got));
+    std::printf("  instance 1: %s\n", got);
+    check("instance 1: the fixed name", std::strcmp(got, base) == 0 ? 1 : 0, 1, 0);
+    engine_dir_name_for(0, got, sizeof(got));
+    check("instance 0 taken as 1", std::strcmp(got, base) == 0 ? 1 : 0, 1, 0);
+    for (unsigned k : {2u, 16u, kMaxInstance}) {
+        std::snprintf(want, sizeof(want), "%s-%u", base, k);
+        engine_dir_name_for(k, got, sizeof(got));
+        std::printf("  instance %u: %s\n", k, got);
+        check("instance k from 2 on: the fixed name and \"-k\"", std::strcmp(got, want) == 0 ? 1 : 0, 1, 0);
+    }
+    check("this program's instance before it is set", engine_dir_instance(), 1, 0);
+    engine_dir_set_instance(3);
+    std::snprintf(want, sizeof(want), "%s-3", base);
+    check("engine_dir_name() after engine_dir_set_instance(3)", std::strcmp(engine_dir_name(), want) == 0 ? 1 : 0, 1,
+          0);
+    engine_dir_set_instance(1);
+    check("engine_dir_name() back at instance 1", std::strcmp(engine_dir_name(), base) == 0 ? 1 : 0, 1, 0);
+}
+
 static void check_engine_directory() {
     char err[160] = {};
     char name[96];
@@ -274,6 +305,7 @@ int main() {
     check_names_and_clocks();
     check_strings();
     check_shared_memory();
+    check_instance_names();
     check_engine_directory();
 #if !defined(_WIN32)
     check_signals();

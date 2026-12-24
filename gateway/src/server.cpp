@@ -1,6 +1,7 @@
 #include "server.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -1068,8 +1069,31 @@ static std::string g_start_error;
 static int start_message(const mg_connection*, const char* message) {
     std::lock_guard<std::mutex> lock(g_start_mutex);
     if (!g_starting) return 0;
-    if (g_start_error.empty() && message != nullptr) g_start_error = message;
+    // the first message, or the first refused bind after another message, which says why no port was taken
+    if (message != nullptr &&
+        (g_start_error.empty() ||
+         (server_bind_error(g_start_error) < 0 && server_bind_error(message) >= 0)))
+        g_start_error = message;
     return 1;
+}
+
+long server_bind_error(const std::string& reason) {
+    const size_t at = reason.find("cannot bind to ");
+    if (at == std::string::npos) return -1;
+    const size_t colon = reason.find(": ", at);  // after the address, whose own colons have no space after them
+    if (colon == std::string::npos) return -1;
+    const char* p = reason.c_str() + colon + 2;
+    char* end = nullptr;
+    const long n = std::strtol(p, &end, 10);
+    return end != p && n >= 0 ? n : -1;
+}
+
+bool server_port_taken(long error) {
+#ifdef _WIN32
+    return error == 10048 || error == 10013;  // WSAEADDRINUSE, WSAEACCES (winerror.h)
+#else
+    return error == EADDRINUSE;
+#endif
 }
 
 #ifdef _WIN32
@@ -1094,7 +1118,10 @@ static std::string winsock_reason(const std::string& reason) {
 }
 #endif
 
-bool server_start(const char* host, int port, const char* dir, char* err, size_t errlen, bool ipv6) {
+// One start on one port; *bind_error gets the system's error number of a refused bind, -1 for any other failure.
+static bool start_once(const char* host, int port, const char* dir, char* err, size_t errlen, bool ipv6,
+                       long* bind_error) {
+    *bind_error = -1;
     std::string ports, why;
     if (!listen_address::spec(host, ipv6, port, &ports, &why)) {
         std::snprintf(err, errlen, "%s", why.c_str());
@@ -1144,6 +1171,7 @@ bool server_start(const char* host, int port, const char* dir, char* err, size_t
     reason = winsock_reason(reason);
 #endif
     if (g_ctx == nullptr) {
+        *bind_error = server_bind_error(reason);
         std::snprintf(err, errlen, "the server could not listen on %s: %s%s", ports.c_str(),
                       reason.empty() ? "CivetWeb gave no reason" : reason.c_str(),
                       listen_address::takes_ipv6(host, ipv6)
@@ -1156,6 +1184,36 @@ bool server_start(const char* host, int port, const char* dir, char* err, size_t
         mg_set_request_handler(g_ctx, r.pattern.c_str(), route_dispatch, reinterpret_cast<void*>(r.handler));
     mg_set_websocket_handler(g_ctx, "/ws$", ws_connect, ws_ready, ws_data, ws_close, nullptr);
     return true;
+}
+
+bool server_start(const char* host, int port, const char* dir, char* err, size_t errlen, bool ipv6) {
+    long bind_error = -1;
+    return start_once(host, port, dir, err, errlen, ipv6, &bind_error);
+}
+
+bool server_start_search(const char* host, int port, int tries, const char* dir, char* err, size_t errlen, bool ipv6,
+                         int* taken, std::vector<std::string>* skipped) {
+    // the last port tried: the range's end, but never past 65535 (a port outside 1 to 65535 is tried once and refused)
+    const int last = port >= 1 && port <= 65535 ? std::min(65535, port + std::max(tries, 1) - 1) : port;
+    for (int p = port;; ++p) {
+        long bind_error = -1;
+        if (start_once(host, p, dir, err, errlen, ipv6, &bind_error)) {
+            *taken = p;
+            return true;
+        }
+        if (!server_port_taken(bind_error)) return false;  // refused for another reason: every port alike
+        if (p >= last) {
+            if (last > port) {  // the whole range taken: name it, and the way out
+                const std::string reason = err;
+                std::snprintf(err, errlen,
+                              "every port from %d to %d is taken (the last: %s); free one, or give another first port "
+                              "with --port",
+                              port, last, reason.c_str());
+            }
+            return false;
+        }
+        skipped->push_back(std::to_string(p) + ": " + err);
+    }
 }
 
 void server_stop() {

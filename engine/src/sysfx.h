@@ -16,8 +16,11 @@
 #include <cstddef>
 #include <cstdint>
 
-// The journal's default place: %LOCALAPPDATA%\soundcard-engine\sysfx_journal.txt (the folder is created).
-bool sysfx_default_journal(char* path, size_t len);
+// The journal's default place: %LOCALAPPDATA%\soundcard-engine\sysfx_journal.txt (the folder is created) for instance
+// 1, and sysfx_journal-K.txt there for instance K from 2 on (framework_plan.md, Section 148): an engine puts back
+// every value of its journal when it starts and when it stops, so that engines of two instances with one journal
+// would undo each other's changes.
+bool sysfx_default_journal(char* path, size_t len, unsigned instance = 1);
 
 // The endpoint's current value: 0 enabled, 1 disabled, -1 not set (enabled). Returns 0, or -1 with a message.
 int sysfx_get(const wchar_t* endpoint_id, int32_t* value, char* err, size_t errlen);

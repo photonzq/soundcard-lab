@@ -1,4 +1,5 @@
 #include "engine_link.h"
+#include "instance.h"
 #include "json.h"
 
 #include <chrono>
@@ -18,17 +19,10 @@ static uint32_t own_pid() { return static_cast<uint32_t>(GetCurrentProcessId());
 static uint32_t own_pid() { return static_cast<uint32_t>(getpid()); }
 #endif
 
-// The directory mapping's fixed name: the engine's name prefix (platform.h, plat_name_prefix) and "-engine", as
-// engine_dir_name() writes it: Local\scm-engine on Windows, /scm-<uid>-engine on Linux (interfaces.md, Section 27.1).
-static const char* directory_name() {
-#ifdef _WIN32
-    return "Local\\scm-engine";
-#else
-    static char name[48];
-    if (name[0] == 0) std::snprintf(name, sizeof(name), "/scm-%u-engine", static_cast<unsigned>(getuid()));
-    return name;
-#endif
-}
+// The directory mapping's name: the engine's name prefix (platform.h, plat_name_prefix) and "-engine", as
+// engine_dir_name() writes it: Local\scm-engine on Windows, /scm-<uid>-engine on Linux (interfaces.md, Section 27.1),
+// with "-<k>" added for this gateway's instance k from 2 on (instance.h; framework_plan.md, Section 148).
+static std::string directory_name() { return gw_directory_name(gw_instance()); }
 
 double mono_seconds() {
     using namespace std::chrono;
@@ -87,7 +81,8 @@ EngineLink* engine_connect(const char* client_name, char* err, size_t errlen) {
     e->process = nullptr;
     e->beat_stop.store(false);
     char why[160];
-    if (!shm_open_existing(&e->dir, directory_name(), why, sizeof(why))) {
+    const std::string dir_name = directory_name();
+    if (!shm_open_existing(&e->dir, dir_name.c_str(), why, sizeof(why))) {
         std::snprintf(err, errlen, "no engine directory");
         delete e;
         return nullptr;

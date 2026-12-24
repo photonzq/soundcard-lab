@@ -11,8 +11,14 @@ from . import atomics
 from . import layout as L
 from .shm import Mapping
 
-# The directory mapping's fixed name (interfaces.md, Sections 3 and 27.1).
+# The directory mapping's fixed name (interfaces.md, Sections 3 and 27.1): instance 1's.
 DIRECTORY_NAME = "Local\\scm-engine" if os.name == "nt" else f"/scm-{os.getuid()}-engine"
+
+
+def directory_name(instance=1):
+    """The directory mapping of an instance of the program (framework_plan.md, Section 148): DIRECTORY_NAME for
+    instance 1, with "-<k>" added for instance k from 2 on, as the engine's --instance names it."""
+    return DIRECTORY_NAME if instance <= 1 else f"{DIRECTORY_NAME}-{int(instance)}"
 
 
 def process_running(pid):
@@ -160,8 +166,9 @@ class StreamMapping:
 
 
 class Engine:
-    def __init__(self, client_name="client"):
+    def __init__(self, client_name="client", instance=1):
         self.client_name = client_name
+        self.instance = instance  # the engine of this instance (directory_name)
         self.dir = self.ctl = self.cmd = None
         self.client = -1
         self._beat_stop = threading.Event()
@@ -173,7 +180,7 @@ class Engine:
     def connect(self):
         """Find the engine and register as a client. Raises EngineGone if no engine runs."""
         try:
-            self.dir = Mapping(DIRECTORY_NAME)
+            self.dir = Mapping(directory_name(self.instance))
         except FileNotFoundError as e:
             raise EngineGone("no engine directory") from e
         data = _seq_copy(self.dir, L.DIRECTORY_SEQUENCE, 0, L.ENGINE_DIRECTORY.itemsize)

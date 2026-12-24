@@ -3,8 +3,9 @@
 // and written, the length kept by whole segments (both ends of the length included, as the memory history's
 // download), a fall of the output rate by capture index kept as in the memory history, the history started again by
 // an index going back, another index rate, another rate by the lock-in frame's index, Clear and a new data folder, the
-// files of an earlier run removed, deletions deferred while a view is out, and nothing written while it is off. Each
-// check prints value, reference, error and tolerance.
+// files of an earlier run removed, deletions deferred while a view is out, nothing written while it is off, and two
+// instances in one data folder, each with its own files (Section 148). Each check prints value, reference, error and
+// tolerance.
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -15,6 +16,7 @@
 
 #include "calexport.h"
 #include "files_data.h"  // repr_float, Trace, trace_csv
+#include "instance.h"    // gw_set_instance: two instances in one data folder
 #include "lockin_disk.h"
 
 namespace fs = std::filesystem;
@@ -331,6 +333,32 @@ int main() {
         }
         lkd_clear(&p);
         (void)pdir;
+    }
+
+    std::printf("two instances in one data folder (framework_plan.md, Section 148): the second keeps "
+                "lockin_history/2\n");
+    {
+        const fs::path shared = base / "shared";
+        LockinDisk one, two;
+        one.enabled = two.enabled = true;
+        lkd_set_recording(&one, true);
+        lkd_set_recording(&two, true);
+        gw_set_instance(1);
+        add(&one, shared.string(), 0, 10, 0x1);
+        rows(&one, {0});
+        const int first = seg_files((shared / "lockin_history").string());
+        gw_set_instance(2);
+        add(&two, shared.string(), 0, 10, 0x1);
+        rows(&two, {0});
+        check("instance 1 wrote one segment file", first, 1, 0);
+        check("  still there after instance 2's first write", seg_files((shared / "lockin_history").string()), first,
+              0);
+        check("  instance 2's in lockin_history/2", seg_files((shared / "lockin_history" / "2").string()), 1, 0);
+        check("  instance 1's frames", static_cast<double>(lkd_frames(&one)), 10, 0);
+        check("  instance 2's frames", static_cast<double>(lkd_frames(&two)), 10, 0);
+        lkd_clear(&one);
+        lkd_clear(&two);
+        gw_set_instance(1);
     }
 
     lkd_clear(&h);

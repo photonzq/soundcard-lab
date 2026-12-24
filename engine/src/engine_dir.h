@@ -23,7 +23,20 @@ struct EngineDirectory {
 };
 static_assert(sizeof(EngineDirectory) == 224, "the directory entry is 224 bytes");
 
-// The fixed name of the directory mapping, from the engine's name prefix.
+// Several instances of the program on one computer (framework_plan.md, Section 148): each instance's engine writes a
+// directory of its own, so that its gateway finds it and no other. Instance 1 keeps the fixed name, and instance k
+// from 2 on adds "-k" to it: Local\scm-engine and Local\scm-engine-2 on Windows, /scm-<uid>-engine and
+// /scm-<uid>-engine-2 on Linux. The launcher numbers the instances it starts from 1 up to its --port-tries.
+constexpr unsigned kMaxInstance = 100;
+
+// The directory's name of instance `instance` (1 to kMaxInstance; 0 is taken as 1), from the engine's name prefix.
+void engine_dir_name_for(unsigned instance, char* out, size_t len);
+
+// This program's instance, 1 until set; engine_dir_name() follows it.
+void engine_dir_set_instance(unsigned instance);
+unsigned engine_dir_instance();
+
+// The name of this program's instance's directory mapping (engine_dir_name_for of engine_dir_instance()).
 const char* engine_dir_name();
 
 // Engine: create the directory mapping, or open the one an earlier run left while a client still held it, and write

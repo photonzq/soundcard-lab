@@ -35,7 +35,7 @@ static void from_utf8(const char* s, wchar_t* out, size_t len) {
     MultiByteToWideChar(CP_UTF8, 0, s, -1, out, static_cast<int>(len));
 }
 
-bool sysfx_default_journal(char* path, size_t len) {
+bool sysfx_default_journal(char* path, size_t len, unsigned instance) {
     wchar_t* base = nullptr;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &base))) return false;
     wchar_t dir[MAX_PATH];
@@ -43,7 +43,8 @@ bool sysfx_default_journal(char* path, size_t len) {
     CoTaskMemFree(base);
     CreateDirectoryW(dir, nullptr);  // fails harmlessly if it exists
     wchar_t file[MAX_PATH];
-    _snwprintf_s(file, _TRUNCATE, L"%s\\sysfx_journal.txt", dir);
+    if (instance <= 1) _snwprintf_s(file, _TRUNCATE, L"%s\\sysfx_journal.txt", dir);
+    else _snwprintf_s(file, _TRUNCATE, L"%s\\sysfx_journal-%u.txt", dir, instance);  // one of its own (sysfx.h)
     to_utf8(file, path, len);
     return true;
 }

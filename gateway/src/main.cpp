@@ -5,11 +5,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "gw.h"
 #include "crash_report.h"
 #include "fft.h"
 #include "files.h"
+#include "instance.h"
 #include "modules.h"
 #include "listen_address.h"
 #include "announce.h"
@@ -121,6 +123,9 @@ int main(int argc, char** argv) {
     std::string mdns_name;
     bool ipv6 = false;  // --ipv6: IPv6 as well, opt-in (listen_address.h; interfaces.md, Section 8.9)
     int port = 8765;
+    // --port-tries: the ports tried from --port, the next one when a port is taken; --instance: the instance served
+    // (framework_plan.md, Section 148)
+    long port_tries = 16, instance = 1;
     double fps = 30.0, persist_rate = 10.0, series_age = kSeriesMaxAge, tcp_unsent = kTcpUnsent;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -145,6 +150,15 @@ int main(int argc, char** argv) {
             }
             port = static_cast<int>(v);
         }
+        else if ((a == "--port-tries" || a == "--instance") && i + 1 < argc) {
+            char* end = nullptr;
+            const long v = std::strtol(argv[++i], &end, 10);
+            if (end == argv[i] || *end != 0 || v < 1 || v > 100) {
+                std::printf("%s %s: a whole number from 1 to 100\n", a.c_str(), argv[i]);
+                return 2;
+            }
+            (a == "--port-tries" ? port_tries : instance) = v;
+        }
         else if (a == "--fps" && i + 1 < argc) {
             fps = std::atof(argv[++i]);
             if (std::isinf(fps)) {  // a pass period of 0: the loop would spin (NaN and fps <= 0 take 30, gw_init)
@@ -160,9 +174,15 @@ int main(int argc, char** argv) {
         else {
             std::printf("Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, "
                         "Section 8).\n\nusage: gateway [--local-only | --host 0.0.0.0] [--ipv6] [--port 8765] "
-                        "[--fps 30] [--persist-rate 10] [--series-age 2]\n"
-                        "               [--tcp-unsent 131072] [--web DIR] [--fftw-wisdom FILE|off] [--no-mdns]\n"
-                        "               [--mdns-name NAME]\n"
+                        "[--port-tries 16] [--instance 1]\n"
+                        "               [--fps 30] [--persist-rate 10] [--series-age 2] [--tcp-unsent 131072] "
+                        "[--web DIR]\n"
+                        "               [--fftw-wisdom FILE|off] [--no-mdns] [--mdns-name NAME]\n"
+                        "A port that another program holds moves the gateway on to the next, up to --port-tries ports "
+                        "from\n--port (1 to 100; 1: that port or none). --instance K (1 to 100) serves the engine of "
+                        "instance K, whose\ndirectory is Local\\scm-engine-K or /scm-<uid>-engine-K from 2 on, and "
+                        "keeps its lock-in history and\nMeters log in subfolders K of the data folder's; the launcher "
+                        "sets both (framework_plan.md, Section 148).\n"
                         "The gateway listens on every network interface (--host 0.0.0.0) and asks no password, so every "
                         "device on\nthose networks can open the page and control the instrument; --local-only "
                         "(--host 127.0.0.1) keeps it\nto this computer. It listens on IPv4 alone unless asked: --ipv6 "
@@ -200,6 +220,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     server_set_tcp_unsent(static_cast<int>(tcp_unsent));
+    gw_set_instance(static_cast<unsigned>(instance));  // the engine's directory and the logs' folders (instance.h)
     {
         std::string listen, why;  // --host and --ipv6 that do not go together end here, before anything starts
         if (!listen_address::spec(host, ipv6, port, &listen, &why)) {
@@ -221,11 +242,19 @@ int main(int argc, char** argv) {
     gw_init(fps);
     files_lockin_disk_enable(true);  // the lock-in history behind Save CSV on disk (plan Section 54)
     meters_log_enable(true);         // the Meters trend's log on disk (plan Section 55)
-    char err[512];
-    if (!server_start(host.c_str(), port, web.c_str(), err, sizeof(err), ipv6)) {
+    char err[1024];
+    int taken = port;
+    std::vector<std::string> skipped;  // the ports found taken, each with CivetWeb's reason
+    const bool listening = server_start_search(host.c_str(), port, static_cast<int>(port_tries), web.c_str(), err,
+                                               sizeof(err), ipv6, &taken, &skipped);
+    for (const std::string& s : skipped) gw_log("port %s; the next port is tried", s.c_str());
+    if (!listening) {
         gw_log("%s", err);
         return 1;
     }
+    if (taken != port) gw_log("listening on port %d, the first free one from %d", taken, port);
+    port = taken;  // the page's addresses and the mDNS announcement name the port taken
+    if (instance > 1) gw_log("instance %ld: the engine's directory %s", instance, gw_directory_name(instance).c_str());
 #ifdef _WIN32
     SetConsoleCtrlHandler(on_console, TRUE);
 #endif

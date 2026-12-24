@@ -29,6 +29,18 @@ constexpr unsigned kDefaultViews = (1u << V_SCOPE) | (1u << V_SPECTRUM) | (1u <<
 // Listens on host and port, with IPv6 added by ipv6 (--ipv6; listen_address.h gives the addresses each pair takes).
 // False with err when host and ipv6 do not go together or CivetWeb cannot listen; err then holds CivetWeb's reason.
 bool server_start(const char* host, int port, const char* web_dir, char* err, size_t errlen, bool ipv6 = false);
+// The port searched upward (--port-tries; framework_plan.md, Section 148): listens on the first of `tries` ports from
+// `port` that is free, *taken getting it. A port that another socket holds moves the search on, with "PORT: REASON"
+// added to *skipped; any other refusal ends it as server_start does, since every port would be refused alike. With
+// every port of the range taken, false with err naming the range and --port. One try is server_start's behaviour.
+bool server_start_search(const char* host, int port, int tries, const char* web_dir, char* err, size_t errlen,
+                         bool ipv6, int* taken, std::vector<std::string>* skipped);
+// The system's error number in CivetWeb's reason for not listening, "cannot bind to [IPv6 ]ADDRESS: NUMBER (TEXT)",
+// or -1 when the reason is not a refused bind.
+long server_bind_error(const std::string& reason);
+// Whether a bind's error number means a port another socket holds: EADDRINUSE on Linux; WSAEADDRINUSE on Windows,
+// and WSAEACCES, which Windows gives for a port another socket holds exclusively or the system keeps for itself.
+bool server_port_taken(long error);
 // The age limit of the time series in each page's queue (--series-age, interfaces.md, Section 8.11): seconds, 0 for
 // none; for the pages that connect after the call.
 void server_set_series_age(double seconds);

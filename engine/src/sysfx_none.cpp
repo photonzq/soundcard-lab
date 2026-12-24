@@ -9,7 +9,7 @@ static int refuse(char* err, size_t errlen) {
     return -1;
 }
 
-bool sysfx_default_journal(char* path, size_t len) {
+bool sysfx_default_journal(char* path, size_t len, unsigned) {
     if (len > 0) path[0] = 0;
     return false;
 }

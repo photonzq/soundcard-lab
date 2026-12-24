@@ -94,7 +94,9 @@ if ($other) {
 
 # The pages beside this script, whichever checkout the gateway was built from.
 $web = Join-Path $PSScriptRoot "frontend\web"
-$gatewayArgs = @("--port", "$Port", "--web", "`"$web`"")
+# --port-tries 1: this port or none, since the page is opened on it without asking which program holds it (the
+# launcher instead looks for the port its gateway took; framework_plan.md, Section 148).
+$gatewayArgs = @("--port", "$Port", "--port-tries", "1", "--web", "`"$web`"")
 if ($LocalOnly) { $gatewayArgs += "--local-only" }
 if ($IPv6) { $gatewayArgs += "--ipv6" }
 if ($NoMdns) { $gatewayArgs += "--no-mdns" }

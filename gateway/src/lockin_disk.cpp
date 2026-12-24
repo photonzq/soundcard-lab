@@ -9,6 +9,7 @@
 #include <system_error>
 
 #include "files_data.h"  // repr_float
+#include "instance.h"  // gw_instance_folder
 #include "record_files.h"  // fs_path, fs_text: UTF-8 paths
 
 namespace fs = std::filesystem;
@@ -227,7 +228,8 @@ void lkd_add(LockinDisk* h, const std::string& folder, int64_t first, int64_t st
     if (!h->enabled || !h->recording || frames == 0 || folder.empty() || step < 1 || !(rate > 0.0) ||
         !(index_rate >= 0.0))
         return;
-    const std::string dir = fs_text(fs_path(folder) / "lockin_history");
+    // instance k from 2 on keeps its own subfolder, lockin_history/k (instance.h; framework_plan.md, Section 148)
+    const std::string dir = gw_instance_folder(fs_text(fs_path(folder) / "lockin_history"));
     if (dir != h->dir) {  // a new data folder (or the first frames): start there, without an earlier run's files
         drop_all(h);
         h->dir = dir;

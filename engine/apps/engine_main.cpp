@@ -223,6 +223,7 @@ struct Options {
     ProcessingMode processing;  // shared input: raw (default) or Windows' processing
     uint32_t rt_priority;       // Linux: SCHED_FIFO priority of the stream threads (0: normal scheduling)
     char fftw_wisdom[1024];     // --fftw-wisdom: the FFT wisdom file, "off" (every plan estimated), or empty: the default
+    uint32_t instance;          // --instance: this engine's instance, its directory and journal (Section 148); 1 first
 };
 
 static void usage() {
@@ -260,6 +261,9 @@ static void usage() {
         "                       launcher and the start scripts run it first) and the gateway reads too (default\n"
         "                       fftw-wisdom.txt in soundcard-engine under %%LOCALAPPDATA%% on Windows, ~/.cache on\n"
         "                       Linux); a length it lacks is estimated; off: every plan estimated, no file\n"
+        "  --instance K         this engine's instance of the program, 1 to 100 (default 1); from 2 on its directory\n"
+        "                       is Local\\scm-engine-K on Windows or /scm-<uid>-engine-K on Linux, and on Windows its\n"
+        "                       journal of enhancements sysfx_journal-K.txt; the launcher sets it\n"
         "  --no-capture | --no-render\n"
         "Options in the environment variable SCM_ENGINE_ARGS, separated by spaces, follow the command line's and\n"
         "override them.\n");
@@ -305,6 +309,7 @@ static bool parse(int argc, char** argv, Options* o) {
     o->ramp_ms = 10;
     o->position_tolerance_ms = 1;
     o->rt_priority = 80;
+    o->instance = 1;
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         bool has_value = i + 1 < argc;
@@ -367,6 +372,15 @@ static bool parse(int argc, char** argv, Options* o) {
         }
         else if (!std::strcmp(a, "--fftw-wisdom") && has_value)
             std::snprintf(o->fftw_wisdom, sizeof(o->fftw_wisdom), "%s", argv[++i]);
+        else if (!std::strcmp(a, "--instance") && has_value) {
+            double v = 0.0;  // which instance of the program this engine is (framework_plan.md, Section 148)
+            if (!number_option(a, argv[++i], 1.0, kMaxInstance, "the instance, a whole number", &v)) return false;
+            if (v != std::floor(v)) {
+                std::printf("--instance %s: the instance must be a whole number\n", argv[i]);
+                return false;
+            }
+            o->instance = static_cast<uint32_t>(v);
+        }
         else if (!std::strcmp(a, "--asio"))
             std::snprintf(o->asio_driver, sizeof(o->asio_driver), "%s", argv[++i]);
         else if (!std::strcmp(a, "--asio-size")) {
@@ -1048,6 +1062,9 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (!env_words.empty()) std::printf("options from SCM_ENGINE_ARGS: %s\n", env_args.c_str());
+    // The instance names the directory and the journal before either is touched (framework_plan.md, Section 148).
+    engine_dir_set_instance(o.instance);
+    if (o.instance > 1) std::printf("instance %u\n", o.instance);
 #ifndef SCM_ASIO
     if (o.asio_driver[0] != 0) {
         std::printf("--asio %s: this engine was built without ASIO (ENGINE_WITH_ASIO, Windows only)\n", o.asio_driver);
@@ -1083,7 +1100,7 @@ int main(int argc, char** argv) {
     if (stale > 0) std::printf("removed %d mapping(s) left by an earlier run that did not stop\n", stale);
     // Put back any endpoint setting that an earlier run changed and could not restore (for example after a crash).
     char journal[1024] = "";
-    if (sysfx_default_journal(journal, sizeof(journal))) {
+    if (sysfx_default_journal(journal, sizeof(journal), o.instance)) {  // this instance's own (sysfx.h)
         int restored = sysfx_restore_all(journal, err, sizeof(err));
         if (restored > 0) std::printf("put back the enhancements setting of %d endpoint(s) left by an earlier run\n", restored);
         if (restored < 0) std::printf("could not put back an earlier change: %s\n", err);

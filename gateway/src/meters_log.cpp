@@ -13,6 +13,7 @@
 #include <system_error>
 
 #include "csv_time.h"
+#include "instance.h"  // gw_instance_folder
 #include "record_files.h"  // fs_path, fs_text: UTF-8 paths
 #include "yyjson.h"
 
@@ -402,7 +403,8 @@ void mlog_set_seconds(MetersLog* h, double seconds) {
 
 void mlog_sample(MetersLog* h, const std::string& folder, const char* source, const std::string& message, double t) {
     if (!h->enabled || !h->recording || folder.empty() || h->page_keys.empty()) return;
-    const std::string dir = fs_text(fs_path(folder) / "meters_log");
+    // instance k from 2 on keeps its own subfolder, meters_log/k (instance.h; framework_plan.md, Section 148)
+    const std::string dir = gw_instance_folder(fs_text(fs_path(folder) / "meters_log"));
     if (dir != h->dir) {  // a new data folder (or the first values): start there, without an earlier run's files
         drop_all(h);
         h->dir = dir;

@@ -11,10 +11,24 @@
 #include "engine_host.h"
 #include "seqlock.h"
 
+static unsigned g_instance = 1;
+static char g_name[64];  // engine_dir_name's, made again when the instance is set
+
+void engine_dir_name_for(unsigned instance, char* out, size_t len) {
+    if (instance <= 1) std::snprintf(out, len, "%s-engine", plat_name_prefix());
+    else std::snprintf(out, len, "%s-engine-%u", plat_name_prefix(), instance);
+}
+
+void engine_dir_set_instance(unsigned instance) {
+    g_instance = instance < 1 ? 1 : instance;
+    g_name[0] = 0;
+}
+
+unsigned engine_dir_instance() { return g_instance; }
+
 const char* engine_dir_name() {
-    static char name[64];
-    if (name[0] == 0) std::snprintf(name, sizeof(name), "%s-engine", plat_name_prefix());
-    return name;
+    if (g_name[0] == 0) engine_dir_name_for(g_instance, g_name, sizeof(g_name));
+    return g_name;
 }
 
 bool engine_dir_publish(SharedMapping* m, uint32_t pid, uint64_t start_utc_100ns, const char* control_mapping,

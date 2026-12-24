@@ -20,8 +20,12 @@
 //   keeps running, and the page's Shut down (or Ctrl+C, SIGINT or SIGTERM to the launcher) stops it
 //   (framework_plan.md, Section 38.7).
 //
-// An engine that already runs (started elsewhere) is found through its directory mapping, used as it is and left
-// running, as start.ps1 does.
+// Several copies on one computer (framework_plan.md, Section 148): each launcher serves an instance of its own, the
+// first whose engine's directory mapping names no live engine, with --instance K for both programs from instance 2 on.
+// An engine started by hand (as start.ps1 and the checks start one) is found through its directory mapping, used as it
+// is and left running, as start.ps1 does; an engine that another launcher started is that launcher's, and the next
+// instance is taken. The gateway takes the first free port from --port (--port-tries), and the launcher names the
+// page on the port its own gateway holds.
 
 #include <cstdio>
 #include <cstdlib>
@@ -42,6 +46,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <shellapi.h>
+#include <tlhelp32.h>  // the snapshot of processes: an engine's parent (started_by_launcher)
 #else
 #include <arpa/inet.h>
 #include <cerrno>
@@ -67,6 +72,7 @@ static const int kBrowserSeconds = 10;  // how long the launcher waits for the p
 
 struct Options {
     int port = 8765;
+    int port_tries = 16;           // --port-tries: the gateway's ports from --port, and the instances (Section 148)
     std::string host = "0.0.0.0";  // every network interface; --local-only: this computer only (interfaces.md, 8.9)
     bool ipv6 = false;             // --ipv6: IPv6 as well, opt-in (listen_address.h)
     bool no_mdns = false;          // --no-mdns: no announcement by mDNS (the gateway's; framework_plan.md, Section 112)
@@ -96,9 +102,13 @@ static void usage() {
         "Starts soundcardlab, the sound-card measurement program: the engine and the gateway from bin/, and the page\n"
         "in the default browser. Ctrl+C, or Shut down in the pages' Settings, stops both; so does closing this\n"
         "window on Windows, while on Linux closing the terminal or ending the SSH session leaves both running.\n\n"
-        "usage: soundcardlab [--port 8765] [--local-only | --host 0.0.0.0] [--ipv6] [--shared] [--no-browser]\n"
-        "                    [--no-mdns] [--mdns-name NAME] [--engine-arg ARG ...]\n\n"
-        "  --port N          the gateway's port; the page is http://127.0.0.1:N/ on this computer\n"
+        "usage: soundcardlab [--port 8765] [--port-tries 16] [--local-only | --host 0.0.0.0] [--ipv6] [--shared]\n"
+        "                    [--no-browser] [--no-mdns] [--mdns-name NAME] [--engine-arg ARG ...]\n\n"
+        "  --port N          the gateway's first port; the page is http://127.0.0.1:N/ on this computer, or on the\n"
+        "                    next free port when another program holds N\n"
+        "  --port-tries T    the ports tried from N, 1 to 100 (default 16), and as many copies of the program: each\n"
+        "                    copy started while another runs is an instance of its own with its own engine and port;\n"
+        "                    an engine started by hand is used instead of a new one, and left running\n"
         "  --local-only      the page on this computer only (--host 127.0.0.1); by default every device on this\n"
         "                    computer's networks can open it and control the instrument, without a password\n"
         "  --host H          the address the gateway listens on (0.0.0.0, the default: every network interface);\n"
@@ -125,6 +135,14 @@ static int parse(int argc, char** argv, Options* o) {
                 say("the port must be from 1 to 65535");
                 return 2;
             }
+        } else if (a == "--port-tries" && i + 1 < argc) {
+            char* end = nullptr;
+            const long v = std::strtol(argv[++i], &end, 10);
+            if (end == argv[i] || *end != 0 || v < 1 || v > 100) {
+                say("--port-tries takes a whole number from 1 to 100");
+                return 2;
+            }
+            o->port_tries = static_cast<int>(v);
         } else if (a == "--host" && i + 1 < argc) {
             o->host = argv[++i];
         } else if (a == "--local-only") {
@@ -157,11 +175,13 @@ static int parse(int argc, char** argv, Options* o) {
     return -1;  // go on
 }
 
-// The process id of an engine that already runs, or 0: its directory mapping names it (interfaces.md, Section 3).
-static uint32_t running_engine() {
+// The process id of the engine of an instance that already runs, or 0: the instance's directory mapping names it
+// (interfaces.md, Section 3; framework_plan.md, Section 148).
+static uint32_t running_engine(unsigned instance) {
     SharedMapping m = {};
-    char err[160];
-    if (!shm_open_existing(&m, engine_dir_name(), err, sizeof(err))) return 0;
+    char err[160], name[64];
+    engine_dir_name_for(instance, name, sizeof(name));
+    if (!shm_open_existing(&m, name, err, sizeof(err))) return 0;
     uint32_t pid = 0;
     if (m.bytes >= sizeof(EngineDirectory)) {
         const EngineDirectory* d = static_cast<const EngineDirectory*>(m.base);
@@ -169,6 +189,32 @@ static uint32_t running_engine() {
     }
     shm_close(&m);
     return pid != 0 && plat_process_alive(pid) ? pid : 0;
+}
+
+// Whether the engine of process pid was started by a launcher; each system's below (framework_plan.md, Section 148.7).
+static bool started_by_launcher(uint32_t pid);
+
+// The instance this launcher serves (framework_plan.md, Sections 148.4 and 148.7), 0 when every one from 1 to the
+// limit is taken: the first whose directory names no live engine (*reuse 0: a new engine is started for it), or whose
+// live engine was started by hand, as start.ps1 and the checks start one (*reuse that engine's process: used and left
+// running). A live engine that another launcher started belongs to that launcher: the next instance is tried.
+static unsigned pick_instance(unsigned limit, uint32_t* reuse) {
+    for (unsigned k = 1; k <= limit; ++k) {
+        const uint32_t pid = running_engine(k);
+        if (pid == 0 || !started_by_launcher(pid)) {
+            *reuse = pid;
+            return k;
+        }
+    }
+    return 0;
+}
+
+// The port that the gateway of process pid listens on, among those it searches from --port (Section 148.3), or 0.
+static int gateway_port(uint32_t pid, const Options& o) {
+    const int last = o.port + o.port_tries - 1 < 65535 ? o.port + o.port_tries - 1 : 65535;
+    for (int p = o.port; p <= last; ++p)
+        if (port_listener_owned_by(pid, p)) return p;
+    return 0;
 }
 
 // The host in the page's address: the host the gateway listens on, an IPv6 one in brackets, or 127.0.0.1 for every
@@ -291,6 +337,42 @@ static void run_fft_wisdom(const std::wstring& bin, const std::vector<std::strin
     CloseHandle(h);
 }
 
+// A process's start time, in 100 ns units since 1601 (GetProcessTimes).
+static bool start_time(DWORD pid, ULONGLONG* t) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (h == nullptr) return false;
+    FILETIME created, exited, kernel, user;
+    const bool ok = GetProcessTimes(h, &created, &exited, &kernel, &user) != 0;
+    CloseHandle(h);
+    if (ok) *t = (static_cast<ULONGLONG>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
+    return ok;
+}
+
+// Windows: the engine's parent process, from the system's snapshot of processes, runs as soundcardlab.exe and began
+// before the engine. A launcher's engine does not outlive its launcher (the job object in main), so a parent that ended
+// left no launcher's engine; the start times guard against a process number that a new launcher took after the parent
+// of an engine started by hand ended.
+static bool started_by_launcher(uint32_t pid) {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return false;
+    PROCESSENTRY32W e = {};
+    e.dwSize = sizeof(e);
+    DWORD parent = 0;
+    std::vector<std::pair<DWORD, std::wstring>> programs;
+    for (BOOL ok = Process32FirstW(snap, &e); ok; ok = Process32NextW(snap, &e)) {
+        if (e.th32ProcessID == pid) parent = e.th32ParentProcessID;
+        programs.emplace_back(e.th32ProcessID, e.szExeFile);
+    }
+    CloseHandle(snap);
+    if (parent == 0) return false;
+    bool launcher = false;
+    for (const auto& p : programs)
+        if (p.first == parent) launcher = _wcsicmp(p.second.c_str(), L"soundcardlab.exe") == 0;
+    ULONGLONG parent_start = 0, engine_start = 0;
+    return launcher && start_time(parent, &parent_start) && start_time(pid, &engine_start) &&
+           parent_start <= engine_start;
+}
+
 static bool page_answers(const std::string& host, int port) {
     addrinfo hints = {}, *res = nullptr;
     hints.ai_socktype = SOCK_STREAM;
@@ -342,18 +424,30 @@ int main(int argc, char** argv) {
     }
 
     HANDLE engine = nullptr;
-    const uint32_t other = running_engine();
+    uint32_t other = 0;  // an engine started by hand that this launcher uses (pick_instance)
+    const unsigned instance = pick_instance(static_cast<unsigned>(o.port_tries), &other);
+    if (instance == 0) {
+        say("Every instance from 1 to %s has an engine that another launcher started, so nothing is started "
+            "(--port-tries sets how many copies may run).", std::to_string(o.port_tries).c_str());
+        return 1;
+    }
+    const std::wstring k = std::to_wstring(instance);
     if (other != 0) {
-        char pid[16];
-        std::snprintf(pid, sizeof(pid), "%u", other);
-        say("An engine already runs (process %s); the gateway uses it and it is left running.", pid);
+        say("An engine started by hand already runs as instance %s (process %s); the gateway uses it and it is left "
+            "running.", std::to_string(instance).c_str(), std::to_string(other).c_str());
     } else {
+        if (instance > 1)
+            say("Instance %s: other copies of the program run on this computer.", std::to_string(instance).c_str());
         run_fft_wisdom(bin, o.engine_args, job);
         if (WaitForSingleObject(g_stop_event, 0) == WAIT_OBJECT_0) return 0;  // stopped while it measured
         std::vector<std::wstring> args;
         if (o.shared) {
             args.push_back(L"--capture-shared");
             args.push_back(L"--render-shared");
+        }
+        if (instance > 1) {
+            args.push_back(L"--instance");
+            args.push_back(k);
         }
         for (const std::string& a : o.engine_args) args.push_back(wide(a));
         engine = start(engine_exe, args, job);
@@ -363,7 +457,12 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::vector<std::wstring> gargs = {L"--port", std::to_wstring(o.port), L"--host", wide(o.host)};
+    std::vector<std::wstring> gargs = {L"--port", std::to_wstring(o.port), L"--port-tries",
+                                       std::to_wstring(o.port_tries), L"--host", wide(o.host)};
+    if (instance > 1) {
+        gargs.push_back(L"--instance");
+        gargs.push_back(k);
+    }
     if (o.ipv6) gargs.push_back(L"--ipv6");
     if (o.no_mdns) gargs.push_back(L"--no-mdns");
     if (!o.mdns_name.empty()) {
@@ -380,21 +479,25 @@ int main(int argc, char** argv) {
         if (engine != nullptr) GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
     }
 
-    const std::string url = "http://" + page_host(o) + ":" + std::to_string(o.port) + "/";
     if (gateway != nullptr) {
-        // The page is named, and opened unless asked not to, once this gateway holds the port and answers there (at
-        // most kBrowserSeconds): another program on a taken port answers a connection too (Section 38.10).
+        // The page is named, and opened unless asked not to, once this gateway holds a port of its range and answers
+        // there (at most kBrowserSeconds): another program on a taken port answers a connection too (Section 38.10),
+        // and the gateway takes the first free port from --port (Section 148.3).
         bool up = false;
+        int port = 0;
         const DWORD gateway_pid = GetProcessId(gateway);
         for (int i = 0; i < kBrowserSeconds * 10 && !up; ++i) {
             if (WaitForSingleObject(gateway, 0) == WAIT_OBJECT_0) break;
             if (WaitForSingleObject(g_stop_event, 0) == WAIT_OBJECT_0) break;
-            up = port_listener_owned_by(gateway_pid, o.port) && page_answers(page_host(o), o.port);
+            port = gateway_port(gateway_pid, o);
+            up = port != 0 && page_answers(page_host(o), port);
             if (!up) Sleep(100);
         }
+        const std::string url = "http://" + page_host(o) + ":" + std::to_string(port) + "/";
+        const std::string named = instance > 1 ? url + "  (instance " + std::to_string(instance) + ")" : url;
         if (up && o.browser) ShellExecuteW(nullptr, L"open", wide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         if (up) say("Page: %s  (Ctrl+C, closing this window or Shut down in the page's Settings stops the gateway and "
-                    "the engine.)", url.c_str());
+                    "the engine.)", named.c_str());
     }
 
     // Wait for a stop, or for one program to end by itself.
@@ -498,6 +601,36 @@ static bool run_fft_wisdom(const std::string& bin, const std::vector<std::string
     }
 }
 
+// Linux: the engine's parent process, from /proc/PID/stat, runs the program soundcardlab (/proc/PPID/exe). A launcher's
+// engine does not outlive its launcher (PR_SET_PDEATHSIG in start), and an engine whose parent ended is handed to init
+// or a subreaper, which is not a launcher.
+static bool started_by_launcher(uint32_t pid) {
+    char path[64];
+    std::snprintf(path, sizeof(path), "/proc/%u/stat", static_cast<unsigned>(pid));
+    FILE* f = std::fopen(path, "r");
+    if (f == nullptr) return false;
+    char text[1024];
+    const size_t n = std::fread(text, 1, sizeof(text) - 1, f);
+    std::fclose(f);
+    text[n] = 0;
+    const char* name_end = std::strrchr(text, ')');  // the program's name, in parentheses, may hold either
+    char state = 0;
+    long parent = 0;
+    if (name_end == nullptr || std::sscanf(name_end + 1, " %c %ld", &state, &parent) != 2 || parent <= 1)
+        return false;
+    std::snprintf(path, sizeof(path), "/proc/%ld/exe", parent);
+    char exe[4096];
+    const ssize_t m = readlink(path, exe, sizeof(exe) - 1);
+    if (m <= 0) return false;
+    std::string program(exe, static_cast<size_t>(m));
+    const std::string replaced = " (deleted)";  // the program's file replaced while it runs
+    if (program.size() > replaced.size() &&
+        program.compare(program.size() - replaced.size(), replaced.size(), replaced) == 0)
+        program.resize(program.size() - replaced.size());
+    const size_t slash = program.find_last_of('/');
+    return program.substr(slash == std::string::npos ? 0 : slash + 1) == "soundcardlab";
+}
+
 static bool page_answers(const std::string& host, int port) {
     addrinfo hints = {}, *res = nullptr;
     hints.ai_socktype = SOCK_STREAM;
@@ -599,21 +732,38 @@ int main(int argc, char** argv) {
     sigprocmask(SIG_BLOCK, &set, &old_mask);
 
     pid_t engine = -1, gateway = -1;
-    const uint32_t other = running_engine();
+    uint32_t other = 0;  // an engine started by hand that this launcher uses (pick_instance)
+    const unsigned instance = pick_instance(static_cast<unsigned>(o.port_tries), &other);
+    if (instance == 0) {
+        say("Every instance from 1 to %s has an engine that another launcher started, so nothing is started "
+            "(--port-tries sets how many copies may run).", std::to_string(o.port_tries).c_str());
+        return 1;
+    }
+    const std::string k = std::to_string(instance);
     if (other != 0) {
-        say("An engine already runs (process %s); the gateway uses it and it is left running.",
-            std::to_string(other).c_str());
+        say("An engine started by hand already runs as instance %s (process %s); the gateway uses it and it is left "
+            "running.", k.c_str(), std::to_string(other).c_str());
     } else {
+        if (instance > 1) say("Instance %s: other copies of the program run on this computer.", k.c_str());
         if (!run_fft_wisdom(bin, o.engine_args, set, old_mask)) return 0;  // stopped while it measured
         std::vector<std::string> args;
         if (o.shared) {
             args.push_back("--capture-shared");
             args.push_back("--render-shared");
         }
+        if (instance > 1) {
+            args.push_back("--instance");
+            args.push_back(k);
+        }
         for (const std::string& a : o.engine_args) args.push_back(a);
         engine = start(engine_exe, args, old_mask);
     }
-    std::vector<std::string> gargs = {"--port", std::to_string(o.port), "--host", o.host};
+    std::vector<std::string> gargs = {"--port", std::to_string(o.port), "--port-tries", std::to_string(o.port_tries),
+                                      "--host", o.host};
+    if (instance > 1) {
+        gargs.push_back("--instance");
+        gargs.push_back(k);
+    }
     if (o.ipv6) gargs.push_back("--ipv6");
     if (o.no_mdns) gargs.push_back("--no-mdns");
     if (!o.mdns_name.empty()) {
@@ -626,7 +776,6 @@ int main(int argc, char** argv) {
     }
     gateway = start(gateway_exe, gargs, old_mask);
 
-    const std::string url = "http://" + page_host(o) + ":" + std::to_string(o.port) + "/";
     bool stopping = false, told = false;
     int code = 0;
     time_t page_deadline = time(nullptr) + kBrowserSeconds, stop_deadline = 0;
@@ -667,15 +816,18 @@ int main(int argc, char** argv) {
             }
             stop_deadline = time(nullptr) + 3600;  // reaped above on the next turns
         }
-        // The page is named, and opened unless asked not to, once this gateway holds the port and answers there (at
-        // most kBrowserSeconds): another program on a taken port answers a connection too (Section 38.10).
+        // The page is named, and opened unless asked not to, once this gateway holds a port of its range and answers
+        // there (at most kBrowserSeconds): another program on a taken port answers a connection too (Section 38.10),
+        // and the gateway takes the first free port from --port (Section 148.3).
         if (!page_done && !stopping) {
-            if (gateway > 0 && port_listener_owned_by(static_cast<uint32_t>(gateway), o.port) &&
-                page_answers(page_host(o), o.port)) {
+            const int port = gateway > 0 ? gateway_port(static_cast<uint32_t>(gateway), o) : 0;
+            if (port != 0 && page_answers(page_host(o), port)) {
                 page_done = true;
+                const std::string url = "http://" + page_host(o) + ":" + std::to_string(port) + "/";
+                const std::string named = instance > 1 ? url + "  (instance " + k + ")" : url;
                 if (o.browser) open_browser(url);
                 say("Page: %s  (Ctrl+C, or Shut down in the page's Settings, stops the gateway and the engine; "
-                    "closing the terminal does not.)", url.c_str());
+                    "closing the terminal does not.)", named.c_str());
             } else if (time(nullptr) >= page_deadline) {
                 page_done = true;
             }
