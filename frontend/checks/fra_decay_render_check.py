@@ -18,6 +18,7 @@ uncaught exceptions.
     python frontend/checks/fra_decay_render_check.py [--out DIR]"""
 import argparse
 import asyncio
+import datetime
 import json
 import random
 import shutil
@@ -343,6 +344,15 @@ async def run(args, out, received, go):
               ok_rows, data[0][:60] if data else "")
         freqs = [float(s.split(", ")[0]) for s in data]
         check("  the frequencies rise", all(b > a for a, b in zip(freqs, freqs[1:])))
+        # its written time as ISO 8601 and as Unix seconds after the title (interfaces.md, Section 37)
+        times = dict(s[2:].split(": ", 1) for s in heads[1:3] if ": " in s)
+        try:
+            back = datetime.datetime.fromisoformat(times["written"]).timestamp()
+            same = abs(back - float(times["written_unix"])) < 5e-4
+        except (KeyError, ValueError):
+            same = False
+        check("  'written' and 'written_unix' after the title, the ISO text reading back as the Unix seconds",
+              same, "; ".join(heads[1:3]))
         # a refusal on the message line
         await cdp.js("(() => { const s = document.getElementById('fra-decay-slices'); s.value = '1'; "
                      "s.dispatchEvent(new Event('change')); return true; })()")

@@ -1703,6 +1703,13 @@ void impedance_sets_changed() {
 
 // ---- the result as files ----------------------------------------------------------------------------------------------
 
+// A measurement's time as two header lines, in the written time's form (interfaces.md, Section 37.1): "KEY: <ISO
+// 8601 local time with its UTC offset>" and "KEY_unix: <Unix seconds>", so that a reader takes the Unix seconds
+// without parsing the ISO text.
+static std::vector<std::string> measured_lines(const std::string& key, double t) {
+    return {key + ": " + csv_time_iso(t), key + "_unix: " + csv_time_unix(t)};
+}
+
 static std::string local_time(double t, const char* fmt) {
     std::time_t tt = static_cast<std::time_t>(std::floor(t));
     std::tm tmv;
@@ -1724,8 +1731,7 @@ static std::vector<std::string> header_lines() {
         flags += (b ? "; " : "") + std::to_string(1 << b) + "=" + kImpFlagNames[b];
     std::string used = join(a.used, ", "), skipped = join(a.skipped, ", ");
     std::vector<std::string> out = {
-        "impedance sweep, run " + std::to_string(g_device_run) + ", measured " +
-            local_time(g_device_t, "%Y-%m-%dT%H:%M:%S"),
+        "impedance sweep, run " + std::to_string(g_device_run),
         "mode: " + c.mode + "; R: " + spec_text(c.r) + "; load standard: " + spec_text(c.std_) + "; U2's type: " +
             c.input_type +
             (c.input_type == "custom" ? " " + imp_ohm_text(imp_input_ohm("custom", c.input_ohm)) : std::string()) +
@@ -1733,7 +1739,9 @@ static std::vector<std::string> header_lines() {
         "calibration set: " + (c.set_name.empty() ? std::string("(not saved)") : c.set_name) + "; steps used: " +
             (used.empty() ? std::string("none") : used) + "; skipped: " + (skipped.empty() ? std::string("none") : skipped),
         "interpolation: " + c.interp + "; flags: " + flags};
-    // the time the file is written (interfaces.md, Section 37); a sweep over frequency has no time zero
+    // when it was measured and when the file is written, each as ISO 8601 and as Unix seconds (interfaces.md,
+    // Section 37); a sweep over frequency has no time zero
+    for (const std::string& line : measured_lines("measured", g_device_t)) out.push_back(line);
     for (const std::string& line : csv_time_lines(csv_time_now(), std::nan(""))) out.push_back(line);
     return out;
 }
@@ -1985,18 +1993,22 @@ static bool ts_handle(const Msg* m) {
 
 bool impedance_ts_csv(std::string* text) {
     if (!g_ts_res.ok) return false;
-    std::string note = "free-air run " + std::to_string(g_ts_free.run) + ", measured " +
-                       local_time(g_ts_free.measured_at, "%Y-%m-%dT%H:%M:%S");
+    std::string note = "free-air run " + std::to_string(g_ts_free.run);
+    std::vector<std::string> times = measured_lines("free_air_measured", g_ts_free.measured_at);
     if (g_ts_has_loaded) {
-        note += "; loaded run " + std::to_string(g_ts_loaded.run) + ", measured " +
-                local_time(g_ts_loaded.measured_at, "%Y-%m-%dT%H:%M:%S");
+        note += "; loaded run " + std::to_string(g_ts_loaded.run);
+        for (const std::string& line : measured_lines("loaded_measured", g_ts_loaded.measured_at))
+            times.push_back(line);
     }
     *text = ts_csv_text(g_ts_cfg, g_ts_res, note);
-    // the time the file is written (interfaces.md, Section 37), after the title line, in the file's own line ends
+    // when the runs were measured and when the file is written, each as ISO 8601 and as Unix seconds (interfaces.md,
+    // Section 37), after the title line, in the file's own line ends
     const size_t eol = text->find('\n');
     if (eol != std::string::npos) {
         const char* nl = eol > 0 && (*text)[eol - 1] == '\r' ? "\r\n" : "\n";
-        text->insert(eol + 1, csv_time_header(csv_time_now(), std::nan(""), "# ", nl));
+        std::string head;
+        for (const std::string& line : times) head += "# " + line + nl;
+        text->insert(eol + 1, head + csv_time_header(csv_time_now(), std::nan(""), "# ", nl));
     }
     return true;
 }

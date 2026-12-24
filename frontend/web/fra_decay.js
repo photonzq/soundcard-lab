@@ -332,7 +332,9 @@ const FraDecay = (() => {
             const r = reply;
             if (!r || r.error || !r.levels) { say("Nothing to save yet.", true); return; }
             const s = r.settings || {}, unit = r.delay_unit === "periods" ? "periods" : "ms";
+            // when it is written, as ISO 8601 and as Unix seconds, after the title (interfaces.md, Section 37)
             const head = [`* Decay view of the FRA page's measurement ${fileStem(r.run)} (run ${r.run})`,
+                          ...CsvTime.header(CsvTime.now(), NaN, "* "),
                           `* View: ${VIEW_NAMES[r.view] || r.view}`,
                           `* Band: ${bandText}`];
             if (r.view === "burst")

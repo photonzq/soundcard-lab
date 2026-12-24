@@ -8849,6 +8849,12 @@ Each time is given twice, to the millisecond and rounded the same way in both fo
 The local time is the computer's time zone at that time, with the offset in force then, so a file written in summer
 says `-04:00` where one written in winter says `-05:00`.
 
+Every other time a CSV's header states is given the same way, as a line `KEY: <ISO>` and a line
+`KEY_unix: <Unix seconds>`, so that a reader takes the Unix seconds without parsing the ISO text: the impedance sweep's
+`measured`, and the Thiele-Small file's `free_air_measured` and `loaded_measured` (Section 37.2). The pair stands in the
+header only. A row keeps its own time columns, such as the Meters log's `time_utc` and the impedance spot CSV's
+`time_utc` and `time_s`.
+
 ### 37.2 Where the fields go
 
 **Trace CSVs.** Every CSV of `/api/trace/KEY.csv`, the lock-in history from disk and the CSVs of a snapshot come from
@@ -8864,15 +8870,18 @@ reader that skips a fixed number of lines keeps working.
   (`meters.js`, `trendCsv`), alike, before the column header; their time zero is the first value's time, the zero of
   the `seconds` column, while each row's `time_utc` is already absolute;
 - the impedance page's files: `/impedance/result.csv` among its other comment lines, `/impedance/ts.csv` after its title
-  line, `/impedance/spot.csv` from the lock-in history on disk before its column header, with the history's time zero,
-  and the page's own spot CSV with time zero `0`, since its `time_s` holds Unix seconds;
+  line, each with its measurement's time as well (`measured` and `measured_unix`; in `ts.csv` `free_air_measured` and
+  `free_air_measured_unix` and, with a loaded run, `loaded_measured` and `loaded_measured_unix`, the run numbers staying
+  in its note), `/impedance/spot.csv` from the lock-in history on disk before its column header, with the history's time
+  zero, and the page's own spot CSV with time zero `0`, since its `time_s` holds Unix seconds;
 - the Calibration page's parts (`/calibration/PART.csv`): `outputs`, `inputs` and `spl` before their column header,
   which the program's readers skip (`cal_read_factors`, `cal_read_spl`, and the Python reference's `read_factors` and
   `read_spl`); a curve, `curve-N`, after its title line as `* ` lines, the comment mark of REW's calibration files,
   which REW and the program's curve reader ignore, since only lines that begin with a number are read;
 - the pages' own CSVs: the FRA page's result, its relative curve, the synchronised sweep's harmonics and the room
   acoustics (`fra.js`), the Sweeps page's run (`sweeps.js`) and the Meters page's histogram (`histogram.js`), before
-  their first line; none of these is a time series, so they carry the written time only.
+  their first line, and the FRA page's decay views (`fra_decay.js`) after their title line as `* ` lines, the comment
+  mark of their REW-style header; none of these is a time series, so they carry the written time only.
 
 Files that are not CSV keep their own form: the ZMA file, the WAV and RF64 recordings (whose own headers keep their
 start), and the JSON files, whose times are their own (`saved_at` and `measured_at` of an impedance set, `created` and
@@ -8923,6 +8932,11 @@ trace CSV's info and the sweep's CSV with the time of the check's clock at a fix
 Unix seconds, and the rows after them as before), and
 `notes/framework/scripts_archive/csv_time/check_lockin_temperature_clock.py` (`lockin_temperature.py` takes the clock
 from a file's `time_zero_unix`, else from its name).
+
+The measurement times of the impedance sweep's CSV are in `impedance_check.cpp`'s reference CSVs, which
+`notes/framework/scripts_archive/csv_time/edit_header_unix_times.py` updated, and the decay views' CSV in
+`frontend/checks/fra_decay_render_check.py` (its two time lines after the title, the ISO text reading back as the Unix
+seconds). The Thiele-Small file's measured lines have no check of their own.
 
 ## 38. A crash's report on the error output
 
