@@ -21,7 +21,12 @@ and PDF).
 The lasting steps of the phase are sized against the step a slip of the output against the input by two USB packets
 would make (framework_plan.md, Eqs. 258 and 259: 48 frames at 192 kHz, -90 degrees at 1 kHz).
 Run:  python lockin_gain_stability.py [path to the CSV [figure-name suffix [setup note]]] [--labels "A|B"]
-          [--minute-figure N]
+          [--minute-figure N] [--fig-dir DIR] [--exclude A:B ...]
+      The columns time_s, X1, Y1, X2 and Y2 are taken by name, so records with the volt columns read the same; the
+      clock times come from the info's time_zero when the record has one, else from the file's name. --fig-dir writes
+      the figures to DIR instead of the notes' figures folder. --exclude A:B (seconds from the record's first frame,
+      repeatable) bridges a short disturbance by a straight line in X and Y of both demodulators before any analysis, so
+      that the deviations and spectra describe the record without it; the output names each span bridged.
       With no arguments it analyses the record of gain_stability.md, ../research_records/lockin_stability/local/
       lockin_stream-20261215-214810.csv (one balanced line output of a Topping E2x2, one leg to the line input 1, the
       other to the microphone input 2), with the suffix e2x2_balanced. That record (23.6 MB) is kept outside the
@@ -177,15 +182,41 @@ def detrend(t, v):
 
 
 def load(path):
-    lines = Path(path).read_text(encoding="utf-8").splitlines()
-    info = json.loads(next(line for line in lines if line.startswith("# info:"))[len("# info:"):])
-    data = np.loadtxt(path, delimiter=",", comments="#", skiprows=4)
+    """The record's info and the columns time_s, X1, Y1, X2 and Y2, taken by name from the header row, so that records
+    with more columns read the same (the volt columns X1_V to Y2_V that a record made with a calibration carries)."""
+    info, names, n_head = None, None, 0
+    with open(path, encoding="utf-8") as f:
+        for n_head, line in enumerate(f, 1):
+            if line.startswith("# info:"):
+                info = json.loads(line[len("# info:"):])
+            elif not line.startswith("#"):
+                names = [c.strip() for c in line.strip().split(",")]
+                break
+    if info is None or names is None:
+        raise SystemExit(f"{path}: no '# info:' line or no header row; is it the Lock-in page's history CSV?")
+    want = ["time_s", "X1", "Y1", "X2", "Y2"]
+    missing = [c for c in want if c not in names]
+    if missing:
+        raise SystemExit(f"{path}: the header row {names} has no column {missing}")
+    data = np.loadtxt(path, delimiter=",", comments="#", skiprows=n_head, usecols=[names.index(c) for c in want])
     return info, data
 
 
 def main():
-    global SUFFIX
+    global SUFFIX, FIG
     args = sys.argv[1:]
+    # the folder for the figures (default: the notes' figures folder), so that a record can be looked at before its
+    # figures go into a note
+    if "--fig-dir" in args:
+        k = args.index("--fig-dir")
+        FIG = Path(args[k + 1])
+        del args[k:k + 2]
+    excludes = []  # spans of the record (s from its first frame) to bridge, --exclude A:B
+    while "--exclude" in args:
+        k = args.index("--exclude")
+        a_s, b_s = (float(v) for v in args[k + 1].split(":"))
+        excludes.append((min(a_s, b_s), max(a_s, b_s)))
+        del args[k:k + 2]
     # the number of the figure that draws this record's minute, named in the record figure's notes (Figure 2 of
     # gain_stability.md for its record); the names of the two inputs in the figures
     minute_figure = "2"
@@ -260,15 +291,37 @@ def main():
     print(f"\nThe record: {csv.name}")
     print(f"  {n} frames at {info['sample_rate']} Sa/s, t = {t[0]:.1f} to {t[-1]:.1f} s of the lock-in stream "
           f"({(t[-1] - t[0] + TAU0):.0f} s); steps {np.unique(np.round(np.diff(t), 6))} s")
+    # --exclude A:B (seconds of the record, from its first frame; repeatable): a short disturbance that would
+    # otherwise dominate the deviations and the spectra is bridged, X and Y of both demodulators replaced by a straight
+    # line between the frames just outside the span; every later number then describes the record without it
+    for a_s, b_s in excludes:
+        k0 = int(np.searchsorted(t - t[0], a_s))
+        k1 = int(np.searchsorted(t - t[0], b_s, side="right")) - 1
+        if not 0 < k0 <= k1 < n - 1:
+            raise SystemExit(f"--exclude {a_s:g}:{b_s:g} lies outside the record (0 to {t[-1] - t[0]:.1f} s)")
+        for v in (x1, y1, x2, y2):
+            v[k0:k1 + 1] = np.interp(t[k0:k1 + 1], [t[k0 - 1], t[k1 + 1]], [v[k0 - 1], v[k1 + 1]])
+        print(f"  --exclude: {t[k0] - t[0]:.1f} to {t[k1] - t[0]:.1f} s of the record ({k1 - k0 + 1} frames, "
+              f"{100 * (k1 - k0 + 1) / n:.4f} % of the record; stream {t[k0]:.1f} to {t[k1]:.1f} s) bridged by a "
+              f"straight line")
     for k, d in info["demodulators"].items():
         print(f"  demodulator {k}: reference {d['ref_hz']} Hz, tau {d['tau']} s, {d['poles']} poles, "
               f"ENBW {d['enbw']:.4f} Hz")
-    # the file's name carries the time it was saved; if that is just after the last frame, a stream time s is the
-    # clock time  saved - (last frame - s)
+    # A record written since the absolute time came into every CSV gives the stream's time zero in its info (ISO 8601
+    # with the offset of the computer's clock); a stream time s is then the clock time  time_zero + s. An older record
+    # has only its file's name, which carries the time it was saved; if that is just after the last frame, a stream
+    # time s is the clock time  saved - (last frame - s).
+    import datetime as _dt
     clock = None
     stamp = csv.stem.split("-")[-2:] if csv.stem.count("-") >= 2 else None
-    if stamp and all(p.isdigit() for p in stamp) and len(stamp[1]) == 6:
-        import datetime as _dt
+    if info.get("time_zero"):
+        zero = _dt.datetime.fromisoformat(info["time_zero"])
+
+        def clock(s):
+            return (zero + _dt.timedelta(seconds=float(s))).strftime("%Y-%m-%d %H:%M:%S")
+        print(f"  the info gives the stream's time zero, {info['time_zero']}: the record runs from {clock(t[0])} to "
+              f"{clock(t[-1])}" + (f"; written {info['written']}" if info.get("written") else ""))
+    elif stamp and all(p.isdigit() for p in stamp) and len(stamp[1]) == 6:
         saved = _dt.datetime.strptime("".join(stamp), "%Y%m%d%H%M%S")
 
         def clock(s):
@@ -444,7 +497,14 @@ def main():
             evs.append(dict(i=i, t=t[i], peak=peak, fwhm=fwhm, area=area, span=(j0, j1), phase=ph))
         events[c] = evs
         print(f"     events beyond 6 sigma: {len(evs)} in {(t[-1] - t[0] + TAU0):.0f} s")
-        for e in evs:
+        # a record with many events lists the first 20 and the 20 largest, in time order; the counts and statistics
+        # below use all of them
+        shown = evs
+        if len(evs) > 40:
+            keep = {id(e) for e in evs[:20]} | {id(e) for e in sorted(evs, key=lambda e: -abs(e["peak"]))[:20]}
+            shown = [e for e in evs if id(e) in keep]
+            print(f"     (the first 20 and the 20 largest of the {len(evs)} events, in time order)")
+        for e in shown:
             print(f"       t = {e['t']:.1f} s of the stream ({e['t'] - t[0]:.1f} s of the record): peak "
                   f"{e['peak'] * 1e6:+.2f} ppm, width at half height {e['fwhm']:.1f} s, "
                   f"area {e['area'] * 1e6:+.2f} ppm s; largest phase residual within 0.5 s {e['phase'] * 1e9:.0f} nrad "
