@@ -1177,15 +1177,16 @@ function sgAddRows(buf) {
 // were the second costliest script of the main page on a slow computer.
 const colourBar = {key: "", canvas: null};
 function drawColourBar(P) {
-    const c = P.ctx, x = P.m.l + P.pw + 10, w = 12, y0 = P.m.t, h = P.ph;
-    const key = `${$("sg-cmap").value}|${w}|${h}|${P.dpr}`;
+    // in the right margin: with tiles, the margins' canvases at the screen's density (plot.js; plan Section 153)
+    const c = P.mctx, x = P.m.l + P.pw + 10, w = 12, y0 = P.m.t, h = P.ph;
+    const key = `${$("sg-cmap").value}|${w}|${h}|${P.mdpr}`;
     if (colourBar.key !== key && typeof document.createElement === "function") {
         const bar = document.createElement("canvas");
-        bar.width = Math.max(1, Math.round(w * P.dpr));
-        bar.height = Math.max(1, Math.round(h * P.dpr));
+        bar.width = Math.max(1, Math.round(w * P.mdpr));
+        bar.height = Math.max(1, Math.round(h * P.mdpr));
         const b = bar.getContext ? bar.getContext("2d") : null;
         if (b) {
-            b.setTransform(P.dpr, 0, 0, P.dpr, 0, 0);
+            b.setTransform(P.mdpr, 0, 0, P.mdpr, 0, 0);
             const lut = sgLut();  // the colour map chosen now, even before any row has been painted with it
             for (let i = 0; i < 256; i++) {  // i = 255 at the top
                 b.fillStyle = `rgb(${lut[4 * i]}, ${lut[4 * i + 1]}, ${lut[4 * i + 2]})`;

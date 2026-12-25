@@ -2913,6 +2913,9 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `lowpower_text/fig_layer_tiling_cost.py` | Figure 444 from the JSON of two runs of `layer_tiling_cost.py`; the PDF to the ignored `research_records/layer_tiling/local/`. | Historical |
 | `lowpower_text/section153.md` | The text of plan Section 153, as `notes_section153.py` appends it. | Historical |
 | `lowpower_text/notes_section153.py` | Plan Section 153 appended, the ignore line of the benchmark's local folder and these rows; `--commit MESSAGE_FILE` commits HEAD's blobs with the edits, the scripts and Figure 444's PNG through a temporary index. Run from the repository's root. | Historical |
+| `lowpower_text/fig_plot_tiles.py` | Figure 445: the scope's top left corner with low-power drawing on at 2 device pixels to a CSS pixel, without tiles and with them, from the screenshots of `frontend/checks/plot_tiles_render_check.py`; the PDF to the ignored `research_records/layer_tiling/local/`. | Historical |
+| `lowpower_text/section153_5.md` | The text of plan Section 153.5, as `notes_section153_5.py` places it. | Historical |
+| `lowpower_text/notes_section153_5.py` | Plan Section 153.5 placed at the end of Section 153 and these rows; `--commit MESSAGE_FILE --patch PATCH` commits HEAD with the patch of the tiling and the new files through a temporary index. Run from the repository's root. | Historical |
 
 ## The kept margins darkened by the grid's edge lines (`kept_margins/`, plan Section 152)
 

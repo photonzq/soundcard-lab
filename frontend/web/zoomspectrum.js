@@ -755,7 +755,7 @@ function draw3d() {
     c.imageSmoothingEnabled = false;
     c.drawImage(d3.pic.cv, P.m.l, P.m.t, g.W / g.dpr, g.H / g.dpr);
     c.imageSmoothingEnabled = smooth;
-    Wf3d.drawLabels(c, P, g, ax, sc, levelUnit(), rowCtx.rowSeconds);
+    Wf3d.drawLabels(P.actx, P, g, ax, sc, levelUnit(), rowCtx.rowSeconds);  // margins and plot area (Section 153)
     P.frame("", "");
 }
 

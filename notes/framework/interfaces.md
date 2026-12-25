@@ -2529,7 +2529,16 @@ storage is unavailable, the current page can still use the settings.
 | Control | Stored value | Effect |
 |---|---|---|
 | Plot redraws | `redraw`, 0 (Automatic), 30, 20, 15 or 10 | Automatic draws changed plots on the next animation frame. A number limits the page's plot frames per second. |
-| Low-power drawing | `lowPower`, false by default | Limits each canvas to one pixel per CSS pixel. At a device pixel ratio of two this quarters the pixel count. |
+| Low-power drawing | `lowPower`, false by default | Limits each canvas to one pixel per CSS pixel. At a device pixel ratio of two this quarters the pixel count. A plot keeps its margins (tick labels, units, frame) at the screen's density, on canvases of their own beside its plot area's (below). |
+
+With low-power drawing on a screen of more than one device pixel to a CSS pixel, a plot made by `Plot` (`plot.js`,
+and `lockin.js`'s own) is drawn in tiles (framework_plan.md, Section 153): five canvases of the class `plot-tile`
+laid over the plot's own canvas, which stays in the layout for the pointer and is not shown, the plot area's at one
+pixel per CSS pixel and the four margins' at the screen's density (`ScmDisplay.screenRatio()`), side by side. A page
+draws its traces and what lies in the plot area with `P.ctx`, what lies in the margins with `P.mctx`, and what may
+fall on either side with `P.actx` (each tile keeps what falls inside it); without tiles the three are one context.
+The lock-in page's X-Y and polar plots, whose axes lie around a square inside the plot area, take no tiles
+(`tiles: false`).
 
 The limit applies to drawing. A message can still add a row to the spectrogram, samples to the lock-in
 history or a value to a meter trend. The scope's `pixels` setting follows the native width, independent of

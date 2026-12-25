@@ -1071,10 +1071,12 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
             set(t, k, v) { t[k] = v; return true; },
         });
     };
+    // the recorder stands for the plot's three contexts (the plot area's, the margins', both: plot.js and lockin.js,
+    // framework_plan.md, Section 153), one canvas here
     const drawOn = (plot, size, draw) => {
         const ctx = recCtx();
         pageSandbox.__ctx = ctx;
-        page(`${plot}.ctx = __ctx; ${size ? `${plot}.w = ${size}; ${plot}.h = ${size};` : ""} ${draw}()`);
+        page(`${plot}.ctx = ${plot}.mctx = ${plot}.actx = __ctx; ${size ? `${plot}.w = ${size}; ${plot}.h = ${size};` : ""} ${draw}()`);
         return ctx.texts;
     };
     // demodulator 1: X between 4.0e-5 and 4.1e-5 FS rms, Y 0, over 50 frames
@@ -1153,7 +1155,7 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
             set(t, k, v) { t[k] = v; return true; },
         });
         pageSandbox.__ctx = rec;
-        page("polar.ctx = __ctx; polar.w = 220; polar.h = 220; drawPolar()");
+        page("polar.ctx = polar.mctx = polar.actx = __ctx; polar.w = 220; polar.h = 220; drawPolar()");
         const sq = squareOf("polar"), midX = sq.ox + sq.side / 2, midY = sq.oy + sq.side / 2;
         check(`the X-Y plot's square on whole pixels with an odd side (${sq.ox}, ${sq.oy}, side ${sq.side}; 1 = yes)`,
               Number.isInteger(sq.ox) && Number.isInteger(sq.oy) && sq.side % 2 === 1 ? 1 : 0, 1, 0);
@@ -1502,7 +1504,7 @@ console.log("the PLL lines and the Show tickboxes");
         return sums;
     })()`);
     pageEls["li-quantity"].value = "pllf";
-    page("stripPts.fill(NaN); strip.ctx = __pllCtx; drawStrip()");  // only this draw's points are finite
+    page("stripPts.fill(NaN); strip.ctx = strip.mctx = strip.actx = __pllCtx; drawStrip()");  // only this draw's points are finite
     check(`PLL frequency: the legend says PLL 1 (${rec.texts.filter(t => t.startsWith("PLL")).join(", ")}; 1 = yes)`,
           rec.texts.includes("PLL 1") ? 1 : 0, 1, 0);
     const vals = page("Array.from(stripPts.slice(0, 3 * 400)).filter((v, i) => i % 3 === 1)").filter(Number.isFinite);
@@ -1520,13 +1522,13 @@ console.log("the PLL lines and the Show tickboxes");
     // PLL 1 unticked: the plot says so
     pageEls["li-show-p1"].checked = false;
     rec.texts.length = 0;
-    page("strip.ctx = __pllCtx; drawStrip()");
+    page("strip.ctx = strip.mctx = strip.actx = __pllCtx; drawStrip()");
     check(`PLL 1 unticked: the plot says "no PLL ticked in PLLs shown" (${rec.texts.slice(0, 3).join(" | ")}; 1 = yes)`,
           rec.texts.some(t => t.includes("no PLL ticked in PLLs shown")) ? 1 : 0, 1, 0);
     pageEls["li-show-p1"].checked = true;
     // the phase error: one line, its values 0.002 rad
     pageEls["li-quantity"].value = "pllerr";
-    page("stripPts.fill(NaN); strip.ctx = __pllCtx; stripAuto = null; drawStrip()");
+    page("stripPts.fill(NaN); strip.ctx = strip.mctx = strip.actx = __pllCtx; stripAuto = null; drawStrip()");
     const errs = page("Array.from(stripPts.slice(0, 3 * 400)).filter((v, i) => i % 3 === 1)").filter(Number.isFinite);
     check("PLL phase error: the points are the frames' 0.002 rad (largest distance)",
           errs.length ? Math.max(...errs.map(v => Math.abs(v - Math.fround(0.002)))) : 1, 0, 1e-12);
@@ -1536,7 +1538,7 @@ console.log("the PLL lines and the Show tickboxes");
     check("Show: demodulator 1 unticked: none shown (1 = none)", page("shownDemods().length") === 0 ? 1 : 0, 1, 0);
     pageEls["li-quantity"].value = "r";
     rec.texts.length = 0;
-    page("strip.ctx = __pllCtx; drawStrip()");
+    page("strip.ctx = strip.mctx = strip.actx = __pllCtx; drawStrip()");
     check("  and the strip chart says \"no demodulator ticked in Demodulators shown\" (1 = yes)",
           rec.texts.some(t => t.includes("no demodulator ticked in Demodulators shown")) ? 1 : 0, 1, 0);
     pageEls["li-show-d1"].checked = true;

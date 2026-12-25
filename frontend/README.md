@@ -823,6 +823,18 @@ piles up in the margins between their repaints (interfaces note, Section 9.9; fr
 screenshots of the scope's top left corner at a scale of 2 go to `--out DIR`.
 
 ```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\plot_tiles_render_check.py
+```
+
+serves the pages without an engine or a gateway and turns low-power drawing on at display scales of 1.25, 1.5 and 2.
+The main page's scope, spectrum and spectrogram must be drawn in tiles (framework plan, Section 153): the margins'
+canvases at the screen's density, the plot area's at one pixel per CSS pixel, the plot's own canvas not shown. The
+scope's frame must be whole along its left edge, a pointer over the plot area must give the cursor's readout, and
+turning low-power drawing off and on must take the tiles away and make them again. Every page must load with no
+uncaught exception, the lock-in page's strip chart in tiles and its X-Y and polar plots whole. Magnified screenshots of
+the scope's corner with and without tiles go to `--out DIR`.
+
+```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\volume_live_check.py
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\calibration_end_to_end_check.py --page
 ```

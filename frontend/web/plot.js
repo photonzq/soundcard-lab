@@ -97,6 +97,12 @@ const FONT = '12px "Cascadia Mono", Consolas, monospace';  // values and plot te
 // device pixel from v and no further to one side than to the other (interfaces.md, Section 9.2). Rounding to whole CSS
 // pixels and adding a half put a line up to a whole pixel below or right of its value, so that a trace at a grid
 // line's value showed beside it.
+// The screen's own density, at which a plot's margins are drawn in tiles (display.js; Section 153).
+function screenRatio() {
+    return typeof ScmDisplay !== "undefined" && typeof ScmDisplay.screenRatio === "function" ? ScmDisplay.screenRatio()
+        : (globalThis.devicePixelRatio || 1);
+}
+
 function lineAt(v, dpr = 1) {
     const r = dpr > 0 ? dpr : 1, w = Math.max(1, Math.round(r)), d = v * r;
     return (w % 2 ? Math.floor(d) + 0.5 : Math.round(d)) / r;
@@ -109,14 +115,43 @@ function onEdge(v, size) {
     return Math.abs(v) < 1e-6 ? 0 : Math.abs(v - size) < 1e-6 ? size : v;
 }
 
+// One drawing context standing for several (a plot's tiles; framework_plan.md, Section 153): a property set or a method
+// called on it is set or called on each, in order; a property read, or a method's value, is the first's (measureText).
+// Each tile keeps its own transform, so that the same coordinates land in each where they belong, and a tile keeps only
+// what falls inside it.
+function fanContext(list) {
+    return new Proxy({}, {
+        get(_, k) {
+            const v = list[0][k];
+            if (typeof v !== "function") return v;
+            return (...a) => {
+                let r;
+                for (const g of list) r = g[k](...a);
+                return r;
+            };
+        },
+        set(_, k, v) {
+            for (const g of list) g[k] = v;
+            return true;
+        },
+    });
+}
+
 class Plot {
     // onResize: called after the canvas changes size (the page redraws), and after the display settings change
     // (display.js: the pixel ratio of low-power drawing).
     // keepAxes (interfaces.md, Section 9.9): a plot that streams paints only its plot area at each draw; its margins,
     // with the tick labels and the units, are painted again by frame() only when what they hold changed.
+    // ctx draws into the plot area, mctx into the margins and actx into both: one context without tiles, the plot
+    // area's tile, the margins' four and all five with them (split; framework_plan.md, Section 153). A page draws its
+    // traces with ctx and what lies in the margins (a colour bar, labels above the plot area) with mctx; labels that may
+    // fall on either side with actx.
     constructor(canvas, marginRight, onResize, {boxedAxes = false, keepAxes = false} = {}) {
         this.canvas = canvas;
-        this.ctx = canvas.getContext("2d", {alpha: false});
+        this.own = canvas.getContext("2d", {alpha: false});  // the canvas's own context
+        this.ctx = this.mctx = this.actx = this.own;
+        this.tiles = null;    // {plot, top, bottom, left, right}: {cv, g}, while the plot is drawn in tiles
+        this.tileKey = "";    // the tiles' places and sizes as laid out last (layoutTiles)
         this.boxedAxes = boxedAxes;
         this.keepAxes = keepAxes;
         this.marginSig = null;  // what the margins hold as painted last (paintMargins)
@@ -124,22 +159,106 @@ class Plot {
         this.m = {l: 60, r: marginRight, t: 18, b: 30};  // the unit of y above the plot area, clear of the tick labels
         allPlots.push(this);
         new ResizeObserver(() => { this.resize(); if (onResize) onResize(); }).observe(canvas);
-        ScmDisplay.onChange(() => { if (this.dpr === ScmDisplay.pixelRatio()) return; this.resize(); if (onResize) onResize(); });
+        ScmDisplay.onChange(() => {
+            if (this.dpr === ScmDisplay.pixelRatio() && this.mdpr === screenRatio()) return;
+            this.resize();
+            if (onResize) onResize();
+        });
         this.resize();
     }
 
     resize() {
         const r = this.canvas.getBoundingClientRect();
-        this.dpr = ScmDisplay.pixelRatio();
+        this.dpr = ScmDisplay.pixelRatio();  // the plot area's
+        this.mdpr = screenRatio();           // the margins': the screen's (with tiles; else as the plot area's)
         this.w = Math.max(1, r.width);
         this.h = Math.max(1, r.height);
         this.canvas.width = Math.round(this.w * this.dpr);
         this.canvas.height = Math.round(this.h * this.dpr);
-        this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        this.own.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         this.backdrop = ScmDisplay.backdropOf(this.canvas);
-        this.ctx.fillStyle = this.backdrop;  // a new size empties the canvas, black when opaque: never shown so
-        this.ctx.fillRect(0, 0, this.w, this.h);
+        this.own.fillStyle = this.backdrop;  // a new size empties the canvas, black when opaque: never shown so
+        this.own.fillRect(0, 0, this.w, this.h);
         this.marginSig = null;  // the margins emptied with it
+        this.split(this.mdpr > this.dpr + 1e-9);
+        if (!this.tiles) this.mdpr = this.dpr;
+    }
+
+    // Tiles (framework_plan.md, Section 153): under low-power drawing on a screen whose density is above it, the plot is
+    // drawn on five canvases laid over its own, which stays in the layout for the pointer and is not shown: the plot
+    // area's at pixelRatio() and the four margins' at the screen's density, side by side, so that the tick labels, the
+    // units and the frame keep the screen's sharpness while the plot area saves the drawing, with nothing for the
+    // browser to blend (no canvas lies over another that is shown). Without low-power drawing, or on a screen of one
+    // pixel per CSS pixel, there are none and the plot draws on its canvas as before.
+    split(on) {
+        const host = this.canvas.parentElement;
+        on = on && !!host && typeof document !== "undefined" && typeof document.createElement === "function" &&
+            typeof this.canvas.after === "function";
+        if (!on) {
+            if (this.tiles) {
+                for (const t of Object.values(this.tiles)) t.cv.remove();
+                this.tiles = null;
+                this.canvas.style.opacity = "";
+            }
+            this.ctx = this.mctx = this.actx = this.own;
+            this.tileKey = "";
+            return;
+        }
+        if (!this.tiles) {
+            if (host.classList) host.classList.add("zoom-host");  // the tiles placed in it, as the zoom rectangle is
+            this.tiles = {};
+            let after = this.canvas;
+            for (const name of ["plot", "top", "bottom", "left", "right"]) {
+                const cv = document.createElement("canvas");
+                cv.className = "plot-tile";
+                cv.setAttribute("aria-hidden", "true");
+                after.after(cv);  // right after the canvas: what a page lays over the plot comes later and stays above
+                after = cv;
+                this.tiles[name] = {cv, g: cv.getContext("2d", {alpha: false})};
+            }
+            this.canvas.style.opacity = "0";
+            const T = this.tiles;
+            this.ctx = T.plot.g;
+            this.mctx = fanContext([T.top.g, T.bottom.g, T.left.g, T.right.g]);
+            this.actx = fanContext([T.plot.g, T.top.g, T.bottom.g, T.left.g, T.right.g]);
+        }
+        this.tileKey = "";
+        this.layoutTiles();
+    }
+
+    // The tiles placed and sized for the margins in force and the canvas's place in its parent: the plot area's inside
+    // the frame, the margins' around it with the frame's one CSS pixel, their edges on whole pixels of the screen. True
+    // when they moved or changed size, which empties them and the record of the margins.
+    layoutTiles() {
+        if (!this.tiles) return false;
+        const c = this.canvas, sd = this.mdpr, snap = v => Math.round(v * sd) / sd;
+        const ox = c.offsetLeft || 0, oy = c.offsetTop || 0, W = this.w, H = this.h;
+        const pw = this.boxedAxes ? Math.round(this.pw) : this.pw, ph = this.boxedAxes ? Math.round(this.ph) : this.ph;
+        const L = snap(this.m.l + 1), T = snap(this.m.t + 1);
+        const R = Math.max(L, snap(this.m.l + pw - 1)), B = Math.max(T, snap(this.m.t + ph - 1));
+        const key = [ox, oy, W, H, L, T, R, B, this.dpr, sd, this.backdrop].join("|");
+        if (key === this.tileKey) return false;
+        this.tileKey = key;
+        const place = (t, x0, y0, x1, y1, ratio) => {
+            const w = Math.max(0, x1 - x0), h = Math.max(0, y1 - y0), s = t.cv.style;
+            s.left = (ox + x0) + "px"; s.top = (oy + y0) + "px"; s.width = w + "px"; s.height = h + "px";
+            const bw = Math.max(1, Math.round(w * ratio)), bh = Math.max(1, Math.round(h * ratio));
+            t.cv.width = bw;
+            t.cv.height = bh;
+            t.cv.hidden = !(w > 0 && h > 0);
+            const sx = w > 0 ? bw / w : ratio, sy = h > 0 ? bh / h : ratio;
+            t.g.setTransform(sx, 0, 0, sy, -x0 * sx, -y0 * sy);  // drawn in the plot's own CSS pixels
+            t.g.fillStyle = this.backdrop;
+            t.g.fillRect(x0, y0, w, h);
+        };
+        const P = this.tiles;
+        place(P.plot, L, T, R, B, this.dpr);
+        place(P.top, 0, 0, W, T, sd);
+        place(P.bottom, 0, B, W, H, sd);
+        place(P.left, 0, T, L, B, sd);
+        place(P.right, R, T, W, B, sd);
+        this.marginSig = null;  // the margins emptied with them
+        return true;
     }
 
     // The band that begin() paints again at every frame under keepAxes and paintMargins leaves alone: whole device
@@ -159,6 +278,7 @@ class Plot {
     get visible() { return this.canvas.offsetParent !== null; }
 
     begin() {
+        if (this.tiles) this.layoutTiles();  // the margins may have changed (labelMargin) or the canvas moved
         const c = this.ctx;
         this.lastLabelY = this.lastLabelXEnd = undefined;  // label thinning starts afresh (roomX, roomY)
         this.legendRight = undefined;  // a mini legend's right edge, where one is drawn (the main page's plotLegend)
@@ -170,6 +290,12 @@ class Plot {
             this.marginOps = [];
             this.marginLate = [];
             this.framed = false;
+            if (this.tiles) {  // the plot area's own canvas, painted whole: the band is the margins' (Section 153)
+                c.fillStyle = cssVar("--plot");
+                c.fillRect(this.m.l, this.m.t, this.pw, this.ph);
+                c.font = FONT;
+                return;
+            }
             const {L, T, R, B} = this.band();
             c.fillStyle = this.backdrop;
             c.fillRect(L, T, R - L, B - T);
@@ -178,10 +304,15 @@ class Plot {
             c.font = FONT;
             return;
         }
-        c.fillStyle = this.backdrop;  // the canvas is opaque: the colour behind it instead of clearing
-        c.fillRect(0, 0, this.w, this.h);
-        c.fillStyle = cssVar("--plot");
-        c.fillRect(this.m.l, this.m.t, this.pw, this.ph);
+        const m = this.mctx;  // the margins (the same canvas without tiles)
+        m.fillStyle = this.backdrop;  // the canvas is opaque: the colour behind it instead of clearing
+        m.fillRect(0, 0, this.w, this.h);
+        m.fillStyle = cssVar("--plot");
+        m.fillRect(this.m.l, this.m.t, this.pw, this.ph);
+        if (this.tiles) {
+            c.fillStyle = cssVar("--plot");
+            c.fillRect(this.m.l, this.m.t, this.pw, this.ph);
+        }
         c.font = FONT;
     }
 
@@ -201,9 +332,11 @@ class Plot {
         }
         if (label !== null && this.roomX(X, label)) {
             if (this.keepAxes) { this.marginOps.push(["t", label, X, this.m.t + this.ph + 6, "center", "top"]); return; }
-            c.fillStyle = cssVar("--text2");
-            c.textAlign = "center"; c.textBaseline = "top";
-            c.fillText(label, X, this.m.t + this.ph + 6);
+            const t = this.mctx;
+            t.font = FONT;
+            t.fillStyle = cssVar("--text2");
+            t.textAlign = "center"; t.textBaseline = "top";
+            t.fillText(label, X, this.m.t + this.ph + 6);
         }
     }
 
@@ -222,9 +355,11 @@ class Plot {
         }
         if (label !== null && this.roomY(Y)) {
             if (this.keepAxes) { this.marginOps.push(["t", label, this.m.l - 6, Y, "right", "middle"]); return; }
-            c.fillStyle = cssVar("--text2");
-            c.textAlign = "right"; c.textBaseline = "middle";
-            c.fillText(label, this.m.l - 6, Y);
+            const t = this.mctx;
+            t.font = FONT;
+            t.fillStyle = cssVar("--text2");
+            t.textAlign = "right"; t.textBaseline = "middle";
+            t.fillText(label, this.m.l - 6, Y);
         }
     }
 
@@ -244,13 +379,20 @@ class Plot {
         return true;
     }
 
-    frame(xUnit, yUnit) {
-        const c = this.ctx;
+    // The frame around the plot area, on g.
+    strokeFrame(g) {
         const width = this.boxedAxes ? Math.round(this.pw) : this.pw;
         const height = this.boxedAxes ? Math.round(this.ph) : this.ph;
-        c.strokeStyle = cssVar(this.boxedAxes ? "--axis-stroke" : "--frame");
-        c.lineWidth = 1;
-        c.strokeRect(this.m.l + 0.5, this.m.t + 0.5, width - 1, height - 1);
+        g.strokeStyle = cssVar(this.boxedAxes ? "--axis-stroke" : "--frame");
+        g.lineWidth = 1;
+        g.strokeRect(this.m.l + 0.5, this.m.t + 0.5, width - 1, height - 1);
+    }
+
+    frame(xUnit, yUnit) {
+        const c = this.ctx;
+        // the frame: with tiles it lies in the margins' tiles, and under keepAxes is painted with the margins
+        // (paintMargins); otherwise at every draw, as before
+        if (!(this.tiles && this.keepAxes)) this.strokeFrame(this.mctx);
         // the y unit above the plot area at the axis, where no tick label can reach it (the lock-in page's layout); the
         // x unit below the tick labels, as before
         const units = [["t", yUnit, this.m.l, this.m.t - 5, "left", "bottom"],
@@ -267,7 +409,7 @@ class Plot {
 
     // A text in a margin, as an operation ["t", text, x, y, align, baseline], in the secondary text colour.
     marginDraw([, text, x, y, align, baseline]) {
-        const c = this.ctx;
+        const c = this.mctx;
         c.font = FONT;
         c.fillStyle = cssVar("--text2");
         c.textAlign = align; c.textBaseline = baseline;
@@ -287,18 +429,28 @@ class Plot {
     // drawn only with their margins.
     paintMargins(units) {
         const c = this.ctx, ops = this.marginOps.concat(units);
-        const sig = [this.w, this.h, this.dpr, this.m.l, this.m.r, this.m.t, this.m.b, this.backdrop, cssVar("--text2"),
-                     ...ops.map(op => op.join("\u0001"))].join("\u0002");
-        if (sig !== this.marginSig || c !== this.marginCtx || this.outsideLast) {
-            const {L, T, R, B} = this.band();  // around begin()'s band, which holds the grid's lines at the edges
-            c.fillStyle = this.backdrop;
-            c.fillRect(0, 0, this.w, T);
-            c.fillRect(0, B, this.w, this.h - B);
-            c.fillRect(0, T, L, B - T);
-            c.fillRect(R, T, this.w - R, B - T);
+        const sig = [this.w, this.h, this.dpr, this.mdpr, this.m.l, this.m.r, this.m.t, this.m.b, this.backdrop,
+                     cssVar("--text2"), ...ops.map(op => op.join("\u0001"))].join("\u0002");
+        const into = this.tiles ? this.mctx : c;
+        if (sig !== this.marginSig || into !== this.marginCtx || this.outsideLast) {
+            if (this.tiles) {  // the margins' tiles whole, with the frame (Section 153)
+                const m = this.mctx;
+                m.fillStyle = this.backdrop;
+                m.fillRect(0, 0, this.w, this.h);
+                m.fillStyle = cssVar("--plot");
+                m.fillRect(this.m.l, this.m.t, this.pw, this.ph);
+                this.strokeFrame(m);
+            } else {
+                const {L, T, R, B} = this.band();  // around begin()'s band, which holds the grid's lines at the edges
+                c.fillStyle = this.backdrop;
+                c.fillRect(0, 0, this.w, T);
+                c.fillRect(0, B, this.w, this.h - B);
+                c.fillRect(0, T, L, B - T);
+                c.fillRect(R, T, this.w - R, B - T);
+            }
             for (const op of ops) this.marginDraw(op);
             this.marginSig = sig;
-            this.marginCtx = c;
+            this.marginCtx = into;
         }
         this.framed = true;
         for (const draw of this.marginLate) draw();
@@ -357,7 +509,9 @@ class Plot {
         c.font = FONT;
         const tm = c.measureText(text), w = (tm && tm.width ? tm.width : 7 * text.length) + 12;
         const x = this.m.l + this.pw / 2;
+        const g = this.tiles && w > this.pw ? this.actx : c;  // with tiles, a line wider than the plot area in both
         const draw = () => {
+            const c = g;
             c.font = FONT;
             c.fillStyle = cssVar("--plot");
             c.fillRect(x - w / 2, this.m.t + 2, w, 18);

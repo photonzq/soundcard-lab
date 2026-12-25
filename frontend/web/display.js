@@ -125,6 +125,11 @@
             const native = globalThis.devicePixelRatio || 1;
             return settings.lowPower ? Math.min(1, native) : native;
         },
+        // the display's own density, at which a plot's margins are drawn while its plot area takes pixelRatio()
+        // (plot.js, the tiles; framework_plan.md, Section 153)
+        screenRatio() {
+            return globalThis.devicePixelRatio || 1;
+        },
         backdropOf, scheduler,
     };
 })();

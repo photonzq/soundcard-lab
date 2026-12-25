@@ -302,8 +302,9 @@ const FraDecay = (() => {
             c.imageSmoothingEnabled = false;
             c.drawImage(stack.pic.cv, P.m.l, P.m.t, g.W / g.dpr, g.H / g.dpr);
             c.imageSmoothingEnabled = smooth;
-            Wf3d.drawLabels(c, P, g, ax, sc, "dB", 0);
-            delayLabels(c, P, g, idx.map(i => r.delays[i]), r.delay_unit);
+            // the labels fall in the margins and the plot area alike: actx draws into both (plan Section 153)
+            Wf3d.drawLabels(P.actx, P, g, ax, sc, "dB", 0);
+            delayLabels(P.actx, P, g, idx.map(i => r.delays[i]), r.delay_unit);
             P.frame("", "");
             lastGeom = {g, ax, P, idx};
         }

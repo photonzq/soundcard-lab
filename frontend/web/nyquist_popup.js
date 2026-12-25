@@ -345,7 +345,7 @@ const NyquistPopup = (() => {
             plot.unclip();
             const [lx, ly] = o.labels(unitText);
             plot.frame(lx, ly);
-            if (colourOn && fHi > fLo) drawScale(c, fLo, fHi, mapName);
+            if (colourOn && fHi > fLo) drawScale(plot.mctx, fLo, fHi, mapName);  // in the margin (plan Section 153)
             showIn($("readout"), q ? o.readout(at, {f: main.f[at], re: main.re[at], im: main.im[at]}) : "");
         }
 

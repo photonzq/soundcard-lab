@@ -332,7 +332,7 @@ function draw() {
     // frame's edges (plan Section 142.5)
     c.drawImage(pic.cv, g.L, 0, g.W, g.H, P.m.l, P.m.t, g.W / g.dpr, g.H / g.dpr);
     c.imageSmoothingEnabled = smooth;
-    drawLabels(c, P, g, C.ax, sc, context.unit || "dBFS");
+    drawLabels(P.actx, P, g, C.ax, sc, context.unit || "dBFS");  // margins and plot area alike (plan Section 153)
     if (context.held) P.held();
     else if (stale()) P.stale("no new row for 3 s");
     P.frame("", "");

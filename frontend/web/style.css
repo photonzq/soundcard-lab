@@ -922,6 +922,14 @@ dialog.settings-dialog .settings-audio .settings-form { grid-template-columns: a
     --button-fill: color-mix(in srgb, var(--button-stroke) 20%, white);
 }
 .zoom-host { position: relative; }
+/* A plot drawn in tiles (plot.js; framework_plan.md, Section 153): canvases laid over the plot's own, which stays for the
+   pointer, the plot area at low-power drawing's resolution and the margins at the screen's, side by side. */
+canvas.plot-tile {
+    position: absolute;
+    flex: none;
+    min-height: 0;
+    pointer-events: none;
+}
 .zoom-rect {
     position: absolute;
     box-sizing: border-box;

@@ -544,7 +544,7 @@ function drawTimePlot(Pl, tKey, yKey, log, yUnit) {
 function samplesAxis(Pl, X, t0, t1, log, yUnit) {
     const fs = view ? view.fs : 0;
     if (!(fs > 0)) return;
-    const c = Pl.ctx;
+    const c = Pl.mctx;  // above the plot area, in the margins (with tiles, at the screen's density; plan Section 153)
     c.fillStyle = cssVar("--text2");
     c.strokeStyle = cssVar("--frame");
     c.textBaseline = "bottom";
