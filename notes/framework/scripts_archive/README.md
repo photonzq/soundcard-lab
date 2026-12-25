@@ -2907,6 +2907,10 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `lowpower_text/fig_lp_strips_flow.py` | Figure 442, the margin strips' design, with `flow_style.py`. | `figures/framework_lp_strips_flow.png` |
 | `lowpower_text/section151.md` | The text of plan Section 151 as inserted. | Historical |
 | `lowpower_text/commit_section151.py` | Section 151, these rows and the git-ignore line committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+| `lowpower_text/layer_tiling_cost.py` | A synthetic streaming plot (1300 by 800 CSS px, 30 frames a second) in a headless Edge at a pixel ratio of 2, the processor time of all of Edge's processes per case: one canvas at full resolution and at low power as `keepAxes` draws today, the plot area a canvas of its own at low power (and at full) beside full-resolution margin canvases with no overlap, a static canvas under a clear trace canvas, and Section 151's strips; each with the compositing on the processor and on the graphics processor, Edge's feature status printed. Table 360. | Reusable |
+| `lowpower_text/fig_layer_tiling_cost.py` | Figure 444 from the JSON of two runs of `layer_tiling_cost.py`; the PDF to the ignored `research_records/layer_tiling/local/`. | Historical |
+| `lowpower_text/section153.md` | The text of plan Section 153, as `notes_section153.py` appends it. | Historical |
+| `lowpower_text/notes_section153.py` | Plan Section 153 appended, the ignore line of the benchmark's local folder and these rows; `--commit MESSAGE_FILE` commits HEAD's blobs with the edits, the scripts and Figure 444's PNG through a temporary index. Run from the repository's root. | Historical |
 
 ## The kept margins darkened by the grid's edge lines (`kept_margins/`, plan Section 152)
 
