@@ -315,6 +315,10 @@ bool gen_set_burst(Generator* g, int source, uint64_t period, uint64_t on);
 // Change a tone's or a wave's frequency at output index at_index; the phase continues unless phase_jump_rad is not 0.
 // One change can be pending at a time; returns false if one is, or if at_index lies before the source's reference.
 bool gen_retune(Generator* g, int source, double freq_hz, double phase_jump_rad, uint64_t at_index);
+// The same at once, for a knob's step (framework_plan.md, Section 154): the frequency changes at at_index and the phase
+// runs on; a change already reached by then is made the tone's own first, and one still waiting beyond at_index is
+// replaced. Returns false for a source without a phase or an index before the tone's reference.
+bool gen_retune_now(Generator* g, int source, double freq_hz, uint64_t at_index);
 
 // Render `frames` frames of output index first, first + 1, ... into out (interleaved, channels per frame).
 void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out);

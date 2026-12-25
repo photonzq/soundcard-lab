@@ -791,6 +791,98 @@ static void check_coherence() {
     gen_free(&staging);
 }
 
+// A knob's step (framework_plan.md, Section 154): a change of frequency marked continuous keeps the phase running,
+// with no cross-fade, and the tone stays counted from frame 0, at p(n_k) - n_k s' there (Eq. 542); a change of level
+// sent with the phase last set keeps the running phase; a typed phase lands the tone on its frame-0 grid again; several
+// commands for the tone in one batch keep the mark when the later ones keep the frequency and phase.
+static void check_knob_step() {
+    std::printf("a knob's step: the phase runs on through a change of frequency\n");
+    const uint32_t fs = 48000;
+    const double two64 = 18446744073709551616.0;
+    Generator g;
+    gen_init(&g, 1, fs);
+    GenCommandQueue q;
+    gen_commands_init(&q, 480);
+    uint64_t n = 0;
+    std::vector<float> buf(480), out;
+    const auto render = [&](uint32_t blocks) {
+        for (uint32_t b = 0; b < blocks; ++b) {
+            gen_commands_apply(&q, &g, n);
+            gen_render(&g, n, 480, buf.data());
+            out.insert(out.end(), buf.begin(), buf.end());
+            n += 480;
+        }
+    };
+    const auto cycles = [&](uint64_t d) {  // a 64-bit phase difference as a signed fraction of a cycle
+        return static_cast<double>(static_cast<int64_t>(d)) / two64;
+    };
+    const double f1 = 1000.0, f2 = 1001.0, a = 0.5, phi = kPiD / 3;
+    GenCommand on = {GC_TONE_SET, 0, 1, 0, f1, a, phi};
+    gen_commands_post(&q, &on);
+    render(10);
+    const uint64_t nk = n, s1 = nco_step(f1, fs), s2 = nco_step(f2, fs);
+    const uint64_t p_old = gen_tone_phase(&g, q.source[0], nk);  // the old grid's phase at the step's frame
+    const uint32_t sources = g.n_sources;
+    GenCommand step = {GC_TONE_SET, 0, 1, 1, f2, a, 0.0};  // marked continuous; its phase is not used
+    gen_commands_post(&q, &step);
+    render(10);
+    check("the step adds no source, so no cross-fade (sources)", g.n_sources, sources, 0);
+    uint64_t i0 = 0, p0 = 0, st = 0;
+    gen_commands_tone_reference(&q, 0, &i0, &p0, &st);
+    check("the published reference holds at the step's frame (frames after it)", static_cast<double>(i0 - nk), 0, 0);
+    check("the phase there is the old grid's: no jump (64-bit units)", static_cast<double>(p0 - p_old), 0, 0);
+    check("the step is the new frequency's (64-bit units)", static_cast<double>(st - s2), 0, 0);
+    const uint64_t origin = p0 - i0 * st;  // Eq. (542), as code 77's kind 4 gives it
+    const uint64_t later = nk + 4800123;
+    check("Eq. (542): a later frame's phase is the origin's plus n steps (64-bit units)",
+          static_cast<double>(gen_tone_phase(&g, q.source[0], later) - (origin + later * s2)), 0, 0);
+    check("the commanded phase stays the one last set (rad)", q.phase[0], phi, 0);
+    double worst = 0;  // the samples through the step against one sine whose phase runs on
+    for (uint64_t k = nk - 960; k < nk + 2880; ++k) {
+        const uint64_t ph = k < nk ? p_old - (nk - k) * s1 : p_old + (k - nk) * s2;
+        worst = std::fmax(worst, std::fabs(out[k] - a * std::sin(nco_radians(ph))));
+    }
+    check("the samples through the step against one sine whose phase runs on (largest difference)", worst, 0, 1e-7);
+    // a change of level sent with the phase last set, as the gateway sends it before it has read the new phase back
+    const uint64_t nl = n, p_l = gen_tone_phase(&g, q.source[0], n);
+    GenCommand level = {GC_TONE_SET, 0, 1, 0, f2, 0.25, phi};
+    gen_commands_post(&q, &level);
+    render(5);
+    check("a change of level with the phase last set keeps the running phase (cycles)",
+          cycles(gen_tone_phase(&g, q.source[0], nl + 10000) - (p_l + 10000 * s2)), 0, 1e-15);
+    // a typed phase lands the tone on its frame-0 grid: pi/2 at frame 0 is a quarter cycle, 2^62 exactly
+    GenCommand typed = {GC_TONE_SET, 0, 1, 0, f2, 0.25, kPiD / 2};
+    gen_commands_post(&q, &typed);
+    render(5);
+    check("a typed phase: a quarter cycle plus n steps from frame 0 again (cycles)",
+          cycles(gen_tone_phase(&g, q.source[0], n) - ((uint64_t{1} << 62) + n * s2)), 0, 1e-15);
+    // two marked steps in one batch: the later one's frequency, the phase running on
+    const uint64_t nb = n, pb = gen_tone_phase(&g, q.source[0], n);
+    const uint32_t sb = g.n_sources;
+    GenCommand s3 = {GC_TONE_SET, 0, 1, 1, 1003.0, 0.25, kPiD / 2};
+    GenCommand s4 = {GC_TONE_SET, 0, 1, 1, 1004.0, 0.25, kPiD / 2};
+    gen_commands_post(&q, &s3);
+    gen_commands_post(&q, &s4);
+    render(3);
+    gen_commands_tone_reference(&q, 0, &i0, &p0, &st);
+    check("two marked steps in one batch: no source added (sources)", g.n_sources, sb, 0);
+    check("  the later one's frequency (64-bit units)", static_cast<double>(st - nco_step(1004.0, fs)), 0, 0);
+    check("  no jump at the batch's frame (64-bit units)", static_cast<double>(p0 - pb), 0, 0);
+    check("  at the batch's frame (frames after it)", static_cast<double>(i0 - nb), 0, 0);
+    // a marked step and a change of level in one batch: the step stays continuous, the level cross-fades at its phase
+    const uint64_t nc = n, pc = gen_tone_phase(&g, q.source[0], n);
+    GenCommand s5 = {GC_TONE_SET, 0, 1, 1, 1005.0, 0.25, kPiD / 2};
+    GenCommand lv = {GC_TONE_SET, 0, 1, 0, 1005.0, 0.2, kPiD / 2};
+    gen_commands_post(&q, &s5);
+    gen_commands_post(&q, &lv);
+    render(3);
+    check("a marked step and a change of level in one batch: the phase at the batch's frame runs on (cycles)",
+          cycles(gen_tone_phase(&g, q.source[0], nc) - pc), 0, 1e-15);
+    check("  the new level (peak)", q.amplitude[0], 0.2, 0);
+    check("  the new frequency (Hz)", q.freq[0], 1005.0, 0);
+    gen_free(&g);
+}
+
 // The filter on each generator source (interfaces.md, Section 25.3): codes 93 to 96 as the command thread runs them
 // (gen_filter.h, GfBank; engine_main.cpp only adds the stream and slot checks), with the queue and the render thread's
 // side applied block by block as output_render applies it.
@@ -1951,6 +2043,7 @@ int main() {
     check_posted_tones();
     check_no_ramp();
     check_coherence();
+    check_knob_step();
     check_gen_filter_commands();
     check_harmonics_command();
     check_arb_table();

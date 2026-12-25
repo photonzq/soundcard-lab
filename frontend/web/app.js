@@ -2026,7 +2026,7 @@ function fieldNote(id, bad) {
     return bad.length === 0;
 }
 
-function sendTone(on) {
+function sendTone(on, extra) {
     if (on && !fieldNote("tone-msg", badFields(["freq", "level"]))) return;
     if (!on) fieldNote("tone-msg", []);
     const mask = outputMask();
@@ -2037,8 +2037,9 @@ function sendTone(on) {
         return;
     }
     if (mask === 0) on = false;
-    send({type: "tone", on: on, freq_hz: parseFloat($("freq").value), dbfs: parseFloat($("level").value),
-          channels: mask, lock_fft_bin: $("tone-lock-bin").checked});
+    const m = {type: "tone", on: on, freq_hz: parseFloat($("freq").value), dbfs: parseFloat($("level").value),
+               channels: mask, lock_fft_bin: $("tone-lock-bin").checked};
+    send(Object.assign(m, extra || {}));  // extra: a knob's step marked continuous (framework_plan.md, Section 154)
     sentEdits(TONE_FIELDS);
     delete $("outs").dataset.edited;
 }
@@ -2065,10 +2066,12 @@ function follow(id, value, prop = "value") {
     if (String(el[prop]) !== String(value)) el[prop] = value;
 }
 
-// The tone generator's frequency knob (knob.js; interfaces.md, Section 8.8): a playing tone is retuned at each step as
-// a change of the field does (a short cross-fade), at most every 50 ms and the last value always sent; a tone that is
-// off keeps the value for Start tone. The largest frequency is the last millihertz below half the output's rate.
+// The tone generator's frequency knob (knob.js; interfaces.md, Section 8.8): a playing tone is retuned at each step
+// with its phase running on, the message marked continuous (framework_plan.md, Section 154), at most every 50 ms and
+// the last value always sent; a tone that is off keeps the value for Start tone. The largest frequency is the last
+// millihertz below half the output's rate. The level knob's steps go as a change of the field does (toneKnobSend).
 const toneKnobSend = Knob.throttle(() => sendTone(true), 50);
+const toneFreqKnobSend = Knob.throttle(() => sendTone(true, {continuous: true}), 50);
 const KNOB_TONE = {
     title: "Tone 1: frequency", input: $("freq"), unit: "Hz", decimals: 3, min: () => 1,
     max: () => {
@@ -2076,10 +2079,10 @@ const KNOB_TONE = {
         return fs > 0 ? (Math.ceil(fs / 2 * 1000) - 1) / 1000 : 1e6;
     },
     apply() {
-        if (state && state.tone && state.tone.on) toneKnobSend();
+        if (state && state.tone && state.tone.on) toneFreqKnobSend();
         else $("freq").dataset.edited = "1";
     },
-    status: () => (state && state.tone && state.tone.on ? "Each step retunes the tone (a short cross-fade)."
+    status: () => (state && state.tone && state.tone.on ? "Each step retunes the tone, its phase running on."
                                                          : "The tone is off: Start tone plays this frequency."),
 };
 

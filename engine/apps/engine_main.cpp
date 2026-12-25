@@ -2372,6 +2372,9 @@ int main(int argc, char** argv) {
                     c.freq_hz = f;
                     c.amplitude = a;
                     c.phase_rad = std::isfinite(r->args[2]) ? r->args[2] : 0.0;  // at output frame 0 (Section 8.6)
+                    // iargs[1] bit 0: a change of frequency with the phase running on, a knob's step; the phase in
+                    // args[2] is then not used (framework_plan.md, Section 154)
+                    c.continuous = (r->iargs[1] & 1) != 0 ? 1u : 0u;
                     // the outputs of the mask that the stream has; 0 plays on none, as a row that only modulates
                     // another (interfaces.md, Section 5; framework_plan.md, Section 119)
                     c.channel_mask = static_cast<uint32_t>(r->iargs[0]) & all_channels;
@@ -3938,6 +3941,24 @@ int main(int argc, char** argv) {
                     r->results[2] = static_cast<double>(p0 & 0xffffffffull);
                     r->results[3] = static_cast<double>(st);
                     reply(r, 0, "modulator reference");
+                    break;
+                }
+                if (kind == 4) {  // a tone's phase at output frame 0 (framework_plan.md, Section 154, Eq. 542)
+                    if (which < 0 || which >= static_cast<int64_t>(kMaxTones)) {
+                        fail(r, &status, 2, "no such tone");
+                        break;
+                    }
+                    uint64_t i0 = 0, p0 = 0, st = 0;
+                    if (!gen_commands_tone_reference(queue, static_cast<uint32_t>(which), &i0, &p0, &st) || st == 0) {
+                        fail(r, &status, 3, "no phase: not playing");
+                        break;
+                    }
+                    const uint64_t origin = p0 - i0 * st;  // wrapping: the phase the tone has at frame 0
+                    r->results[0] = static_cast<double>(i0);
+                    r->results[1] = static_cast<double>(origin >> 32);
+                    r->results[2] = static_cast<double>(origin & 0xffffffffull);
+                    r->results[3] = static_cast<double>(st);
+                    reply(r, 0, "phase at frame 0");
                     break;
                 }
                 if (!((kind == 0 && which >= 0 && which < kMaxTones) ||

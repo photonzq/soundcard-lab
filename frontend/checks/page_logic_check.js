@@ -3015,7 +3015,7 @@ console.log("the tone generator's frequency knob");
     deliver(JSON.stringify(Object.assign({}, state0, {tone: {on: true, freq_hz: 1001, dbfs: -20, channels: 1,
                                                              applied_dbfs: -20, message: ""}})));
     check(`the tone playing: the dialog says a step retunes it ("${elements["knob-note"].textContent}")`,
-          elements["knob-note"].textContent === "Each step retunes the tone (a short cross-fade)." ? 1 : 0, 1, 0);
+          elements["knob-note"].textContent === "Each step retunes the tone, its phase running on." ? 1 : 0, 1, 0);
     queryAll["#outs input"] = [{checked: true}, {checked: false}];
     run("Knob.choose(-1)");
     check(`the 100 mHz digit chosen ("${elements["knob-step"].textContent}")`,
@@ -3023,8 +3023,9 @@ console.log("the tone generator's frequency knob");
     n0 = sent.length;
     fire("knob-plus");
     const m = sent[sent.length - 1];
-    check("the tone playing, +: one tone message with 1001.1 Hz, on (1 = yes)",
-          sent.length - n0 === 1 && m.type === "tone" && m.on === true && m.freq_hz === 1001.1 ? 1 : 0, 1, 0);
+    check("the tone playing, +: one tone message with 1001.1 Hz, on, marked continuous (1 = yes)",
+          sent.length - n0 === 1 && m.type === "tone" && m.on === true && m.freq_hz === 1001.1 &&
+          m.continuous === true ? 1 : 0, 1, 0);
     delete queryAll["#outs input"];
     fire("knob-close");
     check("Close shuts the dialog (1 = open)", elements["knob-dialog"].open ? 1 : 0, 0, 0);
@@ -3053,8 +3054,8 @@ console.log("the tone generator's level knob");
     n0 = sent.length;
     fire("knob-plus");
     let m = sent[sent.length - 1];
-    check("the tone playing, +: the tone message with -18 dBFS (1 = yes)",
-          sent.length - n0 === 1 && m.type === "tone" && m.dbfs === -18 ? 1 : 0, 1, 0);
+    check("the tone playing, +: the tone message with -18 dBFS, not marked continuous (1 = yes)",
+          sent.length - n0 === 1 && m.type === "tone" && m.dbfs === -18 && m.continuous === undefined ? 1 : 0, 1, 0);
     run("Knob.choose(2)");
     fire("knob-minus");
     fire("knob-minus");

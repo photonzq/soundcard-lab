@@ -2,9 +2,11 @@
 // posts changes into a single-producer, single-consumer queue; the render thread drains it at the first index of each
 // block, in output_render, before gen_render, so that the generator is only ever touched by the render thread.
 //
-// Tones (codes 20 and 21) work through the generator's own interface: a new tone starts with a ramp; a frequency change
-// is the phase-continuous retune; an amplitude or channel change cross-fades the old tone's ramp-out into a new tone's
-// ramp-in at the same frequency and phase, so that the output never steps; a tone that is switched off ramps out.
+// Tones (codes 20 and 21) work through the generator's own interface: a new tone starts with a ramp; a change of its
+// frequency or phase cross-fades into the tone at its phase counted from output frame 0 (interfaces.md, Section 8.6),
+// except a change of frequency marked continuous, a knob's step, which is the phase-continuous retune
+// (framework_plan.md, Section 154); an amplitude or channel change cross-fades the old tone's ramp-out into a new
+// tone's ramp-in at the same frequency and phase, so that the output never steps; a tone switched off ramps out.
 //
 // The other sources (codes 40 to 42) are built whole by the command thread on a staging generator (gen_commands_build),
 // including the tables of the periodic noise, the multitone and the maximum-length sequence, so that the render thread
@@ -73,7 +75,7 @@ struct GenCommand {
     uint32_t kind;          // GenCommandKind
     uint32_t tone;          // the tone number (tone commands) or the source number (source commands)
     uint32_t channel_mask;  // tones
-    uint32_t reserved;
+    uint32_t continuous;    // tones: 1 = a change of frequency keeps the phase running (framework_plan.md, Section 154)
     double freq_hz;         // tones
     double amplitude;       // tones: peak, full scale = 1
     double phase_rad;       // tones: the phase at output frame 0 (interfaces.md, Section 8.6)

@@ -2906,10 +2906,16 @@ document.addEventListener("keydown", e => {
 });
 $("src-dialog").addEventListener("close", () => { editing = null; });
 ["t-freq", "t-level", "t-lock-bin", "t-phase"].forEach(id => $(id).addEventListener("change", () => send(toneMessage())));
-// The tone dialog's frequency knob (knob.js; interfaces.md, Section 8.8): each step sends the tone's settings as a change
-// of the field does (a playing tone cross-fades), at most every 50 ms and the last value always sent. The largest
-// frequency is the last millihertz below half the output's rate.
-const toneKnobSend = Knob.throttle(() => send(toneMessage()), 50);
+// The tone dialog's frequency knob (knob.js; interfaces.md, Section 8.8): each step sends the tone's frequency and
+// level marked continuous and without the phase, so that a playing tone's phase runs on through the step and its new
+// phase from frame 0 comes back in the state (framework_plan.md, Section 154); at most every 50 ms and the last value
+// always sent. The largest frequency is the last millihertz below half the output's rate.
+function knobToneMessage() {
+    const m = toneMessage({continuous: true});
+    delete m.phase_deg;
+    return m;
+}
+const toneKnobSend = Knob.throttle(() => send(knobToneMessage()), 50);
 const KNOB_TONE = {
     title: () => `Tone ${toneIndex + 1}: frequency`, input: $("t-freq"), unit: "Hz", decimals: 3, min: () => 1,
     max: () => {
@@ -2917,7 +2923,7 @@ const KNOB_TONE = {
         return fs > 0 ? (Math.ceil(fs / 2 * 1000) - 1) / 1000 : 1e6;
     },
     apply() { toneKnobSend(); },
-    status: () => (state && curTone() && curTone().on ? "Each step retunes the tone (a short cross-fade)."
+    status: () => (state && curTone() && curTone().on ? "Each step retunes the tone, its phase running on."
                                                       : "The tone is off: each step sets the frequency it starts at."),
 };
 $("t-freq-knob").addEventListener("click", () => Knob.open(KNOB_TONE, $("t-freq-knob")));

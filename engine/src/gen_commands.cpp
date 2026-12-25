@@ -256,6 +256,29 @@ static void tone_set(GenCommandQueue* q, Generator* g, const GenCommand* c, uint
         g->src[n].coherent = 1;
         tone_filter(q, g, n, t);
         q->source[t] = n;
+    } else if (c->continuous) {
+        // A knob's step (framework_plan.md, Section 154, case B2): the phase runs on through the change of frequency,
+        // with no cross-fade, and the tone stays a tone counted from frame 0, at the phase p(index) - index * step'
+        // there (Eq. 542), which code 77 gives (kind 4). The phase in the command is not used, and the phase last set
+        // stays the one later commands are compared with, so that a change of level that sends it again keeps the
+        // phase as it runs. A change of level or outputs in the same command cross-fades at the running phase.
+        if (c->freq_hz != q->freq[t]) {
+            if (!gen_retune_now(g, s, c->freq_hz, index)) return;
+            q->freq[t] = c->freq_hz;
+        }
+        if (c->amplitude != q->amplitude[t] || c->channel_mask != q->mask[t]) {
+            const uint64_t phase = gen_tone_phase(g, s, index);
+            const double rad = static_cast<double>(phase) * (2.0 * kPiD / kTwoTo64);
+            const int n = gen_add_tone(g, c->channel_mask, c->freq_hz, c->amplitude, rad, index, UINT64_MAX,
+                                       q->ramp_frames);
+            if (n < 0) return;  // no free source: the level stays as it was
+            tone_filter(q, g, n, t);
+            g->src[s].stop_index = index;
+            q->source[t] = n;
+            q->amplitude[t] = c->amplitude;
+            q->mask[t] = c->channel_mask;
+        }
+        return;
     } else if (c->freq_hz != q->freq[t] || c->phase_rad != q->phase[t]) {
         // A new frequency or phase: cross-fade into the tone at its phase from the origin, so that it keeps its
         // relation to the other sources (a phase-continuous retune would lose it; the lock-in's controller retunes
@@ -469,6 +492,12 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
             case GC_TONE_SET:
             case GC_TONE_OFF:
                 if (c->tone < kMaxTones) {
+                    // a knob's step stays continuous when a later command of the same batch keeps its frequency and
+                    // phase, a change of level for instance (framework_plan.md, Section 154)
+                    const bool keep = have[c->tone] && latest[c->tone].continuous != 0 &&
+                                      c->freq_hz == latest[c->tone].freq_hz &&
+                                      c->phase_rad == latest[c->tone].phase_rad;
+                    latest[c->tone].continuous = c->kind == GC_TONE_SET && (c->continuous != 0 || keep) ? 1u : 0u;
                     latest[c->tone].kind = c->kind;
                     latest[c->tone].tone = c->tone;
                     latest[c->tone].channel_mask = c->channel_mask;

@@ -1145,6 +1145,113 @@ static void pulse_width_checks() {
     delete in;
 }
 
+// 12. A knob's step (framework_plan.md, Section 154): a tone message marked continuous sends TONE_SET with iargs[1] =
+// 1 while the tone plays, takes no phase from the message, and reads the tone's phase at frame 0 back from code 77
+// (kind 4) once the reference's step is the frequency sent; a typed change goes as before, with the phase read back.
+static double g_ks_freq[4] = {};
+
+static void knob_step_stand_in(uint32_t code, uint32_t target, const std::vector<double>& args,
+                               const std::vector<int64_t>& iargs, const char* text, CmdResult* out) {
+    std::lock_guard<std::mutex> lk(g_hook_mu);
+    g_sent.push_back(SentCommand{code, target, args, iargs, text});
+    out->status = CS_DONE;
+    out->result_code = 0;
+    std::snprintf(out->reply, sizeof(out->reply), "ok");
+    for (double& r : out->results) r = 0.0;
+    if (code == CMD_TONE_SET && target < 4) {
+        g_ks_freq[target] = args[0];
+        out->results[0] = 96000.0;
+        out->results[1] = args[1];
+    } else if (code == CMD_GEN_REFERENCE && iargs.size() >= 2 && iargs[0] == 4 && iargs[1] >= 0 && iargs[1] < 4) {
+        // as the engine answers kind 4: the step of the frequency last sent, and a phase at frame 0 of 0.3 cycle for
+        // tone 1, a tenth of a cycle more for each further tone
+        const double cyc = 0.3 + 0.1 * static_cast<double>(iargs[1]);
+        const uint64_t origin = static_cast<uint64_t>(cyc * 18446744073709551616.0);
+        out->results[0] = 96480.0;
+        out->results[1] = static_cast<double>(origin >> 32);
+        out->results[2] = static_cast<double>(origin & 0xffffffffull);
+        out->results[3] = std::round(g_ks_freq[iargs[1]] / 48000.0 * 18446744073709551616.0);
+    }
+}
+
+static void knob_step_checks() {
+    std::printf("12. A knob's step: marked continuous, the tone's phase from frame 0 read back\n");
+    gw_lock();
+    json_store_init(&G->store);
+    gen_init();
+    genfilter_init();
+    gw_set_command_hook(knob_step_stand_in);
+    std::shared_ptr<EngineLink> fake(new EngineLink(), [](EngineLink* e) { delete e; });
+    StreamMap* in = new StreamMap();
+    in->rate = 48000;
+    in->channels = 2;
+    G->engine = fake;
+    G->stream = in;
+    set_output(1);
+    const double rad = 3.14159265358979323846 / 180.0;
+    const auto sent = [](uint32_t code, uint32_t target) {  // the commands of one code and target since the last clear
+        std::lock_guard<std::mutex> lk(g_hook_mu);
+        std::vector<SentCommand> v;
+        for (const SentCommand& s : g_sent)
+            if (s.code == code && s.target == target) v.push_back(s);
+        return v;
+    };
+    const auto clear = []() {
+        std::lock_guard<std::mutex> lk(g_hook_mu);
+        g_sent.clear();
+    };
+    clear();
+    page_says("{\"type\": \"tone\", \"on\": true, \"freq_hz\": 1000, \"dbfs\": -20, \"channels\": 1, "
+              "\"phase_deg\": 90}");
+    auto t = sent(CMD_TONE_SET, 0);
+    check_num("tone 1 started: TONE_SET sent (commands)", static_cast<double>(t.size()), 1, 0);
+    check_num("  not marked, since it did not play (integer arguments)",
+              t.empty() ? -1.0 : static_cast<double>(t[0].iargs.size()), 1, 0);
+    check_num("  no reference read (commands)", static_cast<double>(sent(CMD_GEN_REFERENCE, 0).size()), 0, 0);
+    clear();
+    page_says("{\"type\": \"tone\", \"freq_hz\": 1001, \"dbfs\": -20, \"continuous\": true}");
+    t = sent(CMD_TONE_SET, 0);
+    check_num("a knob step of the playing tone 1: TONE_SET sent (commands)", static_cast<double>(t.size()), 1, 0);
+    check_num("  marked: iargs[1]", t.size() == 1 && t[0].iargs.size() > 1 ? static_cast<double>(t[0].iargs[1]) : -1.0,
+              1, 0);
+    check_num("  at 1001 Hz", t.size() == 1 ? t[0].args[0] : -1.0, 1001, 0);
+    const auto refs = sent(CMD_GEN_REFERENCE, 0);
+    check_num("  the reference read back with kind 4 for tone 1 (1 = yes)",
+              !refs.empty() && refs.back().iargs.size() >= 2 && refs.back().iargs[0] == 4 && refs.back().iargs[1] == 0
+                  ? 1.0 : 0.0, 1, 0);
+    check_num("  the tone's phase is the one read back (degrees)", gen_tone_data(0)->phase_deg, 108.0, 1e-9);
+    clear();
+    page_says("{\"type\": \"tone\", \"freq_hz\": 1002, \"dbfs\": -20, \"phase_deg\": 45, \"continuous\": true}");
+    t = sent(CMD_TONE_SET, 0);
+    check_num("a knob step that carries a phase: the phase sent is the tone's, not the message's (degrees)",
+              t.size() == 1 ? t[0].args[2] / rad : -1.0, 108.0, 1e-9);
+    clear();
+    page_says("{\"type\": \"tone\", \"freq_hz\": 1003, \"dbfs\": -20}");
+    t = sent(CMD_TONE_SET, 0);
+    check_num("a typed change: not marked (integer arguments)",
+              t.size() == 1 ? static_cast<double>(t[0].iargs.size()) : -1.0, 1, 0);
+    check_num("  the phase sent is the tone's, as read back (degrees)", t.size() == 1 ? t[0].args[2] / rad : -1.0,
+              108.0, 1e-9);
+    check_num("  no reference read (commands)", static_cast<double>(sent(CMD_GEN_REFERENCE, 0).size()), 0, 0);
+    clear();
+    page_says("{\"type\": \"tone\", \"index\": 1, \"freq_hz\": 2001, \"dbfs\": -20, \"continuous\": true}");
+    check_num("tone 2 off, a knob step: nothing sent (commands)", static_cast<double>(sent(CMD_TONE_SET, 1).size()),
+              0, 0);
+    page_says("{\"type\": \"tone\", \"index\": 1, \"on\": true, \"freq_hz\": 2001, \"dbfs\": -20, \"channels\": 2}");
+    clear();
+    page_says("{\"type\": \"tone\", \"index\": 1, \"freq_hz\": 2002, \"dbfs\": -20, \"continuous\": true}");
+    t = sent(CMD_TONE_SET, 1);
+    check_num("tone 2 playing, a knob step: marked (iargs[1])",
+              t.size() == 1 && t[0].iargs.size() > 1 ? static_cast<double>(t[0].iargs[1]) : -1.0, 1, 0);
+    check_num("  its phase read back (degrees)", gen_tone_data(1)->phase_deg, 144.0, 1e-9);
+    gw_set_command_hook(nullptr);
+    G->engine.reset();
+    G->stream = nullptr;
+    G->have_state = false;
+    gw_unlock();
+    delete in;
+}
+
 int main() {
     std::string dir = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/";
     yyjson_doc* dd = read_file(dir + "gen_design.json");
@@ -1166,6 +1273,7 @@ int main() {
     no_output_checks();
     multitone_text_checks();
     pulse_width_checks();
+    knob_step_checks();
     yyjson_doc_free(dd);
     yyjson_doc_free(mdoc);
     std::printf("%d of %d checks failed\n", g_failed, g_count);

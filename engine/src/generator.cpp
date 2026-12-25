@@ -718,6 +718,21 @@ static uint64_t tone_step_at(const ToneState* t, uint64_t n) {
 
 uint64_t gen_tone_phase(const Generator* g, int source, uint64_t n) { return tone_phase_at(&g->src[source].tone, n); }
 
+bool gen_retune_now(Generator* g, int source, double freq_hz, uint64_t at_index) {
+    if (source < 0 || static_cast<uint32_t>(source) >= g->n_sources) return false;
+    Source* s = &g->src[source];
+    if (s->kind != SRC_TONE && s->kind != SRC_WAVE && !(s->kind == SRC_TABLE && s->table_play != TABLE_NATIVE))
+        return false;
+    ToneState* t = &s->tone;
+    if (t->pending && t->pending_index <= at_index) tone_fold(t, at_index);  // reached: the tone's own from now on
+    if (at_index < t->index0) return false;
+    t->pending = true;  // a change still waiting beyond at_index is replaced: this one comes first
+    t->pending_index = at_index;
+    t->pending_step = nco_step(freq_hz, g->sample_rate);
+    t->pending_jump = 0;
+    return true;
+}
+
 // A tone's sine at frame n, through its slot's filter when it has one (gen_filter.h, plan Eq. 87): the tone's own
 // phase is unchanged, the filter adds its phase and scales by its magnitude. dphi is the row's phase term (gen_mod.h,
 // plan Eq. 396) as a 64-bit phase, added after the filter's response at the tone's own step.

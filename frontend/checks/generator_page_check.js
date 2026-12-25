@@ -565,8 +565,9 @@ check("the trigger choices: free running and outputs 1 and 2, before the phase c
     fire(elements["knob-plus"], "click");
     const m = sent[sent.length - 1];
     check(`+: the field ("${elements["t-freq"].value}")`, elements["t-freq"].value === "1001.000" ? 1 : 0, 1, 0);
-    check("+: the tone's settings sent with 1001 Hz, for tone 1 (1 = yes)",
-          sent.length - n0 === 1 && m.type === "tone" && m.freq_hz === 1001 && m.index === undefined ? 1 : 0, 1, 0);
+    check("+: the tone's frequency sent with 1001 Hz, marked continuous and without the phase, for tone 1 (1 = yes)",
+          sent.length - n0 === 1 && m.type === "tone" && m.freq_hz === 1001 && m.index === undefined &&
+          m.continuous === true && m.phase_deg === undefined ? 1 : 0, 1, 0);
     fire(elements["knob-close"], "click");
     check("Close shuts the knob dialog (1 = open)", elements["knob-dialog"].open ? 1 : 0, 0, 0);
     (docListeners.keydown || []).forEach(fn => fn({key: "Escape", defaultPrevented: false}));

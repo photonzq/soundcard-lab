@@ -642,10 +642,49 @@ void gen_resolve_tone_freq() {
 
 // ---- tones (gateway.py, _tone and _extra_tone) ------------------------------------------------------------------------
 
-static void tone_send(GenTone& t, uint32_t target, bool on, const std::string& label) {
+// After a knob's step (framework_plan.md, Section 154): the tone's new phase counted from output frame 0, from code 77
+// (kind 4: p(n0) - n0 * step, Eq. 542) once the render thread has applied the step, which shows as the reference's
+// step being the new frequency's; it becomes the tone's phase_deg, so that the phase field, the row and a preset say
+// what plays. A newer step of the same tone leaves an older task's answer unused; a tone that stopped ends the task.
+static int g_phase_tasks = 0;
+static uint64_t g_phase_gen[kMaxTones] = {};
+
+static void phase_readback(uint32_t target, double freq_hz) {
+    if (target >= kMaxTones) return;
+    const uint64_t generation = ++g_phase_gen[target];
+    ++g_phase_tasks;
+    gw_spawn([target, freq_hz, generation]() {
+        for (int round = 0; round < 40 && generation == g_phase_gen[target]; ++round) {
+            const CmdResult r = gw_cmd(CMD_GEN_REFERENCE, 0, {}, {4, static_cast<int64_t>(target)}, "", 1.0);
+            if (generation != g_phase_gen[target]) break;  // the lock was released while it waited
+            if (!cmd_ok(&r)) {
+                if (r.result_code == 3) break;  // the tone does not play
+            } else {
+                const int o = gw_output_slot();
+                const double fs = o >= 0 && G->have_state ? static_cast<double>(G->state.streams[o].sample_rate) : 0.0;
+                // the step as a double is exact to 1e-16 of the frequency: far below the knob's 1 mHz
+                if (fs > 0.0 && std::fabs(r.results[3] / 18446744073709551616.0 * fs - freq_hz) < 1e-6) {
+                    const uint64_t origin = (static_cast<uint64_t>(r.results[1]) << 32) |
+                                            static_cast<uint64_t>(r.results[2]);
+                    GenTone* t = gen_tone_data(static_cast<int>(target));
+                    if (t != nullptr) t->phase_deg = static_cast<double>(origin) * (360.0 / 18446744073709551616.0);
+                    G->state_dirty = true;
+                    break;
+                }
+            }
+            gw_sleep(0.005);  // the step waits for the render thread's next block
+        }
+        --g_phase_tasks;
+    });
+}
+
+static void tone_send(GenTone& t, uint32_t target, bool on, const std::string& label, bool step = false) {
     CmdResult r;
+    // a knob's step of a tone that plays: the phase runs on through the change (iargs[1] bit 0; Section 154)
+    const bool marked = step && on && t.on;
     if (on) {
         GenCommandArgs a = gen_tone_command(t);
+        if (marked) a.iargs.push_back(1);
         r = gw_cmd_v(CMD_TONE_SET, target, a.args, a.iargs, "", 2.0);
     } else if (t.on) {
         r = gw_cmd(CMD_TONE_OFF, target);
@@ -655,6 +694,7 @@ static void tone_send(GenTone& t, uint32_t target, bool on, const std::string& l
     output_command_sent();
     note_answer(&g_unsure_tones, target, r);
     if (cmd_ok(&r)) {
+        if (marked) phase_readback(target, t.freq_hz);
         t.on = on;
         t.applied_dbfs = on && r.results[1] > 0 ? 20.0 * std::log10(r.results[1]) : NAN;
         t.message = r.reply;
@@ -687,7 +727,9 @@ void gen_tone_message(const Msg* m) {
     if (mhas(m, "lock_fft_bin")) t.lock_fft_bin = mbool(m, "lock_fft_bin", false);
     if (mhas(m, "dbfs")) t.dbfs = mnum(m, "dbfs", NAN);
     if (mhas(m, "channels") && !msg_int(m, "channels", kind.c_str(), &t.channels)) return;
-    if (mhas(m, "phase_deg")) t.phase_deg = py_mod(mnum(m, "phase_deg", 0.0), 360.0);  // absent: kept (Section 8.6)
+    const bool step = mbool(m, "continuous", false);  // a knob's step: no phase taken from it (Section 154)
+    if (mhas(m, "phase_deg") && !step)
+        t.phase_deg = py_mod(mnum(m, "phase_deg", 0.0), 360.0);  // absent: kept (Section 8.6)
     gen_resolve_tone_freq();
     bool on = mbool(m, "on", t.on);
     if (!G->engine) {
@@ -698,7 +740,7 @@ void gen_tone_message(const Msg* m) {
         t.message = "frequency or level is not a number";
         return;
     }
-    tone_send(t, 0, on, "tone 1");
+    tone_send(t, 0, on, "tone 1", step);
 }
 
 void gen_extra_tone_message(const Msg* m) {
@@ -709,7 +751,8 @@ void gen_extra_tone_message(const Msg* m) {
     if (mhas(m, "freq_hz")) t.freq_hz = mnum(m, "freq_hz", NAN);
     if (mhas(m, "dbfs")) t.dbfs = mnum(m, "dbfs", NAN);
     if (mhas(m, "channels") && !msg_int(m, "channels", kind.c_str(), &t.channels)) return;
-    if (mhas(m, "phase_deg")) t.phase_deg = py_mod(mnum(m, "phase_deg", 0.0), 360.0);
+    const bool step = mbool(m, "continuous", false);  // a knob's step: no phase taken from it (Section 154)
+    if (mhas(m, "phase_deg") && !step) t.phase_deg = py_mod(mnum(m, "phase_deg", 0.0), 360.0);
     bool on = mbool(m, "on", t.on);
     G->state_dirty = true;
     if (!G->engine) {
@@ -720,7 +763,7 @@ void gen_extra_tone_message(const Msg* m) {
         t.message = "frequency or level is not a number";
         return;
     }
-    tone_send(t, static_cast<uint32_t>(k), on, "tone " + std::to_string(k + 1));
+    tone_send(t, static_cast<uint32_t>(k), on, "tone " + std::to_string(k + 1), step);
 }
 
 static void handle_with(const char* json, void (*fn)(const Msg*)) {
@@ -1872,7 +1915,7 @@ void gen_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
 // the Python gateway spawns them, so that the main loop does not wait for the engine).
 static int g_tasks = 0;
 
-int gen_tasks() { return g_tasks; }
+int gen_tasks() { return g_tasks + g_phase_tasks; }
 
 void gen_poll() {
     ++g_tasks;
