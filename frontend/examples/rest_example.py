@@ -9,7 +9,8 @@ The gateway must be running (start.ps1 or start.sh) with an input stream open. T
 generator, at --freq and at --dbfs (peak, dB re full scale), until the example ends, unless --keep-tone leaves it on.
 The message names no outputs and no bin lock, which therefore stay as the gateway holds them (fields left out keep
 their value): outputs 1 and 2 by default, or what the Generator page set last. --save writes STEM.png (600 dpi) and
-STEM.pdf; --no-show draws no window.
+STEM.pdf; --no-show draws no window. At its end the example asks for no views, also after an error, since the views
+of a program's page last after the program has ended (interfaces.md, Section 39.1).
 
 It needs Python 3.9 or later with NumPy and Matplotlib; the HTTP requests use the standard library alone. The three
 routes it uses:
@@ -90,6 +91,18 @@ def decode(frame):
 
 # ---- the run -----------------------------------------------------------------------------------------------------------
 
+# A views message that asks for nothing: the four views a page has by default named off, and the others, left out, off
+# (interfaces.md, Section 8, the views row). The views of a program's page last until it changes them, after the program
+# has ended (interfaces.md, Section 39.1), so the example sends this at its end, also after an error.
+NO_VIEWS = dict(type="views", scope=False, spectrum=False, spectrogram=False, readout=False)
+
+
+def views_off(gw):
+    try:
+        gw.message(**NO_VIEWS)
+    except (OSError, RuntimeError):
+        pass  # the gateway cannot be reached or refused it: there is nothing more the program can do
+
 
 def refused(answer):
     """The replies of the answer that say the gateway or the engine refused (interfaces.md, Section 8.3)."""
@@ -97,6 +110,13 @@ def refused(answer):
 
 
 def measure(gw, freq, dbfs, keep_tone):
+    try:
+        return measure_views_on(gw, freq, dbfs, keep_tone)
+    finally:
+        views_off(gw)
+
+
+def measure_views_on(gw, freq, dbfs, keep_tone):
     state = gw.state()
     if state.get("input") is None:
         raise RuntimeError("the gateway has no input stream open: open one from the pages' Settings")

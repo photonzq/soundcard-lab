@@ -10984,6 +10984,13 @@ program sends `views` again or the gateway starts again. Both example programs l
    asks for them again, and $T$ is a setting to choose.
 3. *Both.* The examples clean up, and the lapse catches what a program leaves.
 
+**Decided: the program's own duty.** The user chose the first way: a program closes what it opened, as it would release
+an instrument's settings. Both examples end with a views message that asks for nothing (`views_off`), in a `finally`
+that runs also after an error or Ctrl-C. The stand-in check (`scripts_archive/remote_fra_example/standin_check.py`)
+sees it as the FRA example's last message after a complete run and after a failed one, all passed, and
+`frontend/checks/remote_live_check.py` ran both examples against an engine and a gateway, all passed; through the
+laptop's loudspeaker and microphone the FRA example's run completed this time, 7 points from 200 Hz to 2 kHz.
+
 ## 51. Eight additions on what the program already computes
 
 The comparison with HP's dynamic signal analysers (`hp_dsa_comparison.md`, Section 6) found eight gaps whose

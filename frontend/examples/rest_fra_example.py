@@ -20,8 +20,9 @@ The run is one request: POST /api/v1/message?wait=S with {"type": "fra", "action
 has ended (complete, cancelled or failed) or after S seconds (--timeout), with the FRA's reply among the answer's
 messages. Ctrl-C cancels the run. The status and the result come from GET /api/v1/traces/fra_status and
 /api/v1/traces/fra_result, which the program's page receives because it shows the view "fra" (an FRA start is taken
-only from a page that shows it, interfaces.md, Section 8). Exit code 0 for a complete run, 2 for a run that ended
-without a result, 1 for an error.
+only from a page that shows it, interfaces.md, Section 8); at its end the example asks for no views again, also after
+an error, since the views of a program's page last after the program has ended (interfaces.md, Section 39.1). Exit
+code 0 for a complete run, 2 for a run that ended without a result, 1 for an error.
 
 It needs Python 3.9 or later with NumPy and Matplotlib; the HTTP requests use the standard library alone."""
 import argparse
@@ -87,6 +88,19 @@ ROW_FREQ, ROW_GAIN, ROW_PHASE, ROW_SNR = 0, 1, 2, 10  # frequency (Hz), gain (dB
 END_STATES = ("complete", "cancelled", "failed")
 
 
+# A views message that asks for nothing: the four views a page has by default named off, and the others, left out, off
+# (interfaces.md, Section 8, the views row). The views of a program's page last until it changes them, after the program
+# has ended (interfaces.md, Section 39.1), so the example sends this at its end, also after an error.
+NO_VIEWS = dict(type="views", scope=False, spectrum=False, spectrogram=False, readout=False)
+
+
+def views_off(gw):
+    try:
+        gw.message(**NO_VIEWS)
+    except (OSError, RuntimeError):
+        pass  # the gateway cannot be reached or refused it: there is nothing more the program can do
+
+
 class RunEnded(Exception):
     """The run ended without a result (cancelled or failed)."""
 
@@ -97,6 +111,13 @@ def row(result, k):
 
 
 def measure(gw, args):
+    try:
+        return measure_views_on(gw, args)
+    finally:
+        views_off(gw)
+
+
+def measure_views_on(gw, args):
     state = gw.state()
     inp, out = state.get("input"), state.get("output")
     if inp is None or out is None:
@@ -151,12 +172,18 @@ COLORS = {"primary": "#385C9E", "warm_accent": "#9E403D", "text": "#272727", "ax
           "background": "#FFFFFF"}
 
 
+def dwell_text(result):
+    lo = result.get("dwell_ms", 0)
+    hi = result.get("dwell_max_ms", lo)
+    return f"Dwell: {lo:g} ms" if hi == lo else f"Dwell: {lo:g} to {hi:g} ms"
+
+
 def plot(state, result, args):
     import matplotlib
     if args.no_show:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from matplotlib.ticker import LogFormatterMathtext
+    from matplotlib.ticker import LogFormatterMathtext, LogFormatterSciNotation
     plt.rcParams.update({
         "figure.facecolor": COLORS["background"], "axes.facecolor": COLORS["background"],
         "axes.edgecolor": COLORS["axes"], "axes.labelcolor": COLORS["text"], "text.color": COLORS["text"],
@@ -182,6 +209,8 @@ def plot(state, result, args):
     for ax in (ax_g, ax_p):
         ax.set_xscale("log")
         ax.xaxis.set_major_formatter(LogFormatterMathtext())
+        # within two decades some minor ticks labelled too (2 x 10^2, 5 x 10^2, ...), else a narrow band shows one label
+        ax.xaxis.set_minor_formatter(LogFormatterSciNotation(labelOnlyBase=False, minor_thresholds=(2, 0.5)))
         ax.set_xlabel(r"Frequency, $f$ (Hz)")
     ax_g.set_ylabel(r"Gain, $|H|$ (dB)")
     ax_p.set_ylabel(r"Phase, $\arg H$ (°)")
@@ -193,10 +222,11 @@ def plot(state, result, args):
              f"Level: {minus(result.get('level_dbfs', args.dbfs))} dBFS",
              f"Output {result.get('output', 0) + 1}, response input {result.get('response', 0) + 1}",
              f"Reference: {ref}",
-             f"Dwell: {result.get('dwell_ms', 0):g} to {result.get('dwell_max_ms', result.get('dwell_ms', 0)):g} ms",
+             dwell_text(result),
              f"Input rate: {state['input']['rate'] / 1000:g} kHz"]
     if snr is not None and np.isfinite(snr).any():
-        lines.append(f"SNR: {np.nanmin(snr):.0f} to {np.nanmax(snr):.0f} dB")
+        lo, hi = f"{np.nanmin(snr):.0f}", f"{np.nanmax(snr):.0f}"
+        lines.append(f"SNR: {lo} dB" if lo == hi else f"SNR: {lo} to {hi} dB")
     if result.get("normalized"):
         lines.append("Gain relative to 1 kHz")
     legend = notes.legend(*ax_g.get_legend_handles_labels(), loc="upper left", bbox_to_anchor=(0.0, 1.0),

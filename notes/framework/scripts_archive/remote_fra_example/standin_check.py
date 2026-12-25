@@ -3,7 +3,8 @@ Section 39), with no engine and nothing played: the state with an input and an o
 FRA's reply among its messages, the status complete, and under fra_result first a partial result of the run and then
 the final one (a first-order low-pass at 2 kHz, Section 13's thirteen rows over 15 points). Checks that the example
 skips the partial result, prints the 15 points, writes its PNG and PDF, and exits 0; and that a run whose status ends
-failed exits 2 with the status's message. Prints ok or FAIL per check.
+failed exits 2 with the status's message; and that both end with a views message that asks for nothing, since a
+program's views last after it has ended (interfaces.md, Section 39.1). Prints ok or FAIL per check.
 
     python standin_check.py <repository root> <output folder>"""
 import json
@@ -43,6 +44,7 @@ def result(run, partial):
 class StandIn(BaseHTTPRequestHandler):
     phase = "complete"
     starts = []
+    posts = []
     result_seq = 0
 
     def log_message(self, *a):
@@ -79,6 +81,7 @@ class StandIn(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length", "0"))
         msg = json.loads(self.rfile.read(n))
+        StandIn.posts.append(msg)
         messages = []
         if msg.get("type") == "fra" and msg.get("action") == "start":
             StandIn.starts.append(msg)
@@ -108,6 +111,9 @@ check("no outputs mask sent without --outputs", "outputs" not in start)
 table = [ln for ln in r.stdout.splitlines() if ln.strip() and ln.strip()[0].isdigit()]
 check("the final result's 15 points printed, not the partial result's 5", len(table) == 15, len(table))
 check("the PNG and the PDF written", stem.with_suffix(".png").is_file() and stem.with_suffix(".pdf").is_file(), stem)
+NO_VIEWS = {"type": "views", "scope": False, "spectrum": False, "spectrogram": False, "readout": False}
+check("its last message asks for no views", StandIn.posts and StandIn.posts[-1] == NO_VIEWS,
+      StandIn.posts[-1] if StandIn.posts else None)
 
 print("a failed run")
 StandIn.phase = "failed"
@@ -115,6 +121,8 @@ r = subprocess.run([sys.executable, str(example), "--url", url, "--no-show"], ca
                    timeout=120)
 check("exit code 2", r.returncode == 2, r.returncode)
 check("the status's message said", "No alignment signal found." in r.stderr, r.stderr.strip())
+check("its last message asks for no views, after the failed run too", StandIn.posts and StandIn.posts[-1] == NO_VIEWS,
+      StandIn.posts[-1] if StandIn.posts else None)
 server.shutdown()
 print(f"{len(FAILED)} failed" if FAILED else "all checks passed")
 sys.exit(1 if FAILED else 0)
