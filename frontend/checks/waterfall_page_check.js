@@ -5,8 +5,8 @@
 // Section 80.3): the picture copied one step toward the front, the new slice drawn behind what is there with
 // destination-over, its stroke before its fill, and every slice drawn again, back to front, at the times the plan
 // gives; the picture under the left and lower margins and the reports of slices dropped while they could still show
-// (Section 142.4); the slices of one message added by one shift (Section 150.4, case F). No browser is used; the
-// drawing calls are recorded, not rendered.
+// (Section 142.4); the slices of one message added by one shift, and no frame for a message that adds no slice
+// (Section 150.4, case F). No browser is used; the drawing calls are recorded, not rendered.
 //
 //     node frontend/checks/waterfall_page_check.js
 "use strict";
@@ -570,11 +570,16 @@ check("the answer to this one rebuilds the stack, even with fewer slices (slices
 check("  the slices it drops unreported: the user asked for it (1 = yes)", yes(warns.length === warnsBefore), 1, 0);
 deliver(rowsMsg([-10, -11, -12, -13, -14]));
 check("five new rows make one slice, the fifth (slices, dBFS)", run("slices.length") * 1000 + sliceLevel(0), 3 * 1000 - 14, 0);
+const frames = () => elements.wf.ctx.ops.filter(o => o.name === "drawImage").length;  // a frame copies the picture once
+let framesBefore = frames();
 deliver(rowsMsg([-15, -16, -17, -18], [0, 1, 0, 0]));
 check("four more rows make none yet (slices)", run("slices.length"), 3, 0);
+check("  and no frame is drawn for them: nothing shown changed (frames)", frames() - framesBefore, 0, 0);
+framesBefore = frames();
 deliver(rowsMsg([-19]));
 check("the fifth makes a slice, flagged for the break among its rows (1 = yes)",
       yes(run("slices.length") === 4 && sliceLevel(0) === -19 && run("slices[0].brk") === true), 1, 0);
+check("  and one frame is drawn for it (frames)", frames() - framesBefore, 1, 0);
 setSel("wf-every", "1");
 deliver(rowsMsg([-30], [0], {channel: 1}));
 check("rows of another channel start the stack again (slices)", run("slices.length"), 1, 0);
@@ -600,8 +605,7 @@ console.log("three rows in one message");
 const before3 = run("pic"), g3 = run("geometry(plot)"), n3 = run("slices.length");
 run("pic").cx.ops.length = 0;  // the two canvases' calls so far set aside
 run("spare").cx.ops.length = 0;
-const frames = () => elements.wf.ctx.ops.filter(o => o.name === "drawImage").length;  // a frame copies the picture once
-const framesBefore = frames();
+framesBefore = frames();
 deliver(rowsMsg([-49, -48, -47], undefined, {channel: 1}));
 const ops3 = run("pic").cx.ops, copy3 = ops3.filter(o => o.name === "drawImage");
 check("three slices kept, the message's last row the newest (slices, dBFS)", run("slices.length") * 1000 + sliceLevel(0),

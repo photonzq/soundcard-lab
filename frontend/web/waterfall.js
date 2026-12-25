@@ -332,7 +332,7 @@ function draw() {
     c.imageSmoothingEnabled = smooth;
     drawLabels(c, P, g, C.ax, sc, context.unit || "dBFS");
     if (context.held) P.held();
-    else if (performance.now() - lastRowsAt > Math.max(3000, 3000 * src.rowInterval)) P.stale("no new row for 3 s");
+    else if (stale()) P.stale("no new row for 3 s");
     P.frame("", "");
     showInfo(g);
     showNote();
@@ -537,6 +537,9 @@ function takeContext(m) {
     if (changed) { relabel(); requestDraw("wf"); }
 }
 
+// No row from the main page for 3 s, or for three row intervals where those are longer: the plot's stale mark.
+const stale = () => performance.now() - lastRowsAt > Math.max(3000, 3000 * src.rowInterval);
+
 const sameSource = m => !!src && src.bins === m.bins && src.dx === m.dx && src.rowInterval === m.rowInterval &&
     src.channel === m.channel;
 
@@ -568,7 +571,10 @@ function takeRows(m) {
         requestDraw("wf");
         return;
     }
-    if (!sameSource(m)) {
+    // a frame only where something shown changes: a slice added, the stack started again, or the stale mark gone with
+    // this row (plan Section 150.4, case F); with One slice every above 1 most messages add none
+    const restart = !sameSource(m), wasStale = !!src && stale();
+    if (restart) {
         if (src) reportDrop(Math.min(slices.length, keptWith.shows), sourceChange(m));
         src = {bins: m.bins, dx: m.dx, rowInterval: m.rowInterval, channel: m.channel};
         slices = [];
@@ -586,7 +592,7 @@ function takeRows(m) {
         brkSince = false;
     }
     addSlices(added);
-    requestDraw("wf");
+    if (added.length || restart || (wasStale && m.rows)) requestDraw("wf");
 }
 
 window.addEventListener("message", ev => {
