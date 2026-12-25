@@ -2898,6 +2898,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `waterfall_speed/commit_section150_7.py` | Section 150 with 150.7 and these rows, committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
 | `waterfall_speed/section142_5.md` | The text of plan Section 142.5 as inserted: the plot box crops the 3D waterfall's picture, which still reaches under the margins. | Historical |
 | `waterfall_speed/commit_section142_5.py` | The crop, the render check's count after the main page's rows and Section 142.5 in three commits through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+| `waterfall_speed/commit_section150_text.py` | Plan Section 150 replaced by `section150.md`, for edits of its text that add no numbered item, committed through a private index from HEAD's text with a message file; adds this row once. Arguments: `prepare MSG`, `finish MSG`. Run from the repository's root. | Historical |
 
 ## Low-power drawing with the text at full resolution (`lowpower_text/`, plan Section 151)
 
