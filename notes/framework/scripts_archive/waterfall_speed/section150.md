@@ -2,14 +2,15 @@
 
 The user found the 3D waterfall window's drawing too slow and asked for a careful look at its code in the pages, with
 the ways to make it faster open, WebAssembly and WebGL among them. This section reads the drawing path from the main
-page's rows to the composited window (`frontend/web/app.js`, `waterfall.js`, `wf3d.js`, `plot.js`, `display.js`),
-turns the measurements of Table 181 into a model of the window's cost at any picture size and row rate (Eq. 536,
-Table 354, Figure 439), shows that the window's drawing runs on the main page's own thread (Section 150.2), notes what
-the zoom window's 3D view shares with it (Section 150.3), and gives the ways to cut the cost as cases, with what each
-saves and what it costs (Section 150.4, Table 355, Eq. 537). Nothing in the code changed and nothing was measured
-anew. The measurements are those of a headless Edge without a graphics processor; a browser that draws its canvases
-on a graphics processor was not measured, and which of the two the user's browser does decides which case gains most
-(Section 150.5).
+page's rows to the composited window (`frontend/web/app.js`, `waterfall.js`, `wf3d.js`, `plot.js`, `display.js`), turns
+the measurements of Table 181 into a model of the window's cost at any picture size and row rate (Eq. 536, Table 354,
+Figure 439), shows that the window's drawing runs on the main page's own thread (Section 150.2), notes what the zoom
+window's 3D view shares with it (Section 150.3), and gives the ways to cut the cost as cases, with what each saves and
+what it costs (Section 150.4, Table 355, Eq. 537). At the user's request case F, the small fixes, was built; Section
+150.6 gives it as built, with a benchmark of the drawing's parts at two picture sizes (Table 356) on which the model of
+Section 150.1 and the costs of Table 355 also rest. All the measurements are those of a headless Edge without a graphics
+processor; a browser that draws its canvases on a graphics processor was not measured, and which of the two the user's
+browser does decides which case gains most (Section 150.5).
 
 ### 150.1 Each new slice and the frame after it pass over a picture-sized canvas five times
 
@@ -34,8 +35,9 @@ A row travels from the gateway to the window's screen in five steps, read from t
 
 A new slice and its frame therefore pass over a picture-sized area five times: the clear and the copy of the shift,
 and the backdrop, the plot's fill and the picture's copy of the frame, the backdrop covering the whole canvas, more
-than the picture (Figure 438). The slice's two paths add work in proportion to its columns, the floor and the labels a
-fixed amount. The commit and the compositing come on top: in the main page's own trace, with the canvases drawn and
+than the picture (Figure 438). The slice's line and fill add work that grows with the slice's area, drawn behind what
+is there at 2.3 to 2.5 times the cost of the same slice in a repaint (Table 356); the floor and the labels add a fixed
+amount. The commit and the compositing come on top: in the main page's own trace, with the canvases drawn and
 composited on the processor, they were 75 ms a second of `Commit` on the main thread and 140 ms a second of
 `SoftwareRenderer::DoDrawQuad` on the compositor's thread (performance_review.md, "Where a page's time went").
 
@@ -48,24 +50,22 @@ over a picture-sized canvas for each slice and frame, which grow with the pictur
 `scripts_archive/waterfall_speed/fig_wf_passes_flow.py`.*
 
 Table 181 gives what these steps cost in a headless Edge without a graphics processor, for the render check's picture
-of $A_0 = 908 \times 747 = 678\,276$ device pixels with $N = 60$ slices of $M_0 = 613$ columns: a slice added by the
-shift, $t_\mathrm{slice}$, a frame, $t_\mathrm{frame}$, and a repaint of every slice, $t_\mathrm{rep}$, each in four
-runs. A slice's own line and fill is a sixtieth of the same run's repaint (Section 80.7), and the shift is the rest of
-the slice's time. Per pixel of the picture and per column, each run gives the shift's cost
-$b_s = (t_\mathrm{slice} - t_\mathrm{rep}/60)/A_0$, a slice's line and fill $t_s = t_\mathrm{rep}/(60 M_0)$ and a
-frame's cost $b_f = t_\mathrm{frame}/A_0$. For the first run, $t_\mathrm{rep}/60 = 21.92/60 = 0.365$ ms, so that
-$b_s = (2.11 - 0.365)\ \mathrm{ms}/678\,276 = 2.57$ ns, $t_s = 0.365\ \mathrm{ms}/613 = 0.596\ \mu\mathrm{s}$ and
-$b_f = 1.38\ \mathrm{ms}/678\,276 = 2.03$ ns. The four runs give $b_s$ from 1.00 to 2.68 ns, $t_s$ from 0.47 to
-0.75 µs and $b_f$ from 1.98 to 2.32 ns; the fourth run was the fastest in every term, as the computer's load moved
-(`scripts_archive/waterfall_speed/wf_cost_model.py`). With $r$ new slices and $f$ frames a second, the window's
-drawing then takes
+of $A_0 = 908 \times 747 = 678\,276$ device pixels: a slice added by the shift, $t_\mathrm{slice}$, and a frame,
+$t_\mathrm{frame}$, each in four runs. Every part of them grows with the picture's pixels: in this section's own
+benchmark at two sizes (Section 150.6, Table 356), from 777 600 to 2 665 000 pixels, 3.43 times as many, a new slice's
+drawing behind the picture took 3.44 times as long, the shift 4.25 times and a frame 3.88 times, while the slices'
+columns grew only 2.51 times; the fill under a slice covers more pixels as the slice grows in height as well as in
+width. Per pixel of the picture each run therefore gives a slice's cost $a_s = t_\mathrm{slice}/A_0$ and a frame's
+$a_f = t_\mathrm{frame}/A_0$. For the first run $a_s = 2.11\ \mathrm{ms}/678\,276 = 3.11$ ns and
+$a_f = 1.38\ \mathrm{ms}/678\,276 = 2.03$ ns; over the four runs $a_s$ lies from 1.43 to 3.36 ns and $a_f$ from 1.98
+to 2.32 ns (`scripts_archive/waterfall_speed/wf_cost_model.py`). With $r$ new slices and $f$ frames a second, the
+window's drawing as it was before case F (Section 150.6) took
 
-$$C = r\,(b_s A + t_s M) + f\,b_f A \tag{536}$$
+$$C = (r\,a_s + f\,a_f)\,A \tag{536}$$
 
-of each second on the renderer's main thread, with $A$ the picture's device pixels and $M$ its front slice's columns;
-with $b_s$ and $b_f$ in ms per pixel and $t_s$ in ms per column, $C$ is in ms of each second. The first term grows
-with the slices, the second with the frames. Eq. (536) gives Section 80.7's numbers again at the render check's
-picture with a frame for each of its 23.4 slices a second, as it is built from them:
+of each second on the renderer's main thread, with $A$ the picture's device pixels; with $a_s$ and $a_f$ in ms per
+pixel, $C$ is in ms of each second. Eq. (536) gives Section 80.7's numbers again at the render check's picture with a
+frame for each of its 23.4 slices a second, as it is built from them:
 $23.4 \times (2.11 + 1.38) = 81.7$ ms of each second for the first run, 54.1 to 90.1 ms for the four.
 
 The render check's rate is not the program's default. The spectrogram's defaults are 2048 points with Hann and 75 %
@@ -73,56 +73,53 @@ overlap (interfaces.md, Section 8.7), a new row every $2048 \times (1 - 0.75) = 
 $r = 48\,000/512 = 93.75$ rows a second; at 96 and 192 kHz the segments would come faster than 100 a second, and 2 or
 4 of them are averaged into each row (interfaces.md, Section 8), 93.75 rows a second again. The gateway sends the rows
 at its update rate, 30 messages a second by default, all rows made since the last message in one (interfaces.md,
-Section 8), and the window draws a frame for each message, so that at the defaults $r = 93.75$ and $f = 30$: about
-three shifts of the whole picture for each frame shown. With One slice every $k$ rows, $r$ falls by $k$ but $f$ does
-not, since the window draws a frame for every message (step 2).
+Section 8), and the window draws a frame for each message, so that at the defaults $r = 93.75$ and $f = 30$: before
+case F, about three shifts of the whole picture for each frame shown. With One slice every $k$ rows, $r$ falls by $k$,
+but before case F $f$ did not, since the window drew a frame for every message (step 2).
 
 The picture grows with the window and with the screen's scaling. Table 354 takes three examples: the render check's
-picture; a window maximised on a screen of 2560 by 1440 pixels at a scaling of 100 %, its viewport taken as 2560 by
-1350 CSS pixels and the side panel and the margins as wide and as high as in the check's window of 1400 by 900 CSS
-pixels (492 and 153 CSS pixels), so that the picture is $(2560 - 492) \times (1350 - 153) = 2068 \times 1197$ device
-pixels, $A = 2\,475\,396$; and the same window on a screen of 3840 by 2160 pixels at 150 %, 1.5 times as many device
-pixels each way, $3102 \times 1796$, $A = 5\,571\,192$. The slices' columns are kept in the check's proportions,
-$M = M_0 \sqrt{A/A_0}$, as in Figure 439. The window's own geometry (Section 80.7, at 45° with $\eta = 0.55$) gives the
-two larger pictures 1537 and 2335 columns instead of 1171 and 1757, which adds at most
-$93.75 \times 0.754\ \mu\mathrm{s} \times (2335 - 1757) = 40.9$ ms a second, 2.1 % of the largest $C$ in the table.
-Since Section 142.4 the picture also reaches under the plot's left and lower margins, a little more than the plot
-area that Table 181 measured.
+window of 1400 by 900 CSS pixels as it is drawn now, a picture of 972 by 800 device pixels (the plot area of 908 by
+770 and, since Section 142.4, the left and lower margins of 64 and 30 pixels under which the picture reaches); a
+window maximised on a screen of 2560 by 1440 pixels at a scaling of 100 %, its viewport taken as 2560 by 1350 CSS
+pixels, a picture of $2132 \times 1250 = 2\,665\,000$ device pixels, as the benchmark of Section 150.6 drew it; and
+the same window on a screen of 3840 by 2160 pixels at 150 %, 1.5 times as many device pixels each way,
+$3198 \times 1875 = 5\,996\,250$.
 
-*Table 354. The 3D waterfall window's drawing time on the renderer's main thread by Eq. (536), in ms of each second,
-for three pictures and two rates, each a range over the four runs of Table 181 (a headless Edge drawing on the
-processor): the slices' term $r\,(b_s A + t_s M)$, the frames' term $f\,b_f A$ and their sum $C$; above 1000 the window
-needs more than the whole thread. From `scripts_archive/waterfall_speed/wf_cost_model.py`.*
+*Table 354. The 3D waterfall window's drawing time on the renderer's main thread before case F, by Eq. (536) with the
+coefficients of Table 181's four runs (a headless Edge drawing on the processor), in ms of each second, for three
+pictures and two rates, each a range over the runs: the slices' term $r\,a_s A$, the frames' term $f\,a_f A$ and
+their sum $C$; above 1000 the window needs more than the whole thread. From
+`scripts_archive/waterfall_speed/wf_cost_model.py`.*
 
-| Picture | Device pixels, $A$ | Columns, $M$ | Slices $r$ and frames $f$ a second | Slices' term | Frames' term | $C$ |
-|---|---|---|---|---|---|---|
-| The render check's, 908 by 747 | 678 276 | 613 | 23.4 and 23.4 (Table 181's rows) | 23 to 53 | 31 to 37 | 54 to 90 |
-| The render check's, 908 by 747 | 678 276 | 613 | 93.75 and 30 (the defaults at 48 kHz) | 91 to 214 | 40 to 47 | 131 to 261 |
-| Maximised on 2560 by 1440 at 100 %, 2068 by 1197 | 2 475 396 | 1171 | 23.4 and 23.4 | 71 to 176 | 114 to 134 | 185 to 310 |
-| Maximised on 2560 by 1440 at 100 %, 2068 by 1197 | 2 475 396 | 1171 | 93.75 and 30 | 285 to 705 | 147 to 172 | 431 to 877 |
-| Maximised on 3840 by 2160 at 150 %, 3102 by 1796 | 5 571 192 | 1757 | 23.4 and 23.4 | 150 to 380 | 258 to 302 | 408 to 682 |
-| Maximised on 3840 by 2160 at 150 %, 3102 by 1796 | 5 571 192 | 1757 | 93.75 and 30 | 602 to 1524 | 330 to 387 | 932 to 1911 |
+| Picture | Device pixels, $A$ | Slices $r$ and frames $f$ a second | Slices' term | Frames' term | $C$ |
+|---|---|---|---|---|---|
+| The render check's window, 972 by 800 | 777 600 | 23.4 and 23.4 (Table 181's rows) | 26 to 61 | 36 to 42 | 62 to 103 |
+| The render check's window, 972 by 800 | 777 600 | 93.75 and 30 (the defaults at 48 kHz) | 104 to 245 | 46 to 54 | 150 to 299 |
+| Maximised on 2560 by 1440 at 100 %, 2132 by 1250 | 2 665 000 | 23.4 and 23.4 | 89 to 210 | 123 to 144 | 212 to 354 |
+| Maximised on 2560 by 1440 at 100 %, 2132 by 1250 | 2 665 000 | 93.75 and 30 | 357 to 840 | 158 to 185 | 515 to 1025 |
+| Maximised on 3840 by 2160 at 150 %, 3198 by 1875 | 5 996 250 | 23.4 and 23.4 | 201 to 472 | 277 to 325 | 478 to 796 |
+| Maximised on 3840 by 2160 at 150 %, 3198 by 1875 | 5 996 250 | 93.75 and 30 | 804 to 1890 | 355 to 416 | 1159 to 2306 |
 
-At the defaults the shifts dominate: in the middle example the slices' term is 285 to 705 ms of each second, of which
-the slices' own paths are only 52 to 83 ms, $93.75 \times 0.472\ \mu\mathrm{s} \times 1171 = 52$ ms in the fastest
-run and $93.75 \times 0.754\ \mu\mathrm{s} \times 1171 = 83$ ms in the slowest. A window maximised on a screen of
-2560 by 1440 then needs 0.43 to 0.88 of a thread for its drawing alone, and on a screen of 3840 by 2160 at 150 % 0.93
-to 1.91 of it, more than the whole thread in three of the four runs: the frames then fall behind and, as Section 150.2
-shows, the main page's with them. These are the costs of drawing on the processor. In a browser that
-draws its canvases on a graphics processor the clears, the copies and the fills run there, from commands that the
-main thread records, and $b_s$ and $b_f$ on the main thread shrink to the recording's cost; by how much was not
-measured.
+At the defaults the slices dominate: in the middle example their term is 357 to 840 ms of each second against 158 to
+185 for the frames. A window maximised on a screen of 2560 by 1440 then needed 515 to 1025 ms of each second for its
+drawing alone, from about half of the thread to all of it, and on a screen of 3840 by 2160 at 150 % 1159 to 2306 ms,
+more than the whole thread in every run: the frames then fall behind and, as Section 150.2 shows, the main page's with
+them. The benchmark of Section 150.6, on a quieter computer than Table 181's runs had, found 450 ms of each second for
+the middle example at the defaults, a little below the range (Figure 439). These are the costs of drawing on the
+processor. In a browser that draws its canvases on a graphics processor the clears, the copies and the fills run
+there, from commands that the main thread records, and $a_s$ and $a_f$ on the main thread shrink to the recording's
+cost; by how much was not measured.
 
 ![Figure 439](figures/framework_wf_cost.png)
 
-*Figure 439. The 3D waterfall window's drawing time on the renderer's main thread against the picture's size, by
-Eq. (536) with the coefficients of Table 181's four runs: a band from the fastest to the slowest run for Table 181's
+*Figure 439. The 3D waterfall window's drawing time on the renderer's main thread against the picture's size: by
+Eq. (536) with the coefficients of Table 181's four runs, a band from the fastest to the slowest run for Table 181's
 23.4 slices a second with a frame for each and for the spectrogram's defaults at 48 kHz, 93.75 slices and 30 frames a
-second; dashed, the geometric middle of the same runs with cases A and F of Section 150.4 (Eq. 537 with $e = 0$); the
-render check's four runs as points at its picture; one whole thread as a dotted line. The columns keep the check's
-proportions. Limited: at the defaults the drawing takes 0.13 to 0.26 of the thread at the check's picture and about
-the whole thread or more near 6 million pixels; drawing on the processor, as measured. Drawing:
-`scripts_archive/waterfall_speed/fig_wf_cost.py`.*
+second; Table 181's four runs as points at its picture; at the defaults, from the parts that the benchmark of Section
+150.6 measured at two pictures (Table 356), the code before case F, as built with it (Eq. 537 with $e = 1$) and with
+case A besides ($e = 0$); one whole thread as a dotted line. Limited: before case F the drawing at the defaults took
+0.15 to 0.30 of the thread at the check's window and all of it or more near 6 million pixels; F as built takes about a
+third off; drawing on the processor, as measured. Drawing: `scripts_archive/waterfall_speed/fig_wf_cost.py`.*
 
 ### 150.2 The window's drawing runs on the same thread as the main page's
 
@@ -148,42 +145,41 @@ and the main page's readouts and plots stutter with the waterfall's.
 
 ### 150.3 The zoom window's 3D view shares the drawing, at a far lower rate
 
-The zoom window's 3D view draws with the same module (`Wf3d.stack` in `wf3d.js`, design B), one slice for each
-completed record of the zoom, at most 100 a second and usually far fewer. Its `addRow` builds the list of every slice
-kept (`slices3d`) at each new row, calling `rowLevels` for each, which builds a key from three page settings for every
-row before it finds the row's levels kept; the shift needs only the new slice. Its spectrogram view rebuilds its whole
-image at each new row and each change (`drawSg`), every pixel from its column's largest bin. Both cost little at one
-row per record and are not what makes the 3D waterfall window slow, but a change to `wf3d.js` has to keep both windows
-working, and `slices3d` can pass the new slice alone. The main page's spectrogram writes one new row of its ring image
-at a time (`sg.img` in `app.js`) and draws it with two copies, which grows with its plot, not with its history.
+The zoom window's 3D view draws with the same module (`Wf3d.stack` in `wf3d.js`, design B), one slice for each completed
+record of the zoom, at most 100 a second and usually far fewer. Its `addRow` builds the list of every slice kept
+(`slices3d`) at each new row, calling `rowLevels` for each, which builds a key from three page settings for every row
+before it finds the row's levels kept; the shift needs only the new slice. Its spectrogram view rebuilds its whole image
+at each new row and each change (`drawSg`), every pixel from its column's largest bin. Both cost little at one row per
+record and are not what makes the 3D waterfall window slow, but a change to `wf3d.js` has to keep both windows working;
+a new row's shift now takes the newest slice alone (Section 150.6). The main page's spectrogram writes one new row of
+its ring image at a time (`sg.img` in `app.js`) and draws it with two copies, which grows with its plot, not with its
+history.
 
 ### 150.4 The ways to cut the cost, as cases
 
 Eq. (536) names what can be cut: the number of shifts, the pixels each pass covers, the number of passes on the main
-thread, and the thread itself. When the slices that one message brings are shifted together and the frame's passes
-leave the main thread, the window's drawing there takes
+thread, and the thread itself. When the slices that one message brings are added by one shift, the window's drawing
+takes
 
-$$C' = m\,b_s A + r\,t_s M + e\,f\,b_f A \tag{537}$$
+$$C' = m\,(t_0 + \bar{k}\,t_1) + e\,f\,t_f \tag{537}$$
 
-with $m$ the shifts a second, one for each message ($m = 30$ at the defaults, against $r = 93.75$ today), and $e = 1$
-while the frame is still drawn on the main thread, $e = 0$ when it is not. For the middle example at the defaults and
-the first run's coefficients, a shift takes $2.57\ \mathrm{ns} \times 2\,475\,396 = 6.36$ ms, a slice's paths
-$0.596\ \mu\mathrm{s} \times 1171 = 0.698$ ms and a frame $2.03\ \mathrm{ns} \times 2\,475\,396 = 5.03$ ms. Eq. (536)
-gives $93.75 \times (6.36 + 0.698) + 30 \times 5.03 = 662 + 151 = 813$ ms of each second, and Eq. (537) with $e = 0$
-gives $30 \times 6.36 + 93.75 \times 0.698 = 191 + 65 = 256$ ms, less than a third. The cases:
+of each second, with $m$ messages a second and $\bar{k} = r/m$ slices in each ($m = 30$ and $\bar{k} = 93.75/30 = 3.125$
+at the defaults), $t_0$ a message's own cost, its shift and the window's work, $t_1$ each slice's drawing behind the
+picture and $t_f$ a frame, all in ms, and $e = 1$ while the frame is drawn on the main thread, $e = 0$ when it is not
+(case A). Before case F every slice paid its own shift, as Eq. (536) has it. Section 150.6 measures $t_0$, $t_1$ and
+$t_f$ for the middle example, and Table 355 gives each case's cost from those measurements. The cases:
 
-**F. Small fixes inside the present design.** (i) One shift for the slices of one message: the picture is copied once
-by $k$ steps, $(-k\,\Delta x,\ k\,\Delta y)$, and the $k$ new slices are drawn behind it from the front one to the back
-one. The shift copies whole pixels and Destination Over composites each new slice behind everything there, so the
-picture is the one that $k$ single shifts give, pixel for pixel; at the defaults it removes two of every three shifts.
-(ii) The shift in one pass: `drawImage` with the operation `copy` instead of a clear and a copy. In the HTML
-Standard's drawing model the image is drawn onto an infinite transparent bitmap and composited over the whole canvas
-within the clip (section 4.12.5.1.22, "Drawing model",
-<https://html.spec.whatwg.org/multipage/canvas.html#drawing-model>), so `copy` also clears the band that the copy
-leaves uncovered; it saves the clear, a part of $b_s$ that was not measured apart. (iii) A frame only when something
-changed: today a message that adds no slice, with One slice every above 1, still draws a frame. (iv) The allocations
-of each slice (a new `Float32Array` of its heights, the picture's key as a string at every frame, two gradients of nine
-stops for each slice coloured by level) cost microseconds; they can go with the rest, but they are not the cost.
+**F. Small fixes inside the present design (built, Section 150.6).** (i) One shift for the slices of one message: the
+picture is copied once by $k$ steps, $(-k\,\Delta x,\ k\,\Delta y)$, and the $k$ new slices are drawn behind it from
+the front one to the back one. The shift copies whole pixels and Destination Over composites each new slice behind
+everything there, so the picture is the one that $k$ single shifts give, except that a slice drawn at once at its place
+keeps the edge pixels that a single shift would have cut at the picture's top or right edge; at the defaults it removes
+about two of every three shifts. (ii) The shift in one pass: `drawImage` with the operation `copy` instead of a clear
+and a copy. In the HTML Standard's drawing model the image is drawn onto an infinite transparent bitmap and composited
+over the whole canvas within the clip (section 4.12.5.1.22, "Drawing model",
+<https://html.spec.whatwg.org/multipage/canvas.html#drawing-model>), so `copy` also clears what the copy leaves
+uncovered. (iii) A frame only when something shown changed: before case F a message that added no slice, with One
+slice every above 1, still drew a frame. (iv) The allocation of each slice's heights.
 
 **A. The picture as a layer of its own.** The picture becomes a canvas element of its own, placed over the plot area
 in whole device pixels, with the backdrop, the plot's colour and the floor on a canvas beneath it and the labels, the
@@ -211,55 +207,56 @@ the rows, the hello, the request for slices and the closing (interfaces.md, Sect
 which copies the rows rather than transferring them (4100 bytes a row at the default 1025 bins), and the window can no
 longer close with the main page by watching it. The processor's total stays the same.
 
-**D. WebGL2: the graphics processor draws every slice at every frame** (design D of Section 80.3). The levels per
-column are kept in a texture, one row of $4 M$ bytes uploaded for each slice, and each frame draws every slice that
-shows, a fill and a line each as triangle strips whose heights the vertex shader reads from the texture, about
+**D. WebGL2: the graphics processor draws every slice at every frame** (design D of Section 80.3). The levels per column
+are kept in a texture, one row of $4 M$ bytes uploaded for each slice of $M$ columns, and each frame draws every slice
+that shows, a fill and a line each as triangle strips whose heights the vertex shader reads from the texture, about
 $4 M (N + j_\mathrm{max})$ vertices: at the check's $M = 613$ and the 143 slices kept there (Section 142),
 $4 \times 613 \times 143 = 350\,636$ vertices a frame. The main thread issues a few calls a frame; the passes over the
-pixels are the graphics processor's. It opens any view, a true rotation and perspective, steps of a fraction of a
-pixel, and no pile to keep. It needs a graphics processor: Chromium has deprecated its automatic fallback to WebGL
-drawn by SwiftShader on the processor, WebGL creation is to fail instead, and its documents advise a 2D canvas as the
-fallback (`docs/gpu/swiftshader.md`, "Automatic SwiftShader WebGL fallback is deprecated",
+pixels are the graphics processor's. It opens any view, a true rotation and perspective, steps of a fraction of a pixel,
+and no pile to keep. It needs a graphics processor: Chromium has deprecated its automatic fallback to WebGL drawn by
+SwiftShader on the processor, WebGL creation is to fail instead, and its documents advise a 2D canvas as the fallback
+(`docs/gpu/swiftshader.md`, "Automatic SwiftShader WebGL fallback is deprecated",
 <https://chromium.googlesource.com/chromium/src/+/main/docs/gpu/swiftshader.md>). The 2D design therefore stays as the
 fallback, two ways of drawing to keep alike; a lost context has to be rebuilt; lines wider than one pixel have to be
 drawn as triangles; the headless checks, without a graphics processor, need `--enable-unsafe-swiftshader`; and the
 render check's comparison of the shift with a repaint no longer covers what is drawn.
 
-**E. WebAssembly.** The scripts' share of a slice is the reduction of its bins to columns, $O(L + M)$ operations for
-$L$ bins, at the default 1025 bins microseconds; the rest is the browser's own drawing, in native code already, and
-its compositing, which WebAssembly cannot reach. A rasterizer of its own in WebAssembly would still hand each picture
-to the canvas with `putImageData`, a pass over the picture with its colours premultiplied, and the same commit. Even at
-the longest FFTs the reduction stays small, since the spectrogram keeps a row's bytes times the rows a second the same
-at any length (Table 118). Nothing measurable to gain.
+**E. WebAssembly.** The scripts' share of a slice is the reduction of its bins to columns, $O(L + M)$ operations for $L$
+bins and $M$ columns, at the default 1025 bins microseconds; the rest is the browser's own drawing, in native code
+already, and its compositing, which WebAssembly cannot reach. A rasterizer of its own in WebAssembly would still hand
+each picture to the canvas with `putImageData`, a pass over the picture with its colours premultiplied, and the same
+commit. Even at the longest FFTs the reduction stays small, since the spectrogram keeps a row's bytes times the rows a
+second the same at any length (Table 118). Nothing measurable to gain.
 
-**G. Fewer pixels.** The picture drawn at a fraction $q$ of the device resolution and scaled up in the frame, every
-term in $A$ falling by $q^2$. Drawn in CSS pixels on the screen of 3840 by 2160 at 150 %, $q = 1/1.5$ and the picture
-is $5\,571\,192/2.25 = 2\,476\,085$ pixels, the middle example's cost: 431 to 877 instead of 932 to 1911 ms of each
-second at the defaults. The lines are softer on a screen with a scaling above 100 %. A software parameter: device
-pixels as now; CSS pixels; or a choice in the Look panel.
+**G. Fewer pixels.** The picture drawn at a fraction $q$ of the device resolution and scaled up in the frame, every term
+in $A$ falling by $q^2$. Drawn in CSS pixels on the screen of 3840 by 2160 at 150 %, $q = 1/1.5$ and the picture is
+$5\,996\,250/2.25 = 2\,665\,000$ pixels, the middle example's, which takes 295 ms of each second at the defaults with
+case F (Section 150.6) instead of about 2.25 times as much. The lines are softer on a screen with a scaling above 100 %.
+A software parameter: device pixels as now; CSS pixels; or a choice in the Look panel.
 
 **H. Fewer slices.** One slice every $k$ rows exists already, 1 by default. At the defaults, $k = 4$ gives
-$93.75/4 = 23.4$ slices a second, Table 181's rate, and with F's frame only on a change the middle example's cost
-falls from 431 to 877 to 185 to 310 ms of each second; the stack then spans four times the time. A software
+$93.75/4 = 23.4$ slices a second, Table 181's rate, at most one in a message, and with F's frame only on a change
+Eq. (537) gives the middle example $23.4 \times (t_0 + t_1 + t_f) = 23.4 \times (3.418 + 3.162) = 154$ ms of each
+second, against 295 with a slice for every row (Section 150.6); the stack then spans four times the time. A software
 parameter: 1 as now; a default chosen from the row interval so that slices come at most about 25 a second; or the
 user's choice as now, with the cost said in the information.
 
 *Table 355. The cases of Section 150.4 for the 3D waterfall window, with the main thread's drawing time for the window
-maximised on a screen of 2560 by 1440 at 100 % at the spectrogram's defaults ($A = 2\,475\,396$, $M = 1171$,
-$r = 93.75$, $f = 30$, $m = 30$), ranges over the four runs of Table 181 by Eqs. (536) and (537); drawing on the
-processor.*
+maximised on a screen of 2560 by 1440 at 100 % at the spectrogram's defaults ($A = 2\,665\,000$, $r = 93.75$,
+$m = f = 30$), by Eqs. (536) and (537) from the parts that the benchmark of Section 150.6 measured (Table 356), drawing
+on the processor; one computer's medians, which Table 181's slowest runs exceed about twice.*
 
 | Case | What changes | Main thread (ms of each second) | What it costs |
 |---|---|---|---|
-| Today | A shift for every slice, a frame for every message | 431 to 877 | — |
-| F, small fixes | One shift a message; the shift in one pass; frames only on a change | 273 to 454 (the clear's share not counted) | Little; the render check covers the shift |
-| A, a layer of its own | The frame's passes go to the compositor | 285 to 705; with F 126 to 282 | Three canvases kept in place; the compositor blends two more layers; the render check reads layers |
-| B, a worker | The window's drawing leaves the main thread | The forwarding only; the worker carries today's or A and F's | `wf3d.js` without `document` in the worker; a stand-in in the Node checks |
-| C, a group of its own | The window may run on another thread or process | Today's, perhaps elsewhere | Rows by `BroadcastChannel`, copied; the window no longer closes with the main page; not guaranteed |
+| Before F | A shift for every slice, a frame for every message | 450 | — |
+| F, small fixes (built) | One shift a message; the shift in one pass; frames only on a change | 295 | Nothing that shows; the checks cover the shift |
+| A, a layer of its own | The frame's passes go to the compositor | 355 without F; 200 with F | Three canvases kept in place; the compositor blends two more layers; the render check reads layers |
+| B, a worker | The window's drawing leaves the main thread | The forwarding only; the worker carries 295, or 200 with A | `wf3d.js` without `document` in the worker; a stand-in in the Node checks |
+| C, a group of its own | The window may run on another thread or process | 295, perhaps elsewhere | Rows by `BroadcastChannel`, copied; the window no longer closes with the main page; not guaranteed |
 | D, WebGL2 | The graphics processor draws every slice at every frame | A few calls a frame; the graphics processor's work not measured | Needs a graphics processor; the 2D fallback kept; context loss; new checks |
 | E, WebAssembly | The bins' reduction in WebAssembly | Unchanged within microseconds | A second build for nothing measurable |
-| G, fewer pixels | The picture at $q$ of the device resolution | Falls by $q^2$; at 150 %, 431 to 877 for the larger screen | Softer lines; a parameter |
-| H, fewer slices | One slice every $k$ rows by default | 185 to 310 at $k = 4$ with F | The stack spans $k$ times the time; a parameter |
+| G, fewer pixels | The picture at $q$ of the device resolution | Falls by $q^2$; at 150 % the larger screen's picture takes the middle example's 295 | Softer lines; a parameter |
+| H, fewer slices | One slice every $k$ rows by default | 154 at $k = 4$ with F | The stack spans $k$ times the time; a parameter |
 
 ### 150.5 What to measure in the user's browser, and the question for the user
 
@@ -267,7 +264,7 @@ Which case pays most depends on what the user's browser does, which the measurem
 
 1. Whether it draws and composites on a graphics processor: the page `edge://gpu` (`chrome://gpu` in Chrome), its
    Graphics Feature Status, the rows Canvas, Compositing, Rasterization and WebGL2, "Hardware accelerated" or
-   "Software only". Drawing on the processor, Table 354 holds and A, B and F matter most. On a graphics processor the
+   "Software only". Drawing on the processor, Table 354 holds and A and B matter most. On a graphics processor the
    passes are cheap and the thread's remaining cost is the scripts and the recording, so that B matters for the main
    page and D opens new views at little cost.
 2. Where the time goes: the browser's task manager (Shift+Esc), the processor's share of the process that holds the
@@ -278,7 +275,84 @@ Which case pays most depends on what the user's browser does, which the measurem
    `draw` each second and the frames it drew; with drawing on a graphics processor the scripts' time leaves out the
    drawing itself, so the task manager's figure stays the measure of the whole.
 
-Whatever the answers, F changes nothing that shows and removes two of three shifts at the defaults. Beyond it, A and B
-together take the window's drawing off the main page's thread and its frame's passes off any thread of the page, with
-the present 2D drawing and its checks kept; D is the way to views beyond the oblique one, with a graphics processor
-and the 2D drawing kept beside it; E gains nothing measurable; G and H are parameters for the user to set.
+Case F is built (Section 150.6) and takes about a third off at the defaults. Beyond it, A and B together take the
+window's drawing off the main page's thread and its frame's passes off any thread of the page, with the present 2D
+drawing and its checks kept; D is the way to views beyond the oblique one, with a graphics processor and the 2D drawing
+kept beside it; E gains nothing measurable; G and H are parameters for the user to set.
+
+### 150.6 Case F as built: one shift a message, the shift in one copy, frames only on a change
+
+The user asked for the small fixes first. As built:
+
+- `wf3d.js`: `Wf3d.shift(spare, pic, g, k)` moves the picture $k$ steps toward the front in one `drawImage` with the
+  operation `copy`, then clears the bands of $k\,\Delta y$ rows at the top and $k\,\Delta x$ columns at the right, a
+  few rows and columns, so that a browser that kept what lay there outside the copy would still show them clear;
+  `Wf3d.drawBehind` draws the $k$ slices that come to the places $k - 1$ down to 0, front to back, with Destination
+  Over; the slices' heights go into one kept buffer (`Wf3d.buffer`); and the zoom window's stack (`Wf3d.stack().add`)
+  takes the number of new slices, 1 for its rows.
+- `waterfall.js`: `keepSlice` keeps each new slice as before, with the slices kept and the drops reported of Section
+  142.4, and `addSlices` moves the picture once for all the slices that one message brings (`addSlice` is one slice
+  alone); `takeRows` asks for a frame only when a slice was added, the stack started again, or the row ends the stale
+  mark, the stale test being one function (`stale`) for the frame and the message.
+- `zoomspectrum.js`: a new row hands the shift only the newest slice (`newest3d`) instead of every slice kept
+  (Section 150.3).
+- The picture's key, built as a string at every frame, and the two gradients of each slice coloured by level were
+  left as they were: they cost microseconds.
+
+The checks. `frontend/checks/waterfall_page_check.js` (142 checks) now checks the copy with `copy` and the bands after
+it, a message of three rows moved by one copy of three steps with its slices drawn behind from the front one to the
+back one and one frame for it, and no frame for rows that add no slice; `zoomspectrum_page_check.js` and
+`zoom_logic_check.js` pass unchanged. `frontend/checks/waterfall_render_check.py` compares, in a headless Edge, the
+picture the shift made with a full repaint after one row (largest difference 4.1 of 255 as shown, no pixel above 8),
+after three rows in one message (7 of 255, none above 8; the spare canvas then held an older picture, which the copy
+left nowhere) and with slices past the front (10 of 255, one pixel above 8 of 413 436 painted, within the check's share
+of $5 \times 10^{-4}$).
+
+The parts of the drawing were timed apart by `scripts_archive/waterfall_speed/wf_shift_bench.py` in a headless Edge
+drawing on the processor, at the render check's window and at a viewport of 2560 by 1350 CSS pixels (Table 356). The
+first of the three rounds was up to twice as slow as the others in each run, so the medians are given. Three things
+came out of it. A new slice drawn behind what is there costs 2.29 and 2.49 times the same slice drawn over in a
+repaint; the first form of the model had taken it as a sixtieth of a repaint and so given the shift more of the
+slice's time than it has (Section 150.1 now rests on Table 356). The one copy with `copy` costs 0.62 of the clear and
+the copy at the check's window and 0.80 at the larger one, and three steps cost what one does. And every part grows
+with the picture's pixels, not with the slices' columns.
+
+From Table 356, a message's own cost and each slice's drawing follow from `addSlice` and `addSlices` of three:
+$t_0 + t_1 = 0.875$ ms and $t_0 + 3\,t_1 = 1.903$ ms at the check's window, so that
+$t_1 = (1.903 - 0.875)/2 = 0.514$ ms and $t_0 = 0.875 - 0.514 = 0.361$ ms; at the maximised window
+$t_1 = (6.485 - 3.418)/2 = 1.53$ ms and $t_0 = 3.418 - 1.53 = 1.88$ ms. Before case F a slice cost the old shift, its
+drawing behind and the window's work, $0.439 + 0.438 + (0.875 - 0.274 - 0.438) = 1.040$ ms at the check's window and
+$1.864 + 1.508 + (3.418 - 1.498 - 1.508) = 3.784$ ms at the maximised one. At the spectrogram's defaults, $r = 93.75$
+slices and $m = f = 30$ messages and frames a second, $\bar{k} = 3.125$:
+
+- at the check's window, before case F by Eq. (536) $93.75 \times 1.040 + 30 \times 0.814 = 97.5 + 24.4 = 121.9$ ms
+  of each second, and as built by Eq. (537)
+  $30 \times (0.361 + 3.125 \times 0.514) + 30 \times 0.814 = 59.0 + 24.4 = 83.4$ ms, 32 % less;
+- at the maximised window, $93.75 \times 3.784 + 30 \times 3.162 = 354.8 + 94.9 = 449.7$ ms before, and
+  $30 \times (1.88 + 3.125 \times 1.53) + 30 \times 3.162 = 200.3 + 94.9 = 295.2$ ms as built, 34 % less
+  (Figure 439).
+
+What remains at the maximised window is 200 ms of each second for the slices, most of it their drawing behind the
+picture, which a slice needs however the shifts are made, and 95 ms for the frames, which case A would take off the
+main thread; case B would take all of it off the main page's thread. One slice every four rows (case H) would bring it
+to 154 ms. Frames only on a change save nothing at the defaults, where every message brings slices, and one frame for
+every message that brings none at One slice every above 1.
+
+*Table 356. The 3D waterfall window's drawing taken apart, in a headless Edge drawing on the processor on the Windows
+computer, by `scripts_archive/waterfall_speed/wf_shift_bench.py`: each part 200 times (a frame 50 times), each
+followed by `getImageData` of one pixel of the canvas drawn, which makes the browser draw what was recorded; the
+median of three rounds' means, in ms, for the render check's window of 1400 by 900 CSS pixels and a viewport of 2560
+by 1350, the stack holding 150 and 138 slices of 613 and 1537 columns; the last column the second over the first,
+against 3.43 times the pixels and 2.51 times the columns.*
+
+| Part | 972 by 800, 777 600 pixels | 2132 by 1250, 2 665 000 pixels | Ratio |
+|---|---|---|---|
+| The shift before case F: the spare canvas cleared, the picture copied with source-over | 0.439 | 1.864 | 4.25 |
+| The shift as built, one step: one copy with `copy`, the bands cleared | 0.274 | 1.498 | 5.47 |
+| The shift as built, three steps | 0.286 | 1.462 | 5.11 |
+| One slice drawn behind (destination-over), as a new slice is | 0.438 | 1.508 | 3.44 |
+| The same slice drawn over (source-over), as in a repaint | 0.191 | 0.606 | 3.17 |
+| A frame without a repaint | 0.814 | 3.162 | 3.88 |
+| `addSlice`: one slice with its shift and the window's work | 0.875 | 3.418 | 3.91 |
+| `addSlices`: three slices of one message, one shift | 1.903 | 6.485 | 3.41 |
+| The flush alone (`getImageData` of one pixel) | 0.003 | 0.004 | — |

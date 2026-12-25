@@ -1,11 +1,12 @@
 """Figure 439 of plan Section 150, framework_wf_cost: the 3D waterfall window's drawing time on the renderer's main
-thread, in ms of each second, against the picture's size in device pixels, by Eq. 536 with the coefficients of Table
-181's four runs (wf_cost_model.py): a band from the fastest to the slowest run for Table 181's 23.4 slices a second
-with a frame for each and for the spectrogram's defaults at 48 kHz, 93.75 slices and 30 frames a second; dashed, the
-geometric middle of the same span with cases A and F (Eq. 537 with e = 0, one shift per message); the render check's
-own four runs at its picture as points; one whole thread as a line. Software drawing, as measured; a browser that
-draws its canvases on a graphics processor was not measured. The PNG to ../../figures/, the PDF to
-../../research_records/waterfall_speed/local/. No arguments.
+thread, in ms of each second, against the picture's size in device pixels: by Eq. 536 with the coefficients of Table
+181's four runs (wf_cost_model.py), a band from the fastest to the slowest run for Table 181's 23.4 slices a second with
+a frame for each and for the spectrogram's defaults at 48 kHz, 93.75 slices and 30 frames a second; Table 181's own four
+runs as points at its picture; at the defaults, from the parts that wf_shift_bench.py measured at two pictures (Table
+356), the code before case F (Eq. 536), as built with F (Eq. 537 with e = 1) and with case A besides (e = 0), as
+points; one whole thread as a line. Software drawing, as measured; a browser that draws its canvases on a graphics
+processor was not measured. The PNG to ../../figures/, the PDF to ../../research_records/waterfall_speed/local/. No
+arguments.
 """
 from pathlib import Path
 
@@ -46,21 +47,26 @@ def main():
     ax, notes_ax = fig.subplots(1, 2, width_ratios=[width, panel])
     notes_ax.axis("off")
     A = np.logspace(np.log10(3e5), np.log10(1e7), 200)
-    styles = [(wm.CASES[0], COLORS["primary"], "Table 181's 23.4 slices/s"),
-              (wm.CASES[1], COLORS["warm_accent"], "Defaults, 93.75 slices/s")]
+    styles = [(wm.CASES[0], COLORS["primary"], "Table 181's 23.4 slices/s, Eq. 536"),
+              (wm.CASES[1], COLORS["warm_accent"], "Defaults, 93.75 slices/s, Eq. 536")]
     for (_, r, m, f), col, label in styles:
         lo = np.array([wm.span(a, r, f)[0] for a in A])
         hi = np.array([wm.span(a, r, f)[1] for a in A])
-        ax.fill_between(A / 1e6, lo, hi, color=col, alpha=0.25, linewidth=0, label=label + ", now")
+        ax.fill_between(A / 1e6, lo, hi, color=col, alpha=0.25, linewidth=0, label=label)
         ax.plot(A / 1e6, lo, color=col, linewidth=1.0)
         ax.plot(A / 1e6, hi, color=col, linewidth=1.0)
-        alo = np.array([wm.span(a, r, f, frame=False, m=m)[0] for a in A])
-        ahi = np.array([wm.span(a, r, f, frame=False, m=m)[1] for a in A])
-        ax.plot(A / 1e6, np.sqrt(alo * ahi), color=col, linewidth=1.5, linestyle=(0, (5, 2)),
-                label=label + ", cases A and F")
     meas = [wm.RATE_CHECK * (s + f) for s, f in zip(wm.T_SLICE, wm.T_FRAME)]
-    ax.plot([wm.A0 / 1e6] * len(meas), meas, "o", markersize=4, color=COLORS["neutral"],
-            label="The render check's four runs")
+    ax.plot([wm.A0 / 1e6] * len(meas), meas, "o", markersize=4, color=COLORS["primary"], markerfacecolor="white",
+            label="Table 181's four runs")
+    sizes = sorted(wm.BENCH)
+    got = [wm.measured(a, wm.R_DEF, wm.M_DEF, wm.F_DEF) for a in sizes]
+    x = np.array(sizes) / 1e6
+    ax.plot(x, [g["before"] for g in got], "s", markersize=4, color=COLORS["warm_accent"], markerfacecolor="white",
+            label="Defaults, before F (bench)")
+    ax.plot(x, [g["F"] for g in got], "s", markersize=4, color=COLORS["warm_accent"],
+            label="Defaults, F as built (bench)")
+    ax.plot(x, [g["AF"] for g in got], "D", markersize=4, color=COLORS["cool_accent"],
+            label="Defaults, F and case A (bench parts)")
     ax.axhline(1000.0, color=COLORS["neutral"], linewidth=1.5, linestyle=(0, (1, 1.5)), label="One whole thread")
     ax.set_xscale("log")
     ax.set_yscale("log")
@@ -72,8 +78,8 @@ def main():
     ax.set_ylabel(r"Main thread's drawing time, $C$ (ms/s)")
     leg = notes_ax.legend(*ax.get_legend_handles_labels(), loc="upper left", bbox_to_anchor=(0.0, 1.0),
                           borderaxespad=0.0, borderpad=0.0)
-    lines = ["Eq. 536, bands over the", "four runs of Table 181;", "dashed: Eq. 537 with", "$e = 0$. Software drawing;",
-             "the check's proportions,", r"$M = 613\,\sqrt{A/A_0}$."]
+    lines = ["Bands over Table 181's", "four runs; points from", "wf_shift_bench.py's parts",
+             "(Table 356), Eq. 537.", "Software drawing."]
     notes_ax.annotate("\n".join(lines), xy=(0.0, 0.0), xycoords=leg, xytext=(0, -10), textcoords="offset points",
                       ha="left", va="top", linespacing=1.5)
     LOCAL.mkdir(parents=True, exist_ok=True)
