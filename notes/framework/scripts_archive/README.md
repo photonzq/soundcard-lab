@@ -2889,3 +2889,13 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `waterfall_speed/wf_resolution_bench.py` | The 3D window's picture at a fraction q of the screen's resolution, tried in a headless Edge without changing the window's code (its geometry given the pixel ratio times q in the page): screenshots of the plot, and the times of three slices a message, a frame and the frame's copy of the picture, at a pixel ratio of 1 (q = 1, 0.6126, 0.5) and of 2 (q = 1, 0.5, and low-power drawing). Arguments: `--out`, `--rounds`, `--port`, `--cdp-port`. | Its printed lines and `wf_resolution_bench.json`, in Table 357; screenshots in `research_records/waterfall_speed/local/` |
 | `waterfall_speed/fig_wf_resolution.py` | Figure 440, the same two regions of the window at a pixel ratio of 2 at full resolution, with low-power drawing and with the picture alone at one pixel per CSS pixel, from the screenshots of `wf_resolution_bench.py`. | `figures/framework_wf_resolution.png` |
 | `waterfall_speed/commit_section150_7.py` | Section 150 with 150.7 and these rows, committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+
+## Low-power drawing with the text at full resolution (`lowpower_text/`, plan Section 151)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `lowpower_text/text_layer_cost.py` | A synthetic streaming plot in a headless Edge drawing and compositing on the processor at a pixel ratio of 2: the processor time of all of Edge's processes (psutil) at full resolution, with low-power drawing, with a full-resolution text layer the size of the plot and with full-resolution strips over the margins, each with and without a readout redrawn at every frame. Arguments: `--seconds`, `--rounds`, `--json`. | Its printed lines and `text_layer_cost.json`, in Table 358 |
+| `lowpower_text/fig_text_layer_cost.py` | Figure 441, the processor time per case, stacked by process, from the JSON. | `figures/framework_text_layer_cost.png` |
+| `lowpower_text/fig_lp_strips_flow.py` | Figure 442, the margin strips' design, with `flow_style.py`. | `figures/framework_lp_strips_flow.png` |
+| `lowpower_text/section151.md` | The text of plan Section 151 as inserted. | Historical |
+| `lowpower_text/commit_section151.py` | Section 151, these rows and the git-ignore line committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
