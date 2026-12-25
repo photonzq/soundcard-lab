@@ -2873,3 +2873,13 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `correlation_audit/notes_section149_6.py` | Plan Section 149.6 appended after Section 149.5 and these rows; `--commit MESSAGE_FILE --patch PATCH` commits HEAD with the patch of the change (each record's mean removed only when asked: engine, gateway, page, checks, interfaces.md, preset_file_format.md) applied through a temporary index, and the edits. Run from the repository's root. | Historical |
 | `correlation_audit/section149_7.md` | The text of plan Section 149.7, as `notes_section149_7.py` places it. | Historical |
 | `correlation_audit/notes_section149_7.py` | Plan Section 149.7 placed at the end of Section 149 and these rows; `--commit MESSAGE_FILE` commits HEAD's blobs with the edits and the section's text through a temporary index. Run from the repository's root. | Historical |
+
+## The 3D waterfall's drawing cost and the ways to cut it (`waterfall_speed/`, plan Section 150)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `waterfall_speed/fig_wf_passes_flow.py` | Figure 438, what one new slice of the 3D waterfall window and the frame after it do, the passes over the whole picture marked, with `flow_style.py`. | `figures/framework_wf_passes_flow.png` |
+| `waterfall_speed/wf_cost_model.py` | Eqs. 536 and 537, the window's drawing time on the main thread, with the coefficients per pixel and per column taken from the four runs of Table 181; prints the coefficients and the rows of Tables 354 and 355. Imported by `fig_wf_cost.py`. | Its printed lines, in Section 150.1 and Tables 354 and 355 |
+| `waterfall_speed/fig_wf_cost.py` | Figure 439, the main thread's drawing time against the picture's size for Table 181's rate and the spectrogram's defaults, with cases A and F dashed. | `figures/framework_wf_cost.png` |
+| `waterfall_speed/section150.md` | The text of plan Section 150 as inserted. | Historical |
+| `waterfall_speed/commit_section150.py` | Section 150, these rows and the git-ignore line applied to the working files, or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
