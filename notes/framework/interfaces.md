@@ -2937,6 +2937,18 @@ the critical point of Loop margins; the Impedance page gives the corrected imped
 T/S fit's while they are ticked, in ohms with prefixes. Checks: `frontend/checks/nyquist_popup_check.js`, the two pages'
 Node checks and `frontend/checks/nyquist_popup_render_check.py` (framework_plan.md, Section 144.7).
 
+### 9.13 The scope's trace as lines or as dots
+
+The user asked for a dots display as a first step towards a better scope trace. The Scope panel's list Draw (`sdraw`,
+remembered by the browser as the panel's other lists are) chooses how a trace is drawn: Lines, the default, joins the
+values with straight lines as before; Dots draws each value as a square of 2 px in the channel's colour, with nothing
+between, so that the samples themselves are seen. At short spans they lie several pixels apart, and the lines between
+them are not what the input held. A frame of minimum-maximum pairs (a span of more frames than twice the plot's width,
+Section 10) is drawn as each pair's minimum and maximum, two dots in each pixel column. The choice is the page's alone:
+the engine, the gateway, the persistence picture, the cursor's readout and the measurements are unchanged. The code is
+`scopePath` in `frontend/web/plot.js`; `page_logic_check.js` checks a square for every value of every channel shown,
+for samples and for minimum-maximum pairs, and none with Lines.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared

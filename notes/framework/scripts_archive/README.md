@@ -2958,3 +2958,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `input_levels_active/edit_input_levels_code.py` | `app.js`: `showInputLevels` takes the state's active list and lists those inputs alone, each under its own number, every channel while the gateway holds no list; `page_logic_check.js`: four checks of the table. Argument: the repository root. | Historical |
 | `input_levels_active/edit_input_levels_notes.py` | `interfaces.md` Sections 28.7 and 41.9, the section in `ui_audit.md` and these rows. Arguments: the repository root and the code commit's short hash. | Historical |
 | `input_levels_active/commit_input_levels.py` | Commits the fix on main in two commits, code and notes, through a private index, each changed file built from HEAD's text by the edit scripts above and each changed block checked to stand in the working file; main moved only from the HEAD read at the start. Arguments: the repository root and the private index's path. | Historical |
+
+## The scope's trace as lines or as dots (`scope_dots/`, interfaces.md, Section 9.13)
+
+| Script | What it did | Status |
+|---|---|---|
+| `scope_dots/edit_scope_dots.py` | The Scope panel's list Draw (Lines, the default, or Dots), remembered by the browser; `scopePath` draws each value as a square of 2 px, a minimum-maximum frame's pairs as two dots; `drawScope` passes the choice; three checks in `page_logic_check.js`; `interfaces.md` Section 9.13. Argument: the repository root. | Historical |
+| `scope_dots/commit_scope_dots.py` | Commits the change on main in two commits, code and notes, through a private index, each changed file built from HEAD's text by the edit script and each changed block checked to stand in the working file; main moved only from the HEAD read at the start. Arguments: the repository root and the private index's path. | Historical |
+| `scope_dots/readme_scope_dots.py` | This section. Argument: this index's path. | Historical |
