@@ -308,8 +308,10 @@ const GenMod = (() => {
         p.type.value = on(v) ? v.type : "off";
         p.source.value = v && v.source ? v.source : "own";
         p.shapeF.control.value = v && v.shape ? v.shape : "sine";
-        p.freqF.control.value = v && v.freq > 0 ? fmt(v.freq) : (p.key === "am" ? "10" : "5");
-        p.phaseF.control.value = v && Number.isFinite(v.phase_deg) ? fmt(v.phase_deg) : "0";
+        // the frequency and the phase exactly as set: a rounded text, fmt's four digits, would be sent back by
+        // Apply (10 007 Hz as 10 010 Hz)
+        p.freqF.control.value = v && v.freq > 0 ? String(v.freq) : (p.key === "am" ? "10" : "5");
+        p.phaseF.control.value = v && Number.isFinite(v.phase_deg) ? String(v.phase_deg) : "0";
         fillLists(p, v ? v.row : "", v ? v.input : 1);
         p.ringF.control.value = v && v.ring === "raw" ? "raw" : "filtered";
         if (p.bandF) p.bandF.control.value = v && v.band_hz > 0 ? String(v.band_hz) : "";  // exact, as stated

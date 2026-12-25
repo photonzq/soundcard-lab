@@ -10008,10 +10008,12 @@ that half of $0.45\,f_s$ is then taken), filled exactly as stated; and the depth
 of each sideband, $20\log_{10}(m/2)$; PM in rad or degrees; FM in Hz or in % of the carrier, with the index
 $\Delta f/f_m$ on a line under it. A change of unit shows the same depth in the new unit, and a depth not typed again
 keeps its exact value, not its rounded text. PM and FM are offered only on a row with a carrier. Apply sends `genmod`
-with both parts; Off switches both off. The fields are filled when the dialog opens and are not overwritten while it is
-open. Under the parts, a line for the reply (a refusal in the error colour, a reservation in the caution colour, a plain
-confirmation not shown; a page's own "Not sent: ..." for a field that is not a number) and a line for the warnings, each
-keeping its room when empty. Information icons explain the modulation, the modulating signals, the band and the units.
+with both parts; Off switches both off. The fields are filled when the dialog opens, the own oscillator's frequency
+and phase and the band exactly as set (a text rounded for display would be sent back by Apply), and are not
+overwritten while it is open. Under the parts, a line for the reply (a refusal in the error colour, a reservation in
+the caution colour, a plain confirmation not shown; a page's own "Not sent: ..." for a field that is not a number)
+and a line for the warnings, each keeping its room when empty. Information icons explain the modulation, the modulating
+signals, the band and the units.
 The dialog opens beside its box, or clear of the page's other open dialogs, as the filter editor (Section 25.5).
 
 **The preview** triggers on a row's own modulator, listed as "Source 3, AM modulator's phase" or "Source 3, FM

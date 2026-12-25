@@ -2209,6 +2209,12 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `pulse_check/insert_section128.py` | Section 128 at the plan's end and these rows. Run from the repository root. | Historical |
 | `pulse_check/reflow_section128.py` | After the insert: the paragraph of 128.1 whose formula was split across two lines reflowed at 120 characters. Run from the repository root. | Historical |
 
+## The modulation dialog filled exactly (`genmod_dialog/`, interfaces.md Section 42.4)
+
+| Script | What it did | Status |
+|---|---|---|
+| `genmod_dialog/fill_exact.py` | The own oscillator's frequency and phase filled as exact text, not through the display's four digits; its page check; interfaces.md Section 42.4 and this row, each from HEAD's text. Run from the repository root. | Historical |
+
 ## Amplitude modulation of a wave folding back (`am_fold/`, plan Section 129)
 
 | Script | What it did | Status |

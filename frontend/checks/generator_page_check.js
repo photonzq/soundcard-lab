@@ -2659,6 +2659,17 @@ console.log("outputs 1 and 2 by default in the preview");
     fire(P.am.source, "change");
     check("  the own oscillator chosen: the Band field hidden (1 = yes)", P.am.bandF.control.hidden ? 1 : 0, 1, 0);
     fire(btn("Close"), "click");
+    // the own oscillator's frequency and phase filled exactly, and sent back so by Apply (not 10010 Hz, 12.35 deg)
+    deliver(withMod({source2: {am: Object.assign(own("am", 0.3, 10007), {phase_deg: 12.3456}), angle: offPart,
+                               in_engine: true, held_by_sweep: false, warning: "", top_hz: null}}));
+    fire(mb("Source 3"), "click");
+    check("AM by the own sine of 10007 Hz at 12.3456 degrees: the fields show 10007 and 12.3456 (1 = yes)",
+          P.am.freqF.control.value === "10007" && P.am.phaseF.control.value === "12.3456" ? 1 : 0, 1, 0);
+    fire(btn("Apply"), "click");
+    gmsg = last("genmod");
+    check("  Apply without a change sends them back exactly (1 = yes)",
+          gmsg.am.freq === 10007 && gmsg.am.phase_deg === 12.3456 ? 1 : 0, 1, 0);
+    fire(btn("Close"), "click");
     deliver(withMod({source2: set3}));
 
     // Escape, and a row that goes
