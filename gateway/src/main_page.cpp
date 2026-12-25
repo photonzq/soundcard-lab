@@ -494,13 +494,16 @@ static void configure_spectrum() {
 
 static void configure_spectrogram() {
     yyjson_mut_val* c = S("spectrogram");
-    const std::string win = jstr(c, "window", "hann");
-    spectrogram_configure(&g_sgram, jnum(c, "nfft", 2048), win.c_str(), jnum(c, "overlap", 0.75), jnum(c, "channel", 0));
+    const std::string win = jstr(c, "window", "hann"), combine = jstr(c, "combine", "mean");
+    spectrogram_configure(&g_sgram, jnum(c, "nfft", 2048), win.c_str(), jnum(c, "overlap", 0.75), jnum(c, "channel", 0),
+                          jnum(c, "max_rows", kSgramMaxRowsPerS), combine.c_str());
     yyjson_mut_doc* d = SD();
     jset_int(d, c, "nfft", g_sgram.nfft);
     jset_str(d, c, "window", kWindowNames[g_sgram.window_kind]);
     jset_num(d, c, "overlap", g_sgram.overlap);
     jset_int(d, c, "channel", g_sgram.channel);
+    jset_int(d, c, "max_rows", g_sgram.max_rows);
+    jset_str(d, c, "combine", g_sgram.peak ? "peak" : "mean");
 }
 
 // ---- the stream and the results -----------------------------------------------------------------------------------------
@@ -1195,6 +1198,12 @@ static void spectrogram_message(const Msg* m) {
         const double o = mnum(m, "overlap", kNaN);
         if (!std::isnan(o)) jset_num(d, c, "overlap", o);
     }
+    // the row limit and how a row combines its segments (framework_plan.md, Section 156.7): only the values offered
+    if (m_int(m, "max_rows", &v))
+        for (uint32_t r : kSgramMaxRows)
+            if (v == r) jset_int(d, c, "max_rows", v);
+    static const char* const kCombine[] = {"mean", "peak"};
+    if (mstr_in(m, "combine", kCombine, 2)) jset_str(d, c, "combine", mstr(m, "combine", ""));
     if (g_have_sgram) configure_spectrogram();
 }
 

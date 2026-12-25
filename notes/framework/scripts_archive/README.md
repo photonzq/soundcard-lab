@@ -3019,3 +3019,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `waterfall_webgl/rewrap156.py` | Rewraps the paragraphs of a note that hold given anchors to 120 characters without breaking inside `$...$`; used on `section156.md`. Run as `python rewrap156.py FILE ANCHOR...`. | Historical |
 | `waterfall_webgl/section156.md` | The text of plan Section 156, as `notes_section156.py` appends it. | Historical |
 | `waterfall_webgl/notes_section156.py` | Plan Section 156 appended after Section 155, the ignore line of the figures' local folder and these rows; `--commit MESSAGE_FILE` commits HEAD's blobs with the edits, the scripts and the PNGs of Figures 467 and 468 through a temporary index. Run from the repository's root. | Historical |
+
+## The spectrogram's row limit and combining (`sgram_row_limit/`, plan Section 156.8)
+
+| Script | What it does | Output |
+|---|---|---|
+| `sgram_row_limit/edit_row_limit.py` | The gateway's row limit (`max_rows`: 100, 50, 25, 10 or 5) and combining (`mean` or `peak`) as user settings: the gateway's spectrogram, message, state and presets, its checks and reference data, the Python reference, the main page's FFT dialog and its check, interfaces.md and preset_file_format.md; `python edit_row_limit.py REPO_ROOT` on the working files. | Historical |
+| `sgram_row_limit/commit_row_limit.py` | Commits those files on top of main through a private index (a commit object to check first; `--update` moves main, `--with-notes` adds the plan and this README). | Historical |
+| `sgram_row_limit/notes_section156_8.py` | Plan Section 156.8, the row limit as built, put after 156.7, and these rows. | Historical |

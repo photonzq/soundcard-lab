@@ -281,10 +281,12 @@ class Scope:
 class Spectrogram:
     """Rows of the short-time power spectrum of one channel, in dBFS, for the spectrogram: one windowed FFT segment of
     nfft samples every hop = nfft (1 - overlap) samples, with the conventions of Spectrum. When segments come faster
-    than MAX_ROWS_PER_S, consecutive segments are averaged (power) into one row. At a break the partial segment and the
-    partial average are dropped, and the next row is flagged as following a break."""
+    than max_rows a second (MAX_ROWS_PER_S by default, one of MAX_ROWS), consecutive segments are combined into one row:
+    the mean of their power, or with combine "peak" each bin's largest power (framework_plan.md, Section 156.7). At a
+    break the partial segment and the partial row are dropped, and the next row is flagged as following a break."""
 
     MAX_ROWS_PER_S = 100
+    MAX_ROWS = (100, 50, 25, 10, 5)
     OVERLAPS = (0.0, 0.5, 0.75, 0.875)
     PENDING_MAX = 2000
 
@@ -293,10 +295,11 @@ class Spectrogram:
         self.channels = channels
         self.version = 0
         self.nfft, self.window_kind, self.overlap, self.channel = 2048, "hann", 0.75, 0
+        self.max_rows, self.combine = self.MAX_ROWS_PER_S, "mean"
         self._setup()
 
-    def configure(self, nfft=None, window_kind=None, overlap=None, channel=None):
-        new = [self.nfft, self.window_kind, self.overlap, self.channel]
+    def configure(self, nfft=None, window_kind=None, overlap=None, channel=None, max_rows=None, combine=None):
+        new = [self.nfft, self.window_kind, self.overlap, self.channel, self.max_rows, self.combine]
         if nfft is not None:
             nfft = int(nfft)
             if nfft & (nfft - 1) == 0 and 256 <= nfft <= 16384:
@@ -307,15 +310,19 @@ class Spectrogram:
             new[2] = float(overlap)
         if channel is not None:
             new[3] = int(min(max(int(channel), 0), self.channels - 1))
-        if new != [self.nfft, self.window_kind, self.overlap, self.channel]:
-            self.nfft, self.window_kind, self.overlap, self.channel = new
+        if max_rows is not None and max_rows in self.MAX_ROWS:
+            new[4] = int(max_rows)
+        if combine in ("mean", "peak"):
+            new[5] = combine
+        if new != [self.nfft, self.window_kind, self.overlap, self.channel, self.max_rows, self.combine]:
+            self.nfft, self.window_kind, self.overlap, self.channel, self.max_rows, self.combine = new
             self._setup()
 
     def _setup(self):
         self.w = window(self.window_kind, self.nfft)
         self.sum_w = self.w.sum()
         self.hop = int(round(self.nfft * (1.0 - self.overlap)))
-        self.average = max(1, int(np.ceil(self.rate / self.hop / self.MAX_ROWS_PER_S)))
+        self.average = max(1, int(np.ceil(self.rate / self.hop / self.max_rows)))
         self.seg = np.zeros(self.nfft)
         self.fill = 0
         self.next_index = None
@@ -358,10 +365,14 @@ class Spectrogram:
         X = np.fft.rfft(x * self.w)
         p = (X.real ** 2 + X.imag ** 2) / self.sum_w ** 2
         p[1:-1] *= 2.0
-        self.acc += p
+        if self.combine == "peak":
+            np.maximum(self.acc, p, out=self.acc)
+        else:
+            self.acc += p
         self.acc_n += 1
         if self.acc_n == self.average:
-            row = 10.0 * np.log10(np.maximum(self.acc / self.average, 0.5e-30) / 0.5)
+            combined = self.acc if self.combine == "peak" else self.acc / self.average
+            row = 10.0 * np.log10(np.maximum(combined, 0.5e-30) / 0.5)
             self.rows.append(row.astype(np.float32))
             self.flags.append(1 if self.after_break else 0)
             self.times.append(end_index / self.rate)

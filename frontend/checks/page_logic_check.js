@@ -2621,6 +2621,8 @@ console.log("FFT length and window");
     check("display limits send no commands", sent.length, beforeLevels, 0);
     fire("nfft-pick");
     check("the length button opens the dialog (1 = yes)", elements["fft-dialog"].open ? 1 : 0, 1, 0);
+    check("the spectrum's dialog hides the spectrogram's row limit and combining (1 = yes)",
+          elements["fft-maxrows"].hidden && elements["fft-combine"].hidden ? 1 : 0, 1, 0);
     let tbl = elements["fft-table"].innerHTML;
     check("the spectrum's table: a row per length, 1024 to 524288", (tbl.match(/<tr data-n=/g) || []).length, 10, 0);
     check("the 262144 row: bin 0.1831 Hz, ENBW 0.6904 Hz, segment 5.46 s, a new frame every 2.73 s (1 = yes)",
@@ -2652,8 +2654,34 @@ console.log("FFT length and window");
           tbl.includes("<th>New row every</th>") ? 1 : 0, 1, 0);
     check("the 2048 row is marked current and a new row comes every 10.7 ms at 75 % overlap (1 = yes)",
           /<tr data-n="2048" class="current".*?10\.7 ms/.test(tbl) ? 1 : 0, 1, 0);
-    check(`the spectrogram's basis line: overlap 75 % ("${elements["fft-basis"].textContent}")`,
-          elements["fft-basis"].textContent.endsWith("overlap 75 %.") ? 1 : 0, 1, 0);
+    check(`the spectrogram's basis line: overlap 75 %, at most 100 rows a second, power mean ` +
+          `("${elements["fft-basis"].textContent}")`,
+          elements["fft-basis"].textContent.endsWith("overlap 75 %; at most 100 rows a second, power mean.") ? 1 : 0,
+          1, 0);
+    // the row limit and the combining (framework_plan.md, Section 156.7): in the spectrogram's dialog only; at 25 rows
+    // a second the 93.75 FFTs a second of 2048 points and 75 % overlap go four to a row, 4 x 512 / 48000 s = 42.7 ms
+    check("the spectrogram's dialog shows the row limit and the combining (1 = yes)",
+          !elements["fft-maxrows"].hidden && !elements["fft-combine"].hidden ? 1 : 0, 1, 0);
+    elements["fft-maxrows"].value = "25";
+    fire("fft-maxrows");
+    let gr = sent.filter(m => m.type === "spectrogram").pop();
+    check("the row limit 25 sent with the spectrogram's settings (1 = yes)",
+          gr.max_rows === 25 && gr.combine === "mean" && elements["sg-maxrows"].value === "25" ? 1 : 0, 1, 0);
+    tbl = elements["fft-table"].innerHTML;
+    check("at 25 rows a second the 2048 row gives a new row every 42.7 ms (1 = yes)",
+          /<tr data-n="2048" class="current".*?42\.7 ms/.test(tbl) ? 1 : 0, 1, 0);
+    elements["fft-combine"].value = "peak";
+    fire("fft-combine");
+    gr = sent.filter(m => m.type === "spectrogram").pop();
+    check("the peak hold sent, the limit kept (1 = yes)", gr.combine === "peak" && gr.max_rows === 25 ? 1 : 0, 1, 0);
+    check(`the basis line names them ("${elements["fft-basis"].textContent}")`,
+          elements["fft-basis"].textContent.endsWith("at most 25 rows a second, peak hold.") ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(Object.assign({}, state0,
+        {spectrogram: Object.assign({}, state0.spectrogram, {max_rows: 10, combine: "mean"})})));
+    check("the state followed into the lists: 10 rows a second, power mean (1 = yes)",
+          elements["sg-maxrows"].value === "10" && elements["sg-combine"].value === "mean" ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(Object.assign({}, state0,
+        {spectrogram: Object.assign({}, state0.spectrogram, {max_rows: 100, combine: "mean"})})));
     n0 = sent.length;
     run("FftDialog.pick(4096)");
     const gm = sent.filter(m => m.type === "spectrogram").pop();

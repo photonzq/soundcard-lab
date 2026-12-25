@@ -830,7 +830,8 @@ const FFT_TARGETS = {
     spectrogram: {title: "Spectrogram: FFT length and window", length: $("sg-nfft"), window: $("sg-window"),
                   changed: () => { sendSpectrogram(); showFftPicks(); }, rate: inputRateKnown,
                   overlap: () => parseFloat($("sg-overlap").value) || 0, source: "input", frameWord: "row", place: "left",
-                  ids: ["sg-nfft-pick", "sg-window-pick", "sg-res"]},
+                  ids: ["sg-nfft-pick", "sg-window-pick", "sg-res"],
+                  maxRows: $("sg-maxrows"), combine: $("sg-combine")},  // framework_plan.md, Section 156.7
 };
 
 // The buttons' text (the length, the window) and the line under them (bin spacing and noise bandwidth).
@@ -1769,7 +1770,11 @@ function followScopeFields(m) {
         crossFields();
     }
     const sg = m.spectrogram;
-    if (sg) { follow("sg-nfft", String(sg.nfft)); follow("sg-window", sg.window); follow("sg-overlap", String(sg.overlap)); }
+    if (sg) {
+        follow("sg-nfft", String(sg.nfft)); follow("sg-window", sg.window); follow("sg-overlap", String(sg.overlap));
+        if (sg.max_rows !== undefined) follow("sg-maxrows", String(sg.max_rows));
+        if (sg.combine) follow("sg-combine", sg.combine);
+    }
 }
 
 // ---- the spectrum's views kept by the gateway (framework_plan.md, Section 86.14; interfaces.md, Section 18) ---------
@@ -1980,6 +1985,7 @@ function crossFields(extra) {
 function sendSpectrogram() {
     send({type: "spectrogram", nfft: parseInt($("sg-nfft").value, 10), window: $("sg-window").value,
           overlap: parseFloat($("sg-overlap").value),
+          max_rows: parseInt($("sg-maxrows").value, 10), combine: $("sg-combine").value,
           channel: listChannel("sg-chan", state && state.spectrogram ? state.spectrogram.channel : undefined, 0)});
 }
 
@@ -2663,6 +2669,8 @@ function showState(m) {
         $("sg-nfft").value = String(m.spectrogram.nfft);
         $("sg-window").value = m.spectrogram.window;
         $("sg-overlap").value = String(m.spectrogram.overlap);
+        if (m.spectrogram.max_rows !== undefined) $("sg-maxrows").value = String(m.spectrogram.max_rows);
+        if (m.spectrogram.combine) $("sg-combine").value = m.spectrogram.combine;
         synced = true;
         sendScope();
         sendViews();

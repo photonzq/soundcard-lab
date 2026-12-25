@@ -196,9 +196,11 @@ void scope_forget_last(Scope* s);
 
 // Rows of the short-time power spectrum of one channel, in dBFS, for the spectrogram: one windowed FFT segment of
 // nfft samples every hop = nfft (1 - overlap) samples, with the conventions of Spectrum. When segments come faster
-// than kSgramMaxRowsPerS, consecutive segments are averaged (power) into one row. At a break the partial segment and
-// the partial average are dropped, and the next row is flagged as following a break.
-constexpr int kSgramMaxRowsPerS = 100;
+// than max_rows a second, consecutive segments are combined into one row: the mean of their power, or with peak each
+// bin's largest power (framework_plan.md, Section 156.7). At a break the partial segment and the partial row are
+// dropped, and the next row is flagged as following a break.
+constexpr int kSgramMaxRowsPerS = 100;   // the default limit
+extern const uint32_t kSgramMaxRows[5];  // 100, 50, 25, 10, 5: the limits offered, rows a second
 constexpr int kSgramPendingMax = 2000;
 // Rows beyond kSgramPendingMax wait until there are this many more, then the oldest go in one move: dropping one
 // row per new row moved the whole backlog 93.75 times a second (performance_review.md).
@@ -216,7 +218,9 @@ struct Spectrogram {
     std::vector<double> w;
     double sum_w;
     uint32_t hop;
-    uint32_t average;
+    uint32_t average;   // segments in a row
+    uint32_t max_rows;  // rows a second at most, one of kSgramMaxRows
+    bool peak;          // a row is each bin's largest power over its segments, not their mean
     std::vector<double> seg;
     uint32_t fill;
     bool has_next;
@@ -233,8 +237,10 @@ struct Spectrogram {
 
 void spectrogram_init(Spectrogram* g, double rate, uint32_t channels);
 void spectrogram_free(Spectrogram* g);
-// NaN leaves nfft, overlap or channel as they are, a null or unknown window name the window.
-void spectrogram_configure(Spectrogram* g, double nfft, const char* window, double overlap, double channel);
+// NaN leaves nfft, overlap, channel or max_rows as they are (max_rows also when it is not one of kSgramMaxRows), a
+// null or unknown window name the window, and a null combine or one other than "mean" and "peak" the combining.
+void spectrogram_configure(Spectrogram* g, double nfft, const char* window, double overlap, double channel,
+                           double max_rows, const char* combine);
 double spectrogram_row_interval(const Spectrogram* g);  // s between rows
 uint32_t spectrogram_bins(const Spectrogram* g);
 void spectrogram_feed(Spectrogram* g, uint64_t first_index, const float* data, const DataPiece* pieces,

@@ -527,7 +527,7 @@ input's rate, or that input is skipped.
 | | `units` | `"power"` or `"density"` |
 | | `octave_bands` | `{on, bands}`, `bands` 1, 3, 6, 12 or 24 per octave |
 | | `band_power` | `{on, lo_hz, hi_hz}` |
-| `spectrogram` | `nfft`, `window`, `overlap`, `channel` | A power of two, 16 to 1048576; a window as above; 0, 0.5, 0.75 or 0.875; the input, from 1 |
+| `spectrogram` | `nfft`, `window`, `overlap`, `channel`, `max_rows`, `combine` | A power of two, 16 to 1048576; a window as above; 0, 0.5, 0.75 or 0.875; the input, from 1; the most rows a second, 100, 50, 25, 10 or 5; `mean` or `peak` (framework_plan.md, Section 156.7) |
 | `measurements` | `f_lo`, `f_hi`, `harmonics` | The band in Hz; the harmonics counted, 1 or more |
 
 ### 7.4 Generator

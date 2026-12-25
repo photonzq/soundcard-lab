@@ -38187,6 +38187,41 @@ hold; the place (b), the spectrogram's FFT dialog. The limit is therefore a list
 second at most, with a second list for the power mean or the peak hold, both in the FFT dialog and both kept with the
 spectrogram's settings in the gateway's state and in presets; the defaults are 100 and the power mean, as now.
 
+### 156.8 The row limit and the combining as built
+
+The user's choices of Section 156.7 are built. The gateway's spectrogram takes two more settings, `max_rows`, the most
+rows a second (100, 50, 25, 10 or 5; `kSgramMaxRows`, `processing.h`), and `combine` (`mean` or `peak`), in the
+`spectrogram` message, in the state and in presets; a value outside the lists is left out. With `mean` a row is, as
+before, the mean of the power of the $k = \lceil S/L \rceil$ segments it takes, $S$ the segments a second and $L$ the
+limit; with `peak` it is each bin's largest power over them (`sgram_segment_done`). The spectrogram's FFT dialog shows
+two lists for them beside the window, Rows a second, at most and Combined by, for the spectrogram only; its column New
+row every gives $k h / f_\mathrm{s}$ with the gateway's own expression for $k$, its basis line ends with the limit and
+the combining, and its information says what each does (interfaces.md, Sections 8 and 8.7; preset_file_format.md,
+Section 7.3). The defaults are 100 and the power mean, so that nothing changes until the user chooses. The Python
+reference (`frontend/scm_client/processing.py`) follows the same rule.
+
+What was checked, on the commit's own build (`check_commit.ps1`, every check of the program):
+
+- **The rows.** `main_check` feeds one second of a 1 kHz tone whose level swings at 3 Hz, a 5 ms burst at 5 kHz and
+  noise through the spectrogram at 2048 points and 75 % overlap, once with the default limit and once at 25 rows a
+  second for each combining. At 25 the gateway takes four segments a row, the rows are a quarter as many (22 against
+  90) and 42.7 ms apart, and every bin of every row equals 10 log10 of the mean of the four unlimited rows' powers to
+  within $7.1 \times 10^{-6}$ dB (the rows are 32-bit floats), and with the peak hold the largest of them exactly. A
+  limit of 37 and a combining "median" leave the settings as they were.
+- **The message, the state and presets.** `preset_check` sets 25 and the peak hold by message, leaves out 37 and
+  "median", saves both in a preset's `spectrogram` section and loads them back; every section of a saved preset still
+  loads without a field the loader does not know. The reference state of the gateway checks
+  (`gateway/checks/data/main_gateway.json`) has the two settings at their defaults in each of its 35 snapshots.
+- **The page.** `page_logic_check.js` finds the two lists in the spectrogram's dialog and not in the spectrum's, sends
+  25 and then the peak hold with the spectrogram's settings, reads 42.7 ms in the 2048 row, and follows the state into
+  the lists; the Generator page's check, whose dialog has no such lists, passes as before.
+- **All of it.** The commit's own build passed every check of the program, the engine's, the gateway's (`main_check`
+  1077 checks, `preset_check` 172) and the pages'; its compiler warnings were the 15 of `correlation_check.cpp` that
+  were there before.
+
+The scripts are in `scripts_archive/sgram_row_limit/`: `edit_row_limit.py` made the changes, `commit_row_limit.py`
+committed them through a private index, and this subsection came from `notes_section156_8.py`.
+
 ## 157. The 3D waterfall with the graphics processor allowed: the page keeps a tenth of a core, and the whole falls by a third or more
 
 The user asked for the 3D waterfall window to be measured with the graphics processor, after Section 150.5 noted that a

@@ -357,6 +357,31 @@ void check_overlap_limit() {
     send(R"({"type":"spectrum","nfft":8192,"overlap":0.5})");
 }
 
+// The spectrogram's row limit and combining (framework_plan.md, Section 156.7): a message sets them, values outside the
+// lists are left out, and a preset saves them and loads them back.
+void check_sgram_row_limit() {
+    std::printf("the spectrogram's row limit and combining (plan Section 156.7)\n");
+    gw_set_command_hook(stand_in);
+    set_streams(48000);
+    const auto both = [] { return field("/spectrogram/max_rows") + " " + field("/spectrogram/combine"); };
+    check_text("the defaults: at most 100 rows a second, the power mean", both(), "100 \"mean\"");
+    send(R"({"type":"spectrogram","max_rows":25,"combine":"peak"})");
+    check_text("max_rows 25 and combine peak: taken", both(), "25 \"peak\"");
+    send(R"({"type":"spectrogram","max_rows":37,"combine":"median"})");
+    check_text("max_rows 37 and combine median: left out, the settings as they were", both(), "25 \"peak\"");
+    const std::string text = preset_text("rows", "");
+    yyjson_doc* d = yyjson_read(text.data(), text.size(), 0);
+    yyjson_val* r = d ? yyjson_doc_get_root(d) : nullptr;
+    check_text("  a preset saves them in its spectrogram section",
+               jfield(r, "/sections/spectrogram/max_rows") + " " + jfield(r, "/sections/spectrogram/combine"),
+               "25 \"peak\"");
+    if (d) yyjson_doc_free(d);
+    send(R"({"type":"spectrogram","max_rows":100,"combine":"mean"})");
+    load_text(text, {"spectrogram"});
+    check_text("  and loads them back", both(), "25 \"peak\"");
+    send(R"({"type":"spectrogram","max_rows":100,"combine":"mean"})");
+}
+
 // A generator row's outputs (framework_plan.md, Section 119): an empty list is no output, mask 0, and "all" the full
 // mask; saved, mask 0 is an empty list and the full mask "all". Elsewhere an empty list is still refused.
 void check_no_output_rows() {
@@ -996,6 +1021,7 @@ int main() {
     check_multitone_signal();
     check_pulse_width();
     check_overlap_limit();
+    check_sgram_row_limit();
     check_tables();
     check_names();
     check_format_document();

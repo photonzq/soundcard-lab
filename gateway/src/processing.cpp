@@ -511,13 +511,14 @@ const RefScopeTrace* scope_trace(Scope* s, uint32_t pixels) {
 // ---- the spectrogram ----------------------------------------------------------------------------------------------------
 
 const double kSgramOverlaps[4] = {0.0, 0.5, 0.75, 0.875};
+const uint32_t kSgramMaxRows[5] = {100, 50, 25, 10, 5};
 
 static void sgram_setup(Spectrogram* g) {
     window_values(g->window_kind, g->nfft, &g->w);
     g->sum_w = 0.0;
     for (double v : g->w) g->sum_w += v;
     g->hop = static_cast<uint32_t>(round_half_even(g->nfft * (1.0 - g->overlap)));
-    g->average = std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil(g->rate / g->hop / kSgramMaxRowsPerS)));
+    g->average = std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil(g->rate / g->hop / g->max_rows)));
     g->seg.assign(g->nfft, 0.0);
     g->fill = 0;
     g->has_next = false;
@@ -543,6 +544,8 @@ void spectrogram_init(Spectrogram* g, double rate, uint32_t channels) {
     g->window_kind = 1;  // hann
     g->overlap = 0.75;
     g->channel = 0;
+    g->max_rows = kSgramMaxRowsPerS;
+    g->peak = false;
     sgram_setup(g);
 }
 
@@ -557,10 +560,19 @@ void spectrogram_free(Spectrogram* g) {
     g->plan = nullptr;  // plans are shared (fft_plan_d)
 }
 
-void spectrogram_configure(Spectrogram* g, double nfft, const char* window, double overlap, double channel) {
-    uint32_t n_nfft = g->nfft, n_ch = g->channel;
+void spectrogram_configure(Spectrogram* g, double nfft, const char* window, double overlap, double channel,
+                           double max_rows, const char* combine) {
+    uint32_t n_nfft = g->nfft, n_ch = g->channel, n_max = g->max_rows;
     int n_win = g->window_kind;
     double n_ov = g->overlap;
+    bool n_peak = g->peak;
+    if (!std::isnan(max_rows))
+        for (uint32_t r : kSgramMaxRows)
+            if (max_rows == r) n_max = r;
+    if (combine != nullptr) {
+        if (std::strcmp(combine, "mean") == 0) n_peak = false;
+        if (std::strcmp(combine, "peak") == 0) n_peak = true;
+    }
     if (!std::isnan(nfft)) {
         int64_t n = static_cast<int64_t>(nfft);
         // any power of two from 16 (plan Section 57); a row's bytes times the rows a second stay the same at any
@@ -576,11 +588,14 @@ void spectrogram_configure(Spectrogram* g, double nfft, const char* window, doub
         double c = std::trunc(channel);
         n_ch = static_cast<uint32_t>(clampd(c, 0.0, static_cast<double>(g->channels) - 1.0));
     }
-    if (n_nfft != g->nfft || n_win != g->window_kind || n_ov != g->overlap || n_ch != g->channel) {
+    if (n_nfft != g->nfft || n_win != g->window_kind || n_ov != g->overlap || n_ch != g->channel ||
+        n_max != g->max_rows || n_peak != g->peak) {
         g->nfft = n_nfft;
         g->window_kind = n_win;
         g->overlap = n_ov;
         g->channel = n_ch;
+        g->max_rows = n_max;
+        g->peak = n_peak;
         sgram_setup(g);
     }
 }
@@ -597,19 +612,23 @@ static void sgram_segment_done(Spectrogram* g, uint64_t end_index) {
     for (uint32_t i = 0; i < N; ++i) g->x[i] = (g->seg[i] - mean) * g->w[i];
     fft_reald_forward(g->plan, g->x.data(), g->X.data(), g->work.data());
     // An isolated sine at an interior bin has |X| = A sum(w)/2. Folding its negative bin gives
-    // A^2/2 after the coherent-gain correction. Average that linear power before converting to dBFS.
+    // A^2/2 after the coherent-gain correction. Combine that linear power (the mean, or with peak each bin's largest)
+    // before converting to dBFS.
     const double s2 = g->sum_w * g->sum_w;
     for (uint32_t k = 0; k < B; ++k) {
         double p = (g->X[2 * k] * g->X[2 * k] + g->X[2 * k + 1] * g->X[2 * k + 1]) / s2;
         if (k > 0 && k < B - 1) p *= 2.0;
-        g->acc[k] += p;
+        if (!g->peak) g->acc[k] += p;
+        else if (p > g->acc[k]) g->acc[k] = p;
     }
     g->acc_n += 1;
     if (g->acc_n == g->average) {
         size_t at = g->rows.size();
         g->rows.resize(at + B);
-        for (uint32_t k = 0; k < B; ++k)
-            g->rows[at + k] = static_cast<float>(10.0 * std::log10(std::max(g->acc[k] / g->average, 0.5e-30) / 0.5));
+        for (uint32_t k = 0; k < B; ++k) {
+            const double p = g->peak ? g->acc[k] : g->acc[k] / g->average;
+            g->rows[at + k] = static_cast<float>(10.0 * std::log10(std::max(p, 0.5e-30) / 0.5));
+        }
         g->flags.push_back(g->after_break ? 1 : 0);
         g->times.push_back(static_cast<double>(end_index) / g->rate);
         g->after_break = false;

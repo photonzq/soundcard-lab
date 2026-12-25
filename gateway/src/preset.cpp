@@ -428,7 +428,7 @@ V sec_spectrogram(D d, const State& st) {
     yyjson_val* sg = st("/spectrogram");
     if (!sg) return nullptr;
     V s = yyjson_mut_obj(d);
-    keys(d, s, sg, {"nfft", "window", "overlap"});
+    keys(d, s, sg, {"nfft", "window", "overlap", "max_rows", "combine"});
     jset_val(d, s, "channel", from1(d, get(sg, "channel")));
     return s;
 }
@@ -1194,9 +1194,9 @@ private:
         done("spectrum", set);
     }
     void load_spectrogram(yyjson_val* x) {
-        unknown("spectrogram", x, {"nfft", "window", "overlap", "channel"});
+        unknown("spectrogram", x, {"nfft", "window", "overlap", "channel", "max_rows", "combine"});
         Out o("spectrogram");
-        keys(o.d, o.o, x, {"nfft", "window", "overlap"});
+        keys(o.d, o.o, x, {"nfft", "window", "overlap", "max_rows", "combine"});
         if (get(x, "channel")) {
             int c = 0;
             std::string why;

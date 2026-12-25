@@ -384,7 +384,7 @@ static void check_processing() {
         Spectrogram g;
         spectrogram_init(&g, rate, C);
         const std::string win = Str(cfg, "window");
-        spectrogram_configure(&g, D(cfg, "nfft"), win.c_str(), D(cfg, "overlap"), D(cfg, "channel"));
+        spectrogram_configure(&g, D(cfg, "nfft"), win.c_str(), D(cfg, "overlap"), D(cfg, "channel"), kNaN, nullptr);
         check_int(nm + " nfft", g.nfft, I(v, "nfft"));
         check_int(nm + " hop", g.hop, I(v, "hop"));
         check_int(nm + " average", g.average, I(v, "average"));
@@ -1870,10 +1870,79 @@ static void check_log_readout() {
     std::filesystem::remove_all(tmp, ec);
 }
 
+// The spectrogram's row limit and combining (framework_plan.md, Section 156.7). With 2048 points and 75 % overlap at
+// 48 kHz the segments come 93.75 times a second, under the default limit of 100, so that each row is one segment's
+// power; at a limit of 25 the gateway combines ceil(93.75 / 25) = 4 segments into a row. Fed the same samples, each
+// limited row is 10 log10 of the mean of the four unlimited rows' powers (combine "mean") or of the largest of them
+// (combine "peak"), the rows a quarter as many and four times as far apart. A limit or a combining outside the lists
+// leaves the settings as they were.
+static void check_sgram_row_limit() {
+    const double fs = 48000.0, pi = std::acos(-1.0);
+    const uint32_t frames = 48000, C = 2;
+    std::vector<float> data(static_cast<size_t>(frames) * C);
+    uint32_t s = 12345u;
+    for (uint32_t i = 0; i < frames; ++i) {
+        s = s * 1664525u + 1013904223u;  // a linear congruential generator (Numerical Recipes, 2nd ed., Eq. 7.1.6)
+        const double u = static_cast<double>(s >> 8) / 16777216.0 - 0.5, t = i / fs;
+        // a 1 kHz tone whose level swings at 3 Hz, a burst of 5 kHz for 5 ms at 0.5 s, and noise
+        double x = 0.25 * std::sin(2.0 * pi * 1000.0 * t) * (1.0 + 0.5 * std::sin(2.0 * pi * 3.0 * t)) + 0.01 * u;
+        if (t >= 0.5 && t < 0.505) x += 0.5 * std::sin(2.0 * pi * 5000.0 * t);
+        data[static_cast<size_t>(i) * C] = static_cast<float>(x);
+        data[static_cast<size_t>(i) * C + 1] = 0.0f;
+    }
+    const DataPiece piece{0, frames, true};
+    auto rows_of = [&](double max_rows, const char* combine, Spectrogram* g, std::vector<float>* rows) {
+        spectrogram_init(g, fs, C);
+        spectrogram_configure(g, 2048, "hann", 0.75, 0, max_rows, combine);
+        spectrogram_feed(g, 0, data.data(), &piece, 1);
+        std::vector<uint8_t> flags;
+        double t0 = 0;
+        if (!spectrogram_take(g, rows, &flags, &t0)) rows->clear();
+    };
+    Spectrogram a, b;
+    std::vector<float> ra, rb;
+    rows_of(kNaN, nullptr, &a, &ra);
+    const uint32_t B = spectrogram_bins(&a);
+    const size_t na = ra.size() / B;
+    check_int("row limit: 100 a second by default, one segment a row at 93.75 segments a second", a.average, 1);
+    for (const char* combine : {"mean", "peak"}) {
+        const bool peak = std::strcmp(combine, "peak") == 0;
+        rows_of(25, combine, &b, &rb);
+        const std::string nm = std::string("row limit 25, ") + combine;
+        check_int(nm + ": segments in a row", b.average, 4);
+        check_num(nm + ": row interval (s)", spectrogram_row_interval(&b), 4.0 * 512.0 / fs, 1e-15);
+        const size_t nb = rb.size() / B;
+        check_int(nm + ": rows, a quarter of the unlimited rows", static_cast<int64_t>(nb),
+                  static_cast<int64_t>(na / 4));
+        double worst = 0.0;
+        for (size_t j = 0; j < nb; ++j)
+            for (uint32_t k = 0; k < B; ++k) {
+                double sum = 0.0, top = 0.0;
+                for (size_t q = 0; q < 4; ++q) {
+                    const double p = std::pow(10.0, ra[(4 * j + q) * B + k] / 10.0);
+                    sum += p;
+                    top = std::max(top, p);
+                }
+                const double ref = 10.0 * std::log10(peak ? top : sum / 4.0);
+                worst = std::max(worst, std::fabs(rb[j * B + k] - ref));
+            }
+        // the unlimited rows are float32 dBFS, rounded by up to 8e-6 dB at 100 dB, and the limited rows again
+        check_num(nm + ": every bin of every row against the four unlimited rows' " +
+                      (peak ? "largest power" : "mean power") + " (largest difference, dB)",
+                  worst, 0.0, 2e-5);
+        spectrogram_free(&b);
+    }
+    spectrogram_configure(&a, kNaN, nullptr, kNaN, kNaN, 37, "median");
+    check_str("row limit 37 and combine median: the settings as they were",
+              std::to_string(a.max_rows) + (a.peak ? " peak" : " mean"), "100 mean");
+    spectrogram_free(&a);
+}
+
 int main() {
     gw_init(30.0);
     gw_lock();  // every part's function runs with the lock held
     check_processing();
+    check_sgram_row_limit();
     check_measure();
     check_jtest();
     check_result_publication();
