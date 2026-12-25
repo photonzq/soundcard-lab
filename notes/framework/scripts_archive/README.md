@@ -2899,6 +2899,10 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `waterfall_speed/section142_5.md` | The text of plan Section 142.5 as inserted: the plot box crops the 3D waterfall's picture, which still reaches under the margins. | Historical |
 | `waterfall_speed/commit_section142_5.py` | The crop, the render check's count after the main page's rows and Section 142.5 in three commits through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
 | `waterfall_speed/commit_section150_text.py` | Plan Section 150 replaced by `section150.md`, for edits of its text that add no numbered item, committed through a private index from HEAD's text with a message file; adds this row once. Arguments: `prepare MSG`, `finish MSG`. Run from the repository's root. | Historical |
+| `waterfall_speed/wf_gpu_cost.py` | The 3D window's processor time in a headless Edge with the drawing on the processor and with the graphics processor allowed, by Section 153.1's method: the window streams at the spectrogram's defaults (30 messages, 93.75 rows a second) and psutil sums Edge's processes by kind over 10 s, three rounds, for three windows; Edge's feature status from SystemInfo. Arguments: `--seconds`, `--rounds`, `--json`. | Its printed lines and `wf_gpu_cost.json`, in Table 376 |
+| `waterfall_speed/fig_wf_gpu_cost.py` | Figure 469, the processor time by process for each window of Table 376, on the processor and with the graphics processor, from `wf_gpu_cost.json`. | `figures/framework_wf_gpu_cost.png` |
+| `waterfall_speed/section157.md` | The text of plan Section 157 as appended. | Historical |
+| `waterfall_speed/commit_section157.py` | Section 157 appended after Section 156, Section 150's pointer and these rows, committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
 
 ## Low-power drawing with the text at full resolution (`lowpower_text/`, plan Section 151)
 

@@ -263,16 +263,16 @@ on the processor; one computer's medians, which Table 181's slowest runs exceed 
 Which case pays most depends on what the user's browser does, which the measurements here cannot tell:
 
 1. Whether it draws and composites on a graphics processor: the page `edge://gpu` (`chrome://gpu` in Chrome), its
-   Graphics Feature Status, the rows Canvas, Compositing, Rasterization and WebGL2, "Hardware accelerated" or
-   "Software only". Drawing on the processor, Table 354 holds and A and B matter most. On a graphics processor the
-   passes are cheap and the thread's remaining cost is the scripts and the recording, so that B matters for the main
-   page and D opens new views at little cost. On this PC a headless Edge with the graphics processor allowed reports
+   Graphics Feature Status, the rows Canvas, Compositing, Rasterization and WebGL2, "Hardware accelerated" or "Software
+   only". Drawing on the processor, Table 354 holds and A and B matter most. On a graphics processor the passes are
+   cheap and the thread's remaining cost is the scripts and the recording, so that B matters for the main page and D
+   opens new views at little cost. On this PC a headless Edge with the graphics processor allowed reports
    `gpu_compositing`, `2d_canvas` and `rasterization` enabled on its Intel Iris Xe Graphics (Section 153.1), and for
    that section's streaming plot at a pixel ratio of 2 the renderers took 3.0 % of a core against 71.9 % with
-   `--disable-gpu`, while the GPU process took 69.9 % against 15.1 % (Table 360): the drawing leaves the page's
-   thread, and most of its processor time moves to the GPU process rather than going away. The waterfall's own costs
-   with the graphics processor allowed can therefore be measured on this PC, by `wf_shift_bench.py` with its
-   `--disable-gpu` flag left out; that has not been done.
+   `--disable-gpu`, while the GPU process took 69.9 % against 15.1 % (Table 360): the drawing leaves the page's thread,
+   and most of its processor time moves to the GPU process rather than going away. The waterfall's own costs with the
+   graphics processor allowed can therefore be measured on this PC; Section 157 measures them, streaming at the defaults
+   (`wf_gpu_cost.py`).
 2. Where the time goes: the browser's task manager (Shift+Esc), the processor's share of the process that holds the
    main page and the window, and of the GPU process, with the 3D window open and shut.
 3. The rates and the size: the spectrogram's FFT length, overlap and the sample rate give $r$ (its heading names the
