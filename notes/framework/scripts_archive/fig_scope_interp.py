@@ -337,19 +337,19 @@ def summary():
 
 
 def ets():
-    d = Diagram(cols=4, rows=2, verdict="Case E: equivalent-time sampling adds nothing to a band-limited input",
-                verdict_kind="bad", **GRID)
-    d.block("in", 0, 0, "Repeated signal", ["triggers at", "random fractions", "of a frame"], role="data")
-    d.block("tdc", 1, 0, "Fraction", ["each trigger's", "time, as the", "engine has it"], role="eng")
+    d = Diagram(cols=4, rows=2, verdict="Case E: equivalent-time sampling could add only what the converter's filter "
+                "leaves above half the rate", verdict_kind="bad", **GRID)
+    d.block("in", 0, 0, "Repeated signal", ["triggers at many", "fractions of a", "frame"], role="data")
+    d.block("tdc", 1, 0, "Trigger time", ["from the samples,", "or from the", "tone's phase"], role="eng")
     d.block("merge", 2, 0, "Merge", ["the samples of", "many triggers on", "a fine grid"], role="eng")
     d.block("pg", 3, 0, "Page", ["a denser trace", "after many", "triggers"], role="page")
-    d.block("adc", 2, 1, "Nothing new", ["the converter's", "filter already", "band-limits"], role="limit")
-    d.block("sync", 3, 1, "Locked tones", ["the same fraction", "at every trigger"], role="limit")
+    d.block("below", 1, 1, "Below half rate", ["one trace already", "determines the", "signal"], role="limit")
+    d.block("above", 2, 1, "Above half rate", ["only the filter's", "transition band,", "folded"], role="limit")
     d.link("in", "tdc")
     d.link("tdc", "merge")
     d.link("merge", "pg")
-    d.link("merge", "adc", sa="b", sb="t")
-    d.link("pg", "sync", sa="b", sb="t")
+    d.link("merge", "below", sa="b", sb="t", fa=0.25)
+    d.link("merge", "above", sa="b", sb="t", fa=0.6, fb=0.6)
     return d
 
 

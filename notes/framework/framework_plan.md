@@ -37493,21 +37493,36 @@ C.
 frame and whatever the traces; long spans take their columns from that summary, short spans are reconstructed per trace
 as in case B or C. From `scripts_archive/fig_scope_interp.py`.*
 
-**Case E: equivalent-time sampling.** The engine knows every trigger's time to a fraction of a frame. Merging the
-samples of many triggers on a fine grid by that fraction would be random interleaved sampling, the equivalent-time
-method of sampling oscilloscopes (Figure 461). That method recovers detail between the samples of a repetitive signal
-only because an oscilloscope's front end passes content far above its sample rate. A sound card's converter removes that
-content with a fixed digital filter in the converter chip, the decimation filter of its delta-sigma modulator, before
-the samples are made. The samples of a band-limited signal describe it completely, and Eq. (545) reads it between them
-from a single trace; merging triggers adds only an average, which the triggered average of Section 52 already gives. For
-a signal locked to the sample clock, such as the generator's own tones on the same interface, the fraction repeats at
-every trigger and no new instants appear at all. Case E is rejected, as the user suspected.
+**Case E: equivalent-time sampling.** The engine knows every trigger's time to a fraction of a frame: an edge trigger's
+crossing is interpolated between the two frames that straddle the level, and the generator trigger is timed from the
+tone's own 64-bit phase and the measured offset $\Delta$, without reading the input (`engine/src/trigger.h`). Merging
+the samples of many triggers on a fine grid by that fraction would be random interleaved sampling, the equivalent-time
+method of sampling oscilloscopes (Figure 461). A fixed sample clock does not stand in its way, since the oscilloscopes
+that use it have one too. What it needs is content above half the sample rate in the samples, folded by every
+acquisition, which the merged grid then unfolds. An oscilloscope has that content because its front end passes
+frequencies far above half its sample rate and its sampler is the last stage before the converter. A sound card's
+converter is built the other way round: its delta-sigma modulator samples the input far faster than the program's rate,
+and a fixed digital filter inside the converter chip narrows the band before one value in $R$ is kept. The Scarlett
+2i2's CS5381 samples at 6.144 MHz, so that $R$ is 128 at 48 kHz, 64 at 96 kHz and 32 at 192 kHz [S4, p. 16]. Its filter
+is flat within 0.1 dB up to $0.47\,f_\mathrm{s}$ and at least 95 dB down from $0.58\,f_\mathrm{s}$ at 48 kHz, flat up to
+$0.45\,f_\mathrm{s}$ and 92 dB down from $0.68\,f_\mathrm{s}$ at 96 kHz, and flat up to $0.24\,f_\mathrm{s}$ and 97 dB
+down from $0.78\,f_\mathrm{s}$ at 192 kHz [S4, p. 7]. Above the stopband nothing is left to gain. Below $f_\mathrm{s}/2$
+the samples of a single trace already determine the signal, and Eq. (545) reads it between them; further triggers add
+only an average, which the triggered average of Section 52 gives. What remains is the transition band above
+$f_\mathrm{s}/2$, from 0.5 to $0.58\,f_\mathrm{s}$ at 48 kHz in the CS5381 and wider at the higher rates, whose content
+is attenuated by an amount that the data sheet does not give and folds into the top of the band (Section 26). The
+generator trigger could unfold it for a tone whose period is not a whole number of frames, since the trigger's fraction
+then changes from one trigger to the next; an edge trigger, read from the folded samples themselves, could not. Either
+way, what it regained would be the tone's harmonics in that band, at an attenuation and phase that nothing in the
+program knows. Case E is therefore rejected, not because the sample clock is fixed but because the converter has already
+removed nearly everything that it could add.
 
 ![Figure 461](figures/framework_scopeint_ets.png)
 
-*Figure 461. Case E: triggers at random fractions of a frame, their samples merged on a fine grid by each trigger's
-fraction. The converter's filter has already removed the content such sampling could add, and locked tones give the same
-fraction at every trigger. From `scripts_archive/fig_scope_interp.py`.*
+*Figure 461. Case E: triggers at many fractions of a frame, timed from the samples or from the tone's phase, their
+samples merged on a fine grid. Below half the sample rate one trace already determines the signal; above it the
+converter's filter leaves only its transition band, folded and attenuated by an amount the program does not know. From
+`scripts_archive/fig_scope_interp.py`.*
 
 **The reconstruction can take over by the frames per pixel.** The page knows $F$ and $W$, so the rule for an automatic
 setting can be stated in frames per pixel, with two cases for its threshold:
@@ -37537,7 +37552,7 @@ Table 370 sets the scope's cases side by side.
 | B | The windowed sinc at the plot's pixels, at any zoom; Lines and Dots kept | As now | As now | The page: 76 800 MACs per drawn frame at 1200 px, at most $R_\mathrm{page}$ a second | Engine: $2H$ frames more while it sends samples, $x_0$ and a flag; page: the reconstruction in `plot.js` and the Draw list; `interfaces.md` Section 9.13 and the scope slot |
 | C | The engine's points at the pixels; the samples not in the page unless sent too | True extremes per trace | Can count the reconstruction | The engine: as B per published trace; at long spans 96 MACs per frame of each trace, in a burst when it completes; up to 153.6 million a second for a persistence of the reconstruction at 0.5 ms | Engine: the reconstruction in the publish path and the persistence; page: the flags |
 | D | As B or C | The columns from a peak summary kept as the frames arrive | Can read the summary | The engine: 96 MACs a frame (48 in two half-band steps), 4.61 (2.30) million a second at 48 kHz, evenly, while a long span is shown | Engine: a summary ring per channel and the columns read from it |
-| E | Rejected: the converter's filter leaves nothing for it to add | | | | |
+| E | Rejected: below $f_\mathrm{s}/2$ one trace already determines the signal; above it the converter's filter leaves only its transition band, folded | | | | |
 
 ### 155.6 The Meters page reads its peaks from the samples, as the ITU describes peak-sample meters
 
