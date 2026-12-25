@@ -7866,7 +7866,9 @@ combined route and inactive controls. Unclassified stages are identified separat
 The input panel keeps live levels visible while folded. When available, `state.input.levels` gives one
 `{peak, rms}` pair in linear FS per mapped channel over the newest 250 ms before filtering. Peak is the
 largest absolute sample. The display converts RMS to sine-referenced dBFS and shows headroom as negative
-peak dBFS. The cumulative clip counter uses both int16 rails or absolute amplitude ≥ 0.99999 FS for other formats.
+peak dBFS. It lists the active inputs alone, the channels the Settings dialog keeps for the device (Section 41.9),
+each under its own number, and every channel while the gateway holds no list. The cumulative clip counter uses both
+int16 rails or absolute amplitude ≥ 0.99999 FS for other formats.
 It stands on a line of its own under the levels, which stays while the levels are rebuilt: "Clipped samples"
 and the count, in the error colour above zero, then "Zero runs" and the count of the input's runs of exact zeros, in
 the caution colour above zero (Section 34.4), then a × that sends the input's counters reset (`counters`
@@ -9860,8 +9862,9 @@ and cross pair (the spectrogram's Ch button stepping through the channels offere
 PLLs', the fast demodulators' and the offset probe's, lists now in place of number fields up to 32 (Section 145.17), the
 FRA's and the Sweeps' response and reference, the Impedance page's U1 and U2, a new meter's and trace's channel, each
 panel's channel and the histogram's (All channels: the active ones), the X-Y window's X and Y, the Filters page's
-channel, the calibration's reference input, and the generator's pass-through and modulation inputs;
-`ScmSettings.activeInputs(n)` gives the active inputs of the last state. The outputs' lists keep every output: the
+channel, the calibration's reference input, and the generator's pass-through and modulation inputs; the main
+page's Input panel lists the levels of the active inputs alone (Section 28.7). `ScmSettings.activeInputs(n)` gives the
+active inputs of the last state. The outputs' lists keep every output: the
 active outputs decide only the correlation page's output pairs.
 
 ## 42. Modulation on the generator's rows

@@ -2950,3 +2950,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `tone_continuity/plan_154_5.py` | Inserts plan Section 154.5 at the end of Section 154. Argument: the plan's path. | Historical |
 | `tone_continuity/commit_tone_step.py` | Commits case B2 on main in two commits, code and notes, through a private index: every changed file built from HEAD's text by this work's edit scripts in a copy of HEAD's files, each changed block checked to stand in the working file too; the new scripts from their files, checked against an ordinary read and for NUL bytes; main moved only from the HEAD read at the start; the shared index given the new blobs for these paths alone. Arguments: the repository root and the private index's path. | Historical |
 | `tone_continuity/readme_tone_step.py` | These rows. Argument: this index's path. | Historical |
+
+## The levels of inactive inputs in the main page's Input panel (`input_levels_active/`, ui_audit.md, last section)
+
+| Script | What it did | Status |
+|---|---|---|
+| `input_levels_active/edit_input_levels_code.py` | `app.js`: `showInputLevels` takes the state's active list and lists those inputs alone, each under its own number, every channel while the gateway holds no list; `page_logic_check.js`: four checks of the table. Argument: the repository root. | Historical |
+| `input_levels_active/edit_input_levels_notes.py` | `interfaces.md` Sections 28.7 and 41.9, the section in `ui_audit.md` and these rows. Arguments: the repository root and the code commit's short hash. | Historical |
+| `input_levels_active/commit_input_levels.py` | Commits the fix on main in two commits, code and notes, through a private index, each changed file built from HEAD's text by the edit scripts above and each changed block checked to stand in the working file; main moved only from the HEAD read at the start. Arguments: the repository root and the private index's path. | Historical |

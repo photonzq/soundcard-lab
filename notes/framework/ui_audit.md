@@ -1675,3 +1675,17 @@ before, the button on the Lock-in, FRA, Sweeps, Filters, Impedance and Files pag
 six. On the main page Tone was not shown without a running engine, so that page gave no reading either way; the same
 rule covers it. A screenshot of the Lock-in page before and after showed the two buttons over the dialog and then under
 it.
+
+## The levels of inactive inputs in the main page's Input panel (the user's report)
+
+The user reported that the levels table in the main page's Input panel (Ch, Peak, RMS, Headroom) showed every channel
+of the input stream, where it should show only the channels selected in the global settings. Those are the active
+inputs of the Settings dialog (interfaces.md, Section 41.9; framework_plan.md, Sections 145.11 to 145.13), which bound
+the scope's and the spectrum's ticks and every list of an input. `showInputLevels` (`frontend/web/app.js`) built a row
+for every entry of `state.input.levels`, one for each channel of the stream, and was never given the active list.
+
+**Fixed** in 54ae2f5b: the table lists the active inputs alone, each under its own channel number, and every channel
+while the gateway holds no list; a list that names none of the stream's channels leaves every channel shown rather
+than an empty table (the dialog keeps one input active, so it does not arise). interfaces.md Sections 28.7 and 41.9
+say so. `page_logic_check.js` checks the table with input 1 active alone (channel 1 listed), input 2 alone (channel 2,
+under its own number), both, and no list (both); all 32 page check programs pass.
