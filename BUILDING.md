@@ -406,6 +406,66 @@ look for it on the input, so what the sound card plays must come back to it:
   its USB output channels 3 to 6 returned as inputs 3 to 6, and `genmod_live_check.py` also uses the analog cable.
 - Without the pass-through the checks that look for the tone fail. That is the missing loop, not a fault of the program.
 
+## A build with debug symbols, and heaptrack to look for memory leaks
+
+The packages' programs are stripped and the release builds carry no debug information, so a memory profiler run on
+them names addresses instead of functions. To find where a program's memory goes, build it with symbols and run it
+under heaptrack, which records every allocation and free with its call stack and reports what was still held when the
+program ended. heaptrack runs on Linux.
+
+**A build with symbols.** `build.sh` with its release preset gives the packages' optimisation; `-g` in `CFLAGS` and
+`CXXFLAGS` adds the debug information, which CMake takes at a build folder's first configure. Pointing `HOME` at a
+folder of its own for the build gives it its own preset build folders, so the usual builds stay as they are; the
+dependency folder is then named with `--deps`, from the real home folder. From the repository's root:
+
+```bash
+S=$HOME/soundcard-symbols            # the symbol build's own folder
+mkdir -p "$S"
+HOME="$S" CFLAGS=-g CXXFLAGS=-g ./build.sh --deps "$HOME/soundcard-deps/install"
+file "$S/soundcard-gateway-build/linux-release/gateway"     # says "with debug_info, not stripped"
+```
+
+The programs land in `$S/soundcard-engine-build/linux-release` and `$S/soundcard-gateway-build/linux-release`. A
+folder already configured without `-g` keeps its flags; `--fresh` configures it again.
+
+**heaptrack.** On Ubuntu and Debian, `sudo apt install heaptrack` (Ubuntu 24.04 has 1.5.0; `heaptrack_print` comes
+with it, and `heaptrack-gui`, a separate package, draws the memory over time and flame graphs).
+
+**Running under it.** Start the programs as the launcher starts them: the engine first, then the gateway under
+heaptrack, each in a terminal of its own (or detached with `setsid nohup ... &`). Only one engine may run, so stop any
+other copy of the program first.
+
+```bash
+"$S/soundcard-engine-build/linux-release/engine"
+heaptrack -o "$HOME/heaptrack-gateway" "$S/soundcard-gateway-build/linux-release/gateway" --port 8765 --host 0.0.0.0
+```
+
+The development build finds the pages in the source tree by itself (`--web DIR` names another folder). Use the pages as
+usual for as long as the run should last; a leak in a path that runs on an action (opening and closing pages, starting
+and stopping the analysis, changing the FFT length, opening the 3D waterfall or the zoom window, loading presets or
+calibration files, saving CSVs, recording) shows best when that action is repeated many times. Stop with Shut down in
+the page's Settings, or Ctrl+C in the gateway's terminal and then the engine's: heaptrack completes its file,
+`~/heaptrack-gateway.zst` (`.gz` where zstd is not installed; a `%p` in the name given to `-o` adds a number that
+keeps runs apart), only when the gateway ends normally, not when it is killed. The gateway runs somewhat
+slower under heaptrack and holds a little more memory for it, and the file grows with the number of allocations, to
+some hundreds of megabytes over hours. The engine can be run under heaptrack the same way, but heaptrack adds work to
+every allocation, and an allocation in the audio thread (which should make none once it runs) may then cost a dropout.
+
+**Reading the report.** `heaptrack_print --print-leaks ~/heaptrack-gateway.zst | less` lists the call stacks that
+allocated most often, those holding the most memory at the peak, the temporary allocations, and, with
+`--print-leaks`, the memory leaked: each stack whose allocations were still held when the program ended, with the
+amount. It ends with the totals (the peak heap, the peak resident memory and the memory leaked). Memory freed only at
+exit by design, such as caches and FFT plans, shows
+among the leaks too: a real leak is one whose amount grows with the length of the run or with the number of times an
+action was repeated, so compare two runs that differ in that. `heaptrack_gui` shows the heap over time, where a leak is
+a steady rise and a buffer that fills is a rise that levels off.
+
+**Without a profiler.** The resident memory of a running copy can also be followed over hours without a debug build:
+`notes/framework/scripts_archive/memory_check/linux_mem_sampler.sh <engine pid> <gateway pid> 8765 <file>` reads `/proc`
+once a minute and writes, for both programs, the heap, the shared memory, the private memory, the threads, the open file
+descriptors, the memory mappings (with those of the engine's shared-memory segments that are already deleted but still
+mapped) and the gateway's connections. A leak is a steady rise in one of them, not the steps of a buffer filling.
+
 ## Notes for a build server
 
 - A workflow can build both packages on every tagged commit, run the checks that need no sound card on both systems,
