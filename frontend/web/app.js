@@ -559,7 +559,7 @@ function drawScope() {
             const k = linFactor(ch);  // v = K x (interfaces.md, Section 22.6)
             c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
             c.lineWidth = 1;
-            scopePath(P, X, k === 1 ? Y : v => Y(v * k), f, d);
+            scopePath(P, X, k === 1 ? Y : v => Y(v * k), f, d, $("sdraw").value === "dots");  // Section 9.13
             c.stroke();
         }
     }
@@ -3378,6 +3378,7 @@ $("input-clips-clear").addEventListener("click", () => {
     requestDraw("scope");
 }));
 $("persist-colour").addEventListener("change", () => requestDraw("scope"));
+$("sdraw").addEventListener("change", () => requestDraw("scope"));  // lines or dots (interfaces.md, Section 9.13)
 $("persist-clear").addEventListener("click", () => sendPersist(true));
 persistFields();
 $("ttype").addEventListener("change", triggerFields);

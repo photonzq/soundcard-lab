@@ -1222,6 +1222,29 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
           d.strokes.includes("--ch1") && d.strokes.includes("--ch2") ? 1 : 0, 1, 0);
     check(`both ticked: the legend names both, as on the Lock-in page (${d.texts.filter(t => /^Ch /.test(t))})`,
           d.texts.includes("Ch 1") && d.texts.includes("Ch 2") ? 1 : 0, 1, 0);
+    // the Draw list (interfaces.md, Section 9.13): Dots draws a square of its own for every value of every channel
+    // shown, filled once per channel; Lines draws none
+    const squares = draw => {
+        const was = elements["sdraw"].value;
+        elements["sdraw"].value = draw;
+        sctx.calls.rect = 0;
+        sctx.calls.fill = 0;
+        run("drawScope()");
+        elements["sdraw"].value = was;
+        return {rect: sctx.calls.rect || 0, fill: sctx.calls.fill || 0};
+    };
+    check(`Draw lists Lines first, the default ("${elements["sdraw"].value}")`,
+          elements["sdraw"].value === "lines" ? 1 : 0, 1, 0);
+    let lines = squares("lines"), dots = squares("dots");
+    check(`Dots: a square for each of 2 x 480 samples, filled once per channel (${dots.rect - lines.rect} squares, ` +
+          `${dots.fill - lines.fill} fills more than Lines)`,
+          dots.rect - lines.rect === 960 && dots.fill - lines.fill === 2 ? 1 : 0, 1, 0);
+    deliver(frame(1, 2, 400, 1, -0.001, 1e-5, new Float32Array(2 * 400).map((_, i) => (i % 2 ? 0.5 : -0.5))));
+    lines = squares("lines");
+    dots = squares("dots");
+    check(`Dots on minimum-maximum pairs: two squares a pair, 2 x 200 pairs (${dots.rect - lines.rect} squares more)`,
+          dots.rect - lines.rect === 800 ? 1 : 0, 1, 0);
+    deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, vals));  // the samples again, for the checks below
     const prevRange = elements["vrange"].value;
     elements["vrange"].value = "auto";
     const autoTop = () => run("scopeAutoRange(scopeFrame).ymax");

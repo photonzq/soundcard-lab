@@ -224,6 +224,11 @@
                     <option value="0.002">±0.002 FS</option>
                     <option value="0.001">±0.001 FS</option>
                 </select>
+                <label for="sdraw">Draw<button type="button" class="info" id="sdraw-help-i" data-info="sdraw-help" aria-label="Information">&#xE946;</button><span id="sdraw-help" class="info-pop" popover="manual">Lines joins the samples with straight lines. Dots draws each sample as a dot of its own, with nothing between: at short spans the samples lie several pixels apart, and the straight lines between them are not what the input held. Where the span holds more samples than twice the plot's width, each pixel column is drawn as its lowest and highest sample, two dots. The persistence picture and the measurements do not change.</span></label>
+                <select id="sdraw" data-persist>
+                    <option value="lines" selected>Lines</option>
+                    <option value="dots">Dots</option>
+                </select>
                 <label for="tmode">Trigger mode</label>
                 <select id="tmode">
                     <option value="auto" selected>Auto</option>

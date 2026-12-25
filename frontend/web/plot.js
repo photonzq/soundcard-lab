@@ -969,10 +969,23 @@ function freqAxisOf(log, rate, df, fminOpt, fmaxOpt) {
 }
 
 // The path of one channel of a scope frame f (values d): minimum-maximum pairs as vertical strokes, or the samples
-// joined. X maps a time in s and Y a value in FS to the plot area.
-function scopePath(P, X, Y, f, d) {
+// joined. X maps a time in s and Y a value in FS to the plot area. With dots (interfaces.md, Section 9.13), each value
+// is drawn as a square of 2 px in the stroke's colour, a pair's minimum and maximum as two, and the path is left empty
+// for the caller's stroke.
+function scopePath(P, X, Y, f, d, dots) {
     const c = P.ctx;
     c.beginPath();
+    if (dots) {
+        const pairs = (f.flags & 1) !== 0;
+        for (let i = 0; i < f.points; i++) {
+            const t = pairs ? f.x0 + (Math.floor(i / 2) + 0.5) * f.dx : f.x0 + i * f.dx;
+            c.rect(P.m.l + X(t) - 1, P.m.t + Y(d[i]) - 1, 2, 2);
+        }
+        c.fillStyle = c.strokeStyle;
+        c.fill();
+        c.beginPath();
+        return;
+    }
     if (f.flags & 1) {  // minimum-maximum pairs
         const n = f.points / 2;
         for (let i = 0; i < n; i++) {
