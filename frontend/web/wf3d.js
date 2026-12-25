@@ -42,14 +42,15 @@ const Wf3d = (() => {
         return Math.max(0, Math.min(down, left));
     }
 
-    // The last place past the front whose slice can show in the picture (plan Section 142.3): its line, of width w,
-    // reaches w / 2 beyond the curve and the curve's last point lies half a pixel inside the slice's right end, so the
-    // j-th place shows while j dy < hs + 1 + w/2 + B and j dx < Mw + L + max(0, (w - 1) / 2). At most spill(g) for line
-    // widths up to 3 device pixels.
+    // The last place past the front whose slice can show in the plot box, which crops the picture (plan Sections
+    // 142.3 and 142.5): its line, of width w, reaches w / 2 beyond the curve and the curve's last point lies half a
+    // pixel inside the slice's right end, so the j-th place shows while j dy < hs + 1 + w/2 and
+    // j dx < Mw + max(0, (w - 1) / 2). The picture reaches further, under the margins (L, B), so that spill(g) keeps
+    // more places than show; at most spill(g) for line widths up to 3 device pixels.
     function shown(g) {
         const w = Math.max(1, Math.round(g.dpr));
-        const down = Math.ceil((g.hs + 1 + w / 2 + g.B) / g.dy) - 1;
-        const left = g.dx > 0 ? Math.ceil((g.Mw + g.L + Math.max(0, (w - 1) / 2)) / g.dx) - 1 : Infinity;
+        const down = Math.ceil((g.hs + 1 + w / 2) / g.dy) - 1;
+        const left = g.dx > 0 ? Math.ceil((g.Mw + Math.max(0, (w - 1) / 2)) / g.dx) - 1 : Infinity;
         return Math.max(0, Math.min(down, left, spill(g)));
     }
 

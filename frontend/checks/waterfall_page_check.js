@@ -4,8 +4,8 @@
 // keeps, the geometry of the plan's Eqs. (295) and (296), and the drawing calls of design B (framework_plan.md,
 // Section 80.3): the picture copied one step toward the front, the new slice drawn behind what is there with
 // destination-over, its stroke before its fill, and every slice drawn again, back to front, at the times the plan
-// gives; the picture under the left and lower margins and the reports of slices dropped while they could still show
-// (Section 142.4); the slices of one message added by one shift, and no frame for a message that adds no slice
+// gives; the picture under the left and lower margins, cropped by the plot box, and the reports of slices dropped
+// while they could still show in it (Sections 142.4 and 142.5); the slices of one message added by one shift, and no frame for a message that adds no slice
 // (Section 150.4, case F). No browser is used; the drawing calls are recorded, not rendered.
 //
 //     node frontend/checks/waterfall_page_check.js
@@ -191,9 +191,11 @@ check("  slice 2 (after a break) stroked in the marker colour, the others in cha
 check("  filled with channel 1's colour at 15 % over the background (1 = rgb(217, 235, 249))",
       yes(fills[0].fill === "rgb(217, 235, 249)"), 1, 0);
 const vis = elements.wf.ctx.ops, blit = vis.filter(o => o.name === "drawImage").at(-1);
-check("the picture drawn from the left margin's outer edge at its CSS size, the plot area at m.l (1 = yes)",
-      yes(blit && blit.args[0] === run("pic").cv && blit.args[1] === P.m.l - g.L / g.dpr && blit.args[1] === 0 &&
-          blit.args[2] === P.m.t && blit.args[3] === g.PW / g.dpr && blit.args[4] === g.PH / g.dpr), 1, 0);
+check("the frame crops the chart: the plot area's part of the picture, from (L, 0), W by H, drawn into the plot area " +
+      "at its CSS size, nothing into the margins (1 = yes)",
+      yes(blit && blit.args.length === 9 && blit.args[0] === run("pic").cv && blit.args[1] === g.L &&
+          blit.args[2] === 0 && blit.args[3] === g.W && blit.args[4] === g.H && blit.args[5] === P.m.l &&
+          blit.args[6] === P.m.t && blit.args[7] === g.W / g.dpr && blit.args[8] === g.H / g.dpr), 1, 0);
 const texts = () => vis.filter(o => o.name === "fillText").map(o => String(o.args[0]));
 const blitAt = vis.indexOf(blit);
 check("  the labels and the frame drawn over it (1 = yes)",
@@ -247,10 +249,11 @@ check("the places past the front that still show, through the lower margin: ceil
       "through the left one, ceil((Mw + L) / dx) (places)", spillPast,
       Math.min(Math.ceil((gPast.hs + lineW + gPast.B) / gPast.dy),
                gPast.dx > 0 ? Math.ceil((gPast.Mw + gPast.L) / gPast.dx) : Infinity), 0);
-check("  the last that can show, its line's half width counted: ceil((hs + 1 + line/2 + B) / dy) - 1, or through " +
-      "the left ceil((Mw + L + max(0, (line - 1)/2)) / dx) - 1 (places)", run("Wf3d.shown(geometry(plot))"),
-      Math.min(Math.ceil((gPast.hs + 1 + lineW / 2 + gPast.B) / gPast.dy) - 1,
-               gPast.dx > 0 ? Math.ceil((gPast.Mw + gPast.L + Math.max(0, (lineW - 1) / 2)) / gPast.dx) - 1 : Infinity,
+check("  the last that can show in the plot box, which crops the picture, its line's half width counted: " +
+      "ceil((hs + 1 + line/2) / dy) - 1, or through the left ceil((Mw + max(0, (line - 1)/2)) / dx) - 1 (places)",
+      run("Wf3d.shown(geometry(plot))"),
+      Math.min(Math.ceil((gPast.hs + 1 + lineW / 2) / gPast.dy) - 1,
+               gPast.dx > 0 ? Math.ceil((gPast.Mw + Math.max(0, (lineW - 1) / 2)) / gPast.dx) - 1 : Infinity,
                spillPast), 0);
 const opsPast = run("pic").cx.ops, fromClear = opsPast.slice(opsPast.map(o => o.name).lastIndexOf("clearRect"));
 check("the 20th new slice is shifted in like the others, no repaint every N slices (fills since the clear)",
@@ -291,24 +294,38 @@ check(`a full stack and pile, 9 slices drained past the last place kept: ${keepF
       run("slices.length"), keepFull, 0);
 check("  the drain reported nowhere: no console line, the side panel's message line empty (1 = yes)",
       yes(warns.length === 0 && elements["wf-message"].textContent === ""), 1, 0);
-// the plot much taller for a while: Eq. 369 then keeps fewer places past the front
+// the plot much taller for a while: Eq. 369 then keeps fewer places past the front, but those it drops lie past the
+// plot box, which crops the picture (Section 142.5), so nothing that could show is lost
 const g1 = run("geometry(plot)"), shows1 = g1.i0 + g1.n + run("Wf3d.shown(geometry(plot))");
 elements.wf.getBoundingClientRect = () => ({left: 0, top: 0, width: 920, height: 2400});
 run("plot.resize()");
 const g2 = run("geometry(plot)"), keep2 = run("keepCount()");
 deliver(rowsMsg([-61]));
-const lost = Math.min(keepFull + 1, shows1) - keep2;
-check(`a plot of ${g2.W} x ${g2.H} px keeps ${keep2}: the next slice drops ${lost} more that could show (slices)`,
-      run("slices.length"), keep2, 0);
+check(`a plot of ${g2.W} x ${g2.H} px keeps ${keep2} of ${keepFull}, no fewer than the ${shows1} that can show in ` +
+      "the box: nothing reported (1 = yes)",
+      yes(run("slices.length") === keep2 && keep2 < keepFull && keep2 >= shows1 && warns.length === 0), 1, 0);
+// the plot very low for a while, its steps one pixel, so that more places past the front show in its box; back at its
+// size, the count kept falls below them
+elements.wf.getBoundingClientRect = () => ({left: 0, top: 0, width: 920, height: 128});
+run("plot.resize()");
+const gLow = run("geometry(plot)"), keepLow = run("keepCount()");
+deliver(rowsMsg(Array.from({length: keepLow}, (_, i) => -60 + (i % 20))));
+const showsLow = gLow.i0 + gLow.n + run("Wf3d.shown(geometry(plot))");
+elements.wf.getBoundingClientRect = () => ({left: 0, top: 0, width: 920, height: 520});
+run("plot.resize()");
+const gBack = run("geometry(plot)"), keepBack = run("keepCount()");
+deliver(rowsMsg([-62]));
+const lost = Math.min(keepLow + 1, showsLow) - keepBack;
+check(`a plot of ${gLow.W} x ${gLow.H} px (steps of ${gLow.dy} px) shows ${showsLow} and keeps ${keepLow}; back at ` +
+      `${gBack.W} x ${gBack.H} px it keeps ${keepBack}: the next slice drops ${lost} that could show (slices)`,
+      run("slices.length"), keepBack, 0);
 const said = elements["wf-message"].textContent;
 check(`  said once in the console and on the message line: "${said}" (1 = yes)`,
       yes(lost > 0 && warns.length === 1 && warns[0] === `3D waterfall: ${said}` &&
           / \d+ slices? that could still show dropped: the slices kept fell from \d+ to \d+, /.test(said) &&
-          said.includes(`${lost} slice`) && said.includes(`from ${keepFull} to ${keep2}`) &&
-          said.includes(`${g2.W} × ${g2.H} px, not ${g1.W} × ${g1.H} px`) && /^\d\d:\d\d:\d\d: /.test(said) &&
+          said.includes(`${lost} slice`) && said.includes(`from ${keepLow} to ${keepBack}`) &&
+          said.includes(`${gBack.W} × ${gBack.H} px, not ${gLow.W} × ${gLow.H} px`) && /^\d\d:\d\d:\d\d: /.test(said) &&
           elements["wf-message"].title === said), 1, 0);
-elements.wf.getBoundingClientRect = () => ({left: 0, top: 0, width: 920, height: 520});
-run("plot.resize()");
 deliver(rowsMsg([-62, -63]));
 check("  the plot back at its size: nothing more reported, the line kept (1 = yes)",
       yes(warns.length === 1 && elements["wf-message"].textContent === said), 1, 0);

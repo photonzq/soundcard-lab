@@ -120,7 +120,7 @@ const keepCount = () => keepOf(geometry(plot));
 // ---- slices dropped while they could still show (Section 142.4, case C) ----------------------------------------------
 
 // The geometry the slices are kept with, after each new slice and each change of this window's settings: the slices
-// held up to index `shows` can show in the picture (Wf3d.shown: the stack and the places past its front that can).
+// held up to index `shows` can show in the plot box (Wf3d.shown: the stack and the places past its front that can).
 function noteKept(g) {
     keptWith = {shows: g.i0 + g.n + Wf3d.shown(g), keep: keepOf(g), W: g.W, H: g.H};
 }
@@ -327,8 +327,10 @@ function draw() {
     drawFloor(c, P, g, C.ax);
     const smooth = c.imageSmoothingEnabled;
     c.imageSmoothingEnabled = false;
-    // the picture from the left margin's outer edge to the lower one's: the plot area at L, B below it (geometry)
-    c.drawImage(pic.cv, P.m.l - g.L / g.dpr, P.m.t, g.PW / g.dpr, g.PH / g.dpr);
+    // the plot area's part of the picture, at L in it (geometry), into the plot area: the frame crops the chart, while
+    // the picture reaches under the left and lower margins, so that the slices past the front sink out behind the
+    // frame's edges (plan Section 142.5)
+    c.drawImage(pic.cv, g.L, 0, g.W, g.H, P.m.l, P.m.t, g.W / g.dpr, g.H / g.dpr);
     c.imageSmoothingEnabled = smooth;
     drawLabels(c, P, g, C.ax, sc, context.unit || "dBFS");
     if (context.held) P.held();
