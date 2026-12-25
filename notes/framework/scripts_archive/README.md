@@ -2986,6 +2986,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `memory_check/fig_memory_run.py` | performance_review.md's Figure 11: the gateway's heap from heaptrack and both programs' resident heap from the sampler over the run of 25 December 2026, the minutes with pages connected shaded. | `../figures/performance_memory_run.png`; the PDF and the run's records (`samples_0aad79f.txt`, `heap_over_time_0aad79f.txt`, `heaptrack_report_0aad79f.txt`) in `../research_records/memory_check/local/` (git-ignored) |
 | `memory_check/performance_memory_section.md` | The text of performance_review.md's section "The program's memory stays flat over hours: a run under heaptrack" as inserted. | Historical |
 | `memory_check/commit_memory_review.py` | That section, Figure 11, these rows and the records' local folder in `.gitignore`, applied to the working files or committed through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
+| `memory_check/commit_memory_peak.py` | The section swapped for its second text: the most memory held added, the sampler's figures in MiB; through a private index from HEAD's text. Arguments: `apply`, `prepare`, `finish T`. Run from the repository's root. | Historical |
 
 ## The scope's trace between its samples and the Meters page's true peaks (`scope_interp/`, plan Section 155)
 
