@@ -9199,7 +9199,10 @@ message), so the state's `replies` name it as they name a page (Section 8.3).
   message keeps its default, so that `scope`, `spectrum`, `spectrogram` and `readout` are on unless the message says
   `false`. A program names every view it wants and every one of those four it does not. A part that serves only a
   page showing its view serves the remote page on the same terms: an FRA start, for one, is taken only from a page
-  that shows `fra` (Section 8, the `fra` row).
+  that shows `fra` (Section 8, the `fra` row). The remote page's views last until a program changes them: a page's
+  end with its connection, but the remote page stays until the gateway ends, so views that a program leaves on keep
+  the work they start running after the program has ended, the meter bank in the engine above all (framework_plan.md,
+  Section 50.12). A program asks for no views when it is done.
 - **What it keeps.** The gateway sends the remote page what it would send a page with its views, and the remote page
   keeps the newest message under each name, with the count of the messages received under that name, its sequence
   number, from 1. A binary message is kept under the name of its kind (Section 8's header): `scope` (1), `spectrum`

@@ -10941,6 +10941,49 @@ without a result counting as passing, and expects the thirteen rows a stepped si
 the automatic level's outcome were added (interfaces.md, Section 13); on the same computer, with both of its FRA runs
 ended failed, all its checks passed.
 
+### 50.12 Work that a view starts, and a program that leaves its views on
+
+Some of the gateway's work runs only while a page shows the view that needs it, so that nobody pays for what nobody
+reads. The user asked how this maps onto the REST front end, having noticed that the meter bank runs only while a page
+uses it.
+
+**The work a view starts.** The meter bank is the largest: while it is on, the engine runs the weighting filters and
+the time weightings over every sample of every input channel (code 80; interfaces.md, Section 19), and the gateway
+switches it on at the interval in force while a page shows `meters` or the Meters trend's log is being saved with a
+trace the meters feed, and off otherwise (`meters_wanted` in `gateway/src/meters.cpp`; Section 56.4). The meters'
+harmonic fit runs only with the bank. Others: the readout, built five times a second while a page shows `readout`; the
+histogram, while a page shows `histogram`; the output's preview, which reads the output ring while a page shows
+`out_scope` or `out_spectrum`; and the FRA's status, read four times a second while a page shows `fra`, `impedance` or
+`sweep` (`fra_tick`).
+
+**A program's remote page counts as a page.** The question whether a page shows a view (`view_wanted` in
+`gateway/src/server.cpp`) walks every page, the remote page included, so `{"type": "views", "meters": true}` from a
+program switches the bank on as a page does, at the interval in force (the state's `meters_interval`, which the
+Meters page shares; `{"type": "meters", "interval_s": x}` sets it for both). Each interval reaches the remote page as a
+`meters` message with its capture indices `first_index` and `end_index`; the remote page keeps the newest, which a
+program follows with `GET /api/v1/traces/meters?after=N&wait=S`. A jump of the sequence number, or an interval whose
+`first_index` is not the previous one's `end_index`, shows an interval missed. A record without gaps is the trend's
+log (Section 55): saved with `{"type": "meters", "log_record": true}` and read as CSV from
+`/api/trace/meters_log.csv`. `{"type": "views", "meters": false}` switches the bank off again once no page shows the
+meters and the log does not need them.
+
+**The difference: a program's views outlive it.** A page's views end with its connection, since a page that closes
+leaves the server's list of pages. The remote page stays until the gateway ends, and so do its views: a program that
+ends without asking for no views leaves them on, and with them the work they start, the meter bank above all, until a
+program sends `views` again or the gateway starts again. Both example programs leave their views on as built:
+`rest_example.py` the scope, the spectrum and the readout, `rest_fra_example.py` the FRA.
+
+**Three ways to answer it.**
+
+1. *The program's own duty.* interfaces.md, Section 39.1 says that the views last and that a program asks for no
+   views when it is done, and both examples do so at their end, also after an error. Nothing changes in the gateway; a
+   program that stops on its own way, or forgets, leaves the work running.
+2. *Views that lapse.* The gateway ends the remote page's views after a time $T$ without a request to `/api/v1/` (a
+   request that waits, or one that follows traces, counts while it lasts). A program that stopped or forgot costs
+   nothing after $T$; a program idle for longer than $T$, between two parts of a long test, finds its views gone and
+   asks for them again, and $T$ is a setting to choose.
+3. *Both.* The examples clean up, and the lapse catches what a program leaves.
+
 ## 51. Eight additions on what the program already computes
 
 The comparison with HP's dynamic signal analysers (`hp_dsa_comparison.md`, Section 6) found eight gaps whose
