@@ -78,12 +78,12 @@ case F, about three shifts of the whole picture for each frame shown. With One s
 but before case F $f$ did not, since the window drew a frame for every message (step 2).
 
 The picture grows with the window and with the screen's scaling. Table 354 takes three examples: the render check's
-window of 1400 by 900 CSS pixels as it is drawn now, a picture of 972 by 800 device pixels (the plot area of 908 by
-770 and, since Section 142.4, the left and lower margins of 64 and 30 pixels under which the picture reaches); a
-window maximised on a screen of 2560 by 1440 pixels at a scaling of 100 %, its viewport taken as 2560 by 1350 CSS
-pixels, a picture of $2132 \times 1250 = 2\,665\,000$ device pixels, as the benchmark of Section 150.6 drew it; and
-the same window on a screen of 3840 by 2160 pixels at 150 %, 1.5 times as many device pixels each way,
-$3198 \times 1875 = 5\,996\,250$.
+window of 1400 by 900 CSS pixels as it is drawn now, a picture of 972 by 800 device pixels (the plot area of 908 by 770
+and, since Section 142.4, the left and lower margins of 64 and 30 pixels under which the picture reaches, cropped by the
+plot box since Section 142.5); a window maximised on a screen of 2560 by 1440 pixels at a scaling of 100 %, its viewport
+taken as 2560 by 1350 CSS pixels, a picture of $2132 \times 1250 = 2\,665\,000$ device pixels, as the benchmark of
+Section 150.6 drew it; and the same window on a screen of 3840 by 2160 pixels at 150 %, 1.5 times as many device pixels
+each way, $3198 \times 1875 = 5\,996\,250$.
 
 *Table 354. The 3D waterfall window's drawing time on the renderer's main thread before case F, by Eq. (536) with the
 coefficients of Table 181's four runs (a headless Edge drawing on the processor), in ms of each second, for three

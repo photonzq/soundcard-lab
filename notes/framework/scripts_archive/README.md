@@ -2889,6 +2889,8 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `waterfall_speed/wf_resolution_bench.py` | The 3D window's picture at a fraction q of the screen's resolution, tried in a headless Edge without changing the window's code (its geometry given the pixel ratio times q in the page): screenshots of the plot, and the times of three slices a message, a frame and the frame's copy of the picture, at a pixel ratio of 1 (q = 1, 0.6126, 0.5) and of 2 (q = 1, 0.5, and low-power drawing). Arguments: `--out`, `--rounds`, `--port`, `--cdp-port`. | Its printed lines and `wf_resolution_bench.json`, in Table 357; screenshots in `research_records/waterfall_speed/local/` |
 | `waterfall_speed/fig_wf_resolution.py` | Figure 440, the same two regions of the window at a pixel ratio of 2 at full resolution, with low-power drawing and with the picture alone at one pixel per CSS pixel, from the screenshots of `wf_resolution_bench.py`. | `figures/framework_wf_resolution.png` |
 | `waterfall_speed/commit_section150_7.py` | Section 150 with 150.7 and these rows, committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+| `waterfall_speed/section142_5.md` | The text of plan Section 142.5 as inserted: the plot box crops the 3D waterfall's picture, which still reaches under the margins. | Historical |
+| `waterfall_speed/commit_section142_5.py` | The crop, the render check's count after the main page's rows and Section 142.5 in three commits through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
 
 ## Low-power drawing with the text at full resolution (`lowpower_text/`, plan Section 151)
 
