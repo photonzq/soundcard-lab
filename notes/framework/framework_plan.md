@@ -37414,6 +37414,18 @@ points at $\mu = 1/4$, $1/2$ and $3/4$ in one step. The engine already builds eq
 chain by Vaidyanathan and Nguyen's construction [A19], Eq. (373) of Section 99.4; a stage designed that way for this
 band could need fewer taps still. That has not been computed here.
 
+The same steps can draw the trace, with a short interpolator after them, and at short spans they cost less than the sinc
+read at every pixel. Steps to eight points a frame take $H$ = 16, 4 and 3, the last two the shortest within $10^{-3}$,
+so that they take $16 + 2 \times 4 + 4 \times 3 = 36$ multiplies a frame, Eq. (551)'s count with a third step; a
+Catmull-Rom cubic between the eight points then reads any pixel with 4 multiplies, within $7.3 \times 10^{-4}$ for a
+band of 0.45/8 of the grid's rate. The errors add to at most about $6.5 \times 10^{-3}$, 0.057 dB, against the sinc's
+$4.4 \times 10^{-3}$ up to $0.45\,f_\mathrm{s}$. Per channel at 1200 px and two points a pixel, the steps and the cubic
+cost 10 464 multiplies for a span of 0.5 ms, 11 328 for 1 ms, 26 880 for 10 ms and 52 800 for 25 ms, against 76 800 for
+the sinc at the pixels; they cost less below 1.56 frames per pixel, and 96 000 at 2
+(`scripts_archive/scope_interp/halfband_drawing_numbers.py`). The cubic's error depends on the band against the grid,
+not on the pixels, so a stopped trace zoomed far in stays as exact. Straight lines between the points would need 16
+points a frame for $3.9 \times 10^{-3}$, and their corners would show once the trace is zoomed far in.
+
 ### 155.4 What a reconstruction costs per trace, and per second
 
 Per channel, a trace drawn at two points per pixel costs $2W$ points of $2H$ taps whatever the span; a true-peak
@@ -37464,13 +37476,15 @@ is computed per trace it comes in a burst: 46 million MACs per channel in one po
 Case A is the scope as now (Figure 454). The other cases differ in where the reconstruction runs and what it covers.
 
 **Case B: the page reconstructs the drawn trace at short spans.** While the page receives samples ($s \le 2$), it
-evaluates Eq. (545) at its own pixels, two points per pixel, and draws the curve (Figure 458). It needs $H$ frames
-beyond each end of the span, so the engine sends $F + 2H$ frames while it sends samples, with $x_0$ moved back by $H$
-frames and a flag that says so (`publish_scope_values`, the scope slot's layout and `interfaces.md` Section 9.13). The
-page keeps the samples, so Dots still shows them and Lines still joins them. A stopped trace that the user zooms into is
-reconstructed at the zoomed pixels, smooth at any magnification. The cost is $C_\mathrm{short}$ per channel per drawn
-frame in the page, 76 800 MACs at 1200 px, at most $R_\mathrm{page}$ times a second. Long spans, the persistence and the
-measurements stay on the raw samples.
+reconstructs the trace at its own pixels, two points per pixel, by Eq. (545) at each pixel or by half-band steps to
+eight points a frame and a cubic between them, the cheaper at short spans (Section 155.3), and draws the curve (Figure
+458). It needs $H$ frames beyond each end of the span, so the engine sends $F + 2H$ frames while it sends samples, with
+$x_0$ moved back by $H$ frames and a flag that says so (`publish_scope_values`, the scope slot's layout and
+`interfaces.md` Section 9.13). The page keeps the samples, so Dots still shows them and Lines still joins them. A
+stopped trace that the user zooms into is reconstructed at the zoomed pixels, smooth at any magnification. Per channel
+and drawn frame the page spends $C_\mathrm{short}$, 76 800 multiply-adds at 1200 px, with the sinc at the pixels, and 10
+to 27 thousand at spans of 0.5 to 10 ms with the half-band steps and the cubic; it draws at most $R_\mathrm{page}$
+frames a second. Long spans, the persistence and the measurements stay on the raw samples.
 
 ![Figure 458](figures/framework_scopeint_page.png)
 
@@ -37562,7 +37576,7 @@ Table 370 sets the scope's cases side by side.
 | Case | Short spans (the page has the samples) | Long spans | Persistence | Where it runs and its cost per channel | What changes |
 |---|---|---|---|---|---|
 | A, as now | Straight lines or dots | Raw extremes; the moiré, down to $-6.02$ dB near $f_\mathrm{s}/3$ | The samples' lines and extremes | Nothing | Nothing |
-| B | The windowed sinc at the plot's pixels, at any zoom; Lines and Dots kept | As now | As now | The page: 76 800 MACs per drawn frame at 1200 px, at most $R_\mathrm{page}$ a second | Engine: $2H$ frames more while it sends samples, $x_0$ and a flag; page: the reconstruction in `plot.js` and the Draw list; `interfaces.md` Section 9.13 and the scope slot |
+| B | The band-limited curve at the plot's pixels, at any zoom; Lines and Dots kept | As now | As now | The page, per drawn frame at 1200 px: 76 800 multiply-adds with the sinc at the pixels, 10 to 27 thousand at 0.5 to 10 ms with half-band steps and a cubic; at most $R_\mathrm{page}$ a second | Engine: $2H$ frames more while it sends samples, $x_0$ and a flag; page: the reconstruction in `plot.js` and the Draw list; `interfaces.md` Section 9.13 and the scope slot |
 | C | The engine's points at the pixels; the samples not in the page unless sent too | True extremes per trace | Can count the reconstruction | The engine: as B per published trace; at long spans 96 MACs per frame of each trace, in a burst when it completes; up to 153.6 million a second for a persistence of the reconstruction at 0.5 ms | Engine: the reconstruction in the publish path and the persistence; page: the flags |
 | D | As B or C | The columns from a peak summary kept as the frames arrive | Can read the summary | The engine: 96 MACs a frame (48 in two half-band steps), 4.61 (2.30) million a second at 48 kHz, evenly, while a long span is shown | Engine: a summary ring per channel and the columns read from it |
 | E | Rejected: below $f_\mathrm{s}/2$ one trace already determines the signal; above it the converter's filter leaves only its transition band, folded | | | | |
@@ -37723,14 +37737,15 @@ while no sample reaches it, the overload between samples that p. 18 warns of.
 
 ### 155.9 The recommendation and the questions for the user
 
-For the scope, case B is recommended at short spans, with the automatic setting as the Draw list's new default. It
-answers the report about short time bases at a cost bounded by the plot's pixels. It keeps the samples in the page for
-Dots and Lines and for zooming into a stopped trace. In the engine it changes only the frames sent at short spans. The
-rest of the scope stays on raw samples, as the user ruled for performance. The long-span moiré therefore stays; it is an
-artefact of the samples' extremes near $f_\mathrm{s}/m$ (Figure 456), and the Meters page's true peak or the spectrum
-gives the true amplitude. If it is to be removed later, case D removes it at 2.30 million MACs a second per channel at
-48 kHz in two half-band steps, evenly and only while a long span is shown; case C does the same work in bursts at the
-end of each trace.
+For the scope, case B is recommended at short spans, with the automatic setting as the Draw list's new default, and the
+trace drawn by half-band steps to eight points a frame and a cubic between them, which at spans up to 10 ms costs a
+third to a seventh of the sinc read at every pixel (Section 155.3). It answers the report about short time bases at a
+cost bounded by the plot's pixels. It keeps the samples in the page for Dots and Lines and for zooming into a stopped
+trace. In the engine it changes only the frames sent at short spans. The rest of the scope stays on raw samples, as the
+user ruled for performance. The long-span moiré therefore stays; it is an artefact of the samples' extremes near
+$f_\mathrm{s}/m$ (Figure 456), and the Meters page's true peak or the spectrum gives the true amplitude. If it is to be
+removed later, case D removes it at 2.30 million MACs a second per channel at 48 kHz in two half-band steps, evenly and
+only while a long span is shown; case C does the same work in bursts at the end of each trace.
 
 For the Meters page, case P-c in two half-band steps is recommended: within $-0.085$ and $+0.033$ dB of the true peak up
 to $0.45\,f_\mathrm{s}$ for 48 multiply-adds per frame per channel, of the order of the bank's present 35. The gear
@@ -37749,7 +37764,9 @@ printed filter for conformance), and which one is the default. 6. The rate: four
 (recommended), or BS.1770-4's rule of fewer points at higher rates. 7. The true peak's label: "Peak" with the method in
 the panel's title and its information text, "True peak", or the unit dBTP. 8. Whether to flag an interval whose true
 peak exceeds full scale while no sample reaches it. 9. The filter: $H = 16$ with $\beta = 5$ (recommended), $H = 12$ (a
-quarter cheaper, within 0.16 dB), or $H = 24$ (half as dear again, within 0.003 dB).
+quarter cheaper, within 0.16 dB), or $H = 24$ (half as dear again, within 0.003 dB). 10. How case B draws the trace: by
+half-band steps to eight points a frame and a cubic between them (recommended), by the sinc at every pixel, or by each
+where it costs less, below or above about 1.6 frames per pixel.
 
 ## 156. The 3D waterfall drawn by the graphics processor: a WebGL2 framework from two open-source waterfalls (design)
 
