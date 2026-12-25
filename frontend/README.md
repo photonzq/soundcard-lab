@@ -812,6 +812,17 @@ scope trace at 0 FS lies on the zero line, a spectrum level of -60 dBFS on its g
 Y = 0 on the X axis, within 0.6 device pixels. Magnified screenshots go to `--out DIR`.
 
 ```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\kept_margins_render_check.py
+```
+
+serves the main page and the X-Y window without an engine or a gateway and draws each plot that keeps its axes (the
+scope, the spectrum, the X-Y window) once with its margins painted afresh and 150 times more with the same axes, at
+display scales of 1, 1.25, 1.5 and 2. The sliver of device pixels within one CSS pixel outside the plot area's top and
+left edges must look the same after the 150 draws as after the one, within 2 of an RGB distance, so that no stroke
+piles up in the margins between their repaints (interfaces note, Section 9.9; framework plan, Section 152). Magnified
+screenshots of the scope's top left corner at a scale of 2 go to `--out DIR`.
+
+```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\volume_live_check.py
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\calibration_end_to_end_check.py --page
 ```

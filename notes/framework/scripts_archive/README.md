@@ -2907,3 +2907,12 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `lowpower_text/fig_lp_strips_flow.py` | Figure 442, the margin strips' design, with `flow_style.py`. | `figures/framework_lp_strips_flow.png` |
 | `lowpower_text/section151.md` | The text of plan Section 151 as inserted. | Historical |
 | `lowpower_text/commit_section151.py` | Section 151, these rows and the git-ignore line committed through a private index from HEAD's text. Arguments: `prepare`, `finish`. Run from the repository's root. | Historical |
+
+## The kept margins darkened by the grid's edge lines (`kept_margins/`, plan Section 152)
+
+| Script | What it does | Output |
+|---|---|---|
+| `kept_margins/left_column_diag.py` | The device columns left of the main page's scope plot area at 1 device pixel to a CSS pixel, after one draw and after 150 with the same axes, and which canvas call changes the column one CSS pixel outside (each drawing call wrapped, the column compared before and after it): `gridX`'s stroke, a step of the trigger's tenths ending a hair outside the edge. Uses the static server and DevTools client of `frontend/checks/zoom_render_check.py`. Run from `frontend/checks`. | Historical |
+| `kept_margins/fig_kept_margins.py` | Figure 443: the scope's top left corner at 2 device pixels to a CSS pixel after 150 draws, before and after the fix, from the screenshots of two runs of `kept_margins_render_check.py` (`BEFORE_DIR AFTER_DIR`); the PNG to `notes/framework/figures`, the PDF to the ignored `research_records/kept_margins/local/`. | Historical |
+| `kept_margins/section152.md` | The text of plan Section 152, as `notes_section152.py` appends it. | Historical |
+| `kept_margins/notes_section152.py` | Plan Section 152 appended, the ignore line of the figure's local folder and these rows; `--commit MESSAGE_FILE --patch PATCH` commits HEAD with the patch of the change and the new files through a temporary index. Run from the repository's root. | Historical |

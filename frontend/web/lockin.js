@@ -119,6 +119,13 @@ function textWidth(ctx, text) {
     return w;
 }
 
+// A grid value within a rounding error of the plot area's edge, on the edge (the same as plot.js): a step counted from
+// elsewhere can end a hair outside it, where lineAt puts the line a whole device pixel beyond the edge, outside the
+// plot area (framework_plan.md, Section 152).
+function onEdge(v, size) {
+    return Math.abs(v) < 1e-6 ? 0 : Math.abs(v - size) < 1e-6 ? size : v;
+}
+
 class Plot {
     // The canvas is opaque and painted with the colour behind it (backdropOf), and its pixels per CSS pixel follow the
     // display settings (display.js: one in low-power drawing), whose change resizes it and draws it again, as plot.js
@@ -154,6 +161,16 @@ class Plot {
         this.marginSig = null;  // the margins emptied with it
     }
 
+    // The band that begin() paints again at every frame under keepAxes and paintMargins leaves alone (the same as
+    // plot.js): whole device pixels from one CSS pixel before the plot area's near edges to one past its far ones, which
+    // holds the grid's lines at the edges, so that no stroke of a frame piles up in the margins (framework_plan.md,
+    // Section 152).
+    band() {
+        const d = this.dpr > 0 ? this.dpr : 1;
+        return {L: Math.floor((this.m.l - 1) * d) / d, T: Math.floor((this.m.t - 1) * d) / d,
+                R: Math.ceil((this.m.l + this.pw + 1) * d) / d, B: Math.ceil((this.m.t + this.ph + 1) * d) / d};
+    }
+
     get pw() { return Math.max(1, this.w - this.m.l - this.m.r); }
     get ph() { return Math.max(1, this.h - this.m.t - this.m.b); }
 
@@ -163,15 +180,14 @@ class Plot {
         this.outsideLast = this.outsideNow;  // the last frame drew into the margins besides them (stale)
         this.outsideNow = false;
         if (this.keepAxes) {
-            // only the plot area (interfaces.md, Section 9.9); the backdrop first over whole pixels from its near edges
-            // to one pixel past its far ones, where the grid's last lines lie, so that its anti-aliased edges and those
-            // lines come out as a full repaint gives them
+            // only the plot area (interfaces.md, Section 9.9); the backdrop first over the band around it (band()), so
+            // that its anti-aliased edges and the grid's lines at its edges come out as a full repaint gives them
             this.marginOps = [];
             this.marginLate = [];
             this.framed = false;
-            const L = Math.floor(this.m.l), T = Math.floor(this.m.t);
+            const {L, T, R, B} = this.band();
             c.fillStyle = this.backdrop;
-            c.fillRect(L, T, Math.ceil(this.m.l + this.pw) + 1 - L, Math.ceil(this.m.t + this.ph) + 1 - T);
+            c.fillRect(L, T, R - L, B - T);
             c.fillStyle = cssVar("--plot");
             c.fillRect(this.m.l, this.m.t, this.pw, this.ph);
             c.font = FONT;
@@ -185,7 +201,7 @@ class Plot {
     }
 
     gridX(x, label) {
-        const c = this.ctx, X = lineAt(this.m.l + x, this.dpr);
+        const c = this.ctx, X = lineAt(this.m.l + onEdge(x, this.pw), this.dpr);
         c.strokeStyle = cssVar("--grid"); c.lineWidth = 1;
         c.beginPath(); c.moveTo(X, this.m.t); c.lineTo(X, this.m.t + this.ph); c.stroke();
         if (!this.roomX(X, label)) return;
@@ -195,7 +211,7 @@ class Plot {
     }
 
     gridY(y, label) {
-        const c = this.ctx, Y = lineAt(this.m.t + y, this.dpr);
+        const c = this.ctx, Y = lineAt(this.m.t + onEdge(y, this.ph), this.dpr);
         c.strokeStyle = cssVar("--grid"); c.lineWidth = 1;
         c.beginPath(); c.moveTo(this.m.l, Y); c.lineTo(this.m.l + this.pw, Y); c.stroke();
         if (!this.roomY(Y)) return;
@@ -255,9 +271,7 @@ class Plot {
         const sig = [this.w, this.h, this.dpr, this.m.l, this.m.r, this.m.t, this.m.b, this.backdrop, cssVar("--text2"),
                      ...ops.map(op => op.join("\u0001"))].join("\u0002");
         if (sig !== this.marginSig || c !== this.marginCtx || this.outsideLast) {
-            const L = Math.floor(this.m.l), T = Math.floor(this.m.t);
-            // from one pixel past the plot area's far edges: that band is begin()'s, with the grid's last lines
-            const R = Math.ceil(this.m.l + this.pw) + 1, B = Math.ceil(this.m.t + this.ph) + 1;
+            const {L, T, R, B} = this.band();  // around begin()'s band, which holds the grid's lines at the edges
             c.fillStyle = this.backdrop;
             c.fillRect(0, 0, this.w, T);
             c.fillRect(0, B, this.w, this.h - B);

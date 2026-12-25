@@ -1110,6 +1110,23 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
         histClear(); addFrames(buf); stripAuto = null; drawStrip(); })()`);
     check("Section 9.9: after Clear the margin follows its short labels again, the least 60 px (px)",
           page("strip.m.l"), 60, 0);
+    // Section 152: the band the strip chart paints again at every frame starts at least one CSS pixel before its
+    // plot area's near edges and ends at least one past its far ones, so that the grid's lines at the edges lie in
+    // it; a grid value a rounding error outside an edge is drawn on the edge
+    {
+        const g = page("(() => { const b = strip.band(); return {b, l: strip.m.l, t: strip.m.t, r: strip.m.l + strip.pw, " +
+                       "bot: strip.m.t + strip.ph}; })()");
+        check("Section 152: the strip chart's band starts a CSS pixel or more left of the plot area (1 = yes)",
+              g.l - g.b.L >= 1 ? 1 : 0, 1, 0);
+        check("Section 152: ... and a CSS pixel or more above it (1 = yes)", g.t - g.b.T >= 1 ? 1 : 0, 1, 0);
+        check("Section 152: ... and ends a CSS pixel or more past its far edges (1 = yes)",
+              g.b.R - g.r >= 1 && g.b.B - g.bot >= 1 ? 1 : 0, 1, 0);
+        check("Section 152: a grid value 1e-12 px left of the edge goes on the edge (px)", page("onEdge(-1e-12, 100)"),
+              0, 0);
+        check("Section 152: ... and one 1e-12 px past the far edge on that edge (px)", page("onEdge(100 + 1e-12, 100)"),
+              100, 0);
+        check("Section 152: a value inside the plot area stays (px)", page("onEdge(37.25, 100)"), 37.25, 0);
+    }
     texts = drawOn("polar", 220, "drawPolar");
     ml = page("polar.m.l");
     // the square as square() places it: on whole pixels, an odd number of them a side, centred in the plot area

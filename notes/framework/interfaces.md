@@ -2804,11 +2804,15 @@ the grid lines and traces the page draws into it; the tick labels, the units and
 (`marginText`) are recorded, and `frame()` paints the margins again with them only when what they hold differs
 from the last frame painted into the canvas (its size, margins and colours, the texts and their places), after a
 resize, or when the last frame drew into them besides (a stale line wider than the plot area, which then waits for
-the margins to be painted). The backdrop is laid over whole pixels from the plot area's near edges to one pixel past
-its far ones, where the grid's last lines lie, so that a frame comes out pixel for pixel as a full repaint draws it
-(`keep_axes_bench.py`; performance_review.md, "Plot areas that stay put, and painting
-only the plot area"), and no text is drawn twice, which would thicken it on an opaque canvas. Opted in: the main page's scope and spectrum, the lock-in's strip chart and the
-Meters trend, the plots that redraw many times a second; every other plot paints whole, as before.
+the margins to be painted). The backdrop is laid over a band of whole device pixels from one CSS pixel before the plot
+area's near edges to one past its far ones (`band()`), which holds the grid's lines at all four edges, so that a frame
+comes out pixel for pixel as a full repaint draws it (`keep_axes_bench.py`; performance_review.md, "Plot areas that
+stay put, and painting only the plot area") and no stroke piles up in the margins between their repaints; `gridX` and
+`gridY` put a value within a rounding error of an edge on the edge (`onEdge`). Until Section 152 of
+framework_plan.md the band began at the near edges themselves, and a grid line there darkened the margin frame by
+frame (`kept_margins_render_check.py`). No text is drawn twice, which would thicken it on an opaque canvas. Opted in:
+the main page's scope and spectrum, the lock-in's strip chart, the Meters trend and the X-Y window, the plots that
+redraw many times a second; every other plot paints whole, as before.
 
 ### 9.10 Floating dialogs have a title bar to move them by, with Close in it
 
