@@ -36117,12 +36117,15 @@ of $5 \times 10^{-4}$).
 
 The parts of the drawing were timed apart by `scripts_archive/waterfall_speed/wf_shift_bench.py` in a headless Edge
 drawing on the processor, at the render check's window and at a viewport of 2560 by 1350 CSS pixels (Table 356). The
-first of the three rounds was up to twice as slow as the others in each run, so the medians are given. Three things
-came out of it. A new slice drawn behind what is there costs 2.29 and 2.49 times the same slice drawn over in a
-repaint; the first form of the model had taken it as a sixtieth of a repaint and so given the shift more of the
-slice's time than it has (Section 150.1 now rests on Table 356). The one copy with `copy` costs 0.62 of the clear and
-the copy at the check's window and 0.80 at the larger one, and three steps cost what one does. And every part grows
-with the picture's pixels, not with the slices' columns.
+first of the three rounds was up to twice as slow as the others in each run, so the medians are given. Three things came
+out of it. A new slice drawn behind what is there costs 2.29 and 2.49 times the same slice drawn over in a repaint; the
+first form of the model had taken it as a sixtieth of a repaint and so given the shift more of the slice's time than it
+has (Section 150.1 now rests on Table 356). The one copy with `copy` costs 0.62 of the clear and the copy at the check's
+window and 0.80 at the larger one, and three steps cost what one does; a second run at the larger picture, an hour later
+on a busier computer, gave 2.04 ms for the clear and the copy and 2.19 ms for the one copy, so that at that size the one
+copy's saving lies within the spread between runs, while the saving of one shift for three slices does not depend on it
+(that run: 5.91 ms for one slice, 11.50 ms for three). And every part grows with the picture's pixels, not with the
+slices' columns.
 
 From Table 356, a message's own cost and each slice's drawing follow from `addSlice` and `addSlices` of three:
 $t_0 + t_1 = 0.875$ ms and $t_0 + 3\,t_1 = 1.903$ ms at the check's window, so that
@@ -36163,3 +36166,82 @@ against 3.43 times the pixels and 2.51 times the columns.*
 | `addSlice`: one slice with its shift and the window's work | 0.875 | 3.418 | 3.91 |
 | `addSlices`: three slices of one message, one shift | 1.903 | 6.485 | 3.41 |
 | The flush alone (`getImageData` of one pixel) | 0.003 | 0.004 | — |
+
+### 150.7 The picture at fewer pixels (case G): low-power drawing does it already, the picture alone costs more
+
+The user asked what case G would change, and whether it could be a light default, an option, or simply a choice of
+resolution. Three findings settle most of it.
+
+**Low-power drawing is case G for every page already.** The Settings dialog's Display section has Low-power drawing
+(`lowPower`, off by default; interfaces.md, Section 9.7), which draws every canvas of every page at one pixel per CSS
+pixel. The 3D window's plot takes its pixel ratio from it (`ScmDisplay.pixelRatio()` in `plot.js`), so on a screen
+whose pixel ratio is above 1 it draws the whole window, the picture and its labels, at fewer pixels, and the browser's
+compositor scales the smaller canvas up when it composites the window. On a screen of pixel ratio 1 it changes
+nothing, and any lower resolution there would draw below the screen's own pixels.
+
+**The picture alone at fewer pixels costs more than it saves when drawn on the processor.** It was tried without
+changing the window's code (`scripts_archive/waterfall_speed/wf_resolution_bench.py`): in the page, the window's
+geometry was given the pixel ratio times a factor $q$, so that the picture, its steps and its lines are drawn on $q$
+times as many pixels each way, and the frame's copy, which draws the picture at the plot area's size in CSS pixels,
+scales it back up. The shift and the slices fell with the pixels, three slices from 14.59 to 3.05 ms at a pixel ratio
+of 2, but the frame's copy of the picture took 18.99 ms against 2.09 ms for the copy of the same size, with image
+smoothing on, and 19.93 ms with it off: the browser drawing on the processor scales an image about nine times as slowly
+as it copies one. At the defaults the window then needs $30 \times (3.05 + 24.86) = 837$ ms of each second against
+$30 \times (14.59 + 5.86) = 613$; at a pixel ratio of 1, 804 ms with the picture held to one million pixels and 741 ms
+at half the pixels each way, against 486. The picture alone at fewer pixels gains only where the compositor scales it
+instead of the frame's copy, which needs the picture as a canvas element of its own, case A's layer.
+
+**Low-power drawing, measured, saves about three quarters.** At a pixel ratio of 2 it took three slices in 3.83 ms
+and a frame in 0.95 ms, $30 \times (3.83 + 0.95) = 143$ ms of each second at the defaults against 613, 4.3 times less,
+as the main page's own measurement found for that page (39.6 % of the main thread at density 2 and 16.6 % with
+low-power drawing; performance_review.md, "Measured after the changes"). What it costs is in Figure 440: the lines and
+the labels are softer, and the slices have half as many columns, so that the detail of a spectrum finer than two device
+pixels merges into the largest bin of each column. At a pixel ratio of 1.25 or 1.5 the canvas is scaled by that ratio,
+not a whole number of pixels, and comes out softer than at 2.
+
+Table 357 gives the trial's times. They are one run's, about 1.8 times those of Table 356's run at the same picture
+(three slices in 11.94 ms at full resolution against 6.49 ms), because the computer was busier: a run of
+`wf_shift_bench.py` just after gave 11.50 ms. The cases are compared within the run.
+
+*Table 357. The 3D waterfall window with its picture at fewer pixels, tried in a headless Edge drawing on the processor
+by `scripts_archive/waterfall_speed/wf_resolution_bench.py` (the render check's made-up rows; the medians of three
+rounds of 100 messages of three slices and 50 frames, each followed by `getImageData` of one pixel), in ms; the last
+column $30 \times$ (three slices + a frame), the window's drawing at the spectrogram's defaults, three slices taken for
+the defaults' 3.125 a message.*
+
+| Window and pixel ratio | Case | Picture (device pixels) | Plot canvas | Three slices | A frame | The frame's copy of the picture | At the defaults (ms of each second) |
+|---|---|---|---|---|---|---|---|
+| 1400 by 900, 2 | Full resolution (now) | 1944 by 1600 | 2088 by 1636 | 14.59 | 5.86 | 2.09 | 613 |
+| 1400 by 900, 2 | Low-power drawing: the whole canvas at one pixel per CSS pixel | 972 by 800 | 1044 by 818 | 3.83 | 0.95 | 0.40 | 143 |
+| 1400 by 900, 2 | The picture alone at one pixel per CSS pixel ($q = 1/2$) | 972 by 800 | 2088 by 1636 | 3.05 | 24.86 | 18.99 | 837 |
+| 2560 by 1350, 1 | Full resolution (now) | 2132 by 1250 | 2204 by 1268 | 11.94 | 4.27 | 1.69 | 486 |
+| 2560 by 1350, 1 | The picture alone at one million pixels ($q = 0.6126$) | 1306 by 765 | 2204 by 1268 | 4.92 | 21.87 | 19.01 | 804 |
+| 2560 by 1350, 1 | The picture alone at half the pixels each way ($q = 1/2$) | 1066 by 625 | 2204 by 1268 | 4.53 | 20.17 | 15.65 | 741 |
+
+![Figure 440](figures/framework_wf_resolution.png)
+
+*Figure 440. The 3D waterfall window at a pixel ratio of 2, the same two regions at the screen's own pixels: the
+slices near the 1.6 kHz peak and the newest slice's time label, at full resolution (now), with low-power drawing (the
+whole canvas at one pixel per CSS pixel) and with the picture alone at one pixel per CSS pixel. Each region is placed
+on its own peak and label, as the geometry's whole-pixel steps differ between the cases. Limited: low-power drawing
+softens the lines and the labels and halves the slices' columns, the picture alone keeps the labels sharp but costs
+more (Table 357). Screenshots from `wf_resolution_bench.py`; drawing:
+`scripts_archive/waterfall_speed/fig_wf_resolution.py`.*
+
+The ways to offer it, as cases for the user:
+
+- **G-a. As it is.** Low-power drawing in the Settings dialog is the way, for every page at once; the 3D window's
+  information can name it. Nothing to build, and nothing to gain at a pixel ratio of 1.
+- **G-b. A resolution of the 3D window's own**, a list in its Look panel, Full (the screen's pixels) or Light (one
+  pixel per CSS pixel), the window's plot taking the lower of the Display setting and its own. Light does for this
+  window what low-power drawing does for all, labels included, and leaves the other pages sharp. Small to build: the
+  plot takes an upper limit on its pixel ratio (`Plot` in `plot.js`), the window passes its choice, and a change resizes
+  the canvas and draws every slice again. At a pixel ratio of 1 the list does nothing and can be left off. Its default
+  is the user's: Full, as now, or Light on screens whose pixel ratio is 2 or more.
+- **G-c. Automatic.** The window takes Light while its own drawing takes more than a share of each second over the
+  last few seconds and Full again below a lower share. Where the browser draws on a graphics processor the window's own
+  time stays small and it keeps Full, which is what is wanted there; but the look changes under the user's eyes, every
+  change draws every slice again, and the time it measures moves by up to about twice between runs (Table 357 against
+  Table 356), so that the shares need a wide margin between them.
+- **With case A**, the picture alone could be Light while the axes and the labels stay sharp, the compositor scaling the
+  picture's own canvas; that waits for A.
