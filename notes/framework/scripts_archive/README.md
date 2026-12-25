@@ -2999,3 +2999,15 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `scope_interp/plan_39_1_converter_filter.py` | Inserts a paragraph into plan Section 39.1, written when the user asked whether the converter could be overclocked: the CS5381 changes its decimation filter with the rate (its modulator at 6.144 MHz in every mode; flat to 0.47, 0.45 and 0.24 f_s; at 192 kHz about 3 dB down near 0.40 f_s and 10 dB at 0.5 f_s) [S4, pp. 7, 9, 10 and 16]; a faster clock is no way out in the interface; the roll-off could be corrected in the program, at the price of noise and of folding from above 96 kHz. Argument: the plan's path. | Historical |
 | `scope_interp/commit_39_1_note.py` | Commits that paragraph as `scope_interp/commit_case_e_155.py` does. Arguments: the repository root and the private index's path. | Historical |
 | `scope_interp/readme_39_1_note.py` | These rows. Argument: this index's path. | Historical |
+
+## The 3D waterfall in WebGL2 (`waterfall_webgl/`, plan Section 156)
+
+| Script | What it does | Output |
+|---|---|---|
+| `waterfall_webgl/fig_webgl_flow.py` | Figure 467: the 3D waterfall drawn with WebGL2, a flow diagram with `flow_style.py`; the PNG to `notes/framework/figures`, the PDF to the ignored `research_records/waterfall_webgl/local/`. | Historical |
+| `waterfall_webgl/fig_sgram_bytes.py` | Figure 468: the bytes a second of the main page's spectrogram rows on the link by Eq. (555), against the transform length, with maia-sdr's default and the slow-link test's rates; the PNG to `notes/framework/figures`, the PDF to the ignored `research_records/waterfall_webgl/local/`. | Historical |
+| `waterfall_webgl/sgram_draw_bench.py` | Plan Section 156.6: the main page's spectrogram measured with its own code in a headless Edge, on the processor and with the graphics processor allowed, fed made-up messages in the gateway's format (the rows, the repaint, a draw and its copy, the stream's processor time by process, rows into pixel rows, WebGL2's texture limit); `python sgram_draw_bench.py [--seconds 10] [--rounds 3]`; the JSON to the ignored `research_records/waterfall_webgl/local/`. | Historical |
+| `waterfall_webgl/edit_section156_results.py` | Wrote `sgram_draw_bench.py`'s results into `section156.md` (156.6, Table 375) and the user's choices into 156.7. | Historical |
+| `waterfall_webgl/rewrap156.py` | Rewraps the paragraphs of a note that hold given anchors to 120 characters without breaking inside `$...$`; used on `section156.md`. Run as `python rewrap156.py FILE ANCHOR...`. | Historical |
+| `waterfall_webgl/section156.md` | The text of plan Section 156, as `notes_section156.py` appends it. | Historical |
+| `waterfall_webgl/notes_section156.py` | Plan Section 156 appended after Section 155, the ignore line of the figures' local folder and these rows; `--commit MESSAGE_FILE` commits HEAD's blobs with the edits, the scripts and the PNGs of Figures 467 and 468 through a temporary index. Run from the repository's root. | Historical |
