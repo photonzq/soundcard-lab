@@ -340,7 +340,8 @@ function takeRows(buf) {
 }
 
 // A new row: the newest at the front; the 3D view's picture moves one step and the row is drawn at its back (design B
-// of the 3D waterfall), or everything is drawn again at the next draw.
+// of the 3D waterfall), or everything is drawn again at the next draw. The shift draws only the slice at the back,
+// slice 0 of this view's rows, so only that one is handed over (plan Section 150.3).
 function addRow(row) {
     rows.unshift(row);
     lastRowAt = performance.now();
@@ -348,7 +349,7 @@ function addRow(row) {
     if (rows.length > ROWS_KEPT) rows.length = ROWS_KEPT;
     if (d3RepaintDue || !d3.pic || !rowCtx || $("zs-3d-panel").classList.contains("minimized")) { d3RepaintDue = true; return; }
     const P = d3Plot, g = d3Geometry(P), ax = xAxis(rowCtx), C = d3Columns(g, ax), sc = d3Scale(), L = look();
-    if (!d3.add(slices3d(g), g, C, sc, L, d3Key(g, C, sc, L))) d3RepaintDue = true;
+    if (!d3.add(newest3d(), g, C, sc, L, d3Key(g, C, sc, L))) d3RepaintDue = true;
 }
 
 // ---- levels and axes ---------------------------------------------------------------------------------------------------
@@ -727,6 +728,11 @@ function slices3d(g) {
     const out = new Array(n);
     for (let k = 0; k < n; k++) out[k] = {data: rowLevels(rows[k]), brk: rows[k].brk};
     return out;
+}
+// The newest slice alone, for a new row's shift (addRow): a list of at most one.
+function newest3d() {
+    const r = shownRows("d3")[0];
+    return r ? [{data: rowLevels(r), brk: r.brk}] : [];
 }
 function draw3d() {
     const P = d3Plot, c = P.ctx;

@@ -5,7 +5,8 @@
 // Section 80.3): the picture copied one step toward the front, the new slice drawn behind what is there with
 // destination-over, its stroke before its fill, and every slice drawn again, back to front, at the times the plan
 // gives; the picture under the left and lower margins and the reports of slices dropped while they could still show
-// (Section 142.4). No browser is used; the drawing calls are recorded, not rendered.
+// (Section 142.4); the slices of one message added by one shift (Section 150.4, case F). No browser is used; the
+// drawing calls are recorded, not rendered.
 //
 //     node frontend/checks/waterfall_page_check.js
 "use strict";
@@ -214,10 +215,15 @@ check("the picture and the spare canvas swapped (1 = yes)", yes(after === spareB
 ops = after.cx.ops;
 const copy = ops.filter(o => o.name === "drawImage");
 check("the picture copied once (copies)", copy.length, 1, 0);
-check("  from the old picture, one step toward the front: (-dx, +dy) (1 = yes)",
+check("  from the old picture, one step toward the front: (-dx, +dy), with the operation copy (1 = yes)",
       yes(copy[0].args[0] === before.cv && copy[0].args[1] === -g.dx && copy[0].args[2] === g.dy &&
-          copy[0].op === "source-over"), 1, 0);
-check("  after the spare was cleared (1 = yes)", yes(ops.findIndex(o => o.name === "clearRect") < ops.indexOf(copy[0])), 1, 0);
+          copy[0].op === "copy"), 1, 0);
+const clears = ops.filter(o => o.name === "clearRect");
+check("  no clear of the whole canvas before it; the uncovered bands cleared after it, dy rows at the top and dx " +
+      "columns at the right (1 = yes)",
+      yes(clears.length === 2 && ops.indexOf(clears[0]) > ops.indexOf(copy[0]) &&
+          clears[0].args.join() === [0, 0, g.PW, g.dy].join() &&
+          clears[1].args.join() === [g.PW - g.dx, 0, g.dx, g.PH].join()), 1, 0);
 const late = ops.slice(ops.indexOf(copy[0]) + 1).filter(o => o.name === "fill" || o.name === "stroke");
 check(`the new slice: its stroke, then its fill ("${late.map(o => o.name).join(", ")}"; 1 = stroke, fill)`,
       yes(late.length === 2 && late[0].name === "stroke" && late[1].name === "fill"), 1, 0);
@@ -588,6 +594,33 @@ check(`the answer to the window's opening request drops ${heldNow - 20} slices o
       yes(run("slices.length") === 20 && warns.length === warnsBefore + 2 && elements["wf-message"].textContent.endsWith(
           `: ${heldNow - 20} slices that could still show dropped: the stack was rebuilt from the main page's rows, ` +
           "asked for when this window opened.")), 1, 0);
+
+// ---- three rows in one message: one shift of three steps (Section 150.4, case F) ------------------------------------------
+console.log("three rows in one message");
+const before3 = run("pic"), g3 = run("geometry(plot)"), n3 = run("slices.length");
+run("pic").cx.ops.length = 0;  // the two canvases' calls so far set aside
+run("spare").cx.ops.length = 0;
+const frames = () => elements.wf.ctx.ops.filter(o => o.name === "drawImage").length;  // a frame copies the picture once
+const framesBefore = frames();
+deliver(rowsMsg([-49, -48, -47], undefined, {channel: 1}));
+const ops3 = run("pic").cx.ops, copy3 = ops3.filter(o => o.name === "drawImage");
+check("three slices kept, the message's last row the newest (slices, dBFS)", run("slices.length") * 1000 + sliceLevel(0),
+      (n3 + 3) * 1000 - 47, 0);
+check("  the picture copied once, three steps toward the front: (-3 dx, +3 dy), with the operation copy (1 = yes)",
+      yes(copy3.length === 1 && copy3[0].args[0] === before3.cv && copy3[0].args[1] === -3 * g3.dx &&
+          copy3[0].args[2] === 3 * g3.dy && copy3[0].op === "copy"), 1, 0);
+const clears3 = ops3.filter(o => o.name === "clearRect");
+check("  the bands of three steps cleared after it, 3 dy rows and 3 dx columns (1 = yes)",
+      yes(clears3.length === 2 && ops3.indexOf(clears3[0]) > ops3.indexOf(copy3[0]) &&
+          clears3[0].args.join() === [0, 0, g3.PW, 3 * g3.dy].join() &&
+          clears3[1].args.join() === [g3.PW - 3 * g3.dx, 0, 3 * g3.dx, g3.PH].join()), 1, 0);
+const late3 = ops3.slice(ops3.indexOf(copy3[0]) + 1).filter(o => o.name === "fill" || o.name === "stroke");
+check(`  three slices drawn behind, each stroke before its fill ("${late3.map(o => o.name[0]).join("")}"; 1 = sfsfsf)`,
+      yes(late3.map(o => o.name[0]).join("") === "sfsfsf" && late3.every(o => o.op === "destination-over")), 1, 0);
+const curves3 = ops3.filter(o => o.name === "moveTo" && o.args[0] % 1 === 0.5).map(o => o.args[0]);
+check(`  from the front one to the back one: places 2, 1, 0 (curves from x = ${curves3.join(", ")}; 1 = yes)`,
+      yes(curves3.join() === [2, 1, 0].map(q => g3.L + (g3.n - 1 - q) * g3.dx + 0.5).join()), 1, 0);
+check("  one frame for the message (frames)", frames() - framesBefore, 1, 0);
 
 // ---- Clear, other origins, the opener -------------------------------------------------------------------------------------
 console.log("Clear and the opener");

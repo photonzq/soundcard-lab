@@ -257,12 +257,48 @@ const Wf3d = (() => {
         }
     }
 
+    // A buffer of n floats for a slice's heights, kept from one slice to the next (heights fills it, drawSlice reads it
+    // at once), so that a new slice allocates nothing.
+    let hbuf = new Float32Array(0);
+    const buffer = n => (hbuf.length === n ? hbuf : (hbuf = new Float32Array(n)));
+
+    // The picture moved k steps toward the front, (-k dx, k dy), from pic into spare (design B, plan Section 80.3), in one
+    // copy with the operation "copy": by the HTML Standard's drawing model the image is composited over the whole canvas
+    // with everything outside it transparent, so the copy also leaves the rest of the spare canvas clear and needs no clear
+    // of the whole canvas before it (plan Section 150.4, case F). The bands that the copy leaves uncovered, k dy rows at
+    // the top and k dx columns at the right, are cleared after it besides, a few rows and columns, so that a browser that
+    // kept what lay there would still show them clear. k steps at once give the pixels of k single steps: the copy moves
+    // whole pixels, and a pixel that leaves at the left or the bottom never comes back.
+    function shift(spare, pic, g, k) {
+        const s = spare.cx;
+        s.globalCompositeOperation = "copy";
+        s.drawImage(pic.cv, -k * g.dx, k * g.dy);
+        s.globalCompositeOperation = "source-over";
+        s.clearRect(0, 0, g.PW, Math.min(g.PH, k * g.dy));
+        if (g.dx > 0) s.clearRect(Math.max(0, g.PW - k * g.dx), 0, Math.min(g.PW, k * g.dx), g.PH);
+    }
+
+    // The k slices that the shift brings to the places 0 to k - 1 at the back, slices i0 to i0 + k - 1 (newest first),
+    // drawn behind what is there with destination-over, from the front one to the back one, so that each lies behind the
+    // one in front of it, as k single shifts would have drawn them; places past those kept (n + spill) are not drawn, and
+    // a place whose slice does not exist (fewer slices than i0 + k) is left empty.
+    function drawBehind(cx, slices, g, C, sc, L, k) {
+        const h = buffer(g.Mw);
+        cx.globalCompositeOperation = "destination-over";
+        for (let q = Math.min(k, g.n + spill(g)) - 1; q >= 0; q--) {
+            const s = slices[g.i0 + q];
+            if (s) drawSlice(cx, g, q, heights(s, C, sc, h), styles(cx, L, g.y0 + q * g.dy, g.hs, s.brk), true);
+        }
+        cx.globalCompositeOperation = "source-over";
+    }
+
     // A stack of slices drawn by design B: pic and spare the two canvases, key what the picture was drawn with.
     // repaint: every slice drawn again, back to front with source-over (design A), slice i0 + k at place k, the stack's
-    // n and the places past its front that still show (spill), where the shift has them. add: a new slice made every
-    // slice one slice older (the caller has put it at slices[0]), so the picture moves one step toward the front and the
-    // slice that now comes to the back, slice i0, is drawn there behind what is there; false when the picture cannot
-    // take it so (none yet, or drawn with other settings), and every slice is then to be drawn again.
+    // n and the places past its front that still show (spill), where the shift has them. add: k new slices made every
+    // slice k slices older (the caller has put them at slices[0] to slices[k - 1]), so the picture moves k steps toward
+    // the front and the slices that now come to the back, from slice i0, are drawn there behind what is there (shift,
+    // drawBehind); false when the picture cannot take them so (none yet, or drawn with other settings), and every slice
+    // is then to be drawn again.
     function stack() {
         return {pic: null, spare: null, key: "",
             repaint(slices, g, C, sc, L, key) {
@@ -271,30 +307,22 @@ const Wf3d = (() => {
                 const cx = this.pic.cx;
                 cx.globalCompositeOperation = "source-over";
                 cx.clearRect(0, 0, g.PW, g.PH);
-                const h = new Float32Array(g.Mw), n = Math.min(slices.length - g.i0, g.n + spill(g));
+                const h = buffer(g.Mw), n = Math.min(slices.length - g.i0, g.n + spill(g));
                 for (let k = 0; k < n; k++) {
                     const s = slices[g.i0 + k];
                     drawSlice(cx, g, k, heights(s, C, sc, h), styles(cx, L, g.y0 + k * g.dy, g.hs, s.brk), false);
                 }
                 this.key = key;
             },
-            add(slices, g, C, sc, L, key) {
+            add(slices, g, C, sc, L, key, k = 1) {
                 if (!this.pic || key !== this.key) return false;
-                const s = this.spare.cx;
-                s.globalCompositeOperation = "source-over";
-                s.clearRect(0, 0, g.PW, g.PH);
-                s.drawImage(this.pic.cv, -g.dx, g.dy);
+                shift(this.spare, this.pic, g, k);
                 [this.pic, this.spare] = [this.spare, this.pic];
-                const back = slices[g.i0];
-                if (!back) return true;
-                this.pic.cx.globalCompositeOperation = "destination-over";
-                drawSlice(this.pic.cx, g, 0, heights(back, C, sc, new Float32Array(g.Mw)),
-                          styles(this.pic.cx, L, g.y0, g.hs, back.brk), true);
-                this.pic.cx.globalCompositeOperation = "source-over";
+                drawBehind(this.pic.cx, slices, g, C, sc, L, k);
                 return true;
             }};
     }
 
     return {geometry, spill, shown, columns, heights, cssRgb, mix, styles, drawSlice, canvasOf, linearOf, drawFloor,
-            drawLabels, stack};
+            drawLabels, buffer, shift, drawBehind, stack};
 })();

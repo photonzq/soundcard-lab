@@ -6,7 +6,8 @@ The window alone: made-up spectrogram rows (three resonances that decay and star
 floor) are posted to it as the main page posts them, first 40 slices as the answer to its request, then rows one at a
 time. In the browser's own canvas, a slice added by design B (the picture copied one step toward the front, the slice
 drawn behind what is there with destination-over) must give the picture that drawing every slice again gives (design
-A), pixel for pixel but for the edges' rounding. Then screenshots: the stack filled in the channel's colour, after 30
+A), pixel for pixel but for the edges' rounding, for one row and for three rows in one message, moved by one copy of
+three steps (framework_plan.md, Section 150.4, case F). Then screenshots: the stack filled in the channel's colour, after 30
 more rows, as lines with the hidden parts removed, and coloured by level.
 
 With the main page: its 3D button, clicked as a person would, opens the window; rows handed to the main page's
@@ -80,15 +81,19 @@ SYNTH = """(() => {
 PIXELS = "(() => { window.__px = pic.cx.getImageData(0, 0, pic.cv.width, pic.cv.height).data; return __px.length / 4; })()"
 # What the window's drawing costs in this browser, the canvas drawn on the processor (--disable-gpu), as the cost of a
 # stroked vertex was measured (performance_review.md, "Painting only the plot area"): a slice added by the shift
-# (design B, 200 times, each by the shift), a frame drawn without a repaint (the floor, the picture
-# copied into the plot, the labels; 50 times) and a full repaint of the stack (design A; 10 times), each followed by
-# getImageData of one pixel, which makes the browser draw what was recorded. Milliseconds each, with the geometry.
+# (design B, 200 times, each by the shift), three slices of one message added by one shift (200 times), a frame drawn
+# without a repaint (the floor, the picture copied into the plot, the labels; 50 times) and a full repaint of the stack
+# (design A; 10 times), each followed by getImageData of one pixel, which makes the browser draw what was recorded.
+# Milliseconds each, with the geometry.
 COST = """(() => {
   const g = geometry(plot), row = slices[0].data, flushed = () => pic.cx.getImageData(0, 0, 1, 1);
   repaintDue = true; requestDraw.now('wf'); flushed();
   let t = performance.now();
   for (let k = 0; k < 200; k++) { addSlice({data: row, brk: false}); flushed(); }
   const added = (performance.now() - t) / 200;
+  t = performance.now();
+  for (let k = 0; k < 200; k++) { addSlices([0, 1, 2].map(() => ({data: row, brk: false}))); flushed(); }
+  const three = (performance.now() - t) / 200;
   requestDraw.now('wf'); flushed();
   t = performance.now();
   for (let k = 0; k < 50; k++) { requestDraw.now('wf'); plot.ctx.getImageData(0, 0, 1, 1); }
@@ -96,7 +101,7 @@ COST = """(() => {
   t = performance.now();
   for (let k = 0; k < 10; k++) { repaintDue = true; requestDraw.now('wf'); plot.ctx.getImageData(0, 0, 1, 1); }
   const repaint = (performance.now() - t) / 10;
-  return {added, frame, repaint, n: g.n, Mw: g.Mw, W: g.W, H: g.H, held: slices.length};
+  return {added, three, frame, repaint, n: g.n, Mw: g.Mw, W: g.W, H: g.H, held: slices.length};
 })()"""
 COMPARE = """(() => { const a = window.__before, b = pic.cx.getImageData(0, 0, pic.cv.width, pic.cv.height).data;
   if (!a || a.length !== b.length) return {n: -1};
@@ -140,13 +145,28 @@ async def window_alone(cdp, base, out):
     check_close("  pixels that differ by more than 8 of 255 as shown (share of those painted)",
                 cmp["n"] / max(1, cmp["painted"]), 0, 0.0005)
     print(f"    largest difference as shown {cmp['worst']} of 255; {cmp['n']} pixels above 8")
+    # three rows in one message: one copy of three steps and the three slices drawn behind, front to back, against a
+    # full repaint; the spare canvas now holds an older picture, which the copy must leave nowhere
+    await cdp.js("__rows(3)")
+    await settle(cdp)
+    state = await cdp.js("({n: slices.length, repaint: repaintDue})")
+    check("three rows in one message: three slices added by one shift, no repaint", state == {"n": 44, "repaint": False},
+          str(state))
+    await cdp.js(PIXELS + ", window.__before = window.__px, true")
+    await cdp.js("repaintDue = true; requestDraw.now('wf'); true")
+    cmp = await cdp.js(COMPARE)
+    check("  the picture after the three and a full repaint compared over the whole picture", cmp.get("n", -1) >= 0,
+          f"{cmp.get('total')} pixels, {cmp.get('painted')} painted")
+    check_close("  pixels that differ by more than 8 of 255 as shown (share of those painted)",
+                cmp["n"] / max(1, cmp["painted"]), 0, 0.0005)
+    print(f"    largest difference as shown {cmp['worst']} of 255; {cmp['n']} pixels above 8")
     for _ in range(30):
         await cdp.js("__rows(1)")
         await cdp.frames(1)
     await settle(cdp)
     state = await cdp.js("({n: slices.length, keep: keepCount(), brk: slices.filter(s => s.brk).length})")
     check("30 rows more: the stack's 60 full and the slices past its front kept, one after a break (plan 80.8)",
-          state["n"] == min(71, state["keep"]) and state["n"] > 60 and state["brk"] == 1, str(state))
+          state["n"] == min(74, state["keep"]) and state["n"] > 60 and state["brk"] == 1, str(state))
     # the picture the shift made, with slices past the front in it, against a full repaint of the same slices: the pile
     # at the bottom left stays where it was (plan Section 80.8)
     await cdp.js(PIXELS + ", window.__before = window.__px, true")
@@ -159,7 +179,8 @@ async def window_alone(cdp, base, out):
     print(f"    largest difference as shown {cmp.get('worst')} of 255; {cmp.get('n')} pixels above 8")
     await cdp.shot(out / "waterfall_live.png", "#wf-panel")
     cost = await cdp.js(COST)
-    print(f"    cost: a slice added by the shift {cost['added']:.2f} ms, a frame without a repaint {cost['frame']:.2f} ms, "
+    print(f"    cost: a slice added by the shift {cost['added']:.2f} ms, three in one message {cost['three']:.2f} ms, "
+          f"a frame without a repaint {cost['frame']:.2f} ms, "
           f"a full repaint of {cost['held']} slices {cost['repaint']:.2f} ms; N = {cost['n']}, "
           f"{cost['Mw']} columns a slice, a picture of {cost['W']} x {cost['H']} px")
     check("a slice added by the shift costs less than a fifth of a full repaint",

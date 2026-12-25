@@ -220,7 +220,7 @@ function repaint(g, C, sc, L, key) {
     const cx = pic.cx;
     cx.globalCompositeOperation = "source-over";
     cx.clearRect(0, 0, g.PW, g.PH);
-    const h = new Float32Array(g.Mw), n = Math.min(slices.length - g.i0, g.n + spill(g));
+    const h = Wf3d.buffer(g.Mw), n = Math.min(slices.length - g.i0, g.n + spill(g));
     for (let k = 0; k < n; k++) {
         const s = slices[g.i0 + k];
         drawSlice(cx, g, k, heights(s, C, sc, h), styles(cx, L, g.y0 + k * g.dy, g.hs, s.brk), false);
@@ -229,16 +229,12 @@ function repaint(g, C, sc, L, key) {
     repaintDue = false;
 }
 
-// A new slice (design B): every slice one slice older, so the picture moves one step toward the front, the slices past
-// the front sinking on until they leave it, and the slice that now comes to the back, slice i0 (the new one itself
-// while Z starts at the newest), is drawn there behind what is there. Where the picture cannot take it so (none yet,
-// or drawn with other settings), every slice is drawn again at the next draw.
-// A new slice drains one slice from a full stack, past the last place kept, where it can no longer show; where the
-// count kept fell with the plot's size since the last slice (keptWith), the slices dropped beyond it that could still
-// show in that geometry are reported (Section 142.4, case C).
-function addSlice(slice) {
+// A new slice kept: every slice one slice older. A new slice drains one slice from a full stack, past the last place
+// kept, where it can no longer show; where the count kept fell with the plot's size since the last slice (keptWith),
+// the slices dropped beyond it that could still show in that geometry are reported (Section 142.4, case C).
+function keepSlice(slice, g) {
     slices.unshift(slice);
-    const g = geometry(plot), keep = keepOf(g);
+    const keep = keepOf(g);
     if (slices.length > keep) {
         reportDrop(Math.min(slices.length, keptWith.shows) - keep,
                    `the slices kept fell from ${keptWith.keep} to ${keep}, the plot being ${g.W} × ${g.H} px, ` +
@@ -248,20 +244,26 @@ function addSlice(slice) {
     noteKept(g);
     lastSliceAt = performance.now();
     stoppedDrawn = false;
+}
+
+// New slices (design B), as many as one message of rows brings, the newest last in the list: each kept (keepSlice),
+// then the picture moved once, as many steps toward the front as slices came, the slices past the front sinking on
+// until they leave it, and the slices that now come to the back, from slice i0 (the new ones themselves while Z starts
+// at the newest), drawn there behind what is there (wf3d.js, Wf3d.shift and Wf3d.drawBehind; plan Section 150.4,
+// case F: one shift a message instead of one a slice). Where the picture cannot take them so (none yet, or drawn with
+// other settings), every slice is drawn again at the next draw.
+function addSlices(list) {
+    if (!list.length) return;
+    const g = geometry(plot);
+    for (const s of list) keepSlice(s, g);
     if (repaintDue || !pic || !src || !context) { repaintDue = true; return; }
     const C = columns(g), sc = scale(), L = look();
     if (pictureKey(g, C, sc, L) !== picKey) { repaintDue = true; return; }
-    const s = spare.cx;
-    s.globalCompositeOperation = "source-over";
-    s.clearRect(0, 0, g.PW, g.PH);
-    s.drawImage(pic.cv, -g.dx, g.dy);
+    Wf3d.shift(spare, pic, g, list.length);
     [pic, spare] = [spare, pic];
-    const back = slices[g.i0];
-    if (!back) return;
-    pic.cx.globalCompositeOperation = "destination-over";
-    drawSlice(pic.cx, g, 0, heights(back, C, sc, new Float32Array(g.Mw)), styles(pic.cx, L, g.y0, g.hs, back.brk), true);
-    pic.cx.globalCompositeOperation = "source-over";
+    Wf3d.drawBehind(pic.cx, slices, g, C, sc, L, list.length);
 }
+const addSlice = slice => addSlices([slice]);  // one slice alone (the render check's timing)
 
 // ---- drawing ------------------------------------------------------------------------------------------------------------
 
@@ -575,13 +577,15 @@ function takeRows(m) {
         repaintDue = true;
     }
     if (m.rows) lastRowsAt = performance.now();
+    const added = [];
     for (let j = 0; j < m.rows; j++) {
         if (m.flags[j] & 1) brkSince = true;
         if (++sinceSlice < every()) continue;
-        addSlice({data: m.data.slice(j * m.bins, (j + 1) * m.bins), brk: brkSince});
+        added.push({data: m.data.slice(j * m.bins, (j + 1) * m.bins), brk: brkSince});
         sinceSlice = 0;
         brkSince = false;
     }
+    addSlices(added);
     requestDraw("wf");
 }
 
