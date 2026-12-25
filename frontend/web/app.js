@@ -2590,9 +2590,11 @@ function showInputClips(input) {
     x.disabled = !n && !zr;
 }
 
-// These readings follow capture even while Scope holds an older trace.
+// These readings follow capture even while Scope holds an older trace. The table lists the active inputs alone, the
+// channels the Settings dialog keeps for the device, as the plots' ticks offer them (interfaces.md, Sections 28.7 and
+// 41.9), each under its own number; every channel while the gateway holds no list.
 let levelTimeout;
-function showInputLevels(input) {
+function showInputLevels(input, active) {
     const box = $("input-levels");
     if (!box) return;
     clearTimeout(levelTimeout);
@@ -2603,16 +2605,20 @@ function showInputLevels(input) {
     }
     levelTimeout = setTimeout(() => showInputLevels(null), 3000);
     const db = value => value === 0 ? "−∞" : (20 * Math.log10(value)).toFixed(1);
-    const rows = input.levels.map(({peak, rms}, i) => {
+    const all = input.levels.map(({peak, rms}, i) => ({ch: i + 1, peak, rms}));
+    const act = Array.isArray(active?.inputs) ? active.inputs : null;
+    const listed = act ? all.filter(r => act.includes(r.ch)) : all;
+    // the dialog keeps one input active; a list naming none of the stream's channels leaves every channel shown
+    const rows = (listed.length ? listed : all).map(({ch, peak, rms}) => {
         const room = peak === 0 ? "∞" : (-20 * Math.log10(peak)).toFixed(1);
-        return `<tr><th>${i + 1}</th><td>${db(peak)}</td><td>${db(Math.SQRT2 * rms)}</td><td>${room}</td></tr>`;
+        return `<tr><th>${ch}</th><td>${db(peak)}</td><td>${db(Math.SQRT2 * rms)}</td><td>${room}</td></tr>`;
     });
     showIn(box, `<table class="counters"><tr><th>Ch</th><th>Peak</th><th>RMS</th><th>Headroom</th></tr>${rows.join("")}</table>` +
         "Raw · 250 ms · dBFS · headroom in dB");
 }
 
 function showState(m) {
-    showInputLevels(m.input);
+    showInputLevels(m.input, m.active);
     state = m;
     if (staleSince) checkStale();  // a state message: the gateway is reachable again (the summaries, MAIN-12)
     CalUnits.update(m);  // the calibration in force; a change redraws (unitsChanged)

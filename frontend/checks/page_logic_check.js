@@ -253,6 +253,21 @@ check("7 clipped samples: 'Clipped samples 7' in the error colour, the × on (1 
 check("the levels box shows the levels but no longer the count (1 = yes)",
       /Headroom/.test(elements["input-levels"].innerHTML) && !/Clipped/.test(elements["input-levels"].innerHTML) ? 1 : 0,
       1, 0);
+// the levels table lists the active inputs alone, each under its own number, as the plots' ticks offer them
+// (interfaces.md, Sections 28.7 and 41.9); every channel while the gateway holds no list
+const levelRows = () => (elements["input-levels"].innerHTML.match(/<tr><th>\d+<\/th>/g) || [])
+    .map(s => s.replace(/\D/g, "")).join(",");
+const withActive = inputs => Object.assign(JSON.parse(JSON.stringify(clipState)), {active: {inputs, outputs: [1, 2]}});
+deliver(JSON.stringify(withActive([1])));
+check(`input 1 active alone: the levels table lists channel 1 only ("${levelRows()}")`,
+      levelRows() === "1" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(withActive([2])));
+check(`input 2 active alone: channel 2 only, under its own number ("${levelRows()}")`,
+      levelRows() === "2" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(withActive([1, 2])));
+check(`inputs 1 and 2 active: both channels ("${levelRows()}")`, levelRows() === "1,2" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(clipState));
+check(`no active list from the gateway: every channel ("${levelRows()}")`, levelRows() === "1,2" ? 1 : 0, 1, 0);
 let nSent = sent.length;
 fire("input-clips-clear");
 check("the × sends the input's counters reset, as Reset counters (1 = one message, counters reset input)",
