@@ -272,8 +272,13 @@ async def with_main_page(cdp, base, out, session, cdp_port):
         await cdp.js(f"(() => {{ const b = __frame(1, {k}); sgAddRows(b); forwardWaterfall(b); return true; }})()")
     await asyncio.sleep(0.5)
     await win.frames(3)
+    # The window asked for the main page's kept rows when it opened and asks again with each hello, once a second,
+    # until the main page has rows; the answer rebuilds the stack from at most N = 60 of them. Where that hello falls
+    # among the 72 rows decides how many live rows follow the answer, so the window holds from 60 to 72 slices: the
+    # stack full in every case, with as many places past its front as came after the answer.
     n = await win.js("slices.length")
-    check("60 rows more: the stack full", n == 60, f"slices {n}")
+    check("60 rows more: the stack full, the answer to the opening request taken wherever it fell (60 to 72 slices)",
+          60 <= n <= 72, f"slices {n}")
     await win.shot(out / "waterfall_from_main_page.png")
     check("no uncaught exception in the window", not win.exceptions, "; ".join(win.exceptions[:5]))
     task.cancel()
