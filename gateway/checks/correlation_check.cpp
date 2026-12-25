@@ -329,7 +329,8 @@ int main() {
         check_num("  N", sent[1].iargs[0], 8192, 0);
         check_num("  entries", sent[1].iargs[1], 2, 0);
         check_num("  the load number, code 24's", sent[1].iargs[2], sent[0].iargs[1], 0);
-        check_num("  bits: circular, latest record (3 << 1), no rejection, no offset", sent[1].iargs[3], 6, 0);
+        check_num("  bits: circular, latest record (3 << 1), no rejection, no offset, the records as they are",
+                  sent[1].iargs[3], 6, 0);
         check_num("  overlap", sent[1].args[0], 0.5, 0);
         check_num("  count: none for the latest record", sent[1].args[1], 0, 0);
         check_num("  the shortest time between results (s)", sent[1].args[3], 1.0 / 30.0, 1e-15);
@@ -349,6 +350,14 @@ int main() {
     check_num("linear, exponential 16, clipped records left out, Delta: code 23's bits",
               sent.empty() ? -1 : sent.back().iargs[3], 1 | 1 << 1 | 8 | 1 << 4, 0);
     check_num("  its count", sent.empty() ? -1 : sent.back().args[1], 16, 0);
+    handle("correlation", R"({"type":"correlation","action":"settings","settings":{"remove_mean":true}})");
+    sent = take_sent();
+    check_num("each record's mean removed (Section 149.6): bit 6 added to code 23's bits",
+              sent.empty() ? -1 : sent.back().iargs[3], 1 | 1 << 1 | 8 | 1 << 4 | 64, 0);
+    handle("correlation", R"({"type":"correlation","action":"settings","settings":{"remove_mean":false}})");
+    sent = take_sent();
+    check_num("  and the records as they are again", sent.empty() ? -1 : sent.back().iargs[3], 1 | 1 << 1 | 8 | 1 << 4,
+              0);
     handle("correlation", R"({"type":"correlation","action":"settings","settings":{"length_by":"seconds",)"
                           R"("seconds":1.0}})");
     sent = take_sent();
@@ -452,6 +461,19 @@ int main() {
         check_num("a preset's N merged", field_num(s, "/correlation_settings/nfft"), 4096, 0);
         check_num("  its overlap above 31/32 refused", static_cast<double>(refused.size()), 1, 0);
         check_str("  named", refused.empty() ? "" : refused[0], "overlap");
+    }
+    {
+        const char* text = R"({"remove_mean":true})";
+        yyjson_doc* d = yyjson_read(text, std::strlen(text), 0);
+        std::vector<std::string> refused;
+        gw_lock();
+        correlation_load_settings(yyjson_doc_get_root(d), &refused);
+        const std::string kept = json_text(G->store.doc, correlation_settings_value());
+        gw_unlock();
+        yyjson_doc_free(d);
+        check_str("a preset's remove_mean merged and stored (Section 149.6)",
+                  kept.find("\"remove_mean\":true") != std::string::npos ? "yes" : "no", "yes");
+        check_num("  nothing refused", static_cast<double>(refused.size()), 0, 0);
     }
     {
         yyjson_doc* d = yyjson_read("[2]", 3, 0);

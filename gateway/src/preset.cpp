@@ -592,7 +592,7 @@ V sec_correlation(D d, const State& st) {
     if (!w || !yyjson_is_obj(w)) return nullptr;
     V s = yyjson_mut_obj(d);
     keys(d, s, w, {"nfft", "estimator", "overlap", "average", "length_by", "count", "seconds", "reject_overload",
-                   "offset", "entries"});
+                   "remove_mean", "offset", "entries"});
     return s;
 }
 
@@ -2133,7 +2133,7 @@ private:
     // The correlation page's settings (framework_plan.md, Section 145): merged as a page's, a field refused named.
     void load_correlation(yyjson_val* x) {
         unknown("correlation", x, {"nfft", "estimator", "overlap", "average", "length_by", "count", "seconds",
-                                   "reject_overload", "offset", "entries"});
+                                   "reject_overload", "remove_mean", "offset", "entries"});
         std::vector<std::string> refused;
         correlation_load_settings(x, &refused);
         for (const std::string& r : refused) note("correlation", "the field " + r + " was refused and kept as it was");

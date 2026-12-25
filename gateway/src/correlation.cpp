@@ -11,8 +11,9 @@
 //
 // The correlation. The store's "correlation_settings" is null until a page sends the settings its browser keeps, then
 // the page's settings: the record length (nfft), the estimator, the overlap, the average as the spectrum's (average,
-// length_by, count, seconds), reject_overload, the offset of an output's pair (none, delta: the gateway's offset record
-// as command 35 gave it, fra: the FRA's delay kept) and the entries ticked, each {a, b, invert, phat} with a and b
+// length_by, count, seconds), reject_overload, remove_mean (each record's own mean taken out, off by default: Section
+// 149.6), the offset of an output's pair (none, delta: the gateway's offset record as command 35 gave it, fra: the
+// FRA's delay kept) and the entries ticked, each {a, b, invert, phat} with a and b
 // "in<k>" or "out<k>" (from 1; a == b: an autocorrelation). The entries whose signals are all active and present go
 // to the engine: their signals staged by code 24, the setting by code 23; none: code 25. They are sent again when the
 // settings, the active lists, the streams or the engine change. Each pass, the engine's newest result in the slot
@@ -235,13 +236,13 @@ std::vector<CorrEntry> runnable(yyjson_mut_val* c, const Streams& st, uint32_t* 
     return out;
 }
 
-// Code 23's bits (command_ring.h): the estimator, the average, the clipped records, the offset.
+// Code 23's bits (command_ring.h): the estimator, the average, the clipped records, the offset, each record's mean.
 int64_t setting_bits(yyjson_mut_val* c) {
     const std::string avg = jstr(c, "average", "none"), off = jstr(c, "offset", "none");
     const int64_t a = avg == "linear" ? 0 : avg == "exponential" ? 1 : 3;
     const int64_t o = off == "delta" ? 1 : off == "fra" ? 2 : 0;
     return (jstr(c, "estimator", "circular") == "linear" ? 1 : 0) | a << 1 |
-           (jbool(c, "reject_overload", false) ? 8 : 0) | o << 4;
+           (jbool(c, "reject_overload", false) ? 8 : 0) | o << 4 | (jbool(c, "remove_mean", false) ? 64 : 0);
 }
 
 // The average's count in records: none for the latest record or the linear average until stopped; a duration in
@@ -328,7 +329,7 @@ void apply(bool force = false) {
 
 // The settings a page may send, and their defaults (Section 145.15): the main page's, nothing ticked.
 const char* const kSettingKeys[] = {"nfft", "estimator", "overlap", "average", "length_by", "count", "seconds",
-                                    "reject_overload", "offset", "entries"};
+                                    "reject_overload", "remove_mean", "offset", "entries"};
 yyjson_mut_val* default_settings(yyjson_mut_doc* d) {
     yyjson_mut_val* c = yyjson_mut_obj(d);
     jset_int(d, c, "nfft", 8192);
@@ -339,6 +340,7 @@ yyjson_mut_val* default_settings(yyjson_mut_doc* d) {
     jset_int(d, c, "count", 100);
     jset_num(d, c, "seconds", 1.0);
     jset_bool(d, c, "reject_overload", false);
+    jset_bool(d, c, "remove_mean", false);  // Section 149.6: the records as they are
     jset_str(d, c, "offset", "none");
     jset_val(d, c, "entries", yyjson_mut_arr(d));
     return c;

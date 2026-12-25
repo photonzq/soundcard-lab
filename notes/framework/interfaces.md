@@ -9650,7 +9650,8 @@ $e^{-i 2 \pi k f / M}$. $\Delta$ is none (0), command 35's offset, or the FRA's 
 chooses; the main loop hands the averager the one in force before each poll, and a new value starts its average again.
 
 Each signal an entry uses is cut into records of $N$ frames (1024 to 524 288, a power of two) advanced by the hop (the
-overlap at most 31/32), the record's mean removed. The circular estimator puts the record under Hann and transforms
+overlap at most 31/32), each record taken as it is or, when the setting asks (`remove_mean`, off by default), less its
+own mean (framework_plan.md, Section 149.6). The circular estimator puts the record under Hann and transforms
 $M = N$ points; a row holds the lags $-N/4 \ldots N/4$ ($N/2 + 1$ values), the plain form divided by Hann's own circular
 correlation at each lag (clamped below at $10^{-3}$). The linear estimator transforms the record padded with $N$ zeros
 ($M = 2N$); a row holds the lags $-(N - 1) \ldots N - 1$ ($2N - 1$ values), the plain form's sum at lag $\tau$ divided
@@ -9672,7 +9673,7 @@ offset or a change of the averager's state.
 | Code | Name | Target | Arguments | Results | Effect |
 |---|---|---|---|---|---|
 | 24 | `CORR_ENTRIES` | none | `iargs[0]` the first entry's index, `iargs[1]` the load number, `iargs[2]` the entries in this record (1 to 8); `args[0..7]` the entries, each a whole number: signal $a$ in bits 0 to 10, $b$ in bits 11 to 21, invert bit 22, phase transform bit 23 (`corr_entry_bits`) | none | Stages the entries of the next setting; a new load number drops those staged before |
-| 23 | `CORR_SET` | none | `iargs[0]` $N$, `iargs[1]` the entries (1 to 1024, staged under the load number), `iargs[2]` the load number, `iargs[3]` bits: 0 the estimator (0 circular, 1 linear), 1 to 2 the average (0 linear, 1 exponential, 3 the latest record), 3 leave out a clipped record, 4 to 5 the offset (0 none, 1 command 35's, 2 the FRA's delay kept); `args[0]` the overlap, `args[1]` the count in records (linear: it stops there, 0 never; exponential: the time constant), `args[2]` a tag the results carry back, `args[3]` the shortest time between results (s) | `results[0]` the setting's generation, `results[1]` the lags a row holds, `results[2]` the most entries the slot holds at this $N$ and estimator, `results[3]` the hop | A new averager for the staged entries |
+| 23 | `CORR_SET` | none | `iargs[0]` $N$, `iargs[1]` the entries (1 to 1024, staged under the load number), `iargs[2]` the load number, `iargs[3]` bits: 0 the estimator (0 circular, 1 linear), 1 to 2 the average (0 linear, 1 exponential, 3 the latest record), 3 leave out a clipped record, 4 to 5 the offset (0 none, 1 command 35's, 2 the FRA's delay kept), 6 each record's own mean removed (0: the records as they are, the default); `args[0]` the overlap, `args[1]` the count in records (linear: it stops there, 0 never; exponential: the time constant), `args[2]` a tag the results carry back, `args[3]` the shortest time between results (s) | `results[0]` the setting's generation, `results[1]` the lags a row holds, `results[2]` the most entries the slot holds at this $N$ and estimator, `results[3]` the hop | A new averager for the staged entries |
 | 25 | `CORR_OFF` | none | none | none | Stops the averager and frees its memory; the slot says it is off (no rows) |
 | 26 | `CORR_AVERAGE` | none | `iargs[0]` 0 Clear, 1 Stop (records cut but not added), 2 Continue | none | Acts on the average |
 
@@ -9694,7 +9695,8 @@ name on a driver), the channels from 1; a device the table does not name has eve
 USB instance number changed is still matched (preset_file_format.md, Section 6.2). `{"type": "correlation", "action":
 "settings", "settings": {...}}` merges the fields given over the settings kept (the defaults when none): `nfft`,
 `estimator` (`circular`, `linear`), `overlap`, `average` (`none`, `linear`, `exponential`), `length_by` (`unbounded`,
-`count`, `seconds`), `count`, `seconds`, `reject_overload`, `offset` (`none`, `delta`, `fra`) and `entries`, a list of
+`count`, `seconds`), `count`, `seconds`, `reject_overload`, `remove_mean` (default `false`), `offset` (`none`, `delta`,
+`fra`) and `entries`, a list of
 `{a, b, invert, phat}` with `a` and `b` `"in<k>"` or `"out<k>"` from 1; a value refused is kept as it was and named in
 the reply. `{"type": "correlation", "action": "clear" | "stop" | "continue"}` sends code 26, refused while no entry
 runs.
@@ -9779,10 +9781,11 @@ settings (Section 7.10).
 `engine/diagnostics/correlation_checks.cpp` (the averager: peaks at known delays with both estimators, the coefficient
 $1/\sqrt{2}$, the phase transform's narrower peak, autocorrelations at 1 in every mode, inversion, rejection, output
 signals paired by an integer and a fractional offset and the states, the room and the refusals, the equivalent count,
-the descriptors, the latest record, the linear estimator's reach); `spectrum_extras_checks.cpp` (forms 3 and 4 refused);
-`command_checks.cpp` and `layout_dump.cpp` (slot 13); `gateway/checks/correlation_check.cpp` (the table, the settings,
-the commands, kind 12 and its peaks, presets); `main_check.cpp` (the peak rule over a range of lags); `files_check.cpp`
-and `preset_check.cpp` (no correlation from the spectrum; the active lists saved);
+the descriptors, the latest record, the linear estimator's reach, a DC offset with the records as they are and with
+each record's mean removed); `spectrum_extras_checks.cpp` (forms 3 and 4 refused); `command_checks.cpp` and
+`layout_dump.cpp` (slot 13); `gateway/checks/correlation_check.cpp` (the table, the settings, the commands and their
+bits, kind 12 and its peaks, presets, `remove_mean` among them); `main_check.cpp` (the peak rule over a range of lags);
+`files_check.cpp` and `preset_check.cpp` (no correlation from the spectrum; the active lists saved);
 `frontend/checks/correlation_page_check.js` (the page: views, settings sent and followed, entries, kind 12, the region's
 peak, status, buttons) and `correlation_render_check.py` (the page in a headless Edge with made-up rows);
 `page_logic_check.js`, `settings_check.js` and `zoom_render_check.py` without the main page's correlation; the checks of

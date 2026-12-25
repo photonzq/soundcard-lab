@@ -2602,7 +2602,7 @@ int main(int argc, char** argv) {
                 }
                 const int64_t nfft = r->iargs[0], entries = r->iargs[1], load = r->iargs[2], bits = r->iargs[3];
                 if (nfft < kCorrMinPoints || nfft > kCorrMaxPoints || entries < 1 ||
-                    entries > static_cast<int64_t>(kCorrMaxEntries) || bits < 0 || bits > 63 ||
+                    entries > static_cast<int64_t>(kCorrMaxEntries) || bits < 0 || bits > 127 ||
                     !(r->args[0] >= 0.0 && r->args[0] <= kWelchMaxOverlap) || !(r->args[1] >= 0.0) ||
                     r->args[1] > 4294967295.0 || !std::isfinite(r->args[2]) || !(r->args[3] >= 0.0)) {
                     fail(r, &status, 3, "correlation setting out of range");
@@ -2622,6 +2622,7 @@ int main(int argc, char** argv) {
                 cs.average = avg == 0 ? AVG_LINEAR : avg == 1 ? AVG_EXPONENTIAL : avg == 3 ? AVG_NONE : AVG_PEAK_HOLD;
                 cs.reject_overload = (bits & 8) != 0;
                 cs.offset = static_cast<CorrOffsetSource>((bits >> 4) & 3);
+                cs.remove_mean = (bits & 64) != 0;  // each record's own mean taken out (Section 149.6)
                 cs.average_count = static_cast<uint32_t>(r->args[1]);
                 cs.tag = r->args[2];
                 cs.entries = static_cast<uint32_t>(entries);

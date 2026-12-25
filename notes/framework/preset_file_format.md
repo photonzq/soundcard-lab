@@ -656,6 +656,7 @@ calibration `"V"`, `"dBV"`, `"dBu"`, `"Pa"`, `"dB SPL"`); for `"level"`, `weight
 | `overlap` | 0 to 0.96875 |
 | `average`, `length_by`, `count`, `seconds` | As the spectrum's (Section 7.3), `average` `"none"`, `"linear"` or `"exponential"` |
 | `reject_overload` | true or false |
+| `remove_mean` | true or false: each record's own mean taken out first; false, the default, takes the records as they are (framework_plan.md, Section 149.6) |
 | `offset` | `"none"`, `"delta"` (the offset record) or `"fra"` (the FRA's delay kept) |
 | `entries` | A list of `{a, b, invert, phat}`, `a` and `b` `"in<k>"` or `"out<k>"` from 1 (`a` equal to `b`: an autocorrelation) |
 

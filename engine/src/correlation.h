@@ -11,7 +11,9 @@
 // frame.
 //
 // The records. Every signal an entry uses is cut into records of nfft frames, advanced by hop, as the spectrum's
-// segments are (spectrum.h): the mean of each record removed, then
+// segments are (spectrum.h), each record as it is or, with remove_mean, less its own mean (the user's choice, off by
+// default: an input's DC offset then stays in, as a constant at every lag, and so does a noise's content slower than
+// the record; framework_plan.md, Sections 149.4 to 149.6), then
 //   - the circular estimator: the record under the Hann window, a transform of M = nfft points; a row holds the lags
 //     -nfft/4 .. nfft/4 (nfft/2 + 1 values), the plain form divided by the window's own circular correlation at each
 //     lag, as the main page's correlation was (framework_plan.md, Sections 101.3 and 145.4);
@@ -90,6 +92,7 @@ struct CorrSettings {
     AverageMode average;       // AVG_LINEAR, AVG_EXPONENTIAL or AVG_NONE
     uint32_t average_count;    // records: the linear average stops at it (0: never); the exponential's time constant
     bool reject_overload;      // leave out a record holding an input sample at or above 0.999 FS
+    bool remove_mean;          // subtract each record's own mean from it first (off by default; Section 149.6)
     CorrOffsetSource offset;   // the gateway's record, the FRA's delay kept, or none
     double tag;                // the client's number, carried back in every result
     uint32_t entries;          // 1 .. kCorrMaxEntries

@@ -22,6 +22,9 @@
 //     those of the last record alone.
 // 12. The linear estimator reaches a delay of 700 frames at 1024 points, beyond the circular one's lags, within its
 //     search limit 0.7 (N - 1).
+// 13. A DC offset on each input (framework_plan.md, Section 149.6): with the records as they are (the default) the
+//     coefficient away from lag 0 is the offsets' product over the signals' rms, mu_a mu_b / sqrt((s^2 + mu_a^2)
+//     (s^2 + mu_b^2)), at every lag and with both estimators; with each record's mean removed it is about 0.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -538,6 +541,42 @@ int main() {
         check("... beyond the circular estimator's lags, N/4 = 256 (1 = yes)", 700 > static_cast<int>(n / 4) ? 1 : 0,
               1.0, 0.0);
         corr_destroy(c);
+    }
+
+    std::printf("13. a DC offset: kept by default, each record's mean removed when asked\n");
+    {
+        // white noise of rms s = 0.1 on both inputs, input 1 offset by 0.05 and input 2 by 0.03
+        const double s2 = 0.01, ma = 0.05, mb = 0.03;
+        auto x = pair(size_t{nfft} * 40, 0, 0.0, false, 11);
+        for (size_t i = 0; i < x.size() / 2; ++i) {
+            x[2 * i] += static_cast<float>(ma);
+            x[2 * i + 1] += static_cast<float>(mb);
+        }
+        const double auto_ref = ma * ma / (s2 + ma * ma);                             // 0.2
+        const double pair_ref = ma * mb / std::sqrt((s2 + ma * ma) * (s2 + mb * mb));  // 0.1285
+        for (CorrEstimator est : ests) {
+            for (bool remove : {false, true}) {
+                const std::vector<CorrEntry> e = {{0, 0, false, false}, {0, 1, false, false}};
+                CorrSettings s = settings(nfft, nfft / 2, est, e);
+                s.remove_mean = remove;
+                Corr* c = corr_create(&s, 48000.0, 2);
+                corr_feed(c, x.data(), x.size() / 2, 0, nullptr);
+                const auto v = rows_of(c);
+                const uint32_t lags = corr_lags(nfft, est), center = corr_center(nfft, est);
+                const std::string what =
+                    std::string(est_name(est)) + (remove ? ", each record's mean removed" : ", records as they are");
+                for (int lag : {100, 700}) {
+                    check(what + ": input 1's autocorrelation at lag " + std::to_string(lag), v[center + lag],
+                          remove ? 0.0 : auto_ref, 0.01);
+                    check(what + ": the pair at lag " + std::to_string(lag), v[lags + center + lag],
+                          remove ? 0.0 : pair_ref, 0.01);
+                }
+                check(what + ": the autocorrelation at lag 0", v[center], 1.0, 1e-6);
+                corr_destroy(c);
+            }
+        }
+        const CorrSettings d = {};
+        check("a setting made without the flag takes the records as they are (0 = yes)", d.remove_mean ? 1 : 0, 0, 0);
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_failures);

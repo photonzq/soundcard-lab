@@ -17,7 +17,7 @@ const SETTINGS_KEY = "scm-ui:/correlation:settings";
 const SEARCH_FRACTION = 0.7;
 const OUTPUT_ID = 1024;  // an engine signal id from here names an output (correlation.h, kCorrOutput)
 const DEFAULTS = {nfft: 8192, estimator: "circular", overlap: 0.5, average: "none", length_by: "unbounded", count: 100,
-                  seconds: 1, reject_overload: false, offset: "none", entries: []};
+                  seconds: 1, reject_overload: false, remove_mean: false, offset: "none", entries: []};
 
 let ws = null, state = null, frame = null, lastFrameAt = 0;
 let synced = false;  // the settings sent or followed once since the connection opened
@@ -75,7 +75,8 @@ function formNow() {
     return {nfft: parseInt($("co-nfft").value, 10), estimator: $("co-estimator").value,
             overlap: parseFloat($("co-overlap").value), average, length_by,
             count: count >= 1 ? count : 100, seconds: seconds > 0 ? seconds : 1,
-            reject_overload: $("co-reject").checked, offset: $("co-offset").value, entries: entriesNow()};
+            reject_overload: $("co-reject").checked, remove_mean: $("co-mean").checked, offset: $("co-offset").value,
+            entries: entriesNow()};
 }
 function saveLocal() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(formNow())); } catch (_) { /* not kept */ }
@@ -104,6 +105,7 @@ function applySettings(s, keys) {
         else if (k === "count") setSel("co-count", v);
         else if (k === "seconds") setSel("co-seconds", v);
         else if (k === "reject_overload") setSel("co-reject", v);
+        else if (k === "remove_mean") setSel("co-mean", v);
         else if (k === "offset") setSel("co-offset", v);
         else if (k === "entries") setTicks(v);
     }
@@ -534,7 +536,7 @@ $("co-r-clear").addEventListener("click", () => setRegion(null));
 // ---- the controls ---------------------------------------------------------------------------------------------------
 
 for (const id of ["co-nfft", "co-estimator", "co-overlap", "co-offset", "co-avg", "co-count", "co-seconds",
-                  "co-reject"])
+                  "co-reject", "co-mean"])
     $(id).addEventListener("change", changed);
 $("co-restart").addEventListener("click", () => send({type: "correlation", action: "clear"}));
 $("co-hold").addEventListener("click", () => {

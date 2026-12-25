@@ -168,6 +168,7 @@ const first = s.length ? s[0].settings : {};
 check("  the browser's record length over the defaults", first.nfft, 4096, 0);
 checkText("  the defaults otherwise: the estimator", first.estimator, "circular");
 check("  the overlap", first.overlap, 0.5, 0);
+check("  the records as they are, remove_mean false (1 = yes)", yes(first.remove_mean === false), 1, 0);
 checkText("  the latest record only", `${first.average}:${first.length_by}`, "none:unbounded");
 checkText("  the browser's entry", JSON.stringify(first.entries),
           JSON.stringify([{a: "in1", b: "in1", invert: false, phat: false}]));
@@ -219,6 +220,11 @@ checkText("Linear, records sends average and length_by",
           s.length ? `${s[0].settings.average}:${s[0].settings.length_by}` : "", "linear:count");
 check("  the count shown, the duration hidden (1 = yes)",
       yes(elements["co-seconds"].hidden && !elements["co-count"].hidden), 1, 0);
+n0 = ws.sent.length;
+change("co-mean", true);
+s = settingsSent(n0);
+checkText("Remove means sends that field alone", s.length ? JSON.stringify(s[0].settings) : "",
+          JSON.stringify({remove_mean: true}));
 
 console.log("the rows: kind 12, the peaks' table, the region's peak");
 // two rows of 33 lags, lag 0 at 16: in1's autocorrelation cos(2 pi lag / 10), the pair a parabola at lag 5.3

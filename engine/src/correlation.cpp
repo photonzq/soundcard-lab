@@ -233,9 +233,13 @@ static void process_record(Corr* c) {
     const bool replace = mode == AVG_NONE || c->segments == 0;
     for (uint32_t s = 0; s < c->n_sig; ++s) {
         CorrSignal& g = c->sig[s];
+        // each record's own mean taken out only when asked (Section 149.6): it removes an input's DC offset and, with
+        // it, a noise's content slower than the record (Section 149.4)
         double mean = 0.0;
-        for (uint32_t i = 0; i < n; ++i) mean += g.rec[i];
-        mean /= n;
+        if (c->set.remove_mean) {
+            for (uint32_t i = 0; i < n; ++i) mean += g.rec[i];
+            mean /= n;
+        }
         double energy = 0.0;
         for (uint32_t i = 0; i < n; ++i) {
             const double v = (g.rec[i] - mean) * (c->window != nullptr ? c->window[i] : 1.0);

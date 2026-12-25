@@ -86,7 +86,7 @@
             <div id="co-entries"></div>
         </div>
         <div class="panel">
-            <h2>Record<button type="button" class="info" id="co-record-about-i" data-info="co-record-about" aria-label="Information">&#xE946;</button><span id="co-record-about" class="info-pop info-math" popover="manual"><span class="info-text">A record of N frames gives the lags: to ±N/4 with the circular estimator (the record under Hann, the window's own correlation divided out), to ±(N − 1) with the linear one (the record padded with N zeros, each lag's sum over its N − |τ| products). The first result comes after one record.</span><span class="info-item">• Offset pairs an output's frames with the inputs': none (the lag then holds the loop's latency), the offset record (the Lock-in page's offset measurement), or the FRA's delay kept.</span></span></h2>
+            <h2>Record<button type="button" class="info" id="co-record-about-i" data-info="co-record-about" aria-label="Information">&#xE946;</button><span id="co-record-about" class="info-pop info-math" popover="manual"><span class="info-text">A record of N frames gives the lags: to ±N/4 with the circular estimator (the record under Hann, the window's own correlation divided out), to ±(N − 1) with the linear one (the record padded with N zeros, each lag's sum over its N − |τ| products). The first result comes after one record.</span><span class="info-item">• Offset pairs an output's frames with the inputs': none (the lag then holds the loop's latency), the offset record (the Lock-in page's offset measurement), or the FRA's delay kept.</span><span class="info-item">• Remove means subtracts each signal's own mean from every record first, as the spectrum does. It takes out an input's DC offset, and with it whatever is slower than the record: a noise with much of its power at low frequencies, pink noise for one, then reads lower and turns negative from about a sixth of the record on (a fifth with the linear estimator). Off (the default), the records are taken as they are, and DC offsets add about the product of the two signals' offsets over the product of their rms values, the same at every lag.</span></span></h2>
             <div class="form">
                 <label for="co-nfft">Record length</label>
                 <select id="co-nfft">
@@ -121,6 +121,8 @@
                     <option value="delta">Offset record</option>
                     <option value="fra">FRA's delay kept</option>
                 </select>
+                <label for="co-mean">Remove means</label>
+                <input id="co-mean" type="checkbox">
             </div>
             <p id="co-reach" class="small value msg-line"></p>
         </div>
