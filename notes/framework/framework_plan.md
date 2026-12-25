@@ -7817,6 +7817,19 @@ Eq. (120), so at the top rate the measured response, not Eq. (120), sets the lim
 by itself stop a station: it lowers the station and the antenna's noise alike, and it costs signal-to-noise ratio only
 where the interface's own noise, added after the loss, is the larger.
 
+The CS5381's data sheet gives the reason: the chip changes its decimation filter with the rate. Its modulator samples
+the input at 6.144 MHz in every mode [S4, p. 16], and the filter keeps one value in 128 at 48 kHz, 64 at 96 kHz and 32
+at 192 kHz. Within 0.1 dB it is flat up to $0.47\,f_s$ at 48 kHz, up to $0.45\,f_s$ at 96 kHz (43.2 kHz rather than the
+45.1 kHz above) and only up to $0.24\,f_s$ at 192 kHz (46.1 kHz) [S4, p. 7]; at 192 kHz it is about 3 dB down near
+$0.40\,f_s$ (77 kHz) and 10 dB down at $0.5\,f_s$ [S4, p. 9]. At 192 kHz the chip thus samples no faster than at 48 kHz;
+it decimates less, behind a gentler filter. The measured response of Table 46 falls faster still, so the stages around
+the converter add to that roll-off. A faster clock is no way out. The chip is specified up to 216 kHz [S4, p. 10], and
+although its filter scales with the rate, the interface's own oscillators and its USB descriptors fix the rates it
+offers. The roll-off itself, however, is a digital filter, the same every time, so a correction in the program could
+flatten it towards 90 kHz. It would lift the noise there by the same few decibels, and input above 96 kHz, which that
+filter attenuates by only 10 dB at 96 kHz and by about 40 dB near 130 kHz [S4, p. 9], would fold into the corrected band
+unless an analog low-pass ahead of the input kept it out.
+
 Table 79 lists the stations that the sources receive, with the rate that Eq. (120) asks for. Which of them are strong
 enough depends on where the receiver is and on the time of day.
 
