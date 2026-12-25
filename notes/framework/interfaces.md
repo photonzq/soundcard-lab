@@ -273,7 +273,7 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | Code | Name | Target | Arguments | Results | Effect |
 |---|---|---|---|---|---|
 | 1 | `PING` | none | none | `results[0]`: engine heartbeat | Nothing; checks the path |
-| 20 | `TONE_SET` | tone number 0 to 3 | `args[0]` frequency in Hz, `args[1]` peak amplitude (full scale 1), `iargs[0]` output channel mask (0: no output; bits above the stream's outputs are cut, so `0xFFFFFFFF` is every output) | `results[0]`: output index at which the change starts | Starts the tone with a ramp, or changes a playing tone: frequency phase-continuously, amplitude by a ramp |
+| 20 | `TONE_SET` | tone number 0 to 3 | `args[0]` frequency in Hz, `args[1]` peak amplitude (full scale 1), `args[2]` the phase at output frame 0 in radians (Section 8.6), `iargs[0]` output channel mask (0: no output; bits above the stream's outputs are cut, so `0xFFFFFFFF` is every output), `iargs[1]` bit 0: a knob's step, the frequency changed with the phase running on and `args[2]` not used (framework_plan.md, Section 154) | `results[0]`: output index at which the change starts | Starts the tone with a ramp, or changes a playing tone: frequency or phase by a cross-fade into the tone at its phase from frame 0 (Section 8.6), a marked step with the phase running on, amplitude by a ramp |
 | 21 | `TONE_OFF` | tone number 0 to 3 | none | `results[0]`: output index of the ramp-out | Ramps the tone out |
 | 23 to 26 | `CORR_SET`, `CORR_ENTRIES`, `CORR_OFF`, `CORR_AVERAGE` | none | Section 41.2 | Section 41.2 | The correlation page's averager (framework_plan.md, Section 145) |
 | 30 to 38 | the live oscilloscope and spectrum | | as in Section 11.3 | as in Section 11.3 | as in Section 11.3, with the details below |
@@ -293,7 +293,7 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 68 | `INPUT_CONTROL_SET` | none (the engine's input) | `iargs[0]`: the control's index in the list; `args[0]`: the gain in dB, the nearest position taken | `results[0]`: the value read back, dB | Sets one control (Section 28.4) |
 | 69 | `INPUT_ROUTE_SET` | none (the engine's input) | `text`: PipeWire's route name | none | Chooses the microphone in shared mode (Section 28.4) |
 | 75 | `INPUT_CHANNELS_SET` | none (the engine's input) | `iargs[0]`: 0 In 1 left and In 2 right, 1 left on both, 2 right on both, 3 swapped | none | Maps the input's channels to In 1 and In 2 (Section 28.5) |
-| 77 | `GEN_REFERENCE` | none (the engine's output) | `iargs[0]`: 0 a tone, 1 a source slot, 2 the generator's last applied change (`results[0]` only; framework_plan.md, Section 89.7), 3 a row's own modulating oscillator (Section 42.2, with `iargs[2]` its part); `iargs[1]`: its number, or the row | `results[0]`: the output index $n_0$; `results[1]`, `results[2]`: the phase $\phi_0$'s high and low 32 bits; `results[3]`: the phase step per frame | A tone's or periodic source's phase reference, for the preview's phase trigger (Section 8.10); result code 3 when it does not play or keeps no phase |
+| 77 | `GEN_REFERENCE` | none (the engine's output) | `iargs[0]`: 0 a tone, 1 a source slot, 2 the generator's last applied change (`results[0]` only; framework_plan.md, Section 89.7), 3 a row's own modulating oscillator (Section 42.2, with `iargs[2]` its part), 4 a tone with its phase counted from output frame 0 (framework_plan.md, Section 154): `results[1]`, `results[2]` then hold $\phi_0 - n_0 s$, wrapping, $s$ being the step; `iargs[1]`: its number, or the row | `results[0]`: the output index $n_0$; `results[1]`, `results[2]`: the phase $\phi_0$'s high and low 32 bits; `results[3]`: the phase step per frame | A tone's or periodic source's phase reference, for the preview's phase trigger (Section 8.10), and with kind 4 the tone's phase from frame 0, which the gateway reads back after a knob's step; result code 3 when it does not play or keeps no phase |
 | 85 to 87 | the zoom spectrum: `ZOOM_SET`, `ZOOM_OFF`, `ZOOM_AVERAGE` | the demodulator (85) | as in Section 40.2 | as in Section 40.2 | as in Section 40.2 |
 | 88 | `GEN_MOD_SET` | the row (0 to 11) | as in Section 42.2 | as in Section 42.2 | A row's modulation (Section 42) |
 | 89 | `FRA_REFINE` | none | as in Section 13.7 | none | The automatic refinement of the next stepped run (Section 13.7) |
@@ -340,9 +340,11 @@ client sends code 37 again after each code 33.
 A setting that changes while the render stream runs must be applied by the render thread, between two blocks, so that
 the generator is never read and written at once. The command path therefore keeps a single-producer, single-consumer
 queue of generator changes: the engine's command thread writes, and the render thread drains it at the first index of
-each block in `output_render`, before `gen_render`. A change takes effect at that index. Frequency changes use the
-generator's phase-continuous retune; an amplitude change cross-fades a ramp-out of the old tone into a ramp-in of a
-new one with the same frequency and phase, so that the output never steps.
+each block in `output_render`, before `gen_render`. A change takes effect at that index. A change of a tone's frequency
+or phase cross-fades into the tone at its phase counted from output frame 0 (Section 8.6); a knob's step of the
+frequency, marked continuous (`TONE_SET` `iargs[1]`), is the generator's phase-continuous retune
+(framework_plan.md, Section 154); an amplitude change cross-fades a ramp-out of the old tone into a ramp-in of a new
+one with the same frequency and phase, so that the output never steps.
 
 **Sources (codes 40 to 42).** The command thread builds each source whole on a staging generator with the output's
 channels and rate, including the tables of the periodic noise, the multitone and the maximum-length sequence, and
@@ -1397,7 +1399,10 @@ whenever it was started (64-bit: $\mathrm{phase0} = \varphi + n_\mathrm{start}\,
    phase from the origin, so it keeps its relation to the others and is heard as a short blend, not a click. A change
    of level or outputs keeps the tone's phase exactly, as before. The lock-in's controller, acting on a tone's frequency
    or phase, still retunes it continuously, as a control loop needs; that tone then follows the controller until it is
-   set again.
+   set again. A knob's step of a playing tone's frequency (Section 8.8) is retuned continuously too, as the user chose
+   (framework_plan.md, Section 154): the tone stays counted from frame 0, at a new phase there, which the gateway
+   reads back (code 77, kind 4) and keeps as the tone's `phase_deg`, so that the phase field, the row and a preset
+   show it; a change of level sent with the phase last set keeps the phase as it runs.
 4. Tables played natively (multitone, periodic noise, maximum-length sequences) read sample $n \bmod L$ (the source's
    `coherent` flag), so they are aligned to the frame count, and a table of $L$ frames sits on the bins of an FFT of
    $L$ frames counted from frame 0.
@@ -1407,7 +1412,8 @@ It applies to tones 1 to 4, square, triangle and sawtooth waves, and natively pl
 The origin is the output stream's frame 0, so it starts again when the output is reopened.
 
 **Interfaces.** `TONE_SET` `args[2]`: the tone's phase at output frame 0, in radians (0 from older clients). The `tone`
-message's `phase_deg` (tone 1 and tones 2 to 4; absent: kept) and the state's tones carry it in degrees; a wave
+message's `phase_deg` (tone 1 and tones 2 to 4; absent: kept; not taken from a message marked `"continuous": true`,
+a knob's step, framework_plan.md, Section 154) and the state's tones carry it in degrees; a wave
 source's `phase_deg` (`SOURCE_SET` `args[7]`) has the same meaning now. On the generator page the tone dialog has
 "Phase (degrees)", the source dialog's wave phase is "Phase (degrees)", and a row whose phase is not 0 shows it
 ("Sine, 1 kHz, −20.0 dBFS, 90°"); the relative phase of two rows is the difference of their fields. A per-output shift
@@ -1534,6 +1540,12 @@ level's dB unit and its absolute unit, a full-scale level shown as $10^{L/20}$ o
 $10^{-6}$ FS. The code is `frontend/web/knob.js`, used by the
 main page, the Generator page and the Lock-in page.
 
+Later the user chose phase-continuous steps for the tones as well (framework_plan.md, Section 154, case B2): both
+tone frequency knobs send each step marked `"continuous": true`, the Generator page's without the phase; a playing
+tone's phase runs on through the step, and the phase field shows the tone's new phase from frame 0, which the gateway
+reads back. A typed frequency and the level knobs go as before. The knob's line for a playing tone says "Each step
+retunes the tone, its phase running on."
+
 **The dialog** is not modal (opened with `show()`), so the page stays in use while it is open; Close and Escape shut it.
 Its markup, the same on the three pages: `knob-dialog`, the title `knob-title` with an information icon `knob-about-i`
 whose bubble `knob-about` explains the controls; the digits `knob-digits` and the unit `knob-unit` beside them; the
@@ -1574,9 +1586,9 @@ open dialog (`Knob.refresh` at each state message).
 | Lock-in: a demodulator's Phase offset (`li-phase`) | `li-phase-knob` | ° | 0.001° | −180° to 180°, going round at the bounds | `phase` (Section 16.9) when the demodulator is on, set by this gateway and with no other change of its form waiting; otherwise the field waits for Set demodulator, marked as edited |
 | Lock-in: a fast demodulator's Phase offset (`li-f-phase`) | `li-f-phase-knob` | ° | 0.001° | the same | `fast_phase` likewise; otherwise the field waits for Set fast demodulator |
 | Lock-in: a PLL's start frequency (`li-pf`) | `li-pf-knob` | Hz | 1 mHz | 0 (the PLL finds it) to the last millihertz below $f_s/2$ | the field waits for Start PLL |
-| Main page: the tone generator's Frequency (`freq`) | `freq-knob` | Hz | 1 mHz | 1 Hz to the last millihertz below half the output's rate | a playing tone: the tone message (a cross-fade, Section 8.6); a tone that is off: kept for Start tone, marked as edited |
+| Main page: the tone generator's Frequency (`freq`) | `freq-knob` | Hz | 1 mHz | 1 Hz to the last millihertz below half the output's rate | a playing tone: the tone message marked continuous, its phase running on (Section 8.6, rule 3); a tone that is off: kept for Start tone, marked as edited |
 | Main page: the tone generator's Peak level (`level`) | `level-knob` | dBFS | 0.01 dB | −160 to 0 dBFS | the same |
-| Generator page: the tone dialog's Frequency (`t-freq`) | `t-freq-knob` | Hz | 1 mHz | as on the main page | the tone's settings sent, as a change of the field sends them |
+| Generator page: the tone dialog's Frequency (`t-freq`) | `t-freq-knob` | Hz | 1 mHz | as on the main page | the tone's frequency and level sent marked continuous, without the phase: a playing tone's phase runs on, and the phase field shows its new phase from frame 0 (Section 8.6, rule 3) |
 | Generator page: the tone dialog's level (`t-level`) | `t-level-knob` | the label's: dBFS, dBV or dBu | 0.01 dB | 160 dB below the field's largest value to it | the tone's settings sent; the field in volts written from it |
 | Generator page: the tone dialog's level in volts (`t-volts`) | `t-volts-knob` | V rms | 1 µV | 1 µV to the field's largest value | the tone's settings sent; the dB field written from it, the volts field kept as stepped |
 | Generator page: the source dialog's level (`d-level`) | `d-level-knob` | the label's | 0.01 dB | as `t-level` | the source's settings sent when the dialog's fields are valid (a source that plays cross-fades; one that does not keeps them for its start); the field in volts and the rms below them written |
