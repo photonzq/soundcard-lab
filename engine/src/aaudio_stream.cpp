@@ -1,31 +1,268 @@
-// The stand-in for the Android audio layer (aaudio_stream.h), step 1 of the port (framework_plan.md, Section 159.9):
-// no endpoints and no streams, with a sentence that says why. The engine then starts without devices, as it may on
-// every system (plan Section 62), and refuses an open with that sentence. The AAudio backend of step 2 replaces this
-// file.
+// AAudio streams (aaudio_stream.h; framework_plan.md, Sections 159.9 and 159.13). Only calls of API 28 and lower, the
+// app's lowest version (Section 159.10).
 #include "aaudio_stream.h"
 
 #include <cerrno>
+#include <climits>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <ctime>
 
-static const char kNoBackend[] =
-    "this Android build has no audio backend yet: AAudio's streams come with the port's second step";
+#include <aaudio/AAudio.h>
+#include <pthread.h>
+#include <sched.h>
+#include <sys/resource.h>
+#include <unistd.h>
 
-static void say(char* err, size_t errlen) {
-    if (err != nullptr && errlen > 0) std::snprintf(err, errlen, "%s", kNoBackend);
+#include "events.h"
+#include "platform.h"
+#include "ring.h"
+
+static AAudioStream* aa(AndroidAudioStream* s) { return static_cast<AAudioStream*>(s->stream); }
+
+static void fail(char* err, size_t errlen, const char* what, aaudio_result_t r) {
+    if (err != nullptr && errlen > 0) std::snprintf(err, errlen, "%s: %s", what, AAudio_convertResultToText(r));
 }
 
-int audio_list(bool, DeviceInfo*, int, char* err, size_t errlen) {
+static aaudio_format_t aaudio_format_of(SampleFormat f) {
+    switch (f) {
+    case FMT_I16: return AAUDIO_FORMAT_PCM_I16;
+    case FMT_F32: return AAUDIO_FORMAT_PCM_FLOAT;
+    case FMT_I24: return AAUDIO_FORMAT_PCM_I24_PACKED;  // from API 31; older systems refuse it
+    case FMT_I24_IN_32:
+    case FMT_I32: return AAUDIO_FORMAT_PCM_I32;  // from API 31
+    default: return AAUDIO_FORMAT_UNSPECIFIED;
+    }
+}
+
+static SampleFormat sample_format_of(aaudio_format_t f) {
+    switch (f) {
+    case AAUDIO_FORMAT_PCM_I16: return FMT_I16;
+    case AAUDIO_FORMAT_PCM_FLOAT: return FMT_F32;
+    case AAUDIO_FORMAT_PCM_I24_PACKED: return FMT_I24;
+    case AAUDIO_FORMAT_PCM_I32: return FMT_I32;
+    default: return FMT_UNKNOWN;
+    }
+}
+
+static const char* sharing_name(aaudio_sharing_mode_t m) {
+    return m == AAUDIO_SHARING_MODE_EXCLUSIVE ? "exclusive" : "shared";
+}
+
+static const char* performance_name(aaudio_performance_mode_t m) {
+    switch (m) {
+    case AAUDIO_PERFORMANCE_MODE_LOW_LATENCY: return "low latency";
+    case AAUDIO_PERFORMANCE_MODE_POWER_SAVING: return "power saving";
+    default: return "ordinary";
+    }
+}
+
+static const char* format_text(aaudio_format_t f) {
+    switch (f) {
+    case AAUDIO_FORMAT_PCM_I16: return "int16";
+    case AAUDIO_FORMAT_PCM_FLOAT: return "float32";
+    case AAUDIO_FORMAT_PCM_I24_PACKED: return "packed int24";
+    case AAUDIO_FORMAT_PCM_I32: return "int32";
+    case AAUDIO_FORMAT_UNSPECIFIED: return "the device's own format";
+    default: return "an unknown format";
+    }
+}
+
+// ---- endpoints ---------------------------------------------------------------------------------------------------
+
+int audio_list(bool capture, DeviceInfo* out, int max, char* err, size_t errlen) {
     if (err != nullptr && errlen > 0) err[0] = 0;
-    return 0;
+    if (max < 1) return 0;
+    DeviceInfo& d = out[0];
+    std::memset(&d, 0, sizeof(d));
+    plat_utf8_to_wide("default", d.id, 256);
+    std::snprintf(d.name, sizeof(d.name), "Default %s", capture ? "input" : "output");
+    d.is_default = true;  // its format stays zero: known only once a stream is open
+    return 1;
 }
 
 int audio_exclusive_formats(bool, const wchar_t*, uint32_t, FormatSupport*, int) { return -1; }
 
-int audio_open(AndroidAudioStream* s, const StreamConfig*, char* err, size_t errlen) {
+// ---- opening -----------------------------------------------------------------------------------------------------
+
+// The device from the identifier: none or "default" for AAudio's default device (AAUDIO_UNSPECIFIED), a decimal number
+// for an AAudio device id (Java's AudioDeviceInfo.getId(), once the app lists the devices).
+static bool resolve(const StreamConfig* cfg, int32_t* device, char* id, size_t n, char* err, size_t errlen) {
+    id[0] = 0;
+    if (cfg->device_id != nullptr) plat_wide_to_utf8(cfg->device_id, id, n);
+    if (id[0] == 0 || std::strcmp(id, "default") == 0) {
+        std::snprintf(id, n, "default");
+        *device = AAUDIO_UNSPECIFIED;
+        return true;
+    }
+    char* end = nullptr;
+    const long v = std::strtol(id, &end, 10);
+    if (end == id || *end != 0 || v <= 0 || v > INT32_MAX) {
+        std::snprintf(err, errlen,
+                      "%s names no AAudio device: on Android the engine opens the default devices, or a device by "
+                      "AAudio's number",
+                      id);
+        return false;
+    }
+    *device = static_cast<int32_t>(v);
+    return true;
+}
+
+int audio_open(AndroidAudioStream* s, const StreamConfig* cfg, char* err, size_t errlen) {
     std::memset(s, 0, sizeof(*s));
-    say(err, errlen);
-    return -1;
+    char id[64];
+    int32_t device = AAUDIO_UNSPECIFIED;
+    if (!resolve(cfg, &device, id, sizeof(id), err, errlen)) return -1;
+    const bool exclusive = cfg->share == SHARE_EXCLUSIVE;
+    const bool event = cfg->wait == WAIT_EVENT;
+    const char* dir = cfg->render ? "output" : "input";
+
+    // The buffer, sized as the ALSA layer sizes its own: event-driven, a period of buffer_100ns (0: 10 ms) and a
+    // capacity of four periods for an input and three for an output; timer-driven, a capacity of buffer_100ns (0:
+    // 200 ms). AAudio takes the capacity as a wish and fits it to its bursts.
+    const double rate_wish = cfg->rate != 0 ? static_cast<double>(cfg->rate) : 48000.0;
+    const uint64_t period_100ns = event ? (cfg->buffer_100ns != 0 ? cfg->buffer_100ns : 100000) : 0;
+    const uint64_t capacity_100ns =
+        event ? period_100ns * (cfg->render ? 3 : 4) : (cfg->buffer_100ns != 0 ? cfg->buffer_100ns : 2000000);
+    const int32_t capacity_wish = static_cast<int32_t>(std::llround(static_cast<double>(capacity_100ns) * 1e-7 * rate_wish));
+
+    // What is asked. An exclusive stream exists only in the low-latency performance mode (MMAP); a shared
+    // timer-driven stream takes the ordinary mode, with its larger buffers. Shared mode converts to float as the
+    // other systems' shared modes do; exclusive mode takes the device's own format unless one is asked for.
+    const aaudio_sharing_mode_t want_sharing = exclusive ? AAUDIO_SHARING_MODE_EXCLUSIVE : AAUDIO_SHARING_MODE_SHARED;
+    const aaudio_performance_mode_t want_perf =
+        exclusive || event ? AAUDIO_PERFORMANCE_MODE_LOW_LATENCY : AAUDIO_PERFORMANCE_MODE_NONE;
+    const aaudio_format_t want_format = !exclusive                 ? AAUDIO_FORMAT_PCM_FLOAT
+                                        : cfg->format != FMT_UNKNOWN ? aaudio_format_of(cfg->format)
+                                                                     : AAUDIO_FORMAT_UNSPECIFIED;
+    const int32_t want_channels = cfg->channels != 0 ? static_cast<int32_t>(cfg->channels) : 2;
+    const aaudio_input_preset_t preset =
+        cfg->processing == PROC_DEFAULT ? AAUDIO_INPUT_PRESET_VOICE_RECOGNITION : AAUDIO_INPUT_PRESET_UNPROCESSED;
+
+    AAudioStreamBuilder* b = nullptr;
+    aaudio_result_t r = AAudio_createStreamBuilder(&b);
+    if (r != AAUDIO_OK) {
+        fail(err, errlen, "AAudio_createStreamBuilder", r);
+        return -1;
+    }
+    AAudioStreamBuilder_setDirection(b, cfg->render ? AAUDIO_DIRECTION_OUTPUT : AAUDIO_DIRECTION_INPUT);
+    AAudioStreamBuilder_setDeviceId(b, device);
+    AAudioStreamBuilder_setSharingMode(b, want_sharing);
+    AAudioStreamBuilder_setPerformanceMode(b, want_perf);
+    AAudioStreamBuilder_setFormat(b, want_format);
+    AAudioStreamBuilder_setSampleRate(b, cfg->rate != 0 ? static_cast<int32_t>(cfg->rate) : AAUDIO_UNSPECIFIED);
+    AAudioStreamBuilder_setChannelCount(b, want_channels);
+    AAudioStreamBuilder_setBufferCapacityInFrames(b, capacity_wish);
+    if (cfg->render) {
+        AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_MEDIA);
+        AAudioStreamBuilder_setContentType(b, AAUDIO_CONTENT_TYPE_MUSIC);
+    } else {
+        AAudioStreamBuilder_setInputPreset(b, preset);
+    }
+    AAudioStream* st = nullptr;
+    r = AAudioStreamBuilder_openStream(b, &st);
+    AAudioStreamBuilder_delete(b);
+    if (r != AAUDIO_OK) {
+        char what[200];
+        std::snprintf(what, sizeof(what), "AAudio did not open the %s %s (%s, %s performance, %s)", id, dir,
+                      sharing_name(want_sharing), performance_name(want_perf), format_text(want_format));
+        fail(err, errlen, what, r);
+        return -1;
+    }
+
+    // What AAudio granted.
+    const aaudio_format_t got_format = AAudioStream_getFormat(st);
+    const aaudio_sharing_mode_t got_sharing = AAudioStream_getSharingMode(st);
+    const int32_t rate = AAudioStream_getSampleRate(st);
+    const int32_t channels = AAudioStream_getChannelCount(st);
+    const int32_t burst = AAudioStream_getFramesPerBurst(st);
+    const int32_t capacity = AAudioStream_getBufferCapacityInFrames(st);
+    const SampleFormat fmt = sample_format_of(got_format);
+    if (fmt == FMT_UNKNOWN || rate <= 0 || channels <= 0 || burst <= 0 || capacity < burst) {
+        std::snprintf(err, errlen,
+                      "AAudio opened the %s %s with what the engine cannot use: %s, %d Hz, %d channels, burst %d, "
+                      "capacity %d frames",
+                      id, dir, format_text(got_format), rate, channels, burst, capacity);
+        AAudioStream_close(st);
+        return -1;
+    }
+    s->stream = st;
+    s->render = cfg->render;
+    s->share = got_sharing == AAUDIO_SHARING_MODE_EXCLUSIVE ? SHARE_EXCLUSIVE : SHARE_SHARED;
+    s->wait = cfg->wait;
+    s->format = fmt;
+    s->rate = static_cast<uint32_t>(rate);
+    s->channels = static_cast<uint32_t>(channels);
+    s->valid_bits = format_bytes(fmt) * 8;
+    s->buffer_frames = static_cast<uint32_t>(capacity);
+    s->burst_frames = static_cast<uint32_t>(burst);
+    s->period_100ns = static_cast<uint64_t>(std::llround(burst * 1e7 / rate));
+    s->buffer_100ns = static_cast<uint64_t>(std::llround(capacity * 1e7 / rate));
+    s->device_id = AAudioStream_getDeviceId(st);
+    s->performance = AAudioStream_getPerformanceMode(st);
+    s->poll_ms = cfg->poll_ms != 0 ? cfg->poll_ms : 2;
+    s->rt_priority = cfg->rt_priority;
+    s->raw_supported = !cfg->render;
+    s->raw_active = !cfg->render && preset == AAUDIO_INPUT_PRESET_UNPROCESSED;
+    // event-driven render: the period asked, in whole bursts, two at least, within the capacity
+    const uint64_t period_frames = static_cast<uint64_t>(std::llround(static_cast<double>(period_100ns) * 1e-7 * rate));
+    uint64_t q = (period_frames + static_cast<uint64_t>(burst) - 1) / static_cast<uint64_t>(burst) * static_cast<uint64_t>(burst);
+    if (q < 2 * static_cast<uint64_t>(burst)) q = 2 * static_cast<uint64_t>(burst);
+    if (q > static_cast<uint64_t>(capacity)) q = static_cast<uint64_t>(capacity);
+    s->queue_frames = static_cast<uint32_t>(q);
+    // the name the device list gives the default device, so that a name kept in a preset finds it again
+    if (device == AAUDIO_UNSPECIFIED) std::snprintf(s->name, sizeof(s->name), "Default %s", dir);
+    else std::snprintf(s->name, sizeof(s->name), "AAudio %s %d", dir, device);
+    plat_utf8_to_wide(id, s->id, 256);
+    s->io = std::calloc(static_cast<size_t>(capacity) * static_cast<size_t>(channels), format_bytes(fmt));
+    if (s->io == nullptr) {
+        std::snprintf(err, errlen, "out of memory");
+        audio_close(s);
+        return -1;
+    }
+    std::printf("AAudio %s: device %d, %s mode (%s asked), %s performance (%s asked), %s (%s asked), %d Hz, "
+                "%d channels, burst %d frames, capacity %d frames%s\n",
+                dir, s->device_id, sharing_name(got_sharing), sharing_name(want_sharing),
+                performance_name(s->performance), performance_name(want_perf), format_text(got_format),
+                format_text(want_format), rate, channels, burst, capacity,
+                cfg->render ? ""
+                : preset == AAUDIO_INPUT_PRESET_UNPROCESSED ? ", input preset unprocessed"
+                                                            : ", input preset voice recognition");
+    std::fflush(stdout);
+    return 0;
+}
+
+int audio_start(AndroidAudioStream* s) {
+    if (s->stream == nullptr) return -1;
+    if (s->render) return 0;  // the render loop starts its stream after the first fill
+    const aaudio_result_t r = AAudioStream_requestStart(aa(s));
+    if (r != AAUDIO_OK) {
+        std::printf("capture stream: AAudio did not start it: %s\n", AAudio_convertResultToText(r));
+        std::fflush(stdout);
+        return -1;
+    }
+    const int64_t read = AAudioStream_getFramesRead(aa(s));
+    s->frames = read > 0 ? static_cast<uint64_t>(read) : 0;
+    const int32_t x = AAudioStream_getXRunCount(aa(s));
+    s->xruns = x > 0 ? x : 0;
+    return 0;
+}
+
+int audio_stop(AndroidAudioStream* s) {
+    if (s->stream == nullptr) return 0;
+    if (AAudioStream_requestStop(aa(s)) != AAUDIO_OK) return -1;
+    // the stop is asynchronous: wait (at most 200 ms) until the stream has left the stopping state
+    aaudio_stream_state_t next = AAUDIO_STREAM_STATE_UNINITIALIZED;
+    AAudioStream_waitForStateChange(aa(s), AAUDIO_STREAM_STATE_STOPPING, &next, 200000000LL);
+    return 0;
+}
+
+void audio_close(AndroidAudioStream* s) {
+    if (s->stream != nullptr) AAudioStream_close(aa(s));
+    std::free(s->io);
+    std::memset(s, 0, sizeof(*s));
 }
 
 bool audio_volume_read(AndroidAudioStream*, VolumeReading* v) {
@@ -35,26 +272,245 @@ bool audio_volume_read(AndroidAudioStream*, VolumeReading* v) {
 
 bool audio_effects_refresh(AndroidAudioStream*) { return false; }
 
-int audio_start(AndroidAudioStream*) { return -1; }
+// ---- loops -------------------------------------------------------------------------------------------------------
 
-int audio_stop(AndroidAudioStream*) { return 0; }
-
-void audio_close(AndroidAudioStream* s) { std::memset(s, 0, sizeof(*s)); }
-
-int audio_capture_loop(AndroidAudioStream*, Ingest*, std::atomic<int>*, long* code_out) {
-    *code_out = -ENOSYS;
-    return LOOP_ERROR;
+// The loop's thread asks for SCHED_FIFO at --rt-priority, which Android grants to AAudio's own callback threads and not
+// to a program's own; failing that, the niceness of Android's urgent audio priority, -19 (THREAD_PRIORITY_URGENT_AUDIO
+// of android.os.Process). It prints which it got.
+static void raise_priority(AndroidAudioStream* s, const char* what) {
+    if (s->rt_priority == 0) {
+        std::printf("%s thread: normal priority (--rt-priority 0)\n", what);
+        std::fflush(stdout);
+        return;
+    }
+    sched_param sp = {};
+    sp.sched_priority = static_cast<int>(s->rt_priority);
+    const int e = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+    if (e == 0) {
+        std::printf("%s thread: real-time priority %u (SCHED_FIFO)\n", what, s->rt_priority);
+    } else if (setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), -19) == 0) {
+        std::printf("%s thread: niceness -19, Android's urgent audio priority; SCHED_FIFO %u was refused (%s)\n", what,
+                    s->rt_priority, std::strerror(e));
+    } else {
+        const int e2 = errno;
+        std::printf("%s thread: normal priority; SCHED_FIFO %u (%s) and niceness -19 (%s) were refused\n", what,
+                    s->rt_priority, std::strerror(e), std::strerror(e2));
+    }
+    std::fflush(stdout);
 }
 
-int audio_render_loop(AndroidAudioStream*, Output*, std::atomic<int>*, long* code_out, const RenderLoopConfig*) {
-    *code_out = -ENOSYS;
-    return LOOP_ERROR;
+static int loop_end_of(aaudio_result_t r) { return r == AAUDIO_ERROR_DISCONNECTED ? LOOP_DEVICE_LOST : LOOP_ERROR; }
+
+int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop, long* code_out) {
+    raise_priority(s, "capture");
+    AAudioStream* st = aa(s);
+    const double fs = static_cast<double>(s->rate);
+    const bool event = s->wait == WAIT_EVENT;
+    // Event-driven: a burst at a time, blocking at most 100 ms, so that a stop is seen soon. Timer-driven: every frame
+    // that is there, without blocking, and then the poll interval.
+    const int32_t want = event ? static_cast<int32_t>(s->burst_frames) : static_cast<int32_t>(s->buffer_frames);
+    const int64_t timeout_ns = event ? 100000000LL : 0;
+    int end = LOOP_STOPPED;
+    *code_out = 0;
+    uint32_t pending = 0;
+    while (stop->load(std::memory_order_relaxed) == 0) {
+        const aaudio_result_t r = AAudioStream_read(st, s->io, want, timeout_ns);
+        if (r < 0) {
+            if (r == AAUDIO_ERROR_TIMEOUT) continue;
+            *code_out = r;
+            end = loop_end_of(r);
+            break;
+        }
+        if (r == 0) {
+            if (!event) plat_sleep_ms(s->poll_ms);
+            continue;
+        }
+        // The packet's first frame: AAudio's read count after the read, less the frames read. Where an overrun made
+        // AAudio move its read count on past frames it lost, the packet starts later than the last one ended, and
+        // the ingest fills the missing frames with zeros.
+        const int64_t read_after = AAudioStream_getFramesRead(st);
+        const uint64_t pos = read_after >= r ? static_cast<uint64_t>(read_after - r) : s->frames;
+        if (pos > s->frames) pending |= BLK_DISCONTINUITY;
+        const int32_t x = AAudioStream_getXRunCount(st);
+        if (x > s->xruns) {
+            pending |= BLK_DISCONTINUITY;
+            s->xruns = x;
+        }
+        // Its time: the frame at the stamp's position entered the device at the stamp's time, and the packet's first
+        // frame is (pos - stamp position) frames later.
+        uint64_t qpc;
+        int64_t ts_pos = 0, ts_ns = 0;
+        if (AAudioStream_getTimestamp(st, CLOCK_MONOTONIC, &ts_pos, &ts_ns) == AAUDIO_OK) {
+            qpc = static_cast<uint64_t>(std::llround(static_cast<double>(ts_ns) / 100.0 +
+                                                     (static_cast<double>(pos) - static_cast<double>(ts_pos)) * 1e7 / fs));
+        } else {
+            // No stamp yet, in the first moments after the start: the read's return less the packet's length, marked
+            // so that the ingest does not hold the time against the position.
+            qpc = plat_monotonic_100ns() - static_cast<uint64_t>(std::llround(r * 1e7 / fs));
+            pending |= BLK_TIMESTAMP_ERROR;
+        }
+        ingest_packet(in, s->io, static_cast<uint32_t>(r), pos, qpc, pending);
+        pending = 0;
+        s->frames = pos + static_cast<uint64_t>(r);
+        if (!event && r < want) plat_sleep_ms(s->poll_ms);  // timer-driven: all read, wait for the next poll
+    }
+    if (end == LOOP_DEVICE_LOST)
+        event_write(in->events, in->stream_id, EV_DEVICE_LOST, ring_write_count(in->ring), 0, in->session,
+                    static_cast<uint64_t>(static_cast<uint32_t>(*code_out)), 0, nullptr);
+    return end;
 }
+
+// Render n frames at the output's next index and give all of them to AAudio: blocking, at most 100 ms a try, until
+// they are written or a stop is asked; without blocking before the stream starts, when AAudio takes the first fill
+// up to its buffer size. Returns AAUDIO_OK or AAudio's error (AAUDIO_ERROR_TIMEOUT when frames were left over).
+static aaudio_result_t render_write(AndroidAudioStream* s, Output* out, uint32_t n, uint64_t play, uint64_t qpc,
+                                    const std::atomic<int>* stop, bool block) {
+    const float* x = output_render(out, n, play, qpc, 0);
+    convert_from_samples(s->format, x, s->io, static_cast<uint64_t>(n) * s->channels);
+    const uint32_t bpf = format_bytes(s->format) * s->channels;
+    const char* p = static_cast<const char*>(s->io);
+    uint32_t left = n;
+    while (left > 0) {
+        const aaudio_result_t r = AAudioStream_write(aa(s), p, static_cast<int32_t>(left), block ? 100000000LL : 0);
+        if (r < 0) return r;
+        p += static_cast<size_t>(r) * bpf;
+        left -= static_cast<uint32_t>(r);
+        if (left > 0 && (!block || stop->load(std::memory_order_relaxed) != 0)) break;
+    }
+    return left == 0 ? AAUDIO_OK : AAUDIO_ERROR_TIMEOUT;
+}
+
+// The render loop's record of the device's time line: the frames the device played without data, and the last stamp.
+struct RenderTrack {
+    uint64_t skipped = 0;
+    bool have_stamp = false;
+    int64_t stamp_pos = 0;
+    int64_t stamp_ns = 0;
+};
+
+// The play position on the device's time line, and its time: AAudio's stamp, the frame that left the device at the
+// stamp's time, plus the frames played without data. Where the time between two stamps exceeds the frames between
+// them by more than the threshold, the device played that many frames without data: they are recorded with
+// output_skip and an underrun event. Without a stamp yet, the frames AAudio has taken, at the present time.
+static void play_position(AndroidAudioStream* s, Output* out, RenderTrack* t, uint64_t threshold, uint64_t* play,
+                          uint64_t* qpc) {
+    AAudioStream* st = aa(s);
+    int64_t pos = 0, ns = 0;
+    if (AAudioStream_getTimestamp(st, CLOCK_MONOTONIC, &pos, &ns) != AAUDIO_OK) {
+        const int64_t taken = AAudioStream_getFramesRead(st);
+        *play = (taken > 0 ? static_cast<uint64_t>(taken) : 0) + t->skipped;
+        *qpc = plat_monotonic_100ns();
+        return;
+    }
+    if (t->have_stamp && ns > t->stamp_ns) {
+        const double elapsed = static_cast<double>(ns - t->stamp_ns) * 1e-9 * s->rate;
+        const double shortfall = elapsed - static_cast<double>(pos - t->stamp_pos);
+        if (shortfall > static_cast<double>(threshold)) {
+            const uint64_t k = static_cast<uint64_t>(std::llround(shortfall));
+            const uint64_t p = static_cast<uint64_t>(pos) + t->skipped + k;
+            output_skip(out, k, p, static_cast<uint64_t>(ns / 100));
+            event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), static_cast<uint64_t>(ns / 100),
+                        out->session, k, p, "time");
+            t->skipped += k;
+            s->frames += k;
+        }
+    }
+    if (!t->have_stamp || ns != t->stamp_ns) {
+        t->stamp_pos = pos;
+        t->stamp_ns = ns;
+        t->have_stamp = true;
+    }
+    *play = static_cast<uint64_t>(pos) + t->skipped;
+    *qpc = static_cast<uint64_t>(ns / 100);
+}
+
+int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop, long* code_out,
+                      const RenderLoopConfig* cfg) {
+    raise_priority(s, "render");
+    AAudioStream* st = aa(s);
+    *code_out = 0;
+    const bool event = s->wait == WAIT_EVENT;
+    const uint64_t burst = s->burst_frames;
+    const uint64_t capacity = s->buffer_frames;
+    // The queue. Event-driven: AAudio's buffer size of queue_frames, refilled a burst at a time by writes that block
+    // until there is room. Timer-driven: cfg->queue_frames, at most the capacity less a burst, refilled every poll
+    // interval without blocking, with AAudio's buffer size the whole capacity.
+    uint64_t target = s->queue_frames;
+    if (!event) {
+        const uint64_t room = capacity > burst ? capacity - burst : capacity;
+        target = cfg->queue_frames;
+        if (target == 0 || target > room) target = room;
+    }
+    if (target > out->largest_write) target = out->largest_write;
+    // AAudio may hold the buffer size below what was asked; the queue, and the first fill, keep within what it took
+    const int32_t size = AAudioStream_setBufferSizeInFrames(st, static_cast<int32_t>(event ? target : capacity));
+    if (size > 0 && static_cast<uint64_t>(size) < target) target = static_cast<uint64_t>(size);
+    s->frames = 0;  // frames written plus frames skipped: the device's time line
+    aaudio_result_t r = render_write(s, out, static_cast<uint32_t>(target), 0, 0, stop, false);
+    if (r == AAUDIO_OK) r = AAudioStream_requestStart(st);
+    if (r != AAUDIO_OK) {
+        *code_out = r;
+        return loop_end_of(r);
+    }
+    s->frames = target;
+    const int32_t x0 = AAudioStream_getXRunCount(st);
+    s->xruns = x0 > 0 ? x0 : 0;
+    // stamps jitter by up to a burst: a shortfall counts from two bursts or the engine's tolerance, whichever is larger
+    const uint64_t threshold = cfg->tolerance_frames > 2 * burst ? cfg->tolerance_frames : 2 * burst;
+    RenderTrack track;
+    const uint64_t t_start = plat_monotonic_100ns();
+    bool stalled = false;
+    int end = LOOP_STOPPED;
+    while (stop->load(std::memory_order_relaxed) == 0) {
+        if (cfg->stall_ms > 0 && !stalled && plat_monotonic_100ns() - t_start >= uint64_t{cfg->stall_after_ms} * 10000) {
+            stalled = true;
+            plat_sleep_ms(cfg->stall_ms);  // debug: the render thread is late on purpose
+        }
+        uint64_t play = 0, qpc = 0;
+        play_position(s, out, &track, threshold, &play, &qpc);
+        const int32_t x = AAudioStream_getXRunCount(st);
+        if (x > s->xruns) {
+            event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), qpc, out->session, 0, play,
+                        "xrun");
+            s->xruns = x;
+        }
+        uint64_t n = burst;  // event-driven: the write waits until AAudio has room for it
+        if (!event) {
+            const int64_t written = AAudioStream_getFramesWritten(st);
+            const int64_t taken = AAudioStream_getFramesRead(st);
+            const uint64_t queued = written > taken ? static_cast<uint64_t>(written - taken) : 0;
+            if (queued == 0)
+                event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), qpc, out->session, 0,
+                            play, "empty");
+            n = target > queued ? target - queued : 0;
+            const uint64_t space = capacity > queued ? capacity - queued : 0;
+            if (n > space) n = space;
+        }
+        if (n > out->largest_write) n = out->largest_write;
+        if (n > 0) {
+            r = render_write(s, out, static_cast<uint32_t>(n), play, qpc, stop, true);
+            if (r != AAUDIO_OK) {
+                if (stop->load(std::memory_order_relaxed) != 0) break;  // stopped in the middle of a write
+                *code_out = r;
+                end = loop_end_of(r);
+                break;
+            }
+            s->frames += n;
+        }
+        if (!event) plat_sleep_ms(s->poll_ms);
+    }
+    if (end == LOOP_DEVICE_LOST)
+        event_write(out->events, out->stream_id, EV_DEVICE_LOST, output_next_index(out), 0, out->session,
+                    static_cast<uint64_t>(static_cast<uint32_t>(*code_out)), 0, nullptr);
+    return end;
+}
+
+// ---- the duplex mode: not on Android yet -------------------------------------------------------------------------
 
 bool audio_same_device(const AndroidAudioStream*, const AndroidAudioStream*) { return false; }
 
 int audio_duplex_loop(AndroidAudioStream*, Output*, std::atomic<int>*, long* code_out, const RenderLoopConfig*,
                       DuplexLink*) {
-    *code_out = -ENOSYS;
+    *code_out = AAUDIO_ERROR_UNIMPLEMENTED;
     return LOOP_ERROR;
 }

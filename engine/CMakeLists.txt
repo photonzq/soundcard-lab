@@ -183,16 +183,15 @@ if(WIN32)
     add_executable(engine apps/engine_main.cpp)
     target_link_libraries(engine PRIVATE engine_win)
 elseif(ANDROID)
-    # The Android audio layer (framework_plan.md, Section 159.9): AAudio behind audio.h (aaudio_stream.h). Until the
-    # backend is written (step 2 of the port) aaudio_stream.cpp stands in for it: it lists no devices and opens no
-    # stream, saying why, so that the programs build and link. No system effects to switch (sysfx_none.cpp) and no input
+    # The Android audio layer (framework_plan.md, Sections 159.9 and 159.13): AAudio behind audio.h (aaudio_stream.h),
+    # libaaudio from API 26, the phone's default devices. No system effects to switch (sysfx_none.cpp) and no input
     # controls (input_controls_none.cpp).
     add_library(engine_android STATIC
         src/aaudio_stream.cpp
         src/sysfx_none.cpp
         src/input_controls_none.cpp
         src/device_list.cpp)
-    target_link_libraries(engine_android PUBLIC engine_platform)
+    target_link_libraries(engine_android PUBLIC engine_platform aaudio)
 
     # The engine twice (Section 159.10): a program for runs from adb's shell, and a shared library, libengine.so, which
     # the app's engine service loads and whose entry function scm_engine_main it calls on a thread of its own process.

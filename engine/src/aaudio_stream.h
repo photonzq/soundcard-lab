@@ -1,12 +1,17 @@
-// The Android audio layer behind audio.h (framework_plan.md, Sections 159.9 and 159.10): AAudio streams, the phone's
-// default input and output first. The counterpart of alsa_stream.h and wasapi_stream.h; the engine reaches it through
-// audio.h.
+// The Android audio layer behind audio.h (framework_plan.md, Sections 159.9, 159.10 and 159.13): AAudio streams, the
+// phone's default input and output first. The counterpart of alsa_stream.h and wasapi_stream.h; the engine reaches it
+// through audio.h.
 //
-// Step 1 of the port builds the programs before this layer exists: aaudio_stream.cpp is then a stand-in that lists no
-// endpoints and opens no stream, saying why, so that the engine builds, links and starts without devices on a phone.
-// The backend of step 2 keeps the engine's own capture and render loops, as the ALSA layer does: each loop reads or
-// writes its stream blocking, with a timeout, and hands each packet to the ingest with the stream's frame position and
-// the time of AAudio's time stamp on CLOCK_MONOTONIC.
+// The layer keeps the engine's own capture and render loops, as the ALSA layer does: each loop reads or writes its
+// AAudio stream itself, blocking for one burst at a time (event-driven) or without blocking every poll interval
+// (timer-driven), and hands each packet to the ingest with its frame position and the time of AAudio's time stamp on
+// CLOCK_MONOTONIC. The modes asked of AAudio, and what it granted, are printed when a stream opens.
+//
+// Positions and times. Capture: a packet's first frame is AAudio's read count after the read less the frames read,
+// so that frames an overrun made AAudio skip count as missing; its time is that of AAudio's time stamp, the time at
+// which the frame at the stamp's position entered the device, carried to the packet's position at the stream's rate.
+// Render: the play position is the stamp's position, the frame that left the device at the stamp's time, plus the
+// frames the device played without data, which the loop finds where the stamps' time runs ahead of their position.
 #pragma once
 
 #include <atomic>
@@ -20,46 +25,67 @@
 
 // AAudio's own stream type is AAudioStream (aaudio/AAudio.h), hence this layer's longer name.
 struct AndroidAudioStream {
-    void* stream;  // AAudioStream*, null until the backend opens one
+    void* stream;  // AAudioStream*, null until audio_open
     bool render;
-    ShareMode share;  // exclusive: AAudio's exclusive sharing mode, as granted; shared: AAudio's shared mode
+    ShareMode share;  // the mode AAudio granted: exclusive (its exclusive sharing mode) or shared
     WaitMode wait;
     SampleFormat format;
     uint32_t rate;
     uint32_t channels;
     uint32_t valid_bits;
-    uint32_t buffer_frames;  // the largest packet, K of Eq. (7)
-    uint64_t period_100ns;
-    uint64_t buffer_100ns;
+    uint32_t buffer_frames;  // AAudio's buffer capacity: the largest packet, K of Eq. (7)
+    uint64_t period_100ns;   // one burst
+    uint64_t buffer_100ns;   // the capacity
     char name[128];
-    wchar_t id[256];  // the endpoint's identifier, as the device list gives it
-    // Windows' processing fields (wasapi_stream.h), zero on Android until the backend reports the input's effects.
+    wchar_t id[256];  // "default", or AAudio's device id as a decimal number
+    // Windows' processing fields (wasapi_stream.h). raw_supported: an input preset without processing exists (API 28);
+    // raw_active: it was asked for. Android does not say which effects it applies, so effects_known stays false.
     bool raw_supported;
     bool raw_active;
     bool effects_known;
     uint32_t effects_on;
     uint32_t effects_fixed;
     uint32_t effects_switched_off;
+    // The layer's own.
+    int32_t device_id;       // AAudio's device id, 0 for the default device
+    int32_t performance;     // the performance mode AAudio granted (aaudio_performance_mode_t)
+    uint32_t burst_frames;   // AAudio's frames per burst
+    uint32_t queue_frames;   // event-driven render: the frames kept queued, the period asked in whole bursts (two at least)
+    uint32_t poll_ms;        // timer-driven: the interval between polls
+    uint32_t rt_priority;    // the SCHED_FIFO priority asked for the loop's thread (--rt-priority)
+    void* io;                // buffer_frames frames in the device format
+    uint64_t frames;         // capture: the position after the last packet; render: frames written and skipped
+    int32_t xruns;           // AAudio's xrun count when the loop last looked
 };
 
 using AudioStream = AndroidAudioStream;
 constexpr const char* kAudioApi = "AAudio";
 
-// The endpoints of one direction (capture = true for inputs). Returns the number found (at most max), or -1.
+// The endpoints of one direction (capture = true for inputs): the default device alone, until the app lists the others
+// through Android's AudioManager. Its format is known only once a stream is open: opening an input here would also
+// show the phone's microphone indicator.
 int audio_list(bool capture, DeviceInfo* out, int max, char* err, size_t errlen);
 
-// The formats an endpoint accepts in exclusive mode; -1 if it cannot be asked.
+// AAudio cannot be asked which formats a device takes without opening a stream: always -1.
 int audio_exclusive_formats(bool capture, const wchar_t* id, uint32_t max_channels, FormatSupport* out, int max);
 
+// Open the stream. Exclusive mode asks AAudio for an exclusive stream with the low-latency performance mode and the
+// device's own format (or cfg->format), and reports in s->share what AAudio granted; shared mode asks for 32-bit float,
+// with the low-latency mode when event-driven and the ordinary mode, with its larger buffers, when timer-driven. A rate
+// or channel count of 0 leaves AAudio's choice (channels: 2). An input asks for the preset without processing
+// (UNPROCESSED) unless cfg->processing is PROC_DEFAULT (VOICE_RECOGNITION, AAudio's default).
 int audio_open(AndroidAudioStream* s, const StreamConfig* cfg, char* err, size_t errlen);
-bool audio_volume_read(AndroidAudioStream* s, VolumeReading* v);
-bool audio_effects_refresh(AndroidAudioStream* s);
-int audio_start(AndroidAudioStream* s);
+
+bool audio_volume_read(AndroidAudioStream* s, VolumeReading* v);  // AAudio has no volume: always false
+bool audio_effects_refresh(AndroidAudioStream* s);                // always false
+int audio_start(AndroidAudioStream* s);  // capture: start the stream (the render loop starts its own after the first fill)
 int audio_stop(AndroidAudioStream* s);
 void audio_close(AndroidAudioStream* s);
 
-// The loops, as alsa_stream.h describes them; *code_out receives a negative errno or AAudio's result on failure.
+// Capture until *stop becomes nonzero or the device fails. *code_out receives AAudio's result on failure.
 int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop, long* code_out);
+// Render until *stop becomes nonzero or the device fails: fill the queue before starting, keep it filled from
+// output_render, and record the frames played without data with output_skip.
 int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop, long* code_out,
                       const RenderLoopConfig* cfg);
 
