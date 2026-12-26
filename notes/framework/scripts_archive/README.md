@@ -3131,6 +3131,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `android_port/references159_6.md` | The references [AD31] to [AD34] of Section 159.6, as inserted after [AD30]. | Plan |
 | `android_port/insert_section159_6.py` | Appends Section 159.6 at the end of the plan, inside Section 159, and inserts its references after [AD30], refusing if Section 159 is not the last section, if 159.6 or [AD31] exists, if [AD30] is missing or if the subsection holds a numbered item. | Historical |
 | `android_port/append_readme_rows_159_6.py` | These four rows. | Historical |
+| `android_port/section159_7.md` | The text of plan Section 159.7 (the app around the engine: Start, Stop and a console, kept running by a foreground service, not a toast) as inserted. | Plan |
+| `android_port/references159_7.md` | The references [AD35] to [AD39] of Section 159.7, as inserted after [AD34]. | Plan |
+| `android_port/insert_subsection159.py` | Inserts a subsection of Section 159 at that section's end, before the next section's heading, and its [AD] references after the last one, refusing if the subsection exists or holds a numbered item, or if the plan's last [AD] label is not the one given; used from 159.7 on. | Reusable |
+| `android_port/add_readme_rows.py` | Adds the rows of a text file to this README right after a given row, refusing if that row is not there exactly once or the rows are there already; used from 159.7 on. | Reusable |
+| `android_port/readme_rows_159_7.txt` | These rows, as `add_readme_rows.py` added them. | Historical |
 | `fft_neon/section158_8.md` | The text of plan Section 158.8: FFTW's master still has no NEON option in CMake; pull request #275 open since March 2022 without a maintainer's answer, #313 closed unmerged; FFTW 3.3.11's ARM work (the counter by default on Linux) went into configure; vcpkg applies #275 as a patch, NixOS enables NEON. | Historical |
 | `fft_neon/notes_section158_8.py` | Inserts `section158_8.md` at the end of plan Section 158, wrapped by `notes_section158.py`'s renderer. Idempotent. Argument: the repository root. | Historical |
 | `fft_neon/commit_section158_8.py` | The commit: the plan rebuilt from HEAD by that script, these rows and the scripts, through a temporary index. | Historical |
