@@ -8664,7 +8664,16 @@ or network.
 5. **Symbols kept, not shipped.** The package carries no debug information. Building it with `/Zi` and `/DEBUG` (with
    `/OPT:REF` and `/OPT:ICF` then given explicitly, since `/DEBUG` turns them off) or with `-g`, and keeping the PDB
    files or the separated debug files beside each release outside the archive, would let a crash dump that a user sends
-   be read, at no cost to the package's size.
+   be read, at no cost to the package's size. The Linux package is stripped already: `CPACK_STRIP_FILES` in the root
+   `CMakeLists.txt` runs `strip` on the four programs as they are packed, and the Windows build writes no PDB. With no
+   `-g` there is no debug information to strip, so `strip` takes only the symbol table, the functions' names: on the
+   package of b2fe5cc (Ubuntu 24.04, GCC 13.3) it takes the four programs from 26.09 MB to 22.93 MB, 12 % (the
+   engine 5.11 to 4.46 MB, the gateway 14.07 to 12.67 MB, the recorder 2.63 to 2.13 MB and the launcher 4.27 to
+   3.67 MB). It leaves a crash report as it was: `backtrace_symbols_fd` takes a name only from the dynamic symbols,
+   which hold none of a program's own functions, so the report gives the module and the offset, as `engine(+0x...)`,
+   stripped or not, as a small program built both ways shows (`scripts_archive/release_symbols_check.sh`). The
+   function is then found by `addr2line` in the unstripped program of the same build, which only the build folder
+   keeps, until the next build; `strip` leaves the build ID, by which that program can be told.
 
 Two optimisations are not advised. Instructions of newer processors (`/arch:AVX2`, `-march=native`) would make the
 programs stop at once on computers without them, for gains only in loops the compiler can vectorise. Fast
@@ -8693,7 +8702,7 @@ Table 84 lists the decisions with their cases and consequences; none is made.
 | Linking | As now | |
 | | Unused sections dropped on Linux | A smaller Linux gateway, by an amount to measure |
 | | Link-time optimisation on both | Smaller and possibly faster programs, a longer build; gains to measure |
-| Debug symbols | None, as now | A crash dump cannot be read |
+| Debug symbols | None built, the Linux programs stripped, as now | A crash dump cannot be read; a crash report's module and offset name a function only while the build folder keeps the unstripped programs |
 | | Built, kept beside each release, not shipped | A crash dump can be read; the package unchanged |
 
 ## 44. A time channel: a GPS pulse recorded beside the signal (planned)
