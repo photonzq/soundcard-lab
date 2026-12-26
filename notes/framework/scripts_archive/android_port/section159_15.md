@@ -1,4 +1,4 @@
-### 159.15 Exclusive mode takes AAudio's MMAP path on the test phone, and ran 10 s without a fault
+### 159.15 Exclusive mode takes AAudio's MMAP path on the test phone, and ran 10 s without a fault with either loop
 
 Run 4 used the engine's defaults, exclusive mode and timer-driven in both directions (`engine_trial_phone.sh run4 10`,
 no options), which the backend asks of AAudio with the low-latency performance mode. AAudio granted exclusive streams
@@ -9,6 +9,14 @@ below the 200 ms asked; both streams run float32 at 48 kHz with 2 channels. In 1
 mismatch, no underrun and no run of zeros, and it ended about 600 ms after SIGINT with exit status 0: AAudio's stop and
 close took 100 to 200 ms for each MMAP stream, and the engine closes them one after the other. AAudio's own clock model
 gave a largest lateness of 1.1 ms for the input and 3.7 ms for the output, and no stall of the device's processor.
+
+Run 5 asked for the same streams with the event-driven loops (`engine_trial_phone.sh run5 10 --event`): the capture
+loop waits for each 2 ms burst, and the render loop keeps a queue of the engine's 10 ms period, five bursts, writing a
+burst at a time. AAudio granted the same MMAP streams; in 10 s the engine again reported no fault, and it ended about
+500 ms after SIGINT with exit status 0. AAudio's clock model gave a largest lateness of 0.9 ms for each stream, against
+1.1 and 3.7 ms with the timer-driven loops, as expected when the loops wake at the bursts rather than at polls that fall
+anywhere between them. AAudio's estimate of the output's hardware latency at the stop came out negative, −0.92 ms, an
+internal figure of AAudio's that the engine does not use.
 
 Three observations from AAudio's log matter for later steps.
 
@@ -21,4 +29,4 @@ Three observations from AAudio's log matter for later steps.
 - **The runs of zeros.** The short runs of exact zeros of the shared input (Section 159.14) did not appear with the
   32-bit MMAP input, which fits reading them as the quiet room on the shared path's samples rather than as lost data.
 
-Not yet tried: the event-driven loops on these 2 ms bursts, a run of some minutes, and a capture in 32-bit integers.
+Not yet tried: a run of some minutes, and a capture in 32-bit integers.
