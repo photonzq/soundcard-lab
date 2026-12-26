@@ -48,7 +48,7 @@ struct Live {
     bool scope_on;
     LiveScopeSettings scope_set;
     ScopeState scope;
-    float* trace;  // max_trace_frames * channels
+    float* trace;  // (max_trace_frames + 2 kScopeMargin) * channels
     uint64_t max_trace_frames;
     // spectrum
     bool spectrum_on;
@@ -157,6 +157,12 @@ struct Live {
     const StreamViews* out;
 };
 
+// The frames beyond each end of a scope trace sent as samples (RESF_MARGIN): the page reads the band-limited waveform
+// near the trace's ends by half-band steps of 16, 4 and 3 taps and a cubic, which reach 16 + 2 + 1 frames out
+// (framework_plan.md, Section 155.11). The scope is told that the stream ends kScopeMargin frames before its newest
+// frame, so that every trace it gives has those frames after its end in the ring already.
+constexpr uint32_t kScopeMargin = 20;
+
 // The longest scope trace (plan Section 57): 10 s of the input, at most its ring less 0.1 s, so that a trace's
 // first frames are still in the ring when its last arrive (the ring, rounded up to a power of two from its 10 s, leaves
 // 0.9 s or more at every common rate).
@@ -216,6 +222,8 @@ void live_lockin_snapshot(Live* L);  // publish the snapshot now (after a settin
 bool live_meters_init(Live* L, uint32_t meters_slot, double interval_s);
 void live_meters_set(Live* L, double interval_s);
 void live_meters_reset(Live* L);
+// How the meters read their peaks, for every channel (meters.h, meters_set_peaks; interfaces.md, Section 19.3).
+void live_meters_peaks(Live* L, uint32_t method);
 // The meters' harmonic readings (interfaces.md, Section 26.6; meters.h): on or off with a window, and the reference
 // tone's phase on the input's index each time it changes (meters_harmonics_reference).
 void live_meters_harmonics(Live* L, bool on, HarmonicsWindow window);

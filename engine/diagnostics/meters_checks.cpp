@@ -425,6 +425,143 @@ static void check_harmonic_readings() {
     }
 }
 
+// ---- the peaks of each method (meters.h, MeterPeakMethod; framework_plan.md, Sections 155.7 and 155.11) -------------
+
+// a cos(2 pi f (n - c) / fs): with c = 0.5 and f = fs / m every peak lies midway between two samples, the worst place
+static std::vector<float> cosine(double fs, double f, double a, double c, size_t frames) {
+    std::vector<float> x(frames);
+    for (size_t i = 0; i < frames; ++i)
+        x[i] = static_cast<float>(a * std::cos(2.0 * kPi * f * (static_cast<double>(i) - c) / fs));
+    return x;
+}
+
+// The row of the last interval of x (mono, 48 kHz, intervals of 0.1 s) read with a method.
+static std::vector<float> run_method(uint32_t method, const std::vector<float>& x) {
+    MeterBank m;
+    meters_init(&m, 48000.0, 1, 0.1);
+    meters_set_peaks(&m, method);
+    return run(&m, x);
+}
+
+static double db(double r) { return 20.0 * std::log10(r); }
+
+static void check_peak_methods() {
+    std::printf("peaks of tones whose peaks fall midway between samples, by each method (plan Section 155.11)\n");
+    const double fs = 48000.0;
+    const size_t n = 9600;  // two intervals: the second is read, the steps long warmed up
+    {
+        const std::vector<float> r = run_method(MP_SAMPLES, cosine(fs, fs / 4, 0.5, 0.5, n));
+        check("samples, a tone at fs/4: peak, 0.5 cos(pi/4) (FS)", r[MC_PEAK], 0.5 * std::cos(kPi / 4), 1e-6);
+        check("  the row's method (0, the samples)", r[MC_PEAK_METHOD], MP_SAMPLES, 0);
+    }
+    for (int m : {4, 16}) {  // the parabola through the samples: Eq. (550) with L = 1, h / 2 = pi / m
+        const std::vector<float> r = run_method(MP_PARABOLA, cosine(fs, fs / m, 0.5, 0.5, n));
+        const double a = kPi / m, want = 0.5 * std::cos(a) * (1.0 + 0.5 * std::sin(a) * std::sin(a));
+        char what[128];
+        std::snprintf(what, sizeof what, "parabola, a tone at fs/%d: peak, Eq. (550) 0.5 cos(pi/%d)(1 + sin^2/2) (FS)", m,
+                      m);
+        check(what, r[MC_PEAK], want, 1e-6);
+        std::snprintf(what, sizeof what, "  minimum, the same below (FS)");
+        check(what, r[MC_MIN], -want, 1e-6);
+    }
+    {
+        const std::vector<float> r = run_method(MP_PARABOLA, cosine(fs, fs / 4, 0.5, 0.5, n));
+        check("  the row's method (1, the parabola)", r[MC_PEAK_METHOD], MP_PARABOLA, 0);
+    }
+    for (int m : {3, 4, 8}) {  // four points a frame and a parabola: within 0.05 dB (Table 371: -0.030 to +0.018)
+        const std::vector<float> r = run_method(MP_OVERSAMPLE, cosine(fs, fs / m, 0.5, 0.5, n));
+        char what[128];
+        std::snprintf(what, sizeof what, "4x and a parabola, a tone at fs/%d: peak against 0.5 (dB)", m);
+        check(what, db(r[MC_PEAK] / 0.5), 0.0, 0.05);
+        std::snprintf(what, sizeof what, "  peak to peak against 1.0 (dB)");
+        check(what, db(r[MC_PKPK] / 1.0), 0.0, 0.05);
+    }
+    {
+        // 0.45 fs: its peaks take 20 places a period apart; the reading within -0.1 to +0.05 dB (Table 371: -0.085 to
+        // +0.033 for a single peak at the worst place)
+        const std::vector<float> r = run_method(MP_OVERSAMPLE, cosine(fs, 0.45 * fs, 0.5, 0.3, n));
+        check("4x and a parabola, a tone at 0.45 fs: peak against 0.5 (dB; -0.1 to +0.05)", db(r[MC_PEAK] / 0.5),
+              -0.025, 0.075);
+        check("  the row's method (2, four points a frame)", r[MC_PEAK_METHOD], MP_OVERSAMPLE, 0);
+        const std::vector<float> s = run_method(MP_SAMPLES, cosine(fs, 0.45 * fs, 0.5, 0.3, n));
+        std::printf("  (the samples read %.3f dB against 0.5 here)\n", db(s[MC_PEAK] / 0.5));
+    }
+    for (uint32_t method : {MP_PARABOLA, MP_OVERSAMPLE}) {  // DC passes the steps unchanged (normalised taps)
+        const std::vector<float> r = run_method(method, std::vector<float>(n, 0.5f));
+        char what[128];
+        std::snprintf(what, sizeof what, "method %u, DC of 0.5: maximum, minimum and peak (FS)", method);
+        check(what, std::max({std::fabs(r[MC_MAX] - 0.5), std::fabs(r[MC_MIN] - 0.5), std::fabs(r[MC_PEAK] - 0.5)}),
+              0.0, 1e-6);
+    }
+}
+
+static void check_peak_over_flag() {
+    std::printf("the flag of a true peak above full scale while no sample reaches it (flags bit 3)\n");
+    const double fs = 48000.0;
+    const size_t n = 9600;
+    // a tone at fs/4 of 1.2, its peaks midway: the samples reach 1.2 cos(pi/4) = 0.849, the true peak 1.2
+    const std::vector<float> loud = cosine(fs, fs / 4, 1.2, 0.5, n);
+    const std::vector<float> r0 = run_method(MP_SAMPLES, loud), r1 = run_method(MP_PARABOLA, loud),
+                             r2 = run_method(MP_OVERSAMPLE, loud);
+    check("samples: no flag (flags 1, valid)", r0[MC_FLAGS], 1, 0);
+    check("parabola: flagged (flags 9, valid + over), its peak 1.2 x 0.884", r1[MC_FLAGS], 9, 0);
+    check("4x: flagged (flags 9, valid + over)", r2[MC_FLAGS], 9, 0);
+    check("  4x: the true peak (FS)", r2[MC_PEAK], 1.2, 1.2 * 0.006);
+    // a tone of 0.9: below full scale, no flag
+    const std::vector<float> r3 = run_method(MP_OVERSAMPLE, cosine(fs, fs / 4, 0.9, 0.5, n));
+    check("4x, a tone of 0.9: no flag (flags 1)", r3[MC_FLAGS], 1, 0);
+    // a tone of 1.5 with peaks on samples: the samples reach full scale (Clipped), so no inter-sample flag
+    const std::vector<float> r4 = run_method(MP_OVERSAMPLE, cosine(fs, fs / 4, 1.5, 0.0, n));
+    check("4x, samples at 1.5: Clipped and no inter-sample flag (flags 5)", r4[MC_FLAGS], 5, 0);
+}
+
+static void check_peak_lag_and_break() {
+    std::printf("the four points' lag of kMeterPeakLag frames, a break, and a new method\n");
+    const double fs = 48000.0;
+    {
+        // one sample of 0.5 at frame 4790, 10 frames before the first interval ends: the samples put it in the first
+        // interval; the four points stand for it 18 frames later, in the second, where every sample is 0
+        std::vector<float> x(9600, 0.0f);
+        x[4790] = 0.5f;
+        MeterBank m;
+        meters_init(&m, fs, 1, 0.1);
+        meters_set_peaks(&m, MP_OVERSAMPLE);
+        meters_feed(&m, x.data(), 0, 4800, false);
+        check("4x: the first interval's maximum, the sample (FS)", m.row[MC_MAX], 0.5, 1e-6);
+        meters_feed(&m, x.data() + 4800, 4800, 4800, false);
+        check("  the second's, from the points made 18 frames late (FS)", m.row[MC_MAX], 0.5, 1e-6);
+        MeterBank s;
+        meters_init(&s, fs, 1, 0.1);
+        meters_feed(&s, x.data(), 0, 4800, false);
+        meters_feed(&s, x.data() + 4800, 4800, 4800, false);
+        check("  with the samples the second's maximum is 0 (FS)", s.row[MC_MAX], 0.0, 0.0);
+    }
+    {
+        // a tone of 0.9, then a break and a tone of 0.3: the steps start again, so the first interval after the break
+        // holds no point of the loud tone
+        MeterBank m;
+        meters_init(&m, fs, 1, 0.1);
+        meters_set_peaks(&m, MP_OVERSAMPLE);
+        const std::vector<float> loud = cosine(fs, 1000.0, 0.9, 0.0, 4800), quiet = cosine(fs, 1000.0, 0.3, 0.0, 9600);
+        meters_feed(&m, loud.data(), 0, 4800, false);
+        check("4x: the loud interval's peak (FS; the steps' ripple, 0.01 dB)", m.row[MC_PEAK], 0.9, 1e-3);
+        meters_feed(&m, quiet.data(), 4800, 4800, true);
+        check("  the first interval after the break: the quiet tone's peak (FS)", m.row[MC_PEAK], 0.3, 1e-3);
+        check("  flagged with the break (flags 3)", m.row[MC_FLAGS], 3, 0);
+    }
+    {
+        // a new method starts the holds again
+        MeterBank m;
+        meters_init(&m, fs, 1, 0.1);
+        const std::vector<float> loud = cosine(fs, 1000.0, 0.8, 0.0, 4800), quiet = cosine(fs, 1000.0, 0.4, 0.0, 4800);
+        meters_feed(&m, loud.data(), 0, 4800, false);
+        check("samples: the peak hold after a tone of 0.8 (FS)", m.row[MC_PEAK_HOLD], 0.8, 1e-4);
+        meters_set_peaks(&m, MP_OVERSAMPLE);
+        meters_feed(&m, quiet.data(), 4800, 4800, false);
+        check("  after the method changed to 4x and a tone of 0.4 (FS)", m.row[MC_PEAK_HOLD], 0.4, 1e-3);
+    }
+}
+
 int main() {
     check_weighting_filters();
     check_low_rates();
@@ -436,6 +573,9 @@ int main() {
     check_restart();
     check_break_flag();
     check_harmonic_readings();
+    check_peak_methods();
+    check_peak_over_flag();
+    check_peak_lag_and_break();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     if (g_failures == 0)
         std::printf("all checks passed\n");

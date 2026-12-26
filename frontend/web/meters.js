@@ -50,6 +50,14 @@ const READINGS = {
 };
 // Whether a reading comes from the engine's harmonic fit, which the engine computes only while it is asked for.
 const isFit = reading => READINGS[reading]?.src === "harmonics";
+// The readings that the way of reading the peaks changes (the gear Peaks from; interfaces.md, Section 19.2; plan
+// Section 155.11), and their names while the peaks are not the samples' but read between them, as the true peak of
+// ITU-R BS.1770-4 is. labelOf gives a reading's name as the page shows it now: in the panels' titles, the lists of
+// readings, the trend's traces and both CSV files.
+const TRUE_LABELS = {peak: "True peak", max: "True maximum", min: "True minimum", pkpk: "True peak to peak",
+                     crest: "True crest factor", peak_hold: "True peak hold"};
+let truePeaks = false;  // the gateway's meters_peaks, or this page's choice not yet shown by it, is not "samples"
+const labelOf = reading => (truePeaks && TRUE_LABELS[reading]) || READINGS[reading].label;
 const WEIGHTINGS = {z: "Z", a: "A", c: "C"};
 const TIMES = {f: "Fast", s: "Slow", eq: "Leq", fmax: "Max (Fast)"};
 // The symbols of IEC 61672-1 that sound level meters show: L, the frequency weighting, then the time weighting.
@@ -400,18 +408,16 @@ function load() {
 
 // A panel's title, short enough for a narrow panel, and its tooltip in words.
 function title(p) {
-    const r = READINGS[p.reading];
     const what = p.reading === "level" ? `L${WEIGHTINGS[p.weighting]}${TIME_SYMBOLS[p.time]}`
-        : p.reading === "note" && p.source === "crossings" ? "Note (crossings)" : r.label;
+        : p.reading === "note" && p.source === "crossings" ? "Note (crossings)" : labelOf(p.reading);
     return `Ch ${p.ch + 1} · ${what}`;
 }
 
 function longTitle(p) {
-    const r = READINGS[p.reading];
     const extra = p.reading === "level" ? `, ${WEIGHTINGS[p.weighting]} weighting, ${TIME_WORDS[p.time]}`
         : p.reading === "note" ? ` of the ${SOURCES[p.source].toLowerCase()}, A4 = ${p.ref} Hz, gate ${p.gate} dBFS`
         : p.unit === "RPM" ? `, ${machineText(p)}` : "";
-    return `Channel ${p.ch + 1}: ${r.label.toLowerCase()}${extra}`;
+    return `Channel ${p.ch + 1}: ${labelOf(p.reading).toLowerCase()}${extra}`;
 }
 
 // The value of a panel's reading from the latest messages, in its unit in full-scale terms (dBFS, FS, a ratio, Hz,
@@ -677,7 +683,7 @@ function addPanel(p, store = true) {
                   fw: el.querySelector(".meter-value .num .fw"), unit: el.querySelector(".meter-value .unit"),
                   mark: el.querySelector(".meter-held"), cv,
                   box: {text: "-", width: undefined, title: ""}, unitText: "", unitTitle: "", why: "", held: false,
-                  markTitle: "", clipped: false};
+                  markTitle: "", clipped: false, over: false};
     if (panel.reading === "note") {  // its note, octave and three boxes, each with what was written there last
         const fws = el.querySelectorAll(".note-side .fw"), box = () => ({text: "-", width: undefined, title: ""});
         Object.assign(panel.view, {name: el.querySelector(".note-name"), oct: el.querySelector(".note-oct"),
@@ -973,8 +979,12 @@ function missingWhy(p) {
 function render(p, vfs = valueFs(p)) {
     if (p.reading === "note") return renderNote(p);
     const view = p.view;
-    const clipped = p.reading === "peak" && sourceState("meters") === "live" && !!lastMeters?.channels[p.ch]?.clipped;
+    const live = sourceState("meters") === "live", c = lastMeters?.channels[p.ch];
+    const clipped = p.reading === "peak" && live && !!c?.clipped;
     if (view.clipped !== clipped) { p.el.classList.toggle("meter-clipped", clipped); view.clipped = clipped; }
+    // OVER: the interval's true peak above full scale while no sample reached it (plan Section 155.11), marked as CLIP
+    const over = p.reading === "peak" && live && !!c?.over;
+    if (view.over !== over) { p.el.classList.toggle("meter-over", over); view.over = over; }
     const v = toShown(vfs, p.unit, p.ch, p.reading), shown = shownUnit(p.unit, p.ch, p.reading), pre = panelPrefix(p, v, shown);
     const box = valueBox(v === null ? null : v / pre.scale, shown, p.digits);
     const unitText = p.unit === "ratio" ? "" : pre.unit, last = view.box;
@@ -1078,7 +1088,10 @@ function showState(m) {
     // the engine's reply to this page's own interval or reset (replies.js), a refusal only, in the error colour
     // (usability review 2.4): "Leq and holds started again" is a plain confirmation and not shown, and a refusal for
     // want of meters ("interval refused: no meters") goes once meters arrive again (ui_audit.md, MTR-2)
-    const msg = shownRefusal("mt-msg", m, "meters_message", m.meters_message), msgEl = $("mt-msg");
+    // and, in the same cell, its refusal of this page's way of reading the peaks (code 100), which takes any of the
+    // gear's three
+    const peaksMsg = shownRefusal("mt-peaks-msg", m, "meters_peaks_message", m.meters_peaks_message);
+    const msg = shownRefusal("mt-msg", m, "meters_message", m.meters_message) || peaksMsg, msgEl = $("mt-msg");
     const cls = "small" + (msg ? " status-error" : "");
     if (msgEl.textContent !== msg) msgEl.textContent = msg;
     if (msgEl.title !== msg) msgEl.title = msg;
@@ -1087,6 +1100,7 @@ function showState(m) {
     const sel = $("mt-interval"), v = m.meters_interval != null ? String(m.meters_interval) : null;
     if (v && document.activeElement !== sel && sel.value !== v && [...sel.options].some(o => o.value === v))
         sel.value = v;
+    showPeaks(m);  // the way of reading the peaks in force
     // the harmonic readings' refusal by the engine, if any, of this page's own request (Section 26.6)
     const hm = shownRefusal("mt-harm-msg", m, "meters_harmonics.message", m.meters_harmonics && m.meters_harmonics.message);
     if ($("mt-harm-msg").textContent !== hm) { $("mt-harm-msg").textContent = hm; $("mt-harm-msg").title = hm; }
@@ -1378,6 +1392,7 @@ function connect() {
         // (firstState): the gateway's count when it holds them; while it holds none, this page's (plan Section 86.14).
         layoutKnown = null;
         layoutFollow.reset();
+        peaksFollow.reset();
         globalThis.ScmHistogram?.connected();  // likewise at the first state (histogram.js)
     };
     ws.onmessage = ev => {
@@ -1840,6 +1855,45 @@ $("mt-add").addEventListener("click", () => {
 $("mt-interval").addEventListener("change", () => {
     send({type: "meters", interval_s: parseFloat($("mt-interval").value)});
     save();
+});
+// How the peaks are read, the gear Peaks from (interfaces.md, Section 19.4; plan Section 155.11): its popup is not
+// modal, as the other pages' gears' popups (refine_ui.js), below the gear and inside the window, shut by Close and
+// Escape. A choice goes to the gateway at once, which keeps it in its state and presets and sends it to the engine
+// (code 100). The gateway's choice, from any page or a preset, shows here, while one sent from here and not yet shown
+// by a state is held (ScmFollow, follow.js; race_audit.md, RACE-14).
+const PEAK_METHODS = ["samples", "parabola", "oversample"];
+const peaksFollow = ScmFollow.form();
+const peaksDialog = $("mt-peaks-dialog"), peaksBoxes = peaksDialog.querySelectorAll("input");
+function setPeaks(method) {
+    for (const b of peaksBoxes) if (b.checked !== (b.value === method)) b.checked = b.value === method;
+    const on = method !== "samples";
+    if (on === truePeaks) return;
+    truePeaks = on;  // the names: the panels', the lists', the trend's and its log's (labelOf)
+    panels.forEach(p => { if (TRUE_LABELS[p.reading]) fillSettings(p); });
+    for (const id of ["mt-add-reading", "mt-tr-reading"])
+        for (const o of $(id).options) if (TRUE_LABELS[o.value]) o.textContent = labelOf(o.value);
+    renderTraceList();
+    sendLogTraces();
+}
+function showPeaks(m) {
+    if (PEAK_METHODS.includes(m.meters_peaks)) peaksFollow.follow({peaks: m.meters_peaks}, (k, v) => setPeaks(v));
+}
+function openPeaks() {
+    const r = $("mt-peaks-gear").getBoundingClientRect();
+    peaksDialog.show();
+    const w = peaksDialog.offsetWidth || 300;
+    peaksDialog.style.left = `${Math.max(8, Math.min(r.left, (globalThis.innerWidth || 1280) - w - 8))}px`;
+    peaksDialog.style.top = `${r.bottom + 4}px`;
+}
+$("mt-peaks-gear").addEventListener("click", () => { if (peaksDialog.open) peaksDialog.close(); else openPeaks(); });
+$("mt-peaks-close").addEventListener("click", () => peaksDialog.close());
+document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && !e.defaultPrevented && peaksDialog.open) peaksDialog.close();
+});
+for (const b of peaksBoxes) b.addEventListener("change", () => {
+    if (!b.checked || !send({type: "meters", peaks: b.value})) return;
+    peaksFollow.sent({peaks: b.value});
+    setPeaks(b.value);
 });
 // The three buttons that throw something away ask first and name what is lost (usability review 5.1).
 $("mt-reset").addEventListener("click", () => {

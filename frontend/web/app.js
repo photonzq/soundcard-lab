@@ -6,6 +6,10 @@
 
 const $ = id => document.getElementById(id);
 const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7, FLAG_CROSS = 2;
+// A scope trace whose values hold m frames before and after its span, m in bits 24 to 31 (interfaces.md, Section 8;
+// framework_plan.md, Section 155.11): parseFrame keeps the span as the frame, as every reader takes it, and the whole
+// as f.wide for the band-limited curve near the span's ends.
+const FLAG_MARGIN = 1 << 20;
 const FLAG_CROSS_LINEAR = 4;  // a spectrum's cross row is the signed real part in linear values (Section 96)
 const KIND_XY_PERSIST = 9;  // the X-Y window's picture, the layout of kind 7 (interfaces.md, Section 33.5)
 const FLAG_MINMAX = 1;  // a scope frame of (minimum, maximum) pairs (gateway/src/main_page.cpp)
@@ -553,14 +557,24 @@ function drawScope() {
     if (picture) drawPersist(P, X, picture);
     if (scopeFrame && !picture) {  // the newest trace, which the persistence picture replaces
         const f = scopeFrame;
+        // the Draw list (interfaces.md, Section 9.13): Auto draws the band-limited curve wherever the frame came with
+        // the frames beyond the span's ends, which the engine sends with samples (up to two a pixel), and lines where it
+        // did not; Auto and dots marks the samples on it; Lines and Dots draw the samples alone
+        const mode = $("sdraw").value, curve = (mode === "auto" || mode === "autodots") && !!f.wide && !(f.flags & 1);
         for (let ch = 0; ch < f.channels; ch++) {
             if (!scopeShows(ch)) continue;  // a channel unticked beside Scope
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
             const k = linFactor(ch);  // v = K x (interfaces.md, Section 22.6)
+            const Yk = k === 1 ? Y : v => Y(v * k);
             c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
             c.lineWidth = 1;
-            scopePath(P, X, k === 1 ? Y : v => Y(v * k), f, d, $("sdraw").value === "dots");  // Section 9.13
-            c.stroke();
+            if (curve && scopeCurvePath(P, X, Yk, f, ch, x0, x0 + span)) {
+                c.stroke();
+                if (mode === "autodots") scopePath(P, X, Yk, f, d, true);
+            } else {
+                scopePath(P, X, Yk, f, d, mode === "dots");
+                c.stroke();
+            }
         }
     }
     P.unclip();
@@ -2229,6 +2243,16 @@ function parseFrame(buf) {
     const f = {kind: dv.getUint32(0, true), channels: dv.getUint32(4, true), points: dv.getUint32(8, true),
                flags: dv.getUint32(12, true), x0: dv.getFloat64(16, true), dx: dv.getFloat64(24, true)};
     if (f.kind === KIND_SCOPE || f.kind === KIND_SPECTRUM) f.data = new Float32Array(buf, 32, f.channels * f.points);
+    if (f.kind === KIND_SCOPE && (f.flags & FLAG_MARGIN) && !(f.flags & 1)) {
+        const m = (f.flags >>> 24) & 0xff, all = f.points, n = all - 2 * m;
+        if (m > 0 && n >= 2) {
+            f.wide = {data: f.data, points: all, x0: f.x0 - m * f.dx, margin: m};
+            const span = new Float32Array(f.channels * n);
+            for (let ch = 0; ch < f.channels; ch++) span.set(f.data.subarray(ch * all + m, ch * all + m + n), ch * n);
+            f.data = span;
+            f.points = n;
+        }
+    }
     // then width, height, generation, flags, traces (or frames) counted, the page's number
     if (f.kind === KIND_PERSIST || f.kind === KIND_XY_PERSIST) {
         f.w = dv.getUint32(32, true);
@@ -3386,7 +3410,7 @@ $("input-clips-clear").addEventListener("click", () => {
     requestDraw("scope");
 }));
 $("persist-colour").addEventListener("change", () => requestDraw("scope"));
-$("sdraw").addEventListener("change", () => requestDraw("scope"));  // lines or dots (interfaces.md, Section 9.13)
+$("sdraw").addEventListener("change", () => requestDraw("scope"));  // the Draw list (interfaces.md, Section 9.13)
 $("persist-clear").addEventListener("click", () => sendPersist(true));
 persistFields();
 $("ttype").addEventListener("change", triggerFields);

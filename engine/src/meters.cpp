@@ -90,7 +90,95 @@ void start_interval(MeterBank* m) {
         k->mx = -1e300;
         k->mn = 1e300;
         k->clipped = false;
+        k->tmax = -1e300;
+        k->tmin = 1e300;
     }
+}
+
+// ---- the true peak (meters.h, MeterPeakMethod; framework_plan.md, Section 155.11) ----------------------------------------
+
+// I0, the modified Bessel function of order zero, by its series (Kaiser's window).
+double bessel_i0(double x) {
+    double sum = 1.0, term = 1.0;
+    const double q = x * x / 4.0;
+    for (int k = 1; k < 60; ++k) {
+        term *= q / (static_cast<double>(k) * k);
+        sum += term;
+        if (term < 1e-17 * sum) break;
+    }
+    return sum;
+}
+
+// The taps at a half point of a sinc with Kaiser's window over |u| < H (plan Eq. 211's form): w[j] the weight of the
+// pair of samples j + 1/2 away on either side, normalised so that 0 Hz passes unchanged (2 sum w = 1).
+void half_band_taps(int H, double beta, double* w) {
+    double sum = 0.0;
+    for (int j = 0; j < H; ++j) {
+        const double u = j + 0.5, r = u / H;
+        w[j] = std::sin(kPi * u) / (kPi * u) * bessel_i0(beta * std::sqrt(1.0 - r * r)) / bessel_i0(beta);
+        sum += 2.0 * w[j];
+    }
+    for (int j = 0; j < H; ++j) w[j] /= sum;
+}
+
+// The steps and the parabola start again: after a break, at a new method.
+void tp_restart(MeterChannel* k) {
+    k->tp_n = k->tp_zn = 0;
+    k->tp_have = 0;
+}
+
+void tp_extreme(MeterChannel* k, double y) {
+    if (y > k->tmax) k->tmax = y;
+    if (y < k->tmin) k->tmin = y;
+    const double ay = std::fabs(y);
+    if (ay > k->peak_hold) k->peak_hold = ay;
+    if (y > k->max_hold) k->max_hold = y;
+    if (y < k->min_hold) k->min_hold = y;
+}
+
+// One point of the waveform, in time order (a sample, or one of the four points a frame): its own value, and the top of
+// the parabola through the point before it and its two neighbours where that point is a local extreme (plan Eq. 549).
+void tp_point(MeterChannel* k, double y) {
+    tp_extreme(k, y);
+    if (k->tp_have >= 2) {
+        const double ym = k->tp_a2, y0 = k->tp_a1, den = ym - 2.0 * y0 + y;
+        const double d = y - ym;
+        if (y0 >= ym && y0 >= y && den < 0.0)
+            tp_extreme(k, y0 - d * d / (8.0 * den));
+        else if (y0 <= ym && y0 <= y && den > 0.0)
+            tp_extreme(k, y0 - d * d / (8.0 * den));
+    }
+    k->tp_a2 = k->tp_a1;
+    k->tp_a1 = y;
+    if (k->tp_have < 2) ++k->tp_have;
+}
+
+// A point of the 2x stream: once eight are there, the half point between the fifth newest and the fourth (its taps
+// four points either side), and the four-points-a-frame stream gains that fifth newest point and the half point.
+void tp_push_z(const MeterBank* m, MeterChannel* k, double z) {
+    k->tp_z[k->tp_zn % 16] = z;
+    ++k->tp_zn;
+    if (k->tp_zn < 2 * kMeterHb2) return;
+    const uint64_t q = k->tp_zn - 1 - kMeterHb2;  // the half point between z[q] and z[q + 1]
+    double w = 0.0;
+    for (int j = 0; j < kMeterHb2; ++j) w += m->hb2[j] * (k->tp_z[(q - j) % 16] + k->tp_z[(q + 1 + j) % 16]);
+    tp_point(k, k->tp_z[q % 16]);
+    tp_point(k, w);
+}
+
+// One sample into MP_OVERSAMPLE's steps: once 2 kMeterHb1 are there, the half point between the sample 16 frames back
+// and the next, and the 2x stream gains that sample and the half point.
+void tp_oversample(const MeterBank* m, MeterChannel* k, float v) {
+    constexpr uint64_t n1 = 2 * kMeterHb1;
+    k->tp_x[k->tp_n % n1] = v;
+    ++k->tp_n;
+    if (k->tp_n < n1) return;
+    const uint64_t p = k->tp_n - 1 - kMeterHb1;  // the half point between x[p] and x[p + 1]
+    double y = 0.0;
+    for (int j = 0; j < kMeterHb1; ++j)
+        y += m->hb1[j] * (static_cast<double>(k->tp_x[(p - j) % n1]) + static_cast<double>(k->tp_x[(p + 1 + j) % n1]));
+    tp_push_z(m, k, k->tp_x[p % n1]);
+    tp_push_z(m, k, y);
 }
 
 // The harmonic readings of the interval that starts at input index n: read only if the tone plays, its latest change
@@ -157,15 +245,22 @@ void finish_interval(MeterBank* m) {
         const double mean = k->sum / n;
         const double ms = k->sumsq / n;
         const double rms = std::sqrt(ms);
-        r[MC_FLAGS] = static_cast<float>(1 + (m->interval_break ? 2 : 0) + (k->clipped ? 4 : 0));
+        // the true extremes with a true-peak method: the larger of the points' and the samples' own (meters.h)
+        const bool tp = m->peak_method != MP_SAMPLES;
+        const double mx = tp ? std::fmax(k->mx, k->tmax) : k->mx;
+        const double mn = tp ? std::fmin(k->mn, k->tmin) : k->mn;
+        const double peak = tp ? std::fmax(std::fabs(mx), std::fabs(mn)) : k->peak;
+        const bool over = tp && peak > 1.0 && !k->clipped;
+        r[MC_FLAGS] = static_cast<float>(1 + (m->interval_break ? 2 : 0) + (k->clipped ? 4 : 0) + (over ? 8 : 0));
         r[MC_RMS] = static_cast<float>(rms);
         r[MC_MEAN] = static_cast<float>(mean);
         r[MC_AC_RMS] = static_cast<float>(std::sqrt(std::fmax(ms - mean * mean, 0.0)));
-        r[MC_PEAK] = static_cast<float>(k->peak);
-        r[MC_MAX] = static_cast<float>(k->mx);
-        r[MC_MIN] = static_cast<float>(k->mn);
-        r[MC_PKPK] = static_cast<float>(k->mx - k->mn);
-        r[MC_CREST] = rms > 0.0 ? static_cast<float>(k->peak / rms) : 0.0f;
+        r[MC_PEAK] = static_cast<float>(peak);
+        r[MC_MAX] = static_cast<float>(mx);
+        r[MC_MIN] = static_cast<float>(mn);
+        r[MC_PKPK] = static_cast<float>(mx - mn);
+        r[MC_CREST] = rms > 0.0 ? static_cast<float>(peak / rms) : 0.0f;
+        r[MC_PEAK_METHOD] = static_cast<float>(m->peak_method);
         for (int w = 0; w < 3; ++w) {
             r[MC_LZF + 2 * w] = meters_level(k->ms_fast[w]);
             r[MC_LZS + 2 * w] = meters_level(k->ms_slow[w]);
@@ -210,9 +305,25 @@ bool meters_init(MeterBank* m, double fs, uint32_t channels, double interval_s) 
         design(fs, MW_A, m->ch[c].a);
         design(fs, MW_C, m->ch[c].c);
     }
+    half_band_taps(kMeterHb1, 5.0, m->hb1);
+    half_band_taps(kMeterHb2, 7.0, m->hb2);
+    m->peak_method = MP_SAMPLES;
     meters_set_interval(m, interval_s);
     meters_reset(m);
     return true;
+}
+
+void meters_set_peaks(MeterBank* m, uint32_t method) {
+    m->peak_method = method == MP_PARABOLA || method == MP_OVERSAMPLE ? method : static_cast<uint32_t>(MP_SAMPLES);
+    for (uint32_t c = 0; c < m->channels; ++c) {
+        MeterChannel* k = &m->ch[c];
+        k->peak_hold = 0.0;
+        k->max_hold = -1e300;
+        k->min_hold = 1e300;
+        k->tmax = -1e300;
+        k->tmin = 1e300;
+        tp_restart(k);
+    }
 }
 
 void meters_set_interval(MeterBank* m, double interval_s) {
@@ -242,8 +353,10 @@ uint32_t meters_feed(MeterBank* m, const sample_t* x, uint64_t first_index, uint
     if (after_break) {
         m->interval_break = true;
         m->h_active = false;  // a break gives the interval no harmonic reading
+        for (uint32_t c = 0; c < m->channels; ++c) tp_restart(&m->ch[c]);  // no step reaches across the break
     }
     const uint32_t ch = m->channels;
+    const uint32_t method = m->peak_method;
     for (uint64_t i = 0; i < frames; ++i) {
         if (m->h_on) {  // the harmonic readings: nothing at all while they are off
             const uint64_t n = first_index + i;
@@ -282,6 +395,10 @@ uint32_t meters_feed(MeterBank* m, const sample_t* x, uint64_t first_index, uint
             if (av > k->peak_hold) k->peak_hold = av;
             if (v > k->max_hold) k->max_hold = v;
             if (v < k->min_hold) k->min_hold = v;
+            if (method == MP_OVERSAMPLE)
+                tp_oversample(m, k, x[i * ch + c]);
+            else if (method == MP_PARABOLA)
+                tp_point(k, v);
         }
         ++m->leq_frames;
         if (++m->interval_n >= m->interval_frames) {

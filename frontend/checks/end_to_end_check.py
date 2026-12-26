@@ -98,6 +98,10 @@ class Page:
                     self.sgram_rows += rows
                     continue
                 data = np.frombuffer(msg.data, dtype="<f4", offset=32).reshape(ch, pts)
+                if kind == 1 and flags & (1 << 20):  # the frames beyond each end of the span (interfaces.md, Section 8)
+                    m = (flags >> 24) & 0xFF
+                    data = data[:, m:pts - m]
+                    pts -= 2 * m
                 frame = {"channels": ch, "points": pts, "flags": flags, "x0": x0, "dx": dx, "data": data}
                 if kind == 1:
                     self.scope = frame

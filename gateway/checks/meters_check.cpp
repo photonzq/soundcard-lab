@@ -1,7 +1,9 @@
 // Checks of the meters' port (meters.cpp) against the Python code, from the reference values
 // notes/framework/scripts_archive/gateway_port/reference_tools/filter_reference.py wrote into gateway/checks/data/filter_meters.json:
 //   1. meters.decode on synthetic results of the meters slot: 48 columns with a harmonic reading, 48 without one,
-//      and 32 columns (results layout 2, no harmonics), with levels of no signal and flags;
+//      and 32 columns (results layout 2, no harmonics), with levels of no signal and flags (the fields "over" and
+//      "peaks" of results layout 15 added to the reference by
+//      notes/framework/scripts_archive/scope_peaks_build/update_filter_meters_reference.py);
 //   2. the gateway's meters messages through a stand-in for the engine (gw_set_command_hook): the interval, the
 //      reset, the harmonic readings (code 82) as pages show the meters or not, a new input stream, the engine setup and
 //      the shutdown; the commands, and the state fields meters_message, meters_interval, meters_harmonics. These are
@@ -9,8 +11,13 @@
 //   3. the meter bank on only while a page shows the meters (interfaces.md, Section 19.3), through the same stand-in
 //      and a meters slot of the check's own: code 80 with 0 while no page shows them, at the page's interval when one
 //      does, before code 82; the interval and the harmonic setting kept across; no interval the slot held before the
-//      bank came on sent to the pages; a refused code 80 not repeated and no code 82 after it.
+//      bank came on sent to the pages; a refused code 80 not repeated and no code 82 after it;
+//   4. how the meters read their peaks (code 100; framework_plan.md, Section 155.11): the setting sent once to every
+//      engine or results mapping with meters, whatever the bank, at once when a page changes it, never for an unknown
+//      method or an engine without meters, a refusal kept in meters_peaks_message and not repeated; and the decoded
+//      message's "over" (flag 8) and "peaks" (column 36). Part 2 leaves code 100 out, the Python reference being older.
 // Each line: ok or FAIL, the name, the value, the reference, the error and the tolerance; at the end the count failed.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -26,6 +33,7 @@
 #include "meters.h"
 #include "meters_log.h"
 #include "modules.h"
+#include "../../engine/src/meters.h"  // the result's columns (MC_FLAGS, MC_PEAK_METHOD)
 
 #ifndef GATEWAY_SOURCE_DIR
 #define GATEWAY_SOURCE_DIR "."
@@ -299,6 +307,9 @@ static void message_checks(yyjson_val* ref) {
             std::lock_guard<std::mutex> lock(g_sent_mu);
             mine.assign(g_sent.begin() + static_cast<std::ptrdiff_t>(n0), g_sent.end());
         }
+        // code 100, how the peaks are read (plan Section 155.11), is newer than the Python reference: part 4 checks it
+        mine.erase(std::remove_if(mine.begin(), mine.end(), [](const Sent& x) { return x.code == CMD_METERS_PEAKS; }),
+                   mine.end());
         // the Python reference ran the whole of _engine_setup and shutdown: the meters' and filter's commands are ours
         std::vector<yyjson_val*> refc;
         size_t j, jm;
@@ -480,7 +491,8 @@ static void bank_checks() {
     check_text("a new results mapping, no page shows the meters: commands", commands_since(n0), "80(0;)");
     n0 = sent_count();
     quarter_check();
-    check_text("the next check: commands (none: the bank is off as asked)", commands_since(n0), "");
+    check_text("the next check: commands (the peaks' method for the new mapping, code 100; the bank stays off as asked)",
+               commands_since(n0), "100(;2)");
 
     publish_interval(4800);  // an interval the slot held from before the bank went off
     page_says("{\"type\": \"meters\", \"harmonics\": {\"on\": true, \"tone\": 2, \"window\": \"hann\"}}");
@@ -552,8 +564,8 @@ static void bank_checks() {
     G->results_name = "scm-res-5";  // a new engine or input, a page showing the meters
     meters_engine_setup();
     quarter_check();
-    check_text("a new results mapping while a page shows the meters: commands", commands_since(n0),
-               "80(0.5;) 82(;1,2,1)");
+    check_text("a new results mapping while a page shows the meters: commands (the bank, the peaks' method, the harmonics)",
+               commands_since(n0), "80(0.5;) 100(;2) 82(;1,2,1)");
 
     // Saving the trend's log keeps the meters running without a page (framework_plan.md, Section 56.4).
     MetersLog* lg = meters_log();
@@ -592,6 +604,139 @@ static void bank_checks() {
     meters_set_send_hook(nullptr);
 }
 
+// ---- 4. how the meters read their peaks (code 100) ------------------------------------------------------------------------
+
+// A text field of the state message, "" when absent.
+static std::string state_text(const char* key) {
+    const std::string st = gw_state_message();
+    yyjson_doc* d = yyjson_read(st.data(), st.size(), 0);
+    const std::string v = d ? str(get(yyjson_doc_get_root(d), key)) : "";
+    if (d) yyjson_doc_free(d);
+    return v;
+}
+
+// The decoded message of a two-channel result of 48 columns whose flags (column 0) and method (column 36) are given:
+// its "peaks" and each channel's "over" as "peaks over1 over2".
+static std::string decoded(float flags1, float flags2, float method) {
+    Result r{};
+    r.h.first_index = 0;
+    r.h.end_index = 4800;
+    r.h.sample_rate = 48000.0;
+    r.h.dx = 0.1;
+    r.h.channels = 2;
+    r.h.points = 48;
+    std::vector<float> v(96, 0.0f);
+    v[MC_FLAGS] = flags1;
+    v[48 + MC_FLAGS] = flags2;
+    v[MC_PEAK_METHOD] = v[48 + MC_PEAK_METHOD] = method;
+    r.values.resize(v.size() * sizeof(float));
+    std::memcpy(r.values.data(), v.data(), r.values.size());
+    const std::string text = meters_decode(r);
+    yyjson_doc* d = yyjson_read(text.data(), text.size(), 0);
+    yyjson_val* root = d ? yyjson_doc_get_root(d) : nullptr;
+    yyjson_val* chs = root ? get(root, "channels") : nullptr;
+    std::string out = root ? str(get(root, "peaks")) : "none";
+    for (size_t k = 0; k < 2; ++k) {
+        yyjson_val* o = chs ? get(yyjson_arr_get(chs, k), "over") : nullptr;
+        out += o == nullptr ? " none" : yyjson_get_bool(o) ? " true" : " false";
+    }
+    if (d) yyjson_doc_free(d);
+    return out;
+}
+
+static void peaks_checks() {
+    std::printf("-- 4. How the meters read their peaks (code 100; interfaces.md, Section 19.3; plan Section 155.11), "
+                "through the stand-in for the engine and a meters slot of the check's own (tolerances: commands and "
+                "texts exact)\n");
+    gw_set_command_hook(stand_in);
+    meters_set_wanted_hook(wanted);
+    meters_set_bank_follow(true);
+    static ResultsMap rm, none;  // a mapping with the meters slot, and one without (an engine without meters)
+    ResultsSlot s = {};
+    s.name = "meters";
+    s.index = 5;
+    s.kind = RES_METERS;
+    s.offset = 0;
+    s.buffer_bytes = kSlotBuffer;
+    s.max_channels = 2;
+    s.max_points = 48;
+    rm.slots.push_back(s);
+    rm.m.base = g_slot;
+    rm.m.bytes = sizeof(g_slot);
+    G->results = &rm;
+    G->results_name = "scm-res-6";
+    gw_lock();
+    g_refuse.clear();
+    g_wanted = false;
+    check_text("the setting at the start: four points a frame and a parabola (state meters_peaks)",
+               state_text("meters_peaks"), "oversample");
+    size_t n0 = sent_count();
+    quarter_check();
+    check_text("a new results mapping with meters, no page shows them: commands (the bank off, the method sent)",
+               commands_since(n0), "80(0;) 100(;2)");
+    n0 = sent_count();
+    quarter_check();
+    check_text("the next check: commands (none: once a mapping)", commands_since(n0), "");
+    n0 = sent_count();
+    page_says("{\"type\": \"meters\", \"peaks\": \"parabola\"}");
+    check_text("a page chooses the parabola: commands (at once)", commands_since(n0), "100(;1)");
+    check_text("the same: state meters_peaks", state_text("meters_peaks"), "parabola");
+    n0 = sent_count();
+    page_says("{\"type\": \"meters\", \"peaks\": \"fast\"}");
+    quarter_check();
+    check_text("a page sends an unknown method: commands (none)", commands_since(n0), "");
+    check_text("the same: state meters_peaks as it was", state_text("meters_peaks"), "parabola");
+    n0 = sent_count();
+    page_says("{\"type\": \"meters\", \"peaks\": \"samples\"}");
+    check_text("a page chooses the samples: commands", commands_since(n0), "100(;0)");
+    n0 = sent_count();
+    g_wanted = true;
+    quarter_check();
+    check_text("a page shows the meters: commands (the bank and the harmonics; the method kept by the engine)",
+               commands_since(n0), "80(0.5;) 82(;1,2,1)");
+    g_wanted = false;
+    quarter_check();
+    n0 = sent_count();
+    g_refuse[CMD_METERS_PEAKS] = {3, "method: 0 samples, 1 parabola, 2 4x"};
+    page_says("{\"type\": \"meters\", \"peaks\": \"oversample\"}");
+    check_text("the engine refuses a method: commands", commands_since(n0), "100(;2)");
+    check_text("the same: state meters_peaks_message", state_text("meters_peaks_message"),
+               "peaks refused: method: 0 samples, 1 parabola, 2 4x");
+    n0 = sent_count();
+    quarter_check();
+    check_text("the next check: commands (a refusal not repeated)", commands_since(n0), "");
+    g_refuse.clear();
+    n0 = sent_count();
+    G->results_name = "scm-res-7";  // a new engine or input
+    quarter_check();
+    check_text("a new results mapping: commands (the bank off for it, the method sent again)", commands_since(n0),
+               "80(0;) 100(;2)");
+    check_text("the same: state meters_peaks_message cleared", state_text("meters_peaks_message"), "");
+    n0 = sent_count();
+    G->results = &none;
+    G->results_name = "scm-res-8";
+    quarter_check();
+    page_says("{\"type\": \"meters\", \"peaks\": \"parabola\"}");
+    check_text("an engine without meters, and a choice made meanwhile: commands (none)", commands_since(n0), "");
+    n0 = sent_count();
+    G->results = &rm;
+    G->results_name = "scm-res-9";
+    quarter_check();
+    check_text("then an engine with meters: commands (the choice made meanwhile)", commands_since(n0),
+               "80(0;) 100(;1)");
+    page_says("{\"type\": \"meters\", \"peaks\": \"oversample\"}");
+    gw_unlock();
+    G->results = nullptr;
+    gw_set_command_hook(nullptr);
+    meters_set_wanted_hook(nullptr);
+
+    // the message to the pages: "over" from flag 8, "peaks" from column 36
+    check_text("decode: column 36 = 2, channel 1 valid with a true peak over full scale (flags 9), channel 2 valid "
+               "with a sample at full scale (flags 5)", decoded(9.0f, 5.0f, 2.0f), "oversample true false");
+    check_text("decode: column 36 = 1, no flag 8", decoded(1.0f, 1.0f, 1.0f), "parabola false false");
+    check_text("decode: column 36 = 0", decoded(1.0f, 3.0f, 0.0f), "samples false false");
+}
+
 int main() {
     const std::string path = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/filter_meters.json";
     yyjson_read_err err;
@@ -603,6 +748,7 @@ int main() {
     decode_checks(get(yyjson_doc_get_root(d), "decode"));
     message_checks(get(yyjson_doc_get_root(d), "messages"));
     bank_checks();
+    peaks_checks();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     yyjson_doc_free(d);
     return g_failed ? 1 : 0;

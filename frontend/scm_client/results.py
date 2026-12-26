@@ -28,6 +28,15 @@ class Result:
     def flag_set(self):
         return int(self.h["flags"])
 
+    def span(self):
+        """The values of the span alone, channels x frames. A scope result flagged RESF_MARGIN (layout version 15; plan
+        Section 155.11) also holds (points - trace_frames) / 2 frames before and after its span, for the page's
+        band-limited curve near the span's ends; they are left out here. Any other result is returned whole."""
+        if self.flag_set & L.RESF_MARGIN and self.points > self.trace_frames:
+            m = (self.points - self.trace_frames) // 2
+            return self.values[:, m:m + self.trace_frames]
+        return self.values
+
 
 class ResultsMapping:
     def __init__(self, name):

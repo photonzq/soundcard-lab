@@ -117,10 +117,15 @@ std::string meters_decode(const Result& res) {
         jset_bool(d, ch, "valid", (flags & 1) != 0);
         jset_bool(d, ch, "break", (flags & 2) != 0);
         jset_bool(d, ch, "clipped", (flags & 4) != 0);
+        // a true peak above full scale while no sample reached it (layout version 15; plan Section 155.11)
+        jset_bool(d, ch, "over", (flags & 8) != 0);
         jset_val(d, ch, "harmonics", harmonics_json(d, r, n));
         yyjson_mut_arr_append(rows, ch);
     }
     jset_val(d, m, "channels", rows);
+    // how this interval's peaks were read (column 36, the same in every row): samples, parabola or oversample
+    const int method = channels > 0 && n > MC_PEAK_METHOD ? static_cast<int>(res.f32()[MC_PEAK_METHOD]) : 0;
+    jset_str(d, m, "peaks", method == MP_OVERSAMPLE ? "oversample" : method == MP_PARABOLA ? "parabola" : "samples");
     std::string text = json_text(d, m);
     yyjson_mut_doc_free(d);
     return text;
@@ -162,6 +167,20 @@ static bool operator==(const HarmWant& a, const HarmWant& b) {
 
 static bool g_have_sent = false;  // meters_harm_sent is not None
 static HarmWant g_sent;
+
+// How the meters read their peaks (code 100; interfaces.md, Section 19.3; plan Section 155.11): the Meters page's
+// setting, "samples", "parabola" or "oversample" (four points a frame and a parabola, the default), and the request last
+// sent, for which results mapping, so that code 100 goes out when the setting changes and to every new engine or
+// mapping, whose bank starts with the samples.
+static std::string g_peaks = "oversample";
+static GwReply g_peaks_message;  // the engine's refusal of code 100 (reply.h)
+struct PeaksSent {
+    std::string method, results_name;
+};
+static bool g_peaks_have_sent = false;
+static PeaksSent g_peaks_sent;
+
+static int peaks_code(const std::string& m) { return m == "oversample" ? 2 : m == "parabola" ? 1 : 0; }
 static bool g_busy = false;  // a code 80 or 82 of this part is under way
 static bool (*g_wanted_hook)() = nullptr;
 static void (*g_send_hook)(const std::string&) = nullptr;
@@ -312,6 +331,21 @@ static std::string page_reply(const char* reply) {
     return t;
 }
 
+// Code 100 is due: an engine with meters, and the setting or the mapping changed since it last went out.
+static bool peaks_due() {
+    if (!G->engine || G->results == nullptr || results_slot(G->results, "meters") == nullptr) return false;
+    return !g_peaks_have_sent || g_peaks_sent.method != g_peaks || g_peaks_sent.results_name != G->results_name;
+}
+
+static void peaks_send() {
+    const PeaksSent want = {g_peaks, G->results_name};
+    const CmdResult r = gw_cmd(CMD_METERS_PEAKS, 0, {}, {peaks_code(want.method)});
+    g_peaks_sent = want;  // a refusal is not repeated until the setting or the mapping changes
+    g_peaks_have_sent = true;
+    g_peaks_message = cmd_ok(&r) ? "" : std::string("peaks refused: ") + r.reply;
+    G->state_dirty = true;
+}
+
 // _meters_harm_sync: code 82 when the harmonic readings should change (interfaces.md, Section 26.6): on with the tone
 // and the window while a page shows the meters and the setting is on, off as soon as no page shows them, and on again
 // after a new engine or a new input stream. Off is sent only to the engine that had them on. The bank's code 80 goes
@@ -320,6 +354,7 @@ static void harm_sync() {
     if (g_busy) return;
     g_busy = true;
     bank_sync();
+    if (peaks_due()) peaks_send();  // the peak method, which the engine keeps across the bank's restarts
     const HarmWant want = harm_want();
     if (harm_settled(want)) {
         g_busy = false;
@@ -498,6 +533,15 @@ bool meters_handle(const char* kind, const Msg* m) {
         harm_sync();
         return true;
     }
+    if (mhas(m, "peaks")) {  // {type: "meters", peaks: "samples" | "parabola" | "oversample"} (Section 19.3)
+        const std::string v = mstr(m, "peaks", g_peaks.c_str());
+        if (v == "samples" || v == "parabola" || v == "oversample") {
+            g_peaks = v;
+            G->state_dirty = true;
+            harm_sync();  // code 100 now, as the harmonics' code 82; if a code 80 or 82 is under way, at the next check
+        }
+        return true;
+    }
     if (mstr_is(m, "action", "reset")) {
         const CmdResult r = gw_cmd(CMD_METERS_RESET);
         g_message = cmd_ok(&r) ? "Leq and holds started again" : std::string("reset refused: ") + r.reply;
@@ -533,7 +577,7 @@ void meters_check() {
     // of its own, as the Python gateway spawns _meters_harm_sync, so that the main loop does not wait for the engine
     follow_results();
     if (g_busy) return;
-    if (bank_settled(bank_want()) && harm_settled(harm_want())) return;
+    if (bank_settled(bank_want()) && harm_settled(harm_want()) && !peaks_due()) return;
     gw_spawn(harm_sync);
 }
 
@@ -560,6 +604,8 @@ void meters_tick(double t) {
 void meters_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_reply(d, m, "meters_message", g_message, "meters_message");
     jset_num(d, m, "meters_interval", g_interval);
+    jset_str(d, m, "meters_peaks", g_peaks);  // how the meters read their peaks (Section 19.3)
+    jset_reply(d, m, "meters_peaks_message", g_peaks_message, "meters_peaks_message");
     yyjson_mut_val* h = yyjson_mut_obj(d);
     jset_bool(d, h, "on", g_harm.on);
     jset_int(d, h, "tone", g_harm.tone);

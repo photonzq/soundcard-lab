@@ -83,10 +83,15 @@ HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx: 32 b
 
 
 def decode(frame):
-    """A scope trace (kind 1) or a spectrum (kind 2): the header's fields and the values as channels x points."""
+    """A scope trace (kind 1) or a spectrum (kind 2): the header's fields and the values as channels x points. A scope
+    trace with flag bit 20 holds m frames before and after its span, m in bits 24 to 31, for the page's reconstruction
+    near the span's ends (interfaces.md, Section 8): they are dropped here, x0 being the span's first frame's."""
     kind, channels, points, flags, x0, dx = HEADER.unpack_from(frame, 0)
-    values = np.frombuffer(frame, dtype="<f4", count=channels * points, offset=HEADER.size)
-    return {"kind": kind, "flags": flags, "x0": x0, "dx": dx, "values": values.reshape(channels, points)}
+    values = np.frombuffer(frame, dtype="<f4", count=channels * points, offset=HEADER.size).reshape(channels, points)
+    if kind == 1 and flags & (1 << 20):
+        m = (flags >> 24) & 0xFF
+        values = values[:, m:points - m]
+    return {"kind": kind, "flags": flags, "x0": x0, "dx": dx, "values": values}
 
 
 # ---- the run -----------------------------------------------------------------------------------------------------------

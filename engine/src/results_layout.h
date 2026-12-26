@@ -33,8 +33,10 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // (the zoom spectrum, kind 13) after the others, framework_plan.md Section 99. Version 13 gives the stepped table
 // (slot 3) two rows more, the drive each point was measured at and the automatic level's mark (kFraRows 13),
 // framework_plan.md Section 143.7. Version 14 added slot 13 (the correlation page's averager, kind 14) after the
-// others, framework_plan.md Section 145.
-constexpr uint32_t kResultsLayoutVersion = 14;
+// others, framework_plan.md Section 145. Version 15 lets a scope result hold frames beyond each end of its span
+// (RESF_MARGIN) and gives a meters row the peak method in column 36 and an inter-sample over in its flags' bit 3,
+// framework_plan.md Section 155.11.
+constexpr uint32_t kResultsLayoutVersion = 15;
 constexpr uint32_t kMaxResultSlots = 14;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
@@ -286,6 +288,10 @@ enum ResultFlags : uint32_t {
     RESF_AVERAGED = 1u << 9,    // scope: the values are the triggered average (ScopeResultInfo at byte 152)
     RESF_CROSS_INVERTED = 1u << 10,  // spectrum, with RESF_CROSS: channel b taken with the opposite sign,
                                      // G_ab = -conj(X_a) X_b, in the cross row (plan Section 85.6)
+    RESF_MARGIN = 1u << 11,     // scope, never with RESF_MINMAX: the values hold (points - trace_frames) / 2 frames
+                                // before and after the span, for a band-limited reconstruction near its ends (plan
+                                // Section 155.11); first_index, end_index and x0 stay those of the span itself, so
+                                // that value m + i is the span's frame i, m the margin
 };
 
 enum SpectrumScaling : uint32_t {

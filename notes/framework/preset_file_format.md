@@ -100,7 +100,7 @@ The file is one JSON object. Table 1 lists its members; a member not listed is i
 | `measurements` | Measurements | The measurement band and the harmonics counted | 7.3 |
 | `generator` | Generator | The rows shown, the tones and sources, their filters, the pass-through, the FRA's outputs | 7.4 |
 | `lockin` | Lock-in | The demodulators, the PLLs, the fast demodulators and the controller | 7.5 |
-| `meters` | Meters | The interval, the harmonic fit, the panels, the trend's traces, the histogram | 7.6 |
+| `meters` | Meters | The interval, how the peaks are read, the harmonic fit, the panels, the trend's traces, the histogram | 7.6 |
 | `fra` | FRA | The FRA page's settings | 7.7 |
 | `sweeps` | Sweeps | The Sweeps page's settings | 7.8 |
 | `impedance` | Impedance | The Impedance page's settings and the loudspeaker parameters' settings | 7.9 |
@@ -588,6 +588,7 @@ report.
 | Field | Value |
 |---|---|
 | `interval_s` | The update interval: 0.05, 0.1, 0.2, 0.5 or 1 |
+| `peaks` | How the peaks are read (the gear in the Meters page's toolbar): `"samples"`, `"parabola"` (through the samples) or `"oversample"` (four points a frame and a parabola); framework_plan.md, Section 155.11 |
 | `harmonics` | `{on, tone, window}`: the harmonic fit on the tone 1 to 4 (1 when absent), `window` `"periods"` or `"hann"` |
 | `panels` | The whole list of panels, each `{reading, channel, unit, digits, history, weighting, time}` |
 | `trend` | The whole list of the trend's traces, each `{reading, channel, unit, weighting, time}`; the trend's span shown is kept |

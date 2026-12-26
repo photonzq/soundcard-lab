@@ -123,6 +123,10 @@ enum CommandCode : uint32_t {
     CMD_METERS_SET = 80,    // args[0]: update interval in seconds (> 0, on), or <= 0 (off); Section 19
     CMD_METERS_RESET = 81,  // start Leq, the largest levels and the holds again
     CMD_METERS_HARMONICS = 82,  // iargs[0] 1 on, 0 off; [1] the reference tone 0 to 3; [2] 0 whole periods, 1 Hann
+    // How the meters read their peaks (meters.h, MeterPeakMethod; interfaces.md, Section 19.3): iargs[0] 0 the samples,
+    // 1 a parabola through them, 2 four points a frame and a parabola. Kept across a restart of the bank and a reopen
+    // of the input, as code 82's setting is.
+    CMD_METERS_PEAKS = 100,
     // The recording trigger (rec_trigger.h; recording.md, Section 7; interfaces.md, Section 15.6), on the input the scope
     // reads, published in the results slot "rec_trigger". Code 83 sets it, with the trigger packed as code 30 packs
     // the scope's: iargs[0] type + 256 slope + 2^24 condition + 2^32 negative (no mode), [1] channel, [3] generator

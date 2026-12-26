@@ -506,6 +506,8 @@ V meter_spec(D d, yyjson_val* p, bool panel) {
 V sec_meters(D d, const State& st) {
     V s = yyjson_mut_obj(d);
     if (yyjson_val* iv = get(st.root, "meters_interval")) jset_val(d, s, "interval_s", jcopy_imm(d, iv));
+    // how the peaks are read (plan Section 155.11): samples, parabola or oversample
+    if (yyjson_val* pk = get(st.root, "meters_peaks")) jset_val(d, s, "peaks", jcopy_imm(d, pk));
     yyjson_val* layout = st("/meters_layout");
     yyjson_val* h = layout && yyjson_is_obj(layout) && get(layout, "harmonics") ? get(layout, "harmonics")
                                                                                  : st("/meters_harmonics");
@@ -1808,7 +1810,7 @@ private:
         return o;
     }
     void load_meters(yyjson_val* x) {
-        unknown("meters", x, {"interval_s", "harmonics", "panels", "trend", "histogram"});
+        unknown("meters", x, {"interval_s", "peaks", "harmonics", "panels", "trend", "histogram"});
         unknown("meters", get(x, "harmonics"), {"on", "tone", "window"}, "harmonics");
         unknown_each("meters", get(x, "panels"), {"reading", "channel", "unit", "digits", "history", "weighting", "time"},
                      "panel");
@@ -1821,6 +1823,17 @@ private:
             jset_val(o.d, o.o, "interval_s", jcopy_imm(o.d, iv));
             send(o.d, o.o);
             ++set;
+        }
+        if (yyjson_val* pk = get(x, "peaks")) {  // samples, parabola or oversample (plan Section 155.11)
+            const std::string v = yyjson_is_str(pk) ? yyjson_get_str(pk) : "";
+            if (v == "samples" || v == "parabola" || v == "oversample") {
+                Out o("meters");
+                jset_str(o.d, o.o, "peaks", v);
+                send(o.d, o.o);
+                ++set;
+            } else {
+                skip("meters", "peaks skipped: not samples, parabola or oversample");
+            }
         }
         yyjson_val* h = get(x, "harmonics");
         int tone = 0;

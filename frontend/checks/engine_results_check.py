@@ -152,10 +152,15 @@ def run(rig, silent):
     rig.cmd(L.CMD_SCOPE_SET, args=(0.01, 0.1, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0), iargs=(code, 0, 1000, 0))
     rig.fresh("scope")
     r = rig.wait("scope")
-    check("values per channel (10 ms of frames, no pairs)", r.points, 480, 0)
-    x = copy_range(rig.s, int(r.first_index), int(r.first_index) + 480)
+    check("frames of the span (10 ms, no pairs)", r.trace_frames, 480, 0)
+    # the frames beyond each end of the span (RESF_MARGIN, plan Section 155.11): 20, none only next to a break
+    m = (r.points - r.trace_frames) // 2 if r.flag_set & L.RESF_MARGIN else 0
+    check(f"frames beyond each end of the span, 20 or, next to a break, none ({m}) (1 = yes)", float(m in (0, 20)), 1.0, 0)
+    check("values per channel: the span and the frames beyond its ends", r.points, 480 + 2 * m, 0)
+    x = copy_range(rig.s, int(r.first_index) - m, int(r.first_index) + 480 + m)
     if x is not None:
-        check("largest difference from the ring's frames", float(np.max(np.abs(r.values - x.T))), 0.0, 0.0)
+        check("largest difference from the ring's frames, those beyond the span included",
+              float(np.max(np.abs(r.values - x.T))), 0.0, 0.0)
     rig.cmd(L.CMD_SCOPE_SET, args=(1.0, 0.1, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0), iargs=(code, 0, 2000, 0))
     rig.fresh("scope")
     r = rig.wait("scope", timeout=5)
@@ -173,7 +178,7 @@ def run(rig, silent):
     rig.cmd(L.CMD_SCOPE_SET, args=(0.005, 0.1, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0), iargs=(code, 0, 1000, 0))
     rig.fresh("scope")
     r = rig.wait("scope")
-    amp = 0.5 * float(r.values[0].max() - r.values[0].min())
+    amp = 0.5 * float(r.span()[0].max() - r.span()[0].min())
     print(f"  received tone: about {amp:.4f} FS peak on channel 1")
     edge = L.TRIGGER_TYPES["edge"] + 256 * L.TRIGGER_SLOPES["rising"] + 65536 * L.TRIGGER_MODES["normal"]
     rig.cmd(L.CMD_SCOPE_SET, args=(0.005, 0.1, 0.0, 0.2 * amp, 0.0, 0.25, 0.0, 0.0), iargs=(edge, 0, 1000, 0))
@@ -181,14 +186,15 @@ def run(rig, silent):
     vals = []
     for _ in range(8):
         r = rig.wait("scope")
-        t = r.x0 + np.arange(r.points) * r.dx
-        vals.append(float(np.interp(0.0, t, r.values[0])))
+        y = r.span()[0]  # x0 is the span's first frame's time
+        t = r.x0 + np.arange(y.size) * r.dx
+        vals.append(float(np.interp(0.0, t, y)))
     check("edge trigger: largest value at the trigger time, relative to the amplitude", max(abs(v) for v in vals) / amp,
           0.0, 0.15)
     gen = L.TRIGGER_TYPES["generator"] + 65536 * L.TRIGGER_MODES["normal"]
     rig.cmd(L.CMD_SCOPE_SET, args=(0.005, 0.1, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0), iargs=(gen, 0, 1000, 0 + 256 * 0))
     rig.fresh("scope")
-    traces = [rig.wait("scope").values[0].astype(np.float64) for _ in range(6)]
+    traces = [rig.wait("scope").span()[0].astype(np.float64) for _ in range(6)]
     cors = [float(np.corrcoef(traces[i], traces[i + 1])[0, 1]) for i in range(len(traces) - 1)]
     check_at_least("generator trigger: correlation of successive traces (the trace stands still)", min(cors), 0.9)
     r = rig.wait("scope")

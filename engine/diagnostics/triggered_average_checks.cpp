@@ -269,22 +269,33 @@ static void check_live() {
     check("  records in it", static_cast<double>(info.records), 16, 0);
     check("  complete", info.complete, 1, 0);
     check("  x0 = -pre / fs (s)", hdr.x0, -120.0 / fs, 1e-12);
-    // channel 1's residual against the tone: noise 0.2 / sqrt(16) = 0.05, times the interpolation's rms factor 0.985
+    // the average reaches kScopeMargin frames beyond each end of the span, sent with it (RESF_MARGIN; plan Section
+    // 155.11): value m + i is the span's frame i
+    check("  sent with frames beyond each end (RESF_MARGIN; 1 = yes)", (hdr.flags & RESF_MARGIN) ? 1.0 : 0.0, 1.0, 0.0);
+    check("  points per channel, the span's 480 and kScopeMargin at each end", hdr.points, 480 + 2 * kScopeMargin, 0);
+    check("  trace_frames, the span", static_cast<double>(hdr.trace_frames), 480, 0);
+    const uint32_t P = hdr.points, m = kScopeMargin;
+    // channel 1's residual against the tone: noise 0.2 / sqrt(16) = 0.05, times the interpolation's rms factor 0.985,
+    // over the span and its margins
     double ss2 = 0.0;
-    for (uint32_t i = 0; i < 480; ++i) {
-        const double want = 0.5 * std::sin(2.0 * kPi * kTone * (static_cast<double>(i) - 120.0) / fs);
-        const double e = vals[480 + i] - want;
+    for (uint32_t i = 0; i < P; ++i) {
+        const double want =
+            0.5 * std::sin(2.0 * kPi * kTone * (static_cast<double>(i) - 120.0 - static_cast<double>(m)) / fs);
+        const double e = vals[P + i] - want;
         ss2 += e * e;
     }
-    check("  channel 1's residual rms (FS, 0.2 / sqrt 16 = 0.05 times 0.985)", std::sqrt(ss2 / 480), 0.04925, 0.008);
+    check("  channel 1's residual rms (FS, 0.2 / sqrt 16 = 0.05 times 0.985)", std::sqrt(ss2 / P), 0.04925, 0.008);
     std::vector<float> full(2 * 48000);
     ResultBuffer fh;
     results_read(mem.p, kScopeAvgSlot, &fh, full.data(), full.size());
     check("slot 9: kind", fh.kind, RES_SCOPE_AVG, 0);
-    check("  frames per channel", fh.points, 480, 0);
+    check("  frames per channel, the span alone", fh.points, 480, 0);
+    check("  x0, the span's (s)", fh.x0, -120.0 / fs, 1e-12);
     double diff = 0.0;
-    for (uint32_t i = 0; i < 960; ++i) diff = std::max(diff, static_cast<double>(std::fabs(full[i] - vals[i])));
-    check("  equal to the scope slot's (not reduced at 480 frames)", diff, 0.0, 0.0);
+    for (uint32_t c = 0; c < 2; ++c)
+        for (uint32_t i = 0; i < 480; ++i)
+            diff = std::max(diff, static_cast<double>(std::fabs(full[c * 480 + i] - vals[c * P + m + i])));
+    check("  equal to the scope slot's span (not reduced at 480 frames)", diff, 0.0, 0.0);
     results_read(mem.p, 1, &hdr, vals.data(), vals.size());
     check("spectrum: 16 triggered frames in the vector average", static_cast<double>(hdr.segments), 16, 0);
     const double tone = vals[85];
