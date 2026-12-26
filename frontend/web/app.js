@@ -1106,6 +1106,7 @@ function sgReset(bins, dx, rowInterval, channel) {
     sg.bins = bins; sg.dx = dx; sg.rowInterval = rowInterval; sg.channel = channel;
     sg.rows = new Float32Array(sg.cap * bins);
     sg.flags = new Uint8Array(sg.cap);
+    sg.rowMax = new Float32Array(sg.cap);  // each slot's largest level, kept as its row arrives (linear Auto's top)
     sg.head = 0; sg.count = 0; sg.total = 0;
     sg.autoTop = null;
     binZoom.reset("x");  // the bin slice's absolute time starts again: its x view goes
@@ -1199,13 +1200,14 @@ function sgPrepare() {
     sg.fw = waterfall ? R.w / P.pw : R.h / P.ph;
     const place = [R.l, R.t, R.w, R.h, P.m.l, P.m.t, P.pw, P.ph, waterfall].join("/");
     const s = sgScale();  // new units or a new calibration repaint too
-    // Auto follows all bins in the retained history, including those outside the displayed frequency band.
-    // Check before reusing the scale below. Overwriting the oldest row can remove the peak without a new high.
+    // Auto follows all bins in the retained history, including those outside the displayed frequency band: the largest
+    // of the rows' maxima, each kept with its slot as the row arrives (sgAddRows), so that a peak overwritten with its
+    // row leaves the scale and tied peaks stay. Checked at every draw before the scale is reused below.
     if (s.lin && s.auto && sg.count > 0) {  // Auto's top from the rows kept (Section 96)
         let max = -Infinity;
         for (let j = 0; j < sg.count; j++) {
-            const b0 = ((sg.head - sg.count + j + sg.cap) % sg.cap) * sg.bins;
-            for (let i = 0; i < sg.bins; i++) if (sg.rows[b0 + i] > max) max = sg.rows[b0 + i];
+            const m = sg.rowMax[(sg.head - sg.count + j + sg.cap) % sg.cap];
+            if (m > max) max = m;
         }
         if (max > -299) sg.autoTop = s.aTop = linAutoTop(ampOf(max + s.off, s.ref), sg.autoTop) || s.aTop;
     }
@@ -1267,21 +1269,21 @@ function sgAddRows(buf) {
         sgReset(bins, dx, rowInterval, channel);
     const painted = sg.key !== "" && sgramPlot.visible;
     for (let j = 0; j < nrows; j++) {
-        sg.rows.set(data.subarray(j * bins, (j + 1) * bins), sg.head * bins);
+        const row = data.subarray(j * bins, (j + 1) * bins);
+        sg.rows.set(row, sg.head * bins);
+        let max = -Infinity;  // the row's largest level, kept with its slot for linear Auto's top (sgPrepare)
+        for (let i = 0; i < bins; i++) if (row[i] > max) max = row[i];
+        sg.rowMax[sg.head] = max;
         sg.flags[sg.head] = flags[j];
         if (painted) sgPaintRow(sg.head);
         sg.head = (sg.head + 1) % sg.cap;
         sg.count = Math.min(sg.count + 1, sg.cap);
         sg.total++;
     }
-    // A skipped write invalidates the reduced levels. A new high can invalidate the scale alone.
-    // sgPrepare also checks for a peak leaving the ring.
+    // A skipped write invalidates the reduced levels. A new high changes linear Auto's top alone, which sgPrepare takes
+    // from the rows' maxima at the next draw (with WebGL a uniform, in 2D a repaint of the image), so the rows go on
+    // being written meanwhile (webgl_drawing_review.md, 1).
     if (!painted) { sg.key = ""; sg.glStale = true; }
-    else if (sg.scale && sg.scale.lin && sg.scale.auto) {
-        let max = -Infinity;
-        for (let i = 0; i < data.length; i++) if (data[i] > max) max = data[i];
-        if (max > -299 && ampOf(max + sg.scale.off, sg.scale.ref) > sg.scale.aTop * (1 + 1e-9)) sg.key = "";
-    }
 }
 
 // The colour bar's 256 colours are drawn once into a small canvas of their own, kept until the colour map, the height

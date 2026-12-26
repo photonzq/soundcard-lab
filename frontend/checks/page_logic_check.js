@@ -501,6 +501,50 @@ check("magma chosen: top row repainted with magma[255] (1 = yes)", same(px(1, 10
 elements["sg-history"].value = "5";
 fire("sg-history");
 check("new history length: rows cleared", sg.count, 0, 0);
+
+// Linear Auto from the rows' maxima (webgl_drawing_review.md, 1): each row's largest level kept with its slot as it
+// arrives, Auto's top from the largest of them over the rows kept, a peak overwritten with its row leaving the scale; a
+// new high leaves the key as it was, so that the next batch is still painted.
+{
+    const sgRows = levels => {  // a batch of rows at -120 dBFS, each with its peak at bin 100
+        const n = levels.length, pd = (4 - n % 4) % 4;
+        const b = new ArrayBuffer(56 + n + pd + 4 * n * bins), v = new DataView(b);
+        v.setUint32(0, 3, true); v.setUint32(4, 1, true); v.setUint32(8, bins, true); v.setUint32(12, 0, true);
+        v.setFloat64(16, 0, true); v.setFloat64(24, 48000 / 2048, true); v.setUint32(32, n, true);
+        v.setUint32(36, 0, true); v.setFloat64(40, 512 / 48000, true); v.setFloat64(48, 1.0, true);
+        const r = new Float32Array(b, 56 + n + pd, n * bins);
+        levels.forEach((L, j) => { r.fill(-120, j * bins, (j + 1) * bins); r[j * bins + 100] = L; });
+        return b;
+    };
+    const topFor = dbfs => run(`(() => { const s = sgScale(); return linAutoTop(ampOf(${dbfs} + s.off, s.ref), null); })()`);
+    const before = {laxis: elements["sg-laxis"].value, top: elements["sg-top-lin"].value};
+    elements["sg-laxis"].value = "lin";
+    fire("sg-laxis");
+    elements["sg-top-lin"].value = "auto";
+    fire("sg-top-lin");
+    deliver(sgRows([-20, -40, -60]));
+    const kept = [0, 1, 2].map(j => sg.rowMax[(sg.head - 3 + j + sg.cap) % sg.cap]);
+    check("linear Auto: each row's largest level kept with its slot, -20, -40, -60 dBFS (largest error, dB)",
+          Math.max(...kept.map((m, j) => Math.abs(m - [-20, -40, -60][j]))), 0, 1e-6);
+    check("linear Auto: the top from the largest row maximum, -20 dBFS", sg.autoTop, topFor(-20), 0);
+    const keyBefore = sg.key;
+    run("sgAddRows")(sgRows([-10]));
+    check("  a new high leaves the key as it was until the draw, the next batch still painted (1 = yes)",
+          sg.key === keyBefore && keyBefore !== "" ? 1 : 0, 1, 0);
+    run("requestDraw('spectrogram')");
+    check("  at the draw the top follows the new high, -10 dBFS", sg.autoTop, topFor(-10), 0);
+    deliver(sgRows(Array(sg.cap).fill(-60)));
+    let ringMax = -Infinity;
+    for (let j = 0; j < sg.count; j++) ringMax = Math.max(ringMax, sg.rowMax[(sg.head - sg.count + j + sg.cap) % sg.cap]);
+    check("  every row overwritten by rows peaking at -60 dBFS: the kept maxima's largest (dBFS)", ringMax, -60, 1e-6);
+    check("  and the top falls with the peaks gone, -60 dBFS", sg.autoTop, topFor(-60), 0);
+    elements["sg-laxis"].value = before.laxis;
+    fire("sg-laxis");
+    elements["sg-top-lin"].value = before.top;
+    fire("sg-top-lin");
+    elements["sg-history"].value = "5";
+    fire("sg-history");
+}
 check("spectrogram channel button: enabled with 2 channels and shows Ch 1 (1 = yes)",
       !elements["sg-chan-btn"].disabled && elements["sg-chan-btn"].textContent === "Ch 1" ? 1 : 0, 1, 0);
 fire("sg-chan-btn");
