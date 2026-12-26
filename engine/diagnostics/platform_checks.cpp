@@ -73,8 +73,10 @@ static void check_names_and_clocks() {
 
 static void check_strings() {
     std::printf("UTF-8 and wide strings\n");
+    // a German, a Chinese and an emoji sample in one UTF-8 literal: the "e" after the sharp s is written \x65, which
+    // ends the escape before it (a plain "e" would join \x9F's hex digits)
     const char* samples[] = {"hw:CARD=PCH,DEV=0", "default",
-                             "Mikrofon (Gr\xC3\xB6\xC3\x9F" "e) \xE2\x80\x94 \xE5\xA3\xB0\xE5\x8D\xA1 \xF0\x9F\x8E\xA4"};
+                             "Mikrofon (Gr\xC3\xB6\xC3\x9F\x65) \xE2\x80\x94 \xE5\xA3\xB0\xE5\x8D\xA1 \xF0\x9F\x8E\xA4"};
     for (const char* s : samples) {
         wchar_t w[256];
         char back[512];

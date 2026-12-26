@@ -423,7 +423,7 @@ int main() {
     std::printf("9. the equivalent count with overlapping records, against the weights directly\n");
     {
         const uint32_t n = 1024;
-        auto direct = [n](bool hann, const std::vector<double>& v, const std::vector<uint64_t>& t) {
+        auto direct = [](bool hann, const std::vector<double>& v, const std::vector<uint64_t>& t) {
             std::vector<double> wd(n, 1.0);
             if (hann) window_fill_d(WIN_HANN, n, wd.data());
             double w2 = 0.0;

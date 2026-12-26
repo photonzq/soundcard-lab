@@ -206,6 +206,8 @@ void check_formats(const fs::path& dir) {
         }
         check(std::string(c.name) + ": every sample as the whole-file decoder gives it (largest difference)", worst,
               0.0, 0.0);
+        check(std::string(c.name) + ": the reads of odd sizes cover every frame (frames)", static_cast<double>(total),
+              static_cast<double>(frames), 0);
         check(std::string(c.name) + ": a read past the end gives the rest", static_cast<double>(r.read(19990, 100, &got)),
               10, 0);
     }

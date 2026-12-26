@@ -475,8 +475,6 @@ static void check_schedule() {
     check("ingest: packets refused or dropped by the time rule",
           static_cast<double>(ic.refused_packets.load() + ic.time_mismatches.load()), 0, 0);
     // the output
-    uint64_t out_wrong = 0;
-    for (uint64_t m : s.out_mismatch) out_wrong += m;
     for (size_t k = 0; k < s.out_mismatch.size(); ++k) {
         char name[96];
         std::snprintf(name, sizeof(name), "output %zu: codes in the half that differ from the published frames", k + 1);

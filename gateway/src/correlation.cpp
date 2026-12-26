@@ -328,8 +328,6 @@ void apply(bool force = false) {
 }
 
 // The settings a page may send, and their defaults (Section 145.15): the main page's, nothing ticked.
-const char* const kSettingKeys[] = {"nfft", "estimator", "overlap", "average", "length_by", "count", "seconds",
-                                    "reject_overload", "remove_mean", "offset", "entries"};
 yyjson_mut_val* default_settings(yyjson_mut_doc* d) {
     yyjson_mut_val* c = yyjson_mut_obj(d);
     jset_int(d, c, "nfft", 8192);

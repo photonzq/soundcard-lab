@@ -238,9 +238,11 @@ foreach(check_src ${GATEWAY_CHECKS})
     add_executable(${check_name} EXCLUDE_FROM_ALL "${check_src}")
     target_link_libraries(${check_name} PRIVATE gateway_lib)
     # as the engine's diagnostics: the checks fill result headers and settings as aggregates that name their first
-    # fields only, the rest zero by design (BUILDING.md, "Notes for a build server")
+    # fields only, the rest zero by design (BUILDING.md, "Notes for a build server"). A source file's options come last
+    # on the command line, after gateway_lib's -Wextra, which clang lets turn the warning on again where it follows a
+    # target's own -Wno- (gcc keeps an explicit -Wno- whatever its place).
     if(NOT MSVC)
-        target_compile_options(${check_name} PRIVATE -Wno-missing-field-initializers)
+        set_source_files_properties("${check_src}" PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
     endif()
     if(NOT GATEWAY_SOURCE_WEB)  # the checks serve the source tree's pages; they are never part of a package
         target_compile_definitions(${check_name} PRIVATE GATEWAY_DEFAULT_WEB="${WEB_DIR}")

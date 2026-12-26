@@ -291,7 +291,7 @@ static void check_shared_plan() {
     std::atomic<int> bad{0};
     std::vector<std::thread> threads;
     for (int t = 0; t < 4; ++t) {
-        threads.emplace_back([t, f, n, &xs, &refs, &bad] {
+        threads.emplace_back([t, f, &xs, &refs, &bad] {
             std::vector<double> out(2 * (n / 2 + 1)), work(n), back(n);
             for (int r = 0; r < 200; ++r) {
                 fft_reald_forward(f, xs[t].data(), out.data(), work.data());

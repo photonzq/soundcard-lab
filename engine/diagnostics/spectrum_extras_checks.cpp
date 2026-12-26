@@ -118,7 +118,7 @@ int main() {
         const uint32_t n = 1024;
         // q = sum_i sum_k v_i v_k OC(t_k - t_i)^2, OC(s) = sum_j w[j] w[j + s] / sum_j w[j]^2 over the j where both lie
         // in the segment, written out from the weights the average gives the segments it holds
-        auto direct = [n](WindowKind win, const std::vector<double>& v, const std::vector<uint64_t>& t) {
+        auto direct = [](WindowKind win, const std::vector<double>& v, const std::vector<uint64_t>& t) {
             std::vector<double> wd(n);
             window_fill_d(win, n, wd.data());
             double w2 = 0.0;
