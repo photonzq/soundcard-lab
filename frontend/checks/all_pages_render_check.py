@@ -5,10 +5,10 @@ screenshots").
 
 It starts the engine (both streams in shared mode), the gateway named by gateway_cmd.gateway_command(), and Edge with a
 fresh temporary profile and its own debugging port. It waits until the gateway answers HTTP before it opens any page.
-Then for each of the ten pages it checks that the page loads (HTTP 200), that the header's status line follows the
+Then for each of the eleven pages it checks that the page loads (HTTP 200), that the header's status line follows the
 gateway's state (written from a state message: empty while the gateway's level is "ok", its text at "warning" or
 "error"; interfaces.md, Section 8.3) and one element of the page's main panel is filled from the gateway's messages,
-that the header holds the ten page links with this page marked and its output indicator set, and that the console
+that the header holds the eleven page links with this page marked and its output indicator set, and that the console
 shows no JavaScript errors, no uncaught exceptions and no network errors (such as a WebSocket connection refused). No
 control that plays sound is operated. At the end it stops Edge, the gateway and the engine, and deletes the temporary
 profile.
@@ -218,7 +218,7 @@ async def run(args, out):
                 counters = await cdp.js("JSON.stringify(state && state.input ? state.input.counters : null)")
                 print(f"  input counters: {counters}")
             hd = await cdp.js(HEADER)
-            check_number(f"{path}: header has the ten page links", hd["count"], 10, 0)
+            check_number(f"{path}: header has the eleven page links", hd["count"], len(LINKS), 0)
             check_text(f"{path}: header links point at the eleven pages in order", hd["paths"] == LINKS,
                        " ".join(hd["paths"]), " ".join(LINKS))
             check_text(f"{path}: header marks this page", hd["current"] == link_text, hd["current"], f"'{link_text}'")

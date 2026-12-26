@@ -482,8 +482,11 @@ async def run(args, run_state):
         check_text("  Tone 2's frequency left as it was", page.state["tones"][0].get("freq_hz"), tone2_before)
         check_text("  demodulator 8's harmonic left as it was", page.state["lockin"]["demods"][7].get("harmonic"),
                    d8_before.get("harmonic"))
-        names = [d["name"] for d in page.state["devices"]["inputs"]]
         mode = a0["sections"]["audio_interface"]["input"]["mode"]
+        # The gateway looks for a preset's device among the ASIO drivers for the mode "asio" and among the system's
+        # endpoints for the others (load_audio in gateway/src/preset.cpp); the patterns are matched against those.
+        names = [d["name"] for d in page.state["devices"]["inputs"]
+                 if (d.get("backend", "system") == "asio") == (mode == "asio")]
         pat = "?" + inp["device"][1:]
         found = [n for n in names if pattern_matches(pat, n)]
         print(f"the input's name as a pattern: {pat!r} finds {found}")
@@ -504,8 +507,9 @@ async def run(args, run_state):
                       any("also matches" in ln["text"] and "was taken" in ln["text"]
                           for ln in lines_of(report, "note")) and report.get("skipped") == 0)
         else:
-            print(f"  * not loaded: the first input listed, {star[0] if star else None!r}, is not the one in use "
-                  f"({len(star)} inputs)")
+            why = ("only one input of the mode's kind is listed" if len(star) <= 1 else
+                   f"the first input listed, {star[0]!r}, is not the one in use")
+            print(f"  * not loaded: {why} ({len(star)} inputs)")
         check_text("the input in use after the patterns", page.state["input"]["device"], inp["device"])
 
         # ---- a snapshot's preset ---------------------------------------------------------------------------------------
