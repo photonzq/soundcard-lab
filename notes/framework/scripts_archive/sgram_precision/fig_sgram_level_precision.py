@@ -13,11 +13,11 @@ Sources of the numbers:
   (short) (input * 100)); a step q = 0.01 dB, largest error q / 2 when rounded; -300 to +3 dBFS are -30000 to 300.
 - 8 bits, 1 dB a step: KiwiSDR's waterfall bytes (rx/rx_waterfall.cpp, compute_frame: 0 to -200 dB as 255 to 55),
   here rounded, so q / 2 = 0.5 dB (KiwiSDR truncates, up to 1 dB).
-- The colour steps (Eq. 560): 256 colours over Top - Bottom (frontend/web/app.js, sgPaintRow: k = 255 / (top -
+- The colour steps (Eq. 558): 256 colours over Top - Bottom (frontend/web/app.js, sgPaintRow: k = 255 / (top -
   bottom)); the spans 20 dB (Top -60, Bottom -80, the narrowest the lists allow) and 140 dB (Top 0, Bottom -140, the
   defaults) (frontend/web/index.html, sg-top and sg-bottom); on the linear scale the index is 255 A / A_top (plan
   Eq. 365), so one step at the top is 20 / (255 ln 10) dB.
-- The bytes (Eq. 558, Eq. 555 with b bytes a level): R = S / ceil(S / 100), S = fs / hop, hop = round(N (1 - o)),
+- The bytes (Eq. 560, Eq. 555 with b bytes a level): R = S / ceil(S / 100), S = fs / hop, hop = round(N (1 - o)),
   m = min(30, R), 56 header bytes and about 1 of padding a message (scripts_archive/waterfall_webgl/fig_sgram_bytes.py);
   the ring's 64 MiB and 4096 rows (frontend/web/app.js, SGRAM_MAX_BYTES, SGRAM_MAX_ROWS, sgReset); the slow-link
   test's 2 and 0.5 Mbit/s (performance_review.md).
@@ -74,7 +74,7 @@ def check_float16():
 
 
 def link_bytes(b, fs, n, o, pad=0.0):
-    """Eq. 558: bytes a second for b bytes a level (pad levels a row more), and the rows a second."""
+    """Eq. 560: bytes a second for b bytes a level (pad levels a row more), and the rows a second."""
     hop = round(n * (1 - o))
     s = fs / hop
     r = s / math.ceil(s / 100)
@@ -83,7 +83,7 @@ def link_bytes(b, fs, n, o, pad=0.0):
 
 
 def history(b, fs, n, o, want_s):
-    """Eq. 558's T: the seconds the ring keeps, from the History asked, the 4096 rows and the 64 MiB."""
+    """Eq. 560's T: the seconds the ring keeps, from the History asked, the 4096 rows and the 64 MiB."""
     _, r = link_bytes(b, fs, n, o)
     cap = max(16, min(4096, math.ceil(want_s * r), math.floor(64 * 1024 * 1024 / (b * (n // 2 + 1)))))
     return cap / r, cap
@@ -94,10 +94,10 @@ def main():
     for lo, bound, seen in check_float16():
         print(f"  {lo:6.0f}  {bound:.6f}  {seen:.6f}  {'ok' if seen <= bound * (1 + 1e-9) else 'EXCEEDS'}")
     step20, step140, steplin = 20 / 255, 140 / 255, 20 / (255 * math.log(10))
-    print(f"Eq. 560: colour step 20 dB span {step20:.4f} dB, 140 dB span {step140:.4f} dB, linear top {steplin:.4f} dB")
+    print(f"Eq. 558: colour step 20 dB span {step20:.4f} dB, 140 dB span {step140:.4f} dB, linear top {steplin:.4f} dB")
     for name, fs, n, o in (("defaults 48 kHz, N 2048, 75 %", 48000, 2048, 0.75),
                            ("192 kHz, N 16384, 87.5 %", 192000, 16384, 0.875)):
-        print(f"Eq. 558, {name}:")
+        print(f"Eq. 560, {name}:")
         for label, b, pad in (("float32", 4, 0), ("int16", 2, 0), ("8 bits", 1, 0), ("ADPCM 4 bits", 0.5, 10)):
             bb, r = link_bytes(b, fs, n, o, pad)
             print(f"  {label:13s} {bb:12.0f} B/s = {bb * 8 / 1e6:6.2f} Mbit/s (R = {r:.2f} rows/s)")

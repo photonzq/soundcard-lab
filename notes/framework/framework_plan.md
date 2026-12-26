@@ -40756,7 +40756,7 @@ The user asked whether the spectrogram's levels, or the arithmetic that turns th
 precision, 16 bits for instance, to save speed or bandwidth with little effect on what is seen. A level needs to be
 precise only to well under one step of the colour scale, and 16 bits a level meet that everywhere the scale can reach,
 where the present 32 bits are three to four orders of magnitude finer than any colour step (Eq. 559, Figure 479).
-Sixteen bits halve the bytes on the link, in the page's ring of rows and in the graphics processor's store (Eq. 558,
+Sixteen bits halve the bytes on the link, in the page's ring of rows and in the graphics processor's store (Eq. 560,
 Table 383). Eight bits or a 4-bit ADPCM, as two open web receivers use, would move colours visibly at narrow spans and
 on the linear scale. Nothing is built; Section 162.5 sets out the ways for the user.
 
@@ -40782,7 +40782,7 @@ scale's top, $A = A_\mathrm{t}$, is $\Delta L_\mathrm{lin}$ wide:
 $$
 \Delta c = \frac{L_\mathrm{top} - L_\mathrm{bottom}}{255}, \qquad
 \Delta L_\mathrm{lin} = \frac{20}{255 \ln 10}\ \mathrm{dB},
-\tag{560}
+\tag{558}
 $$
 
 with $L_\mathrm{top}$ and $L_\mathrm{bottom}$ Top and Bottom of the colour scale in dBFS. Top is chosen from 0 to $-60$
@@ -40811,7 +40811,7 @@ $2^{8 - 24} = 1.5 \times 10^{-5}$ dB at the floor. A 16-bit integer in hundredth
 to $+3$ dBFS as $-30000$ to $300$, within its range of $\pm 32767$, to $0.005$ dB; eight bits in steps of 1 dB hold a
 range of 255 dB to $0.5$ dB.
 
-Against Eq. 560 (Figure 479, Table 383): the 16-bit integer's $0.005$ dB is 0.009 of the default span's colour step,
+Against Eq. 558 (Figure 479, Table 383): the 16-bit integer's $0.005$ dB is 0.009 of the default span's colour step,
 0.064 of the narrowest span's and 0.15 of the linear scale's at its top. The 16-bit float's $0.0313$ dB above $-128$
 dBFS is 0.057, 0.40 and 0.92 of them. Below $-128$ dBFS only spans of 80 dB or more reach (Bottom $-140$ dBFS or lower,
 Top at most $-60$ dBFS), where $\Delta c$ is at least $80 / 255 = 0.314$ dB and the $0.0625$ dB error at most 0.20 of a
@@ -40827,7 +40827,7 @@ is largest where the spectrum jumps, at the edges of a narrow line, which is whe
 *Figure 479. The largest rounding error of a spectrogram level stored in each encoding, by Eq. (559), against the level
 from the floor of $-300$ dBFS to 0 dBFS: the 32-bit float used now, the 16-bit float of maia-sdr's waterfall texture, a
 16-bit integer in hundredths of a dB as OpenWebRX scales its levels, and 8 bits in steps of 1 dB as KiwiSDR sends them
-(rounded here; KiwiSDR truncates). The dashed lines are one colour step by Eq. (560): at the default span of 140 dB, at
+(rounded here; KiwiSDR truncates). The dashed lines are one colour step by Eq. (558): at the default span of 140 dB, at
 the narrowest span of 20 dB, and on the linear scale at its top.*
 
 The open web receivers chose as follows. maia-sdr sends 32-bit floats of linear power and keeps its waterfall's texture
@@ -40852,7 +40852,7 @@ B_b &= \bigl(b\,(N/2 + 1) + 1\bigr)\,R + 57\,m,\\
 T &= \frac{1}{R}\,\min\!\Bigl(4096,\ \bigl\lceil t_\mathrm{H} R \bigr\rceil,\
 \Bigl\lfloor \frac{2^{26}}{b\,(N/2 + 1)} \Bigr\rfloor\Bigr),
 \end{aligned}
-\tag{558}
+\tag{560}
 $$
 
 with $B_b$ the bytes a second on the link, $N$ the transform's length, $R$ the rows a second and $m$ the messages a
@@ -40876,8 +40876,8 @@ for their largest and reduced once whatever the width; 16 bits halve the bytes r
 that little change is expected there. The gateway would round each level once, beside the transform's own work.
 
 *Table 383. The encodings of a spectrogram level: their size, their largest error by Eq. (559) in dB and in colour steps
-by Eq. (560) (at the default span of 140 dB, at the narrowest span of 20 dB, and on the linear scale at its top), the
-bytes on the link by Eq. (558) at the defaults (48 kHz, 2048 points, 75 % overlap) and at 192 kHz with 16384 points and
+by Eq. (558) (at the default span of 140 dB, at the narrowest span of 20 dB, and on the linear scale at its top), the
+bytes on the link by Eq. (560) at the defaults (48 kHz, 2048 points, 75 % overlap) and at 192 kHz with 16384 points and
 87.5 % overlap, and who uses each.*
 
 | Encoding | Bytes a level | Largest error | In colour steps: 140 dB, 20 dB, linear top | Link at the defaults | Link at 192 kHz, 87.5 % | Used by |
