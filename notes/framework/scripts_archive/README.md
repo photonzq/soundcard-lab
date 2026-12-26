@@ -2220,6 +2220,7 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `debug_files/test_debug_files_windows.cmd` | The Windows package built with the option on in a folder of its own, the debug zip, and `crash_report_check`'s crashing copy's report. Arguments: the source tree, the build folder, the log folder. | Current |
 | `debug_files/test_debug_files_linux.sh` | The same on Linux, at low priority, then the programs stripped, the build IDs, `addr2line` on `engine.debug` and on the crash report's frames, and no home folder in the debug information. Arguments: the source tree, the build folder, the log folder. | Current |
 | `debug_files/debug_files_notes.py` | Section 43.3, item 5, Section 43.4 and Table 84 as built, and these rows. Run from the repository root. | Historical |
+| `debug_files/building_keep_in_mind.py` | BUILDING.md's note that the Windows PDB files hold the build computer's source folders, and this row. Run from the repository root. | Historical |
 
 ## The modulation dialog filled exactly (`genmod_dialog/`, interfaces.md Section 42.4)
 

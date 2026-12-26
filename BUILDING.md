@@ -346,8 +346,12 @@ hold only their PDB's name), and the code compiled is the same; the build takes 
 off compiles everything again. A crash report gives each frame as a module and an offset: on Linux
 `addr2line -f -C -i -e bin/engine.debug <offset>` gives the function, file and line; on Windows the PDB files put
 beside the programs let the report name them itself. The files fit their build alone, so they are kept beside each
-release that is handed out, not in it; the Linux ones name the sources as `/src`, the PDB files keep the build
-computer's folders (`notes/framework/framework_plan.md`, Section 43.3).
+release that is handed out, not in it (`notes/framework/framework_plan.md`, Section 43.3).
+
+**Keep in mind:** the Windows PDB files contain the build computer's source folders, with the name of the user
+who built them (`C:\Users\<name>\...`), and so do the crash reports read with them, which print each frame's
+source file. Keep them private, or build the ones that are handed out where those folder names may be seen. The
+Linux debug files name the sources only as `/src`, the build folder as `/build` and the home folder as `~`.
 
 Unpacked anywhere, the zip runs by double-clicking `soundcardlab.exe`, and the archive for Linux with `./soundcardlab`.
 
