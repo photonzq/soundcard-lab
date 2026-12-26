@@ -60,6 +60,14 @@ stored = JSON.stringify({redraw: 90, lowPower: "false"});
 onStorage({key: "scm-display"});
 assert.equal(display.settings.redraw, 0);
 assert.equal(display.settings.lowPower, false);
+// the spectrogram's drawing (framework_plan.md, Section 156.9): Automatic by default, an unknown choice Automatic
+assert.equal(display.settings.gl, "auto");
+display.set({gl: "webgl"});
+assert.equal(display.settings.gl, "webgl");
+assert.equal(JSON.parse(stored).gl, "webgl");
+stored = JSON.stringify({redraw: 0, lowPower: false, gl: "vulkan"});
+onStorage({key: "scm-display"});
+assert.equal(display.settings.gl, "auto");
 display.set({redraw: 20});
 stored = null;
 onStorage({key: null});

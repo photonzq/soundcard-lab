@@ -2963,6 +2963,43 @@ the engine, the gateway, the persistence picture, the cursor's readout and the m
 `scopePath` in `frontend/web/plot.js`; `page_logic_check.js` checks a square for every value of every channel shown,
 for samples and for minimum-maximum pairs, and none with Lines.
 
+### 9.14 The spectrogram drawn by WebGL2
+
+The main page's spectrogram can be drawn by WebGL2 on the graphics processor (framework_plan.md, Sections 156.6 and
+156.9, the user's choices). The Settings dialog's Display section holds the choice, Spectrogram drawing (`hdr-gl`), kept
+with the other display settings (`display.js`, `gl`): Automatic (`auto`, the default) takes WebGL2 where the browser
+draws it on a graphics processor, asked for with `failIfMajorPerformanceCaveat`, and the 2D canvas elsewhere; WebGL
+(`webgl`) takes WebGL2 wherever it exists, a software renderer included; 2D canvas (`2d`) never takes it. A lost
+context, or a picture larger than the graphics processor's textures, goes back to the 2D drawing until the choice
+changes.
+
+- **The canvases.** With WebGL the plot draws in tiles at any density (`plot.js`, `useGl`; Section 9.9's tiles of
+  framework_plan.md Section 153): the plot area's tile is a canvas with a WebGL2 context, the margins' four stay 2D
+  canvases at the screen's density with the labels, the units, the frame and the colour bar as before.
+- **What the page draws in the plot area.** The plot area's context (`sgramPlot.ctx`, `sgramPlot.glArea`;
+  `sgramgl.js`) records the 2D calls the page makes there: lines and filled rectangles (the grid, the break ticks, the
+  pin mark, the boxes behind "held" and the stale line) are drawn by WebGL over the picture in the order made, with
+  their colours' opacity; text goes to a 2D canvas laid over the plot area (`textCanvas`), shown only in a draw that
+  wrote text ("no data", "held", the stale line), so that while rows stream nothing is blended over the picture.
+  `drawSpectrogram` calls `glArea.flush()` at its end, which draws what was recorded.
+- **The picture.** Each kept row is reduced to the plot's pixel columns as for the 2D canvas (`sgColumns`, `sgReduce`:
+  the largest bin of each column, or two bins interpolated where a bin is wider than a column) and uploaded into its
+  slot of a texture of F columns by `cap` rows (R32F, one `texSubImage2D` a row). The colour map's 256 colours are a
+  256 by 1 texture. At each draw one rectangle covers the plot area; for each pixel the fragment shader takes the rows
+  whose centres fall into its pixel row (the nearest row where none does), the largest level among them, and the
+  colour by `sgPaintRow`'s rule: Top, Bottom and the offset, or the linear scale. A change of the colour scale or the
+  colour map therefore changes only uniforms and the 256 colours; a change of the frequency axis, the plot's size or
+  the rows reduces and uploads every kept row again.
+- **The cursor** is two dashed lines one CSS pixel wide, `.sg-gl-cursor-v` and `.sg-gl-cursor-h`, placed at the
+  pointer over the plot area, not drawn into the picture.
+- **What differs from the 2D canvas.** Each pixel row shows the largest level of its rows, where the 2D copy shows the
+  nearest row, so that a one-row event shows in every draw instead of about $h/\mathrm{cap}$ of them. The plot area's
+  outermost device pixels lie under the frame in the margins' tiles, as with Section 153's tiles, so that the newest
+  rows, about $\mathrm{cap}/h$ of them, are covered by the frame's line where the 2D canvas shows them through it.
+
+`frontend/checks/sgram_gl_render_check.py` checks the WebGL drawing against the 2D canvas in a headless Edge with and
+without the graphics processor; `display_check.js` and `settings_check.js` check the setting.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared

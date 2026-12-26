@@ -1022,8 +1022,37 @@ const sg = {
     rows: null, flags: null, head: 0, count: 0, total: 0,  // total: the rows since the last reset (the bin slice's time)
     img: document.createElement("canvas"), ictx: null, line: null,
     F: 0, key: "", lo: null, hi: null, w: null, lut: null, scale: null,
+    // with WebGL (sgramgl.js): a reduced row; the columns' key and the colour map in the texture; rows not yet uploaded
+    glRow: null, glColKey: "", glLutKey: "", glStale: true,
 };
 sg.ictx = sg.img.getContext("2d");
+
+// The spectrogram drawn by WebGL2 (sgramgl.js; framework_plan.md, Section 156.9), as the display settings choose
+// (display.js, gl): Automatic where the browser draws WebGL on a graphics processor (failIfMajorPerformanceCaveat),
+// WebGL wherever WebGL2 exists, 2D never. Whether WebGL2 can draw is asked once for each kind; a lost context goes
+// back to the 2D drawing until the choice changes.
+const sgGl = {mode: null, maxAuto: null, maxAny: null, failed: false};
+function sgGlApply() {
+    const choice = (typeof ScmDisplay !== "undefined" && ScmDisplay.settings.gl) || "auto";
+    let mode = "2d";
+    if (choice !== "2d" && typeof SgramGl !== "undefined" && !sgGl.failed) {
+        const caveat = choice === "auto";
+        const max = caveat ? (sgGl.maxAuto ??= SgramGl.available(true)) : (sgGl.maxAny ??= SgramGl.available(false));
+        if (max > 0) mode = caveat ? "gl-gpu" : "gl-any";
+    }
+    if (mode === sgGl.mode) return;
+    sgGl.mode = mode;
+    const caveat = mode === "gl-gpu";
+    sgramPlot.useGl(mode === "2d" ? null : cv => SgramGl.area(cv, {caveat, lost: sgGlLost}));
+    sg.key = ""; sg.glColKey = ""; sg.glLutKey = ""; sg.glStale = true;
+    requestDraw("spectrogram");
+}
+function sgGlLost() {
+    sgGl.failed = true;
+    sgGl.mode = null;
+    setTimeout(sgGlApply, 0);  // not inside the context's own event
+}
+if (typeof ScmDisplay !== "undefined") ScmDisplay.onChange(() => { sgGl.failed = false; sgGlApply(); });
 
 // The colour scale in the units chosen, as the spectrum's (specScale): the side panel's top and bottom keep their
 // full-scale values and move with the channel's full-scale level rounded up to 10 dB (shift); the kept rows stay in
@@ -1069,6 +1098,7 @@ function sgReset(bins, dx, rowInterval, channel) {
     sg.autoTop = null;
     binZoom.reset("x");  // the bin slice's absolute time starts again: its x view goes
     sg.key = "";  // repaint
+    sg.glStale = true;  // with WebGL, every row uploaded again
 }
 
 function sgLut() {
@@ -1100,7 +1130,29 @@ function sgColumns(F) {
     }
 }
 
+// A kept row reduced to the F columns (sgColumns), into out: the same reduction as sgPaintRow's, for WebGL's texture.
+function sgReduce(slot, out) {
+    const F = sg.F, b0 = slot * sg.bins, r = sg.rows;
+    for (let c = 0; c < F; c++) {
+        let v;
+        if (sg.hi[c] >= 0) {
+            v = -Infinity;
+            for (let i = sg.lo[c]; i <= sg.hi[c]; i++) if (r[b0 + i] > v) v = r[b0 + i];
+        } else {
+            const i = sg.lo[c], w = sg.w[c];
+            v = (1 - w) * r[b0 + i] + w * r[b0 + i + 1];
+        }
+        out[c] = v;
+    }
+}
+
 function sgPaintRow(slot) {
+    const gl = sgramPlot.glArea;
+    if (gl) {  // the reduced row into its slot of the texture; the colour is the shader's (sgramgl.js)
+        sgReduce(slot, sg.glRow);
+        gl.row(slot, sg.glRow);
+        return;
+    }
     const F = sg.F, d = sg.line.data, lut = sg.lut, b0 = slot * sg.bins, r = sg.rows;
     // the scale's ends in the rows' dBFS: a level v converts to v + off (sgScale); on the linear scale the colour
     // index is 255 A / A_top (plan Eq. 365), A the rms amplitude of v + off
@@ -1137,6 +1189,40 @@ function sgPrepare() {
                  $("sg-top").value,
                  $("sg-bottom").value, inputRate(), s.off, s.shift, s.lin ? "lin" : "db", s.aTop].join(",");
     if (key === sg.key) return;
+    const gl = P.glArea;
+    if (gl && !gl.fits(F, sg.cap)) {  // larger than WebGL's textures here: the 2D drawing (Section 156.9)
+        sgGl.failed = true;
+        sgGl.mode = null;
+        sgGlApply();
+        return sgPrepare();
+    }
+    if (gl) {
+        // the levels: reduced and uploaded again only when the columns or the rows changed; the colour scale and the
+        // colour map are the shader's uniforms and its 256 colours
+        sg.key = key;
+        sg.scale = s;
+        sg.F = F;
+        const colKey = [F, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("f-lo").value, $("f-hi").value,
+                        inputRate()].join(",");
+        if (colKey !== sg.glColKey || sg.glStale) {
+            sgColumns(F);
+            sg.glRow = new Float32Array(F);
+            gl.alloc(F, sg.cap);
+            const all = new Float32Array(F * sg.cap);
+            for (let j = 0; j < sg.count; j++) {
+                const slot = (sg.head - sg.count + j + sg.cap) % sg.cap;
+                sgReduce(slot, all.subarray(slot * F, (slot + 1) * F));
+            }
+            gl.rows(all);
+            sg.glColKey = colKey;
+            sg.glStale = false;
+        }
+        if (sg.glLutKey !== $("sg-cmap").value) {
+            gl.colourMap(sgLut());
+            sg.glLutKey = $("sg-cmap").value;
+        }
+        return;
+    }
     sg.key = key;
     sg.scale = s;
     sg.F = F;
@@ -1165,7 +1251,7 @@ function sgAddRows(buf) {
         sg.count = Math.min(sg.count + 1, sg.cap);
         sg.total++;
     }
-    if (!painted) sg.key = "";
+    if (!painted) { sg.key = ""; sg.glStale = true; }
     else if (sg.scale && sg.scale.lin && sg.scale.auto) {  // a row above Auto's top paints every row again
         let max = -Infinity;
         for (let i = 0; i < data.length; i++) if (data[i] > max) max = data[i];
@@ -1226,6 +1312,7 @@ function drawColourBar(P) {
 }
 
 function drawSpectrogram() {
+    if (sgGl.mode === null) sgGlApply();  // the drawing the display settings choose (Section 156.9)
     const P = sgramPlot, c = P.ctx;
     if (!P.visible) return;
     P.begin();
@@ -1233,8 +1320,13 @@ function drawSpectrogram() {
     const ax = freqAxis(inputRate(), sg.dx || inputRate() / 2048);
     const span = sg.cap ? sg.cap * sg.rowInterval : parseFloat($("sg-history").value);
     sgMap = {waterfall, ax, span};
-    if (sg.count > 0) {
-        sgPrepare();
+    if (sg.count > 0) sgPrepare();
+    if (sg.count > 0 && P.glArea) {  // the picture drawn by WebGL here, before the grid (sgramgl.js)
+        const s = sg.scale, top = s.top - s.off, bottom = s.bottom - s.off;
+        P.glArea.picture({area: [P.m.l, P.m.t, P.pw, P.ph], head: sg.head, count: sg.count, classic: !waterfall,
+                          lin: !!s.lin, bottom, k: 255 / (top - bottom),
+                          kl: s.lin ? 255 * s.ref * Math.pow(10, s.off / 20) / s.aTop : 0, plot: cssVar("--plot")});
+    } else if (sg.count > 0) {
         c.save();
         c.beginPath(); c.rect(P.m.l, P.m.t, P.pw, P.ph); c.clip();
         c.imageSmoothingEnabled = false;
@@ -1285,6 +1377,7 @@ function drawSpectrogram() {
             `${(sg.rowInterval * 1e3).toFixed(1)} ms, ${span.toFixed(1)} s shown`;
         $("sgram-info").title = sgN + " points, " + $("sgram-info").textContent;
     }
+    if (P.glArea) P.glArea.flush([P.m.l, P.m.t, P.pw, P.ph]);  // the frame recorded since begin(), drawn by WebGL
 }
 
 // The plots to draw in the next animation frame. A new trace, spectrum or spectrogram row marks only its own plot, a
@@ -3903,6 +3996,10 @@ let hover = null;  // {plot: "scope" | "spectrum" | "spectrogram", x, y}, in CSS
 // without one and each channel's value names its own.
 
 function crosshair(P) {
+    if (P.glArea) {  // over a WebGL plot area: two thin elements (sgramgl.js)
+        P.glArea.cursor(hover.x, hover.y);
+        return;
+    }
     const c = P.ctx;
     c.save();
     c.beginPath(); c.rect(P.m.l, P.m.t, P.pw, P.ph); c.clip();
@@ -4058,7 +4155,11 @@ function specCursor() {
 
 function sgCursor() {
     const out = $("sgram-cursor");
-    if (!hover || hover.plot !== "spectrogram" || !sgMap) { clearReadout(sgramPlot, out, "spectrogram"); return; }
+    if (!hover || hover.plot !== "spectrogram" || !sgMap) {
+        if (sgramPlot.glArea) sgramPlot.glArea.cursor(null);
+        clearReadout(sgramPlot, out, "spectrogram");
+        return;
+    }
     const P = sgramPlot, {waterfall, ax, span} = sgMap;
     placeReadout(P, out);
     crosshair(P);

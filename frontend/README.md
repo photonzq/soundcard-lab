@@ -835,6 +835,20 @@ uncaught exception, the lock-in page's strip chart in tiles and its X-Y and pola
 the scope's corner with and without tiles go to `--out DIR`.
 
 ```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\sgram_gl_render_check.py
+```
+
+serves the main page without an engine or a gateway and draws its spectrogram by WebGL2 and by the 2D canvas
+(interfaces note, Section 9.14; framework plan, Section 156.9) in a headless Edge, first with the graphics processor
+allowed: Automatic must take WebGL; for rows whose levels depend on frequency only the plot area must look the same
+both ways, pixel by pixel, and the whole plot must differ only along the frame; one row at the top of the colour scale
+among floor rows, moved a row a draw, must show in every WebGL draw and in only some 2D ones; the text canvas must show
+with "no data" only; the cursor's two lines must sit at the pointer and go with it; a change of the colour map must
+take a quarter of the 2D time or less; and a lost context must go back to the 2D drawing. Then with the drawing on the
+processor: Automatic must draw in 2D, and WebGL must draw with the software renderer the same picture as the 2D canvas.
+Screenshots go to `--out DIR`.
+
+```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\volume_live_check.py
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\calibration_end_to_end_check.py --page
 ```

@@ -4,11 +4,15 @@
     "use strict";
     const KEY = "scm-display";
     const REDRAW_CHOICES = [0, 30, 20, 15, 10];
+    // The spectrogram's drawing (framework_plan.md, Section 156.9): Automatic takes WebGL2 where the browser draws it
+    // on a graphics processor, else the 2D canvas; WebGL wherever WebGL2 exists; 2D never WebGL.
+    const GL_CHOICES = ["auto", "2d", "webgl"];
     const store = (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
     const listeners = [];
 
     function valid(s) {
-        return {redraw: REDRAW_CHOICES.includes(s?.redraw) ? s.redraw : 0, lowPower: s?.lowPower === true};
+        return {redraw: REDRAW_CHOICES.includes(s?.redraw) ? s.redraw : 0, lowPower: s?.lowPower === true,
+                gl: GL_CHOICES.includes(s?.gl) ? s.gl : "auto"};
     }
     function read() {
         try { return valid(JSON.parse(store?.getItem(KEY) || "{}")); }
@@ -17,7 +21,7 @@
     let settings = read();
 
     function update(next) {
-        if (settings.redraw === next.redraw && settings.lowPower === next.lowPower) return;
+        if (settings.redraw === next.redraw && settings.lowPower === next.lowPower && settings.gl === next.gl) return;
         settings = next;
         for (const fn of listeners) {
             try { fn(settings); } catch (e) { console.error(e); }
@@ -112,7 +116,7 @@
     }
 
     globalThis.ScmDisplay = {
-        REDRAW_CHOICES,
+        REDRAW_CHOICES, GL_CHOICES,
         get settings() { return settings; },
         set(patch) {
             const next = valid({...settings, ...patch});

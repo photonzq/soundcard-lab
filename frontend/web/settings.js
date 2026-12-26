@@ -247,11 +247,17 @@
                 "draws at most once per screen refresh, and 30, 20, 15 or 10 frames/s at most that often. The " +
                 "measurements and the saved data keep their own rates, and a plot shows the newest data at its " +
                 "next drawing. Low-power drawing draws each canvas at one pixel per CSS pixel; on a high-density " +
-                "screen this makes plot lines and text less sharp. Both settings hold for every page of this " +
-                "gateway in this browser.") + '</h3>' +
+                "screen this makes plot lines and text less sharp. Spectrogram drawing sets how the main page " +
+                "draws its spectrogram: WebGL draws it on the graphics processor, each pixel row showing the " +
+                "largest level of the rows that fall into it; 2D canvas draws it as before, the nearest row for each " +
+                "pixel row; Automatic takes WebGL where the browser draws WebGL on a graphics processor and the 2D " +
+                "canvas elsewhere. The settings hold for every page of this gateway in this browser.") + '</h3>' +
                 '<div class="form"><label for="hdr-redraw">Plot redraws</label><select id="hdr-redraw">' +
                 D.REDRAW_CHOICES.map(redrawChoice).join("") + '</select>' +
-                '<label for="hdr-lowpower">Low-power drawing</label><input type="checkbox" id="hdr-lowpower"></div>'
+                '<label for="hdr-lowpower">Low-power drawing</label><input type="checkbox" id="hdr-lowpower">' +
+                '<label for="hdr-gl">Spectrogram drawing</label><select id="hdr-gl">' +
+                '<option value="auto">Automatic</option><option value="2d">2D canvas</option>' +
+                '<option value="webgl">WebGL</option></select></div>'
                 : '') +
             '<h3>Engine' + info("set-engine-about",
                 "Shut down stops the engine and the gateway, each as on its own Ctrl+C: the output ramps down and " +
@@ -297,16 +303,18 @@
     // ---- the display settings (display.js) --------------------------------------------------------------------------
     // How often the plots are redrawn at most, and low-power drawing; they hold for every page of the gateway in this
     // browser, and a change reaches the other open pages at once.
-    const redraw = $("hdr-redraw"), low = $("hdr-lowpower");
+    const redraw = $("hdr-redraw"), low = $("hdr-lowpower"), glSel = $("hdr-gl");
     if (D && redraw && low) {
         const showDisplay = () => {
             if (redraw.value !== String(D.settings.redraw)) redraw.value = String(D.settings.redraw);
             if (low.checked !== D.settings.lowPower) low.checked = D.settings.lowPower;
+            if (glSel && glSel.value !== D.settings.gl) glSel.value = D.settings.gl;
         };
         showDisplay();
         D.onChange(showDisplay);
         redraw.addEventListener("change", () => D.set({redraw: parseInt(redraw.value, 10) || 0}));
         low.addEventListener("change", () => D.set({lowPower: low.checked}));
+        if (glSel) glSel.addEventListener("change", () => D.set({gl: glSel.value}));
     }
 
     // ---- the audio interface ----------------------------------------------------------------------------------------

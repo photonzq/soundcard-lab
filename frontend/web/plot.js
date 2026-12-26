@@ -151,6 +151,8 @@ class Plot {
         this.own = canvas.getContext("2d", {alpha: false});  // the canvas's own context
         this.ctx = this.mctx = this.actx = this.own;
         this.tiles = null;    // {plot, top, bottom, left, right}: {cv, g}, while the plot is drawn in tiles
+        this.glFactory = null;  // useGl: the maker of a WebGL plot area's context (sgramgl.js)
+        this.glArea = null;     // that context while the plot area is drawn by WebGL
         this.tileKey = "";    // the tiles' places and sizes as laid out last (layoutTiles)
         this.boxedAxes = boxedAxes;
         this.keepAxes = keepAxes;
@@ -180,7 +182,7 @@ class Plot {
         this.own.fillStyle = this.backdrop;  // a new size empties the canvas, black when opaque: never shown so
         this.own.fillRect(0, 0, this.w, this.h);
         this.marginSig = null;  // the margins emptied with it
-        this.split(this.mdpr > this.dpr + 1e-9);
+        this.split(!!this.glFactory || this.mdpr > this.dpr + 1e-9);
         if (!this.tiles) this.mdpr = this.dpr;
     }
 
@@ -189,17 +191,22 @@ class Plot {
     // area's at pixelRatio() and the four margins' at the screen's density, side by side, so that the tick labels, the
     // units and the frame keep the screen's sharpness while the plot area saves the drawing, with nothing for the
     // browser to blend (no canvas lies over another that is shown). Without low-power drawing, or on a screen of one
-    // pixel per CSS pixel, there are none and the plot draws on its canvas as before.
+    // pixel per CSS pixel, there are none and the plot draws on its canvas as before. A plot whose plot area WebGL draws
+    // (useGl) keeps its tiles at any density: its plot area's tile is the WebGL canvas.
     split(on) {
         const host = this.canvas.parentElement;
         on = on && !!host && typeof document !== "undefined" && typeof document.createElement === "function" &&
             typeof this.canvas.after === "function";
         if (!on) {
             if (this.tiles) {
-                for (const t of Object.values(this.tiles)) t.cv.remove();
+                for (const t of Object.values(this.tiles)) {
+                    if (t.g && typeof t.g.dispose === "function") t.g.dispose();
+                    t.cv.remove();
+                }
                 this.tiles = null;
                 this.canvas.style.opacity = "";
             }
+            this.glArea = null;
             this.ctx = this.mctx = this.actx = this.own;
             this.tileKey = "";
             return;
@@ -209,12 +216,24 @@ class Plot {
             this.tiles = {};
             let after = this.canvas;
             for (const name of ["plot", "top", "bottom", "left", "right"]) {
-                const cv = document.createElement("canvas");
+                let cv = document.createElement("canvas");
                 cv.className = "plot-tile";
                 cv.setAttribute("aria-hidden", "true");
                 after.after(cv);  // right after the canvas: what a page lays over the plot comes later and stays above
+                let g = null;
+                if (name === "plot" && this.glFactory) {
+                    g = this.glFactory(cv);  // the WebGL plot area's context, or null where WebGL cannot draw
+                    if (!g) {  // a canvas that was asked for WebGL is not asked again for 2D: a fresh one
+                        const fresh = document.createElement("canvas");
+                        fresh.className = cv.className;
+                        fresh.setAttribute("aria-hidden", "true");
+                        cv.replaceWith(fresh);
+                        cv = fresh;
+                    }
+                    this.glArea = g;
+                }
                 after = cv;
-                this.tiles[name] = {cv, g: cv.getContext("2d", {alpha: false})};
+                this.tiles[name] = {cv, g: g || cv.getContext("2d", {alpha: false})};
             }
             this.canvas.style.opacity = "0";
             const T = this.tiles;
@@ -224,6 +243,15 @@ class Plot {
         }
         this.tileKey = "";
         this.layoutTiles();
+    }
+
+    // The plot area drawn by WebGL (framework_plan.md, Section 156.9): factory(canvas) gives the plot area's context,
+    // which records the 2D calls a page makes there and draws them with its picture (sgramgl.js), or null where WebGL
+    // cannot draw; null as the factory draws the plot area in 2D again. The tiles are made again either way.
+    useGl(factory) {
+        this.glFactory = factory || null;
+        this.split(false);
+        this.resize();
     }
 
     // The tiles placed and sized for the margins in force and the canvas's place in its parent: the plot area's inside

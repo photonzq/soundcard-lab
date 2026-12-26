@@ -930,6 +930,15 @@ canvas.plot-tile {
     min-height: 0;
     pointer-events: none;
 }
+/* The cursor's two dashed lines over a plot area that WebGL draws (sgramgl.js; framework_plan.md, Section 156.9), one CSS
+   pixel wide, centred on the cursor as the 2D crosshair is. */
+.sg-gl-cursor {
+    position: absolute;
+    pointer-events: none;
+    border: 0 dashed var(--text2);
+}
+.sg-gl-cursor-v { width: 0; margin-left: -0.5px; border-left-width: 1px; }
+.sg-gl-cursor-h { height: 0; margin-top: -0.5px; border-top-width: 1px; }
 .zoom-rect {
     position: absolute;
     box-sizing: border-box;

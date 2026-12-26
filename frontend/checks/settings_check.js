@@ -201,7 +201,8 @@ const state = extra => Object.assign({type: "state", status: "running", level: "
               JSON.stringify(P.headerMsgs.inserted) === '["afterend"]' &&
               JSON.stringify(P.stopMessage.inserted) === '["afterend"]' && !P.headerEnd.inserted), 1, 0);
     const ids = ["hdr-settings", "in-device", "in-mode", "in-rate", "out-device", "out-mode", "out-rate", "dev-refresh",
-                 "in-reopen", "out-reopen", "dev-reply", "dev-refresh-note", "hdr-redraw", "hdr-lowpower", "shutdown",
+                 "in-reopen", "out-reopen", "dev-reply", "dev-refresh-note", "hdr-redraw", "hdr-lowpower", "hdr-gl",
+                 "shutdown",
                  "shutdown-msg", "hdr-settings-close", "set-audio-about", "hdr-display-about", "set-engine-about",
                  "set-presets-about", "pre-name", "pre-note", "pre-save", "pre-download", "pre-list", "pre-load",
                  "pre-file-open", "pre-file", "pre-delete", "pre-reply", "pre-load-dialog", "pre-load-about",
@@ -236,6 +237,10 @@ const state = extra => Object.assign({type: "state", status: "running", level: "
     E["hdr-lowpower"].fire("change");
     check("Plot redraws and Low-power drawing reach display.js (1 = 15 frames/s and low power)",
           yes(P.run("ScmDisplay.settings.redraw") === 15 && P.run("ScmDisplay.settings.lowPower") === true), 1, 0);
+    E["hdr-gl"].value = "2d";
+    E["hdr-gl"].fire("change");
+    check("Spectrogram drawing reaches display.js (1 = 2D canvas; framework_plan.md, Section 156.9)",
+          yes(P.run("ScmDisplay.settings.gl") === "2d"), 1, 0);
 
     console.log("the header's part, with the page's connection");
     P.run("ScmReplies").hello({type: "page", id: 7});  // the page's own script takes its page message (replies.js)

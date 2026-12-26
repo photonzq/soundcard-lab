@@ -1,0 +1,295 @@
+"""The main page's spectrogram drawn by WebGL2 (frontend/web/sgramgl.js; framework_plan.md, Section 156.9) against its
+2D drawing, in a headless Edge: the main page served without an engine or a gateway (zoom_render_check.pages_app) and
+fed made-up spectrogram messages in the gateway's format through its own handling of them (sgAddRows, requestDraw).
+
+With the graphics processor allowed:
+- Automatic draws with WebGL (sgramPlot.glArea), and Edge reports WebGL2 on the graphics processor.
+- Rows whose levels depend on frequency only: the plot area as WebGL draws it and as the 2D canvas draws it, from
+  screenshots, pixel by pixel; the margins too.
+- One row at the top of the colour scale among floor rows, moved one row a draw once past the frame's pixel row: WebGL
+  shows it in every draw (each pixel row the largest of its rows), the 2D canvas in about h / cap of them (the nearest
+  row).
+- The cursor's two elements at the pointer; the text canvas shown with "no data" only.
+- A change of the colour map: the time of the draw that follows, WebGL against 2D.
+- A lost context: the drawing goes back to 2D and still draws.
+With the drawing on the processor (--disable-gpu): Automatic draws in 2D; WebGL draws with the software renderer.
+
+    python sgram_gl_render_check.py [--out DIR]
+
+Screenshots go to --out (default: notes/framework/research_records/webgl2d_prototype/local/, ignored).
+"""
+import argparse
+import asyncio
+import base64
+import io
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from aiohttp import ClientSession, web
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import zoom_render_check as zr  # noqa: E402  (its static server, DevTools client, Edge's path and flags)
+
+READY = "typeof sgramPlot === 'object' && typeof sgAddRows === 'function' && typeof KIND_SPECTROGRAM !== 'undefined'"
+
+# Made-up messages in the gateway's format (sgAddRows: bins at 8, dx at 24, rows at 32, channel at 36, the row interval
+# at 40, the flags from 56, the levels after them padded to 4 bytes): 2048 points at 48 kHz, a row every 512 samples.
+SETUP = """(() => {
+  const BINS = 1025, DX = 48000 / 2048, RI = 512 / 48000;
+  window.__mk = (nrows, level) => {
+    const pad = (4 - nrows % 4) % 4, buf = new ArrayBuffer(56 + nrows + pad + 4 * nrows * BINS), dv = new DataView(buf);
+    dv.setUint32(0, KIND_SPECTROGRAM, true); dv.setUint32(4, 1, true); dv.setUint32(8, BINS, true);
+    dv.setFloat64(24, DX, true); dv.setUint32(32, nrows, true); dv.setUint32(36, 0, true); dv.setFloat64(40, RI, true);
+    const data = new Float32Array(buf, 56 + nrows + pad, nrows * BINS);
+    for (let j = 0; j < nrows; j++) for (let i = 0; i < BINS; i++) data[j * BINS + i] = level(j, i);
+    return buf;
+  };
+  // levels by frequency only: a slope from -130 to -10 dBFS with two narrow lines, the same in every row
+  window.__steady = (j, i) => (i === 300 || i === 301 || i === 700) ? -15 : -130 + 120 * i / BINS;
+  window.__hand = buf => { sgAddRows(buf); requestDraw("spectrogram"); };
+  return sgramPlot.visible;
+})()"""
+
+FRAMES = "new Promise(r => { let k = 3; const f = () => (--k ? requestAnimationFrame(f) : r()); requestAnimationFrame(f); })"
+
+GEOMETRY = """(() => { const P = sgramPlot, r = P.canvas.getBoundingClientRect();
+  return {x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height, l: P.m.l, t: P.m.t, pw: P.pw, ph: P.ph,
+          dpr: P.dpr, cap: sg.cap, gl: !!P.glArea}; })()"""
+
+
+def check(name, ok, detail=""):
+    zr.check(name, ok, str(detail))
+
+
+async def shot(cdp, x, y, w, h):
+    r = await cdp.call("Page.captureScreenshot", format="png",
+                       clip={"x": x, "y": y, "width": w, "height": h, "scale": 1})
+    return Image.open(io.BytesIO(base64.b64decode(r["data"]))).convert("RGB")
+
+
+def differ(a, b, tol=8):
+    """The share of pixels whose largest channel difference exceeds tol, and the largest difference."""
+    pa, pb = a.load(), b.load()
+    n = bad = worst = 0
+    for y in range(min(a.height, b.height)):
+        for x in range(min(a.width, b.width)):
+            d = max(abs(pa[x, y][c] - pb[x, y][c]) for c in range(3))
+            n += 1
+            bad += d > tol
+            worst = max(worst, d)
+    return bad / max(1, n), worst
+
+
+async def set_gl(cdp, choice):
+    await cdp.js(f"ScmDisplay.set({{gl: '{choice}'}}), true")
+    await cdp.js("requestDraw('spectrogram'), true")
+    await cdp.js(FRAMES)
+    await cdp.js(FRAMES)
+
+
+async def fill_steady(cdp):
+    await cdp.js("(() => { for (let k = 0; k < 330; k++) __hand(__mk(3, __steady)); return true; })()")
+    await cdp.js(FRAMES)
+
+
+async def plot_area(cdp, g, inset=2):
+    """The plot area's screenshot, inset by a few pixels from the frame."""
+    return await shot(cdp, g["x"] + g["l"] + inset, g["y"] + g["t"] + inset, g["pw"] - 2 * inset, g["ph"] - 2 * inset)
+
+
+async def gpu_checks(cdp, base, out):
+    await cdp.call("Emulation.setDeviceMetricsOverride", width=1400, height=900, deviceScaleFactor=1, mobile=False)
+    await zr.open_page(cdp, base, "/", READY)
+    await cdp.js(SETUP)
+    await set_gl(cdp, "auto")
+    g0 = await cdp.js(GEOMETRY)
+    # no rows yet: "no data" on the text canvas over the plot area
+    text_shown = await cdp.js("(() => { const t = sgramPlot.glArea && sgramPlot.glArea.textCanvas;"
+                              " return !!t && !t.hidden; })()")
+    check("Automatic with the graphics processor: the spectrogram drawn by WebGL (glArea)", g0["gl"], g0["gl"])
+    check("  with no rows, the text canvas over the plot area shown (no data)", text_shown, text_shown)
+    await fill_steady(cdp)
+    g = await cdp.js(GEOMETRY)
+    # the texts drawn over the plot area in one draw, recorded (none expected with rows and nothing to say)
+    texts = await cdp.js("(() => { const g = sgramPlot.glArea, f = g.fillText, log = [];"
+                         " g.fillText = (s, ...a) => { log.push(String(s)); return f(s, ...a); };"
+                         " drawSpectrogram(); g.fillText = f; return log; })()")
+    text_hidden = await cdp.js("sgramPlot.glArea.textCanvas.hidden")
+    check("  with rows and nothing to say, the text canvas hidden: nothing blended over the picture", text_hidden,
+          f"texts drawn: {texts}")
+    gl_img = await plot_area(cdp, g)
+    gl_full = await shot(cdp, g["x"], g["y"], g["w"], g["h"])
+    gl_img.save(out / "sgram_gl_plot.png")
+    gl_full.save(out / "sgram_gl_full.png")
+    await set_gl(cdp, "2d")
+    g2 = await cdp.js(GEOMETRY)
+    check("2D canvas chosen: the spectrogram drawn in 2D", not g2["gl"], g2["gl"])
+    d2_img = await plot_area(cdp, g2)
+    d2_full = await shot(cdp, g2["x"], g2["y"], g2["w"], g2["h"])
+    d2_img.save(out / "sgram_2d_plot.png")
+    d2_full.save(out / "sgram_2d_full.png")
+    share, worst = differ(gl_img, d2_img)
+    check(f"steady rows: the plot area by WebGL as by the 2D canvas (pixels differing by more than 8 of 255: "
+          f"{100 * share:.2f} %, largest {worst})", share < 0.01, f"{share:.4f}")
+    share_m, worst_m = differ(gl_full, d2_full)
+    check(f"  the whole plot with its margins (differing: {100 * share_m:.2f} %, largest {worst_m})", share_m < 0.02,
+          f"{share_m:.4f}")
+
+    # one row at the top of the colour scale among floor rows, moved one row a draw
+    for choice in ("auto", "2d"):
+        await set_gl(cdp, choice)
+        g = await cdp.js(GEOMETRY)
+        await cdp.js("(() => { const f = __mk(1, () => -150); for (let k = 0; k < sg.cap + 10; k++) sgAddRows(f);"
+                     " sgAddRows(__mk(1, () => 0)); window.__floor = f; drawSpectrogram(); return true; })()")
+        # the colour map's top (viridis: 253, 231, 37) against its bottom (68, 1, 84): red and green both above 150,
+        # also where a translucent grid line lies over the event
+        h = int(g["ph"] * g["dpr"])
+        steps = int(3 * g["cap"] / h) + 3
+        # the plot area's outermost pixel row lies under the frame (with tiles, in the margins' tile): the event moved
+        # first past two pixel rows' worth of rows
+        await cdp.js(f"(() => {{ for (let k = 0; k < {int(2 * g['cap'] / h) + 2}; k++) sgAddRows(window.__floor);"
+                     " drawSpectrogram(); return true; })()")
+        seen = 0
+        for _ in range(steps):
+            await cdp.js(FRAMES)
+            col = await shot(cdp, g["x"] + g["l"] + g["pw"] / 2, g["y"] + g["t"] + 1, 1, g["ph"] - 2)
+            px = [col.getpixel((0, yy)) for yy in range(col.height)]
+            seen += any(p[0] > 150 and p[1] > 150 for p in px)
+            await cdp.js("(() => { sgAddRows(window.__floor); drawSpectrogram(); return true; })()")
+        word = "WebGL" if choice == "auto" else "2D canvas"
+        if choice == "auto":
+            check(f"one row at 0 dBFS among floor rows, moved a row a draw: {word} shows it in every draw "
+                  f"({seen} of {steps})", seen == steps, f"{seen}/{steps}")
+        else:
+            check(f"  the 2D canvas, the nearest row: in {seen} of {steps} draws (h / cap = {h / g['cap']:.2f})",
+                  0 < seen < steps, f"{seen}/{steps}")
+
+    # the cursor's elements; the colour map's change
+    await set_gl(cdp, "auto")
+    await fill_steady(cdp)
+    g = await cdp.js(GEOMETRY)
+    hx, hy = g["l"] + 0.37 * g["pw"], g["t"] + 0.61 * g["ph"]
+    cur = await cdp.js(f"(() => {{ hover = {{plot: 'spectrogram', x: {hx}, y: {hy}}}; drawSpectrogram();"
+                       " const e = ['.sg-gl-cursor-v', '.sg-gl-cursor-h'].map(s => document.querySelector(s));"
+                       " return e.map(x => ({hidden: x.hidden, left: parseFloat(x.style.left), top: parseFloat(x.style.top)})); })()")
+    ok = len(cur) == 2 and not cur[0]["hidden"] and not cur[1]["hidden"]
+    check("the cursor: two elements shown at the pointer", ok, cur)
+    if ok:
+        ox, oy = await cdp.js("[sgramPlot.canvas.offsetLeft, sgramPlot.canvas.offsetTop]")
+        zr.check_close("  the vertical line at the pointer's x (CSS px in the plot's parent)", cur[0]["left"], hx + ox, 0.01)
+        zr.check_close("  the horizontal line at the pointer's y", cur[1]["top"], hy + oy, 0.01)
+    hidden = await cdp.js("(() => { hover = null; drawSpectrogram();"
+                          " return [...document.querySelectorAll('.sg-gl-cursor')].every(x => x.hidden); })()")
+    check("  the pointer gone: both hidden", hidden, hidden)
+    times = {}
+    for choice in ("auto", "2d"):
+        await set_gl(cdp, choice)
+        await cdp.js("drawSpectrogram(), true")
+        t = []
+        for cm in ("magma", "viridis", "inferno", "viridis", "plasma", "viridis"):
+            t.append(await cdp.js(f"(() => {{ $('sg-cmap').value = '{cm}'; const t0 = performance.now(); "
+                                  "drawSpectrogram(); return performance.now() - t0; })()"))
+        times[choice] = sorted(t)[len(t) // 2]
+    check(f"a change of the colour map: the draw after it took {times['auto']:.1f} ms with WebGL against "
+          f"{times['2d']:.1f} ms in 2D (938 rows coloured again)", times["auto"] < times["2d"] / 4,
+          f"{times['auto']:.2f} {times['2d']:.2f}")
+
+    # a lost context
+    await set_gl(cdp, "auto")
+    await cdp.js("(() => { sgramPlot.glArea.canvas.getContext('webgl2').getExtension('WEBGL_lose_context')"
+                 ".loseContext(); return true; })()")
+    await asyncio.sleep(0.3)
+    await cdp.js(FRAMES)
+    after = await cdp.js("(() => { drawSpectrogram(); return {gl: !!sgramPlot.glArea, count: sg.count}; })()")
+    check("a lost context: the spectrogram drawn in 2D again", not after["gl"], after)
+    return times
+
+
+async def cpu_checks(cdp, base):
+    await cdp.call("Emulation.setDeviceMetricsOverride", width=1400, height=900, deviceScaleFactor=1, mobile=False)
+    await zr.open_page(cdp, base, "/", READY)
+    await cdp.js(SETUP)
+    await set_gl(cdp, "auto")
+    g = await cdp.js(GEOMETRY)
+    check("drawing on the processor: Automatic draws in 2D (no WebGL on a graphics processor)", not g["gl"], g["gl"])
+    await set_gl(cdp, "webgl")
+    await fill_steady(cdp)
+    g = await cdp.js(GEOMETRY)
+    check("  WebGL chosen: drawn by WebGL with the software renderer", g["gl"], g["gl"])
+    if g["gl"]:
+        a = await plot_area(cdp, g)
+        await set_gl(cdp, "2d")
+        b = await plot_area(cdp, await cdp.js(GEOMETRY))
+        share, worst = differ(a, b)
+        check(f"  steady rows: the software renderer's picture as the 2D canvas's (differing: {100 * share:.2f} %, "
+              f"largest {worst})", share < 0.01, f"{share:.4f}")
+
+
+async def one_run(gpu, out):
+    port, cdp_port = zr.free_port(8841), zr.free_port(9301)
+    runner = web.AppRunner(zr.pages_app())
+    await runner.setup()
+    await web.TCPSite(runner, "127.0.0.1", port).start()
+    base = f"http://127.0.0.1:{port}"
+    profile = Path(tempfile.mkdtemp(prefix="scm-edge-profile-"))
+    flags = [] if gpu else ["--disable-gpu"]
+    edge = subprocess.Popen([str(zr.programs.browser()), *zr.programs.BROWSER_FLAGS, "--headless=new", *flags,
+                             "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio",
+                             f"--remote-debugging-port={cdp_port}", f"--user-data-dir={profile}",
+                             "--window-size=1400,900", "about:blank"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        async with ClientSession() as session:
+            t0 = time.monotonic()
+            while True:
+                try:
+                    targets = await (await session.get(f"http://127.0.0.1:{cdp_port}/json/list")).json()
+                    page = next(t for t in targets if t.get("type") == "page")
+                    break
+                except (OSError, StopIteration, ValueError):
+                    if time.monotonic() - t0 > 20:
+                        raise
+                    await asyncio.sleep(0.3)
+            ws = await session.ws_connect(page["webSocketDebuggerUrl"], max_msg_size=64 * 1024 * 1024)
+            cdp = zr.Cdp(ws)
+            task = asyncio.create_task(cdp.pump())
+            for method in ("Runtime.enable", "Page.enable"):
+                await cdp.call(method)
+            print("with the graphics processor allowed" if gpu else "drawing on the processor (--disable-gpu)")
+            result = await (gpu_checks(cdp, base, out) if gpu else cpu_checks(cdp, base))
+            check("no exception in the page", not cdp.exceptions, cdp.exceptions[:3])
+            task.cancel()
+            await ws.close()
+            return result
+    finally:
+        edge.terminate()
+        try:
+            edge.wait(10)
+        except subprocess.TimeoutExpired:
+            edge.kill()
+        time.sleep(0.5)
+        shutil.rmtree(profile, ignore_errors=True)
+        await runner.cleanup()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(HERE.parents[1] / "notes" / "framework" / "research_records" /
+                                         "webgl2d_prototype" / "local"))
+    args = ap.parse_args()
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    asyncio.run(one_run(True, out))
+    asyncio.run(one_run(False, out))
+    print("all checks passed" if not zr.FAILED else f"{len(zr.FAILED)} checks failed")
+    return 1 if zr.FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
