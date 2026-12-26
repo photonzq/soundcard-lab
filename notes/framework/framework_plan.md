@@ -39381,6 +39381,41 @@ under QEMU; its speed only on a board. The counter is a choice of its own: with 
 programs the virtual counter would stop the program with an illegal instruction when it measures; without it, NEON still
 serves every transform, and measuring falls back to estimating, as on ARM now.
 
+### 158.8 FFTW's CMake build is not about to gain NEON: the pull request has waited since 2022, and the packagers patch it
+
+The user asked whether the CMake build's lack of NEON is temporary. FFTW's development says it is not, at least not by
+any step upstream has taken: the gap has stood for years while the project is maintained, and the packagers who build
+FFTW with CMake carry a patch of their own.
+
+- FFTW's `master` (December 2026) still offers SIMD options for SSE, SSE2, AVX and AVX2 only
+  (<https://raw.githubusercontent.com/FFTW/fftw3/master/CMakeLists.txt>). The CMake changes of 2026 were a newer minimum
+  CMake version (#386, April) and OpenMP in modern syntax (#382, May).
+- Pull request #275, "CMake: added Neon support" (<https://github.com/FFTW/fftw3/pull/275>), opened on 9 March 2022,
+  adds the option `ENABLE_NEON`, the neon codelet folders and `#cmakedefine HAVE_NEON` in `cmake.config.h.in`, 33 lines
+  added and 19 removed in two files. Users asked for it to be merged in 2022, 2023, 2024 and 2025; no maintainer has
+  answered, and GitHub shows it as no longer merging cleanly. A second pull request, #313, "add ENABLE_NEON cmake
+  option" (<https://github.com/FFTW/fftw3/pull/313>), was closed unmerged in February 2023 without a word.
+- The project is not dormant: FFTW 3.3.11 came out on 21 April 2026, and fixes were merged until October 2026
+  (<https://github.com/FFTW/fftw3/commits/master>). Its ARM work went into configure: the commit "Various ARM fixes"
+  (4fca9817, 23 April 2026) turned the cycle counter on by default on Linux and fixed SVE's detection, in `configure.ac`
+  and `kernel/cycle.h`, not in `CMakeLists.txt`. That follows the maintainers' issue #287 of 2022, which proposed the
+  counter by default because users "might not know to enable it otherwise" and an unavailable register would "fail
+  loudly (crash)" (<https://github.com/FFTW/fftw3/issues/287>). FFTW's 3.3.7 notes call the CMake build experimental and
+  meant for Windows (<https://www.fftw.org/release-notes.html>).
+- The packagers patch it themselves. vcpkg, which builds FFTW with CMake, applies the commit of #275 as `neon.patch` and
+  passes `-DENABLE_NEON=ON` for double precision on arm64 when its feature `neon` is chosen, merged on 14 May 2025
+  (<https://github.com/microsoft/vcpkg/pull/45222>,
+  <https://raw.githubusercontent.com/microsoft/vcpkg/master/ports/fftw3/neon.patch>). NixOS, which builds with
+  configure, turned NEON on for AArch64 in February 2026, its maintainers measuring about 10 % faster transforms on most
+  of their arm64 machines with FFTW 3.3.10 (<https://github.com/NixOS/nixpkgs/pull/484649>, and their comment in
+  <https://github.com/FFTW/fftw3/issues/129>).
+
+For the program this settles the route of 158.7: the dependency script would apply a patch of its own, the text of #275
+that vcpkg uses (it does not touch the cycle counter) with a definition of `HAVE_ARMV8_CNTVCT_EL0` beside it if the
+counter is wanted, as `fftw_version.cmake` already corrects FFTW's version. Waiting for upstream would mean waiting on a
+pull request that has had no answer in nearly five years. A move to FFTW 3.3.11 would not remove the need: its CMake
+build has no NEON either, and its counter by default is configure's alone.
+
 ## 159. On Android the computation and the gateway carry over, and the way to the USB interface sets the effort
 
 The user asked how difficult it would be to bring the engine and the gateway to Android, leaving the pages aside,
