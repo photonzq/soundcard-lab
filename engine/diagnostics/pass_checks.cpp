@@ -779,6 +779,86 @@ static void check_requests() {
     gen_free(&st);
 }
 
+// ---- an input of the same callback: the margin left out (framework_plan.md, Section 160.3, case C) ------------------
+
+// The order of an ASIO buffer switch: the input packet of the frames n to n + P - 1 is ingested, then the output block
+// from n renders, with the output's index equal to the input's. The shortfall is then 0 in every block. With the input
+// marked as of the same callback the offset is that shortfall alone; unmarked, it adds the margin, as for two threads.
+// A latency set is refused only below the shortfall when marked, and below the shortfall plus the margin otherwise.
+static void run_callback_order(Sim* s, double gain, uint64_t steps) {
+    gen_add_pass(&s->gen, 0x3u, 0, PASS_RAW, gain, s->n_out, UINT64_MAX, 0);
+    for (uint64_t j = 0; j < steps; ++j) {
+        capture(s, Sim::P);
+        render(s);
+    }
+}
+
+static void check_same_callback() {
+    std::printf("an input of the same callback (ASIO): the margin left out of the offset\n");
+    const double gain = 0.5;
+    const uint32_t R = 48;  // min(margin 96 frames, ramp_max 48): the ramps keep the margin
+    {
+        Sim s;
+        if (!sim_init(&s, 48000, 0.002, 0.0, 48)) {
+            check("set-up", 0, 1, 0);
+            return;
+        }
+        s.pin->same_callback = true;
+        run_callback_order(&s, gain, 160);  // 1.6 s
+        PassStatus st;
+        pass_status(&s.pass, &st);
+        check("same callback: playing (2)", st.state, PASS_PLAYING, 0);
+        check("same callback: least offset 0 (frames)", static_cast<double>(st.least), 0, 0);
+        check("same callback: L = least, the margin left out (frames)", static_cast<double>(st.L), 0, 0);
+        check("same callback: headroom 0 (frames)", static_cast<double>(st.headroom_min), 0, 0);
+        check("same callback: no missing frames", static_cast<double>(st.missing), 0, 0);
+        check("same callback: no drift (frames)", static_cast<double>(st.drift), 0, 0);
+        uint64_t ev_index = 0;
+        check("same callback: one offset event", count_events(&s, EV_PASS_OFFSET, &ev_index, nullptr), 1, 0);
+        double worst = 0.0;
+        uint64_t compared = 0;
+        for (uint64_t k = ev_index + R; k < s.n_out; ++k) {
+            const float ref = static_cast<float>(gain * input_value(k, 0));
+            for (uint32_t c = 0; c < Sim::C; ++c) worst = std::fmax(worst, std::fabs(out_value(&s, k, c) - ref));
+            ++compared;
+        }
+        check("same callback: output = gain x input(n), the same frame (largest difference)", worst, 0.0, 0.0);
+        check("same callback: frames compared after the ramp-in, more than 0.5 s", compared > 24000 ? 1 : 0, 1, 0);
+        sim_free(&s);
+    }
+    {
+        Sim s;
+        if (!sim_init(&s, 48000, 0.002, 0.0, 48)) {
+            check("set-up", 0, 1, 0);
+            return;
+        }
+        run_callback_order(&s, gain, 160);
+        PassStatus st;
+        pass_status(&s.pass, &st);
+        check("two threads, same schedule: L = least + margin (frames)", static_cast<double>(st.L), 96, 0);
+        sim_free(&s);
+    }
+    // a latency of 0.5 ms (24 frames), below the least plus the margin of 2 ms but not below the least
+    for (int marked = 1; marked >= 0; --marked) {
+        Sim s;
+        if (!sim_init(&s, 48000, 0.002, 0.0005, 48)) {
+            check("set-up", 0, 1, 0);
+            return;
+        }
+        s.pin->same_callback = marked != 0;
+        run_callback_order(&s, gain, 160);
+        PassStatus st;
+        pass_status(&s.pass, &st);
+        if (marked) {
+            check("same callback: a latency of 24 frames plays (2)", st.state, PASS_PLAYING, 0);
+            check("same callback: L = the latency set (frames)", static_cast<double>(st.L), 24, 0);
+        } else {
+            check("two threads: a latency of 24 frames is refused (3)", st.state, PASS_REFUSED, 0);
+        }
+        sim_free(&s);
+    }
+}
+
 int main() {
     std::printf("checks of the pass-through and the control outputs\n");
     check_loopback();
@@ -792,6 +872,7 @@ int main() {
     check_muted_swap();
     check_control();
     check_requests();
+    check_same_callback();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;
 }

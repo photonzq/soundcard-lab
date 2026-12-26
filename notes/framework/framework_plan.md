@@ -40034,3 +40034,28 @@ The E2x2 is cabled from output 1 to input 1 and from output 2 to input 2 already
 new cabling, only the pass-through row of input 1 crossed to output 2 and no tone on output 2. At 256 frames and
 192 kHz Eq. (556) with the measured loop predicts 8.06 ms with the default margin and 6.06 ms with none. The check has
 not been run.
+
+### 160.5 The user's choice, case C: the margin left out on an ASIO stream, as built
+
+The user chose case C of Section 160.3: on an ASIO stream the engine leaves the margin out of the pass-through's
+offset, and under WASAPI and ALSA the margin keeps its meaning. The pass-through's input carries a flag,
+`PassInput::same_callback` (`engine/src/passthrough.h`), which the main thread sets from `asio_mode()` each time it
+hands over an input (`pass_attach`, `engine/apps/engine_main.cpp`). Choosing an ASIO driver opens it for both
+directions (Section 110.19), and every switch to or from a driver hands the input over again after the streams are up
+(`streams_after`), so the flag follows the streams. In `pass_block` (`engine/src/passthrough.cpp`) the margin in the
+offset is $m_\mathrm{off} = 0$ for such an input and $T_m f_s$ otherwise; it sets $L = \max s + m_\mathrm{off}$, the
+check of the reserve after idle and the refusal of a latency set. The full margin still sets the ramps at missing
+frames, $R = \min(T_m f_s, \text{the generator's ramp})$, and the drift's limit, since a jump in the driver's position
+still leaves a gap that is ramped and a drift would still be a fault. The Margin's information on the Generator page
+and the interface note (Section 23) say this. With the shortfall 0 in the callback, the latency is Eq. (556) with
+$T_m = 0$, the last column of Table 381: 6.06 ms at 256 frames and 192 kHz with the measured loop.
+
+**Checks.** `engine/diagnostics/pass_checks.cpp` gains `check_same_callback`, a schedule in the order of a buffer
+switch: a packet of 480 frames ingested, then a block of 480 frames rendered from the same index, for 1.6 s at 48 kHz.
+With the input marked, the pass-through plays after its second with the least offset 0, $L = 0$, the headroom 0, no
+missing frame and no drift, and the output equals the gain times the input of the same frame exactly over more than
+0.5 s after the ramp-in. The same schedule unmarked gives $L = 96$ frames, the least plus the margin of 2 ms. A latency
+of 0.5 ms (24 frames), below the least plus that margin, plays with $L = 24$ when marked and is refused when not. All
+165 checks of the program pass, 13 of them new, and `pass_checks` and the engine build with 0 warnings (MSVC release
+with ASIO). Not done: the cable check of Section 160.4 on the E2x2, and a build on Linux, where no ASIO stream exists
+and the flag stays false.

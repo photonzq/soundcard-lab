@@ -283,11 +283,16 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
         if (uses[r]) w = std::min(w, views[r]->ring.counts->write_count.load(std::memory_order_acquire));
     const int64_t need = static_cast<int64_t>(n0 + frames) - static_cast<int64_t>(w);  // L must be at least this
     const int64_t m = static_cast<int64_t>(std::llround(p->cfg.margin_s * fs));
+    // The margin in the offset, m_off, covers the jitter between the capture and the render thread. An input ingested
+    // in the same driver callback, before this render (an ASIO stream), has none: the margin is left out of L, of the
+    // check after idle and of the refusal below (framework plan, Section 160.3, case C). The ramps and the drift's
+    // limit keep m.
+    const int64_t m_off = in->same_callback ? 0 : m;
     // Capture and playback can advance by different amounts while no source reads the input. Check
     // the reserve before playing the first block back. Never move a running loop in response to jitter.
     if (p->resume_pending) {
         p->resume_pending = false;
-        if (p->L < need + m) {
+        if (p->L < need + m_off) {
             reset_timing(p);
         } else {
             // The idle interval supplied no headroom samples. Start a full window for the drift check.
@@ -306,7 +311,7 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
         if (n0 + frames >= p->measure_end) {
             if (p->cfg.latency_s > 0.0) {
                 const int64_t Lf = static_cast<int64_t>(std::llround(p->cfg.latency_s * fs - p->cfg.delta));
-                if (Lf < p->least + m) {
+                if (Lf < p->least + m_off) {
                     p->state = PASS_REFUSED;
                     p->L = Lf;
                 } else {
@@ -315,7 +320,7 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
                 }
             } else {
                 p->state = PASS_PLAYING;
-                p->L = p->least + m;
+                p->L = p->least + m_off;
             }
             event_write(events, stream_id, EV_PASS_OFFSET, n0, qpc_100ns, session, static_cast<uint64_t>(p->L),
                         static_cast<uint64_t>(p->least), p->state == PASS_REFUSED ? "refused" : "playing");

@@ -6553,6 +6553,13 @@ A latency set by the user gives $L = \mathrm{round}(\mathrm{latency} \cdot f_s -
 margin. Without a measured $\Delta$ (code 35 never sent, so $\Delta = 0$), $D$ leaves out the latency of the converters
 and the drivers, up to 32 ms on this computer (Section 30.7 of the plan).
 
+**On an ASIO stream the margin is left out of the offset** (plan, Section 160.3, the user's case C). One driver
+callback there ingests the input before it renders the output, so the least offset is the same in every callback,
+0 frames, and $L$ is the least offset itself; the refusal of a latency set and the check after idle use no margin
+either. The margin still sets the ramps at missing frames and the limit of `EV_PASS_DRIFT`. Under WASAPI and ALSA, the
+duplex thread included, it keeps its meaning. The main thread marks the pass-through's input as of the same callback
+whenever it hands over an input while the engine runs on an ASIO driver (`PassInput::same_callback`).
+
 ### 23.3 The events
 
 | Code | Name | `index` | `arg0` | `arg1` | `text` |

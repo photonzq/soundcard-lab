@@ -1670,6 +1670,9 @@ int main(int argc, char** argv) {
             std::printf("the pass-through could not be set up for this input\n");
             return;
         }
+        // On ASIO one driver serves both directions, and its callback ingests the input before it renders the output
+        // (asio_core.h): the pass-through then leaves the margin out of its offset (framework_plan.md, Section 160).
+        pin->same_callback = asio_mode();
         PassInput* old = nullptr;
         const bool running = rslot >= 0 && render.joinable() && rend.load() < 0;
         if (pass_swap_input(g_pass, pin, running, kPassWaitMs, &old)) pass_input_free(old);

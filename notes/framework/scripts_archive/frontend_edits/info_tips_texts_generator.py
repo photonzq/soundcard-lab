@@ -201,7 +201,10 @@ every block of that second found its input frames captured), so that the input f
 reads them: with Latency 0 the offset is $L=L_\mathrm{min}+\mathrm{round}\left(T_m f_s\right)$, $f_s$ being the sample
 rate. A shorter margin lowers the latency by the difference and makes missing frames, played as silence, likelier when
 the capture thread wakes late. The ramps at missing frames last $T_m$, at most the engine's ramp (10 ms unless set when
-the engine starts)."""
+the engine starts). On an ASIO driver the margin is left out of the offset, $L=L_\mathrm{min}$, 0 frames
+there: the driver's callback takes in each input buffer before it fills the output buffer that plays next, so no input
+frame can come late, and the latency is the driver's round trip alone. A Latency set is then refused only below
+$L_\mathrm{min}$, and the margin sets only the ramps."""
 
 TIPS["generator.html", "d-platency-help"] = r"""With 0 the offset is $L=L_\mathrm{min}+\mathrm{round}\left(T_m f_s\right)$
 frames, the least the interface allows, measured each time the pass-through starts, plus the Margin $T_m$; output frame

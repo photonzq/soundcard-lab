@@ -13,6 +13,10 @@
 // T_m, or, when the user set a latency, to round(latency * fs - Delta), refused if that is below the least plus the
 // margin. The sources play silence while it measures. Switching between raw alone and a route using a separate
 // filtered stream starts a new measurement. After idle we reuse L only if the first block still has the margin.
+// An input ingested in the same driver callback as the output, before the output renders (an ASIO stream; framework
+// plan, Section 160), meets no jitter between two threads: its least offset is the same in every callback, 0 where the
+// rings and the output count from the same switch. The margin is then left out of L, of the check after idle and of
+// the refusal of a latency set (the user's case C of Section 160.3); it still sets the ramps and the drift's limit.
 //
 // Missing frames. Each block, the render thread copies the frames n0 - L ... n0 - L + frames - 1 of every ring that a
 // source reads, plus up to R frames beyond (the lookahead), with the lossy reader (ring.h, Eq. 7), which never waits.
@@ -58,6 +62,9 @@ struct PassInput {
     uint8_t* status[2];      // cap entries: 0 missing, 1 data, 2 not arrived yet (lookahead only)
     BlockRecord* recs;
     uint64_t recs_cap;
+    // Set by the main thread before the input is handed over: the input's frames are ingested in the same driver
+    // callback as the output, before it renders (an ASIO stream), so that the margin is left out (Section 160).
+    bool same_callback;
 };
 
 // Make an input of a capture stream (filtered may be null), with buffers for blocks of up to cap_frames frames.
@@ -69,7 +76,8 @@ enum PassStateCode : uint32_t {
     PASS_OFF = 0,           // no pass-through source plays
     PASS_MEASURING = 1,     // measuring the least offset; the sources play silence
     PASS_PLAYING = 2,
-    PASS_REFUSED = 3,       // the latency set is below the least the interface allows plus the margin: silence
+    PASS_REFUSED = 3,       // the latency set is below the least the interface allows plus the margin (no margin
+                            // for an input of the same callback): silence
     PASS_NO_INPUT = 4,      // no input stream
     PASS_RATE_DIFFERS = 5,  // the input's sample rate differs from the output's: silence
 };
