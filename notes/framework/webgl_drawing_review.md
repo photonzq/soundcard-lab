@@ -340,6 +340,10 @@ placement between draws; the orientation, which enters only that drawing (`class
 (`glColKey`) and in 2D (`sg.key`), while a stale mirror or a new context still rebuilds. The rebuild reduces each
 kept row straight into its slot of the texture's store (`rowTarget`), sent at the flush in a run or two of slots, so
 that the array of the whole ring is not made: 30 MiB less during a rebuild at this section's $F = 1920$, $C = 4096$.
+`sgReduce` writes all $F$ columns of a slot, so a rebuilt slot keeps nothing of its old levels. The slots past
+`count` keep the levels the store held, since `alloc` at an unchanged size keeps the store as it was; the shader
+reads no slot past `count`, so they never show, and anything that comes to read the whole ring needs `alloc` to
+clear the store first.
 
 ### 3. Skip unchanged work on the waterfall page
 
