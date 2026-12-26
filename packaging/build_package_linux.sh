@@ -10,23 +10,28 @@
 # (libasound2-dev or alsa-lib-devel) and wget or curl. The package runs on distributions whose glibc is at least as new
 # as the build machine's.
 #
-#   build_package_linux.sh [--compiler gcc|clang] [--fresh]
+#   build_package_linux.sh [--compiler gcc|clang] [--fresh] [--debug-files]
 #
 # --compiler clang builds it with LLVM's clang and lld (BUILDING.md, "A build with LLVM"): the libraries built with
 # clang in $HOME/soundcard-deps/install-clang (build_deps_linux.sh --compiler clang), the preset package-linux-clang
 # and its build folder $HOME/soundcard-package-build/linux-clang; the archive's name ends in -clang. gcc, the default,
-# builds as above. --fresh configures the build folder afresh.
+# builds as above. --fresh configures the build folder afresh. --debug-files also writes the programs' debug
+# information beside the package, in an archive named as the package's with -debug added (CMake's option
+# SCM_DEBUG_FILES, off by default; BUILDING.md, "A package to redistribute").
 set -eu
 cd "$(dirname "$0")/.."
 COMPILER=gcc
 FRESH=""
+DEBUG_FILES=OFF
 while [ $# -gt 0 ]; do
     case "$1" in
         --compiler)
             [ $# -ge 2 ] || { echo "build_package_linux.sh: --compiler needs gcc or clang" >&2; exit 1; }
             COMPILER=$2; shift 2 ;;
         --fresh) FRESH="--fresh"; shift ;;
-        *) echo "build_package_linux.sh: unknown option $1 ([--compiler gcc|clang] [--fresh])" >&2; exit 1 ;;
+        --debug-files) DEBUG_FILES=ON; shift ;;
+        *) echo "build_package_linux.sh: unknown option $1 ([--compiler gcc|clang] [--fresh] [--debug-files])" >&2
+           exit 1 ;;
     esac
 done
 case "$COMPILER" in
@@ -61,6 +66,9 @@ if [ -z "$FRESH" ] && [ -f "$BUILD/CMakeCache.txt" ]; then
         FRESH="--fresh"
     fi
 fi
-cmake --preset "$PRESET" $FRESH
+cmake --preset "$PRESET" $FRESH -DSCM_DEBUG_FILES=$DEBUG_FILES
 cmake --build --preset "$PRESET"
 cmake --build --preset "$PRESET" --target package
+if [ "$DEBUG_FILES" = ON ]; then
+    cmake --build --preset "$PRESET" --target debug_files
+fi

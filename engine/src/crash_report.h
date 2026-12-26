@@ -3,7 +3,9 @@
 // signal and the faulting address, gives the registers at the crash, and then the faulting stack, each frame as its
 // module and its offset in the module, and its function and line where symbols can be had (a program built without
 // debug information has none of its own, so release builds give module and offset: from those and the same build, a
-// map file or a debugger finds the function). It runs inside a process that has already failed, so it is best effort:
+// map file or a debugger finds the function; on Windows the PDB files of the option SCM_DEBUG_FILES, put beside the
+// programs, let the report name it, and on Linux addr2line finds it in their debug files). It runs inside a process
+// that has already failed, so it is best effort:
 // on Windows it walks the stack with DbgHelp, which may allocate; on Linux it uses only calls that do not, the stack from
 // backtrace() written by backtrace_symbols_fd(). A stack overflow on Windows gets its line and the registers without the
 // walk, since the overflowed thread has no stack left for it. Afterwards the crash goes on as before: on Windows the

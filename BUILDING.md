@@ -337,6 +337,18 @@ into that folder's `src` with Windows' own `curl` and checks with `certutil`.
 `packaging/build_deps_linux.sh` into `~/soundcard-deps/install` (it downloads with wget or curl). The package runs on
 distributions whose glibc is at least as new as the build computer's, so an older build computer reaches more systems.
 
+**Debug files.** With `--debug-files` either script also compiles the programs with debug information (CMake's
+option `SCM_DEBUG_FILES`, off by default while the program still changes quickly) and writes beside the package
+`soundcardlab-<version>-<system>-debug.tar.gz` (`.zip` on Windows): each program's debug information in the package's
+layout, by `objcopy --only-keep-debug` on Linux and the linker's PDB files on Windows, with a README. The package
+carries no debug information either way (its Linux programs stripped, no PDB file in the Windows one, whose programs
+hold only their PDB's name), and the code compiled is the same; the build takes longer, and turning the option on or
+off compiles everything again. A crash report gives each frame as a module and an offset: on Linux
+`addr2line -f -C -i -e bin/engine.debug <offset>` gives the function, file and line; on Windows the PDB files put
+beside the programs let the report name them itself. The files fit their build alone, so they are kept beside each
+release that is handed out, not in it; the Linux ones name the sources as `/src`, the PDB files keep the build
+computer's folders (`notes/framework/framework_plan.md`, Section 43.3).
+
 Unpacked anywhere, the zip runs by double-clicking `soundcardlab.exe`, and the archive for Linux with `./soundcardlab`.
 
 The scripts can be run from any folder. `packaging/package_check_windows.py` and `packaging/package_check_linux.py`

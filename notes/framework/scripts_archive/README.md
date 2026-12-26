@@ -2212,6 +2212,15 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `pulse_check/insert_section128.py` | Section 128 at the plan's end and these rows. Run from the repository root. | Historical |
 | `pulse_check/reflow_section128.py` | After the insert: the paragraph of 128.1 whose formula was split across two lines reflowed at 120 characters. Run from the repository root. | Historical |
 
+## Debug files beside the package (`debug_files/`, plan Section 43.3, item 5)
+
+| Script | What it did | Status |
+|---|---|---|
+| `debug_files/add_debug_files.py` | The option `SCM_DEBUG_FILES` (off by default) and the target `debug_files` in the root `CMakeLists.txt`, `packaging/README-debug.txt`, `--debug-files` in both package scripts, the crash report's search of its own folder for a PDB, and BUILDING.md's paragraph. Argument: the source tree. | Historical |
+| `debug_files/test_debug_files_windows.cmd` | The Windows package built with the option on in a folder of its own, the debug zip, and `crash_report_check`'s crashing copy's report. Arguments: the source tree, the build folder, the log folder. | Current |
+| `debug_files/test_debug_files_linux.sh` | The same on Linux, at low priority, then the programs stripped, the build IDs, `addr2line` on `engine.debug` and on the crash report's frames, and no home folder in the debug information. Arguments: the source tree, the build folder, the log folder. | Current |
+| `debug_files/debug_files_notes.py` | Section 43.3, item 5, Section 43.4 and Table 84 as built, and these rows. Run from the repository root. | Historical |
+
 ## The modulation dialog filled exactly (`genmod_dialog/`, interfaces.md Section 42.4)
 
 | Script | What it did | Status |

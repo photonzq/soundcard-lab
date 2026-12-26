@@ -38,6 +38,31 @@ endif()
 # No path of the build computer in the programs: the gateway finds the pages beside itself (gateway/src/main.cpp).
 set(GATEWAY_SOURCE_WEB OFF)
 
+# ---- debug files, off by default (notes/framework/framework_plan.md, Section 43.3, item 5) ---------------------------
+# With SCM_DEBUG_FILES the programs are compiled with debug information, which the package itself never carries (CPack
+# strips the Linux programs; on Windows it stays in the PDB files): the target debug_files writes it beside the package,
+# <package>-debug.tar.gz (.zip on Windows), so that a crash report's module and offset can be read as a function, a file
+# and a line. Neither -g nor /Zi changes the code compiled; only the build takes longer. Off while the program is still
+# changing fast (the user's choice); the package scripts take --debug-files.
+option(SCM_DEBUG_FILES "Write the programs' debug information to files beside the package (not into it)" OFF)
+if(SCM_DEBUG_FILES)
+    if(MSVC)
+        set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT ProgramDatabase)  # /Zi (policy CMP0141)
+        # /DEBUG writes the PDB and would turn off /OPT:REF and /OPT:ICF, which a release link has: both given again.
+        # /PDBALTPATH writes the PDB's file name alone into the program, not the build computer's folder.
+        add_link_options(/DEBUG /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%)
+    else()
+        # The source, build and home folders written as /src, /build and ~ in the debug information, so that it names
+        # no folder of the build computer and addr2line prints /src/engine/...; -fdebug-prefix-map changes the debug
+        # information alone, not __FILE__, and the last map that matches wins, so the home folder's comes first.
+        if(DEFINED ENV{HOME} AND NOT "$ENV{HOME}" STREQUAL "")
+            add_compile_options("-fdebug-prefix-map=$ENV{HOME}=~")
+        endif()
+        add_compile_options(-g "-fdebug-prefix-map=${CMAKE_BINARY_DIR}=/build"
+                            "-fdebug-prefix-map=${CMAKE_SOURCE_DIR}=/src")
+    endif()
+endif()
+
 add_subdirectory(engine)
 add_subdirectory(gateway)
 add_subdirectory(launcher)
@@ -128,4 +153,50 @@ set(SCM_PACKAGE_SUFFIX "" CACHE STRING "A word appended to the archive's name, s
 set(CPACK_PACKAGE_FILE_NAME "soundcardlab-${scm_file_version}-${scm_system}${SCM_PACKAGE_SUFFIX}")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)  # the archive unpacks into one folder of that name
 set(CPACK_STRIP_FILES ON)
+# the package's name kept for the debug files: include(CPack) leaves the source package's in CPACK_PACKAGE_FILE_NAME
+set(scm_package_name "${CPACK_PACKAGE_FILE_NAME}")
 include(CPack)
+
+# ---- the debug files beside the package (SCM_DEBUG_FILES) ------------------------------------------------------------
+#   <package>-debug/          in the package's layout, each program's debug information:
+#     soundcardlab.debug, bin/engine.debug, ...     on Linux, by objcopy --only-keep-debug, with the program's build ID
+#     soundcardlab.pdb, bin/engine.pdb, ...         on Windows, the linker's PDB files
+#     README.txt                                     how a crash report is read with them (packaging/README-debug.txt)
+#   cmake --build --preset package-linux --target debug_files    -> <package>-debug.tar.gz (.zip on Windows)
+if(SCM_DEBUG_FILES)
+    set(scm_debug_name "${scm_package_name}-debug")
+    set(scm_debug_programs launcher engine gateway recorder)
+    if(ENGINE_FFTW)
+        list(APPEND scm_debug_programs fft_wisdom)
+    endif()
+    set(scm_debug_steps
+        COMMAND "${CMAKE_COMMAND}" -E rm -rf "${scm_debug_name}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${scm_debug_name}/bin"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/packaging/README-debug.txt"
+                "${scm_debug_name}/README.txt")
+    foreach(program IN LISTS scm_debug_programs)
+        if(program STREQUAL "launcher")
+            set(folder "")
+        else()
+            set(folder "bin/")
+        endif()
+        if(MSVC)
+            list(APPEND scm_debug_steps
+                 COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_PDB_FILE:${program}>" "${scm_debug_name}/${folder}")
+        else()
+            list(APPEND scm_debug_steps
+                 COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug --compress-debug-sections "$<TARGET_FILE:${program}>"
+                         "${scm_debug_name}/${folder}$<TARGET_FILE_NAME:${program}>.debug")
+        endif()
+    endforeach()
+    if(WIN32)
+        list(APPEND scm_debug_steps
+             COMMAND "${CMAKE_COMMAND}" -E tar cf "${scm_debug_name}.zip" --format=zip "${scm_debug_name}")
+    else()
+        list(APPEND scm_debug_steps
+             COMMAND "${CMAKE_COMMAND}" -E tar czf "${scm_debug_name}.tar.gz" "${scm_debug_name}")
+    endif()
+    add_custom_target(debug_files ${scm_debug_steps} WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+                      COMMENT "Writing ${scm_debug_name} beside the package" VERBATIM)
+    add_dependencies(debug_files ${scm_debug_programs})
+endif()

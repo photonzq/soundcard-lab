@@ -109,6 +109,17 @@ static __declspec(noinline) void crash_report_stack(const CONTEXT* c) {
     HANDLE proc = GetCurrentProcess(), thread = GetCurrentThread();
     SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
     SymInitialize(proc, nullptr, TRUE);
+    // the program's own folder after DbgHelp's default path (the working folder, _NT_SYMBOL_PATH): the PDB files of
+    // the option SCM_DEBUG_FILES (BUILDING.md) are put beside the programs, which name them without a folder
+    char search[4 * MAX_PATH] = {}, self[MAX_PATH] = {};
+    if (SymGetSearchPath(proc, search, MAX_PATH) && GetModuleFileNameA(nullptr, self, MAX_PATH) > 0) {
+        if (char* slash = std::strrchr(self, '\\')) *slash = 0;
+        if (std::strlen(search) + std::strlen(self) + 2 < sizeof(search)) {
+            if (search[0] != 0) std::strcat(search, ";");
+            std::strcat(search, self);
+            SymSetSearchPath(proc, search);
+        }
+    }
     CONTEXT ctx = *c;
     STACKFRAME64 f = {};
 #if defined(_M_X64)

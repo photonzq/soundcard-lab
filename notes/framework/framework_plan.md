@@ -8674,6 +8674,23 @@ or network.
    stripped or not, as a small program built both ways shows (`scripts_archive/release_symbols_check.sh`). The
    function is then found by `addr2line` in the unstripped program of the same build, which only the build folder
    keeps, until the next build; `strip` leaves the build ID, by which that program can be told.
+   The user chose an option, off by default while the program still changes quickly: `SCM_DEBUG_FILES` in the root
+   `CMakeLists.txt`, which both package scripts turn on with `--debug-files` (BUILDING.md, "A package to
+   redistribute"). On, it compiles with `-g` (GCC and clang), the source, build and home folders written as `/src`,
+   `/build` and `~`, or with `/Zi` and `/DEBUG /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%` (MSVC); the target `debug_files`
+   then writes, beside the package, an archive named as the package's with `-debug` added: each program's
+   `objcopy --only-keep-debug` file, or its PDB, in the package's layout, with a README (`packaging/README-debug.txt`).
+   The package carries no debug information either way (on Windows each program holds its PDB's name alone), and
+   the code is the same: three files compiled with and without `-g` (the engine's generator and modulation, the
+   gateway's modulation) have all 26 code sections identical byte for byte. On Linux (GCC 13.3)
+   the debug archive takes 32.8 MB beside the package's 12.6 MB, the gateway's debug file 26.3 MB of it; each debug
+   file has its program's build ID, and `addr2line` reads a crash report's offsets as `crash_report_signal` at
+   `/src/engine/src/crash_report.cpp:400` and `main` at `/src/gateway/checks/crash_report_check.cpp:130`, with no home
+   folder in the debug information. On Windows the zip of PDB files takes 17.8 MB beside the package's 7.9 MB;
+   each program names its PDB without a folder, and the crash report now adds the program's own folder to
+   DbgHelp's search path, so that with the PDB files beside the programs it names `main+0x8a` and
+   `crash_report_check.cpp:130` from any working folder (`crash_report_check` passes). The PDB files keep the build
+   computer's folders.
 
 Two optimisations are not advised. Instructions of newer processors (`/arch:AVX2`, `-march=native`) would make the
 programs stop at once on computers without them, for gains only in loops the compiler can vectorise. Fast
@@ -8683,7 +8700,8 @@ NaN can silently vanish.
 
 ### 43.4 Decisions left to the user
 
-Table 84 lists the decisions with their cases and consequences; none is made.
+Table 84 lists the decisions with their cases and consequences; the user has made one, the debug symbols' (an
+option, off by default; Section 43.3, item 5).
 
 *Table 84. The decisions of optimising the release package, with their cases.*
 
@@ -8704,6 +8722,7 @@ Table 84 lists the decisions with their cases and consequences; none is made.
 | | Link-time optimisation on both | Smaller and possibly faster programs, a longer build; gains to measure |
 | Debug symbols | None built, the Linux programs stripped, as now | A crash dump cannot be read; a crash report's module and offset name a function only while the build folder keeps the unstripped programs |
 | | Built, kept beside each release, not shipped | A crash dump can be read; the package unchanged |
+| | An option, off by default, on with the package scripts' `--debug-files` (the user's choice) | As the first case until it is turned on, then as the second; a longer build |
 
 ## 44. A time channel: a GPS pulse recorded beside the signal (planned)
 
