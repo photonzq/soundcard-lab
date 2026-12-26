@@ -42,6 +42,8 @@ function loopMargins(freqs, magDb, phaseDeg, criticalDeg) {
         if (!ok(i) || !ok(i + 1)) continue;
         const la = Math.log10(freqs[i]), lb = Math.log10(freqs[i + 1]);
         const ma = magDb[i], mb = magDb[i + 1];
+        // Follow the shortest arc from da to db. Both endpoints must stay on that same branch
+        // when testing for a zero crossing. A phase step beyond half a turn can hide a crossing.
         const step = wrap180(phaseDeg[i + 1] - phaseDeg[i]);
         const da = wrap180(phaseDeg[i] - criticalDeg), db = da + step;
         if ((ma > 0 && mb <= 0) || (ma < 0 && mb >= 0)) {

@@ -104,6 +104,8 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
     }
     std::vector<double> x(nfft), spec(2 * (nfft / 2 + 1)), work(nfft);
     std::vector<std::vector<double>> power(static_cast<size_t>(K) + 1);
+    // All windows use the same peak as H1. The sweep passes k*f exactly L*ln(k) seconds after f,
+    // so division shifts the k-th response that far earlier. Subtract np to include its leading taper.
     const int64_t t1 = imp.peak_frame;
     for (int k = 1; k <= K; ++k) {
         const int64_t start = t1 - std::llround(L * std::log(static_cast<double>(k)) * fs) - np;
@@ -184,6 +186,8 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
         for (size_t i = 0; present && i < m; ++i) {
             const double f = h.freq_hz[i];
             if (f < f_lo * (1.0 - 1e-12) || f > hk.high_hz * (1.0 + 1e-12)) continue;
+            // The plot uses the driving frequency f. The k-th harmonic was received at k*f, so its
+            // power and input-filter correction both use k*f while the fundamental uses f.
             const double pk = band_power(power[static_cast<size_t>(k)], df, k * f);
             if (!(p1[i] > 0.0) || !std::isfinite(pk)) continue;
             double hd = std::sqrt(pk / p1[i]);

@@ -4647,6 +4647,8 @@ int main(int argc, char** argv) {
                 }
                 // Tones and sources may play beside the excitation (interfaces.md, Section 8.5); the gateway warns when
                 // they share its outputs. iargs[1]: the output channel, and in bits 32 to 63 a mask of outputs.
+                // Command 73 maps orders outside 10..17 to zero before prepare_sweep checks 4..20.
+                // The ring and result capacities impose separate limits on the period in frames.
                 const auto order = r->args[7] >= 10 && r->args[7] <= 17 ? static_cast<uint32_t>(r->args[7]) : 0u;
                 // Command 73's iargs[0]: the periods averaged, and bit 16 set when the level is the rms (interfaces.md,
                 // Section 13); command 70's: the point count.

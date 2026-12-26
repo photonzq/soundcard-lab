@@ -24,6 +24,8 @@ static bool regularised_divide(double* X, const double* Y, uint32_t n_fft, doubl
     // This solves the per-bin problem min_H |X H - Y|^2 + eps |H|^2. In the noiseless case Y = H_true X,
     // the result is H_true times |X|^2/(|X|^2 + eps). Weak reference bins shrink toward zero, and the
     // higher penalty outside the requested band suppresses those bins without a hard frequency cut.
+    // Even a unity loopback therefore gives a band-limited impulse with tails on both sides of zero.
+    // Cutting those tails unequally can change the phase near each band edge (notes/framework/fra_impulse_review.md).
     for (size_t k = 0; k < bins; ++k) {
         const double fk = static_cast<double>(k) * fs / n_fft;
         const double eps = (fk >= f_lo && fk <= f_hi) ? 1e-8 * xmax : xmax;
@@ -92,6 +94,8 @@ bool fra_periodic_noise(const double* xm, const double* ym, const double* dx, co
             const std::complex<double> dxk(DX[2 * k], DX[2 * k + 1]), dyk(DY[2 * k], DY[2 * k + 1]);
             const double den = std::norm(xk) + eps;
             const std::complex<double> h = yk * std::conj(xk) / den;
+            // For a recorded reference this approximates the regularised derivative. With eps fixed it omits
+            // yk * eps * conj(dxk) / den^2, negligible for strong bins and zero for a generated reference.
             const std::complex<double> dh = (dyk - h * dxk) * std::conj(xk) / den;
             X[2 * k] = dh.real();
             X[2 * k + 1] = dh.imag();

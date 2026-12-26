@@ -923,9 +923,14 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     run.impulse.resize(static_cast<size_t>(length));
     if (with_noise) {
         run.noise.resize(static_cast<size_t>(length));
+        // Adding length maps [-before, after) onto [after, after + length). This puts the noise
+        // at the same array offsets as the impulse so that a later gate cuts both identically.
         for (int64_t frame = -before; frame < after; ++frame)
             run.noise[frame + before] = static_cast<float>(circular[(frame + length + fft_length) % fft_length]);
     }
+    // Negative lags live at the end of the inverse FFT. Keep their signed frame numbers for the gate.
+    // The strongest sample anywhere in this interval sets the peak. A dominant harmonic can therefore
+    // be labelled H1 on a synchronised sweep (known limitation in notes/framework/fra_impulse_review.md).
     double peak = 0.0;
     for (int64_t frame = -before; frame < after; ++frame) {
         const double sample = circular[(frame + fft_length) % fft_length];
@@ -1171,6 +1176,8 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
         }
         for (uint64_t i = 0; i < chunk; ++i) {
             const float value = data[i * channels + trigger];
+            // The sign selects the crossing direction. First see a sample on the other side of the
+            // threshold so that starting the run above a positive threshold cannot trigger it immediately.
             const bool crossed = level > 0 ? value >= level : value <= level;
             if (!crossed) { armed = true; continue; }
             if (!armed || cursor + i < before) continue;
@@ -1204,6 +1211,9 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
             }
             run.done.store(2, std::memory_order_relaxed);
             run.state.store(FRA_ANALYZING, std::memory_order_release);
+            // With one input, y already holds the recorded pulse, with the trigger at index before.
+            // With two, the same index must hold lag zero after division by the recorded reference.
+            // The modulo below unwraps the negative lags into the preceding samples.
             if (info.reference_channel >= 0) {
                 std::vector<float> x(n);
                 for (uint64_t j = 0; j < n; ++j) x[j] = data[j * channels + trigger];
@@ -1845,6 +1855,8 @@ void fra_poll(FraRun& run, GenCommandQueue* queue, void* results) {
         silence(queue);
         return;
     }
+    // FraRun survives across commands. Only an alignment should suppress publication here.
+    // fra_start_external currently inherits align_only if an alignment was the preceding run.
     if (!results || run.align_only) return;  // an alignment has no result (framework_plan.md, Section 89)
     void* const held = run.results;
     run.results = results;  // the worker has ended: the command thread writes the slot now
