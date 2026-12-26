@@ -141,6 +141,8 @@ const float* output_render(Output* o, uint32_t frames, uint64_t play_position, u
         muted = stopped();
     }
     if (muted) std::memset(o->scratch, 0, static_cast<size_t>(frames) * o->channels * sizeof(float));
+    // Both paths are done with the borrowed pass-through samples, including a stop before gen_render.
+    if (o->pass != nullptr) pass_finish_block(o->pass, o->gen);
     // The level limit: no sample leaves beyond it, whatever the settings.
     uint64_t clipped = 0;
     uint64_t per_channel[kClipChannels] = {};

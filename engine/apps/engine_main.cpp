@@ -1296,6 +1296,9 @@ int main(int argc, char** argv) {
         return true;
     };
     auto render_start = [&]() {
+        // A reopened output starts at frame zero even if capture kept running. output_init ran before
+        // the pass-through was attached, so invalidate its old offset here, before any callback can run.
+        pass_render_restart(g_pass);
         host.slots[rslot].output.stop_requested = &urgent->stop_requested;
         host.slots[rslot].output.stop_resumed = &urgent->stop_resumed;
         rstop.store(0);
@@ -1638,7 +1641,7 @@ int main(int argc, char** argv) {
         lockin_stream_rate = 0;
     };
     // The pass-through's input (passthrough.h): the input slot's raw and filtered streams, handed to the render thread,
-    // and taken back (after the render thread has finished a block without it) before the input closes. The render
+    // and taken back (after a complete block acknowledges the replacement) before the input closes. The render
     // thread is waited for at most kPassWaitMs; a block that takes longer means a stalled render thread, which the
     // console reports, since the stall itself may be the bigger problem (race_audit.md, RACE-9).
     constexpr uint32_t kPassWaitMs = 1000;
@@ -1652,7 +1655,8 @@ int main(int argc, char** argv) {
             return true;
         }
         PassInput* none = nullptr;
-        pass_swap_input(g_pass, old, false, 0, &none);  // back as it was, at once
+        // Reinstall the same live buffers with a fresh generation. Replacing null needs no wait.
+        pass_swap_input(g_pass, old, running, 0, &none);
         log_status("the render thread has not finished an output block for %u ms (stalled?) while the pass-through's "
                    "input was taken back to close the input: the input stays open", kPassWaitMs);
         return false;
@@ -4506,8 +4510,9 @@ int main(int argc, char** argv) {
                     if (rq != 0) g_rate_req[1] = static_cast<uint32_t>(std::llround(rq));  // the rate asked, for it
                     g_buffer_req[1] = buf;
                     if (render_open(dev, sh, err, sizeof(err))) {
+                        // Replace any existing pass buffers before the new thread can borrow them.
+                        pass_attach();
                         render_start();
-                        pass_attach();  // the pass-through's input, now that an output plays it
                         devices_mark();
                         host_publish_state(&host);
                         print_stream("output", rs);
@@ -5189,7 +5194,10 @@ int main(int argc, char** argv) {
     const bool pass_free = pass_detach();
     if (pass_free) input_close(&in, &host);
     render_close();
-    if (!pass_free) input_close(&in, &host);
+    if (!pass_free) {
+        pass_detach();  // the timeout put the input back. The renderer is now joined, so release its buffers.
+        input_close(&in, &host);
+    }
 #ifdef SCM_ASIO
     if (asio_mode()) {  // the slots are closed: the driver's buffers are disposed of and the driver unloaded
         asio_ctl.run([&] { asio_stream_close(&asio_stream); });

@@ -5,11 +5,13 @@
 //
 // The input frames are distinct values (a hash of the index and the channel), so that an output frame that equals
 // the gain times input frame n_out - L, exactly, shows the offset to the frame.
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <new>
+#include <thread>
 #include <vector>
 
 #include "block_log.h"
@@ -494,6 +496,77 @@ static void check_settings() {
     }
 }
 
+// ---- the first block after an idle interval ---------------------------------------------------------------------------
+
+static void check_resume() {
+    std::printf("reusing the pass-through offset after idle\n");
+    auto run = [](uint64_t lag, double latency_s, bool remeasure, uint32_t expected_state, int64_t expected_L) {
+        Sim s;
+        sim_init(&s, 48000, 0.002, latency_s, 48);
+        gen_add_pass(&s.gen, 1, 0, PASS_RAW, 0.5, 0, UINT64_MAX, 0);
+        auto packet = [&]() {
+            capture(&s, Sim::P);
+            render(&s);
+        };
+        for (int j = 0; j < 110; ++j) packet();
+        // Remove the only reader for one second. Capture loses 'lag' frames and stays that far behind.
+        s.gen.n_sources = 0;
+        if (lag < Sim::P) capture(&s, Sim::P - lag);
+        render(&s);
+        for (int j = 1; j < 100; ++j) packet();
+        s.gen.n_sources = 1;
+        packet();
+        PassStatus st = {};
+        pass_status(&s.pass, &st);
+        if (!remeasure) {
+            check("resume: feasible offset plays immediately", st.state, PASS_PLAYING, 0);
+            const uint64_t k = s.n_out - 1;
+            check("resume: first block has the right sample", out_value(&s, k, 0), 0.5 * input_value(k - expected_L, 0), 0);
+        } else {
+            check("resume: insufficient margin starts a new measurement", st.state, PASS_MEASURING, 0);
+            check("resume: no stale samples while measuring", out_value(&s, s.n_out - Sim::B, 0), 0, 0);
+        }
+        for (int j = 1; j < 110; ++j) packet();
+        pass_status(&s.pass, &st);
+        check("resume: state after checking the offset", st.state, expected_state, 0);
+        check("resume: offset in frames", static_cast<double>(st.L), static_cast<double>(expected_L), 0);
+        check("resume: no missing frames", static_cast<double>(st.missing), 0, 0);
+        check("resume: offset events", count_events(&s, EV_PASS_OFFSET, nullptr, nullptr), remeasure ? 2 : 1, 0);
+        check("resume: no missing events", count_events(&s, EV_PASS_MISSING, nullptr, nullptr), 0, 0);
+        sim_free(&s);
+    };
+    run(0, 0, false, PASS_PLAYING, 96);
+    run(48, 0.005, false, PASS_PLAYING, 240);  // a longer fixed delay can absorb the shift
+    run(48, 0, true, PASS_PLAYING, 144);       // the old offset covers the block but loses half the margin
+    run(Sim::P, 0, true, PASS_PLAYING, 576);
+    run(Sim::P, 0.005, true, PASS_REFUSED, 240);
+}
+
+static void check_render_restart() {
+    Sim s;
+    sim_init(&s, 48000, 0.002, 0.0, 48);
+    gen_add_pass(&s.gen, 1, 0, PASS_RAW, 0.5, 0, UINT64_MAX, 0);
+    for (int j = 0; j < 110; ++j) {
+        capture(&s, Sim::P);
+        render(&s);
+    }
+    // The new output counts from zero but keeps the same input. Its origin is now ahead by s.w frames.
+    const int64_t origin = static_cast<int64_t>(s.w);
+    pass_render_restart(&s.pass);
+    for (uint64_t j = 0; j < 100; ++j) {
+        capture(&s, Sim::P);
+        pass_block(&s.pass, &s.gen, j * Sim::B, Sim::B, &s.cv.events, 1, 2, 0);
+        if (j == 0) check("output restart: silence while measuring", s.gen.pass.frames, 0, 0);
+        pass_finish_block(&s.pass, &s.gen);
+    }
+    PassStatus st = {};
+    pass_status(&s.pass, &st);
+    check("output restart: playing", st.state, PASS_PLAYING, 0);
+    check("output restart: signed offset from the new origin", static_cast<double>(st.L), 96.0 - origin, 0);
+    check("output restart: margin preserved", static_cast<double>(st.headroom), 96, 0);
+    sim_free(&s);
+}
+
 // ---- the input handed over and taken back ----------------------------------------------------------------------------
 
 static void check_swap() {
@@ -509,9 +582,103 @@ static void check_swap() {
     check("... and returns the old input, still in use", old == a ? 1 : 0, 1, 0);
     // RACE-9: the engine then puts the old input back at once, so that the render thread finds it where it was
     PassInput* none = reinterpret_cast<PassInput*>(0x2000);
-    check("RACE-9: the old input put back at once (no wait)", pass_swap_input(&p, old, false, 0, &none) ? 1 : 0, 1, 0);
+    check("RACE-9: the old input put back at once (no wait)", pass_swap_input(&p, old, true, 0, &none) ? 1 : 0, 1, 0);
     check("RACE-9: ... in place of none", none == nullptr ? 1 : 0, 1, 0);
     check("RACE-9: ... and the render thread's input is the old one again", p.input.load() == a ? 1 : 0, 1, 0);
+}
+
+static void check_live_swap(bool detach) {
+    std::printf("%s during a block still using the previous buffers\n", detach ? "detach" : "replacement");
+    Sim s;
+    sim_init(&s, 48000, 0.002, 0.0, 48);
+    gen_add_pass(&s.gen, 1, 0, PASS_RAW, 0.5, 0, UINT64_MAX, 0);
+    for (int j = 0; j < 110; ++j) {
+        capture(&s, Sim::P);
+        render(&s);
+    }
+    const uint64_t initial = s.pass.input_generation.load();
+    check("output_render acknowledged the first input", s.pass.finished_generation.load() == initial, 1, 0);
+    check("output_render cleared the borrowed samples", s.gen.pass.data[PASS_RAW] == nullptr, 1, 0);
+
+    // A full render followed by preparation could satisfy the old two-block wait before the exchange.
+    capture(&s, Sim::P);
+    render(&s);
+    capture(&s, Sim::P);
+    auto prepare = [&]() { pass_block(&s.pass, &s.gen, s.n_out, Sim::B, &s.cv.events, 1, 1, 0); };
+    prepare();
+    PassInput* next = detach ? nullptr : pass_input_make(&s.in.v, nullptr, Sim::C, 48000, 4096);
+    if (!detach) check("replacement allocated", next != nullptr, 1, 0);
+    PassInput* old = nullptr;
+    bool ok = false;
+    std::atomic<bool> done{false};
+    std::thread swapper([&]() {
+        ok = pass_swap_input(&s.pass, next, true, 2000, &old);
+        done.store(true);
+    });
+    // Synchronize on publication. Keep old alive even if the test fails.
+    while (s.pass.input_generation.load() == initial && !done.load()) std::this_thread::yield();
+    const uint64_t request = s.pass.input_generation.load();
+    check("swap published a new generation", request != initial, 1, 0);
+    const bool borrowed = s.gen.pass.data[PASS_RAW] == s.pin->data[PASS_RAW] &&
+                          s.gen.pass.gate[PASS_RAW] == s.pin->gate[PASS_RAW];
+    check("swap pending with borrowed data and gate", !done.load() && borrowed, 1, 0);
+    gen_render(&s.gen, s.n_out, Sim::B, s.o.scratch);
+    check("generator consumed the old buffer after the exchange", s.o.scratch[0], 0.5 * input_value(s.n_out - 96, 0), 0);
+    pass_finish_block(&s.pass, &s.gen);
+    check("old block cannot acknowledge a newer request", s.pass.finished_generation.load() == initial, 1, 0);
+    check("old block released the gate", s.gen.pass.gate[PASS_RAW] == nullptr, 1, 0);
+    s.n_out += Sim::B;
+    prepare();
+    check("next block observed the replacement", s.pass.seen_input == next, 1, 0);
+    check("detaching or measuring a new input contributes no samples", s.gen.pass.frames, 0, 0);
+    check("preparation alone does not acknowledge", s.pass.finished_generation.load() == initial && !done.load(), 1, 0);
+    gen_render(&s.gen, s.n_out, Sim::B, s.o.scratch);
+    pass_finish_block(&s.pass, &s.gen);
+    swapper.join();
+    check("completed handover returns the previous input", ok && old == s.pin, 1, 0);
+    check("new block acknowledged its own generation", s.pass.finished_generation.load() == request, 1, 0);
+    pass_input_free(old);
+    sim_free(&s);
+}
+
+static void check_muted_swap() {
+    Sim s;
+    sim_init(&s, 48000, 0.002, 0.0, 48);
+    gen_add_pass(&s.gen, 1, 0, PASS_RAW, 0.5, 0, UINT64_MAX, 0);
+    for (int j = 0; j < 110; ++j) {
+        capture(&s, Sim::P);
+        render(&s);
+    }
+    // Simulate a timed-out detach followed by the engine's immediate rollback. Even though the
+    // pointer is the same, the previous acknowledgement cannot cover the restored input.
+    const uint64_t before = s.pass.finished_generation.load();
+    PassInput* old = nullptr;
+    PassInput* none = nullptr;
+    check("detach times out without a new block", pass_swap_input(&s.pass, nullptr, true, 0, &old), 0, 0);
+    const uint64_t detach = s.pass.input_generation.load();
+    check("timeout preserves the old buffers", old == s.pin, 1, 0);
+    check("restore after timeout", pass_swap_input(&s.pass, old, true, 0, &none) && !none, 1, 0);
+    const uint64_t restored = s.pass.input_generation.load();
+    check("restore requires a fresh acknowledgement", restored != detach && restored != before &&
+          s.pass.finished_generation.load() == before, 1, 0);
+
+    auto* queue = new GenCommandQueue;
+    gen_commands_init(queue, 48);
+    std::atomic<uint64_t> stop{1};
+    s.o.commands = queue;
+    s.o.stop_requested = &stop;
+    capture(&s, Sim::P);
+    render(&s);
+    check("urgent stop skipped generation", queue->stop_seen.load() == 1, 1, 0);
+    check("pass-through prepared live samples before mute", s.pass.state, PASS_PLAYING, 0);
+    check("muted block acknowledged the restored input", s.pass.finished_generation.load() == restored, 1, 0);
+    check("mute cleared data and gate", !s.gen.pass.data[PASS_RAW] && !s.gen.pass.gate[PASS_RAW], 1, 0);
+    check("muted block is silent", out_value(&s, s.n_out - 1, 0), 0, 0);
+    s.o.commands = nullptr;
+    s.o.stop_requested = nullptr;
+    gen_commands_free(queue);
+    delete queue;
+    sim_free(&s);
 }
 
 // ---- the control outputs ------------------------------------------------------------------------------------------------
@@ -617,7 +784,12 @@ int main() {
     check_loopback();
     check_ring_timing();
     check_settings();
+    check_resume();
+    check_render_restart();
     check_swap();
+    check_live_swap(true);
+    check_live_swap(false);
+    check_muted_swap();
     check_control();
     check_requests();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");

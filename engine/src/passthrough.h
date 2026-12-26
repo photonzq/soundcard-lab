@@ -12,7 +12,7 @@
 // write count among the rings read by sources and modulators). It then sets L to that least value plus the margin
 // T_m, or, when the user set a latency, to round(latency * fs - Delta), refused if that is below the least plus the
 // margin. The sources play silence while it measures. Switching between raw alone and a route using a separate
-// filtered stream starts a new measurement.
+// filtered stream starts a new measurement. After idle we reuse L only if the first block still has the margin.
 //
 // Missing frames. Each block, the render thread copies the frames n0 - L ... n0 - L + frames - 1 of every ring that a
 // source reads, plus up to R frames beyond (the lookahead), with the lossy reader (ring.h, Eq. 7), which never waits.
@@ -30,8 +30,9 @@
 // lower a window's minimum on a shared clock.
 //
 // Threads. The main thread hands the render thread an input (pass_swap_input) and takes it back before the input
-// closes, waiting until the render thread has finished a block without it. Settings come from the command thread
-// under a sequence count. Nothing here allocates, waits or takes a lock in the render thread.
+// closes. The render thread acknowledges a replacement after the generator has consumed or skipped the block.
+// Settings come from the command thread under a sequence count. Nothing here allocates, waits or takes a lock
+// in the render thread.
 #pragma once
 
 #include <atomic>
@@ -94,14 +95,17 @@ struct PassStatus {
 struct PassThrough {
     // main thread -> render thread
     std::atomic<PassInput*> input;
-    std::atomic<uint64_t> epoch;  // the render thread adds 1 at the end of every block
+    std::atomic<uint64_t> input_generation;      // published after exchanging input
+    std::atomic<uint64_t> finished_generation;   // render thread -> main thread, after the last consumer
     PassConfig pending;
     std::atomic<uint64_t> cfg_seq;  // odd while the command thread writes `pending`
     // render thread
     uint64_t cfg_seen;
     PassConfig cfg;
+    uint64_t block_generation;  // sampled before borrowing the input for this block
     const PassInput* seen_input;
     bool timed_filtered;  // the current offset measurement includes a separate filtered stream
+    bool resume_pending;
     uint32_t state;
     int64_t L;
     int64_t least;
@@ -124,13 +128,15 @@ struct PassThrough {
 void pass_init(PassThrough* p);
 // Command thread: new settings. The render thread measures the offset again.
 void pass_configure(PassThrough* p, const PassConfig* c);
-// Main thread: give the render thread a new input (or none). The old one is returned once the render thread no longer
-// uses it: at once if render_running is false, else after it has finished a block since (at most wait_ms). Returns
-// false, with *old left in use, if the render thread did not finish a block in time; the caller must not free it then.
+// Single main-thread writer, one serial renderer. True means *old can be reclaimed. With no renderer or no
+// previous input this is immediate. Otherwise wait up to wait_ms for a block that observed the replacement
+// to finish. On timeout the exchange still stands but *old may be in use. Keep its buffers and mappings alive.
 bool pass_swap_input(PassThrough* p, PassInput* in, bool render_running, uint32_t wait_ms, PassInput** old);
-// Render thread, at each block before gen_render: fill g->pass for the frames n0 ... n0 + frames - 1.
+// Render thread, before gen_render: fill g->pass for the frames n0 ... n0 + frames - 1. Pair every call with
+// pass_finish_block, even if no data was available or an urgent stop skipped the generator.
 void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, EventRing* events, uint32_t stream_id,
                 uint32_t session, uint64_t qpc_100ns);
+void pass_finish_block(PassThrough* p, Generator* g);
 // Render thread, when the output starts again (a new session): measure again at the next block.
 void pass_render_restart(PassThrough* p);
 // Any thread: the newest status; false if no consistent copy was had.

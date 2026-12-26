@@ -7,6 +7,8 @@
 #include <cstring>
 #include <thread>
 
+static_assert(std::atomic<PassInput*>::is_always_lock_free, "The render thread must borrow its input without locking");
+
 static const double kPiP = 3.14159265358979323846;
 static const uint64_t kFar = UINT64_MAX / 4;  // "no missing frame within the window"
 
@@ -52,26 +54,34 @@ void pass_input_free(PassInput* in) {
 
 // ---- set-up and hand-over -------------------------------------------------------------------------------------------
 
+static void reset_timing(PassThrough* p) {
+    p->resume_pending = false;
+    p->state = PASS_OFF;
+    p->L = p->least = 0;
+    p->headroom_min = 0;
+    p->since_bad[0] = p->since_bad[1] = 0;
+    p->in_missing_run = false;
+    p->have_headroom0 = p->drift_reported = false;
+    p->drift = 0;
+    p->missing = 0;
+}
+
 void pass_init(PassThrough* p) {
     p->input.store(nullptr, std::memory_order_relaxed);
-    p->epoch.store(0, std::memory_order_relaxed);
+    p->input_generation.store(0, std::memory_order_relaxed);
+    p->finished_generation.store(0, std::memory_order_relaxed);
+    p->block_generation = 0;
     p->pending = PassConfig{0.002, 0.0, 0.0, 240};
     p->cfg_seq.store(0, std::memory_order_relaxed);
     p->cfg_seen = 0;
     p->cfg = p->pending;
     p->seen_input = nullptr;
     p->timed_filtered = false;
-    p->state = PASS_OFF;
-    p->L = p->least = 0;
+    reset_timing(p);
     p->measure_end = 0;
-    p->since_bad[0] = p->since_bad[1] = 0;
-    p->in_missing_run = false;
-    p->have_headroom0 = p->drift_reported = false;
-    p->headroom0 = p->headroom_min = 0;
+    p->headroom0 = 0;
     p->win_min = INT64_MAX;
     p->win_end = 0;
-    p->drift = 0;
-    p->missing = 0;
     p->st_seq.store(0, std::memory_order_relaxed);
     std::memset(&p->st, 0, sizeof(p->st));
 }
@@ -85,14 +95,14 @@ void pass_configure(PassThrough* p, const PassConfig* c) {
 }
 
 bool pass_swap_input(PassThrough* p, PassInput* in, bool render_running, uint32_t wait_ms, PassInput** old) {
-    const uint64_t e0 = p->epoch.load(std::memory_order_acquire);
     *old = p->input.exchange(in, std::memory_order_acq_rel);
+    // Publish after the exchange. A renderer that acquires this generation must see at least this input
+    // update. Blocks that ran while the main thread was preempted before the exchange cannot count.
+    const uint64_t generation = p->input_generation.fetch_add(1, std::memory_order_release) + 1;
     if (!render_running || *old == nullptr) return true;
-    // A block that began before the exchange may still use the old input: wait until a block has ended since one
-    // began after it, i.e. until the epoch has moved by two.
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
-    while (p->epoch.load(std::memory_order_acquire) < e0 + 2) {
-        if (std::chrono::steady_clock::now() > deadline) return false;
+    while (p->finished_generation.load(std::memory_order_acquire) != generation) {
+        if (std::chrono::steady_clock::now() >= deadline) return false;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     return true;
@@ -148,9 +158,11 @@ static void publish(PassThrough* p, uint64_t n0, int64_t headroom) {
     p->st_seq.store(s + 2, std::memory_order_release);
 }
 
-static void end_block(PassThrough* p, uint64_t n0, int64_t headroom) {
-    publish(p, n0, headroom);
-    p->epoch.fetch_add(1, std::memory_order_acq_rel);
+void pass_finish_block(PassThrough* p, Generator* g) {
+    // Both generator rows and input modulators borrow these arrays. Release them before the main
+    // thread can reclaim the old input. A request arriving mid-block belongs to a later block.
+    g->pass = {};
+    p->finished_generation.store(p->block_generation, std::memory_order_release);
 }
 
 // Read `want` frames of ring view v from index `from` (which may be negative) into in->data[r], and classify each.
@@ -220,7 +232,7 @@ static void make_gate(PassThrough* p, PassInput* in, int r, uint64_t want, uint3
 
 void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, EventRing* events, uint32_t stream_id,
                 uint32_t session, uint64_t qpc_100ns) {
-    g->pass = PassBlock{{nullptr, nullptr}, {nullptr, nullptr}, 0, 0};
+    g->pass = {};
     bool changed = false;
     take_config(p, &changed);
     bool uses[2] = {false, false};
@@ -230,6 +242,9 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
     for (int r = 0; r < 2; ++r)
         if ((mod_rings >> r) & 1u) uses[r] = true;
 
+    // Seeing the new generation guarantees that the pointer exchange is visible. If a swap falls between
+    // these loads we can borrow the new input but only acknowledge the older request, which is safe.
+    p->block_generation = p->input_generation.load(std::memory_order_acquire);
     PassInput* in = p->input.load(std::memory_order_acquire);
     const bool active = uses[PASS_RAW] || uses[PASS_FILTERED];
     const StreamViews* views[2] = {};
@@ -243,28 +258,22 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
     if (changed || in != p->seen_input || (active && needs_filtered != p->timed_filtered)) {
         p->seen_input = in;
         p->timed_filtered = needs_filtered;
-        p->state = PASS_OFF;
-        p->L = p->least = 0;
-        p->headroom_min = 0;
-        p->since_bad[0] = p->since_bad[1] = 0;
-        p->in_missing_run = false;
-        p->have_headroom0 = p->drift_reported = false;
-        p->drift = 0;
-        p->missing = 0;
+        reset_timing(p);
     }
     if (!active) {  // nothing to play: keep the offset for the next source
-        if (p->state != PASS_PLAYING) p->state = PASS_OFF;
-        end_block(p, n0, 0);
+        p->resume_pending = p->state == PASS_PLAYING;
+        if (!p->resume_pending) p->state = PASS_OFF;
+        publish(p, n0, 0);
         return;
     }
     if (in == nullptr) {
         p->state = PASS_NO_INPUT;
-        end_block(p, n0, 0);
+        publish(p, n0, 0);
         return;
     }
     if (in->sample_rate != g->sample_rate) {
         p->state = PASS_RATE_DIFFERS;
-        end_block(p, n0, 0);
+        publish(p, n0, 0);
         return;
     }
     const double fs = g->sample_rate;
@@ -274,6 +283,19 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
         if (uses[r]) w = std::min(w, views[r]->ring.counts->write_count.load(std::memory_order_acquire));
     const int64_t need = static_cast<int64_t>(n0 + frames) - static_cast<int64_t>(w);  // L must be at least this
     const int64_t m = static_cast<int64_t>(std::llround(p->cfg.margin_s * fs));
+    // Capture and playback can advance by different amounts while no source reads the input. Check
+    // the reserve before playing the first block back. Never move a running loop in response to jitter.
+    if (p->resume_pending) {
+        p->resume_pending = false;
+        if (p->L < need + m) {
+            reset_timing(p);
+        } else {
+            // The idle interval supplied no headroom samples. Start a full window for the drift check.
+            p->win_min = INT64_MAX;
+            p->win_end = n0 + static_cast<uint64_t>(std::llround(fs));
+            p->in_missing_run = false;
+        }
+    }
     if (p->state != PASS_MEASURING && p->state != PASS_PLAYING && p->state != PASS_REFUSED) {
         p->state = PASS_MEASURING;
         p->least = need;
@@ -304,7 +326,7 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
         }
     }
     if (p->state != PASS_PLAYING) {
-        end_block(p, n0, 0);
+        publish(p, n0, 0);
         return;
     }
     const int64_t headroom = p->L - need;
@@ -368,5 +390,5 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
     }
     flush();
     p->in_missing_run = last_bad;
-    end_block(p, n0, headroom);
+    publish(p, n0, headroom);
 }

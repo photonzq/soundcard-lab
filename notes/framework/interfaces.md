@@ -6570,8 +6570,10 @@ and writes `EV_PASS_OFFSET`. On playback the gate ramps in over $R$ frames.
 
 The render thread measures on first use, after code 44, a new input stream or a new output session, and when switching
 between raw alone and any route using a separate filtered stream. The pass-through is silent during measurement.
-Adding or removing raw while filtered stays active keeps $L$. Stopping all routes and restarting with the same ring
-selection also keeps a playing offset.
+Adding or removing raw while filtered stays active keeps $L$. After all routes have been idle, playback with the
+same ring selection resumes immediately if the first block still has at least the requested margin. Otherwise the
+engine measures again before playing and checks any fixed latency against the new minimum. During continuous
+playback a late packet leaves $L$ unchanged.
 
 **Missing frames.** At each block the render thread copies, with the lossy reader (Eq. 7 of the plan), the frames
 $n_0 - L$ to $n_0 - L + B - 1$ of each ring a source reads, plus up to $R$ frames beyond, where
@@ -6589,10 +6591,14 @@ output and that of the first second after $L$ was chosen. A difference beyond th
 Different clocks can move the minimum steadily (about one frame a second for 20 ppm at 48 kHz). A late publication
 can also lower a window's minimum, even on a shared clock.
 
-**Threads.** The input reaches the render thread as a pointer that the main thread exchanges: before the input is
-reopened or closed, the main thread takes it back and waits until the render thread has finished a block without it
-(at most 1 s; if it has not, the buffers are kept rather than freed). Settings come from the command thread under a
-sequence count. Nothing in the render thread allocates, waits or takes a lock.
+**Threads.** The main thread exchanges the input pointer and then publishes a generation number. The render thread
+reads that number before loading the pointer. Rows and modulators borrow the samples and gates until the generator
+finishes or an urgent stop mutes the block. Only then does the render thread clear the pointers and acknowledge
+the generation it read. Before releasing an old input, the main thread waits up to 1 s for this acknowledgement
+from a running renderer. On timeout it restores the input and refuses the reopen (code 60). At shutdown it can
+release the buffers once the renderer has joined. Settings come from the command thread under a sequence count.
+Nothing in the render thread allocates, waits or takes a lock. The [feedback audit](generator_input_feedback_audit.md)
+describes the timing measurements and why a count of prepared blocks was insufficient.
 
 ### 23.5 The gateway
 
@@ -6630,7 +6636,8 @@ $L$, silence while measuring, the output equal to the gain times the input $L$ f
 a gap and a break (silence on their frames, raised-cosine ramps either side, one event at the right index), a late
 capture (the frames not written counted as missing), rendering between raw and filtered publication for raw, filtered,
 mixed and input-modulated routes, a latency set and refused, rates that differ, a drifting clock (one
-event) and jitter on one clock (none), the hand-over of the input, the control values (linear over a block, held when
+event) and jitter on one clock (none), resume after idle, output restart, input handover during a borrowed block,
+acknowledgement on urgent stop, the control values (linear over a block, held when
 not valid, X, Y, R and the phase), and the refusals of code 40. `frontend/checks/passthrough_gateway_check.py`: the
 gateway's commands and status without an engine. `passthrough_render_check.py`: the dialog in a headless Edge with a
 fresh profile. `passthrough_live_check.py`: the engine on the interface, playing input 1 on the outputs at $-20$ dB,
