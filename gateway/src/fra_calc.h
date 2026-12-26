@@ -84,3 +84,35 @@ void fra_unfilter(std::vector<std::vector<double>>* rows, int response, int ref,
 // Constant-Q fractional-octave power smoothing of a frequency response (scm_client/fra.py, smooth_fractional_octave).
 std::vector<double> fra_smooth_fractional_octave(const std::vector<double>& freqs, const std::vector<double>& mag_db,
                                                  double bands_per_octave);
+
+// Direct-IFFT impulse and step response from a measured frequency response (e.g. stepped-sine FRA).
+// Interpolates log-magnitude vs log(f) and unwrapped phase vs f onto a uniform FFT grid, handles the DC band
+// (hold or smooth AC taper) and high-frequency roll-off taper, and returns h[n] * fs (1/s) and cumulative step s[n].
+struct FraTimeRequest {
+    std::vector<double> freq_hz;
+    std::vector<double> mag_db;
+    std::vector<double> phase_deg;
+    double sample_rate = 48000.0;
+    bool dc_hold = true;
+    double pre_ms = 5.0;
+    double post_ms = 50.0;
+};
+
+struct FraTimeResult {
+    bool ok = false;
+    std::string error;
+    std::string warning;
+    double sample_rate = 0.0;
+    uint32_t n_fft = 0;
+    double t0_ms = 0.0;
+    double dt_ms = 0.0;
+    std::vector<double> impulse;
+    std::vector<double> step;
+    double steady_state = 0.0;
+    double peak_impulse = 0.0;
+    double peak_time_ms = 0.0;
+    double step_overshoot_pct = std::numeric_limits<double>::quiet_NaN();
+    double step_rise_ms = std::numeric_limits<double>::quiet_NaN();
+};
+
+FraTimeResult fra_time_from_response(const FraTimeRequest& rq);

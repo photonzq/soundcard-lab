@@ -330,6 +330,40 @@
                 <canvas id="fra-sti-mtf" aria-label="Modulation transfer against modulation frequency, per octave"></canvas>
             </div>
         </div>
+        <div id="fra-time-panel" class="panel plot fra-time-panel" hidden>
+            <div class="plot-head">
+                <h2>Time response</h2><button type="button" class="info" id="fra-time-help-i" data-info="fra-time-help" aria-label="Information">&#xE946;</button><div id="fra-time-help" class="info-pop info-math" popover="manual"><span class="info-text">Impulse response (in 1/s) and step response (dimensionless ratio) derived from every shown measurement and pole–zero curve fit, overlaid with the same colours as Magnitude and Phase.</span><span class="info-head">How each trace is computed</span><span class="info-item">• Stepped-sine measurements: direct inverse FFT after interpolating log-magnitude against log frequency and unwrapped phase against frequency onto a uniform grid, with a smooth high-frequency roll-off taper above the top measured point.</span><span class="info-item">• DC selector (stepped-sine IFFT): Hold extends the lowest measured magnitude to 0 Hz with real polarity (for DC-coupled systems); Taper (AC) rolls off smoothly to 0 at DC.</span><span class="info-item">• Impulse-response measurements: computed directly from the measured impulse (scaled by the sample rate for 1/s, integrated for the step response).</span><span class="info-item">• Pole–zero curve fits (both entries in the list and the live Curve Fit dialog overlay): exact continuous-time analytical response from the fitted poles, zeros, gain and delay. Biproper models (Z = P) exclude the K·δ(t − τ) feedthrough spike from the impulse curve and note it in the status line.</span></div>
+                <span id="fra-time-cursor" class="cursor-readout small value"></span>
+                <span class="fra-phase-controls">
+                    <label class="fra-phase-mode small">View
+                        <select id="fra-time-kind" data-persist>
+                            <option value="step" selected>Step response</option>
+                            <option value="impulse">Impulse response</option>
+                        </select>
+                    </label>
+                    <label class="fra-phase-mode small">DC
+                        <select id="fra-time-dc" data-persist title="Low-frequency assumption below the lowest measured frequency for stepped-sine IFFT">
+                            <option value="hold" selected>Hold</option>
+                            <option value="taper">Taper (AC)</option>
+                        </select>
+                    </label>
+                    <label class="fra-phase-mode small">Span
+                        <select id="fra-time-span" data-persist>
+                            <option value="1">1 ms</option>
+                            <option value="5">5 ms</option>
+                            <option value="20">20 ms</option>
+                            <option value="50" selected>50 ms</option>
+                            <option value="200">200 ms</option>
+                            <option value="500">500 ms</option>
+                        </select>
+                    </label>
+                    <button type="button" id="fra-time-csv" class="small" title="Saves the shown time-response curves as CSV">Save CSV</button>
+                </span>
+                <span class="caption" data-panel="time"><button type="button" id="fra-time-min" data-act="min" title="Minimize" aria-label="Minimize">&#xE921;</button></span>
+            </div>
+            <p id="fra-time-info" class="small value msg-line" role="status"></p>
+            <canvas id="fra-time" aria-label="Impulse and step response against time"></canvas>
+        </div>
     </section>
 </main>
 <dialog id="fra-sti-dialog" class="floating fra-sti-dialog" aria-labelledby="fra-sti-d-title">

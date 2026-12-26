@@ -63,6 +63,11 @@ const alignForget = el("align-forget");
 const progress = el("progress");
 const message = el("message");
 let socket, deviceState, result, cursor = null;
+const timeCache = new Map();
+const timePending = new Set();
+let timeCursorMs = null;
+let timeDrawnSeries = [];
+let timeViewRange = null;
 let lastEnginePid = null;  // kept across disconnects so an engine restart while offline still clears old results
 let steppedResult, gatedResult, impulse, impulseSamples, gateRevision = 0;
 let sweepHarmonics = null;  // the newest fra_harmonics (interfaces.md, Section 13.3); shown with the impulse of its run
@@ -111,21 +116,23 @@ const plots = [
 }));
 const roomPlot = new Plot(el("room-decay"), 18, () => requestDraw.now("room"), {boxedAxes: true});
 const stiPlot = new Plot(el("sti-mtf"), 18, () => requestDraw.now("sti"), {boxedAxes: true});
+const timePlot = new Plot(el("time"), 18, () => requestDraw.now("time"), {boxedAxes: true});
 const impulsePlot = new Plot(el("impulse"), 20, () => requestDraw.now("impulse"), {boxedAxes: true});
 const polarPlot = new Plot(el("polar"), 18, () => requestDraw.now("polar"), {boxedAxes: true});  // Nyquist or Nichols
 
 // Coalesce changes to the response and the gate. A gate drag only needs the impulse canvas.
 const RESPONSE_PLOTS = plots.map(item => item.id);
 // The Nyquist pop-up (nyquistUi) is drawn with the loop plot, whenever the result, the history or the cursor changes.
-const requestDraw = ScmDisplay.scheduler([...RESPONSE_PLOTS, "impulse", "room", "sti", "polar", "nyquist"], due => {
+const requestDraw = ScmDisplay.scheduler([...RESPONSE_PLOTS, "impulse", "room", "sti", "time", "polar", "nyquist"], due => {
     if (due.has("room")) drawRoomDecay();
     if (due.has("sti")) drawSti();
+    if (due.has("time")) drawTimeResponse();
     if (due.has("polar")) drawPolar();
     if (due.has("polar") || due.has("nyquist")) nyquistUi.draw();
     if (due.has("impulse")) drawImpulse();
     if (RESPONSE_PLOTS.some(id => due.has(id))) drawResponse(due);
 });
-function redraw() { requestDraw([...RESPONSE_PLOTS, "polar", "nyquist"]); }
+function redraw() { requestDraw([...RESPONSE_PLOTS, "polar", "nyquist", "time"]); }
 
 // Zooming (interfaces.md, Section 9.8): the plots over frequency share one x view and one list of steps, each with its
 // y of its own; the impulse, the room decay and the loop plot zoom on their own, a Nyquist plot on equal scales. The
@@ -143,6 +150,7 @@ function zoomFrequencies(lo, hi) {
 }
 const impulseZoom = zoomButtons("fra-impulse", new Zoom(impulsePlot, {onChange: () => requestDraw("impulse")}));
 const roomZoom = zoomButtons("fra-room-decay", new Zoom(roomPlot, {onChange: () => requestDraw("room")}));
+const timeZoom = zoomButtons("fra-time", new Zoom(timePlot, {onChange: () => requestDraw("time")}));
 const polarZoom = zoomButtons("fra-polar", new Zoom(polarPlot, {onChange: () => requestDraw("polar")}));
 
 // The Nyquist pop-up (nyquist_popup.js; framework_plan.md, Section 144.7; interfaces.md, Section 9.12), opened by
@@ -735,7 +743,7 @@ function nearestIndex(frequencies, f) {
 // The secondary plots fold to their heading (Coherence, SNR, Stimulus level, Distortion, Room acoustics), each
 // remembered in this browser, as the main page's plots are (app.js): the minimize button's glyph and title say what a
 // click does.
-const FOLDABLE = ["coherence", "snr", "drive", "distortion", "room", "sti"];
+const FOLDABLE = ["coherence", "snr", "drive", "distortion", "room", "sti", "time"];
 const foldKey = v => "scm-ui:/fra:minimized-" + v;
 function setFolded(v, on, draw = true) {  // draw: false while the page loads, before the plots exist
     el(v + "-panel").classList.toggle("minimized", on);
@@ -747,7 +755,7 @@ function setFolded(v, on, draw = true) {  // draw: false while the page loads, b
         b.setAttribute("aria-label", b.title);
     }
     if (draw) {
-        if (v === "room" || v === "sti") requestDraw(v);
+        if (v === "room" || v === "sti" || v === "time") requestDraw(v);
         else redraw();
     }
 }
@@ -810,6 +818,7 @@ function displayResult() {
     put(el("impulse-panel"), "hidden", !impulseMode() || !impulseSamples);
     put(el("delay-panel"), "hidden", !el("show-delay").checked || !data);
     put(el("polar-panel"), "hidden", el("loop").value === "off" || !data);
+    put(el("time-panel"), "hidden", !data);
     showLimits();  // the verdict of the result shown
     put(el("margins-info"), "hidden", el("margins").value === "off" || !data);
     let info;
@@ -855,7 +864,7 @@ function displayResult() {
     put(el("result-info"), "textContent", info);
     put(el("result-info"), "title", info);
     showUnitsNote(unitsNote(gainScale(data), data));
-    requestDraw([...RESPONSE_PLOTS, "impulse", "polar"]);
+    requestDraw([...RESPONSE_PLOTS, "impulse", "polar", "time"]);
     showRoom();
     showSti();
 }
@@ -1642,7 +1651,8 @@ function fitOverlay(last) {
                   o.result.rows[2].map(v => (v === null ? v : wrap(v - dDeg)))];
     const unwrapped = o.result.unwrapped_phase_deg.map(v => (v === null ? v : v - dDeg));
     return {result: {...shown, rows, unwrapped_phase_deg: unwrapped, reference: -1, partial: false}, label: o.label,
-            band: o.band || null};
+            table: o.table || null, relative_to: o.relative_to || null,
+            tableShiftDb: -(o.shown_db || 0) - dDb, band: o.band || null};
 }
 // ---- the measurement and a table as MATLAB and Python scripts (fra_export.js; plan Section 116; interfaces.md, Section
 // 13.9) ----
@@ -2776,6 +2786,7 @@ function connect() {
         else if (m.type === "fra_result") showResult(m);
         else if (m.type === "fra_fit") fitUi.onReply(m);
         else if (m.type === "fra_fit_progress") fitUi.onProgress(m);
+        else if (m.type === "fra_time") onTimeReply(m);
         else if (m.type === "fra_impulse") loadImpulse(m);
         else if (m.type === "fra_harmonics") {
             sweepHarmonics = m;
@@ -3421,6 +3432,317 @@ roomPlot.canvas.addEventListener("pointermove", event => {
     requestDraw("room");
 });
 roomPlot.canvas.addEventListener("pointerleave", () => { roomCursor = null; requestDraw("room"); });
+
+// ---- Time response panel (step & impulse from stepped-sine IFFT, measured impulse, and pole-zero fits) --------------
+function onTimeReply(m) {
+    if (!m || typeof m.id !== "string") return;
+    timePending.delete(m.id);
+    if (timeCache.size > 80) timeCache.clear();
+    timeCache.set(m.id, m);
+    requestDraw("time");
+}
+
+function timeDirectFromImpulse(imp, samples, atPeak, preMs, postMs, ratio) {
+    const fs = imp.sample_rate;
+    const origin = atPeak ? imp.peak_frame : 0;
+    const nPre = Math.max(0, Math.round(preMs * fs / 1000));
+    const nPost = Math.max(1, Math.round(postMs * fs / 1000));
+    const first = origin - nPre, last = origin + nPost;
+    const total = last - first + 1;
+    const stride = total > 4096 ? Math.ceil(total / 4096) : 1;
+    const impulseOut = [], stepOut = [], tMs = [];
+    let acc = 0;
+    for (let i = 0; i < total; ++i) {
+        const idx = first + i - imp.first_frame;
+        const h = (idx >= 0 && idx < samples.length) ? samples[idx] * ratio : 0;
+        acc += h;
+        if (i % stride === 0) {
+            tMs.push((first + i - origin) * 1000 / fs);
+            impulseOut.push(h * fs);
+            stepOut.push(acc);
+        }
+    }
+    return {ok: true, mode: "measured", t_ms: tMs, impulse: impulseOut, step: stepOut,
+            steady_state: stepOut.length ? stepOut[stepOut.length - 1] : 0};
+}
+
+function requestTimeCalc(sig, payload) {
+    if (timeCache.has(sig)) return timeCache.get(sig);
+    if (!timePending.has(sig) && socket?.readyState === WebSocket.OPEN) {
+        timePending.add(sig);
+        socket.send(JSON.stringify({type: "fra", action: "time_response", id: sig, ...payload}));
+    }
+    return null;
+}
+
+function timeDataForEntry(entry, rel, curve, dcHold, preMs, postMs, fsDefault) {
+    const r = shownResult(entry);
+    if (!r) return null;
+    const sc = rel ? {db: 0, ratio: 1} : gainScale(r);
+    // Synthesized pole-zero fit entry in the list: use exact analytical model when its reference matches.
+    const synth = r.synthesized;
+    if (synth && synth.table && (!synth.relative_to || rel)) {
+        const shiftDb = -(synth.shown_db || 0) + shownDb(entry) + sc.db;
+        const gScale = 10 ** (shiftDb / 20);
+        const t = synth.table;
+        const gain = t.gain * gScale;
+        const sig = `pz:${entry.id}:${gain.toPrecision(8)}:${t.delay}:${JSON.stringify(t.zeros)}:${JSON.stringify(t.poles)}:${preMs}:${postMs}`;
+        return requestTimeCalc(sig, {
+            mode: "pz", gain, delay: t.delay || 0, zeros: t.zeros || [], poles: t.poles || [],
+            t_start_ms: -preMs, t_end_ms: postMs, n_points: 1000,
+        });
+    }
+    // Live measured impulse response: integrate directly without a round-trip.
+    if (!rel && r.method === "impulse" && impulse && impulseSamples && r.run === impulse.run) {
+        return timeDirectFromImpulse(impulse, impulseSamples, !!r.at_peak, preMs, postMs, sc.ratio);
+    }
+    // Stepped-sine (or stored impulse / relative-to-Ref): direct IFFT on the gateway.
+    const f = r.rows?.[0] || [];
+    let magDb, phaseDeg;
+    if (rel && curve) {
+        const d = relativeTo(r, curve);
+        magDb = d.db;
+        phaseDeg = d.deg;
+    } else {
+        magDb = sc.db !== 0 ? r.rows[1].map(v => (Number.isFinite(v) ? v + sc.db : null)) : r.rows[1];
+        phaseDeg = r.unwrapped_phase_deg || r.rows[2];
+    }
+    const rate = r.sample_rate || fsDefault;
+    const sig = `ifft:${entry.id}:${r.run}:${r.partial ? f.length : "c"}:${r.normalized ? 1 : 0}:${rel ? "r" + FraHistory.ref()?.id : "a"}:${sc.db.toFixed(4)}:${dcHold ? 1 : 0}:${preMs}:${postMs}:${rate}`;
+    return requestTimeCalc(sig, {
+        mode: "ifft", f, mag_db: magDb, phase_deg: phaseDeg, sample_rate: rate,
+        dc_hold: dcHold, pre_ms: preMs, post_ms: postMs,
+    });
+}
+
+function timeDataForOverlay(fitted, rel, preMs, postMs) {
+    if (!fitted || !fitted.table) return null;
+    if (fitted.relative_to && !rel) return null;
+    const sc = rel ? {db: 0, ratio: 1} : gainScale(fitted.result);
+    const gScale = 10 ** (((fitted.tableShiftDb || 0) + sc.db) / 20);
+    const t = fitted.table;
+    const gain = t.gain * gScale;
+    const sig = `pz:ov:${gain.toPrecision(8)}:${t.delay}:${JSON.stringify(t.zeros)}:${JSON.stringify(t.poles)}:${preMs}:${postMs}`;
+    return requestTimeCalc(sig, {
+        mode: "pz", gain, delay: t.delay || 0, zeros: t.zeros || [], poles: t.poles || [],
+        t_start_ms: -preMs, t_end_ms: postMs, n_points: 1000,
+    });
+}
+
+function drawTimeResponse() {
+    if (!timePlot.visible) return;
+    const p = timePlot;
+    p.begin();
+    const last = FraHistory.last();
+    if (!result || !last) {
+        p.frame("ms", "");
+        p.message("No measurement yet");
+        putText(el("time-info"), "");
+        putText(el("time-cursor"), "");
+        timeDrawnSeries = [];
+        return;
+    }
+    const kind = el("time-kind")?.value || "step";
+    const isStep = kind === "step";
+    const dcHold = (el("time-dc")?.value || "hold") === "hold";
+    const postMs = Math.max(0.5, Number(el("time-span")?.value || 50));
+    const preMs = Math.min(5, postMs * 0.1);
+    const fsDefault = deviceState?.input?.rate || 48000;
+    const rel = relativeOn();
+    const curve = rel ? refCurve() : null;
+    const entries = FraHistory.shown().filter(e => e !== last).concat([last]);
+    const several = entries.length > 1;
+
+    const series = [];
+    let waiting = false;
+    let mainData = null;
+    let overlayData = null;
+    for (const entry of entries) {
+        const d = timeDataForEntry(entry, rel, curve, dcHold, preMs, postMs, fsDefault);
+        if (!d) { waiting = true; continue; }
+        if (entry === last) mainData = d;
+        if (!d.ok) continue;
+        const yArr = isStep ? d.step : d.impulse;
+        const tArr = d.t_ms || yArr.map((_, i) => d.t0_ms + i * d.dt_ms);
+        series.push({t: tArr, y: yArr, colour: cssVar(historyColourVar(entry.id)), dash: false,
+                     label: (several ? "#" + entry.no + " " : "") + (d.mode === "pz" ? "fit" : d.mode === "measured" ? "measured" : "IFFT"),
+                     data: d});
+    }
+    const fitted = fitOverlay(last);
+    if (fitted) {
+        const d = timeDataForOverlay(fitted, rel, preMs, postMs);
+        if (!d) waiting = true;
+        else {
+            overlayData = d;
+            if (d.ok) {
+                const yArr = isStep ? d.step : d.impulse;
+                const tArr = d.t_ms || yArr.map((_, i) => d.t0_ms + i * d.dt_ms);
+                series.push({t: tArr, y: yArr, colour: cssVar("--text"), dash: true, label: fitted.label, data: d});
+            }
+        }
+    }
+    timeDrawnSeries = series;
+
+    // Status / metrics summary line for the last-picked entry and optional fit overlay.
+    const parts = [];
+    const fmtMetrics = (prefix, d) => {
+        if (!d) return;
+        if (!d.ok) { parts.push((prefix ? prefix + ": " : "") + (d.error || "unavailable")); return; }
+        const bits = [];
+        if (isStep) {
+            if (Number.isFinite(d.steady_state)) bits.push("steady " + fnum(d.steady_state, 4, 3, true));
+            if (Number.isFinite(d.step_rise_ms)) bits.push("rise 10–90% " + fnum(d.step_rise_ms, 4, 3, false) + " ms");
+            if (Number.isFinite(d.step_overshoot_pct)) bits.push("overshoot " + fnum(d.step_overshoot_pct, 4, 1, false) + "%");
+        } else {
+            if (Number.isFinite(d.peak_impulse)) bits.push("peak " + fnum(d.peak_impulse, 5, 1, true) + " 1/s at " + fnum(d.peak_time_ms, 4, 3, true) + " ms");
+            if (d.has_delta) bits.push("feedthrough " + fnum(d.delta_weight, 4, 3, true) + "·δ(t)");
+        }
+        if (d.warning) bits.push(d.warning);
+        if (d.note && !d.has_delta) bits.push(d.note);
+        if (bits.length) parts.push((prefix ? prefix + ": " : "") + bits.join(" · "));
+    };
+    fmtMetrics(overlayData ? "Measured" : "", mainData);
+    if (overlayData) fmtMetrics(fitted?.label || "Fit", overlayData);
+    if (waiting && !series.length) parts.push("Computing time response…");
+    putText(el("time-info"), parts.join("   |   "));
+    put(el("time-info"), "title", parts.join(" | "));
+
+    const unit = isStep ? (rel ? "× Ref" : (gainScale(result).unit || "ratio")) : "1/s";
+    if (!series.length) {
+        p.frame("ms", unit);
+        p.message(waiting ? "Computing time response…" : (mainData?.error || "No time response available"));
+        putText(el("time-cursor"), "");
+        return;
+    }
+
+    let yMin = Infinity, yMax = -Infinity;
+    for (const s of series) {
+        for (const v of s.y) {
+            if (!Number.isFinite(v)) continue;
+            if (v < yMin) yMin = v;
+            if (v > yMax) yMax = v;
+        }
+    }
+    if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) { yMin = -1; yMax = 1; }
+    if (yMax === yMin) { yMin -= 0.5; yMax += 0.5; }
+    const pad = (yMax - yMin) * 0.08;
+    const yStep = niceStep(Math.max(1e-12, (yMax - yMin) + 2 * pad), 4);
+    const homeY = [Math.floor((yMin - pad) / yStep) * yStep, Math.ceil((yMax + pad) / yStep) * yStep];
+    const homeX = [-preMs, postMs];
+    const view = timeZoom.view({x: homeX, y: homeY});
+    const [t0, t1] = view.x, [v0, v1] = view.y;
+    timeViewRange = {t0, t1};
+
+    const yTicks = linearTicks(v0, v1, 5);
+    const yLabels = yTicks.values.map(v => [v, fmt(v, yTicks.step)]);
+    p.m.l = fraLabelMargin(p.ctx, yLabels.map(([, txt]) => txt));
+    const xpos = t => p.pw * (t - t0) / (t1 - t0);
+    const ypos = v => p.ph * (v1 - v) / (v1 - v0);
+
+    const timeAxis = Engineering.time(Math.max(Math.abs(t0), Math.abs(t1)) * 1e-3);
+    const displayMs = timeAxis.scale * 1000;
+    const dt = niceStep(t1 - t0, p.pw < 360 ? 5 : 9);
+    p.begin();
+    for (let t = Math.ceil(t0 / dt - 1e-9) * dt; t <= t1 + dt * 1e-6; t += dt)
+        p.gridX(xpos(t), fmt(t / displayMs, dt / displayMs));
+    for (const [v, txt] of yLabels) p.gridY(ypos(v), txt);
+    p.clip();
+    const c = p.ctx;
+    if (t0 <= 0 && t1 >= 0) {
+        const x0 = lineAt(p.m.l + xpos(0), p.dpr);
+        c.save();
+        c.strokeStyle = cssVar("--marker");
+        c.lineWidth = 1;
+        c.setLineDash([3, 3]);
+        c.beginPath(); c.moveTo(x0, p.m.t); c.lineTo(x0, p.m.t + p.ph); c.stroke();
+        c.restore();
+    }
+    for (const s of series) {
+        c.save();
+        c.strokeStyle = s.colour;
+        c.lineWidth = 1.5;
+        if (s.dash) c.setLineDash([5, 4]);
+        c.beginPath();
+        let pen = false;
+        for (let i = 0; i < s.t.length; ++i) {
+            const ti = s.t[i], vi = s.y[i];
+            if (!Number.isFinite(ti) || !Number.isFinite(vi)) { pen = false; continue; }
+            const x = p.m.l + xpos(ti), y = p.m.t + ypos(vi);
+            if (pen) c.lineTo(x, y); else c.moveTo(x, y);
+            pen = true;
+        }
+        c.stroke();
+        c.restore();
+    }
+    if (timeCursorMs !== null && timeCursorMs >= t0 && timeCursorMs <= t1) {
+        const cx = lineAt(p.m.l + xpos(timeCursorMs), p.dpr);
+        c.strokeStyle = cssVar("--frame");
+        c.lineWidth = 1;
+        c.beginPath(); c.moveTo(cx, p.m.t); c.lineTo(cx, p.m.t + p.ph); c.stroke();
+        const vals = series.map(s => {
+            let best = 0, bestD = Infinity;
+            for (let i = 0; i < s.t.length; ++i) {
+                const d = Math.abs(s.t[i] - timeCursorMs);
+                if (d < bestD) { bestD = d; best = i; }
+            }
+            return (series.length > 1 ? s.label + " " : "") + fnum(s.y[best], 5, 3, true);
+        });
+        putText(el("time-cursor"), fnum(timeCursorMs / displayMs, 5, 2, true) + " " + timeAxis.unit + ": " + vals.join(" · ") + " " + unit);
+    } else {
+        putText(el("time-cursor"), "");
+    }
+    p.unclip();
+    p.frame(timeAxis.unit, unit);
+}
+
+function saveTimeCsv() {
+    if (!timeDrawnSeries.length) return;
+    const kind = el("time-kind")?.value || "step";
+    const s0 = timeDrawnSeries[0];
+    const header = ["time_ms", ...timeDrawnSeries.map(s => s.label.replace(/[\s,]+/g, "_") + "_" + kind)].join(",");
+    const lines = [header];
+    for (let i = 0; i < s0.t.length; ++i) {
+        const ti = s0.t[i];
+        const row = [ti.toPrecision(8)];
+        for (const s of timeDrawnSeries) {
+            // Interpolate secondary series onto s0's time grid for clean rectangular CSV.
+            let v = NaN;
+            if (s === s0) v = s.y[i];
+            else if (s.t.length >= 2 && ti >= s.t[0] && ti <= s.t[s.t.length - 1]) {
+                let lo = 0, hi = s.t.length - 1;
+                while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (s.t[mid] <= ti) lo = mid; else hi = mid; }
+                const u = s.t[hi] > s.t[lo] ? (ti - s.t[lo]) / (s.t[hi] - s.t[lo]) : 0;
+                v = s.y[lo] + u * (s.y[hi] - s.y[lo]);
+            }
+            row.push(Number.isFinite(v) ? v.toPrecision(8) : "");
+        }
+        lines.push(row.join(","));
+    }
+    const blob = new Blob([lines.join("\n") + "\n"], {type: "text/csv;charset=utf-8"});
+    const url = URL.createObjectURL(blob);
+    downloadFile(url, "fra-time-" + kind + ".csv");
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+if (timePlot.canvas) {
+    timePlot.canvas.addEventListener("pointermove", event => {
+        if (!timeViewRange) return;
+        const rect = timePlot.canvas.getBoundingClientRect();
+        const x = event.clientX - rect.left - timePlot.m.l;
+        if (x < 0 || x > timePlot.pw) { timeCursorMs = null; requestDraw("time"); return; }
+        timeCursorMs = timeViewRange.t0 + (x / timePlot.pw) * (timeViewRange.t1 - timeViewRange.t0);
+        requestDraw("time");
+    });
+    timePlot.canvas.addEventListener("pointerleave", () => { timeCursorMs = null; requestDraw("time"); });
+}
+for (const id of ["time-kind", "time-dc", "time-span"]) {
+    const c = el(id);
+    if (c) c.addEventListener("change", () => {
+        if (id === "time-kind" || id === "time-span") timeZoom.reset();
+        requestDraw("time");
+    });
+}
+if (el("time-csv")) el("time-csv").addEventListener("click", saveTimeCsv);
 el("room-csv").addEventListener("click", () => {
     const r = roomShown();
     if (!r || !r.bands || !r.bands.length) return;

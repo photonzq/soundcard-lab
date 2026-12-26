@@ -1460,3 +1460,277 @@ PzResult pz_fit(const std::vector<double>& f_in, const std::vector<cplx>& h_in, 
     res.f_hi = d.f.back();
     return res;
 }
+
+namespace {
+
+// Square matrix multiply C = A * B (n x n, row-major).
+std::vector<double> mat_mul_sq(const std::vector<double>& a, const std::vector<double>& b, size_t n) {
+    std::vector<double> c(n * n, 0.0);
+    for (size_t i = 0; i < n; ++i) {
+        for (size_t k = 0; k < n; ++k) {
+            const double aik = a[i * n + k];
+            if (aik == 0.0) continue;
+            for (size_t j = 0; j < n; ++j) c[i * n + j] += aik * b[k * n + j];
+        }
+    }
+    return c;
+}
+
+// Matrix exponential exp(A) for small n x n real matrices via scaling-and-squaring + 14-term Taylor series.
+std::vector<double> mat_expm(std::vector<double> a, size_t n) {
+    double norm1 = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        double row = 0.0;
+        for (size_t j = 0; j < n; ++j) row += std::fabs(a[i * n + j]);
+        if (row > norm1) norm1 = row;
+    }
+    int s = 0;
+    while (norm1 > 0.25 && s < 40) {
+        norm1 *= 0.5;
+        ++s;
+    }
+    if (s > 0) {
+        const double inv = std::ldexp(1.0, -s);
+        for (double& v : a) v *= inv;
+    }
+    std::vector<double> sum(n * n, 0.0), term(n * n, 0.0);
+    for (size_t i = 0; i < n; ++i) sum[i * n + i] = term[i * n + i] = 1.0;
+    for (int k = 1; k <= 14; ++k) {
+        term = mat_mul_sq(term, a, n);
+        const double inv_k = 1.0 / static_cast<double>(k);
+        for (size_t i = 0; i < n * n; ++i) {
+            term[i] *= inv_k;
+            sum[i] += term[i];
+        }
+    }
+    for (int k = 0; k < s; ++k) sum = mat_mul_sq(sum, sum, n);
+    return sum;
+}
+
+// Build ascending real monic polynomial coefficients from a conjugate-closed list of complex roots.
+std::vector<double> real_monic_poly(const std::vector<cplx>& roots) {
+    std::vector<cplx> c = {cplx(1.0, 0.0)};
+    for (const cplx& r : roots) {
+        std::vector<cplx> next(c.size() + 1, cplx(0.0, 0.0));
+        for (size_t i = 0; i < c.size(); ++i) {
+            next[i] -= c[i] * r;
+            next[i + 1] += c[i];
+        }
+        c = std::move(next);
+    }
+    std::vector<double> out(c.size(), 0.0);
+    for (size_t i = 0; i < c.size(); ++i) out[i] = c[i].real();
+    return out;
+}
+
+void pz_step_metrics(const std::vector<double>& t_s, const std::vector<double>& step, double delay_s,
+                     double steady_state, double* out_rise_ms, double* out_overshoot_pct) {
+    *out_rise_ms = kNaN;
+    *out_overshoot_pct = kNaN;
+    if (!std::isfinite(steady_state) || std::fabs(steady_state) <= 1e-12 || step.size() < 2) return;
+    const double sgn = steady_state > 0.0 ? 1.0 : -1.0;
+    const double target = std::fabs(steady_state);
+    double peak = 0.0;
+    double t10 = kNaN, t90 = kNaN;
+    for (size_t i = 0; i < step.size(); ++i) {
+        if (t_s[i] < delay_s - 1e-15) continue;
+        const double v = sgn * step[i];
+        if (v > peak) peak = v;
+        if (i > 0) {
+            const double v0 = sgn * step[i - 1];
+            const double t0 = t_s[i - 1], t1 = t_s[i];
+            if (!std::isfinite(t10) && v0 < 0.1 * target && v >= 0.1 * target && v > v0)
+                t10 = t0 + (t1 - t0) * (0.1 * target - v0) / (v - v0);
+            if (std::isfinite(t10) && !std::isfinite(t90) && v0 < 0.9 * target && v >= 0.9 * target && v > v0)
+                t90 = t0 + (t1 - t0) * (0.9 * target - v0) / (v - v0);
+        }
+    }
+    if (std::isfinite(t10) && std::isfinite(t90) && t90 >= t10) *out_rise_ms = (t90 - t10) * 1000.0;
+    if (peak > 0.0) *out_overshoot_pct = std::max(0.0, (peak / target - 1.0) * 100.0);
+}
+
+}  // namespace
+
+PzTimeResult pz_time_response(double gain, double delay, const std::vector<std::complex<double>>& zeros,
+                              const std::vector<std::complex<double>>& poles, double t_start_s, double t_end_s,
+                              int n_points) {
+    PzTimeResult out;
+    if (!std::isfinite(gain) || !std::isfinite(delay) || !std::isfinite(t_start_s) || !std::isfinite(t_end_s) ||
+        !(t_end_s > t_start_s) || n_points < 2 || n_points > 16384) {
+        out.error = "Invalid time range or model parameters.";
+        return out;
+    }
+    const size_t Z = zeros.size(), P = poles.size();
+    if (Z > P) {
+        out.error = "The model has more zeros than poles: its step and impulse responses are not proper.";
+        return out;
+    }
+    for (const auto& p : poles) {
+        if (!std::isfinite(p.real()) || !std::isfinite(p.imag())) {
+            out.error = "The model contains a non-finite pole.";
+            return out;
+        }
+        if (p.real() > 1e-9) {
+            out.error = "The model has a right-half-plane pole and is unstable.";
+            return out;
+        }
+    }
+    for (const auto& z : zeros) {
+        if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) {
+            out.error = "The model contains a non-finite zero.";
+            return out;
+        }
+    }
+
+    const size_t n = static_cast<size_t>(n_points);
+    out.t_s.resize(n);
+    out.impulse.assign(n, 0.0);
+    out.step.assign(n, 0.0);
+    const double dt = (t_end_s - t_start_s) / static_cast<double>(n - 1);
+    for (size_t i = 0; i < n; ++i) out.t_s[i] = t_start_s + dt * static_cast<double>(i);
+    out.delay_s = delay;
+
+    if (P == 0) {
+        out.ok = true;
+        out.has_delta = true;
+        out.delta_weight = gain;
+        out.note = "Pure gain: impulse is K * delta(t - delay).";
+        out.steady_state = gain;
+        for (size_t i = 0; i < n; ++i) out.step[i] = out.t_s[i] >= delay ? gain : 0.0;
+        return out;
+    }
+
+    // Convert roots from Hz (Eq. 449) to rad/s: H(s) = K_rad * prod(s - z_rad) / prod(s - p_rad) * exp(-s * delay).
+    const double two_pi = 2.0 * kPi;
+    std::vector<cplx> ps(P), zs(Z);
+    double max_mod = 0.0;
+    bool has_zero_pole = false;
+    for (size_t k = 0; k < P; ++k) {
+        ps[k] = poles[k] * two_pi;
+        max_mod = std::max(max_mod, std::abs(ps[k]));
+        if (std::abs(ps[k]) < 1e-12) has_zero_pole = true;
+    }
+    for (size_t i = 0; i < Z; ++i) zs[i] = zeros[i] * two_pi;
+    const double k_rad = gain * std::pow(two_pi, static_cast<double>(P - Z));
+    const double d0 = (Z == P) ? gain : 0.0;
+    if (Z == P) {
+        out.has_delta = true;
+        out.delta_weight = gain;
+        out.note = "Biproper model (Z = P): impulse excludes feedthrough K * delta(t - delay).";
+    }
+
+    if (!has_zero_pole) {
+        cplx num(k_rad, 0.0), den(1.0, 0.0);
+        for (const auto& z : zs) num *= -z;
+        for (const auto& p : ps) den *= -p;
+        out.steady_state = (num / den).real();
+    }
+
+    // Check whether all poles are well separated for direct partial-fraction expansion.
+    bool distinct = true;
+    for (size_t i = 0; i < P && distinct; ++i) {
+        for (size_t j = i + 1; j < P; ++j) {
+            if (std::abs(ps[i] - ps[j]) <= 1e-6 * std::max({std::abs(ps[i]), std::abs(ps[j]), 1.0})) {
+                distinct = false;
+                break;
+            }
+        }
+    }
+
+    if (distinct) {
+        std::vector<cplx> res(P);
+        for (size_t k = 0; k < P; ++k) {
+            cplx num(k_rad, 0.0), den(1.0, 0.0);
+            for (const auto& z : zs) num *= (ps[k] - z);
+            for (size_t l = 0; l < P; ++l)
+                if (l != k) den *= (ps[k] - ps[l]);
+            res[k] = num / den;
+        }
+        for (size_t i = 0; i < n; ++i) {
+            if (out.t_s[i] < delay) continue;
+            const double u = out.t_s[i] - delay;
+            cplx h_val(0.0, 0.0);
+            cplx s_val(d0, 0.0);
+            for (size_t k = 0; k < P; ++k) {
+                const cplx e = std::exp(ps[k] * u);
+                h_val += res[k] * e;
+                if (std::abs(ps[k]) < 1e-12) s_val += res[k] * u;
+                else s_val += (res[k] / ps[k]) * (e - 1.0);
+            }
+            out.impulse[i] = h_val.real();
+            out.step[i] = s_val.real();
+        }
+    } else {
+        // Repeated or nearly-repeated poles: exact controllable-canonical state-space matrix exponential.
+        const double w_scale = max_mod > 1e-12 ? max_mod : 1.0;
+        std::vector<cplx> ps_s(P), zs_s(Z);
+        for (size_t k = 0; k < P; ++k) ps_s[k] = ps[k] / w_scale;
+        for (size_t i = 0; i < Z; ++i) zs_s[i] = zs[i] / w_scale;
+        const double k_s = k_rad * std::pow(w_scale, static_cast<double>(Z) - static_cast<double>(P));
+        const std::vector<double> den_c = real_monic_poly(ps_s);  // degree P, den_c[P] == 1
+        const std::vector<double> num_c = real_monic_poly(zs_s);  // degree Z
+        std::vector<double> c_vec(P, 0.0);
+        for (size_t j = 0; j < P; ++j) {
+            const double nj = j < num_c.size() ? k_s * num_c[j] : 0.0;
+            c_vec[j] = nj - d0 * den_c[j];
+        }
+        const size_t dim = P + 1;
+        std::vector<double> a_aug(dim * dim, 0.0);
+        for (size_t i = 0; i + 1 < P; ++i) a_aug[i * dim + (i + 1)] = 1.0;
+        for (size_t j = 0; j < P; ++j) a_aug[(P - 1) * dim + j] = -den_c[j];
+        a_aug[(P - 1) * dim + P] = 1.0;  // B column for step input
+
+        std::vector<double> a_dt = a_aug;
+        for (double& v : a_dt) v *= (w_scale * dt);
+        const std::vector<double> phi_dt = mat_expm(a_dt, dim);
+
+        // Find first sample at or after delay.
+        size_t i0 = 0;
+        while (i0 < n && out.t_s[i0] < delay) ++i0;
+        if (i0 < n) {
+            const double u0 = (out.t_s[i0] - delay) * w_scale;
+            std::vector<double> a_u0 = a_aug;
+            for (double& v : a_u0) v *= u0;
+            const std::vector<double> phi0 = u0 > 0.0 ? mat_expm(a_u0, dim) : [&]() {
+                std::vector<double> id(dim * dim, 0.0);
+                for (size_t k = 0; k < dim; ++k) id[k * dim + k] = 1.0;
+                return id;
+            }();
+            // State for impulse: starts at x_imp(0) = B (last element of x = 1, augmented slot = 0).
+            // State for step: starts at z_step(0) = [0..0, 1].
+            std::vector<double> x_imp(dim, 0.0), z_step(dim, 0.0);
+            for (size_t r = 0; r < dim; ++r) {
+                x_imp[r] = phi0[r * dim + (P - 1)];
+                z_step[r] = phi0[r * dim + P];
+            }
+            for (size_t i = i0; i < n; ++i) {
+                double hv = 0.0, sv = d0;
+                for (size_t j = 0; j < P; ++j) {
+                    hv += c_vec[j] * x_imp[j];
+                    sv += c_vec[j] * z_step[j];
+                }
+                out.impulse[i] = w_scale * hv;
+                out.step[i] = sv;
+                if (i + 1 < n) {
+                    std::vector<double> nx(dim, 0.0), nz(dim, 0.0);
+                    for (size_t r = 0; r < dim; ++r) {
+                        double sx = 0.0, sz = 0.0;
+                        for (size_t col = 0; col < dim; ++col) {
+                            const double m = phi_dt[r * dim + col];
+                            sx += m * x_imp[col];
+                            sz += m * z_step[col];
+                        }
+                        nx[r] = sx;
+                        nz[r] = sz;
+                    }
+                    x_imp = std::move(nx);
+                    z_step = std::move(nz);
+                }
+            }
+        }
+    }
+
+    pz_step_metrics(out.t_s, out.step, delay, out.steady_state, &out.step_rise_ms, &out.step_overshoot_pct);
+    out.ok = true;
+    return out;
+}

@@ -27,6 +27,9 @@
 .panel.minimized { flex: none; }
 .panel.minimized canvas, .panel.minimized .fra-room-body, .panel.minimized #fra-room-note, .panel.minimized #fra-dist-note { display: none; }
 .panel.minimized #fra-sti-note, .panel.minimized #fra-sti-value { display: none; }
+.panel.minimized #fra-time-info { display: none; }
+.fra-time-panel { flex: none; min-height: 0; }
+#fra-time { flex: none; height: 240px; width: 100%; }
 .fra-zoom { margin-left: auto; white-space: nowrap; }
 .fra-phase-mode { margin-left: auto; white-space: nowrap; }
 .fra-phase-mode input { vertical-align: middle; margin: 0 4px 0 0; }

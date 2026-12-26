@@ -857,6 +857,134 @@ bool fra_handle(const char* kind, const Msg* m) {
         return true;
     }
 
+    // Time-domain impulse and step response from a stepped-sine/measured frequency response (direct IFFT) or a
+    // pole-zero curve fit (analytical continuous-time model). Runs with G->mu released and replies only to m->page.
+    if (action == "time_response") {
+        yyjson_val* req_id = mget(m, "id");
+        const std::string mode = mstr(m, "mode", "ifft");
+        auto push_num_arr = [](yyjson_mut_doc* d, const std::vector<double>& v) {
+            yyjson_mut_val* a = yyjson_mut_arr(d);
+            for (double x : v) {
+                if (std::isfinite(x)) yyjson_mut_arr_append(a, yyjson_mut_real(d, x));
+                else yyjson_mut_arr_append(a, yyjson_mut_null(d));
+            }
+            return a;
+        };
+        if (mode == "pz") {
+            const double gain = mnum(m, "gain", kNaN);
+            const double delay = mnum(m, "delay", 0.0);
+            const double t_start_ms = mnum(m, "t_start_ms", -5.0);
+            const double t_end_ms = mnum(m, "t_end_ms", 50.0);
+            const int n_points = static_cast<int>(std::clamp(std::llround(mnum(m, "n_points", 1000.0)), 2ll, 4096ll));
+            auto read_roots = [&](const char* key, std::vector<std::complex<double>>* out) {
+                yyjson_val* arr = mget(m, key);
+                if (!arr || !yyjson_is_arr(arr)) return;
+                size_t idx = 0, max = 0;
+                yyjson_val* item = nullptr;
+                yyjson_arr_foreach(arr, idx, max, item) {
+                    if (!yyjson_is_arr(item) || yyjson_arr_size(item) < 2) continue;
+                    yyjson_val* rv = yyjson_arr_get(item, 0);
+                    yyjson_val* iv = yyjson_arr_get(item, 1);
+                    if (!yyjson_is_num(rv) || !yyjson_is_num(iv)) continue;
+                    out->emplace_back(yyjson_get_num(rv), yyjson_get_num(iv));
+                }
+            };
+            std::vector<std::complex<double>> compact_z, compact_p;
+            read_roots("zeros", &compact_z);
+            read_roots("poles", &compact_p);
+            const auto zeros = pz_expand(compact_z);
+            const auto poles = pz_expand(compact_p);
+
+            gw_unlock();
+            PzTimeResult tr = pz_time_response(gain, delay, zeros, poles, t_start_ms * 1e-3, t_end_ms * 1e-3, n_points);
+            gw_lock();
+
+            yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+            yyjson_mut_val* o = yyjson_mut_obj(d);
+            jset_str(d, o, "type", "fra_time");
+            jset_str(d, o, "mode", "pz");
+            if (req_id) jset_val(d, o, "id", jcopy_imm(d, req_id));
+            else jset_null(d, o, "id");
+            jset_bool(d, o, "ok", tr.ok);
+            if (!tr.ok) {
+                jset_str(d, o, "error", tr.error);
+            } else {
+                if (!tr.note.empty()) jset_str(d, o, "note", tr.note);
+                jset_bool(d, o, "has_delta", tr.has_delta);
+                jset_num(d, o, "delta_weight", tr.delta_weight);
+                jset_num(d, o, "delay_s", tr.delay_s);
+                std::vector<double> t_ms(tr.t_s.size());
+                for (size_t i = 0; i < tr.t_s.size(); ++i) t_ms[i] = tr.t_s[i] * 1000.0;
+                jset_val(d, o, "t_ms", push_num_arr(d, t_ms));
+                jset_val(d, o, "impulse", push_num_arr(d, tr.impulse));
+                jset_val(d, o, "step", push_num_arr(d, tr.step));
+                if (std::isfinite(tr.steady_state)) jset_num(d, o, "steady_state", tr.steady_state);
+                else jset_null(d, o, "steady_state");
+                if (std::isfinite(tr.step_rise_ms)) jset_num(d, o, "step_rise_ms", tr.step_rise_ms);
+                else jset_null(d, o, "step_rise_ms");
+                if (std::isfinite(tr.step_overshoot_pct)) jset_num(d, o, "step_overshoot_pct", tr.step_overshoot_pct);
+                else jset_null(d, o, "step_overshoot_pct");
+            }
+            emit_page(m->page, json_text(d, o));
+            yyjson_mut_doc_free(d);
+            return true;
+        }
+
+        // Default: mode == "ifft" from a measured frequency response.
+        FraTimeRequest rq;
+        auto read_dbl_arr = [&](const char* key, std::vector<double>* out) {
+            yyjson_val* arr = mget(m, key);
+            if (!arr || !yyjson_is_arr(arr)) return;
+            out->reserve(yyjson_arr_size(arr));
+            size_t idx = 0, max = 0;
+            yyjson_val* item = nullptr;
+            yyjson_arr_foreach(arr, idx, max, item) {
+                out->push_back(yyjson_is_num(item) ? yyjson_get_num(item) : kNaN);
+            }
+        };
+        read_dbl_arr("f", &rq.freq_hz);
+        read_dbl_arr("mag_db", &rq.mag_db);
+        read_dbl_arr("phase_deg", &rq.phase_deg);
+        rq.sample_rate = mnum(m, "sample_rate", 48000.0);
+        yyjson_val* dcv = mget(m, "dc_hold");
+        rq.dc_hold = (dcv == nullptr) || yyjson_is_true(dcv);
+        rq.pre_ms = mnum(m, "pre_ms", 5.0);
+        rq.post_ms = mnum(m, "post_ms", 50.0);
+
+        gw_unlock();
+        FraTimeResult tr = fra_time_from_response(rq);
+        gw_lock();
+
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_str(d, o, "type", "fra_time");
+        jset_str(d, o, "mode", "ifft");
+        if (req_id) jset_val(d, o, "id", jcopy_imm(d, req_id));
+        else jset_null(d, o, "id");
+        jset_bool(d, o, "ok", tr.ok);
+        if (!tr.ok) {
+            jset_str(d, o, "error", tr.error);
+        } else {
+            if (!tr.warning.empty()) jset_str(d, o, "warning", tr.warning);
+            jset_num(d, o, "sample_rate", tr.sample_rate);
+            jset_int(d, o, "n_fft", tr.n_fft);
+            jset_num(d, o, "t0_ms", tr.t0_ms);
+            jset_num(d, o, "dt_ms", tr.dt_ms);
+            jset_val(d, o, "impulse", push_num_arr(d, tr.impulse));
+            jset_val(d, o, "step", push_num_arr(d, tr.step));
+            jset_num(d, o, "steady_state", tr.steady_state);
+            jset_num(d, o, "peak_impulse", tr.peak_impulse);
+            jset_num(d, o, "peak_time_ms", tr.peak_time_ms);
+            if (std::isfinite(tr.step_rise_ms)) jset_num(d, o, "step_rise_ms", tr.step_rise_ms);
+            else jset_null(d, o, "step_rise_ms");
+            if (std::isfinite(tr.step_overshoot_pct)) jset_num(d, o, "step_overshoot_pct", tr.step_overshoot_pct);
+            else jset_null(d, o, "step_overshoot_pct");
+        }
+        emit_page(m->page, json_text(d, o));
+        yyjson_mut_doc_free(d);
+        return true;
+    }
+
     CmdResult reply = {};
     std::string warning;
     if (action == "cancel") {

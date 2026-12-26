@@ -961,6 +961,7 @@ const FraFit = (() => {
             // the page makes it a model of the measurement as measured (measuredModel) and shows it as the measurement;
             // band: the region the table was fitted over, which the page shades while the overlay is shown
             return {result: {...synthesizedResult(t, f), reference: -1, normalized: false, method: "stepped"}, label,
+                    table: {gain: t.gain, delay: t.delay, poles: t.poles, zeros: t.zeros},
                     relative_to: t.relative_to || null, shown_db: t.shown_db || 0, band: entryBandOf(t)};
         }
         // The table shown as a list entry, at the measurement's frequencies, made a model of the measurement as

@@ -661,6 +661,58 @@ int main(int argc, char** argv) {
     check_fits(yyjson_obj_get(root, "fits"), cases, quick);
     check_rules(cases);
     check_messages(cases);
+
+    // 6. Continuous-time impulse and step responses (pz_time_response).
+    {
+        // 1st-order RC low-pass: fc = 1000 Hz, p = -1000 Hz, K = 1000 => H(0) = 1.
+        const double fc = 1000.0, wc = 2.0 * kPi * fc;
+        const PzTimeResult rc = pz_time_response(fc, 0.0, {}, {cplx(-fc, 0.0)}, -0.001, 0.005, 601);
+        check_true("time RC: ok", rc.ok, rc.error);
+        check_num("time RC: steady_state", rc.steady_state, 1.0, 1e-12);
+        check_num("time RC: h(0+) = wc", rc.impulse[100], wc, 1e-6);
+        check_num("time RC: h(1 ms)", rc.impulse[200], wc * std::exp(-wc * 0.001), 1e-6);
+        check_num("time RC: s(1 ms)", rc.step[200], 1.0 - std::exp(-wc * 0.001), 1e-10);
+        check_num("time RC: rise_ms = ln(9)/wc", rc.step_rise_ms, std::log(9.0) / wc * 1000.0, 1e-3);
+        check_num("time RC: overshoot 0%", rc.step_overshoot_pct, 0.0, 1e-9);
+        check_num("time RC: causal s(-0.5 ms) = 0", rc.step[50], 0.0, 0.0);
+
+        // 2nd-order underdamped RLC: f0 = 1000 Hz, zeta = 0.25 => overshoot exp(-pi*zeta/sqrt(1-zeta^2)).
+        const double zeta = 0.25, f0 = 1000.0;
+        const double re_p = -zeta * f0, im_p = f0 * std::sqrt(1.0 - zeta * zeta);
+        const PzTimeResult rlc =
+            pz_time_response(f0 * f0, 0.0, {}, {cplx(re_p, im_p), cplx(re_p, -im_p)}, 0.0, 0.01, 2001);
+        check_true("time RLC: ok", rlc.ok, rlc.error);
+        const double expected_os = std::exp(-kPi * zeta / std::sqrt(1.0 - zeta * zeta)) * 100.0;
+        check_num("time RLC: overshoot %", rlc.step_overshoot_pct, expected_os, 0.05);
+
+        // 2nd-order repeated real pole: p = -1000, -1000 Hz => h(t) = wc^2 * t * exp(-wc*t), s(t) = 1 - (1+wc*t)exp(-wc*t).
+        const PzTimeResult rep =
+            pz_time_response(fc * fc, 0.0, {}, {cplx(-fc, 0.0), cplx(-fc, 0.0)}, 0.0, 0.005, 501);
+        check_true("time repeated poles: ok", rep.ok, rep.error);
+        const double t1 = 0.0005;  // index 50
+        check_num("time repeated poles: h(0.5 ms)", rep.impulse[50], wc * wc * t1 * std::exp(-wc * t1), 1e-4);
+        check_num("time repeated poles: s(0.5 ms)", rep.step[50], 1.0 - (1.0 + wc * t1) * std::exp(-wc * t1), 1e-8);
+
+        // Biproper high-pass: z = 0, p = -1000 Hz, K = 1 => s(t) = exp(-wc*t), has_delta = true.
+        const PzTimeResult hp = pz_time_response(1.0, 0.0, {cplx(0.0, 0.0)}, {cplx(-fc, 0.0)}, 0.0, 0.005, 501);
+        check_true("time biproper HP: ok", hp.ok, hp.error);
+        check_true("time biproper HP: has_delta", hp.has_delta, "expected delta");
+        check_num("time biproper HP: s(0+)", hp.step[0], 1.0, 1e-12);
+        check_num("time biproper HP: s(1 ms)", hp.step[100], std::exp(-wc * 0.001), 1e-10);
+
+        // Pure delay: 2 ms shift on RC low-pass.
+        const PzTimeResult del = pz_time_response(fc, 0.002, {}, {cplx(-fc, 0.0)}, 0.0, 0.005, 501);
+        check_true("time delayed RC: ok", del.ok, del.error);
+        check_num("time delayed RC: s(1 ms) = 0", del.step[100], 0.0, 0.0);
+        check_num("time delayed RC: s(3 ms) = 1 - exp(-wc*1ms)", del.step[300], 1.0 - std::exp(-wc * 0.001), 1e-10);
+
+        // Refusals: improper (Z > P) and unstable (Re(p) > 0).
+        const PzTimeResult imp = pz_time_response(1.0, 0.0, {cplx(-100.0, 0.0)}, {}, 0.0, 0.01, 101);
+        check_true("time improper refused", !imp.ok, "should fail");
+        const PzTimeResult unst = pz_time_response(1.0, 0.0, {}, {cplx(10.0, 0.0)}, 0.0, 0.01, 101);
+        check_true("time unstable refused", !unst.ok, "should fail");
+    }
+
     yyjson_doc_free(doc);
     std::printf("%d of %d checks failed\n", g_failed, g_count);
     return g_failed == 0 ? 0 : 1;

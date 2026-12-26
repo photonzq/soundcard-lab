@@ -533,3 +533,199 @@ std::vector<double> fra_smooth_fractional_octave(const std::vector<double>& freq
     }
     return out;
 }
+
+FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
+    FraTimeResult res;
+    const size_t n_in = std::min({rq.freq_hz.size(), rq.mag_db.size(), rq.phase_deg.size()});
+    struct Pt {
+        double f, db, deg;
+    };
+    std::vector<Pt> pts;
+    pts.reserve(n_in);
+    for (size_t i = 0; i < n_in; ++i) {
+        const double f = rq.freq_hz[i], db = rq.mag_db[i], deg = rq.phase_deg[i];
+        if (std::isfinite(f) && f > 0.0 && std::isfinite(db) && std::isfinite(deg)) pts.push_back({f, db, deg});
+    }
+    if (pts.size() < 2) {
+        res.error = "At least two valid frequency points with magnitude and phase are required.";
+        return res;
+    }
+    std::sort(pts.begin(), pts.end(), [](const Pt& a, const Pt& b) { return a.f < b.f; });
+    // Deduplicate identical frequencies.
+    std::vector<Pt> uniq;
+    uniq.reserve(pts.size());
+    for (const auto& p : pts) {
+        if (uniq.empty() || p.f > uniq.back().f * (1.0 + 1e-12)) uniq.push_back(p);
+    }
+    if (uniq.size() < 2) {
+        res.error = "At least two distinct frequencies are required.";
+        return res;
+    }
+
+    const size_t m = uniq.size();
+    std::vector<double> fv(m), logf(m), dbv(m), phi(m);
+    double max_step_deg = 0.0;
+    for (size_t i = 0; i < m; ++i) {
+        fv[i] = uniq[i].f;
+        logf[i] = std::log10(fv[i]);
+        dbv[i] = uniq[i].db;
+        if (i == 0) {
+            phi[i] = uniq[i].deg;
+        } else {
+            double d = std::fmod(uniq[i].deg - phi[i - 1] + 180.0, 360.0);
+            if (d <= 0.0) d += 360.0;
+            d -= 180.0;
+            max_step_deg = std::max(max_step_deg, std::fabs(d));
+            phi[i] = phi[i - 1] + d;
+        }
+    }
+    for (size_t i = 0; i < m; ++i) phi[i] *= (kPi / 180.0);
+    if (max_step_deg > 150.0) {
+        res.warning = "Large phase steps (>150 deg) between adjacent points: unwrapping or time-domain aliasing may affect the result.";
+    }
+
+    const double f_lo = fv.front();
+    const double f_hi = fv.back();
+    double fs = (std::isfinite(rq.sample_rate) && rq.sample_rate > 2.05 * f_hi)
+                    ? rq.sample_rate
+                    : std::max(48000.0, 2.5 * f_hi);
+    const double pre_ms = std::clamp(std::isfinite(rq.pre_ms) ? rq.pre_ms : 5.0, 0.0, 500.0);
+    const double post_ms = std::clamp(std::isfinite(rq.post_ms) ? rq.post_ms : 50.0, 0.1, 2000.0);
+
+    // Choose power-of-two FFT length covering at least 2x the requested window (and fine enough for f_lo).
+    const double need_s = std::max((pre_ms + post_ms) * 0.002, std::min(1.0, 2.0 / std::max(f_lo, 1.0)));
+    uint32_t n_fft = 2048;
+    while (n_fft < 131072 && static_cast<double>(n_fft) / fs < need_s) n_fft <<= 1;
+    const size_t n_half = n_fft / 2 + 1;
+    const double df = fs / static_cast<double>(n_fft);
+
+    // DC phase for DC-hold: nearest multiple of pi to phi[0] so real H(0) keeps the low-frequency polarity.
+    const double phi_dc = std::round(phi[0] / kPi) * kPi;
+    const double hf_stop = std::min(0.5 * fs, std::max(f_hi * 1.25, f_hi + 4.0 * df));
+    const double slope_hi = (fv[m - 1] > fv[m - 2]) ? (phi[m - 1] - phi[m - 2]) / (fv[m - 1] - fv[m - 2]) : 0.0;
+
+    std::vector<double> spec(2 * n_half, 0.0);
+    size_t seg = 0;
+    for (size_t k = 0; k < n_half; ++k) {
+        const double fk = df * static_cast<double>(k);
+        double mag = 0.0, ph = 0.0;
+        if (fk <= 0.0) {
+            mag = rq.dc_hold ? std::pow(10.0, dbv[0] / 20.0) : 0.0;
+            ph = phi_dc;
+        } else if (fk < f_lo) {
+            const double u = fk / f_lo;
+            if (rq.dc_hold) {
+                mag = std::pow(10.0, dbv[0] / 20.0);
+                ph = phi_dc + u * (phi[0] - phi_dc);
+            } else {
+                const double w = 0.5 * (1.0 - std::cos(kPi * u));
+                mag = w * std::pow(10.0, dbv[0] / 20.0);
+                ph = phi[0];
+            }
+        } else if (fk <= f_hi) {
+            while (seg + 2 < m && fv[seg + 1] < fk) ++seg;
+            const double lf = std::log10(fk);
+            const double u_log = (logf[seg + 1] > logf[seg]) ? (lf - logf[seg]) / (logf[seg + 1] - logf[seg]) : 0.0;
+            const double u_lin = (fv[seg + 1] > fv[seg]) ? (fk - fv[seg]) / (fv[seg + 1] - fv[seg]) : 0.0;
+            const double db = dbv[seg] + u_log * (dbv[seg + 1] - dbv[seg]);
+            mag = std::pow(10.0, db / 20.0);
+            ph = phi[seg] + u_lin * (phi[seg + 1] - phi[seg]);
+        } else if (fk < hf_stop) {
+            const double u = (fk - f_hi) / (hf_stop - f_hi);
+            const double w = 0.5 * (1.0 + std::cos(kPi * u));
+            mag = w * std::pow(10.0, dbv[m - 1] / 20.0);
+            ph = phi[m - 1] + slope_hi * (fk - f_hi);
+        } else {
+            mag = 0.0;
+            ph = 0.0;
+        }
+        if (k == 0 || k == n_half - 1) {
+            spec[2 * k] = mag * std::cos(ph);
+            spec[2 * k + 1] = 0.0;
+        } else {
+            spec[2 * k] = mag * std::cos(ph);
+            spec[2 * k + 1] = mag * std::sin(ph);
+        }
+    }
+
+    FftRealD* plan = fft_reald_create(n_fft);
+    if (!plan) {
+        res.error = "Could not allocate FFT plan.";
+        return res;
+    }
+    std::vector<double> h(n_fft, 0.0);
+    const int rc = fft_reald_inverse(plan, spec.data(), h.data());
+    fft_reald_destroy(plan);
+    if (rc != 0) {
+        res.error = "Inverse FFT failed.";
+        return res;
+    }
+
+    const int64_t max_pre = static_cast<int64_t>(n_fft / 4);
+    const int64_t max_post = static_cast<int64_t>(n_fft / 2);
+    const int64_t n_pre = std::min<int64_t>(max_pre, static_cast<int64_t>(std::llround(pre_ms * fs / 1000.0)));
+    const int64_t n_post = std::min<int64_t>(max_post, std::max<int64_t>(1, static_cast<int64_t>(std::llround(post_ms * fs / 1000.0))));
+    const int64_t total = n_pre + n_post + 1;
+
+    std::vector<double> h_win(static_cast<size_t>(total));
+    std::vector<double> s_win(static_cast<size_t>(total));
+    double running = 0.0;
+    double peak_abs = -1.0;
+    int64_t peak_idx = 0;
+    for (int64_t i = 0; i < total; ++i) {
+        const int64_t m_idx = i - n_pre;
+        const size_t src = static_cast<size_t>(m_idx < 0 ? static_cast<int64_t>(n_fft) + m_idx : m_idx);
+        const double hi = h[src];
+        running += hi;
+        h_win[static_cast<size_t>(i)] = hi * fs;  // continuous-time density (1/s)
+        s_win[static_cast<size_t>(i)] = running;
+        if (std::fabs(h_win[static_cast<size_t>(i)]) > peak_abs) {
+            peak_abs = std::fabs(h_win[static_cast<size_t>(i)]);
+            peak_idx = i;
+        }
+    }
+
+    // Decimate stride if the requested window has > 4096 samples so JSON payloads stay light.
+    const size_t stride = total > 4096 ? static_cast<size_t>((total + 4095) / 4096) : 1;
+    const size_t n_out = (static_cast<size_t>(total) + stride - 1) / stride;
+    res.impulse.resize(n_out);
+    res.step.resize(n_out);
+    for (size_t i = 0; i < n_out; ++i) {
+        const size_t idx = std::min(i * stride, static_cast<size_t>(total - 1));
+        res.impulse[i] = h_win[idx];
+        res.step[i] = s_win[idx];
+    }
+
+    res.ok = true;
+    res.sample_rate = fs;
+    res.n_fft = n_fft;
+    res.t0_ms = -static_cast<double>(n_pre) * 1000.0 / fs;
+    res.dt_ms = static_cast<double>(stride) * 1000.0 / fs;
+    res.steady_state = spec[0];
+    res.peak_impulse = h_win[static_cast<size_t>(peak_idx)];
+    res.peak_time_ms = static_cast<double>(peak_idx - n_pre) * 1000.0 / fs;
+
+    // Step metrics (rise time 10%-90% and overshoot %) when steady_state is non-zero.
+    if (std::fabs(res.steady_state) > 1e-12) {
+        const double sgn = res.steady_state > 0.0 ? 1.0 : -1.0;
+        const double target = std::fabs(res.steady_state);
+        double peak_s = 0.0;
+        double t10 = kNaN, t90 = kNaN;
+        for (int64_t i = 0; i < total; ++i) {
+            const double ti = static_cast<double>(i - n_pre) * 1000.0 / fs;
+            const double v = sgn * s_win[static_cast<size_t>(i)];
+            if (v > peak_s) peak_s = v;
+            if (i > 0) {
+                const double v0 = sgn * s_win[static_cast<size_t>(i - 1)];
+                const double t0 = static_cast<double>(i - 1 - n_pre) * 1000.0 / fs;
+                if (!std::isfinite(t10) && v0 < 0.1 * target && v >= 0.1 * target && v > v0)
+                    t10 = t0 + (ti - t0) * (0.1 * target - v0) / (v - v0);
+                if (std::isfinite(t10) && !std::isfinite(t90) && v0 < 0.9 * target && v >= 0.9 * target && v > v0)
+                    t90 = t0 + (ti - t0) * (0.9 * target - v0) / (v - v0);
+            }
+        }
+        if (std::isfinite(t10) && std::isfinite(t90) && t90 >= t10) res.step_rise_ms = t90 - t10;
+        if (peak_s > 0.0) res.step_overshoot_pct = std::max(0.0, (peak_s / target - 1.0) * 100.0);
+    }
+    return res;
+}

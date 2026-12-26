@@ -116,3 +116,24 @@ struct PzLinear {
 };
 bool pz_linear_fit(const std::vector<double>& f, const std::vector<std::complex<double>>& h,
                    const std::vector<double>& w, int n_poles, int n_zeros, PzLinear* out, std::string* error);
+
+// Continuous-time impulse and step response of the rational model of Eq. 449 (roots in Hz, delay in s).
+// Impulse is h(t) in 1/s (excluding any feedthrough K * delta(t - delay) when zeros.size() == poles.size());
+// step is s(t) (dimensionless). Requires a causal, proper (Z <= P) and stable (Re(p) <= 0) model.
+struct PzTimeResult {
+    bool ok = false;
+    std::string error;
+    std::string note;
+    bool has_delta = false;
+    double delta_weight = 0.0;
+    double delay_s = 0.0;
+    std::vector<double> t_s;
+    std::vector<double> impulse;
+    std::vector<double> step;
+    double steady_state = std::numeric_limits<double>::quiet_NaN();
+    double step_overshoot_pct = std::numeric_limits<double>::quiet_NaN();
+    double step_rise_ms = std::numeric_limits<double>::quiet_NaN();
+};
+PzTimeResult pz_time_response(double gain, double delay, const std::vector<std::complex<double>>& zeros,
+                              const std::vector<std::complex<double>>& poles, double t_start_s, double t_end_s,
+                              int n_points);

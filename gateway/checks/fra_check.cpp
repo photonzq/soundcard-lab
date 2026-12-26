@@ -1096,6 +1096,57 @@ int main() {
     check_str("http impulse wav filename", fname, "fra-run-7-impulse.wav");
     check_bool("http impulse wav matches Python", body.size() == wb.size() && std::memcmp(body.data(), wb.data(), wb.size()) == 0, true);
 
+    // Direct-IFFT time response from a synthetic log-spaced stepped-sine RC low-pass (fc = 500 Hz).
+    {
+        FraTimeRequest trq;
+        const double fc = 500.0, wc = 2.0 * 3.14159265358979323846 * fc;
+        for (int i = 0; i < 120; ++i) {
+            const double f = 10.0 * std::pow(2000.0, static_cast<double>(i) / 119.0);
+            const std::complex<double> h = 1.0 / std::complex<double>(1.0, f / fc);
+            trq.freq_hz.push_back(f);
+            trq.mag_db.push_back(20.0 * std::log10(std::abs(h)));
+            trq.phase_deg.push_back(std::arg(h) * 180.0 / 3.14159265358979323846);
+        }
+        trq.sample_rate = 48000.0;
+        trq.dc_hold = true;
+        trq.pre_ms = 2.0;
+        trq.post_ms = 10.0;
+        const FraTimeResult tres = fra_time_from_response(trq);
+        check_bool("stepped IFFT RC: ok", tres.ok, true);
+        check_num("stepped IFFT RC: steady_state ~ 1", tres.steady_state, 1.0, 1e-3);
+        const size_t i_1ms = static_cast<size_t>(std::llround((1.0 - tres.t0_ms) / tres.dt_ms));
+        const size_t i_5ms = static_cast<size_t>(std::llround((5.0 - tres.t0_ms) / tres.dt_ms));
+        check_num("stepped IFFT RC: s(1 ms)", tres.step[i_1ms], 1.0 - std::exp(-wc * 0.001), 0.03);
+        check_num("stepped IFFT RC: s(5 ms)", tres.step[i_5ms], 1.0 - std::exp(-wc * 0.005), 0.03);
+        check_num("stepped IFFT RC: h(1 ms)", tres.impulse[i_1ms], wc * std::exp(-wc * 0.001), 120.0);
+
+        trq.dc_hold = false;
+        const FraTimeResult tac = fra_time_from_response(trq);
+        check_bool("stepped IFFT AC taper: ok", tac.ok, true);
+        check_num("stepped IFFT AC taper: steady_state == 0", tac.steady_state, 0.0, 1e-12);
+    }
+
+    // time_response action via fra_handle (both mode=ifft and mode=pz).
+    {
+        g_sent.clear();
+        handle_json(R"({"type":"fra","action":"time_response","id":"t1","mode":"ifft","f":[20,200,2000,20000],"mag_db":[0,0,-3,-20],"phase_deg":[0,-5,-45,-85],"sample_rate":48000,"dc_hold":true,"pre_ms":2,"post_ms":10})");
+        check_bool("fra_handle time_response ifft replied", !g_sent.empty(), true);
+        check_bool("fra_handle time_response ifft ok",
+                   !g_sent.empty() && g_sent.back().second.find("\"type\":\"fra_time\"") != std::string::npos &&
+                       g_sent.back().second.find("\"ok\":true") != std::string::npos &&
+                       g_sent.back().second.find("\"id\":\"t1\"") != std::string::npos,
+                   true);
+
+        g_sent.clear();
+        handle_json(R"({"type":"fra","action":"time_response","id":"t2","mode":"pz","gain":1000,"delay":0,"zeros":[],"poles":[[-1000,0]],"t_start_ms":-1,"t_end_ms":5,"n_points":101})");
+        check_bool("fra_handle time_response pz replied", !g_sent.empty(), true);
+        check_bool("fra_handle time_response pz ok",
+                   !g_sent.empty() && g_sent.back().second.find("\"type\":\"fra_time\"") != std::string::npos &&
+                       g_sent.back().second.find("\"ok\":true") != std::string::npos &&
+                       g_sent.back().second.find("\"id\":\"t2\"") != std::string::npos,
+                   true);
+    }
+
     gw_unlock();
     yyjson_doc_free(doc);
     std::printf("%d checks, %d failed\n", g_count, g_failed);
