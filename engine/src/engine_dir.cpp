@@ -67,7 +67,7 @@ void engine_dir_withdraw(SharedMapping* m, uint32_t pid) {
         seq_write_begin(&d->sequence);
         d->engine_pid = 0;
         seq_write_end(&d->sequence);
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__ANDROID__)  // Android's regions have no name to remove (shm_android.cpp)
         if (m->name[0] != 0) shm_unlink(m->name);
 #endif
     }

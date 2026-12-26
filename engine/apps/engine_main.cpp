@@ -1053,7 +1053,14 @@ static std::string env_value(const char* name) {
 #endif
 }
 
+// The program. Android's app loads the engine as a shared library, which has no main, and its engine service calls the
+// program as scm_engine_main on a thread of the engine's own process (framework_plan.md, Section 159.10); everywhere
+// else, the program from adb's shell on Android included, it is main as before.
+#if defined(SCM_PROGRAM_LIBRARY)
+extern "C" int scm_engine_main(int argc, char** argv) {
+#else
 int main(int argc, char** argv) {
+#endif
     crash_report_install();  // a crash's exception and stack on the error output, best effort (crash_report.h)
     // The options of SCM_ENGINE_ARGS (words separated by spaces) follow the command line's and so override them: the
     // checks start every engine on a chosen interface and rate this way (interfaces.md, Section 5).

@@ -40,6 +40,9 @@ list(REMOVE_ITEM GATEWAY_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
 set(ENGINE_SHARED "${ENGINE_SRC}/fft.cpp" "${ENGINE_SRC}/crash_report.cpp")
 if(WIN32)
     list(APPEND ENGINE_SHARED "${ENGINE_SRC}/shm_win.cpp")
+elseif(ANDROID)
+    # no POSIX shared-memory objects in bionic: ASharedMemory regions (framework_plan.md, Section 159.9)
+    list(APPEND ENGINE_SHARED "${ENGINE_SRC}/shm_android.cpp")
 else()
     list(APPEND ENGINE_SHARED "${ENGINE_SRC}/shm_posix.cpp")  # objects in /dev/shm (interfaces.md, Section 27.1)
 endif()
@@ -202,6 +205,9 @@ if(WIN32)
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(gateway_lib PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+    if(ANDROID)
+        target_link_libraries(gateway_lib PUBLIC android)  # ASharedMemory (shm_android.cpp)
+    endif()
     # mDNS through Avahi (src/announce_linux.cpp; framework_plan.md, Section 112): its headers at build time only, from
     # libavahi-client-dev; the library is loaded when the gateway starts (dlopen), so that a computer without Avahi
     # runs the gateway unannounced. Without the headers the gateway is built without mDNS and says so when it starts.
@@ -227,11 +233,31 @@ target_link_libraries(recorder PRIVATE gateway_lib)
 if(WIN32)
     target_link_libraries(recorder PRIVATE shell32)
 endif()
+# On Android each program is also a shared library, libgateway.so and librecorder.so, which the app's services load and
+# whose entry functions scm_gateway_main and scm_recorder_main they call on a thread of their own processes
+# (framework_plan.md, Section 159.10); the programs above serve runs from adb's shell.
+if(ANDROID)
+    add_library(gateway_library SHARED src/main.cpp)
+    add_library(recorder_library SHARED recorder/recorder_main.cpp)
+    set_target_properties(gateway_library PROPERTIES OUTPUT_NAME gateway)
+    set_target_properties(recorder_library PROPERTIES OUTPUT_NAME recorder)
+    foreach(lib gateway_library recorder_library)
+        target_compile_definitions(${lib} PRIVATE SCM_PROGRAM_LIBRARY)
+        target_link_libraries(${lib} PRIVATE gateway_lib)
+    endforeach()
+endif()
 
 # The checks: one program per file in checks/, printing value, reference, error and tolerance for each check.
 # Excluded from the default build so default builds only compile production targets (gateway, recorder); build a
 # single check with `--target <name>` or all of them with `--target gateway_checks`.
 file(GLOB GATEWAY_CHECKS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/checks/*_check.cpp")
+# On Android two checks wait for the engine's socket (framework_plan.md, Section 159.9, step 3 of the port): each puts
+# a stand-in engine's mappings under Linux's names, which a gateway or a recorder then opens, and Android's mappings
+# have no names to open.
+if(ANDROID)
+    list(REMOVE_ITEM GATEWAY_CHECKS "${CMAKE_CURRENT_SOURCE_DIR}/checks/engine_link_check.cpp"
+                                    "${CMAKE_CURRENT_SOURCE_DIR}/checks/recorder_check.cpp")
+endif()
 set(GATEWAY_CHECK_TARGETS "")
 foreach(check_src ${GATEWAY_CHECKS})
     get_filename_component(check_name "${check_src}" NAME_WE)
@@ -249,6 +275,8 @@ foreach(check_src ${GATEWAY_CHECKS})
     endif()
     list(APPEND GATEWAY_CHECK_TARGETS ${check_name})
 endforeach()
-add_dependencies(recorder_check recorder)
+if(TARGET recorder_check)
+    add_dependencies(recorder_check recorder)
+endif()
 add_dependencies(rec_trigger_check recorder)
 add_custom_target(gateway_checks DEPENDS ${GATEWAY_CHECK_TARGETS})

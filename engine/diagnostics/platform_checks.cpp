@@ -102,6 +102,40 @@ static void check_strings() {
 #endif
 }
 
+#if defined(__ANDROID__)
+// Android's regions (shm_android.cpp; framework_plan.md, Section 159.9): created and zero-filled, but without a name
+// that could be opened, so a second region under the same name is one of its own and opening by name is refused, until
+// the engine's socket hands the regions' descriptors over (step 3 of the port). Nothing outlives its process, so the
+// stale-object sweep has nothing to remove.
+static void check_shared_memory() {
+    std::printf("shared memory (Android's regions)\n");
+    char name[96];
+    std::snprintf(name, sizeof(name), "%s-chk-%u", plat_name_prefix(), plat_pid());
+    char err[256] = "";
+    SharedMapping a, b, c;
+    const uint64_t bytes = 65536;
+    const bool created = shm_create(&a, name, bytes, err, sizeof(err));
+    if (!created) std::printf("  %s\n", err);
+    check("created", created ? 1 : 0, 1, 0);
+    if (!created) return;
+    bool zero = true;
+    for (uint64_t i = 0; i < bytes; ++i) zero = zero && static_cast<unsigned char*>(a.base)[i] == 0;
+    check("a new mapping is zero-filled", zero ? 1 : 0, 1, 0);
+    static_cast<unsigned char*>(a.base)[100] = 0xA5;
+    const bool second = shm_create(&c, name, bytes, err, sizeof(err));
+    check("a second region under the same name is made", second ? 1 : 0, 1, 0);
+    if (second) {
+        check("  and is a region of its own", static_cast<unsigned char*>(c.base)[100], 0, 0);
+        shm_close(&c);
+    }
+    const bool opened = shm_open_existing(&b, name, err, sizeof(err));
+    std::printf("  opening by name: %s\n", opened ? "succeeded" : err);
+    check("opening by name is refused", opened ? 1 : 0, 0, 0);
+    if (opened) shm_close(&b);
+    check("the stale-object sweep removes nothing", shm_remove_stale(plat_name_prefix()), 0, 0);
+    shm_close(&a);
+}
+#else
 static void check_shared_memory() {
     std::printf("shared memory\n");
     char name[96];
@@ -197,6 +231,7 @@ static void check_shared_memory() {
     shm_unlink(live);
 #endif
 }
+#endif
 
 #if !defined(_WIN32)
 static void check_signals() {
@@ -256,6 +291,13 @@ static void check_instance_names() {
     check("engine_dir_name() back at instance 1", std::strcmp(engine_dir_name(), base) == 0 ? 1 : 0, 1, 0);
 }
 
+#if defined(__ANDROID__)
+// On Android a client reaches the directory through the engine's socket, which step 3 of the port adds
+// (framework_plan.md, Section 159.9); until then a client cannot open it, and there is nothing to check.
+static void check_engine_directory() {
+    std::printf("the engine's directory: not checked on Android until the engine's socket hands mappings over\n");
+}
+#else
 static void check_engine_directory() {
     char err[160] = {};
     char name[96];
@@ -302,6 +344,7 @@ static void check_engine_directory() {
     shm_unlink(name);
 #endif
 }
+#endif
 
 int main() {
     check_names_and_clocks();

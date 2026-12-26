@@ -32,6 +32,7 @@
 
 #include "civetweb.h"
 #include "csv_time.h"
+#include "file_time.h"
 #include "files.h"
 #include "gw.h"
 #include "impedance_calc.h"
@@ -1633,10 +1634,7 @@ void impedance_sets_listing(yyjson_mut_doc* d, yyjson_mut_val* arr) {
         const uint64_t bytes = it->file_size(e2);
         const auto modified = it->last_write_time(e2);
         if (e2) continue;
-        files.push_back({it->path(), bytes,
-                         std::chrono::duration<double>(
-                             std::chrono::clock_cast<std::chrono::system_clock>(modified).time_since_epoch())
-                             .count()});
+        files.push_back({it->path(), bytes, fs_time_seconds(modified)});
     }
     // sorted as list_sets sorts them: without regard to case on Windows
     std::sort(files.begin(), files.end(), [](const Found& a, const Found& b) {

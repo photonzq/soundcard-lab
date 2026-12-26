@@ -7,6 +7,9 @@
 // with mode 0600 for its owner alone. An object stays in /dev/shm until its name is removed, so the process that created
 // it removes the name in shm_close; a client's view stays valid after that until the client closes it
 // (notes/framework/interfaces.md, Section 27.1).
+// Android (shm_android.cpp): an ASharedMemory region, which has no name another process could open; until the engine's
+// socket hands the regions' descriptors to its clients (framework_plan.md, Section 159.9, step 3 of the port), a
+// process maps only the regions it created itself.
 #pragma once
 
 #include <cstddef>

@@ -39,6 +39,9 @@
 #include <cstring>
 #include <map>
 #include <vector>
+#if defined(_LIBCPP_VERSION)
+#include <math.h>  // jn (bessel_j, below)
+#endif
 
 #include "fft.h"
 #include "gen_commands.h"
@@ -51,6 +54,16 @@ static int g_failures = 0;
 static const double kPi = 3.14159265358979323846;
 static const uint32_t kFs = 65536;
 static const uint32_t kN = 65536;
+
+// The Bessel function of the first kind J_n(x) of integer order: std::cyl_bessel_j, which LLVM's libc++ (Android's
+// NDK) lacks; there the C library's jn (POSIX; FreeBSD's implementation in Android's libm) gives it.
+static double bessel_j(int n, double x) {
+#if defined(_LIBCPP_VERSION)
+    return jn(n, x);
+#else
+    return std::cyl_bessel_j(n, x);
+#endif
+}
 
 static void check(const char* name, double value, double reference, double tolerance) {
     const double error = std::fabs(value - reference);
@@ -173,7 +186,7 @@ static void am_sine() {
 // 2 -------------------------------------------------------------------------------------------------------------------
 static void bessel_lines(std::map<uint32_t, double>* e, double fc, double fm, double beta, double A) {
     for (int k = -60; k <= 60; ++k) {
-        const double j = std::fabs(std::cyl_bessel_j(std::abs(k), beta)) * A;
+        const double j = std::fabs(bessel_j(std::abs(k), beta)) * A;
         if (j < 1e-12 * A) continue;
         const double f = fc + k * fm;
         if (f <= 0.0 || f >= 0.5 * kFs) continue;
@@ -516,7 +529,7 @@ static void wave_pm() {
     double worst = 0.0;
     for (uint32_t k = 1; k <= 9; k += 2)
         for (int j = -4; j <= 4; ++j) {
-            const double want = 4.0 * kA / (kPi * k) * std::fabs(std::cyl_bessel_j(std::abs(j), k * beta));
+            const double want = 4.0 * kA / (kPi * k) * std::fabs(bessel_j(std::abs(j), k * beta));
             const uint32_t bin = static_cast<uint32_t>(k * f + j * fm);
             worst = std::max(worst, std::fabs(amp[bin] - want));
         }

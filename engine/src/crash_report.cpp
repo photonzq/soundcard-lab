@@ -327,12 +327,17 @@ void crash_report_install() {
     _set_invalid_parameter_handler(crash_report_invalid);
 }
 
-#else  // Linux
+#else  // Linux and Android
 
-#include <execinfo.h>
 #include <signal.h>
 #include <ucontext.h>
 #include <unistd.h>
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+#include <unwind.h>
+#else
+#include <execinfo.h>
+#endif
 
 static const char* const kDigits = "0123456789abcdef";
 
@@ -385,6 +390,63 @@ static const char* format_registers(const void* context) {
     return g_regs;
 }
 
+#if defined(__ANDROID__)
+// Android has backtrace() only from API 33 and the app runs from API 28 (framework_plan.md, Section 159.10), so the
+// NDK's unwinder walks the stack on every version, and dladdr names each frame's module and the nearest exported
+// function, written as backtrace_symbols_fd writes them: module(function+offset) [address], or module(+offset)
+// [address] from the module's start where no function is exported there. dladdr allocates nothing, but takes the
+// dynamic linker's lock: a crash inside the linker itself would stop the report there (best effort, crash_report.h).
+struct UnwindWalk {
+    void** frames;
+    int n;
+    int max;
+};
+
+static _Unwind_Reason_Code unwind_frame(struct _Unwind_Context* ctx, void* arg) {
+    UnwindWalk* w = static_cast<UnwindWalk*>(arg);
+    const uintptr_t pc = _Unwind_GetIP(ctx);
+    if (pc == 0) return _URC_NO_REASON;
+    if (w->n >= w->max) return _URC_END_OF_STACK;
+    w->frames[w->n++] = reinterpret_cast<void*>(pc);
+    return _URC_NO_REASON;
+}
+
+static int stack_frames(void** frames, int max) {
+    UnwindWalk w{frames, 0, max};
+    _Unwind_Backtrace(unwind_frame, &w);
+    return w.n;
+}
+
+static void write_frames(void* const* frames, int n) {
+    for (int i = 0; i < n; ++i) {
+        const uintptr_t pc = reinterpret_cast<uintptr_t>(frames[i]);
+        Dl_info dl = {};
+        if (dladdr(frames[i], &dl) != 0 && dl.dli_fname != nullptr) {
+            crash_write(dl.dli_fname);
+            crash_write("(");
+            if (dl.dli_sname != nullptr && dl.dli_saddr != nullptr) {
+                crash_write(dl.dli_sname);
+                crash_write("+0x");
+                crash_write_number(pc - reinterpret_cast<uintptr_t>(dl.dli_saddr), 16);
+            } else {
+                crash_write("+0x");
+                crash_write_number(pc - reinterpret_cast<uintptr_t>(dl.dli_fbase), 16);
+            }
+            crash_write(") ");
+        }
+        crash_write("[0x");
+        crash_write_number(pc, 16);
+        crash_write("]\n");
+    }
+}
+
+// Android's own crash handlers, which every dynamically linked program registers as it starts, write a crash dump to the
+// system's log and a tombstone with every thread's stack to /data/tombstones (source.android.com, docs/core/tests/debug,
+// "Crash dumps and tombstones"). The report keeps the handlers it replaces and passes each crash on to them.
+static const int kCrashSignals[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT};
+static struct sigaction g_previous[sizeof(kCrashSignals) / sizeof(kCrashSignals[0])];
+#endif
+
 static void crash_report_signal(int sig, siginfo_t* info, void* context) {
     crash_write("crash: signal ");
     crash_write_number(static_cast<uintptr_t>(sig), 10);
@@ -396,15 +458,28 @@ static void crash_report_signal(int sig, siginfo_t* info, void* context) {
     crash_write("\n");
     if (context != nullptr) crash_write(format_registers(context));
     void* frames[64];
+#if defined(__ANDROID__)
+    write_frames(frames, stack_frames(frames, 64));
+    // The handler this one replaced gets the crash next, with the fault's own address: a fault raised by an
+    // instruction (si_code > 0) recurs when the handler returns, and a signal a process sent (abort()) is sent again.
+    for (size_t i = 0; i < sizeof(kCrashSignals) / sizeof(kCrashSignals[0]); ++i)
+        if (kCrashSignals[i] == sig) sigaction(sig, &g_previous[i], nullptr);
+    if (info == nullptr || info->si_code <= 0) raise(sig);
+#else
     const int n = backtrace(frames, 64);
     backtrace_symbols_fd(frames, n, 2);  // module(function+offset) [address], one per line
     signal(sig, SIG_DFL);                // SA_RESETHAND did so already; the crash goes on as before
     raise(sig);
+#endif
 }
 
 void crash_report_install() {
     void* first[1];
+#if defined(__ANDROID__)
+    stack_frames(first, 1);  // finds the unwinding tables now rather than inside a crash
+#else
     backtrace(first, 1);  // loads the unwinder now, since its first use allocates
+#endif
     static char alt[64 * 1024];  // a stack of its own, so that a stack overflow is reported too (this thread's)
     stack_t ss = {};
     ss.ss_sp = alt;
@@ -414,8 +489,13 @@ void crash_report_install() {
     sa.sa_sigaction = crash_report_signal;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_SIGINFO | SA_RESETHAND | SA_ONSTACK;
+#if defined(__ANDROID__)
+    for (size_t i = 0; i < sizeof(kCrashSignals) / sizeof(kCrashSignals[0]); ++i)
+        sigaction(kCrashSignals[i], &sa, &g_previous[i]);
+#else
     const int signals[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT};
     for (int s : signals) sigaction(s, &sa, nullptr);
+#endif
 }
 
 #endif
