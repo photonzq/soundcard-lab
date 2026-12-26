@@ -9,8 +9,8 @@ these sources, not measurements; nothing was built or run. The note's references
 
 - "WinUsb_WriteIsochPipe function (winusb.h)", Win32 API documentation dated 5 December 2018, read in its source
   (MicrosoftDocs/sdk-api, `sdk-api-src/content/winusb/nf-winusb-winusb_writeisochpipe.md`). Parameters: a registered
-  buffer, an offset, a length, a start frame and an OVERLAPPED; no size per packet. Remarks: the call "packetizes the
-  transfer buffer so that in each 1ms interval, the host can send the maximum bytes allowed per interval", the maximum
+  buffer, an offset, a length, a start frame and an OVERLAPPED; no size per packet. Remarks: the call cuts the buffer
+  into packets that each carry the most bytes the endpoint allows in its interval, within each 1 ms, the maximum
   being the endpoint descriptor's for full and high speed; a caller streaming with several writes should make each a
   multiple of the maximum bytes per interval times 8 over the interval; the lowest latency of a notification is 1 ms.
   Minimum client Windows 8.1.
@@ -43,8 +43,8 @@ libusb at commit 3ba7178e19a658dd6c6591edbf7535f3a35659f3 (23 December 2026):
   Whether its kernel binary's signature satisfies a computer's Secure Boot policy was not established from public
   sources: Zadig and libwdi sign the INF and catalog with a local certificate and rely on the driver binary's own
   signature, and one user report found a Zadig-installed driver failing the certificate check on Windows 11.
-- UsbDk (https://github.com/daynix/UsbDk), README: an open-source library "to provide user mode applications with
-  direct and exclusive access to USB devices by detaching those from Windows PNP manager and device drivers", meant to
+- UsbDk (https://github.com/daynix/UsbDk), README: an open-source library through which a user-mode program takes a
+  USB device for itself, detached from Windows' Plug and Play manager and from the device's driver, meant to
   support bulk and isochronous transfers and composite devices. Release v1.00-22 of 17 March 2020 (MSI installers for
   x64 and x86); the repository was last changed on 30 July 2024; Apache-2.0.
 
@@ -64,7 +64,7 @@ bd3e2315543b6db980e1c13a09ce0910ba2b0470 of 25 December 2026, 07:12:41 UTC, the 
 "fix/asio-output-ready"); the files cited were read at that commit and were identical to those read from `main` the
 same evening. The repository has no releases.
 
-- `README.md`: a new UAC2 driver "optimized for low-latency musician scenarios", with an ASIO interface, to be shipped
+- `README.md`: a new UAC2 driver for musicians' work at low latency, with an ASIO interface, to be shipped
   in Windows; no public release yet (the section is to name the Windows Insider build once the preview ships);
   developed with Yamaha and Qualcomm; Microsoft's ASIO licence with Steinberg does not transfer to those who build the
   source, who need their own agreement for the ASIO SDK (2.3.5 or later).
@@ -95,8 +95,8 @@ same evening. The repository has no releases.
 
 ## Universal ASIO drivers [FD17]
 
-- ASIO4ALL, "Overview" (https://asio4all.org/about/): "a hardware independent low latency ASIO driver for WDM audio
-  devices. It uses WDM Kernel-Streaming"; it needs a WDM driver for the audio hardware.
+- ASIO4ALL, "Overview" (https://asio4all.org/about/): an ASIO driver independent of the hardware, for any audio
+  device with a WDM driver, built on WDM kernel streaming; it needs a WDM driver for the audio hardware.
 - FlexASIO, `README.md` (https://github.com/dechamps/FlexASIO): a universal ASIO driver that uses the operating
   system's hardware-agnostic audio interfaces through PortAudio.
 

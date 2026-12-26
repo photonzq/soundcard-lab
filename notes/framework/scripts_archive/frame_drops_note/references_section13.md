@@ -14,21 +14,21 @@
   and 648). https://github.com/libusb/libusb/blob/3ba7178e19a658dd6c6591edbf7535f3a35659f3/libusb/os/windows_winusb.c ;
   https://github.com/libusb/libusb/blob/3ba7178e19a658dd6c6591edbf7535f3a35659f3/libusb/os/windows_usbdk.c
 - [FD15] libusbK, release V3.1.0.0 of 19 July 2021, and its README, "Licensing" (a dual licence, New BSD or GPL).
-  https://github.com/mcuee/libusbk ; Daynix, UsbDk, README (an open-source library that gives user-mode programs
-  direct and exclusive access to USB devices by detaching them from Windows' PnP manager and device drivers, for bulk
-  and isochronous transfers and composite devices), release v1.00-22 of 17 March 2020, the repository last changed
+  https://github.com/mcuee/libusbk ; Daynix, UsbDk, README (an open-source library through which a user-mode program
+  takes a USB device for itself, detached from Windows' Plug and Play manager and from its driver, for bulk and
+  isochronous transfers and composite devices), release v1.00-22 of 17 March 2020, the repository last changed
   on 30 July 2024, Apache-2.0. https://github.com/daynix/UsbDk
 - [FD16] nikkov, Win-Widget, "Audio-Widget driver for Windows" (BSD-3-Clause; created 10 February 2012, last changed
   13 November 2014): an ASIO driver (`Driver/asiouac2.cpp`) on a small USB Audio Class 2 library that streams through
   libusbK's driver; `uaclib/USBAudioDevice.cpp`, the device's feedback endpoint opened (lines 226 to 232);
   `uaclib/audiotask.cpp`, each playback packet's offset set from the feedback value (lines 268 to 300).
   https://github.com/nikkov/Win-Widget
-- [FD17] ASIO4ALL, "Overview" (a hardware-independent low-latency ASIO driver for WDM audio devices, which uses WDM
-  kernel streaming and needs a WDM driver for the hardware). https://asio4all.org/about/ ; E. Dechamps, FlexASIO,
+- [FD17] ASIO4ALL, "Overview" (an ASIO driver for any audio device with a WDM driver, built on WDM kernel streaming).
+  https://asio4all.org/about/ ; E. Dechamps, FlexASIO,
   `README.md`, "Description" (a universal ASIO driver over the operating system's hardware-agnostic audio interfaces,
   through the PortAudio library). https://github.com/dechamps/FlexASIO
 - [FD18] Microsoft, low-latency-audio, commit bd3e2315543b of 25 December 2026, MIT: `README.md` (a new USB Audio
-  Class 2 driver optimized for low-latency musician scenarios, with an ASIO interface, developed with Yamaha and
+  Class 2 driver for musicians' work at low latency, with an ASIO interface, developed with Yamaha and
   Qualcomm and to be shipped in Windows; no public release yet); `src/uac2-driver/AudioIsochronousEngine.cpp`, the
   settings by ASIO buffer size (lines 52 to 74), the registry names of the internal parameters (lines 79 to 93), the
   start (lines 1112 to 1135) and the frames per transfer for a high-speed device (lines 5202 to 5215);

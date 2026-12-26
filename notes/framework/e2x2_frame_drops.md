@@ -3364,9 +3364,9 @@ bound to that generic driver instead of Topping's. Three generic drivers carry i
 
 **WinUSB**, Windows' own generic driver, has carried isochronous transfers since Windows 8.1 [FD13]. Its read call
 returns a descriptor for each packet with the length the device sent, so a program learns each capture packet's size.
-Its write call takes a buffer, an offset, a length and a start frame, but no size per packet: WinUSB "packetizes the
-transfer buffer so that in each 1ms interval, the host can send the maximum bytes allowed per interval" [FD13], and
-libusb, which wraps it, refuses an OUT transfer whose packets do not all have the endpoint's maximum size, except the
+Its write call takes a buffer, an offset, a length and a start frame, but no size per packet: WinUSB cuts the buffer
+into packets that each carry the most bytes the endpoint allows in its interval [FD13], and libusb, which wraps it,
+refuses an OUT transfer whose packets do not all have the endpoint's maximum size, except the
 last [FD14]. The E2x2's playback endpoint takes at most $B_\mathrm{max} = 600$ bytes per microframe (`wMaxPacketSize`
 in `e2x2_lsusb_v.txt`), and one frame of its $N_\mathrm{ch} = 6$ channels in 4-byte subslots holds $4 N_\mathrm{ch}$
 bytes, so WinUSB fills every playback packet with
@@ -3411,9 +3411,9 @@ sources and would show at the installation (Figure 18).
 playback queued ahead and give each playback packet the size of a capture packet [FD14, FD15], but while libusbK is
 bound the E2x2 is no Windows audio device and Topping's driver does not see it (Sections 13.2 and 13.3).*
 
-**UsbDk**, from Daynix under the Apache-2.0 licence, is a filter driver rather than a replacement. It gives a program
-"direct and exclusive access to USB devices by detaching those from Windows PNP manager and device drivers" while the
-program holds them [FD15], and its isochronous transfers take a length for each packet, which libusb fills from the
+**UsbDk**, from Daynix under the Apache-2.0 licence, is a filter driver rather than a replacement. It lets a program
+take a USB device for itself, detached from Windows' Plug and Play manager and from the device's driver, while it
+holds the device [FD15], and its isochronous transfers take a length for each packet, which libusb fills from the
 lengths it is given [FD14]. Topping's driver would stay installed and get the E2x2 back whenever the engine let go of
 it. UsbDk's last release, version 1.0.22, dates from March 2020, and its repository was last changed in July 2024
 [FD15], so its behaviour on current Windows 11 builds is untested (Figure 19).
@@ -3472,8 +3472,8 @@ that any ASIO program loads, as the Audio-Widget project's driver did with an ex
 
 ### 13.4 The existing drivers: ASIO4ALL wraps Topping's driver, Windows' own class driver lacks implicit feedback, and Microsoft's coming driver starts the streams as the flag does
 
-**ASIO4ALL and FlexASIO.** ASIO4ALL is "a hardware independent low latency ASIO driver for WDM audio devices", which
-uses WDM kernel streaming [FD17], and FlexASIO is an open-source universal ASIO driver over the system's audio
+**ASIO4ALL and FlexASIO.** ASIO4ALL is an ASIO driver that works with any audio device that has a WDM driver, built
+on WDM kernel streaming [FD17], and FlexASIO is an open-source universal ASIO driver over the system's audio
 interfaces through PortAudio [FD17]. Both sit above the device's own driver: with the E2x2 they would open the WDM
 devices of Topping's driver, which would start and queue the USB streams exactly as it does for WASAPI (Figure 21).
 They change nothing at the USB layer, and the E2x2 has an ASIO driver of its own already (Section 12).
@@ -3493,8 +3493,8 @@ E2x2's playback (Figure 22).
 *Figure 22. Windows' own USB Audio 2.0 class driver, rejected: it needs a feedback endpoint for an asynchronous
 playback, and the E2x2 has none [FD4].*
 
-**Microsoft's low-latency class driver.** Microsoft develops a new USB Audio Class 2 driver "optimized for
-low-latency musician scenarios", with an ASIO interface, together with Yamaha and Qualcomm. It is open source under
+**Microsoft's low-latency class driver.** Microsoft develops a new USB Audio Class 2 driver for musicians' work at
+low latency, with an ASIO interface, together with Yamaha and Qualcomm. It is open source under
 the MIT licence and is to ship in Windows; no public release exists yet [FD18]. Its code, read at the commit of
 25 December 2026, does in the kernel what Linux's flag does:
 
@@ -3860,21 +3860,21 @@ start or its queue.
   and 648). https://github.com/libusb/libusb/blob/3ba7178e19a658dd6c6591edbf7535f3a35659f3/libusb/os/windows_winusb.c ;
   https://github.com/libusb/libusb/blob/3ba7178e19a658dd6c6591edbf7535f3a35659f3/libusb/os/windows_usbdk.c
 - [FD15] libusbK, release V3.1.0.0 of 19 July 2021, and its README, "Licensing" (a dual licence, New BSD or GPL).
-  https://github.com/mcuee/libusbk ; Daynix, UsbDk, README (an open-source library that gives user-mode programs
-  direct and exclusive access to USB devices by detaching them from Windows' PnP manager and device drivers, for bulk
-  and isochronous transfers and composite devices), release v1.00-22 of 17 March 2020, the repository last changed
+  https://github.com/mcuee/libusbk ; Daynix, UsbDk, README (an open-source library through which a user-mode program
+  takes a USB device for itself, detached from Windows' Plug and Play manager and from its driver, for bulk and
+  isochronous transfers and composite devices), release v1.00-22 of 17 March 2020, the repository last changed
   on 30 July 2024, Apache-2.0. https://github.com/daynix/UsbDk
 - [FD16] nikkov, Win-Widget, "Audio-Widget driver for Windows" (BSD-3-Clause; created 10 February 2012, last changed
   13 November 2014): an ASIO driver (`Driver/asiouac2.cpp`) on a small USB Audio Class 2 library that streams through
   libusbK's driver; `uaclib/USBAudioDevice.cpp`, the device's feedback endpoint opened (lines 226 to 232);
   `uaclib/audiotask.cpp`, each playback packet's offset set from the feedback value (lines 268 to 300).
   https://github.com/nikkov/Win-Widget
-- [FD17] ASIO4ALL, "Overview" (a hardware-independent low-latency ASIO driver for WDM audio devices, which uses WDM
-  kernel streaming and needs a WDM driver for the hardware). https://asio4all.org/about/ ; E. Dechamps, FlexASIO,
+- [FD17] ASIO4ALL, "Overview" (an ASIO driver for any audio device with a WDM driver, built on WDM kernel streaming).
+  https://asio4all.org/about/ ; E. Dechamps, FlexASIO,
   `README.md`, "Description" (a universal ASIO driver over the operating system's hardware-agnostic audio interfaces,
   through the PortAudio library). https://github.com/dechamps/FlexASIO
 - [FD18] Microsoft, low-latency-audio, commit bd3e2315543b of 25 December 2026, MIT: `README.md` (a new USB Audio
-  Class 2 driver optimized for low-latency musician scenarios, with an ASIO interface, developed with Yamaha and
+  Class 2 driver for musicians' work at low latency, with an ASIO interface, developed with Yamaha and
   Qualcomm and to be shipped in Windows; no public release yet); `src/uac2-driver/AudioIsochronousEngine.cpp`, the
   settings by ASIO buffer size (lines 52 to 74), the registry names of the internal parameters (lines 79 to 93), the
   start (lines 1112 to 1135) and the frames per transfer for a high-speed device (lines 5202 to 5215);
