@@ -39271,14 +39271,14 @@ $f = 52.7\ \mu\mathrm{s} \times 100\ \mathrm{s}^{-1} = 5.27\ \mathrm{ms}\ \mathr
   $T = 938 \times 15.5\ \mu\mathrm{s} = 14.5\ \mathrm{ms}$ with WebGL; in 2D the same check measured 21.2 ms for
   colouring those 938 rows again. The 3D window would need the same change in `glAdd` to save its share.
 
-**A gap that the 3D window may show after five minutes minimized.** The main page counts the 3D window as open for
-3 s after its last hello (`wfOpen`), and the window says hello from a `setInterval` of one second (`waterfall.js`).
-Under Chrome's intensive throttling, which applies when a page has been hidden for more than five minutes, has been
-silent for at least 30 s, uses no WebRTC and the timer's chain count is 5 or more, the browser checks such timers once
-a minute; with `setInterval`, each iteration is part of the chain (Archibald, as above). Edge is built on the same
-engine; whether it keeps these rules unchanged was not checked. A 3D window minimized for longer than five minutes
-would then say hello once a minute, and the main page would count it as closed for about 57 s of each minute. Meanwhile it would
-hand the window no rows (`forwardWaterfall`), and with the main spectrogram unticked it would ask the gateway for none
+**A gap that the 3D window may show after five minutes minimized.** The main page counts the 3D window as open for 3 s
+after its last hello (`wfOpen`), and the window says hello from a `setInterval` of one second (`waterfall.js`). Under
+Chrome's intensive throttling, which applies when a page has been hidden for more than five minutes, has been silent for
+at least 30 s, uses no WebRTC and the timer's chain count is 5 or more, the browser checks such timers once a minute;
+with `setInterval`, each iteration is part of the chain (Archibald, as above). Edge is built on the same engine; whether
+it keeps these rules unchanged was not checked. A 3D window minimized for longer than five minutes would then say hello
+once a minute, and the main page would count it as closed for about 57 s of each minute. Meanwhile it would hand the
+window no rows (`forwardWaterfall`), and with the main spectrogram unticked it would ask the gateway for none
 (`sendViews`), the views changing twice a minute. The window asks for the rows the main page keeps only when it opens or
 when one of its settings changes (`wantHistory`), so the rows missed would not come back when it shows again. A proposal
 on blink-dev would shorten the five minutes to 10 s for a page fully loaded when hidden ("Intent to Ship: Quick
