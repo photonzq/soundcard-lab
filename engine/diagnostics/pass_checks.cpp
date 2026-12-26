@@ -310,7 +310,97 @@ static void check_loopback() {
     sim_free(&s);
 }
 
-// ---- the filtered ring, the latency set by the user, a rate that differs, a drifting clock --------------------------------
+// ---- render between publication of the raw and filtered packets ---------------------------------------------------------
+
+static void check_ring_timing() {
+    std::printf("pass-through timing with separate raw and filtered publications\n");
+    Sim s;
+    sim_init(&s, 48000, 0.002, 0.0, 48);
+    TestStream filtered;
+    test_stream(&filtered, 1u << 20, Sim::C, 4096, 1u << 14, 48000);
+    s.pin->rings[PASS_FILTERED] = &filtered.v;
+    auto packet = [&](bool between) {
+        capture(&s, Sim::P);
+        if (between) render(&s);
+        // Invert the filtered samples so a read from the wrong ring cannot pass the sample checks.
+        for (uint64_t i = 0; i < Sim::P * Sim::C; ++i) s.buf[i] = -s.buf[i];
+        BlockRecord rec = {s.w - Sim::P, s.w - Sim::P, 1, static_cast<uint32_t>(Sim::P), 0};
+        blocks_append(&filtered.v.blocks, &rec);
+        ring_write(&filtered.v.ring, s.buf.data(), Sim::P);
+        if (!between) render(&s);
+    };
+    constexpr int packets_per_second = 48000 / Sim::B;
+    auto run = [&]() {
+        for (int j = 0; j < packets_per_second + 10; ++j) packet(j % 10 == 9);
+        PassStatus st = {};
+        pass_status(&s.pass, &st);
+        return st;
+    };
+    gen_add_pass(&s.gen, 0x1u, 0, PASS_RAW, 0.5, 0, UINT64_MAX, 0);
+    PassStatus st = run();
+    check("raw alone ignores the late filtered packet", static_cast<double>(st.L), 96, 0);
+    check("raw alone: minimum headroom", static_cast<double>(st.headroom_min), 96, 0);
+
+    // On the block adding the second route both rings are current. The lag appears nine blocks later.
+    gen_add_pass(&s.gen, 0x2u, 1, PASS_FILTERED, 0.5, s.n_out, UINT64_MAX, 0);
+    st = run();
+    check("mixed: least includes the late packet", static_cast<double>(st.least), 480, 0);
+    check("mixed: one shared offset with 2 ms margin", static_cast<double>(st.L), 576, 0);
+    check("mixed: minimum headroom", static_cast<double>(st.headroom_min), 96, 0);
+    check("mixed: no missing frames", static_cast<double>(st.missing), 0, 0);
+    const uint64_t k = s.n_out - 1;
+    check("mixed: raw at n - L", out_value(&s, k, 0), 0.5 * input_value(k - 576, 0), 0);
+    check("mixed: filtered at n - L", out_value(&s, k, 1), -0.5 * input_value(k - 576, 1), 0);
+
+    s.gen.src[0].pass_ring = PASS_FILTERED;
+    packet(true);
+    pass_status(&s.pass, &st);
+    check("dropping raw keeps filtered playback running", st.state, PASS_PLAYING, 0);
+    PassConfig cfg = {0.002, 0.005, 0.0, 48};
+    pass_configure(&s.pass, &cfg);
+    st = run();
+    check("filtered: 5 ms is too short for a late packet", st.state, PASS_REFUSED, 0);
+    check("filtered: no headroom reported while refused", static_cast<double>(st.headroom_min), 0, 0);
+    cfg.latency_s = 0.0;
+    pass_configure(&s.pass, &cfg);
+    st = run();
+    check("filtered: automatic offset", static_cast<double>(st.L), 576, 0);
+    check("filtered: no missing frames", static_cast<double>(st.missing), 0, 0);
+
+    // With no lag during measurement, a later delay must show up in the live figures without changing L.
+    pass_configure(&s.pass, &cfg);
+    // The last measurement block is also the first block of the first headroom window.
+    for (int j = 0; j < 3 * packets_per_second - 2; ++j) packet(false);
+    packet(true);
+    pass_status(&s.pass, &st);
+    check("filtered: steady offset", static_cast<double>(st.L), 96, 0);
+    check("filtered: live deficit", static_cast<double>(st.headroom), -384, 0);
+    check("filtered: minimum includes deficit", static_cast<double>(st.headroom_min), -384, 0);
+    check("filtered: drift from the first window", static_cast<double>(st.drift), -480, 0);
+    check("filtered: missing frames match the deficit", static_cast<double>(st.missing), 384, 0);
+
+    s.gen.src[0].pass_ring = s.gen.src[1].pass_ring = PASS_RAW;
+    st = run();
+    check("back to raw: measured again", static_cast<double>(st.missing), 0, 0);
+    check("back to raw: no extra packet of delay", static_cast<double>(st.L), 96, 0);
+
+    // The only reader of the filtered ring is now an amplitude modulator.
+    gen_mod_attach(&s.gen, 48);
+    s.gen.src[0].slot = 0;
+    ModSet mod = {};
+    mod.am.kind = AM_ON;
+    mod.am.from = MOD_INPUT;
+    mod.am.ring = PASS_FILTERED;
+    mod.am.depth = 0.5;
+    gen_mod_set(&s.gen, 0, &mod, s.n_out);
+    st = run();
+    check("filtered modulator sets the shared offset", static_cast<double>(st.L), 576, 0);
+    check("filtered modulator: no missing frames", static_cast<double>(st.missing), 0, 0);
+    sim_free(&s);
+    block_free(&filtered.mem);
+}
+
+// ---- the latency set by the user, a rate that differs, a drifting clock ------------------------------------------------
 
 static void check_settings() {
     std::printf("settings: a latency set, refused, rates differ, a drifting input clock\n");
@@ -525,6 +615,7 @@ static void check_requests() {
 int main() {
     std::printf("checks of the pass-through and the control outputs\n");
     check_loopback();
+    check_ring_timing();
     check_settings();
     check_swap();
     check_control();

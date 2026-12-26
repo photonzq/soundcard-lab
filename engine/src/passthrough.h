@@ -8,10 +8,11 @@
 //
 // Choosing L. When a pass-through source first plays on an input, the render thread measures, for one second, the
 // largest gap between the last output frame of the block it writes and the newest input frame the capture thread has
-// published (L must be at least n0 + frames - w_in for a block of `frames` frames from n0, with w_in the input's write
-// count). It then sets L to that least value plus the margin T_m, or, when the user set a latency, to
-// round(latency * fs - Delta), refused if that is below the least plus the margin. The sources play silence while it
-// measures. L is kept while the input and the settings stay the same.
+// published (L must be at least n0 + frames - w_in for a block of `frames` frames from n0, with w_in the smallest
+// write count among the rings read by sources and modulators). It then sets L to that least value plus the margin
+// T_m, or, when the user set a latency, to round(latency * fs - Delta), refused if that is below the least plus the
+// margin. The sources play silence while it measures. Switching between raw alone and a route using a separate
+// filtered stream starts a new measurement.
 //
 // Missing frames. Each block, the render thread copies the frames n0 - L ... n0 - L + frames - 1 of every ring that a
 // source reads, plus up to R frames beyond (the lookahead), with the lossy reader (ring.h, Eq. 7), which never waits.
@@ -25,8 +26,8 @@
 // The clocks. The headroom, w_in + L - (n0 + frames), is the number of frames the input is ahead of what the block
 // needs. On one clock it moves only with the jitter of the two threads (a packet's worth with timer-driven
 // streams), so the drift is taken from its smallest value in each second of output, against that of the first
-// second after L was chosen; a drift beyond the margin gives one event (EV_PASS_DRIFT): the input and the output
-// then run from different clocks.
+// second after L was chosen. A change beyond the margin gives one event (EV_PASS_DRIFT). A late packet can also
+// lower a window's minimum on a shared clock.
 //
 // Threads. The main thread hands the render thread an input (pass_swap_input) and takes it back before the input
 // closes, waiting until the render thread has finished a block without it. Settings come from the command thread
@@ -100,6 +101,7 @@ struct PassThrough {
     uint64_t cfg_seen;
     PassConfig cfg;
     const PassInput* seen_input;
+    bool timed_filtered;  // the current offset measurement includes a separate filtered stream
     uint32_t state;
     int64_t L;
     int64_t least;

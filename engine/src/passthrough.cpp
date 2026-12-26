@@ -1,5 +1,6 @@
 #include "passthrough.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -59,6 +60,7 @@ void pass_init(PassThrough* p) {
     p->cfg_seen = 0;
     p->cfg = p->pending;
     p->seen_input = nullptr;
+    p->timed_filtered = false;
     p->state = PASS_OFF;
     p->L = p->least = 0;
     p->measure_end = 0;
@@ -221,27 +223,36 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
     g->pass = PassBlock{{nullptr, nullptr}, {nullptr, nullptr}, 0, 0};
     bool changed = false;
     take_config(p, &changed);
-    PassInput* in = p->input.load(std::memory_order_acquire);
-    if (in != p->seen_input) {
-        p->seen_input = in;
-        changed = true;
-    }
-    if (changed) {  // a new input or new settings: measure again
-        p->state = PASS_OFF;
-        p->L = p->least = 0;
-        p->since_bad[0] = p->since_bad[1] = 0;
-        p->in_missing_run = false;
-        p->have_headroom0 = p->drift_reported = false;
-        p->drift = 0;
-        p->missing = 0;
-    }
     bool uses[2] = {false, false};
     for (uint32_t i = 0; i < g->n_sources; ++i)
         if (g->src[i].kind == SRC_PASS && g->src[i].pass_ring <= PASS_RAW) uses[g->src[i].pass_ring] = true;
     const uint32_t mod_rings = gen_mod_input_rings(g);  // a row modulated by an input (gen_mod.h)
     for (int r = 0; r < 2; ++r)
         if ((mod_rings >> r) & 1u) uses[r] = true;
-    if (!uses[0] && !uses[1]) {  // nothing to play: keep the offset for the next source
+
+    PassInput* in = p->input.load(std::memory_order_acquire);
+    const bool active = uses[PASS_RAW] || uses[PASS_FILTERED];
+    const StreamViews* views[2] = {};
+    if (active && in != nullptr) {
+        views[PASS_RAW] = in->rings[PASS_RAW];
+        views[PASS_FILTERED] = in->rings[PASS_FILTERED] ? in->rings[PASS_FILTERED] : views[PASS_RAW];
+    }
+    // ingest_packet publishes raw first. Adding raw to a filtered route cannot delay it, but switching
+    // between raw alone and a distinct filtered stream changes which publication can limit the offset.
+    const bool needs_filtered = uses[PASS_FILTERED] && views[PASS_FILTERED] != views[PASS_RAW];
+    if (changed || in != p->seen_input || (active && needs_filtered != p->timed_filtered)) {
+        p->seen_input = in;
+        p->timed_filtered = needs_filtered;
+        p->state = PASS_OFF;
+        p->L = p->least = 0;
+        p->headroom_min = 0;
+        p->since_bad[0] = p->since_bad[1] = 0;
+        p->in_missing_run = false;
+        p->have_headroom0 = p->drift_reported = false;
+        p->drift = 0;
+        p->missing = 0;
+    }
+    if (!active) {  // nothing to play: keep the offset for the next source
         if (p->state != PASS_PLAYING) p->state = PASS_OFF;
         end_block(p, n0, 0);
         return;
@@ -257,7 +268,10 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
         return;
     }
     const double fs = g->sample_rate;
-    const uint64_t w = in->rings[PASS_RAW]->ring.counts->write_count.load(std::memory_order_acquire);
+    // All routes share L. Only frames published by every ring being read are available to the block.
+    uint64_t w = UINT64_MAX;
+    for (int r = 0; r < 2; ++r)
+        if (uses[r]) w = std::min(w, views[r]->ring.counts->write_count.load(std::memory_order_acquire));
     const int64_t need = static_cast<int64_t>(n0 + frames) - static_cast<int64_t>(w);  // L must be at least this
     const int64_t m = static_cast<int64_t>(std::llround(p->cfg.margin_s * fs));
     if (p->state != PASS_MEASURING && p->state != PASS_PLAYING && p->state != PASS_REFUSED) {
@@ -284,7 +298,7 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
             event_write(events, stream_id, EV_PASS_OFFSET, n0, qpc_100ns, session, static_cast<uint64_t>(p->L),
                         static_cast<uint64_t>(p->least), p->state == PASS_REFUSED ? "refused" : "playing");
             p->since_bad[0] = p->since_bad[1] = 0;  // ramp in
-            p->headroom_min = INT64_MAX;
+            p->headroom_min = p->state == PASS_PLAYING ? INT64_MAX : 0;  // no playback samples when refused
             p->win_min = INT64_MAX;
             p->win_end = n0 + static_cast<uint64_t>(std::llround(fs));
         }
@@ -293,7 +307,7 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
         end_block(p, n0, 0);
         return;
     }
-    const int64_t headroom = static_cast<int64_t>(w) + p->L - static_cast<int64_t>(n0 + frames);
+    const int64_t headroom = p->L - need;
     if (headroom < p->headroom_min) p->headroom_min = headroom;
     if (headroom < p->win_min) p->win_min = headroom;
     if (n0 + frames >= p->win_end) {  // a second of output has ended: its smallest headroom
@@ -321,8 +335,7 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
     const int64_t from = static_cast<int64_t>(n0) - p->L;
     for (int r = 0; r < 2; ++r) {
         if (!uses[r]) continue;
-        const StreamViews* v = in->rings[r] != nullptr ? in->rings[r] : in->rings[PASS_RAW];
-        read_ring(in, r, v, from, want, f);
+        read_ring(in, r, views[r], from, want, f);
         for (uint64_t k = f; k < frames && k < want; ++k) in->status[r][k] = 0;
         make_gate(p, in, r, want, f, R);
         g->pass.data[r] = in->data[r];
