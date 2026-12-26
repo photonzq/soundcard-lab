@@ -1,8 +1,14 @@
 # soundcardlab
 
-An audio-interface measurement suite for **Windows** (WASAPI and optional ASIO) and **Linux** (ALSA and PipeWire/PulseAudio) that turns a PC sound card or USB audio interface into a benchtop-style digital signal analyser: oscilloscope, spectrum and zoom-spectrum analyser, signal generator, lock-in amplifier, frequency-response analyser, automated sweeper, impedance analyser, correlation analyser, meters, real-time filters, calibration, and lossless multi-stream recorder.
+**A software-defined measurement instrument for PC sound cards and USB audio interfaces.**
 
-Built in native C++20 (`engine`, `gateway`, `recorder`, and `soundcardlab` launcher) with a browser-based interface—no Python installation is required to build or run the program.
+soundcardlab combines real-time signal generation, acquisition, spectral analysis, phase-sensitive detection, and automated measurements in a single application. On **Windows**, it supports WASAPI and optional ASIO. On **Linux**, it supports direct ALSA access and shared audio through PipeWire or PulseAudio.
+
+Use an audio interface to characterize amplifiers and filters, measure noise and distortion, recover weak signals with a digital lock-in amplifier, analyze feedback loops, measure complex impedance, or perform acoustic measurements.
+
+The measurement instruments share a common acquisition engine and signal generator. Multiple instrument pages can operate concurrently, allowing signals to be observed in the time and frequency domains while measurements and recordings are in progress.
+
+The audio engine, measurement gateway, recorder, and launcher are written in C++20. The graphical interface runs in a web browser, locally or over a network. No Python installation is required to build or run the application.
 
 > **Disclaimer — AI-Assisted Development**
 >
@@ -13,17 +19,19 @@ Built in native C++20 (`engine`, `gateway`, `recorder`, and `soundcardlab` launc
 ## Key Features
 
 ### Oscilloscope, Spectrum & Spectrogram (`/`)
-- **Oscilloscope:** Real-time triggered capture (1 ms to 1 s spans), sub-sample trigger interpolation, auto/normal/free-run/single-shot modes, edge/window/pulse-width/generator-phase triggers, waveform averaging, auto-scaling, and digital-phosphor **persistence** (heat-mapped or per-channel).
-- **X–Y Display (`/xy`):** Dedicated sample-by-sample Lissajous window with equal or independent scaling, RMS/correlation readouts, and persistence.
-- **Spectrum & Cross-Spectrum:** Up to 262,144-point FFT, multiple windows (Rectangular, Hann, 4-term and 7-term Blackman–Harris, 7-term Albrecht minimum-sidelobe, and SciPy / HFT90D / HFT116D / HFT144D flat-tops), configurable overlap, linear/exponential/peak-hold averaging, trigger-synced FFT frames, spectral density (`dBFS/√Hz`), octave and 1/3-octave band display, and two-channel **cross-spectrum** averaging for uncorrelated-noise rejection.
-- **Spectrogram & 3D Waterfall (`/waterfall`):** Live waterfall/classic spectrogram with multiple colour maps (`viridis`, `magma`, `inferno`, `cividis`, `plasma`, `turbo`) and a dedicated oblique 3D waterfall view.
-- **Live Measurements:** Per-channel DC, RMS, AC RMS, peak-to-peak, crest factor, fundamental frequency/level, THD, THD+N, SINAD, SNR, ENOB, noise floor/density, and harmonics 2–5.
+- **Oscilloscope** supports 1 ms to 10 s spans, sub-sample trigger timing, auto, normal, free-run and single-shot capture, and edge, window, pulse-width and generator-phase triggers. Display options include band-limited waveform reconstruction, sample markers, averaging, auto-scaling and digital-phosphor persistence.
+- **X–Y display** opens from the scope’s **X–Y** button. The Lissajous window offers equal or independent axis scales, RMS and correlation readouts, and persistence.
+- **Spectrum and cross-spectrum** support FFTs up to 524,288 points, configurable overlap, trigger-synchronised frames, linear and exponential averaging, and peak hold. Windows include rectangular, Hann, 4-term and 7-term Blackman–Harris, 7-term Albrecht minimum-sidelobe, and SciPy, HFT90D, HFT116D and HFT144D flat-tops. The FFT selector shows bin spacing, equivalent noise bandwidth and record duration.
+- **Spectrum displays** include spectral density (`dBFS/√Hz`), octave and third-octave bands, and two-channel cross-spectrum averaging for uncorrelated-noise rejection.
+- **Spectrogram and waterfall** show frequency against time in either orientation, with FFT lengths from 16 to 1,048,576 points and six colour maps (viridis, magma, inferno, cividis, plasma and turbo). Choose a limit of 5 to 100 rows per second and combine FFTs within each row by power averaging or peak hold. The spectrogram uses WebGL2 or Canvas 2D. Its **3D** button opens a separate waterfall window with adjustable viewing angle, slice spacing and level range.
+- **Live measurements** include per-channel DC, RMS, AC RMS, peak-to-peak, crest factor, fundamental frequency and level, THD, THD+N, SINAD, SNR, ENOB, noise floor and density, and a configurable number of harmonics (2nd–10th by default, where in band). Crosstalk and 16-bit or 24-bit J-test analysis are also available.
 
 ### Zoom Spectrum (`/zoom`)
 - Narrowband high-resolution FFT around a lock-in demodulator's centre frequency using multi-stage half-band IQ decimation (>160 dB alias rejection), with live in-progress record display, spectrogram, and 3D waterfall view.
 
 ### Signal Generator (`/generator`)
-- **Multi-Slot Routing & Preview:** Up to 4 phase-continuous tone oscillators and 8 simultaneous signal sources routed through a per-channel output bus matrix, with live output-ring time/spectrum preview, configurable level limiting, and a global **Stop output** emergency mute button on every page.
+- **Routing and pass-through** use a per-channel output matrix with four tone slots and eight source slots. Two source slots are reserved for routing inputs 1 and 2 to the outputs, with a choice of raw or filtered input and adjustable gain and latency. Frequency knob adjustments preserve the running tone phase.
+- **Output preview** shows the waveform and spectrum from the output ring after mixing and level limiting. **Stop output** is available on every instrument page.
 - **Signal Types:** Band-limited square, pulse, triangle, and sawtooth waves; Gaussian/uniform white noise, pink noise, and band-limited/speech-shaped periodic noise; linear, exponential, and synchronized logarithmic sweeps; Schroeder/random/zero-phase multitones; MLS; DC; **arbitrary waveform tables** (WAV/RF64/CSV/TXT/pasted data, alias-free cycle or native-rate playback); and **disk streaming playback**.
 - **Per-Slot Filtering & Modulation:** Independent IIR/FIR filter chains per slot (Butterworth, Bessel, parametric peaking/notch/shelves, 10-band octave / 31-band third-octave graphic EQ, linear-phase FIR from target curve, or imported coefficients), burst gating, and AM / PM / FM modulation (from an internal oscillator, another generator row, or an external input).
 
@@ -31,8 +39,12 @@ Built in native C++20 (`engine`, `gateway`, `recorder`, and `soundcardlab` launc
 - Up to **8 simultaneous demodulators** and **2 PLLs** taking either a single input channel or a digital two-channel difference (`A − B`, computed in software from two separate input channels rather than a true hardware differential front end), with internal oscillator / generator tone / PLL references, harmonic detection, IIR or synchronous-mean filtering, ratio mode, auto-phase, real-time statistics, strip chart & X–Y plotting, disk history logging, and low-latency fast demodulators with a **PI feedback controller** acting on generator amplitude, phase, or frequency.
 
 ### Frequency Response Analyser (`/fra`)
-- **Measurement Methods:** Single-channel (generator-referenced) and two-channel (reference vs. response, $H_1$, $H_2$, coherence) via **stepped sine** or **impulse response** (synchronized log sweep, linear sweep, periodic white/pink/speech noise, MLS, and external trigger).
-- **Analysis & Exports:** Time-window gating, unwrapped/wrapped phase, group delay, control-loop **gain & phase margins**, synchronized-sweep harmonic distortion (THD and 2nd–4th harmonics with noise floors), rational **pole–zero curve fitting** with **MATLAB (`.m`)** and **Python (`.py`)** script export, **ISO 3382 room acoustics** (EDT, T20, T30, curvature, C50, C80, D50, Ts, INR, Schroeder decay curves), and **IEC 60268-16 Speech Transmission Index (STI)**.
+- **Measurement modes** include single-channel measurements referenced to the generator and two-channel measurements of the response relative to a reference input ($H_1$, $H_2$ and coherence). Both support raw or filtered input, with correction for the input filter’s response.
+- **Stepped sine** supports automatic frequency-grid refinement and excitation-level adjustment. By default, single-channel measurements normalise gain to 0 dB at 1 kHz and retain the measured phase.
+- **Impulse response** supports synchronised logarithmic sweeps, linear sweeps, periodic white, pink or speech-shaped noise, MLS and external triggering. Adjust the time gate to recalculate magnitude and phase. A synchronised logarithmic sweep also yields THD and individual harmonics up to the 5th, with noise-floor estimates where each harmonic is in band.
+- **Response and loop analysis** includes measurement history and overlays, wrapped or unwrapped phase, group delay, Nyquist and Nichols plots, and gain and phase margins.
+- **Curve fitting and export** let you compare a rational pole–zero model with the measured response, save frequency points as CSV, export the impulse as WAV, and save the measurement and fitted model as MATLAB (`.m`) or Python (`.py`) scripts.
+- **Room acoustics and speech intelligibility** include ISO 3382 parameters (EDT, T20, T30, curvature, C50, C80, D50, Ts and INR), Schroeder decay curves and the IEC 60268-16 Speech Transmission Index (STI).
 
 ### Automated Level & Frequency Sweeps (`/sweeps`)
 - 1D and 2D (grid) sweeps of level and frequency measuring coherent fundamental and harmonics 2–10, THD+N, SNR, two-tone IMD (SMPTE, DIN, AES17, CCIF), compression point, and dynamic range, with automated safety stop rules (clipping, THD+N, compression, voltage/power limits).
@@ -45,6 +57,7 @@ Built in native C++20 (`engine`, `gateway`, `recorder`, and `soundcardlab` launc
 
 ### Meters & Sample Histogram (`/meters`)
 - Configurable numeric dashboard (RMS, AC RMS, DC, peak, peak-hold, crest factor, A/C/Z-weighted Fast/Slow/$L_{\mathrm{eq}}$ sound levels, coherent harmonics), multi-trace trend chart, disk logging, and live sample-distribution **histogram** with Gaussian overlay and statistical moments (mean, std, skewness, excess kurtosis).
+- Peak readings can use the original samples, parabolic interpolation, or 4× oversampling with parabolic refinement (default). The Peak panel shows `OVER` when the estimated true peak exceeds full scale while all samples remain below it.
 
 ### Real-Time Input Filters (`/filters`)
 - 64-bit floating-point real-time input filtering (Butterworth, bilinear Bessel, step-invariant Bessel, Gaussian FIR, and imported custom SOS/FIR coefficients) applied ahead of the filtered ring (scope, spectrum, spectrogram, meters) while preserving the raw ring for FRA, lock-in, and recordings.
@@ -54,14 +67,14 @@ Built in native C++20 (`engine`, `gateway`, `recorder`, and `soundcardlab` launc
 - Real-time 64-bit **IIR response equalisation** combining minimum-phase magnitude sections (shelves/peaking) with optional causal **all-pass phase compensation** (`Gain only`, `Gain and phase`, `Phase only`) supporting `Linear phase`, `Match channels`, and `Match + linear phase` targets.
 
 ### Lossless Recording, Files & Remote Control (`/files`)
-- Independent **recorder** process capturing raw 32-bit float streams with pre-trigger ring buffering, triggered event capture, and export to **WAV / RF64**, **ZIP64**, and optional **HDF5**.
-- One-click **Snapshots** (CSV + `settings.json` + HDF5), per-plot CSV export, instrument **presets**, **HTTP/REST API** (with Python examples in `frontend/examples/`), LAN access (IPv4/IPv6), **mDNS** network discovery, and multi-instance support.
+- Independent **recorder** process capturing raw input, filtered input or output streams as 32-bit floats with pre-trigger ring buffering, triggered event capture, and export to **WAV / RF64**, **ZIP64**, and optional **HDF5**.
+- One-click **Snapshots** (CSV + `settings.json` + optional HDF5), per-plot CSV export, instrument **presets**, **HTTP/REST API** (with Python examples in `frontend/examples/`), LAN access (IPv4/IPv6), **mDNS** network discovery, and multi-instance support.
 
 ---
 
 ## Architecture & Supported Platforms
 
-- **Engine (`engine/`):** Real-time audio I/O and DSP worker writing timestamped, sample-indexed ring buffers into shared memory.
+- **Engine (`engine/`)** handles real-time audio I/O and DSP. Separate timestamped, sample-indexed ring buffers in shared memory hold the raw input, filtered input and output. The output ring contains the samples sent to the audio device. The analyser and recorder can read the streams concurrently.
   - **Windows (10/11, 64-bit):** **WASAPI** (shared, shared-raw, and exclusive modes) plus optional **ASIO** support (`ENGINE_WITH_ASIO=ON`).
   - **Linux (64-bit):** **ALSA** (`hw:` exclusive mode) and **PipeWire / PulseAudio** (shared mode via ALSA's `default` PCM) with real-time `SCHED_FIFO` thread priority.
 - **Gateway & Recorder (`gateway/`):** Compiled C++ HTTP/WebSocket server (`CivetWeb` + `yyjson`) bridging the engine's shared memory to the web UI, running measurement sweeps/fits/exports, and spawning the standalone `recorder` process.
@@ -73,6 +86,10 @@ Built in native C++20 (`engine`, `gateway`, `recorder`, and `soundcardlab` launc
 ## Quick Start
 
 Detailed platform prerequisites, optional dependencies (HDF5, FFTW, oneMKL, zlib-ng, ASIO), Linux real-time audio setup, and test suites are documented in [`BUILDING.md`](BUILDING.md).
+
+**Network access is enabled by default.** The gateway listens on all IPv4 interfaces (`0.0.0.0`) and asks for no password. Any device that can reach the gateway can control the instrument, including its signal outputs. Open `http://127.0.0.1:8765/` locally or use the network addresses printed at startup. The shared audio mode in the examples below controls how applications share the sound card.
+
+To add IPv6, use `-IPv6` with `start.ps1` or `--ipv6` with `start.sh` or the packaged launcher. To restrict access to this computer, use `-LocalOnly` or `--local-only`, respectively.
 
 ### Windows (PowerShell)
 ```powershell
