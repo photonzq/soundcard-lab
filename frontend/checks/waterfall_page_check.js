@@ -95,7 +95,7 @@ for (const m of html.matchAll(/<(\w+)\b[^>]*\bid="([\w-]+)"[^>]*>/g)) {
     elements[id] = el;
 }
 
-const posted = [], listeners = {}, rafs = [], timeouts = [], intervals = [], clock = {t: 50000};
+const posted = [], listeners = {}, docListeners = {}, rafs = [], timeouts = [], intervals = [], clock = {t: 50000};
 const opener = {closed: false, postMessage: (m, origin) => posted.push({m, origin})};
 const win = {opener, closed: false, devicePixelRatio: 1, close() { this.closed = true; },
              addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); }};
@@ -105,7 +105,8 @@ const sandbox = {
     window: win, devicePixelRatio: 1,
     document: {getElementById: id => elements[id] || null,
                createElement: tag => (tag === "canvas" ? mockCanvas(0, 0) : element("created")),
-               documentElement: {}, addEventListener() {}, hidden: false},
+               documentElement: {}, hidden: false,
+               addEventListener: (type, fn) => { (docListeners[type] = docListeners[type] || []).push(fn); }},
     getComputedStyle: () => ({getPropertyValue: name => name, backgroundColor: "rgb(255, 255, 255)"}),
     ResizeObserver: class { observe() {} },
     requestAnimationFrame: cb => { rafs.push(cb); return rafs.length; },
@@ -814,6 +815,45 @@ check("  from behind on the right (-160°): the level scale's vertical at the ba
       yes(behind.count === behind.want && close(behind.vertical.flat(), [0.5, 0, -0.5, 0.5, 0.55, -0.5]) &&
           behind.level.every(v => close(v, [0.5, -0.5, 0.52, -0.5])) &&
           behind.time.length > 0 && behind.time.every(v => close(v, [0.5, 0.52]))), 1, 0);
+
+// ---- hidden (framework_plan.md, Section 156.18) ---------------------------------------------------------------------------
+// While the window is hidden its hellos say so, one going at once when it hides and when it shows again; the slices that
+// come are kept alone, nothing drawn behind the picture, which is drawn again whole at the first draw after it shows.
+console.log("hidden");
+{
+    const visibility = hidden => {
+        sandbox.document.hidden = hidden;
+        (docListeners.visibilitychange || []).forEach(fn => fn({type: "visibilitychange"}));
+    };
+    // rows at one level, as many as make one slice (One slice every), handed over without running the frames
+    const rowsHidden = level => {
+        const k = run("every()");
+        (listeners.message || []).forEach(fn => fn({origin: ORIGIN, data: rowsMsg(Array(k).fill(level)), source: opener}));
+    };
+    run("repaintDue = true; requestDraw.now('wf')");
+    flush();
+    let behind = 0;
+    const W = run("Wf3d"), db = W.drawBehind;
+    W.drawBehind = (...a) => { behind++; return db(...a); };
+    const nHello = hellos().length;
+    visibility(true);
+    check("hiding: a hello at once, saying hidden (1 = yes)",
+          yes(hellos().length - nHello === 1 && hellos().at(-1).m.hidden === true), 1, 0);
+    rowsHidden(-33.25);
+    check("  rows that come while hidden: their slice kept, the newest at -33.25 dB (dB)", run("slices[0].data[0]"),
+          -33.25, 0);
+    check("  nothing drawn behind the picture, which is to be drawn again whole (1 = yes)",
+          yes(behind === 0 && run("repaintDue") === true), 1, 0);
+    visibility(false);
+    check("shown again: a hello at once, saying shown (1 = yes)",
+          yes(hellos().length - nHello === 2 && hellos().at(-1).m.hidden === false), 1, 0);
+    flush();
+    check("  the first draw draws the picture again whole (1 = repainted)", yes(run("repaintDue") === false), 1, 0);
+    rowsHidden(-34.25);
+    check("  and shown, the next slice is drawn behind the picture as before (calls)", behind, 1, 0);
+    W.drawBehind = db;
+    flush();
+}
 
 // ---- Clear, other origins, the opener -------------------------------------------------------------------------------------
 console.log("Clear and the opener");

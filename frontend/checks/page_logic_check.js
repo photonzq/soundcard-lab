@@ -549,6 +549,18 @@ check("new history length: rows cleared", sg.count, 0, 0);
           sg.key === keyNow && sg.F === fNow ? 1 : 0, 1, 0);
     elements.spectrogram.getBoundingClientRect = rect;
     run("sgramPlot.resize()");
+    // The tab hidden (framework_plan.md, Section 156.18): a row kept with its largest level but not reduced, the key
+    // emptied and the WebGL store marked stale, so that the first draw after the tab shows again reduces every kept row.
+    run("requestDraw('spectrogram')");
+    sandbox.document.hidden = true;
+    run("sgAddRows")(sgRows([-30]));
+    check("tab hidden: the row kept with its largest level, -30 dBFS (dBFS)",
+          sg.rowMax[(sg.head - 1 + sg.cap) % sg.cap], -30, 1e-6);
+    check("  not reduced: the levels' key emptied, the WebGL store marked stale (1 = yes)",
+          sg.key === "" && sg.glStale === true ? 1 : 0, 1, 0);
+    sandbox.document.hidden = false;
+    run("requestDraw('spectrogram')");
+    check("  shown again, the first draw reduces every kept row: the key set again (1 = yes)", sg.key !== "" ? 1 : 0, 1, 0);
     elements["sg-laxis"].value = before.laxis;
     fire("sg-laxis");
     elements["sg-top-lin"].value = before.top;
@@ -3748,6 +3760,33 @@ console.log("the X–Y window");
           lastSent("views").scope === true ? 1 : 0, 1, 0);
     sandbox.document.hidden = false;
     docEvent("visibilitychange");
+    // The X–Y window hidden itself (framework_plan.md, Section 156.18): its hello says so; a minute without a hello, as
+    // a hidden page's timer may run, it still counts as open, its grading kept on and its points kept, but it is handed
+    // no trace and neither the traces nor its picture are asked for on its account. Shown again: both asked for again
+    // and the newest trace posted at once.
+    {
+        const nG = count("xy_persist"), scopeTicked = elements["show-scope"].checked;
+        xyMessage({type: "scm-xy-hello", grade, hidden: true});
+        clock.t += 60000;
+        run("xyCheck()");
+        check("X–Y hidden: a minute without a hello, still open (1 = yes)", run("xyOpen()") ? 1 : 0, 1, 0);
+        check("  its grading kept on: no xy_persist sent (messages)", count("xy_persist") - nG, 0, 0);
+        check("  the points it needs kept (pixels)", lastPixels(), Math.max(before, 241), 0);
+        elements["show-scope"].checked = false;
+        run("sendViews()");
+        check("  the scope unticked: the traces not asked for on its account, nor its picture (1 = yes)",
+              lastSent("views").scope === false && lastSent("views").xy_persist === false ? 1 : 0, 1, 0);
+        const nT = xyPosted.length;
+        deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, vals));
+        check("  a trace that comes is not posted to it (traces posted)", xyPosted.length - nT, 0, 0);
+        xyMessage({type: "scm-xy-hello", grade, hidden: false});
+        check("X–Y shown again: the traces and its picture asked for again (1 = yes)",
+              lastSent("views").scope === true && lastSent("views").xy_persist === true ? 1 : 0, 1, 0);
+        check("  and the newest trace posted at once (traces posted)", xyPosted.length - nT, 1, 0);
+        check("  its grading as it was: no xy_persist sent (messages)", count("xy_persist") - nG, 0, 0);
+        elements["show-scope"].checked = scopeTicked;
+        run("sendViews()");
+    }
     // A picture of kind 9, 8 x 4 bytes, zero-run coded: two zeros, three lit bytes (17, 255, 3), the rest zero; its
     // fade 0.9 and rate ln 255 / 2 per second, rows touched 0 and 1 (end), the page's seq 3.
     const lit = new Uint8Array(32);
@@ -3917,6 +3956,17 @@ console.log("the 3D waterfall window");
     wfMessage({type: "scm-wf-hello", seq: 7, slices: 0, every: 1});
     check("3D waterfall: a hello finds the window again, the rows asked for (1 = yes)",
           lastSent("views").spectrogram === true ? 1 : 0, 1, 0);
+    // The window hidden (framework_plan.md, Section 156.18): its hello says so; a minute without a hello, as a hidden
+    // page's timer may run, it still counts as open, the rows asked for and handed to it, since they build its stack.
+    wfMessage({type: "scm-wf-hello", seq: 7, slices: 0, every: 1, hidden: true});
+    clock.t += 60000;
+    run("wfCheck()");
+    check("3D waterfall hidden: a minute without a hello, the rows still asked for (1 = yes)",
+          lastSent("views").spectrogram === true && run("wfOpen()") ? 1 : 0, 1, 0);
+    const nHid = posts("scm-wf-rows").length;
+    deliver(rowsFrame(1, [0], () => -61));
+    check("  and still handed to it (rows messages)", posts("scm-wf-rows").length - nHid, 1, 0);
+    wfMessage({type: "scm-wf-hello", seq: 7, slices: 0, every: 1, hidden: false});
     clock.t += 4000;  // no hello for 4 s: the window counts as gone
     run("wfCheck()");
     check("3D waterfall: no hello for 3 s, the rows no longer asked for (1 = yes)",

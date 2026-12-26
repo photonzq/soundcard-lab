@@ -264,11 +264,19 @@ function keepSlice(slice, g) {
 // until they leave it, and the slices that now come to the back, from slice i0 (the new ones themselves while Z starts
 // at the newest), drawn there behind what is there (wf3d.js, Wf3d.shift and Wf3d.drawBehind; plan Section 150.4,
 // case F: one shift a message instead of one a slice). Where the picture cannot take them so (none yet, or drawn with
-// other settings), every slice is drawn again at the next draw.
+// other settings), every slice is drawn again at the next draw. While the window is hidden (minimized, or behind
+// another tab) the slices are kept alone, nothing reduced or drawn for a picture nobody sees: the first draw after it
+// shows again fills the ring (glFill) or draws the picture again from the slices kept (framework_plan.md, Section
+// 156.18, the user's choice).
 function addSlices(list) {
     if (!list.length) return;
     const g = geometry(plot);
     for (const s of list) keepSlice(s, g);
+    if (document.hidden === true) {
+        glState.key = "";
+        repaintDue = true;
+        return;
+    }
     if (plot.glArea) { glAdd(list, g); return; }  // drawn by WebGL: the new slices into the ring
     if (repaintDue || !pic || !src || !context) { repaintDue = true; return; }
     const C = columns(g), sc = scale(), L = look();
@@ -1023,12 +1031,15 @@ window.addEventListener("message", ev => {
 // Whether the window was opened by a page, kept from the start: a browser may give `window.opener` as null once that
 // page is closed, and a closed main page is then told apart from no main page by this.
 const hadOpener = !!window.opener;
+// The hello says whether this window is hidden (`hidden`), and goes at once when it hides and when it shows again: a
+// hidden page's timer may run once a minute (the browser's throttling of hidden pages), and the main page then counts
+// the window as open without the 3 s rule, so that the rows keep coming (framework_plan.md, Section 156.18).
 function hello() {
     if (window.opener && !window.opener.closed) {
         openerNote = "";
         try {
-            window.opener.postMessage({type: "scm-wf-hello", seq: historySeq, slices: historyWant, every: every()},
-                                      location.origin);
+            window.opener.postMessage({type: "scm-wf-hello", seq: historySeq, slices: historyWant, every: every(),
+                                       hidden: document.hidden === true}, location.origin);
         } catch (_) { /* opener gone */ }
     } else {
         // the main page is closed (not reloaded: a reload keeps the opener open): this window closes with it, and
@@ -1054,6 +1065,7 @@ setInterval(() => {
     if (staleShown() !== staleDrawn) due = true;
     if (src && due) requestDraw("wf");
 }, 1000);
+document.addEventListener("visibilitychange", hello);
 window.addEventListener("pagehide", () => {
     if (window.opener && !window.opener.closed) {
         try { window.opener.postMessage({type: "scm-wf-bye"}, location.origin); } catch (_) { /* opener gone */ }

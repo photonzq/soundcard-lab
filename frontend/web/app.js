@@ -1271,7 +1271,9 @@ function sgAddRows(buf) {
     const data = new Float32Array(buf, 56 + nrows + ((4 - nrows % 4) % 4), nrows * bins);
     if (bins !== sg.bins || dx !== sg.dx || rowInterval !== sg.rowInterval || channel !== sg.channel)
         sgReset(bins, dx, rowInterval, channel);
-    const painted = sg.key !== "" && sgramPlot.visible;
+    // With the tab hidden nothing is drawn, so the rows are kept with their maxima alone and the first draw after the
+    // tab shows again reduces every kept row (framework_plan.md, Section 156.18, the user's choice).
+    const painted = sg.key !== "" && sgramPlot.visible && !document.hidden;
     for (let j = 0; j < nrows; j++) {
         const row = data.subarray(j * bins, (j + 1) * bins);
         sg.rows.set(row, sg.head * bins);
@@ -1465,9 +1467,15 @@ function onResize(which) {
 // while it is open asks the engine for every frame of a trace (scopePixels): a trace of minima and maxima cannot be
 // drawn one input against another. The window says hello once a second; it counts as open while it is not closed and
 // its last hello is less than 3 s old, so that a window left open across a reload of this page is found again.
+// A hidden window (minimized, or behind another tab) says so in its hellos, sent at once when it hides and when it shows
+// again (`hidden`): its timer may then run once a minute (the browser's throttling of hidden pages), so it counts as
+// open, its grading kept on in the engine, until it closes or says goodbye. It draws only the newest trace and picture,
+// so that while hidden it is handed neither and the traces are not asked for on its account (xyShown; framework_plan.md,
+// Section 156.18).
 const XY_MAX_PIXELS = 65536;  // the most points a page may ask for (gateway/src/main_page.cpp: kScopePoints / 2)
-let xyWin = null, xyHelloAt = -Infinity, xyWasOpen = false;
-const xyOpen = () => !!(xyWin && !xyWin.closed && performance.now() - xyHelloAt < 3000);
+let xyWin = null, xyHelloAt = -Infinity, xyWasOpen = false, xyHidden = false, xyWasShown = false;
+const xyOpen = () => !!(xyWin && !xyWin.closed && (xyHidden || performance.now() - xyHelloAt < 3000));
+const xyShown = () => xyOpen() && !xyHidden;
 // The points the X–Y window needs: every frame of the span, two per pixel asked for. A span of more frames than
 // 2 * XY_MAX_PIXELS comes as minima and maxima whatever is asked for, which the window cannot draw: then nothing more
 // is asked for, so that no page's scope gets larger traces for nothing.
@@ -1476,12 +1484,19 @@ const xyPixels = () => {
     const px = Math.ceil(Math.round(parseFloat($("span").value) * inputRate()) / 2) + 1;
     return px <= XY_MAX_PIXELS ? px : 0;
 };
-function xyCheck() {  // the window opened or went: the points asked for and the views change with it
-    const open = xyOpen();
-    if (open === xyWasOpen) return;
+// The window opened or went: the points asked for and the views change with it; hidden or shown again: the views alone
+// (the points stay those it needs, so that the first trace on its return can be drawn).
+function xyCheck() {
+    const open = xyOpen(), shown = xyShown();
+    if (open === xyWasOpen && shown === xyWasShown) return;
+    const opened = open !== xyWasOpen;
     xyWasOpen = open;
+    xyWasShown = shown;
     if (!open) xyGradeTake(null);  // its grading goes with it
-    if (synced) { sendScope(); sendViews(); }
+    if (synced) {
+        if (opened) sendScope();
+        sendViews();
+    }
 }
 // The window's colour grading, computed in the engine (interfaces.md, Section 33.5): its settings come with each hello
 // ({grade}, null while off); a change goes to the gateway as the message xy_persist, off when the window goes or
@@ -1499,7 +1514,7 @@ function xyGradeTake(grade) {
     if ((g !== null) !== wasOn && synced) sendViews();
 }
 function postXYPicture(f) {
-    if (!xyOpen() || xyGrade === null) return;
+    if (!xyShown() || xyGrade === null) return;
     let bytes;
     try {
         bytes = f.bytes.slice();  // decoded here (zero-run coding), a copy the message hands over
@@ -1513,10 +1528,11 @@ function postXYPicture(f) {
                            framesHeld: f.framesHeld, seq: f.seq, x0: f.x0, dx: f.dx}, location.origin, [bytes.buffer]);
     } catch (_) {
         xyHelloAt = -Infinity;  // the window is gone
+        xyHidden = false;
     }
 }
 function forwardXY(f) {
-    if (!xyOpen() || !f) return;
+    if (!xyShown() || !f) return;
     const n = f.channels;
     try {
         xyWin.postMessage({type: "scm-xy-trace", channels: n, points: f.points, minmax: (f.flags & FLAG_MINMAX) !== 0,
@@ -1529,20 +1545,23 @@ function forwardXY(f) {
                        location.origin);
     } catch (_) {
         xyHelloAt = -Infinity;  // the window is gone
+        xyHidden = false;
     }
 }
 if (typeof window.addEventListener === "function") {
     window.addEventListener("message", ev => {
         if (ev.origin !== location.origin || !ev.data || typeof ev.data !== "object") return;
         if (ev.data.type === "scm-xy-hello") {
-            const first = !xyOpen();
+            const back = !xyShown();  // found, or shown again after it was hidden
             xyWin = ev.source;
             xyHelloAt = performance.now();
+            xyHidden = ev.data.hidden === true;
             xyCheck();
             xyGradeTake(ev.data.grade);
-            if (first) forwardXY(scopeFrame);  // the newest trace at once, not only with the next one
+            if (back) forwardXY(scopeFrame);  // the newest trace at once, not only with the next one (shown only)
         } else if (ev.data.type === "scm-xy-bye" && ev.source === xyWin) {
             xyHelloAt = -Infinity;
+            xyHidden = false;
             xyCheck();
         }
     });
@@ -1553,6 +1572,7 @@ $("scope-xy").addEventListener("click", () => {
     if (w) {
         xyWin = w;
         xyHelloAt = performance.now();  // its first hello comes once it has loaded
+        xyHidden = false;
         xyCheck();
         if (w.focus) w.focus();
     }
@@ -1565,9 +1585,10 @@ $("scope-xy").addEventListener("click", () => {
 // page draws its spectrogram with (sgScale, freqAxis), and while the window is open asks for the spectrogram's rows even
 // with the spectrogram unticked. At the window's asking (its hello's `slices`) it hands it the slices it wants from the
 // rows kept here (sg): every `every`-th row back from the newest. The window says hello once a second and counts as
-// open as the X–Y window does.
-let wfWin = null, wfHelloAt = -Infinity, wfWasOpen = false;
-const wfOpen = () => !!(wfWin && !wfWin.closed && performance.now() - wfHelloAt < 3000);
+// open as the X–Y window does, a hidden one too (its hello's `hidden`). Its rows build its stack, so that a hidden
+// window is still handed every row (framework_plan.md, Section 156.18).
+let wfWin = null, wfHelloAt = -Infinity, wfWasOpen = false, wfHidden = false;
+const wfOpen = () => !!(wfWin && !wfWin.closed && (wfHidden || performance.now() - wfHelloAt < 3000));
 function wfCheck() {  // the window opened or went: the views asked for change with it
     const open = wfOpen();
     if (open === wfWasOpen) return;
@@ -1589,6 +1610,7 @@ function postWaterfall(m, transfer) {
         wfWin.postMessage(m, location.origin, transfer);
     } catch (_) {
         wfHelloAt = -Infinity;  // the window is gone
+        wfHidden = false;
     }
 }
 // The rows of one spectrogram frame, laid out as sgAddRows reads them, copied and handed over.
@@ -1624,12 +1646,14 @@ if (typeof window.addEventListener === "function") {
         if (ev.data.type === "scm-wf-hello") {
             wfWin = ev.source;
             wfHelloAt = performance.now();
+            wfHidden = ev.data.hidden === true;
             wfCheck();
             const want = Math.min(400, Math.max(0, ev.data.slices | 0));
             if (want > 0 && sg.count > 0) postWaterfallSlices(want, ev.data.every, ev.data.seq);
             else postWaterfall(Object.assign({type: "scm-wf-context"}, wfContext()));
         } else if (ev.data.type === "scm-wf-bye" && ev.source === wfWin) {
             wfHelloAt = -Infinity;
+            wfHidden = false;
             wfCheck();
         }
     });
@@ -1641,6 +1665,7 @@ $("sg-3d").addEventListener("click", () => {
     if (w) {
         wfWin = w;
         wfHelloAt = performance.now();  // its first hello comes once it has loaded
+        wfHidden = false;
         wfCheck();
         if (w.focus) w.focus();
     }
@@ -2126,13 +2151,15 @@ function sendSpectrogram() {
 // so does the readout. When the tab shows again the gateway sends each view's newest frame at once (Section 8); the
 // engine counts every trace into the persistence meanwhile.
 // While the X-Y window is open the scope's traces are asked for with the tab hidden too, since the window draws
-// them, and its picture (xy_persist) while its grading is on (Section 33). While the 3D waterfall window is open the
-// spectrogram's rows are asked for with the spectrogram unticked too, since the window draws them (Section 35).
+// them, and its picture (xy_persist) while its grading is on (Section 33); not while the window itself is hidden, which
+// draws neither, its grading staying on in the engine (framework_plan.md, Section 156.18). While the 3D waterfall
+// window is open, hidden or not, the spectrogram's rows are asked for with the spectrogram unticked too, since the
+// window builds its stack from them (Section 35).
 function sendViews() {
     const shown = !document.hidden;
-    send({type: "views", scope: (shown && $("show-scope").checked) || xyOpen(), spectrum: shown && $("show-spectrum").checked,
+    send({type: "views", scope: (shown && $("show-scope").checked) || xyShown(), spectrum: shown && $("show-spectrum").checked,
           spectrogram: $("show-spectrogram").checked || wfOpen(), persist: shown && $("show-scope").checked, readout: true,
-          xy_persist: xyGrade !== null});
+          xy_persist: xyGrade !== null && xyShown()});
 }
 document.addEventListener("visibilitychange", () => { if (synced) sendViews(); });
 

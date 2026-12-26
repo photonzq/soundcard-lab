@@ -3197,6 +3197,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `webgl_speed/section156_18.md` | The text of plan Section 156.18, as `commit_section156_18.py` puts it into the plan. | Historical |
 | `webgl_speed/commit_section156_18.py` | Plan Section 156.18 and these rows, each made from HEAD's blob and committed through a temporary index; a working file is written back only if it still equals HEAD's blob. | Historical |
 | `webgl_speed/commit_section156_18_wrap.py` | Plan Section 156.18's paragraph on the 3D window's gap wrapped again at 120 characters, in the plan and in `section156_18.md`, committed through a temporary index. | Historical |
+| `webgl_speed/section156_18_hidden.md` | The paragraph of plan Section 156.18 on detecting a hidden window and what each window could stop, put at the end of 156.18 by `commit_hidden_windows.py`. | Historical |
+| `webgl_speed/section156_18_built.md` | The paragraph of plan Section 156.18 on what was built of the user's choices and what the checks found, put after the one above. | Historical |
+| `webgl_speed/edit_views_row_hidden.py` | `interfaces.md`'s `views` row: the X–Y window's traces and picture not asked for while it says it is hidden, the 3D window's rows asked for hidden or not. | Historical |
+| `webgl_speed/rewrap_xy_open_paragraph.py` | `interfaces.md`, Section 33.2: the paragraph on when the X–Y window counts as open, wrapped again at 120 characters, its words checked unchanged. | Historical |
+| `webgl_speed/commit_hidden_windows.py` | The code, the checks, `interfaces.md`, plan Section 156.18's two paragraphs and these rows, committed through a temporary index; a working file is written back only if it still equals HEAD's blob. | Historical |
 
 ## The WebGL drawing review checked, its speedups built and measured (`webgl_review/`, `webgl_drawing_review.md`)
 

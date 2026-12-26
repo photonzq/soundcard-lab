@@ -601,10 +601,16 @@ window.addEventListener("message", ev => {
 // Whether the window was opened by a page, kept from the start: a browser may give `window.opener` as null once that
 // page is closed, and a closed main page is then told apart from no main page by this.
 const hadOpener = !!window.opener;
+// The hello says whether this window is hidden (`hidden`), and goes at once when it hides and when it shows again: a
+// hidden page's timer may run once a minute (the browser's throttling of hidden pages), and the main page then counts
+// the window as open without the 3 s rule, its grading kept on, and hands it no traces or pictures until it shows
+// again, when the newest come at once (framework_plan.md, Section 156.18).
 function hello() {
     if (window.opener && !window.opener.closed) {
         openerNote = "";
-        try { window.opener.postMessage({type: "scm-xy-hello", grade}, location.origin); } catch (_) { /* opener gone */ }
+        try {
+            window.opener.postMessage({type: "scm-xy-hello", grade, hidden: document.hidden === true}, location.origin);
+        } catch (_) { /* opener gone */ }
     } else {
         // the main page is closed (not reloaded: a reload keeps the opener open): this window closes with it, and
         // the message stays where the browser keeps the window open
@@ -619,6 +625,7 @@ setInterval(() => {
     hello();
     if (trace) requestDraw("xy");  // the stale mark after 3 s without a trace
 }, 1000);
+document.addEventListener("visibilitychange", hello);
 window.addEventListener("pagehide", () => {
     if (window.opener && !window.opener.closed) {
         try { window.opener.postMessage({type: "scm-xy-bye"}, location.origin); } catch (_) { /* opener gone */ }

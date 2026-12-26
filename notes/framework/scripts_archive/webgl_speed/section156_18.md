@@ -59,3 +59,69 @@ Two ways to close the gap, also not chosen:
 - *The window asks again on return.* When it shows again, the window would ask for the rows it missed from those the
   main page keeps (`wantHistory("more")`). With the main spectrogram unticked, the main page would not have kept them
   either, so this closes the gap only while the spectrogram is shown.
+
+**Detecting a hidden window, and what each window could stop.** The user chose that the 3D window should say when it
+is hidden, and asked whether the drawing could detect by itself that it is hidden and stop. Every page can:
+`document.hidden` says whether the page is hidden, and the `visibilitychange` event fires when that changes. An event is
+not a timer, so the throttling above does not hold it back. The drawing already stops, as said above. What a page can
+stop besides is the work done for a picture that nobody sees; what it must not stop is what builds a picture that shows
+later. Reading the code for this found that the X–Y window's colour grading would also go with the gap. When the main
+page counts the X–Y window as closed (`xyOpen` false), `xyCheck` turns the engine's grading off (`xyGradeTake(null)`).
+A minimized X–Y window would therefore lose its graded picture once the gap begins, and the grading would start again
+from nothing at each hello, once a minute. Like the gap itself, this follows from the code and has not been seen in use.
+
+For each window:
+
+- *The main page's spectrogram.* Its rows build the picture, so they keep coming. It can stop reducing each row into
+  the texture's store while hidden (the second of the two ways for the rows above): `sgAddRows` would keep the row and
+  its largest level only, and the first draw after the page returns would reduce every kept row again, about 14.5 ms
+  for 938 rows with WebGL.
+- *The 3D window.* Its slices build its stack, so they too must keep coming while it is hidden, and the main page must
+  know that a hidden window is still open. Either the window posts a message on `visibilitychange`, as the user chose,
+  or the main page reads the window's `document.hidden` itself, which it may since the window has the page's origin, and
+  no message is added. Either way the main page counts a hidden window as open until it closes (`wfWin.closed`) or says
+  goodbye, without the 3 s rule, and the window says hello at once when it shows again. The window could then stop
+  reducing each slice into its ring's store (`glAdd`): while hidden it would keep the slices only and empty
+  `glState.key`, so that the first draw after it returns refills the ring from the slices kept (`glFill`). In 2D the
+  slices drawn behind the picture as they come (`Wf3d.drawBehind`) would likewise wait for one repaint on return.
+- *The X–Y window.* It draws only the newest trace and the newest graded picture, so when hidden it needs neither.
+  While it is hidden the main page could stop handing them to it and, with its tab hidden or its scope unticked,
+  stop asking the gateway for the traces, as it already does for its own scope while hidden (`sendViews`). The window
+  would still count as open, so that the engine's grading stays on and keeps building the picture. When the window
+  shows again it says hello at once, and the main page hands it the newest trace and asks the gateway again, which
+  sends each view's newest frame at once.
+
+**What was built.** The user chose that each window says when it is hidden, that the work for a picture nobody sees
+stops while it is hidden and is done at the first draw after it shows again, and that the X–Y window is mended too.
+
+- *The hellos.* `waterfall.js` and `xy.js` add `hidden` (`document.hidden`) to their hellos and send one at once on
+  `visibilitychange`. The main page keeps the field (`wfHidden`, `xyHidden`): `wfOpen` and `xyOpen` hold for a window
+  that is not closed and whose last hello is less than 3 s old or said `hidden`. A goodbye, a window found gone and a
+  window newly opened clear it.
+- *The main page's spectrogram.* `sgAddRows` reduces a row only while `document.hidden` is false. Otherwise it keeps the
+  row with its largest level, empties `sg.key` and marks the WebGL store stale, so that the first draw after the tab
+  shows again reduces every kept row.
+- *The 3D window.* While it is hidden, `addSlices` keeps the slices that come, empties the ring's key (`glState.key`)
+  and marks the picture to be drawn whole (`repaintDue`), so that its first draw after it shows again refills the ring
+  (`glFill`), or in 2D draws the picture again. The main page still hands it every frame of rows.
+- *The X–Y window.* `xyShown`, open and not hidden, decides the traces and pictures handed to the window (`forwardXY`,
+  `postXYPicture`) and the views asked for on its account (`scope`, `xy_persist`). `xyCheck` sends the views again when
+  the window hides or shows, and the scope's settings only when it opens or goes, so that its points stay those it
+  needs and the first trace on its return can be drawn; its grading goes off only when the window goes. A hello that
+  finds the window, or says that it shows again, posts the newest trace at once, and the gateway sends the newest
+  picture at once, as for any view newly asked for (interfaces.md, Section 8).
+- *The contract.* interfaces.md says the same in Section 8 (`views`), 9.14 (the spectrogram's picture), 33.2 (the X–Y
+  window's messages) and 35.2 (the 3D window's).
+
+**What the checks found.** The 32 page checks in Node pass. `page_logic_check.js` gains 11 checks: with the tab hidden
+a row is kept with its largest level ($-30$ dBFS) but not reduced, and the next draw reduces every kept row; an X–Y
+window that said it is hidden still counts as open after a minute without a hello, keeps its grading and its points,
+is handed no trace, and with the scope unticked neither the traces nor its picture are asked for; shown again, both
+are asked for and the newest trace is posted at once; a hidden 3D window still has the rows asked for and handed to it
+after a minute without a hello. `waterfall_page_check.js` gains 6: a hello goes at once when the window hides and when
+it shows, saying which; a slice that comes while hidden is kept ($-33.25$ dB) and nothing is drawn behind the picture;
+the first draw after it shows draws the picture whole, and the next slice is drawn behind it as before. Before this
+change the minute without a hello would have made both windows count as closed. The render checks in a headless Edge
+pass as before: the spectrogram by WebGL (`sgram_gl_render_check.py`, 20 checks), the 3D window by WebGL
+(`wf_gl_render_check.py`, 37) and in 2D (`waterfall_render_check.py`, 22). A window minimized in a browser was not
+tried; the throttling would need it hidden for five minutes.
