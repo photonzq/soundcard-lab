@@ -4,9 +4,10 @@
 # zlib and HDF5's C library for the gateway's HDF5 files, FFTW for the engine's and the gateway's transforms, and
 # zlib-ng for the gateway's persistence pictures. Needs a C compiler, CMake, Ninja and wget or curl; the sources are
 # downloaded into $HOME/soundcard-deps/src and their SHA-256 checked. Only HDF5's C library is built (no high-level,
-# C++, Fortran, tools, tests or examples), with zlib's deflate filter; FFTW in double precision only, with its SSE2
-# and AVX2 code (chosen at run time), without threads; zlib-ng with its own interface (zng_ functions), so that it
-# stays apart from zlib. SOUNDCARD_DEPS_BUILD sets where the build folders go (default $HOME/soundcard-deps/build).
+# C++, Fortran, tools, tests or examples), with zlib's deflate filter; FFTW in double precision only, without threads,
+# with its SSE2 and AVX2 code (chosen at run time) on x86-64 and its NEON code with the ARMv8 cycle counter on AArch64
+# (packaging/fftw_neon.cmake); zlib-ng with its own interface (zng_ functions), so that it stays apart from zlib.
+# SOUNDCARD_DEPS_BUILD sets where the build folders go (default $HOME/soundcard-deps/build).
 # packaging/build_package_linux.sh calls this script when a library is missing.
 #
 #   build_deps_linux.sh [--compiler gcc|clang]
@@ -91,9 +92,15 @@ cmake --build "$BUILD/hdf5" --target install
 
 # FFTW's CMakeLists.txt calls 3.3.10 3.3.9, the version its fftw_version string and its wisdom carry: corrected first
 cmake -DFILE="$SRC/fftw-3.3.10/CMakeLists.txt" -P "$HERE/fftw_version.cmake"
-# SSE2 and AVX2 on x86-64 (FFTW picks them at run time); FFTW has no SIMD code for doubles on other processors
+# SSE2 and AVX2 on x86-64 (FFTW picks them at run time). On AArch64 FFTW's NEON code for doubles and the ARMv8 virtual
+# counter, by which FFTW measures its plans: its configure build has both, its CMake build neither until
+# fftw_neon.cmake adds the options (framework_plan.md, Sections 158.7 to 158.10); it is applied here only, and its
+# options are off unless passed. No SIMD code for doubles on other processors.
 case "$(uname -m)" in
     x86_64|amd64) FFTW_SIMD="-DENABLE_SSE2=ON -DENABLE_AVX2=ON" ;;
+    aarch64|arm64)
+        cmake -DDIR="$SRC/fftw-3.3.10" -P "$HERE/fftw_neon.cmake"
+        FFTW_SIMD="-DENABLE_NEON=ON -DENABLE_ARMV8_CNTVCT=ON" ;;
     *) FFTW_SIMD="" ;;
 esac
 # It also asks for CMake 3.0, which CMake 4 refuses unless told the policies of 3.5 will do (CMAKE_POLICY_VERSION_MINIMUM;

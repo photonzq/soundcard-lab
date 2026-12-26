@@ -366,8 +366,9 @@ On Linux the programs, their checks and the package also build with LLVM's compi
 instead of GCC, which stays the default. A second compiler warns of other things than the first, clang offers
 sanitizers that GCC lacks, and its code can be compared with GCC's. On x86-64 that comparison should show little, since
 the hot loops with explicit vector instructions and FFTW's own vector kernels do not depend on the compiler. On ARM it
-may matter more: FFTW has vector code for doubles only on x86-64 (`packaging/build_deps_linux.sh`), so its transforms
-there, and the loops written plainly, are what the compiler makes of them.
+may matter more: the loops written plainly are what the compiler makes of them there, while FFTW's transforms run its
+own NEON code for doubles, which `packaging/build_deps_linux.sh` builds in on AArch64 through
+`packaging/fftw_neon.cmake` (FFTW's CMake build has no option for it otherwise).
 
 **What it needs.** Besides what the GCC build needs, LLVM's compiler, linker, runtimes and tools; on Ubuntu 24.04
 (clang 18), about 200 MiB:
