@@ -348,6 +348,48 @@ def hand_engine_case(title, exe, root, port, log_dir):
     check("  no engine or gateway of the package is left running", not left, str(left))
 
 
+def directory_pid(instance=1):
+    """The process number that instance's directory names (interfaces.md, Section 3), or None."""
+    name = f"/dev/shm/scm-{os.getuid()}-engine" + ("" if instance == 1 else f"-{instance}")
+    try:
+        data = Path(name).read_bytes()[:16]
+    except OSError:
+        return None
+    return int.from_bytes(data[12:16], "little") if data[:8] == b"SCMDIR01" else None
+
+
+def taken_instance_case(title, root, log_dir):
+    """A second engine on an instance in use: it stops at its first step with exit code 3, and the first engine keeps
+    its directory (framework_plan.md, Section 161, case A)."""
+    print(title)
+    elog = open(log_dir / "taken-first.txt", "wb")
+    first = subprocess.Popen([str(root / "bin" / "engine"), "--capture-shared", "--render-shared"], stdout=elog,
+                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 20 and "directory:" not in Path(log_dir / "taken-first.txt").read_text(
+            encoding="utf-8", errors="replace"):
+        time.sleep(0.2)
+    second = subprocess.run([str(root / "bin" / "engine"), "--capture-shared", "--render-shared"],
+                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+    (log_dir / "taken-second.txt").write_text(second.stdout + second.stderr, encoding="utf-8")
+    check("a second engine on instance 1 ends with exit code 3", second.returncode == 3, str(second.returncode))
+    check("  and says that its instance is in use", "is in use by another engine" in second.stdout,
+          second.stdout.strip()[-160:])
+    check("  the first engine still runs", first.poll() is None)
+    check("  and the directory still names it", directory_pid(1) == first.pid, f"{directory_pid(1)}, {first.pid}")
+    first.send_signal(signal.SIGINT)
+    try:
+        first.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        first.kill()
+    elog.close()
+    check("  the first engine then stopped by its Ctrl+C (it printed 'stopped')",
+          engine_stopped(Path(log_dir / "taken-first.txt").read_text(encoding="utf-8", errors="replace")))
+    time.sleep(0.5)
+    left = processes_named("engine", root) + processes_named("gateway", root)
+    check("  no engine or gateway of the package is left running", not left, str(left))
+
+
 def browser_case(title, exe, root, port, log_path, how):
     """The page opened only in a desktop session (framework_plan.md, Section 141): the launcher without --no-browser,
     a stand-in xdg-open first on PATH that only writes its arguments to a file. how: "desktop" (WAYLAND_DISPLAY set
@@ -483,6 +525,7 @@ def main():
                  log_dir / "browser-none.txt", "no-desktop")
     browser_case("12. A desktop session without xdg-open: the launcher says so", root / "soundcardlab", root, a.port,
                  log_dir / "browser-no-xdg-open.txt", "no-xdg-open")
+    taken_instance_case("13. A second engine on an instance in use", root, log_dir)
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)
     print("all checks passed" if not FAILED else f"FAILED: {', '.join(FAILED)}")

@@ -189,8 +189,15 @@ instance with an engine of its own. Instance 1's directory keeps the fixed name,
 engine and the gateway take `--instance k` (1 to 100), and the client package takes it as `Engine(instance=k)`
 (`scm_client/engine.py`, `directory_name`). The launcher serves the first instance whose directory names no live
 engine; it uses an engine started by hand, and passes over one whose parent process is a running launcher
-(framework_plan.md, Section 148.7). One engine runs per directory: an engine started under an instance's name while
-one runs there takes the directory over (or fails to open a device the first holds in exclusive mode). A client that
+(framework_plan.md, Section 148.7). One engine runs per instance: the engine takes the instance's lock at its first
+step and holds it until it ends, a name of its own beside the directory's with `-lock` added (`Local\scm-engine-lock`,
+`/scm-<uid>-engine-lock` on Linux; framework_plan.md, Section 161). On Linux the lock is a file in `/dev/shm` locked
+with `flock` and holding the holder's process number; on Windows it is a named mutex, beside which the holder makes the
+event `<lock name>-<pid>`. The system lets go of either when the engine ends, a crash included. An engine started on an
+instance whose lock another engine holds prints that the instance is in use and ends with exit code 3, so that it never
+takes a running engine's directory over. The launcher also passes over an instance whose lock is held while its
+directory names no live engine (an engine still starting), and after starting its engine waits for the engine's mark
+before it starts the gateway, picking again on exit code 3. A client that
 started an engine itself compares the directory's `engine_pid` with the process it started before it trusts the
 directory.
 

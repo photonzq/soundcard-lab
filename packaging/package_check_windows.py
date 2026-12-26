@@ -362,6 +362,43 @@ def hand_engine_case(title, exe, root, port, log_dir):
     check("  no engine or gateway of the package is left running", not left, str(left))
 
 
+def taken_instance_case(title, root, log_dir):
+    """A second engine on an instance in use: it stops at its first step with exit code 3, and the first engine keeps
+    running (framework_plan.md, Section 161, case A)."""
+    print(title)
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0
+    elog = open(log_dir / "taken-first.txt", "wb")
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)  # Ctrl+C on for the engine, as in hand_engine_case
+    first = subprocess.Popen([str(root / "bin" / "engine.exe"), "--capture-shared", "--render-shared"], stdout=elog,
+                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                             creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=si)
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 20 and "directory:" not in Path(log_dir / "taken-first.txt").read_text(
+            encoding="utf-8", errors="replace"):
+        time.sleep(0.2)
+    second = subprocess.run([str(root / "bin" / "engine.exe"), "--capture-shared", "--render-shared"],
+                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+    (log_dir / "taken-second.txt").write_text(second.stdout + second.stderr, encoding="utf-8")
+    check("a second engine on instance 1 ends with exit code 3", second.returncode == 3, str(second.returncode))
+    check("  and says that its instance is in use", "is in use by another engine" in second.stdout,
+          second.stdout.strip()[-160:])
+    check("  the first engine still runs", first.poll() is None)
+    r = subprocess.run([sys.executable, "-c", HELPER, str(first.pid), "ctrl-c"], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        first.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        first.kill()
+    elog.close()
+    check("  the first engine then stopped by its Ctrl+C (it printed 'stopped')",
+          engine_stopped(Path(log_dir / "taken-first.txt").read_text(encoding="utf-8", errors="replace")))
+    left = processes_named("engine", root) + processes_named("gateway", root)
+    check("  no engine or gateway of the package is left running", not left, str(left))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("archive")
@@ -423,6 +460,7 @@ def main():
                      log_dir / "range-taken.txt")
     second_copy_case("9. A second copy while the first runs", root / "soundcardlab.exe", root, a.port, log_dir)
     hand_engine_case("10. An engine started by hand", root / "soundcardlab.exe", root, a.port, log_dir)
+    taken_instance_case("11. A second engine on an instance in use", root, log_dir)
     print(f"logs in {log_dir}")
     shutil.rmtree(base.parent, ignore_errors=True)
     print("all checks passed" if not FAILED else f"FAILED: {', '.join(FAILED)}")

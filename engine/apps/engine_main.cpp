@@ -1077,6 +1077,25 @@ int main(int argc, char** argv) {
     // The instance names the directory and the journal before either is touched (framework_plan.md, Section 148).
     engine_dir_set_instance(o.instance);
     if (o.instance > 1) std::printf("instance %u\n", o.instance);
+    // Ctrl+C is caught from here on, before the FFT wisdom, so that a stop during the start ends the engine in order
+    // (framework_plan.md, Section 161, case D1).
+    char err[256];
+    if (!plat_init(&g_stop, err, sizeof(err))) {
+        std::printf("%s\n", err);
+        return 1;
+    }
+    // The instance's lock, held until the engine ends (Section 161, case A): a second engine on this instance stops
+    // here, with exit code 3, instead of writing over the first engine's directory.
+    {
+        const int claim = engine_dir_claim(o.instance, err, sizeof(err));
+        if (claim == 0) {
+            std::printf("instance %u is in use by another engine (its lock is held); this engine stops (exit code 3)\n",
+                        o.instance);
+            plat_done();
+            return 3;
+        }
+        if (claim < 0) std::printf("%s; the engine goes on without it\n", err);
+    }
 #ifndef SCM_ASIO
     if (o.asio_driver[0] != 0) {
         std::printf("--asio %s: this engine was built without ASIO (ENGINE_WITH_ASIO, Windows only)\n", o.asio_driver);
@@ -1100,13 +1119,15 @@ int main(int argc, char** argv) {
         else
             std::printf("FFT: %s\n", fft_backend_text());
     }
+    // A stop during the FFT wisdom ends the engine here, before it has made anything (Section 161, case D1); a later
+    // one ends the run loop at once, and the engine then stops as it always does.
+    if (g_stop.load()) {
+        std::printf("stopped\n");
+        plat_done();
+        return 0;
+    }
     g_rate_req[0] = g_rate_req[1] = o.rate;
     g_buffer_req[0] = g_buffer_req[1] = o.buffer_ms;
-    char err[256];
-    if (!plat_init(&g_stop, err, sizeof(err))) {
-        std::printf("%s\n", err);
-        return 1;
-    }
     // Linux: remove the mappings an engine of this user left when it ended without stopping (shm.h).
     const int stale = shm_remove_stale(plat_name_prefix());
     if (stale > 0) std::printf("removed %d mapping(s) left by an earlier run that did not stop\n", stale);

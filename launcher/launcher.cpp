@@ -69,6 +69,7 @@
 
 static const int kStopSeconds = 10;     // how long the programs get to stop before they are ended outright
 static const int kBrowserSeconds = 10;  // how long the launcher waits for the page; past it no page is named
+static const int kClaimSeconds = 10;    // how long it waits for its engine's lock (Section 161) before going on
 
 struct Options {
     int port = 8765;
@@ -194,14 +195,16 @@ static uint32_t running_engine(unsigned instance) {
 // Whether the engine of process pid was started by a launcher; each system's below (framework_plan.md, Section 148.7).
 static bool started_by_launcher(uint32_t pid);
 
-// The instance this launcher serves (framework_plan.md, Sections 148.4 and 148.7), 0 when every one from 1 to the
-// limit is taken: the first whose directory names no live engine (*reuse 0: a new engine is started for it), or whose
-// live engine was started by hand, as start.ps1 and the checks start one (*reuse that engine's process: used and left
-// running). A live engine that another launcher started belongs to that launcher: the next instance is tried.
+// The instance this launcher serves (framework_plan.md, Sections 148.4, 148.7 and 161), 0 when every one from 1 to the
+// limit is taken: the first whose directory names no live engine and whose lock no engine holds (*reuse 0: a new engine
+// is started for it), or whose live engine was started by hand, as start.ps1 and the checks start one (*reuse that
+// engine's process: used and left running). A live engine that another launcher started belongs to that launcher, and
+// an engine that holds the lock but has not yet named itself in the directory is still starting: the next instance is
+// tried in both.
 static unsigned pick_instance(unsigned limit, uint32_t* reuse) {
     for (unsigned k = 1; k <= limit; ++k) {
         const uint32_t pid = running_engine(k);
-        if (pid == 0 || !started_by_launcher(pid)) {
+        if (pid != 0 ? !started_by_launcher(pid) : !engine_dir_claimed(k)) {
             *reuse = pid;
             return k;
         }
@@ -393,6 +396,23 @@ static DWORD exit_code(HANDLE h) {
     return c;
 }
 
+// After its engine starts (framework_plan.md, Section 161, case A): 1 once the engine has taken its instance's lock,
+// its first step; 3 when it ended with exit code 3, the lock being held by an engine that another launcher started at
+// the same moment; -1 when it ended otherwise (*code its exit code); 0 when neither came within kClaimSeconds, or on a
+// stop.
+static int wait_claim(HANDLE engine, unsigned instance, int* code) {
+    const uint32_t pid = GetProcessId(engine);
+    for (int i = 0; i < kClaimSeconds * 100; ++i) {
+        if (engine_dir_claimed_by(instance, pid)) return 1;
+        if (WaitForSingleObject(engine, 10) == WAIT_OBJECT_0) {
+            *code = static_cast<int>(exit_code(engine));
+            return *code == 3 ? 3 : -1;
+        }
+        if (WaitForSingleObject(g_stop_event, 0) == WAIT_OBJECT_0) return 0;
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     Options o;
     const int parsed = parse(argc, argv, &o);
@@ -425,17 +445,26 @@ int main(int argc, char** argv) {
 
     HANDLE engine = nullptr;
     uint32_t other = 0;  // an engine started by hand that this launcher uses (pick_instance)
-    const unsigned instance = pick_instance(static_cast<unsigned>(o.port_tries), &other);
-    if (instance == 0) {
-        say("Every instance from 1 to %s has an engine that another launcher started, so nothing is started "
-            "(--port-tries sets how many copies may run).", std::to_string(o.port_tries).c_str());
-        return 1;
-    }
-    const std::wstring k = std::to_wstring(instance);
-    if (other != 0) {
-        say("An engine started by hand already runs as instance %s (process %s); the gateway uses it and it is left "
-            "running.", std::to_string(instance).c_str(), std::to_string(other).c_str());
-    } else {
+    unsigned instance = 0;
+    std::wstring k;
+    // The pick, the engine's start and the wait for its lock, again from the pick when the engine ends with code 3: the
+    // instance was taken by an engine that another launcher started at the same moment (framework_plan.md, Section
+    // 161, case A). The gateway starts only once the engine holds the lock, so that nothing else has to be stopped.
+    for (int tries = 0;; ++tries) {
+        other = 0;
+        instance = pick_instance(static_cast<unsigned>(o.port_tries), &other);
+        if (instance == 0) {
+            say("Every instance from 1 to %s has an engine that another launcher started or one still starting, so "
+                "nothing is started (--port-tries sets how many copies may run).",
+                std::to_string(o.port_tries).c_str());
+            return 1;
+        }
+        k = std::to_wstring(instance);
+        if (other != 0) {
+            say("An engine started by hand already runs as instance %s (process %s); the gateway uses it and it is "
+                "left running.", std::to_string(instance).c_str(), std::to_string(other).c_str());
+            break;
+        }
         if (instance > 1)
             say("Instance %s: other copies of the program run on this computer.", std::to_string(instance).c_str());
         run_fft_wisdom(bin, o.engine_args, job);
@@ -455,6 +484,26 @@ int main(int argc, char** argv) {
             say("the engine could not be started (Windows error %s).", std::to_string(GetLastError()).c_str());
             return 1;
         }
+        int code = 0;
+        const int claim = wait_claim(engine, instance, &code);
+        if (WaitForSingleObject(g_stop_event, 0) == WAIT_OBJECT_0) {  // stopped while the engine started: it stops too
+            if (WaitForSingleObject(engine, kStopSeconds * 1000) == WAIT_TIMEOUT) TerminateProcess(engine, 1);
+            CloseHandle(engine);
+            return 0;
+        }
+        if (claim == 3 && tries + 1 < o.port_tries) {
+            say("Instance %s was taken by an engine started at the same moment; the next one is tried.",
+                std::to_string(instance).c_str());
+            CloseHandle(engine);
+            engine = nullptr;
+            continue;
+        }
+        if (claim == 3 || claim == -1) {  // the engine ended at its start
+            say("The engine has stopped (exit code %s).", std::to_string(code).c_str());
+            CloseHandle(engine);
+            return code;
+        }
+        break;
     }
 
     std::vector<std::wstring> gargs = {L"--port", std::to_wstring(o.port), L"--port-tries",
@@ -704,6 +753,23 @@ static const char* signal_name(int sig) {
     }
 }
 
+// After its engine starts (framework_plan.md, Section 161, case A): 1 once the engine has taken its instance's lock,
+// its first step; 3 when it ended with exit code 3, the lock being held by an engine that another launcher started at
+// the same moment; -1 when it ended otherwise (*code its exit code); 0 when neither came within kClaimSeconds. The
+// stop signals stay blocked meanwhile and are taken by the loop afterwards.
+static int wait_claim(pid_t engine, unsigned instance, int* code) {
+    for (int i = 0; i < kClaimSeconds * 100; ++i) {
+        if (engine_dir_claimed_by(instance, static_cast<uint32_t>(engine))) return 1;
+        int status = 0;
+        if (waitpid(engine, &status, WNOHANG) == engine) {
+            *code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+            return *code == 3 ? 3 : -1;
+        }
+        usleep(10 * 1000);
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     Options o;
     const int parsed = parse(argc, argv, &o);
@@ -733,17 +799,26 @@ int main(int argc, char** argv) {
 
     pid_t engine = -1, gateway = -1;
     uint32_t other = 0;  // an engine started by hand that this launcher uses (pick_instance)
-    const unsigned instance = pick_instance(static_cast<unsigned>(o.port_tries), &other);
-    if (instance == 0) {
-        say("Every instance from 1 to %s has an engine that another launcher started, so nothing is started "
-            "(--port-tries sets how many copies may run).", std::to_string(o.port_tries).c_str());
-        return 1;
-    }
-    const std::string k = std::to_string(instance);
-    if (other != 0) {
-        say("An engine started by hand already runs as instance %s (process %s); the gateway uses it and it is left "
-            "running.", k.c_str(), std::to_string(other).c_str());
-    } else {
+    unsigned instance = 0;
+    std::string k;
+    // The pick, the engine's start and the wait for its lock, again from the pick when the engine ends with code 3: the
+    // instance was taken by an engine that another launcher started at the same moment (framework_plan.md, Section
+    // 161, case A). The gateway starts only once the engine holds the lock, so that nothing else has to be stopped.
+    for (int tries = 0;; ++tries) {
+        other = 0;
+        instance = pick_instance(static_cast<unsigned>(o.port_tries), &other);
+        if (instance == 0) {
+            say("Every instance from 1 to %s has an engine that another launcher started or one still starting, so "
+                "nothing is started (--port-tries sets how many copies may run).",
+                std::to_string(o.port_tries).c_str());
+            return 1;
+        }
+        k = std::to_string(instance);
+        if (other != 0) {
+            say("An engine started by hand already runs as instance %s (process %s); the gateway uses it and it is "
+                "left running.", k.c_str(), std::to_string(other).c_str());
+            break;
+        }
         if (instance > 1) say("Instance %s: other copies of the program run on this computer.", k.c_str());
         if (!run_fft_wisdom(bin, o.engine_args, set, old_mask)) return 0;  // stopped while it measured
         std::vector<std::string> args;
@@ -757,6 +832,18 @@ int main(int argc, char** argv) {
         }
         for (const std::string& a : o.engine_args) args.push_back(a);
         engine = start(engine_exe, args, old_mask);
+        int code = 0;
+        const int claim = engine > 0 ? wait_claim(engine, instance, &code) : 1;
+        if (claim == 3 && tries + 1 < o.port_tries) {
+            say("Instance %s was taken by an engine started at the same moment; the next one is tried.", k.c_str());
+            engine = -1;
+            continue;
+        }
+        if (claim == 3 || claim == -1) {  // the engine ended at its start
+            say("The engine has stopped (exit code %s).", std::to_string(code).c_str());
+            return code;
+        }
+        break;
     }
     std::vector<std::string> gargs = {"--port", std::to_string(o.port), "--port-tries", std::to_string(o.port_tries),
                                       "--host", o.host};

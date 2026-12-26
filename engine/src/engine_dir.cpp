@@ -9,6 +9,7 @@
 #endif
 
 #include "engine_host.h"
+#include "platform.h"
 #include "seqlock.h"
 
 static unsigned g_instance = 1;
@@ -72,4 +73,28 @@ void engine_dir_withdraw(SharedMapping* m, uint32_t pid) {
 #endif
     }
     shm_close(m);
+}
+
+void engine_dir_lock_name_for(unsigned instance, char* out, size_t len) {
+    char dir[64];
+    engine_dir_name_for(instance, dir, sizeof(dir));
+    std::snprintf(out, len, "%s-lock", dir);
+}
+
+int engine_dir_claim(unsigned instance, char* err, size_t errlen) {
+    char name[80];
+    engine_dir_lock_name_for(instance, name, sizeof(name));
+    return plat_lock_take(name, err, errlen);
+}
+
+bool engine_dir_claimed(unsigned instance) {
+    char name[80];
+    engine_dir_lock_name_for(instance, name, sizeof(name));
+    return plat_lock_held(name);
+}
+
+bool engine_dir_claimed_by(unsigned instance, uint32_t pid) {
+    char name[80];
+    engine_dir_lock_name_for(instance, name, sizeof(name));
+    return plat_lock_taken_by(name, pid);
 }

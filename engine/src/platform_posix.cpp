@@ -4,10 +4,15 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <ctime>
 
 #include <pthread.h>
 #include <signal.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 static std::atomic<int>* g_stop_flag = nullptr;
@@ -73,6 +78,51 @@ bool plat_process_alive(uint32_t pid) {
     if (pid == 0) return false;
     // kill with signal 0 only checks: EPERM means the process runs under another user.
     return kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+}
+
+int plat_lock_take(const char* name, char* err, size_t errlen) {
+    // shm_open opens the file /dev/shm/<name without its slash> close-on-exec, so that no program this one starts
+    // keeps the lock after it ends (flock's lock belongs to the open file, which a child's copy of the descriptor
+    // would share)
+    const int fd = shm_open(name, O_RDWR | O_CREAT, 0600);
+    if (fd < 0) {
+        std::snprintf(err, errlen, "the instance's lock %s could not be opened: %s", name, std::strerror(errno));
+        return -1;
+    }
+    for (int i = 0; i < 5; ++i) {
+        if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+            char text[16];
+            const int n = std::snprintf(text, sizeof(text), "%u\n", static_cast<unsigned>(getpid()));
+            const bool marked = ftruncate(fd, 0) == 0 && pwrite(fd, text, static_cast<size_t>(n), 0) == n;
+            (void)marked;  // the mark tells the launcher that this process holds the lock; the lock holds without it
+            return 1;      // the descriptor stays open, and the lock held, until the process ends
+        }
+        if (errno != EWOULDBLOCK) {
+            std::snprintf(err, errlen, "the instance's lock %s could not be taken: %s", name, std::strerror(errno));
+            close(fd);
+            return -1;
+        }
+        plat_sleep_ms(20);
+    }
+    close(fd);
+    return 0;
+}
+
+bool plat_lock_held(const char* name) {
+    const int fd = shm_open(name, O_RDWR, 0600);
+    if (fd < 0) return false;  // no lock file: no engine has taken it
+    const bool held = flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+    close(fd);  // lets go of the lock if this test took it
+    return held;
+}
+
+bool plat_lock_taken_by(const char* name, uint32_t pid) {
+    const int fd = shm_open(name, O_RDONLY, 0600);
+    if (fd < 0) return false;
+    char text[16] = {};
+    const ssize_t n = pread(fd, text, sizeof(text) - 1, 0);
+    close(fd);
+    return n > 0 && std::strtoul(text, nullptr, 10) == pid;
 }
 
 bool plat_init(std::atomic<int>* stop, char*, size_t) {

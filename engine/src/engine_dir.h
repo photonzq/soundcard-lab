@@ -52,3 +52,15 @@ bool engine_dir_publish_at(SharedMapping* m, const char* name, uint32_t pid, uin
 // (Windows removes a name with its last handle); then close the mapping. An entry that names another engine is left
 // as it is. A crash leaves the entry naming a process that no longer runs, which clients check (Section 2, rule 5).
 void engine_dir_withdraw(SharedMapping* m, uint32_t pid);
+
+// The lock of instance `instance` (framework_plan.md, Section 161, case A): the directory's name with "-lock" added,
+// /scm-<uid>-engine-lock on Linux and Local\scm-engine-lock on Windows for instance 1. The engine takes it at its first
+// step and holds it until it ends, so that a second engine on the instance refuses instead of writing over the first's
+// directory; the launcher tests it before it reads the directory, and waits for its engine's mark (platform.h).
+void engine_dir_lock_name_for(unsigned instance, char* out, size_t len);
+// Engine: take this instance's lock (plat_lock_take): 1 taken, 0 held by another engine, -1 failed (err).
+int engine_dir_claim(unsigned instance, char* err, size_t errlen);
+// Launcher: whether another process holds the instance's lock now.
+bool engine_dir_claimed(unsigned instance);
+// Launcher: whether process pid, its engine, has taken the instance's lock.
+bool engine_dir_claimed_by(unsigned instance, uint32_t pid);

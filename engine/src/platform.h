@@ -35,6 +35,18 @@ void plat_sleep_ms_precise(uint32_t ms);
 
 bool plat_process_alive(uint32_t pid);
 
+// The lock of one instance of the program (framework_plan.md, Section 161, case A), which its engine takes at its first
+// step and holds until it ends; the system lets it go when the process ends in any way, a crash included. On Linux a
+// file in /dev/shm (named as a shared-memory object, with the leading slash) locked with flock, its descriptor
+// close-on-exec, holding the holder's process number; on Windows a named mutex, with an event "<name>-<pid>" that marks
+// the holder. plat_lock_take takes it, trying a few times within 100 ms since a launcher's test holds it for a moment,
+// and keeps it until the process ends: 1 taken, 0 held by another process, -1 failed (err).
+int plat_lock_take(const char* name, char* err, size_t errlen);
+// Whether another process holds the lock now: taken and let go at once when it is free.
+bool plat_lock_held(const char* name);
+// Whether process pid has taken the lock, by the mark plat_lock_take leaves (the launcher waits for its engine's).
+bool plat_lock_taken_by(const char* name, uint32_t pid);
+
 // The program's start: UTF-8 output on the console, and *stop set to 1 by Ctrl+C or closing the console (Windows) or by
 // SIGINT and SIGTERM (Linux, where SIGPIPE is also ignored). Windows also initialises COM for the main thread. Returns
 // false with a message if that fails.

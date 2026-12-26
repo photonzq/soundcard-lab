@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <string>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -87,6 +88,60 @@ bool plat_process_alive(uint32_t pid) {
     const bool alive = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
     CloseHandle(h);
     return alive;
+}
+
+int plat_lock_take(const char* name, char* err, size_t errlen) {
+    wchar_t w[128];
+    if (!plat_utf8_to_wide(name, w, 128)) {
+        std::snprintf(err, errlen, "the instance's lock name %s is too long", name);
+        return -1;
+    }
+    HANDLE h = CreateMutexW(nullptr, FALSE, w);
+    if (h == nullptr) {
+        std::snprintf(err, errlen, "the instance's lock %s could not be made (Windows error %lu)", name,
+                      GetLastError());
+        return -1;
+    }
+    for (int i = 0; i < 5; ++i) {
+        const DWORD r = WaitForSingleObject(h, 0);
+        if (r == WAIT_OBJECT_0 || r == WAIT_ABANDONED) {  // abandoned: an engine before this one ended holding it
+            // owned by this thread, its handle open, until the process ends; the event marks the holder
+            wchar_t ev[160];
+            std::swprintf(ev, 160, L"%ls-%lu", w, static_cast<unsigned long>(GetCurrentProcessId()));
+            CreateEventW(nullptr, TRUE, TRUE, ev);  // kept open until the process ends
+            return 1;
+        }
+        if (r != WAIT_TIMEOUT) {
+            std::snprintf(err, errlen, "the instance's lock %s could not be taken (Windows error %lu)", name,
+                          GetLastError());
+            CloseHandle(h);
+            return -1;
+        }
+        Sleep(20);
+    }
+    CloseHandle(h);
+    return 0;
+}
+
+bool plat_lock_held(const char* name) {
+    wchar_t w[128];
+    if (!plat_utf8_to_wide(name, w, 128)) return false;
+    HANDLE h = OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, w);
+    if (h == nullptr) return false;  // no such mutex: no engine has it
+    const DWORD r = WaitForSingleObject(h, 0);
+    if (r == WAIT_OBJECT_0 || r == WAIT_ABANDONED) ReleaseMutex(h);
+    CloseHandle(h);
+    return r == WAIT_TIMEOUT;
+}
+
+bool plat_lock_taken_by(const char* name, uint32_t pid) {
+    wchar_t w[128], ev[160];
+    if (!plat_utf8_to_wide(name, w, 128)) return false;
+    std::swprintf(ev, 160, L"%ls-%lu", w, static_cast<unsigned long>(pid));
+    HANDLE h = OpenEventW(SYNCHRONIZE, FALSE, ev);
+    if (h == nullptr) return false;
+    CloseHandle(h);
+    return true;
 }
 
 bool plat_init(std::atomic<int>* stop, char* err, size_t errlen) {

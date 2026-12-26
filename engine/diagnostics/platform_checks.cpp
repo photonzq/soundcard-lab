@@ -256,6 +256,32 @@ static void check_instance_names() {
     check("engine_dir_name() back at instance 1", std::strcmp(engine_dir_name(), base) == 0 ? 1 : 0, 1, 0);
 }
 
+// The instance's lock (framework_plan.md, Section 161, case A), under a name of this run's own: free before anyone
+// takes it, taken, marked with this process, then held against a second taker and the launcher's test, both from
+// another thread (on Windows a mutex's owner could take it again).
+static void check_instance_lock() {
+    char name[96], err[256] = "";
+    std::snprintf(name, sizeof(name), "%s-engine-lockcheck-%u-lock", plat_name_prefix(), plat_pid());
+    check("an instance's lock is free before anyone takes it (the launcher's test)", plat_lock_held(name) ? 1 : 0, 0,
+          0);
+    check("an engine takes it", plat_lock_take(name, err, sizeof(err)), 1, 0);
+    check("  its mark names this process", plat_lock_taken_by(name, plat_pid()) ? 1 : 0, 1, 0);
+    check("  and no other", plat_lock_taken_by(name, plat_pid() + 1) ? 1 : 0, 0, 0);
+    int second = -2;
+    bool held = false;
+    std::thread other([&] {
+        char e[256];
+        second = plat_lock_take(name, e, sizeof(e));
+        held = plat_lock_held(name);
+    });
+    other.join();
+    check("  a second engine finds it held (0)", second, 0, 0);
+    check("  and so does the launcher's test", held ? 1 : 0, 1, 0);
+#if !defined(_WIN32)
+    shm_unlink(name);  // the check's own lock file; an engine's stays for the next engine of its instance
+#endif
+}
+
 static void check_engine_directory() {
     char err[160] = {};
     char name[96];
@@ -309,6 +335,7 @@ int main() {
     check_shared_memory();
     check_instance_names();
     check_engine_directory();
+    check_instance_lock();
 #if !defined(_WIN32)
     check_signals();
 #endif
