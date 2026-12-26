@@ -11131,6 +11131,29 @@ that came between two of its requests is missed.
 second adds a picture for callers without numpy; the third is the only one that gives exactly what a page shows, and
 only while a page is open. The user chooses which, if any, to build.
 
+**Decided: the first way, an example that reads the persistence.** The user chose a Python example and found it
+enough. `frontend/examples/rest_persist_example.py` plays a tone (or none, `--no-tone`), reads the scope's traces of
+half a second and takes the level range as 1.25 times their largest sample, rounded up to 1, 2 or 5 times a power of
+ten (or `--range`), switches the persistence on at 800 by 400 pixels with a `seq` of its own between $2^{30}$ and
+$2^{31}$, which no page's count reaches, and lets the engine count traces for 2 s. It then decodes the newest picture
+of its settings and draws it on axes of time from the trigger and level in full scale, each channel in its colour
+with the opacity $b/255$ over white, channel after channel, as the main page draws it. At its end, also after an
+error, it switches the tone and the persistence off and asks for no views. The scope's span, trigger and mode stay as
+they are set. interfaces.md, Section 39.5 gives the decoding in a few lines of Python.
+
+The stand-in check (`scripts_archive/remote_persist_example/standin_check.py`, 38 checks, all passed) decodes a
+picture coded as the gateway codes it, with every combination of the flag bits 16 to 19, byte for byte, refuses a
+damaged coding, and runs the example three times: a run whose range comes from the larger of two scope traces, a
+given range with no tone, and a run in which no picture of its settings comes (exit 1, with the reason). Each run ends
+with the tone off where one was played, the persistence off and no views. `frontend/checks/remote_live_check.py`
+runs the example against an engine and a gateway and finds the persistence off after it; all its checks passed. The
+laptop's microphone did not pick up the tone in these runs (the spectrum's strongest bin lay next to 60 Hz, at
+58.6 Hz or 64.5 Hz with bins 5.86 Hz wide, at $-45$ to $-47$ dBFS), so the pictures were of the room's noise and
+hum: 32 traces held of 127 to 129 counted, over
+$\pm 0.02$ FS. With the range from one trace, as first built, some traces ran past the top and bottom of the picture,
+since one trace can miss the swing of a signal that wanders; with the range from half a second of traces, every trace
+lay inside it.
+
 ## 51. Eight additions on what the program already computes
 
 The comparison with HP's dynamic signal analysers (`hp_dsa_comparison.md`, Section 6) found eight gaps whose
@@ -30179,6 +30202,7 @@ installs them in its folder `examples/` beside `rest_example.py`.
 | `fra_script_lti.py` | The roots with $f_0$, $Q$ and their half-plane; SciPy's response of `(z, p, k)` with the delay against `H_model`; the step response from the partial fractions, the delay as a shift and as a Padé approximant for $T \ge 0$; python-control where it is installed | $1.2 \times 10^{-16}$ against `H_model`; the partial fractions within $2.7 \times 10^{-13}$ |
 | `rest_example.py` | The REST routes (interfaces.md, Section 39), there before | |
 | `rest_fra_example.py` | A stepped-sine FRA run over the REST routes, started with `wait=` and drawn in gain and phase (Section 50.11) | |
+| `rest_persist_example.py` | The scope's persistence picture over the REST routes, decoded and drawn with axes (Section 50.13) | |
 
 ![Figure 373](figures/framework_fra_examples_bode.png)
 

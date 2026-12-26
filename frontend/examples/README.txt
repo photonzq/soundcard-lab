@@ -14,8 +14,15 @@ rest_fra_example.py
     first plays a short pilot to find its delay, which a path through the air may be too weak for; a cable from an
     output to an input is not. The program must be running.
 
-The two REST examples ask the gateway for no views when they end, also after an error: the views of a program's page
-last after the program has ended, and with them the work the gateway does for them, the meters above all.
+rest_persist_example.py
+    Takes the scope's persistence picture over the REST routes: plays a tone, switches the persistence on at a size
+    of its own, lets the engine count traces for a few seconds, decodes the picture and plots it with axes of time
+    and level. The scope's span and trigger stay as they are set. The program must be running.
+
+The REST examples ask the gateway for no views when they end, also after an error: the views of a program's page
+last after the program has ended, and with them the work the gateway does for them, the meters above all. The
+persistence example also switches the persistence off; a main page that is open shows its persistence again once it
+sends its own settings (a change of its plot's size or range, or Clear persistence).
 
 fra_script_bode.py
     Plots the measurement and the curve fit's model from scripts that the FRA page saved (Save .py, in the list of

@@ -16,9 +16,10 @@ opens one page connection as a page does, and drives the instrument over the thr
 - a preflight of a page of another site answered with an ok status and the CORS headers, and a POST that carries
   another site's Origin taken;
 - the example programs run once each against the gateway, their PNGs and PDFs written to the log folder:
-  frontend/examples/rest_example.py, and frontend/examples/rest_fra_example.py with 7 points from 200 Hz to 2 kHz, which
+  frontend/examples/rest_example.py, frontend/examples/rest_fra_example.py with 7 points from 200 Hz to 2 kHz, which
   exits 0 for a complete run and 2 for a run that ended without a result (without a loopback the alignment through
-  the room may fail).
+  the room may fail), and frontend/examples/rest_persist_example.py, which takes the scope's persistence picture
+  after 2 s of traces; after it the persistence is off again.
 
 The tone and the FRA's excitation play on outputs 1 and 2 at --dbfs (-30 dBFS by default) for a few seconds each.
 With a loopback (an output wired to an input) the spectrum shows the tone; without one the check passes as well, and
@@ -297,6 +298,19 @@ async def run(args, logdir):
     if r.returncode == 0:
         check_yes("the FRA example's PNG and PDF written",
                   out.with_suffix(".png").is_file() and out.with_suffix(".pdf").is_file(), out)
+
+    # the persistence example, once: 2 s of traces, then the persistence switched off at its end
+    out = logdir / "rest_persist_example"
+    r = subprocess.run([sys.executable, str(FRONTEND / "examples" / "rest_persist_example.py"), "--url", url,
+                        "--dbfs", str(args.dbfs), "--seconds", "2", "--save", str(out), "--no-show"],
+                       capture_output=True, text=True, timeout=180)
+    print("  " + (r.stdout + r.stderr).strip().replace("\n", "\n  "))
+    check("the persistence example's exit code", r.returncode, 0, 0)
+    check_yes("the persistence example's PNG and PDF written",
+              out.with_suffix(".png").is_file() and out.with_suffix(".pdf").is_file(), out)
+    async with ClientSession() as http:
+        st, persist = await Rest(http, url).state("persist")
+    check_text("the persistence after the example", str(persist.get("on")), "False")
 
 
 def main():

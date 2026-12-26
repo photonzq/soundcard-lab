@@ -9422,9 +9422,10 @@ A program controls the instrument as a page does, over three HTTP routes on the 
 fetches the traces and results the pages are sent. The routes take the gateway's options as the pages do: they listen
 where the pages listen (Section 8.9) and ask no password. One program at a time is assumed, as an instrument serves one
 controller; every request acts as one page of the gateway, the remote page, and programs that reach the gateway at
-once share it. Any language with an HTTP client can use the routes. Two complete programs in Python come with the
+once share it. Any language with an HTTP client can use the routes. Three complete programs in Python come with the
 program: `frontend/examples/rest_example.py` sets a tone and reads a fresh spectrum and the scope as binary frames,
-and `frontend/examples/rest_fra_example.py` runs a stepped-sine FRA with `wait=` and draws its result.
+`frontend/examples/rest_fra_example.py` runs a stepped-sine FRA with `wait=` and draws its result, and
+`frontend/examples/rest_persist_example.py` takes the scope's persistence picture, decodes it and draws it with axes.
 
 | Route | What it does |
 |---|---|
@@ -9571,6 +9572,55 @@ x = x0 + dx * np.arange(points)  # for minimum-maximum pairs: values[:, 0::2] an
 The example program leaves out the frames beyond the scope's span, draws its pairs as a band and the spectrum on a
 logarithmic frequency axis.
 
+**A persistence picture.** The scope's persistence (kind 7, Section 24.5) and the X-Y picture (kind 9, Section 33.5)
+come as pictures, a byte per pixel and channel. A program asks for the view `persist`, switches the persistence on
+with a `persist` message of its own size, level ranges and `seq` (Section 24.5), and follows `traces/persist` until a
+picture carries that `seq`. The settings are the instrument's: a main page that is open draws no persistence while a
+program's settings are in force, until it sends its own again, and the persistence stays on after the program until
+`{"type": "persist", "on": false}` switches it off. After the header come the picture's fields (Section 24.5); the
+bytes after them are inflated when flag bit 18 is set and their zero runs expanded when bit 16 is set:
+
+```python
+import struct
+import zlib
+import numpy as np
+
+def leb128(b, i):  # an unsigned LEB128 number at b[i]: (the number, the index after it)
+    v = shift = 0
+    while True:
+        v |= (b[i] & 127) << shift
+        shift += 7
+        i += 1
+        if not b[i - 1] & 128:
+            return v, i
+
+kind, channels, points, flags, x0, dx = struct.unpack_from("<IIIIdd", frame, 0)
+width, height, generation, settings = struct.unpack_from("<IIII", frame, 32)
+counted, seq = struct.unpack_from("<dd", frame, 48)
+at = 64 + (24 if flags & 1 << 17 else 0) + (8 if flags & 1 << 19 else 0)  # the fade and rows; what it holds
+body = frame[at:]
+if flags & 1 << 18:
+    body = zlib.decompress(body)
+n = channels * width * height
+if flags & 1 << 16:  # tokens of zeros and of literal bytes, each followed by its literal bytes
+    out, i, o = bytearray(n), 0, 0
+    while i < len(body):
+        zeros, i = leb128(body, i)
+        literal, i = leb128(body, i)
+        o += zeros
+        out[o:o + literal] = body[i:i + literal]
+        o += literal
+        i += literal
+    body = bytes(out)
+pictures = np.frombuffer(body[:n], dtype=np.uint8).reshape(channels, height, width)
+```
+
+A byte is $b = 255\sqrt{h/h_\mathrm{max}}$ of its pixel's hits $h$ (Section 24.2), at fade 1: the picture as published
+shows $\mathrm{round}(b\sqrt{F})$, the fade $F$ being the 64-bit float at byte 64 when bit 17 is set. Channel $c$'s
+picture spans the time from $x_0$ to $x_0 + W\,dx$ from the trigger, in seconds, and the level range the program set,
+row 0 at its top. `frontend/examples/rest_persist_example.py` decodes the picture so and draws it as the main page
+draws it in its channel colours.
+
 ### 39.6 Pages of other sites, and the browsers' limits
 
 The routes refuse no request for its origin, by the user's choice, so that plug-ins, pages served from other sites with
@@ -9606,8 +9656,8 @@ name under which nothing came; the FRA's reply gathered in the answer; and a wai
 page started, ended by the sweep's end. `frontend/checks/remote_live_check.py` starts an engine and a gateway on ports
 of their own and drives the routes over HTTP: the state, a tone set and followed by a page connection's state, a fresh
 spectrum after a restart, the scope, an FRA run with `wait=`, a refused start's reply, the preflight and another site's
-`Origin`, and the two example programs run once each, the FRA example's run counting as passing when it
-completes or ends without a result. `frontend/checks/remote_pages_follow_check.py` opens each page in a
+`Origin`, and the three example programs run once each, the FRA example's run counting as passing when it
+completes or ends without a result, and the persistence off again after the persistence example. `frontend/checks/remote_pages_follow_check.py` opens each page in a
 headless browser, changes one of its settings over `POST /api/v1/message` and waits for the page to show it: the main
 page's FFT length, the Generator diagram's tone (the tone dialog's fields follow the state while the dialog is open and
 when it opens), the lock-in's history, the FRA's points, the Sweeps page's settle time, the impedance's start
