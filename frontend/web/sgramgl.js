@@ -48,8 +48,9 @@ precision highp float;
 precision highp int;
 uniform highp sampler2D levels;   // R32F: F columns by cap rows, a ring; slot head - 1 the newest
 uniform highp sampler2D lut;      // RGBA8: 256 by 1, the colour map
-uniform vec2 tile0, tileScale, tileSize;
+uniform vec2 tile0, invScale, tileSize;  // invScale: CSS px per device px of the tile (1 / its scale)
 uniform vec4 area;                // the plot area: left, top, width, height (CSS px)
+uniform vec2 invArea, capPer;     // 1 / (width, height); cap / (width, height): products in place of divisions
 uniform int F, cap, head, count;
 uniform bool classic, lin;        // time across instead of down; the linear level scale
 uniform float bottom, k, kl;      // the colour index: (v - bottom) k, or kl 10^(v / 20) on the linear scale
@@ -58,16 +59,16 @@ out vec4 o;
 void main() {
     // the fragment's device pixel from the tile's top left, its centre and its edges in the plot's CSS pixels
     vec2 dev = vec2(gl_FragCoord.x, tileSize.y - gl_FragCoord.y);
-    vec2 lo = tile0 + (dev - 0.5) / tileScale, mid = tile0 + dev / tileScale, hi = tile0 + (dev + 0.5) / tileScale;
+    vec2 mid = tile0 + dev * invScale, lo = mid - 0.5 * invScale, hi = mid + 0.5 * invScale;
     float fu, a0, a1;  // the frequency's fraction of the axis; the pixel's extent in rows of age (0 the newest)
     if (!classic) {
-        fu = (mid.x - area.x) / area.z;
-        a0 = (lo.y - area.y) / area.w * float(cap);
-        a1 = (hi.y - area.y) / area.w * float(cap);
+        fu = (mid.x - area.x) * invArea.x;
+        a0 = (lo.y - area.y) * capPer.y;
+        a1 = (hi.y - area.y) * capPer.y;
     } else {
-        fu = 1.0 - (mid.y - area.y) / area.w;
-        a0 = (1.0 - (hi.x - area.x) / area.z) * float(cap);
-        a1 = (1.0 - (lo.x - area.x) / area.z) * float(cap);
+        fu = 1.0 - (mid.y - area.y) * invArea.y;
+        a0 = float(cap) - (hi.x - area.x) * capPer.x;
+        a1 = float(cap) - (lo.x - area.x) * capPer.x;
     }
     if (fu < 0.0 || fu >= 1.0) { o = plot; return; }
     int col = clamp(int(floor(fu * float(F))), 0, F - 1);
@@ -77,12 +78,14 @@ void main() {
     j0 = max(j0, 0);
     j1 = min(j1, count);
     if (j1 <= j0) { o = plot; return; }
+    // the newest of them first, then one slot back at a time with a wrap: no remainder for each read
     float v = -3.0e38;
+    int slot = head - 1 - j0;
+    if (slot < 0) slot += cap;  // head < cap and j0 < count <= cap: one wrap at most
     for (int i = 0; i < 4096; ++i) {
-        int j = j0 + i;
-        if (j >= j1) break;
-        int slot = (head - 1 - j + 2 * cap) % cap;
+        if (j0 + i >= j1) break;
         v = max(v, texelFetch(levels, ivec2(col, slot), 0).r);
+        slot = slot == 0 ? cap - 1 : slot - 1;
     }
     float idx = lin ? kl * pow(10.0, v / 20.0) : (v - bottom) * k;
     o = texelFetch(lut, ivec2(clamp(int(floor(idx + 0.5)), 0, 255), 0), 0);
@@ -214,11 +217,15 @@ void main() {
         // picture
         let ops = [], vb = new Float32Array(6 * 1024), vn = 0;
         let textUsed = false, cursorAt = null, lost = false;
-        // the 2D state the page sets
+        // the 2D state the page sets; dash holds the pattern's positive lengths, read once when it is set
         const st = {fillStyle: "#000", strokeStyle: "#000", lineWidth: 1, font: "10px sans-serif", textAlign: "start",
                     textBaseline: "alphabetic", globalAlpha: 1, imageSmoothingEnabled: true, dash: []};
+        const KEYS = Object.keys(st);
         const stack = [];
-        let path = [];  // subpaths, each a list of points
+        // the path: its points' x and y and where each subpath starts, arrays kept from draw to draw (B of Section
+        // 156.16: nothing made for each point or segment)
+        const px = [], py = [], sub = [];
+        let pn = 0, sn = 0;
 
         cv.addEventListener("webglcontextlost", e => {
             e.preventDefault();
@@ -257,27 +264,43 @@ void main() {
             vertex(x0q, y0q, c); vertex(x1q, y1q, c); vertex(x2q, y2q, c);
             vertex(x2q, y2q, c); vertex(x1q, y1q, c); vertex(x3q, y3q, c);
         }
-        // a segment from a to b, width w (CSS px), as two triangles of colour c; dashed after the pattern st.dash
-        function segment(c, a, b, w) {
-            const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+        // the stretch s0 to s1 along a segment from (ax, ay) in the direction (ux, uy), half its width (nx, ny) across
+        function piece(c, ax, ay, ux, uy, nx, ny, s0, s1) {
+            const p0x = ax + ux * s0, p0y = ay + uy * s0, p1x = ax + ux * s1, p1y = ay + uy * s1;
+            quadOf(c, p0x + nx, p0y + ny, p0x - nx, p0y - ny, p1x + nx, p1y + ny, p1x - nx, p1y - ny);
+        }
+        // a segment from (ax, ay) to (bx, by), width w (CSS px), as two triangles of colour c; dashed after st.dash
+        function segment(c, ax, ay, bx, by, w) {
+            const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
             if (!(len > 0)) return;
-            const ux = dx / len, uy = dy / len, nx = -uy * w / 2, ny = ux * w / 2;
-            const piece = (s0, s1) => {
-                const p0x = a[0] + ux * s0, p0y = a[1] + uy * s0, p1x = a[0] + ux * s1, p1y = a[1] + uy * s1;
-                quadOf(c, p0x + nx, p0y + ny, p0x - nx, p0y - ny, p1x + nx, p1y + ny, p1x - nx, p1y - ny);
-            };
-            const dash = st.dash.filter(v => v > 0);
-            if (!dash.length) { piece(0, len); return; }
+            const ux = dx / len, uy = dy / len, nx = -uy * w / 2, ny = ux * w / 2, dash = st.dash;
+            if (!dash.length) { piece(c, ax, ay, ux, uy, nx, ny, 0, len); return; }
             let s = 0, i = 0, on = true;
             while (s < len) {
                 const e = Math.min(len, s + dash[i % dash.length]);
-                if (on) piece(s, e);
+                if (on) piece(c, ax, ay, ux, uy, nx, ny, s, e);
                 s = e; i++; on = !on;
             }
         }
+        // a colour with its opacity, kept by its text and the opacity so that a draw makes none
+        const colours = new Map();
         const colourOf = (css, alpha) => {
-            const c = rgba(css);
-            return [c[0], c[1], c[2], c[3] * alpha];
+            const key = alpha === 1 ? css : css + "\u0001" + alpha;
+            let c = colours.get(key);
+            if (!c) {
+                const r = rgba(css);
+                c = [r[0], r[1], r[2], r[3] * alpha];
+                colours.set(key, c);
+            }
+            return c;
+        };
+        const lineTo = (x, y) => {
+            if (!sn) { sub[0] = 0; sn = 1; }
+            px[pn] = x; py[pn] = y; pn++;
+        };
+        const moveTo = (x, y) => {
+            sub[sn++] = pn;
+            px[pn] = x; py[pn] = y; pn++;
         };
 
         const g = {
@@ -306,31 +329,43 @@ void main() {
                 textUsed = false;
             },
             transform() {},
-            save() { stack.push({...st, dash: st.dash.slice()}); },
-            restore() { if (stack.length) Object.assign(st, stack.pop()); },
-            setLineDash(d) { st.dash = Array.isArray(d) ? d.slice() : []; },
+            save() {  // the state field by field; the dash pattern is replaced, never changed, so it is shared
+                const s = {};
+                for (const key of KEYS) s[key] = st[key];
+                stack.push(s);
+            },
+            restore() {
+                const s = stack.pop();
+                if (s) for (const key of KEYS) st[key] = s[key];
+            },
+            setLineDash(d) { st.dash = Array.isArray(d) ? d.filter(v => v > 0) : []; },
             getLineDash() { return st.dash.slice(); },
-            beginPath() { path = []; },
-            moveTo(x, y) { path.push([[x, y]]); },
-            lineTo(x, y) { if (!path.length) path.push([[x, y]]); else path[path.length - 1].push([x, y]); },
-            rect(x, y, w, h) { path.push([[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]); },
+            beginPath() { pn = 0; sn = 0; },
+            moveTo,
+            lineTo,
+            rect(x, y, w, h) { moveTo(x, y); lineTo(x + w, y); lineTo(x + w, y + h); lineTo(x, y + h); lineTo(x, y); },
             closePath() {
-                const sp = path[path.length - 1];
-                if (sp && sp.length > 1) sp.push(sp[0].slice());
+                if (!sn) return;
+                const a = sub[sn - 1];
+                if (pn - a > 1) lineTo(px[a], py[a]);
             },
             clip() {},  // the tile is the plot area
             stroke() {
-                const c = colourOf(st.strokeStyle, st.globalAlpha);
-                for (const sp of path) for (let i = 1; i < sp.length; i++) segment(c, sp[i - 1], sp[i], st.lineWidth);
+                const c = colourOf(st.strokeStyle, st.globalAlpha), w = st.lineWidth;
+                for (let k = 0; k < sn; k++) {
+                    const end = k + 1 < sn ? sub[k + 1] : pn;
+                    for (let i = sub[k] + 1; i < end; i++) segment(c, px[i - 1], py[i - 1], px[i], py[i], w);
+                }
             },
             fillRect(x, y, w, h) {
                 quadOf(colourOf(st.fillStyle, st.globalAlpha), x, y, x + w, y, x, y + h, x + w, y + h);
             },
-            strokeRect(x, y, w, h) {
-                const keep = path;
-                path = [[[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]];
-                g.stroke();
-                path = keep;
+            strokeRect(x, y, w, h) {  // a path of its own; the page's path is left as it was
+                const c = colourOf(st.strokeStyle, st.globalAlpha), lw = st.lineWidth;
+                segment(c, x, y, x + w, y, lw);
+                segment(c, x + w, y, x + w, y + h, lw);
+                segment(c, x + w, y + h, x, y + h, lw);
+                segment(c, x, y + h, x, y, lw);
             },
             clearRect() {},
             fillText(s, x, y, maxWidth) {
@@ -356,6 +391,16 @@ void main() {
                 mirror = new Float32Array(F * cap);
                 dirty = new Uint8Array(cap);
                 dirtyList = [];
+            },
+            // The mirror's place for one row of the ring, to be filled now (E of Section 156.16: the page reduces a row
+            // straight into it) and uploaded at the next draw; null where there is none.
+            rowTarget(slot) {
+                if (lost || !mirror || slot >= texCap) return null;
+                if (!dirty[slot]) {
+                    dirty[slot] = 1;
+                    dirtyList.push(slot);
+                }
+                return mirror.subarray(slot * texF, (slot + 1) * texF);
             },
             // One row of F levels (Float32Array) for its slot of the ring, uploaded at the next draw.
             row(slot, data) {
@@ -442,80 +487,107 @@ void main() {
             dirtyList = [];
         }
 
+        // D of Section 156.16: the attributes in vertex array objects made once, and each uniform sent only when its
+        // value differs from the one last sent (each call is a command for the GPU process to decode)
+        const solidVao = gl.createVertexArray(), quadVao = gl.createVertexArray();
+        gl.bindVertexArray(solidVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.enableVertexAttribArray(solid.a);
+        gl.vertexAttribPointer(solid.a, 2, gl.FLOAT, false, 24, 0);
+        gl.enableVertexAttribArray(solid.c);
+        gl.vertexAttribPointer(solid.c, 4, gl.FLOAT, false, 24, 8);
+        gl.bindVertexArray(quadVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+        gl.enableVertexAttribArray(picture.a);
+        gl.vertexAttribPointer(picture.a, 2, gl.FLOAT, false, 0, 0);
+        gl.bindVertexArray(null);
+        const sent = new Map();  // uniform location -> the values last sent
+        function uni(loc, kind, ...v) {
+            if (!loc) return;
+            const old = sent.get(loc);
+            if (old && old.length === v.length && old.every((x, n) => x === v[n])) return;
+            sent.set(loc, v);
+            gl[kind](loc, ...v);
+        }
+        let solidBytes = 0;
+
         let quadKey = "";
         function draw(list) {
             gl.viewport(0, 0, cv.width, cv.height);
-            const size = [cv.width, cv.height];
+            const W = cv.width, H = cv.height;
             const use = prog => {
                 gl.useProgram(prog.p);
-                gl.uniform2f(prog.u.tile0, x0, y0);
-                gl.uniform2f(prog.u.tileScale, sx, sy);
-                gl.uniform2f(prog.u.tileSize, size[0], size[1]);
+                uni(prog.u.tile0, "uniform2f", x0, y0);
+                uni(prog.u.tileScale, "uniform2f", sx, sy);
+                uni(prog.u.invScale, "uniform2f", 1 / sx, 1 / sy);
+                uni(prog.u.tileSize, "uniform2f", W, H);
             };
-            if (vn) {  // every solid triangle of the frame in one upload
+            if (vn) {  // every solid triangle of the frame in one upload, into the buffer as large as it has been
                 gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-                gl.bufferData(gl.ARRAY_BUFFER, vb.subarray(0, vn), gl.STREAM_DRAW);
+                if (4 * vn > solidBytes) {
+                    solidBytes = 4 * vb.length;
+                    gl.bufferData(gl.ARRAY_BUFFER, solidBytes, gl.STREAM_DRAW);
+                }
+                gl.bufferSubData(gl.ARRAY_BUFFER, 0, vb, 0, vn);
             }
             for (const op of list) {
                 if (op.t === "custom") {
                     try {
-                        op.fn(gl, {x0, y0, sx, sy, width: size[0], height: size[1]});
+                        op.fn(gl, {x0, y0, sx, sy, width: W, height: H});
                     } catch (e) {
                         console.error("WebGL2 drawing:", e);
                     }
+                    gl.bindVertexArray(null);
                     gl.disable(gl.DEPTH_TEST);
                     gl.disable(gl.BLEND);
                     gl.disable(gl.POLYGON_OFFSET_FILL);
                     gl.depthMask(true);
-                    gl.viewport(0, 0, cv.width, cv.height);
+                    gl.viewport(0, 0, W, H);  // a program's uniforms are its own: what was sent stands
                 } else if (op.t === "solid") {
                     gl.enable(gl.BLEND);
                     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
                     use(solid);
-                    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-                    gl.enableVertexAttribArray(solid.a);
-                    gl.vertexAttribPointer(solid.a, 2, gl.FLOAT, false, 24, 0);
-                    gl.enableVertexAttribArray(solid.c);
-                    gl.vertexAttribPointer(solid.c, 4, gl.FLOAT, false, 24, 8);
+                    gl.bindVertexArray(solidVao);
                     gl.drawArrays(gl.TRIANGLES, op.first, op.count);
-                    gl.disableVertexAttribArray(solid.c);
                 } else if (op.t === "picture") {
                     const p = op.p, [l, t, w, h] = p.area;
                     gl.disable(gl.BLEND);
-                    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+                    gl.bindVertexArray(quadVao);
                     const key = p.area.join(",");
                     if (key !== quadKey) {  // the plot area's rectangle, made again when it moves
+                        gl.bindBuffer(gl.ARRAY_BUFFER, quad);
                         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([l, t, l + w, t, l, t + h,
                                                                          l, t + h, l + w, t, l + w, t + h]),
                                       gl.STATIC_DRAW);
                         quadKey = key;
                     }
                     use(picture);
-                    gl.enableVertexAttribArray(picture.a);
-                    gl.vertexAttribPointer(picture.a, 2, gl.FLOAT, false, 0, 0);
                     const u = picture.u;
                     gl.activeTexture(gl.TEXTURE0);
                     gl.bindTexture(gl.TEXTURE_2D, levels);
-                    gl.uniform1i(u.levels, 0);
                     gl.activeTexture(gl.TEXTURE1);
                     gl.bindTexture(gl.TEXTURE_2D, lut);
-                    gl.uniform1i(u.lut, 1);
                     gl.activeTexture(gl.TEXTURE0);
-                    gl.uniform4f(u.area, l, t, w, h);
-                    gl.uniform1i(u.F, texF);
-                    gl.uniform1i(u.cap, texCap);
-                    gl.uniform1i(u.head, p.head);
-                    gl.uniform1i(u.count, p.count);
-                    gl.uniform1i(u.classic, p.classic ? 1 : 0);
-                    gl.uniform1i(u.lin, p.lin ? 1 : 0);
-                    gl.uniform1f(u.bottom, p.bottom);
-                    gl.uniform1f(u.k, p.k);
-                    gl.uniform1f(u.kl, p.kl);
+                    uni(u.levels, "uniform1i", 0);
+                    uni(u.lut, "uniform1i", 1);
+                    uni(u.area, "uniform4f", l, t, w, h);
+                    uni(u.invArea, "uniform2f", 1 / w, 1 / h);
+                    uni(u.capPer, "uniform2f", texCap / w, texCap / h);
+                    uni(u.F, "uniform1i", texF);
+                    uni(u.cap, "uniform1i", texCap);
+                    uni(u.head, "uniform1i", p.head);
+                    uni(u.count, "uniform1i", p.count);
+                    uni(u.classic, "uniform1i", p.classic ? 1 : 0);
+                    uni(u.lin, "uniform1i", p.lin ? 1 : 0);
+                    uni(u.bottom, "uniform1f", p.bottom);
+                    uni(u.k, "uniform1f", p.k);
+                    uni(u.kl, "uniform1f", p.kl);
                     const pc = rgba(p.plot);
-                    gl.uniform4f(u.plot, pc[0], pc[1], pc[2], 1);
+                    uni(u.plot, "uniform4f", pc[0], pc[1], pc[2], 1);
                     gl.drawArrays(gl.TRIANGLES, 0, 6);
                 }
             }
+            gl.bindVertexArray(null);
         }
         return g;
     }

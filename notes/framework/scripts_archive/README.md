@@ -3157,3 +3157,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `asio_passthrough/notes_passthrough_asio.py` | Appends plan Section 160 after Section 159 (the pass-through's offset in the ASIO callback, the driver's round trip and the margin, the cases for the margin and the buffer, the cable check that would measure it) and a pointer after Section 30.3's remark that the pass-through would move into the ASIO callback unchanged; refuses when Section 159 is no longer the plan's last section. Argument: the repository root. | Historical |
 | `asio_passthrough/notes_margin_case_c.py` | The user's case C of Section 160.3 as built: the Generator page's Margin tip (on an ASIO driver the margin is left out of the offset), a paragraph in interfaces.md Section 23, and plan Section 160.5 (the flag `PassInput::same_callback`, the offset's margin 0 on ASIO, the ramps and the drift's limit kept, the checks); with `--stage` it stages interfaces.md as HEAD's blob plus that paragraph alone. Argument: the repository root. | Historical |
 | `asio_passthrough/margin_tip_shot.py` | A screenshot of the Margin tip in the source dialog's pass-through part, which the script opens and un-hides first, served statically by `zoom_render_check.py`'s server to a headless Edge with a fresh profile; prints the tip's size and equations. Arguments: the repository root and a folder for the screenshot. | Check |
+
+## The WebGL code made faster (`webgl_speed/`, plan Section 156.17)
+
+| Script | What it does | Output |
+|---|---|---|
+| `webgl_speed/section156_17.md` | The text of plan Section 156.17, as `commit_section156_17.py` puts it into the plan. | Historical |
+| `webgl_speed/compare_bench.py` | Reads the JSON of `sgram_gl_bench.py` and `wf_gpu_cost.py` from a run before and one after the change and prints the medians side by side, with the rounds' spread. | Historical |
+| `webgl_speed/commit_section156_17.py` | The code as changed, plan Section 156.17 and these rows, committed through a temporary index; a working file is written back only if it still equals HEAD's blob. | Historical |

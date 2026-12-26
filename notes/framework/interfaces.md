@@ -2570,7 +2570,13 @@ laid over the plot's own canvas, which stays in the layout for the pointer and i
 pixel per CSS pixel and the four margins' at the screen's density (`ScmDisplay.screenRatio()`), side by side. A page
 draws its traces and what lies in the plot area with `P.ctx`, what lies in the margins with `P.mctx`, and what may
 fall on either side with `P.actx` (each tile keeps what falls inside it); without tiles the three are one context.
-The lock-in page's X-Y and polar plots, whose axes lie around a square inside the plot area, take no tiles
+With tiles, `P.mctx` records the calls made on the margins during a draw; at the end of the task (a microtask) they
+are compared with the calls last drawn, and the four margin canvases are drawn again only when they differ
+(framework_plan.md, Section 156.17), so that a frame whose margins hold what they held changes the plot area's canvas
+alone. Calls that answer (`measureText`, the gradients) go to the top margin's canvas at once; a draw that records
+nothing for the margins (a plot that keeps them, Section 9.9) leaves them as they are; tiles laid out again are drawn
+whole at the next draw. `lockin.js`'s own tiles draw their margins at every draw as before. The lock-in page's X-Y and
+polar plots, whose axes lie around a square inside the plot area, take no tiles
 (`tiles: false`).
 
 The limit applies to drawing. A message can still add a row to the spectrogram, samples to the lock-in
@@ -3007,13 +3013,14 @@ changes.
   wrote text ("no data", "held", the stale line), so that while rows stream nothing is blended over the picture.
   `drawSpectrogram` calls `glArea.flush()` at its end, which draws what was recorded.
 - **The picture.** Each kept row is reduced to the plot's pixel columns as for the 2D canvas (`sgColumns`, `sgReduce`:
-  the largest bin of each column, or two bins interpolated where a bin is wider than a column) and uploaded into its
-  slot of a texture of F columns by `cap` rows (R32F, one `texSubImage2D` a row). The colour map's 256 colours are a
-  256 by 1 texture. At each draw one rectangle covers the plot area; for each pixel the fragment shader takes the rows
-  whose centres fall into its pixel row (the nearest row where none does), the largest level among them, and the
-  colour by `sgPaintRow`'s rule: Top, Bottom and the offset, or the linear scale. A change of the colour scale or the
-  colour map therefore changes only uniforms and the 256 colours; a change of the frequency axis, the plot's size or
-  the rows reduces and uploads every kept row again.
+  the largest bin of each column, or two bins interpolated where a bin is wider than a column) straight into its slot of
+  the store of a texture of F columns by `cap` rows (R32F), and the rows given since the last draw are uploaded at the
+  draw, one `texSubImage2D` for each run of slots (framework_plan.md, Section 156.17). The colour map's 256 colours are
+  a 256 by 1 texture. At each draw one rectangle covers the plot area; for each pixel the fragment shader takes the rows
+  whose centres fall into its pixel row (the nearest row where none does), the largest level among them, and the colour
+  by `sgPaintRow`'s rule: Top, Bottom and the offset, or the linear scale. A change of the colour scale or the colour
+  map therefore changes only uniforms and the 256 colours; a change of the frequency axis, the plot's size or the rows
+  reduces and uploads every kept row again.
 - **The cursor** is two dashed lines one CSS pixel wide, `.sg-gl-cursor-v` and `.sg-gl-cursor-h`, placed at the
   pointer over the plot area, not drawn into the picture.
 - **What differs from the 2D canvas.** Each pixel row shows the largest level of its rows, where the 2D copy shows the
@@ -8837,17 +8844,18 @@ the count and the cause (the slices kept fell with the plot's size; the stack re
 window asked for when it opened; rows of other settings, naming what changed), also written once to the browser's
 console after "3D waterfall: ", and kept until the next such drop or Clear.
 
-**Drawn by WebGL2** (framework_plan.md, Sections 156.11 to 156.13). The Settings dialog's 3D waterfall drawing
-(Section 9.14) decides whether the window's slices are drawn by WebGL2: Automatic, the default, where the browser draws
-WebGL on a graphics processor; WebGL wherever WebGL2 exists; 2D canvas never. With WebGL the plot is drawn in tiles,
-the plot area a WebGL2 canvas with a depth buffer and multisampling (`sgramgl.js`, `SgramGl.area`) and the margins 2D
-canvases with the labels, the units and the frame as before. Each slice's levels per pixel column (`Wf3d.levels`,
-reduced as the heights above) are kept in a texture on the graphics processor, and every slice is drawn again at each
-frame, its fill and its line as the 2D drawing draws them, a slice's line over its own fill and the slices in front
-hiding those behind them by a depth test (`frontend/web/wf3dgl.js`). The times inside the plot area are page text
-(spans of the class `wf-label`), so that no 2D canvas lies over the picture. A lost context, or a renderer that cannot
-be made, goes back to the 2D drawing until the setting changes. The oblique view drawn by WebGL is the 2D drawing's
-picture but for the smoothing of the edges.
+**Drawn by WebGL2** (framework_plan.md, Sections 156.11 to 156.13). The Settings dialog's 3D waterfall drawing (Section
+9.14) decides whether the window's slices are drawn by WebGL2: Automatic, the default, where the browser draws WebGL on
+a graphics processor; WebGL wherever WebGL2 exists; 2D canvas never. With WebGL the plot is drawn in tiles, the plot
+area a WebGL2 canvas with a depth buffer and multisampling (`sgramgl.js`, `SgramGl.area`) and the margins 2D canvases
+with the labels, the units and the frame as before. Each slice's levels per pixel column (`Wf3d.levels`, reduced as the
+heights above) are kept in a texture on the graphics processor, and every slice is drawn again at each frame, its fill
+and its line as the 2D drawing draws them (the line as one strip of four vertices for each segment between two columns,
+parted by the primitive restart index; framework_plan.md, Section 156.17), a slice's line over its own fill and the
+slices in front hiding those behind them by a depth test (`frontend/web/wf3dgl.js`). The times inside the plot area are
+page text (spans of the class `wf-label`), so that no 2D canvas lies over the picture. A lost context, or a renderer
+that cannot be made, goes back to the 2D drawing until the setting changes. The oblique view drawn by WebGL is the 2D
+drawing's picture but for the smoothing of the edges.
 
 **The perspective view.** View set to Perspective draws the stack as a box seen through a camera, where WebGL draws: the
 floor as deep as it is wide with the frequency axis across it, the slices of the Z range standing $1/(n - 1)$ of the

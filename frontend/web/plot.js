@@ -137,6 +137,62 @@ function fanContext(list) {
     });
 }
 
+// The margins' tiles drawn only when what is drawn there changes (framework_plan.md, Section 156.17): a stand-in for
+// their context that records the properties set and the methods called on it while a plot is drawn, and at the end of
+// the task (a microtask queued by the first record) compares the record with the one last drawn. A different record is
+// drawn into the tiles (out, a fanContext of the four), in order, as the calls would have been; the same record is not
+// drawn again, so that a frame whose margins hold what they held changes only the plot area's canvas, and the browser
+// takes no margin canvas again. Methods that answer (measureText, the gradients and patterns, getLineDash) go to the
+// first tile at once; a font set is set there too, for measureText. A record with nothing in it (a plot that keeps its
+// margins, Section 152) leaves them as they are. reset() makes the next record be drawn, as after the tiles are laid out
+// again, which empties them.
+const ANSWERING = new Set(["measureText", "createLinearGradient", "createRadialGradient", "createConicGradient",
+                           "createPattern", "getLineDash", "getTransform", "isPointInPath", "isPointInStroke"]);
+function marginRecorder(out, first) {
+    let ops = [], last = null, queued = false;
+    const state = new Map();  // the properties set during this record
+    const same = (a, b) => {
+        if (a === b) return true;
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+        for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) return false;
+        return true;
+    };
+    function finish() {
+        queued = false;
+        const rec = ops;
+        ops = [];
+        state.clear();
+        if (!rec.length) return;  // nothing drawn into the margins: they stay
+        if (last && same(rec, last)) return;  // what they hold already
+        for (const op of rec) {
+            if (op[0] === 0) out[op[1]] = op[2];
+            else out[op[1]](...op[2]);
+        }
+        last = rec;
+    }
+    const record = op => {
+        ops.push(op);
+        if (!queued) { queued = true; queueMicrotask(finish); }
+    };
+    const proxy = new Proxy({}, {
+        get(_, k) {
+            if (k === "reset") return () => { last = null; };
+            if (k === "flush") return finish;
+            const v = first[k];
+            if (typeof v !== "function") return state.has(k) ? state.get(k) : v;
+            if (ANSWERING.has(k)) return (...a) => first[k](...a);
+            return (...a) => { record([1, k, a]); };
+        },
+        set(_, k, v) {
+            state.set(k, v);
+            if (k === "font") first.font = v;  // for measureText
+            record([0, k, v]);
+            return true;
+        },
+    });
+    return proxy;
+}
+
 class Plot {
     // onResize: called after the canvas changes size (the page redraws), and after the display settings change
     // (display.js: the pixel ratio of low-power drawing).
@@ -238,8 +294,9 @@ class Plot {
             this.canvas.style.opacity = "0";
             const T = this.tiles;
             this.ctx = T.plot.g;
-            this.mctx = fanContext([T.top.g, T.bottom.g, T.left.g, T.right.g]);
-            this.actx = fanContext([T.plot.g, T.top.g, T.bottom.g, T.left.g, T.right.g]);
+            // the margins through their recorder, drawn only when what they hold changes (Section 156.17)
+            this.mctx = marginRecorder(fanContext([T.top.g, T.bottom.g, T.left.g, T.right.g]), T.top.g);
+            this.actx = fanContext([T.plot.g, this.mctx]);
         }
         this.tileKey = "";
         this.layoutTiles();
@@ -297,6 +354,7 @@ class Plot {
         place(P.left, 0, T, L, B, sd);
         place(P.right, R, T, W, B, sd);
         this.marginSig = null;  // the margins emptied with them
+        if (this.mctx && this.mctx !== this.own) this.mctx.reset();  // their next record drawn whole (Section 156.17)
         return true;
     }
 

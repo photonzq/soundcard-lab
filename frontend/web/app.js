@@ -1036,8 +1036,8 @@ const sg = {
     rows: null, flags: null, head: 0, count: 0, total: 0,  // total: the rows since the last reset (the bin slice's time)
     img: document.createElement("canvas"), ictx: null, line: null,
     F: 0, key: "", lo: null, hi: null, w: null, lut: null, scale: null,
-    // with WebGL (sgramgl.js): a reduced row; the columns' key and the colour map in the texture; rows not yet uploaded
-    glRow: null, glColKey: "", glLutKey: "", glStale: true,
+    // with WebGL (sgramgl.js): the columns' key and the colour map in the texture; rows not yet uploaded
+    glColKey: "", glLutKey: "", glStale: true,
 };
 sg.ictx = sg.img.getContext("2d");
 
@@ -1164,9 +1164,9 @@ function sgReduce(slot, out) {
 
 function sgPaintRow(slot) {
     const gl = sgramPlot.glArea;
-    if (gl) {  // the reduced row into its slot of the texture; the colour is the shader's (sgramgl.js)
-        sgReduce(slot, sg.glRow);
-        gl.row(slot, sg.glRow);
+    if (gl) {  // the row reduced straight into its slot of the texture's store; the colour is the shader's (sgramgl.js)
+        const out = gl.rowTarget(slot);
+        if (out) sgReduce(slot, out);
         return;
     }
     const F = sg.F, d = sg.line.data, lut = sg.lut, b0 = slot * sg.bins, r = sg.rows;
@@ -1228,7 +1228,6 @@ function sgPrepare() {
                         inputRate()].join(",");
         if (colKey !== sg.glColKey || sg.glStale) {
             sgColumns(F);
-            sg.glRow = new Float32Array(F);
             gl.alloc(F, sg.cap);
             const all = new Float32Array(F * sg.cap);
             for (let j = 0; j < sg.count; j++) {

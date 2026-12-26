@@ -10,8 +10,10 @@
 // run of rows. The shaders turn a level into a height by the scale (Wf3d.heights: Top, Bottom, the floor, the offset
 // and the linear rule of Eq. 301 as uniforms), so that a change of the scale uploads nothing.
 //
-// The slices: one strip of 2 (M + 2) vertices for the fills and 6 (M - 1) for the lines' segments, drawn once for each
-// place (drawArraysInstanced), from the front to the back, with a depth test; the fills pushed back (polygonOffset) so
+// The slices: one strip of 2 (M + 2) vertices for the fills and, for the lines, M - 1 strips of 4 vertices, one a
+// segment, parted by the primitive restart index (drawElementsInstanced; G of Section 156.16, four vertices and eight
+// texture reads a segment where six and twelve were, the same two triangles), drawn once for each place, from the front
+// to the back, with a depth test; the fills pushed back (polygonOffset) so
 // that a slice's own line stays on top of it. The oblique view places them as Wf3d.geometry and Wf3d.drawSlice do, in
 // whole device pixels of the plot area; the perspective view through a camera's matrix (camera below), on a floor as
 // deep as it is wide. The lines are triangles of the 2D drawing's width on the screen, made from each segment's two
@@ -51,7 +53,8 @@ void main() {
     int k = places - 1 - gl_InstanceID;  // the front first
     int i = i0 + k;
     if (i >= count || k < 0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); share = 0.0; brk = 0; return; }
-    int slot = (head - 1 - i + 2 * cap) % cap;  // head: the newest row + 1, modulo cap; i < count <= cap
+    int slot = head - 1 - i;  // head: the newest row + 1, modulo cap; i < count <= cap, so one wrap at most
+    if (slot < 0) slot += cap;
     brk = texelFetch(levels, ivec2(M, slot), 0).r > 0.5 ? 1 : 0;
     float zDepth = 1.0 - 2.0 * float(k + 1) / float(places + 1);  // the oblique view: the front nearest
     float zk = n > 1 ? -0.5 + float(k) / float(n - 1) : 0.0;     // the perspective view: the back at -0.5
@@ -71,11 +74,12 @@ void main() {
         }
         return;
     }
-    // the line: segment s between columns s and s + 1, two triangles; corner q: (end, side) = (0,-) (0,+) (1,-) (1,-)
-    // (0,+) (1,+); an end inside the curve reaches half the width further along the segment, so that the joins close
-    int s = gl_VertexID / 6, q = gl_VertexID - 6 * s;
-    int e = (q == 2 || q == 3 || q == 5) ? 1 : 0;
-    float sd = (q == 1 || q == 4 || q == 5) ? 1.0 : -1.0;
+    // the line: segment s between columns s and s + 1, a strip of four vertices (index 4 s + q, q from 0 to 3), corner
+    // q: (end, side) = (0,-) (0,+) (1,-) (1,+), whose two triangles are the ones six vertices made before; an end
+    // inside the curve reaches half the width further along the segment, so that the joins close
+    int s = gl_VertexID >> 2, q = gl_VertexID & 3;
+    int e = q >> 1;
+    float sd = (q & 1) == 1 ? 1.0 : -1.0;
     float h0 = h01(texelFetch(levels, ivec2(s, slot), 0).r), h1 = h01(texelFetch(levels, ivec2(s + 1, slot), 0).r);
     share = e == 0 ? h0 : h1;
     bool inner = e == 0 ? s > 0 : s < M - 2;
@@ -259,6 +263,22 @@ void main() { o = vc; }`;
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         }
         const empty = gl.createVertexArray();  // the slices take no attributes: gl_VertexID and gl_InstanceID
+        // the lines' indices, 4 s to 4 s + 3 for segment s and the restart index between segments (WebGL2 restarts a
+        // strip at the type's largest value), in a vertex array of their own; made again when M changes
+        const lineVao = gl.createVertexArray(), lineIdx = gl.createBuffer();
+        let lineCount = 0;
+        function lineIndices(m) {
+            const n = Math.max(0, m - 1), ix = new Uint32Array(Math.max(0, 5 * n - 1));
+            for (let s = 0, o = 0; s < n; s++) {
+                if (s) ix[o++] = 0xFFFFFFFF;
+                ix[o++] = 4 * s; ix[o++] = 4 * s + 1; ix[o++] = 4 * s + 2; ix[o++] = 4 * s + 3;
+            }
+            gl.bindVertexArray(lineVao);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lineIdx);
+            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW);
+            gl.bindVertexArray(null);
+            lineCount = ix.length;
+        }
         const segVao = gl.createVertexArray(), segBuf = gl.createBuffer();
         gl.bindVertexArray(segVao);
         gl.bindBuffer(gl.ARRAY_BUFFER, segBuf);
@@ -356,9 +376,11 @@ void main() { o = vc; }`;
             gl.uniform1i(u.mode, 0);
             gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 2 * (M + 2), p.places);
             gl.disable(gl.POLYGON_OFFSET_FILL);
-            if (M > 1) {
+            if (M > 1 && lineCount) {
                 gl.uniform1i(u.mode, 1);
-                gl.drawArraysInstanced(gl.TRIANGLES, 0, 6 * (M - 1), p.places);
+                gl.bindVertexArray(lineVao);
+                gl.drawElementsInstanced(gl.TRIANGLE_STRIP, lineCount, gl.UNSIGNED_INT, 0, p.places);
+                gl.bindVertexArray(empty);
             }
             // the perspective view's floor, grid and ticks behind the slices, translucent where their colours are
             if (p.persp && p.segs && p.segs.count) {
@@ -394,6 +416,7 @@ void main() { o = vc; }`;
                 mirror = new Float32Array((M + 1) * cap);
                 dirty = new Uint8Array(cap);
                 dirtyList = [];
+                lineIndices(M);
             },
             push(lv, brk) {
                 if (!cap) return;
@@ -421,6 +444,7 @@ void main() { o = vc; }`;
                 try {
                     gl.deleteTexture(levels); gl.deleteTexture(lut); gl.deleteBuffer(segBuf);
                     gl.deleteVertexArray(segVao); gl.deleteVertexArray(empty);
+                    gl.deleteBuffer(lineIdx); gl.deleteVertexArray(lineVao);
                     gl.deleteProgram(slice.p); gl.deleteProgram(seg.p);
                 } catch (_) { /* a lost context */ }
             },
