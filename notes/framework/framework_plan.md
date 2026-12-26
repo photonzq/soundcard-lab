@@ -40066,7 +40066,7 @@ what the answer decides.
 - **A program started from the shell.** The probe opens the default input from `adb shell`, with no app around it,
   and tells real samples (the room's noise) from exact zeros, which is how a silenced capture arrives [AD12]. The same
   probe then runs inside an app with the foreground service of Section 159.7. This decides whether the probe, and the
-  engine's checks that need a device, can run over adb from the NUC, or need the app from the start.
+  engine's checks that need a device, can run over adb from the Linux test computer, or need the app from the start.
 
 **What a stream actually is.**
 - **The formats, rates and channels granted.** For the default input and output, the probe asks for each rate (48, 96

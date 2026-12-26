@@ -18,6 +18,9 @@ Usage: python commit_own_inserts.py <repository root> <private index> <message f
         <path>=<lines>=<marker>[|<marker>...]  a shared file: HEAD's blob plus its one own insert of <lines> lines
         <path>=<n1>,<n2>,...=<marker>[|...]    a shared file with several own inserts, of n1, n2, ... lines in the
                                                file's order, each holding at least one of the markers
+        sub:<path>|<old text>|<new text>       a shared file: HEAD's blob with one exact replacement of one's own
+                                               text, which must occur once in HEAD's blob and which the working
+                                               file already holds replaced
 """
 import difflib
 import hashlib
@@ -96,6 +99,20 @@ def main():
                 sys.exit(f"{path} is tracked already")
             content, mode = working(path), "100644"
             print(f"{path}: new, {len(content)} B")
+        elif spec.startswith("sub:"):
+            path, old, new = spec[4:].split("|", 2)
+            base = git("cat-file", "blob", f"{head}:{path}")
+            if b"\r" in base:
+                sys.exit(f"{path}: HEAD's blob holds CR; this script expects LF blobs")
+            o, w = old.encode("utf-8"), new.encode("utf-8")
+            if base.count(o) != 1:
+                sys.exit(f"{path}: the text to replace occurs {base.count(o)} times in HEAD's blob, not once")
+            work = working(path)
+            if o in work or w not in work:
+                sys.exit(f"{path}: the working file does not hold the replacement")
+            content = base.replace(o, w)
+            mode = git("ls-tree", head, "--", path).decode().split()[0]
+            print(f"{path}: one replacement, {len(old)} characters by {len(new)}")
         elif spec.startswith("whole:"):
             path = spec[6:]
             tracked = git("ls-tree", head, "--", path).decode().split()

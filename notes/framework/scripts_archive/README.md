@@ -3135,7 +3135,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `android_port/append_gitignore.py` | Adds the folder of the figure's PDF, `research_records/android_port/local/`, to the repository's `.gitignore`. | Historical |
 | `android_port/move_record_item.py` | Moved item 18 of `research_records/android_port/android_facts.md`, the sourced findings behind Section 159, after item 17. | Historical |
 | `android_port/append_readme_rows.py` | These rows. | Historical |
-| `asio_plan/commit_own_inserts.py`, extended | Also commits a tracked file that nobody else edits whole (`whole:<path>`), a binary file such as a PNG byte for byte, and a shared file with several own inserts, their sizes listed in the file's order; it made Section 159's commit. | Reusable |
+| `asio_plan/commit_own_inserts.py`, extended | Also commits a tracked file that nobody else edits whole (`whole:<path>`), a binary file such as a PNG byte for byte, and a shared file with several own inserts, their sizes listed in the file's order, or with one exact replacement of one's own text (`sub:`); it made Section 159's commit. | Reusable |
 | `android_port/section159_5.md` | The text of plan Section 159.5 (Oboe in place of AAudio itself) as appended. | Plan |
 | `android_port/append_section159_5.py` | Appends Section 159.5 at the end of the plan, inside Section 159, refusing if Section 159 is not the last section, if 159.5 exists or if the subsection holds a numbered item; appends only. | Historical |
 | `android_port/append_readme_rows_159_5.py` | These three rows. | Historical |
