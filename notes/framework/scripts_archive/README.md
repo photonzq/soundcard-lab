@@ -3115,6 +3115,9 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `android_port/move_record_item.py` | Moved item 18 of `research_records/android_port/android_facts.md`, the sourced findings behind Section 159, after item 17. | Historical |
 | `android_port/append_readme_rows.py` | These rows. | Historical |
 | `asio_plan/commit_own_inserts.py`, extended | Also commits a tracked file that nobody else edits whole (`whole:<path>`), a binary file such as a PNG byte for byte, and a shared file with several own inserts, their sizes listed in the file's order; it made Section 159's commit. | Reusable |
+| `android_port/section159_5.md` | The text of plan Section 159.5 (Oboe in place of AAudio itself) as appended. | Plan |
+| `android_port/append_section159_5.py` | Appends Section 159.5 at the end of the plan, inside Section 159, refusing if Section 159 is not the last section, if 159.5 exists or if the subsection holds a numbered item; appends only. | Historical |
+| `android_port/append_readme_rows_159_5.py` | These three rows. | Historical |
 | `fft_neon/section158_8.md` | The text of plan Section 158.8: FFTW's master still has no NEON option in CMake; pull request #275 open since March 2022 without a maintainer's answer, #313 closed unmerged; FFTW 3.3.11's ARM work (the counter by default on Linux) went into configure; vcpkg applies #275 as a patch, NixOS enables NEON. | Historical |
 | `fft_neon/notes_section158_8.py` | Inserts `section158_8.md` at the end of plan Section 158, wrapped by `notes_section158.py`'s renderer. Idempotent. Argument: the repository root. | Historical |
 | `fft_neon/commit_section158_8.py` | The commit: the plan rebuilt from HEAD by that script, these rows and the scripts, through a temporary index. | Historical |

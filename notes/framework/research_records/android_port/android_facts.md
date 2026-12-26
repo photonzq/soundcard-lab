@@ -129,7 +129,20 @@ scheduler, and "Applications should not normally change to this priority."
 **8. Oboe.** Apache-2.0, version 1.11.2 (23 November 2026). AAudio from API 27, OpenSL ES below; `FullDuplexStream`
 "can be used to synchronize an input and output stream"; its own resampler; format and channel conversion off by
 default; `QuirksManager` workarounds (MMAP input off on some Samsung Exynos builds, MMAP off on Qualcomm SDM8150 up to
-Android 9); on OpenSL ES no frame counts, time stamps or device choice (https://github.com/google/oboe).
+Android 9) (https://github.com/google/oboe). Checked in its source on branch main (raw files read whole):
+- `AudioStreamBuilder.h`, `setSampleRateConversionQuality`: "If set to None then Oboe will not do sample rate
+  conversion." and "But the underlying APIs might still do sample rate conversion"; "Default is
+  SampleRateConversionQuality::Medium", which is also the initial value of `mSampleRateConversionQuality` in
+  `AudioStreamBase.h`.
+- `QuirksManager.cpp`, `isConversionNeeded()`: with a rate given (`getSampleRate() != oboe::Unspecified`), a quality
+  other than None and the low-latency performance mode, the native stream is built with `setSampleRate(oboe::Unspecified)`
+  ("native API decides the best sample rate") and Oboe converts; the block has no condition on the direction, so it
+  holds for input as for output.
+- `AudioStreamBuilder.h`, `setDeviceId`: "Note that when using OpenSL ES, this will be ignored", the stream's device id
+  then `kUnspecified`.
+- `AudioStream.h`: `getXRunCount()` defaults to `Result::ErrorUnimplemented`, with `isXRunCountSupported()` telling
+  whether a stream has a count; the headers do not say that `getTimestamp()` or `getFramesRead()` fail on OpenSL ES
+  (the earlier note that OpenSL ES has no frame counts or time stamps was not borne out by the headers).
 
 **9. A USB driver of the program's own.** eXtream's USB Audio Player PRO and USB Audio Recorder PRO describe their own
 USB driver, which bypasses Android's audio system (Android 3.1 or later, USB host, kernel support for isochronous
