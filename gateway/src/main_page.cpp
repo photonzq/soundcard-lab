@@ -729,7 +729,9 @@ void main_send_traces() {
     if (!spectrogram_take(&g_sgram, &rows, &flags, &t0) || !view_wanted(V_SPECTROGRAM)) return;
     const Spectrogram& sg = g_sgram;
     const uint32_t bins = spectrogram_bins(&sg);
-    std::string data = bin_header(KIND_SPECTROGRAM, 1, bins, 0, 0.0, sg.rate / sg.nfft);
+    // the levels as 16-bit integers of 0.01 dB (flag kBinSgramCentiDb): half the bytes of 32-bit floats, within
+    // 0.005 dB, under a sixth of the finest colour step (framework_plan.md, Section 162; the user's choice)
+    std::string data = bin_header(KIND_SPECTROGRAM, 1, bins, kBinSgramCentiDb, 0.0, sg.rate / sg.nfft);
     // the spectrogram's extension: rows, channel, row interval, time of the first row; the rows' flags padded to 4
     bin_append_u32(&data, static_cast<uint32_t>(flags.size()));
     bin_append_u32(&data, sg.channel);
@@ -737,7 +739,7 @@ void main_send_traces() {
     bin_append_f64(&data, t0);
     data.append(reinterpret_cast<const char*>(flags.data()), flags.size());
     data.append((4 - flags.size() % 4) % 4, '\0');
-    bin_append_f32s(&data, rows.data(), rows.size());
+    bin_append_centi_db(&data, rows.data(), rows.size());
     // a time series: gathered for a page's rate into one message, its oldest dropped beyond the page's budget, the
     // next rows after a drop marked as a break (interfaces.md, Section 8.11)
     send_view_series(V_SPECTROGRAM, SERIES_SPECTROGRAM, std::move(data), true);

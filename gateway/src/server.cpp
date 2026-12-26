@@ -116,17 +116,20 @@ static void enter_line(SendQueue* q, SendMsg m) {
     q->line.push_back(std::move(m));
 }
 
-// A spectrogram message's layout (interfaces.md, Section 8): kind 3, the bins at byte 8, the rows at byte 32, the rows'
-// flags from byte 56 padded to a multiple of 4, then rows x bins 32-bit floats; false for anything else.
+// A spectrogram message's layout (interfaces.md, Section 8): kind 3, the bins at byte 8, the flags at byte 12, the rows
+// at byte 32, the rows' flags from byte 56 padded to a multiple of 4, then rows x bins levels, 16-bit integers of
+// 0.01 dB with the flag kBinSgramCentiDb and 32-bit floats without it; false for anything else. Two messages of the
+// two forms differ in their flags and are never joined (spectrogram_joinable).
 static bool sgram_layout(const std::string& s, uint32_t* rows, size_t* data_at) {
     if (s.size() < 56) return false;
-    uint32_t kind, bins, n;
+    uint32_t kind, bins, flags, n;
     std::memcpy(&kind, s.data(), 4);
     std::memcpy(&bins, s.data() + 8, 4);
+    std::memcpy(&flags, s.data() + 12, 4);
     std::memcpy(&n, s.data() + 32, 4);
     if (kind != KIND_SPECTROGRAM || n > s.size() || bins > s.size()) return false;
-    const size_t at = 56 + size_t{n} + (4 - n % 4) % 4;
-    if (s.size() != at + size_t{n} * bins * 4) return false;
+    const size_t at = 56 + size_t{n} + (4 - n % 4) % 4, size = (flags & kBinSgramCentiDb) ? 2 : 4;
+    if (s.size() != at + size_t{n} * bins * size) return false;
     *rows = n;
     *data_at = at;
     return true;

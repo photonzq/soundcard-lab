@@ -627,7 +627,7 @@ header, little-endian:
 | 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1), 7 the scope's persistence picture (Section 24.5), 8 the histogram of the samples (Section 29), 9 the X–Y window's picture (Section 33.5), 10 the zoom spectrum's average and record in progress and 11 its rows (Section 40.4) |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
-| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5); bit 17, persistence picture: its fade, rate and rows touched follow, and its bytes start at 88 (Section 24.5); bit 18, persistence picture: its bytes (zero-run coded when bit 16 is set) are deflated in the zlib format, to be inflated first (Section 24.5); bit 19, X-Y picture: the frames it holds follow the rows touched as a 64-bit float, and its bytes start at 96 (Sections 24.5 and 33.5); bit 20, scope (kind 1), never with bit 0: the values hold $m$ frames before the span and $m$ after it, $m$ in bits 24 to 31 (20 from the engine), so that `points` counts the span's frames and $2m$ and `x0` stays the time of the span's first frame, value $m + i$ lying at $x_0 + i\,\Delta x$ (the engine's result flag bit 11, Section 10; framework_plan.md, Section 155.11) |
+| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5); bit 17, persistence picture: its fade, rate and rows touched follow, and its bytes start at 88 (Section 24.5); bit 18, persistence picture: its bytes (zero-run coded when bit 16 is set) are deflated in the zlib format, to be inflated first (Section 24.5); bit 19, X-Y picture: the frames it holds follow the rows touched as a 64-bit float, and its bytes start at 96 (Sections 24.5 and 33.5); bit 20, scope (kind 1), never with bit 0: the values hold $m$ frames before the span and $m$ after it, $m$ in bits 24 to 31 (20 from the engine), so that `points` counts the span's frames and $2m$ and `x0` stays the time of the span's first frame, value $m + i$ lying at $x_0 + i\,\Delta x$ (the engine's result flag bit 11, Section 10; framework_plan.md, Section 155.11); bit 21, spectrogram rows (kind 3): the levels are 16-bit integers in hundredths of a dB (below; framework_plan.md, Section 162) |
 | 16 | `x0` | 64-bit float | Scope: time of the first value in s, relative to the trigger; spectrum: frequency of the first bin in Hz |
 | 24 | `dx` | 64-bit float | Spacing of the values in s or Hz |
 
@@ -680,7 +680,13 @@ width in Hz, and the header continues:
 | 48 | `time0` | 64-bit float | Time of the first row in s: engine index of the end of its data divided by the sample rate |
 | 56 | `flags` | `rows` bytes, then zeros to a multiple of 4 | Bit 0: the data before this row do not follow on (a break) |
 
-followed by `rows` × `points` 32-bit floats in dBFS, row after row, the oldest first.
+followed by `rows` × `points` levels in dBFS, row after row, the oldest first: with the header's flag bit 21, which
+the gateway sets, 16-bit signed integers in hundredths of a dB, each level rounded to the nearest, half away from zero,
+NaN and anything below $-327.68$ dB as $-32768$ and anything above $327.67$ dB as $32767$, so that the floor of
+$-300$ dBFS is $-30000$ (`bin_append_centi_db` in `gateway/src/gw_core.cpp`; framework_plan.md, Section 162); without
+it 32-bit floats, which the main page takes too. The queue joins rows of one form only (Section 8.11). The main page
+keeps the rows in the same 16-bit integers, codes rows of floats as the gateway would, and hands the 3D window its
+rows as 32-bit floats in dB (Section 35.2).
 
 **Sending to pages.** The gateway never waits for a page. Each page has a queue and a thread of its own that writes
 it to the page's WebSocket; a broadcast only puts the message in the queues, and a slow or frozen page holds up neither
@@ -3031,8 +3037,10 @@ changes.
   `drawSpectrogram` calls `glArea.flush()` at its end, which draws what was recorded.
 - **The picture.** Each kept row is reduced to the plot's pixel columns as for the 2D canvas (`sgColumns`, `sgReduce`:
   the largest bin of each column, or two bins interpolated where a bin is wider than a column) straight into its slot of
-  the store of a texture of F columns by `cap` rows (R32F), and the rows given since the last draw are uploaded at the
-  draw, one `texSubImage2D` for each run of slots (framework_plan.md, Section 156.17). The colour map's 256 colours are
+  the store of a texture of F columns by `cap` rows, in the rows' 16-bit codes of 0.01 dB (R16I, read with an
+  `isampler2D`; the interpolation rounded to the nearest code; framework_plan.md, Section 162), and the rows given since
+  the last draw are uploaded at the draw, one `texSubImage2D` for each run of slots (framework_plan.md, Section 156.17).
+  The shader takes the largest code of the pixel's rows and turns it into dB. The colour map's 256 colours are
   a 256 by 1 texture. At each draw one rectangle covers the plot area; for each pixel the fragment shader takes the rows
   whose centres fall into its pixel row (the nearest row where none does), the largest level among them, and the colour
   by `sgPaintRow`'s rule: Top, Bottom and the offset, or the linear scale. A change of the colour scale or the colour

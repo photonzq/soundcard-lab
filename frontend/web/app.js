@@ -19,6 +19,17 @@ const FLAG_DEFLATE = 1 << 18;    // a persistence picture's bytes are deflated (
 const FLAG_FRAMES_HELD = 1 << 19;  // a picture carries what it holds: frames (X-Y), traces (scope); Sections 24.5, 33.5
 const SGRAM_MAX_BYTES = 64 * 1024 * 1024;  // memory for the spectrogram's rows
 const SGRAM_MAX_ROWS = 4096;
+// The spectrogram's levels as 16-bit integers of SG_DB dB, the header's flag bit 21 (interfaces.md, Section 8;
+// framework_plan.md, Section 162, the user's choice): the gateway sends them so and the page keeps them so.
+const SG_CDB_FLAG = 1 << 21, SG_DB = 0.01;
+// A level in dB coded as the gateway codes it (gateway/src/gw_core.cpp, bin_append_centi_db): to the nearest code,
+// half away from zero; NaN and anything below -327.68 dB to -32768, anything above 327.67 dB to 32767.
+function sgCode(v) {
+    const c = v * 100;
+    if (!(c > -32768.5)) return -32768;
+    if (c >= 32767) return 32767;
+    return c < 0 ? -Math.round(-c) : Math.round(c);
+}
 
 let ws = null;
 let synced = false;  // controls set from the gateway's first state message
@@ -1102,9 +1113,11 @@ function splitSignedCross(f) {
 
 function sgReset(bins, dx, rowInterval, channel) {
     const want = Math.ceil(parseFloat($("sg-history").value) / rowInterval);
-    sg.cap = Math.max(16, Math.min(SGRAM_MAX_ROWS, want, Math.floor(SGRAM_MAX_BYTES / (4 * bins))));
+    sg.cap = Math.max(16, Math.min(SGRAM_MAX_ROWS, want, Math.floor(SGRAM_MAX_BYTES / (2 * bins))));
     sg.bins = bins; sg.dx = dx; sg.rowInterval = rowInterval; sg.channel = channel;
-    sg.rows = new Float32Array(sg.cap * bins);
+    // the levels kept as 16-bit integers of 0.01 dB (SG_DB), as the gateway sends them: twice the rows of 32-bit
+    // floats in the same memory where SGRAM_MAX_BYTES binds (framework_plan.md, Section 162)
+    sg.rows = new Int16Array(sg.cap * bins);
     sg.flags = new Uint8Array(sg.cap);
     sg.rowMax = new Float32Array(sg.cap);  // each slot's largest level, kept as its row arrives (linear Auto's top)
     sg.head = 0; sg.count = 0; sg.total = 0;
@@ -1147,17 +1160,19 @@ function sgColumns(F) {
     }
 }
 
-// A kept row reduced to the F columns (sgColumns), into out: the same reduction as sgPaintRow's, for WebGL's texture.
+// A kept row reduced to the F columns (sgColumns), into out: the same reduction as sgPaintRow's, for WebGL's texture,
+// in the rows' own 16-bit codes of 0.01 dB (the largest code is the largest level; an interpolation is rounded to the
+// nearest code), which the shader turns into dB (sgramgl.js).
 function sgReduce(slot, out) {
     const F = sg.F, b0 = slot * sg.bins, r = sg.rows;
     for (let c = 0; c < F; c++) {
         let v;
         if (sg.hi[c] >= 0) {
-            v = -Infinity;
+            v = -32768;
             for (let i = sg.lo[c]; i <= sg.hi[c]; i++) if (r[b0 + i] > v) v = r[b0 + i];
         } else {
             const i = sg.lo[c], w = sg.w[c];
-            v = (1 - w) * r[b0 + i] + w * r[b0 + i + 1];
+            v = Math.round((1 - w) * r[b0 + i] + w * r[b0 + i + 1]);
         }
         out[c] = v;
     }
@@ -1182,8 +1197,9 @@ function sgPaintRow(slot) {
             for (let i = sg.lo[c]; i <= sg.hi[c]; i++) if (r[b0 + i] > v) v = r[b0 + i];
         } else {
             const i = sg.lo[c], w = sg.w[c];
-            v = (1 - w) * r[b0 + i] + w * r[b0 + i + 1];
+            v = Math.round((1 - w) * r[b0 + i] + w * r[b0 + i + 1]);  // to the nearest code, as sgReduce for WebGL
         }
+        v *= SG_DB;  // the code in dB
         const j = 4 * Math.max(0, Math.min(255, Math.round(kl ? kl * Math.pow(10, v / 20) : (v - bottom) * k)));
         d[4 * c] = lut[j]; d[4 * c + 1] = lut[j + 1]; d[4 * c + 2] = lut[j + 2]; d[4 * c + 3] = 255;
     }
@@ -1267,19 +1283,31 @@ function sgAddRows(buf) {
     const dv = new DataView(buf);
     const bins = dv.getUint32(8, true), dx = dv.getFloat64(24, true);
     const nrows = dv.getUint32(32, true), channel = dv.getUint32(36, true), rowInterval = dv.getFloat64(40, true);
-    const flags = new Uint8Array(buf, 56, nrows);
-    const data = new Float32Array(buf, 56 + nrows + ((4 - nrows % 4) % 4), nrows * bins);
+    const flags = new Uint8Array(buf, 56, nrows), at = 56 + nrows + ((4 - nrows % 4) % 4);
+    // the levels as the gateway sends them, 16-bit integers of 0.01 dB (the header's flag SG_CDB_FLAG), or 32-bit
+    // floats in dB, coded here as the gateway codes them (framework_plan.md, Section 162)
+    const coded = (dv.getUint32(12, true) & SG_CDB_FLAG) !== 0;
+    const data = coded ? new Int16Array(buf, at, nrows * bins) : new Float32Array(buf, at, nrows * bins);
     if (bins !== sg.bins || dx !== sg.dx || rowInterval !== sg.rowInterval || channel !== sg.channel)
         sgReset(bins, dx, rowInterval, channel);
     // With the tab hidden nothing is drawn, so the rows are kept with their maxima alone and the first draw after the
     // tab shows again reduces every kept row (framework_plan.md, Section 156.18, the user's choice).
     const painted = sg.key !== "" && sgramPlot.visible && !document.hidden;
     for (let j = 0; j < nrows; j++) {
-        const row = data.subarray(j * bins, (j + 1) * bins);
-        sg.rows.set(row, sg.head * bins);
-        let max = -Infinity;  // the row's largest level, kept with its slot for linear Auto's top (sgPrepare)
-        for (let i = 0; i < bins; i++) if (row[i] > max) max = row[i];
-        sg.rowMax[sg.head] = max;
+        const o = sg.head * bins, d0 = j * bins;
+        let max = -32768;  // the row's largest code, kept in dB with its slot for linear Auto's top (sgPrepare)
+        if (coded) {
+            const row = data.subarray(d0, d0 + bins);
+            sg.rows.set(row, o);
+            for (let i = 0; i < bins; i++) if (row[i] > max) max = row[i];
+        } else {
+            for (let i = 0; i < bins; i++) {
+                const q = sgCode(data[d0 + i]);
+                sg.rows[o + i] = q;
+                if (q > max) max = q;
+            }
+        }
+        sg.rowMax[sg.head] = max * SG_DB;
         sg.flags[sg.head] = flags[j];
         if (painted) sgPaintRow(sg.head);
         sg.head = (sg.head + 1) % sg.cap;
@@ -1624,8 +1652,14 @@ function forwardWaterfall(buf) {
     const dv = new DataView(buf);
     const bins = dv.getUint32(8, true), dx = dv.getFloat64(24, true), rows = dv.getUint32(32, true);
     const channel = dv.getUint32(36, true), rowInterval = dv.getFloat64(40, true);
-    const flags = new Uint8Array(buf, 56, rows).slice();
-    const data = new Float32Array(buf, 56 + rows + ((4 - rows % 4) % 4), rows * bins).slice();
+    const flags = new Uint8Array(buf, 56, rows).slice(), at = 56 + rows + ((4 - rows % 4) % 4), n = rows * bins;
+    // the window takes levels in dB as 32-bit floats (interfaces.md, Section 35.2): 16-bit codes are turned into them
+    let data;
+    if ((dv.getUint32(12, true) & SG_CDB_FLAG) !== 0) {
+        const q = new Int16Array(buf, at, n);
+        data = new Float32Array(n);
+        for (let i = 0; i < n; i++) data[i] = q[i] * SG_DB;
+    } else data = new Float32Array(buf, at, n).slice();
     postWaterfall(Object.assign({type: "scm-wf-rows", history: false, seq: 0, bins, dx, rowInterval, channel, rows,
                                  flags, data}, wfContext()), [flags.buffer, data.buffer]);
 }
@@ -1640,7 +1674,8 @@ function postWaterfallSlices(want, every, seq) {
     const slot = j => (sg.head - sg.count + j + sg.cap) % sg.cap;
     picks.forEach((j, r) => {
         for (let i = Math.max(1, j - k + 1); i <= j; i++) if (sg.flags[slot(i)] & 1) flags[r] = 1;
-        data.set(sg.rows.subarray(slot(j) * bins, (slot(j) + 1) * bins), r * bins);
+        const q = slot(j) * bins, o = r * bins;
+        for (let i = 0; i < bins; i++) data[o + i] = sg.rows[q + i] * SG_DB;  // the kept codes in dB
     });
     postWaterfall(Object.assign({type: "scm-wf-rows", history: true, seq, bins, dx: sg.dx, rowInterval: sg.rowInterval,
                                  channel: sg.channel, rows, flags, data}, wfContext()), [flags.buffer, data.buffer]);
@@ -4256,7 +4291,7 @@ function sgCursor() {
         // it can cover several bins in frequency and several row centres in time.
         const bin = Math.max(0, Math.min(sg.bins - 1, Math.round(fr / sg.dx)));
         const s = sgScale();  // the channel's level in the units chosen, or its rms amplitude (Section 96)
-        const v = sg.rows[slot * sg.bins + bin] + s.off;
+        const v = sg.rows[slot * sg.bins + bin] * SG_DB + s.off;  // the kept code in dB, then the unit's offset
         parts.push(s.lin ? linCell(ampOf(v, s.ref), s.linUnit) : fnum(v, 3, 1, true) + " " + s.unit);
     }
     writeReadout(P, out, parts, "spectrogram");
@@ -4514,8 +4549,11 @@ function drawSlices() {
                 const slot = (sg.head - 1 - k + sg.cap) % sg.cap;
                 c.strokeStyle = colour;
                 c.lineWidth = 1;
-                spectrumPath(P, vax, X, db => Y(lv(db + s.off)), {x0: 0, dx: sg.dx, points: sg.bins},
-                             sg.rows.subarray(slot * sg.bins, (slot + 1) * sg.bins), true);
+                // the row's codes in dB, in a scratch row kept for the next draw
+                if (!sg.sliceRow || sg.sliceRow.length !== sg.bins) sg.sliceRow = new Float32Array(sg.bins);
+                for (let i = 0, q = slot * sg.bins; i < sg.bins; i++) sg.sliceRow[i] = sg.rows[q + i] * SG_DB;
+                spectrumPath(P, vax, X, db => Y(lv(db + s.off)), {x0: 0, dx: sg.dx, points: sg.bins}, sg.sliceRow,
+                             true);
                 c.stroke();
             }
             P.unclip();
@@ -4544,7 +4582,7 @@ function drawSlices() {
                 c.strokeStyle = colour;
                 c.lineWidth = 1;
                 valuePath(P, sg.count, j => X((sg.total - sg.count + j) * sg.rowInterval),
-                          j => lv(sg.rows[((first + j) % sg.cap) * sg.bins + bin] + s.off), Y);
+                          j => lv(sg.rows[((first + j) % sg.cap) * sg.bins + bin] * SG_DB + s.off), Y);
                 c.stroke();
             }
             P.unclip();

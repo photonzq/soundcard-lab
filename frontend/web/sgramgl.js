@@ -7,7 +7,8 @@
 // elements of the page (the user's choice).
 //
 // The picture: the levels of the kept rows, reduced to the plot's pixel columns by the page (sgColumns), in a texture
-// of F columns by cap rows used as a ring (R32F, read with texelFetch). New rows upload together at flush. At each draw
+// of F columns by cap rows used as a ring (R16I, codes of 0.01 dB, read with texelFetch; framework_plan.md, Section
+// 162). New rows upload together at flush. At each draw
 // one rectangle covers the plot area; its fragment shader finds the rows whose centres fall into its pixel row, takes
 // the largest level among them (the user's choice; the 2D copy takes the nearest row), and turns it into a colour by
 // the page's rule (app.js, sgPaintRow: Top, Bottom and the offset, or the linear scale) and the colour map's 256
@@ -50,7 +51,7 @@ void main() { o = vc; }`;
     const PICTURE_FS = `#version 300 es
 precision highp float;
 precision highp int;
-uniform highp sampler2D levels;   // R32F: F columns by cap rows, a ring; slot head - 1 the newest
+uniform highp isampler2D levels;  // R16I: F columns by cap rows of 0.01 dB codes, a ring; slot head - 1 the newest
 uniform highp sampler2D lut;      // RGBA8: 256 by 1, the colour map
 uniform vec2 tile0, invScale, tileSize;  // invScale: CSS px per device px of the tile (1 / its scale)
 uniform vec4 area;                // the plot area: left, top, width, height (CSS px)
@@ -83,14 +84,15 @@ void main() {
     j1 = min(j1, count);
     if (j1 <= j0) { o = plot; return; }
     // the newest of them first, then one slot back at a time with a wrap: no remainder for each read
-    float v = -3.0e38;
+    int q = -32768;  // the largest code, then its level in dB: codes rise with the level
     int slot = head - 1 - j0;
     if (slot < 0) slot += cap;  // head < cap and j0 < count <= cap: one wrap at most
     for (int i = 0; i < 4096; ++i) {
         if (j0 + i >= j1) break;
-        v = max(v, texelFetch(levels, ivec2(col, slot), 0).r);
+        q = max(q, texelFetch(levels, ivec2(col, slot), 0).r);
         slot = slot == 0 ? cap - 1 : slot - 1;
     }
+    float v = float(q) * 0.01;
     float idx = lin ? kl * pow(10.0, v / 20.0) : (v - bottom) * k;
     // clamped while a float, then converted: an index beyond the range of int (a linear Top of 1e-9 FS under a level
     // of 0 dBFS gives about 1.8e11) has no defined conversion to int, so that a clamp after it could not be relied on
@@ -404,10 +406,12 @@ void main() {
             alloc(F, cap) {
                 if (F === texF && cap === texCap) return;
                 gl.bindTexture(gl.TEXTURE_2D, levels);
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, F, cap, 0, gl.RED, gl.FLOAT, null);
+                // 16-bit integer codes of 0.01 dB, the page's own (app.js, SG_DB; framework_plan.md, Section 162, the
+                // user's choice): half the memory of 32-bit floats and of each read, exact to the code
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16I, F, cap, 0, gl.RED_INTEGER, gl.SHORT, null);
                 texF = F;
                 texCap = cap;
-                mirror = new Float32Array(F * cap);
+                mirror = new Int16Array(F * cap);
                 dirty = new Uint8Array(cap);
                 dirtyList = [];
             },
@@ -477,7 +481,7 @@ void main() {
             dirtyList.sort((a, b) => a - b);
             gl.bindTexture(gl.TEXTURE_2D, levels);
             let s0 = dirtyList[0], n = 1;
-            const send = () => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, s0, texF, n, gl.RED, gl.FLOAT,
+            const send = () => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, s0, texF, n, gl.RED_INTEGER, gl.SHORT,
                                                 mirror.subarray(s0 * texF, (s0 + n) * texF));
             for (let i = 1; i < dirtyList.length; i++) {
                 if (dirtyList[i] === s0 + n) { n++; continue; }

@@ -561,6 +561,44 @@ check("new history length: rows cleared", sg.count, 0, 0);
     sandbox.document.hidden = false;
     run("requestDraw('spectrogram')");
     check("  shown again, the first draw reduces every kept row: the key set again (1 = yes)", sg.key !== "" ? 1 : 0, 1, 0);
+    // The levels in 16 bits (framework_plan.md, Section 162): the gateway sends 16-bit integers of 0.01 dB with the
+    // header's flag bit 21, which the ring keeps as they came; rows of 32-bit floats are coded as the gateway codes
+    // them (gw_core.cpp, bin_append_centi_db), so that both forms of the same levels leave the same ring.
+    {
+        const sgRows16 = codes => {  // one row of the given codes in every bin but bin 100, which holds the next
+            const b = new ArrayBuffer(56 + 4 + 2 * bins), v = new DataView(b);
+            v.setUint32(0, 3, true); v.setUint32(4, 1, true); v.setUint32(8, bins, true);
+            v.setUint32(12, 1 << 21, true);
+            v.setFloat64(16, 0, true); v.setFloat64(24, 48000 / 2048, true); v.setUint32(32, 1, true);
+            v.setUint32(36, 0, true); v.setFloat64(40, 512 / 48000, true); v.setFloat64(48, 1.0, true);
+            const r = new Int16Array(b, 60, bins);
+            r.fill(codes[0]);
+            r[100] = codes[1];
+            return b;
+        };
+        const newest = () => (sg.head - 1 + sg.cap) % sg.cap;
+        check("16-bit levels: the ring holds 16-bit integers (1 = Int16Array)",
+              run("sg.rows instanceof Int16Array") ? 1 : 0, 1, 0);
+        run("sgAddRows")(sgRows16([-12000, -1234]));
+        const n0 = newest() * bins;
+        check("  a row of codes kept as it came: -12000 and, at bin 100, -1234 (1 = yes)",
+              sg.rows[n0] === -12000 && sg.rows[n0 + 100] === -1234 ? 1 : 0, 1, 0);
+        check("  its largest level in dB for linear Auto, -12.34 dBFS", sg.rowMax[newest()], -12.34, 1e-5);
+        const codeOf = level => {  // the code that a row of 32-bit floats leaves in the ring at bin 100
+            run("sgAddRows")(sgRows([level]));
+            return sg.rows[newest() * bins + 100];
+        };
+        const got = [-12.344, -12.346, -12.345, 0.006, NaN, -400, 400].map(codeOf).join(" ");
+        check("  floats coded as the gateway codes them: -12.344, -12.346, -12.345, 0.006, NaN, -400 and 400 dB " +
+              "(1 = -1234 -1235 -1235 1 -32768 -32768 32767)",
+              got === "-1234 -1235 -1235 1 -32768 -32768 32767" ? 1 : 0, 1, 0);
+        run("sgAddRows")(sgRows([-12.34]));
+        const fromFloat = Array.from(sg.rows.subarray(newest() * bins, (newest() + 1) * bins));
+        run("sgAddRows")(sgRows16([-12000, -1234]));
+        const fromCodes = Array.from(sg.rows.subarray(newest() * bins, (newest() + 1) * bins));
+        check("  a row of floats and the same row of codes leave the same ring row (bins that differ)",
+              fromFloat.reduce((n, q, i) => n + (q !== fromCodes[i] ? 1 : 0), 0), 0, 0);
+    }
     elements["sg-laxis"].value = before.laxis;
     fire("sg-laxis");
     elements["sg-top-lin"].value = before.top;
@@ -3855,16 +3893,23 @@ console.log("the 3D waterfall window");
         (winListeners.message || []).forEach(fn => fn({origin, data, source}));
     const posts = type => xyPosted.filter(p => p.m && p.m.type === type);
     // A frame of spectrogram rows (interfaces.md, Section 8): 1025 bins of 23.4375 Hz, 10.67 ms between rows, input 1.
-    const rowsFrame = (nrows, flagBytes, level) => {
-        const bins = 1025, pad = (4 - nrows % 4) % 4;
-        const buf = new ArrayBuffer(56 + nrows + pad + 4 * nrows * bins), dv = new DataView(buf);
-        dv.setUint32(0, 3, true); dv.setUint32(4, 1, true); dv.setUint32(8, bins, true); dv.setUint32(12, 0, true);
+    // coded: the levels as the gateway sends them, 16-bit integers of 0.01 dB with the header's flag bit 21
+    // (framework_plan.md, Section 162); otherwise 32-bit floats
+    const rowsFrame = (nrows, flagBytes, level, coded = false) => {
+        const bins = 1025, pad = (4 - nrows % 4) % 4, size = coded ? 2 : 4;
+        const buf = new ArrayBuffer(56 + nrows + pad + size * nrows * bins), dv = new DataView(buf);
+        dv.setUint32(0, 3, true); dv.setUint32(4, 1, true); dv.setUint32(8, bins, true);
+        dv.setUint32(12, coded ? 1 << 21 : 0, true);
         dv.setFloat64(16, 0, true); dv.setFloat64(24, 48000 / 2048, true);
         dv.setUint32(32, nrows, true); dv.setUint32(36, 0, true); dv.setFloat64(40, 512 / 48000, true);
         dv.setFloat64(48, 1.0, true);
         new Uint8Array(buf, 56, nrows).set(flagBytes);
-        const d = new Float32Array(buf, 56 + nrows + pad, nrows * bins);
-        for (let i = 0; i < d.length; i++) d[i] = level(Math.floor(i / bins));
+        const d = coded ? new Int16Array(buf, 56 + nrows + pad, nrows * bins)
+                        : new Float32Array(buf, 56 + nrows + pad, nrows * bins);
+        for (let i = 0; i < d.length; i++) {
+            const v = level(Math.floor(i / bins));
+            d[i] = coded ? Math.round(100 * v) : v;
+        }
         return buf;
     };
     // The zoom spectrum window (framework_plan.md, Section 99.11; interfaces.md, Section 40.5): the spectrum's Zoom
@@ -3919,6 +3964,13 @@ console.log("the 3D waterfall window");
           rp.m.data[0] === -100 && rp.m.data[1025] === -99 && rp.m.data[2 * 1025 + 7] === -98 ? 1 : 0, 1, 0);
     check("3D waterfall: with the bin width, the row interval and the channel (1 = yes)",
           rp.m.dx === 48000 / 2048 && Math.abs(rp.m.rowInterval - 512 / 48000) < 1e-15 && rp.m.channel === 0 ? 1 : 0, 1, 0);
+    const n16 = posts("scm-wf-rows").length;
+    deliver(rowsFrame(2, [0, 0], r => -100.25 - r, true));
+    const rp16 = posts("scm-wf-rows").at(-1);
+    check("3D waterfall: rows of 16-bit codes (Section 162) go to the window as 32-bit floats in dB, -100.25 and " +
+          "-101.25 (1 = yes)", posts("scm-wf-rows").length - n16 === 1 && rp16.m.data instanceof Float32Array &&
+          rp16.m.data.length === 2 * 1025 && rp16.m.data[0] === -100.25 && rp16.m.data[1025 + 9] === -101.25 ? 1 : 0,
+          1, 0);
     const sc = run("sgScale()");
     check("3D waterfall: with the spectrogram's level offset, shift and unit (1 = yes)",
           rp.m.off === sc.off && rp.m.shift === sc.shift && rp.m.unit === sc.unit ? 1 : 0, 1, 0);

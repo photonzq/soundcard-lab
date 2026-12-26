@@ -3244,4 +3244,5 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `sgram_precision/section162.md` | The text of plan Section 162, as `commit_section162.py` puts it into the plan. | Historical |
 | `sgram_precision/rewrap_md.py` | Wraps a Markdown file's paragraphs and list items at 120 characters without breaking an inline math span, its words checked unchanged; used on `section162.md`. | Reusable |
 | `sgram_precision/fix_eq_order.py` | Section 162's Eqs. 558 and 560 trading numbers so that they rise in reading order, in the plan, the section's text, the figure script and its row here. | Historical |
+| `sgram_precision/commit_sgram16.py` | The 16-bit levels (plan Section 162, the user's L1, P1 and G2): the code, its checks, `interfaces.md` and this row committed through a temporary index; `prepare` makes the commit object to check first, `finish HASH` moves main to it. | Historical |
 | `sgram_precision/commit_section162.py` | Section 162, the figure, the scripts and these rows, committed through a temporary index; a working file is written back only if it still equals HEAD's blob. | Historical |

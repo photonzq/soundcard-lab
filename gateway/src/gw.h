@@ -252,6 +252,11 @@ std::string bin_header(uint32_t kind, uint32_t channels, uint32_t points, uint32
 void bin_append_u32(std::string* s, uint32_t v);
 void bin_append_f64(std::string* s, double v);
 void bin_append_f32s(std::string* s, const float* v, size_t n);
+// The spectrogram's levels (kind 3) as 16-bit signed integers in hundredths of a dB, marked by this bit of the
+// header's flags (interfaces.md, Section 8; framework_plan.md, Section 162): each level rounded to the nearest, half
+// away from zero; NaN and anything below -327.68 dB as -32768, anything above 327.67 dB as 32767.
+constexpr uint32_t kBinSgramCentiDb = 1u << 21;
+void bin_append_centi_db(std::string* s, const float* v, size_t n);
 
 // Running the gateway (main.cpp): the settings and routes, the main loop until G->quit, and the end.
 void gw_init(double fps);

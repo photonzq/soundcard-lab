@@ -117,21 +117,47 @@ struct Rows {
     std::vector<int> flags;
 };
 
+// The same rows with their levels as 16-bit integers of 0.01 dB, as the gateway sends them (the header's flag
+// kBinSgramCentiDb; framework_plan.md, Section 162).
+static std::string rows_msg16(uint32_t bins, uint32_t first, uint32_t n) {
+    std::string s = bin_header(3, 1, bins, kBinSgramCentiDb, 0.0, 24.0);
+    bin_append_u32(&s, n);
+    bin_append_u32(&s, 0);
+    bin_append_f64(&s, 0.01);
+    bin_append_f64(&s, first * 0.01);
+    s.append(n, '\0');
+    s.append((4 - n % 4) % 4, '\0');
+    for (uint32_t r = 0; r < n; ++r) {
+        std::vector<float> row(bins, static_cast<float>(first + r));
+        bin_append_centi_db(&s, row.data(), row.size());
+    }
+    return s;
+}
+
+// The rows of a spectrogram message of either form: each row's first level as its id, and its flag.
 static bool parse_rows(const std::string& s, Rows* out) {
     if (s.size() < 56) return false;
-    uint32_t kind, n;
+    uint32_t kind, flags, n;
     std::memcpy(&kind, s.data(), 4);
     std::memcpy(&out->bins, s.data() + 8, 4);
+    std::memcpy(&flags, s.data() + 12, 4);
     std::memcpy(&n, s.data() + 32, 4);
     std::memcpy(&out->time0, s.data() + 48, 8);
-    const size_t at = 56 + n + (4 - n % 4) % 4;
-    if (kind != 3 || s.size() != at + static_cast<size_t>(n) * out->bins * 4) return false;
+    const size_t at = 56 + n + (4 - n % 4) % 4, size = (flags & kBinSgramCentiDb) ? 2 : 4;
+    if (kind != 3 || s.size() != at + static_cast<size_t>(n) * out->bins * size) return false;
     out->ids.clear();
     out->flags.clear();
     for (uint32_t r = 0; r < n; ++r) {
-        float v;
-        std::memcpy(&v, s.data() + at + static_cast<size_t>(r) * out->bins * 4, 4);
-        out->ids.push_back(static_cast<int>(v));
+        const char* p = s.data() + at + static_cast<size_t>(r) * out->bins * size;
+        if (size == 2) {
+            int16_t q;
+            std::memcpy(&q, p, 2);
+            out->ids.push_back(q / 100);
+        } else {
+            float v;
+            std::memcpy(&v, p, 4);
+            out->ids.push_back(static_cast<int>(v));
+        }
         out->flags.push_back(static_cast<unsigned char>(s[56 + r]));
     }
     return true;
@@ -372,6 +398,36 @@ static void check_rows_rate() {
     check_bool("not joinable: another row interval",
                spectrogram_joinable(rows_msg(4, 0, 1), rows_msg(4, 1, 1, 0, 0.02)), false);
     check_bool("not joinable: not a spectrogram message", spectrogram_joinable(rows_msg(4, 0, 1), body(1, 76)), false);
+    // The levels as 16-bit integers of 0.01 dB (framework_plan.md, Section 162): half the bytes, joined as the floats
+    // are, never with a message of floats.
+    check_int("16-bit rows: 256 bins in 572 bytes, against 1084 as floats",
+              static_cast<long long>(rows_msg16(256, 0, 1).size()), 572);
+    check_bool("16-bit rows: joinable among themselves", spectrogram_joinable(rows_msg16(4, 0, 1), rows_msg16(4, 7, 3)),
+               true);
+    check_bool("16-bit rows: not joinable with rows of floats (the flag differs)",
+               spectrogram_joinable(rows_msg(4, 0, 1), rows_msg16(4, 1, 1)), false);
+    const SendMsg parts16[2] = {msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg16(4, 1, 1), true),
+                                msg(SEND_SERIES, SERIES_SPECTROGRAM, rows_msg16(4, 2, 2), true)};
+    Rows j16;
+    const bool p16 = parse_rows(spectrogram_join(parts16, 2), &j16);
+    check_text("16-bit rows joined: 4 bins, rows 1 2 3, their 16-bit levels in 56 + 4 + 24 bytes",
+               p16 && j16.ids.size() == 3 ? std::to_string(j16.bins) + ": " + std::to_string(j16.ids[0]) + " " +
+               std::to_string(j16.ids[1]) + " " + std::to_string(j16.ids[2]) + ", " +
+               std::to_string(spectrogram_join(parts16, 2).size()) : "", "4: 1 2 3, 84");
+    // each level to the nearest 0.01 dB, half away from zero; NaN and anything below the range to -32768, above it to
+    // 32767 (gw.h, bin_append_centi_db)
+    const float levels[] = {-300.0f, 3.0f, -12.344f, -12.346f, 0.006f, -327.68f, NAN, -400.0f, 400.0f};
+    const int16_t want[] = {-30000, 300, -1234, -1235, 1, -32768, -32768, -32768, 32767};
+    std::string codes;
+    bin_append_centi_db(&codes, levels, 9);
+    std::string coded, wanted;
+    for (int i = 0; i < 9; ++i) {
+        int16_t q;
+        std::memcpy(&q, codes.data() + 2 * i, 2);
+        coded += (i ? " " : "") + std::to_string(q);
+        wanted += (i ? " " : "") + std::to_string(want[i]);
+    }
+    check_text("16-bit levels of -300, 3, -12.344, -12.346, 0.006, -327.68, NaN, -400 and 400 dB", coded, wanted);
     check_int("once the rows went at 0.2 s, nothing waits in the backlog",
               static_cast<long long>(c.backlog_bytes), 0);
 }

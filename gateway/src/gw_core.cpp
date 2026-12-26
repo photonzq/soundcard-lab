@@ -260,6 +260,17 @@ std::string bin_header(uint32_t kind, uint32_t channels, uint32_t points, uint32
 void bin_append_u32(std::string* s, uint32_t v) { s->append(reinterpret_cast<const char*>(&v), 4); }
 void bin_append_f64(std::string* s, double v) { s->append(reinterpret_cast<const char*>(&v), 8); }
 void bin_append_f32s(std::string* s, const float* v, size_t n) { s->append(reinterpret_cast<const char*>(v), 4 * n); }
+void bin_append_centi_db(std::string* s, const float* v, size_t n) {
+    const size_t at = s->size();
+    s->resize(at + 2 * n);
+    char* out = &(*s)[at];
+    for (size_t i = 0; i < n; ++i) {
+        const double c = 100.0 * static_cast<double>(v[i]);
+        // the comparisons are false for NaN, which goes to the lowest code with the levels below the range
+        const int16_t q = !(c > -32768.5) ? INT16_MIN : c >= 32767.0 ? INT16_MAX : static_cast<int16_t>(std::lround(c));
+        std::memcpy(out + 2 * i, &q, 2);
+    }
+}
 
 void gw_send_frame(int view, const std::string& data, int64_t first_index, int64_t end_index) {
     g_cached[view] = std::make_shared<const std::string>(data);
