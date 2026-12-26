@@ -1025,11 +1025,10 @@ function drawSpectrum() {
 
 // ---- spectrogram ------------------------------------------------------------------------------------------------------
 //
-// The rows are kept as they arrive (dBFS per bin) in a ring of `cap` rows, and painted into an image of F frequency
-// pixels by `cap` rows, F being the plot's extent along the frequency axis in device pixels. A new row paints one image
-// row; a change of size, axis, colour map or colour scale repaints the image from the kept rows. Drawing puts the image
-// into the plot with a transform for the orientation: waterfall (frequency across, newest row at the top) or classic
-// (time across with the newest row at the right, frequency up).
+// Keep the original dBFS bins for the cursor, slices and changes of frequency axis. The display ring has the same
+// slots, each reduced to F frequency pixels. Canvas 2D stores colours there and WebGL stores levels, so only Canvas
+// needs to repaint the rows for a new colour scale. Both use head for the next write and count for the valid rows.
+// Age zero (head - 1, wrapped) is at the top in waterfall and at the right in classic, where frequency runs up.
 
 const sg = {
     bins: 0, dx: 0, rowInterval: 0, channel: 0, cap: 0,
@@ -1042,9 +1041,8 @@ const sg = {
 sg.ictx = sg.img.getContext("2d");
 
 // The spectrogram drawn by WebGL2 (sgramgl.js; framework_plan.md, Section 156.9), as the display settings choose
-// (display.js, gl): Automatic where the browser draws WebGL on a graphics processor (failIfMajorPerformanceCaveat),
-// WebGL wherever WebGL2 exists, 2D never. Whether WebGL2 can draw is asked once for each kind; a lost context goes
-// back to the 2D drawing until the choice changes.
+// (display.js, gl). Automatic asks the browser to reject a major performance caveat. WebGL accepts either kind of
+// context and 2D skips the probe. Each probe result is cached. Context loss selects 2D until a display change.
 const sgGl = {mode: null, maxAuto: null, maxAny: null, failed: false};
 function sgGlApply() {
     const choice = (typeof ScmDisplay !== "undefined" && ScmDisplay.settings.gl) || "auto";
@@ -1134,6 +1132,8 @@ function sgLut() {
 function sgColumns(F) {
     const ax = freqAxis(inputRate(), sg.dx), at = c => ax.at(sg.f0 + sg.fw * c / F);
     sg.lo = new Int32Array(F); sg.hi = new Int32Array(F); sg.w = new Float32Array(F);
+    // fa <= i * dx < fb puts a bin on a shared edge in just the next column. hi = -1 selects interpolation
+    // at the pixel centre, whose frequency on a log axis is the geometric mean of the edge frequencies.
     for (let c = 0; c < F; c++) {
         const fa = at(c), fb = at(c + 1);
         const ia = Math.ceil(fa / sg.dx), ib = Math.ceil(fb / sg.dx) - 1;
@@ -1199,6 +1199,8 @@ function sgPrepare() {
     sg.fw = waterfall ? R.w / P.pw : R.h / P.ph;
     const place = [R.l, R.t, R.w, R.h, P.m.l, P.m.t, P.pw, P.ph, waterfall].join("/");
     const s = sgScale();  // new units or a new calibration repaint too
+    // Auto follows all bins in the retained history, including those outside the displayed frequency band.
+    // Check before reusing the scale below. Overwriting the oldest row can remove the peak without a new high.
     if (s.lin && s.auto && sg.count > 0) {  // Auto's top from the rows kept (Section 96)
         let max = -Infinity;
         for (let j = 0; j < sg.count; j++) {
@@ -1219,8 +1221,8 @@ function sgPrepare() {
         return sgPrepare();
     }
     if (gl) {
-        // the levels: reduced and uploaded again only when the columns or the rows changed; the colour scale and the
-        // colour map are the shader's uniforms and its 256 colours
+        // sg.key covers the whole display. glColKey tracks the layout and bin mapping, glLutKey the palette.
+        // A matching column key still needs a rebuild if sgAddRows skipped any writes to the display ring.
         sg.key = key;
         sg.scale = s;
         sg.F = F;
@@ -1272,8 +1274,10 @@ function sgAddRows(buf) {
         sg.count = Math.min(sg.count + 1, sg.cap);
         sg.total++;
     }
+    // A skipped write invalidates the reduced levels. A new high can invalidate the scale alone.
+    // sgPrepare also checks for a peak leaving the ring.
     if (!painted) { sg.key = ""; sg.glStale = true; }
-    else if (sg.scale && sg.scale.lin && sg.scale.auto) {  // a row above Auto's top paints every row again
+    else if (sg.scale && sg.scale.lin && sg.scale.auto) {
         let max = -Infinity;
         for (let i = 0; i < data.length; i++) if (data[i] > max) max = data[i];
         if (max > -299 && ampOf(max + sg.scale.off, sg.scale.ref) > sg.scale.aTop * (1 + 1e-9)) sg.key = "";
@@ -4210,6 +4214,8 @@ function sgCursor() {
     const k = Math.floor(age / sg.rowInterval);
     if (sg.count > 0 && k >= 0 && k < sg.count) {
         const slot = (sg.head - 1 - k + sg.cap) % sg.cap;
+        // Report the bin in the row under the pointer. A WebGL pixel can show a stronger neighbour because
+        // it can cover several bins in frequency and several row centres in time.
         const bin = Math.max(0, Math.min(sg.bins - 1, Math.round(fr / sg.dx)));
         const s = sgScale();  // the channel's level in the units chosen, or its rms amplitude (Section 96)
         const v = sg.rows[slot * sg.bins + bin] + s.off;

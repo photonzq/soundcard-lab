@@ -116,7 +116,7 @@ function onEdge(v, size) {
 }
 
 // One drawing context standing for several (a plot's tiles; framework_plan.md, Section 153): a property set or a method
-// called on it is set or called on each, in order; a property read, or a method's value, is the first's (measureText).
+// called on it goes to each in order. Property reads use the first context and calls return the last result.
 // Each tile keeps its own transform, so that the same coordinates land in each where they belong, and a tile keeps only
 // what falls inside it.
 function fanContext(list) {
@@ -151,6 +151,8 @@ const ANSWERING = new Set(["measureText", "createLinearGradient", "createRadialG
 function marginRecorder(out, first) {
     let ops = [], last = null, queued = false;
     const state = new Map();  // the properties set during this record
+    // The records keep their arguments by reference. Arrays compare by contents, canvases and gradients by
+    // identity. Replace a changed image (as drawColourBar does) or reset the record before drawing it again.
     const same = (a, b) => {
         if (a === b) return true;
         if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
@@ -306,6 +308,8 @@ class Plot {
     // which records the 2D calls a page makes there and draws them with its picture (sgramgl.js), or null where WebGL
     // cannot draw; null as the factory draws the plot area in 2D again. The tiles are made again either way.
     useGl(factory) {
+        // split(false) disposes the old area. A caller changing renderers mid-frame must reacquire ctx and
+        // the tile geometry before it can paint into the replacement.
         this.glFactory = factory || null;
         this.split(false);
         this.resize();

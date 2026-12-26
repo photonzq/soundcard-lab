@@ -12,16 +12,22 @@
 //
 // The slices: one strip of 2 (M + 2) vertices for the fills and, for the lines, M - 1 strips of 4 vertices, one a
 // segment, parted by the primitive restart index (drawElementsInstanced; G of Section 156.16, four vertices and eight
-// texture reads a segment where six and twelve were, the same two triangles), drawn once for each place, from the front
-// to the back, with a depth test; the fills pushed back (polygonOffset) so
-// that a slice's own line stays on top of it. The oblique view places them as Wf3d.geometry and Wf3d.drawSlice do, in
-// whole device pixels of the plot area; the perspective view through a camera's matrix (camera below), on a floor as
-// deep as it is wide. The lines are triangles of the 2D drawing's width on the screen, made from each segment's two
-// projected ends. The colours are Wf3d.styles': the channel's colour, or the colour map at the height's share of the
-// slice's full height (a 256 by 1 texture), the fills at 15 or 40 % over the background, the background for the lines
-// look, the marker colour after a break. The perspective view's floor, grid and ticks are segments drawn by a second
-// program, translucent where their colours are, behind the slices.
+// level reads per segment for the same two triangles). Each vertex also reads the slice's break flag. Instances run
+// from the front of the stack to the back with a depth test. A depth bias on the fills keeps a slice's own line on
+// top of it. The oblique view follows Wf3d.geometry and Wf3d.drawSlice in whole device pixels of the plot area.
+// The perspective view projects a square floor through the camera matrix. Both views build triangles from
+// the projected endpoints to match the 2D stroke width on screen. The channel colour or a 256-entry map of
+// normalised height supplies the line colour. A break selects the marker colour. The fills mix 15% of a solid
+// colour or 40% of the mapped colour into the background. In Lines mode a background-coloured fill still writes
+// depth to hide distant lines. A separate program draws the perspective floor, grid and ticks.
 const Wf3dGl = (() => {
+    // k is the place counted from the back, i0 + k the age in the ring. Use places for the number submitted
+    // and n for the geometry so a partly filled stack stays anchored at the back. In oblique view increasing
+    // k decreases depth. In perspective the camera matrix determines which slice is nearer.
+    //
+    // For a perspective line, form its normal after dividing by w and scaling to pixels. An offset of d pixels
+    // is 2*d/tileSize in normalised coordinates. Multiply by the endpoint's own w to add it in clip space
+    // without changing its depth or letting the stroke narrow with distance.
     const SLICE_VS = `#version 300 es
 precision highp float;
 precision highp int;
@@ -183,9 +189,9 @@ void main() { o = vc; }`;
     // ---- the perspective view's camera (framework_plan.md, Section 156.12) ------------------------------------------
     // The box: the floor from -0.5 to 0.5 across (x, the frequency axis) and in depth (z, the back at -0.5), the height
     // boxH up (y). The camera looks at the box's centre from a turn az (degrees, positive to the left of the front) and
-    // an elevation el (degrees above the floor), with a field of view of 35° (vertical, or horizontal where the plot
-    // area is taller than wide, whichever is narrower), at the distance that holds the box's bounding sphere, times
-    // zoom. Matrices are column-major, as WebGL takes them.
+    // an elevation el (degrees above the floor). The vertical field of view is fixed at 35°. Fit the bounding
+    // sphere in the narrower of the two fields. At zoom 1 a ray tangent to the sphere makes a right triangle
+    // with sin(half the narrower angle) = R / dist. Matrices are column-major, as WebGL takes them.
     const FOV = 35 * Math.PI / 180;
     function camera(state, boxH, aspect) {
         const az = state.az * Math.PI / 180, el = state.el * Math.PI / 180;
@@ -291,6 +297,8 @@ void main() { o = vc; }`;
         gl.bindVertexArray(null);
         let M = 0, cap = 0, head = 0, count = 0, mirror = null, dirty = null, dirtyList = [], lutName = "";
 
+        // push writes M levels and their break flag together. Send each dirty slot once even if the ring
+        // wrapped several times while waiting for a frame. The shader reads ages relative to the final head.
         function upload() {
             if (!dirtyList.length) return;
             dirtyList.sort((a, b) => a - b);
@@ -367,10 +375,9 @@ void main() { o = vc; }`;
             c3(u.markerRgb, L.markerRgb);
             // the fills, pushed back so that each slice's own line stays on top, then the lines. One unit of the depth
             // buffer was too little: the depth interpolated at a sample rounds by a few units, and a slice's line lost
-            // samples to its own fill along whole stretches (a pale line in the render check's oblique picture). 64
-            // units (3.8e-6 of the depth range at 24 bits) stay below the depth between two slices, 1 / (places + 1)
-            // in the oblique view and some 1e-5 or more in the perspective view (200 slices, the camera at its
-            // nearest).
+            // samples to its own fill along whole stretches (a pale line in the render check's oblique picture).
+            // The 64 units are the constant part of the bias. Oblique fills have constant depth, spaced by
+            // 1 / (places + 1) in window depth. In perspective the factor of 1 also adds a slope-dependent term.
             gl.enable(gl.POLYGON_OFFSET_FILL);
             gl.polygonOffset(1, 64);
             gl.uniform1i(u.mode, 0);
@@ -382,7 +389,8 @@ void main() { o = vc; }`;
                 gl.drawElementsInstanced(gl.TRIANGLE_STRIP, lineCount, gl.UNSIGNED_INT, 0, p.places);
                 gl.bindVertexArray(empty);
             }
-            // the perspective view's floor, grid and ticks behind the slices, translucent where their colours are
+            // Draw the perspective grid last. LEQUAL lets it meet the floor at equal depth, while nearer slices
+            // hide it. Blend its colours without writing depth so one grid segment cannot mask the next.
             if (p.persp && p.segs && p.segs.count) {
                 gl.useProgram(seg.p);
                 gl.bindVertexArray(segVao);

@@ -7,7 +7,7 @@
 // elements of the page (the user's choice).
 //
 // The picture: the levels of the kept rows, reduced to the plot's pixel columns by the page (sgColumns), in a texture
-// of F columns by cap rows used as a ring (R32F, read with texelFetch); a row is uploaded when it comes. At each draw
+// of F columns by cap rows used as a ring (R32F, read with texelFetch). New rows upload together at flush. At each draw
 // one rectangle covers the plot area; its fragment shader finds the rows whose centres fall into its pixel row, takes
 // the largest level among them (the user's choice; the 2D copy takes the nearest row), and turns it into a colour by
 // the page's rule (app.js, sgPaintRow: Top, Bottom and the offset, or the linear scale) and the colour map's 256
@@ -43,6 +43,10 @@ precision mediump float;
 in vec4 vc;
 out vec4 o;
 void main() { o = vc; }`;
+    // Row j has its centre at age j + 0.5. Solving a0 <= j + 0.5 < a1 gives the two ceil bounds below,
+    // with j1 exclusive. Choose the nearest row for an interval with no centre, then clip to count.
+    // An empty result after clipping is unfilled history. Keep the loop bound in step with
+    // SGRAM_MAX_ROWS in app.js, even when the whole span falls in one device pixel.
     const PICTURE_FS = `#version 300 es
 precision highp float;
 precision highp int;
@@ -115,9 +119,9 @@ void main() {
     }
 
     // ---- whether WebGL2 can draw here -------------------------------------------------------------------------------
-    // caveat: failIfMajorPerformanceCaveat (WebGL 1.0, Section 5.2): no context where the browser would draw WebGL on
-    // the processor (Automatic); without it a software renderer is taken (the user's WebGL). The context is let go at
-    // once (WEBGL_lose_context). Returns MAX_TEXTURE_SIZE, or 0.
+    // Automatic sets failIfMajorPerformanceCaveat. The browser judges the caveat, so this probe reports a
+    // texture dimension limit (or 0 on failure) without identifying the underlying hardware. Release the probe
+    // context immediately, since the plot needs a context on its own tile.
     function available(caveat) {
         if (typeof WebGL2RenderingContext === "undefined" || typeof document === "undefined") return 0;
         try {
@@ -213,8 +217,9 @@ void main() {
 
         // the tile's mapping, from the plot's CSS pixels to its device pixels (plot.js, layoutTiles)
         let sx = 1, sy = 1, x0 = 0, y0 = 0;
-        // the frame's operations in order: runs of solid triangles (x, y, r, g, b, a for each vertex, in vb) and the
-        // picture
+        // vn counts floats in vb (x, y, r, g, b, a), while a solid run's first and count are in vertices.
+        // All runs share one upload. A picture or custom draw ends the current run so a grid or marker drawn
+        // later stays above it, even if the next triangle has the same colour.
         let ops = [], vb = new Float32Array(6 * 1024), vn = 0;
         let textUsed = false, cursorAt = null, lost = false;
         // the 2D state the page sets; dash holds the pattern's positive lengths, read once when it is set
@@ -303,6 +308,9 @@ void main() {
             px[pn] = x; py[pn] = y; pn++;
         };
 
+        // Only the Canvas calls used by these plots are implemented. The tile bounds supply the clip and
+        // Plot.begin paints the background. The page must use picture() or custom() for the data, since
+        // arbitrary transforms, clearRect and drawImage do nothing here. Text always sits above the GL tile.
         const g = {
             isGl: true,
             canvas: cv,
@@ -468,7 +476,8 @@ void main() {
             hz.left = (ox + l) + "px"; hz.top = (oy + y) + "px"; hz.width = w + "px";
         }
 
-        // The slots given since the last draw, one texSubImage2D for each run of neighbouring slots.
+        // Dirty entries are physical slots. Multiple writes before flush leave one entry and the last values
+        // in mirror. Sorting joins neighbouring slots for texSubImage2D, splitting a wrapped run at row zero.
         function upload() {
             if (!dirtyList.length) return;
             dirtyList.sort((a, b) => a - b);
@@ -532,6 +541,8 @@ void main() {
             }
             for (const op of list) {
                 if (op.t === "custom") {
+                    // The waterfall owns its programs and vertex arrays but shares this context. Restore the
+                    // state the subsequent 2D runs rely on even if the custom draw throws.
                     try {
                         op.fn(gl, {x0, y0, sx, sy, width: W, height: H});
                     } catch (e) {

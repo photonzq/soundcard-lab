@@ -8,16 +8,14 @@
 // page asks for the spectrogram's rows even with its spectrogram unticked. The window's own Frequency axis and Level
 // axis are each logarithmic or linear: frequencies on a logarithmic or a linear scale, levels in dB or as amplitudes.
 //
-// Drawing (plan Section 80.3, design B; its functions shared with the zoom spectrum window in wf3d.js): the slices are
-// kept as a picture of the plot area's device pixels with a
-// transparent background. A new slice copies the picture one step toward the front into a second canvas and is drawn
+// Canvas 2D (plan Section 80.3, design B, shared with the zoom spectrum window in wf3d.js) keeps the slices in
+// a transparent picture. A new slice copies the picture one step toward the front into a second canvas and is drawn
 // at the back with the compositing operation destination-over, so that it shows only where no nearer slice has painted
 // (the stroke first, then the fill, which so lies behind its own line). A slice that leaves the front goes on sinking
 // down and to the left with each new slice until it has left the picture (spill): the window keeps those slices too,
 // so that a repaint shows them where the shift has them and the pile at the bottom left moves all the way out instead
-// of vanishing at each repaint (framework_plan.md, Section 80.8). The picture also covers the margins left of the plot
-// area and below it, under the labels and the frame, which are drawn over it, so that a slice past the front sinks on
-// under them and is dropped only once its whole render has passed the margins' outer edges (Section 142.4, case B).
+// of vanishing at each repaint (framework_plan.md, Section 80.8). The stored picture extends under the left and
+// bottom margins. Only the part inside the frame is copied to the plot (Section 142.5).
 // Every slice is drawn again, back to front with source-over (design A), after a change of the settings, the plot's
 // size or the main page's units or axis, and once when no new slice has come for 1 s.
 //
@@ -376,10 +374,9 @@ function draw() {
 
 // ---- the drawing by WebGL2 (framework_plan.md, Sections 156.11 to 156.13; wf3dgl.js) -------------------------------
 
-// As the display settings choose (display.js, wf): Automatic where the browser draws WebGL on a graphics processor
-// (failIfMajorPerformanceCaveat), WebGL wherever WebGL2 exists, 2D never. Whether WebGL2 can draw is asked once for
-// each kind. A lost context, a renderer that cannot be made, or textures too small for the columns or the slices go
-// back to the 2D drawing until the choice changes.
+// The waterfall has its own display setting (display.js, wf). Automatic asks the browser to reject a major
+// performance caveat, WebGL accepts it and 2D skips the probe. Each probe result is cached.
+// Context loss, renderer creation failure or dimensions beyond the texture limit select 2D until a display change.
 const glState = {mode: null, maxAuto: null, maxAny: null, failed: false, r: null, key: "", C: null};
 function glApply() {
     const choice = (typeof ScmDisplay !== "undefined" && ScmDisplay.settings.wf) || "auto";
@@ -434,7 +431,9 @@ function glLevels(s, C, M) {
 }
 // The columns the drawing takes: the oblique view's Mw (columns), or the plot area's width in the perspective view.
 const glColumns = (g, C) => (perspectiveView() ? {M: g.W, C: columnsFor(g.W)} : {M: g.Mw, C});
-// The ring filled again with every slice kept, when its columns, its rows or the slices as a whole changed.
+// slices[0] is newest. Replay from the oldest kept slice so the shader's head - 1 - i selects slices[i]
+// after a rebuild just as it does after live pushes. push copies the levels before glLevels reuses glBuf.
+// sliceGen distinguishes a replacement history from a stream of additions with the same dimensions.
 function glFill(r, M, C, cap) {
     const key = `${M}|${C.key}|${cap}|${sliceGen}`;
     if (key === glState.key) return true;
@@ -475,6 +474,8 @@ function drawGl(P, g, C, sc, L) {
                           segs: Wf3dGl.segments(perspectiveSegments(C.ax, sc, boxH, E))});
     } else {
         drawFloor(P.ctx, P, g, C.ax);  // under the slices: recorded before them
+        // A tall slice can still project into the tile after its baseline has passed the front edge.
+        // Perspective uses the selected Z range alone and has no such continuation of the stack.
         p.places = Math.min(g.n + spill(g), avail);
     }
     r.draw(p);
@@ -995,6 +996,8 @@ function takeRows(m) {
     }
     if (m.rows) lastRowsAt = performance.now();
     const added = [];
+    // A group can straddle two messages. Take its last spectrum and carry forward any break in the group,
+    // even on a row skipped for display. History replies above already contain the selected slices.
     for (let j = 0; j < m.rows; j++) {
         if (m.flags[j] & 1) brkSince = true;
         if (++sinceSlice < every()) continue;
