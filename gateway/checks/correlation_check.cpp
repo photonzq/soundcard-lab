@@ -321,16 +321,17 @@ int main() {
     check_num("two commands: code 24, then 23", static_cast<double>(sent.size()), 2, 0);
     if (sent.size() == 2) {
         check_num("code 24", sent[0].code, CMD_CORR_ENTRIES, 0);
-        check_num("  the first entry's index", sent[0].iargs[0], 0, 0);
-        check_num("  entries in the record", sent[0].iargs[2], 2, 0);
+        check_num("  the first entry's index", static_cast<double>(sent[0].iargs[0]), 0, 0);
+        check_num("  entries in the record", static_cast<double>(sent[0].iargs[2]), 2, 0);
         check_num("  in1 auto's bits", sent[0].args[0], corr_entry_bits(CorrEntry{0, 0, false, false}), 0);
         check_num("  in1-in3 inverted's bits", sent[0].args[1], corr_entry_bits(CorrEntry{0, 2, true, false}), 0);
         check_num("code 23", sent[1].code, CMD_CORR_SET, 0);
-        check_num("  N", sent[1].iargs[0], 8192, 0);
-        check_num("  entries", sent[1].iargs[1], 2, 0);
-        check_num("  the load number, code 24's", sent[1].iargs[2], sent[0].iargs[1], 0);
+        check_num("  N", static_cast<double>(sent[1].iargs[0]), 8192, 0);
+        check_num("  entries", static_cast<double>(sent[1].iargs[1]), 2, 0);
+        check_num("  the load number, code 24's", static_cast<double>(sent[1].iargs[2]),
+                  static_cast<double>(sent[0].iargs[1]), 0);
         check_num("  bits: circular, latest record (3 << 1), no rejection, no offset, the records as they are",
-                  sent[1].iargs[3], 6, 0);
+                  static_cast<double>(sent[1].iargs[3]), 6, 0);
         check_num("  overlap", sent[1].args[0], 0.5, 0);
         check_num("  count: none for the latest record", sent[1].args[1], 0, 0);
         check_num("  the shortest time between results (s)", sent[1].args[3], 1.0 / 30.0, 1e-15);
@@ -348,16 +349,16 @@ int main() {
                           R"("reject_overload":true}})");
     sent = take_sent();
     check_num("linear, exponential 16, clipped records left out, Delta: code 23's bits",
-              sent.empty() ? -1 : sent.back().iargs[3], 1 | 1 << 1 | 8 | 1 << 4, 0);
+              static_cast<double>(sent.empty() ? -1 : sent.back().iargs[3]), 1 | 1 << 1 | 8 | 1 << 4, 0);
     check_num("  its count", sent.empty() ? -1 : sent.back().args[1], 16, 0);
     handle("correlation", R"({"type":"correlation","action":"settings","settings":{"remove_mean":true}})");
     sent = take_sent();
     check_num("each record's mean removed (Section 149.6): bit 6 added to code 23's bits",
-              sent.empty() ? -1 : sent.back().iargs[3], 1 | 1 << 1 | 8 | 1 << 4 | 64, 0);
+              static_cast<double>(sent.empty() ? -1 : sent.back().iargs[3]), 1 | 1 << 1 | 8 | 1 << 4 | 64, 0);
     handle("correlation", R"({"type":"correlation","action":"settings","settings":{"remove_mean":false}})");
     sent = take_sent();
-    check_num("  and the records as they are again", sent.empty() ? -1 : sent.back().iargs[3], 1 | 1 << 1 | 8 | 1 << 4,
-              0);
+    check_num("  and the records as they are again",
+              static_cast<double>(sent.empty() ? -1 : sent.back().iargs[3]), 1 | 1 << 1 | 8 | 1 << 4, 0);
     handle("correlation", R"({"type":"correlation","action":"settings","settings":{"length_by":"seconds",)"
                           R"("seconds":1.0}})");
     sent = take_sent();
@@ -367,24 +368,26 @@ int main() {
     handle("active_channels", R"js({"type":"active_channels","direction":"input","device":"Analog 1/2 (3- E2x2)",)js"
                               R"("channels":[1,2,3]})");
     sent = take_sent();
-    check_num("input 2 made active: sent again with three entries", sent.empty() ? -1 : sent.back().iargs[1], 3, 0);
+    check_num("input 2 made active: sent again with three entries",
+              static_cast<double>(sent.empty() ? -1 : sent.back().iargs[1]), 3, 0);
     set_streams(2, "Analog 1/2 (3- E2x2)");
     gw_lock();
     correlation_tick();
     gw_unlock();
     sent = take_sent();
-    check_num("the input down to two channels: sent again without in1-in3", sent.empty() ? -1 : sent.back().iargs[1],
-              2, 0);
+    check_num("the input down to two channels: sent again without in1-in3",
+              static_cast<double>(sent.empty() ? -1 : sent.back().iargs[1]), 2, 0);
     handle("correlation", R"({"type":"correlation","action":"clear"})");
     sent = take_sent();
-    check_num("clear: code 26, 0", sent.empty() ? -1 : sent.back().code * 10 + sent.back().iargs[0],
+    check_num("clear: code 26, 0",
+              static_cast<double>(sent.empty() ? -1 : sent.back().code * 10 + sent.back().iargs[0]),
               CMD_CORR_AVERAGE * 10 + 0, 0);
     handle("correlation", R"({"type":"correlation","action":"stop"})");
     sent = take_sent();
-    check_num("stop: 1", sent.empty() ? -1 : sent.back().iargs[0], 1, 0);
+    check_num("stop: 1", static_cast<double>(sent.empty() ? -1 : sent.back().iargs[0]), 1, 0);
     handle("correlation", R"({"type":"correlation","action":"continue"})");
     sent = take_sent();
-    check_num("continue: 2", sent.empty() ? -1 : sent.back().iargs[0], 2, 0);
+    check_num("continue: 2", static_cast<double>(sent.empty() ? -1 : sent.back().iargs[0]), 2, 0);
 
     std::printf("the result to a page\n");
     const int page = remote_page();
