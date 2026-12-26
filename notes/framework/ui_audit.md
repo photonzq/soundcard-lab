@@ -1718,7 +1718,7 @@ none adds a finding.
 `scripts_archive/scope_peaks_build/render_peaks_pages.py` rendered both pages from a static copy in a headless Edge,
 without a gateway, the popup open at 1500 px and shut at 1000 px.
 
-## The 3D waterfall window's View list, gimbal button and Reset view (framework_plan.md, Section 156.13)
+## The 3D waterfall window's View list, gimbal button and Reset view (framework_plan.md, Sections 156.13 and 156.14)
 
 Section 156.13 added controls to the 3D waterfall window and a list to the Settings dialog; they were checked against
 this audit's rules before they were merged, and none adds a finding.
@@ -1733,7 +1733,9 @@ this audit's rules before they were merged, and none adds a finding.
   tooltip. It is a toggle whose state shows by `aria-pressed`, in the zoom tools' colours for a pressed button.
   Disabled, it keeps its place, so that the heading does not move when the view changes.
 - **The labels** over the plot area are page text in the plot's font and label colour and do not take the pointer, so
-  that a drag over a label turns the camera as a drag over the plot does.
+  that a drag over a label turns the camera as a drag over the plot does. The scales take the box's edges nearer the
+  camera (plan Section 156.14), so that the frequencies' and the times' labels stay off the slices as the camera turns,
+  but for the frequencies' from the side, where their edges are seen end on.
 - **The message** for Perspective drawn oblique joins the window's message line (`wf-message`, two lines, the whole
   text in its tooltip), so that the panel does not move.
 - **What each control does** is behind the plot's and the Look panel's information icons; the visible text stays

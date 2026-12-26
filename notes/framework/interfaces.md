@@ -8832,21 +8832,23 @@ hiding those behind them by a depth test (`frontend/web/wf3dgl.js`). The times i
 be made, goes back to the 2D drawing until the setting changes. The oblique view drawn by WebGL is the 2D drawing's
 picture but for the smoothing of the edges.
 
-**The perspective view.** View set to Perspective draws the stack as a box seen through a camera, where WebGL draws:
-the floor as deep as it is wide with the frequency axis across it, the slices of the Z range standing $1/(n - 1)$ of
-the depth apart from the newest at the back, each as high as its level's share of the scale times the box's height,
-which Height sets as a share of the floor's width; a field of view of 35°, the box filling the plot area at the start.
-Angle is disabled. The floor's outline, a line across it at each frequency of the axis's grid, the level scale's
-vertical at the floor's front left corner and the ticks are drawn in the box; their labels are page text at the
-projected ticks: the frequencies along the front edge, the levels beside the front left vertical, the times along the
-right edge, each axis's unit at its end, a label that would crowd the one before it left out and one behind the camera
-or outside the plot area hidden. The gimbal button in the plot's heading (`wf-gimbal`, `aria-pressed`) is enabled only
-while the perspective view is drawn and is off when the window opens; while it is on, a drag over the plot turns the
-camera by 0.4° a pixel across and 0.3° a pixel up and down, all the way round and from 5° to 85° above the floor, a
-notch of the wheel moves it 10 % further or nearer (from 0.35 to 3 times its start), and a double click brings back its
-start, 30° to the left of the front and 25° above the floor, as does Reset view (`wf-reset-view`, under View, enabled
-with the gimbal button). The camera is kept in the browser (`scm-wf-camera`). Where the slices are drawn in 2D,
-Perspective is drawn oblique and the message line says so.
+**The perspective view.** View set to Perspective draws the stack as a box seen through a camera, where WebGL draws: the
+floor as deep as it is wide with the frequency axis across it, the slices of the Z range standing $1/(n - 1)$ of the
+depth apart from the newest at the back, each as high as its level's share of the scale times the box's height, which
+Height sets as a share of the floor's width; a field of view of 35°, the box filling the plot area at the start. Angle
+is disabled. The floor's outline, a line across it at each frequency of the axis's grid, the level scale's vertical and
+the ticks are drawn in the box. The scales stand on the box's edges nearer the camera and move as it turns
+(framework_plan.md, Section 156.14): the frequencies along the floor's front or back edge, the times along its left or
+right edge, the level scale's vertical at the corner where those meet. Their labels are page text at the projected
+ticks, each a few pixels off its edge on the side away from the box, with each axis's unit; a label that would overlap
+one placed before it, a level or a time within 16 px of the one before, and one behind the camera or outside the plot
+area are left out. The gimbal button in the plot's heading (`wf-gimbal`, `aria-pressed`) is enabled only while the
+perspective view is drawn and is off when the window opens; while it is on, a drag over the plot turns the camera by
+0.4° a pixel across and 0.3° a pixel up and down, all the way round and from 5° to 85° above the floor, a notch of the
+wheel moves it 10 % further or nearer (from 0.35 to 3 times its start), and a double click brings back its start, 30° to
+the left of the front and 25° above the floor, as does Reset view (`wf-reset-view`, under View, enabled with the gimbal
+button). The camera is kept in the browser (`scm-wf-camera`). Where the slices are drawn in 2D, Perspective is drawn
+oblique and the message line says so.
 
 ### 35.5 Checks
 

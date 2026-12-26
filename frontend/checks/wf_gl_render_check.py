@@ -10,7 +10,8 @@ With the graphics processor allowed:
   smooths its text in colour, the page in grey); a picture of the differences is saved. The times inside the plot area
   are page text, and the text canvas over the plot area stays hidden while the slices stream.
 - The perspective view: View, the gimbal button and Reset view enabled, Angle disabled; the stack drawn; its labels as
-  page text inside the plot.
+  page text inside the plot; the scales on the edges nearer the camera (Section 156.14), so that from the start and from
+  behind the frequencies' and the times' labels lie off the slices, and from the side the times'.
 - The camera: a drag and the wheel with the gimbal off leave it; with the gimbal on a drag turns it by 0.4° a pixel
   across and 0.3° up and down, a notch of the wheel moves it 10 % further, a double click and Reset view bring back its
   start; the browser keeps it.
@@ -112,6 +113,44 @@ def blurred_differ(a, b, mask):
             bad += d > BLURRED_TOL
             worst = max(worst, d)
     return bad, worst
+
+
+# The perspective view's labels over the slices: the plot area shot with the labels hidden, and for each label of the
+# frequencies and of the times the share of its box whose pixels take the slices' colours, a pixel whose blue and red
+# differ by more than 12 of 255 (the channel's fills and lines, and the marker's; the floor's lines, the frame, the
+# text and the background are grey or white). The level scale's labels, which stand beside its vertical at the corner
+# nearest the camera, in front of the stack, and the units are not counted. OVER_STACK_LIMIT: the share a label's box
+# may hold, for a tick's end or a slice's edge it touches.
+OVER_STACK_LIMIT = 0.05
+SCALES = """(() => { const ax = columns(geometry(plot)).ax, T = perspectiveTicks(ax, scale(), boxHeight());
+  return {level: [...T.level.map(o => o.text), T.levelUnit, ax.unit],
+          time: T.time.flatMap(o => [o.text, `${o.text} ${T.timeUnit}`])}; })()"""
+
+
+async def labels_over_stack(cdp, g, inset=2):
+    """For the frequencies' and the times' labels: (the largest share of a box over the slices' colours, its text,
+    the labels counted)."""
+    lab, sets = await cdp.js(LABELS), await cdp.js(SCALES)
+    await cdp.js("document.querySelectorAll('.wf-label').forEach(e => e.style.visibility = 'hidden'), true")
+    await settle(cdp)
+    img = await plot_area(cdp, g, inset)
+    await cdp.js("document.querySelectorAll('.wf-label').forEach(e => e.style.visibility = ''), true")
+    p, x0, y0 = img.load(), g["x"] + g["l"] + inset, g["y"] + g["t"] + inset
+    out = {"frequencies": [0.0, "none", 0], "times": [0.0, "none", 0]}
+    for x in lab["labels"]:
+        if x["t"] in sets["level"]:
+            continue
+        k = "times" if x["t"] in sets["time"] else "frequencies"
+        l, t, r, b = (round(v) for v in x["box"])
+        l, t, r, b = l + lab["sx"] - x0, t + lab["sy"] - y0, r + lab["sx"] - x0, b + lab["sy"] - y0
+        box = [(i, j) for j in range(max(0, t), min(img.height, b)) for i in range(max(0, l), min(img.width, r))]
+        if not box:
+            continue
+        share = sum(1 for i, j in box if abs(p[i, j][2] - p[i, j][0]) > 12) / len(box)
+        out[k][2] += 1
+        if share > out[k][0]:
+            out[k][:2] = [share, x["t"]]
+    return out
 
 
 def painted(img, bg, tol=12):
@@ -264,6 +303,22 @@ async def gpu_checks(cdp, base, out):
     check(f"  its labels as page text inside the plot: {len(lab['labels'])} "
           f"({', '.join(x['t'] for x in lab['labels'][:12])} ...)", len(lab["labels"]) >= 8 and not outside,
           outside[:3])
+
+    # the scales on the edges nearer the camera (Section 156.14): from the start and from behind on the right, the
+    # frequencies' and the times' labels off the slices; from the left side, where the frequency edges are seen end on
+    # and the slices stand along them, the times' (broadside) only
+    for az, scales in ((30, ("frequencies", "times")), (-160, ("frequencies", "times")), (95, ("times",))):
+        await cdp.js(f"camera = clampCamera({{az: {az}, el: 25, zoom: 1}}), true")
+        await fresh(cdp)
+        await cdp.shot(out / f"wf_gl_perspective_{az}.png", "#wf-panel")
+        over = await labels_over_stack(cdp, g)
+        for k in scales:
+            worst, which, n = over[k]
+            check(f"  from {az}°, the {k}' labels off the slices: {n} labels, at most {100 * worst:.1f} % of a box "
+                  f"over the slices' colours ({which}; at most {100 * OVER_STACK_LIMIT:.0f} %)",
+                  n > 0 and worst <= OVER_STACK_LIMIT, worst)
+    await cdp.js("resetCamera(), true")
+    await fresh(cdp)
 
     # the camera and the gimbal
     cam0 = await cdp.js("({...camera})")

@@ -349,7 +349,8 @@ void main() { o = vc; }`;
             // buffer was too little: the depth interpolated at a sample rounds by a few units, and a slice's line lost
             // samples to its own fill along whole stretches (a pale line in the render check's oblique picture). 64
             // units (3.8e-6 of the depth range at 24 bits) stay below the depth between two slices, 1 / (places + 1)
-            // in the oblique view and some 1e-5 or more in the perspective view (200 slices, the camera at its nearest).
+            // in the oblique view and some 1e-5 or more in the perspective view (200 slices, the camera at its
+            // nearest).
             gl.enable(gl.POLYGON_OFFSET_FILL);
             gl.polygonOffset(1, 64);
             gl.uniform1i(u.mode, 0);

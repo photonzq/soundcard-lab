@@ -38795,6 +38795,29 @@ they show through the picture.
 
 Recommended: (b).
 
+**The user's choice.** (b), each scale on the edge nearer the camera.
+
+**As built.** `perspectiveEdges` (`waterfall.js`) takes the edges from the camera's place: the frequencies along the
+floor's front edge while the camera stands in front of the box's middle, else along its back edge; the times along its
+left edge while the camera stands left of the middle, else along its right edge; the level scale's vertical at the
+corner where the two meet. The times' ticks point out of the box along $x$, and the level scale's along $x$ or $z$,
+whichever is the longer on the screen over a tick's length, so that from the side, where $x$ points at the camera,
+they point along $z$. Each label stands a few pixels off its edge on the screen, on the side away from the box's
+middle, and is aligned to lie on that side; a label that would overlap one placed before it, of any scale, is left
+out, the units being placed first and always shown. The level scale's labels stand beside its vertical at the corner
+nearest the camera, in front of the stack, and so over the slices' ends, as before. From the side, near 90° and
+−90°, both frequency edges are seen end on and the slices stand along them, so that the frequencies' labels lie over
+the slices whichever edge they take; the times' edge is seen broadside there, and their labels stay clear.
+
+`waterfall_page_check.js` checks the edges from 30°, −30°, 150°, −160° and 90°, the level scale's ticks along $x$ from
+30° and along $z$ from 90°, and the segments from −160° (166 checks in all; all 32 page checks pass).
+`wf_gl_render_check.py` measures, with the labels hidden, the share of each label's box over the slices' colours: 0 %
+for the frequencies' and the times' labels from 30° and from −160°, and for the times' from 95°; the check takes at most
+5 %. The same measure on the pages with the scales on fixed edges (`wf_gl_label_edges_probe.py`, on the pages of the
+commit before the change) gives up to 100 % for the times from 30° and from 95°, and from −160° up to 100 % for the
+frequencies and 68.9 % for the times. The change was made by `scripts_archive/waterfall_webgl/edit_nearer_edges.py`, in
+`waterfall.js` and in `edit_webgl_waterfall.py`'s text of it, and this text by `notes_section156_14.py`.
+
 ## 157. The 3D waterfall with the graphics processor allowed: the page keeps a tenth of a core, and the whole falls by a third or more
 
 The user asked for the 3D waterfall window to be measured with the graphics processor, after Section 150.5 noted that a

@@ -744,6 +744,38 @@ check("  its frequency ticks across the floor, from -0.5 to 0.5 (1 = yes)",
       yes(ticks.freq.length > 2 && ticks.freq.every(o => o.x >= -0.5 - 1e-9 && o.x <= 0.5 + 1e-9)), 1, 0);
 check("  the segments for the renderer: six vertices of 12 floats each (vertices)",
       run("Wf3dGl.segments([[[0, 0, 0], [1, 0, 0], [0, 0, 0, 1]], [[0, 1, 0], [1, 1, 0], [0, 0, 0, 1]]]).count"), 12, 0);
+// the scales on the edges nearer the camera (framework_plan.md, Section 156.14): the frequencies on the floor's front
+// edge (z 0.5) with the camera in front, the times on its left edge (x -0.5) with the camera on the left, the level
+// scale at the corner where the two meet, its ticks along x or along z, whichever is the longer on the screen
+const edges = run(`(() => {
+    const A = {l: 0, t: 0, w: 800, h: 400}, out = {};
+    for (const az of [30, -30, 150, -160, 90]) {
+        const E = perspectiveEdges(Wf3dGl.camera({az, el: 25, zoom: 1}, 0.55, 2), A);
+        out[az] = [E.fz, E.tx, E.levelOut.join()];
+    }
+    return out;
+})()`);
+const nearer = {30: [0.5, -0.5], [-30]: [0.5, 0.5], 150: [-0.5, -0.5], [-160]: [-0.5, 0.5], 90: [0.5, -0.5]};
+check("the scales on the edges nearer the camera: from 30°, -30°, 150°, -160° and 90° the frequencies on the front " +
+      "or back edge and the times on the left or right edge as the camera stands (1 = yes)",
+      yes(Object.keys(nearer).every(az => edges[az][0] === nearer[az][0] && edges[az][1] === nearer[az][1])), 1, 0);
+check("  the level scale's ticks along x from 30°, along z from the side at 90°, where x points at the camera " +
+      "(1 = yes)",
+      yes(edges[30][2] === "-1,0,0" && edges[90][2] === "0,0,1"), 1, 0);
+const behind = run(`(() => {
+    const g = geometry(plot), ax = columns(g).ax, sc = scale(), A = {l: 0, t: 0, w: 800, h: 400};
+    const E = perspectiveEdges(Wf3dGl.camera({az: -160, el: 25, zoom: 1}, 0.55, 2), A);
+    const s = perspectiveSegments(ax, sc, 0.55, E), T = perspectiveTicks(ax, sc, 0.55), k = T.freq.length + 4;
+    return {count: s.length, want: k + 1 + T.level.length + T.time.length, vertical: s[k].slice(0, 2),
+            level: s.slice(k + 1, k + 1 + T.level.length).map(x => [x[0][0], x[0][2], x[1][0], x[1][2]]),
+            time: s.slice(k + 1 + T.level.length).map(x => [x[0][0], x[1][0]])};
+})()`);
+const close = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-12);
+check("  from behind on the right (-160°): the level scale's vertical at the back right corner, its ticks pointing " +
+      "out along x, the times' ticks on the right edge pointing out (1 = yes)",
+      yes(behind.count === behind.want && close(behind.vertical.flat(), [0.5, 0, -0.5, 0.5, 0.55, -0.5]) &&
+          behind.level.every(v => close(v, [0.5, -0.5, 0.52, -0.5])) &&
+          behind.time.length > 0 && behind.time.every(v => close(v, [0.5, 0.52]))), 1, 0);
 
 // ---- Clear, other origins, the opener -------------------------------------------------------------------------------------
 console.log("Clear and the opener");
