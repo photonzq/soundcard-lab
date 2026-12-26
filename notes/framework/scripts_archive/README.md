@@ -1666,6 +1666,11 @@ stay in `e2x2_rate/`. Run these from this folder unless a row says otherwise.
 | `frame_drops_note/insert_section10_7.py` | Inserts Section 10.7 before Section 11, adds [FD12] (the driver's history, V4.86.0), extends [FD1] with the manual's Sections 1.2 and 1.3, and points Section 10.5's digital-loop item to 10.7. | Historical |
 | `frame_drops_note/point_section10_7.py` | Names Section 10.7 in Section 10's opening paragraph. | Historical |
 | `frame_drops_note/readme_section10_7_rows.py` | These rows. | Historical |
+| `frame_drops_note/section13.md` | The text of the note's Section 13, as inserted: a driver of one's own for the E2x2 under Windows. WinUSB cannot size the playback's packets, libusbK and UsbDk can; ASIO4ALL and FlexASIO sit above Topping's driver; Windows' class driver lacks implicit feedback; Microsoft's coming low-latency class driver starts and queues the streams as Linux's flag does; the cases, a slip test with a larger buffer first. | Note |
+| `frame_drops_note/references_section13.md` | The note's reference entries [FD13] to [FD19], as inserted. | Note |
+| `frame_drops_note/insert_section13.py` | Inserts Section 13 before the note's references, appends [FD13] to [FD19], and names Section 13 in Section 1's opening paragraph and findings. | Historical |
+| `frame_drops_note/fig_windows_driver_routes.py` | Figures 17 to 24 of the note: a flow diagram with its verdict for each route (the engine on WinUSB, libusbK or UsbDk; an ASIO driver of our own; ASIO4ALL or FlexASIO; Windows' class driver; Microsoft's low-latency class driver; Topping's driver with a larger buffer), drawn with `flow_style.py`, whose layout check must pass; the PDFs go to `../research_records/e2x2_link/slip_test/local/figures/`. Option `--preview DIR` writes quarter-size copies for viewing. | Current |
+| `frame_drops_note/readme_section13_rows.py` | These rows. | Historical |
 | `frame_drops_note/readme_frame_drops.py` | These rows and the three figure rows' new wording. | Historical |
 
 The sources of Section 10 and what each says are listed in
