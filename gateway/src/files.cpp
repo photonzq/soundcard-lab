@@ -899,6 +899,13 @@ const RowSpec kMeterHarmonics[] = {{"reading", "harmonics: a reading of this int
                                    {"periods", "harmonics: periods used (0 for Hann)", nullptr}};
 
 // The newest interval of the engine's meters, read without changing what the gateway sends the Meters page.
+// The meters' rows that the way of reading the peaks changes (framework_plan.md, Section 155.11).
+static bool meter_row_is_peak(const char* key) {
+    for (const char* k : {"peak", "max", "min", "pkpk", "crest", "peak_hold", "max_hold", "min_hold"})
+        if (std::strcmp(key, k) == 0) return true;
+    return false;
+}
+
 bool trace_meters(Trace* t) {
     if (!results_has("meters") || !meters_bank_running()) return false;  // not a stale interval as current
     Result r;
@@ -911,6 +918,12 @@ bool trace_meters(Trace* t) {
     yyjson_mut_arr_iter it = yyjson_mut_arr_iter_with(chans);
     yyjson_mut_val* c;
     while ((c = yyjson_mut_arr_iter_next(&it)) != nullptr) cs.push_back(c);
+    // How the interval's peaks were read (column 36, results layout 15; framework_plan.md, Section 155.11): with a
+    // parabola or four points a frame the rows of the readings it changes read "true ...", an "over" row follows the
+    // flags and the info's "peaks" names the method; with the samples the file is as it was.
+    yyjson_mut_val* pv = get(m, "peaks");
+    const std::string peaks = pv != nullptr && yyjson_mut_is_str(pv) ? yyjson_mut_get_str(pv) : "samples";
+    const bool true_peaks = peaks != "samples";
     *t = trace_new(TRACE_TABLE);
     t->title = "Meters: the newest interval of the engine's meters (interfaces.md, Section 19); an empty level is no "
                "signal";
@@ -918,7 +931,7 @@ bool trace_meters(Trace* t) {
     t->columns = {"quantity"};
     for (const auto& name : chan_names(cs.size(), "ch")) t->columns.push_back(name);
     for (const RowSpec& spec : kMeterRows) {
-        std::vector<Cell> row = {cell_text(row_label(spec))};
+        std::vector<Cell> row = {cell_text((true_peaks && meter_row_is_peak(spec.key) ? "true " : "") + row_label(spec))};
         for (yyjson_mut_val* ch : cs) row.push_back(cell_of_json(get(ch, spec.key)));
         t->rows.push_back(std::move(row));
     }
@@ -927,7 +940,8 @@ bool trace_meters(Trace* t) {
         for (yyjson_mut_val* ch : cs) row.push_back(cell_of_json(get(get(ch, "levels"), spec.key)));
         t->rows.push_back(std::move(row));
     }
-    for (const char* flag : {"valid", "break", "clipped"}) {
+    for (const char* flag : {"valid", "break", "clipped", "over"}) {
+        if (!true_peaks && std::strcmp(flag, "over") == 0) continue;  // a true peak over full scale, never from samples
         std::vector<Cell> row = {cell_text(flag)};
         for (yyjson_mut_val* ch : cs) row.push_back(cell_int(truthy(get(ch, flag)) ? 1 : 0));  // int(c[flag])
         t->rows.push_back(std::move(row));
@@ -960,6 +974,7 @@ bool trace_meters(Trace* t) {
         yyjson_mut_val* v = get(m, k);
         put(t, k, v ? yyjson_mut_val_mut_copy(t->doc.get(), v) : yyjson_mut_null(t->doc.get()));
     }
+    if (true_peaks) put_str(t, "peaks", peaks);
     return true;
 }
 

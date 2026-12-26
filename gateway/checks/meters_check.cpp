@@ -30,6 +30,8 @@
 #include <vector>
 
 #include "gw.h"
+#include "files.h"
+#include "files_data.h"
 #include "meters.h"
 #include "meters_log.h"
 #include "modules.h"
@@ -370,8 +372,9 @@ static void message_checks(yyjson_val* ref) {
 constexpr uint64_t kSlotBuffer = 640;  // 256 + 2 * 48 * 4, a multiple of 64
 alignas(64) static unsigned char g_slot[64 + 2 * kSlotBuffer];
 
-// One interval published into the slot as the engine's results_begin and results_publish do, ending at `end_index`.
-static void publish_interval(uint64_t end_index) {
+// One interval published into the slot as the engine's results_begin and results_publish do, ending at `end_index`;
+// both channels with the flags, the peak and the peaks' method given (column 0, 4 and 36).
+static void publish_interval(uint64_t end_index, float flags = 1.0f, float peak = 0.0f, float method = 0.0f) {
     ResultSlotControl* c = reinterpret_cast<ResultSlotControl*>(g_slot);
     const uint64_t m = c->published.load(std::memory_order_relaxed);
     ResultBuffer* b = reinterpret_cast<ResultBuffer*>(g_slot + 64 + (m % 2) * kSlotBuffer);
@@ -387,7 +390,9 @@ static void publish_interval(uint64_t end_index) {
     b->dx = 0.1;
     float* v = reinterpret_cast<float*>(reinterpret_cast<unsigned char*>(b) + kResultBufferHeaderBytes);
     for (int k = 0; k < 96; ++k) v[k] = 0.0f;
-    v[0] = v[48] = 1.0f;  // valid
+    v[MC_FLAGS] = v[48 + MC_FLAGS] = flags;  // 1: valid
+    v[MC_PEAK] = v[48 + MC_PEAK] = peak;
+    v[MC_PEAK_METHOD] = v[48 + MC_PEAK_METHOD] = method;
     b->seq.store(2 * m + 2, std::memory_order_release);
     c->published.store(m + 1, std::memory_order_release);
 }
@@ -725,6 +730,33 @@ static void peaks_checks() {
     check_text("then an engine with meters: commands (the choice made meanwhile)", commands_since(n0),
                "80(0;) 100(;1)");
     page_says("{\"type\": \"meters\", \"peaks\": \"oversample\"}");
+
+    // the meters' CSV and a snapshot's table (files.cpp, trace_meters): the newest interval, with the bank on so that it
+    // counts as current, read by the method of its column 36
+    g_wanted = true;
+    quarter_check();
+    const auto table = [](float flags, float method) {
+        static uint64_t end = 100000;
+        publish_interval(end += 4800, flags, 1.2f, method);
+        const auto traces = files_traces({"meters"});
+        if (traces.empty()) return std::string("no meters trace");
+        const Trace& tr = traces[0].second;
+        std::string out;
+        for (const auto& row : tr.rows)
+            if (!row.empty() && (row[0].text.find("peak") != std::string::npos || row[0].text == "over"))
+                out += (out.empty() ? "" : "; ") + row[0].text + " " + (row.size() > 1 ? std::to_string(row[1].num) : "");
+        yyjson_mut_val* pk = tr.info ? yyjson_mut_obj_get(tr.info, "peaks") : nullptr;
+        return out + "; info peaks " + (pk && yyjson_mut_is_str(pk) ? yyjson_mut_get_str(pk) : "absent");
+    };
+    check_text("the meters' table, four points a frame with an over (flags 9): the peak rows named true, an over row, the "
+               "method in the info", table(9.0f, 2.0f),
+               "true peak (FS) 1.200000; true peak to peak (FS) 0.000000; true peak hold since the reset (FS) 0.000000; "
+               "over 1.000000; info peaks oversample");
+    check_text("the same with the samples (flags 1): as before, no over row, no method in the info", table(1.0f, 0.0f),
+               "peak (FS) 1.200000; peak to peak (FS) 0.000000; peak hold since the reset (FS) 0.000000; "
+               "info peaks absent");
+    g_wanted = false;
+    quarter_check();
     gw_unlock();
     G->results = nullptr;
     gw_set_command_hook(nullptr);
