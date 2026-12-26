@@ -16,6 +16,8 @@ With the graphics processor allowed:
   across and 0.3° up and down, a notch of the wheel moves it 10 % further, a double click and Reset view bring back its
   start; the browser keeps it.
 - A lost context: the 2D drawing again, the perspective drawn oblique and said so; WebGL chosen again draws again.
+- Automatic chosen after WebGL: WebGL draws 300 ms later, the retired context's loss, whose event comes in a task of
+  its own, not taken for the new one's (webgl_drawing_review.md, correctness case 2).
 With the drawing on the processor (--disable-gpu): Automatic draws in 2D; WebGL draws with the software renderer, the
 same rows in both views as the graphics processor draws them (its pictures from the first run, compared as above). The
 2D canvas drawn on the processor smooths its one-pixel lines lighter than the graphics processor's, so the software
@@ -387,6 +389,14 @@ async def gpu_checks(cdp, base, out):
     check("  WebGL chosen again: drawn by WebGL again", again["gl"], again)
     await set_view(cdp, "oblique")
     await set_wf(cdp, "auto")
+    # Automatic chosen after WebGL (webgl_drawing_review.md, correctness case 2): the switch disposes the area in use,
+    # whose context dispose() loses; the browser brings that loss's event later, in a task of its own, which the retired
+    # area does not pass on, so that WebGL still draws
+    await asyncio.sleep(0.3)
+    await settle(cdp)
+    back = await cdp.js(GEOMETRY)
+    check(f"  Automatic chosen after WebGL: drawn by WebGL 300 ms later ({back['mode']}), the retired context's loss "
+          "not taken for the new one's", back["gl"] and back["mode"] == "gl-gpu", back)
     # the graphics processor's two WebGL pictures, for the run on the processor
     return {"oblique": (gl_img, mask_o), "perspective": (p_img, mask_p)} if gl_img_by_gl else None
 

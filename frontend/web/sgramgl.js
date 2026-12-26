@@ -166,8 +166,9 @@ void main() {
     // ---- the plot area's context ------------------------------------------------------------------------------------
     // area(canvas, opts) makes the WebGL2 context of the plot area's tile and the recorder that stands for its 2D
     // context; null where WebGL2 cannot draw (opts.caveat as available()). opts.lost(): called when the context is
-    // lost, so that the page goes back to the 2D drawing. opts.depth and opts.antialias ask for a depth buffer and for
-    // the context's multisampling (the 3D waterfall's slices, wf3dgl.js).
+    // lost while the area is in use, so that the page goes back to the 2D drawing; not for the loss that dispose()
+    // asks for. opts.depth and opts.antialias ask for a depth buffer and for the context's multisampling (the 3D
+    // waterfall's slices, wf3dgl.js).
     function area(cv, opts = {}) {
         let gl = null;
         try {
@@ -226,7 +227,7 @@ void main() {
         // All runs share one upload. A picture or custom draw ends the current run so a grid or marker drawn
         // later stays above it, even if the next triangle has the same colour.
         let ops = [], vb = new Float32Array(6 * 1024), vn = 0;
-        let textUsed = false, cursorAt = null, lost = false;
+        let textUsed = false, cursorAt = null, lost = false, disposed = false;
         // the 2D state the page sets; dash holds the pattern's positive lengths, read once when it is set
         const st = {fillStyle: "#000", strokeStyle: "#000", lineWidth: 1, font: "10px sans-serif", textAlign: "start",
                     textBaseline: "alphabetic", globalAlpha: 1, imageSmoothingEnabled: true, dash: []};
@@ -237,10 +238,13 @@ void main() {
         const px = [], py = [], sub = [];
         let pn = 0, sn = 0;
 
+        // dispose() loses the context on purpose, and the browser fires its event later, in a task of its own, when a
+        // new area may already draw in this one's place: that loss is not the page's (webgl_drawing_review.md,
+        // correctness case 2)
         cv.addEventListener("webglcontextlost", e => {
             e.preventDefault();
             lost = true;
-            if (opts.lost) opts.lost();
+            if (opts.lost && !disposed) opts.lost();
         });
 
         function textOn() {
@@ -447,6 +451,7 @@ void main() {
             },
             lost: () => lost,
             dispose() {
+                disposed = true;  // the loss asked for below is not passed on (the listener above)
                 text.remove();
                 for (const e of cursor) e.remove();
                 const lose = gl.getExtension("WEBGL_lose_context");

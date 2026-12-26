@@ -11,6 +11,9 @@ With the graphics processor allowed:
   in about h / cap of them (the nearest row).
 - The cursor's two elements at the pointer; the text canvas shown with "no data" only.
 - A change of the colour map: the time of the draw that follows, WebGL against 2D.
+- The display setting switched from Automatic to WebGL and back: WebGL draws 300 ms after each switch, the retired
+  context's loss, whose event comes in a task of its own, not taken for the new one's (webgl_drawing_review.md,
+  correctness case 2).
 - A linear Top of 1e-9 FS over rows of 0 dBFS: the picture all the colour map's last colour, none of it the first
   (webgl_drawing_review.md, correctness case 1).
 - A lost context: the drawing goes back to 2D and still draws.
@@ -153,6 +156,22 @@ async def huge_index(cdp, who):
     await fill_steady(cdp)
 
 
+# The display setting switched from Automatic to WebGL and back (webgl_drawing_review.md, correctness case 2): the
+# renderer read after 10 frames and 300 ms, once the retired area's loss has come.
+SWITCH = """(async () => {
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const frame = () => new Promise(r => requestAnimationFrame(() => r()));
+  const out = {};
+  for (const gl of ["webgl", "auto"]) {
+    ScmDisplay.set({gl});
+    for (let k = 0; k < 10; k++) await frame();
+    await wait(300);
+    out[gl] = {mode: sgGl.mode, failed: sgGl.failed, gl: !!sgramPlot.glArea};
+  }
+  return out;
+})()"""
+
+
 async def gpu_checks(cdp, base, out):
     await cdp.call("Emulation.setDeviceMetricsOverride", width=1400, height=900, deviceScaleFactor=1, mobile=False)
     await zr.open_page(cdp, base, "/", READY)
@@ -265,6 +284,16 @@ async def gpu_checks(cdp, base, out):
     check(f"a change of the colour map: the draw after it took {times['auto']:.1f} ms with WebGL against "
           f"{times['2d']:.1f} ms in 2D (938 rows coloured again)", times["auto"] < times["2d"] / 4,
           f"{times['auto']:.2f} {times['2d']:.2f}")
+
+    # the display setting switched from Automatic to WebGL and back (webgl_drawing_review.md, correctness case 2): each
+    # switch disposes the area in use, whose context dispose() loses; the browser brings that loss's event later, in a
+    # task of its own, which the retired area does not pass on, so that WebGL draws after each switch
+    await set_gl(cdp, "auto")
+    sw = await cdp.js(SWITCH)
+    check(f"the setting switched from Automatic to WebGL and back: WebGL draws 300 ms after each switch "
+          f"({sw['webgl']['mode']}, then {sw['auto']['mode']})",
+          sw["webgl"] == {"mode": "gl-any", "failed": False, "gl": True} and
+          sw["auto"] == {"mode": "gl-gpu", "failed": False, "gl": True}, sw)
 
     # a linear Top of 1e-9 FS over rows of 0 dBFS (webgl_drawing_review.md, correctness case 1)
     await set_gl(cdp, "auto")
