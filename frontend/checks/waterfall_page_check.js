@@ -296,6 +296,27 @@ deliver(Object.assign({type: "scm-wf-context"}, CONTEXT, {held: true}));
 run("requestDraw.now('wf')");
 check("held by the main page: the plot marked held (1 = yes)", yes(texts().includes("held")), 1, 0);
 deliver(Object.assign({type: "scm-wf-context"}, CONTEXT));
+// The one-second timer asks for a frame only where what the frame shows changes with time (webgl_drawing_review.md,
+// section 3): none with the stale mark drawn already, one when the mark comes after rows, none at the next second.
+run("requestDraw.now('wf')");
+rafs.length = 0;
+timeouts.length = 0;
+intervals.forEach(fn => fn());
+check("the timer with the stale mark drawn: no frame asked for (frames and timeouts queued)",
+      rafs.length + timeouts.length, 0, 0);
+deliver(rowsMsg([-58]));
+clock.t += 3500;
+rafs.length = 0;
+timeouts.length = 0;
+intervals.forEach(fn => fn());
+check("the timer when the slices stop and the stale mark comes: a frame asked for (1 = yes)",
+      yes(rafs.length + timeouts.length > 0), 1, 0);
+flush();
+check("  the mark drawn (1 = yes)", yes(texts().some(t => /no new row for 3 s/.test(t))), 1, 0);
+rafs.length = 0;
+timeouts.length = 0;
+intervals.forEach(fn => fn());
+check("  and no frame asked for at the next second (frames and timeouts queued)", rafs.length + timeouts.length, 0, 0);
 
 // ---- slices dropped while they could still show: reported, the drain not (plan Section 142.4, case C) ---------------
 console.log("slices dropped while they could still show");

@@ -67,6 +67,7 @@ let historyByUser = false;  // that request made by a change of this window's se
 let helloQueued = false;
 let repaintDue = true;  // every slice to be drawn again at the next draw
 let stoppedDrawn = true;  // every slice drawn again since the slices stopped coming
+let staleDrawn = false;   // whether the last frame showed the stale mark (the one-second timer's test)
 let pic = null, spare = null;  // {cv, cx}: the picture and the canvas it is copied into, in device pixels
 let picKey = "";        // what the picture was drawn with: the geometry, the columns, the scale and the look
 let cols = null;        // the bins of each pixel column of the frequency axis (columns)
@@ -331,6 +332,7 @@ function draw() {
     labelsBegin();
     showControls();
     if (!context || !src || slices.length === 0) {
+        staleDrawn = false;
         P.message(window.opener ? "Waiting for the spectrogram's rows from the main page" :
             "Open the 3D waterfall from the main page's spectrogram (its 3D button)");
         P.frame("", "");
@@ -362,8 +364,9 @@ function draw() {
         c.imageSmoothingEnabled = smooth;
         drawLabels(P.actx, P, g, C.ax, sc, unit);  // margins and plot area alike (plan Section 153)
     }
+    staleDrawn = staleShown();
     if (context.held) P.held();
-    else if (stale()) P.stale("no new row for 3 s");
+    else if (staleDrawn) P.stale("no new row for 3 s");
     P.frame("", "");
     if (P.glArea) P.glArea.flush([P.m.l, P.m.t, P.pw, P.ph]);  // the frame recorded since begin(), drawn by WebGL
     labelsEnd();
@@ -949,6 +952,8 @@ function takeContext(m) {
 
 // No row from the main page for 3 s, or for three row intervals where those are longer: the plot's stale mark.
 const stale = () => performance.now() - lastRowsAt > Math.max(3000, 3000 * src.rowInterval);
+// Whether a frame drawn now would show the stale mark: the slices drawn, not held by the main page, and stale.
+const staleShown = () => !!context && !!src && slices.length > 0 && !context.held && stale();
 
 const sameSource = m => !!src && src.bins === m.bins && src.dx === m.dx && src.rowInterval === m.rowInterval &&
     src.channel === m.channel;
@@ -1037,9 +1042,17 @@ function hello() {
 wantHistory("every");
 setInterval(() => {
     hello();
-    // the slices stopped: every slice drawn again once, as the SR785 draws its records again when paused
-    if (!stoppedDrawn && slices.length && performance.now() - lastSliceAt > 1000) { stoppedDrawn = true; repaintDue = true; }
-    if (src) requestDraw("wf");  // the stale mark after 3 s without a row
+    // A frame only where what it shows changes with time (webgl_drawing_review.md, 3): every slice drawn again once
+    // after the slices stopped, as the SR785 draws its records again when paused, and the stale mark after 3 s without
+    // a row (a new row's frame takes it away). Any other frame would repeat the last one.
+    let due = false;
+    if (!stoppedDrawn && slices.length && performance.now() - lastSliceAt > 1000) {
+        stoppedDrawn = true;
+        repaintDue = true;
+        due = true;
+    }
+    if (staleShown() !== staleDrawn) due = true;
+    if (src && due) requestDraw("wf");
 }, 1000);
 window.addEventListener("pagehide", () => {
     if (window.opener && !window.opener.closed) {
