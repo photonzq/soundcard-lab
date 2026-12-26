@@ -18,6 +18,8 @@ With the graphics processor allowed:
 - A lost context: the 2D drawing again, the perspective drawn oblique and said so; WebGL chosen again draws again.
 - Automatic chosen after WebGL: WebGL draws 300 ms later, the retired context's loss, whose event comes in a task of
   its own, not taken for the new one's (webgl_drawing_review.md, correctness case 2).
+- A batch of rows taken while the frequency axis is switched, the axis switched back before the next draw: that draw
+  fills the ring again, its newest row the newest slice's levels and break flag (correctness case 4).
 With the drawing on the processor (--disable-gpu): Automatic draws in 2D; WebGL draws with the software renderer, the
 same rows in both views as the graphics processor draws them (its pictures from the first run, compared as above). The
 2D canvas drawn on the processor smooths its one-pixel lines lighter than the graphics processor's, so the software
@@ -56,6 +58,36 @@ LABELS = """(() => { const c = plot.canvas.getBoundingClientRect();
     labels: [...document.querySelectorAll('.wf-label')]
     .filter(e => !e.hidden).map(e => { const r = e.getBoundingClientRect();
       return {t: e.textContent, box: [r.left, r.top, r.right, r.bottom]}; })}; })()"""
+# A batch of rows taken while the frequency axis is switched, the axis switched back before the next draw
+# (webgl_drawing_review.md, correctness case 4): the rows handed to the window's own handling of their message
+# (takeRows) at once, so that they come between the two switches without a frame; the ring's alloc and push watched,
+# the levels of its last push kept, and the newest slice's levels reduced again to compare with them.
+SKIPPED = """(() => {
+  const r = glState.r, fx = $("wf-faxis"), was = fx.value;
+  window.__ring = null;
+  if (!r || !slices.length) return {axis: was, error: "no ring"};
+  const ring = window.__ring = {r, alloc: r.alloc, push: r.push, allocs: 0, last: null, brk: null};
+  r.alloc = (m, c) => { ring.allocs++; return ring.alloc(m, c); };
+  r.push = (lv, brk) => { ring.last = lv.slice(); ring.brk = brk; return ring.push(lv, brk); };
+  const before = glState.key, newest = slices[0];
+  fx.value = [...fx.options].map(o => o.value).find(v => v !== was);
+  const post = window.postMessage;
+  window.postMessage = m => takeRows(m);
+  try { __rows(every()); } finally { window.postMessage = post; }
+  const out = {axis: was, before, key: glState.key, added: slices[0] !== newest, pushed: ring.last !== null};
+  fx.value = was;
+  return out;
+})()"""
+REFILLED = """(() => {
+  const ring = window.__ring, g = geometry(plot), {M, C} = glColumns(g, columns(g));
+  if (!ring) return {allocs: 0, key: null, same: false, M, brk: null, want_brk: null, error: "no ring"};
+  ring.r.alloc = ring.alloc;
+  ring.r.push = ring.push;
+  const want = Wf3d.levels(slices[0], C, new Float32Array(M)), last = ring.last;
+  let same = !!last && last.length === M;
+  for (let i = 0; same && i < M; i++) same = last[i] === want[i];
+  return {allocs: ring.allocs, key: glState.key, same, M, brk: ring.brk, want_brk: slices[0].brk};
+})()"""
 
 
 def check(name, ok, detail=""):
@@ -397,6 +429,20 @@ async def gpu_checks(cdp, base, out):
     back = await cdp.js(GEOMETRY)
     check(f"  Automatic chosen after WebGL: drawn by WebGL 300 ms later ({back['mode']}), the retired context's loss "
           "not taken for the new one's", back["gl"] and back["mode"] == "gl-gpu", back)
+    # a batch of rows taken while the frequency axis is switched, the axis switched back before the next draw
+    # (webgl_drawing_review.md, correctness case 4): glAdd skips the batch, its columns not the ring's, and clears the
+    # ring's key, so that the next draw fills the ring again, its newest row the newest slice's. WebGL is chosen again
+    # from 2D first, a switch that retires no WebGL area, so that the window draws with WebGL and holds a ring.
+    await set_wf(cdp, "2d")
+    await set_wf(cdp, "auto")
+    s = await cdp.js(SKIPPED)
+    check(f"rows taken with the frequency axis switched from {s['axis']} and back before the next draw: not pushed, "
+          "the ring's key cleared", s.get("added") and not s.get("pushed") and s.get("key") == "", s)
+    await settle(cdp)
+    f = await cdp.js(REFILLED)
+    check(f"  the next draw fills the ring again ({f['allocs']} made), its newest row the newest slice's {f['M']} "
+          "levels and break flag", f["allocs"] >= 1 and f["same"] and f["brk"] == f["want_brk"] and
+          f["key"] == s.get("before"), f)
     # the graphics processor's two WebGL pictures, for the run on the processor
     return {"oblique": (gl_img, mask_o), "perspective": (p_img, mask_p)} if gl_img_by_gl else None
 

@@ -455,12 +455,18 @@ function glFill(r, M, C, cap) {
     glState.C = C;
     return true;
 }
-// New slices into the ring, the oldest first, when it holds this geometry's columns; otherwise the next draw fills it.
+// New slices into the ring, the oldest first, when it holds this geometry's columns; otherwise the next draw fills it,
+// the ring's key cleared so that it does so also where the settings come back to the ring's own before that draw,
+// which would otherwise find the key unchanged and keep the ring without these slices (webgl_drawing_review.md,
+// correctness case 4).
 function glAdd(list, g) {
     const r = glState.r;
     if (!r || !src || !context) return;
     const {M, C} = glColumns(g, columns(g));
-    if (glState.key !== `${M}|${C.key}|${keepOf(g)}|${sliceGen}`) return;
+    if (glState.key !== `${M}|${C.key}|${keepOf(g)}|${sliceGen}`) {
+        glState.key = "";
+        return;
+    }
     for (const s of list) r.push(glLevels(s, C, M), s.brk);
 }
 
