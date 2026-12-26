@@ -434,12 +434,12 @@ const char* lockin_demod_problem(const LockinBank* k, uint32_t j, const DemodCon
     if (c->harmonic == 0) return "harmonic must be 1 or more";
     if (c->poles > 4) return "filter poles must be 0 to 4";
     if (c->poles > 0 && !(c->tau > 0.0)) return "time constant must be above 0";
-    if (c->poles > 0 && !(c->tau <= kMaxTau)) return "time constant at most 10000 s";  // a reply holds 31 characters
+    if (c->poles > 0 && !(c->tau <= kMaxTau)) return "time constant at most 10000 s";  // a reply holds 63 characters
     if (c->poles == 0) {  // the synchronous mean's length, at the reference frequency as far as it is known
         const double f = ref_hz_of(k, c);
         if (f > 0.0 && !(sync_frames(c->sync_periods > 0 ? c->sync_periods : 1, k->fs, f) <=
                          static_cast<double>(kMaxSyncFrames)))
-            return "mean longer than 2^26 frames";  // a synchronous mean; a reply holds 31 characters
+            return "mean longer than 2^26 frames";  // a synchronous mean; a reply holds 63 characters
     }
     if (c->ref > REF_PLL) return "reference kind out of range";
     if (c->ref == REF_PLL && c->pll >= kMaxPlls) return "no such PLL for the reference";
@@ -584,7 +584,7 @@ bool lockin_restart_demod(LockinBank* k, uint32_t j, uint64_t index) {
 const char* lockin_reset_command(LockinBank* k, int32_t target, uint64_t index) {
     if (target == -1) {
         lockin_restart(k, index);
-        return "all filters and PLLs restarted";  // fits CommandRecord::reply[32] (interfaces.md, Section 8.3)
+        return "all filters and PLLs restarted";  // fits CommandRecord::reply[64] (interfaces.md, Section 8.3)
     }
     // the gateway's reply names the demodulator ("demodulator 3: filters started again")
     if (target < 0 || !lockin_restart_demod(k, static_cast<uint32_t>(target), index)) return nullptr;

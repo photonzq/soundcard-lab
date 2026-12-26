@@ -3201,3 +3201,13 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `webgl_review/edit_review_note_store.py` | The texture store's slots past `count` written into the status of the review note's optimisation 2 after a read of the rebuild against `sgramgl.js`: `alloc` at an unchanged size keeps the store, so those slots keep old levels that the shader never reads; anything that comes to read the whole ring needs `alloc` to clear the store. Argument: the note's path. | Historical |
 | `webgl_review/commit_review_store.py` | Commits that paragraph and these rows as `webgl_review/commit_webgl_review.py` commits the notes. Arguments: the repository root and the private index's path. | Historical |
 | `webgl_review/readme_review_store.py` | These rows. Argument: this index's path. | Historical |
+
+## The engine's reply widened from 32 to 64 bytes (`reply64/`; interfaces.md, Section 4)
+
+| Script | Purpose | Output |
+|---|---|---|
+| `reply64/edit_reply_limit.py` | The engine's comments, the FRA texts' compile-time bound and dsp_checks' bounds that gave a reply's room as 31 characters (32 bytes) set to 63 (64). Run from the repository's root, once. | The edited files |
+| `reply64/edit_reply_limit_checks.py` | The remaining checks that hold particular refusals to a reply's room (command_checks, dsp_checks, device_loss_live_check.py) set to 63 characters. Run once, after the first. | The edited files |
+| `reply64/edit_interfaces_reply.py` | interfaces.md: Section 4's record (320 bytes, the reply 64, a spare 32), the header's `layout_version` 3 (it still said 1), a paragraph on the change and its cost, and the four other places that gave 31 characters. | The edited note |
+| `reply64/linux_clang_checks.sh` | The change built with clang on the Linux test computer while a copy of the program ran there: `build.sh --compiler clang --checks`, then every engine diagnostic, every gateway check program but `recorder_check` and `rec_trigger_check` (they publish under the real instance's name), `layout_check.py` and the page checks. Arguments: the work folder (the export in `src/`), the logs' folder, optionally a Python with NumPy. | The logs and a `status` file |
+| `reply64/commit_reply64.py` | The commit through a private index. Arguments: `prepare`, `finish T`. Run from the repository's root. | Historical |

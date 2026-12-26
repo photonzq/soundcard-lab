@@ -155,7 +155,7 @@ void gen_mod_detach(Generator* g);
 // depth, modulating frequency, phase (rad, at output frame 0) and band (Hz; own: 0 gives 0.45 fs; another row or an
 // input: the stated band of the amplitude part, 0 none), args[4..7] the angle part's;
 // iargs[0] and iargs[1] the two parts packed as kind + 16 from + 256 shape + 65536 src + 2^24 ring. Returns null with
-// *out set, or the reason the setting is refused (at most 31 characters).
+// *out set, or the reason the setting is refused (at most 63 characters).
 const char* gen_mod_parse(uint32_t row, const double* args, const int64_t* iargs, double fs, ModSet* out);
 // True if the rows' settings (kModRows of them) take one another in a loop.
 bool gen_mod_loop(const ModSet* rows);

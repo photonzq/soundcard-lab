@@ -177,7 +177,7 @@ GfStream* gf_stream_new(const GenFilter* f);
 void gf_source_free(GfSource* f);
 
 // Attach a filter to a source just built for its slot (null: none). Returns null, or the reason it cannot apply (in at
-// most 31 characters): a streaming kind with more than kGfMaxStreamTaps taps, or no memory.
+// most 63 characters): a streaming kind with more than kGfMaxStreamTaps taps, or no memory.
 const char* gf_prepare(const GenFilter* f, Source* s, uint32_t ramp);
 // The streaming filter for a source of any kind: the FRA's swept and periodic excitations, which a run deconvolves
 // over its whole record, so that what plays must be the excitation filtered linearly from zero state (fra_run.cpp).

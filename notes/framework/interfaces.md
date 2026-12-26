@@ -198,14 +198,14 @@ directory.
 
 Commands travel through shared memory, like the data. All clients that talk to the engine run on the same computer; a
 remote page talks to the gateway, never to the engine. The command mapping holds a header, a table of clients and a
-ring of fixed 256-byte command records that any client may write and the engine executes in order.
+ring of fixed 320-byte command records that any client may write and the engine executes in order.
 
 **Header**, 4096 bytes:
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
 | 0 | `magic` | 8 bytes | `SCMCMD01` |
-| 8 | `layout_version` | 32-bit unsigned | 1 |
+| 8 | `layout_version` | 32-bit unsigned | 3 (2: the 256-byte record with a 32-byte reply) |
 | 12 | `record_capacity` | 32-bit unsigned | Command records, a power of two (256) |
 | 16 | `client_capacity` | 32-bit unsigned | Client slots (16) |
 | 20 | `reserved` | 32-bit unsigned | 0 |
@@ -224,7 +224,7 @@ ring of fixed 256-byte command records that any client may write and the engine 
 | 8 | `heartbeat` | 64-bit unsigned, atomic | Incremented by the client at least every 500 ms |
 | 16 | `name` | 48 bytes | Short name, zero-terminated |
 
-**Command record**, 256 bytes each:
+**Command record**, 320 bytes each, five whole 64-byte cache lines:
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
@@ -239,7 +239,16 @@ ring of fixed 256-byte command records that any client may write and the engine 
 | 96 | `iargs` | 4 × 64-bit signed | Integer arguments |
 | 128 | `results` | 4 × 64-bit float | Results |
 | 160 | `text` | 64 bytes | Text argument, zero-terminated |
-| 224 | `reply` | 32 bytes | Short reply text, zero-terminated |
+| 224 | `reply` | 64 bytes | Reply text, at most 63 characters, zero-terminated |
+| 288 | `spare` | 32 bytes | 0 |
+
+**The reply's room.** Until the command layout's version 3 the reply took 32 bytes, 31 characters, and replies
+longer than that arrived cut ("persistence could not be set (memory or slot)", 45 characters, among them). The
+owner widened it to 64 bytes, 63 characters. The record grows from 256 to 320 bytes, the reply's 32 bytes and 32
+spare ones that keep each record on whole cache lines, so the mapping of 256 records grows from 73 728 to
+$8192 + 256 \times 320 = 90\,112$ bytes, 16 KiB more for each engine; a command copies 32 bytes more, nothing at
+the rates commands come. An engine and a gateway of different versions refuse each other: the gateway says
+"command mapping of layout 2, this gateway reads 3: an engine of another build".
 
 **The protocol.**
 
@@ -1206,10 +1215,11 @@ generator's diagram says so and its On boxes wait.
 The engine's refusals name the setting at fault, for example "time constant must be above 0", "channel A not in the
 input", "amplitude limits: 0 to 1 FS", "overlap out of range" or, for a source, "1 to 4 tones"; and since
 framework_plan.md, Section 147.5, "time constant at most 10000 s", "mean longer than 2^26 frames" (a synchronous mean)
-and "period: power of 2, 16 to 2^24" (a periodic noise's or a multitone's). A reply holds at most 31
-characters (`CommandRecord.reply`, 32 bytes of the 256-byte record every client shares), so every reply is written to
-fit; the full explanation goes to the engine's console. The owner decided to keep the field at 32 bytes rather than
-change the shared record's layout. For the lock-in demodulators, the PLLs, the fast demodulators and the controller the
+and "period: power of 2, 16 to 2^24" (a periodic noise's or a multitone's). A reply holds at most 63
+characters (`CommandRecord.reply`, 64 bytes of the 320-byte record every client shares), so every reply is written to
+fit; the full explanation goes to the engine's console. The owner first kept the field at 32 bytes, 31 characters,
+rather than change the shared record's layout, and later widened it to 64 bytes (Section 4, "The reply's room").
+For the lock-in demodulators, the PLLs, the fast demodulators and the controller the
 reason comes from a problem function that the setter itself uses (`lockin_demod_problem`, `lockin_pll_problem`,
 `fast_problem`, `ctl_problem`), so that the check and its message cannot drift apart; the scope, spectrum,
 cross-spectrum, burst and source refusals are split by cause. The gateway marks a failed reply "refused: " (tone,
@@ -1993,7 +2003,7 @@ slot open in the state `ST_DEVICE_LOST` ("device lost" in the state message's `i
 result, download, snapshot and log keeps answering with what the engine had. A running FRA is cancelled; after a lost
 output the tones and sources stop, and the codes that play something (tone, sources, generator filters, controller,
 FRA) are refused with "output device disconnected", the FRA also with "input device disconnected" (a command's reply
-holds 31 characters).
+holds 63 characters).
 Codes 60 and 64 reopen the lost stream, the lost endpoint unless `text` names another; a reopened input replaces the
 results kept with new ones.
 
@@ -5198,7 +5208,8 @@ settings in force stay".
 frame kept exactly in all 64 bits, the step 1500 Hz's, the sections' state and the statistics kept, the settled flag
 waiting; 2 s later $R = 0.1/\sqrt{2}$ to $4 \times 10^{-9}$ and $\theta$ the fresh Set's less the base to
 $7 \times 10^{-13}$ rad; the refusals (off, 0 Hz, $f_s/2$, beyond the bank, a PLL reference) changing nothing, their
-replies within the 31 characters of a reply; a Set after a retune at base 0; a synchronous mean of two periods going
+replies within a reply's room (31 characters then, 63 since the command
+layout's version 3); a Set after a retune at base 0; a synchronous mean of two periods going
 from $L = 96$ to 64 frames, started again and settled 0.5 s later; a fast demodulator's accumulator going on at the new
 step (not from 0, as after a Set), invalid one packet after and valid with $R = 0.1/\sqrt{2}$ to $2 \times 10^{-4}$
 0.3 s after, its refusals, and a Set after it starting from 0. `check_retune` in `gateway/checks/lockin_check.cpp`,
@@ -8002,7 +8013,7 @@ The sources differ in what a read costs, and the engine reads each as often as i
 
 ### 28.4 Commands 67, 68 and 69
 
-The reply (at most 31 characters) is short; the detail is in the status entries. Result codes: 1 no input; 2 no such
+The reply (at most 63 characters) is short; the detail is in the status entries. Result codes: 1 no input; 2 no such
 control or microphone; 3 the control is not writable in this mode (68) or the input is not PipeWire's (69); 4 not set,
 see the status. Code 68 takes the position nearest `args[0]` (a card's control), or sets the endpoint's level, or
 PipeWire's route volume to $v_0 \cdot 10^{\texttt{args[0]}/20}$, and reads the value back into `results[0]`. Code 69

@@ -123,7 +123,7 @@ const char* zoom_band_problem(double centre_hz, double fs, uint32_t stages, char
 }
 
 const char* zoom_settings_problem(const ZoomSettings* s, double fs) {
-    // each reason fits a command's reply (31 characters; command_ring.h)
+    // each reason fits a command's reply (63 characters; command_ring.h)
     if (s->demod >= kMaxDemods) return "no such demodulator";
     if (s->stages < kZoomMinStages || s->stages > kZoomMaxStages) return "stages m must be 1 to 20";
     if (s->points < kZoomMinPoints || s->points > kZoomMaxPoints || (s->points & (s->points - 1)) != 0)

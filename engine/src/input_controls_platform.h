@@ -17,7 +17,7 @@
 void input_controls_update(void* base, AudioStream* in, uint32_t channel_map, bool full, bool zero_digital);
 
 // Code 68: set control `index` to `db` (the nearest position). Returns 0, or the result code of Section 28.4 with
-// `reply` (at most 31 characters) and the status entries saying why; *readback is the value read back.
+// `reply` (at most 63 characters) and the status entries saying why; *readback is the value read back.
 int input_control_set(void* base, AudioStream* in, uint32_t channel_map, int index, double db, double* readback,
                       char* reply, size_t n);
 

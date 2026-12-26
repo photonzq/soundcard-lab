@@ -18,7 +18,7 @@ MAGIC_COMMAND = b"SCMCMD01"
 MAGIC_RESULTS = b"SCMRES01"
 LAYOUT_VERSION = 7  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
-COMMAND_VERSION = 2
+COMMAND_VERSION = 3  # the command mapping (kCommandLayoutVersion); 3 widened the reply to 64 bytes, the record to 320
 RESULTS_VERSION = 15  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
 # 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan Section 45
 # 5 added slot 9, the scope's triggered average at full rate, after the others, plan Section 52
@@ -140,7 +140,7 @@ CLIENT_HEARTBEAT = 8
 COMMAND_RECORD = _struct([
     ("seq", "<u8", 0), ("status", "<u4", 8), ("client", "<u4", 12), ("code", "<u4", 16), ("target", "<u4", 20),
     ("result_code", "<i4", 24), ("args", ("<f8", (8,)), 32), ("iargs", ("<i8", (4,)), 96),
-    ("results", ("<f8", (4,)), 128), ("text", "S64", 160), ("reply", "S32", 224)], 256)
+    ("results", ("<f8", (4,)), 128), ("text", "S64", 160), ("reply", "S64", 224), ("spare", "S32", 288)], 320)
 RECORD_SEQ = 0
 RECORD_STATUS = 8
 

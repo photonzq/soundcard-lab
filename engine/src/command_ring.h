@@ -1,5 +1,5 @@
 // Commands through shared memory (notes/framework/interfaces.md, Sections 4 and 5): a header, a table of clients and a
-// ring of fixed 256-byte command records in the command mapping. Any client may write a record; the engine executes
+// ring of fixed 320-byte command records in the command mapping. Any client may write a record; the engine executes
 // them in order. A client reserves a record with one atomic fetch-and-add, writes it, and then stores its sequence
 // number; the engine writes the result into the record and stores its status. Nothing here allocates or blocks.
 #pragma once
@@ -11,7 +11,8 @@
 #include <new>
 
 constexpr char kMagicCommand[8] = {'S', 'C', 'M', 'C', 'M', 'D', '0', '1'};
-constexpr uint32_t kCommandLayoutVersion = 2;
+// 3: the reply 64 bytes (63 characters) instead of 32, the record 320 bytes (interfaces.md, Section 4)
+constexpr uint32_t kCommandLayoutVersion = 3;
 constexpr uint32_t kCommandRecords = 256;  // a power of two
 constexpr uint32_t kClientSlots = 16;
 
@@ -252,9 +253,10 @@ struct CommandRecord {
     int64_t iargs[4];
     double results[4];
     char text[64];
-    char reply[32];
+    char reply[64];   // the engine's reply, at most 63 characters and zero-terminated
+    char spare[32];   // zero: keeps each record on five whole 64-byte cache lines, as 256 bytes kept it on four
 };
-static_assert(sizeof(CommandRecord) == 256, "the command record is 256 bytes");
+static_assert(sizeof(CommandRecord) == 320, "the command record is 320 bytes");
 
 constexpr uint64_t kCommandPage = 4096;
 

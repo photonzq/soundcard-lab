@@ -2949,8 +2949,8 @@ static void check_lockin_restart() {
     check("target 1 (demodulator 2): accepted (1 = yes)", said != nullptr, 1, 0);
     check("target 1: the reply says its filters started again (1 = yes)",
           said != nullptr && std::strcmp(said, "filters started again") == 0, 1, 0);
-    check("target 1: the reply fits CommandRecord::reply[32] (1 = fits)",
-          said != nullptr && std::strlen(said) < 32, 1, 0);
+    check("target 1: the reply fits CommandRecord::reply[64] (1 = fits)",
+          said != nullptr && std::strlen(said) < 64, 1, 0);
     check("target 1: demodulator 2 starts again (outputs held)", k.d[1].hcount, 0, 0);
     check("target 1: demodulator 2 settling again (1 = settled)", lockin_settled(&k, 1), 0, 0);
     check("target 1: demodulator 1 keeps its statistics (outputs held)", k.d[0].hcount, held1, 0);
@@ -2982,8 +2982,8 @@ static void check_lockin_restart() {
     check("target -1 (all): accepted (1 = yes)", said != nullptr, 1, 0);
     check("target -1: the reply names all filters and PLLs (1 = yes)",
           said != nullptr && std::strcmp(said, "all filters and PLLs restarted") == 0, 1, 0);
-    check("target -1: the reply fits CommandRecord::reply[32] (1 = fits)",
-          said != nullptr && std::strlen(said) < 32, 1, 0);
+    check("target -1: the reply fits CommandRecord::reply[64] (1 = fits)",
+          said != nullptr && std::strlen(said) < 64, 1, 0);
     check("target -1: demodulator 1 starts again (outputs held)", k.d[0].hcount, 0, 0);
     check("target -1: demodulator 2 starts again (outputs held)", k.d[1].hcount, 0, 0);
     check("target -1: the PLL's lock is broken, it finds its phase again (1 = locked)", p->locked, 0, 0);
@@ -4729,12 +4729,12 @@ struct HeapStream {
     HeapStream& operator=(const HeapStream&) = delete;
 };
 
-// A text the FRA gives the gateway as a command's reply: it fits the reply's 31 characters (CommandRecord.reply,
+// A text the FRA gives the gateway as a command's reply: it fits the reply's 63 characters (CommandRecord.reply,
 // interfaces.md, Section 8.3) and is the one that names the cause.
 static void check_fra_text(const char* what, const char* text, const char* expected) {
     const std::string shown = text != nullptr ? text : "(no refusal)";
-    check((std::string(what) + ": \"" + shown + "\" fits a reply (1 = at most 31 characters)").c_str(),
-          text != nullptr && std::strlen(text) <= 31 ? 1.0 : 0.0, 1.0, 0.0);
+    check((std::string(what) + ": \"" + shown + "\" fits a reply (1 = at most 63 characters)").c_str(),
+          text != nullptr && std::strlen(text) <= 63 ? 1.0 : 0.0, 1.0, 0.0);
     check((std::string(what) + ": names its cause (1 = \"" + expected + "\")").c_str(),
           text != nullptr && std::strcmp(text, expected) == 0 ? 1.0 : 0.0, 1.0, 0.0);
 }
@@ -4742,7 +4742,7 @@ static void check_fra_text(const char* what, const char* text, const char* expec
 // The FRA's refusals at the start (fra_start, fra_start_external) and a run's failure, each split by its cause and
 // short enough for the reply, so that the FRA page shows them whole (ui_audit.md, FRA-4).
 static void check_fra_replies() {
-    std::printf("FRA replies: each fits the 31 characters of a reply and names its cause\n");
+    std::printf("FRA replies: each fits the 63 characters of a reply and names its cause\n");
     HeapStream in(kFs), out(kFs), in44(44100), small(kFs, uint64_t{1} << 12), mid(kFs, uint64_t{1} << 16);
     HeapStream in1800(1800), out1800(1800);
     OutputCounters counters{};
@@ -5824,7 +5824,7 @@ static void check_lockin_retune() {
                                  "h times Hz must be below fs/2", "retuned, mean started again"};
         size_t longest = 0;
         for (const char* r : replies) longest = std::max(longest, std::strlen(r));
-        check("the replies fit CommandRecord::reply[32] (longest, characters)", static_cast<double>(longest) < 32, 1, 0);
+        check("the replies fit CommandRecord::reply[64] (longest, characters)", static_cast<double>(longest) < 64, 1, 0);
 
         // a Set after a retune starts from phase base 0 again
         c.freq = f1;
@@ -5907,7 +5907,7 @@ static void check_lockin_retune() {
 // 2.86e307 s made the noise bandwidth's sum loop for ever (Eq. 528), and a synchronous mean longer than 2^26 frames,
 // which at 1e-20 Hz wrapped to a buffer of no size (Eq. 529), are refused with their reasons, also by a retune, which
 // then changes nothing. The bounds are checked without allocating them: lockin_demod_problem only computes. Each
-// reason fits the 31 characters of a command's reply (interfaces.md, Section 8.3).
+// reason fits the 63 characters of a command's reply (interfaces.md, Section 8.3).
 static void check_lockin_limits() {
     std::printf("lock-in: the time constant's and the synchronous mean's upper bounds\n");
     LockinBank k;
@@ -5917,8 +5917,8 @@ static void check_lockin_limits() {
     c.freq = 1000.0;
     c.tau = 1e308;
     const char* why = lockin_demod_problem(&k, 0, &c);
-    check("tau of 1e308 s refused, naming 10000 s within 31 characters (1 = yes)",
-          why != nullptr && std::strstr(why, "10000 s") && std::strlen(why) <= 31, 1, 0);
+    check("tau of 1e308 s refused, naming 10000 s within 63 characters (1 = yes)",
+          why != nullptr && std::strstr(why, "10000 s") && std::strlen(why) <= 63, 1, 0);
     check("  and the demodulator not set (1 = refused)", !lockin_set_demod(&k, 0, &c, nullptr, nullptr), 1, 0);
     c.tau = kMaxTau;
     check("tau of 10000 s accepted (1 = yes)", lockin_demod_problem(&k, 0, &c) == nullptr, 1, 0);
@@ -5926,8 +5926,8 @@ static void check_lockin_limits() {
     c.sync_periods = 1;
     c.freq = 1e-20;
     why = lockin_demod_problem(&k, 0, &c);
-    check("synchronous mean at 1e-20 Hz refused, naming 2^26 within 31 characters (1 = yes)",
-          why != nullptr && std::strstr(why, "2^26") && std::strlen(why) <= 31, 1, 0);
+    check("synchronous mean at 1e-20 Hz refused, naming 2^26 within 63 characters (1 = yes)",
+          why != nullptr && std::strstr(why, "2^26") && std::strlen(why) <= 63, 1, 0);
     check("  and the demodulator not set (1 = refused)", !lockin_set_demod(&k, 0, &c, nullptr, nullptr), 1, 0);
     c.freq = kFs / static_cast<double>(kMaxSyncFrames);  // exactly 2^26 frames a period
     check("a mean of exactly 2^26 frames accepted (1 = yes)", lockin_demod_problem(&k, 0, &c) == nullptr, 1, 0);

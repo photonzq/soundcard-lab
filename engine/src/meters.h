@@ -185,7 +185,7 @@ void meters_harmonics_set(MeterBank* m, bool on, HarmonicsWindow window);
 void meters_harmonics_reference(MeterBank* m, bool playing, const DemodRef* ref, uint64_t change_index,
                                 uint64_t quiet_frames);
 // Command 82's checks (interfaces.md, Section 26.6): null if the request (iargs[0] on, iargs[1] the tone, iargs[2] the
-// window) is accepted, else the reason (at most 31 characters) with *code 1 (no meters, or the meters are off when
+// window) is accepted, else the reason (at most 63 characters) with *code 1 (no meters, or the meters are off when
 // switching on) or 3 (a tone outside 0 to 3 or an unknown window when switching on). Switching off is always accepted
 // while the meters exist.
 const char* meters_harmonics_problem(int64_t on, int64_t tone, int64_t window, bool have_meters, bool meters_on,

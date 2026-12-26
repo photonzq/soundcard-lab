@@ -126,7 +126,14 @@ EngineLink* engine_connect(const char* client_name, char* err, size_t errlen) {
         return nullptr;
     }
     if (!command_attach(e->cmd.base, e->cmd.bytes, &e->cmdv)) {
-        std::snprintf(err, errlen, "command mapping of another layout");
+        // another version (3 widened the reply to 64 bytes): an engine of another build than this gateway's
+        const CommandHeader* h = static_cast<const CommandHeader*>(e->cmd.base);
+        if (e->cmd.bytes >= sizeof(CommandHeader) && std::memcmp(h->magic, kMagicCommand, 8) == 0 &&
+            h->layout_version != kCommandLayoutVersion)
+            std::snprintf(err, errlen, "command mapping of layout %u, this gateway reads %u: an engine of another build",
+                          static_cast<unsigned>(h->layout_version), static_cast<unsigned>(kCommandLayoutVersion));
+        else
+            std::snprintf(err, errlen, "command mapping of another layout");
         engine_close(e);
         return nullptr;
     }

@@ -113,7 +113,7 @@ int main() {
     begin("CommandRecord", sizeof(CommandRecord));
     F(CommandRecord, seq); F(CommandRecord, status); F(CommandRecord, client); F(CommandRecord, code);
     F(CommandRecord, target); F(CommandRecord, result_code); F(CommandRecord, args); F(CommandRecord, iargs);
-    F(CommandRecord, results); F(CommandRecord, text); F(CommandRecord, reply);
+    F(CommandRecord, results); F(CommandRecord, text); F(CommandRecord, reply); F(CommandRecord, spare);
     end();
     begin("ResultsHeader", sizeof(ResultsHeader));
     F(ResultsHeader, magic); F(ResultsHeader, layout_version); F(ResultsHeader, slot_count);

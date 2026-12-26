@@ -57,12 +57,12 @@ bool stopped(const FraRun& run) {
 }
 
 // The FRA's texts reach the gateway as a command's reply (the refusals of fra_start and fra_start_external, and
-// run.message with the status), which holds at most 31 characters (CommandRecord.reply, 32 bytes; interfaces.md,
+// run.message with the status), which holds at most 63 characters (CommandRecord.reply, 64 bytes; interfaces.md,
 // Section 8.3): each is a literal passed through fit(), which refuses a longer one when the engine is compiled, and
 // each names one cause. The engine's console prints the request under a refused start (engine_main.cpp).
 template <size_t N>
 constexpr const char* fit(const char (&text)[N]) {
-    static_assert(N <= 32, "an FRA reply holds at most 31 characters");
+    static_assert(N <= 64, "an FRA reply holds at most 63 characters");
     return text;
 }
 

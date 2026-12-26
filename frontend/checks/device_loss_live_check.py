@@ -11,7 +11,7 @@ seconds after the start exactly as a lost device ends it (its thread stopped, LO
   as an error; the scope's and the spectrum's CSV downloads still answer with the results the engine had; Reopen (the
   input in its mode, the same device) brings the stream back to "running" and the status off "error";
 - the output: the output stream turns "device lost"; the status names it; a tone is refused with "output device
-  disconnected" (the engine's reply holds 31 characters); Reopen (the output in its mode, the same device) brings it back.
+  disconnected" (the engine's reply holds 63 characters); Reopen (the output in its mode, the same device) brings it back.
 
 No tone has to reach the input, so the check runs without a loopback cable; it needs an input and an output device and
 no other engine running. Each check prints value, reference, error and tolerance.

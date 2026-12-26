@@ -57,7 +57,9 @@ static void block_free(Block* b) { ::operator delete(b->p, std::align_val_t(4096
 
 static void check_layout() {
     std::printf("layout\n");
-    check("command record (bytes)", sizeof(CommandRecord), 256, 0);
+    check("command record (bytes)", sizeof(CommandRecord), 320, 0);
+    check("  the reply at offset 224, 64 bytes (offset + 1000 x bytes)",
+          offsetof(CommandRecord, reply) + 1000.0 * sizeof(CommandRecord::reply), 224 + 64000, 0);
     check("client slot (bytes)", sizeof(ClientSlot), 64, 0);
     check("reserved count at offset 64", offsetof(CommandHeader, reserved_count), 64, 0);
     check("done count at offset 128", offsetof(CommandHeader, done_count), 128, 0);
@@ -944,7 +946,7 @@ static void check_gen_filter_commands() {
     check("an apply under another load number",
           said(gf_bank_apply(&b, q, &staging, 4, fs, 1, 9, 0, 0, false, true, &code), "not all staged under this load"),
           1, 0);
-    // Each refusal names its reason (at most 31 characters, the reply field).
+    // Each refusal names its reason (at most 63 characters, the reply field).
     check("section index 48", said(gf_bank_load_section(&b, 4, 48, 8, sec), "section index out of range"), 1, 0);
     check("section index -1", said(gf_bank_load_section(&b, 4, -1, 8, sec), "section index out of range"), 1, 0);
     check("tap index -1", said(gf_bank_load_taps(&b, 4, -1, 8, t8), "tap index out of range"), 1, 0);
@@ -1991,7 +1993,7 @@ static void check_multitone_hold() {
 
 // The longest period of a periodic noise or a multitone (framework_plan.md, Section 147.5, fix B): 2^25 and 2^31,
 // which asked 16 GiB before the bound (Eq. 530), are refused before any table is built, with a reason that fits the
-// 31 characters of a command's reply; 4096 is built as before.
+// 63 characters of a command's reply; 4096 is built as before.
 static void check_period_limit() {
     std::printf("the periodic sources' longest period\n");
     Generator staging;
@@ -2021,9 +2023,9 @@ static void check_period_limit() {
             if (built) gen_source_release(&s);
             const bool want = period <= kMaxPeriod;
             const std::string what = std::string(name) + ", period " + std::to_string(period) + ": " +
-                                     (want ? "built (1 = yes)" : "refused, naming 2^24 in 31 characters (1 = yes)");
+                                     (want ? "built (1 = yes)" : "refused, naming 2^24 in 63 characters (1 = yes)");
             check(what.c_str(),
-                  want ? built : !built && std::strstr(why, "2^24") != nullptr && std::strlen(why) <= 31, 1, 0);
+                  want ? built : !built && std::strstr(why, "2^24") != nullptr && std::strlen(why) <= 63, 1, 0);
         }
     }
     gen_free(&staging);

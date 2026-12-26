@@ -177,7 +177,7 @@ static const char* fra_state_name(FraRunState st) {
     }
 }
 
-// The FRA's texts in the replies to FRA_START, FRA_SWEEP_START and FRA_STATUS: a reply holds at most 31 characters
+// The FRA's texts in the replies to FRA_START, FRA_SWEEP_START and FRA_STATUS: a reply holds at most 63 characters
 // (CommandRecord.reply; interfaces.md, Section 8.3), which the build checks here; fra_run.cpp checks its own.
 static constexpr char kFraWaitTrigger[] = "Waiting for external trigger.";
 static constexpr char kFraWaitExcitation[] = "Waiting for excitation.";
@@ -193,7 +193,7 @@ static_assert(sizeof(kFraWaitTrigger) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraStepping) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraRefining) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraAnalyzing) <= sizeof(CommandRecord::reply),
-              "an FRA reply holds at most 31 characters");
+              "an FRA reply holds at most 63 characters");
 
 constexpr uint32_t kScopePoints = 131072;  // values per channel of a scope result (the gateway asks for 2 per pixel)
 constexpr uint32_t kMaxNfft = 524288;      // longest spectrum segment (plan Section 57: both enlarged)
@@ -4666,7 +4666,7 @@ int main(int argc, char** argv) {
                                     output.output.counters, limit, search, &gfbank);
                 }
                 if (why) {
-                    // The reply names the cause in 31 characters; the console has what was asked and the streams.
+                    // The reply names the cause in 63 characters; the console has what was asked and the streams.
                     if (external)
                         DETAIL("requested: external trigger, %g to %g Hz, timeout %g s, tail %g s, trigger level %g FS",
                                cfg.low_hz, cfg.high_hz, cfg.sweep_s, cfg.tail_s, cfg.trigger_level);
