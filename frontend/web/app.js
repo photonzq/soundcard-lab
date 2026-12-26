@@ -1185,25 +1185,39 @@ function sgPaintRow(slot) {
         if (out) sgReduce(slot, out);
         return;
     }
-    const F = sg.F, d = sg.line.data, lut = sg.lut, b0 = slot * sg.bins, r = sg.rows;
-    // the scale's ends in the rows' dBFS: a level v converts to v + off (sgScale); on the linear scale the colour
-    // index is 255 A / A_top (plan Eq. 365), A the rms amplitude of v + off
-    const top = sg.scale.top - sg.scale.off, bottom = sg.scale.bottom - sg.scale.off, k = 255 / (top - bottom);
-    const kl = sg.scale.lin ? 255 * sg.scale.ref * Math.pow(10, sg.scale.off / 20) / sg.scale.aTop : 0;
+    // each column's largest code (or two codes interpolated, rounded to the nearest code, as sgReduce for WebGL) and its
+    // colour from the table of every code's colour (sgColourTable), one 32-bit word a pixel
+    const F = sg.F, d = sg.line32, t = sg.colours, b0 = slot * sg.bins, r = sg.rows;
     for (let c = 0; c < F; c++) {
-        let v;
+        let q;
         if (sg.hi[c] >= 0) {
-            v = -Infinity;
-            for (let i = sg.lo[c]; i <= sg.hi[c]; i++) if (r[b0 + i] > v) v = r[b0 + i];
+            q = -32768;
+            for (let i = sg.lo[c]; i <= sg.hi[c]; i++) if (r[b0 + i] > q) q = r[b0 + i];
         } else {
             const i = sg.lo[c], w = sg.w[c];
-            v = Math.round((1 - w) * r[b0 + i] + w * r[b0 + i + 1]);  // to the nearest code, as sgReduce for WebGL
+            q = Math.round((1 - w) * r[b0 + i] + w * r[b0 + i + 1]);
         }
-        v *= SG_DB;  // the code in dB
-        const j = 4 * Math.max(0, Math.min(255, Math.round(kl ? kl * Math.pow(10, v / 20) : (v - bottom) * k)));
-        d[4 * c] = lut[j]; d[4 * c + 1] = lut[j + 1]; d[4 * c + 2] = lut[j + 2]; d[4 * c + 3] = 255;
+        d[c] = t[q + 32768];
     }
     sg.ictx.putImageData(sg.line, 0, slot);
+}
+
+// The 2D drawing's colour of every 16-bit code from -32768 to 32767 (framework_plan.md, Section 162.7, the user's
+// choice): each code's colour index by the scale's rule, then that colour of the colour map, kept as one 32-bit word
+// whose bytes are R, G, B and 255 in memory order, so that a pixel is one look-up and one store, with no conversion of
+// the code into dB and no Math.pow on the linear scale. The scale's ends are in the rows' dBFS: a level v converts to
+// v + off (sgScale); on the linear scale the colour index is 255 A / A_top (plan Eq. 365), A the rms amplitude of
+// v + off. Made again with the scale or the colour map (sgPrepare's 2D branch): 65 536 words, 256 KiB.
+function sgColourTable(s, lut) {
+    const top = s.top - s.off, bottom = s.bottom - s.off, k = 255 / (top - bottom);
+    const kl = s.lin ? 255 * s.ref * Math.pow(10, s.off / 20) / s.aTop : 0;
+    const words = new Uint32Array(65536), bytes = new Uint8Array(words.buffer);
+    for (let q = -32768, o = 0; q < 32768; q++, o += 4) {
+        const v = q * SG_DB;
+        const j = 4 * Math.max(0, Math.min(255, Math.round(kl ? kl * Math.pow(10, v / 20) : (v - bottom) * k)));
+        bytes[o] = lut[j]; bytes[o + 1] = lut[j + 1]; bytes[o + 2] = lut[j + 2]; bytes[o + 3] = 255;
+    }
+    return words;
 }
 
 function sgPrepare() {
@@ -1274,7 +1288,9 @@ function sgPrepare() {
     sg.img.width = F;
     sg.img.height = sg.cap;  // also clears the image
     sg.line = sg.ictx.createImageData(F, 1);
+    sg.line32 = new Uint32Array(sg.line.data.buffer);  // the row's pixels as words, for the table's colours
     sg.lut = sgLut();
+    sg.colours = sgColourTable(s, sg.lut);
     sgColumns(F);
     for (let j = 0; j < sg.count; j++) sgPaintRow((sg.head - sg.count + j + sg.cap) % sg.cap);
 }

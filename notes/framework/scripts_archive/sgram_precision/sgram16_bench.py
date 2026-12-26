@@ -11,7 +11,7 @@ frontend/checks/zoom_render_check.py serves it. --coded makes the messages as th
 16-bit integers of 0.01 dB with the header's flag bit 21 (interfaces.md, Section 8); without it they are 32-bit floats,
 as the gateway sent them before. The bytes a row of the made-up messages are recorded too.
 
-    python sgram16_bench.py --root TREE [--coded] [--seconds 10] [--rounds 3] --json FILE
+    python sgram16_bench.py --root TREE [--coded] [--choices 2d,webgl] [--seconds 10] [--rounds 3] --json FILE
 """
 import argparse
 import asyncio
@@ -45,8 +45,9 @@ BYTES = """  window.__bpr = __pool.reduce((s, b) => s + b.byteLength, 0) /
 })()"""
 
 
-def load(root, coded):
-    """The benchmark as a module, its page and static server those of `root`, its messages float or coded."""
+def load(root, coded, choices=("2d", "webgl")):
+    """The benchmark as a module, its page and static server those of `root`, its messages float or coded, only the
+    drawings in `choices` run."""
     sys.path.insert(0, str(Path(root) / "frontend" / "checks"))
     import zoom_render_check  # noqa: F401  (cached: the benchmark's own import takes this tree's)
     spec = importlib.util.spec_from_file_location("sgram_gl_bench", BENCH)
@@ -63,6 +64,8 @@ def load(root, coded):
     one = bench.one_case
 
     async def one_case(cdp, base, root_proc, case, choice, seconds, rounds):
+        if choice not in choices:  # a drawing not asked for: nothing run
+            return {"case": case[0], "choice": choice, "skipped": True}
         r = await one(cdp, base, root_proc, case, choice, seconds, rounds)
         r["bytes_a_row"] = await cdp.js("window.__bpr")
         return r
@@ -77,12 +80,14 @@ def main():
     ap.add_argument("--seconds", type=float, default=10)
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--json", required=True)
+    ap.add_argument("--choices", default="2d,webgl", help="the drawings to run, of 2d and webgl")
     a = ap.parse_args()
-    bench = load(a.root, a.coded)
+    bench = load(a.root, a.coded, tuple(a.choices.split(",")))
     out = asyncio.run(bench.run(a.seconds, a.rounds))
     Path(a.json).parent.mkdir(parents=True, exist_ok=True)
     Path(a.json).write_text(json.dumps({"root": str(a.root), "coded": a.coded, "cases": out}, indent=1))
-    print("bytes a row:", out[0]["bytes_a_row"], "; wrote", a.json)
+    ran = [c for c in out if not c.get("skipped")]
+    print("bytes a row:", ran[0]["bytes_a_row"] if ran else None, "; wrote", a.json)
 
 
 if __name__ == "__main__":

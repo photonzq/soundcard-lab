@@ -598,6 +598,31 @@ check("new history length: rows cleared", sg.count, 0, 0);
         const fromCodes = Array.from(sg.rows.subarray(newest() * bins, (newest() + 1) * bins));
         check("  a row of floats and the same row of codes leave the same ring row (bins that differ)",
               fromFloat.reduce((n, q, i) => n + (q !== fromCodes[i] ? 1 : 0), 0), 0, 0);
+        // The 2D colours from the table of every code's colour (Section 162.7): each code's word holds, in memory
+        // order, the R, G and B of the colour map at the scale's index for that code, and 255; on this block's linear
+        // scale and on the dB scale.
+        const tableBad = () => run(`(() => {
+            const s = sg.scale, lut = sgLut(), b = new Uint8Array(sg.colours.buffer);
+            const top = s.top - s.off, bottom = s.bottom - s.off, k = 255 / (top - bottom);
+            const kl = s.lin ? 255 * s.ref * Math.pow(10, s.off / 20) / s.aTop : 0;
+            let bad = 0;
+            for (const q of [-32768, -30000, -14000, -12000, -6000, -1234, 0, 300, 32767]) {
+                const v = q / 100, i = Math.round(kl ? kl * Math.pow(10, v / 20) : (v - bottom) * k);
+                const j = 4 * Math.max(0, Math.min(255, i)), o = 4 * (q + 32768);
+                if (b[o] !== lut[j] || b[o + 1] !== lut[j + 1] || b[o + 2] !== lut[j + 2] || b[o + 3] !== 255) bad++;
+            }
+            return bad;
+        })()`);
+        run("requestDraw('spectrogram')");
+        check("  the 2D table of every code's colour, linear scale (codes whose colour differs from the rule's)",
+              run("sg.scale.lin") ? tableBad() : -1, 0, 0);
+        elements["sg-laxis"].value = "db";
+        fire("sg-laxis");
+        run("requestDraw('spectrogram')");
+        check("  the 2D table of every code's colour, dB scale (codes whose colour differs from the rule's)",
+              !run("sg.scale.lin") ? tableBad() : -1, 0, 0);
+        elements["sg-laxis"].value = "lin";
+        fire("sg-laxis");
     }
     elements["sg-laxis"].value = before.laxis;
     fire("sg-laxis");
