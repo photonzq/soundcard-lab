@@ -3230,3 +3230,12 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `reply64/commit_reply64.py` | The commit through a private index. Arguments: `prepare`, `finish T`. Run from the repository's root. | Historical |
 | `correlation_page/fix_check_warnings.py` | MSVC /W4's 15 C4244 warnings in `gateway/checks/correlation_check.cpp`, the only ones of a full Windows build with the checks: the int64 `iargs` passed to `check_num(..., double, ...)` cast with `static_cast<double>`, five calls wrapped again. Idempotent. Argument: the repository root. | Historical |
 | `correlation_page/commit_check_warnings.py` | The commit: the check rebuilt from HEAD by that script, these rows and the scripts, through a temporary index. | Historical |
+
+## The spectrogram's levels in 16 bits (`sgram_precision/`, plan Section 162)
+
+| Script | What it does | Output |
+|---|---|---|
+| `sgram_precision/fig_sgram_level_precision.py` | Figure 479: the largest rounding error of a level in each encoding against the level, with the colour steps (Eqs. 559 and 560); prints the numbers of Table 383 and of the text, and checks Eq. 559 against numpy's rounding to 16 bits. | `figures/framework_sgram_level_precision.png` |
+| `sgram_precision/section162.md` | The text of plan Section 162, as `commit_section162.py` puts it into the plan. | Historical |
+| `sgram_precision/rewrap_md.py` | Wraps a Markdown file's paragraphs and list items at 120 characters without breaking an inline math span, its words checked unchanged; used on `section162.md`. | Reusable |
+| `sgram_precision/commit_section162.py` | Section 162, the figure, the scripts and these rows, committed through a temporary index; a working file is written back only if it still equals HEAD's blob. | Historical |
