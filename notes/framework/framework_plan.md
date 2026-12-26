@@ -38902,6 +38902,33 @@ Recommended: (a), as in the oblique view.
 
 Recommended: (a).
 
+**The user's choices.** Choice 1 (a), the oblique view's scale at the newest slice's right end; Choice 2 (a), the
+perspective view's scale at the back end of the times' edge; Choice 3 (a), all three views; the work in a clone on C:,
+as for Section 156.13.
+
+**As built.** `Wf3d.drawLabels` draws the scale on the plot area's right edge, from the back slice's baseline ($y_0$ of
+Eq. 296) to its full height, the ticks pointing into the right margin and the labels 6 px right of the plot area; a
+label within 14 px of the back baseline is left out, so that the first time (the 3D waterfall window and the zoom
+window's 3D view) or the first delay (the decay views, whose delays `fra_decay.js` draws beside the scale) keeps that
+corner. The unit stands above the plot area, right-aligned at the scale, where `Plot.frame` puts a y unit: the back
+slice's top lies at or near the plot area's top, at most $n - 2$ device pixels below it, since the step of Eq. (296)
+is rounded down, so that there may be no room above the scale (in the render check's window, 1400 by 900 px with 60
+slices, it lay 47 px below). The left margin keeps no labels; the slices past the front still sink out under it. In the
+perspective view (`waterfall.js`) the level scale's vertical stands at the back end of the edge the times take
+($z = -0.5$), its ticks along $x$ or out of the back along $z$, whichever is the longer on the screen; the times are
+placed before the levels, so that a level label that would overlap the first time is the one left out.
+
+`waterfall_page_check.js` checks the level labels right of the plot area at the back slice's heights, none within 14 px
+of its baseline, the unit above the plot area at the scale and no label in the left margin; on a linear Level axis
+from 0.2 to 0.5 FS, the label at the baseline (0.20) left out and 0.25 to 0.50 drawn; and the scale's corner at
+$z = -0.5$ from five camera places, its ticks along $x$ from 30° and out of the back from 90° (170 checks in all; all 32
+page checks pass). `wf_gl_render_check.py` finds the oblique view by WebGL as by the 2D canvas as before (43 pixels
+after the mean, at most 200), and the level labels off the slices from 30° and from 95° (0 %); from −160°, where the
+scale stands at the corner nearest the camera, in front of the stack, its labels lie over the slices' ends (printed,
+not checked). `zoomspectrum_render_check.py` and `fra_decay_render_check.py` pass, and their screenshots show the scale
+beside the newest slice and the first delay. The change was made by
+`scripts_archive/waterfall_webgl/edit_level_scale.py`, and this text by `notes_section156_15_built.py`.
+
 ## 157. The 3D waterfall with the graphics processor allowed: the page keeps a tenth of a core, and the whole falls by a third or more
 
 The user asked for the 3D waterfall window to be measured with the graphics processor, after Section 150.5 noted that a

@@ -219,8 +219,12 @@ const Wf3d = (() => {
     }
 
     // The axes' labels: the frequencies under the front slice, as the main page's (frequencyGrid), with their unit at
-    // the axis's end; the level scale at the front slice's left edge, a line from its baseline to its full height, with
-    // the unit above it: levels in dB from Bottom to Top, or amplitudes from Y's from to Top's in steps of 1, 2 or 5 times
+    // the axis's end; the level scale at the back slice's right end, where the times start (framework_plan.md, Section
+    // 156.15), a line on the plot area's right edge from the back slice's baseline to its full height, its labels in
+    // the right margin, a label within 14 px of that baseline left out so that the first time (or a page's first delay)
+    // keeps the corner, and its unit above the plot area at the scale, where Plot.frame puts a y unit, as the back
+    // slice's top lies at or near the plot area's top (at most n - 2 device pixels below it, Eq. 296's step being
+    // rounded down): levels in dB from Bottom to Top, or amplitudes from Y's from to Top's in steps of 1, 2 or 5 times
     // a power of ten (linearTicks), with the unit's prefix (CalUnits.prefix: mV, µPa; FS takes none); and the times at
     // the slices' right ends, from the back slice's age (0 at the newest) toward the front, each kept 16 px from the
     // last; dt is the time between two slices (s), 0 for none.
@@ -236,16 +240,16 @@ const Wf3d = (() => {
         }
         c.textAlign = "right";
         c.fillText(ax.unit, X(g.Mw), P.m.t + P.ph + 18);
-        const yb = Y(g.yFront), ht = g.hs / g.dpr;
+        const xr = P.m.l + P.pw, yb = Y(g.y0), ht = g.hs / g.dpr;  // the plot area's right edge, the back baseline
         c.strokeStyle = cssVar("--frame");
         c.lineWidth = 1;
-        c.beginPath(); c.moveTo(P.m.l + 0.5, yb); c.lineTo(P.m.l + 0.5, yb - ht); c.stroke();
-        c.textAlign = "right"; c.textBaseline = "middle";
+        c.beginPath(); c.moveTo(xr - 0.5, yb); c.lineTo(xr - 0.5, yb - ht); c.stroke();
+        c.textAlign = "left"; c.textBaseline = "middle";
         const tick = (frac, text) => {  // frac: 0 at the baseline, 1 at the full height
             const y = yb - frac * ht;
             const ly = lineAt(y, P.dpr);
-            c.beginPath(); c.moveTo(P.m.l - 4, ly); c.lineTo(P.m.l, ly); c.stroke();
-            if (P.roomY(y)) c.fillText(text, P.m.l - 6, y);
+            c.beginPath(); c.moveTo(xr, ly); c.lineTo(xr + 4, ly); c.stroke();
+            if (yb - y >= 14 && P.roomY(y)) c.fillText(text, xr + 6, y);
         };
         let shownUnit = unit;
         if (sc.lin) {
@@ -257,8 +261,8 @@ const Wf3d = (() => {
             for (let v = Math.ceil(sc.bottom / st) * st; v <= sc.top + 1e-9; v += st)
                 tick((v - sc.bottom) / span, fmt(v, st));
         }
-        c.textBaseline = "bottom";
-        c.fillText(shownUnit, P.m.l - 6, yb - ht - 10);
+        c.textAlign = "right"; c.textBaseline = "bottom";
+        c.fillText(shownUnit, xr, P.m.t - 5);
         if (dt > 0) {
             // ages from the back slice's, t0 = i0 dt, over the n slices drawn; place q = (t - t0) / dt from the back
             const t0 = g.i0 * dt, total = (g.n - 1) * dt, step = niceStep(Math.max(total, dt), 4);

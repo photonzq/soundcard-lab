@@ -4174,10 +4174,11 @@ line gives the note or the refusal in the error colour.
 
 The plot draws the slices one behind another in 3D with `wf3d.js` at 45 degrees, each slice $0.55$ of the plot's height,
 the first at the back, over a logarithmic frequency axis, its top the next 10 dB above the largest level plus 1 dB and
-its floor Level range below that (60 dB at first). It draws every slice while each step between two slices' baselines
-keeps 2 px, else every $s$-th from the first, $s$ the smallest step that fits or a larger one dividing the slices less
-one while it draws at least half as many (framework_plan.md, Section 122.8). The cursor line gives the frequency, the
-delay and the level of the slice drawn nearest the pointer, and is emptied by new slices.
+its floor Level range below that (60 dB at first); the level scale stands at the first slice's right end, where the
+delays start, as in the 3D waterfall window (Section 35.4). It draws every slice while each step between two slices'
+baselines keeps 2 px, else every $s$-th from the first, $s$ the smallest step that fits or a larger one dividing the
+slices less one while it draws at least half as many (framework_plan.md, Section 122.8). The cursor line gives the
+frequency, the delay and the level of the slice drawn nearest the pointer, and is emptied by new slices.
 
 **Save CSV** writes `fra-N-decay-<view>.csv` (N as Save room's) in REW's text conventions, lines ending in CR LF: header
 lines that begin with `* ` (the measurement and run, the view, the band and resolution, the settings, the reference, the
@@ -8810,20 +8811,22 @@ the background; its line is its channel's colour (`--ch1` to `--ch4`), or a vert
 from its baseline to the top of its height; a slice with a break among its rows takes `--marker`. Under the picture lie
 the floor's outline and a line from front to back at each frequency of the axis's grid.
 
-The labels: the frequencies under the front slice, with the axis's unit at its end; the level scale at the front slice's
-left edge, with the unit above it, in dB or, on a linear Level axis, as amplitudes from Y's from to Top's in steps of 1,
-2 or 5 times a power of ten, as rms amplitudes in FS rms for dBFS (a full-scale sine reads 0.7071 FS rms, as on the
-main page, plan Section 96), V rms for dBV and dBu and Pa rms for dB SPL, per √Hz in the density view, with the unit's
-prefix (mV, µPa; FS takes none); the times at the slices' right ends, from the back
-slice's age, 0 while Z starts at the newest, and negative toward the front, in steps of 1, 2 or 5 times a power of ten
-(`niceStep`), each kept 16 px from the last. The plot is marked held as the main page's display is, and "no new row for
-3 s" after $\max(3, 3\,T_\mathrm{row})$ seconds without a row, for rows $T_\mathrm{row}$ apart. The side panel has two
-value lines, the slices held of $N$ with the time between them, the stack's span, the slices drawn where Z draws part of
-the stack and the angle drawn where whole pixels make it differ by more than half a degree from the one chosen (the
-whole line in its tooltip), and the rows' input, FFT length and window; and one message line (`wf-message`, two
-lines, the whole text in its tooltip): about the main page, or otherwise the last drop of slices that could still show
-other than by the drain, Clear or a setting of the window (plan Section 142.4), with the time of day, the count
-and the cause (the slices kept fell with the plot's size; the stack rebuilt from the main page's rows that the
+The labels: the frequencies under the front slice, with the axis's unit at its end; the level scale at the back slice's
+right end, where the times start (framework_plan.md, Section 156.15): a line on the plot area's right edge from the back
+slice's baseline to its full height, its labels in the right margin, a label within 14 px of that baseline left out so
+that the first time keeps the corner, and the unit above the plot area at the scale; the levels in dB or, on a linear
+Level axis, as amplitudes from Y's from to Top's in steps of 1, 2 or 5 times a power of ten, as rms amplitudes in FS rms
+for dBFS (a full-scale sine reads 0.7071 FS rms, as on the main page, plan Section 96), V rms for dBV and dBu and Pa rms
+for dB SPL, per √Hz in the density view, with the unit's prefix (mV, µPa; FS takes none); the times at the slices' right
+ends, from the back slice's age, 0 while Z starts at the newest, and negative toward the front, in steps of 1, 2 or 5
+times a power of ten (`niceStep`), each kept 16 px from the last. The plot is marked held as the main page's display is,
+and "no new row for 3 s" after $\max(3, 3\,T_\mathrm{row})$ seconds without a row, for rows $T_\mathrm{row}$ apart. The
+side panel has two value lines, the slices held of $N$ with the time between them, the stack's span, the slices drawn
+where Z draws part of the stack and the angle drawn where whole pixels make it differ by more than half a degree from
+the one chosen (the whole line in its tooltip), and the rows' input, FFT length and window; and one message line
+(`wf-message`, two lines, the whole text in its tooltip): about the main page, or otherwise the last drop of slices that
+could still show other than by the drain, Clear or a setting of the window (plan Section 142.4), with the time of day,
+the count and the cause (the slices kept fell with the plot's size; the stack rebuilt from the main page's rows that the
 window asked for when it opened; rows of other settings, naming what changed), also written once to the browser's
 console after "3D waterfall: ", and kept until the next such drop or Clear.
 
@@ -8846,16 +8849,17 @@ Height sets as a share of the floor's width; a field of view of 35°, the box fi
 is disabled. The floor's outline, a line across it at each frequency of the axis's grid, the level scale's vertical and
 the ticks are drawn in the box. The scales stand on the box's edges nearer the camera and move as it turns
 (framework_plan.md, Section 156.14): the frequencies along the floor's front or back edge, the times along its left or
-right edge, the level scale's vertical at the corner where those meet. Their labels are page text at the projected
-ticks, each a few pixels off its edge on the side away from the box, with each axis's unit; a label that would overlap
-one placed before it, a level or a time within 16 px of the one before, and one behind the camera or outside the plot
-area are left out. The gimbal button in the plot's heading (`wf-gimbal`, `aria-pressed`) is enabled only while the
-perspective view is drawn and is off when the window opens; while it is on, a drag over the plot turns the camera by
-0.4° a pixel across and 0.3° a pixel up and down, all the way round and from 5° to 85° above the floor, a notch of the
-wheel moves it 10 % further or nearer (from 0.35 to 3 times its start), and a double click brings back its start, 30° to
-the left of the front and 25° above the floor, as does Reset view (`wf-reset-view`, under View, enabled with the gimbal
-button). The camera is kept in the browser (`scm-wf-camera`). Where the slices are drawn in 2D, Perspective is drawn
-oblique and the message line says so.
+right edge, the level scale's vertical at the back end of the times' edge, where the time 0 stands (Section 156.15).
+Their labels are page text at the projected ticks, each a few pixels off its edge on the side away from the box, with
+each axis's unit; a label that would overlap one placed before it (the units first, then the frequencies, the times and
+the levels), a level or a time within 16 px of the one before, and one behind the camera or outside the plot area are
+left out. The gimbal button in the plot's heading (`wf-gimbal`, `aria-pressed`) is enabled only while the perspective
+view is drawn and is off when the window opens; while it is on, a drag over the plot turns the camera by 0.4° a pixel
+across and 0.3° a pixel up and down, all the way round and from 5° to 85° above the floor, a notch of the wheel moves it
+10 % further or nearer (from 0.35 to 3 times its start), and a double click brings back its start, 30° to the left of
+the front and 25° above the floor, as does Reset view (`wf-reset-view`, under View, enabled with the gimbal button). The
+camera is kept in the browser (`scm-wf-camera`). Where the slices are drawn in 2D, Perspective is drawn oblique and the
+message line says so.
 
 ### 35.5 Checks
 

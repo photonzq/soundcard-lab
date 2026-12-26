@@ -567,32 +567,33 @@ function perspectiveTicks(ax, sc, boxH) {
     return {freq, level, levelUnit, time, timeUnit};
 }
 
-// The edges the scales stand on, those nearer the camera (the user's choice, framework_plan.md, Section 156.14), so
-// that the slices do not hide them: the frequencies along the floor's front edge (z = 0.5) while the camera is in front
-// of the box's middle, else along its back edge; the times along its left edge (x = -0.5) while the camera is left of
-// the middle, else along its right edge; the level scale at the corner where the two meet. The times' ticks point out
-// of the box along x, the level scale's along x or z, whichever is the longer on the screen (A: the plot area).
+// The edges the scales stand on (the user's choices, framework_plan.md, Sections 156.14 and 156.15): the frequencies
+// along the floor's front edge (z = 0.5) while the camera is in front of the box's middle, else along its back edge;
+// the times along its left edge (x = -0.5) while the camera is left of the middle, else along its right edge, both the
+// nearer ones, so that the slices do not hide them; the level scale at the back end of the times' edge (z = lz = -0.5),
+// where the time 0 stands, beside the newest slice. The times' ticks point out of the box along x, the level scale's
+// along x or out of the back along z, whichever is the longer on the screen (A: the plot area).
 function perspectiveEdges(cam, A) {
-    const fz = cam.eye[2] >= 0 ? 0.5 : -0.5, tx = cam.eye[0] < 0 ? -0.5 : 0.5;
+    const fz = cam.eye[2] >= 0 ? 0.5 : -0.5, tx = cam.eye[0] < 0 ? -0.5 : 0.5, lz = -0.5;
     const onScreen = d => {
-        const a = cam.project([tx, 0, fz]), b = cam.project([tx + d[0] * TICK, 0, fz + d[2] * TICK]);
+        const a = cam.project([tx, 0, lz]), b = cam.project([tx + d[0] * TICK, 0, lz + d[2] * TICK]);
         return a && b ? Math.hypot((b[0] - a[0]) * A.w, (b[1] - a[1]) * A.h) : 0;
     };
-    const ox = [Math.sign(tx), 0, 0], oz = [0, 0, Math.sign(fz)];
-    return {fz, tx, levelOut: onScreen(ox) >= onScreen(oz) ? ox : oz};
+    const ox = [Math.sign(tx), 0, 0], oz = [0, 0, -1];
+    return {fz, tx, lz, levelOut: onScreen(ox) >= onScreen(oz) ? ox : oz};
 }
 
 // The floor's outline, its grid and the scales' ticks, as segments for the renderer (wf3dgl.js, segments): the grid's
 // colour for the frequencies' lines, the frame's for the rest; the scales on the edges E gives (perspectiveEdges).
 const TICK = 0.02;  // a tick's length, in the floor's width
 function perspectiveSegments(ax, sc, boxH, E) {
-    const T = perspectiveTicks(ax, sc, boxH), {fz, tx, levelOut: L} = E;
+    const T = perspectiveTicks(ax, sc, boxH), {tx, lz, levelOut: L} = E;
     const grid = SgramGl.rgba(cssVar("--grid")), edge = SgramGl.rgba(cssVar("--frame"));
     const s = [], corner = [[-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5]];
     for (const o of T.freq) s.push([[o.x, 0, -0.5], [o.x, 0, 0.5], grid]);
     for (let i = 0; i < 4; i++) s.push([corner[i], corner[(i + 1) % 4], edge]);
-    s.push([[tx, 0, fz], [tx, boxH, fz], edge]);
-    for (const o of T.level) s.push([[tx, o.y, fz], [tx + L[0] * TICK, o.y, fz + L[2] * TICK], edge]);
+    s.push([[tx, 0, lz], [tx, boxH, lz], edge]);
+    for (const o of T.level) s.push([[tx, o.y, lz], [tx + L[0] * TICK, o.y, lz + L[2] * TICK], edge]);
     for (const o of T.time) s.push([[tx, 0, o.z], [tx + Math.sign(tx) * TICK, 0, o.z], edge]);
     return s;
 }
@@ -600,12 +601,13 @@ function perspectiveSegments(ax, sc, boxH, E) {
 // The perspective view's labels at the projected places of their ticks (the user's choice), on the edges
 // perspectiveEdges gives: each a few pixels off its edge on the screen, on the side away from the box's middle, and
 // left out where it would overlap a label placed before it, of any scale. The units come first and always show: the
-// frequency axis's at its high end, the level scale's over its vertical, the time's on the first time placed. A level
+// frequency axis's at its high end, the level scale's over its vertical, the time's on the first time placed; then the
+// frequencies, the times and the levels, so that the first time keeps the corner where the level scale stands. A level
 // or a time within 16 px of the one before is left out, and a label whose place lies behind the camera or outside the
 // plot.
 function perspectiveLabels(P, ax, sc) {
     if (!persp) return;
-    const {cam, A, boxH, E} = persp, T = perspectiveTicks(ax, sc, boxH), {fz, tx, levelOut: L} = E;
+    const {cam, A, boxH, E} = persp, T = perspectiveTicks(ax, sc, boxH), {fz, tx, lz, levelOut: L} = E;
     const proj = q => {  // a point of the box in the plot's CSS px, or null behind the camera
         const f = cam.project(q);
         return f ? [A.l + f[0] * A.w, A.t + f[1] * A.h] : null;
@@ -638,10 +640,10 @@ function perspectiveLabels(P, ax, sc) {
         labelAdd(text, x, y, align, base);
         return true;
     };
-    const fa = proj([-0.5, 0, fz]), fb = proj([0.5, 0, fz]), c0 = proj([tx, 0, fz]), c1 = proj([tx, boxH, fz]);
+    const fa = proj([-0.5, 0, fz]), fb = proj([0.5, 0, fz]), c0 = proj([tx, 0, lz]), c1 = proj([tx, boxH, lz]);
     const t0 = proj([tx, 0, -0.5]), t1 = proj([tx, 0, 0.5]);
     const nf = fa && fb ? away(fa, fb) : null, nl = c0 && c1 ? away(c0, c1) : null, nt = t0 && t1 ? away(t0, t1) : null;
-    const hi = at([0.5, 0, fz]), top = at([tx, boxH, fz]);
+    const hi = at([0.5, 0, fz]), top = at([tx, boxH, lz]);
     if (nf && hi) put(ax.unit, hi, nf, 18, nf[1] > Math.abs(nf[0]) ? "right" : null, null, true);
     if (nl && top) put(T.levelUnit, [top[0], top[1] - 10], nl, 6, nl[0] < 0 ? "right" : "left", "bottom", true);
     if (nf) {
@@ -661,9 +663,9 @@ function perspectiveLabels(P, ax, sc) {
             first = false;
         }
     };
-    if (nl) along(T.level, o => [tx + L[0] * TICK, o.y, fz + L[2] * TICK], o => o.text, nl);
     const timeText = (o, first) => o.text + (first ? ` ${T.timeUnit}` : "");
     if (nt) along(T.time, o => [tx + Math.sign(tx) * TICK, 0, o.z], timeText, nt);
+    if (nl) along(T.level, o => [tx + L[0] * TICK, o.y, lz + L[2] * TICK], o => o.text, nl);
 }
 
 // The camera: the turn az (degrees, positive to the left of the front), the elevation el (degrees above the floor, 5
