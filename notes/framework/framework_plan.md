@@ -39587,8 +39587,9 @@ overwrites register x16 and the condition flags without the inline assembly decl
 which is right, since every AArch64 processor has Advanced SIMD. The same code has run in every NEON build of FFTW on
 AArch64 Linux since 2011 (FFTW's `master` has it unchanged), and at that point the function holds nothing in x16, the
 intra-procedure-call register that compilers keep for short-lived values; nothing suggests it has misbehaved. It is
-nevertheless a latent fault, and the patch could make `have_simd_neon` return 1 on `__aarch64__` without the probe, one
-edit more, inert on other processors; that is left to the user.
+nevertheless a latent fault; the patch could make `have_simd_neon` return 1 on `__aarch64__` without the probe, one edit
+more, inert on other processors, but the user chose to keep the probe as upstream has it, so that the patched tree
+differs from FFTW's only by what the CMake build lacks and by FFTW's own later fix.
 
 **What is left.** A build for AArch64 with `fft_checks` run under QEMU, for correctness (every kind of length, arrays
 offset by one double, output on input, the wisdom file now measured), and a board for the speed and for the counter on
