@@ -3083,6 +3083,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `webgl2d_prototype/notes_section156_9.py` | Plan Section 156.9 put after 156.8 and these rows. | Historical |
 | `webgl2d_prototype/edit_inside_frame.py` | Plan Section 156.10: the spectrogram's picture inside the plot's frame, by WebGL and by the 2D canvas (`plot.js`'s `inner()`, `app.js`, the checks, interfaces.md Section 9.14); `python edit_inside_frame.py REPO_ROOT`. | Historical |
 | `webgl2d_prototype/commit_inside_frame.py` | Plan Section 156.10 and these rows, and the commit through a temporary index. | Historical |
+| `webgl2d_prototype/notes_section156_16.py` | Plan Section 156.16, the WebGL code read again for speed, and its commit through a temporary index. | Historical |
 
 ## The build with LLVM on Linux (`llvm_build/`; BUILDING.md, "A build with LLVM")
 
