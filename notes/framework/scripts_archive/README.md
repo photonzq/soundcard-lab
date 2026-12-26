@@ -3038,6 +3038,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `scope_interp/plan_155_12.py` | Inserts plan Section 155.12 at the end of Section 155. Argument: the plan's path. | Historical |
 | `scope_interp/commit_live_checks_155.py` | Commits the check's fix and then the notes in two commits, as `scope_interp/commit_case_e_155.py` does. Arguments: the repository root and the private index's path. | Historical |
 | `scope_interp/readme_live_checks_155.py` | These rows. Argument: this index's path. | Historical |
+| `scope_interp/edit_stale_checks.py` | Three checks that failed in plan Section 155.12's live runs for reasons of their own, fixed as the user asked: the count of header links held to the eleven pages in `all_pages_render_check.py` and `page_render_check.py`, and `preset_live_check.py`'s patterns matched against the inputs of the mode's kind, as the gateway's `load_audio` looks among them. Argument: the repository root. | Historical |
+| `scope_interp/section_155_12_addendum.md` | The paragraph added to plan Section 155.12 on those fixes, as inserted. | Historical |
+| `scope_interp/plan_155_12_addendum.py` | Inserts that paragraph at the end of Section 155.12. Argument: the plan's path. | Historical |
+| `scope_interp/commit_stale_checks_155.py` | Commits the fixes and then the notes in two commits, as `scope_interp/commit_live_checks_155.py` does. Arguments: the repository root and the private index's path. | Historical |
+| `scope_interp/readme_stale_checks_155.py` | These rows. Argument: this index's path. | Historical |
 
 ## The scope's curve and the meters' true peaks as built (`scope_peaks_build/`, plan Section 155.11)
 
