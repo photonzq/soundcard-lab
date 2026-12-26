@@ -767,6 +767,17 @@ static bool asio_mode() {
 #endif
 }
 
+// Whether the ASIO driver runs, so that its callback renders the output and may hold the pass-through's input. The
+// flag is set and cleared on the control thread inside the synchronous calls that start and stop the driver, so the
+// main thread reads it after them (framework_plan.md, Section 160.6).
+static bool asio_serving() {
+#ifdef SCM_ASIO
+    return g_asio != nullptr && g_asio->running;
+#else
+    return false;
+#endif
+}
+
 #ifdef SCM_ASIO
 // The stream record of the ASIO stream's input or output side. The input's format is what the core hands the ingest
 // (asio_core.h); the output's, a full-scale 32-bit word unless every output takes floats, is only reported.
@@ -1649,7 +1660,9 @@ int main(int argc, char** argv) {
     // before may still read its rings, and the caller must not close the input.
     auto pass_detach = [&]() -> bool {
         PassInput* old = nullptr;
-        const bool running = rslot >= 0 && render.joinable() && rend.load() < 0;
+        // a renderer runs: the render thread, or the ASIO driver, whose callback renders the output and acknowledges a
+        // replaced input as the render thread does (Section 160.6)
+        const bool running = rslot >= 0 && rend.load() < 0 && (render.joinable() || asio_serving());
         if (pass_swap_input(g_pass, nullptr, running, kPassWaitMs, &old)) {
             pass_input_free(old);
             return true;
@@ -1674,7 +1687,9 @@ int main(int argc, char** argv) {
         // (asio_core.h): the pass-through then leaves the margin out of its offset (framework_plan.md, Section 160).
         pin->same_callback = asio_mode();
         PassInput* old = nullptr;
-        const bool running = rslot >= 0 && render.joinable() && rend.load() < 0;
+        // a renderer runs: the render thread, or the ASIO driver, whose callback renders the output and acknowledges a
+        // replaced input as the render thread does (Section 160.6)
+        const bool running = rslot >= 0 && rend.load() < 0 && (render.joinable() || asio_serving());
         if (pass_swap_input(g_pass, pin, running, kPassWaitMs, &old)) pass_input_free(old);
         else
             log_status("the render thread has not finished an output block for %u ms (stalled?) while the "
@@ -4951,7 +4966,17 @@ int main(int argc, char** argv) {
                             source_owner[k] = -1;
                         }
                     if (sysfx_held && sysfx_owner == static_cast<int>(i)) {  // the client that asked has gone
-                        if (sysfx_restore(in.ws.id, journal, err, sizeof(err)) == 0) {
+                        if (asio_mode()) {
+                            // On a driver the input passes no Windows enhancement, and reopening it would close the
+                            // driver's input under its running callback (framework_plan.md, Section 160.6). The hold
+                            // ends here; the journal keeps the endpoint's note, which the engine puts back when it
+                            // stops (sysfx_restore_all), as it does every note left there.
+                            sysfx_held = false;
+                            sysfx_owner = -1;
+                            std::printf("the client that switched the enhancements off stopped; on the ASIO driver "
+                                        "nothing is reopened, and the endpoint's setting is put back when the engine "
+                                        "stops\n");
+                        } else if (sysfx_restore(in.ws.id, journal, err, sizeof(err)) == 0) {
                             sysfx_held = false;
                             sysfx_owner = -1;
                             reopen_input(nullptr, in.share, in.processing, false, err, sizeof(err));

@@ -6567,6 +6567,16 @@ either. The margin still sets the ramps at missing frames and the limit of `EV_P
 duplex thread included, it keeps its meaning. The main thread marks the pass-through's input as of the same callback
 whenever it hands over an input while the engine runs on an ASIO driver (`PassInput::same_callback`).
 
+**An offset beyond the input rings is refused, or measured again.** An offset $L$ whose first frame $n_0 - L$ is older
+than the oldest frame the rings still hold, $w + K - \mathrm{capacity}$ with $w$ the write count and $K$ the input's
+largest write, would read only overwritten frames. A latency set that gives such an $L$ is refused (state 3), and an
+offset that reaches it while playing or after idle, as a drift between two clocks can carry it, is measured again with
+a new `EV_PASS_OFFSET` (plan, Section 160.6). A $\Delta$ of code 35 stays in force after either stream is opened again,
+although it belongs to the sessions it was measured on; until code 35 brings a new one, a latency set against it is off
+by the change, or refused when that change carries the offset beyond the rings. While the engine runs on an ASIO driver
+the main thread waits for the driver's callback to let go of a replaced pass-through input, as it waits for the render
+thread.
+
 ### 23.3 The events
 
 | Code | Name | `index` | `arg0` | `arg1` | `text` |

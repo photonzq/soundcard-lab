@@ -180,10 +180,13 @@ static void read_ring(PassInput* in, int r, const StreamViews* v, int64_t from, 
                                   data + off * C);
     // ring_copy_lossy puts the first valid frame at its out[0]: move it to its own place (frames before it were
     // overwritten and stay missing)
+    // When the ring no longer holds the start, ring_copy_lossy starts at its oldest intact frame and copies up to
+    // `want - off` frames from there, which can lie beyond this window: only the part inside the window is ours, so
+    // the move never writes past the buffer's `want` frames (framework_plan.md, Section 160.6).
     const uint64_t at = static_cast<uint64_t>(static_cast<int64_t>(c.first_index) - from);
-    if (c.frames > 0 && at != off)
-        std::memmove(data + at * C, data + off * C, static_cast<size_t>(c.frames) * C * sizeof(float));
-    for (uint64_t k = at; k < at + c.frames && k < want; ++k) st[k] = 1;
+    const uint64_t got = at >= want ? 0 : std::min<uint64_t>(c.frames, want - at);
+    if (got > 0 && at != off) std::memmove(data + at * C, data + off * C, static_cast<size_t>(got) * C * sizeof(float));
+    for (uint64_t k = at; k < at + got; ++k) st[k] = 1;
     // frames not written yet: missing within the block, not known yet within the lookahead
     for (uint64_t k = 0; k < want; ++k)
         if (from + static_cast<int64_t>(k) >= static_cast<int64_t>(c.write_count)) st[k] = k < frames ? 0 : 2;
@@ -288,11 +291,21 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
     // check after idle and of the refusal below (framework plan, Section 160.3, case C). The ramps and the drift's
     // limit keep m.
     const int64_t m_off = in->same_callback ? 0 : m;
+    // The largest offset whose frames every ring read still holds at this block: the frame n0 - L must not be older
+    // than the oldest intact one, w + K - capacity (ring_oldest_intact, ring.h), K being the input's largest write. A
+    // larger L reads only overwritten frames: a latency set against a Delta that went stale when the output was opened
+    // again (its index starts at 0 while the input's runs on), or a long drift between two clocks. Such an L is
+    // refused when chosen and measured again when reached (framework plan, Section 160.6).
+    uint64_t capacity = UINT64_MAX;
+    for (int r = 0; r < 2; ++r)
+        if (uses[r]) capacity = std::min(capacity, views[r]->ring.capacity);
+    const int64_t most = static_cast<int64_t>(n0) - static_cast<int64_t>(w) - static_cast<int64_t>(in->largest_write) +
+                         static_cast<int64_t>(capacity);
     // Capture and playback can advance by different amounts while no source reads the input. Check
     // the reserve before playing the first block back. Never move a running loop in response to jitter.
     if (p->resume_pending) {
         p->resume_pending = false;
-        if (p->L < need + m_off) {
+        if (p->L < need + m_off || p->L > most) {
             reset_timing(p);
         } else {
             // The idle interval supplied no headroom samples. Start a full window for the drift check.
@@ -301,6 +314,7 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
             p->in_missing_run = false;
         }
     }
+    if (p->state == PASS_PLAYING && p->L > most) reset_timing(p);  // the input ran ahead by more than the rings hold
     if (p->state != PASS_MEASURING && p->state != PASS_PLAYING && p->state != PASS_REFUSED) {
         p->state = PASS_MEASURING;
         p->least = need;
@@ -311,7 +325,7 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
         if (n0 + frames >= p->measure_end) {
             if (p->cfg.latency_s > 0.0) {
                 const int64_t Lf = static_cast<int64_t>(std::llround(p->cfg.latency_s * fs - p->cfg.delta));
-                if (Lf < p->least + m_off) {
+                if (Lf < p->least + m_off || Lf > most) {
                     p->state = PASS_REFUSED;
                     p->L = Lf;
                 } else {

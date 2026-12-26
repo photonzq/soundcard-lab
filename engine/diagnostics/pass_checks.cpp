@@ -859,6 +859,76 @@ static void check_same_callback() {
     }
 }
 
+// ---- an offset beyond what the ring holds (framework_plan.md, Section 160.6) -------------------------------------------
+
+// Before Section 160.6 such an offset made read_ring move the frames the lossy reader found from the ring's oldest
+// intact frame to their place in the window, far past the buffer's end: a heap overflow in the renderer.
+static void check_beyond_ring() {
+    std::printf("an offset beyond what the ring holds: refused, or measured again\n");
+    const double gain = 0.5;
+    {
+        // a latency set against a stale Delta: L = round(0.0005 fs - Delta) = 24 + 2 000 000 frames, beyond the
+        // ring's 1 048 576
+        Sim s;
+        if (!sim_init(&s, 48000, 0.002, 0.0005, 48)) {
+            check("set-up", 0, 1, 0);
+            return;
+        }
+        PassConfig c = {0.002, 0.0005, -2000000.0, 48};
+        pass_configure(&s.pass, &c);
+        run_callback_order(&s, gain, 160);
+        PassStatus st;
+        pass_status(&s.pass, &st);
+        check("a latency beyond the ring is refused (3)", st.state, PASS_REFUSED, 0);
+        double largest = 0.0;
+        for (uint64_t k = 0; k < s.n_out; ++k) largest = std::fmax(largest, std::fabs(out_value(&s, k, 0)));
+        check("  and plays silence (largest |output|)", largest, 0.0, 0.0);
+        sim_free(&s);
+    }
+    {
+        // the input runs ahead by more than the ring while the pass-through plays with an automatic offset
+        Sim s;
+        if (!sim_init(&s, 48000, 0.002, 0.0, 48)) {
+            check("set-up", 0, 1, 0);
+            return;
+        }
+        run_callback_order(&s, gain, 160);
+        PassStatus st;
+        pass_status(&s.pass, &st);
+        check("playing before the input runs ahead (2)", st.state, PASS_PLAYING, 0);
+        for (int j = 0; j < 2200; ++j) capture(&s, Sim::P);  // 1 056 000 frames, more than the ring's 1 048 576
+        render(&s);
+        pass_status(&s.pass, &st);
+        check("an offset the ring no longer holds is measured again (1)", st.state, PASS_MEASURING, 0);
+        for (int j = 0; j < 160; ++j) {
+            capture(&s, Sim::P);
+            render(&s);
+        }
+        pass_status(&s.pass, &st);
+        check("  playing again after its second (2)", st.state, PASS_PLAYING, 0);
+        const int64_t L = st.L;
+        check("  with L = the new least + margin (frames)", static_cast<double>(L), static_cast<double>(st.least + 96), 0);
+        uint64_t ev_index = 0;
+        int offsets = 0;
+        const uint64_t cnt = event_count(&s.cv.events);
+        for (uint64_t i = 0; i < cnt; ++i) {
+            EventData e;
+            if (event_read(&s.cv.events, i, &e) && e.code == EV_PASS_OFFSET) {
+                ev_index = e.index;
+                ++offsets;
+            }
+        }
+        check("  two offset events, the first choice and the new one", offsets, 2, 0);
+        double worst = 0.0;
+        for (uint64_t k = ev_index + 48; k < s.n_out; ++k) {
+            const float ref = static_cast<float>(gain * input_value(static_cast<uint64_t>(static_cast<int64_t>(k) - L), 0));
+            worst = std::fmax(worst, std::fabs(out_value(&s, k, 0) - ref));
+        }
+        check("  output = gain x input(n - L) after the ramp-in (largest difference)", worst, 0.0, 0.0);
+        sim_free(&s);
+    }
+}
+
 int main() {
     std::printf("checks of the pass-through and the control outputs\n");
     check_loopback();
@@ -873,6 +943,7 @@ int main() {
     check_control();
     check_requests();
     check_same_callback();
+    check_beyond_ring();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;
 }

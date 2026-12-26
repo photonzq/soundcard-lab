@@ -17,6 +17,9 @@
 // plan, Section 160), meets no jitter between two threads: its least offset is the same in every callback, 0 where the
 // rings and the output count from the same switch. The margin is then left out of L, of the check after idle and of
 // the refusal of a latency set (the user's case C of Section 160.3); it still sets the ramps and the drift's limit.
+// An offset larger than the rings hold (the frame n0 - L older than the oldest intact one, w + K - capacity) reads only
+// overwritten frames: a latency set against a Delta gone stale, or a long drift between two clocks. It is refused when
+// chosen, and a playing or resuming offset that reaches it is measured again (Section 160.6).
 //
 // Missing frames. Each block, the render thread copies the frames n0 - L ... n0 - L + frames - 1 of every ring that a
 // source reads, plus up to R frames beyond (the lookahead), with the lossy reader (ring.h, Eq. 7), which never waits.
@@ -77,7 +80,7 @@ enum PassStateCode : uint32_t {
     PASS_MEASURING = 1,     // measuring the least offset; the sources play silence
     PASS_PLAYING = 2,
     PASS_REFUSED = 3,       // the latency set is below the least the interface allows plus the margin (no margin
-                            // for an input of the same callback): silence
+                            // for an input of the same callback), or beyond what the rings hold: silence
     PASS_NO_INPUT = 4,      // no input stream
     PASS_RATE_DIFFERS = 5,  // the input's sample rate differs from the output's: silence
 };
