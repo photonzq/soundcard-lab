@@ -3181,6 +3181,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `webgl_speed/section156_17.md` | The text of plan Section 156.17, as `commit_section156_17.py` puts it into the plan. | Historical |
 | `webgl_speed/compare_bench.py` | Reads the JSON of `sgram_gl_bench.py` and `wf_gpu_cost.py` from a run before and one after the change and prints the medians side by side, with the rounds' spread. | Historical |
 | `webgl_speed/commit_section156_17.py` | The code as changed, plan Section 156.17 and these rows, committed through a temporary index; a working file is written back only if it still equals HEAD's blob. | Historical |
+| `webgl_speed/commit_remove_row_api.py` | The WebGL spectrogram's unused `row()` and `rows()` removed from `sgramgl.js`, with `interfaces.md`'s passage on what uploads every kept row again, plan Section 156.17's item E and this row, each made from HEAD's blob with the change's hunks and committed through a temporary index. | Historical |
 
 ## The WebGL drawing review checked, its speedups built and measured (`webgl_review/`, `webgl_drawing_review.md`)
 

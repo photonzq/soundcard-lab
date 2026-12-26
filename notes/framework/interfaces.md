@@ -3019,8 +3019,10 @@ changes.
   a 256 by 1 texture. At each draw one rectangle covers the plot area; for each pixel the fragment shader takes the rows
   whose centres fall into its pixel row (the nearest row where none does), the largest level among them, and the colour
   by `sgPaintRow`'s rule: Top, Bottom and the offset, or the linear scale. A change of the colour scale or the colour
-  map therefore changes only uniforms and the 256 colours; a change of the frequency axis, the plot's size or the rows
-  reduces and uploads every kept row again.
+  map therefore changes only uniforms and the 256 colours; a change of the frequency axis or of the plot's extent along
+  it, a reset of the rows, or rows that came while the levels were out of date reduces and uploads every kept row again,
+  each straight into its slot (`rowTarget`); a change of the time axis alone keeps them (`webgl_drawing_review.md`,
+  optimisation 2).
 - **The cursor** is two dashed lines one CSS pixel wide, `.sg-gl-cursor-v` and `.sg-gl-cursor-h`, placed at the
   pointer over the plot area, not drawn into the picture.
 - **What differs from the 2D canvas.** Each pixel row shows the largest level of its rows, where the 2D copy shows the

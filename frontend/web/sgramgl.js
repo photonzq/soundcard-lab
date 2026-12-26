@@ -389,7 +389,9 @@ void main() {
             // ---- the renderer's own --------------------------------------------------------------------------------
             // Whether textures of F by cap fit (MAX_TEXTURE_SIZE).
             fits(F, cap) { return F > 0 && cap > 0 && F <= max && cap <= max; },
-            // The ring of levels made F by cap (emptied), at a new size; then rows go in with row().
+            // The ring of levels made F by cap, emptied, at a new size; at the same size the store keeps what it holds,
+            // its slots past the rows in use read by nothing (the shader stops at count), so that anything that comes
+            // to read the whole ring must empty it here. Rows go in through rowTarget().
             alloc(F, cap) {
                 if (F === texF && cap === texCap) return;
                 gl.bindTexture(gl.TEXTURE_2D, levels);
@@ -409,24 +411,6 @@ void main() {
                     dirtyList.push(slot);
                 }
                 return mirror.subarray(slot * texF, (slot + 1) * texF);
-            },
-            // One row of F levels (Float32Array) for its slot of the ring, uploaded at the next draw.
-            row(slot, data) {
-                if (lost || slot >= texCap) return;
-                mirror.set(data, slot * texF);
-                if (!dirty[slot]) {
-                    dirty[slot] = 1;
-                    dirtyList.push(slot);
-                }
-            },
-            // Every row at once: cap rows of F levels (Float32Array of F cap), uploaded now.
-            rows(data) {
-                if (lost) return;
-                mirror.set(data);
-                for (const s of dirtyList) dirty[s] = 0;
-                dirtyList = [];
-                gl.bindTexture(gl.TEXTURE_2D, levels);
-                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, texF, texCap, gl.RED, gl.FLOAT, mirror);
             },
             // The colour map's 256 colours (Uint8Array of 4 x 256, RGBA, as app.js's sgLut gives them).
             colourMap(lutData) {

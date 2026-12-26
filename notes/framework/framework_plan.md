@@ -39201,7 +39201,9 @@ measurements before and after show:
   made once; each uniform is sent only when its value differs from the one last sent; the solid triangles go into a
   buffer kept as large as it has been, by `bufferSubData`.
 - **E. One copy less a row.** `rowTarget(slot)` gives the page the row's place in the texture's store, and `sgReduce`
-  writes into it.
+  writes into it. Once the full rebuild wrote through it too (544e98bc, `webgl_drawing_review.md`'s optimisation 2),
+  nothing called the renderer's `row()` or `rows()`, and the user had both removed; `alloc`'s comment now says that a
+  store kept at the same size holds old levels past the rows in use, which the shader never reads.
 - **G. The 3D window's lines** (`wf3dgl.js`). A segment between two columns is a strip of four vertices, parted from
   the next by the primitive restart index (`drawElementsInstanced`, an index buffer made when the columns change), where
   it was six vertices of two triangles: the same two triangles, so the same pixels, with four vertices and eight texture
