@@ -203,6 +203,19 @@ check("  the labels and the frame drawn over it (1 = yes)",
           vis.map(o => o.name).lastIndexOf("strokeRect") > blitAt), 1, 0);
 check("labels: the time of the newest slice, 0 ms, and the level unit (1 = yes)",
       yes(texts().includes("0 ms") && texts().includes("dBFS") && texts().includes("Hz")), 1, 0);
+// the level scale beside the newest slice, where the times start (framework_plan.md, Section 156.15): its labels in the
+// right margin at the back slice's heights, none within 14 px of its baseline (the first time keeps that corner), its
+// unit above the plot area at the scale
+const xr = P.m.l + P.pw, yBack = P.m.t + g.y0 / g.dpr, filled = vis.filter(o => o.name === "fillText");
+const levelLabels = filled.filter(o => /^-?[0-9]+$/.test(String(o.args[0])) && o.args[1] === xr + 6);
+check(`the level scale at the newest slice's right end: ${levelLabels.map(o => o.args[0]).join(", ")} right of the ` +
+      "plot area, within the back slice's height and none within 14 px of its baseline (1 = yes)",
+      yes(levelLabels.length >= 2 && levelLabels.every(o => o.args[2] <= yBack - 14 &&
+                                                         o.args[2] >= yBack - g.hs / g.dpr - 1e-9)), 1, 0);
+check("  its unit above the plot area at the scale, as a y unit (1 = yes)",
+      yes(filled.some(o => o.args[0] === "dBFS" && o.args[1] === xr && o.args[2] === P.m.t - 5)), 1, 0);
+check("  nothing left of the plot area but what sinks out there: no label in the left margin (1 = yes)",
+      yes(filled.every(o => o.args[1] >= P.m.l - 1e-9 || o.args[2] > P.m.t + P.ph)), 1, 0);
 check(`side panel: "${elements["wf-info"].textContent}" (1 = 5 of 60 slices 10.7 ms apart, over 629 ms)`,
       yes(elements["wf-info"].textContent === "5 of 60 slices 10.7 ms apart, over 629 ms"), 1, 0);
 check("side panel: input 1, the FFT length and the window (1 = yes)",
@@ -554,8 +567,10 @@ typeIn("wf-yhi", 0.5);
 check("linear Y to 0.5 FS rms: Top set to 20 log10(0.5 sqrt 2) = -3.01 dBFS, a typed value (dB)", run("scale().top"),
       -3.01, 0);
 tx = drawTexts();
-check("  the scale labelled from 0.2 to 0.5 FS in steps of 0.05 (1 = 0.20, 0.25, 0.50)",
-      yes(tx.includes("0.20") && tx.includes("0.25") && tx.includes("0.50") && !tx.includes("0.10")), 1, 0);
+check("  the scale labelled from 0.2 to 0.5 FS in steps of 0.05, its label at the back baseline (0.20) left out, as " +
+      "the first time keeps that corner (Section 156.15) (1 = 0.25, 0.30, 0.50, no 0.20)",
+      yes(!tx.includes("0.20") && tx.includes("0.25") && tx.includes("0.30") && tx.includes("0.50") &&
+          !tx.includes("0.10")), 1, 0);
 check("  the fields: from 0.2, to 0.5 FS within 0.001 (1 = yes)",
       yes(elements["wf-ylo"].value === "0.2" && Math.abs(parseFloat(elements["wf-yhi"].value) - 0.5) < 1e-3 &&
           elements["wf-y-label"].textContent === "Y (FS rms)"), 1, 0);
@@ -751,7 +766,7 @@ const edges = run(`(() => {
     const A = {l: 0, t: 0, w: 800, h: 400}, out = {};
     for (const az of [30, -30, 150, -160, 90]) {
         const E = perspectiveEdges(Wf3dGl.camera({az, el: 25, zoom: 1}, 0.55, 2), A);
-        out[az] = [E.fz, E.tx, E.levelOut.join()];
+        out[az] = [E.fz, E.tx, E.levelOut.join(), E.lz];
     }
     return out;
 })()`);
@@ -759,9 +774,11 @@ const nearer = {30: [0.5, -0.5], [-30]: [0.5, 0.5], 150: [-0.5, -0.5], [-160]: [
 check("the scales on the edges nearer the camera: from 30°, -30°, 150°, -160° and 90° the frequencies on the front " +
       "or back edge and the times on the left or right edge as the camera stands (1 = yes)",
       yes(Object.keys(nearer).every(az => edges[az][0] === nearer[az][0] && edges[az][1] === nearer[az][1])), 1, 0);
-check("  the level scale's ticks along x from 30°, along z from the side at 90°, where x points at the camera " +
-      "(1 = yes)",
-      yes(edges[30][2] === "-1,0,0" && edges[90][2] === "0,0,1"), 1, 0);
+check("  the level scale at the back end of the times' edge from every place (z -0.5, Section 156.15) (1 = yes)",
+      yes(Object.keys(nearer).every(az => edges[az][3] === -0.5)), 1, 0);
+check("  the level scale at the back end of the times' edge (Section 156.15), its ticks along x from 30°, out of the " +
+      "back along z from the side at 90°, where x points at the camera (1 = yes)",
+      yes(edges[30][2] === "-1,0,0" && edges[90][2] === "0,0,-1"), 1, 0);
 const behind = run(`(() => {
     const g = geometry(plot), ax = columns(g).ax, sc = scale(), A = {l: 0, t: 0, w: 800, h: 400};
     const E = perspectiveEdges(Wf3dGl.camera({az: -160, el: 25, zoom: 1}, 0.55, 2), A);

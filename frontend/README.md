@@ -927,11 +927,11 @@ framework plan, Section 156.13) in a headless Edge, first with the graphics proc
 WebGL; the oblique view must look the same both ways after a mean over 5 by 5 pixels, the labels left out (at most 200
 pixels differing by more than 16 of 255), with its times as page text; the perspective view must draw the stack with its
 labels inside the plot, the frequencies' and the times' off the slices from the start and from behind, the times' also
-from the side (plan Section 156.14); with the gimbal button off a drag and the wheel must leave the camera, and with it
-on they must turn it 0.4° a pixel across and 0.3° down and move it 10 % a notch, a double click and Reset view bringing
-back its start; a lost context must draw in 2D again, the perspective oblique and said so. Then with `--disable-gpu`:
-Automatic must draw in 2D, and WebGL chosen must draw with the software renderer the graphics processor's pictures.
-Screenshots go to `--out DIR`.
+from the side (plan Section 156.14), the levels' from the start and the side (Section 156.15); with the gimbal button
+off a drag and the wheel must leave the camera, and with it on they must turn it 0.4° a pixel across and 0.3° down and
+move it 10 % a notch, a double click and Reset view bringing back its start; a lost context must draw in 2D again, the
+perspective oblique and said so. Then with `--disable-gpu`: Automatic must draw in 2D, and WebGL chosen must draw with
+the software renderer the graphics processor's pictures. Screenshots go to `--out DIR`.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\spectrum_margin_render_check.py

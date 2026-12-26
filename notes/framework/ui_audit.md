@@ -1718,7 +1718,7 @@ none adds a finding.
 `scripts_archive/scope_peaks_build/render_peaks_pages.py` rendered both pages from a static copy in a headless Edge,
 without a gateway, the popup open at 1500 px and shut at 1000 px.
 
-## The 3D waterfall window's View list, gimbal button and Reset view (framework_plan.md, Sections 156.13 and 156.14)
+## The 3D waterfall window's View list, gimbal button and Reset view (framework_plan.md, Sections 156.13 to 156.15)
 
 Section 156.13 added controls to the 3D waterfall window and a list to the Settings dialog; they were checked against
 this audit's rules before they were merged, and none adds a finding.
@@ -1738,6 +1738,10 @@ this audit's rules before they were merged, and none adds a finding.
   but for the frequencies' from the side, where their edges are seen end on.
 - **The message** for Perspective drawn oblique joins the window's message line (`wf-message`, two lines, the whole
   text in its tooltip), so that the panel does not move.
+- **The level scale** stands at the newest slice's right end in the three oblique views (plan Section 156.15): the right
+  margin holds its labels above the corner where the time labels start, and its unit stands above the plot area at the
+  scale, where the program puts a y axis's unit; the left margin holds no labels. A level label within 14 px of that
+  corner is left out, so that the two scales never overlap, and nothing moves with the data.
 - **What each control does** is behind the plot's and the Look panel's information icons; the visible text stays
   terse.
 
