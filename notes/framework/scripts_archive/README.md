@@ -2868,7 +2868,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `preset_robustness/notes_section147_7.py` | Plan Section 147.7 (the table resampled to at most 2^26 samples, the user's choice) after Section 147.6, a sentence in preset_file_format.md, Section 5.4, and this row; `--commit MESSAGE_FILE` commits HEAD's blobs with the edits through a temporary index. Run from the repository's root. | Historical |
 | `preset_robustness/notes_section147_8.py` | Plan Section 147.8 (the lock-in history's and the Meters log's folder walks step with an error code) after Section 147.7, and this row; `--commit MESSAGE_FILE` commits HEAD's blobs with the edits through a temporary index. Run from the repository's root. | Historical |
 
-## Several copies on one computer (`instances/`, plan Section 148)
+## Several copies on one computer (`instances/`, plan Sections 148 and 161)
 
 | Script | What it does | Output |
 |---|---|---|
@@ -2880,6 +2880,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `instances/parent_check_linux.cpp` | `launcher.cpp` compiled in with its main renamed: `started_by_launcher` against live processes (a running launcher's engine, this check, the launcher itself, a process number no process has) and `pick_instance` with a launcher's engine as instance 1; reads `/proc` and the directories only. Arguments: the engine's and the launcher's process numbers. | Printed checks |
 | `instances/notes_section148_8.py` | Plan Section 148.8 (several copies as built, and what the checks showed) appended after Section 148.7 in the build's clone; the numbers from the build's records. `--preview OUT.md` writes the subsection alone. | Historical |
 | `instances/linux_safe_checks.sh` | The Section 148 checks that can run on the Linux test computer beside a copy of the program in use: `build.sh --checks` at the lowest priority in a scratch HOME, `platform_checks`, `port_search_check`, `lockin_disk_check`, `meters_log_check`, `options_check.py` with the launcher compiled alone, and `parent_check_linux.cpp`. Arguments: the work folder (with `tree/`), the dependency folder, the log folder. | `status` and logs in the log folder |
+| `instances/fig_instance_race.py` | Figures 473 to 478 of plan Section 161: the race of two copies started close together as it runs today, and the cases A (the engine's lock of its instance), B (the launchers' turn), C (the package check waits for the first engine's name), D1 (Ctrl+C caught from the engine's first step) and D2 (the check accepts a stop in the engine's start), each with `flow_style.py`'s layout check; the PNGs into `../figures/`, the PDFs into the ignored `../research_records/instances/local/`. | Reusable |
+| `instances/section_161.md` | The text of plan Section 161 as inserted. | Historical |
+| `instances/plan_section_161.py` | Inserts Section 161 after Section 160, the references [LX9] and [LX10] after [LX8] and [W23] to [W25] after [W22], and a paragraph at the end of Section 148.8 that names Section 161. Argument: the plan's path. | Historical |
+| `instances/commit_section_161.py` | Commits Section 161 with its figures, scripts and these rows through a private index as `scope_interp/commit_case_e_155.py` does, main moved only after `plan_numbers_check.py` has passed on the new commit. Arguments: the repository root and the private index's path. | Historical |
+| `instances/readme_section_161.py` | These rows and the section's heading. Argument: this index's path. | Historical |
 | `manual_outline/notes_survey.py` | The survey behind `notes/manual/manual_outline.md`: every note's lines, words, numbered equations, display and inline formulas and images; the design log's sections with their equations, tables and figures, and with `--subsections` the equations of each subsection; the pages' information bubbles and MathML formulas. Arguments: the repository root, optionally `--subsections N,M,...`. | Reusable |
 | `manual_outline/commit_manual_outline.py` | The commit: the outline, the survey script and these rows, through a temporary index. | Historical |
 
