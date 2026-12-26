@@ -3051,6 +3051,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `waterfall_webgl/edit_nearer_edges.py` | Plan Section 156.14: the perspective view's scales on the edges nearer the camera (`perspectiveEdges`, the segments and the labels of `waterfall.js`), the same replacements made in `edit_webgl_waterfall.py`'s text of it. Argument: the repository root. | Historical |
 | `waterfall_webgl/wf_gl_label_edges_probe.py` | Plan Section 156.14: the share of the perspective view's labels' boxes over the slices from 30°, −160° and 95°, as `wf_gl_render_check.py` measures it, for the pages in a folder given: a copy of the pages with the scales on fixed edges (`git archive` of the commit before the change) against the pages as they are. Argument: the pages' folder. | Printed |
 | `waterfall_webgl/notes_section156_14.py` | The user's choice and the build at the end of plan Section 156.14, `interfaces.md` Section 35.4's perspective paragraph, the audit's labels, the render check's entry in `frontend/README.md` and these rows. Argument: the repository root. | Historical |
+| `waterfall_webgl/notes_section156_15.py` | Plan Section 156.15: the level scale beside the newest slice, where the time axis starts (the user's remark after Section 156.14): where the scales stand in the oblique views and the perspective view, and three choices; and this row. Committed on main as `notes_section156_12.py` was. Argument: the repository root. | Historical |
 
 ## The spectrogram's row limit and combining (`sgram_row_limit/`, plan Section 156.8)
 

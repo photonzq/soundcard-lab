@@ -38827,6 +38827,62 @@ commit before the change) gives up to 100 % for the times from 30° and from 95�
 frequencies and 68.9 % for the times. The change was made by `scripts_archive/waterfall_webgl/edit_nearer_edges.py`, in
 `waterfall.js` and in `edit_webgl_waterfall.py`'s text of it, and this text by `notes_section156_14.py`.
 
+### 156.15 The level scale beside the newest slice, where the time axis starts: three choices
+
+The user asked for the level scale (the y axis) to stand near the time axis's zero rather than at the bottom left, where
+it stands now. A level is read off the scale exactly only for the slice whose baseline the scale stands on, and in all
+three oblique views that slice is the front one, the last in time, while the slice at time 0 stands at the back.
+Nothing is built yet.
+
+**Where the scales stand now.**
+
+- The oblique view (`Wf3d.drawLabels`, `wf3d.js`) draws the scale at the front slice's left edge: a line on the plot
+  area's left edge from the front slice's baseline to its full height, its ticks and labels in the left margin and the
+  unit above it. The times stand at the slices' right ends along the floor's right edge, from the back slice's age (0
+  while Z starts at the newest) at the back right corner down to the front. The newest slice's baseline lies
+  $(n - 1)\,\Delta y$ above the scale's and its left end $(n - 1)\,\Delta x$ to the right of it (Eqs. 295 and 296), so
+  that the slice most watched while rows stream is read against a scale that stands below it and to its left.
+- The same function draws the zoom window's 3D view (Section 99.9) and the FRA page's decay views (Section 122.8),
+  whose times and delays start at 0 at the back slice too.
+- The perspective view draws its scale at the corner nearest the camera (Section 156.14), which from the start, 30° to
+  the left of the front, is the floor's front left corner, beside the oldest slice, while the time 0 stands at the back
+  end of the left edge.
+
+**Choice 1: where the oblique view's scale stands.**
+
+- (a) At the newest slice's right end, where the times start: a line on the plot area's right edge from the back
+  slice's baseline to its full height, its ticks and labels in the right margin and the unit above it. The times keep
+  their places along the floor's right edge below that corner, so that the right margin holds both, the levels above
+  the corner and the times below it; a level label within 14 px of the back baseline is left out, so that the first
+  time (0.0 s) keeps the corner. The left margin holds no labels any more; the slices past the front still sink out
+  under it.
+- (b) At the newest slice's left end, inside the plot area: a line from the back slice's left end to its full height,
+  its labels left of it. They lie over the background above the floor's left edge, but the front slices' fills reach
+  into that region wherever their levels at the low frequencies are high, so that labels and curves can overlap.
+- (c) Both: the scale at the front slice as now, and one as (a).
+- (d) As now.
+
+Recommended: (a).
+
+**Choice 2: where the perspective view's scale stands.**
+
+- (a) At the back end of the edge the times take, where the time 0 stands. Seen from behind, that is the corner nearest
+  the camera, as now. Seen from the front, it is the far end of the near side edge, beside the newest slice: on the
+  box's outline while the camera looks at the box obliquely, as at the start, and hidden behind the stack, its labels
+  then over the slices, while the camera looks nearly straight at the front.
+- (b) As built (Section 156.14): the corner nearest the camera, beside the oldest slice when seen from the front.
+
+Recommended: (a), as in the oblique view.
+
+**Choice 3: which views take the oblique view's change.**
+
+- (a) All three views that share `Wf3d.drawLabels`: the 3D waterfall window, the zoom window's 3D view and the FRA
+  page's decay views, whose first slice also stands at the back.
+- (b) The 3D waterfall window only, by an argument of `Wf3d.drawLabels`; the zoom window and the decay views keep the
+  scale at the front slice.
+
+Recommended: (a).
+
 ## 157. The 3D waterfall with the graphics processor allowed: the page keeps a tenth of a core, and the whole falls by a third or more
 
 The user asked for the 3D waterfall window to be measured with the graphics processor, after Section 150.5 noted that a
