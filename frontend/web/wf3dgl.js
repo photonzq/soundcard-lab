@@ -345,9 +345,13 @@ void main() { o = vc; }`;
             c3(u.bg, L.bg);
             c3(u.lineRgb, L.lineRgb);
             c3(u.markerRgb, L.markerRgb);
-            // the fills, pushed back so that each slice's own line stays on top, then the lines
+            // the fills, pushed back so that each slice's own line stays on top, then the lines. One unit of the depth
+            // buffer was too little: the depth interpolated at a sample rounds by a few units, and a slice's line lost
+            // samples to its own fill along whole stretches (a pale line in the render check's oblique picture). 64
+            // units (3.8e-6 of the depth range at 24 bits) stay below the depth between two slices, 1 / (places + 1)
+            // in the oblique view and some 1e-5 or more in the perspective view (200 slices, the camera at its nearest).
             gl.enable(gl.POLYGON_OFFSET_FILL);
-            gl.polygonOffset(1, 1);
+            gl.polygonOffset(1, 64);
             gl.uniform1i(u.mode, 0);
             gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 2 * (M + 2), p.places);
             gl.disable(gl.POLYGON_OFFSET_FILL);

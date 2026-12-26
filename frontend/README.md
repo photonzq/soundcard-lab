@@ -306,18 +306,21 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   the stream at any span, faded over 0.5 s, 2 s or 10 s or kept, in the Y input's colour or a colour map: On holds the
   axes where they are, so that the picture builds up, Clear fits them afresh and starts the picture again, and Off
   ends it. It closes with the main page (`notes/framework/interfaces.md`, Section 33).
-- **3D waterfall**: the spectrogram's 3D button opens a window of its own that draws the spectrogram's rows one
-  behind another in an oblique view, as the SR785's waterfall: the newest slice at the back, at the top right, and
-  each older one a step of whole pixels toward the front, at the bottom left. Its Slices panel sets the slices (20
-  to 200), one slice every 1 to 20 rows, the angle (0° to 60°) and the share of the height a slice takes; its Look
-  panel draws the slices filled or as lines with the hidden parts removed, in the channel's colour or by level
-  through a colour map, on a logarithmic or linear frequency axis over the main page's range, with levels in dB or as
-  linear amplitudes (FS, V or Pa), and a floor below which levels lie at the baseline. Its Ranges panel sets each
-  axis's from and to: the frequencies (x; the main page's range by default), the levels (y; the same values as the Top
-  and Bottom lists, whose − and + step through 20 dB) and the slices' ages (z; part of the stack). While it is open the main page asks for the spectrogram's rows even with the
-  spectrogram unticked, and fills the stack from the rows it keeps. A new slice moves the picture one step and is
-  drawn behind what is there, so that it costs one copy and one line whatever the count. It closes with the main
-  page (`notes/framework/interfaces.md`, Section 35).
+- **3D waterfall**: the spectrogram's 3D button opens a window of its own that draws the spectrogram's rows one behind
+  another in an oblique view, as the SR785's waterfall: the newest slice at the back, at the top right, and each older
+  one a step of whole pixels toward the front, at the bottom left. Its Slices panel sets the slices (20 to 200), one
+  slice every 1 to 20 rows, the angle (0° to 60°) and the share of the height a slice takes; its Look panel draws the
+  slices filled or as lines with the hidden parts removed, in the channel's colour or by level through a colour map, on
+  a logarithmic or linear frequency axis over the main page's range, with levels in dB or as linear amplitudes (FS, V or
+  Pa), and a floor below which levels lie at the baseline. Its Ranges panel sets each axis's from and to: the
+  frequencies (x; the main page's range by default), the levels (y; the same values as the Top and Bottom lists, whose −
+  and + step through 20 dB) and the slices' ages (z; part of the stack). While it is open the main page asks for the
+  spectrogram's rows even with the spectrogram unticked, and fills the stack from the rows it keeps. A new slice moves
+  the picture one step and is drawn behind what is there, so that it costs one copy and one line whatever the count.
+  Where WebGL draws (Settings, 3D waterfall drawing; Automatic takes it where the browser draws WebGL on a graphics
+  processor), every slice is drawn again at each frame from levels kept on the graphics processor, and the Look panel's
+  View can show the stack in perspective, a box turned by dragging while the gimbal button in the plot's heading is on.
+  It closes with the main page (`notes/framework/interfaces.md`, Section 35).
 - **Engine and events**: the devices and formats, the counters of the input stream (gaps, discontinuities, repeated
   packets and the others), and the newest engine events.
 
@@ -914,6 +917,20 @@ picture a full repaint gives, pixel for pixel as shown but for the edges' roundi
 and a full repaint take, draws both axes linear, and sets the three ranges. Then the main page's 3D button, clicked as a
 person would, opens the window, and rows handed to the main page's spectrogram code reach it. Screenshots go to
 `--out DIR`.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\wf_gl_render_check.py
+```
+
+serves the 3D waterfall window the same way and draws it by WebGL2 and by the 2D canvas (interfaces note, Section 35.4;
+framework plan, Section 156.13) in a headless Edge, first with the graphics processor allowed: Automatic must take
+WebGL; the oblique view must look the same both ways after a mean over 5 by 5 pixels, the labels left out (at most 200
+pixels differing by more than 16 of 255), with its times as page text; the perspective view must draw the stack with
+its labels inside the plot; with the gimbal button off a drag and the wheel must leave the camera, and with it on they
+must turn it 0.4° a pixel across and 0.3° down and move it 10 % a notch, a double click and Reset view bringing back
+its start; a lost context must draw in 2D again, the perspective oblique and said so. Then with `--disable-gpu`:
+Automatic must draw in 2D, and WebGL chosen must draw with the software renderer the graphics processor's pictures.
+Screenshots go to `--out DIR`.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\spectrum_margin_render_check.py
