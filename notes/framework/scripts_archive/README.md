@@ -3041,6 +3041,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `waterfall_webgl/section156.md` | The text of plan Section 156, as `notes_section156.py` appends it. | Historical |
 | `waterfall_webgl/notes_section156.py` | Plan Section 156 appended after Section 155, the ignore line of the figures' local folder and these rows; `--commit MESSAGE_FILE` commits HEAD's blobs with the edits, the scripts and the PNGs of Figures 467 and 468 through a temporary index. Run from the repository's root. | Historical |
 | `waterfall_webgl/notes_section156_11.py` | Plan Section 156.11, the 3D window's WebGL2 drawing: what Section 156.2 settles, two conventions and the four choices left to the user; and this row. Committed on main through a private index from main's blobs plus the inserts, on a branch `notes-156-11` that `auto_refinement/merge_into_main.py` moves main to. Argument: the repository root. | Historical |
+| `waterfall_webgl/notes_section156_12.py` | The user's choices at the end of plan Section 156.11 and Section 156.12, the 3D window's perspective view: what it takes as settled and the three choices it leaves; and this row. Committed on main as `notes_section156_11.py` was. Argument: the repository root. | Historical |
 
 ## The spectrogram's row limit and combining (`sgram_row_limit/`, plan Section 156.8)
 
