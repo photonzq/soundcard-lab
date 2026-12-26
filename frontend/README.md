@@ -236,18 +236,21 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
 - **Scope**: computed by the engine. Time span from 1 ms to 1 s, vertical range, trigger mode (auto, normal, free
   running), trigger position (0 to 100 % of the span before the trigger) and holdoff, and the engine's four trigger
   types, each with its own fields: an edge (channel, rising, falling or either slope, level, hysteresis), a window (the
-  signal leaves or enters the band between two levels), a pulse width (a pulse above or below the level that is
-  shorter, longer, inside or outside two widths), and the generator's tone (a trigger phase, and the output-to-input
-  offset in frames), which keeps a response standing still however noisy it is. In free-running mode the trigger's
-  fields are hidden. The trigger crossing is located between frames, so the trace does not jitter by a frame. One
-  button stops and runs the scope, and Single takes the first trigger after it is pressed (in free-running mode the
-  first trace) and stops. Spans longer than two frames per pixel come as minimum-maximum pairs per pixel. The settings
-  are shared by every page of one gateway. **Persistence** draws, instead of the newest trace, a picture of every trace
-  the engine takes, as a digital-phosphor oscilloscope does: each pixel as bright as the traces pass through it often,
-  so that a rare glitch or a jittering edge stays visible. Its length is 8, 32 or 128 traces, 0.5, 2 or 10 s, or
-  infinite; it counts each pixel once per trace or the time the waveform spends there (per sample); it is coloured in
-  the channel's colour or with the spectrogram's colour map; Clear persistence starts it again, as does any change of
-  the scope's settings, of the vertical range or of the plot's size (`notes/framework/interfaces.md`, Section 24).
+  signal leaves or enters the band between two levels), a pulse width (a pulse above or below the level that is shorter,
+  longer, inside or outside two widths), and the generator's tone (a trigger phase, and the output-to-input offset in
+  frames), which keeps a response standing still however noisy it is. In free-running mode the trigger's fields are
+  hidden. The trigger crossing is located between frames, so the trace does not jitter by a frame. One button stops and
+  runs the scope, and Single takes the first trigger after it is pressed (in free-running mode the first trace) and
+  stops. Spans longer than two frames per pixel come as minimum-maximum pairs per pixel. **Draw** chooses how a trace is
+  drawn: Auto, the default, draws the band-limited waveform between the samples wherever they come, up to two frames a
+  pixel, from 20 frames the engine sends beyond each end of the span; Auto and dots marks the samples on it, Lines joins
+  them with straight lines and Dots shows them alone (`notes/framework/interfaces.md`, Section 9.13). The settings are
+  shared by every page of one gateway. **Persistence** draws, instead of the newest trace, a picture of every trace the
+  engine takes, as a digital-phosphor oscilloscope does: each pixel as bright as the traces pass through it often, so
+  that a rare glitch or a jittering edge stays visible. Its length is 8, 32 or 128 traces, 0.5, 2 or 10 s, or infinite;
+  it counts each pixel once per trace or the time the waveform spends there (per sample); it is coloured in the
+  channel's colour or with the spectrogram's colour map; Clear persistence starts it again, as does any change of the
+  scope's settings, of the vertical range or of the plot's size (`notes/framework/interfaces.md`, Section 24).
 - **Spectrum**: computed by the engine. FFT length from 1024 to 262144, window (flat top, Blackman-Harris with 7 or
   4 terms, Hann, rectangular), overlap (none, 50, 75 or 87.5 %), bottom of the dB scale. The scale is dB relative to full scale with a full-scale sine at 0 dBFS. Averaging, with the rules of
   the engine's spectrum: linear until stopped, linear over a number of FFT frames (segments) or a duration, after
@@ -412,10 +415,12 @@ and publishes one row per channel at each update interval; the gateway forwards 
   peak and peak hold, crest factor, and the sound level with A, C or Z weighting and Fast, Slow, Leq or the largest
   Fast level, all from the engine; the peak frequency, THD, THD+N, SNR and the frequency from crossings from the
   gateway's measurements, which follow the main page's spectrum and scope settings.
-- **Toolbar**: Add meter (channel and reading), the update interval (50 ms to 1 s), Reset Leq and holds, Default
-  panels (RMS, LAF, peak to peak and peak frequency of channel 1), Snapshot (every result, listed on the Files page),
-  Save CSV (the meters' newest interval, a column per input channel), and a line with the channels, the interval and
-  the time Leq has integrated.
+- **Toolbar**: Add meter (channel and reading), the update interval (50 ms to 1 s), Peaks (a gear: the peaks read from
+  the samples, from a parabola through them, or from four points a frame and a parabola, the default; while they are not
+  the samples', the six peak readings are named True peak and the like, and a Peak panel shows OVER for an interval
+  whose true peak exceeds full scale while no sample reached it), Reset Leq and holds, Default panels (RMS, LAF, peak to
+  peak and peak frequency of channel 1), Snapshot (every result, listed on the Files page), Save CSV (the meters' newest
+  interval, a column per input channel), and a line with the channels, the interval and the time Leq has integrated.
 - **Trend plot** (bottom, folding): chosen readings against time. Add a trace with its own controls or a panel's
   Add to trend button, remove it with the cross by its name; up to six traces on at most two axes (one per unit),
   over the last 30 s to 1 h. The browser keeps an hour of values per trace; Clear empties them and Save CSV
