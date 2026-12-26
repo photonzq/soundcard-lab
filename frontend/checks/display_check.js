@@ -68,6 +68,17 @@ assert.equal(JSON.parse(stored).gl, "webgl");
 stored = JSON.stringify({redraw: 0, lowPower: false, gl: "vulkan"});
 onStorage({key: "scm-display"});
 assert.equal(display.settings.gl, "auto");
+// the 3D waterfall window's drawing (framework_plan.md, Sections 156.11 and 156.12): Automatic by default, kept apart
+// from the spectrogram's, an unknown choice Automatic
+assert.equal(display.settings.wf, "auto");
+display.set({wf: "2d"});
+assert.equal(display.settings.wf, "2d");
+assert.equal(display.settings.gl, "auto");
+assert.equal(JSON.parse(stored).wf, "2d");
+stored = JSON.stringify({redraw: 0, lowPower: false, gl: "webgl", wf: "metal"});
+onStorage({key: "scm-display"});
+assert.equal(display.settings.wf, "auto");
+assert.equal(display.settings.gl, "webgl");
 display.set({redraw: 20});
 stored = null;
 onStorage({key: null});

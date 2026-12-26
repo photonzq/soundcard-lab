@@ -21,6 +21,13 @@
 // Every slice is drawn again, back to front with source-over (design A), after a change of the settings, the plot's
 // size or the main page's units or axis, and once when no new slice has come for 1 s.
 //
+// Drawing by WebGL2 (framework_plan.md, Sections 156.11 to 156.13; wf3dgl.js), as the display settings choose
+// (display.js, wf): the plot area is a WebGL canvas (plot.js, useGl; sgramgl.js, area), the slices' levels reduced to
+// its columns are kept in a ring texture, and every slice is drawn again at every frame with a depth test, so that no
+// picture is moved or kept; the oblique view looks as the 2D drawing's. Only this drawing has the perspective view
+// (Look, View), turned by dragging while the gimbal button over the plot is on. The labels that fall inside the plot
+// area, and in the perspective view all of them, are page text over it, so that no 2D canvas lies over the picture.
+//
 // Slices dropped while they could still show, other than by the user's own action (Clear, or a setting of this
 // window), are reported in the console and on the side panel's message line with their count, the cause and the time
 // of day (Section 142.4, case C): a count kept that fell with the plot's size, a stack rebuilt from the main page's
@@ -70,6 +77,8 @@ let linFrom = 0;        // Y's from on a linear Level axis: the amplitude at the
 let yNote = "";         // why the last value typed in Y was not taken, until a value is taken
 let dropNote = "";      // the side panel's line about the last slices dropped while they could still show (reportDrop)
 let keptWith = {shows: 0, keep: 0, W: 0, H: 0};  // the geometry the slices were last kept with (noteKept)
+let sliceGen = 0;       // one more whenever the slices are replaced as a whole: the WebGL ring is then filled again
+let colsOther = null;   // the columns for the other count asked for (columnsFor)
 
 const N = () => parseInt($("wf-slices").value, 10) || 60;
 const every = () => parseInt($("wf-every").value, 10) || 1;
@@ -159,10 +168,15 @@ function axis() {
 // For each pixel column of a slice, as the main page's spectrogram (app.js, sgColumns): the bins whose centres fall in
 // it, of which the largest is drawn, or where the bins are wider than a pixel the two around its centre and the weight
 // for interpolating (wf3d.js, Wf3d.columns), kept until the axis or the plot's width changes.
-function columns(g) {
-    const ax = axis(), key = `${g.Mw}|${src.bins}|${src.dx}|${ax.log}|${ax.fmin}|${ax.fmax}`;
+function columns(g) { return columnsFor(g.Mw); }
+// For Mw pixel columns: the oblique view's g.Mw, and in the perspective view drawn by WebGL the plot area's width; the
+// last two counts asked for are kept.
+function columnsFor(Mw) {
+    const ax = axis(), key = `${Mw}|${src.bins}|${src.dx}|${ax.log}|${ax.fmin}|${ax.fmax}`;
     if (cols && cols.key === key) return cols;
-    cols = Object.assign(Wf3d.columns(g.Mw, src.bins, src.dx, ax), {key});
+    if (colsOther && colsOther.key === key) { [cols, colsOther] = [colsOther, cols]; return cols; }
+    colsOther = cols;
+    cols = Object.assign(Wf3d.columns(Mw, src.bins, src.dx, ax), {key});
     return cols;
 }
 
@@ -256,6 +270,7 @@ function addSlices(list) {
     if (!list.length) return;
     const g = geometry(plot);
     for (const s of list) keepSlice(s, g);
+    if (plot.glArea) { glAdd(list, g); return; }  // drawn by WebGL: the new slices into the ring
     if (repaintDue || !pic || !src || !context) { repaintDue = true; return; }
     const C = columns(g), sc = scale(), L = look();
     if (pictureKey(g, C, sc, L) !== picKey) { repaintDue = true; return; }
@@ -275,7 +290,9 @@ function say(id, text) {
 // The side panel's message line: the note about the main page first, otherwise the last drop of slices that could still
 // show (reportDrop); the whole text in its tooltip, as the line holds two lines.
 function showNote() {
-    const text = openerNote || dropNote;
+    const view = perspectiveView() && !plot.glArea ? "Perspective needs the WebGL drawing, which this window does " +
+        "not have here (Settings, 3D waterfall drawing): drawn oblique." : "";
+    const text = [openerNote, view, dropNote].filter(Boolean).join(" ");
     say("wf-message", text);
     if ($("wf-message").title !== text) $("wf-message").title = text;
 }
@@ -313,33 +330,378 @@ function draw() {
     if (!P.visible) return;
     P.m.l = MARGIN_L; P.m.r = MARGIN_R;
     P.begin();
+    labelsBegin();
+    showControls();
     if (!context || !src || slices.length === 0) {
         P.message(window.opener ? "Waiting for the spectrogram's rows from the main page" :
             "Open the 3D waterfall from the main page's spectrogram (its 3D button)");
         P.frame("", "");
+        if (P.glArea) P.glArea.flush([P.m.l, P.m.t, P.pw, P.ph]);
+        labelsEnd();
         showInfo(null);
         showNote();
         showRanges(null, null);
         return;
     }
-    const g = geometry(P), C = columns(g), sc = scale(), L = look(), key = pictureKey(g, C, sc, L);
-    if (repaintDue || key !== picKey || !pic) repaint(g, C, sc, L, key);
-    drawFloor(c, P, g, C.ax);
-    const smooth = c.imageSmoothingEnabled;
-    c.imageSmoothingEnabled = false;
-    // the plot area's part of the picture, at L in it (geometry), into the plot area: the frame crops the chart, while
-    // the picture reaches under the left and lower margins, so that the slices past the front sink out behind the
-    // frame's edges (plan Section 142.5)
-    c.drawImage(pic.cv, g.L, 0, g.W, g.H, P.m.l, P.m.t, g.W / g.dpr, g.H / g.dpr);
-    c.imageSmoothingEnabled = smooth;
-    drawLabels(P.actx, P, g, C.ax, sc, context.unit || "dBFS");  // margins and plot area alike (plan Section 153)
+    const g = geometry(P), C = columns(g), sc = scale(), L = look(), unit = context.unit || "dBFS";
+    if (P.glArea) {
+        // drawn by WebGL (drawGl): the labels inside the plot area as page text, and in the perspective view all of
+        // them at their projected places
+        if (drawGl(P, g, C, sc, L)) {
+            if (perspectiveDrawn()) perspectiveLabels(P, C.ax, sc);
+            else drawLabels(labelContext(P), P, g, C.ax, sc, unit);
+        }
+    } else {
+        const key = pictureKey(g, C, sc, L);
+        if (repaintDue || key !== picKey || !pic) repaint(g, C, sc, L, key);
+        drawFloor(c, P, g, C.ax);
+        const smooth = c.imageSmoothingEnabled;
+        c.imageSmoothingEnabled = false;
+        // the plot area's part of the picture, at L in it (geometry), into the plot area: the frame crops the chart,
+        // while the picture reaches under the left and lower margins, so that the slices past the front sink out
+        // behind the frame's edges (plan Section 142.5)
+        c.drawImage(pic.cv, g.L, 0, g.W, g.H, P.m.l, P.m.t, g.W / g.dpr, g.H / g.dpr);
+        c.imageSmoothingEnabled = smooth;
+        drawLabels(P.actx, P, g, C.ax, sc, unit);  // margins and plot area alike (plan Section 153)
+    }
     if (context.held) P.held();
     else if (stale()) P.stale("no new row for 3 s");
     P.frame("", "");
+    if (P.glArea) P.glArea.flush([P.m.l, P.m.t, P.pw, P.ph]);  // the frame recorded since begin(), drawn by WebGL
+    labelsEnd();
     showInfo(g);
     showNote();
     showRanges(C.ax, sc);
 }
+
+// ---- the drawing by WebGL2 (framework_plan.md, Sections 156.11 to 156.13; wf3dgl.js) -------------------------------
+
+// As the display settings choose (display.js, wf): Automatic where the browser draws WebGL on a graphics processor
+// (failIfMajorPerformanceCaveat), WebGL wherever WebGL2 exists, 2D never. Whether WebGL2 can draw is asked once for
+// each kind. A lost context, a renderer that cannot be made, or textures too small for the columns or the slices go
+// back to the 2D drawing until the choice changes.
+const glState = {mode: null, maxAuto: null, maxAny: null, failed: false, r: null, key: "", C: null};
+function glApply() {
+    const choice = (typeof ScmDisplay !== "undefined" && ScmDisplay.settings.wf) || "auto";
+    let mode = "2d";
+    if (choice !== "2d" && typeof SgramGl !== "undefined" && typeof Wf3dGl !== "undefined" && !glState.failed) {
+        const caveat = choice === "auto";
+        const max = caveat ? (glState.maxAuto ??= SgramGl.available(true))
+                           : (glState.maxAny ??= SgramGl.available(false));
+        if (max > 0) mode = caveat ? "gl-gpu" : "gl-any";
+    }
+    if (mode === glState.mode) return;
+    glState.mode = mode;
+    if (glState.r) { glState.r.dispose(); glState.r = null; }
+    glState.key = "";
+    repaintDue = true;
+    if (mode !== "2d") {
+        const caveat = mode === "gl-gpu";
+        plot.useGl(cv => SgramGl.area(cv, {caveat, depth: true, antialias: true, lost: glFail}));
+    } else if (plot.glFactory) {
+        plot.useGl(null);
+    }
+    requestDraw("wf");
+}
+function glFail() {  // the 2D drawing from the next frame, not inside the context's own event
+    glState.failed = true;
+    glState.mode = null;
+    setTimeout(glApply, 0);
+}
+if (typeof ScmDisplay !== "undefined") ScmDisplay.onChange(() => { glState.failed = false; glApply(); });
+
+// The renderer of the plot area's WebGL context, made again for a new context.
+function glRenderer() {
+    const a = plot.glArea;
+    if (!a || a.lost()) return null;
+    if (glState.r && glState.r.area === a) return glState.r;
+    if (glState.r) glState.r.dispose();
+    glState.r = null;
+    glState.key = "";
+    try {
+        glState.r = Wf3dGl.renderer(a);
+    } catch (e) {
+        console.error("3D waterfall, WebGL2:", e);
+        glFail();
+    }
+    return glState.r;
+}
+
+let glBuf = new Float32Array(0);
+function glLevels(s, C, M) {
+    if (glBuf.length !== M) glBuf = new Float32Array(M);
+    return Wf3d.levels(s, C, glBuf);
+}
+// The columns the drawing takes: the oblique view's Mw (columns), or the plot area's width in the perspective view.
+const glColumns = (g, C) => (perspectiveView() ? {M: g.W, C: columnsFor(g.W)} : {M: g.Mw, C});
+// The ring filled again with every slice kept, when its columns, its rows or the slices as a whole changed.
+function glFill(r, M, C, cap) {
+    const key = `${M}|${C.key}|${cap}|${sliceGen}`;
+    if (key === glState.key) return true;
+    if (!r.fits(M, cap)) { glFail(); return false; }  // larger than WebGL's textures here: the 2D drawing
+    r.alloc(M, cap);
+    for (let i = Math.min(slices.length, cap) - 1; i >= 0; i--) r.push(glLevels(slices[i], C, M), slices[i].brk);
+    glState.key = key;
+    glState.C = C;
+    return true;
+}
+// New slices into the ring, the oldest first, when it holds this geometry's columns; otherwise the next draw fills it.
+function glAdd(list, g) {
+    const r = glState.r;
+    if (!r || !src || !context) return;
+    const {M, C} = glColumns(g, columns(g));
+    if (glState.key !== `${M}|${C.key}|${keepOf(g)}|${sliceGen}`) return;
+    for (const s of list) r.push(glLevels(s, C, M), s.brk);
+}
+
+// A frame drawn by WebGL: in the oblique view the floor recorded under the slices, as the 2D drawing has it; in the
+// perspective view the floor, its grid and the scales' ticks drawn by the renderer in the box. False when the
+// renderer or its ring could not be made (the 2D drawing then follows).
+let persp = null;  // the perspective view's camera and plot area as drawn last, for its labels
+function drawGl(P, g, C, sc, L) {
+    const r = glRenderer();
+    if (!r) return false;
+    const {M, C: CG} = glColumns(g, C);
+    if (!glFill(r, M, CG, keepOf(g))) return false;
+    r.colourMap(L.cmap, COLORMAPS[L.cmap] || COLORMAPS.viridis);
+    const avail = Math.max(0, slices.length - g.i0);
+    const p = {g, sc, L, i0: g.i0, n: g.n, count: slices.length, lw: Math.max(1, Math.round(P.dpr)),
+               area0: [P.m.l, P.m.t], dpr: P.dpr, persp: perspectiveView()};
+    if (p.persp) {
+        const A = P.inner(), boxH = boxHeight(), cam = Wf3dGl.camera(camera, boxH, A.w / Math.max(1, A.h));
+        persp = {cam, A, boxH};
+        Object.assign(p, {places: Math.min(g.n, avail), mvp: cam.mvp, boxH, segLw: P.dpr,
+                          segs: Wf3dGl.segments(perspectiveSegments(C.ax, sc, boxH))});
+    } else {
+        drawFloor(P.ctx, P, g, C.ax);  // under the slices: recorded before them
+        p.places = Math.min(g.n + spill(g), avail);
+    }
+    r.draw(p);
+    return true;
+}
+
+// ---- labels as page text over the plot area drawn by WebGL ----------------------------------------------------------
+
+// Spans in the plot's parent, kept from one frame to the next: labelsBegin, a labelAdd for each label (x, y in the
+// plot's CSS px, aligned as the canvas's textAlign and textBaseline would align it), labelsEnd hides the rest.
+const labelPool = [];
+let labelsUsed = 0;
+function labelsBegin() { labelsUsed = 0; }
+function labelAdd(text, x, y, align, baseline) {
+    const host = plot.canvas.parentElement;
+    if (!host || typeof host.appendChild !== "function") return;
+    let e = labelPool[labelsUsed];
+    if (!e) {
+        e = document.createElement("span");
+        e.className = "wf-label";
+        e.setAttribute("aria-hidden", "true");
+        host.appendChild(e);
+        labelPool.push(e);
+    }
+    labelsUsed++;
+    const left = `${plot.canvas.offsetLeft + x}px`, top = `${plot.canvas.offsetTop + y}px`;
+    const tx = align === "right" || align === "end" ? "-100%" : align === "center" ? "-50%" : "0";
+    const ty = baseline === "middle" ? "-50%" : baseline === "bottom" || baseline === "alphabetic" ? "-100%" : "0";
+    const tr = `translate(${tx}, ${ty})`;
+    if (e.textContent !== text) e.textContent = text;
+    if (e.style.left !== left) e.style.left = left;
+    if (e.style.top !== top) e.style.top = top;
+    if (e.style.transform !== tr) e.style.transform = tr;
+    if (e.hidden) e.hidden = false;
+}
+function labelsEnd() {
+    for (let i = labelsUsed; i < labelPool.length; i++) if (!labelPool[i].hidden) labelPool[i].hidden = true;
+}
+
+// The oblique view's labels drawn by WebGL: drawLabels as in 2D, through this stand-in for the plot's context of both
+// (actx), which writes a text whose anchor lies inside the plot area as page text (labelAdd) and any other into the
+// margins' canvases, so that no 2D canvas lies over the picture.
+function labelContext(P) {
+    const a = P.actx, inside = (x, y) => x >= P.m.l && x <= P.m.l + P.pw && y >= P.m.t && y <= P.m.t + P.ph;
+    return new Proxy({}, {
+        get(_, k) {
+            if (k === "fillText") return (s, x, y) => {
+                if (inside(x, y)) labelAdd(String(s), x, y, a.textAlign, a.textBaseline);
+                else P.mctx.fillText(s, x, y);
+            };
+            const v = a[k];
+            return typeof v === "function" ? (...args) => a[k](...args) : v;
+        },
+        set(_, k, v) { a[k] = v; return true; },
+    });
+}
+
+// ---- the perspective view (framework_plan.md, Sections 156.12 and 156.13) ------------------------------------------
+
+const perspectiveView = () => $("wf-view").value === "perspective";
+const perspectiveDrawn = () => perspectiveView() && !!plot.glArea;
+const boxHeight = () => (parseFloat($("wf-height").value) || 55) / 100;  // Height: the box's height over its width
+
+// The ticks in the box: the frequency grid's across the floor's front edge (x), the level scale's at the front left
+// corner as drawLabels gives them (y), and the slices' ages along the floor's right edge (z, from the back slice's).
+function perspectiveTicks(ax, sc, boxH) {
+    const freq = ax.ticks.map(t => ({x: ax.frac(t.f) - 0.5, t})).filter(o => o.x >= -0.5 - 1e-9 && o.x <= 0.5 + 1e-9);
+    const level = [];
+    let levelUnit = context.unit || "dBFS";
+    if (sc.lin) {
+        const p = CalUnits.prefix(sc.aTop, sc.unit), t = linearTicks(sc.aFrom, sc.aTop, 5);
+        for (const a of t.values)
+            level.push({y: boxH * (a - sc.aFrom) / (sc.aTop - sc.aFrom), text: fmt(a / p.scale, t.step / p.scale)});
+        levelUnit = p.unit;
+    } else {
+        const span = sc.top - sc.bottom, st = span > 100 ? 40 : 20;
+        for (let v = Math.ceil(sc.bottom / st) * st; v <= sc.top + 1e-9; v += st)
+            level.push({y: boxH * (v - sc.bottom) / span, text: fmt(v, st)});
+    }
+    const time = [], dt = sliceSeconds(), z = zRange();
+    let timeUnit = "";
+    if (dt > 0) {
+        const n = z.n, t0 = z.i0 * dt, total = (n - 1) * dt, step = niceStep(Math.max(total, dt), 4);
+        const tu = Engineering.time(Math.max(t0 + total, step));
+        timeUnit = tu.unit;
+        for (let t = Math.ceil(t0 / step - 1e-9) * step; t <= (t0 + total) * (1 + 1e-9) + 1e-12; t += step)
+            time.push({z: n > 1 ? -0.5 + (t - t0) / dt / (n - 1) : 0, text: fmt(-t / tu.scale, step / tu.scale)});
+    }
+    return {freq, level, levelUnit, time, timeUnit};
+}
+
+// The floor's outline, its grid and the scales' ticks, as segments for the renderer (wf3dgl.js, segments): the grid's
+// colour for the frequencies' lines, the frame's for the rest.
+const TICK = 0.02;  // a tick's length, in the floor's width
+function perspectiveSegments(ax, sc, boxH) {
+    const T = perspectiveTicks(ax, sc, boxH);
+    const grid = SgramGl.rgba(cssVar("--grid")), edge = SgramGl.rgba(cssVar("--frame"));
+    const s = [], corner = [[-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5]];
+    for (const o of T.freq) s.push([[o.x, 0, -0.5], [o.x, 0, 0.5], grid]);
+    for (let i = 0; i < 4; i++) s.push([corner[i], corner[(i + 1) % 4], edge]);
+    s.push([[-0.5, 0, 0.5], [-0.5, boxH, 0.5], edge]);
+    for (const o of T.level) s.push([[-0.5, o.y, 0.5], [-0.5 - TICK, o.y, 0.5], edge]);
+    for (const o of T.time) s.push([[0.5, 0, o.z], [0.5 + TICK, 0, o.z], edge]);
+    return s;
+}
+
+// The perspective view's labels at the projected places of their ticks (the user's choice): the frequencies under the
+// floor's front edge, each clear of those placed, with the axis's unit at its end; the levels left of the front left
+// corner's vertical and the times right of the floor's right edge, each at least 16 px from the one before, with their
+// units; a label whose place lies behind the camera or outside the plot is left out.
+function perspectiveLabels(P, ax, sc) {
+    if (!persp) return;
+    const {cam, A, boxH} = persp, T = perspectiveTicks(ax, sc, boxH);
+    const at = q => {
+        const f = cam.project(q);
+        if (!f) return null;
+        const x = A.l + f[0] * A.w, y = A.t + f[1] * A.h;
+        return x >= 0 && x <= P.w && y >= 0 && y <= P.h ? [x, y] : null;
+    };
+    const m = P.mctx;
+    m.font = FONT;
+    const width = s => { const w = m.measureText(s).width; return w > 0 ? w : 7.2 * s.length; };
+    const fa = at([-0.5, 0, 0.5]), fb = at([0.5, 0, 0.5]);
+    const density = fa && fb ? Math.hypot(fb[0] - fa[0], fb[1] - fa[1]) / Math.log10(ax.fmax / ax.fmin) : 100;
+    const placed = [];
+    for (const o of T.freq) {
+        const label = ax.log ? logFrequencyLabel(o.t.f, density) : o.t.label, q = at([o.x, 0, 0.5]);
+        if (label === null || !q) continue;
+        const w = width(label), x0 = q[0] - w / 2, x1 = q[0] + w / 2;
+        if (placed.some(([a, b]) => x0 < b + 4 && x1 > a - 4)) continue;
+        placed.push([x0, x1]);
+        labelAdd(label, q[0], q[1] + 6, "center", "top");
+    }
+    if (fb) labelAdd(ax.unit, fb[0], fb[1] + 18, "right", "top");
+    const along = (list, place, text, dx, align) => {
+        let last = null, first = true;
+        for (const o of list) {
+            const q = at(place(o));
+            if (!q || (last && Math.hypot(q[0] - last[0], q[1] - last[1]) < 16)) continue;
+            last = q;
+            labelAdd(text(o, first), q[0] + dx, q[1], align, "middle");
+            first = false;
+        }
+    };
+    along(T.level, o => [-0.5 - TICK, o.y, 0.5], o => o.text, -2, "right");
+    const topCorner = at([-0.5, boxH, 0.5]);
+    if (topCorner) labelAdd(T.levelUnit, topCorner[0] - 6, topCorner[1] - 10, "right", "bottom");
+    along(T.time, o => [0.5 + TICK, 0, o.z], (o, first) => o.text + (first ? ` ${T.timeUnit}` : ""), 2, "left");
+}
+
+// The camera: the turn az (degrees, positive to the left of the front), the elevation el (degrees above the floor, 5
+// to 85) and the zoom (the factor of the distance that holds the box, 0.35 to 3), kept by the browser; it starts 30°
+// to the left of the front and 25° above the floor.
+const CAMERA_KEY = "scm-wf-camera", CAMERA0 = {az: 30, el: 25, zoom: 1};
+function clampCamera(c) {
+    const num = (v, d) => (Number.isFinite(v) ? v : d);
+    return {az: ((num(c.az, CAMERA0.az) + 180) % 360 + 360) % 360 - 180,
+            el: Math.min(85, Math.max(5, num(c.el, CAMERA0.el))), zoom: Math.min(3, Math.max(0.35, num(c.zoom, 1)))};
+}
+let camera = (() => {
+    try {
+        const c = JSON.parse(localStorage.getItem(CAMERA_KEY) || "null");
+        if (c && typeof c === "object") return clampCamera(c);
+    } catch (_) { /* no storage: the start */ }
+    return {...CAMERA0};
+})();
+function saveCamera() {
+    try { localStorage.setItem(CAMERA_KEY, JSON.stringify(camera)); } catch (_) { /* this window's alone */ }
+}
+function resetCamera() {
+    camera = {...CAMERA0};
+    saveCamera();
+    requestDraw("wf");
+}
+
+// The gimbal button (the user's choice): the camera turns only while it is on, so that a drag or the wheel over the
+// plot does nothing by accident. Angle belongs to the oblique view; the gimbal and Reset view to the perspective view
+// as drawn.
+let gimbal = false, drag = null;
+const turning = () => gimbal && perspectiveDrawn();
+function showControls() {
+    const p = perspectiveDrawn(), set = (id, v) => { const e = $(id); if (e && e.disabled !== v) e.disabled = v; };
+    set("wf-angle", p);
+    set("wf-gimbal", !p);
+    set("wf-reset-view", !p);
+    const cur = drag ? "grabbing" : turning() ? "grab" : "";
+    if (plot.canvas.style.cursor !== cur) plot.canvas.style.cursor = cur;
+}
+$("wf-gimbal").addEventListener("click", () => {
+    gimbal = !gimbal;
+    const b = $("wf-gimbal");
+    if (typeof b.setAttribute === "function") b.setAttribute("aria-pressed", gimbal ? "true" : "false");
+    showControls();
+});
+$("wf-reset-view").addEventListener("click", resetCamera);
+// Dragging turns the camera, 0.4° a pixel across and 0.3° a pixel up and down (down looks more from above); the wheel
+// moves it nearer or further, 10 % a notch; a double click brings back the start.
+const wfCanvas = plot.canvas;
+wfCanvas.addEventListener("pointerdown", e => {
+    if (!turning() || e.button !== 0) return;
+    drag = {x: e.clientX, y: e.clientY, az: camera.az, el: camera.el, id: e.pointerId};
+    if (wfCanvas.setPointerCapture) wfCanvas.setPointerCapture(e.pointerId);
+    if (e.preventDefault) e.preventDefault();
+    showControls();
+});
+wfCanvas.addEventListener("pointermove", e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    camera = clampCamera({az: drag.az + 0.4 * (e.clientX - drag.x), el: drag.el + 0.3 * (e.clientY - drag.y),
+                          zoom: camera.zoom});
+    requestDraw("wf");
+});
+const endDrag = e => {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    if (wfCanvas.hasPointerCapture && wfCanvas.hasPointerCapture(drag.id)) wfCanvas.releasePointerCapture(drag.id);
+    drag = null;
+    saveCamera();
+    showControls();
+};
+wfCanvas.addEventListener("pointerup", endDrag);
+wfCanvas.addEventListener("pointercancel", endDrag);
+wfCanvas.addEventListener("wheel", e => {
+    if (!turning()) return;
+    if (e.preventDefault) e.preventDefault();
+    camera = clampCamera({...camera, zoom: camera.zoom * (e.deltaY > 0 ? 1.1 : 1 / 1.1)});
+    saveCamera();
+    requestDraw("wf");
+}, {passive: false});
+wfCanvas.addEventListener("dblclick", () => { if (turning()) resetCamera(); });
 
 // ---- the side panel ---------------------------------------------------------------------------------------------------
 
@@ -495,7 +857,7 @@ function helloSoon() {
 }
 
 for (const id of ["wf-slices", "wf-every", "wf-angle", "wf-height", "wf-draw", "wf-colour", "wf-cmap", "wf-faxis",
-                  "wf-laxis", "wf-floor", "wf-top", "wf-bottom", "wf-xlo", "wf-xhi", "wf-zlo", "wf-zhi"]) {
+                  "wf-laxis", "wf-floor", "wf-top", "wf-bottom", "wf-xlo", "wf-xhi", "wf-zlo", "wf-zhi", "wf-view"]) {
     $(id).addEventListener("change", () => {
         if (id === "wf-every") wantHistory("every", true);
         else if (id === "wf-slices") {
@@ -514,6 +876,7 @@ for (const id of ["wf-slices", "wf-every", "wf-angle", "wf-height", "wf-draw", "
 }
 $("wf-clear").addEventListener("click", () => {  // the stack starts again from the next row
     slices = [];
+    sliceGen++;
     sinceSlice = 0;
     brkSince = false;
     historyWant = 0;
@@ -563,6 +926,7 @@ function takeRows(m) {
                        "the stack was rebuilt from the main page's rows, asked for when this window opened");
         src = {bins: m.bins, dx: m.dx, rowInterval: m.rowInterval, channel: m.channel};
         slices = [];
+        sliceGen++;
         for (let j = m.rows - 1; j >= 0 && slices.length < N(); j--)
             slices.push({data: m.data.slice(j * m.bins, (j + 1) * m.bins), brk: (m.flags[j] & 1) !== 0});
         sinceSlice = 0;
@@ -580,6 +944,7 @@ function takeRows(m) {
         if (src) reportDrop(Math.min(slices.length, keptWith.shows), sourceChange(m));
         src = {bins: m.bins, dx: m.dx, rowInterval: m.rowInterval, channel: m.channel};
         slices = [];
+        sliceGen++;
         sinceSlice = 0;
         brkSince = false;
         repaintDue = true;
@@ -637,4 +1002,5 @@ window.addEventListener("pagehide", () => {
 $("wf-cmap-row").hidden = $("wf-colour").value !== "map";
 $("wf-bottom").disabled = linearLevels();
 relabel();
+glApply();  // the drawing the display settings choose (Section 156.11)
 requestDraw("wf");

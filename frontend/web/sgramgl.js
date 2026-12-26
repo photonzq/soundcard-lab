@@ -13,6 +13,10 @@
 // the page's rule (app.js, sgPaintRow: Top, Bottom and the offset, or the linear scale) and the colour map's 256
 // colours, a 256 by 1 texture. A change of the colour scale or the colour map therefore uploads nothing but uniforms
 // and that small texture.
+//
+// The 3D waterfall window draws its slices in the same kind of plot area (wf3dgl.js; Sections 156.11 and 156.12): it
+// asks area() for a depth buffer and multisampling, and records its drawing as a custom operation, which runs with the
+// WebGL context at its place among the recorded ones.
 "use strict";
 
 const SgramGl = (() => {
@@ -150,12 +154,13 @@ void main() {
     // ---- the plot area's context ------------------------------------------------------------------------------------
     // area(canvas, opts) makes the WebGL2 context of the plot area's tile and the recorder that stands for its 2D
     // context; null where WebGL2 cannot draw (opts.caveat as available()). opts.lost(): called when the context is
-    // lost, so that the page goes back to the 2D drawing.
+    // lost, so that the page goes back to the 2D drawing. opts.depth and opts.antialias ask for a depth buffer and for
+    // the context's multisampling (the 3D waterfall's slices, wf3dgl.js).
     function area(cv, opts = {}) {
         let gl = null;
         try {
-            gl = cv.getContext("webgl2", {alpha: false, antialias: false, depth: false, stencil: false,
-                                          premultipliedAlpha: true, preserveDrawingBuffer: false,
+            gl = cv.getContext("webgl2", {alpha: false, antialias: !!opts.antialias, depth: !!opts.depth,
+                                          stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false,
                                           failIfMajorPerformanceCaveat: !!opts.caveat});
         } catch (_) {
             gl = null;
@@ -278,6 +283,8 @@ void main() {
         const g = {
             isGl: true,
             canvas: cv,
+            webgl: gl,          // the context itself, for a renderer of its own (wf3dgl.js)
+            maxTexture: max,    // MAX_TEXTURE_SIZE
             textCanvas: text,  // the 2D canvas over the plot area, shown only while there is text
             get fillStyle() { return st.fillStyle; }, set fillStyle(v) { st.fillStyle = v; },
             get strokeStyle() { return st.strokeStyle; }, set strokeStyle(v) { st.strokeStyle = v; },
@@ -377,6 +384,10 @@ void main() {
             // The picture drawn at this point of the frame: {area: [l, t, w, h], head, count, classic, lin, bottom, k,
             // kl}; the plot colour where there is no row.
             picture(p) { ops.push({t: "picture", p}); },
+            // A drawing of a renderer's own at this point of the frame: fn(gl, view) with the tile's mapping, view =
+            // {x0, y0, sx, sy, width, height} (the plot's CSS px at the tile's top left, device px per CSS px, the
+            // tile's size in device px); fn leaves the depth test and blending off.
+            custom(fn) { ops.push({t: "custom", fn}); },
             // The cursor's lines at (x, y), plot CSS px; null hides them.
             cursor(x, y) { cursorAt = x === null || x === undefined ? null : [x, y]; },
             // The frame drawn: what was recorded since the last flush, in order; the text canvas shown only with text.
@@ -446,7 +457,18 @@ void main() {
                 gl.bufferData(gl.ARRAY_BUFFER, vb.subarray(0, vn), gl.STREAM_DRAW);
             }
             for (const op of list) {
-                if (op.t === "solid") {
+                if (op.t === "custom") {
+                    try {
+                        op.fn(gl, {x0, y0, sx, sy, width: size[0], height: size[1]});
+                    } catch (e) {
+                        console.error("WebGL2 drawing:", e);
+                    }
+                    gl.disable(gl.DEPTH_TEST);
+                    gl.disable(gl.BLEND);
+                    gl.disable(gl.POLYGON_OFFSET_FILL);
+                    gl.depthMask(true);
+                    gl.viewport(0, 0, cv.width, cv.height);
+                } else if (op.t === "solid") {
                     gl.enable(gl.BLEND);
                     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
                     use(solid);

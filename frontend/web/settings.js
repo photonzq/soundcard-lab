@@ -251,11 +251,16 @@
                 "draws its spectrogram: WebGL draws it on the graphics processor, each pixel row showing the " +
                 "largest level of the rows that fall into it; 2D canvas draws it as before, the nearest row for each " +
                 "pixel row; Automatic takes WebGL where the browser draws WebGL on a graphics processor and the 2D " +
-                "canvas elsewhere. The settings hold for every page of this gateway in this browser.") + '</h3>' +
+                "canvas elsewhere. 3D waterfall drawing sets the same for the 3D waterfall window's slices: " +
+                "WebGL also draws its perspective view, which the 2D canvas cannot. The settings hold for every page " +
+                "of this gateway in this browser.") + '</h3>' +
                 '<div class="form"><label for="hdr-redraw">Plot redraws</label><select id="hdr-redraw">' +
                 D.REDRAW_CHOICES.map(redrawChoice).join("") + '</select>' +
                 '<label for="hdr-lowpower">Low-power drawing</label><input type="checkbox" id="hdr-lowpower">' +
                 '<label for="hdr-gl">Spectrogram drawing</label><select id="hdr-gl">' +
+                '<option value="auto">Automatic</option><option value="2d">2D canvas</option>' +
+                '<option value="webgl">WebGL</option></select>' +
+                '<label for="hdr-wfgl">3D waterfall drawing</label><select id="hdr-wfgl">' +
                 '<option value="auto">Automatic</option><option value="2d">2D canvas</option>' +
                 '<option value="webgl">WebGL</option></select></div>'
                 : '') +
@@ -303,18 +308,20 @@
     // ---- the display settings (display.js) --------------------------------------------------------------------------
     // How often the plots are redrawn at most, and low-power drawing; they hold for every page of the gateway in this
     // browser, and a change reaches the other open pages at once.
-    const redraw = $("hdr-redraw"), low = $("hdr-lowpower"), glSel = $("hdr-gl");
+    const redraw = $("hdr-redraw"), low = $("hdr-lowpower"), glSel = $("hdr-gl"), wfSel = $("hdr-wfgl");
     if (D && redraw && low) {
         const showDisplay = () => {
             if (redraw.value !== String(D.settings.redraw)) redraw.value = String(D.settings.redraw);
             if (low.checked !== D.settings.lowPower) low.checked = D.settings.lowPower;
             if (glSel && glSel.value !== D.settings.gl) glSel.value = D.settings.gl;
+            if (wfSel && wfSel.value !== D.settings.wf) wfSel.value = D.settings.wf;
         };
         showDisplay();
         D.onChange(showDisplay);
         redraw.addEventListener("change", () => D.set({redraw: parseInt(redraw.value, 10) || 0}));
         low.addEventListener("change", () => D.set({lowPower: low.checked}));
         if (glSel) glSel.addEventListener("change", () => D.set({gl: glSel.value}));
+        if (wfSel) wfSel.addEventListener("change", () => D.set({wf: wfSel.value}));
     }
 
     // ---- the audio interface ----------------------------------------------------------------------------------------
