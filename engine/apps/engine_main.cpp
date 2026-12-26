@@ -1799,6 +1799,11 @@ int main(int argc, char** argv) {
     // user raises it (framework plan, Table 60).
     PassConfig pass_cfg = {0.002, 0.0, 0.0, 0};
     double pass_gain_limit_db = 0.0;
+    // The streams the pass-through's Delta (pass_cfg.delta, from code 35) was set for. Delta belongs to the sessions it
+    // was measured on: when either stream is opened again or starts a new session, the pass-through's Delta goes back
+    // to 0 until code 35 brings a new one (framework_plan.md, Section 160.7, the user's choice). The other users of
+    // Delta (the lock-in, the fast demodulators, the generator trigger) keep the offset in force, as before.
+    FraStreamKeys pass_delta_keys;
     uint64_t last_beat[kClientSlots] = {}, beat_seen_ms[kClientSlots] = {};
     uint64_t duplex_said = 0;  // the duplex loop's phase window last printed (0: none since the input joined)
     uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0, t_volume = 0;
@@ -2337,6 +2342,11 @@ int main(int argc, char** argv) {
     };
     while (!g_stop.load() && !shutdown) {
         observe_stop();
+        if (pass_cfg.delta != 0.0 && !(fra_keys() == pass_delta_keys)) {  // a stream was opened again (Section 160.7)
+            pass_cfg.delta = 0.0;
+            if (pass_cfg.latency_s > 0.0) pass_configure(g_pass, &pass_cfg);  // a latency set is chosen anew
+            std::printf("a stream was opened again: the pass-through's Delta is 0 until code 35 sets it again\n");
+        }
         if (queue != nullptr) {
             gen_commands_accept(queue);  // the FRA's next steps are stamped with the stop applied now (RACE-3)
             const uint64_t d = queue->dropped_by_stop.load(std::memory_order_relaxed);
@@ -3007,6 +3017,7 @@ int main(int argc, char** argv) {
                 if (live_ready && live.lockin_on) lockin_set_delta(live_lockin(&live), delta);
                 fast_set_delta(g_fast, delta);
                 pass_cfg.delta = delta;  // a latency set by the user depends on it: L = latency fs - delta
+                pass_delta_keys = fra_keys();  // the streams it belongs to (Section 160.7)
                 if (pass_cfg.latency_s > 0.0) pass_configure(g_pass, &pass_cfg);
                 if (live_ready && scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {
                     fill_generator_reference(queue, scope.tone, delta, &scope.s.scope.trigger, &scope);
@@ -3541,8 +3552,7 @@ int main(int argc, char** argv) {
                     break;
                 }
                 pass_cfg.margin_s = margin;
-                pass_cfg.latency_s = latency;
-                pass_cfg.delta = delta;
+                pass_cfg.latency_s = latency;  // pass_cfg.delta stays: code 35 sets it, a reopened stream clears it
                 pass_cfg.ramp_max = queue != nullptr ? queue->ramp_frames : 0;
                 pass_gain_limit_db = glim;
                 pass_configure(g_pass, &pass_cfg);
@@ -3558,7 +3568,7 @@ int main(int argc, char** argv) {
                 if (r->target == 0) {
                     r->results[0] = ps.state;
                     r->results[1] = static_cast<double>(ps.L);
-                    r->results[2] = static_cast<double>(ps.L) + delta;
+                    r->results[2] = static_cast<double>(ps.L) + pass_cfg.delta;  // the pass-through's own Delta
                     r->results[3] = static_cast<double>(ps.missing);
                 } else {
                     r->results[0] = static_cast<double>(ps.least);

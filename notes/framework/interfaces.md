@@ -3233,7 +3233,7 @@ first version). Times are given in seconds and converted to frames by the engine
 | 32 | `SCOPE_OFF` | none | none | Stops publishing traces |
 | 33 | `SPECTRUM_SET` | `args[0]` overlap (0 to 0.96875, a hop of at least `nfft`/32 frames; framework_plan.md, Section 132), `args[1]` shortest time between two published spectra (s); `iargs[0]` `nfft` (16 to 524288), `iargs[1]` window code (0 to 8), `iargs[2]` average code + 256 × scaling, `iargs[3]` count $N$ | `results[0]`: bin spacing (Hz), `results[1]`: the hop in frames | Sets the spectrum and starts the average again; the hop is $\mathrm{round}(n_\mathrm{fft}(1 - \mathrm{overlap}))$, at least 1 (`welch_hop_from_overlap`), the same rule as the page's |
 | 34 | `SPECTRUM_CLEAR` | none | none | Starts the average again |
-| 35 | `DELTA_SET` | `args[0]` the offset $\Delta$ in frames, $n_\mathrm{in} = n_\mathrm{out} + \Delta$, as the loopback probe measures it. For a measurement `iargs[0..3]` give input generation, input session, output generation and output session. Manual settings leave them zero | none | Sets the offset used by the generator trigger and lock-in. Rejects a measurement if either stream changed |
+| 35 | `DELTA_SET` | `args[0]` the offset $\Delta$ in frames, $n_\mathrm{in} = n_\mathrm{out} + \Delta$, as the loopback probe measures it. For a measurement `iargs[0..3]` give input generation, input session, output generation and output session. Manual settings leave them zero | none | Sets the offset used by the generator trigger, the lock-in and the pass-through; for the pass-through it goes back to 0 when either stream is opened again or starts a new session (plan, Section 160.7). Rejects a measurement if either stream changed |
 | 36 | `SPECTRUM_OFF` | none | none | Stops publishing spectra |
 | 37 | `SPECTRUM_CROSS` | `iargs[0]` form (0 off, 1 magnitude, 2 real part, 5 the real part with its sign, linear; 3 and 4, the correlations, are refused as out of range: Section 41), `iargs[1]` channel $a$, `iargs[2]` channel $b$, `iargs[3]` not 0: channel $b$ taken with the opposite sign (framework_plan.md, Section 85.6) | none | Adds the cross-spectrum row (or removes it) and starts the average again; with `iargs[3]` the result carries flag bit 10 |
 | 38 | `SPECTRUM_HOLD` | `iargs[0]` 1 to hold, 0 to continue | none | Holds or continues the average; holding publishes the current average once with flag bit 6 |
@@ -6553,7 +6553,7 @@ reaches the jack only as its changes; a control output needs an output coupled d
 | Code | Name | Arguments | Results | Effect |
 |---|---|---|---|---|
 | 44 | `PASS_SET` | `args[0]` margin $T_m$ (s, above 0 and at most half the input ring), `args[1]` latency (s; 0: the least the interface allows plus the margin; otherwise the latency $D/f_s$ from input jack to output jack, at most half the input ring), `args[2]` gain limit (dB, any finite value) | none | The settings; the engine measures the offset again (the sources play silence for one second). The gain limit holds for pass-through sources started after it. The engine starts with 2 ms, 0 and 0 dB |
-| 45 | `PASS_STATUS` | target 0 or 1 | target 0: `results[0]` the state (0 off, 1 measuring, 2 playing, 3 refused, 4 no input, 5 the rates differ), `results[1]` $L$ (frames), `results[2]` $D = L + \Delta$ (frames, with the $\Delta$ of code 35), `results[3]` missing frames played as silence since $L$ was chosen; target 1: `results[0]` the least offset measured (frames), `results[1]` the headroom (frames), `results[2]` its smallest value since $L$ was chosen, `results[3]` the drift (frames) | Reads the status the render thread published at its last block; "status busy, ask again" (`result_code` 4) if no consistent copy was had |
+| 45 | `PASS_STATUS` | target 0 or 1 | target 0: `results[0]` the state (0 off, 1 measuring, 2 playing, 3 refused, 4 no input, 5 the rates differ), `results[1]` $L$ (frames), `results[2]` $D = L + \Delta$ (frames, with the pass-through's $\Delta$: that of code 35, 0 after either stream was opened again), `results[3]` missing frames played as silence since $L$ was chosen; target 1: `results[0]` the least offset measured (frames), `results[1]` the headroom (frames), `results[2]` its smallest value since $L$ was chosen, `results[3]` the drift (frames) | Reads the status the render thread published at its last block; "status busy, ask again" (`result_code` 4) if no consistent copy was had |
 
 A latency set by the user gives $L = \mathrm{round}(\mathrm{latency} \cdot f_s - \Delta)$ with the $\Delta$ of code
 35, and a new $\Delta$ sets it again; it is refused (state 3, silence) if $L$ is below the least offset plus the
@@ -6571,9 +6571,11 @@ whenever it hands over an input while the engine runs on an ASIO driver (`PassIn
 than the oldest frame the rings still hold, $w + K - \mathrm{capacity}$ with $w$ the write count and $K$ the input's
 largest write, would read only overwritten frames. A latency set that gives such an $L$ is refused (state 3), and an
 offset that reaches it while playing or after idle, as a drift between two clocks can carry it, is measured again with
-a new `EV_PASS_OFFSET` (plan, Section 160.6). A $\Delta$ of code 35 stays in force after either stream is opened again,
-although it belongs to the sessions it was measured on; until code 35 brings a new one, a latency set against it is off
-by the change, or refused when that change carries the offset beyond the rings. While the engine runs on an ASIO driver
+a new `EV_PASS_OFFSET` (plan, Section 160.6). The pass-through's $\Delta$, that of code 35, goes back to 0 when either
+stream is opened again or starts a new session, since it belongs to the sessions it was measured on; until code 35
+brings a new one, a latency set leaves out the delay of the converters and the drivers, as without a measured $\Delta$
+(plan, Section 160.7). The lock-in, the fast demodulators and the generator trigger keep the offset in force. While the
+engine runs on an ASIO driver
 the main thread waits for the driver's callback to let go of a replaced pass-through input, as it waits for the render
 thread.
 

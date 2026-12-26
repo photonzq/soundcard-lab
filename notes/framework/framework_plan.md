@@ -40358,3 +40358,21 @@ beyond the rings. The cases are to keep it so, to set $\Delta$ to 0 at every reo
 out the converters' delay as it does when no $\Delta$ was ever measured, or to refuse a latency set until a new
 $\Delta$ comes. All 173 checks of `pass_checks` pass, 8 of them new, and `pass_checks` and the engine build with 0
 warnings (MSVC release with ASIO).
+
+### 160.7 The user's choice for a stale Delta: the pass-through's Delta goes back to 0 when a stream is opened again, as built
+
+Of the three cases of Section 160.6 the user chose the second: when either stream is opened again, the pass-through's
+$\Delta$ goes back to 0. A latency set by the user then leaves out the delay of the converters and the drivers until
+$\Delta$ is measured again, as it does when no $\Delta$ was ever measured (up to 32 ms on the laptop, Section 30.7),
+instead of being off by the change of the streams' offset or refused. The engine keeps, beside the pass-through's
+settings, the keys of the streams its $\Delta$ was set for, the generation and the session of the input and of the
+output (`pass_delta_keys`, `engine/apps/engine_main.cpp`), which code 35 records when it sets $\Delta$. At every pass
+of its main loop the engine compares them with the streams' present keys; when they differ, because either stream was
+opened again, closed or started a new session (as after an ASIO driver's reset), it sets the pass-through's $\Delta$
+to 0, hands the settings to the pass-through again when a latency is set, so that its offset is chosen anew after the
+measuring second, and writes a line to the console. Code 44 no longer copies the engine's $\Delta$ into the
+pass-through's settings, so that a later setting does not bring back a $\Delta$ that has gone stale, and code 45 reports
+$D = L + \Delta$ with the pass-through's own $\Delta$. The choice concerns the pass-through alone: the lock-in, the fast
+demodulators and the generator trigger keep the offset in force, as Section 24.3 describes. The engine builds with 0
+warnings and the 173 checks of `pass_checks` pass; the reset itself lives in the engine's main loop, which no offline
+check runs, and it has not been run live.
