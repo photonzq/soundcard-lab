@@ -1044,10 +1044,12 @@ function drawSpectrum() {
 const sg = {
     bins: 0, dx: 0, rowInterval: 0, channel: 0, cap: 0,
     rows: null, flags: null, head: 0, count: 0, total: 0,  // total: the rows since the last reset (the bin slice's time)
-    img: document.createElement("canvas"), ictx: null, line: null,
-    F: 0, key: "", lo: null, hi: null, w: null, lut: null, scale: null,
-    // with WebGL (sgramgl.js): the columns' key and the colour map in the texture; rows not yet uploaded
-    glColKey: "", glLutKey: "", glStale: true,
+    F: 0, key: "", colKey: "", lo: null, hi: null, w: null, scale: null,
+    // Canvas 2D keeps the current scale's boundaries separately from the palette and the packed colours.
+    img: document.createElement("canvas"), ictx: null, line: null, line32: null,
+    edgeKey: "", edges: null, lut: null, colours: null,
+    // WebGL (sgramgl.js) keeps the palette and the reduced levels in separate textures.
+    glLutKey: "", glStale: true,
 };
 sg.ictx = sg.img.getContext("2d");
 
@@ -1067,7 +1069,7 @@ function sgGlApply() {
     sgGl.mode = mode;
     const caveat = mode === "gl-gpu";
     sgramPlot.useGl(mode === "2d" ? null : cv => SgramGl.area(cv, {caveat, lost: sgGlLost}));
-    sg.key = ""; sg.glColKey = ""; sg.glLutKey = ""; sg.glStale = true;
+    sg.key = ""; sg.glLutKey = ""; sg.glStale = true;
     requestDraw("spectrogram");
 }
 function sgGlLost() {
@@ -1127,8 +1129,11 @@ function sgReset(bins, dx, rowInterval, channel) {
     sg.glStale = true;  // with WebGL, every row uploaded again
 }
 
-function sgLut() {
-    const map = COLORMAPS[$("sg-cmap").value] || COLORMAPS.viridis;
+// The 2D table, WebGL texture and colour bar all read the same immutable RGBA bytes for each map.
+const sgPalettes = new Map();
+function sgLut(name = $("sg-cmap").value) {
+    const map = COLORMAPS[name] || COLORMAPS.viridis;
+    if (sgPalettes.has(map)) return sgPalettes.get(map);
     const lut = new Uint8ClampedArray(256 * 4);
     for (let i = 0; i < 256; i++) {
         lut[4 * i] = Math.round(255 * map[i][0]);
@@ -1136,6 +1141,7 @@ function sgLut() {
         lut[4 * i + 2] = Math.round(255 * map[i][2]);
         lut[4 * i + 3] = 255;
     }
+    sgPalettes.set(map, lut);
     return lut;
 }
 
@@ -1202,22 +1208,48 @@ function sgPaintRow(slot) {
     sg.ictx.putImageData(sg.line, 0, slot);
 }
 
-// The 2D drawing's colour of every 16-bit code from -32768 to 32767 (framework_plan.md, Section 162.7, the user's
-// choice): each code's colour index by the scale's rule, then that colour of the colour map, kept as one 32-bit word
-// whose bytes are R, G, B and 255 in memory order, so that a pixel is one look-up and one store, with no conversion of
-// the code into dB and no Math.pow on the linear scale. The scale's ends are in the rows' dBFS: a level v converts to
-// v + off (sgScale); on the linear scale the colour index is 255 A / A_top (plan Eq. 365), A the rms amplitude of
-// v + off. Made again with the scale or the colour map (sgPrepare's 2D branch): 65 536 words, 256 KiB.
+// The first table offset whose rounded palette index reaches i is where the unrounded index reaches i - 0.5.
+// Invert the scale at those 255 transitions (notes/framework/spectrogram_colour_lut.md). In linear mode
+// changing Top or the offset translates the same set of boundaries in dB, before rounding to a whole code.
+let sgLinearEdges = null;
+function sgColourEdges(edges, bottom, k, kl) {
+    if (kl && !sgLinearEdges)
+        sgLinearEdges = Float64Array.from({length: 255}, (_, j) => (20 / SG_DB) * Math.log10(j + 0.5));
+    const shift = kl ? (20 / SG_DB) * Math.log10(kl) : 0;
+    // At a half step the inverse can round to the other side of an integer. Check the neighbouring codes
+    // with the original forward arithmetic, down to the order of the multiply and divide.
+    function index(q) {
+        const v = q * SG_DB;
+        return Math.round(kl ? kl * Math.pow(10, v / 20) : (v - bottom) * k);
+    }
+    edges[0] = 0;
+    edges[256] = 65536;  // exclusive end, hence 32-bit offsets
+    for (let i = 1; i < 256; i++) {
+        const estimate = kl ? sgLinearEdges[i - 1] - shift : (bottom + (i - 0.5) / k) / SG_DB;
+        let q = Math.max(-32768, Math.min(32768, Math.ceil(estimate)));
+        while (q > -32768 && index(q - 1) >= i) q--;
+        while (q < 32768 && index(q) < i) q++;
+        edges[i] = q + 32768;
+    }
+}
+
+// One 256 KiB table for Canvas 2D (Section 162.7). Return whether the colours changed. Key linear mode
+// by the inputs to kl, so even its power is skipped on a palette change or a resize.
 function sgColourTable(s, lut) {
     const top = s.top - s.off, bottom = s.bottom - s.off, k = 255 / (top - bottom);
-    const kl = s.lin ? 255 * s.ref * Math.pow(10, s.off / 20) / s.aTop : 0;
-    const words = new Uint32Array(65536), bytes = new Uint8Array(words.buffer);
-    for (let q = -32768, o = 0; q < 32768; q++, o += 4) {
-        const v = q * SG_DB;
-        const j = 4 * Math.max(0, Math.min(255, Math.round(kl ? kl * Math.pow(10, v / 20) : (v - bottom) * k)));
-        bytes[o] = lut[j]; bytes[o + 1] = lut[j + 1]; bytes[o + 2] = lut[j + 2]; bytes[o + 3] = 255;
-    }
-    return words;
+    const key = s.lin ? `lin|${s.ref}|${s.off}|${s.aTop}` : `db|${bottom}|${k}`;
+    if (key !== sg.edgeKey) {
+        const kl = s.lin ? 255 * s.ref * Math.pow(10, s.off / 20) / s.aTop : 0;
+        sg.edges ??= new Uint32Array(257);
+        sgColourEdges(sg.edges, bottom, k, kl);
+        sg.edgeKey = key;
+    } else if (lut === sg.lut) return false;
+    // Native word views here and on sg.line keep R, G, B, 255 in memory order on either byte order.
+    const palette = new Uint32Array(lut.buffer, lut.byteOffset, 256);
+    sg.colours ??= new Uint32Array(65536);
+    for (let i = 0; i < 256; i++) sg.colours.fill(palette[i], sg.edges[i], sg.edges[i + 1]);
+    sg.lut = lut;
+    return true;
 }
 
 function sgPrepare() {
@@ -1228,9 +1260,9 @@ function sgPrepare() {
     const F = Math.max(1, Math.round((waterfall ? R.w : R.h) * P.dpr));
     sg.f0 = waterfall ? (R.l - P.m.l) / P.pw : (P.m.t + P.ph - R.t - R.h) / P.ph;
     sg.fw = waterfall ? R.w / P.pw : R.h / P.ph;
-    // The levels' columns follow the frequency axis alone (F, f0, fw): a change of the time axis's extent keeps every
-    // row's reduction, in WebGL (glColKey) and in 2D (webgl_drawing_review.md, 2).
-    const place = [sg.f0, sg.fw].join("/");
+    // Both renderers use the same bin mapping. A new palette, history length or time-axis extent keeps it.
+    const colKey = [F, sg.f0, sg.fw, sg.bins, sg.dx, $("xaxis").value, $("f-lo").value, $("f-hi").value,
+                    inputRate()].join(",");
     const s = sgScale();  // new units or a new calibration repaint too
     // Auto follows all bins in the retained history, including those outside the displayed frequency band: the largest
     // of the rows' maxima, each kept with its slot as the row arrives (sgAddRows), so that a peak overwritten with its
@@ -1243,9 +1275,8 @@ function sgPrepare() {
         }
         if (max > -299) sg.autoTop = s.aTop = linAutoTop(ampOf(max + s.off, s.ref), sg.autoTop) || s.aTop;
     }
-    const key = [F, place, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("f-lo").value, $("f-hi").value,
-                 $("sg-cmap").value, $("sg-top").value,
-                 $("sg-bottom").value, inputRate(), s.off, s.shift, s.lin ? "lin" : "db", s.aTop].join(",");
+    const cmap = $("sg-cmap").value;
+    const key = [colKey, sg.cap, cmap, s.top, s.bottom, s.off, s.shift, s.unit, s.lin, s.ref, s.aTop].join(",");
     if (key === sg.key) return;
     const gl = P.glArea;
     if (gl && !gl.fits(F, sg.cap)) {  // larger than WebGL's textures here: the 2D drawing (Section 156.9)
@@ -1254,17 +1285,16 @@ function sgPrepare() {
         sgGlApply();
         return sgPrepare();
     }
+    const stale = !sg.key, columnsChanged = colKey !== sg.colKey;
+    sg.key = key;
+    sg.scale = s;
+    sg.F = F;
+    if (columnsChanged) {
+        sgColumns(F);
+        sg.colKey = colKey;
+    }
     if (gl) {
-        // sg.key covers the whole display. glColKey tracks the frequency columns and the bin mapping, glLutKey the
-        // palette.
-        // A matching column key still needs a rebuild if sgAddRows skipped any writes to the display ring.
-        sg.key = key;
-        sg.scale = s;
-        sg.F = F;
-        const colKey = [F, place, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("f-lo").value, $("f-hi").value,
-                        inputRate()].join(",");
-        if (colKey !== sg.glColKey || sg.glStale) {
-            sgColumns(F);
+        if (columnsChanged || sg.glStale) {
             gl.alloc(F, sg.cap);
             // each kept row reduced straight into its slot of the texture's store and uploaded at this frame's flush,
             // in a run or two of slots, with no array of the whole ring beside the store (webgl_drawing_review.md, 2);
@@ -1273,25 +1303,23 @@ function sgPrepare() {
                 const slot = (sg.head - sg.count + j + sg.cap) % sg.cap, out = gl.rowTarget(slot);
                 if (out) sgReduce(slot, out);
             }
-            sg.glColKey = colKey;
             sg.glStale = false;
         }
-        if (sg.glLutKey !== $("sg-cmap").value) {
-            gl.colourMap(sgLut());
-            sg.glLutKey = $("sg-cmap").value;
+        if (sg.glLutKey !== cmap) {
+            gl.colourMap(sgLut(cmap));
+            sg.glLutKey = cmap;
         }
         return;
     }
-    sg.key = key;
-    sg.scale = s;
-    sg.F = F;
-    sg.img.width = F;
-    sg.img.height = sg.cap;  // also clears the image
-    sg.line = sg.ictx.createImageData(F, 1);
-    sg.line32 = new Uint32Array(sg.line.data.buffer);  // the row's pixels as words, for the table's colours
-    sg.lut = sgLut();
-    sg.colours = sgColourTable(s, sg.lut);
-    sgColumns(F);
+    // Skipped writes and a reset invalidate the image even when the table and the columns are still valid.
+    const coloursChanged = sgColourTable(s, sgLut(cmap));
+    if (!stale && !columnsChanged && !coloursChanged) return;
+    if (sg.img.width !== F) sg.img.width = F;
+    if (sg.img.height !== sg.cap) sg.img.height = sg.cap;
+    if (!sg.line || sg.line.width !== F) {
+        sg.line = sg.ictx.createImageData(F, 1);
+        sg.line32 = new Uint32Array(sg.line.data.buffer);
+    }
     for (let j = 0; j < sg.count; j++) sgPaintRow((sg.head - sg.count + j + sg.cap) % sg.cap);
 }
 

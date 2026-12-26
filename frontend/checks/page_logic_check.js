@@ -489,18 +489,90 @@ const ramp = Array.from({length: sg.F}, (_, c) => sg.img.pixels[2][4 * c + 1]); 
 check("ramp row: colour index rises with frequency (green at the right minus at the left > 0)",
       ramp[sg.F - 1] - ramp[0] > 0 ? 1 : 0, 1, 0);
 
+// Watch the actual rebuilds, since the same edge and colour arrays are filled in place.
+const firstWords = sg.colours, firstEdges = sg.edges, firstMap = sg.lut;
+const buildEdges = run("sgColourEdges"), fillWords = firstWords.fill;
+let edgeBuilds = 0, wordFills = 0;
+sandbox.sgColourEdges = (...args) => { edgeBuilds++; buildEdges(...args); };
+firstWords.fill = function (...args) { wordFills++; return fillWords.apply(this, args); };
 elements["sg-orient"].value = "classic";
 fire("sg-orient");
 check("classic: image width = the plot height inside the frame in pixels (300 - top margin - 30 - 2)", sg.F,
       300 - run("sgramPlot.m.t") - 30 - 2, 0);
 check("classic: top row repainted with viridis[255] (1 = yes)", same(px(1, 100), vir[255]), 1, 0);
+check("new frequency width: the same scale and palette need no boundary or table work", edgeBuilds + wordFills, 0, 0);
+const classicColumns = sg.lo, classicLine = sg.line;
 elements["sg-cmap"].value = "magma";
 fire("sg-cmap");
 const mag = run("COLORMAPS.magma").map(c => c.map(v => Math.round(255 * v)));
 check("magma chosen: top row repainted with magma[255] (1 = yes)", same(px(1, 100), mag[255]), 1, 0);
+check("palette change: refill the same table with the same boundaries, bin mapping and row image (1 = yes)",
+      !edgeBuilds && wordFills > 0 && sg.colours === firstWords && sg.edges === firstEdges &&
+      sg.lo === classicColumns && sg.line === classicLine && run("sgLut('viridis')") === firstMap ? 1 : 0, 1, 0);
+{
+    const top = elements["sg-top"].value;
+    elements["sg-top"].value = "-20";
+    run("requestDraw('spectrogram')");
+    check("dB Top change: new boundaries, same columns and packed storage (1 = yes)",
+          edgeBuilds === 1 && sg.lo === classicColumns && sg.edges === firstEdges && sg.colours === firstWords ? 1 : 0, 1, 0);
+    elements["sg-top"].value = top;
+    run("requestDraw('spectrogram')");
+    const fills = wordFills;
+    sandbox.document.hidden = true;
+    run("sgAddRows")(buf);
+    sandbox.document.hidden = false;
+    run("requestDraw('spectrogram')");
+    check("skipped rows repainted on return with the cached table (1 = yes)",
+          wordFills === fills && same(px(4, 100), mag[255]) ? 1 : 0, 1, 0);
+}
+delete firstWords.fill;
+sandbox.sgColourEdges = buildEdges;
 elements["sg-history"].value = "5";
 fire("sg-history");
 check("new history length: rows cleared", sg.count, 0, 0);
+
+// Reference from the original forward rule, including q * SG_DB (q / 100 can round differently).
+// Check the palette index too, since distinct indices can have the same RGB bytes.
+const sgMaps = run("COLORMAPS"), dbStep = run("SG_DB");
+function tableBad(s, name) {
+    const rgb = sgMaps[name].map(c => c.map(v => Math.round(255 * v))), bytes = new Uint8Array(sg.colours.buffer);
+    const top = s.top - s.off, bottom = s.bottom - s.off, k = 255 / (top - bottom);
+    const kl = s.lin ? 255 * s.ref * Math.pow(10, s.off / 20) / s.aTop : 0;
+    let bad = sg.edges[0] === 0 && sg.edges[256] === 65536 ? 0 : 1, index = 0;
+    for (let q = -32768; q < 32768; q++) {
+        const v = q * dbStep, i = Math.max(0, Math.min(255, Math.round(kl ? kl * Math.pow(10, v / 20) : (v - bottom) * k)));
+        const c = rgb[i], o = 4 * (q + 32768);
+        while (index < 255 && sg.edges[index + 1] <= q + 32768) index++;
+        if (index !== i || bytes[o] !== c[0] || bytes[o + 1] !== c[1] || bytes[o + 2] !== c[2] || bytes[o + 3] !== 255) bad++;
+    }
+    return bad;
+}
+
+// Every dB preset pair, fractional offsets, clipped boundaries, and linear Top at a half step (127.5 at q = 0)
+// and at the ends of its range. The next batch after the history reset will select its own table.
+{
+    const prepare = run("sgColourTable"), palette = run("sgLut"), scales = [];
+    for (const t of elements["sg-top"].options)
+        for (const b of elements["sg-bottom"].options) scales.push({top: +t.value, bottom: +b.value, off: 0});
+    for (const off of [3.14159, -17.405, -400, 400]) scales.push({top: 0, bottom: -140, off});
+    // At 1 V and 200 V the inverse and forward rules can round on opposite sides of a boundary
+    // (indices 26 and 128 respectively). Exercise both directions of the local correction.
+    for (const [ref, off, aTop] of [[1, 0, 1], [1, 0, 200], [1, 0, 2], [Math.SQRT1_2, 0, 1e-9], [Math.SQRT1_2, 0, 1],
+                                    [20e-6, 93.456, 0.02], [Math.sqrt(0.6), -17.405, 0.5], [1, -400, 1], [1, 400, 1]])
+        scales.push({top: 0, bottom: -140, lin: true, ref, off, aTop});
+    let linearEdges;
+    for (const name of Object.keys(sgMaps)) {
+        let bad = 0;
+        for (const s of scales) {
+            prepare(s, palette(name));
+            if (s.lin && !linearEdges) linearEdges = run("sgLinearEdges");
+            bad += tableBad(s, name);
+        }
+        check(`2D ${name}: all 65536 codes at ${scales.length} scales (wrong indices or RGBA words)`, bad, 0, 0);
+    }
+    check("linear transition constants allocated once across scale and palette changes (1 = yes)",
+          linearEdges.length === 255 && linearEdges === run("sgLinearEdges") ? 1 : 0, 1, 0);
+}
 
 // Linear Auto from the rows' maxima (webgl_drawing_review.md, 1): each row's largest level kept with its slot as it
 // arrives, Auto's top from the largest of them over the rows kept, a peak overwritten with its row leaving the scale; a
@@ -528,6 +600,9 @@ check("new history length: rows cleared", sg.count, 0, 0);
     check("linear Auto: each row's largest level kept with its slot, -20, -40, -60 dBFS (largest error, dB)",
           Math.max(...kept.map((m, j) => Math.abs(m - [-20, -40, -60][j]))), 0, 1e-6);
     check("linear Auto: the top from the largest row maximum, -20 dBFS", sg.autoTop, topFor(-20), 0);
+    check("changed history length: columns and row image reused, new rows painted at the new scale (1 = yes)",
+          sg.lo === classicColumns && sg.line === classicLine && sg.img.height === sg.cap &&
+          same(px(0, 0), mag[0]) && tableBad(sg.scale, "magma") === 0 ? 1 : 0, 1, 0);
     const keyBefore = sg.key;
     run("sgAddRows")(sgRows([-10]));
     check("  a new high leaves the key as it was until the draw, the next batch still painted (1 = yes)",
@@ -539,6 +614,8 @@ check("new history length: rows cleared", sg.count, 0, 0);
     for (let j = 0; j < sg.count; j++) ringMax = Math.max(ringMax, sg.rowMax[(sg.head - sg.count + j + sg.cap) % sg.cap]);
     check("  every row overwritten by rows peaking at -60 dBFS: the kept maxima's largest (dBFS)", ringMax, -60, 1e-6);
     check("  and the top falls with the peaks gone, -60 dBFS", sg.autoTop, topFor(-60), 0);
+    check("  all table entries follow Auto as the peak leaves the ring (wrong indices or RGBA words)",
+          tableBad(sg.scale, elements["sg-cmap"].value), 0, 0);
     // classic orientation (above): the time axis runs across, so a wider plot changes the time axis alone
     const keyNow = sg.key, fNow = sg.F;
     const rect = elements.spectrogram.getBoundingClientRect;
@@ -598,29 +675,15 @@ check("new history length: rows cleared", sg.count, 0, 0);
         const fromCodes = Array.from(sg.rows.subarray(newest() * bins, (newest() + 1) * bins));
         check("  a row of floats and the same row of codes leave the same ring row (bins that differ)",
               fromFloat.reduce((n, q, i) => n + (q !== fromCodes[i] ? 1 : 0), 0), 0, 0);
-        // The 2D colours from the table of every code's colour (Section 162.7): each code's word holds, in memory
-        // order, the R, G and B of the colour map at the scale's index for that code, and 255; on this block's linear
-        // scale and on the dB scale.
-        const tableBad = () => run(`(() => {
-            const s = sg.scale, lut = sgLut(), b = new Uint8Array(sg.colours.buffer);
-            const top = s.top - s.off, bottom = s.bottom - s.off, k = 255 / (top - bottom);
-            const kl = s.lin ? 255 * s.ref * Math.pow(10, s.off / 20) / s.aTop : 0;
-            let bad = 0;
-            for (const q of [-32768, -30000, -14000, -12000, -6000, -1234, 0, 300, 32767]) {
-                const v = q / 100, i = Math.round(kl ? kl * Math.pow(10, v / 20) : (v - bottom) * k);
-                const j = 4 * Math.max(0, Math.min(255, i)), o = 4 * (q + 32768);
-                if (b[o] !== lut[j] || b[o + 1] !== lut[j + 1] || b[o + 2] !== lut[j + 2] || b[o + 3] !== 255) bad++;
-            }
-            return bad;
-        })()`);
+        // Check the actual tables selected by linear Auto and a switch back to the dB scale too.
         run("requestDraw('spectrogram')");
         check("  the 2D table of every code's colour, linear scale (codes whose colour differs from the rule's)",
-              run("sg.scale.lin") ? tableBad() : -1, 0, 0);
+              sg.scale.lin ? tableBad(sg.scale, elements["sg-cmap"].value) : -1, 0, 0);
         elements["sg-laxis"].value = "db";
         fire("sg-laxis");
         run("requestDraw('spectrogram')");
         check("  the 2D table of every code's colour, dB scale (codes whose colour differs from the rule's)",
-              !run("sg.scale.lin") ? tableBad() : -1, 0, 0);
+              !sg.scale.lin ? tableBad(sg.scale, elements["sg-cmap"].value) : -1, 0, 0);
         elements["sg-laxis"].value = "lin";
         fire("sg-laxis");
     }

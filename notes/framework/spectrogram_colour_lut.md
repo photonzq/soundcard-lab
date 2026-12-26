@@ -4,11 +4,13 @@
 input codes map monotonically to just 256 palette indices. Finding the 255 transitions is enough to construct
 the entire table. A palette change can reuse all the transitions.
 
-This is a static proposal for [app.js](../../frontend/web/app.js) at `a865db44`. The measurements recorded in
-§162.7 of the [framework plan](framework_plan.md) at `7678e6a5` cover the existing implementation.
-The proposed builder has yet to be implemented or timed.
+The run-based builder is implemented in [app.js](../../frontend/web/app.js). It uses the inverse formulas
+below with a correction at each transition, caches the linear constants and reuses both the packed table
+and the six small palettes. The measurements in §162.7 of the [framework plan](framework_plan.md) at
+`7678e6a5` cover the original packed table introduced in `a865db44`. The change in build time from the new
+algorithm remains unmeasured.
 
-## What the current code spends on each rebuild
+## The original packed table and its cost
 
 `sgLut()` converts one of the [six colour maps](../../frontend/web/colormaps.js) into 256 RGBA entries.
 `sgColourTable(s, lut)` expands this 1 KiB palette into a 256 KiB array of packed colours. Each signed
@@ -22,13 +24,12 @@ codes and rounds to the nearest code. The final colour operation is already just
 d[c] = t[q + 32768];
 ```
 
-The proposed change preserves that line, the frequency reduction, the 16-bit history and the WebGL path.
-Its scope is the construction and lifetime of the Canvas 2D table.
+The new builder preserves that line, the frequency reduction and the 16-bit history. WebGL still reads
+reduced levels from its texture and colours them in the shader.
 
-Each current rebuild allocates a fresh 65,536-word array, evaluates the scale and rounds and clamps the
-index 65,536 times, then writes 262,144 individual bytes. On the linear scale each iteration also calls
-`Math.pow`. The 2D branch of `sgPrepare` repeats this work whenever the overall display key changes, even
-for changes confined to the frequency axis.
+In `a865db44` each rebuild allocated a fresh 65,536-word array, evaluated the scale and rounded and clamped
+the index 65,536 times, then wrote 262,144 individual bytes. On the linear scale each iteration also called
+`Math.pow`. The 2D branch of `sgPrepare` repeated this work even for changes confined to the frequency axis.
 
 ## Find the first code of each colour
 
@@ -132,9 +133,8 @@ qualifies, step down. If the candidate falls short, step up. At the lower endpoi
 At the exclusive upper endpoint only the preceding code exists. Monotonicity makes these local conditions
 sufficient for every code between adjacent boundaries.
 
-The following implementation sketch assumes the finite scales supplied by the current controls. It leaves
-`sgPaintRow` unchanged. Call `buildEdges` only when the scale changes and `fillColours` when either the
-scale or the palette changes.
+This sketch shows the arithmetic used by `sgColourEdges` and the packed fills in `sgColourTable`.
+It assumes the finite scales supplied by the current controls. The page allocates the arrays on first use.
 
 ```javascript
 const edges = new Uint32Array(257);
@@ -184,7 +184,7 @@ through the same kind of view as `sg.line32` preserves the byte order without sh
 
 | Work for one linear table | Forward evaluations of a code | Other scale work |
 | --- | ---: | --- |
-| Current builder | 65,536 | Compute `kl` once |
+| Original packed table | 65,536 | Compute `kl` once |
 | Inverse with correction | 510 for 255 interior estimates that need no adjustment | Compute `kl` and one logarithm for the shift, after one-time setup |
 | Binary search with the original rule | At most 4,335 | Compute `kl` once |
 | Palette change with saved boundaries | 0 | Reuse all offsets |
@@ -194,15 +194,14 @@ estimate moves, and a clipped boundary needs only a one-sided check. Binary sear
 if avoiding the inverse is preferable. There are 65,537 possible insertion positions including the exclusive
 end, hence at most 17 comparisons per transition and $255\times17=4335$ in total.
 
-All variants still write 256 KiB for a full table. The proposed version uses up to 256 nonempty bulk fills.
+All variants still write 256 KiB for a full table. The inverse builder uses up to 256 nonempty bulk fills.
 The reduction in arithmetic alone gives no elapsed-time ratio.
 
 ## Rebuild only what changed
 
-The current `sgPrepare` key combines geometry, frequency mapping, scale and palette. On a 2D cache miss it
-also assigns both canvas dimensions, creates a row image, builds the palette and the table, calculates the
-frequency columns and repaints all retained rows. Separate these dependencies, following the existing
-`glColKey` and `glLutKey` pattern.
+`sgPrepare` checks the overall display key first. On a change, `sg.colKey` controls the bin mapping shared by
+both renderers. For Canvas 2D, `sg.edgeKey` controls the scale boundaries and `sg.lut` identifies the active
+palette. WebGL tracks its texture uploads independently through `sg.glStale` and `sg.glLutKey`.
 
 | Change, with other inputs fixed | Frequency columns | Boundaries | Packed words | 2D image |
 | --- | --- | --- | --- | --- |
@@ -210,18 +209,16 @@ frequency columns and repaints all retained rows. Separate these dependencies, f
 | Palette only | Reuse | Reuse | Refill | Repaint retained rows |
 | Effective dB limits or linear Top | Reuse | Recompute | Refill | Repaint retained rows |
 | Frequency limits, axis type or frequency pixel count | Recompute | Reuse | Reuse | Repaint retained rows |
-| History reset with same mapping and scale | Reuse | Reuse | Reuse | Clear and resume with new rows |
+| History reset with same mapping and scale | Reuse | Reuse | Reuse | Paint only valid new rows |
 | Return after skipped writes, same mapping and scale | Reuse | Reuse | Reuse | Repaint retained rows |
 
-- Compare the effective dB parameters `(bottom, k)` or the linear coefficient `kl`, with the mode included.
-  Compute them after Auto has selected Top. Include these dependencies in the outer early-return check as
-  well, so a change of amplitude reference cannot bypass the boundary update.
-- Keep source validity separate from colour validity. Hidden updates, switching renderers and a new history
-  can invalidate the image while the table remains usable.
-- Retain the canvas dimensions when unchanged. Assigning them clears the image even if the value is the
-  same. Reuse the row image at fixed width and explicitly clear the canvas on reset.
-- Cache the six small palettes on demand by name. Together they cost $6\times256\times4=6144$ bytes.
-  One active packed table, one set of offsets and one set of linear constants suffice.
+- The scale key uses the effective dB parameters `(bottom, k)` or the three inputs to `kl` after Auto has
+  selected Top. Including the reference, offset and Top lets a palette change skip even the power in `kl`.
+- A history reset invalidates the image. When its dimensions stay the same, the next paint overwrites every
+  valid row and `drawSpectrogram` copies only those rows. Old pixels outside `sg.count` stay invisible.
+- The page resizes the canvas only when its dimensions change and reuses the row image at fixed width.
+- `sgLut` caches RGBA bytes on demand by colour map. All six palettes together cost $6\times256\times4=6144$
+  bytes. One active packed table, one set of offsets and one set of linear constants suffice.
 
 ## Interpreting the existing benchmark
 
@@ -242,21 +239,26 @@ history has $938\times1920=1{,}800{,}960$ output pixels to recolour alongside th
 A faster builder only affects part of that operation. At a stable scale and palette the ordinary incoming
 row already bypasses table construction.
 
-## Verification and order of work
+## Correctness checks
 
-1. **Establish exact agreement.** Extend [page_logic_check.js](../../frontend/checks/page_logic_check.js)
-   beyond the nine sampled codes. Compare all 65,536 words against the existing direct rule for each selected
-   case. Use `q * SG_DB` in the reference, matching production, and check all four bytes. Cover all six
-   palettes, the dB presets, manual and Auto linear Tops, fractional calibration and density offsets, half-step
-   ties and both saturated tails. Check the boundary inequalities separately since equal adjacent RGB entries
-   can hide an index error.
-2. **Check reuse.** Exercise palette-only, scale-only and frequency-only changes, a peak leaving Auto's history,
-   a reset and a return from a hidden tab. Verify that the expected parts rebuild and that the image matches
-   a fresh paint after each change.
-3. **Measure separately in a later run.** Separate cold setup, a new scale, a palette-only refill and a full
-   history repaint. Include dB and linear scales and keep the existing steady-stream case as a control. Compare the
-   inverse builder with the current builder under the same history and display settings.
-4. **Consider retaining reduced codes only if the repaint warrants it.** A 2D mirror of the reduced 16-bit
-   codes would allow recolouring without repeating the frequency reduction. Its extra storage is
-   $2F C$ bytes for $F$ columns and $C$ rows, or 15 MiB for 1,920 × 4,096. This is a separate memory trade-off
-   from the small boundary cache and the reusable packed table.
+[page_logic_check.js](../../frontend/checks/page_logic_check.js) compares every code against the original
+forward rule using `q * SG_DB`. For each of the six palettes, the checks cover 28 dB preset pairs, four
+additional offsets and nine linear cases. All $6\times41\times65536=16{,}121{,}856$ comparisons passed.
+Each checks the palette index and all four RGBA bytes, so equal adjacent RGB entries cannot hide an index
+error. The cases include fractional offsets, half steps, both saturated tails and transitions susceptible
+to rounding in either direction.
+
+The page checks also cover reuse on palette, scale and frequency changes, a history reset, returning from
+a hidden tab and a peak leaving Auto's history. The functional checks in
+[sgram_gl_render_check.py](../../frontend/checks/sgram_gl_render_check.py) passed in headless Edge with
+hardware and software WebGL, including the comparison with Canvas 2D and fallback on context loss.
+
+## Further measurements
+
+A later comparison with `a865db44` should separate cold setup, a new scale, a palette-only refill and a
+full history repaint. Include dB and linear scales and keep the existing steady-stream case as a control.
+
+A 2D mirror of the reduced 16-bit codes remains a separate option. It would allow recolouring without
+repeating the frequency reduction. Its extra storage is $2F C$ bytes for $F$ columns and $C$ rows, or
+15 MiB for 1,920 × 4,096. The current implementation keeps only the original history and the 2D image
+for that path.
