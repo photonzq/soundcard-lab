@@ -6,9 +6,9 @@ With the graphics processor allowed:
 - Automatic draws with WebGL (sgramPlot.glArea), and Edge reports WebGL2 on the graphics processor.
 - Rows whose levels depend on frequency only: the plot area as WebGL draws it and as the 2D canvas draws it, from
   screenshots, pixel by pixel; the margins too.
-- One row at the top of the colour scale among floor rows, moved one row a draw once past the frame's pixel row: WebGL
-  shows it in every draw (each pixel row the largest of its rows), the 2D canvas in about h / cap of them (the nearest
-  row).
+- One row at the top of the colour scale among floor rows, moved one row a draw from the draw in which it is the
+  newest row, just under the frame: WebGL shows it in every draw (each pixel row the largest of its rows), the 2D canvas
+  in about h / cap of them (the nearest row).
 - The cursor's two elements at the pointer; the text canvas shown with "no data" only.
 - A change of the colour map: the time of the draw that follows, WebGL against 2D.
 - A lost context: the drawing goes back to 2D and still draws.
@@ -127,6 +127,24 @@ async def gpu_checks(cdp, base, out):
     gl_full = await shot(cdp, g["x"], g["y"], g["w"], g["h"])
     gl_img.save(out / "sgram_gl_plot.png")
     gl_full.save(out / "sgram_gl_full.png")
+    # the frequency axis exact inside the frame (framework_plan.md, Section 156.10): the steady rows' two lines (bins 300
+    # and 301, bin 700) where the axis puts their frequencies, along a row of pixels across the middle of the picture
+    want = await cdp.js("[300.5, 700].map(b => sgramPlot.m.l + sgMap.ax.frac(b * sg.dx) * sgramPlot.pw)")
+    row = await shot(cdp, g["x"] + g["l"], g["y"] + g["t"] + g["ph"] / 2, g["pw"], 1)
+    bright = [x for x in range(row.width) if row.getpixel((x, 0))[0] > 150 and row.getpixel((x, 0))[1] > 150]
+    runs, start = [], None
+    for x in bright:
+        if start is None or x != prev + 1:
+            if start is not None:
+                runs.append((start + prev + 1) / 2)
+            start = x
+        prev = x
+    if start is not None:
+        runs.append((start + prev + 1) / 2)
+    found = [g["l"] + r for r in runs]  # each run's centre, in the plot's CSS pixels
+    near = [min((abs(f - w) for f in found), default=99) for w in want]
+    check(f"the frequency axis exact inside the frame: the lines at {[round(w, 1) for w in want]} px, found at "
+          f"{[round(f, 1) for f in found]} (largest distance {max(near):.2f} px, at most 1)", max(near) <= 1.0, near)
     await set_gl(cdp, "2d")
     g2 = await cdp.js(GEOMETRY)
     check("2D canvas chosen: the spectrogram drawn in 2D", not g2["gl"], g2["gl"])
@@ -138,8 +156,8 @@ async def gpu_checks(cdp, base, out):
     check(f"steady rows: the plot area by WebGL as by the 2D canvas (pixels differing by more than 8 of 255: "
           f"{100 * share:.2f} %, largest {worst})", share < 0.01, f"{share:.4f}")
     share_m, worst_m = differ(gl_full, d2_full)
-    check(f"  the whole plot with its margins (differing: {100 * share_m:.2f} %, largest {worst_m})", share_m < 0.02,
-          f"{share_m:.4f}")
+    check(f"  the whole plot with its margins and frame, the picture inside the frame both ways (differing: "
+          f"{100 * share_m:.2f} %, largest {worst_m})", share_m < 0.001, f"{share_m:.4f}")
 
     # one row at the top of the colour scale among floor rows, moved one row a draw
     for choice in ("auto", "2d"):
@@ -151,10 +169,8 @@ async def gpu_checks(cdp, base, out):
         # also where a translucent grid line lies over the event
         h = int(g["ph"] * g["dpr"])
         steps = int(3 * g["cap"] / h) + 3
-        # the plot area's outermost pixel row lies under the frame (with tiles, in the margins' tile): the event moved
-        # first past two pixel rows' worth of rows
-        await cdp.js(f"(() => {{ for (let k = 0; k < {int(2 * g['cap'] / h) + 2}; k++) sgAddRows(window.__floor);"
-                     " drawSpectrogram(); return true; })()")
+        # the picture lies inside the frame (framework_plan.md, Section 156.10): the event counted from the draw in which
+        # it is the newest row, just under the frame
         seen = 0
         for _ in range(steps):
             await cdp.js(FRAMES)

@@ -477,7 +477,8 @@ const px = (slot, col) => Array.from(sg.img.pixels[slot].slice(4 * col, 4 * col 
 const same = (a, b) => (a[0] === b[0] && a[1] === b[1] && a[2] === b[2] ? 1 : 0);
 check("rows kept", sg.count, 3, 0);
 check("rows the history holds (10 s at 10.67 ms per row, rounded up)", sg.cap, Math.ceil(10 / (512 / 48000)), 0);
-check("waterfall: image width = plot width in pixels (800 - 60 - 70)", sg.F, 670, 0);
+// the picture inside the frame, one pixel in from each side (framework_plan.md, Section 156.10)
+check("waterfall: image width = the plot width inside the frame in pixels (800 - 60 - 70 - 2)", sg.F, 668, 0);
 check("row below the scale painted with viridis[0] (1 = yes)", same(px(0, 300), vir[0]), 1, 0);
 check("row at the top of the scale painted with viridis[255] (1 = yes)", same(px(1, 300), vir[255]), 1, 0);
 let mono = 1;
@@ -490,7 +491,8 @@ check("ramp row: colour index rises with frequency (green at the right minus at 
 
 elements["sg-orient"].value = "classic";
 fire("sg-orient");
-check("classic: image width = plot height in pixels (300 - top margin - 30)", sg.F, 300 - run("sgramPlot.m.t") - 30, 0);
+check("classic: image width = the plot height inside the frame in pixels (300 - top margin - 30 - 2)", sg.F,
+      300 - run("sgramPlot.m.t") - 30 - 2, 0);
 check("classic: top row repainted with viridis[255] (1 = yes)", same(px(1, 100), vir[255]), 1, 0);
 elements["sg-cmap"].value = "magma";
 fire("sg-cmap");

@@ -1115,16 +1115,18 @@ function sgLut() {
 
 // For each pixel column of the frequency axis: the bins whose centres fall in it (their largest value is shown), or,
 // where the bins are wider than a pixel, the two bins around the column's centre and the weight for interpolating.
+// The columns lie inside the frame (Section 156.10): column c covers the axis's fraction f0 + fw c / F to
+// f0 + fw (c + 1) / F (sgPrepare sets sg.f0 and sg.fw), so that each shows the frequency the axis gives at its place.
 function sgColumns(F) {
-    const ax = freqAxis(inputRate(), sg.dx);
+    const ax = freqAxis(inputRate(), sg.dx), at = c => ax.at(sg.f0 + sg.fw * c / F);
     sg.lo = new Int32Array(F); sg.hi = new Int32Array(F); sg.w = new Float32Array(F);
     for (let c = 0; c < F; c++) {
-        const fa = ax.at(c / F), fb = ax.at((c + 1) / F);
+        const fa = at(c), fb = at(c + 1);
         const ia = Math.ceil(fa / sg.dx), ib = Math.ceil(fb / sg.dx) - 1;
         if (ib >= ia) {
             sg.lo[c] = Math.max(0, ia); sg.hi[c] = Math.min(sg.bins - 1, ib);
         } else {
-            const u = Math.min(sg.bins - 1.000001, Math.max(0, ax.at((c + 0.5) / F) / sg.dx));
+            const u = Math.min(sg.bins - 1.000001, Math.max(0, at(c + 0.5) / sg.dx));
             sg.lo[c] = Math.floor(u); sg.hi[c] = -1; sg.w[c] = u - Math.floor(u);
         }
     }
@@ -1175,7 +1177,13 @@ function sgPaintRow(slot) {
 
 function sgPrepare() {
     const P = sgramPlot, waterfall = $("sg-orient").value === "waterfall";
-    const F = Math.max(1, Math.round((waterfall ? P.pw : P.ph) * P.dpr));
+    // the picture inside the frame (Section 156.10): F device pixels along the frequency axis, which they cover from
+    // the axis's fraction f0 by fw (the classic orientation's frequencies rise from the bottom)
+    const R = P.inner();
+    const F = Math.max(1, Math.round((waterfall ? R.w : R.h) * P.dpr));
+    sg.f0 = waterfall ? (R.l - P.m.l) / P.pw : (P.m.t + P.ph - R.t - R.h) / P.ph;
+    sg.fw = waterfall ? R.w / P.pw : R.h / P.ph;
+    const place = [R.l, R.t, R.w, R.h, P.m.l, P.m.t, P.pw, P.ph, waterfall].join("/");
     const s = sgScale();  // new units or a new calibration repaint too
     if (s.lin && s.auto && sg.count > 0) {  // Auto's top from the rows kept (Section 96)
         let max = -Infinity;
@@ -1185,8 +1193,8 @@ function sgPrepare() {
         }
         if (max > -299) sg.autoTop = s.aTop = linAutoTop(ampOf(max + s.off, s.ref), sg.autoTop) || s.aTop;
     }
-    const key = [F, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("f-lo").value, $("f-hi").value, $("sg-cmap").value,
-                 $("sg-top").value,
+    const key = [F, place, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("f-lo").value, $("f-hi").value,
+                 $("sg-cmap").value, $("sg-top").value,
                  $("sg-bottom").value, inputRate(), s.off, s.shift, s.lin ? "lin" : "db", s.aTop].join(",");
     if (key === sg.key) return;
     const gl = P.glArea;
@@ -1202,7 +1210,7 @@ function sgPrepare() {
         sg.key = key;
         sg.scale = s;
         sg.F = F;
-        const colKey = [F, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("f-lo").value, $("f-hi").value,
+        const colKey = [F, place, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("f-lo").value, $("f-hi").value,
                         inputRate()].join(",");
         if (colKey !== sg.glColKey || sg.glStale) {
             sgColumns(F);
@@ -1319,20 +1327,22 @@ function drawSpectrogram() {
     const waterfall = $("sg-orient").value === "waterfall";
     const ax = freqAxis(inputRate(), sg.dx || inputRate() / 2048);
     const span = sg.cap ? sg.cap * sg.rowInterval : parseFloat($("sg-history").value);
-    sgMap = {waterfall, ax, span};
+    const R = P.inner();  // the picture inside the frame; its time axis fitted into it (Section 156.10)
+    sgMap = {waterfall, ax, span, R};
     if (sg.count > 0) sgPrepare();
     if (sg.count > 0 && P.glArea) {  // the picture drawn by WebGL here, before the grid (sgramgl.js)
         const s = sg.scale, top = s.top - s.off, bottom = s.bottom - s.off;
-        P.glArea.picture({area: [P.m.l, P.m.t, P.pw, P.ph], head: sg.head, count: sg.count, classic: !waterfall,
+        P.glArea.picture({area: [R.l, R.t, R.w, R.h], head: sg.head, count: sg.count, classic: !waterfall,
                           lin: !!s.lin, bottom, k: 255 / (top - bottom),
                           kl: s.lin ? 255 * s.ref * Math.pow(10, s.off / 20) / s.aTop : 0, plot: cssVar("--plot")});
     } else if (sg.count > 0) {
         c.save();
-        c.beginPath(); c.rect(P.m.l, P.m.t, P.pw, P.ph); c.clip();
+        c.beginPath(); c.rect(R.l, R.t, R.w, R.h); c.clip();
         c.imageSmoothingEnabled = false;
-        // Image coordinates (x: frequency pixel, y': row position, oldest 0 to newest cap - 1) to the screen.
-        if (waterfall) c.transform(P.pw / sg.F, 0, 0, -P.ph / sg.cap, P.m.l, P.m.t + P.ph);
-        else c.transform(0, -P.ph / sg.F, P.pw / sg.cap, 0, P.m.l, P.m.t + P.ph);
+        // Image coordinates (x: frequency pixel, y': row position, oldest 0 to newest cap - 1) to the screen, inside
+        // the frame (Section 156.10)
+        if (waterfall) c.transform(R.w / sg.F, 0, 0, -R.h / sg.cap, R.l, R.t + R.h);
+        else c.transform(0, -R.h / sg.F, R.w / sg.cap, 0, R.l, R.t + R.h);
         const blit = (s0, n, y0) => { if (n > 0) c.drawImage(sg.img, 0, s0, sg.F, n, 0, y0, sg.F, n); };
         if (sg.count < sg.cap) blit(0, sg.count, sg.cap - sg.count);
         else { blit(sg.head, sg.cap - sg.head, 0); blit(0, sg.head, sg.cap - sg.head); }
@@ -1342,10 +1352,13 @@ function drawSpectrogram() {
     const tst = niceStep(span, 5), timeAxis = Engineering.time(span);
     if (waterfall) {
         frequencyGrid(P, ax);
-        for (let t = 0; t <= span + 1e-9; t += tst) P.gridY(t / span * P.ph, fmt(-t / timeAxis.scale, tst / timeAxis.scale));
+        // the time axis as the picture's, inside the frame (Section 156.10)
+        for (let t = 0; t <= span + 1e-9; t += tst)
+            P.gridY(R.t - P.m.t + t / span * R.h, fmt(-t / timeAxis.scale, tst / timeAxis.scale));
     } else {
         frequencyGrid(P, ax, true);
-        for (let t = 0; t <= span + 1e-9; t += tst) P.gridX((1 - t / span) * P.pw, fmt(-t / timeAxis.scale, tst / timeAxis.scale));
+        for (let t = 0; t <= span + 1e-9; t += tst)
+            P.gridX(R.l - P.m.l + (1 - t / span) * R.w, fmt(-t / timeAxis.scale, tst / timeAxis.scale));
     }
     // Breaks in the data: a short tick on the time axis before each row that does not follow on.
     c.strokeStyle = cssVar("--marker");
@@ -1355,8 +1368,11 @@ function drawSpectrogram() {
         if (!sg.flags[slot] || j === 0) continue;
         const age = (sg.count - j) / sg.cap;  // fraction of the span before the newest row
         c.beginPath();
-        if (waterfall) { const y = lineAt(P.m.t + age * P.ph, P.dpr); c.moveTo(P.m.l, y); c.lineTo(P.m.l + 8, y); }
-        else { const x = lineAt(P.m.l + (1 - age) * P.pw, P.dpr); c.moveTo(x, P.m.t + P.ph); c.lineTo(x, P.m.t + P.ph - 8); }
+        if (waterfall) { const y = lineAt(R.t + age * R.h, P.dpr); c.moveTo(P.m.l, y); c.lineTo(P.m.l + 8, y); }
+        else {
+            const x = lineAt(R.l + (1 - age) * R.w, P.dpr);
+            c.moveTo(x, P.m.t + P.ph); c.lineTo(x, P.m.t + P.ph - 8);
+        }
         c.stroke();
     }
     sgCursor();
@@ -4160,11 +4176,12 @@ function sgCursor() {
         clearReadout(sgramPlot, out, "spectrogram");
         return;
     }
-    const P = sgramPlot, {waterfall, ax, span} = sgMap;
+    const P = sgramPlot, {waterfall, ax, span, R} = sgMap;
     placeReadout(P, out);
     crosshair(P);
     const u = waterfall ? (hover.x - P.m.l) / P.pw : 1 - (hover.y - P.m.t) / P.ph;
-    const age = (waterfall ? (hover.y - P.m.t) / P.ph : 1 - (hover.x - P.m.l) / P.pw) * span;
+    // the age as the picture places it, inside the frame (Section 156.10)
+    const age = Math.max(0, (waterfall ? (hover.y - R.t) / R.h : 1 - (hover.x - R.l) / R.w)) * span;
     const timeAxis = Engineering.time(span);
     const fr = ax.at(u), parts = [cursorHz(fr, sg.dx), fnum(-age / timeAxis.scale, 3, 2, true) + " " + timeAxis.unit];
     const k = Math.floor(age / sg.rowInterval);
@@ -4351,9 +4368,9 @@ function drawBand(P, ax, X) {
 let sgPin = null;
 function sgPointAt(x, y) {
     if (!sgMap) return null;
-    const P = sgramPlot, {waterfall, ax, span} = sgMap;
+    const P = sgramPlot, {waterfall, ax, span, R} = sgMap;
     const u = waterfall ? (x - P.m.l) / P.pw : 1 - (y - P.m.t) / P.ph;
-    const age = (waterfall ? (y - P.m.t) / P.ph : 1 - (x - P.m.l) / P.pw) * span;
+    const age = (waterfall ? (y - R.t) / R.h : 1 - (x - R.l) / R.w) * span;  // inside the frame (Section 156.10)
     return {fr: ax.at(Math.max(0, Math.min(1, u))), age: Math.max(0, Math.min(span, age))};
 }
 function sgPoint() {
@@ -4371,9 +4388,9 @@ function sliceFields() {
 // The held point's cross on the spectrogram.
 function sgPinMark(P) {
     if (!sgPin || !sgMap) return;
-    const {waterfall, ax, span} = sgMap, c = P.ctx;
-    const x = P.m.l + (waterfall ? ax.frac(sgPin.fr) * P.pw : (1 - sgPin.age / span) * P.pw);
-    const y = P.m.t + (waterfall ? sgPin.age / span * P.ph : (1 - ax.frac(sgPin.fr)) * P.ph);
+    const {waterfall, ax, span, R} = sgMap, c = P.ctx;
+    const x = waterfall ? P.m.l + ax.frac(sgPin.fr) * P.pw : R.l + (1 - sgPin.age / span) * R.w;
+    const y = waterfall ? R.t + sgPin.age / span * R.h : P.m.t + (1 - ax.frac(sgPin.fr)) * P.ph;
     c.strokeStyle = cssVar("--marker");
     c.lineWidth = 2;
     c.beginPath();

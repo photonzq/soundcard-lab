@@ -2993,9 +2993,12 @@ changes.
 - **The cursor** is two dashed lines one CSS pixel wide, `.sg-gl-cursor-v` and `.sg-gl-cursor-h`, placed at the
   pointer over the plot area, not drawn into the picture.
 - **What differs from the 2D canvas.** Each pixel row shows the largest level of its rows, where the 2D copy shows the
-  nearest row, so that a one-row event shows in every draw instead of about $h/\mathrm{cap}$ of them. The plot area's
-  outermost device pixels lie under the frame in the margins' tiles, as with Section 153's tiles, so that the newest
-  rows, about $\mathrm{cap}/h$ of them, are covered by the frame's line where the 2D canvas shows them through it.
+  nearest row, so that a one-row event shows in every draw instead of about $h/\mathrm{cap}$ of them.
+- **Inside the frame** (framework_plan.md, Section 156.10), both ways: the picture fills the plot area less one CSS
+  pixel on each side, where the frame's line lies (`Plot.inner()`, the plot area's tile with tiles), so that no row
+  lies under the frame. The frequency axis stays exact, each pixel column showing the frequency the axis gives at its
+  place (`sgColumns` from the column's fraction of the axis); the time axis is fitted into the inner rectangle, the
+  newest row just under the frame, and the time grid, the break ticks, the held point and the cursor's age follow it.
 
 `frontend/checks/sgram_gl_render_check.py` checks the WebGL drawing against the 2D canvas in a headless Edge with and
 without the graphics processor; `display_check.js` and `settings_check.js` check the setting.

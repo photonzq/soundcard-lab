@@ -254,6 +254,17 @@ class Plot {
         this.resize();
     }
 
+    // The plot area inside its frame (framework_plan.md, Section 156.10): one CSS pixel in from each side, where the
+    // frame's line lies, its edges on whole pixels of the screen with tiles (the plot area's tile, layoutTiles) or of
+    // the canvas without them. {l, t, w, h} in the plot's CSS pixels.
+    inner() {
+        const sd = this.tiles ? this.mdpr : this.dpr, snap = v => Math.round(v * sd) / sd;
+        const pw = this.boxedAxes ? Math.round(this.pw) : this.pw, ph = this.boxedAxes ? Math.round(this.ph) : this.ph;
+        const l = snap(this.m.l + 1), t = snap(this.m.t + 1);
+        const r = Math.max(l, snap(this.m.l + pw - 1)), b = Math.max(t, snap(this.m.t + ph - 1));
+        return {l, t, w: r - l, h: b - t};
+    }
+
     // The tiles placed and sized for the margins in force and the canvas's place in its parent: the plot area's inside
     // the frame, the margins' around it with the frame's one CSS pixel, their edges on whole pixels of the screen. True
     // when they moved or changed size, which empties them and the record of the margins.
