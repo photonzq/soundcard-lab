@@ -249,8 +249,9 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   engine takes, as a digital-phosphor oscilloscope does: each pixel as bright as the traces pass through it often, so
   that a rare glitch or a jittering edge stays visible. Its length is 8, 32 or 128 traces, 0.5, 2 or 10 s, or infinite;
   it counts each pixel once per trace or the time the waveform spends there (per sample); it is coloured in the
-  channel's colour or with the spectrogram's colour map; Clear persistence starts it again, as does any change of the
-  scope's settings, of the vertical range or of the plot's size (`notes/framework/interfaces.md`, Section 24).
+  channel's colour or with the spectrogram's colour map; Clear persistence starts it again, as does a change of the
+  scope's span or trigger position, of the vertical range or of the plot's size, while a change of the trigger or the
+  trigger mode keeps it (`notes/framework/interfaces.md`, Section 24).
 - **Spectrum**: computed by the engine. FFT length from 1024 to 262144, window (flat top, Blackman-Harris with 7 or
   4 terms, Hann, rectangular), overlap (none, 50, 75 or 87.5 %), bottom of the dB scale. The scale is dB relative to full scale with a full-scale sine at 0 dBFS. Averaging, with the rules of
   the engine's spectrum: linear until stopped, linear over a number of FFT frames (segments) or a duration, after

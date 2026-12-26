@@ -95,7 +95,6 @@ static uint64_t g_res_xy_n = 0;
 static int64_t g_xy_tag = 0;
 static void xy_persist_set();  // below, with the page's message; main_engine_setup sends it too
 static std::string g_scope_state = "running";  // running, armed (single: waiting), stopped
-static std::string g_scope_persist_key;  // the scope settings the persistence picture was started under (Section 81.4)
 // The spectrogram of the input stream (while there is one).
 static Spectrogram g_sgram;
 static bool g_have_sgram = false;
@@ -207,19 +206,6 @@ std::string main_scope_mode(yyjson_mut_val* c, const std::string& scope_state) {
     const std::string mode = jstr(c, "mode", "auto");
     if (scope_state == "armed") return mode == "free" ? "free" : "single";
     return mode;
-}
-
-std::string main_scope_settings_key(yyjson_mut_val* c) {
-    MainCmd cmd = main_scope_command(c, jstr(c, "mode", "auto").c_str());
-    if (cmd.iargs.size() > 2) cmd.iargs[2] = 0;  // the points asked for: they do not change the picture
-    std::string key;
-    for (int64_t v : cmd.iargs) key += std::to_string(v) + ",";
-    for (double v : cmd.args) {  // each number by its bits, so that any change counts
-        uint64_t bits;
-        std::memcpy(&bits, &v, sizeof(bits));
-        key += std::to_string(bits) + ",";
-    }
-    return key;
 }
 
 int64_t main_spectrum_count(yyjson_mut_val* c, double fs) {
@@ -406,12 +392,11 @@ static void scope_set() {
     else if (!cmd_ok(&r)) g_scope_state = "stopped";
     say("scope", gw_said(r));
     G->state_dirty = true;
-    // New scope settings start the picture again: a new trigger, span, position or mode (Section 24.5). Single trace,
-    // Run and Stop alone leave it, so that single traces build up one by one (plan Section 81.4).
-    const std::string key = main_scope_settings_key(S("scope"));
-    const bool changed = key != g_scope_persist_key;
-    g_scope_persist_key = key;
-    if (changed && jbool(S("persist"), "on", false)) persist_set();
+    // The persistence picture is not started again here (interfaces.md, Section 24.5; framework_plan.md, Section 50.13):
+    // the engine starts it again itself within this command when the span or the trigger position changes, which move
+    // its columns (live_set_scope), and a change of the trigger or the trigger mode keeps it, as the user chose. The
+    // persistence's settings sent after this command would also clear a single trace that the engine had counted in
+    // the meantime.
 }
 
 static void spectrum_set() {
@@ -444,16 +429,12 @@ static void scope_average_set() {
 void main_engine_setup() {
     // Every setting to an engine just found (gateway.py, _engine_setup, its first part).
     gw_cmd(CMD_DELTA_SET, 0, {jnum(S("scope"), "delta", 0.0)});
-    g_scope_persist_key.clear();  // an engine just found takes the persistence's settings with the scope's
-    if (g_scope_state == "stopped") {
+    if (g_scope_state == "stopped")
         gw_cmd(CMD_SCOPE_OFF);
-        g_scope_persist_key = main_scope_settings_key(S("scope"));  // the picture starts with persist_set below
-    } else {
-        scope_set();  // with the persistence, when it is on
-    }
+    else
+        scope_set();
     scope_average_set();  // off as well: an engine may keep an average from an earlier gateway (Section 52)
-    if (g_scope_state == "stopped" || !jbool(S("persist"), "on", false))
-        persist_set();  // off as well: an engine may keep it on from an earlier gateway
+    persist_set();  // on or off: an engine may keep it, with another picture, from an earlier gateway
     xy_persist_set();  // the X-Y picture, off as well (Section 33.5)
     spectrum_set();
 }
