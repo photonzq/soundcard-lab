@@ -3148,6 +3148,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `android_port/readme_rows_159_7.txt` | These rows, as `add_readme_rows.py` added them. | Historical |
 | `android_port/section159_8.md` | The text of plan Section 159.8 (what a probe of AAudio must settle before the port, on the phone's own audio first) as inserted. | Plan |
 | `android_port/readme_rows_159_8.txt` | These rows, as `add_readme_rows.py` added them. | Historical |
+| `android_port/section159_9.md` | The text of plan Section 159.9 (the port's code: three programs as today, an AAudio backend, the shared memory handed over, and a small app), as inserted on the branch android-port. | Plan |
+| `android_port/readme_rows_159_9.txt` | These rows, as `add_readme_rows.py` added them. | Historical |
+| `android_port/section159_10.md` | The text of plan Section 159.10 (the user's choices: each program a service in a process of its own, the APK by a script, Android 9 as the floor), as inserted on the branch android-port. | Plan |
+| `android_port/references159_10.md` | The reference [AD40] of Section 159.10, as inserted after [AD39]; on the same commit [AD16]'s entry gained `killProcess`. | Plan |
+| `android_port/readme_rows_159_10.txt` | These rows, as `add_readme_rows.py` added them. | Historical |
 | `fft_neon/section158_8.md` | The text of plan Section 158.8: FFTW's master still has no NEON option in CMake; pull request #275 open since March 2022 without a maintainer's answer, #313 closed unmerged; FFTW 3.3.11's ARM work (the counter by default on Linux) went into configure; vcpkg applies #275 as a patch, NixOS enables NEON. | Historical |
 | `fft_neon/notes_section158_8.py` | Inserts `section158_8.md` at the end of plan Section 158, wrapped by `notes_section158.py`'s renderer. Idempotent. Argument: the repository root. | Historical |
 | `fft_neon/commit_section158_8.py` | The commit: the plan rebuilt from HEAD by that script, these rows and the scripts, through a temporary index. | Historical |

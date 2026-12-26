@@ -13874,8 +13874,9 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
   https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/os/SchedulingPolicyService.java,
   https://source.android.com/docs/core/audio/latency/design
 - [AD16] Android Developers, `android.os.Process` (reference): THREAD_PRIORITY_AUDIO and THREAD_PRIORITY_URGENT_AUDIO,
-  priorities of the normal scheduler that applications should not normally take; read 25 December 2026.
-  https://developer.android.com/reference/android/os/Process
+  priorities of the normal scheduler that applications should not normally take; `killProcess`, limited to the
+  processes of the caller's own app and of packages sharing its user id, within the kernel's usual restrictions; read
+  25 December 2026. https://developer.android.com/reference/android/os/Process
 - [AD17] libusb, API reference, "Device handling and enumeration": `libusb_wrap_sys_device` (from libusb 1.0.23) and
   the option `LIBUSB_OPTION_NO_DEVICE_DISCOVERY`; and libusb's README for Android (`android/README` in libusb's
   source), which warns that wrapping a descriptor may stop working in a later Android version; read 25 December 2026.
@@ -13953,6 +13954,10 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
   its screen off, suspending network access and ignoring wake locks; the exemption list, whose apps keep the network
   and partial wake locks; the settings intent, and Google Play's limit on asking for the exemption directly; read
   25 December 2026. https://developer.android.com/training/monitoring-device-state/doze-standby
+- [AD40] Android Developers, "Processes and app lifecycle": the importance of a process, a foreground service ranking
+  its process among the visible ones, and a process that hosts a service bound by another with BIND_AUTO_CREATE
+  ranking at least as important as the binding process; read 25 December 2026.
+  https://developer.android.com/guide/components/activities/process-lifecycle
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
   integer; performance-counter time converted to 100-ns units; buffer flags).
   https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudiocaptureclient-getbuffer
@@ -40066,7 +40071,7 @@ what the answer decides.
 - **A program started from the shell.** The probe opens the default input from `adb shell`, with no app around it,
   and tells real samples (the room's noise) from exact zeros, which is how a silenced capture arrives [AD12]. The same
   probe then runs inside an app with the foreground service of Section 159.7. This decides whether the probe, and the
-  engine's checks that need a device, can run over adb from the NUC, or need the app from the start.
+  engine's checks that need a device, can run over adb from the Linux test computer, or need the app from the start.
 
 **What a stream actually is.**
 - **The formats, rates and channels granted.** For the default input and output, the probe asks for each rate (48, 96
@@ -40126,6 +40131,148 @@ form; then the streams, the positions and the round trip on the built-in devices
 exists; and the same probe on the E2x2, where the digital loop of its channels 3 to 6 adds the sample-for-sample
 comparison of Section 159.4, step 1. Only then does the port start on a branch, with the backend's form settled by
 these answers rather than guessed.
+
+### 159.9 The port's code: three programs as today, an AAudio backend, the shared memory handed over, and a small app
+
+The user decided against the probe of Section 159.8: the port starts directly, on the branch `android-port`, since
+interruptions and battery drain show only in trials of the real code, and a probe's readings would describe the test
+phone rather than the program. The items of 159.8 serve as the checklist of those trials. This subsection lays out the
+code: what is new, what changes, the order of the work, and the choices that are the user's before it starts.
+
+**The process model, reconsidered.** Section 159.3 called one process the smallest change. A closer look at the code
+says otherwise. The engine's `main` keeps its state in 63 file-scope statics and stops on SIGINT or SIGTERM through
+`plat_init`; the gateway blocks both signals in every thread and takes them on a thread of its own (`stop_on_signals`
+in `gateway/src/main.cpp`); and the gateway starts the recorder as a program of its own beside its executable, with its
+output in the recording's log and in a session of its own, and watches it with `waitpid` (`gateway/src/record.cpp`). In
+one process every program would need a stop call in place of its signals, a second run would meet the statics of the
+first, and the recorder would become a thread with a log of its own; keeping the three programs as programs leaves all
+of that as it is. Three ways remain:
+
+- **Three programs, as today.** The engine, the gateway and the recorder are built as executables for arm64-v8a and
+  shipped in the app's native library folder under names that Android installs there (`libengine.so`,
+  `libgateway.so`, `librecorder.so`), with that folder unpacked on installation. The service starts the engine and
+  the gateway; the gateway starts the recorder as it does now, under its Android file name; Stop sends each program
+  SIGTERM, on which both stop today. The shared memory passes by descriptor through the engine's socket (Section
+  159.3). Running programs from the library folder is a common practice that no Google page endorses [AD24]: the one
+  dependency outside Android's documentation.
+- **Each program as a service in a process of its own.** The app declares a service per program, each in an Android
+  process of its own, which loads the program and calls its `main` on a thread; a signal to that process stops it as
+  today, and the shared memory passes as above. The recorder, though, can no longer be started with `posix_spawn`: the
+  gateway asks the app to start it, which takes glue in Java and in the gateway. Only documented mechanisms are used.
+- **One process with threads.** Documented as well, at the costs above.
+
+The first is the one recommended for the port: it changes the least of code that works today and keeps each program's
+stop and crash apart. The descriptor broker is the same code in the first two, so a move from the first to the second,
+should Android stop running programs from the library folder, keeps it.
+
+**What is new and what changes.**
+
+```
+android/                              new: the app and its build
+  AndroidManifest.xml                 permissions, the activity, the service (microphone, mediaPlayback)
+  java/.../MainActivity.java          Start, Stop, the console, the pages' address, a box for the screen
+  java/.../EngineService.java         the foreground service: unpacks the pages, starts and stops the programs,
+                                      reads their output into the console
+  res/                                the layout, the strings, the icon
+  build_apk.sh                        the APK from the built programs and the Java sources
+engine/src/aaudio_stream.h, .cpp      new: the backend behind audio.h, AAudio, the default devices first
+engine/src/audio.h                    an __ANDROID__ branch to aaudio_stream.h
+engine/src/shm_android.cpp            new: ASharedMemory objects, the engine's socket in the abstract namespace
+                                      with peer-credential checks, the clients' request for a descriptor
+engine/src/engine_dir.cpp             the directory through the socket on Android
+engine/src/platform_posix.cpp         small changes (no separate librt; the rest as on Linux)
+engine/src/crash_report.cpp           backtrace() from API 33, the NDK's unwinder below it
+engine/CMakeLists.txt                 an ANDROID branch: engine_android and the engine program
+engine/CMakePresets.json              android-arm64-release, on the NDK's CMake toolchain file
+gateway/CMakeLists.txt                on Android shm_android.cpp in ENGINE_SHARED, SCM_MDNS and HDF5 off
+gateway/CMakePresets.json             android-arm64-release
+gateway/src/record.cpp                the recorder's file name on Android
+build_android.sh                      new: the three programs with the NDK, then the APK
+```
+
+Not built for Android: the launcher, which the service replaces; the tools that `tool_run_posix.cpp` runs; the ALSA
+and Windows backends. The service sets `HOME` and the `XDG_` variables of the programs' environment to the app's own
+folders, so that the gateway's folders (`record_files.cpp`) and the engine's FFT wisdom (`fft.cpp`) work as on Linux
+without a change, and passes the pages' folder with `--web`.
+
+**The backend.** It keeps the engine's own capture, render and duplex loops, as the ALSA backend does: each loop reads
+or writes its AAudio stream blocking, with a timeout, and hands each packet to the ingest with the stream's frame
+position and the time of AAudio's time stamp on CLOCK_MONOTONIC, in 100 ns [AD8]. The exclusive mode asks AAudio for
+an exclusive stream and reports the mode granted. The device list starts with the default input and output, and lists
+devices through Java's AudioManager later. AAudio's data callback stays the alternative, should trials show gaps in the
+engine's own loops.
+
+**The build.** The NDK's CMake toolchain file, through the presets above, builds the three programs as
+position-independent executables for arm64-v8a, with pocketfft and without HDF5, zlib-ng or FFTW at first, on the Linux test computer.
+The APK comes either from Android's Gradle build, the usual way, or from a script that compiles the two Java classes
+with the JDK, converts them with d8, links the manifest and the resources with aapt2, adds the three programs under
+`lib/arm64-v8a`, and aligns and signs the package; the script needs nothing beyond the NDK, the platform and the build
+tools on the Linux test computer.
+
+**The order of the work.**
+
+1. The three programs built for the phone, with the engine's and the gateway's checks that need no device run over
+   adb.
+2. The backend, with the engine on the phone's default devices, started from the shell if the shell may capture, or
+   from the app.
+3. The descriptor broker, with the gateway attached to the engine and the pages opened from the computer.
+4. The app: Start, Stop, the console, the service, and the recorder.
+5. The trials, with the list of Section 159.8: interruptions, the battery, long runs.
+
+**The user's choices before the work starts.**
+
+- The process model, three programs recommended.
+- The APK's build, Gradle or the script; the script is recommended, since it needs nothing beyond the setup of the Linux test computer.
+- The lowest Android version. API 28 is the floor for `posix_spawn`, with which the gateway starts the recorder
+  [AD21]; API 29 adds the effects attached to a capture and the flag of a silenced one [AD12]; a higher floor removes
+  fallbacks such as the backtrace before API 33.
+- The app's package name, which also names the engine's socket in the abstract namespace.
+
+### 159.10 The user's choices: each program a service in a process of its own, the APK by a script, Android 9 as the floor
+
+Of the ways of Section 159.9 the user chose each program as a service in a process of its own, the plain script for
+the APK, and API 28, Android 9, as the lowest version. This subsection records what each choice changes in the code of
+159.9.
+
+**Each program a service in a process of its own.** The app declares three services, for the engine, the gateway and
+the recorder, each in an Android process of its own. Each program becomes a shared library that its service loads, and
+its `main` stays as it is under another name, called on a thread of that process with the arguments the service
+builds. A process per program keeps what 159.9 meant to keep. Each program's statics belong to its own process, which
+starts afresh for each run, since Stop ends each service and its process. The engine's and the gateway's stop on
+SIGTERM works as today, since a signal reaches only the process it is sent to. And a crash ends one program. What it
+changes:
+
+- **The processes' rank.** The engine's service is the foreground service of Section 159.7, which ranks its process
+  among the visible ones; the gateway's and the recorder's services are bound to it, so their processes rank at least
+  as high as the engine's, the rule Android applies to a process that hosts a service another binds [AD40].
+- **The recorder started through the app.** A program that the gateway started with `posix_spawn` would not be one of
+  the app's services, so on Android `record.cpp` asks its service, through a call that JNI sets up, to start the
+  recorder's service with the arguments it builds today and the recording's log. That service runs the recorder in its
+  own process with its standard output and error in the log, as `posix_spawn` arranges now, and reports the process's
+  id back. The recorder's stop stays as it is: the gateway sends SIGTERM to a process registered as a recorder
+  (`record_files.h`), which the kernel allows between processes of one app [AD16]. The recorder's end, though, is no
+  longer that of the gateway's child: on Android the gateway follows the recorder's process by its id
+  (`process_alive`), and the exit code comes from the recorder's service instead of `waitpid`.
+- **The console.** Each service reads its program's standard output and error through a pipe and passes the lines to
+  the activity, which shows the three programs' lines in one console.
+- **The files.** Beside those of 159.9: `GatewayService.java` and `RecorderService.java` next to `EngineService.java`;
+  a small JNI library for the calls between Java and the programs (start, stop, and the gateway's call to start a
+  recorder); an entry function beside the `main` of `engine_main.cpp`, of the gateway's `main.cpp` and of
+  `recorder_main.cpp`; and in `record.cpp` and `record_files.cpp` the Android ways to start the recorder and to follow
+  its end. Each program is built as a shared library, not an executable, so that nothing runs from the native library
+  folder as a program, and the dependency that 159.9 flagged is gone.
+
+**The APK by a script.** `android/build_apk.sh` compiles the Java classes with the JDK, converts them with d8, links
+the manifest and the resources with aapt2, adds the native libraries under `lib/arm64-v8a`, aligns the package and
+signs it with a debug key. It needs nothing on the Linux test computer beyond the JDK, the NDK, the platform and the build tools, and
+no Gradle files enter the repository.
+
+**Android 9, API 28, as the floor.** The app declares API 28 as its lowest version and takes later calls only where the
+phone has them: the effects attached to a capture and the flag of a silenced one from API 29 [AD12], `backtrace()` from
+API 33 [AD21], with the NDK's unwinder walking the stack below it, and the hardware's rate from API 34 [AD8]. AAudio and
+`ASharedMemory` come from API 26 [AD1, AD22], within the floor. The foreground services' types are declared in the
+manifest, as Android 14 requires [AD25]. The target version, the newest platform that the Linux test computer builds against, is
+API 36 unless the user sets another.
 
 ## 160. Under ASIO the pass-through already runs in the driver's callback, and only its margin is left to remove
 
