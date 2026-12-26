@@ -14,6 +14,8 @@ With the graphics processor allowed:
 - The display setting switched from Automatic to WebGL and back: WebGL draws 300 ms after each switch, the retired
   context's loss, whose event comes in a task of its own, not taken for the new one's (webgl_drawing_review.md,
   correctness case 2).
+- WebGL's textures too small for the picture, found in the middle of a draw: the same draw paints the picture in 2D,
+  read back before any frame (webgl_drawing_review.md, correctness case 3).
 - A linear Top of 1e-9 FS over rows of 0 dBFS: the picture all the colour map's last colour, none of it the first
   (webgl_drawing_review.md, correctness case 1).
 - A lost context: the drawing goes back to 2D and still draws.
@@ -172,6 +174,26 @@ SWITCH = """(async () => {
 })()"""
 
 
+# WebGL's textures too small for the picture, found in the middle of a draw (webgl_drawing_review.md, correctness case
+# 3): the area's fits() made false and the key cleared, so that sgPrepare asks it and goes over to 2D; the picture read
+# back from the plot area's context after the draw, before any frame (the switch asks for another draw at the next
+# frame), and its colours counted, inset by 3 CSS px from the frame. began: the renderer the draw begins with, WebGL's
+# recorder as the plot area's context, or null.
+FALLBACK = """(() => {
+  const P = sgramPlot, began = P.glArea && P.ctx === P.glArea ? sgGl.mode : null;
+  if (!began) return {began, gl: !!P.glArea, mode: sgGl.mode, colours: 0};
+  P.glArea.fits = () => false;
+  sg.key = "";
+  drawSpectrogram();
+  const R = P.inner(), g = P.ctx, m = g.getTransform();
+  const x0 = Math.ceil(m.a * (R.l + 3) + m.e), y0 = Math.ceil(m.d * (R.t + 3) + m.f);
+  const x1 = Math.floor(m.a * (R.l + R.w - 3) + m.e), y1 = Math.floor(m.d * (R.t + R.h - 3) + m.f);
+  const d = g.getImageData(x0, y0, x1 - x0, y1 - y0).data, seen = new Set();
+  for (let i = 0; i < d.length; i += 4) seen.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+  return {began, gl: !!P.glArea, mode: sgGl.mode, colours: seen.size, box: [x0, y0, x1 - x0, y1 - y0]};
+})()"""
+
+
 async def gpu_checks(cdp, base, out):
     await cdp.call("Emulation.setDeviceMetricsOverride", width=1400, height=900, deviceScaleFactor=1, mobile=False)
     await zr.open_page(cdp, base, "/", READY)
@@ -294,6 +316,20 @@ async def gpu_checks(cdp, base, out):
           f"({sw['webgl']['mode']}, then {sw['auto']['mode']})",
           sw["webgl"] == {"mode": "gl-any", "failed": False, "gl": True} and
           sw["auto"] == {"mode": "gl-gpu", "failed": False, "gl": True}, sw)
+
+    # WebGL's textures too small for the picture, found in the middle of a draw (webgl_drawing_review.md, correctness
+    # case 3): sgPrepare goes over to 2D, and the same draw paints the picture with the new context; the steady rows'
+    # slope gives the picture many colours, the backdrop and the grid's lines a few. WebGL is chosen again from 2D
+    # first, a switch that retires no WebGL area, so that the draw begins with WebGL.
+    await set_gl(cdp, "2d")
+    await set_gl(cdp, "auto")
+    await fill_steady(cdp)
+    fb = await cdp.js(FALLBACK)
+    check(f"WebGL's textures too small, found in the middle of a draw begun with WebGL ({fb['began']}): that draw "
+          f"paints the picture in 2D ({fb['colours']} colours in it)",
+          fb["began"] == "gl-gpu" and not fb["gl"] and fb["mode"] == "2d" and fb["colours"] > 50, fb)
+    await set_gl(cdp, "2d")
+    await set_gl(cdp, "auto")
 
     # a linear Top of 1e-9 FS over rows of 0 dBFS (webgl_drawing_review.md, correctness case 1)
     await set_gl(cdp, "auto")

@@ -1355,6 +1355,11 @@ function drawSpectrogram() {
     const R = P.inner();  // the picture inside the frame; its time axis fitted into it (Section 156.10)
     sgMap = {waterfall, ax, span, R};
     if (sg.count > 0) sgPrepare();
+    // Where the picture is larger than WebGL's textures, sgPrepare goes over to 2D at once (Section 156.9), which makes
+    // the plot area's tiles and their context again (Plot.useGl): the frame begun above went to the retired recorder,
+    // whose drawing is lost, so the draw starts again with the new context (webgl_drawing_review.md, correctness
+    // case 3).
+    if (P.ctx !== c) return drawSpectrogram();
     if (sg.count > 0 && P.glArea) {  // the picture drawn by WebGL here, before the grid (sgramgl.js)
         const s = sg.scale, top = s.top - s.off, bottom = s.bottom - s.off;
         P.glArea.picture({area: [R.l, R.t, R.w, R.h], head: sg.head, count: sg.count, classic: !waterfall,
