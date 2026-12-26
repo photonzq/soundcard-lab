@@ -382,6 +382,34 @@ void check_sgram_row_limit() {
     send(R"({"type":"spectrogram","max_rows":100,"combine":"mean"})");
 }
 
+// How the meters read their peaks (framework_plan.md, Section 155.11): the Meters page's message sets it, a value outside
+// the three is left out, and a preset saves it in its meters section and loads it back; a preset's unknown value is
+// skipped and said.
+void check_meters_peaks() {
+    std::printf("how the meters read their peaks (plan Section 155.11)\n");
+    gw_set_command_hook(stand_in);
+    set_streams(48000);
+    check_text("the default: four points a frame and a parabola", field("/meters_peaks"), "\"oversample\"");
+    send(R"({"type":"meters","peaks":"parabola"})");
+    check_text("peaks parabola: taken", field("/meters_peaks"), "\"parabola\"");
+    send(R"({"type":"meters","peaks":"fast"})");
+    check_text("peaks fast: left out, the setting as it was", field("/meters_peaks"), "\"parabola\"");
+    const std::string text = preset_text("peaks", "");
+    yyjson_doc* d = yyjson_read(text.data(), text.size(), 0);
+    yyjson_val* r = d ? yyjson_doc_get_root(d) : nullptr;
+    check_text("  a preset saves it in its meters section", jfield(r, "/sections/meters/peaks"), "\"parabola\"");
+    if (d) yyjson_doc_free(d);
+    send(R"({"type":"meters","peaks":"samples"})");
+    load_text(text, {"meters"});
+    check_text("  and loads it back", field("/meters_peaks"), "\"parabola\"");
+    const std::vector<PresetLine> lines =
+        load_text(R"({"format":"soundcard-preset","version":1,"sections":{"meters":{"peaks":"fast"}}})", {"meters"});
+    report(has_line(lines, "skipped", "peaks skipped"), "  a preset's unknown method: skipped and said (1 = yes)",
+           has_line(lines, "skipped", "peaks skipped") ? "1" : "0", "1");
+    check_text("  the setting as it was", field("/meters_peaks"), "\"parabola\"");
+    send(R"({"type":"meters","peaks":"oversample"})");
+}
+
 // A generator row's outputs (framework_plan.md, Section 119): an empty list is no output, mask 0, and "all" the full
 // mask; saved, mask 0 is an empty list and the full mask "all". Elsewhere an empty list is still refused.
 void check_no_output_rows() {
@@ -1022,6 +1050,7 @@ int main() {
     check_pulse_width();
     check_overlap_limit();
     check_sgram_row_limit();
+    check_meters_peaks();
     check_tables();
     check_names();
     check_format_document();

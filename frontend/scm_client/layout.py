@@ -19,7 +19,7 @@ MAGIC_RESULTS = b"SCMRES01"
 LAYOUT_VERSION = 7  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 2
-RESULTS_VERSION = 14  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
+RESULTS_VERSION = 15  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
 # 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan Section 45
 # 5 added slot 9, the scope's triggered average at full rate, after the others, plan Section 52
 # 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), plan Section 57
@@ -33,6 +33,8 @@ RESULTS_VERSION = 14  # the results mapping (kResultsLayoutVersion); 3 added slo
 # 13 gave the FRA slot two rows more (13): the drive of each point and the automatic level's mark, plan Section 143.7
 # 14 added slot 13, the correlation page's averager (kind 14, its values laid out flat), after the others, plan
 # Section 145
+# 15 lets a scope result hold frames beyond each end of its span (flag RESF_MARGIN, bit 11) and gives a meters row the
+# peak method in column 36 and an inter-sample over in its flags' bit 3, plan Section 155.11
 MAX_RESULT_SLOTS = 14
 RESULTS_HEADER_BYTES = 4096
 RESULT_BUFFER_HEADER_BYTES = 256
@@ -219,6 +221,9 @@ CMD_XY_PERSIST_SET = 49
 PERSIST_XY = 1 << 3
 RESF_AVERAGED = 1 << 9
 RESF_CROSS_INVERTED = 1 << 10  # spectrum: channel b of the cross pair taken with the opposite sign (plan Section 85.6)
+# scope: the values hold (points - trace_frames) / 2 frames before and after the span, whose first_index, end_index and
+# x0 they keep, so that value m + i is the span's frame i (layout version 15; plan Section 155.11)
+RESF_MARGIN = 1 << 11
 CMD_SCOPE_AVERAGE = 48
 SPECTRUM_VECTOR_BIT = 1 << 18
 RESULT_SEQ = 0

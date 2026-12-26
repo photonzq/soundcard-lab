@@ -5,6 +5,7 @@ import math
 
 RES_METERS = 6
 CMD_METERS_SET, CMD_METERS_RESET = 80, 81
+CMD_METERS_PEAKS = 100  # iargs[0]: 0 the samples, 1 a parabola through them, 2 four points a frame and a parabola
 COLUMNS = 32
 NO_LEVEL = -999.0  # a level of no signal at all
 
@@ -17,6 +18,9 @@ _LEVELS = {"zf": 9, "zs": 10, "af": 11, "as": 12, "cf": 13, "cs": 14, "zeq": 15,
 # tone's frequency, the fundamental's level (dB re a full-scale sine) and phase (degrees), THD (dB), harmonics 2 to 5
 # (dBc) and the periods used (0 for Hann).
 HARM_FLAGS, HARM_FREQ, HARM_LEVEL, HARM_PHASE, HARM_THD, HARM_H2, HARM_PERIODS = 26, 27, 28, 29, 30, 31, 35
+# How the row's peaks were read (results layout version 15; framework_plan.md, Section 155.11).
+PEAK_METHOD = 36
+PEAK_METHODS = {0: "samples", 1: "parabola", 2: "oversample"}
 
 
 def _level(v):
@@ -53,7 +57,11 @@ def decode(result):
         ch["valid"] = bool(flags & 1)
         ch["break"] = bool(flags & 2)
         ch["clipped"] = bool(flags & 4)
+        ch["over"] = bool(flags & 8)  # a true peak above full scale while no sample reached it
         ch["harmonics"] = _harmonics(r)
         rows.append(ch)
+    first = result.values[0] if len(result.values) else []
+    method = int(first[PEAK_METHOD]) if len(first) > PEAK_METHOD else 0
     return {"type": "meters", "first_index": int(hdr["first_index"]), "end_index": int(hdr["end_index"]),
-            "sample_rate": float(hdr["sample_rate"]), "interval_s": float(hdr["dx"]), "channels": rows}
+            "sample_rate": float(hdr["sample_rate"]), "interval_s": float(hdr["dx"]), "channels": rows,
+            "peaks": PEAK_METHODS.get(method, "samples")}

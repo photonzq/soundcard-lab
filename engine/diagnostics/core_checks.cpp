@@ -1496,7 +1496,13 @@ static void check_live() {
     uint64_t num = results_read(mem.p, 0, &hdr, vals.data(), vals.size());
     check("scope: result number", static_cast<double>(num), 1, 0);
     check("scope: triggered", (hdr.flags & RESF_TRIGGERED) != 0, 1, 0);
-    check("scope: points per channel", hdr.points, 480, 0);
+    // sent as samples, the span goes with kScopeMargin frames beyond each end (RESF_MARGIN; plan Section 155.11), the
+    // result's first_index, end_index and x0 staying the span's
+    check("scope: sent with frames beyond each end (RESF_MARGIN; 1 = yes)", (hdr.flags & RESF_MARGIN) != 0, 1, 0);
+    check("scope: points per channel, the span's 480 and kScopeMargin at each end", hdr.points,
+          480 + 2 * kScopeMargin, 0);
+    check("scope: trace_frames, the span", static_cast<double>(hdr.trace_frames), 480, 0);
+    check("scope: end_index - first_index, the span", static_cast<double>(hdr.end_index - hdr.first_index), 480, 0);
     // The rising zero crossings of channel 0 lie at multiples of 48 frames.
     double tt = hdr.trigger_time;
     check("scope: trigger at a rising zero crossing (frames from a multiple of 48)", tt - 48.0 * std::round(tt / 48.0), 0.0,
@@ -1507,11 +1513,12 @@ static void check_live() {
                                                                                   (tt - hdr.first_index <= 120.0 + 1e-9),
           1, 0);
     double worst = 0.0;
+    const uint32_t P = hdr.points;
     for (uint32_t c = 0; c < 2; ++c)
-        for (uint32_t i = 0; i < 480; ++i)
-            worst = std::max(worst, static_cast<double>(std::fabs(vals[c * 480 + i] -
-                                                                  ring_frame(&t.v.ring, hdr.first_index + i)[c])));
-    check("scope: values equal the ring's frames", worst, 0.0, 0.0);
+        for (uint32_t i = 0; i < P; ++i)
+            worst = std::max(worst, static_cast<double>(std::fabs(
+                                        vals[c * P + i] - ring_frame(&t.v.ring, hdr.first_index - kScopeMargin + i)[c])));
+    check("scope: values equal the ring's frames, those beyond each end included", worst, 0.0, 0.0);
 
     num = results_read(mem.p, 1, &hdr, vals.data(), vals.size());
     check("spectrum: result number", static_cast<double>(num), 1, 0);

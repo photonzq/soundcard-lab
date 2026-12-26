@@ -1041,6 +1041,25 @@ function scopePath(P, X, Y, f, d, dots) {
     }
 }
 
+// The path of channel ch of a scope frame f sent with frames beyond each end of its span (f.wide; interfaces.md, Sections
+// 8 and 9.13): the band-limited waveform the samples stand for (bandlimit.js), two points a pixel from t0 to t1 (s), the
+// part of the span the plot shows. False, and no path, when the frame is too short for the steps.
+function scopeCurvePath(P, X, Y, f, ch, t0, t1) {
+    const c = P.ctx, w = f.wide;
+    c.beginPath();
+    const g = globalThis.ScmBandLimit.grid(w.data.subarray(ch * w.points, (ch + 1) * w.points), w.x0, f.dx);
+    if (!g) return false;
+    const [ra, rb] = globalThis.ScmBandLimit.reach(g);
+    const a = Math.max(t0, f.x0, ra), b = Math.min(t1, f.x0 + (f.points - 1) * f.dx, rb);
+    if (!(b > a)) return true;
+    const n = Math.max(2, Math.ceil(2 * Math.abs(X(b) - X(a))) + 1);
+    for (let i = 0; i < n; i++) {
+        const t = a + (b - a) * i / (n - 1), x = P.m.l + X(t), y = P.m.t + Y(globalThis.ScmBandLimit.at(g, t));
+        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+    }
+    return true;
+}
+
 // The path of one spectrum row d of frame f between the axis limits: where several bins fall in one pixel column, the
 // column's lowest and highest value; otherwise the bins joined. With gaps, values of -299 dB or less (not positive)
 // leave a gap rather than a plunge.

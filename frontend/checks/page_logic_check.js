@@ -180,7 +180,7 @@ const sandbox = {
     confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "settings.js", "colormaps.js", "plot.js", "replies.js", "follow.js", "units.js", "fftdialog.js", "knob.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "settings.js", "colormaps.js", "plot.js", "replies.js", "follow.js", "units.js", "bandlimit.js", "fftdialog.js", "knob.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 // The stand-in gateway never echoes the views the page sends, which follow.js would hold back for 3 s (race_audit.md,
 // RACE-14): the checks' states count as far apart, each reading of the clock 10 s after the last; a check of the hold
@@ -1235,8 +1235,10 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
         elements["sdraw"].value = was;
         return {rect: sctx.calls.rect || 0, fill: sctx.calls.fill || 0};
     };
-    check(`Draw lists Lines first, the default ("${elements["sdraw"].value}")`,
-          elements["sdraw"].value === "lines" ? 1 : 0, 1, 0);
+    check(`Draw lists Auto, Auto and dots, Lines, Dots, Auto the default (${elements["sdraw"].options.map(o => o.value)}; ` +
+          `"${elements["sdraw"].value}")`,
+          elements["sdraw"].options.map(o => o.value).join() === "auto,autodots,lines,dots" &&
+          elements["sdraw"].value === "auto" ? 1 : 0, 1, 0);
     let lines = squares("lines"), dots = squares("dots");
     check(`Dots: a square for each of 2 x 480 samples, filled once per channel (${dots.rect - lines.rect} squares, ` +
           `${dots.fill - lines.fill} fills more than Lines)`,
@@ -1247,6 +1249,71 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
     check(`Dots on minimum-maximum pairs: two squares a pair, 2 x 200 pairs (${dots.rect - lines.rect} squares more)`,
           dots.rect - lines.rect === 800 ? 1 : 0, 1, 0);
     deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, vals));  // the samples again, for the checks below
+    // Auto (interfaces.md, Section 9.13; plan Section 155.11): a frame with frames beyond its span's ends (FLAG_MARGIN,
+    // their count in bits 24 to 31) is split into the span, which every reader takes as before, and the whole, from
+    // which the band-limited curve is drawn at two points a pixel; Auto and dots marks the samples on it; a frame
+    // without those frames, or of minimum-maximum pairs, is drawn as by Lines.
+    {
+        const rate = 48000, dx = 1 / rate, n = 480, m = 20, t0 = -0.001, all = n + 2 * m;
+        const amp = [0.8, 0.3], fr = [0.2 * rate, 0.43 * rate], ph = [0.7, -1.9];  // a tone on each channel
+        const tone = (ch, t) => amp[ch] * Math.sin(2 * Math.PI * fr[ch] * t + ph[ch]);
+        const wide = new Float32Array(2 * all).map((_, i) => tone(Math.floor(i / all), t0 + (i % all - m) * dx));
+        deliver(frame(1, 2, all, (1 << 20) | (m << 24), t0, dx, wide));
+        const f = run("scopeFrame");
+        check(`a frame with 20 frames beyond each end: the span kept as the frame, the whole as its wide part ` +
+              `(${f.points} points at ${f.x0} s; ${f.wide && f.wide.points} at ${f.wide && f.wide.x0} s, margin ` +
+              `${f.wide && f.wide.margin}) (1 = yes)`,
+              f.points === n && f.x0 === t0 && f.wide && f.wide.points === all && f.wide.margin === m &&
+              Math.abs(f.wide.x0 - (t0 - m * dx)) < 1e-15 ? 1 : 0, 1, 0);
+        let off = 0;
+        for (let ch = 0; ch < 2; ch++)
+            for (let i = 0; i < n; i++) off = Math.max(off, Math.abs(f.data[ch * n + i] - Math.fround(tone(ch, t0 + i * dx))));
+        check("  the span's values are its samples, channel by channel (largest difference)", off, 0, 0);
+        const BL = run("ScmBandLimit");
+        let err = 0, reaches = 1;
+        for (let ch = 0; ch < 2; ch++) {
+            const g = BL.grid(f.wide.data.subarray(ch * all, (ch + 1) * all), f.wide.x0, dx), [ra, rb] = BL.reach(g);
+            if (!(ra <= t0 && rb >= t0 + (n - 1) * dx)) reaches = 0;
+            for (let j = 0; j <= 20000; j++) {
+                const t = t0 + (n - 1) * dx * j / 20000;
+                err = Math.max(err, Math.abs(BL.at(g, t) - tone(ch, t)) / amp[ch]);
+            }
+        }
+        check("  the steps' grid covers the whole span with 20 frames beyond each end (1 = yes)", reaches, 1, 0);
+        check("  the curve against tones at 0.2 and 0.43 fs, between the samples and at them (largest error over the " +
+              "amplitude; 6.5e-3, 0.057 dB, up to 0.45 fs: plan Section 155.3)", err, 0, 6.5e-3);
+        const counts = draw => {  // what drawScope draws with Draw at `draw`
+            const was = elements["sdraw"].value;
+            elements["sdraw"].value = draw;
+            for (const k of ["lineTo", "rect", "stroke", "fill"]) sctx.calls[k] = 0;
+            run("drawScope()");
+            elements["sdraw"].value = was;
+            return {line: sctx.calls.lineTo, rect: sctx.calls.rect, stroke: sctx.calls.stroke, fill: sctx.calls.fill};
+        };
+        const map = run("scopeMap"), pw = run("scopePlot").pw, X = t => (t - map.x0) / map.span * pw;
+        const a = Math.max(map.x0, t0), b = Math.min(map.x0 + map.span, t0 + (n - 1) * dx);
+        const per = Math.max(2, Math.ceil(2 * Math.abs(X(b) - X(a))) + 1);  // the curve's points a channel
+        const lines = counts("lines"), auto = counts("auto"), autodots = counts("autodots"), dots = counts("dots");
+        check(`Auto draws the curve at two points a pixel: ${per} points a channel over ${(X(b) - X(a)).toFixed(1)} px, ` +
+              `against ${n} samples (lines drawn more than by Lines)`, auto.line - lines.line, 2 * (per - n), 0);
+        check("  and strokes each channel once, as Lines (strokes)", auto.stroke, lines.stroke, 0);
+        check(`Auto and dots: the curve and a square at each of 2 x ${n} samples, filled once a channel (1 = yes)`,
+              autodots.line === auto.line && autodots.rect - auto.rect === 2 * n && autodots.fill - auto.fill === 2 ? 1 : 0,
+              1, 0);
+        check("Dots ignores the frames beyond the span: a square for each of its samples (squares more than Lines)",
+              dots.rect - lines.rect, 2 * n, 0);
+        deliver(frame(1, 2, n, 0, t0, dx, f.data));
+        const plain = [counts("lines"), counts("auto")];
+        check("a frame without frames beyond its span: Auto draws as Lines (lines, strokes) (1 = the same)",
+              plain[1].line === plain[0].line && plain[1].stroke === plain[0].stroke ? 1 : 0, 1, 0);
+        deliver(frame(1, 2, 400, 1 | (1 << 20) | (m << 24), t0, 1e-5,
+                      new Float32Array(2 * 400).map((_, i) => (i % 2 ? 0.5 : -0.5))));
+        const pairs = [counts("lines"), counts("auto")];
+        check(`minimum-maximum pairs: no split (${run("scopeFrame.points")} points, wide ${!!run("scopeFrame.wide")}), ` +
+              "Auto draws as Lines (1 = yes)", run("scopeFrame.points") === 400 && !run("scopeFrame.wide") &&
+              pairs[1].line === pairs[0].line ? 1 : 0, 1, 0);
+        deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, vals));  // the samples again, for the checks below
+    }
     const prevRange = elements["vrange"].value;
     elements["vrange"].value = "auto";
     const autoTop = () => run("scopeAutoRange(scopeFrame).ymax");

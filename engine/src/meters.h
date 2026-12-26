@@ -13,6 +13,19 @@
 // A filter lies within 0.7 dB of the analytic curve up to 12.5 kHz, 3.0 dB low at 16 kHz and 11.8 dB low at 20 kHz;
 // at 96 kHz within 0.2 dB up to 12.5 kHz and 1.4 dB low at 20 kHz (meters_checks in the engine diagnostics).
 //
+// Peaks (interfaces.md, Section 19.1; framework_plan.md, Sections 155.7 and 155.11): the peak, maximum, minimum, peak to
+// peak and crest factor of each interval and the three holds come from the samples (MP_SAMPLES, as before), or from an
+// estimate of the band-limited waveform's true peak between them, set by meters_set_peaks for every channel:
+// MP_PARABOLA refines each local largest or smallest sample by the parabola through it and its two neighbours, a frame
+// late; MP_OVERSAMPLE reads four points a frame in two half-band steps, a Kaiser-windowed sinc of 32 taps (H 16, beta
+// 5) at the half frames and one of 8 taps (H 4, beta 7) at the half points of that 2x stream, each normalised to pass
+// 0 Hz unchanged, and refines each local extreme of the four points by its parabola. Those points come
+// kMeterPeakLag frames after the frames they stand for, so an interval's true extremes are those of the points made
+// during it; the samples' own extremes are kept beside them, and a reading is the larger, so that a true peak never
+// reads below a sample. A break in the data starts the steps again (their first frames give no points; the samples
+// cover them), and a new method starts the holds again. Everything else (rms, levels, the Clipped flag) stays the
+// samples'. Flag bit 3 marks an interval whose true peak exceeds full scale while no sample reaches it.
+//
 // Harmonic readings (interfaces.md, Section 26.6), only while switched on: each channel of each update interval is read
 // at k f, k = 1 to 10 below 0.49 fs, against a generator tone's phase, by the engine's harmonic demodulator
 // (harmonics.h) frame by frame, with whole periods from the interval's first frame or a Hann window over the interval.
@@ -32,9 +45,16 @@ constexpr uint32_t kMeterColumns = 48;  // 32 before layout version 3 added the 
 
 enum MeterWeighting : uint32_t { MW_Z = 0, MW_A = 1, MW_C = 2 };
 
+// How the peaks are read (meters_set_peaks; plan Section 155.11).
+enum MeterPeakMethod : uint32_t { MP_SAMPLES = 0, MP_PARABOLA = 1, MP_OVERSAMPLE = 2 };
+constexpr int kMeterHb1 = 16;          // MP_OVERSAMPLE's first step: taps on either side of a half frame
+constexpr int kMeterHb2 = 4;           // its second step, on the 2x stream
+constexpr uint32_t kMeterPeakLag = 18;  // frames between a frame and its four points: 16 + 4 / 2
+
 // The columns of one channel's row in a published result (float32 values).
 enum MeterColumn : uint32_t {
-    MC_FLAGS = 0,       // 1: valid; 2: the interval held a break in the data; 4: a sample reached full scale
+    MC_FLAGS = 0,       // 1: valid; 2: the interval held a break in the data; 4: a sample reached full scale;
+                        // 8: with MP_PARABOLA or MP_OVERSAMPLE, the true peak exceeded full scale while no sample did
     MC_RMS = 1,         // true rms over the interval (FS)
     MC_MEAN = 2,        // mean (FS)
     MC_AC_RMS = 3,      // rms after removing the mean (FS)
@@ -68,6 +88,7 @@ enum MeterColumn : uint32_t {
     MC_H_THD = 30,        // THD from harmonics 2 to 10 below 0.49 fs (dB)
     MC_H2 = 31,           // harmonics 2 to 5 at 31 to 34 (dBc); kMeterNoLevel for one not read (at or above 0.49 fs)
     MC_H_PERIODS = 35,    // periods used (0 for Hann)
+    MC_PEAK_METHOD = 36,  // the MeterPeakMethod that read this row's peaks (layout version 15; 0 before)
 };
 constexpr float kMeterNoLevel = -999.0f;  // a level of no signal at all
 
@@ -86,6 +107,16 @@ struct MeterChannel {
     // the current interval
     double sum, sumsq, peak, mx, mn;
     bool clipped;
+    // the true peak (MP_PARABOLA, MP_OVERSAMPLE): the extremes of the points and parabolas made in this interval
+    double tmax, tmin;
+    // MP_OVERSAMPLE's steps: the last 2 kMeterHb1 samples, the newest 16 points of the 2x stream, and how many of each
+    // came since the steps started (a break or a new method starts them again)
+    float tp_x[2 * kMeterHb1];
+    double tp_z[16];
+    uint64_t tp_n, tp_zn;
+    // the parabola's last two points (a sample or a point of the four), and how many it has (0 to 2)
+    double tp_a1, tp_a2;
+    uint32_t tp_have;
 };
 
 struct MeterBank {
@@ -102,6 +133,9 @@ struct MeterBank {
     uint64_t completed;        // intervals completed since init
     MeterChannel ch[kMeterMaxChannels];
     float row[kMeterMaxChannels * kMeterColumns];  // the last completed interval
+    // the peaks (meters_set_peaks): the method, and MP_OVERSAMPLE's taps at a half point, each symmetric pair's weight
+    uint32_t peak_method;
+    double hb1[kMeterHb1], hb2[kMeterHb2];
     // the harmonic readings (meters_harmonics_set, meters_harmonics_reference)
     bool h_on;
     HarmonicsWindow h_window;
@@ -128,6 +162,10 @@ bool meters_init(MeterBank* m, double fs, uint32_t channels, double interval_s);
 void meters_set_interval(MeterBank* m, double interval_s);
 // Start Leq, the largest Fast levels and the holds again.
 void meters_reset(MeterBank* m);
+// How the peaks are read, for every channel (MeterPeakMethod; anything else is taken as MP_SAMPLES): the holds and the
+// steps start again, and the interval under way keeps its samples' extremes and gathers the new method's from now on.
+// meters_init sets MP_SAMPLES.
+void meters_set_peaks(MeterBank* m, uint32_t method);
 // Feed frames (interleaved, m->channels per frame) of one continuous piece starting at index first_index;
 // after_break marks a piece that follows a break in the data. Returns the number of intervals completed; the last
 // completed interval's values are in m->row.

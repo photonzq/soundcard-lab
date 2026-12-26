@@ -1850,5 +1850,119 @@ console.log("the Note reading and the samples, s and RPM units");
           allText(N.byId("mt-help")).includes("Four-stroke engine") ? 1 : 0, 1, 0);
 }
 
+// ---- how the peaks are read: the gear Peaks from (interfaces.md, Section 19.4; plan Section 155.11) ------------------
+// The gear's popup follows the gateway's meters_peaks and sends the user's choice; while the peaks are not the samples'
+// the six readings it changes are named True …, in the panels, the lists and the trend's log; a Peak panel marks OVER.
+console.log("the peaks: the gear, the names and OVER");
+{
+    const P = openPage({});
+    const dlg = P.byId("mt-peaks-dialog"), gear = P.byId("mt-peaks-gear"), boxes = dlg.querySelectorAll("input");
+    const ticked = () => boxes.map(b => `${b.type}:${b.value}:${b.checked ? 1 : 0}`).join(" ");
+    check("the toolbar's gear: the Settings glyph, a refine-gear labelled Peaks and titled 'Peaks from' (1 = yes)",
+          ["\uE713", "&#xE713;"].includes(gear.textContent) && gear.className === "refine-gear" &&
+          gear.title === "Peaks from" && gear.parentNode.querySelectorAll("label").some(l => l.textContent === "Peaks")
+          ? 1 : 0, 1, 0);
+    check("its popup: a floating dialog, shut, titled Peaks from, with Close (1 = yes)",
+          dlg.tagName === "DIALOG" && dlg.classList.contains("floating") && !dlg.open &&
+          P.byId("mt-peaks-title").textContent === "Peaks from" && P.byId("mt-peaks-close") ? 1 : 0, 1, 0);
+    check(`three choices, Four points a frame ticked before any state (${ticked()}) (1 = yes)`,
+          ticked() === "radio:samples:0 radio:parabola:0 radio:oversample:1" ? 1 : 0, 1, 0);
+    check("its information bubble gives each method's reading, cost and lag, and names True peak and OVER (1 = yes)",
+          ["0.44 dB", "0.031 dB", "−0.085 and +0.033 dB", "24 multiplies", "18 frames", "True peak", "OVER"].every(
+              s => allText(P.byId("mt-peaks-help")).includes(s)) ? 1 : 0, 1, 0);
+    check("the readings' information text points to the gear (1 = yes)",
+          allText(P.byId("mt-help")).includes("Peaks from, the gear beside Peaks") ? 1 : 0, 1, 0);
+    dlg.show = function () { this.open = true; };  // the stand-in's dialog: show() and close() as a browser's
+    dlg.close = function () { this.open = false; };
+    gear.fire("click");
+    check("the gear opens the popup with show(), not modal (1 = open)", dlg.open ? 1 : 0, 1, 0);
+    P.byId("mt-peaks-close").fire("click");
+    check("Close shuts it (1 = shut)", dlg.open ? 0 : 1, 1, 0);
+
+    P.socket.onopen();
+    P.deliver({type: "page", id: 7});
+    for (const reading of ["peak", "crest"]) {  // a Peak and a Crest factor panel after the four default ones
+        P.byId("mt-add-reading").value = reading;
+        P.byId("mt-add").fire("click");
+    }
+    const [, , pkpkP, , peakP, crestP] = P.panels();
+    const titles = () => P.panels().map(titleOf).join(" | ");
+    const st = more => P.deliver(Object.assign({type: "state", status: "engine running", level: "ok"}, more));
+    st({meters_layout: null, meters_peaks: "samples"});
+    check(`the gateway's Samples: the popup follows, the names plain (${titles()}) (1 = yes)`,
+          ticked() === "radio:samples:1 radio:parabola:0 radio:oversample:0" &&
+          titles() === "Ch 1 · RMS | Ch 1 · LAF | Ch 1 · Peak to peak | Ch 1 · Peak frequency | Ch 1 · Peak | " +
+                       "Ch 1 · Crest factor" ? 1 : 0, 1, 0);
+    P.byId("mt-tr-reading").value = "peak";  // a trend trace of the peak, logged by the gateway with its title
+    P.byId("mt-tr-reading").fire("change");
+    P.byId("mt-tr-add").fire("click");
+    const lastLog = () => {
+        const logs = P.sent.filter(m => m.type === "meters" && m.log_traces);
+        return logs.length ? logs[logs.length - 1].log_traces.map(t => t.title) : [];
+    };
+    check(`the trend's log names the trace 'Channel 1: peak' (${lastLog().join("; ")}) (1 = yes)`,
+          lastLog().includes("Channel 1: peak") ? 1 : 0, 1, 0);
+    st({meters_peaks: "oversample"});
+    check(`four points a frame: True peak to peak, True peak, True crest factor; the others unchanged (${titles()}) ` +
+          "(1 = yes)", titleOf(pkpkP) === "Ch 1 · True peak to peak" && titleOf(peakP) === "Ch 1 · True peak" &&
+          titleOf(crestP) === "Ch 1 · True crest factor" && titleOf(P.panels()[0]) === "Ch 1 · RMS" &&
+          ticked() === "radio:samples:0 radio:parabola:0 radio:oversample:1" ? 1 : 0, 1, 0);
+    check("the panel's tooltip and its Remove button name it so too (1 = yes)",
+          peakP.querySelector(".meter-title").title === "Channel 1: true peak" &&
+          peakP.querySelector(".meter-close").title === "Remove Ch 1 · True peak" ? 1 : 0, 1, 0);
+    const trueOptions = ["mt-add-reading", "mt-tr-reading"].map(id => P.byId(id).options.filter(
+        o => o.textContent.startsWith("True ")).length);
+    check(`both lists of readings name the six True … (${trueOptions.join(", ")}) (1 = six in each)`,
+          trueOptions.every(n => n === 6) ? 1 : 0, 1, 0);
+    check(`the trend's log is sent again with 'Channel 1: true peak' (${lastLog().join("; ")}) (1 = yes)`,
+          lastLog().includes("Channel 1: true peak") ? 1 : 0, 1, 0);
+    check("the trend's chip names it too (1 = yes)", P.byId("mt-tr-list").innerHTML.includes("Ch 1 · True peak (") ? 1 : 0,
+          1, 0);
+
+    // the user's choice: sent at once and named at once; a state built before the gateway read it does not undo it
+    P.ev("globalThis.__followNow = 5e6");
+    const before = P.sent.length;
+    boxes.forEach(b => { b.checked = b.value === "samples"; });  // a click on Samples, as a browser ticks a radio
+    boxes[0].fire("change");
+    const out = P.sent.slice(before).filter(m => m.type === "meters" && "peaks" in m);
+    check("choosing Samples sends {type: meters, peaks: samples} once (1 = yes)",
+          out.length === 1 && out[0].peaks === "samples" ? 1 : 0, 1, 0);
+    check("and the names are plain at once (1 = yes)", titleOf(peakP) === "Ch 1 · Peak" ? 1 : 0, 1, 0);
+    st({meters_peaks: "oversample"});
+    check("a state built before the gateway read the choice does not put Four points back (1 = yes)",
+          ticked() === "radio:samples:1 radio:parabola:0 radio:oversample:0" && titleOf(peakP) === "Ch 1 · Peak" ? 1 : 0,
+          1, 0);
+    st({meters_peaks: "samples"});
+    P.ev("globalThis.__followNow = undefined");
+    st({meters_peaks: "parabola"});
+    check("another page's or a preset's choice shows: A parabola ticked, the names True … (1 = yes)",
+          ticked() === "radio:samples:0 radio:parabola:1 radio:oversample:0" && titleOf(peakP) === "Ch 1 · True peak"
+          ? 1 : 0, 1, 0);
+
+    // OVER on the Peak panel of the channel whose interval has it, as CLIP is shown
+    P.deliver(metersMsg({over: true}));
+    check("OVER: the interval's true peak above full scale with no sample there marks the Peak panel alone (1 = yes)",
+          peakP.classList.contains("meter-over") && !crestP.classList.contains("meter-over") &&
+          !peakP.classList.contains("meter-clipped") ? 1 : 0, 1, 0);
+    clock += 0.1;
+    P.deliver(metersMsg());
+    check("the next interval without it clears the mark (1 = yes)", peakP.classList.contains("meter-over") ? 0 : 1, 1, 0);
+    const css = fs.readFileSync(path.join(WEB, "style.css"), "utf8");
+    check("style.css shows OVER as CLIP, after the title in the error colour (1 = yes)",
+          css.includes('.meter-over .meter-title::after { content: " OVER"; color: var(--error); font-weight: 600; }')
+          ? 1 : 0, 1, 0);
+
+    // the engine's refusal of this page's choice, in the toolbar's reply cell
+    st({meters_peaks: "parabola", meters_message: "",
+        meters_peaks_message: "peaks refused: method: 0 samples, 1 parabola, 2 4x",
+        replies: {meters_peaks_message: 7}});
+    check("a refusal of this page's choice shows in the reply cell, in the error colour (1 = yes)",
+          P.byId("mt-msg").textContent === "peaks refused: method: 0 samples, 1 parabola, 2 4x" &&
+          /status-error/.test(P.byId("mt-msg").className) ? 1 : 0, 1, 0);
+    st({meters_peaks: "parabola", meters_message: "", meters_peaks_message: "peaks refused: no meters",
+        replies: {meters_peaks_message: 3}});
+    check("another page's: not shown (1 = empty)", P.byId("mt-msg").textContent === "" ? 1 : 0, 1, 0);
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

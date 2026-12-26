@@ -133,6 +133,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_METERS_SET: return "METERS_SET";
     case CMD_METERS_RESET: return "METERS_RESET";
     case CMD_METERS_HARMONICS: return "METERS_HARMONICS";
+    case CMD_METERS_PEAKS: return "METERS_PEAKS";
     case CMD_REC_TRIGGER_SET: return "REC_TRIGGER_SET";
     case CMD_REC_TRIGGER_OFF: return "REC_TRIGGER_OFF";
     case CMD_ZOOM_SET: return "ZOOM_SET";
@@ -1426,6 +1427,7 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> corr_staged(kCorrMaxEntries, 0);
     int64_t corr_stage_load = -1;
     double meters_interval = 0.1;  // the meters' update interval, kept across a reopen of the input (Section 19)
+    uint32_t meters_peaks = MP_SAMPLES;  // how they read their peaks, as code 100 left it, kept likewise
     // The meters' harmonic readings as code 82 left them (Section 26.6), set again after a reopen of the input, and the
     // reference tone's phase last handed to them, which the main loop compares with the tone's published one.
     struct MetersHarmonicsKeep {
@@ -1578,10 +1580,13 @@ int main(int argc, char** argv) {
             lockin_stream_follow(&host, &live, &lockin_stream_rate);
             live_lockin_snapshot(&live);
         }
-        if (!live_meters_init(&live, kMetersSlot, meters_interval))  // the meters (Section 19)
+        if (!live_meters_init(&live, kMetersSlot, meters_interval)) {  // the meters (Section 19)
             std::printf("meters could not be set up\n");
-        else if (mh.on)  // their harmonic readings as they were; the main loop hands them the tone's phase again
-            live_meters_harmonics(&live, true, mh.window);
+        } else {
+            live_meters_peaks(&live, meters_peaks);  // their peaks as code 100 left them
+            if (mh.on)  // their harmonic readings as they were; the main loop hands them the tone's phase again
+                live_meters_harmonics(&live, true, mh.window);
+        }
         mh.sent = false;
         if (!live_persist_init(&live, kPersistSlot))  // the scope's persistence (Section 24)
             std::printf("scope persistence could not be set up\n");
@@ -3624,6 +3629,7 @@ int main(int argc, char** argv) {
                 // state, Leq or hold carries what was measured before the pause and no interval spans it; the harmonic
                 // readings as they were set, their reference handed over again by the main loop.
                 if (!live.meters_on && meters_interval > 0.0 && live_meters_init(&live, kMetersSlot, meters_interval)) {
+                    live_meters_peaks(&live, meters_peaks);
                     if (mh.on) live_meters_harmonics(&live, true, mh.window);
                     mh.sent = false;
                 } else {
@@ -3791,6 +3797,22 @@ int main(int argc, char** argv) {
                 live_meters_reset(&live);
                 reply(r, 0, "meters reset");
                 break;
+            case CMD_METERS_PEAKS: {  // how the meters read their peaks (interfaces.md, Section 19.3)
+                // Kept whether or not the bank runs or an input is open, as the interval is, and handed to the bank
+                // whenever it starts (above), so that the gateway's one code 100 per engine is enough; only an
+                // unknown method is refused.
+                if (r->iargs[0] < 0 || r->iargs[0] > MP_OVERSAMPLE) {
+                    fail(r, &status, 3, "method: 0 samples, 1 parabola, 2 4x");
+                    break;
+                }
+                meters_peaks = static_cast<uint32_t>(r->iargs[0]);
+                if (live_ready) live_meters_peaks(&live, meters_peaks);  // the bank's holds and steps start again
+                r->results[0] = static_cast<double>(meters_peaks);
+                reply(r, 0, meters_peaks == MP_OVERSAMPLE ? "peaks from four points a frame"
+                            : meters_peaks == MP_PARABOLA ? "peaks from a parabola through the samples"
+                                                          : "peaks from the samples");
+                break;
+            }
             case CMD_METERS_HARMONICS: {  // the meters' harmonic readings on or off (interfaces.md, Section 26.6)
                 int32_t code = 0;
                 const bool have = live_ready && live.meters.fs > 0.0;

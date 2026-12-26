@@ -43,6 +43,9 @@ constexpr uint32_t FLAG_ZERO_RUNS = 1u << 16;
 // A persistence picture whose bytes (after the zero-run coding, when bit 16 is set) are deflated in the zlib format:
 // the page inflates them first (picture_deflate.h; interfaces.md, Section 24.5).
 constexpr uint32_t FLAG_DEFLATE = 1u << 18;
+// A scope trace whose values hold m frames before and after the span, m in bits 24 to 31 (the engine's RESF_MARGIN;
+// interfaces.md, Section 8; framework_plan.md, Section 155.11): x0 is the span's first frame's, value m + i its frame i.
+constexpr uint32_t FLAG_MARGIN = 1u << 20;
 static const int kScopePoints = 131072;         // the engine's scope slot holds this many values per channel
 static const double kAutoTimeoutS = 0.25;
 static const double kSpectrumPublishS = 1.0 / 30.0;  // the shortest time between two spectra the engine publishes
@@ -677,8 +680,21 @@ static void send_engine_traces() {
             g_have_avg_res = true;
             g_res_avg_n = g_avg_res.number;
         }
-        std::string data = bin_header(KIND_SCOPE, h.channels, h.points, (h.flags & RESF_MINMAX) ? FLAG_MINMAX : 0, h.x0, h.dx);
-        bin_append_f32s(&data, g_scope_res.f32(), static_cast<size_t>(h.channels) * h.points);
+        uint32_t flags = (h.flags & RESF_MINMAX) ? FLAG_MINMAX : 0;
+        // the frames beyond each end of the span (RESF_MARGIN), their count in bits 24 to 31, from which the page
+        // reconstructs the span near its ends (Section 155.11); a count that does not fit (never at the engine's 20)
+        // sends the span alone
+        uint64_t margin = (h.flags & RESF_MARGIN) && h.points > h.trace_frames ? (h.points - h.trace_frames) / 2 : 0;
+        uint32_t skip = 0, points = h.points;
+        if (margin > 255) {
+            skip = static_cast<uint32_t>(margin);
+            points = h.points - 2 * skip;
+            margin = 0;
+        }
+        if (margin > 0) flags |= FLAG_MARGIN | static_cast<uint32_t>(margin) << 24;
+        std::string data = bin_header(KIND_SCOPE, h.channels, points, flags, h.x0, h.dx);
+        for (uint32_t c = 0; c < h.channels; ++c)
+            bin_append_f32s(&data, g_scope_res.f32() + static_cast<size_t>(c) * h.points + skip, points);
         gw_send_frame(V_SCOPE, data, static_cast<int64_t>(h.first_index), static_cast<int64_t>(h.end_index));
     }
     send_persist();

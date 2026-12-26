@@ -564,7 +564,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `input` | `action`: `raw`, `default`, `exclusive` or `asio` (code 60, the last with the mode 3), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer); with `raw`, `default`, `exclusive` or `asio`, `device`: an endpoint identifier from `devices`, or a driver's `asio:NAME` (empty: the same one), `rate` (Hz; absent or 0: as before) and `buffer` (ms, frames with `asio`; absent or 0: as before; -1: the default; `framework_plan.md`, Section 110.20). Section 17.3 |
 | `output` | `mode` (`shared`, `exclusive` or `asio`), `device` (an endpoint identifier or a driver's `asio:NAME`; empty: the same one), `rate` and `buffer` as for `input`: code 64; the tone and the sources stop. Section 17.6 |
 | `devices` | `action`: `refresh` (code 63) |
-| `meters` | `interval_s` (the update interval in s, 0.001 or more; 0 switches the meters off): code 80; or `action` `reset`: code 81; or `log_traces` (the page's trend traces, each `key`, `reading`, `ch`, `unit`, `weighting`, `time`, `title`), `log_s` (the length of the gateway's log, s, 10 to 3 600 000) or `log_clear` (true: delete the log) or `log_record` (true or false: Start saving or Stop saving, off when the gateway starts), Section 19.5. The gateway keeps the interval only when the engine accepts it and sends it again to an engine it finds later; the state's `meters_interval` is the interval in force and `meters_message` the reply to a refused interval or to a reset. Section 19 |
+| `meters` | `interval_s` (the update interval in s, 0.001 or more; 0 switches the meters off): code 80; or `action` `reset`: code 81; or `log_traces` (the page's trend traces, each `key`, `reading`, `ch`, `unit`, `weighting`, `time`, `title`), `log_s` (the length of the gateway's log, s, 10 to 3 600 000) or `log_clear` (true: delete the log) or `log_record` (true or false: Start saving or Stop saving, off when the gateway starts), Section 19.5. The gateway keeps the interval only when the engine accepts it and sends it again to an engine it finds later; the state's `meters_interval` is the interval in force and `meters_message` the reply to a refused interval or to a reset; or `peaks` (`samples`, `parabola` or `oversample`): how the meters read their peaks, code 100, which the gateway keeps in the state's `meters_peaks` (`oversample` at start) and in presets and sends to every engine with meters, `meters_peaks_message` being the reply to a refused one (Section 19.3). Section 19 |
 | `counters` | `action` `reset` with `streams` (`input`, `output` or `both`): the streams' health counters back to zero, code 66 (Section 8.4); the gateway's reply goes into the state's `counters_message` |
 | `impedance` | the impedance page (Section 13.1), `action`: `settings` with any of `mode` (`series` or `shunt`), `u1`, `u2` (the inputs read as $U_1$ and $U_2$, from 0), `input_type` (`mic`, `line`, `instrument` or `custom`), `input_ohm` (the resistance in ohms that `custom` stands in with, a number above 0; written into the state once entered; impedance_plan.md, Section 9.2), `outputs` (mask), `dbfs`, `low_hz`, `high_hz`, `points` (2 or more), `settle_ms`, `dwell_ms`, `r` and `std` (the reference resistor and the load standard: `ohm`, `extra` (`none`, `c` or `l`), `c_pf`, `l_nh`), `skip` (`thru`, `open`, `short`, `load`: true to skip), `interp` (`linear` or `pchip`), `spot_hz`, `spot_tau`; `measure` with `role` (`thru`, `open`, `short`, `load` or `device`): a stepped sine, code 70; `cancel` (code 71); `clear` with `role` (`device` from the Sweep panel's Clear, after a question; impedance_plan.md, Section 9.4); `spot_start` (with the settings) and `spot_stop`; `spot_clear` (the Spot reading's ×: code 65 starts the statistics of the spot's two demodulators again while the spot runs; impedance_plan.md, Section 9.5); `set_save` with `name` and `comment`; `set_load` with `name` and `keep_thru`; `set_delete` with `name`; `set_import` with `data` (a set as exported) and `name` |
 | `impedance_ts` | loudspeaker Thiele–Small extraction on the impedance page (Section 13.1; `framework_plan.md`, Section 49), `action`: `capture_free`, `capture_loaded`, `clear_free`, `clear_loaded`, `clear_all`, `hello`, or `settings` (`method`: `free`, `mass` or `box`; `fit_mode`: `model` or `three_point`; optional positive numbers or null `re_ohm`, `diameter_mm`, `sd_cm2`, `added_mass_g`, `box_volume_l`) |
@@ -581,7 +581,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `impedance_status` | when the FRA's status changes, to pages that show the `impedance` view | the fields of `fra_status` and `role`, the step or the device the run measures for this page (null for a run of the FRA page) |
 | `impedance_spot` | with each lock-in snapshot while the spot mode runs | `freq_hz`, `settled`, `overload`, `ref_missing`, `now` and `mean` (the quantities of Eq. 27 from the latest ratio and from its mean over the statistics window), `z_re`, `z_im`, `spread_ohm` (the ratio's standard deviation carried to $Z$ to first order), `window_s`, `flags`, `used`, `time` |
 | `impedance_ts` | after any `impedance_ts` action and to a page that newly shows the `impedance` view | `cfg` (`method`, `fit_mode`, `re_ohm`, `diameter_mm`, `sd_cm2`, `added_mass_g`, `box_volume_l`), `free` and `loaded` (null or `{run, measured_at, points, f_lo, f_hi}`), `result` (null or extracted T/S parameters: `ok`, `tier`, `method_used`, `fit_used`, `re_source`, `used_lr2`, `rms_error_pct`, `re_ohm`, `fs_hz`, `zmax_ohm`, `r0`, `f1_hz`, `f2_hz`, `qms`, `qes`, `qts`, `le_mh`, `le_1k_mh`, `le_10k_mh`, `r2_ohm`, `l2_mh`, `ebp_hz`, loaded resonance fields, `compliance_shift_pct`, `sd_cm2`, `mms_g`, `cms_mm_per_n`, `rms_kg_per_s`, `vas_l`, `bl_tm`, `eta0_pct`, `spl_1w_db`, `spl_283v_db`, `warnings`, and overlay arrays `fit_f`, `fit_abs`, `fit_phase_deg` plus `fit_loaded_*`), `message`, `level` |
-| `meters` | when the engine has published a newer result, at most at the gateway's update rate, to pages that show the `meters` view; with an interval shorter than the gateway's update period, only the newest interval is sent | `first_index`, `end_index` (the interval's capture indices), `sample_rate`, `interval_s`, `channels` (per input channel, from the row of Section 19.2: `rms`, `mean`, `ac_rms`, `peak`, `max`, `min`, `pkpk` (FS), `crest`, `peak_hold`, `max_hold`, `min_hold` (FS), `leq_seconds`, `interval_s`, `levels` with `zf`, `zs`, `af`, `as`, `cf`, `cs`, `zeq`, `aeq`, `ceq`, `zfmax`, `afmax`, `cfmax` (dB re a full-scale sine; `null` for a mean square of zero), `valid`, `break`, `clipped`) |
+| `meters` | when the engine has published a newer result, at most at the gateway's update rate, to pages that show the `meters` view; with an interval shorter than the gateway's update period, only the newest interval is sent | `first_index`, `end_index` (the interval's capture indices), `sample_rate`, `interval_s`, `channels` (per input channel, from the row of Section 19.2: `rms`, `mean`, `ac_rms`, `peak`, `max`, `min`, `pkpk` (FS), `crest`, `peak_hold`, `max_hold`, `min_hold` (FS), `leq_seconds`, `interval_s`, `levels` with `zf`, `zs`, `af`, `as`, `cf`, `cs`, `zeq`, `aeq`, `ceq`, `zfmax`, `afmax`, `cfmax` (dB re a full-scale sine; `null` for a mean square of zero), `valid`, `break`, `clipped`, `over`: a true peak above full scale while no sample reached it, Section 19.2), `peaks` (`samples`, `parabola` or `oversample`: how the interval's peaks were read, the row's column 36) |
 | `out_readout` | five times a second, to pages that show `out_scope` or `out_spectrum` | `channels` (per output channel: the waveform measurements of Section 18 over the newest `seconds` of output, `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz` (from the crossings, with the preview spectrum's strongest line as the hint, as the main page's readout has it), with `peak`, the largest magnitude; and from the preview's spectrum `tone_hz` and `tone_dbfs`, the strongest line above 10 Hz as for `peaks` below), `seconds` (0.5 once that much output has been read), `triggered`, `segments` (FFT frames in the average), `missed_frames` (output frames the gateway's reader lost), `bin_hz`, `enbw_bins`. The preview's settings travel in `state`, field `preview`: the fields of the `preview` message, with `open` (true while the gateway reads the output ring for a page), `rate` and `bin_hz` while it is open |
 | `readout` | five times a second, to the connections that show the view `readout`, and built only while one does | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `engine_missed_frames` (the input frames the engine's live analysis lost, from the results mapping's header, Section 10; 0 without a results mapping; framework_plan.md, Section 134.4), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `rate` (the input's sample rate the measurements were taken at, in Hz, or null without them; the Meters page's periodicity, Section 19.6), `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `noise_a_dbfs`, `snr_a_db`, `dynamic_range_db`, `dynamic_range_a_db`, `intermod` (None, or `method`, `f_low_hz`, `f_high_hz`, `level_low_dbfs`, `level_high_dbfs`, `imd_pct`, `imd_db`, `d2_pct`, `d3_pct`, `products` [`freq_hz`, `order`, `dbc`]), `band_hz`; Section 18) |
 | `fra_reply` | to the page that sent a `fra` `start` or `cancel` | `action`, `ok`, `message` (the engine's reply), `warning` (other signals on the driven outputs, Section 8.5), and after an accepted start `run` and `total` (the steps or stages), else null |
@@ -611,7 +611,7 @@ header, little-endian:
 | 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1), 7 the scope's persistence picture (Section 24.5), 8 the histogram of the samples (Section 29), 9 the X–Y window's picture (Section 33.5), 10 the zoom spectrum's average and record in progress and 11 its rows (Section 40.4) |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
-| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5); bit 17, persistence picture: its fade, rate and rows touched follow, and its bytes start at 88 (Section 24.5); bit 18, persistence picture: its bytes (zero-run coded when bit 16 is set) are deflated in the zlib format, to be inflated first (Section 24.5); bit 19, X-Y picture: the frames it holds follow the rows touched as a 64-bit float, and its bytes start at 96 (Sections 24.5 and 33.5) |
+| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it). Bits 0 to 15 are for what the engine's results carry (a persistence picture passes the engine's result flags as they are); the gateway's own flags start at bit 16: bit 16, persistence picture, its bytes are zero-run coded (Section 24.5); bit 17, persistence picture: its fade, rate and rows touched follow, and its bytes start at 88 (Section 24.5); bit 18, persistence picture: its bytes (zero-run coded when bit 16 is set) are deflated in the zlib format, to be inflated first (Section 24.5); bit 19, X-Y picture: the frames it holds follow the rows touched as a 64-bit float, and its bytes start at 96 (Sections 24.5 and 33.5); bit 20, scope (kind 1), never with bit 0: the values hold $m$ frames before the span and $m$ after it, $m$ in bits 24 to 31 (20 from the engine), so that `points` counts the span's frames and $2m$ and `x0` stays the time of the span's first frame, value $m + i$ lying at $x_0 + i\,\Delta x$ (the engine's result flag bit 11, Section 10; framework_plan.md, Section 155.11) |
 | 16 | `x0` | 64-bit float | Scope: time of the first value in s, relative to the trigger; spectrum: frequency of the first bin in Hz |
 | 24 | `dx` | 64-bit float | Spacing of the values in s or Hz |
 
@@ -621,6 +621,13 @@ position set (the main page's `tpos` × span; the preview's tenth of its span), 
 trace at its own `x0` on that axis: the trace moves by the fraction and keeps its crossing on t = 0, while the axis,
 its grid and the t = 0 line stand still. An axis taken from each trace's `x0` would cancel the fraction and move
 the t = 0 line by up to one frame instead (`page_logic_check.js` checks both).
+
+A scope trace of samples comes with 20 frames before its span and 20 after it (flag bit 20 above), unless they were not
+all in the input's ring, a break lies among them or the engine's slot cannot hold them. The main page draws the
+band-limited waveform between the samples from them, near the span's ends as well as inside it (Section 9.13), and
+keeps the span's values as the trace for everything else: the cursor's readout, the X–Y window and the persistence. A
+program that reads the frames leaves them out as Section 39.5 shows. The gateway would send the span alone for $m$
+above 255, which the engine's 20 never reach.
 
 A lock-in message (kind 4) carries the lock-in stream's new frames as the gateway's reader got them: `channels` is
 24 (the frame of Section 16.2: $X$ and $Y$ of demodulators 1 to 8, in that order, then four values of each of the two
@@ -2951,17 +2958,34 @@ the critical point of Loop margins; the Impedance page gives the corrected imped
 T/S fit's while they are ticked, in ohms with prefixes. Checks: `frontend/checks/nyquist_popup_check.js`, the two pages'
 Node checks and `frontend/checks/nyquist_popup_render_check.py` (framework_plan.md, Section 144.7).
 
-### 9.13 The scope's trace as lines or as dots
+### 9.13 The scope's trace: the band-limited curve, lines or dots
 
-The user asked for a dots display as a first step towards a better scope trace. The Scope panel's list Draw (`sdraw`,
-remembered by the browser as the panel's other lists are) chooses how a trace is drawn: Lines, the default, joins the
-values with straight lines as before; Dots draws each value as a square of 2 px in the channel's colour, with nothing
-between, so that the samples themselves are seen. At short spans they lie several pixels apart, and the lines between
-them are not what the input held. A frame of minimum-maximum pairs (a span of more frames than twice the plot's width,
-Section 10) is drawn as each pair's minimum and maximum, two dots in each pixel column. The choice is the page's alone:
-the engine, the gateway, the persistence picture, the cursor's readout and the measurements are unchanged. The code is
-`scopePath` in `frontend/web/plot.js`; `page_logic_check.js` checks a square for every value of every channel shown,
-for samples and for minimum-maximum pairs, and none with Lines.
+The user asked for a dots display as a first step towards a better scope trace, and then for the waveform between the
+samples (framework_plan.md, Section 155). The Scope panel's list Draw (`sdraw`, remembered by the browser as the
+panel's other lists are) chooses how a trace is drawn:
+
+- Auto, the default, draws the band-limited waveform that the samples stand for wherever the trace came with the frames
+  beyond its span's ends (Section 8, flag bit 20), which the engine sends with samples, up to two frames a pixel. Three
+  half-band steps take the samples to eight points a frame: Kaiser-windowed sincs of 32, 8 and 6 taps ($H$ = 16, 4 and
+  3; $\beta$ = 5, 7 and 7.25), each read at the half points of the stream before it and normalised to a gain of 1 at
+  0 Hz. A Catmull-Rom cubic between those points then gives two points a pixel. Up to $0.45 f_s$ the curve stays
+  within about $6.5 \times 10^{-3}$ of the waveform (0.057 dB). The cubic's error is set by the band and not by the
+  pixels, so a trace zoomed far in stays as exact. A trace of minimum-maximum pairs, or one without those frames, is
+  drawn as by Lines.
+- Auto and dots draws the same curve and each sample on it as a square.
+- Lines joins the values with straight lines, as before.
+- Dots draws each value as a square of 2 px in the channel's colour, with nothing between, so that the samples
+  themselves are seen.
+
+At short spans the samples lie several pixels apart, and the lines between them are not what the input held; the curve
+is, for a signal below half the sample rate, with the ringing next to a step that a band-limited waveform has. A frame
+of minimum-maximum pairs (a span of more frames than twice the plot's width, Section 10) is drawn as each pair's
+minimum and maximum, two dots in each pixel column. The choice is the page's alone: the engine, the gateway, the
+persistence picture, the cursor's readout and the measurements keep the samples. The code is `scopePath` and
+`scopeCurvePath` in `frontend/web/plot.js` and `frontend/web/bandlimit.js`. `page_logic_check.js` checks the list's
+order and default, a frame with frames beyond its span split into the span and the whole, the curve against tones at
+0.2 and $0.43 f_s$ (largest error $1.1 \times 10^{-3}$ of the amplitude), two points a pixel, the squares of Auto and
+dots and of Dots, and Lines' drawing for a frame without those frames and for pairs.
 
 ### 9.14 The spectrogram drawn by WebGL2
 
@@ -3018,7 +3042,7 @@ The diagnostic `layout_dump.cpp` should print them for clients in other language
 | Offset | Field | Type | Content |
 |---|---|---|---|
 | 0 | `magic` | 8 bytes | `SCMRES01`, written last, so a reader that sees it sees a complete header |
-| 8 | `layout_version` | 32-bit unsigned | 8 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5; version 8 added `PersistResultInfo`'s `frames_held`, Sections 24.4 and 33.5; version 9 fills it in the scope's pictures too, the traces the picture holds, Section 24.4 and plan Section 81; version 10 gives each step of the stepped sine its own dwell and adds `FraResultInfo`'s `dwell_max_s`, Section 13 and plan Section 90; version 11 added slot 11, `rec_trigger`, after the others, Section 15.6; version 12 added slot 12, `zoom`, after the others, Section 40.1; version 13 gave the `fra` slot two rows more, the drive of each point and the automatic level's mark, Section 13.11). The current version is 13 |
+| 8 | `layout_version` | 32-bit unsigned | 8 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5; version 8 added `PersistResultInfo`'s `frames_held`, Sections 24.4 and 33.5; version 9 fills it in the scope's pictures too, the traces the picture holds, Section 24.4 and plan Section 81; version 10 gives each step of the stepped sine its own dwell and adds `FraResultInfo`'s `dwell_max_s`, Section 13 and plan Section 90; version 11 added slot 11, `rec_trigger`, after the others, Section 15.6; version 12 added slot 12, `zoom`, after the others, Section 40.1; version 13 gave the `fra` slot two rows more, the drive of each point and the automatic level's mark, Section 13.11; version 14 added slot 13, `correlation`, after the others, Section 41; version 15 lets a scope result hold frames beyond its span's ends, flag bit 11, and gives a meters row its peak method in column 36 and an over in its flags' bit 3, Sections 10 and 19.2). The current version is 15 |
 | 12 | `slot_count` | 32-bit unsigned | Result slots in use |
 | 16 | `total_bytes` | 64-bit unsigned | Size of the mapping |
 | 24 | `engine_pid` | 32-bit unsigned | Process ID of the engine |
@@ -3051,7 +3075,7 @@ the stream has channels, for the cross-spectrum. A slot is a 64-byte control blo
 | 16 | `kind` | 32-bit unsigned | As in the slot directory |
 | 20 | `channels` | 32-bit unsigned | Channels in the values (all channels of the stream) |
 | 24 | `points` | 32-bit unsigned | Values per channel |
-| 28 | `flags` | 32-bit unsigned | Bit 0: minimum-maximum pairs; bit 1: triggered; bit 2: the frames used contain a break; bit 3: the linear average is complete; bit 4: the scope has taken its single trace and waits to be armed; bit 5: the last row is the cross-spectrum of a channel pair, and `channels` counts it; bit 6: the average is held, and this result stays until it continues; bit 10, with bit 5: channel $b$ of the pair is taken with the opposite sign, $G_{ab} = -X_a^{*} X_b$, in the cross row and in the correlations (framework_plan.md, Section 85.6) |
+| 28 | `flags` | 32-bit unsigned | Bit 0: minimum-maximum pairs; bit 1: triggered; bit 2: the frames used contain a break; bit 3: the linear average is complete; bit 4: the scope has taken its single trace and waits to be armed; bit 5: the last row is the cross-spectrum of a channel pair, and `channels` counts it; bit 6: the average is held, and this result stays until it continues; bit 10, with bit 5: channel $b$ of the pair is taken with the opposite sign, $G_{ab} = -X_a^{*} X_b$, in the cross row and in the correlations (framework_plan.md, Section 85.6); bit 11, scope: the values hold (`points` − `trace_frames`)/2 frames before the span and as many after it (layout version 15; framework_plan.md, Section 155.11) |
 | 32 | `first_index` | 64-bit unsigned | Input index of the first frame used |
 | 40 | `end_index` | 64-bit unsigned | Input index after the last frame used |
 | 48 | `trigger_time` | 64-bit float | Scope: the trigger as a fractional input index; for an untriggered trace, the place where the trigger would be |
@@ -3066,7 +3090,7 @@ the stream has channels, for the cross-spectrum. A slot is a 64-byte control blo
 | 104 | `enbw_bins` | 64-bit float | Spectrum: the window's equivalent noise bandwidth in bins |
 | 112 | `nfft` | 32-bit unsigned | Spectrum: segment length in frames |
 | 116 | `trigger_channel` | 32-bit unsigned | Scope |
-| 120 | `trace_frames` | 64-bit unsigned | Scope: frames in the trace before any reduction to pairs |
+| 120 | `trace_frames` | 64-bit unsigned | Scope: frames in the trace before any reduction to pairs; with flag bit 11, the span's frames alone |
 | 128 | `cross_form` | 32-bit unsigned | Spectrum: 0 no cross row, 1 the magnitude $\lvert G_{ab} \rvert$, 2 the real part $\max(\mathrm{Re}\,G_{ab}, 0^+)$, 3 and 4 the correlation against lag (Section 30.1), 5 the real part with its sign, linear (plan Section 96) |
 | 132 | `cross_a` | 32-bit unsigned | Spectrum: channel $a$ of the pair, $G_{ab} = X_a^{*} X_b$ |
 | 136 | `cross_b` | 32-bit unsigned | Spectrum: channel $b$ |
@@ -3101,6 +3125,11 @@ channels compares with the channels' rows, and $-300$ where the value is not pos
 real part with its sign as the linear value whose $10 \log_{10}$ form 2 would write, $2\,\mathrm{Re}\,G_{ab}$ in FS² in
 the power scaling ($\mathrm{Re}\,G_{ab}$ in FS²/Hz in the density scaling), so that the main page's linear Level axis can
 draw it below zero (plan Section 96).
+
+**Frames beyond the span.** With flag bit 11 a scope result's values start $m$ frames before its span, where
+$m = (\mathrm{points} - \mathrm{trace\_frames})/2$; `first_index`, `end_index`, `x0` and `trace_frames` stay the span's,
+so that value $m + i$ lies at $x_0 + i\,\Delta x$, the span's frame $i$, and the last $m$ values follow the span.
+`frontend/scm_client/results.py`'s `Result.span()` gives the span's values alone.
 
 **Rates.** The engine's processing thread polls the stream every few milliseconds. It publishes at most one scope trace
 per poll, the earliest that is ready, and a spectrum whenever new segments have entered the average, but not more
@@ -3138,6 +3167,13 @@ the stream is not taken, and after a trigger is taken, triggers within `holdoff`
 trigger waits for its frames after the trigger, later triggers are ignored too, so the engine shows the first trigger
 after each trace. A trace longer than the result's `max_points` values is reduced to `max_points` / 2
 minimum-maximum pairs, so the gateway can ask for twice the plot's width in pixels and send what it receives.
+
+The live processor gives the trigger the stream only up to 20 frames before its newest frame (`kScopeMargin` in
+`engine/src/live.h`), so that the 20 frames after each trace's span are in the ring when the trace is published: a
+free-running or untriggered trace ends 20 frames, 0.42 ms at 48 kHz, before the newest. A trace of samples is published
+with 20 frames before its span and 20 after it (flag bit 11, Section 10) when the frames before it are still in the
+ring, no break lies among them and the slot holds them all; a trace of minimum-maximum pairs never has them
+(framework_plan.md, Section 155.11).
 
 ### 11.2 The spectrum
 
@@ -5661,6 +5697,22 @@ the standard's table. The levels and amplitudes stay in full-scale units in the 
 factor, in the gateway or the page, and changes nothing here. A break in the capture stream (a session start) marks
 the interval that holds it; the filters and the averages run on across it.
 
+**Peaks between the samples.** Code 100 (Section 19.3) sets how the peak, the maximum, the minimum, the peak to peak,
+the crest factor and the three holds are read (framework_plan.md, Sections 155.7 and 155.11). With the samples (0) they
+are as in the table above. With a parabola (1), each sample above both its neighbours (below both, for the minimum) adds
+the vertex of the parabola through the three (the plan's Eq. 549), one frame late. With four points a frame (2), each
+channel's samples are interpolated in two half-band steps, a Kaiser-windowed sinc of 32 taps ($H = 16$, $\beta = 5$) at
+the half points of the samples and one of 8 taps ($H = 4$, $\beta = 7$) at those of the 2× stream, each normalised to a
+gain of 1 at 0 Hz, and each of the four points a frame that lies above or below both its neighbours adds the vertex of
+its parabola. These points come 18 frames ($16 + 2$) late, so an interval's true peaks are those of the points from 18
+frames before its first frame to 18 before its last; after a break the steps start afresh, and their first frames are
+read as samples. The interval's maximum is the larger of its largest sample and its largest vertex, the minimum likewise
+the smaller, the peak the larger magnitude of the two, the peak to peak their difference and the crest factor the peak
+over the rms; the holds take the same values. A new method starts the holds and the steps again. A single peak then
+reads within $-0.085$ and $+0.033$ dB of the true peak up to $0.45 f_s$ by four points a frame, where the samples read
+down to $-16.1$ dB and the parabola down to $-12.7$ dB (the plan's Table 371). The rms values, the mean, the sound
+levels and the clip flag stay the samples'.
+
 ### 19.2 The meters slot
 
 The results mapping (Section 10) has a sixth slot, `meters` (slot 5), of kind 6, with `max_channels` equal to the
@@ -5671,16 +5723,17 @@ interval asked for, in seconds. The engine publishes one result at the end of ea
 
 | Column | Content |
 |---|---|
-| 0 | Flags: bit 0 valid, bit 1 the interval held a break in the data, bit 2 a sample reached full scale (magnitude 1) |
-| 1 to 8 | rms, mean, ac rms, peak, maximum, minimum, peak to peak (FS), crest factor |
+| 0 | Flags: bit 0 valid, bit 1 the interval held a break in the data, bit 2 a sample reached full scale (magnitude 1), bit 3 the true peak of a parabola or of four points a frame exceeded full scale while no sample reached it (layout version 15) |
+| 1 to 8 | rms, mean, ac rms, peak, maximum, minimum, peak to peak (FS), crest factor; the last five read as column 36 says |
 | 9 to 14 | $L_\mathrm{ZF}$, $L_\mathrm{ZS}$, $L_\mathrm{AF}$, $L_\mathrm{AS}$, $L_\mathrm{CF}$, $L_\mathrm{CS}$ at the end of the interval (dB re a full-scale sine) |
 | 15 to 17 | $L_\mathrm{Zeq}$, $L_\mathrm{Aeq}$, $L_\mathrm{Ceq}$ since the reset |
 | 18 to 20 | $L_\mathrm{ZFmax}$, $L_\mathrm{AFmax}$, $L_\mathrm{CFmax}$, the largest Fast levels since the reset |
-| 21 to 23 | Peak hold, maximum hold, minimum hold since the reset (FS) |
+| 21 to 23 | Peak hold, maximum hold, minimum hold since the reset (FS), read as column 36 says |
 | 24 | Time integrated since the reset (s) |
 | 25 | Length of this interval (s) |
 | 26 to 35 | The harmonic readings of Section 26.6 (from layout version 3; zero while they are off) |
-| 36 to 47 | Zero, room for later columns |
+| 36 | How the row's peaks were read (code 100): 0 the samples, 1 a parabola through them, 2 four points a frame and a parabola (layout version 15; zero before) |
+| 37 to 47 | Zero, room for later columns |
 
 The symbols follow IEC 61672-1: $L$, then the frequency weighting (A, C or Z), then the time weighting (F for Fast,
 S for Slow), with "eq" for the equivalent level and "max" for the largest. `frontend/scm_client/meters.py` decodes a
@@ -5688,13 +5741,15 @@ result into the message of Section 8.
 
 ### 19.3 Commands
 
-These codes extend the table of Section 5. The engine fails both with "no meters" while it has no live processor.
+These codes extend the table of Section 5. The engine fails codes 80 and 81 with "no meters" while it has no live
+processor; code 100's method it keeps even then.
 
 | Code | Name | Target | Arguments | Results | Effect |
 |---|---|---|---|---|---|
 | 80 | `METERS_SET` | none | `args[0]` the interval (s); 0 or less switches the meters off; between 0 and 0.001 it is taken as 0.1 | `results[0]` the interval in force (s; 0 when off), `results[1]` its length in frames | Sets the interval and starts the current one again; Leq, the largest levels and the holds go on. Switching the meters on from off starts the bank afresh, as an open of the input does: Leq, the largest levels, the holds, the time weightings and the weighting filters from nothing, and the harmonic readings as code 82 left them, their reference handed over again. The engine executable keeps the interval for an input it opens again |
 | 81 | `METERS_RESET` | none | none | none | Starts Leq, the largest Fast levels and the holds again |
 | 82 | `METERS_HARMONICS` | none | as in Section 26.6 | as in Section 26.6 | Switches the meters' harmonic readings on or off (Section 26.6) |
+| 100 | `METERS_PEAKS` | none | `iargs[0]` 0 the samples, 1 a parabola through them, 2 four points a frame and a parabola | `results[0]` the method | Sets how the meters read their peaks (Section 19.1) and starts the holds and the steps again. The engine executable keeps the method whether or not the bank runs or an input is open, and gives it to the bank whenever the bank starts; an unknown method is refused (result code 3) |
 
 The bank is on only while a page uses it. While the meters are on, the engine runs the A and C filters and the two time
 weightings on every sample of every channel, whether or not anyone reads the results: 5.5 % of the engine's time,
@@ -5708,6 +5763,12 @@ keeps the bank as it was). The interval a page set and the harmonic setting stay
 gateway reads the meters slot to compute with: the recorder, the Calibration page and the sweeps do not use it. The
 Files page's `meters` trace and the snapshot take the newest interval in the slot, which, while the bank is off, is the
 one published before it went off, its `first_index` and `end_index` telling when it was measured.
+
+The gateway keeps the Meters page's choice of peaks in the state's `meters_peaks` (`oversample` at start, the user's
+default) and sends code 100 once to every new results mapping that has a meters slot, whatever the bank, and at once
+when a page changes it, so that the engine, which starts with the samples, has it before the bank comes on. A refusal
+is kept in `meters_peaks_message`, shown by the page that asked, and is not repeated until the setting or the mapping
+changes. A preset keeps the choice as its meters section's `peaks` (`preset_file_format.md`, Section 7.6).
 
 A page that asks for the meters gets fresh ones. The bank restarts from nothing, and the gateway sends the pages no
 interval the slot held before the command that switched it on, so the first meters message comes one interval after the
@@ -5723,7 +5784,9 @@ Checks: `meters_checks` (engine diagnostics) feeds a bank a loud tone, pauses it
 whose first interval holds no break and the quiet tone's Leq, peak hold and rising time weightings, where a bank kept
 across the pause still reads near the loud tone's Slow level; `meters_check` (gateway) follows codes 80 and 82 and the
 meters messages to the pages as pages show the meters or not, through a stand-in for the engine and a meters slot of
-its own.
+its own. `meters_checks` also reads single peaks by each method against the plan's Table 371, the over flag, the 18
+frames' lag, a break and a change of method; `meters_check`'s part 4 follows code 100, the decoded `over` and `peaks`
+and the meters' table, and `preset_check` the choice's round trip through a preset.
 
 ### 19.4 The Meters page
 
@@ -5761,6 +5824,18 @@ for a sound level ("Ch 1 · LAF") and spells the reading out in its tooltip. Che
 runs the script in Node against a stand-in document; `meters_page_render_check.py` runs the page in a headless Edge
 against the engine and the gateway.
 
+The toolbar's group Peaks holds a gear, the Settings glyph as on the other pages' gears, that opens the popup Peaks
+from, not modal (`show()`; Close and Escape shut it), with three choices: Samples, A parabola through the samples, and
+Four points a frame and a parabola, the default. Its information icon gives each one's reading of a single peak, its
+cost and its lag (framework_plan.md, Table 371). A choice goes to the gateway at once (`peaks`, Section 8), and the
+popup follows the state's `meters_peaks` from any page or a preset. While it is not Samples, the six readings it
+changes are named True peak, True maximum, True minimum, True peak to peak, True crest factor and True peak hold: in the
+panels' titles and tooltips, the lists of readings, the trend's chips and the traces' names in the trend's CSV. The
+toolbar's Save CSV table and a snapshot's name the rows likewise, add an `over` row and give the method as `peaks`. A
+Peak panel shows OVER after its title, in the error colour as CLIP, for an interval whose true peak exceeds full scale
+while no sample reached it (the message's `over`). The engine's refusal shows in the toolbar's reply cell, as one of
+the interval or the reset does. `meters_page_check.js` checks the gear, the names, OVER and the refusal.
+
 The bottom of the page holds a trend plot in a folding box: chosen readings as traces against time. A trace is added
 from the box's own controls (channel, reading, the weighting and time weighting of a sound level, unit) or with a
 panel's "Add to trend" button, and removed with the "×" beside its name, titled "Remove <trace>"; a panel is removed
@@ -5787,13 +5862,13 @@ The Units choice has its information icon.
 Reset Leq and holds and its icon form one group; the Units list is 11 em wide, its longest option, "Pascals (dB SPL,
 Pa)", with the list's arrow and padding in a font up to 6 % wider. Under the toolbar a status strip of two lines of
 three fixed cells holds the time Leq and Max (Fast) have run ("Leq and Max (Fast) over 12.3 s", or "no data since …" in
-the error colour), "a break in the data" (caution colour, held 5 s), the units warning, the interval or reset refusal,
-the harmonics refusal, and the Snapshot reply; each is cut, with its text as title. The input's clipping is the header's
-badge. A panel's "held" has its own slot in its head; its number's size follows the panel's width (a container query),
-up to 32 px. The harmonics table keeps its header and a row per channel, with any message in the channel's row, and its
-columns read "2nd (dBc)" to "5th (dBc)". The trend keeps room for two rows of chips; a trace without an axis keeps its
-chip in the disabled colour, the reason in its title. A sound level's lists are labelled Weighting and Time; Save CSV
-says nothing on success; the plot's margins hold its tick labels.
+the error colour), "a break in the data" (caution colour, held 5 s), the units warning, the interval's, reset's or
+peaks' refusal, the harmonics refusal, and the Snapshot reply; each is cut, with its text as title. The input's clipping
+is the header's badge. A panel's "held" has its own slot in its head; its number's size follows the panel's width (a
+container query), up to 32 px. The harmonics table keeps its header and a row per channel, with any message in the
+channel's row, and its columns read "2nd (dBc)" to "5th (dBc)". The trend keeps room for two rows of chips; a trace
+without an axis keeps its chip in the disabled colour, the reason in its title. A sound level's lists are labelled
+Weighting and Time; Save CSV says nothing on success; the plot's margins hold its tick labels.
 
 ### 19.5 The trend's log kept by the gateway
 
@@ -7604,7 +7679,7 @@ change as the ninth results slot (layout version 3). The new columns:
 | 30 | THD from harmonics 2 to 10 (dB) |
 | 31 to 34 | Harmonics 2 to 5 (dBc) |
 | 35 | Periods used (0 for Hann) |
-| 36 to 47 | Zero, room for later columns |
+| 36 to 47 | Zero, room for later columns (column 36 holds the peaks' method from layout version 15, Section 19.2) |
 
 **As built (engine).** `meters_harmonics_set`, `meters_harmonics_reference` and `meters_harmonics_problem` in
 `engine/src/meters.h`; the meters add the sums of Section 26.2's fit frame by frame in `meters_feed`. Code 82 takes any
@@ -8251,6 +8326,10 @@ holds the traces as before. Both carry `ScopeResultInfo` at byte 152 (each kind'
 | 180 | `count` | 32-bit unsigned | As code 48's `iargs[2]` |
 | 184 | `held` | 32-bit unsigned | 1 while stopped |
 | 188 | `complete` | 32-bit unsigned | 1 when a linear average of `count` records is complete |
+
+The average is kept over the span and the 20 frames beyond each end of it (Section 11.1): slot 0's averaged trace of
+samples carries them with flag bit 11 as a trace does, and slot 9 holds the span's $S$ frames alone (framework_plan.md,
+Section 155.11).
 
 Bit 18 of code 33's `iargs[2]` asks for the spectrum's vector average (Eq. 215 of the plan), with the linear, exponential
 or latest-frame average code and only with the triggered spectrum (bit 16); peak hold or untriggered frames are refused
@@ -9355,9 +9434,11 @@ A frame's header is the 32 bytes of Section 8's table, little-endian: `kind`, `c
 header is followed by `channels` × `points` 32-bit floats, channel after channel: samples in full scale for the scope,
 dB re full scale for the spectrum, value $k$ of a row at $x_0 + k\,dx$ (seconds from the trigger, or hertz). With flag
 bit 0 the scope's values are minimum-maximum pairs, alternating, `points` twice the pairs and pair $k$ at
-$x_0 + k\,dx$; with flag bit 1 a spectrum's last row is the cross-spectrum of the channel pair. The other kinds' layouts
-are those of Section 8 (spectrogram rows and the lock-in's frames) and Sections 24.5, 29 and 33.5 (the pictures and the
-histogram). In Python:
+$x_0 + k\,dx$; with flag bit 1 a spectrum's last row is the cross-spectrum of the channel pair. With flag bit 20
+(1048576) a scope trace of samples also holds $m$ frames before its span and $m$ after it, $m$ in bits 24 to 31: values
+$m$ to $\mathrm{points} - m - 1$ of a row are the span, value $m + k$ at $x_0 + k\,dx$ (Section 8). The other kinds'
+layouts are those of Section 8 (spectrogram rows and the lock-in's frames) and Sections 24.5, 29 and 33.5 (the pictures
+and the histogram). In Python:
 
 ```python
 import struct
@@ -9365,10 +9446,13 @@ import numpy as np
 
 kind, channels, points, flags, x0, dx = struct.unpack_from("<IIIIdd", frame, 0)
 values = np.frombuffer(frame, dtype="<f4", count=channels * points, offset=32).reshape(channels, points)
+m = (flags >> 24) & 255 if kind == 1 and flags & (1 << 20) else 0  # frames beyond each end of the scope's span
+values, points = values[:, m:points - m], points - 2 * m  # the span alone
 x = x0 + dx * np.arange(points)  # for minimum-maximum pairs: values[:, 0::2] and values[:, 1::2] at x0 + dx * k
 ```
 
-The example program draws the scope's pairs as a band and the spectrum on a logarithmic frequency axis.
+The example program leaves out the frames beyond the scope's span, draws its pairs as a band and the spectrum on a
+logarithmic frequency axis.
 
 ### 39.6 Pages of other sites, and the browsers' limits
 

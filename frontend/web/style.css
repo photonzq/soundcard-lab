@@ -681,6 +681,9 @@ header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-
 #hdr-rec, #hdr-rec-stop { white-space: nowrap; flex: none; }
 #hdr-rec-stop { padding: 0 5px; height: 20px; font-size: 12px; }
 .meter-clipped .meter-title::after { content: " CLIP"; color: var(--error); font-weight: 600; }
+/* A Peak panel's mark of a true peak above full scale while no sample reached it (meters.js, render; plan Section
+   155.11), as CLIP; the two never stand together, since OVER needs an interval without a sample at full scale. */
+.meter-over .meter-title::after { content: " OVER"; color: var(--error); font-weight: 600; }
 
 .buttons:has(> :is(#fra-start, #sw-start, #f-apply, #imp-measure, #li-set, #rec-start, #tone-toggle, #src-start, #imp-spot-start)) {
     position: sticky;
