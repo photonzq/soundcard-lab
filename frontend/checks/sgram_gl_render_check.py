@@ -11,8 +11,11 @@ With the graphics processor allowed:
   in about h / cap of them (the nearest row).
 - The cursor's two elements at the pointer; the text canvas shown with "no data" only.
 - A change of the colour map: the time of the draw that follows, WebGL against 2D.
+- A linear Top of 1e-9 FS over rows of 0 dBFS: the picture all the colour map's last colour, none of it the first
+  (webgl_drawing_review.md, correctness case 1).
 - A lost context: the drawing goes back to 2D and still draws.
-With the drawing on the processor (--disable-gpu): Automatic draws in 2D; WebGL draws with the software renderer.
+With the drawing on the processor (--disable-gpu): Automatic draws in 2D; WebGL draws with the software renderer, the
+linear Top of 1e-9 FS as with the graphics processor.
 
     python sgram_gl_render_check.py [--out DIR]
 
@@ -101,6 +104,53 @@ async def fill_steady(cdp):
 async def plot_area(cdp, g, inset=2):
     """The plot area's screenshot, inset by a few pixels from the frame."""
     return await shot(cdp, g["x"] + g["l"] + inset, g["y"] + g["t"] + inset, g["pw"] - 2 * inset, g["ph"] - 2 * inset)
+
+
+# A linear Top of 1e-9 FS over rows of 0 dBFS (webgl_drawing_review.md, correctness case 1): every kept row a tone of
+# 0 dBFS at bin 500 over a floor of -120 dBFS, the linear Top at its smallest step (1e-9 of the first step above full
+# scale). The colour index, 255 A / A_top, is then about 1.8e11 at the tone, beyond the range of int, and 1.8e5 at the
+# floor, so that every pixel of the picture takes the colour map's last colour, the grid's lines apart; an index
+# converted to int before its clamp may give the first instead, since the conversion is not defined beyond int's range.
+# The Top list is filled for the linear axis by sgScale. NEAR: the largest channel difference of a pixel counted as one
+# of the two colours.
+HUGE = """(() => {
+  const set = (id, v) => { const e = $(id); e.value = v; e.dispatchEvent(new Event("change")); };
+  window.__was = {laxis: $("sg-laxis").value, top: $("sg-top-lin").value};
+  set("sg-laxis", "lin");
+  sgScale();
+  const sel = $("sg-top-lin");
+  set("sg-top-lin", sel.options[sel.options.length - 1].value);
+  const tone = __mk(4, (j, i) => (i === 500 ? 0 : -120));
+  for (let k = 0; k < sg.cap / 4 + 4; k++) sgAddRows(tone);
+  requestDraw("spectrogram");
+  const map = COLORMAPS[$("sg-cmap").value], rgb = e => e.map(v => Math.round(255 * v));
+  return {top: sel.options[sel.selectedIndex].text, first: rgb(map[0]), last: rgb(map[255])};
+})()"""
+UNDO_HUGE = """(() => {
+  const set = (id, v) => { const e = $(id); e.value = v; e.dispatchEvent(new Event("change")); };
+  set("sg-laxis", __was.laxis);
+  set("sg-top-lin", __was.top || "auto");
+  return true;
+})()"""
+NEAR = 24
+
+
+async def huge_index(cdp, who):
+    info = await cdp.js(HUGE)
+    await cdp.js(FRAMES)
+    g = await cdp.js(GEOMETRY)
+    img = await plot_area(cdp, g)
+    p, n = img.load(), img.width * img.height
+
+    def count(ref):
+        return sum(1 for y in range(img.height) for x in range(img.width)
+                   if max(abs(p[x, y][c] - ref[c]) for c in range(3)) <= NEAR)
+    first, last = count(info["first"]), count(info["last"])
+    check(f"{who}, a linear Top of {info['top']} over rows of 0 dBFS: the picture the colour map's last colour "
+          f"({100 * last / n:.1f} %), none of it the first ({first} pixels)",
+          g["gl"] and first == 0 and last > 0.8 * n, f"WebGL {g['gl']}, {first} {last / n:.3f}")
+    await cdp.js(UNDO_HUGE)
+    await fill_steady(cdp)
 
 
 async def gpu_checks(cdp, base, out):
@@ -216,6 +266,10 @@ async def gpu_checks(cdp, base, out):
           f"{times['2d']:.1f} ms in 2D (938 rows coloured again)", times["auto"] < times["2d"] / 4,
           f"{times['auto']:.2f} {times['2d']:.2f}")
 
+    # a linear Top of 1e-9 FS over rows of 0 dBFS (webgl_drawing_review.md, correctness case 1)
+    await set_gl(cdp, "auto")
+    await huge_index(cdp, "WebGL on the graphics processor")
+
     # a lost context
     await set_gl(cdp, "auto")
     await cdp.js("(() => { sgramPlot.glArea.canvas.getContext('webgl2').getExtension('WEBGL_lose_context')"
@@ -245,6 +299,8 @@ async def cpu_checks(cdp, base):
         share, worst = differ(a, b)
         check(f"  steady rows: the software renderer's picture as the 2D canvas's (differing: {100 * share:.2f} %, "
               f"largest {worst})", share < 0.01, f"{share:.4f}")
+        await set_gl(cdp, "webgl")
+        await huge_index(cdp, "  the software renderer")
 
 
 async def one_run(gpu, out):

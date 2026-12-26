@@ -92,7 +92,12 @@ void main() {
         slot = slot == 0 ? cap - 1 : slot - 1;
     }
     float idx = lin ? kl * pow(10.0, v / 20.0) : (v - bottom) * k;
-    o = texelFetch(lut, ivec2(clamp(int(floor(idx + 0.5)), 0, 255), 0), 0);
+    // clamped while a float, then converted: an index beyond the range of int (a linear Top of 1e-9 FS under a level
+    // of 0 dBFS gives about 1.8e11) has no defined conversion to int, so that a clamp after it could not be relied on
+    // (The OpenGL ES Shading Language 3.00, revision 6, Section 5.4.1, p. 61,
+    // https://registry.khronos.org/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf; webgl_drawing_review.md,
+    // correctness case 1)
+    o = texelFetch(lut, ivec2(int(clamp(floor(idx + 0.5), 0.0, 255.0)), 0), 0);
 }`;
 
     // ---- colours ----------------------------------------------------------------------------------------------------
