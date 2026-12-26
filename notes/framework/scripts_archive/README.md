@@ -3253,4 +3253,6 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `sgram_precision/replace_unpushed_162_6.py` | The 162.6 notes commit made again before its push, its `linux_check_run.sh` taking the libraries' folder from HOME; main moved from the unpushed commit to the new one. | Historical |
 | `sgram_precision/table_bench_summary.py` | Plan Section 162.7's numbers: the 2D drawing before and after the table of every code's colour, from the runs of `sgram16_bench.py --coded --choices 2d`. | JSON in `research_records/waterfall_webgl/local/` |
 | `sgram_precision/commit_colour_table.py` | The 2D colour table (plan Section 162.7): `app.js`, its check, the benchmark's `--choices` and these rows, committed through a temporary index. | Historical |
+| `sgram_precision/section162_7.md` | The text of plan Section 162.7, as `commit_section162_7.py` puts it into the plan. | Historical |
+| `sgram_precision/commit_section162_7.py` | Section 162.7, the summary script as updated and these rows, committed through a temporary index. | Historical |
 | `sgram_precision/commit_section162.py` | Section 162, the figure, the scripts and these rows, committed through a temporary index; a working file is written back only if it still equals HEAD's blob. | Historical |
