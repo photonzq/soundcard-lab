@@ -56,6 +56,7 @@ struct AndroidAudioStream {
     void* io;                // buffer_frames frames in the device format
     uint64_t frames;         // capture: the position after the last packet; render: frames written and skipped
     int32_t xruns;           // AAudio's xrun count when the loop last looked
+    int64_t start_ns;        // CLOCK_MONOTONIC when the stream was started: a time stamp from before it is stale
 };
 
 using AudioStream = AndroidAudioStream;

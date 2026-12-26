@@ -237,6 +237,7 @@ int audio_open(AndroidAudioStream* s, const StreamConfig* cfg, char* err, size_t
 int audio_start(AndroidAudioStream* s) {
     if (s->stream == nullptr) return -1;
     if (s->render) return 0;  // the render loop starts its stream after the first fill
+    s->start_ns = static_cast<int64_t>(plat_monotonic_100ns()) * 100;
     const aaudio_result_t r = AAudioStream_requestStart(aa(s));
     if (r != AAUDIO_OK) {
         std::printf("capture stream: AAudio did not start it: %s\n", AAudio_convertResultToText(r));
@@ -301,6 +302,14 @@ static void raise_priority(AndroidAudioStream* s, const char* what) {
 
 static int loop_end_of(aaudio_result_t r) { return r == AAUDIO_ERROR_DISCONNECTED ? LOOP_DEVICE_LOST : LOOP_ERROR; }
 
+// AAudio's time stamp, if it belongs to this run of the stream. On the test phone the legacy output path gave, just
+// after the start, a stamp some 5221 s old, from before the stream existed (framework_plan.md, Section 159.14): taken as
+// a reference it made the device seem to have played that long without data. Only a stamp at or after the stream's
+// start, with a position past 0, is taken.
+static bool stamp(AndroidAudioStream* s, int64_t* pos, int64_t* ns) {
+    return AAudioStream_getTimestamp(aa(s), CLOCK_MONOTONIC, pos, ns) == AAUDIO_OK && *ns >= s->start_ns && *pos > 0;
+}
+
 int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop, long* code_out) {
     raise_priority(s, "capture");
     AAudioStream* st = aa(s);
@@ -313,6 +322,8 @@ int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop
     int end = LOOP_STOPPED;
     *code_out = 0;
     uint32_t pending = 0;
+    bool stamped = false;  // the last packet's time came from a stamp
+    bool any = false;      // a packet has been handed to the ingest
     while (stop->load(std::memory_order_relaxed) == 0) {
         const aaudio_result_t r = AAudioStream_read(st, s->io, want, timeout_ns);
         if (r < 0) {
@@ -340,17 +351,24 @@ int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop
         // frame is (pos - stamp position) frames later.
         uint64_t qpc;
         int64_t ts_pos = 0, ts_ns = 0;
-        if (AAudioStream_getTimestamp(st, CLOCK_MONOTONIC, &ts_pos, &ts_ns) == AAUDIO_OK) {
+        if (stamp(s, &ts_pos, &ts_ns)) {
             qpc = static_cast<uint64_t>(std::llround(static_cast<double>(ts_ns) / 100.0 +
                                                      (static_cast<double>(pos) - static_cast<double>(ts_pos)) * 1e7 / fs));
+            // The first stamped packet after packets timed by their reads is marked too: the reads' times lag the
+            // capture by the input's buffering, and against them the ingest would drop it as a time mismatch (seen
+            // on the test phone, Section 159.14).
+            if (any && !stamped) pending |= BLK_TIMESTAMP_ERROR;
+            stamped = true;
         } else {
-            // No stamp yet, in the first moments after the start: the read's return less the packet's length, marked
-            // so that the ingest does not hold the time against the position.
+            // No stamp of this run yet, in the first moments after the start: the read's return less the packet's
+            // length, marked so that the ingest does not hold the time against the position.
             qpc = plat_monotonic_100ns() - static_cast<uint64_t>(std::llround(r * 1e7 / fs));
             pending |= BLK_TIMESTAMP_ERROR;
+            stamped = false;
         }
         ingest_packet(in, s->io, static_cast<uint32_t>(r), pos, qpc, pending);
         pending = 0;
+        any = true;
         s->frames = pos + static_cast<uint64_t>(r);
         if (!event && r < want) plat_sleep_ms(s->poll_ms);  // timer-driven: all read, wait for the next poll
     }
@@ -391,12 +409,13 @@ struct RenderTrack {
 // The play position on the device's time line, and its time: AAudio's stamp, the frame that left the device at the
 // stamp's time, plus the frames played without data. Where the time between two stamps exceeds the frames between
 // them by more than the threshold, the device played that many frames without data: they are recorded with
-// output_skip and an underrun event. Without a stamp yet, the frames AAudio has taken, at the present time.
+// output_skip, which also writes the underrun event. Without a stamp of this run yet, the frames AAudio has taken, at
+// the present time.
 static void play_position(AndroidAudioStream* s, Output* out, RenderTrack* t, uint64_t threshold, uint64_t* play,
                           uint64_t* qpc) {
     AAudioStream* st = aa(s);
     int64_t pos = 0, ns = 0;
-    if (AAudioStream_getTimestamp(st, CLOCK_MONOTONIC, &pos, &ns) != AAUDIO_OK) {
+    if (!stamp(s, &pos, &ns)) {
         const int64_t taken = AAudioStream_getFramesRead(st);
         *play = (taken > 0 ? static_cast<uint64_t>(taken) : 0) + t->skipped;
         *qpc = plat_monotonic_100ns();
@@ -407,10 +426,7 @@ static void play_position(AndroidAudioStream* s, Output* out, RenderTrack* t, ui
         const double shortfall = elapsed - static_cast<double>(pos - t->stamp_pos);
         if (shortfall > static_cast<double>(threshold)) {
             const uint64_t k = static_cast<uint64_t>(std::llround(shortfall));
-            const uint64_t p = static_cast<uint64_t>(pos) + t->skipped + k;
-            output_skip(out, k, p, static_cast<uint64_t>(ns / 100));
-            event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), static_cast<uint64_t>(ns / 100),
-                        out->session, k, p, "time");
+            output_skip(out, k, static_cast<uint64_t>(pos) + t->skipped + k, static_cast<uint64_t>(ns / 100));
             t->skipped += k;
             s->frames += k;
         }
@@ -432,9 +448,11 @@ int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop
     const bool event = s->wait == WAIT_EVENT;
     const uint64_t burst = s->burst_frames;
     const uint64_t capacity = s->buffer_frames;
-    // The queue. Event-driven: AAudio's buffer size of queue_frames, refilled a burst at a time by writes that block
-    // until there is room. Timer-driven: cfg->queue_frames, at most the capacity less a burst, refilled every poll
-    // interval without blocking, with AAudio's buffer size the whole capacity.
+    // The queue. Event-driven: queue_frames, refilled a burst at a time by writes that block until there is room.
+    // Timer-driven: cfg->queue_frames, at most the capacity less a burst, refilled every poll interval without
+    // blocking. Either way AAudio's buffer size is the queue: with the buffer size the whole capacity and a first fill
+    // of half of it, the test phone's output on AAudio's legacy path took the first fill and no more frames, as if
+    // Android's mixer waited for a full buffer before it started the track (framework_plan.md, Section 159.14).
     uint64_t target = s->queue_frames;
     if (!event) {
         const uint64_t room = capacity > burst ? capacity - burst : capacity;
@@ -443,10 +461,11 @@ int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop
     }
     if (target > out->largest_write) target = out->largest_write;
     // AAudio may hold the buffer size below what was asked; the queue, and the first fill, keep within what it took
-    const int32_t size = AAudioStream_setBufferSizeInFrames(st, static_cast<int32_t>(event ? target : capacity));
+    const int32_t size = AAudioStream_setBufferSizeInFrames(st, static_cast<int32_t>(target));
     if (size > 0 && static_cast<uint64_t>(size) < target) target = static_cast<uint64_t>(size);
     s->frames = 0;  // frames written plus frames skipped: the device's time line
     aaudio_result_t r = render_write(s, out, static_cast<uint32_t>(target), 0, 0, stop, false);
+    s->start_ns = static_cast<int64_t>(plat_monotonic_100ns()) * 100;
     if (r == AAUDIO_OK) r = AAudioStream_requestStart(st);
     if (r != AAUDIO_OK) {
         *code_out = r;
@@ -476,12 +495,13 @@ int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop
         }
         uint64_t n = burst;  // event-driven: the write waits until AAudio has room for it
         if (!event) {
+            // Timer-driven: the frames AAudio holds are those written less those the device has taken. They reach 0
+            // each time the device takes a burst as large as the queue (on the test phone's ordinary output path 4800
+            // frames, 100 ms, at once) without the device running dry, so an empty queue is not counted as an
+            // underrun here; the xrun count and the stamps find the real ones.
             const int64_t written = AAudioStream_getFramesWritten(st);
             const int64_t taken = AAudioStream_getFramesRead(st);
             const uint64_t queued = written > taken ? static_cast<uint64_t>(written - taken) : 0;
-            if (queued == 0)
-                event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), qpc, out->session, 0,
-                            play, "empty");
             n = target > queued ? target - queued : 0;
             const uint64_t space = capacity > queued ? capacity - queued : 0;
             if (n > space) n = space;
