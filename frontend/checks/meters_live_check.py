@@ -394,8 +394,14 @@ async def run(args):
             await asyncio.sleep(0.3)
             near = [m["channels"][0] for t, m in page.meters if t_csv - 0.5 <= t <= t_csv + 0.3]
             check("CSV: HTTP status", float(status), 200.0, 0)
+            # While the peaks are read between the samples (the state's meters_peaks other than "samples"; plan
+            # Section 155.11) the CSV names the readings the method changes "true ...".
+            true_peaks = page.state.get("meters_peaks", "samples") != "samples"
+            peak_row = "true peak (FS)" if true_peaks else "peak (FS)"
+            check_true(f"CSV: the peak's row named as the method in force asks ('{peak_row}')", peak_row in rows,
+                       repr(page.state.get("meters_peaks")))
             try:
-                for row, key, lvl in (("rms (FS)", "rms", False), ("peak (FS)", "peak", False),
+                for row, key, lvl in (("rms (FS)", "rms", False), (peak_row, "peak", False),
                                       ("L_ZF (dB re a full-scale sine)", "zf", True)):
                     v = float(rows[row][0])
                     vals = [c["levels"][key] if lvl else c[key] for c in near]
@@ -404,8 +410,8 @@ async def run(args):
                     check(f"CSV: {row} of channel 1 against the nearest interval received (relative)", err, 0.0, 1e-4)
                 check_true("CSV: harmonics rows present", "harmonics: the tone's frequency (Hz)" in rows)
             except (KeyError, IndexError, ValueError) as e:
-                check_true("CSV: rows 'rms (FS)', 'peak (FS)' and 'L_ZF (dB re a full-scale sine)' readable", False,
-                           repr(e))
+                check_true(f"CSV: rows 'rms (FS)', '{peak_row}' and 'L_ZF (dB re a full-scale sine)' readable",
+                           False, repr(e))
 
             print("3. the interval and the harmonic window")
             leq_before = page.newest()["channels"][0]["leq_seconds"]
