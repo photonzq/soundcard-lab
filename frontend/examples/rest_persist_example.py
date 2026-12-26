@@ -19,7 +19,8 @@ pixel's hits. --length is the traces the picture holds (a number), a time ("2s")
 picture was started. --range is the level range in full scale, the same for every channel, from -FS to +FS; left out,
 it is 1.25 times the largest sample of the scope's traces of half a second, rounded up to 1, 2 or 5 times a power of
 ten. The picture is drawn as the main page draws it in its channel colours: each channel's colour over a white
-background with the opacity b / 255, channel after channel.
+background with the opacity b / 255, channel after channel. Each pixel's time and level, and why a program keeps the
+range it sent (the picture does not carry it): interfaces.md, Section 24.7.
 
 The persistence's settings are the instrument's, not the program's: while they are in force, a main page that is open
 draws no persistence until it sends its own again (on a change of its plot's size or range, or Clear persistence).
@@ -356,7 +357,9 @@ def plot(picture, full, scope, args, save, show):
     ax, notes = fig.subplots(1, 2, width_ratios=[4.2, 2.0])
     notes.axis("off")
 
-    # the picture's columns span the traces' time from x0, dx seconds each; its rows the level range, row 0 at the top
+    # the picture's columns span the traces' time from x0 = -p / fs, dx = S / (W fs) seconds each, the trigger at
+    # t = 0; its rows the level range this program sent (the picture does not carry it), H rows of (2 full) / H FS,
+    # row 0 at the top (interfaces.md, Section 24.7)
     t0 = picture["x0"] * 1e3
     t1 = (picture["x0"] + picture["width"] * picture["dx"]) * 1e3
     ax.imshow(composite(picture), extent=(t0, t1, -full, full), origin="upper", aspect="auto",

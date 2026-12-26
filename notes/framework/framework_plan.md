@@ -11154,6 +11154,28 @@ $\pm 0.02$ FS. With the range from one trace, as first built, some traces ran pa
 since one trace can miss the swing of a signal that wanders; with the range from half a second of traces, every trace
 lay inside it.
 
+**The picture's axes, written down for pages and programs of one's own.** At the user's request, interfaces.md,
+Section 24.7 now gives each pixel's time and level as the engine computes them. The span and the pre-trigger frames
+are rounded to whole frames, and the time axis follows from the header's $x_0 = -p/f_s$ and $dx = S/(W f_s)$. Time 0
+is the trigger's interpolated crossing, and the trigger's fraction shares one frame's width between the picture's two
+edges, up to 17 columns each at a 1 ms span. The rows span the level range with row 0 at the top. The section also
+says what a program keeps itself, since neither the picture nor the state carries the level range. The live check
+`scripts_archive/remote_persist_example/axes_live_check.py` drew pictures of single traces again from their samples
+by these rules and matched them pixel for pixel in three cases; all its checks passed.
+
+**A defect found on the way, not fixed.** Arming Single after a change of the span, the trigger, the position or the
+trigger mode made while the scope was stopped can lose the single trace from the picture. While the scope is stopped
+the gateway only keeps such a setting; Single then sends the scope's settings (`scope_set` in
+`gateway/src/main_page.cpp`), and only after that command does the gateway find that they differ from those the
+picture was started under and start the picture again (`persist_set`), which clears whatever the engine has counted
+meanwhile. When the single trace ends before that second command, the trace is lost: the check's first form changed the
+span to 1 ms while stopped, the engine's log shows `SCOPE_SET` and then `PERSIST_SET` within the same second, and no
+picture of the single trace came. On the main page this happens when the user changes the span while stopped and
+presses Single trace: the scope shows the trace and the persistence stays empty; a short span makes it likely, since
+its trace ends soonest after the trigger. A fix would start the picture again before the scope's command rather than
+after it (the engine already clears the picture by itself at the scope's command for a new span or position,
+`live_set_scope` in `engine/src/live.cpp`). The check now applies its span with Run before it stops the scope.
+
 ## 51. Eight additions on what the program already computes
 
 The comparison with HP's dynamic signal analysers (`hp_dsa_comparison.md`, Section 6) found eight gaps whose
