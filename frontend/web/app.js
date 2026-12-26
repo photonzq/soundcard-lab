@@ -1198,7 +1198,9 @@ function sgPrepare() {
     const F = Math.max(1, Math.round((waterfall ? R.w : R.h) * P.dpr));
     sg.f0 = waterfall ? (R.l - P.m.l) / P.pw : (P.m.t + P.ph - R.t - R.h) / P.ph;
     sg.fw = waterfall ? R.w / P.pw : R.h / P.ph;
-    const place = [R.l, R.t, R.w, R.h, P.m.l, P.m.t, P.pw, P.ph, waterfall].join("/");
+    // The levels' columns follow the frequency axis alone (F, f0, fw): a change of the time axis's extent keeps every
+    // row's reduction, in WebGL (glColKey) and in 2D (webgl_drawing_review.md, 2).
+    const place = [sg.f0, sg.fw].join("/");
     const s = sgScale();  // new units or a new calibration repaint too
     // Auto follows all bins in the retained history, including those outside the displayed frequency band: the largest
     // of the rows' maxima, each kept with its slot as the row arrives (sgAddRows), so that a peak overwritten with its
@@ -1223,7 +1225,8 @@ function sgPrepare() {
         return sgPrepare();
     }
     if (gl) {
-        // sg.key covers the whole display. glColKey tracks the layout and bin mapping, glLutKey the palette.
+        // sg.key covers the whole display. glColKey tracks the frequency columns and the bin mapping, glLutKey the
+        // palette.
         // A matching column key still needs a rebuild if sgAddRows skipped any writes to the display ring.
         sg.key = key;
         sg.scale = s;
@@ -1233,12 +1236,13 @@ function sgPrepare() {
         if (colKey !== sg.glColKey || sg.glStale) {
             sgColumns(F);
             gl.alloc(F, sg.cap);
-            const all = new Float32Array(F * sg.cap);
+            // each kept row reduced straight into its slot of the texture's store and uploaded at this frame's flush,
+            // in a run or two of slots, with no array of the whole ring beside the store (webgl_drawing_review.md, 2);
+            // the slots past count are not read (the shader stops at count)
             for (let j = 0; j < sg.count; j++) {
-                const slot = (sg.head - sg.count + j + sg.cap) % sg.cap;
-                sgReduce(slot, all.subarray(slot * F, (slot + 1) * F));
+                const slot = (sg.head - sg.count + j + sg.cap) % sg.cap, out = gl.rowTarget(slot);
+                if (out) sgReduce(slot, out);
             }
-            gl.rows(all);
             sg.glColKey = colKey;
             sg.glStale = false;
         }

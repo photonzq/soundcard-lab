@@ -504,7 +504,8 @@ check("new history length: rows cleared", sg.count, 0, 0);
 
 // Linear Auto from the rows' maxima (webgl_drawing_review.md, 1): each row's largest level kept with its slot as it
 // arrives, Auto's top from the largest of them over the rows kept, a peak overwritten with its row leaving the scale; a
-// new high leaves the key as it was, so that the next batch is still painted.
+// new high leaves the key as it was, so that the next batch is still painted; and a change of the time axis's extent
+// alone keeps the key (2).
 {
     const sgRows = levels => {  // a batch of rows at -120 dBFS, each with its peak at bin 100
         const n = levels.length, pd = (4 - n % 4) % 4;
@@ -538,6 +539,16 @@ check("new history length: rows cleared", sg.count, 0, 0);
     for (let j = 0; j < sg.count; j++) ringMax = Math.max(ringMax, sg.rowMax[(sg.head - sg.count + j + sg.cap) % sg.cap]);
     check("  every row overwritten by rows peaking at -60 dBFS: the kept maxima's largest (dBFS)", ringMax, -60, 1e-6);
     check("  and the top falls with the peaks gone, -60 dBFS", sg.autoTop, topFor(-60), 0);
+    // classic orientation (above): the time axis runs across, so a wider plot changes the time axis alone
+    const keyNow = sg.key, fNow = sg.F;
+    const rect = elements.spectrogram.getBoundingClientRect;
+    elements.spectrogram.getBoundingClientRect = () => ({left: 0, top: 0, width: 900, height: 300});
+    run("sgramPlot.resize()");
+    run("requestDraw('spectrogram')");
+    check("classic, the plot 100 px wider (the time axis alone): the levels' key and columns kept (1 = yes)",
+          sg.key === keyNow && sg.F === fNow ? 1 : 0, 1, 0);
+    elements.spectrogram.getBoundingClientRect = rect;
+    run("sgramPlot.resize()");
     elements["sg-laxis"].value = before.laxis;
     fire("sg-laxis");
     elements["sg-top-lin"].value = before.top;
