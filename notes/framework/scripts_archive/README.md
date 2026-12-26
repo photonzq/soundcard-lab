@@ -3033,6 +3033,11 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `scope_interp/edit_halfband_drawing_155.py` | Writes that comparison into plan Section 155 after the user asked why the drawn trace was not made by half-band steps: a paragraph in 155.3, case B's paragraph and Table 370's row B, the recommendation of 155.9 and a tenth question, the edited paragraphs rewrapped. Argument: the plan's path. | Historical |
 | `scope_interp/commit_halfband_drawing_155.py` | Commits it as `scope_interp/commit_case_e_155.py` does. Arguments: the repository root and the private index's path. | Historical |
 | `scope_interp/readme_halfband_drawing_155.py` | These rows. Argument: this index's path. | Historical |
+| `scope_interp/edit_meters_live_check_csv.py` | `frontend/checks/meters_live_check.py` after its first live run with the meters' true peaks (plan Section 155.12): the peak's row of the Save CSV table read under the name of the method in force (`true peak (FS)` unless the samples), and that name checked. Argument: the check's path. | Historical |
+| `scope_interp/section_155_12.md` | The text of plan Section 155.12 as inserted: the live checks of the scope's curve and the meters' true peaks, their results and the failures that have nothing to do with them. | Historical |
+| `scope_interp/plan_155_12.py` | Inserts plan Section 155.12 at the end of Section 155. Argument: the plan's path. | Historical |
+| `scope_interp/commit_live_checks_155.py` | Commits the check's fix and then the notes in two commits, as `scope_interp/commit_case_e_155.py` does. Arguments: the repository root and the private index's path. | Historical |
+| `scope_interp/readme_live_checks_155.py` | These rows. Argument: this index's path. | Historical |
 
 ## The scope's curve and the meters' true peaks as built (`scope_peaks_build/`, plan Section 155.11)
 
