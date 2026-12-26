@@ -51,7 +51,7 @@ usage: ./start.sh [--shared] [--port 8765] [--local-only | --host 0.0.0.0] [--ip
   --no-mdns         no announcement on the network; by default the gateway announces itself by mDNS as
                     "soundcardlab on HOST", so that http://HOST.local:N/ opens the page
   --mdns-name NAME  the name it announces instead (at most 63 bytes, no dot or backslash)
-  --preset P        the preset build to start (linux-release, linux-debug, linux-tsan)
+  --preset P        the preset build to start (linux-release, linux-debug, linux-tsan, linux-clang-release)
   --engine-arg ARG  one more option for the engine (repeat it; the engine's --help lists them)
 
 Ctrl+C, or closing the terminal, stops both programs.

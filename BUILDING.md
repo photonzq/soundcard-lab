@@ -153,6 +153,7 @@ warnings are counted in what the run compiled: Ninja recompiles only what change
 
 | `build.ps1` | `build.sh` | What it does |
 |---|---|---|
+| (Linux only) | `--compiler gcc` | The compiler: `gcc` (the default) the system's; `clang` LLVM's clang with its linker lld, the preset then `linux-clang-release` and the dependency folder `soundcard-deps/install-clang` unless given (below, "A build with LLVM") |
 | `-Preset msvc-release` | `--preset linux-release` | The preset of both projects (the default shown); `msvc-debug` or `linux-debug` builds with debugging |
 | `-Hdf5 auto` | `--hdf5 auto` | HDF5 exports: `auto` (the default) links the static HDF5 and zlib of the dependency folder when it is there, else the HDF5 CMake finds, else none; `static`, `shared` and `off` choose one. A build folder configured with another linkage is configured afresh |
 | `-Fftw auto` | `--fftw auto` | FFTW for the double-precision transforms of the engine and the gateway: `auto` (the default) links the dependency folder's static FFTW when it is there, else pocketfft; `on` requires it, `off` leaves it out |
@@ -191,7 +192,8 @@ AddressSanitizer) build the same into folders of their own names.
 ```
 
 The programs land in `~/soundcard-engine-build/linux-release` and `~/soundcard-gateway-build/linux-release`; the
-presets `linux-debug` (and `linux-tsan` for the engine) build the same into folders of their own names.
+presets `linux-debug` (and `linux-tsan` for the engine) build the same into folders of their own names, and
+`linux-clang-release` with LLVM's clang and lld ("A build with LLVM" below).
 
 **Compiler settings.** The release presets take CMake's release flags: `/O2 /Ob2` with MSVC, its highest general
 optimisation (MSVC has no higher level), and `-O3` with gcc and Clang, with the projects' warning flags. Nothing
@@ -341,6 +343,69 @@ The scripts can be run from any folder. `packaging/package_check_windows.py` and
 take an archive, unpack it into a folder whose path holds spaces and letters beyond ASCII, check its layout, licences
 and version, and start and stop the launcher three ways (framework_plan.md, Section 38.6). They start the engine in
 shared mode, so they need an audio device.
+
+## A build with LLVM
+
+On Linux the programs, their checks and the package also build with LLVM's compiler, clang, and its linker, lld,
+instead of GCC, which stays the default. A second compiler warns of other things than the first, clang offers
+sanitizers that GCC lacks, and its code can be compared with GCC's. On x86-64 that comparison should show little, since
+the hot loops with explicit vector instructions and FFTW's own vector kernels do not depend on the compiler. On ARM it
+may matter more: FFTW has vector code for doubles only on x86-64 (`packaging/build_deps_linux.sh`), so its transforms
+there, and the loops written plainly, are what the compiler makes of them.
+
+**What it needs.** Besides what the GCC build needs, LLVM's compiler, linker, runtimes and tools; on Ubuntu 24.04
+(clang 18), about 200 MiB:
+
+```bash
+sudo apt install --no-install-recommends clang lld libclang-rt-18-dev llvm-18
+```
+
+`libclang-rt-18-dev` holds compiler-rt, the runtimes of clang's sanitizers and of profile-guided optimisation;
+`llvm-18` the tools such as `llvm-symbolizer`, which names the lines in a sanitizer's report, and `llvm-profdata`. The
+build keeps GCC's C++ library, libstdc++, which clang uses by default on Linux, so that the package links it statically
+as before; LLVM's own libc++ is not needed.
+
+**In one command.** `packaging/build_llvm_linux.sh` runs the whole chain from the libraries to a checked package:
+
+1. the static libraries (zlib, HDF5, FFTW, zlib-ng) built with clang, when any is missing
+   (`packaging/build_deps_linux.sh --compiler clang`, into `~/soundcard-deps/install-clang`);
+2. the engine and the gateway with every check that needs no sound card
+   (`./build.sh --compiler clang --run-checks`, into the `linux-clang-release` build folders);
+3. the package (`packaging/build_package_linux.sh --compiler clang`), which writes
+   `soundcardlab-<version>-linux-x86_64-clang.tar.gz` into `~/soundcard-package-build/linux-clang`;
+4. the package's check (`packaging/package_check_linux.py`), which starts the program on the shared audio device and
+   needs no other copy running.
+
+It reuses what an earlier run built: the libraries, the build folders and the downloaded sources stay, and nothing is
+removed by the scripts; to start over, remove the folders whose names end in `-clang` by hand. Each step writes a log
+into `~/soundcard-llvm-logs/<date and time>` (`--logs DIR` names another folder), the script stops at the first step
+that fails and names its log, and otherwise ends with a summary: the sources' commit, the compiler, the warnings, the
+package with its SHA-256, the check. `--fresh` configures the build folders of steps 2 and 3 afresh, and
+`--no-package-check` leaves step 4 out, for a computer without an audio device or with the program running.
+
+**The pieces.** Each step also runs on its own:
+
+- `packaging/build_deps_linux.sh --compiler clang` builds the libraries with clang into
+  `~/soundcard-deps/install-clang`, in build folders of their own (`~/soundcard-deps/build-clang`), from the same
+  downloaded sources as GCC's.
+- `./build.sh --compiler clang` builds with the presets `linux-clang-release` of the engine and the gateway (`clang`,
+  `clang++` and `-fuse-ld=lld`) into `~/soundcard-engine-build/linux-clang-release` and
+  `~/soundcard-gateway-build/linux-clang-release`, beside GCC's `linux-release`, and takes its libraries from
+  `SOUNDCARD_DEPS_CLANG`, else `~/soundcard-deps/install-clang`; `./start.sh --preset linux-clang-release` starts that
+  build.
+- `packaging/build_package_linux.sh --compiler clang` builds the package with the root preset `package-linux-clang`;
+  its archive's name ends in `-clang` (the cache variable `SCM_PACKAGE_SUFFIX`), so that it can lie beside GCC's.
+
+**What a run gives.** On the Linux test computer (Ubuntu 24.04, x86-64, clang and lld 18.1.3) the whole chain took 11
+minutes, the libraries built with clang included: no compiler warning in the full build or the package's, every engine
+diagnostic, gateway check program and page check passed, and so did the package's check. The first build with clang
+had warned of 14 things in the checks, the diagnostics and the gateway that GCC's `-Wall -Wextra` does not; they were
+fixed, and a build with warnings is new again.
+
+**Floating point.** Where fused multiply-add is enabled (the AVX2 and FMA copies on x86-64, and every ARM processor),
+clang fuses a multiplication and an addition only within one expression, GCC across statements as well, so the last bits
+of some results can differ between the two builds. The files where that would matter are built with
+`-ffp-contract=off` by both (`engine/CMakeLists.txt`), and the checks compare with tolerances.
 
 ## Checks that need no sound card
 

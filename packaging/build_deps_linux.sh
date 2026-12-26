@@ -8,12 +8,43 @@
 # and AVX2 code (chosen at run time), without threads; zlib-ng with its own interface (zng_ functions), so that it
 # stays apart from zlib. SOUNDCARD_DEPS_BUILD sets where the build folders go (default $HOME/soundcard-deps/build).
 # packaging/build_package_linux.sh calls this script when a library is missing.
+#
+#   build_deps_linux.sh [--compiler gcc|clang]
+#
+# --compiler clang builds the same libraries with LLVM's clang (BUILDING.md, "A build with LLVM") into
+# $HOME/soundcard-deps/install-clang, in build folders of their own (default $HOME/soundcard-deps/build-clang), from the
+# same downloaded sources; gcc, the default, takes the system's compiler, as before.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEPS="$HOME/soundcard-deps"
 SRC="$DEPS/src"
-OUT="$DEPS/install"
-BUILD="${SOUNDCARD_DEPS_BUILD:-$DEPS/build}"
+COMPILER=gcc
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --compiler)
+            [ $# -ge 2 ] || { echo "build_deps_linux.sh: --compiler needs gcc or clang" >&2; exit 1; }
+            COMPILER=$2; shift 2 ;;
+        *) echo "build_deps_linux.sh: unknown option $1 (build_deps_linux.sh [--compiler gcc|clang])" >&2; exit 1 ;;
+    esac
+done
+case "$COMPILER" in
+    gcc)
+        OUT="$DEPS/install"
+        BUILD="${SOUNDCARD_DEPS_BUILD:-$DEPS/build}" ;;
+    clang)
+        if ! command -v clang >/dev/null 2>&1 || ! command -v clang++ >/dev/null 2>&1; then
+            echo "build_deps_linux.sh: clang was not found: install LLVM's compilers (Ubuntu and Debian:" \
+                 "sudo apt install --no-install-recommends clang lld libclang-rt-18-dev llvm-18;" \
+                 "BUILDING.md, 'A build with LLVM')" >&2
+            exit 1
+        fi
+        # CMake takes the compilers from CC and CXX when it configures a build folder for the first time, and each
+        # build folder below is made afresh
+        export CC=clang CXX=clang++
+        OUT="$DEPS/install-clang"
+        BUILD="${SOUNDCARD_DEPS_BUILD:-$DEPS/build-clang}" ;;
+    *) echo "build_deps_linux.sh: --compiler takes gcc or clang, not $COMPILER" >&2; exit 1 ;;
+esac
 mkdir -p "$SRC" "$OUT" "$BUILD"
 cd "$SRC"
 

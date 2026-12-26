@@ -4,8 +4,8 @@
 # the programs themselves are built, with the release preset; the checks, a development aid, are built and run only on
 # request (--checks, --run-checks).
 #
-#   ./build.sh [--preset linux-release] [--hdf5 auto|static|shared|off] [--fftw auto|on|off] [--zlib-ng auto|on|off]
-#              [--mkl off|on] [--mkl-dir DIR] [--deps DIR] [--checks] [--run-checks] [--fresh]
+#   ./build.sh [--compiler gcc|clang] [--preset linux-release] [--hdf5 auto|static|shared|off] [--fftw auto|on|off]
+#              [--zlib-ng auto|on|off] [--mkl off|on] [--mkl-dir DIR] [--deps DIR] [--checks] [--run-checks] [--fresh]
 #
 # It configures and builds engine/ and gateway/ with their CMake presets, into ~/soundcard-engine-build/<preset> and
 # ~/soundcard-gateway-build/<preset>, checks that the programs start, and writes build-info.txt into each build folder:
@@ -31,16 +31,22 @@
 # --deps defaults to $SOUNDCARD_DEPS, else ~/soundcard-deps/install. --run-checks runs the checks that need no sound
 # card (BUILDING.md): the engine's diagnostics, every gateway check program and, where Node.js is found, the page
 # checks; the script exits with 1 if any failed.
+#
+# --compiler clang builds with LLVM's clang and lld (BUILDING.md, "A build with LLVM"): the preset then defaults to
+# linux-clang-release, whose build folders lie beside those of linux-release, and --deps to $SOUNDCARD_DEPS_CLANG, else
+# ~/soundcard-deps/install-clang (packaging/build_deps_linux.sh --compiler clang builds it); gcc, the default, keeps
+# the system's compiler and the folders above.
 
 set -u
 
-preset=linux-release
+toolchain=gcc
+preset=""
 hdf5=auto
 fftw=auto
 zng=auto
 mkl=off
 mkl_dir=""
-deps=${SOUNDCARD_DEPS:-$HOME/soundcard-deps/install}
+deps=""
 checks=0
 run_checks=0
 fresh=0
@@ -51,6 +57,7 @@ step() { printf '== %s\n' "$1"; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --compiler) [ $# -ge 2 ] || fail "--compiler needs gcc or clang"; toolchain=$2; shift 2 ;;
         --preset) [ $# -ge 2 ] || fail "--preset needs a name"; preset=$2; shift 2 ;;
         --hdf5) [ $# -ge 2 ] || fail "--hdf5 needs auto, static, shared or off"; hdf5=$2; shift 2 ;;
         --fftw) [ $# -ge 2 ] || fail "--fftw needs auto, on or off"; fftw=$2; shift 2 ;;
@@ -61,10 +68,22 @@ while [ $# -gt 0 ]; do
         --checks) checks=1; shift ;;
         --run-checks) checks=1; run_checks=1; shift ;;
         --fresh) fresh=1; shift ;;
-        -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) fail "unknown option $1 (--help lists them)" ;;
     esac
 done
+case "$toolchain" in
+    gcc)
+        [ -n "$preset" ] || preset=linux-release
+        [ -n "$deps" ] || deps=${SOUNDCARD_DEPS:-$HOME/soundcard-deps/install} ;;
+    clang)
+        [ -n "$preset" ] || preset=linux-clang-release
+        [ -n "$deps" ] || deps=${SOUNDCARD_DEPS_CLANG:-$HOME/soundcard-deps/install-clang}
+        for tool in clang clang++ ld.lld; do
+            command -v "$tool" >/dev/null 2>&1 || fail "$tool was not found: install LLVM's compilers and linker (Ubuntu and Debian: sudo apt install --no-install-recommends clang lld libclang-rt-18-dev llvm-18; BUILDING.md, 'A build with LLVM')."
+        done ;;
+    *) fail "--compiler takes gcc or clang, not $toolchain" ;;
+esac
 case "$hdf5" in auto|static|shared|off) ;; *) fail "--hdf5 takes auto, static, shared or off, not $hdf5" ;; esac
 case "$fftw" in auto|on|off) ;; *) fail "--fftw takes auto, on or off, not $fftw" ;; esac
 case "$zng" in auto|on|off) ;; *) fail "--zlib-ng takes auto, on or off, not $zng" ;; esac
@@ -73,7 +92,7 @@ case "$mkl" in off|on) ;; *) fail "--mkl takes off or on, not $mkl" ;; esac
 for tool in cmake ninja git; do
     command -v "$tool" >/dev/null 2>&1 || fail "$tool was not found: install it (Ubuntu and Debian: sudo apt install -y build-essential cmake ninja-build git; BUILDING.md, 'A fresh Linux machine')."
 done
-command -v c++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1 || fail "no C++ compiler was found: install build-essential (or gcc-c++)."
+[ "$toolchain" = clang ] || command -v c++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1 || fail "no C++ compiler was found: install build-essential (or gcc-c++)."
 command -v pkg-config >/dev/null 2>&1 || fail "pkg-config was not found: install it (Ubuntu and Debian: sudo apt install -y pkg-config)."
 pkg-config --exists alsa || fail "the ALSA development files were not found (pkg-config alsa): install libasound2-dev (Fedora alsa-lib-devel, Arch alsa-lib, openSUSE alsa-devel); BUILDING.md, 'What an Ubuntu machine needs'."
 

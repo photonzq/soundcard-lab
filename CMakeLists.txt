@@ -122,7 +122,10 @@ else()
     set(CPACK_GENERATOR "TGZ")
 endif()
 string(REPLACE "+" "-" scm_file_version "${SCM_VERSION}")
-set(CPACK_PACKAGE_FILE_NAME "soundcardlab-${scm_file_version}-${scm_system}")
+# A word after the system for a package built another way than the usual, so that both can lie side by side: "-clang"
+# for the build with LLVM (the preset package-linux-clang; BUILDING.md, "A build with LLVM")
+set(SCM_PACKAGE_SUFFIX "" CACHE STRING "A word appended to the archive's name, such as -clang")
+set(CPACK_PACKAGE_FILE_NAME "soundcardlab-${scm_file_version}-${scm_system}${SCM_PACKAGE_SUFFIX}")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)  # the archive unpacks into one folder of that name
 set(CPACK_STRIP_FILES ON)
 include(CPack)

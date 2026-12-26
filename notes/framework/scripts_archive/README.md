@@ -3070,3 +3070,12 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `webgl2d_prototype/notes_section156_9.py` | Plan Section 156.9 put after 156.8 and these rows. | Historical |
 | `webgl2d_prototype/edit_inside_frame.py` | Plan Section 156.10: the spectrogram's picture inside the plot's frame, by WebGL and by the 2D canvas (`plot.js`'s `inner()`, `app.js`, the checks, interfaces.md Section 9.14); `python edit_inside_frame.py REPO_ROOT`. | Historical |
 | `webgl2d_prototype/commit_inside_frame.py` | Plan Section 156.10 and these rows, and the commit through a temporary index. | Historical |
+
+## The build with LLVM on Linux (`llvm_build/`; BUILDING.md, "A build with LLVM")
+
+| Script | Purpose | Output |
+|---|---|---|
+| `llvm_build/linux_clang_trial.sh` | The first build with clang: `build.sh --fresh --run-checks` with `CC=clang CXX=clang++` from an exported tree, `HOME` pointed at a scratch folder; the warning and error lines kept, each once with its count. Argument: the work folder, the export in `src/`. | `<work>/logs/build.log`, `build.status`, `warnings.txt` |
+| `llvm_build/msvc_lambda_test.cpp` | That MSVC (`/std:c++20 /permissive- /W4 /utf-8`) takes a constant used, not captured, in a lambda, as three engine diagnostics now do, and that the UTF-8 sample of `platform_checks.cpp` in one literal gives the same bytes as the two it was. | Printed |
+| `llvm_build/linux_e2e_run.sh` | The first end-to-end run: `packaging/build_llvm_linux.sh` with the real home folder, then the GCC path the change must leave as it was (`build.sh --run-checks` in a scratch home folder, `build_package_linux.sh`, `package_check_linux.py`). Arguments: the work folder and the logs' folder. Run from main 6a2543a2 with this work laid over it: the LLVM chain passed in 11 minutes; the GCC path was stopped before its build at the user's word. | The logs and a `status` file |
+| `llvm_build/commit_llvm_build.py` | The two commits (`warnings`, `build`) through a private index. Arguments: `prepare SET`, `finish SET T`. Run from the repository's root. | Historical |

@@ -54,6 +54,23 @@
         "lhs": "${hostSystemName}",
         "rhs": "Linux"
       }
+    },
+    {
+      "name": "package-linux-clang",
+      "displayName": "Package for Linux with LLVM (clang and lld; static libstdc++, static HDF5, FFTW and zlib-ng built with clang)",
+      "inherits": "package-linux",
+      "binaryDir": "$env{HOME}/soundcard-package-build/linux-clang",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_EXE_LINKER_FLAGS": "-fuse-ld=lld",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fuse-ld=lld",
+        "SCM_PACKAGE_SUFFIX": "-clang",
+        "HDF5_ROOT": "$env{HOME}/soundcard-deps/install-clang/hdf5",
+        "ZLIB_ROOT": "$env{HOME}/soundcard-deps/install-clang/zlib",
+        "FFTW3_ROOT": "$env{HOME}/soundcard-deps/install-clang/fftw",
+        "zlib-ng_ROOT": "$env{HOME}/soundcard-deps/install-clang/zlib-ng"
+      }
     }
   ],
   "buildPresets": [
@@ -64,6 +81,10 @@
     {
       "name": "package-linux",
       "configurePreset": "package-linux"
+    },
+    {
+      "name": "package-linux-clang",
+      "configurePreset": "package-linux-clang"
     }
   ]
 }
