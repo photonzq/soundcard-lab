@@ -14,7 +14,12 @@ in a literal, then deflated at level 1), with flag bits 16 to 19 set. Checks:
   (32 traces held, the share of pixels lit) and its PNG and PDF;
 - that it ends with the tone off, the persistence off and no views, in that order, also when no picture of its
   settings comes (exit 1 with the reason);
-- --range given: no scope trace read, the range as given.
+- --range given: no scope trace read, the range as given;
+- --read-only (framework_plan.md, Section 50.13, the user's first way): the settings and each channel's range taken
+  from the state's persist record (GET /api/v1/state?field=persist), no tone and no persistence message sent, the
+  pictures read only while their seq is the record's, the record read again when a picture of other settings comes
+  (settings changed during the read: the newer picture drawn with the newer ranges), each channel over its own range,
+  and at its end only the views given up; with the persistence off, exit 1 with the reason.
 
 Prints ok or FAIL per check.
 
@@ -163,6 +168,9 @@ class StandIn(BaseHTTPRequestHandler):
     scope_reads = 0
     seq = None        # the example's persist seq, from its message
     own = True        # whether the stand-in ever sends a picture of the example's settings
+    read = None       # --read-only runs: the state's persist record, and the record that replaces it with the second
+    read_next = None  # picture (settings changed during the read), or None
+    record_reads = 0
 
     def log_message(self, *a):
         pass
@@ -185,9 +193,24 @@ class StandIn(BaseHTTPRequestHandler):
         return default
 
     def do_GET(self):
-        if self.path.startswith("/api/v1/state"):
+        if self.path.startswith("/api/v1/state?field=persist"):
+            StandIn.record_reads += 1
+            self.answer(200, StandIn.read)
+        elif self.path.startswith("/api/v1/state"):
             self.answer(200, {"type": "state", "input": {"rate": 48000, "channels": 2},
-                              "scope": {"span": 0.01, "mode": "auto", "run_state": "running"}})
+                              "scope": {"span": 0.01, "mode": "auto", "run_state": "running"}, "persist": StandIn.read})
+        elif self.path.startswith("/api/v1/traces/persist") and StandIn.read is not None:
+            after, wait = self.query("after", 0), self.query("wait", 0)
+            if after < 1:  # the newest picture of the record's settings
+                self.answer(200, picture_frame(StandIn.read["seq"]), 1, binary=True)
+            elif after < 2 and StandIn.read_next is not None:  # new settings: their picture, and the record follows
+                StandIn.read = StandIn.read_next
+                self.answer(200, picture_frame(StandIn.read["seq"], held=8.0, counted=8.0), 2, binary=True)
+            else:
+                time.sleep(min(wait, 1.0))
+                self.send_response(204)
+                self.send_header("Message-Sequence", str(int(after)))
+                self.end_headers()
         elif self.path.startswith("/api/v1/traces/scope"):
             StandIn.scope_reads += 1
             after, wait = self.query("after", 0), self.query("wait", 0)
@@ -275,6 +298,48 @@ check("exit code 1", r.returncode == 1, r.returncode)
 check("the reason said", "no persistence picture with traces" in r.stderr, r.stderr.strip())
 check("it ends with the tone off, the persistence off and no views, after the failure too",
       StandIn.posts[-3:] == ENDING, StandIn.posts[-3:])
+
+RECORD = {"on": True, "count": "sample", "length_by": "seconds", "length": 2.0, "width": W, "height": H,
+          "message": "persistence set", "records": 120, "skipped": 0, "dropped": 0, "seq": 5.0,
+          "ranges": [[-0.05, 0.05], [-0.2, 0.2]]}
+VIEWS_READ = {"type": "views", "persist": True, "scope": False, "spectrum": False, "spectrogram": False,
+              "readout": False}
+
+print("--read-only: a page's settings, each channel over its own range")
+StandIn.posts.clear()
+StandIn.read, StandIn.read_next, StandIn.record_reads = dict(RECORD), None, 0
+stem = OUT / "rest_persist_read_only"
+r = subprocess.run([sys.executable, str(EXAMPLE), "--url", url, "--seconds", "1", "--read-only", "--save", str(stem),
+                    "--no-show"], capture_output=True, text=True, timeout=120)
+print("  " + (r.stdout + r.stderr).strip().replace("\n", "\n  "))
+check("exit code 0", r.returncode == 0, r.returncode)
+check("its messages: the view persist, then no views; no tone, no persistence setting",
+      StandIn.posts == [VIEWS_READ, ENDING[2]], StandIn.posts)
+check("the printed line: 32 traces, each channel's range from the record",
+      "persistence of 32 traces (120 counted), 800 x 400 pixels over input 1 -0.05 to 0.05 FS, input 2 -0.2 to 0.2 FS"
+      in r.stdout, (r.stdout.strip().splitlines() or [""])[0])
+check("the PNG and the PDF written", stem.with_suffix(".png").is_file() and stem.with_suffix(".pdf").is_file(), stem)
+
+print("--read-only: the settings change during the read")
+StandIn.posts.clear()
+StandIn.read, StandIn.record_reads = dict(RECORD), 0
+StandIn.read_next = dict(RECORD, seq=6.0, ranges=[[-0.1, 0.1], [-0.1, 0.1]])
+r = subprocess.run([sys.executable, str(EXAMPLE), "--url", url, "--seconds", "1", "--read-only", "--no-show"],
+                   capture_output=True, text=True, timeout=120)
+check("exit code 0", r.returncode == 0, r.returncode)
+check("the newer picture with the newer record's ranges",
+      "persistence of 8 traces (8 counted), 800 x 400 pixels over +-0.1 FS" in r.stdout, r.stdout.strip())
+check("the record read again when a picture of other settings came", StandIn.record_reads == 2, StandIn.record_reads)
+
+print("--read-only: the persistence off")
+StandIn.posts.clear()
+StandIn.read, StandIn.read_next = dict(RECORD, on=False), None
+r = subprocess.run([sys.executable, str(EXAMPLE), "--url", url, "--seconds", "1", "--read-only", "--no-show"],
+                   capture_output=True, text=True, timeout=120)
+check("exit code 1", r.returncode == 1, r.returncode)
+check("the reason said", "the persistence is off" in r.stderr, r.stderr.strip())
+check("its messages: the view persist, then no views; the persistence not switched",
+      StandIn.posts == [VIEWS_READ, ENDING[2]], StandIn.posts)
 server.shutdown()
 print(f"{len(FAILED)} failed" if FAILED else "all checks passed")
 sys.exit(1 if FAILED else 0)

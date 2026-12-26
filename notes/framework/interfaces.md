@@ -6938,7 +6938,10 @@ made a picture of the default case 22.6 kB instead of 45.9 kB, for 0.21 ms more 
 the page takes the newest, and drops a picture that finishes after a newer one has come; a picture that does not
 inflate is left out, with a warning on the page's console. The gateway forwards only pictures that carry its latest
 tag. The state message has
-`persist`: the settings, `message` (the engine's reply) and the latest picture's `records`, `skipped` and `dropped`.
+`persist`: the settings, `message` (the engine's reply), the latest picture's `records`, `skipped` and `dropped`, and
+`ranges`, the level ranges the gateway holds, one `[v_min, v_max]` per channel in full scale as the last message that
+gave ranges gave them (an empty list until one has), with which a program that only reads the persistence a page has
+set reads its pictures (Section 24.7).
 
 **Page.** The main page draws a picture only while it carries the page's latest `seq`, scaled to the plot from `x0` over
 $W\,dx$, in place of the newest trace. A pixel is shown through the colour of its index $v$, the byte $b$ as sent
@@ -7053,7 +7056,8 @@ reads the skipped and dropped counts and the pictures published and received (pe
 ### 24.7 The picture's axes, for a page or a program that draws it
 
 A page of one's own, or a program, that draws the persistence picture needs the time and the level of each pixel. The
-picture's message carries the time axis but not the level range, which stays with whoever set it. This subsection
+picture's message carries the time axis but not the level range, which the state's `persist` record gives. This
+subsection
 gathers what Sections 24.2 to 24.5 and the scope's settings give, as the engine computes it: `CMD_SCOPE_SET` and
 `CMD_PERSIST_SET` in `engine/apps/engine_main.cpp`, `scope_feed` in `engine/src/trigger.cpp`, `persist_add` and
 `add_per_record` in `engine/src/persistence.cpp`, and `publish_persist` in `engine/src/live.cpp`. The symbols: $f_s$
@@ -7122,11 +7126,15 @@ $v_\mathrm{min}$ just below row $H - 1$. The engine keeps $v_\mathrm{min}$ and $
 (`PersistConfig`), which moves a row's edges by at most a few parts in $10^8$ of the range; a program that redraws a
 picture exactly uses the rounded values.
 
-**What a program keeps itself.** The picture's message carries the width, the height, the settings' flags and the
-sender's `seq`, but no level range, and the state's `persist` record does not hold the ranges either: the gateway
-keeps them for the engine alone. A page or a program therefore keeps the ranges it sent together with the `seq` it
-sent them with, and reads a picture against them only while the picture carries that `seq`; a picture with another
-`seq` is of another sender's settings. It sends a range for every channel of the input, up to 8: a channel left out
+**Where the level range comes from.** The picture's message carries the width, the height, the settings' flags and
+the sender's `seq`, but no level range. The state's `persist` record holds the ranges in force as `ranges`, one
+`[v_min, v_max]` per channel in full scale, beside the `seq` of the settings they belong to (Section 24.5). A page or a
+program that sets the persistence knows the ranges it sent. One that only reads what another has set reads the record
+(`GET /api/v1/state?field=persist`) and reads a picture against the record's `ranges` while the picture carries the
+record's `seq`; a picture with another `seq` is of newer settings, and it reads the record again. Two senders that use
+the same `seq` (two main pages, each counting from 1) cannot be told apart, and the newest settings win, as they do for
+the pictures. `rest_persist_example.py --read-only` reads a page's persistence so. A sender sends a range for every
+channel of the input, up to 8: a channel left out
 keeps the range of the engine's previous setting, which may be another sender's, or $-1$ to $1$ FS on an engine that
 has had none (`persist_keep`). The gateway sends one command per distinct range, each setting only its own channels
 (Section 24.5), so each channel may have a range of its own. The width and the height, too, are taken from the
@@ -7184,8 +7192,8 @@ $Y$ along the rows, each frame joined by a line to the one before it unless a br
 sample (Section 24.2), at
 $x = (v_X - x_\mathrm{min})\,W/(x_\mathrm{max} - x_\mathrm{min})$ and
 $y = (y_\mathrm{max} - v_Y)\,H/(y_\mathrm{max} - y_\mathrm{min})$ (`persist_add_xy`). Its header's $x_0$ is
-$x_\mathrm{min}$ and its $dx$ is $(x_\mathrm{max} - x_\mathrm{min})/W$, in full scale; unlike the scope's ranges, all
-four limits are in the state's `xy_persist` record (`x_lo`, `x_hi`, `y_lo`, `y_hi`). This follows from the code and
+$x_\mathrm{min}$ and its $dx$ is $(x_\mathrm{max} - x_\mathrm{min})/W$, in full scale; as the scope's ranges are in
+`persist.ranges`, all four limits are in the state's `xy_persist` record (`x_lo`, `x_hi`, `y_lo`, `y_hi`). This follows from the code and
 was not checked live with the rest.
 
 **Checked.** `scripts_archive/remote_persist_example/axes_live_check.py` starts an engine and a gateway, takes Single
@@ -9765,8 +9773,10 @@ pictures = np.frombuffer(body[:n], dtype=np.uint8).reshape(channels, height, wid
 A byte is $b = 255\sqrt{h/h_\mathrm{max}}$ of its pixel's hits $h$ (Section 24.2), at fade 1: the picture as published
 shows $\mathrm{round}(b\sqrt{F})$, the fade $F$ being the 64-bit float at byte 64 when bit 17 is set. Channel $c$'s
 picture spans the time from $x_0$ to $x_0 + W\,dx$ from the trigger, in seconds, and the level range the program set,
-row 0 at its top; Section 24.7 gives each pixel's time and level, and what a program keeps itself. `frontend/examples/rest_persist_example.py` decodes the picture so and draws it as the main page
-draws it in its channel colours.
+row 0 at its top; Section 24.7 gives each pixel's time and level, and where a program finds the level range.
+`frontend/examples/rest_persist_example.py` decodes the picture so and draws it as the main page draws it in its
+channel colours; with `--read-only` it reads the persistence a page has set, with the ranges of the state's `persist`
+record, and changes nothing.
 
 ### 39.6 Pages of other sites, and the browsers' limits
 

@@ -19,7 +19,9 @@ opens one page connection as a page does, and drives the instrument over the thr
   frontend/examples/rest_example.py, frontend/examples/rest_fra_example.py with 7 points from 200 Hz to 2 kHz, which
   exits 0 for a complete run and 2 for a run that ended without a result (without a loopback the alignment through
   the room may fail), and frontend/examples/rest_persist_example.py, which takes the scope's persistence picture
-  after 2 s of traces; after it the persistence is off again.
+  after 2 s of traces; after it the persistence is off again;
+- the persistence set as a page sets it, with a range of its own on each channel: the state's persist.ranges as sent,
+  and rest_persist_example.py --read-only reading that picture with those ranges and leaving the persistence on.
 
 The tone and the FRA's excitation play on outputs 1 and 2 at --dbfs (-30 dBFS by default) for a few seconds each.
 With a loopback (an output wired to an input) the spectrum shows the tone; without one the check passes as well, and
@@ -311,6 +313,30 @@ async def run(args, logdir):
     async with ClientSession() as http:
         st, persist = await Rest(http, url).state("persist")
     check_text("the persistence after the example", str(persist.get("on")), "False")
+
+    # a reader of a page's persistence (framework_plan.md, Section 50.13): the settings set as a page sets them, each
+    # channel with a range of its own, then the example reading them with --read-only and changing nothing
+    async with ClientSession() as http:
+        rest = Rest(http, url)
+        st, inp = await rest.state("input")
+        nch = min(8, int(inp["channels"]))
+        sent = [[-0.5 / (c + 1), 0.5 / (c + 1)] for c in range(nch)]
+        await rest.message(type="persist", on=True, count="record", length_by="records", length=16, width=640,
+                           height=200, ranges=sent, seq=77)
+        st, persist = await rest.state("persist")
+        check_yes("the state's persist.ranges, as sent", persist.get("ranges") == sent, persist.get("ranges"))
+        out = logdir / "rest_persist_read_only"
+        r = subprocess.run([sys.executable, str(FRONTEND / "examples" / "rest_persist_example.py"), "--url", url,
+                            "--read-only", "--seconds", "2", "--save", str(out), "--no-show"],
+                           capture_output=True, text=True, timeout=180)
+        print("  " + (r.stdout + r.stderr).strip().replace("\n", "\n  "))
+        check("the read-only example's exit code", r.returncode, 0, 0)
+        want = "640 x 200 pixels over " + ", ".join(f"input {c + 1} {lo:g} to {hi:g} FS" for c, (lo, hi) in
+                                                    enumerate(sent)) if nch > 1 else f"640 x 200 pixels over +-0.5 FS"
+        check_yes("its picture read with the page's size and ranges", want in r.stdout, want)
+        st, persist = await rest.state("persist")
+        check_text("the persistence after the read-only example: still on", str(persist.get("on")), "True")
+        await rest.message(type="persist", on=False)
 
 
 def main():

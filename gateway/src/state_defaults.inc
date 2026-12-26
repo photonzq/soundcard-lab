@@ -195,7 +195,7 @@ static const char kStateDefaults[] =
       R"json(},)json"
       R"json("persist":{)json"
         R"json("count":"record","dropped":0,"height":0,"length":32.0,"length_by":"records","message":"",)json"
-        R"json("on":false,"records":0,"seq":0,"skipped":0,"width":0)json"
+        R"json("on":false,"ranges":[],"records":0,"seq":0,"skipped":0,"width":0)json"
       R"json(},)json"
       R"json("preview":{)json"
         R"json("average":0,"channel":0,"gen_number":0,"gen_phase_deg":0.0,"gen_ref":"tone","level":0.0,)json"

@@ -5,7 +5,7 @@ the engine count traces for a few seconds, takes the newest picture of its setti
 
     python rest_persist_example.py [--url http://127.0.0.1:8765] [--freq 1000] [--dbfs -30] [--no-tone]
                                    [--length 32] [--count record] [--seconds 2] [--width 800] [--height 400]
-                                   [--range FS] [--save STEM] [--no-show]
+                                   [--range FS] [--read-only] [--save STEM] [--no-show]
 
 The gateway must be running (start.ps1 or start.sh) with an input stream open, and the scope running (Run on the main
 page). The tone is tone 1 of the tone generator, at --freq and at --dbfs (peak, dB re full scale), on the outputs the
@@ -19,14 +19,22 @@ pixel's hits. --length is the traces the picture holds (a number), a time ("2s")
 picture was started. --range is the level range in full scale, the same for every channel, from -FS to +FS; left out,
 it is 1.25 times the largest sample of the scope's traces of half a second, rounded up to 1, 2 or 5 times a power of
 ten. The picture is drawn as the main page draws it in its channel colours: each channel's colour over a white
-background with the opacity b / 255, channel after channel. Each pixel's time and level, and why a program keeps the
-range it sent (the picture does not carry it): interfaces.md, Section 24.7.
+background with the opacity b / 255, channel after channel. Each pixel's time and level, and where the level range
+comes from (not the picture: the state's persist record, or the program's own message): interfaces.md, Section 24.7.
 
 The persistence's settings are the instrument's, not the program's: while they are in force, a main page that is open
 draws no persistence until it sends its own again (on a change of its plot's size or range, or Clear persistence).
 At its end, also after an error, the example switches the tone and the persistence off and asks for no views, since
 the views of a program's page last after the program has ended (interfaces.md, Section 39.1) and the engine would go
 on counting traces. --save writes STEM.png (600 dpi) and STEM.pdf; --no-show draws no window.
+
+--read-only reads the persistence that a page (or another program) has set, and changes nothing: it plays no tone and
+sends no persistence settings, takes the settings in force with their level ranges from the state's persist record
+(GET /api/v1/state?field=persist; interfaces.md, Section 24.5), and reads only the pictures that carry that record's
+seq; a picture with another seq means new settings, and the record is read again. Each channel is drawn over its own
+range, which differs between channels when the main page shows them in units of their own. At its end it asks for no
+views and leaves the persistence as it found it. --freq, --dbfs, --length, --count, --width, --height and --range do
+not apply to it.
 
 It needs Python 3.9 or later with NumPy and Matplotlib; the HTTP requests and the inflating use the standard library
 alone. The three routes it uses:
@@ -236,12 +244,59 @@ def length_fields(text):
 
 
 def measure(gw, args):
+    """(picture, ranges, settings, scope): the decoded picture, each channel's level range (lo, hi) in FS, the
+    persistence's settings it was made with (count, length_by, length) and the scope's settings."""
     try:
-        return measure_views_on(gw, args)
+        return read_views_on(gw, args) if args.read_only else measure_views_on(gw, args)
     finally:
-        # the persistence off, then the views: the engine stops counting, the gateway stops sending
-        quietly(gw, type="persist", on=False)
+        # the persistence off (unless it is a page's, read only), then the views: the engine stops counting, the
+        # gateway stops sending
+        if not args.read_only:
+            quietly(gw, type="persist", on=False)
         quietly(gw, **NO_VIEWS)
+
+
+def read_views_on(gw, args):
+    """--read-only: the persistence as a page set it, with the level ranges from the state's persist record, read
+    against the pictures' seq (interfaces.md, Sections 24.5 and 24.7)."""
+    state = gw.state()
+    if state.get("input") is None:
+        raise RuntimeError("the gateway has no input stream open: open one from the pages' Settings")
+    scope = state.get("scope", {})
+    gw.message(type="views", persist=True, scope=False, spectrum=False, spectrogram=False, readout=False)
+    record = gw.state("persist")
+    if not record.get("on"):
+        raise RuntimeError("the persistence is off: switch it on on the main page (Persistence, beside the scope), "
+                           "or run without --read-only")
+    if not record.get("ranges"):
+        raise RuntimeError("the gateway reports no level ranges for the persistence (persist.ranges): a gateway "
+                           "from before they were reported, or settings sent without ranges")
+    newest = None
+    after = 0
+    deadline = time.monotonic() + args.seconds
+    while True:
+        left = deadline - time.monotonic()
+        got = gw.trace("persist", after=after, wait=max(0.0, min(1.0, left)))
+        if got is not None:
+            after, _, frame = got
+            seq = struct.unpack_from("<d", frame, 56)[0] if len(frame) >= 64 else None
+            if seq is not None and seq != record.get("seq"):
+                record = gw.state("persist")  # new settings since the record was read: read it again
+            if seq is not None and seq == record.get("seq") and record.get("on"):
+                newest = frame
+        if left <= 0:
+            break
+    picture = decode_picture(newest) if newest is not None else None
+    if picture is None:
+        raise RuntimeError(f"no persistence picture of the settings in force within {args.seconds:g} s: is the scope "
+                           "running (Run on the main page)?")
+    ranges = [(float(lo), float(hi)) for lo, hi in record["ranges"][:picture["channels"]]]
+    if len(ranges) < picture["channels"]:
+        print(f"rest_persist_example: the record gives ranges for {len(ranges)} of the picture's "
+              f"{picture['channels']} channels; the others are left out", file=sys.stderr)
+    settings = {"count": record.get("count", "record"), "length_by": record.get("length_by", "records"),
+                "length": float(record.get("length", 0.0))}
+    return picture, ranges, settings, scope
 
 
 def measure_views_on(gw, args):
@@ -307,7 +362,8 @@ def measure_views_on(gw, args):
     finally:
         if not args.no_tone:
             quietly(gw, type="tone", on=False)
-    return picture, full, scope
+    settings = dict(count=args.count, **length_fields(args.length))
+    return picture, [(-full, full)] * picture["channels"], settings, scope
 
 
 # ---- the plot (the project's plotting style) ----------------------------------------------------------------------------
@@ -324,19 +380,26 @@ def rgb(hex_colour):
     return np.array([int(hex_colour[i:i + 2], 16) / 255 for i in (1, 3, 5)])
 
 
-def composite(picture):
-    """The picture as the main page draws it in channel colours: each channel's colour with the opacity v / 255 over a
-    white background, channel after channel (source-over), v = round(b sqrt(F)) the byte at the picture's fade F."""
+def layer(picture, ch):
+    """Channel ch as the main page draws it in channel colours: the channel's colour with the opacity v / 255,
+    v = round(b sqrt(F)) the byte at the picture's fade F, as an RGBA image. Drawn over the white axes channel after
+    channel, the layers are composited source-over as the page composites its channels."""
     g = math.sqrt(min(1.0, max(0.0, picture["fade"])))
-    image = np.ones((picture["height"], picture["width"], 3))
-    for ch in range(picture["channels"]):
-        v = np.round(picture["pictures"][ch].astype(float) * g)
-        alpha = (v / 255.0)[:, :, None]
-        image = alpha * rgb(CHANNEL_COLORS[ch % len(CHANNEL_COLORS)]) + (1 - alpha) * image
+    v = np.round(picture["pictures"][ch].astype(float) * g)
+    image = np.empty((picture["height"], picture["width"], 4))
+    image[:, :, :3] = rgb(CHANNEL_COLORS[ch % len(CHANNEL_COLORS)])
+    image[:, :, 3] = v / 255.0
     return image
 
 
-def plot(picture, full, scope, args, save, show):
+def ranges_text(ranges):
+    """The level ranges for the printed line: +-X FS when every channel has the same symmetric range."""
+    if len(set(ranges)) == 1 and ranges[0][0] == -ranges[0][1]:
+        return f"+-{ranges[0][1]:g} FS"
+    return ", ".join(f"input {ch + 1} {lo:g} to {hi:g} FS" for ch, (lo, hi) in enumerate(ranges))
+
+
+def plot(picture, ranges, settings, scope, args, save, show):
     import matplotlib
     if not show:
         matplotlib.use("Agg")
@@ -358,30 +421,36 @@ def plot(picture, full, scope, args, save, show):
     notes.axis("off")
 
     # the picture's columns span the traces' time from x0 = -p / fs, dx = S / (W fs) seconds each, the trigger at
-    # t = 0; its rows the level range this program sent (the picture does not carry it), H rows of (2 full) / H FS,
-    # row 0 at the top (interfaces.md, Section 24.7)
+    # t = 0; channel c's rows its level range lo to hi, sent by this program or read from the state's persist record
+    # (the picture does not carry it), H rows of (hi - lo) / H FS, row 0 at the top (interfaces.md, Section 24.7)
     t0 = picture["x0"] * 1e3
     t1 = (picture["x0"] + picture["width"] * picture["dx"]) * 1e3
-    ax.imshow(composite(picture), extent=(t0, t1, -full, full), origin="upper", aspect="auto",
-              interpolation="nearest")
+    for ch, (lo, hi) in enumerate(ranges):
+        ax.imshow(layer(picture, ch), extent=(t0, t1, lo, hi), origin="upper", aspect="auto",
+                  interpolation="nearest")
+    ax.set_xlim(t0, t1)
+    ax.set_ylim(min(lo for lo, _ in ranges), max(hi for _, hi in ranges))
     ax.set_xlabel(r"Time from the trigger, $t$ (ms)")
     ax.set_ylabel(r"Sample, $x$ (FS)")
 
     minus = lambda x: f"{x:g}".replace("-", "\u2212")  # a true minus, as on the axes
     held = picture["held"] if picture["held"] is not None else picture["counted"]
-    by = length_fields(args.length)
+    by = settings
     length = ("every trace" if by["length_by"] == "infinite" else
               f"{by['length']:g} s" if by["length_by"] == "seconds" else f"{by['length']:g} traces")
     lines = [f"Persistence of {held:g} traces",
              f"Length: {length}",
-             "Counts: " + ("once per trace" if args.count == "record" else "every sample"),
+             "Counts: " + ("once per trace" if by["count"] == "record" else "every sample"),
              rf"Picture: {picture['width']} $\times$ {picture['height']} pixels",
              r"Opacity: $\sqrt{h/h_\mathrm{max}}$ of the hits $h$"]
     if scope:
         lines.append(f"Scope: {float(scope.get('span', 0)) * 1e3:g} ms, mode {scope.get('mode', '?')}")
-    lines.append("Tone: none" if args.no_tone else rf"Tone: {args.freq:g} Hz at {minus(args.dbfs)} dBFS")
+    if args.read_only:
+        lines.append("Settings: a page's, read only")
+    else:
+        lines.append("Tone: none" if args.no_tone else rf"Tone: {args.freq:g} Hz at {minus(args.dbfs)} dBFS")
     handles = [Patch(color=CHANNEL_COLORS[ch % len(CHANNEL_COLORS)], label=f"Input {ch + 1}")
-               for ch in range(picture["channels"])]
+               for ch in range(len(ranges))]
     legend = notes.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.0, 1.0), borderaxespad=0.0,
                           borderpad=0.0)
     notes.annotate("\n".join(lines), xy=(0.0, 0.0), xycoords=legend, xytext=(0, -10), textcoords="offset points",
@@ -408,6 +477,8 @@ def main():
     ap.add_argument("--width", type=int, default=800, help="the picture's columns, 16 to 1600")
     ap.add_argument("--height", type=int, default=400, help="the picture's rows, 16 to 800")
     ap.add_argument("--range", type=float, default=0.0, help="the level range, -FS to +FS (default: from a trace)")
+    ap.add_argument("--read-only", action="store_true",
+                    help="read the persistence a page has set, with its ranges from the state; change nothing")
     ap.add_argument("--save", default="", help="write STEM.png and STEM.pdf")
     ap.add_argument("--no-show", action="store_true", help="draw no window")
     args = ap.parse_args()
@@ -417,15 +488,15 @@ def main():
         ap.error(f'--length {args.length}: a number of traces, a time such as "2s", or "inf"')
     gw = Gateway(args.url)
     try:
-        picture, full, scope = measure(gw, args)
+        picture, ranges, settings, scope = measure(gw, args)
     except (OSError, RuntimeError, ValueError, zlib.error) as e:
         print(f"rest_persist_example: {e}", file=sys.stderr)
         sys.exit(1)
     lit = np.count_nonzero(picture["pictures"].max(axis=0)) / (picture["width"] * picture["height"])
     held = picture["held"] if picture["held"] is not None else picture["counted"]
     print(f"persistence of {held:g} traces ({picture['counted']:g} counted), {picture['width']} x "
-          f"{picture['height']} pixels over +-{full:g} FS, {100 * lit:.1f} % of the pixels lit")
-    plot(picture, full, scope, args, args.save, not args.no_show)
+          f"{picture['height']} pixels over {ranges_text(ranges)}, {100 * lit:.1f} % of the pixels lit")
+    plot(picture, ranges, settings, scope, args, args.save, not args.no_show)
 
 
 if __name__ == "__main__":

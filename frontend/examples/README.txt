@@ -17,7 +17,9 @@ rest_fra_example.py
 rest_persist_example.py
     Takes the scope's persistence picture over the REST routes: plays a tone, switches the persistence on at a size
     of its own, lets the engine count traces for a few seconds, decodes the picture and plots it with axes of time
-    and level. The scope's span and trigger stay as they are set. The program must be running.
+    and level. The scope's span and trigger stay as they are set. With --read-only it reads the persistence that
+    the main page has set, with the level ranges the program reports, and changes nothing. The program must be
+    running.
 
 The REST examples ask the gateway for no views when they end, also after an error: the views of a program's page
 last after the program has ended, and with them the work the gateway does for them, the meters above all. The

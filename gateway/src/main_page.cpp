@@ -1119,6 +1119,23 @@ static void scope_message(const Msg* m) {
     }
 }
 
+// The level ranges the gateway holds, one [lo, hi] per channel in full scale, as the state's persist.ranges
+// (interfaces.md, Sections 24.5 and 24.7): neither the picture nor any other field carries them, and a program that
+// only reads the persistence a page has set takes them from there (framework_plan.md, Section 50.13, the user's first
+// way). Written as reals whether the message gave integers or reals; an empty list while no message has given any
+// (store_default).
+static void persist_ranges_state() {
+    yyjson_mut_doc* d = SD();
+    yyjson_mut_val* a = yyjson_mut_arr(d);
+    for (const PersistRange& r : g_persist_ranges) {
+        yyjson_mut_val* pair = yyjson_mut_arr(d);
+        yyjson_mut_arr_append(pair, yyjson_mut_real(d, r.lo));
+        yyjson_mut_arr_append(pair, yyjson_mut_real(d, r.hi));
+        yyjson_mut_arr_append(a, pair);
+    }
+    jset_val(d, S("persist"), "ranges", a);
+}
+
 // The main page's persistence settings: on or off, what a pixel counts, how long a trace stays, the picture's size
 // (its plot's, in CSS pixels) and each channel's level range in full scale.
 static void persist_message(const Msg* m) {
@@ -1154,6 +1171,7 @@ static void persist_message(const Msg* m) {
             if (std::isfinite(lo) && std::isfinite(hi) && lo < hi) ranges.push_back({lo, hi});
         }
         g_persist_ranges = ranges;
+        persist_ranges_state();
     }
     persist_set();
 }

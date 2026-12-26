@@ -11202,6 +11202,26 @@ taken from where the case puts them, and at its end only its views given up, sin
 the page. The first case is the smallest and is what the suggestion asks for; the second is worth it if pictures are
 to be kept or passed on without the state. The user chooses.
 
+**Decided: the ranges in the state, and a reading mode for the example.** The user chose the first way. The gateway
+now writes the ranges it holds into the state's `persist` record as `ranges`, one `[v_min, v_max]` per channel in full
+scale, as reals, whenever a `persist` message gives ranges, and the record starts with an empty list
+(`persist_ranges_state` in `gateway/src/main_page.cpp`, `state_defaults.inc`); interfaces.md, Sections 24.5 and 24.7
+say how a reader uses them. `rest_persist_example.py --read-only` plays no tone and sends no persistence settings: it
+reads the record, follows `traces/persist`, takes the newest picture whose `seq` is the record's, reads the record
+again when a picture of other settings comes, draws each channel over its own range, and at its end gives up only its
+views, leaving the persistence on. Both modes now draw each channel over its own range, since a page that shows its
+channels in units of their own sends a different range in full scale for each.
+
+The checks, all passed: `main_check` (1077 checks), whose reference data now hold the record's ranges after each page
+message (`scripts_archive/remote_persist_example/main_reference_persist_ranges.py`: the ranges of every `persist`
+message with ranges, its invalid pairs left out, an empty list at each scenario's start), and `remote_check` (83),
+built with no warnings; the stand-in check (49), with three read-only runs (a page's settings with a different range on
+each channel, settings that change during the read, and the persistence off, which ends with the reason and changes
+nothing); and `frontend/checks/remote_live_check.py` against an engine and the new gateway, which sets the persistence
+as a page does with $\pm 0.5$ FS on input 1 and $\pm 0.25$ FS on input 2 at 640 by 200 pixels, finds those ranges in
+the state as sent, runs the example with `--read-only`, which read the picture with that size and those ranges (16
+traces held of 205 counted), and finds the persistence still on after it.
+
 **A defect found on the way, not fixed: a Single trace lost from the picture.** With the persistence on and the scope
 stopped, the user changes a setting of the scope (the span, the position, the trigger's type, slope, level, channel,
 hysteresis, holdoff or pulse condition, or the trigger mode) and presses Single trace. The scope shows the new trace,
