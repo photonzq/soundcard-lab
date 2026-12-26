@@ -202,7 +202,7 @@ const state = extra => Object.assign({type: "state", status: "running", level: "
               JSON.stringify(P.stopMessage.inserted) === '["afterend"]' && !P.headerEnd.inserted), 1, 0);
     const ids = ["hdr-settings", "in-device", "in-mode", "in-rate", "out-device", "out-mode", "out-rate", "dev-refresh",
                  "in-reopen", "out-reopen", "dev-reply", "dev-refresh-note", "hdr-redraw", "hdr-lowpower", "hdr-gl",
-                 "shutdown",
+                 "hdr-wfgl", "shutdown",
                  "shutdown-msg", "hdr-settings-close", "set-audio-about", "hdr-display-about", "set-engine-about",
                  "set-presets-about", "pre-name", "pre-note", "pre-save", "pre-download", "pre-list", "pre-load",
                  "pre-file-open", "pre-file", "pre-delete", "pre-reply", "pre-load-dialog", "pre-load-about",
@@ -241,6 +241,13 @@ const state = extra => Object.assign({type: "state", status: "running", level: "
     E["hdr-gl"].fire("change");
     check("Spectrogram drawing reaches display.js (1 = 2D canvas; framework_plan.md, Section 156.9)",
           yes(P.run("ScmDisplay.settings.gl") === "2d"), 1, 0);
+    E["hdr-wfgl"].value = "webgl";
+    E["hdr-wfgl"].fire("change");
+    check("3D waterfall drawing reaches display.js apart from the spectrogram's (1 = WebGL, the spectrogram's still 2D; " +
+          "framework_plan.md, Section 156.11)",
+          yes(P.run("ScmDisplay.settings.wf") === "webgl" && P.run("ScmDisplay.settings.gl") === "2d"), 1, 0);
+    P.run("ScmDisplay.set({wf: '2d'})");
+    check("  a change from another page shows in the list (1 = 2D canvas)", yes(E["hdr-wfgl"].value === "2d"), 1, 0);
 
     console.log("the header's part, with the page's connection");
     P.run("ScmReplies").hello({type: "page", id: 7});  // the page's own script takes its page message (replies.js)

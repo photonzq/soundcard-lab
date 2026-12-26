@@ -97,6 +97,25 @@ const Wf3d = (() => {
         return out;
     }
 
+    // The levels of a slice per pixel column (columns), in dBFS before the offset, reduced as heights reduces them: the
+    // largest of the column's bins, or the two around its centre interpolated; -1e30 where there is none. The WebGL
+    // drawing turns them into heights in its shader, with the scale (wf3dgl.js; framework_plan.md, Section 156.11).
+    function levels(slice, C, out) {
+        const r = slice.data;
+        for (let c = 0; c < out.length; c++) {
+            let v;
+            if (C.hi[c] >= 0) {
+                v = -Infinity;
+                for (let i = C.lo[c]; i <= C.hi[c]; i++) if (r[i] > v) v = r[i];
+            } else {
+                const i = C.lo[c], w = C.w[c];
+                v = (1 - w) * r[i] + w * r[i + 1];
+            }
+            out[c] = Number.isFinite(v) ? v : -1e30;
+        }
+        return out;
+    }
+
     const rgbCache = new Map();
     function cssRgb(color) {  // [r, g, b] of a CSS colour, as xy.js's
         if (!rgbCache.has(color)) {
@@ -324,6 +343,6 @@ const Wf3d = (() => {
             }};
     }
 
-    return {geometry, spill, shown, columns, heights, cssRgb, mix, styles, drawSlice, canvasOf, linearOf, drawFloor,
-            drawLabels, buffer, shift, drawBehind, stack};
+    return {geometry, spill, shown, columns, heights, levels, cssRgb, mix, styles, drawSlice, canvasOf, linearOf,
+            drawFloor, drawLabels, buffer, shift, drawBehind, stack};
 })();

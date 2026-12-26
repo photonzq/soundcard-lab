@@ -116,7 +116,7 @@ const sandbox = {
     Event: function (type) { this.type = type; },
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "plot.js", "units.js", "colormaps.js", "wf3d.js", "waterfall.js"])
+for (const f of ["display.js", "plot.js", "units.js", "colormaps.js", "wf3d.js", "sgramgl.js", "wf3dgl.js", "waterfall.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 // The timers and animation frames the page asked for, run until none is left.
@@ -642,6 +642,140 @@ const curves3 = ops3.filter(o => o.name === "moveTo" && o.args[0] % 1 === 0.5).m
 check(`  from the front one to the back one: places 2, 1, 0 (curves from x = ${curves3.join(", ")}; 1 = yes)`,
       yes(curves3.join() === [2, 1, 0].map(q => g3.L + (g3.n - 1 - q) * g3.dx + 0.5).join()), 1, 0);
 check("  one frame for the message (frames)", frames() - framesBefore, 1, 0);
+
+// ---- the WebGL drawing's controls, where WebGL cannot draw (framework_plan.md, Sections 156.11 to 156.13) ---------------
+// This stand-in has no WebGL2, so that the window draws in 2D whatever the display settings say: the View list, the
+// gimbal button and Reset view are there, Perspective is drawn oblique and said so, and nothing turns. The pieces the
+// WebGL drawing rests on are checked as plain functions: the column levels against heights, the camera, the ticks.
+console.log("the WebGL drawing's controls, drawn in 2D");
+check("waterfall.html loads sgramgl.js and wf3dgl.js after wf3d.js and before waterfall.js (1 = yes)",
+      yes(html.indexOf("/static/wf3d.js") < html.indexOf("/static/sgramgl.js") &&
+          html.indexOf("/static/sgramgl.js") < html.indexOf("/static/wf3dgl.js") &&
+          html.indexOf("/static/wf3dgl.js") < html.indexOf("/static/waterfall.js")), 1, 0);
+check(`the Look panel's View: ${elements["wf-view"].options.map(o => o.value).join(", ")}, Oblique first and chosen ` +
+      "(1 = yes)", yes(elements["wf-view"].options.map(o => o.value).join() === "oblique,perspective" &&
+                       elements["wf-view"].value === "oblique"), 1, 0);
+const head = html.slice(html.indexOf('class="plot-head"'), html.indexOf('<canvas id="wf"'));
+check("the gimbal button in the plot's heading, off (aria-pressed false) and disabled at first (1 = yes)",
+      yes(head.includes('id="wf-gimbal"') && /id="wf-gimbal" aria-pressed="false" disabled/.test(head)), 1, 0);
+check("without WebGL2 the drawing is 2D: no WebGL plot area, mode 2d (1 = yes)",
+      yes(run("plot.glArea") === null && run("glState.mode") === "2d"), 1, 0);
+check("  the gimbal and Reset view disabled, Angle not (1 = yes)",
+      yes(elements["wf-gimbal"].disabled === true && elements["wf-reset-view"].disabled === true &&
+          elements["wf-angle"].disabled === false), 1, 0);
+// the fills one repaint adds to the picture (the stand-in's context records every call since it was made)
+const repaintFills = () => {
+    const n = picOps().length;
+    run("repaintDue = true; requestDraw.now('wf')");
+    return picOps().slice(n).filter(o => o.name === "fill").length;
+};
+const fillsOblique = repaintFills();
+setSel("wf-view", "perspective");
+check(`Perspective chosen without WebGL: drawn oblique all the same, every slice repainted (fills; ${fillsOblique} ` +
+      "in the oblique view)", repaintFills(), fillsOblique, 0);
+check("  the line under Clear says why (1 = yes)",
+      yes(elements["wf-message"].textContent.includes("Perspective needs the WebGL drawing")), 1, 0);
+check("  Angle stays enabled, the gimbal and Reset view disabled (1 = yes)",
+      yes(elements["wf-angle"].disabled === false && elements["wf-gimbal"].disabled === true &&
+          elements["wf-reset-view"].disabled === true), 1, 0);
+const cam0 = JSON.stringify(run("camera"));
+elements["wf-gimbal"].click();
+for (const [type, x] of [["pointerdown", 100], ["pointermove", 180], ["pointerup", 180]])
+    for (const fn of elements.wf._l[type] || []) fn({button: 0, pointerId: 1, clientX: x, clientY: 50, preventDefault() {}});
+for (const fn of elements.wf._l.wheel || []) fn({deltaY: 100, preventDefault() {}});
+check("  a drag and the wheel over the plot leave the camera as it was, the gimbal pressed or not (1 = yes)",
+      yes(JSON.stringify(run("camera")) === cam0), 1, 0);
+elements["wf-gimbal"].click();
+setSel("wf-view", "oblique");
+check("Oblique again: the line under Clear says nothing of the view (1 = yes)",
+      yes(!elements["wf-message"].textContent.includes("Perspective")), 1, 0);
+check(`the camera starts 30° to the left, 25° up, at zoom 1 (${cam0}; 1 = yes)`,
+      yes(cam0 === JSON.stringify({az: 30, el: 25, zoom: 1})), 1, 0);
+const clamped = run("[clampCamera({az: 400, el: 99, zoom: 10}), clampCamera({az: -190, el: -5, zoom: 0})]");
+check(`  turns wrap to -180..180, elevations held to 5..85, zoom to 0.35..3 (${JSON.stringify(clamped)}; 1 = yes)`,
+      yes(JSON.stringify(clamped) === JSON.stringify([{az: 40, el: 85, zoom: 3}, {az: 170, el: 5, zoom: 0.35}])), 1, 0);
+// the column levels the WebGL drawing uploads, through the scale as its shader applies it, give the heights of the 2D
+// drawing (Wf3d.heights), for the dB rule and the linear one
+const levelRule = lin => run(`(() => {
+    $("wf-laxis").value = "${lin ? "lin" : "db"}";
+    const g = geometry(plot), C = columns(g), sc = scale(), s = slices[0];
+    const lv = Wf3d.levels(s, C, new Float32Array(g.Mw)), h = Wf3d.heights(s, C, sc, new Float32Array(g.Mw));
+    let worst = 0;
+    for (let c = 0; c < g.Mw; c++) {
+        if (lv[c] < -1e29) { worst = Math.max(worst, Math.abs(h[c])); continue; }
+        const v = lv[c] + sc.off;
+        const e = sc.floor !== null && v < sc.floor ? 0 : Math.min(1, Math.max(0, sc.lin ?
+            (Math.pow(10, (v - sc.top) / 20) - sc.rel) / (1 - sc.rel) : (v - sc.bottom) / (sc.top - sc.bottom)));
+        worst = Math.max(worst, Math.abs(e - h[c]));
+    }
+    $("wf-laxis").value = "db";
+    return worst;
+})()`);
+check("Wf3d.levels through the shader's dB rule gives Wf3d.heights (largest difference)", levelRule(false), 0, 1e-6);
+check("  and through the linear rule of Eq. (301) (largest difference)", levelRule(true), 0, 1e-6);
+// the camera: the box's centre at the plot area's centre, and at zoom 1 every corner of the box inside the plot area,
+// for a wide plot area and a tall one, from the front and from behind
+const corners = run(`(() => {
+    const out = [];
+    for (const [az, el, aspect] of [[30, 25, 2.2], [0, 5, 2.2], [180, 85, 0.6], [-120, 40, 1]]) {
+        const cam = Wf3dGl.camera({az, el, zoom: 1}, 0.55, aspect), c = cam.project([0, 0.275, 0]);
+        let inside = true;
+        for (const x of [-0.5, 0.5]) for (const y of [0, 0.55]) for (const z of [-0.5, 0.5]) {
+            const q = cam.project([x, y, z]);
+            inside = inside && !!q && q[0] >= 0 && q[0] <= 1 && q[1] >= 0 && q[1] <= 1;
+        }
+        out.push([Math.abs(c[0] - 0.5) + Math.abs(c[1] - 0.5), inside]);
+    }
+    return out;
+})()`);
+check("the camera: the box's centre at the plot area's centre, from four places (largest distance, fraction)",
+      Math.max(...corners.map(c => c[0])), 0, 1e-9);
+check("  every corner of the box inside the plot area at zoom 1, wide and tall plot areas (1 = yes)",
+      yes(corners.every(c => c[1])), 1, 0);
+check("  the camera behind it sees the newest slice nearest: from 180° the back edge projects lower than the front " +
+      "edge (1 = yes)", yes(run(`(() => { const cam = Wf3dGl.camera({az: 180, el: 25, zoom: 1}, 0.55, 2);
+          return cam.project([0, 0, -0.5])[1] > cam.project([0, 0, 0.5])[1]; })()`)), 1, 0);
+const ticks = run("(() => { const g = geometry(plot); return perspectiveTicks(columns(g).ax, scale(), 0.55); })()");
+check(`the perspective view's level ticks as drawLabels gives them: ${ticks.level.map(o => o.text).join(", ")} ` +
+      "(1 = every 40 dB from -120 to 0, at their heights in the box)",
+      yes(ticks.level.map(o => o.text).join() === "-120,-80,-40,0" &&
+          Math.abs(ticks.level[0].y - 0.55 * 20 / 140) < 1e-12 && Math.abs(ticks.level[3].y - 0.55) < 1e-12), 1, 0);
+check("  its frequency ticks across the floor, from -0.5 to 0.5 (1 = yes)",
+      yes(ticks.freq.length > 2 && ticks.freq.every(o => o.x >= -0.5 - 1e-9 && o.x <= 0.5 + 1e-9)), 1, 0);
+check("  the segments for the renderer: six vertices of 12 floats each (vertices)",
+      run("Wf3dGl.segments([[[0, 0, 0], [1, 0, 0], [0, 0, 0, 1]], [[0, 1, 0], [1, 1, 0], [0, 0, 0, 1]]]).count"), 12, 0);
+// the scales on the edges nearer the camera (framework_plan.md, Section 156.14): the frequencies on the floor's front
+// edge (z 0.5) with the camera in front, the times on its left edge (x -0.5) with the camera on the left, the level
+// scale at the corner where the two meet, its ticks along x or along z, whichever is the longer on the screen
+const edges = run(`(() => {
+    const A = {l: 0, t: 0, w: 800, h: 400}, out = {};
+    for (const az of [30, -30, 150, -160, 90]) {
+        const E = perspectiveEdges(Wf3dGl.camera({az, el: 25, zoom: 1}, 0.55, 2), A);
+        out[az] = [E.fz, E.tx, E.levelOut.join()];
+    }
+    return out;
+})()`);
+const nearer = {30: [0.5, -0.5], [-30]: [0.5, 0.5], 150: [-0.5, -0.5], [-160]: [-0.5, 0.5], 90: [0.5, -0.5]};
+check("the scales on the edges nearer the camera: from 30°, -30°, 150°, -160° and 90° the frequencies on the front " +
+      "or back edge and the times on the left or right edge as the camera stands (1 = yes)",
+      yes(Object.keys(nearer).every(az => edges[az][0] === nearer[az][0] && edges[az][1] === nearer[az][1])), 1, 0);
+check("  the level scale's ticks along x from 30°, along z from the side at 90°, where x points at the camera " +
+      "(1 = yes)",
+      yes(edges[30][2] === "-1,0,0" && edges[90][2] === "0,0,1"), 1, 0);
+const behind = run(`(() => {
+    const g = geometry(plot), ax = columns(g).ax, sc = scale(), A = {l: 0, t: 0, w: 800, h: 400};
+    const E = perspectiveEdges(Wf3dGl.camera({az: -160, el: 25, zoom: 1}, 0.55, 2), A);
+    const s = perspectiveSegments(ax, sc, 0.55, E), T = perspectiveTicks(ax, sc, 0.55), k = T.freq.length + 4;
+    return {count: s.length, want: k + 1 + T.level.length + T.time.length, vertical: s[k].slice(0, 2),
+            level: s.slice(k + 1, k + 1 + T.level.length).map(x => [x[0][0], x[0][2], x[1][0], x[1][2]]),
+            time: s.slice(k + 1 + T.level.length).map(x => [x[0][0], x[1][0]])};
+})()`);
+const close = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-12);
+check("  from behind on the right (-160°): the level scale's vertical at the back right corner, its ticks pointing " +
+      "out along x, the times' ticks on the right edge pointing out (1 = yes)",
+      yes(behind.count === behind.want && close(behind.vertical.flat(), [0.5, 0, -0.5, 0.5, 0.55, -0.5]) &&
+          behind.level.every(v => close(v, [0.5, -0.5, 0.52, -0.5])) &&
+          behind.time.length > 0 && behind.time.every(v => close(v, [0.5, 0.52]))), 1, 0);
 
 // ---- Clear, other origins, the opener -------------------------------------------------------------------------------------
 console.log("Clear and the opener");

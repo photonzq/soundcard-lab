@@ -3024,6 +3024,10 @@ changes.
   place (`sgColumns` from the column's fraction of the axis); the time axis is fitted into the inner rectangle, the
   newest row just under the frame, and the time grid, the break ticks, the held point and the cursor's age follow it.
 
+The 3D waterfall window has a list of its own beside this one, 3D waterfall drawing (`hdr-wfgl`, kept as `wf`), with
+the same three choices and Automatic as the default, so that the two drawings can be set apart; Section 35.4 says what
+it draws (framework_plan.md, Sections 156.11 to 156.13).
+
 `frontend/checks/sgram_gl_render_check.py` checks the WebGL drawing against the 2D canvas in a headless Edge with and
 without the graphics processor; `display_check.js` and `settings_check.js` check the setting.
 
@@ -8760,21 +8764,21 @@ The settings, kept in the browser (`data-persist`, under `scm-ui:/static/waterfa
 the default, or `lines`); Colouring (`wf-colour`: `channel`, the default, or `map`, with `wf-cmap`: viridis, magma,
 inferno, cividis, plasma or turbo); Frequency axis (`wf-faxis`: `log`, the default, or `lin`); Level axis (`wf-laxis`:
 `db`, the default, or `lin`; set to the main page's spectrogram Level axis, the context's `laxis`, when the window
-opens, and the window's own after that); Floor (`wf-floor`: `none`, the default, shown as Auto: no floor of
-its own, so that a level below Bottom stands at the baseline; or −160 to −60 dBFS in steps of 20 dB); in the
-Ranges panel, X from and to (`wf-xlo`, `wf-xhi`, Hz, empty by default), Z from and to (`wf-zlo`, `wf-zhi`, s, empty by
-default), Top (`wf-top`: 0, the default, −20, −40 or −60 dBFS) and Bottom (`wf-bottom`: −200 to −80 dBFS in steps of 20
-dB, −140 by default). The level lists are labelled in the unit shown, each value plus `shift`, as the spectrogram's
-(Section 22.6), and the Ranges panel's Top and Bottom steps (`wf-top-dn`, `-val`, `-up` and the same for `wf-bottom`;
-Section 9.2), which stood in the plot's heading, step through them; on a linear Level axis Bottom's list and steps are
-off, its box a dash. Y from and to (`wf-ylo`, `wf-yhi`) are not kept: they show the level scale in the unit shown, in dB
-Bottom and Top, a value typed between the lists' steps becoming an option of its own in its list (marked typed, kept in
-the browser as the others, and gone once another value is chosen); on a linear Level axis, from is an amplitude at the
-baseline, zero by default, not kept, and to sets Top to the level of the amplitude typed. While X or Z is empty, its
-fields show the range in force greyed (placeholders). Auto (`wf-x-auto`, `wf-y-auto`, `wf-z-auto`) empties X and Z, and
-sets Top and Bottom back to their defaults and Y's linear from to zero. A from at or above its to is not taken, and the
-panel's message line (`wf-range-msg`) says so. Clear (`wf-clear`) empties the stack, which starts again from the next
-row, and the side panel's report of a drop (below).
+opens, and the window's own after that); Floor (`wf-floor`: `none`, the default, shown as Auto: no floor of its own, so
+that a level below Bottom stands at the baseline; or −160 to −60 dBFS in steps of 20 dB); View (`wf-view`: `oblique`,
+the default, or `perspective`; below); in the Ranges panel, X from and to (`wf-xlo`, `wf-xhi`, Hz, empty by default), Z
+from and to (`wf-zlo`, `wf-zhi`, s, empty by default), Top (`wf-top`: 0, the default, −20, −40 or −60 dBFS) and Bottom
+(`wf-bottom`: −200 to −80 dBFS in steps of 20 dB, −140 by default). The level lists are labelled in the unit shown, each
+value plus `shift`, as the spectrogram's (Section 22.6), and the Ranges panel's Top and Bottom steps (`wf-top-dn`,
+`-val`, `-up` and the same for `wf-bottom`; Section 9.2), which stood in the plot's heading, step through them; on a
+linear Level axis Bottom's list and steps are off, its box a dash. Y from and to (`wf-ylo`, `wf-yhi`) are not kept: they
+show the level scale in the unit shown, in dB Bottom and Top, a value typed between the lists' steps becoming an option
+of its own in its list (marked typed, kept in the browser as the others, and gone once another value is chosen); on a
+linear Level axis, from is an amplitude at the baseline, zero by default, not kept, and to sets Top to the level of the
+amplitude typed. While X or Z is empty, its fields show the range in force greyed (placeholders). Auto (`wf-x-auto`,
+`wf-y-auto`, `wf-z-auto`) empties X and Z, and sets Top and Bottom back to their defaults and Y's linear from to zero. A
+from at or above its to is not taken, and the panel's message line (`wf-range-msg`) says so. Clear (`wf-clear`) empties
+the stack, which starts again from the next row, and the side panel's report of a drop (below).
 
 The geometry is the plan's Eqs. (295) and (296) in device pixels of the plot area, $W$ by $H$, for the $n$ slices the Z
 range draws (plan, Eq. 302: slices $i_0$ to $i_1$ by their ages, the stack's $N$ while Z is empty): a slice takes
@@ -8823,13 +8827,46 @@ and the cause (the slices kept fell with the plot's size; the stack rebuilt from
 window asked for when it opened; rows of other settings, naming what changed), also written once to the browser's
 console after "3D waterfall: ", and kept until the next such drop or Clear.
 
+**Drawn by WebGL2** (framework_plan.md, Sections 156.11 to 156.13). The Settings dialog's 3D waterfall drawing
+(Section 9.14) decides whether the window's slices are drawn by WebGL2: Automatic, the default, where the browser draws
+WebGL on a graphics processor; WebGL wherever WebGL2 exists; 2D canvas never. With WebGL the plot is drawn in tiles,
+the plot area a WebGL2 canvas with a depth buffer and multisampling (`sgramgl.js`, `SgramGl.area`) and the margins 2D
+canvases with the labels, the units and the frame as before. Each slice's levels per pixel column (`Wf3d.levels`,
+reduced as the heights above) are kept in a texture on the graphics processor, and every slice is drawn again at each
+frame, its fill and its line as the 2D drawing draws them, a slice's line over its own fill and the slices in front
+hiding those behind them by a depth test (`frontend/web/wf3dgl.js`). The times inside the plot area are page text
+(spans of the class `wf-label`), so that no 2D canvas lies over the picture. A lost context, or a renderer that cannot
+be made, goes back to the 2D drawing until the setting changes. The oblique view drawn by WebGL is the 2D drawing's
+picture but for the smoothing of the edges.
+
+**The perspective view.** View set to Perspective draws the stack as a box seen through a camera, where WebGL draws: the
+floor as deep as it is wide with the frequency axis across it, the slices of the Z range standing $1/(n - 1)$ of the
+depth apart from the newest at the back, each as high as its level's share of the scale times the box's height, which
+Height sets as a share of the floor's width; a field of view of 35°, the box filling the plot area at the start. Angle
+is disabled. The floor's outline, a line across it at each frequency of the axis's grid, the level scale's vertical and
+the ticks are drawn in the box. The scales stand on the box's edges nearer the camera and move as it turns
+(framework_plan.md, Section 156.14): the frequencies along the floor's front or back edge, the times along its left or
+right edge, the level scale's vertical at the corner where those meet. Their labels are page text at the projected
+ticks, each a few pixels off its edge on the side away from the box, with each axis's unit; a label that would overlap
+one placed before it, a level or a time within 16 px of the one before, and one behind the camera or outside the plot
+area are left out. The gimbal button in the plot's heading (`wf-gimbal`, `aria-pressed`) is enabled only while the
+perspective view is drawn and is off when the window opens; while it is on, a drag over the plot turns the camera by
+0.4° a pixel across and 0.3° a pixel up and down, all the way round and from 5° to 85° above the floor, a notch of the
+wheel moves it 10 % further or nearer (from 0.35 to 3 times its start), and a double click brings back its start, 30° to
+the left of the front and 25° above the floor, as does Reset view (`wf-reset-view`, under View, enabled with the gimbal
+button). The camera is kept in the browser (`scm-wf-camera`). Where the slices are drawn in 2D, Perspective is drawn
+oblique and the message line says so.
+
 ### 35.5 Checks
 
 `frontend/checks/waterfall_page_check.js` (the window in Node: its requests, the slices it keeps, the axes, the ranges,
-the geometry and design B's drawing calls), `frontend/checks/page_logic_check.js` (the main page's part: the button, the
-views, the rows posted and the answers), `frontend/checks/waterfall_render_check.py` (in a headless Edge: design B
-against a full repaint in the browser's canvas, the cost of each, the button and the rows reaching the window) and the
-page lists of `frontend/checks/header_check.js` and `replies_check.js`; plan, Section 80.7.
+the geometry, design B's drawing calls and the WebGL drawing's controls drawn in 2D),
+`frontend/checks/page_logic_check.js` (the main page's part: the button, the views, the rows posted and the answers),
+`frontend/checks/waterfall_render_check.py` (in a headless Edge: design B against a full repaint in the browser's
+canvas, the cost of each, the button and the rows reaching the window), `frontend/checks/wf_gl_render_check.py` (in a
+headless Edge: the WebGL drawing against the 2D canvas, the perspective view and its camera, a lost context and the
+software renderer; plan Section 156.13) and the page lists of `frontend/checks/header_check.js` and `replies_check.js`;
+plan, Section 80.7.
 
 ## 36. Presets: the settings in a file, saved and loaded back
 

@@ -38657,6 +38657,176 @@ Recommended: (a).
 
 Recommended: (a).
 
+**The user's choices.** The view is chosen by a list View in the Look panel, Oblique by default (Choice 1, (a)). The
+camera turns as Choice 2 (a) says, and only while a button with a gimbal drawn on it, in the plot's heading, is
+pressed, so that a drag or the wheel over the plot does nothing otherwise. The labels are page text at the projected
+places of the ticks (Choice 3, (a)).
+
+### 156.13 The 3D window drawn by WebGL2, with its perspective view, as built
+
+The user's choices of Sections 156.11 and 156.12 are built on the branch `webgl-waterfall`, in a clone outside Drive
+rather than a worktree, since git could not make a worktree's folder inside the Drive checkout's `.git`. What follows is
+what was built, what the render check found and changed, and what each check shows.
+
+**The choice of the drawing.** The Settings dialog's Display section has a list 3D waterfall drawing (`hdr-wfgl`) under
+Spectrogram drawing, with the same three choices, kept with the display settings as `wf` (`display.js`), apart from the
+spectrogram's `gl`. Automatic, the default, asks for WebGL2 with `failIfMajorPerformanceCaveat` and takes the 2D canvas
+where the browser would draw WebGL on the processor; WebGL takes WebGL2 wherever it exists, a software renderer
+included; 2D canvas never takes it. The window asks once for each kind whether WebGL2 can draw (`SgramGl.available`)
+and changes its drawing when the setting changes in any tab.
+
+**The plot area.** The window's plot is drawn in tiles, as the spectrogram's is with WebGL (Section 156.9): the plot
+area is a canvas with a WebGL2 context made by `sgramgl.js` (`SgramGl.area`), asked here for a depth buffer and for
+multisampling (`depth: true`, `antialias: true`), and the four margins are 2D canvases. The area records the 2D calls
+the page makes in the plot area, as for the spectrogram; the renderer records its drawing as one more of them
+(`area.custom`), so that the slices lie over the plot area's fill and the oblique view's floor, recorded before them,
+and under what is recorded after them.
+
+**The renderer** (`frontend/web/wf3dgl.js`, new):
+
+- The levels. Each slice is reduced to the drawing's pixel columns by `Wf3d.levels` (`wf3d.js`), as the 2D drawing
+  reduces it: the largest bin in a column, or the two around its centre interpolated, in dBFS before the offset. They
+  are kept in a texture of $M + 1$ columns by `cap` rows (R32F, read with `texelFetch`) used as a ring, column $M$
+  holding 1 for a slice that follows a break. A new slice is written into the ring as it comes and uploaded at the
+  next draw, one `texSubImage2D` for each run of rows. A change of the columns, of the slices kept, or of the stack as
+  a whole (Clear, a restart, the answer to the window's request) fills the ring again from the slices kept.
+- The slices. One instance a place, the front first, with a depth test: the fills as a strip of $2(M + 2)$ vertices
+  from the curve down to the baseline, then the lines as $6(M - 1)$ vertices, two triangles a segment. The vertex
+  shader turns a level into a height by Top, Bottom, the floor, the offset and the linear rule of Eq. (301), so that a
+  change of the scale uploads nothing. A line is $\max(1, \mathrm{round}(\mathrm{dpr}))$ device pixels wide on the
+  screen, as the 2D drawing's, each segment made from its two projected ends and reaching half the width past an end
+  inside the curve, so that the joins close. The colours are those of `Wf3d.styles`.
+- The fills are pushed back by `polygonOffset` with a factor of 1 and 64 units of the depth buffer, so that a slice's
+  own line stays on top of its fill; why 64 is said below.
+- The oblique view takes the geometry of Eqs. (295) and (296) in device pixels of the plot area, as the 2D drawing
+  does, and draws the slices past the front as well (the places of Eq. 369), so that the pile sinks out of the picture
+  as in 2D; the depth of a slice falls from the back to the front in steps of $2/(\mathrm{places} + 1)$ in clip space.
+  The floor and the labels are drawn as in 2D.
+
+**The perspective view.**
+
+- The box. The floor is 1 wide and 1 deep, $x$ from $-0.5$ to $0.5$ along the frequency axis and $z$ from $-0.5$, where
+  the newest slice stands, to $0.5$; its height is the Height list's share $\eta$. The $n$ slices of the Z range stand
+  $1/(n - 1)$ apart from the back; while the stack holds fewer, the front of the floor stays empty, as the oblique view
+  leaves the front of its picture.
+- The camera. It looks at the box's centre $(0, \eta/2, 0)$ with a field of view 35° high, from the distance at which
+  the box's bounding sphere, of radius $R = \sqrt{0.5 + \eta^2/4}$, fills the narrower field:
+  $d = s\,R/\sin(\min(35^\circ, \phi_h)/2)$, with $\phi_h$ the horizontal field of view at the plot area's aspect and
+  $s$ the camera's zoom, 1 at the start. The near and far planes lie at $\max(0.01, d - 2R)$ and $d + 2R$.
+- The columns are the plot area's width in device pixels, so that the levels hold the detail the screen can show at
+  any turn; the oblique view keeps its own columns, and a change of the view fills the ring again.
+- The floor's outline, a line across the floor at each frequency of the axis's grid, the level scale's vertical at the
+  floor's front left corner and the ticks of the three scales are segments of a second program, drawn after the
+  slices with the depth test, translucent where their colours are.
+- The labels are page text (spans of the class `wf-label` over the plot), placed at the projected ticks as Choice 3
+  (a) has them: the frequencies along the floor's front edge with Hz at its end, the levels beside the front left
+  vertical with the unit above them, the times along the floor's right edge from the back slice's age. A frequency
+  label that would overlap the one before it is left out, and a level or a time within 16 px of the one before; a
+  label behind the camera or outside the plot area is hidden.
+- The camera's controls. The gimbal button (`wf-gimbal`), in the plot's heading, is off when the window opens and
+  shows its state by `aria-pressed`. While it is on, a drag over the plot turns the camera by 0.4° a pixel across and
+  0.3° a pixel down (down looks more from above), all the way round and from 5° to 85° above the floor; a notch of
+  the wheel moves it 10 % further or nearer, between 0.35 and 3 times the distance above; a double click, or Reset
+  view (`wf-reset-view`) in the Look panel, brings back its start, 30° to the left of the front and 25° above the
+  floor. The browser keeps the camera (`scm-wf-camera` in local storage) for the next time the window opens. Angle is
+  disabled while the perspective view is drawn, and the gimbal button and Reset view are enabled only then.
+- Where the drawing is 2D, Perspective is drawn oblique, and the message line under Clear says "Perspective needs the
+  WebGL drawing, which this window does not have here (Settings, 3D waterfall drawing): drawn oblique."
+
+**The labels in the oblique view.** The times at the slices' right ends, which lie inside the plot area, are page text
+too when WebGL draws: the oblique view's label code draws through a stand-in for the plot's context that writes a text
+anchored inside the plot area as a span and any other into the margins, so that no 2D canvas lies over the picture.
+
+**A lost context**, or a renderer that cannot be made, goes back to the 2D drawing, which draws from the slices kept,
+until the Settings list changes.
+
+**What the render check found.** The first run of the render check (below) showed one slice's line pale along some 50
+pixels in the oblique view drawn by WebGL, where the 2D canvas drew it whole. The fills had been pushed back by one
+unit of the depth buffer; the depth interpolated at a sample rounds by a few units of the 24-bit buffer, and the line
+lost samples to its own fill. With the fills pushed back by 64 units, $3.8 \times 10^{-6}$ of the depth range, the
+line is whole (`scripts_archive/waterfall_webgl/wf_gl_depth_offset_probe.py`). That is far below the depth between two
+slices, $1/(\mathrm{places} + 1)$ of the range in the oblique view and some $10^{-5}$ or more in the perspective view
+with 200 slices and the camera at its nearest, so that no fill moves behind the slice behind it; in the perspective
+view the change moved a few pixels by at most 14 of 255.
+
+**The checks.**
+
+- **In Node.** `display_check.js` checks the setting `wf`: Automatic by default, kept apart from `gl`, an unknown value
+  taken as Automatic. `settings_check.js` checks the list, that it reaches `display.js` apart from Spectrogram drawing,
+  and that a change from another page shows in it. `waterfall_page_check.js` runs the window's controls with the 2D
+  drawing, as Node has no WebGL: the scripts in their order, the View list and the gimbal button, the controls'
+  states, Perspective drawn oblique with every slice repainted and its message, the drag and the wheel doing nothing
+  there, the camera's start and its limits, `Wf3d.levels` against the 2D drawing's heights in dB and linear (within
+  $1.2 \times 10^{-8}$), the camera's projection (the box in view, the newest slice nearest from behind), the level
+  ticks and the segments; 163 checks in all. All 32 page checks pass.
+- **In a headless Edge.** `frontend/checks/wf_gl_render_check.py` serves the window without an engine or a gateway and
+  posts it the made-up rows of `waterfall_render_check.py`, 43 slices. With the graphics processor allowed, Automatic
+  draws by WebGL. In the oblique view 4.92 % of the plot area's pixels differ from the 2D drawing by more than 8 of 255
+  and 0.33 % by more than 40, nearly all of them on the lines' edges, where four samples a pixel and the 2D canvas's
+  own smoothing share a line's coverage between neighbouring pixels differently, and on the time labels, which the
+  canvas smooths in colour and the page in grey. After a mean over 5 by 5 pixels, the labels left out, 43 pixels
+  differ by more than 16 of 255; with the fills pushed back by one unit it was 814, and the check takes at most 200.
+  The perspective view paints 20.9 % of the plot area and shows 22 labels, all inside the plot. The drag, the wheel,
+  the double click and Reset view move the camera by exactly the amounts above, only with the gimbal on, and the
+  browser keeps it. A lost context draws the stack in 2D, oblique, with the message, and WebGL chosen again draws by
+  WebGL. With the drawing on the processor (`--disable-gpu`), Automatic draws in 2D, and WebGL draws with the software
+  renderer the same pictures as the graphics processor, oblique and in perspective: no pixel differs after the mean,
+  and pixel by pixel 0.001 % by at most 34 of 255. The 2D canvas drawn on the processor smooths its one-pixel lines
+  lighter than the one drawn with the graphics processor (5496 pixels differ after the mean), so that comparison is
+  printed and not checked.
+
+**Not done.** The measurement of Choice 4 of Section 156.11 waits until the user asks for it, and the default stays
+Automatic; the zoom window and the FRA page (case D2) draw in 2D as before. The scripts are in
+`scripts_archive/waterfall_webgl/`: `edit_webgl_waterfall.py` made the changes to the existing files (`wf3dgl.js` and
+the render check are new files), `wf_gl_depth_offset_probe.py` and `wf_gl_picture_compare.py` found the cause of the
+pale line, and this subsection came from `notes_section156_13.py`.
+
+### 156.14 The perspective view's labels where the stack hides their edge: one choice
+
+The labels stand at fixed edges of the box, as Choice 3 (a) of Section 156.12 has them: the frequencies along the
+floor's front edge, the levels at its front left corner, the times along its right edge. Page text is not hidden by
+what lies in front of its place, so a label whose edge lies behind the stack is drawn over the slices. At the camera's
+start, 30° to the left of the front, the floor's right edge lies behind the stack, and the times from 0.0 s to −1.5 s
+stand over the slices; seen from behind, the frequencies and the level scale do. The labels' places are right, but
+they show through the picture.
+
+- (a) As built: the scales keep their edges, and a label shows over the slices where its edge lies behind them.
+- (b) Each scale on the edge nearer the camera, so that its labels stay in front of the stack: the frequencies along
+  the floor's front or back edge, whichever is nearer the camera; the times along its left or right edge, whichever is
+  nearer; the level scale at the corner where those two edges meet. At the start the times move to the left edge and the
+  other two stay; seen from behind, the frequencies move to the back edge and the levels to a back corner. The
+  frequencies change edges when the camera passes 90° or −90°, the times when it passes 0° or 180°, and the ticks move
+  with their labels. The three scales then start at one corner, where a label that would overlap one of another scale is
+  left out.
+- (c) As (a), with each label hidden while the slices cover its place, found by reading back the depth under it after
+  each draw (`readPixels` of a few dozen pixels, which waits for the graphics processor at every frame while the camera
+  turns), so that a scale whose edge lies behind the stack shows only the labels that are not covered.
+
+Recommended: (b).
+
+**The user's choice.** (b), each scale on the edge nearer the camera.
+
+**As built.** `perspectiveEdges` (`waterfall.js`) takes the edges from the camera's place: the frequencies along the
+floor's front edge while the camera stands in front of the box's middle, else along its back edge; the times along its
+left edge while the camera stands left of the middle, else along its right edge; the level scale's vertical at the
+corner where the two meet. The times' ticks point out of the box along $x$, and the level scale's along $x$ or $z$,
+whichever is the longer on the screen over a tick's length, so that from the side, where $x$ points at the camera,
+they point along $z$. Each label stands a few pixels off its edge on the screen, on the side away from the box's
+middle, and is aligned to lie on that side; a label that would overlap one placed before it, of any scale, is left
+out, the units being placed first and always shown. The level scale's labels stand beside its vertical at the corner
+nearest the camera, in front of the stack, and so over the slices' ends, as before. From the side, near 90° and
+−90°, both frequency edges are seen end on and the slices stand along them, so that the frequencies' labels lie over
+the slices whichever edge they take; the times' edge is seen broadside there, and their labels stay clear.
+
+`waterfall_page_check.js` checks the edges from 30°, −30°, 150°, −160° and 90°, the level scale's ticks along $x$ from
+30° and along $z$ from 90°, and the segments from −160° (166 checks in all; all 32 page checks pass).
+`wf_gl_render_check.py` measures, with the labels hidden, the share of each label's box over the slices' colours: 0 %
+for the frequencies' and the times' labels from 30° and from −160°, and for the times' from 95°; the check takes at most
+5 %. The same measure on the pages with the scales on fixed edges (`wf_gl_label_edges_probe.py`, on the pages of the
+commit before the change) gives up to 100 % for the times from 30° and from 95°, and from −160° up to 100 % for the
+frequencies and 68.9 % for the times. The change was made by `scripts_archive/waterfall_webgl/edit_nearer_edges.py`, in
+`waterfall.js` and in `edit_webgl_waterfall.py`'s text of it, and this text by `notes_section156_14.py`.
+
 ## 157. The 3D waterfall with the graphics processor allowed: the page keeps a tenth of a core, and the whole falls by a third or more
 
 The user asked for the 3D waterfall window to be measured with the graphics processor, after Section 150.5 noted that a
