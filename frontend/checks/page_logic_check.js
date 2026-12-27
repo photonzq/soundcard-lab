@@ -1541,6 +1541,19 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
     deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, scopeVals));
 }
 
+// A resize can change CSS position without changing the rounded backing size.
+{
+    const canvas = elements.scope, keys = ["width", "height"];
+    let writes = 0;
+    for (const key of keys) {
+        let v = canvas[key];
+        Object.defineProperty(canvas, key, {configurable: true, get: () => v, set(x) { ++writes; v = x; }});
+    }
+    run("scopePlot.resize()");
+    check("unchanged resize preserves the backing store", writes, 0, 0);
+    for (const key of keys) Object.defineProperty(canvas, key, {value: canvas[key], writable: true, configurable: true});
+}
+
 // Compare the reusable envelopes with the direct painter still used by slices and
 // the generator. Check the complete ordered path, including moves inside a column.
 {

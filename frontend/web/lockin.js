@@ -193,8 +193,11 @@ class Plot {
         this.mdpr = screenRatio();           // the margins' with tiles
         this.w = Math.max(1, r.width);
         this.h = Math.max(1, r.height);
-        this.canvas.width = Math.round(this.w * this.dpr);
-        this.canvas.height = Math.round(this.h * this.dpr);
+        // Even assigning the existing dimension resets the context. CSS geometry
+        // and tile positions can still change when the backing size rounds the same.
+        const bw = Math.round(this.w * this.dpr), bh = Math.round(this.h * this.dpr);
+        if (this.canvas.width !== bw) this.canvas.width = bw;
+        if (this.canvas.height !== bh) this.canvas.height = bh;
         this.own.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         this.backdrop = ScmDisplay.backdropOf(this.canvas);
         this.own.fillStyle = this.backdrop;  // a new size empties the canvas, black when opaque: never shown so
@@ -256,8 +259,8 @@ class Plot {
             const w = Math.max(0, x1 - x0), h = Math.max(0, y1 - y0), s = t.cv.style;
             s.left = (ox + x0) + "px"; s.top = (oy + y0) + "px"; s.width = w + "px"; s.height = h + "px";
             const bw = Math.max(1, Math.round(w * ratio)), bh = Math.max(1, Math.round(h * ratio));
-            t.cv.width = bw;
-            t.cv.height = bh;
+            if (t.cv.width !== bw) t.cv.width = bw;
+            if (t.cv.height !== bh) t.cv.height = bh;
             t.cv.hidden = !(w > 0 && h > 0);
             const sx = w > 0 ? bw / w : ratio, sy = h > 0 ? bh / h : ratio;
             t.g.setTransform(sx, 0, 0, sy, -x0 * sx, -y0 * sy);
