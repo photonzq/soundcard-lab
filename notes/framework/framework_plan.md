@@ -42726,6 +42726,14 @@ sets `SCM_MDNS` ON explicitly and that branch marks its parameters unused (3b192
 same rule (Section 159.41). A setting taken out of a preset is therefore set to its new value in the preset instead,
 or every build folder made before is configured afresh.
 
+**The line under the block keeps only the announced name.** Once the large block showed the addresses, the user asked
+that the line "Pages:" under it no longer repeat them, and that the name the gateway's announcement went out under say
+how it is announced, in the words "mDNS-SD". While the block shows the addresses, the line now reads only 'Announced by
+mDNS-SD as "NAME"' (the name from the gateway's line 'mDNS: "NAME" is announced on the network', or the name after a
+conflict), and stays empty until the announcement is made; a TextView keeps the height of one line when it is empty,
+so nothing below it moves. Before Start, and while the gateway has not yet given its links, the line shows what the
+chosen network and port will give ("Pages, once started: ..."), as before.
+
 ### 159.43 HDF5 in the Android build, as the user chose: the static HDF5 1.14.6 cross-built with Android's own zlib, and the gateway's Android preset linking it
 
 The user chose both cases of Section 159.41: HDF5 brought into the Android build (1 a), and its deflate filter on

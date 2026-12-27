@@ -2,3 +2,4 @@
 | `android_port/edit_main_activity_every_network.py` | Made the second step of the corrections of Section 159.42 in `MainActivity.java`: the flag `everyNetwork` from the gateway's line "on the network: ...", used in place of the network spinner's choice. | Historical |
 | `android_port/fix_section159_address_block_draft.py` | Corrected two sentences of the draft of Section 159.42 before its insertion. | Historical |
 | `android_port/readme_rows_159_42.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
+| `android_port/edit_section159_42_pages_line.py` | Added to Section 159.42 the user's later choice: the line under the large address block keeps only 'Announced by mDNS-SD as "NAME"' while the block shows the addresses. | Historical |
