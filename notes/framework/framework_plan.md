@@ -43658,6 +43658,13 @@ Drive checkout by `merge_move_main.py`, whose dry run on 8e009a39 found 228 path
 49 to replace and 179 to add, none of them edited in the checkout since main, so no three-way merge was needed. From
 here on main holds the Android port, and android-port goes on from the same commit.
 
+The user then had that warning fixed. In `check_rows_rate` of `gateway/checks/queue_check.cpp` the loop's inner
+`int16_t q` is now `code` (`fix_queue_check_shadow.py`), a rename that leaves the bytes the check reads and the texts
+it compares as they were. MSVC, compiling that file alone with the project's options for it (`/W4 /permissive- /utf-8
+/EHsc /wd4324`, C++20, the gateway's three definitions), gives C4456 at line 425 before the rename and no warning
+after it, and on the Linux test computer `queue_check` built from main with the rename (no warning) passes all 132 of
+its checks.
+
 ## 160. Under ASIO the pass-through already runs in the driver's callback, and only its margin is left to remove
 
 Section 30.3 put off the one path shorter than the pass-through's design in the render thread, the full-duplex callback

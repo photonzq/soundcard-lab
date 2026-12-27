@@ -422,9 +422,9 @@ static void check_rows_rate() {
     bin_append_centi_db(&codes, levels, 9);
     std::string coded, wanted;
     for (int i = 0; i < 9; ++i) {
-        int16_t q;
-        std::memcpy(&q, codes.data() + 2 * i, 2);
-        coded += (i ? " " : "") + std::to_string(q);
+        int16_t code;
+        std::memcpy(&code, codes.data() + 2 * i, 2);
+        coded += (i ? " " : "") + std::to_string(code);
         wanted += (i ? " " : "") + std::to_string(want[i]);
     }
     check_text("16-bit levels of -300, 3, -12.344, -12.346, 0.006, -327.68, NaN, -400 and 400 dB", coded, wanted);
