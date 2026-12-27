@@ -396,19 +396,84 @@ std::string fra_impulse_wav(const FraImpulse& imp) {
     return out;
 }
 
+// The continuous phase in degrees of the filter ratio at the ascending frequencies f, for the unwrapped row: its
+// principal value would put a whole turn into the corrected trace wherever the filter's phase crosses +-180 degrees
+// (fra_impulse_review.md, finding 4). The FIR parts' delays, (taps - 1) / 2 frames each, are taken out analytically as
+// a phase linear in f; what is left, the sections' phase and the FIR's residual, is followed through intermediate
+// frequencies at most kStepHz apart, so that a fast change between two points of the reduced grid, a resonance's for
+// example, is not taken for a short one. The first point keeps the principal value of what is left.
+static std::vector<double> filter_ratio_phase_continuous(const FilterRatio& ratio, const std::vector<double>& f) {
+    const size_t n = f.size();
+    std::vector<double> out(n, kNaN);
+    if (n == 0 || !(ratio.fs > 0.0)) return out;
+    const auto fir_delay = [](const std::shared_ptr<const FilterDesign>& d) {
+        const size_t taps = d ? filter_fir_taps(*d).size() : 0;
+        return taps > 1 ? 0.5 * static_cast<double>(taps - 1) : 0.0;
+    };
+    const double delay = fir_delay(ratio.response) - fir_delay(ratio.reference);  // frames, as the ratio has them
+    constexpr double kStepHz = 2.0;
+    constexpr size_t kMaxSteps = 4096;  // within one interval of the reduced grid
+    std::vector<double> grid;          // f[0], the frequencies between it and f[1], f[1], ...
+    std::vector<size_t> at(n);         // where each f[i] lies in grid
+    grid.reserve(2 * n);
+    for (size_t i = 0; i < n; ++i) {
+        if (i > 0 && f[i] > f[i - 1]) {
+            const double span = f[i] - f[i - 1];
+            const size_t steps = std::min(kMaxSteps, static_cast<size_t>(std::ceil(span / kStepHz)));
+            for (size_t s = 1; s < steps; ++s) grid.push_back(f[i - 1] + span * static_cast<double>(s) / steps);
+        }
+        at[i] = grid.size();
+        grid.push_back(f[i]);
+    }
+    std::vector<std::complex<double>> h(grid.size());
+    filter_ratio_eval(ratio, grid.data(), grid.size(), h.data());
+    bool started = false;
+    double acc = 0.0, prev = 0.0;  // radians: the residual's continuous phase, and its principal value last seen
+    size_t next = 0;
+    for (size_t j = 0; j < grid.size(); ++j) {
+        const double linear = 2.0 * kPi * grid[j] * delay / ratio.fs;  // the delay's phase is -linear
+        const double residual = std::arg(h[j] * std::polar(1.0, linear));
+        if (std::isfinite(residual)) {
+            if (started) {
+                double d = residual - prev;
+                d -= 2.0 * kPi * std::rint(d / (2.0 * kPi));
+                acc += d;
+            } else {
+                acc = residual;
+                started = true;
+            }
+            prev = residual;
+        }
+        if (next < n && at[next] == j) {
+            out[next] = std::isfinite(residual) ? (acc - linear) * (180.0 / kPi) : kNaN;
+            ++next;
+        }
+    }
+    return out;
+}
+
 void fra_gate_divide(FraGateResult* res, const FilterRatio& ratio) {
     if (res == nullptr || !res->ok || res->freq_hz.empty()) return;
     const size_t n = res->freq_hz.size();
     std::vector<std::complex<double>> h(n);
     filter_ratio_eval(ratio, res->freq_hz.data(), n, h.data());
+    const std::vector<double> continuous = filter_ratio_phase_continuous(ratio, res->freq_hz);
     for (size_t i = 0; i < n; ++i) {
         const double db = 20.0 * std::log10(std::max(std::abs(h[i]), 1e-300));
         const double deg = std::arg(h[i]) * (180.0 / kPi);
         res->mag_db[i] -= db;
         if (std::isfinite(res->phase_deg[i])) res->phase_deg[i] = wrap_deg(res->phase_deg[i] - deg);
-        // deg is the principal angle. If the filter crosses its branch cut, this subtraction
-        // can insert a full turn in the unwrapped trace (see cal_gate_correct for continuous phase).
-        if (std::isfinite(res->unwrapped_phase_deg[i])) res->unwrapped_phase_deg[i] -= deg;
+        // the unwrapped row loses the filter's continuous phase, not its principal value (finding 4)
+        if (std::isfinite(res->unwrapped_phase_deg[i])) res->unwrapped_phase_deg[i] -= continuous[i];
+    }
+    // the row's convention (fra_impulse_gate): its first finite point within half a turn of its wrapped value
+    for (size_t i = 0; i < n; ++i) {
+        if (!std::isfinite(res->unwrapped_phase_deg[i]) || !std::isfinite(res->phase_deg[i])) continue;
+        const double turns = std::rint((res->unwrapped_phase_deg[i] - res->phase_deg[i]) / 360.0);
+        if (turns != 0.0)
+            for (double& v : res->unwrapped_phase_deg)
+                if (std::isfinite(v)) v -= 360.0 * turns;
+        break;
     }
     res->filter_corrected = true;
 }

@@ -394,6 +394,79 @@ int main(int argc, char** argv) {
         check_gate_against("gate_divide", gd, yyjson_obj_get(yyjson_obj_get(root, "gate_divide"), "result"));
     }
 
+    // fra_impulse_review.md, finding 4: a unity device measured through an 8th-order low-pass at 2 kHz and a 201-tap FIR
+    // (a delay of 100 frames), whose whole measured phase is the filter's. The corrected unwrapped row stays flat: the
+    // filter's principal phase would put a whole turn wherever it crosses +-180 degrees, some twenty below 10 kHz.
+    {
+        const double fs = 48000.0, pi = 3.14159265358979323846;
+        FilterCfg cfg = filter_default_cfg();
+        cfg.highpass.on = false;
+        cfg.lowpass.on = true;
+        cfg.lowpass.type = "butterworth";
+        cfg.lowpass.order = 8;
+        cfg.lowpass.corner_hz = 2000.0;
+        FilterDesign d = filter_design(cfg, fs);
+        d.taps.assign(201, 0.0);  // a Hamming-windowed sinc low-pass at 15 kHz, its sum 1
+        double sum = 0.0;
+        for (int k = 0; k < 201; ++k) {
+            const double x = k - 100.0, wc = 15000.0 / fs;
+            d.taps[k] = (x == 0.0 ? 2.0 * wc : std::sin(2.0 * pi * wc * x) / (pi * x)) *
+                        (0.54 - 0.46 * std::cos(2.0 * pi * k / 200.0));
+            sum += d.taps[k];
+        }
+        for (double& t : d.taps) t /= sum;
+        const auto des = std::make_shared<FilterDesign>(d);
+        // the gateway's grid (fra_impulse_gate): 1800 log-spaced bins of a 32768-point FFT, here 20 Hz to 10 kHz
+        const double df = fs / 32768.0;
+        const int lo = static_cast<int>(std::ceil(20.0 / df)), hi = static_cast<int>(std::floor(10000.0 / df));
+        std::vector<double> grid;
+        for (int k = 0, last = -1; k < 1800; ++k) {
+            const int b = static_cast<int>(std::lround(std::pow(10.0, std::log10(lo) +
+                                                                          (std::log10(hi) - std::log10(lo)) * k / 1799.0)));
+            if (b != last) grid.push_back(df * b);
+            last = b;
+        }
+        for (const bool on_reference : {false, true}) {
+            const FilterRatio fr = on_reference ? FilterRatio{nullptr, des, fs} : FilterRatio{des, nullptr, fs};
+            // the measured phase: the ratio's own, followed on a 0.25 Hz grid (independently of the code under test)
+            FraGateResult g = {};
+            g.ok = true;
+            g.freq_hz = grid;
+            double acc = 0.0, prev = 0.0;
+            for (size_t i = 0; i < grid.size(); ++i) {
+                const double from = i ? grid[i - 1] : grid[0];
+                const int steps = i ? std::max(1, static_cast<int>(std::ceil((grid[i] - from) / 0.25))) : 1;
+                for (int s = 1; s <= steps; ++s) {
+                    const double f = i ? from + (grid[i] - from) * s / steps : grid[0];
+                    std::complex<double> h;
+                    filter_ratio_eval(fr, &f, 1, &h);
+                    const double a = std::arg(h);
+                    if (i == 0) acc = a;
+                    else acc += a - prev - 2.0 * pi * std::rint((a - prev) / (2.0 * pi));
+                    prev = a;
+                }
+                std::complex<double> h;
+                filter_ratio_eval(fr, &grid[i], 1, &h);
+                g.mag_db.push_back(20.0 * std::log10(std::abs(h)));
+                g.phase_deg.push_back(std::arg(h) * 180.0 / pi);
+                g.unwrapped_phase_deg.push_back(acc * 180.0 / pi);
+            }
+            const double span = g.unwrapped_phase_deg.front() - g.unwrapped_phase_deg.back();
+            fra_gate_divide(&g, fr);
+            double worst = 0.0, worst_wrapped = 0.0;
+            for (size_t i = 0; i < grid.size(); ++i) {
+                worst = std::max(worst, std::fabs(g.unwrapped_phase_deg[i]));
+                worst_wrapped = std::max(worst_wrapped, std::fabs(g.phase_deg[i]));
+            }
+            const std::string side = on_reference ? "on the reference" : "on the response";
+            check_num("finding 4, filter " + side + ": the measured phase spans many turns (degrees, more than 3600)",
+                      std::fabs(span) > 3600.0 ? 1.0 : 0.0, 1.0, 0.0);
+            check_num("finding 4, filter " + side + ": the corrected unwrapped row stays at 0 (largest |degrees|)", worst,
+                      0.0, 1e-6);
+            check_num("finding 4, filter " + side + ": and the wrapped row (largest |degrees|)", worst_wrapped, 0.0, 1e-6);
+        }
+    }
+
     // _thd_follows.
     {
         yyjson_val* jt = yyjson_obj_get(root, "thd_follows");
