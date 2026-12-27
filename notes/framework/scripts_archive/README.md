@@ -3495,3 +3495,11 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `licences/edit_web_licences.py` | The top `CMakeLists.txt` writing the pages' licenses folder with `packaging/web_licenses.cmake` and installing it as `web/licenses/`, the Settings dialog's link to its index, and the two package checks expecting the folder's index, README and renamed texts. Writes nothing unless every text occurs once. Argument: the repository root. | Historical |
 | `licences/commit_web_licences.py` | Commits Section 166.8 with the licences in the pages: the edited files, `packaging/web_licenses.cmake`, these scripts and these rows, the plan and the index built from HEAD's text by this work's scripts, as `commit_licences_notes.py` does. Arguments: the repository root and the private index's path. | Historical |
 | `licences/readme_licences_built.py` | These rows. Argument: this index's path. | Historical |
+
+## drawing-optimization audited and merged into main (`drawing_merge/`, `../canvas_2d_drawing_review.md`)
+
+| Script | What it did | Status |
+|---|---|---|
+| `drawing_merge/audit_section.md` | The section "Audit before the merge into main" of `canvas_2d_drawing_review.md` as committed: what the audit of the branch's fifteen commits checked, and that it found no defect and no conflict with main. | Note |
+| `drawing_merge/append_audit.py` | Adds that section before "## Original review", refusing unless that heading occurs once and the audit is absent. Argument: the note's path. | Historical |
+| `drawing_merge/readme_drawing_merge.py` | This section of the index, appended at its end. Argument: this index's path. | Historical |
