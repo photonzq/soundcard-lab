@@ -3280,6 +3280,9 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `fra_review/fix_finding1_engine_bd.py` | Finding 1, options B and D, the engine: margins in command 73 and the band played, the unity path's impulse as a third channel (layout version 16), dsp_checks | Historical |
 | `fra_review/fix_finding1_gateway_bd.py` | Finding 1, options B and D, the gateway: the margins in command 73, the band played and the unity channel read, the gate's own error sent with the gated curve, the harmonics' rate from the band played, settings and presets; fra_check, sweep_harmonics_check, preset_check | Historical |
 | `fra_review/fix_finding1_page_bd.py` | Finding 1, options B and D, the FRA page: Excite below Start and above Stop, the margins in the start and the settings, the grey where the gate's own error passes 0.1 dB or 1 degree; fra_math_check, fra_page_check | Historical |
+| `fra_review/notes_interfaces_bd.py` | Finding 1, options B and D: interfaces.md Section 13.12 and the rows and paragraphs that name it | Historical |
+| `fra_review/notes_built_bd.py` | Finding 1, options B and D: what was built and the details decided while building, and Table R1's row | Historical |
+| `fra_review/notes_fix_option_a_math.py` | Option A's broken inline formula in the review note rewritten for the previewers | Historical |
 
 ## A Bluetooth audio device under Windows (`bluetooth/`, plan Section 163)
 

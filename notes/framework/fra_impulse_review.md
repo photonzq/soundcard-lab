@@ -443,7 +443,7 @@ calculation of finding 1 was run again. The table gives the verdict, what was ch
 
 | Finding | Verdict | What was checked | Where it stands |
 | --- | --- | --- | --- |
-| 1. Gating a band-limited impulse | Confirmed | The review's calculation gives its table to the last digit. The engine's regulariser (`regularised_divide`, `engine/src/fra.cpp`) is the one it models, and the page's Start and Stop set both the excitation band and the analysis band | Being built: B and D, with separate low and high margins, shading at 0.1 dB or 1°, and the gate before the peak left to the user (Building options B and D) |
+| 1. Gating a band-limited impulse | Confirmed | The review's calculation gives its table to the last digit. The engine's regulariser (`regularised_divide`, `engine/src/fra.cpp`) is the one it models, and the page's Start and Stop set both the excitation band and the analysis band | Built: B and D. The excitation may play beyond Start and Stop by a margin for each end (0 by default), and the gated curve carries the gate's own error, which the page shades in grey at 0.1 dB or 1° (interfaces.md, Section 13.12; What was built, below). dsp_checks, fra_check, sweep_harmonics_check, preset_check, fra_math_check and fra_page_check check it; it has not been tried on a sound card yet |
 | 2. Group delay on the reduced grid | Confirmed | `groupDelay` (`frontend/web/fra_math.js`) wraps every step, and the page passes it the wrapped row although the gateway sends `unwrapped_phase_deg`. `relativeTo` (`fra.js`) wraps the relative phase to ±180°. `loopMargins` follows the shortest arc between neighbouring points | Fixed: `groupDelay` and `loopMargins` (`fra_math.js`) gain a continuous mode, which the page uses for the gateway's unwrapped row and what it derives from it (`continuousPhase` in `fra.js`), and for the difference of two such rows in the relative delay; legacy stored entries and stepped results keep the wrapped path; fra_math_check gives the review's 10 ms example 10 ms (−3.13 ms on the wrapped path) and finds both crossings of a phase passing −180° and −540° between two points |
 | 3. External trigger after Align delay | Confirmed | `fra_start_external` never resets `align_only`. It also keeps the previous run's table, frame range, window request and excitation | Fixed: a shared reset (`clear_run_outputs`, `fra_run.cpp`) clears what a run leaves for the next on the same FraRun, `align_only` among them, at every start; dsp_checks runs Align delay and then an external pulse on the same run, and the pulse is published with the new run's ID |
 | 4. Input-filter correction | Confirmed | `fra_gate_divide` subtracts the principal value of the filter's phase from the unwrapped row | Fixed: `fra_gate_divide` subtracts the filter's continuous phase from the unwrapped row (`filter_ratio_phase_continuous`, `gateway/src/fra_calc.cpp`: the FIR delays taken out analytically, the rest followed at most 2 Hz apart), and the row keeps its first point within half a turn of its wrapped value; fra_check corrects a unity device seen through an 8th-order low-pass and a 201-tap FIR, on the response and on the reference, to 0 degrees within 1e-10. The separate limitation of a filter ringing beyond the gate stays as the review describes it |
@@ -489,8 +489,8 @@ With the excitation from 50 Hz to 14 kHz and 20 ms before the peak, the whole ba
 
 The options, how each works, and what can happen:
 
-- **A. Excite beyond the analysis band by default.** The engine plays the excitation from $f_1/r$ to $\min(r f_2,\ $a
-  limit below Nyquist$)$ and keeps the analysis band $f_1$ to $f_2$. This removes the gain error. What can happen: the
+- **A. Excite beyond the analysis band by default.** The engine plays the excitation from $f_1/r$ to $\min(r f_2, f_\mathrm{max})$,
+  $f_\mathrm{max}$ a limit below Nyquist, and keeps the analysis band $f_1$ to $f_2$. This removes the gain error. What can happen: the
   device receives energy outside the band the user chose; a tweeter measured from 2 kHz would receive energy down to
   1 kHz, which can damage it. The in-band signal-to-noise ratio falls by the ratio of the bandwidths: for the default
   band and 50 Hz to 14 kHz, by $10\log_{10}(\ln 280/\ln 100)=0.9$ dB for the log sweep and by
@@ -567,3 +567,29 @@ rings more slowly before the peak, and 5 ms cuts that ringing. 20 ms before the 
    not chosen were a default of 20 ms before the peak when B is on, and 20 ms always (option C).
 4. **Where to build it: in the Drive checkout, committing each part as soon as its checks pass.** The option not chosen
    was a clone on C: merged by fast-forward.
+
+**What was built.** The engine, the gateway and the page were changed in three commits, each after all checks passed;
+interfaces.md, Section 13.12, describes the result. Some details were not among the four choices and were decided
+while building; each can be changed.
+
+- **The margins' range and resolution.** 0 to 4 octaves each, in hundredths of an octave, in command 73's `iargs[0]`
+  (bits 17 to 26 below, 27 to 36 above). A larger or negative margin is refused by name, "Excitation margins: 0 to 4
+  octaves."; the gateway passes a margin outside what the bits hold as 10.23 octaves, so that the engine's refusal is
+  the one message. Four octaves is more than any measurement needs at the top, which stops at $0.45 f_s$, and lets
+  the bottom reach a sixteenth of Start.
+- **The external trigger ignores the margins.** Its excitation is the device's own, so the engine cannot widen it,
+  and widening only the regulariser over frequencies the device may not excite would amplify noise there. The page
+  hides the two fields in that mode.
+- **The speech-shaped noise** holds the seven octaves of IEC 60268-16 at most, so for it the margins widen the band
+  only within them.
+- **The unity path's impulse is computed after the impulse, in the same buffer.** A long sweep's transform can hold
+  millions of values; the unity path costs one more forward and inverse transform of the reference instead of a second
+  buffer of that size.
+- **The gate's error is sent only when the gate holds the peak.** The reference for the error is a unity path delayed
+  to the peak; an echo gated without the peak has no such reference.
+- **The shading** is drawn for the measurement picked last, on the magnitude and the phase plots (not the group
+  delay), in a light grey behind the curves; each span reaches halfway, on a log scale, to the next point within the
+  limits. The magnitude's and the phase's information texts say what it means.
+- **The harmonics of a synchronised sweep** take the sweep's rate, the highest harmonic and each harmonic's range from
+  the band played, and their frequencies from the analysis band, so that a sweep played beyond the band is read as
+  before.
