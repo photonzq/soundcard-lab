@@ -563,11 +563,34 @@ int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop
     const double fs = static_cast<double>(s->rate);
     const uint64_t t_start = plat_monotonic_100ns();
     bool stalled = false;
+    int64_t dry_since_ns = 0;  // when AAudio's stamps first put the last frame written in the past; 0 while they do not
     int end = LOOP_STOPPED;
     while (stop->load(std::memory_order_relaxed) == 0) {
         if (cfg->stall_ms > 0 && !stalled && plat_monotonic_100ns() - t_start >= uint64_t{cfg->stall_after_ms} * 10000) {
             stalled = true;
             plat_sleep_ms(cfg->stall_ms);  // debug: the render thread is late on purpose
+        }
+        if (!event) {
+            // Timer-driven, the stream's state first. AAudio's client takes in what its service sends (the start, the
+            // time stamps, a disconnection) only within a read, a write or a query of the state, and on an exclusive
+            // (MMAP) output it moves its read count on only from those stamps or within a write (AOSP frameworks/av,
+            // media/libaaudio, branch main: AudioStream::updateStateMachine in core/AudioStream.h and
+            // AudioStreamInternalPlay::processDataNow both call AudioStreamInternal::processCommands;
+            // AudioStreamInternalPlay::getFramesRead). This loop writes only when the read count shows room, so after
+            // the first fill the two could wait on each other for good: on the test phone the output then took nothing
+            // for minutes, without an error (framework_plan.md, Section 159.20). A query with a zero timeout lets AAudio
+            // take them in at every poll (Android NDK reference, AAudio, AAudioStream_getState: "If you want to update
+            // the client state based on the server state then call AAudioStream_waitForStateChange() with currentState
+            // set to AAUDIO_STREAM_STATE_UNKNOWN and a zero timeout."), and it tells of a disconnection, which a full
+            // queue, written to no more, would hide.
+            aaudio_stream_state_t now_state = AAUDIO_STREAM_STATE_UNKNOWN;
+            const aaudio_result_t q = AAudioStream_waitForStateChange(st, AAUDIO_STREAM_STATE_UNKNOWN, &now_state, 0);
+            if (q < 0 || now_state == AAUDIO_STREAM_STATE_DISCONNECTED) {
+                r = q < 0 ? q : AAUDIO_ERROR_DISCONNECTED;
+                *code_out = r;
+                end = loop_end_of(r);
+                break;
+            }
         }
         uint64_t play = 0, qpc = 0;
         int64_t spos = 0, sns = 0;
@@ -606,10 +629,33 @@ int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop
             const int64_t written = AAudioStream_getFramesWritten(st);
             const int64_t taken = AAudioStream_getFramesRead(st);
             const int64_t now_ns = static_cast<int64_t>(plat_monotonic_100ns()) * 100;
-            latency_add(s, &lat, (frame_time_ns(spos, sns, written, fs) - now_ns) * 1e-6,
-                        (frame_time_ns(spos, sns, taken, fs) - now_ns) * 1e-6, now_ns);
+            const double total_ms = (frame_time_ns(spos, sns, written, fs) - now_ns) * 1e-6;
+            latency_add(s, &lat, total_ms, (frame_time_ns(spos, sns, taken, fs) - now_ns) * 1e-6, now_ns);
+            // By AAudio's own stamps the last frame written is already due: the device has run dry, or AAudio no
+            // longer tells of its progress. The console says so where such a stretch begins and where it ends, since an
+            // output that falls silent unnoticed is the worse fault (as for a stalled render thread, race_audit.md,
+            // RACE-9).
+            if (total_ms < 0.0 && dry_since_ns == 0) {
+                dry_since_ns = now_ns;
+                std::printf("render: by AAudio's time stamps the last frame the engine wrote was due %.1f ms ago and "
+                            "nothing has followed it: the device has run dry, or AAudio no longer tells of its "
+                            "progress\n",
+                            -total_ms);
+                std::fflush(stdout);
+            } else if (total_ms >= 0.0 && dry_since_ns != 0) {
+                std::printf("render: AAudio's time stamps put the engine's last frame ahead again, after %.3f s\n",
+                            static_cast<double>(now_ns - dry_since_ns) * 1e-9);
+                std::fflush(stdout);
+                dry_since_ns = 0;
+            }
         }
         if (!event) plat_sleep_ms(s->poll_ms);
+    }
+    if (dry_since_ns != 0) {
+        std::printf("render: by AAudio's time stamps nothing had followed the engine's last frame for %.3f s when the "
+                    "loop ended\n",
+                    static_cast<double>(static_cast<int64_t>(plat_monotonic_100ns()) * 100 - dry_since_ns) * 1e-9);
+        std::fflush(stdout);
     }
     latency_summary(s, lat);
     if (end == LOOP_DEVICE_LOST)
