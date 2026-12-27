@@ -196,13 +196,6 @@
             '<select id="out-buffer" aria-label="Output buffer"></select></span>' +
             '<span class="small">Active</span><span id="out-active" class="plot-chs settings-active"></span>' +
             '</div>' +
-            // Android: shared streams in AAudio's low-latency mode (code 101; framework_plan.md, Section 159.32)
-            '<p id="lowlat-line" class="small" hidden><label><input type="checkbox" id="lowlat" checked> ' +
-            'Low latency in shared mode</label>' + info("lowlat-about",
-                "Ticked, as by default, a shared stream opens in Android's low-latency mode: short bursts and little " +
-                "buffering in Android's mixer, so less latency. Unticked, it opens in Android's ordinary mode, with " +
-                "larger buffers that are easier on the battery. Changing it reopens the shared streams that are " +
-                "open; an exclusive stream always uses the low-latency mode.") + '</p>' +
             // the ASIO Compatible logo beside the lists while they hold a driver, as Steinberg's Usage Guidelines ask
             // of a dialog that enables ASIO (Section 1 f); the artwork unaltered, its trademark line its own. Its file
             // is named in data-src and asked for only when the logo first shows (update): a browser fetches an
@@ -225,6 +218,15 @@
                 nText("ASIO is a registered trademark of Steinberg Media Technologies GmbH."), "info-wide") +
             '</span>' +
             '</div>' +
+            // Android: shared streams in AAudio's low-latency mode (code 101; framework_plan.md, Section 159.32), on a
+            // line of its own under the device lists, outside the .settings-audio flex row, which squeezed it beside
+            // the grid (Section 159.50)
+            '<p id="lowlat-line" class="small" hidden><label><input type="checkbox" id="lowlat" checked> ' +
+            'Low latency in shared mode</label>' + info("lowlat-about",
+                "Ticked, as by default, a shared stream opens in Android's low-latency mode: short bursts and little " +
+                "buffering in Android's mixer, so less latency. Unticked, it opens in Android's ordinary mode, with " +
+                "larger buffers that are easier on the battery. Changing it reopens the shared streams that are " +
+                "open; an exclusive stream always uses the low-latency mode.") + '</p>' +
             '<div class="buttons"><button type="button" id="dev-refresh">Refresh the device list</button>' +
             '<button type="button" id="in-reopen" disabled>Open input</button>' +
             '<button type="button" id="out-reopen" disabled>Open output</button></div>' +
