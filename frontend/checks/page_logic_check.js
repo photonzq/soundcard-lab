@@ -1593,6 +1593,14 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
             elements["sdraw"].value = was;
             return {line: sctx.calls.lineTo, rect: sctx.calls.rect, stroke: sctx.calls.stroke, fill: sctx.calls.fill};
         };
+        const firstGrid = sandbox.scopeGrid(f, 0), firstValue = firstGrid.y[17];
+        const secondGrid = sandbox.scopeGrid(f, 1);
+        check("scope grids survive the next channel and a held redraw",
+              firstGrid !== secondGrid && sandbox.scopeGrid(f, 0) === firstGrid && firstGrid.y[17] === firstValue ? 1 : 0, 1, 0);
+        const next = {dx, wide: {data: new Float32Array(wide.length), x0: f.wide.x0, points: all}};
+        const freshGrid = sandbox.scopeGrid(next, 0);
+        check("same-size replacement uses new samples without overwriting the old grid",
+              freshGrid !== firstGrid && freshGrid.y[17] === 0 && firstGrid.y[17] === firstValue ? 1 : 0, 1, 0);
         const map = run("scopeMap"), pw = run("scopePlot").pw, X = t => (t - map.x0) / map.span * pw;
         const a = Math.max(map.x0, t0), b = Math.min(map.x0 + map.span, t0 + (n - 1) * dx);
         const per = Math.max(2, Math.ceil(2 * Math.abs(X(b) - X(a))) + 1);  // the curve's points a channel
@@ -1646,6 +1654,87 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
     deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, scopeVals));
 }
 
+// Zoom retains the clipped segments, fractional origin and complete min/max pairs.
+for (const flags of [0, 1]) {
+    const f = {flags, points: 10000, x0: -0.25, dx: 1};
+    const range = sandbox.scopeSampleRange(f, 301.5, 10, 100), points = [];
+    const ctx = {beginPath() {}, moveTo(x, y) { points.push([x, y]); }, lineTo(x, y) { points.push([x, y]); }};
+    sandbox.scopePath({ctx, m: {l: 0, t: 0}}, t => (t - 301.5) * 10, v => v, f,
+                      Float32Array.from({length: f.points}, (_, i) => i), false, range);
+    check("scope zoom spans both edges with bounded vertices, flags " + flags,
+          points.length < 50 && points[0][0] < 0 && points.at(-1)[0] > 100 &&
+          points.every(([x, v], i) => v === range[0] + i && (!flags || !(i % 2) || x === points[i - 1][0])) &&
+          (!flags || !(range[0] % 2 || range[1] % 2)) ? 1 : 0, 1, 0);
+}
+
+// A resize can change CSS position without changing the rounded backing size.
+{
+    const canvas = elements.scope, keys = ["width", "height"];
+    let writes = 0;
+    for (const key of keys) {
+        let v = canvas[key];
+        Object.defineProperty(canvas, key, {configurable: true, get: () => v, set(x) { ++writes; v = x; }});
+    }
+    run("scopePlot.resize()");
+    check("unchanged resize preserves the backing store", writes, 0, 0);
+    for (const key of keys) Object.defineProperty(canvas, key, {value: canvas[key], writable: true, configurable: true});
+}
+
+// Compare the reusable envelopes with the direct painter still used by slices and
+// the generator. Check the complete ordered path, including moves inside a column.
+{
+    const f = {points: 4097, x0: 0, dx: 48000 / 8192};
+    const d = Float32Array.from({length: f.points}, (_, i) =>
+        i % 17 === 0 ? -300 : i % 31 === 0 ? 100 : Math.sin(i * 0.7));
+    const commands = [], P = {m: {l: 24, t: 8}, ctx: {
+        beginPath() { commands.length = 0; },
+        moveTo(x, y) { commands.push("M", x, y); },
+        lineTo(x, y) { commands.push("L", x, y); },
+    }};
+    const Y = v => 200 - v * 7;
+    let previous, row;
+    for (const [log, fmin, fmax, width] of [[false, 0, 24000, 314], [true, 20, 24000, 31],
+        [true, f.dx * 20, f.dx * 333, 156], [false, 18000.5, 19000, 113], [false, 4, 5, 10]]) {
+        const ax = {log, fmin, fmax};
+        let mapped = 0;
+        const X = hz => { mapped++; return width * sandbox.axisFraction([fmin, fmax], log, hz); };
+        const map = sandbox.spectrumColumns(previous, f, ax, X, width, true);
+        const count = mapped;
+        check("same geometry reuses column map without touching X",
+              sandbox.spectrumColumns(map, {...f}, ax, X, width, true) === map && count === mapped ? 1 : 0, 1, 0);
+        previous = map;
+        for (const [gaps, gain] of [[false, null], [true, null], [false, 1.23]]) {
+            const values = gain === null ? d : d.map(v => Math.sign(v) * gain * Math.sqrt(Math.abs(v)));
+            sandbox.spectrumPath(P, ax, X, Y, f, values, gaps);
+            const expected = commands.slice();
+            row = sandbox.spectrumEnvelope(map, d, gaps, gain, row);
+            sandbox.drawSpectrumEnvelope(P, Y, row);
+            check(`spectrum move and line sequence at ${fmin} Hz, gaps ${gaps}, gain ${gain}`,
+                  commands.length === expected.length && commands.every((v, i) => v === expected[i]) ? 1 : 0, 1, 0);
+        }
+    }
+}
+
+// The 18–19 kHz example in the drawing review. Geometry must visit only
+// in-view bins, while Auto still sees a large peak below the zoom.
+{
+    const f = {x0: 0, dx: 48000 / 524288, points: 262145, data: new Float32Array(262145).fill(-90)};
+    f.data[1000] = -2;
+    f.data[196608] = -11;
+    f.data[207531] = -7;
+    const zoom = {fmin: 18000, fmax: 19000, log: false}, home = {...zoom, fmin: 0, fmax: 24000};
+    let visits = 0;
+    const X = hz => { ++visits; return 1200 * (hz - zoom.fmin) / (zoom.fmax - zoom.fmin); };
+    const map = sandbox.spectrumColumns(null, f, zoom, X, 1200, true);
+    check("narrow spectrum maps only the visible bins", visits, 10923, 0);
+    check("narrow spectrum includes the left edge", map.starts[0], 196608, 0);
+    check("narrow spectrum excludes the bin above the right edge", map.starts.at(-1), 207531, 0);
+    check("linear Auto sees the out-of-view peak", sandbox.spectrumMaximum(f, home, 0, false), -2, 0);
+    check("changing the home range invalidates Auto's peak", sandbox.spectrumMaximum(f, zoom, 0, false), -11, 0);
+    check("a different mapping invalidates the pixel runs",
+          sandbox.spectrumColumns(map, f, zoom, X, 1200, false) !== map ? 1 : 0, 1, 0);
+}
+
 // ---- the spectrum's channels shown and its mini legend (README, Display) --------------------------------------------
 {
     const pts = 4097, df = 48000 / 8192;
@@ -1665,7 +1754,17 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
         return {texts: sctx.texts, strokes: sctx.strokes};
     };
     const names = d => d.texts.filter(t => /^(Ch \d+|Cross)$/.test(t)).join(", ");
+    const reduce = sandbox.spectrumEnvelope;
+    let reductions = 0;
+    sandbox.spectrumEnvelope = (...args) => { reductions++; return reduce(...args); };
+    drawn();
+    const before = reductions;
+    drawn();
+    check("held spectrum reuses all reduced paths", reductions - before, 0, 0);
+    deliver(frame(2, 3, pts, 2, 0, df, level(3).fill(-50)));
     let d = drawn();
+    check("same-size new spectrum refreshes all rows", reductions - before, 3, 0);
+    sandbox.spectrumEnvelope = reduce;
     check("both ticked: both channels and the cross row drawn (1 = --ch1, --ch2 and --cross stroked)",
           d.strokes.includes("--ch1") && d.strokes.includes("--ch2") && d.strokes.includes("--cross") ? 1 : 0, 1, 0);
     check(`both ticked: the legend names every trace, as the scope's does (${names(d)}; 1 = "Ch 1, Ch 2, Cross")`, names(d) === "Ch 1, Ch 2, Cross" ? 1 : 0, 1, 0);
@@ -1682,6 +1781,18 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
     elements["rta-on"].checked = true;
     d = drawn();
     check(`octave bands, channel 2 unticked: the legend names channel 1 alone (no cross row in the bands) (${names(d)}; 1 = "Ch 1")`, names(d) === "Ch 1" ? 1 : 0, 1, 0);
+    const integrate = sandbox.octaveBands, oldAxis = elements["spec-laxis"].value, oldTop = elements["ytop-lin"].value;
+    let integrations = 0;
+    sandbox.octaveBands = (...args) => { integrations++; return integrate(...args); };
+    elements["spec-laxis"].value = "lin";
+    elements["ytop-lin"].value = "auto";
+    drawn();
+    check("octave bars share Auto's integration for the one visible input", integrations, 1, 0);
+    drawn();
+    check("the next draw refreshes the bands once", integrations, 2, 0);
+    sandbox.octaveBands = integrate;
+    elements["spec-laxis"].value = oldAxis;
+    elements["ytop-lin"].value = oldTop;
     elements["rta-on"].checked = false;
     tick(0, false);
     d = drawn();
@@ -1805,6 +1916,17 @@ check("sources summary says how many play (1 = yes)", /playing/.test(elements["s
 deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, scopeVals));  // a trace again: changed settings dropped the last one
 elements.scope.dispatch("pointermove", {clientX: 400, clientY: 100});
 const sc = elements["scope-cursor"].textContent;
+{
+    const out = elements["scope-cursor"];
+    let layouts = 0;
+    Object.defineProperty(out, "scrollHeight", {configurable: true, get() { ++layouts; return 13; }});
+    run("scopeCursor()");
+    check("unchanged cursor text and width skip layout", layouts, 0, 0);
+    out.readoutKey = null;
+    run("scopeCursor()");
+    check("changed layout measures the readout once", layouts, 1, 0);
+    delete out.scrollHeight;
+}
 check(`scope readout: time, value and channel 1 ("${sc}") (1 = yes)`, /FS/.test(sc) && /Ch 1/.test(sc) ? 1 : 0, 1, 0);
 elements.scope.dispatch("pointerleave", {});
 check("scope readout cleared on leaving (1 = yes)", elements["scope-cursor"].textContent === "" ? 1 : 0, 1, 0);
@@ -1812,6 +1934,27 @@ elements.spectrum.dispatch("pointermove", {clientX: 400, clientY: 100});
 const spc = elements["spec-cursor"].textContent;
 check(`spectrum readout: frequency and levels ("${spc}") (1 = yes)`, /Hz/.test(spc) && /Ch 1 .*dBFS/.test(spc) ? 1 : 0, 1, 0);
 elements.spectrum.dispatch("pointerleave", {});
+// Both trace cursors leave the canvas alone. New data still repaint it once
+// when pointer motion and delivery share an animation frame.
+for (const [name, prefix, fn] of [["scope", "scope", "drawScope"], ["spectrum", "spec", "drawSpectrum"]]) {
+    const paint = sandbox[fn], canvas = elements[name], hair = elements[prefix + "-hair"];
+    let draws = 0;
+    sandbox[fn] = () => { ++draws; paint(); };
+    canvas.dispatch("pointermove", {clientX: 300, clientY: 100});
+    canvas.dispatch("pointermove", {clientX: 310, clientY: 120});
+    check(name + " crosshair moves over the retained canvas", !hair.hidden && draws === 0 ? 1 : 0, 1, 0);
+    const raf = sandbox.requestAnimationFrame, pending = [];
+    sandbox.requestAnimationFrame = cb => pending.push(cb);
+    canvas.dispatch("pointermove", {clientX: 320, clientY: 120});
+    sandbox.requestDraw(name);
+    sandbox.requestAnimationFrame = raf;
+    for (const cb of pending) cb();
+    check(name + " full draw includes a queued cursor update", draws, 1, 0);
+    canvas.dispatch("pointerleave", {});
+    canvas.dispatch("pointermove", {clientX: 5, clientY: 5});
+    check(name + " leaves no crosshair or extra repaint", hair.hidden && draws === 1 ? 1 : 0, 1, 0);
+    sandbox[fn] = paint;
+}
 // The newest rows: at the top in the waterfall orientation, at the right in the classic one (plot area 60 to 730 by
 // 10 to 270 on the 800 by 300 stand-in canvas).
 const newest = elements["sg-orient"].value === "waterfall" ? {clientX: 400, clientY: T + 1} : {clientX: 729, clientY: 100};
@@ -3636,7 +3779,17 @@ console.log("the cross row, band power, clipped frames, slices and pulse rows");
     elements["band-on"].checked = true;
     elements["band-lo"].value = "900"; elements["band-hi"].value = "1100";
     fire("band-on");
+    const raf = sandbox.requestAnimationFrame, pending = [], sum = sandbox.bandPowers;
+    let sums = 0;
+    sandbox.requestAnimationFrame = cb => pending.push(cb);
+    sandbox.bandPowers = (...args) => { sums++; return sum(...args); };
+    deliver(frame(2, 2, points, 0, 0, df, new Float32Array(bvals.length)));
     deliver(frame(2, 2, points, 0, 0, df, bvals));
+    check("band power waits for the display frame", sums, 0, 0);
+    sandbox.requestAnimationFrame = raf;
+    for (const cb of pending) cb();
+    check("only the latest spectrum is integrated for band power", sums, 1, 0);
+    sandbox.bandPowers = sum;
     const enbw = run("spectrumEnbw()"), want = 10 * Math.log10(5 * 0.1 / enbw);
     check(`band power, channel 1: 10 log10(5 x 0.1 / ENBW ${enbw.toFixed(4)}) dBFS`,
           run("bandPowers(specFrame, 900, 1100)[0].db"), want, 1e-9);

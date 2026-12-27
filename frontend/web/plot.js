@@ -235,8 +235,11 @@ class Plot {
         this.mdpr = screenRatio();           // the margins': the screen's (with tiles; else as the plot area's)
         this.w = Math.max(1, r.width);
         this.h = Math.max(1, r.height);
-        this.canvas.width = Math.round(this.w * this.dpr);
-        this.canvas.height = Math.round(this.h * this.dpr);
+        // Even assigning the existing dimension resets the context. CSS geometry
+        // and tile positions can still change when the backing size rounds the same.
+        const bw = Math.round(this.w * this.dpr), bh = Math.round(this.h * this.dpr);
+        if (this.canvas.width !== bw) this.canvas.width = bw;
+        if (this.canvas.height !== bh) this.canvas.height = bh;
         this.own.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         this.backdrop = ScmDisplay.backdropOf(this.canvas);
         this.own.fillStyle = this.backdrop;  // a new size empties the canvas, black when opaque: never shown so
@@ -345,8 +348,8 @@ class Plot {
             const w = Math.max(0, x1 - x0), h = Math.max(0, y1 - y0), s = t.cv.style;
             s.left = (ox + x0) + "px"; s.top = (oy + y0) + "px"; s.width = w + "px"; s.height = h + "px";
             const bw = Math.max(1, Math.round(w * ratio)), bh = Math.max(1, Math.round(h * ratio));
-            t.cv.width = bw;
-            t.cv.height = bh;
+            if (t.cv.width !== bw) t.cv.width = bw;
+            if (t.cv.height !== bh) t.cv.height = bh;
             t.cv.hidden = !(w > 0 && h > 0);
             const sx = w > 0 ? bw / w : ratio, sy = h > 0 ? bh / h : ratio;
             t.g.setTransform(sx, 0, 0, sy, -x0 * sx, -y0 * sy);  // drawn in the plot's own CSS pixels
@@ -1075,12 +1078,12 @@ function freqAxisOf(log, rate, df, fminOpt, fmaxOpt) {
 // joined. X maps a time in s and Y a value in FS to the plot area. With dots (interfaces.md, Section 9.13), each value
 // is drawn as a square of 2 px in the stroke's colour, a pair's minimum and maximum as two, and the path is left empty
 // for the caller's stroke.
-function scopePath(P, X, Y, f, d, dots) {
-    const c = P.ctx;
+function scopePath(P, X, Y, f, d, dots, range) {
+    const c = P.ctx, pairs = (f.flags & 1) !== 0;
+    const first = range ? range[0] : 0, end = range ? range[1] : f.points;
     c.beginPath();
     if (dots) {
-        const pairs = (f.flags & 1) !== 0;
-        for (let i = 0; i < f.points; i++) {
+        for (let i = first; i < end; i++) {
             const t = pairs ? f.x0 + (Math.floor(i / 2) + 0.5) * f.dx : f.x0 + i * f.dx;
             c.rect(P.m.l + X(t) - 1, P.m.t + Y(d[i]) - 1, 2, 2);
         }
@@ -1090,28 +1093,45 @@ function scopePath(P, X, Y, f, d, dots) {
         return;
     }
     if (f.flags & 1) {  // minimum-maximum pairs
-        const n = f.points / 2;
-        for (let i = 0; i < n; i++) {
-            const x = P.m.l + X(f.x0 + (i + 0.5) * f.dx);
-            if (i === 0) c.moveTo(x, P.m.t + Y(d[0]));
-            else c.lineTo(x, P.m.t + Y(d[2 * i]));
-            c.lineTo(x, P.m.t + Y(d[2 * i + 1]));
+        for (let i = first; i < end; i += 2) {
+            const x = P.m.l + X(f.x0 + (i / 2 + 0.5) * f.dx);
+            if (i === first) c.moveTo(x, P.m.t + Y(d[i]));
+            else c.lineTo(x, P.m.t + Y(d[i]));
+            c.lineTo(x, P.m.t + Y(d[i + 1]));
         }
     } else {
-        for (let i = 0; i < f.points; i++) {
+        for (let i = first; i < end; i++) {
             const x = P.m.l + X(f.x0 + i * f.dx), y = P.m.t + Y(d[i]);
-            if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+            if (i === first) c.moveTo(x, y); else c.lineTo(x, y);
         }
     }
+}
+
+// The wide frame owns the final grids. They expire with its samples, even when
+// the next frame has exactly the same size. Bound retained grids on long X-Y
+// acquisitions. A channel over budget still uses the same full reconstruction.
+const scopeScratch = [];
+const SCOPE_GRID_BYTES = 32 * 1024 * 1024;
+function scopeGrid(f, ch) {
+    const w = f.wide;
+    if (!w.grids) { w.grids = []; w.gridBytes = 0; }
+    if (w.grids[ch] !== undefined) return w.grids[ch];
+    const data = w.data.subarray(ch * w.points, (ch + 1) * w.points);
+    const g = globalThis.ScmBandLimit.grid(data, w.x0, f.dx, scopeScratch);
+    if (!g || w.gridBytes + g.y.byteLength <= SCOPE_GRID_BYTES) {
+        w.grids[ch] = g;
+        if (g) w.gridBytes += g.y.byteLength;
+    }
+    return g;
 }
 
 // The path of channel ch of a scope frame f sent with frames beyond each end of its span (f.wide; interfaces.md, Sections
 // 8 and 9.13): the band-limited waveform the samples stand for (bandlimit.js), two points a pixel from t0 to t1 (s), the
 // part of the span the plot shows. False, and no path, when the frame is too short for the steps.
 function scopeCurvePath(P, X, Y, f, ch, t0, t1) {
-    const c = P.ctx, w = f.wide;
+    const c = P.ctx;
     c.beginPath();
-    const g = globalThis.ScmBandLimit.grid(w.data.subarray(ch * w.points, (ch + 1) * w.points), w.x0, f.dx);
+    const g = scopeGrid(f, ch);
     if (!g) return false;
     const [ra, rb] = globalThis.ScmBandLimit.reach(g);
     const a = Math.max(t0, f.x0, ra), b = Math.min(t1, f.x0 + (f.points - 1) * f.dx, rb);
@@ -1160,6 +1180,98 @@ function spectrumPath(P, ax, X, Y, f, d, gaps) {
         else { lo = Math.min(lo, d[i]); hi = Math.max(hi, d[i]); }
     }
     flush();
+}
+
+// Compare the same floating-point coordinates as the trace loop. Rounding a quotient
+// to get the first bin can include a neighbour at an exactly aligned edge.
+function spectrumWindow(f, ax) {
+    function bound(edge, after) {
+        let lo = 0, hi = f.points;
+        while (lo < hi) {
+            const i = (lo + hi) >>> 1, hz = f.x0 + i * f.dx;
+            if (after ? hz <= edge : hz < edge) lo = i + 1;
+            else hi = i;
+        }
+        return lo;
+    }
+    return [bound(ax.fmin, false), bound(ax.fmax, true)];
+}
+
+// Every shown row shares these runs of bins. Home and zoom map log frequencies
+// slightly differently near a pixel boundary. Keep CSS columns, including the
+// endpoint on the right, just as in spectrumPath.
+function spectrumColumns(old, f, ax, X, width, zoomed) {
+    const {points, x0, dx} = f, {fmin, fmax, log} = ax;
+    if (old && old.points === points && old.x0 === x0 && old.dx === dx &&
+        old.fmin === fmin && old.fmax === fmax && old.log === log &&
+        old.width === width && old.zoomed === zoomed) return old;
+    const [first, end] = spectrumWindow(f, ax), starts = [], xs = [];
+    let last = null;
+    for (let i = first; i < end; i++) {
+        const col = Math.floor(X(x0 + i * dx));
+        if (col !== last) {
+            starts.push(i);
+            xs.push(col + 0.5);
+            last = col;
+        }
+    }
+    starts.push(end);
+    return {points, x0, dx, fmin, fmax, log, width, zoomed, starts, xs};
+}
+
+// One row of the current frame. Retain only the path in column and level coordinates.
+// A gap can split even a single column into several unconnected pieces. For signed
+// cross power, the root is monotone, so convert just the extrema. Round as the old
+// Float32Array.map did, including both neighbours BEFORE interpolating the left edge.
+function spectrumEnvelope(map, d, gaps, gain, path) {
+    const {starts, xs, x0, dx, fmin} = map;
+    const r = path || {x: [], v: [], line: []};
+    let n = 0, started = false;
+    const convert = v => gain == null ? v : Math.fround(Math.sign(v) * gain * Math.sqrt(Math.abs(v)));
+    function put(x, v) {
+        r.x[n] = x;
+        r.v[n] = v;
+        r.line[n++] = started;
+        started = true;
+    }
+    const first = starts[0];
+    if (xs.length && first > 0 && (!gaps || (d[first - 1] > -299 && d[first] > -299))) {
+        const a = x0 + (first - 1) * dx, b = x0 + first * dx;
+        if (a < fmin && b > fmin) {
+            const v = convert(d[first - 1]);
+            put(0, v + (convert(d[first]) - v) * (fmin - a) / (b - a));
+        }
+    }
+    for (let j = 0; j < xs.length; j++) {
+        const end = starts[j + 1];
+        let i = starts[j];
+        while (i < end) {
+            if (gaps && d[i] <= -299) { started = false; i++; continue; }
+            let lo = d[i++], hi = lo;
+            while (i < end && !(gaps && d[i] <= -299)) {
+                lo = Math.min(lo, d[i]);
+                hi = Math.max(hi, d[i++]);
+            }
+            hi = convert(hi);
+            lo = convert(lo);
+            put(xs[j], hi);
+            if (lo !== hi) put(xs[j], lo);
+        }
+    }
+    r.count = n;
+    r.gain = gain;
+    r.gaps = gaps;
+    return r;
+}
+
+function drawSpectrumEnvelope(P, Y, r) {
+    const c = P.ctx;
+    c.beginPath();
+    for (let i = 0; i < r.count; i++) {
+        const x = P.m.l + r.x[i], y = P.m.t + Y(r.v[i]);
+        if (r.line[i]) c.lineTo(x, y);
+        else c.moveTo(x, y);
+    }
 }
 
 // Integrate one spectrum row d (dBFS per bin, sine-scaled) into IEC 61260-1 base-10 fractional-octave bands

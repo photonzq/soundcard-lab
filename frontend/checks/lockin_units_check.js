@@ -1462,6 +1462,22 @@ check("one column retains the minimum", reduced.lo, -8, 0);
 check("one column retains the maximum", reduced.hi, 7, 0);
 check("a missing value splits the path in two",
       page("stripPts.slice(0, " + reduced.starts[1] * 3 + ").filter((v, i) => i % 3 === 2 && v === 1).length"), 2, 0);
+// A missing X must not hide a valid Y. Compare the combined reduction with
+// independent lines, including a phase wrap and a missed frame across ring wrap.
+check("shared columns retain each line's own breaks and extrema", page(`(() => {
+    const save = {...chart};
+    try {
+        Object.assign(chart, {n: 6, cap: 6, head: 3, ch: 2,
+            t: [4, 5, 6, 0, 1, 2], d: [1, 1, 1, 1, 1, 1],
+            v: [4, 170, 5, -170, 6, 50, 1, 5, NaN, 20, 3, 1]});
+        const one = [0, x => x], two = [0, (x, y) => y];
+        const paths = lines => {
+            const r = stripReduce(lines, 1, 6, 1, 6, 2, true);
+            return Array.from(stripPts.slice(0, r.starts[lines.length] * 3));
+        };
+        return JSON.stringify(paths([one, two])) === JSON.stringify([...paths([one]), ...paths([two])]) ? 1 : 0;
+    } finally { Object.assign(chart, save); }
+})()`), 1, 0);
 check("a missing value cannot poison the X-Y scale",
       page("xyExtent([0], [unitsIdentity('FS', 'dBFS', dbOf)], 0, chart.n)"), 8, 0);
 

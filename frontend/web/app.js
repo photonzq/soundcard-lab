@@ -36,6 +36,7 @@ let synced = false;  // controls set from the gateway's first state message
 let sourcesFollowed = false;  // the source fields filled from the state at least once (followSource)
 let state = null;
 let scopeFrame = null, specFrame = null;
+let bandEnbw;  // bandwidth used by the last band readout
 let persistFrame = null;  // the newest persistence picture (interfaces.md, Section 24.4)
 let scopeMap = null, specMap = null, sgMap = null;  // the axes as last drawn (cursor readouts)
 
@@ -244,7 +245,7 @@ const PLOT_STORE = {get: k => recalled(k), set: (k, v) => remember(k, v)};
 // Its trigger stays; its column in the Measurements tables goes when the spectrum does not show it either.
 const scopeTicks = channelTicks("scope", "scope", () => {
     persistCache = null;  // the picture painted again without the channel
-    requestDraw();
+    requestDraw("scope");
     redrawReadout();
 }, PLOT_STORE);
 const scopeShows = scopeTicks.shows;
@@ -254,7 +255,7 @@ const scopeChannelBoxes = scopeTicks.build;
 // cross-spectrum row keeps its own box (Cross, in the Spectrum panel), and the cursor's readout keeps every channel.
 // The Measurements tables show the channels the scope or the spectrum shows (Section 68).
 const specTicks = channelTicks("spec", "spectrum", () => {
-    requestDraw();
+    requestDraw("spectrum");
     redrawReadout();
 }, PLOT_STORE);
 const specShows = specTicks.shows;
@@ -359,43 +360,64 @@ function specLinTop(sc, f) {
     fillLinTop("ytop-lin", afs, unit);
     return {rows, refs, unit, afs, crossRow};
 }
-function specLinMax(f, ax, L, shift) {
+// Auto and the bar painter need the same integrated levels. Keep them for this draw only,
+// before calibration and clipping, so a zoom does not change the bands or Auto's range.
+function spectrumBands(f, fmin) {
+    const rows = [], enbw = spectrumEnbw(), density = densityView();
+    const b = parseInt($("rta-bands").value, 10) || 3;
+    return ch => {
+        if (rows[ch]) return rows[ch];
+        const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
+        const bands = octaveBands(f, d, enbw, b, fmin);
+        if (density) for (const q of bands) q.db -= 10 * Math.log10(q.fhi - q.flo);
+        rows[ch] = bands;
+        return bands;
+    };
+}
+// Auto sees the home range, including peaks outside the zoom. Cache raw maxima
+// only, so changes of visibility, units, reference or density still take effect.
+function spectrumMaximum(f, ax, ch, signed) {
+    let s = f.maxima;
+    if (!s || s.lo !== ax.fmin || s.hi !== ax.fmax) {
+        const [first, end] = spectrumWindow(f, ax);
+        f.maxima = s = {lo: ax.fmin, hi: ax.fmax, first, end, tops: []};
+    }
+    if (s.tops[ch] !== undefined) return s.tops[ch];
+    let top = -Infinity;
+    for (let i = s.first; i < s.end; i++) {
+        const v = signed ? 10 * Math.log10(Math.abs(f.crossLin[i]) || 1e-300) : f.data[ch * f.points + i];
+        if (v > top) top = v;
+    }
+    s.tops[ch] = top;
+    return top;
+}
+function specLinMax(f, ax, L, shift, bandsOf) {
     if (!f) return 0;
     let max = 0;
-    const rta = $("rta-on").checked, b = parseInt($("rta-bands").value, 10) || 3;
     for (let ch = 0; ch < f.channels; ch++) {
         const cross = ch === L.crossRow;
-        if (cross ? rta : !specShows(ch)) continue;
-        const o = (cross ? (crossOffset() ?? 0) : lvlOffset(ch)) + shift, ref = L.refs[ch] ?? Math.SQRT1_2;
-        const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
-        if (rta && !cross) {
-            for (let q of octaveBands(f, d, spectrumEnbw(), b, ax.fmin)) {
+        if (cross ? bandsOf : !specShows(ch)) continue;
+        const offset = cross ? (crossOffset() ?? 0) : lvlOffset(ch), ref = L.refs[ch] ?? Math.SQRT1_2;
+        if (bandsOf) {
+            for (const q of bandsOf(ch)) {
                 if (q.fhi < ax.fmin || q.flo > ax.fmax) continue;
-                const db = densityView() ? q.db - 10 * Math.log10(q.fhi - q.flo) : q.db;
-                max = Math.max(max, ampOf(db + lvlOffset(ch), ref));
+                max = Math.max(max, ampOf(q.db + offset, ref));
             }
             continue;
         }
-        const lin = cross && f.crossLin;
-        let top = -Infinity;
-        for (let i = 0; i < f.points; i++) {
-            const fr = f.x0 + i * f.dx;
-            if (fr < ax.fmin) continue;
-            if (fr > ax.fmax) break;
-            const v = lin ? 10 * Math.log10(Math.abs(f.crossLin[i]) || 1e-300) : d[i];
-            if (v > top) top = v;
-        }
+        const o = offset + shift;
+        const top = spectrumMaximum(f, ax, ch, cross && f.crossLin);
         if (top > -299) max = Math.max(max, ampOf(top + o, ref));
     }
     return max;
 }
-function specLinAxis(sc, f, ax) {
+function specLinAxis(sc, f, ax, bandsOf) {
     const L = specLinTop(sc, f);
     L.signed = !!(f && f.crossLin) && !$("rta-on").checked;
     const chosen = Number($("ytop-lin").value);
     if (chosen > 0) L.top = chosen;
     else {
-        specAutoTop = linAutoTop(specLinMax(f, ax, L, sc.shift), specAutoTop);
+        specAutoTop = linAutoTop(specLinMax(f, ax, L, sc.shift, bandsOf), specAutoTop);
         L.top = specAutoTop || niceCeil(L.afs);
     }
     L.bottom = L.signed ? -L.top : 0;
@@ -479,6 +501,18 @@ function levelSteps() {
 let inputSilent = false;
 const noDataText = () => (inputSilent ? "input silent" : "no data");
 
+// Restrict ordinary sample paths only. Allow for dots, stroke joins and a
+// neighbouring segment outside either clip edge. Pair times are bin centres.
+// The fractional trigger offset belongs to the trace, not the displayed axis.
+function scopeSampleRange(f, t0, span, pw) {
+    if (!(f.dx > 0 && pw > 0)) return null;
+    const stride = f.flags & 1 ? 2 : 1, offset = stride === 2 ? 0.5 : 0;
+    const pad = 6 * span / pw;  // CSS pixels at the one-pixel line width
+    const lo = Math.floor((t0 - pad - f.x0) / f.dx - offset) - 1;
+    const hi = Math.ceil((t0 + span + pad - f.x0) / f.dx - offset) + 2;
+    return [Math.max(0, lo * stride), Math.min(f.points, hi * stride)];
+}
+
 function drawScope() {
     const P = scopePlot, c = P.ctx;
     refreshScopeX(); refreshScopeY();  // the heading stays in step with the side panel, the plot minimized or not
@@ -523,7 +557,7 @@ function drawScope() {
     // to one frame instead.
     const x0 = view.x[0];
     const timeAxis = Engineering.time(span), xs = 1 / timeAxis.scale, xUnit = timeAxis.unit;
-    scopeMap = {x0, span, ymin, ymax, xs, xUnit, yp};
+    scopeMap = {x0, span, ymin, ymax, xs, xUnit, yp, frame: scopeFrame};
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
     // grid lines at the multiples of a tenth of the span counted from the trigger (t = 0), labels on the even ones,
@@ -572,6 +606,7 @@ function drawScope() {
         // the frames beyond the span's ends, which the engine sends with samples (up to two a pixel), and lines where it
         // did not; Auto and dots marks the samples on it; Lines and Dots draw the samples alone
         const mode = $("sdraw").value, curve = (mode === "auto" || mode === "autodots") && !!f.wide && !(f.flags & 1);
+        const range = view.xZoomed ? scopeSampleRange(f, x0, span, P.pw) : null;
         for (let ch = 0; ch < f.channels; ch++) {
             if (!scopeShows(ch)) continue;  // a channel unticked beside Scope
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
@@ -581,9 +616,9 @@ function drawScope() {
             c.lineWidth = 1;
             if (curve && scopeCurvePath(P, X, Yk, f, ch, x0, x0 + span)) {
                 c.stroke();
-                if (mode === "autodots") scopePath(P, X, Yk, f, d, true);
+                if (mode === "autodots") scopePath(P, X, Yk, f, d, true, range);
             } else {
-                scopePath(P, X, Yk, f, d, mode === "dots");
+                scopePath(P, X, Yk, f, d, mode === "dots", range);
                 c.stroke();
             }
         }
@@ -594,7 +629,6 @@ function drawScope() {
         plotLegend(P, Array.from({length: scopeFrame.channels}, (_, ch) => ch).filter(scopeShows)
             .map(ch => [`Ch ${ch + 1}`, TRACES[ch % TRACES.length]]));
     if ($("tmode").value !== "free") drawOffscreenLevels(P);
-    scopeCursor();
     if (!scopeFrame) P.message(noDataText());
     else if (!Array.from({length: scopeFrame.channels}, (_, ch) => ch).some(scopeShows))
         P.message("No channel ticked beside Scope in the Display panel");
@@ -602,6 +636,7 @@ function drawScope() {
     if (staleSince) P.stale(staleText());
     P.frame(xUnit, yp.unit || sharedUnit(scopeUnitRows()));
     sendPersist();  // the picture follows the plot's size and range
+    scopeCursor();  // frame() has now measured the current y unit
 }
 
 // ---- the scope's persistence (interfaces.md, Section 24.4) ----------------------------------------------------------
@@ -884,6 +919,7 @@ function showFftPicks() {
     FftDialog.refresh();
     // in the density view the scale lists' texts carry a top that moves with the window and the FFT length
     if (densityView()) unitLabels(); else refreshSpectralScales();
+    if ($("band-on").checked && specFrame && bandEnbw !== spectrumEnbw()) requestDraw("band");
 }
 
 // The spectrum's FFT in the plot's right margin under Save CSV (interfaces.md, Section 9.2), each word over its value,
@@ -931,13 +967,18 @@ function rtaFields() {
     updateSpecInfo();
 }
 
+// Reuse the coordinate map across frames and the path storage across reductions.
+// Each accepted frame is a fresh object, even for a spectrum of the same size.
+let specColumns, reducedFrame;
+const reducedRows = [];
 function drawSpectrum() {
     const P = specPlot, c = P.ctx;
     if (!P.visible) return;
     P.begin();
     const rate = inputRate();
     const axHome = freqAxis(rate, specFrame ? specFrame.dx : rate / 8192);
-    const sc = specScale(), lin = specLinear() ? specLinAxis(sc, specFrame, axHome) : null;
+    const bandsOf = specFrame && $("rta-on").checked ? spectrumBands(specFrame, axHome.fmin) : null;
+    const sc = specScale(), lin = specLinear() ? specLinAxis(sc, specFrame, axHome, bandsOf) : null;
     const topHome = lin ? lin.top : sc.top + Number($("ytop").value);
     const bottomHome = lin ? lin.bottom : sc.top + Number($("ybottom").value);
     // The view (Section 9.8): the frequency axis and Top to Bottom unless zoomed; another kind of axis drops the x
@@ -953,7 +994,7 @@ function drawSpectrum() {
                                 frac: f => axisFraction(view.x, axHome.log, f), at: u => axisValue(view.x, axHome.log, u)}
         : axHome;
     const [bottom, top] = view.y;
-    specMap = {ax, top, bottom, rows: lin ? lin.rows : sc.rows, lin};
+    specMap = {ax, top, bottom, rows: lin ? lin.rows : sc.rows, lin, frame: specFrame};
     const X = f => ax.frac(f) * P.pw;
     const Y = db => (top - db) / (top - bottom) * P.ph;
     if (view.xZoomed) zoomFrequencyGrid(P, view.x, axHome.log); else frequencyGrid(P, ax);
@@ -992,31 +1033,34 @@ function drawSpectrum() {
             }
             return o === 0 ? Y : db => Y(db + o);
         };
-        if ($("rta-on").checked) {
-            const b = parseInt($("rta-bands").value, 10) || 3;
-            const enbw = spectrumEnbw();
-            for (let ch = 0; ch < f.channels; ch++) {
-                if (ch === crossRow || !specShows(ch)) continue;  // a channel unticked beside Spectrum
-                const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
-                let bands = octaveBands(f, d, enbw, b, axHome.fmin);  // the bands of the whole axis, drawn in the view
-                // the density view: each band's power per hertz of its width
-                if (densityView()) bands = bands.map(q => ({...q, db: q.db - 10 * Math.log10(q.fhi - q.flo)}));
-                drawOctaveBands(P, ax, X, Yof(ch, 0), bands, cssVar(TRACES[ch % TRACES.length]), ch === 0 ? 0.22 : 0.12);
+        if (bandsOf) {
+            for (let ch = 0; ch < inputRows; ch++) {
+                if (!specShows(ch)) continue;
+                drawOctaveBands(P, ax, X, Yof(ch, 0), bandsOf(ch), cssVar(TRACES[ch % TRACES.length]), ch === 0 ? 0.22 : 0.12);
             }
         } else {
+            const map = spectrumColumns(specColumns, f, ax, X, P.pw, view.xZoomed);
+            if (map !== specColumns || reducedFrame !== f) {
+                for (const row of reducedRows) if (row) row.valid = false;
+                reducedRows.length = f.channels;
+                specColumns = map;
+                reducedFrame = f;
+            }
             for (let ch = 0; ch < f.channels; ch++) {
                 if (ch !== crossRow && !specShows(ch)) continue;  // unticked beside Spectrum
-                const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
                 c.strokeStyle = cssVar(ch === crossRow ? "--cross" : TRACES[ch % TRACES.length]);
                 c.lineWidth = 1;
-                // Several bins in one pixel column: the column's lowest and highest value; the cross row's values
-                // that are not positive (real part) leave a gap. On the linear axis the signed real part is drawn
-                // with its sign, sgn(x) A_ref sqrt(|x|) 10^(o/20) (Section 96).
-                if (lin && ch === crossRow && f.crossLin) {
-                    const o = (crossOffset() ?? 0) + sc.shift, k = (lin.refs[ch] ?? Math.SQRT1_2) * Math.pow(10, o / 20);
-                    const a = f.crossLin.map(x => Math.sign(x) * k * Math.sqrt(Math.abs(x)));
-                    spectrumPath(P, ax, X, Y, f, a, false);
-                } else spectrumPath(P, ax, X, Yof(ch), f, d, ch === crossRow);
+                const signed = lin && ch === crossRow && f.crossLin;
+                const gaps = ch === crossRow && !signed;
+                const gain = signed ? (lin.refs[ch] ?? Math.SQRT1_2) *
+                    Math.pow(10, ((crossOffset() ?? 0) + sc.shift) / 20) : null;
+                let row = reducedRows[ch];
+                if (!row || !row.valid || row.gain !== gain || row.gaps !== gaps) {
+                    const d = signed || f.data.subarray(ch * f.points, (ch + 1) * f.points);
+                    row = reducedRows[ch] = spectrumEnvelope(map, d, gaps, gain, row);
+                    row.valid = true;
+                }
+                drawSpectrumEnvelope(P, signed ? Y : Yof(ch), row);
                 c.stroke();
             }
             drawJtestMarks(P, ax, X, Yof);
@@ -1024,13 +1068,13 @@ function drawSpectrum() {
     }
     P.unclip();
     if (legend && legend.length) plotLegend(P, legend);
-    specCursor();
     if (!specFrame) P.message(noDataText());
     else if (inputRows > 0 && legend && !legend.length && Array.from({length: inputRows}, (_, ch) => ch).every(ch => !specShows(ch)))
         P.message("No channel ticked beside Spectrum in the Display panel");
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(ax.unit, yUnit);
+    specCursor();
     if (lin) refreshSpectralScales();  // the heading's linear Top: Auto's top as just drawn (Section 96)
 }
 
@@ -1505,8 +1549,14 @@ function drawSpectrogram() {
 // one frame with all three costs less than three frames with one each.
 const ALL_PLOTS = ["scope", "spectrum", "spectrogram"];
 const drawMarked = ScmDisplay.scheduler(ALL_PLOTS, d => {
+    // A full paint already updates its cursor. Otherwise move just the overlay
+    // and read the frame saved with the visible axes, even during persistence.
     if (d.has("scope")) drawScope();
+    else if (d.has("scope-cursor")) scopeCursor();
+    // Band power follows the latest accepted frame even when the spectrum panel is hidden.
+    if (d.has("band")) showBandPower();
     if (d.has("spectrum")) drawSpectrum();
+    else if (d.has("spectrum-cursor")) specCursor();
     if (d.has("spectrogram")) drawSpectrogram();
 });
 
@@ -3134,6 +3184,7 @@ function unitsChanged() {
     // the readouts again in the new units; old data stay "-" (MAIN-6)
     if (lastReadout) { showPeaks(lastReadout, !!staleSince); showMeasurements(lastReadout, !!staleSince); }
     if (state) showSummaries(state);
+    if ($("band-on").checked) requestDraw("band");
     requestDraw();
 }
 
@@ -3630,7 +3681,8 @@ function connect() {
                 if (specSingleSkip > 0) { specSingleSkip--; return; }
                 if (specSingleFreeze) { specSingleFreeze = false; return; }
                 if (f.flags & FLAG_CROSS_LINEAR) splitSignedCross(f);
-                specFrame = f; showBandPower(); requestDraw("spectrum");
+                specFrame = f;
+                requestDraw($("band-on").checked ? ["spectrum", "band"] : "spectrum");
                 if (specSingleArmed) {
                     specSingleArmed = false;
                     specSingleFreeze = true;
@@ -3689,12 +3741,12 @@ $("tmode").addEventListener("change", triggerFields);
     delete $(id).dataset.edited;
     heldEntries.delete(id);
     if (!state || state.scope.run_state === "running") scopeFrame = null;
-    sendScope(); requestDraw();
+    sendScope(); requestDraw("scope");
 }));
 // One button for Run and Stop (Section 9.1, item 3): it reads what the scope does now.
 $("scope-run").addEventListener("click", () => sendScope($("scope-run").textContent === "Stop scope" ? "stop" : "run"));
 $("scope-single").addEventListener("click", () => sendScope("single"));
-$("vrange").addEventListener("change", () => { scopeZoom.reset("y"); requestDraw(); });  // its scale control (Section 9.8)
+$("vrange").addEventListener("change", () => { scopeZoom.reset("y"); requestDraw("scope"); });  // its scale control (Section 9.8)
 $("span").addEventListener("change", () => {  // the time span: the x view goes, and the points asked for with it
     scopeZoom.reset("x");
     if (synced && scopePixels() !== sentScopePixels) sendScope();
@@ -4128,7 +4180,7 @@ scopePlot.canvas.addEventListener("pointerdown", e => {
     setDraggedTrigger(dragTrig, v);
     dragTrigLastSend = Date.now();
     sendScope();
-    requestDraw();
+    requestDraw("scope");
 });
 
 scopePlot.canvas.addEventListener("pointermove", e => {
@@ -4140,7 +4192,7 @@ scopePlot.canvas.addEventListener("pointermove", e => {
             dragTrigLastSend = now;
             sendScope();
         }
-        requestDraw();
+        requestDraw("scope");
         return;
     }
     if (scopeZoom.active) return;  // the crosshair pointer of Zoom stays
@@ -4171,7 +4223,7 @@ function endTriggerDrag(e) {
     }
     dragTrig = null;
     sendScope();
-    requestDraw();
+    requestDraw("scope");
 }
 scopePlot.canvas.addEventListener("pointerup", endTriggerDrag);
 scopePlot.canvas.addEventListener("pointercancel", endTriggerDrag);
@@ -4185,6 +4237,19 @@ let hover = null;  // {plot: "scope" | "spectrum" | "spectrogram", x, y}, in CSS
 // level unit chosen, interfaces.md, Section 22.6) with one decimal, so the readout holds still while the pointer
 // moves; fields are separated by commas. Where the channels of a plot do not share a unit, the axis's value goes
 // without one and each channel's value names its own.
+
+// The two ordinary trace plots have pointer-transparent dashed lines over
+// the canvas (or its tiles). A cursor move leaves all trace pixels alone.
+function traceCrosshair(P, hair, ox, oy) {
+    const x = lineAt(hover.x, P.dpr) - P.m.l, y = lineAt(hover.y, P.dpr) - P.m.t;
+    const left = ox + P.m.l, top = oy + P.m.t;
+    const style = `left:${left}px;top:${top}px;width:${P.pw}px;height:${P.ph}px;--cx:${x}px;--cy:${y}px`;
+    if (hair.lastPlacement !== style) {
+        hair.style.cssText = style;
+        hair.lastPlacement = style;
+    }
+    if (hair.hidden) hair.hidden = false;
+}
 
 function crosshair(P) {
     if (P.glArea) {  // over a WebGL plot area: two thin elements (sgramgl.js)
@@ -4219,11 +4284,15 @@ const READOUT_GAP = 12;  // px between the y unit and the readout
 // chose that the panel grow. The strip grows while the pointer stays on the plot and never shrinks then, so
 // that the plot does not jump as the text's length changes; it goes back when the pointer leaves (clearReadout).
 const READOUT_LINE = 13;  // px, a line of the readout's 11 px figures
-function placeReadout(P, out) {
+function placeReadout(P, out, hair) {
     if (P.readoutTop0 === undefined) P.readoutTop0 = P.m.t;
-    const c = P.canvas, left = (P.yUnitRight ?? P.m.l) + READOUT_GAP, s = out.style;
-    s.left = ((c.offsetLeft || 0) + left) + "px";
-    s.top = (c.offsetTop || 0) + "px";
+    // Read layout once before writing either element. The canvas may have moved
+    // inside its panel without changing size, e.g. when the heading wraps.
+    const ox = P.canvas.offsetLeft || 0, oy = P.canvas.offsetTop || 0;
+    if (hair) traceCrosshair(P, hair, ox, oy);
+    const left = (P.yUnitRight ?? P.m.l) + READOUT_GAP, s = out.style;
+    s.left = (ox + left) + "px";
+    s.top = oy + "px";
     s.width = Math.max(0, P.m.l + P.pw - left) + "px";
     s.paddingTop = Math.max(0, P.readoutTop0 - 5 - READOUT_LINE) + "px";
     s.lineHeight = READOUT_LINE + "px";
@@ -4233,14 +4302,27 @@ function placeReadout(P, out) {
 // Write a readout's parts, each one whole (a span that does not break), and grow the strip above the plot area by
 // the lines the text takes beyond one; `which` names the plot to draw again.
 function writeReadout(P, out, parts, which) {
-    out.innerHTML = parts.map(p => `<span class="ro-part">${p}</span>`).join(", ");
+    // Avoid replacing the spans (and forcing layout) for a stationary reading.
+    // A new axis, font load or width change can still reflow unchanged text.
+    const html = parts.map(p => `<span class="ro-part">${p}</span>`).join(", ");
+    const key = [out.style.left, out.style.width, out.style.paddingTop, P.dpr].join("|");
+    if (out.readoutHtml === html && out.readoutKey === key) return;
+    if (out.readoutHtml !== html) out.innerHTML = html;
+    out.readoutHtml = html;
+    out.readoutKey = key;
     if (P.readoutTop0 === undefined) P.readoutTop0 = P.m.t;
     const pad = Math.max(0, P.readoutTop0 - 5 - READOUT_LINE);
-    const h = typeof out.scrollHeight === "number" ? out.scrollHeight - pad : 0;
+    const height = out.scrollHeight;
+    const h = typeof height === "number" ? height - pad : 0;
     const lines = Math.max(1, Math.round(h / READOUT_LINE));
     const want = P.readoutTop0 + (lines - 1) * READOUT_LINE;
     if (want > P.m.t) { P.m.t = want; growPanel(P, lines); requestDraw(which); }
 }
+
+if (document.fonts?.addEventListener) document.fonts.addEventListener("loadingdone", () => {
+    for (const id of ["scope-cursor", "spec-cursor", "sgram-cursor"]) $(id).readoutKey = null;
+    if (hover) requestDraw(hover.plot);
+});
 
 // The panel of plot P taller by the readout's lines beyond one, from its height when the readout first wrapped:
 // the canvas fills the panel, so it grows as much as the strip and the plot area keeps its height; the plots' column
@@ -4266,7 +4348,8 @@ function growPanel(P, lines) {
 
 // The pointer left the plot: the readout empties and the strip goes back to its own height.
 function clearReadout(P, out, which) {
-    out.innerHTML = "";
+    if (out.readoutHtml || out.textContent) out.innerHTML = "";
+    out.readoutHtml = "";
     if (P.readoutTop0 !== undefined && P.m.t !== P.readoutTop0) {
         P.m.t = P.readoutTop0;
         growPanel(P, 1);
@@ -4276,10 +4359,14 @@ function clearReadout(P, out, which) {
 
 function scopeCursor() {
     const out = $("scope-cursor");
-    if (!hover || hover.plot !== "scope" || !scopeMap) { clearReadout(scopePlot, out, "scope"); return; }
+    const hair = $("scope-hair");
+    if (!hover || hover.plot !== "scope" || !scopeMap) {
+        if (!hair.hidden) hair.hidden = true;
+        clearReadout(scopePlot, out, "scope");
+        return;
+    }
     const P = scopePlot, {x0, span, ymin, ymax, xs, xUnit, yp} = scopeMap;
-    placeReadout(P, out);
-    crosshair(P);
+    placeReadout(P, out, hair);
     const t = x0 + (hover.x - P.m.l) / P.pw * span, v = ymax - (hover.y - P.m.t) / P.ph * (ymax - ymin);
     // The time takes its decimals from the span (fixed for one span), the values four decimals of full scale, or as
     // many below each channel's full scale in volts or pascals (unitDecimals), fewer by the prefix (prefixDecimals).
@@ -4291,7 +4378,7 @@ function scopeCursor() {
     const parts = [fnum(t * xs, 4, Math.max(0, 3 - Math.floor(Math.log10(span * xs))), true) + " " + xUnit,
                    fnum(v / yp.scale, ints(yp.scale), prefixDecimals(unitDecimals(scopeScale().top), yp.scale), true) +
                    (axisUnit ? " " + yp.unit : "")];
-    const f = scopeFrame;
+    const f = scopeMap.frame;
     if (f) {
         for (let ch = 0; ch < f.channels; ch++) {
             if (!scopeShows(ch)) continue;  // a channel unticked beside Scope, not drawn: not read
@@ -4313,16 +4400,20 @@ function scopeCursor() {
 
 function specCursor() {
     const out = $("spec-cursor");
-    if (!hover || hover.plot !== "spectrum" || !specMap) { clearReadout(specPlot, out, "spectrum"); return; }
+    const hair = $("spec-hair");
+    if (!hover || hover.plot !== "spectrum" || !specMap) {
+        if (!hair.hidden) hair.hidden = true;
+        clearReadout(specPlot, out, "spectrum");
+        return;
+    }
     const P = specPlot, {ax, top, bottom, rows} = specMap;
-    placeReadout(P, out);
-    crosshair(P);
+    placeReadout(P, out, hair);
     const fr = ax.at((hover.x - P.m.l) / P.pw), db = top - (hover.y - P.m.t) / P.ph * (top - bottom);
     sendCursor(fr);  // the zoom spectrum window's centre "Spectrum cursor" (above)
     const axisUnit = commonUnit(rows), lin = specMap.lin;
-    const parts = [cursorHz(fr, specFrame?.dx), lin ? (axisUnit ? linCell(db, axisUnit) : fnum(db, 3, 3, true)) :
+    const f = specMap.frame;
+    const parts = [cursorHz(fr, f?.dx), lin ? (axisUnit ? linCell(db, axisUnit) : fnum(db, 3, 3, true)) :
         fnum(db, 3, 1, true) + (axisUnit ? " " + axisUnit : "")];
-    const f = specFrame;
     if (f) {
         const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;
         const i = Math.max(0, Math.min(f.points - 1, Math.round((fr - f.x0) / f.dx)));
@@ -4502,12 +4593,12 @@ function bandFields() {
     $("band-sum").textContent = on ? `Band power: ${Engineering.frequency(lo)} to ${Engineering.frequency(hi)}` :
         "Band power: off";
     $("band-sum").title = $("band-sum").textContent;  // one line, cut with an ellipsis (MAIN-5)
-    showBandPower();
-    requestDraw("spectrum");
+    requestDraw(["spectrum", "band"]);
 }
 
 // A line per channel: the level in the units chosen and the rms, in boxes of fixed width.
 function showBandPower() {
+    bandEnbw = spectrumEnbw();
     const box = $("band-info");
     if (!$("band-on").checked) { showIn(box, ""); return; }
     const [lo, hi] = bandEdges(), f = specFrame;
@@ -4682,17 +4773,21 @@ sgramPlot.canvas.addEventListener("click", e => {  // a click holds the slices' 
     requestDraw("spectrogram");
 });
 
+// Spectrogram slices and its canvas crosshair still move with the plot.
+const cursorRequest = name => name === "spectrogram" ? name : name + "-cursor";
 for (const [name, P] of [["scope", scopePlot], ["spectrum", specPlot], ["spectrogram", sgramPlot]]) {
     P.canvas.addEventListener("pointermove", e => {
         if (P.zoom && P.zoom.drag) return;  // a zoom's rectangle being dragged: the crosshair waits
         const r = P.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
         const inPlot = x >= P.m.l && x <= P.m.l + P.pw && y >= P.m.t && y <= P.m.t + P.ph;
         const left = hover ? hover.plot : null;
+        if (!inPlot && left !== name) return;
+        if (inPlot && left === name && hover.x === x && hover.y === y) return;
         hover = inPlot ? {plot: name, x, y} : (hover && hover.plot === name ? null : hover);
-        requestDraw(left && left !== name ? [name, left] : name);  // the crosshair is drawn with its plot
+        requestDraw(left && left !== name ? [cursorRequest(name), cursorRequest(left)] : cursorRequest(name));
     });
     P.canvas.addEventListener("pointerleave", () => {
-        if (hover && hover.plot === name) { hover = null; requestDraw(name); }
+        if (hover && hover.plot === name) { hover = null; requestDraw(cursorRequest(name)); }
     });
 }
 

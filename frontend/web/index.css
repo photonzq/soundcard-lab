@@ -138,6 +138,19 @@ dialog.ic-dialog {
     pointer-events: none; }
 .plot > .cursor-readout .ro-part { white-space: nowrap; }
 .panel.minimized > .cursor-readout { display: none; }
+.panel.minimized > .trace-hair { display: none; }
+/* The two 1 px strokes are clipped to the plot. Each dash starts at its top
+   or left edge, matching the [3, 3] pattern on the spectrogram canvas. */
+.trace-hair { position: absolute; overflow: hidden; pointer-events: none; }
+.trace-hair::before, .trace-hair::after { content: ""; position: absolute; }
+.trace-hair::before {
+    left: calc(var(--cx) - 0.5px); top: 0; width: 1px; height: 100%;
+    background: repeating-linear-gradient(to bottom, var(--text2) 0 3px, transparent 3px 6px);
+}
+.trace-hair::after {
+    left: 0; top: calc(var(--cy) - 0.5px); width: 100%; height: 1px;
+    background: repeating-linear-gradient(to right, var(--text2) 0 3px, transparent 3px 6px);
+}
 /* The vertical range's box keeps its 9 characters; a longer text ("±0.002 V or FS") is cut there, its text in its
    title, rather than run over the + button (MAIN-20). */
 #scope-y-val { overflow: hidden; text-overflow: ellipsis; }

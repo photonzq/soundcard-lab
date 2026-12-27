@@ -115,6 +115,31 @@ async def one(cdp, out, width, name, plot, rid):
     return m
 
 
+async def trace_cursors(cdp):
+    """Check the painted dash positions and clipping at fractional and tiled display scales."""
+    for scale, tiled in ((1.5, False), (2, True)):
+        await cdp.call("Emulation.setDeviceMetricsOverride", width=1440, height=900,
+                       deviceScaleFactor=scale, mobile=False)
+        await cdp.js("ScmDisplay.set({lowPower: " + ("true" if tiled else "false") + "})")
+        await settle(cdp, 6)
+        for name, plot, rid in PLOTS[:2]:
+            await hover(cdp, plot)
+            state = await cdp.js("""((P, id) => {
+                const hair = document.getElementById(id), cr = P.canvas.getBoundingClientRect();
+                const r = hair.getBoundingClientRect(), s = getComputedStyle(hair);
+                const v = getComputedStyle(hair, "::before"), h = getComputedStyle(hair, "::after");
+                return {shown: !hair.hidden && s.pointerEvents === "none" && s.overflow === "hidden",
+                    tiled: !!P.tiles, dashed: v.backgroundImage.includes("repeating-linear-gradient") &&
+                        h.backgroundImage.includes("repeating-linear-gradient"),
+                    errors: [r.width - P.pw, r.height - P.ph, r.left - cr.left - P.m.l, r.top - cr.top - P.m.t,
+                        parseFloat(v.left) + 0.5 + P.m.l - lineAt(hover.x, P.dpr),
+                        parseFloat(h.top) + 0.5 + P.m.t - lineAt(hover.y, P.dpr)]};
+            })(""" + plot + ", '" + rid.replace("-cursor", "-hair") + "')")
+            check(f"{name} at DPR {scale}: clipped dashed crosshair over the plot", state["shown"] and
+                  state["dashed"] and state["tiled"] == tiled and max(map(abs, state["errors"])) <= 1,
+                  json.dumps(state))
+
+
 async def main_page(cdp, base, out):
     print("Main page: the cursor readouts above the plots")
     await zr.open_page(cdp, base, "/", "typeof specPlot === 'object' && typeof sgAddRows === 'function'")
@@ -157,6 +182,7 @@ async def browse(args, out, base):
         for method in ("Runtime.enable", "Log.enable", "Page.enable"):
             await cdp.call(method)
         await main_page(cdp, base, out)
+        await trace_cursors(cdp)
         check("no uncaught exception in the main page", not cdp.exceptions, "; ".join(cdp.exceptions[:5]))
         task.cancel()
         await ws.close()

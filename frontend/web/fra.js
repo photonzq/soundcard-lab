@@ -132,9 +132,15 @@ const requestDraw = ScmDisplay.scheduler([...RESPONSE_PLOTS, "impulse", "room", 
     if (due.has("polar")) drawPolar();
     if (due.has("polar") || due.has("nyquist")) nyquistUi.draw();
     if (due.has("impulse")) drawImpulse();
-    if (RESPONSE_PLOTS.some(id => due.has(id))) drawResponse(due);
+    if (due.has("frequencyCursor") || RESPONSE_PLOTS.some(id => due.has(id))) drawResponse(due);
 });
-function redraw() { requestDraw([...RESPONSE_PLOTS, "polar", "nyquist", "time"]); }
+// The time response has its own cursor. Only a result or settings change needs both.
+const FREQUENCY_PLOTS = [...RESPONSE_PLOTS, "polar", "nyquist"];
+function redraw() { requestDraw([...FREQUENCY_PLOTS, "time"]); }
+function moveCursor(index) {
+    cursor = index;
+    requestDraw(["frequencyCursor", "polar", "nyquist"]);
+}
 
 // Zooming (interfaces.md, Section 9.8): the plots over frequency share one x view and one list of steps, each with its
 // y of its own; the impulse, the room decay and the loop plot zoom on their own, a Nyquist plot on equal scales. The
@@ -181,10 +187,9 @@ const nyquistUi = NyquistPopup.mount({
     cursor: () => cursor,
     hover: n => {
         if (!result || n === cursor) return;
-        cursor = n;
-        redraw();
+        moveCursor(n);
     },
-    leave: () => { cursor = null; redraw(); },
+    leave: () => moveCursor(null),
     readout: (n, q) => nyquistReadout(n, q),
     empty: () => (result ? "No point with both gain and phase" :
         FraHistory.list().length ? "No measurement shown: pick one in the list" : "No measurement yet"),
@@ -736,12 +741,30 @@ function harmonicsShown() {
     return {rows, message: h.message || "", run: h.run};
 }
 
-// The index of the frequency nearest to f on a logarithmic axis.
-function nearestIndex(frequencies, f) {
-    let best = 0;
-    for (let n = 1; n < frequencies.length; ++n)
-        if (Math.abs(Math.log(frequencies[n] / f)) < Math.abs(Math.log(frequencies[best] / f))) best = n;
-    return best;
+// A new partial result brings a new grid. Check its order once, without retaining
+// discarded measurements. On a positive increasing grid only the two neighbours
+// can win. Keep each caller's original logarithm and the earlier point on a tie.
+const orderedGrids = new WeakMap();
+function nearestFrequency(grid, target, logTarget = false) {
+    let ordered = orderedGrids.get(grid);
+    if (ordered === undefined) {
+        ordered = grid.every((v, i) => Number.isFinite(v) && v > 0 && (!i || v > grid[i - 1]));
+        orderedGrids.set(grid, ordered);
+    }
+    const distance = i => Math.abs(logTarget ? Math.log10(grid[i]) - target : Math.log(grid[i] / target));
+    if (!ordered || !Number.isFinite(target) || (!logTarget && target <= 0)) {
+        let best = 0;
+        for (let i = 1; i < grid.length; i++) if (distance(i) < distance(best)) best = i;
+        return best;
+    }
+    let lo = 0, hi = grid.length;
+    while (lo < hi) {
+        const i = (lo + hi) >>> 1;
+        if ((logTarget ? Math.log10(grid[i]) : grid[i]) < target) lo = i + 1;
+        else hi = i;
+    }
+    if (!lo) return 0;
+    return lo < grid.length && distance(lo) < distance(lo - 1) ? lo : lo - 1;
 }
 
 // The secondary plots fold to their heading (Coherence, SNR, Stimulus level, Distortion, Room acoustics), each
@@ -2427,17 +2450,18 @@ function drawResponse(due) {
     const shownMag = linear ? v => (Number.isFinite(v) ? 10 ** (v / 20) : v) : v => v;
     plots.find(item => item.id === "magnitude").unit = linear ? linearUnit : scale.dbUnit;
     showMarginsInfo(margins);
-    for (const item of plots) {
-        if (!due.has(item.id)) continue;
-        const p = item.plot;
-        if (!p.visible) continue;
-        p.begin();
+
+    // Only the cursor request may replay a prepared plot. Every ordinary request
+    // for this plot wins when requests coalesce, including new partial results,
+    // history, fit, calibration, theme, phase and minimum-phase reply changes.
+    // Keep the home domain and the already scaled delay values together.
+    function prepare(item, p) {
         if (!result) {
             p.frame("Hz", item.unit);
             p.message(FraHistory.list().length ? "No measurement shown: pick one in the list" : "No measurement yet");
             putText(item.readout, "");
             put(item.readout, "title", "");
-            continue;
+            return null;
         }
         const swept = result.method === "impulse";
         const distortion = item.id === "distortion";
@@ -2447,11 +2471,10 @@ function drawResponse(due) {
             p.frame("Hz", item.unit);
             putText(item.readout, "");
             put(item.readout, "title", "");
-            continue;
+            return null;
         }
         const rows = src.rows;
         const frequencies = rows[0];
-        const at = cursor === null || src === result ? cursor : nearestIndex(frequencies, result.rows[0][cursor]);
         const dual = result.reference >= 0 && !swept;
         const phase = item.id === "phase";
         const phaseKind = (phase || item.id === "delay") ? (el("phase-kind")?.value || "measured") : "measured";
@@ -2464,7 +2487,6 @@ function drawResponse(due) {
                             min: "Minimum group delay", excess: "Excess group delay"};
             putText(el("delay-title"), titles[phaseKind] || "Group delay");
         }
-        const anchor = phase ? phaseAnchor(result, frequencies) : -1;
         const maybeWrap = arr => (wrapped ? arr.map(x => (Number.isFinite(x) ? wrap180(x) : null)) : arr);
         const maybeSmoothGd = (f, arr) => (smooth > 0 ? smoothFractionalOctaveLinear(f, arr, smooth) : arr);
         // The series to draw, each {f, v, colour, dash, hollow, label, swept}. The magnitude, the phase and the group
@@ -2651,14 +2673,14 @@ function drawResponse(due) {
             p.message(src.message || "No harmonics read in this band");
             putText(item.readout, "");
             put(item.readout, "title", "");
-            continue;
+            return null;
         }
         if ((phase || delay) && phaseKind !== "measured" && !series.some(s => s.v.some(Number.isFinite))) {
             p.frame("Hz", item.unit);
             p.message(minPhasePending.size ? "Computing minimum phase…" : "Minimum phase unavailable");
             putText(item.readout, "");
             put(item.readout, "title", "");
-            continue;
+            return null;
         }
         const [homeMin, homeMax] = [spanLo, spanHi];
         let domain = wrapped ? [-180, 180] : item.limits;
@@ -2698,6 +2720,24 @@ function drawResponse(due) {
                 if (domain[1] < top + padding) domain[1] += dy;
             }
         }
+        return {result, frequencies, series, phase, delay, wrapped, phaseKind, relative, last, band,
+                limited, linearMag, noise, homeMin, homeMax, yScale, domain, dy, unit: item.unit};
+    }
+
+    for (const item of plots) {
+        const refresh = due.has(item.id);
+        if (!refresh && !due.has("frequencyCursor")) continue;
+        const p = item.plot;
+        if (!p.visible) { item.prepared = null; continue; }
+        p.begin();
+        if (refresh || !item.prepared || item.prepared.result !== result) item.prepared = prepare(item, p);
+        if (!item.prepared) continue;
+        const {frequencies, series, phase, delay, wrapped, phaseKind, relative, last, band, limited,
+               linearMag, noise, homeMin, homeMax, yScale, dy, unit} = item.prepared;
+        item.unit = unit;
+        let domain = item.prepared.domain;
+        const at = cursor === null || frequencies === result.rows[0] ? cursor :
+            nearestFrequency(frequencies, result.rows[0][cursor]);
         // The view (Section 9.8): the frequencies shared by the plots of the group, y of this plot alone, in its base
         // unit (the group delay's in seconds, so that a view outlives a change between ms and µs). Another unit on y,
         // or the phase wrapped or not, drops the y view.
@@ -2833,7 +2873,7 @@ function drawResponse(due) {
             // each series at the frequency nearest the cursor's, on its own frequencies; a fit of the list once, its
             // values as drawn (readoutV: the whole curve while its outside is drawn, else its band's)
             const val = series.filter(s => s.readout !== false).map(s => {
-                const k = s.f === frequencies ? at : nearestIndex(s.f, frequencies[at]);
+                const k = s.f === frequencies ? at : nearestFrequency(s.f, frequencies[at]);
                 const value = (s.readoutV || s.v)[k];
                 return s.label + fnum(Number.isFinite(value) ? value : null, 4, dec, true);
             });
@@ -2864,13 +2904,11 @@ for (const {plot} of plots) {
         const [fLo, fHi] = plot.zoom.last ? plot.zoom.last.x : freqSpan(result, result.method === "impulse");
         const lo = Math.log10(fLo), hi = Math.log10(fHi);
         const target = lo + fraction * (hi - lo);
-        const next = frequencies.reduce((best, f, n) => Math.abs(Math.log10(f) - target) <
-            Math.abs(Math.log10(frequencies[best]) - target) ? n : best, 0);
+        const next = nearestFrequency(frequencies, target, true);
         if (next === cursor) return;
-        cursor = next;
-        redraw();
+        moveCursor(next);
     });
-    plot.canvas.addEventListener("pointerleave", () => { cursor = null; redraw(); });
+    plot.canvas.addEventListener("pointerleave", () => moveCursor(null));
 }
 
 function connect() {
@@ -3114,10 +3152,9 @@ polarPlot.canvas.addEventListener("pointermove", event => {
         if (d < distance) { distance = d; best = n; }
     });
     if (best === null || best === cursor) return;
-    cursor = best;
-    redraw();
+    moveCursor(best);
 });
-polarPlot.canvas.addEventListener("pointerleave", () => { cursor = null; redraw(); });
+polarPlot.canvas.addEventListener("pointerleave", () => moveCursor(null));
 showLimits();
 // the stored history read (IndexedDB), the old Store's response moved into it, then the list and the plots
 FraHistory.init(onHistoryChange, migrateStored);

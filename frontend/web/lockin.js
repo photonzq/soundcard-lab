@@ -193,8 +193,11 @@ class Plot {
         this.mdpr = screenRatio();           // the margins' with tiles
         this.w = Math.max(1, r.width);
         this.h = Math.max(1, r.height);
-        this.canvas.width = Math.round(this.w * this.dpr);
-        this.canvas.height = Math.round(this.h * this.dpr);
+        // Even assigning the existing dimension resets the context. CSS geometry
+        // and tile positions can still change when the backing size rounds the same.
+        const bw = Math.round(this.w * this.dpr), bh = Math.round(this.h * this.dpr);
+        if (this.canvas.width !== bw) this.canvas.width = bw;
+        if (this.canvas.height !== bh) this.canvas.height = bh;
         this.own.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         this.backdrop = ScmDisplay.backdropOf(this.canvas);
         this.own.fillStyle = this.backdrop;  // a new size empties the canvas, black when opaque: never shown so
@@ -256,8 +259,8 @@ class Plot {
             const w = Math.max(0, x1 - x0), h = Math.max(0, y1 - y0), s = t.cv.style;
             s.left = (ox + x0) + "px"; s.top = (oy + y0) + "px"; s.width = w + "px"; s.height = h + "px";
             const bw = Math.max(1, Math.round(w * ratio)), bh = Math.max(1, Math.round(h * ratio));
-            t.cv.width = bw;
-            t.cv.height = bh;
+            if (t.cv.width !== bw) t.cv.width = bw;
+            if (t.cv.height !== bh) t.cv.height = bh;
             t.cv.hidden = !(w > 0 && h > 0);
             const sx = w > 0 ? bw / w : ratio, sy = h > 0 ? bh / h : ratio;
             t.g.setTransform(sx, 0, 0, sy, -x0 * sx, -y0 * sy);
@@ -2112,6 +2115,7 @@ const pllColour = p => COLOURS[(4 + p) % COLOURS.length];  // apart from the fir
 // fns: per line [c, f], c the channel of its demodulator's X (Y follows it) and f(x, y) its value from them.
 // stripPts holds the points, [time, value, 1 where a piece starts] each, kept from draw to draw.
 let stripPts = new Float64Array(3 * 8192);
+let stripCols = new Float64Array(0), stripBreaks = new Uint8Array(0);
 function stripReduce(fns, i0, nh, t0, t1, cols, theta) {
     const T = chart.t, Dt = chart.d, V = chart.v, ch = chart.ch, cap = chart.cap, k = cols / (t1 - t0);
     let n = 0, lo = Infinity, hi = -Infinity, lastAt = NaN;  // lastAt: the time of the point put last
@@ -2125,8 +2129,17 @@ function stripReduce(fns, i0, nh, t0, t1, cols, theta) {
         n++;
         lastAt = t;
     };
+    // Record the time geometry during the first line, including frames where
+    // that line has no value. A single line needs neither storage nor a prepass.
+    const shared = fns.length > 1;
+    if (shared && nh - i0 > stripCols.length) {
+        const size = Math.max(nh - i0, 2 * stripCols.length);
+        stripCols = new Float64Array(size);
+        stripBreaks = new Uint8Array(size);
+    }
     const starts = [];
     for (const [c0, f] of fns) {
+        const reuse = starts.length !== 0;
         starts.push(n);
         lastAt = NaN;
         // tp, vp: the frame before, as the line had it; broken: a frame without a value broke the line
@@ -2143,12 +2156,18 @@ function stripReduce(fns, i0, nh, t0, t1, cols, theta) {
             // frames further apart than 1.5 times the frame's own spacing lie on either side of missed frames (or of
             // a change of the output rate with a pause); θ jumps by a turn where it wraps at ±180°: the line breaks
             // there instead of crossing the plot
-            const brk = !started || ti - tp > 1.5 * Dt[s] || (theta && Math.abs(v - vp) > 180);
+            const j = i - i0;
+            const gap = reuse ? stripBreaks[j] : !started || ti - tp > 1.5 * Dt[s];
+            const b = reuse ? stripCols[j] : Math.floor((ti - t0) * k);
+            if (shared && !reuse) {
+                stripCols[j] = b;
+                stripBreaks[j] = gap;
+            }
+            const brk = gap || (theta && Math.abs(v - vp) > 180);
             started = true; tp = ti; vp = v;
             if (!Number.isFinite(v)) { broken = true; continue; }  // a frame without a value is not drawn
             if (v < lo) lo = v;
             if (v > hi) hi = v;
-            const b = Math.floor((ti - t0) * k);
             if (brk || broken) {  // the piece before ends at its last frame, the new one starts at this frame
                 broken = false;
                 flush();
