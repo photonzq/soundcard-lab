@@ -19,7 +19,12 @@ and the recorder share nothing with each other.
   a second server and the engine a connection back to it, for regions no third process ever opens.
 - **A fixed name.** The engine's socket has a name of its own in Linux's abstract namespace, `soundcardlab-engine`, the
   same from adb's shell and in the app, rather than one derived from the user id, the instance or the app's package
-  name: one copy of the program runs on a phone. A second engine finds the name taken and does not start, saying so.
+  name: one copy of the program runs on a phone.
+- **No handling of a second engine.** In the app the engine runs in its one service (Section 159.10), so the app
+  cannot start a second one. Only a developer starting an engine from adb's shell beside the app's could; that
+  engine's socket cannot take the name, and it stops with the system's error, along the ordinary failure path.
+- **The network interface chosen in the app.** The app's minimal interface lets the user choose the network interface
+  the gateway binds to, and passes it on with `--host` (step 4). Runs from adb's shell give it on the command line.
 - **No check of the peer.** The engine serves whatever process connects. An abstract socket has no permissions of its
   own [AD45], so what keeps other apps away from the engine's regions is then Android's separation of apps; that was
   not examined here.
