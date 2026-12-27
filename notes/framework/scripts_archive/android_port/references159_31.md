@@ -18,8 +18,9 @@
   https://developer.android.com/reference/android/media/AudioManager
 - [AD59] Android Open Source Project, frameworks/av (branch main), `media/libaaudio/include/aaudio/AAudio.h`: line
   1478, "Note that allocating or setting a session ID may result in a stream with higher latency."; lines 1133 to
-  1137, a device's ID "could be obtained from the Java AudioManager", whose `getDevices()` gives `AudioDeviceInfo`
-  with `getId()`; read 27 December 2026. https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/media/libaaudio/include/aaudio/AAudio.h
+  1135, a device's ID "could be obtained from the Java AudioManager", whose `getDevices()` gives `AudioDeviceInfo`
+  with `getId()`; lines 1137 to 1140, "It is possible that you may not get the device that you requested", the
+  actual id then from `AAudioStream_getDeviceId()`; read 27 December 2026. https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/media/libaaudio/include/aaudio/AAudio.h
 - [AD60] Android Open Source Project, packages/modules/Permission (branch main),
   `PermissionController/res/xml/roles.xml`: the only roles that grant `MODIFY_AUDIO_ROUTING` (lines 939 and 987),
   `android.app.role.SYSTEM_AMBIENT_AUDIO_INTELLIGENCE` (line 925) and `android.app.role.SYSTEM_AUDIO_INTELLIGENCE`

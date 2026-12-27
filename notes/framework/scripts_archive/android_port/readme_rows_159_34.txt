@@ -1,0 +1,3 @@
+| `android_port/section159_34.md` | Plan Section 159.34 as committed, inserted by `insert_subsection159.py`: the design of a device selector on Android, the app listing Android's devices for the engine through a device callback and a fourth exported call, `audio_list` with the reported devices, the listing again on a change, and the choices D1 to D4 (which devices, when the list follows a plug, the names, the rates). | Historical |
+| `android_port/references159_34.md` | Its references [AD61], AOSP's AudioManager on the device callback, and [AD62], the AudioDeviceInfo, AudioManager and AudioDeviceCallback references. | Historical |
+| `android_port/readme_rows_159_34.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
