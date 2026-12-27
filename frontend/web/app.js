@@ -557,7 +557,7 @@ function drawScope() {
     // to one frame instead.
     const x0 = view.x[0];
     const timeAxis = Engineering.time(span), xs = 1 / timeAxis.scale, xUnit = timeAxis.unit;
-    scopeMap = {x0, span, ymin, ymax, xs, xUnit, yp};
+    scopeMap = {x0, span, ymin, ymax, xs, xUnit, yp, frame: scopeFrame};
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
     // grid lines at the multiples of a tenth of the span counted from the trigger (t = 0), labels on the even ones,
@@ -629,7 +629,6 @@ function drawScope() {
         plotLegend(P, Array.from({length: scopeFrame.channels}, (_, ch) => ch).filter(scopeShows)
             .map(ch => [`Ch ${ch + 1}`, TRACES[ch % TRACES.length]]));
     if ($("tmode").value !== "free") drawOffscreenLevels(P);
-    scopeCursor();
     if (!scopeFrame) P.message(noDataText());
     else if (!Array.from({length: scopeFrame.channels}, (_, ch) => ch).some(scopeShows))
         P.message("No channel ticked beside Scope in the Display panel");
@@ -637,6 +636,7 @@ function drawScope() {
     if (staleSince) P.stale(staleText());
     P.frame(xUnit, yp.unit || sharedUnit(scopeUnitRows()));
     sendPersist();  // the picture follows the plot's size and range
+    scopeCursor();  // frame() has now measured the current y unit
 }
 
 // ---- the scope's persistence (interfaces.md, Section 24.4) ----------------------------------------------------------
@@ -994,7 +994,7 @@ function drawSpectrum() {
                                 frac: f => axisFraction(view.x, axHome.log, f), at: u => axisValue(view.x, axHome.log, u)}
         : axHome;
     const [bottom, top] = view.y;
-    specMap = {ax, top, bottom, rows: lin ? lin.rows : sc.rows, lin};
+    specMap = {ax, top, bottom, rows: lin ? lin.rows : sc.rows, lin, frame: specFrame};
     const X = f => ax.frac(f) * P.pw;
     const Y = db => (top - db) / (top - bottom) * P.ph;
     if (view.xZoomed) zoomFrequencyGrid(P, view.x, axHome.log); else frequencyGrid(P, ax);
@@ -1068,13 +1068,13 @@ function drawSpectrum() {
     }
     P.unclip();
     if (legend && legend.length) plotLegend(P, legend);
-    specCursor();
     if (!specFrame) P.message(noDataText());
     else if (inputRows > 0 && legend && !legend.length && Array.from({length: inputRows}, (_, ch) => ch).every(ch => !specShows(ch)))
         P.message("No channel ticked beside Spectrum in the Display panel");
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(ax.unit, yUnit);
+    specCursor();
     if (lin) refreshSpectralScales();  // the heading's linear Top: Auto's top as just drawn (Section 96)
 }
 
@@ -1549,10 +1549,14 @@ function drawSpectrogram() {
 // one frame with all three costs less than three frames with one each.
 const ALL_PLOTS = ["scope", "spectrum", "spectrogram"];
 const drawMarked = ScmDisplay.scheduler(ALL_PLOTS, d => {
+    // A full paint already updates its cursor. Otherwise move just the overlay
+    // and read the frame saved with the visible axes, even during persistence.
     if (d.has("scope")) drawScope();
+    else if (d.has("scope-cursor")) scopeCursor();
     // Band power follows the latest accepted frame even when the spectrum panel is hidden.
     if (d.has("band")) showBandPower();
     if (d.has("spectrum")) drawSpectrum();
+    else if (d.has("spectrum-cursor")) specCursor();
     if (d.has("spectrogram")) drawSpectrogram();
 });
 
@@ -4203,6 +4207,19 @@ let hover = null;  // {plot: "scope" | "spectrum" | "spectrogram", x, y}, in CSS
 // moves; fields are separated by commas. Where the channels of a plot do not share a unit, the axis's value goes
 // without one and each channel's value names its own.
 
+// The two ordinary trace plots have pointer-transparent dashed lines over
+// the canvas (or its tiles). A cursor move leaves all trace pixels alone.
+function traceCrosshair(P, hair, ox, oy) {
+    const x = lineAt(hover.x, P.dpr) - P.m.l, y = lineAt(hover.y, P.dpr) - P.m.t;
+    const left = ox + P.m.l, top = oy + P.m.t;
+    const style = `left:${left}px;top:${top}px;width:${P.pw}px;height:${P.ph}px;--cx:${x}px;--cy:${y}px`;
+    if (hair.lastPlacement !== style) {
+        hair.style.cssText = style;
+        hair.lastPlacement = style;
+    }
+    if (hair.hidden) hair.hidden = false;
+}
+
 function crosshair(P) {
     if (P.glArea) {  // over a WebGL plot area: two thin elements (sgramgl.js)
         P.glArea.cursor(hover.x, hover.y);
@@ -4236,11 +4253,15 @@ const READOUT_GAP = 12;  // px between the y unit and the readout
 // chose that the panel grow. The strip grows while the pointer stays on the plot and never shrinks then, so
 // that the plot does not jump as the text's length changes; it goes back when the pointer leaves (clearReadout).
 const READOUT_LINE = 13;  // px, a line of the readout's 11 px figures
-function placeReadout(P, out) {
+function placeReadout(P, out, hair) {
     if (P.readoutTop0 === undefined) P.readoutTop0 = P.m.t;
-    const c = P.canvas, left = (P.yUnitRight ?? P.m.l) + READOUT_GAP, s = out.style;
-    s.left = ((c.offsetLeft || 0) + left) + "px";
-    s.top = (c.offsetTop || 0) + "px";
+    // Read layout once before writing either element. The canvas may have moved
+    // inside its panel without changing size, e.g. when the heading wraps.
+    const ox = P.canvas.offsetLeft || 0, oy = P.canvas.offsetTop || 0;
+    if (hair) traceCrosshair(P, hair, ox, oy);
+    const left = (P.yUnitRight ?? P.m.l) + READOUT_GAP, s = out.style;
+    s.left = (ox + left) + "px";
+    s.top = oy + "px";
     s.width = Math.max(0, P.m.l + P.pw - left) + "px";
     s.paddingTop = Math.max(0, P.readoutTop0 - 5 - READOUT_LINE) + "px";
     s.lineHeight = READOUT_LINE + "px";
@@ -4307,10 +4328,14 @@ function clearReadout(P, out, which) {
 
 function scopeCursor() {
     const out = $("scope-cursor");
-    if (!hover || hover.plot !== "scope" || !scopeMap) { clearReadout(scopePlot, out, "scope"); return; }
+    const hair = $("scope-hair");
+    if (!hover || hover.plot !== "scope" || !scopeMap) {
+        if (!hair.hidden) hair.hidden = true;
+        clearReadout(scopePlot, out, "scope");
+        return;
+    }
     const P = scopePlot, {x0, span, ymin, ymax, xs, xUnit, yp} = scopeMap;
-    placeReadout(P, out);
-    crosshair(P);
+    placeReadout(P, out, hair);
     const t = x0 + (hover.x - P.m.l) / P.pw * span, v = ymax - (hover.y - P.m.t) / P.ph * (ymax - ymin);
     // The time takes its decimals from the span (fixed for one span), the values four decimals of full scale, or as
     // many below each channel's full scale in volts or pascals (unitDecimals), fewer by the prefix (prefixDecimals).
@@ -4322,7 +4347,7 @@ function scopeCursor() {
     const parts = [fnum(t * xs, 4, Math.max(0, 3 - Math.floor(Math.log10(span * xs))), true) + " " + xUnit,
                    fnum(v / yp.scale, ints(yp.scale), prefixDecimals(unitDecimals(scopeScale().top), yp.scale), true) +
                    (axisUnit ? " " + yp.unit : "")];
-    const f = scopeFrame;
+    const f = scopeMap.frame;
     if (f) {
         for (let ch = 0; ch < f.channels; ch++) {
             if (!scopeShows(ch)) continue;  // a channel unticked beside Scope, not drawn: not read
@@ -4344,16 +4369,20 @@ function scopeCursor() {
 
 function specCursor() {
     const out = $("spec-cursor");
-    if (!hover || hover.plot !== "spectrum" || !specMap) { clearReadout(specPlot, out, "spectrum"); return; }
+    const hair = $("spec-hair");
+    if (!hover || hover.plot !== "spectrum" || !specMap) {
+        if (!hair.hidden) hair.hidden = true;
+        clearReadout(specPlot, out, "spectrum");
+        return;
+    }
     const P = specPlot, {ax, top, bottom, rows} = specMap;
-    placeReadout(P, out);
-    crosshair(P);
+    placeReadout(P, out, hair);
     const fr = ax.at((hover.x - P.m.l) / P.pw), db = top - (hover.y - P.m.t) / P.ph * (top - bottom);
     sendCursor(fr);  // the zoom spectrum window's centre "Spectrum cursor" (above)
     const axisUnit = commonUnit(rows), lin = specMap.lin;
-    const parts = [cursorHz(fr, specFrame?.dx), lin ? (axisUnit ? linCell(db, axisUnit) : fnum(db, 3, 3, true)) :
+    const f = specMap.frame;
+    const parts = [cursorHz(fr, f?.dx), lin ? (axisUnit ? linCell(db, axisUnit) : fnum(db, 3, 3, true)) :
         fnum(db, 3, 1, true) + (axisUnit ? " " + axisUnit : "")];
-    const f = specFrame;
     if (f) {
         const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;
         const i = Math.max(0, Math.min(f.points - 1, Math.round((fr - f.x0) / f.dx)));
@@ -4713,6 +4742,8 @@ sgramPlot.canvas.addEventListener("click", e => {  // a click holds the slices' 
     requestDraw("spectrogram");
 });
 
+// Spectrogram slices and its canvas crosshair still move with the plot.
+const cursorRequest = name => name === "spectrogram" ? name : name + "-cursor";
 for (const [name, P] of [["scope", scopePlot], ["spectrum", specPlot], ["spectrogram", sgramPlot]]) {
     P.canvas.addEventListener("pointermove", e => {
         if (P.zoom && P.zoom.drag) return;  // a zoom's rectangle being dragged: the crosshair waits
@@ -4722,10 +4753,10 @@ for (const [name, P] of [["scope", scopePlot], ["spectrum", specPlot], ["spectro
         if (!inPlot && left !== name) return;
         if (inPlot && left === name && hover.x === x && hover.y === y) return;
         hover = inPlot ? {plot: name, x, y} : (hover && hover.plot === name ? null : hover);
-        requestDraw(left && left !== name ? [name, left] : name);  // the crosshair is drawn with its plot
+        requestDraw(left && left !== name ? [cursorRequest(name), cursorRequest(left)] : cursorRequest(name));
     });
     P.canvas.addEventListener("pointerleave", () => {
-        if (hover && hover.plot === name) { hover = null; requestDraw(name); }
+        if (hover && hover.plot === name) { hover = null; requestDraw(cursorRequest(name)); }
     });
 }
 

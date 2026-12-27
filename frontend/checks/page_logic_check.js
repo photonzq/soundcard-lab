@@ -1809,6 +1809,27 @@ elements.spectrum.dispatch("pointermove", {clientX: 400, clientY: 100});
 const spc = elements["spec-cursor"].textContent;
 check(`spectrum readout: frequency and levels ("${spc}") (1 = yes)`, /Hz/.test(spc) && /Ch 1 .*dBFS/.test(spc) ? 1 : 0, 1, 0);
 elements.spectrum.dispatch("pointerleave", {});
+// Both trace cursors leave the canvas alone. New data still repaint it once
+// when pointer motion and delivery share an animation frame.
+for (const [name, prefix, fn] of [["scope", "scope", "drawScope"], ["spectrum", "spec", "drawSpectrum"]]) {
+    const paint = sandbox[fn], canvas = elements[name], hair = elements[prefix + "-hair"];
+    let draws = 0;
+    sandbox[fn] = () => { ++draws; paint(); };
+    canvas.dispatch("pointermove", {clientX: 300, clientY: 100});
+    canvas.dispatch("pointermove", {clientX: 310, clientY: 120});
+    check(name + " crosshair moves over the retained canvas", !hair.hidden && draws === 0 ? 1 : 0, 1, 0);
+    const raf = sandbox.requestAnimationFrame, pending = [];
+    sandbox.requestAnimationFrame = cb => pending.push(cb);
+    canvas.dispatch("pointermove", {clientX: 320, clientY: 120});
+    sandbox.requestDraw(name);
+    sandbox.requestAnimationFrame = raf;
+    for (const cb of pending) cb();
+    check(name + " full draw includes a queued cursor update", draws, 1, 0);
+    canvas.dispatch("pointerleave", {});
+    canvas.dispatch("pointermove", {clientX: 5, clientY: 5});
+    check(name + " leaves no crosshair or extra repaint", hair.hidden && draws === 1 ? 1 : 0, 1, 0);
+    sandbox[fn] = paint;
+}
 // The newest rows: at the top in the waterfall orientation, at the right in the classic one (plot area 60 to 730 by
 // 10 to 270 on the 800 by 300 stand-in canvas).
 const newest = elements["sg-orient"].value === "waterfall" ? {clientX: 400, clientY: T + 1} : {clientX: 729, clientY: 100};
