@@ -1,0 +1,3 @@
+| `android_port/section159_21.md` | Plan Section 159.21 as committed, inserted by `insert_subsection159.py`: the three input packets that the time rule dropped on AAudio's shared input, why they were good packets with stray stamps, where that path's stamps come from in AudioRecord and AudioFlinger, and the choices A to E for the rule there. | Historical |
+| `android_port/references159_21.md` | Its reference [AD48], the AOSP sources of the legacy input's time stamps. | Historical |
+| `android_port/readme_rows_159_21.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
