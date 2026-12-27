@@ -4673,6 +4673,14 @@ int main(int argc, char** argv) {
                         cfg.output = lowest;  // the reference channel: the mask's lowest output
                     }
                 }
+                // Command 73's iargs[0], bits 17 to 26 and 27 to 36: the excitation's margins below and above the
+                // analysis band in hundredths of an octave (fra_impulse_review.md, finding 1, option B); the run
+                // refuses more than 4 octaves. Command 70 has none.
+                if (swept) {
+                    const auto packed = static_cast<uint64_t>(r->iargs[0]);
+                    cfg.excite_below_oct = static_cast<double>((packed >> 17) & 0x3FFu) / 100.0;
+                    cfg.excite_above_oct = static_cast<double>((packed >> 27) & 0x3FFu) / 100.0;
+                }
                 const uint64_t search = rcfg.queue_frames + rs.buffer_frames + in.ws.buffer_frames +
                                         static_cast<uint64_t>(0.5 * fs_out);
                 auto& capture = host.slots[in.slot];
@@ -4700,9 +4708,10 @@ int main(int argc, char** argv) {
                                cfg.low_hz, cfg.high_hz, cfg.sweep_s, cfg.tail_s, cfg.trigger_level);
                     else if (swept)
                         DETAIL("requested: excitation %u, %g to %g Hz, %g dBFS %s, sweep %g s, tail %g s, order %u, "
-                               "%lld periods averaged", excitation, cfg.low_hz, cfg.high_hz, cfg.level_dbfs,
-                               cfg.level_rms ? "rms" : "peak", cfg.sweep_s, cfg.tail_s, order,
-                               static_cast<long long>(cfg.points));
+                               "%lld periods averaged, margins %g and %g octaves", excitation, cfg.low_hz,
+                               cfg.high_hz, cfg.level_dbfs, cfg.level_rms ? "rms" : "peak", cfg.sweep_s,
+                               cfg.tail_s, order, static_cast<long long>(cfg.points), cfg.excite_below_oct,
+                               cfg.excite_above_oct);
                     else
                         DETAIL("requested: stepped sine, %g to %g Hz, %g dBFS, %lld points, settle %g s, dwell %g s%s",
                                cfg.low_hz, cfg.high_hz, cfg.level_dbfs, static_cast<long long>(cfg.points),

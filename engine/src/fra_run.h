@@ -36,6 +36,11 @@ struct FraSettings {
                            // whose rendered samples are the reference (interfaces.md, Section 8.5)
     bool level_rms = false;  // the impulse methods: level_dbfs is the excitation's rms, dB re a full-scale sine's rms
                              // (AES17), not its peak; for a sine the two are the same number
+    // The impulse methods' excitation beyond the analysis band (fra_impulse_review.md, finding 1, option B): the
+    // octaves below low_hz and above high_hz that the excitation plays as well and the division regularises over,
+    // 0 to 4 each (fra_excitation_band). The analysis band stays low_hz to high_hz; the external trigger, whose
+    // excitation the engine does not play, ignores them.
+    double excite_below_oct = 0.0, excite_above_oct = 0.0;
 };
 
 // The generation and session of the input and output streams (StreamStatus): a stream reopened has another pair.
@@ -112,6 +117,11 @@ struct FraRun {
     // The noise impulse on the frames of `impulse` (plan Section 45): the same size as impulse when the run has a noise
     // estimate, empty otherwise; published as the impulse slot's second channel.
     std::vector<float> noise;
+    // The unity path's impulse on the frames of `impulse` (fra_impulse_review.md, finding 1, option D): what the run's
+    // division gives for its reference divided by itself, which the gateway gates as it gates the impulse to find the
+    // gate's own error. Empty when the run has none (an external trigger with one input, which divides nothing).
+    // Published as the impulse slot's last channel, flagged RESF_UNITY.
+    std::vector<float> unity;
     // A swept or periodic run without a recorded reference input, with a filter on the FRA's slot: the excitation as
     // the generator plays it without that filter, one value per frame of the excitation, which the run divides by in
     // place of the rendered output (fra_start fills it; empty otherwise).
@@ -188,6 +198,10 @@ bool fra_excitation_reference(const Source& unfiltered, uint32_t rate, uint64_t 
 // source; *peak (FS) and *rms_aes17 (FS re a full-scale sine's rms) receive what it plays.
 double fra_excitation_amplitude(const FraSettings& cfg, const Source* noise, uint32_t period, double level,
                                 double* peak, double* rms_aes17);
+// The band an impulse method's excitation plays and its division regularises over (fra_impulse_review.md, finding 1,
+// option B): from low_hz 2^-excite_below_oct to high_hz 2^excite_above_oct, the top at most 0.45 fs but never below
+// high_hz. The external trigger (excitation 6), whose excitation the engine does not play, keeps the analysis band.
+void fra_excitation_band(const FraSettings& cfg, double fs, double* f1, double* f2);
 void fra_cancel(FraRun& run, GenCommandQueue* queue);
 // The frames over which a stepped run or an alignment searches for its pilot of `pilot` frames (framework_plan.md,
 // Sections 89.8 and 89.9): `search` widened by `extra_s` seconds (FraRun::pilot_search_extra_s; 0 or less: not

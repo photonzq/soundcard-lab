@@ -73,9 +73,11 @@ bool fra_impulse_from_result(const Result& r, FraImpulse* out) {
     out->unfilter = FilterRatio{};
     out->samples.resize(r.h.points);
     std::memcpy(out->samples.data(), r.f32(), static_cast<size_t>(r.h.points) * sizeof(float));
-    // the noise impulse, the second channel when the engine has one (plan Section 45)
+    // the noise impulse, the second channel when the engine has one (plan Section 45); with RESF_UNITY the last channel
+    // is the unity path's impulse (fra_impulse_review.md, finding 1), and the noise is there only with three
     out->noise.clear();
-    if (r.h.channels >= 2 && r.values.size() >= 2 * static_cast<size_t>(r.h.points) * sizeof(float)) {
+    const uint32_t unity_rows = (r.h.flags & RESF_UNITY) != 0 ? 1u : 0u;
+    if (r.h.channels >= 2 + unity_rows && r.values.size() >= 2 * static_cast<size_t>(r.h.points) * sizeof(float)) {
         out->noise.resize(r.h.points);
         std::memcpy(out->noise.data(), r.f32() + r.h.points, static_cast<size_t>(r.h.points) * sizeof(float));
     }

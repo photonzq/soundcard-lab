@@ -19,7 +19,7 @@ MAGIC_RESULTS = b"SCMRES01"
 LAYOUT_VERSION = 7  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 3  # the command mapping (kCommandLayoutVersion); 3 widened the reply to 64 bytes, the record to 320
-RESULTS_VERSION = 15  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
+RESULTS_VERSION = 16  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
 # 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan Section 45
 # 5 added slot 9, the scope's triggered average at full rate, after the others, plan Section 52
 # 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), plan Section 57
@@ -35,6 +35,8 @@ RESULTS_VERSION = 15  # the results mapping (kResultsLayoutVersion); 3 added slo
 # Section 145
 # 15 lets a scope result hold frames beyond each end of its span (flag RESF_MARGIN, bit 11) and gives a meters row the
 # peak method in column 36 and an inter-sample over in its flags' bit 3, plan Section 155.11
+# 16 gives the impulse result's info the band the excitation played (two floats after level_rms) and the impulse slot
+# a third channel, the unity path's impulse (flag RESF_UNITY, bit 12), fra_impulse_review.md finding 1
 MAX_RESULT_SLOTS = 14
 RESULTS_HEADER_BYTES = 4096
 RESULT_BUFFER_HEADER_BYTES = 256
@@ -224,6 +226,8 @@ RESF_CROSS_INVERTED = 1 << 10  # spectrum: channel b of the cross pair taken wit
 # scope: the values hold (points - trace_frames) / 2 frames before and after the span, whose first_index, end_index and
 # x0 they keep, so that value m + i is the span's frame i (layout version 15; plan Section 155.11)
 RESF_MARGIN = 1 << 11
+# impulse: the last channel is the unity path's impulse (layout version 16; fra_impulse_review.md, finding 1)
+RESF_UNITY = 1 << 12
 CMD_SCOPE_AVERAGE = 48
 SPECTRUM_VECTOR_BIT = 1 << 18
 RESULT_SEQ = 0

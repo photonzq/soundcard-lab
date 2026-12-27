@@ -35,8 +35,10 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // framework_plan.md Section 143.7. Version 14 added slot 13 (the correlation page's averager, kind 14) after the
 // others, framework_plan.md Section 145. Version 15 lets a scope result hold frames beyond each end of its span
 // (RESF_MARGIN) and gives a meters row the peak method in column 36 and an inter-sample over in its flags' bit 3,
-// framework_plan.md Section 155.11.
-constexpr uint32_t kResultsLayoutVersion = 15;
+// framework_plan.md Section 155.11. Version 16 gives the impulse result's info the band the excitation played
+// (ImpulseResultInfo's excite_low_hz and excite_high_hz) and the impulse slot a third channel, the unity path's
+// impulse (RESF_UNITY), fra_impulse_review.md, finding 1.
+constexpr uint32_t kResultsLayoutVersion = 16;
 constexpr uint32_t kMaxResultSlots = 14;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
@@ -52,9 +54,11 @@ constexpr uint32_t kFraWindowColumns = 128;
 // drive the point was measured at (dBFS peak) and, with the automatic level, how the point ended (auto_level.h's
 // AutoLevelMark, 0 to 4; NaN without it; framework_plan.md, Section 143.7)
 constexpr uint32_t kFraRows = 13;
-// RES_IMPULSE (slot 4): channel 0 the impulse response, channel 1 the noise impulse on the same frames (plan Section 45);
-// `channels` is 1 when the run has no noise estimate.
-constexpr uint32_t kImpulseChannels = 2;
+// RES_IMPULSE (slot 4): channel 0 the impulse response; then the noise impulse on the same frames when the run has a
+// noise estimate (plan Section 45); then, flagged RESF_UNITY, the unity path's impulse on the same frames, the inverse
+// transform of the regularised division's |X|^2 / (|X|^2 + eps) (fra.h; fra_impulse_review.md, finding 1). So
+// `channels` is 1, 2 or 3.
+constexpr uint32_t kImpulseChannels = 3;
 constexpr uint32_t kFraResultSlot = 3;
 constexpr uint32_t kImpulseSlot = 4;
 // RES_METERS (slot 5): one row of kMeterColumns float32 values per input channel (meters.h, MeterColumn), the
@@ -151,8 +155,12 @@ struct ImpulseResultInfo {
     double rms_dbfs;     // the excitation's rms as played, dB re a full-scale sine's rms (AES17); NaN for external
     uint32_t periods;    // periodic excitations: the periods averaged (after one lead-in period); 0 otherwise
     uint32_t level_rms;  // 1: the level was asked for as the rms, 0: as the peak
+    // The band the excitation played and the division regularised over (version 16): low_hz to high_hz widened by
+    // the margins asked for (fra_excitation_band, fra_run.h; fra_impulse_review.md, finding 1). low_hz and high_hz
+    // stay the analysis band.
+    float excite_low_hz, excite_high_hz;
 };
-static_assert(sizeof(ImpulseResultInfo) == 96);  // within the 104 bytes from byte 152 of the buffer header
+static_assert(sizeof(ImpulseResultInfo) == 104);  // all of the 104 bytes from byte 152 of the buffer header
 
 // RES_PERSIST metadata at byte 152 of ResultBuffer.
 struct PersistResultInfo {
@@ -292,6 +300,8 @@ enum ResultFlags : uint32_t {
                                 // before and after the span, for a band-limited reconstruction near its ends (plan
                                 // Section 155.11); first_index, end_index and x0 stay those of the span itself, so
                                 // that value m + i is the span's frame i, m the margin
+    RESF_UNITY = 1u << 12,      // impulse: the last channel is the unity path's impulse (layout version 16;
+                                // fra_impulse_review.md, finding 1)
 };
 
 enum SpectrumScaling : uint32_t {

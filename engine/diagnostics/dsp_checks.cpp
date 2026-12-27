@@ -4809,6 +4809,9 @@ static void check_fra_replies() {
     // fra_impulse_review.md, finding 5: order 20 never fits the impulse result; an MLS of order 4 is shorter than the gate
     c = swept; c.excitation = 2; c.order = 20; add("periodic white noise of order 20", c, "Sequence order: 4 to 19.");
     c = swept; c.excitation = 4; c.order = 4; add("MLS of order 4", c, "MLS order: 5 to 19.");
+    // fra_impulse_review.md, finding 1: the excitation's margins beyond the analysis band, 0 to 4 octaves each
+    c = swept; c.excite_below_oct = 4.01; add("sweep: 4.01 octaves below the band", c, "Excitation margins: 0 to 4 octaves.");
+    c = swept; c.excite_above_oct = -0.5; add("sweep: -0.5 octaves above the band", c, "Excitation margins: 0 to 4 octaves.");
     c = swept; c.excitation = 4; c.order = 12; c.points = 65536; add("MLS averaged 65536 times", c, "Periods averaged: 1 to 65535.");
     c = swept; c.sweep_s = 0.0; add("sweep of 0 s", c, "Sweep: above 0 s.");
     c = swept; c.excitation = 4; c.order = 17; c.points = 8;  // a period of 131071 frames, an input ring of 131072
@@ -5080,7 +5083,129 @@ static void check_external_after_align() {
     check("  with the external run's ID (1 = yes)", number > 0 && info.run_id == ext_id ? 1.0 : 0.0, 1.0, 0.0);
     check("  the pulse at the trigger, 0.1 s from the first frame (value)",
           number > 0 && hdr.first_index + 4800 == pulse_at ? vals[4800] : -1.0, 0.5, 0.0);
+    // one input divides nothing: no unity channel (fra_impulse_review.md, finding 1)
+    check("  one input: no unity channel (1 = flag clear)", number > 0 && !(hdr.flags & RESF_UNITY) ? 1.0 : 0.0,
+          1.0, 0.0);
+
+    // The same pulse on both inputs with input 1 the reference, the margins asked for and ignored: the division of
+    // the pulse by itself, whose unity channel must equal the impulse, flagged, and the band played the start to
+    // the stop.
+    ext.reference = 1;
+    ext.excite_below_oct = 1.0;
+    ext.excite_above_oct = 1.0;
+    why = fra_start_external(run, ext, loop.in.v);
+    check("external trigger, two inputs: started (1 = no refusal)", why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    for (int p = 0; p < 140; ++p) {
+        std::fill(packet.begin(), packet.end(), 0.0f);
+        if (p == 100) {
+            packet[2 * 10] = 0.5f;
+            packet[2 * 10 + 1] = 0.5f;
+        }
+        ring_write(&loop.in.v.ring, packet.data(), 240);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    for (int k = 0; k < 500 && fra_active(run); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    fra_poll(run, loop.q, res);
+    check("external trigger, two inputs: complete (1 = yes)", run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+    std::vector<float> vals3(3 * kImpulseMaxFrames);
+    const uint64_t number2 = results_read(res, kImpulseSlot, &hdr, vals3.data(), vals3.size());
+    std::memcpy(&info, reinterpret_cast<const uint8_t*>(&hdr) + 152, sizeof(info));
+    const bool flagged = number2 > number && (hdr.flags & RESF_UNITY) != 0;
+    check("  the unity channel flagged (1 = RESF_UNITY)", flagged ? 1.0 : 0.0, 1.0, 0.0);
+    double worst = flagged ? 0.0 : 1.0, top = 0.0;
+    for (uint32_t j = 0; flagged && j < hdr.points; ++j) {
+        const float u = vals3[static_cast<size_t>(hdr.channels - 1) * hdr.points + j];
+        worst = std::max(worst, std::fabs(static_cast<double>(u) - vals3[j]));
+        top = std::max(top, std::fabs(static_cast<double>(vals3[j])));
+    }
+    check("  the unity channel equals the impulse for y = x (largest |difference| / max|impulse|)",
+          top > 0.0 ? worst / top : 1.0, 0.0, 0.0);
+    check("  the band played starts at the start, margins ignored (Hz)", info.excite_low_hz, 100.0, 0.0);
+    check("  and ends at the stop (Hz)", info.excite_high_hz, 10000.0, 0.0);
     ::operator delete(res, std::align_val_t(4096));
+}
+
+// The excitation beyond the analysis band and the unity path's impulse (fra_impulse_review.md, finding 1, options B
+// and D): the band played for given margins (fra_excitation_band); the unity path's impulse of a sweep and of a period
+// against the division of the reference by itself, which it must equal, against a device 0.5 x[n - 137], whose
+// impulse must be half of it 137 frames later, and its shape, even and largest at lag 0.
+static void check_excitation_band_and_unity() {
+    std::printf("FRA: the band the excitation plays and the unity path's impulse (fra_impulse_review.md, finding 1)\n");
+    FraSettings cfg = {};
+    cfg.low_hz = 100.0;
+    cfg.high_hz = 10000.0;
+    double f1 = 0.0, f2 = 0.0;
+    fra_excitation_band(cfg, 48000.0, &f1, &f2);
+    check("no margins: the band played starts at the start (Hz)", f1, 100.0, 0.0);
+    check("no margins: and ends at the stop (Hz)", f2, 10000.0, 0.0);
+    cfg.excite_below_oct = 1.0;
+    cfg.excite_above_oct = 0.5;
+    fra_excitation_band(cfg, 48000.0, &f1, &f2);
+    check("1 octave below 100 Hz (Hz)", f1, 50.0, 1e-12);
+    check("half an octave above 10 kHz: 10 kHz sqrt 2 (Hz)", f2, 10000.0 * std::sqrt(2.0), 1e-9);
+    cfg.excite_above_oct = 2.0;
+    fra_excitation_band(cfg, 48000.0, &f1, &f2);
+    check("2 octaves above 10 kHz at 48 kHz: at most 0.45 fs (Hz)", f2, 21600.0, 0.0);
+    cfg.high_hz = 23000.0;
+    fra_excitation_band(cfg, 48000.0, &f1, &f2);
+    check("a stop of 23 kHz, above 0.45 fs: the band played ends at the stop (Hz)", f2, 23000.0, 0.0);
+    cfg.high_hz = 10000.0;
+    cfg.excitation = 6;
+    fra_excitation_band(cfg, 48000.0, &f1, &f2);
+    check("external trigger: margins ignored, the start (Hz)", f1, 100.0, 0.0);
+    check("external trigger: margins ignored, the stop (Hz)", f2, 10000.0, 0.0);
+
+    // A synchronised sweep of 50 Hz to 14.1 kHz in 1 s, the band of 100 Hz to 10 kHz with these margins.
+    const double lo = 50.0, hi = 10000.0 * std::sqrt(2.0);
+    double L = 0.0;
+    const uint64_t frames = gen_sweep_frames(SWEEP_SYNCHRONIZED, lo, hi, kFs, kFs, &L);
+    Generator g;
+    gen_init(&g, 1, kFs);
+    gen_add_sweep(&g, 1, SWEEP_SYNCHRONIZED, lo, hi, kFs, 0.5, 960, 0, 0);
+    const uint32_t n = static_cast<uint32_t>(frames) + 4800;
+    std::vector<float> x = render(&g, n);
+    gen_free(&g);
+    std::vector<float> y(n, 0.0f);
+    for (uint32_t i = 137; i < n; ++i) y[i] = 0.5f * x[i - 137];
+    uint32_t nfft = 1;
+    while (nfft < 2 * n) nfft <<= 1;
+    std::vector<double> b(nfft), self(nfft), h(nfft);
+    const bool ran = fra_sweep_unity(x.data(), n, kFs, lo, hi, nfft, b.data()) &&
+                     fra_sweep_deconvolve(x.data(), x.data(), n, kFs, lo, hi, nfft, self.data()) &&
+                     fra_sweep_deconvolve(x.data(), y.data(), n, kFs, lo, hi, nfft, h.data());
+    check("sweep: the unity path's impulse and both divisions ran (1 = yes)", ran ? 1.0 : 0.0, 1.0, 0.0);
+    double bmax = 0.0, d_self = 0.0, d_device = 0.0, d_even = 0.0;
+    uint32_t at = 0;
+    for (uint32_t j = 0; j < nfft; ++j) {
+        if (std::fabs(b[j]) > bmax) bmax = std::fabs(b[j]), at = j;
+        d_self = std::max(d_self, std::fabs(b[j] - self[j]));
+        d_device = std::max(d_device, std::fabs(h[(j + 137) % nfft] - 0.5 * b[j]));
+        d_even = std::max(d_even, std::fabs(b[j] - b[(nfft - j) % nfft]));
+    }
+    check("sweep: largest |b - the division of x by x| / max|b|", d_self / bmax, 0.0, 1e-12);
+    check("sweep: largest |h(lag + 137) - 0.5 b(lag)| / max|b| for y = 0.5 x[n - 137]", d_device / bmax, 0.0, 1e-9);
+    check("sweep: b even, largest |b(lag) - b(-lag)| / max|b|", d_even / bmax, 0.0, 1e-12);
+    check("sweep: b largest at lag 0 (frames)", static_cast<double>(at), 0.0, 0.0);
+
+    // One period of 8192 frames of deterministic noise, as fra_periodic_deconvolve takes it.
+    const uint32_t N = 8192;
+    std::vector<double> xp(N), bp(N), sp(N);
+    uint64_t s = 0x9E3779B97F4A7C15ull;
+    for (uint32_t i = 0; i < N; ++i) {
+        s ^= s >> 12;
+        s ^= s << 25;
+        s ^= s >> 27;
+        xp[i] = (static_cast<double>((s * 2685821657736338717ull) >> 11) / 9007199254740992.0 - 0.5) * 0.4;
+    }
+    const bool ran_p = fra_periodic_unity(xp.data(), N, kFs, lo, hi, bp.data()) &&
+                       fra_periodic_deconvolve(xp.data(), xp.data(), N, kFs, lo, hi, sp.data());
+    check("period: the unity path's impulse and the division ran (1 = yes)", ran_p ? 1.0 : 0.0, 1.0, 0.0);
+    double pmax = 0.0, dp = 0.0;
+    for (uint32_t j = 0; j < N; ++j) {
+        pmax = std::max(pmax, std::fabs(bp[j]));
+        dp = std::max(dp, std::fabs(bp[j] - sp[j]));
+    }
+    check("period: largest |b - the division of x by x| / max|b|", dp / pmax, 0.0, 1e-12);
 }
 
 static void check_fra_alignment() {
@@ -6418,6 +6543,7 @@ int main() {
     check_fra_replies();
     check_fra_alignment();
     check_external_after_align();
+    check_excitation_band_and_unity();
     check_fra_dwell_per_point();
     check_refine();
     check_fra_refinement();

@@ -14,6 +14,12 @@
 
 static const double kPi = 3.14159265358979323846;
 
+// eps of the regularised division at fk Hz: 1e-8 max|X|^2 inside [f_lo, f_hi], max|X|^2 outside (fra.h). The division,
+// its noise and the unity path's impulse share it.
+static double regulariser_eps(double fk, double f_lo, double f_hi, double xmax) {
+    return (fk >= f_lo && fk <= f_hi) ? 1e-8 * xmax : xmax;
+}
+
 // The regularised division of fra_sweep_deconvolve and fra_periodic_deconvolve, bin by bin over a transform of n_fft
 // values: X becomes Y conj(X) / (|X|^2 + eps). Returns false for a silent or non-finite reference.
 static bool regularised_divide(double* X, const double* Y, uint32_t n_fft, double fs, double f_lo, double f_hi) {
@@ -28,12 +34,30 @@ static bool regularised_divide(double* X, const double* Y, uint32_t n_fft, doubl
     // Cutting those tails unequally can change the phase near each band edge (notes/framework/fra_impulse_review.md).
     for (size_t k = 0; k < bins; ++k) {
         const double fk = static_cast<double>(k) * fs / n_fft;
-        const double eps = (fk >= f_lo && fk <= f_hi) ? 1e-8 * xmax : xmax;
+        const double eps = regulariser_eps(fk, f_lo, f_hi, xmax);
         const double xr = X[2 * k], xi = X[2 * k + 1], yr = Y[2 * k], yi = Y[2 * k + 1];
         const double den = xr * xr + xi * xi + eps;
         // Y conj(X) / (|X|^2 + eps)
         X[2 * k] = (yr * xr + yi * xi) / den;
         X[2 * k + 1] = (yi * xr - yr * xi) / den;
+    }
+    return true;
+}
+
+// The unity path's spectrum of the same division (fra_sweep_unity, fra_periodic_unity): X becomes |X|^2 / (|X|^2 +
+// eps), real; the same arithmetic as regularised_divide(X, X), whose imaginary part is then exactly 0. False as
+// regularised_divide.
+static bool unity_spectrum(double* X, uint32_t n_fft, double fs, double f_lo, double f_hi) {
+    const size_t bins = n_fft / 2 + 1;
+    double xmax = 0.0;
+    for (size_t k = 0; k < bins; ++k) xmax = std::fmax(xmax, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
+    if (!(xmax > 0.0 && std::isfinite(xmax))) return false;
+    for (size_t k = 0; k < bins; ++k) {
+        const double fk = static_cast<double>(k) * fs / n_fft;
+        const double xr = X[2 * k], xi = X[2 * k + 1];
+        const double p = xr * xr + xi * xi;
+        X[2 * k] = p / (p + regulariser_eps(fk, f_lo, f_hi, xmax));
+        X[2 * k + 1] = 0.0;
     }
     return true;
 }
@@ -89,7 +113,7 @@ bool fra_periodic_noise(const double* xm, const double* ym, const double* dx, co
             // the same regularisation as regularised_divide, so that the noise passes the division as the response
             // does (Eq. 125); to first order in the noise, H = Ym / Xm changes by (dY - H dX) / Xm (Eq. 160)
             const double fk = static_cast<double>(k) * fs / n;
-            const double eps = (fk >= f_lo && fk <= f_hi) ? 1e-8 * xmax : xmax;
+            const double eps = regulariser_eps(fk, f_lo, f_hi, xmax);
             const std::complex<double> xk(X[2 * k], X[2 * k + 1]), yk(Y[2 * k], Y[2 * k + 1]);
             const std::complex<double> dxk(DX[2 * k], DX[2 * k + 1]), dyk(DY[2 * k], DY[2 * k + 1]);
             const double den = std::norm(xk) + eps;
@@ -143,6 +167,51 @@ bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs,
     std::free(work);
     std::free(X);
     std::free(Y);
+    return ok && !cancelled();
+}
+
+bool fra_sweep_unity(const float* x, uint32_t n, double fs, double f_lo, double f_hi, uint32_t n_fft, double* b,
+                     bool (*cancel)(void*), void* context) {
+    const auto cancelled = [&]() { return cancel && cancel(context); };
+    if (cancelled()) return false;
+    if (!x || !b || n == 0 || n_fft < 4 || n > n_fft / 2 || (n_fft & (n_fft - 1)) != 0 ||
+        !(f_lo >= 0.0 && f_hi > f_lo && f_hi <= 0.5 * fs) || !std::isfinite(fs)) return false;
+    for (uint32_t i = 0; i < n; ++i)
+        if (!std::isfinite(x[i])) return false;
+    FftRealD* f = fft_reald_create(n_fft);
+    const size_t bins = n_fft / 2 + 1;
+    double* buf = static_cast<double*>(std::calloc(n_fft, sizeof(double)));
+    double* work = static_cast<double*>(std::malloc(n_fft * sizeof(double)));
+    double* X = static_cast<double*>(std::malloc(2 * bins * sizeof(double)));
+    bool ok = f && buf && work && X && !cancelled();
+    if (ok) {
+        for (uint32_t i = 0; i < n; ++i) buf[i] = x[i];
+        ok = fft_reald_forward(f, buf, X, work) == 0 && !cancelled() && unity_spectrum(X, n_fft, fs, f_lo, f_hi) &&
+             fft_reald_inverse(f, X, b) == 0;
+    }
+    fft_reald_destroy(f);
+    std::free(buf);
+    std::free(work);
+    std::free(X);
+    return ok && !cancelled();
+}
+
+bool fra_periodic_unity(const double* x, uint32_t n, double fs, double f_lo, double f_hi, double* b,
+                        bool (*cancel)(void*), void* context) {
+    const auto cancelled = [&]() { return cancel && cancel(context); };
+    if (cancelled()) return false;
+    if (!x || !b || n < 4 || !(f_lo >= 0.0 && f_hi > f_lo && f_hi <= 0.5 * fs) || !std::isfinite(fs)) return false;
+    for (uint32_t i = 0; i < n; ++i)
+        if (!std::isfinite(x[i])) return false;
+    FftRealD* f = fft_reald_create(n);
+    const size_t bins = n / 2 + 1;
+    double* work = static_cast<double*>(std::malloc(n * sizeof(double)));
+    double* X = static_cast<double*>(std::malloc(2 * bins * sizeof(double)));
+    const bool ok = f && work && X && !cancelled() && fft_reald_forward(f, x, X, work) == 0 && !cancelled() &&
+                    unity_spectrum(X, n, fs, f_lo, f_hi) && fft_reald_inverse(f, X, b) == 0;
+    fft_reald_destroy(f);
+    std::free(work);
+    std::free(X);
     return ok && !cancelled();
 }
 

@@ -170,11 +170,14 @@ void publish_result(FraRun& run, bool impulse, uint32_t flags, FraResultInfo inf
     const uint32_t slot = impulse ? kImpulseSlot : kFraResultSlot;
     ResultBuffer* b = results_begin(run.results, slot);
     b->kind = impulse ? RES_IMPULSE : RES_RESPONSE;
-    // the impulse slot's second channel is the noise impulse, when the run has one (plan Section 45)
+    // the impulse slot's channels: the impulse, the noise impulse when the run has one (plan Section 45), and the unity
+    // path's impulse when the run has one, flagged (fra_impulse_review.md, finding 1)
     const bool noise = impulse && !run.noise.empty() && run.noise.size() == run.impulse.size();
-    b->channels = impulse ? (noise ? 2u : 1u) : kFraRows;
+    const bool unity = impulse && !run.unity.empty() && run.unity.size() == run.impulse.size();
+    b->channels = impulse ? 1u + (noise ? 1u : 0u) + (unity ? 1u : 0u) : kFraRows;
     b->points = impulse ? static_cast<uint32_t>(run.impulse.size()) : width;
-    b->flags = flags | (run.filtered_input ? static_cast<uint32_t>(RESF_FILTERED) : 0u);
+    b->flags = flags | (run.filtered_input ? static_cast<uint32_t>(RESF_FILTERED) : 0u) |
+               (unity ? static_cast<uint32_t>(RESF_UNITY) : 0u);
     b->first_index = run.first;
     b->end_index = run.end;
     b->sample_rate = run.rate;
@@ -183,6 +186,9 @@ void publish_result(FraRun& run, bool impulse, uint32_t flags, FraResultInfo inf
         std::memcpy(results_values(b), run.impulse.data(), sizeof(float) * run.impulse.size());
         if (noise)
             std::memcpy(results_values(b) + run.impulse.size(), run.noise.data(), sizeof(float) * run.noise.size());
+        if (unity)
+            std::memcpy(results_values(b) + (noise ? 2 : 1) * run.impulse.size(), run.unity.data(),
+                        sizeof(float) * run.unity.size());
     } else {
         std::memcpy(b->pad, &info, sizeof(info));
         float* v = results_values(b);
@@ -928,8 +934,10 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     run.state.store(FRA_ANALYZING, std::memory_order_release);
 
     std::vector<double> circular(fft_length);
+    double f1 = 0.0, f2 = 0.0;  // the band played, over which the division regularises (fra_excitation_band)
+    fra_excitation_band(run.cfg, run.rate, &f1, &f2);
     if (!fra_sweep_deconvolve(reference.data(), response.data(), static_cast<uint32_t>(record), run.rate,
-                               info.low_hz, info.high_hz, fft_length, circular.data(),
+                               f1, f2, fft_length, circular.data(),
                                [](void* context) { return stopped(*static_cast<FraRun*>(context)); }, &run)) {
         finish(run, FRA_FAILED, "Could not deconvolve the sweep.");
         return;
@@ -957,6 +965,14 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     if (!(peak > 0.0)) {
         finish(run, FRA_FAILED, "No finite impulse response.");
         return;
+    }
+    // The unity path's impulse on the same frames (fra_impulse_review.md, finding 1, option D), computed in the buffer
+    // the impulse has left, so that a long sweep needs no second one; without it the result has no unity channel.
+    if (fra_sweep_unity(reference.data(), static_cast<uint32_t>(record), run.rate, f1, f2, fft_length,
+                        circular.data(), [](void* context) { return stopped(*static_cast<FraRun*>(context)); }, &run)) {
+        run.unity.resize(static_cast<size_t>(length));
+        for (int64_t frame = -before; frame < after; ++frame)
+            run.unity[frame + before] = static_cast<float>(circular[(frame + fft_length) % fft_length]);
     }
     run.impulse_info.first_frame = -before;
     run.first = capture_start;
@@ -1019,9 +1035,11 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
     const auto before = static_cast<int64_t>(plan.before);
     const auto n = static_cast<int64_t>(N);
     std::vector<double> circular(N);
+    double f1 = 0.0, f2 = 0.0;  // the band played (the MLS plays its whole band) and regularised over
+    fra_excitation_band(run.cfg, run.rate, &f1, &f2);
     const auto impulse_of = [&](const std::vector<double>& xm, const std::vector<double>& ym) -> const char* {
-        if (!fra_periodic_deconvolve(xm.data(), ym.data(), static_cast<uint32_t>(N), run.rate, info.low_hz,
-                                     info.high_hz, circular.data(),
+        if (!fra_periodic_deconvolve(xm.data(), ym.data(), static_cast<uint32_t>(N), run.rate, f1, f2,
+                                     circular.data(),
                                      [](void* context) { return stopped(*static_cast<FraRun*>(context)); }, &run))
             return fit("Could not deconvolve a period.");
         // The whole period, from `before` frames ahead of the origin: delay j (modulo N) is shown at frame j, or at
@@ -1038,6 +1056,15 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
         }
         if (!(peak > 0.0)) return fit("No finite impulse response.");
         run.impulse_info.first_frame = -before;
+        // the unity path's impulse on the same frames (fra_impulse_review.md, finding 1, option D); none if it fails
+        run.unity.clear();
+        if (fra_periodic_unity(xm.data(), static_cast<uint32_t>(N), run.rate, f1, f2, circular.data(),
+                               [](void* context) { return stopped(*static_cast<FraRun*>(context)); }, &run)) {
+            run.unity.resize(static_cast<size_t>(N));
+            for (int64_t frame = -before; frame < n - before; ++frame)
+                run.unity[static_cast<size_t>(frame + before)] =
+                    static_cast<float>(circular[static_cast<size_t>((frame + n) % n)]);
+        }
         return nullptr;
     };
     const auto silent = [](const std::vector<double>& v) {
@@ -1061,7 +1088,7 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
             for (uint64_t i = 0; i < N; ++i) dx[i] = ex[i] * scale;
         }
         if (!fra_periodic_noise(xm.data(), ym.data(), recorded ? dx.data() : nullptr, dy.data(),
-                                static_cast<uint32_t>(N), run.rate, info.low_hz, info.high_hz, circular_noise.data(),
+                                static_cast<uint32_t>(N), run.rate, f1, f2, circular_noise.data(),
                                 [](void* context) { return stopped(*static_cast<FraRun*>(context)); }, &run))
             return false;
         run.noise.resize(static_cast<size_t>(N));
@@ -1249,6 +1276,13 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
                     for (uint64_t j = 0; j < n; ++j) pre[j] = static_cast<float>(ir[(fft + j - before) % fft]);
                 } else {
                     have_pre = false;
+                }
+                // the unity path's impulse on the same frames (fra_impulse_review.md, finding 1, option D)
+                if (fra_sweep_unity(x.data(), static_cast<uint32_t>(n), run.rate, info.low_hz, info.high_hz, fft,
+                                    ir.data(), [](void* context) { return stopped(*static_cast<FraRun*>(context)); },
+                                    &run)) {
+                    run.unity.resize(n);
+                    for (uint64_t j = 0; j < n; ++j) run.unity[j] = static_cast<float>(ir[(fft + j - before) % fft]);
                 }
             }
             if (have_pre) run.noise = std::move(pre);
@@ -1461,6 +1495,16 @@ static uint64_t sweep_harmonics_before(double L, double f1, double f2, uint32_t 
     return std::max(before, std::min(want, most));
 }
 
+void fra_excitation_band(const FraSettings& cfg, double fs, double* f1, double* f2) {
+    if (cfg.excitation == 6) {  // the external trigger: the device plays its own excitation
+        *f1 = cfg.low_hz;
+        *f2 = cfg.high_hz;
+        return;
+    }
+    *f1 = cfg.low_hz * std::exp2(-cfg.excite_below_oct);
+    *f2 = std::max(cfg.high_hz, std::min(cfg.high_hz * std::exp2(cfg.excite_above_oct), 0.45 * fs));
+}
+
 static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, const StreamViews& input,
                                  const StreamViews& output, uint64_t search, double level, double limit,
                                  SweepPlan& plan) {
@@ -1471,6 +1515,12 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     if (!(cfg.high_hz > cfg.low_hz)) return fit("Stop must be above start.");
     const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
     if (cfg.excitation > 5) return fit("Unknown excitation.");
+    // the excitation beyond the analysis band (fra_impulse_review.md, finding 1, option B)
+    if (!(cfg.excite_below_oct >= 0.0 && cfg.excite_below_oct <= 4.0 && cfg.excite_above_oct >= 0.0 &&
+          cfg.excite_above_oct <= 4.0))
+        return fit("Excitation margins: 0 to 4 octaves.");
+    double f1 = 0.0, f2 = 0.0;  // the band played; the analysis band stays cfg.low_hz to cfg.high_hz
+    fra_excitation_band(cfg, fs, &f1, &f2);
     // 4 to 19: the periodic noise's table needs 16 samples, and one period must fit the impulse result of 524288
     // frames, which order 20 never does (the period against the rings is checked below). An MLS of order 4 has 15
     // samples, one fewer than the gateway's gate takes, so the MLS starts at 5 (fra_impulse_review.md, finding 5).
@@ -1497,7 +1547,7 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
         if (period > in_room || period > out_room || record > in_room) return fit("Period too long for buffers.");
         if (period > kImpulseMaxFrames) return fit("Period too long for results.");
     } else {
-        length = gen_sweep_frames(kind, cfg.low_hz, cfg.high_hz, frames(cfg.sweep_s), fs, &log_rate);
+        length = gen_sweep_frames(kind, f1, f2, frames(cfg.sweep_s), fs, &log_rate);
         tail = frames(cfg.tail_s);
         before = frames(0.1);
         record = before + search + length + tail;
@@ -1509,14 +1559,14 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     double peak = 0.0, rms = 0.0;
     int n;
     if (!periodic) {
-        n = gen_add_sweep(&staging, mask, kind, cfg.low_hz, cfg.high_hz, frames(cfg.sweep_s),
+        n = gen_add_sweep(&staging, mask, kind, f1, f2, frames(cfg.sweep_s),
                           fra_excitation_amplitude(cfg, nullptr, 0, level, &peak, &rms), frames(0.02), 0, 0);
     } else if (cfg.excitation == 4) {
         // the periodic excitations ramp out after their last period, so every period averaged is whole
         n = gen_add_mls(&staging, mask, cfg.order, fra_excitation_amplitude(cfg, nullptr, 0, level, &peak, &rms), 0, length,
                         ramp);
     } else {
-        n = gen_add_periodic_noise(&staging, mask, period, cfg.excitation == 3, cfg.low_hz, cfg.high_hz,
+        n = gen_add_periodic_noise(&staging, mask, period, cfg.excitation == 3, f1, f2,
                                    1.0, 1, 0, length, ramp, cfg.excitation == 5);
         if (n >= 0) staging.src[n].amplitude = fra_excitation_amplitude(cfg, &staging.src[n], period, level, &peak, &rms);
     }
@@ -1533,7 +1583,7 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     while (!periodic && fft_length < 2 * record) fft_length *= 2;
     plan = {length, tail, before, record, fft_length};
     plan.ir_before = kind == SWEEP_SYNCHRONIZED && !periodic
-                         ? sweep_harmonics_before(log_rate, cfg.low_hz, cfg.high_hz, fs, before, search + tail, fft_length)
+                         ? sweep_harmonics_before(log_rate, f1, f2, fs, before, search + tail, fft_length)
                          : before;
     plan.period = period;
     plan.periods = periodic ? static_cast<uint32_t>(cfg.points) : 0u;
@@ -1549,6 +1599,7 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
 static void clear_run_outputs(FraRun& run) {
     run.impulse.clear();
     run.noise.clear();
+    run.unity.clear();
     run.first = run.end = 0;
     run.table.clear();
     run.want_from.store(-1, std::memory_order_relaxed);
@@ -1684,10 +1735,13 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
                 static_cast<int32_t>(cfg.reference), steps.anchor >= 0 ? 1u : 0u,
                 0u, 0u, 0.0, 0.0, static_cast<double>(dwell_hi) / fs};
     // the window (publish_result) and the 1 kHz values (once measured) come later
+    double excite_lo = 0.0, excite_hi = 0.0;  // the band the excitation plays (fra_impulse_review.md, finding 1)
+    fra_excitation_band(cfg, fs, &excite_lo, &excite_hi);
     run.impulse_info = {run.id, sweep.peak_dbfs, cfg.low_hz, cfg.high_hz, static_cast<double>(sweep.frames) / fs,
                         static_cast<double>(sweep.tail) / fs, 0, 0, static_cast<uint32_t>(cfg.output),
                         static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), cfg.excitation,
-                        sweep.rms_dbfs, sweep.periods, cfg.level_rms ? 1u : 0u};
+                        sweep.rms_dbfs, sweep.periods, cfg.level_rms ? 1u : 0u, static_cast<float>(excite_lo),
+                        static_cast<float>(excite_hi)};
     clear_run_outputs(run);
     const uint32_t points = auto_level.on ? static_cast<uint32_t>(steps.all_freq.size()) : steps.steps.n;
     try {
@@ -1844,7 +1898,8 @@ const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews&
     ++run.id;
     run.impulse_info = {run.id, 0.0, cfg.low_hz, cfg.high_hz, 0.0, cfg.tail_s, 0, 0, 0,
                         static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), 6,
-                        std::numeric_limits<double>::quiet_NaN(), 0, 0};
+                        std::numeric_limits<double>::quiet_NaN(), 0, 0, static_cast<float>(cfg.low_hz),
+                        static_cast<float>(cfg.high_hz)};
     clear_run_outputs(run);  // align_only among them: the pulse's impulse is published (fra_poll)
     run.excitation.clear();  // none: the device plays its own pulse
     run.rate = fs;

@@ -32,6 +32,16 @@ bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs,
 bool fra_periodic_deconvolve(const double* x, const double* y, uint32_t n, double fs, double f_lo, double f_hi,
                              double* ir, bool (*cancel)(void*) = nullptr, void* context = nullptr);
 
+// The unity path's impulse of the same regularised division (fra_impulse_review.md, finding 1, option D): the inverse
+// transform of B = |X|^2 / (|X|^2 + eps), X the reference's spectrum and eps as above, which is the impulse response
+// the division gives for y = x: real, even, largest at lag 0. A gate cuts it as it cuts the impulse, which gives the
+// gate's own error on a unity path. fra_sweep_unity: x as for fra_sweep_deconvolve, n_fft values into b;
+// fra_periodic_unity: one period of n frames as for fra_periodic_deconvolve, n values into b. False as those.
+bool fra_sweep_unity(const float* x, uint32_t n, double fs, double f_lo, double f_hi, uint32_t n_fft, double* b,
+                     bool (*cancel)(void*) = nullptr, void* context = nullptr);
+bool fra_periodic_unity(const double* x, uint32_t n, double fs, double f_lo, double f_hi, double* b,
+                        bool (*cancel)(void*) = nullptr, void* context = nullptr);
+
 // The time, in seconds before the linear response, at which harmonic k's response lies, for an exponential sweep of
 // rate constant L (gen_sweep_frames).
 inline double fra_harmonic_delay(double L, uint32_t k) { return L * std::log(static_cast<double>(k)); }

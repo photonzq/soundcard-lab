@@ -3277,6 +3277,7 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `fra_review/shading_extent.py` | Table R3 of fra_impulse_review.md: the frequencies option D would shade at each end of the default band, for thresholds of 0.1 dB or 1 degree, 0.5 dB or 5 degrees and 1 dB or 10 degrees, with the excitation as now and widened (option B), and 5 or 20 ms before the peak. Imports band_edge_cases.py; run with no argument from its folder. | Historical |
 | `fra_review/notes_design_bd.py` | fra_impulse_review.md: the user's choice for finding 1 (options B and D), the design of both, Table R3 and the four choices left open. Argument: the repository root. | Historical |
 | `fra_review/notes_choices_bd.py` | Recorded the user's four choices for options B and D of finding 1 in the review note | Historical |
+| `fra_review/fix_finding1_engine_bd.py` | Finding 1, options B and D, the engine: margins in command 73 and the band played, the unity path's impulse as a third channel (layout version 16), dsp_checks | Historical |
 
 ## A Bluetooth audio device under Windows (`bluetooth/`, plan Section 163)
 
