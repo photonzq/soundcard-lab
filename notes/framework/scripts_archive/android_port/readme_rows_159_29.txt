@@ -1,0 +1,2 @@
+| `android_port/section159_29.md` | Plan Section 159.29 as committed, inserted by `insert_subsection159.py`: the user's choice of Section 159.27 as built, the log of the run before kept as `<program>.previous.log`, the line of a destroyed service object written only when no stop was asked, and each object named with its process, with the build. | Historical |
+| `android_port/readme_rows_159_29.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
