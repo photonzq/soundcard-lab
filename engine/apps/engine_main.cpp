@@ -913,7 +913,11 @@ static bool input_open(Input* in, EngineHost* host, const Options& o, const wcha
     // bursts microseconds apart: positions exact, no half dropped as a repeat, no time rule (asio_core.h).
     csz.position_tolerance_seconds = asio ? 0.0 : o.position_tolerance_ms * 1e-3;
     csz.drop_repeats = !asio;
-    csz.time_tolerance_seconds = asio ? 0.0 : 5e-3;  // the time rule of ingest.h, with the tolerance of the FFT demo
+    // The time rule of ingest.h, with the tolerance of the FFT demo, 5 ms, or half the stream's period where that is
+    // longer (framework_plan.md, Sections 159.21 and 159.22): the tolerance must exceed the spread of a path's stamps,
+    // which on AAudio's shared input stray by 5 to 7 ms with bursts of 20 ms, and stay below a stale packet, a whole
+    // period at least in event-driven mode (Sections 4 and 18).
+    csz.time_tolerance_seconds = asio ? 0.0 : std::max(5e-3, 0.5e-7 * static_cast<double>(in->ws.period_100ns));
     in->slot = host_open_capture(host, &csz, err, errlen);
     if (in->slot < 0) {
         audio_close(&in->ws);

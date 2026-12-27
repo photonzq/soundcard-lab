@@ -397,6 +397,16 @@ int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop
     bool stamped = false;  // the last packet's time came from a stamp
     bool any = false;      // a packet has been handed to the ingest
     LatencyWatch lat;
+    // A stamp that steps against the one before by more than the time rule's tolerance is said in the console and
+    // counted for the summary, which also gives the largest step of all, so that runs show how often and how far a
+    // path's stamps stray (framework_plan.md, Sections 159.21 and 159.22). The step is the change of t_s - p_s / f_s,
+    // the time the stamp gives frame 0; later is positive.
+    const double step_tol_ns = in->time_tolerance > 0 ? static_cast<double>(in->time_tolerance) * 1e9 / fs : 0.0;
+    bool have_offset = false;
+    double last_offset_ns = 0.0;
+    int64_t last_stamp_pos = -1, last_stamp_ns = -1;
+    uint64_t steps = 0;            // beyond the tolerance
+    double largest_step_ms = 0.0;  // of all steps
     while (stop->load(std::memory_order_relaxed) == 0) {
         const aaudio_result_t r = AAudioStream_read(st, s->io, want, timeout_ns);
         if (r < 0) {
@@ -432,6 +442,25 @@ int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop
             // on the test phone, Section 159.14).
             if (any && !stamped) pending |= BLK_TIMESTAMP_ERROR;
             stamped = true;
+            if (step_tol_ns > 0.0 && (ts_pos != last_stamp_pos || ts_ns != last_stamp_ns)) {
+                const double offset_ns = static_cast<double>(ts_ns) - static_cast<double>(ts_pos) * 1e9 / fs;
+                if (have_offset) {
+                    const double step_ns = offset_ns - last_offset_ns;
+                    const double size_ns = step_ns < 0.0 ? -step_ns : step_ns;
+                    if (size_ns * 1e-6 > largest_step_ms) largest_step_ms = size_ns * 1e-6;
+                    if (size_ns > step_tol_ns) {
+                        ++steps;
+                        std::printf("capture: AAudio's time stamp stepped by %+.2f ms against the one before, more "
+                                    "than the time rule's %.1f ms (the stamp at AAudio's frame %lld)\n",
+                                    step_ns * 1e-6, step_tol_ns * 1e-6, static_cast<long long>(ts_pos));
+                        std::fflush(stdout);
+                    }
+                }
+                last_offset_ns = offset_ns;
+                have_offset = true;
+                last_stamp_pos = ts_pos;
+                last_stamp_ns = ts_ns;
+            }
             // the latency: from the input to this read, and the part before AAudio's buffer
             const int64_t device_written = AAudioStream_getFramesWritten(st);  // an input's: the device's count
             const int64_t now_ns = static_cast<int64_t>(plat_monotonic_100ns()) * 100;
@@ -451,6 +480,17 @@ int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop
         if (!event && r < want) plat_sleep_ms(s->poll_ms);  // timer-driven: all read, wait for the next poll
     }
     latency_summary(s, lat);
+    if (step_tol_ns > 0.0) {
+        if (steps == 0)
+            std::printf("capture: no step of AAudio's time stamps beyond the time rule's %.1f ms; the largest step "
+                        "%.2f ms\n",
+                        step_tol_ns * 1e-6, largest_step_ms);
+        else
+            std::printf("capture: %llu steps of AAudio's time stamps beyond the time rule's %.1f ms; the largest "
+                        "step %.2f ms\n",
+                        static_cast<unsigned long long>(steps), step_tol_ns * 1e-6, largest_step_ms);
+        std::fflush(stdout);
+    }
     if (end == LOOP_DEVICE_LOST)
         event_write(in->events, in->stream_id, EV_DEVICE_LOST, ring_write_count(in->ring), 0, in->session,
                     static_cast<uint64_t>(static_cast<uint32_t>(*code_out)), 0, nullptr);
