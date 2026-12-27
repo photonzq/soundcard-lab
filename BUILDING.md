@@ -497,8 +497,6 @@ The audit of Section 159.44 of the plan found these limits of the pipeline as it
   `javac`, `zip`, `unzip` and `cmake`, which fail with the shell's bare "not found" where missing.
 - The build tools' version is fixed at 36.0.0, and the APK's version at 1 and "dev", so that the app on a phone does
   not say which build it is.
-- The APK's licences carry zlib's text besides HDF5's, though the app links Android's own zlib and ships none,
-  until `build_apk.sh` adds `-DWITH_ZLIB=OFF` to its call of `packaging/web_licenses.cmake`.
 
 ## A build with LLVM
 

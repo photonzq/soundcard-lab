@@ -96,8 +96,9 @@ rm -f "$work/assets/web/asio-compatible-logo.png"
 # which the Settings dialog links and the gateway serves at /static/licenses/ (framework_plan.md, Section 166.8, the
 # user's choice). The Android build carries PFFFT: its presets turn ENGINE_PFFFT and GATEWAY_PFFFT on. It carries HDF5
 # too: the gateway's Android preset links the static HDF5 that packaging/build_deps_android.sh cross-builds (GATEWAY_HDF5
-# and GATEWAY_HDF5_STATIC, framework_plan.md, Section 159.43).
-cmake -DSRC="$root" -DDEST="$work/assets/web/licenses" -DWITH_PFFFT=ON -DWITH_HDF5=ON \
+# and GATEWAY_HDF5_STATIC, framework_plan.md, Section 159.43). zlib's text stays out: that HDF5 links Android's own
+# libz.so, which the APK does not carry (WITH_ZLIB, framework_plan.md, Section 159.44).
+cmake -DSRC="$root" -DDEST="$work/assets/web/licenses" -DWITH_PFFFT=ON -DWITH_HDF5=ON -DWITH_ZLIB=OFF \
     -P "$root/packaging/web_licenses.cmake"
 "$tools/aapt2" link -o "$work/base.apk" -I "$platform" --manifest "$here/AndroidManifest.xml" \
     --min-sdk-version "$min_sdk" --target-sdk-version "$target_sdk" --version-code 1 --version-name dev \
