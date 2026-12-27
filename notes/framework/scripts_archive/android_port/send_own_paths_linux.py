@@ -1,7 +1,8 @@
 """Sends HEAD with the working copies of the named paths only to the Linux test computer, so that another session's
 uncommitted work in the same worktree stays out of the build (framework_plan.md, Section 159.27). The tree goes
 through a temporary index (the worktree's own index stays untouched): HEAD, then the named paths as they are in the
-worktree; git archive exports the build's paths (build_android.sh, engine, gateway, android, frontend) with LF line
+worktree; git archive exports the build's paths (build_android.sh, engine, gateway, android, frontend, and for the
+licences that build_apk.sh copies into the pages, packaging, licenses and LICENSE) with LF line
 endings, which are unpacked into ~/scm-work/android-port/<folder>.new and copied over the folder by checksum, as
 sync_tree_linux.sh does.
 
@@ -15,7 +16,7 @@ import tempfile
 host, folder, own = sys.argv[1], sys.argv[2], sys.argv[3:]
 if not own:
     sys.exit("name at least one path of one's own: nothing sent")
-PATHS = ["build_android.sh", "engine", "gateway", "android", "frontend"]
+PATHS = ["build_android.sh", "engine", "gateway", "android", "frontend", "packaging", "licenses", "LICENSE"]
 
 
 def git(*args, env=None):

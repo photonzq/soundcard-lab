@@ -15,7 +15,8 @@
 # ~/soundcard-app-build/soundcardlab.apk.
 #
 # It takes the programs from ~/soundcard-engine-build/android-arm64-release and ~/soundcard-gateway-build/
-# android-arm64-release (build_android.sh puts them there), the pages from frontend/web, and works in
+# android-arm64-release (build_android.sh puts them there), the pages from frontend/web, with the licences that
+# packaging/web_licenses.cmake copies into their licenses folder (so cmake must be on the PATH), and works in
 # ~/soundcard-app-build. The SDK is $ANDROID_HOME (by default ~/Android/Sdk), the NDK $ANDROID_NDK_HOME or else the
 # newest under the SDK; a shell started by ssh for one command does not read ~/.bashrc, so both may need setting.
 set -eu
@@ -87,6 +88,10 @@ javac -source 8 -target 8 -bootclasspath "$platform" -encoding UTF-8 -Xlint:-opt
 
 echo "== the manifest and the pages"
 cp -r "$root/frontend/web" "$work/assets/web"
+# The licences of the program and of what it carries, copied unchanged into the pages' licenses folder with an index,
+# which the Settings dialog links and the gateway serves at /static/licenses/ (framework_plan.md, Section 166.8, the
+# user's choice). The Android build carries PFFFT: its presets turn ENGINE_PFFFT and GATEWAY_PFFFT on.
+cmake -DSRC="$root" -DDEST="$work/assets/web/licenses" -DWITH_PFFFT=ON -P "$root/packaging/web_licenses.cmake"
 "$tools/aapt2" link -o "$work/base.apk" -I "$platform" --manifest "$here/AndroidManifest.xml" \
     --min-sdk-version "$min_sdk" --target-sdk-version "$target_sdk" --version-code 1 --version-name dev \
     --rename-manifest-package "$app_id" -A "$work/assets" $debug_mode
