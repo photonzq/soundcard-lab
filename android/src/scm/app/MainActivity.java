@@ -7,6 +7,7 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
@@ -65,6 +66,13 @@ public final class MainActivity extends Activity {
     /** The gateway's line with an address of the pages, "open http://ADDRESS:PORT/" (gateway/src/main.cpp). */
     private static final Pattern PAGE_ADDRESS = Pattern.compile("\\bopen (https?://\\S+)");
     /**
+     * The gateway's line with the pages' addresses on the network when it listens on every network, "on the network:
+     * http://ADDRESS:PORT/  ..." (page_address_lines in gateway/src/net_addresses.cpp), whose "open" line gives
+     * 127.0.0.1 alone; and a link within it.
+     */
+    private static final Pattern NETWORK_LINE = Pattern.compile("\\bon the network: (.*)");
+    private static final Pattern LINK = Pattern.compile("https?://\\S+");
+    /**
      * The gateway's lines with the name announced by mDNS (gateway/src/announce.cpp): 'mDNS: "NAME" is announced on
      * the network', or, after a conflict, '...; announced as "NAME"' (Section 159.37).
      */
@@ -75,6 +83,8 @@ public final class MainActivity extends Activity {
     private final List<Choice> choices = new ArrayList<>();
     private final ArrayDeque<String> lines = new ArrayDeque<>();
     private final List<String> pageAddresses = new ArrayList<>();
+    /** Whether the gateway said that it listens on every network (its line "on the network: ..."). */
+    private boolean everyNetwork;
     private final Tail engineLog = new Tail();
     private final Tail gatewayLog = new Tail();
     private String engineRun = "";
@@ -402,6 +412,7 @@ public final class MainActivity extends Activity {
 
     private void startPrograms() {
         pageAddresses.clear();
+        everyNetwork = false;
         announced = "";
         startForegroundService(new Intent(this, EngineService.class)
                                    .setAction(EngineService.ACTION_START)
@@ -468,6 +479,7 @@ public final class MainActivity extends Activity {
             gatewayRun = gateway.run;
             gatewayLog.reset();
             pageAddresses.clear();
+            everyNetwork = false;
             announced = "";
         }
         show(engineLog.read(files.log("engine")), "engine");
@@ -498,9 +510,10 @@ public final class MainActivity extends Activity {
 
     /** The pages' address: the gateway's own lines while it runs, else what the chosen network and port will give. */
     private void showAddress(boolean gatewayRunning) {
-        showBigAddress(gatewayRunning ? pageAddresses : Collections.<String>emptyList());
-        if (gatewayRunning && !pageAddresses.isEmpty()) {
-            address.setText("Pages: " + join(pageAddresses, "   ")
+        final List<String> shown = gatewayRunning ? pagesShown() : Collections.<String>emptyList();
+        showBigAddress(shown);
+        if (!shown.isEmpty()) {
+            address.setText("Pages: " + join(shown, "   ")
                             + (announced.isEmpty() ? "" : "   Announced as \"" + announced + "\""));
             return;
         }
@@ -522,6 +535,38 @@ public final class MainActivity extends Activity {
         } else {
             address.setText("Pages, once started: http://" + c.host + ":" + p + "/");
         }
+    }
+
+    /** Adds a link of the pages that the gateway gave, once. */
+    private void addPage(String link) {
+        if (!pageAddresses.contains(link)) pageAddresses.add(link);
+    }
+
+    /** Whether a link of the pages names this phone itself: 127.x.x.x, [::1] or localhost. */
+    private static boolean isLoopback(String link) {
+        final String h = link.replaceFirst("^https?://", "");
+        return h.startsWith("127.") || h.startsWith("[::1]") || h.startsWith("localhost");
+    }
+
+    /**
+     * The pages' links to show, by the user's rule that 127.0.0.1 is never shown alone while another address is there:
+     * the gateway's links without the loopback ones wherever another is among them; where the gateway listens on every
+     * network but gave none of its own on the network, the phone's IPv4 addresses that the network list holds, at the
+     * gateway's port; and the loopback link only where nothing else is there, as for "this phone only".
+     */
+    private List<String> pagesShown() {
+        final List<String> out = new ArrayList<>();
+        for (String link : pageAddresses) {
+            if (!isLoopback(link)) out.add(link);
+        }
+        if (out.isEmpty() && !pageAddresses.isEmpty() && everyNetwork) {
+            final String hostPort = pageAddresses.get(0).replaceFirst("^https?://", "").replaceFirst("/$", "");
+            final String portText = hostPort.substring(hostPort.lastIndexOf(':') + 1);
+            for (Choice n : choices) {
+                if (n.key.startsWith("if:")) out.add("http://" + n.host + ":" + portText + "/");
+            }
+        }
+        return out.isEmpty() ? new ArrayList<>(pageAddresses) : out;
     }
 
     /**
@@ -562,6 +607,7 @@ public final class MainActivity extends Activity {
     private TextView bigLine(String text) {
         final TextView t = new TextView(this);
         t.setText(text);
+        t.setTextColor(Color.WHITE);  // the user's choice, on the dark Theme.DeviceDefault
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
         t.setMaxLines(1);
@@ -585,7 +631,13 @@ public final class MainActivity extends Activity {
             added.append(shown).append('\n');
             if (program.equals("gateway")) {
                 final Matcher m = PAGE_ADDRESS.matcher(line);
-                if (m.find()) pageAddresses.add(m.group(1));
+                if (m.find()) addPage(m.group(1));
+                final Matcher n = NETWORK_LINE.matcher(line);
+                if (n.find()) {
+                    everyNetwork = true;
+                    final Matcher u = LINK.matcher(n.group(1));
+                    while (u.find()) addPage(u.group());
+                }
                 final Matcher a = ANNOUNCED.matcher(line);
                 final Matcher r = RENAMED.matcher(line);
                 if (a.find()) announced = a.group(1);
