@@ -44160,6 +44160,16 @@ Three ways to treat it, for the user's choice:
   first look, but the page comes up only once the devices are open, and the launcher needs a limit of its own for an
   engine that never publishes its directory, such as one whose device does not open.
 
+**The user's choice, as built** in `dece5e45`: "just say engine seems not started, not as an error". Until the gateway has
+found an engine, a look that finds no engine directory sets the status "engine seems not started" at the level
+`warning`, with "no engine directory" as its detail (`connect_engine` in `gateway/src/gw_core.cpp`), so that a normal
+start logs `[gateway] status (warning): engine seems not started` and then `[gateway] status (ok): engine found`. A page
+shows the status in the caution colour, not the error colour; a status of the level `ok` it would not show at all.
+Once an engine has been found, a missing directory means that the engine has gone, and the gateway says "no engine
+running (no engine directory)" as an error, as it does for the other failures to connect. The gateway builds on Windows
+with no compiler warning. No check runs the gateway's own loop, which would find any engine running on the computer and
+attach to it, so the new status is checked by reading the code.
+
 ## 162. The spectrogram's levels need only 16 bits: half the bytes on the link and in memory, and no colour changes
 
 The user asked whether the spectrogram's levels, or the arithmetic that turns them into colours, could use a lower
