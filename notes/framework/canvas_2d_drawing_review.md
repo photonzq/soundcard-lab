@@ -2,8 +2,32 @@
 
 Static review of `134e0674`, 27 December 2026. This note covers the browser's ordinary Canvas 2D traces,
 axes and cursor readouts. It concentrates on Scope, Spectrum, FRA, X–Y, the Lock-in strip and the Meters trend.
-The spectrogram image, waterfall and WebGL renderers are outside this review. The proposals below are open.
-The review involved no application changes, timing runs or profiling. Counts below describe the work in the code.
+The spectrogram image, waterfall and WebGL renderers are outside this review.
+
+## Implementation on `drawing-optimization`
+
+All seven items have implementations. The original analysis below describes the starting point at `134e0674`.
+Its source links now point to the corresponding functions on this branch. The operation counts illustrate
+the algorithms. Timing and whole-browser CPU comparisons remain open.
+
+| Item | Commits | What to review |
+| --- | --- | --- |
+| 1 | `4abad646`, `d9ab7998` | [Octave levels](../../frontend/web/app.js#L365) are shared within a draw. The separate Band power readout follows the newest accepted spectrum at display cadence even if its plot is hidden. |
+| 2 | `359dad0d` | Scope edits and the FRA frequency cursor request only the affected plots. An animation callback left empty by an immediate resize consumes no redraw allowance. |
+| 3 | `fbe8a085`, `742d8628` | [Column runs](../../frontend/web/plot.js#L1203) survive frame changes. [Reduced levels](../../frontend/web/plot.js#L1226) and home maxima belong to one frame. Signed cross power is converted at extrema and at both interpolation neighbours with float32 rounding. |
+| 7 | `7f145680`, `7935a81c` | The first Lock-in line records columns and timing gaps for the others. Each line keeps its own breaks. Both plot implementations avoid redundant canvas and tile dimension assignments. |
+| 4 | `390e3fcb`, `c41c4d27` | The FRA cursor searches ordered grids by bisection. A [prepared plot](../../frontend/web/fra.js#L2733) survives cursor requests. A simultaneous ordinary request for that plot forces fresh curves, units and bounds. |
+| 5 | `4db582f9`, `4382e7f7`, `f25dfefd` | [Scope grids](../../frontend/web/plot.js#L1115) use a 32 MiB retention limit per wide frame, excluding scratch arrays. Excess channels are reconstructed on demand. Ordinary sample paths keep guard points. [X–Y](../../frontend/web/xy.js#L359) reuses converted samples, bounds and centred statistics. |
+| 6 | `cea50907`, `f7fbca9a` | Scope and Spectrum use clipped CSS crosshairs. Moving them reads the frame saved with the axes. New data, resized axes and changes in readout height still redraw the plot. |
+
+All 33 frontend JavaScript check scripts passed. The headless browser checks for tiles, kept margins, zoom
+and plot readouts also passed with synthetic data. The tests compare ordered spectrum drawing commands,
+check replacement frames of the same size, and exercise fractional and tiled display scales. For the
+18–19 kHz example below the test counts 10,923 column evaluations on a new map and checks that an
+off-screen peak still sets the home maximum. Separate map reuse tests count zero column evaluations
+when the geometry is unchanged. Live audio hardware and frame times were outside these checks.
+
+## Original review
 
 **First, reuse the octave bands within one frame and stop redrawing unrelated plots.** For large FFTs, separate
 the spectrum's bin geometry from the levels in a particular frame. For interaction with a held measurement, keep
@@ -25,12 +49,12 @@ has no hits when every draw receives new data.
 ## What the current drawing already saves
 
 [display.js](../../frontend/web/display.js#L46) collects plot names in a set. The animation callback draws
-the names due together, subject to the redraw limit. [app.js](../../frontend/web/app.js#L3587) replaces the
-latest scope and spectrum frames on receipt. The [main draw callback](../../frontend/web/app.js#L1507)
+the names due together, subject to the redraw limit. [app.js](../../frontend/web/app.js#L3638) replaces the
+latest scope and spectrum frames on receipt. The [main draw callback](../../frontend/web/app.js#L1551)
 checks each name separately. New frames may replace one another before the next draw. The same principle does
 not extend to recording or to a history ring, where each incoming sample can matter.
 
-[Plot.begin and paintMargins](../../frontend/web/plot.js#L383) already keep the margins of streaming charts
+[Plot.begin and paintMargins](../../frontend/web/plot.js#L386) already keep the margins of streaming charts
 when their text, geometry and colours agree. The grid under changing traces is stroked again. Low-power mode
 can put the plot area and the four sharp margins on separate tiles. CSS colours are cached and invalidated on
 a theme change. The [Lock-in page](../../frontend/web/lockin.js#L167) has its own Plot implementation.
@@ -45,14 +69,14 @@ opaque canvases, snapped edges and repaint band while testing the changes below.
 
 ## 1. The spectrum integrates the same octave bands twice
 
-In [drawSpectrum](../../frontend/web/app.js#L934), the linear axis calls `specLinAxis` with `axHome`.
-With Top set to Auto, [specLinMax](../../frontend/web/app.js#L362) calls `octaveBands` on each visible input
-when the octave display is enabled. The [bar drawing loop](../../frontend/web/app.js#L995) calls it again
+In [drawSpectrum](../../frontend/web/app.js#L974), the linear axis calls `specLinAxis` with `axHome`.
+With Top set to Auto, [specLinMax](../../frontend/web/app.js#L394) calls `octaveBands` on each visible input
+when the octave display is enabled. The [bar drawing loop](../../frontend/web/app.js#L1039) calls it again
 with the same frame, row, equivalent noise bandwidth in bins, bands per octave and home lower frequency.
 Fixed linear Top and the dB view already skip the first integration. The cross row is excluded from both.
 
 For a band with edges $f_l,f_h$, bin width $\Delta f$, and last bin frequency $f_N$, the
-[current integrator](../../frontend/web/plot.js#L1167) uses the fractional overlap
+[current integrator](../../frontend/web/plot.js#L1279) uses the fractional overlap
 
 $$
 w_k=\frac{\max(0,\min((k+1/2)\Delta f,f_h,f_N)-\max((k-1/2)\Delta f,f_l,0))}{\Delta f}.
@@ -71,9 +95,9 @@ test against the home frequency range and its previous-Top hysteresis. Zoom clip
 Recomputing the bands from the zoom limits or applying the ordinary FFT density shift again would change the
 reading. Only consider keeping the list between draws after measuring the within-draw change.
 
-There is a separate cost before the scheduler. With Band power enabled, [showBandPower](../../frontend/web/app.js#L4479)
-runs on **each accepted spectrum** [before scheduling the draw](../../frontend/web/app.js#L3602).
-[bandPowers](../../frontend/web/app.js#L4449) sums whole bins by centre
+There is a separate cost before the scheduler. With Band power enabled, [showBandPower](../../frontend/web/app.js#L4569)
+runs on **each accepted spectrum** [before scheduling the draw](../../frontend/web/app.js#L3653).
+[bandPowers](../../frontend/web/app.js#L4540) sums whole bins by centre
 for every input, even when several arrivals share a draw. It has a different definition from the octave bands.
 If this readout is to follow the displayed trace, give it its own pending update on the newest frame, also
 triggered by changes of band, units and bandwidth. Check its required update rate and behaviour with the
@@ -81,13 +105,13 @@ plot minimized first. Moving it inside `drawSpectrum` would lose updates at the 
 
 ## 2. Make the existing scheduler do less
 
-- On the main page, [trigger dragging](../../frontend/web/app.js#L4091) requests all plots at the start,
+- On the main page, [trigger dragging](../../frontend/web/app.js#L4143) requests all plots at the start,
   during moves and at the end. The trigger markers are on the scope. Mark `scope` for these local edits and
   retain `sendScope`, pointer capture and redraws driven by incoming data. Also check the channel tick handlers
   near `scopeTicks` and `specTicks`. Their measurement-table updates are separate from drawing the other plot.
 - On the [FRA page](../../frontend/web/fra.js#L137), `redraw()` requests the response plots, polar, Nyquist
-  and time. The [frequency cursor](../../frontend/web/fra.js#L2860) calls it when the selected point changes.
-  The visible [time response](../../frontend/web/fra.js#L3704) has its own `timeCursorMs`. Give frequency
+  and time. The [frequency cursor](../../frontend/web/fra.js#L2907) calls it when the selected point changes.
+  The visible [time response](../../frontend/web/fra.js#L3741) has its own `timeCursorMs`. Give frequency
   cursor changes a narrower request, including moves from the loop plot and Nyquist window. Retain the wider
   request for new results, settings and history changes.
 - [scheduler.run](../../frontend/web/display.js#L54) can find an empty set. A request queues a frame,
@@ -102,13 +126,13 @@ plot minimized first. Moving it inside `drawSpectrum` would lose updates at the 
 
 [The engine](../../engine/src/live.cpp#L470) publishes $B=N/2+1$ one-sided bins, and
 [the gateway](../../gateway/src/main_page.cpp#L683) passes their count and spacing to the page.
-[spectrumPath](../../frontend/web/plot.js#L1130) already limits the number of vertices on a continuous trace.
+[spectrumPath](../../frontend/web/plot.js#L1150) already limits the number of vertices on a continuous trace.
 It still starts at bin zero for each row, tests the frequency against the view and computes
 `Math.floor(X(fr))` for every included bin. A log view repeats the frequency transform for each channel.
 The min/max reduction limits canvas commands. Its input scan still grows with the FFT length.
 
 **A narrow view near the top of a large FFT.** Take an FFT length offered by
-[index.html](../../frontend/web/index.html#L358), $N=524\,288$, at $f_s=48\,000$ Hz, starting at DC.
+[index.html](../../frontend/web/index.html#L360), $N=524\,288$, at $f_s=48\,000$ Hz, starting at DC.
 For a view from 18 to 19 kHz, $\Delta f=f_s/N$ and $f_i=i\Delta f$. The current comparisons include
 both limits, so
 
@@ -134,8 +158,8 @@ a column into several pieces.
    expression `f.x0 + i * f.dx` for positive spacing. Keep the preceding bin available for the interpolated
    value at the left edge. A direct quotient rounded to an integer can be a bin out at an exact boundary.
 2. Build runs of equal integer column once, each with its first and exclusive end index. Use the exact current
-   forward mapping. The [home axis](../../frontend/web/plot.js#L1044) uses differences of base-10 logarithms.
-   The [zoomed axis](../../frontend/web/plot.js#L1246) uses logarithms of ratios. Though equivalent on paper,
+   forward mapping. The [home axis](../../frontend/web/plot.js#L1047) uses differences of base-10 logarithms.
+   The [zoomed axis](../../frontend/web/plot.js#L1358) uses logarithms of ratios. Though equivalent on paper,
    rounding at an integer column can differ. Key the map by `points`, `x0`, `dx`, both limits, linear/log,
    home/zoom mapping and the actual `P.pw`. This path uses **CSS pixels**. Multiplying its width by DPR
    would change the picture.
@@ -158,11 +182,11 @@ and export. On a miss compare the cost of recording and replaying against emitti
 
 Two special cases deserve explicit checks.
 
-- [Linear Auto](../../frontend/web/app.js#L362) scans the **home** range before the displayed zoom is applied.
+- [Linear Auto](../../frontend/web/app.js#L394) scans the **home** range before the displayed zoom is applied.
   Store the home maximum per row with the frame if this scan matters. A maximum taken from the zoom would let
   an off-screen peak disappear from the scale calculation. Reapply the channel visibility, units and Auto
   hysteresis. A path hit alone does not remove this scan.
-- [The signed linear cross row](../../frontend/web/app.js#L1015) maps the whole `Float32Array` to
+- [The signed linear cross row](../../frontend/web/app.js#L1053) maps the whole `Float32Array` to
   $\operatorname{sgn}(v) K\sqrt{|v|}$ before reducing it. At $B=262\,145$ the temporary array alone is
   $4B=1\,048\,580$ bytes per draw. First reuse it for the same frame and $K$. A later version might convert
   just extrema, since the transform is increasing for positive $K$. It must still round to float32 before
@@ -171,17 +195,17 @@ Two special cases deserve explicit checks.
 
 ## 4. FRA cursor motion can repeat the analysis used for drawing
 
-The [pointer handler](../../frontend/web/fra.js#L2860) compares logarithmic distances over the picked result
+The [pointer handler](../../frontend/web/fra.js#L2907) compares logarithmic distances over the picked result
 on every move, before checking if the point changed and before the drawing scheduler runs.
-[nearestIndex](../../frontend/web/fra.js#L740) scans again for other series on different frequency grids.
+[The overlay lookup](../../frontend/web/fra.js#L748) scans again for other series on different frequency grids.
 On a strictly increasing positive grid the absolute log distance decreases up to the target and increases
 after it. Binary-search the insertion point and compare only its two neighbours, retaining the current first
 winner on a tie. Preserve each caller's distance expression near ties. Check ordering once per grid and fall
 back to the current scan for repeated, unordered or invalid frequencies. Do not sort a measurement in place.
 
-The larger candidate is [drawResponse](../../frontend/web/fra.js#L2417). A changed cursor can rebuild
+The larger candidate is [drawResponse](../../frontend/web/fra.js#L2440). A changed cursor can rebuild
 the series of every visible response plot. Depending on the view these include relative response, unwrapping,
-group delay and smoothing. The [magnitude smoother](../../frontend/web/fra.js#L1327) works on power and the
+group delay and smoothing. The [magnitude smoother](../../frontend/web/fra.js#L1350) works on power and the
 [delay smoother](../../frontend/web/fra_math.js#L79) on signed values. Both advance window limits in one
 direction but still revisit every contributor inside every window.
 
@@ -199,18 +223,18 @@ weighted terms, each with a cosine. The frequency lookup runs per pointer event,
 draw of the affected series. They should be counted separately.
 
 **Reuse the prepared arrays first.** Keep the last derived series per displayed result and view, building on
-the [existing normalized view](../../frontend/web/fra.js#L1485). Invalidate on a new partial result even
+the [existing normalized view](../../frontend/web/fra.js#L1512). Invalidate on a new partial result even
 within one run, changed reference or normalization, calibration, smoothing, phase mode, fit, gate, or an
 asynchronous minimum-phase answer. Retain the existing power and delay formulas, nulls, phase branch, and
-[wrap crossings](../../frontend/web/fra.js#L2771). A pointer position changes the marker and readout.
+[wrap crossings](../../frontend/web/fra.js#L2811). A pointer position changes the marker and readout.
 It need not enter the key of a smoothed array. Bound retention to active series, especially with long histories.
 
 ## 5. Reuse work that depends only on the latest scope or X–Y trace
 
 ### Scope reconstruction
 
-In Auto and Auto with dots, [drawScope](../../frontend/web/app.js#L582) uses
-[scopeCurvePath](../../frontend/web/plot.js#L1111) when the trace includes margins and is not min/max
+In Auto and Auto with dots, [drawScope](../../frontend/web/app.js#L617) uses
+[scopeCurvePath](../../frontend/web/plot.js#L1131) when the trace includes margins and is not min/max
 pairs. For each shown channel the function builds the full eightfold reconstruction grid **before** it
 intersects the valid time range with the view. The final cubic evaluations already cover only the view.
 
@@ -232,9 +256,9 @@ and operation counts. Peak memory depends on array lifetimes.
 Keep the final grid for the latest wide frame and channel, with its time origin and spacing. A vertical scale
 or cursor change can reuse it, as can a time zoom on that same frame. For new frames, consider reusing two
 scratch arrays for the intermediate steps. Do not retain every channel's grid indefinitely. The visible X–Y
-window can [increase the requested scope length](../../frontend/web/app.js#L1525) substantially.
+window can [increase the requested scope length](../../frontend/web/app.js#L1575) substantially.
 
-For Lines, Dots and min/max pairs, [scopePath](../../frontend/web/plot.js#L1078) submits the whole trace
+For Lines, Dots and min/max pairs, [scopePath](../../frontend/web/plot.js#L1081) submits the whole trace
 even when zoomed. Limit iteration to the intersecting interval with enough neighbouring vertices for the clipped
 segments and the dot radius. Pairs use their centres and form a connected path. Keep both values of each pair.
 Do not crop the reconstruction input the same way, since each filtering step needs neighbours outside the view.
@@ -242,9 +266,9 @@ Keep the trace's fractional trigger origin, the home Auto range and raw-sample c
 
 ### X–Y
 
-[draw](../../frontend/web/xy.js#L353) allocates two Float64 arrays and converts both channels every draw.
-For an unreduced trace, [showStats](../../frontend/web/xy.js#L467) makes two further passes for means and
-centred products, even on a redraw that only advances [picture fade](../../frontend/web/xy.js#L299).
+[draw](../../frontend/web/xy.js#L373) allocates two Float64 arrays and converts both channels every draw.
+For an unreduced trace, [showStats](../../frontend/web/xy.js#L497) makes two further passes for means and
+centred products, even on a redraw that only advances [picture fade](../../frontend/web/xy.js#L302).
 At 100,000 frames the converted arrays alone allocate $2\times8\times100\,000=1\,600\,000$ bytes per draw.
 
 Keep the converted values, sample extrema and unformatted statistics for the latest trace, selected pair and
@@ -256,10 +280,10 @@ parts of a loop.
 
 ## 6. Update a cursor without repainting the trace
 
-The [main pointer handler](../../frontend/web/app.js#L4654) requests a draw even for movement in a margin
-with no active cursor. The [2D crosshair](../../frontend/web/app.js#L4158) lives on the trace canvas.
+The [main pointer handler](../../frontend/web/app.js#L4747) requests a draw even for movement in a margin
+with no active cursor. The [2D crosshair](../../frontend/web/app.js#L4212) lives on the trace canvas.
 Removing the previous lines currently requires restoring the underlying picture. The cursor text already has
-its own DOM element. [writeReadout](../../frontend/web/app.js#L4204) replaces its HTML then reads
+its own DOM element. [writeReadout](../../frontend/web/app.js#L4273) replaces its HTML then reads
 `scrollHeight`, which can force layout.
 
 1. Skip moves that leave the cursor absent and requests that only repeat a cleared readout. Compare the new
@@ -275,7 +299,7 @@ its own DOM element. [writeReadout](../../frontend/web/app.js#L4204) replaces it
 
 ## 7. Other opportunities and limits
 
-- [Lock-in strip](../../frontend/web/lockin.js#L2115). `histFirstAt` already narrows the time range by
+- [Lock-in strip](../../frontend/web/lockin.js#L2119). `histFirstAt` already narrows the time range by
   binary search. `stripReduce` reuses its output buffer and retains extrema in time order. It still walks
   the visible frames separately for each line. The largest history and eight demodulators showing both X
   and Y permit $100\,000\times16=1\,600\,000$ frame-line visits. Consider calculating the column and time
