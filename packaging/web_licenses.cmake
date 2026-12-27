@@ -179,8 +179,8 @@ function(scm_web_licences dest src with_hdf5 with_fftw with_zlibng with_asio wit
     endif()
     file(WRITE "${dest}/index.html"
          "<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>Licences</title></head>\n<body>\n"
-         "<h1>Licences</h1>\n<p>The program and the components it contains, each under its own licence; "
-         "README.txt says which is which.</p>\n<ul>\n${items}</ul>\n</body>\n</html>\n")
+         "<h1>Licences</h1>\n<p>Below are the licences of this program and of the parts it includes. "
+         "README.txt explains which licence covers which part.</p>\n<ul>\n${items}</ul>\n</body>\n</html>\n")
 endfunction()
 
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)

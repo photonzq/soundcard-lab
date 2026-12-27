@@ -41,10 +41,9 @@ make the corresponding source code available, as the GPL describes (FFTW-COPYING
 also linked with the ASIO SDK under its GPLv3 option, so the Windows package as a whole is distributed under the GNU
 General Public License, version 3 (GPL-3.0.txt), which FFTW's "version 2 or later" allows.
 
-CivetWeb compiles in Steve Reid's SHA-1, which is in the public domain, and L. Peter Deutsch's MD5 (zlib-style licence,
-Aladdin Enterprises), both for the WebSocket handshake. The spectrogram's colour maps viridis, magma, inferno and
-plasma (N. J. Smith, S. van der Walt, E. Firing) and cividis (J. R. Nunez, C. R. Anderton, R. S. Renslow) are copied
-from matplotlib; their authors placed them in the public domain (CC0).
+CivetWeb compiles in Steve Reid's SHA-1, which is in the public domain, for the WebSocket handshake. The spectrogram's
+colour maps viridis, magma, inferno and plasma (N. J. Smith, S. van der Walt, E. Firing) and cividis (J. R. Nunez,
+C. R. Anderton, R. S. Renslow) are copied from matplotlib; their authors placed them in the public domain (CC0).
 
 The Windows programs are linked with Microsoft's static C and C++ runtime; the Linux programs with GCC's static C++
 runtime under the GCC Runtime Library Exception; the Android app's libraries with LLVM's libc++ (the NDK's

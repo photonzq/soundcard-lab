@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <deque>
 #include <limits>
 #include <map>
@@ -1001,6 +1002,229 @@ void http_send_file(mg_connection* conn, const std::string& path, const char* ex
     while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) body.append(buf, n);
     std::fclose(f);
     http_send(conn, 200, mime_type(path), body, headers.c_str());
+}
+
+// ---- a file of the data folder as a download ------------------------------------------------------------------------
+//
+// The gateway's CivetWeb is built without access to files (NO_FILES, NO_FILESYSTEMS; framework_plan.md, Section 168),
+// so that it has no mg_send_mime_file2, and the downloads of the data folder's files (a recording, a snapshot's file,
+// one of the user's files) come from here. A file is streamed in pieces, never held whole, with what a download uses of
+// HTTP (RFC 9110): HEAD; Last-Modified (Section 8.8.2) and an entity tag made as http_etag_of makes it (Section 8.8.3);
+// and one byte range (Section 14), so that a browser can resume a broken download. "bytes=first-last", "bytes=first-"
+// and "bytes=-length" (Section 14.1.1) are answered 206 with Content-Range (Sections 15.3.7, 14.4); a range that cannot
+// be satisfied (Section 14.1.2) 416 with "bytes */length" (Section 15.5.17); anything else, such as several ranges or
+// another unit, gets the whole file, as Section 14.2 allows ("A server MAY ignore the Range header field").
+
+namespace {
+
+struct DownloadStat {
+    unsigned long long size = 0;
+    unsigned long long stamp = 0;  // the modification time in http_etag_of's units: 100 ns since 1601 (Windows), ns
+                                   // since 1970 (Linux, Android), s since 1970 (other systems)
+    long long unix_s = 0;          // the modification time in seconds since 1970, for Last-Modified
+};
+
+#ifdef _WIN32
+std::wstring download_wide(const std::string& utf8) {
+    if (utf8.empty()) return std::wstring();
+    const int n = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+    if (n <= 0) return std::wstring();
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), &w[0], n);
+    return w;
+}
+#endif
+
+// The file's size and modification time; false for a missing file or a folder. On Windows through the file's wide
+// name, so that a name in any script works, as CivetWeb's mg_stat did.
+bool download_stat(const std::string& path, DownloadStat* st) {
+#ifdef _WIN32
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    if (!GetFileAttributesExW(download_wide(path).c_str(), GetFileExInfoStandard, &a) ||
+        (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        return false;
+    st->size = (static_cast<unsigned long long>(a.nFileSizeHigh) << 32) | a.nFileSizeLow;
+    st->stamp = (static_cast<unsigned long long>(a.ftLastWriteTime.dwHighDateTime) << 32) |
+                a.ftLastWriteTime.dwLowDateTime;
+    // a FILETIME counts 100 ns from 1601-01-01 UTC, and 1970-01-01 lies 369 years later, 89 of them leap years
+    // (1604 to 1968 by fours, less 1700, 1800 and 1900): (369 * 365 + 89) * 86400 s = 11644473600 s
+    st->unix_s = static_cast<long long>(st->stamp / 10000000ull) - 11644473600ll;
+#else
+    struct stat s;
+    if (stat(path.c_str(), &s) != 0 || !S_ISREG(s.st_mode)) return false;
+    st->size = static_cast<unsigned long long>(s.st_size);
+#if defined(__linux__)
+    st->stamp = static_cast<unsigned long long>(s.st_mtim.tv_sec) * 1000000000ull +
+                static_cast<unsigned long long>(s.st_mtim.tv_nsec);
+#else
+    st->stamp = static_cast<unsigned long long>(s.st_mtime);
+#endif
+    st->unix_s = static_cast<long long>(s.st_mtime);
+#endif
+    return true;
+}
+
+// A time as HTTP writes it, an IMF-fixdate (RFC 9110, Section 5.6.7: "Sun, 06 Nov 1994 08:49:37 GMT"), with the English
+// names whatever the locale; "" for a time the system cannot convert.
+std::string http_date(long long unix_s) {
+    static const char* const kDays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    static const char* const kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    const std::time_t t = static_cast<std::time_t>(unix_s);
+    std::tm tm{};
+#ifdef _WIN32
+    if (gmtime_s(&tm, &t) != 0) return "";
+#else
+    if (gmtime_r(&t, &tm) == nullptr) return "";
+#endif
+    char buf[40];
+    std::snprintf(buf, sizeof(buf), "%s, %02d %s %04d %02d:%02d:%02d GMT", kDays[tm.tm_wday % 7], tm.tm_mday,
+                  kMonths[tm.tm_mon % 12], tm.tm_year + 1900, tm.tm_hour, tm.tm_min, tm.tm_sec);
+    return buf;
+}
+
+// A decimal number at p, which moves past it; false when there is none or it does not fit.
+bool range_number(const char*& p, unsigned long long* v) {
+    if (*p < '0' || *p > '9') return false;
+    unsigned long long x = 0;
+    while (*p >= '0' && *p <= '9') {
+        const unsigned long long d = static_cast<unsigned long long>(*p - '0');
+        if (x > (std::numeric_limits<unsigned long long>::max() - d) / 10) return false;
+        x = x * 10 + d;
+        ++p;
+    }
+    *v = x;
+    return true;
+}
+
+// The one byte range a Range header asks of a file of size bytes (RFC 9110, Section 14.1.1), as its first and last
+// byte. 1: a range to send. -1: a range that cannot be satisfied (Section 14.1.2: only an int-range whose first byte
+// lies within the file, or a suffix of non-zero length, can be), answered 416. 0: nothing to honour (no header, another
+// unit, several ranges, an int-range whose last byte comes before its first, which Section 14.1.1 calls invalid, or a
+// malformed header), answered with the whole file.
+int range_of(const char* h, unsigned long long size, unsigned long long* first, unsigned long long* last) {
+    if (h == nullptr) return 0;
+    while (*h == ' ' || *h == '\t') ++h;
+    if (mg_strncasecmp(h, "bytes=", 6) != 0) return 0;  // range units are case-insensitive (Section 14.1)
+    const char* p = h + 6;
+    if (std::strchr(p, ',') != nullptr) return 0;
+    while (*p == ' ' || *p == '\t') ++p;
+    unsigned long long a = 0, b = 0;
+    const bool suffix = *p == '-';
+    bool open = false;
+    if (suffix) {
+        ++p;
+        if (!range_number(p, &b)) return 0;
+    } else {
+        if (!range_number(p, &a) || *p != '-') return 0;
+        ++p;
+        if (*p >= '0' && *p <= '9') {
+            if (!range_number(p, &b)) return 0;
+        } else {
+            open = true;
+        }
+    }
+    while (*p == ' ' || *p == '\t') ++p;
+    if (*p != 0) return 0;
+    if (suffix) {
+        if (b == 0 || size == 0) return -1;
+        *first = size - std::min(b, size);
+        *last = size - 1;
+        return 1;
+    }
+    if (!open && b < a) return 0;
+    if (a >= size) return -1;
+    *first = a;
+    *last = open ? size - 1 : std::min(b, size - 1);
+    return 1;
+}
+
+// Whether an If-Range lets the range through (RFC 9110, Section 13.1.5): without one, yes; with an entity tag, when it
+// equals the file's by the strong comparison. A date there counts as a mismatch, which sends the whole file: a
+// modification time to the second is weak unless it can be shown to be strong (Section 8.8.2.2), and a browser resumes
+// with the entity tag that every download carries.
+bool if_range_holds(const char* h, const std::string& etag) {
+    if (h == nullptr) return true;
+    while (*h == ' ' || *h == '\t') ++h;
+    size_t n = std::strlen(h);
+    while (n > 0 && (h[n - 1] == ' ' || h[n - 1] == '\t')) --n;
+    return n == etag.size() && std::memcmp(h, etag.data(), n) == 0;
+}
+
+}  // namespace
+
+int http_send_download(mg_connection* conn, const std::string& path, const char* content_type,
+                       const char* extra_headers) {
+    const mg_request_info* ri = mg_get_request_info(conn);
+    const char* method = ri != nullptr && ri->request_method != nullptr ? ri->request_method : "";
+    DownloadStat st;
+    if (!download_stat(path, &st)) {
+        http_send(conn, 404, "text/plain; charset=utf-8", "no such file in the data folder");
+        return 404;
+    }
+#ifdef _WIN32
+    std::FILE* f = _wfopen(download_wide(path).c_str(), L"rb");
+#else
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+#endif
+    if (f == nullptr) {
+        http_send(conn, 500, "text/plain; charset=utf-8",
+                  "The file could not be opened: " + std::string(std::strerror(errno)) + ".");
+        return 500;
+    }
+    char etag[48];
+    std::snprintf(etag, sizeof(etag), "\"%llx-%llx\"", st.size, st.stamp);
+    // Range is defined for GET alone (RFC 9110, Section 14.2), and If-Range only with a Range (Section 13.1.5)
+    unsigned long long first = 0, last = 0;
+    int range = std::strcmp(method, "GET") == 0 ? range_of(mg_get_header(conn, "Range"), st.size, &first, &last) : 0;
+    if (range != 0 && !if_range_holds(mg_get_header(conn, "If-Range"), etag)) range = 0;
+    // an origin server with a clock sends Date in every 2xx and 4xx reply (Section 6.6.1)
+    const std::string now = http_date(static_cast<long long>(std::time(nullptr)));
+    const std::string date = now.empty() ? std::string() : "Date: " + now + "\r\n";
+    if (range < 0) {
+        std::fclose(f);
+        mg_printf(conn,
+                  "HTTP/1.1 416 Range Not Satisfiable\r\n%sContent-Range: bytes */%llu\r\nContent-Length: 0\r\n"
+                  "Connection: close\r\n\r\n",
+                  date.c_str(), st.size);
+        return 416;
+    }
+    const unsigned long long length = range > 0 ? last - first + 1 : st.size;
+    const std::string modified = http_date(st.unix_s);
+    std::string h = range > 0 ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n";
+    h += date;
+    h += std::string("Content-Type: ") + (content_type ? content_type : "application/octet-stream") + "\r\n";
+    h += "Content-Length: " + std::to_string(length) + "\r\n";
+    if (range > 0)
+        h += "Content-Range: bytes " + std::to_string(first) + "-" + std::to_string(last) + "/" +
+             std::to_string(st.size) + "\r\n";
+    h += "Accept-Ranges: bytes\r\n";
+    if (!modified.empty()) h += "Last-Modified: " + modified + "\r\n";
+    h += std::string("ETag: ") + etag + "\r\n";
+    if (extra_headers != nullptr) h += extra_headers;
+    h += "Connection: close\r\n\r\n";
+    mg_write(conn, h.data(), h.size());
+    if (std::strcmp(method, "HEAD") != 0 && length > 0) {
+        // from the range's first byte only when a range is sent: a range that If-Range turned down left its first
+        // byte behind in first, and the whole file starts at 0
+        const unsigned long long from = range > 0 ? first : 0;
+#ifdef _WIN32
+        bool ok = _fseeki64(f, static_cast<long long>(from), SEEK_SET) == 0;
+#else
+        bool ok = fseeko(f, static_cast<off_t>(from), SEEK_SET) == 0;
+#endif
+        std::vector<char> buf(1 << 16);
+        unsigned long long left = length;
+        while (ok && left > 0) {
+            const size_t want = static_cast<size_t>(std::min<unsigned long long>(left, buf.size()));
+            const size_t n = std::fread(buf.data(), 1, want, f);
+            if (n == 0) break;                              // the file got shorter: the reply ends short of its length
+            ok = mg_write(conn, buf.data(), n) == static_cast<int>(n);  // false: the client went away
+            left -= n;
+        }
+    }
+    std::fclose(f);
+    return range > 0 ? 206 : 200;
 }
 
 std::string http_body(mg_connection* conn) {
