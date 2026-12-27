@@ -443,7 +443,7 @@ calculation of finding 1 was run again. The table gives the verdict, what was ch
 
 | Finding | Verdict | What was checked | Where it stands |
 | --- | --- | --- | --- |
-| 1. Gating a band-limited impulse | Confirmed | The review's calculation gives its table to the last digit. The engine's regulariser (`regularised_divide`, `engine/src/fra.cpp`) is the one it models, and the page's Start and Stop set both the excitation band and the analysis band | Open: a choice for the user (below) |
+| 1. Gating a band-limited impulse | Confirmed | The review's calculation gives its table to the last digit. The engine's regulariser (`regularised_divide`, `engine/src/fra.cpp`) is the one it models, and the page's Start and Stop set both the excitation band and the analysis band | Open: the user chose B and D; their design and four details to settle are below (Building options B and D) |
 | 2. Group delay on the reduced grid | Confirmed | `groupDelay` (`frontend/web/fra_math.js`) wraps every step, and the page passes it the wrapped row although the gateway sends `unwrapped_phase_deg`. `relativeTo` (`fra.js`) wraps the relative phase to ±180°. `loopMargins` follows the shortest arc between neighbouring points | Fixed: `groupDelay` and `loopMargins` (`fra_math.js`) gain a continuous mode, which the page uses for the gateway's unwrapped row and what it derives from it (`continuousPhase` in `fra.js`), and for the difference of two such rows in the relative delay; legacy stored entries and stepped results keep the wrapped path; fra_math_check gives the review's 10 ms example 10 ms (−3.13 ms on the wrapped path) and finds both crossings of a phase passing −180° and −540° between two points |
 | 3. External trigger after Align delay | Confirmed | `fra_start_external` never resets `align_only`. It also keeps the previous run's table, frame range, window request and excitation | Fixed: a shared reset (`clear_run_outputs`, `fra_run.cpp`) clears what a run leaves for the next on the same FraRun, `align_only` among them, at every start; dsp_checks runs Align delay and then an external pulse on the same run, and the pulse is published with the new run's ID |
 | 4. Input-filter correction | Confirmed | `fra_gate_divide` subtracts the principal value of the filter's phase from the unwrapped row | Fixed: `fra_gate_divide` subtracts the filter's continuous phase from the unwrapped row (`filter_ratio_phase_continuous`, `gateway/src/fra_calc.cpp`: the FIR delays taken out analytically, the rest followed at most 2 Hz apart), and the row keeps its first point within half a turn of its wrapped value; fra_check corrects a unity device seen through an 8th-order low-pass and a 201-tap FIR, on the response and on the reference, to 0 degrees within 1e-10. The separate limitation of a filter ringing beyond the gate stays as the review describes it |
@@ -510,3 +510,69 @@ The options, how each works, and what can happen:
 
 Suggested: B together with D. D shows the distortion honestly in every measurement, and B lets the user remove it when
 the device can take the wider excitation; C could follow if the phase at the low end matters.
+
+### Building options B and D
+
+The user chose B together with D. This is how both would work, and the choices left open.
+
+**B, excitation beyond the analysis band, a setting off by default.**
+
+- The page gets the setting in the impulse settings, with an information tip that names the risk to the device and
+  the cost in signal-to-noise ratio.
+- The gateway sends it with the start (command 73) and keeps it with the FRA settings and the presets.
+- The engine plays the excitation from $f_1 2^{-m_\mathrm{low}}$ to $\min(f_2 2^{m_\mathrm{high}},\ 0.45 f_s)$ and
+  regularises over that band, so that $B\approx1$ across the analysis band $f_1$ to $f_2$. The analysis band stays the
+  user's. The impulse result carries both bands. The MLS is broadband already, so for it only the regulariser's band
+  widens.
+- The sweep keeps its length, so it spends less time per octave in the analysis band: the in-band signal-to-noise
+  ratio falls by $10\log_{10}\bigl(\ln(f_{2,\mathrm{ex}}/f_{1,\mathrm{ex}})/\ln(f_2/f_1)\bigr)$, 0.9 dB for 50 Hz to
+  14 kHz against 100 Hz to 10 kHz.
+
+**D, the gate's own error marked.**
+
+- The engine also computes the unity path's band-limited impulse $b=\mathcal F^{-1}\{|X|^2/(|X|^2+\varepsilon)\}$ on the
+  same frames as the impulse, from the measurement's own reference spectrum (generated or recorded), and publishes it
+  as a third row of the impulse result.
+- The gateway gates $b$ with the same gate and phase origin as the impulse, which gives $C_g$ at the same frequencies,
+  and sends its gain and phase with the gated curve. The snapshot keeps them.
+- The page shades the frequencies of the gated curve, on the magnitude and the phase plots, where $C_g$ departs from
+  unity by more than the threshold. An information tip says what the shading means.
+
+Table R3 shows how much of the default band the shading would cover for a unity loopback with the default gate (50 ms
+after the peak, 1 ms tapers), for three thresholds. "None" means no shading at that end. The calculation is
+`scripts_archive/fra_review/shading_extent.py`.
+
+*Table R3. The frequencies shaded at each end of the band 100 Hz to 10 kHz.*
+
+| Excitation | Gate before the peak | 0.1 dB or 1° | 0.5 dB or 5° | 1 dB or 10° |
+| --- | --- | --- | --- | --- |
+| 100 Hz to 10 kHz (as now) | 5 ms (as now) | up to 330 Hz, from 9,648 Hz | up to 142 Hz, from 9,974 Hz | up to 125 Hz, from 9,974 Hz |
+| 100 Hz to 10 kHz (as now) | 20 ms | up to 202 Hz, from 9,872 Hz | up to 114 Hz, from 9,999 Hz | up to 106 Hz, from 9,999 Hz |
+| 50 Hz to 14 kHz (B) | 5 ms (as now) | up to 624 Hz, none at the top | up to 182 Hz, none at the top | none |
+| 50 Hz to 14 kHz (B) | 20 ms | up to 123 Hz, none at the top | none | none |
+
+With B and the default gate, a small phase error spreads further up from the low end than without B. The wider band
+rings more slowly before the peak, and 5 ms cuts that ringing. 20 ms before the peak removes most of it.
+
+**The choices left open.**
+
+1. **The form of the margin.**
+   - (a) Separate low and high margins, in octaves. The low end is where extra excitation can harm a driver, while the
+     top end needs only about half an octave and is usually safe to extend.
+   - (b) One margin for both ends.
+   - (c) A checkbox with a fixed margin of one octave at both ends.
+2. **The threshold of the shading.**
+   - (a) 0.1 dB or 1°: the curve outside the shading is accurate to laboratory standard, but the shading is wide
+     without B.
+   - (b) 0.5 dB or 5°: the shading covers only the last few per cent of the band.
+   - (c) A page setting, with one of these as its default.
+3. **The gate before the peak when B is on.**
+   - (a) Leave the gate as the user sets it; D shows any remaining error.
+   - (b) With B on, the page's default edge before the peak becomes 20 ms instead of 5 ms. This changes a default only
+     in that case, and keeps more noise and any pre-echo before the peak.
+   - (c) Make 20 ms the default always. That is option C, which was not chosen.
+4. **Where to build it.** The work changes the impulse result (a third row and the excitation band), command 73, the
+   gated curve's message, the FRA settings and presets, and the FRA page.
+   - (a) In a clone on C:, merged into the Drive checkout by fast-forward when it is done. Other sessions merge into
+     the Drive checkout, and one such merge overwrote uncommitted files there during the fixes above.
+   - (b) In the Drive checkout, committing each part as soon as its checks pass.

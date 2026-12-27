@@ -49,12 +49,13 @@ def case(label, ex, an, pre_ms, post_ms, taper_ms):
               f" | worst {db.min():+7.3f}/{db.max():+6.3f} dB {abs(deg).max():6.2f} deg")
 
 
-A = (100, 10000)
-case("as now: excite 100 Hz-10 kHz, gate -5..50 ms, taper 1 ms", A, A, 5, 50, 1)
-case("longer gate only: -50..50 ms, taper 10 ms", A, A, 50, 50, 10)
-case("wider excitation only: 50 Hz-14 kHz, gate as now", (50, 14000), A, 5, 50, 1)
-case("wider excitation only: 70 Hz-12 kHz (half octave low), gate as now", (70, 12000), A, 5, 50, 1)
-case("both: 50 Hz-14 kHz, -50..50 ms, taper 10 ms", (50, 14000), A, 50, 50, 10)
-case("review's comparison: 20 Hz-12 kHz, -50..50 ms, taper 10 ms", (20, 12000), A, 50, 50, 10)
-case("longer pre-peak gate only: -20..50 ms, taper 1 ms", A, A, 20, 50, 1)
-case("wider excitation 50 Hz-14 kHz and gate -20..50 ms, taper 1 ms", (50, 14000), A, 20, 50, 1)
+if __name__ == "__main__":
+    A = (100, 10000)
+    case("as now: excite 100 Hz-10 kHz, gate -5..50 ms, taper 1 ms", A, A, 5, 50, 1)
+    case("longer gate only: -50..50 ms, taper 10 ms", A, A, 50, 50, 10)
+    case("wider excitation only: 50 Hz-14 kHz, gate as now", (50, 14000), A, 5, 50, 1)
+    case("wider excitation only: 70 Hz-12 kHz (half octave low), gate as now", (70, 12000), A, 5, 50, 1)
+    case("both: 50 Hz-14 kHz, -50..50 ms, taper 10 ms", (50, 14000), A, 50, 50, 10)
+    case("review's comparison: 20 Hz-12 kHz, -50..50 ms, taper 10 ms", (20, 12000), A, 50, 50, 10)
+    case("longer pre-peak gate only: -20..50 ms, taper 1 ms", A, A, 20, 50, 1)
+    case("wider excitation 50 Hz-14 kHz and gate -20..50 ms, taper 1 ms", (50, 14000), A, 20, 50, 1)
