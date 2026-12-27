@@ -2,6 +2,8 @@ package scm.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -28,6 +30,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -47,8 +50,9 @@ import java.util.regex.Pattern;
 /**
  * The app's one activity (framework_plan.md, Sections 159.7, 159.17 and 159.23): the network and the port that the
  * gateway listens on, chosen before Start; Start and Stop; the address at which a computer on the same network opens
- * the pages; the programs' states; and the console, with the programs' lines as they come. The programs run in the
- * services' own processes, so the activity may close and open again without stopping them.
+ * the pages, in large type once the gateway listens, where a long press copies it; the programs' states; and the
+ * console, with the programs' lines as they come. The programs run in the services' own processes, so the activity
+ * may close and open again without stopping them.
  */
 public final class MainActivity extends Activity {
     private static final int PERMISSION_REQUEST = 1;
@@ -84,6 +88,10 @@ public final class MainActivity extends Activity {
     private Button start;
     private Button stop;
     private TextView address;
+    /** The pages' addresses in large type, one line each, or "- Not running -" (the user's choice). */
+    private LinearLayout bigAddress;
+    /** The links that bigAddress shows, so that it is built again only when they change; null before the first. */
+    private String bigShown;
     private TextView states;
     private TextView console;
     private ScrollView scroll;
@@ -163,6 +171,11 @@ public final class MainActivity extends Activity {
         row.addView(stop);
         root.addView(row);
 
+        bigAddress = new LinearLayout(this);
+        bigAddress.setOrientation(LinearLayout.VERTICAL);
+        bigAddress.setPadding(0, dp(8), 0, dp(8));
+        root.addView(bigAddress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                                                               ViewGroup.LayoutParams.WRAP_CONTENT));
         address = new TextView(this);
         address.setTextIsSelectable(true);
         root.addView(address);
@@ -485,6 +498,7 @@ public final class MainActivity extends Activity {
 
     /** The pages' address: the gateway's own lines while it runs, else what the chosen network and port will give. */
     private void showAddress(boolean gatewayRunning) {
+        showBigAddress(gatewayRunning ? pageAddresses : Collections.<String>emptyList());
         if (gatewayRunning && !pageAddresses.isEmpty()) {
             address.setText("Pages: " + join(pageAddresses, "   ")
                             + (announced.isEmpty() ? "" : "   Announced as \"" + announced + "\""));
@@ -508,6 +522,56 @@ public final class MainActivity extends Activity {
         } else {
             address.setText("Pages, once started: http://" + c.host + ":" + p + "/");
         }
+    }
+
+    /**
+     * The pages' addresses in large type while the gateway listens, one line each, the address and the port without
+     * the link's scheme; "- Not running -" otherwise, so that the block keeps its place (the user's choices). A long
+     * press on a line copies its whole link and says so.
+     */
+    private void showBigAddress(List<String> links) {
+        final String key = join(links, "\n");
+        if (key.equals(bigShown)) return;
+        bigShown = key;
+        bigAddress.removeAllViews();
+        if (links.isEmpty()) {
+            final TextView t = bigLine("- Not running -");
+            t.setAlpha(0.6f);
+            bigAddress.addView(t, bigLineParams());
+            return;
+        }
+        for (final String link : links) {
+            final TextView t = bigLine(link.replaceFirst("^https?://", "").replaceFirst("/$", ""));
+            t.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    final ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+                    if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("Pages", link));
+                    Toast.makeText(MainActivity.this, "Address copied", Toast.LENGTH_SHORT).show();
+                    return true;
+                }
+            });
+            bigAddress.addView(t, bigLineParams());
+        }
+    }
+
+    /**
+     * A line of the large block: bold and centred, on one line, as large as its width allows from 34 sp down to 14 sp
+     * (TextView's uniform autosizing, API 26), so that a long address, an IPv6 one say, still fits.
+     */
+    private TextView bigLine(String text) {
+        final TextView t = new TextView(this);
+        t.setText(text);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setMaxLines(1);
+        t.setAutoSizeTextTypeUniformWithConfiguration(14, 34, 1, TypedValue.COMPLEX_UNIT_SP);
+        return t;
+    }
+
+    /** A large line's room: the whole width and a fixed height, which autosizing needs to fit the text into. */
+    private LinearLayout.LayoutParams bigLineParams() {
+        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
     }
 
     /** Appends a program's lines, tagged with its name where the line has no tag of its own, and keeps the end in view. */
