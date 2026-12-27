@@ -3258,3 +3258,13 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `sgram_precision/section162_7.md` | The text of plan Section 162.7, as `commit_section162_7.py` puts it into the plan. | Historical |
 | `sgram_precision/commit_section162_7.py` | Section 162.7, the summary script as updated and these rows, committed through a temporary index. | Historical |
 | `sgram_precision/commit_section162.py` | Section 162, the figure, the scripts and these rows, committed through a temporary index; a working file is written back only if it still equals HEAD's blob. | Historical |
+
+## The FRA impulse review checked against the code and its findings fixed (`fra_review/`, `../fra_impulse_review.md`)
+
+Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.md says where it stands; `mark_finding.py` writes that row and these rows.
+
+| Script | What it did | Status |
+|---|---|---|
+| `fra_review/band_edge_cases.py` | Table R2 of fra_impulse_review.md: a unity loopback's gain and phase at the ends of the analysis band with the excitation band and the gate varied separately, in the review's model (the engine's regularised division, the synchronised sweep and periodic white noise, the gateway's gate and grid at 48 kHz). Run with no argument. | Historical |
+| `fra_review/notes_triage.py` | fra_impulse_review.md: Table R1 (each finding checked against the code, its verdict and where it stands), what decides the error at the band ends (Table R2) and the options for finding 1. Argument: the repository root. | Historical |
+| `fra_review/mark_finding.py` | Marks a finding's row in Table R1 of fra_impulse_review.md and adds the fix's rows here. Arguments: the repository root, the finding's number, its status, then pairs of script and description. | Historical |
