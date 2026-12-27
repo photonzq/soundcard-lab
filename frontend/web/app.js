@@ -359,23 +359,36 @@ function specLinTop(sc, f) {
     fillLinTop("ytop-lin", afs, unit);
     return {rows, refs, unit, afs, crossRow};
 }
-function specLinMax(f, ax, L, shift) {
+// Auto and the bar painter need the same integrated levels. Keep them for this draw only,
+// before calibration and clipping, so a zoom does not change the bands or Auto's range.
+function spectrumBands(f, fmin) {
+    const rows = [], enbw = spectrumEnbw(), density = densityView();
+    const b = parseInt($("rta-bands").value, 10) || 3;
+    return ch => {
+        if (rows[ch]) return rows[ch];
+        const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
+        const bands = octaveBands(f, d, enbw, b, fmin);
+        if (density) for (const q of bands) q.db -= 10 * Math.log10(q.fhi - q.flo);
+        rows[ch] = bands;
+        return bands;
+    };
+}
+function specLinMax(f, ax, L, shift, bandsOf) {
     if (!f) return 0;
     let max = 0;
-    const rta = $("rta-on").checked, b = parseInt($("rta-bands").value, 10) || 3;
     for (let ch = 0; ch < f.channels; ch++) {
         const cross = ch === L.crossRow;
-        if (cross ? rta : !specShows(ch)) continue;
-        const o = (cross ? (crossOffset() ?? 0) : lvlOffset(ch)) + shift, ref = L.refs[ch] ?? Math.SQRT1_2;
-        const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
-        if (rta && !cross) {
-            for (let q of octaveBands(f, d, spectrumEnbw(), b, ax.fmin)) {
+        if (cross ? bandsOf : !specShows(ch)) continue;
+        const offset = cross ? (crossOffset() ?? 0) : lvlOffset(ch), ref = L.refs[ch] ?? Math.SQRT1_2;
+        if (bandsOf) {
+            for (const q of bandsOf(ch)) {
                 if (q.fhi < ax.fmin || q.flo > ax.fmax) continue;
-                const db = densityView() ? q.db - 10 * Math.log10(q.fhi - q.flo) : q.db;
-                max = Math.max(max, ampOf(db + lvlOffset(ch), ref));
+                max = Math.max(max, ampOf(q.db + offset, ref));
             }
             continue;
         }
+        const o = offset + shift;
+        const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
         const lin = cross && f.crossLin;
         let top = -Infinity;
         for (let i = 0; i < f.points; i++) {
@@ -389,13 +402,13 @@ function specLinMax(f, ax, L, shift) {
     }
     return max;
 }
-function specLinAxis(sc, f, ax) {
+function specLinAxis(sc, f, ax, bandsOf) {
     const L = specLinTop(sc, f);
     L.signed = !!(f && f.crossLin) && !$("rta-on").checked;
     const chosen = Number($("ytop-lin").value);
     if (chosen > 0) L.top = chosen;
     else {
-        specAutoTop = linAutoTop(specLinMax(f, ax, L, sc.shift), specAutoTop);
+        specAutoTop = linAutoTop(specLinMax(f, ax, L, sc.shift, bandsOf), specAutoTop);
         L.top = specAutoTop || niceCeil(L.afs);
     }
     L.bottom = L.signed ? -L.top : 0;
@@ -937,7 +950,8 @@ function drawSpectrum() {
     P.begin();
     const rate = inputRate();
     const axHome = freqAxis(rate, specFrame ? specFrame.dx : rate / 8192);
-    const sc = specScale(), lin = specLinear() ? specLinAxis(sc, specFrame, axHome) : null;
+    const bandsOf = specFrame && $("rta-on").checked ? spectrumBands(specFrame, axHome.fmin) : null;
+    const sc = specScale(), lin = specLinear() ? specLinAxis(sc, specFrame, axHome, bandsOf) : null;
     const topHome = lin ? lin.top : sc.top + Number($("ytop").value);
     const bottomHome = lin ? lin.bottom : sc.top + Number($("ybottom").value);
     // The view (Section 9.8): the frequency axis and Top to Bottom unless zoomed; another kind of axis drops the x
@@ -992,16 +1006,10 @@ function drawSpectrum() {
             }
             return o === 0 ? Y : db => Y(db + o);
         };
-        if ($("rta-on").checked) {
-            const b = parseInt($("rta-bands").value, 10) || 3;
-            const enbw = spectrumEnbw();
-            for (let ch = 0; ch < f.channels; ch++) {
-                if (ch === crossRow || !specShows(ch)) continue;  // a channel unticked beside Spectrum
-                const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
-                let bands = octaveBands(f, d, enbw, b, axHome.fmin);  // the bands of the whole axis, drawn in the view
-                // the density view: each band's power per hertz of its width
-                if (densityView()) bands = bands.map(q => ({...q, db: q.db - 10 * Math.log10(q.fhi - q.flo)}));
-                drawOctaveBands(P, ax, X, Yof(ch, 0), bands, cssVar(TRACES[ch % TRACES.length]), ch === 0 ? 0.22 : 0.12);
+        if (bandsOf) {
+            for (let ch = 0; ch < inputRows; ch++) {
+                if (!specShows(ch)) continue;
+                drawOctaveBands(P, ax, X, Yof(ch, 0), bandsOf(ch), cssVar(TRACES[ch % TRACES.length]), ch === 0 ? 0.22 : 0.12);
             }
         } else {
             for (let ch = 0; ch < f.channels; ch++) {

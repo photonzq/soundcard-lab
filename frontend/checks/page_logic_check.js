@@ -1577,6 +1577,18 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
     elements["rta-on"].checked = true;
     d = drawn();
     check(`octave bands, channel 2 unticked: the legend names channel 1 alone (no cross row in the bands) (${names(d)}; 1 = "Ch 1")`, names(d) === "Ch 1" ? 1 : 0, 1, 0);
+    const integrate = sandbox.octaveBands, oldAxis = elements["spec-laxis"].value, oldTop = elements["ytop-lin"].value;
+    let integrations = 0;
+    sandbox.octaveBands = (...args) => { integrations++; return integrate(...args); };
+    elements["spec-laxis"].value = "lin";
+    elements["ytop-lin"].value = "auto";
+    drawn();
+    check("octave bars share Auto's integration for the one visible input", integrations, 1, 0);
+    drawn();
+    check("the next draw refreshes the bands once", integrations, 2, 0);
+    sandbox.octaveBands = integrate;
+    elements["spec-laxis"].value = oldAxis;
+    elements["ytop-lin"].value = oldTop;
     elements["rta-on"].checked = false;
     tick(0, false);
     d = drawn();
