@@ -57,6 +57,28 @@ console.log("1. An integrator with a pure delay, T = (wc/s) exp(-s tau): fc = 1 
     check("group delay at every point (largest error, s), exactly tau", worst, 0, 1e-12);
 }
 
+console.log("4b. Turns between points (fra_impulse_review.md, finding 2): a delay of 10 ms at the last two points of the" +
+    " reduced grid from 20 Hz to 20 kHz, bins 13601 and 13653 of a 32768-point FFT at 48 kHz, 76.17 Hz apart");
+{
+    const df = 48000 / 32768, tau = 0.010;
+    const f = [13601 * df, 13653 * df];
+    const phase = f.map(x => -360 * x * tau);  // continuous, as the gateway unwraps it
+    const cont = groupDelay(f, phase, true);
+    check("the continuous phase: the delay at the last point (s), exactly 10 ms", cont[1], tau, 1e-12);
+    const wrapped = groupDelay(f, phase);
+    check("the wrapped differences lose a turn there (s), -85.78 / (360 x 76.17) = -3.128 ms, as the review computes",
+        wrapped[1], -85.78125 / (360 * 76.171875), 1e-9);
+    const gap = groupDelay([f[0], (f[0] + f[1]) / 2, f[1]], [phase[0], null, phase[1]], true);
+    check("a missing point breaks the segment: no delay at the points beside it (1 = none)",
+        gap[0] === null && gap[2] === null ? 1 : 0, 1, 0);
+    // margins: from 1 to 3 kHz the gain falls from +5 to -5 dB and the phase from -170 to -620 degrees, passing -180 and
+    // -540: two phase crossovers, where the shortest arc (a step of -90 degrees) sees one
+    const ff = [1000, 3000], mag = [5, -5], ph = [-170, -620];
+    check("margins on the continuous phase: both phase crossovers (-180 and -540 degrees)",
+        loopMargins(ff, mag, ph, -180, true).phaseCrossings.length, 2, 0);
+    check("margins on the shortest arc: one, as before", loopMargins(ff, mag, ph, -180).phaseCrossings.length, 1, 0);
+}
+
 console.log("2. A first-order low-pass at 1 kHz: tau_g = (1 / (2 pi fp)) / (1 + (f / fp)^2), 100 points a decade");
 {
     const fp = 1000;

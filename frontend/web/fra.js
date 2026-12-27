@@ -1371,7 +1371,9 @@ function marginsNow() {
     const setting = el("margins").value;
     if (!result || setting === "off") return null;
     const rows = result.rows, db = marginsShift();
-    return loopMargins(rows[0], rows[1].map(v => (v === null ? v : v + db)), rows[2], Number(setting));
+    // a continuous phase where the result has one, so that a crossing between two points is not missed (finding 2)
+    const cont = continuousPhase(result);
+    return loopMargins(rows[0], rows[1].map(v => (v === null ? v : v + db)), cont || rows[2], Number(setting), !!cont);
 }
 
 function showMarginsInfo(margins) {
@@ -1795,7 +1797,15 @@ function curveOf(r) {
     const order = f.map((_, n) => n).filter(n => f[n] > 0).sort((a, b) => f[a] - f[b]);
     const num = v => (Number.isFinite(v) ? v : null);
     return {f: order.map(n => f[n]), db: order.map(n => num(r.rows[1][n])), deg: order.map(n => num(deg[n])),
-            snr: Array.isArray(snr) ? order.map(n => num(snr[n])) : null};
+            snr: Array.isArray(snr) ? order.map(n => num(snr[n])) : null, continuous: !!continuousPhase(r)};
+}
+
+// A result's phase unwrapped on the gateway's dense grid (an impulse result's unwrapped row, or what the page derived
+// from one), or null: a stepped result's phase is known only at its points, and an entry kept from the old Store may
+// hold a wrapped phase in that field. The group delay and the margins take a continuous phase as it is
+// (fra_impulse_review.md, finding 2).
+function continuousPhase(r) {
+    return r && !r.stored_only && Array.isArray(r.unwrapped_phase_deg) ? r.unwrapped_phase_deg : null;
 }
 // The reference's H1 as shown, sorted by frequency (curveOf), kept while it is the same.
 let refCurveKept = {result: null, curve: null};
@@ -1825,7 +1835,13 @@ function relativeTo(r, curve) {
         const s = interpLog(curve.f, curve.deg, fr);
         return Number.isFinite(deg[n]) && s !== null ? wrap180(deg[n] - s) : null;
     });
-    return {db, deg: dDeg};
+    // for the group delay of the difference: the difference itself, not wrapped, when both phases are continuous
+    // (finding 2); null otherwise, and the delay then takes the wrapped difference as before
+    const degCont = continuousPhase(r) && curve.continuous ? f.map((fr, n) => {
+        const s = interpLog(curve.f, curve.deg, fr);
+        return Number.isFinite(deg[n]) && s !== null ? deg[n] - s : null;
+    }) : null;
+    return {db, deg: dDeg, degCont};
 }
 
 // A frequency in few digits for a message line: 10 Hz, 5.86 Hz, 20 kHz.
@@ -2453,7 +2469,7 @@ function drawResponse(due) {
                     let v;
                     if (phase) v = rel.deg;
                     else if (delay) {
-                        v = groupDelay(f, rel.deg);
+                        v = rel.degCont ? groupDelay(f, rel.degCont, true) : groupDelay(f, rel.deg);
                         if (smooth > 0) v = smoothFractionalOctaveLinear(f, v, smooth);
                     } else {
                         v = smooth > 0 ? smoothFractionalOctave(f, rel.db, smooth) : rel.db;
@@ -2467,9 +2483,10 @@ function drawResponse(due) {
                 return item.rows.slice(0, rDual ? 2 : 1).map((row, i) => {
                     let v;
                     if (delay) {  // seconds, from the phase (fra_math.js); smoothed as the magnitude is
-                        // This uses the wrapped row even for an impulse. The gateway's dense-grid unwrapping
-                        // survives in unwrapped_phase_deg below, but groupDelay wraps each difference again.
-                        v = groupDelay(f, r.rows[row]);
+                        // H1 from the phase the gateway unwrapped on its dense grid, taken as it is, so that a step
+                        // of more than half a turn between displayed points keeps its turns (finding 2)
+                        const cont = i === 0 ? continuousPhase(r) : null;
+                        v = cont ? groupDelay(f, cont, true) : groupDelay(f, r.rows[row]);
                         if (smooth > 0) v = smoothFractionalOctaveLinear(f, v, smooth);
                     } else if (phase && !wrapped) {
                         v = i === 0 && r.unwrapped_phase_deg ? r.unwrapped_phase_deg : unwrapPhase(r.rows[row], anchorR);

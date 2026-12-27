@@ -10,9 +10,12 @@ function wrap180(deg) {
 
 // The group delay tau_g = -(1/360) dphi/df in seconds, phi in degrees and f in hertz, at every point where the point
 // and a neighbour are finite: the central difference over both neighbours where both are finite, else the one-sided
-// difference. Each step of the phase is taken as the wrapped difference, so a wrapped or an unwrapped phase gives the
-// same delay as long as the phase moves by less than 180 degrees between neighbouring points.
-function groupDelay(freqs, phaseDeg) {
+// difference. By default each step of the phase is taken as the wrapped difference, so a wrapped or an unwrapped
+// phase gives the same delay as long as the phase moves by less than 180 degrees between neighbouring points. With
+// `continuous` the phase is taken as given, a phase unwrapped on a denser grid (the gateway's unwrapped row): a
+// step of more than half a turn between two points of the reduced grid then keeps its turns, where the wrapped
+// difference would lose them; a missing point still breaks the segment (fra_impulse_review.md, finding 2).
+function groupDelay(freqs, phaseDeg, continuous = false) {
     const n = freqs.length;
     const ok = i => i >= 0 && i < n && Number.isFinite(freqs[i]) && Number.isFinite(phaseDeg[i]);
     const out = new Array(n).fill(null);
@@ -21,7 +24,10 @@ function groupDelay(freqs, phaseDeg) {
         const a = ok(i - 1) ? i - 1 : i, b = ok(i + 1) ? i + 1 : i;
         if (a === b) continue;
         let dphi = 0;  // the phase from a to b, step by step
-        for (let k = a; k < b; ++k) dphi += wrap180(phaseDeg[k + 1] - phaseDeg[k]);
+        for (let k = a; k < b; ++k) {
+            const step = phaseDeg[k + 1] - phaseDeg[k];
+            dphi += continuous ? step : wrap180(step);
+        }
         const df = freqs[b] - freqs[a];
         if (df !== 0) out[i] = -dphi / (360 * df);
     }
@@ -34,7 +40,11 @@ function groupDelay(freqs, phaseDeg) {
 // at the critical phase, modulo 360 degrees) with its gain margin, -|H| in dB there. Crossings are found between
 // neighbouring finite points and placed by linear interpolation against log f, of the magnitude in dB and of the
 // phase step. The smallest of each margin is returned as phase and gain, null where the response has no crossing.
-function loopMargins(freqs, magDb, phaseDeg, criticalDeg) {
+// With `continuous` the phase is taken as given between neighbouring points (an unwrapped phase), and every critical
+// phase plus a whole number of turns that it passes is a phase crossover; by default the phase follows the shortest
+// arc, which misses a crossing when the phase moves by more than half a turn between points (fra_impulse_review.md,
+// finding 2).
+function loopMargins(freqs, magDb, phaseDeg, criticalDeg, continuous = false) {
     const gainCross = [], phaseCross = [];
     const ok = i => Number.isFinite(freqs[i]) && freqs[i] > 0 && Number.isFinite(magDb[i]) &&
         Number.isFinite(phaseDeg[i]);
@@ -42,17 +52,21 @@ function loopMargins(freqs, magDb, phaseDeg, criticalDeg) {
         if (!ok(i) || !ok(i + 1)) continue;
         const la = Math.log10(freqs[i]), lb = Math.log10(freqs[i + 1]);
         const ma = magDb[i], mb = magDb[i + 1];
-        // Follow the shortest arc from da to db. Both endpoints must stay on that same branch
-        // when testing for a zero crossing. A phase step beyond half a turn can hide a crossing.
-        const step = wrap180(phaseDeg[i + 1] - phaseDeg[i]);
+        // the phase step: as given for a continuous phase, else the shortest arc from one point to the next
+        const step = continuous ? phaseDeg[i + 1] - phaseDeg[i] : wrap180(phaseDeg[i + 1] - phaseDeg[i]);
         const da = wrap180(phaseDeg[i] - criticalDeg), db = da + step;
         if ((ma > 0 && mb <= 0) || (ma < 0 && mb >= 0)) {
             const t = ma / (ma - mb);
             gainCross.push({freq: 10 ** (la + t * (lb - la)), margin: wrap180(da + t * step)});
         }
-        if ((da > 0 && db <= 0) || (da < 0 && db >= 0)) {
-            const t = da / (da - db);
-            phaseCross.push({freq: 10 ** (la + t * (lb - la)), margin: -(ma + t * (mb - ma))});
+        // every critical phase plus a whole number of turns between da and db (only k = 0 can lie there for a step
+        // of the shortest arc)
+        for (let k = Math.ceil((Math.min(da, db) - 180) / 360); 360 * k - 180 <= Math.max(da, db) + 180; ++k) {
+            const ca = da - 360 * k, cb = db - 360 * k;
+            if ((ca > 0 && cb <= 0) || (ca < 0 && cb >= 0)) {
+                const t = ca / (ca - cb);
+                phaseCross.push({freq: 10 ** (la + t * (lb - la)), margin: -(ma + t * (mb - ma))});
+            }
         }
     }
     const least = list => list.length ? list.reduce((a, b) => (b.margin < a.margin ? b : a)) : null;
