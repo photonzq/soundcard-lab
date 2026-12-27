@@ -31,6 +31,8 @@ std::string announce_host_label() {
 
 bool announce_start(const AnnounceRequest& request, AnnounceLog log, std::string* why) {
 #ifdef SCM_NO_MDNS
+    (void)request;
+    (void)log;
     *why = "this gateway was built with mDNS switched off (SCM_MDNS=OFF)";
     return false;
 #else
