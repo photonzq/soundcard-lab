@@ -28,10 +28,11 @@ struct File {
 };
 
 using Folder = std::map<std::string, std::vector<File>>;
-// The data folder's reply (files.folder_message): a deletion's, of a recording or of a saved snapshot, tagged with the
-// page that asked (reply.h); g_error gives its level.
+// The last deletion or normalization reply stays in the state until another replaces it. Keep the request number
+// with that reply so a repeated state cannot reject another stream or a retry on the same page.
 GwReply g_folder_message;
 bool g_error = false;
+uint64_t g_norm_request = 0;
 std::set<std::string> g_pending_deletes;
 RecordWebSnapshots g_snapshots = nullptr;
 // The exports the WAV and HDF5 links run now (ui_audit.md, FIL-22): "SIDECAR|wav" or "SIDECAR|h5", SIDECAR the
@@ -171,7 +172,8 @@ int listing(mg_connection* conn, void*) {
     gw_lock();
     const auto folder = record_folder();
     Running exports = g_route_exports;  // the exports running now, the links' and the Record panel's
-    for (const auto& [sidecar, kind] : record_exports_now()) exports.insert(sidecar + "|" + kind);
+    const auto panel = record_exports_now();
+    for (const auto& [sidecar, kind] : panel) exports.insert(sidecar + "|" + kind);
     std::map<std::string, double> norm_shares;  // the normalized copies being made and their shares done
     for (const auto& [key, share] : g_norm_progress) norm_shares[key] = share->load();
     gw_unlock();
@@ -208,9 +210,13 @@ int listing(mg_connection* conn, void*) {
             yyjson_mut_obj_add_uint(d, item, "bytes", f.size);
             bytes += f.size;
         }
+        // record_busy blocks normalization across all streams of a recording during a Record panel export.
+        // Ordinary WAV/HDF5 links also set *_exporting but can run alongside normalization.
+        bool panel_exporting = false;
         for (const char* direction : {"input", "output", "filtered"}) {
             for (const auto& f : files) {
                 if (f.stream != direction || f.ext != ".json") continue;
+                if (!panel.empty() && panel.contains(path_join(folder, f.file))) panel_exporting = true;
                 const auto doc = rec_read_json(fs_text(f.path));
                 auto* side = yyjson_doc_get_root(doc.get());
                 // The CLI only publishes one sidecar per selected stream.
@@ -229,6 +235,7 @@ int listing(mg_connection* conn, void*) {
                 export_info(d, item, f, side, files, temps, folder, exports, norm_shares);
             }
         }
+        jset_bool(d, row, "panel_exporting", panel_exporting);
         yyjson_mut_obj_add_uint(d, row, "bytes", bytes);
     }
     const auto body = json_text(d, root);
@@ -399,6 +406,7 @@ bool record_web_delete(const Msg* m) {
 bool record_web_normalize(const Msg* m) {
     if (!mstr_is(m, "action", "normalize")) return false;
     const auto folder = record_folder(), file = mstr(m, "sidecar", "");
+    const uint64_t request = yyjson_get_uint(mget(m, "norm_request"));  // 0 for clients that omit it
     std::string name, stream, ext;
     const bool named = rec_file_parts(file, &name, &stream, &ext) && ext == ".json";
     const auto source = named ? rec_local_file(folder, file) : "";
@@ -406,13 +414,13 @@ bool record_web_normalize(const Msg* m) {
     if (source.empty() || !path_is_file(source) || record_busy(folder, name) ||
         g_pending_deletes.contains(path_join(folder, name)) || g_route_exports.contains(key)) {
         record_web_folder_say("Not normalized: choose a finished recording's stream whose copy is not being made.",
-                              true);
+                              true, request);
         return true;
     }
     g_route_exports.insert(key);
     auto share = std::make_shared<std::atomic<double>>(0.0);
     g_norm_progress[key] = share;
-    gw_spawn([folder, source, key, share, name, stream] {
+    gw_spawn([folder, source, key, share, name, stream, request] {
         gw_unlock();
         std::string error;
         RecNormalize r;
@@ -438,16 +446,17 @@ bool record_web_normalize(const Msg* m) {
             std::snprintf(done, sizeof done, "Made %s: gain %+.2f dB, sample peak %.2f dBFS to %.2f dBFS.",
                           path_name(r.out).c_str(), r.gain_db, 20.0 * std::log10(r.peak), kRecNormTargetDb);
         // the task keeps the origin of the request that spawned it (gw_spawn), so the reply answers that page
-        record_web_folder_say(error.empty() ? std::string(done) : "Not normalized: " + error, !error.empty());
+        record_web_folder_say(error.empty() ? std::string(done) : "Not normalized: " + error, !error.empty(), request);
     });
     return true;
 }
 
 void record_web_set_snapshots_hook(RecordWebSnapshots fill) { g_snapshots = fill; }
 
-void record_web_folder_say(const std::string& text, bool error) {
+void record_web_folder_say(const std::string& text, bool error, uint64_t norm_request) {
     g_folder_message = text;
     g_error = error;
+    g_norm_request = norm_request;
     G->state_dirty = true;
 }
 
@@ -455,4 +464,5 @@ void record_web_state(yyjson_mut_doc* d, yyjson_mut_val* files) {
     if (g_folder_message.empty()) return;
     jset_reply(d, files, "folder_message", g_folder_message, "files.folder_message");
     jset_str(d, files, "folder_level", g_error ? "error" : "ok");
+    if (g_norm_request) yyjson_mut_obj_add_uint(d, files, "norm_request", g_norm_request);
 }

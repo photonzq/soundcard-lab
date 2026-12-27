@@ -7,7 +7,7 @@
 // since when the tables are old while the listing cannot be read; and the Presets table (framework_plan.md,
 // Section 86.13): its rows, links and Delete, and a refused Delete on the folder's line; and a stream's normalized copy
 // (framework_plan.md, Section 164.4): its button, the message a click sends, its share done while it is made and its
-// link. No browser and no gateway are used.
+// link, the handling of refusals by request and the order of overlapping polls. No browser and no gateway are used.
 //
 //     node frontend/checks/files_page_check.js
 "use strict";
@@ -48,6 +48,7 @@ class FakeSocket {
     send(m) { sent.push(JSON.parse(m)); }
 }
 FakeSocket.OPEN = 1;
+const intervals = new Map();  // drive the page's clock by hand, including a busy third tick
 const sandbox = {
     console, JSON, Object, Array, Math, Number, String, Map, parseInt, isFinite, Date,
     document: {getElementById: id => elements[id] || null, activeElement: null},
@@ -55,7 +56,7 @@ const sandbox = {
     WebSocket: FakeSocket,
     fetch: async () => ({ok: false}),  // the listing is given to showListing directly below
     setTimeout: () => 0,
-    setInterval: () => 0,
+    setInterval: (fn, ms) => intervals.set(ms, fn),
     confirm: text => { confirms.push(text); return true; },
 };
 const summaryAtLoad = elements["snap-opts-sum"].textContent;
@@ -268,11 +269,14 @@ check("the normalized copy: a Normalize button that names the stream's sidecar (
       rowOf().includes('<button type="button" data-act="normalize" data-side="rec-x_input.json"') &&
       rowOf().includes(">Normalize</button>") ? 1 : 0, 1, 0);
 const sentBefore = sent.length, confirmsBefore = confirms.length;
-run("onFolderClick")({target: {dataset: {act: "normalize", side: "rec-x_input.json"}}});
+const clickNorm = (side = "rec-x_input.json") => run("onFolderClick")({target: {dataset: {act: "normalize", side}}});
+clickNorm();
 const normAsk = sent[sent.length - 1];
 check("  a click sends files/normalize with the sidecar and asks nothing (1 = yes)",
       sent.length === sentBefore + 1 && normAsk.type === "files" && normAsk.action === "normalize" &&
-      normAsk.sidecar === "rec-x_input.json" && confirms.length === confirmsBefore ? 1 : 0, 1, 0);
+      normAsk.sidecar === "rec-x_input.json" && normAsk.norm_request > 0 && confirms.length === confirmsBefore ? 1 : 0, 1, 0);
+clickNorm();
+check("  a repeat click before the first redraw sends nothing", sent.length - sentBefore, 1, 0);
 show(NORM);
 check("  then its progress in the button's place until the listing shows the copy (1 = yes)",
       /Normalize <span class="fw" style="width:3ch">-<\/span> %/.test(rowOf()) &&
@@ -282,6 +286,14 @@ Object.assign(normMaking.recordings[0].streams[0], {norm_making: true, norm_done
 show(normMaking);
 check("  the share done from the listing, in a fixed box (1 = yes)",
       /Normalize <span class="fw" style="width:3ch">73<\/span> %/.test(rowOf()) ? 1 : 0, 1, 0);
+const closing = JSON.parse(JSON.stringify(normMaking));
+closing.recordings[0].streams[0].norm_done = 1;
+sandbox.Date = class extends Date { static now() { return Date.now() + 120000; } };
+show(closing);
+check("  two minutes later, 100% still waits for publication (1 = yes)",
+      rowOf().includes('width:3ch">100</span> %') && !rowOf().includes(".norm.wav\" download") &&
+      !rowOf().includes(">Normalize</button>") ? 1 : 0, 1, 0);
+sandbox.Date = Date;
 const normMade = JSON.parse(JSON.stringify(NORM));
 Object.assign(normMade.recordings[0].streams[0], {norm: true,
     norm_note: "Normalized copy of rec-x_input.f32: gain +39.00 dB, sample peak -40.00 dBFS to -1.00 dBFS"});
@@ -290,8 +302,102 @@ check("  once made, a link that downloads it, the gain in its title (1 = yes)",
       rowOf().includes('<a href="/api/download/rec-x_input.norm.wav" download title="Normalized copy of ' +
                        'rec-x_input.f32: gain +39.00 dB') && rowOf().includes(">Normalized WAV</a>") ? 1 : 0, 1, 0);
 
+// Panel exports block every stream of the recording. A link exporting the same WAV does not.
+const pair = JSON.parse(JSON.stringify(NORM));
+const rec = pair.recordings[0];
+rec.streams[0].wav_exporting = true;
+rec.streams.push({...rec.streams[0], stream: "output", sidecar: "rec-x_output.json", wav_exporting: false});
+rec.panel_exporting = true;
+show(pair);
+check("  both streams wait for a panel export", (rowOf().match(/disabled title="Wait for the Record panel/g) || []).length, 2, 0);
+rec.panel_exporting = false;
+show(pair);
+check("  a link's export permits normalization", (rowOf().match(/data-act="normalize"/g) || []).length, 2, 0);
+
+// Two streams can be pending together. Replay the last state after a retry, as a live gateway does.
+vm.runInContext(fs.readFileSync(path.join(WEB, "replies.js"), "utf8"), sandbox);
+socket.onmessage({data: JSON.stringify({type: "page", id: 4})});
+const refuseNorm = (id, page = 4) => socket.onmessage({data: JSON.stringify({type: "state",
+    replies: {"files.folder_message": page}, files: {...FILES, folder_level: "error", norm_request: id,
+        folder_message: "Not normalized: every sample is 0."}})});
+clickNorm();
+const first = sent[sent.length - 1].norm_request;
+clickNorm("rec-x_output.json");
+show(pair);
+refuseNorm(first, 9);
+check("  another page's refusal leaves both pending", run("normalizing.size"), 2, 0);
+refuseNorm(first);
+check("  a refusal restores just that button immediately, without another poll (1 = yes)",
+      rowOf().includes('data-side="rec-x_input.json" title="Adds') && run("normalizing.has('rec-x_output.json')") &&
+      !rowOf().includes('data-side="rec-x_output.json" title="Adds') && /^Not normalized/.test($("files-msg").textContent)
+          ? 1 : 0, 1, 0);
+clickNorm();
+const retry = sent[sent.length - 1].norm_request;
+show(pair);
+refuseNorm(first);
+check("  the previous refusal cannot cancel the retry or repeat the message (1 = yes)",
+      first !== retry && run("normalizing.size") === 2 && !$("files-msg").textContent ? 1 : 0, 1, 0);
+refuseNorm(retry);
+check("  a new refusal with the same text is shown (1 = yes)",
+      run("normalizing.size") === 1 && /^Not normalized/.test($("files-msg").textContent) ? 1 : 0, 1, 0);
+socket.onmessage({data: JSON.stringify({type: "state", files: FILES})});
+show(normMade);
+
+async function pollChecks() {
+    const tick = intervals.get(1000);
+    let polls = 0;
+    sandbox.fetch = async url => { if (url === "/api/files") polls++; return {ok: false}; };
+    tick(); tick(); tick();
+    check("  idle, one poll in three seconds", polls, 1, 0);
+    show(normMaking);  // task discovered on the server, no click on this page
+    tick(); tick(); tick();
+    check("  during conversion, one poll each second including the third", polls, 4, 0);
+    show(normMade);
+    tick(); tick();
+    check("  after publication, back to the idle interval", polls, 4, 0);
+
+    // A worker can also fail after its progress has appeared. The page should request fresh state immediately
+    // and leave the error visible, even when the next timer tick is still a second away.
+    show(NORM);
+    clickNorm();
+    show(normMaking);
+    sandbox.fetch = async url => ({ok: url === "/api/files", json: async () => NORM});
+    refuseNorm(sent[sent.length - 1].norm_request);
+    await new Promise(setImmediate);
+    check("  a worker failure refreshes the button without waiting for a tick (1 = yes)",
+          rowOf().includes(">Normalize</button>") && /^Not normalized/.test($("files-msg").textContent) ? 1 : 0, 1, 0);
+    socket.onmessage({data: JSON.stringify({type: "state", files: FILES})});
+
+    // Hold the older JSON body even though its HTTP headers have arrived. No part of the old batch may
+    // overwrite the newer one. A late network error must also leave the fresh listing marked reachable.
+    let release, fail;
+    const slowBody = new Promise(resolve => { release = resolve; });
+    const lateError = new Promise((_, reject) => { fail = reject; });
+    const batch = (files, item) => async url => ({ok: true, json: async () =>
+        url === "/api/files" ? files : {items: [{file: item}], calibrations: [{file: item}]}});
+    sandbox.fetch = batch(normMaking, "current");
+    const current = run("refresh()");
+    sandbox.fetch = batch(slowBody, "old");
+    const slow = run("refresh()");
+    await current;
+    check("  a newer poll still waiting for its data allows progress to advance (1 = yes)",
+          rowOf().includes('width:3ch">73</span> %') ? 1 : 0, 1, 0);
+    sandbox.fetch = () => lateError;
+    const stale = run("refresh()");
+    sandbox.fetch = batch(normMade, "new");
+    await run("refresh()");
+    release(normMaking);
+    fail(new Error("late failure"));
+    await Promise.all([slow, stale]);
+    check("  a late response cannot undo the link or change the other tables (1 = yes)",
+          rowOf().includes(">Normalized WAV</a>") &&
+          run("[presetList, dataList, calList].every(list => list[0].file === 'new')") ? 1 : 0, 1, 0);
+    check("  a late error leaves a newer success reachable (1 = yes)", !$("files-msg").textContent ? 1 : 0, 1, 0);
+}
+
 // ---- the folder's tables while the listing cannot be read: since when they are old (interfaces.md, Section 8.3) ----
 async function listingChecks() {
+    await pollChecks();
     sandbox.fetch = async () => { throw new TypeError("Failed to fetch"); };
     await run("refresh()");
     const t = $("files-msg").textContent;

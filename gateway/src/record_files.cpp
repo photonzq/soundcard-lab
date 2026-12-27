@@ -1278,6 +1278,8 @@ bool rec_normalize(const std::string& sidecar, const std::string& out_given, dou
         return false;
     }
     std::vector<float> in(chunk / 4);
+    // Each pass reads in_bytes, so it accounts for half the progress even though the output uses three bytes
+    // per sample. A share of 1 means the last block was written. The download still waits for close and rename.
     const auto report = [&](double share) {
         if (progress) progress(std::min(1.0, std::max(0.0, share)));
     };

@@ -5,10 +5,10 @@
 //
 // The snapshots' history and options travel in the gateway's state (field `files`) and change with `files` messages;
 // the folder's contents come from GET /api/files, its presets from GET /api/presets and your files from
-// GET /api/data/files, read every three seconds and after each change (a preset's Delete is a `preset` message;
-// framework_plan.md, Section 86.13; an upload is POST /api/data/upload, Section 86.18). Downloads are plain
-// links to the gateway (/api/trace, /api/download, /api/zip, /api/wav), so the browser saves them in its download
-// folder as it saves any file.
+// GET /api/data/files, read every three seconds (every second during conversion) and after each change. A preset's
+// Delete is a `preset` message (framework_plan.md, Section 86.13), an upload is POST /api/data/upload (Section 86.18).
+// Downloads are plain links to the gateway (/api/trace, /api/download, /api/zip, /api/wav), so the browser
+// saves them in its download folder as it saves any file.
 //
 // Each panel answers on its own line (interfaces.md, Section 8.3; ui_audit.md, FIL-10): the Snapshots panel on
 // #snap-msg with the gateway's `files.message`, the data folder on #files-msg, beside its tables, with the gateway's
@@ -176,6 +176,8 @@ function showSnapLine() {
 function showFiles(f, m) {
     fstate = f;
     fmsg = m;
+    if (f.folder_level === "error" && f.norm_request && ScmReplies.mine(m, "files.folder_message"))
+        normalizationFailed(f.norm_request);
     // the boxes show what the gateway saves at every state (usability review 3.4): a change made on another page, or the
     // gateway's falling back to CSV when both are unticked, shows here; a box the user is on keeps its tick
     const keep = el => document.activeElement === el;
@@ -243,18 +245,22 @@ function exportCell(name, s, kind) {
 // Normalize asks the gateway to add NAME_STREAM.norm.wav to the recording, 24-bit, one gain for all its channels that
 // brings its largest sample to −1 dBFS; the recording's own files stay as they are. While the copy is made, its share
 // done stands in the button's place, as an export's does; once it is there, a link downloads it, the gain in its
-// title. A click marks the stream until the listing shows the copy being made or made, or for 5 s (a refusal is said
-// on the folder's line).
-const normalizing = new Map();  // sidecar -> when this page asked for its copy
+// title. The 5 s grace period covers a click awaiting acknowledgement. Once the gateway reports the task, only
+// the listing tells us how long it runs. Other pages can start tasks too.
+const normalizing = new Map();  // sidecar -> {request, at, seen} for clicks on this page
+let nextNormRequest = 0;
 
-function normCell(s) {
+function normCell(s, blocked) {
     const file = s.sidecar.replace(/\.json$/, ".norm.wav");
+    // The last block can reach 100% before close and rename succeed. Only a published file gets a link.
     if (s.norm) return link(`/api/download/${file}`, "Normalized WAV", s.norm_note || file);
     if (s.norm_making || normalizing.has(s.sidecar)) {
         const pct = s.norm_making && typeof s.norm_done === "number" ? String(Math.floor(100 * s.norm_done)) : "-";
-        return `<span style="white-space: nowrap" title="${esc(`Writing ${file} into the data folder`)}">Normalize ` +
+        const title = `Preparing ${file}. The download link will appear when the file is ready.`;
+        return `<span style="white-space: nowrap" title="${esc(title)}">Normalize ` +
                `<span class="fw" style="width:3ch">${pct}</span> %</span>`;
     }
+    if (blocked) return `<button type="button" disabled title="${esc(blocked)}">Normalize</button>`;
     return `<button type="button" data-act="normalize" data-side="${esc(s.sidecar)}" ` +
            `title="${esc(`Adds ${file} to the recording, its largest sample at −1 dBFS`)}">Normalize</button>`;
 }
@@ -263,9 +269,23 @@ function followNormalizing() {
     if (!listing || !normalizing.size) return;
     const streams = new Map();
     for (const r of listing.recordings) for (const s of r.streams) streams.set(s.sidecar, s);
-    for (const [side, at] of [...normalizing.entries()]) {
+    for (const [side, pending] of normalizing) {
         const s = streams.get(side);
-        if (!s || s.norm || s.norm_making || Date.now() - at > 5000) normalizing.delete(side);
+        if (s?.norm_making && !s.norm) pending.seen = true;
+        else if (!s || s.norm || pending.seen || Date.now() - pending.at > 5000) normalizing.delete(side);
+    }
+}
+
+// State messages repeat the last folder reply. Match the click as well as the page, even if the user retries
+// the same file or two streams fail with identical text. A worker failure can follow a listing still showing
+// progress, so ask for a fresh listing then. An immediate refusal can restore the button from the current one.
+function normalizationFailed(request) {
+    for (const [side, pending] of normalizing) {
+        if (pending.request !== request) continue;
+        normalizing.delete(side);
+        if (pending.seen) refresh();
+        else if (listing) showListing(listing);
+        return;
     }
 }
 
@@ -287,17 +307,11 @@ function followExports() {
 }
 
 // The data folder's line (#files-msg, beside the folder's tables and above them, out of their scroll; two lines of
-// room, cut with an ellipsis by style.css, the full text as its title). In this order: the page's own note (a Delete
-// that could not be sent); the gateway's reply to this page's own deletion (files.folder_message; replies.js), a
-// refusal only, at the level "error" (record_web.cpp: "Choose a finished recording that is available to delete.", "No
-// recording NAME in the data folder.", "NAME is still recording; stop it first.", a removal that failed;
-// files_data.cpp: "No snapshot NAME in the data folder."), until the page's next action in the folder; since when the
-// listing has not come, while it cannot be read ("no data since hh:mm:ss: the gateway is not reachable"); an export
-// this page asked for that ended without its file, until the next action in the folder. The plain "Deleted recording
-// NAME (N files)." and "Deleted snapshot NAME." are not shown (ui_audit.md, FIL-10, FIL-12); an export's progress is in
-// its recording's row.
+// room, cut with an ellipsis by style.css, the full text as its title). Show a request that could not be sent first,
+// then a refusal of this page's deletion or normalization, a stale listing, or a failed export, in that order.
+// The recording row itself shows progress and the finished file (ui_audit.md, FIL-10, FIL-12).
 let listingAt = Date.now(), listingStale = null;  // when the last listing came; since when none has (null: it comes)
-let folderDismissed = null;  // a refusal shown when the user next acted in the folder (an export link), hidden since
+let folderDismissed = null;  // dismissed text, or the previous normalization request number during a retry
 
 function folderReply() {
     const f = fstate;
@@ -314,7 +328,8 @@ function folderReply() {
     const im = cimsg?.impedance;
     const it = im && im.levels?.sets === "error" && /^The set was not deleted/.test(im.messages?.sets || "") &&
         ScmReplies.mine(cimsg, "impedance.messages.sets") ? im.messages.sets : "";
-    if (t && f.folder_level === "error" && t !== folderDismissed) return t;
+    if (t && f.folder_level === "error" && t !== folderDismissed &&
+        (!f.norm_request || f.norm_request !== folderDismissed)) return t;
     for (const x of [pt, ct, it]) if (x && x !== folderDismissed) return x;
     return "";
 }
@@ -336,6 +351,10 @@ function showListing(d) {
     // latter disabled while the recording runs), so that no column changes its width as a running recording grows or
     // ends (ui_audit.md, FIL-7); the Streams cell says "recording" while it runs. The action cells keep the text font.
     const recs = d.recordings.map(r => {
+        // A Record panel export occupies the whole recording, including its other streams. Existing downloads
+        // and the progress of a conversion already underway stay available.
+        const blocked = r.running ? "Wait for the recording to finish" :
+            r.panel_exporting ? "Wait for the Record panel export to finish" : "";
         const streams = r.streams.map(s => {
             const ended = s.phase === "ended";
             const t = `${esc(s.stream)}: ` + (ended ?
@@ -344,7 +363,7 @@ function showListing(d) {
                 (s.frames_missed ? `, <span class="status-warning">${esc(s.frames_missed)} frames missed</span>` : "") :
                 "recording");
             const files = !ended ? "" : " " + exportCell(r.name, s, "wav") +
-                (d.hdf5 ? " " + exportCell(r.name, s, "h5") : "") + " " + normCell(s);
+                (d.hdf5 ? " " + exportCell(r.name, s, "h5") : "") + " " + normCell(s, blocked);
             return `<div>${t}${files}</div>`;
         }).join("");
         const act = link(`/api/zip/recording/${r.name}`, "Zip", "Every file of this recording in one zip") + " " +
@@ -491,29 +510,40 @@ async function upload() {
 
 // The listing; when it cannot be fetched, the folder's line says since when the tables are old (interfaces.md,
 // Section 8.3: no page shows old data as if it were live).
+// The periodic poll, clicks and manual refresh can overlap. Parse all four responses before changing any table,
+// then ignore a batch (including a failure) if a newer one has already finished. Comparing with the last *started*
+// request instead could starve the display on a connection slower than the poll interval.
+let refreshStarted = 0, refreshApplied = 0;
+async function readListing(url) {
+    const r = await fetch(url, {cache: "no-store"});
+    return r.ok ? r.json() : null;
+}
+
 async function refresh() {
+    const seq = ++refreshStarted;
     try {
-        const [r, rp, rd, rc] = await Promise.all([fetch("/api/files", {cache: "no-store"}),
-                                                   fetch("/api/presets", {cache: "no-store"}),
-                                                   fetch("/api/data/files", {cache: "no-store"}),
-                                                   fetch("/api/calibrations", {cache: "no-store"})]);
-        if (rc.ok) {
-            const c = await rc.json();
+        const [files, presets, data, c] = await Promise.all(
+            ["/api/files", "/api/presets", "/api/data/files", "/api/calibrations"].map(readListing));
+        if (seq < refreshApplied) return;
+        refreshApplied = seq;
+        if (c) {
             calList = c.calibrations || [];
             setList = c.fixture_sets || [];
             showCalFiles();
         }
-        if (rp.ok) presetList = (await rp.json()).items || [];
-        if (rd.ok) {
-            dataList = (await rd.json()).items || [];
+        if (presets) presetList = presets.items || [];
+        if (data) {
+            dataList = data.items || [];
             showDataFiles();
         }
-        if (r.ok) {
-            showListing(await r.json());
+        if (files) {
+            showListing(files);
             listingAt = Date.now();
             listingStale = null;
         }
     } catch (e) {
+        if (seq < refreshApplied) return;
+        refreshApplied = seq;
         if (listingStale === null) listingStale = listingAt;
     }
     showFolderLine();
@@ -576,9 +606,12 @@ function onFolderClick(ev) {
         return;
     }
     if (b.dataset.act === "normalize") {  // a stream's normalized copy (framework_plan.md, Section 164.4): no question
-        folderDismissed = null;
-        if (!send({type: "files", action: "normalize", sidecar: b.dataset.side}, "folder")) return;
-        normalizing.set(b.dataset.side, Date.now());
+        const side = b.dataset.side;
+        if (normalizing.has(side)) return;
+        const request = ++nextNormRequest;
+        if (!send({type: "files", action: "normalize", sidecar: side, norm_request: request}, "folder")) return;
+        folderDismissed = fstate?.norm_request || null;
+        normalizing.set(side, {request, at: Date.now(), seen: false});
         setTimeout(() => { if (listing) showListing(listing); }, 0);
         setTimeout(refresh, 500);
         return;
@@ -657,5 +690,10 @@ if (typeof sessionStorage !== "undefined") {
 }
 connect();
 refresh();
-setInterval(refresh, 3000);
-setInterval(() => { if (exporting.size) refresh(); }, 1000);  // an export's progress, every second while one runs
+// Use one clock so a busy third tick sends only one poll. A reload loses the local map, but the listing still
+// reports any normalization in progress, including one started in another browser.
+let pollTick = 0;
+setInterval(() => {
+    if (++pollTick % 3 === 0 || exporting.size || normalizing.size ||
+        listing?.recordings.some(r => r.panel_exporting || r.streams.some(s => s.norm_making))) refresh();
+}, 1000);

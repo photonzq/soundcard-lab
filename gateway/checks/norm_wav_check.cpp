@@ -380,10 +380,23 @@ static yyjson_val* listed_stream(yyjson_doc* doc, const std::string& name, const
     return nullptr;
 }
 
-static std::string folder_message() {
+static std::string state_message() {
     gw_lock();
     const std::string st = gw_state_message();
     gw_unlock();
+    return st;
+}
+
+static uint64_t norm_request(const std::string& st) {
+    yyjson_doc* d = yyjson_read(st.data(), st.size(), 0);
+    auto* files = d ? yyjson_obj_get(yyjson_doc_get_root(d), "files") : nullptr;
+    const auto request = yyjson_get_uint(yyjson_obj_get(files, "norm_request"));
+    if (d) yyjson_doc_free(d);
+    return request;
+}
+
+static std::string folder_message() {
+    const auto st = state_message();
     yyjson_doc* d = yyjson_read(st.data(), st.size(), 0);
     const char* t = d ? yyjson_get_str(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "files"),
                                                       "folder_message")) : nullptr;
@@ -414,9 +427,10 @@ static void gateway(const fs::path& dir, int port) {
 
     // two requests at once: the second refused while the first runs (both handled under one hold of the lock)
     Msg a, b;
-    const std::string ask = "{\"type\": \"files\", \"action\": \"normalize\", \"sidecar\": \"web_input.json\"}";
+    const std::string ask = R"({"type":"files","action":"normalize","sidecar":"web_input.json","norm_request":1})";
+    const std::string retry = R"({"type":"files","action":"normalize","sidecar":"web_input.json","norm_request":2})";
     msg_parse(ask.data(), ask.size(), &a);
-    msg_parse(ask.data(), ask.size(), &b);
+    msg_parse(retry.data(), retry.size(), &b);
     a.page = b.page = 3;
     gw_lock();
     gw_handle("files", &a);
@@ -428,6 +442,7 @@ static void gateway(const fs::path& dir, int port) {
     check_yes("a second request for the same copy while one runs refused",
               st2.find("Not normalized: choose a finished recording's stream whose copy is not being made.") !=
                   std::string::npos);
+    check_yes("  the refusal identifies the second click", norm_request(st2) == 2);
     bool made = false;
     for (int k = 0; k < 200 && !made; ++k) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -435,6 +450,7 @@ static void gateway(const fs::path& dir, int port) {
     }
     check_text("the reply once made", folder_message(),
                "Made web_input.norm.wav: gain +39.00 dB, sample peak -40.00 dBFS to -1.00 dBFS.");
+    check_yes("  completion still identifies the first click", norm_request(state_message()) == 1);
     l = http(port, "GET", "/api/files");
     doc = yyjson_read(l.body.data(), l.body.size(), 0);
     s = doc ? listed_stream(doc, "web", "input") : nullptr;
@@ -469,7 +485,7 @@ static void gateway(const fs::path& dir, int port) {
     check_yes("the recording's Zip holds the copy", zip.status == 200 &&
                                                        zip.body.find("web_input.norm.wav") != std::string::npos);
 
-    handle("files", "{\"type\": \"files\", \"action\": \"normalize\", \"sidecar\": \"busy_input.json\"}");
+    handle("files", R"({"type":"files","action":"normalize","sidecar":"busy_input.json","norm_request":3})");
     bool said = false;
     for (int k = 0; k < 200 && !said; ++k) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -477,8 +493,11 @@ static void gateway(const fs::path& dir, int port) {
     }
     check_text("a recording that has not ended refused", folder_message(),
                "Not normalized: the recording has not ended.");
+    check_yes("  a failure on the worker identifies its click", norm_request(state_message()) == 3);
     check_yes("  no copy of it", !fs::exists(dir / "busy_input.norm.wav"));
 
+    handle("files", R"({"type":"files","action":"delete_recording","name":""})");
+    check_yes("  a deletion clears the normalization request number", norm_request(state_message()) == 0);
     handle("files", "{\"type\": \"files\", \"action\": \"delete_recording\", \"name\": \"web\"}");
     bool gone = false;
     for (int k = 0; k < 200 && !gone; ++k) {
