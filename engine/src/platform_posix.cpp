@@ -80,6 +80,14 @@ bool plat_process_alive(uint32_t pid) {
     return kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
 }
 
+#if defined(__ANDROID__)
+// Android: no instance lock (framework_plan.md, Section 159.48, the user's choice L2). bionic has no shm_open;
+// Android keeps one instance of the app's engine service, which refuses a second start, and an engine started
+// from adb's shell stops at the hub, whose name a running engine holds (shm_android.cpp, Section 159.17).
+int plat_lock_take(const char*, char*, size_t) { return 1; }
+bool plat_lock_held(const char*) { return false; }
+bool plat_lock_taken_by(const char*, uint32_t) { return false; }
+#else
 int plat_lock_take(const char* name, char* err, size_t errlen) {
     // shm_open opens the file /dev/shm/<name without its slash> close-on-exec, so that no program this one starts
     // keeps the lock after it ends (flock's lock belongs to the open file, which a child's copy of the descriptor
@@ -124,6 +132,7 @@ bool plat_lock_taken_by(const char* name, uint32_t pid) {
     close(fd);
     return n > 0 && std::strtoul(text, nullptr, 10) == pid;
 }
+#endif  // __ANDROID__
 
 bool plat_init(std::atomic<int>* stop, char*, size_t) {
     g_stop_flag = stop;

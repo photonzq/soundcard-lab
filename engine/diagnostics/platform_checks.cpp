@@ -266,6 +266,7 @@ static void check_instance_names() {
     check("engine_dir_name() back at instance 1", std::strcmp(engine_dir_name(), base) == 0 ? 1 : 0, 1, 0);
 }
 
+#if !defined(__ANDROID__)  // Android has no instance lock (framework_plan.md, Section 159.48)
 // The instance's lock (framework_plan.md, Section 161, case A), under a name of this run's own: free before anyone
 // takes it, taken, marked with this process, then held against a second taker and the launcher's test, both from
 // another thread (on Windows a mutex's owner could take it again).
@@ -291,6 +292,7 @@ static void check_instance_lock() {
     shm_unlink(name);  // the check's own lock file; an engine's stays for the next engine of its instance
 #endif
 }
+#endif
 
 static void check_engine_directory() {
     char err[160] = {};
@@ -443,9 +445,10 @@ int main(int argc, char** argv) {
     check_shared_memory();
     check_instance_names();
     check_engine_directory();
-    check_instance_lock();
 #if defined(__ANDROID__)
-    check_hub();
+    check_hub();  // and no instance lock to check (Section 159.48)
+#else
+    check_instance_lock();
 #endif
 #if !defined(_WIN32)
     check_signals();
