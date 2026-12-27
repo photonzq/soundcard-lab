@@ -98,8 +98,8 @@ app's files show the rest.
 - The trial rules out a Stop button disabled because the activity cannot see the programs' processes: the activity
   found the processes of both runs and named them, and reported as not found only the two processes of the first
   trial's run, which the installation of the new APK had ended.
-- The recording's files were no longer in the app's folder when the files were read, so its sidecar, with
-  `synchronized` null, is still to be seen.
+- The recording's files were no longer in the app's folder when the files were read, since the user had deleted them
+  on the Files page, so its sidecar, with `synchronized` null, is still to be seen.
 
 **Two of the new lines are to be read with care.**
 
