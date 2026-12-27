@@ -796,6 +796,9 @@ bool fra_handle(const char* kind, const Msg* m) {
         if (imp_copy.has_unfilter) fra_gate_divide(&gr, imp_copy.unfilter);
         if (g_cal && g_cal->gate_correct) g_cal->gate_correct(&gr, imp_copy);
 
+        // The revision belongs to the requesting page. The shared cache below takes the last FFT
+        // to finish, even if polling replaced the impulse while the lock was released. Successive
+        // partial averages share a run ID but have different g_impulse_number values.
         // Save the gated response (without revision) for snapshots / Files page, and send with revision to the page.
         {
             yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);

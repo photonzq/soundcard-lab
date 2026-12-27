@@ -5024,6 +5024,62 @@ static void check_alignment_table(const char* label, const FraRun& run, double g
     check(name, worst_deg, 0.0, 0.1);
 }
 
+// An external trigger right after Align delay on the same run (fra_impulse_review.md, finding 3): its impulse is
+// published, with the new run's ID, although the run before was an alignment, which publishes nothing.
+static void check_external_after_align() {
+    std::printf("FRA: an external trigger right after Align delay publishes its impulse (fra_impulse_review.md, 3)\n");
+    const FraSettings cfg = {1000.0, 5000.0, -20.0, 0.07, 0.24, 5, 0, 0, -1, false, false, 0.0, 0.0, 0u, 0u, 0.0, 1u};
+    const FraStreamKeys keys = {1, 2, 1, 1};
+    FraLoop loop;
+    FraRun run;
+    uint64_t first = 0;
+    const char* why = loop.align(run, cfg, 0.5, keys, &first);
+    check("Align delay: complete (1 = yes)", why == nullptr && run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+    ResultSlotRequest req[kLiveSlots];
+    live_slot_requests(0, 2, 1000, 8192, req);
+    const uint64_t res_bytes = results_layout_bytes(req, kLiveSlots);
+    void* res = ::operator new(static_cast<size_t>(res_bytes), std::align_val_t(4096));
+    std::memset(res, 0, static_cast<size_t>(res_bytes));
+    results_init(res, res_bytes, req, kLiveSlots, 1);
+    FraSettings ext = cfg;
+    ext.swept = true;
+    ext.excitation = 6;
+    ext.low_hz = 100.0;
+    ext.high_hz = 10000.0;
+    ext.sweep_s = 5.0;  // the timeout
+    ext.tail_s = 0.05;
+    ext.trigger_level = 0.1;
+    why = fra_start_external(run, ext, loop.in.v);
+    check("external trigger: started (1 = no refusal)", why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+    const uint64_t ext_id = run.id;
+    // The input: silence written for a while, so that the run's first look at the ring comes before the pulse, then a
+    // pulse of 0.5 on input 1 and the tail after it.
+    std::vector<float> packet(2 * 240);
+    uint64_t pulse_at = 0;
+    for (int p = 0; p < 140; ++p) {
+        std::fill(packet.begin(), packet.end(), 0.0f);
+        if (p == 100) {
+            pulse_at = ring_write_count(&loop.in.v.ring) + 10;
+            packet[2 * 10] = 0.5f;
+        }
+        ring_write(&loop.in.v.ring, packet.data(), 240);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    for (int k = 0; k < 500 && fra_active(run); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    fra_poll(run, loop.q, res);
+    check("external trigger: complete (1 = yes)", run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+    ResultBuffer hdr;
+    std::vector<float> vals(2 * kImpulseMaxFrames);
+    const uint64_t number = results_read(res, kImpulseSlot, &hdr, vals.data(), vals.size());
+    ImpulseResultInfo info{};
+    std::memcpy(&info, reinterpret_cast<const uint8_t*>(&hdr) + 152, sizeof(info));
+    check("external trigger: its impulse published (1 = a result in the slot)", number > 0 ? 1.0 : 0.0, 1.0, 0.0);
+    check("  with the external run's ID (1 = yes)", number > 0 && info.run_id == ext_id ? 1.0 : 0.0, 1.0, 0.0);
+    check("  the pulse at the trigger, 0.1 s from the first frame (value)",
+          number > 0 && hdr.first_index + 4800 == pulse_at ? vals[4800] : -1.0, 0.5, 0.0);
+    ::operator delete(res, std::align_val_t(4096));
+}
+
 static void check_fra_alignment() {
     std::printf("FRA delay alignment: a stepped run without a reference input keeps its pilot's alignment for the next "
                 "on the same streams, which plays no pilot; Align delay; the pilot found at quality >= 6 / sqrt(N)\n");
@@ -6358,6 +6414,7 @@ int main() {
     check_fra_generator_filter();
     check_fra_replies();
     check_fra_alignment();
+    check_external_after_align();
     check_fra_dwell_per_point();
     check_refine();
     check_fra_refinement();

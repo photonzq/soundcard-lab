@@ -1046,6 +1046,8 @@ function requestGate() {
     if (!gate.reportValidity()) return false;
     const startMs = Number(el("gate-start").value), endMs = Number(el("gate-end").value);
     const peakMs = impulse.peak_frame * 1000 / impulse.sample_rate;
+    // Keep offsets from the peak for the next measurement, but send signed times from frame zero
+    // for this one. The phase-origin switch changes only the reported phase, never the gate edges.
     lastGate = {start: startMs - peakMs, end: endMs - peakMs, taper: Number(el("gate-taper").value),
                 atPeak: el("at-peak").checked};
     socket.send(JSON.stringify({type: "fra", action: "gate", run: impulse.run, revision: ++gateRevision,
@@ -2463,6 +2465,8 @@ function drawResponse(due) {
                 return item.rows.slice(0, rDual ? 2 : 1).map((row, i) => {
                     let v;
                     if (delay) {  // seconds, from the phase (fra_math.js); smoothed as the magnitude is
+                        // This uses the wrapped row even for an impulse. The gateway's dense-grid unwrapping
+                        // survives in unwrapped_phase_deg below, but groupDelay wraps each difference again.
                         v = groupDelay(f, r.rows[row]);
                         if (smooth > 0) v = smoothFractionalOctaveLinear(f, v, smooth);
                     } else if (phase && !wrapped) {

@@ -6889,11 +6889,11 @@ The page sends the message when any of these change, and Clear persistence sends
 
 **Gateway to engine.** One code 39 per distinct level range among the channels (usually one), the last with a new tag,
 at the gateway's `--persist-rate` (10 pictures a second by default).
-The gateway sends the settings again after a scope setting that differs from the one the picture was started under
-(the trigger, span, position or trigger mode chosen; not Single's arming, nor the points asked for), so that a new
-trigger, span or mode starts the picture again as on an oscilloscope, while Single trace, Run and Stop alone leave it
-and single traces build up one by one (plan Section 81.4); and to every engine it finds, off as well, since an engine
-keeps its last setting from an earlier gateway.
+The gateway does not send the settings again after a scope command. A change of the span or the trigger position
+starts the picture again within the engine's handling of that command (`live_set_scope`), since it moves the picture's
+columns; a change of the trigger or the trigger mode keeps the picture, as do Single trace, Run and Stop, so that
+single traces build up one by one (framework_plan.md, Sections 50.13 and 81.4). The gateway sends the settings to every
+engine it finds, off as well, since an engine keeps its last setting from an earlier gateway.
 
 **Gateway to page.** Binary messages of kind 7 to the pages that ask for the view `persist` (the main page asks for it
 with the scope): the 32-byte header of Section 8 (`kind` 7, `channels`, `points` $= W H$, `flags`, `x0`, `dx`), then

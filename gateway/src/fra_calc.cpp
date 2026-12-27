@@ -134,6 +134,8 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     }
     const int64_t taper = std::min(py_round(taper_ms * scale), n / 2);
 
+    // The gate covers [start, end) in signed impulse frames. Padding makes the FFT grid finer
+    // for phase unwrapping and plotting. The nominal resolution below still uses the n gated samples.
     const uint32_t nfft = fra_next_pow2(static_cast<uint64_t>(std::max<int64_t>(2 * n, imp.sample_rate / 2)));
     std::vector<double> x(nfft, 0.0);
     const size_t off = static_cast<size_t>(start - imp.first_frame);
@@ -190,6 +192,10 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     }
 
     const size_t m = static_cast<size_t>(hi - lo + 1);
+    // The FFT takes start as time zero. Move zero near the energy before unwrapping so that a
+    // long propagation delay contributes few turns to the residual phase. A gate on a later echo
+    // can exclude the peak, so use its midpoint then. The two shifts add to start minus the
+    // requested phase origin (the peak or frame zero), independent of this temporary centre.
     const int64_t centre = (start <= imp.peak_frame && imp.peak_frame < end) ? imp.peak_frame : (start + n / 2);
     const double shift_frames = static_cast<double>(start - centre);
     const double delay_frames = static_cast<double>(centre - (at_peak ? imp.peak_frame : 0));
@@ -227,6 +233,8 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
         double acc = 0.0;
         double prev_rad = h_angle[seg_start];
         const double p0 = prev_rad * (180.0 / kPi) + delay_phase[seg_start];
+        // Anchor each segment to the first wrapped value by one constant number of turns.
+        // A spectral zero separates segments because phase is undefined there.
         const double branch = 360.0 * std::rint((p0 - phase[seg_start]) / 360.0);
         unwrapped[seg_start] = p0 - branch;
         for (size_t j = seg_start + 1; j < seg_end; ++j) {
@@ -248,6 +256,8 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
         if (!std::isfinite(unwrapped[j])) phase[j] = kNaN;
     }
 
+    // Reduce only after unwrapping. Adjacent displayed points can span many FFT bins and
+    // more than half a turn of phase, especially towards the top of the band.
     // Sample onto unique rounded indices of np.geomspace(lo, hi, 1800) - lo.
     std::vector<size_t> bins;
     bins.reserve(1800);
@@ -396,6 +406,8 @@ void fra_gate_divide(FraGateResult* res, const FilterRatio& ratio) {
         const double deg = std::arg(h[i]) * (180.0 / kPi);
         res->mag_db[i] -= db;
         if (std::isfinite(res->phase_deg[i])) res->phase_deg[i] = wrap_deg(res->phase_deg[i] - deg);
+        // deg is the principal angle. If the filter crosses its branch cut, this subtraction
+        // can insert a full turn in the unwrapped trace (see cal_gate_correct for continuous phase).
         if (std::isfinite(res->unwrapped_phase_deg[i])) res->unwrapped_phase_deg[i] -= deg;
     }
     res->filter_corrected = true;

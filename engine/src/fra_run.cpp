@@ -923,9 +923,14 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     run.impulse.resize(static_cast<size_t>(length));
     if (with_noise) {
         run.noise.resize(static_cast<size_t>(length));
+        // Adding length maps [-before, after) onto [after, after + length). This puts the noise
+        // at the same array offsets as the impulse so that a later gate cuts both identically.
         for (int64_t frame = -before; frame < after; ++frame)
             run.noise[frame + before] = static_cast<float>(circular[(frame + length + fft_length) % fft_length]);
     }
+    // Negative lags live at the end of the inverse FFT. Keep their signed frame numbers for the gate.
+    // The strongest sample anywhere in this interval sets the peak. A dominant harmonic can therefore
+    // be labelled H1 on a synchronised sweep (known limitation in notes/framework/fra_impulse_review.md).
     double peak = 0.0;
     for (int64_t frame = -before; frame < after; ++frame) {
         const double sample = circular[(frame + fft_length) % fft_length];
@@ -1171,6 +1176,8 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
         }
         for (uint64_t i = 0; i < chunk; ++i) {
             const float value = data[i * channels + trigger];
+            // The sign selects the crossing direction. First see a sample on the other side of the
+            // threshold so that starting the run above a positive threshold cannot trigger it immediately.
             const bool crossed = level > 0 ? value >= level : value <= level;
             if (!crossed) { armed = true; continue; }
             if (!armed || cursor + i < before) continue;
@@ -1204,6 +1211,9 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
             }
             run.done.store(2, std::memory_order_relaxed);
             run.state.store(FRA_ANALYZING, std::memory_order_release);
+            // With one input, y already holds the recorded pulse, with the trigger at index before.
+            // With two, the same index must hold lag zero after division by the recorded reference.
+            // The modulo below unwraps the negative lags into the preceding samples.
             if (info.reference_channel >= 0) {
                 std::vector<float> x(n);
                 for (uint64_t j = 0; j < n; ++j) x[j] = data[j * channels + trigger];
@@ -1516,6 +1526,19 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     return nullptr;
 }
 
+// What a run leaves for the next on the same FraRun, which the command loop keeps: its impulse and noise, its frame
+// range, its table, a window asked for, and whether it was an alignment, which publishes nothing. Every start clears
+// them; the excitation is cleared by the starts that make none, since fra_start fills it before this point. An
+// external trigger right after Align delay kept align_only and published no impulse (fra_impulse_review.md, 3).
+static void clear_run_outputs(FraRun& run) {
+    run.impulse.clear();
+    run.noise.clear();
+    run.first = run.end = 0;
+    run.table.clear();
+    run.want_from.store(-1, std::memory_order_relaxed);
+    run.align_only = false;
+}
+
 const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, GenCommandQueue& queue,
                       StreamViews& input, StreamViews& output, const OutputCounters& counters, double limit,
                       uint64_t search, const GfBank* filters) {
@@ -1649,12 +1672,7 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
                         static_cast<double>(sweep.tail) / fs, 0, 0, static_cast<uint32_t>(cfg.output),
                         static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), cfg.excitation,
                         sweep.rms_dbfs, sweep.periods, cfg.level_rms ? 1u : 0u};
-    run.impulse.clear();
-    run.noise.clear();
-    run.first = run.end = 0;
-    run.table.clear();
-    run.want_from.store(-1, std::memory_order_relaxed);
-    run.align_only = false;
+    clear_run_outputs(run);
     const uint32_t points = auto_level.on ? static_cast<uint32_t>(steps.all_freq.size()) : steps.steps.n;
     try {
         if (!swept) run.table.reserve(points);
@@ -1768,13 +1786,9 @@ const char* fra_align_start(FraRun& run, const FraSettings& cfg, double seconds,
                 static_cast<uint32_t>(cfg.response), -1, 0u, 0u, 0u, 0.0, 0.0, 0.0};  // no steps: no dwell
     run.impulse_info = {};  // no sweep and no external trigger: the status says it aligns (engine_main.cpp)
     run.impulse_info.run_id = run.id;
-    run.impulse.clear();
-    run.noise.clear();
+    clear_run_outputs(run);
     run.excitation.clear();
-    run.first = run.end = 0;
-    run.table.clear();
-    run.want_from.store(-1, std::memory_order_relaxed);
-    run.align_only = true;
+    run.align_only = true;  // an alignment publishes no result (fra_poll)
     run.rate = fs;
     run.total = 0;  // no steps: the status's total 0 says that the run is an alignment (interfaces.md, Section 13.5)
     run.done.store(0, std::memory_order_relaxed);
@@ -1815,8 +1829,8 @@ const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews&
     run.impulse_info = {run.id, 0.0, cfg.low_hz, cfg.high_hz, 0.0, cfg.tail_s, 0, 0, 0,
                         static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), 6,
                         std::numeric_limits<double>::quiet_NaN(), 0, 0};
-    run.impulse.clear();
-    run.noise.clear();
+    clear_run_outputs(run);  // align_only among them: the pulse's impulse is published (fra_poll)
+    run.excitation.clear();  // none: the device plays its own pulse
     run.rate = fs;
     run.total = 3;
     run.done.store(0, std::memory_order_relaxed);
@@ -1845,6 +1859,8 @@ void fra_poll(FraRun& run, GenCommandQueue* queue, void* results) {
         silence(queue);
         return;
     }
+    // FraRun survives across commands: every start resets align_only (clear_run_outputs), the alignment's alone
+    // setting it again
     if (!results || run.align_only) return;  // an alignment has no result (framework_plan.md, Section 89)
     void* const held = run.results;
     run.results = results;  // the worker has ended: the command thread writes the slot now
