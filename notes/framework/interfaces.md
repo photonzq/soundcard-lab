@@ -5472,6 +5472,9 @@ page can move either to another endpoint while the engine runs:
    rule. `--asio-size N` chooses the driver's buffer in frames per half (default: its preferred size), and `--rate`
    its rate (default: the driver's). On a driver the codes that switch Windows' enhancements are refused ("no
    enhancements on ASIO"; `framework_plan.md`, Section 110.18).
+   On Android the list holds the default device of each direction, with the identifier `default`, and the devices
+   that the app reports from Android's `AudioManager`, each by AAudio's device id in decimal (Section 27.7;
+   `framework_plan.md`, Section 159.34); their formats stay unknown until a stream opens.
 2. **Reopening on another endpoint.** Code 60 takes an endpoint identifier in its text field and code 64 does
    the same for the output (Section 5); an identifier is 55 characters on this computer and the field holds 63.
    A reopened input gets a new stream slot and new live processing (Section 17.4); a reopened output gets a new
@@ -7941,6 +7944,16 @@ The three calls may come at any moment and from any thread: before `scm_engine_m
 after it has returned. The engine keeps the reports and the output's device id in static storage under a mutex
 (`android_reports.cpp`), never in a run's state, so that no call depends on a run; the app's bridge finds the
 exports only once `libengine.so` is loaded, and reports nothing before that (framework_plan.md, Section 159.32).
+
+A fourth call lists the devices, which on Android only Java can list (framework_plan.md, Section 159.34):
+`void scm_engine_report_devices(int capture, const char* lines)`, `capture` nonzero for the inputs, and `lines` one
+device to a line, AAudio's device id in decimal (`AudioDeviceInfo.getId()`), a tab and the device's name in UTF-8; a
+report replaces that direction's list, and a line without a positive id and a tab is skipped. The app reports both
+lists at every change of the connected devices (`AudioManager.registerAudioDeviceCallback`), of the types that an app
+can record from or play to, and again at the next second while the engine's library is not yet loaded. The engine's
+device list (Section 17.6) gives the default device of each direction first, with the identifier `default`, and then
+the reported devices, each with its id as its identifier, which codes 60 and 64 take; when a report has changed the
+lists, the engine lists its devices again within a second, as code 63 does.
 
 ## 28. The input's controls
 
