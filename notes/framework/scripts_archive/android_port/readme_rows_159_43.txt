@@ -1,0 +1,3 @@
+| `android_port/section159_43.md` | Plan Section 159.43 as committed, inserted by `insert_subsection159.py`: HDF5 in the Android build as the user chose, the static HDF5 1.14.6 cross-built by `packaging/build_deps_android.sh` with Android's own zlib, the gateway's Android preset linking it, and the checks. | Historical |
+| `android_port/edit_android_hdf5_build.py` | Turns HDF5 on in the gateway's Android preset (`GATEWAY_HDF5`, `GATEWAY_HDF5_STATIC`, `HDF5_DIR`) and adds to `build_android.sh` the check for HDF5's package and the comment. Writes nothing unless every anchor occurs once. Run from the repository root. | Historical |
+| `android_port/readme_rows_159_43.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
