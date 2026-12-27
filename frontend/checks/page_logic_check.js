@@ -105,8 +105,9 @@ function elementsFrom(text) {
         else element(a.id, {value: typeof a.value === "string" ? a.value : "", dataset: datasetOf(a)});
     }
     for (const m of text.matchAll(/<\w+\b([^>]*\bid="[\w-]+"[^>]*)>/g)) {  // other tags with an id, with their dataset
-        const a = attrsOf(m[1]);
-        if (!elements[a.id]) element(a.id, {dataset: datasetOf(a)});
+        const a = attrsOf(m[1]);  // and an image's src, which a browser fetches as soon as the markup names it
+        if (!elements[a.id]) element(a.id, typeof a.src === "string" ? {dataset: datasetOf(a), src: a.src}
+                                                                      : {dataset: datasetOf(a)});
     }
 }
 elementsFrom(html);
@@ -1123,6 +1124,8 @@ const asioDev = dir => ({direction: dir, id: DRIVER, name: "TOPPING Pro USB Audi
 const asioList = JSON.parse(JSON.stringify(winState));
 asioList.devices.inputs.push(asioDev("input"));
 asioList.devices.outputs.push(asioDev("output"));
+check("no driver listed so far: the logo's file not asked for (1 = no address; Section 110.22)",
+      elements["asio-logo"].src ? 0 : 1, 1, 0);
 deliver(JSON.stringify(asioList));
 const inLabels = elements["in-device"].options.map(o => o.text);
 check(`the input list offers the driver as ASIO: and its name (${inLabels.join("; ")}) (1 = yes)`,
@@ -1130,6 +1133,8 @@ check(`the input list offers the driver as ASIO: and its name (${inLabels.join("
 check("  the output list too (1 = yes)",
       elements["out-device"].options.some(o => o.text === "ASIO: TOPPING Pro USB Audio Device") ? 1 : 0, 1, 0);
 check("  the ASIO Compatible logo shown beside the lists (1 = shown)", elements["asio-mark"].hidden ? 0 : 1, 1, 0);
+check("  its file asked for now (1 = /static/asio-compatible-logo.png)",
+      elements["asio-logo"].src === "/static/asio-compatible-logo.png" ? 1 : 0, 1, 0);
 check("  ASIO hidden in both mode lists while no driver serves the streams (1 = hidden)",
       modeOption("in-mode", "asio").hidden && modeOption("out-mode", "asio").hidden ? 1 : 0, 1, 0);
 check(`off a driver the buffer list holds Default and milliseconds, Default selected (${optVals("in-buffer")}) (1 = yes)`,

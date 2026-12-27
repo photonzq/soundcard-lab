@@ -202,9 +202,13 @@
                 "larger buffers that are easier on the battery. Changing it reopens the shared streams that are " +
                 "open; an exclusive stream always uses the low-latency mode.") + '</p>' +
             // the ASIO Compatible logo beside the lists while they hold a driver, as Steinberg's Usage Guidelines ask
-            // of a dialog that enables ASIO (Section 1 f); the artwork unaltered, its trademark line its own
-            '<span id="asio-mark" class="asio-mark" hidden><img id="asio-logo" src="/static/asio-compatible-logo.png" ' +
-            'width="80" alt="ASIO Compatible. ASIO is a registered trademark of Steinberg Media Technologies GmbH.">' +
+            // of a dialog that enables ASIO (Section 1 f); the artwork unaltered, its trademark line its own. Its file
+            // is named in data-src and asked for only when the logo first shows (update): a browser fetches an
+            // image's src even inside a hidden element, and a build whose engine offers no ASIO driver leaves the
+            // file out (framework_plan.md, Section 110.22)
+            '<span id="asio-mark" class="asio-mark" hidden>' +
+            '<img id="asio-logo" data-src="/static/asio-compatible-logo.png" width="80" ' +
+            'alt="ASIO Compatible. ASIO is a registered trademark of Steinberg Media Technologies GmbH.">' +
             info("set-asio-about",
                 nHead("ASIO\u00ae") +
                 nText("The device lists show each ASIO driver on the engine's computer as \u201cASIO:\u201d " +
@@ -513,7 +517,10 @@
                 for (const o of outMode.options) if (o.value === "exclusive") put(o, "disabled", !exclusiveOk);
         }
         for (const o of outMode.options) if (o.value === "asio") { put(o, "hidden", !outAsio); put(o, "disabled", !outAsio); }
-        put($("asio-mark"), "hidden", !anyAsio(dv));
+        // the logo's file asked for when the logo first shows, so never in a build without ASIO (Section 110.22)
+        const asioListed = anyAsio(dv), logo = $("asio-logo");
+        if (asioListed && !logo.src) logo.src = logo.dataset.src;
+        put($("asio-mark"), "hidden", !asioListed);
         // the replies to this dialog's requests: the input's and the output's on one line, coloured by the worse
         const parts = [];
         for (const [dir, path] of [["input", "input_message"], ["output", "output_message"]]) {
