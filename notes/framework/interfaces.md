@@ -7937,6 +7937,11 @@ The app reports the volume only (framework_plan.md, Section 159.31): at the user
 recording configurations, which Android gives to an app only together with those of every other app's recordings, so
 that on Android, too, the input's effects stay unknown, and `scm_engine_report_input_effects` is not called.
 
+The three calls may come at any moment and from any thread: before `scm_engine_main` has started, while it runs, or
+after it has returned. The engine keeps the reports and the output's device id in static storage under a mutex
+(`android_reports.cpp`), never in a run's state, so that no call depends on a run; the app's bridge finds the
+exports only once `libengine.so` is loaded, and reports nothing before that (framework_plan.md, Section 159.32).
+
 ## 28. The input's controls
 
 The gains that act on the engine's input, their kinds, the microphone in use and the input's channel mapping, shown
