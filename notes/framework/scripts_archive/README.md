@@ -3268,6 +3268,7 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `fra_review/band_edge_cases.py` | Table R2 of fra_impulse_review.md: a unity loopback's gain and phase at the ends of the analysis band with the excitation band and the gate varied separately, in the review's model (the engine's regularised division, the synchronised sweep and periodic white noise, the gateway's gate and grid at 48 kHz). Run with no argument. | Historical |
 | `fra_review/notes_triage.py` | fra_impulse_review.md: Table R1 (each finding checked against the code, its verdict and where it stands), what decides the error at the band ends (Table R2) and the options for finding 1. Argument: the repository root. | Historical |
 | `fra_review/mark_finding.py` | Marks a finding's row in Table R1 of fra_impulse_review.md and adds the fix's rows here. Arguments: the repository root, the finding's number, its status, then pairs of script and description. | Historical |
+| `fra_review/fix_finding3_external_reset.py` | `engine/src/fra_run.cpp` (`clear_run_outputs`, called by the three starts; the external start also clears the excitation) and `engine/diagnostics/dsp_checks.cpp` (`check_external_after_align`) (finding 3). Argument: the repository root. | Historical |
 
 ## A Bluetooth audio device under Windows (`bluetooth/`, plan Section 163)
 

@@ -1526,6 +1526,19 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     return nullptr;
 }
 
+// What a run leaves for the next on the same FraRun, which the command loop keeps: its impulse and noise, its frame
+// range, its table, a window asked for, and whether it was an alignment, which publishes nothing. Every start clears
+// them; the excitation is cleared by the starts that make none, since fra_start fills it before this point. An
+// external trigger right after Align delay kept align_only and published no impulse (fra_impulse_review.md, 3).
+static void clear_run_outputs(FraRun& run) {
+    run.impulse.clear();
+    run.noise.clear();
+    run.first = run.end = 0;
+    run.table.clear();
+    run.want_from.store(-1, std::memory_order_relaxed);
+    run.align_only = false;
+}
+
 const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, GenCommandQueue& queue,
                       StreamViews& input, StreamViews& output, const OutputCounters& counters, double limit,
                       uint64_t search, const GfBank* filters) {
@@ -1659,12 +1672,7 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
                         static_cast<double>(sweep.tail) / fs, 0, 0, static_cast<uint32_t>(cfg.output),
                         static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), cfg.excitation,
                         sweep.rms_dbfs, sweep.periods, cfg.level_rms ? 1u : 0u};
-    run.impulse.clear();
-    run.noise.clear();
-    run.first = run.end = 0;
-    run.table.clear();
-    run.want_from.store(-1, std::memory_order_relaxed);
-    run.align_only = false;
+    clear_run_outputs(run);
     const uint32_t points = auto_level.on ? static_cast<uint32_t>(steps.all_freq.size()) : steps.steps.n;
     try {
         if (!swept) run.table.reserve(points);
@@ -1778,13 +1786,9 @@ const char* fra_align_start(FraRun& run, const FraSettings& cfg, double seconds,
                 static_cast<uint32_t>(cfg.response), -1, 0u, 0u, 0u, 0.0, 0.0, 0.0};  // no steps: no dwell
     run.impulse_info = {};  // no sweep and no external trigger: the status says it aligns (engine_main.cpp)
     run.impulse_info.run_id = run.id;
-    run.impulse.clear();
-    run.noise.clear();
+    clear_run_outputs(run);
     run.excitation.clear();
-    run.first = run.end = 0;
-    run.table.clear();
-    run.want_from.store(-1, std::memory_order_relaxed);
-    run.align_only = true;
+    run.align_only = true;  // an alignment publishes no result (fra_poll)
     run.rate = fs;
     run.total = 0;  // no steps: the status's total 0 says that the run is an alignment (interfaces.md, Section 13.5)
     run.done.store(0, std::memory_order_relaxed);
@@ -1825,8 +1829,8 @@ const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews&
     run.impulse_info = {run.id, 0.0, cfg.low_hz, cfg.high_hz, 0.0, cfg.tail_s, 0, 0, 0,
                         static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), 6,
                         std::numeric_limits<double>::quiet_NaN(), 0, 0};
-    run.impulse.clear();
-    run.noise.clear();
+    clear_run_outputs(run);  // align_only among them: the pulse's impulse is published (fra_poll)
+    run.excitation.clear();  // none: the device plays its own pulse
     run.rate = fs;
     run.total = 3;
     run.done.store(0, std::memory_order_relaxed);
@@ -1855,8 +1859,8 @@ void fra_poll(FraRun& run, GenCommandQueue* queue, void* results) {
         silence(queue);
         return;
     }
-    // FraRun survives across commands. Only an alignment should suppress publication here.
-    // fra_start_external currently inherits align_only if an alignment was the preceding run.
+    // FraRun survives across commands: every start resets align_only (clear_run_outputs), the alignment's alone
+    // setting it again
     if (!results || run.align_only) return;  // an alignment has no result (framework_plan.md, Section 89)
     void* const held = run.results;
     run.results = results;  // the worker has ended: the command thread writes the slot now
