@@ -2625,8 +2625,27 @@ function showFilter(m) {
     for (const el of document.querySelectorAll(".filtered-mark")) el.classList.toggle("slot-hidden", !f.active);
 }
 
+// The output's volume as the system applies it (interfaces.md, Sections 22.1 and 27.7), for the Output panel's line of
+// its own: the level in dB and the slider's position, as the user chose for the main page on every platform where the
+// volume is known, with the calibration page's words for the slider at 0 (a level below -120 dB) and for a level that
+// is not readable (calibration.js).
+function volumeText(v) {
+    if (!v || !v.known) return "Volume: not readable.";
+    const parts = [];
+    const dbKnown = Number.isFinite(v.db);
+    if (dbKnown && v.db < -120) parts.push("slider at 0");
+    else {
+        if (dbKnown) parts.push((v.db >= 0 ? "+" : "") + v.db.toFixed(2) + " dB");
+        if (Number.isFinite(v.scalar)) parts.push(`slider at ${Math.round(v.scalar * 100)} %`);
+    }
+    if (!parts.length) parts.push("not readable");
+    if (v.mute) parts.push("muted");
+    return `Volume: ${parts.join(", ")}.`;
+}
+
 // The streams' lines in the Input and Output panels and the Output panel's summary; the devices, modes and rates are
-// chosen in the header's Settings dialog (settings.js; framework_plan.md, Section 78).
+// chosen in the header's Settings dialog (settings.js; framework_plan.md, Section 78). The output's volume has a line
+// of its own, whose room stays while it changes (ui_audit.md).
 function showStreams(m) {
     showFilter(m);
     if (m.input) putText($("in-line"), `${m.input.rate} Hz, ${m.input.channels} channels, ${m.input.format}.`);
@@ -2634,10 +2653,13 @@ function showStreams(m) {
     if (!out) {
         putText($("out-line"), "No output stream.");
         putText($("out-summary"), "none", "No output stream");
+        putText($("out-volume"), "", "");
         return;
     }
     putText($("out-line"), `${out.rate} Hz, ${out.channels} channels, ${out.format}. Mode: ${modeName(out, false)}.`);
     putText($("out-summary"), shortName(out.device) + " \u2014 " + modeName(out, false), out.device);
+    const volume = volumeText(out.volume);
+    putText($("out-volume"), volume, volume);
 }
 
 // The Input panel's own buttons, the processing warning's ways out (interfaces.md, Section 17.3): a mode goes as the

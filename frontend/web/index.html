@@ -143,6 +143,7 @@
             <details id="out-fold">
             <summary><h2>Output</h2> <span id="out-summary" class="small"></span></summary>
             <p id="out-line" class="small value"></p>
+            <div class="small msg-line" id="out-volume-line"><span id="out-volume" class="value"></span><button type="button" class="info" id="out-volume-about-i" data-info="out-volume-about" aria-label="Information">&#xE946;</button><span id="out-volume-about" class="info-pop" popover="manual">The volume that the system applies to the output, read once a second: on Windows the output device's volume, on Linux the ALSA mixer's playback control (Master, else PCM), and on Android the media volume, which the app reads and reports to the engine. The line gives its level in dB and the position of the system's volume slider, 0 to 100 %; a level below -120 dB reads as the slider at 0. Where the system gives no volume, the line says that it is not readable. The Calibration page notes a volume that has moved since a calibration.</span></div>
             </details>
         </div>
         <div class="panel">

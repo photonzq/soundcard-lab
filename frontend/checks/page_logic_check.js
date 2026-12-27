@@ -2670,6 +2670,30 @@ check(`MAIN-20: their lines say so ("${elements["in-line"].textContent}", "${ele
 check("MAIN-20: the Settings dialog's device lists offer the engine's devices without a stream (options)",
       elements["in-device"].options.length + elements["out-device"].options.length, 2, 0);
 deliver(JSON.stringify(fresh()));
+
+// The Output panel's volume line (app.js, volumeText): the level in dB and the slider's position on every platform
+// where the system gives the volume, with the calibration page's words for the slider at 0 and for no level.
+console.log("the Output panel's volume line");
+{
+    const withVolume = volume => fresh({output: Object.assign(JSON.parse(JSON.stringify(baseState.output)), {volume})});
+    const cases = [
+        [{known: true, mute: false, db: -12.3, scalar: 0.6}, "Volume: -12.30 dB, slider at 60 %."],
+        [{known: true, mute: true, db: -758, scalar: 0}, "Volume: slider at 0, muted."],
+        [{known: true, mute: false, db: null, scalar: 0.25}, "Volume: slider at 25 %."],
+        [{known: true, mute: false, db: 1.5, scalar: 1}, "Volume: +1.50 dB, slider at 100 %."],
+        [{known: false, mute: false, db: null, scalar: null}, "Volume: not readable."],
+    ];
+    for (const [v, want] of cases) {
+        deliver(JSON.stringify(withVolume(v)));
+        const got = elements["out-volume"].textContent;
+        check(`the volume line for ${JSON.stringify(v)} ("${got}"; 1 = "${want}", the same in its title)`,
+              got === want && elements["out-volume"].title === want ? 1 : 0, 1, 0);
+    }
+    deliver(JSON.stringify(fresh({output: null})));
+    check(`without an output stream the volume line is empty ("${elements["out-volume"].textContent}"; 1 = yes)`,
+          elements["out-volume"].textContent === "" ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(fresh()));
+}
 check("MAIN-20: the y range's box carries its text as title (1 = yes)",
       elements["scope-y-val"].title === elements["scope-y-val"].textContent && elements["scope-y-val"].title !== "" ? 1 : 0, 1, 0);
 check("MAIN-17 (d): at +-1 FS the scope keeps its 60 px left margin (px)", run("scopePlot.m.l"), 60, 0);
