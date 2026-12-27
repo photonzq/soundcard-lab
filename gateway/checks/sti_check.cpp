@@ -440,7 +440,7 @@ int main(int argc, char** argv) {
         syn_imp.h.points = static_cast<uint32_t>(imp.samples.size());
         syn_imp.h.sample_rate = kFs;
         ImpulseResultInfo iinfo = {11, -6.0, 20.0, 20000.0, 0.0, 0.0, imp.first_frame, imp.peak_frame, 0, 0, -1, 6,
-                                   -6.0, 4, 0};
+                                   -6.0, 4, 0, 20.0f, 20000.0f};
         std::memcpy(syn_imp.raw_header + 152, &iinfo, sizeof(iinfo));
         syn_imp.values.resize(imp.samples.size() * sizeof(float));
         std::memcpy(syn_imp.values.data(), imp.samples.data(), syn_imp.values.size());

@@ -504,7 +504,8 @@ int main() {
         syn_imp.h.points = static_cast<uint32_t>(imp.samples.size());
         syn_imp.h.sample_rate = kFs;
         ImpulseResultInfo iinfo = {9, imp.level_dbfs, kF1, kF2, imp.sweep_s, 0.5, imp.first_frame, imp.peak_frame,
-                                   0, 0, -1, 0, imp.level_dbfs, 0, 0};
+                                   0, 0, -1, 0, imp.level_dbfs, 0, 0, static_cast<float>(kF1),
+                                   static_cast<float>(kF2)};
         std::memcpy(syn_imp.raw_header + 152, &iinfo, sizeof(iinfo));
         syn_imp.values.resize(imp.samples.size() * sizeof(float));
         std::memcpy(syn_imp.values.data(), imp.samples.data(), syn_imp.values.size());

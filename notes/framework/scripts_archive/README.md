@@ -3283,6 +3283,7 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `fra_review/notes_interfaces_bd.py` | Finding 1, options B and D: interfaces.md Section 13.12 and the rows and paragraphs that name it | Historical |
 | `fra_review/notes_built_bd.py` | Finding 1, options B and D: what was built and the details decided while building, and Table R1's row | Historical |
 | `fra_review/notes_fix_option_a_math.py` | Option A's broken inline formula in the review note rewritten for the previewers | Historical |
+| `fra_review/fix_finding1_check_inits.py` | Finding 1: the band played given in three gateway checks' synthetic impulse infos (no missing initializers under -Wextra) | Historical |
 
 ## A Bluetooth audio device under Windows (`bluetooth/`, plan Section 163)
 
