@@ -13977,6 +13977,11 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
   by the code's own comment, reads only its own log data; privileged clients with an app's user id pass a user-consent
   step, and those below the first app id are exempt; read 26 December 2026.
   https://android.googlesource.com/platform/system/logging/+/refs/heads/main/logd/LogPermissions.cpp
+- [AD45] Linux man-pages 6.20, unix(7) (dated 8 February 2026): SOCK_SEQPACKET a Unix-domain type since Linux 2.6.4,
+  connection-oriented, keeping message boundaries and order; an abstract address, with a null byte first in
+  `sun_path`, unconnected with the file system and gone once every reference to the socket is closed, its permissions
+  without meaning; SCM_RIGHTS passing references to open file descriptions, like dup(2), at most SCM_MAX_FD = 253 per
+  message; read 26 December 2026. https://man7.org/linux/man-pages/man7/unix.7.html
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
   integer; performance-counter time converted to 100-ns units; buffer flags).
   https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudiocaptureclient-getbuffer
@@ -40655,6 +40660,63 @@ Runs 6 and 7, of 10 s each, printed them for the two paths.
 For measurements that depend on timing, the output's 11 ms on MMAP against its 208 ms on the shared path is the
 difference that counts. The engine's own measurement of a loop, through a cable or through the air, can check both
 figures against the real delay.
+
+### 159.17 Step 3's design: the engine as the hub that hands out the shared memory's descriptors
+
+Step 3 lets the gateway and the recorder reach the engine's shared memory on the phone. Android's regions have no names
+another process could open (Section 159.11), so a region must be handed over as its descriptor. This subsection
+records who shares which regions, the user's choices, and how the hub works; it adds no numbered item.
+
+**Who shares what.** Every region that passes between processes has the engine on one side, and the engine has two
+partners. The gateway opens the engine's directory, control and command regions, its streams, results, device list and
+input controls (`engine_link.cpp`), and it creates two kinds of region that only the engine opens: the generator's
+tables, `scm-arb-<pid>-<n>` (`generator.cpp`), and the playback rings, `scm-play-<pid>-<n>` (`stream_play.cpp`). The
+recorder, a process of its own that the gateway starts, connects to the engine itself and opens its streams
+(`engine_connect` and `stream_open` in `recorder_main.cpp`); it creates no region that another process opens. The gateway
+and the recorder share nothing with each other.
+
+**The user's choices.**
+
+- **The engine as the hub.** The engine keeps the list of every shared region and hands each out on request: its own,
+  and those the gateway gives it. The other way, each creating process serving its own regions, would give the gateway
+  a second server and the engine a connection back to it, for regions no third process ever opens.
+- **A fixed name.** The engine's socket has a name of its own in Linux's abstract namespace, `soundcardlab-engine`, the
+  same from adb's shell and in the app, rather than one derived from the user id, the instance or the app's package
+  name: one copy of the program runs on a phone. A second engine finds the name taken and does not start, saying so.
+- **No check of the peer.** The engine serves whatever process connects. An abstract socket has no permissions of its
+  own [AD45], so what keeps other apps away from the engine's regions is then Android's separation of apps; that was
+  not examined here.
+
+**How the hub works.**
+
+- The socket is of the type SOCK_SEQPACKET, which keeps each request and each reply whole and in order, and carries a
+  descriptor with its message (SCM_RIGHTS), which the receiving process gets as a duplicate of the open file [AD45]. Its
+  abstract name exists only while the engine holds the socket open, so an engine that crashed leaves no name behind
+  [AD45]. The engine opens it when it starts and closes it when it stops, and serves it on a thread of its own, which
+  takes no lock the audio threads take; the list has a lock of its own.
+- Three requests: OPEN a name, answered with the region's descriptor and size, or with a sentence saying why not;
+  REGISTER a name with a descriptor, recorded under the connection that sent it; WITHDRAW a name.
+- The engine's own regions enter the list when `shm_create` or `shm_create_or_open` makes them, and leave it when
+  `shm_close` closes them; a view another process already holds stays valid, as on Linux.
+- The gateway's regions: `shm_create` in the gateway registers the new region with the engine and waits for the reply
+  before it returns, so that a command naming the region never reaches the engine before the region itself does;
+  `shm_close` withdraws it. In the engine, `shm_open_existing` finds such a region in its own list, without the socket.
+- In the gateway and the recorder, `shm_open_existing` asks the engine over one connection per process, opened at the
+  first request and opened again when the engine has restarted. Without an engine, the request fails as a missing
+  directory fails today, so the gateway's waiting for an engine, and its finding a restarted one, stay as they are.
+- When a connection closes, because its process stopped or crashed, the engine removes what that connection
+  registered.
+
+**What stays as it is.** The interface of `shm.h`, the code of the gateway and the recorder, and the engine's code above
+`shm.h`; on Android `shm_android.cpp` grows the client and the server, and the engine starts and stops its server with
+one call each.
+
+**The checks.** `engine_link_check` and `recorder_check`, left out of the Android build so far (Section 159.11), come
+back. The platform checks gain a case with two processes, in which a child opens a region of its parent's through the
+hub and registers one that the parent then opens.
+
+**The joint test.** On the test phone from adb's shell, the engine and the gateway, with the pages opened from the
+computer's own browser at the phone's address, and a recording, so that the recorder attaches too.
 
 ## 160. Under ASIO the pass-through already runs in the driver's callback, and only its margin is left to remove
 

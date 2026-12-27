@@ -3181,6 +3181,9 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `android_port/readme_rows_159_15.txt` | These rows, as `add_readme_rows.py` added them. | Historical |
 | `android_port/section159_16.md` | Plan Section 159.16 as `insert_subsection159.py` inserted it: the latency estimates the Android engine now prints from AAudio's time stamps, how they are worked out, and runs 6 and 7 on the test phone (MMAP and the shared path). | Historical |
 | `android_port/readme_rows_159_16.txt` | These rows, as `add_readme_rows.py` added them. | Historical |
+| `android_port/section159_17.md` | Plan Section 159.17 as `insert_subsection159.py` inserted it: step 3's design, who shares which regions, the user's choices (the engine as the hub, a fixed socket name, no check of the peer), how the hub works, and the checks and test to come. | Historical |
+| `android_port/references159_17.md` | Its reference [AD45], the Linux manual page unix(7). | Historical |
+| `android_port/readme_rows_159_17.txt` | These rows, as `add_readme_rows.py` added them. | Historical |
 | `fft_neon/section158_8.md` | The text of plan Section 158.8: FFTW's master still has no NEON option in CMake; pull request #275 open since March 2022 without a maintainer's answer, #313 closed unmerged; FFTW 3.3.11's ARM work (the counter by default on Linux) went into configure; vcpkg applies #275 as a patch, NixOS enables NEON. | Historical |
 | `fft_neon/notes_section158_8.py` | Inserts `section158_8.md` at the end of plan Section 158, wrapped by `notes_section158.py`'s renderer. Idempotent. Argument: the repository root. | Historical |
 | `fft_neon/commit_section158_8.py` | The commit: the plan rebuilt from HEAD by that script, these rows and the scripts, through a temporary index. | Historical |
