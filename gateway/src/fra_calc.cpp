@@ -826,6 +826,24 @@ double bode_ln_coth_half(double x) {
 // where u = ln(w) = ln(2*pi*f) is log-frequency in Nepers and A(u) = ln|H(e^u)| is log-magnitude in Nepers
 // (1 Neper = 20 / ln(10) ~= 8.686 dB, so dA/du = (dB/decade) / 20).
 //
+// Where ln(coth(|u - u0| / 2)) comes from (4-step derivation):
+// 1. Because H(s) is analytic and zero-free in the open right half-plane Re(s) > 0, ln H(s) is analytic there.
+//    Applying Cauchy's integral formula along the imaginary axis (traversed downward from +j*inf to -j*inf) gives the
+//    Hilbert / Kramers-Kronig relation between A(w) = ln|H(jw)| (even) and phi_min(w) = arg H(jw) (odd):
+//      phi_min(w0) = (1/pi) * P.V. int_{-inf}^{+inf} A(w) / (w - w0) dw
+//                  = (2*w0/pi) * P.V. int_0^{+inf} A(w) / (w^2 - w0^2) dw.
+// 2. Substitute normalized log-frequency v = ln(w / w0) = u - u0 (so w = w0*e^v, dw = w0*e^v dv):
+//      2*w0*dw / (w^2 - w0^2) = 2*e^v / (e^{2v} - 1) dv = dv / sinh(v),
+//    yielding phi_min(w0) = (1/pi) * P.V. int_{-inf}^{+inf} A(u0 + v) / sinh(v) dv.
+// 3. Note that for all v != 0,
+//      d/dv [ -ln(coth(|v| / 2)) ] = +1 / sinh(v)
+//    (since ln(coth(v/2)) = ln((e^v + 1)/(e^v - 1)) has derivative -2*e^v/(e^{2v} - 1) = -1/sinh(v) for v > 0, and
+//    the chain-rule sign flips with sinh(-v) = -sinh(v) for v < 0).
+// 4. Integrating step 2 by parts over (-inf, -eps) U (+eps, +inf): the boundary terms
+//    [-A(u0 + v) * ln(coth(|v|/2))] vanish at |v| -> inf (exponential kernel decay ~2*e^{-|v|} beats linear A(v))
+//    and cancel across v = +/-eps as eps -> 0+ ([A(u0+eps) - A(u0-eps)] * ln(2/eps) = O(eps*ln(eps)) -> 0), leaving:
+//      phi_min(u0) = (1/pi) * int_{-inf}^{+inf} (dA/du) * ln(coth(|u - u0| / 2)) du.
+//
 // Physical meaning:
 // - The phase of a minimum-phase system at any frequency w0 is uniquely determined by the log-frequency slope dA/du
 //   of its magnitude response across all frequencies, weighted by the symmetric, strictly positive kernel
