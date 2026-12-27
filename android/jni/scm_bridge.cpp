@@ -182,6 +182,55 @@ extern "C" JNIEXPORT jint JNICALL Java_scm_app_Bridge_outputDeviceId(JNIEnv*, jc
     return id;
 }
 
+// The gateway's announcement through the app (framework_plan.md, Section 159.37; interfaces.md, Section 27.8): the
+// calls that libgateway.so exports, found only while this process runs the gateway, as its stop is. Names go both ways
+// as standard UTF-8 bytes, for the reason given at reportDevices.
+namespace {
+
+template <typename Function>
+Function gateway_function(const char* name, void** handle) {
+    *handle = dlopen("libgateway.so", RTLD_NOW | RTLD_NOLOAD);
+    return *handle != nullptr ? reinterpret_cast<Function>(dlsym(*handle, name)) : nullptr;
+}
+
+std::vector<char> utf8_bytes(JNIEnv* env, jbyteArray a) {
+    const jsize n = a != nullptr ? env->GetArrayLength(a) : 0;
+    std::vector<char> out(static_cast<size_t>(n) + 1, 0);
+    if (n > 0) env->GetByteArrayRegion(a, 0, n, reinterpret_cast<jbyte*>(out.data()));
+    return out;
+}
+
+}  // namespace
+
+// The request standing: the port, a tab and the instance name, as UTF-8; null while there is none.
+extern "C" JNIEXPORT jbyteArray JNICALL Java_scm_app_Bridge_gatewayAnnounceRequest(JNIEnv* env, jclass) {
+    void* handle = nullptr;
+    const auto fn = gateway_function<int (*)(char*, int)>("scm_gateway_announce_request", &handle);
+    char name[256] = {};
+    const int port = fn != nullptr ? fn(name, static_cast<int>(sizeof(name))) : 0;
+    if (handle != nullptr) dlclose(handle);
+    if (port <= 0) return nullptr;
+    char line[300];
+    const int n = std::snprintf(line, sizeof(line), "%d\t%s", port, name);
+    if (n <= 0 || n >= static_cast<int>(sizeof(line))) return nullptr;
+    jbyteArray out = env->NewByteArray(n);
+    if (out != nullptr) env->SetByteArrayRegion(out, 0, n, reinterpret_cast<const jbyte*>(line));
+    return out;
+}
+
+// The registration's outcome: kind 1, the name announced (got); kind 2, the reason it failed. False unless this
+// process runs the gateway.
+extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_gatewayAnnounceOutcome(JNIEnv* env, jclass, jint kind,
+                                                                                jbyteArray got, jbyteArray reason) {
+    const std::vector<char> g = utf8_bytes(env, got);
+    const std::vector<char> r = utf8_bytes(env, reason);
+    void* handle = nullptr;
+    const auto fn = gateway_function<void (*)(int, const char*, const char*)>("scm_gateway_announce_outcome", &handle);
+    if (fn != nullptr) fn(static_cast<int>(kind), g.data(), r.data());
+    if (handle != nullptr) dlclose(handle);
+    return fn != nullptr ? JNI_TRUE : JNI_FALSE;
+}
+
 // The recorder's service, idle: listens on the abstract socket of that name until the gateway asks for a recording,
 // then stops listening, so that the name is free until the next service, and returns the recorder's arguments; null
 // when the socket cannot be opened, as when another process holds the name.

@@ -60,6 +60,12 @@ public final class MainActivity extends Activity {
     private static final int LOWEST_PORT = 1024;
     /** The gateway's line with an address of the pages, "open http://ADDRESS:PORT/" (gateway/src/main.cpp). */
     private static final Pattern PAGE_ADDRESS = Pattern.compile("\\bopen (https?://\\S+)");
+    /**
+     * The gateway's lines with the name announced by mDNS (gateway/src/announce.cpp): 'mDNS: "NAME" is announced on
+     * the network', or, after a conflict, '...; announced as "NAME"' (Section 159.37).
+     */
+    private static final Pattern ANNOUNCED = Pattern.compile("mDNS: \"(.*)\" is announced on the network");
+    private static final Pattern RENAMED = Pattern.compile("mDNS: .*; announced as \"(.*)\"");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Choice> choices = new ArrayList<>();
@@ -73,6 +79,7 @@ public final class MainActivity extends Activity {
     private AppFiles files;
     private LinearLayout root;
     private Spinner network;
+    private CheckBox ipv6;
     private EditText port;
     private Button start;
     private Button stop;
@@ -84,6 +91,8 @@ public final class MainActivity extends Activity {
     private boolean gatewayRunning;
     private String pendingHost;
     private int pendingPort;
+    private boolean pendingIpv6;
+    private String announced = "";  // the name the gateway's announcement went out under, or empty
 
     /** A network the gateway may listen on, by its key in the settings. */
     private static final class Choice {
@@ -125,6 +134,12 @@ public final class MainActivity extends Activity {
         row.addView(label("Network"));
         network = new Spinner(this);
         row.addView(network, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(row);
+
+        row = row();
+        ipv6 = new CheckBox(this);
+        ipv6.setText("IPv6 as well");  // for every network and this phone only, as the gateway's --ipv6 takes it
+        row.addView(ipv6);
         root.addView(row);
 
         row = row();
@@ -205,11 +220,20 @@ public final class MainActivity extends Activity {
         network.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                ipv6.setEnabled(!gatewayRunning && ipv6Allowed(selected()));
                 showAddress(gatewayRunning);
             }
 
             @Override
             public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        ipv6.setChecked(settings.getBoolean("ipv6", false));
+        ipv6.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton button, boolean on) {
+                settings.edit().putBoolean("ipv6", on).apply();
+                showAddress(gatewayRunning);
+            }
         });
         screen.setChecked(settings.getBoolean("screen", false));
         root.setKeepScreenOn(screen.isChecked());
@@ -298,6 +322,19 @@ public final class MainActivity extends Activity {
         return i >= 0 && i < choices.size() ? choices.get(i) : null;
     }
 
+    /**
+     * Whether IPv6 can be added to the choice: the gateway adds it to every network and to this phone only, and refuses
+     * --ipv6 with the IPv4 address of one interface (listen_address.h).
+     */
+    private static boolean ipv6Allowed(Choice c) {
+        return c != null && (c.key.equals("any") || c.key.equals("local"));
+    }
+
+    /** IPv6 asked for and possible with the choice. */
+    private boolean ipv6Taken(Choice c) {
+        return ipv6.isChecked() && ipv6Allowed(c);
+    }
+
     /** The port typed, or -1. */
     private int portTyped() {
         try {
@@ -335,6 +372,7 @@ public final class MainActivity extends Activity {
         settings.edit().putInt("port", p).putString("network", c.key).apply();
         pendingHost = host;
         pendingPort = p;
+        pendingIpv6 = ipv6Taken(c);
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, PERMISSION_REQUEST);
             return;
@@ -351,10 +389,12 @@ public final class MainActivity extends Activity {
 
     private void startPrograms() {
         pageAddresses.clear();
+        announced = "";
         startForegroundService(new Intent(this, EngineService.class)
                                    .setAction(EngineService.ACTION_START)
                                    .putExtra(EngineService.EXTRA_HOST, pendingHost)
-                                   .putExtra(EngineService.EXTRA_PORT, pendingPort));
+                                   .putExtra(EngineService.EXTRA_PORT, pendingPort)
+                                   .putExtra(EngineService.EXTRA_IPV6, pendingIpv6));
     }
 
     // ---- the states, the address and the console -------------------------------------------------------------------
@@ -415,6 +455,7 @@ public final class MainActivity extends Activity {
             gatewayRun = gateway.run;
             gatewayLog.reset();
             pageAddresses.clear();
+            announced = "";
         }
         show(engineLog.read(files.log("engine")), "engine");
         show(gatewayLog.read(files.log("gateway")), "gateway");
@@ -422,6 +463,7 @@ public final class MainActivity extends Activity {
         start.setEnabled(!running);
         stop.setEnabled(running);
         network.setEnabled(!running);
+        ipv6.setEnabled(!running && ipv6Allowed(selected()));
         port.setEnabled(!running);
         states.setText("Engine: " + engine.text + "    Gateway: " + gateway.text + "    Recorder: " +
                        recorderText(engine.running));
@@ -444,7 +486,8 @@ public final class MainActivity extends Activity {
     /** The pages' address: the gateway's own lines while it runs, else what the chosen network and port will give. */
     private void showAddress(boolean gatewayRunning) {
         if (gatewayRunning && !pageAddresses.isEmpty()) {
-            address.setText("Pages: " + join(pageAddresses, "   "));
+            address.setText("Pages: " + join(pageAddresses, "   ")
+                            + (announced.isEmpty() ? "" : "   Announced as \"" + announced + "\""));
             return;
         }
         final Choice c = selected();
@@ -458,9 +501,10 @@ public final class MainActivity extends Activity {
             for (Choice n : choices) {
                 if (n.key.startsWith("if:")) all.add("http://" + n.host + ":" + p + "/");
             }
-            address.setText("Pages, once started: " + join(all, "   "));
+            address.setText("Pages, once started: " + join(all, "   ") + (ipv6Taken(c) ? ", and on IPv6" : ""));
         } else if (c.key.equals("local")) {
-            address.setText("Pages, once started: http://127.0.0.1:" + p + "/ (on this phone only)");
+            address.setText("Pages, once started: http://127.0.0.1:" + p + "/"
+                            + (ipv6Taken(c) ? " or http://[::1]:" + p + "/" : "") + " (on this phone only)");
         } else {
             address.setText("Pages, once started: http://" + c.host + ":" + p + "/");
         }
@@ -478,6 +522,10 @@ public final class MainActivity extends Activity {
             if (program.equals("gateway")) {
                 final Matcher m = PAGE_ADDRESS.matcher(line);
                 if (m.find()) pageAddresses.add(m.group(1));
+                final Matcher a = ANNOUNCED.matcher(line);
+                final Matcher r = RENAMED.matcher(line);
+                if (a.find()) announced = a.group(1);
+                else if (r.find()) announced = r.group(1);
             }
         }
         if (lines.size() > CONSOLE_LINES + CONSOLE_LINES / 4) {

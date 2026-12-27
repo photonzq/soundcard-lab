@@ -31,6 +31,7 @@ public final class EngineService extends ProgramService {
     static final String ACTION_STOP = "scm.app.action.STOP";
     static final String EXTRA_HOST = "host";
     static final String EXTRA_PORT = "port";
+    static final String EXTRA_IPV6 = "ipv6";
 
     private static final String CHANNEL = "engine";
     private static final int NOTIFICATION_ID = 1;
@@ -165,6 +166,7 @@ public final class EngineService extends ProgramService {
         Intent intent = new Intent(this, GatewayService.class);
         intent.putExtra(GatewayService.EXTRA_HOST, start.getStringExtra(EXTRA_HOST));
         intent.putExtra(GatewayService.EXTRA_PORT, start.getIntExtra(EXTRA_PORT, GatewayService.DEFAULT_PORT));
+        intent.putExtra(GatewayService.EXTRA_IPV6, start.getBooleanExtra(EXTRA_IPV6, false));
         gatewayBound = bindService(intent, gateway, Context.BIND_AUTO_CREATE);
         if (!gatewayBound) say("The app could not start the gateway's service.");
     }

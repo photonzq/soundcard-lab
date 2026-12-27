@@ -219,10 +219,14 @@ else()
     # mDNS through Avahi (src/announce_linux.cpp; framework_plan.md, Section 112): its headers at build time only, from
     # libavahi-client-dev; the library is loaded when the gateway starts (dlopen), so that a computer without Avahi
     # runs the gateway unannounced. Without the headers the gateway is built without mDNS and says so when it starts.
-    if(SCM_MDNS)
+    # On Android the app announces the gateway through NsdManager (src/announce_android.cpp; framework_plan.md,
+    # Section 159.37), and Avahi has no part.
+    if(SCM_MDNS AND NOT ANDROID)
         find_path(AVAHI_CLIENT_INCLUDE_DIR avahi-client/client.h)
     endif()
-    if(SCM_MDNS AND AVAHI_CLIENT_INCLUDE_DIR)
+    if(SCM_MDNS AND ANDROID)
+        message(STATUS "mDNS: through the app (NsdManager)")
+    elseif(SCM_MDNS AND AVAHI_CLIENT_INCLUDE_DIR)
         target_compile_definitions(gateway_lib PRIVATE SCM_HAVE_AVAHI=1)
         target_include_directories(gateway_lib SYSTEM PRIVATE "${AVAHI_CLIENT_INCLUDE_DIR}")
         message(STATUS "mDNS: Avahi's headers in ${AVAHI_CLIENT_INCLUDE_DIR}")

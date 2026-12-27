@@ -4,8 +4,8 @@
 // the gateway, unannounced; its headers (libavahi-client-dev) are needed to build only, and a gateway built without
 // them says so when it starts (framework_plan.md, Section 112.6). Avahi probes for the name, reports a conflict, and
 // the gateway then takes the next name Avahi proposes ("NAME #2"); with AVAHI_CLIENT_NO_FAIL the client waits for a
-// daemon that is not running yet and registers once it runs.
-#ifndef _WIN32
+// daemon that is not running yet and registers once it runs. Android has announce_android.cpp instead.
+#if !defined(_WIN32) && !defined(__ANDROID__)
 
 #include "announce.h"
 
@@ -276,4 +276,4 @@ bool announce_start(const AnnounceRequest&, AnnounceLog, std::string* why) {
 void announce_stop() {}
 
 #endif  // SCM_HAVE_AVAHI and not SCM_NO_MDNS
-#endif  // !_WIN32
+#endif  // neither _WIN32 nor __ANDROID__

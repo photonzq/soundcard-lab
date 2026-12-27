@@ -55,4 +55,16 @@ final class Bridge {
      * the engine.
      */
     static native boolean reportDevices(boolean capture, byte[] utf8Lines);
+
+    /**
+     * The gateway's request to be announced (Section 159.37; interfaces.md, Section 27.8): the port, a tab and the
+     * instance name, as UTF-8; null while there is none or this process does not run the gateway.
+     */
+    static native byte[] gatewayAnnounceRequest();
+
+    /**
+     * The outcome of the registration with NsdManager, which the gateway writes on its console: kind 1 with the name
+     * announced, kind 2 with the reason it failed, each as UTF-8. False unless this process runs the gateway.
+     */
+    static native boolean gatewayAnnounceOutcome(int kind, byte[] gotUtf8, byte[] reasonUtf8);
 }

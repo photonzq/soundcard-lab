@@ -122,6 +122,16 @@ extern "C" void scm_gateway_stop() {
     G->quit = true;
     gw_unlock();
 }
+#if defined(__ANDROID__)
+// The announcement through the app (announce_android.cpp; framework_plan.md, Section 159.37; interfaces.md, Section
+// 27.8): the request standing, which the gateway's service registers with NsdManager, and the registration's outcome.
+extern "C" int scm_gateway_announce_request(char* name, int capacity) {
+    return announce_android_request(name, capacity);
+}
+extern "C" void scm_gateway_announce_outcome(int kind, const char* got, const char* reason) {
+    announce_android_outcome(kind, got, reason);
+}
+#endif
 #endif
 
 // The program. Android's app loads the gateway as a shared library, which has no main, and its gateway service calls the
