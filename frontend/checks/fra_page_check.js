@@ -409,6 +409,13 @@ check("Stimulus level: the result bar gives the drives' range (1 = yes)",
     check("linear: the axis says FS/FS (1 = yes)", drawn.includes("FS/FS") ? 1 : 0, 1, 0);
     let timeDraws = 0;
     const drawTime = sandbox.drawTimeResponse;
+    for (const grid of [[1, 10, 100, 1000], [1, 100, 10], [10, 10, 100], [0, 20, 100], [1]]) {
+        for (const t of [-1, 0.5, 1, 1.5, 3, 4]) for (const log of [false, true]) {
+            const dist = v => Math.abs(log ? Math.log10(v) - t : Math.log(v / 10 ** t));
+            const best = grid.reduce((k, v, i) => dist(v) < dist(grid[k]) ? i : k, 0);
+            check("frequency cursor agrees with scan on " + grid, sandbox.nearestFrequency(grid, log ? t : 10 ** t, log), best, 0);
+        }
+    }
     sandbox.drawTimeResponse = () => { timeDraws++; drawTime(); };
     elements["fra-magnitude"].dispatch("pointermove", {offsetX: 1000});
     sandbox.drawTimeResponse = drawTime;

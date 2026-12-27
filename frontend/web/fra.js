@@ -741,12 +741,30 @@ function harmonicsShown() {
     return {rows, message: h.message || "", run: h.run};
 }
 
-// The index of the frequency nearest to f on a logarithmic axis.
-function nearestIndex(frequencies, f) {
-    let best = 0;
-    for (let n = 1; n < frequencies.length; ++n)
-        if (Math.abs(Math.log(frequencies[n] / f)) < Math.abs(Math.log(frequencies[best] / f))) best = n;
-    return best;
+// A new partial result brings a new grid. Check its order once, without retaining
+// discarded measurements. On a positive increasing grid only the two neighbours
+// can win. Keep each caller's original logarithm and the earlier point on a tie.
+const orderedGrids = new WeakMap();
+function nearestFrequency(grid, target, logTarget = false) {
+    let ordered = orderedGrids.get(grid);
+    if (ordered === undefined) {
+        ordered = grid.every((v, i) => Number.isFinite(v) && v > 0 && (!i || v > grid[i - 1]));
+        orderedGrids.set(grid, ordered);
+    }
+    const distance = i => Math.abs(logTarget ? Math.log10(grid[i]) - target : Math.log(grid[i] / target));
+    if (!ordered || !Number.isFinite(target) || (!logTarget && target <= 0)) {
+        let best = 0;
+        for (let i = 1; i < grid.length; i++) if (distance(i) < distance(best)) best = i;
+        return best;
+    }
+    let lo = 0, hi = grid.length;
+    while (lo < hi) {
+        const i = (lo + hi) >>> 1;
+        if ((logTarget ? Math.log10(grid[i]) : grid[i]) < target) lo = i + 1;
+        else hi = i;
+    }
+    if (!lo) return 0;
+    return lo < grid.length && distance(lo) < distance(lo - 1) ? lo : lo - 1;
 }
 
 // The secondary plots fold to their heading (Coherence, SNR, Stimulus level, Distortion, Room acoustics), each
@@ -2456,7 +2474,7 @@ function drawResponse(due) {
         }
         const rows = src.rows;
         const frequencies = rows[0];
-        const at = cursor === null || src === result ? cursor : nearestIndex(frequencies, result.rows[0][cursor]);
+        const at = cursor === null || src === result ? cursor : nearestFrequency(frequencies, result.rows[0][cursor]);
         const dual = result.reference >= 0 && !swept;
         const phase = item.id === "phase";
         const phaseKind = (phase || item.id === "delay") ? (el("phase-kind")?.value || "measured") : "measured";
@@ -2838,7 +2856,7 @@ function drawResponse(due) {
             // each series at the frequency nearest the cursor's, on its own frequencies; a fit of the list once, its
             // values as drawn (readoutV: the whole curve while its outside is drawn, else its band's)
             const val = series.filter(s => s.readout !== false).map(s => {
-                const k = s.f === frequencies ? at : nearestIndex(s.f, frequencies[at]);
+                const k = s.f === frequencies ? at : nearestFrequency(s.f, frequencies[at]);
                 const value = (s.readoutV || s.v)[k];
                 return s.label + fnum(Number.isFinite(value) ? value : null, 4, dec, true);
             });
@@ -2869,8 +2887,7 @@ for (const {plot} of plots) {
         const [fLo, fHi] = plot.zoom.last ? plot.zoom.last.x : freqSpan(result, result.method === "impulse");
         const lo = Math.log10(fLo), hi = Math.log10(fHi);
         const target = lo + fraction * (hi - lo);
-        const next = frequencies.reduce((best, f, n) => Math.abs(Math.log10(f) - target) <
-            Math.abs(Math.log10(frequencies[best]) - target) ? n : best, 0);
+        const next = nearestFrequency(frequencies, target, true);
         if (next === cursor) return;
         moveCursor(next);
     });
