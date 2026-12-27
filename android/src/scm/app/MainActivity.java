@@ -508,13 +508,16 @@ public final class MainActivity extends Activity {
         return engineRunning ? "starting" : "not running";
     }
 
-    /** The pages' address: the gateway's own lines while it runs, else what the chosen network and port will give. */
+    /**
+     * The pages' address: in the large block from the gateway's own lines while it runs, with this line keeping only
+     * the name announced by mDNS-SD (the user's choice, the large block showing the addresses); else on this line what
+     * the chosen network and port will give.
+     */
     private void showAddress(boolean gatewayRunning) {
         final List<String> shown = gatewayRunning ? pagesShown() : Collections.<String>emptyList();
         showBigAddress(shown);
         if (!shown.isEmpty()) {
-            address.setText("Pages: " + join(shown, "   ")
-                            + (announced.isEmpty() ? "" : "   Announced as \"" + announced + "\""));
+            address.setText(announced.isEmpty() ? "" : "Announced by mDNS-SD as \"" + announced + "\"");
             return;
         }
         final Choice c = selected();
