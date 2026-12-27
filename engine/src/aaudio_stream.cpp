@@ -310,6 +310,78 @@ static bool stamp(AndroidAudioStream* s, int64_t* pos, int64_t* ns) {
     return AAudioStream_getTimestamp(aa(s), CLOCK_MONOTONIC, pos, ns) == AAUDIO_OK && *ns >= s->start_ns && *pos > 0;
 }
 
+// ---- latency -------------------------------------------------------------------------------------------------------
+
+// The time at which frame k passes the device, from a stamp (frame pos at time ns) and the rate: T(k) = ns + (k - pos)
+// / fs. AAudio's stamp position and its read and write counts count the same frames since the stream was created.
+static double frame_time_ns(int64_t pos, int64_t ns, int64_t k, double fs) {
+    return static_cast<double>(ns) + static_cast<double>(k - pos) * 1e9 / fs;
+}
+
+// The latencies each loop prints, from AAudio's time stamps (framework_plan.md, Section 159.16). Render: from the
+// engine's write to the device's output, T(W) - now with W the frames written, and of it the part after AAudio's
+// buffer, T(R) - now with R the frames the device has taken. Capture: from the device's input to the engine's read,
+// now - T(R) with R the frames read, and of it the part before AAudio's buffer, now - T(W) with W the frames the device
+// has written into it. AAudio has no call that gives a latency; these are its own estimates, as good as its stamps.
+// One line once the stream's first second is over, with the mean and range over that second, and a summary over the
+// whole run when the loop ends.
+struct LatencyWatch {
+    struct Range {
+        uint64_t n = 0;
+        double sum_total = 0.0, lo_total = 0.0, hi_total = 0.0;
+        double sum_part = 0.0, lo_part = 0.0, hi_part = 0.0;
+        void add(double total, double part) {
+            if (n == 0 || total < lo_total) lo_total = total;
+            if (n == 0 || total > hi_total) hi_total = total;
+            if (n == 0 || part < lo_part) lo_part = part;
+            if (n == 0 || part > hi_part) hi_part = part;
+            sum_total += total;
+            sum_part += part;
+            ++n;
+        }
+    };
+    Range first;  // the stream's first second
+    Range run;    // the whole run
+    bool reported = false;
+    int64_t first_ns = 0;
+    int64_t last_ns = 0;
+};
+
+static void latency_add(const AndroidAudioStream* s, LatencyWatch* w, double total_ms, double part_ms, int64_t now_ns) {
+    if (w->run.n == 0) w->first_ns = now_ns;
+    w->last_ns = now_ns;
+    w->run.add(total_ms, part_ms);
+    if (w->reported) return;
+    w->first.add(total_ms, part_ms);
+    if (now_ns - s->start_ns < 1000000000LL) return;
+    const LatencyWatch::Range& f = w->first;
+    if (s->render)
+        std::printf("render: latency %.2f ms from the engine's write to the device's output (%.2f to %.2f ms in the "
+                    "first second), %.2f ms of it after AAudio's buffer; from AAudio's time stamps\n",
+                    f.sum_total / f.n, f.lo_total, f.hi_total, f.sum_part / f.n);
+    else
+        std::printf("capture: latency %.2f ms from the device's input to the engine's read (%.2f to %.2f ms in the "
+                    "first second), %.2f ms of it before AAudio's buffer; from AAudio's time stamps\n",
+                    f.sum_total / f.n, f.lo_total, f.hi_total, f.sum_part / f.n);
+    std::fflush(stdout);
+    w->reported = true;
+}
+
+static void latency_summary(const AndroidAudioStream* s, const LatencyWatch& w) {
+    const char* what = s->render ? "render" : "capture";
+    const LatencyWatch::Range& r = w.run;
+    if (r.n == 0) {
+        std::printf("%s: AAudio gave no time stamp of this run, so no latency\n", what);
+    } else {
+        std::printf("%s: latency over %.1f s %.2f to %.2f ms, mean %.2f ms; %s AAudio's buffer %.2f to %.2f ms, mean "
+                    "%.2f ms (%llu readings)\n",
+                    what, static_cast<double>(w.last_ns - w.first_ns) * 1e-9, r.lo_total, r.hi_total,
+                    r.sum_total / r.n, s->render ? "after" : "before", r.lo_part, r.hi_part, r.sum_part / r.n,
+                    static_cast<unsigned long long>(r.n));
+    }
+    std::fflush(stdout);
+}
+
 int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop, long* code_out) {
     raise_priority(s, "capture");
     AAudioStream* st = aa(s);
@@ -324,6 +396,7 @@ int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop
     uint32_t pending = 0;
     bool stamped = false;  // the last packet's time came from a stamp
     bool any = false;      // a packet has been handed to the ingest
+    LatencyWatch lat;
     while (stop->load(std::memory_order_relaxed) == 0) {
         const aaudio_result_t r = AAudioStream_read(st, s->io, want, timeout_ns);
         if (r < 0) {
@@ -359,6 +432,11 @@ int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop
             // on the test phone, Section 159.14).
             if (any && !stamped) pending |= BLK_TIMESTAMP_ERROR;
             stamped = true;
+            // the latency: from the input to this read, and the part before AAudio's buffer
+            const int64_t device_written = AAudioStream_getFramesWritten(st);  // an input's: the device's count
+            const int64_t now_ns = static_cast<int64_t>(plat_monotonic_100ns()) * 100;
+            latency_add(s, &lat, (now_ns - frame_time_ns(ts_pos, ts_ns, read_after, fs)) * 1e-6,
+                        (now_ns - frame_time_ns(ts_pos, ts_ns, device_written, fs)) * 1e-6, now_ns);
         } else {
             // No stamp of this run yet, in the first moments after the start: the read's return less the packet's
             // length, marked so that the ingest does not hold the time against the position.
@@ -372,6 +450,7 @@ int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop
         s->frames = pos + static_cast<uint64_t>(r);
         if (!event && r < want) plat_sleep_ms(s->poll_ms);  // timer-driven: all read, wait for the next poll
     }
+    latency_summary(s, lat);
     if (end == LOOP_DEVICE_LOST)
         event_write(in->events, in->stream_id, EV_DEVICE_LOST, ring_write_count(in->ring), 0, in->session,
                     static_cast<uint64_t>(static_cast<uint32_t>(*code_out)), 0, nullptr);
@@ -410,16 +489,16 @@ struct RenderTrack {
 // stamp's time, plus the frames played without data. Where the time between two stamps exceeds the frames between
 // them by more than the threshold, the device played that many frames without data: they are recorded with
 // output_skip, which also writes the underrun event. Without a stamp of this run yet, the frames AAudio has taken, at
-// the present time.
-static void play_position(AndroidAudioStream* s, Output* out, RenderTrack* t, uint64_t threshold, uint64_t* play,
-                          uint64_t* qpc) {
+// the present time. Returns whether a stamp was taken, and that stamp in *stamp_pos and *stamp_ns.
+static bool play_position(AndroidAudioStream* s, Output* out, RenderTrack* t, uint64_t threshold, uint64_t* play,
+                          uint64_t* qpc, int64_t* stamp_pos, int64_t* stamp_ns) {
     AAudioStream* st = aa(s);
     int64_t pos = 0, ns = 0;
     if (!stamp(s, &pos, &ns)) {
         const int64_t taken = AAudioStream_getFramesRead(st);
         *play = (taken > 0 ? static_cast<uint64_t>(taken) : 0) + t->skipped;
         *qpc = plat_monotonic_100ns();
-        return;
+        return false;
     }
     if (t->have_stamp && ns > t->stamp_ns) {
         const double elapsed = static_cast<double>(ns - t->stamp_ns) * 1e-9 * s->rate;
@@ -438,6 +517,9 @@ static void play_position(AndroidAudioStream* s, Output* out, RenderTrack* t, ui
     }
     *play = static_cast<uint64_t>(pos) + t->skipped;
     *qpc = static_cast<uint64_t>(ns / 100);
+    *stamp_pos = pos;
+    *stamp_ns = ns;
+    return true;
 }
 
 int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop, long* code_out,
@@ -477,6 +559,8 @@ int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop
     // stamps jitter by up to a burst: a shortfall counts from two bursts or the engine's tolerance, whichever is larger
     const uint64_t threshold = cfg->tolerance_frames > 2 * burst ? cfg->tolerance_frames : 2 * burst;
     RenderTrack track;
+    LatencyWatch lat;
+    const double fs = static_cast<double>(s->rate);
     const uint64_t t_start = plat_monotonic_100ns();
     bool stalled = false;
     int end = LOOP_STOPPED;
@@ -486,7 +570,8 @@ int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop
             plat_sleep_ms(cfg->stall_ms);  // debug: the render thread is late on purpose
         }
         uint64_t play = 0, qpc = 0;
-        play_position(s, out, &track, threshold, &play, &qpc);
+        int64_t spos = 0, sns = 0;
+        const bool stamped = play_position(s, out, &track, threshold, &play, &qpc, &spos, &sns);
         const int32_t x = AAudioStream_getXRunCount(st);
         if (x > s->xruns) {
             event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), qpc, out->session, 0, play,
@@ -517,8 +602,16 @@ int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop
             }
             s->frames += n;
         }
+        if (stamped) {  // the latency: from this write to the output, and the part after AAudio's buffer
+            const int64_t written = AAudioStream_getFramesWritten(st);
+            const int64_t taken = AAudioStream_getFramesRead(st);
+            const int64_t now_ns = static_cast<int64_t>(plat_monotonic_100ns()) * 100;
+            latency_add(s, &lat, (frame_time_ns(spos, sns, written, fs) - now_ns) * 1e-6,
+                        (frame_time_ns(spos, sns, taken, fs) - now_ns) * 1e-6, now_ns);
+        }
         if (!event) plat_sleep_ms(s->poll_ms);
     }
+    latency_summary(s, lat);
     if (end == LOOP_DEVICE_LOST)
         event_write(out->events, out->stream_id, EV_DEVICE_LOST, output_next_index(out), 0, out->session,
                     static_cast<uint64_t>(static_cast<uint32_t>(*code_out)), 0, nullptr);

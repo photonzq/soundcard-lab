@@ -12,6 +12,10 @@
 // which the frame at the stamp's position entered the device, carried to the packet's position at the stream's rate.
 // Render: the play position is the stamp's position, the frame that left the device at the stamp's time, plus the
 // frames the device played without data, which the loop finds where the stamps' time runs ahead of their position.
+//
+// Latency (Section 159.16): AAudio has no call that gives it, so each loop prints its own estimate from the stamps once
+// its stream's first second is over, and a summary when the loop ends: render from the engine's write to the device's
+// output, capture from the device's input to the engine's read, each with the part outside AAudio's buffer.
 #pragma once
 
 #include <atomic>
