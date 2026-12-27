@@ -2112,6 +2112,7 @@ const pllColour = p => COLOURS[(4 + p) % COLOURS.length];  // apart from the fir
 // fns: per line [c, f], c the channel of its demodulator's X (Y follows it) and f(x, y) its value from them.
 // stripPts holds the points, [time, value, 1 where a piece starts] each, kept from draw to draw.
 let stripPts = new Float64Array(3 * 8192);
+let stripCols = new Float64Array(0), stripBreaks = new Uint8Array(0);
 function stripReduce(fns, i0, nh, t0, t1, cols, theta) {
     const T = chart.t, Dt = chart.d, V = chart.v, ch = chart.ch, cap = chart.cap, k = cols / (t1 - t0);
     let n = 0, lo = Infinity, hi = -Infinity, lastAt = NaN;  // lastAt: the time of the point put last
@@ -2125,8 +2126,17 @@ function stripReduce(fns, i0, nh, t0, t1, cols, theta) {
         n++;
         lastAt = t;
     };
+    // Record the time geometry during the first line, including frames where
+    // that line has no value. A single line needs neither storage nor a prepass.
+    const shared = fns.length > 1;
+    if (shared && nh - i0 > stripCols.length) {
+        const size = Math.max(nh - i0, 2 * stripCols.length);
+        stripCols = new Float64Array(size);
+        stripBreaks = new Uint8Array(size);
+    }
     const starts = [];
     for (const [c0, f] of fns) {
+        const reuse = starts.length !== 0;
         starts.push(n);
         lastAt = NaN;
         // tp, vp: the frame before, as the line had it; broken: a frame without a value broke the line
@@ -2143,12 +2153,18 @@ function stripReduce(fns, i0, nh, t0, t1, cols, theta) {
             // frames further apart than 1.5 times the frame's own spacing lie on either side of missed frames (or of
             // a change of the output rate with a pause); θ jumps by a turn where it wraps at ±180°: the line breaks
             // there instead of crossing the plot
-            const brk = !started || ti - tp > 1.5 * Dt[s] || (theta && Math.abs(v - vp) > 180);
+            const j = i - i0;
+            const gap = reuse ? stripBreaks[j] : !started || ti - tp > 1.5 * Dt[s];
+            const b = reuse ? stripCols[j] : Math.floor((ti - t0) * k);
+            if (shared && !reuse) {
+                stripCols[j] = b;
+                stripBreaks[j] = gap;
+            }
+            const brk = gap || (theta && Math.abs(v - vp) > 180);
             started = true; tp = ti; vp = v;
             if (!Number.isFinite(v)) { broken = true; continue; }  // a frame without a value is not drawn
             if (v < lo) lo = v;
             if (v > hi) hi = v;
-            const b = Math.floor((ti - t0) * k);
             if (brk || broken) {  // the piece before ends at its last frame, the new one starts at this frame
                 broken = false;
                 flush();
