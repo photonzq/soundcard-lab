@@ -420,6 +420,21 @@ check("Stimulus level: the result bar gives the drives' range (1 = yes)",
     elements["fra-magnitude"].dispatch("pointermove", {offsetX: 1000});
     sandbox.drawTimeResponse = drawTime;
     check("frequency cursor leaves the time response alone", timeDraws, 0, 0);
+    const smooth = sandbox.smoothFractionalOctave, beforeSmooth = $("smooth").value;
+    let runs = 0;
+    sandbox.smoothFractionalOctave = (...args) => { ++runs; return smooth(...args); };
+    $("smooth").value = "3";
+    $("smooth").dispatch("change");
+    const prepared = runs;
+    elements["fra-magnitude"].dispatch("pointermove", {offsetX: 75});
+    elements["fra-magnitude"].dispatch("pointermove", {offsetX: 1000});
+    check("cursor moves reuse smoothed arrays", prepared > 0 && runs === prepared ? 1 : 0, 1, 0);
+    $("smooth").value = "6";
+    $("smooth").dispatch("change");
+    check("changed smoothing rebuilds the arrays", runs > prepared ? 1 : 0, 1, 0);
+    sandbox.smoothFractionalOctave = smooth;
+    $("smooth").value = beforeSmooth;
+    $("smooth").dispatch("change");
     checkText("linear: the readout at 1 kHz is 10^(-6.0206/20) = 0.50 FS/FS", $("magnitude-cursor").textContent,
               "1000.0 Hz, 0.50 FS/FS");
     $("mag-scale").value = "db";
