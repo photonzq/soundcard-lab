@@ -7,6 +7,9 @@
 
 void record_web_init();
 bool record_web_delete(const Msg* message);
+// A stream's normalized copy, the files message's action normalize with the stream's sidecar (framework_plan.md,
+// Section 164.4): made in a task of its own; the reply goes to the data folder's line.
+bool record_web_normalize(const Msg* message);
 // The data folder's reply line (interfaces.md, Sections 8 and 8.2; ui_audit.md, FIL-10): the state's
 // files.folder_message and files.folder_level, the replies to the deletions in the folder's tables (a recording here, a
 // saved snapshot in files.cpp), apart from the Snapshots panel's files.message; absent until the first deletion.

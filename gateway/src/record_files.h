@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -139,3 +140,32 @@ bool rec_hdf5_available();
 // The one lock of the HDF5 library's calls (its builds can be non-thread-safe): the recordings' and the snapshots'.
 std::mutex& rec_hdf5_lock();
 bool rec_export_hdf5(const std::string& sidecar, const std::string& out, RecExport* r);
+
+// ---- a normalized copy for listening (framework_plan.md, Sections 164.3 and 164.4) ---------------------------------
+
+// The suffix of a stream's normalized copy, NAME_STREAM.norm.wav, which rec_file_parts takes as one of the recording's
+// files, and the copy's peak: -1 dBFS, the user's choice (framework_plan.md, Section 164.4).
+inline constexpr const char* kRecNormSuffix = ".norm.wav";
+inline constexpr double kRecNormTargetDb = -1.0;
+
+struct RecNormalize {
+    std::string out;        // the file written
+    std::string fmt;        // "wav" or "rf64"
+    uint64_t frames = 0;
+    double peak = 0.0;      // p, the largest absolute sample (full scale 1)
+    double gain_db = 0.0;   // G = T - 20 log10 p (framework_plan.md, Eq. 564)
+    std::string note;       // the comment written into the copy (its LIST INFO chunk's ICMT)
+    std::string error;      // why no copy was made
+};
+// A stream's normalized copy, from its sidecar: its raw frames times one gain g = 10^(T/20) / p for all its channels,
+// p the largest absolute sample over the whole file and T = target_db (framework_plan.md, Section 164.3, Eq. 564), as
+// 24-bit integer PCM in a WAV file, or RF64 past the WAV limit or when fmt is "rf64", the gain, the peak and the target
+// in a comment of its own. The samples are read twice in blocks of `block` bytes (16 MiB for 0): first for p and for a
+// sample that is not finite, then to write. No copy for silence (p = 0) or a sample that is not finite. out "" for the
+// samples' file with the suffix .norm.wav; progress, when given, receives the share done, 0 to 1. Blocking: the gateway
+// calls it without its lock.
+bool rec_normalize(const std::string& sidecar, const std::string& out, double target_db, RecNormalize* r,
+                   const std::string& fmt = "auto", size_t block = 0,
+                   const std::function<void(double)>& progress = {});
+// The comment of a normalized copy (the ICMT of its LIST INFO chunk before the samples), "" when it has none.
+std::string rec_norm_note(const std::string& path);

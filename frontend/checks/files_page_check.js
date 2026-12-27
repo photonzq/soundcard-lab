@@ -5,8 +5,9 @@
 // errors in their colours (FIL-30), that the lists and tables are written only when their content changes (FIL-18),
 // and the lost connection (FIL-24): a click says on its panel's line that it was not sent, and the folder's line says
 // since when the tables are old while the listing cannot be read; and the Presets table (framework_plan.md,
-// Section 86.13): its rows, links and Delete, and a refused Delete on the folder's line. No browser and no gateway
-// are used.
+// Section 86.13): its rows, links and Delete, and a refused Delete on the folder's line; and a stream's normalized copy
+// (framework_plan.md, Section 164.4): its button, the message a click sends, its share done while it is made and its
+// link. No browser and no gateway are used.
 //
 //     node frontend/checks/files_page_check.js
 "use strict";
@@ -258,6 +259,36 @@ clickExport("wav");
 show(done);
 check("FIL-22: once written, the WAV link, and the note goes at the next action (1 = yes)",
       rowOf().includes(">WAV</a>") && $("files-msg").textContent === "" ? 1 : 0, 1, 0);
+
+// ---- a stream's normalized copy (framework_plan.md, Section 164.4) -------------------------------------------------
+const NORM = JSON.parse(JSON.stringify(EXPORTS));
+Object.assign(NORM.recordings[0].streams[0], {norm: false, norm_note: null, norm_making: false, norm_done: null});
+show(NORM);
+check("the normalized copy: a Normalize button that names the stream's sidecar (1 = yes)",
+      rowOf().includes('<button type="button" data-act="normalize" data-side="rec-x_input.json"') &&
+      rowOf().includes(">Normalize</button>") ? 1 : 0, 1, 0);
+const sentBefore = sent.length, confirmsBefore = confirms.length;
+run("onFolderClick")({target: {dataset: {act: "normalize", side: "rec-x_input.json"}}});
+const normAsk = sent[sent.length - 1];
+check("  a click sends files/normalize with the sidecar and asks nothing (1 = yes)",
+      sent.length === sentBefore + 1 && normAsk.type === "files" && normAsk.action === "normalize" &&
+      normAsk.sidecar === "rec-x_input.json" && confirms.length === confirmsBefore ? 1 : 0, 1, 0);
+show(NORM);
+check("  then its progress in the button's place until the listing shows the copy (1 = yes)",
+      /Normalize <span class="fw" style="width:3ch">-<\/span> %/.test(rowOf()) &&
+      !rowOf().includes(">Normalize</button>") ? 1 : 0, 1, 0);
+const normMaking = JSON.parse(JSON.stringify(NORM));
+Object.assign(normMaking.recordings[0].streams[0], {norm_making: true, norm_done: 0.731});
+show(normMaking);
+check("  the share done from the listing, in a fixed box (1 = yes)",
+      /Normalize <span class="fw" style="width:3ch">73<\/span> %/.test(rowOf()) ? 1 : 0, 1, 0);
+const normMade = JSON.parse(JSON.stringify(NORM));
+Object.assign(normMade.recordings[0].streams[0], {norm: true,
+    norm_note: "Normalized copy of rec-x_input.f32: gain +39.00 dB, sample peak -40.00 dBFS to -1.00 dBFS"});
+show(normMade);
+check("  once made, a link that downloads it, the gain in its title (1 = yes)",
+      rowOf().includes('<a href="/api/download/rec-x_input.norm.wav" download title="Normalized copy of ' +
+                       'rec-x_input.f32: gain +39.00 dB') && rowOf().includes(">Normalized WAV</a>") ? 1 : 0, 1, 0);
 
 // ---- the folder's tables while the listing cannot be read: since when they are old (interfaces.md, Section 8.3) ----
 async function listingChecks() {

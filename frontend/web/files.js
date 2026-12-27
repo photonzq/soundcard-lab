@@ -239,6 +239,36 @@ function exportCell(name, s, kind) {
            `>Export as ${k.label}</a>`;
 }
 
+// A stream's normalized copy for listening in other programs (framework_plan.md, Section 164.4, the user's choices):
+// Normalize asks the gateway to add NAME_STREAM.norm.wav to the recording, 24-bit, one gain for all its channels that
+// brings its largest sample to −1 dBFS; the recording's own files stay as they are. While the copy is made, its share
+// done stands in the button's place, as an export's does; once it is there, a link downloads it, the gain in its
+// title. A click marks the stream until the listing shows the copy being made or made, or for 5 s (a refusal is said
+// on the folder's line).
+const normalizing = new Map();  // sidecar -> when this page asked for its copy
+
+function normCell(s) {
+    const file = s.sidecar.replace(/\.json$/, ".norm.wav");
+    if (s.norm) return link(`/api/download/${file}`, "Normalized WAV", s.norm_note || file);
+    if (s.norm_making || normalizing.has(s.sidecar)) {
+        const pct = s.norm_making && typeof s.norm_done === "number" ? String(Math.floor(100 * s.norm_done)) : "-";
+        return `<span style="white-space: nowrap" title="${esc(`Writing ${file} into the data folder`)}">Normalize ` +
+               `<span class="fw" style="width:3ch">${pct}</span> %</span>`;
+    }
+    return `<button type="button" data-act="normalize" data-side="${esc(s.sidecar)}" ` +
+           `title="${esc(`Adds ${file} to the recording, its largest sample at −1 dBFS`)}">Normalize</button>`;
+}
+
+function followNormalizing() {
+    if (!listing || !normalizing.size) return;
+    const streams = new Map();
+    for (const r of listing.recordings) for (const s of r.streams) streams.set(s.sidecar, s);
+    for (const [side, at] of [...normalizing.entries()]) {
+        const s = streams.get(side);
+        if (!s || s.norm || s.norm_making || Date.now() - at > 5000) normalizing.delete(side);
+    }
+}
+
 // The exports this page started, against the new listing: one whose file the listing shows is done; one the gateway
 // runs is seen; one that does not run and has no file, once seen or 5 s after the click, ended without it.
 function followExports() {
@@ -298,6 +328,7 @@ function showFolderLine() {
 function showListing(d) {
     listing = d;
     followExports();
+    followNormalizing();
     showFolderLine();
     $("dir").textContent = d.dir;
     $("dir").title = d.dir;
@@ -312,7 +343,8 @@ function showListing(d) {
                     `${s.channels} channels, `) + endedHtml(s.ended) +
                 (s.frames_missed ? `, <span class="status-warning">${esc(s.frames_missed)} frames missed</span>` : "") :
                 "recording");
-            const files = ended ? " " + exportCell(r.name, s, "wav") + (d.hdf5 ? " " + exportCell(r.name, s, "h5") : "") : "";
+            const files = !ended ? "" : " " + exportCell(r.name, s, "wav") +
+                (d.hdf5 ? " " + exportCell(r.name, s, "h5") : "") + " " + normCell(s);
             return `<div>${t}${files}</div>`;
         }).join("");
         const act = link(`/api/zip/recording/${r.name}`, "Zip", "Every file of this recording in one zip") + " " +
@@ -541,6 +573,14 @@ function onFolderClick(ev) {
         if (!confirm(`Delete ${b.dataset.name} from the disk? This cannot be undone.`)) return;
         folderDismissed = null;
         if (send({type: "files", action: "delete_file", name: b.dataset.name}, "folder")) setTimeout(refresh, 300);
+        return;
+    }
+    if (b.dataset.act === "normalize") {  // a stream's normalized copy (framework_plan.md, Section 164.4): no question
+        folderDismissed = null;
+        if (!send({type: "files", action: "normalize", sidecar: b.dataset.side}, "folder")) return;
+        normalizing.set(b.dataset.side, Date.now());
+        setTimeout(() => { if (listing) showListing(listing); }, 0);
+        setTimeout(refresh, 500);
         return;
     }
     const what = b.dataset.act === "delete_recording" ? "recording" : "snapshot";

@@ -68,7 +68,7 @@
                 <span style="margin-left: auto"><button id="refresh">Refresh</button></span></div>
             <p id="files-msg" class="small"></p>
             <div id="files-tables" style="flex: 1; min-height: 0; overflow: auto">
-                <h2 style="margin-top: 12px">Recordings</h2>
+                <h2 style="margin-top: 12px">Recordings<button type="button" class="info" id="rec-files-help-i" data-info="rec-files-help" aria-label="Information">&#xE946;</button><span id="rec-files-help" class="info-pop" popover="manual">Export as WAV and Export as HDF5 write a stream's samples into the data folder, then download them. Normalize adds a copy for listening in other programs to the recording, NAME_STREAM.norm.wav: 24-bit, one gain for all its channels that brings its largest sample to −1 dBFS; the gain is in its link's tooltip and in the file's comment. The copy is listed, zipped and deleted with the recording. Measurements use the recording itself.</span></h2>
                 <table class="counters" id="rec-files"></table>
                 <h2 style="margin-top: 16px">Saved snapshots</h2>
                 <table class="counters" id="snap-files"></table>

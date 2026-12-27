@@ -775,13 +775,15 @@ RecordJson rec_read_json(const std::string& path) {
 }
 
 bool rec_file_parts(const std::string& file, std::string* name, std::string* stream, std::string* ext) {
-    for (const char* suffix : {".status.json", ".log", ".stop", ".f32", ".blocks", ".json", ".wav", ".h5"}) {
+    // a stream's normalized copy, NAME_STREAM.norm.wav (framework_plan.md, Section 164.4), before its plain WAV
+    for (const char* suffix :
+         {".status.json", ".log", ".stop", ".f32", ".blocks", ".json", ".norm.wav", ".wav", ".h5"}) {
         const size_t n = std::strlen(suffix);
         if (!file.ends_with(suffix)) continue;
         *ext = suffix;
         *name = file.substr(0, file.size() - n);
         stream->clear();
-        if (*ext == ".f32" || *ext == ".blocks" || *ext == ".json" || *ext == ".wav" || *ext == ".h5") {
+        if (*ext != ".status.json" && *ext != ".log" && *ext != ".stop") {
             for (const char* direction : {"input", "output", "filtered"}) {
                 const std::string marker = "_" + std::string(direction);
                 if (!name->ends_with(marker)) continue;
@@ -1184,4 +1186,243 @@ bool rec_export(const std::string& sidecar, const std::string& out_given, const 
     r->fmt = fmt;
     r->frames = frames;
     return true;
+}
+
+// ---- a normalized copy for listening (framework_plan.md, Sections 164.3 and 164.4) ---------------------------------
+
+static const uint16_t kWaveFormatPcm = 1, kWaveFormatExtensible = 0xFFFE;
+
+// The fmt chunk of 24-bit integer PCM: the tag WAVE_FORMAT_PCM for one or two channels; for more, which that tag does
+// not describe unambiguously, WAVE_FORMAT_EXTENSIBLE with the PCM subtype KSDATAFORMAT_SUBTYPE_PCM and the channel mask
+// 0, KSAUDIO_SPEAKER_DIRECTOUT, no speaker positions (Microsoft, "WAVEFORMATEXTENSIBLE structure (mmreg.h)", members
+// and Remarks, https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatextensible).
+static std::string pcm24_fmt_chunk(uint32_t rate, uint16_t channels) {
+    const uint16_t block = static_cast<uint16_t>(channels * 3);
+    const bool extensible = channels > 2;
+    std::string s = "fmt ";
+    put_u32(&s, extensible ? 40 : 16);
+    put_u16(&s, extensible ? kWaveFormatExtensible : kWaveFormatPcm);
+    put_u16(&s, channels);
+    put_u32(&s, rate);
+    put_u32(&s, rate * block);
+    put_u16(&s, block);
+    put_u16(&s, 24);
+    if (extensible) {
+        put_u16(&s, 22);  // cbSize: the extension's bytes
+        put_u16(&s, 24);  // wValidBitsPerSample
+        put_u32(&s, 0);   // dwChannelMask
+        // SubFormat, the GUID 00000001-0000-0010-8000-00AA00389B71 as stored (its first three fields little-endian)
+        static const unsigned char kPcm[16] = {0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
+                                               0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
+        s.append(reinterpret_cast<const char*>(kPcm), sizeof kPcm);
+    }
+    return s;
+}
+
+// A LIST chunk of type INFO with the program's name (ISFT) and a comment (ICMT), each a text ending in a zero byte and
+// padded to an even length (IBM and Microsoft, "Multimedia Programming Interface and Data Specifications 1.0", 1991,
+// the INFO list chunk).
+static std::string info_chunk(const std::string& comment) {
+    std::string body = "INFO";
+    for (const auto& [id, text] : {std::pair<std::string, std::string>{"ISFT", "soundcardlab"}, {"ICMT", comment}}) {
+        const std::string z = text + '\0';
+        body += id;
+        put_u32(&body, static_cast<uint32_t>(z.size()));
+        body += z;
+        if (z.size() % 2) body += '\0';
+    }
+    std::string s = "LIST";
+    put_u32(&s, static_cast<uint32_t>(body.size()));
+    return s + body;
+}
+
+bool rec_normalize(const std::string& sidecar, const std::string& out_given, double target_db, RecNormalize* r,
+                   const std::string& fmt_given, size_t block, const std::function<void(double)>& progress) {
+    *r = RecNormalize{};
+    std::string text;
+    if (!read_file(sidecar, &text)) {
+        r->error = "the sidecar " + path_name(sidecar) + " cannot be read";
+        return false;
+    }
+    yyjson_doc* doc = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    yyjson_val* side = doc ? yyjson_doc_get_root(doc) : nullptr;
+    yyjson_val* files = side && yyjson_is_obj(side) ? yyjson_obj_get(side, "files") : nullptr;
+    yyjson_val* samples = files && yyjson_is_obj(files) ? yyjson_obj_get(files, "samples") : nullptr;
+    int64_t rate = 0, channels = 0;
+    const bool known = yyjson_is_str(samples) && py_int_of(yyjson_obj_get(side, "sample_rate"), &rate) &&
+                       py_int_of(yyjson_obj_get(side, "channels"), &channels);
+    const std::string raw = known ? rec_local_file(path_parent(sidecar), yyjson_get_str(samples)) : "";
+    if (doc) yyjson_doc_free(doc);
+    if (!known || channels <= 0 || channels > UINT16_MAX / 3 || rate <= 0 ||
+        static_cast<uint64_t>(rate) > UINT32_MAX / (static_cast<uint64_t>(channels) * 3)) {
+        r->error = "the sidecar names no samples file, sample rate or channels";
+        return false;
+    }
+    if (raw.empty()) {
+        r->error = "the samples file is outside the recording folder";
+        return false;
+    }
+    std::error_code ec;
+    const uint64_t raw_bytes = std::filesystem::file_size(fs_path(raw), ec);
+    if (ec) {
+        r->error = py_oserror(ec.value(), raw);
+        return false;
+    }
+    const uint64_t in_frame = 4 * static_cast<uint64_t>(channels), frames = raw_bytes / in_frame;
+    const uint64_t in_bytes = frames * in_frame;  // whole frames: a part frame at the end is left out
+    const uint64_t want = block ? block : kChunk;
+    const size_t chunk = static_cast<size_t>(std::max<uint64_t>(in_frame, want - want % in_frame));
+    std::FILE* src = open_file(raw, "rb");
+    if (src == nullptr) {
+        r->error = py_oserror(errno, raw);
+        return false;
+    }
+    std::vector<float> in(chunk / 4);
+    const auto report = [&](double share) {
+        if (progress) progress(std::min(1.0, std::max(0.0, share)));
+    };
+    // The first read: p, the largest absolute sample, and no sample that is not finite.
+    double p = 0.0;
+    uint64_t done = 0;
+    while (done < in_bytes) {
+        const size_t n = static_cast<size_t>(std::min<uint64_t>(chunk, in_bytes - done));
+        if (std::fread(in.data(), 1, n, src) != n) {
+            r->error = py_oserror(errno ? errno : EIO, raw);
+            std::fclose(src);
+            return false;
+        }
+        for (size_t i = 0; i < n / 4; ++i) {
+            const float v = in[i];
+            if (!std::isfinite(v)) {
+                r->error = "frame " + std::to_string((done / 4 + i) / static_cast<uint64_t>(channels)) +
+                           " holds a sample that is not finite";
+                std::fclose(src);
+                return false;
+            }
+            p = std::max(p, static_cast<double>(std::fabs(v)));
+        }
+        done += n;
+        report(0.5 * static_cast<double>(done) / static_cast<double>(in_bytes));
+    }
+    if (!(p > 0.0)) {
+        r->error = frames ? "every sample is 0, silence: there is nothing to raise" : "the recording holds no frame";
+        std::fclose(src);
+        return false;
+    }
+    // framework_plan.md, Eq. 564: P = 20 log10 p, G = T - P, g = 10^(T/20) / p
+    const double g = std::pow(10.0, target_db / 20.0) / p, level = 20.0 * std::log10(p);
+    r->peak = p;
+    r->gain_db = target_db - level;
+    char note[256];
+    std::snprintf(note, sizeof note, "Normalized copy of %s: gain %+.2f dB, sample peak %.2f dBFS to %.2f dBFS",
+                  path_name(raw).c_str(), r->gain_db, level, target_db);
+    r->note = note;
+    // The second read: each sample times g, as 24-bit integer PCM.
+    const uint64_t out_bytes = frames * 3 * static_cast<uint64_t>(channels), pad = out_bytes % 2;
+    const std::string fmtc = pcm24_fmt_chunk(static_cast<uint32_t>(rate), static_cast<uint16_t>(channels));
+    const std::string info = info_chunk(r->note);
+    const uint64_t wav_riff = 4 + fmtc.size() + info.size() + 8 + out_bytes + pad;
+    const std::string fmt = fmt_given == "auto" ? (wav_riff < (1ull << 32) ? "wav" : "rf64") : fmt_given;
+    if ((fmt != "wav" && fmt != "rf64") || (fmt == "wav" && wav_riff >= (1ull << 32))) {
+        r->error = fmt == "wav" ? "too long for a WAV file: use rf64" : "the format is wav, rf64 or auto";
+        std::fclose(src);
+        return false;
+    }
+    const std::string out = out_given.empty() ? path_with_suffix(raw, kRecNormSuffix) : py_path(out_given);
+    std::string head;
+    if (fmt == "wav") {
+        head = "RIFF";
+        put_u32(&head, static_cast<uint32_t>(wav_riff));
+        head += "WAVE" + fmtc + info + "data";
+        put_u32(&head, static_cast<uint32_t>(out_bytes));
+    } else {  // RF64 (EBU Tech 3306), as rec_export writes it: the sizes in the ds64 chunk
+        std::string ds64 = "ds64";
+        put_u32(&ds64, 28);
+        put_u64(&ds64, 4 + 36 + fmtc.size() + info.size() + 8 + out_bytes + pad);  // riffSize
+        put_u64(&ds64, out_bytes);                                                 // dataSize
+        put_u64(&ds64, frames);                                                    // sampleCount
+        put_u32(&ds64, 0);                                                         // tableLength
+        head = "RF64";
+        put_u32(&head, 0xFFFFFFFFu);
+        head += "WAVE" + ds64 + fmtc + info + "data";
+        put_u32(&head, 0xFFFFFFFFu);
+    }
+    const std::string temp = rec_export_temp(out);
+    std::FILE* dst = open_file(temp, "wbx");
+    if (dst == nullptr) {
+        r->error = py_oserror(errno, out);
+        std::fclose(src);
+        return false;
+    }
+    bool ok = std::fseek(src, 0, SEEK_SET) == 0 && std::fwrite(head.data(), 1, head.size(), dst) == head.size();
+    std::vector<unsigned char> pcm(chunk / 4 * 3);
+    done = 0;
+    while (ok && done < in_bytes) {
+        const size_t n = static_cast<size_t>(std::min<uint64_t>(chunk, in_bytes - done));
+        ok = std::fread(in.data(), 1, n, src) == n;
+        size_t k = 0;
+        for (size_t i = 0; ok && i < n / 4; ++i) {
+            // full scale 1 to 2^23, the 24-bit integers' own full scale, kept to their range (-2^23 to 2^23 - 1)
+            const double y = std::nearbyint(static_cast<double>(in[i]) * g * 8388608.0);
+            const int32_t q = static_cast<int32_t>(std::clamp(y, -8388608.0, 8388607.0));
+            pcm[k++] = static_cast<unsigned char>(q & 0xFF);
+            pcm[k++] = static_cast<unsigned char>((q >> 8) & 0xFF);
+            pcm[k++] = static_cast<unsigned char>((q >> 16) & 0xFF);
+        }
+        ok = ok && std::fwrite(pcm.data(), 1, k, dst) == k;
+        if (ok) done += n;
+        report(0.5 + 0.5 * static_cast<double>(done) / static_cast<double>(in_bytes));
+    }
+    if (ok && pad) ok = std::fputc(0, dst) != EOF;  // chunks are padded to an even length
+    const int write_errno = errno;
+    std::fclose(src);
+    if (std::fclose(dst) != 0) ok = false;
+    if (!ok) {
+        path_unlink(temp);
+        r->error = py_oserror(write_errno ? write_errno : EIO, out);
+        return false;
+    }
+    if (!replace_file(temp, out, &r->error)) {
+        path_unlink(temp);
+        return false;
+    }
+    r->out = out;
+    r->fmt = fmt;
+    r->frames = frames;
+    return true;
+}
+
+std::string rec_norm_note(const std::string& path) {
+    std::FILE* f = open_file(path, "rb");
+    if (f == nullptr) return "";
+    std::string head(4096, '\0');
+    head.resize(std::fread(head.data(), 1, head.size(), f));
+    std::fclose(f);
+    const auto u32 = [&](size_t at) {
+        uint32_t v = 0;
+        for (int i = 3; i >= 0; --i) v = (v << 8) | static_cast<unsigned char>(head[at + static_cast<size_t>(i)]);
+        return static_cast<uint64_t>(v);
+    };
+    if (head.size() < 12 || (head.compare(0, 4, "RIFF") != 0 && head.compare(0, 4, "RF64") != 0) ||
+        head.compare(8, 4, "WAVE") != 0) return "";
+    for (uint64_t at = 12; at + 8 <= head.size();) {
+        const uint64_t size = u32(static_cast<size_t>(at) + 4);
+        if (head.compare(static_cast<size_t>(at), 4, "data") == 0) break;  // the comment comes before the samples
+        if (head.compare(static_cast<size_t>(at), 4, "LIST") == 0 && at + 12 <= head.size() &&
+            head.compare(static_cast<size_t>(at) + 8, 4, "INFO") == 0) {
+            const uint64_t end = std::min<uint64_t>(head.size(), at + 8 + size);
+            for (uint64_t i = at + 12; i + 8 <= end;) {
+                const uint64_t n = u32(static_cast<size_t>(i) + 4);
+                if (head.compare(static_cast<size_t>(i), 4, "ICMT") == 0) {
+                    std::string t = head.substr(static_cast<size_t>(i) + 8,
+                                                static_cast<size_t>(std::min<uint64_t>(n, head.size() - i - 8)));
+                    while (!t.empty() && t.back() == '\0') t.pop_back();
+                    return t;
+                }
+                i += 8 + n + (n % 2);
+            }
+        }
+        at += 8 + size + (size % 2);
+    }
+    return "";
 }

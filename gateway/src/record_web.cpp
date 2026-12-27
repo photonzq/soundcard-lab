@@ -2,9 +2,13 @@
 #include "record_web.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <set>
 
 #include "civetweb.h"
@@ -32,15 +36,19 @@ std::set<std::string> g_pending_deletes;
 RecordWebSnapshots g_snapshots = nullptr;
 // The exports the WAV and HDF5 links run now (ui_audit.md, FIL-22): "SIDECAR|wav" or "SIDECAR|h5", SIDECAR the
 // folder joined with the sidecar's name, as record.cpp keys its own; a second request for one that runs is refused.
+// A stream's normalized copy being made is "SIDECAR|norm" here too (framework_plan.md, Section 164.4).
 std::set<std::string> g_route_exports;
+// The normalized copies being made, by their keys in g_route_exports, and each one's share done, which its task sets
+// and the listing reads (norm_done).
+std::map<std::string, std::shared_ptr<std::atomic<double>>> g_norm_progress;
 
 std::string text(yyjson_val* v, const char* key) {
     const char* s = yyjson_get_str(yyjson_obj_get(v, key));
     return s ? s : "";
 }
 
-// An export's temporary file (rec_export_temp: OUT.PID.SERIAL.tmp, OUT a recording's .wav or .h5): the name of the file
-// it becomes, or "" for any other name.
+// An export's temporary file (rec_export_temp: OUT.PID.SERIAL.tmp, OUT a recording's .wav or .h5, or a stream's
+// normalized copy .norm.wav): the name of the file it becomes, or "" for any other name.
 std::string temp_target(const std::string& file) {
     if (!file.ends_with(".tmp")) return "";
     std::string base = file.substr(0, file.size() - 4);
@@ -51,7 +59,8 @@ std::string temp_target(const std::string& file) {
         base.resize(dot);
     }
     std::string name, stream, ext;
-    return rec_file_parts(base, &name, &stream, &ext) && (ext == ".wav" || ext == ".h5") ? base : "";
+    if (!rec_file_parts(base, &name, &stream, &ext)) return "";
+    return ext == ".wav" || ext == ".h5" || ext == kRecNormSuffix ? base : "";
 }
 
 // The recordings of the folder by name; with temps, also the exports' temporary files by the file each becomes, with
@@ -101,21 +110,25 @@ std::set<std::string> running_names(const std::string& folder) {
     return out;
 }
 
-// The exports running now, of the Record panel (record.cpp) and of the links: "SIDECAR|wav" and "SIDECAR|h5".
+// The exports running now, of the Record panel (record.cpp) and of the links: "SIDECAR|wav" and "SIDECAR|h5"; and the
+// normalized copies being made, "SIDECAR|norm".
 using Running = std::set<std::string>;
 
 void export_info(yyjson_mut_doc* d, yyjson_mut_val* stream, const File& sidecar, yyjson_val* side,
                  const std::vector<File>& files, const std::map<std::string, uint64_t>& temps,
-                 const std::string& folder, const Running& running) {
+                 const std::string& folder, const Running& running,
+                 const std::map<std::string, double>& norm_shares) {
     const auto raw = text(yyjson_obj_get(side, "files"), "samples");
     const auto stem = path_stem(raw);
     const File* samples = nullptr;
     const File* wav = nullptr;
     const File* h5 = nullptr;
+    const File* norm = nullptr;
     for (const auto& f : files) {
         if (f.file == raw) samples = &f;
         if (f.file == stem + ".wav" && f.modified >= sidecar.modified) wav = &f;
         if (f.file == stem + ".h5" && f.modified >= sidecar.modified) h5 = &f;
+        if (f.file == stem + kRecNormSuffix && f.modified >= sidecar.modified) norm = &f;
     }
     const bool ready = wav && samples && wav->size >= samples->size + 58;
     jset_bool(d, stream, "wav", ready);
@@ -138,6 +151,16 @@ void export_info(yyjson_mut_doc* d, yyjson_mut_val* stream, const File& sidecar,
     };
     share("wav_done", wav, ".wav");
     share("h5_done", h5, ".h5");
+    // The stream's normalized copy (framework_plan.md, Section 164.4): whether one is there, newer than the sidecar
+    // (an older one counts as none, so that it is made again), its comment with the gain, whether one is being made
+    // now, and the share of it done.
+    jset_bool(d, stream, "norm", norm != nullptr);
+    if (norm != nullptr) jset_str(d, stream, "norm_note", rec_norm_note(fs_text(norm->path)));
+    else jset_null(d, stream, "norm_note");
+    const auto making = norm_shares.find(key + "|norm");
+    jset_bool(d, stream, "norm_making", making != norm_shares.end());
+    if (making != norm_shares.end()) jset_num(d, stream, "norm_done", making->second);
+    else jset_null(d, stream, "norm_done");
 }
 
 int listing(mg_connection* conn, void*) {
@@ -149,6 +172,8 @@ int listing(mg_connection* conn, void*) {
     const auto folder = record_folder();
     Running exports = g_route_exports;  // the exports running now, the links' and the Record panel's
     for (const auto& [sidecar, kind] : record_exports_now()) exports.insert(sidecar + "|" + kind);
+    std::map<std::string, double> norm_shares;  // the normalized copies being made and their shares done
+    for (const auto& [key, share] : g_norm_progress) norm_shares[key] = share->load();
     gw_unlock();
     const auto running = running_names(folder);
     std::map<std::string, uint64_t> temps;
@@ -201,7 +226,7 @@ int listing(mg_connection* conn, void*) {
                 auto* frames = yyjson_obj_get(side, "frames");
                 if (yyjson_is_num(frames) && rate > 0) jset_num(d, item, "seconds", yyjson_get_num(frames) / rate);
                 else jset_null(d, item, "seconds");
-                export_info(d, item, f, side, files, temps, folder, exports);
+                export_info(d, item, f, side, files, temps, folder, exports, norm_shares);
             }
         }
         yyjson_mut_obj_add_uint(d, row, "bytes", bytes);
@@ -364,6 +389,56 @@ bool record_web_delete(const Msg* m) {
         record_web_folder_say(error.empty() ? "Deleted recording " + name + " (" + std::to_string(count) + " files)."
                                             : error,
                               !error.empty());
+    });
+    return true;
+}
+
+// A stream's normalized copy (framework_plan.md, Section 164.4), at the Files page's asking: the files message's action
+// normalize with the stream's sidecar. Made in a task of its own, as the links' exports are, one at a time for a
+// stream, while its recording neither starts, runs nor is deleted; its reply goes to the data folder's line.
+bool record_web_normalize(const Msg* m) {
+    if (!mstr_is(m, "action", "normalize")) return false;
+    const auto folder = record_folder(), file = mstr(m, "sidecar", "");
+    std::string name, stream, ext;
+    const bool named = rec_file_parts(file, &name, &stream, &ext) && ext == ".json";
+    const auto source = named ? rec_local_file(folder, file) : "";
+    const auto key = path_join(folder, file) + "|norm";
+    if (source.empty() || !path_is_file(source) || record_busy(folder, name) ||
+        g_pending_deletes.contains(path_join(folder, name)) || g_route_exports.contains(key)) {
+        record_web_folder_say("Not normalized: choose a finished recording's stream whose copy is not being made.",
+                              true);
+        return true;
+    }
+    g_route_exports.insert(key);
+    auto share = std::make_shared<std::atomic<double>>(0.0);
+    g_norm_progress[key] = share;
+    gw_spawn([folder, source, key, share, name, stream] {
+        gw_unlock();
+        std::string error;
+        RecNormalize r;
+        if (running_names(folder).contains(name)) {
+            error = name + " is still recording; stop it first.";
+        } else {
+            const auto doc = rec_read_json(source);
+            auto* side = yyjson_doc_get_root(doc.get());
+            const auto raw = text(yyjson_obj_get(side, "files"), "samples");
+            const auto out = rec_local_file(folder, path_with_suffix(raw, kRecNormSuffix));
+            if (text(side, "phase") != "ended") error = "the recording has not ended.";
+            else if (raw != name + "_" + stream + ".f32" || out.empty())
+                error = "the recording sidecar does not name the expected samples.";
+            else if (!rec_normalize(source, out, kRecNormTargetDb, &r, "auto", 0,
+                                    [&share](double x) { share->store(x); }))
+                error = r.error + ".";
+        }
+        gw_lock();
+        g_route_exports.erase(key);
+        g_norm_progress.erase(key);
+        char done[320] = {};
+        if (error.empty())
+            std::snprintf(done, sizeof done, "Made %s: gain %+.2f dB, sample peak %.2f dBFS to %.2f dBFS.",
+                          path_name(r.out).c_str(), r.gain_db, 20.0 * std::log10(r.peak), kRecNormTargetDb);
+        // the task keeps the origin of the request that spawned it (gw_spawn), so the reply answers that page
+        record_web_folder_say(error.empty() ? std::string(done) : "Not normalized: " + error, !error.empty());
     });
     return true;
 }

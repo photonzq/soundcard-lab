@@ -1173,6 +1173,8 @@ void files_message(const Msg* m) {
         }
     } else if (action == "delete_recording") {
         record_web_delete(m);  // the recordings' part (record_web.cpp) says what it did, on the folder's line
+    } else if (action == "normalize") {
+        record_web_normalize(m);  // a stream's normalized copy (record_web.cpp; framework_plan.md, Section 164.4)
     } else if (action == "delete_snapshot") {
         yyjson_val* name = mget(m, "name");
         if (!delete_snapshot(folder(), name ? py_str(name) : "", &error)) record_web_folder_say(error, true);
