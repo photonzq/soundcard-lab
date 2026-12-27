@@ -3519,7 +3519,17 @@ console.log("the cross row, band power, clipped frames, slices and pulse rows");
     elements["band-on"].checked = true;
     elements["band-lo"].value = "900"; elements["band-hi"].value = "1100";
     fire("band-on");
+    const raf = sandbox.requestAnimationFrame, pending = [], sum = sandbox.bandPowers;
+    let sums = 0;
+    sandbox.requestAnimationFrame = cb => pending.push(cb);
+    sandbox.bandPowers = (...args) => { sums++; return sum(...args); };
+    deliver(frame(2, 2, points, 0, 0, df, new Float32Array(bvals.length)));
     deliver(frame(2, 2, points, 0, 0, df, bvals));
+    check("band power waits for the display frame", sums, 0, 0);
+    sandbox.requestAnimationFrame = raf;
+    for (const cb of pending) cb();
+    check("only the latest spectrum is integrated for band power", sums, 1, 0);
+    sandbox.bandPowers = sum;
     const enbw = run("spectrumEnbw()"), want = 10 * Math.log10(5 * 0.1 / enbw);
     check(`band power, channel 1: 10 log10(5 x 0.1 / ENBW ${enbw.toFixed(4)}) dBFS`,
           run("bandPowers(specFrame, 900, 1100)[0].db"), want, 1e-9);

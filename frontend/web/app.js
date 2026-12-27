@@ -36,6 +36,7 @@ let synced = false;  // controls set from the gateway's first state message
 let sourcesFollowed = false;  // the source fields filled from the state at least once (followSource)
 let state = null;
 let scopeFrame = null, specFrame = null;
+let bandEnbw;  // bandwidth used by the last band readout
 let persistFrame = null;  // the newest persistence picture (interfaces.md, Section 24.4)
 let scopeMap = null, specMap = null, sgMap = null;  // the axes as last drawn (cursor readouts)
 
@@ -897,6 +898,7 @@ function showFftPicks() {
     FftDialog.refresh();
     // in the density view the scale lists' texts carry a top that moves with the window and the FFT length
     if (densityView()) unitLabels(); else refreshSpectralScales();
+    if ($("band-on").checked && specFrame && bandEnbw !== spectrumEnbw()) requestDraw("band");
 }
 
 // The spectrum's FFT in the plot's right margin under Save CSV (interfaces.md, Section 9.2), each word over its value,
@@ -1514,6 +1516,8 @@ function drawSpectrogram() {
 const ALL_PLOTS = ["scope", "spectrum", "spectrogram"];
 const drawMarked = ScmDisplay.scheduler(ALL_PLOTS, d => {
     if (d.has("scope")) drawScope();
+    // Band power follows the latest accepted frame even when the spectrum panel is hidden.
+    if (d.has("band")) showBandPower();
     if (d.has("spectrum")) drawSpectrum();
     if (d.has("spectrogram")) drawSpectrogram();
 });
@@ -3111,6 +3115,7 @@ function unitsChanged() {
     // the readouts again in the new units; old data stay "-" (MAIN-6)
     if (lastReadout) { showPeaks(lastReadout, !!staleSince); showMeasurements(lastReadout, !!staleSince); }
     if (state) showSummaries(state);
+    if ($("band-on").checked) requestDraw("band");
     requestDraw();
 }
 
@@ -3607,7 +3612,8 @@ function connect() {
                 if (specSingleSkip > 0) { specSingleSkip--; return; }
                 if (specSingleFreeze) { specSingleFreeze = false; return; }
                 if (f.flags & FLAG_CROSS_LINEAR) splitSignedCross(f);
-                specFrame = f; showBandPower(); requestDraw("spectrum");
+                specFrame = f;
+                requestDraw($("band-on").checked ? ["spectrum", "band"] : "spectrum");
                 if (specSingleArmed) {
                     specSingleArmed = false;
                     specSingleFreeze = true;
@@ -4479,12 +4485,12 @@ function bandFields() {
     $("band-sum").textContent = on ? `Band power: ${Engineering.frequency(lo)} to ${Engineering.frequency(hi)}` :
         "Band power: off";
     $("band-sum").title = $("band-sum").textContent;  // one line, cut with an ellipsis (MAIN-5)
-    showBandPower();
-    requestDraw("spectrum");
+    requestDraw(["spectrum", "band"]);
 }
 
 // A line per channel: the level in the units chosen and the rms, in boxes of fixed width.
 function showBandPower() {
+    bandEnbw = spectrumEnbw();
     const box = $("band-info");
     if (!$("band-on").checked) { showIn(box, ""); return; }
     const [lo, hi] = bandEdges(), f = specFrame;
