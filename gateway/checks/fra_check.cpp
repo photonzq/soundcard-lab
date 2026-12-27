@@ -1271,7 +1271,24 @@ int main(int argc, char** argv) {
 
     // Minimum phase, excess phase, and excess group delay (Bode log-frequency Hilbert integral).
     {
-        const double pi = 3.14159265358979323846;
+        const double pi = std::acos(-1.0);
+
+        // 0. Exact constant -20 dB/decade slope (1/f integrator): Bode integral must equal -90 deg across the band,
+        // directly verifying the singular cell series and 4-point Gauss-Legendre quadrature sum to pi/2.
+        {
+            FraMinPhaseRequest rq;
+            for (int i = 0; i < 60; ++i) {
+                const double f = 10.0 * std::pow(2000.0, static_cast<double>(i) / 59.0);
+                rq.freq_hz.push_back(f);
+                rq.mag_db.push_back(-20.0 * std::log10(f / 1000.0));
+            }
+            const FraMinPhaseResult mp = fra_min_phase(rq);
+            check_bool("min_phase -20 dB/dec integrator: ok", mp.ok, true);
+            double max_err = 0.0;
+            for (size_t i = 0; i < rq.freq_hz.size(); ++i)
+                max_err = std::max(max_err, std::fabs(mp.min_phase_deg[i] - (-90.0)));
+            check_num("min_phase -20 dB/dec integrator: max error from -90 deg", max_err, 0.0, 1e-3);
+        }
 
         // 1. 1st-order RC low-pass (fc = 1 kHz, 10 Hz..20 kHz): pure minimum-phase, excess ~ 0.
         {

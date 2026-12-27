@@ -820,20 +820,48 @@ double bode_ln_coth_half(double x) {
 }
 
 // Cell-averaged Bode kernel weight K(m) = (1/pi) * int_{m*du}^{(m+1)*du} ln(coth(x/2)) dx for m >= 0.
+// Reference: H. W. Bode, Network Analysis and Feedback Amplifier Design (Van Nostrand, 1945), Ch. XIV, §14.7,
+// Eq. (14-14), p. 313: phi_min(u0) = (1/pi) * int_{-inf}^{+inf} (dA/du) * ln(coth(|u - u0|/2)) du.
 double bode_cell_weight(int m, double du) {
     if (m == 0) {
-        return (du / kPi) * (std::log(2.0 / du) + 1.0 + (du * du) / 36.0);
+        // Near x = 0, coth(x/2) = (2/x)*(1 + x^2/12 - x^4/720 + ...), so
+        //   ln(coth(x/2)) = ln(2/x) + x^2/12 - 7*x^4/1440 + O(x^6).
+        // Integrating term-by-term over [0, du] gives:
+        //   int_0^{du} ln(coth(x/2)) dx = du * (ln(2/du) + 1 + du^2/36 - 7*du^4/7200 + O(du^6)).
+        const double du2 = du * du;
+        return (du / kPi) * (std::log(2.0 / du) + 1.0 + du2 / 36.0 - (7.0 / 7200.0) * du2 * du2);
     }
-    // 4-point Gauss-Legendre quadrature on [m*du, (m+1)*du].
-    static constexpr double kNodes[4] = {-0.86113631159405257522, -0.33998104358485626480,
-                                         0.33998104358485626480, 0.86113631159405257522};
-    static constexpr double kWeights[4] = {0.34785484513745385737, 0.65214515486254614263,
-                                           0.65214515486254614263, 0.34785484513745385737};
+    // 4-point Gauss-Legendre quadrature on [-1, 1] (exact for polynomials up to degree 7), computed directly from the
+    // closed-form roots of the Legendre polynomial P_4(x) = (35 x^4 - 30 x^2 + 3) / 8 = 0:
+    //   x_i = +/- sqrt((15 +/- 2*sqrt(30)) / 35),
+    //   w_i = 2 / ((1 - x_i^2) * [P_4'(x_i)]^2) = (18 -/+ sqrt(30)) / 36.
+    // Reference: M. Abramowitz & I. A. Stegun (eds.), Handbook of Mathematical Functions with Formulas, Graphs, and
+    // Mathematical Tables (NBS Applied Mathematics Series 55, 1964), §25.4.29 (p. 887) and Table 25.4 (p. 916).
+    struct Gl4 {
+        double nodes[4];
+        double weights[4];
+        Gl4() {
+            const double r30 = std::sqrt(30.0);
+            const double x_inner = std::sqrt((15.0 - 2.0 * r30) / 35.0);
+            const double x_outer = std::sqrt((15.0 + 2.0 * r30) / 35.0);
+            const double w_inner = (18.0 + r30) / 36.0;
+            const double w_outer = (18.0 - r30) / 36.0;
+            nodes[0] = -x_outer;
+            nodes[1] = -x_inner;
+            nodes[2] = x_inner;
+            nodes[3] = x_outer;
+            weights[0] = w_outer;
+            weights[1] = w_inner;
+            weights[2] = w_inner;
+            weights[3] = w_outer;
+        }
+    };
+    static const Gl4 gl4;
     const double mid = (static_cast<double>(m) + 0.5) * du;
     const double half = 0.5 * du;
     double sum = 0.0;
     for (int q = 0; q < 4; ++q) {
-        sum += kWeights[q] * bode_ln_coth_half(mid + half * kNodes[q]);
+        sum += gl4.weights[q] * bode_ln_coth_half(mid + half * gl4.nodes[q]);
     }
     return (half / kPi) * sum;
 }
