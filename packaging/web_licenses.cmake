@@ -7,14 +7,21 @@
 #   include()d by the top CMakeLists.txt: scm_web_licences(<folder> ...) writes the folder at configure time, which the
 #   install puts into web/licenses/;
 #   run as a script by a build that has no CMake project of its own, such as the Android app's (android/build_apk.sh):
-#     cmake -DSRC=<repository root> -DDEST=<folder to write> [-DWITH_HDF5=ON] [-DWITH_FFTW=ON] [-DWITH_ZLIBNG=ON]
-#           [-DWITH_ASIO=ON] [-DWITH_PFFFT=ON] -P packaging/web_licenses.cmake
-# The flags say which optional components the build links: HDF5 with zlib (GATEWAY_HDF5 with GATEWAY_HDF5_STATIC),
-# FFTW (ENGINE_FFTW or GATEWAY_FFTW), zlib-ng (GATEWAY_ZLIBNG), the ASIO SDK (ENGINE_WITH_ASIO) and PFFFT (ENGINE_PFFFT
-# or GATEWAY_PFFFT). The folder is written afresh each time, so that a text the build no longer carries goes.
+#     cmake -DSRC=<repository root> -DDEST=<folder to write> [-DWITH_HDF5=ON] [-DWITH_ZLIB=OFF] [-DWITH_FFTW=ON]
+#           [-DWITH_ZLIBNG=ON] [-DWITH_ASIO=ON] [-DWITH_PFFFT=ON] -P packaging/web_licenses.cmake
+# The flags say which optional components the build links: HDF5 (GATEWAY_HDF5 with GATEWAY_HDF5_STATIC), with zlib
+# unless WITH_ZLIB is OFF (the computers' static HDF5 carries its own zlib; the Android build links Android's libz.so,
+# which it does not ship; framework_plan.md, Section 159.44), FFTW (ENGINE_FFTW or GATEWAY_FFTW), zlib-ng
+# (GATEWAY_ZLIBNG), the ASIO SDK (ENGINE_WITH_ASIO) and PFFFT (ENGINE_PFFFT or GATEWAY_PFFFT). The folder is written
+# afresh each time, so that a text the build no longer carries goes.
 
-# The (source, name) pairs, the same as the package's licenses/ folder holds (top CMakeLists.txt), in its order.
+# The (source, name) pairs, the same as the package's licenses/ folder holds (top CMakeLists.txt), in its order. An
+# eighth argument, optional, says whether zlib comes with HDF5 (by default as with_hdf5).
 function(scm_licence_files out src with_hdf5 with_fftw with_zlibng with_asio with_pffft)
+    set(with_zlib ${with_hdf5})
+    if(ARGC GREATER 7)
+        set(with_zlib ${ARGV7})
+    endif()
     set(l "${src}/licenses")
     set(pairs
         "${src}/LICENSE|soundcardlab-LICENSE.txt"
@@ -28,8 +35,10 @@ function(scm_licence_files out src with_hdf5 with_fftw with_zlibng with_asio wit
         "${src}/frontend/web/fonts/Selawik-LICENSE.txt|Selawik-LICENSE.txt"
         "${src}/frontend/web/fonts/scm-icons-LICENSE.txt|scm-icons-LICENSE.txt")
     if(with_hdf5)
-        list(APPEND pairs "${l}/HDF5-COPYING.txt|HDF5-COPYING.txt" "${l}/HDF5-COPYING_LBNL.txt|HDF5-COPYING_LBNL.txt"
-                          "${l}/zlib-LICENSE.txt|zlib-LICENSE.txt")
+        list(APPEND pairs "${l}/HDF5-COPYING.txt|HDF5-COPYING.txt" "${l}/HDF5-COPYING_LBNL.txt|HDF5-COPYING_LBNL.txt")
+        if(with_zlib)
+            list(APPEND pairs "${l}/zlib-LICENSE.txt|zlib-LICENSE.txt")
+        endif()
     endif()
     if(with_fftw)
         list(APPEND pairs "${l}/FFTW-COPYING.txt|FFTW-COPYING.txt" "${l}/FFTW-COPYRIGHT.txt|FFTW-COPYRIGHT.txt")
@@ -49,7 +58,11 @@ endfunction()
 
 # Writes <dest> afresh: each text copied unchanged (".md" named ".txt") and index.html linking them in the list's order.
 function(scm_web_licences dest src with_hdf5 with_fftw with_zlibng with_asio with_pffft)
-    scm_licence_files(pairs "${src}" ${with_hdf5} ${with_fftw} ${with_zlibng} ${with_asio} ${with_pffft})
+    set(with_zlib ${with_hdf5})
+    if(ARGC GREATER 7)
+        set(with_zlib ${ARGV7})
+    endif()
+    scm_licence_files(pairs "${src}" ${with_hdf5} ${with_fftw} ${with_zlibng} ${with_asio} ${with_pffft} ${with_zlib})
     file(REMOVE_RECURSE "${dest}")
     file(MAKE_DIRECTORY "${dest}")
     set(items "")
@@ -84,6 +97,10 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
             set(${flag} OFF)
         endif()
     endforeach()
-    scm_web_licences("${DEST}" "${SRC}" ${WITH_HDF5} ${WITH_FFTW} ${WITH_ZLIBNG} ${WITH_ASIO} ${WITH_PFFFT})
+    if(NOT DEFINED WITH_ZLIB)
+        set(WITH_ZLIB ${WITH_HDF5})
+    endif()
+    scm_web_licences("${DEST}" "${SRC}" ${WITH_HDF5} ${WITH_FFTW} ${WITH_ZLIBNG} ${WITH_ASIO} ${WITH_PFFFT}
+                     ${WITH_ZLIB})
     message(STATUS "web_licenses.cmake: the licences written into ${DEST}")
 endif()
