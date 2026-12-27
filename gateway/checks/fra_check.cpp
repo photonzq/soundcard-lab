@@ -219,7 +219,25 @@ static void handle_json(const std::string& text) {
     msg_free(&m);
 }
 
-int main() {
+static int time_reply_mode(const std::string& req_path, const std::string& out_path) {
+    std::ifstream ifs(req_path, std::ios::binary);
+    if (!ifs) return 1;
+    std::ostringstream ss;
+    ss << ifs.rdbuf();
+    gw_init(30.0);
+    gw_lock();
+    fra_set_send_hook(send_hook);
+    g_sent.clear();
+    handle_json(ss.str());
+    gw_unlock();
+    if (g_sent.empty()) return 1;
+    std::ofstream ofs(out_path, std::ios::binary);
+    ofs << g_sent.back().second;
+    return ofs ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 4 && std::string(argv[1]) == "--time-reply") return time_reply_mode(argv[2], argv[3]);
     const std::string path = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/fra_calc.json";
     std::ifstream ifs(path, std::ios::binary);
     if (!ifs) {

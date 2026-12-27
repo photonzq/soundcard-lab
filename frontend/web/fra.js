@@ -3604,8 +3604,8 @@ function drawTimeResponse() {
     fmtMetrics(overlayData ? "Measured" : "", mainData);
     if (overlayData) fmtMetrics(fitted?.label || "Fit", overlayData);
     if (waiting && !series.length) parts.push("Computing time response…");
-    putText(el("time-info"), parts.join("   |   "));
-    put(el("time-info"), "title", parts.join(" | "));
+    putHtml(el("time-info"), parts.join(" &nbsp;|&nbsp; "));
+    put(el("time-info"), "title", el("time-info").textContent);
 
     const unit = isStep ? (rel ? "× Ref" : (gainScale(result).unit || "ratio")) : "1/s";
     if (!series.length) {
@@ -3687,9 +3687,9 @@ function drawTimeResponse() {
             }
             return (series.length > 1 ? s.label + " " : "") + fnum(s.y[best], 5, 3, true);
         });
-        putText(el("time-cursor"), fnum(timeCursorMs / displayMs, 5, 2, true) + " " + timeAxis.unit + ": " + vals.join(" · ") + " " + unit);
+        putHtml(el("time-cursor"), fnum(timeCursorMs / displayMs, 5, 2, true) + " " + timeAxis.unit + ": " + vals.join(" · ") + " " + unit);
     } else {
-        putText(el("time-cursor"), "");
+        putHtml(el("time-cursor"), "");
     }
     p.unclip();
     p.frame(timeAxis.unit, unit);
