@@ -841,11 +841,15 @@ double bode_ln_coth_half(double x) {
 //   s[k] = (A[k+1] - A[k]) / du on each cell [u_k, u_{k+1}]. Integrating the exact kernel over each cell yields
 //   phi_min(u_j) = sum_k s[k] * K_cell(k - j), evaluated via zero-padded FFT linear convolution.
 // References:
+// - Modern open-access derivation of this exact ln(coth(|u|/2)) integral (via integration by parts of the Hilbert /
+//   Kramers-Kronig relation using int d(nu)/sinh(nu) = -ln(coth(|nu|/2))):
+//     J. Bechhoefer, "Kramers-Kronig, Bode, and the meaning of zero", Am. J. Phys. 79(10), 1053-1059 (2011),
+//     https://arxiv.org/abs/1107.0071
 // - Original derivation: H. W. Bode, Network Analysis and Feedback Amplifier Design (Van Nostrand, 1945), Ch. XIV,
 //   §14.7, Eq. (14-14), p. 313.
-// - Free online textbook (continuous-time Bode gain-phase integral): K. J. Astrom & R. M. Murray, Feedback Systems:
-//   An Introduction for Scientists and Engineers (2nd ed., Princeton Univ. Press, 2021), Section 9.4 ("Bode's
-//   Relations and Minimum Phase Systems"), https://fbswiki.org/
+// - Free online textbook (Bode's gain-phase integral and minimum-phase systems): K. J. Astrom & R. M. Murray,
+//   Feedback Systems: An Introduction for Scientists and Engineers (2nd ed., Princeton Univ. Press, 2021),
+//   "Bode's Relations and Minimum Phase Systems" (Section 10.4; Section 9.4 in 1st ed.), https://fbswiki.org/
 // - Acoustic measurement usage (minimum phase, excess phase, excess group delay): Room EQ Wizard (REW) Help,
 //   https://www.roomeqwizard.com/help/help_en-GB/html/minimumphase.html
 // - Related discrete-time cepstral/Hilbert implementations in MATLAB & Python:
