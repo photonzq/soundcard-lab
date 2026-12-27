@@ -1,0 +1,2 @@
+| `android_port/section159_18.md` | Plan Section 159.18 as committed, inserted by `insert_subsection159.py`: step 3 as coded, the hub and its clients in `shm_android.cpp`, the socket and its messages, the changes to the platform checks and the gateway's checks, and the result of the Linux checks. | Historical |
+| `android_port/readme_rows_159_18.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
