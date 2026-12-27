@@ -11,8 +11,8 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const {wrap180, groupDelay, loopMargins, smoothFractionalOctaveLinear, fraGainScale, levelAxisOffsets} =
-    require(path.join(__dirname, "..", "web", "fra_math.js"));
+const {wrap180, groupDelay, loopMargins, smoothFractionalOctaveLinear, fraGainScale, levelAxisOffsets,
+       gateErrorSpans} = require(path.join(__dirname, "..", "web", "fra_math.js"));
 
 const failed = [];
 function check(name, value, reference, tolerance) {
@@ -336,6 +336,22 @@ console.log("9. The history's 1k Norm switch (framework_plan.md, Section 88): th
           Math.max(...d.rows[2].map((x, k) => Math.abs(wrap180(x - rows[2][k])))), 0, 1e-9);
     check("a range without 1 kHz is not normalized (1 = a problem)",
           normalizeRows([[2000, 5000], [0, 1], [0, 0]], [[1, 2]], 1000).problem.lo, 2000, 0);
+}
+
+{
+    // The frequencies a gate distorts (fra_impulse_review.md, finding 1, option D): points 1, 2, 4, 8, 16 and 32 Hz with
+    // the gate's error passing 0.1 dB at 1 Hz, 1 degree at 16 Hz and missing at 32 Hz: two spans, from 1 Hz to
+    // sqrt(1 x 2) Hz and from sqrt(8 x 16) Hz to 32 Hz, the last two points joined; none where all lie within.
+    const f = [1, 2, 4, 8, 16, 32];
+    const spans = gateErrorSpans(f, [0.2, 0.05, 0, -0.1, 0, 0], [0, 0, -1, 0.5, 1.5, null], 0.1, 1);
+    check("gate error spans: two", spans.length, 2, 0);
+    check("gate error spans: the first from 1 Hz (Hz)", spans.length === 2 ? spans[0][0] : -1, 1, 0);
+    check("gate error spans: the first to sqrt(2) Hz (Hz)", spans.length === 2 ? spans[0][1] : -1, Math.SQRT2, 1e-12);
+    check("gate error spans: the second from sqrt(128) Hz (Hz)", spans.length === 2 ? spans[1][0] : -1, Math.sqrt(128),
+          1e-12);
+    check("gate error spans: the second to 32 Hz (Hz)", spans.length === 2 ? spans[1][1] : -1, 32, 0);
+    check("gate error spans: none where every point lies within", gateErrorSpans(f, f.map(() => 0.1), f.map(() => -1)).length,
+          0, 0);
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

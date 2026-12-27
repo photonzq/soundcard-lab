@@ -228,6 +228,26 @@ function denormalizeRows(rows, normDb, normDeg, unwrapped) {
     return {rows: out, unwrapped: un};
 }
 
+// The frequencies a gate distorts (fra_impulse_review.md, finding 1, option D): the spans [lo, hi] in Hz over the
+// points where the gate's own error passes dbLimit in gain or degLimit in phase, or is missing. Each span reaches
+// halfway, on a log scale, to the neighbouring point within the limits, and to the curve's end at its ends. freqs
+// rising; errDb and errDeg one value per frequency.
+function gateErrorSpans(freqs, errDb, errDeg, dbLimit = 0.1, degLimit = 1) {
+    const n = Math.min(freqs.length, errDb.length, errDeg.length);
+    const within = i => Number.isFinite(errDb[i]) && Math.abs(errDb[i]) <= dbLimit &&
+        Number.isFinite(errDeg[i]) && Math.abs(errDeg[i]) <= degLimit;
+    const spans = [];
+    for (let i = 0; i < n;) {
+        if (within(i)) { ++i; continue; }
+        let j = i;
+        while (j + 1 < n && !within(j + 1)) ++j;
+        spans.push([i === 0 ? freqs[0] : Math.sqrt(freqs[i - 1] * freqs[i]),
+                    j === n - 1 ? freqs[n - 1] : Math.sqrt(freqs[j] * freqs[j + 1])]);
+        i = j + 1;
+    }
+    return spans;
+}
+
 if (typeof module !== "undefined") module.exports = {wrap180, groupDelay, loopMargins, smoothFractionalOctaveLinear,
                                                      fraGainScale, levelAxisOffsets, responseAt, normalizeRows,
-                                                     denormalizeRows};
+                                                     denormalizeRows, gateErrorSpans};
