@@ -981,6 +981,61 @@ fire("out-mode");
 lo = sent.filter(m => m.type === "output").pop();
 check("Linux: Shared for the output sends PipeWire's default (1 = yes)",
       lo.mode === "shared" && lo.device === "default" ? 1 : 0, 1, 0);
+// ---- the Input and Output panels on Android (interfaces.md, Section 27.6; framework_plan.md, Section 159.26) --------
+// AAudio's default devices, listed as accepting exclusive mode with no format known yet (rate 0, no rates); the input
+// with Android's unprocessed preset (raw) or its processed one (default); a mode sent without a device, as on Windows.
+const androidProc = raw => ({raw_supported: true, raw_active: raw, effects_known: false, effects_on: [],
+                             effects_fixed: [], switched_off: [], sysfx: "not set", sysfx_changed: false,
+                             mode: raw ? "raw" : "default"});
+const androidDevices = dir => [{direction: dir, id: "default", name: `Default ${dir}`, default: true, rate: 0,
+                                channels: 0, format: "unknown", exclusive: true, in_use: true, rates: []}];
+const androidState = (share, raw) => {
+    const m = withProcessing(androidProc(raw));
+    m.platform = "android";
+    m.devices = {refreshes: 4, inputs: androidDevices("input"), outputs: androidDevices("output")};
+    m.input.device = "Default input";
+    m.input.device_id = "default";
+    m.input.share_mode = share;
+    m.output.device = "Default output";
+    m.output.device_id = "default";
+    m.output.share_mode = share;
+    return m;
+};
+const procLine = () => elements["proc-line"].textContent;
+deliver(JSON.stringify(androidState("shared", true)));
+check(`Android, shared raw: the processing line speaks of Android's processing (1 = yes; "${procLine()}")`,
+      procLine() === "Mode: Shared, raw. Android's processing is bypassed." ? 1 : 0, 1, 0);
+check("Android: the input's raw choice is shown and offered (1 = yes)",
+      !modeOption("in-mode", "raw").hidden && !modeOption("in-mode", "raw").disabled ? 1 : 0, 1, 0);
+{
+    const words = elements["in-mode"].options.filter(o => !o.hidden).map(o => `${o.value}=${o.text}`).join(", ");
+    check(`Android: the input's Mode list reads Shared, raw; Shared; Exclusive (MAIN-19; ${words})`,
+          words === "raw=Shared, raw, default=Shared, exclusive=Exclusive" ? 1 : 0, 1, 0);
+}
+check("Android: the titles name the unprocessed input, voice recognition, AAudio's path and Android's mixer (1 = yes)",
+      /unprocessed/.test(modeOption("in-mode", "raw").title) &&
+      /voice recognition/.test(modeOption("in-mode", "default").title) &&
+      /AAudio/.test(modeOption("in-mode", "exclusive").title) && /AAudio/.test(modeOption("out-mode", "exclusive").title) &&
+      /Android's mixer/.test(modeOption("out-mode", "shared").title) ? 1 : 0, 1, 0);
+check("Android: exclusive is offered for the input while it is shared (1 = enabled)",
+      modeOption("in-mode", "exclusive").disabled ? 0 : 1, 1, 0);
+check("Android: and for the output while it is shared (1 = enabled)",
+      modeOption("out-mode", "exclusive").disabled ? 0 : 1, 1, 0);
+check("Android: the mode shows Shared, raw (1 = yes)", elements["in-mode"].value === "raw" ? 1 : 0, 1, 0);
+elements["in-mode"].value = "default";
+fire("in-mode");
+check("Android: Shared from the mode list is sent without a device, as on Windows (1 = yes)",
+      lastInput().action === "default" && !("device" in lastInput()) ? 1 : 0, 1, 0);
+elements["in-mode"].value = "exclusive";
+fire("in-mode");
+check("Android: Exclusive likewise (1 = yes)",
+      lastInput().action === "exclusive" && !("device" in lastInput()) ? 1 : 0, 1, 0);
+deliver(JSON.stringify(androidState("shared", false)));
+check(`Android, shared processed: the line says Android processes the input and offers raw (1 = yes; "${procLine()}")`,
+      procLine() === "Mode: Shared. Android processes this input; the device also offers Shared, raw." ? 1 : 0, 1, 0);
+deliver(JSON.stringify(androidState("exclusive", true)));
+check(`Android, exclusive: the line speaks of Android, not Windows (1 = yes; "${procLine()}")`,
+      procLine() === "Mode: Exclusive. Android does not process the input." ? 1 : 0, 1, 0);
 // Windows again: the words of index.html, the raw choice back, a device sent with the mode in the list.
 const winState = JSON.parse(JSON.stringify(devState));
 winState.platform = "windows";

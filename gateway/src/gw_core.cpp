@@ -783,9 +783,11 @@ static std::string state_message() {
     yyjson_mut_val* m = yyjson_mut_obj(d);
     jset_str(d, m, "type", "state");
     // The platform the gateway was built for, so that the pages word the devices' modes for it (interfaces.md,
-    // Section 27): "windows" or "linux".
+    // Sections 27.5 and 27.6): "windows", "linux" or "android" (framework_plan.md, Section 159.26).
 #ifdef _WIN32
     jset_str(d, m, "platform", "windows");
+#elif defined(__ANDROID__)
+    jset_str(d, m, "platform", "android");
 #else
     jset_str(d, m, "platform", "linux");
 #endif

@@ -326,30 +326,47 @@
 
     // ---- the audio interface ----------------------------------------------------------------------------------------
     // On Linux (interfaces.md, Section 27) the input has no raw or Windows-processed shared mode: shared mode is
-    // PipeWire's PCM "default" and takes no other device, and a card opens only in exclusive mode (Section 27.3). The
-    // gateway names its platform in the state's `platform`.
+    // PipeWire's PCM "default" and takes no other device, and a card opens only in exclusive mode (Section 27.3). On
+    // Android (Section 27.6) the input has both shared modes, Android's unprocessed preset as raw and its processed one
+    // as default, exclusive mode is AAudio's MMAP path, which AAudio grants or turns into shared mode when the stream
+    // opens, and a mode is sent without a device, as on Windows. The gateway names its platform in the state's
+    // `platform`.
     const onLinux = m => !!(m && m.platform === "linux");
+    const onAndroid = m => !!(m && m.platform === "android");
+    const platformOf = m => (onLinux(m) ? "linux" : onAndroid(m) ? "android" : "windows");
     const isCard = d => !!d && (d.rate === 0 || String(d.id).startsWith("hw:"));
     function cardId(list, id) {
         const d = list.find(x => x.id === id);
         return d ? isCard(d) : String(id).startsWith("hw:");
     }
-    // The Mode lists' words on Linux; the choices keep the one set of names, "Shared" and "Exclusive" (ui_audit.md,
-    // MAIN-19), and on Windows the lists keep the words of the markup above.
+    // The Mode lists' words on Linux and on Android; the choices keep the one set of names, "Shared, raw", "Shared" and
+    // "Exclusive" (ui_audit.md, MAIN-19), and on Windows the lists keep the words of the markup above.
     const LINUX_MODES = {
         "in-mode": {default: ["Shared", "Shared with other programs through PipeWire's default input"],
                     exclusive: ["Exclusive", "This program alone uses the card, which it opens directly"]},
         "out-mode": {shared: ["Shared", "Shared with other programs through PipeWire's default output"],
                      exclusive: ["Exclusive", "This program alone uses the card, which it opens directly"]}};
-    let modesLinux = false;
-    function wordModes(linux) {
-        if (linux === modesLinux) return;
+    const ANDROID_MODES = {
+        "in-mode": {raw: ["Shared, raw",
+                          "Shared with other apps, without Android's processing (its unprocessed input)"],
+                    default: ["Shared", "Shared with other apps, processed by Android for voice recognition"],
+                    exclusive: ["Exclusive", "This program alone uses the input, through AAudio's low-latency path; " +
+                                             "Android may open it shared instead"]},
+        "out-mode": {shared: ["Shared", "Shared with other apps through Android's mixer"],
+                     exclusive: ["Exclusive",
+                                 "This program alone uses the output, through AAudio's low-latency path; " +
+                                 "Android may open it shared instead"]}};
+    const MODE_WORDS = {linux: LINUX_MODES, android: ANDROID_MODES};
+    let modesOf = "windows";  // the platform whose words the lists hold: the markup's, Windows', at first
+    function wordModes(platform) {
+        if (platform === modesOf) return;
+        const words = MODE_WORDS[platform];
         for (const id of Object.keys(LINUX_MODES)) for (const o of $(id).options) {
             if (o.windowsWords === undefined) o.windowsWords = [o.text, o.title];
-            [o.text, o.title] = (linux && LINUX_MODES[id][o.value]) || o.windowsWords;
-            if (o.value === "raw") o.hidden = linux;
+            [o.text, o.title] = (words && words[id][o.value]) || o.windowsWords;
+            if (o.value === "raw") o.hidden = platform === "linux";
         }
-        modesLinux = linux;
+        modesOf = platform;
     }
     // The device a mode is sent with on Linux: PipeWire's "default" for shared mode; for exclusive mode the card
     // selected in the list, else the first card that accepts a format in exclusive mode. (On Windows an empty device
@@ -434,8 +451,8 @@
     function showState(m) {
         if (!dlg) return;
         const dv = m.devices || {inputs: [], outputs: []};
-        const linux = onLinux(m);
-        wordModes(linux);
+        const linux = onLinux(m), android = onAndroid(m);
+        wordModes(platformOf(m));
         showReopen($("in-reopen"), m.input, dv.inputs, "input");
         showReopen($("out-reopen"), m.output, dv.outputs, "output");
         // the input: also without a stream, so that one can be chosen (ui_audit.md, MAIN-20)
@@ -452,10 +469,10 @@
             if (!inAsio) lastMode.input = mode;
             if (document.activeElement !== inMode && inMode.value !== mode) inMode.value = mode;
             // Raw is offered where the device states it (known for the device in use); exclusive where it accepts a
-            // format, on Linux where a card of the list does.
+            // format, on Linux where a card of the list does, on Android always (AAudio decides when it opens).
             const exclusive = m.input.share_mode === "exclusive";
-            const exclusiveOk = linux ? exclusive || dv.inputs.some(d => isCard(d) && d.exclusive)
-                                      : inAsio || !(usedIn && !usedIn.exclusive);
+            const exclusiveOk = android || (linux ? exclusive || dv.inputs.some(d => isCard(d) && d.exclusive)
+                                                  : inAsio || !(usedIn && !usedIn.exclusive));
             if (document.activeElement !== inMode) {
                 for (const o of inMode.options) {
                     if (o.value === "raw") put(o, "disabled", !!(p && !p.raw_supported && !exclusive));
@@ -473,8 +490,9 @@
             const mode = outAsio ? "asio" : out.share_mode;
             if (!outAsio) lastMode.output = mode;
             if (document.activeElement !== outMode && outMode.value !== mode) outMode.value = mode;
-            const exclusiveOk = linux ? out.share_mode === "exclusive" || dv.outputs.some(d => isCard(d) && d.exclusive)
-                                      : outAsio || !(usedOut && !usedOut.exclusive);
+            const exclusiveOk = android || (linux ? out.share_mode === "exclusive" ||
+                                                        dv.outputs.some(d => isCard(d) && d.exclusive)
+                                                  : outAsio || !(usedOut && !usedOut.exclusive));
             if (document.activeElement !== outMode)
                 for (const o of outMode.options) if (o.value === "exclusive") put(o, "disabled", !exclusiveOk);
         }

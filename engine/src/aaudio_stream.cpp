@@ -83,7 +83,15 @@ int audio_list(bool capture, DeviceInfo* out, int max, char* err, size_t errlen)
     return 1;
 }
 
-int audio_exclusive_formats(bool, const wchar_t*, uint32_t, FormatSupport*, int) { return -1; }
+// AAudio grants exclusive mode, its MMAP path, or falls back to shared mode only when a stream opens, and gives the
+// format only then (the backend's line says which; framework_plan.md, Sections 159.25 and 159.26). So the default
+// devices are listed as accepting exclusive mode, with one entry whose rate, channels and format are unknown (0), and
+// the list's exclusive rates stay empty.
+int audio_exclusive_formats(bool, const wchar_t*, uint32_t, FormatSupport* out, int max) {
+    if (out == nullptr || max < 1) return 0;
+    out[0] = FormatSupport{0, 0, FMT_UNKNOWN};
+    return 1;
+}
 
 // ---- opening -----------------------------------------------------------------------------------------------------
 

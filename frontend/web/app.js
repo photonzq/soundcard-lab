@@ -2539,9 +2539,12 @@ function streamText(s, title) {
 let procProblem = false;
 
 // On Linux (interfaces.md, Section 27) the input has no raw or Windows-processed shared mode: shared mode is PipeWire's
-// PCM "default", and a card opens only in exclusive mode (Section 27.3); the panel's mode line says which. The gateway
-// names its platform in the state's `platform`.
+// PCM "default", and a card opens only in exclusive mode (Section 27.3); the panel's mode line says which. On Android
+// (Section 27.6) the panel speaks of Android's processing where it speaks of Windows' elsewhere: the unprocessed preset
+// is raw, the processed one default, and Android lists no effects. The gateway names its platform in the state's
+// `platform`.
 const onLinux = m => !!(m && m.platform === "linux");
+const onAndroid = m => !!(m && m.platform === "android");
 
 function showProcessing(m) {
     const s = m.input, p = s ? s.processing : null;
@@ -2559,18 +2562,23 @@ function showProcessing(m) {
         setCls($("proc-summary"), "small");
         return;
     }
-    const exclusive = s.share_mode === "exclusive", linux = onLinux(m);
+    const exclusive = s.share_mode === "exclusive", linux = onLinux(m), android = onAndroid(m);
+    // the system that processes a shared input: Windows, or on Android Android itself (the exclusive line keeps its
+    // length, the others grow by a character at most)
+    const sys = android ? "Android" : "Windows", sysOf = android ? "Android's" : "Windows'";
     let line;
     // the mode by the name of the Mode list, then what it means here (ui_audit.md, MAIN-19)
     if (linux) line = exclusive ? "Mode: Exclusive. The engine opens the card directly, without PipeWire."
                                 : "Mode: Shared. The input goes through PipeWire.";
-    else if (exclusive) line = "Mode: Exclusive. Windows does not process the input.";  // 286 px of 289: one line
-    else if (!p) line = "Mode: Shared. The gateway does not report Windows' processing.";
-    else if (p.raw_active) line = "Mode: Shared, raw. Windows' processing is bypassed.";
-    else line = "Mode: Shared. Windows processes this input" +
+    else if (exclusive) line = `Mode: Exclusive. ${sys} does not process the input.`;  // 286 px of 289: one line
+    else if (!p) line = `Mode: Shared. The gateway does not report ${sysOf} processing.`;
+    else if (p.raw_active) line = `Mode: Shared, raw. ${sysOf} processing is bypassed.`;
+    else line = `Mode: Shared. ${sys} processes this input` +
         (p.raw_supported ? "; the device also offers Shared, raw." : "; the device does not offer Shared, raw.");
-    if (!linux && p && !exclusive && p.effects_known && !p.effects_on.length) line += " No effect is on.";
-    if (!linux && p && !exclusive && !p.effects_known) line += " Windows does not list this stream's effects.";
+    // Windows lists a stream's effects; Linux and Android list none
+    const effectsListed = !linux && !android && p && !exclusive;
+    if (effectsListed && p.effects_known && !p.effects_on.length) line += " No effect is on.";
+    if (effectsListed && !p.effects_known) line += " Windows does not list this stream's effects.";
     putText($("proc-line"), line);
     const on = p && !exclusive ? p.effects_on : [];
     $("proc-warning").hidden = !on.length;
