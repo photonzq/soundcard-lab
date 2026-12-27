@@ -14449,6 +14449,14 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
   `src/PyQa40x/analyzer.py` (the stimulus played on it while the analyzer records, lines 150 to 168),
   `LibTest/PyQa40x_acoustic_chirp_spl_bt.py` (a chirp in dBFS through the Bluetooth device, the acoustic response
   windowed around the impulse response's peak). https://github.com/QuantAsylum/PyQa40x
+- [M24] Sony, PCM-A10 Help Guide, [Selecting the sensitivity level of the built-in microphones](https://helpguide.sony.net/icd/pcma10/v1/en1/contents/TP0001684400.html).
+- [M25] Zoom, [H1essential Operation Manual](https://zoomcorp.com/manuals/h1essential-en/), the sections on
+  normalizing a recording and exporting it at another bit depth.
+- [M26] Audacity Manual, [Amplify](https://manual.audacityteam.org/man/amplify.html),
+  [Normalize](https://manual.audacityteam.org/man/normalize.html) and
+  [Amplify and Normalize](https://manual.audacityteam.org/man/amplify_and_normalize.html).
+- [M27] The Ardour Manual, [Export Format Profiles](https://manual.ardour.org/exporting/edit-export-format-profile/index.html),
+  the Pre-Process settings.
 - [H1] Keysight Technologies, 35670A Dynamic Signal Analyzer, data sheet 5966-3064E, 21 May 2015.
   http://web.archive.org/web/20150824114127id_/http://literature.cdn.keysight.com:80/litweb/pdf/5966-3064E.pdf
 - [H2] Agilent Technologies, Agilent 35670A Service Guide, 35670-90066, March 2010, chapter 1, Specifications, and
@@ -41558,3 +41566,102 @@ doing.
 *Figure 486. Case 2, open: a mark for Bluetooth endpoints, which the stream status carries to the pages and which widens
 the FRA's pilot search and names Bluetooth in the refusal of exclusive mode; it needs a property that identifies a
 Bluetooth endpoint, confirmed on a device.*
+
+## 164. Recording gain and a louder WAV for playback in other programs
+
+### 164.1 What sets the level today
+
+**The recorder and the WAV exporter both have a fixed gain of one (0 dB).** A signal peaking at −40 dBFS in the
+selected stream still peaks at −40 dBFS in the WAV. Full scale is 1 in the float samples. Saving 32-bit floats
+preserves small values accurately and leaves the player to decide how loudly to play them.
+
+It helps to distinguish three stages.
+
+1. **Before recording.** The source, interface gain and any input controls or processing in the driver or operating
+   system determine the samples that reach the input ring. The `filtered` stream includes the filter's gain. The
+   `output` stream already includes the mix and the engine's output limit. Check the intended stream on the meter
+   in dBFS. Changing the display scale or the conversion from full scale to volts or pascals leaves the samples alone.
+2. **Recording and export.** `rec_poll` in `gateway/recorder/recorder_core.cpp` copies the
+   interleaved float samples from the chosen ring to the writer for the `.f32` file. If the ring overtakes it,
+   it fills the missing frames with zeros and records the missed intervals. The Record panel, Files download and
+   `recorder --export` use `rec_export` in `gateway/src/record_files.cpp`. It writes an IEEE float WAV header and
+   copies the sample bytes in blocks. RF64 changes how the sizes are stored. Neither path applies automatic gain,
+   peak normalization or compression. See also Section 15.5 of [interfaces.md](interfaces.md).
+3. **On playback.** The player's gain, its channel selection or mix, and the playback device's volume affect what
+   the listener hears. Raising monitor volume during capture has no effect on a WAV opened on another computer.
+
+**Check with a quiet signal.** On 26 December 2026 the local Windows release build of `recorder.exe` exported one
+second of stereo float samples at 48 kHz. The left channel was a 1 kHz sine of peak 0.01, the right a 2 kHz sine
+of peak 0.001. Each run used `recorder --export levels_input.json --format FORMAT --out FILE` with the same
+`.f32` file and sidecar. Reading the chunks gave RIFF for `auto` and `wav`, RF64 for `rf64`, and 32-bit float
+stereo at 48 kHz in all three. All $48\,000 \times 2 \times 4 = 384\,000$ bytes of each `data` chunk matched the
+source, with peaks of −40 and −60 dBFS. This checks export on nonzero samples, including forced RF64 on a small
+file. It does not exercise the device, the automatic size transition or a particular player.
+
+For a reported quiet recording, first measure the peak and the level over a representative passage of the actual
+WAV, channel by channel. A low peak leaves room for gain. A single click or a loud reference channel can put the
+peak near full scale while the wanted signal stays quiet. If the same file sounds quiet in only one player, compare
+the volume settings and channel routing there, including any cancellation when stereo is mixed to mono.
+
+### 164.2 Where other recorders and editors put the gain
+
+*Table 387. Which level changes, and when.*
+
+| Recorder or program | Control | Effect on the recording |
+|---|---|---|
+| Sony PCM-A10 [M24] | Automatic gain control or manual level for its built-in microphones | Sets the level during capture. A changing gain would also change measured amplitude ratios over time. |
+| Zoom H1essential [M25] | Normalize a 32-bit float recording | Keeps the original and writes a new 32-bit file with `_NORM` in its name. Normalization is also optional on export to 16 or 24 bits. |
+| Audacity [M26] | Amplify or Normalize after recording | Amplify gives all selected tracks the same gain. Normalize treats each track separately and links the two channels of a stereo track by default. |
+| Ardour [M27] | Optional processing at export | Offers a peak target in dBFS or a loudness target in LUFS with a true-peak ceiling in dBTP. |
+| REW [M6], [File menu](https://www.roomeqwizard.com/betahelp/help/html/file.html) | Impulse response export to WAV | Offers a choice of retaining the measured scale or setting the peak to unity. This option applies to individual impulse responses. |
+
+Zoom's separate copy fits a measurement recorder particularly well. To make such a copy today in Audacity, select
+the whole recording, choose **Effect → Volume and Compression → Amplify**, set **New Peak Amplitude** to
+−3 dB for example, leave clipping disabled and export under a different name [M26]. Keep the original for
+measurements.
+
+### 164.3 A separate listening copy (proposal, open)
+
+Keep the ordinary recording and all its current exports at unity gain. Offer **Save listening WAV** beside the WAV
+download for a finished recording on Files. Show the measured sample peak, the target and the resulting gain in dB
+before applying it. A possible initial target is −3 dBFS. This leaves some margin for playback.
+A sample peak alone gives no guarantee about the reconstructed true peak between samples.
+
+Let $x_c[n]$ be sample $n$ of channel $c$ and $p$ the largest absolute sample over the entire file. For a positive
+constant gain $g$, the output peak is $\max_{c,n}|g x_c[n]| = g p$. For $p > 0$ and a target $T$ in dBFS,
+
+$$
+\begin{aligned}
+p &= \max_{c,n}|x_c[n]|, \qquad P = 20\log_{10}p, \\
+T &= 20\log_{10}(g p) = 20\log_{10}g + P, \\
+G &= 20\log_{10}g = T-P, \qquad
+g = 10^{G/20} = \frac{10^{T/20}}{p}, \\
+y_c[n] &= g x_c[n].
+\end{aligned}
+\tag{564}
+$$
+
+For the test file $p=0.01$, so $P=-40$ dBFS and $G=-3-(-40)=+37$ dB. Multiplying both channels by
+$10^{37/20} \simeq 70.795$ gives peaks of −3 and −23 dBFS. The original 20 dB difference survives. Bringing each
+channel to −3 dBFS separately would erase it. The same multiplier on signal and noise cancels in their ratio.
+It cannot recover a clipped input or improve the recorded signal-to-noise ratio.
+
+- **One gain for the whole file.** Scan the finished `.f32` in blocks for $p$, then read it again and multiply
+  every channel by the same $g$ while writing the float WAV or RF64. Memory stays bounded. Keep the sample rate,
+  channel order, frame count and gaps. Leave the capture path alone. Independently scaled input and output files
+  lose their relative level, so use the originals for transfer measurements.
+- **Keep the copy separate.** Download it under a distinct name such as `NAME_input_listen.wav` and show the
+  applied gain. The existing Files route in `gateway/src/record_web.cpp` reuses a current `NAME_input.wav`.
+  Generate the new download on demand outside that cache so that a later ordinary download, ZIP or re-export
+  can never pick up a scaled file. Leave the raw samples, sidecar and HDF5 untouched.
+- **Handle extremes explicitly.** Leave silence unchanged ($p=0$). Reject non-finite samples in the listening
+  export. Show any attenuation when $P>T$, including float peaks above unity. Let the user review and reduce the
+  proposed boost before saving. Even a file containing only background noise can have a very low peak.
+- **When a peak target is insufficient.** A brief transient can leave little room to raise a quiet passage. For
+  recordings that need consistent perceived loudness, consider a later loudness target with a true-peak ceiling
+  as in Ardour. Keep any limiting or time-varying gain out of the measurement files.
+
+**Checks for an implementation.** Repeat Section 164.1 with the ordinary download before and after the listening
+copy and compare both payloads with the raw samples. Check the two predicted peaks in the copy, a peak in the
+last block, opposite polarities, silence, gaps, a peak above unity and non-finite data. Check that a cancelled
+download leaves no partial file available to the next request.
