@@ -16,6 +16,7 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
+#include "android_reports.h"
 #include "events.h"
 #include "platform.h"
 #include "ring.h"
@@ -239,6 +240,7 @@ int audio_open(AndroidAudioStream* s, const StreamConfig* cfg, char* err, size_t
                 : preset == AAUDIO_INPUT_PRESET_UNPROCESSED ? ", input preset unprocessed"
                                                             : ", input preset voice recognition");
     std::fflush(stdout);
+    if (cfg->render) android_reports_set_output_device(s->device_id);  // the app reads the volume for its type
     return 0;
 }
 
@@ -269,17 +271,47 @@ int audio_stop(AndroidAudioStream* s) {
 }
 
 void audio_close(AndroidAudioStream* s) {
-    if (s->stream != nullptr) AAudioStream_close(aa(s));
+    if (s->stream != nullptr) {
+        if (s->render) android_reports_set_output_device(0);
+        AAudioStream_close(aa(s));
+    }
     std::free(s->io);
     std::memset(s, 0, sizeof(*s));
 }
 
-bool audio_volume_read(AndroidAudioStream*, VolumeReading* v) {
+// The volume that Android applies to the engine's output, the media stream's at the output device's type, as the app
+// reports it (android_reports.h; framework_plan.md, Section 159.28): the engine reads it once a second into the stream
+// status, as it reads Windows' endpoint volume (interfaces.md, Section 22.1), so that the calibration page sees a
+// volume moved since the calibration. Android applies it in its mixer, or for an exclusive (MMAP) stream in AAudio's
+// client (Section 159.15), not in the device, hence not hardware. An input has no volume that an app can read on
+// Android, and nothing is known without the app (from adb's shell).
+bool audio_volume_read(AndroidAudioStream* s, VolumeReading* v) {
     std::memset(v, 0, sizeof(*v));
-    return false;
+    if (!s->render) return false;
+    const AndroidVolumeReport r = android_reports_volume();
+    if (!r.known) return false;
+    v->known = true;
+    v->mute = r.mute;
+    v->hardware = false;
+    v->db = r.db;
+    v->scalar = r.scalar;
+    return true;
 }
 
-bool audio_effects_refresh(AndroidAudioStream*) { return false; }
+// The effects that Android applies to the engine's input, as the app reports them from Android's recording
+// configuration (API 29 and later; android_reports.h, framework_plan.md, Section 159.28). The engine switches none of
+// them, so each effect on is also one the stream does not switch off. True where the effects, or whether they are
+// known, changed since the last call; the engine calls it once a second for a shared input, as on Windows.
+bool audio_effects_refresh(AndroidAudioStream* s) {
+    if (s->render) return false;
+    const AndroidEffectsReport e = android_reports_effects();
+    const uint32_t on = e.known ? e.on : 0u;
+    const bool changed = e.known != s->effects_known || on != s->effects_on || on != s->effects_fixed;
+    s->effects_known = e.known;
+    s->effects_on = on;
+    s->effects_fixed = on;
+    return changed;
+}
 
 // ---- loops -------------------------------------------------------------------------------------------------------
 

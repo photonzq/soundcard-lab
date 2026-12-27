@@ -43,7 +43,8 @@ struct AndroidAudioStream {
     char name[128];
     wchar_t id[256];  // "default", or AAudio's device id as a decimal number
     // Windows' processing fields (wasapi_stream.h). raw_supported: an input preset without processing exists (API 28);
-    // raw_active: it was asked for. Android does not say which effects it applies, so effects_known stays false.
+    // raw_active: it was asked for. The effects are those Android's recording configuration names, which the app
+    // reports (android_reports.h, from API 29); without a report, effects_known stays false.
     bool raw_supported;
     bool raw_active;
     bool effects_known;

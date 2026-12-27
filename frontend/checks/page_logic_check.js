@@ -1036,6 +1036,27 @@ check(`Android, shared processed: the line says Android processes the input and 
 deliver(JSON.stringify(androidState("exclusive", true)));
 check(`Android, exclusive: the line speaks of Android, not Windows (1 = yes; "${procLine()}")`,
       procLine() === "Mode: Exclusive. Android does not process the input." ? 1 : 0, 1, 0);
+{
+    // the effects that the app reports from Android's recording configuration (interfaces.md, Section 27.7;
+    // framework_plan.md, Section 159.28), the engine switching none of them
+    const reported = on => Object.assign(androidProc(false), {effects_known: true, effects_on: on, effects_fixed: on});
+    const withEffect = androidState("shared", false);
+    withEffect.input.processing = reported(["noise suppression"]);
+    deliver(JSON.stringify(withEffect));
+    check(`Android, an effect reported: the warning says that Android applies it (1 = yes; "${
+          elements["proc-effects"].textContent}")`,
+          !elements["proc-warning"].hidden &&
+          elements["proc-effects"].textContent.startsWith("Android applies noise suppression to this input") ? 1 : 0,
+          1, 0);
+    check("  and offers Shared, raw, not Windows' system-wide switch (1 = yes)",
+          !elements["proc-raw"].hidden && elements["proc-sysfx"].hidden ? 1 : 0, 1, 0);
+    const noEffect = androidState("shared", false);
+    noEffect.input.processing = reported([]);
+    deliver(JSON.stringify(noEffect));
+    check(`Android, no effect reported: the line says so, without a warning (1 = yes; "${procLine()}")`,
+          procLine().endsWith("; the device also offers Shared, raw. No effect is on.") &&
+          elements["proc-warning"].hidden ? 1 : 0, 1, 0);
+}
 // Windows again: the words of index.html, the raw choice back, a device sent with the mode in the list.
 const winState = JSON.parse(JSON.stringify(devState));
 winState.platform = "windows";

@@ -185,9 +185,11 @@ if(WIN32)
 elseif(ANDROID)
     # The Android audio layer (framework_plan.md, Sections 159.9 and 159.13): AAudio behind audio.h (aaudio_stream.h),
     # libaaudio from API 26, the phone's default devices. No system effects to switch (sysfx_none.cpp) and no input
-    # controls (input_controls_none.cpp).
+    # controls (input_controls_none.cpp); the output's volume and the input's effects as the app reports them
+    # (android_reports.cpp, Section 159.28).
     add_library(engine_android STATIC
         src/aaudio_stream.cpp
+        src/android_reports.cpp
         src/sysfx_none.cpp
         src/input_controls_none.cpp
         src/device_list.cpp)

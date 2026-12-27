@@ -45,6 +45,9 @@
 #include "asio_host.h"
 #include "asio_stream.h"
 #endif
+#if defined(__ANDROID__)
+#include "android_reports.h"
+#endif
 
 static std::atomic<int> g_stop{0};
 
@@ -1061,6 +1064,19 @@ static std::string env_value(const char* name) {
 // The app's Stop (framework_plan.md, Section 159.23): what SIGINT and SIGTERM do from a shell. In an app's process the
 // threads that Android started do not block those signals, so the engine's service stops the engine with this call.
 extern "C" void scm_engine_stop() { g_stop.store(1); }
+#endif
+
+#if defined(SCM_PROGRAM_LIBRARY) && defined(__ANDROID__)
+// What only the app's Java side can read (framework_plan.md, Section 159.28; interfaces.md, Section 27.7): the media
+// volume on the engine's output and the effects and the silencing of its input, which the app reports once a second
+// with these calls, and the AAudio device of the engine's output, on whose type the volume depends (android_reports.h).
+extern "C" void scm_engine_report_output_volume(int known, int mute, double db, double scalar) {
+    android_reports_set_volume(known != 0, mute != 0, db, scalar);
+}
+extern "C" void scm_engine_report_input_effects(int known, const char* tags, int silenced) {
+    android_reports_set_effects(known != 0, tags, silenced != 0);
+}
+extern "C" int scm_engine_output_device_id() { return static_cast<int>(android_reports_output_device()); }
 #endif
 
 // The program. Android's app loads the engine as a shared library, which has no main, and its engine service calls the

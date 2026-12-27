@@ -2575,16 +2575,17 @@ function showProcessing(m) {
     else if (p.raw_active) line = `Mode: Shared, raw. ${sysOf} processing is bypassed.`;
     else line = `Mode: Shared. ${sys} processes this input` +
         (p.raw_supported ? "; the device also offers Shared, raw." : "; the device does not offer Shared, raw.");
-    // Windows lists a stream's effects; Linux and Android list none
-    const effectsListed = !linux && !android && p && !exclusive;
-    if (effectsListed && p.effects_known && !p.effects_on.length) line += " No effect is on.";
-    if (effectsListed && !p.effects_known) line += " Windows does not list this stream's effects.";
+    // Windows lists a stream's effects; Android only through the app, from API 29 (interfaces.md, Section 27.7), so its
+    // lines appear where the effects are known; Linux lists none
+    const effectsShown = !linux && p && !exclusive && (!android || p.effects_known);
+    if (effectsShown && p.effects_known && !p.effects_on.length) line += " No effect is on.";
+    if (effectsShown && !p.effects_known) line += " Windows does not list this stream's effects.";
     putText($("proc-line"), line);
     const on = p && !exclusive ? p.effects_on : [];
     $("proc-warning").hidden = !on.length;
     if (on.length) {
         const fixed = on.filter(e => p.effects_fixed.includes(e));
-        putText($("proc-effects"), `Windows applies ${on.join(", ")} to this input, which alters what is measured.` +
+        putText($("proc-effects"), `${sys} applies ${on.join(", ")} to this input, which alters what is measured.` +
             (fixed.length ? ` The stream cannot switch off ${fixed.join(", ")} itself.` : ""));
         $("proc-raw").hidden = !(p.raw_supported && !p.raw_active);
         // The system-wide switch is offered only where the stream has no raw input (Section 17.3).
