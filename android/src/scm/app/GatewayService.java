@@ -27,6 +27,12 @@ public final class GatewayService extends ProgramService {
         return "gateway";
     }
 
+    /** The recorder's socket: the gateway hands recordings to the app's recorder service (Section 159.24). */
+    @Override
+    String[] extraEnvironment() {
+        return new String[] {"SCM_APP_RECORDER=" + RecorderService.SOCKET};
+    }
+
     @Override
     public IBinder onBind(Intent intent) {
         final AppFiles files = new AppFiles(this);

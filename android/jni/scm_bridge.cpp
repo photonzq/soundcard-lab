@@ -1,14 +1,20 @@
-// The JNI calls between the app's services and the programs (framework_plan.md, Sections 159.10 and 159.23). A
-// service process loads this library, libscmbridge.so, and through it runs its program: the program's library
-// (libengine.so, libgateway.so) is opened by name from the app's own native libraries, its entry function
-// (scm_engine_main, scm_gateway_main) is called on the service's thread with the arguments the service built, and its
-// standard output and error go into the program's log file, which the activity shows as the console. The stop calls
+// The JNI calls between the app's services and the programs (framework_plan.md, Sections 159.10, 159.23 and
+// 159.24). A service process loads this library, libscmbridge.so, and through it runs its program: the program's
+// library (libengine.so, libgateway.so, librecorder.so) is opened by name from the app's own native libraries, its
+// entry function (scm_engine_main, scm_gateway_main, scm_recorder_main) is called on the service's thread with the
+// arguments the service built, and its standard output and error go into its log: the program's log file, which the
+// activity shows as the console, or for the recorder the recording's own log, which the gateway opened. The stop calls
 // the program's stop function (scm_engine_stop, scm_gateway_stop), which does what SIGINT and SIGTERM do from a shell.
-// The programs themselves know nothing of Java.
+// The recorder's service waits, idle, for the gateway's request on an abstract socket (app_recorder.h). The programs
+// themselves know nothing of Java.
 #include <jni.h>
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <stddef.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <cstdio>
@@ -16,6 +22,8 @@
 #include <cstring>
 #include <string>
 #include <vector>
+
+#include "app_recorder.h"  // gateway/src: the messages between the gateway and the recorder's service
 
 namespace {
 
@@ -38,17 +46,24 @@ std::vector<std::string> utf8_array(JNIEnv* env, jobjectArray a) {
     return out;
 }
 
-// The program's standard output and error into its log (appended: the service starts each run with an empty file),
-// standard input from /dev/null. Standard output becomes line-buffered, as on a terminal, so that the console shows
-// each line when it is printed rather than when a buffer fills.
-void redirect_output(const std::string& log_path) {
+// NAME=value pairs: the folders the programs take from their environment (HOME, TMPDIR), set in this process before
+// the program reads them.
+void set_environment(JNIEnv* env, jobjectArray environment) {
+    for (const std::string& pair : utf8_array(env, environment)) {
+        const size_t eq = pair.find('=');
+        if (eq != std::string::npos && eq > 0) setenv(pair.substr(0, eq).c_str(), pair.substr(eq + 1).c_str(), 1);
+    }
+}
+
+// The program's standard output and error into the log's descriptor, standard input from /dev/null. Standard output
+// becomes line-buffered, as on a terminal, so that a line shows when it is printed rather than when a buffer fills.
+void redirect_output(int log_fd) {
     std::fflush(stdout);
     std::fflush(stderr);
-    const int fd = open(log_path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
-    if (fd >= 0) {
-        dup2(fd, STDOUT_FILENO);
-        dup2(fd, STDERR_FILENO);
-        close(fd);
+    if (log_fd >= 0) {
+        dup2(log_fd, STDOUT_FILENO);
+        dup2(log_fd, STDERR_FILENO);
+        close(log_fd);
     }
     const int in = open("/dev/null", O_RDONLY | O_CLOEXEC);
     if (in >= 0) {
@@ -59,19 +74,9 @@ void redirect_output(const std::string& log_path) {
     std::setvbuf(stderr, nullptr, _IONBF, 0);
 }
 
-}  // namespace
-
-extern "C" JNIEXPORT jint JNICALL Java_scm_app_Bridge_run(JNIEnv* env, jclass, jstring library, jstring entry,
-                                                         jobjectArray argv, jstring log_path, jobjectArray environment) {
-    const std::string lib = utf8(env, library);
-    const std::string fn = utf8(env, entry);
-    // NAME=value pairs: the folders the programs take from their environment (HOME, TMPDIR), set in this process before
-    // the program reads them.
-    for (const std::string& pair : utf8_array(env, environment)) {
-        const size_t eq = pair.find('=');
-        if (eq != std::string::npos && eq > 0) setenv(pair.substr(0, eq).c_str(), pair.substr(eq + 1).c_str(), 1);
-    }
-    redirect_output(utf8(env, log_path));
+// Opens the program's library and calls its entry function with these arguments: its exit status, or 127 when the
+// library or the function is missing, with the reason on the standard error.
+int call_entry(const std::string& lib, const std::string& fn, std::vector<std::string> args) {
     void* handle = dlopen(lib.c_str(), RTLD_NOW);
     if (handle == nullptr) {
         std::fprintf(stderr, "The app could not load %s: %s\n", lib.c_str(), dlerror());
@@ -83,7 +88,6 @@ extern "C" JNIEXPORT jint JNICALL Java_scm_app_Bridge_run(JNIEnv* env, jclass, j
         std::fprintf(stderr, "The app found no %s in %s: %s\n", fn.c_str(), lib.c_str(), dlerror());
         return 127;
     }
-    std::vector<std::string> args = utf8_array(env, argv);
     std::vector<char*> ptrs;
     for (std::string& a : args) ptrs.push_back(&a[0]);
     ptrs.push_back(nullptr);
@@ -91,6 +95,20 @@ extern "C" JNIEXPORT jint JNICALL Java_scm_app_Bridge_run(JNIEnv* env, jclass, j
     std::fflush(stdout);
     std::fflush(stderr);
     return code;  // the library stays loaded: the service ends its process after the program, as Section 159.10 asks
+}
+
+// The recorder's service: the gateway's connection, which hears the recorder's start and end, and the recording's log.
+int g_link = -1;
+int g_log = -1;
+
+}  // namespace
+
+extern "C" JNIEXPORT jint JNICALL Java_scm_app_Bridge_run(JNIEnv* env, jclass, jstring library, jstring entry,
+                                                         jobjectArray argv, jstring log_path, jobjectArray environment) {
+    set_environment(env, environment);
+    // appended: the service starts each run with an empty file
+    redirect_output(open(utf8(env, log_path).c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600));
+    return call_entry(utf8(env, library), utf8(env, entry), utf8_array(env, argv));
 }
 
 extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_stop(JNIEnv* env, jclass, jstring library, jstring entry) {
@@ -103,4 +121,87 @@ extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_stop(JNIEnv* env, jcla
     if (stop_fn != nullptr) stop_fn();
     dlclose(handle);  // the reference RTLD_NOLOAD took; the program's own stays
     return stop_fn != nullptr ? JNI_TRUE : JNI_FALSE;
+}
+
+// The recorder's service, idle: listens on the abstract socket of that name until the gateway asks for a recording,
+// then stops listening, so that the name is free until the next service, and returns the recorder's arguments; null
+// when the socket cannot be opened, as when another process holds the name.
+extern "C" JNIEXPORT jobjectArray JNICALL Java_scm_app_Bridge_waitRecorder(JNIEnv* env, jclass, jstring name) {
+    using namespace app_recorder_protocol;
+    const std::string n = utf8(env, name);
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    if (n.empty() || n.size() + 1 > sizeof(addr.sun_path)) return nullptr;
+    std::memcpy(addr.sun_path + 1, n.data(), n.size());  // the abstract namespace: a null byte first
+    const auto addr_len = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + 1 + n.size());
+    const int listener = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    if (listener < 0) return nullptr;
+    if (bind(listener, reinterpret_cast<sockaddr*>(&addr), addr_len) != 0 || listen(listener, 4) != 0) {
+        close(listener);
+        return nullptr;
+    }
+    std::vector<std::string> args;
+    for (;;) {
+        const int c = accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
+        if (c < 0) {
+            if (errno == EINTR) continue;
+            close(listener);
+            return nullptr;
+        }
+        std::vector<char> buffer(kRequestMax);
+        char control[CMSG_SPACE(sizeof(int))] = {};
+        iovec iov{buffer.data(), buffer.size()};
+        msghdr msg{};
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = control;
+        msg.msg_controllen = sizeof(control);
+        const ssize_t got = recvmsg(c, &msg, MSG_CMSG_CLOEXEC);
+        int fd = -1;
+        for (cmsghdr* h = CMSG_FIRSTHDR(&msg); h != nullptr; h = CMSG_NXTHDR(&msg, h)) {
+            if (h->cmsg_level == SOL_SOCKET && h->cmsg_type == SCM_RIGHTS) std::memcpy(&fd, CMSG_DATA(h), sizeof(int));
+        }
+        uint32_t head[2] = {0, 0};
+        if (got >= static_cast<ssize_t>(sizeof(head))) std::memcpy(head, buffer.data(), sizeof(head));
+        args.clear();
+        for (size_t i = sizeof(head); got > 0 && i < static_cast<size_t>(got);) {
+            const char* s = buffer.data() + i;
+            const size_t len = strnlen(s, static_cast<size_t>(got) - i);
+            args.emplace_back(s, len);
+            i += len + 1;
+        }
+        if (head[0] == kRequest && fd >= 0 && !args.empty() && args.size() == head[1]) {
+            g_link = c;
+            g_log = fd;
+            break;
+        }
+        if (fd >= 0) close(fd);  // not a recording's request: wait for the next
+        close(c);
+    }
+    close(listener);
+    jobjectArray out = env->NewObjectArray(static_cast<jsize>(args.size()), env->FindClass("java/lang/String"), nullptr);
+    for (size_t i = 0; i < args.size(); ++i) {
+        jstring s = env->NewStringUTF(args[i].c_str());
+        env->SetObjectArrayElement(out, static_cast<jsize>(i), s);
+        env->DeleteLocalRef(s);
+    }
+    return out;
+}
+
+// The recorder's service, taken: answers the gateway with this process's number, runs the recorder with its output in
+// the recording's log, and tells the gateway its exit code, which the gateway hears while it still listens.
+extern "C" JNIEXPORT jint JNICALL Java_scm_app_Bridge_runRecorder(JNIEnv* env, jclass, jstring library, jstring entry,
+                                                                 jobjectArray argv, jobjectArray environment) {
+    using namespace app_recorder_protocol;
+    set_environment(env, environment);
+    redirect_output(g_log);
+    g_log = -1;
+    const Message started{kStarted, static_cast<uint32_t>(getpid())};
+    send(g_link, &started, sizeof(started), MSG_NOSIGNAL);
+    const int code = call_entry(utf8(env, library), utf8(env, entry), utf8_array(env, argv));
+    const Message ended{kEnded, static_cast<uint32_t>(code)};
+    send(g_link, &ended, sizeof(ended), MSG_NOSIGNAL);  // a gateway that no longer listens makes this fail, harmlessly
+    close(g_link);
+    g_link = -1;
+    return code;
 }

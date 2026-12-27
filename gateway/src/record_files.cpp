@@ -1,6 +1,8 @@
 // What the recorder program and the gateway's side of it share (record_files.h).
 #include "record_files.h"
 
+#include "app_recorder.h"
+
 #include <algorithm>
 #include <atomic>
 
@@ -893,10 +895,11 @@ static std::wstring stop_event_name(int64_t pid) {
 // Linux: the handles of the stop and of a child process, told apart by their kind.
 namespace {
 struct PosixHandle {
-    int kind;  // 1: the recorder's stop, 2: a child process
+    int kind;  // 1: the recorder's stop, 2: a child process, 3: the app's recorder (Android)
     pid_t pid;
     bool ended;
     uint32_t code;
+    int link;  // kind 3: the connection that says the recorder's end; -1 for the others
 };
 std::atomic<bool> g_term{false};
 void on_term(int) { g_term.store(true); }  // a lock-free atomic store is safe in a signal handler
@@ -913,7 +916,7 @@ void* rec_stop_event_create(uint32_t pid) {
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_RESTART;
     if (sigaction(SIGTERM, &sa, nullptr) != 0) return nullptr;
-    return new PosixHandle{1, 0, false, 0};
+    return new PosixHandle{1, 0, false, 0, -1};
 #endif
 }
 
@@ -943,7 +946,12 @@ bool rec_stop_event_set(int64_t pid) {
         if (std::fgets(comm, sizeof(comm), f) == nullptr) comm[0] = 0;
         std::fclose(f);
     }
+#if defined(__ANDROID__)
+    // Inside the app the recorder is a process of the app, named "<application id>:recorder" (app_recorder.h).
+    if (std::strncmp(comm, "recorder", 8) != 0 && !app_recorder_process(pid)) return false;
+#else
     if (std::strncmp(comm, "recorder", 8) != 0) return false;
+#endif
     return kill(static_cast<pid_t>(pid), SIGTERM) == 0;
 #endif
 }
@@ -953,9 +961,15 @@ void* rec_child_handle(int64_t pid) {
     (void)pid;
     return nullptr;
 #else
-    return new PosixHandle{2, static_cast<pid_t>(pid), false, 0};
+    return new PosixHandle{2, static_cast<pid_t>(pid), false, 0, -1};
 #endif
 }
+
+#if defined(__ANDROID__)
+void* rec_app_handle(int64_t pid, int link) {
+    return new PosixHandle{3, static_cast<pid_t>(pid), false, 0, link};
+}
+#endif
 
 bool rec_child_running(void* h, uint32_t* code) {
 #ifdef _WIN32
@@ -964,6 +978,13 @@ bool rec_child_running(void* h, uint32_t* code) {
     return false;
 #else
     PosixHandle* p = static_cast<PosixHandle*>(h);
+#if defined(__ANDROID__)
+    if (p != nullptr && p->kind == 3) {  // the app's recorder: its end comes on its connection, not from waitpid
+        if (!p->ended && !app_recorder_running(p->link, &p->code)) p->ended = true;
+        *code = p->code;
+        return !p->ended;
+    }
+#endif
     if (p == nullptr || p->kind != 2) return false;
     if (!p->ended) {
         int status = 0;
@@ -985,6 +1006,9 @@ void rec_handle_close(void* h) {
 #else
     PosixHandle* p = static_cast<PosixHandle*>(h);
     if (p == nullptr) return;
+#if defined(__ANDROID__)
+    if (p->kind == 3) app_recorder_close(p->link);  // the recorder goes on; only the gateway stops listening
+#endif
     if (p->kind == 2 && !p->ended) {
         const pid_t pid = p->pid;
         std::thread([pid] {

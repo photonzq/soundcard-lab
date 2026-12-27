@@ -19,4 +19,16 @@ final class Bridge {
 
     /** Calls a program's stop function if this process runs the program; false otherwise. */
     static native boolean stop(String library, String entry);
+
+    /**
+     * The recorder's service, idle: listens on the abstract socket of this name until the gateway asks for a recording,
+     * and returns the recorder's arguments; null if the socket could not be opened (Section 159.24).
+     */
+    static native String[] waitRecorder(String socketName);
+
+    /**
+     * The recorder's service, taken: tells the gateway this process's number, runs the recorder's entry function with
+     * its output in the recording's log, which came with the request, and tells the gateway its exit status.
+     */
+    static native int runRecorder(String library, String entry, String[] argv, String[] environment);
 }

@@ -1,15 +1,16 @@
 #!/bin/sh
-# Builds the app's APK without Gradle (notes/framework/framework_plan.md, Sections 159.10 and 159.23): the Java
-# classes with the JDK against the platform's android.jar, d8, aapt2 for the manifest and the pages as assets, the JNI
-# bridge with the NDK's clang, the programs' libraries that build_android.sh built, zipalign, and apksigner.
+# Builds the app's APK without Gradle (notes/framework/framework_plan.md, Sections 159.10, 159.23 and 159.24): the
+# Java classes with the JDK against the platform's android.jar, d8, aapt2 for the manifest and the pages as assets,
+# the JNI bridge with the NDK's clang, the programs' libraries that build_android.sh built, zipalign, and apksigner.
 #
-#   sh android/build_apk.sh --app-id ID [--keystore FILE] [--out FILE]
+#   sh android/build_apk.sh [--app-id ID] [--keystore FILE] [--out FILE]
 #
-# --app-id is the application id that Android knows the app by, such as org.example.soundcardlab; it is the user's
-# choice (Section 159.23), so the script has no default. --keystore signs the APK with the key of that keystore, made
-# as Android's own debug keystore is (alias androiddebugkey, password android); without it the APK comes out aligned
-# but unsigned, and a phone does not install it. --out is the APK's path, by default ~/soundcard-app-build/
-# soundcardlab.apk.
+# --app-id is the application id that Android knows the app by: org.soundcardlab, the user's choice (Section 159.24),
+# unless another is given. --keystore signs the APK with the key of that keystore, made as Android's own debug keystore
+# is (alias androiddebugkey, password android); by default ~/.android/debug.keystore, Android's own place for it, if
+# that file exists. Without a keystore the APK comes out aligned but unsigned, and a phone does not install it; the
+# script then gives the command that makes the debug keystore. --out is the APK's path, by default
+# ~/soundcard-app-build/soundcardlab.apk.
 #
 # It takes the programs from ~/soundcard-engine-build/android-arm64-release and ~/soundcard-gateway-build/
 # android-arm64-release (build_android.sh puts them there), the pages from frontend/web, and works in
@@ -17,7 +18,7 @@
 # newest under the SDK; a shell started by ssh for one command does not read ~/.bashrc, so both may need setting.
 set -eu
 
-app_id=""
+app_id=org.soundcardlab
 keystore=""
 out=""
 while [ $# -gt 0 ]; do
@@ -64,7 +65,11 @@ need "$engine_build/libengine.so" "the engine's library (run build_android.sh fi
 need "$gateway_build/libgateway.so" "the gateway's library (run build_android.sh first)"
 need "$gateway_build/librecorder.so" "the recorder's library (run build_android.sh first)"
 need "$root/frontend/web/index.html" "the pages"
-if [ -n "$keystore" ]; then need "$keystore" "the keystore"; fi
+if [ -n "$keystore" ]; then
+    need "$keystore" "the keystore"
+elif [ -f "$HOME/.android/debug.keystore" ]; then
+    keystore=$HOME/.android/debug.keystore
+fi
 
 rm -rf "$work/classes" "$work/dex" "$work/assets" "$work/stage" "$work/base.apk" "$work/aligned.apk"
 mkdir -p "$work/classes" "$work/dex" "$work/assets" "$work/stage/lib/arm64-v8a"
@@ -84,9 +89,10 @@ cp -r "$root/frontend/web" "$work/assets/web"
 
 echo "== the JNI bridge and the programs' libraries"
 # libc++ linked in, as the programs' libraries have it, so that the APK carries no libc++_shared.so; pages of 16 KiB,
-# which phones with 16 KiB memory pages need.
+# which phones with 16 KiB memory pages need; gateway/src for app_recorder.h, the messages it shares with the gateway.
 "$clang" -std=c++17 -O2 -fPIC -shared -Wall -Wextra -static-libstdc++ -Wl,--no-undefined \
-    -Wl,-z,max-page-size=16384 -o "$work/stage/lib/arm64-v8a/libscmbridge.so" "$here/jni/scm_bridge.cpp" -ldl
+    -Wl,-z,max-page-size=16384 -I "$root/gateway/src" -o "$work/stage/lib/arm64-v8a/libscmbridge.so" \
+    "$here/jni/scm_bridge.cpp" -ldl
 cp "$engine_build/libengine.so" "$gateway_build/libgateway.so" "$gateway_build/librecorder.so" \
     "$work/stage/lib/arm64-v8a/"
 cp "$work/dex/classes.dex" "$work/stage/"
@@ -102,6 +108,9 @@ if [ -n "$keystore" ]; then
     echo "done: $out ($(wc -c < "$out") bytes), application id $app_id"
 else
     cp "$work/aligned.apk" "$out"
-    echo "done: $out ($(wc -c < "$out") bytes), application id $app_id, NOT signed (no --keystore)"
+    echo "done: $out ($(wc -c < "$out") bytes), application id $app_id, NOT signed: no keystore. Android's debug"
+    echo "keystore comes from: keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android" \
+         "-alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000" \
+         "-dname 'CN=Android Debug,O=Android,C=US'"
 fi
 unzip -l "$out" | awk '/lib\/arm64-v8a\/|classes\.dex|AndroidManifest\.xml/ {print "   " $1, $4}'

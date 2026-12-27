@@ -112,6 +112,10 @@ std::string rec_log_reason(const std::string& log_text);
 // Closes a stop handle or a recorder's process handle. On Linux a recorder that has not ended yet is waited for by a
 // thread of its own, so that it leaves no zombie.
 void* rec_child_handle(int64_t pid);           // Linux: the handle of a child process started by the gateway
+#if defined(__ANDROID__)
+// Android, inside the app: the handle of the app's recorder, followed through its connection (app_recorder.h).
+void* rec_app_handle(int64_t pid, int link);
+#endif
 bool rec_child_running(void* h, uint32_t* code);  // Linux: false once it ended, with its exit code
 void rec_handle_close(void* h);
 // time.strftime(fmt) in local time, and in UTC (time.gmtime()).

@@ -43,5 +43,11 @@
             android:name="scm.app.GatewayService"
             android:process=":gateway"
             android:exported="false" />
+
+        <!-- The recorder's service, idle until a recording takes it, one recording at a time (Section 159.24). -->
+        <service
+            android:name="scm.app.RecorderService"
+            android:process=":recorder"
+            android:exported="false" />
     </application>
 </manifest>

@@ -18,11 +18,12 @@ import android.os.SystemClock;
 import java.io.File;
 
 /**
- * The engine's foreground service, in the app's process ":engine" (framework_plan.md, Sections 159.7, 159.10 and
- * 159.23). Start runs the engine and binds the gateway's service with the network address and the port that the
- * activity chose, so that the gateway's process ranks with this one. Stop unbinds the gateway, waits until the gateway
- * has ended, and stops the engine. Once the engine has returned, for Stop or by itself, the service leaves the
- * foreground, stops, and ends its process.
+ * The engine's foreground service, in the app's process ":engine" (framework_plan.md, Sections 159.7, 159.10, 159.23
+ * and 159.24). Start runs the engine, binds the gateway's service with the network address and the port that the
+ * activity chose, and binds the recorder's service, which waits idle for a recording and is bound afresh after each;
+ * both bindings rank those processes with this one. Stop unbinds the gateway, waits until the gateway has ended, and
+ * stops the engine. Once the engine has returned, for Stop or by itself, the service waits for a running recording to
+ * close its files, unbinds the recorder, leaves the foreground, stops, and ends its process.
  */
 public final class EngineService extends ProgramService {
     static final String ACTION_START = "scm.app.action.START";
@@ -42,12 +43,21 @@ public final class EngineService extends ProgramService {
      * returned within 0.1 to 0.6 s of its stop in every run on the test phone (Sections 159.12 to 159.16).
      */
     private static final long ENGINE_WAIT_MS = 10000;
+    /**
+     * How long a recording may take to end after the engine has returned before the service unbinds the recorder anyway:
+     * a recorder ends once the engine's heartbeat has lapsed, which takes 0.5 s (engine_link_check), and then closes
+     * its files.
+     */
+    private static final long RECORDER_WAIT_MS = 10000;
     /** The steps in which a wait looks again. */
     private static final long LOOK_MS = 100;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean gatewayBound;
+    private boolean recorderBound;
     private boolean stopping;
+    /** Set on the engine's thread once the engine has returned: no new recorder is bound from then on. */
+    private volatile boolean ending;
 
     private final ServiceConnection gateway = new ServiceConnection() {
         @Override
@@ -58,6 +68,19 @@ public final class EngineService extends ProgramService {
             // The gateway's process is gone while still bound, which it never does by itself (it ends only once
             // unbound): unbind, so that Android does not start the gateway again on its own.
             unbindGateway();
+        }
+    };
+
+    private final ServiceConnection recorder = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder binder) {}
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            // The recorder's process ended after its recording: unbind, which keeps Android from starting it again
+            // later on its own, and bind a fresh one at once, ready for the next recording.
+            unbindRecorder();
+            if (!stopping && !ending) bindRecorder();
         }
     };
 
@@ -80,7 +103,10 @@ public final class EngineService extends ProgramService {
                 stopSelf();
                 return START_NOT_STICKY;
             }
-            if (startProgram(new String[0])) bindGateway(intent);
+            if (startProgram(new String[0])) {
+                bindGateway(intent);
+                bindRecorder();  // idle until a recording takes it (Section 159.24)
+            }
         } else if (ACTION_STOP.equals(action)) {
             stopAll();
         }
@@ -137,6 +163,35 @@ public final class EngineService extends ProgramService {
         }
     }
 
+    private void bindRecorder() {
+        if (recorderBound) return;
+        recorderBound = bindService(new Intent(this, RecorderService.class), recorder, Context.BIND_AUTO_CREATE);
+        if (!recorderBound) say("The app could not start the recorder's service.");
+    }
+
+    private void unbindRecorder() {
+        if (!recorderBound) return;
+        recorderBound = false;
+        try {
+            unbindService(recorder);
+        } catch (IllegalArgumentException e) {
+            // no longer bound
+        }
+    }
+
+    /** Waits while the recorder's state says a recording runs in a process that is there, for at most RECORDER_WAIT_MS. */
+    private void waitForRecording() {
+        final File state = new AppFiles(this).state("recorder");
+        final long until = SystemClock.uptimeMillis() + RECORDER_WAIT_MS;
+        while (SystemClock.uptimeMillis() < until) {
+            String[] words = AppFiles.read(state).trim().split("\\s+");
+            boolean running = words.length > 1 && words[0].equals("running") && new File("/proc/" + words[1]).exists();
+            if (!running) return;
+            SystemClock.sleep(LOOK_MS);
+        }
+        say("A recording had not ended 10 s after the engine; the app no longer keeps the recorder's service.");
+    }
+
     private void stopAll() {
         if (stopping) return;
         stopping = true;
@@ -174,10 +229,16 @@ public final class EngineService extends ProgramService {
 
     @Override
     void onProgramEnded(int status) {
+        // A recording that runs sees the engine gone and closes its files: wait for it here, on the engine's thread,
+        // while the service still binds the recorder and stays in the foreground.
+        ending = true;
+        waitForRecording();
         main.post(new Runnable() {
             @Override
             public void run() {
+                stopping = true;
                 unbindGateway();  // the engine ended by itself: the gateway goes too
+                unbindRecorder();
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 stopSelf();
                 main.postDelayed(new Runnable() {

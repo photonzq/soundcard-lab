@@ -11,6 +11,7 @@
 #include <optional>
 #include <set>
 
+#include "app_recorder.h"
 #include "gw.h"
 #include "main_page.h"
 #include "modules.h"
@@ -540,6 +541,24 @@ uint32_t start_process(const Job& job, const Settings& cfg, const Estimate& est,
         args.push_back("--seconds");
         args.push_back(py_format_g(*est.seconds, 6));
     }
+#if defined(__ANDROID__)
+    // Inside the app the recorder is the app's recorder service, not a program beside the gateway, whose executable
+    // there is Android's own: the same arguments and the same new log go to that service (app_recorder.h;
+    // framework_plan.md, Section 159.24), which records one recording at a time.
+    if (app_recorder_present()) {
+        if (input >= 0) close(input);
+        args[0] = "recorder";
+        int link = -1;
+        const uint32_t pid = app_recorder_start(args, log, &link, error);
+        close(log);  // the service holds its own copy of the log's descriptor
+        if (!pid) {
+            path_unlink(fs_text(log_path));
+            return 0;
+        }
+        *process = rec_app_handle(pid, link);
+        return pid;
+    }
+#endif
     std::vector<char*> argv;
     for (auto& a : args) argv.push_back(a.data());
     argv.push_back(nullptr);

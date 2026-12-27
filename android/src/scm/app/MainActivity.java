@@ -402,9 +402,22 @@ public final class MainActivity extends Activity {
         stop.setEnabled(running);
         network.setEnabled(!running);
         port.setEnabled(!running);
-        states.setText("Engine: " + engine.text + "    Gateway: " + gateway.text);
+        states.setText("Engine: " + engine.text + "    Gateway: " + gateway.text + "    Recorder: " +
+                       recorderText(engine.running));
         gatewayRunning = gateway.running;
         showAddress(gatewayRunning);
+    }
+
+    /**
+     * The recorder's service (Section 159.24): ready while it waits for a recording, recording while one runs, and
+     * between the two, while the engine runs, a fresh service on its way.
+     */
+    private String recorderText(boolean engineRunning) {
+        final String[] w = AppFiles.read(files.state("recorder")).trim().split("\\s+");
+        final boolean there = w.length > 1 && new File("/proc/" + w[1]).exists();
+        if (there && w[0].equals("idle")) return "ready";
+        if (there && w[0].equals("running")) return "recording";
+        return engineRunning ? "starting" : "not running";
     }
 
     /** The pages' address: the gateway's own lines while it runs, else what the chosen network and port will give. */

@@ -27,6 +27,11 @@ abstract class ProgramService extends Service {
     /** Called on the program's thread once its entry function has returned. */
     abstract void onProgramEnded(int status);
 
+    /** NAME=value pairs the program needs beyond HOME and TMPDIR; none by default. */
+    String[] extraEnvironment() {
+        return new String[0];
+    }
+
     /** Starts the program with these arguments unless this process has started it already; false if it had. */
     final synchronized boolean startProgram(String[] args) {
         if (worker != null) return false;
@@ -39,7 +44,11 @@ abstract class ProgramService extends Service {
         final String[] argv = new String[args.length + 1];
         argv[0] = program();
         System.arraycopy(args, 0, argv, 1, args.length);
-        final String[] environment = files.environment();
+        final String[] common = files.environment();
+        final String[] extra = extraEnvironment();
+        final String[] environment = new String[common.length + extra.length];
+        System.arraycopy(common, 0, environment, 0, common.length);
+        System.arraycopy(extra, 0, environment, common.length, extra.length);
         worker = new Thread(null, new Runnable() {
             @Override
             public void run() {
