@@ -104,5 +104,9 @@ stream with an empty name ("input stream attached:  (48000 Hz, 2 ch)", where the
 the shared output's latency from the engine's write to the device was 206 ms on average, 106 ms of it after AAudio's
 buffer, against 36 ms in exclusive mode. Both are passed to the session that keeps the engine's AAudio side.
 
-**Still open.** The cause of the first trial's Stop that did nothing (Section 159.27); and the deprecated `WindowInsets`
-calls in `MainActivity.java`, which could take `getInsets` from API 30 on and keep the old calls for API 28 and 29.
+**The javac note, since removed.** The inset listener of `MainActivity.java` already read the insets with `getInsets`
+from API 30 on; the four old calls ran only on API 28 and 29, which have no other. They now lie in a method of their
+own, `systemWindowInsets`, that suppresses their deprecation warning, so that the note is gone, javac with
+`-Xlint:deprecation` reports nothing over the app's sources, and the behaviour is unchanged.
+
+**Still open.** The cause of the first trial's Stop that did nothing (Section 159.27).
