@@ -920,7 +920,7 @@ double bode_ln_coth_half(double x) {
 // - Related discrete-time cepstral/Hilbert implementations in MATLAB & Python:
 //     MATLAB Robust Control Toolbox `genphase` (https://www.mathworks.com/help/robust/ref/frd.genphase.html),
 //     SciPy `scipy.signal.minimum_phase` (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.minimum_phase.html),
-//     pyfar `pyfar.dsp.minimum_phase` (https://pyfar.readthedocs.io/en/stable/modules/pyfar.dsp.html).
+//     pyfar `pyfar.dsp.minimum_phase` (https://github.com/pyfar/pyfar/blob/main/pyfar/dsp/dsp.py).
 //
 // Cell-averaged kernel weight K_cell(m) = (1/pi) * int_{m*du}^{(m+1)*du} ln(coth(x/2)) dx for m >= 0
 // (by symmetry, K_cell(-1 - m) = K_cell(m)).

@@ -83,7 +83,9 @@ struct Lundeby {
 };
 
 // Lundeby noise-floor and truncation-point estimator (A. Lundeby, T. E. Vigran, H. Bietz & M. Vorlander,
-// "Uncertainties of Measurements in Room Acoustics", Acustica 81(4), 344-355, 1995; framework_plan.md, Section 47):
+// "Uncertainties of Measurements in Room Acoustics", Acustica 81(4), 344-355, 1995; framework_plan.md, Section 47;
+// open-source implementation: pyfar/pyrato `intersection_time_lundeby`,
+// https://github.com/pyfar/pyrato/blob/main/pyrato/edc.py):
 // estimates the background noise floor from the tail's last tenth, fits a decay line from the peak down to 10 dB above
 // the noise to locate the initial crossing, then refines up to 5 times using averaging windows of 1/5 the time to fall
 // 10 dB, noise averaged starting 10 dB below the crossing (at least the last tenth), and late decay fitted over
@@ -196,7 +198,9 @@ RoomBand room_band(const std::vector<double>& e, double fs, double bandwidth_hz,
     b.crossing_ms = 1000.0 * static_cast<double>(L.crossing) / fs;
     if (!L.reached) b.note = "the decay does not reach the noise inside the record";
     // Schroeder's backward energy integration (M. R. Schroeder, "New Method of Measuring Reverberation Time",
-    // J. Acoust. Soc. Am. 37(3), 409-412, 1965, doi:10.1121/1.1909343; ISO 3382-1:2009):
+    // J. Acoust. Soc. Am. 37(3), 409-412, 1965, doi:10.1121/1.1909343; ISO 3382-1:2009; open-source implementations:
+    // pyfar/pyrato `energy_decay_curve_truncation` https://github.com/pyfar/pyrato/blob/main/pyrato/edc.py and
+    // pyroomacoustics `measure_rt60` https://github.com/LCAV/pyroomacoustics/blob/master/pyroomacoustics/experimental/rt60.py):
     // E(t) = int_t^{t_cross} h^2(u) du + E_tail_comp, where E_tail_comp is Lundeby's analytical tail integral.
     const size_t nc = std::max<size_t>(1, std::min(L.crossing, e.size()));
     std::vector<double> E(nc);

@@ -30,7 +30,9 @@ static bool regularised_divide(double* X, const double* Y, uint32_t n_fft, doubl
     // Frequency-domain Tikhonov-regularised (Wiener) deconvolution for swept-sine and periodic stimuli
     // (cf. A. Farina, "Simultaneous Measurement of Impulse Response and Distortion with a Swept-Sine Technique", 108th
     // AES Convention, 2000, Preprint 5093; A. Novak, P. Lotton & L. Simon, "Synchronized Swept-Sine: Theory,
-    // Application, and Implementation", J. Audio Eng. Soc. 63(10), 786-798, 2015, doi:10.17743/jaes.2015.0071).
+    // Application, and Implementation", J. Audio Eng. Soc. 63(10), 786-798, 2015, doi:10.17743/jaes.2015.0071;
+    // open-source counterpart: pyfar `regularized_spectrum_inversion` / `deconvolve`,
+    // https://github.com/pyfar/pyfar/blob/main/pyfar/dsp/dsp.py).
     // Solves per bin: min_H |X H - Y|^2 + eps |H|^2 -> H = Y conj(X) / (|X|^2 + eps). In the noiseless case Y = H_true X,
     // the result is H_true times |X|^2/(|X|^2 + eps). Weak reference bins shrink toward zero, and the
     // higher penalty outside the requested band suppresses those bins without a hard frequency cut.

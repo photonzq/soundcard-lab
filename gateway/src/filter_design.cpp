@@ -124,7 +124,8 @@ static void bessel_y(int n, cplx x, cplx* f, cplx* fp) {
 // Double-double arithmetic (a value held as an unevaluated non-overlapping sum hi + lo, ~106 bits of significand) for
 // the Newton polish of Bessel polynomial zeros: evaluating y_n in double-double suppresses catastrophic cancellation so
 // polished roots match SciPy's accuracy (~2e-16 relative; plain double loses ~3 digits near n = 8).
-// Algorithms:
+// Algorithms & open-source implementation (LBNL QD library `two_sum` / `two_prod`:
+// https://github.com/BL-highprecision/QD/blob/master/include/qd/dd_inline.h):
 // - dd_two_sum: Knuth's error-free TwoSum (D. E. Knuth, The Art of Computer Programming, Vol. 2, §4.2.2, Theorem B).
 // - dd_mul: FMA-accelerated TwoProd (T. J. Dekker, "A Floating-Point Technique for Extending the Available Precision",
 //   Numer. Math. 18(3), 224-242, 1971, doi:10.1007/BF01397083), where std::fma(a.hi, b, -a.hi*b) gives the exact

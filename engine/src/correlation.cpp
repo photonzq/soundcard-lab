@@ -466,9 +466,12 @@ void corr_rows(Corr* c, float* values) {
         } else if (phat) {
             // Generalized Cross-Correlation with Phase Transform (GCC-PHAT: C. H. Knapp & G. C. Carter, "The
             // Generalized Correlation Method for Estimation of Time Delay", IEEE Trans. Acoust., Speech, Signal
-            // Process. ASSP-24(4), 320-327, 1976, doi:10.1109/TASSP.1976.1162830): normalises each cross-spectrum bin
-            // to unit magnitude G_ab / |G_ab| (pre-whitening so a pure delay becomes a sharp impulse regardless of
-            // signal coloration); bins below 1e-12 of max|G_ab| carry no usable phase and are zeroed.
+            // Process. ASSP-24(4), 320-327, 1976, doi:10.1109/TASSP.1976.1162830; open-source implementation:
+            // pyroomacoustics `tdoa(..., phat=True)`,
+            // https://github.com/LCAV/pyroomacoustics/blob/master/pyroomacoustics/experimental/localization.py):
+            // normalises each cross-spectrum bin to unit magnitude G_ab / |G_ab| (pre-whitening so a pure delay
+            // becomes a sharp impulse regardless of signal coloration); bins below 1e-12 of max|G_ab| carry no usable
+            // phase and are zeroed.
             double big = 0.0;
             for (uint32_t k = 0; k < bins; ++k) {
                 c->buf[k] = std::hypot(row.acc[2 * k], row.acc[2 * k + 1]);

@@ -1487,8 +1487,8 @@ std::vector<double> mat_mul_sq(const std::vector<double>& a, const std::vector<d
 
 // Matrix exponential exp(A) for small n x n real matrices via scaling-and-squaring with a 14-term Taylor series
 // (Method 3 of C. Moler & C. Van Loan, "Nineteen Dubious Ways to Compute the Exponential of a Matrix, Twenty-Five Years
-// Later", SIAM Review 45(1), 3-49, 2003, doi:10.1137/S00361445024180; cf. SciPy `scipy.linalg.expm`,
-// https://docs.scipy.org/doc/scipy/reference/generated/scipy.linalg.expm.html).
+// Later", SIAM Review 45(1), 3-49, 2003, doi:10.1137/S00361445024180; open-source counterpart: SciPy
+// `scipy.linalg.expm`, https://github.com/scipy/scipy/blob/main/scipy/linalg/_matfuncs.py).
 // Scaling by 2^-s so ||A * 2^-s||_inf <= 1/4 bounds the truncated remainder by (1/4)^15 / 15! ~= 7.1e-22 << eps_double;
 // repeated squaring s times recovers exp(A) = (exp(A * 2^-s))^(2^s).
 std::vector<double> mat_expm(std::vector<double> a, size_t n) {

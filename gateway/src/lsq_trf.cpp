@@ -93,9 +93,13 @@ void apply_reflector(const double* a, size_t M, size_t k, double v0, double bk, 
 }
 
 // One-sided Jacobi SVD rotations (M. R. Hestenes, "Inversion of Matrices by Biorthogonalization and Related Results",
-// J. SIAM 6(1), 51-90, 1958, doi:10.1137/0106005; cf. LAPACK `DGESVJ` / `DGEJSV`) on the n x n column-major matrix w
-// until every column pair satisfies |w_p^T w_q| <= n * eps * ||w_p|| * ||w_q||; rotations accumulate in v (set to I).
-// Afterwards the column norms are the singular values and the normalised columns are the left singular vectors U_R.
+// J. SIAM 6(1), 51-90, 1958, doi:10.1137/0106005) on the n x n column-major matrix w until every column pair satisfies
+// |w_p^T w_q| <= n * eps * ||w_p|| * ||w_q||; rotations accumulate in v (set to I). Afterwards the column norms are
+// the singular values and the normalised columns are the left singular vectors U_R.
+// Open-source implementations:
+// - GNU Scientific Library (GSL) `gsl_linalg_SV_decomp_jacobi`: https://github.com/ampl/gsl/blob/master/linalg/svd.c
+// - Reference-LAPACK `DGESVJ` / `DGSVJ0`: https://github.com/Reference-LAPACK/lapack/blob/master/SRC/dgesvj.f and
+//   https://github.com/Reference-LAPACK/lapack/blob/master/SRC/dgsvj0.f
 void jacobi_rotate(double* w, double* v, size_t n) {
     for (size_t i = 0; i < n * n; ++i) v[i] = 0.0;
     for (size_t i = 0; i < n; ++i) v[i * n + i] = 1.0;
