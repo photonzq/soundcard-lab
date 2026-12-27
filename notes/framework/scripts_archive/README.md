@@ -3327,3 +3327,14 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `norm_wav/edit_plan_164_4.py` | Plan Section 164.4: the user's direction and choices for the copy, its design and what was built, with its checks; no numbered item. Arguments: the plan's path, the code's commit and the checks' results. | Historical |
 | `norm_wav/commit_norm_wav.py` | Commits the code with its checks and interfaces.md, then the plan's 164.4, the scripts and these rows, each shared file built from HEAD's text by this work's scripts, as `webgl_review/commit_correctness_fixes.py` does. Arguments: `code` or `notes` (with the code's commit and the results), the repository root and the private index's path. | Historical |
 | `norm_wav/readme_norm_wav.py` | These rows. Argument: this index's path. | Historical |
+
+## The licences carried by the web pages (`licences/`, plan Section 166)
+
+| Script | What it did | Status |
+|---|---|---|
+| `licences/section166.md` | Plan Section 166 as committed: what each package contains and which notices it carries (Table 390), how the gateway already serves the files of the pages, the cases for where the texts live, which list a page shows, where the pages show it and the pointer to the source that the GPL asks of a binary, and the questions for the user. | Historical |
+| `licences/append_section_166.py` | Appends `section166.md` at the end of the plan, refusing unless the last section is 165 and Section 166 is absent. Argument: the plan's path. | Historical |
+| `licences/fig_licences.py` | Figure 491 (`framework_licences_pages`): the licence texts' path, a proposal, drawn with `flow_style.py` and its layout check; PNG to `figures/`, PDF to the ignored `research_records/licences/local/`. | Historical |
+| `licences/edit_gitignore_licences.py` | Adds `research_records/licences/local/`, the figure's PDF, to the repository's ignore rules after the folder of `bluetooth/`. Argument: the ignore file's path. | Historical |
+| `licences/commit_licences_notes.py` | Commits Section 166, the figure's PNG, these scripts, these rows and the ignore rule, each shared file built from HEAD's text by this work's scripts, as `norm_wav/commit_norm_wav.py` does. Arguments: the repository root and the private index's path. | Historical |
+| `licences/readme_licences.py` | These rows. Argument: this index's path. | Historical |
