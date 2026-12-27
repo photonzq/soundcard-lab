@@ -840,8 +840,18 @@ double bode_ln_coth_half(double x) {
 // - A(u) is interpolated piecewise-linearly onto a uniform u-grid with spacing du, giving a piecewise-constant slope
 //   s[k] = (A[k+1] - A[k]) / du on each cell [u_k, u_{k+1}]. Integrating the exact kernel over each cell yields
 //   phi_min(u_j) = sum_k s[k] * K_cell(k - j), evaluated via zero-padded FFT linear convolution.
+// References:
 // - Original derivation: H. W. Bode, Network Analysis and Feedback Amplifier Design (Van Nostrand, 1945), Ch. XIV,
 //   §14.7, Eq. (14-14), p. 313.
+// - Free online textbook (continuous-time Bode gain-phase integral): K. J. Astrom & R. M. Murray, Feedback Systems:
+//   An Introduction for Scientists and Engineers (2nd ed., Princeton Univ. Press, 2021), Section 9.4 ("Bode's
+//   Relations and Minimum Phase Systems"), https://fbswiki.org/
+// - Acoustic measurement usage (minimum phase, excess phase, excess group delay): Room EQ Wizard (REW) Help,
+//   https://www.roomeqwizard.com/help/help_en-GB/html/minimumphase.html
+// - Related discrete-time cepstral/Hilbert implementations in MATLAB & Python:
+//     MATLAB Robust Control Toolbox `genphase` (https://www.mathworks.com/help/robust/ref/frd.genphase.html),
+//     SciPy `scipy.signal.minimum_phase` (https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.minimum_phase.html),
+//     pyfar `pyfar.dsp.minimum_phase` (https://pyfar.readthedocs.io/en/stable/modules/pyfar.dsp.html).
 //
 // Cell-averaged kernel weight K_cell(m) = (1/pi) * int_{m*du}^{(m+1)*du} ln(coth(x/2)) dx for m >= 0
 // (by symmetry, K_cell(-1 - m) = K_cell(m)).
@@ -858,8 +868,12 @@ double bode_cell_weight(int m, double du) {
     // closed-form roots of the Legendre polynomial P_4(x) = (35 x^4 - 30 x^2 + 3) / 8 = 0:
     //   x_i = +/- sqrt((15 +/- 2*sqrt(30)) / 35),
     //   w_i = 2 / ((1 - x_i^2) * [P_4'(x_i)]^2) = (18 -/+ sqrt(30)) / 36.
-    // Reference: M. Abramowitz & I. A. Stegun (eds.), Handbook of Mathematical Functions with Formulas, Graphs, and
-    // Mathematical Tables (NBS Applied Mathematics Series 55, 1964), §25.4.29 (p. 887) and Table 25.4 (p. 916).
+    // References:
+    // - M. Abramowitz & I. A. Stegun (eds.), Handbook of Mathematical Functions (NBS AMS 55, 1964), §25.4.29 (p. 887)
+    //   and Table 25.4 (p. 916).
+    // - Online: NIST Digital Library of Mathematical Functions (DLMF), §3.5(v) "Gaussian Quadrature",
+    //   https://dlmf.nist.gov/3.5#v ; SciPy `scipy.special.roots_legendre`,
+    //   https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_legendre.html
     struct Gl4 {
         double nodes[4];
         double weights[4];
