@@ -72,11 +72,35 @@ is.
 - **C. A wider tolerance on this path.** The same rule with half a burst (10 ms) or a whole burst (20 ms) as its
   tolerance. One setting; the three drops would not have happened, and a stamp straying further would still drop a
   packet.
+- **C′. One rule for every path, scaled by the period.** A tolerance of
+  $\epsilon_\mathrm{tol}=\max(5\ \mathrm{ms},\,T_p/2)$, with $T_p$ the period that every backend reports for its
+  stream (`period_100ns`: WASAPI's period, ALSA's, AAudio's burst), set per capture stream where the engine sets the
+  5 ms now (`engine_main.cpp`). On the paths measured it changes nothing where the period is 10 ms or less, the
+  tolerance staying at 5 ms, and gives 10 ms on AAudio's shared input, as C does. Where it widens, it stays at half a
+  period, so that a stale packet of a whole period is still dropped and two such packets in a row still disagree by
+  about twice the tolerance (the next paragraph).
 - **D. No time rule on this path,** as on ASIO. No packet is ever dropped for its time, and the places where the time
   disagreed are no longer marked in the records; as above, the rule could not repair a loss here anyway.
 - **E. A console line for a stamp's step,** with any of the above: where a stamp steps against the one before by more
   than the tolerance, the console gives the step, so that later runs show how often and how far this path's stamps
   stray.
 
-The suggestion, for the user's decision: E in any case, and C for now as the smallest change, with A kept for the case
-that E shows strays beyond the tolerance chosen.
+**Why not a wider tolerance on every path.** The user asked why the tolerance is not simply widened everywhere. It has
+to lie between two bounds that differ from path to path. Below the spread of a path's stamps it drops real packets,
+as on this path. Above the length of a stale packet it no longer catches it: such a packet passes as new sound, as
+the 9728 stale frames of Section 18 did before the rule, which moved every later index by as much. A stale packet is
+as long as what the driver hands over at once: in Section 18 the whole buffer, 203 ms, which even 20 ms would still
+catch, but in event-driven mode one period, 2 to about 10 ms on the paths measured. And since the rebase takes a
+candidate that agrees with the next packet within the same tolerance (Section 4), two stale packets in a row, whose
+positions advance by a packet while their stamps hardly move, agree with each other once the tolerance exceeds a
+packet's length; the rule would then take stale frames as its reference and drop the real packets after them. The
+stamps of the other paths are tight: a spread of about 130 frames (2.7 ms) in timer-driven mode on the built-in
+microphone of Section 18; within 28 frames (0.6 ms) timer-driven and 3.3 frames event-driven on Linux (Section 37.5);
+and no drop in 1573 s of AAudio's MMAP input on the test phone. A tolerance of 10 or 20 ms would therefore give up the
+rule's hold on stale packets of a period or so on those paths and gain nothing there, since 5 ms already clears their
+stamps with room to spare. When the rule was made, Table 18 of Section 15 weighed the same choice: 20 ms "still catches
+a whole stale buffer but misses a stale packet shorter than 20 ms". Only AAudio's shared input has both a wide spread
+and long packets, which is what C′ expresses as one rule.
+
+The suggestion, for the user's decision: E in any case, and C′, which acts as C does on this path and changes nothing
+on the other paths measured, with A kept for the case that E shows strays beyond half a burst.
