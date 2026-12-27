@@ -82,6 +82,13 @@ function(scm_web_licences dest src with_hdf5 with_fftw with_zlibng with_asio wit
         configure_file("${from}" "${dest}/${name}" COPYONLY)
         string(APPEND items "<li><a href=\"${name}\">${name}</a></li>\n")
     endforeach()
+    # README.txt, which names each text, loses its line for zlib's text where that text stays out, so that it names no
+    # file that the folder lacks (the Android app, which links Android's own zlib; framework_plan.md, Section 159.46).
+    if(NOT with_zlib AND EXISTS "${dest}/README.txt")
+        file(READ "${dest}/README.txt" readme)
+        string(REGEX REPLACE "zlib-LICENSE\\.txt[^\r\n]*\r?\n" "" readme "${readme}")
+        file(WRITE "${dest}/README.txt" "${readme}")
+    endif()
     file(WRITE "${dest}/index.html"
          "<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>Licences</title></head>\n<body>\n"
          "<h1>Licences</h1>\n<p>The program and the components it contains, each under its own licence; "
