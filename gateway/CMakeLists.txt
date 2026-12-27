@@ -251,13 +251,6 @@ endif()
 # Excluded from the default build so default builds only compile production targets (gateway, recorder); build a
 # single check with `--target <name>` or all of them with `--target gateway_checks`.
 file(GLOB GATEWAY_CHECKS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/checks/*_check.cpp")
-# On Android two checks wait for the engine's socket (framework_plan.md, Section 159.9, step 3 of the port): each puts
-# a stand-in engine's mappings under Linux's names, which a gateway or a recorder then opens, and Android's mappings
-# have no names to open.
-if(ANDROID)
-    list(REMOVE_ITEM GATEWAY_CHECKS "${CMAKE_CURRENT_SOURCE_DIR}/checks/engine_link_check.cpp"
-                                    "${CMAKE_CURRENT_SOURCE_DIR}/checks/recorder_check.cpp")
-endif()
 set(GATEWAY_CHECK_TARGETS "")
 foreach(check_src ${GATEWAY_CHECKS})
     get_filename_component(check_name "${check_src}" NAME_WE)

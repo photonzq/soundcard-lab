@@ -106,7 +106,7 @@ struct StandIn {
         shm_close(&ctl2);
         shm_close(&ctl);
         shm_close(&cmd);
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__ANDROID__)  // Android's regions have no names to remove
         if (owns_dir) shm_unlink(directory_name().c_str());
         for (const char* n : {"-cmd", "-ctl", "-ctl2"}) shm_unlink((name_prefix() + n).c_str());
 #endif
@@ -157,7 +157,7 @@ struct Child {
 // On Linux the names outlive their mappings (shm.h): the stand-in's own names go before each stand-in and at the end,
 // and the directory's name too when no live engine owns it (a stopped engine leaves it behind).
 static void clear_names() {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__ANDROID__)  // Android's regions have no names to outlive them
     for (const char* n : {"-cmd", "-ctl", "-ctl2"}) shm_unlink((name_prefix() + n).c_str());
     SharedMapping old{};
     char why[160];

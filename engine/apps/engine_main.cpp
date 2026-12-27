@@ -1114,6 +1114,17 @@ int main(int argc, char** argv) {
         std::printf("%s\n", err);
         return 1;
     }
+#if defined(__ANDROID__)
+    // The hub that hands the shared regions' descriptors to the gateway and the recorder (shm.h; framework_plan.md,
+    // Section 159.17): started before the engine creates its first region, stopped on every way out of this function.
+    if (!shm_serve_start(err, sizeof(err))) {
+        std::printf("%s\n", err);
+        return 1;
+    }
+    struct HubStop {
+        ~HubStop() { shm_serve_stop(); }
+    } hub_stop;
+#endif
     // Linux: remove the mappings an engine of this user left when it ended without stopping (shm.h).
     const int stale = shm_remove_stale(plat_name_prefix());
     if (stale > 0) std::printf("removed %d mapping(s) left by an earlier run that did not stop\n", stale);

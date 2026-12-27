@@ -25,6 +25,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#if defined(__ANDROID__)
+#include <spawn.h>
+#include <sys/wait.h>
+extern char** environ;
+#endif
 
 static int g_failures = 0;
 
@@ -102,40 +107,9 @@ static void check_strings() {
 #endif
 }
 
-#if defined(__ANDROID__)
-// Android's regions (shm_android.cpp; framework_plan.md, Section 159.9): created and zero-filled, but without a name
-// that could be opened, so a second region under the same name is one of its own and opening by name is refused, until
-// the engine's socket hands the regions' descriptors over (step 3 of the port). Nothing outlives its process, so the
-// stale-object sweep has nothing to remove.
-static void check_shared_memory() {
-    std::printf("shared memory (Android's regions)\n");
-    char name[96];
-    std::snprintf(name, sizeof(name), "%s-chk-%u", plat_name_prefix(), plat_pid());
-    char err[256] = "";
-    SharedMapping a, b, c;
-    const uint64_t bytes = 65536;
-    const bool created = shm_create(&a, name, bytes, err, sizeof(err));
-    if (!created) std::printf("  %s\n", err);
-    check("created", created ? 1 : 0, 1, 0);
-    if (!created) return;
-    bool zero = true;
-    for (uint64_t i = 0; i < bytes; ++i) zero = zero && static_cast<unsigned char*>(a.base)[i] == 0;
-    check("a new mapping is zero-filled", zero ? 1 : 0, 1, 0);
-    static_cast<unsigned char*>(a.base)[100] = 0xA5;
-    const bool second = shm_create(&c, name, bytes, err, sizeof(err));
-    check("a second region under the same name is made", second ? 1 : 0, 1, 0);
-    if (second) {
-        check("  and is a region of its own", static_cast<unsigned char*>(c.base)[100], 0, 0);
-        shm_close(&c);
-    }
-    const bool opened = shm_open_existing(&b, name, err, sizeof(err));
-    std::printf("  opening by name: %s\n", opened ? "succeeded" : err);
-    check("opening by name is refused", opened ? 1 : 0, 0, 0);
-    if (opened) shm_close(&b);
-    check("the stale-object sweep removes nothing", shm_remove_stale(plat_name_prefix()), 0, 0);
-    shm_close(&a);
-}
-#else
+// On Android a process opens the regions it created by name as on Linux (shm_android.cpp; framework_plan.md, Section
+// 159.17), so the checks below hold there too, but for the parts that are Linux's own: the directory's name left after
+// its holders closed it, and the stale objects of /dev/shm.
 static void check_shared_memory() {
     std::printf("shared memory\n");
     char name[96];
@@ -189,7 +163,7 @@ static void check_shared_memory() {
         check("the second mapping could be made", 0, 1, 0);
     }
 
-    // The directory's kind of mapping: opened if it exists, and its name kept after close.
+    // The directory's kind of mapping: opened if it exists, and on Linux its name kept after close.
     char dname[96];
     std::snprintf(dname, sizeof(dname), "%s-chkdir-%u", plat_name_prefix(), plat_pid());
     const bool d1 = shm_create_or_open(&a, dname, 4096, err, sizeof(err));
@@ -199,6 +173,7 @@ static void check_shared_memory() {
     if (d1 && d2) check("the second sees the first's byte", static_cast<char*>(b.base)[0], 'D', 0);
     if (d1) shm_close(&a);
     if (d2) shm_close(&b);
+#if !defined(__ANDROID__)  // Linux's own: names that outlive their holders, and the stale objects of /dev/shm
     const bool kept = shm_open_existing(&c, dname, err, sizeof(err));
     if (kept) {
         check("its name stays after both closed, and so does its content", static_cast<char*>(c.base)[0], 'D', 0);
@@ -230,8 +205,8 @@ static void check_shared_memory() {
     check("the object of a running process stays", fl >= 0 ? 1 : 0, 1, 0);
     shm_unlink(live);
 #endif
-}
 #endif
+}
 
 #if !defined(_WIN32)
 static void check_signals() {
@@ -291,13 +266,6 @@ static void check_instance_names() {
     check("engine_dir_name() back at instance 1", std::strcmp(engine_dir_name(), base) == 0 ? 1 : 0, 1, 0);
 }
 
-#if defined(__ANDROID__)
-// On Android a client reaches the directory through the engine's socket, which step 3 of the port adds
-// (framework_plan.md, Section 159.9); until then a client cannot open it, and there is nothing to check.
-static void check_engine_directory() {
-    std::printf("the engine's directory: not checked on Android until the engine's socket hands mappings over\n");
-}
-#else
 static void check_engine_directory() {
     char err[160] = {};
     char name[96];
@@ -332,7 +300,7 @@ static void check_engine_directory() {
     if (held2) {
         check("withdrawn by this engine: the other engine's process number stays",
               static_cast<const EngineDirectory*>(look.base)->engine_pid, kNoSuchPid, 0);
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__ANDROID__)  // Linux's names outlive their holders; Android's regions have none
         SharedMapping still{};
         const bool named = shm_open_existing(&still, name, err, sizeof(err));
         check("  and on Linux its name stays (1 = stays)", named ? 1 : 0, 1, 0);
@@ -340,18 +308,118 @@ static void check_engine_directory() {
 #endif
         shm_close(&look);
     }
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__ANDROID__)
     shm_unlink(name);
 #endif
 }
+
+#if defined(__ANDROID__)
+// The hub across two processes (shm_android.cpp; framework_plan.md, Section 159.17). This program serves, as the engine
+// does, and runs copies of itself as clients: one opens a region of this program's through the hub, checks its bytes
+// and writes one this program then reads; one registers a region of its own and ends without closing it, which this
+// program then opens from the hub's list; one registers a region and closes it, which withdraws it from the list.
+constexpr uint64_t kHubBytes = 65536;
+
+static unsigned char hub_byte(uint64_t i, unsigned k) { return static_cast<unsigned char>(i * k + 1); }
+
+// A copy's role, as a client: its exit status, 0 if its part held.
+static int hub_copy(const char* role, const char* name) {
+    SharedMapping m{};
+    char err[256] = "";
+    if (std::strcmp(role, "hub-open") == 0) {
+        if (!shm_open_existing(&m, name, err, sizeof(err))) {
+            std::printf("  the copy: %s\n", err);
+            return 2;
+        }
+        bool same = m.bytes >= kHubBytes;
+        for (uint64_t i = 0; same && i < kHubBytes; ++i) same = static_cast<unsigned char*>(m.base)[i] == hub_byte(i, 7);
+        static_cast<unsigned char*>(m.base)[100] = 0x5A;  // for this program to see
+        shm_close(&m);
+        return same ? 0 : 3;
+    }
+    if (std::strcmp(role, "hub-register") == 0 || std::strcmp(role, "hub-withdraw") == 0) {
+        if (!shm_create(&m, name, kHubBytes, err, sizeof(err))) {
+            std::printf("  the copy: %s\n", err);
+            return 2;
+        }
+        for (uint64_t i = 0; i < kHubBytes; ++i) static_cast<unsigned char*>(m.base)[i] = hub_byte(i, 5);
+        if (std::strcmp(role, "hub-withdraw") == 0) shm_close(&m);
+        return 0;  // hub-register ends with its region registered and open
+    }
+    return 4;
+}
+
+// Run a copy of this program in a role; its exit status, or -1.
+static int run_copy(const char* role, const char* name) {
+    char self[512];
+    const ssize_t k = readlink("/proc/self/exe", self, sizeof(self) - 1);
+    if (k <= 0) return -1;
+    self[k] = 0;
+    char* argv[] = {self, const_cast<char*>(role), const_cast<char*>(name), nullptr};
+    pid_t pid = 0;
+    if (posix_spawn(&pid, self, nullptr, nullptr, argv, environ) != 0) return -1;
+    int status = 0;
+    if (waitpid(pid, &status, 0) != pid) return -1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+static void check_hub() {
+    std::printf("the hub across two processes\n");
+    char err[256] = "";
+    const bool serving = shm_serve_start(err, sizeof(err));
+    if (!serving) std::printf("  %s\n", err);
+    check("the hub's socket opened (no engine may run meanwhile)", serving ? 1 : 0, 1, 0);
+    if (!serving) return;
+    char a_name[96], b_name[96], c_name[96];
+    std::snprintf(a_name, sizeof(a_name), "%s-chk-hub-a-%u", plat_name_prefix(), plat_pid());
+    std::snprintf(b_name, sizeof(b_name), "%s-chk-hub-b-%u", plat_name_prefix(), plat_pid());
+    std::snprintf(c_name, sizeof(c_name), "%s-chk-hub-c-%u", plat_name_prefix(), plat_pid());
+    SharedMapping a{};
+    const bool made = shm_create(&a, a_name, kHubBytes, err, sizeof(err));
+    if (!made) std::printf("  %s\n", err);
+    check("this program's region created", made ? 1 : 0, 1, 0);
+    if (made) {
+        for (uint64_t i = 0; i < kHubBytes; ++i) static_cast<unsigned char*>(a.base)[i] = hub_byte(i, 7);
+        check("a copy opens it through the hub and finds its bytes (the copy's exit status)", run_copy("hub-open", a_name),
+              0, 0);
+        check("this program sees the copy's write", static_cast<unsigned char*>(a.base)[100], 0x5A, 0);
+        shm_close(&a);
+    }
+    check("a copy registers a region of its own (the copy's exit status)", run_copy("hub-register", b_name), 0, 0);
+    SharedMapping b{};
+    const bool got = shm_open_existing(&b, b_name, err, sizeof(err));
+    if (!got) std::printf("  %s\n", err);
+    check("this program opens the copy's region from the hub's list after the copy has ended", got ? 1 : 0, 1, 0);
+    if (got) {
+        bool same = b.bytes >= kHubBytes;
+        for (uint64_t i = 0; same && i < kHubBytes; ++i) same = static_cast<unsigned char*>(b.base)[i] == hub_byte(i, 5);
+        check("  and finds the copy's bytes", same ? 1 : 0, 1, 0);
+        shm_close(&b);
+    }
+    check("a copy registers a region and closes it (the copy's exit status)", run_copy("hub-withdraw", c_name), 0, 0);
+    SharedMapping c{};
+    const bool still = shm_open_existing(&c, c_name, err, sizeof(err));
+    if (still) shm_close(&c);
+    check("the closed region is withdrawn from the hub's list (1 = withdrawn)", still ? 0 : 1, 1, 0);
+    shm_serve_stop();
+}
 #endif
 
-int main() {
+int main(int argc, char** argv) {
+#if defined(__ANDROID__)
+    if (argc >= 3 && std::strncmp(argv[1], "hub-", 4) == 0) return hub_copy(argv[1], argv[2]);  // a copy of check_hub
+#else
+    (void)argc;
+    (void)argv;
+#endif
     check_names_and_clocks();
     check_strings();
     check_shared_memory();
     check_instance_names();
     check_engine_directory();
+#if defined(__ANDROID__)
+    check_hub();
+#endif
 #if !defined(_WIN32)
     check_signals();
 #endif
