@@ -1,0 +1,2 @@
+| `android_port/section159_39.md` | Plan Section 159.39 as committed, inserted by `insert_subsection159.py`: the licences in the APK's pages (`build_apk.sh` running `packaging/web_licenses.cmake`), the main page's volume line on every platform where the volume is known, and the sharpened scan for forbidden calls, which finds none left. | Historical |
+| `android_port/readme_rows_159_39.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
