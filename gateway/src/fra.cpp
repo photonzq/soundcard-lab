@@ -78,6 +78,11 @@ uint64_t g_impulse_number = 0;
 bool g_has_impulse = false;
 FraImpulse g_impulse = {};
 std::string g_gated_json;
+// The impulse kept changes generation at every replacement or clearing, and never starts again (g_impulse_number
+// does when the results mapping closes); each gate request takes a number. The gate cache keeps a result only for
+// the impulse still kept and only from the newest request to finish (fra_impulse_review.md, finding 6).
+uint64_t g_impulse_gen = 0, g_gate_requests = 0, g_gated_request = 0;
+void (*g_gate_unlocked_hook)() = nullptr;  // checks only: called while a gate's FFT runs unlocked
 std::string g_room_json;  // fra_room of the impulse kept (Section 13.4)
 StiMtf g_sti_mtf;         // the impulse's transfer per octave for the STI (framework_plan.md, Section 106)
 std::string g_sti_json;  // fra_sti of the impulse kept (Section 13.6)
@@ -428,6 +433,7 @@ void poll_fra_body() {
             g_impulse = std::move(imp);
             g_has_impulse = true;
             g_gated_json.clear();
+            ++g_impulse_gen;  // the gate cache's check (finding 6)
             g_harmonics_json.clear();
             g_room_json.clear();
             g_sti_json.clear();
@@ -542,11 +548,14 @@ void fra_set_test_results(const Result* fra_res, const Result* impulse_res) {
 
 void fra_poll_once_for_check() { poll_fra_body(); }
 
+void fra_set_gate_hook_for_check(void (*hook)()) { g_gate_unlocked_hook = hook; }
+
 void fra_set_impulse_for_check(const FraImpulse* imp) {
     if (imp) {
         g_impulse = *imp;
         g_has_impulse = true;
         g_gated_json.clear();
+        ++g_impulse_gen;  // the gate cache's check (finding 6)
         g_harmonics_json.clear();
         g_room_json.clear();
         g_sti_json.clear();
@@ -555,6 +564,7 @@ void fra_set_impulse_for_check(const FraImpulse* imp) {
         g_has_impulse = false;
         g_impulse = FraImpulse{};
         g_gated_json.clear();
+        ++g_impulse_gen;  // the gate cache's check (finding 6)
         g_harmonics_json.clear();
         g_room_json.clear();
         g_sti_json.clear();
@@ -595,6 +605,7 @@ void fra_init() {
     g_has_impulse = false;
     g_impulse = FraImpulse{};
     g_gated_json.clear();
+    ++g_impulse_gen;  // the gate cache's check (finding 6)
     g_harmonics_json.clear();
     g_room_json.clear();
     g_sti_json.clear();
@@ -654,6 +665,7 @@ void fra_results_closed() {
     g_has_impulse = false;
     g_impulse = FraImpulse{};
     g_gated_json.clear();
+    ++g_impulse_gen;  // the gate cache's check (finding 6)
     g_harmonics_json.clear();
     g_room_json.clear();
     g_sti_json.clear();
@@ -776,10 +788,13 @@ bool fra_handle(const char* kind, const Msg* m) {
         yyjson_val* apv = mget(m, "at_peak");
         const bool at_peak = apv != nullptr && yyjson_is_true(apv);
 
-        // Copy impulse and release G->mu during the FFT, matching Python's asyncio.to_thread(impulse.gate, ...).
+        // Copy impulse and release G->mu during the FFT, matching Python's asyncio.to_thread(impulse.gate, ...). The
+        // impulse's generation and this request's number go with the copy, for the gate cache below (finding 6).
         const FraImpulse imp_copy = g_impulse;
+        const uint64_t gen = g_impulse_gen, request = ++g_gate_requests;
         gw_unlock();
         FraGateResult gr = fra_impulse_gate(imp_copy, start_ms, end_ms, taper_ms, at_peak);
+        if (g_gate_unlocked_hook != nullptr) g_gate_unlocked_hook();
         gw_lock();
 
         if (!gr.ok) {
@@ -796,14 +811,16 @@ bool fra_handle(const char* kind, const Msg* m) {
         if (imp_copy.has_unfilter) fra_gate_divide(&gr, imp_copy.unfilter);
         if (g_cal && g_cal->gate_correct) g_cal->gate_correct(&gr, imp_copy);
 
-        // The revision belongs to the requesting page. The shared cache below takes the last FFT
-        // to finish, even if polling replaced the impulse while the lock was released. Successive
-        // partial averages share a run ID but have different g_impulse_number values.
-        // Save the gated response (without revision) for snapshots / Files page, and send with revision to the page.
-        {
+        // The gated response (without revision) for snapshots and the Files page: kept only for the impulse still kept
+        // (the poller may have replaced it while the lock was released, a later partial average of the same run
+        // included) and only from the newest request to finish, so that the cache never pairs the newest impulse with
+        // another one's gate or an older gate (fra_impulse_review.md, finding 6). The page gets its reply in either
+        // case; its revision decides whether it shows it.
+        if (gen == g_impulse_gen && request > g_gated_request) {
             yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
             g_gated_json = json_text(d, fra_gate_json(d, imp_copy, gr, nullptr));
             yyjson_mut_doc_free(d);
+            g_gated_request = request;
         }
         {
             yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);

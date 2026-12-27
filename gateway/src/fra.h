@@ -64,6 +64,9 @@ void fra_set_send_hook(void (*hook)(int target, int page, const std::string& tex
 void fra_set_test_results(const Result* fra_res, const Result* impulse_res);
 void fra_poll_once_for_check();
 void fra_set_impulse_for_check(const FraImpulse* imp);
+// A function the gate handler calls while its FFT runs with the lock released (null: none), so that a check can
+// replace the impulse or send another gate meanwhile (fra_impulse_review.md, finding 6). It runs unlocked.
+void fra_set_gate_hook_for_check(void (*hook)());
 // Build the HTTP response for /fra/impulse/{run} (wav = true for ?wav=1); false if 404.
 bool fra_impulse_http_body(const std::string& run_str, bool wav, std::string* body, std::string* content_type,
                            std::string* filename);

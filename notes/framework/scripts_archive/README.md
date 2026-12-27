@@ -3269,6 +3269,7 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `fra_review/notes_triage.py` | fra_impulse_review.md: Table R1 (each finding checked against the code, its verdict and where it stands), what decides the error at the band ends (Table R2) and the options for finding 1. Argument: the repository root. | Historical |
 | `fra_review/mark_finding.py` | Marks a finding's row in Table R1 of fra_impulse_review.md and adds the fix's rows here. Arguments: the repository root, the finding's number, its status, then pairs of script and description. | Historical |
 | `fra_review/fix_finding3_external_reset.py` | `engine/src/fra_run.cpp` (`clear_run_outputs`, called by the three starts; the external start also clears the excitation) and `engine/diagnostics/dsp_checks.cpp` (`check_external_after_align`) (finding 3). Argument: the repository root. | Historical |
+| `fra_review/fix_finding6_gate_cache.py` | `gateway/src/fra.cpp` (`g_impulse_gen` raised at every replacement or clearing of the impulse, `g_gate_requests` and `g_gated_request`; the gate cache checked under the lock; a check-only hook while the FFT runs unlocked), `gateway/src/fra.h` (`fra_set_gate_hook_for_check`) and `gateway/checks/fra_check.cpp` (finding 6). Argument: the repository root. | Historical |
 
 ## A Bluetooth audio device under Windows (`bluetooth/`, plan Section 163)
 

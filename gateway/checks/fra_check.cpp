@@ -219,6 +219,22 @@ static void handle_json(const std::string& text) {
     msg_free(&m);
 }
 
+// What happens while a gate's FFT runs with the lock released (fra_impulse_review.md, finding 6): the poller brings
+// another impulse of the same run (a later partial average), or the page sends a newer gate that finishes first.
+static FraImpulse g_gate_other;
+static void replace_while_gating() {
+    fra_set_gate_hook_for_check(nullptr);
+    gw_lock();
+    fra_set_impulse_for_check(&g_gate_other);
+    gw_unlock();
+}
+static void newer_gate_while_gating() {
+    fra_set_gate_hook_for_check(nullptr);
+    gw_lock();
+    handle_json(R"({"type":"fra","action":"gate","run":7,"revision":10,"start_ms":-3.0,"end_ms":15.0,"taper_ms":1.0,"at_peak":false})");
+    gw_unlock();
+}
+
 static int time_reply_mode(const std::string& req_path, const std::string& out_path) {
     std::ifstream ifs(req_path, std::ios::binary);
     if (!ifs) return 1;
@@ -1101,6 +1117,21 @@ int main(int argc, char** argv) {
     check_bool("gate handle: fra_gated_json populated", !fra_gated_json().empty(), true);
     check_bool("gate handle: reply has revision 5",
                !g_sent.empty() && g_sent.back().second.find("\"revision\":5") != std::string::npos, true);
+    // finding 6: the gate cache keeps only a gate of the impulse still kept, and the newest request's
+    g_gate_other = imp;  // the same run, as a later partial average of a periodic run is
+    fra_set_gate_hook_for_check(replace_while_gating);
+    g_sent.clear();
+    handle_json(R"({"type":"fra","action":"gate","run":7,"revision":6,"start_ms":-2.0,"end_ms":20.0,"taper_ms":1.0,"at_peak":false})");
+    check_bool("finding 6: a gate of an impulse replaced while it ran is not kept for export", fra_gated_json().empty(),
+               true);
+    check_bool("finding 6: its page still gets the reply (revision 6)",
+               !g_sent.empty() && g_sent.back().second.find("\"revision\":6") != std::string::npos, true);
+    handle_json(R"({"type":"fra","action":"gate","run":7,"revision":8,"start_ms":-2.0,"end_ms":20.0,"taper_ms":1.0,"at_peak":false})");
+    check_bool("finding 6: a gate of the impulse kept is kept", !fra_gated_json().empty(), true);
+    fra_set_gate_hook_for_check(newer_gate_while_gating);
+    handle_json(R"({"type":"fra","action":"gate","run":7,"revision":9,"start_ms":-2.0,"end_ms":20.0,"taper_ms":1.0,"at_peak":false})");
+    check_bool("finding 6: of two gates, the newer request's is kept though the older finished last (start -3 ms)",
+               fra_gated_json().find("\"start_ms\":-3") != std::string::npos, true);
 
     // HTTP /fra/impulse/{run} raw & WAV.
     std::string body, ctype, fname;
