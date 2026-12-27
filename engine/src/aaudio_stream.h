@@ -67,9 +67,9 @@ struct AndroidAudioStream {
 using AudioStream = AndroidAudioStream;
 constexpr const char* kAudioApi = "AAudio";
 
-// The endpoints of one direction (capture = true for inputs): the default device alone, until the app lists the others
-// through Android's AudioManager. Its format is known only once a stream is open: opening an input here would also
-// show the phone's microphone indicator.
+// The endpoints of one direction (capture = true for inputs): the default device, then the devices that the app lists
+// through Android's AudioManager and reports (framework_plan.md, Section 159.34), by AAudio's id. Their formats are
+// known only once a stream is open: opening an input here would also show the phone's microphone indicator.
 int audio_list(bool capture, DeviceInfo* out, int max, char* err, size_t errlen);
 
 // AAudio cannot be asked which formats a device takes without opening a stream: always -1.

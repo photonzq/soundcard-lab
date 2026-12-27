@@ -48,4 +48,11 @@ final class Bridge {
 
     /** AAudio's device id of the engine's open output, which AudioDeviceInfo.getId() gives; 0 while none is open. */
     static native int outputDeviceId();
+
+    /**
+     * Reports the devices that Android lists for one direction into the engine (Section 159.34; interfaces.md,
+     * Section 27.7): one line per device, AAudio's id, a tab and the name, as UTF-8. False unless this process runs
+     * the engine.
+     */
+    static native boolean reportDevices(boolean capture, byte[] utf8Lines);
 }

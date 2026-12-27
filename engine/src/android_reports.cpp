@@ -1,9 +1,12 @@
 // The app's reports of what only Java can read on Android (android_reports.h).
 #include "android_reports.h"
 
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <vector>
 
 namespace {
 
@@ -11,6 +14,40 @@ std::mutex g_mutex;
 int32_t g_output_device = 0;
 AndroidVolumeReport g_volume = {false, false, 0.0, 0.0};
 AndroidEffectsReport g_effects = {false, 0u, false};
+std::vector<AndroidDevice> g_devices[2];  // [0] the outputs, [1] the inputs (framework_plan.md, Section 159.34)
+uint64_t g_device_changes = 0;
+
+// One line's device, n bytes at p: false for a line without a positive id before its tab.
+bool parse_device(const char* p, size_t n, AndroidDevice* d) {
+    const char* tab = static_cast<const char*>(std::memchr(p, '\t', n));
+    if (tab == nullptr) return false;
+    const size_t k = static_cast<size_t>(tab - p);
+    char num[16];
+    if (k == 0 || k >= sizeof(num)) return false;
+    std::memcpy(num, p, k);
+    num[k] = 0;
+    char* end = nullptr;
+    const long v = std::strtol(num, &end, 10);
+    if (*end != 0 || v <= 0 || v > INT32_MAX) return false;
+    d->id = static_cast<int32_t>(v);
+    // The name, cut where it would not fit at a whole UTF-8 character: back from a continuation byte (10xxxxxx).
+    const char* name = tab + 1;
+    size_t m = n - k - 1;
+    if (m > sizeof(d->name) - 1) {
+        m = sizeof(d->name) - 1;
+        while (m > 0 && (static_cast<unsigned char>(name[m]) & 0xC0u) == 0x80u) --m;
+    }
+    std::memcpy(d->name, name, m);
+    d->name[m] = 0;
+    return true;
+}
+
+bool same_devices(const std::vector<AndroidDevice>& a, const std::vector<AndroidDevice>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (a[i].id != b[i].id || std::strcmp(a[i].name, b[i].name) != 0) return false;
+    return true;
+}
 
 // The bits of the effect lists (wasapi_stream.h, EffectBit: bit k the k-th AUDIO_EFFECT_TYPE of ksmedia.h, bit 31 an
 // effect of another type), which the gateway names (gw_core.cpp, kEffectNames). Android's capture effects, the echo
@@ -85,4 +122,34 @@ void android_reports_set_effects(bool known, const char* tags, bool silenced) {
 AndroidEffectsReport android_reports_effects() {
     std::lock_guard<std::mutex> lock(g_mutex);
     return g_effects;
+}
+
+void android_reports_set_devices(bool capture, const char* lines) {
+    std::vector<AndroidDevice> list;
+    for (const char* p = lines != nullptr ? lines : ""; *p != 0;) {
+        const char* nl = std::strchr(p, '\n');
+        const size_t n = nl != nullptr ? static_cast<size_t>(nl - p) : std::strlen(p);
+        AndroidDevice d;
+        if (n > 0 && parse_device(p, n, &d)) list.push_back(d);
+        if (nl == nullptr) break;
+        p = nl + 1;
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    std::vector<AndroidDevice>& old = g_devices[capture ? 1 : 0];
+    if (same_devices(old, list)) return;
+    old.swap(list);
+    ++g_device_changes;
+}
+
+int android_reports_devices(bool capture, AndroidDevice* out, int max) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const std::vector<AndroidDevice>& list = g_devices[capture ? 1 : 0];
+    int n = 0;
+    for (; n < max && static_cast<size_t>(n) < list.size(); ++n) out[n] = list[static_cast<size_t>(n)];
+    return n;
+}
+
+uint64_t android_reports_devices_changes() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_device_changes;
 }

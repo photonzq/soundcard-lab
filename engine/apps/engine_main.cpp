@@ -1077,6 +1077,11 @@ extern "C" void scm_engine_report_input_effects(int known, const char* tags, int
     android_reports_set_effects(known != 0, tags, silenced != 0);
 }
 extern "C" int scm_engine_output_device_id() { return static_cast<int>(android_reports_output_device()); }
+// The devices that Android lists for one direction (capture nonzero for the inputs), which only Java can list: one line
+// per device, AAudio's id, a tab and the name (framework_plan.md, Section 159.34; android_reports.h).
+extern "C" void scm_engine_report_devices(int capture, const char* lines) {
+    android_reports_set_devices(capture != 0, lines);
+}
 #endif
 
 // The program. Android's app loads the engine as a shared library, which has no main, and its engine service calls the
@@ -1846,6 +1851,9 @@ int main(int argc, char** argv) {
     uint64_t last_beat[kClientSlots] = {}, beat_seen_ms[kClientSlots] = {};
     uint64_t duplex_said = 0;  // the duplex loop's phase window last printed (0: none since the input joined)
     uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0, t_volume = 0;
+#if defined(__ANDROID__)
+    uint64_t devices_seen = 0;  // the app's device reports already listed (framework_plan.md, Section 159.34)
+#endif
     VolumeSeen vol_in, vol_out;  // the last Windows volume settings read for the input and the output
     bool shutdown = false;
     FraRun fra;
@@ -5125,6 +5133,20 @@ int main(int argc, char** argv) {
                             static_cast<uint32_t>(rslot), ring_write_count(&host.slots[rslot].views.ring));
             else
                 vol_out.valid = false;
+#if defined(__ANDROID__)
+            // Android's devices as the app reports them (framework_plan.md, Section 159.34): when a report has changed
+            // them, the engine lists its devices again, as code 63 does and on this same thread, so that the pages'
+            // dropdowns follow a plug or an unplug within a second.
+            const uint64_t device_changes = android_reports_devices_changes();
+            if (dev_map.base != nullptr && device_changes != devices_seen) {
+                devices_seen = device_changes;
+                char derr[256];
+                const int n = devices_refresh(derr, sizeof(derr));
+                if (n < 0) std::printf("device list: %s\n", derr);
+                else std::printf("devices: listed again after the app's report, %d in both directions\n", n);
+                std::fflush(stdout);
+            }
+#endif
         }
         // The duplex mode's phase (framework_plan.md, Section 110.12): the first second's once the input has joined the
         // output's thread, then once a minute.

@@ -73,6 +73,9 @@ static const char* format_text(aaudio_format_t f) {
 
 // ---- endpoints ---------------------------------------------------------------------------------------------------
 
+// The default device first, AAudio's own choice, which follows Android's routing; then the devices that the app reports
+// from Java's AudioManager, which alone can list them (framework_plan.md, Section 159.34; android_reports.h), each by
+// AAudio's id in decimal, which resolve() opens. Every format stays zero: AAudio gives it only once a stream is open.
 int audio_list(bool capture, DeviceInfo* out, int max, char* err, size_t errlen) {
     if (err != nullptr && errlen > 0) err[0] = 0;
     if (max < 1) return 0;
@@ -80,8 +83,19 @@ int audio_list(bool capture, DeviceInfo* out, int max, char* err, size_t errlen)
     std::memset(&d, 0, sizeof(d));
     plat_utf8_to_wide("default", d.id, 256);
     std::snprintf(d.name, sizeof(d.name), "Default %s", capture ? "input" : "output");
-    d.is_default = true;  // its format stays zero: known only once a stream is open
-    return 1;
+    d.is_default = true;
+    int n = 1;
+    AndroidDevice reported[32];
+    const int got = android_reports_devices(capture, reported, max - 1 < 32 ? max - 1 : 32);
+    for (int i = 0; i < got; ++i) {
+        DeviceInfo& r = out[n++];
+        std::memset(&r, 0, sizeof(r));
+        char id[16];
+        std::snprintf(id, sizeof(id), "%d", static_cast<int>(reported[i].id));
+        plat_utf8_to_wide(id, r.id, 256);
+        std::snprintf(r.name, sizeof(r.name), "%s", reported[i].name);
+    }
+    return n;
 }
 
 // AAudio grants exclusive mode, its MMAP path, or falls back to shared mode only when a stream opens, and gives the

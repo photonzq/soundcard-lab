@@ -124,10 +124,10 @@ extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_stop(JNIEnv* env, jcla
     return stop_fn != nullptr ? JNI_TRUE : JNI_FALSE;
 }
 
-// The app's reports into the engine (framework_plan.md, Section 159.31; interfaces.md, Section 27.7): the three calls
-// that libengine.so exports for what only Java can read on Android. As the stop, they are found only while this process
-// runs the engine; any thread may make them at any time of the run, before it and after it, since the engine keeps
-// the reports in storage of its own that lasts as long as the process (android_reports.cpp).
+// The app's reports into the engine (framework_plan.md, Sections 159.31 and 159.34; interfaces.md, Section 27.7): the
+// calls that libengine.so exports for what only Java can read on Android. As the stop, they are found only while this
+// process runs the engine; any thread may make them at any time of the run, before it and after it, since the engine
+// keeps the reports in storage of its own that lasts as long as the process (android_reports.cpp).
 namespace {
 
 // The engine's exported function of this name, with the reference that RTLD_NOLOAD took in *handle (to be closed after
@@ -155,6 +155,21 @@ extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_reportInputEffects(JNI
     void* handle = nullptr;
     const auto fn = engine_function<void (*)(int, const char*, int)>("scm_engine_report_input_effects", &handle);
     if (fn != nullptr) fn(known ? 1 : 0, utf8(env, tags).c_str(), silenced ? 1 : 0);
+    if (handle != nullptr) dlclose(handle);
+    return fn != nullptr ? JNI_TRUE : JNI_FALSE;
+}
+
+// The devices of one direction as standard UTF-8 bytes, which Java gives with String.getBytes: JNI's own strings are
+// modified UTF-8, which writes a character beyond the Basic Multilingual Plane as two three-byte surrogates. The bytes
+// go into a vector, zero-terminated: std::string's resize would link libc++'s string.cpp in whole.
+extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_reportDevices(JNIEnv* env, jclass, jboolean capture,
+                                                                       jbyteArray utf8_lines) {
+    const jsize n = utf8_lines != nullptr ? env->GetArrayLength(utf8_lines) : 0;
+    std::vector<char> lines(static_cast<size_t>(n) + 1, 0);
+    if (n > 0) env->GetByteArrayRegion(utf8_lines, 0, n, reinterpret_cast<jbyte*>(lines.data()));
+    void* handle = nullptr;
+    const auto fn = engine_function<void (*)(int, const char*)>("scm_engine_report_devices", &handle);
+    if (fn != nullptr) fn(capture ? 1 : 0, lines.data());
     if (handle != nullptr) dlclose(handle);
     return fn != nullptr ? JNI_TRUE : JNI_FALSE;
 }

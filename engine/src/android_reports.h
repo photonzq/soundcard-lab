@@ -30,3 +30,18 @@ AndroidVolumeReport android_reports_volume();
 // tags: the effects as the app names them, separated by commas: "aec", "ns", "agc", or "other" for any other type.
 void android_reports_set_effects(bool known, const char* tags, bool silenced);
 AndroidEffectsReport android_reports_effects();
+
+// The devices that Android lists for one direction, as the app reports them (framework_plan.md, Section 159.34;
+// interfaces.md, Section 27.7): AAudio's id, which opens the device, and the name that the app gives it.
+struct AndroidDevice {
+    int32_t id;
+    char name[128];  // UTF-8, cut at a whole character
+};
+
+// lines: one device to a line, AAudio's id in decimal, a tab and the name in UTF-8; the report replaces the
+// direction's list. A line without a positive id and a tab is skipped.
+void android_reports_set_devices(bool capture, const char* lines);
+// The direction's devices as last reported, at most max of them; their number (0 before the first report).
+int android_reports_devices(bool capture, AndroidDevice* out, int max);
+// A count that grows with every report that changes either direction's list; 0 before the first such report.
+uint64_t android_reports_devices_changes();
