@@ -81,6 +81,11 @@ void check_kept_settings() {
     check_text("  an unknown field left out (bogus)", field("/fra_settings/bogus"), "null");
     check_text("  the gate's taper and start set inside the gate", field("/fra_settings/gate"),
                R"({"start_ms":-2.0,"end_ms":50.0,"taper_ms":0.5,"at_peak":true})");
+    // the excitation's margins beyond the band (fra_impulse_review.md, finding 1, option B)
+    send(R"({"type":"fra","action":"settings","settings":{"excite_below_oct":1,"excite_above_oct":0.5}})");
+    check_text("  the margins below and above the band set",
+               field("/fra_settings/excite_below_oct") + " " + field("/fra_settings/excite_above_oct"), "1.0 0.5");
+    send(R"({"type":"fra","action":"settings","settings":{"excite_below_oct":0,"excite_above_oct":0}})");
     send(R"({"type":"fra","action":"settings","settings":{"gate":{"taper_ms":null}}})");
     check_text("  the gate's taper back to automatic (null)", field("/fra_settings/gate/taper_ms"), "null");
     send(R"({"type":"fra","action":"settings","settings":{"fit":{"mode":"fixed","poles":6,"k":2.5,"floor":"x"}}})");

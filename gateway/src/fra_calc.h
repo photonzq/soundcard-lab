@@ -29,6 +29,13 @@ struct FraImpulse {
     FilterRatio unfilter;
     std::vector<float> samples;
     std::vector<float> noise;  // the noise impulse on the same frames (the slot's second channel), or empty (plan 43)
+    // The unity path's impulse on the same frames (the slot's last channel, flagged RESF_UNITY), or empty: what the
+    // engine's division gives for its reference divided by itself, which the gate cuts as it cuts the impulse to give
+    // the gate's own error (fra_impulse_review.md, finding 1, option D).
+    std::vector<float> unity;
+    // The band the excitation played and the division regularised over (layout version 16): low_hz to high_hz, the
+    // analysis band, widened by the margins asked for (option B). A synchronised sweep's rate follows from it.
+    double excite_low_hz = 0.0, excite_high_hz = 0.0;
 };
 
 // Gated frequency response from a saved impulse (ImpulseResponse.gate, plus optional filter / calibration corrections).
@@ -46,6 +53,10 @@ struct FraGateResult {
     // The SNR of each point in dB (plan Section 45.6, Eq. 163): |H|^2 over the gated noise impulse's power averaged over
     // +-1/12 octave (at least the bin and its two neighbours); empty when the impulse has no noise impulse.
     std::vector<double> snr_db;
+    // The gate's own error at each point (fra_impulse_review.md, finding 1, option D): the gain in dB and the phase in
+    // degrees of the impulse's unity path, delayed to the impulse's peak, through the same gate with its phase origin
+    // at the peak; empty when the impulse has no unity path or the gate leaves out the peak.
+    std::vector<double> gate_error_db, gate_error_deg;
 };
 
 // Unpack RES_IMPULSE (ImpulseResultInfo at byte 152 and float32 samples). Returns false if the header or length is bad.

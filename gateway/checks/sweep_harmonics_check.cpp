@@ -284,6 +284,32 @@ int main() {
         check("THD read where the 2nd harmonic is (the widest range)", with, hd2, 0);
     }
 
+    // The same sweep, 20 Hz to 20 kHz, as the band played around an analysis band of 40 Hz to 14.1 kHz (margins of 1
+    // and 0.5 octaves; fra_impulse_review.md, finding 1, option B): the rate comes from the band played, the levels
+    // are read at the analysis band's frequencies, and each harmonic's range follows the band played.
+    std::printf("a sweep played beyond the analysis band (finding 1, option B)\n");
+    {
+        FraImpulse wide = imp;
+        wide.excite_low_hz = kF1;
+        wide.excite_high_hz = kF2;
+        wide.low_hz = 2.0 * kF1;
+        wide.high_hz = kF2 / std::sqrt(2.0);
+        const SweepHarmonics hw = sweep_harmonics(wide, nullptr);
+        check("the rate from the band played (s)", hw.rate_constant_s, L, 1e-15);
+        check("the first frequency, the analysis band's start (Hz)", hw.freq_hz.empty() ? kNaN : hw.freq_hz[0], 40,
+              1e-12);
+        check("K = min(5, floor(f2 played / f1 analysed))", hw.highest, 5, 0);
+        for (const SweepHarmonic& hk : hw.harmonics) {
+            const std::string k = std::to_string(hk.k);
+            check("harmonic " + k + ": its high end from the band played, f2 e^(-tau/L)/k (Hz)", hk.high_hz,
+                  kF2 * std::exp(-kFade / L) / hk.k, 1e-9);
+            int read = 0;
+            const double worst = worst_error(hw, hk, &read);
+            check("harmonic " + k + ": read somewhere (1 = yes)", read > 0 ? 1 : 0, 1, 0);
+            check("harmonic " + k + ": largest |level - exact| (dB)", worst, 0, 0.2);
+        }
+    }
+
     std::printf("the response kept too short for the 5th harmonic\n");
     {
         const FraImpulse shortened = deconvolve(sim, sim.y, 1234, L * std::log(4.2));
