@@ -18,12 +18,13 @@ import android.os.SystemClock;
 import java.io.File;
 
 /**
- * The engine's foreground service, in the app's process ":engine" (framework_plan.md, Sections 159.7, 159.10, 159.23
- * and 159.24). Start runs the engine, binds the gateway's service with the network address and the port that the
- * activity chose, and binds the recorder's service, which waits idle for a recording and is bound afresh after each;
- * both bindings rank those processes with this one. Stop unbinds the gateway, waits until the gateway has ended, and
- * stops the engine. Once the engine has returned, for Stop or by itself, the service waits for a running recording to
- * close its files, unbinds the recorder, leaves the foreground, stops, and ends its process.
+ * The engine's foreground service, in the app's process ":engine" (framework_plan.md, Sections 159.7, 159.10, 159.23,
+ * 159.24 and 159.31). Start runs the engine, binds the gateway's service with the network address and the port that
+ * the activity chose, and binds the recorder's service, which waits idle for a recording and is bound afresh after
+ * each; both bindings rank those processes with this one. Start also starts the reports of what only Java can read
+ * (SystemReports), which Stop and the engine's own end stop first. Stop unbinds the gateway, waits until the gateway
+ * has ended, and stops the engine. Once the engine has returned, for Stop or by itself, the service waits for a running
+ * recording to close its files, unbinds the recorder, leaves the foreground, stops, and ends its process.
  */
 public final class EngineService extends ProgramService {
     static final String ACTION_START = "scm.app.action.START";
@@ -58,6 +59,13 @@ public final class EngineService extends ProgramService {
     private boolean stopping;
     /** Set on the engine's thread once the engine has returned: no new recorder is bound from then on. */
     private volatile boolean ending;
+
+    /**
+     * The reports of what only Java can read (Section 159.31), kept per process as the engine's run is (Section
+     * 159.27), so that a Stop that reaches another object of this service still stops them.
+     */
+    private static final Object REPORTS = new Object();
+    private static SystemReports reports;
 
     private final ServiceConnection gateway = new ServiceConnection() {
         @Override
@@ -107,6 +115,7 @@ public final class EngineService extends ProgramService {
                 say("app: Start (the engine's service object " + id() + ")");
                 bindGateway(intent);
                 bindRecorder();  // idle until a recording takes it (Section 159.24)
+                startReports();  // what only Java can read, once a second (Section 159.31)
             } else {
                 say("app: Start again while the engine runs (service object " + id() + "); nothing new is started");
             }
@@ -206,6 +215,7 @@ public final class EngineService extends ProgramService {
             stopSelf();
             return;
         }
+        stopReports();  // before the engine's stop
         say(gatewayBound ? "app: Stop: the gateway first" : "app: Stop: the gateway is not bound by this service object");
         unbindGateway();
         new Thread(new Runnable() {
@@ -241,8 +251,26 @@ public final class EngineService extends ProgramService {
         return false;
     }
 
+    /** Starts the reports once in this process. */
+    private void startReports() {
+        synchronized (REPORTS) {
+            if (reports != null) return;
+            reports = new SystemReports(this);
+            reports.start();
+        }
+    }
+
+    /** Stops the reports, from any thread; nothing if they were never started. */
+    private static void stopReports() {
+        synchronized (REPORTS) {
+            if (reports != null) reports.stop();
+        }
+    }
+
     @Override
     void onProgramEnded(int status) {
+        // The engine has returned, for Stop or by itself (a page's Shutdown, say): no more reports.
+        stopReports();
         // A recording that runs sees the engine gone and closes its files: wait for it here, on the engine's thread,
         // while the service still binds the recorder and stays in the foreground.
         ending = true;

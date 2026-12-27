@@ -1,12 +1,13 @@
-// The JNI calls between the app's services and the programs (framework_plan.md, Sections 159.10, 159.23 and
-// 159.24). A service process loads this library, libscmbridge.so, and through it runs its program: the program's
+// The JNI calls between the app's services and the programs (framework_plan.md, Sections 159.10, 159.23, 159.24 and
+// 159.31). A service process loads this library, libscmbridge.so, and through it runs its program: the program's
 // library (libengine.so, libgateway.so, librecorder.so) is opened by name from the app's own native libraries, its
 // entry function (scm_engine_main, scm_gateway_main, scm_recorder_main) is called on the service's thread with the
 // arguments the service built, and its standard output and error go into its log: the program's log file, which the
 // activity shows as the console, or for the recorder the recording's own log, which the gateway opened. The stop calls
 // the program's stop function (scm_engine_stop, scm_gateway_stop), which does what SIGINT and SIGTERM do from a shell.
-// The recorder's service waits, idle, for the gateway's request on an abstract socket (app_recorder.h). The programs
-// themselves know nothing of Java.
+// The recorder's service waits, idle, for the gateway's request on an abstract socket (app_recorder.h). The engine's
+// service also reports into the engine what only Java can read (interfaces.md, Section 27.7). The programs themselves
+// know nothing of Java.
 #include <jni.h>
 
 #include <dlfcn.h>
@@ -121,6 +122,49 @@ extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_stop(JNIEnv* env, jcla
     if (stop_fn != nullptr) stop_fn();
     dlclose(handle);  // the reference RTLD_NOLOAD took; the program's own stays
     return stop_fn != nullptr ? JNI_TRUE : JNI_FALSE;
+}
+
+// The app's reports into the engine (framework_plan.md, Section 159.31; interfaces.md, Section 27.7): the three calls
+// that libengine.so exports for what only Java can read on Android. As the stop, they are found only while this process
+// runs the engine; any thread may make them at any time of the run, before it and after it, since the engine keeps
+// the reports in storage of its own that lasts as long as the process (android_reports.cpp).
+namespace {
+
+// The engine's exported function of this name, with the reference that RTLD_NOLOAD took in *handle (to be closed after
+// the call); null while this process has not loaded the engine.
+template <typename Function>
+Function engine_function(const char* name, void** handle) {
+    *handle = dlopen("libengine.so", RTLD_NOW | RTLD_NOLOAD);
+    return *handle != nullptr ? reinterpret_cast<Function>(dlsym(*handle, name)) : nullptr;
+}
+
+}  // namespace
+
+extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_reportOutputVolume(JNIEnv*, jclass, jboolean known,
+                                                                            jboolean mute, jdouble db,
+                                                                            jdouble scalar) {
+    void* handle = nullptr;
+    const auto fn = engine_function<void (*)(int, int, double, double)>("scm_engine_report_output_volume", &handle);
+    if (fn != nullptr) fn(known ? 1 : 0, mute ? 1 : 0, db, scalar);
+    if (handle != nullptr) dlclose(handle);  // the reference RTLD_NOLOAD took; the engine's own stays
+    return fn != nullptr ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_reportInputEffects(JNIEnv* env, jclass, jboolean known,
+                                                                            jstring tags, jboolean silenced) {
+    void* handle = nullptr;
+    const auto fn = engine_function<void (*)(int, const char*, int)>("scm_engine_report_input_effects", &handle);
+    if (fn != nullptr) fn(known ? 1 : 0, utf8(env, tags).c_str(), silenced ? 1 : 0);
+    if (handle != nullptr) dlclose(handle);
+    return fn != nullptr ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jint JNICALL Java_scm_app_Bridge_outputDeviceId(JNIEnv*, jclass) {
+    void* handle = nullptr;
+    const auto fn = engine_function<int (*)()>("scm_engine_output_device_id", &handle);
+    const int id = fn != nullptr ? fn() : 0;
+    if (handle != nullptr) dlclose(handle);
+    return id;
 }
 
 // The recorder's service, idle: listens on the abstract socket of that name until the gateway asks for a recording,

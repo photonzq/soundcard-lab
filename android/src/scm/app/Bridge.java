@@ -31,4 +31,21 @@ final class Bridge {
      * its output in the recording's log, which came with the request, and tells the gateway its exit status.
      */
     static native int runRecorder(String library, String entry, String[] argv, String[] environment);
+
+    /**
+     * Reports the media stream's volume on the engine's output into the engine (interfaces.md, Section 27.7; Section
+     * 159.31): whether it is known, Android's mute, the level in dB and the index over the largest index. False unless
+     * this process runs the engine.
+     */
+    static native boolean reportOutputVolume(boolean known, boolean mute, double db, double scalar);
+
+    /**
+     * Reports the effects on the engine's capture into the engine (interfaces.md, Section 27.7): whether they are
+     * known, the tags aec, ns, agc and other separated by commas, and whether Android silences the capture. False
+     * unless this process runs the engine.
+     */
+    static native boolean reportInputEffects(boolean known, String tags, boolean silenced);
+
+    /** AAudio's device id of the engine's open output, which AudioDeviceInfo.getId() gives; 0 while none is open. */
+    static native int outputDeviceId();
 }
