@@ -89,7 +89,9 @@
         "ANDROID_PLATFORM": "android-28",
         "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
         "SCM_MDNS": "ON",
-        "GATEWAY_HDF5": "OFF",
+        "GATEWAY_HDF5": "ON",
+        "GATEWAY_HDF5_STATIC": "ON",
+        "HDF5_DIR": "$env{HOME}/soundcard-deps/install-android/hdf5/cmake",
         "GATEWAY_SOURCE_WEB": "OFF",
         "GATEWAY_PFFFT": "ON"
       }

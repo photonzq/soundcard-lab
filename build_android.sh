@@ -14,9 +14,10 @@
 #
 # The NDK is the one in ANDROID_NDK_HOME, else the newest under $ANDROID_HOME/ndk (ANDROID_HOME defaults to
 # ~/Android/Sdk). A shell started by ssh for one command does not read ~/.bashrc, so the script looks there itself.
-# FFTW, zlib-ng and HDF5 stay out (PFFFT for its lengths and pocketfft for the others, framework_plan.md, Section
-# 159.34; raw, WAV and RF64 recordings). The mDNS announcement goes through the app, which registers the gateway's
-# request with Android's responder (Section 159.37).
+# FFTW and zlib-ng stay out (PFFFT for its lengths and pocketfft for the others, framework_plan.md, Section 159.34).
+# HDF5 is in, the static HDF5 that packaging/build_deps_android.sh builds into ~/soundcard-deps/install-android with
+# Android's own zlib (Sections 159.41 and 159.43); run that script once first. The mDNS announcement goes through the
+# app, which registers the gateway's request with Android's responder (Section 159.37).
 
 set -u
 
@@ -78,6 +79,9 @@ build() {  # project, targets...
     done
 }
 
+# HDF5 for Android (packaging/build_deps_android.sh), which the gateway's preset finds through HDF5_DIR
+hdf5_package=$HOME/soundcard-deps/install-android/hdf5/cmake/hdf5-config.cmake
+[ -f "$hdf5_package" ] || fail "HDF5 for Android is not built ($hdf5_package is missing): run packaging/build_deps_android.sh once, then this script again."
 if [ $checks = 1 ]; then
     build engine all diagnostics
     build gateway all gateway_checks
