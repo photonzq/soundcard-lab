@@ -23,6 +23,9 @@ and the recorder share nothing with each other.
 - **No check of the peer.** The engine serves whatever process connects. An abstract socket has no permissions of its
   own [AD45], so what keeps other apps away from the engine's regions is then Android's separation of apps; that was
   not examined here.
+- **No recovery from a process that dies.** The engine and the gateway are not meant to stop while the other runs, so
+  nothing is built to clean up after a client that crashed: only the gateway registers regions, and Stop ends every
+  process.
 
 **How the hub works.**
 
@@ -38,11 +41,17 @@ and the recorder share nothing with each other.
 - The gateway's regions: `shm_create` in the gateway registers the new region with the engine and waits for the reply
   before it returns, so that a command naming the region never reaches the engine before the region itself does;
   `shm_close` withdraws it. In the engine, `shm_open_existing` finds such a region in its own list, without the socket.
+  The withdrawal matters in normal running: each generator table loaded is a region the gateway creates, hands over
+  with the load command and closes once the engine has copied it (`generator.cpp`), and each playback a ring closed
+  at its end (`stream_play.cpp`); without it the engine's list would keep every one, and with its descriptor its
+  memory, for as long as the engine runs.
 - In the gateway and the recorder, `shm_open_existing` asks the engine over one connection per process, opened at the
-  first request and opened again when the engine has restarted. Without an engine, the request fails as a missing
-  directory fails today, so the gateway's waiting for an engine, and its finding a restarted one, stay as they are.
-- When a connection closes, because its process stopped or crashed, the engine removes what that connection
-  registered.
+  first request. Without an engine the request fails as a missing directory fails today, and the next request tries to
+  connect again. That matters at the start: the gateway looks for an engine every so often until it finds one
+  (`connect_engine` in `gw_core.cpp`), and on the phone its service may come up before the engine has opened its
+  socket. The same attempt would find an engine started anew; nothing more is built for that.
+- The recorder connects at each recording's start and leaves at its end; it registers nothing, so the hub only has to
+  take clients as they come and go.
 
 **What stays as it is.** The interface of `shm.h`, the code of the gateway and the recorder, and the engine's code above
 `shm.h`; on Android `shm_android.cpp` grows the client and the server, and the engine starts and stops its server with
