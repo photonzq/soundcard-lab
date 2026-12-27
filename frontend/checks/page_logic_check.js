@@ -1610,6 +1610,26 @@ for (const flags of [0, 1]) {
     }
 }
 
+// The 18–19 kHz example in the drawing review. Geometry must visit only
+// in-view bins, while Auto still sees a large peak below the zoom.
+{
+    const f = {x0: 0, dx: 48000 / 524288, points: 262145, data: new Float32Array(262145).fill(-90)};
+    f.data[1000] = -2;
+    f.data[196608] = -11;
+    f.data[207531] = -7;
+    const zoom = {fmin: 18000, fmax: 19000, log: false}, home = {...zoom, fmin: 0, fmax: 24000};
+    let visits = 0;
+    const X = hz => { ++visits; return 1200 * (hz - zoom.fmin) / (zoom.fmax - zoom.fmin); };
+    const map = sandbox.spectrumColumns(null, f, zoom, X, 1200, true);
+    check("narrow spectrum maps only the visible bins", visits, 10923, 0);
+    check("narrow spectrum includes the left edge", map.starts[0], 196608, 0);
+    check("narrow spectrum excludes the bin above the right edge", map.starts.at(-1), 207531, 0);
+    check("linear Auto sees the out-of-view peak", sandbox.spectrumMaximum(f, home, 0, false), -2, 0);
+    check("changing the home range invalidates Auto's peak", sandbox.spectrumMaximum(f, zoom, 0, false), -11, 0);
+    check("a different mapping invalidates the pixel runs",
+          sandbox.spectrumColumns(map, f, zoom, X, 1200, false) !== map ? 1 : 0, 1, 0);
+}
+
 // ---- the spectrum's channels shown and its mini legend (README, Display) --------------------------------------------
 {
     const pts = 4097, df = 48000 / 8192;
