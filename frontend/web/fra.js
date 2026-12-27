@@ -65,6 +65,8 @@ const message = el("message");
 let socket, deviceState, result, cursor = null;
 const timeCache = new Map();
 const timePending = new Set();
+const minPhaseCache = new Map();
+const minPhasePending = new Set();
 let timeCursorMs = null;
 let timeDrawnSeries = [];
 let timeViewRange = null;
@@ -2443,10 +2445,19 @@ function drawResponse(due) {
         const at = cursor === null || src === result ? cursor : nearestIndex(frequencies, result.rows[0][cursor]);
         const dual = result.reference >= 0 && !swept;
         const phase = item.id === "phase";
+        const phaseKind = (phase || item.id === "delay") ? (el("phase-kind")?.value || "measured") : "measured";
         const wrapped = phase && el("wrap-phase").checked;
         const delay = item.id === "delay";
-        const smooth = item.id === "magnitude" || delay ? Number(el("smooth")?.value || 0) : 0;
+        const mpSmooth = Number(el("smooth")?.value || 0);
+        const smooth = item.id === "magnitude" || delay ? mpSmooth : 0;
+        if (delay && el("delay-title")) {
+            const titles = {measured: "Group delay", both: "Group delay (with min)",
+                            min: "Minimum group delay", excess: "Excess group delay"};
+            putText(el("delay-title"), titles[phaseKind] || "Group delay");
+        }
         const anchor = phase ? phaseAnchor(result, frequencies) : -1;
+        const maybeWrap = arr => (wrapped ? arr.map(x => (Number.isFinite(x) ? wrap180(x) : null)) : arr);
+        const maybeSmoothGd = (f, arr) => (smooth > 0 ? smoothFractionalOctaveLinear(f, arr, smooth) : arr);
         // The series to draw, each {f, v, colour, dash, hollow, label, swept}. The magnitude, the phase and the group
         // delay draw every measurement shown in the history (Section 30.6), in its colour, H2 dashed beside H1, the one
         // picked last on top; with a measurement marked Ref, each measurement's H1 relative to it instead, the
@@ -2466,6 +2477,35 @@ function drawResponse(due) {
                 const f = r.rows[0], rSwept = fitted || r.method === "impulse";
                 if (relative) {
                     const rel = relativeTo(r, curve);
+                    if ((phase || delay) && phaseKind !== "measured") {
+                        const magForMp = mpSmooth > 0 ? smoothFractionalOctave(f, rel.db, mpSmooth) : rel.db;
+                        const measCont = rel.degCont || unwrapPhase(rel.deg, -1);
+                        const mp = minPhaseFor(r, tag + (fitted ? "fit" : "rel"), 0, magForMp, measCont, mpSmooth,
+                                               "r" + (FraHistory.ref()?.id ?? ""));
+                        const out = [];
+                        if (phase) {
+                            if (phaseKind === "both")
+                                out.push({f, v: rel.deg, colour, dash: fitted, hollow: false, label: tag, swept: rSwept});
+                            if (mp?.ok && (phaseKind === "both" || phaseKind === "min") && Array.isArray(mp.min_phase_deg))
+                                out.push({f, v: maybeWrap(mp.min_phase_deg), colour, dash: phaseKind === "both" || fitted,
+                                          hollow: false, label: tag + "min ", swept: phaseKind === "both" || rSwept});
+                            if (mp?.ok && phaseKind === "excess" && Array.isArray(mp.excess_phase_deg))
+                                out.push({f, v: maybeWrap(mp.excess_phase_deg), colour, dash: fitted, hollow: false,
+                                          label: tag + "exc ", swept: rSwept});
+                        } else {
+                            if (phaseKind === "both") {
+                                const v = maybeSmoothGd(f, rel.degCont ? groupDelay(f, rel.degCont, true) : groupDelay(f, rel.deg));
+                                out.push({f, v, colour, dash: fitted, hollow: false, label: tag, swept: rSwept});
+                            }
+                            if (mp?.ok && (phaseKind === "both" || phaseKind === "min") && Array.isArray(mp.min_gd_s))
+                                out.push({f, v: maybeSmoothGd(f, mp.min_gd_s), colour, dash: phaseKind === "both" || fitted,
+                                          hollow: false, label: tag + "min ", swept: phaseKind === "both" || rSwept});
+                            if (mp?.ok && phaseKind === "excess" && Array.isArray(mp.excess_gd_s))
+                                out.push({f, v: maybeSmoothGd(f, mp.excess_gd_s), colour, dash: fitted, hollow: false,
+                                          label: tag + "exc ", swept: rSwept});
+                        }
+                        return out;
+                    }
                     let v;
                     if (phase) v = rel.deg;
                     else if (delay) {
@@ -2480,7 +2520,46 @@ function drawResponse(due) {
                 }
                 const rDual = r.reference >= 0 && !rSwept, sc = gainScale(r);
                 const anchorR = phaseAnchor(r, f);
-                return item.rows.slice(0, rDual ? 2 : 1).map((row, i) => {
+                return item.rows.slice(0, rDual ? 2 : 1).flatMap((row, i) => {
+                    const chTag = tag + (rDual ? "H" + (i + 1) + " " : "");
+                    if ((phase || delay) && phaseKind !== "measured") {
+                        const rawMag = r.rows[i === 0 ? 1 : 3];
+                        const magForMp = mpSmooth > 0 ? smoothFractionalOctave(f, rawMag, mpSmooth) : rawMag;
+                        const cont = i === 0 ? continuousPhase(r) : null;
+                        const measCont = cont || unwrapPhase(r.rows[row], anchorR);
+                        const mp = (i === 0 || phaseKind !== "both")
+                            ? minPhaseFor(r, tag + (fitted ? "fit" : "m"), i, magForMp, measCont, mpSmooth, "a")
+                            : null;
+                        const out = [];
+                        if (phase) {
+                            if (phaseKind === "both") {
+                                const mv = wrapped ? r.rows[row] : (i === 0 && r.unwrapped_phase_deg ? r.unwrapped_phase_deg : measCont);
+                                out.push({f, v: mv, colour, dash: fitted || i === 1, hollow: !fitted && i === 1,
+                                          label: chTag, swept: rSwept});
+                            }
+                            if (mp?.ok && (phaseKind === "both" || phaseKind === "min") && Array.isArray(mp.min_phase_deg))
+                                out.push({f, v: maybeWrap(mp.min_phase_deg), colour, dash: phaseKind === "both" || fitted || i === 1,
+                                          hollow: !fitted && phaseKind !== "both" && i === 1,
+                                          label: chTag + "min ", swept: phaseKind === "both" || rSwept});
+                            if (mp?.ok && phaseKind === "excess" && Array.isArray(mp.excess_phase_deg))
+                                out.push({f, v: maybeWrap(mp.excess_phase_deg), colour, dash: fitted || i === 1,
+                                          hollow: !fitted && i === 1, label: chTag + "exc ", swept: rSwept});
+                        } else {
+                            if (phaseKind === "both") {
+                                const mv = maybeSmoothGd(f, cont ? groupDelay(f, cont, true) : groupDelay(f, r.rows[row]));
+                                out.push({f, v: mv, colour, dash: fitted || i === 1, hollow: !fitted && i === 1,
+                                          label: chTag, swept: rSwept});
+                            }
+                            if (mp?.ok && (phaseKind === "both" || phaseKind === "min") && Array.isArray(mp.min_gd_s))
+                                out.push({f, v: maybeSmoothGd(f, mp.min_gd_s), colour, dash: phaseKind === "both" || fitted || i === 1,
+                                          hollow: !fitted && phaseKind !== "both" && i === 1,
+                                          label: chTag + "min ", swept: phaseKind === "both" || rSwept});
+                            if (mp?.ok && phaseKind === "excess" && Array.isArray(mp.excess_gd_s))
+                                out.push({f, v: maybeSmoothGd(f, mp.excess_gd_s), colour, dash: fitted || i === 1,
+                                          hollow: !fitted && i === 1, label: chTag + "exc ", swept: rSwept});
+                        }
+                        return out;
+                    }
                     let v;
                     if (delay) {  // seconds, from the phase (fra_math.js); smoothed as the magnitude is
                         // H1 from the phase the gateway unwrapped on its dense grid, taken as it is, so that a step
@@ -2499,8 +2578,8 @@ function drawResponse(due) {
                         v = smooth > 0 ? smoothFractionalOctave(f, values, smooth) : values;
                         if (linear) v = v.map(shownMag);
                     }
-                    return {f, v, colour, dash: fitted || i === 1, hollow: !fitted && i === 1,
-                            label: tag + (rDual ? "H" + (i + 1) + " " : ""), swept: rSwept};
+                    return [{f, v, colour, dash: fitted || i === 1, hollow: !fitted && i === 1,
+                             label: chTag, swept: rSwept}];
                 });
             };
             // a fit of the list drawn solid inside the band it was fitted over and dashed or not at all outside it
@@ -2565,6 +2644,13 @@ function drawResponse(due) {
             put(item.readout, "title", "");
             continue;
         }
+        if ((phase || delay) && phaseKind !== "measured" && !series.some(s => s.v.some(Number.isFinite))) {
+            p.frame("Hz", item.unit);
+            p.message(minPhasePending.size ? "Computing minimum phase…" : "Minimum phase unavailable");
+            putText(item.readout, "");
+            put(item.readout, "title", "");
+            continue;
+        }
         const [homeMin, homeMax] = [spanLo, spanHi];
         let domain = wrapped ? [-180, 180] : item.limits;
         let dy = wrapped ? 90 : 0.25;
@@ -2606,7 +2692,7 @@ function drawResponse(due) {
         // The view (Section 9.8): the frequencies shared by the plots of the group, y of this plot alone, in its base
         // unit (the group delay's in seconds, so that a view outlives a change between ms and µs). Another unit on y,
         // or the phase wrapped or not, drops the y view.
-        const yAxis = delay ? "s" : item.unit + (wrapped ? " wrapped" : "");
+        const yAxis = delay ? "s:" + phaseKind : item.unit + (wrapped ? " wrapped" : "") + (phase ? ":" + phaseKind : "");
         if (item.yAxis !== undefined && item.yAxis !== yAxis) p.zoom.reset("y");
         item.yAxis = yAxis;
         const view = p.zoom.view({x: [homeMin, homeMax], xlog: true, y: domain.map(v => v * yScale)});
@@ -2770,6 +2856,8 @@ function connect() {
     (globalThis.scmSockets ||= []).push(socket);  // the header listens for the state on this connection (header.js)
     socket.addEventListener("open", () => {
         settingsFollow.reset();  // a new connection: the first state says what the gateway holds
+        timePending.clear();
+        minPhasePending.clear();
         socket.send(JSON.stringify({type: "views", fra: true, scope: false, spectrum: false, spectrogram: false,
                                     readout: false}));
     });
@@ -2810,6 +2898,7 @@ function connect() {
         else if (m.type === "fra_fit") fitUi.onReply(m);
         else if (m.type === "fra_fit_progress") fitUi.onProgress(m);
         else if (m.type === "fra_time") onTimeReply(m);
+        else if (m.type === "fra_min_phase") onMinPhaseReply(m);
         else if (m.type === "fra_impulse") loadImpulse(m);
         else if (m.type === "fra_harmonics") {
             sweepHarmonics = m;
@@ -2930,6 +3019,7 @@ impulsePlot.canvas.addEventListener("pointerup", endGateDrag);
 impulsePlot.canvas.addEventListener("pointercancel", endGateDrag);
 el("normalize").addEventListener("change", showState);
 el("wrap-phase").addEventListener("change", redraw);
+el("phase-kind")?.addEventListener("change", () => requestDraw(["phase", "delay"]));
 el("margins").addEventListener("change", redraw);
 el("show-delay").addEventListener("change", displayResult);
 el("smooth")?.addEventListener("change", redraw);
@@ -3455,6 +3545,38 @@ roomPlot.canvas.addEventListener("pointermove", event => {
     requestDraw("room");
 });
 roomPlot.canvas.addEventListener("pointerleave", () => { roomCursor = null; requestDraw("room"); });
+
+// ---- Minimum phase & excess phase (gateway Bode log-frequency Hilbert integral) ------------------------------------
+function onMinPhaseReply(m) {
+    if (!m || typeof m.id !== "string") return;
+    minPhasePending.delete(m.id);
+    if (minPhaseCache.size > 80) minPhaseCache.clear();
+    minPhaseCache.set(m.id, m);
+    requestDraw(["phase", "delay"]);
+}
+
+function minPhaseFingerprint(arr) {
+    if (!Array.isArray(arr) || !arr.length) return "0";
+    const n = arr.length;
+    const pick = [0, n >> 2, n >> 1, (3 * n) >> 2, n - 1];
+    return pick.map(i => (Number.isFinite(arr[i]) ? arr[i].toFixed(3) : "n")).join(",");
+}
+
+function minPhaseFor(r, tag, chIdx, magDb, phaseUnwrapped, smoothVal, relId) {
+    const f = r.rows?.[0];
+    if (!Array.isArray(f) || f.length < 2) return null;
+    const sig = `mp:${tag}:${r.run ?? 0}:${chIdx}:${f.length}:${r.partial ? 1 : 0}:${r.normalized ? 1 : 0}:` +
+        `${r.at_peak ? 1 : 0}:${smoothVal}:${relId}:${minPhaseFingerprint(magDb)}:${minPhaseFingerprint(phaseUnwrapped)}`;
+    if (minPhaseCache.has(sig)) return minPhaseCache.get(sig);
+    if (!minPhasePending.has(sig) && socket?.readyState === WebSocket.OPEN) {
+        minPhasePending.add(sig);
+        socket.send(JSON.stringify({
+            type: "fra", action: "min_phase", id: sig,
+            f, mag_db: magDb, phase_deg: phaseUnwrapped, phase_unwrapped: true,
+        }));
+    }
+    return null;
+}
 
 // ---- Time response panel (step & impulse from stepped-sine IFFT, measured impulse, and pole-zero fits) --------------
 function onTimeReply(m) {

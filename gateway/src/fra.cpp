@@ -1005,6 +1005,60 @@ bool fra_handle(const char* kind, const Msg* m) {
         return true;
     }
 
+    // Minimum phase, excess phase, and minimum/excess group delay from a measured frequency response.
+    // Runs with G->mu released and replies only to m->page.
+    if (action == "min_phase") {
+        yyjson_val* req_id = mget(m, "id");
+        FraMinPhaseRequest rq;
+        auto read_dbl_arr = [&](const char* key, std::vector<double>* out) {
+            yyjson_val* arr = mget(m, key);
+            if (!arr || !yyjson_is_arr(arr)) return;
+            out->reserve(yyjson_arr_size(arr));
+            size_t idx = 0, max = 0;
+            yyjson_val* item = nullptr;
+            yyjson_arr_foreach(arr, idx, max, item) {
+                out->push_back(yyjson_is_num(item) ? yyjson_get_num(item) : kNaN);
+            }
+        };
+        read_dbl_arr("f", &rq.freq_hz);
+        read_dbl_arr("mag_db", &rq.mag_db);
+        read_dbl_arr("phase_deg", &rq.phase_deg);
+        yyjson_val* uv = mget(m, "phase_unwrapped");
+        rq.phase_unwrapped = (uv != nullptr && yyjson_is_true(uv));
+
+        gw_unlock();
+        FraMinPhaseResult mp = fra_min_phase(rq);
+        gw_lock();
+
+        auto push_num_arr = [](yyjson_mut_doc* d, const std::vector<double>& v) {
+            yyjson_mut_val* a = yyjson_mut_arr(d);
+            for (double x : v) {
+                if (std::isfinite(x)) yyjson_mut_arr_append(a, yyjson_mut_real(d, x));
+                else yyjson_mut_arr_append(a, yyjson_mut_null(d));
+            }
+            return a;
+        };
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_str(d, o, "type", "fra_min_phase");
+        if (req_id) jset_val(d, o, "id", jcopy_imm(d, req_id));
+        else jset_null(d, o, "id");
+        jset_bool(d, o, "ok", mp.ok);
+        if (!mp.ok) {
+            jset_str(d, o, "error", mp.error);
+        } else {
+            jset_val(d, o, "min_phase_deg", push_num_arr(d, mp.min_phase_deg));
+            jset_val(d, o, "min_gd_s", push_num_arr(d, mp.min_gd_s));
+            if (!mp.excess_phase_deg.empty()) {
+                jset_val(d, o, "excess_phase_deg", push_num_arr(d, mp.excess_phase_deg));
+                jset_val(d, o, "excess_gd_s", push_num_arr(d, mp.excess_gd_s));
+            }
+        }
+        emit_page(m->page, json_text(d, o));
+        yyjson_mut_doc_free(d);
+        return true;
+    }
+
     CmdResult reply = {};
     std::string warning;
     if (action == "cancel") {

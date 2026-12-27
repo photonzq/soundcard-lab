@@ -1493,14 +1493,16 @@ capture does.
 
 **The next items.** Ranked by the number of the 16 programs that offer them, a partial offer counted as half, the
 features still to build are clock-drift correction (2.5 of 16), which the user set aside (Section 44.6), uncertainty
-estimates (2.0), directivity and polar plots (1.0), and the pulse-height spectrum (0, MCA track); the decay views of a
+estimates (2.0), directivity and polar plots (1.0), which the user set aside (easier in post-processing outside this
+real-time instrument's scope, or automated externally with a turntable via the REST API), and the pulse-height spectrum
+(0, MCA track); the decay views of a
 response (6.5) are built (`gateway/src/decay_views.cpp`, `frontend/web/fra_decay.js`), as are speech intelligibility
 (3.5, Section 106) and stepped sine with automatic resolution and level (2.5, Sections 108 and 143.7). The automation interface (10.0) is built (Section 50.10); short arbitrary
 waveforms, file playback from disk and the J-test are built (Section 48), and stored-response math and CSV limit lines
 on the FRA page are built in part (Section 51.7). Dither, the part of the test signals' row still open, belongs to the
 output's conversion to the device's word length. The remaining parts of rows counted as built are dither on the output,
-general trace arithmetic and spectrum limit lines, the minimum phase of a
-response, the analysis of a recording through the measurements, the import of FRD and ZMA files, alarms on the logs, an
+general trace arithmetic and spectrum limit lines, the analysis of a recording through the measurements, the import of
+FRD and ZMA files, alarms on the logs, an
 equaliser designed for a device under test, with its sections shown and exported, test sequences with limits and
 reports, and the order spectrum and its maps from a tachometer, on hold (Section 25).
 
@@ -1561,7 +1563,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Stepped sine with automatic resolution or level | Partly STEPS, a level search at each frequency [M3, §3.4, pp. 48–50]; partly REW, finer level steps near a distortion limit [M6, spectrum.html] | Built: automatic resolution refined where the response changes fast (Section 108) and automatic excitation-level adjustment (Section 143.7) | `engine/src/refine.h`, `src/fra_run.cpp`, `gateway/src/auto_level_msg.h`, `gateway/src/sweeper.cpp` |
 | Response to noise or periodic noise | VA [M1, frequency-response]; ARTA [M2, §4.1, p. 64]; Daqarta [M5, dw_0aww]; REW [M6, spectrum.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp`, periodic white, pink or speech-shaped noise |
 | Response to a maximum-length sequence | ARTA [M2, §5, p. 86] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp` |
-| Windows, minimum phase, group delay | Partly VA, gating [M1, frequency-response]; ARTA [M2, §6, pp. 93–96]; REW [M6, analysis.html, minimumphase.html, graph_groupdelay.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp`: gate, phase and group delay (Section 28); minimum phase to add |
+| Windows, minimum phase, group delay | Partly VA, gating [M1, frequency-response]; ARTA [M2, §6, pp. 93–96]; REW [M6, analysis.html, minimumphase.html, graph_groupdelay.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp` and `fra_min_phase` (`gateway/src/fra_calc.cpp`): gate, phase, minimum phase, excess phase, and measured/minimum/excess group delay (Section 28) |
 | Fractional-octave smoothing | ARTA [M2, §4.1, p. 66]; REW [M6, analysis.html] | Built | The frequency-response page's smoothing, `frontend/web/fra.js` |
 | Decay views (waterfall, spectral and burst decay) | Partly VA [M1, frequency-response]; ARTA [M2, §6]; REW [M6, graph_csd.html, graph_waterfall.html] | Built | Windowed, cumulative spectral decay (CSD) and burst decay views of an impulse response (`gateway/src/decay_views.cpp`, `frontend/web/fra_decay.js`; interface note, Section 13.10) |
 | Clock-drift correction between two devices | Partly Daqarta, a fixed duplex delay [M5, dw_0udd]; REW [M6, analysis.html] | To build | The recorded reference of Figure 12; set aside for now by the user, since the PLLs' recorded frequency gives the rate difference (Section 92.5, Eq. 429) and a correction after the measurement is post-processing, which the user keeps out of this program (Section 44.6) |
@@ -1577,7 +1579,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Room parameters (ISO 3382) | ARTA [M2, §7]; REW [M6, graph_rt60.html] | Built | Section 47: octave bands, Lundeby truncation, Schroeder decay, EDT, T20, T30, C50, C80, D50, Ts |
 | Speech intelligibility (STI) | ARTA [M2, §8]; partly REW, Pro only [M6, sti.html] | Built | Section 106: the full STI of IEC 60268-16 from the FRA page's impulse response, with the speech and noise levels measured, typed, from the standard's speech spectrum or from a recording; STIPA and the direct method set aside by the user, not needed while the impulse response is measured well (Section 106.10) |
 | Equaliser design | VA [M1, equalization]; REW [M6, eqwindow.html] | Built in part: parametric and graphic equalisers in the filter of each generator source (peaking, notch and shelving sections with $Q$ from 0.1 to 100, a graphic equaliser of 10 or 31 IEC 61260-1 bands, a FIR from a wanted response; Section 31); the calibration's equaliser of peaking and shelving sections, designed to a target by bounded least squares from a loopback curve, a microphone's file or a single-channel response measured on the FRA page, and run on the input (Section 29); an equaliser designed for a device under test, its sections shown and exported, to build, and the input filter's kinds the user's open decision (Section 32.7) | `frontend/web/filterblocks.js`, `gateway/src/calibration_calc.cpp` |
-| Directivity and polar plots | ARTA [M2, §9.1] | To build | Frequency responses |
+| Directivity and polar plots | ARTA [M2, §9.1] | To build | Frequency responses; set aside by the user — better handled in post-processing outside the real-time measurement scope, or automated externally with a turntable via the REST API (`POST /api/v1/message`) |
 | **Calibration, data and automation** | | | |
 | Calibration in volts, per input and output | VA [M1, calibration]; ARTA [M2, §1.5, pp. 19–21]; Daqarta [M5, dw_00uu]; REW [M6, inputcal.html, calfiles.html] | Built | Section 29, the Calibration page |
 | Recording and offline analysis | VA [M1, recorder]; partly ARTA, time records [M2, §4.6]; Daqarta [M5, dw_0fdd]; REW [M6, offlinemeasurements.html] | Built | The recorder and the Record panel (interface note, Section 15.5), armed to record each time a trigger on the input fires (interface note, Section 15.6; recording.md, Section 7); the STI's speech and noise levels analysed from a recording (Section 106); the analysis of a recording through the other measurements to add |

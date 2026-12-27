@@ -116,3 +116,24 @@ struct FraTimeResult {
 };
 
 FraTimeResult fra_time_from_response(const FraTimeRequest& rq);
+
+// Minimum phase, excess phase, and minimum/excess group delay from a measured frequency response via Bode's
+// log-frequency Hilbert integral (FFT linear convolution on a padded uniform ln(f) grid with clamped band-edge
+// log-magnitude slope continuation).
+struct FraMinPhaseRequest {
+    std::vector<double> freq_hz;
+    std::vector<double> mag_db;
+    std::vector<double> phase_deg;  // optional: when provided, excess_phase_deg and excess_gd_s are computed
+    bool phase_unwrapped = false;   // true when phase_deg is already continuous/unwrapped
+};
+
+struct FraMinPhaseResult {
+    bool ok = false;
+    std::string error;
+    std::vector<double> min_phase_deg;
+    std::vector<double> excess_phase_deg;
+    std::vector<double> min_gd_s;
+    std::vector<double> excess_gd_s;
+};
+
+FraMinPhaseResult fra_min_phase(const FraMinPhaseRequest& rq);

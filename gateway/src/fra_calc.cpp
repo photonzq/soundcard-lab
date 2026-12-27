@@ -808,3 +808,236 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
     }
     return res;
 }
+
+namespace {
+
+// ln(coth(x/2)) = ln((1 + e^-x) / (1 - e^-x)), accurate across (0, +inf) without overflow or cancellation.
+double bode_ln_coth_half(double x) {
+    if (!(x > 0.0)) return 0.0;
+    const double emx = std::exp(-x);
+    if (x < 1.0) return std::log1p(emx) - std::log(-std::expm1(-x));
+    return std::log1p(emx) - std::log1p(-emx);
+}
+
+// Cell-averaged Bode kernel weight K(m) = (1/pi) * int_{m*du}^{(m+1)*du} ln(coth(x/2)) dx for m >= 0.
+double bode_cell_weight(int m, double du) {
+    if (m == 0) {
+        return (du / kPi) * (std::log(2.0 / du) + 1.0 + (du * du) / 36.0);
+    }
+    // 4-point Gauss-Legendre quadrature on [m*du, (m+1)*du].
+    static constexpr double kNodes[4] = {-0.86113631159405257522, -0.33998104358485626480,
+                                         0.33998104358485626480, 0.86113631159405257522};
+    static constexpr double kWeights[4] = {0.34785484513745385737, 0.65214515486254614263,
+                                           0.65214515486254614263, 0.34785484513745385737};
+    const double mid = (static_cast<double>(m) + 0.5) * du;
+    const double half = 0.5 * du;
+    double sum = 0.0;
+    for (int q = 0; q < 4; ++q) {
+        sum += kWeights[q] * bode_ln_coth_half(mid + half * kNodes[q]);
+    }
+    return (half / kPi) * sum;
+}
+
+// Ordinary least-squares log-magnitude slope da/du (Nepers per Neper) near the low or high band edge.
+double estimate_edge_slope(const std::vector<double>& u, const std::vector<double>& a, bool low_edge) {
+    const size_t n = u.size();
+    if (n < 2) return 0.0;
+    const double span = u.back() - u.front();
+    const double win = std::min(0.25 * span, 0.35 * std::log(2.0));
+    std::vector<size_t> idx;
+    if (low_edge) {
+        for (size_t i = 0; i < n && idx.size() < 12; ++i) {
+            if (u[i] - u.front() <= win || idx.size() < 2) idx.push_back(i);
+            else break;
+        }
+    } else {
+        for (size_t i = n; i-- > 0 && idx.size() < 12;) {
+            if (u.back() - u[i] <= win || idx.size() < 2) idx.push_back(i);
+            else break;
+        }
+    }
+    if (idx.size() < 2) return 0.0;
+    double um = 0.0, am = 0.0;
+    for (size_t i : idx) {
+        um += u[i];
+        am += a[i];
+    }
+    um /= static_cast<double>(idx.size());
+    am /= static_cast<double>(idx.size());
+    double num = 0.0, den = 0.0;
+    for (size_t i : idx) {
+        const double du = u[i] - um;
+        num += du * (a[i] - am);
+        den += du * du;
+    }
+    if (!(den > 1e-18)) return 0.0;
+    return std::clamp(num / den, -6.0, 6.0);
+}
+
+// Group delay tau_g = -(1/360) * d(phase_deg)/df in seconds using central secants (matching fra_math.js).
+std::vector<double> compute_group_delay(const std::vector<double>& freqs, const std::vector<double>& phase_deg) {
+    const size_t n = std::min(freqs.size(), phase_deg.size());
+    std::vector<double> out(n, kNaN);
+    auto ok = [&](size_t i) {
+        return i < n && std::isfinite(freqs[i]) && freqs[i] > 0.0 && std::isfinite(phase_deg[i]);
+    };
+    for (size_t i = 0; i < n; ++i) {
+        if (!ok(i)) continue;
+        const size_t a = (i > 0 && ok(i - 1)) ? i - 1 : i;
+        const size_t b = (i + 1 < n && ok(i + 1)) ? i + 1 : i;
+        if (a == b) continue;
+        const double df = freqs[b] - freqs[a];
+        if (df != 0.0) out[i] = -(phase_deg[b] - phase_deg[a]) / (360.0 * df);
+    }
+    return out;
+}
+
+}  // namespace
+
+FraMinPhaseResult fra_min_phase(const FraMinPhaseRequest& rq) {
+    FraMinPhaseResult res;
+    const size_t n_in = std::min(rq.freq_hz.size(), rq.mag_db.size());
+    struct Pt {
+        size_t orig;
+        double f;
+        double db;
+    };
+    std::vector<Pt> pts;
+    pts.reserve(n_in);
+    for (size_t i = 0; i < n_in; ++i) {
+        const double f = rq.freq_hz[i], db = rq.mag_db[i];
+        if (std::isfinite(f) && f > 0.0 && std::isfinite(db)) pts.push_back({i, f, db});
+    }
+    if (pts.size() < 2) {
+        res.error = "At least two valid frequency points with magnitude are required.";
+        return res;
+    }
+    std::sort(pts.begin(), pts.end(), [](const Pt& a, const Pt& b) { return a.f < b.f; });
+
+    // Deduplicate identical frequencies for the log-frequency grid.
+    std::vector<double> u_pts, a_pts;
+    u_pts.reserve(pts.size());
+    a_pts.reserve(pts.size());
+    const double db_to_nep = std::log(10.0) / 20.0;
+    for (const auto& p : pts) {
+        if (u_pts.empty() || p.f > std::exp(u_pts.back()) * (1.0 + 1e-12)) {
+            u_pts.push_back(std::log(p.f));
+            a_pts.push_back(p.db * db_to_nep);
+        }
+    }
+    if (u_pts.size() < 2) {
+        res.error = "At least two distinct frequencies are required.";
+        return res;
+    }
+
+    const double u_lo = u_pts.front();
+    const double u_hi = u_pts.back();
+    const double s_lo = estimate_edge_slope(u_pts, a_pts, true);
+    const double s_hi = estimate_edge_slope(u_pts, a_pts, false);
+
+    // Uniform ln(f) grid padded by 12 Nepers (e^12 ~= 1.6e5x in frequency) on each side so the Bode kernel tail
+    // contributes < 5e-4 deg inside [u_lo, u_hi].
+    constexpr uint32_t kM = 8192;
+    constexpr uint32_t kL = 2 * kM;
+    constexpr double kPad = 12.0;
+    const double u_start = u_lo - kPad;
+    const double u_end = u_hi + kPad;
+    const double du = (u_end - u_start) / static_cast<double>(kM - 1);
+
+    std::vector<double> a_grid(kM);
+    size_t seg = 0;
+    for (uint32_t j = 0; j < kM; ++j) {
+        const double u = u_start + static_cast<double>(j) * du;
+        if (u <= u_lo) {
+            a_grid[j] = a_pts.front() + s_lo * (u - u_lo);
+        } else if (u >= u_hi) {
+            a_grid[j] = a_pts.back() + s_hi * (u - u_hi);
+        } else {
+            while (seg + 2 < u_pts.size() && u_pts[seg + 1] < u) ++seg;
+            const double t = (u_pts[seg + 1] > u_pts[seg]) ? (u - u_pts[seg]) / (u_pts[seg + 1] - u_pts[seg]) : 0.0;
+            a_grid[j] = a_pts[seg] + t * (a_pts[seg + 1] - a_pts[seg]);
+        }
+    }
+
+    // Piecewise-constant slope s[k] on [u_k, u_{k+1}] and matching Bode cell kernel h[n] = K(-n).
+    std::vector<double> s_buf(kL, 0.0);
+    for (uint32_t k = 0; k + 1 < kM; ++k) s_buf[k] = (a_grid[k + 1] - a_grid[k]) / du;
+
+    std::vector<double> h_buf(kL, 0.0);
+    const double k0 = bode_cell_weight(0, du);
+    h_buf[0] = k0;
+    for (uint32_t n = 1; n < kM; ++n) {
+        const double km = (n == 1) ? k0 : bode_cell_weight(static_cast<int>(n - 1), du);
+        h_buf[n] = km;
+    }
+    for (uint32_t m = 1; m + 1 < kM; ++m) {
+        h_buf[kL - m] = bode_cell_weight(static_cast<int>(m), du);
+    }
+
+    FftRealD* plan = fft_reald_create(kL);
+    if (!plan) {
+        res.error = "Could not allocate FFT plan.";
+        return res;
+    }
+    const size_t n_half = kL / 2 + 1;
+    std::vector<double> S(2 * n_half), H(2 * n_half), P(2 * n_half), work(kL), phi_rad(kL);
+    const int rc1 = fft_reald_forward(plan, s_buf.data(), S.data(), work.data());
+    const int rc2 = fft_reald_forward(plan, h_buf.data(), H.data(), work.data());
+    int rc3 = -1;
+    if (rc1 == 0 && rc2 == 0) {
+        for (size_t k = 0; k < n_half; ++k) {
+            const double sr = S[2 * k], si = S[2 * k + 1];
+            const double hr = H[2 * k], hi = H[2 * k + 1];
+            P[2 * k] = sr * hr - si * hi;
+            P[2 * k + 1] = sr * hi + si * hr;
+        }
+        rc3 = fft_reald_inverse(plan, P.data(), phi_rad.data());
+    }
+    fft_reald_destroy(plan);
+    if (rc1 != 0 || rc2 != 0 || rc3 != 0) {
+        res.error = "FFT failed during minimum-phase transform.";
+        return res;
+    }
+
+    // Interpolate minimum phase back onto the original frequency array.
+    res.min_phase_deg.assign(rq.freq_hz.size(), kNaN);
+    const double rad_to_deg = 180.0 / kPi;
+    for (const auto& p : pts) {
+        const double pos = (std::log(p.f) - u_start) / du;
+        const double clamped = std::clamp(pos, 0.0, static_cast<double>(kM - 1));
+        const uint32_t j0 = std::min<uint32_t>(static_cast<uint32_t>(clamped), kM - 2);
+        const double frac = clamped - static_cast<double>(j0);
+        const double ph = phi_rad[j0] + frac * (phi_rad[j0 + 1] - phi_rad[j0]);
+        res.min_phase_deg[p.orig] = ph * rad_to_deg;
+    }
+    res.min_gd_s = compute_group_delay(rq.freq_hz, res.min_phase_deg);
+
+    if (!rq.phase_deg.empty()) {
+        const size_t n_ph = rq.freq_hz.size();
+        res.excess_phase_deg.assign(n_ph, kNaN);
+        double prev_raw = kNaN;
+        double offset = 0.0;
+        for (const auto& p : pts) {
+            if (p.orig >= rq.phase_deg.size() || !std::isfinite(rq.phase_deg[p.orig])) {
+                prev_raw = kNaN;
+                offset = 0.0;
+                continue;
+            }
+            double ph = rq.phase_deg[p.orig];
+            if (!rq.phase_unwrapped) {
+                if (std::isfinite(prev_raw)) {
+                    const double jump = ph - prev_raw;
+                    if (jump > 180.0) offset -= 360.0;
+                    else if (jump < -180.0) offset += 360.0;
+                }
+                prev_raw = ph;
+                ph += offset;
+            }
+            res.excess_phase_deg[p.orig] = ph - res.min_phase_deg[p.orig];
+        }
+        res.excess_gd_s = compute_group_delay(rq.freq_hz, res.excess_phase_deg);
+    }
+
+    res.ok = true;
+    return res;
+}

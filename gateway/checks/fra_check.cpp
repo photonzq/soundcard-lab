@@ -1269,6 +1269,123 @@ int main(int argc, char** argv) {
                    true);
     }
 
+    // Minimum phase, excess phase, and excess group delay (Bode log-frequency Hilbert integral).
+    {
+        const double pi = 3.14159265358979323846;
+
+        // 1. 1st-order RC low-pass (fc = 1 kHz, 10 Hz..20 kHz): pure minimum-phase, excess ~ 0.
+        {
+            FraMinPhaseRequest rq;
+            const double fc = 1000.0;
+            for (int i = 0; i < 120; ++i) {
+                const double f = 10.0 * std::pow(2000.0, static_cast<double>(i) / 119.0);
+                const std::complex<double> h = 1.0 / std::complex<double>(1.0, f / fc);
+                rq.freq_hz.push_back(f);
+                rq.mag_db.push_back(20.0 * std::log10(std::abs(h)));
+                rq.phase_deg.push_back(std::arg(h) * 180.0 / pi);
+            }
+            const FraMinPhaseResult mp = fra_min_phase(rq);
+            check_bool("min_phase RC LPF: ok", mp.ok, true);
+            double max_min_err = 0.0, max_exc = 0.0;
+            for (size_t i = 0; i < rq.freq_hz.size(); ++i) {
+                const double exact = -std::atan(rq.freq_hz[i] / fc) * 180.0 / pi;
+                max_min_err = std::max(max_min_err, std::fabs(mp.min_phase_deg[i] - exact));
+                max_exc = std::max(max_exc, std::fabs(mp.excess_phase_deg[i]));
+            }
+            check_num("min_phase RC LPF: max phase error (deg)", max_min_err, 0.0, 0.15);
+            check_num("min_phase RC LPF: max |excess phase| (deg)", max_exc, 0.0, 0.15);
+            // Group delay at 1 kHz: 1 / (4*pi*fc) ~= 79.58 us.
+            size_t i1k = 0;
+            for (size_t i = 0; i < rq.freq_hz.size(); ++i)
+                if (std::fabs(rq.freq_hz[i] - fc) < std::fabs(rq.freq_hz[i1k] - fc)) i1k = i;
+            const double f1k = rq.freq_hz[i1k];
+            const double exact_gd = (1.0 / (2.0 * pi * fc)) / (1.0 + (f1k / fc) * (f1k / fc));
+            check_num("min_phase RC LPF: min_gd at 1 kHz (s)", mp.min_gd_s[i1k], exact_gd, 2e-6);
+            check_num("min_phase RC LPF: excess_gd at 1 kHz (s)", mp.excess_gd_s[i1k], 0.0, 2e-6);
+        }
+
+        // 2. 1st-order CR high-pass (fc = 1 kHz, 10 Hz..20 kHz): positive minimum phase +atan(fc/f).
+        {
+            FraMinPhaseRequest rq;
+            const double fc = 1000.0;
+            for (int i = 0; i < 120; ++i) {
+                const double f = 10.0 * std::pow(2000.0, static_cast<double>(i) / 119.0);
+                const std::complex<double> jw(0.0, f / fc);
+                const std::complex<double> h = jw / (1.0 + jw);
+                rq.freq_hz.push_back(f);
+                rq.mag_db.push_back(20.0 * std::log10(std::abs(h)));
+                rq.phase_deg.push_back(std::arg(h) * 180.0 / pi);
+            }
+            const FraMinPhaseResult mp = fra_min_phase(rq);
+            check_bool("min_phase CR HPF: ok", mp.ok, true);
+            double max_err = 0.0;
+            for (size_t i = 0; i < rq.freq_hz.size(); ++i) {
+                const double exact = std::atan(fc / rq.freq_hz[i]) * 180.0 / pi;
+                max_err = std::max(max_err, std::fabs(mp.min_phase_deg[i] - exact));
+            }
+            check_num("min_phase CR HPF: max phase error (deg)", max_err, 0.0, 0.15);
+        }
+
+        // 3. 2nd-order underdamped RLC (f0 = 500 Hz, Q = 2) + 1.0 ms pure delay: excess phase = -360*f*tau, excess GD = 1 ms.
+        {
+            FraMinPhaseRequest rq;
+            const double f0 = 500.0, Q = 2.0, tau = 0.001;
+            rq.phase_unwrapped = true;
+            for (int i = 0; i < 180; ++i) {
+                const double f = 10.0 * std::pow(2000.0, static_cast<double>(i) / 179.0);
+                const std::complex<double> s(0.0, f);
+                const std::complex<double> h_min = (f0 * f0) / (s * s + s * (f0 / Q) + f0 * f0);
+                const double phi_min_exact = std::atan2(-f * f0 / Q, f0 * f0 - f * f) * 180.0 / pi;
+                rq.freq_hz.push_back(f);
+                rq.mag_db.push_back(20.0 * std::log10(std::abs(h_min)));
+                rq.phase_deg.push_back(phi_min_exact - 360.0 * f * tau);
+            }
+            const FraMinPhaseResult mp = fra_min_phase(rq);
+            check_bool("min_phase RLC+delay: ok", mp.ok, true);
+            double max_exc_err = 0.0, max_gd_err = 0.0;
+            for (size_t i = 2; i + 2 < rq.freq_hz.size(); ++i) {
+                const double f = rq.freq_hz[i];
+                const double exc_exact = -360.0 * f * tau;
+                max_exc_err = std::max(max_exc_err, std::fabs(mp.excess_phase_deg[i] - exc_exact));
+                max_gd_err = std::max(max_gd_err, std::fabs(mp.excess_gd_s[i] - tau));
+            }
+            check_num("min_phase RLC+delay: max excess phase error (deg)", max_exc_err, 0.0, 0.25);
+            check_num("min_phase RLC+delay: max excess GD error (s)", max_gd_err, 0.0, 2e-5);
+        }
+
+        // 4. 1st-order all-pass (flat 0 dB mag, -2*atan(f/f0) phase): min_phase == 0, excess_phase == full phase.
+        {
+            FraMinPhaseRequest rq;
+            const double f0 = 1000.0;
+            for (int i = 0; i < 100; ++i) {
+                const double f = 20.0 * std::pow(1000.0, static_cast<double>(i) / 99.0);
+                rq.freq_hz.push_back(f);
+                rq.mag_db.push_back(0.0);
+                rq.phase_deg.push_back(-2.0 * std::atan(f / f0) * 180.0 / pi);
+            }
+            const FraMinPhaseResult mp = fra_min_phase(rq);
+            check_bool("min_phase all-pass: ok", mp.ok, true);
+            double max_min = 0.0, max_exc_err = 0.0;
+            for (size_t i = 0; i < rq.freq_hz.size(); ++i) {
+                max_min = std::max(max_min, std::fabs(mp.min_phase_deg[i]));
+                max_exc_err = std::max(max_exc_err, std::fabs(mp.excess_phase_deg[i] - rq.phase_deg[i]));
+            }
+            check_num("min_phase all-pass: min_phase == 0", max_min, 0.0, 1e-9);
+            check_num("min_phase all-pass: excess_phase == measured", max_exc_err, 0.0, 1e-9);
+        }
+
+        // 5. min_phase action via fra_handle.
+        g_sent.clear();
+        handle_json(R"({"type":"fra","action":"min_phase","id":"mp1","f":[20,200,2000,20000],"mag_db":[0,0,-3,-20],"phase_deg":[0,-5,-45,-85],"phase_unwrapped":true})");
+        check_bool("fra_handle min_phase replied", !g_sent.empty(), true);
+        check_bool("fra_handle min_phase ok",
+                   !g_sent.empty() && g_sent.back().second.find("\"type\":\"fra_min_phase\"") != std::string::npos &&
+                       g_sent.back().second.find("\"ok\":true") != std::string::npos &&
+                       g_sent.back().second.find("\"id\":\"mp1\"") != std::string::npos &&
+                       g_sent.back().second.find("\"excess_gd_s\"") != std::string::npos,
+                   true);
+    }
+
     gw_unlock();
     yyjson_doc_free(doc);
     std::printf("%d checks, %d failed\n", g_count, g_failed);
