@@ -1,0 +1,2 @@
+| `android_port/section159_22.md` | Plan Section 159.22 as committed, inserted by `insert_subsection159.py` and re-wrapped by `replace_subsection159.py`: the user's choice of E and C′ as built, the time rule's tolerance max(5 ms, half the stream's period) on every path and the AAudio capture loop's console line and summary for a stamp's step, with the checks. | Historical |
+| `android_port/readme_rows_159_22.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
