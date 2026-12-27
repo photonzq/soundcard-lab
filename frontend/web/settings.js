@@ -279,6 +279,9 @@
                 "stops trying to connect: start the program again on its computer, then reload the page.") + '</h3>' +
             '<div class="buttons"><button type="button" id="shutdown">Shut down&hellip;</button></div>' +
             '<p id="shutdown-msg" class="small msg-line"></p>' +
+            // the licences that the package carries, copied into the pages by its build (framework_plan.md, 166.8)
+            '<p class="small"><a id="hdr-licences" href="/static/licenses/index.html" target="_blank" ' +
+            'rel="noopener">Licences</a></p>' +
             '<div class="buttons dialog-buttons"><button id="hdr-settings-close" type="button">Close</button></div>' +
             '</dialog>' +
             // the load window and the report window (framework_plan.md, Section 86.13): not modal, Close or Escape

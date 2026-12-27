@@ -428,7 +428,10 @@ def main():
                 # ASIO in the package (framework_plan.md, Sections 110.6 and 110.9, D1): its licences, the GPLv3's
                 # text and the logo the Settings dialog shows
                 "licenses/ASIO-SDK-LICENSE.txt", "licenses/ASIO-SDK-host-LICENSE.txt", "licenses/GPL-3.0.txt",
-                "web/asio-compatible-logo.png"):
+                "web/asio-compatible-logo.png",
+                # the same texts for the pages, ".md" named ".txt" (framework_plan.md, Section 166.8)
+                "web/licenses/index.html", "web/licenses/README.txt", "web/licenses/CivetWeb-LICENSE.txt",
+                "web/licenses/ASIO-SDK-LICENSE.txt"):
         check(f"{rel} is there", (root / rel).is_file())
     check("the program's own licence is there (licenses/soundcardlab-LICENSE.txt)",
           (root / "licenses" / "soundcardlab-LICENSE.txt").is_file())
