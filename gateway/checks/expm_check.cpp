@@ -1,7 +1,7 @@
 // pz_expm (pz_fit.h), the port of SciPy's matrix exponential, against SciPy (framework_plan.md, Section 167.7):
 // notes/framework/scripts_archive/pz_fit/expm_reference.py writes gateway/checks/data/expm_reference.json, which holds
-// for each test matrix the exponential from SciPy's main code run through SciPy's own BLAS and LAPACK, the Pade degree m
-// and the squarings s that code chooses, and a 50-digit reference.
+// for each test matrix the exponential from SciPy's main code run through SciPy's own BLAS and LAPACK, the Pade degree
+// m and the squarings s that code chooses, and a 50-digit reference.
 //
 // For each case: m and s exactly; the relative 1-norm difference from SciPy's exponential within ten times SciPy's own
 // error against the 50-digit reference, and never less than 1e-14, since the two round in another order and an
