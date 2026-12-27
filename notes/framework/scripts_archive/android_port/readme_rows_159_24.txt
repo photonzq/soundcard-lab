@@ -1,0 +1,3 @@
+| `android_port/section159_24.md` | Plan Section 159.24 as committed, inserted by `insert_subsection159.py`: the app records through one recorder service that waits idle from the engine's start, the gateway's request over an abstract socket with the log's descriptor, one recording at a time, the stop's check by the process's name, the wait at Stop, the application id `org.soundcardlab` and the debug key, and the build. | Historical |
+| `android_port/references159_24.md` | Its reference [AD49], AOSP's defaults for restarting a killed service. | Historical |
+| `android_port/readme_rows_159_24.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
