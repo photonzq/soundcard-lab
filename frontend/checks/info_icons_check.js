@@ -3,7 +3,11 @@
 // bubble the page's script fills is hidden at first. The behaviour in header.js, cut from its source and run with
 // stand-in elements: the bubble shows on hover and goes a moment after the pointer leaves, a click pins it, a click
 // elsewhere or Escape closes it, a second click on the icon closes it, another icon's bubble replaces it, and a click
-// on an icon does not fold the box of a summary it sits in. No browser, gateway or engine is used.
+// on an icon does not fold the box of a summary it sits in. No dialog opens with the focus on an icon, whose bubble
+// would then show (interfaces.md, Section 9.10, item 4): in a page's markup, a dialog's element with autofocus or,
+// without one, its first element that Tab reaches is not an icon; a script that builds a floating dialog holding icons
+// names an element with autofocus (a reading of its source, which this check does not run). No browser, gateway or
+// engine is used.
 //
 //     node frontend/checks/info_icons_check.js
 "use strict";
@@ -39,6 +43,38 @@ for (const page of fs.readdirSync(WEB).filter(f => f.endsWith(".html")).sort()) 
         // starts hidden; one that opens with an equation is not empty
         if (pop && !pop[3].trim() && pop[4] === "/") check(`${a.id}: empty bubble, icon hidden at first (1 yes)`, a.hidden ? 1 : 0, 1, 0);
     }
+    // A dialog opens with the focus on its element with autofocus or, without one, on its first element that Tab
+    // reaches (HTML, the dialog focusing steps and the focus delegate): not hidden, disabled or out of the order
+    // (tabindex="-1"). That element is not an information icon (ui_audit.md, the bubble that opened with seven
+    // dialogs).
+    for (const [, da, body] of html.matchAll(/<dialog\b([^>]*)>([\s\S]*?)<\/dialog>/g)) {
+        const d = attrs(da);
+        const auto = /<[\w-]+\b[^>]*\bautofocus\b/.test(body);
+        let first = null;
+        for (const [, tag, ta] of body.matchAll(/<(button|select|input|textarea|summary|a)\b([^>]*)>/g)) {
+            const a = attrs(ta);
+            if (a.hidden || a.disabled || a.tabindex === "-1" || (tag === "input" && a.type === "hidden") ||
+                (tag === "a" && !a.href)) continue;
+            first = {tag, a};
+            break;
+        }
+        const onIcon = !auto && !!first && first.tag === "button" && String(first.a.class).split(" ").includes("info");
+        const where = auto ? "its element with autofocus" : first ? first.a.id || first.tag : "the dialog itself";
+        check(`${d.id}: opens with the focus on ${where}, not on an information icon (1 yes)`, onIcon ? 0 : 1, 1, 0);
+    }
+}
+
+// ---- the dialogs that scripts build ---------------------------------------------------------------------------------
+// A script that builds a floating dialog holding information icons names an element with autofocus, the title where
+// the dialog's first element that Tab reaches would be an icon: a reading of the script's source.
+console.log("scripts that build floating dialogs with information icons");
+for (const file of fs.readdirSync(WEB).filter(f => f.endsWith(".js")).sort()) {
+    const js = fs.readFileSync(path.join(WEB, file), "utf8");
+    const builds = /<dialog\b[^>]*\bclass="[^"]*\bfloating\b/.test(js) ||
+        /node\("dialog",\s*\{[^}]*className:\s*"floating\b/.test(js);
+    const icons = /class="info"|className:\s*"info"|\binfoIcon\(/.test(js);
+    if (!builds || !icons) continue;
+    check(`${file}: names an element with autofocus (1 yes)`, /\bautofocus\b/.test(js) ? 1 : 0, 1, 0);
 }
 
 // ---- the behaviour in header.js ------------------------------------------------------------------------------------

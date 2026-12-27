@@ -329,7 +329,10 @@ const FraFit = (() => {
 
         const dlg = node("dialog", {id: "fra-fit-dialog", className: "floating fit-dialog"});
         dlg.setAttribute("aria-labelledby", "fra-fit-title");
-        const head = node("h2", {id: "fra-fit-title", textContent: "Curve fit"}, dlg);
+        const head = node("h2", {}, dlg);
+        // the title takes the focus when the dialog opens (autofocus), not the information icon after it, whose bubble
+        // header.js shows on focus (ui_audit.md, the bubble that opened with seven dialogs)
+        node("span", {id: "fra-fit-title", textContent: "Curve fit", tabIndex: -1, autofocus: true}, head);
         infoIcon("fra-fit-about",
             "Fits the measurement picked last in the list with poles and zeros in s = jf, in hertz, as the 35670A and " +
             "the SR785 do: H(f) = K Π(jf − zᵢ) / Π(jf − pₖ) e^(−j2πfT). The gateway makes the fit: the reweighted " +

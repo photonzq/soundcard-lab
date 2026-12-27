@@ -71,7 +71,9 @@
             '<option value="thdn">THD+N</option></select>';
         document.body.insertAdjacentHTML("beforeend",
             `<dialog id="${id("dialog")}" class="floating refine-dialog" aria-labelledby="${id("title")}">` +
-            `<h2 id="${id("title")}">Automatic refinement</h2>` +
+            // the title takes the focus when the dialog opens (autofocus), not the information icon after it, whose
+            // bubble header.js shows on focus (ui_audit.md, the bubble that opened with seven dialogs)
+            `<h2><span id="${id("title")}" tabindex="-1" autofocus>Automatic refinement</span></h2>` +
             '<div class="form">' + fields.map(numberRow).join("") + quantityRow +
             `<label for="${id("phase")}">Phase test${info(id("phase") + "-help",
                 "Also splits an interval whose phase turns by more than the phase step, as for a delay or a feature " +

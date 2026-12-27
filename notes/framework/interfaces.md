@@ -2377,7 +2377,8 @@ panels show settings, values and messages and a description is read only when wa
    hides the icon while there is none (`<bubble id>-i`). A bubble may hold equations in MathML, which the browser
    renders itself, with no library; such a bubble is a `<div>` beside the heading, with the classes `info-pop
    info-math` (460 px wide at most, the block equations spaced); inside a heading, a summary or a label it is a
-   `<span>`. `frontend/checks/info_icons_check.js` checks the markup of every page and the behaviour.
+   `<span>`. `frontend/checks/info_icons_check.js` checks the markup of every page and the behaviour, and that no
+   dialog opens with the focus on an icon (Section 9.10, item 4).
 5. **Definitions.** The user asked that every quantity whose definition can confuse carry its definition with
    equations, as the coherence does. Each bubble states what the program computes, read from its code (the engine,
    the gateway or the page), with every symbol defined, the units and the reference levels. They sit as follows:
@@ -2919,8 +2920,13 @@ that opened them) all begin with their title, an `h2`, and end with a row of but
    Plots), where a press of Enter or Space would have shut the dialog just opened. So the glyph is disabled while
    `show()` runs, and the focus goes where it went before the glyph moved, which the check below compares with the
    committed files for every dialog; Preset loaded, whose only control is Close, gives the focus to the glyph, as it
-   gave it to Close at its foot. Opening Settings focuses its first information icon, which shows its bubble; it did
-   so before.
+   gave it to Close at its foot. An information icon shows its bubble while it has the focus (Section 9.3), so a dialog
+   whose first such control would be an icon gives its title the opening focus, with `tabindex="-1"` and `autofocus`
+   on the title: Settings, the knob, FFT length and window, Automatic refinement, Decay views, the Nyquist popup and
+   Curve fit, as STI levels, Source, Tone generator, Gain and microphone, the Meters page's peaks and the modulation
+   editor do (the filter editor gives it to its Kind list). The knob and FFT dialogs then move the focus to the chosen
+   digit or row, as before. `info_icons_check.js` checks the pages' dialogs and the scripts that build dialogs for it
+   (ui_audit.md, the section on the bubble that opened with seven dialogs).
 5. **Dialogs built later.** The dialogs a script builds (the filter and modulation editors, Curve fit, both Automatic
    refinement dialogs, Settings and the preset windows) get their bar at their first `show()`, through a wrapper of
    `HTMLDialogElement.prototype.show` in `header.js`; the dialogs a page's markup holds get it when `header.js` loads.
