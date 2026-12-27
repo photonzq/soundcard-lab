@@ -235,9 +235,17 @@ int audio_open(AndroidAudioStream* s, const StreamConfig* cfg, char* err, size_t
     if (q < 2 * static_cast<uint64_t>(burst)) q = 2 * static_cast<uint64_t>(burst);
     if (q > static_cast<uint64_t>(capacity)) q = static_cast<uint64_t>(capacity);
     s->queue_frames = static_cast<uint32_t>(q);
-    // the name the device list gives the default device, so that a name kept in a preset finds it again
+    // the name the device list gives the device, so that a name kept in a preset finds it again: the default
+    // device's, or for a device chosen by its id the name that the app reported for the device that AAudio opened
+    // (framework_plan.md, Section 159.34), else AAudio's number, as before the app reported devices
     if (device == AAUDIO_UNSPECIFIED) std::snprintf(s->name, sizeof(s->name), "Default %s", dir);
-    else std::snprintf(s->name, sizeof(s->name), "AAudio %s %d", dir, device);
+    else {
+        std::snprintf(s->name, sizeof(s->name), "AAudio %s %d", dir, device);
+        AndroidDevice reported[32];
+        const int n = android_reports_devices(!cfg->render, reported, 32);
+        for (int i = 0; i < n; ++i)
+            if (reported[i].id == s->device_id) std::snprintf(s->name, sizeof(s->name), "%s", reported[i].name);
+    }
     plat_utf8_to_wide(id, s->id, 256);
     s->io = std::calloc(static_cast<size_t>(capacity) * static_cast<size_t>(channels), format_bytes(fmt));
     if (s->io == nullptr) {
