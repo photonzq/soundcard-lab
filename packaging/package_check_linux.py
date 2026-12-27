@@ -440,7 +440,9 @@ def main():
                 "README.txt", "VERSION",
                 "licenses/README.txt", "licenses/HDF5-COPYING.txt", "licenses/CivetWeb-LICENSE.md",
                 "licenses/SciPy-LICENSE.txt", "licenses/FFTW-COPYING.txt", "licenses/FFTW-COPYRIGHT.txt",
-                "licenses/zlib-ng-LICENSE.md", "licenses/turbo-colormap-LICENSE.txt"):
+                "licenses/zlib-ng-LICENSE.md", "licenses/turbo-colormap-LICENSE.txt",
+                # the same texts for the pages, ".md" named ".txt" (framework_plan.md, Section 166.8)
+                "web/licenses/index.html", "web/licenses/README.txt", "web/licenses/CivetWeb-LICENSE.txt"):
         check(f"{rel} is there", (root / rel).is_file())
     for rel in ("soundcardlab", "bin/engine", "bin/gateway", "bin/recorder", "bin/fft_wisdom"):
         check(f"{rel} is executable", os.access(root / rel, os.X_OK))
