@@ -57,7 +57,8 @@ public final class GatewayService extends ProgramService {
         synchronized (this) {
             unbound = true;
         }
-        stopProgram();
+        say(stopProgram() ? "app: the engine's service let the gateway go; the gateway's stop is called"
+                          : "app: the engine's service let the gateway go; the gateway's stop function was not found");
         if (programEnded()) endProcess();
         return false;
     }

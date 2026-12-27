@@ -104,10 +104,17 @@ public final class EngineService extends ProgramService {
                 return START_NOT_STICKY;
             }
             if (startProgram(new String[0])) {
+                say("app: Start (the engine's service object " + id() + ")");
                 bindGateway(intent);
                 bindRecorder();  // idle until a recording takes it (Section 159.24)
+            } else {
+                say("app: Start again while the engine runs (service object " + id() + "); nothing new is started");
             }
         } else if (ACTION_STOP.equals(action)) {
+            say("app: Stop (service object " + id() + "); the engine " +
+                (!programStarted() ? "was not started in this process"
+                 : programEnded()  ? "has returned already"
+                                   : "runs"));
             stopAll();
         }
         return START_NOT_STICKY;
@@ -121,8 +128,8 @@ public final class EngineService extends ProgramService {
                                                        PendingIntent.FLAG_IMMUTABLE);
         Notification notification = new Notification.Builder(this, CHANNEL)
                                         .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                                        .setContentTitle("soundcardlab")
-                                        .setContentText("The engine and the gateway run")
+                                        .setContentTitle("Soundcard Lab Engine")
+                                        .setContentText("Running")
                                         .setContentIntent(open)
                                         .setOngoing(true)
                                         .build();
@@ -199,12 +206,15 @@ public final class EngineService extends ProgramService {
             stopSelf();
             return;
         }
+        say(gatewayBound ? "app: Stop: the gateway first" : "app: Stop: the gateway is not bound by this service object");
         unbindGateway();
         new Thread(new Runnable() {
             @Override
             public void run() {
-                waitForGateway();
-                stopProgram();
+                say(waitForGateway() ? "app: Stop: the gateway has ended"
+                                     : "app: Stop: the gateway had not ended 5 s after its stop; the engine goes on");
+                say(stopProgram() ? "app: Stop: the engine's stop is called"
+                                  : "app: Stop: the engine's stop function was not found in this process");
                 final long until = SystemClock.uptimeMillis() + ENGINE_WAIT_MS;
                 while (!programEnded() && SystemClock.uptimeMillis() < until) SystemClock.sleep(LOOK_MS);
                 if (!programEnded()) {
@@ -215,16 +225,20 @@ public final class EngineService extends ProgramService {
         }, "stop").start();
     }
 
-    /** Waits until the gateway's state says it has ended, or its process is gone, for at most GATEWAY_WAIT_MS. */
-    private void waitForGateway() {
+    /**
+     * Waits until the gateway's state says it has ended, or its process is gone, for at most GATEWAY_WAIT_MS; whether
+     * it ended in that time.
+     */
+    private boolean waitForGateway() {
         final File state = new AppFiles(this).state("gateway");
         final long until = SystemClock.uptimeMillis() + GATEWAY_WAIT_MS;
         while (SystemClock.uptimeMillis() < until) {
             String[] words = AppFiles.read(state).trim().split("\\s+");
             boolean running = words.length > 1 && words[0].equals("running") && new File("/proc/" + words[1]).exists();
-            if (!running) return;
+            if (!running) return true;
             SystemClock.sleep(LOOK_MS);
         }
+        return false;
     }
 
     @Override

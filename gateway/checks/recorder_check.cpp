@@ -239,8 +239,10 @@ void check_time(yyjson_val* side, int64_t first_index) {
     check("time: the packet clock named, in 100 ns, UTC from 1601",
           yyjson_is_obj(t) && str(t, "clock") == clock_name && str(t, "units") == "100 ns" &&
               str(t, "utc_epoch") == "1601-01-01T00:00:00Z");
-#ifdef _WIN32
-    check("time: synchronization not known on Windows (null)", yyjson_is_null(yyjson_obj_get(t, "synchronized")));
+#if defined(_WIN32) || defined(__ANDROID__)
+    // not known on Windows, nor on Android, whose apps may not call adjtimex (recorder_core.cpp, clock_sync)
+    check("time: synchronization not known on Windows and Android (null)",
+          yyjson_is_null(yyjson_obj_get(t, "synchronized")));
 #else
     check("time: synchronization from adjtimex (true or false)", yyjson_is_bool(yyjson_obj_get(t, "synchronized")));
 #endif

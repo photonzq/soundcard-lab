@@ -3,8 +3,10 @@
 # Java classes with the JDK against the platform's android.jar, d8, aapt2 for the manifest and the pages as assets,
 # the JNI bridge with the NDK's clang, the programs' libraries that build_android.sh built, zipalign, and apksigner.
 #
-#   sh android/build_apk.sh [--app-id ID] [--keystore FILE] [--out FILE]
+#   sh android/build_apk.sh [--app-id ID] [--keystore FILE] [--out FILE] [--debuggable]
 #
+# --debuggable marks the APK debuggable (aapt2's --debug-mode), so that adb may read the app's own files with
+# `run-as <application id>`, the programs' logs and recordings included; a build for the trials only, never the default.
 # --app-id is the application id that Android knows the app by: org.soundcardlab, the user's choice (Section 159.24),
 # unless another is given. --keystore signs the APK with the key of that keystore, made as Android's own debug keystore
 # is (alias androiddebugkey, password android); by default ~/.android/debug.keystore, Android's own place for it, if
@@ -21,11 +23,13 @@ set -eu
 app_id=org.soundcardlab
 keystore=""
 out=""
+debug_mode=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --app-id) app_id=${2:-}; shift 2 ;;
         --keystore) keystore=${2:-}; shift 2 ;;
         --out) out=${2:-}; shift 2 ;;
+        --debuggable) debug_mode=--debug-mode; shift ;;
         *) echo "build_apk.sh: unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -85,7 +89,7 @@ echo "== the manifest and the pages"
 cp -r "$root/frontend/web" "$work/assets/web"
 "$tools/aapt2" link -o "$work/base.apk" -I "$platform" --manifest "$here/AndroidManifest.xml" \
     --min-sdk-version "$min_sdk" --target-sdk-version "$target_sdk" --version-code 1 --version-name dev \
-    --rename-manifest-package "$app_id" -A "$work/assets"
+    --rename-manifest-package "$app_id" -A "$work/assets" $debug_mode
 
 echo "== the JNI bridge and the programs' libraries"
 # libc++ linked in, as the programs' libraries have it, so that the APK carries no libc++_shared.so; pages of 16 KiB,

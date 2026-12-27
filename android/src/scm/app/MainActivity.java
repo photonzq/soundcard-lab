@@ -228,6 +228,7 @@ public final class MainActivity extends Activity {
         stop.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                say("Stop pressed");
                 startService(new Intent(MainActivity.this, EngineService.class).setAction(EngineService.ACTION_STOP));
             }
         });
@@ -317,6 +318,7 @@ public final class MainActivity extends Activity {
     // ---- Start and Stop --------------------------------------------------------------------------------------------
 
     private void startPressed() {
+        say("Start pressed");
         final int p = portTyped();
         if (p < LOWEST_PORT || p > 65535) {
             say("The port must be a number from " + LOWEST_PORT + " to 65535.");
@@ -356,34 +358,52 @@ public final class MainActivity extends Activity {
 
     // ---- the states, the address and the console -------------------------------------------------------------------
 
-    /** A program's state file read: whether it runs, its run's id (its process), and the text shown. */
+    /**
+     * A program's state file read: whether it runs, its run's id (its process), the text shown, and the process of a
+     * state that says running where this activity cannot see that process.
+     */
     private static final class State {
         final boolean running;
         final String run;
         final String text;
+        final String unseen;
 
-        State(boolean running, String run, String text) {
+        State(boolean running, String run, String text, String unseen) {
             this.running = running;
             this.run = run;
             this.text = text;
+            this.unseen = unseen;
         }
 
         static State of(File file) {
             final String s = AppFiles.read(file).trim();
-            if (s.isEmpty()) return new State(false, "", "not started");
+            if (s.isEmpty()) return new State(false, "", "not started", "");
             final String[] w = s.split("\\s+");
             if (w[0].equals("running") && w.length > 1) {
-                if (new File("/proc/" + w[1]).exists()) return new State(true, w[1], "running");
-                return new State(false, w[1], "ended, its process gone");
+                if (new File("/proc/" + w[1]).exists()) return new State(true, w[1], "running", "");
+                return new State(false, w[1], "ended, its process gone", w[1]);
             }
-            if (w[0].equals("ended") && w.length > 1) return new State(false, "", "ended, status " + w[1]);
-            return new State(false, "", s);
+            if (w[0].equals("ended") && w.length > 1) return new State(false, "", "ended, status " + w[1], "");
+            return new State(false, "", s, "");
         }
     }
+
+    private String engineUnseen = "";
+    private String gatewayUnseen = "";
 
     private void refresh() {
         final State engine = State.of(files.state("engine"));
         final State gateway = State.of(files.state("gateway"));
+        // A state that says running in a process this activity cannot see: said once per process, since Start and
+        // Stop follow what the activity sees.
+        if (!engine.unseen.isEmpty() && !engine.unseen.equals(engineUnseen))
+            say("the engine's state says running in process " + engine.unseen + ", which the activity does not find "
+                + "under /proc");
+        engineUnseen = engine.unseen;
+        if (!gateway.unseen.isEmpty() && !gateway.unseen.equals(gatewayUnseen))
+            say("the gateway's state says running in process " + gateway.unseen + ", which the activity does not find "
+                + "under /proc");
+        gatewayUnseen = gateway.unseen;
         // A new run's log starts empty: read it from its start.
         if (engine.running && !engine.run.equals(engineRun)) {
             if (!lines.isEmpty()) say("a new run (the engine's process " + engine.run + ")");
@@ -475,11 +495,16 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** A line of the app's own in the console. */
+    /** A line of the app's own in the console, and with the time in files/logs/app.log, where adb may read it. */
     private void say(String text) {
         final List<String> one = new ArrayList<>();
         one.add(text);
         show(one, "app");
+        files.logs.mkdirs();
+        AppFiles.write(new File(files.logs, "app.log"),
+                       new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) +
+                           " " + text + "\n",
+                       true);
     }
 
     /** The new lines of a log since the last read; a line counts once its newline is there. */
