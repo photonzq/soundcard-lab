@@ -42780,8 +42780,9 @@ while the app links Android's own `libz.so` and ships no zlib.
 `packaging/web_licenses.cmake` therefore takes an optional zlib flag, `WITH_ZLIB` in script mode and an eighth argument
 of its two functions, which defaults to the HDF5 flag, so that the computers' packages carry what they carried. Run as
 a script on the Linux test computer, with `-DWITH_PFFFT=ON -DWITH_HDF5=ON -DWITH_ZLIB=OFF` it wrote HDF5's two texts
-and PFFFT's without zlib's, and with HDF5, FFTW and zlib-ng it wrote zlib's text as before. Adding `-DWITH_ZLIB=OFF`
-to the call in `build_apk.sh` is the app's session's, and BUILDING.md lists it among the limits until then.
+and PFFFT's without zlib's, and with HDF5, FFTW and zlib-ng it wrote zlib's text as before. The app's session has
+added `-DWITH_ZLIB=OFF` to the call in `build_apk.sh` (b421a0e6): the APK's licences hold 13 texts with HDF5's two and
+without zlib's, as its run on the Linux test computer showed, and BUILDING.md's limit on it is gone.
 
 **The protocol written.** BUILDING.md gains the section "A build for Android phones": the build computer's setup once
 (the distribution's tools, the SDK's command-line tools, the SDK's packages with their licences, which the person who
