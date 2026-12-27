@@ -106,6 +106,13 @@ std::vector<std::complex<double>> pz_expand(const std::vector<std::complex<doubl
 // iteration. Returns false if a value is not finite or the iteration does not converge in 30 n steps.
 bool pz_eigenvalues(std::vector<double> a, size_t n, std::vector<std::complex<double>>* ev);
 
+// The matrix exponential exp(A) of the real n x n matrix a (row-major) into *out, by A. H. Al-Mohy & N. J. Higham's
+// scaling and squaring algorithm as SciPy's scipy.linalg.expm implements it (pz_fit.cpp; framework_plan.md, Section
+// 167.7). If given, *m receives the degree of the Pade approximant (3, 5, 7, 9 or 13; 0 for a diagonal matrix, whose
+// entries are exponentiated directly) and *s the number of squarings. False if n is 0, a has not n * n entries, or the
+// Pade denominator is singular (only when a is not finite).
+bool pz_expm(const std::vector<double>& a, size_t n, std::vector<double>* out, int* m = nullptr, int* s = nullptr);
+
 // One reweighted orthonormal fit (Eqs. 450 to 453, at most 30 passes of Eq. 451), as pzfit_reference.linear_fit:
 // the roots in hertz, grouped and ordered (real roots alone, pairs as upper then lower, by modulus), and the gain
 // of least weighted squares for them. w are the weights (1 / sigma^2 for SNR weights).
