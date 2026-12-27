@@ -39,10 +39,11 @@ globalThis.ScmBandLimit = (() => {
 
     // One half-band step on points a unit apart: the points from x[H - 1] to x[n - H] and the half points between them,
     // 2k - 1 of them for k = n - 2H + 1, the first at x[H - 1]; null when there are too few.
-    function step(x, w) {
+    function step(x, w, buffer) {
         const H = w.length, n = x.length, k = n - 2 * H + 1;
         if (k < 2) return null;
-        const out = new Float64Array(2 * k - 1);
+        const length = 2 * k - 1;
+        const out = buffer && buffer.length === length ? buffer : new Float64Array(length);
         for (let i = 0; i < k; i++) {
             const p = H - 1 + i;
             out[2 * i] = x[p];
@@ -56,11 +57,15 @@ globalThis.ScmBandLimit = (() => {
     }
 
     // The grid of eight points a frame of samples x (the first at time x0, dx apart): {y, t0, dt}, or null.
-    function grid(x, x0, dx) {
+    // Only the intermediate stages may alias scratch storage. The final grid
+    // belongs to this channel and survives reconstruction of the other channels.
+    function grid(x, x0, dx, scratch) {
         let s = x, off = 0, unit = 1;
-        for (const w of STEPS) {
-            const out = step(s, w);
+        for (let i = 0; i < STEPS.length; i++) {
+            const w = STEPS[i], reuse = scratch && i < STEPS.length - 1;
+            const out = step(s, w, reuse && scratch[i]);
             if (!out) return null;
+            if (reuse) scratch[i] = out;
             off += (w.length - 1) * unit;
             unit /= 2;
             s = out;

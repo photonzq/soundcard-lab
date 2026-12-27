@@ -1108,13 +1108,31 @@ function scopePath(P, X, Y, f, d, dots) {
     }
 }
 
+// The wide frame owns the final grids. They expire with its samples, even when
+// the next frame has exactly the same size. Bound retained grids on long X-Y
+// acquisitions. A channel over budget still uses the same full reconstruction.
+const scopeScratch = [];
+const SCOPE_GRID_BYTES = 32 * 1024 * 1024;
+function scopeGrid(f, ch) {
+    const w = f.wide;
+    if (!w.grids) { w.grids = []; w.gridBytes = 0; }
+    if (w.grids[ch] !== undefined) return w.grids[ch];
+    const data = w.data.subarray(ch * w.points, (ch + 1) * w.points);
+    const g = globalThis.ScmBandLimit.grid(data, w.x0, f.dx, scopeScratch);
+    if (!g || w.gridBytes + g.y.byteLength <= SCOPE_GRID_BYTES) {
+        w.grids[ch] = g;
+        if (g) w.gridBytes += g.y.byteLength;
+    }
+    return g;
+}
+
 // The path of channel ch of a scope frame f sent with frames beyond each end of its span (f.wide; interfaces.md, Sections
 // 8 and 9.13): the band-limited waveform the samples stand for (bandlimit.js), two points a pixel from t0 to t1 (s), the
 // part of the span the plot shows. False, and no path, when the frame is too short for the steps.
 function scopeCurvePath(P, X, Y, f, ch, t0, t1) {
-    const c = P.ctx, w = f.wide;
+    const c = P.ctx;
     c.beginPath();
-    const g = globalThis.ScmBandLimit.grid(w.data.subarray(ch * w.points, (ch + 1) * w.points), w.x0, f.dx);
+    const g = scopeGrid(f, ch);
     if (!g) return false;
     const [ra, rb] = globalThis.ScmBandLimit.reach(g);
     const a = Math.max(t0, f.x0, ra), b = Math.min(t1, f.x0 + (f.points - 1) * f.dx, rb);

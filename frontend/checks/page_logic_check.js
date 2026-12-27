@@ -1488,6 +1488,14 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
             elements["sdraw"].value = was;
             return {line: sctx.calls.lineTo, rect: sctx.calls.rect, stroke: sctx.calls.stroke, fill: sctx.calls.fill};
         };
+        const firstGrid = sandbox.scopeGrid(f, 0), firstValue = firstGrid.y[17];
+        const secondGrid = sandbox.scopeGrid(f, 1);
+        check("scope grids survive the next channel and a held redraw",
+              firstGrid !== secondGrid && sandbox.scopeGrid(f, 0) === firstGrid && firstGrid.y[17] === firstValue ? 1 : 0, 1, 0);
+        const next = {dx, wide: {data: new Float32Array(wide.length), x0: f.wide.x0, points: all}};
+        const freshGrid = sandbox.scopeGrid(next, 0);
+        check("same-size replacement uses new samples without overwriting the old grid",
+              freshGrid !== firstGrid && freshGrid.y[17] === 0 && firstGrid.y[17] === firstValue ? 1 : 0, 1, 0);
         const map = run("scopeMap"), pw = run("scopePlot").pw, X = t => (t - map.x0) / map.span * pw;
         const a = Math.max(map.x0, t0), b = Math.min(map.x0 + map.span, t0 + (n - 1) * dx);
         const per = Math.max(2, Math.ceil(2 * Math.abs(X(b) - X(a))) + 1);  // the curve's points a channel
