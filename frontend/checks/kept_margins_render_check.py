@@ -130,6 +130,19 @@ async def xy(cdp, base, out, tag, shoot):
         zr.check(f"{tag}: X-Y window drew the trace", False, "nothing drawn")
         return
     await measure(cdp, out, tag, "plot", "draw()", "xy", shoot)
+    reused = await cdp.js("""(() => {
+        const old = converted, stats = old.stats;
+        draw();
+        if (!stats || converted !== old || converted.stats !== stats) return false;
+        // Same length, new samples. Keep the storage but recompute both statistics.
+        const n = trace.points, data = new Float32Array(n * 2);
+        for (let i = 0; i < n; ++i) { data[i] = i; data[n + i] = -i; }
+        takeTrace({...trace, data});
+        draw();
+        return converted !== old && converted.xv === old.xv && converted.stats !== stats &&
+               Math.abs(converted.stats.r + 1) < 1e-12;
+    })()""")
+    zr.check(f"{tag}: X-Y redraw reuses statistics and new samples replace them", reused, str(reused))
 
 
 async def browse(args, out, base):

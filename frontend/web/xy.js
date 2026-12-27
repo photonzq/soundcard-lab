@@ -173,7 +173,7 @@ const refreshY = scaleControl("xy-y-scale", scaleOptions("y"));
 
 // The ranges before any zoom: by hand (the side panel's four values), or each axis Auto (autoRange over the trace) or
 // ±v as the heading sets it; then equal scales where asked and both axes share one unit.
-function homeRanges(xv, yv, ux, uy) {
+function homeRanges(samples, ux, uy) {
     const asked = $("xy-scale").value === "equal", equal = asked && ux === uy;
     let x, y;
     if (byHand()) {
@@ -188,7 +188,10 @@ function homeRanges(xv, yv, ux, uy) {
         if (key !== autoKey) { autoX = autoY = null; autoKey = key; }
         const vx = equal ? scaleEq : scaleX, vy = equal ? scaleEq : scaleY;
         if (vx === "auto" || vy === "auto") {
-            const bx = bounds(xv), by = bounds(yv);
+            // Keep the sample bounds. The axes still follow Auto hysteresis,
+            // manual settings and the current aspect ratio on every draw.
+            if (!samples.bounds) samples.bounds = [bounds(samples.xv), bounds(samples.yv)];
+            const [bx, by] = samples.bounds;
             if (!bx || !by) return {error: "The trace holds no finite value."};
             autoX = autoRange(bx[0], bx[1], autoX);
             autoY = autoRange(by[0], by[1], autoY);
@@ -350,6 +353,23 @@ function showNote() {
     say("xy-message", openerNote || unitsNote);
 }
 
+// A persistence fade can paint the same trace many times. Keep just one pair
+// and reuse its storage on the next acquisition, even if the axes have changed.
+let converted;
+function traceSamples(xi, yi, kx, ky) {
+    const n = trace.points, prev = converted;
+    if (prev && prev.trace === trace && prev.xi === xi && prev.yi === yi && prev.kx === kx && prev.ky === ky)
+        return prev;
+    const reuse = prev && prev.xv.length === n;
+    const xv = reuse ? prev.xv : new Float64Array(n), yv = reuse ? prev.yv : new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+        xv[i] = trace.data[xi * n + i] * kx;
+        yv[i] = trace.data[yi * n + i] * ky;
+    }
+    converted = {trace, xi, yi, kx, ky, xv, yv};
+    return converted;
+}
+
 function draw() {
     const P = plot, c = P.ctx;
     if (!P.visible) return;
@@ -387,16 +407,12 @@ function draw() {
         scaleX = scaleY = scaleEq = "auto";
         scaleUnits = `${ux}|${uy}`;
     }
-    const xv = new Float64Array(n), yv = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-        xv[i] = trace.data[xi * n + i] * kx;
-        yv[i] = trace.data[yi * n + i] * ky;
-    }
+    const samples = traceSamples(xi, yi, kx, ky), {xv, yv} = samples;
     if (holdPending && gradeOn() && home) {  // the persistence turned on: hold the ranges of the last draw
         holdAxes();
         holdPending = false;
     }
-    const hr = homeRanges(xv, yv, ux, uy);
+    const hr = homeRanges(samples, ux, uy);
     if (hr.error) { nothing(hr.error); return; }
     const first = home === null;
     home = hr;
@@ -453,7 +469,7 @@ function draw() {
         say("xy-stats", "");
         unitsNote = hr.unitsDiffer ? "Equal scales need one unit on both axes; these axes keep their own." : "";
         showNote();
-    } else showStats(xv, yv, n, px, py, hr);
+    } else showStats(samples, n, hr);
     showGrade();
     cursorText();
     refreshX();
@@ -464,7 +480,8 @@ function draw() {
 // The trace's frames and span, the rms of each axis about its mean and their correlation coefficient
 // r = sum(dx dy) / sqrt(sum(dx^2) sum(dy^2)), which for two sines of one frequency is the cosine of their phase
 // difference.
-function showStats(xv, yv, n, px, py, hr) {
+function traceStats({xv, yv}, n) {
+    // Centre in a second pass to preserve small variations on a large DC level.
     let mx = 0, my = 0;
     for (let i = 0; i < n; i++) { mx += xv[i]; my += yv[i]; }
     mx /= n; my /= n;
@@ -474,9 +491,14 @@ function showStats(xv, yv, n, px, py, hr) {
         sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
     }
     const r = sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : NaN;
+    return {rmsX: Math.sqrt(sxx / n), rmsY: Math.sqrt(syy / n), r};
+}
+
+function showStats(samples, n, hr) {
+    if (!samples.stats) samples.stats = traceStats(samples, n);
+    const {rmsX, rmsY, r} = samples.stats;
     const span = n * trace.dx, t = Engineering.time(span);
     say("xy-trace", `${n} frames, ${(span / t.scale).toPrecision(4)} ${t.unit}`);
-    const rmsX = Math.sqrt(sxx / n), rmsY = Math.sqrt(syy / n);
     const rx = CalUnits.prefix(rmsX, unitOf("x")), ry = CalUnits.prefix(rmsY, unitOf("y"));
     say("xy-stats", `rms X ${(rmsX / rx.scale).toPrecision(4)} ${rx.unit}, Y ${(rmsY / ry.scale).toPrecision(4)} ${ry.unit}` +
         (Number.isFinite(r) ? `, r = ${r.toFixed(4).replace(/^-(0\.0+)$/, "$1")}` : ""));
