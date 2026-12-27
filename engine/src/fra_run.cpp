@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <memory>
 #include <new>
@@ -91,7 +92,15 @@ bool read_window(const FraRun& run, const StreamViews& stream, uint64_t first, u
     const double remaining = end > written ? static_cast<double>(end - written) / stream.hdr->sample_rate : 0;
     const auto deadline = Clock::now() + std::chrono::duration<double>(remaining + 3.0);
     while (ring_write_count(&stream.ring) < end) {
-        if (stopped(run) || Clock::now() >= deadline) return false;
+        if (stopped(run)) return false;
+        if (Clock::now() >= deadline) {  // the thread that writes the stream may be stalled: on the console
+            std::printf("FRA: a stream had written %llu of the %llu frames a step needs, 3 s after they were due; "
+                        "the render or capture thread that writes it may be stalled, or the device lost\n",
+                        static_cast<unsigned long long>(ring_write_count(&stream.ring)),
+                        static_cast<unsigned long long>(end));
+            std::fflush(stdout);
+            return false;
+        }
         std::this_thread::sleep_for(4ms);
     }
     if (stopped(run)) return false;
@@ -129,6 +138,11 @@ uint64_t await_output(FraRun& run, const GenCommandQueue& queue, uint64_t ticket
     const auto deadline = Clock::now() + 3s;
     while (queue.fra_ticket.load(std::memory_order_acquire) != ticket) {
         if (stopped(run) || Clock::now() >= deadline) {
+            if (!stopped(run)) {  // a render thread that takes no change for 3 s may be stalled: on the console
+                std::printf("FRA: the render thread took no start of the excitation within 3 s; it may be stalled, "
+                            "or the output stopped\n");
+                std::fflush(stdout);
+            }
             finish(run, FRA_FAILED, "The output did not start.");
             return UINT64_MAX;
         }
