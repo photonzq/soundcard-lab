@@ -23,6 +23,7 @@
 #include "modules.h"
 #include "record_files.h"
 #include "trigger_events.h"
+#include "shm.h"
 
 #ifndef _WIN32
 #include <unistd.h>
@@ -440,6 +441,18 @@ void check_event_stream(const char* label, const std::string& sidecar, int64_t f
 }  // namespace
 
 int main() {
+#if defined(__ANDROID__)
+    // The recorder program, a process of its own, reaches the stand-in engine's regions through the hub, which this
+    // check opens on Android as the engine does (shm.h; framework_plan.md, Section 159.17).
+    char hub_err[256];
+    if (!shm_serve_start(hub_err, sizeof(hub_err))) {
+        std::printf("  FAIL the hub: %s\n1 failed\n", hub_err);
+        return 1;
+    }
+    struct HubStop {
+        ~HubStop() { shm_serve_stop(); }
+    } hub_stop;
+#endif
     std::printf("checks of recording on a trigger (recording.md, Section 7)\n");
     check_join();
     check_arming();

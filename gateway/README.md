@@ -242,14 +242,18 @@ scripts (`packaging/build_deps_windows.cmd`, `packaging/build_deps_linux.sh`) do
 
 ## CivetWeb
 
-`third_party/civetweb` is CivetWeb 1.16 (MIT licence, its `LICENSE.md` beside it) with one local change: the option
-`tcp_notsent_lowat`, which `accept_new_connection` in `civetweb.c` sets on every accepted connection, after
+`third_party/civetweb` is CivetWeb 1.16 (MIT licence, its `LICENSE.md` beside it) with two local changes. The first is
+the option `tcp_notsent_lowat`, which `accept_new_connection` in `civetweb.c` sets on every accepted connection, after
 `tcp_nodelay` (a block marked "Local change of the sound-card gateway", the option's line in `config_options` and its
 entry in the enum before it). A number of bytes above 0 sets TCP_NOTSENT_LOWAT where the system has it (Linux, macOS)
 and the send buffer's size (SO_SNDBUF) elsewhere (Windows); no value or 0 leaves the system's own. The gateway passes
-`--tcp-unsent` to it. A newer CivetWeb needs the change made again. CivetWeb is built with `USE_IPV6`, which builds in
-its IPv6 listening; the gateway uses it only when asked (`--ipv6`, or an IPv6 address in `--host`;
-`src/listen_address.h` writes CivetWeb's `listening_ports` from the two options).
+`--tcp-unsent` to it. The second leaves CivetWeb's `run_as_user` out of the Android build: `set_uid_option` and its
+call in `mg_start` (each guard marked "Local change of the sound-card gateway") would call `setgid`, `setgroups` and
+`setuid`, whose system calls Android's seccomp filter forbids to apps (notes/framework/framework_plan.md, Section
+159.27); the gateway never sets `run_as_user`, and an app cannot change its user. A newer CivetWeb needs both changes
+made again. CivetWeb is built with `USE_IPV6`, which builds in its IPv6 listening; the gateway uses it only when asked
+(`--ipv6`, or an IPv6 address in `--host`; `src/listen_address.h` writes CivetWeb's `listening_ports` from the two
+options).
 
 ## Style
 

@@ -113,7 +113,35 @@ static std::string default_web() {
     return "web";
 }
 
+#if defined(SCM_PROGRAM_LIBRARY)
+// The app's Stop (framework_plan.md, Section 159.23): what the signal thread of stop_on_signals does on SIGINT or
+// SIGTERM. In an app's process the threads that Android started do not block those signals, so a signal sent to the
+// process would end it at once, without the gateway's own stop; the gateway's service calls this instead.
+extern "C" void scm_gateway_stop() {
+    gw_lock();
+    G->quit = true;
+    gw_unlock();
+}
+#if defined(__ANDROID__)
+// The announcement through the app (announce_android.cpp; framework_plan.md, Section 159.37; interfaces.md, Section
+// 27.8): the request standing, which the gateway's service registers with NsdManager, and the registration's outcome.
+extern "C" int scm_gateway_announce_request(char* name, int capacity) {
+    return announce_android_request(name, capacity);
+}
+extern "C" void scm_gateway_announce_outcome(int kind, const char* got, const char* reason) {
+    announce_android_outcome(kind, got, reason);
+}
+#endif
+#endif
+
+// The program. Android's app loads the gateway as a shared library, which has no main, and its gateway service calls the
+// program as scm_gateway_main on a thread of the gateway's own process (framework_plan.md, Section 159.10); everywhere
+// else, the program from adb's shell on Android included, it is main as before.
+#if defined(SCM_PROGRAM_LIBRARY)
+extern "C" int scm_gateway_main(int argc, char** argv) {
+#else
 int main(int argc, char** argv) {
+#endif
     crash_report_install();  // a crash's exception and stack on the error output, best effort (crash_report.h)
     // Every network interface by default, so that other computers and phones open the page; --local-only (or --host
     // 127.0.0.1) keeps it to this computer (interfaces.md, Section 8.9).

@@ -1172,7 +1172,14 @@ static int record_main(std::vector<Option>* opts) {
     return code;
 }
 
+// The program. Android's app loads the recorder as a shared library, which has no main, and its recorder service calls
+// the program as scm_recorder_main on a thread of the recorder's own process (framework_plan.md, Section 159.10);
+// everywhere else, the program from adb's shell on Android included, it is main as before.
+#if defined(SCM_PROGRAM_LIBRARY)
+extern "C" int scm_recorder_main(int argc, char** argv) {
+#else
 int main(int argc, char** argv) {
+#endif
     crash_report_install();  // a crash's exception and stack in the log, best effort (crash_report.h)
     std::vector<std::string> args;
 #ifdef _WIN32

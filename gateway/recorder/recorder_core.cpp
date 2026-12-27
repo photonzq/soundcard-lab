@@ -127,11 +127,13 @@ void rec_add_anchor(StreamRecorder* r, const RecTimeAnchor& a) {
 }
 
 // Whether the system keeps its clock synchronized: on Linux from adjtimex (TIME_ERROR or STA_UNSYNC: not
-// synchronized); not known on Windows. The kernel's error estimate (esterror) is left out: systemd-timesyncd, Ubuntu's
-// time service, leaves it at 0, which would read as no error.
+// synchronized); not known on Windows, and not on Android, where an app may not call adjtimex: the seccomp filter of
+// every app's process forbids it (AOSP bionic, SECCOMP_BLOCKLIST_APP.TXT, line 33), and the kernel answers the call
+// with SIGSYS, which ends the process (framework_plan.md, Section 159.27). The kernel's error estimate (esterror) is
+// left out: systemd-timesyncd, Ubuntu's time service, leaves it at 0, which would read as no error.
 static void clock_sync(int* state) {
     *state = -1;
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__ANDROID__)
     struct timex tx = {};
     const int s = adjtimex(&tx);
     if (s < 0) return;

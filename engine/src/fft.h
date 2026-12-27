@@ -4,8 +4,9 @@
 // numpy.fft. The double-precision transform (FftRealD), which the spectra, the FRA and the filters use, is FFTW 3.3.10
 // (GPL-2.0-or-later) in a build that links it (SCM_FFTW: the static FFTW of the dependency folder, BUILDING.md),
 // oneMKL (Intel Simplified Software License) in a build that links it instead (SCM_MKL: its single dynamic library
-// mkl_rt, BUILDING.md; framework_plan.md, Section 94), and pocketfft otherwise; they agree to within a few units of the
-// last bit (framework_plan.md, Section 73).
+// mkl_rt, BUILDING.md; framework_plan.md, Section 94), PFFFT (BSD-style) for its lengths with pocketfft for the
+// others in the Android build (SCM_PFFFT: third_party/pffft; framework_plan.md, Section 159.34), and pocketfft
+// otherwise. FFTW, oneMKL and pocketfft agree to within a few units of the last bit (framework_plan.md, Section 73).
 //
 // FFTW chooses its algorithm by a planner, which can measure: time the candidate algorithms on this computer and keep
 // the fastest, about 0.1 s at a few thousand points and 10 to 13 s at 524288. Only the program fft_wisdom measures

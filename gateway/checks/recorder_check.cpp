@@ -14,6 +14,7 @@
 #include "record_files.h"
 #include "record_web.h"
 #include "recorder_core.h"
+#include "shm.h"
 
 #ifndef _WIN32
 #include <sys/mman.h>
@@ -95,7 +96,7 @@ struct StandIn {
         state_write(ctl.state, &state);
         // Creating the fixed mapping fails if a real engine owns it. Its contents are never replaced.
         const std::string dir_name = name_prefix() + "-engine";
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__ANDROID__)  // Android's regions have no names to outlive them
         // On Linux the directory's name outlives its engine (shm.h): remove it when that engine no longer runs.
         SharedMapping old{};
         char why[160];
@@ -238,8 +239,10 @@ void check_time(yyjson_val* side, int64_t first_index) {
     check("time: the packet clock named, in 100 ns, UTC from 1601",
           yyjson_is_obj(t) && str(t, "clock") == clock_name && str(t, "units") == "100 ns" &&
               str(t, "utc_epoch") == "1601-01-01T00:00:00Z");
-#ifdef _WIN32
-    check("time: synchronization not known on Windows (null)", yyjson_is_null(yyjson_obj_get(t, "synchronized")));
+#if defined(_WIN32) || defined(__ANDROID__)
+    // not known on Windows, nor on Android, whose apps may not call adjtimex (recorder_core.cpp, clock_sync)
+    check("time: synchronization not known on Windows and Android (null)",
+          yyjson_is_null(yyjson_obj_get(t, "synchronized")));
 #else
     check("time: synchronization from adjtimex (true or false)", yyjson_is_bool(yyjson_obj_get(t, "synchronized")));
 #endif
@@ -409,6 +412,18 @@ void exercise_overrun(const std::string& folder) {
 }  // namespace
 
 int main(int argc, char** argv) {
+#if defined(__ANDROID__)
+    // The recorder program, a process of its own, reaches the stand-in engine's regions through the hub, which this
+    // check opens on Android as the engine does (shm.h; framework_plan.md, Section 159.17).
+    char hub_err[256];
+    if (!shm_serve_start(hub_err, sizeof(hub_err))) {
+        std::printf("  FAIL the hub: %s\n1 failed\n", hub_err);
+        return 1;
+    }
+    struct HubStop {
+        ~HubStop() { shm_serve_stop(); }
+    } hub_stop;
+#endif
     const auto nonce = static_cast<uint64_t>(mono_seconds() * 1e6);
     const auto unique = "scm-recorder-check-" + std::to_string(nonce);
     const auto temp = fs::temp_directory_path() / unique;

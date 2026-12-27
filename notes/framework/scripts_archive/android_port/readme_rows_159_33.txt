@@ -1,0 +1,2 @@
+| `android_port/section159_33.md` | Plan Section 159.33 as committed, inserted by `insert_subsection159.py`: PFFFT's lengths, $2^a 3^b 5^c$ with $a \geq 5$, against the program's calls of `fft_reald_create` and `fft_reald_create_reused`, sorted into the transforms that run continuously (powers of two), those rounded up to a power of two in the code, and those of any length that pocketfft would keep. | Historical |
+| `android_port/readme_rows_159_33.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |

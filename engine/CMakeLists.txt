@@ -124,8 +124,11 @@ target_include_directories(engine_core SYSTEM PUBLIC third_party/pocketfft)
 option(ENGINE_FFTW "Use the static FFTW found through FFTW3_ROOT for the double-precision transforms" OFF)
 # oneMKL instead, linked dynamically, found through MKL_ROOT (cmake/scm_mkl.cmake; framework_plan.md, Section 94).
 option(ENGINE_MKL "Use oneMKL, dynamically linked, found through MKL_ROOT, instead of FFTW" OFF)
-if(ENGINE_FFTW AND ENGINE_MKL)
-    message(FATAL_ERROR "ENGINE_FFTW and ENGINE_MKL: the double-precision transform is one or the other")
+# PFFFT for its lengths with pocketfft for the others, the Android build's choice (third_party/pffft, BSD-style licence;
+# cmake/scm_pffft.cmake; framework_plan.md, Section 159.34): AArch64 only, where its NEON code takes any alignment.
+option(ENGINE_PFFFT "Use PFFFT (AArch64 only) for its lengths and pocketfft for the others" OFF)
+if((ENGINE_FFTW AND ENGINE_MKL) OR (ENGINE_PFFFT AND (ENGINE_FFTW OR ENGINE_MKL)))
+    message(FATAL_ERROR "ENGINE_FFTW, ENGINE_MKL and ENGINE_PFFFT: the double-precision transform is one of them")
 endif()
 if(ENGINE_FFTW)
     find_package(FFTW3 CONFIG REQUIRED)
@@ -135,6 +138,12 @@ if(ENGINE_FFTW)
 elseif(ENGINE_MKL)
     include(cmake/scm_mkl.cmake)
     scm_link_mkl(engine_core)
+elseif(ENGINE_PFFFT)
+    include(cmake/scm_pffft.cmake)
+    scm_add_pffft(engine_pffft "${CMAKE_CURRENT_SOURCE_DIR}/third_party/pffft")
+    target_compile_definitions(engine_core PUBLIC SCM_PFFFT)
+    target_link_libraries(engine_core PUBLIC engine_pffft)
+    message(STATUS "Engine FFT: PFFFT 1.3.2 for its lengths, pocketfft for the others")
 else()
     message(STATUS "Engine FFT: pocketfft")
 endif()
@@ -146,6 +155,13 @@ if(WIN32)
     add_library(engine_platform STATIC src/platform_win.cpp src/shm_win.cpp src/engine_host.cpp src/engine_dir.cpp
                 src/crash_report.cpp)
     target_link_libraries(engine_platform PUBLIC engine_core ole32 dbghelp)
+elseif(ANDROID)
+    # Android (framework_plan.md, Sections 159.9 and 159.10): bionic has no POSIX shared-memory objects and no separate
+    # librt, so the mappings are ASharedMemory regions (shm_android.cpp, libandroid); the crash report names each
+    # frame's module through dladdr (libdl).
+    add_library(engine_platform STATIC src/platform_posix.cpp src/shm_android.cpp src/engine_host.cpp
+                src/engine_dir.cpp src/crash_report.cpp)
+    target_link_libraries(engine_platform PUBLIC engine_core android ${CMAKE_DL_LIBS})
 else()
     add_library(engine_platform STATIC src/platform_posix.cpp src/shm_posix.cpp src/engine_host.cpp src/engine_dir.cpp
                 src/crash_report.cpp)
@@ -175,6 +191,27 @@ if(WIN32)
 
     add_executable(engine apps/engine_main.cpp)
     target_link_libraries(engine PRIVATE engine_win)
+elseif(ANDROID)
+    # The Android audio layer (framework_plan.md, Sections 159.9 and 159.13): AAudio behind audio.h (aaudio_stream.h),
+    # libaaudio from API 26, the phone's default devices. No system effects to switch (sysfx_none.cpp) and no input
+    # controls (input_controls_none.cpp); the output's volume and the input's effects as the app reports them
+    # (android_reports.cpp, Section 159.28).
+    add_library(engine_android STATIC
+        src/aaudio_stream.cpp
+        src/android_reports.cpp
+        src/sysfx_none.cpp
+        src/input_controls_none.cpp
+        src/device_list.cpp)
+    target_link_libraries(engine_android PUBLIC engine_platform aaudio)
+
+    # The engine twice (Section 159.10): a program for runs from adb's shell, and a shared library, libengine.so, which
+    # the app's engine service loads and whose entry function scm_engine_main it calls on a thread of its own process.
+    add_executable(engine apps/engine_main.cpp)
+    target_link_libraries(engine PRIVATE engine_android)
+    add_library(engine_library SHARED apps/engine_main.cpp)
+    target_compile_definitions(engine_library PRIVATE SCM_PROGRAM_LIBRARY)
+    set_target_properties(engine_library PROPERTIES OUTPUT_NAME engine)
+    target_link_libraries(engine_library PRIVATE engine_android)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The Linux audio layer (framework plan, Section 37): ALSA for both modes, the card's own PCM for exclusive use
     # and PipeWire's ALSA plugin (the PCM "default") for shared use. Needs ALSA's headers (libasound2-dev,

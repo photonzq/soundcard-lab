@@ -42,6 +42,8 @@ struct StreamConfig {
     ProcessingMode processing;  // shared mode: PROC_RAW (the zero default) or PROC_DEFAULT
     uint32_t rt_priority;    // Linux: the SCHED_FIFO priority of the loop's thread, 0 for normal scheduling. Windows
                              // raises the loop's thread to MMCSS's "Pro Audio" task instead and ignores it.
+    bool low_latency;        // Android: a shared stream in AAudio's low-latency performance mode (code 101, the
+                             // Settings dialog's checkbox, on by default); the other systems ignore it
 };
 
 // The volume settings of a stream's endpoint (interfaces.md Sections 22.1 and 27.4).

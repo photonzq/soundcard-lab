@@ -12,6 +12,7 @@
 #include <set>
 
 #include "civetweb.h"
+#include "file_time.h"
 #include "gw.h"
 #include "modules.h"
 #include "record_files.h"
@@ -198,8 +199,7 @@ int listing(mg_connection* conn, void*) {
         const auto& files = data.at(name);
         auto* row = yyjson_mut_arr_add_obj(d, rows);
         jset_str(d, row, "name", name);
-        const auto modified = std::chrono::clock_cast<std::chrono::system_clock>(time);
-        jset_num(d, row, "mtime", std::chrono::duration<double>(modified.time_since_epoch()).count());
+        jset_num(d, row, "mtime", fs_time_seconds(time));
         jset_bool(d, row, "running", running.contains(name));
         auto* listed = yyjson_mut_obj_add_arr(d, row, "files");
         auto* streams = yyjson_mut_obj_add_arr(d, row, "streams");

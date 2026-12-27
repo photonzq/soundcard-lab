@@ -16264,7 +16264,9 @@ check_acl(struct mg_context *phys_ctx, const union usa *sa)
 }
 
 
-#if !defined(_WIN32) && !defined(__ZEPHYR__)
+/* Local change of the sound-card gateway: no run_as_user on Android, where an app cannot change its user and the
+ * seccomp filter forbids setgid, setgroups and setuid to apps (gateway/README.md, "CivetWeb"). */
+#if !defined(_WIN32) && !defined(__ZEPHYR__) && !defined(__ANDROID__)
 static int
 set_uid_option(struct mg_context *phys_ctx)
 {
@@ -20967,7 +20969,8 @@ mg_start2(struct mg_init_data *init, struct mg_error_data *error)
 		return NULL;
 	}
 
-#if !defined(_WIN32) && !defined(__ZEPHYR__)
+	/* Local change of the sound-card gateway: no run_as_user on Android (set_uid_option, above). */
+#if !defined(_WIN32) && !defined(__ZEPHYR__) && !defined(__ANDROID__)
 	if (!set_uid_option(ctx)) {
 		const char *err_msg = "Failed to run as configured user";
 		/* Fatal error - abort start. */

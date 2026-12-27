@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The app around the programs (notes/framework/framework_plan.md, Sections 159.7, 159.10 and 159.23): one activity and
+  a service per program, each service in an Android process of its own. The package name here is the Java classes'
+  namespace; build_apk.sh gives the APK the application id chosen for it (aapt2 rename-manifest-package), so the class
+  names below are written in full. The versions (API 28 the lowest, 36 the target) come from build_apk.sh as well.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="scm.app">
+
+    <!-- The engine records from the microphone; the gateway serves the pages over the network. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The engine's foreground service and its types (Section 159.7; the types' permissions from API 34). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
+    <!-- The native libraries unpacked on installation, so that the services open them by name. -->
+    <application
+        android:label="Soundcard Lab Engine"
+        android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:theme="@android:style/Theme.DeviceDefault">
+
+        <activity
+            android:name="scm.app.MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name="scm.app.EngineService"
+            android:process=":engine"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaPlayback" />
+
+        <service
+            android:name="scm.app.GatewayService"
+            android:process=":gateway"
+            android:exported="false" />
+
+        <!-- The recorder's service, idle until a recording takes it, one recording at a time (Section 159.24). -->
+        <service
+            android:name="scm.app.RecorderService"
+            android:process=":recorder"
+            android:exported="false" />
+    </application>
+</manifest>

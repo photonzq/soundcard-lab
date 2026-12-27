@@ -14166,8 +14166,9 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
   https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/os/SchedulingPolicyService.java,
   https://source.android.com/docs/core/audio/latency/design
 - [AD16] Android Developers, `android.os.Process` (reference): THREAD_PRIORITY_AUDIO and THREAD_PRIORITY_URGENT_AUDIO,
-  priorities of the normal scheduler that applications should not normally take; read 25 December 2026.
-  https://developer.android.com/reference/android/os/Process
+  priorities of the normal scheduler that applications should not normally take; `killProcess`, limited to the
+  processes of the caller's own app and of packages sharing its user id, within the kernel's usual restrictions; read
+  25 December 2026. https://developer.android.com/reference/android/os/Process
 - [AD17] libusb, API reference, "Device handling and enumeration": `libusb_wrap_sys_device` (from libusb 1.0.23) and
   the option `LIBUSB_OPTION_NO_DEVICE_DISCOVERY`; and libusb's README for Android (`android/README` in libusb's
   source), which warns that wrapping a descriptor may stop working in a later Android version; read 25 December 2026.
@@ -14226,7 +14227,9 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
 - [AD33] Android Developers, "OpenSL ES" (NDK guide): OpenSL ES deprecated, its users pointed to Oboe; read
   25 December 2026. https://developer.android.com/ndk/guides/audio/opensl
 - [AD34] Android Developers, "Native APIs" (NDK guide): AAudio listed as the native audio API currently supported,
-  available since API 26; read 25 December 2026. https://developer.android.com/ndk/guides/stable_apis
+  available since API 26; libc, libm and libdl as the C library, and libandroid as the library of the Android native
+  application APIs, Memory among them; read 25 and 26 December 2026.
+  https://developer.android.com/ndk/guides/stable_apis
 - [AD35] Android Developers, `android.widget.Toast` (reference): LENGTH_LONG as a long period of time with no stated
   duration; toasts from the background rate-limited; two lines from Android 12 (API 31); custom toast views deprecated;
   read 25 December 2026. https://developer.android.com/reference/android/widget/Toast
@@ -14245,6 +14248,136 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
   its screen off, suspending network access and ignoring wake locks; the exemption list, whose apps keep the network
   and partial wake locks; the settings intent, and Google Play's limit on asking for the exemption directly; read
   25 December 2026. https://developer.android.com/training/monitoring-device-state/doze-standby
+- [AD40] Android Developers, "Processes and app lifecycle": the importance of a process, a foreground service ranking
+  its process among the visible ones, and a process that hosts a service bound by another with BIND_AUTO_CREATE
+  ranking at least as important as the binding process; read 25 December 2026.
+  https://developer.android.com/guide/components/activities/process-lifecycle
+- [AD41] LLVM, "libc++ C++20 Status" and "libc++ C++17 Status": P0718R2 (atomic `shared_ptr`) listed without a
+  status, P0355R7 (calendars and time zones, which brings `clock_cast`) as partial, and P0226R1 (the mathematical
+  special functions) as in progress; read 26 December 2026. https://libcxx.llvm.org/Status/Cxx20.html and
+  https://libcxx.llvm.org/Status/Cxx17.html
+- [AD42] ISO C++ working draft, [time.clock.file.members] (30.7.6.2): the type `file_clock` provides exactly one of two
+  sets of conversions, `to_sys` and `from_sys` or `to_utc` and `from_utc`; read 26 December 2026.
+  https://eel.is/c++draft/time.clock.file.members
+- [AD43] Android Open Source Project, the debugging page of source.android.com (docs/core/tests/debug), section "Crash
+  dumps and tombstones": signal handlers registered when a dynamically linked program starts, which on a crash write a
+  basic crash dump to the system's log and a tombstone to `/data/tombstones`; debuggerd before Android 8.0, crash_dump32
+  and crash_dump64 from 8.0; read 26 December 2026. https://source.android.com/docs/core/tests/debug
+- [AD44] Android Open Source Project, logd, `LogPermissions.cpp` and `LogReader.cpp` (system/logging, branch main): a
+  reading client counts as privileged when its user, its group or one of its supplementary groups is root, system or
+  log (`clientHasLogCredentials`); the security buffer only for the system user; a client without those credentials,
+  by the code's own comment, reads only its own log data; privileged clients with an app's user id pass a user-consent
+  step, and those below the first app id are exempt; read 26 December 2026.
+  https://android.googlesource.com/platform/system/logging/+/refs/heads/main/logd/LogPermissions.cpp
+- [AD45] Linux man-pages 6.20, unix(7) (dated 8 February 2026): SOCK_SEQPACKET a Unix-domain type since Linux 2.6.4,
+  connection-oriented, keeping message boundaries and order; an abstract address, with a null byte first in
+  `sun_path`, unconnected with the file system and gone once every reference to the socket is closed, its permissions
+  without meaning; SCM_RIGHTS passing references to open file descriptions, like dup(2), at most SCM_MAX_FD = 253 per
+  message; read 26 December 2026. https://man7.org/linux/man-pages/man7/unix.7.html
+- [AD46] Android Developers, Android NDK reference, AAudio (`aaudio/AAudio.h`): under AAudioStream_getState, "This
+  function will immediately return the state without updating the state. If you want to update the client state based
+  on the server state then call AAudioStream_waitForStateChange() with currentState set to AAUDIO_STREAM_STATE_UNKNOWN
+  and a zero timeout."; AAudioStream_waitForStateChange, "This will update the current client state."; under
+  AAudioStream_getFramesRead, "For an output stream, this will be advanced by the endpoint."; AAudioStream_getTimestamp,
+  stamps not valid until a short time after the start; AAudioStream_requestStart, a first fill of an output before the
+  start; read 26 December 2026. https://developer.android.com/ndk/reference/group/audio
+- [AD47] Android Open Source Project, AAudio's client library, frameworks/av, `media/libaaudio/src` (branch main):
+  `core/AudioStream.h` and `core/AudioStream.cpp` (`updateStateMachine` runs `processCommands` unless a data callback
+  is active, and `waitForStateChange` runs it first); `client/AudioStreamInternal.cpp` (`processCommands`, where the
+  service's time stamps and events are taken in; `requestStart_l`; `getTimestamp`, the last stamp taken in;
+  `isClockModelInControl`); `client/AudioStreamInternalPlay.cpp` (`processDataNow`, which runs `processCommands` first,
+  writes nothing while the clock model starts and sets a free-running endpoint's read count from the model;
+  `getFramesRead`; `prepareBuffersForStart`, which erases the buffer; `advanceClientToMatchServerPosition`);
+  `client/AudioStreamInternalCapture.cpp` (`processDataNow`, likewise); `client/IsochronousClockModel.cpp` (the
+  states starting, syncing and running); read 26 December 2026.
+  https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/media/libaaudio/src/
+- [AD48] Android Open Source Project, frameworks/av (branch main): `media/libaaudio/src/legacy/AudioStreamRecord.cpp`
+  (`getTimestamp` asks AudioRecord for its extended time stamp) and `AudioStreamLegacy.cpp` (`getBestTimestamp`, with a
+  commented-out debug line giving the server's and the kernel's positions and the location taken);
+  `media/libaudioclient/include/media/AudioTimestamp.h` (`ExtendedTimestamp::getBestTimestamp`: "the closest-to-hw
+  stage in the pipeline with a valid timestamp", the kernel's location before the server's);
+  `services/audioflinger/Threads.cpp` (`RecordThread::threadLoop`: the server's position grows by the frames read and
+  its time is `systemTime()` just after the read; the kernel's comes from the HAL's `getCapturePosition`, not for a
+  fast capture, and only when that succeeds with a later time); read 26 December 2026.
+  https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/
+- [AD49] Android Open Source Project, frameworks/base (branch main),
+  `services/core/java/com/android/server/am/ActivityManagerConstants.java`: the defaults by which Android restarts a
+  killed service, DEFAULT_SERVICE_RESTART_DURATION 1 s, DEFAULT_SERVICE_RESET_RUN_DURATION 60 s ("How long a service
+  needs to be running until it will start back at SERVICE_RESTART_DURATION after being killed"),
+  DEFAULT_SERVICE_RESTART_DURATION_FACTOR 4 (for "each time a service is killed before it has run for
+  SERVICE_RESET_RUN_DURATION") and DEFAULT_SERVICE_MIN_RESTART_TIME_BETWEEN 10 s; read 26 December 2026.
+  https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/services/core/java/com/android/server/am/ActivityManagerConstants.java
+- [AD50] Android Open Source Project, bionic (branch main), `libc/`: `SECCOMP_BLOCKLIST_APP.TXT` (line 2, "Note that the
+  resultant policy is applied only to zygote spawned processes."; lines 15, 17 and 30, `setgid(gid_t)`, `setuid(uid_t)`
+  and `setgroups(int, const gid_t*)` for lp64; line 33, `adjtimex(struct timex*) all`; line 39,
+  `syslog(int, char*, int) all`), `SECCOMP_BLOCKLIST_COMMON.TXT` (two entries), `SECCOMP_ALLOWLIST_COMMON.TXT` (line 12,
+  `gettid() all`), `SYSCALLS.TXT` (line 258, `__rt_sigprocmask:rt_sigprocmask`, all; line 322,
+  `klogctl:syslog(int, char*, int) all`), `seccomp/seccomp_policy.cpp` (`Disallow`, line 108: `SECCOMP_RET_TRAP`) and
+  `bionic/syslog.cpp` (`vsyslog`, line 86: the line written with `async_safe_format_log`); read 26 December 2026.
+  https://android.googlesource.com/platform/bionic/+/refs/heads/main/libc/
+- [AD51] The Linux kernel (branch master): `Documentation/userspace-api/seccomp_filter.rst`, "Return values",
+  `SECCOMP_RET_TRAP` ("sending a SIGSYS signal to the triggering task without executing the system call");
+  `scripts/syscall.tbl`, the common table of system calls from which arm64 takes its numbers
+  (`arch/arm64/kernel/Makefile.syscalls`): line 171, 135 `rt_sigprocmask`, and line 219, 178 `gettid`; read 26
+  December 2026. https://github.com/torvalds/linux/tree/master
+- [AD52] The Linux man-pages project, signal(7): SIGSYS, action "Core", "Bad system call (SVr4)"; "Core", "Default
+  action is to terminate the process and dump core"; read 26 December 2026.
+  https://man7.org/linux/man-pages/man7/signal.7.html
+- [AD53] LLVM project (branch main): `libcxx/src/verbose_abort.cpp` and `libcxxabi/src/abort_message.cpp` (on bionic,
+  "Show error in logcat." through `openlog` and `syslog`); `libcxxabi/src/cxa_guard_impl.h` (`PlatformThreadID`:
+  `syscall(SYS_gettid)`); `libunwind/src/UnwindCursor.hpp` (`isReadableAddr`: `syscall(SYS_rt_sigprocmask, ~0, addr,
+  nullptr, NSIG / 8)` with an invalid "how", the address unreadable when errno is EFAULT); read 26 December 2026.
+  https://github.com/llvm/llvm-project/tree/main
+- [AD54] Android Open Source Project, frameworks/base (branch main), `tools/aapt2/cmd/Link.h`, line 314: the switch
+  `--debug-mode`, "Inserts android:debuggable="true" in to the application node of the manifest"; read 26 December 2026.
+  https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/tools/aapt2/cmd/Link.h
+- [AD55] Android Open Source Project, system/core (branch main), `run-as/run-as.cpp`, lines 216 to 218: "Reject any
+  non-debuggable package.", `error(1, 0, "package not debuggable: %s", pkgname)`; read 26 December 2026.
+  https://android.googlesource.com/platform/system/core/+/refs/heads/main/run-as/run-as.cpp
+- [AD56] Android Developers, "Bound services overview": when the last client unbinds, the system destroys the service
+  unless it was started with `startService()`; read 26 December 2026.
+  https://developer.android.com/develop/background-work/services/bound-services
+- [AD57] Android Open Source Project, frameworks/base (branch main): `media/java/android/media/AudioManager.java`
+  (`getStreamVolumeDb`, line 1329: `IllegalArgumentException` for an invalid stream type, a volume index out of range
+  or an invalid output device type; minus infinity for a gain at or below `VOLUME_MIN_DB`, line 1300, -758.0f);
+  `services/core/java/com/android/server/audio/AudioService.java` (`getActiveRecordingConfigurations`, line 14220:
+  privileged only for the system's uid or `MODIFY_AUDIO_ROUTING`);
+  `services/core/java/com/android/server/audio/RecordingActivityMonitor.java` (`getActiveRecordingConfigurations`,
+  line 355: every active configuration, anonymized for a client that is not privileged, lines 366 and 367; the same
+  for the callbacks, line 247); `media/java/android/media/AudioRecordingConfiguration.java` (`anonymizedCopy`, line
+  159: the uid -1 and the package name empty, the session id, the source, the formats, the silencing and the effects
+  kept); `core/res/AndroidManifest.xml` (line 6579: `MODIFY_AUDIO_ROUTING`, "Not for use by third-party
+  applications.", the protection level `signature|privileged|role`);
+  `services/core/java/com/android/server/pm/permission/PermissionManagerServiceImpl.java`
+  (`grantRuntimePermissionInternal`, line 1343: a runtime or development permission, line 1405, or a role's permission
+  only where `mayManageRolePermission`, line 1660, finds the permission controller's package, else "is managed by
+  role", line 1409); read 27 December 2026. https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/
+- [AD58] Android Developers, AudioManager reference: `getStreamVolumeDb` (API 28), "Muting is reflected by a value of
+  Float.NEGATIVE_INFINITY."; read 27 December 2026.
+  https://developer.android.com/reference/android/media/AudioManager
+- [AD59] Android Open Source Project, frameworks/av (branch main), `media/libaaudio/include/aaudio/AAudio.h`: line
+  1478, "Note that allocating or setting a session ID may result in a stream with higher latency."; lines 1133 to
+  1135, a device's ID "could be obtained from the Java AudioManager", whose `getDevices()` gives `AudioDeviceInfo`
+  with `getId()`; lines 1137 to 1140, "It is possible that you may not get the device that you requested", the
+  actual id then from `AAudioStream_getDeviceId()`; read 27 December 2026. https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/media/libaaudio/include/aaudio/AAudio.h
+- [AD60] Android Open Source Project, packages/modules/Permission (branch main),
+  `PermissionController/res/xml/roles.xml`: the only roles that grant `MODIFY_AUDIO_ROUTING` (lines 939 and 987),
+  `android.app.role.SYSTEM_AMBIENT_AUDIO_INTELLIGENCE` (line 925) and `android.app.role.SYSTEM_AUDIO_INTELLIGENCE`
+  (line 972), each `systemOnly="true"`, `visible="false"` and `exclusive="true"`; read 27 December 2026.
+  https://android.googlesource.com/platform/packages/modules/Permission/+/refs/heads/main/PermissionController/res/xml/roles.xml
+- [AD61] Android Open Source Project, frameworks/base (branch main), `media/java/android/media/AudioManager.java`:
+  `registerAudioDeviceCallback` (line 8154) calls `broadcastDeviceListChange_sync` (line 8369) with the new callback's
+  handler, which sends it every connected device ("This is the callback for the registration, so send the current
+  list", line 8380); `MSG_DEVICES_CALLBACK_REGISTERED` and `MSG_DEVICES_DEVICES_ADDED` both call `onAudioDevicesAdded`
+  (lines 10403 to 10406); read 27 December 2026.
+  https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/media/java/android/media/AudioManager.java
+- [AD62] Android Developers: the `AudioDeviceInfo` reference (`getId`, "The internal device ID."; `getProductName`,
+  "The human-readable name of the audio device."; `getSampleRates`, "Note: an empty array indicates that the device
+  supports arbitrary rates."; the `TYPE_` constants and their descriptions), the `AudioManager` reference
+  (`registerAudioDeviceCallback`, API 23, "Registers an AudioDeviceCallback object to receive notifications of changes
+  to the set of connected audio devices.") and the `AudioDeviceCallback` reference (`onAudioDevicesAdded`, "Called by
+  the AudioManager to indicate that one or more audio devices have been connected."); read 27 December 2026.
+  https://developer.android.com/reference/android/media/AudioDeviceInfo
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
   integer; performance-counter time converted to 100-ns units; buffer flags).
   https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudiocaptureclient-getbuffer
@@ -40700,6 +40833,2795 @@ form; then the streams, the positions and the round trip on the built-in devices
 exists; and the same probe on the E2x2, where the digital loop of its channels 3 to 6 adds the sample-for-sample
 comparison of Section 159.4, step 1. Only then does the port start on a branch, with the backend's form settled by
 these answers rather than guessed.
+
+### 159.9 The port's code: three programs as today, an AAudio backend, the shared memory handed over, and a small app
+
+The user decided against the probe of Section 159.8: the port starts directly, on the branch `android-port`, since
+interruptions and battery drain show only in trials of the real code, and a probe's readings would describe the test
+phone rather than the program. The items of 159.8 serve as the checklist of those trials. This subsection lays out the
+code: what is new, what changes, the order of the work, and the choices that are the user's before it starts.
+
+**The process model, reconsidered.** Section 159.3 called one process the smallest change. A closer look at the code
+says otherwise. The engine's `main` keeps its state in 63 file-scope statics and stops on SIGINT or SIGTERM through
+`plat_init`; the gateway blocks both signals in every thread and takes them on a thread of its own (`stop_on_signals`
+in `gateway/src/main.cpp`); and the gateway starts the recorder as a program of its own beside its executable, with its
+output in the recording's log and in a session of its own, and watches it with `waitpid` (`gateway/src/record.cpp`). In
+one process every program would need a stop call in place of its signals, a second run would meet the statics of the
+first, and the recorder would become a thread with a log of its own; keeping the three programs as programs leaves all
+of that as it is. Three ways remain:
+
+- **Three programs, as today.** The engine, the gateway and the recorder are built as executables for arm64-v8a and
+  shipped in the app's native library folder under names that Android installs there (`libengine.so`,
+  `libgateway.so`, `librecorder.so`), with that folder unpacked on installation. The service starts the engine and
+  the gateway; the gateway starts the recorder as it does now, under its Android file name; Stop sends each program
+  SIGTERM, on which both stop today. The shared memory passes by descriptor through the engine's socket (Section
+  159.3). Running programs from the library folder is a common practice that no Google page endorses [AD24]: the one
+  dependency outside Android's documentation.
+- **Each program as a service in a process of its own.** The app declares a service per program, each in an Android
+  process of its own, which loads the program and calls its `main` on a thread; a signal to that process stops it as
+  today, and the shared memory passes as above. The recorder, though, can no longer be started with `posix_spawn`: the
+  gateway asks the app to start it, which takes glue in Java and in the gateway. Only documented mechanisms are used.
+- **One process with threads.** Documented as well, at the costs above.
+
+The first is the one recommended for the port: it changes the least of code that works today and keeps each program's
+stop and crash apart. The descriptor broker is the same code in the first two, so a move from the first to the second,
+should Android stop running programs from the library folder, keeps it.
+
+**What is new and what changes.**
+
+```
+android/                              new: the app and its build
+  AndroidManifest.xml                 permissions, the activity, the service (microphone, mediaPlayback)
+  java/.../MainActivity.java          Start, Stop, the console, the pages' address, a box for the screen
+  java/.../EngineService.java         the foreground service: unpacks the pages, starts and stops the programs,
+                                      reads their output into the console
+  res/                                the layout, the strings, the icon
+  build_apk.sh                        the APK from the built programs and the Java sources
+engine/src/aaudio_stream.h, .cpp      new: the backend behind audio.h, AAudio, the default devices first
+engine/src/audio.h                    an __ANDROID__ branch to aaudio_stream.h
+engine/src/shm_android.cpp            new: ASharedMemory objects, the engine's socket in the abstract namespace
+                                      with peer-credential checks, the clients' request for a descriptor
+engine/src/engine_dir.cpp             the directory through the socket on Android
+engine/src/platform_posix.cpp         small changes (no separate librt; the rest as on Linux)
+engine/src/crash_report.cpp           backtrace() from API 33, the NDK's unwinder below it
+engine/CMakeLists.txt                 an ANDROID branch: engine_android and the engine program
+engine/CMakePresets.json              android-arm64-release, on the NDK's CMake toolchain file
+gateway/CMakeLists.txt                on Android shm_android.cpp in ENGINE_SHARED, SCM_MDNS and HDF5 off
+gateway/CMakePresets.json             android-arm64-release
+gateway/src/record.cpp                the recorder's file name on Android
+build_android.sh                      new: the three programs with the NDK, then the APK
+```
+
+Not built for Android: the launcher, which the service replaces; the tools that `tool_run_posix.cpp` runs; the ALSA
+and Windows backends. The service sets `HOME` and the `XDG_` variables of the programs' environment to the app's own
+folders, so that the gateway's folders (`record_files.cpp`) and the engine's FFT wisdom (`fft.cpp`) work as on Linux
+without a change, and passes the pages' folder with `--web`.
+
+**The backend.** It keeps the engine's own capture, render and duplex loops, as the ALSA backend does: each loop reads
+or writes its AAudio stream blocking, with a timeout, and hands each packet to the ingest with the stream's frame
+position and the time of AAudio's time stamp on CLOCK_MONOTONIC, in 100 ns [AD8]. The exclusive mode asks AAudio for
+an exclusive stream and reports the mode granted. The device list starts with the default input and output, and lists
+devices through Java's AudioManager later. AAudio's data callback stays the alternative, should trials show gaps in the
+engine's own loops.
+
+**The build.** The NDK's CMake toolchain file, through the presets above, builds the three programs as
+position-independent executables for arm64-v8a, with pocketfft and without HDF5, zlib-ng or FFTW at first, on the Linux test computer.
+The APK comes either from Android's Gradle build, the usual way, or from a script that compiles the two Java classes
+with the JDK, converts them with d8, links the manifest and the resources with aapt2, adds the three programs under
+`lib/arm64-v8a`, and aligns and signs the package; the script needs nothing beyond the NDK, the platform and the build
+tools on the Linux test computer.
+
+**The order of the work.**
+
+1. The three programs built for the phone, with the engine's and the gateway's checks that need no device run over
+   adb.
+2. The backend, with the engine on the phone's default devices, started from the shell if the shell may capture, or
+   from the app.
+3. The descriptor broker, with the gateway attached to the engine and the pages opened from the computer.
+4. The app: Start, Stop, the console, the service, and the recorder.
+5. The trials, with the list of Section 159.8: interruptions, the battery, long runs.
+
+**The user's choices before the work starts.**
+
+- The process model, three programs recommended.
+- The APK's build, Gradle or the script; the script is recommended, since it needs nothing beyond the setup of the Linux test computer.
+- The lowest Android version. API 28 is the floor for `posix_spawn`, with which the gateway starts the recorder
+  [AD21]; API 29 adds the effects attached to a capture and the flag of a silenced one [AD12]; a higher floor removes
+  fallbacks such as the backtrace before API 33.
+- The app's package name, which also names the engine's socket in the abstract namespace.
+
+### 159.10 The user's choices: each program a service in a process of its own, the APK by a script, Android 9 as the floor
+
+Of the ways of Section 159.9 the user chose each program as a service in a process of its own, the plain script for
+the APK, and API 28, Android 9, as the lowest version. This subsection records what each choice changes in the code of
+159.9.
+
+**Each program a service in a process of its own.** The app declares three services, for the engine, the gateway and
+the recorder, each in an Android process of its own. Each program becomes a shared library that its service loads, and
+its `main` stays as it is under another name, called on a thread of that process with the arguments the service
+builds. A process per program keeps what 159.9 meant to keep. Each program's statics belong to its own process, which
+starts afresh for each run, since Stop ends each service and its process. The engine's and the gateway's stop on
+SIGTERM works as today, since a signal reaches only the process it is sent to. And a crash ends one program. What it
+changes:
+
+- **The processes' rank.** The engine's service is the foreground service of Section 159.7, which ranks its process
+  among the visible ones; the gateway's and the recorder's services are bound to it, so their processes rank at least
+  as high as the engine's, the rule Android applies to a process that hosts a service another binds [AD40].
+- **The recorder started through the app.** A program that the gateway started with `posix_spawn` would not be one of
+  the app's services, so on Android `record.cpp` asks its service, through a call that JNI sets up, to start the
+  recorder's service with the arguments it builds today and the recording's log. That service runs the recorder in its
+  own process with its standard output and error in the log, as `posix_spawn` arranges now, and reports the process's
+  id back. The recorder's stop stays as it is: the gateway sends SIGTERM to a process registered as a recorder
+  (`record_files.h`), which the kernel allows between processes of one app [AD16]. The recorder's end, though, is no
+  longer that of the gateway's child: on Android the gateway follows the recorder's process by its id
+  (`process_alive`), and the exit code comes from the recorder's service instead of `waitpid`.
+- **The console.** Each service reads its program's standard output and error through a pipe and passes the lines to
+  the activity, which shows the three programs' lines in one console.
+- **The files.** Beside those of 159.9: `GatewayService.java` and `RecorderService.java` next to `EngineService.java`;
+  a small JNI library for the calls between Java and the programs (start, stop, and the gateway's call to start a
+  recorder); an entry function beside the `main` of `engine_main.cpp`, of the gateway's `main.cpp` and of
+  `recorder_main.cpp`; and in `record.cpp` and `record_files.cpp` the Android ways to start the recorder and to follow
+  its end. Each program is built as a shared library, not an executable, so that nothing runs from the native library
+  folder as a program, and the dependency that 159.9 flagged is gone.
+
+**The APK by a script.** `android/build_apk.sh` compiles the Java classes with the JDK, converts them with d8, links
+the manifest and the resources with aapt2, adds the native libraries under `lib/arm64-v8a`, aligns the package and
+signs it with a debug key. It needs nothing on the Linux test computer beyond the JDK, the NDK, the platform and the build tools, and
+no Gradle files enter the repository.
+
+**Android 9, API 28, as the floor.** The app declares API 28 as its lowest version and takes later calls only where the
+phone has them: the effects attached to a capture and the flag of a silenced one from API 29 [AD12], `backtrace()` from
+API 33 [AD21], with the NDK's unwinder walking the stack below it, and the hardware's rate from API 34 [AD8]. AAudio and
+`ASharedMemory` come from API 26 [AD1, AD22], within the floor. The foreground services' types are declared in the
+manifest, as Android 14 requires [AD25]. The target version, the newest platform that the Linux test computer builds against, is
+API 36 unless the user sets another.
+
+### 159.11 The first step done: the three programs build for Android as programs and as libraries, with the backend and the broker standing in
+
+The first step of the order of work in Section 159.9 is done as far as it goes without a phone. The engine, the gateway
+and the recorder build for arm64-v8a with the NDK on the Linux test computer, each twice: as a program for runs from
+adb's shell, and as the shared library that its service will load (Section 159.10). The AAudio backend of step 2 and
+the descriptor broker of step 3 are stand-ins, which compile and say why they do nothing yet. Built from a fresh
+configuration, check programs included, the tree compiles without a warning, and each of the six outputs needs only
+four of Android's own libraries. Nothing has run on a phone yet: the checks over adb wait for the phone, as does every
+later step. This subsection records how the build runs, what stands in for the later steps, what changed in code that
+Windows and Linux share, what was checked, and what the build leaves to the later steps.
+
+**How the build runs.** `build_android.sh` at the repository's top configures and builds `engine/` and `gateway/` with
+the preset `android-arm64-release` that each of them now has. The preset takes the NDK's CMake toolchain file through
+the environment variable `ANDROID_NDK_HOME`, the ABI arm64-v8a, the platform android-28 and position-independent code.
+The gateway's preset also switches off the mDNS announcement, HDF5 and the path of the pages compiled into the program,
+since the service will pass the pages' folder with `--web`. FFTW and zlib-ng stay out, so the transforms are
+pocketfft's and the persistence pictures keep the zero-run coding alone. The script finds the NDK in `ANDROID_NDK_HOME`,
+or else takes the newest one under `$ANDROID_HOME/ndk`, because a shell that ssh starts for one command does not read
+`~/.bashrc`. The option `--checks` adds the engine's diagnostics and the gateway's check programs, and `--fresh`
+configures both folders afresh. At its end the script lists the libraries that each output needs from the phone. The
+NDK was r30 (30.0.16248370), with clang 21 and LLVM's C++ library libc++ 21, which the NDK links into each output by
+default (c++_static).
+
+**What the build gave.** The engine comes to 7.4 MB as a program and 7.8 MB as `libengine.so`, the gateway to 58 and
+60 MB, and the recorder to 11 and 13 MB. All six carry debug information, which the NDK's toolchain file adds in
+release builds too (`-g` beside `-O3`), and the APK will hold them stripped. Each needs `libc.so`, `libm.so`,
+`libdl.so` and `libandroid.so` and nothing else. The NDK's guide to its native APIs lists the first three as its C
+library and the fourth as the library of the Android native application APIs, among them the memory functions
+[AD34], which hold `ASharedMemory` [AD22].
+
+**What stands in for steps 2 and 3.** The backend's stand-in, `engine/src/aaudio_stream.cpp`, lists no endpoint and
+refuses to open a stream, with a sentence saying that AAudio's streams come with the port's second step. The engine
+then starts without devices, as it may on every system (Section 62), and reports the duplex mode as not built for this
+system. The header `aaudio_stream.h` holds the stream's record as the engine reads it, under the name
+`AndroidAudioStream`, since AAudio's own stream type is called `AAudioStream`.
+
+The shared memory, `engine/src/shm_android.cpp`, makes each mapping an `ASharedMemory` region [AD22] and keeps the
+region's descriptor in the mapping's handle for the broker to pass on. A process can create mappings and use them, so
+the engine runs on its own. Opening a mapping by its name is refused with a sentence, since a region has no name that
+another process could open (Section 159.3); and no region outlives the processes that hold it, so the sweep for stale
+objects has nothing to remove. A region's pages are taken from memory as they are first written. On Linux the engine
+reserves its mappings' pages when it creates them (`posix_fallocate`), so that a full `/dev/shm` fails at the start
+rather than with SIGBUS during a measurement; a region has no such call, and whether that matters on a phone is for
+the trials.
+
+The input controls come from `engine/src/input_controls_none.cpp`, which lists none, and the system effects from
+`sysfx_none.cpp`, as on Linux.
+
+**What changed in the code that Windows and Linux share.**
+
+- In Android's shared libraries, which are compiled with `SCM_PROGRAM_LIBRARY`, each program's `main` is an entry
+  function with C linkage instead, `scm_engine_main`, `scm_gateway_main` or `scm_recorder_main`, and the library has no
+  `main`; everywhere else, the programs for adb's shell included, `main` stays as it was. A first version renamed
+  `main` on every system and called the entry function from a `main` of one line. With that, gcc 13 on Linux inlined
+  the small function `reply()` of `engine_main.cpp` into the renamed function and warned twelve times that a reply's
+  text did not fit its field; with the function named `main` again, the same tree compiles without them. So the
+  rename was kept to Android's libraries, and Windows and Linux compile the programs as before.
+- Two features of C++20 are missing from LLVM's libc++, as NDK r30's headers and libc++'s own status pages show
+  [AD41]: `std::chrono::clock_cast` and `std::atomic<std::weak_ptr>`. The five places that turned a file's time into
+  seconds since 1970 with `clock_cast`, in `calibration.cpp`, `files_data.cpp`, `impedance.cpp` and `record_web.cpp`,
+  now call `fs_time_seconds` of the new header `gateway/src/file_time.h`. Under libc++ it converts with
+  `file_clock::to_sys`, one of the two conversions that the standard lets a `file_clock` offer [AD42]; elsewhere it
+  calls `clock_cast` as before. The handle through which a Stop request reaches the engine (`gw_core.cpp`) was an
+  atomic weak pointer; on every system it is now a weak pointer behind a mutex of its own, held only to copy it.
+- The modulation's checks (`mod_checks.cpp`) compare the lines of a frequency-modulated tone with Bessel functions from
+  `std::cyl_bessel_j`, one of the mathematical special functions that libc++ has not finished [AD41]. Under libc++ the
+  check takes them from `jn`, a POSIX function of the C library, which Android's libm provides.
+- The crash report on Android walks the stack with the NDK's unwinder on every version, since `backtrace()` comes only
+  with API 33 [AD21], and names each frame's module and nearest exported function with `dladdr`, in the form that
+  `backtrace_symbols_fd` writes. It then hands the crash on to the handler it replaced. On Android every dynamically
+  linked program starts with handlers that write a crash dump to the system's log and a tombstone to
+  `/data/tombstones` [AD43]; ending the program with the signal's default action, as the report does on Linux, would
+  lose both. A fault that an instruction caused recurs when the report's handler returns, and so reaches Android's
+  handler with its own address; a signal that a process sent, such as the one of `abort()`, is sent again. The reports
+  on Windows and Linux are as they were.
+- `engine_dir.cpp` removes no mapping's name on Android, where a region has none.
+- The platform checks (`platform_checks.cpp`) check Android's regions in place of Linux's names: a region is created
+  and zero-filled, a second one under the same name is a region of its own, opening by name is refused, and the sweep
+  removes nothing. The check of the engine's directory waits for step 3. Two of the gateway's 43 check programs are not
+  built for Android, `engine_link_check` and `recorder_check`, since each puts a stand-in engine's mappings under
+  Linux's names for a gateway or a recorder to open.
+
+**What was checked.** The Android build from a fresh configuration with `--checks` gave no warning, the six outputs,
+20 engine diagnostics and 41 gateway check programs. Each output needs only the four libraries above, each library
+exports its entry function, and the programs are position-independent executables for Android's linker,
+`/system/bin/linker64`. The Linux build of the same tree, `build.sh --run-checks` in a scratch home folder with the
+Linux test computer's static libraries, passed every check twice, 11 engine diagnostics, 43 gateway check programs
+and 32 page checks: first with `main` renamed on every system, when gcc gave the twelve warnings above, and again
+after the rename was kept to Android's libraries, when the files compiled anew gave none. The Windows build was not
+compiled. Its share of the changes is the call of `clock_cast` moved into `file_time.h`, the mutex of the Stop
+request's handle, and new branches of the programs and of two checks that Windows does not compile; it is to be
+compiled before the branch is merged.
+
+**Replies longer than their field, found on the way.** The warnings of the first version were right about the texts.
+The command ring's reply field holds 32 bytes (`engine/src/command_ring.h`), so a reply keeps at most 31 characters,
+and at least four of the engine's replies are longer and reach the gateway cut, on every system: "demodulator
+settings out of range" (33 characters), "fast demodulator settings out of range" (38), "statistics window set and
+started again" (39) and "PLL started; finding the frequency" (34). gcc saw these four because their texts are
+written where `reply()` is called; a reply built from a text known only when it runs may be cut as well. The fix is
+not part of the port and is the user's choice: shorter texts, which change nothing else, or a wider field, which
+changes the command ring's layout and with it every client that reads it.
+
+**What the build leaves to the later steps.**
+
+- The checks on the phone. The gateway's checks read their reference data at the path of the source folder compiled
+  into them (`GATEWAY_SOURCE_DIR`), and the engine's check of the input controls likewise (`SCM_DIAG_DATA`); run over
+  adb they need the data pushed to the phone and a build that names the phone's folder. Checks that open a mapping by
+  its name cannot pass before step 3.
+- The stop in the app's processes (step 4). The engine and the recorder stop through signal handlers that act for the
+  whole process, which any of its threads may run. The gateway instead blocks SIGINT and SIGTERM in the threads it
+  starts and waits for them on a thread of its own; in a service's process the threads that Android started before the
+  gateway do not block them, so a SIGTERM delivered to one of them would end the process at once, without the
+  gateway's stop. Step 4 needs a handler there or a stop call from the service. Before it sends a recorder SIGTERM,
+  the gateway also checks that `/proc/<pid>/comm` names the program `recorder` (`record_files.cpp`); what that file
+  holds for a service's process, whose program is Android's own, is to be read on the phone, and the check may have to
+  name the recorder's service instead.
+- The debug information. The APK step strips the libraries and keeps the unstripped ones in the build folder, from
+  which a tombstone's addresses can be read back to functions and lines.
+- The C++ library linked into each output. That is sound while each program runs in a process of its own and the JNI
+  library of step 4 passes it only C types, the arguments as strings; otherwise the NDK's shared C++ library would
+  have to serve them all.
+
+On the Linux test computer the build's folders lie under `~/scm-work/android-port` and its logs in
+`~/scm-work/logs/android-build`. `scripts_archive/android_port/sync_tree_linux.sh` sends the worktree there, committed
+or not, and copies only the files that changed, so that ninja rebuilds no more than it must.
+
+### 159.12 The engine's first runs on a phone: it starts without streams, holds its memory and stops on either signal
+
+With a phone at hand, the user asked for the current engine build to be tried in a minimal configuration, to see
+whether anything is obviously wrong. The test phone has Android 16 (API 36) on arm64-v8a and is reached over adb by
+Wi-Fi from the Linux test computer; the programs run as adb's shell user (uid 2000) from `/data/local/tmp/scm`. Nothing
+is obviously wrong: the engine starts, runs and stops as it does on Linux, within the limits of the stand-ins of
+Section 159.11. One thing stands out: the 244 system libraries that `libandroid` brings into the program, loaded at
+every start of the programs run from adb's shell, which the app's processes should have loaded already.
+
+**What ran.** `engine_smoke_run.sh` pushes the engine and `engine_smoke_phone.sh` to the phone and runs the script
+there. The engine's smallest configuration is its defaults with the stand-in backend: the engine refuses `--no-capture`
+together with `--no-render`, and with its defaults the stand-in refuses both streams, so the engine runs without
+either. The script runs it so three times, stopped by SIGINT after 4 s, by SIGTERM after 4 s and by SIGINT after 20 s.
+While each run lasts, it reads the process's state, threads and memory from `/proc` and lists the shared regions mapped;
+it then sends the signal, measures the time to the end in steps of 0.1 s, and prints the exit status and the engine's
+output. Before that, `engine --help` printed the usage and ended with status 2, as on Linux.
+
+**What the runs showed.**
+
+- The engine printed the stand-in's sentence for both streams, with its own advice to choose a device in a page's
+  Settings, and went on: it published its directory `/scm-2000-engine`, its control and command mappings, and the
+  device list and the input controls, five regions in all, which Android 16 gives as ashmem regions
+  (`/dev/ashmem//scm-2000-…` in the process's memory map), and reported itself running with one thread.
+- It stopped about 0.1 s after SIGINT and after SIGTERM, the first step at which the script looks, each time with the
+  line "stopped" and the exit status 0.
+- Its memory held still: 6,660 to 6,664 kB anonymous and 676 kB in its shared regions after 4 s and after 20 s, and the
+  peak equal to the resident size.
+- The phone's log held nothing of the engine's. These first runs read the whole log of their 25 seconds, 427 lines
+  from every app and service, and kept on the Linux test computer the lines that named the engine's folder, an SELinux
+  denial, a fatal message of the C library or Android's crash handler; only adb's own records of the commands matched,
+  and two denials of system services of the phone's own. That read more than the check needs. adb's shell may read
+  every process's lines, since Android's log service lets a reader in the group `log` read them all and the shell
+  belongs to it, while an app outside that group reads only its own [AD44]; the limit therefore has to lie in what is
+  asked. At the user's word the script now asks logcat, on the phone, for the engine's process alone: its lines since
+  its start (`--pid` with `-T`), where an SELinux denial of it or a fatal message of its C library would appear, and
+  the one line of the crash buffer in which Android's crash handler names it (`-e`). No other process's line leaves the
+  phone. In this form the script has not run yet; its next run is to show both reads empty, as they should be on a run
+  without trouble.
+
+**The system libraries that `libandroid` brings.** Of the engine's 40 MB resident, 32.6 MB are mapped files: 244 shared
+libraries, every one from the system's partitions, against 456 kB from the engine's own file. They come from
+`libandroid.so`, which the engine links only for `ASharedMemory` (Section 159.11). On this phone that library itself
+needs 32 others, among them `libandroid_runtime.so` with 96 of its own, `libhwui.so`, `libgui.so`, EGL and GLES, as
+`readelf` there lists them. The pages of mapped files are shared with every process that maps the same files, so they
+cost the phone little memory. In the app of step 4 the services' processes belong to Android's framework, which loads
+these libraries itself, so linking `libandroid` should add nothing there; that is to be confirmed with the app's
+processes. For the programs run from adb's shell it means some 240 libraries loaded at every start. Should that start
+matter, the regions could come from `memfd_create` called through `syscall()`, since bionic has the function itself
+only from API 30 [AD21], with the descriptor passed on as `ASharedMemory`'s would be; whether the system's filter of
+system calls allows it from API 28 would have to be checked first. Nothing was changed: the choice is the user's, and
+`ASharedMemory` is the documented way.
+
+**What these runs did not cover.** No stream ran, since the backend is still the stand-in; no gateway attached, since
+another process cannot yet open the engine's regions; and none of the check programs ran on the phone, since their
+reference data still has to be pushed there (Section 159.11). The runs' outputs are in
+`~/scm-work/logs/android-build/phone-smoke2.log` and `phone-rss-files.log` on the Linux test computer, and
+`engine_rss_files_phone.sh` gives the breakdown of the mapped files.
+
+### 159.13 Step 2 written: the AAudio backend, built and not yet run on the phone
+
+The user asked for the backend of step 2 to be written and built, and for its test on the phone to be done together.
+`engine/src/aaudio_stream.cpp` now replaces the stand-in of Section 159.11 behind the same names of `audio.h`. It uses
+only calls of API 28 and lower, the app's lowest version, and it builds for Android without a warning; the engine now
+also needs `libaaudio.so`, AAudio's library from API 26 [AD34]. Nothing
+of it has run on a phone. This subsection records what the backend asks of AAudio, how its loops time the samples,
+what it leaves out, and what the joint test is to settle.
+
+**What it asks of AAudio.** A stream is built for the default device of its direction, or for a device by AAudio's
+number once the app lists the devices. The sharing mode is the one the engine asks for, exclusive or shared. Exclusive
+streams, and shared event-driven ones, are asked with the low-latency performance mode; a shared timer-driven stream
+takes the ordinary mode, with its larger buffers. Shared mode asks for 32-bit float, as the other systems' shared modes
+do; exclusive mode takes the device's own format unless the engine asks for one. A rate or channel count left at 0
+leaves AAudio its choice of rate and asks for two channels. The capacity is sized as the ALSA layer sizes its buffer:
+four periods for an input and three for an output when event-driven, the asked buffer when timer-driven. An input asks
+for the preset without processing, UNPROCESSED, from API 28 [AD4, AD8], unless the engine's processing mode is
+`default`, which asks for VOICE_RECOGNITION, AAudio's own default; a phone without that preset may treat it as the
+default source [AD11]. AAudio may grant other modes than those asked [AD1], so on opening the backend prints a line
+with each mode asked and granted, the format, rate, channels, burst and capacity, and the engine reports the modes
+granted.
+
+**How the loops time the samples.**
+
+- Capture. Event-driven, the loop reads a burst at a time, blocking for at most 100 ms so that a stop is seen soon;
+  timer-driven, it reads without blocking whatever is there and then waits the poll interval. A packet's first frame
+  is AAudio's read count after the read less the frames read, so that where an overrun made AAudio move its count on
+  past frames it lost, the ingest finds the gap and fills it with zeros. The packet's time comes from AAudio's time
+  stamp on CLOCK_MONOTONIC [AD8], the time at which the frame at the stamp's position entered the device, carried to
+  the packet's first frame at the stream's rate. Before the first stamp exists, just after the start, the time is that
+  of the read's return less the packet's length, and the packet is marked so that the ingest does not hold that time
+  against its position. A rise in AAudio's xrun count marks a discontinuity, though on AAudio's legacy input path,
+  through AudioFlinger, the count stays 0 [AD13].
+- Render. The loop fills the queue before it starts the stream. Event-driven, AAudio's buffer size is the asked
+  period in whole bursts, two at least, refilled a burst at a time by writes that wait for room; timer-driven, the
+  queue is the engine's queue length, refilled every poll interval without blocking. The play position is the stamp's
+  position, the frame that left the device at the stamp's time, plus the frames the device played without data. The
+  loop finds those where the time between two stamps exceeds the frames between them by more than two bursts or the
+  engine's tolerance, whichever is larger, since stamps may jitter by a burst; it records them with `output_skip`
+  and an underrun event, as the ALSA layer records the frames it skips. A rise in the xrun count, and an empty queue
+  when timer-driven, give underrun events too.
+- The backend reads AAudio's stamp position and its read and write counts as counts of the same frames since the
+  stream was created, as AAudio describes them. Whether they stay in step on the test phone is the joint test's first
+  question: where they did not, the ingest's rule that a packet's time agree with its position within 5 ms would drop
+  packets.
+- Each loop's thread asks for SCHED_FIFO at the engine's real-time priority and, refused, for the niceness of
+  Android's urgent audio priority, -19 [AD16], and prints which it got. AAudio's own data callback, on a real-time
+  thread of AAudio's [AD1], stays the alternative should the trials show gaps in the engine's own loops (Section
+  159.9).
+
+**What it leaves out.** The duplex mode (the engine says it is not built for this system), the endpoint's volume and
+the input's controls, which AAudio does not offer, the devices beyond the default ones, which the app will list through
+Android's AudioManager, and a report of the effects Android applies to an input.
+
+**What the joint test is to settle.** Run from adb's shell, as in Section 159.12, with the phone's own microphone and
+speaker: whether adb's shell may capture at all; which modes, formats and bursts AAudio grants on the test phone, for
+each direction and mode the engine can ask for; whether the stamps stay in step with the counts over a run of some
+minutes, with no packet dropped by the time rule and no underrun in a quiet run; and how the engine stops while its
+streams run. The phone's log is read for the engine's process only (Section 159.12).
+
+### 159.14 The first joint test: in shared mode the backend runs on the test phone, after three faults found and fixed
+
+The user and I ran the engine with the backend of Section 159.13 on the test phone from adb's shell, with the phone's
+own microphone and speaker, each command shown before it ran. `engine_trial_phone.sh` starts the engine with the
+options given, reads its state from `/proc` after the seconds given, stops it with SIGINT, and prints its exit status,
+its output and the phone's log for its process only (Section 159.12). Three runs of 10 s in shared, timer-driven mode
+(`--capture-shared --render-shared`) found three faults of the backend, each fixed before the next run; the third
+ran clean. The fixes' commit message gives each run's lines in full.
+
+**What AAudio granted.** Both streams opened on AAudio's legacy path through Android's mixer, as asked: shared mode,
+the ordinary performance mode, float32 at 48 kHz with 2 channels. The input, device 21, came with bursts of 960 frames
+and the output, device 3, the speaker, with bursts of 4800 frames, 100 ms; each had a capacity of 9600 frames. adb's
+shell may capture: the input delivered sound, not a silenced stream. AAudio's log gave the phone's MMAP policies as 2,
+for streams in general and for exclusive ones, which allows its MMAP path to low-latency streams, not tried yet. Both
+loop threads were refused SCHED_FIFO and got the niceness -19.
+
+**Run 1: a time stamp from before the stream.** The first time stamp of the output stream after its start lay
+5220.8 s, some 87 minutes, before the next one, long before the stream existed; its position was not logged. The
+render loop took it as its reference and so counted 250,598,954 frames as played without data. `output_skip` writes a
+zero for each, about 2.0 GB into the output ring, which held the render thread for the rest of the run: the output
+received its first fill of 4800 frames and nothing more, the engine reported the render thread stalled for 1000 ms at
+the stop, and the stop took about 900 ms. Where the old time came from is not established; it may be the stamp left
+from the output's last use. The backend now takes a stamp only if its time is at or after the stream's start and its
+position past 0, in both directions, and the duplicate underrun event it wrote after `output_skip` is gone.
+
+**Run 2: an output that never started, and a dropped packet.** With the bogus gap gone, the output still received
+only its first fill. In timer-driven mode the render loop had set AAudio's buffer size to the whole capacity, 9600
+frames, and filled 4800, its 100 ms queue; the output took none of it, so the loop, which writes as AAudio's read count
+rises, never wrote again. Android's mixer appears to start a track only once it holds a full buffer: with AAudio's
+buffer size equal to the queue, which the backend now sets in both modes, the output started at once. The input
+meanwhile lost one packet in its first second to the ingest's rule that a packet's time agree with its position within
+5 ms: packets read before the first stamp exist are timed by their reads, which lag the capture by the input's
+buffering, and the first stamped packet disagreed with them. That packet is now marked as a doubtful time as well, so
+that the ingest compares stamps only with stamps. The timer-driven render loop's underrun event for an empty queue is
+gone too: on this output, which takes 4800 frames at once from a queue of 4800, the queue empties at every burst
+without the device running dry.
+
+**Run 3: clean.** The output received 470,400 frames, 9.8 s at 48 kHz, the time it ran; there was no frame skipped,
+no underrun, no input gap, no time mismatch and no stall, and the engine ended about 200 ms after SIGINT with exit status
+0. The input shows short runs of exact zeros on each channel, about 6 ms at the start of the capture and then now and
+then 11 to 15 frames, which look like the very quiet room on the microphone.
+
+**What is left.** A check of the zero runs with a sound near the phone; exclusive mode, which should take AAudio's
+MMAP path; event-driven mode; and runs of some minutes, for the stamps' agreement with the counts over time. The
+lines of the three runs quoted here are in the fixes' commit message; the engine's own outputs, `run1.log` to
+`run3.log`, stay in `/data/local/tmp/scm` on the phone.
+
+### 159.15 Exclusive mode takes AAudio's MMAP path on the test phone, and ran 10 s without a fault with either loop
+
+Run 4 used the engine's defaults, exclusive mode and timer-driven in both directions (`engine_trial_phone.sh run4 10`,
+no options), which the backend asks of AAudio with the low-latency performance mode. AAudio granted exclusive streams
+on its MMAP path for both, the microphone (device 21) and the speaker (device 3), as its log said ("got MMAP ... perf
+= LL, burst = 96"). The bursts are 96 frames, 2 ms: the hardware's burst is 48 frames, which AAudio raised to its
+minimum of 2 ms. The capacities are 5760 frames, 120 ms, for the input and 1920 frames, 40 ms, for the output, both
+below the 200 ms asked; both streams run float32 at 48 kHz with 2 channels. In 10 s the engine reported no gap, no time
+mismatch, no underrun and no run of zeros, and it ended about 600 ms after SIGINT with exit status 0: AAudio's stop and
+close took 100 to 200 ms for each MMAP stream, and the engine closes them one after the other. AAudio's own clock model
+gave a largest lateness of 1.1 ms for the input and 3.7 ms for the output, and no stall of the device's processor.
+
+Run 5 asked for the same streams with the event-driven loops (`engine_trial_phone.sh run5 10 --event`): the capture
+loop waits for each 2 ms burst, and the render loop keeps a queue of the engine's 10 ms period, five bursts, writing a
+burst at a time. AAudio granted the same MMAP streams; in 10 s the engine again reported no fault, and it ended about
+500 ms after SIGINT with exit status 0. AAudio's clock model gave a largest lateness of 0.9 ms for each stream, against
+1.1 and 3.7 ms with the timer-driven loops, as expected when the loops wake at the bursts rather than at polls that fall
+anywhere between them. AAudio's estimate of the output's hardware latency at the stop came out negative, −0.92 ms, an
+internal figure of AAudio's that the engine does not use.
+
+Three observations from AAudio's log matter for later steps.
+
+- **The format.** Asked for the device's own format, AAudio gave float32. Its log shows the input's MMAP buffer in
+  32-bit integers (format 0x3), which AAudio converts to float for the engine, and the output's buffer in float. A
+  capture without that conversion would ask for 32-bit integers, `AAUDIO_FORMAT_PCM_I32`, which AAudio has from API 31.
+- **The volume.** On the exclusive output AAudio applies the phone's media volume itself: its log gave the stream a
+  volume of 0.1409, −17.0 dB, at the start and 0 at the stop. What the engine writes thus reaches the speaker scaled by
+  the phone's volume setting.
+- **The runs of zeros.** The short runs of exact zeros of the shared input (Section 159.14) did not appear with the
+  32-bit MMAP input, which fits reading them as the quiet room on the shared path's samples rather than as lost data.
+
+Not yet tried: a run of some minutes, and a capture in 32-bit integers.
+
+### 159.16 The engine prints AAudio's latency estimates: on the test phone 3 ms in and 11 ms out on MMAP, 2 ms in and 208 ms out on the shared path
+
+The user asked whether the engine could report the hardware's latency on Android, and wanted it added. It reported
+none there: the engine prints an ASIO driver's input and output latencies when the stream starts (Section 110), but
+not WASAPI's, and the stream status has no field for a latency. AAudio offers no call that gives a latency, but its time
+stamps do. A stamp says that frame $p_s$ passed the device at the time $t_s$, so at the rate $f_s$ frame $k$ passes it at
+
+$$
+T(k) = t_s + \frac{k - p_s}{f_s} .
+$$
+
+On output, with $W$ the frames the engine has written and $R$ the frames the device has taken from AAudio's buffer, the
+latency from a write to the device's output is $T(W) - t$ at the present time $t$, and the part of it after AAudio's
+buffer is $T(R) - t$. On input, with $R$ the frames read and $W$ the frames the device has written into AAudio's buffer,
+the latency from the device's input to the engine's read is $t - T(R)$, and the part of it before AAudio's buffer is
+$t - T(W)$. Each loop now works out both at every packet with a stamp of the run, prints them once the stream's first
+second is over, with their mean and range over that second, and prints a summary over the run when it ends. They are
+AAudio's own estimates, as good as its stamps; the round trip from the speaker through the air to the microphone is to
+be measured acoustically.
+
+Runs 6 and 7, of 10 s each, printed them for the two paths.
+
+- **MMAP, exclusive and event-driven (run 6, `--event`).** Capture: 3.0 ms on average, from 2.2 to 6.8 ms, of it
+  1.0 ms before AAudio's buffer. Render: 10.8 ms on average, from 3.8 to 11.4 ms, of it 0.8 ms after AAudio's buffer;
+  the rest is the engine's queue of 10 ms. The parts outside the buffer came out negative at times, down to −0.6 ms on
+  input and −2.3 ms on output. On this path the device takes frames from the buffer within about a millisecond of
+  their passing the converters, so these parts lie within the stamps' jitter of about a burst; AAudio's own estimate at
+  a stop had come out negative as well (Section 159.15).
+- **The shared path, timer-driven (run 7, `--capture-shared --render-shared`).** Capture: 2.3 ms on average, from 0.2
+  to 21.6 ms, of it 2.3 ms before AAudio's buffer. Render: 208.1 ms on average, from 196.2 to 221.8 ms, of it 108.1 ms
+  after AAudio's buffer; the rest is the engine's queue of 100 ms. Android's mixer and the output beyond it hold about
+  108 ms on this path, which takes the speaker's frames in bursts of 100 ms. The input's figure is small beside its
+  bursts of 20 ms: which point of the input path the legacy path's stamps describe is not established, so the figure
+  may leave out buffering ahead of that point.
+
+For measurements that depend on timing, the output's 11 ms on MMAP against its 208 ms on the shared path is the
+difference that counts. The engine's own measurement of a loop, through a cable or through the air, can check both
+figures against the real delay.
+
+### 159.17 Step 3's design: the engine as the hub that hands out the shared memory's descriptors
+
+Step 3 lets the gateway and the recorder reach the engine's shared memory on the phone. Android's regions have no names
+another process could open (Section 159.11), so a region must be handed over as its descriptor. This subsection
+records who shares which regions, the user's choices, and how the hub works; it adds no numbered item.
+
+**Who shares what.** Every region that passes between processes has the engine on one side, and the engine has two
+partners. The gateway opens the engine's directory, control and command regions, its streams, results, device list and
+input controls (`engine_link.cpp`), and it creates two kinds of region that only the engine opens: the generator's
+tables, `scm-arb-<pid>-<n>` (`generator.cpp`), and the playback rings, `scm-play-<pid>-<n>` (`stream_play.cpp`). The
+recorder, a process of its own that the gateway starts, connects to the engine itself and opens its streams
+(`engine_connect` and `stream_open` in `recorder_main.cpp`); it creates no region that another process opens. The gateway
+and the recorder share nothing with each other.
+
+**The user's choices.**
+
+- **The engine as the hub.** The engine keeps the list of every shared region and hands each out on request: its own,
+  and those the gateway gives it. The other way, each creating process serving its own regions, would give the gateway
+  a second server and the engine a connection back to it, for regions no third process ever opens.
+- **A fixed name.** The engine's socket has a name of its own in Linux's abstract namespace, `soundcardlab-engine`, the
+  same from adb's shell and in the app, rather than one derived from the user id, the instance or the app's package
+  name: one copy of the program runs on a phone.
+- **No handling of a second engine.** In the app the engine runs in its one service (Section 159.10), so the app
+  cannot start a second one. Only a developer starting an engine from adb's shell beside the app's could; that
+  engine's socket cannot take the name, and it stops with the system's error, along the ordinary failure path.
+- **The network interface chosen in the app.** The app's minimal interface lets the user choose the network interface
+  the gateway binds to, and passes it on with `--host` (step 4). Runs from adb's shell give it on the command line.
+- **No check of the peer.** The engine serves whatever process connects. An abstract socket has no permissions of its
+  own [AD45], so what keeps other apps away from the engine's regions is then Android's separation of apps; that was
+  not examined here.
+- **No recovery from a process that dies.** The engine and the gateway are not meant to stop while the other runs, so
+  nothing is built to clean up after a client that crashed: only the gateway registers regions, and Stop ends every
+  process.
+
+**How the hub works.**
+
+- The socket is of the type SOCK_SEQPACKET, which keeps each request and each reply whole and in order, and carries a
+  descriptor with its message (SCM_RIGHTS), which the receiving process gets as a duplicate of the open file [AD45]. Its
+  abstract name exists only while the engine holds the socket open, so an engine that crashed leaves no name behind
+  [AD45]. The engine opens it when it starts and closes it when it stops, and serves it on a thread of its own, which
+  takes no lock the audio threads take; the list has a lock of its own.
+- Three requests: OPEN a name, answered with the region's descriptor and size, or with a sentence saying why not;
+  REGISTER a name with a descriptor, recorded under the connection that sent it; WITHDRAW a name.
+- The engine's own regions enter the list when `shm_create` or `shm_create_or_open` makes them, and leave it when
+  `shm_close` closes them; a view another process already holds stays valid, as on Linux.
+- The gateway's regions: `shm_create` in the gateway registers the new region with the engine and waits for the reply
+  before it returns, so that a command naming the region never reaches the engine before the region itself does;
+  `shm_close` withdraws it. In the engine, `shm_open_existing` finds such a region in its own list, without the socket.
+  The withdrawal matters in normal running: each generator table loaded is a region the gateway creates, hands over
+  with the load command and closes once the engine has copied it (`generator.cpp`), and each playback a ring closed
+  at its end (`stream_play.cpp`); without it the engine's list would keep every one, and with its descriptor its
+  memory, for as long as the engine runs.
+- In the gateway and the recorder, `shm_open_existing` asks the engine over one connection per process, opened at the
+  first request. Without an engine the request fails as a missing directory fails today, and the next request tries to
+  connect again. That matters at the start: the gateway looks for an engine every so often until it finds one
+  (`connect_engine` in `gw_core.cpp`), and on the phone its service may come up before the engine has opened its
+  socket. The same attempt would find an engine started anew; nothing more is built for that.
+- The recorder connects at each recording's start and leaves at its end; it registers nothing, so the hub only has to
+  take clients as they come and go.
+
+**What stays as it is.** The interface of `shm.h`, the code of the gateway and the recorder, and the engine's code above
+`shm.h`; on Android `shm_android.cpp` grows the client and the server, and the engine starts and stops its server with
+one call each.
+
+**The checks.** `engine_link_check` and `recorder_check`, left out of the Android build so far (Section 159.11), come
+back. The platform checks gain a case with two processes, in which a child opens a region of its parent's through the
+hub and registers one that the parent then opens.
+
+**The joint test.** On the test phone from adb's shell, the engine and the gateway, with the pages opened from the
+computer's own browser at the phone's address, and a recording, so that the recorder attaches too.
+
+### 159.18 Step 3 written: the hub in shm_android.cpp, built, and not yet run on the phone
+
+The user asked for step 3 to be coded on the design of Section 159.17; the test on the phone is to be run together.
+The hub and its clients are in `engine/src/shm_android.cpp`, behind the same interface of `shm.h`, and they build for
+Android without a warning, the check programs included. On Linux the same tree passes all its checks, the 11 engine
+diagnostics, the 43 gateway check programs and the 32 page checks, and the files it recompiled gave no warning. This
+subsection records how the code carries out the design and what changed in the checks.
+
+**The lists.** Every process keeps the regions it created in a list of its own, each with its name, descriptor and
+size. In the engine, which serves, that list is the hub's and holds the regions the clients registered as well.
+`shm_open_existing` looks in the process's own list first, so that a process opens its own regions by name as on Linux:
+the engine opens a region the gateway registered without the socket, and a check that stands in for the engine opens
+its own. Only a name the process does not list goes to the hub. `shm_create` refuses a name the process lists already,
+as `shm_open` with `O_EXCL` refuses one on Linux; in a process that does not serve, it then registers the new region
+with the hub and waits for the reply, and without a hub the region stays in the process's own list. `shm_close` takes a
+region its process created off that list and, if the hub lists it too, withdraws it there.
+
+**The socket and the messages.** The engine opens the socket `soundcardlab-engine` with `shm_serve_start` right after
+`plat_init`, before its first region, and closes it with `shm_serve_stop` on every way out of its `main`, through a
+small object whose destructor makes the call; both are Android's alone. A thread of the hub, with SIGINT and SIGTERM
+blocked so that they reach the engine's other threads, waits on the listening socket, the clients' connections and a
+pipe that the stop writes to. A request is 112 bytes: the operation, a size and a name of up to 95 characters. A reply
+is 176 bytes: a result, the size and, on a refusal, a sentence. The descriptor travels with a registration and with
+the reply to an opening. The hub hands out a copy of a listed descriptor, so that a withdrawal meanwhile cannot close
+the one in flight. A client keeps one connection, opened at its first request; a request gives up after 3 s, and one
+that found no engine leaves the next to connect again. A received region's size is read from its descriptor
+(`ASharedMemory_getSize`), as Linux gives an object's.
+
+**The checks.**
+
+- The platform checks run their checks of shared memory and of the engine's directory on Android as on Linux, since a
+  process now opens its own regions by name. Only the parts that are Linux's own stay out: a directory's name that
+  outlives its holders, and the stale objects of `/dev/shm`. A new case runs on Android alone: the check serves, as the
+  engine does, and runs copies of itself as clients. One copy opens a region of the check's through the hub, checks its
+  bytes and writes one the check then reads; one registers a region of its own and ends without closing it, and the
+  check opens it from the hub's list; one registers a region and closes it, after which the hub no longer lists it.
+- `engine_link_check` and `recorder_check` build for Android again, without the removal of Linux's names. The two
+  checks that run the recorder program against a stand-in engine, `recorder_check` and `rec_trigger_check`, serve the
+  hub on Android, so that the recorder, a process of its own, reaches the stand-in's regions; the recorder program must
+  then lie beside them on the phone.
+
+**What the joint test is to show.** The platform checks and the three gateway checks run over adb; then the engine and
+the gateway on the phone, the pages opened from the computer's browser at the phone's address, and a recording, so that
+the recorder attaches as well.
+
+### 159.19 Step 3 on the test phone: the four checks pass, and the gateway and a recorder reach the engine through the hub
+
+The user asked for step 3 to be tried together on the test phone, each command shown before it ran. This subsection
+records what ran and what it showed; the fault that the generator's output met, and its fix, are the subject of Section
+159.20.
+
+**The files and the shell's environment.** The four checks that touch the hub went to the folder of the port's runs on
+the phone, `/data/local/tmp/scm`, with the recorder program beside them: `platform_checks`, `engine_link_check`,
+`recorder_check`, `rec_trigger_check` and `recorder`, 139.6 MB together, as built, with their debug information, so that
+a crash would name its functions. The two checks that run the recorder find it beside their own program, through
+`/proc/self/exe`, as the gateway does. adb's shell gives `HOME=/`, which its user cannot write, and
+`TMPDIR=/data/local/tmp`. The gateway's checks and the programs ran with `HOME=/data/local/tmp/scm/home`, as the app's
+service will give them a home of its own (Section 159.9), so that the gateway's default folder for recordings,
+`~/soundcard-recordings`, can be written. None of the four checks reads the checks' reference data.
+
+**The checks.**
+
+- `platform_checks`: all passed, exit status 0. The hub across two processes passed its nine checks: a copy of the
+  check opened the check's region through the socket, found its bytes and wrote one that the check then read; a region
+  that a copy registered was still in the hub's list after the copy had ended, with its bytes, as the user chose (no
+  clean-up after a client that ends); a region registered and then closed was no longer listed. The names carry the
+  shell user's prefix, `/scm-2000`.
+- `engine_link_check`: 0 of 16 failed. The gateway's link attached to a stand-in engine of its own process, followed its
+  heartbeat, saw an engine's process killed, and refused a directory left by a stopped engine and one naming a process
+  number that no process has, above the largest the Linux kernel gives by default, 4,194,304.
+- `recorder_check`: 0 failed. The recorder, a process of its own, opened the stand-in engine's two streams through the
+  hub and recorded them with the pre-roll and the size limit asked, and the gateway exported them; a recorder without a
+  time limit registered and stopped when it was named. The downloads (WAV, RF64, raw, ZIP64), the Files page's list and
+  deletion, the export's error line and the folder's rules passed, and the HDF5 endpoint answered as the build's
+  capability says.
+- `rec_trigger_check`: 91 checks, 0 failed. Every event file that the recorder wrote, input and output, holds exactly
+  the frames the stand-in published, no sample other than its base plus its index, and the output lies 37 frames
+  earlier by the time stamps, as the stand-in's records ask.
+
+**The engine and the gateway.** The engine of step 3 and the gateway ran from adb's shell, the gateway with `--host` at
+the phone's Wi-Fi address (the choice that the app's interface will make, Section 159.17) and its pages in `web/` beside
+it. The gateway found the engine and attached its input controls, the filtered input stream and its results, all
+opened through the hub, and the pages, opened in the computer's browser, showed the scope and the spectrum of the
+phone's microphone. The generator's tone did not play on the output's default settings (Section 159.20). With the fix
+of Section 159.20 the output ran on its default settings, and a recording started from the Record panel attached to the
+engine as its second client, a third process reaching the engine through the hub. The programs stopped on SIGINT, the
+gateway first.
+
+**From adb's shell, for later runs.**
+
+- `adb shell` reads its standard input and passes it to the phone: in a script that a shell reads from its standard
+  input, the lines after an `adb shell` line are taken by adb and never run. `adb shell -n` reads none.
+- `exec ./program` makes the program the process that adb runs, so that a signal reaches it and its own exit status
+  comes back; `NAME=value ./program` sets the variable for that program alone.
+
+### 159.20 The exclusive output fell silent because the timer-driven loop waited on AAudio's read count, which AAudio moves on only within a write or a query of the state
+
+In the joint test of Section 159.19 the generator's tone did not play on the output's default settings, and the engine
+reported no fault. This subsection records how the fault showed itself, why it happened, with the sources that show
+it, and what the engine now does, so that a later silent output can be recognised and traced quickly.
+
+**What the run showed.** The engine opened its default streams, exclusive (AAudio's MMAP path) and timer-driven: the
+output with bursts of 96 frames and a capacity of 1920 frames (40 ms), and a queue of 1824 frames (38 ms), since the
+loop holds the default queue of 100 ms to the capacity less a burst (`audio_render_loop`). After its first second the
+engine printed a render latency of −379.70 ms, from −790.58 to +33.44 ms, and 38 ms less after AAudio's buffer. Over
+the 184.8 s until the user reopened the output the readings ran from +33.44 ms down to −184,755.18 ms, with a mean of
+−92,192.37 ms (86,359 readings). No underrun, no xrun and no error came, and the tone, switched on three times, was
+not heard. The user found that the output played after a reopen with 2 ms of buffer asked, and not with the default or
+with 1 ms. In the engine's console three reopens played, each with a steady latency of about 36 ms (the first of them
+over 115.6 s from 29.16 to 36.74 ms, with a mean of 36.00 ms), and one stalled as the start had (−415.06 ms over its
+first second, a mean of −7,800.39 ms over 15.6 s). The capture ran without a fault throughout, at a mean latency of
+2.05 ms over 418 s.
+
+**The negative latency, and what it tells.** The render latency is the time until the last frame written leaves the
+device by AAudio's stamp, $L(t)=T(W)-t$ with $T(k)=t_s+(k-p_s)/f_s$ (Section 159.16), where $W$ is the count of frames
+written and $(p_s,t_s)$ the stamp's position and time. Where neither the stamp nor $W$ changes, $T(W)$ is a fixed time
+and $\mathrm{d}L/\mathrm{d}t=-1$: the latency falls by one millisecond for every millisecond that passes. The run fell
+so. From its first reading, $L=+33.44$ ms, the 184.8 s of readings lead to $33.44-184{,}800\approx-184{,}767$ ms,
+against the −184,755.18 ms that the summary gives as its lowest value, a difference within the rounding of the 184.8 s
+to a tenth of a second, and a straight fall from the one to the other averages $(33.44-184{,}755.18)/2\approx-92{,}361$
+ms, against the summary's −92,192 ms. The part after AAudio's buffer, $T(R)-t$ with $R$ AAudio's read count, stood
+38 ms below the whole throughout, so $R$ stood a full queue, 1824 frames, behind $W$ and moved no more than $W$ did:
+AAudio's stamp and both its counts had frozen in the first fraction of a second, while the loop went on asking for them
+some 467 times a second.
+
+**Why the loop and AAudio waited on each other.**
+
+- The timer-driven render loop (Sections 159.13 and 159.14) writes, at each poll, the frames that bring AAudio's queue,
+  the frames written less those read, up to its target, and nothing while the queue is full. Between writes it only
+  asks AAudio for its stamp and its counts (`AAudioStream_getTimestamp`, `getFramesWritten`, `getFramesRead`,
+  `getXRunCount`). It relied on what the NDK reference says of the read count: "For an output stream, this will be
+  advanced by the endpoint" [AD46].
+- AAudio's client library takes in what the audio service sends, the time stamps and the events such as a start or a
+  disconnection, in one function only, `AudioStreamInternal::processCommands` [AD47]. On a stream without a data
+  callback, as the engine's are, two paths call it: the body of every read or write (`processDataNow`, of the output and
+  of the input alike), and `AudioStream::updateStateMachine`, which a query of the state runs first
+  (`AudioStream::waitForStateChange`). `getTimestamp` returns the last stamp taken in, and `getFramesRead` and
+  `getFramesWritten` take in nothing.
+- On an exclusive output the device reads AAudio's buffer by itself, and AAudio learns where it is only from those
+  stamps. `getFramesRead` follows AAudio's clock model of the device only while that model runs
+  (`isClockModelInControl`: the stream active, the endpoint free-running and the model running); otherwise it returns a
+  stored count, which `processDataNow` sets within a write. The model (`IsochronousClockModel`) starts with the
+  stream, passes to syncing at the first stamp taken in, and runs from a later stamp that is not early; while it is
+  still starting, a write writes nothing.
+- In the stalled runs AAudio's read count stood still a full queue behind the frames written while the loop polled. By
+  the code that is the state in which AAudio's model of the device does not run, or the stream is no longer active: its
+  read count then moves only within a write. The loop, seeing a full queue, wrote nothing, so AAudio took in no more
+  stamps and its model could not come to run, and each waited for the other for good. In the runs that played, the
+  model ran by the time the queue was full: the read count then follows the device's clock, the loop writes at every
+  poll, and each write takes in the next stamps. Which of the two a start meets depends on when the service's first
+  stamps arrive against the loop's first writes; the code does not show it more closely, nor how the buffer asked could
+  change it. In timer-driven mode the buffer asked changes only the capacity asked of AAudio (96 frames at 2 ms, 48 at
+  1 ms, 9600 at the default of 200 ms); AAudio granted 1920 frames each time, and the queue was 1824 frames in every
+  run. Three reopens that played against two starts that stalled may also be chance.
+- The other loops do not wait so. An event-driven loop reads or writes at every pass, blocking, and so lets AAudio take
+  in its messages at every burst: runs 5 and 6 played (Sections 159.15 and 159.16). The runs on AAudio's shared path
+  played (runs 3 and 7, Sections 159.14 and 159.16), and the capture loops read at every pass. Run 4, exclusive and
+  timer-driven (Section 159.15), reported no fault, but a stalled output reports none, and with the generator off
+  nothing could be heard: that run did not show that its output played.
+- Run 2 (Section 159.14) met the same wait from another side: on the shared path Android's mixer appeared to take
+  nothing until AAudio's buffer was full, and the loop, which writes as AAudio's read count rises, never wrote again.
+  Both times a loop that writes only as the read count rises stopped for good once the read count stopped.
+
+**The fix.** At each poll of the timer-driven render loop (`audio_render_loop` in `engine/src/aaudio_stream.cpp`),
+before it asks for any position, the engine now queries the stream's state with a zero timeout,
+`AAudioStream_waitForStateChange(stream, AAUDIO_STREAM_STATE_UNKNOWN, &state, 0)`, the call that the NDK reference names
+for this: "If you want to update the client state based on the server state then call AAudioStream_waitForStateChange()
+with currentState set to AAUDIO_STREAM_STATE_UNKNOWN and a zero timeout." [AD46] The query runs `updateStateMachine` and
+so `processCommands` [AD47]: AAudio takes in its stamps and its events at every poll, whether the loop wrote or not, its
+clock model comes to run, and its read count follows the device. With a zero timeout the query never waits. It also
+returns the state: a disconnected stream now ends the loop as a lost device, with the event of a lost device, and an
+error from the query ends it as an error, as a write that met either would have; before, a full queue that was no
+longer written to hid them. The call exists from API 26, within the app's API 28 (Section 159.10). The event-driven
+loops and the capture loops stay as they were, since they read or write at every pass.
+
+**A console line where the output runs dry.** Where AAudio's own stamps put the last frame written in the past,
+$L<0$, the loop now prints that the last frame the engine wrote was due so many milliseconds ago and that nothing has
+followed it; where $L\ge0$ again, that the engine's last frame is ahead again, and after how long; and, if the stretch
+lasts until the loop ends, how long it had lasted by then. The test is the sign of $L$ itself and needs no threshold:
+in the runs that played, $L$ never fell below 28.86 ms. It follows the rule that a stall is said in the console, since
+the stall may be the bigger fault (race_audit.md, RACE-9).
+
+**The run with the fix.** Started with the same defaults, the engine printed a render latency of 35.91 ms over its
+first second (31.39 to 36.37 ms), 0.10 ms below zero after AAudio's buffer, and a capture latency of 1.78 ms. The
+exclusive output then ran for 1157.0 s, until the user reopened it in shared mode, at a render latency from 14.11 to
+37.12 ms with a mean of 36.05 ms (289,003 readings), and no line of a dry output came. In that time the tone was
+switched on and off at the default settings, a recorder attached (Section 159.19), and the frequency response page
+aligned output and input and completed two measurements.
+
+**If the output falls silent again.**
+
+- A render latency that falls at the pace of real time, with its part after AAudio's buffer, means that AAudio's stamp
+  and read count no longer move. With the fix the console says so at once, in the line that the last frame written was
+  due and nothing has followed it.
+- A stretch that soon ends, with the line that the engine's last frame is ahead again, was the device running dry,
+  which the skip detector also records (Section 159.13); a stretch that lasts until the stop is a stream that no longer
+  reports. A disconnection now ends the loop instead, as a lost device.
+- Should such a stretch last with the fix in place, the next things to read are the stream's state, which the query
+  returns at every poll and which the engine does not yet print, and AAudio's own lines in the system's log for the
+  engine's process, read with the narrowed filter of Section 159.12; AAudio's clock model writes a warning there when
+  it finds the device very late ("VERY LATE! Force window jump").
+- On the test phone's exclusive output a healthy timer-driven render latency is about 36 ms, the queue of 1824 frames
+  (38 ms) less what the device takes between polls, with the part after AAudio's buffer near 0 ms.
+
+**The first fill does not play on this path.** At the start AAudio erases what the first fill wrote
+(`prepareBuffersForStart` calls `eraseDataMemory`, by its comment to keep stale data from playing [AD47]), although the
+reference asks for a first fill: "For output streams, one should write to the stream to fill the buffer before
+starting. Otherwise it will underflow." [AD46] At the first write after the start AAudio then moves its write position
+to just ahead of the device, by a burst (`advanceClientToMatchServerPosition`), and adds the difference to an offset,
+so that the counts the program sees do not run backwards: AAudio's read count jumps to the frames written less a burst,
+as if the first fill had played at once. The engine's first 1824 frames (38 ms) are thus replaced by silence, while
+the frames after them are placed by AAudio's stamps, which carry the same offset, so the engine's time line holds from
+there on. Only a signal started together with the stream loses its first 38 ms; nothing was changed for it.
+
+### 159.21 On AAudio's shared input the time rule dropped three good packets: the stamps of that path stray by 5 to 7 ms, and the choices for the rule
+
+The user asked to look into the input packets that the engine dropped after both streams had been reopened in shared
+mode, in the second run of Section 159.19. This subsection records what the time rule did with them, what the numbers
+show, where the stamps of this path come from, what is not known, and the choices, which are the user's.
+
+**What the run showed.** In shared mode both streams took AAudio's legacy path: the input in bursts of 960 frames
+(20 ms) with a capacity of 9600, the output in bursts of 4800. Over the 409.2 s until the stop the input delivered
+20,460 packets timed by a stamp, and the engine dropped three of them by the time rule, at mismatches of −242,
++240 and +348 frames (−5.0, +5.0 and +7.3 ms). The tolerance is 240 frames, and the console cuts a mismatch to whole
+frames, so the +240 stands for a value just above it. Each drop was followed at once by 960 frames written as zeros, a
+gap of 20 ms, and by no further drop. Two drops fell into measurements of the frequency response page, which failed
+("Alignment recording incomplete", then "Input stream interrupted"); the third came while nothing was measured. The
+exclusive (MMAP) input dropped no packet in the 418 s and 1155 s of the two runs.
+
+**What the time rule does** (`ingest.h`, `ingest.cpp`). For every packet that is not marked doubtful, the rule compares
+the position's advance since the last packet written with the time between the two packets' stamps, and drops the
+packet if they differ by more than the tolerance: 5 ms on every system but ASIO, where it is off (`engine_main.cpp`,
+"with the tolerance of the FFT demo"). It was made for a desktop microphone whose position counted stale buffers
+(`ingest.h`). A packet whose position runs ahead of its time is taken to hold such stale frames: its frames are taken
+out of the session's offset, so that no gap follows it. A packet whose time runs ahead shifts nothing, and its frames
+come back as the next packet's gap. A dropped packet becomes a candidate reference: if the next packet agrees with it
+within the tolerance, and not with the last packet written, the rule takes the candidate as its reference (a rebase),
+restores the offset and writes the dropped frames as a gap. The console reports the drop and the gap, not the rebase.
+
+**What the three drops show.**
+
+- On this path the positions are exact. A packet's position is AAudio's read count after the read less the frames
+  read (Section 159.13), and for an input that count is "advanced by the application calling read()" [AD46]: the
+  frames the engine itself read. A disagreement between position and time therefore comes from the stamp, or from
+  frames lost before AAudio's buffer, which the read count does not show and which AAudio does not count on this path
+  either, its count of xruns staying 0 [AD13].
+- The first drop, a time 242 frames ahead of the position, fits a single stamp later than the others by 5 ms: a time
+  ahead shifts nothing, and the dropped frames came back as the next packet's gap.
+- The second and third, a position ahead of the time, were followed by zeros, which only a rebase writes for them:
+  without one their frames would have been taken out of the offset, with no gap. So the next packet agreed with the
+  dropped one and not with the last packet written. The dropped packet stood on the true clock; the last packet written
+  had strayed late, by steps that each stayed within the tolerance against the packet before it, until the stamps came
+  back at once.
+- In all three, 20 ms of good audio were replaced by zeros. A loss of frames before AAudio's buffer would look
+  otherwise: the time would run ahead of the position for good. The rule cannot repair such a loss on this path
+  either: it would drop the next packet, rebase on it at the packet after, and write that packet's frames as zeros, but
+  never the frames lost, since no position shows them.
+
+**Where the stamps of this path come from** [AD48]. AAudio's legacy input (`AudioStreamRecord::getTimestamp`) asks
+AudioRecord for its extended time stamp, and `AudioStreamLegacy::getBestTimestamp` takes from it what
+`ExtendedTimestamp::getBestTimestamp` chooses: "the closest-to-hw stage in the pipeline with a valid timestamp", the
+kernel's if it has a time, else the server's. AudioFlinger's record thread fills both after each read
+(`RecordThread::threadLoop`): the server's position grows by the frames read, and its time is the clock read just
+after the read returned, so a read that comes back late gives a late stamp; the kernel's position and time come from
+the audio HAL's `getCapturePosition`, but only where the thread reads the HAL itself, not through a fast-capture pipe
+("don't obtain for FastCapture, could block"), and only when the call succeeds with a later time, else the previous
+kernel stamp stays, so that once the kernel's stamp exists it remains the one taken. If this phone's stamps are the
+server's, late reads of the record thread fit both patterns: one late stamp, and stamps that run late for a while and
+then catch up. Which of the two this phone's stamps come from is not known. The input thread's entry in
+`dumpsys media.audio_flinger` would say whether it reads through a fast capture, but that dump shows the whole audio
+system, other apps' clients with it, so it has not been read (Section 159.12's limits).
+
+**The choices.** All concern AAudio's shared input only; the exclusive input and the other systems keep the rule as it
+is.
+
+- **A. A model of the device's clock in the backend.** The capture loop would time packets from a model of the
+  device's clock, as AAudio's MMAP path does with its own (`IsochronousClockModel` [AD47]): an earlier stamp than the
+  model expects is taken at once, a later one moves the model only slowly, and a lateness that lasts makes it jump.
+  Packet times would then stray far less than the stamps, and the time rule would stay as it is. It is the most code,
+  and its constants (the drift and the jump's lateness and count) are parameters, with cases for the user to set.
+- **B. A doubtful mark for a moderate step.** Where a stamp steps against the stamp before by more than the tolerance
+  but at most a bound X, measured as the change of $t_s-p_s/f_s$, the packet goes in marked doubtful
+  (`BLK_TIMESTAMP_ERROR`), which the time rule does not test: its frames are kept, and its time stays in the records
+  with the mark. A larger step is tested as now. The return of a stray stamp is such a step too, and is marked alike.
+  The cases for X are half a burst (10 ms here) and a whole burst (20 ms).
+- **C. A wider tolerance on this path.** The same rule with half a burst (10 ms) or a whole burst (20 ms) as its
+  tolerance. One setting; the three drops would not have happened, and a stamp straying further would still drop a
+  packet.
+- **C′. One rule for every path, scaled by the period.** A tolerance of
+  $\epsilon_\mathrm{tol}=\max(5\ \mathrm{ms},\,T_p/2)$, with $T_p$ the period that every backend reports for its
+  stream (`period_100ns`: WASAPI's period, ALSA's, AAudio's burst), set per capture stream where the engine sets the
+  5 ms now (`engine_main.cpp`). On the paths measured it changes nothing where the period is 10 ms or less, the
+  tolerance staying at 5 ms, and gives 10 ms on AAudio's shared input, as C does. Where it widens, it stays at half a
+  period, so that a stale packet of a whole period is still dropped and two such packets in a row still disagree by
+  about twice the tolerance (the next paragraph).
+- **D. No time rule on this path,** as on ASIO. No packet is ever dropped for its time, and the places where the time
+  disagreed are no longer marked in the records; as above, the rule could not repair a loss here anyway.
+- **E. A console line for a stamp's step,** with any of the above: where a stamp steps against the one before by more
+  than the tolerance, the console gives the step, so that later runs show how often and how far this path's stamps
+  stray.
+
+**Why not a wider tolerance on every path.** The user asked why the tolerance is not simply widened everywhere. It has
+to lie between two bounds that differ from path to path. Below the spread of a path's stamps it drops real packets,
+as on this path. Above the length of a stale packet it no longer catches it: such a packet passes as new sound, as
+the 9728 stale frames of Section 18 did before the rule, which moved every later index by as much. A stale packet is
+as long as what the driver hands over at once: in Section 18 the whole buffer, 203 ms, which even 20 ms would still
+catch, but in event-driven mode one period, 2 to about 10 ms on the paths measured. And since the rebase takes a
+candidate that agrees with the next packet within the same tolerance (Section 4), two stale packets in a row, whose
+positions advance by a packet while their stamps hardly move, agree with each other once the tolerance exceeds a
+packet's length; the rule would then take stale frames as its reference and drop the real packets after them. The
+stamps of the other paths are tight: a spread of about 130 frames (2.7 ms) in timer-driven mode on the built-in
+microphone of Section 18; within 28 frames (0.6 ms) timer-driven and 3.3 frames event-driven on Linux (Section 37.5);
+and no drop in 1573 s of AAudio's MMAP input on the test phone. A tolerance of 10 or 20 ms would therefore give up the
+rule's hold on stale packets of a period or so on those paths and gain nothing there, since 5 ms already clears their
+stamps with room to spare. When the rule was made, Table 18 of Section 15 weighed the same choice: 20 ms "still catches
+a whole stale buffer but misses a stale packet shorter than 20 ms". Only AAudio's shared input has both a wide spread
+and long packets, which is what C′ expresses as one rule.
+
+The suggestion, for the user's decision: E in any case, and C′, which acts as C does on this path and changes nothing
+on the other paths measured, with A kept for the case that E shows strays beyond half a burst.
+
+### 159.22 The user's choice, E and C′ of Section 159.21: a tolerance scaled by the stream's period, and a console line for a stamp's step, as built
+
+The user took the suggestion of Section 159.21, E and C′. This subsection records how they were built and what was
+checked; they have not yet run on the phone.
+
+**C′, the tolerance.** `input_open` in `engine_main.cpp` sets the time rule's tolerance for each capture stream once
+the stream is open: 0, the rule off, on ASIO as before, and otherwise
+$\epsilon_\mathrm{tol}=\max(5\ \mathrm{ms},\,T_p/2)$, with $T_p$ the stream's `period_100ns`. That is WASAPI's period
+(the buffer in exclusive event-driven mode, else the period asked or the device's default), ALSA's period, or
+AAudio's burst. Every reopen of the input runs `input_open`, so a stream reopened in another mode takes its own
+tolerance. On the test phone the shared input, with bursts of 960 frames, gets 10 ms (480 frames), and the exclusive
+input, with bursts of 96 frames, keeps 5 ms. On Windows, where an exclusive event-driven stream's period is the buffer
+asked, a buffer longer than 10 ms now widens the tolerance to half of it; a stale packet of a whole period is still
+dropped there.
+
+**E, the console line.** For each new stamp, the AAudio capture loop takes the change of $t_s-p_s/f_s$, the time the
+stamp gives frame 0, against the stamp before it, positive where the new stamp is later. Where the change exceeds the
+stream's tolerance, the console says that AAudio's time stamp stepped by so many milliseconds against the one before,
+more than the time rule's tolerance, with the stamp's frame. When the loop ends, a summary gives how many steps went
+beyond the tolerance and the largest step of all, beyond it or not. That last figure goes past E as Section 159.21
+worded it, at no cost: on the shared input E's own line now speaks only above 10 ms, and the largest step shows how
+near the stamps come to the tolerance, which is what decides whether A is needed. The capture thread prints these
+lines, as it prints its latency lines; steps beyond the tolerance are expected to be rare.
+
+**The checks.** Built for Android on the Linux test computer without a warning. On Linux the same tree passes all its
+checks, the 11 engine diagnostics, the 43 gateway check programs and the 32 page checks, and the files it recompiled,
+`engine_main.cpp` among them, gave no warning. No check opens a device, so the new tolerance's values are not
+exercised by them; E's code builds only for Android.
+
+**Not yet run on the phone.** The shared input for some minutes, to see whether a packet is still dropped with the
+tolerance at 10 ms, and what the summary gives as the largest step.
+
+### 159.23 Step 4 written: the app starts and stops the programs, takes the network and the port, and shows the pages' address and the console
+
+While the time rule of Section 159.21 is looked into elsewhere, the user asked for the app: Start and Stop, the port
+the gateway listens on, set before Start, the address at which a computer opens the pages, and the console. This
+subsection records how the app is built on the choices of Sections 159.7, 159.10 and 159.17, where it departs from them
+and why, and what is still open.
+
+**What the app is.** One activity, `MainActivity`, and a service per program, each in an Android process of its own:
+`EngineService` in the process `:engine`, the foreground service of the types microphone and mediaPlayback, and
+`GatewayService` in `:gateway`; the recorder's service is the next part. Each service loads the JNI bridge,
+`libscmbridge.so` (`android/jni/scm_bridge.cpp`), which sets the program's `HOME` and `TMPDIR` to the app's own folders,
+points its standard output and error into the program's log, gives it `/dev/null` as standard input, opens the program's
+library by name (`libengine.so`, `libgateway.so`) and calls its entry function on a thread of the service. The thread's
+stack is 8 MiB, the stack the programs' main thread has where they run today (`ulimit -s` gives 8192 KiB on the Linux
+test computer); a Java thread's default is much smaller. `HOME` alone places what the programs keep, since the
+gateway's folders and the engine's FFT wisdom fall back on it where no `XDG_` variable is set, and an app's process sets
+none.
+
+**Start and Stop.**
+
+- Start checks the port, from 1024, the lowest port that Linux lets a program without privileges listen on, to 65535,
+  takes the chosen interface's IPv4 address as it is at that moment, asks for the microphone permission the first time,
+  and starts the engine's service in the foreground: with the types microphone and mediaPlayback from API 30, where the
+  microphone's type first exists, with mediaPlayback alone on API 29, and without a type on API 28. The service starts
+  the engine with its defaults and binds the gateway's service with the address and the port. The binding starts the
+  gateway with `--host`, `--port` and `--web`, the pages unpacked from the APK's assets once per installed APK, and
+  ranks the gateway's process with the engine's (Section 159.10).
+- Stop unbinds the gateway, whose service then calls the gateway's stop; the engine's service waits until the gateway's
+  state says it has ended, for at most 5 s, and then calls the engine's stop. Once the engine has returned, its service
+  leaves the foreground, stops and ends its process; should the engine not return within 10 s (it returned within 0.1 to
+  0.6 s in every run on the test phone, Sections 159.12 to 159.16), the service ends the process anyway and says so in
+  the console. The gateway's service ends its process once the gateway has returned and nothing binds it. Each run thus
+  starts in processes of its own, with the programs' statics afresh, as Section 159.10 asks.
+- If the engine returns by itself, as when its streams do not open, its service ends the gateway too. If the gateway
+  returns by itself, as when it finds no port to take, the engine runs on and the console says why; the gateway's
+  service waits for its unbinding before it ends its process, so that Android does not start the gateway again on its
+  own.
+
+**A stop call in each program, not a signal.** Section 159.10 expected the engine and the gateway to stop on SIGTERM in
+their processes as they do from a shell. In an app's process, though, the threads that Android started before the
+program do not block SIGINT and SIGTERM, and a signal sent to the process reaches one of them. The engine would still
+stop, since its handlers set its stop flag on whichever thread they run. The gateway would not: it blocks both signals
+in its own threads and takes them with `sigwait` on a thread of its own (`stop_on_signals`), so the signal would meet a
+thread of Android's, where its default action ends the process at once, without the gateway's own stop (the goodbye on
+mDNS, the server's close). Each program therefore has a stop function beside its entry function, which the bridge
+calls: `scm_engine_stop`, the store into the engine's stop flag that its signal handler makes, and `scm_gateway_stop`,
+the gateway's quit set under its lock, as its signal thread does. Both exist only in the programs' libraries; from adb's
+shell the programs stop on signals as before. The recorder is not concerned: the gateway stops it with SIGTERM, which
+the recorder takes with a handler of its own (`rec_stop_event_create` in `record_files.cpp`), and a handler runs on
+whichever thread the signal reaches.
+
+**The network, the port and the address.** The list offers each interface that is up with an IPv4 address, a Wi-Fi
+interface first where no choice is saved, then every network (0.0.0.0) and this phone alone (127.0.0.1): the
+interface is chosen in the app, as Section 159.17 records. Before Start the activity shows the address that the choice
+and the port will give; while the gateway runs, it shows the addresses from the gateway's own lines "open
+http://ADDRESS:PORT/", since the gateway takes the next free port when the one asked is taken. The network and the port
+are locked while the programs run, and both are kept for the next start, as is the box that keeps the screen on, which
+sets `keepScreenOn` on the activity's view (Section 159.7).
+
+**The console.** Each program's standard output and error go straight into its log file, `files/logs/engine.log` and
+`gateway.log`, which its service starts empty at each run, and the activity reads the new lines of both four times a
+second and shows them in one console, the newest 2000 lines, each tagged with its program unless it carries the tag
+already. Section 159.10 had each service read a pipe and pass the lines on. A file needs no reader in the service, a
+program can never wait on a full pipe whose reader has stopped, and the last run's console stays readable after the
+activity or the programs have ended. Each program's state, running with its process's id or ended with its exit status,
+lies in a file beside its log; a state that says running while its process is gone shows as such.
+
+**The build.** `android/build_apk.sh` builds the APK on the Linux test computer without Gradle: the Java classes at
+Java 8's level against `android.jar` of API 36, d8 for API 28, aapt2 for the manifest and for the pages as assets, the
+bridge with the NDK's clang, with libc++ linked in and pages of 16 KiB, the three programs' libraries that
+`build_android.sh` builds, zipalign, and apksigner with the keystore given. The manifest needs no resources: the
+label is literal, and the theme and the notification's icon are Android's own. The application id is still the user's
+choice (Section 159.9 left the package name open): the script takes it with `--app-id` and has no default, the Java
+classes keep a namespace of their own, `scm.app`, and aapt2 gives the APK the id chosen. Signing needs a keystore,
+which does not exist yet: making one as Android's own debug keystore is made waits for the user's word.
+
+**Built, not yet installed.** On the Linux test computer, from the branch's HEAD with the app's changes only, in
+folders of their own so that another session's builds stay apart (`send_app_tree_linux.py`), `build_android.sh` built
+the three programs afresh without a warning, each library exporting its entry function and its stop function, and
+`build_apk.sh` built an APK of 22,585,614 bytes: the manifest, `classes.dex` (30,968 bytes) and, under
+`lib/arm64-v8a`, the bridge (382,792 bytes, needing only `libdl`, `libm` and `libc`, its segments aligned to 16 KiB)
+and the three programs' libraries. aapt2 reads back from it the application id given, API 28 as the lowest version
+and 36 as the target, the five permissions, the launcher activity, the label and the native code arm64-v8a. The Java
+compiler's one note concerns the call that reads the system bars' room below API 30, which is deprecated and used there
+on purpose. That build's id was a placeholder, `org.example.soundcardlab`, and the APK is not signed, so no phone
+installs it.
+
+**Still open.** The application id and the debug key, which are the user's; installing the APK on the test phone and
+trying it together; the recorder's service, through which the gateway starts the recorder in the app (Section 159.10).
+Until it exists, a recording asked from the pages that the app serves fails with "The recorder did not start", since
+the gateway looks for the recorder beside its own executable (`record.cpp`), which in an app's process is Android's
+`/system/bin/app_process64`. Also open are the battery's exemption from Doze (Section 159.7) and the shared input's time
+rule (Section 159.21).
+
+### 159.24 The app records: one recorder service waits idle from the engine's start, and a recording takes it through a socket
+
+The user asked for recording from the app and suggested a recorder service that starts with the engine and waits idle
+until a recording starts. Since a phone has no use for two recorders at once, the user also asked that the app record
+one recording at a time, so that the gateway's own logic could stay as it is. The user chose `org.soundcardlab` as the
+application id and agreed that the debug key be made on the Linux test computer. This subsection records how the
+gateway hands a recording to the app's recorder, how the recorder's service lives and is renewed, and what the build
+showed.
+
+**What the gateway does elsewhere.** On Linux the gateway starts the recorder as a program beside its own executable,
+with its standard output and error in a new log beside the recording and its standard input from `/dev/null`
+(`start_process` in `record.cpp`); it follows the child with `waitpid` for at most 4 s, until the recorder has
+registered in its status folder, and from then on by the status file and the process's number (`process_alive`). It
+stops a recorder with SIGTERM, after checking that the process registered and that `/proc/PID/comm` reads "recorder"
+(`rec_stop_event_set`). Exports run as threads of the gateway, not as recorders (`export_sidecar`). In the app none of
+the start works: the gateway's executable is Android's `/system/bin/app_process64`, beside which no recorder lies, and
+a process the gateway started itself would not be one of the app's services (Section 159.10).
+
+**The recorder's service.** `RecorderService` runs in the app's process `:recorder`. The engine's service binds it as
+the engine starts, which ranks its process with the engine's, and its thread then listens, idle, on the abstract
+socket `soundcardlab-recorder` (`Bridge.waitRecorder` in the JNI bridge). A recording's request takes it: the service
+stops listening, answers with its process's number, points its standard output and error at the recording's log that
+came with the request, runs the recorder's entry function with the request's arguments (`Bridge.runRecorder`), and
+once the recorder has returned tells the gateway the exit code and ends its process, so that the next recording meets
+the recorder's statics afresh. The engine's service sees the binding's end, unbinds and binds a fresh service at once.
+Android would start the service again by itself while it stays bound, but late: after 1 s, a delay that grows fourfold
+each time the service is killed before it has run for 60 s, with at least 10 s between restarts [AD49], so that short
+recordings in a row would leave the app without a ready recorder for longer and longer. The service's state lies
+beside the programs' (`files/logs/recorder.state`: idle, running or ended), and the activity shows it as ready,
+recording or starting.
+
+**The gateway's side.** The gateway's service sets `SCM_APP_RECORDER` to the socket's name, which tells the gateway
+that it runs in the app (`app_recorder.h`, `app_recorder.cpp`). `start_process` then builds the same arguments and the
+same new log as on Linux and, where it would call `posix_spawn`, hands both to the service instead: the arguments in
+one message on a SOCK_SEQPACKET connection, the log's descriptor with SCM_RIGHTS, as the hub passes descriptors
+(Section 159.17). The reply is the recorder's process number, which is also the number the recorder registers with,
+so `process_alive` and the status files work as on Linux. The connection stays open and carries the recorder's exit
+code at its end, which the gateway's 4 s of following read instead of `waitpid` (a handle of a third kind in
+`record_files.cpp`). The stop's check accepts, beside "recorder", a process whose name, the first string of
+`/proc/PID/cmdline`, ends in ":recorder", since an app's process is named after the application id; the SIGTERM then
+reaches the recorder's own handler, which works on whichever thread it lands (Section 159.23). The messages' layout
+lies in `app_recorder.h`, which the bridge includes too. From adb's shell, where the variable is not set, the gateway
+starts the recorder program as before, which is what `recorder_check` and `rec_trigger_check` exercise.
+
+**One recording at a time.** While the recorder records, or armed waits for its trigger, no service listens, so a
+second start finds no listener and is refused with a sentence that says the app records one recording at a time and
+that the next recorder is ready a moment after the last has ended; the gateway shows it as it shows any refused start.
+The engine's own rule of one armed recorder (Section 7 of `recording.md`) is unchanged.
+
+**At Stop.** After the engine has returned, a recorder that runs sees the engine's heartbeat lapse, which takes 0.5 s
+(`engine_link_check`), and closes its files. The engine's service waits for that, for at most 10 s, while it still
+binds the recorder and stays in the foreground, so that Android does not end the recorder's process in the middle of
+its files; only then does it unbind the recorder, whose idle successor ends at once, and end its own process.
+
+**The application id and the key.** `build_apk.sh` now gives the APK the id `org.soundcardlab` unless `--app-id`
+names another. The debug key was made on the Linux test computer as Android's own debug key is (`keytool`, alias
+`androiddebugkey`, password `android`, the name "CN=Android Debug,O=Android,C=US", 2048-bit RSA), in the app build's
+home folder (`~/.android/debug.keystore` there), outside the repository; the script signs with that file by default
+and, where it is missing, gives the command that makes it.
+
+**Built and signed, not yet installed.** On the Linux test computer, in the app's own folders, `build_android.sh`
+rebuilt the gateway and the recorder without a warning, and `build_apk.sh` built and signed an APK of 22,657,023
+bytes. apksigner verifies it with the APK Signature Scheme v3, which phones from API 28 read, signed by "CN=Android
+Debug, O=Android, C=US" with the key above. aapt2 reads back the id `org.soundcardlab`, API 28 as the lowest version
+and 36 as the target, and the services in their processes: `:engine` with the types microphone and mediaPlayback,
+`:gateway` and `:recorder`. The bridge exports its four calls. On Linux the same tree built afresh, in folders of its
+own, without a warning, and passed all its checks: the 11 engine diagnostics, the 43 gateway check programs and the 32
+page checks, `recorder_check` and `rec_trigger_check` among them. The changes to `record.cpp` and `record_files.cpp` are
+Android's alone apart from the handle's new field, so those two checks still run the recorder program as before.
+
+**Still open.** Installing the APK on the test phone and trying the app together, the recording included, which waits
+until the phone is online again; and the battery's exemption from Doze (Section 159.7).
+
+### 159.25 With the tolerance of Section 159.22 the shared input dropped no packet; the run also showed runs of exact zeros on the raw shared input, and a page that offers neither raw nor exclusive mode on Android
+
+The user ran the engine of Section 159.22 on the test phone with both streams shared, and pointed out three things on
+the page. This subsection records the run's result for the tolerance and, for each of the three, what the code shows
+and the choices, which are the user's.
+
+**The tolerance held.** The engine ran with both streams shared (`--capture-shared --render-shared`): the input in
+bursts of 960 frames, so that its tolerance was 10 ms, and the output in bursts of 4800. In 972.7 s the time rule
+dropped no packet, against three in 409 s at 5 ms (Section 159.21), and the frequency response page completed all five
+measurements the user made. E's summary gave no step beyond the tolerance, and as the largest step 7.18 ms over the
+765.9 s with the unprocessed input, and 3.71 ms over the 206.5 s after the input was reopened with the processed preset.
+The first is beyond the old 5 ms and within the new 10 ms.
+
+**Runs of exact zeros on the raw shared input.** From the start the engine's lines for runs of exact zeros (more than 10
+frames exactly zero, on one channel or on all) came in hundreds a minute. The 2493 runs printed to their end were from
+0.23 to 7.23 ms long, every one of them on one channel while the other was not zero; only one run, at the very start,
+lay on both channels. The console printed part of them and counted the rest. After the user reopened the input with
+the processed preset they almost stopped, one run in 206.5 s, and the exclusive input of Sections 159.19 and 159.20,
+whose buffer is int32 (Section 159.15), had none. With the position continuous, no gap and no drop in the whole run,
+and one channel at a time, they are not lost frames. A likely reading, not yet checked: on the shared path the
+samples reach AAudio as 16-bit values converted to float, and in a quiet room the noise of the unprocessed microphone
+lies near one step of 16 bits, so that runs of exact zeros occur, while the processed preset raises the level. Two
+checks would settle it: the format the hardware uses, which AAudio gives from API 34
+(`AAudioStream_getHardwareFormat`, "the audio format used by the hardware" [AD46]) and which the backend does not ask
+yet; or a recording on that input, whose samples would then all be multiples of $2^{-15}$.
+
+**The raw mode dropped at the reopen.** The gateway names the platform "windows" or "linux" (`gw_core.cpp`), so the page
+takes Android for Linux. On Linux it hides the raw choice of the input's mode and calls the default choice "Shared",
+"PipeWire's default input" (`settings.js`, `LINUX_MODES` and `wordModes`). The user's reopen therefore asked for shared
+mode with the default processing (mode 1 of the input's reopen), which the AAudio backend maps to the voice-recognition
+preset (Section 159.13), and the unprocessed preset was gone. On Android shared mode has both, the unprocessed preset
+and a processed one, as Windows has raw and default.
+
+**Exclusive mode not offered once shared.** On Linux the page offers exclusive mode only while the stream is exclusive,
+or where a card in the device list accepts an exclusive format (`settings.js`). The AAudio backend's list is still the
+stand-in of step 1: one default device in each direction, without a format (`audio_list`), and no exclusive formats
+(`audio_exclusive_formats` returns −1). So after a shared start, or a reopen in shared mode, the page cannot go back
+to exclusive mode. AAudio itself grants exclusive mode or falls back to shared mode at the open, and the backend's line
+says which (Section 159.13), so on Android exclusive mode could always be offered.
+
+**The choices.**
+
+- **The platform.** A: the gateway names Android "android", and the page gets Android's words and rules: the input's
+  modes exclusive (AAudio's MMAP path, which AAudio may refuse), shared raw (the unprocessed preset) and shared
+  processed (the voice-recognition preset); the output's exclusive and shared; exclusive always offered. B: the gateway
+  keeps "linux", and the page tells Android apart in the places that matter. A is the cleaner; either way every place
+  where the page asks for Linux (the mode words, the device lists' cards, the device sent with a mode) is to be gone
+  through for Android.
+- **The device list.** AAudio's default devices reported as accepting exclusive mode, with formats unknown until a
+  stream opens; or a probe that opens an exclusive stream for a moment to see what AAudio grants, which may fail while
+  a stream runs.
+- **The zero runs.** First one of the two checks above; for the hardware's format, the call is found at run time, since
+  the app is built for API 28. Then, if the path is 16 bits, the cases are to leave the detector as it is, since it
+  reports what the samples are, or to say once in the console, for an input whose hardware format is 16 bits, that
+  runs of exact zeros are to be expected in a quiet room.
+
+The suggestion, for the user's decision: A together with the device list's flag, since the page needs both, and the
+hardware's format printed first for the zero runs.
+
+### 159.26 The user's choice of Section 159.25: Android a platform of its own with its own mode words, and AAudio's default devices listed as accepting exclusive mode, as built
+
+The user approved the two changes suggested in Section 159.25. This subsection records how they were built and
+checked; they have not yet run on the phone, which the app's own test was using.
+
+**Android named as a platform of its own.** The gateway names the platform `android` in the state when it is built for
+Android (`gw_core.cpp`; "windows" and "linux" as before elsewhere), and `main_check` expects the name of the build it
+runs in. The interface notes give the third value and a new Section 27.6, the pages on Android.
+
+- The Settings dialog (`settings.js`) words its Mode lists for Android from a table of its own beside Linux's. The
+  input's list offers "Shared, raw", "Shared" and "Exclusive", the one set of names of ui_audit.md (MAIN-19), with
+  Android's meaning in their titles: Shared, raw takes Android's unprocessed input, Shared its processed one (for voice
+  recognition), and Exclusive AAudio's low-latency path, which Android may open shared instead. The output's list
+  offers "Shared", through Android's mixer, and "Exclusive". Section 159.25 called the second input mode "shared
+  processed"; on the page it keeps the name "Shared", as on Windows, and the title says that Android processes it.
+- On Android the raw choice stays shown and offered, as on Windows, exclusive mode is offered at all times in both
+  directions, since AAudio grants it or falls back to shared mode only when a stream opens, and a mode is sent without
+  a device, as on Windows, so that the device in use stays.
+- The main page's Input panel (`app.js`) speaks of Android's processing where it speaks of Windows' on Windows: "Mode:
+  Shared, raw. Android's processing is bypassed.", "Mode: Shared. Android processes this input; the device also offers
+  Shared, raw." and "Mode: Exclusive. Android does not process the input.", the exclusive line of the same length as
+  Windows', which fills the panel's line. The lines about Windows' effects are left out, since Android lists none.
+
+**AAudio's default devices listed as accepting exclusive mode.** `audio_exclusive_formats` in the AAudio backend, a
+stand-in of step 1 that returned −1, now returns one entry whose rate, channels and format are unknown (0). The
+engine's list then gives AAudio's default devices `exclusive` true with no exclusive rates, so that the rate list
+shows only the stream's own rate; AAudio gives the format only when a stream opens.
+
+**The checks.** `page_logic_check.js` gained eleven checks of the Android words, choices, requests and lines, beside
+those of Linux and Windows, which stay as they were; run with Node on the computer, all passed. Built for Android on
+the Linux test computer without a warning, the gateway's check programs included, `main_check` with its Android branch
+among them. On Linux the same tree passes all its checks, the 11 engine diagnostics, the 43 gateway check programs and
+the 32 page checks, `page_logic_check` with its Android checks among them, and the files it recompiled gave no
+warning.
+
+**Built from HEAD and the change alone.** The app's session had uncommitted work of its own in the same worktree, so
+the trees for the builds were sent with `sync_files_linux.sh`: HEAD, with only the change's files taken from the
+worktree, through a temporary index, as `sync_tree_linux.sh` does for the whole worktree.
+
+**Not yet run on the phone.** At the user's word, the app's session built its test APK with these files as they stood
+in the worktree, so that the user's test of the app shows them too: the dialog's lists and the Input panel, a reopen in
+each of the three input modes, and a reopen from shared back to exclusive mode. Their results are still to come.
+
+### 159.27 The app on the test phone: the recorder died on adjtimex, which Android forbids to apps; Stop, which did nothing at first, worked in the next build; and the app is named Soundcard Lab Engine
+
+The user installed the app of Sections 159.23 and 159.24 on the test phone and tried it with recordings. The app ran,
+but the Stop button did nothing, and each recording ended about a second after its start. The user also asked that the
+app be named Soundcard Lab Engine, since to the user the whole backstage is the engine, and set a rule for every probe
+of the phone. This subsection records the causes as far as they are known, the fixes, and the second trial, in which
+Start, a recording and Stop worked.
+
+**The recorder died on adjtimex, which Android forbids to apps.** In the first trial each of three recordings left a
+log, a `.blocks` file and an `.f32` file of 0 bytes and no sidecar, and the engine's log shows each recorder connecting
+and its slot freed within a second. `rec_start` (`recorder_core.cpp`) creates the two data files and then calls
+`clock_sync`, which asks `adjtimex` whether the system keeps its clock synchronized, for the sidecar's `synchronized`.
+Android's seccomp filter for apps forbids that call: bionic's list of the calls taken from apps holds
+`adjtimex(struct timex*) all` (`SECCOMP_BLOCKLIST_APP.TXT`, line 33), and the policy "is applied only to zygote spawned
+processes" [AD50], which are the apps' processes and not those of adb's shell. That is why the recorder passed
+`recorder_check` from adb's shell on the phone (Section 159.19) and died in the app. The filter answers a forbidden call
+with `SECCOMP_RET_TRAP` (`Disallow` in `seccomp_policy.cpp` [AD50]), the kernel "sending a SIGSYS signal to the
+triggering task without executing the system call" [AD51], and the default action of SIGSYS is "to terminate the
+process and dump core" [AD52]. The recorder thus ended before it wrote a line, with its two data files just created.
+
+**On Android the recorder leaves the clock's synchronization unknown.** `clock_sync` no longer calls `adjtimex` on
+Android and leaves the synchronization unknown, as on Windows, so that the sidecar's `synchronized` is null there, and
+`recorder_check` expects null on Android as on Windows. On Linux and Windows both files compile as before.
+
+**No other call in the app's libraries is forbidden.** An app links libc dynamically, so every libc function that the
+app's libraries call is one of their undefined dynamic symbols. `seccomp_scan.py` lists those symbols for the four
+libraries in the APK (`libengine.so`, `libgateway.so`, `librecorder.so` and the bridge, `libscmbridge.so`) with the
+NDK's `llvm-nm`, and compares them with the 34 entries of bionic's two lists of calls taken from apps,
+`SECCOMP_BLOCKLIST_APP.TXT` and `SECCOMP_BLOCKLIST_COMMON.TXT` [AD50]. With the fix, `adjtimex` is gone from the
+recorder's library. Four names remain, and none of them makes a forbidden call.
+
+- `syslog`, in all four libraries. The list's `syslog(int, char*, int)` (line 39) is the system call that reads the
+  kernel's log, which bionic offers as `klogctl` (`klogctl:syslog` in `SYSCALLS.TXT`, line 322), while the libraries
+  call libc's `syslog`, whose line bionic's `vsyslog` hands to Android's log with `async_safe_format_log` (`syslog.cpp`)
+  [AD50]. The call comes from the C++ runtime that each library links in: the NDK's `libc++_static.a` and `libc++abi.a`
+  reference `syslog` from `verbose_abort.cpp` and `abort_message.cpp`, which on bionic write an abort's message to
+  Android's log through `openlog` and `syslog` [AD53].
+- `setgid`, `setgroups` and `setuid`, in the gateway's library, which the list forbids on 64-bit phones (lines 15, 30
+  and 17). They lie in civetweb's `set_uid_option` (`civetweb.c`), which calls them only when the option `run_as_user`
+  names a user other than the current one; the option has no default value (`civetweb.c`, line 2068), and the gateway
+  never sets it.
+
+The raw `syscall`, which all four libraries import, makes calls that no name shows. Disassembled, the libraries call it
+in two functions only. The engine's, the gateway's and the recorder's libraries call it twice in libc++abi's
+`__cxa_guard_acquire` with 178, gettid (`PlatformThreadID` in `cxa_guard_impl.h`), and every library calls it once in
+libunwind's `UnwindCursor::setInfoBasedOnIPRegister` as `syscall(135, -1, address, NULL, 8)`: `rt_sigprocmask` with a
+"how" that is invalid on purpose, libunwind's test whether an address can be read (`isReadableAddr`, where EFAULT means
+it cannot) [AD53]. The numbers are arm64's, from the kernel's table of system calls [AD51]. Bionic allows both, `gettid`
+in `SECCOMP_ALLOWLIST_COMMON.TXT` (line 12) and `rt_sigprocmask` in `SYSCALLS.TXT` (line 258), and neither list of calls
+taken from apps names them [AD50].
+
+**The app is named Soundcard Lab Engine.** The app's label and its notification's title are now "Soundcard Lab Engine"
+(`AndroidManifest.xml`, `EngineService.java`), and the notification says "Running".
+
+**Stop did nothing in the first build, and the trial's files do not say why.** After the Stop presses of the first
+trial both state files still said running, the engine's log had gone on, and neither program's log had a line from a
+stop. In the build of Section 159.23 the engine's service answers Stop in `stopAll`, whose main path leaves traces: it
+unbinds the gateway, whose service then calls the gateway's stop, and if the engine has not returned 10 s after its own
+stop, it writes a line and ends the engine's process. Two paths leave none. A Stop that finds `stopping` set returns at
+once, but only an earlier Stop or the engine's end sets it. A Stop that reaches an object of the engine's service other
+than the one that started the engine finds no run, since the run was kept in fields of that object, and that object
+calls `stopSelf` and returns. Outside the service, the Stop would not have reached it at all if the activity had
+disabled the button, which it does when it finds neither program's process under `/proc`. Which of these happened, the
+first trial's files do not say.
+
+**What the second build changed.** The run is now kept per process, in static fields of `ProgramService`, so that every
+object of a service in that process finds it; the program's end goes to the object that Android keeps at that moment,
+or, with none left, ends the process. The app also writes down what Start and Stop do. The activity appends each press
+of Start and Stop, with the time, to `files/logs/app.log`, and says once when a state says running in a process that it
+cannot find. The engine's service names its object at Start and at Stop, says whether the engine runs, and writes each
+step of the stop into the engine's log; the gateway's service says whether it found the gateway's stop. `build_apk.sh`
+gained `--debuggable`, which passes aapt2 `--debug-mode`, which "Inserts android:debuggable="true" in to the application
+node of the manifest" [AD54], since `run-as`, through which adb reads an app's own files, refuses an app that is not
+debuggable ("Reject any non-debuggable package" [AD55]). The option is for trial builds; without it the APK is built as
+before.
+
+**The probes of the phone ask about the app alone.** At the user's rule, no probe of the test phone may learn anything
+about another app, not even which apps are installed or running, and the filtering happens on the phone, before
+anything leaves adb. The probes read the app's own files through `run-as org.soundcardlab`, and look for the app's
+processes with `pidof` by their exact names (`org.soundcardlab`, and the same with `:engine`, `:gateway` and
+`:recorder`), run under `run-as` as well. Lists of packages or processes, the system's dumps and the system's log are
+not read; the app's own lines in Android's log would be read only with the user's leave, filtered on the phone to the
+app's processes.
+
+**The second trial: Start, a recording and Stop worked.** The user started the engine, recorded from the pages, stopped
+with the app's Stop, started again, and ended that run with the pages' Shutdown, and reports that all of it worked. The
+app's files show the rest.
+
+- The activity's log shows Start, Stop about eight minutes later, and a Start four seconds after the Stop that began a
+  new run in a new process. The old run's service would have answered that Start with "Start again while the engine
+  runs" and started nothing, and the activity offers Start only when it finds neither program running, so the old run
+  had ended within the four seconds.
+- The second run ended from the page: the gateway had the engine shut down and then stopped itself, both states read
+  `ended 0`, and the gateway's log shows the engine's service letting the gateway go. Afterwards none of the app's four
+  processes was left.
+- The Stop's own lines are lost, since each Start empties the programs' logs (`startProgram`) and the next Start came
+  four seconds after the Stop. Which object took that Stop is therefore not known.
+- The trial rules out a Stop button disabled because the activity cannot see the programs' processes: the activity
+  found the processes of both runs and named them, and reported as not found only the two processes of the first
+  trial's run, which the installation of the new APK had ended.
+- The recording's files were no longer in the app's folder when the files were read, since the user had deleted them
+  on the Files page, so its sidecar, with `synchronized` null, is still to be seen.
+
+**Two of the new lines are to be read with care.**
+
+- "Android has destroyed the gateway's service object … while the gateway runs" comes at every end of the gateway, not
+  only in trouble. The engine's service unbinds the gateway's service, which calls the gateway's stop, and Android then
+  destroys the object at once, since "the system destroys the service" when "the last client unbinds", unless the
+  service was started [AD56], while the gateway is still returning. The line tells something only for the engine's
+  service, which is started, not bound.
+- An object's name in these lines is its `identityHashCode`, which tells objects apart within one process only: in the
+  second run the engine's service object and the gateway's had the same name, 7bcc330, in their two processes.
+
+**Built from HEAD with the app's own changes, and the trial's build.** The first build after these fixes had taken in
+another session's uncommitted files of the shared worktree. The new `send_own_paths_linux.py` sends HEAD with the
+working copies of named paths only to a folder of the app's own on the Linux test computer; from that tree the APK
+built without a warning. At the user's word, the trial's APK was then built from the whole worktree
+(`sync_tree_linux.sh`), with the changes of Section 159.26, which were committed unchanged afterwards. It built without
+a warning, is 22,657,023 bytes and debuggable, and was installed over the first trial's APK, which kept the app's data.
+Its sources equal the committed tree but for the comments that name this subsection. The changes to the recorder and to
+`recorder_check` are Android's alone, so on Linux and Windows both compile as before, and the Linux checks of Section
+159.24 stand.
+
+**For the user's decision.** Three small changes would make the next Stop's lines certain to be read: keeping each
+program's log of the run before as `<program>.previous.log` when a run starts, so that a Start no longer erases the
+lines of the last Stop; writing the destroyed-object line only when no stop was asked in that process, so that it no
+longer comes at every end of the gateway; and writing the process's number beside each object's name.
+
+**Still open.** A trial with Start and Stop whose logs are read before the next Start; `recorder_check` from adb's shell
+on the phone, which now expects `synchronized` null on Android; and the battery's exemption from Doze (Section 159.7).
+
+### 159.28 The output's volume and the input's effects on Android: the app reports what only Java can read, and the engine takes it as it takes Windows'
+
+The user asked for the volume reading and the effects refresh to be wired up on Android, stand-ins since step 1
+(Section 159.11). The volume matters for every absolute level: the exclusive output of the test phone carried the media
+volume, 0.1409 or −17 dB (Section 159.15), which the engine did not know, so that a calibration made at one volume
+would silently be wrong at another, where on Windows the calibration page warns (interfaces.md, Section 22.1). The
+effects matter for what the input measures. This subsection records the design, the engine's side as built, the side
+of the app's Java that is still to be written with the app's session, and one choice that is the user's.
+
+**Why the app reports them.** AAudio has no call for a stream's volume or effects [AD46]; Android gives both to Java
+only. `AudioManager` gives the media stream's volume, `getStreamVolume` and `getStreamMaxVolume`, `isStreamMute`
+(API 23), and `getStreamVolumeDb` for a stream's index on a type of output device (API 28), so the level depends on the
+device the output plays on. Android's recording configuration gives the effects on a capture, `getEffects` and
+`getClientEffects`, and `isClientSilenced`, the framework feeding a capture silence under its policy for concurrent
+capture (all API 29) [AD12]. The engine runs in the app's process as a library (Section 159.10), so the app can call
+into it.
+
+**The engine's side, as built.** `android_reports.cpp` keeps the app's latest reports under a mutex, and
+`libengine.so` exports three calls for them beside `scm_engine_stop` (`engine_main.cpp`; interfaces.md, Section
+27.7): `scm_engine_report_output_volume(known, mute, db, scalar)`, `scm_engine_report_input_effects(known, tags,
+silenced)`, with the tags `aec`, `ns`, `agc` and `other`, and `scm_engine_output_device_id()`, AAudio's device id of
+the engine's open output, which the AAudio backend records at the output's open and clears at its close, so that the
+app reads the volume for that device's type.
+
+- `audio_volume_read` gives the output's reported volume, which the engine reads once a second into the stream status
+  as it reads Windows' endpoint volume, with `hardware` 0, since Android applies the volume in its mixer or, for an
+  exclusive stream, in AAudio's client. An input has no volume that an app can read on Android and stays unknown.
+- `audio_effects_refresh` gives a shared input the reported effects, as the bits of the effect lists (bits 0, 1, 2 and
+  31: echo cancellation, noise suppression, gain control, another effect), each effect on also one that the stream
+  does not switch off, since the engine switches none; the engine calls it once a second and writes the event of
+  changed effects when they change, as on Windows.
+- Where Android starts or stops silencing the input, the engine's console says so, since a silenced input delivers
+  zeros that nothing in the samples tells apart from a quiet room.
+- From adb's shell nobody reports, and the volume and the input's effects stay unknown, as before.
+
+The main page's Input panel shows Android's effects where they are known: "Android applies … to this input" in the
+warning, or "No effect is on." on the mode's line; where they are not known it adds nothing, as before.
+
+**The app's side, to be written with the app's session.** The bridge (`android/jni/scm_bridge.cpp`) gains three JNI
+calls that find the engine's exports with `dlsym`, as it finds `scm_engine_stop`; a class of the app reads, once a
+second while the engine runs, the media volume for the type of the device whose `AudioDeviceInfo.getId()` equals the
+engine's output device, and the effects and the silencing from the recording configurations (from API 29, below which
+it reports the effects as unknown); the engine's service starts it after the engine and stops it before. The app's
+files are the app's session's, which had uncommitted work in them, so this part waits for its agreement.
+
+**The user's choice: the app picks the engine's own capture by its input preset.**
+`getActiveRecordingConfigurations` returns "the current active audio recording configurations of the device", other
+apps' captures among them, so the app has to pick the engine's. Of the two ways put to the user, the user chose the
+first:
+
+- A, by the input preset, as chosen: the configurations whose `getClientAudioSource` is one of the engine's two
+  presets, the unprocessed one or voice recognition. The stream stays as it is; another app capturing at the same time
+  with the same preset would add its effects to the engine's, and under the policy for concurrent capture Android would
+  then likely silence one of the two, which the console's line would show.
+- B, by AAudio's session id, kept for the case that a mix-up shows: the engine would ask AAudio to allocate a session
+  id for its shared input (`AAudioStreamBuilder_setSessionId` with `AAUDIO_SESSION_ID_ALLOCATE`, API 28) and export
+  it, and the app would take the configuration whose `getClientAudioSessionId` equals it. The match would be exact, but
+  the NDK reference warns that "allocating or setting a session ID may result in a stream with higher latency" [AD46].
+
+**The checks.** The engine's side (770b26aa) built for Android on the Linux test computer without a warning,
+`libengine.so` exporting the three calls. On Linux the same tree passes all its checks, the 11 engine diagnostics, the
+43 gateway check programs and the 32 page checks, `page_logic_check` with three new checks of Android's effects among
+them, and the files it recompiled gave no warning. Both trees were HEAD with only the change's files from the worktree
+(`sync_files_linux.sh`), since the app's session had uncommitted work in it. Nothing of it has run on the phone, which
+needs the app's side.
+
+### 159.29 The user's choice of Section 159.27: the three changes to the app's logs, as built
+
+The user approved the three changes that Section 159.27 put forward, so that the lines of the next Stop are certain to
+be read. The test phone is not available at present, so this subsection records them as built and as checked by the
+build; the trial on the phone follows. All three lie in `ProgramService.java`, which both programs' services share.
+
+**The log of the run before is kept.** At a Start, `startProgram` now renames each program's log to
+`<program>.previous.log`, in place of the one before, and then starts the new log empty as before; if the rename
+fails, the log is emptied all the same. The lines of the last run, a Stop's among them, thus outlive one Start, which
+in the second trial of Section 159.27 came four seconds after the Stop and erased them. The activity's console needs no
+change: its reader starts again from the beginning when a log is shorter than what it has read (`Tail.read` in
+`MainActivity.java`).
+
+**The line of a destroyed service object only when no stop was asked.** `stopProgram` now notes in the run's state,
+which is kept per process, that a stop was asked, and `onDestroy` writes that Android has destroyed the service object
+while the program runs only when no stop was asked in that process; the line now ends with "with no stop asked". The
+gateway's service object, which Android destroys at every end of the gateway once the engine's service unbinds it
+(Section 159.27), therefore no longer writes it, and a line that does appear tells of a destruction that no stop
+explains, the case for which the run is kept per process.
+
+**Each object named with its process.** `id()` now gives the object's identity hash and its process, as in "7bcc330 in
+process 18137", since the hash tells objects apart within one process only.
+
+**Built, not yet run on the phone.** On the Linux test computer, from HEAD with this file alone
+(`send_own_paths_linux.py`), a tree that holds the engine's side of Section 159.28, `build_android.sh --checks`
+compiled what had changed without a warning, and `build_apk.sh --debuggable` built an APK of 22,669,311 bytes. The
+trial, once the phone is available: Start, Stop and Start again, after which `engine.previous.log` should hold the
+Stop's lines, naming the object and the process that took it, and `gateway.previous.log` should end with the gateway's
+stop and without the line of a destroyed object.
+
+### 159.30 FFTW or one of Section 158's libraries on the phone: FFTW takes a cross-build of the patched FFTW and two options, and none of the GitHub builds of FFTW for Android has NEON in double precision
+
+The user asked what it would take to use FFTW, or one of the ARM libraries that Section 158 surveyed, on the phone, and
+pointed to the GitHub repositories that build FFTW for Android, Lauszus/fftw3-android in particular. On the phone the
+double-precision transforms of `fft.h` run on pocketfft today: `build_android.sh` leaves FFTW out ("FFTW, zlib-ng and
+HDF5 stay out"), so neither `ENGINE_FFTW` nor `GATEWAY_FFTW` is on, and pocketfft runs one transform without vectors
+(Section 158.4, finding 3). The engine's FFTW branch (`SCM_FFTW`) and the dependency script's NEON patch (Section
+158.10) exist already, so FFTW needs no code in `fft.cpp`; it needs a build of FFTW for Android and the two options.
+This subsection sets out what the published phone figures say about speed, what the build takes, what the phone changes
+at run time, what the GitHub builds do, what Section 158's other candidates take on Android, the licences, which the
+user decided the web pages carry, and the choices left. It rests on the program's build files, FFTW 3.3.10's source and
+the NDK's toolchain files on the Linux test computer, the repositories' build scripts, Android's seccomp lists and
+Arm's install guide; nothing was built, run or timed for it.
+
+**What the published phone figures say.** PFFFT's chart for a MediaTek MT6878 phone (Cortex-A78-class cores, Android
+16, 2.48 GHz, FFTW 3.3.10 built with NEON; `research_records/fft_neon/open_source_libraries.md`, item 11, read from
+<https://raw.githubusercontent.com/marton78/pffft/master/docs/benchmarks/mediatek-mt6878-android.svg>) gives, for real
+double-precision transforms of 1k, 4k, 16k, 64k, 256k and 1M points, in FFTW's "GFLOPS" ($2.5\,N\log_2 N/t$, Section
+158.3):
+
+- PFFFT 11.9, 11.5, 9.7, 9.0, 5.4 and 4.5;
+- FFTW with measured plans 8.2, 8.0, 6.7 and 6.0, not drawn beyond 64k;
+- FFTW with estimated plans 8.0, 8.0, 6.0, 5.1, 3.4 and 2.5;
+- pocketfft 5.8, 5.8, 3.4, 3.4, 2.2 and 1.8.
+
+Against pocketfft, FFTW's estimated plans run from $8.0/5.8 = 1.38$ (1k) to $6.0/3.4 = 1.76$ (16k) times as fast, its
+measured plans from $8.0/5.8 = 1.38$ (4k) to $6.7/3.4 = 1.97$ (16k) times, and PFFFT from $11.5/5.8 = 1.98$ (4k) to
+$9.7/3.4 = 2.85$ (16k) times. A transform's time follows from the chart's value $P$ as $t = 2.5\,N\log_2 N / P$. At
+$N = 65536$, $\log_2 N = 16$ and $2.5 \times 65536 \times 16 = 2.62 \times 10^{6}$, so pocketfft takes
+$2.62 \times 10^{6} / (3.4 \times 10^{9}\ \mathrm{s^{-1}}) = 0.77$ ms, FFTW with measured plans
+$2.62 \times 10^{6} / (6.0 \times 10^{9}\ \mathrm{s^{-1}}) = 0.44$ ms and PFFFT
+$2.62 \times 10^{6} / (9.0 \times 10^{9}\ \mathrm{s^{-1}}) = 0.29$ ms. At $N = 2^{20}$,
+$2.5 \times 1048576 \times 20 = 5.24 \times 10^{7}$, so pocketfft takes
+$5.24 \times 10^{7} / (1.8 \times 10^{9}\ \mathrm{s^{-1}}) = 29$ ms, FFTW with estimated plans
+$5.24 \times 10^{7} / (2.5 \times 10^{9}\ \mathrm{s^{-1}}) = 21$ ms and PFFFT
+$5.24 \times 10^{7} / (4.5 \times 10^{9}\ \mathrm{s^{-1}}) = 11.7$ ms. The test phone's cores may differ from the
+chart's, and the transforms' share of the engine's time on the phone has not been measured; with the share $s$ and a
+transform $r$ times faster, a spectrum segment takes $(1 - s) + s/r$ of its former time (Section 158.3).
+
+**What the build of FFTW takes.**
+
+- A cross-build in the dependency script. `build_deps_linux.sh` picks FFTW's options by `uname -m`, the processor of
+  the computer it runs on, which for the phone's build is the x86-64 Linux test computer. The phone's FFTW would come
+  from a mode of its own, an option of the script or a script beside it, that runs FFTW's CMake build with the NDK's
+  toolchain file and the presets' settings (`ANDROID_ABI=arm64-v8a`, `ANDROID_PLATFORM=android-28`), on the same FFTW
+  3.3.10 archive and checksum after `fftw_version.cmake` and `fftw_neon.cmake`, with the Linux build's options (static,
+  position-independent, double precision only, no threads, no OpenMP) and `-DENABLE_NEON=ON -DENABLE_ARMV8_CNTVCT=ON`,
+  into an install folder of its own. The patched tree builds the x86-64 libraries as before (Section 158.9), so the
+  patch can stay applied in the one source folder.
+- The patch's processor guard passes. `fftw_neon.cmake` admits NEON in double precision only when
+  `CMAKE_SYSTEM_PROCESSOR` is `aarch64`, `arm64` or `ARM64`. The NDK on the Linux test computer, r30 (30.0.16248370),
+  includes `android-legacy.toolchain.cmake` unless told otherwise (`build/cmake/android.toolchain.cmake`, lines 47 to
+  57: "Default to the legacy toolchain file"), and that file sets `CMAKE_SYSTEM_PROCESSOR` to `aarch64` for arm64-v8a
+  (`build/cmake/android-legacy.toolchain.cmake`, line 332; the NDK's sources at
+  <https://android.googlesource.com/platform/ndk/+/refs/heads/main/build/cmake/>).
+- FFTW's configuration works in a cross-build. Its `CMakeLists.txt` tests the target by compiling only
+  (`check_include_file`, `check_prototype_definition`, `check_symbol_exists`, `check_type_size`), with no `try_run`, and
+  two of the repositories below build it with the NDK's toolchain file.
+- The program's CMake has to find it. The engine and the gateway call `find_package(FFTW3 CONFIG REQUIRED)`, given
+  `FFTW3_ROOT`. The NDK's toolchain file sets `CMAKE_FIND_ROOT_PATH_MODE_PACKAGE` to `ONLY` unless it is set already
+  (`android-legacy.toolchain.cmake`, lines 319 to 320), which keeps the search for packages under the cross-build's
+  root paths, so an install folder in the home directory named by `FFTW3_ROOT` would not be found. The Android presets
+  would give `FFTW3_DIR`, the folder of `FFTW3Config.cmake`, or set `CMAKE_FIND_ROOT_PATH_MODE_PACKAGE` to `BOTH`
+  before the toolchain file runs; which of the two works has not been tried. `build_android.sh` would then configure
+  both projects with `ENGINE_FFTW` and `GATEWAY_FFTW` on, `fft_wisdom` would come with the engine's build as on Linux,
+  and `fft_backend_text` would report "FFTW 3.3.10 (neon)" (Section 158.10).
+- Each library carries its own copy. `libengine.so` and `libgateway.so`, the latter through `gateway_lib`, which
+  compiles the engine's `fft.cpp`, each carry the FFTW code they use, and so does `librecorder.so` if its code reaches
+  `fft.cpp`; what that adds to the APK has not been measured.
+
+**What the phone changes at run time.**
+
+- The NEON probe. FFTW's `simd-support/neon.c` tests for NEON by running its probe word under a handler for SIGILL,
+  set with `signal` and left with `longjmp`, wherever `unix` or `linux` is defined. Clang defines both for Android
+  targets in its default GNU mode, so the probe runs on the phone as on the boards; on AArch64 its word is the valid
+  instruction `ands x16, x10, #0x100000001` (Section 158.10), so no SIGILL is raised and the former handler comes back
+  at once. In the app's process ART's signal-chaining library (libsigchain) supplies `signal` and `sigaction` to the
+  libraries the app loads, so the probe's handler passes through it; how the two meet has not been tried. The probe
+  could be skipped on `__aarch64__`, the one-line edit that the user declined for the boards in Section 158.10, which
+  the app's case may reopen.
+- The cycle counter. With `HAVE_ARMV8_CNTVCT_EL0` FFTW times its trial plans by reading the register `CNTVCT_EL0`
+  (`kernel/cycle.h`), an instruction, not a system call, so Android's filter of system calls has no part in it, and
+  Linux lets user programs read the virtual counter by default (Section 158.4). FFTW's `kernel/timer.c` runs a trial
+  plan in a loop that doubles its count until the shortest of 8 repeats lasts at least 100 ticks (`TIME_REPEAT` 8,
+  `TIME_MIN` 100.0), and stops repeating after two seconds (`FFTW_TIME_LIMIT` 2.0), so a counter that ticks more
+  slowly than the processor only lengthens the loops.
+- The system calls. FFTW's calls on the C library, memory allocation, `signal`, `setjmp` and `longjmp` for the probe,
+  `clock_gettime` or `gettimeofday`, the standard input and output of the wisdom file and the mathematical functions,
+  rest on system calls that Android allows apps: the app list forbids the calls that set user and group ids, set or
+  adjust the clock (`adjtimex`, `clock_adjtime`, `clock_settime`, `settimeofday`), `acct`, `syslog`, `chroot`, the
+  loading of kernel modules, `mount` and `umount2`, `swapon` and `swapoff`, the setting of host and domain names and
+  `reboot`, and the common list `swapon` and `swapoff` [AD50]. The scan of Section 159.27 (`seccomp_scan.py`) over the
+  APK's libraries would confirm it once FFTW is built in.
+- The wisdom. The app gives its programs `HOME` as `files/home` (`AppFiles.java`, `environment()`), so
+  `fft_default_wisdom_path("engine")` names `files/home/.cache/soundcard-engine/fftw-wisdom.txt`, the file that the
+  engine and the gateway both read; from adb's shell it is under the `HOME` that the run scripts set. Nothing would
+  measure it on the phone: on the computers the launcher and the start scripts run `fft_wisdom` (Section 98), and the
+  app has no such step, so every plan would be estimated, and the engine would say so once for each length on the
+  console. On the MT6878 chart measured plans run from $8.0/8.0 = 1.00$ (4k) to $6.0/5.1 = 1.18$ (64k) times as fast as
+  estimated ones. Measuring on the phone would take the app running `fft_wisdom`, as a fourth library or as an export
+  of `libengine.so`, at the first start or on request; on a phone, where Android moves a thread between cores of
+  different kinds and clocks, a plan measured on one kind of core is not necessarily the fastest on another, an effect
+  not checked.
+
+**What the GitHub builds of FFTW for Android do.** Six were read, from their build scripts and configuration files.
+
+- Lauszus/fftw3-android (<https://github.com/Lauszus/fftw3-android>: `README.md`, `build.sh`, `jni/fftw3/Android.mk`,
+  `jni/fftw3/config.h`), the one the user pointed to (2018, based on sfomra/FFTW3_MOD-for-Android), keeps FFTW 3.3.5's
+  sources in the repository and compiles them with `ndk-build` from an `Android.mk` that lists only the scalar folders
+  (the API, `dft` with its scalar codelets, the kernel, libbench2, `rdft` with its scalar codelets, and `reodft`), into
+  one static `libfftw3.a` for each ABI, which an app's `Android.mk` takes as a prebuilt static library. One `config.h`,
+  written by FFTW's configure for 32-bit ARM (`FFTW_CC` "arm-eabi-gcc -std=gnu99 -nostdlib", and `SIZEOF_LONG`,
+  `SIZEOF_SIZE_T` and `SIZEOF_PTRDIFF_T` 4), serves every ABI, so on arm64, where those types have 8 bytes, its sizes
+  are wrong; whether FFTW's code depends on them there was not checked. It transforms doubles (single precision by
+  adding `FFTW_SINGLE` to `config.h`), has no NEON, since neither the SIMD folders nor `neon.c` are in it, and no cycle
+  counter, so its measured plans fall back to estimates.
+- nova-video-player/aos-fftw3-android-builder (<https://github.com/nova-video-player/aos-fftw3-android-builder>,
+  `build.sh`, 2025) runs FFTW 3.3.10's own CMake build with the NDK's toolchain file for arm64-v8a at API 24, after
+  raising FFTW's minimum CMake version with `sed`, where the program's dependency script passes
+  `CMAKE_POLICY_VERSION_MINIMUM`; it builds double precision, scalar.
+- EmbeddedFrime/fftw-android-toolchain (<https://github.com/EmbeddedFrime/fftw-android-toolchain>, `build.sh`, 2026)
+  runs FFTW 3.3.11's CMake build with NDK r27d's toolchain file, static, and passes `-DENABLE_NEON=ON`, an option that
+  FFTW's CMake build does not have (Section 158.8), so CMake ignores it and the library is scalar; its
+  `-DISABLE_FORTRAN=ON` also lacks the D of `DISABLE_FORTRAN`.
+- ErDong-Sir/fftw3-3.3.10-forAndroid (<https://github.com/ErDong-Sir/fftw3-3.3.10-forAndroid>, `build.sh`, 2025) runs
+  FFTW's configure with NDK r27d's clang for `aarch64-linux-android` or 32-bit ARM, with `--enable-float
+  --enable-neon`: NEON in single precision.
+- spxnn/fftw-build (<https://github.com/spxnn/fftw-build>, `build/fftw_android.sh`, 2019, NDK r9b) and
+  ylx-lance/fftw3_for_android (<https://github.com/ylx-lance/fftw3_for_android>, `build_arm.sh`, 2018) run configure for
+  32-bit ARM with `--enable-float --enable-neon`, single precision being the only one in which NEON computes on 32-bit
+  ARM.
+
+None of them builds FFTW for arm64 in double precision with NEON, and none turns on the cycle counter: the builds in
+double precision are scalar, and the builds with NEON are single precision. They do show that FFTW 3.3.x compiles for
+Android with `ndk-build`, with FFTW's configure and with its CMake build; the dependency script's patched CMake build
+would give what none of them gives. More repositories turned up in the search and were not read further:
+hekai/fftw_android, aniline/fftw-android-jni, Jman420/fftw_for_android, AgainstEntropy/fftw3-android (FFTW 3.3.10 with
+`ndk-build`) and tzhazuma/octave-android.
+
+**Section 158's other candidates on the phone.**
+
+- PFFFT would come in as Section 158.5 describes it for the boards (Figure 470): a branch of `fft.cpp` with the
+  repacking and the inverse's scratch (Section 158.6, item 3), pocketfft for the lengths it does not transform, and the
+  source vendored at a tag. The NDK's clang compiles its NEON code with no flag, since NEON is part of arm64-v8a, and
+  its own chart above was made on an Android 16 phone, so it builds and runs there; it is the fastest in that chart. It
+  has no wisdom, counter or probe. Its tuned setup chooses its thresholds by the processor's implementer and part
+  (`pffft_new_setup_tuned`, Section 158.5); how it reads them on Android, and what a phone's cores of different kinds do
+  to it, were not checked.
+- SLEEF's DFT needs a cross-build for Android, and SLEEF's cross-build needs a native build of its code generators
+  first, a way that its documentation says will be removed (Section 158.5); its arrays come from `Sleef_malloc`, and its
+  threads would be turned off (`SLEEF_MODE_NO_MT`). It is the hardest of the candidates on Android.
+- ducc0's FFT would bring C++20 headers and `threading.cc`, compiled with the NDK's clang and libc++; whether its
+  threading code builds against bionic was not checked, and it has published no AArch64 figures.
+- Arm's Performance Libraries are offered for Windows 11 on Arm, macOS on Apple silicon and Linux on AArch64, the last
+  for distributions such as Ubuntu, RHEL, SLES and Amazon Linux (<https://learn.arm.com/install-guides/armpl/>); there
+  is no build for Android, so they cannot serve the phone.
+- RustFFT and zldsp_fft (Section 158.2) would bring Rust's Android target or Google Highway into the build, with no
+  published double-precision AArch64 figures; and the FFT libraries common on Android, Ne10, the Arm Compute Library's
+  FFT, FFTS, muFFT and meow_fft, transform single precision or fixed point only (Section 158.2), short of `fft.h`'s
+  contract.
+
+**The licences, which the user decided the web pages carry.** FFTW is GPL-2.0-or-later, so an APK with it is
+distributed under the GPL, as the computers' packages with FFTW are (Section 73; Section 158.5). The APK carries no
+licence today: `build_apk.sh` packs the classes, the manifest, the pages, the bridge and the programs' libraries, while
+the `licenses/` folder that the top `CMakeLists.txt` installs into the computers' packages (the program's own licence
+and every component's: pocketfft's, CivetWeb's, yyjson's, the fonts', and FFTW's where it is linked) stays behind,
+though the APK's libraries and pages contain those components. The user decided that the web pages carry the licences,
+probably as text that the gateway serves, which covers the APK and the computers' packages alike, since every package
+ships the pages. Left to settle when it is built: where the texts live, in `frontend/web` itself or copied there by the
+builds, from where the APK's assets and the packages take them; whether the pages list the licences of the components
+that a build contains (FFTW only where it is linked, HDF5 and zlib only on the computers) or one fixed list; and the
+pointer to the program's source that the GPL asks of a binary beside its notice, which the same page could carry.
+
+**The choices for the user.**
+
+1. The phone's transform, each case with what follows:
+   - (a) FFTW with NEON, through the dependency script's patched CMake build in a mode for Android: no code in
+     `fft.cpp`, the GPL as on the computers, and 1.38 to 1.76 times pocketfft's speed with estimated plans in the
+     published phone chart.
+   - (b) PFFFT with pocketfft for the other lengths: the branch of Section 158.5, a BSD notice, and 1.98 to 2.85 times
+     pocketfft's speed in that chart.
+   - (c) pocketfft as now, until a measurement on the phone shows that the transforms matter there.
+2. With FFTW, the plans: (a) estimated only, nothing measured on the phone; (b) measured by the app (`fft_wisdom` as a
+   fourth library or an export of `libengine.so`, at the first start or on request), up to 1.18 times faster than the
+   estimated ones at 64k in that chart; or (c) measured from adb's shell for the trials only.
+3. With FFTW, the probe: as upstream has it (Section 158.10), or skipped on `__aarch64__`, where in the app it runs
+   beside ART's signal chaining.
+4. Measurements, when the user asks for them: `fft_checks` on the test phone for correctness (every kind of length,
+   arrays offset by one double, output on input, the wisdom file), a timing of the transforms at the pages' lengths
+   beside pocketfft, and a profile of the engine on the phone for the transforms' share of its time.
+
+### 159.31 The app's half of the reports of Section 159.28, written: the output's volume reported once a second, and the input's effects left unknown on Android, by the user's choice, since Android gives them only together with every app's recordings
+
+The user asked this session to write the app's half of the reports that Section 159.28 added to the engine
+(interfaces.md, Section 27.7). This subsection records how the app reads the output's volume and reports it, and why
+it does not report the input's effects: Android gives the effects on a capture only together with the recordings of
+every app on the phone, which the user's rule for the phone concerns (Section 159.27). Put to the user again with that
+fact in view, the way of finding the engine's own capture became the user's choice to leave the effects unknown.
+
+**The bridge's three calls.** `Bridge.reportOutputVolume`, `Bridge.reportInputEffects` and `Bridge.outputDeviceId`
+(`scm_bridge.cpp`) find the engine's three exports as `Bridge.stop` finds the stop, in the engine's library already
+loaded in the calling process (`dlopen` with `RTLD_NOLOAD`), so that they do nothing in another process or before the
+engine has started. The engine keeps the reports in storage of its own that lasts as long as the process
+(`android_reports.cpp`), so that a call at any time of the run, after its end included, is safe.
+
+**The reporter.** `SystemReports` runs on a thread of its own in the engine's process. Once a second it asks the
+engine for the AAudio device of its output, looks for the output device of that id among those that Android lists
+(`AudioManager.getDevices`), and reports the media stream's index over its largest index (`getStreamVolume`,
+`getStreamMaxVolume`), Android's mute of the stream (`isStreamMute`), and the stream's level in dB on that device's
+type (`getStreamVolumeDb`, API 28). Without an open output, or without a device of that id, it reports the volume
+unknown. `getStreamVolumeDb` throws for a device type that Android gives no volume for, or an index out of range,
+which the reporter takes as unknown, and it gives minus infinity for a gain at or below Android's floor of −758 dB
+(`VOLUME_MIN_DB` [AD57]; "Muting is reflected by a value of Float.NEGATIVE_INFINITY" [AD58]). The reporter gives that
+floor in its place: the pages' JSON has no infinity, so the gateway would write null (`json.cpp`), and the calibration
+page shows a level that is not finite as "not readable" but a level below −120 dB as "slider at 0" (`calibration.js`),
+which is what it is. The volume asks Android about the device and its media stream only, not about any other app.
+
+**Started and stopped with the engine.** The engine's service starts the reporter when it starts the engine, and
+stops it on both ends of a run: at Stop, before the engine's stop, and first thing once the engine has returned by
+itself, as from the page's Shutdown in the second trial of Section 159.27. Like the run, the reporter is kept per
+process.
+
+**Android gives the effects only together with every app's recordings.** The effects on a capture lie in its
+recording configuration, and Android gives an ordinary app the configurations of every recording on the phone.
+`getActiveRecordingConfigurations` counts as privileged only the system or an app that holds `MODIFY_AUDIO_ROUTING`
+(`AudioService.java`), and for any other client `RecordingActivityMonitor` copies each active configuration with
+`anonymizedCopy`, which hides the client's uid and package name but keeps its session id, its audio source, its
+formats, whether it is silenced and its effects; the recording callback is given the same copies [AD57]. Every way of
+reading the engine's effects therefore has the app receive the recordings of the other apps on the phone, without their
+names.
+
+**The choices for the effects.**
+
+- A, the user's choice in Section 159.28: keep the configurations whose audio source is one of the engine's two
+  presets, `UNPROCESSED` or `VOICE_RECOGNITION`. A capture of another app with the same preset, a voice assistant or
+  dictation with `VOICE_RECOGNITION`, would then count as the engine's: its effects and its silencing would be
+  reported, and shown on the page, as those of the engine's input.
+- B, by the session id: the engine opens its input with a session id (`AAudioStreamBuilder_setSessionId`) and reports
+  it, and the reporter keeps only the configuration of that id. It finds the engine's own capture and no other; the
+  other apps' entries still reach the app's process and are dropped there, kept nowhere. AAudio notes that "allocating
+  or setting a session ID may result in a stream with higher latency" [AD59], which a measurement of the latency would
+  show.
+- C, no effects on Android: the app never asks for the recording configurations, and the effects stay unknown on
+  Android, as from adb's shell.
+
+**The privilege that would show each recording's app is not open to the app.** The user asked whether the app could
+hold `MODIFY_AUDIO_ROUTING`, with which `getActiveRecordingConfigurations` gives the configurations whole. It cannot.
+Android declares that permission "Not for use by third-party applications", with the protection level
+`signature|privileged|role` (`core/res/AndroidManifest.xml` [AD57]), so that only an app signed with the platform's
+key, a privileged app of the system image, or the holder of a role that grants it can have it; and the only roles that
+grant it, `SYSTEM_AUDIO_INTELLIGENCE` and `SYSTEM_AMBIENT_AUDIO_INTELLIGENCE`, are for the system alone and not shown to
+the user [AD60]. Nor can adb grant it: `pm grant` grants a runtime or a development permission, and a permission that
+a role manages only to the permission controller (`grantRuntimePermissionInternal` and `mayManageRolePermission` in
+`PermissionManagerServiceImpl.java` [AD57]), so that it ends with "is managed by role". And an app that does hold it
+receives every recording with its uid and package name, which tells it more about the other apps, not less; finding
+the engine's own capture exactly needs only the session id of B.
+
+A conflicts with the rule of Section 159.27, since it may report another app's data as the engine's. B and C keep it
+in the sense that nothing about another app is kept, reported or shown, and only C asks Android nothing about other
+apps at all.
+
+**The user's choice: C.** With these facts, and with the privilege out of reach, the user chose to leave the effects
+as they are: the app does not ask Android for recording configurations, and on Android the engine's input's effects
+stay unknown, as from adb's shell. This replaces the choice A of Section 159.28, which was made before the facts above
+were known. The bridge's `reportInputEffects` stays, unused, so that B would need only the engine's session id and the
+reporter's part; interfaces.md, Section 27.7, says that the app reports no effects.
+
+**Built.** On the Linux test computer, from HEAD with the four files of this change alone (`send_own_paths_linux.py`),
+`build_android.sh --checks` had nothing to recompile, and `build_apk.sh --debuggable` built an APK of 22,669,311 bytes
+without a warning; the bridge exports its three new calls, and the dex holds `SystemReports`. `seccomp_scan.py` finds
+in the four libraries the same names as in Section 159.27 and no other, and the raw `syscall` calls are still only
+gettid and `rt_sigprocmask`. Read through, the chain from Android to the page is whole: the engine polls the output's
+volume once a second on every platform (`engine_main.cpp`), it hands the reporter the device that AAudio opened
+(`AAudioStream_getDeviceId`, `aaudio_stream.cpp`), whose id AAudio documents as the id of Java's `AudioDeviceInfo`
+from `AudioManager.getDevices()` [AD59], and the gateway gives the volume to the calibration page's volume line
+(`gw_core.cpp`, `calibration.js`). javac notes, as in every build of the app so far, that `MainActivity.java` uses a
+deprecated API: `WindowInsets.getSystemWindowInsetLeft`, `Top`, `Right` and `Bottom`, which Android deprecated in API
+30 in favour of `getInsets` with `Type.systemBars()`, an API that the phones of API 28 and 29 lack.
+
+**On the phone, with the log changes of Section 159.29.** The APK of this change, installed over the last one with the
+app's data kept, and the same on the phone as built (SHA-256), ran one trial. The user started the engine, opened the
+calibration page, moved the media volume by hand, reopened the output and the input in shared mode, played a tone,
+and stopped with the app's Stop. The page's volume line followed the media volume, and at zero it read "Input: not
+readable; Output: slider at 0, muted": an input has no volume that an app can read, and at zero Android's minus
+infinity reached the page as the floor of −758 dB, with Android's mute. The log changes behaved as built: at the
+Start, the last run's logs were kept as `engine.previous.log` and `gateway.previous.log`; each object's name carried
+its process ("7bcc330 in process 29419"); the Stop reached the object that had started the engine and wrote its four
+steps, the gateway first, the gateway ended, the engine's stop called, the engine stopped; and the gateway ended
+without the line of a destroyed object. After the run none of the app's processes was left. Since this Stop reached
+the object that had started the engine, the trial did not repeat the first trial's failure (Section 159.27), whose
+cause stays unknown; the lines are in place for the next time.
+
+**Two things seen on the engine's side.** After the input's reopen in shared mode the gateway attached the input
+stream with an empty name ("input stream attached:  (48000 Hz, 2 ch)", where the first open gave "Default input"), and
+the shared output's latency from the engine's write to the device was 206 ms on average, 106 ms of it after AAudio's
+buffer, against 36 ms in exclusive mode. Both are passed to the session that keeps the engine's AAudio side.
+
+**The javac note, since removed.** The inset listener of `MainActivity.java` already read the insets with `getInsets`
+from API 30 on; the four old calls ran only on API 28 and 29, which have no other. They now lie in a method of their
+own, `systemWindowInsets`, that suppresses their deprecation warning, so that the note is gone, javac with
+`-Xlint:deprecation` reports nothing over the app's sources, and the behaviour is unchanged.
+
+**Still open.** The cause of the first trial's Stop that did nothing (Section 159.27).
+
+### 159.32 Two observations of the app's trial, read in the code: the empty input name is a window between the capture's slot and its status, and the shared output's 100 ms after AAudio's buffer comes from the ordinary mode the engine asks for
+
+The app's session passed two observations from its trial of Section 159.31 to this session, which writes the engine's
+AAudio side, without analysis. A fault seen in use is read in the code first, with no run to reproduce it. Both are
+explained by the code as it stands, and neither touches the reports of Section 159.28. This subsection also adds to
+interfaces.md, Section 27.7, the rule that the app's session asked for, that the three calls of the reports may come at
+any moment.
+
+**The empty input name after a shared reopen.** After the user reopened the input in shared mode ("input shared,
+default", preset voice recognition), the gateway logged "input stream attached:  (48000 Hz, 2 ch), filtered stream"
+with no name, where the first open had given "Default input", and just before it the status "input stream open" as a
+warning (Section 159.31). The name is set at every open: the AAudio backend names a stream on AAudio's default device
+"Default input" (`aaudio_stream.cpp`, `audio_open`), and `set_status` copies a stream's name into its status
+(`engine_main.cpp`). What leaves a window is the order in `input_open`: `host_open_capture` makes the capture's slot,
+whose stream the gateway can then open, and only after it returns does `set_status` write the name into that slot's
+status. The gateway attaches to a new input stream as soon as it can open it and logs the name that the status holds
+at that moment (`gw_core.cpp`, the attach that logs "input stream attached"), so a check of the gateway's that falls
+between the two steps reads no name yet. The first open's check fell after them, the reopen's between them. The order
+is the same on every system, so the log line can lose the name on Windows and Linux as well, whenever a check falls
+into the window. The pages read the status at every update and show the name once it is there; that was not looked at
+on the phone. The warning "input stream open" fits the same moment, a stream that is being opened, but where it comes
+from was not traced here. Two small changes would close the window, each for the user to approve: the engine fills the
+status before the slot becomes visible, or the gateway logs the attach once the status carries a name.
+
+**The shared output's latency.** The shared output, reopened with bursts of 4800 frames and a capacity of 9600, had a
+render latency of 207.73 ms in its first second and 206.35 ms over the run, of which 106.35 ms came after AAudio's
+buffer; the exclusive output had 35.9 ms, with -0.02 ms after the buffer (Section 159.31). The engine asks for that
+path. `audio_open` opens a shared timer-driven stream in AAudio's performance mode `AAUDIO_PERFORMANCE_MODE_NONE` and
+an exclusive or event-driven one in `AAUDIO_PERFORMANCE_MODE_LOW_LATENCY`, with the comment that "a shared
+timer-driven stream takes the ordinary mode, with its larger buffers". The NDK's reference describes the first as "No
+particular performance needs" and the second as "Reducing latency is more important than battery life" [AD46]. On the
+ordinary path Android gave the stream bursts of 4800 frames, 100 ms at 48 kHz, and the 106 ms after AAudio's buffer
+is about one such burst more: the buffering of Android's mixer and of what lies below it, which the engine sees only as
+that remainder. Nothing is wrong; it is the cost of the mode asked for. A shared stream in the low-latency mode would
+ask Android for its low-latency path, with shorter bursts and less buffering after AAudio's, at the cost of waking the
+engine's timer loop more often; whether that loop keeps up at such bursts on the test phone has not been tried.
+
+**The three calls at any moment.** The app's bridge finds the engine's three exports only once `libengine.so` is
+loaded, and its reporter runs on its own thread, so a call can come before `scm_engine_main` starts, while it runs or
+after it has returned. The engine keeps the reports and the output's device id in static storage under a mutex
+(`android_reports.cpp`: `g_mutex`, `g_output_device`, `g_volume`, `g_effects`), never in a run's state, so every such
+call is safe. interfaces.md, Section 27.7, now says so in a sentence of its own, since interface requirements belong in
+the notes.
+
+**The choices for the user.**
+
+1. The empty name: (a) the engine fills the input's status before its slot becomes visible; (b) the gateway logs the
+   attach once the status carries a name; or (c) neither, since only a log line loses the name.
+2. The shared output: (a) the ordinary mode for shared timer-driven streams, as now; (b) the low-latency mode for them
+   too, after a trial on the phone; or (c) the choice offered on the page.
+
+### 159.33 PFFFT is not limited to powers of two, and the lengths it cannot transform belong to transforms that run once, which pocketfft would keep
+
+The user asked whether PFFFT takes powers of two only, and whether that would be a problem. It takes more. The marton78
+fork transforms real data of $N = 2^a 3^b 5^c$ points with $a \geq 5$, that is, a multiple of 32 whose other prime
+factors are 3 and 5 (`research_records/fft_neon/open_source_libraries.md`, item 4, from the fork's `pffft_double.h`;
+Section 158.2). Every power of two from 32 qualifies, and so do, for example, $48000 = 2^7 \cdot 3 \cdot 5^3$ and
+$96000 = 2^8 \cdot 3 \cdot 5^3$; $44100 = 2^2 \cdot 3^2 \cdot 5^2 \cdot 7^2$ does not, nor does any odd length, such as
+an MLS period $2^m - 1$. Of the program's candidates, the one that takes powers of two only is SLEEF's DFT (Section
+158.2).
+
+It would not be a problem, because Section 158.5's design (Figure 470) keeps a pocketfft plan for every length that
+PFFFT does not transform, inside the same plan of `fft.h`. No caller changes and every length still works; only those
+lengths would not gain PFFFT's speed. Reading the program's calls of `fft_reald_create` and `fft_reald_create_reused`
+sorts them into three groups.
+
+- Transforms that run continuously, all of powers of two (Section 158.1): the spectrum and the cross-spectrum
+  (`spectrum.cpp`, `xspectrum.cpp`, 1024 to 524288 points), the correlation page's records (`correlation.cpp`,
+  $M = N$ or $2N$), the zoom spectrum (`zoom.cpp`), and the gateway's reused plans (`processing.cpp`).
+- Transforms that run once per measurement, with lengths rounded up to a power of two in the code: the swept FRA's
+  deconvolution and its response (`fra.cpp`, where `fra_sweep_deconvolve` and `fra_ir_to_response` refuse any other
+  length), the gateway's impulse, harmonics and decay calculations (`fra_calc.cpp`, `sweep_harmonics.cpp`,
+  `decay_views.cpp`), the delay estimate (`delta_est.cpp`), the input filter's long convolutions (`input_filter.cpp`)
+  and the measurements' spectra (`measure.cpp`, four times the next power of two).
+- Transforms of any length, which would stay on pocketfft whenever their length has a prime factor above 5 or fewer
+  than five factors of 2: the periodic FRA's deconvolution and noise over one period of its excitation (`fra.cpp`,
+  `fra_periodic_deconvolve` and `fra_periodic_noise`; an MLS period is odd), the Sweeps page's spectrum of each step's
+  record (`sweep_calc.cpp`, `sweep_power_spectrum`, the record's own length), and the generator's tables, its filtered
+  periodic sources and the filter designs (`generator.cpp`, `gen_filter.cpp`, `genfilter_design.cpp`, `genmod.cpp`),
+  which run when a source or a design changes.
+
+The last group runs at most once per measurement, step or change. Taking pocketfft's 3.4 GFLOPS at 64k points in the
+published phone chart (Section 159.30), a record of $N = 48000$ points, one second at 48 kHz, with
+$\log_2 48000 = 15.55$, takes $2.5 \times 48000 \times 15.55 / (3.4 \times 10^{9}\ \mathrm{s^{-1}}) = 0.55$ ms, small
+beside the second the record lasts. What PFFFT's length rule costs is therefore the two paths in one plan, which
+`fft_checks` would test with lengths of each kind, as Section 158.6 asks.
+
+### 159.34 A device selector on Android: the app lists Android's audio devices for the engine, which opens them by AAudio's id (the design, for the user's decisions)
+
+The user asked for a device selector on Android, expecting it to need the app's Java side. On Android the engine lists
+only the default device of each direction, the stand-in of step 1 (`audio_list` in `aaudio_stream.cpp`), although it
+already opens any device by AAudio's id, and the pages' dropdowns, the reopening on another device and a lost device
+work there as on Windows and Linux. What is missing is the list itself, which only Java can give. This subsection sets
+out the design and the choices, which are the user's.
+
+**What exists.** The engine's AAudio backend opens "default" as AAudio's default device and a decimal number as
+AAudio's device id (`resolve` and `AAudioStreamBuilder_setDeviceId` in `aaudio_stream.cpp`), which is the id of Java's
+`AudioDeviceInfo` (`AAudio.h`, lines 1133 to 1135 [AD59]). The engine writes its device list at start-up and on code
+63, and marks the device in use after each reopen; the Settings dialog shows the list in its input and output
+dropdowns and sends the chosen identifier with code 60 or 64 (interfaces.md, Section 17.6). A device that goes away
+while in use ends its stream as a lost device, which code 60 or 64 opens again or on another device (interfaces.md,
+Section 8.12); on Android AAudio's disconnection leads there (`aaudio_stream.cpp`). The pages treat Android's devices
+as any others: only the mode words and rules are Android's own (`settings.js`, Section 159.26).
+
+**Only Java lists the devices.** AAudio opens a device by its id but has no call that lists the devices. Java's
+`AudioManager.getDevices` lists them, each as an `AudioDeviceInfo` with its id ("The internal device ID"), its type,
+its product name ("The human-readable name of the audio device") and its sample rates, where "an empty array indicates
+that the device supports arbitrary rates" [AD62]. `registerAudioDeviceCallback` (API 23) tells of every change "to the
+set of connected audio devices" [AD62], and Android calls a new callback at once with every connected device: at the
+registration `AudioManager` sends "the current list", which reaches `onAudioDevicesAdded` as an addition does [AD61].
+
+**The design.**
+
+- The app: the reporter of Section 159.31 registers a device callback on its own thread when the engine starts and
+  unregisters it at Stop. At every call it reads `getDevices` for the inputs and for the outputs, keeps the types of
+  the user's choice (D1), names each device (D3), and reports both lists whole through a fourth call that
+  `libengine.so` exports, one line per device with its AAudio id and its name.
+- The engine: it keeps the two lists beside the volume, under the reports' mutex and with a count of the reports
+  (`android_reports.cpp`). `audio_list` gives the default device first, as now, and then the reported devices, each
+  with its id as its identifier and its format unknown until a stream opens, as the default's is (Section 159.26). The
+  engine lists its devices again when a report has changed the lists (D2), as code 63 does.
+- Choosing: "Default input" and "Default output" stay AAudio's default devices, which follow Android's routing, as to
+  a headset plugged in; a device chosen by its id keeps the stream on that device, and a device unplugged while in use
+  is a lost device, as above. AAudio may open another device than the one asked: "It is possible that you may not get
+  the device that you requested" (`AAudio.h`, lines 1137 to 1140 [AD59]); the engine's line names the device that
+  AAudio opened (`AAudioStream_getDeviceId`).
+- Start-up: the engine lists its devices before the first report reaches it, so that during the run's first second
+  the list holds the default devices alone.
+
+**The choices.**
+
+- D1, which devices. A: every device that Android lists for the direction. Choosing one that an app cannot use, the
+  telephony's path, the earpiece of calls or the system's remote submix, then opens another device or fails at the
+  open. B: the devices an app can record from or play to: built-in microphone and speaker, wired headset and
+  headphones, USB devices, Bluetooth (SCO and LE for inputs, A2DP and LE for outputs), hearing aids for outputs, line
+  connections, docks and HDMI. B leaves out the telephony, the earpiece, Bluetooth SCO's output, which Android keeps
+  for calls, the speaker's "safe" twin for the system's sounds, FM and the FM and TV tuners, the remote submix, the
+  bus, IP devices, speaker groups, LE broadcasts and devices of unknown type.
+- D2, when the list follows a plug or an unplug. A: the engine lists its devices again as soon as a report has changed
+  the lists, so that the dropdowns follow within a second; listing is quick on Android, which probes no formats. B:
+  only after the first report and when the page's button asks (code 63).
+- D3, the names. A: the type in words, with the product name for a device that is not built in ("USB: " and the
+  product name, "Bluetooth: " and the device's name), the built-in ones by their type alone ("Built-in microphone",
+  "Built-in speaker"), and the device's address where two devices share a type and a name. B: the product name alone,
+  which for a built-in device is the phone's model name.
+- D4, the rates. A: each device's rates from `getSampleRates` as its rates in the list, so that the Rate dropdown
+  offers them in exclusive mode; they are the rates the device declares, not those that AAudio's exclusive path grants
+  at an open. B: not now: the Rate dropdown keeps offering the stream's own rate alone on Android (Section 159.26).
+
+The suggestion, for the user's decision: B for D1, A for D2, A for D3 and B for D4.
+
+**What the list asks.** It asks Android about the phone's audio devices alone, not about other apps. A Bluetooth
+device's name, as `getProductName` gives it, goes into the engine's list and onto the pages, as an endpoint's name does
+on Windows, and into no note of this plan.
+
+**After the user's choices.** The reporter's callback and the fourth call, the lists in `android_reports.cpp`,
+`audio_list` and the listing on a changed report, built on the Linux test computer; then on the phone, the dropdowns
+with the devices at hand, a reopen on each, and, where a USB device or a headset is at hand, a plug and an unplug,
+the device in use unplugged among them.
+
+### 159.35 The mDNS announcement on Android: only through Android's own responder, NsdManager in the app's Java, since the NDK offers none, and under a host name that Android draws at random
+
+The user asked whether the gateway's announcement by mDNS (Section 112) makes sense on Android, and whether a usable
+library exists. `build_android.sh` leaves it out ("and so does the mDNS announcement"): the gateway for Android is built
+without Avahi's headers, so at its start it writes "mDNS: not announced: this gateway was built without Avahi's headers
+(libavahi-client-dev), so it cannot announce itself" (`announce_linux.cpp`), a line written for Linux that names a
+package Android does not have. This subsection sets out what Android offers, what an announcement would give on the
+phone, what it would take, what a responder of the program's own would cost there, the permission that Android 17
+brings, and the choices for the user. It rests on the program's code, the NDK on the Linux test computer, Android's
+documentation and the source of Android's responder; nothing was built or run for it.
+
+**The NDK offers no mDNS interface.** The sysroot of NDK r30 holds no `dns_sd.h` and no mDNS library among the
+libraries an app may link for API 28; its one network header, `android/multinetwork.h`, serves ordinary DNS. Android's
+responder is reached from Java only, through `NsdManager` (API 16): the app registers a service with an
+`NsdServiceInfo` that carries the instance name, the type `_http._tcp`, the port and the TXT entries (`setAttribute`),
+the registration's listener reports the name registered, which Android changes when another device holds it, and
+`unregisterService` withdraws it (<https://developer.android.com/reference/android/net/nsd/NsdManager>,
+<https://developer.android.com/reference/android/net/nsd/NsdServiceInfo>). Since Android 13 the responder behind it is
+the advertiser of Android's connectivity module (`MdnsAdvertiser`). Section 112.4 recommends registering with the
+system's own responder over running one of the program's own; on Android that responder is `NsdManager`.
+
+**The phone's host name is Android's, drawn at random.** Android's advertiser names the device's host `Android_`
+followed by eight characters from `0-9A-Z` (or by a UUID in its long form), a different name on each interface, which
+"will change every time the interface is reconnected", in place of the former "Android.local" that many devices shared
+(`generateHostname` in
+<https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/heads/main/service-t/src/com/android/server/connectivity/mdns/MdnsAdvertiser.java>).
+The public `NsdServiceInfo` has `getHostname` but no setter for a host name of the app's own (its `setHostAddresses`,
+API 34, sets addresses only). So where a computer's page opens at `http://HOST.local:PORT/` (Section 112.7), the phone
+has no name that a person can type or keep: an announcement serves the programs that browse DNS-SD services
+(avahi-browse on Linux, Bonjour browsers on macOS, tools that list `_http._tcp`), which then resolve the random name for
+them. The VISA tools look for other service types (Section 112.2). A person with a plain browser still needs the address that the
+gateway's console gives in the app.
+
+**What an announcement would take.** No library and no new permission at the APK's target SDK 36:
+
+- The app's gateway service would register the service once the gateway listens and withdraw it before the gateway
+  stops, in Java, writing the outcome as console lines beginning "mDNS:", as the computers' gateways do.
+- It needs the port that the gateway took, which can lie above the one asked for when that one is taken
+  (`--port-tries`); `libgateway.so` would export it, as `libengine.so` exports the output's device id (Section 159.28), or the gateway
+  would hand its request to the app through a function that the bridge registers.
+- The instance name by default is "soundcardlab on HOST" with HOST from `gethostname` (`announce_default_name`,
+  `announce_host_label`), which on Android does not give the name the user gave the phone (what it gives on the test
+  phone was not checked); the app could take the device's name from Android's settings, which would then be announced on
+  every network the phone joins, or announce "soundcardlab" alone and let Android number it on a conflict.
+- The gateway's line on Android would say that the app announces it, or that this build does not, instead of naming
+  Avahi.
+
+**A responder of the program's own costs more on the phone than on a computer.** Libraries exist that would build for
+Android: `mdns.h` (mjansson, public domain, building blocks without probing [RC35]), JmDNS in Java
+(<https://github.com/jmdns/jmdns>, Apache-2.0), and Apple's mDNSResponder (Apache-2.0), heavy to embed. Each would
+share UDP port 5353 with Android's own advertiser, two answerers for one device, as Section 112.4 sets out for a
+computer; and on Wi-Fi the app would have to hold a `WifiManager.MulticastLock` (permission
+`CHANGE_WIFI_MULTICAST_STATE`), since Android's Wi-Fi stack otherwise filters out multicast packets not addressed to the
+device, and receiving them costs battery
+(<https://developer.android.com/reference/android/net/wifi/WifiManager.MulticastLock>). `NsdManager` needs none of
+this, Android's advertiser doing the listening. The usable "library" on Android is therefore Android's own.
+
+**Android 17 gates the gateway itself, not only the announcement.** For apps that target Android 17 (API 37), Android
+blocks traffic to and from local network addresses unless the user grants the runtime permission
+`ACCESS_LOCAL_NETWORK`: outgoing and accepted incoming TCP connections, UDP unicast, multicast and broadcast both ways,
+and `NsdManager`; an app that targets API 36 or lower has it through `INTERNET` and must not declare it
+(<https://developer.android.com/privacy-and-security/local-network-permission>). The APK targets API 36
+(`build_apk.sh`); when it moves to 37, the app must ask for the permission, or the pages stop opening from other devices
+on the network, with or without an announcement.
+
+**What the announcement adds to the gateway's exposure.** The gateway listens on every interface and asks no password
+(its usage text), on the phone as on a computer, unless the app passes another `--host`; an announcement makes it
+findable by name on every network the phone joins, public Wi-Fi included, which a phone joins more often than a
+measuring computer does.
+
+**The choices for the user.**
+
+1. The announcement on Android: (a) through `NsdManager` in the app, on by default as on the computers; (b) through
+   `NsdManager`, off by default, with a switch in the app; or (c) none, the gateway's line on Android saying so.
+2. With an announcement, the instance name: (a) "soundcardlab on" the device's name from Android's settings; or (b)
+   "soundcardlab" alone, numbered by Android on a conflict.
+3. In any case, the gateway's line on Android names Avahi and `libavahi-client-dev`; it would name Android's case
+   instead, a change of one message.
+
+### 159.36 PFFFT in the Android build, as the user chose: PFFFT for its lengths and pocketfft for the others, with a scratch per thread for the inverse
+
+After Sections 159.30 and 159.33 the user decided to pull PFFFT in and build the Android version with it. Of the
+choices of Section 158.6, that settles item 1 for the Android build: PFFFT for its lengths and pocketfft for the
+others. It also settles item 4, the Android build only: the computers' packages keep FFTW, with NEON on ARM boards as
+Section 158.10 built it. For item 3, the inverse's scratch, the user chose a buffer for each thread, allocated at the
+longest length rather than grown ("for simplicity no need to grow it, just allocate for the max length").
+
+**What was pulled in.** `engine/third_party/pffft` holds marton78's fork at its release v1.3.2 (commit `74d3570c5f29`,
+29 November 2026): the files of the double-precision transform, copied unchanged, with the fork's licence
+(`LICENSE.txt`, FFTPACK's notice from UCAR with the PFFFT authors' copyrights). These are `pffft_double.h` and
+`pffft.h`; `pffft_double.c`, `pffft_common.c`, `pffft_priv_impl.h` and `fmv.h`; and `pf_double.h` with the processor
+headers it includes, each of which defines its code only on its own processor. A `README.md` records the release and
+the files. Nothing of the fork's own build came in, neither its CMake files nor its tests, and the files hold no code
+that identifies the processor.
+
+**What fft.cpp does with it.** In the pocketfft branch, under `SCM_PFFFT`:
+
+- a plan holds a PFFFT setup for a length that PFFFT transforms (`pffftd_is_valid_size`, $N = 2^a 3^b 5^c$ with
+  $a \geq 5$) up to `kFftLongestMeasured`, 1048576, and a pocketfft plan for any other length, as before;
+- the forward transform runs `pffftd_transform_ordered` in the caller's work array and moves $\mathrm{Re}\,X_{N/2}$
+  from the slot of $\mathrm{Im}\,X_0$ to slot $N$, zeroing both imaginary parts, which is `fft.h`'s layout;
+- the inverse packs the half spectrum back into PFFFT's order, transforms in place and scales by $1/N$, with the
+  thread's scratch of `kFftLongestMeasured` doubles, $1048576 \times 8\ \mathrm{B} = 8\ \mathrm{MiB}$ for each thread
+  that runs an inverse, allocated at its first inverse and kept until the thread ends;
+- the programs' start message names the backend as "PFFFT 1.3.2 (NEON) for its lengths, pocketfft for the others";
+- off AArch64 the file stops the compiler, since PFFFT's AVX code needs 32-byte arrays where the callers pass any.
+
+**The build.** The options `ENGINE_PFFFT` and `GATEWAY_PFFFT` (`engine/cmake/scm_pffft.cmake`: AArch64 only, the two
+C files as a static library compiled without warnings of their own) exclude FFTW and oneMKL, and the Android presets
+turn both on. `fft_checks` gains two lengths that PFFFT takes besides its powers of two, $480 = 2^5 \cdot 3 \cdot 5$
+and $3072 = 2^{10} \cdot 3$.
+
+**The checks.** The Android build (`build_android.sh --checks` on the Linux test computer, from HEAD with only this
+change's files, into a build folder of its own) gave no compiler warning. The engine and the gateway both configured
+"PFFFT 1.3.2 for its lengths, pocketfft for the others", and `libengine.so` and `libgateway.so` define PFFFT's 25
+functions, while `librecorder.so` defines none, since the recorder makes no transform. PFFFT's own library imports
+`malloc`, `free`, `printf`, `fprintf`, `fwrite`, `sincos`, `stderr` and the stack guard, none of which is among the
+calls that Android forbids to apps (Section 159.27). The libraries' other imports that carry the names of those lists,
+`setgid`, `setgroups` and `setuid` in `libgateway.so` and `syscall` and `syslog` in all three, were there before this
+change, and Section 159.27 accounts for them. On the Linux test computer `fft_checks` passed every check with pocketfft
+(53) and with FFTW (63), the two new lengths among them, again without a compiler warning, so the computers' builds
+transform as before. `fft_checks` has not run on the phone, the only place where PFFFT's NEON code runs; that run
+waits for the user's word.
+
+**The licence.** PFFFT's licence asks that its notice come with every binary that holds it. The copies of the licences
+in the pages' licenses folder that the user chose for every package (Section 166) take it in a build with PFFFT.
+
+### 159.37 What the app can show of an announcement, and IPv6 in the Android port: the service name shown, the IPv6 addresses taken from netlink since apps may not read /proc/net/if_inet6, and both built as the user chose
+
+The user asked, after Section 159.35, whether the app could take the name under which Android's responder announces
+the gateway and show it, and whether that would still be useful; and whether the Android port lacks IPv6. This
+subsection answers both from Android's sources and documentation and the program's code; nothing was built or run.
+
+**What the registration reports to the app.** When `NsdManager` has registered a service, Android's service passes the
+app's listener (`onServiceRegistered`) an `NsdServiceInfo` that holds "only ... the service name and hostname"
+(`onRegisterServiceSucceeded` in
+<https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/heads/main/service-t/src/com/android/server/NsdService.java>).
+The service name is the one announced, Android's own when the one asked for was taken, on every Android version that
+the app supports. The host name reaches the app only on newer systems: `getHostname` (API 36, or Tiramisu SDK extension
+17) returns the host name used for advertising, without `.local`, when the info comes from `onServiceRegistered` from
+Tiramisu SDK extension 22 on, and null otherwise
+(<https://developer.android.com/reference/android/net/nsd/NsdServiceInfo>). Which extension the test phone has was not
+checked; the app would test it with `SdkExtensions.getExtensionVersion`.
+
+**What showing them would give.**
+
+- The service name is worth showing: it is what a DNS-SD browser lists, it tells the user that the announcement
+  succeeded, and it shows Android's change of name after a conflict (Section 112.5). Unlike the host name and the
+  address, it is the app's own choice and stays the same when the phone reconnects or gets another address, and a
+  browser that opens it resolves the host and the address current at that moment; it is the one name that a person can
+  keep for the phone. Its use rests on a DNS-SD browser on the other computer (avahi-browse, a Bonjour browser, a tool
+  that lists `_http._tcp`), since ordinary web browsers and Windows Explorer do not list such services. The console's
+  "mDNS:" line would carry it as on the computers, and the app's status line beside the pages' addresses could repeat
+  it.
+- The host name is of little use to show. An address `http://Android_XXXXXXXX.local:PORT/` opens the pages from a
+  computer that resolves `.local` names, but Android draws the name anew each time the interface reconnects (Section
+  159.35), and the registration reports it once, so a shown name can be stale without the app knowing; an IPv4 address
+  from the network's DHCP server, which the app shows already, often lasts longer. Showing the host name would need its
+  validity followed (for instance by `registerServiceInfoCallback`, API 34, on the app's own service), which is more
+  than its use asks.
+
+**IPv6 in the Android port: none in the app.** Two things keep it out, one in the app and one in Android's policy.
+
+- The app offers IPv4 alone. Its network list (`MainActivity.networks()`) takes from each interface that is up its
+  first `Inet4Address`, then "every network 0.0.0.0" and "this phone only 127.0.0.1", and it passes the choice as
+  `--host`; it never passes `--ipv6`, so the gateway listens on IPv4 alone, as the gateways on the computers do unless
+  asked (`--ipv6`, interfaces.md, Section 8.9). The code for IPv6 in the gateway is the same on Android, and a gateway
+  started from adb's shell takes `--ipv6`.
+- Apps may not read the file from which the gateway lists its IPv6 addresses. On Linux and Android `lan_ipv6_addresses`
+  reads `/proc/net/if_inet6`, since `getifaddrs` gives no address flags and the gateway leaves out temporary,
+  deprecated, tentative and duplicate addresses (`net_addresses.cpp`). Android's SELinux policy grants `/proc/net` to
+  the app domains except a list that includes `untrusted_app_all`, whose access "is granted (or not) in their
+  individual .te files" (`private/app.te` in
+  <https://android.googlesource.com/platform/system/sepolicy/+/refs/heads/main/>), and `untrusted_app_all.te` grants none, so an installed app such as ours cannot read the file. A gateway in the app asked
+  for `--ipv6` would listen on IPv6 but list no IPv6 address on its console, and the app, which takes the pages'
+  addresses from those console lines, would show none. From adb's shell, whose domain keeps the grant, the list works.
+  Neither was tried on the test phone.
+
+**With an announcement, IPv4 alone has one more effect.** Android's advertiser answers for the phone's host name with
+its IPv4 and IPv6 addresses, while the gateway listens on IPv4 alone; a browser that resolves the name and tries an
+IPv6 address first falls back to IPv4 after the refused attempt, so the pages open, but a DNS-SD tool that takes the
+first address it is given may fail. Listening on IPv6 as well, or announcing only where the gateway listens, would
+avoid it; how Android's advertiser chooses the addresses it answers with was not read.
+
+**The user's choices.** The user asked for the announcement and an IPv6 tickbox, and chose, of Section 159.35's
+cases, the announcement always on wherever the gateway listens on the network (case 1, without a switch), the instance
+name "soundcardlab on" the name the user gave the phone (case 2 a), and the tickbox off by default, as `--ipv6` is on
+the computers. The announced service name is shown; the host name is left out, for the reasons above.
+
+**What was built.**
+
+- The gateway on Android hands its request to the app (`announce_android.cpp`, which takes the place of
+  `announce_linux.cpp` there): `announce_start` keeps the instance name and the port taken and writes the start line,
+  'mDNS: announcing "NAME" (_http._tcp, port PORT) through Android's responder (NsdManager), by the app', without a
+  `HOST.local` address; `announce_stop` withdraws the request. `libgateway.so` exports
+  `scm_gateway_announce_request` and `scm_gateway_announce_outcome` (interfaces.md, Section 27.8), and the outcome is
+  written as the line the computers write, "is announced on the network", or "is taken on the network; announced as"
+  with Android's new name, or "not announced:" with Android's error. An outcome after the withdrawal is dropped, and the
+  outcome's line is written under the lock that `announce_stop` takes, so that the gateway's console is not written
+  while it shuts down. A gateway started from adb's shell, which lacks `SCM_APP_ANNOUNCES=1`, says that only the app
+  can announce it. `announce_host_label` on Android is `SCM_DEVICE_NAME`, so that `announce_default_name` gives
+  "soundcardlab on" the phone's name, cut to 63 bytes as on the computers.
+- The gateway's service in the app (`GatewayService.java`) gives the gateway `SCM_APP_ANNOUNCES=1` and
+  `SCM_DEVICE_NAME` (Android's setting `Settings.Global.DEVICE_NAME`, else the model's name), looks for the request
+  every 500 ms while the gateway runs, registers it once with `NsdManager` (`_http._tcp`, TXT `txtvers=1` and `path=/`),
+  reports the outcome to the gateway through the bridge's two new calls (`scm_bridge.cpp`, `Bridge.java`), withdraws
+  the registration when the request goes or the service is let go, and writes the withdrawal on the console itself.
+  Names cross JNI as standard UTF-8 bytes, as the device lists do (Section 159.34).
+- The activity (`MainActivity.java`) has the tickbox "IPv6 as well", saved like the port, enabled for "every network"
+  and "this phone only", which the gateway's `--ipv6` takes, and greyed for one interface's IPv4 address, which the
+  gateway refuses with `--ipv6` (`listen_address.h`); the engine's service passes the choice on (`EXTRA_IPV6`), and the
+  gateway's service adds `--ipv6`. The line of the pages' addresses adds 'Announced as "NAME"', read from the gateway's
+  mDNS line, and before Start it names IPv6 where the tickbox counts.
+- Where `/proc/net/if_inet6` cannot be opened, the gateway on Android lists its IPv6 addresses from a netlink dump of
+  `RTM_GETADDR` (`net_addresses.cpp`), with the flags the file shows: addresses of universe scope that are global or
+  unique-local and not temporary, tentative, deprecated or duplicate. The socket is not bound, since Android refuses
+  `bind` on a `NETLINK_ROUTE` socket to apps that target API 30 or later, and bionic's `getifaddrs` does not bind
+  either; unlike the file's reading, the interfaces' up state is not checked.
+- The Android preset no longer switches `SCM_MDNS` off; `gateway/CMakeLists.txt` looks for Avahi's headers off Android
+  only and says "mDNS: through the app (NsdManager)" on Android; `build_android.sh`'s comment says so.
+
+Android's responder announces on every network the phone is on, where the computers' gateways announce on the one
+interface whose address `--host` names (`AnnouncePlan.address`); the app does not pass that address to `NsdManager`.
+
+**The checks.** On the Linux test computer, HEAD with only these files taken from the worktree (another session had
+uncommitted work in it), built in a HOME of its own while another session built in the usual folders:
+
+- the Android build afresh, with no compiler warning, the gateway's configuration saying "mDNS: through the app
+  (NsdManager)", and `libgateway.so` exporting `scm_gateway_announce_request` and `scm_gateway_announce_outcome`
+  (`llvm-nm -D`);
+- the APK built and signed (`build_apk.sh --debuggable`), javac with no note;
+- `seccomp_scan.py` (Section 159.27) over the APK's four libraries: no imported function makes a forbidden call;
+- the gateway for Linux, built without a warning: `announce_check` 43 of 43 and `net_addresses_check` 61 of 61 passed,
+  and a gateway started for 4 s announced itself through Avahi as before and withdrew at its end.
+
+Nothing of it has run on the phone: the registration, the name Android reports, the netlink list in the app, and the
+tickbox are for the next trial there.
+
+### 159.38 The device selector on Android, as built: the app reports Android's devices of the usable types, and the engine lists them beside the default devices and follows a plug or an unplug within a second
+
+The user chose, of Section 159.34, B for D1, the types that an app can record from or play to; A for D2, the list
+following a plug or an unplug within a second; A for D3, the type in words with the product name of a device that is
+not built in; and B for D4, no rates. This subsection records how it was built, checked and tried on the phone. The
+code's commit names this subsection 159.36, the number it would have had before other notes came first.
+
+**The app.** `SystemReports` registers an `AudioDeviceCallback` on its own thread when the engine starts and
+unregisters it at Stop; Android calls it at once with every connected device and then at every change (Section
+159.34). At each call it reads `getDevices` for the inputs and for the outputs, keeps the types of D1, names each
+device, and reports both lists whole through the bridge's `reportDevices`, as UTF-8 bytes from `String.getBytes`: JNI's
+own strings are modified UTF-8, which would write a character beyond the Basic Multilingual Plane, as an emoji in a
+Bluetooth device's name, as two three-byte surrogates. While the engine's library is not yet loaded, at the very start
+of a run, the report finds no engine and goes out again with the next second's tick.
+
+- The names: the type in words ("Built-in microphone", "Built-in speaker", "Wired headset", "Line in"); for USB,
+  Bluetooth, hearing aids and HDMI the product name after a colon, cut at 80 characters, never inside a surrogate
+  pair; and where two devices would read the same, a built-in device's address in brackets (a microphone's place on
+  the phone, where Android gives one), else AAudio's id. A Bluetooth device's address, its hardware address, is never
+  shown.
+- The types: those of Section 159.34, D1, B, with the constants that API 36's `android.jar` holds. It has no type for
+  LE hearing aids, which Android's online reference lists for a later API, so only the classic hearing aid is offered
+  (`javap -constants` of the platform's `android.jar`).
+
+**The engine.** `android_reports.cpp` keeps the two lists under the reports' mutex, each device with its id and its
+name, cut at a whole UTF-8 character within 127 bytes, and counts the reports that change either list; a report equal
+to the last one counts nothing. `audio_list` gives the default device first, as before, and then the reported devices
+with AAudio's id in decimal as the identifier, which `resolve` opens (`AAudioStreamBuilder_setDeviceId`). In the main
+loop's one-second block, on the thread that also answers code 63, the engine lists its devices again when the count
+has moved, and says so on its console ("devices: listed again after the app's report"). The gateway sends the list
+with every state message, and the Settings dialog redraws its dropdowns from it (`device_view` in `gw_core.cpp`,
+`showState` in `settings.js`), so the pages needed no change; choosing a device sends its identifier with the mode
+shown, on Android as on Windows (`selectedInput` and `selectedOutput` in `settings.js`).
+
+**Interfaces.** interfaces.md, Section 27.7, gives the fourth call, its lines and when the app makes it; Section 17.6
+says what Android's list holds.
+
+**Built.** On the Linux test computer, from HEAD with the eight files of the change alone (`send_own_paths_linux.py`),
+`build_android.sh --checks` compiled what had changed without a warning, and `build_apk.sh --debuggable` built the
+APK; `libengine.so` exports `scm_engine_report_devices`, and the bridge `Java_scm_app_Bridge_reportDevices`. The first
+build's bridge was 962,648 bytes against 390,776 before: copying the report into a `std::string` with `resize` had
+linked libc++'s `string.cpp` in whole, as `std::to_wstring` among the bridge's symbols showed, with its debug
+information, while the bridge's code and data stayed at 174 KB (`llvm-size`). A `std::vector<char>` in its place
+brought the bridge back to 390,776 bytes, and the APK to 22,685,695 bytes. The engine's changes lie in files that only
+Android's build compiles, or under `__ANDROID__`, so the Linux build is unchanged.
+
+**On the phone.** The APK of the change, installed over the last one with the app's data kept, and the same on the
+phone as built (SHA-256), ran one trial, which the user reports ran well. A second after the start the engine listed
+its devices again after the app's first report, five in both directions: the two default devices and three that the
+app reported, among them the two built-in microphones, AAudio's devices 21 and 22. Chosen in the Settings dialog in
+turn, each opened as the device asked, in exclusive mode, and a change of the input's mode to shared kept device 21.
+No device was plugged in or out during the run, so the listing again on a change has been seen after the first report
+alone. Two lines are to be read with care: a device chosen by its id gives its stream the name "AAudio input 21"
+(`audio_open` names it by AAudio's number), not the name that the app reported for it; and after a reopen the gateway
+once more attached the input with an empty name, the window of Section 159.32.
+
+**The stream's name, at the user's choice.** After the trial the user chose that a device chosen by its id show the
+name that the app reported. `audio_open` now names such a stream with the reported name of the device that AAudio
+opened (`AAudioStream_getDeviceId`, looked up in `android_reports_devices`), which is also the name the device list
+gives it, so that a name kept in a preset finds the device again, as the default devices' names did already; only
+where no report names the device does the stream keep AAudio's number ("AAudio input 21"). Built from HEAD with that
+change alone, the engine compiled without a warning; it has not yet run on the phone.
+
+**Still open.** A plug and an unplug, the device in use unplugged among them, once a USB device or a headset is at
+hand; and the stream's new name on the phone.
+
+### 159.39 The APK carries the licences in its pages, the main page's Output panel shows the output's volume on every platform where the system gives it, and the scan for forbidden calls reads bionic's functions and the raw calls' numbers
+
+Three smaller changes followed the device selector: the licences that the user decided every package carries, now in
+the app's pages too; the output's volume on the main page, which the user asked for once the app read it on Android;
+and a sharper scan of the app's libraries for the calls that Android forbids to apps, after the user asked why the
+libraries still carried forbidden names.
+
+**The licences in the APK.** The user decided that every package carries the licence texts unchanged in a licenses
+folder of the pages, which the Settings dialog links (Section 166.8; `packaging/web_licenses.cmake`, brought to this
+branch with the link at f8acea5b). The app is built without CMake's install, so `build_apk.sh` now runs that file as a
+CMake script into the pages it packs, after copying them and before aapt2 links the APK, with PFFFT's text among the
+others, since the Android presets build with PFFFT (Section 159.36). `send_own_paths_linux.py` exports, beside the
+build's paths, `packaging`, `licenses` and `LICENSE`, which the script reads. Built from HEAD on the Linux test
+computer, the APK's pages hold the 11 texts, each byte for byte its source, and the folder's `index.html`; the
+gateway serves the folder at `/static/licenses/` as it serves every file of the pages.
+
+**The output's volume on the main page.** The user asked that the main page's Output panel show the output's volume,
+which the app reads on Android (Section 159.31), and chose, of two choices, to show it on every platform where the
+system gives it, with the level in dB and the slider's position. The panel holds it on a line of its own under the
+stream's line (`#out-volume` in a `.msg-line`, whose height stays as the text changes, the whole text in its title),
+with an info icon that says where the volume comes from: on Windows the output device's volume
+(`IAudioEndpointVolume`, `wasapi_stream.cpp`), on Linux the ALSA mixer's playback control, Master else PCM
+(`alsa_stream.cpp`), and on Android the media volume that the app reports. The words follow the calibration page's
+(`volumeText` in `app.js`): "Volume: -12.30 dB, slider at 60 %.", "Volume: slider at 0, muted." for a level below
+-120 dB, "Volume: slider at 25 %." where the system gives no level in dB, and "Volume: not readable." where it gives
+no volume. `page_logic_check.js` passes, with six new checks of those lines and of the empty line without an output
+stream. The rendered check of the page (`page_render_check.py`) was not run, since it starts the engine and the
+gateway on the Windows computer and plays through its output.
+
+**No forbidden call in the app's libraries.** The scan of Section 159.27 matched the libraries' imports against the
+blocklists' names, so that libc's `syslog`, a logging function that bionic writes through `async_safe_format_log`,
+read as the forbidden `syslog` call, which bionic makes in `klogctl` (`SYSCALLS.TXT`, "klogctl:syslog"), and the raw
+`syscall` was only listed. `seccomp_scan.py` now matches each blocklisted call through the functions that
+`SYSCALLS.TXT` gives it on arm64, and, for a library that imports `syscall`, disassembles it with the NDK's
+`llvm-objdump`, takes the number put into w0 or x0 before each call, names it from the NDK sysroot's
+`asm-generic/unistd.h`, and checks it against the blocklists and against what the policy allows, `SYSCALLS.TXT` and
+the allowlists ("The final seccomp allowlist is SYSCALLS.TXT - SECCOMP_BLOCKLIST.TXT + SECCOMP_ALLOWLIST.TXT", the
+blocklist's header [AD50]). CivetWeb's `run_as_user`, which held `setgid`, `setgroups` and `setuid` and which the
+gateway never uses, is left out of the Android build (78116e04, the session that keeps the engine's Android side). On
+an APK built from HEAD the scan finds no forbidden call in any of the four libraries; `libgateway.so` imports four
+names fewer (those three and `getpwnam`), and the raw calls are `gettid` (178) in `__cxa_guard_acquire` and
+`rt_sigprocmask` (135) in libunwind, both allowed (Section 159.27).
+
+### 159.40 The user's choices of Section 159.32, as built, and the forbidden names: the input's name left as it is, the low-latency mode as a Settings checkbox on by default, and CivetWeb's run_as_user left out of the Android build
+
+**The user's choices.** Of the choices of Section 159.32 the user left the empty input name as it is ("leave it, too
+minor", choice 1c) and chose a checkbox in the Settings dialog, on by default, for the shared streams' latency
+(choice 2c, "checkbox and default on"). The user's words named the input, while the observation of Section 159.31 was
+the output's, so the checkbox serves both directions.
+
+**The low-latency checkbox, as built.** In the engine, `StreamConfig` gains `low_latency`, and `aaudio_stream.cpp`
+opens a shared timer-driven stream in `AAUDIO_PERFORMANCE_MODE_LOW_LATENCY` when it is set, as it opens an exclusive
+or event-driven one. `engine_main.cpp` keeps the flag for both directions, on from the start, and passes it to every
+stream it opens. A new command, code 101 (`CMD_STREAM_LATENCY`, `iargs[0]` 1 or 0), sets it. The streams' status
+shows it in a word that was reserved (`reserved_v5`, now `low_latency_asked`), at once for the streams in use, and a
+shared stream takes it when it next opens. In the gateway, the page message `{type: "latency", low_latency}` becomes
+code 101, and the stream objects carry `low_latency`. On the page, the checkbox "Low latency in shared mode" stands
+under the audio interface's lists on Android only, with its explanation behind an information icon; it is ticked as the
+streams' status says, and ticked before any stream opens. A change sends the message and then reopens the shared input
+and the shared output that are open, through the dialog's own reopening, which asks first where a reopening stops the
+tone or restarts what the page keeps. Every AAudio stream's console line already names the performance mode granted
+beside the one asked. The other systems keep the flag and ignore it, and the checkbox stays hidden there.
+
+**What the default changes.** With the box ticked by default, Android's shared streams now open in the low-latency mode,
+where before they opened in the ordinary mode. On the test phone the ordinary mode's bursts of 4800 frames (100 ms)
+left 106 ms after AAudio's buffer (Section 159.31). The low-latency mode's bursts and latency on the phone have not
+been measured, nor whether the engine's timer loop keeps up with them (Section 159.32).
+
+**The forbidden names.** The user asked why the libraries still carry names from Android's lists of calls forbidden to
+apps (Section 159.36's check) and asked for that to be fixed.
+
+- `setgid`, `setgroups` and `setuid` in `libgateway.so` came from CivetWeb's `run_as_user` (`set_uid_option`, called
+  in `mg_start`), which the gateway never sets. A second local change of `civetweb.c` leaves it out of the Android build
+  (`gateway/README.md`, "CivetWeb"; commit 78116e04), and `libgateway.so` and the gateway program no longer import
+  them; the Android build gave no warning.
+- `syslog` is a false match. The list's entry `syslog(int, char*, int)` names the kernel's syslog system call, whose
+  bionic wrapper is `klogctl` (bionic's `libc/SYSCALLS.TXT`, line 322: `klogctl:syslog(int, char*, int)`), whereas
+  `syslog()` in `libc/bionic/syslog.cpp` (line 48) writes to Android's log through `async_safe_format_log` (line 86).
+  The NDK's libc++abi calls it from `abort_message` to put a fatal C++ error into the log [AD53], so it stays; a check
+  should match `klogctl` there, not `syslog`.
+- `syscall` is on neither list. It is the raw entry point, which the NDK's runtime uses for `gettid` and
+  `rt_sigprocmask` (Section 159.27), both allowed.
+
+The app's session, whose scan of Section 159.27 it is, has since made `seccomp_scan.py` match the lists' entries
+through the functions that bionic's `SYSCALLS.TXT` gives them (c2a02033). On an APK built from HEAD with
+CivetWeb's change it finds no forbidden call in any of the app's four libraries.
+
+**The checks.** The Android build (`build_android.sh --checks` on the Linux test computer, from HEAD with this
+change's files) and the Linux build with every check run (`build.sh --run-checks`: the engine's diagnostics, the
+gateway's check programs and the page checks) both passed without a compiler warning. `page_logic_check` gains six
+checks of the checkbox: shown on Android; ticked and unticked as the streams' status says; a tick sending the
+message `latency` first and then reopening the shared input and output; hidden on Windows. interfaces.md gains
+code 101 in its table of commands, the message `latency` and the status word in Section 17.6. Nothing of it has
+run on the phone, where the low-latency mode's bursts and latency, and the timer loop at those bursts, are still
+to be seen.
+
+### 159.41 HDF5 on Android: a cross-build of the same static HDF5 and zlib and three build settings, since HDF5 1.14.6 cross-compiles and the code and the pages need no change
+
+The user asked what it takes to bring HDF5 into the Android build. HDF5 serves two features of the gateway: a
+recording's export to `.h5` (`record_hdf5.cpp`, called from `record.cpp`) and the Files page's snapshots in HDF5
+(`files_data.cpp`). The Android preset builds the gateway with `GATEWAY_HDF5` off (Section 159.11), and the pages
+already hide both where the gateway reports no HDF5 (`files.js` from `hdf5` in the files' settings, `record.js` from
+the recorder's `hdf5`), so the phone shows neither today and would show both once the gateway links HDF5. This
+subsection sets out what the build needs, what HDF5 does at run time in the app, and the choices for the user. It rests
+on the program's build files and on HDF5 1.14.6's source on the Linux test computer; nothing was built or run.
+
+**HDF5 1.14.6 cross-compiles.** Earlier versions of HDF5 ran programs at build time to learn the target's types
+(`H5detect`), which a cross-build cannot do. In 1.14.6 that program is gone: the floating-point types are worked out by
+the library when it starts (`src/H5Tinit_float.c`). Its configuration's two tests that run code are skipped when CMake
+cross-compiles (`if (NOT CMAKE_CROSSCOMPILING)` in `config/cmake/ConfigureChecks.cmake`, lines 696 and 805): the
+precision check then reports no extended precision, which concerns HDF5's Fortran interface, and the five conversion
+tests of `long double` take their defaults (lines 861 to 893: the two "special" conversions false, the two accuracy
+tests true, the POWER9 workaround false), the answers of ordinary IEEE processors. The program writes `float` and
+`double` data and no `long double`. The other checks compile only, which a cross-build can do.
+
+**What the build takes.**
+
+- A dependency build for Android. `packaging/build_deps_linux.sh` builds zlib 1.3.1 and HDF5 1.14.6 static, HDF5's C
+  library alone with the deflate filter, and scrubs the build computer's folders from `H5build_settings.c`
+  (`scrub_build_settings.cmake`). The same two builds with the NDK's toolchain file and the Android presets' settings
+  (`ANDROID_ABI=arm64-v8a`, `ANDROID_PLATFORM=android-28`), into an install folder of their own, would give the phone's
+  libraries; as for FFTW (Section 159.30), that is a mode of the script for Android or a script beside it, since the
+  script picks its options by the processor it runs on. The NDK offers the system's zlib as well (`libz.so` among the
+  libraries an app may link for API 28), which HDF5 could take instead of a zlib of its own (choice 2).
+- Three settings in the gateway's Android preset: `GATEWAY_HDF5` and `GATEWAY_HDF5_STATIC` on, with
+  `GATEWAY_ZLIB_STATIC` for a zlib of the program's own, and HDF5's package found by `HDF5_DIR`, the folder of
+  `hdf5-config.cmake`: the NDK's toolchain file keeps the search for packages under the cross-build's root paths
+  (Section 159.30), so `HDF5_ROOT` alone would not find an install folder in the home directory. A preset value of
+  `GATEWAY_HDF5` set explicitly reaches build folders configured before, as `SCM_MDNS` did (3b192ba4).
+- The licences: `android/build_apk.sh` passes `-DWITH_HDF5=ON` to `packaging/web_licenses.cmake`, which then adds
+  HDF5's two licence files, BSD-style, and zlib's to the pages' licences (Section 159.39).
+- The size: the static `libhdf5.a` of the Linux build is 9.4 MB and its zlib 0.15 MB, as archives; how much of it
+  `libgateway.so` takes in, and so the APK's growth, was not measured. `librecorder.so` links `gateway_lib` as well,
+  and takes HDF5's code only if its own code reaches the exports.
+
+**What HDF5 does at run time in the app.** HDF5's core sets no signal handler (the only file that mentions signals,
+`H5TS.c`, signals condition variables, and its thread-safe build is not used), so it does not meet ART's signal
+chaining as FFTW's NEON probe would (Section 159.30). Its file driver uses `open`, `pread`, `pwrite`, `ftruncate` and
+`flock`; file locking is on by default and ignored where a file system does not support it
+(`HDF5_USE_FILE_LOCKING` and `HDF5_IGNORE_DISABLED_FILE_LOCKS`, both on, `ConfigureChecks.cmake` lines 527 and 535),
+and the app's own storage supports it. None of these calls is on Android's seccomp blocklist for apps (Section 159.30
+lists it); the scan of Section 159.27 over the APK's libraries would confirm it once HDF5 is linked.
+
+**The checks.** The Android build without a warning and the APK; the seccomp scan; the gateway's check programs that
+touch the HDF5 exports, run on the phone from adb's shell as the others are (Section 159.19); and a recording and a
+snapshot exported to HDF5 on the phone, opened on a computer with `h5py` against the same export from the Linux
+gateway.
+
+**The choices for the user.**
+
+1. HDF5 on the phone: (a) brought in as above, with no change to the code or the pages; or (b) left out, the phone
+   exporting raw, WAV and RF64 recordings and CSV snapshots, and HDF5 made from them on a computer.
+2. HDF5's zlib: (a) zlib 1.3.1 built with it, as on the computers, the same version on every phone; or (b) the
+   system's `libz.so` from the NDK, one build fewer and nothing to ship, its version that of each phone's Android
+   (the deflate stream that HDF5 writes is standard either way).
+
+### 159.42 The pages' address in large type on the app's main screen, in white, with 127.0.0.1 never shown alone while another address is there
+
+The user asked that the app, once the engine has started, show where the pages listen, the address and the port, in
+large type, and that a long press copy it to the clipboard and say so. Of the choices put to the user, the block shows
+"- Not running -" while the programs are stopped, and a long press copies the whole link. After trying it on the
+phone, the user asked for two corrections: the address in white, and 127.0.0.1 never shown alone while the phone has
+another address. This subsection records the block as built and the two corrections.
+
+**The large block as built (98358d2a).** The block sits on the main screen under the row of Start and Stop and above
+the line "Pages:", which stays as it was. It holds one line for each link of the pages that the gateway gives, the
+address and the port without `http://` and without the closing slash. Each line is bold, centred and on one line, and
+takes the largest size from 34 sp down to 14 sp at which its text fits the width (TextView's uniform autosizing, API
+26), so that a long address, an IPv6 one say, still fits; each line has a fixed room of 52 dp, which autosizing needs
+to fit the text into. A long press on a line copies its whole link (a plain-text `ClipData` labelled "Pages") and shows
+the message "Address copied". While the gateway does not run the block shows "- Not running -" at 60 % opacity, so
+that it keeps its place. The block is built again only when the list of links changes; it grows by a line for each
+further address, and keeps its height while the list stays, so that nothing below it moves while the programs run.
+
+**Why the block showed 127.0.0.1 alone.** With the network "every network" the app gives the gateway 0.0.0.0, and the
+gateway writes three lines about the pages' address (`page_address_lines` in `gateway/src/net_addresses.cpp`): first
+"open http://127.0.0.1:PORT/ on this computer", then "on the network: " followed by a link for each address of the
+phone, two spaces apart, or "on the network: no address of this computer found; the page answers on every network
+interface" where it finds none, and last a line that warns that every device on these networks can control the
+instrument. The app read only lines of the form "open URL" (`PAGE_ADDRESS` in `MainActivity.java`), the form the
+gateway writes when it is given one address, of an interface or of this phone only. With every network, the block and
+the line "Pages:" therefore held 127.0.0.1 alone, an address that no other device can open, although the gateway
+answered on the phone's network addresses as well.
+
+**The corrections (910c7442).** The lines of the block are now drawn in white (`Color.WHITE` in `bigLine`), where they
+took the theme's text colour before; "- Not running -" is white too, at 60 % opacity. The app now also reads the line
+"on the network: ": every link on it joins the list of the pages' links, each link once, and the line itself tells the
+app that the gateway listens on every network, whether or not it found an address. From that list a new method,
+`pagesShown`, makes the links that both the block and the line "Pages:" show, by three rules taken in turn:
+
+1. The gateway's links without the loopback ones (127.x.x.x, `[::1]` and `localhost`), wherever any other link is
+   among them. With every network this leaves the phone's network addresses, and drops 127.0.0.1.
+2. Where the gateway listens on every network but found no address of its own, the IPv4 addresses that the app's
+   network list holds for the phone's interfaces (its entries "if:NAME"), each at the port of the gateway's link, since
+   the gateway answers on every interface.
+3. The gateway's links as they are, only where neither rule leaves a link. That is the case of "this phone only",
+   whose link the app reads is 127.0.0.1 (where IPv6 is ticked the gateway adds `[::1]` on the same line, which the
+   app does not take).
+
+For the three choices of network, the block then shows these links:
+
+- Every network: the phone's addresses on the network, from the gateway's line or, where it found none, from the app's
+  network list; 127.0.0.1 is not shown.
+- One interface: that interface's address, as before.
+- This phone only: 127.0.0.1, as before, since nothing else is there.
+
+The gateway writes its lines once, when it starts. Where the phone changes network while the programs run, the links
+from the gateway's line stay as they were until the programs are started again, while the app's network list, from
+which rule 2 takes its addresses, is filled again each time the screen comes back (`onResume`). The corrections leave
+that as it was.
+
+**The build.** Built on the Linux test computer from HEAD (55247f6b) with the change, `build_android.sh --checks` and
+`build_apk.sh --debuggable` compiled without a compiler warning and without a warning or note from javac. The APK with
+the corrections has not yet been tried on the phone; the trial is to start the programs with each of the three
+networks and read the block, and to check the white text.
+
+**A build folder keeps a setting that its preset no longer gives.** When `SCM_MDNS=OFF` was taken out of the gateway's
+Android preset (d0527ad7), a build folder configured before kept `SCM_MDNS` OFF in its `CMakeCache.txt`, since CMake
+keeps a cached setting that no longer comes from the command line. An incremental build in that folder compiled the
+`SCM_NO_MDNS` branch of `announce_android.cpp`, which gave two unused-parameter warnings, while the same tree
+configured afresh (`build_android.sh --fresh`) built with `SCM_MDNS` ON and without a warning. The Android preset now
+sets `SCM_MDNS` ON explicitly and that branch marks its parameters unused (3b192ba4), and `GATEWAY_HDF5` follows the
+same rule (Section 159.41). A setting taken out of a preset is therefore set to its new value in the preset instead,
+or every build folder made before is configured afresh.
+
+**The line under the block keeps only the announced name.** Once the large block showed the addresses, the user asked
+that the line "Pages:" under it no longer repeat them, and that the name the gateway's announcement went out under say
+how it is announced, in the words "mDNS-SD". While the block shows the addresses, the line now reads only 'Announced by
+mDNS-SD as "NAME"' (the name from the gateway's line 'mDNS: "NAME" is announced on the network', or the name after a
+conflict), and stays empty until the announcement is made; a TextView keeps the height of one line when it is empty,
+so nothing below it moves. Before Start, and while the gateway has not yet given its links, the line shows what the
+chosen network and port will give ("Pages, once started: ..."), as before.
+
+### 159.43 HDF5 in the Android build, as the user chose: the static HDF5 1.14.6 cross-built with Android's own zlib, and the gateway's Android preset linking it
+
+The user chose both cases of Section 159.41: HDF5 brought into the Android build (1 a), and its deflate filter on
+Android's own zlib (2 b), the `libz.so` that every phone has, so that no zlib is built or shipped. This subsection
+records what was built (71269f7a) and how it was checked; nothing of it has run on the phone yet.
+
+**What was built.**
+
+- `packaging/build_deps_android.sh`, new, builds HDF5 1.14.6 from the archive and checksum of `build_deps_linux.sh`,
+  with its options (the C library alone, static, position-independent, the deflate filter, no embedded build
+  information, `H5build_settings.c` scrubbed by `scrub_build_settings.cmake`, the NDK's folder among the prefixes it
+  removes), cross-compiled with the NDK's toolchain file for arm64-v8a and API 28, into
+  `~/soundcard-deps/install-android/hdf5`. `ZLIB_USE_EXTERNAL=OFF` makes HDF5 look for zlib as a package, and under the
+  NDK's toolchain file that finds the sysroot's `libz.so`. The script finds the NDK as `build_android.sh` does and says
+  what to install when a tool is missing.
+- The gateway's Android preset turns `GATEWAY_HDF5` and `GATEWAY_HDF5_STATIC` on and names HDF5's package by
+  `HDF5_DIR` (`$env{HOME}/soundcard-deps/install-android/hdf5/cmake`), since the NDK's toolchain file keeps the search
+  for packages under its root paths (Section 159.30). `GATEWAY_ZLIB_STATIC` stays off, so the gateway's CMake finds
+  zlib for HDF5's link interface (`ZLIB::ZLIB`) as the system's library.
+- `build_android.sh` checks for `hdf5-config.cmake` there before it configures, and says to run
+  `packaging/build_deps_android.sh` once when it is missing; its comment says that HDF5 is in.
+- The code and the pages are unchanged: the gateway reports HDF5 available, and the pages show the recording's `.h5`
+  export and the Files page's HDF5 snapshots as on the computers (Section 159.41).
+- The pages' licences list HDF5's once `android/build_apk.sh` passes `-DWITH_HDF5=ON` to
+  `packaging/web_licenses.cmake`; that file is the app session's, and the one word is left to it, or to this session
+  with its agreement. With Android's zlib, no zlib is shipped, and zlib's licence is not needed.
+
+**The checks.** On the Linux test computer, HEAD with only these files taken from the worktree, in a HOME of its own,
+with HDF5's archive copied from the dependency folder that `build_deps_linux.sh` had filled:
+
+- `build_deps_android.sh` configured HDF5 for the cross-build and built and installed it (`libhdf5.a`, 38.8 MB as an
+  archive with its debug information); its compiler printed 7 warnings in HDF5's own sources (`strtok` deprecated in
+  `H5FDonion.c`, enumeration arithmetic in `H5MF.c`), none in the program's; the scrubbed `H5build_settings.c` holds no
+  folder of the computer.
+- `build_android.sh --checks`: the gateway's configuration found "static (hdf5-static)" and zlib at the NDK's
+  `sysroot/usr/lib/aarch64-linux-android/28/libz.so`; no compiler warning in the program; `libgateway.so` and the
+  gateway program need `libz.so` beside `libm`, `libdl`, `libandroid` and `libc`, all the system's own.
+- Size: `libgateway.so` grew from 60.0 MB to 76.9 MB unstripped, with its debug information, and to 21.1 MB deflated in
+  the APK; `librecorder.so` is unchanged, since its code does not reach the exports; the APK grew from 22.9 MB to
+  28.2 MB.
+- `seccomp_scan.py` over the APK's four libraries: no imported function makes a forbidden call; HDF5 brings in, among
+  others, `flock`, `getrusage`, `uname` and zlib's `inflate` functions, none on the blocklist.
+
+**Left for the phone.** The gateway's check programs that touch the HDF5 exports (built with `--checks`), a recording
+and a snapshot exported to HDF5 and opened on a computer with `h5py` beside the Linux gateway's export, and the pages'
+two HDF5 choices seen in the app.
+
+### 159.44 The Android build pipeline audited, and its protocol written into BUILDING.md: what runs by itself, what does not yet, and licences that follow each build
+
+The user asked whether the Android build pipeline is fully automatic or still needs fixing. The user also asked for the
+Android build protocol in the build note, with the build computer's setup and the debug key. Steinberg's ASIO
+Compatible logo, the user decided, stays out of the builds without ASIO ("of course, leave the ASIO logo out when not
+relevant (linux and android)"), and so do the licences that do not apply. The two presets of the engine and the gateway
+stay as they are, at the user's word. The pipeline was read in the scripts as committed (`build_android.sh`,
+`packaging/build_deps_android.sh` and `android/build_apk.sh` at 71269f7a) and on the Linux test computer; nothing was
+built for the audit.
+
+**What runs by itself.**
+
+- `packaging/build_deps_android.sh` builds HDF5 for the phone once, from an archive that it checks by its checksum
+  (Section 159.43).
+- `build_android.sh` finds the NDK (`$ANDROID_NDK_HOME`, else the newest under `$ANDROID_HOME/ndk`) and checks CMake,
+  Ninja and the NDK's toolchain file, each with a message that names the fix, and it stops with the name of
+  `build_deps_android.sh` when HDF5 is missing. It configures both projects with their presets at every run, so that a
+  preset's new value applies without `--fresh`; it builds, lists the libraries that each output needs and counts the
+  compiler warnings.
+- `build_apk.sh` checks the SDK's platform, the build tools, the NDK's clang, the three libraries and the pages, each by
+  name. It compiles the Java classes, links the manifest and the pages with the licences, leaves Steinberg's logo out
+  (602ff694, by the app's session at the user's word), builds the JNI bridge, adds the libraries, aligns and signs the
+  APK with the debug key, verifies the signature and lists what the APK holds.
+- The libraries are aligned for 16 KiB memory pages. The LOAD segments of `libengine.so`, `libgateway.so` and
+  `librecorder.so` are aligned to 0x4000, which NDK r30 does by default, and the bridge is linked with
+  `-Wl,-z,max-page-size=16384`, so that phones with 16 KiB pages load them.
+- The Linux test computer holds every tool: Ubuntu 24.04.5 LTS, CMake 3.28.3, Ninja 1.11.1, OpenJDK 17.0.21 (the
+  package `openjdk-17-jdk-headless`), zip, unzip and keytool, and in `~/Android/Sdk` the command-line tools 24.0,
+  `platform-tools` with adb 1.0.41, `platforms;android-36`, `build-tools;36.0.0` and `ndk;30.0.16248370`.
+
+**What does not yet.**
+
+- The two build steps are separate. `build_apk.sh` neither runs `build_android.sh` nor checks that the libraries in the
+  build folders come from the same tree as the pages and the Java classes, so an APK can mix two trees.
+- The build folders are fixed under `$HOME`, so two builds at once on one computer overwrite each other's outputs. A
+  build of its own needs another `HOME`, under which `build_apk.sh` finds no debug key unless `--keystore` names it.
+- `build_apk.sh` uses `javac`, `zip`, `unzip` and `cmake` without a check, so a missing one fails with the shell's bare
+  "not found", short of the rule that an external tool's failure names the tool and the fix.
+- The build tools' version is fixed at 36.0.0, and the APK's version at 1 and "dev", so that the app on a phone does
+  not say which build it is.
+- The debug key: the Linux test computer's own `~/.android` holds none. The app's session made its key in the home
+  folder of its app build (Section 159.24), so a build under the computer's own `HOME` comes out unsigned until a key is
+  made there, and an APK signed with a new key does not install over the app signed with the other.
+- An option taken out of a preset keeps its old value in an existing build folder until `--fresh`, as `SCM_MDNS` did
+  until the gateway's Android preset set it outright (3b192ba4).
+
+**Licences that follow each build.** The ASIO SDK's licences are out of the Linux package, which installs them only
+with `ENGINE_WITH_ASIO`, set by `package-windows` alone, and out of the APK, whose call of
+`packaging/web_licenses.cmake` has no `WITH_ASIO`; the logo is out of both. When HDF5 came into the Android build
+(71269f7a), the APK lacked HDF5's two licence texts, because `build_apk.sh` asked the script for PFFFT's only; the
+app's session has since made it ask for HDF5's too (bd1646b6). The script, though, takes zlib's text with HDF5's,
+while the app links Android's own `libz.so` and ships no zlib.
+`packaging/web_licenses.cmake` therefore takes an optional zlib flag, `WITH_ZLIB` in script mode and an eighth argument
+of its two functions, which defaults to the HDF5 flag, so that the computers' packages carry what they carried. Run as
+a script on the Linux test computer, with `-DWITH_PFFFT=ON -DWITH_HDF5=ON -DWITH_ZLIB=OFF` it wrote HDF5's two texts
+and PFFFT's without zlib's, and with HDF5, FFTW and zlib-ng it wrote zlib's text as before. The app's session has
+added `-DWITH_ZLIB=OFF` to the call in `build_apk.sh` (b421a0e6): the APK's licences hold 13 texts with HDF5's two and
+without zlib's, as its run on the Linux test computer showed, and BUILDING.md's limit on it is gone.
+
+**The protocol written.** BUILDING.md gains the section "A build for Android phones": the build computer's setup once
+(the distribution's tools, the SDK's command-line tools, the SDK's packages with their licences, which the person who
+installs them accepts, and the debug key with Android's convention for it and the caveat of one key per installed app);
+the three build steps (HDF5 once, `build_android.sh`, `build_apk.sh`) with their options and outputs; installing the APK
+with adb, over USB or Wireless debugging; the runs from adb's shell in `/data/local/tmp/scm`; the app's log read for its
+own processes by their exact names; and the limits above.
+
+**The choices for the user.** Each fix is small:
+
+- (a) one command for the steps, with a stamp of the commit that `build_android.sh` writes and `build_apk.sh` checks;
+- (b) the build root as an option of both scripts, in place of the fixed folders under `$HOME`;
+- (c) checks of `javac`, `zip`, `unzip` and `cmake` in `build_apk.sh` that name the package to install;
+- (d) the newest build tools of 36.x in place of the fixed 36.0.0;
+- (e) the commit in the APK's version name;
+- (f) `build_apk.sh` making the debug key where it is missing, as Android's own tools do.
+
+All but the half of (a) and (b) that is in `build_android.sh` concern `build_apk.sh`, the app's session's file.
+
+### 159.45 The six limits of the Android build pipeline removed, as the user asked: one command, a source stamp, a build root, the tools checked, the newest build tools, the version named and the debug key made
+
+The user asked for every limit that the audit of Section 159.44 found to be fixed, all of its choices (a) to (f). This
+subsection records what was built (b530cb92) and how it was checked. The engine's replies cut at 31 characters
+(Section 159.11) the user set aside, since main has fixed them.
+
+**What was built.**
+
+- One command, and no APK of two trees (a). `android/build_apk.sh --build` runs `build_android.sh` first, with the
+  same build root, and then makes the APK. `build_android.sh` writes the source stamp of the tree it built beside the
+  libraries of both build folders, `source-stamp.txt`, after a build that succeeded, and removes the old one before it
+  starts, so that a build that fails half-way leaves none. The stamp (`packaging/android_source_stamp.sh`, new) is 16
+  hexadecimal digits of the SHA-256 over the SHA-256 of every file under `engine/` and `gateway/`, in byte order of
+  their paths; it needs no git, since the trees built on the Linux test computer are exports without a repository.
+  `build_apk.sh` computes its own tree's stamp and stops when the libraries' differs, with both stamps and the two ways
+  to rebuild. The pages, the Java classes and the bridge it takes from its own tree, so the stamp of `engine/` and
+  `gateway/` is what tells two trees apart.
+- A build root (b). Both scripts take `--build-root DIR`, by default `$HOME`, under which the build folders lie, and
+  the APK's working folder with it. `build_android.sh` configures with `cmake --preset ... -B <folder>` and builds the
+  folder itself, so the presets' fixed `binaryDir` no longer decides. The debug key stays in `~/.android`, Android's
+  place for it, and HDF5 in `~/soundcard-deps/install-android`, so another build root needs no other `HOME`.
+- The tools checked (c). `build_apk.sh` checks `javac`, `keytool`, `zip`, `unzip`, `cmake` and `sha256sum` before it
+  starts, each with the package that holds it on Ubuntu and Debian (`openjdk-17-jdk-headless`, `zip`, `unzip`,
+  `cmake`, `coreutils`); `build_android.sh` checks `sha256sum` beside CMake and Ninja.
+- The newest build tools of 36.x (d), in place of the fixed 36.0.0; without any, the script names the `sdkmanager`
+  package.
+- The version named (e). The APK's version name is the tree's git commit, with "-modified" when the tree differs from
+  it in `engine/`, `gateway/`, `android/`, `frontend/` or `packaging/`, or `src-` and the source stamp where the tree
+  is no repository; `--version-name` gives another. The version code stays 1.
+- The debug key made (f). Without `--keystore` and without `~/.android/debug.keystore`, `build_apk.sh` makes that key
+  with `keytool`, as Android's own tools do (the alias `androiddebugkey`, the password `android`, "CN=Android
+  Debug,O=Android,C=US"), and says that an APK signed with a new key does not install over the app signed with
+  another. The unsigned APK, which no phone installed, is gone.
+- A preset's dropped option (the sixth limit). `build_android.sh` configures a folder afresh by itself when its
+  project's `CMakePresets.json` is newer than the folder's `CMakeCache.txt`, and says so, so that an option taken out
+  of a preset does not keep its old value.
+- BUILDING.md's section "A build for Android phones" describes the one command and the two, the stamp, the build
+  root, the version name and the key; its "What is not automatic yet" keeps the two limits that are left: the version
+  code stays 1, which `adb install -r` does not mind, and HDF5 lies under `~` whatever the build root.
+
+**The checks.** On the Linux test computer, HEAD with these files taken from the worktree, in a HOME that held HDF5
+for Android and no debug key:
+
+- `build_apk.sh --build --build-root <new folder> --debuggable` built both projects in the new build root with no
+  compiler warning, wrote the stamp, made the debug key in `~/.android`, and signed and verified the APK (28.2 MB),
+  whose version name `aapt2 dump badging` reads as `src-61b168c56e1a04e1`, the export having no repository; the build
+  tools found were 36.0.0, the only 36.x installed.
+- One line added to a gateway source: `build_apk.sh` without `--build` stopped with "the libraries in ... come from
+  another tree (their stamp 61b168c56e1a04e1, this tree's 36325c7e7267e5e9)"; with the line taken out again, it made
+  the APK.
+- `gateway/CMakePresets.json` touched: `build_android.sh` said that the preset is newer than the folder's cache and
+  configured it afresh, with no compiler warning.
+- Both scripts' `--help` print their headers, and `sh -n` finds no syntax error. The test's debug key was deleted
+  afterwards.
+
+The checks for a missing tool were read, not run, since every tool is installed on the Linux test computer.
+
+### 159.46 The APK's licences index no longer names zlib's text, which the APK does not carry, and what else in it does not fit the APK
+
+The APK's licences leave zlib's text out, since its HDF5 links Android's own `libz.so` (Sections 159.43 and 159.44),
+but `licenses/README.txt`, which names each text and which the pages copy unchanged, still had the line
+"zlib-LICENSE.txt zlib (zlib licence): HDF5's deflate compression". The user asked for that to be fixed at once.
+
+**The fix (336bf330).** `packaging/web_licenses.cmake` removes that line from the pages' copy of `README.txt` where
+zlib's text stays out (`WITH_ZLIB` off, or the eighth argument of its functions false), after the copy; every other
+line, and the copy wherever zlib's text is in, stay as they are. The computers' packages, whose `licenses/` folder
+the top `CMakeLists.txt` installs with zlib's text, and their pages are unchanged.
+
+**The check.** Run as a script on the Linux test computer with `-DWITH_PFFFT=ON -DWITH_HDF5=ON`: with
+`-DWITH_ZLIB=OFF` the folder held 14 texts, none of them zlib's, and its `README.txt` 50 lines, the zlib line gone and
+the zlib-ng line kept; with `-DWITH_ZLIB=ON` 15 texts with zlib's, and `README.txt` byte for byte the repository's.
+The two copies differ by that one line alone.
+
+**What else in the APK's copy does not fit the APK, for the user.** `README.txt` describes the computers' packages:
+
+- it names FFTW's two texts and says that the package as a whole is under the GNU General Public License because the
+  engine and the gateway are linked with FFTW, while the APK links no FFTW (PFFFT and pocketfft, Section 159.36) and
+  carries neither text, so that on the phone the program's own licence (MIT) and the components' permissive licences
+  apply;
+- it names zlib-ng's text, which the APK lacks too (zlib-ng stays out of the Android build, `build_android.sh`);
+- it does not name PFFFT's text, which the APK carries (`PFFFT-LICENSE.txt`, BSD-style);
+- its last paragraph names the computers' C and C++ runtimes and not the Android build's, LLVM's libc++, linked in
+  statically.
+
+A copy written for each build, naming only the texts that the folder holds and the licence that applies to the whole,
+would fit every build; that is the user's to decide.
+
+### 159.47 The pages' licences index written for each build, as the user asked: the APK's names only what the APK carries, and says which licence applies to it
+
+The user asked for the APK's copy of `licenses/README.txt` to be fitted to the APK, after Section 159.46 found that,
+beyond zlib's line, it named FFTW and the GNU General Public License, zlib-ng and the computers' runtimes, none of which
+the APK has, and left out PFFFT, which it carries. This subsection records what was built (9634675a) and how it was
+checked.
+
+**What was built.** `packaging/web_licenses.cmake` writes the pages' `README.txt` for the build in a new function,
+`scm_web_readme`, in place of copying it unchanged; `licenses/README.txt` and the computers' packages' `licenses/`
+folders, which the top `CMakeLists.txt` installs, are unchanged. The README's text is taken apart at its blank lines,
+and each paragraph is kept, dropped or replaced by what the build carries:
+
+- An entry of its lists, a line that begins with a file name with the indented lines after it, stays only where the
+  build carries the text it names. This covers zlib's line, which took 159.46's removal's place, and drops FFTW's two
+  lines and zlib-ng's from the APK.
+- "In the Windows package only:", its list and the paragraph on Steinberg's ASIO Compatible logo stay only with ASIO.
+- Without FFTW and without ASIO the paragraph on the GNU General Public License becomes "No component under the GNU
+  General Public License is linked into this build: the program's own licence (soundcardlab-LICENSE.txt) and the
+  licences of the components above apply, each to its part"; with ASIO and without FFTW it says that the ASIO SDK's
+  GPLv3 option makes the package GPL-3.0.
+- Without FFTW, pocketfft's entry says that pocketfft also transforms the doubles of the lengths PFFFT does not
+  transform (or every double, without PFFFT); with PFFFT's text in the build and no entry for it in the README, PFFFT's
+  entry comes in after pocketfft's: "PFFFT 1.3.2, the marton78 fork (BSD-style licence, J. Pommier, H. Ayguen, D. Mambro
+  and FFTPACK's UCAR notice)", the copyright holders of its `LICENSE.txt`.
+- For the Android app (`FOR_ANDROID` in script mode, a ninth argument of `scm_web_licences`), which
+  `android/build_apk.sh` now passes, the program's parts name the app instead of the launcher, HDF5 is linked into
+  the gateway alone (the recorder's library does not take it in, Section 159.43), and the paragraph on the runtimes
+  names LLVM's libc++,
+  linked in statically under the Apache License 2.0 with LLVM Exceptions, whose exception asks for no notice for the
+  parts that a program's object code embeds.
+
+The README's semicolons are held as a placeholder while CMake takes the text apart, since CMake splits its lists at
+semicolons.
+
+**The checks.** Run as a script on the Linux test computer:
+
+- with the Windows package's flags (HDF5, FFTW, zlib-ng and ASIO) the copy equals `licenses/README.txt` byte for byte,
+  apart from its line ends;
+- with the Linux package's (HDF5, FFTW and zlib-ng) the copy lacks the Windows-only paragraphs on the ASIO SDK and its
+  logo, and nothing else;
+- with the APK's (PFFFT, HDF5 without zlib, `FOR_ANDROID`) the copy names the 13 texts that the folder holds and no
+  other, pocketfft and PFFFT as above, no FFTW, zlib, zlib-ng or ASIO, the paragraph on the licence that applies without
+  the GPL, the app, and libc++; no line is longer than 120 characters.
+
+`build_apk.sh` then built the APK from the libraries already in its build root (their source stamp matched), and the
+`README.txt` inside it, read with `unzip -p`, equals the script's copy for the APK.
+
+### 159.48 Merging android-port into main: three conflicts, one Android break the merge does not show, and what must run before main moves
+
+The user asked to prepare the merge of this branch into main and to find what must be brought in line first. A trial
+merge that touches no checkout (`git merge-tree --write-tree`, which writes only objects;
+`scripts_archive/android_port/merge_probe.py` repeats every step of this section) gives the state at main 852d97f5 and
+android-port 3ac21ad2. Since the fork point ff17eec9 (plan Section 155.12) main has 84 commits and the branch 83; main
+changed 293 files, the branch 230, and 29 of them on both sides. Git merges 26 of those 29 by itself, and three
+conflict.
+
+The first conflict is in `engine/apps/engine_main.cpp`. Main moved `plat_init` ahead of the FFT wisdom and took the
+instance's lock right after it (Section 161, cases A and D1), and so deleted it from its old place; the branch had put
+the hub that hands the regions' descriptors to the gateway and the recorder right after `plat_init` at that old place
+(Section 159.17). The proposed resolution keeps main's order and puts the hub's block where the conflict stands, after
+the check for a stop during the FFT wisdom and before the engine makes its first region (`host_create_control`), which
+is all that Section 159.17 asks of the hub:
+
+```cpp
+#if defined(__ANDROID__)
+    // The hub that hands the shared regions' descriptors to the gateway and the recorder (shm.h; framework_plan.md,
+    // Section 159.17): started before the engine creates its first region, stopped on every way out of this function.
+    if (!shm_serve_start(err, sizeof(err))) {
+        std::printf("%s\n", err);
+        plat_done();
+        return 1;
+    }
+    struct HubStop {
+        ~HubStop() { shm_serve_stop(); }
+    } hub_stop;
+#endif
+```
+
+It leaves out the branch's own `char err[256]` and its call of `plat_init`, which main now makes earlier, and on a
+failure it calls `plat_done()`, as main's other ways out after `plat_init` do.
+
+The second conflict is in `engine/diagnostics/platform_checks.cpp`, where main added `check_instance_lock();` and the
+branch `check_hub();` (Android only) at the same line of `main`. The resolution keeps both, the lock's check as the
+choice below makes it.
+
+The third is `packaging/web_licenses.cmake`, which both sides added: an add/add conflict, since the fork point had no
+such file. Main's copy (blob 43955af3) is byte for byte the branch's at 8a94e2aa; the branch then had it write the
+pages' README.txt for each build (336bf330, 9634675a), keeping the seven arguments and adding an optional eighth and
+ninth, and the merged top `CMakeLists.txt` calls it with seven. The resolution takes the branch's copy.
+
+Main's instance lock does not build for Android, and the trial merge cannot show it. On Linux, `plat_lock_take`,
+`plat_lock_held` and `plat_lock_taken_by` (`engine/src/platform_posix.cpp`) open their lock file with `shm_open` in
+/dev/shm, and the lock's diagnostic removes its file with `shm_unlink`. The NDK's bionic has neither: its
+`bits/posix_limits.h` (NDK r30, line 71) sets `_POSIX_SHARED_MEMORY_OBJECTS` to `__BIONIC_POSIX_FEATURE_MISSING`, with
+the comment that mmap and munmap are implemented but shm_open and shm_unlink are not, and no other header of its
+sysroot declares them. That is why the branch's regions are ASharedMemory regions (Sections 159.9 and 159.10). The
+Android engine compiles `platform_posix.cpp` and `engine_dir.cpp` (`engine/CMakeLists.txt`), so the merged tree stops
+at the compiler. Main's other new code passes: its only other new system call is `flock`, which the app seccomp filter
+allows, and it uses no part of the C++ library that the NDK's libc++ lacks. The engine's process ends after every run
+(`ProgramService` calls `Process.killProcess` once the program's entry function has returned), so a lock held until the
+process ends is let go on Android as on Linux. There are two ways to bring it in line:
+
+- L1, a lock file on Android. Under `__ANDROID__` the three functions open `$TMPDIR` followed by the lock's name with
+  `open(..., O_RDWR | O_CREAT | O_CLOEXEC, 0600)` instead of `shm_open`. TMPDIR is the app's temporary folder, which
+  `AppFiles.environment()` gives every program, and /data/local/tmp under adb's shell, which is also the fallback. A new
+  `plat_lock_remove` removes the diagnostic's file on every system (`shm_unlink` on Linux, `unlink` on Android, nothing
+  on Windows). `flock`, `ftruncate`, `pwrite` and `pread` are allowed to apps. A second engine of the app stops at the
+  lock with exit code 3, as on Linux. One started from adb's shell while the app's engine runs uses another folder and
+  another user, so it stops at the hub instead, whose name in the abstract namespace is taken (EADDRINUSE, "another
+  engine holds it", exit code 1). The diagnostics run on the phone as they do on Linux.
+- L2, no lock on Android. The three functions report the lock taken, not held, and taken by no process, and
+  `check_instance_lock` stays out of the Android diagnostics. Every second engine stops at the hub with exit code 1,
+  since the hub has one name for every instance (Section 159.17), so the lock would add nothing there.
+
+L1 keeps the one POSIX path and the lock's diagnostics on the phone; L2 needs no file and no new platform function. The
+user chooses.
+
+The other 26 files changed on both sides merge by themselves, and nothing among them clashes. The branch's only new
+command code is 101, and main added none while it widened the command record (layout version 3, 320 bytes, replies of
+63 characters). The gateway's files changed on both sides touch different functions: on main the theme's route and the
+normalized copy of a recording, on the branch the platform in the state, the low-latency flag, the recorder's children
+on Android and the files' times without `clock_cast`. All 33 Node page checks pass on the merged pages. The merged plan
+keeps its numbers (highest Eq. 566, Table 390, Figure 491, none missing, twice or out of reading order), has no heading
+or reference label defined twice, and its [AD] list runs from [AD1] to [AD62] without a gap; `interfaces.md` has no
+heading twice; the archive's index has one row twice, `frontend_edits/sum_strip_symbols.py`, which stood twice at the
+fork point already. Section 110.22 stands identically on both sides and merges as one.
+
+No compiler has seen the merged tree yet. Before main moves, the Windows build with ASIO and its checks
+(`build.ps1 -Asio on -RunChecks`) compile the branch's changes with MSVC for the first time, among them the MSVC branch
+of `gateway/src/file_time.h`, the low-latency status word and command 101. The Linux build and its checks run on the
+Linux test computer (`build.sh --run-checks`). The Android build with its checks and the APK (`build_android.sh
+--checks`, `build_apk.sh`) follow, then the scan of its libraries for blocked calls and a trial on the test phone. The
+packages come last (`build_package_windows.cmd`, `build_package_linux.sh`), since their licences folder and the ASIO
+logo differ by build.
+
+The merge commit takes main's tip as its first parent and the branch's as its second, so that main's history reads as
+main's, and holds the three resolutions; the Android lock follows as a commit on top of it. It is made without a
+checkout, from the trial merge's tree with the three resolved files through a private index, as this section's own
+commit was. android-port then moves to it in its worktree, which changes some 290 files under the two other sessions
+that work there, so they commit their work and pause until it has moved. main moves to the same commit by fast-forward
+in the Drive checkout, by the procedure of `scripts_archive/auto_refinement/merge_into_main.py`: update-ref guarded by
+the old value, the changed files written into the working tree, and another session's uncommitted edit of such a file
+kept by a three-way merge. After main moves, the Windows build in the user's folder is refreshed, and both branches go
+to GitHub at the user's word.
+
+The user chose L2: Android runs one engine anyway, so the lock is not needed there. Android keeps one instance of each
+of the app's services, and the engine's service refuses a second start of the program in its process
+(`ProgramService`), so the app never runs two engines; an engine started by hand from adb's shell while the app's
+engine runs stops at the hub, whose name it cannot take (Section 159.17). On Android the three lock functions therefore
+report the lock taken, not held and taken by no process, and the diagnostics leave `check_instance_lock` out, its
+definition included, since it removes its file with `shm_unlink`. This goes in as a commit on top of the merge commit.
 
 ## 160. Under ASIO the pass-through already runs in the driver's callback, and only its margin is left to remove
 

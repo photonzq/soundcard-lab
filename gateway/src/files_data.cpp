@@ -17,6 +17,7 @@
 
 #include "calibration_calc.h"
 #include "csv_time.h"
+#include "file_time.h"
 #include "record_files.h"
 
 #ifdef GATEWAY_HAS_HDF5
@@ -593,9 +594,7 @@ void snapshot_listing(yyjson_mut_doc* d, yyjson_mut_val* arr, const std::string&
         }
         std::sort(files.begin(), files.end());
         const auto modified = it->last_write_time(e2);
-        const double mtime = e2 ? 0.0 :
-            std::chrono::duration<double>(std::chrono::clock_cast<std::chrono::system_clock>(modified).time_since_epoch())
-                .count();
+        const double mtime = e2 ? 0.0 : fs_time_seconds(modified);
         const RecordJson meta = rec_read_json(fs_text(it->path() / "settings.json"));
         yyjson_val* m = yyjson_doc_get_root(meta.get());
         if (!yyjson_is_obj(m)) m = nullptr;
@@ -666,8 +665,7 @@ void data_files_listing(yyjson_mut_doc* d, yyjson_mut_val* arr, const std::strin
             const uint64_t bytes = it->file_size(e3);
             const auto modified = it->last_write_time(e3);
             if (e3) continue;
-            const double mtime = std::chrono::duration<double>(
-                std::chrono::clock_cast<std::chrono::system_clock>(modified).time_since_epoch()).count();
+            const double mtime = fs_time_seconds(modified);
             files.push_back({rel, bytes, mtime});
         }
     }

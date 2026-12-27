@@ -2656,9 +2656,12 @@ function streamText(s, title) {
 let procProblem = false;
 
 // On Linux (interfaces.md, Section 27) the input has no raw or Windows-processed shared mode: shared mode is PipeWire's
-// PCM "default", and a card opens only in exclusive mode (Section 27.3); the panel's mode line says which. The gateway
-// names its platform in the state's `platform`.
+// PCM "default", and a card opens only in exclusive mode (Section 27.3); the panel's mode line says which. On Android
+// (Section 27.6) the panel speaks of Android's processing where it speaks of Windows' elsewhere: the unprocessed preset
+// is raw, the processed one default, and Android lists no effects. The gateway names its platform in the state's
+// `platform`.
 const onLinux = m => !!(m && m.platform === "linux");
+const onAndroid = m => !!(m && m.platform === "android");
 
 function showProcessing(m) {
     const s = m.input, p = s ? s.processing : null;
@@ -2676,24 +2679,30 @@ function showProcessing(m) {
         setCls($("proc-summary"), "small");
         return;
     }
-    const exclusive = s.share_mode === "exclusive", linux = onLinux(m);
+    const exclusive = s.share_mode === "exclusive", linux = onLinux(m), android = onAndroid(m);
+    // the system that processes a shared input: Windows, or on Android Android itself (the exclusive line keeps its
+    // length, the others grow by a character at most)
+    const sys = android ? "Android" : "Windows", sysOf = android ? "Android's" : "Windows'";
     let line;
     // the mode by the name of the Mode list, then what it means here (ui_audit.md, MAIN-19)
     if (linux) line = exclusive ? "Mode: Exclusive. The engine opens the card directly, without PipeWire."
                                 : "Mode: Shared. The input goes through PipeWire.";
-    else if (exclusive) line = "Mode: Exclusive. Windows does not process the input.";  // 286 px of 289: one line
-    else if (!p) line = "Mode: Shared. The gateway does not report Windows' processing.";
-    else if (p.raw_active) line = "Mode: Shared, raw. Windows' processing is bypassed.";
-    else line = "Mode: Shared. Windows processes this input" +
+    else if (exclusive) line = `Mode: Exclusive. ${sys} does not process the input.`;  // 286 px of 289: one line
+    else if (!p) line = `Mode: Shared. The gateway does not report ${sysOf} processing.`;
+    else if (p.raw_active) line = `Mode: Shared, raw. ${sysOf} processing is bypassed.`;
+    else line = `Mode: Shared. ${sys} processes this input` +
         (p.raw_supported ? "; the device also offers Shared, raw." : "; the device does not offer Shared, raw.");
-    if (!linux && p && !exclusive && p.effects_known && !p.effects_on.length) line += " No effect is on.";
-    if (!linux && p && !exclusive && !p.effects_known) line += " Windows does not list this stream's effects.";
+    // Windows lists a stream's effects; Android only through the app, from API 29 (interfaces.md, Section 27.7), so its
+    // lines appear where the effects are known; Linux lists none
+    const effectsShown = !linux && p && !exclusive && (!android || p.effects_known);
+    if (effectsShown && p.effects_known && !p.effects_on.length) line += " No effect is on.";
+    if (effectsShown && !p.effects_known) line += " Windows does not list this stream's effects.";
     putText($("proc-line"), line);
     const on = p && !exclusive ? p.effects_on : [];
     $("proc-warning").hidden = !on.length;
     if (on.length) {
         const fixed = on.filter(e => p.effects_fixed.includes(e));
-        putText($("proc-effects"), `Windows applies ${on.join(", ")} to this input, which alters what is measured.` +
+        putText($("proc-effects"), `${sys} applies ${on.join(", ")} to this input, which alters what is measured.` +
             (fixed.length ? ` The stream cannot switch off ${fixed.join(", ")} itself.` : ""));
         $("proc-raw").hidden = !(p.raw_supported && !p.raw_active);
         // The system-wide switch is offered only where the stream has no raw input (Section 17.3).
@@ -2733,8 +2742,27 @@ function showFilter(m) {
     for (const el of document.querySelectorAll(".filtered-mark")) el.classList.toggle("slot-hidden", !f.active);
 }
 
+// The output's volume as the system applies it (interfaces.md, Sections 22.1 and 27.7), for the Output panel's line of
+// its own: the level in dB and the slider's position, as the user chose for the main page on every platform where the
+// volume is known, with the calibration page's words for the slider at 0 (a level below -120 dB) and for a level that
+// is not readable (calibration.js).
+function volumeText(v) {
+    if (!v || !v.known) return "Volume: not readable.";
+    const parts = [];
+    const dbKnown = Number.isFinite(v.db);
+    if (dbKnown && v.db < -120) parts.push("slider at 0");
+    else {
+        if (dbKnown) parts.push((v.db >= 0 ? "+" : "") + v.db.toFixed(2) + " dB");
+        if (Number.isFinite(v.scalar)) parts.push(`slider at ${Math.round(v.scalar * 100)} %`);
+    }
+    if (!parts.length) parts.push("not readable");
+    if (v.mute) parts.push("muted");
+    return `Volume: ${parts.join(", ")}.`;
+}
+
 // The streams' lines in the Input and Output panels and the Output panel's summary; the devices, modes and rates are
-// chosen in the header's Settings dialog (settings.js; framework_plan.md, Section 78).
+// chosen in the header's Settings dialog (settings.js; framework_plan.md, Section 78). The output's volume has a line
+// of its own, whose room stays while it changes (ui_audit.md).
 function showStreams(m) {
     showFilter(m);
     if (m.input) putText($("in-line"), `${m.input.rate} Hz, ${m.input.channels} channels, ${m.input.format}.`);
@@ -2742,10 +2770,13 @@ function showStreams(m) {
     if (!out) {
         putText($("out-line"), "No output stream.");
         putText($("out-summary"), "none", "No output stream");
+        putText($("out-volume"), "", "");
         return;
     }
     putText($("out-line"), `${out.rate} Hz, ${out.channels} channels, ${out.format}. Mode: ${modeName(out, false)}.`);
     putText($("out-summary"), shortName(out.device) + " \u2014 " + modeName(out, false), out.device);
+    const volume = volumeText(out.volume);
+    putText($("out-volume"), volume, volume);
 }
 
 // The Input panel's own buttons, the processing warning's ways out (interfaces.md, Section 17.3): a mode goes as the

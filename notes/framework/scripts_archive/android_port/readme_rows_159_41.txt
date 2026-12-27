@@ -1,0 +1,2 @@
+| `android_port/section159_41.md` | Plan Section 159.41 as committed, inserted by `insert_subsection159.py`: HDF5 on Android, where HDF5 1.14.6 cross-compiles (no `H5detect`, the run-time tests skipped with IEEE defaults), the dependency build, the three preset settings and `HDF5_DIR`, the licences, HDF5's behaviour in the app (no signal handler, file locking), the checks and the choices for the user. | Historical |
+| `android_port/readme_rows_159_41.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |

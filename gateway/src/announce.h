@@ -78,3 +78,17 @@ bool announce_start(const AnnounceRequest& request, AnnounceLog log, std::string
 // Withdraws the service (the responder sends its goodbye) and waits a little for the responder to confirm; nothing
 // without a registration.
 void announce_stop();
+
+#if defined(__ANDROID__)
+// Android (announce_android.cpp; framework_plan.md, Section 159.37): the app registers the service with NsdManager.
+// The request standing: the instance name, cut to capacity - 1 bytes of UTF-8 and zero-terminated, and the port as the
+// return value; 0 while there is none (before announce_start, after announce_stop, or a gateway not started by the
+// app, which sets SCM_APP_ANNOUNCES=1).
+int announce_android_request(char* name, int capacity);
+// The registration's outcome, written as the console line the other systems write: kAnnounceAndroidDone with the name
+// Android announced (got; another than the one asked for when that was taken), or kAnnounceAndroidFailed with the
+// reason. Nothing once announce_stop has withdrawn the request.
+constexpr int kAnnounceAndroidDone = 1;
+constexpr int kAnnounceAndroidFailed = 2;
+void announce_android_outcome(int kind, const char* got, const char* reason);
+#endif

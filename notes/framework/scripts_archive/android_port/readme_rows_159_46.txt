@@ -1,0 +1,2 @@
+| `android_port/section159_46.md` | Plan Section 159.46 as committed, inserted by `insert_subsection159.py`: the APK's licences index without its zlib line (336bf330, `web_licenses.cmake`), the check, and what else in the APK's copy of README.txt does not fit the APK (FFTW and the GPL, zlib-ng, PFFFT unnamed, the runtimes), for the user. | Historical |
+| `android_port/readme_rows_159_46.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |

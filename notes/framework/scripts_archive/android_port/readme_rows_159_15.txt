@@ -1,0 +1,2 @@
+| `android_port/section159_15.md` | Plan Section 159.15 as inserted and then extended by `replace_subsection159.py`: runs 4 and 5 on the test phone, exclusive mode on AAudio's MMAP path in both directions for 10 s without a fault with the timer-driven and the event-driven loops, and what AAudio's log showed about the format, the volume and the runs of zeros. | Historical |
+| `android_port/readme_rows_159_15.txt` | These rows, as `add_readme_rows.py` added them. | Historical |

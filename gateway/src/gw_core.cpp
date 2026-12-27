@@ -10,6 +10,8 @@
 #include <string>
 #include <cstring>
 #include <ctime>
+#include <memory>
+#include <mutex>
 #include <thread>
 
 #include "civetweb.h"
@@ -33,8 +35,11 @@
 static Gateway g_gateway;
 Gateway* G = &g_gateway;
 
-// Stop needs a lifetime-safe handle to the command mapping while another handler holds G->mu.
-static std::atomic<std::weak_ptr<EngineLink>> g_stop_engine;
+// Stop needs a lifetime-safe handle to the command mapping while another handler holds G->mu: a weak pointer behind a
+// lock of its own, held only to copy it. (C++20's std::atomic<std::weak_ptr> would do, but LLVM's libc++, which
+// Android's NDK ships, has none.)
+static std::mutex g_stop_engine_mu;
+static std::weak_ptr<EngineLink> g_stop_engine;
 
 // The latest frame of each view, one copy that the pages' queues share (interfaces.md, Section 8.11); null while none.
 static SendData g_cached[V_COUNT];
@@ -141,7 +146,10 @@ void gw_caught(const char* where, const char* what) {
 }
 
 void gw_set_engine(std::shared_ptr<EngineLink> engine) {
-    g_stop_engine.store(engine, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lock(g_stop_engine_mu);
+        g_stop_engine = engine;
+    }
     G->engine = std::move(engine);
     G->engine_quiet_since = 0.0;
 }
@@ -671,6 +679,8 @@ static yyjson_mut_val* stream_info(yyjson_mut_doc* d, int slot, const StreamStat
     // an ASIO driver, whose buffer_frames is the size asked
     jset_num(d, o, "buffer_asked_ms", s.buffer_asked_us * 1e-3);
     jset_bool(d, o, "asio", std::strncmp(s.device_id, "asio:", 5) == 0);
+    // Android: shared streams asked in AAudio's low-latency performance mode (code 101; false on the other systems)
+    jset_bool(d, o, "low_latency", s.low_latency_asked != 0);
     jset_num(d, o, "measured_rate_hz", s.measured_rate_hz);
     jset_int(d, o, "session", s.session);
     yyjson_mut_val* c = yyjson_mut_obj(d);
@@ -794,9 +804,11 @@ static std::string state_message() {
     yyjson_mut_val* m = yyjson_mut_obj(d);
     jset_str(d, m, "type", "state");
     // The platform the gateway was built for, so that the pages word the devices' modes for it (interfaces.md,
-    // Section 27): "windows" or "linux".
+    // Sections 27.5 and 27.6): "windows", "linux" or "android" (framework_plan.md, Section 159.26).
 #ifdef _WIN32
     jset_str(d, m, "platform", "windows");
+#elif defined(__ANDROID__)
+    jset_str(d, m, "platform", "android");
 #else
     jset_str(d, m, "platform", "linux");
 #endif
@@ -1163,7 +1175,11 @@ static int r_stop(mg_connection* c, void*) {
     }
     // The body carries no parameters. Signal the engine as soon as the request headers are
     // accepted, before waiting for the gateway state lock or a command-ring slot.
-    const auto e = g_stop_engine.load(std::memory_order_acquire).lock();
+    std::shared_ptr<EngineLink> e;
+    {
+        std::lock_guard<std::mutex> lock(g_stop_engine_mu);
+        e = g_stop_engine.lock();
+    }
     if (!e) {
         http_send(c, 503, "application/json", "{\"message\": \"Engine disconnected.\"}");
         return 503;

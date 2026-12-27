@@ -1,6 +1,7 @@
 // The platform's audio layer under one set of names (framework plan, Section 37.1): WASAPI on Windows
-// (wasapi_stream.h, wasapi_devices.h) and ALSA on Linux (alsa_stream.h). The engine (apps/engine_main.cpp) and the
-// device list (device_list.cpp) use only these names and the types of stream_types.h.
+// (wasapi_stream.h, wasapi_devices.h), ALSA on Linux (alsa_stream.h) and AAudio on Android (aaudio_stream.h; Section
+// 159.9). The engine (apps/engine_main.cpp) and the device list (device_list.cpp) use only these names and the types of
+// stream_types.h.
 //
 // AudioStream has the same fields on both: name, id, share, wait, format, rate, channels, valid_bits,
 // buffer_frames, period_100ns, buffer_100ns, and the processing fields raw_supported, raw_active, effects_known,
@@ -54,6 +55,10 @@ inline int audio_duplex_loop(AudioStream* s, Output* out, std::atomic<int>* stop
                              const RenderLoopConfig* cfg, DuplexLink* link) {
     return wasapi_duplex_loop(s, out, stop, code_out, cfg, link);
 }
+
+#elif defined(__ANDROID__)
+
+#include "aaudio_stream.h"  // declares AudioStream (AndroidAudioStream), kAudioApi and the audio_* functions
 
 #else
 

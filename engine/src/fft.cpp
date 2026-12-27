@@ -25,6 +25,10 @@
 
 #include <mkl_dfti.h>
 #include <mkl_service.h>
+#elif defined(SCM_PFFFT)
+#include <memory>
+
+#include "pffft_double.h"
 #endif
 
 #ifdef _WIN32
@@ -557,11 +561,41 @@ bool fft_reald_planned_from_wisdom(const FftRealD*) { return false; }
 void fft_forget_wisdom() {}
 
 #else
-// ---- double precision: pocketfft (a build without FFTW or oneMKL) ---------------------------------------------------
+// ---- double precision: pocketfft (a build without FFTW or oneMKL), and PFFFT for its lengths (SCM_PFFFT) -----------
+//
+// In a build with SCM_PFFFT (ENGINE_PFFFT and GATEWAY_PFFFT, the Android build; framework_plan.md, Sections 158.5,
+// 159.33 and 159.34) a plan for a length that PFFFT transforms, N = 2^a 3^b 5^c with a >= 5 (pffftd_is_valid_size), up
+// to kFftLongestMeasured, holds a PFFFT setup, read-only and shared by the threads (pffft_double.h); a plan for any
+// other length holds a pocketfft plan, as in a build without it. Both give fft.h's layout. PFFFT's ordered real output
+// puts Re X_{N/2} in the slot of Im X_0, so the forward transform moves it to slot N and zeroes the two imaginary
+// parts, and the inverse packs the half spectrum back, transforms in place and scales by 1/N, which PFFFT leaves out.
+// The forward transform runs in the caller's work array; the inverse, to which fft.h gives none, in a scratch of
+// kFftLongestMeasured doubles that each thread allocates at its first inverse and keeps (the user's choice, Section
+// 159.34). PFFFT's NEON code reads and writes arrays of any alignment (VREQUIRES_ALIGN 0, pf_neon_double.h), so the
+// callers' arrays serve as they are; its AVX code needs 32-byte arrays, so PFFFT is refused off AArch64.
+
+#ifdef SCM_PFFFT
+#if !defined(__aarch64__) && !defined(_M_ARM64)
+#error "PFFFT serves AArch64 builds only: its NEON code takes arrays of any alignment, its AVX code does not"
+#endif
+
+namespace {
+// The inverse's scratch: kFftLongestMeasured doubles for each thread that runs an inverse, allocated at its first
+// inverse and freed when the thread ends; null if the memory cannot be had.
+double* pffft_inverse_scratch() {
+    thread_local std::unique_ptr<double[]> scratch;
+    if (!scratch) scratch.reset(new (std::nothrow) double[kFftLongestMeasured]);
+    return scratch.get();
+}
+}  // namespace
+#endif
 
 struct FftRealD {
-    pocketfft::detail::pocketfft_r<double>* plan;
+    pocketfft::detail::pocketfft_r<double>* plan;  // null where a PFFFT setup transforms the length
     uint32_t n;
+#ifdef SCM_PFFFT
+    PFFFTD_Setup* setup;  // PFFFT's lengths; null where pocketfft transforms the length
+#endif
 };
 
 FftRealD* fft_reald_create(uint32_t n) {
@@ -569,6 +603,14 @@ FftRealD* fft_reald_create(uint32_t n) {
     FftRealD* f = new (std::nothrow) FftRealD;
     if (f == nullptr) return nullptr;
     f->n = n;
+    f->plan = nullptr;
+#ifdef SCM_PFFFT
+    f->setup = nullptr;
+    if (n <= kFftLongestMeasured && pffftd_is_valid_size(static_cast<int>(n), PFFFT_REAL)) {
+        f->setup = pffftd_new_setup(static_cast<int>(n), PFFFT_REAL);
+        if (f->setup != nullptr) return f;  // else pocketfft, below
+    }
+#endif
     try {
         f->plan = new pocketfft::detail::pocketfft_r<double>(n);
     } catch (...) {
@@ -582,12 +624,25 @@ FftRealD* fft_reald_create_reused(uint32_t n) { return fft_reald_create(n); }
 
 void fft_reald_destroy(FftRealD* f) {
     if (f == nullptr) return;
+#ifdef SCM_PFFFT
+    if (f->setup != nullptr) pffftd_destroy_setup(f->setup);
+#endif
     delete f->plan;
     delete f;
 }
 
 int fft_reald_forward(const FftRealD* f, const double* in, double* out, double* work) {
     const uint32_t n = f->n;
+#ifdef SCM_PFFFT
+    if (f->setup != nullptr) {
+        // ordered: X_0 and X_{N/2}, both real, in the first pair, then X_1 ... X_{N/2-1}; input and output may alias
+        pffftd_transform_ordered(f->setup, in, out, work, PFFFT_FORWARD);
+        out[n] = out[1];
+        out[n + 1] = 0.0;
+        out[1] = 0.0;
+        return 0;
+    }
+#endif
     std::memcpy(work, in, n * sizeof(double));
     try {
         f->plan->exec(work, 1.0, true);
@@ -610,6 +665,25 @@ int fft_reald_forward(const FftRealD* f, const double* in, double* out, double* 
 
 int fft_reald_inverse(const FftRealD* f, const double* in, double* out) {
     const uint32_t n = f->n;
+#ifdef SCM_PFFFT
+    if (f->setup != nullptr) {
+        double* scratch = pffft_inverse_scratch();
+        if (scratch == nullptr) {
+            std::memset(out, 0, n * sizeof(double));
+            return -1;
+        }
+        // PFFFT's ordered real input: X_0 and X_{N/2} in the first pair, X_1 ... X_{N/2-1} where fft.h has them.
+        // X_{N/2} is read first, since out may be in; the imaginary parts of X_0 and X_{N/2} are ignored.
+        const double nyquist = in[n];
+        if (out != in) std::memcpy(out + 2, in + 2, (n - 2) * sizeof(double));
+        out[0] = in[0];
+        out[1] = nyquist;
+        pffftd_transform_ordered(f->setup, out, out, scratch, PFFFT_BACKWARD);
+        const double scale = 1.0 / static_cast<double>(n);
+        for (uint32_t i = 0; i < n; ++i) out[i] *= scale;
+        return 0;
+    }
+#endif
     out[0] = in[0];
     for (uint32_t k = 1; k < (n + 1) / 2; ++k) {
         out[2 * k - 1] = in[2 * k];
@@ -627,7 +701,15 @@ int fft_reald_inverse(const FftRealD* f, const double* in, double* out) {
 
 bool fft_planning_configure(bool, const char*, char*, unsigned) { return true; }
 
+#ifdef SCM_PFFFT
+const char* fft_backend_text() {
+    static const std::string text =
+        std::string("PFFFT 1.3.2 (") + pffftd_simd_arch() + ") for its lengths, pocketfft for the others";
+    return text.c_str();
+}
+#else
 const char* fft_backend_text() { return "pocketfft"; }
+#endif
 
 unsigned fft_measure_lengths(const uint32_t*, unsigned) { return 0; }
 bool fft_reald_planned_from_wisdom(const FftRealD*) { return false; }

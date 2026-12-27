@@ -1,5 +1,5 @@
-// Checks of the double-precision real FFT behind fft.h (framework_plan.md, Sections 73 and 94), FFTW, oneMKL or
-// pocketfft as this build has it:
+// Checks of the double-precision real FFT behind fft.h (framework_plan.md, Sections 73, 94 and 159.34), FFTW, oneMKL,
+// PFFFT for its lengths with pocketfft for the others, or pocketfft, as this build has it:
 //   - the forward transform against a direct DFT (each angle reduced exactly, the terms added with Neumaier's
 //     compensation in long double, which is double with MSVC), for lengths of every kind (1, primes, odd, powers of
 //     two), relative to sum |x_n|, the bound of every X_k;
@@ -74,7 +74,8 @@ static double rel_diff(const std::vector<double>& a, const std::vector<double>& 
 
 static void check_against_dft() {
     std::printf("the forward transform against a direct DFT, compensated sums (error over sum |x_n|)\n");
-    const uint32_t lengths[] = {1, 2, 3, 4, 5, 7, 8, 15, 16, 17, 64, 97, 100, 127, 128, 1000, 1024, 4096};
+    // 480 = 2^5 3 5 and 3072 = 2^10 3 are lengths that PFFFT takes besides its powers of two (Section 159.33)
+    const uint32_t lengths[] = {1, 2, 3, 4, 5, 7, 8, 15, 16, 17, 64, 97, 100, 127, 128, 480, 1000, 1024, 3072, 4096};
     for (uint32_t n : lengths) {
         const std::vector<double> x = noise(n, n);
         const std::vector<double> got = forward(n, x);

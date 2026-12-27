@@ -8,7 +8,7 @@
 #   install puts into web/licenses/;
 #   run as a script by a build that has no CMake project of its own, such as the Android app's (android/build_apk.sh):
 #     cmake -DSRC=<repository root> -DDEST=<folder to write> [-DWITH_HDF5=ON] [-DWITH_ZLIB=OFF] [-DWITH_FFTW=ON]
-#           [-DWITH_ZLIBNG=ON] [-DWITH_ASIO=ON] [-DWITH_PFFFT=ON] -P packaging/web_licenses.cmake
+#           [-DWITH_ZLIBNG=ON] [-DWITH_ASIO=ON] [-DWITH_PFFFT=ON] [-DFOR_ANDROID=ON] -P packaging/web_licenses.cmake
 # The flags say which optional components the build links: HDF5 (GATEWAY_HDF5 with GATEWAY_HDF5_STATIC), with zlib
 # unless WITH_ZLIB is OFF (the computers' static HDF5 carries its own zlib; the Android build links Android's libz.so,
 # which it does not ship; framework_plan.md, Section 159.44), FFTW (ENGINE_FFTW or GATEWAY_FFTW), zlib-ng
@@ -56,12 +56,97 @@ function(scm_licence_files out src with_hdf5 with_fftw with_zlibng with_asio wit
     set(${out} "${pairs}" PARENT_SCOPE)
 endfunction()
 
-# Writes <dest> afresh: each text copied unchanged (".md" named ".txt") and index.html linking them in the list's order.
+# The pages' copy of README.txt, written for the build (framework_plan.md, Section 159.47): README.txt describes every
+# package, and the pages of a build carry only that build's texts. An entry of its lists (a line that begins with a file
+# name, with the indented lines after it) stays only where the build carries the text it names; the paragraphs on the
+# ASIO SDK go without ASIO; without FFTW the paragraph on the GNU General Public License says what applies instead, and
+# pocketfft's entry what pocketfft does there; PFFFT's entry comes in where the build carries PFFFT's text and the
+# README names none; and for the Android app the paragraph on the runtimes names the one it links. CMake splits lists at
+# semicolons, so they are held as a placeholder while the text is taken apart.
+function(scm_web_readme from to names with_fftw with_asio with_pffft for_android)
+    file(READ "${from}" text)
+    string(REPLACE "\r\n" "\n" text "${text}")
+    string(REPLACE ";" "<scm-semicolon>" text "${text}")
+    string(REGEX REPLACE "\n+$" "" text "${text}")
+    string(REPLACE "\n\n" ";" blocks "${text}")
+    set(entry_start "^([A-Za-z0-9_.+-]+\\.(txt|md))( |$)")
+    set(indent "                        ")
+    set(out "")
+    foreach(block IN LISTS blocks)
+        if(block MATCHES "^In the Windows package only:" OR block MATCHES "^The pages show Steinberg's ASIO Compatible")
+            if(NOT with_asio)
+                continue()
+            endif()
+        elseif(block MATCHES "^Because the engine and the gateway are linked with FFTW")
+            if(NOT with_fftw AND NOT with_asio)
+                set(block "No component under the GNU General Public License is linked into this build: the program's own licence\n(soundcardlab-LICENSE.txt) and the licences of the components above apply, each to its part.")
+            elseif(NOT with_fftw)
+                set(block "Because the engine is linked with the ASIO SDK under its GPLv3 option, the package as a whole is distributed under\nthe GNU General Public License, version 3 (GPL-3.0.txt): anyone who passes it on must do so under the GPL and\nmake the corresponding source code available, as the GPL describes. The program's own code keeps its licence\n(soundcardlab-LICENSE.txt), which permits this combination.")
+            endif()
+        elseif(block MATCHES "^The Windows programs are linked with")
+            if(for_android)
+                set(block "The Android libraries are linked with LLVM's libc++, statically, under the Apache License 2.0 with LLVM\nExceptions, whose exception asks for no notice for the parts that a program's object code embeds.")
+            endif()
+        elseif(block MATCHES "^[A-Za-z0-9_.+-]+\\.(txt|md)( |\n|$)")
+            string(REPLACE "\n" ";" lines "${block}")
+            set(kept "")
+            set(dropping FALSE)
+            foreach(line IN LISTS lines)
+                if(line MATCHES "${entry_start}")
+                    list(FIND names "${CMAKE_MATCH_1}" at)
+                    if(at LESS 0)
+                        set(dropping TRUE)
+                    else()
+                        set(dropping FALSE)
+                    endif()
+                    if(NOT dropping AND NOT with_fftw AND line MATCHES "^pocketfft-LICENSE")
+                        if(with_pffft)
+                            set(line "pocketfft-LICENSE.md    pocketfft (3-clause BSD licence): the single-precision FFT of the engine, and the\n${indent}double-precision FFT of the engine and the gateway for the lengths PFFFT does not transform.")
+                        else()
+                            set(line "pocketfft-LICENSE.md    pocketfft (3-clause BSD licence): the engine's and the gateway's FFTs, in single and\n${indent}double precision.")
+                        endif()
+                    endif()
+                endif()
+                if(NOT dropping)
+                    list(APPEND kept "${line}")
+                    list(FIND names "PFFFT-LICENSE.txt" has_pffft)
+                    if(line MATCHES "^pocketfft-LICENSE" AND has_pffft GREATER -1 AND NOT text MATCHES "PFFFT-LICENSE")
+                        list(APPEND kept "PFFFT-LICENSE.txt       PFFFT 1.3.2, the marton78 fork (BSD-style licence, J. Pommier, H. Ayguen, D. Mambro and\n${indent}FFTPACK's UCAR notice): the double-precision FFT of the engine and the gateway for its lengths.")
+                    endif()
+                endif()
+            endforeach()
+            if(NOT kept)
+                continue()
+            endif()
+            string(REPLACE ";" "\n" block "${kept}")
+        endif()
+        list(APPEND out "${block}")
+    endforeach()
+    string(REPLACE ";" "\n\n" text "${out}")
+    string(REPLACE "<scm-semicolon>" ";" text "${text}")
+    if(for_android)
+        # The app has no launcher, and its recorder does not reach the HDF5 exports, which only the gateway links.
+        string(REPLACE "the recorder, the launcher and the pages)" "the recorder, the app and the pages)" text "${text}")
+        string(REPLACE "the HDF5 exports, linked into the gateway and the\nHDF5-COPYING_LBNL.txt   recorder; the second"
+                       "the HDF5 exports, linked into the gateway; the\nHDF5-COPYING_LBNL.txt   second" text "${text}")
+    endif()
+    file(WRITE "${to}" "${text}\n")
+endfunction()
+
+# Writes <dest> afresh: each text copied unchanged (".md" named ".txt"), README.txt written for the build
+# (scm_web_readme), and index.html linking them in the list's order. A ninth argument, optional, says whether the
+# build is the Android app's (FOR_ANDROID in script mode).
 function(scm_web_licences dest src with_hdf5 with_fftw with_zlibng with_asio with_pffft)
     set(with_zlib ${with_hdf5})
     if(ARGC GREATER 7)
         set(with_zlib ${ARGV7})
     endif()
+    set(for_android FALSE)
+    if(ARGC GREATER 8)
+        set(for_android ${ARGV8})
+    endif()
+    set(copied "")
+    set(readme_from "")
     scm_licence_files(pairs "${src}" ${with_hdf5} ${with_fftw} ${with_zlibng} ${with_asio} ${with_pffft} ${with_zlib})
     file(REMOVE_RECURSE "${dest}")
     file(MAKE_DIRECTORY "${dest}")
@@ -79,9 +164,19 @@ function(scm_web_licences dest src with_hdf5 with_fftw with_zlibng with_asio wit
         elseif(NOT EXISTS "${from}")
             message(FATAL_ERROR "web_licenses.cmake: ${from} is missing")
         endif()
-        configure_file("${from}" "${dest}/${name}" COPYONLY)
+        string(SUBSTRING "${pair}" ${start} -1 listed)  # the name as README.txt gives it, ".md" kept
+        list(APPEND copied "${listed}")
+        if(name STREQUAL "README.txt")
+            set(readme_from "${from}")
+        else()
+            configure_file("${from}" "${dest}/${name}" COPYONLY)
+        endif()
         string(APPEND items "<li><a href=\"${name}\">${name}</a></li>\n")
     endforeach()
+    if(readme_from)
+        scm_web_readme("${readme_from}" "${dest}/README.txt" "${copied}" ${with_fftw} ${with_asio} ${with_pffft}
+                       ${for_android})
+    endif()
     file(WRITE "${dest}/index.html"
          "<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>Licences</title></head>\n<body>\n"
          "<h1>Licences</h1>\n<p>The program and the components it contains, each under its own licence; "
@@ -100,7 +195,10 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     if(NOT DEFINED WITH_ZLIB)
         set(WITH_ZLIB ${WITH_HDF5})
     endif()
+    if(NOT DEFINED FOR_ANDROID)
+        set(FOR_ANDROID OFF)
+    endif()
     scm_web_licences("${DEST}" "${SRC}" ${WITH_HDF5} ${WITH_FFTW} ${WITH_ZLIBNG} ${WITH_ASIO} ${WITH_PFFFT}
-                     ${WITH_ZLIB})
+                     ${WITH_ZLIB} ${FOR_ANDROID})
     message(STATUS "web_licenses.cmake: the licences written into ${DEST}")
 endif()

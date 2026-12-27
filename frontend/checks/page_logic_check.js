@@ -1175,6 +1175,111 @@ fire("out-mode");
 lo = sent.filter(m => m.type === "output").pop();
 check("Linux: Shared for the output sends PipeWire's default (1 = yes)",
       lo.mode === "shared" && lo.device === "default" ? 1 : 0, 1, 0);
+// ---- the Input and Output panels on Android (interfaces.md, Section 27.6; framework_plan.md, Section 159.26) --------
+// AAudio's default devices, listed as accepting exclusive mode with no format known yet (rate 0, no rates); the input
+// with Android's unprocessed preset (raw) or its processed one (default); a mode sent without a device, as on Windows.
+const androidProc = raw => ({raw_supported: true, raw_active: raw, effects_known: false, effects_on: [],
+                             effects_fixed: [], switched_off: [], sysfx: "not set", sysfx_changed: false,
+                             mode: raw ? "raw" : "default"});
+const androidDevices = dir => [{direction: dir, id: "default", name: `Default ${dir}`, default: true, rate: 0,
+                                channels: 0, format: "unknown", exclusive: true, in_use: true, rates: []}];
+const androidState = (share, raw) => {
+    const m = withProcessing(androidProc(raw));
+    m.platform = "android";
+    m.devices = {refreshes: 4, inputs: androidDevices("input"), outputs: androidDevices("output")};
+    m.input.device = "Default input";
+    m.input.device_id = "default";
+    m.input.share_mode = share;
+    m.output.device = "Default output";
+    m.output.device_id = "default";
+    m.output.share_mode = share;
+    return m;
+};
+const procLine = () => elements["proc-line"].textContent;
+deliver(JSON.stringify(androidState("shared", true)));
+check(`Android, shared raw: the processing line speaks of Android's processing (1 = yes; "${procLine()}")`,
+      procLine() === "Mode: Shared, raw. Android's processing is bypassed." ? 1 : 0, 1, 0);
+check("Android: the input's raw choice is shown and offered (1 = yes)",
+      !modeOption("in-mode", "raw").hidden && !modeOption("in-mode", "raw").disabled ? 1 : 0, 1, 0);
+{
+    const words = elements["in-mode"].options.filter(o => !o.hidden).map(o => `${o.value}=${o.text}`).join(", ");
+    check(`Android: the input's Mode list reads Shared, raw; Shared; Exclusive (MAIN-19; ${words})`,
+          words === "raw=Shared, raw, default=Shared, exclusive=Exclusive" ? 1 : 0, 1, 0);
+}
+check("Android: the titles name the unprocessed input, voice recognition, AAudio's path and Android's mixer (1 = yes)",
+      /unprocessed/.test(modeOption("in-mode", "raw").title) &&
+      /voice recognition/.test(modeOption("in-mode", "default").title) &&
+      /AAudio/.test(modeOption("in-mode", "exclusive").title) && /AAudio/.test(modeOption("out-mode", "exclusive").title) &&
+      /Android's mixer/.test(modeOption("out-mode", "shared").title) ? 1 : 0, 1, 0);
+check("Android: exclusive is offered for the input while it is shared (1 = enabled)",
+      modeOption("in-mode", "exclusive").disabled ? 0 : 1, 1, 0);
+check("Android: and for the output while it is shared (1 = enabled)",
+      modeOption("out-mode", "exclusive").disabled ? 0 : 1, 1, 0);
+check("Android: the mode shows Shared, raw (1 = yes)", elements["in-mode"].value === "raw" ? 1 : 0, 1, 0);
+elements["in-mode"].value = "default";
+fire("in-mode");
+check("Android: Shared from the mode list is sent without a device, as on Windows (1 = yes)",
+      lastInput().action === "default" && !("device" in lastInput()) ? 1 : 0, 1, 0);
+elements["in-mode"].value = "exclusive";
+fire("in-mode");
+check("Android: Exclusive likewise (1 = yes)",
+      lastInput().action === "exclusive" && !("device" in lastInput()) ? 1 : 0, 1, 0);
+deliver(JSON.stringify(androidState("shared", false)));
+check(`Android, shared processed: the line says Android processes the input and offers raw (1 = yes; "${procLine()}")`,
+      procLine() === "Mode: Shared. Android processes this input; the device also offers Shared, raw." ? 1 : 0, 1, 0);
+deliver(JSON.stringify(androidState("exclusive", true)));
+check(`Android, exclusive: the line speaks of Android, not Windows (1 = yes; "${procLine()}")`,
+      procLine() === "Mode: Exclusive. Android does not process the input." ? 1 : 0, 1, 0);
+{
+    // the effects that the app reports from Android's recording configuration (interfaces.md, Section 27.7;
+    // framework_plan.md, Section 159.28), the engine switching none of them
+    const reported = on => Object.assign(androidProc(false), {effects_known: true, effects_on: on, effects_fixed: on});
+    const withEffect = androidState("shared", false);
+    withEffect.input.processing = reported(["noise suppression"]);
+    deliver(JSON.stringify(withEffect));
+    check(`Android, an effect reported: the warning says that Android applies it (1 = yes; "${
+          elements["proc-effects"].textContent}")`,
+          !elements["proc-warning"].hidden &&
+          elements["proc-effects"].textContent.startsWith("Android applies noise suppression to this input") ? 1 : 0,
+          1, 0);
+    check("  and offers Shared, raw, not Windows' system-wide switch (1 = yes)",
+          !elements["proc-raw"].hidden && elements["proc-sysfx"].hidden ? 1 : 0, 1, 0);
+    const noEffect = androidState("shared", false);
+    noEffect.input.processing = reported([]);
+    deliver(JSON.stringify(noEffect));
+    check(`Android, no effect reported: the line says so, without a warning (1 = yes; "${procLine()}")`,
+          procLine().endsWith("; the device also offers Shared, raw. No effect is on.") &&
+          elements["proc-warning"].hidden ? 1 : 0, 1, 0);
+}
+{
+    // the low-latency checkbox on Android (interfaces.md, code 101 and Section 17.6): shown on Android, ticked as the
+    // streams' status says, a change sent as the message `latency` and the shared streams then reopened
+    const withLatency = on => {
+        const m = androidState("shared", true);
+        m.input.low_latency = on;
+        m.output.low_latency = on;
+        return m;
+    };
+    deliver(JSON.stringify(withLatency(true)));
+    check("Android: the low-latency line is shown (1 = yes)", elements["lowlat-line"].hidden ? 0 : 1, 1, 0);
+    check("  and its box is ticked as the streams' status says (1 = yes)", elements["lowlat"].checked ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(withLatency(false)));
+    check("  and unticked when the status says so (1 = yes)", elements["lowlat"].checked ? 0 : 1, 1, 0);
+    const keep = sandbox.confirm, before = sent.length;
+    sandbox.confirm = text => { confirms.push(text); return true; };
+    elements["lowlat"].checked = true;
+    fire("lowlat");
+    sandbox.confirm = keep;
+    const after = sent.slice(before);
+    check("  a tick sends {type: latency, low_latency: true} first (1 = yes)",
+          after.length > 0 && after[0].type === "latency" && after[0].low_latency === true ? 1 : 0, 1, 0);
+    check("  then reopens the shared input and the shared output (1 = yes)",
+          after.some(q => q.type === "input") && after.some(q => q.type === "output") ? 1 : 0, 1, 0);
+    const windows = withLatency(true);
+    windows.platform = "windows";
+    deliver(JSON.stringify(windows));
+    check("Windows: the low-latency line is hidden (1 = yes)", elements["lowlat-line"].hidden ? 1 : 0, 1, 0);
+}
 // Windows again: the words of index.html, the raw choice back, a device sent with the mode in the list.
 const winState = JSON.parse(JSON.stringify(devState));
 winState.platform = "windows";
@@ -2792,6 +2897,30 @@ check(`MAIN-20: their lines say so ("${elements["in-line"].textContent}", "${ele
 check("MAIN-20: the Settings dialog's device lists offer the engine's devices without a stream (options)",
       elements["in-device"].options.length + elements["out-device"].options.length, 2, 0);
 deliver(JSON.stringify(fresh()));
+
+// The Output panel's volume line (app.js, volumeText): the level in dB and the slider's position on every platform
+// where the system gives the volume, with the calibration page's words for the slider at 0 and for no level.
+console.log("the Output panel's volume line");
+{
+    const withVolume = volume => fresh({output: Object.assign(JSON.parse(JSON.stringify(baseState.output)), {volume})});
+    const cases = [
+        [{known: true, mute: false, db: -12.3, scalar: 0.6}, "Volume: -12.30 dB, slider at 60 %."],
+        [{known: true, mute: true, db: -758, scalar: 0}, "Volume: slider at 0, muted."],
+        [{known: true, mute: false, db: null, scalar: 0.25}, "Volume: slider at 25 %."],
+        [{known: true, mute: false, db: 1.5, scalar: 1}, "Volume: +1.50 dB, slider at 100 %."],
+        [{known: false, mute: false, db: null, scalar: null}, "Volume: not readable."],
+    ];
+    for (const [v, want] of cases) {
+        deliver(JSON.stringify(withVolume(v)));
+        const got = elements["out-volume"].textContent;
+        check(`the volume line for ${JSON.stringify(v)} ("${got}"; 1 = "${want}", the same in its title)`,
+              got === want && elements["out-volume"].title === want ? 1 : 0, 1, 0);
+    }
+    deliver(JSON.stringify(fresh({output: null})));
+    check(`without an output stream the volume line is empty ("${elements["out-volume"].textContent}"; 1 = yes)`,
+          elements["out-volume"].textContent === "" ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(fresh()));
+}
 check("MAIN-20: the y range's box carries its text as title (1 = yes)",
       elements["scope-y-val"].title === elements["scope-y-val"].textContent && elements["scope-y-val"].title !== "" ? 1 : 0, 1, 0);
 check("MAIN-17 (d): at +-1 FS the scope keeps its 60 px left margin (px)", run("scopePlot.m.l"), 60, 0);

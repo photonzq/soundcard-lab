@@ -11,7 +11,9 @@
 // walk, since the overflowed thread has no stack left for it. Afterwards the crash goes on as before: on Windows the
 // filter the report replaced (the C runtime's) takes the exception next, so the exit code stays the crash's own
 // (0xC0000409 for an uncaught C++ exception, which the C runtime ends with terminate()); on Linux the signal's default
-// action ends the program.
+// action ends the program. On Android the NDK's unwinder walks the stack, since backtrace() comes only with API 33,
+// and the crash then goes to the handler the report replaced, Android's own, which writes the crash dump to the
+// system's log and the tombstone.
 //
 // A dump is opt-in (the user's choice): on Windows, with the environment variable SCM_CRASH_DUMP naming a folder when the
 // program starts, a minidump of every thread's registers and stack and the loaded modules is written there,

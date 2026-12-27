@@ -45,6 +45,9 @@
 #include "asio_host.h"
 #include "asio_stream.h"
 #endif
+#if defined(__ANDROID__)
+#include "android_reports.h"
+#endif
 
 static std::atomic<int> g_stop{0};
 
@@ -124,6 +127,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_SYSFX_RESTORE: return "SYSFX_RESTORE";
     case CMD_DEVICES_REFRESH: return "DEVICES_REFRESH";
     case CMD_OUTPUT_REOPEN: return "OUTPUT_REOPEN";
+    case CMD_STREAM_LATENCY: return "STREAM_LATENCY";
     case CMD_FRA_START: return "FRA_START";
     case CMD_FRA_CANCEL: return "FRA_CANCEL";
     case CMD_FRA_STATUS: return "FRA_STATUS";
@@ -478,6 +482,9 @@ static uint32_t g_rate_req[2] = {0, 0};
 // The buffer each direction asks (ms; 0: the mode's default, Table 268 of the plan): from --buffer-ms at the start,
 // then as codes 60 and 64 set it in args[1] (framework_plan.md, Section 110.19, D6). Index 0 the input, 1 the output.
 static double g_buffer_req[2] = {0.0, 0.0};
+// Shared streams in AAudio's low-latency performance mode, for both directions (code 101, the Settings dialog's
+// checkbox; on by default, the user's choice); the other systems ignore it (StreamConfig).
+static bool g_low_latency_req = true;
 
 // Open a stream on an endpoint (null or empty: the default endpoint of the direction).
 static bool open_stream(AudioStream* ws, bool render, const wchar_t* id, ShareMode share, ProcessingMode processing,
@@ -492,6 +499,7 @@ static bool open_stream(AudioStream* ws, bool render, const wchar_t* id, ShareMo
     sc.render = render;
     sc.processing = processing;
     sc.rt_priority = o.rt_priority;
+    sc.low_latency = g_low_latency_req;
     return audio_open(ws, &sc, err, errlen) == 0;
 }
 
@@ -514,6 +522,9 @@ static void set_status(StreamStatus* st, const AudioStream& ws) {
     // the buffer asked of the direction (g_buffer_req), in microseconds up to the field's largest value; 0 on ASIO
     const double asked_us = asio_mode() ? 0.0 : g_buffer_req[ws.render ? 1 : 0] * 1e3;
     st->buffer_asked_us = asked_us >= 4294967295.0 ? 4294967295u : static_cast<uint32_t>(std::llround(asked_us));
+#ifdef __ANDROID__
+    st->low_latency_asked = g_low_latency_req ? 1u : 0u;  // code 101 (shm_layout.h)
+#endif
 }
 
 // The processing state of an input (interfaces.md Section 17).
@@ -913,7 +924,11 @@ static bool input_open(Input* in, EngineHost* host, const Options& o, const wcha
     // bursts microseconds apart: positions exact, no half dropped as a repeat, no time rule (asio_core.h).
     csz.position_tolerance_seconds = asio ? 0.0 : o.position_tolerance_ms * 1e-3;
     csz.drop_repeats = !asio;
-    csz.time_tolerance_seconds = asio ? 0.0 : 5e-3;  // the time rule of ingest.h, with the tolerance of the FFT demo
+    // The time rule of ingest.h, with the tolerance of the FFT demo, 5 ms, or half the stream's period where that is
+    // longer (framework_plan.md, Sections 159.21 and 159.22): the tolerance must exceed the spread of a path's stamps,
+    // which on AAudio's shared input stray by 5 to 7 ms with bursts of 20 ms, and stay below a stale packet, a whole
+    // period at least in event-driven mode (Sections 4 and 18).
+    csz.time_tolerance_seconds = asio ? 0.0 : std::max(5e-3, 0.5e-7 * static_cast<double>(in->ws.period_100ns));
     in->slot = host_open_capture(host, &csz, err, errlen);
     if (in->slot < 0) {
         audio_close(&in->ws);
@@ -1053,7 +1068,38 @@ static std::string env_value(const char* name) {
 #endif
 }
 
+#if defined(SCM_PROGRAM_LIBRARY)
+// The app's Stop (framework_plan.md, Section 159.23): what SIGINT and SIGTERM do from a shell. In an app's process the
+// threads that Android started do not block those signals, so the engine's service stops the engine with this call.
+extern "C" void scm_engine_stop() { g_stop.store(1); }
+#endif
+
+#if defined(SCM_PROGRAM_LIBRARY) && defined(__ANDROID__)
+// What only the app's Java side can read (framework_plan.md, Section 159.28; interfaces.md, Section 27.7): the media
+// volume on the engine's output and the effects and the silencing of its input, which the app reports once a second
+// with these calls, and the AAudio device of the engine's output, on whose type the volume depends (android_reports.h).
+extern "C" void scm_engine_report_output_volume(int known, int mute, double db, double scalar) {
+    android_reports_set_volume(known != 0, mute != 0, db, scalar);
+}
+extern "C" void scm_engine_report_input_effects(int known, const char* tags, int silenced) {
+    android_reports_set_effects(known != 0, tags, silenced != 0);
+}
+extern "C" int scm_engine_output_device_id() { return static_cast<int>(android_reports_output_device()); }
+// The devices that Android lists for one direction (capture nonzero for the inputs), which only Java can list: one line
+// per device, AAudio's id, a tab and the name (framework_plan.md, Section 159.34; android_reports.h).
+extern "C" void scm_engine_report_devices(int capture, const char* lines) {
+    android_reports_set_devices(capture != 0, lines);
+}
+#endif
+
+// The program. Android's app loads the engine as a shared library, which has no main, and its engine service calls the
+// program as scm_engine_main on a thread of the engine's own process (framework_plan.md, Section 159.10); everywhere
+// else, the program from adb's shell on Android included, it is main as before.
+#if defined(SCM_PROGRAM_LIBRARY)
+extern "C" int scm_engine_main(int argc, char** argv) {
+#else
 int main(int argc, char** argv) {
+#endif
     crash_report_install();  // a crash's exception and stack on the error output, best effort (crash_report.h)
     // The options of SCM_ENGINE_ARGS (words separated by spaces) follow the command line's and so override them: the
     // checks start every engine on a chosen interface and rate this way (interfaces.md, Section 5).
@@ -1128,6 +1174,18 @@ int main(int argc, char** argv) {
     }
     g_rate_req[0] = g_rate_req[1] = o.rate;
     g_buffer_req[0] = g_buffer_req[1] = o.buffer_ms;
+#if defined(__ANDROID__)
+    // The hub that hands the shared regions' descriptors to the gateway and the recorder (shm.h; framework_plan.md,
+    // Section 159.17): started before the engine creates its first region, stopped on every way out of this function.
+    if (!shm_serve_start(err, sizeof(err))) {
+        std::printf("%s\n", err);
+        plat_done();
+        return 1;
+    }
+    struct HubStop {
+        ~HubStop() { shm_serve_stop(); }
+    } hub_stop;
+#endif
     // Linux: remove the mappings an engine of this user left when it ended without stopping (shm.h).
     const int stale = shm_remove_stale(plat_name_prefix());
     if (stale > 0) std::printf("removed %d mapping(s) left by an earlier run that did not stop\n", stale);
@@ -1828,6 +1886,9 @@ int main(int argc, char** argv) {
     uint64_t last_beat[kClientSlots] = {}, beat_seen_ms[kClientSlots] = {};
     uint64_t duplex_said = 0;  // the duplex loop's phase window last printed (0: none since the input joined)
     uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0, t_volume = 0;
+#if defined(__ANDROID__)
+    uint64_t devices_seen = 0;  // the app's device reports already listed (framework_plan.md, Section 159.34)
+#endif
     VolumeSeen vol_in, vol_out;  // the last Windows volume settings read for the input and the output
     bool shutdown = false;
     FraRun fra;
@@ -4499,6 +4560,24 @@ int main(int argc, char** argv) {
                 reply(r, 0, "devices listed");
                 break;
             }
+            case CMD_STREAM_LATENCY: {  // shared streams in AAudio's low-latency mode, or not (command_ring.h)
+                const int64_t v = r->iargs[0];
+                if (v != 0 && v != 1) {
+                    fail(r, &status, 3, "low latency: 0 or 1");
+                    break;
+                }
+                g_low_latency_req = v == 1;
+#ifdef __ANDROID__
+                // the streams' status says so at once; each shared stream takes it when it next opens
+                for (uint32_t i = 0; i < kMaxStreams; ++i) {
+                    StreamStatus* s = host_status(&host, static_cast<int>(i));
+                    if (s->in_use) s->low_latency_asked = v == 1 ? 1u : 0u;
+                }
+                host_publish_state(&host);
+#endif
+                reply(r, 0, v == 1 ? "shared streams in low-latency mode" : "shared streams in the ordinary mode");
+                break;
+            }
             case CMD_OUTPUT_REOPEN: {
                 if (fra.worker.joinable()) {
                     fail(r, &status, 6, "cancel the FRA sweep first");
@@ -5128,6 +5207,20 @@ int main(int argc, char** argv) {
                             static_cast<uint32_t>(rslot), ring_write_count(&host.slots[rslot].views.ring));
             else
                 vol_out.valid = false;
+#if defined(__ANDROID__)
+            // Android's devices as the app reports them (framework_plan.md, Section 159.34): when a report has changed
+            // them, the engine lists its devices again, as code 63 does and on this same thread, so that the pages'
+            // dropdowns follow a plug or an unplug within a second.
+            const uint64_t device_changes = android_reports_devices_changes();
+            if (dev_map.base != nullptr && device_changes != devices_seen) {
+                devices_seen = device_changes;
+                char derr[256];
+                const int n = devices_refresh(derr, sizeof(derr));
+                if (n < 0) std::printf("device list: %s\n", derr);
+                else std::printf("devices: listed again after the app's report, %d in both directions\n", n);
+                std::fflush(stdout);
+            }
+#endif
         }
         // The duplex mode's phase (framework_plan.md, Section 110.12): the first second's once the input has joined the
         // output's thread, then once a minute.

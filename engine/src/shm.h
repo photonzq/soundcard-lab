@@ -7,6 +7,10 @@
 // with mode 0600 for its owner alone. An object stays in /dev/shm until its name is removed, so the process that created
 // it removes the name in shm_close; a client's view stays valid after that until the client closes it
 // (notes/framework/interfaces.md, Section 27.1).
+// Android (shm_android.cpp): an ASharedMemory region, which has no name another process could open. The engine is the
+// hub that hands the regions' descriptors out over its socket in the abstract namespace (framework_plan.md, Section
+// 159.17): the gateway and the recorder open the engine's regions through it, and the gateway registers there the
+// regions it creates for the engine. Each process opens the regions it created itself directly.
 #pragma once
 
 #include <cstddef>
@@ -38,3 +42,11 @@ void shm_close(SharedMapping* m);
 // runs (an engine that ended without stopping, for example after a crash, leaves them in /dev/shm). Returns the number
 // removed. Windows: the system removes such mappings itself; returns 0.
 int shm_remove_stale(const char* prefix);
+
+#if defined(__ANDROID__)
+// The hub (shm_android.cpp; framework_plan.md, Section 159.17): its socket soundcardlab-engine and the thread that
+// serves it. The engine starts it before it creates its first region and stops it at its end; a check that stands in
+// for the engine does the same. False, with the reason, if the socket cannot be opened (another engine holds it).
+bool shm_serve_start(char* err, size_t errlen);
+void shm_serve_stop();
+#endif

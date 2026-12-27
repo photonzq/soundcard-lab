@@ -1565,13 +1565,15 @@ static void check_history_slack() {
     check_num("scope history with slack: adds that held a wrong count", static_cast<double>(short_count), 0.0, 0);
 }
 
-// The state names the platform the gateway was built for (interfaces.md, Section 27), which the main page words its
-// Input and Output panels from.
+// The state names the platform the gateway was built for (interfaces.md, Sections 27.5 and 27.6), which the main page
+// words its Input and Output panels from.
 static void check_platform() {
     std::string text = gw_state_message();
     yyjson_doc* sd = yyjson_read(text.data(), text.size(), 0);
 #ifdef _WIN32
     const char* built = "windows";
+#elif defined(__ANDROID__)
+    const char* built = "android";
 #else
     const char* built = "linux";
 #endif

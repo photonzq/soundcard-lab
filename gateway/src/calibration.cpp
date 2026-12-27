@@ -22,6 +22,7 @@
 #include "civetweb.h"
 #include "csv_time.h"
 #include "defaults.h"
+#include "file_time.h"
 #include "fra.h"
 #include "generator.h"
 #include "gw.h"
@@ -3091,9 +3092,7 @@ void cal_files_listing(yyjson_mut_doc* d, yyjson_mut_val* arr) {
         e.bytes = it->file_size(e2);
         const auto modified = it->last_write_time(e2);
         if (e2) continue;
-        e.mtime = std::chrono::duration<double>(
-                      std::chrono::clock_cast<std::chrono::system_clock>(modified).time_since_epoch())
-                      .count();
+        e.mtime = fs_time_seconds(modified);
         found.push_back({it->path(), e});
     }
     std::sort(found.begin(), found.end(), [](const auto& x, const auto& y) {
