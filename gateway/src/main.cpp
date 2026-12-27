@@ -113,6 +113,17 @@ static std::string default_web() {
     return "web";
 }
 
+#if defined(SCM_PROGRAM_LIBRARY)
+// The app's Stop (framework_plan.md, Section 159.23): what the signal thread of stop_on_signals does on SIGINT or
+// SIGTERM. In an app's process the threads that Android started do not block those signals, so a signal sent to the
+// process would end it at once, without the gateway's own stop; the gateway's service calls this instead.
+extern "C" void scm_gateway_stop() {
+    gw_lock();
+    G->quit = true;
+    gw_unlock();
+}
+#endif
+
 // The program. Android's app loads the gateway as a shared library, which has no main, and its gateway service calls the
 // program as scm_gateway_main on a thread of the gateway's own process (framework_plan.md, Section 159.10); everywhere
 // else, the program from adb's shell on Android included, it is main as before.

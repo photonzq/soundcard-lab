@@ -1057,6 +1057,12 @@ static std::string env_value(const char* name) {
 #endif
 }
 
+#if defined(SCM_PROGRAM_LIBRARY)
+// The app's Stop (framework_plan.md, Section 159.23): what SIGINT and SIGTERM do from a shell. In an app's process the
+// threads that Android started do not block those signals, so the engine's service stops the engine with this call.
+extern "C" void scm_engine_stop() { g_stop.store(1); }
+#endif
+
 // The program. Android's app loads the engine as a shared library, which has no main, and its engine service calls the
 // program as scm_engine_main on a thread of the engine's own process (framework_plan.md, Section 159.10); everywhere
 // else, the program from adb's shell on Android included, it is main as before.

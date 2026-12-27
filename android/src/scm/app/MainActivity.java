@@ -1,0 +1,537 @@
+package scm.app;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * The app's one activity (framework_plan.md, Sections 159.7, 159.17 and 159.23): the network and the port that the
+ * gateway listens on, chosen before Start; Start and Stop; the address at which a computer on the same network opens
+ * the pages; the programs' states; and the console, with the programs' lines as they come. The programs run in the
+ * services' own processes, so the activity may close and open again without stopping them.
+ */
+public final class MainActivity extends Activity {
+    private static final int PERMISSION_REQUEST = 1;
+    /** How often the activity reads the programs' logs and states: often enough that a line shows at once. */
+    private static final long POLL_MS = 250;
+    /** The console's length: the newest 2000 lines, the rest stays in the logs until the next Start. */
+    private static final int CONSOLE_LINES = 2000;
+    /** The lowest port that Linux lets a program without privileges listen on (ip_unprivileged_port_start). */
+    private static final int LOWEST_PORT = 1024;
+    /** The gateway's line with an address of the pages, "open http://ADDRESS:PORT/" (gateway/src/main.cpp). */
+    private static final Pattern PAGE_ADDRESS = Pattern.compile("\\bopen (https?://\\S+)");
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final List<Choice> choices = new ArrayList<>();
+    private final ArrayDeque<String> lines = new ArrayDeque<>();
+    private final List<String> pageAddresses = new ArrayList<>();
+    private final Tail engineLog = new Tail();
+    private final Tail gatewayLog = new Tail();
+    private String engineRun = "";
+    private String gatewayRun = "";
+    private SharedPreferences settings;
+    private AppFiles files;
+    private LinearLayout root;
+    private Spinner network;
+    private EditText port;
+    private Button start;
+    private Button stop;
+    private TextView address;
+    private TextView states;
+    private TextView console;
+    private ScrollView scroll;
+    private boolean polling;
+    private boolean gatewayRunning;
+    private String pendingHost;
+    private int pendingPort;
+
+    /** A network the gateway may listen on, by its key in the settings. */
+    private static final class Choice {
+        final String key;    // "if:NAME" for an interface, "any" or "local"
+        final String label;  // as the list shows it
+        final String host;   // the address the gateway is given
+
+        Choice(String key, String label, String host) {
+            this.key = key;
+            this.label = label;
+            this.host = host;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            refresh();
+            if (polling) handler.postDelayed(this, POLL_MS);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        settings = getSharedPreferences("settings", MODE_PRIVATE);
+        files = new AppFiles(this);
+        final int pad = dp(12);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(pad, pad, pad, pad);
+
+        LinearLayout row = row();
+        row.addView(label("Network"));
+        network = new Spinner(this);
+        row.addView(network, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(row);
+
+        row = row();
+        row.addView(label("Port"));
+        port = new EditText(this);
+        port.setInputType(InputType.TYPE_CLASS_NUMBER);
+        port.setEms(5);
+        port.setSingleLine(true);
+        row.addView(port);
+        CheckBox screen = new CheckBox(this);
+        screen.setText("Keep the screen on");
+        row.addView(screen);
+        root.addView(row);
+
+        row = row();
+        start = new Button(this);
+        start.setText("Start");
+        stop = new Button(this);
+        stop.setText("Stop");
+        row.addView(start);
+        row.addView(stop);
+        root.addView(row);
+
+        address = new TextView(this);
+        address.setTextIsSelectable(true);
+        root.addView(address);
+        states = new TextView(this);
+        root.addView(states);
+
+        scroll = new ScrollView(this);
+        console = new TextView(this);
+        console.setTypeface(Typeface.MONOSPACE);
+        console.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        console.setTextIsSelectable(true);
+        scroll.addView(console);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // From API 35 an app's window reaches under the system's bars; the bars' room, and the keyboard's, become
+        // padding, so that no control lies under them.
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                int left, top, right, bottom;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars()
+                                                                 | WindowInsets.Type.displayCutout()
+                                                                 | WindowInsets.Type.ime());
+                    left = i.left;
+                    top = i.top;
+                    right = i.right;
+                    bottom = i.bottom;
+                } else {
+                    left = insets.getSystemWindowInsetLeft();
+                    top = insets.getSystemWindowInsetTop();
+                    right = insets.getSystemWindowInsetRight();
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
+                v.setPadding(pad + left, pad + top, pad + right, pad + bottom);
+                return insets;
+            }
+        });
+        setContentView(root);
+
+        port.setText(Integer.toString(settings.getInt("port", GatewayService.DEFAULT_PORT)));
+        port.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                showAddress(gatewayRunning);
+            }
+        });
+        network.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                showAddress(gatewayRunning);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        screen.setChecked(settings.getBoolean("screen", false));
+        root.setKeepScreenOn(screen.isChecked());
+        screen.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton button, boolean on) {
+                root.setKeepScreenOn(on);  // the activity's view only, as Section 159.7 asks; no permission needed
+                settings.edit().putBoolean("screen", on).apply();
+            }
+        });
+        start.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startPressed();
+            }
+        });
+        stop.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startService(new Intent(MainActivity.this, EngineService.class).setAction(EngineService.ACTION_STOP));
+            }
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        fillNetworks();
+        polling = true;
+        handler.post(poll);
+    }
+
+    @Override
+    protected void onPause() {
+        polling = false;
+        handler.removeCallbacks(poll);
+        super.onPause();
+    }
+
+    // ---- the network and the port ----------------------------------------------------------------------------------
+
+    /** The interfaces that are up with an IPv4 address, then every network and this phone alone. */
+    private static List<Choice> networks() {
+        final List<Choice> out = new ArrayList<>();
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof Inet4Address) {
+                        out.add(new Choice("if:" + ni.getName(), ni.getName() + "  " + a.getHostAddress(),
+                                           a.getHostAddress()));
+                        break;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // no list of interfaces: the two choices below remain
+        }
+        out.add(new Choice("any", "every network  0.0.0.0", "0.0.0.0"));
+        out.add(new Choice("local", "this phone only  127.0.0.1", "127.0.0.1"));
+        return out;
+    }
+
+    /** Fills the list afresh, keeping the choice: the one saved, else the first Wi-Fi interface, else the first. */
+    private void fillNetworks() {
+        final Choice current = selected();
+        final String key = current != null ? current.key : settings.getString("network", "");
+        choices.clear();
+        choices.addAll(networks());
+        int index = -1;
+        for (int i = 0; i < choices.size(); ++i) {
+            if (choices.get(i).key.equals(key)) index = i;
+        }
+        for (int i = 0; i < choices.size() && index < 0; ++i) {
+            if (choices.get(i).key.startsWith("if:wlan")) index = i;
+        }
+        ArrayAdapter<Choice> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, choices);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        network.setAdapter(adapter);
+        network.setSelection(Math.max(index, 0));
+    }
+
+    private Choice selected() {
+        final int i = network != null ? network.getSelectedItemPosition() : -1;
+        return i >= 0 && i < choices.size() ? choices.get(i) : null;
+    }
+
+    /** The port typed, or -1. */
+    private int portTyped() {
+        try {
+            return Integer.parseInt(port.getText().toString().trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** The chosen interface's IPv4 address as it is now, which may have changed since the list was filled. */
+    private static String hostNow(Choice c) {
+        if (!c.key.startsWith("if:")) return c.host;
+        for (Choice n : networks()) {
+            if (n.key.equals(c.key)) return n.host;
+        }
+        return null;
+    }
+
+    // ---- Start and Stop --------------------------------------------------------------------------------------------
+
+    private void startPressed() {
+        final int p = portTyped();
+        if (p < LOWEST_PORT || p > 65535) {
+            say("The port must be a number from " + LOWEST_PORT + " to 65535.");
+            return;
+        }
+        final Choice c = selected();
+        final String host = c != null ? hostNow(c) : null;
+        if (host == null) {
+            say((c != null ? c.label : "The network") + " has no IPv4 address now; choose another network.");
+            fillNetworks();
+            return;
+        }
+        settings.edit().putInt("port", p).putString("network", c.key).apply();
+        pendingHost = host;
+        pendingPort = p;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, PERMISSION_REQUEST);
+            return;
+        }
+        startPrograms();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        if (request != PERMISSION_REQUEST) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startPrograms();
+        else say("The engine needs the microphone; Start asks for it again.");
+    }
+
+    private void startPrograms() {
+        pageAddresses.clear();
+        startForegroundService(new Intent(this, EngineService.class)
+                                   .setAction(EngineService.ACTION_START)
+                                   .putExtra(EngineService.EXTRA_HOST, pendingHost)
+                                   .putExtra(EngineService.EXTRA_PORT, pendingPort));
+    }
+
+    // ---- the states, the address and the console -------------------------------------------------------------------
+
+    /** A program's state file read: whether it runs, its run's id (its process), and the text shown. */
+    private static final class State {
+        final boolean running;
+        final String run;
+        final String text;
+
+        State(boolean running, String run, String text) {
+            this.running = running;
+            this.run = run;
+            this.text = text;
+        }
+
+        static State of(File file) {
+            final String s = AppFiles.read(file).trim();
+            if (s.isEmpty()) return new State(false, "", "not started");
+            final String[] w = s.split("\\s+");
+            if (w[0].equals("running") && w.length > 1) {
+                if (new File("/proc/" + w[1]).exists()) return new State(true, w[1], "running");
+                return new State(false, w[1], "ended, its process gone");
+            }
+            if (w[0].equals("ended") && w.length > 1) return new State(false, "", "ended, status " + w[1]);
+            return new State(false, "", s);
+        }
+    }
+
+    private void refresh() {
+        final State engine = State.of(files.state("engine"));
+        final State gateway = State.of(files.state("gateway"));
+        // A new run's log starts empty: read it from its start.
+        if (engine.running && !engine.run.equals(engineRun)) {
+            if (!lines.isEmpty()) say("a new run (the engine's process " + engine.run + ")");
+            engineRun = engine.run;
+            engineLog.reset();
+        }
+        if (gateway.running && !gateway.run.equals(gatewayRun)) {
+            gatewayRun = gateway.run;
+            gatewayLog.reset();
+            pageAddresses.clear();
+        }
+        show(engineLog.read(files.log("engine")), "engine");
+        show(gatewayLog.read(files.log("gateway")), "gateway");
+        final boolean running = engine.running || gateway.running;
+        start.setEnabled(!running);
+        stop.setEnabled(running);
+        network.setEnabled(!running);
+        port.setEnabled(!running);
+        states.setText("Engine: " + engine.text + "    Gateway: " + gateway.text);
+        gatewayRunning = gateway.running;
+        showAddress(gatewayRunning);
+    }
+
+    /** The pages' address: the gateway's own lines while it runs, else what the chosen network and port will give. */
+    private void showAddress(boolean gatewayRunning) {
+        if (gatewayRunning && !pageAddresses.isEmpty()) {
+            address.setText("Pages: " + join(pageAddresses, "   "));
+            return;
+        }
+        final Choice c = selected();
+        final int p = portTyped();
+        if (c == null || p <= 0) {
+            address.setText("");
+            return;
+        }
+        if (c.key.equals("any")) {
+            final List<String> all = new ArrayList<>();
+            for (Choice n : choices) {
+                if (n.key.startsWith("if:")) all.add("http://" + n.host + ":" + p + "/");
+            }
+            address.setText("Pages, once started: " + join(all, "   "));
+        } else if (c.key.equals("local")) {
+            address.setText("Pages, once started: http://127.0.0.1:" + p + "/ (on this phone only)");
+        } else {
+            address.setText("Pages, once started: http://" + c.host + ":" + p + "/");
+        }
+    }
+
+    /** Appends a program's lines, tagged with its name where the line has no tag of its own, and keeps the end in view. */
+    private void show(List<String> in, String program) {
+        if (in.isEmpty()) return;
+        final boolean atEnd = scroll.getScrollY() + scroll.getHeight() >= console.getHeight() - dp(24);
+        final StringBuilder added = new StringBuilder();
+        for (String line : in) {
+            final String shown = line.contains("[" + program + "]") ? line : program + ": " + line;
+            lines.addLast(shown);
+            added.append(shown).append('\n');
+            if (program.equals("gateway")) {
+                final Matcher m = PAGE_ADDRESS.matcher(line);
+                if (m.find()) pageAddresses.add(m.group(1));
+            }
+        }
+        if (lines.size() > CONSOLE_LINES + CONSOLE_LINES / 4) {
+            while (lines.size() > CONSOLE_LINES) lines.removeFirst();
+            console.setText(join(lines, "\n") + "\n");
+        } else {
+            console.append(added);
+        }
+        if (atEnd) {
+            scroll.post(new Runnable() {
+                @Override
+                public void run() {
+                    scroll.scrollTo(0, console.getBottom());
+                }
+            });
+        }
+    }
+
+    /** A line of the app's own in the console. */
+    private void say(String text) {
+        final List<String> one = new ArrayList<>();
+        one.add(text);
+        show(one, "app");
+    }
+
+    /** The new lines of a log since the last read; a line counts once its newline is there. */
+    private static final class Tail {
+        private long offset;
+        private final ByteArrayOutputStream partial = new ByteArrayOutputStream();
+
+        void reset() {
+            offset = 0;
+            partial.reset();
+        }
+
+        List<String> read(File file) {
+            final List<String> out = new ArrayList<>();
+            final long length = file.length();
+            if (length < offset) reset();  // the log was started afresh
+            if (length == offset) return out;
+            try (RandomAccessFile f = new RandomAccessFile(file, "r")) {
+                f.seek(offset);
+                final byte[] bytes = new byte[(int) Math.min(length - offset, 1 << 20)];
+                f.readFully(bytes);
+                offset += bytes.length;
+                int from = 0;
+                for (int i = 0; i < bytes.length; ++i) {
+                    if (bytes[i] == '\n') {  // never inside a UTF-8 sequence, so lines split on bytes stay whole
+                        partial.write(bytes, from, i - from);
+                        out.add(new String(partial.toByteArray(), StandardCharsets.UTF_8));
+                        partial.reset();
+                        from = i + 1;
+                    }
+                }
+                partial.write(bytes, from, bytes.length - from);
+            } catch (IOException e) {
+                // read again at the next poll
+            }
+            return out;
+        }
+    }
+
+    // ---- small helpers ---------------------------------------------------------------------------------------------
+
+    private LinearLayout row() {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        return r;
+    }
+
+    private TextView label(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setPadding(0, 0, dp(8), 0);
+        return t;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private static String join(Iterable<String> parts, String between) {
+        final StringBuilder b = new StringBuilder();
+        for (String s : parts) {
+            if (b.length() > 0) b.append(between);
+            b.append(s);
+        }
+        return b.toString();
+    }
+}
