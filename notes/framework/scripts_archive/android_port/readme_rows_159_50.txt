@@ -1,0 +1,3 @@
+| `android_port/section159_50.md` | Plan Section 159.50 as committed, inserted by `insert_subsection159.py`: the Settings dialog's Android line "Low latency in shared mode", squeezed in the `.settings-audio` flex row, moved under the device lists (5d2c4003), with the renders and checks. | Historical |
+| `android_port/edit_settings_lowlat_line.py` | Moved that line in `frontend/web/settings.js` out of the `.settings-audio` flex row to just before the dialog's buttons. Writes nothing unless every anchor occurs once. Run from the repository root. | Historical |
+| `android_port/readme_rows_159_50.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
