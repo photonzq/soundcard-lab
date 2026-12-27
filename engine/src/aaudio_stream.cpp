@@ -151,12 +151,15 @@ int audio_open(AndroidAudioStream* s, const StreamConfig* cfg, char* err, size_t
         event ? period_100ns * (cfg->render ? 3 : 4) : (cfg->buffer_100ns != 0 ? cfg->buffer_100ns : 2000000);
     const int32_t capacity_wish = static_cast<int32_t>(std::llround(static_cast<double>(capacity_100ns) * 1e-7 * rate_wish));
 
-    // What is asked. An exclusive stream exists only in the low-latency performance mode (MMAP); a shared
-    // timer-driven stream takes the ordinary mode, with its larger buffers. Shared mode converts to float as the
-    // other systems' shared modes do; exclusive mode takes the device's own format unless one is asked for.
+    // What is asked. An exclusive stream exists only in the low-latency performance mode (MMAP). A shared
+    // timer-driven stream takes it too while the Settings dialog's checkbox asks for it, as by default (low_latency,
+    // code 101), else the ordinary mode, whose larger buffers cost about one burst of 100 ms more after AAudio's
+    // buffer (framework_plan.md, Section 159.32). Shared mode converts to float as the other systems' shared modes do;
+    // exclusive mode takes the device's own format unless one is asked for.
     const aaudio_sharing_mode_t want_sharing = exclusive ? AAUDIO_SHARING_MODE_EXCLUSIVE : AAUDIO_SHARING_MODE_SHARED;
-    const aaudio_performance_mode_t want_perf =
-        exclusive || event ? AAUDIO_PERFORMANCE_MODE_LOW_LATENCY : AAUDIO_PERFORMANCE_MODE_NONE;
+    const aaudio_performance_mode_t want_perf = exclusive || event || cfg->low_latency
+                                                    ? AAUDIO_PERFORMANCE_MODE_LOW_LATENCY
+                                                    : AAUDIO_PERFORMANCE_MODE_NONE;
     const aaudio_format_t want_format = !exclusive                 ? AAUDIO_FORMAT_PCM_FLOAT
                                         : cfg->format != FMT_UNKNOWN ? aaudio_format_of(cfg->format)
                                                                      : AAUDIO_FORMAT_UNSPECIFIED;

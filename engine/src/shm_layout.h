@@ -97,7 +97,10 @@ struct StreamStatus {
     int32_t sysfx_value;            // the endpoint's enhancements setting: 0 on, 1 off, -1 not set
     uint32_t sysfx_changed;         // 1 while the engine holds the endpoint's enhancements off (to be restored)
     uint32_t processing_mode;       // what the engine asked for: 0 raw, 1 Windows' default
-    uint32_t reserved_v5;
+    // Android: 1 while shared streams are asked in AAudio's low-latency performance mode (code 101, the Settings
+    // dialog's checkbox, on by default). In the word that was reserved here: readers that do not know it read no field
+    // there; 0 on the other systems.
+    uint32_t low_latency_asked;
     // Windows' volume settings of the endpoint, read once a second (interfaces.md Section 22.1). Added in version 6.
     uint32_t volume_known;     // 1 when the endpoint's volume could be read
     uint32_t volume_mute;      // 1 while the endpoint is muted

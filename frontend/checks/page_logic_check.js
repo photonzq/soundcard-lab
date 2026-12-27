@@ -1057,6 +1057,35 @@ check(`Android, exclusive: the line speaks of Android, not Windows (1 = yes; "${
           procLine().endsWith("; the device also offers Shared, raw. No effect is on.") &&
           elements["proc-warning"].hidden ? 1 : 0, 1, 0);
 }
+{
+    // the low-latency checkbox on Android (interfaces.md, code 101 and Section 17.6): shown on Android, ticked as the
+    // streams' status says, a change sent as the message `latency` and the shared streams then reopened
+    const withLatency = on => {
+        const m = androidState("shared", true);
+        m.input.low_latency = on;
+        m.output.low_latency = on;
+        return m;
+    };
+    deliver(JSON.stringify(withLatency(true)));
+    check("Android: the low-latency line is shown (1 = yes)", elements["lowlat-line"].hidden ? 0 : 1, 1, 0);
+    check("  and its box is ticked as the streams' status says (1 = yes)", elements["lowlat"].checked ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(withLatency(false)));
+    check("  and unticked when the status says so (1 = yes)", elements["lowlat"].checked ? 0 : 1, 1, 0);
+    const keep = sandbox.confirm, before = sent.length;
+    sandbox.confirm = text => { confirms.push(text); return true; };
+    elements["lowlat"].checked = true;
+    fire("lowlat");
+    sandbox.confirm = keep;
+    const after = sent.slice(before);
+    check("  a tick sends {type: latency, low_latency: true} first (1 = yes)",
+          after.length > 0 && after[0].type === "latency" && after[0].low_latency === true ? 1 : 0, 1, 0);
+    check("  then reopens the shared input and the shared output (1 = yes)",
+          after.some(q => q.type === "input") && after.some(q => q.type === "output") ? 1 : 0, 1, 0);
+    const windows = withLatency(true);
+    windows.platform = "windows";
+    deliver(JSON.stringify(windows));
+    check("Windows: the low-latency line is hidden (1 = yes)", elements["lowlat-line"].hidden ? 1 : 0, 1, 0);
+}
 // Windows again: the words of index.html, the raw choice back, a device sent with the mode in the list.
 const winState = JSON.parse(JSON.stringify(devState));
 winState.platform = "windows";

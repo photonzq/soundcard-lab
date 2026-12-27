@@ -1497,6 +1497,18 @@ static void output_message(const Msg* m) {
     G->output_message = reply_or_status(r);
 }
 
+// Page message {type: "latency", low_latency: true or false}: shared streams in AAudio's low-latency performance mode
+// on Android, or in its ordinary mode (code 101, the Settings dialog's checkbox). The engine keeps it for the streams
+// it opens next; the page then reopens the shared streams that are open, as for any choice of the dialog.
+static void latency_message(const Msg* m) {
+    if (!G->engine) return;
+    yyjson_val* v = mget(m, "low_latency");
+    if (v == nullptr || !yyjson_is_bool(v)) return;
+    const CmdResult r = gw_cmd(CMD_STREAM_LATENCY, 0, {}, {yyjson_is_true(v) ? 1 : 0}, "", 5.0);
+    if (!cmd_ok(&r)) gw_log("low latency not set: %s", reply_or_status(r).c_str());
+    G->state_dirty = true;
+}
+
 // List the endpoints again (code 63), for example after a device was plugged in.
 static void devices_message(const Msg* m) {
     if (!G->engine || !mstr_is(m, "action", "refresh")) return;
@@ -1698,6 +1710,8 @@ bool gen_handle(const char* kind, const Msg* m) {
         input_message(m);
     } else if (std::strcmp(kind, "output") == 0) {
         output_message(m);
+    } else if (std::strcmp(kind, "latency") == 0) {
+        latency_message(m);
     } else if (std::strcmp(kind, "devices") == 0) {
         devices_message(m);
     } else if (std::strcmp(kind, "source") == 0) {

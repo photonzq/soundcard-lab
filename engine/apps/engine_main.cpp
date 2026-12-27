@@ -127,6 +127,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_SYSFX_RESTORE: return "SYSFX_RESTORE";
     case CMD_DEVICES_REFRESH: return "DEVICES_REFRESH";
     case CMD_OUTPUT_REOPEN: return "OUTPUT_REOPEN";
+    case CMD_STREAM_LATENCY: return "STREAM_LATENCY";
     case CMD_FRA_START: return "FRA_START";
     case CMD_FRA_CANCEL: return "FRA_CANCEL";
     case CMD_FRA_STATUS: return "FRA_STATUS";
@@ -481,6 +482,9 @@ static uint32_t g_rate_req[2] = {0, 0};
 // The buffer each direction asks (ms; 0: the mode's default, Table 268 of the plan): from --buffer-ms at the start,
 // then as codes 60 and 64 set it in args[1] (framework_plan.md, Section 110.19, D6). Index 0 the input, 1 the output.
 static double g_buffer_req[2] = {0.0, 0.0};
+// Shared streams in AAudio's low-latency performance mode, for both directions (code 101, the Settings dialog's
+// checkbox; on by default, the user's choice); the other systems ignore it (StreamConfig).
+static bool g_low_latency_req = true;
 
 // Open a stream on an endpoint (null or empty: the default endpoint of the direction).
 static bool open_stream(AudioStream* ws, bool render, const wchar_t* id, ShareMode share, ProcessingMode processing,
@@ -495,6 +499,7 @@ static bool open_stream(AudioStream* ws, bool render, const wchar_t* id, ShareMo
     sc.render = render;
     sc.processing = processing;
     sc.rt_priority = o.rt_priority;
+    sc.low_latency = g_low_latency_req;
     return audio_open(ws, &sc, err, errlen) == 0;
 }
 
@@ -517,6 +522,9 @@ static void set_status(StreamStatus* st, const AudioStream& ws) {
     // the buffer asked of the direction (g_buffer_req), in microseconds up to the field's largest value; 0 on ASIO
     const double asked_us = asio_mode() ? 0.0 : g_buffer_req[ws.render ? 1 : 0] * 1e3;
     st->buffer_asked_us = asked_us >= 4294967295.0 ? 4294967295u : static_cast<uint32_t>(std::llround(asked_us));
+#ifdef __ANDROID__
+    st->low_latency_asked = g_low_latency_req ? 1u : 0u;  // code 101 (shm_layout.h)
+#endif
 }
 
 // The processing state of an input (interfaces.md Section 17).
@@ -4518,6 +4526,24 @@ int main(int argc, char** argv) {
                 }
                 r->results[0] = n;
                 reply(r, 0, "devices listed");
+                break;
+            }
+            case CMD_STREAM_LATENCY: {  // shared streams in AAudio's low-latency mode, or not (command_ring.h)
+                const int64_t v = r->iargs[0];
+                if (v != 0 && v != 1) {
+                    fail(r, &status, 3, "low latency: 0 or 1");
+                    break;
+                }
+                g_low_latency_req = v == 1;
+#ifdef __ANDROID__
+                // the streams' status says so at once; each shared stream takes it when it next opens
+                for (uint32_t i = 0; i < kMaxStreams; ++i) {
+                    StreamStatus* s = host_status(&host, static_cast<int>(i));
+                    if (s->in_use) s->low_latency_asked = v == 1 ? 1u : 0u;
+                }
+                host_publish_state(&host);
+#endif
+                reply(r, 0, v == 1 ? "shared streams in low-latency mode" : "shared streams in the ordinary mode");
                 break;
             }
             case CMD_OUTPUT_REOPEN: {

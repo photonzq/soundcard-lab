@@ -660,6 +660,8 @@ static yyjson_mut_val* stream_info(yyjson_mut_doc* d, int slot, const StreamStat
     // an ASIO driver, whose buffer_frames is the size asked
     jset_num(d, o, "buffer_asked_ms", s.buffer_asked_us * 1e-3);
     jset_bool(d, o, "asio", std::strncmp(s.device_id, "asio:", 5) == 0);
+    // Android: shared streams asked in AAudio's low-latency performance mode (code 101; false on the other systems)
+    jset_bool(d, o, "low_latency", s.low_latency_asked != 0);
     jset_num(d, o, "measured_rate_hz", s.measured_rate_hz);
     jset_int(d, o, "session", s.session);
     yyjson_mut_val* c = yyjson_mut_obj(d);

@@ -194,6 +194,13 @@
             '<select id="out-buffer" aria-label="Output buffer"></select></span>' +
             '<span class="small">Active</span><span id="out-active" class="plot-chs settings-active"></span>' +
             '</div>' +
+            // Android: shared streams in AAudio's low-latency mode (code 101; framework_plan.md, Section 159.32)
+            '<p id="lowlat-line" class="small" hidden><label><input type="checkbox" id="lowlat" checked> ' +
+            'Low latency in shared mode</label>' + info("lowlat-about",
+                "Ticked, as by default, a shared stream opens in Android's low-latency mode: short bursts and little " +
+                "buffering in Android's mixer, so less latency. Unticked, it opens in Android's ordinary mode, with " +
+                "larger buffers that are easier on the battery. Changing it reopens the shared streams that are " +
+                "open; an exclusive stream always uses the low-latency mode.") + '</p>' +
             // the ASIO Compatible logo beside the lists while they hold a driver, as Steinberg's Usage Guidelines ask
             // of a dialog that enables ASIO (Section 1 f); the artwork unaltered, its trademark line its own
             '<span id="asio-mark" class="asio-mark" hidden><img id="asio-logo" src="/static/asio-compatible-logo.png" ' +
@@ -489,6 +496,12 @@
         const usedOut = fillDevices($("out-device"), dv.outputs);
         fillRates($("out-rate"), out || null, usedOut);
         fillBuffers($("out-buffer"), out || null, usedOut);
+        // Android: the low-latency checkbox, as the streams' status gives it (on by default, before any stream opens)
+        put($("lowlat-line"), "hidden", !android);
+        if (android && document.activeElement !== $("lowlat")) {
+            const st = out || m.input;
+            put($("lowlat"), "checked", st ? !!st.low_latency : true);
+        }
         if (out) {
             const mode = outAsio ? "asio" : out.share_mode;
             if (!outAsio) lastMode.output = mode;
@@ -701,6 +714,13 @@
 
     if (dlg) {
         $("in-mode").addEventListener("change", () => inputMode($("in-mode").value, "dialog"));
+        // Android: the engine keeps the shared streams' mode, then the shared streams that are open reopen with it
+        $("lowlat").addEventListener("change", () => {
+            send({type: "latency", low_latency: $("lowlat").checked});
+            const shared = s => !!(s && s.share_mode === "shared" && !s.asio);
+            if (shared(state && state.input)) inputMode($("in-mode").value, "dialog");
+            if (shared(state && state.output)) sendOutput("mode");
+        });
         $("in-device").addEventListener("change", () => {
             const s = selectedInput();
             reopenInput(s.action, s.device, s.rate || 0, "dialog");

@@ -104,6 +104,9 @@ enum CommandCode : uint32_t {
     CMD_OUTPUT_REOPEN = 64,    // iargs[0]: 0 shared, 2 exclusive, 3 ASIO (as code 60); text: endpoint identifier
                                // (empty: the same one); args[0]: the exclusive-mode rate to ask (Hz, 8000 to 768000;
                                // 0: as before); args[1]: the buffer to ask, as for code 60
+    CMD_STREAM_LATENCY = 101,  // iargs[0]: 1 shared streams in AAudio's low-latency performance mode, 0 in its
+                               // ordinary mode (Android, on by default; the other systems keep it and ignore it); a
+                               // shared stream takes it when it next opens, so the pages reopen those that are open
     // The input's controls (interfaces.md, Section 28; input_controls.h).
     CMD_INPUT_CONTROLS_REFRESH = 67,  // list the input's controls again, with PipeWire's tools and the codec's description
     CMD_INPUT_CONTROL_SET = 68,       // iargs[0]: the control's index; args[0]: the gain in dB (nearest position)
