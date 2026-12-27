@@ -90,7 +90,8 @@
         "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
         "SCM_MDNS": "OFF",
         "GATEWAY_HDF5": "OFF",
-        "GATEWAY_SOURCE_WEB": "OFF"
+        "GATEWAY_SOURCE_WEB": "OFF",
+        "GATEWAY_PFFFT": "ON"
       }
     }
   ],

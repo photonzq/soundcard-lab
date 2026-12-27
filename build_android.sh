@@ -14,7 +14,8 @@
 #
 # The NDK is the one in ANDROID_NDK_HOME, else the newest under $ANDROID_HOME/ndk (ANDROID_HOME defaults to
 # ~/Android/Sdk). A shell started by ssh for one command does not read ~/.bashrc, so the script looks there itself.
-# FFTW, zlib-ng and HDF5 stay out (pocketfft; raw, WAV and RF64 recordings), and so does the mDNS announcement.
+# FFTW, zlib-ng and HDF5 stay out (PFFFT for its lengths and pocketfft for the others, framework_plan.md, Section
+# 159.34; raw, WAV and RF64 recordings), and so does the mDNS announcement.
 
 set -u
 
