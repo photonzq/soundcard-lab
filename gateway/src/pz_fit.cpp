@@ -1500,7 +1500,10 @@ std::vector<double> mat_mul_sq(const std::vector<double>& a, const std::vector<d
 // https://github.com/scipy/scipy/blob/main/scipy/linalg/src/batched_linalg/_matfuncs_expm.c, called from
 // scipy/linalg/_matfuncs.py). This routine takes about log2(4.25 / 0.25) ~= 4 more squarings than SciPy's when
 // ||A^p||^(1/p) is near ||A||, and many more for a non-normal companion matrix, whose ||A^p||^(1/p) lies far below
-// ||A|| (10 against 1 for the companion matrix of (s + 1)^8 at a step of 1; framework_plan.md, Section 167.6).
+// ||A|| (10 against 1 for the companion matrix of (s + 1)^8 at a step of 1). Measured on pz_time_response's matrices
+// against a 50-digit reference (framework_plan.md, Section 167.6, Table 392 and Figure 492): this routine's
+// exp(h A_aug) errs up to 725 times more than SciPy's, at most 8.4e-13 for h <= 10, yet the 1000-sample step responses
+// marched from it stay within 2.2e-7 of their largest value there, below what a plot resolves.
 // Scaling by 2^-s so that ||A * 2^-s||_inf <= 1/4 (norm1 below holds the largest row sum) leaves the truncated
 // remainder at sum_{k>=15} (1/4)^k / k! = 7.2e-22, led by (1/4)^15 / 15! = 7.1e-22, far below eps; squaring s times
 // recovers exp(A) = (exp(A * 2^-s))^(2^s).
