@@ -2684,5 +2684,34 @@ console.log("outputs 1 and 2 by default in the preview");
     deliver(withMod({}));
 }
 
+// ---- the Margin bubble's two sentences on ASIO (framework_plan.md, Section 110.22) ----------------------------------
+// shown only while the device lists hold an ASIO driver or the output runs on one; the states above list no device
+{
+    console.log("the Margin bubble's sentences on ASIO");
+    const bubble = (html.match(/<span id="d-pmargin-help"[\s\S]*?<\/label>/) || [""])[0];
+    check("the bubble holds them in a span of their own, hidden in the markup (1 = yes)",
+          /<span id="d-pmargin-asio" hidden> On an ASIO driver the margin is left out/.test(bubble) ? 1 : 0, 1, 0);
+    check("  and the page has no other ASIO text (1 = none)",
+          /ASIO/.test(html.replace(/<span id="d-pmargin-asio" hidden>[\s\S]*?<\/span>/, "")) ? 0 : 1, 1, 0);
+    // null where the markup lacks the span, so that each check below fails rather than the script
+    const sentences = elements["d-pmargin-asio"] || {hidden: null};
+    const base = JSON.parse(stateMsg(stream("output", 2), srcs));
+    const dev = (dir, backend) => ({direction: dir, id: backend === "asio" ? "asio:Test" : `{${dir}}`,
+                                    name: "Test", default: false, backend});
+    const withDevices = (ins, outs, over) =>
+        JSON.stringify(Object.assign({}, base, {devices: {inputs: ins, outputs: outs}}, over));
+    check("  no device list in the state: hidden (1 = yes)", sentences.hidden === true ? 1 : 0, 1, 0);
+    deliver(withDevices([dev("input", "system")], [dev("output", "system")]));
+    check("  system devices only, as on Linux and Android: hidden (1 = yes)", sentences.hidden === true ? 1 : 0,
+          1, 0);
+    deliver(withDevices([dev("input", "system"), dev("input", "asio")], [dev("output", "asio")]));
+    check("  an ASIO driver in the lists: shown (1 = yes)", sentences.hidden === false ? 1 : 0, 1, 0);
+    deliver(withDevices([], [], {output: Object.assign(stream("output", 2), {asio: true})}));
+    check("  the output on a driver while the lists are empty: shown (1 = yes)",
+          sentences.hidden === false ? 1 : 0, 1, 0);
+    deliver(withDevices([dev("input", "system")], [dev("output", "system")]));
+    check("  the driver gone: hidden again (1 = yes)", sentences.hidden === true ? 1 : 0, 1, 0);
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

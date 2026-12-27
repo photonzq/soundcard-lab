@@ -2646,6 +2646,14 @@ function showOutputStream(m) {
     put($("out-summary"), "title", out.device);
 }
 
+// The Margin bubble's two sentences on ASIO, shown only while the device lists hold an ASIO driver or the output
+// runs on one, the rule by which the Settings dialog shows the ASIO Compatible logo (settings.js): Linux, Android
+// and a computer without a driver have none (framework_plan.md, Section 110.22).
+function showAsioTexts(m) {
+    const listed = ["inputs", "outputs"].some(k => ((m.devices || {})[k] || []).some(d => d && d.backend === "asio"));
+    put($("d-pmargin-asio"), "hidden", !(listed || !!(m.output && m.output.asio)));
+}
+
 function showState(m) {
     state = m;
     if (document.hidden) return;  // kept, and shown when the tab shows again (sendViews)
@@ -2656,6 +2664,7 @@ function showState(m) {
     GenFilter.update(m);  // the generator filters applied (Section 25.5), which the diagram's filter boxes show
     GenMod.update(m);  // the rows' modulation (Section 42.3), which the diagram's modulation boxes show
     showOutputStream(m);
+    showAsioTexts(m);
     showPreviewChannels(m);
     showDiagram(m);
     setTriggerOptions(m);
