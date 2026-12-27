@@ -62,7 +62,11 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
     SweepHarmonics h;
     if (imp.excitation != 0 || imp.partial) return h;
     const double f1 = imp.low_hz, f2 = imp.high_hz, fs = static_cast<double>(imp.sample_rate);
-    const double L = sweep_rate_constant(f1, f2, imp.sweep_s);
+    // The sweep's own band s1 to s2 sets its rate and where each harmonic is excited; with margins it reaches beyond
+    // the analysis band f1 to f2, at whose frequencies the levels are read (fra_impulse_review.md, finding 1, B).
+    const double s1 = imp.excite_low_hz > 0.0 ? imp.excite_low_hz : f1;
+    const double s2 = imp.excite_high_hz > 0.0 ? imp.excite_high_hz : f2;
+    const double L = sweep_rate_constant(s1, s2, imp.sweep_s);
     if (!(fs > 0.0) || !std::isfinite(L) || imp.samples.empty()) return h;
     h.ok = true;
     h.run = imp.run;
@@ -71,7 +75,9 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
     h.high_hz = f2;
     h.rate_constant_s = L;
     const double ratio = f2 / f1;
-    const int K = ratio >= 6.0 ? 5 : static_cast<int>(std::floor(ratio));
+    // the highest harmonic the sweep excites while its fundamental lies in the analysis band: s2 / f1
+    const double reach = s2 / f1;
+    const int K = reach >= 6.0 ? 5 : static_cast<int>(std::floor(reach));
     h.highest = K;
     if (K < 2) {
         h.message = "No harmonics: the band is less than an octave.";
@@ -156,7 +162,7 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
     const int jmax = static_cast<int>(std::floor(std::log2(ratio) * kPointsPerOctave + 1e-9));
     for (int j = 0; j <= jmax; ++j) h.freq_hz.push_back(f1 * std::pow(2.0, static_cast<double>(j) / kPointsPerOctave));
     const size_t m = h.freq_hz.size();
-    const double f_lo = std::max(f1 * std::exp(kFadeS / L), f1 + 5.0 / (w + p));
+    const double f_lo = std::max(s1 * std::exp(kFadeS / L), s1 + 5.0 / (w + p));
     std::vector<std::complex<double>> F1, Fk;
     if (unfilter != nullptr) {
         F1.resize(m);
@@ -173,7 +179,7 @@ SweepHarmonics sweep_harmonics(const FraImpulse& imp, const FilterRatio* unfilte
         hk.k = k;
         hk.offset_ms = -1000.0 * L * std::log(static_cast<double>(k));
         hk.low_hz = f_lo;
-        hk.high_hz = f2 * std::exp(-kFadeS / L) / k;
+        hk.high_hz = s2 * std::exp(-kFadeS / L) / k;
         hk.dbc.assign(m, kNaN);
         hk.noise_dbc.assign(m, kNaN);
         const bool present = !power[static_cast<size_t>(k)].empty();

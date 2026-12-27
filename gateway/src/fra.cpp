@@ -1101,6 +1101,14 @@ bool fra_handle(const char* kind, const Msg* m) {
             if (lv != nullptr && !(yyjson_is_str(lv) && (mstr_is(m, "level", "rms") || mstr_is(m, "level", "peak"))))
                 ok_args = false;
             if (ok_args && mstr_is(m, "level", "rms")) a0 |= int64_t{1} << 16;
+            // bits 17 to 26 and 27 to 36: the excitation's margins below and above the analysis band in hundredths of
+            // an octave (fra_impulse_review.md, finding 1, option B); absent, none. A margin outside 0 to 10.23
+            // octaves goes as 10.23, which the engine refuses by name, as it does any margin above 4 octaves.
+            const auto margin = [m](const char* key) -> int64_t {
+                const double v = mnum(m, key, 0.0);
+                return v >= 0.0 && v <= 10.23 ? static_cast<int64_t>(std::llround(v * 100.0)) : 1023;
+            };
+            a0 |= margin("excite_below_oct") << 17 | margin("excite_above_oct") << 27;
         } else {
             ok_args = parse_int_arg(mget(m, "points"), &a0);
         }
@@ -1108,7 +1116,8 @@ bool fra_handle(const char* kind, const Msg* m) {
                   parse_int_arg(mget(m, "response"), &resp_ch) &&
                   parse_int_arg(mget(m, "reference"), &ref_ch);
         auto in_i32 = [](int64_t v) { return v >= -2147483647LL && v <= 2147483647LL; };
-        ok_args = ok_args && in_i32(a0) && in_i32(out_ch) && in_i32(resp_ch) && in_i32(ref_ch);
+        // command 73's iargs[0] is built here from checked parts, the margins above bit 31
+        ok_args = ok_args && (swept || in_i32(a0)) && in_i32(out_ch) && in_i32(resp_ch) && in_i32(ref_ch);
 
         uint64_t mask = gen_fra_outputs_mask();
         if (ok_args && mhas(m, "outputs")) {

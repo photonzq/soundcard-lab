@@ -45,7 +45,9 @@ const FraDecay = (() => {
             `<input id="${id(name)}" type="number" ${attrs} ${kind} required>`;
         document.body.insertAdjacentHTML("beforeend",
             `<dialog id="${id("dialog")}" class="floating fra-decay-dialog" aria-labelledby="${id("title")}">` +
-            `<h2><span id="${id("title")}" tabindex="-1">Decay views</span>${info("help",
+            // the title takes the focus when the dialog opens (autofocus), not the information icon after it, whose
+            // bubble header.js shows on focus (ui_audit.md, the bubble that opened with seven dialogs)
+            `<h2><span id="${id("title")}" tabindex="-1" autofocus>Decay views</span>${info("help",
                 "How the response dies away after each moment, frequency by frequency, from the measured impulse " +
                 "response. Sliding window: a window of fixed width (Rise time before the delay, Window after it) moves " +
                 "along, every slice with the same resolution, for room modes. Cumulative spectral decay: the window's " +

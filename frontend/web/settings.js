@@ -129,7 +129,9 @@
             'aria-label="Settings">&#xE713;</button>');
         document.body.insertAdjacentHTML("beforeend",
             '<dialog id="hdr-settings" class="floating settings-dialog" aria-labelledby="hdr-settings-title">' +
-            '<h2><span id="hdr-settings-title">Settings</span></h2>' +
+            // the title takes the focus when the dialog opens (autofocus), not the information icon after it, whose
+            // bubble header.js shows on focus (ui_audit.md, the bubble that opened with seven dialogs)
+            '<h2><span id="hdr-settings-title" tabindex="-1" autofocus>Settings</span></h2>' +
             // the note in short sentences under three heads, a line each (the user: the earlier single paragraph was
             // too hard to read); inline markup only, as it sits inside the heading
             '<h3>Audio interface' + info("set-audio-about",

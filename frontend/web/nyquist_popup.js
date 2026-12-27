@@ -127,7 +127,9 @@ const NyquistPopup = (() => {
         const ranges = (o.ranges && o.ranges.length ? o.ranges : ["curves"]).map(String);
         document.body.insertAdjacentHTML("beforeend",
             `<dialog id="${id("dialog")}" class="floating nyq-dialog" aria-labelledby="${id("title")}">` +
-            `<h2><span id="${id("title")}" tabindex="-1">${o.title}</span>` +
+            // the title takes the focus when the dialog opens (autofocus), not the information icon after it, whose
+            // bubble header.js shows on focus (ui_audit.md, the bubble that opened with seven dialogs)
+            `<h2><span id="${id("title")}" tabindex="-1" autofocus>${o.title}</span>` +
             `<button type="button" class="info" id="${id("help")}-i" data-info="${id("help")}" ` +
             `aria-label="Information">&#xE946;</button>` +
             `<span id="${id("help")}" class="info-pop" popover="manual">${o.info}</span></h2>` +

@@ -3278,6 +3278,12 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `fra_review/notes_design_bd.py` | fra_impulse_review.md: the user's choice for finding 1 (options B and D), the design of both, Table R3 and the four choices left open. Argument: the repository root. | Historical |
 | `fra_review/notes_choices_bd.py` | Recorded the user's four choices for options B and D of finding 1 in the review note | Historical |
 | `fra_review/fix_finding1_engine_bd.py` | Finding 1, options B and D, the engine: margins in command 73 and the band played, the unity path's impulse as a third channel (layout version 16), dsp_checks | Historical |
+| `fra_review/fix_finding1_gateway_bd.py` | Finding 1, options B and D, the gateway: the margins in command 73, the band played and the unity channel read, the gate's own error sent with the gated curve, the harmonics' rate from the band played, settings and presets; fra_check, sweep_harmonics_check, preset_check | Historical |
+| `fra_review/fix_finding1_page_bd.py` | Finding 1, options B and D, the FRA page: Excite below Start and above Stop, the margins in the start and the settings, the grey where the gate's own error passes 0.1 dB or 1 degree; fra_math_check, fra_page_check | Historical |
+| `fra_review/notes_interfaces_bd.py` | Finding 1, options B and D: interfaces.md Section 13.12 and the rows and paragraphs that name it | Historical |
+| `fra_review/notes_built_bd.py` | Finding 1, options B and D: what was built and the details decided while building, and Table R1's row | Historical |
+| `fra_review/notes_fix_option_a_math.py` | Option A's broken inline formula in the review note rewritten for the previewers | Historical |
+| `fra_review/fix_finding1_check_inits.py` | Finding 1: the band played given in three gateway checks' synthetic impulse infos (no missing initializers under -Wextra) | Historical |
 
 ## A Bluetooth audio device under Windows (`bluetooth/`, plan Section 163)
 
@@ -3287,3 +3293,12 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `bluetooth/section163.md` | The text of plan Section 163, as `insert_section163.py` puts it into the plan. | Historical |
 | `bluetooth/references_section163.md` | The plan's reference entries [W26] to [W30] and [M23], as inserted. | Historical |
 | `bluetooth/insert_section163.py` | Appends Section 163 to the plan, inserts [W26] to [W30] after [W25] and [M23] after [M22], widens [L10] with FlexASIO's note on latency over Bluetooth, adds the figures' local PDF folder to `.gitignore` and these rows here; `--stage` stages the three files as HEAD's blobs with these changes. | Historical |
+
+## The information bubble that opened with seven dialogs (`info_focus/`, `ui_audit.md`)
+
+| Script | What it did | Status |
+|---|---|---|
+| `info_focus/edit_audit_info_focus.py` | The user's report that the gear's Settings dialog opens with an information bubble shown, as a section of `ui_audit.md`: the cause (a dialog's opening focus on an information icon, whose focus shows its bubble), the seven dialogs found by a reading of the markup and the scripts, the two fixes put to the user and the two set aside; given the fix's commit, its fixed status. Arguments: the note's path and, optionally, the commit. | Historical |
+| `info_focus/edit_info_focus_fix.py` | The user's choice A: the title of each of the seven dialogs takes the opening focus (`tabindex="-1"` and `autofocus`) in `settings.js`, `index.html`, `generator.html`, `lockin.html`, `refine_ui.js`, `fra_decay.js`, `nyquist_popup.js` and `fra_fit.js`; `info_icons_check.js` checks that no dialog opens with the focus on an icon; interfaces.md Sections 9.3 and 9.10. Arguments: the repository root and, optionally, keys, or `--file PATH KEY` for one key of one file. | Historical |
+| `info_focus/commit_info_focus.py` | Commits the fix, each file built from HEAD's text by `edit_info_focus_fix.py --file`, then the note, the scripts and these rows, through a private index as `webgl_review/commit_correctness_fixes.py` does. Arguments: `code` or `notes` (with the fix's commit), the repository root and the private index's path. | Historical |
+| `info_focus/readme_info_focus.py` | These rows. Argument: this index's path. | Historical |

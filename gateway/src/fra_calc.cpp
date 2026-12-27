@@ -81,6 +81,17 @@ bool fra_impulse_from_result(const Result& r, FraImpulse* out) {
         out->noise.resize(r.h.points);
         std::memcpy(out->noise.data(), r.f32() + r.h.points, static_cast<size_t>(r.h.points) * sizeof(float));
     }
+    // the unity path's impulse, the last channel with RESF_UNITY (fra_impulse_review.md, finding 1)
+    out->unity.clear();
+    if (unity_rows && r.h.channels >= 2 &&
+        r.values.size() >= static_cast<size_t>(r.h.channels) * r.h.points * sizeof(float)) {
+        out->unity.resize(r.h.points);
+        std::memcpy(out->unity.data(), r.f32() + static_cast<size_t>(r.h.channels - 1) * r.h.points,
+                    static_cast<size_t>(r.h.points) * sizeof(float));
+    }
+    // the band played (layout version 16), the analysis band where it is 0
+    out->excite_low_hz = info.excite_low_hz > 0.0f ? info.excite_low_hz : info.low_hz;
+    out->excite_high_hz = info.excite_high_hz > 0.0f ? info.excite_high_hz : info.high_hz;
     out->end_frame = out->first_frame + static_cast<int64_t>(out->samples.size());
     return true;
 }
@@ -92,6 +103,11 @@ yyjson_mut_val* fra_impulse_json(yyjson_mut_doc* d, const FraImpulse& imp) {
     jset_num(d, o, "level_dbfs", imp.level_dbfs);
     jset_num(d, o, "low_hz", imp.low_hz);
     jset_num(d, o, "high_hz", imp.high_hz);
+    // the band the excitation played, beyond the analysis band with margins (fra_impulse_review.md, finding 1)
+    if (imp.excite_low_hz > 0.0 && imp.excite_high_hz > 0.0) {
+        jset_num(d, o, "excite_low_hz", imp.excite_low_hz);
+        jset_num(d, o, "excite_high_hz", imp.excite_high_hz);
+    }
     jset_num(d, o, "sweep_s", imp.sweep_s);
     jset_num(d, o, "tail_s", imp.tail_s);
     jset_int(d, o, "first_frame", imp.first_frame);
@@ -318,6 +334,30 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
             res.snr_db[k] = mean > 0.0 && signal > 0.0 ? 10.0 * std::log10(signal / mean) : kNaN;
         }
     }
+    // The gate's own error (fra_impulse_review.md, finding 1, option D). The unity path's impulse is even about lag 0;
+    // delayed to the impulse's peak it is what a device that is a pure delay there would give, and through the same
+    // gate, with its phase origin at that peak whatever the measurement's origin, its gain and phase are what the gate
+    // alone makes of the band-limited impulse. None when the gate leaves out the peak: an echo gated alone has no
+    // such reference.
+    if (imp.unity.size() == imp.samples.size() && start <= imp.peak_frame && imp.peak_frame < end) {
+        FraImpulse u = {};
+        u.low_hz = imp.low_hz;
+        u.high_hz = imp.high_hz;
+        u.sample_rate = imp.sample_rate;
+        u.first_frame = imp.first_frame;
+        u.end_frame = imp.end_frame;
+        u.peak_frame = imp.peak_frame;
+        const auto count = static_cast<int64_t>(imp.samples.size());
+        const int64_t d = imp.peak_frame;  // u at frame t holds the unity path's value at frame t - d
+        u.samples.assign(imp.samples.size(), 0.0f);
+        for (int64_t t = std::max<int64_t>(0, d); t < std::min<int64_t>(count, count + d); ++t)
+            u.samples[static_cast<size_t>(t)] = imp.unity[static_cast<size_t>(t - d)];
+        const FraGateResult ug = fra_impulse_gate(u, start_ms, end_ms, taper_ms, true);
+        if (ug.ok && ug.freq_hz.size() == res.freq_hz.size()) {
+            res.gate_error_db = ug.mag_db;
+            res.gate_error_deg = ug.unwrapped_phase_deg;
+        }
+    }
     return res;
 }
 
@@ -349,6 +389,10 @@ yyjson_mut_val* fra_gate_json(yyjson_mut_doc* d, const FraImpulse& imp, const Fr
     jset_val(d, o, "rows", rows);
     jset_val(d, o, "unwrapped_phase_deg", push_row(g.unwrapped_phase_deg));
     if (!g.snr_db.empty()) jset_val(d, o, "snr_db", push_row(g.snr_db));  // plan Section 45.6
+    if (!g.gate_error_db.empty()) {  // the gate's own error (fra_impulse_review.md, finding 1, option D)
+        jset_val(d, o, "gate_error_db", push_row(g.gate_error_db));
+        jset_val(d, o, "gate_error_deg", push_row(g.gate_error_deg));
+    }
     if (revision != nullptr) jset_val(d, o, "revision", jcopy_imm(d, revision));
     return o;
 }

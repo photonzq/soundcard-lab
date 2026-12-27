@@ -708,6 +708,26 @@ int main(int argc, char** argv) {
         check_num(std::string("swept start refused, no command: ") + bad, static_cast<double>(g_cmds.size()), 0.0, 0.0);
     }
 
+    // The excitation's margins beyond the analysis band (fra_impulse_review.md, finding 1, option B): iargs[0] bits 17
+    // to 26 below, 27 to 36 above, in hundredths of an octave; a margin outside 0 to 10.23 octaves goes as 10.23, which
+    // the engine refuses by name.
+    {
+        const std::string head = R"({"type":"fra","action":"start","method":"impulse","low_hz":100,"high_hz":10000,"dbfs":-18,"sweep_s":2.0,"tail_s":1.0,"trigger_level":0.1,"excitation":0,"order":15,"repeats":3,"output":0,"outputs":1,"response":0,"reference":-1,)";
+        g_cmds.clear();
+        g_sent.clear();
+        handle_json(head + R"("excite_below_oct":1,"excite_above_oct":0.5})");
+        check_num("swept start, margins of 1 and 0.5 octaves: iargs[0] = 3 + 100 x 2^17 + 50 x 2^27",
+                  g_cmds.empty() ? -1.0 : static_cast<double>(g_cmds[0].iargs[0]),
+                  3.0 + 100.0 * 131072.0 + 50.0 * 134217728.0, 0.0);
+        g_cmds.clear();
+        g_sent.clear();
+        handle_json(head + R"("excite_below_oct":-1,"excite_above_oct":12})");
+        const int64_t a = g_cmds.empty() ? 0 : g_cmds[0].iargs[0];
+        check_num("swept start, margins of -1 and 12 octaves: both sent as 1023 hundredths (below + 1024 x above)",
+                  g_cmds.empty() ? -1.0 : static_cast<double>(((a >> 17) & 0x3FF) + 1024 * ((a >> 27) & 0x3FF)),
+                  1023.0 + 1024.0 * 1023.0, 0.0);
+    }
+
     // Cancel sends CMD_FRA_CANCEL.
     g_cmds.clear();
     g_sent.clear();
@@ -737,7 +757,7 @@ int main(int argc, char** argv) {
     syn_imp.h.sample_rate = 48000.0;
     syn_imp.h.flags = 0;
     ImpulseResultInfo iinfo = {7, -12.0, 20.0, 20000.0, 2.0, 0.5, imp.first_frame, imp.peak_frame, 0, 0, -1, 3,
-                               -0.5, 6, 1};
+                               -0.5, 6, 1, 20.0f, 20000.0f};
     std::memcpy(syn_imp.raw_header + 152, &iinfo, sizeof(iinfo));
     syn_imp.values.resize(imp.samples.size() * sizeof(float));
     std::memcpy(syn_imp.values.data(), imp.samples.data(), syn_imp.values.size());
@@ -1401,6 +1421,116 @@ int main(int argc, char** argv) {
                        g_sent.back().second.find("\"id\":\"mp1\"") != std::string::npos &&
                        g_sent.back().second.find("\"excess_gd_s\"") != std::string::npos,
                    true);
+    }
+
+    // The impulse result's unity channel (RESF_UNITY, layout version 16; fra_impulse_review.md, finding 1) and the band
+    // played: rows of 1 (the impulse), 2 and 3, read with and without the flag.
+    {
+        const uint32_t n = 64;
+        std::vector<float> rows(3 * n);
+        for (uint32_t i = 0; i < n; ++i) {
+            rows[i] = 1.0f;
+            rows[n + i] = 2.0f;
+            rows[2 * n + i] = 3.0f;
+        }
+        Result r = {};
+        r.number = 1;
+        r.h.points = n;
+        r.h.sample_rate = 48000.0;
+        const ImpulseResultInfo info = {5, -12.0, 100.0, 10000.0, 2.0, 0.5, -8, 0, 0, 0, -1, 0, -15.0, 0, 0, 50.0f,
+                                        14142.0f};
+        std::memcpy(r.raw_header + 152, &info, sizeof(info));
+        const auto read = [&](uint32_t channels, uint32_t flags, FraImpulse* out) {
+            r.h.channels = channels;
+            r.h.flags = flags;
+            r.values.resize(static_cast<size_t>(channels) * n * sizeof(float));
+            std::memcpy(r.values.data(), rows.data(), r.values.size());
+            return fra_impulse_from_result(r, out);
+        };
+        FraImpulse a = {}, b = {}, c = {};
+        const bool ok = read(2, RESF_UNITY, &a) && read(3, RESF_UNITY, &b) && read(2, 0, &c);
+        check_bool("unity channel: the three results read", ok, true);
+        check_num("two channels with RESF_UNITY: no noise", static_cast<double>(a.noise.size()), 0.0, 0.0);
+        check_num("two channels with RESF_UNITY: the unity path from the second (value)",
+                  a.unity.size() == n ? a.unity[0] : -1.0, 2.0, 0.0);
+        check_num("three channels with RESF_UNITY: the noise from the second (value)",
+                  b.noise.size() == n ? b.noise[0] : -1.0, 2.0, 0.0);
+        check_num("three channels with RESF_UNITY: the unity path from the third (value)",
+                  b.unity.size() == n ? b.unity[0] : -1.0, 3.0, 0.0);
+        check_num("two channels without the flag: the noise from the second (value)",
+                  c.noise.size() == n ? c.noise[0] : -1.0, 2.0, 0.0);
+        check_num("two channels without the flag: no unity path", static_cast<double>(c.unity.size()), 0.0, 0.0);
+        check_num("the band played, its low end (Hz)", a.excite_low_hz, 50.0, 0.0);
+        check_num("the band played, its high end (Hz)", a.excite_high_hz, 14142.0, 0.0);
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        const std::string j = json_text(d, fra_impulse_json(d, a));
+        yyjson_mut_doc_free(d);
+        check_bool("fra_impulse carries the band played",
+                   j.find("\"excite_low_hz\":50") != std::string::npos &&
+                       j.find("\"excite_high_hz\":14142") != std::string::npos, true);
+    }
+
+    // The gate's own error (fra_impulse_review.md, finding 1, option D): the unity path delayed to the impulse's peak
+    // (frame 137) through the same gate, 5 ms before and 50 ms after the peak with tapers of 1 ms. A unity path without a
+    // band limit gives 0 dB and 0 degrees, with the measurement's phase origin at the peak or at frame 0; one of
+    // 1 + 0.5 z^-1 gives that response, which it would not if the path were delayed the wrong way or its origin taken
+    // elsewhere; a gate without the peak, or an impulse without the channel, gives none.
+    {
+        const double pi = 3.14159265358979323846, scale = 48.0;
+        FraImpulse u = {};
+        u.run = 9;
+        u.low_hz = 100.0;
+        u.high_hz = 10000.0;
+        u.sample_rate = 48000;
+        u.first_frame = -4800;
+        u.peak_frame = 137;
+        const size_t n = 4800 + 9600;
+        u.end_frame = u.first_frame + static_cast<int64_t>(n);
+        u.samples.assign(n, 0.0f);
+        u.samples[4800 + 137] = 1.0f;
+        u.unity.assign(n, 0.0f);
+        u.unity[4800] = 1.0f;
+        const double g0 = (137 - 240) / scale, g1 = (137 + 2400) / scale;
+        const auto largest = [](const std::vector<double>& v) {
+            double w = v.empty() ? 1e9 : 0.0;
+            for (double x : v) w = std::max(w, std::isfinite(x) ? std::fabs(x) : 1e9);
+            return w;
+        };
+        const FraGateResult a = fra_impulse_gate(u, g0, g1, 1.0, true);
+        check_num("gate error, a unity path without a band limit: one value per point",
+                  static_cast<double>(a.gate_error_db.size()), static_cast<double>(a.freq_hz.size()), 0.0);
+        check_num("gate error, a unity path without a band limit: largest |gain| (dB)", largest(a.gate_error_db), 0.0,
+                  1e-9);
+        check_num("gate error, a unity path without a band limit: largest |phase| (degrees)",
+                  largest(a.gate_error_deg), 0.0, 1e-9);
+        const FraGateResult a0 = fra_impulse_gate(u, g0, g1, 1.0, false);
+        check_num("gate error with the measurement's origin at frame 0: still 0 degrees (largest |phase|)",
+                  largest(a0.gate_error_deg), 0.0, 1e-9);
+        u.unity[4801] = 0.5f;
+        const FraGateResult b = fra_impulse_gate(u, g0, g1, 1.0, true);
+        double eb = b.gate_error_db.empty() ? 1e9 : 0.0, ed = eb;
+        for (size_t k = 0; k < b.gate_error_db.size(); ++k) {
+            const std::complex<double> h = 1.0 + 0.5 * std::polar(1.0, -2.0 * pi * b.freq_hz[k] / 48000.0);
+            eb = std::max(eb, std::fabs(b.gate_error_db[k] - 20.0 * std::log10(std::abs(h))));
+            ed = std::max(ed, std::fabs(b.gate_error_deg[k] - std::arg(h) * 180.0 / pi));
+        }
+        check_num("gate error, a unity path 1 + 0.5 z^-1: largest |gain - 20 log10 |1 + 0.5 e^(-i w)|| (dB)", eb, 0.0,
+                  1e-9);
+        check_num("gate error, a unity path 1 + 0.5 z^-1: largest |phase - arg(1 + 0.5 e^(-i w))| (degrees)", ed, 0.0,
+                  1e-9);
+        const FraGateResult c = fra_impulse_gate(u, (137 + 480) / scale, g1, 1.0, true);
+        check_num("gate error: none for a gate from 10 ms after the peak", static_cast<double>(c.gate_error_db.size()),
+                  0.0, 0.0);
+        FraImpulse plain = u;
+        plain.unity.clear();
+        check_num("gate error: none without a unity path",
+                  static_cast<double>(fra_impulse_gate(plain, g0, g1, 1.0, true).gate_error_db.size()), 0.0, 0.0);
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        const std::string j = json_text(d, fra_gate_json(d, u, b, nullptr));
+        yyjson_mut_doc_free(d);
+        check_bool("gate error: fra_gate carries gate_error_db and gate_error_deg",
+                   j.find("\"gate_error_db\":[") != std::string::npos &&
+                       j.find("\"gate_error_deg\":[") != std::string::npos, true);
     }
 
     gw_unlock();

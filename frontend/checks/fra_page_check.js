@@ -744,6 +744,25 @@ process.exitCode = failed.length ? 1 : 0;
     check("SNR: a gated result without snr_db hides the SNR panel (1 = hidden)", $("snr-panel").hidden ? 1 : 0, 1, 0);
     deliver({...gated(7, lastGate().revision), snr_db: [31.5, 44.75]});
     check("SNR: a gated result with snr_db shows the SNR panel (1 = shown)", $("snr-panel").hidden ? 0 : 1, 1, 0);
+    {
+        // the gate's own error (fra_impulse_review.md, finding 1, option D): 0.5 dB at 100 Hz and none at 1 kHz give
+        // one span, from 100 Hz to sqrt(100 x 1000) = 316.23 Hz, drawn in grey on the magnitude
+        deliver({...gated(7, lastGate().revision), snr_db: [31.5, 44.75], gate_error_db: [-0.5, 0],
+                 gate_error_deg: [0, 0]});
+        const spans = JSON.parse(vm.runInContext("JSON.stringify(gateErrorSpansOf(shownResult(FraHistory.last())))",
+                                                 sandbox));
+        check("gate error: one span (count)", spans.length, 1, 0);
+        check("gate error: from 100 Hz (Hz)", spans.length ? spans[0][0] : -1, 100, 1e-9);
+        check("gate error: to sqrt(100 x 1000) Hz (Hz)", spans.length ? spans[0][1] : -1, Math.sqrt(1e5), 1e-9);
+        const ctx = elements["fra-magnitude"].getContext();
+        const rects = [];
+        ctx.fillRect = () => rects.push({style: ctx.fillStyle, alpha: ctx.globalAlpha});
+        elements["fra-magnitude"].dispatch("pointerleave");
+        delete ctx.fillRect;
+        check("gate error: the span drawn in grey on the magnitude (count of grey rectangles)",
+              rects.filter(r => r.alpha === 0.1 && String(r.style).includes("--text")).length, 1, 0);
+        deliver({...gated(7, lastGate().revision), snr_db: [31.5, 44.75]});
+    }
     hiddenLog.length = 0;
     deliver(impulseMsg(8));
     await tick();
@@ -1107,6 +1126,21 @@ process.exitCode = failed.length ? 1 : 0;
         deliver({type: "fra_reply", action: "start", ok: true, run: 42, total: 17, message: "Waiting for excitation.",
                  warning: ""});
         deliver({type: "fra_status", run: 42, phase: "complete", done: 17, total: 17, message: ""});
+        // the excitation beyond Start and Stop (fra_impulse_review.md, finding 1, option B): 0 to 4 octaves each, sent
+        // with the start
+        check("Excite below Start and above Stop: 0 to 4 octaves (sum of the four limits)",
+              ["excite-below", "excite-above"].reduce((s, id) => s + Number($(id).getAttribute("min")) +
+                                                       Number($(id).getAttribute("max")), 0), 8, 0);
+        $("excite-below").value = "1";
+        $("excite-above").value = "0.5";
+        $("start").click();
+        check("start: the margins sent, 1 and 0.5 octaves (1 = yes)",
+              lastStart()?.excite_below_oct === 1 && lastStart()?.excite_above_oct === 0.5 ? 1 : 0, 1, 0);
+        deliver({type: "fra_reply", action: "start", ok: true, run: 43, total: 17, message: "Waiting for excitation.",
+                 warning: ""});
+        deliver({type: "fra_status", run: 43, phase: "complete", done: 17, total: 17, message: ""});
+        $("excite-below").value = "0";
+        $("excite-above").value = "0";
     }
 
     // ---- results so far (interfaces.md, Section 13.2) ----------------------------------------------------------------

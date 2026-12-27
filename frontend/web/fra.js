@@ -2405,6 +2405,15 @@ function shadedBand(last, fitted) {
     return {lo: band[0], hi: band[1], colour: own ? cssVar(historyColourVar(last.id)) : cssVar("--text")};
 }
 
+// The frequencies the gate distorts on an impulse method's gated curve (fra_impulse_review.md, finding 1, option D):
+// where the gate alone moves a path that only delays the signal by more than 0.1 dB or 1 degree (the user's choice),
+// as spans [lo, hi] in Hz (gateErrorSpans, fra_math.js); none for a result without the gate's error.
+const GATE_ERROR_DB = 0.1, GATE_ERROR_DEG = 1;
+function gateErrorSpansOf(r) {
+    if (!r || r.method !== "impulse" || !Array.isArray(r.gate_error_db) || !Array.isArray(r.gate_error_deg)) return [];
+    return gateErrorSpans(r.rows[0], r.gate_error_db, r.gate_error_deg, GATE_ERROR_DB, GATE_ERROR_DEG);
+}
+
 function drawResponse(due) {
     const margins = marginsNow();
     // The gain in the units chosen (Section 22.6; Eq. 82): 20 log10(ratio) added to the gain rows, H1 and H2 alike,
@@ -2737,6 +2746,20 @@ function drawResponse(due) {
                 if (f >= fMin && f <= fMax) { c.moveTo(x + 0.5, p.m.t); c.lineTo(x + 0.5, p.m.t + p.ph); }
             c.stroke();
             c.restore();
+        }
+        // the frequencies the gate distorts on the measurement picked last (gateErrorSpansOf), behind the curves in grey
+        if ((item.id === "magnitude" || phase) && last) {
+            const spans = gateErrorSpansOf(shownResult(last)).filter(([lo, hi]) => hi > fMin && lo < fMax);
+            if (spans.length) {
+                c.save();
+                c.fillStyle = cssVar("--text");
+                c.globalAlpha = 0.1;
+                for (const [lo, hi] of spans) {
+                    const x0 = p.m.l + xpos(Math.max(lo, fMin)), x1 = p.m.l + xpos(Math.min(hi, fMax));
+                    c.fillRect(x0, p.m.t, x1 - x0, p.ph);
+                }
+                c.restore();
+            }
         }
         if (limited) drawLimits(p, xpos, ypos, fMin, fMax, shownMag);
         for (const s of series) {
@@ -3131,6 +3154,8 @@ start.addEventListener("click", () => {
         dbfs: levelDbfs("level"), settle_ms: get("settle"), dwell_ms: get("dwell"),
         sweep_s: externalMode() ? get("timeout") : get("sweep"), tail_s: get("tail"),
         excitation: get("excitation"), order: get("order"), repeats: get("repeats"), trigger_level: get("trigger"),
+        // the excitation beyond Start and Stop, in octaves (fra_impulse_review.md, finding 1, option B)
+        excite_below_oct: get("excite-below"), excite_above_oct: get("excite-above"),
         level: levelAsRms() ? "rms" : "peak",
         filtered: el("filtered").checked,  // interfaces.md, Section 20.4
         refine: refineUi.value(),  // a stepped run's automatic refinement (interfaces.md, Section 13.7)
@@ -3173,9 +3198,11 @@ alignForget.addEventListener("click", () => {
 const SETTING_FIELDS = {method: "method", excitation: "excitation", mode: "mode", response: "response",
     reference: "reference", normalize: "normalize", low_hz: "low", high_hz: "high", points: "points", level: "level-kind",
     settle_ms: "settle", dwell_ms: "dwell", sweep_s: "sweep", order: "order", repeats: "repeats",
-    timeout_s: "timeout", trigger_level: "trigger", tail_s: "tail", align_s: "align", filtered: "filtered"};
+    timeout_s: "timeout", trigger_level: "trigger", tail_s: "tail", align_s: "align", filtered: "filtered",
+    excite_below_oct: "excite-below", excite_above_oct: "excite-above"};
 const NUMERIC_SETTINGS = new Set(["excitation", "response", "reference", "low_hz", "high_hz", "points", "settle_ms",
-    "dwell_ms", "sweep_s", "order", "repeats", "timeout_s", "trigger_level", "tail_s", "align_s"]);
+    "dwell_ms", "sweep_s", "order", "repeats", "timeout_s", "trigger_level", "tail_s", "align_s",
+    "excite_below_oct", "excite_above_oct"]);
 
 function formSettings() {
     const s = {};
