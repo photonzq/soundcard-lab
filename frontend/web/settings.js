@@ -245,6 +245,10 @@
             '<button type="button" id="pre-delete" disabled>Delete&hellip;</button></div>' +
             '<p id="pre-reply" class="small msg-line"></p>' +
             (D ? '<h3>Display' + info("hdr-display-about",
+                "Theme sets the pages' colours: System follows the light or dark setting that the browser reports, " +
+                "which is the system's unless the browser's own appearance setting says otherwise; Light and Dark " +
+                "keep that theme whatever the system says. The dark theme takes the dark values of Windows 11 apps " +
+                "and the light shades of your Windows accent; the trace colours stay as they are. " +
                 "Plot redraws limits how often each page draws its plots, to lower the processor's load: Automatic " +
                 "draws at most once per screen refresh, and 30, 20, 15 or 10 frames/s at most that often. The " +
                 "measurements and the saved data keep their own rates, and a plot shows the newest data at its " +
@@ -256,7 +260,10 @@
                 "canvas elsewhere. 3D waterfall drawing sets the same for the 3D waterfall window's slices: " +
                 "WebGL also draws its perspective view, which the 2D canvas cannot. The settings hold for every page " +
                 "of this gateway in this browser.") + '</h3>' +
-                '<div class="form"><label for="hdr-redraw">Plot redraws</label><select id="hdr-redraw">' +
+                '<div class="form"><label for="hdr-theme">Theme</label><select id="hdr-theme">' +
+                '<option value="system">System</option><option value="light">Light</option>' +
+                '<option value="dark">Dark</option></select>' +
+                '<label for="hdr-redraw">Plot redraws</label><select id="hdr-redraw">' +
                 D.REDRAW_CHOICES.map(redrawChoice).join("") + '</select>' +
                 '<label for="hdr-lowpower">Low-power drawing</label><input type="checkbox" id="hdr-lowpower">' +
                 '<label for="hdr-gl">Spectrogram drawing</label><select id="hdr-gl">' +
@@ -311,12 +318,14 @@
     // How often the plots are redrawn at most, and low-power drawing; they hold for every page of the gateway in this
     // browser, and a change reaches the other open pages at once.
     const redraw = $("hdr-redraw"), low = $("hdr-lowpower"), glSel = $("hdr-gl"), wfSel = $("hdr-wfgl");
+    const themeSel = $("hdr-theme");  // the theme (framework_plan.md, Section 165.7), kept by this browser
     if (D && redraw && low) {
         const showDisplay = () => {
             if (redraw.value !== String(D.settings.redraw)) redraw.value = String(D.settings.redraw);
             if (low.checked !== D.settings.lowPower) low.checked = D.settings.lowPower;
             if (glSel && glSel.value !== D.settings.gl) glSel.value = D.settings.gl;
             if (wfSel && wfSel.value !== D.settings.wf) wfSel.value = D.settings.wf;
+            if (themeSel && themeSel.value !== D.settings.theme) themeSel.value = D.settings.theme;
         };
         showDisplay();
         D.onChange(showDisplay);
@@ -324,6 +333,7 @@
         low.addEventListener("change", () => D.set({lowPower: low.checked}));
         if (glSel) glSel.addEventListener("change", () => D.set({gl: glSel.value}));
         if (wfSel) wfSel.addEventListener("change", () => D.set({wf: wfSel.value}));
+        if (themeSel) themeSel.addEventListener("change", () => D.set({theme: themeSel.value}));
     }
 
     // ---- the audio interface ----------------------------------------------------------------------------------------

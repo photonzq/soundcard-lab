@@ -22,6 +22,50 @@
     --ch4: #9373C0;             /* qualitative 4 [U4] */
     --cross: #13A10E;           /* qualitative 5 [U4]: the cross-spectrum trace */
     --marker: #CA5010;          /* qualitative 7 [U4] */
+    /* The accent's roles, which /theme.css feeds with the user's accent (framework_plan.md, Section 165): the fill and
+       the text take the dark shades 1 and 2 in the light theme and the light shades 2 and 3 in the dark one [U1]. */
+    --accent-fill: var(--accent-dark1, #0F6CBD);   /* AccentFillColorDefault [U1] */
+    --accent-text: var(--accent-dark2, #0F6CBD);   /* AccentTextFillColorPrimary [U1] */
+    /* The program's own colours (framework_plan.md, Table 388): the buttons, the disabled buttons, the outline of the
+       floating dialogs and the tips, what hover and press mix in, and the close button under the pointer. */
+    --button-fill-rest: #FFFFFF;
+    --button-stroke-rest: #767676;
+    --button-fill-disabled: #F0F0F0;
+    --button-stroke-disabled: #C4C4C4;
+    --surface-stroke: #707070;
+    --shade: black;                 /* darker under the pointer in the light theme */
+    --close-hover: #C42B1C;         /* SystemFillColorCritical of the light theme, with white text in both themes */
+    color-scheme: light;            /* the browser's own canvas, scrollbars and form controls (framework_plan.md, [WB5]) */
+}
+
+/* The dark theme (framework_plan.md, Sections 165.2 and 165.7): WinUI's dark values, the theme dictionary "Default"
+   of the same file [U1], set when theme_boot.js marks the page dark. The trace colours and the marker stay: the
+   Fluent charting palette gives them one colour for both themes [U4]. The last values are the program's own,
+   proposed in the plan's Table 388. */
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #202020;            /* SolidBackgroundFillColorBase [U1] */
+    --panel: #FFFFFF0D;         /* CardBackgroundFillColorDefault #0DFFFFFF [U1] */
+    --panel-stroke: #00000019;  /* CardStrokeColorDefault #19000000 [U1] */
+    --plot: #2C2C2C;            /* SolidBackgroundFillColorQuarternary [U1] */
+    --grid: #FFFFFF15;          /* DividerStrokeColorDefault #15FFFFFF [U1] */
+    --zero: #FFFFFF24;          /* white at the light value's opacity (the program's own) */
+    --frame: #FFFFFF18;         /* ControlStrokeColorSecondary #18FFFFFF [U1] */
+    --axis-stroke: #FFFFFF8B;   /* ControlStrongStrokeColorDefault #8BFFFFFF [U1] (the program's own choice) */
+    --text: #FFFFFF;            /* TextFillColorPrimary [U1] */
+    --text2: #FFFFFFC5;         /* TextFillColorSecondary #C5FFFFFF [U1] */
+    --text-disabled: #FFFFFF5D; /* TextFillColorDisabled #5DFFFFFF [U1] */
+    --ok: #6CCB5F;              /* SystemFillColorSuccess [U1] */
+    --warning: #FCE100;         /* SystemFillColorCaution [U1] */
+    --error: #FF99A4;           /* SystemFillColorCritical [U1] */
+    --accent-fill: var(--accent-light2, #479EF5);  /* SystemAccentColorLight2; Fluent brandWeb 100 without one */
+    --accent-text: var(--accent-light3, #479EF5);  /* SystemAccentColorLight3 */
+    --button-fill-rest: #FFFFFF0F;      /* ControlFillColorDefault #0FFFFFFF [U1] */
+    --button-stroke-rest: #FFFFFF8B;    /* ControlStrongStrokeColorDefault #8BFFFFFF [U1] */
+    --button-fill-disabled: #FFFFFF0B;  /* ControlFillColorDisabled #0BFFFFFF [U1] */
+    --button-stroke-disabled: #FFFFFF12;/* ControlStrokeColorDefault #12FFFFFF [U1] */
+    --surface-stroke: #75757566;        /* SurfaceStrokeColorDefault #66757575, the same in both themes [U1] */
+    --shade: white;                     /* lighter under the pointer, as WinUI's dark controls are */
 }
 
 /* Type sizes from the Windows type ramp [U5]: text 14/20, small 12/16, display semibold 20/28, text semibold 14/20. */
@@ -37,7 +81,7 @@ body {
     font-family: var(--sans);
     font-size: 14px;
     line-height: 20px;
-    accent-color: var(--accent-dark1);
+    accent-color: var(--accent-fill);
     display: flex;
     flex-direction: column;
 }
@@ -47,8 +91,8 @@ button, input, select {
 }
 
 button {
-    --button-fill: #fff;
-    --button-stroke: #767676;
+    --button-fill: var(--button-fill-rest);
+    --button-stroke: var(--button-stroke-rest);
     background: var(--button-fill);
     border: 1px solid var(--button-stroke);
     border-radius: 0;
@@ -58,26 +102,26 @@ button {
 
 .button-primary,
 :is(#f-apply, #li-set, #imp-measure, #rec-start, #tone-toggle, #src-start, #imp-spot-start, #t-start, #d-start) {
-    --button-stroke: var(--accent-dark1, #385C9E);
-    --button-fill: color-mix(in srgb, var(--button-stroke) 20%, white);
+    --button-stroke: var(--accent-fill);
+    --button-fill: color-mix(in srgb, var(--button-stroke) 20%, var(--plot));
 }
 
 button:enabled:hover {
-    background: color-mix(in srgb, var(--button-fill), black 5%);
+    background: color-mix(in srgb, var(--button-fill), var(--shade) 5%);
 }
 
 button:enabled:active {
-    background: color-mix(in srgb, var(--button-fill), black 12%);
+    background: color-mix(in srgb, var(--button-fill), var(--shade) 12%);
 }
 
 button:focus-visible {
-    outline: 2px solid var(--accent-dark2, #385C9E);
+    outline: 2px solid var(--accent-text);
     outline-offset: 2px;
 }
 
 button:disabled {
-    background: #F0F0F0;
-    border-color: #C4C4C4;
+    background: var(--button-fill-disabled);
+    border-color: var(--button-stroke-disabled);
     color: var(--text-disabled);
 }
 
@@ -207,7 +251,7 @@ header {
 .status-warning { color: var(--warning); }
 .status-error { color: var(--error); }
 .stop-engine { color: var(--error); font-weight: 600; }
-.accent-text { color: var(--accent-dark2); }
+.accent-text { color: var(--accent-text); }
 [hidden] { display: none !important; }  /* the hidden attribute wins over the panels' display rules */
 /* The cursor readouts beside a plot's title: figures in columns of equal width, so that they do not jitter. */
 .cursor-readout { font-variant-numeric: tabular-nums; }
@@ -261,11 +305,11 @@ aside {
     left: 2px;
     width: 2px;
 }
-.splitter:hover::after, .splitter:focus-visible::after { background: var(--accent-dark1); }
+.splitter:hover::after, .splitter:focus-visible::after { background: var(--accent-fill); }
 .splitter-guide {
     position: fixed;
     width: 2px;
-    background: var(--accent-dark1);
+    background: var(--accent-fill);
     pointer-events: none;
     z-index: 1000;
 }
@@ -413,7 +457,7 @@ button.info {
 
 button.info:enabled:hover, button.info:enabled:active {
     background: transparent;
-    color: var(--accent-dark2, #385C9E);
+    color: var(--accent-text);
 }
 
 button.info:focus-visible {
@@ -437,7 +481,7 @@ button.info:focus-visible {
 .info-pop .info-item { display: block; padding-left: 0.9em; text-indent: -0.9em; }
 .info-math math[display="block"] { margin: 6px 0; font-size: 14px; }
 
-dialog.floating, .info-pop { border: 1px solid #707070; }
+dialog.floating, .info-pop { border: 1px solid var(--surface-stroke); }
 .info-pop {
     max-height: calc(100vh - 16px);
     overflow: auto;
@@ -665,7 +709,7 @@ table.mtable td.num:not(:last-child), table.mtable th.num:not(:last-child) {
 
 /* Links: WinUI's HyperlinkButton uses AccentTextFillColorPrimary in the light theme [U10]. */
 a {
-    color: var(--accent-dark2);
+    color: var(--accent-text);
 }
 
 /* The header shared by the pages (header.js), one row: the links, the current page as plain text; at the right end
@@ -780,8 +824,8 @@ button.dlg-close {
     font-weight: normal;
     cursor: default;
 }
-button.dlg-close:enabled:hover { background: var(--error); color: #fff; }
-button.dlg-close:enabled:active { background: color-mix(in srgb, var(--error), black 10%); color: #fff; }
+button.dlg-close:enabled:hover { background: var(--close-hover); color: #fff; }
+button.dlg-close:enabled:active { background: color-mix(in srgb, var(--close-hover), black 10%); color: #fff; }
 
 dialog .form {
     grid-template-columns: auto 230px;
@@ -802,7 +846,7 @@ dialog.knob-dialog .knob-steps { justify-content: space-between; margin-top: 8px
 button.knob-digit { min-width: 0; min-height: 0; padding: 2px 1px; margin: 0; border: none; border-radius: 0;
                     border-bottom: 2px solid transparent; background: none; font: inherit; color: var(--text); }
 button.knob-digit.lead { color: var(--text-disabled); }
-button.knob-digit.chosen { border-bottom-color: var(--accent-dark1); color: var(--accent-dark1); }
+button.knob-digit.chosen { border-bottom-color: var(--accent-fill); color: var(--accent-fill); }
 .knob-gap { display: inline-block; width: 0.3em; }
 .knob-sign { display: inline-block; min-width: 0.6em; text-align: center; }
 .knob-unit { font-size: 16px; }
@@ -816,7 +860,7 @@ table.fft-table th { text-align: right; padding: 0 0 2px 14px; font-weight: norm
 table.fft-table td { padding: 1px 0 1px 14px; white-space: nowrap; }
 table.fft-table td:first-child, table.fft-table th:first-child { padding-left: 0; }
 table.fft-table tr[data-n] { cursor: pointer; }
-table.fft-table tr.current td { color: var(--accent-dark2, #385C9E); font-weight: 600; }
+table.fft-table tr.current td { color: var(--accent-text); font-weight: 600; }
 table.fft-table button.fft-row { min-width: 72px; text-align: right; }
 
 .dialog-buttons {
@@ -921,8 +965,8 @@ dialog.settings-dialog .settings-audio .settings-form { grid-template-columns: a
     min-width: 24px;
 }
 .zoom-tools button[aria-pressed="true"] {
-    --button-stroke: var(--accent-dark1, #385C9E);
-    --button-fill: color-mix(in srgb, var(--button-stroke) 20%, white);
+    --button-stroke: var(--accent-fill);
+    --button-fill: color-mix(in srgb, var(--button-stroke) 20%, var(--plot));
 }
 .zoom-host { position: relative; }
 /* A plot drawn in tiles (plot.js; framework_plan.md, Section 153): canvases laid over the plot's own, which stays for the
@@ -945,7 +989,7 @@ canvas.plot-tile {
 .zoom-rect {
     position: absolute;
     box-sizing: border-box;
-    border: 1px solid var(--accent-dark1, #385C9E);
+    border: 1px solid var(--accent-fill);
     pointer-events: none;
 }
 .zoom-rect[hidden] { display: none; }

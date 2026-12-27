@@ -89,7 +89,8 @@ def pages_app():
 
     async def theme(request):
         css = (":root {\n" f"    --accent: {accent['Accent']};\n" f"    --accent-dark1: {accent['AccentDark1']};\n"
-               f"    --accent-dark2: {accent['AccentDark2']};\n" "}\n")
+               f"    --accent-dark2: {accent['AccentDark2']};\n" f"    --accent-light2: {accent['AccentLight2']};\n"
+               f"    --accent-light3: {accent['AccentLight3']};\n" "}\n")
         return web.Response(text=css, content_type="text/css")
 
     async def ws_handler(request):

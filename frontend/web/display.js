@@ -8,12 +8,16 @@
     // and 156.12), wf: Automatic takes WebGL2 where the browser draws it on a graphics processor, else the 2D canvas;
     // WebGL wherever WebGL2 exists; 2D never WebGL.
     const GL_CHOICES = ["auto", "2d", "webgl"];
+    // The theme (framework_plan.md, Section 165.7): System follows the system's light or dark setting, Light and Dark
+    // hold. theme_boot.js applies it in each page's head; a change here is passed to it below.
+    const THEME_CHOICES = ["system", "light", "dark"];
     const store = (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
     const listeners = [];
 
     function valid(s) {
         return {redraw: REDRAW_CHOICES.includes(s?.redraw) ? s.redraw : 0, lowPower: s?.lowPower === true,
-                gl: GL_CHOICES.includes(s?.gl) ? s.gl : "auto", wf: GL_CHOICES.includes(s?.wf) ? s.wf : "auto"};
+                gl: GL_CHOICES.includes(s?.gl) ? s.gl : "auto", wf: GL_CHOICES.includes(s?.wf) ? s.wf : "auto",
+                theme: THEME_CHOICES.includes(s?.theme) ? s.theme : "system"};
     }
     function read() {
         try { return valid(JSON.parse(store?.getItem(KEY) || "{}")); }
@@ -23,12 +27,14 @@
 
     function update(next) {
         if (settings.redraw === next.redraw && settings.lowPower === next.lowPower && settings.gl === next.gl &&
-            settings.wf === next.wf) return;
+            settings.wf === next.wf && settings.theme === next.theme) return;
         settings = next;
         for (const fn of listeners) {
             try { fn(settings); } catch (e) { console.error(e); }
         }
     }
+    // the theme chosen here or in another tab reaches this page's head script, which sets the page's theme
+    listeners.push(s => globalThis.ScmTheme?.set(s.theme));
     globalThis.addEventListener?.("storage", e => {
         if (e.key === KEY || e.key === null) update(read());  // clear() has no key
     });
@@ -86,10 +92,12 @@
     }
 
     // Opaque canvases let a software compositor copy the pixels directly. Paint the same
-    // backdrop a transparent canvas would show, blending the ancestor colours over white.
+    // backdrop a transparent canvas would show, blending the ancestor colours over the theme's canvas colour: white
+    // in the light theme, the dark page's colour in the dark one (framework_plan.md, Section 165.4, item 6).
     function backdropOf(el) {
-        let r = 255, g = 255, b = 255;
-        if (typeof getComputedStyle !== "function" || !el || !el.parentElement) return "rgb(255, 255, 255)";
+        const dark = typeof document !== "undefined" && document.documentElement?.dataset?.theme === "dark";
+        let r = dark ? 32 : 255, g = dark ? 32 : 255, b = dark ? 32 : 255;  // #202020, SolidBackgroundFillColorBase
+        if (typeof getComputedStyle !== "function" || !el || !el.parentElement) return `rgb(${r}, ${g}, ${b})`;
         const layers = [];
         for (let e = el.parentElement; e && e.nodeType === 1; e = e.parentElement) layers.push(getComputedStyle(e).backgroundColor);
         for (let i = layers.length - 1; i >= 0; i--) {
@@ -118,7 +126,7 @@
     }
 
     globalThis.ScmDisplay = {
-        REDRAW_CHOICES, GL_CHOICES,
+        REDRAW_CHOICES, GL_CHOICES, THEME_CHOICES,
         get settings() { return settings; },
         set(patch) {
             const next = valid({...settings, ...patch});

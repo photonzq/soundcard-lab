@@ -8,7 +8,11 @@ const web = path.join(__dirname, "..", "web");
 const script = fs.readFileSync(path.join(web, "display.js"), "utf8");
 for (const page of fs.readdirSync(web).filter(f => f.endsWith(".html"))) {
     const html = fs.readFileSync(path.join(web, page), "utf8");
-    assert.equal(html.match(/<script src="[^"]+"/)[0], '<script src="/static/display.js"', page);
+    // the head loads theme_boot.js, the theme before the first paint (framework_plan.md, Section 165.7); the body's
+    // first script is display.js
+    const head = html.slice(0, html.indexOf("</head>")), body = html.slice(html.indexOf("</head>"));
+    assert.equal((head.match(/<script src="[^"]+"/g) || []).join(" "), '<script src="/static/theme_boot.js"', page);
+    assert.equal(body.match(/<script src="[^"]+"/)[0], '<script src="/static/display.js"', page);
 }
 let stored = "{invalid", wake = null, onStorage;
 const frames = [], draws = [];

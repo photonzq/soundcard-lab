@@ -90,7 +90,7 @@ for (const [page, script] of Object.entries(NO_CONNECTION)) {
 }
 // each page's own scripts: those after replies.js other than the shared ones
 const SHARED = new Set(["display.js", "settings.js", "colormaps.js", "plot.js", "units.js", "save.js", "header.js",
-                         "replies.js"]);
+                         "replies.js", "theme_boot.js"]);
 for (const page of pages.filter(p => !NO_CONNECTION[p])) {
     const html = fs.readFileSync(path.join(WEB, page), "utf8");
     const scripts = [...html.matchAll(/<script src="\/static\/([\w.]+)"><\/script>/g)].map(m => m[1]);

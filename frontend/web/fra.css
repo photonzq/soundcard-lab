@@ -49,7 +49,7 @@
 .fra-room-table-wrap { overflow-x: auto; }
 .fra-room-table { table-layout: fixed; min-width: 660px; }
 .fra-room-table tbody tr { cursor: pointer; }
-.fra-room-table tbody tr.selected { background: color-mix(in srgb, var(--accent-dark1, #385C9E) 12%, transparent); }
+.fra-room-table tbody tr.selected { background: color-mix(in srgb, var(--accent-fill) 12%, transparent); }
 .fra-room-table td:last-child, .fra-room-table th:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #fra-room-decay { flex: none; height: 170px; width: 100%; }
 /* Speech intelligibility (interfaces.md, Section 13.6): the index on its own line, the octaves' table, the transfer
@@ -86,9 +86,9 @@
     text-align: left;
     font-size: 12px;
 }
-.fra-hist-row:enabled:hover { background: color-mix(in srgb, var(--accent-dark1, #385C9E) 8%, transparent); }
-.fra-hist-row[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-dark1, #385C9E) 12%, transparent); }
-.fra-hist-row.picked { outline: 1px solid var(--accent-dark1, #385C9E); outline-offset: -2px; }
+.fra-hist-row:enabled:hover { background: color-mix(in srgb, var(--accent-fill) 8%, transparent); }
+.fra-hist-row[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-fill) 12%, transparent); }
+.fra-hist-row.picked { outline: 1px solid var(--accent-fill); outline-offset: -2px; }
 .fra-hist-swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; }
 .fra-hist-tick { flex: none; width: 12px; text-align: center; }
 .fra-hist-text { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

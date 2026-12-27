@@ -22,8 +22,10 @@ function cssVar(name) {
     return v;
 }
 const allPlots = [];  // the page's plots (Plot), whose backdrops follow the light or dark setting
-if (typeof matchMedia === "function")
-    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+// theme_boot.js raises "scm-theme" whenever the page's theme changes, by the user's choice or by the system's setting
+// (framework_plan.md, Section 165.7): the colours are read again and the plots drawn again
+if (typeof document !== "undefined" && typeof document.addEventListener === "function")
+    document.addEventListener("scm-theme", () => {
         cssCache.clear();
         for (const P of allPlots) P.backdrop = ScmDisplay.backdropOf(P.canvas);
         if (typeof requestDraw === "function") requestDraw();

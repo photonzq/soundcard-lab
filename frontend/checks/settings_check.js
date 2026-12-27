@@ -31,7 +31,12 @@ const yes = b => (b ? 1 : 0);
 console.log("the pages' scripts");
 const pages = fs.readdirSync(WEB).filter(f => f.endsWith(".html")).sort();
 for (const page of pages) {
-    const scripts = [...fs.readFileSync(path.join(WEB, page), "utf8").matchAll(/<script src="\/static\/([\w.]+)"><\/script>/g)]
+    const html = fs.readFileSync(path.join(WEB, page), "utf8");
+    // theme_boot.js in the head (framework_plan.md, Section 165.7); the body's scripts after it
+    const head = html.slice(0, html.indexOf("</head>"));
+    check(`${page}: the head loads theme_boot.js, the only script there (1 = yes)`,
+          yes((head.match(/<script src="[^"]+"/g) || []).join(" ") === '<script src="/static/theme_boot.js"'), 1, 0);
+    const scripts = [...html.slice(head.length).matchAll(/<script src="\/static\/([\w.]+)"><\/script>/g)]
         .map(m => m[1]);
     check(`${page}: settings.js second, right after display.js, header.js last, no rates.js (1 = yes)`,
           yes(scripts[0] === "display.js" && scripts[1] === "settings.js" && scripts.at(-1) === "header.js" &&

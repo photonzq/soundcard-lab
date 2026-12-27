@@ -1261,7 +1261,9 @@ function drawArbWave(samples) {
     if (!ctx) return;
     const W = cv.width || 320, H = cv.height || 54;
     ctx.clearRect(0, 0, W, H);
-    ctx.strokeStyle = "#cccccc";
+    // the midline in the plots' frame colour, which follows the theme (framework_plan.md, Section 165.4)
+    ctx.strokeStyle = (typeof getComputedStyle === "function" &&
+        getComputedStyle(document.documentElement).getPropertyValue("--frame").trim()) || "#cccccc";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, H / 2);
@@ -1272,7 +1274,7 @@ function drawArbWave(samples) {
     for (const v of samples) if (Math.abs(v) > peak) peak = Math.abs(v);
     const scale = peak > 0 ? (H / 2 - 4) / Math.max(peak, 1e-12) : 0;
     ctx.strokeStyle = (typeof getComputedStyle === "function" &&
-        getComputedStyle(document.documentElement).getPropertyValue("--accent-dark1").trim()) || "#005a9e";
+        getComputedStyle(document.documentElement).getPropertyValue("--accent-fill").trim()) || "#005a9e";
     ctx.lineWidth = 1.25;
     ctx.beginPath();
     for (let i = 0; i < samples.length; i++) {

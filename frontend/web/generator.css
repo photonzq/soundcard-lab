@@ -121,10 +121,10 @@ main.generator .pv-panel > .pv-snap {
 
 /* A routing box sits on the crossing of a block's wire and an output's bus. */
 .block.playing {
-    border-color: var(--accent-dark1);
-    background: color-mix(in srgb, var(--accent-dark1) 9%, white);
+    border-color: var(--accent-fill);
+    background: color-mix(in srgb, var(--accent-fill) 9%, var(--plot));
 }
-.junction.playing { outline: 2px solid var(--accent-dark1); outline-offset: 1px; }
+.junction.playing { outline: 2px solid var(--accent-fill); outline-offset: 1px; }
 /* The row a sweep of the Sweeps page holds while it runs ("Sweep stimulus"): dashed, as lent for the sweep. */
 .block.held { border-style: dashed; }
 
@@ -180,7 +180,7 @@ main.generator .pv-panel > .pv-snap {
 /* The path of a block that plays in the accent fill colour; idle wires keep the plot frame's colour (.wire in
    style.css). */
 .wire.live {
-    stroke: var(--accent-dark1);
+    stroke: var(--accent-fill);
     stroke-width: 2;
 }
 

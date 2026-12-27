@@ -1186,11 +1186,11 @@ function drawImpulse() {
     for (const [v, text] of yLabels) p.gridY(y(v), text);
     p.clip();
     const c = p.ctx;
-    c.fillStyle = cssVar("--accent-dark1");
+    c.fillStyle = cssVar("--accent-fill");
     c.globalAlpha = 0.10;
     c.fillRect(p.m.l + x(gateStart / scale), p.m.t, x(gateEnd / scale) - x(gateStart / scale), p.ph);
     c.globalAlpha = 1;
-    c.strokeStyle = cssVar("--accent-dark1");
+    c.strokeStyle = cssVar("--accent-fill");
     for (const [edge, ms] of [["start", gateStart], ["end", gateEnd]]) {
         const gx = lineAt(p.m.l + x(ms / scale), p.dpr);
         c.lineWidth = gateDrag === edge ? 2 : 1;
