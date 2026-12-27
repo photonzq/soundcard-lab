@@ -177,10 +177,11 @@ public final class MainActivity extends Activity {
                     right = i.right;
                     bottom = i.bottom;
                 } else {
-                    left = insets.getSystemWindowInsetLeft();
-                    top = insets.getSystemWindowInsetTop();
-                    right = insets.getSystemWindowInsetRight();
-                    bottom = insets.getSystemWindowInsetBottom();
+                    final int[] old = systemWindowInsets(insets);
+                    left = old[0];
+                    top = old[1];
+                    right = old[2];
+                    bottom = old[3];
                 }
                 v.setPadding(pad + left, pad + top, pad + right, pad + bottom);
                 return insets;
@@ -562,6 +563,17 @@ public final class MainActivity extends Activity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * The system window insets, left, top, right and bottom, as API 28 and 29 give them. Those versions have only these
+     * calls, which Android deprecated in API 30 for getInsets with WindowInsets.Type; the inset listener uses that from
+     * API 30 on (framework_plan.md, Section 159.31).
+     */
+    @SuppressWarnings("deprecation")
+    private static int[] systemWindowInsets(WindowInsets insets) {
+        return new int[] {insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                          insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom()};
     }
 
     private static String join(Iterable<String> parts, String between) {
