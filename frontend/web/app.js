@@ -501,6 +501,18 @@ function levelSteps() {
 let inputSilent = false;
 const noDataText = () => (inputSilent ? "input silent" : "no data");
 
+// Restrict ordinary sample paths only. Allow for dots, stroke joins and a
+// neighbouring segment outside either clip edge. Pair times are bin centres.
+// The fractional trigger offset belongs to the trace, not the displayed axis.
+function scopeSampleRange(f, t0, span, pw) {
+    if (!(f.dx > 0 && pw > 0)) return null;
+    const stride = f.flags & 1 ? 2 : 1, offset = stride === 2 ? 0.5 : 0;
+    const pad = 6 * span / pw;  // CSS pixels at the one-pixel line width
+    const lo = Math.floor((t0 - pad - f.x0) / f.dx - offset) - 1;
+    const hi = Math.ceil((t0 + span + pad - f.x0) / f.dx - offset) + 2;
+    return [Math.max(0, lo * stride), Math.min(f.points, hi * stride)];
+}
+
 function drawScope() {
     const P = scopePlot, c = P.ctx;
     refreshScopeX(); refreshScopeY();  // the heading stays in step with the side panel, the plot minimized or not
@@ -594,6 +606,7 @@ function drawScope() {
         // the frames beyond the span's ends, which the engine sends with samples (up to two a pixel), and lines where it
         // did not; Auto and dots marks the samples on it; Lines and Dots draw the samples alone
         const mode = $("sdraw").value, curve = (mode === "auto" || mode === "autodots") && !!f.wide && !(f.flags & 1);
+        const range = view.xZoomed ? scopeSampleRange(f, x0, span, P.pw) : null;
         for (let ch = 0; ch < f.channels; ch++) {
             if (!scopeShows(ch)) continue;  // a channel unticked beside Scope
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
@@ -603,9 +616,9 @@ function drawScope() {
             c.lineWidth = 1;
             if (curve && scopeCurvePath(P, X, Yk, f, ch, x0, x0 + span)) {
                 c.stroke();
-                if (mode === "autodots") scopePath(P, X, Yk, f, d, true);
+                if (mode === "autodots") scopePath(P, X, Yk, f, d, true, range);
             } else {
-                scopePath(P, X, Yk, f, d, mode === "dots");
+                scopePath(P, X, Yk, f, d, mode === "dots", range);
                 c.stroke();
             }
         }

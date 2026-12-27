@@ -1549,6 +1549,19 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
     deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, scopeVals));
 }
 
+// Zoom retains the clipped segments, fractional origin and complete min/max pairs.
+for (const flags of [0, 1]) {
+    const f = {flags, points: 10000, x0: -0.25, dx: 1};
+    const range = sandbox.scopeSampleRange(f, 301.5, 10, 100), points = [];
+    const ctx = {beginPath() {}, moveTo(x, y) { points.push([x, y]); }, lineTo(x, y) { points.push([x, y]); }};
+    sandbox.scopePath({ctx, m: {l: 0, t: 0}}, t => (t - 301.5) * 10, v => v, f,
+                      Float32Array.from({length: f.points}, (_, i) => i), false, range);
+    check("scope zoom spans both edges with bounded vertices, flags " + flags,
+          points.length < 50 && points[0][0] < 0 && points.at(-1)[0] > 100 &&
+          points.every(([x, v], i) => v === range[0] + i && (!flags || !(i % 2) || x === points[i - 1][0])) &&
+          (!flags || !(range[0] % 2 || range[1] % 2)) ? 1 : 0, 1, 0);
+}
+
 // A resize can change CSS position without changing the rounded backing size.
 {
     const canvas = elements.scope, keys = ["width", "height"];

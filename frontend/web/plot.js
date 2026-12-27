@@ -1078,12 +1078,12 @@ function freqAxisOf(log, rate, df, fminOpt, fmaxOpt) {
 // joined. X maps a time in s and Y a value in FS to the plot area. With dots (interfaces.md, Section 9.13), each value
 // is drawn as a square of 2 px in the stroke's colour, a pair's minimum and maximum as two, and the path is left empty
 // for the caller's stroke.
-function scopePath(P, X, Y, f, d, dots) {
-    const c = P.ctx;
+function scopePath(P, X, Y, f, d, dots, range) {
+    const c = P.ctx, pairs = (f.flags & 1) !== 0;
+    const first = range ? range[0] : 0, end = range ? range[1] : f.points;
     c.beginPath();
     if (dots) {
-        const pairs = (f.flags & 1) !== 0;
-        for (let i = 0; i < f.points; i++) {
+        for (let i = first; i < end; i++) {
             const t = pairs ? f.x0 + (Math.floor(i / 2) + 0.5) * f.dx : f.x0 + i * f.dx;
             c.rect(P.m.l + X(t) - 1, P.m.t + Y(d[i]) - 1, 2, 2);
         }
@@ -1093,17 +1093,16 @@ function scopePath(P, X, Y, f, d, dots) {
         return;
     }
     if (f.flags & 1) {  // minimum-maximum pairs
-        const n = f.points / 2;
-        for (let i = 0; i < n; i++) {
-            const x = P.m.l + X(f.x0 + (i + 0.5) * f.dx);
-            if (i === 0) c.moveTo(x, P.m.t + Y(d[0]));
-            else c.lineTo(x, P.m.t + Y(d[2 * i]));
-            c.lineTo(x, P.m.t + Y(d[2 * i + 1]));
+        for (let i = first; i < end; i += 2) {
+            const x = P.m.l + X(f.x0 + (i / 2 + 0.5) * f.dx);
+            if (i === first) c.moveTo(x, P.m.t + Y(d[i]));
+            else c.lineTo(x, P.m.t + Y(d[i]));
+            c.lineTo(x, P.m.t + Y(d[i + 1]));
         }
     } else {
-        for (let i = 0; i < f.points; i++) {
+        for (let i = first; i < end; i++) {
             const x = P.m.l + X(f.x0 + i * f.dx), y = P.m.t + Y(d[i]);
-            if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+            if (i === first) c.moveTo(x, y); else c.lineTo(x, y);
         }
     }
 }
