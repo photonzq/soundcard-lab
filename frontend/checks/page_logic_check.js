@@ -1791,6 +1791,17 @@ check("sources summary says how many play (1 = yes)", /playing/.test(elements["s
 deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, scopeVals));  // a trace again: changed settings dropped the last one
 elements.scope.dispatch("pointermove", {clientX: 400, clientY: 100});
 const sc = elements["scope-cursor"].textContent;
+{
+    const out = elements["scope-cursor"];
+    let layouts = 0;
+    Object.defineProperty(out, "scrollHeight", {configurable: true, get() { ++layouts; return 13; }});
+    run("scopeCursor()");
+    check("unchanged cursor text and width skip layout", layouts, 0, 0);
+    out.readoutKey = null;
+    run("scopeCursor()");
+    check("changed layout measures the readout once", layouts, 1, 0);
+    delete out.scrollHeight;
+}
 check(`scope readout: time, value and channel 1 ("${sc}") (1 = yes)`, /FS/.test(sc) && /Ch 1/.test(sc) ? 1 : 0, 1, 0);
 elements.scope.dispatch("pointerleave", {});
 check("scope readout cleared on leaving (1 = yes)", elements["scope-cursor"].textContent === "" ? 1 : 0, 1, 0);

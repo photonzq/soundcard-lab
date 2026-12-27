@@ -4250,14 +4250,27 @@ function placeReadout(P, out) {
 // Write a readout's parts, each one whole (a span that does not break), and grow the strip above the plot area by
 // the lines the text takes beyond one; `which` names the plot to draw again.
 function writeReadout(P, out, parts, which) {
-    out.innerHTML = parts.map(p => `<span class="ro-part">${p}</span>`).join(", ");
+    // Avoid replacing the spans (and forcing layout) for a stationary reading.
+    // A new axis, font load or width change can still reflow unchanged text.
+    const html = parts.map(p => `<span class="ro-part">${p}</span>`).join(", ");
+    const key = [out.style.left, out.style.width, out.style.paddingTop, P.dpr].join("|");
+    if (out.readoutHtml === html && out.readoutKey === key) return;
+    if (out.readoutHtml !== html) out.innerHTML = html;
+    out.readoutHtml = html;
+    out.readoutKey = key;
     if (P.readoutTop0 === undefined) P.readoutTop0 = P.m.t;
     const pad = Math.max(0, P.readoutTop0 - 5 - READOUT_LINE);
-    const h = typeof out.scrollHeight === "number" ? out.scrollHeight - pad : 0;
+    const height = out.scrollHeight;
+    const h = typeof height === "number" ? height - pad : 0;
     const lines = Math.max(1, Math.round(h / READOUT_LINE));
     const want = P.readoutTop0 + (lines - 1) * READOUT_LINE;
     if (want > P.m.t) { P.m.t = want; growPanel(P, lines); requestDraw(which); }
 }
+
+if (document.fonts?.addEventListener) document.fonts.addEventListener("loadingdone", () => {
+    for (const id of ["scope-cursor", "spec-cursor", "sgram-cursor"]) $(id).readoutKey = null;
+    if (hover) requestDraw(hover.plot);
+});
 
 // The panel of plot P taller by the readout's lines beyond one, from its height when the readout first wrapped:
 // the canvas fills the panel, so it grows as much as the strip and the plot area keeps its height; the plots' column
@@ -4283,7 +4296,8 @@ function growPanel(P, lines) {
 
 // The pointer left the plot: the readout empties and the strip goes back to its own height.
 function clearReadout(P, out, which) {
-    out.innerHTML = "";
+    if (out.readoutHtml || out.textContent) out.innerHTML = "";
+    out.readoutHtml = "";
     if (P.readoutTop0 !== undefined && P.m.t !== P.readoutTop0) {
         P.m.t = P.readoutTop0;
         growPanel(P, 1);
@@ -4705,6 +4719,8 @@ for (const [name, P] of [["scope", scopePlot], ["spectrum", specPlot], ["spectro
         const r = P.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
         const inPlot = x >= P.m.l && x <= P.m.l + P.pw && y >= P.m.t && y <= P.m.t + P.ph;
         const left = hover ? hover.plot : null;
+        if (!inPlot && left !== name) return;
+        if (inPlot && left === name && hover.x === x && hover.y === y) return;
         hover = inPlot ? {plot: name, x, y} : (hover && hover.plot === name ? null : hover);
         requestDraw(left && left !== name ? [name, left] : name);  // the crosshair is drawn with its plot
     });
