@@ -3293,3 +3293,12 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `bluetooth/section163.md` | The text of plan Section 163, as `insert_section163.py` puts it into the plan. | Historical |
 | `bluetooth/references_section163.md` | The plan's reference entries [W26] to [W30] and [M23], as inserted. | Historical |
 | `bluetooth/insert_section163.py` | Appends Section 163 to the plan, inserts [W26] to [W30] after [W25] and [M23] after [M22], widens [L10] with FlexASIO's note on latency over Bluetooth, adds the figures' local PDF folder to `.gitignore` and these rows here; `--stage` stages the three files as HEAD's blobs with these changes. | Historical |
+
+## The information bubble that opened with seven dialogs (`info_focus/`, `ui_audit.md`)
+
+| Script | What it did | Status |
+|---|---|---|
+| `info_focus/edit_audit_info_focus.py` | The user's report that the gear's Settings dialog opens with an information bubble shown, as a section of `ui_audit.md`: the cause (a dialog's opening focus on an information icon, whose focus shows its bubble), the seven dialogs found by a reading of the markup and the scripts, the two fixes put to the user and the two set aside; given the fix's commit, its fixed status. Arguments: the note's path and, optionally, the commit. | Historical |
+| `info_focus/edit_info_focus_fix.py` | The user's choice A: the title of each of the seven dialogs takes the opening focus (`tabindex="-1"` and `autofocus`) in `settings.js`, `index.html`, `generator.html`, `lockin.html`, `refine_ui.js`, `fra_decay.js`, `nyquist_popup.js` and `fra_fit.js`; `info_icons_check.js` checks that no dialog opens with the focus on an icon; interfaces.md Sections 9.3 and 9.10. Arguments: the repository root and, optionally, keys, or `--file PATH KEY` for one key of one file. | Historical |
+| `info_focus/commit_info_focus.py` | Commits the fix, each file built from HEAD's text by `edit_info_focus_fix.py --file`, then the note, the scripts and these rows, through a private index as `webgl_review/commit_correctness_fixes.py` does. Arguments: `code` or `notes` (with the fix's commit), the repository root and the private index's path. | Historical |
+| `info_focus/readme_info_focus.py` | These rows. Argument: this index's path. | Historical |
