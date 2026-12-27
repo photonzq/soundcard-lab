@@ -407,7 +407,12 @@ check("Stimulus level: the result bar gives the drives' range (1 = yes)",
     check("linear: no label below 0 or past 1.2 (count of -0.2 and 1.4 found)",
           ["-0.2", "1.4"].filter(l => drawn.includes(l)).length, 0, 0);
     check("linear: the axis says FS/FS (1 = yes)", drawn.includes("FS/FS") ? 1 : 0, 1, 0);
+    let timeDraws = 0;
+    const drawTime = sandbox.drawTimeResponse;
+    sandbox.drawTimeResponse = () => { timeDraws++; drawTime(); };
     elements["fra-magnitude"].dispatch("pointermove", {offsetX: 1000});
+    sandbox.drawTimeResponse = drawTime;
+    check("frequency cursor leaves the time response alone", timeDraws, 0, 0);
     checkText("linear: the readout at 1 kHz is 10^(-6.0206/20) = 0.50 FS/FS", $("magnitude-cursor").textContent,
               "1000.0 Hz, 0.50 FS/FS");
     $("mag-scale").value = "db";

@@ -244,7 +244,7 @@ const PLOT_STORE = {get: k => recalled(k), set: (k, v) => remember(k, v)};
 // Its trigger stays; its column in the Measurements tables goes when the spectrum does not show it either.
 const scopeTicks = channelTicks("scope", "scope", () => {
     persistCache = null;  // the picture painted again without the channel
-    requestDraw();
+    requestDraw("scope");
     redrawReadout();
 }, PLOT_STORE);
 const scopeShows = scopeTicks.shows;
@@ -254,7 +254,7 @@ const scopeChannelBoxes = scopeTicks.build;
 // cross-spectrum row keeps its own box (Cross, in the Spectrum panel), and the cursor's readout keeps every channel.
 // The Measurements tables show the channels the scope or the spectrum shows (Section 68).
 const specTicks = channelTicks("spec", "spectrum", () => {
-    requestDraw();
+    requestDraw("spectrum");
     redrawReadout();
 }, PLOT_STORE);
 const specShows = specTicks.shows;
@@ -3666,12 +3666,12 @@ $("tmode").addEventListener("change", triggerFields);
     delete $(id).dataset.edited;
     heldEntries.delete(id);
     if (!state || state.scope.run_state === "running") scopeFrame = null;
-    sendScope(); requestDraw();
+    sendScope(); requestDraw("scope");
 }));
 // One button for Run and Stop (Section 9.1, item 3): it reads what the scope does now.
 $("scope-run").addEventListener("click", () => sendScope($("scope-run").textContent === "Stop scope" ? "stop" : "run"));
 $("scope-single").addEventListener("click", () => sendScope("single"));
-$("vrange").addEventListener("change", () => { scopeZoom.reset("y"); requestDraw(); });  // its scale control (Section 9.8)
+$("vrange").addEventListener("change", () => { scopeZoom.reset("y"); requestDraw("scope"); });  // its scale control (Section 9.8)
 $("span").addEventListener("change", () => {  // the time span: the x view goes, and the points asked for with it
     scopeZoom.reset("x");
     if (synced && scopePixels() !== sentScopePixels) sendScope();
@@ -4105,7 +4105,7 @@ scopePlot.canvas.addEventListener("pointerdown", e => {
     setDraggedTrigger(dragTrig, v);
     dragTrigLastSend = Date.now();
     sendScope();
-    requestDraw();
+    requestDraw("scope");
 });
 
 scopePlot.canvas.addEventListener("pointermove", e => {
@@ -4117,7 +4117,7 @@ scopePlot.canvas.addEventListener("pointermove", e => {
             dragTrigLastSend = now;
             sendScope();
         }
-        requestDraw();
+        requestDraw("scope");
         return;
     }
     if (scopeZoom.active) return;  // the crosshair pointer of Zoom stays
@@ -4148,7 +4148,7 @@ function endTriggerDrag(e) {
     }
     dragTrig = null;
     sendScope();
-    requestDraw();
+    requestDraw("scope");
 }
 scopePlot.canvas.addEventListener("pointerup", endTriggerDrag);
 scopePlot.canvas.addEventListener("pointercancel", endTriggerDrag);

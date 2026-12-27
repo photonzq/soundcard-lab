@@ -134,7 +134,13 @@ const requestDraw = ScmDisplay.scheduler([...RESPONSE_PLOTS, "impulse", "room", 
     if (due.has("impulse")) drawImpulse();
     if (RESPONSE_PLOTS.some(id => due.has(id))) drawResponse(due);
 });
-function redraw() { requestDraw([...RESPONSE_PLOTS, "polar", "nyquist", "time"]); }
+// The time response has its own cursor. Only a result or settings change needs both.
+const FREQUENCY_PLOTS = [...RESPONSE_PLOTS, "polar", "nyquist"];
+function redraw() { requestDraw([...FREQUENCY_PLOTS, "time"]); }
+function moveCursor(index) {
+    cursor = index;
+    requestDraw(FREQUENCY_PLOTS);
+}
 
 // Zooming (interfaces.md, Section 9.8): the plots over frequency share one x view and one list of steps, each with its
 // y of its own; the impulse, the room decay and the loop plot zoom on their own, a Nyquist plot on equal scales. The
@@ -181,10 +187,9 @@ const nyquistUi = NyquistPopup.mount({
     cursor: () => cursor,
     hover: n => {
         if (!result || n === cursor) return;
-        cursor = n;
-        redraw();
+        moveCursor(n);
     },
-    leave: () => { cursor = null; redraw(); },
+    leave: () => moveCursor(null),
     readout: (n, q) => nyquistReadout(n, q),
     empty: () => (result ? "No point with both gain and phase" :
         FraHistory.list().length ? "No measurement shown: pick one in the list" : "No measurement yet"),
@@ -2867,10 +2872,9 @@ for (const {plot} of plots) {
         const next = frequencies.reduce((best, f, n) => Math.abs(Math.log10(f) - target) <
             Math.abs(Math.log10(frequencies[best]) - target) ? n : best, 0);
         if (next === cursor) return;
-        cursor = next;
-        redraw();
+        moveCursor(next);
     });
-    plot.canvas.addEventListener("pointerleave", () => { cursor = null; redraw(); });
+    plot.canvas.addEventListener("pointerleave", () => moveCursor(null));
 }
 
 function connect() {
@@ -3114,10 +3118,9 @@ polarPlot.canvas.addEventListener("pointermove", event => {
         if (d < distance) { distance = d; best = n; }
     });
     if (best === null || best === cursor) return;
-    cursor = best;
-    redraw();
+    moveCursor(best);
 });
-polarPlot.canvas.addEventListener("pointerleave", () => { cursor = null; redraw(); });
+polarPlot.canvas.addEventListener("pointerleave", () => moveCursor(null));
 showLimits();
 // the stored history read (IndexedDB), the old Store's response moved into it, then the list and the plots
 FraHistory.init(onHistoryChange, migrateStored);

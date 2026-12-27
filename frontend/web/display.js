@@ -53,6 +53,9 @@
         }
         function run(now) {
             queued = false;
+            // A resize may have drawn everything via now(). Do not charge an empty frame
+            // against the cap. A request since the resize still uses this callback.
+            if (!dirty.size) return;
             const cap = settings.redraw;
             const wait = cap ? last + 1000 / cap - now : 0;
             // Allow for the browser rounding the frame timestamp. Sleep through long waits,
