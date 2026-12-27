@@ -819,9 +819,32 @@ double bode_ln_coth_half(double x) {
     return std::log1p(emx) - std::log1p(-emx);
 }
 
-// Cell-averaged Bode kernel weight K(m) = (1/pi) * int_{m*du}^{(m+1)*du} ln(coth(x/2)) dx for m >= 0.
-// Reference: H. W. Bode, Network Analysis and Feedback Amplifier Design (Van Nostrand, 1945), Ch. XIV, §14.7,
-// Eq. (14-14), p. 313: phi_min(u0) = (1/pi) * int_{-inf}^{+inf} (dA/du) * ln(coth(|u - u0|/2)) du.
+// Bode's continuous-time gain-phase integral for a causal, stable, minimum-phase transfer function H(jw):
+//
+//   phi_min(w0) = (1/pi) * int_{-inf}^{+inf} (dA/du) * ln(coth(|u - u0| / 2)) du,
+//
+// where u = ln(w) = ln(2*pi*f) is log-frequency in Nepers and A(u) = ln|H(e^u)| is log-magnitude in Nepers
+// (1 Neper = 20 / ln(10) ~= 8.686 dB, so dA/du = (dB/decade) / 20).
+//
+// Physical meaning:
+// - The phase of a minimum-phase system at any frequency w0 is uniquely determined by the log-frequency slope dA/du
+//   of its magnitude response across all frequencies, weighted by the symmetric, strictly positive kernel
+//   K(x) = (1/pi) * ln(coth(|x|/2)).
+// - K(x) peaks logarithmically at x = 0 (local slope dominates) and decays exponentially as (2/pi)*e^{-|x|} away
+//   from w0, with total area int_{-inf}^{+inf} K(x) dx = pi/2. Thus a constant slope dA/du = alpha (20*alpha dB/dec)
+//   yields phi_min = alpha * pi/2 (e.g., -20 dB/dec -> -90 deg, +20 dB/dec -> +90 deg).
+// - Computing this integral on a uniform u = ln(f) grid (rather than a discrete-time real cepstrum at native sample
+//   rate fs) avoids Nyquist-frequency phase warping and resolves multi-decade responses (e.g. 10 Hz..20 kHz) evenly.
+//
+// Numerical discretisation:
+// - A(u) is interpolated piecewise-linearly onto a uniform u-grid with spacing du, giving a piecewise-constant slope
+//   s[k] = (A[k+1] - A[k]) / du on each cell [u_k, u_{k+1}]. Integrating the exact kernel over each cell yields
+//   phi_min(u_j) = sum_k s[k] * K_cell(k - j), evaluated via zero-padded FFT linear convolution.
+// - Original derivation: H. W. Bode, Network Analysis and Feedback Amplifier Design (Van Nostrand, 1945), Ch. XIV,
+//   §14.7, Eq. (14-14), p. 313.
+//
+// Cell-averaged kernel weight K_cell(m) = (1/pi) * int_{m*du}^{(m+1)*du} ln(coth(x/2)) dx for m >= 0
+// (by symmetry, K_cell(-1 - m) = K_cell(m)).
 double bode_cell_weight(int m, double du) {
     if (m == 0) {
         // Near x = 0, coth(x/2) = (2/x)*(1 + x^2/12 - x^4/720 + ...), so
