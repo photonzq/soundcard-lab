@@ -3517,3 +3517,7 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `citation_check/section167.md` | Plan Section 167 as committed. | Note |
 | `citation_check/append_section167.py` | Appends `section167.md` after Section 166, refusing unless Section 166 is the plan's last section and Section 167 is absent. Argument: the plan's path. | Historical |
 | `citation_check/readme_citation_check.py` | This section of the index, appended at its end. Argument: this index's path. | Historical |
+| `citation_check/section167_expm.py` | After the user supplied Moler and Van Loan (2003): Table 391's row 23 with Method 3 confirmed, Section 167.4 down to five open points, and Section 167.6 (the Taylor exponential against SciPy's), in the plan and in `section167.md` alike. Arguments: the plan's path, then `section167.md`'s path. | Historical |
+| `citation_check/companion_eta.py` | Section 167.6's numbers: for the companion matrix of $(s+1)^P$ with $P = 4$, 8 and 12, the largest row and column sums, the spectral radius, SciPy's $\eta_p$, and the squarings of `mat_expm`'s rule and of SciPy's for steps of 0.01, 0.1 and 1. | Check |
+| `citation_check/section167_eta.py` | Section 167.6's repeated-pole sentence replaced by those numbers, in the plan and in `section167.md` alike. Arguments: the plan's path, then `section167.md`'s path. | Historical |
+| `citation_check/readme_citation_expm.py` | These three rows and its own, after `readme_citation_check.py`'s. Argument: this index's path. | Historical |

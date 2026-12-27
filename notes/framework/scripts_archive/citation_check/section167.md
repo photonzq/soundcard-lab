@@ -103,7 +103,7 @@ wrong comment was corrected. No line of code changed.
 | 20 | same, Aberth | Aberth 1973; a port of SciPy's `_aberth` | Crossref; `_filter_design.py` | Imprecise: the step is SciPy's, but SciPy iterates on $e^{1/x}K_{n+1/2}(1/x)$ and raises an error after 50 iterations; Ehrlich 1967 added | Corrected |
 | 21 | `lsq_trf.cpp`, TRF | Branch, Coleman & Li 1999 | Crossref | Holds | None |
 | 22 | same, Jacobi | Hestenes 1958; GSL and LAPACK as implementations | Crossref; `svd.c`; `dgsvj0.f` | Imprecise: GSL is Nash's sorting variant with half-angle formulas; LAPACK shares the tangent formula but pivots and uses other tolerances; Rutishauser's title and DOI added; the overflow bound restated as 1.3e154 | Corrected |
-| 23 | `pz_fit.cpp`, `mat_expm` | Moler & Van Loan 2003, Method 3; SciPy `expm` as the counterpart; "14-term" | Crossref; `_matfuncs.py` | Imprecise: SciPy uses Al-Mohy & Higham's Padé algorithm; the series has 15 terms (degree 14); the method number was not read in the paper | Corrected |
+| 23 | `pz_fit.cpp`, `mat_expm` | Moler & Van Loan 2003, Method 3; SciPy `expm` as the counterpart; "14-term" | Crossref; the paper; `_matfuncs.py` and `_matfuncs_expm.c` | Imprecise: Method 3 is scaling and squaring (the paper's Section 3); SciPy uses Al-Mohy & Higham's Padé algorithm, now in C; the series has 15 terms (degree 14) | Corrected (Section 167.6) |
 | 24 | same, step response | Van Loan 1978, the block exponential | Crossref; the code | Holds | None |
 | 25 | `room_acoustics.cpp`, Lundeby | Acustica 81(4), 344–355, 1995; pyrato `intersection_time_lundeby` | A search record; `edc.py` | Imprecise: the same steps with other settings (first window, fit ranges, stop rule) | Corrected |
 | 26 | same, Schroeder | JASA 37(3), 409–412, 1965; pyrato `energy_decay_curve_truncation`; pyroomacoustics `measure_rt60` | Crossref; `edc.py`; `rt60.py` | Imprecise: the compensated curve is pyrato's `energy_decay_curve_lundeby`, whereas `energy_decay_curve_truncation` has no compensation and pyroomacoustics integrates the whole record | Corrected |
@@ -114,13 +114,12 @@ wrong comment was corrected. No line of code changed.
 *Table 391. The citations of the DSP code's comments, each read against its source: the claim, what was read, the
 verdict, and what was done (sources in Section 167.1; the corrected comments in the files of the first column).*
 
-### 167.4 Six points rest on what could not be read
+### 167.4 Five points rest on what could not be read
 
-Six points could not be confirmed against a primary source, and the corrected comments now say so where it matters:
+Five points could not be confirmed against a primary source, and the corrected comments now say so where it matters:
 
 - Knuth's TwoSum as Theorem B of §4.2.2: the book was not seen. Ogita, Rump and Oishi credit TwoSum to Knuth (their
   Algorithm 3.1), and other sources name Theorem B.
-- Moler and Van Loan's numbering of scaling and squaring as Method 3: the paper was not read.
 - The digits Annex E of IEC 61672-1 prints: only the contents list was available.
 - The pages of Thiele's Part II.
 - Kirkeby and Nelson's 1999 paper, which pyfar cites for its formula.
@@ -133,3 +132,33 @@ Comment lines changed in `engine/src/correlation.cpp`, `fra.cpp`, `generator.cpp
 `gateway/src/filter_design.cpp`, `fra_calc.cpp`, `lsq_trf.cpp`, `measure.cpp`, `pz_fit.cpp`, `room_acoustics.cpp` and
 `sti.cpp`. The diff holds no other line, so the build and the runnable package need no refresh. The scripts that
 fetched the sources and recomputed the numbers are in `scripts_archive/citation_check/`.
+
+### 167.6 The Taylor exponential is not better than SciPy's; its extra squarings are the open question
+
+The user then supplied Moler and Van Loan's paper and asked whether `mat_expm` is better than SciPy's `expm`. The paper
+confirms that Method 3 is scaling and squaring (its Section 3), with the scaled exponential taken from either a Taylor
+or a Padé approximant; its own rule scales until $\lVert A\rVert/2^s \le 1$. Its Table 1 compares the two at equal
+accuracy: Padé needs about half the work of Taylor when $\lVert A\rVert$ is small, and the advantage shrinks as the
+scaling grows. The same section names the rounding of the squarings as the method's weakest point: a computed square
+errs relative to $\lVert R\rVert^2$, not to $\lVert R^2\rVert$, which matters when $R$ is far from normal.
+
+SciPy's `expm` follows Al-Mohy and Higham (2009). It chooses a Padé degree of 3, 5, 7, 9 or 13 from
+$\eta_p = \lVert A^p\rVert_1^{1/p}$, scales to $\theta_{13} = 4.25$, and adds squarings only where its bound asks for
+them (`pick_pade_structure_d` in `scipy/linalg/src/batched_linalg/_matfuncs_expm.c`; the Python file
+`scipy/linalg/_matfuncs.py` only calls it). The repository's routine scales by the largest row sum to $1/4$ and sums
+the Taylor series to degree 14. Its truncation, $7.2\times10^{-22}$ at most, lies far below rounding, so truncation is
+not where it loses. It loses in the squarings: it takes about $\log_2(4.25/0.25) \approx 4$ more of them when $\eta_p$
+is close to $\lVert A\rVert$, and many more for the companion matrices of `pz_time_response`, whose $\eta_p$ lies far
+below $\lVert A\rVert$. The gap is widest for the repeated poles that send the step response down this path. The
+companion matrix of $(s+1)^8$ has a largest row sum of $2^8 - 1 = 255$ and a spectral radius of 1, while SciPy's
+$\eta_8$ and $\eta_{10}$ are 4.9 and 4.0. At a step of 0.1 in its time unit the routine therefore squares 7 times where
+SciPy squares none, and at a step of 1, 10 times against 1 (before SciPy's correction;
+`scripts_archive/citation_check/companion_eta.py`, which also gives $P = 4$ and 12). The extra matrix products cost
+nothing that matters for the few poles of a fit. The routine's only advantages are that it needs no linear solve and
+no norm estimates.
+
+So the answer is no: for a general matrix SciPy's algorithm is the better one, by the paper's own comparison and by its
+scaling. Whether the extra squarings cost visible accuracy in the step responses is not known, because no comparison
+was run. The marching of the state by one transition matrix per sample is what the paper's update describes for
+EigTool's graph of $\lVert e^{tA}\rVert$ (its Section 12): the errors are the approximant's truncation and the rounding
+of the repeated products. The comments of `mat_expm` and `pz_time_response` now say this.

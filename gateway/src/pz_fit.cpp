@@ -1489,11 +1489,18 @@ std::vector<double> mat_mul_sq(const std::vector<double>& a, const std::vector<d
 }
 
 // Matrix exponential exp(A) for small n x n real matrices by scaling and squaring with the Taylor series through degree
-// 14 (15 terms) (Method 3 of C. Moler & C. Van Loan, "Nineteen Dubious Ways to Compute the Exponential of a Matrix,
-// Twenty-Five Years Later", SIAM Review 45(1), 3-49, 2003, doi:10.1137/S00361445024180). SciPy's `scipy.linalg.expm`
-// (https://github.com/scipy/scipy/blob/main/scipy/linalg/_matfuncs.py) computes the same function by another
-// algorithm, scaling and squaring with Pade approximants whose degree it chooses from the norm (A. H. Al-Mohy &
-// N. J. Higham, SIAM J. Matrix Anal. Appl. 31(3), 970-989, 2009, doi:10.1137/09074721X, as its docstring says).
+// 14 (15 terms): Method 3 of C. Moler & C. Van Loan, "Nineteen Dubious Ways to Compute the Exponential of a Matrix,
+// Twenty-Five Years Later", SIAM Review 45(1), 3-49, 2003, doi:10.1137/S00361445024180, Section 3, which takes
+// exp(A/2^s) from either a Taylor or a Pade approximant. That section's Table 1 finds Pade about half the work of
+// Taylor for the same accuracy when ||A|| is small, and it calls the rounding of the squarings "the method's weakest
+// point".
+// SciPy's `scipy.linalg.expm` uses another algorithm (A. H. Al-Mohy & N. J. Higham, SIAM J. Matrix Anal. Appl. 31(3),
+// 970-989, 2009, doi:10.1137/09074721X): a Pade degree of 3, 5, 7, 9 or 13 chosen from ||A^p||_1^(1/p), and scaling to
+// theta_13 = 4.25 (`pick_pade_structure_d` in
+// https://github.com/scipy/scipy/blob/main/scipy/linalg/src/batched_linalg/_matfuncs_expm.c, called from
+// scipy/linalg/_matfuncs.py). This routine takes about log2(4.25 / 0.25) ~= 4 more squarings than SciPy's when
+// ||A^p||^(1/p) is near ||A||, and many more for a non-normal companion matrix, whose ||A^p||^(1/p) lies far below
+// ||A|| (10 against 1 for the companion matrix of (s + 1)^8 at a step of 1; framework_plan.md, Section 167.6).
 // Scaling by 2^-s so that ||A * 2^-s||_inf <= 1/4 (norm1 below holds the largest row sum) leaves the truncated
 // remainder at sum_{k>=15} (1/4)^k / k! = 7.2e-22, led by (1/4)^15 / 15! = 7.1e-22, far below eps; squaring s times
 // recovers exp(A) = (exp(A * 2^-s))^(2^s).
@@ -1691,7 +1698,9 @@ PzTimeResult pz_time_response(double gain, double delay, const std::vector<std::
         //   3. Augment to the (P+1) x (P+1) block matrix A_aug = [[A, B], [0, 0]], whose exponential satisfies
         //        exp(A_aug * u) * [0..0, 1]^T = [int_0^u exp(A * v) B dv; 1]
         //      and exp(A_aug * u) * [B; 0] = [exp(A * u) B; 0]. Marching a single transition matrix Phi(dt) thus
-        //      advances both the exact impulse state x_imp and exact step-integral state z_step simultaneously.
+        //      advances both the exact impulse state x_imp and exact step-integral state z_step simultaneously. The
+        //      same marching by one exp(hA) is how EigTool draws ||exp(tA)|| (Moler & Van Loan 2003, Section 12): its
+        //      errors are the approximant's truncation and the rounding of the repeated products.
         const double w_scale = max_mod > 1e-12 ? max_mod : 1.0;
         std::vector<cplx> ps_s(P), zs_s(Z);
         for (size_t k = 0; k < P; ++k) ps_s[k] = ps[k] / w_scale;
