@@ -464,7 +464,11 @@ void corr_rows(Corr* c, float* values) {
                 c->spec[2 * k + 1] = 0.0;
             }
         } else if (phat) {
-            // unit magnitude; a bin far below the largest carries no phase worth keeping (spectrum.cpp)
+            // Generalized Cross-Correlation with Phase Transform (GCC-PHAT: C. H. Knapp & G. C. Carter, "The
+            // Generalized Correlation Method for Estimation of Time Delay", IEEE Trans. Acoust., Speech, Signal
+            // Process. ASSP-24(4), 320-327, 1976, doi:10.1109/TASSP.1976.1162830): normalises each cross-spectrum bin
+            // to unit magnitude G_ab / |G_ab| (pre-whitening so a pure delay becomes a sharp impulse regardless of
+            // signal coloration); bins below 1e-12 of max|G_ab| carry no usable phase and are zeroed.
             double big = 0.0;
             for (uint32_t k = 0; k < bins; ++k) {
                 c->buf[k] = std::hypot(row.acc[2 * k], row.acc[2 * k + 1]);

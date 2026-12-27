@@ -27,7 +27,11 @@ static bool regularised_divide(double* X, const double* Y, uint32_t n_fft, doubl
     double xmax = 0.0;
     for (size_t k = 0; k < bins; ++k) xmax = std::fmax(xmax, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
     if (!(xmax > 0.0 && std::isfinite(xmax))) return false;
-    // This solves the per-bin problem min_H |X H - Y|^2 + eps |H|^2. In the noiseless case Y = H_true X,
+    // Frequency-domain Tikhonov-regularised (Wiener) deconvolution for swept-sine and periodic stimuli
+    // (cf. A. Farina, "Simultaneous Measurement of Impulse Response and Distortion with a Swept-Sine Technique", 108th
+    // AES Convention, 2000, Preprint 5093; A. Novak, P. Lotton & L. Simon, "Synchronized Swept-Sine: Theory,
+    // Application, and Implementation", J. Audio Eng. Soc. 63(10), 786-798, 2015, doi:10.17743/jaes.2015.0071).
+    // Solves per bin: min_H |X H - Y|^2 + eps |H|^2 -> H = Y conj(X) / (|X|^2 + eps). In the noiseless case Y = H_true X,
     // the result is H_true times |X|^2/(|X|^2 + eps). Weak reference bins shrink toward zero, and the
     // higher penalty outside the requested band suppresses those bins without a hard frequency cut.
     // Even a unity loopback therefore gives a band-limited impulse with tails on both sides of zero.

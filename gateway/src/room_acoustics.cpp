@@ -82,11 +82,13 @@ struct Lundeby {
     bool reached = false;     // the decay reached the noise inside the response
 };
 
-// Lundeby's iteration (framework_plan.md, Section 47): the noise level from the response's last tenth, a line fitted to
-// the envelope from its peak to 10 dB above the noise, their crossing; then, five times at most, intervals of a fifth
-// of the time the line takes to fall 10 dB, the noise from 10 dB below the crossing (at least the last tenth), the late
-// decay fitted from 5 to 25 dB above the noise, and the new crossing, until it moves by less than an interval. Past the
-// crossing the energy is that of the late line's exponential.
+// Lundeby noise-floor and truncation-point estimator (A. Lundeby, T. E. Vigran, H. Bietz & M. Vorlander,
+// "Uncertainties of Measurements in Room Acoustics", Acustica 81(4), 344-355, 1995; framework_plan.md, Section 47):
+// estimates the background noise floor from the tail's last tenth, fits a decay line from the peak down to 10 dB above
+// the noise to locate the initial crossing, then refines up to 5 times using averaging windows of 1/5 the time to fall
+// 10 dB, noise averaged starting 10 dB below the crossing (at least the last tenth), and late decay fitted over
+// 5..25 dB above the noise until the crossing shifts by less than one window. Beyond the crossing, the truncated tail
+// energy and its first time moment are compensated analytically from the fitted exponential decay.
 Lundeby lundeby(const std::vector<double>& e, double fs, double bandwidth_hz) {
     Lundeby L;
     const size_t n = e.size();
@@ -193,7 +195,9 @@ RoomBand room_band(const std::vector<double>& e, double fs, double bandwidth_hz,
     b.inr_db = L.start_db - L.noise_db;
     b.crossing_ms = 1000.0 * static_cast<double>(L.crossing) / fs;
     if (!L.reached) b.note = "the decay does not reach the noise inside the record";
-    // Schroeder's backward integration up to the crossing, plus the compensation
+    // Schroeder's backward energy integration (M. R. Schroeder, "New Method of Measuring Reverberation Time",
+    // J. Acoust. Soc. Am. 37(3), 409-412, 1965, doi:10.1121/1.1909343; ISO 3382-1:2009):
+    // E(t) = int_t^{t_cross} h^2(u) du + E_tail_comp, where E_tail_comp is Lundeby's analytical tail integral.
     const size_t nc = std::max<size_t>(1, std::min(L.crossing, e.size()));
     std::vector<double> E(nc);
     double acc = L.compensation;

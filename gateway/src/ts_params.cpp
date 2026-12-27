@@ -1,4 +1,11 @@
 // Loudspeaker Thiele-Small parameter extraction (ts_params.h; notes/framework/framework_plan.md, Section 49).
+//
+// Core small-signal transducer equations follow A. N. Thiele, "Loudspeakers in Vented Boxes", J. Audio Eng. Soc.
+// 19(5), 382-392 & 19(6), 471-483 (1971), and R. H. Small, "Direct-Radiator Loudspeaker System Analysis", J. Audio
+// Eng. Soc. 20(5), 383-395 (1972): motional parallel RLC resonance Z_mot = R_es / (1 + j Q_ms (f/f_s - f_s/f)),
+// added-mass / closed-box Tier-2 extraction of M_ms, C_ms, R_ms, V_as, Bl, and half-space (2*pi sr) reference
+// efficiency eta_0 = 4 pi^2 f_s^3 V_as / (c_0^3 Q_es). High-frequency voice-coil eddy-current losses are modelled by
+// the standard parallel R_2 || j*w*L_2 (LR-2) branch in series with R_e + j*w*L_e.
 #include "ts_params.h"
 
 #include <algorithm>

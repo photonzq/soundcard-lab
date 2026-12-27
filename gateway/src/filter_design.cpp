@@ -121,9 +121,14 @@ static void bessel_y(int n, cplx x, cplx* f, cplx* fp) {
     *fp = d;
 }
 
-// Double-double numbers (a value as an unevaluated sum hi + lo) for the Newton polish: y_n evaluated this way is
-// accurate to about eps^2 of its terms, so that the zeros come out as accurate as SciPy's (which are correct to about
-// 2e-16 relative); in plain double precision the polynomial's rounding would leave them about 1e-13 off.
+// Double-double arithmetic (a value held as an unevaluated non-overlapping sum hi + lo, ~106 bits of significand) for
+// the Newton polish of Bessel polynomial zeros: evaluating y_n in double-double suppresses catastrophic cancellation so
+// polished roots match SciPy's accuracy (~2e-16 relative; plain double loses ~3 digits near n = 8).
+// Algorithms:
+// - dd_two_sum: Knuth's error-free TwoSum (D. E. Knuth, The Art of Computer Programming, Vol. 2, §4.2.2, Theorem B).
+// - dd_mul: FMA-accelerated TwoProd (T. J. Dekker, "A Floating-Point Technique for Extending the Available Precision",
+//   Numer. Math. 18(3), 224-242, 1971, doi:10.1007/BF01397083), where std::fma(a.hi, b, -a.hi*b) gives the exact
+//   rounding error of a.hi * b in a single instruction.
 struct DD {
     double hi, lo;
 };
@@ -164,9 +169,13 @@ static cplx bessel_y_dd(int n, cplx x) {
 static bool bessel_zeros(int n, std::vector<cplx>* out) {
     std::vector<cplx> x = campos_zeros(n);
     const size_t N = x.size();
-    // _aberth: simultaneous Newton steps with the zeros' repulsion, all from the previous iterate, until every step is
-    // at most 1e-15 or 50 iterations (the polynomial's rounding may keep the last steps just above 1e-15; the Newton
-    // polish below settles them).
+    // Aberth-Ehrlich simultaneous root-finding iteration (O. Aberth, "Iteration Methods for Finding all Zeros of a
+    // Polynomial Simultaneously", Math. Comp. 27(122), 339-344, 1973, doi:10.1090/S0025-5718-1973-0329236-7; open-source
+    // port of SciPy `scipy.signal._filter_design._aberth`,
+    // https://github.com/scipy/scipy/blob/main/scipy/signal/_filter_design.py): applies Newton steps alpha_k = -y/y'
+    // damped by electrostatic repulsion beta_k = sum_{j != k} 1 / (x_k - x_j) from the other root estimates, giving
+    // cubic convergence for simple zeros until every step <= 1e-15 or 50 iterations (the double-double Newton polish
+    // below removes remaining double-precision polynomial rounding).
     std::vector<cplx> alpha(N), beta(N);
     for (int it = 0; it < 50; ++it) {
         bool small = true;

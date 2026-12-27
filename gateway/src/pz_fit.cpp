@@ -1485,7 +1485,12 @@ std::vector<double> mat_mul_sq(const std::vector<double>& a, const std::vector<d
     return c;
 }
 
-// Matrix exponential exp(A) for small n x n real matrices via scaling-and-squaring + 14-term Taylor series.
+// Matrix exponential exp(A) for small n x n real matrices via scaling-and-squaring with a 14-term Taylor series
+// (Method 3 of C. Moler & C. Van Loan, "Nineteen Dubious Ways to Compute the Exponential of a Matrix, Twenty-Five Years
+// Later", SIAM Review 45(1), 3-49, 2003, doi:10.1137/S00361445024180; cf. SciPy `scipy.linalg.expm`,
+// https://docs.scipy.org/doc/scipy/reference/generated/scipy.linalg.expm.html).
+// Scaling by 2^-s so ||A * 2^-s||_inf <= 1/4 bounds the truncated remainder by (1/4)^15 / 15! ~= 7.1e-22 << eps_double;
+// repeated squaring s times recovers exp(A) = (exp(A * 2^-s))^(2^s).
 std::vector<double> mat_expm(std::vector<double> a, size_t n) {
     double norm1 = 0.0;
     for (size_t i = 0; i < n; ++i) {
@@ -1670,7 +1675,17 @@ PzTimeResult pz_time_response(double gain, double delay, const std::vector<std::
             out.step[i] = s_val.real();
         }
     } else {
-        // Repeated or nearly-repeated poles: exact controllable-canonical state-space matrix exponential.
+        // Repeated or nearly-repeated poles (where direct partial-fraction residues blow up): exact continuous-time
+        // propagation via a frequency-normalised controllable-canonical state-space model and Van Loan's augmented
+        // matrix exponential (C. Van Loan, "Computing Integrals Involving the Matrix Exponential", IEEE Trans. Autom.
+        // Control 23(3), 395-404, 1978, doi:10.1109/TAC.1978.1101743):
+        //   1. Scale frequency by w_scale = max|p_k| so the companion denominator den_c(s') stays O(1) without overflow.
+        //   2. Realise H(s') - d0 = C (s' I - A)^{-1} B with A the P x P companion matrix of den_c and B = e_P:
+        //      impulse response h(t) = w_scale * C * exp(A * w_scale * t) * B.
+        //   3. Augment to the (P+1) x (P+1) block matrix A_aug = [[A, B], [0, 0]], whose exponential satisfies
+        //        exp(A_aug * u) * [0..0, 1]^T = [int_0^u exp(A * v) B dv; 1]
+        //      and exp(A_aug * u) * [B; 0] = [exp(A * u) B; 0]. Marching a single transition matrix Phi(dt) thus
+        //      advances both the exact impulse state x_imp and exact step-integral state z_step simultaneously.
         const double w_scale = max_mod > 1e-12 ? max_mod : 1.0;
         std::vector<cplx> ps_s(P), zs_s(Z);
         for (size_t k = 0; k < P; ++k) ps_s[k] = ps[k] / w_scale;
