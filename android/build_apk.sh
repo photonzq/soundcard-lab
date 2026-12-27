@@ -88,6 +88,10 @@ javac -source 8 -target 8 -bootclasspath "$platform" -encoding UTF-8 -Xlint:-opt
 
 echo "== the manifest and the pages"
 cp -r "$root/frontend/web" "$work/assets/web"
+# Steinberg's ASIO Compatible logo only in a build whose engine offers ASIO drivers, as the computers' packages do (top
+# CMakeLists.txt), since Steinberg's usage guidelines bind the logo to ASIO-compatible products (framework_plan.md,
+# Section 110.19); the Android engine has no ASIO, so the APK leaves the logo out (the user's choice).
+rm -f "$work/assets/web/asio-compatible-logo.png"
 # The licences of the program and of what it carries, copied unchanged into the pages' licenses folder with an index,
 # which the Settings dialog links and the gateway serves at /static/licenses/ (framework_plan.md, Section 166.8, the
 # user's choice). The Android build carries PFFFT: its presets turn ENGINE_PFFFT and GATEWAY_PFFFT on.
