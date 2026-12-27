@@ -1,0 +1,2 @@
+| `android_port/section159_25.md` | Plan Section 159.25 as committed, inserted by `insert_subsection159.py`: the tolerance of Section 159.22 on the test phone in shared mode (no packet dropped, the largest stamp step 7.18 ms), the runs of exact zeros on the raw shared input, the raw mode the page drops and the exclusive mode it stops offering on Android, with the choices. | Historical |
+| `android_port/readme_rows_159_25.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
