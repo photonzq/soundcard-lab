@@ -4,10 +4,10 @@ The APK's licences leave zlib's text out, since its HDF5 links Android's own `li
 but `licenses/README.txt`, which names each text and which the pages copy unchanged, still had the line
 "zlib-LICENSE.txt zlib (zlib licence): HDF5's deflate compression". The user asked for that to be fixed at once.
 
-**The fix (336bf330).** `packaging/web_licenses.cmake` removes that line from the pages' copy of `README.txt` where zlib's text
-stays out (`WITH_ZLIB` off, or the eighth argument of its functions false), after the copy; every other line, and the
-copy wherever zlib's text is in, stay as they are. The computers' packages, whose `licenses/` folder the top
-`CMakeLists.txt` installs with zlib's text, and their pages are unchanged.
+**The fix (336bf330).** `packaging/web_licenses.cmake` removes that line from the pages' copy of `README.txt` where
+zlib's text stays out (`WITH_ZLIB` off, or the eighth argument of its functions false), after the copy; every other
+line, and the copy wherever zlib's text is in, stay as they are. The computers' packages, whose `licenses/` folder
+the top `CMakeLists.txt` installs with zlib's text, and their pages are unchanged.
 
 **The check.** Run as a script on the Linux test computer with `-DWITH_PFFFT=ON -DWITH_HDF5=ON`: with
 `-DWITH_ZLIB=OFF` the folder held 14 texts, none of them zlib's, and its `README.txt` 50 lines, the zlib line gone and
