@@ -221,6 +221,20 @@ async def run_check(fra_check_bin, out_dir):
             await cdp.frames(2)
             await shot(cdp, out_dir / "step_with_pz_overlay.png", "#fra-time-panel")
 
+            # 2b. Move pointer over t ~ 1.0 ms (peak overshoot) and verify cursor/marker readout.
+            pt = await cdp.js(
+                "(() => { const r = timePlot.canvas.getBoundingClientRect();"
+                " const frac = (1.0 - timeViewRange.t0) / (timeViewRange.t1 - timeViewRange.t0);"
+                " return {x: r.left + timePlot.m.l + frac * timePlot.pw, y: r.top + timePlot.m.t + timePlot.ph * 0.5}; })()"
+            )
+            await cdp.mouse("mouseMoved", pt["x"], pt["y"])
+            await cdp.frames(3)
+            cur = await cdp.js("document.getElementById('fra-time-cursor').textContent")
+            check("pointer hover updates marker readout near peak", "1.00" in cur and "1.44" in cur and "fit #1" in cur, cur)
+            await shot(cdp, out_dir / "step_cursor.png", "#fra-time-panel")
+            await cdp.mouse("mouseMoved", 2, 2)
+            await cdp.frames(2)
+
             # 3. Switch View to Impulse response (both solid IFFT and dashed pz_fit in 1/s).
             await cdp.js("document.getElementById('fra-time-kind').value = 'impulse'; "
                          "document.getElementById('fra-time-kind').dispatchEvent(new Event('change'));")

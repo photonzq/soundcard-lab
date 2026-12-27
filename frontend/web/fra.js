@@ -3685,11 +3685,20 @@ function drawTimeResponse() {
                 const d = Math.abs(s.t[i] - timeCursorMs);
                 if (d < bestD) { bestD = d; best = i; }
             }
-            return (series.length > 1 ? s.label + " " : "") + fnum(s.y[best], 5, 3, true);
+            const vy = s.y[best];
+            if (Number.isFinite(vy)) {
+                c.fillStyle = s.colour;
+                c.beginPath();
+                c.arc(p.m.l + xpos(s.t[best]), p.m.t + ypos(vy), 3, 0, 2 * Math.PI);
+                c.fill();
+            }
+            return (series.length > 1 ? s.label + " " : "") + fnum(vy, 5, 3, true);
         });
-        putHtml(el("time-cursor"), fnum(timeCursorMs / displayMs, 5, 2, true) + " " + timeAxis.unit + ": " + vals.join(" · ") + " " + unit);
+        putHtml(el("time-cursor"), fnum(timeCursorMs / displayMs, 5, 3, true) + " " + timeAxis.unit + ": " + vals.join(" · ") + " " + unit);
+        put(el("time-cursor"), "title", el("time-cursor").textContent);
     } else {
         putHtml(el("time-cursor"), "");
+        put(el("time-cursor"), "title", "");
     }
     p.unclip();
     p.frame(timeAxis.unit, unit);
@@ -3726,7 +3735,7 @@ function saveTimeCsv() {
 
 if (timePlot.canvas) {
     timePlot.canvas.addEventListener("pointermove", event => {
-        if (!timeViewRange) return;
+        if (!timeViewRange || timeZoom.drag) return;
         const rect = timePlot.canvas.getBoundingClientRect();
         const x = event.clientX - rect.left - timePlot.m.l;
         if (x < 0 || x > timePlot.pw) { timeCursorMs = null; requestDraw("time"); return; }
