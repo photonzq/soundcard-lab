@@ -13,7 +13,10 @@ constexpr double kPi = 3.14159265358979323846;
 //   b = (1 / (1 - D)) * [f_r^2 + (f_L^2 * f_H^2) / f_r^2 - D * (f_L^2 + f_H^2)],  c = f_L^2 * f_H^2,
 //   f_1 = sqrt((-b - sqrt(b^2 - 4c)) / 2) ~= 20.598997 Hz,  f_4 = sqrt((-b + sqrt(b^2 - 4c)) / 2) ~= 12194.217 Hz,
 //   f_2 = ((3 - sqrt(5)) / 2) * f_A ~= 107.65265 Hz,        f_3 = ((3 + sqrt(5)) / 2) * f_A ~= 737.86223 Hz.
-// The printed Annex E nominal values are kept as compile-time constexpr constants to match IEC 61672-1 and meters_checks.
+// The constants below are these expressions' values rounded to eight significant figures (within 1.3e-8 of them,
+// 1.5e-7 dB in the weighting from 10 Hz to 20 kHz); they stay literal so that meters_checks compares the same numbers
+// (framework_plan.md, Section 167). Annex E's own printed digits were not seen: only the standard's contents list,
+// which names Annex E and clause 5.8, was read.
 constexpr double kF1 = 20.598997, kF2 = 107.65265, kF3 = 737.86223, kF4 = 12194.217;
 // IEC 61672-1:2013, §5.8: nominal exponential time-weighting constants, Fast = 0.125 s (125 ms) and Slow = 1.0 s.
 constexpr double kTauFast = 0.125, kTauSlow = 1.0;

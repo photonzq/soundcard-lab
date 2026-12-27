@@ -45233,3 +45233,139 @@ zlib-ng's. Every text compared was byte for byte its source, the renamed Markdow
 its own with PFFFT, as the Android build will call it, wrote the app's 11 texts and the index, PFFFT's licence
 byte for byte. Both package checks now expect the folder's index, its README and CivetWeb's renamed text, and the
 Windows check also expects the ASIO SDK's licence there. No package was built or run for this change.
+
+## 167. The citations in the DSP code's comments, checked against the papers and the code they name
+
+Three commits on main, a39b2600, a8e2a7f2 and 8a355c19, added citations to the comments of the engine's and the
+gateway's signal-processing code: papers, standards, books, and open-source files said to implement the same
+algorithm. a39b2600 also replaced several written constants by their computation. The commit messages call the
+citations verified. The user asked for an independent check of each one: whether the bibliographic data are right,
+whether the algorithm in the repository matches the cited implementation, and, for a39b2600, whether each computed
+constant equals the one it replaced. The user then asked that the imprecise citations be fixed. The check also covers
+the references that the FRA minimum-phase commits of the day before (46dd81e9, 430906b9, 6bb6f591, b1666f04 and
+49bd76ca) put into `gateway/src/fra_calc.cpp`, because 8a355c19 edits that block too.
+
+### 167.1 Each claim was read against its source, not against the comment's summary of it
+
+The bibliographic data of the fifteen cited works that have a DOI were taken from Crossref, with no personal data in
+the requests. All fifteen match in authors, title, journal, volume, issue, pages and year. The cited open-source files
+were fetched from their main branches and read function by function:
+
+- pyroomacoustics `experimental/localization.py` and `experimental/rt60.py`;
+- pyfar `dsp/dsp.py` and pyrato `edc.py`;
+- QD's `include/qd/inline.h` and `dd_inline.h`;
+- GSL's `linalg/svd.c`, Reference-LAPACK's `dgesvj.f`, `dgsvj0.f` and `dlahqr.f`, and EISPACK's `hqr.f`;
+- SciPy's `linalg/_matfuncs.py` and `signal/_filter_design.py`;
+- S. Vigna's `splitmix64.c`.
+
+Books and papers were read wherever the cited page could be reached:
+
+- Abramowitz and Stegun's p. 887, from a page scan, and the start of Table 25.4, from the Internet Archive's text of
+  the 1968 printing;
+- Bode's Chapter XIV, from the Internet Archive's text of the Digital Library of India's scan of the 1945 edition;
+- the SplitMix paper's Fig. 16 on p. 465, Åström and Murray's chapter PDF (v3.1.5), Bechhoefer's arXiv version, and
+  Ogita, Rump and Oishi's preprint;
+- the contents list of IEC 61672-1:2013, from VDE's preview.
+
+Web pages were read too: the AIJ benchmark A-21, DLMF §3.5, the two arXiv abstracts, Stafford's post, D. H. Bailey's
+software page, and the MATLAB, SciPy and REW pages. The AES e-library and Ingenta refuse automated reading, so their
+records were taken from search results. The constants were recomputed in double precision and compared with SciPy
+(`scripts_archive/citation_check/constants_check.py`).
+
+### 167.2 The constants a39b2600 computes equal the old ones, except two that were wrong
+
+$\sqrt{2}$ and $1/\sqrt{17}$, now computed at startup, are bit for bit the literals they replaced. The 4-point
+Gauss–Legendre nodes and weights from the closed forms $x = \pm\sqrt{(15 \mp 2\sqrt{30})/35}$ and
+$w = (18 \pm \sqrt{30})/36$ differ from the old literals by at most one unit in the last place. The closed forms round
+to the double nearest the exact value except for the inner weight, which lands one unit above it; the old literals had
+the inner node and the outer weight one unit off. The ENBW factors $1/4$, $1/8$, $3/32$ and $5/64$ are exact and
+unchanged.
+
+The A-weighting poles from Annex E's expressions are 20.59899706, 107.65264864, 737.86223074 and 12 194.21714800 Hz.
+The constants 20.598997, 107.65265, 737.86223 and 12 194.217 are those values to eight significant figures: the largest
+relative difference is $1.3\times10^{-8}$, which moves the normalised weighting by at most $1.5\times10^{-7}$ dB from
+10 Hz to 20 kHz.
+
+The lock-in's settling factors are the exception. The time for $n$ cascaded first-order sections to reach 99 % of a
+step, counted in time constants, is the 0.99 quantile of the Erlang($n$, 1) distribution. SciPy's `gamma.ppf(0.99, n)`
+gives 4.605170185988, 6.638352067994, 8.405946914885 and 10.045117514832 for $n = 1$ to 4, and the Newton solution
+that a39b2600 put in agrees with these within $2\times10^{-15}$. The old literals for three and four poles,
+8.405947762 and 10.04512069, were $8.5\times10^{-7}$ and $3.2\times10^{-6}$ too large: at those times the step
+response stands at $1 - 0.0099999933$ and $1 - 0.0099999767$ instead of $1 - 0.01$. So a39b2600 shortened the
+reported settling time for three and four poles by $1.0\times10^{-7}$ and $3.2\times10^{-7}$ of itself. Its message
+does not mention this correction. No user will see it at the displayed precision.
+
+The other numbers in the new comments hold:
+
+- $10\log_{10}2 = 3.0102999566$ dB, and $10^{-3.0103/20}$ differs from $1/\sqrt{2}$ by $5\times10^{-9}$ of itself.
+  Keeping 3.0103 is needed: `gateway/checks/gen_check.cpp` compares `gfd_gaussian_sigma` to $10^{-10}$ with values
+  from `frontend/scm_client/input_filter.py`, which uses $10^{-3.0103/20}$.
+- The speech-shaped noise's band-pass peaks at $\sqrt{150 \cdot 500} = 273.86$ Hz.
+- The exceptional shift's quadratic $\lambda^2 - \tfrac{3}{2} s\lambda + s^2$ has the roots $(3 \pm j\sqrt{7})s/4$,
+  of modulus $s$.
+- The matrix exponential's Taylor remainder at $\lVert A\rVert \le 1/4$ is $7.2\times10^{-22}$. Its leading term is
+  $(1/4)^{15}/15! = 7.1\times10^{-22}$.
+- SplitMix64's increment 0x9E3779B97F4A7C15 is $\lfloor 2^{64}/\varphi \rfloor$.
+
+### 167.3 Eleven of the twenty-nine claims hold, fourteen were imprecise and four were wrong
+
+Table 391 lists each claim, what was read for it, the verdict and the outcome. A claim counts as imprecise when it names
+a counterpart as "the implementation" although that counterpart differs in settings or in method, or when it cites a
+correct paper for something the paper is not about. Four claims were wrong: the SplitMix64 attribution, the salts
+called odd, the masking table's lower limit of 46 dB, and Bode's section and equation number. Every imprecise or
+wrong comment was corrected. No line of code changed.
+
+| # | Code | Claim | Read | Verdict | Outcome |
+|---|---|---|---|---|---|
+| 1 | `correlation.cpp`, GCC-PHAT | Knapp & Carter, IEEE Trans. ASSP 24(4), 320–327, 1976 | Crossref | Holds | None |
+| 2 | same | pyroomacoustics `tdoa(..., phat=True)` as the implementation | `localization.py` | Imprecise: it divides the two spectra of one record by their magnitudes, averages nothing and does not guard empty bins; this equals $G_{ab}/\lvert G_{ab}\rvert$ only for one record | Corrected |
+| 3 | `fra.cpp`, regularised division | Farina 2000 and Novak et al. 2015 for the division, called "(Wiener)" | Crossref; the AES record of preprint 5093 | Imprecise: the citations are right but are about the stimuli; a fixed fraction of $\max\lvert X\rvert^2$ makes the division Tikhonov's, not Wiener's | Corrected |
+| 4 | same | pyfar `regularized_spectrum_inversion` and `deconvolve` | `dsp.py` | Imprecise: the same formula, the same normalisation to $\max\lvert X\rvert^2$ and 1 outside the band; pyfar's default is $10^{-10}$ inside (here $10^{-8}$) with a half-octave raised-cosine fade beyond each edge (here a step), and both functions are marked for deprecation in pyfar 0.10.0 | Corrected |
+| 5 | `generator.cpp` and `fra_calc.cpp`, Gauss–Legendre | A&S "§25.4.29 (p. 887)" and Table 25.4 (p. 916); DLMF §3.5(v) "Gaussian Quadrature" | Page scans; DLMF | Imprecise: 25.4.29 is a formula number, on p. 887, with these weights; Table 25.4 starts on p. 916; DLMF's heading is "Gauss Quadrature" (Eq. 3.5.21) | Corrected |
+| 6 | `generator.cpp`, `mix64` | SplitMix64 of Steele, Lea & Flood 2014 with Stafford's Mix13 | The paper, Fig. 16, p. 465; `splitmix64.c`; Stafford's post | Wrong: the paper's mix64 is MurmurHash3's finaliser (shifts 33) and Mix13 is only its mix64variant13 for new gammas; the function is line for line Vigna's `splitmix64.c` `next()` | Corrected |
+| 7 | same, pink rows | "odd 64-bit domain salts" | The code | Wrong: $(k+1) \cdot$ 0xD6E8FEB86659FD93 is even for the eight odd $k$ | Corrected |
+| 8 | same, speech-shaped noise | First-order 150 Hz high-pass and 500 Hz low-pass, peak at 274 Hz, distinct from Table A.4 (Section 106.2) | The code; Section 106.2 | Holds | None |
+| 9 | `lockin.cpp`, settling | The Erlang quantile; SciPy `gamma.ppf(0.99, n)` | SciPy | Holds; the old literals were wrong (Section 167.2) | None |
+| 10 | same, ENBW | $\Gamma(n - \tfrac{1}{2})/(4\sqrt{\pi}\,\Gamma(n)\,\tau)$ | Recomputed | Holds | None |
+| 11 | `meters.cpp` and `measure.cpp` | IEC 61672-1:2013 Annex E "Analytical expressions for frequency-weightings C, A, and Z"; clause 5.8, F and S | The standard's contents list | Holds | None |
+| 12 | same | "The printed Annex E nominal values" | Recomputed (Section 167.2) | Imprecise: Annex E's text was not available; the constants are the expressions' values to eight figures | Corrected |
+| 13 | `genfilter_design.cpp` and `input_filter.cpp` | −3.0103 dB kept for parity with the reference tables | `gen_check.cpp`; `input_filter.py` | Holds | None |
+| 14 | `pz_fit.cpp`, `hqr` | Martin, Peters & Wilkinson 1970; EISPACK HQR and LAPACK DLAHQR with DAT1 = 3/4, DAT2 = −7/16 | Crossref; `hqr.f`; `dlahqr.f` | Imprecise: the code is EISPACK's `hqr.f` line for line; DLAHQR keeps the constants but takes the shift every 10 iterations since the last deflation, at the block's bottom or top | Corrected |
+| 15 | `sti.cpp`, constants | IEC 60268-16:2020 Tables A.1, A.3 and A.4 via AIJ A-21 | A-21 | Holds: every value | None |
+| 16 | same, masking | Table A.2 "piecewise-linear across [46, 63), ..." | A-21 | Wrong: the table has no lower limit and neither has the code; the values at 63 and 67 dB come from the formulas, not from the table | Corrected |
+| 17 | `filter_design.cpp`, `campos_zeros` | Campos & Calderón, arXiv:1105.0957; the SciPy port; "O(1/n^2)-accurate" | The abstract; `_filter_design.py` | Imprecise: the port is line for line; the abstract states O(1/n^2) convergence for a fixed root index | Corrected |
+| 18 | same, double-double | QD `two_sum` and `two_prod` in `dd_inline.h`; Knuth §4.2.2 Theorem B; Dekker 1971 for the FMA product | `inline.h` and `dd_inline.h`; Ogita, Rump & Oishi 2005; Crossref | Imprecise: both functions are in `inline.h`; the FMA product is Ogita, Rump & Oishi's TwoProductFMA (Algorithm 3.5), and Dekker's product works by splitting; Theorem B rests on secondary sources | Corrected |
+| 19 | same | "Plain double loses ~3 digits near n = 8" | No measurement | Imprecise: added without a measurement; the earlier comment's "about 1e-13 off" is restored | Corrected |
+| 20 | same, Aberth | Aberth 1973; a port of SciPy's `_aberth` | Crossref; `_filter_design.py` | Imprecise: the step is SciPy's, but SciPy iterates on $e^{1/x}K_{n+1/2}(1/x)$ and raises an error after 50 iterations; Ehrlich 1967 added | Corrected |
+| 21 | `lsq_trf.cpp`, TRF | Branch, Coleman & Li 1999 | Crossref | Holds | None |
+| 22 | same, Jacobi | Hestenes 1958; GSL and LAPACK as implementations | Crossref; `svd.c`; `dgsvj0.f` | Imprecise: GSL is Nash's sorting variant with half-angle formulas; LAPACK shares the tangent formula but pivots and uses other tolerances; Rutishauser's title and DOI added; the overflow bound restated as 1.3e154 | Corrected |
+| 23 | `pz_fit.cpp`, `mat_expm` | Moler & Van Loan 2003, Method 3; SciPy `expm` as the counterpart; "14-term" | Crossref; `_matfuncs.py` | Imprecise: SciPy uses Al-Mohy & Higham's Padé algorithm; the series has 15 terms (degree 14); the method number was not read in the paper | Corrected |
+| 24 | same, step response | Van Loan 1978, the block exponential | Crossref; the code | Holds | None |
+| 25 | `room_acoustics.cpp`, Lundeby | Acustica 81(4), 344–355, 1995; pyrato `intersection_time_lundeby` | A search record; `edc.py` | Imprecise: the same steps with other settings (first window, fit ranges, stop rule) | Corrected |
+| 26 | same, Schroeder | JASA 37(3), 409–412, 1965; pyrato `energy_decay_curve_truncation`; pyroomacoustics `measure_rt60` | Crossref; `edc.py`; `rt60.py` | Imprecise: the compensated curve is pyrato's `energy_decay_curve_lundeby`, whereas `energy_decay_curve_truncation` has no compensation and pyroomacoustics integrates the whole record | Corrected |
+| 27 | `ts_params.cpp` | Thiele 1971, Parts I and II; Small 1972 | AES records via search | Holds for Part I, 19(5), 382–392, and for Small, 20(5), 383–395; Part II's 19(6), 471–483 not confirmed | None |
+| 28 | `fra_calc.cpp`, Bode | Bode 1945, Ch. XIV, §14.7, Eq. (14-14), p. 313 | The 1945 scan's text | Wrong: the integral is Eq. (14-11) in §14.5, p. 313; Eq. (14-14) on p. 316 is the phase of a single step | Corrected |
+| 29 | same, the rest | FBS v3.1.5 §10.4, p. 10-19, Eqs. (10.9)–(10.10); Bechhoefer 2011; `genphase`, SciPy and pyfar `minimum_phase`, REW | The PDF; arXiv; the pages | Holds; Bechhoefer's DOI and equations added | Corrected |
+
+*Table 391. The citations of the DSP code's comments, each read against its source: the claim, what was read, the
+verdict, and what was done (sources in Section 167.1; the corrected comments in the files of the first column).*
+
+### 167.4 Six points rest on what could not be read
+
+Six points could not be confirmed against a primary source, and the corrected comments now say so where it matters:
+
+- Knuth's TwoSum as Theorem B of §4.2.2: the book was not seen. Ogita, Rump and Oishi credit TwoSum to Knuth (their
+  Algorithm 3.1), and other sources name Theorem B.
+- Moler and Van Loan's numbering of scaling and squaring as Method 3: the paper was not read.
+- The digits Annex E of IEC 61672-1 prints: only the contents list was available.
+- The pages of Thiele's Part II.
+- Kirkeby and Nelson's 1999 paper, which pyfar cites for its formula.
+- The contents of Rutishauser's, Farina's and Novak's papers beyond their records. Farina and Novak are now cited only
+  for the stimuli.
+
+### 167.5 What changed
+
+Comment lines changed in `engine/src/correlation.cpp`, `fra.cpp`, `generator.cpp` and `meters.cpp`, and in
+`gateway/src/filter_design.cpp`, `fra_calc.cpp`, `lsq_trf.cpp`, `measure.cpp`, `pz_fit.cpp`, `room_acoustics.cpp` and
+`sti.cpp`. The diff holds no other line, so the build and the runnable package need no refresh. The scripts that
+fetched the sources and recomputed the numbers are in `scripts_archive/citation_check/`.

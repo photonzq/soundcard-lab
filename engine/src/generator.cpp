@@ -62,9 +62,12 @@ static void blep_init() {
     //   x_i = +/- sqrt((15 +/- 2*sqrt(30)) / 35),
     //   w_i = 2 / ((1 - x_i^2) * [P_4'(x_i)]^2) = (18 -/+ sqrt(30)) / 36.
     // References: M. Abramowitz & I. A. Stegun (eds.), Handbook of Mathematical Functions (NBS AMS 55, 1964),
-    // §25.4.29 (p. 887) and Table 25.4 (p. 916); NIST DLMF §3.5(v), https://dlmf.nist.gov/3.5#v ; open-source
-    // equivalent: SciPy `scipy.special.roots_legendre(4)`
+    // formula 25.4.29 (p. 887, which gives these weights) and Table 25.4 (from p. 916); NIST DLMF §3.5(v) "Gauss
+    // Quadrature", Eq. 3.5.21, https://dlmf.nist.gov/3.5#v ; open-source equivalent: SciPy
+    // `scipy.special.roots_legendre(4)`
     // (https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_legendre.html).
+    // Each closed form rounds to the double nearest the exact value except w_in, one unit in the last place above it;
+    // the literals these replaced were each within one unit as well (framework_plan.md, Section 167).
     const double r30 = std::sqrt(30.0);
     const double x_in = std::sqrt((15.0 - 2.0 * r30) / 35.0);
     const double x_out = std::sqrt((15.0 + 2.0 * r30) / 35.0);
@@ -430,10 +433,15 @@ int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint3
     return static_cast<int>(g->n_sources++);
 }
 
-// SplitMix64 hash/mixer (G. L. Steele Jr., D. Lea & C. H. Flood, "Fast Splittable Pseudorandom Number Generators",
-// OOPSLA 2014, doi:10.1145/2660193.2660195): adds the 64-bit golden-ratio Weyl increment floor(2^64 / phi) =
-// 0x9E3779B97F4A7C15 and applies Stafford's Mix13 bijective finalizer (0xBF58476D1CE4E5B9, 0x94D049BB133111EB),
-// so each noise sample is a deterministic stateless function of (seed, index).
+// SplitMix64's output step, used statelessly: line for line S. Vigna's public-domain splitmix64.c, next()
+// (https://prng.di.unimi.it/splitmix64.c, "a fixed-increment version of Java 8's SplittableRandom"). It adds
+// GOLDEN_GAMMA = 0x9E3779B97F4A7C15 = floor(2^64 / phi) (G. L. Steele Jr., D. Lea & C. H. Flood, "Fast Splittable
+// Pseudorandom Number Generators", OOPSLA 2014, pp. 453-472, doi:10.1145/2660193.2660195, Fig. 16, p. 465) and applies
+// D. Stafford's Mix13 finalizer (shifts 30, 27, 31; multipliers 0xBF58476D1CE4E5B9, 0x94D049BB133111EB; "Better Bit
+// Mixing - Improving on MurmurHash3's 64-bit Finalizer", 2011,
+// http://zimbry.blogspot.com/2011/09/better-bit-mixing-improving-on.html). The paper's own mix64 is MurmurHash3's
+// finalizer (shifts 33); it uses Mix13 only as mix64variant13 for new gammas. Each noise sample is thus a deterministic
+// stateless function of (seed, index).
 static uint64_t mix64(uint64_t x) {
     x += 0x9E3779B97F4A7C15ull;
     x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
@@ -700,7 +708,8 @@ double gen_noise_value(const Source* s, uint64_t n) { return noise_value(s, n); 
 
 // Voss-McCartney pink noise: row k holds a random value that changes at the frames with exactly k trailing zeros, i.e.
 // its value at frame n is a function of floor((n + 2^k) / 2^(k + 1)); 16 octave rows plus 1 white row = 17 independent
-// uniform rows of RMS 1, separated by odd 64-bit domain salts before mix64.
+// uniform rows of RMS 1, separated by distinct 64-bit salts before mix64 ((k + 1) * 0xD6E8FEB86659FD93 for row k,
+// even when k is odd, and 0xA0761D6478BD642F for the white row).
 static double pink_value(const Source* s, uint64_t n) {
     double sum = 0.0;
     for (uint32_t k = 0; k < 16; ++k) {

@@ -95,11 +95,17 @@ void apply_reflector(const double* a, size_t M, size_t k, double v0, double bk, 
 // One-sided Jacobi SVD rotations (M. R. Hestenes, "Inversion of Matrices by Biorthogonalization and Related Results",
 // J. SIAM 6(1), 51-90, 1958, doi:10.1137/0106005) on the n x n column-major matrix w until every column pair satisfies
 // |w_p^T w_q| <= n * eps * ||w_p|| * ||w_q||; rotations accumulate in v (set to I). Afterwards the column norms are
-// the singular values and the normalised columns are the left singular vectors U_R.
-// Open-source implementations:
-// - GNU Scientific Library (GSL) `gsl_linalg_SV_decomp_jacobi`: https://github.com/ampl/gsl/blob/master/linalg/svd.c
-// - Reference-LAPACK `DGESVJ` / `DGSVJ0`: https://github.com/Reference-LAPACK/lapack/blob/master/SRC/dgesvj.f and
-//   https://github.com/Reference-LAPACK/lapack/blob/master/SRC/dgsvj0.f
+// the singular values and the normalised columns are the left singular vectors U_R. Pairs are taken cyclically by rows,
+// with no pivoting, for at most 100 sweeps; svd_core sorts the columns afterwards.
+// Open-source implementations of one-sided Jacobi, neither of which this follows step by step:
+// - GNU Scientific Library (GSL) `gsl_linalg_SV_decomp_jacobi`, https://github.com/ampl/gsl/blob/master/linalg/svd.c,
+//   is J. C. Nash's variant (Compact Numerical Methods for Computers, 1979, Ch. 3, as svd.c says): half-angle cosine
+//   and sine from p = 2 w_p.w_q and q = |w_p|^2 - |w_q|^2, a 90-degree rotation that swaps columns out of norm order
+//   during the sweeps, tolerance 10 M eps, at most max(5 N, 12) sweeps, and columns under the tolerance set to zero.
+// - Reference-LAPACK `DGESVJ` / `DGSVJ0`, https://github.com/Reference-LAPACK/lapack/blob/master/SRC/dgesvj.f and
+//   https://github.com/Reference-LAPACK/lapack/blob/master/SRC/dgsvj0.f, use the same tangent formula as below
+//   (T = 1 / (THETA + sign * sqrt(1 + THETA^2)), and T = 1 / (2 THETA) beyond 1 / sqrt(eps)), with de Rijk's pivoting,
+//   Drmac's scaled rotations and the tolerance sqrt(M) eps when singular vectors are wanted.
 void jacobi_rotate(double* w, double* v, size_t n) {
     for (size_t i = 0; i < n * n; ++i) v[i] = 0.0;
     for (size_t i = 0; i < n; ++i) v[i * n + i] = 1.0;
@@ -117,8 +123,9 @@ void jacobi_rotate(double* w, double* v, size_t n) {
                 rotated = true;
                 // Choose the smaller rotation angle |theta| <= pi/4 satisfying tan(2*theta) = 2*gamma / (beta - alpha)
                 // (i.e. cot(2*theta) = zeta = (beta - alpha) / (2*gamma)), so t = tan(theta) = sign(zeta) / (|zeta| +
-                // sqrt(1 + zeta^2)). For |zeta| > 1e150, zeta^2 would overflow IEEE-754 double (~1.8e308), so use the
-                // asymptotic t ~= 1 / (2*zeta) (H. Rutishauser, Numer. Math. 9, 1-10, 1966).
+                // sqrt(1 + zeta^2)). Beyond |zeta| = 1e150, a margin below the 1.3e154 at which zeta^2 overflows an
+                // IEEE-754 double (largest ~1.8e308), use the asymptotic t ~= 1 / (2*zeta) (H. Rutishauser, "The Jacobi
+                // Method for Real Symmetric Matrices", Numer. Math. 9(1), 1-10, 1966, doi:10.1007/BF02165223).
                 const double zeta = (beta - alpha) / (2.0 * gamma);
                 const double az = std::fabs(zeta);
                 double t = az > 1e150 ? 0.5 / az : 1.0 / (az + std::sqrt(1.0 + zeta * zeta));

@@ -67,8 +67,9 @@ double sti_mtf_of(const double* e, size_t n, double fs, double f) {
 
 // IEC 60268-16:2020 Table A.2 (via AIJ Benchmark A-21, Step 9; framework_plan.md, Section 106.1, Eq. 435): upward
 // auditory masking slope L_{a,k} (dB) caused by the lower octave band's total speech+noise level L_{k-1} (dB SPL),
-// giving masking intensity I_{am,k} = 10^(L_{a,k}/10) * I_{k-1}. Piecewise-linear across [46, 63), [63, 67), [67, 100),
-// and flat at -10 dB for L >= 100 dB SPL (matching Table A.2: -33.5 dB at 63 dB, -26.3 dB at 67 dB, -10 dB >= 100 dB).
+// giving masking intensity I_{am,k} = 10^(L_{a,k}/10) * I_{k-1}. Table A.2 as A-21 prints it: 0.5 L - 65 below 63 dB,
+// 1.8 L - 146.9 from 63 to 67 dB, 0.5 L - 59.8 from 67 to 100 dB and -10 dB from 100 dB on, with no lower limit. The
+// pieces meet at 63 dB (-33.5 dB) and 67 dB (-26.3 dB) and step by 0.2 dB at 100 dB (-9.8 to -10 dB).
 double sti_masking_slope_db(double level_db) {
     if (level_db < 63.0) return 0.5 * level_db - 65.0;
     if (level_db < 67.0) return 1.8 * level_db - 146.9;

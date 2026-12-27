@@ -83,14 +83,17 @@ struct Lundeby {
 };
 
 // Lundeby noise-floor and truncation-point estimator (A. Lundeby, T. E. Vigran, H. Bietz & M. Vorlander,
-// "Uncertainties of Measurements in Room Acoustics", Acustica 81(4), 344-355, 1995; framework_plan.md, Section 47;
-// open-source implementation: pyfar/pyrato `intersection_time_lundeby`,
-// https://github.com/pyfar/pyrato/blob/main/pyrato/edc.py):
+// "Uncertainties of Measurements in Room Acoustics", Acustica 81(4), 344-355, 1995; framework_plan.md, Section 47):
 // estimates the background noise floor from the tail's last tenth, fits a decay line from the peak down to 10 dB above
 // the noise to locate the initial crossing, then refines up to 5 times using averaging windows of 1/5 the time to fall
 // 10 dB, noise averaged starting 10 dB below the crossing (at least the last tenth), and late decay fitted over
 // 5..25 dB above the noise until the crossing shifts by less than one window. Beyond the crossing, the truncated tail
 // energy and its first time moment are compensated analytically from the fitted exponential decay.
+// Open-source counterpart: pyrato `intersection_time_lundeby`
+// (https://github.com/pyfar/pyrato/blob/main/pyrato/edc.py), the same steps with other settings: a first window of
+// 30 ms (or 800/f + 10 ms per band) against 10 ms here, the first fit ending at the last block above the noise + 10 dB
+// (here the first block below it), the late fit from 30 to 10 dB above the noise (here 25 to 5 dB), and a stop when
+// the crossing moves by less than 10 ms, after at most 30 passes (here less than one window, at most 5 passes).
 Lundeby lundeby(const std::vector<double>& e, double fs, double bandwidth_hz) {
     Lundeby L;
     const size_t n = e.size();
@@ -198,10 +201,14 @@ RoomBand room_band(const std::vector<double>& e, double fs, double bandwidth_hz,
     b.crossing_ms = 1000.0 * static_cast<double>(L.crossing) / fs;
     if (!L.reached) b.note = "the decay does not reach the noise inside the record";
     // Schroeder's backward energy integration (M. R. Schroeder, "New Method of Measuring Reverberation Time",
-    // J. Acoust. Soc. Am. 37(3), 409-412, 1965, doi:10.1121/1.1909343; ISO 3382-1:2009; open-source implementations:
-    // pyfar/pyrato `energy_decay_curve_truncation` https://github.com/pyfar/pyrato/blob/main/pyrato/edc.py and
-    // pyroomacoustics `measure_rt60` https://github.com/LCAV/pyroomacoustics/blob/master/pyroomacoustics/experimental/rt60.py):
+    // J. Acoust. Soc. Am. 37(3), 409-412, 1965, doi:10.1121/1.1909343; ISO 3382-1:2009):
     // E(t) = int_t^{t_cross} h^2(u) du + E_tail_comp, where E_tail_comp is Lundeby's analytical tail integral.
+    // Open-source counterparts (https://github.com/pyfar/pyrato/blob/main/pyrato/edc.py): this compensated curve is
+    // pyrato's `energy_decay_curve_lundeby`, whose correction p_i^2 T_late fs / (6 ln 10) is L.compensation, the line
+    // meeting the noise at the crossing; pyrato's `energy_decay_curve_truncation` truncates at the crossing without the
+    // compensation. pyroomacoustics `measure_rt60`
+    // (https://github.com/LCAV/pyroomacoustics/blob/master/pyroomacoustics/experimental/rt60.py) integrates the whole
+    // record, with neither truncation nor compensation.
     const size_t nc = std::max<size_t>(1, std::min(L.crossing, e.size()));
     std::vector<double> E(nc);
     double acc = L.compensation;

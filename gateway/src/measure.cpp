@@ -28,7 +28,10 @@ int meas_lobe_by_code(int code, int def) {
 //   b = (1 / (1 - D)) * [f_r^2 + (f_L^2 * f_H^2) / f_r^2 - D * (f_L^2 + f_H^2)],  c = f_L^2 * f_H^2,
 //   f_1 = sqrt((-b - sqrt(b^2 - 4c)) / 2) ~= 20.598997 Hz,  f_4 = sqrt((-b + sqrt(b^2 - 4c)) / 2) ~= 12194.217 Hz,
 //   f_2 = ((3 - sqrt(5)) / 2) * f_A ~= 107.65265 Hz,        f_3 = ((3 + sqrt(5)) / 2) * f_A ~= 737.86223 Hz.
-// The printed Annex E nominal values are kept as compile-time constexpr constants to match IEC 61672-1 and main_check.
+// The constants are these expressions' values rounded to eight significant figures (within 1.3e-8 of them, 1.5e-7 dB
+// in the weighting from 10 Hz to 20 kHz); they stay literal so that main_check compares the same numbers
+// (framework_plan.md, Section 167). Annex E's own printed digits were not seen: only the standard's contents list
+// was read.
 static double a_ratio(double f) {
     constexpr double f1 = 20.598997, f2 = 107.65265, f3 = 737.86223, f4 = 12194.217;
     const double s = f * f;

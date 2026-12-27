@@ -906,9 +906,12 @@ double bode_ln_coth_half(double x) {
 // - Modern open-access derivation of this exact ln(coth(|u|/2)) integral (via integration by parts of the Hilbert /
 //   Kramers-Kronig relation using int d(nu)/sinh(nu) = -ln(coth(|nu|/2))):
 //     J. Bechhoefer, "Kramers-Kronig, Bode, and the meaning of zero", Am. J. Phys. 79(10), 1053-1059 (2011),
-//     https://arxiv.org/abs/1107.0071
-// - Original derivation: H. W. Bode, Network Analysis and Feedback Amplifier Design (Van Nostrand, 1945), Ch. XIV,
-//   §14.7, Eq. (14-14), p. 313.
+//     doi:10.1119/1.3614039, https://arxiv.org/abs/1107.0071 (from Eq. (4) by parts to Bode's relation, Eq. (9), p. 2
+//     of the arXiv version)
+// - Original derivation: H. W. Bode, Network Analysis and Feedback Amplifier Design (Van Nostrand, 1945), Ch. XIV
+//   ("Relations Between Real and Imaginary Components of Network Functions"), §14.5 ("Alternative Formula for the
+//   Relation between Loss and Phase"), Eq. (14-11), p. 313: B_c = (1/pi) int (dA/du) log coth(|u|/2) du. (Eq. (14-14),
+//   p. 316, is the phase of a single step in attenuation; §14.7 treats an arithmetic frequency scale.)
 // - Free online textbook (exact integral): K. J. Astrom & R. M. Murray, Feedback Systems: An Introduction for
 //   Scientists and Engineers (2nd ed., v3.1.5, 2020), Ch. 10, Section 10.4 ("Bode's Relations and Minimum Phase
 //   Systems"), p. 10-19 (PDF p. 20), Eqs. (10.9)-(10.10),
@@ -938,9 +941,9 @@ double bode_cell_weight(int m, double du) {
     //   x_i = +/- sqrt((15 +/- 2*sqrt(30)) / 35),
     //   w_i = 2 / ((1 - x_i^2) * [P_4'(x_i)]^2) = (18 -/+ sqrt(30)) / 36.
     // References:
-    // - M. Abramowitz & I. A. Stegun (eds.), Handbook of Mathematical Functions (NBS AMS 55, 1964), §25.4.29 (p. 887)
-    //   and Table 25.4 (p. 916).
-    // - Online: NIST Digital Library of Mathematical Functions (DLMF), §3.5(v) "Gaussian Quadrature",
+    // - M. Abramowitz & I. A. Stegun (eds.), Handbook of Mathematical Functions (NBS AMS 55, 1964), formula 25.4.29
+    //   (p. 887, which gives these weights) and Table 25.4 (from p. 916).
+    // - Online: NIST Digital Library of Mathematical Functions (DLMF), §3.5(v) "Gauss Quadrature", Eq. 3.5.21,
     //   https://dlmf.nist.gov/3.5#v ; SciPy `scipy.special.roots_legendre`,
     //   https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_legendre.html
     struct Gl4 {

@@ -221,9 +221,12 @@ bool hqr(std::vector<double>* hm, ptrdiff_t n, ptrdiff_t low, ptrdiff_t igh, std
             if (itn == 0) return false;
             if (its == 10 || its == 20) {
                 // Exceptional ad-hoc Francis double shift (R. S. Martin, G. Peters & J. H. Wilkinson, "The QR Algorithm
-                // for Real Hessenberg Matrices", Numer. Math. 14(3), 219-231, 1970, doi:10.1007/BF02163331; EISPACK HQR
-                // and LAPACK DLAHQR, https://github.com/Reference-LAPACK/lapack/blob/master/SRC/dlahqr.f, DAT1 = 3/4,
-                // DAT2 = -7/16). Setting x = y = (3/4)*s and w = -(7/16)*s^2 defines the shift quadratic
+                // for Real Hessenberg Matrices", Numer. Math. 14(3), 219-231, 1970, doi:10.1007/BF02163331), line for
+                // line EISPACK's translation hqr.f (https://www.netlib.org/eispack/hqr.f, its == 10 or its == 20).
+                // LAPACK DLAHQR (https://github.com/Reference-LAPACK/lapack/blob/master/SRC/dlahqr.f) keeps the
+                // constants, DAT1 = 3/4 and DAT2 = -0.4375 = -7/16, but takes the shift every 10 iterations since the
+                // last deflation, from the active block's bottom or top. Setting x = y = (3/4)*s and w = -(7/16)*s^2
+                // defines the shift quadratic
                 //   lambda^2 - (x + y)*lambda + (x*y - w) = lambda^2 - (3/2)*s*lambda + s^2 = 0,
                 // placing complex-conjugate shifts at ((3 +/- j*sqrt(7)) / 4) * s (exact modulus s) to break cycles.
                 // Exact binary rationals 3/4 and -7/16 fold at compile time with zero runtime overhead.
@@ -1485,12 +1488,15 @@ std::vector<double> mat_mul_sq(const std::vector<double>& a, const std::vector<d
     return c;
 }
 
-// Matrix exponential exp(A) for small n x n real matrices via scaling-and-squaring with a 14-term Taylor series
-// (Method 3 of C. Moler & C. Van Loan, "Nineteen Dubious Ways to Compute the Exponential of a Matrix, Twenty-Five Years
-// Later", SIAM Review 45(1), 3-49, 2003, doi:10.1137/S00361445024180; open-source counterpart: SciPy
-// `scipy.linalg.expm`, https://github.com/scipy/scipy/blob/main/scipy/linalg/_matfuncs.py).
-// Scaling by 2^-s so ||A * 2^-s||_inf <= 1/4 bounds the truncated remainder by (1/4)^15 / 15! ~= 7.1e-22 << eps_double;
-// repeated squaring s times recovers exp(A) = (exp(A * 2^-s))^(2^s).
+// Matrix exponential exp(A) for small n x n real matrices by scaling and squaring with the Taylor series through degree
+// 14 (15 terms) (Method 3 of C. Moler & C. Van Loan, "Nineteen Dubious Ways to Compute the Exponential of a Matrix,
+// Twenty-Five Years Later", SIAM Review 45(1), 3-49, 2003, doi:10.1137/S00361445024180). SciPy's `scipy.linalg.expm`
+// (https://github.com/scipy/scipy/blob/main/scipy/linalg/_matfuncs.py) computes the same function by another
+// algorithm, scaling and squaring with Pade approximants whose degree it chooses from the norm (A. H. Al-Mohy &
+// N. J. Higham, SIAM J. Matrix Anal. Appl. 31(3), 970-989, 2009, doi:10.1137/09074721X, as its docstring says).
+// Scaling by 2^-s so that ||A * 2^-s||_inf <= 1/4 (norm1 below holds the largest row sum) leaves the truncated
+// remainder at sum_{k>=15} (1/4)^k / k! = 7.2e-22, led by (1/4)^15 / 15! = 7.1e-22, far below eps; squaring s times
+// recovers exp(A) = (exp(A * 2^-s))^(2^s).
 std::vector<double> mat_expm(std::vector<double> a, size_t n) {
     double norm1 = 0.0;
     for (size_t i = 0; i < n; ++i) {

@@ -68,8 +68,9 @@ static double npp_polyval_real(double x, const double* c, int n) {
     return c0;
 }
 
-// Approximate zeros of the ordinary Bessel polynomial y_n(x), used as O(1/n^2)-accurate starting points (whose index
-// order the polished poles keep) before Aberth-Ehrlich / Newton refinement.
+// Approximate zeros of the ordinary Bessel polynomial y_n(x), the starting points (whose index order the polished poles
+// keep) for the Aberth-Ehrlich and Newton refinement; for a fixed index k they converge to the k-th zero as O(1/n^2)
+// (the arXiv abstract).
 // Source: R. G. Campos & M. L. Calderon, "Approximate closed-form formulas for the zeros of the Bessel Polynomials",
 // arXiv:1105.0957 (2011), https://arxiv.org/abs/1105.0957 ; open-source implementation ported verbatim from SciPy
 // `scipy.signal._filter_design._campos_zeros` (https://github.com/scipy/scipy/blob/main/scipy/signal/_filter_design.py):
@@ -122,14 +123,21 @@ static void bessel_y(int n, cplx x, cplx* f, cplx* fp) {
 }
 
 // Double-double arithmetic (a value held as an unevaluated non-overlapping sum hi + lo, ~106 bits of significand) for
-// the Newton polish of Bessel polynomial zeros: evaluating y_n in double-double suppresses catastrophic cancellation so
-// polished roots match SciPy's accuracy (~2e-16 relative; plain double loses ~3 digits near n = 8).
-// Algorithms & open-source implementation (LBNL QD library `two_sum` / `two_prod`:
-// https://github.com/BL-highprecision/QD/blob/master/include/qd/dd_inline.h):
-// - dd_two_sum: Knuth's error-free TwoSum (D. E. Knuth, The Art of Computer Programming, Vol. 2, §4.2.2, Theorem B).
-// - dd_mul: FMA-accelerated TwoProd (T. J. Dekker, "A Floating-Point Technique for Extending the Available Precision",
-//   Numer. Math. 18(3), 224-242, 1971, doi:10.1007/BF01397083), where std::fma(a.hi, b, -a.hi*b) gives the exact
-//   rounding error of a.hi * b in a single instruction.
+// the Newton polish of Bessel polynomial zeros: y_n evaluated this way is accurate to about eps^2 of its terms, so that
+// the zeros come out as accurate as SciPy's (correct to about 2e-16 relative); in plain double precision the
+// polynomial's rounding would leave them about 1e-13 off.
+// Algorithms and open-source implementation (the QD library of Y. Hida, X. S. Li & D. H. Bailey, whose GitHub page
+// D. H. Bailey's software page links: https://github.com/BL-highprecision/QD):
+// - dd_two_sum: Knuth's error-free TwoSum (D. E. Knuth, The Art of Computer Programming, Vol. 2, §4.2.2, Theorem B;
+//   Algorithm 3.1 of T. Ogita, S. M. Rump & S. Oishi, "Accurate Sum and Dot Product", SIAM J. Sci. Comput. 26(6),
+//   1955-1988, 2005, doi:10.1137/030601818), line for line QD's `two_sum` in include/qd/inline.h.
+// - dd_mul: the error-free product with a fused multiply-add, std::fma(a.hi, b, -a.hi*b) being the exact rounding
+//   error of a.hi * b (TwoProductFMA, Algorithm 3.5 of Ogita, Rump & Oishi 2005; QD's `two_prod` in inline.h when
+//   QD_FMS is defined), then QD's dd_real * double of include/qd/dd_inline.h. T. J. Dekker, "A Floating-Point Technique
+//   for Extending the Available Precision", Numer. Math. 18(3), 224-242, 1971, doi:10.1007/BF01397083, obtains the same
+//   error without an FMA by splitting each factor (QD's `two_prod` otherwise).
+// - dd_add: QD's dd_real::sloppy_add of dd_inline.h (two_sum of the high parts, the low parts added, then
+//   quick_two_sum), except that QD adds the two low parts first and here the sum's error takes a.lo first.
 struct DD {
     double hi, lo;
 };
@@ -171,12 +179,16 @@ static bool bessel_zeros(int n, std::vector<cplx>* out) {
     std::vector<cplx> x = campos_zeros(n);
     const size_t N = x.size();
     // Aberth-Ehrlich simultaneous root-finding iteration (O. Aberth, "Iteration Methods for Finding all Zeros of a
-    // Polynomial Simultaneously", Math. Comp. 27(122), 339-344, 1973, doi:10.1090/S0025-5718-1973-0329236-7; open-source
-    // port of SciPy `scipy.signal._filter_design._aberth`,
-    // https://github.com/scipy/scipy/blob/main/scipy/signal/_filter_design.py): applies Newton steps alpha_k = -y/y'
-    // damped by electrostatic repulsion beta_k = sum_{j != k} 1 / (x_k - x_j) from the other root estimates, giving
-    // cubic convergence for simple zeros until every step <= 1e-15 or 50 iterations (the double-double Newton polish
-    // below removes remaining double-precision polynomial rounding).
+    // Polynomial Simultaneously", Math. Comp. 27(122), 339-344, 1973, doi:10.1090/S0025-5718-1973-0329236-7; L. W.
+    // Ehrlich, "A Modified Newton Method for Polynomials", Commun. ACM 10(2), 107-108, 1967,
+    // doi:10.1145/363067.363115),
+    // ported from SciPy `scipy.signal._filter_design._aberth`
+    // (https://github.com/scipy/scipy/blob/main/scipy/signal/_filter_design.py): Newton steps alpha_k = -y/y' corrected
+    // by the repulsion beta_k = sum_{j != k} 1 / (x_k - x_j) of the other estimates, x_k += alpha_k / (1 + alpha_k
+    // beta_k), cubically convergent for simple zeros, until every Newton step |alpha_k| <= 1e-15 or 50 iterations.
+    // Two differences from SciPy: SciPy iterates on exp(1/x) K_{n+1/2}(1/x), which has the same zeros, and raises an
+    // error after 50 iterations; here y_n itself is used, and the double-double Newton polish below settles the last
+    // steps that the polynomial's rounding keeps just above 1e-15.
     std::vector<cplx> alpha(N), beta(N);
     for (int it = 0; it < 50; ++it) {
         bool small = true;
