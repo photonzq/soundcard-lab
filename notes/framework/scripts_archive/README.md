@@ -3268,3 +3268,12 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `fra_review/band_edge_cases.py` | Table R2 of fra_impulse_review.md: a unity loopback's gain and phase at the ends of the analysis band with the excitation band and the gate varied separately, in the review's model (the engine's regularised division, the synchronised sweep and periodic white noise, the gateway's gate and grid at 48 kHz). Run with no argument. | Historical |
 | `fra_review/notes_triage.py` | fra_impulse_review.md: Table R1 (each finding checked against the code, its verdict and where it stands), what decides the error at the band ends (Table R2) and the options for finding 1. Argument: the repository root. | Historical |
 | `fra_review/mark_finding.py` | Marks a finding's row in Table R1 of fra_impulse_review.md and adds the fix's rows here. Arguments: the repository root, the finding's number, its status, then pairs of script and description. | Historical |
+
+## A Bluetooth audio device under Windows (`bluetooth/`, plan Section 163)
+
+| Script | What it does | Output |
+|---|---|---|
+| `bluetooth/fig_bluetooth.py` | Figures 481 to 486: the band each documented Bluetooth format carries (Table 385), the paths by A2DP, by HFP when the device's microphone is opened and by LE Audio, what each measurement gives (Table 386), and case 2's mark for Bluetooth endpoints; the diagrams with `flow_style.py`, whose layout check must pass; the PDFs go to `../research_records/bluetooth/local/`; `--preview DIR` writes quarter-size copies. | Current |
+| `bluetooth/section163.md` | The text of plan Section 163, as `insert_section163.py` puts it into the plan. | Historical |
+| `bluetooth/references_section163.md` | The plan's reference entries [W26] to [W30] and [M23], as inserted. | Historical |
+| `bluetooth/insert_section163.py` | Appends Section 163 to the plan, inserts [W26] to [W30] after [W25] and [M23] after [M22], widens [L10] with FlexASIO's note on latency over Bluetooth, adds the figures' local PDF folder to `.gitignore` and these rows here; `--stage` stages the three files as HEAD's blobs with these changes. | Historical |
