@@ -865,9 +865,12 @@ double bode_ln_coth_half(double x) {
 //     https://arxiv.org/abs/1107.0071
 // - Original derivation: H. W. Bode, Network Analysis and Feedback Amplifier Design (Van Nostrand, 1945), Ch. XIV,
 //   §14.7, Eq. (14-14), p. 313.
-// - Free online textbook (Bode's gain-phase integral and minimum-phase systems): K. J. Astrom & R. M. Murray,
-//   Feedback Systems: An Introduction for Scientists and Engineers (2nd ed., Princeton Univ. Press, 2021),
-//   "Bode's Relations and Minimum Phase Systems" (Section 10.4; Section 9.4 in 1st ed.), https://fbswiki.org/
+// - Free online textbook (exact integral): K. J. Astrom & R. M. Murray, Feedback Systems: An Introduction for
+//   Scientists and Engineers (2nd ed., v3.1.5, 2020), Ch. 10, Section 10.4 ("Bode's Relations and Minimum Phase
+//   Systems"), p. 10-19 (PDF p. 20), Eqs. (10.9)-(10.10),
+//   https://www.cds.caltech.edu/~murray/books/AM08/pdf/fbs-loopanal_24Jul2020.pdf
+//   (Written there as (pi/2) * int_0^inf f(w) * (d log|G|/d log w) dw/w with f(w) = (2/pi^2)*ln|(w + w0)/(w - w0)|;
+//    substituting v = ln(w/w0) gives (pi/2)*(2/pi^2) = 1/pi, dw/w = dv, and ln|(e^v + 1)/(e^v - 1)| = ln(coth(|v|/2)).)
 // - Acoustic measurement usage (minimum phase, excess phase, excess group delay): Room EQ Wizard (REW) Help,
 //   https://www.roomeqwizard.com/help/help_en-GB/html/minimumphase.html
 // - Related discrete-time cepstral/Hilbert implementations in MATLAB & Python:
