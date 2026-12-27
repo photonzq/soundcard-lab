@@ -1541,6 +1541,41 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
     deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, scopeVals));
 }
 
+// Compare the reusable envelopes with the direct painter still used by slices and
+// the generator. Check the complete ordered path, including moves inside a column.
+{
+    const f = {points: 4097, x0: 0, dx: 48000 / 8192};
+    const d = Float32Array.from({length: f.points}, (_, i) =>
+        i % 17 === 0 ? -300 : i % 31 === 0 ? 100 : Math.sin(i * 0.7));
+    const commands = [], P = {m: {l: 24, t: 8}, ctx: {
+        beginPath() { commands.length = 0; },
+        moveTo(x, y) { commands.push("M", x, y); },
+        lineTo(x, y) { commands.push("L", x, y); },
+    }};
+    const Y = v => 200 - v * 7;
+    let previous, row;
+    for (const [log, fmin, fmax, width] of [[false, 0, 24000, 314], [true, 20, 24000, 31],
+        [true, f.dx * 20, f.dx * 333, 156], [false, 18000.5, 19000, 113], [false, 4, 5, 10]]) {
+        const ax = {log, fmin, fmax};
+        let mapped = 0;
+        const X = hz => { mapped++; return width * sandbox.axisFraction([fmin, fmax], log, hz); };
+        const map = sandbox.spectrumColumns(previous, f, ax, X, width, true);
+        const count = mapped;
+        check("same geometry reuses column map without touching X",
+              sandbox.spectrumColumns(map, {...f}, ax, X, width, true) === map && count === mapped ? 1 : 0, 1, 0);
+        previous = map;
+        for (const [gaps, gain] of [[false, null], [true, null], [false, 1.23]]) {
+            const values = gain === null ? d : d.map(v => Math.sign(v) * gain * Math.sqrt(Math.abs(v)));
+            sandbox.spectrumPath(P, ax, X, Y, f, values, gaps);
+            const expected = commands.slice();
+            row = sandbox.spectrumEnvelope(map, d, gaps, gain, row);
+            sandbox.drawSpectrumEnvelope(P, Y, row);
+            check(`spectrum move and line sequence at ${fmin} Hz, gaps ${gaps}, gain ${gain}`,
+                  commands.length === expected.length && commands.every((v, i) => v === expected[i]) ? 1 : 0, 1, 0);
+        }
+    }
+}
+
 // ---- the spectrum's channels shown and its mini legend (README, Display) --------------------------------------------
 {
     const pts = 4097, df = 48000 / 8192;
@@ -1560,7 +1595,17 @@ check(`... and none while Auto and Half the rate stand ("${elements["sum-display
         return {texts: sctx.texts, strokes: sctx.strokes};
     };
     const names = d => d.texts.filter(t => /^(Ch \d+|Cross)$/.test(t)).join(", ");
+    const reduce = sandbox.spectrumEnvelope;
+    let reductions = 0;
+    sandbox.spectrumEnvelope = (...args) => { reductions++; return reduce(...args); };
+    drawn();
+    const before = reductions;
+    drawn();
+    check("held spectrum reuses all reduced paths", reductions - before, 0, 0);
+    deliver(frame(2, 3, pts, 2, 0, df, level(3).fill(-50)));
     let d = drawn();
+    check("same-size new spectrum refreshes all rows", reductions - before, 3, 0);
+    sandbox.spectrumEnvelope = reduce;
     check("both ticked: both channels and the cross row drawn (1 = --ch1, --ch2 and --cross stroked)",
           d.strokes.includes("--ch1") && d.strokes.includes("--ch2") && d.strokes.includes("--cross") ? 1 : 0, 1, 0);
     check(`both ticked: the legend names every trace, as the scope's does (${names(d)}; 1 = "Ch 1, Ch 2, Cross")`, names(d) === "Ch 1, Ch 2, Cross" ? 1 : 0, 1, 0);

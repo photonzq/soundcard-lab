@@ -1162,6 +1162,98 @@ function spectrumPath(P, ax, X, Y, f, d, gaps) {
     flush();
 }
 
+// Compare the same floating-point coordinates as the trace loop. Rounding a quotient
+// to get the first bin can include a neighbour at an exactly aligned edge.
+function spectrumWindow(f, ax) {
+    function bound(edge, after) {
+        let lo = 0, hi = f.points;
+        while (lo < hi) {
+            const i = (lo + hi) >>> 1, hz = f.x0 + i * f.dx;
+            if (after ? hz <= edge : hz < edge) lo = i + 1;
+            else hi = i;
+        }
+        return lo;
+    }
+    return [bound(ax.fmin, false), bound(ax.fmax, true)];
+}
+
+// Every shown row shares these runs of bins. Home and zoom map log frequencies
+// slightly differently near a pixel boundary. Keep CSS columns, including the
+// endpoint on the right, just as in spectrumPath.
+function spectrumColumns(old, f, ax, X, width, zoomed) {
+    const {points, x0, dx} = f, {fmin, fmax, log} = ax;
+    if (old && old.points === points && old.x0 === x0 && old.dx === dx &&
+        old.fmin === fmin && old.fmax === fmax && old.log === log &&
+        old.width === width && old.zoomed === zoomed) return old;
+    const [first, end] = spectrumWindow(f, ax), starts = [], xs = [];
+    let last = null;
+    for (let i = first; i < end; i++) {
+        const col = Math.floor(X(x0 + i * dx));
+        if (col !== last) {
+            starts.push(i);
+            xs.push(col + 0.5);
+            last = col;
+        }
+    }
+    starts.push(end);
+    return {points, x0, dx, fmin, fmax, log, width, zoomed, starts, xs};
+}
+
+// One row of the current frame. Retain only the path in column and level coordinates.
+// A gap can split even a single column into several unconnected pieces. For signed
+// cross power, the root is monotone, so convert just the extrema. Round as the old
+// Float32Array.map did, including both neighbours BEFORE interpolating the left edge.
+function spectrumEnvelope(map, d, gaps, gain, path) {
+    const {starts, xs, x0, dx, fmin} = map;
+    const r = path || {x: [], v: [], line: []};
+    let n = 0, started = false;
+    const convert = v => gain == null ? v : Math.fround(Math.sign(v) * gain * Math.sqrt(Math.abs(v)));
+    function put(x, v) {
+        r.x[n] = x;
+        r.v[n] = v;
+        r.line[n++] = started;
+        started = true;
+    }
+    const first = starts[0];
+    if (xs.length && first > 0 && (!gaps || (d[first - 1] > -299 && d[first] > -299))) {
+        const a = x0 + (first - 1) * dx, b = x0 + first * dx;
+        if (a < fmin && b > fmin) {
+            const v = convert(d[first - 1]);
+            put(0, v + (convert(d[first]) - v) * (fmin - a) / (b - a));
+        }
+    }
+    for (let j = 0; j < xs.length; j++) {
+        const end = starts[j + 1];
+        let i = starts[j];
+        while (i < end) {
+            if (gaps && d[i] <= -299) { started = false; i++; continue; }
+            let lo = d[i++], hi = lo;
+            while (i < end && !(gaps && d[i] <= -299)) {
+                lo = Math.min(lo, d[i]);
+                hi = Math.max(hi, d[i++]);
+            }
+            hi = convert(hi);
+            lo = convert(lo);
+            put(xs[j], hi);
+            if (lo !== hi) put(xs[j], lo);
+        }
+    }
+    r.count = n;
+    r.gain = gain;
+    r.gaps = gaps;
+    return r;
+}
+
+function drawSpectrumEnvelope(P, Y, r) {
+    const c = P.ctx;
+    c.beginPath();
+    for (let i = 0; i < r.count; i++) {
+        const x = P.m.l + r.x[i], y = P.m.t + Y(r.v[i]);
+        if (r.line[i]) c.lineTo(x, y);
+        else c.moveTo(x, y);
+    }
+}
+
 // Integrate one spectrum row d (dBFS per bin, sine-scaled) into IEC 61260-1 base-10 fractional-octave bands
 // (1, 3, 6, 12 or 24 bands per octave). Matches scm_client.processing.fractional_octave_bands.
 function octaveBands(f, d, enbwBins, bandsPerOctave, fminOpt) {

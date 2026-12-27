@@ -374,6 +374,23 @@ function spectrumBands(f, fmin) {
         return bands;
     };
 }
+// Auto sees the home range, including peaks outside the zoom. Cache raw maxima
+// only, so changes of visibility, units, reference or density still take effect.
+function spectrumMaximum(f, ax, ch, signed) {
+    let s = f.maxima;
+    if (!s || s.lo !== ax.fmin || s.hi !== ax.fmax) {
+        const [first, end] = spectrumWindow(f, ax);
+        f.maxima = s = {lo: ax.fmin, hi: ax.fmax, first, end, tops: []};
+    }
+    if (s.tops[ch] !== undefined) return s.tops[ch];
+    let top = -Infinity;
+    for (let i = s.first; i < s.end; i++) {
+        const v = signed ? 10 * Math.log10(Math.abs(f.crossLin[i]) || 1e-300) : f.data[ch * f.points + i];
+        if (v > top) top = v;
+    }
+    s.tops[ch] = top;
+    return top;
+}
 function specLinMax(f, ax, L, shift, bandsOf) {
     if (!f) return 0;
     let max = 0;
@@ -389,16 +406,7 @@ function specLinMax(f, ax, L, shift, bandsOf) {
             continue;
         }
         const o = offset + shift;
-        const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
-        const lin = cross && f.crossLin;
-        let top = -Infinity;
-        for (let i = 0; i < f.points; i++) {
-            const fr = f.x0 + i * f.dx;
-            if (fr < ax.fmin) continue;
-            if (fr > ax.fmax) break;
-            const v = lin ? 10 * Math.log10(Math.abs(f.crossLin[i]) || 1e-300) : d[i];
-            if (v > top) top = v;
-        }
+        const top = spectrumMaximum(f, ax, ch, cross && f.crossLin);
         if (top > -299) max = Math.max(max, ampOf(top + o, ref));
     }
     return max;
@@ -946,6 +954,10 @@ function rtaFields() {
     updateSpecInfo();
 }
 
+// Reuse the coordinate map across frames and the path storage across reductions.
+// Each accepted frame is a fresh object, even for a spectrum of the same size.
+let specColumns, reducedFrame;
+const reducedRows = [];
 function drawSpectrum() {
     const P = specPlot, c = P.ctx;
     if (!P.visible) return;
@@ -1014,19 +1026,28 @@ function drawSpectrum() {
                 drawOctaveBands(P, ax, X, Yof(ch, 0), bandsOf(ch), cssVar(TRACES[ch % TRACES.length]), ch === 0 ? 0.22 : 0.12);
             }
         } else {
+            const map = spectrumColumns(specColumns, f, ax, X, P.pw, view.xZoomed);
+            if (map !== specColumns || reducedFrame !== f) {
+                for (const row of reducedRows) if (row) row.valid = false;
+                reducedRows.length = f.channels;
+                specColumns = map;
+                reducedFrame = f;
+            }
             for (let ch = 0; ch < f.channels; ch++) {
                 if (ch !== crossRow && !specShows(ch)) continue;  // unticked beside Spectrum
-                const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
                 c.strokeStyle = cssVar(ch === crossRow ? "--cross" : TRACES[ch % TRACES.length]);
                 c.lineWidth = 1;
-                // Several bins in one pixel column: the column's lowest and highest value; the cross row's values
-                // that are not positive (real part) leave a gap. On the linear axis the signed real part is drawn
-                // with its sign, sgn(x) A_ref sqrt(|x|) 10^(o/20) (Section 96).
-                if (lin && ch === crossRow && f.crossLin) {
-                    const o = (crossOffset() ?? 0) + sc.shift, k = (lin.refs[ch] ?? Math.SQRT1_2) * Math.pow(10, o / 20);
-                    const a = f.crossLin.map(x => Math.sign(x) * k * Math.sqrt(Math.abs(x)));
-                    spectrumPath(P, ax, X, Y, f, a, false);
-                } else spectrumPath(P, ax, X, Yof(ch), f, d, ch === crossRow);
+                const signed = lin && ch === crossRow && f.crossLin;
+                const gaps = ch === crossRow && !signed;
+                const gain = signed ? (lin.refs[ch] ?? Math.SQRT1_2) *
+                    Math.pow(10, ((crossOffset() ?? 0) + sc.shift) / 20) : null;
+                let row = reducedRows[ch];
+                if (!row || !row.valid || row.gain !== gain || row.gaps !== gaps) {
+                    const d = signed || f.data.subarray(ch * f.points, (ch + 1) * f.points);
+                    row = reducedRows[ch] = spectrumEnvelope(map, d, gaps, gain, row);
+                    row.valid = true;
+                }
+                drawSpectrumEnvelope(P, signed ? Y : Yof(ch), row);
                 c.stroke();
             }
             drawJtestMarks(P, ax, X, Yof);
