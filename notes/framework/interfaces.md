@@ -3463,7 +3463,7 @@ to sockets subscribed to the `fra` view and replays the latest result to a new s
 
 Excitation codes are 0 synchronized logarithmic sweep, 1 linear sweep, 2 periodic white noise, 3 periodic pink
 noise, 4 MLS, 5 periodic speech-shaped noise and 6 external trigger. The periodic modes (2 to 5) have a period of
-$N = 2^m$ samples for the noise modes or $2^m-1$ samples for MLS, where $m$ is the order (4 to 20, the period at most the impulse result's 524288 frames), and play $P + 1$
+$N = 2^m$ samples for the noise modes or $2^m-1$ samples for MLS, where $m$ is the order (4 to 19, 5 to 19 for the MLS: one period fits the impulse result's 524288 frames and holds at least the gate's 16 samples; command 73 passes any whole number to the run, which refuses one outside these by name; fra_impulse_review.md, finding 5), and play $P + 1$
 periods: one lead-in period, not used, and the $P$ periods averaged (1 to 65535), ramped in over 5 ms at the start and out
 after the last period. The run reads periods 1 to $P$ one at a time, averages the response and the reference frame by
 frame, and divides the means on the period's own bins (framework_plan.md, Section 40, Eqs. 124 and 125); the impulse

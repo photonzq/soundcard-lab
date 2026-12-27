@@ -1457,9 +1457,11 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     if (!(cfg.high_hz > cfg.low_hz)) return fit("Stop must be above start.");
     const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
     if (cfg.excitation > 5) return fit("Unknown excitation.");
-    // 4 to 20: the periodic noise's table needs 16 samples, the MLS taps reach order 20; the period must fit the
-    // impulse result, which holds one period (checked below)
-    if (periodic && (cfg.order < 4 || cfg.order > 20)) return fit("Sequence order: 4 to 20.");
+    // 4 to 19: the periodic noise's table needs 16 samples, and one period must fit the impulse result of 524288
+    // frames, which order 20 never does (the period against the rings is checked below). An MLS of order 4 has 15
+    // samples, one fewer than the gateway's gate takes, so the MLS starts at 5 (fra_impulse_review.md, finding 5).
+    if (periodic && (cfg.order < 4 || cfg.order > 19)) return fit("Sequence order: 4 to 19.");
+    if (periodic && cfg.excitation == 4 && cfg.order < 5) return fit("MLS order: 5 to 19.");
     // up to the 16 bits of the command (interfaces.md, Section 13); the run reads one period at a time, so the count
     // costs time, not memory (framework_plan.md, Section 40)
     if (periodic && (cfg.points < 1 || cfg.points > 65535)) return fit("Periods averaged: 1 to 65535.");

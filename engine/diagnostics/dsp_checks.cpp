@@ -4805,7 +4805,10 @@ static void check_fra_replies() {
     c = swept; c.tail_s = 0.0; add("sweep: tail 0 s", c, "Decay tail: above 0 s.");
     c = swept; c.high_hz = 100.0; add("sweep: 100 to 100 Hz", c, "Stop must be above start.");
     c = swept; c.excitation = 7; add("sweep: excitation 7", c, "Unknown excitation.");
-    c = swept; c.excitation = 4; c.order = 3; add("MLS of order 3", c, "Sequence order: 4 to 20.");
+    c = swept; c.excitation = 4; c.order = 3; add("MLS of order 3", c, "Sequence order: 4 to 19.");
+    // fra_impulse_review.md, finding 5: order 20 never fits the impulse result; an MLS of order 4 is shorter than the gate
+    c = swept; c.excitation = 2; c.order = 20; add("periodic white noise of order 20", c, "Sequence order: 4 to 19.");
+    c = swept; c.excitation = 4; c.order = 4; add("MLS of order 4", c, "MLS order: 5 to 19.");
     c = swept; c.excitation = 4; c.order = 12; c.points = 65536; add("MLS averaged 65536 times", c, "Periods averaged: 1 to 65535.");
     c = swept; c.sweep_s = 0.0; add("sweep of 0 s", c, "Sweep: above 0 s.");
     c = swept; c.excitation = 4; c.order = 17; c.points = 8;  // a period of 131071 frames, an input ring of 131072

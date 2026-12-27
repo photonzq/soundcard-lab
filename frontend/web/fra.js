@@ -506,6 +506,8 @@ function showState() {
     const active = measuring();
     const swept = impulseMode();
     const periodic = !external && Number(el("excitation").value) >= 2;
+    // the MLS from order 5: its order 4 has 15 samples, fewer than the gate's 16 (fra_impulse_review.md, finding 5)
+    el("order").min = Number(el("excitation").value) === 4 ? "5" : "4";
     const fs = deviceState?.fra_settings || {};
     channelOptions(el("response"), ins?.channels ?? 0, 0, fs.response);
     channelOptions(el("reference"), ins?.channels ?? 0, 0, fs.reference);

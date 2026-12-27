@@ -12369,7 +12369,7 @@ only check against a frame count overflowing 64 bits, a bound of $10^9$ s stays.
 | FRA, Impedance | Stimulus | −75 dBFS or more | any finite level | the level limit, full scale |
 | FRA | Sweep length | 0.25 to 8 s | above 0 | the input ring |
 | FRA | Decay tail | 0.05 to 5 s | above 0 | the impulse result (524288 frames), the ring |
-| FRA | Sequence order | 10 to 17 | 4 to 20 | the noise table's 16 samples, the MLS taps; the period inside the impulse result |
+| FRA | Sequence order | 10 to 17 | 4 to 20 | the noise table's 16 samples, the MLS taps; the period inside the impulse result. Later 4 to 19 and 5 to 19 for the MLS, since order 20 never fits the impulse result and an MLS of order 4 is shorter than the gate; command 73 had kept 10 to 17 and now passes the order through (fra_impulse_review.md, finding 5) |
 | FRA | Trigger timeout | 0.25 to 60 s | above 0 | — |
 | FRA | Swept record | $2^{20}$ frames | any | the input ring |
 | Impedance | Frequencies | 1 Hz to 1 MHz | above 0 | Nyquist (the engine's) |
