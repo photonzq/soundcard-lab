@@ -22,9 +22,15 @@ int meas_lobe_by_code(int code, int def) {
     return code >= 0 && code < kProcWindows ? kLobeHalfWidth[code] : def;
 }
 
-// A-weighting: the analytic expression of IEC 61672-1, Annex E, normalised to 0 dB at 1 kHz.
+// A-weighting: the analytic expression of IEC 61672-1:2013, Annex E ("Analytical expressions for frequency-weightings
+// C, A, and Z"), normalised to 0 dB at 1 kHz. Annex E defines the exact pole frequencies from f_r = 1000 Hz,
+// f_L = 10^1.5 Hz, f_H = 10^3.9 Hz, f_A = 10^2.45 Hz, D = sqrt(1/2) via:
+//   b = (1 / (1 - D)) * [f_r^2 + (f_L^2 * f_H^2) / f_r^2 - D * (f_L^2 + f_H^2)],  c = f_L^2 * f_H^2,
+//   f_1 = sqrt((-b - sqrt(b^2 - 4c)) / 2) ~= 20.598997 Hz,  f_4 = sqrt((-b + sqrt(b^2 - 4c)) / 2) ~= 12194.217 Hz,
+//   f_2 = ((3 - sqrt(5)) / 2) * f_A ~= 107.65265 Hz,        f_3 = ((3 + sqrt(5)) / 2) * f_A ~= 737.86223 Hz.
+// The printed Annex E nominal values are kept as compile-time constexpr constants to match IEC 61672-1 and main_check.
 static double a_ratio(double f) {
-    const double f1 = 20.598997, f2 = 107.65265, f3 = 737.86223, f4 = 12194.217;
+    constexpr double f1 = 20.598997, f2 = 107.65265, f3 = 737.86223, f4 = 12194.217;
     const double s = f * f;
     return (f4 * f4 * s * s) / ((s + f1 * f1) * std::sqrt((s + f2 * f2) * (s + f3 * f3)) * (s + f4 * f4));
 }

@@ -11,7 +11,8 @@ namespace {
 
 const uint64_t kQuarter = uint64_t{1} << 62;  // a quarter cycle of a 64-bit phase
 const double kPi = 3.14159265358979323846;
-const double kSqrt2 = 1.41421356237309504880;
+// Computed once at startup (file scope, zero per-sample overhead in the audio loop).
+const double kSqrt2 = std::sqrt(2.0);
 
 uint64_t phase_of_rad(double rad) {
     double turns = rad / (2.0 * kPi);

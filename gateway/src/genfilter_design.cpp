@@ -821,6 +821,8 @@ static double gauss_gain(double x, void* data) {
 // of the continuous Gaussian, fs sqrt(ln 2) / (2 pi fc), is only a start: near half the sample rate the few taps of a
 // narrow Gaussian attenuate less, so the width is found on the taps themselves, from a bracket.
 double gfd_gaussian_sigma(double fc, double fs) {
+    // Half-power (-10*log10(2) ~= -3.0103 dB, |H| ~= 1/sqrt(2)) target; 4-decimal -3.0103 kept verbatim for parity with
+    // gen_check reference tables.
     GaussData g{fc, fs, std::pow(10.0, -3.0103 / 20)};
     double s_max = (kIfMaxTaps - 1) / 8.0;
     std::vector<double> grid = geomspace(0.05, s_max, 400);
@@ -938,6 +940,7 @@ bool gfd_design_side(const char* side_c, const std::string& type, int64_t order,
     } else if (type == "bessel") {
         *sos = gfd_iir_sos(true, hp, static_cast<int>(order), fc, fs);
     } else {  // the step-invariant Bessel low-pass: the analog corner for which the sampled filter is -3 dB at fc
+        // Half-power (-10*log10(2) ~= -3.0103 dB, |H| ~= 1/sqrt(2)); kept verbatim for parity with gen_check tables.
         StepData sd{static_cast<int>(order), fc, fs, std::pow(10.0, -3.0103 / 20)};
         const double brackets[2][2] = {{0.5 * fc, 2.0 * fc}, {0.2 * fc, 5.0 * fc}};
         for (const auto& br : brackets) {

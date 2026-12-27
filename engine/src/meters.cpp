@@ -8,7 +8,14 @@
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
+// IEC 61672-1:2013, Annex E ("Analytical expressions for frequency-weightings C, A, and Z"): exact pole frequencies
+// are defined from f_r = 1000 Hz, f_L = 10^1.5 Hz, f_H = 10^3.9 Hz, f_A = 10^2.45 Hz, D = sqrt(1/2) via
+//   b = (1 / (1 - D)) * [f_r^2 + (f_L^2 * f_H^2) / f_r^2 - D * (f_L^2 + f_H^2)],  c = f_L^2 * f_H^2,
+//   f_1 = sqrt((-b - sqrt(b^2 - 4c)) / 2) ~= 20.598997 Hz,  f_4 = sqrt((-b + sqrt(b^2 - 4c)) / 2) ~= 12194.217 Hz,
+//   f_2 = ((3 - sqrt(5)) / 2) * f_A ~= 107.65265 Hz,        f_3 = ((3 + sqrt(5)) / 2) * f_A ~= 737.86223 Hz.
+// The printed Annex E nominal values are kept as compile-time constexpr constants to match IEC 61672-1 and meters_checks.
 constexpr double kF1 = 20.598997, kF2 = 107.65265, kF3 = 737.86223, kF4 = 12194.217;
+// IEC 61672-1:2013, §5.8: nominal exponential time-weighting constants, Fast = 0.125 s (125 ms) and Slow = 1.0 s.
 constexpr double kTauFast = 0.125, kTauSlow = 1.0;
 
 // Map the analog pole s = -a through s = c (1 - z^-1)/(1 + z^-1), giving z = (c - a)/(c + a).

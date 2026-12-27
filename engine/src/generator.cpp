@@ -57,8 +57,21 @@ static double kernel(double t, double i0b) {
 static void blep_init() {
     if (s_blep_ready) return;
     const double i0b = bessel_i0(kBeta), d = 1.0 / kO;
-    static const double gx[4] = {-0.8611363115940526, -0.3399810435848563, 0.3399810435848563, 0.8611363115940526};
-    static const double gw[4] = {0.3478548451374538, 0.6521451548625461, 0.6521451548625461, 0.3478548451374538};
+    // 4-point Gauss-Legendre quadrature on [-1, 1] (exact for polynomials up to degree 7), computed once in blep_init()
+    // from the closed-form roots of the Legendre polynomial P_4(x) = (35 x^4 - 30 x^2 + 3) / 8 = 0:
+    //   x_i = +/- sqrt((15 +/- 2*sqrt(30)) / 35),
+    //   w_i = 2 / ((1 - x_i^2) * [P_4'(x_i)]^2) = (18 -/+ sqrt(30)) / 36.
+    // References: M. Abramowitz & I. A. Stegun (eds.), Handbook of Mathematical Functions (NBS AMS 55, 1964),
+    // §25.4.29 (p. 887) and Table 25.4 (p. 916); NIST DLMF §3.5(v), https://dlmf.nist.gov/3.5#v ; open-source
+    // equivalent: SciPy `scipy.special.roots_legendre(4)`
+    // (https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.roots_legendre.html).
+    const double r30 = std::sqrt(30.0);
+    const double x_in = std::sqrt((15.0 - 2.0 * r30) / 35.0);
+    const double x_out = std::sqrt((15.0 + 2.0 * r30) / 35.0);
+    const double w_in = (18.0 + r30) / 36.0;
+    const double w_out = (18.0 - r30) / 36.0;
+    const double gx[4] = {-x_out, -x_in, x_in, x_out};
+    const double gw[4] = {w_out, w_in, w_in, w_out};
     for (int j = 0; j < kBlepN; ++j) s_h[j] = kernel(-kZ + j * d, i0b);
     s_H[0] = 0.0;
     for (int j = 1; j < kBlepN; ++j) {
@@ -417,7 +430,10 @@ int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint3
     return static_cast<int>(g->n_sources++);
 }
 
-// splitmix64: a well-mixed 64-bit value from a counter, so noise is a function of (seed, index).
+// SplitMix64 hash/mixer (G. L. Steele Jr., D. Lea & C. H. Flood, "Fast Splittable Pseudorandom Number Generators",
+// OOPSLA 2014, doi:10.1145/2660193.2660195): adds the 64-bit golden-ratio Weyl increment floor(2^64 / phi) =
+// 0x9E3779B97F4A7C15 and applies Stafford's Mix13 bijective finalizer (0xBF58476D1CE4E5B9, 0x94D049BB133111EB),
+// so each noise sample is a deterministic stateless function of (seed, index).
 static uint64_t mix64(uint64_t x) {
     x += 0x9E3779B97F4A7C15ull;
     x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
@@ -498,6 +514,10 @@ static int periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, 
     for (int64_t k = k_lo; k <= k_hi; ++k) {
         double a = shape == PS_PINK ? 1.0 / std::sqrt(static_cast<double>(k)) : 1.0;
         if (shape == PS_SPEECH_SHAPED) {
+            // Simple 1st-order band-pass speech-band shaping: 150 Hz high-pass (+6 dB/oct below 150 Hz) cascaded with
+            // 500 Hz low-pass (-6 dB/oct above 500 Hz, peaking at sqrt(150 * 500) ~= 274 Hz). Used as a general
+            // speech-weighted FRA stimulus; STI level measurements use the distinct IEC 60268-16 Table A.4 octave
+            // spectrum (PS_STI_SPEECH; see framework_plan.md, Section 106.2).
             const double f = k * fs / length;
             a = (f / std::hypot(f, 150.0)) / std::hypot(1.0, f / 500.0);
         } else if (shape == PS_STI_SPEECH) {
@@ -662,27 +682,34 @@ static double envelope(const Source* s, uint64_t n) {
     return e;
 }
 
+// File-scope RMS normalisation constants computed once at startup (zero per-sample overhead in the audio loop):
+// uniform on [-1, 1] has variance 1/3 -> multiply by sqrt(3) for unit RMS; Voss-McCartney sums 17 independent
+// unit-RMS uniform rows -> variance 17 -> divide by sqrt(17) for unit RMS.
+static const double kSqrt3 = std::sqrt(3.0);
+static const double kInvSqrt17 = 1.0 / std::sqrt(17.0);
+
 static double noise_value(const Source* s, uint64_t n) {
     uint64_t h = mix64(s->seed ^ mix64(n));
-    if (!s->gaussian) return std::sqrt(3.0) * (2.0 * unit_open(h) - 1.0);  // uniform, rms 1
+    if (!s->gaussian) return kSqrt3 * (2.0 * unit_open(h) - 1.0);  // uniform, rms 1
+    // Box-Muller transform; odd 64-bit salt separates the second independent uniform draw u2 from u1.
     double u1 = unit_open(h), u2 = unit_open(mix64(h ^ 0xD1B54A32D192ED03ull));
     return std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * kPi * u2);  // Gaussian, rms 1
 }
 
 double gen_noise_value(const Source* s, uint64_t n) { return noise_value(s, n); }
 
-// Voss-McCartney: row k holds a random value that changes at the frames with exactly k trailing zeros, i.e. its value
-// at frame n is a function of floor((n + 2^k) / 2^(k + 1)); 16 rows and a white one, each uniform with rms 1.
+// Voss-McCartney pink noise: row k holds a random value that changes at the frames with exactly k trailing zeros, i.e.
+// its value at frame n is a function of floor((n + 2^k) / 2^(k + 1)); 16 octave rows plus 1 white row = 17 independent
+// uniform rows of RMS 1, separated by odd 64-bit domain salts before mix64.
 static double pink_value(const Source* s, uint64_t n) {
-    const double r3 = std::sqrt(3.0);
     double sum = 0.0;
     for (uint32_t k = 0; k < 16; ++k) {
         uint64_t m = (n + (uint64_t{1} << k)) >> (k + 1);
         uint64_t h = mix64(mix64(s->seed ^ ((k + 1) * 0xD6E8FEB86659FD93ull)) ^ m);
-        sum += r3 * (2.0 * unit_open(h) - 1.0);
+        sum += kSqrt3 * (2.0 * unit_open(h) - 1.0);
     }
-    sum += r3 * (2.0 * unit_open(mix64(mix64(s->seed ^ 0xA0761D6478BD642Full) ^ n)) - 1.0);
-    return sum * 0.24253562503633297;  // 1 / sqrt(17)
+    sum += kSqrt3 * (2.0 * unit_open(mix64(mix64(s->seed ^ 0xA0761D6478BD642Full) ^ n)) - 1.0);
+    return sum * kInvSqrt17;
 }
 
 // Exact sine of a 64-bit phase. The interpolated table of nco.h errs by up to 2.9e-7 (-131 dB), more than a

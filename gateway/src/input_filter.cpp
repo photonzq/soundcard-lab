@@ -318,6 +318,7 @@ static double gauss_gain(double x, void* ctx) {
 bool filter_gaussian_sigma(double fc, double fs, double* sigma) {
     // The width of the continuous Gaussian, fs sqrt(ln 2) / (2 pi fc), is only a start: near half the sample rate the
     // few taps of a narrow Gaussian attenuate less, so the width is found on the taps themselves, from a bracket.
+    // Half-power (-10*log10(2) ~= -3.0103 dB, |H| ~= 1/sqrt(2)) target; kept verbatim for parity with reference tables.
     GaussCtx g = {fc, fs, std::pow(10.0, -3.0103 / 20)};
     const double s_max = (kFilterMaxTapsDesign - 1) / 8.0;
     const std::vector<double> grid = np_geomspace(0.05, s_max, 400);
@@ -437,6 +438,7 @@ static SideDesign design_side(bool highpass, const FilterSide& s, double fs) {
     } else if (s.type == "bessel") {
         out.ok = bessel_sos(n, fc, fs, band, &out.sos);
     } else {  // step-invariant Bessel low-pass: the analog corner for which the sampled filter is -3 dB at fc
+        // Half-power (-10*log10(2) ~= -3.0103 dB, |H| ~= 1/sqrt(2)); kept verbatim for parity with reference tables.
         StepCtx c = {n, fc, fs, std::pow(10.0, -3.0103 / 20)};
         const double brackets[2][2] = {{0.5 * fc, 2.0 * fc}, {0.2 * fc, 5.0 * fc}};
         for (const auto& br : brackets) {

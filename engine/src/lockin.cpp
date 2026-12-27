@@ -12,8 +12,40 @@
 static const double kPi = 3.14159265358979323846;
 static const uint64_t kQuarter = uint64_t{1} << 62;  // a quarter cycle of a 64-bit phase
 
-// Settling of n cascaded first-order sections to 99 % of a step, in time constants (the gamma distribution's quantile).
-static const double kSettle99[5] = {0.0, 4.605170186, 6.638352067, 8.405947762, 10.04512069};
+// Settling time x = t / tau of n cascaded identical first-order RC sections to reach target fraction p (0.99) of a
+// unit step. The step response is the Erlang(n, 1) CDF: F_n(x) = 1 - exp(-x) * sum_{q=0}^{n-1} x^q / q!, with exact
+// derivative F_n'(x) = exp(-x) * x^{n-1} / (n-1)!. Solved once at startup by Newton-Raphson (for n = 1, exact -ln(1-p))
+// so there is zero runtime cost in the audio path. Open-source equivalent: SciPy `scipy.stats.gamma.ppf(0.99, n)`
+// (https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.gamma.html).
+static double erlang_step_quantile(uint32_t n, double p) {
+    if (n == 0) return 0.0;
+    const double tail = 1.0 - p;
+    if (n == 1) return -std::log(tail);
+    double x = -std::log(tail) + 1.8 * static_cast<double>(n - 1);  // strictly in the monotone right tail
+    for (int iter = 0; iter < 32; ++iter) {
+        double term = 1.0, sum = 1.0;
+        for (uint32_t q = 1; q < n; ++q) {
+            term *= x / static_cast<double>(q);
+            sum += term;
+        }
+        const double ex = std::exp(-x);
+        const double f = ex * sum - tail;   // want f(x) = 0
+        const double df = -ex * term;       // d/dx [exp(-x) sum_{q=0}^{n-1} x^q/q!] = -exp(-x) x^{n-1}/(n-1)!
+        if (!(std::fabs(df) > 0.0)) break;
+        const double step = f / df;
+        x -= step;
+        if (std::fabs(step) <= 1e-14 * x) break;
+    }
+    return x;
+}
+
+static const double kSettle99[5] = {
+    0.0,
+    erlang_step_quantile(1, 0.99),  // ~= 4.605170186
+    erlang_step_quantile(2, 0.99),  // ~= 6.638352068
+    erlang_step_quantile(3, 0.99),  // ~= 8.405946915
+    erlang_step_quantile(4, 0.99),  // ~= 10.04511751
+};
 
 void lockin_filter_figures(uint32_t poles, double tau, double sync_seconds, double* enbw, double* settle) {
     if (poles == 0) {  // a mean over T seconds: |H|^2 = sinc^2(f T), integral 1 / (2T); settles in T
@@ -21,9 +53,11 @@ void lockin_filter_figures(uint32_t poles, double tau, double sync_seconds, doub
         if (settle) *settle = sync_seconds;
         return;
     }
-    // For n analog sections, |H(f)|^2 = [1 + (2 pi f tau)^2]^(-n). Substituting u = 2 pi f tau in
-    // its integral over positive frequencies gives Gamma(n - 1/2) / [4 sqrt(pi) Gamma(n) tau].
-    static const double g[5] = {0.0, 0.25, 0.125, 0.09375, 0.078125};
+    // For n cascaded first-order analog sections, |H(f)|^2 = [1 + (2 pi f tau)^2]^(-n). Substituting u = 2 pi f tau in
+    // ENBW = int_0^inf |H(f)|^2 df gives Gamma(n - 1/2) / [4 sqrt(pi) Gamma(n) tau] = [(2n - 3)!! / (2^(n+1) (n-1)!)] / tau,
+    // which satisfies the recurrence g[1] = 1/4, g[n] = g[n-1] * (2n - 3) / (2n - 2): exact binary rationals folded at
+    // compile time (1/4, 1/8, 3/32, 5/64).
+    static constexpr double g[5] = {0.0, 1.0 / 4.0, 1.0 / 8.0, 3.0 / 32.0, 5.0 / 64.0};
     if (enbw) *enbw = g[poles] / tau;
     if (settle) *settle = kSettle99[poles] * tau;
 }

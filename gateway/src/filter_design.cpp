@@ -68,8 +68,13 @@ static double npp_polyval_real(double x, const double* c, int n) {
     return c0;
 }
 
-// _campos_zeros: approximate zeros of the ordinary Bessel polynomial y_n (Campos and Calderon 2011), the starting
-// points whose order the poles keep.
+// Approximate zeros of the ordinary Bessel polynomial y_n(x), used as O(1/n^2)-accurate starting points (whose index
+// order the polished poles keep) before Aberth-Ehrlich / Newton refinement.
+// Source: R. G. Campos & M. L. Calderon, "Approximate closed-form formulas for the zeros of the Bessel Polynomials",
+// arXiv:1105.0957 (2011), https://arxiv.org/abs/1105.0957 ; open-source implementation ported verbatim from SciPy
+// `scipy.signal._filter_design._campos_zeros` (https://github.com/scipy/scipy/blob/main/scipy/signal/_filter_design.py):
+// the integer polynomials in order n define rational coefficients a1, a2 (quadratic in root index k for Re) and
+// b0..b3 (cubic in k for Im) fitting the locus of the n roots of y_n(x).
 static std::vector<cplx> campos_zeros(int n) {
     std::vector<cplx> out;
     if (n == 1) {

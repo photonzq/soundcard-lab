@@ -9,6 +9,14 @@
 
 #include "room_acoustics.h"
 
+// IEC 60268-16:2020 Annex A constants for the seven octave bands (125 Hz .. 8 kHz), taken from the open-access
+// Architectural Institute of Japan Benchmark Problem A-21 ("Speech Transmission Index",
+// https://news-sv.aij.or.jp/kankyo/s24/benchmark/a21/a21.html, which prints Tables A.1-A.4 of the 2020 edition) and
+// cross-checked against MATLAB Audio Toolbox `speechTransmissionIndex` (framework_plan.md, Section 106; the IEC
+// standard text itself was not read directly):
+// - Table A.1 (male speech): octave weighting factors alpha_k and adjacent-band redundancy factors beta_k.
+// - Table A.3: absolute speech reception threshold A_k (dB SPL) per octave band.
+// - Table A.4 (male speech): octave levels (dB) relative to the overall A-weighted speech level.
 const double kStiAlpha[kStiBands] = {0.085, 0.127, 0.230, 0.233, 0.309, 0.224, 0.173};
 const double kStiBeta[kStiBands - 1] = {0.085, 0.078, 0.065, 0.011, 0.047, 0.095};
 const double kStiThresholdDb[kStiBands] = {46.0, 27.0, 12.0, 6.5, 7.5, 8.0, 12.0};
@@ -57,6 +65,10 @@ double sti_mtf_of(const double* e, size_t n, double fs, double f) {
     return total > 0.0 ? std::abs(acc) / total : 0.0;
 }
 
+// IEC 60268-16:2020 Table A.2 (via AIJ Benchmark A-21, Step 9; framework_plan.md, Section 106.1, Eq. 435): upward
+// auditory masking slope L_{a,k} (dB) caused by the lower octave band's total speech+noise level L_{k-1} (dB SPL),
+// giving masking intensity I_{am,k} = 10^(L_{a,k}/10) * I_{k-1}. Piecewise-linear across [46, 63), [63, 67), [67, 100),
+// and flat at -10 dB for L >= 100 dB SPL (matching Table A.2: -33.5 dB at 63 dB, -26.3 dB at 67 dB, -10 dB >= 100 dB).
 double sti_masking_slope_db(double level_db) {
     if (level_db < 63.0) return 0.5 * level_db - 65.0;
     if (level_db < 67.0) return 1.8 * level_db - 146.9;

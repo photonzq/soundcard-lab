@@ -219,13 +219,22 @@ bool hqr(std::vector<double>* hm, ptrdiff_t n, ptrdiff_t low, ptrdiff_t igh, std
                 break;
             }
             if (itn == 0) return false;
-            if (its == 10 || its == 20) {  // the exceptional shift
+            if (its == 10 || its == 20) {
+                // Exceptional ad-hoc Francis double shift (R. S. Martin, G. Peters & J. H. Wilkinson, "The QR Algorithm
+                // for Real Hessenberg Matrices", Numer. Math. 14(3), 219-231, 1970, doi:10.1007/BF02163331; EISPACK HQR
+                // and LAPACK DLAHQR, https://github.com/Reference-LAPACK/lapack/blob/master/SRC/dlahqr.f, DAT1 = 3/4,
+                // DAT2 = -7/16). Setting x = y = (3/4)*s and w = -(7/16)*s^2 defines the shift quadratic
+                //   lambda^2 - (x + y)*lambda + (x*y - w) = lambda^2 - (3/2)*s*lambda + s^2 = 0,
+                // placing complex-conjugate shifts at ((3 +/- j*sqrt(7)) / 4) * s (exact modulus s) to break cycles.
+                // Exact binary rationals 3/4 and -7/16 fold at compile time with zero runtime overhead.
+                constexpr double kShiftDat1 = 3.0 / 4.0;
+                constexpr double kShiftDat2 = -7.0 / 16.0;
                 t += x;
                 for (ptrdiff_t i = low; i <= en; ++i) H(i, i) -= x;
                 const double s = std::fabs(H(en, na)) + std::fabs(H(na, enm2));
-                x = 0.75 * s;
+                x = kShiftDat1 * s;
                 y = x;
-                w = -0.4375 * s * s;
+                w = kShiftDat2 * s * s;
             }
             ++its;
             --itn;
