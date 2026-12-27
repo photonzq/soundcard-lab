@@ -124,7 +124,10 @@ body's scripts. `scripts_archive/dark_theme/dark_shots.py` drew the fourteen pag
 Dark, each with `data-theme` dark and no exception, the main page also with the gear's dialog open and once in the light
 theme; looked at by eye, the dark pages show the dark plot areas with their faint grids and legible axis labels, the
 links and primary buttons in the accent's light shades, and the browser's own controls dark, and the light theme is as
-before.
+before. The engine and the gateway build with ASIO in a folder of the branch's own (`build.ps1` with the checks), with
+one warning, C4456 in `gateway/checks/queue_check.cpp`, a file this change does not touch; all 11 engine diagnostics
+and all 43 gateway check programs pass. No gateway was started to serve the new `/theme.css`, since a gateway attaches
+to whatever engine runs on the computer; the stand-in of the render checks served the same five shades.
 """
 
 

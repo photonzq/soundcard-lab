@@ -304,22 +304,26 @@ bool persist_aged(const std::string& msg, double held_s, std::string* out) {
 
 // ---- the accent colour ------------------------------------------------------------------------------------------------
 
-// The user's Windows accent colour and its dark shades, read with UISettings.GetColorValue through Windows PowerShell
-// (scm_client/accent.py); #0F6CBD, Fluent 2 brandWeb 80, if that fails or elsewhere.
+// The user's Windows accent colour, its dark shades 1 and 2 (the light theme's accent fill and text) and its light
+// shades 2 and 3 (the dark theme's; framework_plan.md, Section 165), read with UISettings.GetColorValue through Windows
+// PowerShell (scm_client/accent.py); if that fails or elsewhere, #0F6CBD, Fluent 2 brandWeb 80, for the dark shades
+// and #479EF5, brandWeb 100, which Fluent's dark theme takes for its brand text, for the light ones.
 static void read_accent() {
     G->accent = G->accent_dark1 = G->accent_dark2 = "#0F6CBD";
+    G->accent_light2 = G->accent_light3 = "#479EF5";
     G->accent_source = "fallback";
 #ifdef _WIN32
     const char* cmd =
         "powershell.exe -NoProfile -NonInteractive -Command \"[void][Windows.UI.ViewManagement.UISettings,"
         "Windows.UI.ViewManagement,ContentType=WindowsRuntime];$u=New-Object Windows.UI.ViewManagement.UISettings;"
-        "foreach($t in 'Accent','AccentDark1','AccentDark2'){$c=$u.GetColorValue([Windows.UI.ViewManagement."
+        "foreach($t in 'Accent','AccentDark1','AccentDark2','AccentLight2','AccentLight3'){$c=$u.GetColorValue("
+        "[Windows.UI.ViewManagement."
         "UIColorType]::$t);'{0}=#{1:X2}{2:X2}{3:X2}' -f $t,$c.R,$c.G,$c.B}\"";
     FILE* p = _popen(cmd, "r");
     if (p == nullptr) return;
     char line[128];
     int got = 0;
-    std::string a, d1, d2;
+    std::string a, d1, d2, l2, l3;
     while (std::fgets(line, sizeof(line), p) != nullptr) {
         std::string s(line);
         while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
@@ -330,12 +334,16 @@ static void read_accent() {
         if (k == "Accent") a = v, ++got;
         if (k == "AccentDark1") d1 = v, ++got;
         if (k == "AccentDark2") d2 = v, ++got;
+        if (k == "AccentLight2") l2 = v, ++got;
+        if (k == "AccentLight3") l3 = v, ++got;
     }
     _pclose(p);
-    if (got == 3) {
+    if (got == 5) {
         G->accent = a;
         G->accent_dark1 = d1;
         G->accent_dark2 = d2;
+        G->accent_light2 = l2;
+        G->accent_light3 = l3;
         G->accent_source = "UISettings";
     }
 #endif
@@ -1134,7 +1142,9 @@ static int r_theme(mg_connection* c, void*) {
                       "   Source of these values: " + G->accent_source + ". */\n:root {\n    --accent: " + G->accent +
                       ";\n    --accent-dark1: " + G->accent_dark1 +
                       ";  /* AccentFillColorDefault in the light theme [U1] */\n    --accent-dark2: " +
-                      G->accent_dark2 + ";  /* AccentTextFillColorPrimary in the light theme [U1] */\n}\n";
+                      G->accent_dark2 + ";  /* AccentTextFillColorPrimary in the light theme [U1] */\n    --accent-light2: " +
+                      G->accent_light2 + ";  /* AccentFillColorDefault in the dark theme [U1] */\n    --accent-light3: " +
+                      G->accent_light3 + ";  /* AccentTextFillColorPrimary in the dark theme [U1] */\n}\n";
     gw_unlock();
     http_send(c, 200, "text/css", css, "Cache-Control: no-store\r\n");
     return 200;

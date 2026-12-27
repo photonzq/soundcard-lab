@@ -2052,8 +2052,8 @@ that framework_plan.md, Section 147, found are closed where they start.
 
 ## 9. Colours and fonts of the page
 
-The page uses the light theme of Windows 11 apps and the user's own Windows accent, with no colour of its own. Every
-colour has a source:
+The page uses the light theme of Windows 11 apps, or their dark theme by the Theme of Section 9.7, and the user's own
+Windows accent, with no colour of its own. Every colour has a source; the light theme's are these:
 
 | Role | Value | Source |
 |---|---|---|
@@ -2082,18 +2082,52 @@ colour has a source:
 | Trace, channel 4 | `#9373C0` | Fluent charting palette, qualitative 4 [U4] |
 | Trace, cross-spectrum | `#13A10E` | Fluent charting palette, qualitative 5 [U4] |
 | Trigger level and markers, breaks in the spectrogram | `#CA5010` | Fluent charting palette, qualitative 7 [U4] |
-| Links between the pages | the user's accent, dark shade 2 (`--accent-dark2`) | WinUI's `HyperlinkButtonForeground` is `AccentTextFillColorPrimaryBrush` in the light theme [U10], the accent text colour above |
+| Links between the pages | the user's accent, dark shade 2 (the accent text, `--accent-text`) | WinUI's `HyperlinkButtonForeground` is `AccentTextFillColorPrimaryBrush` in the light theme [U10], the accent text colour above |
 | Generator page: blocks of the diagram | background `#FFFFFF`, outline `#29000000` | As the plot background and the plot frame above [U1] |
 | Generator page: wires and buses that carry nothing | `#29000000`, 1 px | WinUI light theme, `ControlStrokeColorSecondary` [U1], as the plot frame |
-| Generator page: wires and buses of what plays | the user's accent, dark shade 1 (`--accent-dark1`), 2 px | The accent fill colour above [U1], [U2] |
+| Generator page: wires and buses of what plays | the user's accent, dark shade 1 (the accent fill, `--accent-fill`), 2 px | The accent fill colour above [U1], [U2] |
 | Window controls of the plot panels | The browser's own buttons showing the caption glyphs ChromeMinimize U+E921, ChromeMaximize U+E922, ChromeRestore U+E923 and ChromeClose U+E8BB of the Windows icon font, `"Segoe Fluent Icons", "Segoe MDL2 Assets", "SCM Icons"` (`--icons`), at 10 px; no colour of their own | Microsoft, Segoe Fluent Icons font [U9]; Fluent UI System Icons [U12] |
 | Spectrogram colour maps | `viridis` (default), `magma`, `inferno`, `cividis`, `plasma`, `turbo`: 256 RGB entries each; the scope's persistence and the X–Y window's use them too | Copied unchanged from matplotlib 3.10.6, `lib/matplotlib/_cm_listed.py` [U8], into `frontend/web/colormaps.js` by `frontend/tools/make_colormaps.py`; each value v (0 to 1) is shown as round(255 v). viridis, magma and inferno by N. J. Smith and S. van der Walt (viridis also E. Firing), released under CC0 [U6]; cividis by J. R. Nuñez, C. R. Anderton and R. S. Renslow, derived from viridis, released under CC0 [U7]; plasma by N. J. Smith and S. van der Walt, CC0 [U6]; turbo by A. Mikhailov, Copyright 2019 Google LLC, Apache License 2.0 [U13], whose notice and text ship as `licenses/turbo-colormap-LICENSE.txt` (matplotlib's table equals the original's at the eight entries compared, 0, 1, 64, 127, 128, 192, 254 and 255). The five others grow lighter from bottom to top; turbo, a rainbow, is lightest at its middle and dark at both ends |
 
 On this computer the accent read at start-up is `#0078D4`, with dark shades `#0067C0` and `#003E92`. Colours with
 eight hex digits carry an alpha channel first (`#AARRGGBB`, as in the WinUI source); CSS writes the same four bytes
 with the alpha last (`#RRGGBBAA`), so `#E4000000` becomes `#000000E4`. The page's colours are all in the variables at
-the top of `frontend/web/style.css`, and the accent variables `--accent`, `--accent-dark1` and `--accent-dark2` in the
-`/theme.css` that the gateway writes.
+the top of `frontend/web/style.css`, and the accent and its shades, `--accent`, `--accent-dark1`, `--accent-dark2`,
+`--accent-light2` and `--accent-light3`, in the `/theme.css` that the gateway writes (on this computer the light shades
+2 and 3 are `#4CC2FF` and `#99EBFF`). The pages use the shades only through two roles, the accent fill `--accent-fill`
+and the accent text `--accent-text`, which `style.css` sets to the dark shades 1 and 2 in the light theme and to the
+light shades 2 and 3 in the dark one, as WinUI's `AccentFillColorDefaultBrush` and `AccentTextFillColorPrimaryBrush`
+take them [U1]; without a Windows accent the light shades fall back to `#479EF5`, Fluent's `brandWeb` step 100, which
+Fluent's dark theme takes for its brand text [U3], [U14].
+
+**The dark theme** (`framework_plan.md`, Sections 165.2 and 165.7) takes WinUI's dark values, the theme dictionary
+"Default" of the same file [U1], under the root element's `data-theme="dark"`, which `theme_boot.js` sets in each page's
+head (Section 9.7). The trace colours, the marker and the colour maps stay, the Fluent charting palette giving them one
+colour for both themes [U4]. The program's own colours take the dark values of the plan's Table 388.
+
+| Role (variable) | Dark value | Source |
+|---|---|---|
+| Page background (`--page`) | `#202020` | `SolidBackgroundFillColorBase` [U1] |
+| Panels (`--panel`) | `#0DFFFFFF` | `CardBackgroundFillColorDefault` [U1] |
+| Panel outline (`--panel-stroke`) | `#19000000` | `CardStrokeColorDefault` [U1] |
+| Plot background (`--plot`) | `#2C2C2C` | `SolidBackgroundFillColorQuarternary` [U1] |
+| Plot grid (`--grid`) | `#15FFFFFF` | `DividerStrokeColorDefault` [U1] |
+| Plot frame and ticks (`--frame`) | `#18FFFFFF` | `ControlStrokeColorSecondary` [U1] |
+| Text (`--text`) | `#FFFFFF` | `TextFillColorPrimary` [U1] |
+| Secondary text, axis labels (`--text2`) | `#C5FFFFFF` | `TextFillColorSecondary` [U1] |
+| Disabled text (`--text-disabled`) | `#5DFFFFFF` | `TextFillColorDisabled` [U1] |
+| Status: running, warning, error (`--ok`, `--warning`, `--error`) | `#6CCB5F`, `#FCE100`, `#FF99A4` | `SystemFillColorSuccess`, `SystemFillColorCaution`, `SystemFillColorCritical` [U1] |
+| Accent fill, accent text (`--accent-fill`, `--accent-text`) | the accent's light shades 2 and 3 | as above [U1], [U2] |
+| Buttons (`--button-fill-rest`, `--button-stroke-rest`) | `#0FFFFFFF`, `#8BFFFFFF` | `ControlFillColorDefault`, `ControlStrongStrokeColorDefault` [U1] |
+| Disabled buttons (`--button-fill-disabled`, `--button-stroke-disabled`) | `#0BFFFFFF`, `#12FFFFFF` | `ControlFillColorDisabled`, `ControlStrokeColorDefault` [U1] |
+| Dialog and tip outline (`--surface-stroke`) | `#66757575` | `SurfaceStrokeColorDefault` [U1] |
+| Boxed axes' ticks (`--axis-stroke`) | `#8BFFFFFF` | `ControlStrongStrokeColorDefault` [U1] |
+| Lines at zero in the scope (`--zero`) | `#24FFFFFF` | White at the light value's opacity |
+| What hover and press mix in (`--shade`) | white (black in the light theme) | As WinUI's dark controls lighten |
+
+The close button keeps the light theme's red `#C42B1C` under the pointer, with white text, in both themes
+(`--close-hover`). `color-scheme` follows the theme, so that the browser draws its own canvas, scrollbars and form
+controls light or dark with it.
 
 Type sizes follow the Windows type ramp [U5]: text 14/20 epx (size/line height), small 12/16 for captions and axis
 labels, text semibold 14/20 for panel titles, display semibold 20/28 for the page title.
@@ -2586,6 +2620,7 @@ storage is unavailable, the current page can still use the settings.
 | Control | Stored value | Effect |
 |---|---|---|
 | Plot redraws | `redraw`, 0 (Automatic), 30, 20, 15 or 10 | Automatic draws changed plots on the next animation frame. A number limits the page's plot frames per second. |
+| Theme | `theme`, `"system"` (the default), `"light"` or `"dark"` | System follows the light or dark setting that the browser reports (`prefers-color-scheme`), the system's unless the browser's own appearance setting overrides it; Light and Dark hold. `theme_boot.js`, the only script in each page's head, reads the choice before the first paint and sets the root element's `data-theme` to `light` or `dark`, on which `style.css` keys the dark values (Section 9); each change of it raises the event `scm-theme` on the document, on which `plot.js` and `lockin.js` read the colours again and draw again. A choice made in the gear or in another tab reaches it through `display.js`. |
 | Low-power drawing | `lowPower`, false by default | Limits each canvas to one pixel per CSS pixel. At a device pixel ratio of two this quarters the pixel count. A plot keeps its margins (tick labels, units, frame) at the screen's density, on canvases of their own beside its plot area's (below). |
 
 With low-power drawing on a screen of more than one device pixel to a CSS pixel, a plot made by `Plot` (`plot.js`,
@@ -10623,8 +10658,9 @@ modulating row and the input case, and `--save FILE` writes the lines measured.
 
 ## References
 
-- [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme
-  dictionary, at commit `43873f24f230a3825ce324b708fd7f32acdfd5ea` (MIT licence).
+- [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, the light
+  theme dictionary "Light" and the dark theme dictionary "Default", at commit `43873f24f230a3825ce324b708fd7f32acdfd5ea`
+  (MIT licence).
   https://github.com/microsoft/microsoft-ui-xaml/blob/43873f24f230a3825ce324b708fd7f32acdfd5ea/controls/dev/CommonStyles/Common_themeresources_any.xaml
 - [U2] Microsoft, UISettings.GetColorValue method (the user's accent colour and its shades).
   https://learn.microsoft.com/en-us/uwp/api/windows.ui.viewmanagement.uisettings.getcolorvalue
@@ -10671,6 +10707,10 @@ modulating row and the input case, and `--save FILE` writes the lines measured.
   Google LLC.", "SPDX-License-Identifier: Apache-2.0"; `turbo_srgb_floats`, 256 sRGB entries), and "Turbo, An Improved
   Rainbow Colormap for Visualization", Google Research blog, 20 August 2019.
   https://gist.github.com/mikhailov-work/6a308c20e494d9e0ccc29036b28faa7a
+- [U14] Microsoft, Fluent UI, `packages/tokens/src/alias/darkColor.ts`, at commit
+  `d0836b9c2607ef5ba8da3b776af48780aa419478` (MIT licence): in the dark theme `colorBrandForeground1` takes the brand
+  ramp's step 100.
+  https://github.com/microsoft/fluentui/blob/d0836b9c2607ef5ba8da3b776af48780aa419478/packages/tokens/src/alias/darkColor.ts
 - [X1] E. Rubiola, F. Vernotte, "The cross-spectrum experimental method", arXiv:1003.0113v1 (2010): Section 3
   (Eqs. (10) and (11)), Section 3.1 (5 dB per tenfold averaging), Section 3.2 (the hardware limit set by correlated
   noise), Section 6.2.1 (the magnitude estimator for uncorrelated noise), Section 6.6 (the real part with negative

@@ -74,7 +74,7 @@ struct Gateway {
     std::string devices_name;
 
     JsonStore store;  // the settings (json.h)
-    std::string accent, accent_dark1, accent_dark2, accent_source;
+    std::string accent, accent_dark1, accent_dark2, accent_light2, accent_light3, accent_source;
     // Replies (reply.h): the last page request that was not understood, the last reset of the streams' counters, the
     // engine's replies to the last input and output requests.
     GwReply request_message;

@@ -41934,3 +41934,49 @@ accent, with B added if a theme of the program's own, apart from the system's, i
 - **The program's own colours**: the dark values that Table 388 proposes for the buttons, the disabled buttons, the
   dialogs' outline, the boxed axes' ticks and the lines at zero, or others.
 - **The accent's names**: the same two names redefined in the dark theme, or two role names (Section 165.4, item 3).
+
+### 165.7 Design B as built: the theme kept by each browser, chosen in the gear
+
+The user chose design B: a choice of System, Light or Dark kept by each browser, in the gear's dialog, shared by every
+page. The build, on the branch `dark-theme`, takes for the program's own colours the dark values that Table 388
+proposes, and for the accent two role names, which the user may still change; it carries out the items of Section
+165.4 as follows.
+
+- **The choice and its head script.** `frontend/web/theme_boot.js`, the only script in each of the fourteen pages' heads,
+  after their stylesheets, reads the choice from the browser's display settings (`scm-display`, its new field `theme`)
+  before the page first paints, and sets the root element's attribute `data-theme` to `light` or `dark`: Dark and Light
+  hold, System follows the media query `prefers-color-scheme` [WB4] and follows its changes. Each change of the
+  attribute raises the event `scm-theme` on the document. `display.js` keeps the field with the other display
+  settings and passes a choice made in the gear, or in another tab through the storage event, to the head script.
+- **The gear.** The dialog's Display section begins with a Theme row, System, Light or Dark, and its information says
+  what each does (`frontend/web/settings.js`).
+- **The colours.** `style.css` gives `:root` the accent's roles, `--accent-fill` and `--accent-text`, on the dark
+  shades 1 and 2, the program's own colours as variables, and `color-scheme: light`; a block
+  `:root[data-theme="dark"]` sets `color-scheme: dark` and the dark values of Table 388, the roles on the light shades
+  2 and 3. The 19 uses of `--accent-dark1` and the 5 of `--accent-dark2` in the stylesheets and two scripts became the
+  roles, and the eight lines of Section 165.4, item 2, take the variables; the close button keeps `#C42B1C`. The
+  Generator page's table preview draws its midline in the frame colour. These mechanical edits were made by
+  `scripts_archive/dark_theme/build_theme_pages.py`.
+- **The plots.** `plot.js` and `lockin.js`, which emptied their colour caches and redrew on a change of the media query,
+  now do so on `scm-theme`, which covers both the choice and the system's setting; `backdropOf` (`display.js`) starts
+  from the dark page's colour in the dark theme.
+- **The gateway.** It reads the accent's light shades 2 and 3 with the dark ones (`read_accent`,
+  `gateway/src/gw_core.cpp`) and writes them into `/theme.css` as `--accent-light2` and `--accent-light3`, with
+  `#479EF5` without a Windows accent [W34], [W35]; on this computer they are `#4CC2FF` and `#99EBFF`. The Python reader
+  that the render checks use for their stand-in `/theme.css` reads them too (`frontend/scm_client/accent.py`).
+
+**Checks.** `frontend/checks/theme_check.js` drives `theme_boot.js` and `display.js` with a stored choice and a media
+query it sets: Dark on a light system and Light on a dark one hold, System follows the system and its change, a choice
+from the gear overrides the system's change, unreadable storage and an unknown choice fall back to System, and another
+display setting keeps the theme in storage; it checks every variable of the dark block against Table 388, that the
+trace colours are not redefined, that the accent's shade names remain only in the two roles, and that each page loads
+the head script after its stylesheets. All 63 of its checks pass, and all 33 page checks pass, three of them
+(`display_check.js`, `replies_check.js`, `settings_check.js`) taught that the head holds `theme_boot.js` before the
+body's scripts. `scripts_archive/dark_theme/dark_shots.py` drew the fourteen pages in a headless Edge with the choice
+Dark, each with `data-theme` dark and no exception, the main page also with the gear's dialog open and once in the light
+theme; looked at by eye, the dark pages show the dark plot areas with their faint grids and legible axis labels, the
+links and primary buttons in the accent's light shades, and the browser's own controls dark, and the light theme is as
+before. The engine and the gateway build with ASIO in a folder of the branch's own (`build.ps1` with the checks), with
+one warning, C4456 in `gateway/checks/queue_check.cpp`, a file this change does not touch; all 11 engine diagnostics
+and all 43 gateway check programs pass. No gateway was started to serve the new `/theme.css`, since a gateway attaches
+to whatever engine runs on the computer; the stand-in of the render checks served the same five shades.
