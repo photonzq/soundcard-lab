@@ -7933,6 +7933,10 @@ and 31 (echo cancellation, noise suppression, gain control, another effect). Whe
 the input, the engine's console says so. A program run from adb's shell gets no reports, and its volume and its
 input's effects stay unknown, as before.
 
+The app reports the volume only (framework_plan.md, Section 159.31): at the user's choice it asks Android for no
+recording configurations, which Android gives to an app only together with those of every other app's recordings, so
+that on Android, too, the input's effects stay unknown, and `scm_engine_report_input_effects` is not called.
+
 ## 28. The input's controls
 
 The gains that act on the engine's input, their kinds, the microphone in use and the input's channel mapping, shown
