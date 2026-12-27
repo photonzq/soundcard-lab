@@ -102,7 +102,7 @@ AREAS = [
         ("MLS response",                         "N Y N N  N N Y N N  N N N  P N N P  N", "B"),
         ("Windows, phase, group delay",          "P Y N Y  N N N P P  N N P  P N N P  Y", "B"),
         ("Fractional-octave smoothing",          "N Y N Y  N N Y Y N  N N Y  Y N P Y  N", "B"),
-        ("Decay views (waterfall, burst)",       "P Y N Y  N Y Y P N  N N P  N N N Y  P", "T"),
+        ("Decay views (waterfall, burst)",       "P Y N Y  N Y Y P N  N N P  N N N Y  P", "B"),
         ("Clock-drift correction",               "N N P Y  N N N N N  Y N N  N N N N  N", "T"),
         ("Loopback calibration of the card",     "Y P P Y  N P P P Y  P N N  P N N Y  P", "B"),
         ("Curve fit, pole-zero synthesis",       "P N Y Y  N N N N N  N N N  P N N N  Y", "B"),
