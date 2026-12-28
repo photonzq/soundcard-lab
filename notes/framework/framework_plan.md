@@ -43887,7 +43887,7 @@ warning and no note from javac. `device_rates_parse_check.cpp` (in this archive)
 change of the rates alone counted as one change. Nothing has run on the phone: what the test phone reports for the
 E2x2, and which rates AAudio then opens in exclusive mode, are for the next trial (Section 159.51, choice 3).
 
-### 159.55 A review of the Android port, claim by claim: seven faults fixed, one choice for the user, and the claims that do not hold
+### 159.55 A review of the Android port, claim by claim: seven faults fixed, the sockets left as the user chose, and the claims that do not hold
 
 The user passed on an outside review of the Android port and asked that each issue it raises be weighed critically,
 recorded here with a verdict, and fixed where it is a genuine bug. The review raised sixteen points, grouped as
@@ -43937,7 +43937,8 @@ other apps away is Android's separation of apps, which was not examined. Two fac
 installed in a work profile, or under another application id (`--app-id`), as a second user id in the same network
 namespace, so the second copy's engine cannot take the name. And the gateway sends its recording's log descriptor to
 whatever process holds the recorder's name. Verdict: a known limit of a design the user chose, with a collision that
-Section 159.17 did not foresee. Outcome: a choice for the user, set out at the end of this subsection.
+Section 159.17 did not foresee. Outcome: the user's choice, 1 of those set out at the end of this subsection: the
+fixed names and no check stay.
 
 **Claim 2: a Stop during the gateway's start leaves the gateway running.** The review says that when the gateway's
 service is unbound before the gateway's library is loaded, `stopProgram` finds no stop function (`Bridge.stop` opens the
@@ -44032,10 +44033,14 @@ supported and active for every input opened with AAudio's preset `UNPROCESSED`, 
 it records as with the default source. Android documents the preset as "tuned for unprocessed (raw) sound if
 available, behaves like DEFAULT otherwise", and gives `AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED` to tell
 which [AD67]. `aaudio_stream.h` defines the two fields on Android as the preset's existence and the request for it, so
-the report is as defined but says less than a user reads into it. Verdict: a limit of what is reported, not a fault.
-Outcome: no change here; the same triage of the second review takes up the report of processing (its finding 6).
-Reading the property in the app and passing it to the engine, as the volume is (Section 159.31), would make the report
-say whether the device supports it.
+the report is as defined, but the main page read more into it: for a shared raw input it said that Android's processing
+is bypassed, which a device without the unprocessed source does not do. Verdict: a fault of the page's words, not of the
+report. Outcome: fixed by wording in Section 159.56 (the triage of the second review, its finding 6): on Android the
+line now reads "Mode: Shared, raw. Unprocessed input asked of Android.", and its title says that a device without
+support may still process the input; an exclusive input's line says that it bypasses Android's mixer and that the
+device's own processing is not known. Reading the property in the app and passing it to the engine, as the volume is
+(Section 159.31), would let the page say whether the device supports the source; that remains an option for the user,
+not taken.
 
 **Minor claim: blocking reads and writes instead of AAudio's callback.** The review says that the engine's own threads
 cannot obtain the real-time scheduling that Android gives AAudio's callback thread, which makes low-latency streams more
@@ -44079,7 +44084,7 @@ Start, which should leave no gateway running; a recording into a folder whose na
 carry the name as typed; and the first Start on Android 13 or later, which should ask for the notifications and then
 show the engine's notification in the drawer.
 
-**The choice for the user.**
+**The user's choice on the sockets.**
 
 **The sockets' peers and names (claim 1d).**
 
@@ -44094,7 +44099,8 @@ show the engine's notification in the drawer.
    and no other app can take a name before the app does without knowing its user id. Runs from adb's shell keep
    names of their own.
 
-The recommendation is 3, which closes both points at the cost of a name that the notes and the checks must follow.
+The recommendation was 3, which closes both points at the cost of a name that the notes and the checks must follow.
+The user chose 1: the fixed names and no check of the peer stay as Section 159.17 has them.
 
 ## 160. Under ASIO the pass-through already runs in the driver's callback, and only its margin is left to remove
 

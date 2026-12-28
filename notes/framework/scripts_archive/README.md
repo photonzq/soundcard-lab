@@ -3351,6 +3351,7 @@ reasons for running the fast path in the callback (D8), and Section 110.11 what 
 | `android_port/edit_notifications.py` | Made the fix of claim 5a: `POST_NOTIFICATIONS` declared and asked for at the first Start on Android 13 and later. | Historical |
 | `android_port/commit_review_fixes.py` | Committed those fixes one by one from a copy of the tree, each script run in order, and checked the result against the worktree's files before moving the branch. | Historical |
 | `android_port/readme_rows_159_55.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
+| `android_port/edit_section159_55_choices.py` | Recorded in Section 159.55 the user's choice on the sockets (the fixed names and no check stay) and the raw-capture claim's outcome, fixed by the page's words of Section 159.56. | Historical |
 | `fft_neon/section158_8.md` | The text of plan Section 158.8: FFTW's master still has no NEON option in CMake; pull request #275 open since March 2022 without a maintainer's answer, #313 closed unmerged; FFTW 3.3.11's ARM work (the counter by default on Linux) went into configure; vcpkg applies #275 as a patch, NixOS enables NEON. | Historical |
 | `fft_neon/notes_section158_8.py` | Inserts `section158_8.md` at the end of plan Section 158, wrapped by `notes_section158.py`'s renderer. Idempotent. Argument: the repository root. | Historical |
 | `fft_neon/commit_section158_8.py` | The commit: the plan rebuilt from HEAD by that script, these rows and the scripts, through a temporary index. | Historical |

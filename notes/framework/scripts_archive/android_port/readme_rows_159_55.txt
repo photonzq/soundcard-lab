@@ -7,3 +7,4 @@
 | `android_port/edit_notifications.py` | Made the fix of claim 5a: `POST_NOTIFICATIONS` declared and asked for at the first Start on Android 13 and later. | Historical |
 | `android_port/commit_review_fixes.py` | Committed those fixes one by one from a copy of the tree, each script run in order, and checked the result against the worktree's files before moving the branch. | Historical |
 | `android_port/readme_rows_159_55.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
+| `android_port/edit_section159_55_choices.py` | Recorded in Section 159.55 the user's choice on the sockets (the fixed names and no check stay) and the raw-capture claim's outcome, fixed by the page's words of Section 159.56. | Historical |
