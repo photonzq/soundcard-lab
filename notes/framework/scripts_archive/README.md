@@ -3609,3 +3609,11 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 |---|---|---|
 | `hdf5_footprint/symbol_share.py` | How much of a built program each library takes, from the sizes of its symbols (`nm -S`), grouped by name: HDF5 (`H5...`), FFTW (`fftw_...`), zlib, the C++ runtime, and the rest; each group is a lower bound, since a library's static helpers that do not follow its prefix count in the rest. The nm to use comes from the variable `NM` (`llvm-nm` for an Android library). Arguments: the programs' paths. | Check |
 | `hdf5_footprint/commit_hdf5_footprint.py` | Commits `symbol_share.py`, itself and this section from the files as Python reads them, as `civetweb_minimal/commit_civetweb_minimal.py` commits. Arguments: the repository root, the message's file, the repository's name and e-mail. | Historical |
+
+## Importing FRD, CSV and ZMA files (`import_results/`, plan Section 169)
+
+| Script | What it does | Output |
+|---|---|---|
+| `import_results/fig_import_flow.py` | Figure 493: where an imported FRD, CSV or ZMA file would go, a flow diagram with `flow_style.py` whose layout check passes. | `figures/framework_import_flow.png` |
+| `import_results/section169.md` | The text of plan Section 169, as `commit_section169.py` puts it into the plan. | Historical |
+| `import_results/commit_section169.py` | Section 169, the figure, the scripts and these rows, committed through a temporary index. | Historical |
