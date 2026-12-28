@@ -7,9 +7,10 @@ where WebGL draws with the software renderer when chosen):
   page's scope (one 2D canvas), its spectrogram in 2D with the cursor drawn on the canvas, its spectrogram drawn by
   WebGL (split: the WebGL plot area repainted for the copy, the cursor's HTML lines drawn by the capture), and split
   by low-power drawing at a density of 2 (the plot area enlarged from its own);
-- the bar: the page's name, the panel's title and the time on its first line, the cursor's readout on a line of its
-  own after a right-click in the plot area and none after one in a margin, also on the FRA page, whose cursor follows
-  the pointer over the margins;
+- the bar: the page's name, the panel's title and the time on its first line; for the main page's scope, spectrum and
+  spectrogram their settings and what they show (framework_plan.md, Section 170.7); the cursor's readout on a line of
+  its own after a right-click in the plot area and none after one in a margin, also on the FRA page, whose cursor
+  follows the pointer over the margins;
 - the menu: a right-click opens it with the file's name, Save picture downloads that PNG, Save to the data folder
   sends it to the upload (pictures/), Escape closes it, and Shift with the right-click leaves the browser's own menu;
 - the lock-in page, whose plots are its own Plot class: the picture of its strip chart with its title.
@@ -171,6 +172,16 @@ async def main_page(cdp, base, out):
           pic["lines"])
     check("  the file's name: the page, the plot and the time", NAME.match(pic["name"]) and
           pic["name"].startswith("index-scope-"), pic["name"])
+    lines = pic["lines"]
+    check("  the scope's settings and what it shows in the bar (framework_plan.md, Section 170.7)",
+          any(ln.startswith("Settings: span ") and " mode" in ln for ln in lines) and
+          any(ln.startswith("Shown: ") for ln in lines), lines)
+    spec = "specPlot.canvas"
+    g = await cdp.js(RECT.format(canvas=spec))
+    lines = (await picture(cdp, spec, g["l"] / 2, g["t"] + g["ph"] / 2))["lines"]
+    check("  the spectrum's: its FFT's points and window, overlap and averaging; the channels shown",
+          any(ln.startswith("Settings: ") and " points · " in ln and "overlap " in ln and "averaging" in ln
+              for ln in lines) and any(ln.startswith("Shown: ") for ln in lines), lines)
 
     # the spectrogram in 2D, the cursor on its canvas: a right-click in the plot area, then one in a margin
     g = await cdp.js(RECT.format(canvas=sgram))
@@ -181,6 +192,9 @@ async def main_page(cdp, base, out):
     await compare(cdp, sgram, pic, "the spectrogram 2D in the plot area", out, (cx, cy))
     check("  the cursor's readout in the bar after a right-click in the plot area",
           any(ln.startswith("Cursor:") for ln in pic["lines"]), pic["lines"])
+    check("  the spectrogram's settings (its FFT's points and window) and the channel shown",
+          any(ln.startswith("Settings: ") and " points · " in ln for ln in pic["lines"]) and
+          any(ln.startswith("Shown: Ch ") for ln in pic["lines"]), pic["lines"])
     pic = await picture(cdp, sgram, g["l"] + 0.4 * g["pw"], g["t"] + g["ph"] + 10)
     await compare(cdp, sgram, pic, "the spectrogram 2D in a margin", out)
     check("  no cursor's readout after a right-click in the bottom margin",

@@ -46680,3 +46680,38 @@ screenshot of the plot on the page; 29 checks, all passed:
 user's files with it, 526 checks, all passed. The 34 Node checks of `frontend/checks` pass. All were run on main with
 these edits, in a folder of its own, and the gateway was built there without the optional libraries, with no compiler
 warning.
+
+### 170.7 The settings and what each plot shows, in the bar
+
+The user asked for basic information in the bar of the scope, the spectrum and the spectrogram: the FFT's points and
+ENBW, which inputs are on, and what the plot shows. Asked whether "sources" meant the signal sources playing or the
+plot's own traces, the user chose the plot's traces. The bar gains two lines for a plot whose page describes it,
+"Settings:" and "Shown:", which the main page gives for its three plots (`captureInfo` in `frontend/web/app.js`). They
+come from the page's own fields and channel boxes rather than from the Display panel's summaries, which wait for the
+gateway's state:
+
+- *the scope*: its span, trigger mode and trigger (the kind, the slope and level in full scale and the channel; the
+  window's limits; none when free running), and its run state when it is not running; shown: the channels ticked, of
+  how many inputs, and the triggered average (its kind and count) and the persistence (its length) when they are on;
+- *the spectrum*: the FFT's length, window and ENBW (the window's in bins times the input's rate over the length, as
+  the summaries give it, left out while the rate is not known), the overlap, the averaging (its kind and frames or
+  seconds), and the octave bands and the triggering when they are on; shown: the channels ticked and the
+  cross-spectrum with its pair when it is on;
+- *the spectrogram*: the FFT's length, window and ENBW, its time shown being in the heading's values already; shown:
+  its channel, of how many inputs.
+
+On an engine and a gateway with the computer's microphones (`scripts_archive/panel_screenshot/info_bar_live_probe.py`,
+the spectrum's linear averaging of 16 frames and its cross-spectrum set over the REST routes, the scope's persistence
+of 32 traces and its triggered average set on the page) the bars read:
+
+- scope: "Settings: span 10 ms · Auto mode · Edge trigger, rising at 0.000 FS on Ch 1" and "Shown: Ch 1, Ch 2 (of 2
+  inputs); triggered average, linear, triggers (64); persistence of 32 traces", under the heading's own "triggered
+  persistence of 32 traces averaged 64 of 64 traces, complete";
+- spectrum: "Settings: 8192 points · Flat top, HFT144D · ENBW 26.59 Hz · overlap 50 % · averaging linear, 16 FFT
+  frames" and "Shown: Ch 1, Ch 2 (of 2 inputs); cross-spectrum, magnitude, channels 2 and 1; uncorrelated noise
+  about 6.0 dB down";
+- spectrogram: "Settings: 2048 points · Hann · ENBW 35.16 Hz" and "Shown: Ch 1 (of 2 inputs)".
+
+`frontend/checks/capture_check.py` checks the three plots' lines too, 32 checks, all passed; the 34 Node checks pass.
+The other pages give no such lines yet; a page adds them by giving its plots `captureInfo` (interfaces.md, Section
+9.15).

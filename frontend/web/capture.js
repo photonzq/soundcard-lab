@@ -139,6 +139,12 @@
         const lines = [{text: first, colour: css("--text") || "#000"}];
         const values = headingValues(head);
         if (values.length) lines.push({text: values.join("   "), colour: css("--text2") || "#555"});
+        // a page's own account of the plot (P.captureInfo: {settings, shown}; the main page's scope, spectrum and
+        // spectrogram, framework_plan.md, Section 170.7); a page that gives none, or fails to, gives no line
+        let info = null;
+        try { info = typeof P.captureInfo === "function" ? P.captureInfo() : null; } catch (_) { info = null; }
+        if (info && info.settings) lines.push({text: "Settings: " + info.settings, colour: css("--text2") || "#555"});
+        if (info && info.shown) lines.push({text: "Shown: " + info.shown, colour: css("--text2") || "#555"});
         const cursor = cursorReadouts(head, box, P.canvas);
         if (cursor.length) lines.push({text: "Cursor: " + cursor.join("   "), colour: css("--text2") || "#555"});
         return lines;

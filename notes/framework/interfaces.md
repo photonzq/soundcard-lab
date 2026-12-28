@@ -3128,6 +3128,11 @@ is not preserved. Above the plot a bar in an 11 px font holds, line by line:
 - the heading's values as shown: its visible elements of class `value` or `accent-text` and any marked
   `data-capture`, not those in buttons, links, labels, lists or information bubbles, nor one marked
   `data-capture="off"`, nor the cursor's readout;
+- for a plot whose page describes it (`captureInfo`, below), "Settings:" and "Shown:": on the main page the scope's
+  span, trigger mode and trigger, the spectrum's FFT length, window, ENBW, overlap, averaging, octave bands and
+  triggering, and the spectrogram's FFT length, window and ENBW; and the input channels each draws, of how many, with
+  the scope's triggered average and persistence and the spectrum's cross-spectrum when they are on
+  (framework_plan.md, Section 170.7);
 - "Cursor:" and the plot's visible cursor readouts (`.cursor-readout` in the heading, or after it and before the next
   heading).
 
@@ -3153,7 +3158,8 @@ name and then what was done:
 Escape, a click elsewhere or leaving the window closes it. On a touch screen a long press gives the same event.
 
 **For other code.** Each plot of both `Plot` classes (`plot.js`, and the lock-in page's own in `lockin.js`) puts itself
-in `globalThis.ScmPlots`. `globalThis.ScmCapture.take(canvas, x, y)` gives the picture a right-click at `(x, y)` in the
+in `globalThis.ScmPlots`. A page may give a plot `captureInfo()`, which returns `{settings, shown}`, the texts of the
+bar's two lines; a plot without it, or one that throws, gives no such lines. `globalThis.ScmCapture.take(canvas, x, y)` gives the picture a right-click at `(x, y)` in the
 canvas's CSS pixels would take, with its PNG as a data URL, its bar's lines and its file's name.
 
 `frontend/checks/capture_check.py` checks it in a headless Edge (framework_plan.md, Section 170.6).

@@ -260,6 +260,62 @@ const specTicks = channelTicks("spec", "spectrum", () => {
 }, PLOT_STORE);
 const specShows = specTicks.shows;
 
+// The picture of a plot (capture.js; framework_plan.md, Section 170.7, the user's request): each plot's settings and
+// what it shows, as two lines of the bar above the picture, from the page's own fields and channel boxes (not from the
+// Display panel's summaries, which wait for the gateway's state). The FFT's ENBW as the summaries give it: the
+// window's in bins times the input's rate over the length, left out while the rate is not known.
+function shownChannels(shows, n) {
+    const on = [];
+    for (let ch = 0; ch < n; ch++) if (shows(ch)) on.push(`Ch ${ch + 1}`);
+    const of = `of ${n} input${n === 1 ? "" : "s"}`;
+    return on.length ? `${on.join(", ")} (${of})` : `no channel (${of})`;
+}
+const inputCount = () => (state && state.input && state.input.channels) || 0;
+function fftText(t) {
+    const n = parseInt(t.length.value, 10), rate = t.rate();
+    const enbw = rate > 0 && n > 0 ? ` · ENBW ${FftDialog.fmtHz(FftDialog.enbwBins(t.window.value) * rate / n)}` : "";
+    return `${t.length.value} points · ${optText(t.window.id)}${enbw}`;
+}
+scopePlot.captureInfo = () => {
+    const n = scopeFrame ? scopeFrame.channels : inputCount();
+    const type = $("ttype").value, kind = `${optText("ttype")} trigger`, on = ` on Ch ${trigChannel() + 1}`;
+    const trigger = $("tmode").value === "free" ? "free running, no trigger" :
+        type === "edge" ? `${kind}, ${optText("tslope").toLowerCase()} at ${$("tlevel").value} FS${on}` :
+        type === "window" ? `${kind}, ${$("twlow").value} to ${$("twhigh").value} FS${on}` :
+        type === "generator" ? kind : kind + on;
+    const settings = [`span ${optText("span")}`, `${optText("tmode")} mode`, trigger];
+    if (state && state.scope && state.scope.run_state && state.scope.run_state !== "running")
+        settings.push(state.scope.run_state);
+    const shown = [shownChannels(scopeShows, n)];
+    const [savg, savgBy] = $("savg").value.split(":");
+    if (savg !== "off")
+        shown.push(`triggered average, ${optText("savg").toLowerCase()}` +
+                   (savgBy === "count" ? ` (${$("savg-count").value})` : ""));
+    if ($("persist").value !== "off") shown.push(`persistence of ${optText("persist")}`);
+    return {settings: settings.join(" · "), shown: shown.join("; ")};
+};
+specPlot.captureInfo = () => {
+    const f = specFrame, n = f ? f.channels - ((f.flags & FLAG_CROSS) ? 1 : 0) : inputCount();
+    const [average, lengthBy] = $("avg").value.split(":");
+    const label = AVG_TEXT[$("avg").value] || optText("avg").toLowerCase();
+    const kind = label.replace(", a number of FFT frames", "").replace(", a duration", "");
+    const avg = average === "none" ? "no averaging" :
+        lengthBy === "count" ? `averaging ${kind}, ${$("avg-count").value} FFT frames` :
+        lengthBy === "seconds" ? `averaging ${kind}, ${$("avg-seconds").value} s` : `averaging ${label}`;
+    const parts = [fftText(FFT_TARGETS.spectrum), `overlap ${optText("overlap").toLowerCase()}`, avg];
+    if ($("rta-on").checked) parts.push(`${optText("rta-bands")} bands`);
+    if ($("spec-triggered").checked) parts.push("triggered");
+    const shown = [shownChannels(specShows, n)];
+    if ($("cross").value !== "off")
+        shown.push($("cross-sum").textContent.replace(/^Cross-spectrum: /, "cross-spectrum, "));
+    return {settings: parts.join(" · "), shown: shown.join("; ")};
+};
+sgramPlot.captureInfo = () => {
+    const ch = (parseInt($("sg-chan").value || "0", 10) || 0) + 1, n = inputCount();
+    return {settings: fftText(FFT_TARGETS.spectrogram),  // the time shown is in its heading
+            shown: `Ch ${ch}${n ? ` (of ${n} input${n === 1 ? "" : "s"})` : ""}`};
+};
+
 // The mini legend at a plot's top left, as the Lock-in's strip chart has it: [text, colour variable] per trace drawn.
 function plotLegend(P, entries) {
     const c = P.ctx;

@@ -30,8 +30,10 @@ picture** puts it on the clipboard (when the page is opened on the gateway's own
 `127.0.0.1`), and **Save to the data folder** keeps it in the data folder's `pictures` folder, which the Files page
 lists. The picture is the plot as shown, at the screen's resolution and in its theme, under a bar with the page's name,
 the panel's title, the date and time, the heading's values and, after a right-click in the plot area, the cursor's
-readout; a right-click in a margin gives a picture without the cursor. Shift with the right-click opens the browser's
-own menu (`notes/framework/interfaces.md`, Section 9.15).
+readout; a right-click in a margin gives a picture without the cursor. On the main page the bar also gives each plot's
+settings (the FFT's points, window and ENBW, the averaging, the trigger) and what it shows (the channels, the
+cross-spectrum, the scope's average and persistence). Shift with the right-click opens the browser's own menu
+(`notes/framework/interfaces.md`, Section 9.15).
 
 ## What runs where
 

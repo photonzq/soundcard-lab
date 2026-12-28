@@ -3641,6 +3641,8 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `panel_screenshot/commit_section170_5.py` | Section 170.5, the user's suggestions (a bar with the heading and the cursor, a right-click that takes the picture, without the cursor from a margin), committed the same way. | Historical |
 | `panel_screenshot/commit_capture.py` | The picture of a plot as built: `frontend/web/capture.js` and `frontend/checks/capture_check.py` with the edits of the shared files (display.js, plot.js, lockin.js, sgramgl.js, style.css, the 13 pages, files.html, the gateway's upload and its check); its `export` writes main with the edits to a folder for a clean build and the checks. | Historical |
 | `panel_screenshot/capture_notes.py` | The notes that `commit_capture.py` takes in: interfaces.md Sections 9.15 and 8.2, plan Section 170.6, the frontend README, these rows. | Historical |
+| `panel_screenshot/info_bar_live_probe.py` | Pictures of the main page's scope, spectrum and spectrogram on an engine and a gateway, their bars printed (plan Section 170.7); `--extras` sets the averaging, the cross-spectrum, the persistence and the scope's average first. | PNGs to `--out` |
+| `panel_screenshot/commit_info_bar.py` | Section 170.7 with the main page's `captureInfo`, `capture.js`'s two lines and their checks, committed from HEAD's blobs (app.js's one inserted block taken from the working file). | Historical |
 
 ## The engine's DSP comments, citations and sources of constants (`dsp_comments/`)
 
