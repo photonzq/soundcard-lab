@@ -43005,6 +43005,14 @@ uncommitted work in it), built in a HOME of its own while another session built 
 Nothing of it has run on the phone: the registration, the name Android reports, the netlink list in the app, and the
 tickbox are for the next trial there.
 
+**The tickbox follows the network choice (the user's later choice).** Greyed for one interface's IPv4 address, the
+tickbox went on showing the state it held before, ticked or not. The user asked that it show unticked whenever it is
+greyed, and that it turn on, now its default, when a choice that takes IPv6 is made. The activity sets it whenever
+the network choice changes (`followIpv6`): unticked and greyed for one interface, ticked and enabled for every network
+and for this phone only, where the user may still untick it, which then stands until the choice changes. The saved
+value is kept only while the choice takes IPv6, and it counts for the first choice shown, ticked where none is saved.
+This replaces the default off chosen above.
+
 ### 159.38 The device selector on Android, as built: the app reports Android's devices of the usable types, and the engine lists them beside the default devices and follows a plug or an unplug within a second
 
 The user chose, of Section 159.34, B for D1, the types that an app can record from or play to; A for D2, the list

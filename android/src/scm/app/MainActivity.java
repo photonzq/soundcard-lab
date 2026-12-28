@@ -94,6 +94,8 @@ public final class MainActivity extends Activity {
     private LinearLayout root;
     private Spinner network;
     private CheckBox ipv6;
+    /** The key of the network choice the IPv6 tickbox was last set for; null before the first (followIpv6). */
+    private String ipv6SetFor;
     private EditText port;
     private Button start;
     private Button stop;
@@ -243,18 +245,18 @@ public final class MainActivity extends Activity {
         network.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                ipv6.setEnabled(!gatewayRunning && ipv6Allowed(selected()));
+                followIpv6(selected());
                 showAddress(gatewayRunning);
             }
 
             @Override
             public void onNothingSelected(AdapterView<?> parent) {}
         });
-        ipv6.setChecked(settings.getBoolean("ipv6", false));
         ipv6.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton button, boolean on) {
-                settings.edit().putBoolean("ipv6", on).apply();
+                // kept only where the choice takes IPv6: the tickbox unticked for one interface is not the user's
+                if (ipv6Allowed(selected())) settings.edit().putBoolean("ipv6", on).apply();
                 showAddress(gatewayRunning);
             }
         });
@@ -351,6 +353,23 @@ public final class MainActivity extends Activity {
      */
     private static boolean ipv6Allowed(Choice c) {
         return c != null && (c.key.equals("any") || c.key.equals("local"));
+    }
+
+    /**
+     * Sets the IPv6 tickbox for the network choice, as the user asked: greyed and unticked where the choice cannot take
+     * IPv6 (one interface's IPv4 address), enabled and ticked, the default, where it can (every network, this phone
+     * only). It is set only when the choice changes, so that the user's untick stands while the choice does; for the
+     * first choice shown, the saved value counts, ticked where none is saved.
+     */
+    private void followIpv6(Choice c) {
+        final boolean allowed = ipv6Allowed(c);
+        final String key = c != null ? c.key : "";
+        if (!key.equals(ipv6SetFor)) {
+            final boolean first = ipv6SetFor == null;
+            ipv6SetFor = key;
+            ipv6.setChecked(allowed && (!first || settings.getBoolean("ipv6", true)));
+        }
+        ipv6.setEnabled(!gatewayRunning && allowed);
     }
 
     /** IPv6 asked for and possible with the choice. */
