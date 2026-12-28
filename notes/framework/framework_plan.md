@@ -8671,7 +8671,14 @@ or network.
    $8 \times 947\,200 / 10^{7}\ \mathrm{s^{-1}} = 0.76$ s. `page_gzip_check` (55 checks with zlib-ng, on Windows and
    Linux; 32 without) drives `http_file_reply` on files it writes: the gzip form unpacking to the file, made once, the
    two tags and their 304s, an edited file, a file gzip would not shorten, a font, a missing file, and `Accept-Encoding`
-   read with its weights.
+   read with its weights. CivetWeb's own gzip could not serve here: CivetWeb 1.16 compresses only in its own file
+   serving (`handle_static_file_request` in `gateway/third_party/civetweb/civetweb.c`), by sending a `<file>.gz` made
+   beforehand for `<file>`, or, built with `USE_ZLIB`, by compressing each answer again as it goes out, with classic
+   zlib's interface and a `mod_zlib.inl` that the gateway's copy of CivetWeb does not carry; it reads `Accept-Encoding`
+   by looking for the letters `gzip`, so that `gzip;q=0` counts as taking it. The gateway serves the pages through its
+   own handler, which already set the entity tags, and builds CivetWeb without access to files (`NO_FILES`,
+   `NO_FILESYSTEMS`; Section 168), so none of that path is in the programs; the compression itself is zlib-ng's, which
+   the gateway linked already.
 3. **A better-compressed archive.** The same files packed as a tar compressed by xz at its highest level take 2.39 MB
    against the zip's 3.56 MB, a third less, for the Windows package, measured by repacking its contents; most of the
    saving is in the binaries, which zip's deflate compresses less well. A `.tar.xz` suits Linux, where tar and xz are

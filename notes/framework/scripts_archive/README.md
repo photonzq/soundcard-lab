@@ -2236,6 +2236,7 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `page_gzip/page_gzip_sizes.cpp`, `page_gzip_sizes_build.cmd` | Every page file compressed by the gateway's `page_gzip.cpp` (zlib-ng, level 6), a table of its bytes and its gzip bytes. Arguments of the `.cmd`: the repository root, the output folder. | Printed |
 | `page_gzip/page_gzip_pages.py` | That table summed per page, as `web_release_numbers.py` finds a page's files. Arguments: the repository root, the table. | Printed |
 | `page_gzip/page_gzip_notes.py` | interfaces.md Section 8.11, plan Section 43 (opening, item 2, Table 84, 43.4) and these rows. Run from the repository root. | Historical |
+| `page_gzip/civetweb_gzip_note.py` | Section 43.3, item 2: why the gzip is the gateway's own and not CivetWeb's. Run from the repository root. | Historical |
 
 ## Debug files beside the package (`debug_files/`, plan Section 43.3, item 5)
 
