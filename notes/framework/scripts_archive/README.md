@@ -3660,6 +3660,9 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `import_results/commit_import_pages.py` | The pages' half, the gateway's later changes, the notes and these rows, committed through a temporary index. | Historical |
 | `import_results/linux_import_run.sh` | On the Linux test computer, one step after another in an export of the commit: `build.sh --run-checks` with a scratch HOME, the runnable package by `../live_analysis_gaps/linux_package_run.sh`, and the Android APK by `android/build_apk.sh --build --debuggable`, signed with the debug key of the app on the phone. | Logs and the APK in the work folder |
 | `import_results/commit_linux_run.py` | That script and these rows, committed through a temporary index. | Historical |
+| `import_results/import_live_check.py` | The live check of both imports with a package's own engine, gateway and pages, driven in a headless Edge: speaker-to-microphone FRA runs saved and imported again, an FRD file, the minimum phase, the time response and the fit without an SNR, a model loudspeaker's ZMA file with its T/S parameters, the refusals and a sweep replacing the file. | Screenshots in a folder given |
+| `import_results/live_check_169_5.md` | The paragraphs of the live check at the end of plan Section 169.5, as `commit_live_check.py` puts them into the plan. | Historical |
+| `import_results/commit_live_check.py` | The live check's paragraphs, the check and these rows, committed through a temporary index. | Historical |
 
 ## A picture of a plot panel (`panel_screenshot/`, plan Section 170)
 
