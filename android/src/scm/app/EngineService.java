@@ -214,6 +214,7 @@ public final class EngineService extends ProgramService {
         if (stopping) return;
         stopping = true;
         if (!programStarted()) {  // a Stop after the engine's process had ended: nothing runs here
+            endLoneGateway();
             stopSelf();
             return;
         }
@@ -235,6 +236,24 @@ public final class EngineService extends ProgramService {
                 }
             }
         }, "stop").start();
+    }
+
+    /**
+     * A Stop in a process where no engine runs, while the gateway's state says it runs in a process that is there: that
+     * gateway outlived its engine, whose service no longer binds it, and nothing else would stop it, so its process is
+     * ended (Section 159.55, claim 2). Android lets an app end only processes of its own user id.
+     */
+    private void endLoneGateway() {
+        final String[] words = AppFiles.read(new AppFiles(this).state("gateway")).trim().split("\\s+");
+        if (words.length < 2 || !words[0].equals("running") || !new File("/proc/" + words[1]).exists()) return;
+        try {
+            final int pid = Integer.parseInt(words[1]);
+            if (pid == android.os.Process.myPid()) return;
+            say("app: Stop: no engine runs, but the gateway still did (process " + pid + "); the app ends it");
+            android.os.Process.killProcess(pid);
+        } catch (NumberFormatException e) {
+            // not a process number: nothing to end
+        }
     }
 
     /**

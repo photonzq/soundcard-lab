@@ -2,6 +2,7 @@ package scm.app;
 
 import android.app.Service;
 import android.os.Process;
+import android.os.SystemClock;
 
 import java.io.File;
 
@@ -22,6 +23,14 @@ abstract class ProgramService extends Service {
      * 8192 KiB on the Linux test computer). A Java thread's default stack is much smaller.
      */
     private static final long STACK_BYTES = 8L * 1024 * 1024;
+    /**
+     * A stop asked is called again at this interval until the program has returned, for at most STOP_RETRY_MS (Section
+     * 159.55, claim 2): before the program's library is loaded Bridge.stop finds no stop function, and the gateway
+     * clears its quit flag when it starts (gw_init in gateway/src/gw_core.cpp), so one call made during the start would
+     * be lost. Calling a stop function again does nothing more than the first call did.
+     */
+    private static final long STOP_RETRY_INTERVAL_MS = 100;
+    private static final long STOP_RETRY_MS = 30000;
 
     /**
      * The program's run in this process: its thread once started, whether it has returned, whether its stop has been
@@ -31,6 +40,7 @@ abstract class ProgramService extends Service {
     private static Thread worker;
     private static boolean ended;
     private static boolean stopAsked;
+    private static boolean stopRetrying;
     private static ProgramService live;
 
     /** "engine" or "gateway": the library lib<name>.so, its functions scm_<name>_main and scm_<name>_stop, its files. */
@@ -104,8 +114,14 @@ abstract class ProgramService extends Service {
             worker = new Thread(null, new Runnable() {
                 @Override
                 public void run() {
-                    final int status = Bridge.run("lib" + name + ".so", "scm_" + name + "_main", argv, log.getPath(),
-                                                  environment);
+                    final boolean asked;
+                    synchronized (RUN) {
+                        asked = stopAsked;
+                    }
+                    // a stop asked before the program starts: the program is not started at all
+                    final int status = asked ? 0
+                                             : Bridge.run("lib" + name + ".so", "scm_" + name + "_main", argv,
+                                                          log.getPath(), environment);
                     AppFiles.write(files.state(name), "ended " + status, false);
                     final ProgramService s;
                     synchronized (RUN) {
@@ -135,13 +151,35 @@ abstract class ProgramService extends Service {
 
     /**
      * Asks the program to stop as Ctrl+C does; it returns on its own thread shortly after. False if the stop function
-     * was not found in this process.
+     * was not found in this process at the first call; while the program has not returned, the call is made again
+     * every STOP_RETRY_INTERVAL_MS, so that a stop asked while the program starts still reaches it.
      */
     final boolean stopProgram() {
+        final String library = "lib" + program() + ".so";
+        final String entry = "scm_" + program() + "_stop";
+        final boolean retry;
         synchronized (RUN) {
             stopAsked = true;
+            retry = worker != null && !ended && !stopRetrying;
+            if (retry) stopRetrying = true;
         }
-        return Bridge.stop("lib" + program() + ".so", "scm_" + program() + "_stop");
+        final boolean found = Bridge.stop(library, entry);
+        if (retry) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final long until = SystemClock.uptimeMillis() + STOP_RETRY_MS;
+                    while (SystemClock.uptimeMillis() < until) {
+                        SystemClock.sleep(STOP_RETRY_INTERVAL_MS);
+                        synchronized (RUN) {
+                            if (ended) return;
+                        }
+                        Bridge.stop(library, entry);
+                    }
+                }
+            }, program() + "-stop").start();
+        }
+        return found;
     }
 
     /** Appends a line of the app's own to the program's console. */

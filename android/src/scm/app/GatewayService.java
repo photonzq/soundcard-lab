@@ -194,7 +194,8 @@ public final class GatewayService extends ProgramService {
         handler.removeCallbacks(announcePoll);
         withdraw();
         say(stopProgram() ? "app: the engine's service let the gateway go; the gateway's stop is called"
-                          : "app: the engine's service let the gateway go; the gateway's stop function was not found");
+                          : "app: the engine's service let the gateway go before the gateway had started; its stop is "
+                            + "called again until it returns");
         if (programEnded()) endProcess();
         return false;
     }
