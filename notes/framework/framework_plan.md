@@ -8696,12 +8696,26 @@ or network.
    one.
 4. **The binaries, 85 % of the archive.** The package builds with CMake's Release flags: `/O2 /Ob2` and
    `/INCREMENTAL:NO` with MSVC, `-O3` with GCC, and no link-time optimisation. MSVC's `/O2` already compiles each
-   function into a section of its own (`/Gy`), and its linker drops unreferenced ones (`/OPT:REF`) and merges equal
-   ones (`/OPT:ICF`), on by default when no debug information is linked; GCC does neither unless asked, so on Linux
+   function into a section of its own (`/Gy`), and its linker drops unreferenced ones (`/OPT:REF`) and merges equal ones
+   (`/OPT:ICF`), on by default when no debug information is linked; GCC does neither unless asked, so on Linux
    `-ffunction-sections -fdata-sections` with `-Wl,--gc-sections` could drop the unused parts of HDF5 and CivetWeb from
    the 8.4 MB gateway. Link-time optimisation (`/GL` with `/LTCG`, `-flto`) can make the code smaller and faster across
-   files at the price of a longer build; what it gains in the engine's processing should be measured with the
-   existing profilers (`perf_profile.py`) before it is adopted.
+   files at the price of a longer build; what it gains in the engine's processing should be measured with the existing
+   profilers (`perf_profile.py`) before it is adopted. The Linux launcher shows what GCC keeps: 3.67 MB stripped on main
+   f39d7f63, against the Windows launcher's 244 KB. Of its 2.40 MB of code and data symbols, each assigned to the static
+   library that defines it (`scripts_archive/launcher_size/launcher_symbols.py`), FFTW takes 1.96 MB, 82 %, libstdc++
+   0.34 MB, 14 %, and the launcher's own code 16 KB. GNU ld's link map (`launcher_link_map.sh`) shows how FFTW comes in.
+   The launcher links `engine_platform`, of which ld takes only `platform_posix`, `shm_posix` and `engine_dir`, and
+   through it `engine_core`, which the engine host needs. The launcher's object needs `std::string::_M_dispose()`, which
+   the compiler leaves to libstdc++ (an extern template); ld reads the libraries in order, `engine_core` before
+   libstdc++, and its `fft.cpp.o` holds a weak copy of that function, so ld takes `fft.cpp.o` whole; its calls of FFTW's
+   planner bring in 1881 of FFTW's members, every codelet through the planner's tables, though the launcher calls none
+   of it. MSVC's `/OPT:REF` drops all of it from the Windows launcher, since nothing calls it; GCC keeps every function
+   of each object it takes. Built with `-ffunction-sections -fdata-sections` and `-Wl,--gc-sections`
+   (`launcher_gc_sections.sh`, only the launcher, from main f39d7f63), the Linux launcher is 187 KB stripped, without a
+   warning: FFTW gone, libstdc++ 60 KB, the launcher's own code the same. Linking the launcher against the three objects
+   it uses, without `engine_core`, would end the chain too. What `--gc-sections` saves in the engine, the gateway and
+   the recorder, which do call FFTW, is still to measure, and so is whether the checks pass with it.
 5. **Symbols kept, not shipped.** The package carries no debug information. Building it with `/Zi` and `/DEBUG` (with
    `/OPT:REF` and `/OPT:ICF` then given explicitly, since `/DEBUG` turns them off) or with `-g`, and keeping the PDB
    files or the separated debug files beside each release outside the archive, would let a crash dump that a user sends
@@ -8763,7 +8777,7 @@ the linking as it is.
 | | xz-compressed tar on Linux, zip on Windows | A third less on Linux (as measured for the Windows files); Windows unchanged |
 | | xz or 7-Zip on both | A third less on both; some Windows users need another program |
 | Linking | As now | |
-| | Unused sections dropped on Linux | A smaller Linux gateway, by an amount to measure |
+| | Unused sections dropped on Linux | The launcher 3.67 MB to 187 KB stripped (measured, item 4); the other programs by an amount to measure |
 | | Link-time optimisation on both | Smaller and possibly faster programs, a longer build; gains to measure |
 | Debug symbols | None built, the Linux programs stripped, as now | A crash dump cannot be read; a crash report's module and offset name a function only while the build folder keeps the unstripped programs |
 | | Built, kept beside each release, not shipped | A crash dump can be read; the package unchanged |

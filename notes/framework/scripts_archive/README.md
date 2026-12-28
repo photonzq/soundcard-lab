@@ -2226,6 +2226,15 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `pulse_check/insert_section128.py` | Section 128 at the plan's end and these rows. Run from the repository root. | Historical |
 | `pulse_check/reflow_section128.py` | After the insert: the paragraph of 128.1 whose formula was split across two lines reflowed at 120 characters. Run from the repository root. | Historical |
 
+## The Linux launcher's size (`launcher_size/`, plan Section 43.3, item 4)
+
+| Script | What it did | Status |
+|---|---|---|
+| `launcher_size/launcher_symbols.py` | Each symbol of the unstripped launcher assigned to the static library that defines it (FFTW, libstdc++, libgcc, engine_core, engine_platform, yyjson, the launcher), summed, and the largest. Run on the Linux build machine; argument: the package build folder. | Printed |
+| `launcher_size/launcher_link_map.sh` | The launcher linked again by the package build folder's own command with GNU ld's map, and the map's reasons for taking each member of the engine's libraries and the number of FFTW members taken. Run on the Linux build machine; argument: the package build folder. | Printed |
+| `launcher_size/launcher_gc_sections.sh` | The launcher alone built with `-ffunction-sections -fdata-sections` and `-Wl,--gc-sections` in a folder of its own, its stripped size and its symbols by library. Arguments: the source tree, the build folder, `launcher_symbols.py`. | Printed |
+| `launcher_size/launcher_size_note.py` | Section 43.3, item 4, Table 84's row and these rows. Run from the repository root. | Historical |
+
 ## The pages' files compressed by gzip (`page_gzip/`, plan Section 43.3, item 2)
 
 | Script | What it did | Status |
