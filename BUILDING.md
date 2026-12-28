@@ -449,6 +449,12 @@ These steps were followed on Ubuntu 24.04 LTS with the versions named; a newer r
    sh android/build_apk.sh --debuggable
    ```
 
+   A release, the APK for others, is built the same way with `--release` in place of `--debuggable`:
+
+   ```bash
+   sh android/build_apk.sh --build --release
+   ```
+
    `build_android.sh` configures and builds `engine/` and `gateway/` with their presets `android-arm64-release`, into
    `~/soundcard-engine-build/android-arm64-release` and `~/soundcard-gateway-build/android-arm64-release`. `--checks`
    also builds the engine's diagnostics and the gateway's check programs for runs from adb's shell, and `--fresh`
@@ -468,12 +474,19 @@ These steps were followed on Ubuntu 24.04 LTS with the versions named; a newer r
    It compiles the Java classes (`javac`, `d8`), puts the manifest and the pages of `frontend/web` together with the
    licences (`packaging/web_licenses.cmake`, the copies that the Settings dialog links), without Steinberg's ASIO
    Compatible logo, which belongs to builds with ASIO, as the computers' packages leave it out without ASIO; it builds
-   the JNI bridge with the NDK's clang, adds the three libraries of step 2, and aligns and signs the APK. `--debuggable`
-   marks the APK debuggable, so that `adb shell run-as org.soundcardlab` may read the app's own files, its logs and
-   recordings, during trials; an APK for others is built without it. The app shows the tree's git commit as its version
-   name, with "-modified" where the tree differs from it, or the source stamp where the tree is no repository;
-   `--version-name` gives another. `--app-id` gives another application id than `org.soundcardlab`, `--keystore`
-   another key, and `--out` another path for the APK.
+   the JNI bridge with the NDK's clang, adds the three libraries of step 2, strips them, and aligns and signs the APK.
+   `--debuggable` marks the APK debuggable, so that `adb shell run-as org.soundcardlab` may read the app's own files,
+   its logs and recordings, during trials. `--release` builds the APK for others: never debuggable, its libraries
+   stripped of their debug information and symbol tables (`llvm-strip --strip-all`), and signed with the same key and
+   application id as the trial builds, the user's choice until another key is chosen (Section 159.53 of the plan). A
+   trial build strips the debug information only, which keeps the function names in Android's crash reports. Either
+   way the libraries as built go beside the APK, into `soundcardlab.symbols/`, so that a crash's addresses can be named
+   afterwards (`ndk-stack`, `llvm-symbolizer`). The version code, by which Android orders two builds and installs an
+   update only over a lower one, is the number of commits of the tree's history (`git rev-list --count HEAD`) for every
+   build; `--version-code` gives another, and a tree that is no repository needs it for a release. The app shows the
+   tree's git commit as its version name, with "-modified" where the tree differs from it, or the source stamp where
+   the tree is no repository; `--version-name` gives another. `--app-id` gives another application id than
+   `org.soundcardlab`, `--keystore` another key, and `--out` another path for the APK.
 
 ### Installing the APK and running from adb's shell
 
@@ -485,6 +498,12 @@ goes onto the phone, over an earlier one signed with the same key, with:
 ```bash
 adb install -r ~/soundcard-app-build/soundcardlab.apk
 ```
+
+Android installs an APK only over one with the same or a lower version code. A build from a tree that is no
+repository, such as an export copied to the build computer, takes version code 1 unless `--version-code` gives the
+count of the commits it came from (`git rev-list --count HEAD` where the repository is), so give it there. An APK with
+a lower code than the installed one fails with `INSTALL_FAILED_VERSION_DOWNGRADE`: `adb install -r -d` lets a build
+made with `--debuggable` replace it, and otherwise the app has to be uninstalled first, its data with it.
 
 The programs and the check programs of step 2 run without the app from a folder of their own, `/data/local/tmp/scm`,
 which `adb push` fills and `adb shell -n "cd /data/local/tmp/scm && ./<program> ..."` runs from; `-n` keeps adb from
@@ -499,10 +518,9 @@ adb logcat -d --pid="$pid"
 
 ### What is not automatic yet
 
-The audit of Section 159.44 of the plan found six limits of the pipeline, which Section 159.45 removed. What is left:
+The audit of Section 159.44 of the plan found six limits of the pipeline, which Section 159.45 removed; Section 159.53
+gave the APK a version code. What is left:
 
-- The APK's version code stays 1, so Android does not order two builds; `adb install -r` installs one over the other
-  all the same.
 - HDF5 for the phone lies under `~/soundcard-deps/install-android` whatever the build root; another build root uses the
   same HDF5.
 

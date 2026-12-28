@@ -4,7 +4,7 @@
 # the JNI bridge with the NDK's clang, the programs' libraries that build_android.sh built, zipalign, and apksigner.
 #
 #   sh android/build_apk.sh [--build] [--build-root DIR] [--app-id ID] [--keystore FILE] [--out FILE]
-#                           [--version-name NAME] [--debuggable]
+#                           [--version-name NAME] [--version-code N] [--debuggable | --release]
 #
 # --build runs build_android.sh first, with the same build root, so that one command builds the libraries and the APK.
 # Without it, the libraries must be in the build folders already, and they must come from this tree: build_android.sh
@@ -15,6 +15,16 @@
 # is made in DIR/soundcard-app-build; DIR is $HOME by default.
 # --debuggable marks the APK debuggable (aapt2's --debug-mode), so that adb may read the app's own files with
 # `run-as <application id>`, the programs' logs and recordings included; a build for the trials only, never the default.
+# --release builds the APK for others (framework_plan.md, Section 159.53, the user's choices): never debuggable, the
+# programs' libraries stripped of their debug information and symbol tables (llvm-strip --strip-all), and signed as the
+# trial builds are, with the same key and application id, until the user chooses otherwise. Every build strips the
+# libraries it packs, a trial build of their debug information only (--strip-debug), which keeps the function names in
+# Android's crash reports; the libraries as built go beside the APK, into a folder named as OUT with .symbols in place
+# of .apk, so that a crash's addresses can be named afterwards (ndk-stack, llvm-symbolizer).
+# --version-code is the number by which Android orders two builds, installing an update only over a lower one: by
+# default the number of commits of the tree's history (git rev-list --count HEAD), which every commit raises, for every
+# build, since a trial build and a release share key and application id; a tree that is no repository needs it given
+# for a release, and a trial build there takes 1.
 # --app-id is the application id that Android knows the app by: org.soundcardlab, the user's choice (Section 159.24),
 # unless another is given. --keystore signs the APK with the key of that keystore, made as Android's own debug keystore
 # is (alias androiddebugkey, password android); by default ~/.android/debug.keystore, Android's own place for it, which
@@ -37,6 +47,8 @@ debug_mode=""
 build_first=0
 build_root=$HOME
 version_name=""
+version_code=""
+release=0
 fail() { echo "build_apk.sh: $1" >&2; exit 1; }
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -46,7 +58,9 @@ while [ $# -gt 0 ]; do
         --keystore) keystore=${2:-}; shift 2 ;;
         --out) out=${2:-}; shift 2 ;;
         --version-name) [ $# -ge 2 ] && [ -n "$2" ] || fail "--version-name needs a name"; version_name=$2; shift 2 ;;
+        --version-code) [ $# -ge 2 ] && [ -n "$2" ] || fail "--version-code needs a number"; version_code=$2; shift 2 ;;
         --debuggable) debug_mode=--debug-mode; shift ;;
+        --release) release=1; shift ;;
         -h|--help) sed -n '2,/^set -eu$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "build_apk.sh: unknown option $1 (--help lists them)" >&2; exit 2 ;;
     esac
@@ -57,6 +71,17 @@ case "$app_id" in
              "org.example.soundcardlab" >&2; exit 2 ;;
     *.*) ;;
     *) echo "build_apk.sh: the application id needs two words at least, such as org.soundcardlab" >&2; exit 2 ;;
+esac
+
+if [ "$release" = 1 ] && [ -n "$debug_mode" ]; then
+    echo "build_apk.sh: --release and --debuggable exclude each other" >&2; exit 2
+fi
+case "$version_code" in
+    "") ;;
+    *[!0-9]* | 0*) echo "build_apk.sh: --version-code needs a whole number from 1 to 2100000000" >&2; exit 2 ;;
+    *) if [ ${#version_code} -gt 10 ] || [ "$version_code" -gt 2100000000 ]; then
+           echo "build_apk.sh: --version-code needs a whole number from 1 to 2100000000" >&2; exit 2
+       fi ;;
 esac
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -90,6 +115,7 @@ tools_version=$(ls -1 "$sdk/build-tools" 2>/dev/null | grep -E '^36\.' | sort -V
 tools=$sdk/build-tools/$tools_version
 platform=$sdk/platforms/android-36/android.jar
 clang=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android$min_sdk-clang++
+strip=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
 engine_build=$build_root/soundcard-engine-build/android-arm64-release
 gateway_build=$build_root/soundcard-gateway-build/android-arm64-release
 work=$build_root/soundcard-app-build
@@ -101,6 +127,7 @@ need() {
 need "$platform" "the platform android-36 (sdkmanager \"platforms;android-36\")"
 need "$tools/aapt2" "the build tools' aapt2"
 need "$clang" "the NDK's clang for API $min_sdk"
+need "$strip" "the NDK's llvm-strip"
 need "$engine_build/libengine.so" "the engine's library (run build_android.sh first, or this script with --build)"
 need "$gateway_build/libgateway.so" "the gateway's library (run build_android.sh first, or this script with --build)"
 need "$gateway_build/librecorder.so" "the recorder's library (run build_android.sh first, or this script with --build)"
@@ -125,11 +152,23 @@ if [ -z "$version_name" ]; then
     fi
 fi
 
+# ---- the version code: the number of commits of the tree's history, which every commit raises -----------------------
+if [ -z "$version_code" ]; then
+    version_code=$(git -C "$root" rev-list --count HEAD 2>/dev/null || true)
+    if [ -z "$version_code" ]; then
+        [ "$release" = 0 ] || fail "--version-code is needed for a release from a tree that is no repository"
+        version_code=1
+    fi
+fi
+
 # ---- the key ----------------------------------------------------------------------------------------------------------
 if [ -n "$keystore" ]; then
     need "$keystore" "the keystore"
 else
     keystore=$HOME/.android/debug.keystore
+    # a release is never signed with a key made just now, which could not update the app signed with the existing one
+    [ -f "$keystore" ] || [ "$release" = 0 ] ||
+        fail "no debug keystore in $keystore: a release takes the existing key (or --keystore), never a new one"
     if [ ! -f "$keystore" ]; then
         echo "== Android's debug keystore made in $keystore (none was there)"
         mkdir -p "$(dirname "$keystore")"
@@ -166,7 +205,8 @@ rm -f "$work/assets/web/asio-compatible-logo.png"
 cmake -DSRC="$root" -DDEST="$work/assets/web/licenses" -DWITH_PFFFT=ON -DWITH_HDF5=ON -DWITH_ZLIB=OFF -DFOR_ANDROID=ON \
     -P "$root/packaging/web_licenses.cmake"
 "$tools/aapt2" link -o "$work/base.apk" -I "$platform" --manifest "$here/AndroidManifest.xml" \
-    --min-sdk-version "$min_sdk" --target-sdk-version "$target_sdk" --version-code 1 --version-name "$version_name" \
+    --min-sdk-version "$min_sdk" --target-sdk-version "$target_sdk" --version-code "$version_code" \
+    --version-name "$version_name" \
     --rename-manifest-package "$app_id" -A "$work/assets" $debug_mode
 
 echo "== the JNI bridge and the programs' libraries"
@@ -177,6 +217,17 @@ echo "== the JNI bridge and the programs' libraries"
     "$here/jni/scm_bridge.cpp" -ldl
 cp "$engine_build/libengine.so" "$gateway_build/libgateway.so" "$gateway_build/librecorder.so" \
     "$work/stage/lib/arm64-v8a/"
+# The libraries as built beside the APK, then the packed copies stripped: of their symbol tables too for a release, of
+# their debug information only for a trial build. The dynamic symbols, which the bridge's dlsym and the crash report's
+# dladdr read, stay in both.
+symbols=${out%.apk}.symbols
+rm -rf "$symbols"
+mkdir -p "$symbols"
+cp "$work/stage/lib/arm64-v8a/"*.so "$symbols/"
+if [ "$release" = 1 ]; then strip_mode=--strip-all; else strip_mode=--strip-debug; fi
+for lib in "$work/stage/lib/arm64-v8a/"*.so; do
+    "$strip" "$strip_mode" "$lib" || fail "llvm-strip could not strip $lib"
+done
 cp "$work/dex/classes.dex" "$work/stage/"
 (cd "$work/stage" && zip -q -r -D "$work/base.apk" classes.dex lib)  # -D: files only, no folder entries
 
@@ -186,5 +237,9 @@ mkdir -p "$(dirname "$out")"
 "$tools/apksigner" sign --ks "$keystore" --ks-pass pass:android --key-pass pass:android \
     --ks-key-alias androiddebugkey --out "$out" "$work/aligned.apk"
 "$tools/apksigner" verify "$out"
-echo "done: $out ($(wc -c < "$out") bytes), application id $app_id, version $version_name, build tools $tools_version"
+if [ "$release" = 1 ]; then kind=release; elif [ -n "$debug_mode" ]; then kind="trial build, debuggable"; else
+    kind="trial build"; fi
+echo "done: $out ($(wc -c < "$out") bytes), $kind, application id $app_id, version $version_name, version code" \
+     "$version_code, build tools $tools_version"
+echo "   the libraries as built (for naming a crash's addresses): $symbols"
 unzip -l "$out" | awk '/lib\/arm64-v8a\/|classes\.dex|AndroidManifest\.xml/ {print "   " $1, $4}'
