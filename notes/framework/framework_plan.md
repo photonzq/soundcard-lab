@@ -46735,6 +46735,11 @@ Copy picture and Save to the data folder), and read them:
   density 2 they make 60 023 and 71 461 bytes.
 - Pillow, given the same pixels at zlib's level 9 with its search over the filters (`optimize`), writes files 33 to 43 %
   smaller: 13 634, 20 012, 34 537 and 42 494 bytes.
+- The file holds no metadata: its chunks are IHDR, IDAT and IEND alone, with no text, time, EXIF, physical size or
+  colour profile, so a picture says nothing beyond what its bar shows. Read from the same four PNGs' chunks. The
+  figures of these notes, made with Matplotlib, carry one text chunk, "Software: Matplotlib version 3.10.6", and
+  their resolution in dots per inch (pHYs); the only PNGs of the repository with EXIF are the two copies of Steinberg's
+  ASIO logo, which hold Steinberg's own (Paint.NET 5.1.9, 2017-08-31, 300 dpi) as the SDK ships them.
 
 So a plot's picture is some tens of kilobytes, and the strongest compression would save about a third of that. It
 would need a PNG encoder in the page's script, or a second compression in the gateway's upload for the data folder

@@ -3645,6 +3645,7 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `panel_screenshot/commit_info_bar.py` | Section 170.7 with the main page's `captureInfo`, `capture.js`'s two lines and their checks, committed from HEAD's blobs (app.js's one inserted block taken from the working file). | Historical |
 | `panel_screenshot/png_compression_probe.py` | Section 170.8: the picture's PNG as the browser makes it, taken in a headless Edge with `capture_check.py`'s pages and stand-in data (the scope and the spectrogram at densities 1 and 2), its colour type, raw and deflated sizes, zlib FLEVEL, row filters, and Pillow's size at level 9 with `optimize`. Argument: a folder for the PNGs. | PNGs to the folder |
 | `panel_screenshot/png_compression_notes.py` | Section 170.8 and these two rows. Argument: the repository's root. | Historical |
+| `panel_screenshot/png_metadata_note.py` | Section 170.8's bullet on the picture's metadata, read from the PNGs' chunks, and this row. Argument: the repository's root. | Historical |
 
 ## The engine's DSP comments, citations and sources of constants (`dsp_comments/`)
 
