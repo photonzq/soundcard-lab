@@ -9,3 +9,4 @@
 | `android_port/readme_rows_159_55.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
 | `android_port/edit_section159_55_choices.py` | Recorded in Section 159.55 the user's choice on the sockets (the fixed names and no check stay) and the raw-capture claim's outcome, fixed by the page's words of Section 159.56. | Historical |
 | `android_port/edit_section159_55_locks.py` | Replaced claim 5b's paragraph in Section 159.55 with the analysis the user asked for (why a wake lock and a Wi-Fi lock were not simply added) and its choices, with the references [AD68] to [AD70]. | Historical |
+| `android_port/edit_section159_55_nolock.py` | Recorded in Section 159.55, claim 5b, the user's choice of no lock for now, since an open stream keeps the processor awake already. | Historical |

@@ -44042,6 +44042,10 @@ deprecated from API 34, so its use needs the compiler's deprecation warning sile
 would show the gain: with the screen off and no stream open, the pages used from the laptop for several minutes, once
 without the locks and once with them, comparing how the pages answer and the gaps in the gateway's console.
 
+The user chose 1, no lock for now: whenever a stream is open, and so whenever the engine does something, Android's
+audio server keeps the processor awake already; the case left, an engine idle with the screen off, is not worth a lock
+yet. Should the pages be found to stall in that case, 2 is the remedy, and the trial above shows it.
+
 **Claim 6: a state file can read empty while it is rewritten.** The review says that `AppFiles.write` truncates a
 state file before it writes it, so that a reader in between sees an empty file, takes the program as not running, and
 may end a recording's service too early. A state file is written only when its program starts and ends, so the window
