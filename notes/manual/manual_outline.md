@@ -1,15 +1,15 @@
 # A manual for soundcardlab: the outline and the table of contents (draft)
 
-The program's knowledge is written down, but for its builders: the design log (`notes/framework/framework_plan.md`,
-148 sections, numbered up to Eq. 530, Table 350, Figure 434) records each feature in the order it was made, with the
-designs that were not chosen, the user's decisions and the checks; the interface note (`notes/framework/interfaces.md`,
-42 sections) states what every control and message does, for those who implement them; and the pages' information
-bubbles (172 in the pages' HTML, 15 more built by their scripts, about 1500 MathML formulas) explain each control in a
-few lines. A user who wants to know how to take a measurement, and exactly what the program computed, has to read all
-three and work out which of several sections still holds. This note proposes a manual that gathers the current state
-of each topic in one place: how to use each page, and the mathematics behind every reading, at least as detailed as
-the notes are now. It is a draft for the user's decisions; nothing here is written yet, and the choices in Section 6
-are the user's.
+The program's knowledge is written down, but for its builders: the design log (`notes/framework/framework_plan.md`, 173
+sections, numbered up to Eq. 571, Table 399, Figure 498) records each feature in the order it was made, with the designs
+that were not chosen, the user's decisions and the checks; the interface note (`notes/framework/interfaces.md`, 42
+sections) states what every control and message does, for those who implement them; and the pages' information bubbles
+(180 in the pages' HTML, more built by their scripts, about 1600 MathML formulas) explain each control in a few lines. A
+user who wants to know how to take a measurement, and exactly what the program computed, has to read all three and work
+out which of several sections still holds. This note proposes a manual that gathers the current state of each topic in
+one place: how to use each page, and the mathematics behind every reading, at least as detailed as the notes are now. It
+is a draft for the user's decisions; nothing here is written yet, and the choices in Section 6 are the user's. Section 7
+names the chapters that the topics of the design log's later sections join.
 
 ## 1. What the manual is for, and what it leaves out
 
@@ -295,34 +295,154 @@ Most chapters can be compiled from text that exists; a few cannot.
 
 ## 5. How large the manual would be
 
-The design log's sections that Part III draws on hold 427 of its numbered equations; `impedance_plan.md` (35),
-`calibration_file_format.md` (11) and `jtest_protocol.md` (7) add 53, and the interface note's inline formulas
-(about 2100) define much of the rest. Part III at parity would therefore carry roughly 450 to 480 displayed
-equations, fewer where several sections derive the same quantity. The
-design log's text on these topics is about 350,000 words, of which the history, the cases and the checks are a large
-share; the manual's Part III would be a fraction of that, and Parts I, II and IV mostly new text compiled from the
-interface note and the bubbles.
+The design log's sections that Part III draws on hold 427 of its numbered equations up to Section 148, and Sections 149
+to 173 add Eq. 531 to 571, some of them to Part III (Section 7); `impedance_plan.md` (35), `calibration_file_format.md`
+(11) and `jtest_protocol.md` (7) add 53, and the interface note's inline formulas (about 2100) define much of the rest.
+Part III at parity would therefore carry roughly 450 to 480 displayed equations, fewer where several sections derive the
+same quantity. The design log's text on these topics is about 350,000 words, of which the history, the cases and the
+checks are a large share; the manual's Part III would be a fraction of that, and Parts I, II and IV mostly new text
+compiled from the interface note and the bubbles.
 
 ## 6. Choices for the user
 
-These are the user's to make; each is stated with what follows from it.
+These are the user's to make. Each is stated with how each option works and what follows from it; the labels M1 to M9
+are for the answers. Where one option is suggested, the reason is given, and the choice stays the user's.
 
-- **Where the manual lives and in what form.** (a) Markdown files in the repository, one per chapter, with `$` math as
-  the notes use, read on GitHub or in an editor: easy to keep beside the code, but the math renders only where the
-  viewer supports it. (b) LaTeX built to a PDF: the best typesetting of the equations and a single printable book, but
-  a second toolchain and a build to keep working. (c) Markdown as the source, converted to PDF and HTML by a converter
-  such as pandoc: one source and both outputs, at the cost of a converter's quirks.
-- **One manual or two.** One book with the four parts, or a user's guide (Parts I, II and IV) and a separate theory
-  volume (Part III): the first keeps every reading next to its derivation; the second lets a user skip the theory.
-- **The equations' numbering.** Within each chapter (as proposed), or global as in the design log; the source map
-  (Appendix E) keeps the link to the log's numbers either way.
-- **The information bubbles and the manual.** The bubbles and the manual could stay separate texts (two places to
-  update per feature), or each bubble could become the short form of a manual section, with a link from the bubble to
-  the section (one meaning, two lengths, and the page needing the manual's address).
-- **Who may read it.** Kept in the repository as the notes are, or published with the program. Published text would
-  need the usual sweep, and measurements quoted from this computer or named hardware would be examples only.
-- **The order of writing.** By part (Part III first, since the derivations exist and the usage chapters depend on
-  them), or by page (each page's Part II chapter with its Part III chapter, so that the manual is useful early for the
-  pages most used).
-- **Keeping it current.** A manual section to be updated with every feature that lands, as the notes are now, or a
-  periodic pass from the source map.
+**M1. The form, and where the source lives.** The manual is written once; the options differ in the format of that
+source and in the tools that turn it into what a reader opens.
+
+- *M1a, Markdown files in the repository,* one per chapter, with the notes' `$…$` and `$$` math. They read on GitHub,
+  which renders that math, and in an editor's preview, with no build step. The equations are numbered by hand with
+  `\tag{}` as in the notes, cross-references are links, and there is no single printable book.
+- *M1b, LaTeX built to a PDF.* The best typesetting of some 470 equations, with numbering, cross-references and the
+  bibliography made by LaTeX itself, in one printable book. It brings a second toolchain, a TeX distribution whose build
+  has to keep working; GitHub shows the source, not the book; and every passage compiled from the Markdown notes has to
+  be converted.
+- *M1c, Markdown as the source, converted by pandoc to a PDF (through LaTeX) and to HTML.* One source in the notes' own
+  form and both outputs: numbering and cross-references by a pandoc filter (pandoc-crossref), citations by pandoc's
+  citeproc, and the HTML's math as MathML, which the pages' information bubbles already use and which the browsers the
+  program supports render without a script. The cost is a converter and its quirks (tables holding HTML, `\tag{}`
+  replaced by the filter's labels) and, for the PDF, a TeX distribution as in M1b.
+
+M1c is suggested if the manual is also to be read from the program (M4b, M4c or M5b), since it gives the HTML that the
+gateway can serve and the PDF from one source; M1a otherwise, since it needs nothing the notes do not already use.
+
+**M2. One book or two.**
+
+- *M2a, one manual of four parts.* Every reading in Part II links to its derivation in Part III within the same book.
+  The book is long: Part III alone carries some 450 to 480 displayed equations (Section 5).
+- *M2b, a user's guide (Parts I, II and IV) and a separate theory volume (Part III).* A user who measures reads the
+  guide alone, and the theory volume can be cited by itself; the links between them cross volumes, and two titles carry
+  versions to keep in step.
+
+**M3. The equations' numbering.**
+
+- *M3a, within each chapter,* so that (19.3) is the third equation of Chapter 19. A change in one chapter renumbers only
+  that chapter, and a number says where its equation stands.
+- *M3b, global,* one sequence through the book as in the design log. Inserting an equation renumbers every later one;
+  the design log avoids that by adding new equations only at its end, which a manual ordered by topic cannot do.
+
+Either way Appendix E maps each equation to the design log's number. With M1b or M1c the numbers are made from labels by
+the tools, so the choice can be changed later at no cost; with M1a they are typed. M3a is suggested, since a manual
+grows inside its chapters.
+
+**M4. The information bubbles and the manual.** The pages hold 180 information bubbles in their HTML and more built by
+their scripts, with about 1600 MathML formulas.
+
+- *M4a, separate texts.* The bubbles stay as they are and the manual is written beside them: two places to update for
+  each feature, which can drift apart.
+- *M4b, separate texts, each bubble linking to its manual section.* A bubble keeps its short text and gains a link to
+  the section that says more. The manual then has to be reachable from the pages: an HTML manual served by the gateway
+  with the pages, as it has served the licences' texts since Section 166, so that the link works without a network and
+  on the phone. The manual's anchors become part of the pages' interface.
+- *M4c, one source for both.* Each bubble's text is the short form of its manual section, kept in the manual's source
+  and copied into the pages by the build: one meaning at two lengths, at the cost of a build step for the pages and of
+  moving every bubble's text into the manual's source.
+
+M4b is suggested: it keeps the bubbles short and puts the full derivation one click away, without making the pages'
+build depend on the manual.
+
+**M5. Who receives the manual.**
+
+- *M5a, with the notes in the repository only.* Its readers are those who read the repository, and the text may quote
+  this computer's measurements and named hardware as the notes do.
+- *M5b, shipped with the program,* in the release packages (Windows, Linux and the Android APK) and, with M4b or M4c,
+  served by the gateway. Every user has the manual of the version they run; the packages grow by the manual's size, most
+  of it its figures; and the text needs the sweep that published files get, with measurements of this computer or of
+  named hardware quoted as examples only.
+
+**M6. The figures.**
+
+- *M6a, screenshots of the pages,* taken with the pages' own picture of a plot panel (Section 170), which writes a bar
+  with the page, the time and the settings. They show what the user sees, but go stale when a page changes and depend on
+  the window's width and the theme (Section 165).
+- *M6b, drawn figures only,* made by scripts as the notes' figures are: block diagrams, flow charts and computed curves.
+  They are stable and reproducible, but do not show the pages.
+- *M6c, both:* screenshots in Parts I and II, where a reader looks for a control, and drawn figures in Part III, where
+  the mathematics is. The screenshots are retaken by a script in a headless Edge, as the pages' render checks already
+  do, so that one pass renews them all after the pages change.
+
+M6c is suggested, since a user finds a control faster in a picture of the page, and the derivations need figures that do
+not age with the pages.
+
+**M7. The platforms.** The program runs on Windows, Linux and, since Section 159, Android, where an app starts the
+engine and the gateway and the pages open in a browser on the phone or across the network.
+
+- *M7a, one text with platform notes* where the platforms differ (installing, drivers, sample rates, limits), each topic
+  in one chapter with a marked paragraph for each platform.
+- *M7b, Windows and Linux in the main text, and the Android app in a chapter of its own* in Part I: the app's screens
+  and services, the phone's audio path (AAudio, the input's effects, the rates a device reports) and its limits, which
+  have no counterpart on the computers.
+- *M7c, a chapter for each platform in Part I,* with the pages' chapters written without reference to the platform.
+
+M7b is suggested: the pages are the same on every platform, and the Android port, which changes most at present, keeps
+its changes in one chapter.
+
+**M8. The order of writing.**
+
+- *M8a, by part, Part III first.* The derivations exist in the design log, and the usage chapters point to them; the
+  manual helps a user only once Part II follows.
+- *M8b, by page.* Each page's Part II chapter is written with its Part III chapter, the most used pages first, so that
+  the manual is useful early; a shared theory chapter is written when the first page needs it.
+- *M8c, Parts I and II first, Part III after.* A complete user's guide comes early, and its pointers lead to theory
+  chapters still to be written.
+
+**M9. Keeping the manual current.**
+
+- *M9a, in the same change as the feature,* as the notes are kept now. The manual never lags, and every session that
+  lands a feature also edits it.
+- *M9b, a periodic pass from the source map* (Appendix E). Features land without touching the manual, and a pass brings
+  the sections the map shows as affected up to date; the manual lags between passes.
+- *M9c, at each release.* The manual is brought up to date for each package released, so that each package carries the
+  manual of its version (with M5b).
+
+## 7. The design log's Sections 149 to 173 and the chapters they join
+
+The table of contents of Section 3 was drawn up when the design log ended at Section 148. The later sections add the
+topics below; each joins the chapter named, as the program has it when that chapter is written, with its row in Appendix
+E.
+
+- Chapter 1, installing and starting: the browsers, Safari 17 or later (P171); several copies started together, each
+  engine holding its instance's lock (P161); the Android app and its package (P159), or a chapter of its own (M7).
+- Chapter 3, the audio interface: a Bluetooth device under Windows, with its delay, its clock and its codec (P163).
+- Chapter 4, ideas every page shares: low-power drawing with sharp margins (P151, P153); the dark theme chosen in the
+  gear (P165); the picture of any plot panel, with the settings and the time in its PNG (P170); the licences shown from
+  the Settings dialog (P166).
+- Chapter 5, the main page: the scope's trace between the samples, band-limited (P155); a background subtracted from the
+  spectrum and the spectrogram (P172).
+- Section 6.2, the 3D waterfall: drawn by WebGL2, in perspective (P150, P156, P157).
+- Chapter 7, the generator: a knob's step keeps the tone's phase running (P154).
+- Chapter 9, the frequency response: the import of FRD and CSV responses (P169); the automatic level's target in the
+  page's units (P173); the impulse's excitation beyond Start and Stop and the gate's shading (`fra_impulse_review.md`,
+  finding 1).
+- Chapter 11, impedance: a ZMA file in place of the device's sweep (P169).
+- Chapter 12, meters: the true peak by oversampling, after ITU-R BS.1770 (P155).
+- Chapter 13, correlation: one noise on two inputs, its negative lags, and the mean removal (P149).
+- Chapters 16 and 17, files and recording: the normalized copy of a recording for listening (P164).
+- Part III: in Section 18.2 the Bluetooth link's delay (P163, Eq. 561 to 563); in Chapter 19 the background's mean and
+  median and the median's correction (P172, Eq. 568 and 569), the scope's band-limited reconstruction (P155, Eq. 545
+  to 553) and the spectrogram's levels in codes of 0.01 dB (P162, Eq. 558 to 560); in Section 20.3 the correlation's
+  audit (P149, Eq. 531 to 535); in Section 23.8 the automatic level in the page's units (P173, Eq. 570 and 571); in
+  Chapter 27 the true peak (P155); in Section 29.1 the phase-continuous knob step (P154, Eq. 539 to 544); in Chapter
+  31 the pass-through's margin under ASIO (P160, Eq. 556 and 557); and in Appendix D the citations of the DSP code
+  checked against their sources (P167).
