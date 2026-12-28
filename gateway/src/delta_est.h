@@ -8,6 +8,16 @@
 // The functions on plain arrays and records (delta_correlate, delta_phase_slope_fraction, delta_coarse_from_records,
 // delta_output_queue_from_records, delta_loop_estimate) are what the checks compare with the Python code; the ones on
 // stream mappings read the rings and call them.
+//
+// Where the pieces come from: the integer lag is the peak of the plain cross-correlation computed through the FFT
+// (the correlation theorem, conj(X) Y transformed back; engine/src/xcorr.cpp cites J. O. Smith III, "Mathematics of
+// the Discrete Fourier Transform (DFT)", section "Cross-Correlation", for it, and SciPy's fftconvolve for the zero
+// padding); the fraction of a frame is the weighted least-squares slope of the cross-spectrum's phase, derived in
+// framework_plan.md, Section 24.6, and in engine/src/delay_fraction.h beside its code; the fallback is the
+// three-point parabola through the peak (J. O. Smith III, "Spectral Audio Signal Processing", W3K Publishing, 2011,
+// ISBN 978-0-9745607-3-1, section "Quadratic Interpolation of Spectral Peaks",
+// https://ccrma.stanford.edu/~jos/sasp/Quadratic_Interpolation_Spectral_Peaks.html: p = (1/2)(alpha - gamma) /
+// (alpha - 2 beta + gamma) for the samples alpha, beta, gamma at -1, 0, 1).
 #pragma once
 
 #include "delay_fraction.h"
@@ -33,6 +43,8 @@ struct XcorrResult {
 };
 
 // The newest block records of a stream mapping that cannot have been overwritten, newest first, at most n.
+// (64 records by default, a design choice of how many packets' time stamps the medians of the coarse offset and the
+// queue take, framework_plan.md, Section 24.5, item 2: "the newest 64 block positions per stream".)
 std::vector<BlockRecord> delta_recent_records(StreamMap* s, size_t n = 64);
 
 // Delta from time stamps: an output record says which output index plays at its time (its play position, the output
@@ -50,6 +62,12 @@ bool delta_output_queue(StreamMap* out_stream, double rate, double* t_q);
 
 // Eq. (41) without the filter's delay, T_q + T_x + T_c + T_p with the two poll intervals (2 ms each by default), and
 // Eq. (42), the crossover of an integrating loop with that delay for a phase margin: loop (s) and crossover (Hz).
+// The 2 ms polls are the engine's defaults (framework_plan.md, Section 24.1: the capture thread's poll interval,
+// --poll-ms, and the processing loop's sleep between passes), so polls = 0.004 s. The margin of 45 degrees is a
+// design choice in the middle of the 30 to 60 degrees that K. J. Astrom and R. M. Murray call reasonable ("Feedback
+// Systems: An Introduction for Scientists and Engineers", 2nd ed., v3.1.5, 2020, Section 10.3 "Stability Margins",
+// p. 10-17, https://www.cds.caltech.edu/~murray/books/AM08/pdf/fbs-loopanal_24Jul2020.pdf); it makes the crossover
+// 1 / (8 T).
 void delta_loop_estimate(double t_q, double t_x, double* loop_s, double* crossover_hz, double polls = 0.004,
                          double margin_deg = 45.0);
 
@@ -57,6 +75,11 @@ void delta_loop_estimate(double t_q, double t_x, double* loop_s, double* crossov
 // of a frame comes from the slope of the cross-spectrum's phase once the integer lag is removed, which a parabola
 // through the correlation's peak would bias by up to about a tenth of a frame for broadband noise; the parabola is the
 // fallback. False if no lag can be searched.
+// (Why the parabola is biased: for white noise filling the band up to half the rate, the expected correlation around a
+// delay d = m + delta is sinc(l - d), not a parabola (framework_plan.md, Section 24.6). Smith's three-point vertex
+// through sinc(-1 - delta), sinc(-delta) and sinc(1 - delta) gives 0.183 for delta = 0.3, an error of -0.117 frames,
+// and its error reaches 0.119 frames at worst over 0 <= delta <= 1/2; Section 24.5 measured 0.12 frames on a
+// synthetic delay of 1234.3 frames, against 0.004 for the phase slope.)
 bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int64_t min_lag, int64_t max_lag,
                      int64_t guard, XcorrResult* out);
 

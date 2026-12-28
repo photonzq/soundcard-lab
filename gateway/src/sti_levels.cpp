@@ -24,6 +24,10 @@ namespace {
 
 const double kNaN = std::numeric_limits<double>::quiet_NaN();
 const char* kBandNames[kStiBands] = {"125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz"};
+// A design choice (framework_plan.md, Section 106.10: "after 0.25 s for the filters to settle"). A filter switched on
+// into a steady sound settles as its impulse response dies away; the slowest of the seven, the 125 Hz octave's
+// 8th-order band-pass, leaves 1e-6 of its impulse response's energy after 183 ms and 1e-9 after 278 ms
+// (Section 109), so after 0.25 s its start-up transient no longer moves a level measured over seconds.
 const double kSkipS = 0.25;  // the octave filters settle before a measurement counts
 
 enum Job { JOB_NONE, JOB_NOISE, JOB_SPEECH, JOB_FILE };
@@ -82,6 +86,7 @@ bool seven(yyjson_mut_val* obj, const char* key, double out[kStiBands]) {
     return true;
 }
 
+// Stored to 0.01 dB, a design choice of the store's precision.
 void set_seven(yyjson_mut_val* obj, const char* key, const double v[kStiBands]) {
     yyjson_mut_val* a = yyjson_mut_arr(G->store.doc);
     for (int k = 0; k < kStiBands; ++k)
@@ -104,6 +109,8 @@ void stop_job() {
 }
 
 // A list of seven numbers or nulls from a page, each from -50 to 150 dB; false with the reason.
+// (The range is a design choice of the interface, interfaces.md, Section 13.6: wide enough for levels in dB re full
+// scale, which are negative, and for any sound pressure level met in a room.)
 bool page_seven(yyjson_val* a, yyjson_mut_val* into, const char* key, std::string* why) {
     if (a == nullptr || !yyjson_is_arr(a) || yyjson_arr_size(a) != kStiBands) {
         *why = std::string(key) + " refused: seven levels, 125 Hz to 8 kHz";
@@ -136,6 +143,8 @@ void apply_settings(const Msg* m) {
             if (v == "measured" || v == "typed" || v == "curve") jset_str(G->store.doc, s, "source", v);
             else why = "speech source refused: measured, typed or curve";
         }
+        // The curve's A-weighted speech level: 20 to 120 dB(A), a design choice of the interface (interfaces.md,
+        // Section 13.6) that brackets A-21's normal (60 dB(A)) and raised (66 dB(A)) efforts widely.
         if (yyjson_val* dba = yyjson_obj_get(sp, "dba"); dba != nullptr && yyjson_is_num(dba)) {
             const double x = yyjson_get_num(dba);
             if (x >= 20.0 && x <= 120.0) jset_num(G->store.doc, s, "dba", x);
@@ -168,6 +177,8 @@ void apply_settings(const Msg* m) {
             }
         }
     }
+    // The measuring time, 1 to 600 s (10 s by default, below): design choices of the interface (interfaces.md,
+    // Section 13.6; framework_plan.md, Section 106.10). A fluctuating noise needs the longer times (Section 106.3).
     if (yyjson_val* ms = mget(m, "measure_s"); ms != nullptr && yyjson_is_num(ms)) {
         const double x = yyjson_get_num(ms);
         if (x >= 1.0 && x <= 600.0) jset_num(G->store.doc, settings(), "measure_s", x);
@@ -210,6 +221,8 @@ void start_live(Job job) {
     g_job_channel = ch;
     g_job_channels = G->stream->channels;
     g_job_frames = 0.0;
+    // The frames to read: the settling time, filtered but not counted, plus the measuring time (10 s when unset,
+    // the default of interfaces.md, Section 13.6).
     g_job_total = (kSkipS + jnum(settings(), "measure_s", 10.0)) * fs;
     g_message = "";
 }
@@ -280,6 +293,11 @@ void finish() {
 
 // ---- the octave meter (sti_levels.h) --------------------------------------------------------------------------------
 
+// The seven octaves of sti.cpp (base-10 midbands f_m = 1000 x 10^(0.3 (k - 3)), edges f_m 10^(+-0.15), IEC 61260-1
+// as python-acoustics implements it; see sti_mtf in sti.cpp) through the same 8th-order band-passes, run forward with
+// a state per octave (zi: two values per second-order section, the direct form II transposed state of sosfilt) so that
+// successive blocks of samples filter as one record. A rate whose half lies below the 8 kHz octave's upper edge
+// (11 220 Hz) cannot carry that octave, and the meter is left empty (sos cleared), which the callers report.
 void sti_meter_init(StiBandMeter* b, double fs, double skip_frames) {
     *b = StiBandMeter{};
     b->fs = fs;
@@ -310,6 +328,10 @@ void sti_meter_add(StiBandMeter* b, const float* x, size_t n, size_t stride) {
     b->count += static_cast<double>(n);
 }
 
+// The mean square of each octave over the frames counted, as a level re a full-scale sine, 10 log10(2 ms) (see
+// sti_levels.h). At least 0.1 s must have been counted, a design choice that keeps a level from a handful of
+// samples out; an octave with no energy at all reads -300 dB, a design choice standing for minus infinity in a field
+// that must hold a finite number.
 bool sti_meter_levels(const StiBandMeter& b, double out_db[kStiBands]) {
     const double counted = b.count - b.skip;
     if (b.sos.empty() || counted < 0.1 * b.fs) return false;
@@ -371,6 +393,7 @@ void sti_levels_tick(double t) {
     const GwOrigin origin(g_job_page);  // the measurement's end answers the page that started it (reply.h)
     if (g_job == JOB_FILE) {
         // about a second of the file a pass, so that a long file does not hold the gateway
+        // (fs frames, at least one; the second is a design choice, framework_plan.md, Section 106.10)
         std::vector<float> buf;
         const uint64_t want = static_cast<uint64_t>(std::max(1.0, g_meter.fs));
         const uint64_t got = g_file.read(g_file_pos, want, &buf);
@@ -379,6 +402,8 @@ void sti_levels_tick(double t) {
             if (g_file_channel >= 0) {
                 sti_meter_add(&g_meter, buf.data() + g_file_channel, static_cast<size_t>(got), c);
             } else {
+                // "mix": the mean of the channels' samples, frame by frame (interfaces.md, Section 13.6,
+                // file_channel "mix").
                 std::vector<float> mix(static_cast<size_t>(got));
                 for (uint64_t i = 0; i < got; ++i) {
                     double s = 0.0;
@@ -403,6 +428,8 @@ void sti_levels_tick(double t) {
             G->state_dirty = true;
             return;
         }
+        // Up to four polls of the reader a tick, each up to its buffer (reader_poll), stopping at the first that does
+        // not fill it: a design choice that lets the meter catch up after a slow tick without holding the gateway.
         for (int i = 0; i < 4; ++i) {  // catch up if more than a second is waiting
             ReadResult r = reader_poll(&g_reader);
             for (uint32_t p = 0; p < r.n_pieces; ++p) {  // a gap's frames are zeros the ring filled in: left out
@@ -421,6 +448,7 @@ void sti_levels_tick(double t) {
         }
     }
     if (t >= g_next_dirty) {  // the progress four times a second
+        // (every 0.25 s, a design choice of how often the page's progress moves)
         g_next_dirty = t + 0.25;
         G->state_dirty = true;
     }
@@ -462,6 +490,10 @@ bool sti_levels_current(int input, StiLevels* lv, std::string* speech_source, st
     double ls[kStiBands], ln[kStiBands];
     bool speech_abs = false, noise_abs = false, speech_measured = false, has_speech = false, has_noise = false;
     // the speech
+    // "curve": Table A.4's male spectrum (kStiSpeechDb, octave levels relative to the A-weighted level) shifted to
+    // the typed A-weighted level, whose A-weighted sum is then that level (sti.cpp, at the constants). The default
+    // 60 dB(A) is A-21's normal vocal effort (Step 1: 60 dB(A) at 1 m, 66 dB(A) raised) and MATLAB's default speech
+    // level (speechTransmissionIndex.m, line 83: 60 + Table A.4). Levels in dB SPL, so `absolute`.
     if (*speech_source == "curve") {
         const double dba = jnum(sp, "dba", 60.0);
         for (int k = 0; k < kStiBands; ++k) ls[k] = dba + kStiSpeechDb[k];
@@ -471,6 +503,9 @@ bool sti_levels_current(int input, StiLevels* lv, std::string* speech_source, st
         if (!has_speech) add("type the seven speech levels");
     } else {
         double raw[kStiBands];
+        // A measured level is in dB re a full-scale sine; adding the measuring channel's L_FS (cal_fs_spl, the dB SPL
+        // of a full-scale sine, framework_plan.md, Eq. 79) turns it into dB SPL, and without that calibration it
+        // stays relative (speech_abs false).
         if (seven(sp, "measured_dbfs", raw)) {
             double lfs = 0.0;
             speech_abs = cal_fs_spl(static_cast<int>(jint(sp, "measured_channel", input)), &lfs);
@@ -504,6 +539,13 @@ bool sti_levels_current(int input, StiLevels* lv, std::string* speech_source, st
             "sound pressure, or give both alike");
         return false;
     }
+    // Eq. 434's first part (A-21, Step 4): the speech measured with the test noise playing holds the background noise
+    // too, L_k = 10 log10(I_S + I_N), so the speech alone is L_S = 10 log10(10^(L_k/10) - 10^(L_N/10)), power from
+    // power; A-21's 125 Hz octave, L_k = 50 dB and L_N = 48 dB, gives 45.671 dB. Only when both were measured through
+    // the same chain is the noise known to be the one inside the speech measurement.
+    // The refusal below 0.1 dB is a design choice (framework_plan.md, Section 106.10): the subtraction is
+    // ill-conditioned there, since dL_S/dL_k = I_k / (I_k - I_N) = 1 / (1 - 10^(-(L_k - L_N)/10)), which at a
+    // difference of 0.1 dB is 1 / (1 - 0.97724) = 43.9, so a 0.1 dB error in either reading moves L_S by about 4 dB.
     if (speech_measured && has_noise && *noise_source == "measured") {
         for (int k = 0; k < kStiBands; ++k) {  // Eq. 434: the speech alone from the speech with the noise
             if (ls[k] - ln[k] < 0.1) {

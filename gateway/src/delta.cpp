@@ -1,6 +1,8 @@
 // The offset Delta between the output and input indices (framework_plan.md, Sections 24.3 to 24.5; interfaces.md,
 // Section 8): a port of frontend/gateway.py's _stream_keys, _delta_state, _set_delta, _delta_message and _delta_measure,
 // with the constants DELTA_*. The estimation itself is in delta_est.cpp (scm_client/delta.py).
+// (The Python gateway was retired by commit 834632f5, which removed frontend/gateway.py from the tree; the version
+// ported is 834632f5^:frontend/gateway.py, whose DELTA_* constants stand at its lines 70-79.)
 //
 // The record (Python's self.delta) and the measurement's settings (self.delta_cfg) are one object of the store,
 // "delta": their fields do not overlap, and the state's field "delta" is the two together with "stale" and "rate".
@@ -25,10 +27,18 @@ static const int kInputRows = 2;
 static const int kInputSlot0 = kSourceSlots - kInputRows;
 
 // The offset's measurement (framework_plan.md, Table 44: the cases chosen for the first version)
+// The search window: +-0.25 s round the coarse offset, widened to +-1 s when the peak lies at its edge, the case of
+// Table 44 taken from the loopback probe (engine/diagnostics/loopback_probe.cpp, line 421: window = fs / 4) and
+// confirmed in Section 24.5 ("starts at +-0.25 s and widens to +-1 s if needed"): design choices. The fine offset
+// lay -0.7 to 10.2 ms beyond the coarse one through the room, and 26.0 to 98.6 ms in Table 27's runs, well inside
+// 0.25 s (Section 24.5).
 static const double kDeltaWindowsS[2] = {0.25, 1.0};  // search round the coarse offset, widened when the peak lies at the edge
 // Lags within this of the peak belong to it: through the room the same sound arrives again 0.5 to 1 ms later (a
 // loudspeaker's ringing, a reflection a few tens of centimetres longer), which a narrower guard would count as a
 // competing peak; a cable gives one clean peak either way.
+// (Measured, framework_plan.md, Section 24.5: the second arrivals came 0.54 or 0.98 ms after the main peak; with a
+// guard of 0.5 ms the ratio to the next peak was only 2.5 to 3.3, and with 2 ms it was 7.0. The 2 ms is the guard
+// that gave 7.0, and it covers both late arrivals.)
 static const double kDeltaGuardS = 0.002;
 // The peak over the next peak, at least. Lowered from 3 to 2 for a noisy room: through the room correct measurements
 // (each 5 to 9 ms beyond the time stamps, repeatable within 0.1 frame in one session) had ratios 2.07, 2.15, 2.21 and
@@ -36,6 +46,9 @@ static const double kDeltaGuardS = 0.002;
 // either.
 static const double kDeltaAcceptRatio = 2.0;
 // A repeat within the widened window must not lock onto the previous burst.
+// (The noise's seed goes up by one with every burst (burst_seed++ below), so that two bursts are different noises
+// and the correlation of one with the other is no larger than with any noise; Section 24.5, item 2. The starting
+// value 4321, the retired Python gateway's DELTA_SEED, is randomly picked.)
 static uint32_t burst_seed = 4321;
 
 static yyjson_mut_val* rec() { return store_obj(&G->store, "delta"); }
@@ -66,6 +79,8 @@ void delta_init() {
     jset_null(d, r, "loop_ms");
     jset_null(d, r, "crossover_hz");
     // the measurement's settings: level (dB re full scale), burst length (s), outputs (mask, 0 all), input (channel)
+    // (-20 dBFS and 0.5 s are design choices among Table 44's cases, a level of -30 or -20 dBFS and a length of 0.25,
+    // 0.5 or 1 s.)
     jset_num(d, r, "level_db", -20.0);
     jset_num(d, r, "seconds", 0.5);
     jset_int(d, r, "outputs", 0);
@@ -191,6 +206,8 @@ static void delta_measure();
 
 // Page message {type: "delta", action: "measure" | "set", ...}: measure from a noise burst with the settings level_db,
 // seconds, outputs (mask, 0 all) and input (channel), or set `frames` by hand.
+// The level is held between -60 and -6 dBFS and the burst between 0.1 and 2 s (interfaces.md, Section 8, the message
+// delta): design choices.
 bool delta_handle(const Msg* m) {
     yyjson_mut_doc* d = G->store.doc;
     yyjson_mut_val* c = rec();
@@ -272,6 +289,8 @@ static void measure_steps(StreamMap** in_p, StreamMap** out_p) {
         set_message(fmt("the input has %u channels", in_s->channels));
         return;
     }
+    // Every output as a mask: 2^channels - 1, or all bits set (-1) from 63 channels on, where the shift would leave
+    // the signed 64-bit range.
     const int64_t all = out_s->channels >= 63 ? -1 : (static_cast<int64_t>(1) << out_s->channels) - 1;
     const int64_t mask = jint(rec(), "outputs", 0) & all;
     if (!mask && jint(rec(), "outputs", 0) != 0) {
@@ -293,16 +312,25 @@ static void measure_steps(StreamMap** in_p, StreamMap** out_p) {
         set_message("every source number is in use; stop one to measure the offset");
         return;
     }
+    // The noise's rms: a level L in dB re a full-scale sine, whose rms is 1/sqrt(2), is sigma = 10^(L/20) / sqrt(2)
+    // (interfaces.md, Section 8, the generator's level_db for the noises).
     const double amp = std::pow(10.0, jnum(rec(), "level_db", -20.0) / 20.0) / std::sqrt(2.0);  // rms re a full-scale sine
+    // The burst's ramps in and out, 5 ms, a design choice (the retired Python gateway's value).
     const double ramp = 0.005;
     // the measurement's outputs, 0 being every output in its own setting; the engine reads a mask of 0 as no output
     // (interfaces.md, Section 5), so every output is sent as the full mask
+    // Code 40's arguments (interfaces.md, Section 12): args = frequency, amplitude (here the rms), duty, f2, length,
+    // ramp (s), repeat period and phase, of which a white noise uses the rms and the ramp (the 0.5 in the duty's
+    // place is the retired Python gateway's); iargs = kind, output mask, seed, number of tones. results[0] is the
+    // output index where the source starts, results[3] the output's generation, which code 41 checks before it stops
+    // the source.
     CmdResult r = gw_cmd(CMD_SOURCE_SET, static_cast<uint32_t>(k), {0.0, amp, 0.5, 0.0, 0.0, ramp, 0.0, 0.0},
                          {static_cast<int64_t>(SRK_WHITE_NOISE), mask ? mask : all, burst_seed++, 0});
     if (!cmd_ok(&r)) {
         set_message(std::string("the burst could not start: ") + r.reply);
         return;
     }
+    // The burst at full level starts one ramp after the source's first frame.
     const int64_t ramp_frames = static_cast<int64_t>(ramp * rate);
     const int64_t start = static_cast<int64_t>(r.results[0]) + ramp_frames;
     gw_sleep(seconds);
@@ -310,6 +338,8 @@ static void measure_steps(StreamMap** in_p, StreamMap** out_p) {
     if (G->engine == engine)
         gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(k), {}, {static_cast<int64_t>(r.results[3])});
     if (!current()) return;
+    // The frames at full level: the burst less its two ramps, at least 50 ms (a design choice, the retired Python
+    // gateway's floor).
     const int64_t frames = std::max<int64_t>(static_cast<int64_t>(seconds * rate) - 2 * ramp_frames,
                                              static_cast<int64_t>(0.05 * rate));
     double coarse = 0.0;
@@ -317,11 +347,16 @@ static void measure_steps(StreamMap** in_p, StreamMap** out_p) {
         set_message("no time stamps in the rings yet");
         return;
     }
+    // The guard in frames, at least 4 (a design choice, which matters only at rates below 2 kHz where 2 ms is
+    // fewer frames).
     const int64_t guard = std::max<int64_t>(4, static_cast<int64_t>(kDeltaGuardS * rate));
     XcorrResult res = {};
     bool have = false;
     for (double window_s : kDeltaWindowsS) {
         const int64_t window = static_cast<int64_t>(window_s * rate);
+        // The input frames the search needs: the end of the burst's middle half moved by the coarse offset, plus the
+        // window. The wait for them polls every 50 ms and gives up after 5 s: design choices (the retired Python
+        // gateway's values).
         const int64_t need = start + frames / 4 + frames / 2 + static_cast<int64_t>(std::nearbyint(coarse)) + window + 1;
         const double t0 = mono_seconds();
         while (static_cast<int64_t>(write_count(in_s)) < need && mono_seconds() - t0 < 5.0) {
@@ -362,6 +397,7 @@ static void measure_steps(StreamMap** in_p, StreamMap** out_p) {
                         res.ratio, kDeltaAcceptRatio, res.delta, (res.delta - coarse) / rate * 1e3, info.next_ms));
         return;
     }
+    // T_x of Eq. 41, the latency outside the time stamps, is the fine offset less the coarse one, in seconds.
     double t_q = 0.0;
     if (delta_output_queue(out_s, rate, &t_q)) {  // the loop delay of Eq. (41) and the crossover of Eq. (42) (Section 24.1)
         double loop = 0.0, fc = 0.0;

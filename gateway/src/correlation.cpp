@@ -21,6 +21,18 @@
 // automatic peak (meas_correlation_peak_range): a pair's of largest magnitude within kCorrSearchFraction of the lags,
 // an autocorrelation's largest value past its first zero crossing after lag 0 (Section 145.8), each refined by a
 // parabola (Eq. 194).
+//
+// The mathematics is the engine's (engine/src/correlation.h and correlation.cpp, where each estimator is cited); this
+// file chooses what runs and passes the result on. A pair's "phat" asks for the phase transform, the GCC-PHAT
+// weighting G_ab / |G_ab| of C. H. Knapp and G. C. Carter, "The Generalized Correlation Method for Estimation of
+// Time Delay", IEEE Transactions on Acoustics, Speech, and Signal Processing 24(4), 320-327, August 1976,
+// https://doi.org/10.1109/TASSP.1976.1162830, as engine/src/correlation.cpp cites it at corr_rows. The peak's
+// parabola, Eq. 194 of the plan (measure.cpp), is the three-point vertex p = (1/2)(alpha - gamma) /
+// (alpha - 2 beta + gamma) of J. O. Smith III, "Spectral Audio Signal Processing", W3K Publishing, 2011,
+// ISBN 978-0-9745607-3-1, section "Quadratic Interpolation of Spectral Peaks",
+// https://ccrma.stanford.edu/~jos/sasp/Quadratic_Interpolation_Spectral_Peaks.html. The search limit
+// kCorrSearchFraction = 0.7 is the user's choice (engine/src/correlation.h; framework_plan.md, Sections 91.1 and
+// 145.17).
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -40,7 +52,10 @@
 
 namespace {
 
-constexpr uint32_t KIND_CORRELATION = 12;
+constexpr uint32_t KIND_CORRELATION = 12;  // the binary message's kind (interfaces.md, Section 41.4)
+// At most 30 results a second of capture, the spectrum's rate (main_page.cpp, kSpectrumPublishS; framework_plan.md,
+// Section 104.1: the engine publishes when a result ends at least round(f_s / 30) frames after the last), a design
+// choice; it is the args[3] of code 23 (interfaces.md, Section 41.2).
 constexpr double kCorrPublishS = 1.0 / 30.0;  // the shortest time between two results, as the spectrum's
 
 GwReply g_message;           // the engine's reply to the last setting or action (reply.h)
@@ -77,6 +92,7 @@ struct Streams {
 };
 
 // A device as a preset names it (preset.cpp, sec_audio): an ASIO driver by its name, any other by the device's.
+// (An ASIO device's id is "asio:" followed by the driver's name; substr(5) drops the five characters of the prefix.)
 std::string device_key(const StreamStatus* s) {
     const std::string id(s->device_id, strnlen(s->device_id, sizeof(s->device_id)));
     if (id.rfind("asio:", 0) == 0) return id.substr(5);
@@ -187,6 +203,9 @@ yyjson_mut_val* table_of(yyjson_mut_doc* d, yyjson_val* t) {
 // ---- the entries ------------------------------------------------------------------------------------------------------
 
 // A signal named by a page, "in<k>" or "out<k>" (k from 1), as the engine's id (correlation.h); -1 when it is none.
+// (Input k is id k - 1, 0 .. 1023; output k is id kCorrOutput + k - 1, 1024 .. 2047; ids take 11 bits in
+// corr_entry_bits. k is at most kCorrOutput = 1024, so more than four digits cannot be valid, which also keeps
+// std::stoll from overflowing on a long string of digits.)
 int64_t signal_id(const std::string& s) {
     const bool out = s.rfind("out", 0) == 0, in = s.rfind("in", 0) == 0;
     const std::string num = out ? s.substr(3) : in ? s.substr(2) : "";
@@ -205,6 +224,8 @@ std::vector<CorrEntry> runnable(yyjson_mut_val* c, const Streams& st, uint32_t* 
     if (list == nullptr || !yyjson_mut_is_arr(list)) return out;
     const std::vector<int> ain = active_of("inputs", st.in_dev, st.in_ch);
     const std::vector<int> aout = active_of("outputs", st.out_dev, st.out_ch);
+    // An output signal is paired frame by frame with the input's frames (n_in = n_out + Delta), so the output must run
+    // at the input's rate; rates within 0.5 Hz count as the same, a design choice.
     auto usable = [&](int64_t id) {
         if (id < 0) return false;
         if (id >= kCorrOutput)
@@ -237,6 +258,10 @@ std::vector<CorrEntry> runnable(yyjson_mut_val* c, const Streams& st, uint32_t* 
 }
 
 // Code 23's bits (command_ring.h): the estimator, the average, the clipped records, the offset, each record's mean.
+// (interfaces.md, Section 41.2: bit 0 the estimator, 0 circular and 1 linear; bits 1 and 2 the average, 0 linear,
+// 1 exponential, 3 the latest record, hence a << 1; bit 3, the value 8, leave out a clipped record; bits 4 and 5 the
+// offset, 0 none, 1 command 35's, 2 the FRA's delay kept, hence o << 4; bit 6, the value 64, each record's own mean
+// removed.)
 int64_t setting_bits(yyjson_mut_val* c) {
     const std::string avg = jstr(c, "average", "none"), off = jstr(c, "offset", "none");
     const int64_t a = avg == "linear" ? 0 : avg == "exponential" ? 1 : 3;
@@ -247,6 +272,9 @@ int64_t setting_bits(yyjson_mut_val* c) {
 
 // The average's count in records: none for the latest record or the linear average until stopped; a duration in
 // records of the hop (as the spectrum's, main_spectrum_count).
+// The count travels as code 23's args[1] and the engine holds it as a 32-bit unsigned count (CorrSettings::
+// average_count), so it is capped at 4294967295 = 2^32 - 1. The fallbacks 8192 points, an overlap of 0.5, 1 s and
+// 100 records are the defaults of default_settings below (Section 145.15).
 int64_t setting_count(yyjson_mut_val* c, double fs) {
     const std::string avg = jstr(c, "average", "none"), by = jstr(c, "length_by", "unbounded");
     if (avg == "none") return 0;
@@ -282,6 +310,8 @@ void apply(bool force = false) {
         say(have && g_dropped > 0 ? "no entry ticked has its channels active" : "", "ok");
         return;
     }
+    // The input's rate, or 48 kHz while none is known (a design choice, used only to turn a duration into records;
+    // the entries are sent again when the streams change).
     const double fs = st.in_rate > 0.0 ? st.in_rate : 48000.0;
     const int64_t nfft = jint(c, "nfft", 8192), bits = setting_bits(c), count = setting_count(c, fs);
     const double overlap = jnum(c, "overlap", 0.5);
@@ -296,6 +326,9 @@ void apply(bool force = false) {
         return;
     }
     ++g_load;
+    // Code 24 stages up to eight entries a command, one per double of the command record's args[8]
+    // (command_ring.h; interfaces.md, Section 41.2), under a new load number; the 2 s wait for each reply is a design
+    // choice.
     for (size_t i = 0; i < e.size(); i += 8) {
         std::vector<double> args;
         for (size_t k = i; k < e.size() && k < i + 8; ++k) args.push_back(static_cast<double>(corr_entry_bits(e[k])));
@@ -328,6 +361,9 @@ void apply(bool force = false) {
 }
 
 // The settings a page may send, and their defaults (Section 145.15): the main page's, nothing ticked.
+// (Section 145.15, the user's choice: "the main page's defaults with nothing ticked", 8192 points, the circular
+// estimator, 50 % overlap and the latest record only, no offset. The count of 100 records and the 1 s used when a
+// length is asked for are design choices.)
 yyjson_mut_val* default_settings(yyjson_mut_doc* d) {
     yyjson_mut_val* c = yyjson_mut_obj(d);
     jset_int(d, c, "nfft", 8192);
@@ -356,6 +392,9 @@ void merge_settings(yyjson_val* src, std::vector<std::string>* refused) {
     yyjson_mut_val* next = jcopy(d, c);
     jmerge_typed(d, next, src, refused);
     // the values each field takes (Sections 145.14 to 145.17)
+    // (The record length a power of two from kCorrMinPoints = 1024 to kCorrMaxPoints = 524 288, the spectrum's
+    // lengths, engine/src/correlation.h; n & (n - 1) is 0 exactly for a power of two. The overlap from 0 to
+    // kWelchMaxOverlap = 0.96875 = 31/32, the spectrum's limit, engine/src/spectrum.h.)
     const int64_t nfft = jint(next, "nfft", 8192);
     if (nfft < kCorrMinPoints || nfft > kCorrMaxPoints || (nfft & (nfft - 1)) != 0) {
         refused->push_back("nfft");
@@ -415,6 +454,9 @@ void merge_settings(yyjson_val* src, std::vector<std::string>* refused) {
 
 // ---- the result to the pages -------------------------------------------------------------------------------------------
 
+// CorrResultInfo lies at byte 152 of the result's 256-byte buffer header (engine/src/results_layout.h, the comment on
+// the correlation slot and the static_assert after CorrResultInfo; interfaces.md, Section 41.5); copied out rather
+// than cast, so that its alignment does not matter.
 CorrResultInfo info_of(const Result& r) {
     CorrResultInfo info;
     std::memcpy(&info, reinterpret_cast<const unsigned char*>(&r.h) + 152, sizeof(info));
@@ -449,6 +491,8 @@ std::string rows_frame(const Result& r, const CorrResultInfo& info) {
     bin_append_u32(&s, static_cast<uint32_t>(info.generation));
     bin_append_u32(&s, static_cast<uint32_t>(std::min<uint64_t>(info.rejected, UINT32_MAX)));
     bin_append_u32(&s, info.max_entries);
+    // The fields above fill bytes 0 to 127 in the order of interfaces.md, Section 41.4. The slot's values are the rows
+    // (rows x lags float32) and then one uint32 descriptor per row, 4 bytes each.
     const size_t need = (static_cast<size_t>(rows) * lags + rows) * 4;
     if (rows == 0 || r.values.size() < need) return s;
     const float* v = r.f32();
@@ -482,9 +526,13 @@ const char* state_name(uint32_t st) {
 // largest value past its first zero crossing after lag 0, none when it does not cross zero within the limit.
 MeasCorrelation correlation_row_peak(const float* r, uint32_t lags, uint32_t center, double fs, uint32_t nfft,
                                      uint32_t estimator, bool autoc) {
+    // The limit: kCorrSearchFraction (0.7) of the lags the row reaches, 0.7 nfft/4 circular or 0.7 (nfft - 1) linear.
     const double lim = corr_search_lag(nfft, static_cast<CorrEstimator>(estimator));
     if (r == nullptr || center >= lags) return MeasCorrelation{false, std::nan(""), std::nan(""), std::nan("")};
     if (!autoc) return meas_correlation_peak_range(r, lags, center, fs, -lim, lim, false);
+    // An autocorrelation is largest at lag 0, where it reads 1, so its peak is sought past its lag-0 lobe: from the
+    // first lag where it is no longer positive (Section 145.8, "The autocorrelation's automatic peak lies past its
+    // lag-0 lobe"), the strongest echo or period after it.
     uint32_t i = center;
     while (i + 1 < lags && r[i] > 0.0f && static_cast<double>(i - center) < lim) ++i;
     if (!(r[i] <= 0.0f)) return MeasCorrelation{false, std::nan(""), std::nan(""), std::nan("")};

@@ -9,6 +9,13 @@
 #include "engine_link.h"
 #include "fft.h"
 
+// The ring of block records is written by one thread without waiting for readers (engine/src/block_log.h,
+// blocks_append: the record goes into slot count mod capacity, then the count is published with release order). A
+// reader copies without a lock and then checks what may have been overwritten meanwhile, as blocks_copy_recent in
+// block_log.h does: with the count c1 read first, the records c1 - 1, c1 - 2, ... are copied, at most capacity - 1 of
+// them, because the slot of record c1 - capacity is the one the writer fills next; after the copy the count c2 is read
+// again, and every record older than c2 + 1 - capacity may have been overwritten by then (the writer may be writing
+// record c2 into its slot), so those are dropped. The capacity is a power of two, so (seq & (cap - 1)) is seq mod cap.
 std::vector<BlockRecord> delta_recent_records(StreamMap* s, size_t n) {
     std::vector<BlockRecord> recs;
     const BlockRing& b = s->v.blocks;
@@ -32,6 +39,17 @@ bool delta_coarse_from_records(const std::vector<BlockRecord>& out_recs, const s
     // USB packet timing makes any single pair noisy. Extrapolate each position
     // to one common instant, then take the median on each side. Subtract times
     // before scaling to keep precision even after a long system uptime.
+    // What is computed: each record ties an index to a performance-counter time qpc (100 ns units, hence 1e-7 s): an
+    // input record the input index first_index captured at qpc, an output record the output index device_position
+    // playing at qpc. Moved at the nominal rate to the common instant `epoch` (the time of the newest usable output
+    // record: the records come newest first, the output's are read first, and epoch is set once for both), the
+    // index there is index + (epoch - qpc) 1e-7 rate. The difference of the two medians is the input index minus the
+    // output index at one instant, the first term f_s (t0_out - t0_in) of framework_plan.md, Eq. 43, the coarse Delta
+    // of n_in = n_out + Delta (Eq. 14); the latency outside the time stamps is left for the correlation to find. The
+    // median, not the mean, so that a few packets delivered late do not pull the estimate (Section 24.5, item 2).
+    // The median of m sorted values is the mean of the elements (m - 1)/2 and m/2, which are the same element for
+    // odd m. A record without a time stamp (qpc 0), without frames, or flagged as a gap or a time-stamp error by the
+    // driver (block_log.h) is skipped.
     double epoch = 0;
     auto position = [&](const std::vector<BlockRecord>& records, bool capture) {
         std::vector<double> positions;
@@ -66,6 +84,11 @@ bool delta_output_queue_from_records(const std::vector<BlockRecord>& out_recs, d
     std::sort(q.begin(), q.end());
     const size_t m = q.size();
     // NumPy's median: the middle value, or the mean of the two middle values (as doubles)
+    // (numpy.median, as delta.py's output_queue calls it: NumPy v2.3.0, BSD-3-Clause,
+    // https://github.com/numpy/numpy/blob/v2.3.0/numpy/lib/_function_base_impl.py, _median, lines 4060-4071: the
+    // element at m // 2 for odd m, the mean of the elements m // 2 - 1 and m // 2 for even m.) Each q is the output
+    // index written minus the index playing at that packet's time, the frames queued but not yet played: T_q of
+    // Eq. 41 once divided by the rate.
     const double med = (m % 2 == 1) ? static_cast<double>(q[m / 2])
                                     : (static_cast<double>(q[m / 2 - 1]) + static_cast<double>(q[m / 2])) / 2.0;
     *t_q = med / rate;
@@ -79,6 +102,12 @@ bool delta_output_queue(StreamMap* out_stream, double rate, double* t_q) {
 void delta_loop_estimate(double t_q, double t_x, double* loop_s, double* crossover_hz, double polls, double margin_deg) {
     // The integrator contributes -90 degrees. A pure delay T contributes -360 f T degrees, so the
     // remaining phase margin is 90 - 360 f T before counting any additional filter phase.
+    // Derivation of Eq. 42: the loop L(s) = (k / s) exp(-s T) has the phase -90 deg - 360 deg f T at f
+    // (exp(-j 2 pi f T) turns by -2 pi f T radians, -360 f T degrees). The phase margin is phi_m = 180 deg + arg L at
+    // the crossover f_c
+    // (Astrom and Murray, "Feedback Systems", 2nd ed., v3.1.5, Section 10.3, p. 10-15, Eq. (10.6)), so
+    // phi_m = 90 deg - 360 deg f_c T and f_c = (90 deg - phi_m) / (360 deg T); 45 degrees gives 1 / (8 T). T is
+    // Eq. 41 without the demodulator's filter, T_q + T_x + T_c + T_p (framework_plan.md, Section 24.1).
     const double t = t_q + t_x + polls;
     *loop_s = t;
     *crossover_hz = (90.0 - margin_deg) / (360.0 * t);
@@ -89,6 +118,10 @@ bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int
     if (nx == 0 || ny == 0) return false;
     // Zero-padding separates the positive and negative lags. The inverse of conj(X) Y then gives
     // r[l] = sum_m x[m] y[m+l], so a delayed capture produces a positive peak lag.
+    // (As in engine/src/xcorr.cpp, estimate_delay_curve, which explains it with its sources: the lags run from
+    // -(nx - 1) to ny - 1, nx + ny - 1 values, so a circular correlation of at least that many points holds every
+    // lag without wrapping; the power of two at or above nx + ny is the transform's length. The inverse real
+    // transform's 1/n cancels the n of the two unnormalised forward ones, leaving the plain sum.)
     size_t n = 1;
     while (n < nx + ny) n <<= 1;
     const int64_t lo = std::max<int64_t>(min_lag, -(static_cast<int64_t>(nx) - 1));
@@ -114,6 +147,7 @@ bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int
     fft_reald_inverse(plan, half.data(), r.data());
     fft_reald_destroy(plan);
 
+    // The lags searched, lo .. hi; a negative lag l sits at index n + l of the circular result.
     const size_t nl = static_cast<size_t>(hi - lo + 1);
     std::vector<double> vals(nl);
     for (size_t i = 0; i < nl; ++i) {
@@ -122,6 +156,7 @@ bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int
         if (idx < 0) idx += static_cast<int64_t>(n);
         vals[i] = r[static_cast<size_t>(idx)];
     }
+    // The integer lag of the largest |r|, so that a path that inverts the signal (a negative peak) is found as well.
     size_t j = 0;
     for (size_t i = 1; i < nl; ++i)
         if (std::fabs(vals[i]) > std::fabs(vals[j])) j = i;
@@ -129,14 +164,25 @@ bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int
     const double peak = vals[j];
     const bool inverted = peak < 0;
     double frac = 0.0;
+    // The fallback fraction: the vertex of the parabola through the peak and its two neighbours, p = (1/2)(a - c) /
+    // (a - 2 b + c), Smith's formula with alpha = a, beta = b, gamma = c ("Quadratic Interpolation of Spectral Peaks",
+    // cited in delta_est.h), on the correlation times the sign of its peak, so that an inverted peak is a maximum too;
+    // only a downward parabola (den < 0) gives a vertex, and a peak at the edge of the search has no neighbour.
     if (j > 0 && j < nl - 1) {
         const double sgn = inverted ? -1.0 : 1.0;
         const double a = sgn * vals[j - 1], b = sgn * peak, c = sgn * vals[j + 1];
         const double den = a - 2.0 * b + c;
         if (den < 0.0) frac = 0.5 * (a - c) / den;
     }
+    // The fraction from the cross-spectrum's phase, which replaces the parabola's when the fit is accepted
+    // (engine/src/delay_fraction.h): the bins at or above 0.1 of the largest magnitude, the threshold of
+    // framework_plan.md, Section 24.6 ("bins below 10 percent of the largest cross-spectrum magnitude" skipped), with
+    // the integer lag `best` rotated out and the sign of an inverted peak removed.
     double slope = 0.0;
     if (delta_phase_slope_fraction(S, best, n, 0.1, &slope, inverted)) frac = slope;
+    // quality: |r| at the peak over sqrt(sum x^2 sum y^2), y over the frames that line up with x at that lag; by the
+    // Cauchy-Schwarz inequality it is at most 1, and 1 exactly when that part of y is a multiple of x (as in
+    // engine/src/xcorr.cpp).
     double ey = 0.0, ex = 0.0;
     for (size_t m = 0; m < nx; ++m) {
         const int64_t jj = static_cast<int64_t>(m) + best;
@@ -144,6 +190,9 @@ bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int
         ex += x[m] * x[m];
     }
     const double quality = ex > 0 && ey > 0 ? std::fabs(peak) / std::sqrt(ex * ey) : 0.0;
+    // The competitor: the largest |r| more than `guard` lags from the peak, so that the peak's own main lobe and the
+    // arrivals the guard counts as part of it (delta.cpp, kDeltaGuardS) are not taken for a second peak. ratio is the
+    // peak over it, infinite when every lag lies within the guard, and 0 when there is no correlated signal.
     double second = 0.0;
     int64_t second_lag = best;
     bool any_away = false;
@@ -171,12 +220,22 @@ bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int
 
 bool delta_fine_offset(StreamMap* out_stream, StreamMap* in_stream, uint32_t out_channel, uint32_t in_channel,
                        int64_t start, int64_t frames, double coarse, int64_t window, int64_t guard, XcorrResult* out) {
+    // The burst's middle half, output frames start + frames/4 .. start + 3 frames/4, as delta.py's fine_offset and the
+    // loopback probe's fine_offset (engine/diagnostics/loopback_probe.cpp, line 241) take it: a design choice. The
+    // reference x then lies wholly inside the burst, away from its start and end.
     const int64_t a = start + frames / 4, n = frames / 2;
     std::vector<float> xs, ys;
     const bool have_x = a >= 0 && stream_copy_range(out_stream, static_cast<uint64_t>(a), static_cast<uint64_t>(a + n), &xs);
     // Python's int(round(coarse)): to the nearest integer, halves to the even one
     // Soon after a reopen the left side of the search can predate the stream.
     // Clip only that side. The burst itself can already be fully recorded.
+    // (Python's round() rounds halves "toward the even choice", https://docs.python.org/3/library/functions.html#round;
+    // std::nearbyint rounds in the current rounding mode, which by default is FE_TONEAREST and "rounds to even in
+    // halfway cases", https://en.cppreference.com/w/cpp/numeric/math/nearbyint.html, so the two agree, where
+    // std::llround would round halves away from zero.)
+    // The input frames searched: from center - window to center + window + n, so that x can line up at any lag from
+    // -window to +window round the coarse value; y holds n + last frames and the lags 0 .. last are searched, lag 0
+    // being the frame frm. delta = frm + lag - a is then the input index minus the output index (Eq. 14).
     const int64_t center = a + static_cast<int64_t>(std::nearbyint(coarse));
     const int64_t frm = std::max<int64_t>(0, center - window);
     const int64_t last = center + window - frm;
