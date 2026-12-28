@@ -3617,6 +3617,10 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `import_results/fig_import_flow.py` | Figure 493: where an imported FRD, CSV or ZMA file would go, a flow diagram with `flow_style.py` whose layout check passes. | `figures/framework_import_flow.png` |
 | `import_results/section169.md` | The text of plan Section 169, as `commit_section169.py` puts it into the plan. | Historical |
 | `import_results/commit_section169.py` | Section 169, the figure, the scripts and these rows, committed through a temporary index. | Historical |
+| `import_results/edit_impedance_gateway.py` | The gateway's edits for a ZMA file imported as the device's result: the CSV header, the Files page's trace, the T/S capture, the state's device, the reset and the action `device_import`, each an exact replacement found once. | Historical |
+| `import_results/edit_impedance_check.py` | Section 9 of `gateway/checks/impedance_check.cpp`: the ZMA reader's checks and the import action's through the service. | Historical |
+| `import_results/build_impedance_check.cmd` | Builds the gateway and its impedance check alone in the release build folder that `build.ps1` configured. | `impedance_check.exe` |
+| `import_results/commit_gateway_zma.py` | The gateway's half of the ZMA import committed as a milestone through a temporary index. | Historical |
 
 ## A picture of a plot panel (`panel_screenshot/`, plan Section 170)
 

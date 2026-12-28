@@ -3,6 +3,7 @@
 #include "impedance_calc.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -672,6 +673,106 @@ std::string imp_zma_text(const RVec& f, const CVec& z) {
         out += pyfmt("%.6g", f[i]) + " " + pyfmt("%.9g", cabs(z[i])) + " " + pyfmt("%.6g", carg(z[i]) * kRadToDeg);
     }
     return out + "\r\n";
+}
+
+// One field of a ZMA line as a number: the whole field must read, else it is not one.
+static bool zma_number(const std::string& s, double* v) {
+    if (s.empty()) return false;
+    char* end = nullptr;
+    *v = std::strtod(s.c_str(), &end);
+    return end != s.c_str() && *end == '\0';
+}
+
+bool imp_zma_parse(const std::string& text, RVec* f, CVec* z, std::string* why) {
+    struct Point {
+        double f, mag, deg;
+    };
+    std::vector<Point> pts;
+    size_t line_no = 0, pos = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;  // a UTF-8 byte-order mark left out
+    while (pos <= text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = text.substr(pos, end - pos);
+        pos = end + 1;
+        ++line_no;
+        // a decimal comma ("100,5 8,25 10,0"), which the comma as a separator would read as other numbers: a comma
+        // between two digits on a line whose fields are also separated by spaces or tabs is refused, not misread
+        const size_t first = line.find_first_not_of(" \t");
+        if (first != std::string::npos && (std::isdigit(static_cast<unsigned char>(line[first])) ||
+                                           line[first] == '+' || line[first] == '-' || line[first] == '.')) {
+            const size_t last = line.find_last_not_of(" \t\r");
+            const bool spaced = line.find_first_of(" \t", first) < last;
+            bool decimal_comma = false;
+            for (size_t i = 1; i + 1 < line.size(); ++i)
+                if (line[i] == ',' && std::isdigit(static_cast<unsigned char>(line[i - 1])) &&
+                    std::isdigit(static_cast<unsigned char>(line[i + 1])))
+                    decimal_comma = true;
+            if (spaced && decimal_comma) {
+                *why = "line " + std::to_string(line_no) + " writes a decimal comma: the reader takes a decimal point";
+                return false;
+            }
+        }
+        std::vector<std::string> fields;
+        std::string cur;
+        for (char ch : line) {
+            if (ch == ' ' || ch == '\t' || ch == ',' || ch == ';' || ch == '\r') {
+                if (!cur.empty()) fields.push_back(cur);
+                cur.clear();
+            } else {
+                cur += ch;
+            }
+        }
+        if (!cur.empty()) fields.push_back(cur);
+        double v[3];
+        if (fields.empty() || !zma_number(fields[0], &v[0])) continue;  // empty, or a comment or a header
+        const std::string at = "line " + std::to_string(line_no);
+        if (fields.size() < 3 || !zma_number(fields[1], &v[1]) || !zma_number(fields[2], &v[2])) {
+            *why = at + " starts with a number but does not hold three: frequency, |Z| and phase";
+            return false;
+        }
+        if (!std::isfinite(v[0]) || !std::isfinite(v[1]) || !std::isfinite(v[2])) {
+            *why = at + " holds a value that is not a finite number";
+            return false;
+        }
+        if (v[0] <= 0.0) {
+            *why = at + " has a frequency that is not above 0 Hz";
+            return false;
+        }
+        if (v[1] < 0.0) {
+            *why = at + " has a negative |Z|";
+            return false;
+        }
+        if (pts.size() >= kImpZmaMaxPoints) {
+            *why = "the file holds more than " + std::to_string(kImpZmaMaxPoints) + " points";
+            return false;
+        }
+        pts.push_back({v[0], v[1], v[2]});
+    }
+    std::stable_sort(pts.begin(), pts.end(), [](const Point& a, const Point& b) { return a.f < b.f; });
+    std::vector<Point> kept;
+    for (const Point& p : pts)
+        if (kept.empty() || p.f > kept.back().f) kept.push_back(p);  // a frequency repeated: its first line
+    if (kept.size() < 2) {
+        *why = "the file holds fewer than two points of frequency, |Z| and phase";
+        return false;
+    }
+    f->clear();
+    z->clear();
+    for (const Point& p : kept) {
+        const double a = p.deg / kRadToDeg;
+        f->push_back(p.f);
+        z->push_back(cx(p.mag * std::cos(a), p.mag * std::sin(a)));
+    }
+    return true;
+}
+
+std::vector<int64_t> imp_import_flags(const CVec& z) {
+    std::vector<int64_t> out(z.size(), 0);
+    for (size_t i = 0; i < z.size(); ++i) {
+        if (!cfinite(z[i])) out[i] |= IMP_FLAG_NO_SIGNAL;
+        else if (z[i].re < 0.0) out[i] |= IMP_FLAG_NEGATIVE;
+    }
+    return out;
 }
 
 static const char* const kCsvColumns =

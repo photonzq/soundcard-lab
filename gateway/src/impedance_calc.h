@@ -229,6 +229,21 @@ std::string imp_ohm_text(double v);
 // The ZMA format that loudspeaker programs read: one line per frequency, "frequency |Z| phase", in Hz, ohm and degrees,
 // separated by spaces; points without a value are left out.
 std::string imp_zma_text(const RVec& f, const CVec& z);
+
+// A ZMA file read back (framework_plan.md, Section 169): each line "frequency |Z| phase" in Hz, ohm and degrees, the
+// fields separated by spaces, tabs, commas or semicolons, a decimal point only. A line whose first field is not a
+// number is a comment and skipped (a header, or one starting with *, # or ;); an empty line too. The points come out
+// sorted by frequency, a frequency repeated kept once (its first line). False, with the reason in why, for a line that
+// starts with a number but holds fewer than three, a value not finite, a frequency not above 0 Hz, a negative |Z|, more
+// than kImpZmaMaxPoints points, or fewer than two points in all; also for a decimal comma (a comma between two digits
+// on a line whose fields are separated by spaces or tabs), which would otherwise be read as other numbers. A UTF-8
+// byte-order mark at the start is left out.
+constexpr size_t kImpZmaMaxPoints = 200000;
+bool imp_zma_parse(const std::string& text, RVec* f, CVec* z, std::string* why);
+
+// The flags of an imported impedance, which no measurement stands behind: only what the values themselves show, no
+// value (IMP_FLAG_NO_SIGNAL) and a negative resistance (IMP_FLAG_NEGATIVE).
+std::vector<int64_t> imp_import_flags(const CVec& z);
 // The corrected sweep as CSV, every representation of Eq. (27) and the flags, with comment lines (#) first.
 std::string imp_csv_text(const RVec& f, const CVec& z, const CVec& h_m, const RVec* coherence,
                          const std::vector<int64_t>& flag_bits, const std::vector<std::string>& header_lines);

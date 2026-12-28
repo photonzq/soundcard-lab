@@ -136,6 +136,14 @@ static std::string g_result;  // the corrected sweep as sent to the page (JSON t
 static std::string g_partial_last;  // the last partial impedance_result sent (Section 9.6), "" for none
 static bool g_has_arrays;
 static ResultArrays g_arrays;  // its arrays, for the files
+// A ZMA file imported as the device's result (framework_plan.md, Section 169, the user's choice): it stands until the
+// device's next sweep or Clear, and recompute builds the result from it while it does, the calibration not applied,
+// since a ZMA file holds an impedance already corrected.
+static bool g_imported = false;
+static RVec g_imp_f;
+static CVec g_imp_z;
+static std::string g_imp_name;
+static double g_imp_t = 0.0;
 static bool g_spot_on, g_spot_tone_was_on;
 // The spot runs' readings before they settled, as capture indices [from, to) of the lock-in's outputs, which the spot
 // CSV from the history leaves out (impedance_plan.md, Section 9.4): a run's span starts after the newest index of
@@ -176,6 +184,11 @@ static double g_ts_computed_at = 0.0;
 static ImpedanceHooks g_hooks;
 static double (*g_clock)() = nullptr;
 static std::string g_folder_override;
+
+// The device's result in force, a sweep or an imported file (Section 169), and its run (0 for a file) and time.
+static bool has_device_result() { return g_has_device || g_imported; }
+static int64_t result_run() { return g_imported ? 0 : g_device_run; }
+static double result_time() { return g_imported ? g_imp_t : g_device_t; }
 
 static double now_s() {
     if (g_clock != nullptr) return g_clock();
@@ -1017,9 +1030,73 @@ static std::string result_message(int64_t run, double t, const RVec& f, const CV
     return text;
 }
 
+// The impedance_result message of the imported ZMA file (framework_plan.md, Section 169): the impedance as the file
+// gives it, its representations and the flags its values show (imp_import_flags), with "imported" naming the file, run
+// 0, the time it was imported, and no step used; what only a measurement has (the measured ratio, the coherence, the
+// uncorrected impedance and the fixture's parameters) as lists of nulls of the same length, so that the page and the
+// files find every row they expect.
+static std::string imported_result_message(ResultArrays* arrays) {
+    const RVec& f = g_imp_f;
+    const CVec& z = g_imp_z;
+    const size_t n = f.size();
+    const CVec none(n, cx(kNaN, kNaN));
+    const RVec none_r(n, kNaN);
+    std::vector<int64_t> bits = imp_import_flags(z);
+    ImpRep rep = imp_representations(f, z);
+    if (arrays != nullptr) {
+        arrays->f = f;
+        arrays->z = z;
+        arrays->h = none;
+        arrays->coh = none_r;
+        arrays->flags = bits;
+        arrays->used.clear();
+        arrays->skipped.clear();
+    }
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* m = yyjson_mut_obj(d);
+    jset_str(d, m, "type", "impedance_result");
+    jset_int(d, m, "run", 0);
+    jset_num(d, m, "measured_at", g_imp_t);
+    yyjson_mut_val* imp = yyjson_mut_obj(d);
+    jset_str(d, imp, "name", g_imp_name);
+    jset_int(d, imp, "points", static_cast<int64_t>(n));
+    jset_val(d, m, "imported", imp);
+    jset_str(d, m, "mode", g_cfg.mode);
+    jset_val(d, m, "r", spec_json(d, g_cfg.r));
+    jset_val(d, m, "std", spec_json(d, g_cfg.std_));
+    jset_val(d, m, "used", yyjson_mut_arr(d));
+    jset_val(d, m, "skipped", yyjson_mut_arr(d));
+    jset_str(d, m, "set_name", "");
+    jset_val(d, m, "f", jlist(d, f));
+    jset_val(d, m, "z_re", jlist(d, re_of(z)));
+    jset_val(d, m, "z_im", jlist(d, im_of(z)));
+    jset_val(d, m, "raw_re", jlist(d, none_r));
+    jset_val(d, m, "raw_im", jlist(d, none_r));
+    jset_val(d, m, "coherence", jlist(d, none_r));
+    yyjson_mut_val* fl = yyjson_mut_arr(d);
+    for (int64_t b : bits) yyjson_mut_arr_add_sint(d, fl, b);
+    jset_val(d, m, "flags", fl);
+    jset_val(d, m, "h_re", jlist(d, none_r));
+    jset_val(d, m, "h_im", jlist(d, none_r));
+    yyjson_mut_val* ro = yyjson_mut_obj(d);
+    for (int k = 0; k < IMP_REP_COUNT; ++k) jset_val(d, ro, kImpRepNames[k], jlist(d, rep.v[k]));
+    jset_val(d, m, "rep", ro);
+    yyjson_mut_val* po = yyjson_mut_obj(d);
+    for (const char* k : {"r_eff_re", "r_eff_im", "y_re", "y_im", "z_l_re", "z_l_im", "h_thru_re", "h_thru_im"})
+        jset_val(d, po, k, jlist(d, none_r));
+    jset_val(d, m, "params", po);
+    jset_val(d, m, "flag_names", flag_names_json(d));
+    std::string text = json_text(d, m);
+    yyjson_mut_doc_free(d);
+    return text;
+}
+
 static bool recompute() {
     if (!step_findings()) return false;
-    if (!g_has_device) {
+    if (g_imported) {
+        g_result = imported_result_message(&g_arrays);
+        g_has_arrays = true;
+    } else if (!g_has_device) {
         g_result.clear();
         g_has_arrays = false;
     } else {
@@ -1220,6 +1297,7 @@ void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>
         g_device_t = t;
         g_device_run = run;
         g_has_device = true;
+        g_imported = false;  // the device's sweep replaces an imported ZMA file (Section 169)
         int64_t missing = 0;
         for (const Cx& h : reading.h)
             if (!cfinite(h)) ++missing;
@@ -1612,6 +1690,51 @@ static bool set_import(yyjson_val* data, std::string name) {
     return true;
 }
 
+// ---- a ZMA file imported as the device's result (framework_plan.md, Section 169; interfaces.md, Section 13.1) ---------
+
+// The file's name as the page gave it, made fit for a CSV header line and a message: its last path component, control
+// characters dropped, 200 bytes at most, "imported.zma" when nothing is left.
+static std::string import_name(const std::string& given) {
+    std::string name = given;
+    const size_t slash = name.find_last_of("/\\");
+    if (slash != std::string::npos) name = name.substr(slash + 1);
+    std::string out;
+    for (char c : name)
+        if (static_cast<unsigned char>(c) >= 0x20 && c != 0x7f) out += c;
+    out = py_strip(out);
+    if (out.size() > 200) {
+        size_t cut = 200;
+        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) --cut;  // not inside a UTF-8 character
+        out.resize(cut);
+    }
+    return out.empty() ? std::string("imported.zma") : out;
+}
+
+// {action:"device_import", text, name}: the ZMA file's text read by imp_zma_parse becomes the device's result in place
+// of its sweep, until the device's next sweep or Clear; refused while the device is being swept, so that the sweep's
+// result does not replace the file the moment after it was imported.
+static bool device_import(yyjson_val* textv, const std::string& given) {
+    if (g_pending && g_pending_role == "device")
+        return fail("the device is being swept; wait for its sweep or cancel it");
+    if (textv == nullptr || !yyjson_is_str(textv)) return fail("the page sent no file text");
+    RVec f;
+    CVec z;
+    std::string why;
+    if (!imp_zma_parse(std::string(yyjson_get_str(textv), yyjson_get_len(textv)), &f, &z, &why)) return fail(why);
+    g_imp_f = std::move(f);
+    g_imp_z = std::move(z);
+    g_imp_name = import_name(given);
+    g_imp_t = now_s();
+    g_imported = true;
+    g_has_device = false;  // the file stands in place of the device's sweep
+    g_device = Reading();
+    if (!recompute()) return false;
+    const size_t n = g_imp_f.size();
+    say(PN_DEVICE, "Imported " + g_imp_name + ": " + std::to_string(n) + " points, " + pyfmt("%g", g_imp_f.front()) +
+                       " to " + pyfmt("%g", g_imp_f.back()) + " Hz, shown as the device's result until its next sweep.");
+    return true;
+}
+
 // ---- the Files page's table (framework_plan.md, Section 97) --------------------------------------------------------
 
 void impedance_sets_listing(yyjson_mut_doc* d, yyjson_mut_val* arr) {
@@ -1728,6 +1851,15 @@ static std::vector<std::string> header_lines() {
     for (int b = 0; b < IMP_FLAG_COUNT; ++b)
         flags += (b ? "; " : "") + std::to_string(1 << b) + "=" + kImpFlagNames[b];
     std::string used = join(a.used, ", "), skipped = join(a.skipped, ", ");
+    if (g_imported) {  // a ZMA file (Section 169): its impedance as written, no correction applied, nothing measured
+        std::vector<std::string> out = {
+            "impedance imported from " + g_imp_name + " (a ZMA file: |Z| and phase; no calibration applied, no "
+            "coherence or measured ratio)",
+            "flags: " + flags};
+        for (const std::string& line : measured_lines("imported", g_imp_t)) out.push_back(line);
+        for (const std::string& line : csv_time_lines(csv_time_now(), std::nan(""))) out.push_back(line);
+        return out;
+    }
     std::vector<std::string> out = {
         "impedance sweep, run " + std::to_string(g_device_run),
         "mode: " + c.mode + "; R: " + spec_text(c.r) + "; load standard: " + spec_text(c.std_) + "; U2's type: " +
@@ -1745,7 +1877,7 @@ static std::vector<std::string> header_lines() {
 }
 
 bool impedance_csv(std::string* text) {
-    if (!g_has_arrays || !g_has_device) return false;
+    if (!g_has_arrays || !has_device_result()) return false;
     const ResultArrays& a = g_arrays;
     *text = imp_csv_text(a.f, a.z, a.h, &a.coh, a.flags, header_lines());
     return true;
@@ -1947,21 +2079,21 @@ static bool ts_handle(const Msg* m) {
         return true;
     }
     if (act == "capture_free") {
-        if (!g_has_arrays || !g_has_device || g_arrays.f.empty()) {
+        if (!g_has_arrays || !has_device_result() || g_arrays.f.empty()) {
             ts_recompute("Measure the device first before capturing the free-air sweep.", "error");
             return true;
         }
-        g_ts_free = TsSweep{g_arrays.f, g_arrays.z, g_arrays.flags, g_device_run, g_device_t};
+        g_ts_free = TsSweep{g_arrays.f, g_arrays.z, g_arrays.flags, result_run(), result_time()};
         g_ts_has_free = true;
         ts_recompute();
         return true;
     }
     if (act == "capture_loaded") {
-        if (!g_has_arrays || !g_has_device || g_arrays.f.empty()) {
+        if (!g_has_arrays || !has_device_result() || g_arrays.f.empty()) {
             ts_recompute("Measure the device first before capturing the loaded sweep.", "error");
             return true;
         }
-        g_ts_loaded = TsSweep{g_arrays.f, g_arrays.z, g_arrays.flags, g_device_run, g_device_t};
+        g_ts_loaded = TsSweep{g_arrays.f, g_arrays.z, g_arrays.flags, result_run(), result_time()};
         g_ts_has_loaded = true;
         ts_recompute();
         return true;
@@ -2013,7 +2145,7 @@ bool impedance_ts_csv(std::string* text) {
 
 // The corrected sweep as a Files-page trace (a table), naming the set and the skipped steps.
 yyjson_mut_val* impedance_trace(yyjson_mut_doc* d) {
-    if (!g_has_arrays || !g_has_device) return nullptr;
+    if (!g_has_arrays || !has_device_result()) return nullptr;
     const ResultArrays& a = g_arrays;
     const ImpCfg& c = g_cfg;
     ImpRep rep = imp_representations(a.f, a.z);
@@ -2047,16 +2179,20 @@ yyjson_mut_val* impedance_trace(yyjson_mut_doc* d) {
     jset_str(d, info, "calibration_set", c.set_name);
     jset_val(d, info, "steps_used", jstrs(d, a.used));
     jset_val(d, info, "steps_skipped", jstrs(d, a.skipped));
-    jset_int(d, info, "run", g_device_run);
+    jset_int(d, info, "run", result_run());
+    if (g_imported) jset_str(d, info, "imported", g_imp_name);
     jset_val(d, info, "flags", flag_names_json(d));
     jset_str(d, info, "interpolation", c.interp);
     yyjson_mut_val* t = yyjson_mut_obj(d);
     jset_str(d, t, "kind", "table");
-    jset_str(d, t, "title",
-             "Impedance, run " + std::to_string(g_device_run) + ", " + c.mode + " mode, corrected with " +
-                 (used.empty() ? std::string("no step") : used) +
-                 (a.skipped.empty() ? std::string() : " (skipped: " + join(a.skipped, ", ") + ")") +
-                 ", fixture calibration set " + set_name);
+    if (g_imported)
+        jset_str(d, t, "title", "Impedance imported from " + g_imp_name + " (a ZMA file, no calibration applied)");
+    else
+        jset_str(d, t, "title",
+                 "Impedance, run " + std::to_string(g_device_run) + ", " + c.mode + " mode, corrected with " +
+                     (used.empty() ? std::string("no step") : used) +
+                     (a.skipped.empty() ? std::string() : " (skipped: " + join(a.skipped, ", ") + ")") +
+                     ", fixture calibration set " + set_name);
     jset_str(d, t, "unit", "");
     yyjson_mut_val* cl = yyjson_mut_arr(d);
     for (const char* col : cols) yyjson_mut_arr_add_str(d, cl, col);
@@ -2085,7 +2221,7 @@ static int r_result(mg_connection* c, bool csv) {
     std::string text, stamp;
     gw_lock();
     bool ok = csv ? impedance_csv(&text) : impedance_zma(&text);
-    if (ok) stamp = local_time(g_device_t, "%Y%m%d-%H%M%S");
+    if (ok) stamp = local_time(result_time(), "%Y%m%d-%H%M%S");
     gw_unlock();
     if (!ok) {
         http_send(c, 404, "text/plain; charset=utf-8", "No impedance sweep yet.");
@@ -2284,6 +2420,11 @@ void impedance_init() {
     g_result.clear();
     g_has_arrays = false;
     g_arrays = ResultArrays();
+    g_imported = false;
+    g_imp_f.clear();
+    g_imp_z.clear();
+    g_imp_name.clear();
+    g_imp_t = 0.0;
     g_spot_on = g_spot_tone_was_on = false;
     g_spot_last.clear();
     g_last_status.clear();
@@ -2323,6 +2464,7 @@ static std::string failed_what(const std::string& act) {
     if (act == "set_load") return "The set was not loaded: ";
     if (act == "set_delete") return "The set was not deleted: ";
     if (act == "set_import") return "The set was not imported: ";
+    if (act == "device_import") return "The file was not imported: ";
     return "Not done: ";
 }
 
@@ -2347,7 +2489,7 @@ bool impedance_handle(const char* kind, const Msg* m) {
     else if (act == "clear") fail_panel = role_panel(role_of(), PN_CALIBRATION);
     else if (act.rfind("set_", 0) == 0) fail_panel = PN_SETS;
     else if (act.rfind("spot_", 0) == 0) fail_panel = PN_SPOT;
-    else if (act == "cancel") fail_panel = PN_DEVICE;
+    else if (act == "cancel" || act == "device_import") fail_panel = PN_DEVICE;
     bool ok = true;
     g_err.clear();
     if (act == "settings") {
@@ -2370,9 +2512,11 @@ bool impedance_handle(const char* kind, const Msg* m) {
             g_steps[i] = Reading();
             say(role_panel(role, PN_CALIBRATION), "The " + role + " reading was cleared.");
         } else if (role == "device") {
+            const bool was_imported = g_imported;
             g_has_device = false;
             g_device = Reading();
-            say(PN_DEVICE, "The device's sweep was cleared.");
+            g_imported = false;
+            say(PN_DEVICE, was_imported ? "The imported file was cleared." : "The device's sweep was cleared.");
         }
         ok = recompute();
     } else if (act == "spot_start") {
@@ -2396,6 +2540,8 @@ bool impedance_handle(const char* kind, const Msg* m) {
         ok = set_delete(text_of("name"));
     } else if (act == "set_import") {
         ok = set_import(mget(m, "data"), py_strip(text_of("name")));
+    } else if (act == "device_import") {
+        ok = device_import(mget(m, "text"), text_of("name"));
     } else if (act == "hello") {
         send_result(m->page);
     }
@@ -2435,13 +2581,14 @@ void impedance_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_val(d, o, "used", jstrs(d, used_steps()));
     if (g_pending) jset_str(d, o, "pending", g_pending_role);
     else jset_null(d, o, "pending");
-    if (g_has_device) {
+    if (has_device_result()) {
         yyjson_mut_val* dv = yyjson_mut_obj(d);
-        jset_num(d, dv, "measured_at", g_device_t);
-        jset_int(d, dv, "run", g_device_run);
+        jset_num(d, dv, "measured_at", result_time());
+        jset_int(d, dv, "run", result_run());
         yyjson_mut_val* diff = yyjson_mut_arr(d);
-        device_differs(d, diff);
+        device_differs(d, diff);  // none for a file, which was not measured with this page's settings
         jset_val(d, dv, "differs", diff);
+        if (g_imported) jset_str(d, dv, "imported", g_imp_name);
         jset_val(d, o, "device", dv);
     } else {
         jset_null(d, o, "device");
