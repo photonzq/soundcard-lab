@@ -116,6 +116,10 @@
                 <button id="imp-zma" type="button" disabled title="Frequency, |Z| and phase, for loudspeaker programs">Save ZMA</button>
             </div>
             <div class="buttons imp-save">
+                <button id="imp-zma-import" type="button" disabled title="Shows a ZMA file as the device's result until its next sweep">Import ZMA…</button><button type="button" class="info" id="imp-zma-help-i" data-info="imp-zma-help" aria-label="Information">&#xE946;</button><span id="imp-zma-help" class="info-pop" popover="manual">Import ZMA… reads a text file of one line per frequency: the frequency in Hz, |Z| in Ω and the phase in degrees, separated by spaces, tabs, commas or semicolons, with a decimal point (a decimal comma is refused). A line that does not start with a number, such as a header or a comment starting with *, # or ;, is skipped. The points are sorted by frequency, a frequency repeated is kept once, and the file must hold 2 to 200 000 points in at most about 1 MB. This is the layout of the .zma files that loudspeaker programs exchange and that Save ZMA writes. The gateway shows the file as the device's result, as written, without applying the calibration, until the device's next sweep or Clear; the representations, Save result CSV, Save ZMA, the Files page and the T/S captures take it as they take a sweep. A ZMA file holds no coherence, no measured ratio and no uncorrected impedance, so those readouts stay empty.</span>
+                <input id="imp-zma-file" type="file" accept=".zma,.txt,.dat,text/plain" hidden>
+            </div>
+            <div class="buttons imp-save">
                 <button id="imp-snapshot" type="button" data-snapshot title="Takes a snapshot of every result on the Files page">Snapshot</button>
                 <button id="imp-clear" type="button" disabled title="Removes the device's sweep from this page and the gateway; asks first">Clear</button>
             </div>

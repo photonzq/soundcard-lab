@@ -3619,8 +3619,16 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `import_results/commit_section169.py` | Section 169, the figure, the scripts and these rows, committed through a temporary index. | Historical |
 | `import_results/edit_impedance_gateway.py` | The gateway's edits for a ZMA file imported as the device's result: the CSV header, the Files page's trace, the T/S capture, the state's device, the reset and the action `device_import`, each an exact replacement found once. | Historical |
 | `import_results/edit_impedance_check.py` | Section 9 of `gateway/checks/impedance_check.cpp`: the ZMA reader's checks and the import action's through the service. | Historical |
-| `import_results/build_impedance_check.cmd` | Builds the gateway and its impedance check alone in the release build folder that `build.ps1` configured. | `impedance_check.exe` |
+| `import_results/build_impedance_check.cmd` | Builds the gateway and the checks of the import (impedance, T/S, files) in the release build folder that `build.ps1` configured. | The checks' programs |
 | `import_results/commit_gateway_zma.py` | The gateway's half of the ZMA import committed as a milestone through a temporary index. | Historical |
+| `import_results/edit_impedance_page.py` | The Impedance page's Import ZMA… with its information, the message `device_import` and the page's size limit, the result bar, the T/S captures and the readouts an imported file has none for. | Historical |
+| `import_results/edit_impedance_page_check.py` | The Impedance page check's block for the button Import ZMA… and its file. | Historical |
+| `import_results/edit_fra_page.py` | The FRA page's Import… with its information listing the layouts read, the entry, the minimum phase asked of the gateway, the note line, the list's text, the result line and Save's name. | Historical |
+| `import_results/edit_fra_page_check.py` | The FRA page check's block for the button Import… and the minimum phase. | Historical |
+| `import_results/edit_interfaces.py` | interfaces.md, Sections 13.1 and 30.6, for the two imports. | Historical |
+| `import_results/static_panels_shot.py` | Screenshots of the FRA and Impedance pages served without a gateway, to see the two buttons in their rows. | PNGs in a folder given |
+| `import_results/section169_5.md` | The text of plan Section 169.5, what was built, as `commit_import_pages.py` puts it into the plan. | Historical |
+| `import_results/commit_import_pages.py` | The pages' half, the gateway's later changes, the notes and these rows, committed through a temporary index. | Historical |
 
 ## A picture of a plot panel (`panel_screenshot/`, plan Section 170)
 

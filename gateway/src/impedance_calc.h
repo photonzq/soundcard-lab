@@ -236,8 +236,8 @@ std::string imp_zma_text(const RVec& f, const CVec& z);
 // sorted by frequency, a frequency repeated kept once (its first line). False, with the reason in why, for a line that
 // starts with a number but holds fewer than three, a value not finite, a frequency not above 0 Hz, a negative |Z|, more
 // than kImpZmaMaxPoints points, or fewer than two points in all; also for a decimal comma (a comma between two digits
-// on a line whose fields are separated by spaces or tabs), which would otherwise be read as other numbers. A UTF-8
-// byte-order mark at the start is left out.
+// on a line whose fields are separated by spaces, tabs or semicolons), which would otherwise be read as other
+// numbers. A UTF-8 byte-order mark at the start is left out.
 constexpr size_t kImpZmaMaxPoints = 200000;
 bool imp_zma_parse(const std::string& text, RVec* f, CVec* z, std::string* why);
 

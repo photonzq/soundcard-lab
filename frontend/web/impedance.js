@@ -342,6 +342,7 @@ function paramText(key, i) {
     const re = p[key + "_re"]?.[i], im = p[key + "_im"]?.[i];
     if (key === "z") return si(result.rep.abs[i], "Ω") + ", " + quantity("phase_deg", result.rep.phase_deg[i]);
     if (key === "h_m") {
+        if (!Number.isFinite(result.h_re[i]) || !Number.isFinite(result.h_im[i])) return "-";  // an imported file's
         const a = Math.hypot(result.h_re[i], result.h_im[i]);
         return a.toPrecision(5) + ", " + (Math.atan2(result.h_im[i], result.h_re[i]) * 180 / Math.PI).toFixed(3) + " °";
     }
@@ -481,6 +482,37 @@ $("measure").addEventListener("click", () => send({action: "measure", role: "dev
 $("cancel").addEventListener("click", () => send({action: "cancel"}));
 $("csv").addEventListener("click", () => download("/impedance/result.csv"));
 $("zma").addEventListener("click", () => download("/impedance/result.zma"));
+// Import ZMA (framework_plan.md, Section 169; interfaces.md, Section 13.1): the file's text goes to the gateway, which
+// reads it and shows it as the device's result until the device's next sweep or Clear, its reply in the Sweep panel's
+// line. A page message holds 1 MiB at most (server.cpp, ws_data), so a larger file is refused here, on the same line,
+// until the next action of the panel.
+const PAGE_MESSAGE_MAX = 1 << 20;
+let deviceLocal = "";
+for (const id of ["measure", "cancel", "clear", "zma-import"])
+    $(id).addEventListener("click", () => { if (deviceLocal) { deviceLocal = ""; showState(); } });
+$("zma-import").addEventListener("click", () => $("zma-file").click());
+$("zma-file").addEventListener("change", async () => {
+    const file = $("zma-file").files[0];
+    $("zma-file").value = "";
+    if (!file) return;
+    let text;
+    try {
+        text = await file.text();
+    } catch (e) {
+        deviceLocal = `Not imported: ${file.name} could not be read.`;
+        showState();
+        return;
+    }
+    const m = {action: "device_import", name: file.name, text};
+    const bytes = new TextEncoder().encode(JSON.stringify({type: "impedance", ...m})).length;
+    if (bytes > PAGE_MESSAGE_MAX) {
+        deviceLocal = `Not imported: ${file.name} is too large to send, ${(bytes / 1048576).toFixed(1)} MiB as a ` +
+            "message, 1 MiB at most.";
+        showState();
+        return;
+    }
+    send(m);
+});
 // Snapshot goes through save.js, as on every other page: its reply on the line marked data-snapshot-msg, which no
 // other reply writes (ui_audit.md, IMP-5).
 
@@ -611,7 +643,8 @@ function showState() {
     $("spot-stop").disabled = !imp.spot.on;
     // The Sweep panel's reply line (Measure device, Cancel, the device's sweep): while another page's run holds the
     // engine and this page has no refusal to show, why Measure device is greyed (IMP-4).
-    const said = panelReply("device"), fraHolds = otherRun && said?.kind !== "error";
+    const said = deviceLocal ? {text: deviceLocal, kind: "error"} : panelReply("device"),
+        fraHolds = otherRun && said?.kind !== "error";
     // no room kept under the progress line: hidden while empty, the whole text when shown (impedance_plan.md, 9.3)
     showLine($("message"), fraHolds ? "The FRA page's measurement holds the engine." : said?.text || "",
              fraHolds ? null : said?.kind, "small imp-msg-grow");
@@ -634,6 +667,8 @@ function showState() {
     // Snapshot takes every result the gateway has, as on every other page: the gateway refuses it only when it has none
     // at all (files.cpp, take_snapshot), so it does not wait for a device sweep (ui_audit.md, IMP-36)
     $("csv").disabled = $("zma").disabled = !has;
+    // the gateway refuses a file while the device is swept, whose result would replace it (Section 169)
+    $("zma-import").disabled = socket?.readyState !== WebSocket.OPEN || imp.pending === "device";
     $("clear").disabled = !has || imp.pending !== null;  // not while a sweep runs (Section 9.4)
     showCalibration();
     showSets();
@@ -717,7 +752,7 @@ const nyquistUi = NyquistPopup.mount({
 function nyquistCurves() {
     if (!result?.f?.length) return [];
     const out = [];
-    if ($("show-raw").checked && result.raw_re && result.raw_im)
+    if ($("show-raw").checked && result.raw_re && result.raw_im && !result.imported)
         out.push({f: result.f, re: result.raw_re, im: result.raw_im, colour: cssVar(TRACES[1]), dash: true});
     const fit = ts?.result, n = fit?.fit_f?.length;
     if ($("ts-overlay")?.checked && fit?.ok && n && fit.fit_abs?.length === n && fit.fit_phase_deg?.length === n) {
@@ -889,7 +924,8 @@ function redraw() { requestDraw("response"); }
 $("show-raw").addEventListener("change", redraw);
 // Clear: the device's sweep removed from the page and the gateway, after a question (Section 9.4)
 $("clear").addEventListener("click", () => {
-    if (confirm("Clear the device's sweep? It is gone unless it was saved or snapshotted."))
+    if (confirm(result?.imported ? `Clear the imported file ${result.imported.name}? The file itself stays.` :
+        "Clear the device's sweep? It is gone unless it was saved or snapshotted."))
         send({action: "clear", role: "device"});
 });
 function drawResponse() {
@@ -898,7 +934,7 @@ function drawResponse() {
     setText($("primary-title"), NAMES[k1]);
     setText($("secondary-title"), NAMES[k2]);
     // the uncorrected trace, dashed, only while Uncorrected is ticked (off by default; impedance_plan.md, Section 9.4)
-    const showRaw = has && $("show-raw").checked;
+    const showRaw = has && $("show-raw").checked && !result.imported;  // a ZMA file has no uncorrected impedance
     const series = {
         abs: [result?.rep.abs, showRaw ? result.raw_re.map((r, i) => Math.hypot(r, result.raw_im[i])) : null],
         phase: [result?.rep.phase_deg, showRaw ? result.raw_re.map((r, i) => Math.atan2(result.raw_im[i], r) * 180 / Math.PI) : null],
@@ -1080,6 +1116,11 @@ function showResultInfo() {
             `measuring: ${result.f.length} of ${status.total || "?"} points` :
             `incomplete: ${result.f.length} points; Save, ZMA and T/S keep the last complete sweep`) +
             ` · ${result.mode} mode · corrected with ` + (result.used.length ? result.used.join(", ") : "no step"));
+        return;
+    }
+    if (result?.imported) {  // a ZMA file (framework_plan.md, Section 169): as written, no correction applied
+        put(info, `Imported from ${result.imported.name} at ${clock(result.measured_at)} · ${result.f.length} ` +
+            "points · |Z| and phase as the file gives them, no calibration applied");
         return;
     }
     if (result) {
@@ -1307,7 +1348,8 @@ function tsSweepText(sw) {
     if (!sw) return "not captured";
     const when = ago(sw.measured_at);
     const range = Number.isFinite(sw.f_lo) && Number.isFinite(sw.f_hi) ? `, ${hz(sw.f_lo)}–${hz(sw.f_hi)}` : "";
-    return `run ${sw.run}${when ? " (" + when + ")" : ""}, ${sw.points} pts${range}`;
+    const what = sw.imported ? `imported ${sw.imported}` : `run ${sw.run}`;  // a ZMA file by its name (Section 169)
+    return `${what}${when ? " (" + when + ")" : ""}, ${sw.points} pts${range}`;
 }
 function tsFmt(v, unit, digits = 4) {
     if (v === null || v === undefined || !Number.isFinite(v)) return "-";

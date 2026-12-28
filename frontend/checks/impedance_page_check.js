@@ -11,7 +11,9 @@
 // a refusal or a warning by the gateway's level, never in another panel; the progress on a line of its own, so that a
 // warning of other signals stays (IMP-3); the device's other settings with the result and the skipped-steps line kept
 // in its room (IMP-15); the Snapshot reply through save.js, not overwritten (IMP-5); a file that cannot be imported
-// named until the next action on the sets panel (IMP-6). No browser, gateway or engine is used; drawing calls are
+// named until the next action on the sets panel (IMP-6); Import ZMA (framework_plan.md, Section 169): the file sent as
+// device_import, one too large refused on the Sweep panel's line, an imported file's result bar and the readouts it
+// has none for. No browser, gateway or engine is used; drawing calls are
 // recorded, not rendered.
 //
 //     node frontend/checks/impedance_page_check.js
@@ -160,6 +162,7 @@ const sandbox = {
     setInterval: fn => { intervals.push(fn); return intervals.length; },
     WebSocket: FakeSocket,
     Option,
+    TextEncoder,  // the size of a ZMA file's message (Import ZMA, Section 169)
     confirm: () => true,
     fetch: async (url, opts) => {
         fetched.push(`${(opts && opts.method) || "GET"} ${url}`);
@@ -967,6 +970,64 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
         checkText("  the flags of its points: suppression left out, no signal kept", JSON.stringify(c[0].flags), "[0,2,0]");
         deliver({type: "impedance_result", f: []});
         check("no sweep: no curves (count)", run("nyquistCurves().length"), 0, 0);
+    }
+
+    // ---- Import ZMA (framework_plan.md, Section 169; interfaces.md, Section 13.1) ----------------------------------
+    console.log("Import ZMA (Section 169)");
+    {
+        const run = code => vm.runInContext(code, sandbox);
+        deliver(stateMsg());
+        check("idle: Import ZMA usable (0 = not greyed)", $("zma-import").disabled ? 1 : 0, 0, 0);
+        deliver(stateMsg({phase: "measuring", pending: "device"}));
+        check("the device being swept: Import ZMA greyed (1 = yes)", $("zma-import").disabled ? 1 : 0, 1, 0);
+        deliver(stateMsg({phase: "measuring", pending: "thru"}));
+        check("a step being measured: Import ZMA usable (0 = not greyed)", $("zma-import").disabled ? 1 : 0, 0, 0);
+        deliver(stateMsg());
+        socket.sent.length = 0;
+        const zmaText = "Freq Mag Phase\r\n100 8 0\r\n1000 10 90\r\n";
+        $("zma-file").files = [{name: "cone.zma", text: async () => zmaText}];
+        $("zma-file").dispatch("change");
+        await settle();
+        checkText("a file chosen: its text and name sent as device_import", JSON.stringify(socket.sent),
+                  JSON.stringify([{type: "impedance", action: "device_import", name: "cone.zma", text: zmaText}]));
+        socket.sent.length = 0;
+        $("zma-file").files = [{name: "big.zma", text: async () => "1000 8 0\n".repeat(120000)}];
+        $("zma-file").dispatch("change");
+        await settle();
+        check(`a file of 1.08 MB: nothing sent (${socket.sent.length} sent)`, socket.sent.length, 0, 0);
+        checkText("  refused on the Sweep panel's line", $("message").textContent,
+                  "Not imported: big.zma is too large to send, 1.1 MiB as a message, 1 MiB at most.");
+        check("  in the error colour (1 = yes)", $("message").classList.contains("status-error") ? 1 : 0, 1, 0);
+        for (let k = 0; k < 2; k++) deliver(stateMsg());
+        checkText("  after two states: still there", $("message").textContent,
+                  "Not imported: big.zma is too large to send, 1.1 MiB as a message, 1 MiB at most.");
+        $("measure").click();
+        checkText("  Measure device clicked: gone", $("message").textContent, "");
+        const nulls = [null, null, null];
+        deliver({type: "impedance_result", run: 0, measured_at: now, imported: {name: "cone.zma", points: 3},
+                 mode: "series", r: {ohm: 100}, std: {ohm: 1000}, used: [], skipped: [], set_name: "",
+                 f: [100, 1000, 10000], rep: Object.fromEntries(keys.map(k => [k, [8, 10, 12]])),
+                 raw_re: nulls, raw_im: nulls, coherence: nulls, flags: [0, 0, 0], flag_names: {},
+                 z_re: [8, 0, 0], z_im: [0, 10, -12], h_re: nulls, h_im: nulls,
+                 params: {r_eff_re: nulls, r_eff_im: nulls, y_re: nulls, y_im: nulls, z_l_re: nulls, z_l_im: nulls,
+                          h_thru_re: nulls, h_thru_im: nulls}});
+        const bar = $("result-info").textContent;
+        check(`an imported file's result bar names it ("${bar}"; 1 = yes)`,
+              bar.startsWith("Imported from cone.zma at ") &&
+              bar.endsWith(" · 3 points · |Z| and phase as the file gives them, no calibration applied") ? 1 : 0, 1, 0);
+        check("  Save result CSV and Save ZMA usable (0 = greyed none)",
+              ($("csv").disabled ? 1 : 0) + ($("zma").disabled ? 1 : 0), 0, 0);
+        checkText("  the measured ratio at the cursor: none", run("paramText('h_m', 1)"), "-");
+        $("show-raw").checked = true;
+        $("show-raw").dispatch("change");
+        check("  Uncorrected ticked: the corrected impedance alone in the Nyquist pop-up (count)",
+              run("nyquistCurves().length"), 1, 0);
+        $("show-raw").checked = false;
+        $("show-raw").dispatch("change");
+        checkText("  a T/S capture of it named by the file",
+                  run(`tsSweepText({run: 0, imported: "cone.zma", measured_at: null, points: 3, f_lo: 100,
+                                    f_hi: 10000})`).split(",")[0], "imported cone.zma");
+        deliver({type: "impedance_result", f: []});
     }
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

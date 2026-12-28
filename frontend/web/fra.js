@@ -849,7 +849,12 @@ function displayResult() {
     showLimits();  // the verdict of the result shown
     put(el("margins-info"), "hidden", el("margins").value === "off" || !data);
     let info;
-    if (data && data.stored_only) {
+    if (data && data.imported) {  // a file (Section 169): its name and format, and whether its phase is computed
+        const im = data.imported;
+        info = `Measurement ${picked.no} · imported from ${im.name} (${im.format}): ${im.points} points, gain and ` +
+            (im.min_phase ? "the minimum phase of its gain" : "phase") +
+            (Array.isArray(data.snr_db) ? ", with its SNR" : "");
+    } else if (data && data.stored_only) {
         info = "Measurement " + picked.no + " · kept by Store before the history: gain and phase of H1 only";
     } else if (data) {
         // a result so far (interfaces.md, Section 13.2): while its run measures, or after it ended early
@@ -1800,6 +1805,8 @@ function normWords(r) {
 // The refusal the note line shows (the user's choice), for the entry it belongs to, until the next action in the list.
 let normRefused = null;  // {id, text, title}
 let deletedNote = null;  // what the list's Delete took with a measurement, its fits (Section 146.5), until the next action
+// what Import… did or why it did not (framework_plan.md, Section 169), {text, error}, until the next action in the list
+let importNote = null;
 
 // The response Store kept before the history ({run, method, f, db, deg}), moved into it once as an entry marked Ref.
 function migrateStored(history) {
@@ -1903,6 +1910,7 @@ function historyText(entry) {
         `${two(d.getHours())}:${two(d.getMinutes())}`;
     const synthesized = FraFit.synthesizedName(r);  // a curve fit's response added to the list (fra_fit.js)
     if (synthesized) return `#${entry.no} ${synthesized} · ${time}`;
+    if (r.imported) return `#${entry.no} imported · ${r.imported.name} · ${time}`;  // a file (Section 169)
     const how = r.stored_only ? "stored" : r.method === "impulse" ? "impulse" : "stepped";
     const inputs = r.reference >= 0 ? `In ${r.response + 1}/${r.reference + 1}` : `In ${r.response + 1}`;
     const partial = !r.partial ? "" : status.run === r.run && measuring() ? " · measuring" : " · incomplete";
@@ -1999,9 +2007,12 @@ function renderHistory() {
     // a refusal of the 1k Norm switch comes first, in the caution colour, while its measurement is the one picked last
     const refused = normRefused && last && normRefused.id === last.id ? normRefused : null;
     // then what Delete took with the measurement, its fits of the list (Section 146.5), until the next action there
-    put(el("history-note"), "textContent", refused ? refused.text : deletedNote ? deletedNote : note);
-    put(el("history-note"), "title", refused ? refused.title : deletedNote ? deletedNote : tip);
-    put(el("history-note"), "className", "small msg-line" + ((short && !deletedNote) || refused ? " status-warning" : ""));
+    // then what Import… did or why it did not (Section 169), its refusal in the error colour
+    const said = deletedNote || importNote?.text;
+    put(el("history-note"), "textContent", refused ? refused.text : said ? said : note);
+    put(el("history-note"), "title", refused ? refused.title : said ? said : tip);
+    put(el("history-note"), "className", "small msg-line" + (refused || (short && !said) ? " status-warning" :
+        !refused && !deletedNote && importNote?.error ? " status-error" : ""));
 }
 
 // The history changed: the list, the result shown and the plots follow.
@@ -3121,12 +3132,69 @@ el("hist-norm").addEventListener("click", () => {
 });
 // any other action in the list ends a refusal's note, and what a Delete took with it
 for (const id of ["hist-del", "hist-ref", "hist-save", "hist-save-rel", "hist-save-m", "hist-save-py", "hist-fit",
-                  "history-list"])
+                  "history-list", "hist-import"])
     el(id).addEventListener("click", () => {
-        if (!normRefused && !deletedNote) return;
-        normRefused = deletedNote = null;
+        if (!normRefused && !deletedNote && !importNote) return;
+        normRefused = deletedNote = importNote = null;
         renderHistory();
     }, true);
+// Import… (framework_plan.md, Section 169; interfaces.md, Section 30.6): a response read from a file (fra_import.js)
+// becomes an entry of the list, shown and picked last; a file without a phase waits for the gateway's minimum phase of
+// its gain (action min_phase, its id "import:" and a number), which onMinPhaseReply hands to finishImport.
+const importPending = new Map();  // id -> {p, name}
+let importSeq = 0;
+function addImported(p, name, deg, minPhase) {
+    const r = FraImport.result(p, name, deg, minPhase);
+    const entry = FraHistory.addOwn(`import:${Date.now()}:${++importSeq}`, Date.now(), r, false, true);
+    const left = p.skipped ? `, ${p.skipped} point${p.skipped === 1 ? "" : "s"} left out` : "";
+    importNote = {text: entry ? `Imported ${name} as #${entry.no}: ${p.f.length} points, ${shortHz(p.f[0])} to ` +
+        `${shortHz(p.f[p.f.length - 1])}${minPhase ? ", the phase its minimum phase" : ""}${left}` :
+        `Not imported: ${name}: the list did not take it`, error: !entry};
+    renderHistory();
+}
+function finishImport(m) {
+    const job = importPending.get(m.id);
+    importPending.delete(m.id);
+    if (!job) return;
+    const deg = Array.isArray(m.min_phase_deg) ? m.min_phase_deg.map(v => (Number.isFinite(v) ? v : NaN)) : [];
+    if (!m.ok || deg.length !== job.p.f.length || !deg.every(Number.isFinite)) {
+        importNote = {text: `Not imported: ${job.name}: its minimum phase could not be computed` +
+            (m.error ? ` (${m.error})` : ""), error: true};
+        renderHistory();
+        return;
+    }
+    addImported(job.p, job.name, deg, true);
+}
+el("hist-import").addEventListener("click", () => el("hist-import-file").click());
+el("hist-import-file").addEventListener("change", async () => {
+    const file = el("hist-import-file").files && el("hist-import-file").files[0];
+    el("hist-import-file").value = "";  // the same file again is a change
+    if (!file) return;
+    let text;
+    try {
+        text = await file.text();
+    } catch (e) {
+        importNote = {text: `Not imported: ${file.name} could not be read`, error: true};
+        renderHistory();
+        return;
+    }
+    const p = FraImport.parse(text, file.name);
+    if (!p.ok) {
+        importNote = {text: `Not imported: ${file.name}: ${p.error}`, error: true};
+    } else if (p.deg) {
+        addImported(p, file.name, p.deg, false);
+        return;
+    } else if (socket?.readyState !== WebSocket.OPEN) {
+        importNote = {text: `Not imported: ${file.name} has no phase, and the gateway that computes its minimum ` +
+            "phase is not connected", error: true};
+    } else {
+        const id = `import:${++importSeq}`;
+        importPending.set(id, {p, name: file.name});
+        socket.send(JSON.stringify({type: "fra", action: "min_phase", id, f: p.f, mag_db: p.db}));
+        importNote = {text: `Importing ${file.name}: computing the minimum phase of its gain…`, error: false};
+    }
+    renderHistory();
+});
 el("limits-load").addEventListener("click", () => el("limits-file").click());
 el("limits-file").addEventListener("change", async () => {
     const file = el("limits-file").files && el("limits-file").files[0];
@@ -3613,6 +3681,7 @@ roomPlot.canvas.addEventListener("pointerleave", () => { roomCursor = null; requ
 // ---- Minimum phase & excess phase (gateway Bode log-frequency Hilbert integral) ------------------------------------
 function onMinPhaseReply(m) {
     if (!m || typeof m.id !== "string") return;
+    if (m.id.startsWith("import:")) { finishImport(m); return; }  // an imported file's phase (Section 169)
     minPhasePending.delete(m.id);
     if (minPhaseCache.size > 80) minPhaseCache.clear();
     minPhaseCache.set(m.id, m);
@@ -4029,7 +4098,8 @@ function saveResultCsv(result, no) {
     const lines = [...CsvTime.header(CsvTime.now()), ...normLine, ...synthLine, headers, ...columns, ""];
     const url = URL.createObjectURL(new Blob([lines.join("\r\n")],
         {type: "text/csv"}));
-    downloadFile(url, "fra-" + no + (result.partial ? "-partial" : "") + (swept ? "-gated.csv" : ".csv"));
+    downloadFile(url, "fra-" + no + (result.partial ? "-partial" : "") +
+        (swept && !result.imported ? "-gated.csv" : ".csv"));
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 

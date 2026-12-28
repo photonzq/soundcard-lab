@@ -27,6 +27,7 @@ struct TsSweep {
     std::vector<int64_t> flags;
     int64_t run = 0;
     double measured_at = 0.0;
+    std::string imported;  // the name of the ZMA file it was imported from (framework_plan.md, Section 169), "" if swept
 };
 
 // User settings for Thiele-Small extraction. NaN (or <= 0) means "unset / auto".

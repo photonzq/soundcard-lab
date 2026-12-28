@@ -679,6 +679,15 @@ runs `fra_math.js` in Node: the loop margins and the group delay of an integrato
 low-pass and of an integrator with a resonance, against their formulas.
 
 ```powershell
+node frontend\checks\fra_import_check.js
+```
+
+runs the FRA page's reader of a response from a file (`fra_import.js`, framework_plan.md, Section 169) in Node: an FRD
+file, a file of two columns, this page's own CSV files of Save and Save norm., semicolons, more than three columns,
+points out of order, repeated or without a gain or a phase, a wrapped phase, the files it refuses with their reasons,
+and the history entry it makes.
+
+```powershell
 node frontend\checks\fra_fit_check.js
 ```
 

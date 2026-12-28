@@ -1897,6 +1897,7 @@ static yyjson_mut_val* ts_sweep_summary(yyjson_mut_doc* d, bool have, const TsSw
     if (!have || sw.f.empty()) return yyjson_mut_null(d);
     yyjson_mut_val* o = yyjson_mut_obj(d);
     jset_int(d, o, "run", sw.run);
+    if (!sw.imported.empty()) jset_str(d, o, "imported", sw.imported);  // a ZMA file's name (Section 169)
     jset_num(d, o, "measured_at", sw.measured_at);
     jset_int(d, o, "points", static_cast<int64_t>(sw.f.size()));
     jset_num_or_null(d, o, "f_lo", imp_nanmin(sw.f));
@@ -2083,7 +2084,8 @@ static bool ts_handle(const Msg* m) {
             ts_recompute("Measure the device first before capturing the free-air sweep.", "error");
             return true;
         }
-        g_ts_free = TsSweep{g_arrays.f, g_arrays.z, g_arrays.flags, result_run(), result_time()};
+        g_ts_free = TsSweep{g_arrays.f, g_arrays.z, g_arrays.flags, result_run(), result_time(),
+                             g_imported ? g_imp_name : std::string()};
         g_ts_has_free = true;
         ts_recompute();
         return true;
@@ -2093,7 +2095,8 @@ static bool ts_handle(const Msg* m) {
             ts_recompute("Measure the device first before capturing the loaded sweep.", "error");
             return true;
         }
-        g_ts_loaded = TsSweep{g_arrays.f, g_arrays.z, g_arrays.flags, result_run(), result_time()};
+        g_ts_loaded = TsSweep{g_arrays.f, g_arrays.z, g_arrays.flags, result_run(), result_time(),
+                               g_imported ? g_imp_name : std::string()};
         g_ts_has_loaded = true;
         ts_recompute();
         return true;
@@ -2123,10 +2126,14 @@ static bool ts_handle(const Msg* m) {
 
 bool impedance_ts_csv(std::string* text) {
     if (!g_ts_res.ok) return false;
-    std::string note = "free-air run " + std::to_string(g_ts_free.run);
+    // a sweep by its run, an imported ZMA file by its name (Section 169)
+    auto source = [](const TsSweep& sw) {
+        return sw.imported.empty() ? "run " + std::to_string(sw.run) : "imported from " + sw.imported;
+    };
+    std::string note = "free-air " + source(g_ts_free);
     std::vector<std::string> times = measured_lines("free_air_measured", g_ts_free.measured_at);
     if (g_ts_has_loaded) {
-        note += "; loaded run " + std::to_string(g_ts_loaded.run);
+        note += "; loaded " + source(g_ts_loaded);
         for (const std::string& line : measured_lines("loaded_measured", g_ts_loaded.measured_at))
             times.push_back(line);
     }

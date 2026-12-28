@@ -695,13 +695,14 @@ bool imp_zma_parse(const std::string& text, RVec* f, CVec* z, std::string* why) 
         const std::string line = text.substr(pos, end - pos);
         pos = end + 1;
         ++line_no;
-        // a decimal comma ("100,5 8,25 10,0"), which the comma as a separator would read as other numbers: a comma
-        // between two digits on a line whose fields are also separated by spaces or tabs is refused, not misread
+        // a decimal comma ("100,5 8,25 10,0" or "100,5;8,25;10,0"), which the comma as a separator would read as other
+        // numbers: a comma between two digits on a line whose fields are also separated by spaces, tabs or semicolons
+        // is refused, not misread
         const size_t first = line.find_first_not_of(" \t");
         if (first != std::string::npos && (std::isdigit(static_cast<unsigned char>(line[first])) ||
                                            line[first] == '+' || line[first] == '-' || line[first] == '.')) {
             const size_t last = line.find_last_not_of(" \t\r");
-            const bool spaced = line.find_first_of(" \t", first) < last;
+            const bool spaced = line.find_first_of(" \t;", first) < last;
             bool decimal_comma = false;
             for (size_t i = 1; i + 1 < line.size(); ++i)
                 if (line[i] == ',' && std::isdigit(static_cast<unsigned char>(line[i - 1])) &&

@@ -1587,6 +1587,7 @@ static void zma_import() {
         {"100 -8 0\n200 9 5\n", "line 1 has a negative |Z|"},
         {"100 8 0\n200 nan 5\n", "line 2 holds a value that is not a finite number"},
         {"100,5 8,25 10,0\n200,5 9,0 5,0\n", "line 1 writes a decimal comma: the reader takes a decimal point"},
+        {"100;8,25;10\n200;9;5\n", "line 1 writes a decimal comma: the reader takes a decimal point"},
         {"100 8 0\n", "the file holds fewer than two points of frequency, |Z| and phase"},
         {"", "the file holds fewer than two points of frequency, |Z| and phase"},
     };
@@ -1635,6 +1636,7 @@ static void zma_import() {
     send("impedance_ts", R"({"type":"impedance_ts","action":"capture_free"})");
     check_text("  captured as the free-air sweep for T/S: run 0", json_path(impedance_ts_text(), "free.run"), "0");
     check_text("  with its 3 points", json_path(impedance_ts_text(), "free.points"), "3");
+    check_text("  naming the file", json_path(impedance_ts_text(), "free.imported"), "cone.zma");
     send("impedance_ts", R"({"type":"impedance_ts","action":"clear_all"})");
     // a file that is not read is refused in the device's panel, and the file in force stays
     send("impedance", R"({"type":"impedance","action":"device_import","name":"bad.zma","text":"100 8\n"})");
