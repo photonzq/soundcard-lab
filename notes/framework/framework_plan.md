@@ -8658,6 +8658,10 @@ or network.
    could deflate each page file once, keep the result in memory against the file's size and time, and send it with
    `Content-Encoding: gzip` to a browser that asks for it: the main page would cross the network as 120.7 KiB instead
    of 403.8 KiB (Figure 116), 70 % less, which matters on Wi-Fi and slower links and not on the same computer.
+   Since then the packages also link zlib-ng (`GATEWAY_ZLIBNG`, for the persistence pictures, Section 73), which
+   writes the gzip format as well; and with the pages' caching (item 1) a page's files cross the network whole only
+   at its first load and after a change, so gzip would now save bytes only then. It is not built: the gateway sends
+   no `Content-Encoding`.
 3. **A better-compressed archive.** The same files packed as a tar compressed by xz at its highest level take 2.39 MB
    against the zip's 3.56 MB, a third less, for the Windows package, measured by repacking its contents; most of the
    saving is in the binaries, which zip's deflate compresses less well. A `.tar.xz` suits Linux, where tar and xz are
