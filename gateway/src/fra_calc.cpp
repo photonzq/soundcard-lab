@@ -15,8 +15,14 @@ namespace {
 constexpr double kPi = 3.1415926535897932384626433832795;
 const double kNaN = std::numeric_limits<double>::quiet_NaN();
 
+// Python's round() of a float, which rounds halfway cases to the even neighbour ("if two multiples are equally close,
+// rounding is done toward the even choice", Python 3 documentation, Built-in Functions, round), as numpy.rint does.
+// std::llrint rounds in the current rounding mode, which the gateway never changes from round-to-nearest, where
+// halfway cases go to even (cppreference, std::rint, Notes), so the two agree, including on the gate's ends.
 int64_t py_round(double x) { return static_cast<int64_t>(std::llrint(x)); }
 
+// The principal value of a phase in degrees, in [-180, 180): fmod truncates towards zero, so a negative remainder is
+// moved up by 360 to give the floored modulo of Python's %.
 double wrap_deg(double deg) {
     double r = std::fmod(deg + 180.0, 360.0);
     if (r < 0.0) r += 360.0;
@@ -133,6 +139,8 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     res.filter_corrected = false;
     res.equaliser_corrected = false;
 
+    // scale converts milliseconds to frames. The gate's ends may lie half a frame outside the recorded impulse, so that
+    // times rounded to the nearest frame (py_round below) still fall on recorded frames.
     const double scale = static_cast<double>(imp.sample_rate) / 1000.0;
     if (!(std::isfinite(start_ms) && std::isfinite(end_ms) && std::isfinite(taper_ms))) {
         res.error = "Enter finite gate times.";
@@ -146,6 +154,9 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     const int64_t start = std::max(imp.first_frame, py_round(start_ms * scale));
     const int64_t end = std::min(imp.end_frame, py_round(end_ms * scale));
     const int64_t n = end - start;
+    // At least 16 samples (a design choice of fra.py's gate, which this ports; the MLS orders are bounded so that one
+    // period holds at least this gate, interfaces.md, Section 13), and each taper at most half the gate, so that the
+    // rising and the falling taper do not overlap.
     if (n < 16 || !(0.0 <= taper_ms && taper_ms <= (static_cast<double>(n) / 2.0) / scale)) {
         res.error = "The gate needs at least 16 samples and room for both tapers.";
         return res;
@@ -154,6 +165,9 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
 
     // The gate covers [start, end) in signed impulse frames. Padding makes the FFT grid finer
     // for phase unwrapping and plotting. The nominal resolution below still uses the n gated samples.
+    // nfft is the power of two at or above max(2 n, fs / 2), as fra.py's gate has it (a design choice): at least twice
+    // the gate, so that the zero-padded spectrum interpolates between the gate's own bins, and at least half a second's
+    // worth of samples, a grid of at most 2 Hz whatever the gate, which keeps neighbouring bins close in phase.
     const uint32_t nfft = fra_next_pow2(static_cast<uint64_t>(std::max<int64_t>(2 * n, imp.sample_rate / 2)));
     std::vector<double> x(nfft, 0.0);
     const size_t off = static_cast<size_t>(start - imp.first_frame);
@@ -163,6 +177,12 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     std::vector<double> xn(with_noise ? nfft : 0, 0.0);
     for (int64_t i = 0; with_noise && i < n; ++i)
         xn[static_cast<size_t>(i)] = static_cast<double>(imp.noise[off + static_cast<size_t>(i)]);
+    // The tapers: the first and the last `taper` samples of the gate are weighted by the rising half of a Hann window,
+    // w_i = 0.5 - 0.5 cos(pi (i + 0.5) / taper) = sin^2(pi (i + 0.5) / (2 taper)), mirrored at the end, a
+    // cosine-tapered (Tukey) gate. Sampling at the half-integers i + 0.5 makes the ramp symmetric,
+    // w_i + w_{taper-1-i} = 1, and never
+    // exactly 0 or 1, so no gated sample is discarded. A smooth ramp instead of a cut lowers the spectral leakage of
+    // the gate's edges; the noise impulse takes the same weights, so that its SNR (Eq. 163) is that of the gated data.
     if (taper > 0) {
         for (int64_t i = 0; i < taper; ++i) {
             const double w = 0.5 - 0.5 * std::cos(kPi * (static_cast<double>(i) + 0.5) / static_cast<double>(taper));
@@ -238,6 +258,9 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     }
 
     // Unwrap contiguous valid segments on the full FFT grid near the impulse, then add the reference delay analytically.
+    // A bin counts as valid when its magnitude exceeds 32 eps times the largest, fra.py's threshold (a design choice):
+    // below it the bin is at the rounding level of the transform, its phase is noise, and an unwrap across it would
+    // insert spurious turns.
     const double thresh = 32.0 * DBL_EPSILON * max_mag;
     size_t i = 0;
     while (i < m) {
@@ -259,6 +282,8 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
             const double cur = h_angle[j];
             double dd = cur - prev_rad;
             // Match numpy.unwrap: map delta into (-pi, pi] (modulo 2*pi, -pi mapped to +pi when dd > 0).
+            // numpy/lib/_function_base_impl.py at the tag v2.3.5, unwrap, lines 1798 to 1822 (BSD-3-Clause); the same
+            // port as unwrap() in pz_fit.cpp, where each line is matched to numpy's.
             double ddmod = std::fmod(dd + kPi, 2.0 * kPi);
             if (ddmod < 0.0) ddmod += 2.0 * kPi;
             ddmod -= kPi;
@@ -277,6 +302,12 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     // Reduce only after unwrapping. Adjacent displayed points can span many FFT bins and
     // more than half a turn of phase, especially towards the top of the band.
     // Sample onto unique rounded indices of np.geomspace(lo, hi, 1800) - lo.
+    // 1800 logarithmically spaced points over the band are fra.py's choice (a design choice); numpy.geomspace returns
+    // its two ends exactly (numpy/_core/function_base.py at the tag v2.3.5, geomspace, lines 440 to 445, which set
+    // result[0] = start and result[-1] = stop), which the loop reproduces by taking lo and hi themselves for k = 0 and
+    // k = 1799 instead of
+    // 10^(log10 lo) and 10^(log10 hi). Where the bins are denser than the points (the low end), duplicates are dropped,
+    // as numpy.unique does in fra.py.
     std::vector<size_t> bins;
     bins.reserve(1800);
     if (lo == hi) {
@@ -312,6 +343,7 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     for (size_t k = 0; k < bins.size(); ++k) {
         const size_t idx = bins[k];
         res.freq_hz[k] = f[idx];
+        // The floor 1e-15 (-300 dB) only keeps log10 of an exactly zero bin finite; a design choice.
         res.mag_db[k] = 20.0 * std::log10(std::max(magnitude[idx], 1e-15));
         res.phase_deg[k] = phase[idx];
         res.unwrapped_phase_deg[k] = unwrapped[idx];
@@ -319,6 +351,9 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     if (!noise_sum.empty()) {
         // Eq. (163): the noise power averaged over the bins within +-1/12 octave of the point, at least the bin and its
         // two neighbours, on the whole grid of the transform
+        // (framework_plan.md, Section 45.6) One bin's |N|^2 scatters as an exponential variable, by +-100 % of its
+        // mean, so it is averaged; the band f / 2^(1/12) to f 2^(1/12) is one sixth of an octave wide, a design choice
+        // there. The prefix sums make each average one subtraction: sum_{a..b} = noise_sum[b + 1] - noise_sum[a].
         const double twelfth_octave = std::pow(2.0, 1.0 / 12.0);
         res.snr_db.resize(bins.size());
         for (size_t k = 0; k < bins.size(); ++k) {
@@ -403,6 +438,21 @@ std::string fra_impulse_wav(const FraImpulse& imp) {
     const uint32_t data_bytes = n_samples * 4u;
     const uint32_t zero = static_cast<uint32_t>(-imp.first_frame);
 
+    // The RIFF/WAVE layout of "Multimedia Programming Interface and Data Specifications 1.0" (IBM Corporation and
+    // Microsoft Corporation, August 1991), chapter "Waveform Audio File Format (WAVE)": the sections "WAVE Format
+    // Chunk" (wFormatTag, wChannels, dwSamplesPerSec, dwAvgBytesPerSec, wBlockAlign, then wBitsPerSample), "FACT Chunk"
+    // (dwFileSize, the number of samples) and "Cue-Points Chunk" (dwCuePoints, then per point dwName, dwPosition,
+    // fccChunk, dwChunkStart, dwBlockStart, dwSampleOffset), pp. 56 to 61 of the PDF at
+    // https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/WAVE/Docs/riffmci.pdf. The format code 3 is
+    // WAVE_FORMAT_IEEE_FLOAT (0x0003), which the 1991 specification does not yet list; P. Kabal's WAVE page gives it in
+    // its table of format codes, with Microsoft's mmreg.h and RFC 2361 as its references
+    // (https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/WAVE/WAVE.html, updated 2022-09-27).
+    // The sizes: fmt 16 bytes (2 + 2 + 4 + 4 + 2 + 2), dwAvgBytesPerSec = 4 * rate and wBlockAlign = 4 for one channel
+    // of 4-byte samples; fact 4 bytes; cue 4 + 24 = 28 bytes for one cue point. The 1991 specification requires the
+    // fact chunk for compressed formats; Kabal's page reads the later documents as requiring it for every non-PCM
+    // format, which includes floating point. That page also says a non-PCM fmt chunk carries cbSize (18 bytes, cbSize
+    // = 0), which this 16-byte chunk, like fra.py's (ImpulseResponse.wav), leaves out. The cue point marks the
+    // impulse's time origin: dwSampleOffset = -first_frame, the sample at t = 0 within the data chunk.
     std::string chunks;
     chunks.reserve(100);
     // fmt chunk: 16 bytes, IEEE float (format 3), mono, 32-bit.
@@ -457,6 +507,11 @@ static std::vector<double> filter_ratio_phase_continuous(const FilterRatio& rati
         return taps > 1 ? 0.5 * static_cast<double>(taps - 1) : 0.0;
     };
     const double delay = fir_delay(ratio.response) - fir_delay(ratio.reference);  // frames, as the ratio has them
+    // A symmetric (linear-phase) FIR filter of N taps delays by (N - 1) / 2 frames, its phase -2 pi f (N - 1) / 2 / fs;
+    // the ratio's delay is the response filter's minus the reference filter's. kStepHz and kMaxSteps are design
+    // choices: phase is followed through points at most 2 Hz apart, and at most 4096 points within one interval of the
+    // reduced grid, which bounds the work where the grid is sparse at high frequencies (a span above 8192 Hz is then
+    // stepped more coarsely than 2 Hz).
     constexpr double kStepHz = 2.0;
     constexpr size_t kMaxSteps = 4096;  // within one interval of the reduced grid
     std::vector<double> grid;          // f[0], the frequencies between it and f[1], f[1], ...
@@ -481,6 +536,8 @@ static std::vector<double> filter_ratio_phase_continuous(const FilterRatio& rati
         const double residual = std::arg(h[j] * std::polar(1.0, linear));
         if (std::isfinite(residual)) {
             if (started) {
+                // the step between neighbouring points reduced to the nearest value within +-pi, which assumes the
+                // true phase moves by less than half a turn between points at most kStepHz apart
                 double d = residual - prev;
                 d -= 2.0 * kPi * std::rint(d / (2.0 * kPi));
                 acc += d;
@@ -504,6 +561,8 @@ void fra_gate_divide(FraGateResult* res, const FilterRatio& ratio) {
     std::vector<std::complex<double>> h(n);
     filter_ratio_eval(ratio, res->freq_hz.data(), n, h.data());
     const std::vector<double> continuous = filter_ratio_phase_continuous(ratio, res->freq_hz);
+    // Dividing by H(f) subtracts its gain in dB and its phase; the floor 1e-300 (as in fra_renormalize and
+    // fra_unfilter) only keeps log10 finite for a filter response that is exactly zero, a design choice.
     for (size_t i = 0; i < n; ++i) {
         const double db = 20.0 * std::log10(std::max(std::abs(h[i]), 1e-300));
         const double deg = std::arg(h[i]) * (180.0 / kPi);
@@ -524,6 +583,11 @@ void fra_gate_divide(FraGateResult* res, const FilterRatio& ratio) {
     res->filter_corrected = true;
 }
 
+// THD as a power ratio is the sum of the harmonics' power ratios, THD^2 = sum_k HD_k^2 (each HD_k relative to the
+// fundamental), so 10^(THD_dB / 10) = sum_k 10^(HD_k,dB / 10). When rows 7 to 9 (HD2 to HD4) were corrected, the
+// measured THD's power is updated by removing each measured HD_k's power and adding the corrected one's; harmonics
+// beyond the fourth, which THD may also hold, keep their measured share. The floor 1e-20 (-200 dB) keeps log10 finite
+// should the difference round to zero or below; a design choice.
 void fra_thd_follows(const std::vector<std::vector<double>>& measured, std::vector<std::vector<double>>* corrected) {
     if (corrected == nullptr || corrected->size() <= 9 || measured.size() <= 9) return;
     auto& out = *corrected;
@@ -576,6 +640,7 @@ void fra_unfilter(std::vector<std::vector<double>>* rows, int response, int ref,
 
     if (normalized) {
         // the gain kept normalized at 1 kHz: the filter's magnitude there divided out, its phase not (plan Section 115)
+        // 1 kHz is the frequency of the FRA's normalization (framework_plan.md, Section 115), not a free constant here.
         const FilterRatio ratio = filter_ratio(response, ref);
         const double f1k = 1000.0;
         std::complex<double> h1k(1.0, 0.0);
@@ -596,6 +661,11 @@ void fra_unfilter(std::vector<std::vector<double>>* rows, int response, int ref,
         }
     }
 
+    // The harmonics' rows (HD2 to HD4, rows 7 to 9, in dBc of the fundamental): the k-th harmonic of a tone at f passes
+    // the input filter at k f, so its level relative to the fundamental is corrected by the filter's gain at f minus
+    // its gain at k f. Harmonics at or above half the sample rate are not corrected (the test k f < 0.5 fs below);
+    // 0.4999 fs only keeps the frequencies passed to filter_correction just below the Nyquist frequency for those
+    // skipped points, a design choice.
     const double fs = filter_applied_fs();
     if (out.size() > 9 && fs > 0.0) {
         std::vector<double> fk(n);
@@ -617,6 +687,14 @@ void fra_unfilter(std::vector<std::vector<double>>* rows, int response, int ref,
     }
 }
 
+// The smoothing (fra.py, smooth_fractional_octave): at each point, the power |H|^2 averaged over the points within
+// +-1/(2 N) octave (N = bands_per_octave), with Hann weights 0.5 (1 + cos(pi (u_j - u_i) / half)) in u = log2 f, so
+// the window spans 1/N octave in all and falls to half its weight 1/(4 N) octave from the centre. Each point's weight
+// also carries its share du of the log2-frequency axis (the trapezoid rule's weights: half the distance between its
+// neighbours, the full distance at the ends), so that the average approximates an integral over log frequency and a
+// stretch of densely spaced points, such as linear FFT bins at high frequencies, does not outweigh a sparse one. The
+// window is the same width in octaves at every frequency, a constant-Q smoothing. Power, not dB, is averaged. The
+// floors 1e-12 (a spacing) and 1e-30 (-300 dB) only avoid zero divisors and log10(0); design choices.
 std::vector<double> fra_smooth_fractional_octave(const std::vector<double>& freqs, const std::vector<double>& mag_db,
                                                  double bands_per_octave) {
     std::vector<double> out = mag_db;
@@ -657,6 +735,16 @@ std::vector<double> fra_smooth_fractional_octave(const std::vector<double>& freq
     return out;
 }
 
+// The impulse and step response of a measured frequency response by a direct inverse FFT: the response is
+// interpolated onto the FFT's uniform grid (the magnitude in dB linearly against log10 f, the unwrapped phase linearly
+// against f, since a delay's phase is linear in f), extended below the lowest point (held, or faded to 0 with a Hann
+// half-window) and above the highest (faded to 0 by a Hann half-window, the phase continued with its last slope),
+// and transformed with a Hermitian half spectrum, so that the impulse response is real. The sample at n of the
+// inverse DFT, with fft_reald_inverse's 1/N (engine/src/fft.h), is h(n / fs) / fs for a continuous response h, which
+// is why the impulse is reported times fs, in 1/s, and the step is its running sum. Samples at negative times come
+// from the end of the circular result. The thresholds and limits of this function (150 deg, 2.05, 2.5, 48 kHz, the
+// window clamps, the FFT lengths 2048 to 131072, 1.25 f_hi plus 4 bins, n_fft / 4 and n_fft / 2, 4096 output points,
+// 1e-12) are design choices, introduced with the FRA page's time-response panel; each is described where it is used.
 FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
     FraTimeResult res;
     const size_t n_in = std::min({rq.freq_hz.size(), rq.mag_db.size(), rq.phase_deg.size()});
@@ -675,6 +763,8 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
     }
     std::sort(pts.begin(), pts.end(), [](const Pt& a, const Pt& b) { return a.f < b.f; });
     // Deduplicate identical frequencies.
+    // Two frequencies within a relative 1e-12 (a few thousand units of rounding) count as one, the first kept; the
+    // interpolation below needs strictly rising frequencies. A design choice.
     std::vector<Pt> uniq;
     uniq.reserve(pts.size());
     for (const auto& p : pts) {
@@ -703,12 +793,17 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
         }
     }
     for (size_t i = 0; i < m; ++i) phi[i] *= (kPi / 180.0);
+    // The phase is unwrapped by taking each step between neighbouring points into (-180, 180]; a step near 180 deg is
+    // ambiguous, so steps above 150 deg (a design choice, some margin below the 180 deg limit) raise a warning.
     if (max_step_deg > 150.0) {
         res.warning = "Large phase steps (>150 deg) between adjacent points: unwrapping or time-domain aliasing may affect the result.";
     }
 
     const double f_lo = fv.front();
     const double f_hi = fv.back();
+    // The requested rate is kept when its Nyquist frequency lies above the highest point with 2.5 % to spare
+    // (fs > 2.05 f_hi); otherwise fs = max(48 kHz, 2.5 f_hi), which leaves room above f_hi for the high-frequency
+    // taper. The pre and post windows are clamped to 0..500 ms and 0.1..2000 ms. All design choices.
     double fs = (std::isfinite(rq.sample_rate) && rq.sample_rate > 2.05 * f_hi)
                     ? rq.sample_rate
                     : std::max(48000.0, 2.5 * f_hi);
@@ -716,6 +811,10 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
     const double post_ms = std::clamp(std::isfinite(rq.post_ms) ? rq.post_ms : 50.0, 0.1, 2000.0);
 
     // Choose power-of-two FFT length covering at least 2x the requested window (and fine enough for f_lo).
+    // need_s is the longer of twice the window ((pre + post) ms times 2 / 1000 s, so the circular result does not fold
+    // the response's tail onto its start within the window) and 2 / f_lo (two periods of the lowest frequency, at most
+    // 1 s), so that the grid df = fs / n_fft resolves the lowest point. n_fft runs from 2048 up to at most 131072
+    // (2^17, 2.7 s at 48 kHz); design choices.
     const double need_s = std::max((pre_ms + post_ms) * 0.002, std::min(1.0, 2.0 / std::max(f_lo, 1.0)));
     uint32_t n_fft = 2048;
     while (n_fft < 131072 && static_cast<double>(n_fft) / fs < need_s) n_fft <<= 1;
@@ -723,6 +822,10 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
     const double df = fs / static_cast<double>(n_fft);
 
     // DC phase for DC-hold: nearest multiple of pi to phi[0] so real H(0) keeps the low-frequency polarity.
+    // The DC and Nyquist bins of a real signal's spectrum are real, so their phase must be 0 or pi. The high-frequency
+    // taper ends at hf_stop = max(1.25 f_hi, f_hi + 4 df), capped at fs / 2: a quarter above the band, or 4 bins when
+    // that is narrower, a design choice; beyond it the spectrum is 0. slope_hi continues the phase with the slope of
+    // its last segment, which keeps a delay's linear phase going through the taper.
     const double phi_dc = std::round(phi[0] / kPi) * kPi;
     const double hf_stop = std::min(0.5 * fs, std::max(f_hi * 1.25, f_hi + 4.0 * df));
     const double slope_hi = (fv[m - 1] > fv[m - 2]) ? (phi[m - 1] - phi[m - 2]) / (fv[m - 1] - fv[m - 2]) : 0.0;
@@ -732,6 +835,9 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
     for (size_t k = 0; k < n_half; ++k) {
         const double fk = df * static_cast<double>(k);
         double mag = 0.0, ph = 0.0;
+        // Below f_lo: with dc_hold the lowest point's gain is held down to DC and the phase eased linearly from the
+        // real DC phase phi_dc to phi[0]; without it the gain fades to 0 at DC with a Hann half-window
+        // w = 0.5 (1 - cos(pi f / f_lo)), an AC-coupled response with no step offset.
         if (fk <= 0.0) {
             mag = rq.dc_hold ? std::pow(10.0, dbv[0] / 20.0) : 0.0;
             ph = phi_dc;
@@ -784,6 +890,8 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
         return res;
     }
 
+    // The window shown: at most a quarter of the circular result before t = 0 and half after it, so the two never
+    // overlap (n_fft / 4 + n_fft / 2 < n_fft); design choices.
     const int64_t max_pre = static_cast<int64_t>(n_fft / 4);
     const int64_t max_post = static_cast<int64_t>(n_fft / 2);
     const int64_t n_pre = std::min<int64_t>(max_pre, static_cast<int64_t>(std::llround(pre_ms * fs / 1000.0)));
@@ -809,6 +917,8 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
     }
 
     // Decimate stride if the requested window has > 4096 samples so JSON payloads stay light.
+    // (4096 a design choice; every stride-th sample is kept, with no low-pass first, which suits a curve to be drawn,
+    // not a signal to be processed.)
     const size_t stride = total > 4096 ? static_cast<size_t>((total + 4095) / 4096) : 1;
     const size_t n_out = (static_cast<size_t>(total) + stride - 1) / stride;
     res.impulse.resize(n_out);
@@ -829,6 +939,11 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq) {
     res.peak_time_ms = static_cast<double>(peak_idx - n_pre) * 1000.0 / fs;
 
     // Step metrics (rise time 10%-90% and overshoot %) when steady_state is non-zero.
+    // As pz_step_metrics in pz_fit.cpp, after K. J. Astrom and R. M. Murray, Feedback Systems, 2nd ed., v3.1.5 (2020),
+    // Section 6.3, p. 6-21 and Figure 6.9
+    // (https://www.cds.caltech.edu/~murray/books/AM08/pdf/fbs-linsys_24Jul2020.pdf):
+    // the rise time from 10 % to 90 % of the final value, the overshoot in percent of it. The final value is the DC
+    // bin, spec[0] = H(0). A final value below 1e-12 gives no metrics; a design choice.
     if (std::fabs(res.steady_state) > 1e-12) {
         const double sgn = res.steady_state > 0.0 ? 1.0 : -1.0;
         const double target = std::fabs(res.steady_state);
@@ -976,6 +1091,12 @@ double bode_cell_weight(int m, double du) {
 }
 
 // Ordinary least-squares log-magnitude slope da/du (Nepers per Neper) near the low or high band edge.
+// The slope continues the log-magnitude beyond the measured band (fra_min_phase), since Bode's integral needs it over
+// all frequencies. It is fitted to the points within the edge's last 0.35 octave (0.35 ln 2 in Nepers of frequency)
+// or a quarter of the band if that is narrower, at most 12 points and at least 2, and clamped to +-6 Np/Np, that is
+// +-120 dB per decade, the slope of six poles or zeros, so that a noisy edge cannot extrapolate wildly. In these
+// units a slope of 1 is 20 dB per decade (u = ln f, A = ln|H|). The window, the point counts and the clamp are design
+// choices; den <= 1e-18 (points at one frequency) gives slope 0.
 double estimate_edge_slope(const std::vector<double>& u, const std::vector<double>& a, bool low_edge) {
     const size_t n = u.size();
     if (n < 2) return 0.0;
@@ -1012,6 +1133,9 @@ double estimate_edge_slope(const std::vector<double>& u, const std::vector<doubl
 }
 
 // Group delay tau_g = -(1/360) * d(phase_deg)/df in seconds using central secants (matching fra_math.js).
+// tau_g = -d(phi)/d(omega) with phi in radians and omega = 2 pi f; with the phase in degrees, phi = phase_deg pi / 180,
+// so tau_g = -(pi / 180) d(phase_deg) / (2 pi df) = -d(phase_deg) / (360 df). The secant spans the two neighbours where
+// both are valid, else one neighbour and the point itself.
 std::vector<double> compute_group_delay(const std::vector<double>& freqs, const std::vector<double>& phase_deg) {
     const size_t n = std::min(freqs.size(), phase_deg.size());
     std::vector<double> out(n, kNaN);
@@ -1055,6 +1179,8 @@ FraMinPhaseResult fra_min_phase(const FraMinPhaseRequest& rq) {
     std::vector<double> u_pts, a_pts;
     u_pts.reserve(pts.size());
     a_pts.reserve(pts.size());
+    // A in Nepers: ln|H| = (ln 10 / 20) * (|H| in dB), the inverse of 1 Np = 20 / ln 10 = 8.686 dB. Frequencies
+    // within a relative 1e-12 of the previous one count as the same (a design choice), so that u strictly rises.
     const double db_to_nep = std::log(10.0) / 20.0;
     for (const auto& p : pts) {
         if (u_pts.empty() || p.f > std::exp(u_pts.back()) * (1.0 + 1e-12)) {
@@ -1074,6 +1200,17 @@ FraMinPhaseResult fra_min_phase(const FraMinPhaseRequest& rq) {
 
     // Uniform ln(f) grid padded by 12 Nepers (e^12 ~= 1.6e5x in frequency) on each side so the Bode kernel tail
     // contributes < 5e-4 deg inside [u_lo, u_hi].
+    // The bound in detail: beyond the padded grid the slope is taken as 0, where the edge's continued slope s would
+    // be; at a band edge the omitted part is (1/pi) s int_12^inf ln(coth(x/2)) dx = (1/pi) s 1.2288e-5
+    // (= 2 e^-12 to 4 digits, the kernel tail 2 e^-x integrated), that is 3.9e-6 rad = 2.24e-4 deg per Np/Np of slope.
+    // So the omitted part stays below 5e-4 deg for edge slopes up to 2.2 Np/Np (45 dB per decade); at the clamp of
+    // estimate_edge_slope, 6 Np/Np (120 dB per decade), it reaches 1.3e-3 deg. Points inside the band lie farther
+    // from the grid's ends and are affected less. kPad = 12 and kM = 8192 points are design choices; for a band of
+    // 10 Hz to 20 kHz (7.6 Np) the spacing du = (7.6 + 24) / 8191 = 3.9e-3 Np, 0.39 % in frequency.
+    // kL = 2 kM: the convolution below is circular over kL samples. The slope s[k] has kM - 1 entries and the kernel
+    // h covers the lags -(kM - 2) to kM - 1; for the outputs j = 0 .. kM - 1 that are read, every lag j - k falls
+    // in that range, and the positive lags (stored at 0 .. kM - 1) and the negative ones (stored at kL - m for
+    // m = 1 .. kM - 2, from kM + 2 up) never share a slot, so the circular sum equals the linear one exactly there.
     constexpr uint32_t kM = 8192;
     constexpr uint32_t kL = 2 * kM;
     constexpr double kPad = 12.0;
@@ -1097,6 +1234,11 @@ FraMinPhaseResult fra_min_phase(const FraMinPhaseRequest& rq) {
     }
 
     // Piecewise-constant slope s[k] on [u_k, u_{k+1}] and matching Bode cell kernel h[n] = K(-n).
+    // phi(u_j) = sum_k s[k] K_cell(k - j), where the cell [u_k, u_{k+1}] seen from u_j covers x = u - u_j from
+    // (k - j) du to (k - j + 1) du. For k - j = m >= 0 that is bode_cell_weight(m); for k - j = -n < 0 it is the
+    // mirror cell, bode_cell_weight(n - 1), since ln coth(|x| / 2) is even. As a convolution phi[j] = sum_k s[k]
+    // h[j - k], so h[n] = K_cell(-n): h[0] = K_cell(0), h[n] = K_cell(n - 1) for n >= 1 (h[1] = K_cell(0) too), and
+    // h[-m] = K_cell(m), stored at kL - m.
     std::vector<double> s_buf(kL, 0.0);
     for (uint32_t k = 0; k + 1 < kM; ++k) s_buf[k] = (a_grid[k + 1] - a_grid[k]) / du;
 
@@ -1161,6 +1303,9 @@ FraMinPhaseResult fra_min_phase(const FraMinPhaseRequest& rq) {
                 continue;
             }
             double ph = rq.phase_deg[p.orig];
+            // A wrapped measured phase is unwrapped along the ascending frequencies by whole turns wherever it jumps by
+            // more than 180 deg between neighbours; a missing point restarts the count (offset 0), as a gap leaves
+            // the number of turns across it unknown.
             if (!rq.phase_unwrapped) {
                 if (std::isfinite(prev_raw)) {
                     const double jump = ph - prev_raw;

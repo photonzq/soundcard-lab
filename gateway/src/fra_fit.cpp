@@ -18,6 +18,11 @@ namespace {
 typedef std::complex<double> cplx;
 
 const double kNaN = std::numeric_limits<double>::quiet_NaN();
+// kMaxPoints: a page message may be 1 MiB (framework_plan.md, Section 111.15, "A page message may be 1 MiB";
+// interfaces.md, Sections 13.8 and 39.2). Response A's 128 points made a request of 10 kB and a gated response's 1800
+// points about 80 kB there, some 45 to 80 bytes a point (f, re, im and snr_db as JSON numbers), so 1 MiB holds
+// roughly 13 000 to 23 000 points: 20 000 is a round limit of that order, a design choice.
+// kMaxDelay: a design choice, documented as the entered delay's range in interfaces.md, Section 13.8.
 constexpr size_t kMaxPoints = 20000;  // a request's points at most (the page's 1 MiB message holds about that many)
 constexpr double kMaxDelay = 10.0;    // an entered delay within +-10 s
 
@@ -117,6 +122,9 @@ bool parse_settings(yyjson_val* s, PzSettings* ps, std::string* error) {
     const int mode = read_word(s, "mode", {"max", "fixed"}, 0, error);
     const int test = read_word(s, "test", {"chi2", "hp"}, PZ_TEST_CHI2, error);
     const int weights = read_word(s, "weights", {"snr", "uniform", "relative"}, PZ_WEIGHTS_SNR, error);
+    // The default passed here for a settings object without delay_mode is PZ_DELAY_NONE, whereas PzSettings'
+    // default (pz_fit.h) and interfaces.md, Section 13.8, give "fitted"; a request with no settings object at all
+    // keeps PzSettings' fitted, since parse_settings returns before this line.
     const int delay_mode = read_word(s, "delay_mode", {"none", "entered", "fitted"}, PZ_DELAY_NONE, error);
     if (mode < 0 || test < 0 || weights < 0 || delay_mode < 0) return false;
     ps->max_order = mode == 0;
@@ -124,6 +132,11 @@ bool parse_settings(yyjson_val* s, PzSettings* ps, std::string* error) {
     ps->weights = weights;
     ps->delay_mode = delay_mode;
     double poles = ps->poles, zeros = ps->zeros, f_lo = ps->f_lo, f_hi = ps->f_hi;
+    // The accepted ranges are those interfaces.md, Section 13.8, documents for the request: the orders from 0 to
+    // kPzMaxOrder (pz_fit.h), k from 0 to 1000, S0 from 0.001 to 1000, the floor from 0 to 1 (a relative noise of
+    // 100 %), the delay within +-kMaxDelay and the region's ends from 0 to 1e9 Hz. Apart from the orders, these limits
+    // are design choices that only refuse nonsensical values; the defaults are PzSettings' (pz_fit.h, with their
+    // sources), except delay_mode's (below).
     if (!read_num(s, "poles", 0, kPzMaxOrder, true, false, &poles, error, "a whole number from 0 to 20") ||
         !read_num(s, "zeros", 0, kPzMaxOrder, true, false, &zeros, error, "a whole number from 0 to 20") ||
         !read_num(s, "k", 0.0, 1e3, false, false, &ps->k, error, "a number from 0 to 1000") ||
@@ -351,6 +364,9 @@ void fra_fit_message(const Msg* m) {
     g_jobs[m->page] = job;
     gw_spawn([rq, job]() {
         // the task holds the lock (gw_spawn); the fit runs without it, taking it to report each step
+        // The fit reads only its own copies (rq, job), so it needs no lock while it computes; the lock is taken for
+        // each progress message and to read job->cancel, which fra_fit_message and fra_fit_cancel set with the lock
+        // held, so the flag is always read and written under the same lock.
         gw_unlock();
         auto on_step = [&](const PzStep& st) {
             gw_lock();

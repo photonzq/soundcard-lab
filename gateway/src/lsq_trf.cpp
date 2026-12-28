@@ -1,13 +1,20 @@
 // Bounded nonlinear least squares by the Trust Region Reflective (TRF) method (lsq_trf.h).
 //
 // Algorithm: M. A. Branch, T. F. Coleman & Y. Li, "A Subspace, Interior, and Conjugate Gradient Method for Large-Scale
-// Bound-Constrained Minimization Problems", SIAM J. Sci. Comput. 21(1), 1-23 (1999), doi:10.1137/S1064827595289108.
+// Bound-Constrained Minimization Problems", SIAM J. Sci. Comput. 21(1), 1-23 (1999),
+// https://doi.org/10.1137/S1064827595289108, as SciPy's module docstring of trf.py (lines 1 to 99 at v1.18.1) cites
+// it as [STIR]. That docstring explains the method in its own symbols: the Coleman-Li scaling vector v and
+// D = diag(v^0.5), the "hat" variables x = D x_h, the trust region ||p_h|| <= Delta in those variables, and the choice
+// among a trust-region step cut at the bound, its reflection off the bound and a scaled gradient step. The names below
+// (v, dv, d, diag_h, g_h, J_h, p_h, theta) are trf.py's.
 // Open-source reference: SciPy `scipy.optimize.least_squares(method='trf')`
-// (https://github.com/scipy/scipy/tree/main/scipy/optimize/_lsq): this file follows scipy/optimize/_lsq/least_squares.py,
+// (https://github.com/scipy/scipy/tree/v1.18.1/scipy/optimize/_lsq): this file follows
+// scipy/optimize/_lsq/least_squares.py,
 // _lsq/trf.py (trf_bounds, select_step), _lsq/common.py (solve_lsq_trust_region, update_tr_radius, CL_scaling_vector,
 // make_strictly_feasible, in_bounds, step_size_to_bound, intersect_trust_region, find_active_constraints,
 // build_quadratic_1d, minimize_quadratic_1d, evaluate_quadratic, check_termination) and scipy/optimize/_numdiff.py
-// (approx_derivative with method "2-point", _compute_absolute_step, _adjust_scheme_to_bounds), as of SciPy 1.18. SciPy
+// (approx_derivative with method "2-point", _compute_absolute_step, _adjust_scheme_to_bounds), all at the tag v1.18.1,
+// whose line numbers are given at each function below. SciPy
 // is distributed under the BSD-3-Clause licence, copyright the SciPy developers. Only the path least_squares takes for
 // method="trf" with bounds, loss="linear", x_scale=1.0, jac="2-point" with diff_step=None (or a callable jac, called
 // where least_squares calls it) and tr_solver="exact" is ported; the singular value decomposition, which SciPy takes
@@ -23,6 +30,9 @@ namespace {
 
 const double kEps = std::numeric_limits<double>::epsilon();
 const double kInf = std::numeric_limits<double>::infinity();
+// SciPy's termination_status = None (trf.py at v1.18.1, line 254), no stopping rule met yet. The value -100 is a design
+// choice: any integer outside SciPy's codes -2 to 4 serves, and lsq_trf turns it into 0 at the end, as trf_bounds
+// turns None into 0 (line 406).
 const int kNoStatus = -100;  // SciPy's termination_status None
 
 double dot(const double* a, const double* b, size_t n) {
@@ -42,7 +52,8 @@ void matvec(const std::vector<double>& J, size_t m, size_t n, const std::vector<
     for (size_t i = 0; i < m; ++i) py[i] = dot(pj + i * n, ps, n);
 }
 
-// g = J^T f (common.py, compute_grad).
+// g = J^T f (common.py, compute_grad, lines 590 to 595 at v1.18.1): the gradient of the cost 0.5 * sum f_i^2, since
+// d/dx_j of 0.5 * sum_i f_i(x)^2 is sum_i f_i * df_i/dx_j = (J^T f)_j.
 void compute_grad(const std::vector<double>& J, size_t m, size_t n, const std::vector<double>& f,
                   std::vector<double>* g) {
     g->assign(n, 0.0);
@@ -59,6 +70,18 @@ void compute_grad(const std::vector<double>& J, size_t m, size_t n, const std::v
 
 // Householder QR of the M x n column-major matrix a (M >= n) in place: R in the upper triangle, each reflector's
 // vector below the diagonal, its leading element in vhead[k] and its factor 2 / (v^T v) in beta[k] (0: no reflection).
+//
+// Column k (rows k..M-1), x, is mapped onto alpha e_1 by the reflector H = I - beta v v^T with v = x - alpha e_1 and
+// beta = 2 / (v^T v). H is orthogonal and symmetric, and H x = alpha e_1 holds whenever |alpha| = ||x||, because then
+// v^T x = ||x||^2 - alpha x_0 = (v^T v) / 2. The sign of alpha is chosen opposite to x_0, alpha = -sign(x_0) ||x||,
+// so that v_0 = x_0 - alpha = x_0 + sign(x_0) ||x|| adds two numbers of one sign and loses no digits; with the other
+// sign v_0 would be the difference of two nearly equal numbers whenever x is close to a multiple of e_1. LAPACK makes
+// the same choice, BETA = -SIGN(DLAPY2(ALPHA, XNORM), ALPHA) in Reference-LAPACK SRC/dlarfg.f at the tag v3.12.1
+// (lines 157 and 176; BSD-3-Clause licence), where SIGN(a, b) with b = 0 gives +|a| as alpha = -nrm does here for
+// x_0 = 0. LAPACK scales v so that its first element is 1 and stores tau = (beta - alpha) / beta instead (line 178);
+// here v keeps its natural scale and beta = 2 / (v^T v) is stored, which is the same reflector. LAPACK also skips the
+// reflection when the part of x below its first element is zero (TAU = ZERO, line 152); here the reflection is still
+// applied then, and only flips the sign of that column's diagonal entry, which changes no singular value.
 void householder_qr(double* a, size_t M, size_t n, std::vector<double>* vhead, std::vector<double>* beta) {
     vhead->assign(n, 0.0);
     beta->assign(n, 0.0);
@@ -92,20 +115,41 @@ void apply_reflector(const double* a, size_t M, size_t k, double v0, double bk, 
     for (size_t i = k + 1; i < M; ++i) x[i] -= w * col[i];
 }
 
-// One-sided Jacobi SVD rotations (M. R. Hestenes, "Inversion of Matrices by Biorthogonalization and Related Results",
-// J. SIAM 6(1), 51-90, 1958, doi:10.1137/0106005) on the n x n column-major matrix w until every column pair satisfies
+// One-sided Jacobi SVD rotations on the n x n column-major matrix w until every column pair satisfies
 // |w_p^T w_q| <= n * eps * ||w_p|| * ||w_q||; rotations accumulate in v (set to I). Afterwards the column norms are
 // the singular values and the normalised columns are the left singular vectors U_R. Pairs are taken cyclically by rows,
 // with no pivoting, for at most 100 sweeps; svd_core sorts the columns afterwards.
+//
+// This is, statement for statement, Algorithm 4.1 ("One-sided Jacobi for the singular value problem") of J. Demmel and
+// K. Veselic, "Jacobi's method is more accurate than QR", LAPACK Working Note 15, October 1989, Section 4, pp. 32-33
+// (https://www.netlib.org/lapack/lawnspdf/lawn15.pdf; published as SIAM J. Matrix Anal. Appl. 13(4), 1204-1245
+// (1992), https://doi.org/10.1137/0613074). Their symbols map to ours as G -> w, a -> alpha, b -> beta, c -> gamma,
+// zeta -> zeta, t -> t, cs -> c, sn -> s, V -> v. Each step is a two-sided Jacobi rotation of the Gram matrix
+// W^T W, done without forming it: the rotation of the columns p and q by the angle theta sends the 2 x 2 block
+// [alpha gamma; gamma beta] of W^T W to a diagonal one exactly when tan(2 theta) = 2 gamma / (beta - alpha), so that
+// after the rotation w_p^T w_q = 0, and the columns of the final w are mutually orthogonal: w = U_R diag(s), with
+// R_in v = w, hence R_in = U_R diag(s) v^T. Their stopping rule is the relative one, |c| / sqrt(a b) <= tol (p. 33),
+// which Section 4 (p. 32) explains is what gives the singular values their high relative accuracy, as opposed to a
+// test of c against the largest entry. The tolerance tol = n * eps used here is a design choice (Demmel and Veselic
+// leave tol to the user); so is the cap of 100 sweeps, which only stops a loop that would not converge, since cyclic
+// Jacobi converges quadratically in its last sweeps and usually needs 6 to 10 sweeps (H. Rutishauser, "The Jacobi
+// Method for Real Symmetric Matrices", Numer. Math. 9(1), 1-10 (1966), https://doi.org/10.1007/BF02165223, the
+// paragraphs "Background" and "Applicability", p. 2, for the two-sided method that this one mirrors).
 // Open-source implementations of one-sided Jacobi, neither of which this follows step by step:
-// - GNU Scientific Library (GSL) `gsl_linalg_SV_decomp_jacobi`, https://github.com/ampl/gsl/blob/master/linalg/svd.c,
-//   is J. C. Nash's variant (Compact Numerical Methods for Computers, 1979, Ch. 3, as svd.c says): half-angle cosine
-//   and sine from p = 2 w_p.w_q and q = |w_p|^2 - |w_q|^2, a 90-degree rotation that swaps columns out of norm order
-//   during the sweeps, tolerance 10 M eps, at most max(5 N, 12) sweeps, and columns under the tolerance set to zero.
-// - Reference-LAPACK `DGESVJ` / `DGSVJ0`, https://github.com/Reference-LAPACK/lapack/blob/master/SRC/dgesvj.f and
-//   https://github.com/Reference-LAPACK/lapack/blob/master/SRC/dgsvj0.f, use the same tangent formula as below
-//   (T = 1 / (THETA + sign * sqrt(1 + THETA^2)), and T = 1 / (2 THETA) beyond 1 / sqrt(eps)), with de Rijk's pivoting,
-//   Drmac's scaled rotations and the tolerance sqrt(M) eps when singular vectors are wanted.
+// - GNU Scientific Library (GSL) `gsl_linalg_SV_decomp_jacobi`, linalg/svd.c at the tag release-2-8, lines 740 to 943
+//   (https://git.savannah.gnu.org/cgit/gsl.git/plain/linalg/svd.c?h=release-2-8; GPL-3 licence, cited here, not
+//   copied), is J. C. Nash's variant (Compact Numerical Methods for Computers, 1979, Ch. 3, as svd.c's comment at
+//   lines 744 and 745 says) and names Demmel and Veselic's Algorithm 4.1 beside it (lines 746 to 748): half-angle
+//   cosine and sine from p = 2 w_p.w_q and q = |w_p|^2 - |w_q|^2 (lines 837, 842, 869 and 870), a 90-degree
+//   rotation that swaps columns out of norm order during the sweeps (lines 862 to 866), tolerance 10 M eps (line 795),
+//   at most max(5 N, 12) sweeps (lines 793 and 798), and columns under the tolerance set to zero (lines 916 to 923).
+// - Reference-LAPACK `DGESVJ` / `DGSVJ0` at the tag v3.12.1 (BSD-3-Clause licence),
+//   https://github.com/Reference-LAPACK/lapack/blob/v3.12.1/SRC/dgesvj.f and
+//   https://github.com/Reference-LAPACK/lapack/blob/v3.12.1/SRC/dgsvj0.f, use the same tangent formula as below
+//   (dgesvj.f lines 947 to 973: T = 1 / (THETA + sign * sqrt(1 + THETA^2)), and T = 1 / (2 THETA) beyond
+//   BIGTHETA = 1 / sqrt(eps), line 496), with de Rijk's column pivoting, Anda and Park's fast scaled rotations,
+//   Drmac's modified transformation when the angle underflows (all three named in dgesvj.f's description, lines 276
+//   to 279) and the tolerance sqrt(M) eps when singular vectors are wanted (CTOL = sqrt(M), lines 478 and 479).
 void jacobi_rotate(double* w, double* v, size_t n) {
     for (size_t i = 0; i < n * n; ++i) v[i] = 0.0;
     for (size_t i = 0; i < n; ++i) v[i * n + i] = 1.0;
@@ -126,6 +170,16 @@ void jacobi_rotate(double* w, double* v, size_t n) {
                 // sqrt(1 + zeta^2)). Beyond |zeta| = 1e150, a margin below the 1.3e154 at which zeta^2 overflows an
                 // IEEE-754 double (largest ~1.8e308), use the asymptotic t ~= 1 / (2*zeta) (H. Rutishauser, "The Jacobi
                 // Method for Real Symmetric Matrices", Numer. Math. 9(1), 1-10, 1966, doi:10.1007/BF02165223).
+                // The derivation: t = tan(theta) solves t^2 + 2 zeta t - 1 = 0 (from tan(2 theta) = 2 t / (1 - t^2)
+                // = 1 / zeta), whose root of smaller modulus is t = -zeta + sign(zeta) sqrt(1 + zeta^2); written as
+                // sign(zeta) / (|zeta| + sqrt(1 + zeta^2)) it has no cancellation. For large |zeta| that is
+                // 1 / (2 |zeta|) (1 - 1 / (4 zeta^2) + ...), so 0.5 / |zeta| is exact to rounding once 1 / (4 zeta^2)
+                // is below eps, long before 1e150. Rutishauser's ALGOL procedure jacobi takes the same two branches
+                // (p. 4 of the paper: theta := 0.5 h / a[p,q]; t := 1 / (abs(theta) + sqrt(1 + theta^2)); and t :=
+                // a[p,q] / h, which is 1 / (2 theta), when 100 |a[p,q]| is lost against |h|), with his h = d_q - d_p
+                // and a[p,q] standing for our beta - alpha and gamma; Demmel and Veselic's Algorithm 4.1 has the first
+                // branch only. The threshold 1e150 itself is a design choice. The rotation is then c = 1 / sqrt(1 +
+                // t^2), s = c t (Algorithm 4.1's cs and sn).
                 const double zeta = (beta - alpha) / (2.0 * gamma);
                 const double az = std::fabs(zeta);
                 double t = az > 1e150 ? 0.5 / az : 1.0 / (az + std::sqrt(1.0 + zeta * zeta));
@@ -152,6 +206,15 @@ void jacobi_rotate(double* w, double* v, size_t n) {
 
 // The thin SVD of the M x n column-major matrix acol (destroyed; M >= n >= 1): s descending, v (n x n row-major,
 // right singular vectors as columns, as SciPy's V = VT.T), and either u (M x n row-major) or ub = u^T b.
+//
+// The steps: A = Q [R; 0] by Householder reflections; R v = U_R diag(s) by the one-sided rotations, so that
+// A = (Q [U_R; 0]) diag(s) v^T and u = Q [U_R; 0]. Rotating the n x n factor R instead of the tall A makes each
+// rotation cost O(n) instead of O(M), which matters because trf_bounds decomposes an (m + n) x n matrix with m up to
+// thousands of residuals (pz_fit.cpp's refinement has 2 per point). trf_bounds needs only U^T f, not U itself
+// (trf.py line 305, uf = U.T.dot(f_augmented)), so the reflectors are applied to b and the product is formed directly.
+// The columns are sorted by descending norm afterwards because solve_lsq_trust_region reads s[0] as the largest and
+// s[n - 1] as the smallest singular value (its rank test), as LAPACK returns them; std::stable_sort keeps equal values
+// in their order, so that the result does not depend on the sort's implementation.
 void svd_core(std::vector<double>* acol, size_t M, size_t n, const double* b, std::vector<double>* s,
               std::vector<double>* v, std::vector<double>* u, std::vector<double>* ub) {
     double* a = acol->data();
@@ -177,6 +240,9 @@ void svd_core(std::vector<double>* acol, size_t M, size_t n, const double* b, st
         for (size_t i = 0; i < n; ++i) (*v)[i * n + k] = vr[j * n + i];
     }
 
+    // A zero singular value leaves its column of U_R undefined; its entry of u^T b is left at 0, which changes nothing
+    // downstream, because solve_lsq_trust_region uses uf only through s * uf (suf) and through uf / s on the full-rank
+    // path, which a zero singular value never takes.
     if (ub && b) {  // u^T b = U_R^T (Q^T b)[0:n], U_R's columns being w's columns over their norms
         std::vector<double> qb(b, b + M);
         for (size_t k = 0; k < n; ++k) apply_reflector(a, M, k, vhead[k], beta[k], qb.data());
@@ -202,14 +268,19 @@ void svd_core(std::vector<double>* acol, size_t M, size_t n, const double* b, st
 
 // ---- helpers of common.py ---------------------------------------------------------------------------------------------
 
-// in_bounds: whether lb <= x <= ub everywhere.
+// The helpers below are common.py's (scipy/optimize/_lsq/common.py at the tag v1.18.1), each with its lines there.
+//
+// in_bounds (common.py lines 367 to 369): whether lb <= x <= ub everywhere.
 bool in_bounds(const std::vector<double>& x, const std::vector<double>& lb, const std::vector<double>& ub) {
     for (size_t i = 0; i < x.size(); ++i)
         if (!(x[i] >= lb[i] && x[i] <= ub[i])) return false;
     return true;
 }
 
-// step_size_to_bound: the smallest t >= 0 with x + t s on a bound, and which variables reach it (-1 lower, 1 upper).
+// step_size_to_bound (common.py lines 372 to 398): the smallest t >= 0 with x + t s on a bound, and which variables
+// reach it (-1 lower, 1 upper). For s_i != 0 the two candidate steps (lb_i - x_i) / s_i and (ub_i - x_i) / s_i have
+// opposite signs when x is inside the box, and the larger is the one in the direction of s; a variable with s_i = 0
+// never reaches a bound (step +inf).
 double step_size_to_bound(const std::vector<double>& x, const std::vector<double>& s, const std::vector<double>& lb,
                           const std::vector<double>& ub, std::vector<int>* hits) {
     const size_t n = x.size();
@@ -226,7 +297,9 @@ double step_size_to_bound(const std::vector<double>& x, const std::vector<double
     return min_step;
 }
 
-// find_active_constraints: -1 where the lower bound is active, 1 where the upper is, within rtol * max(1, |bound|).
+// find_active_constraints (common.py lines 401 to 437): -1 where the lower bound is active, 1 where the upper is,
+// within rtol * max(1, |bound|). The max(1, |bound|) makes the threshold relative for large bounds and absolute for
+// bounds near 0; a variable counts as at the bound it is nearer to.
 std::vector<int> find_active_constraints(const std::vector<double>& x, const std::vector<double>& lb,
                                          const std::vector<double>& ub, double rtol) {
     const size_t n = x.size();
@@ -249,7 +322,12 @@ std::vector<int> find_active_constraints(const std::vector<double>& x, const std
     return active;
 }
 
-// make_strictly_feasible: moves x off its active bounds into the interior (rstep = 0: by one ulp, np.nextafter).
+// make_strictly_feasible (common.py lines 440 to 464): moves x off its active bounds into the interior (rstep = 0: by
+// one ulp, np.nextafter). The interior is needed because the Coleman-Li scaling v (cl_scaling_vector) is the distance
+// to a bound and would be 0 on it, making the scaled step D p_h = v^0.5 p_h vanish there (trf.py's docstring: the
+// iterates must stay strictly feasible). lsq_trf calls it with rstep = 1e-10, least_squares' default (line 908 of
+// least_squares.py calls it with that default, common.py line 440), and after each step with rstep = 0 (trf.py
+// line 339).
 std::vector<double> make_strictly_feasible(const std::vector<double>& x, const std::vector<double>& lb,
                                            const std::vector<double>& ub, double rstep) {
     std::vector<double> x_new = x;
@@ -267,7 +345,12 @@ std::vector<double> make_strictly_feasible(const std::vector<double>& x, const s
     return x_new;
 }
 
-// CL_scaling_vector: the Coleman-Li scaling v (distance to the bound the gradient points at, else 1) and dv/dx.
+// CL_scaling_vector (common.py lines 467 to 508): the Coleman-Li scaling v (distance to the bound the gradient points
+// at, else 1) and dv/dx. Its docstring cites Branch, Coleman and Li (1999), Eq. (2.2), and notes that SciPy's v is
+// never negative where the paper's may be, the two being equivalent down the line. The bound "the gradient points at"
+// is the one the anti-gradient -g moves towards: g_i < 0 means the cost falls as x_i grows, towards ub_i. The
+// first-order condition of the bounded problem is v_i g_i = 0 for every i (trf.py's docstring, D^2 g = 0), which is
+// why lsq_trf's gtol test uses the infinity norm of g * v.
 void cl_scaling_vector(const std::vector<double>& x, const std::vector<double>& g, const std::vector<double>& lb,
                        const std::vector<double>& ub, std::vector<double>* v, std::vector<double>* dv) {
     const size_t n = x.size();
@@ -285,8 +368,13 @@ void cl_scaling_vector(const std::vector<double>& x, const std::vector<double>& 
     }
 }
 
-// intersect_trust_region: the roots t of ||x + s t|| = Delta, in the order (negative, positive). SciPy raises when s
-// is zero or x lies outside the region; the callers here never pass either, so no check is made.
+// intersect_trust_region (common.py lines 18 to 54): the roots t of ||x + s t|| = Delta, in the order (negative,
+// positive). SciPy raises when s is zero or x lies outside the region; the callers here never pass either, so no check
+// is made. The equation is a t^2 + 2 b t + c = 0 with a = s.s, b = x.s, c = x.x - Delta^2, so the roots are
+// (-b -/+ d) / a with d = sqrt(b^2 - a c), the square root of a quarter of the discriminant (b^2 - a c >= 0 since
+// c <= 0 inside the region). One root is formed as q / a with q = -(b + sign(b) d), which adds two numbers of one
+// sign, and the other from Vieta's product t1 t2 = c / a as c / q, so neither root loses digits to the subtraction
+// of nearly equal numbers. SciPy's comment at lines 46 and 47 credits this form to "Numerical Recipes".
 void intersect_trust_region(const std::vector<double>& x, const std::vector<double>& s, double Delta, double* t_neg,
                             double* t_pos) {
     const size_t n = x.size();
@@ -306,7 +394,9 @@ void intersect_trust_region(const std::vector<double>& x, const std::vector<doub
     }
 }
 
-// build_quadratic_1d: f(t) = 0.5 (s0 + s t)^T (J^T J + diag) (s0 + s t) + g^T (s0 + s t) = a t^2 + b t + c.
+// build_quadratic_1d (common.py lines 251 to 299): f(t) = 0.5 (s0 + s t)^T (J^T J + diag) (s0 + s t) + g^T (s0 + s t)
+// = a t^2 + b t + c. Expanding: a = 0.5 (|J s|^2 + s^T diag s), b = g^T s + (J s0)^T (J s) + s0^T diag s, and
+// c = 0.5 (|J s0|^2 + s0^T diag s0) + g^T s0; J^T J is never formed, only the products J s and J s0.
 void build_quadratic_1d(const std::vector<double>& J, size_t m, size_t n, const std::vector<double>& g,
                         const std::vector<double>& s, const std::vector<double>& diag, const std::vector<double>* s0,
                         double* a, double* b, double* c) {
@@ -337,8 +427,11 @@ void build_quadratic_1d(const std::vector<double>& J, size_t m, size_t n, const 
     *c = cc;
 }
 
-// minimize_quadratic_1d: the minimum of a t^2 + b t + c over [lb, ub], among the ends and an interior extremum;
-// ties and NaN as numpy.argmin (the first minimum; a NaN wins).
+// minimize_quadratic_1d (common.py lines 302 to 322): the minimum of a t^2 + b t + c over [lb, ub], among the ends and
+// an interior extremum t = -b / (2 a), where the derivative 2 a t + b vanishes (a minimum when a > 0, a maximum when
+// a < 0, in which case an end wins the comparison anyway); ties and NaN as numpy.argmin (the first minimum, as
+// numpy.argmin's documentation, Notes, states for numpy 2.3; a NaN wins, which the loop below reproduces: once
+// ybest is NaN no later value replaces it).
 void minimize_quadratic_1d(double a, double b, double lb, double ub, double c, double* t_min, double* y_min) {
     double t[3] = {lb, ub, 0.0};
     int nt = 2;
@@ -359,7 +452,10 @@ void minimize_quadratic_1d(double a, double b, double lb, double ub, double c, d
     *y_min = ybest;
 }
 
-// evaluate_quadratic: 0.5 s^T (J^T J + diag) s + g^T s.
+// evaluate_quadratic (common.py lines 325 to 361): 0.5 s^T (J^T J + diag) s + g^T s, the Gauss-Newton model of the
+// change of the cost 0.5 |f|^2 for the step s, 0.5 |f + J s|^2 - 0.5 |f|^2 = g^T s + 0.5 |J s|^2 with g = J^T f, plus
+// the Coleman-Li term 0.5 s^T diag s (trf.py's docstring: B_h = J_h^T J_h + C with C = diag(g) Jv, here diag_h).
+// Its negative is the predicted reduction that update_tr_radius compares with the actual one.
 double evaluate_quadratic(const std::vector<double>& J, size_t m, size_t n, const std::vector<double>& g,
                           const std::vector<double>& s, const std::vector<double>& diag) {
     std::vector<double> js;
@@ -375,6 +471,25 @@ double evaluate_quadratic(const std::vector<double>& J, size_t m, size_t n, cons
 // solve_lsq_trust_region: the trust-region step for J p ~ -f, ||p|| <= Delta (More's method with one SVD of J,
 // J = U diag(s) V^T, uf = U^T f): the Gauss-Newton step when J has full rank and the step fits, otherwise the
 // Levenberg-Marquardt parameter alpha found by a safeguarded Newton iteration on ||p(alpha)|| - Delta.
+//
+// common.py lines 57 to 168 at v1.18.1, whose docstring (lines 59 to 104) cites J. J. More, "The Levenberg-Marquardt
+// algorithm: implementation and theory", Lecture Notes in Mathematics 630 (1978), https://doi.org/10.1007/BFb0067700,
+// and says it relies on a single SVD instead of More's series of Cholesky factorisations. The derivation, in the SVD:
+// the regularised step p(alpha) = -(J^T J + alpha I)^-1 J^T f becomes p(alpha) = -V (s uf / (s^2 + alpha)) with the
+// division elementwise, so ||p(alpha)|| = ||suf / (s^2 + alpha)|| with suf = s * uf, which falls monotonically from the
+// Gauss-Newton length at alpha = 0 to 0 as alpha grows. phi(alpha) = ||p(alpha)|| - Delta is solved for its root.
+// Its derivative is phi'(alpha) = -sum(suf_i^2 / (s_i^2 + alpha)^3) / ||p(alpha)||. SciPy's bracket (lines 132 to 137):
+// alpha_upper = ||suf|| / Delta, since at that alpha ||p|| <= ||suf|| / alpha = Delta (each s_i^2 + alpha >= alpha);
+// and, when J has full rank (0 otherwise), alpha_lower = -phi(0) / phi'(0), the Newton step from 0, which cannot pass
+// the root because ||p(alpha)|| is convex and decreasing (the norm of a vector whose entries suf_i / (s_i^2 + alpha)
+// are each convex and decreasing in magnitude), so its tangent at 0 lies below it and meets 0 before it does. The
+// update alpha <- alpha - (phi + Delta) / Delta * phi / phi' (line 156) is Newton's step on 1/||p|| - 1/Delta rather
+// than on phi: with psi = 1/||p|| - 1/Delta, psi' = -phi' / ||p||^2 and -psi / psi' = -(||p|| / Delta) phi / phi',
+// and ||p|| = phi + Delta. That form converges faster because 1/||p(alpha)|| is close to linear in alpha: with one
+// singular value it is (s^2 + alpha) / |suf| exactly. When alpha leaves the bracket it is reset to
+// max(0.001 alpha_upper, sqrt(alpha_lower alpha_upper)), the geometric mean of the bracket kept off zero; the factor
+// 0.001, the stopping tolerance rtol = 0.01 (stop when |phi| < 0.01 Delta, ||p|| within 1 % of the radius) and
+// max_iter = 10 are SciPy's (lines 58, 141, 147 and 158), design choices there that this port keeps.
 void solve_lsq_trust_region(size_t n, size_t m, const std::vector<double>& uf, const std::vector<double>& s,
                             const std::vector<double>& V, double Delta, double initial_alpha, std::vector<double>* p,
                             double* alpha_out) {
@@ -401,6 +516,10 @@ void solve_lsq_trust_region(size_t n, size_t m, const std::vector<double>& uf, c
         for (size_t i = 0; i < n; ++i) (*p)[i] = sign * dot(&V[i * n], y.data(), n);
     };
 
+    // The rank test of common.py lines 120 to 124: J counts as of full rank when its smallest singular value exceeds
+    // eps * m * s_max, SciPy's threshold (a design choice there). Only then is the Gauss-Newton step -V (uf / s) tried.
+    // m here is the number of residuals that lsq_trf passes, as trf_bounds passes its m (trf.py line 329), while the
+    // matrix decomposed is the (m + n) x n augmented one.
     bool full_rank = false;
     if (m >= n) {
         const double threshold = kEps * static_cast<double>(m) * s[0];
@@ -448,6 +567,12 @@ void solve_lsq_trust_region(size_t n, size_t m, const std::vector<double>& uf, c
 
 // update_tr_radius: shrinks the radius to a quarter of the step for a poor ratio of actual to predicted reduction,
 // doubles it for a good ratio when the step reached the region's boundary.
+// common.py lines 222 to 245 at v1.18.1. The ratio rho = actual / predicted reduction measures how well the quadratic
+// model (evaluate_quadratic) predicted the cost: rho < 0.25 shrinks the radius to 0.25 times the step just taken,
+// rho > 0.75 with the step on the boundary (bound_hit, which trf_bounds sets as ||step_h|| > 0.95 Delta, trf.py line
+// 357) doubles it, and anything between keeps it. The thresholds 0.25 and 0.75 and the factors 0.25 and 2 are SciPy's
+// values, design choices there; a predicted reduction of 0 with an actual one of 0 counts as a perfect prediction
+// (rho = 1), any other non-positive prediction as a failed one (rho = 0).
 double update_tr_radius(double Delta, double actual_reduction, double predicted_reduction, double step_norm,
                         bool bound_hit, double* ratio_out) {
     double ratio = 0.0;
@@ -460,6 +585,11 @@ double update_tr_radius(double Delta, double actual_reduction, double predicted_
 }
 
 // check_termination: 2 for ftol, 3 for xtol, 4 for both, kNoStatus for neither.
+// common.py lines 705 to 717 at v1.18.1. ftol: the cost fell by less than ftol times itself in a step that the model
+// predicted well (rho > 0.25, so that a step cut short by a poor model does not end the fit); xtol: the step is shorter
+// than xtol (xtol + ||x||), a relative test that becomes absolute (xtol^2) near x = 0. These are least_squares'
+// documented tests for method "trf" (its docstring for ftol and xtol, least_squares.py lines 343 to 363; gtol, the
+// scaled gradient's infinity norm, at lines 364 to 370).
 int check_termination(double dF, double F, double dx_norm, double x_norm, double ratio, double ftol, double xtol) {
     const bool ftol_satisfied = dF < ftol * F && ratio > 0.25;
     const bool xtol_satisfied = dx_norm < xtol * (xtol + x_norm);
@@ -475,6 +605,15 @@ int check_termination(double dF, double F, double dx_norm, double x_norm, double
 // otherwise the best, by the quadratic model, of p cut back short of the bound, its reflection off the bound, and
 // the scaled anti-gradient cut back to the region and the bounds. p and p_h are changed. Returns the predicted
 // reduction of the cost.
+// trf.py lines 129 to 203 at v1.18.1, statement for statement. theta (< 1, from trf_bounds) is the fraction of the
+// way to a bound that a step may go, which keeps the iterate strictly inside the box (make_strictly_feasible's
+// reason). The reflection: at the point x_on_bound where p first meets a bound, the components that hit it change
+// sign (r_h), as a ray reflects off a wall, and the step continues along r_h up to the first of the trust region's
+// boundary (to_tr) and the box (to_bound). SciPy's comment at lines 152 to 155 says of the lower and upper limits on
+// that continuation, r_stride_l = (1 - theta) p_stride / r_stride and r_stride_u = theta to_bound or to_tr, that no
+// single correct choice exists and that these seemed to work best on test problems. The three candidates (p cut at
+// theta of the way to the bound, the reflected step, and the anti-gradient -g_h cut likewise) are compared by the
+// quadratic model, and the lowest predicted cost wins.
 double select_step(const std::vector<double>& x, const std::vector<double>& J_h, size_t m, size_t n,
                    const std::vector<double>& diag_h, const std::vector<double>& g_h, std::vector<double>* p,
                    std::vector<double>* p_h, const std::vector<double>& d, double Delta,
@@ -574,6 +713,13 @@ double select_step(const std::vector<double>& x, const std::vector<double>& J_h,
 // The forward-difference Jacobian (m x n row-major) at x0 with f0 = r(x0): the relative step sqrt(eps) times
 // max(1, |x0|), signed as x0 (_compute_absolute_step), turned round or shortened where it would leave the bounds
 // (_adjust_scheme_to_bounds, '1-sided'), and divided by the step as represented, (x0 + h) - x0 (_dense_difference).
+// scipy/optimize/_numdiff.py at v1.18.1: _eps_for_method returns EPS**0.5 for "2-point" (line 139);
+// _compute_absolute_step forms rstep * sign_x0 * max(1, |x0|) with sign_x0 = +1 at x0 = 0 (lines 177 to 182);
+// _adjust_scheme_to_bounds, '1-sided' branch (lines 62 to 71), and the 2-point difference of _dense_difference
+// (lines 709 to 711). The step sqrt(eps) balances the two errors of a forward difference: truncation,
+// about |f''| h / 2, and rounding, about eps |f| / h; their sum is least at h ~ sqrt(eps |f| / |f''|), which is of
+// order sqrt(eps) relative to the variable's scale (the max(1, |x0|), relative for large x0, absolute near 0).
+// Dividing by (x0 + h) - x0 rather than h uses the step that the floating-point sum actually made.
 void jacobian_2point(LsqResidualFn fun, void* user, const std::vector<double>& x0, const std::vector<double>& f0,
                      const std::vector<double>& lb, const std::vector<double>& ub, std::vector<double>* J) {
     const size_t n = x0.size();
@@ -631,7 +777,11 @@ bool lsq_trf(LsqResidualFn fun, void* user, const std::vector<double>& x0_in, co
     }
     if (!any_finite || !in_bounds(x0_in, lb, ub)) return false;
 
+    // At least one finite bound is required because SciPy's trf dispatches a problem with none to another routine,
+    // trf_no_bounds (trf.py lines 119 to 122), which is not ported.
     // least_squares: the start moved strictly inside the bounds, its residuals and the first Jacobian.
+    // least_squares.py at v1.18.1: make_strictly_feasible(x0, lb, ub) with its default rstep = 1e-10 (line 908), f0
+    // and J0 (lines 938 and 939), and the refusal of residuals that are not finite at the start (lines 945 and 946).
     std::vector<double> x = make_strictly_feasible(x0_in, lb, ub, 1e-10);
     std::vector<double> f;
     fun(x, &f, user);
@@ -648,6 +798,10 @@ bool lsq_trf(LsqResidualFn fun, void* user, const std::vector<double>& x0_in, co
     if (!jacobian()) return false;
 
     // trf_bounds with x_scale = 1 (scale = scale_inv = 1) and no loss function.
+    // trf.py lines 206 to 412 at v1.18.1. The start: nfev = njev = 1 (lines 213 and 216), the cost 0.5 |f|^2 (line 224)
+    // and its gradient (line 226). The first trust-region radius is the length of the start in the "hat" variables,
+    // Delta = ||x0 / v^0.5|| (lines 234 to 238; x = D x_h with D = diag(v^0.5)), or 1 when that is 0; it sets the scale
+    // of the first step from the size of the parameters themselves.
     int nfev = 1;
     int njev = 1;
     double cost = 0.5 * dot(f.data(), f.data(), m);
@@ -671,6 +825,8 @@ bool lsq_trf(LsqResidualFn fun, void* user, const std::vector<double>& x0_in, co
     std::vector<double> d(n), diag_h(n), g_h(n), J_h(m * n), acol(M * n), f_aug(M, 0.0), s, V, uf;
     std::vector<double> p_h, p(n), step, step_h, x_new, f_new, x_try(n);
 
+    // The outer loop of trf_bounds (lines 262 to 401): the gtol test on the scaled gradient's infinity norm
+    // (lines 263 to 266), the stop at max_nfev (line 273), the hat variables and the augmented SVD (lines 285 to 305).
     while (true) {
         cl_scaling_vector(x, g, lb, ub, &v, &dv);
         g_norm = 0.0;
@@ -685,6 +841,11 @@ bool lsq_trf(LsqResidualFn fun, void* user, const std::vector<double>& x0_in, co
             g_h[i] = d[i] * g[i];
         }
         // The augmented matrix [J diag(d); diag(diag_h^0.5)] and its SVD (tr_solver "exact").
+        // Why augmented: the model to minimise in hat space is 0.5 |J_h p_h + f|^2 + 0.5 p_h^T diag_h p_h (trf.py's
+        // docstring, B_h = J_h^T J_h + C), which is the plain least-squares model 0.5 |A p_h + [f; 0]|^2 of the
+        // stacked matrix A = [J_h; diag(diag_h^0.5)]; diag_h = g dv >= 0 by construction of v (dv = -1 where g < 0
+        // and +1 where g > 0), so its square root is real. One SVD of A then serves every trial radius of the inner
+        // loop.
         std::fill(acol.begin(), acol.end(), 0.0);
         for (size_t i = 0; i < m; ++i) {
             for (size_t j = 0; j < n; ++j) {
@@ -698,6 +859,10 @@ bool lsq_trf(LsqResidualFn fun, void* user, const std::vector<double>& x0_in, co
         svd_core(&acol, M, n, f_aug.data(), &s, &V, nullptr, &uf);
 
         // theta controls the step back from the bounds.
+        // trf.py line 324, with SciPy's comment at line 323. A step towards a bound goes theta of the way there
+        // (select_step). As the scaled gradient g_norm goes to 0 near a solution, theta goes to 1 and the iterates may
+        // approach a bound as closely as the solution needs; far from it, theta is at least 0.995, so a step stops
+        // 0.5 % short of the bound at most. The floor 0.995 is SciPy's value, a design choice there.
         const double theta = std::max(0.995, 1.0 - g_norm);
 
         double actual_reduction = -1.0;
@@ -715,6 +880,9 @@ bool lsq_trf(LsqResidualFn fun, void* user, const std::vector<double>& x0_in, co
             ++nfev;
 
             const double step_h_norm = norm2(step_h);
+            // Residuals that are not finite at the trial point: the step is refused and the radius shrinks to a
+            // quarter of it, as update_tr_radius does for a poor step (trf.py lines 345 to 347); each such trial still
+            // counts in nfev, so a residual that is never finite ends the fit at max_nfev.
             if (f_new.size() != m || !all_finite(f_new)) {
                 Delta = 0.25 * step_h_norm;
                 continue;
@@ -729,10 +897,16 @@ bool lsq_trf(LsqResidualFn fun, void* user, const std::vector<double>& x0_in, co
             step_norm = norm2(step);
             status = check_termination(actual_reduction, cost, step_norm, norm2(x), ratio, ftol, xtol);
             if (status != kNoStatus) break;
+            // trf.py lines 365 and 366. The Levenberg-Marquardt parameter that fitted the old radius is rescaled for
+            // the new one before it starts the next solve: the parameter that makes ||p(alpha)|| = Delta grows about
+            // as 1 / Delta (solve_lsq_trust_region's bracket, alpha_upper = ||suf|| / Delta), so alpha * Delta /
+            // Delta_new is a starting value close to the new root.
             alpha *= Delta / Delta_new;
             Delta = Delta_new;
         }
 
+        // A step that lowered the cost is taken, and the Jacobian is evaluated there (trf.py lines 368 to 383); jac
+        // is called at this point and at the start only, as least_squares calls a callable jac.
         if (actual_reduction > 0.0) {
             x = x_new;
             f = f_new;

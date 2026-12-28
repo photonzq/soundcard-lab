@@ -99,6 +99,8 @@ std::vector<double> fra_smooth_fractional_octave(const std::vector<double>& freq
 // Direct-IFFT impulse and step response from a measured frequency response (e.g. stepped-sine FRA).
 // Interpolates log-magnitude vs log(f) and unwrapped phase vs f onto a uniform FFT grid, handles the DC band
 // (hold or smooth AC taper) and high-frequency roll-off taper, and returns h[n] * fs (1/s) and cumulative step s[n].
+// The defaults (48 kHz, DC held, 5 ms before and 50 ms after t = 0) are design choices; fra_time_from_response
+// raises the rate when it does not exceed 2.05 times the highest frequency and clamps the window (fra_calc.cpp).
 struct FraTimeRequest {
     std::vector<double> freq_hz;
     std::vector<double> mag_db;
@@ -131,6 +133,9 @@ FraTimeResult fra_time_from_response(const FraTimeRequest& rq);
 // Minimum phase, excess phase, and minimum/excess group delay from a measured frequency response via Bode's
 // log-frequency Hilbert integral (FFT linear convolution on a padded uniform ln(f) grid with clamped band-edge
 // log-magnitude slope continuation).
+// The integral and its sources (Bode 1945, Eq. (14-11); Bechhoefer 2011; Astrom and Murray, Eqs. (10.9) and (10.10))
+// are given at bode_cell_weight in fra_calc.cpp; the excess phase is the measured phase minus the minimum phase, and
+// the excess group delay its group delay, the quantities Room EQ Wizard's help on minimum phase describes.
 struct FraMinPhaseRequest {
     std::vector<double> freq_hz;
     std::vector<double> mag_db;
