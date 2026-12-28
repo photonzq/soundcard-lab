@@ -1582,8 +1582,8 @@ int calibrations_route(mg_connection* conn, void*) {
 }
 
 // POST /api/data/upload?dir=SUB&name=NAME[&replace=1]: the request's body written as the file NAME (upload_name) in the
-// data folder's subfolder SUB ("files" when empty; folders joined by "/"), the folders made as needed. A WAV, RF64, CSV
-// or text file goes there. A .json file goes by its format, whatever SUB says (framework_plan.md, Sections 86.18 and
+// data folder's subfolder SUB ("files" when empty; folders joined by "/"), the folders made as needed. A WAV, RF64, CSV,
+// text or PNG file goes there (PNG: the pictures of the plots, framework_plan.md, Section 170). A .json file goes by its format, whatever SUB says (framework_plan.md, Sections 86.18 and
 // 97): a preset ("soundcard-preset") to presets/, a calibration file ("scm-calibration-1") to calibration/ when the
 // Calibration page could load it, a fixture calibration set ("soundcard-impedance-calibration") to impedance_sets/
 // when the Impedance page could; any other JSON is refused. The program's own folders are refused for the other
@@ -1606,10 +1606,11 @@ int data_upload_route(mg_connection* conn, void*) {
     if (const size_t dot = name.find_last_of('.'); dot != std::string::npos)
         for (char c : name.substr(dot)) ext += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     const bool json = ext == ".json";
-    if (name.empty() || (!json && ext != ".wav" && ext != ".rf64" && ext != ".csv" && ext != ".txt")) {
+    if (name.empty() ||
+        (!json && ext != ".wav" && ext != ".rf64" && ext != ".csv" && ext != ".txt" && ext != ".png")) {
         drain();
-        json_reply(conn, 400, false, "Not uploaded: the data folder takes WAV, RF64, CSV and text files, and presets, "
-                                     "calibration files and fixture calibration sets (.json).", "");
+        json_reply(conn, 400, false, "Not uploaded: the data folder takes WAV, RF64, CSV, text and PNG files, and "
+                                     "presets, calibration files and fixture calibration sets (.json).", "");
         return 400;
     }
     if (json) {
@@ -1672,7 +1673,7 @@ int data_upload_route(mg_connection* conn, void*) {
             fits = false;
             why = name + " is not a preset, a calibration file or a fixture calibration set (its format is none of "
                          "soundcard-preset, scm-calibration-1 and soundcard-impedance-calibration); the data folder "
-                         "takes WAV, RF64, CSV and text files besides.";
+                         "takes WAV, RF64, CSV, text and PNG files besides.";
         }
         if (!fits) {
             json_reply(conn, 400, false, "Not uploaded: " + why, "");

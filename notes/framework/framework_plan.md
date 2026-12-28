@@ -46627,3 +46627,56 @@ With way 3 this stays a medium change, all of it in the pages. Figure 494 shows 
 - *Shift with the right-click.* The browser's own menu on a plot with Shift held, or never on a plot.
 - *A pinned cursor in a margin's picture.* Kept, being the user's own choice, or left out like a cursor that follows
   the pointer.
+
+### 170.6 The user's choices, as built
+
+The user asked for it to be built, with the page's name and the date and time in the bar in a small font, Shift with
+the right-click for the browser's own menu, pinned cursors drawn, and the resolution and the theme as the display shows
+them. "Build it", in answer to whether to build it with a right-click menu, was taken as a yes to the menu, with the
+three items of 170.5.
+
+**As built.**
+
+- `frontend/web/capture.js` (new): the right-click, the picture, the bar, the cursor's lines and the menu
+  (interfaces.md, Section 9.15). Every page with plots loads it just before `header.js`: right after `display.js`, where
+  it was first put, `settings_check.js` and `replies_check.js` found the pages' order of scripts broken.
+- `display.js`: `ScmDisplay.nextDraw(timeout)`, which resolves after the next drawing of any of the page's schedulers.
+- `plot.js` and `lockin.js`: each `Plot` puts itself in `globalThis.ScmPlots`; the lock-in page has a `Plot` class of
+  its own and does not load `plot.js`, which is why the capture is a file of its own.
+- `sgramgl.js`: the WebGL area keeps its last frame's list, and `repaint()` draws it again. The frame's solid vertices
+  stay in the buffer until the next frame's flush uploads others, so that the repaint is the frame shown;
+  `preserveDrawingBuffer` stays false.
+- `style.css`: the menu's layout, with the information bubbles' border and the browser's own popover colours.
+- `gateway/src/files.cpp`: the data folder's upload takes PNG files; `files.html`'s Upload offers them too.
+
+Two points differ from 170.5. The heading's values are found by a rule (class `value` or `accent-text`, any element
+marked `data-capture`) rather than by a mark on every page, so that no page's heading needed an edit; `data-capture`
+and `data-capture="off"` remain for a page that wants another choice. And a cursor readout inside a heading, as the FRA
+page has, goes to the cursor's line, not among the heading's values. Under low-power drawing the plot area is enlarged
+with the canvas's high-quality smoothing, which came closest to the browser's own enlargement.
+
+**Checks.** `frontend/checks/capture_check.py` serves the pages without an engine or a gateway, with a stand-in for the
+upload, in a headless Edge drawing on the processor (`--disable-gpu`), and compares each picture's plot with a
+screenshot of the plot on the page; 29 checks, all passed:
+
+- the main page's scope, one canvas: 0.00 % of its 1044 by 241 pixels differ from the screen by more than 24 of 255;
+- the spectrogram in 2D with the cursor on its canvas: 0.00 % after a right-click in the plot area (the cursor's lines
+  and the readouts the page lays over the plot left out of the comparison) and in a margin; the cursor's readout in the
+  bar after the first and not after the second, and the page's own cursor hidden by the capture's `pointerleave`;
+- the spectrogram drawn by WebGL with the software renderer, split, the WebGL plot area repainted for the copy:
+  0.00 % in the plot area and in a margin; the cursor's two HTML lines drawn into the picture, which differs from the
+  margin's along 54 % and 50 % of the cursor's column and row, as dashes do;
+- split by low-power drawing at a density of 2, the picture of 2088 by 485 pixels: 0.46 % differ by more than 24, at the
+  edges of the text that the enlarged plot area holds, against a limit of 0.5 %;
+- the menu: opened by a right-click with the file's name, Save picture downloading that PNG, Save to the data folder
+  sending it to `pictures/` and showing the answer, Escape closing it, and Shift with the right-click leaving it shut;
+  Copy picture offered on `127.0.0.1`;
+- the FRA page, whose cursor follows the pointer into the margins: the readout in the bar after a right-click in the
+  plot area, none after one in the bottom margin, where the page showed its cursor;
+- the lock-in page's strip chart, through its own `Plot` class: its title in the bar, the picture the canvas's size
+  under the bar.
+
+`gateway/checks/files_check.cpp` gained a PNG uploaded into `pictures/` and kept byte for byte, and the list of the
+user's files with it, 526 checks, all passed. The 34 Node checks of `frontend/checks` pass. All were run on main with
+these edits, in a folder of its own, and the gateway was built there without the optional libraries, with no compiler
+warning.

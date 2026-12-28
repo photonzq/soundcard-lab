@@ -167,6 +167,7 @@ class Plot {
     constructor(canvas, marginRight, name, {keepAxes = false, tiles = true} = {}) {
         this.canvas = canvas;
         this.name = name;  // its name for requestDraw
+        (globalThis.ScmPlots ??= []).push(this);  // for the picture of a plot (capture.js; framework_plan.md, Section 170)
         this.keepAxes = keepAxes;
         this.allowTiles = tiles;
         this.marginSig = null;  // what the margins hold as painted last (paintMargins)

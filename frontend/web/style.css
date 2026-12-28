@@ -504,6 +504,26 @@ dialog.floating, .info-pop { border: 1px solid var(--surface-stroke); }
     overscroll-behavior: contain;
 }
 .info-pop:popover-open { display: block; }
+/* The menu of a plot's picture (capture.js; framework_plan.md, Section 170): opened at the pointer by a right-click on
+   a plot, as the information bubbles are, with their border and the browser's own popover colours; its items the
+   system's own buttons, one under another, and the line that says what was done in a room of its own, so that no
+   message moves the menu. Layout only. */
+.capture-menu {
+    display: none;
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 6px;
+    border: 1px solid var(--surface-stroke);
+    box-sizing: border-box;
+    width: 260px;
+    font-size: 12px;
+    line-height: 16px;
+}
+.capture-menu:popover-open { display: flex; flex-direction: column; gap: 4px; }
+.capture-menu button { text-align: left; }
+.capture-menu button[hidden] { display: none; }
+.capture-menu .capture-msg { margin: 2px 0 0; height: 32px; overflow: hidden; overflow-wrap: anywhere; }
 
 /* A scale's value box while Auto holds: the range in force, in the secondary text colour (ui_audit.md, REN-6). */
 .scale .auto-range { color: var(--text2); }

@@ -13,6 +13,13 @@
     const THEME_CHOICES = ["system", "light", "dark"];
     const store = (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
     const listeners = [];
+    // nextDraw's waiters, called after the next drawing of any scheduler (capture.js: a picture taken after the page
+    // has drawn the plot without its cursor; framework_plan.md, Section 170.5)
+    const drawWaiters = [];
+    function drawn() {
+        const now = drawWaiters.splice(0);
+        for (const w of now) w();
+    }
 
     function valid(s) {
         return {redraw: REDRAW_CHOICES.includes(s?.redraw) ? s.redraw : 0, lowPower: s?.lowPower === true,
@@ -69,6 +76,7 @@
             const due = new Set(dirty);
             dirty.clear();
             draw(due);  // requests made during drawing belong to the next frame
+            drawn();
         }
         listeners.push(() => {
             if (timer !== null) { clearTimeout(timer); timer = null; }
@@ -148,5 +156,15 @@
             return globalThis.devicePixelRatio || 1;
         },
         backdropOf, scheduler,
+        // A promise that resolves after the next drawing of any of the page's schedulers, or after timeoutMs when none
+        // comes (a page that drew nothing for the change).
+        nextDraw(timeoutMs = 400) {
+            return new Promise(resolve => {
+                let done = false;
+                const finish = () => { if (!done) { done = true; resolve(); } };
+                drawWaiters.push(finish);
+                setTimeout(finish, timeoutMs);
+            });
+        },
     };
 })();

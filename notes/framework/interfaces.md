@@ -797,7 +797,8 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
   **Upload** sends each file chosen as the body of `POST /api/data/upload?dir=SUB&name=NAME[&replace=1]`: the file is
   written as `SUB/NAME` (`files` when `dir` is empty; the folders made as needed), its name kept to ASCII letters,
   digits, spaces, dots, hyphens and underscores (any other character an underscore), as `NAME.part` first and renamed
-  once whole. It takes WAV, RF64, CSV and text files. A `.json` file is read whole first, 16 MB at most, and goes by
+  once whole. It takes WAV, RF64, CSV, text and PNG files (PNG: the pictures of the plots, Section 9.15). A `.json`
+  file is read whole first, 16 MB at most, and goes by
   its `format` whatever `dir` says (framework_plan.md, Section 97): a preset (`soundcard-preset`) to `presets/`; a
   calibration file (`scm-calibration-1`) to `calibration/` when its name is one the Calibration page takes and its
   text reads as that page's Load reads it; a fixture calibration set (`soundcard-impedance-calibration`) to
@@ -3109,6 +3110,53 @@ it draws (framework_plan.md, Sections 156.11 to 156.13).
 
 `frontend/checks/sgram_gl_render_check.py` checks the WebGL drawing against the 2D canvas in a headless Edge with and
 without the graphics processor; `display_check.js` and `settings_check.js` check the setting.
+
+### 9.15 The picture of a plot
+
+A right-click on a plot takes a picture of it and opens a small menu at the pointer (`frontend/web/capture.js`;
+framework_plan.md, Section 170). Shift with the right-click leaves the browser's own menu, and a right-click elsewhere
+on a page is the browser's as before. Every page with plots loads `capture.js`, just before `header.js`.
+
+**The picture.** What the plot's canvases hold, copied at their places into one canvas at the display's density
+(`devicePixelRatio`) and in its theme, as shown: the plot's own canvas, or, while the plot is split into tiles
+(framework_plan.md, Section 153), its visible tiles in the order they lie, up to the next plot's canvas; under low-power
+drawing the plot area is enlarged from its own density, with the canvas's high-quality smoothing. A plot area that WebGL
+draws is drawn once more from its last frame (`repaint` of `sgramgl.js`) and copied in the same task, since its buffer
+is not preserved. Above the plot a bar in an 11 px font holds, line by line:
+
+- the page's title, the panel's title (its heading's `h2`) and the date and time;
+- the heading's values as shown: its visible elements of class `value` or `accent-text` and any marked
+  `data-capture`, not those in buttons, links, labels, lists or information bubbles, nor one marked
+  `data-capture="off"`, nor the cursor's readout;
+- "Cursor:" and the plot's visible cursor readouts (`.cursor-readout` in the heading, or after it and before the next
+  heading).
+
+The cursor's lines that a page lays over the plot in HTML (`.trace-hair`, `.sg-gl-cursor`) are drawn into the picture,
+dashed; those a page draws on the canvas are in the copy already.
+
+**A right-click in a margin.** Outside the plot area (the margins `m` around `pw` by `ph`) the capture sends the canvas
+a `pointerleave` of its own, which every page answers by hiding its cursor, and copies after the page's next drawing
+(`ScmDisplay.nextDraw`, 400 ms at most), so that the picture holds no cursor on any page. A cursor that the user has
+pinned with a click stays, as the page draws it. In the plot area the cursor stays where the click is.
+
+**The menu.** The picture is taken at the right-click, before the pointer moves to the menu, which would hide the
+cursor. The menu's items are enabled once the picture is ready; its status line, of a fixed height, shows the file's
+name and then what was done:
+
+- *Save picture*: the PNG downloaded as `PAGE-PLOT-YYYYMMDD-HHMMSS.png`, the plot named by its canvas's id (without the
+  page's name when the id begins with it), in the characters the data folder's upload keeps;
+- *Copy picture*: the PNG put on the clipboard (`navigator.clipboard.write`), offered only in a secure context, that
+  is a page opened as `localhost` or `127.0.0.1`;
+- *Save to the data folder*: the PNG sent to `POST /api/data/upload?dir=pictures&name=NAME` (Section 8.2), the
+  gateway's answer shown.
+
+Escape, a click elsewhere or leaving the window closes it. On a touch screen a long press gives the same event.
+
+**For other code.** Each plot of both `Plot` classes (`plot.js`, and the lock-in page's own in `lockin.js`) puts itself
+in `globalThis.ScmPlots`. `globalThis.ScmCapture.take(canvas, x, y)` gives the picture a right-click at `(x, y)` in the
+canvas's CSS pixels would take, with its PNG as a data URL, its bar's lines and its file's name.
+
+`frontend/checks/capture_check.py` checks it in a headless Edge (framework_plan.md, Section 170.6).
 
 ## 10. Results computed by the engine: the results mapping
 

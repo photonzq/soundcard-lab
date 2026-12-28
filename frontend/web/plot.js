@@ -220,6 +220,7 @@ class Plot {
         this.outsideNow = this.outsideLast = false;
         this.m = {l: 60, r: marginRight, t: 18, b: 30};  // the unit of y above the plot area, clear of the tick labels
         allPlots.push(this);
+        (globalThis.ScmPlots ??= []).push(this);  // for the picture of a plot (capture.js; framework_plan.md, Section 170)
         new ResizeObserver(() => { this.resize(); if (onResize) onResize(); }).observe(canvas);
         ScmDisplay.onChange(() => {
             if (this.dpr === ScmDisplay.pixelRatio() && this.mdpr === screenRatio()) return;

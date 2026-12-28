@@ -229,6 +229,9 @@ void main() {
         // All runs share one upload. A picture or custom draw ends the current run so a grid or marker drawn
         // later stays above it, even if the next triangle has the same colour.
         let ops = [], vb = new Float32Array(6 * 1024), vn = 0;
+        // the last frame's list, which repaint() draws again: its solid vertices stay in the buffer until the next
+        // frame's flush uploads others (draw skips the upload with vn 0)
+        let last = null;
         let textUsed = false, cursorAt = null, lost = false, disposed = false;
         // the 2D state the page sets; dash holds the pattern's positive lengths, read once when it is set
         const st = {fillStyle: "#000", strokeStyle: "#000", lineWidth: 1, font: "10px sans-serif", textAlign: "start",
@@ -443,6 +446,7 @@ void main() {
             // The frame drawn: what was recorded since the last flush, in order; the text canvas shown only with text.
             flush(plotArea) {
                 const list = ops;
+                last = list;
                 ops = [];
                 if (!lost && !gl.isContextLost()) {
                     upload();
@@ -452,6 +456,11 @@ void main() {
                 if (text.hidden === textUsed) text.hidden = !textUsed;  // shown only in a frame that drew text
                 textUsed = false;  // the next frame starts without text; textOn clears the canvas when it draws again
                 placeCursor(plotArea);
+            },
+            // The last frame drawn again, now: for a copy of the canvas in this task (capture.js; framework_plan.md,
+            // Section 170), which preserveDrawingBuffer: false would otherwise find cleared once the frame was shown.
+            repaint() {
+                if (!lost && !gl.isContextLost() && last) draw(last);
             },
             lost: () => lost,
             dispose() {

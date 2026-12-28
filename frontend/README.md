@@ -23,6 +23,16 @@ The settings apply to all open tabs at the same gateway address and persist in t
 how often the plots are drawn and the resolution of the canvases. Sampling, FFT length, lock-in output rate,
 readings and recorded data keep their own settings.
 
+## Pictures of the plots
+
+A right-click on a plot takes its picture and opens a small menu: **Save picture** downloads it as a PNG, **Copy
+picture** puts it on the clipboard (when the page is opened on the gateway's own computer, as `localhost` or
+`127.0.0.1`), and **Save to the data folder** keeps it in the data folder's `pictures` folder, which the Files page
+lists. The picture is the plot as shown, at the screen's resolution and in its theme, under a bar with the page's name,
+the panel's title, the date and time, the heading's values and, after a right-click in the plot area, the cursor's
+readout; a right-click in a margin gives a picture without the cursor. Shift with the right-click opens the browser's
+own menu (`notes/framework/interfaces.md`, Section 9.15).
+
 ## What runs where
 
 | Part | File | Role |
@@ -942,6 +952,18 @@ off a drag and the wheel must leave the camera, and with it on they must turn it
 move it 10 % a notch, a double click and Reset view bringing back its start; a lost context must draw in 2D again, the
 perspective oblique and said so. Then with `--disable-gpu`: Automatic must draw in 2D, and WebGL chosen must draw with
 the software renderer the graphics processor's pictures. Screenshots go to `--out DIR`.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\capture_check.py
+```
+
+serves the pages without an engine or a gateway, with a stand-in for the data folder's upload, and checks the picture
+of a plot (interfaces note, Section 9.15; framework plan, Section 170) in a headless Edge drawing on the processor: each
+picture's plot must match a screenshot of the plot on the page (the main page's scope, its spectrogram in 2D, drawn by
+WebGL with the software renderer, and split by low-power drawing at a density of 2), the cursor's readout must be in
+the bar after a right-click in the plot area and not after one in a margin, also on the FRA page, the menu must save,
+send to the upload and close, Shift with the right-click must leave it shut, and the lock-in page's own plots must give
+pictures too. Pictures and screenshots go to `--out DIR`.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\spectrum_margin_render_check.py

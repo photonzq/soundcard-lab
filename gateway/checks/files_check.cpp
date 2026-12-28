@@ -1519,7 +1519,7 @@ static void check_calibration_files(int port, const std::string& data) {
                std::to_string(r.status) + " " + answer_field(r.body, "message"),
                "400 Not uploaded: x2.json is not a preset, a calibration file or a fixture calibration set (its format "
                "is none of soundcard-preset, scm-calibration-1 and soundcard-impedance-calibration); the data folder "
-               "takes WAV, RF64, CSV and text files besides.");
+               "takes WAV, RF64, CSV, text and PNG files besides.");
     // the list: the calibration in force named by current.txt, a file of another format left out
     std::string err;
     write_text(path_join(cal_dir, "current.txt"), "bench A\n", &err);
@@ -1618,6 +1618,14 @@ static void check_data_files(int port, const std::string& data) {
               http_post(port, "/api/data/upload?dir=" + url_encode("../x") + "&name=a.csv", "1").status, 400);
     check_int("a file of another kind: HTTP status", http_post(port, "/api/data/upload?dir=sounds&name=run.exe", "MZ").status,
               400);
+    // a picture of a plot (framework_plan.md, Section 170): a PNG kept in pictures/, byte for byte; the gateway does
+    // not read a PNG's content, and http_post sends its body as text, so the bytes after the signature hold no zero
+    const std::string png = "\x89PNG\r\n\x1a\n" "a picture of a plot";
+    r = http_post(port, "/api/data/upload?dir=pictures&name=index-scope-20261227-143012.png", png);
+    check_text("a PNG into pictures (HTTP status, file)", std::to_string(r.status) + " " + answer_field(r.body, "file"),
+               "200 pictures/index-scope-20261227-143012.png");
+    read_file(path_join(path_join(data, "pictures"), "index-scope-20261227-143012.png"), &text);
+    check_int("  the file written as sent (1 = same)", text == png ? 1 : 0, 1);
     r = http_post(port, "/api/data/upload?dir=sounds&name=" + url_encode("M\xC3\xBCller (take).csv"), "1\n");
     check_text("a name with other characters: kept with underscores", answer_field(r.body, "file"),
                "sounds/M__ller _take_.csv");
@@ -1643,7 +1651,8 @@ static void check_data_files(int port, const std::string& data) {
     yyjson_arr_foreach(items, i, n, it) { names += (names.empty() ? "" : ", ") + str(get(it, "file")); }
     if (ld) yyjson_doc_free(ld);
     check_text("the list of the user's files: by name, the program's folders left out", names,
-               "files/y.csv, sounds/M__ller _take_.csv, sounds/takes/a b.csv, sounds/tone 1.csv");
+               "files/y.csv, pictures/index-scope-20261227-143012.png, sounds/M__ller _take_.csv, "
+               "sounds/takes/a b.csv, sounds/tone 1.csv");
     const Reply got = http(port, "GET", "/api/data/file/sounds/" + url_encode("tone 1.csv"));
     check_text("a download of one (HTTP status, content)", std::to_string(got.status) + " " + got.body, "200 1\n");
     check_int("a download from a folder of the program's: HTTP status",
