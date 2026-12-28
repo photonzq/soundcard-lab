@@ -3685,3 +3685,14 @@ Plan Section 171, a static reading of the pages against MDN's browser-compat-dat
 | `safari_compat/edit_s1_s3.py` | The user's choices S1 to S3 of Section 171.5 made in the working files: the browsers in `frontend/README.md`, the copy started in the click in `capture.js` and `interfaces.md` Section 9.15, the check that clicks Copy picture in `capture_check.py`, and `-webkit-user-select` in `style.css` and `impedance.css`. Argument: the repository's root. | Historical |
 | `safari_compat/section171_6.md` | Section 171.6's text, the choices as built. | Historical |
 | `safari_compat/commit_s1_s3.py` | S1 to S3, Section 171.6 and these rows committed through a private index read from HEAD, each edited file taken only if it is HEAD's text with `edit_s1_s3.py`'s edits. | Historical |
+
+## A background subtracted from the spectrum and the spectrogram (`bg_subtract/`)
+
+Plan Section 172, a design with its cases for the user: Eqs. (568) and (569), Tables 397 and 398, Figure 496.
+
+| Script | What it did | Status |
+|---|---|---|
+| `bg_subtract/residue_table.py` | Table 397: the level of the residue's scatter relative to the background, Eq. (569), in a bin of background alone, for the main page's default spectrum and spectrogram, from the engine's windows and the equivalent count with the overlap correlation. | Table 397 |
+| `bg_subtract/fig_bg_subtract.py` | Figure 496: the subtraction as proposed (cases M1, W1, B2), a flow diagram with `flow_style.py` whose layout check passes. | `figures/framework_bg_subtract.png` |
+| `bg_subtract/section172.md` | Section 172's text as inserted. | Historical |
+| `bg_subtract/commit_section172.py` | Section 172, its figure, these scripts and these rows, committed through a private index read from HEAD, the PNG byte for byte, the plan's numbering checked on the new commit before main moves. | Historical |
