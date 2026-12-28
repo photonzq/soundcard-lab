@@ -19,7 +19,17 @@ const refineUi = ScmRefine.mount({prefix: "sw", box: $("sw-refine"), gear: $("sw
 const autoUi = ScmAutoLevel.mount({prefix: "sw", gear: $("sw-auto-gear"), levels: [$("sw-lstart"), $("sw-lstop")],
                                    others: [$("sw-lstep")],
                                    holds: [["response", "Response"], ["reference", "Reference"]],
-                                   hold: "response"});
+                                   hold: "response", units: hold => heldUnits(hold)});
+// The automatic level's target in the page's units, through the calibration of the input held (framework_plan.md,
+// Sections 173.2 and 173.4, case A2): its factor K for dBV and dBu (Eq. 76), its L_FS for dB SPL (Eq. 79), dBFS for an
+// input without them or no reference input; the start level and the ceilings stay in dBFS, as the page's own level
+// fields are. The popup keeps the target in dBFS and sends it so (Eq. 570).
+function heldUnits(hold) {
+    const v = $(hold === "reference" ? "sw-reference" : "sw-response").value, ch = Number(v);
+    const db = v !== "" && Number.isInteger(ch) && ch >= 0 ? CalUnits.offset(ch, "input") : null;
+    return {target: db === null || db === undefined ? {db: 0, unit: "dBFS"} :
+        {db, unit: CalUnits.levelUnit(ch, "input")}};
+}
 // A property of an element written only when it changes: every write of a text, a class, a title or a state makes the
 // browser work out the page's style and layout again, which on a slow processor is much of what a status message costs
 // (notes/framework/performance_review.md, The pages on weak computers).
@@ -312,6 +322,7 @@ function showState() {
     refineUi.disable(active || pending);
     autoUi.disable(active || pending);
     autoUi.allowHolds($("sw-reference").value === "" ? ["response"] : ["response", "reference"]);
+    autoUi.syncUnits();  // the target in the units of the input held, after its channel lists (Section 173.4)
     // the stop rules and the Units list lie outside the settings' fieldset, and are held with it while a sweep runs
     // (ui_audit.md, SWP-19): the rules went with the start and a change would not reach the sweep; Units, which changes
     // only what is shown, is held as well, as the audit asks
@@ -1297,6 +1308,7 @@ $("sw-align-forget").addEventListener("click", () => {
 $("sw-axis").addEventListener("change", () => { cursor = null; showFields(); markPlots(); });
 $("sw-load").addEventListener("change", () => markPlots());
 for (const id of ["sw-response", "sw-reference"]) $(id).addEventListener("change", fieldCheck);  // SWP-17
+for (const id of ["sw-response", "sw-reference"]) $(id).addEventListener("change", () => autoUi.syncUnits());
 
 // The Plots dialog: not modal, beside the page; Close or Escape shuts it. Each box shows or hides its plot.
 function showPlots() {
@@ -1360,7 +1372,7 @@ for (const item of plots) {
 
 // The Units list: input and output channels both, since the gain is a ratio of the two.
 CalUnits.attach($("sw-units"), {kinds: ["input", "output"], warn: $("sw-units-warn")});
-CalUnits.onChange(redraw);
+CalUnits.onChange(() => { autoUi.syncUnits(); redraw(); });  // the target's units follow the list's (Section 173)
 
 showPlots();
 redraw();

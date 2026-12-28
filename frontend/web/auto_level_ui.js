@@ -277,7 +277,8 @@
             if (dialog.open) dialog.close();
         });
         show();
-        syncUnits();
+        // the units are left to the page's first syncUnits(), made once its state exists: its callback may read what
+        // the page declares after mounting the popup
         return {value, set, valid, disable, applies, allowHolds, close: () => { if (dialog.open) dialog.close(); },
                 onChange: fn => listeners.push(fn), syncUnits};
     }

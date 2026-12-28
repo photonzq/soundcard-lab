@@ -14,14 +14,17 @@ const refineUi = ScmRefine.mount({prefix: "fra", box: el("refine"), gear: el("re
 const autoUi = ScmAutoLevel.mount({prefix: "fra", gear: el("auto-gear"), levels: [el("level")],
                                    holds: [["response", "Response"], ["reference", "Reference"]],
                                    hold: "response", units: hold => heldUnits(hold)});
-// The automatic level's target in the page's units (framework_plan.md, Section 173.2, design A): the offset from dBFS
-// and the unit of the input held, its factor K for dBV and dBu (Eq. 76) or its L_FS for dB SPL (Eq. 79), and dBFS
-// for an input without them; the popup keeps the target in dBFS and sends it so (Eq. 570).
+// The automatic level's levels in the page's units (framework_plan.md, Sections 173.2 and 173.4, design A): the
+// target by the offset from dBFS and the unit of the input held, its factor K for dBV and dBu (Eq. 76) or its L_FS for
+// dB SPL (Eq. 79), dBFS for an input without them; the start level by the first output ticked, as the level field
+// (case A1); the two ceilings stay in dBFS. The popup keeps them in dBFS and sends them so (Eq. 570).
 function heldUnits(hold) {
     const ch = Number(el(hold === "reference" ? "reference" : "response").value);
     const db = Number.isInteger(ch) && ch >= 0 ? CalUnits.offset(ch, "input") : null;
+    const mask = outputMask() || (deviceState?.fra_out?.outputs >>> 0) || 0;
     return {target: db === null || db === undefined ? {db: 0, unit: "dBFS"} :
-        {db, unit: CalUnits.levelUnit(ch, "input")}};
+                {db, unit: CalUnits.levelUnit(ch, "input")},
+            start: levelAxisOffsets(CalUnits.system(), mask ? lowestOutput(mask) : null, null, CalUnits.offset).output};
 }
 for (const id of ["response", "reference"]) el(id).addEventListener("change", () => autoUi.syncUnits());
 // The decay views, a pop-up of the Room acoustics panel (fra_decay.js; interfaces.md, Section 13.10).

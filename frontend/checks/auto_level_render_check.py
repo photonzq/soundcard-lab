@@ -15,7 +15,9 @@ on ports of the check's own. On each page it checks:
   - off again: the level field back, the Auto field hidden.
 On the FRA page also: the impulse method shows the level field's value with the setting on, the gear hidden; and the
 target in the page's units (framework_plan.md, Section 173.2): with a calibration of 1 V/FS on input 1 and the Units
-list on dBV, the target shown in dBV and sent in dBFS, back in dBFS with the reference input 2 held. Each page's
+list on dBV, the target shown in dBV and sent in dBFS, back in dBFS with the reference input 2 held, the start level
+in dBV and the stimulus ceiling in dBFS; on the Sweeps page the target in dBV and sent in dBFS, the start level in
+dBFS (Section 173.4). Each page's
 setup and popup are saved as pictures (in the directory given, else the system's temporary one) to look at.
 
     python frontend/checks/auto_level_render_check.py [picture directory]"""
@@ -196,6 +198,10 @@ async def target_units(cdp, args, live, received):
     t = json.loads(await cdp.js(read))
     check("FRA, Units on dBV: the target in dBV, -1 dBFS shown as -4.01 with the top at -3.01 (factor 1 V/FS)",
           t == {"label": "Target (dBV)", "value": "-4.01", "max": "-3.01", "step": "any"}, json.dumps(t))
+    s = json.loads(await cdp.js("JSON.stringify(['start', 'ceiling'].map(n => [document.getElementById("
+                                "'fra-auto-' + n + '-label').textContent, document.getElementById('fra-auto-' + n).value]))"))
+    check("  the start level in the output's units, -15.5 dBFS as -18.51 dBV; the stimulus ceiling in dBFS (case A1)",
+          s == [["Start level (dBV)", "-18.51"], ["Stimulus ceiling (dBFS)", "-0.5"]], json.dumps(s))
     del received[:]
     await cdp.js(set_js("fra-auto-target", "-10"))
     await asyncio.sleep(0.6)
@@ -222,6 +228,37 @@ async def target_units(cdp, args, live, received):
         await cdp.js(set_js(fid, v))
         await asyncio.sleep(0.2)
     await cdp.js("document.getElementById('fra-auto-close').click()")
+
+
+async def sweeps_units(cdp, args, live, received):
+    """The Sweeps popup's target in the page's units through the factor of the input held, sent in dBFS; its start
+    level in dBFS as the page's own level fields (framework_plan.md, Section 173.4, case A2)."""
+    await live[-1].send_str(json.dumps({**STATE, "calibration": CAL}))
+    await asyncio.sleep(0.4)
+    for fid, v in (("sw-response", "0"), ("sw-units", "dbv")):
+        await cdp.js(set_js(fid, v))
+        await asyncio.sleep(0.3)
+    await cdp.js("document.getElementById('sw-auto-gear').click()")
+    await asyncio.sleep(0.3)
+    t = json.loads(await cdp.js("JSON.stringify(['target', 'start'].map(n => [document.getElementById("
+                                "'sw-auto-' + n + '-label').textContent, document.getElementById('sw-auto-' + n).value]))"))
+    check("Sweeps, Units on dBV: the target in dBV (-1 dBFS as -4.01), the start level in dBFS",
+          t == [["Target (dBV)", "-4.01"], ["Start level (dBFS)", "-15.5"]], json.dumps(t))
+    del received[:]
+    await cdp.js(set_js("sw-auto-target", "-10"))
+    await asyncio.sleep(0.6)
+    want = -10 - 20 * math.log10(1 / math.sqrt(2))  # Eq. 570 with Eq. 76's offset
+    sent = None
+    for m in reversed([m for m in received if m.get("type") == "sweep"]):
+        s = m.get("settings", m)
+        if isinstance(s, dict) and isinstance(s.get("auto_level"), dict):
+            sent = s["auto_level"].get("target_dbfs")
+            break
+    check(f"  -10 dBV sent as {want:.4f} dBFS", isinstance(sent, (int, float)) and abs(sent - want) < 1e-9, repr(sent))
+    await picture(cdp, ["sw-auto-dialog"], args.pictures / "auto_level_sw_units.png")
+    await cdp.js(set_js("sw-auto-target", "-1"))
+    await cdp.js(set_js("sw-units", "fs"))
+    await cdp.js("document.getElementById('sw-auto-close').click()")
 
 
 async def run(args, received, live):
@@ -326,6 +363,8 @@ async def run(args, received, live):
             if route == "/fra":
                 await drive_panel(cdp, args, live)
                 await target_units(cdp, args, live, received)
+            if route == "/sweeps":
+                await sweeps_units(cdp, args, live, received)
             mine = [e for e in cdp.errors[errors_before:] if "auto_level" in e]
             other = len(cdp.errors) - errors_before - len(mine)
             check("no script error from auto_level_ui.js", not mine, "; ".join(mine[:2]))

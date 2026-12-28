@@ -3800,3 +3800,7 @@ and a portable one, for g++, clang++ and MSVC, at the shipped level and with AVX
 | `auto_level_units/edit_render_check.py` | The FRA case of `auto_level_render_check.py`: the target in dBV through a factor of 1 V/FS, sent in dBFS, back in dBFS for an input without a factor. | Historical |
 | `auto_level_units/edit_interfaces_173.py` | interfaces.md, Section 13.11: the target in the page's units. | Historical |
 | `auto_level_units/commit_section173.py` | Section 173, its figures, design A, the scripts and these rows, committed through a temporary index. | Historical |
+| `auto_level_units/edit_auto_level_units_2.py` | The user's cases of design A: the FRA popup's start level in the output's units, the Sweeps page's target in the units of the input held, the first re-expression left to the page. | Historical |
+| `auto_level_units/edit_render_check_2.py` | The render check's cases: the FRA start level in dBV, the Sweeps target in dBV sent in dBFS. | Historical |
+| `auto_level_units/edit_notes_173_cases.py` | Plan Section 173.4 with the user's choices, and interfaces.md, Section 13.11. | Historical |
+| `auto_level_units/commit_cases_173.py` | These, committed through a temporary index. | Historical |
