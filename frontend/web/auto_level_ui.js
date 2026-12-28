@@ -18,6 +18,8 @@
 //                  outside them reads as the first of them
 //   close()        the popup shut
 //   onChange(fn)   fn() at each change of a field of the popup
+//   syncUnits()    the level fields re-expressed in the units the page gives now (mount's units; framework_plan.md,
+//                  Section 173.2), as after a change of the page's units or of an input's channel
 // It is loaded before the page's own script and header.js, which binds the information icons it adds. Where the
 // document cannot take markup (a page check's stand-in), no popup is built and the settings keep their defaults.
 "use strict";
@@ -33,8 +35,10 @@
 
     // prefix: the page's ("fra", "imp", "sw"); gear: the gear button; levels: the level fields that show Auto; others:
     // fields disabled while it is on (the Sweeps page's level step); holds: [value, label] of the inputs offered; hold:
-    // the page's default; holdHelp: the information tip of Input held
-    function mount({prefix, gear, levels, others = [], holds, hold, holdHelp}) {
+    // the page's default; holdHelp: the information tip of Input held; units(hold): the popup's level fields in the
+    // page's units, {target: {db, unit}, ...}, db the offset added to a level in dBFS (framework_plan.md, Section
+    // 173.2), a field it leaves out, or a page without it, in dBFS
+    function mount({prefix, gear, levels, others = [], holds, hold, holdHelp, units}) {
         const id = name => `${prefix}-auto-${name}`;
         let last = {...DEFAULTS, hold: hold ?? DEFAULTS.hold};  // the last valid values
         let used = true;                                       // applies()
@@ -49,12 +53,13 @@
                     for (const k of Object.keys(DEFAULTS)) if (s[k] !== undefined && s[k] !== null) last[k] = s[k];
                 },
                 valid: () => true, disable() {}, applies(yes) { used = yes; }, allowHolds(v) { allowed = v; },
-                close() {}, onChange: fn => listeners.push(fn),
+                close() {}, onChange: fn => listeners.push(fn), syncUnits() {},
             };
         }
         const fields = [
             ["target", "target_dbfs", "Target (dBFS)", LEVEL, DEFAULTS.target_dbfs,
-             "The level held at the input, the peak of the fundamental. A point is measured again at the stimulus " +
+             "The level held at the input: the peak of the fundamental in dBFS, or in the page's units its rms " +
+             "level through the calibration of the input held. A point is measured again at the stimulus " +
              "level that brings it there (L<sub>out</sub> + L<sub>target</sub> − L<sub>in</sub>) until it lies in " +
              "the band."],
             ["band", "band_db", "Band (± dB)", 'min="0.1" max="40" step="0.1"', DEFAULTS.band_db,
@@ -74,7 +79,8 @@
              "a point still overflowing at its last measurement is left out, marked clipped."],
         ];
         const numberRow = ([name, , label, attrs, value, help]) =>
-            `<label for="${id(name)}">${label}${info(id(name) + "-help", help)}</label>` +
+            `<label for="${id(name)}"><span id="${id(name)}-label">${label}</span>` +
+            `${info(id(name) + "-help", help)}</label>` +
             `<input id="${id(name)}" type="number" ${attrs} value="${value}" required>`;
         document.body.insertAdjacentHTML("beforeend",
             `<dialog id="${id("dialog")}" class="floating refine-dialog auto-level-dialog" ` +
@@ -100,6 +106,57 @@
         const dialog = $("dialog");
         const box = $("on"), held = $("hold");
         held.value = last.hold;
+
+        // The level fields in the page's units (framework_plan.md, Section 173.2), as the page's level field is shown
+        // (syncLevelFields in fra.js): each keeps its value in dBFS and shows it plus the offset the page gives for it,
+        // its label naming the unit and its limits of -200 to 0 dBFS moved with the offset, rounded outwards to the
+        // 0.01 dB shown; a change of the units or of the input held re-expresses it and never changes what is held or
+        // played, and a value re-expressed and not edited is sent as it was set in dBFS.
+        const BASE = {target: "Target", ceiling: "Stimulus ceiling", other: "Other input's ceiling",
+                      start: "Start level"};
+        const conv = Object.fromEntries(Object.keys(BASE).map(n => [n, {db: 0, unit: "dBFS",
+                                                                        dbfs: Number($(n).value)}]));
+        const shownOf = (c, dbfs) => Math.round(100 * (dbfs + c.db)) / 100;
+        // the field's own step of 0.5 dB in dBFS while its value lies on it (counted from the minimum, -200), "any" in
+        // other units or for a value set between the steps, as the level field's (syncLevelFields)
+        function stepOf(name) {
+            const c = conv[name], v = Number($(name).value);
+            const fs = c.db === 0 && c.unit === "dBFS";
+            const onGrid = $(name).value === "" || (Number.isFinite(v) && Math.abs(2 * v - Math.round(2 * v)) < 1e-6);
+            const step = fs && onGrid ? "0.5" : "any";
+            if ($(name).step !== step) $(name).step = step;
+        }
+        function dbfsOf(name) {  // NaN for a field left empty
+            const c = conv[name], text = $(name).value, v = Number(text);
+            if (text === "" || !Number.isFinite(v)) return NaN;
+            const d = Number.isFinite(c.dbfs) && Math.abs(v - (c.dbfs + c.db)) < 0.006 ? c.dbfs : v - c.db;
+            return Math.min(0, Math.max(-200, d));
+        }
+        for (const name of Object.keys(BASE))
+            $(name).addEventListener("input", () => {
+                const v = Number($(name).value);
+                if ($(name).value !== "" && Number.isFinite(v)) conv[name].dbfs = v - conv[name].db;
+            });
+        function syncUnits() {
+            const map = (typeof units === "function" ? units(heldOf(held.value)) : null) || {};
+            for (const name of Object.keys(BASE)) {
+                const o = map[name] && Number.isFinite(map[name].db) && map[name].unit ? map[name] :
+                    {db: 0, unit: "dBFS"};
+                const c = conv[name], f = $(name);
+                if (o.db === c.db && o.unit === c.unit) continue;
+                const dbfs = dbfsOf(name);
+                if (Number.isFinite(dbfs)) c.dbfs = dbfs;
+                c.db = o.db;
+                c.unit = o.unit;
+                const fs = c.db === 0 && c.unit === "dBFS";
+                $(name + "-label").textContent = `${BASE[name]} (${c.unit})`;
+                f.min = fs ? "-200" : String(Math.floor(100 * (c.db - 200)) / 100);
+                f.max = fs ? "0" : String(Math.ceil(100 * c.db) / 100);
+                if (Number.isFinite(c.dbfs) && document.activeElement !== f) f.value = String(shownOf(c, c.dbfs));
+                stepOf(name);
+            }
+        }
+        held.addEventListener("change", syncUnits);  // before the popup's other listeners, which read the fields
         const controls = () => [...dialog.querySelectorAll("input"), ...dialog.querySelectorAll("select")];
 
         // each level field's stand-in, "Auto", greyed, after it in the row the page puts the field in (a span of class
@@ -134,12 +191,12 @@
             const f = $(name), v = Number(f.value);
             const ok = f.value !== "" && Number.isFinite(v) &&
                 (typeof f.checkValidity !== "function" || f.checkValidity());
-            if (ok) last[key] = whole ? Math.round(v) : v;
+            if (ok) last[key] = BASE[name] ? (conv[name].dbfs = dbfsOf(name)) : whole ? Math.round(v) : v;
             return last[key];
         };
         // the start at or under the stimulus ceiling (the engine's rule, auto_level.h)
         function checkStart() {
-            const start = Number($("start").value), ceiling = Number($("ceiling").value);
+            const start = dbfsOf("start"), ceiling = dbfsOf("ceiling");
             $("start").setCustomValidity?.(Number.isFinite(start) && Number.isFinite(ceiling) && start > ceiling ?
                 "At most the stimulus ceiling." : "");
         }
@@ -160,14 +217,24 @@
             };
             put(box, s.on);
             put(held, s.hold);
-            for (const [name, key] of fields) put($(name), s[key]);
+            syncUnits();  // the input held may have changed the target's units
+            for (const [name, key] of fields) {
+                const v = s[key];
+                if (!BASE[name] || v === undefined || v === null || !Number.isFinite(Number(v))) put($(name), v);
+                else if (document.activeElement !== $(name)) {  // a level in dBFS, shown in the field's units
+                    conv[name].dbfs = Number(v);
+                    const shown = String(shownOf(conv[name], Number(v)));
+                    if ($(name).value !== shown) $(name).value = shown;
+                    stepOf(name);
+                }
+            }
             checkStart();
             show();
         }
         function valid() {
             checkStart();
             const inputs = [...dialog.querySelectorAll("input")].filter(f => f.type === "number" && !f.disabled);
-            const start = Number($("start").value), ceiling = Number($("ceiling").value);
+            const start = dbfsOf("start"), ceiling = dbfsOf("ceiling");
             // the start's rule tested here too, where a field cannot say it (no checkValidity)
             const bad = inputs.find(f => typeof f.checkValidity === "function" && !f.checkValidity()) ??
                 (start > ceiling ? $("start") : null);
@@ -210,8 +277,9 @@
             if (dialog.open) dialog.close();
         });
         show();
+        syncUnits();
         return {value, set, valid, disable, applies, allowHolds, close: () => { if (dialog.open) dialog.close(); },
-                onChange: fn => listeners.push(fn)};
+                onChange: fn => listeners.push(fn), syncUnits};
     }
 
     // The words for a point's mark (row 12 of the stepped table, a Sweeps point's auto_level_mark; auto_level.h)

@@ -3788,3 +3788,15 @@ and a portable one, for g++, clang++ and MSVC, at the shipped level and with AVX
 | `header_row/header_r1_cap.py` | Section 68.8: header.js's summary block rewritten for the messages' room of 8 characters within the row's room (the font from its parts), and style.css's messages' rule with --hdr-msgs-min; run again it rewrites the block alone. Argument: the repository's root. | Historical |
 | `header_row/narrow_debug_patch.py` | Section 68.8: the probe added to header_narrow.py that found the computed `font` empty in headless Edge. Argument: the header_narrow.py to patch. | Historical |
 | `header_row/notes_68_8.py` | Section 68.8, the messages' room as built; interfaces.md Section 8.3's sentence; these rows. Argument: the repository's root. | Historical |
+
+## The automatic level's target in the page's units (`auto_level_units/`, plan Section 173)
+
+| Script | What it does | Output |
+|---|---|---|
+| `auto_level_units/section173.md` | The text of plan Section 173, as `commit_section173.py` puts it into the plan. | Historical |
+| `auto_level_units/fig_auto_level_units.py` | Figure 497: design A, the target in the page's units held by the engine's loop, a flow diagram with `flow_style.py` whose layout check passes. | `figures/framework_auto_level_units.png` |
+| `auto_level_units/fig_output_curve.py` | Figure 498: design C, an output curve setting each point's drive, open loop, a flow diagram with `flow_style.py` whose layout check passes. | `figures/framework_output_curve_open_loop.png` |
+| `auto_level_units/edit_auto_level_units.py` | Design A in `auto_level_ui.js` (the option `units(hold)` and the method `syncUnits()`) and `fra.js` (the held input's offset and unit). | Historical |
+| `auto_level_units/edit_render_check.py` | The FRA case of `auto_level_render_check.py`: the target in dBV through a factor of 1 V/FS, sent in dBFS, back in dBFS for an input without a factor. | Historical |
+| `auto_level_units/edit_interfaces_173.py` | interfaces.md, Section 13.11: the target in the page's units. | Historical |
+| `auto_level_units/commit_section173.py` | Section 173, its figures, design A, the scripts and these rows, committed through a temporary index. | Historical |

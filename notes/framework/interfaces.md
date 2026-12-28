@@ -4469,6 +4469,17 @@ dBFS" for the point at the cursor.
 `gateway/src/state_defaults.inc`), `impedance.cfg.auto_level` and `sweep_settings.auto_level` hold the pages' settings;
 a preset's FRA, Sweeps and Impedance sections carry `auto_level` (`preset_file_format.md`, Sections 7.7 to 7.9).
 
+**The target in the page's units** (`framework_plan.md`, Section 173.2, design A). On the FRA page the popup's Target
+follows the Units list through the calibration of the input held, the response input's channel or the reference
+input's: dBV or dBu through its factor $K$ (Eq. 76 of the plan), dB SPL through its $L_\mathrm{FS}$ (Eq. 79), dBFS
+for full scale or an input without them. Its label names the unit ("Target (dBV)"), its limits of $-200$ to 0 dBFS move
+with the offset, and its step is 0.5 dB only in dBFS on that grid. The field keeps its value in dBFS: a change of the
+units, of the input held or of its channel re-expresses it and changes nothing held, and the message still carries
+`target_dbfs`, the value shown less the offset (Eq. 570), the kept dBFS value where the field was not edited. The
+gateway, the engine, the kept forms and the presets are unchanged. The popup's other level fields stay in dBFS, and the
+Sweeps and Impedance pages' popups show the target in dBFS (the plan's cases A1 to A3). `auto_level_ui.js` offers the
+page a `units(hold)` option and a `syncUnits()` method for this.
+
 **The pages.** A gear beside the level field opens the popup of the settings (`frontend/web/auto_level_ui.js`; not
 modal, Close and Escape shut it), the tick box On first; while it is on, the level field shows Auto, greyed, its value
 kept. The FRA page draws rows 11 and 12 in its Stimulus level panel, the Sweeps page its points' levels as the quantity

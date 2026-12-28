@@ -13,7 +13,17 @@ const refineUi = ScmRefine.mount({prefix: "fra", box: el("refine"), gear: el("re
 // which the gateway sends code 22, and in the kept form.
 const autoUi = ScmAutoLevel.mount({prefix: "fra", gear: el("auto-gear"), levels: [el("level")],
                                    holds: [["response", "Response"], ["reference", "Reference"]],
-                                   hold: "response"});
+                                   hold: "response", units: hold => heldUnits(hold)});
+// The automatic level's target in the page's units (framework_plan.md, Section 173.2, design A): the offset from dBFS
+// and the unit of the input held, its factor K for dBV and dBu (Eq. 76) or its L_FS for dB SPL (Eq. 79), and dBFS
+// for an input without them; the popup keeps the target in dBFS and sends it so (Eq. 570).
+function heldUnits(hold) {
+    const ch = Number(el(hold === "reference" ? "reference" : "response").value);
+    const db = Number.isInteger(ch) && ch >= 0 ? CalUnits.offset(ch, "input") : null;
+    return {target: db === null || db === undefined ? {db: 0, unit: "dBFS"} :
+        {db, unit: CalUnits.levelUnit(ch, "input")}};
+}
+for (const id of ["response", "reference"]) el(id).addEventListener("change", () => autoUi.syncUnits());
 // The decay views, a pop-up of the Room acoustics panel (fra_decay.js; interfaces.md, Section 13.10).
 const decayUi = FraDecay.mount({
     send: m => {
@@ -354,6 +364,7 @@ function syncLevelFields() {
         f.input.step = fs && onGrid ? f.step : "any";
         if (shown !== null) f.input.value = String(shown);
     }
+    autoUi.syncUnits();  // the automatic level's target in the units of the input held (Section 173.2)
 }
 
 // A level field's value in dBFS, as sent (interfaces.md, Section 13): the level kept in dBFS while the field
