@@ -40,7 +40,8 @@ public final class GatewayService extends ProgramService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private NsdManager nsd;
     private NsdManager.RegistrationListener registration;  // the registration made, or null
-    private String announcedName = "";
+    // written by NsdManager's callbacks on NsdManager's own thread and by register() on the main thread (Section 159.55)
+    private volatile String announcedName = "";
     private boolean announcing;
     private boolean announceTried;  // the request standing was registered once, or failed once: not tried again
 
@@ -144,6 +145,15 @@ public final class GatewayService extends ProgramService {
             public void onRegistrationFailed(NsdServiceInfo failed, int error) {
                 final String reason = "Android's responder refused the registration (NsdManager error " + error + ")";
                 Bridge.gatewayAnnounceOutcome(2, new byte[0], reason.getBytes(StandardCharsets.UTF_8));
+                // NsdManager has dropped this listener: forget it, on the main thread, which alone uses the field, so
+                // that a later withdrawal does not unregister it (Section 159.55, claim 7)
+                final NsdManager.RegistrationListener refused = this;
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (registration == refused) registration = null;
+                    }
+                });
             }
 
             @Override
