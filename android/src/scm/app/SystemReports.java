@@ -172,7 +172,9 @@ final class SystemReports {
 
     /**
      * The rates that Android lists for the device, separated by commas: those of its audio profiles for the PCM
-     * encodings (API 31), else getSampleRates(); empty where it lists none, which means any rate (Section 159.54).
+     * encodings (API 31), else getSampleRates(); empty where it lists none, which means any rate (Section 159.54). A
+     * PCM profile with no rate listed takes any rate, as getSampleRates() without one does, so the device's field is
+     * then empty whatever its other profiles list (Section 159.55).
      */
     private static String rates(AudioDeviceInfo d) {
         final TreeSet<Integer> set = new TreeSet<>();
@@ -180,8 +182,11 @@ final class SystemReports {
             for (AudioProfile p : d.getAudioProfiles()) {
                 final int f = p.getFormat();
                 if (f == AudioFormat.ENCODING_PCM_16BIT || f == AudioFormat.ENCODING_PCM_FLOAT
-                    || f == AudioFormat.ENCODING_PCM_24BIT_PACKED || f == AudioFormat.ENCODING_PCM_32BIT)
-                    for (int r : p.getSampleRates()) set.add(r);
+                    || f == AudioFormat.ENCODING_PCM_24BIT_PACKED || f == AudioFormat.ENCODING_PCM_32BIT) {
+                    final int[] listed = p.getSampleRates();
+                    if (listed.length == 0) return "";  // any rate
+                    for (int r : listed) set.add(r);
+                }
             }
         }
         if (set.isEmpty())
