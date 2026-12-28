@@ -81,6 +81,9 @@ struct Live {
     char lockin_name[64];
     LockinOutput* lockin_out;
     uint32_t lockin_out_cap;
+    // lockin_out_cap frames of kLockinChannels floats: a batch's outputs laid out as the lock-in stream's frames,
+    // allocated once with lockin_out so that lockin_run allocates nothing in the processing thread
+    float* lockin_frames;
     bool lockin_break_pending;  // the next block of the lock-in stream starts a session
     uint64_t lockin_last_snapshot;
     uint64_t lockin_refused;     // outputs that did not fit because a reader held the lock-in stream

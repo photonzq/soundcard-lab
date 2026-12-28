@@ -58,7 +58,9 @@ bool live_lockin_init(Live* L, uint32_t lockin_slot) {
     // spare entries are a design choice.
     L->lockin_out_cap = static_cast<uint32_t>(L->reader.buf_frames) + 16;  // at most one output per frame
     L->lockin_out = static_cast<LockinOutput*>(std::malloc(L->lockin_out_cap * sizeof(LockinOutput)));
-    L->lockin_on = L->lockin_out != nullptr;
+    L->lockin_frames = static_cast<float*>(
+        std::malloc(static_cast<size_t>(L->lockin_out_cap) * kLockinChannels * sizeof(float)));
+    L->lockin_on = L->lockin_out != nullptr && L->lockin_frames != nullptr;
     L->lockin_break_pending = true;
     return L->lockin_on;
 }
@@ -77,6 +79,7 @@ void live_free(Live* L) {
     L->corr = nullptr;
     if (L->lockin_on) lockin_free(&L->lockin);
     std::free(L->lockin_out);
+    std::free(L->lockin_frames);
     reader_free(&L->reader);
     if (L->raw_separate) reader_free(&L->raw_reader);
     L->raw_separate = false;
@@ -115,7 +118,6 @@ bool live_set_scope(Live* L, const LiveScopeSettings* s) {
         savg_restart(L);
     }
     every_trace_as_needed(L);  // every trace for the persistence or the average, else one trigger at a time
-    L->scope_on = true;
     if (L->persist_on && !same_axis) {
         persist_clear(&L->persist);
         L->persist_due = true;
@@ -695,14 +697,16 @@ static void lockin_run(Live* L, const sample_t* data, uint64_t first, uint64_t c
     // A batch is continuous at intervals of D capture frames. Publish at most K outputs with each block record
     // so the lossy reader's overwrite bound still holds after the processor has fallen behind.
     const uint64_t K = s->hdr->largest_write_frames;
-    std::vector<float> frames(static_cast<size_t>(n) * ch);
-    for (uint32_t i = 0; i < n; ++i) std::memcpy(&frames[static_cast<size_t>(i) * ch], L->lockin_out[i].xy, ch * sizeof(float));
+    // the frames in the buffer allocated with lockin_out (n <= lockin_out_cap, lockin_feed's bound): no allocation here
+    float* frames = L->lockin_frames;
+    for (uint32_t i = 0; i < n; ++i)
+        std::memcpy(&frames[static_cast<size_t>(i) * ch], L->lockin_out[i].xy, ch * sizeof(float));
     for (uint32_t done = 0; done < n;) {
         const uint32_t m = static_cast<uint32_t>(std::min<uint64_t>(n - done, K));
         BlockRecord rec = {ring_write_count(&s->ring), L->lockin_out[done].index, 0, m,
                            L->lockin_break_pending ? static_cast<uint32_t>(BLK_SESSION_START) : 0u};
         blocks_append(&s->blocks, &rec);
-        ring_write(&s->ring, frames.data() + static_cast<size_t>(done) * ch, m);
+        ring_write(&s->ring, frames + static_cast<size_t>(done) * ch, m);
         L->lockin_break_pending = false;
         done += m;
     }
