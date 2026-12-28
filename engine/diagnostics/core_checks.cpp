@@ -1728,6 +1728,39 @@ static void check_live() {
         check("lock-in batch too large for a lossless hold: all outputs counted as refused",
               static_cast<double>(L.lockin_refused), 100, 0);
         block_free(&held.mem);
+
+        // A batch longer than the frame buffer the outputs are copied through (kLockinWriteChunk, live.h): at the
+        // input's own rate (D = 1, one output per frame) the 48000 frames give 48000 outputs, written into a stream
+        // whose K = 2^15 exceeds the buffer, so in ceil(48000 / kLockinWriteChunk) records of at most
+        // kLockinWriteChunk frames, continuous, only the first starting a session.
+        check("lock-in output rate at the input's rate (Hz)", lockin_set_rate(live_lockin(&L), 48000.0), 48000.0, 0.0);
+        TestStream big;
+        test_stream(&big, 1 << 16, kLockinChannels, 1 << 15, 256);
+        live_lockin_stream(&L, &big.v, "test-lockin-big", 4);
+        reader_start_at(&L.reader, 0);
+        live_poll(&L);
+        check("lock-in batch over the copy buffer: outputs written (frames)",
+              static_cast<double>(ring_write_count(&big.v.ring)), 48000, 0);
+        BlockRecord gb[64];
+        bool gall = false;
+        const uint64_t ng = blocks_copy_since(&big.v.blocks, 0, gb, 64, &gall);
+        uint64_t glargest = 0, gsum = 0;
+        bool gcontinuous = true, gone_start = true;
+        for (uint64_t j = 0; j < ng; ++j) {
+            glargest = std::max<uint64_t>(glargest, gb[j].frames);
+            gsum += gb[j].frames;
+            if (j > 0 && gb[j].first_index != gb[j - 1].first_index + gb[j - 1].frames) gcontinuous = false;
+            if (((gb[j].flags & BLK_SESSION_START) != 0) != (j == 0)) gone_start = false;
+        }
+        check("lock-in batch over the copy buffer: block records",
+              static_cast<double>(gall ? ng : 0), (48000 + kLockinWriteChunk - 1) / kLockinWriteChunk, 0);
+        check("lock-in batch over the copy buffer: the largest record (frames), the buffer's size",
+              static_cast<double>(glargest), kLockinWriteChunk, 0);
+        check("lock-in batch over the copy buffer: the records' frames add up (frames)", static_cast<double>(gsum),
+              48000, 0);
+        check("lock-in batch over the copy buffer: records continuous, only the first starting a session (1 = yes)",
+              gcontinuous && gone_start ? 1.0 : 0.0, 1.0, 0.0);
+        block_free(&big.mem);
     }
     block_free(&ls.mem);
     live_free(&L);

@@ -3663,6 +3663,8 @@ The comments were written into the engine's files by five reviewers working in p
 | `dsp_comments/fix_live_lockin_buffer.py` | The lock-in stream's frames go into a buffer allocated once with the lock-in's outputs, where `lockin_run` allocated a vector at every batch; a doubled `scope_on` assignment removed. Run from the repository root. | Historical |
 | `dsp_comments/build_engine_checks.ps1` | Builds the engine and its diagnostics in the msvc-release preset with Visual Studio's tools, counts the compiler's warnings, and runs the eleven diagnostics that `build.ps1 -RunChecks` runs. Argument: `-Root`, the repository root. | Check |
 | `dsp_comments/readme_dsp_fixes.py` | These rows. Argument: this index's path. | Historical |
+| `dsp_comments/fix_live_lockin_chunk.py` | The lock-in stream's copy buffer made small and fixed, on the user's choice: kLockinWriteChunk = 4096 outputs (384 KiB) instead of 1b43e2e8's worst-case size (the input ring's capacity times 96 bytes, 50 MB at 48 kHz, 201 MB at 192 kHz), a longer batch written in parts with a block record each; with a `core_checks` check of a 48000-output batch. Run from the repository root. | Historical |
+| `dsp_comments/readme_lockin_chunk.py` | These rows. Argument: this index's path. | Historical |
 
 ## The pages in Safari (`safari_compat/`)
 

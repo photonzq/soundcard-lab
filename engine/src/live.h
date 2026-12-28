@@ -38,6 +38,16 @@ struct LiveScopeSettings {
     uint32_t max_points;  // values per channel at most; a longer trace becomes max_points / 2 min-max pairs
 };
 
+// The lock-in outputs that lockin_run copies and writes at once (live.cpp): the frame buffer it copies them through
+// holds this many, 4096 x kLockinChannels floats = 4096 x 96 bytes = 384 KiB, and a longer batch goes out in parts,
+// each with its own block record. 4096 is a design choice: a power of two well above a normal poll's batch (the
+// processing thread polls every few milliseconds, and even at the highest output rate, the input's own with one
+// output per frame, 5 ms at 192 kHz bring 960 outputs), so that a longer batch, after a stall, is the only one split,
+// while the buffer stays small whatever the rate. A buffer for the worst case, one output per frame over the whole
+// input ring as lockin_out is sized, would take the ring's capacity times 96 bytes: 50 MB at 48 kHz, 201 MB at
+// 192 kHz.
+constexpr uint32_t kLockinWriteChunk = 4096;
+
 struct Live {
     StreamViews* in;
     uint32_t channels;
@@ -81,8 +91,8 @@ struct Live {
     char lockin_name[64];
     LockinOutput* lockin_out;
     uint32_t lockin_out_cap;
-    // lockin_out_cap frames of kLockinChannels floats: a batch's outputs laid out as the lock-in stream's frames,
-    // allocated once with lockin_out so that lockin_run allocates nothing in the processing thread
+    // kLockinWriteChunk frames of kLockinChannels floats: a part of a batch's outputs laid out as the lock-in
+    // stream's frames, allocated once with lockin_out so that lockin_run allocates nothing in the processing thread
     float* lockin_frames;
     bool lockin_break_pending;  // the next block of the lock-in stream starts a session
     uint64_t lockin_last_snapshot;
