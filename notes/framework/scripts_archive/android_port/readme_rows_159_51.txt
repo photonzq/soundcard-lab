@@ -1,0 +1,2 @@
+| `android_port/section159_51.md` | Plan Section 159.51 as committed, inserted by `insert_subsection159.py`: the E2x2 on the test phone at 48 kHz only, why the rate lists know no other rate on Android, what Android tells and allows (`getSampleRates`, MMAP, the bit-perfect mixer of API 34), the choices for the user, and the mDNS outcome line missing from the logs. | Historical |
+| `android_port/readme_rows_159_51.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
