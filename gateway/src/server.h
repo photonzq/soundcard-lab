@@ -105,6 +105,10 @@ void server_route(const char* pattern, RouteHandler handler);
 void http_send(mg_connection* conn, int status, const char* content_type, const std::string& body,
                const char* extra_headers = nullptr);
 void http_send_file(mg_connection* conn, const std::string& path, const char* extra_headers = nullptr);
+// A file of the data folder as a download, streamed, with HEAD, Last-Modified, an entity tag and one byte range (206,
+// 416): the gateway's own, since its CivetWeb is built without file access (server.cpp). Returns the status it sent.
+int http_send_download(mg_connection* conn, const std::string& path, const char* content_type,
+                       const char* extra_headers = nullptr);
 void http_not_found(mg_connection* conn);
 std::string http_body(mg_connection* conn);  // the request's body (POST)
 std::string http_query(mg_connection* conn, const char* name);  // a query parameter, "" if absent

@@ -11,17 +11,33 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(ENGINE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../engine/src")
 set(WEB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../frontend/web")
 
-# CivetWeb (MIT licence): HTTP, files and WebSocket, without TLS, CGI, Lua or server-side includes. One local change:
-# the option tcp_notsent_lowat (README.md, "CivetWeb"). USE_IPV6 builds in its IPv6 listening, which the gateway uses
-# only when asked (--ipv6 or an IPv6 address in --host; src/listen_address.h).
+# CivetWeb (MIT licence): HTTP and WebSocket, without TLS, CGI, Lua, server-side includes or access to files. Local
+# changes in README.md, "CivetWeb". USE_IPV6 builds in its IPv6 listening, which the gateway uses only when asked
+# (--ipv6 or an IPv6 address in --host; src/listen_address.h). NO_FILES and NO_FILESYSTEMS (notes/framework/
+# framework_plan.md, Section 168) leave out everything of CivetWeb that reaches files: the mapping of addresses to a
+# document root with WebDAV, the authentication by password files (these two hold CivetWeb's uses of MD5 in a server
+# without TLS), the directory listings, the log files and mg_send_file; the gateway sends its files itself
+# (src/server.cpp: http_send_file for the pages, http_send_download for the data folder's files).
 add_library(civetweb STATIC third_party/civetweb/civetweb.c)
 target_include_directories(civetweb PUBLIC third_party/civetweb)
-target_compile_definitions(civetweb PUBLIC NO_SSL USE_WEBSOCKET NO_CGI NO_CACHING USE_IPV6)
+target_compile_definitions(civetweb PUBLIC NO_SSL USE_WEBSOCKET NO_CGI NO_CACHING USE_IPV6 NO_FILES NO_FILESYSTEMS)
+# Without file access CivetWeb has no error log file and no access log file, and takes both functions from outside:
+# civetweb_local/external_mg_cry_internal_impl.inl and external_log_access.inl, its own functions without the files,
+# so that its error messages still reach the gateway's log_message callback.
+target_compile_definitions(civetweb PRIVATE MG_EXTERNAL_FUNCTION_mg_cry_internal_impl MG_EXTERNAL_FUNCTION_log_access)
+target_include_directories(civetweb PRIVATE civetweb_local)
 if(MSVC)
     target_compile_options(civetweb PRIVATE /W0)
     target_compile_definitions(civetweb PRIVATE _CRT_SECURE_NO_WARNINGS)
+    # /O2 puts each function in its own section (/Gy), and a release link drops those that nothing calls (/OPT:REF)
 else()
     target_compile_options(civetweb PRIVATE -w)
+    # Each function and datum in its own section, and every program or library that links CivetWeb links with
+    # --gc-sections, which drops the sections that nothing calls: what NO_FILESYSTEMS leaves of CivetWeb that the
+    # gateway never calls (its public mg_md5 and the MD5 behind it, the functions that write password files) is then
+    # not in the gateway at all, as with MSVC (Section 168).
+    target_compile_options(civetweb PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(civetweb INTERFACE "LINKER:--gc-sections")
 endif()
 
 # yyjson (MIT licence): JSON reading and writing.

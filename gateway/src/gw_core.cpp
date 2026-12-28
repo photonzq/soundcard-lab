@@ -394,13 +394,24 @@ static void close_devices() {
     G->devices_name.clear();
 }
 
+// Whether this gateway has found an engine since it started.
+static bool g_engine_seen = false;
+
 static void connect_engine() {
     char err[160];
     EngineLink* e = engine_connect("gateway", err, sizeof(err));
     if (e == nullptr) {
-        gw_set_status(std::string("no engine running (") + err + ")", "error");
+        // Before any engine has been found, a missing directory is the start itself: the launcher starts the gateway
+        // once its engine holds the instance's lock, before the engine has opened its devices and published its
+        // directory, or no engine was started. Said as a warning in the user's words, not as an error
+        // (framework_plan.md, Section 161.6); once an engine has been found, a missing directory means it has gone.
+        if (!g_engine_seen && std::string(err) == "no engine directory")
+            gw_set_status("engine seems not started", "warning", err);
+        else
+            gw_set_status(std::string("no engine running (") + err + ")", "error");
         return;
     }
+    g_engine_seen = true;
     gw_set_engine(std::shared_ptr<EngineLink>(e, engine_close));
     uint64_t n = engine_event_count(e);
     G->event_next = n > 30 ? n - 30 : 0;

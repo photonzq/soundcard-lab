@@ -27,12 +27,16 @@ static bool regularised_divide(double* X, const double* Y, uint32_t n_fft, doubl
     double xmax = 0.0;
     for (size_t k = 0; k < bins; ++k) xmax = std::fmax(xmax, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
     if (!(xmax > 0.0 && std::isfinite(xmax))) return false;
-    // Frequency-domain Tikhonov-regularised (Wiener) deconvolution for swept-sine and periodic stimuli
-    // (cf. A. Farina, "Simultaneous Measurement of Impulse Response and Distortion with a Swept-Sine Technique", 108th
-    // AES Convention, 2000, Preprint 5093; A. Novak, P. Lotton & L. Simon, "Synchronized Swept-Sine: Theory,
-    // Application, and Implementation", J. Audio Eng. Soc. 63(10), 786-798, 2015, doi:10.17743/jaes.2015.0071;
-    // open-source counterpart: pyfar `regularized_spectrum_inversion` / `deconvolve`,
-    // https://github.com/pyfar/pyfar/blob/main/pyfar/dsp/dsp.py).
+    // Frequency-domain Tikhonov-regularised deconvolution, as pyfar's `regularized_spectrum_inversion` with
+    // `deconvolve` (https://github.com/pyfar/pyfar/blob/main/pyfar/dsp/dsp.py; its docstring's
+    // S^-1 = S* / (S* S + eps), citing O. Kirkeby & P. A. Nelson, J. Audio Eng. Soc. 47(7), 1999): the same eps, a
+    // fraction of max|X|^2, with 1 outside the band. pyfar's defaults differ in two ways: 1e-10 inside the band (1e-8
+    // here), and a raised-cosine cross-fade over the half octave outside each edge (a step at the edges here). pyfar
+    // marks both functions for deprecation in 0.10.0 in favour of RegularizedSpectrumInversion. The stimuli whose
+    // responses it divides out are those of A. Farina, "Simultaneous Measurement of Impulse Response and Distortion
+    // with a Swept-Sine Technique", 108th AES Convention, 2000, Preprint 5093, and A. Novak, P. Lotton & L. Simon,
+    // "Synchronized Swept-Sine: Theory, Application, and Implementation", J. Audio Eng. Soc. 63(10), 786-798, 2015,
+    // doi:10.17743/jaes.2015.0071; the two papers are cited for the stimuli, not for this division.
     // Solves per bin: min_H |X H - Y|^2 + eps |H|^2 -> H = Y conj(X) / (|X|^2 + eps). In the noiseless case Y = H_true X,
     // the result is H_true times |X|^2/(|X|^2 + eps). Weak reference bins shrink toward zero, and the
     // higher penalty outside the requested band suppresses those bins without a hard frequency cut.

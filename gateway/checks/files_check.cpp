@@ -9,6 +9,8 @@
 //      downloads of a snapshot; then the two reply lines, the Snapshots panel's files.message and the data folder's
 //      files.folder_message (the deletions), their levels and their tags by the requesting page, one line left alone
 //      by a reply on the other (the reference's deletion steps were edited by hand for this split, ui_audit.md FIL-10);
+//      the downloads of the data folder's files with one byte range, If-Range and HEAD (server.cpp,
+//      http_send_download), on a file whose name is not ASCII;
 //   3. calexport on synthetic traces of every kind through stand-in calibrations, Python's float text and the CSV's
 //      refusal of values that are not finite;
 //   4. the lock-in history ring, the length limits through the lock-in part's page message, and the state's fields.
@@ -24,6 +26,7 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -218,14 +221,23 @@ static void check_text_numbers(const std::string& name, const std::string& v, co
 struct Reply {
     int status = 0;
     std::string body, attachment;
+    std::map<std::string, std::string> headers;  // by name as sent
 };
 
-static Reply http(int port, const char* method, const std::string& path) {
+// A reply header, "" when absent.
+static std::string header(const Reply& r, const char* name) {
+    const auto it = r.headers.find(name);
+    return it == r.headers.end() ? std::string() : it->second;
+}
+
+// A request with headers, each line ending in CRLF, added to the request's own.
+static Reply http(int port, const char* method, const std::string& path, const std::string& headers = "") {
     char err[160] = {};
     Reply out;
     mg_connection* c = mg_download("127.0.0.1", port, 0, err, sizeof(err),
-                                   "%s %s HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                                   method, path.c_str());
+                                   "%s %s HTTP/1.0\r\nHost: localhost\r\n%s"
+                                   "Content-Length: 0\r\nConnection: close\r\n\r\n",
+                                   method, path.c_str(), headers.c_str());
     if (!c) {
         std::printf("HTTP request failed: %s\n", err);
         return out;
@@ -233,9 +245,11 @@ static Reply http(int port, const char* method, const std::string& path) {
     const mg_response_info* info = mg_get_response_info(c);
     if (info) {
         out.status = info->status_code;
-        for (int i = 0; i < info->num_headers; ++i)
+        for (int i = 0; i < info->num_headers; ++i) {
+            out.headers[info->http_headers[i].name] = info->http_headers[i].value;
             if (std::strcmp(info->http_headers[i].name, "Content-Disposition") == 0)
                 out.attachment = info->http_headers[i].value;
+        }
     }
     char data[8192];
     int n;
@@ -1634,6 +1648,56 @@ static void check_data_files(int port, const std::string& data) {
     check_text("a download of one (HTTP status, content)", std::to_string(got.status) + " " + got.body, "200 1\n");
     check_int("a download from a folder of the program's: HTTP status",
               http(port, "GET", "/api/data/file/presets/bench.json").status, 404);
+    // A download as the gateway sends it (server.cpp, http_send_download; framework_plan.md, Section 168): one byte
+    // range (RFC 9110, Section 14), If-Range and HEAD, on a file whose name is not ASCII (a u with diaeresis and a
+    // sharp s, in UTF-8), which Windows opens by its wide name. The status, the body and Content-Range, each after a
+    // space.
+    {
+        const std::string rname = "Gr\xC3\xBC\xC3\x9F" "e range.bin";
+        const std::string rpath = path_join(path_join(data, "sounds"), rname);
+        std::string werr;
+        check_int("a file for the ranges written (1 = yes)", write_text(rpath, "0123456789abcdef", &werr) ? 1 : 0, 1);
+        const std::string url = "/api/data/file/sounds/" + url_encode(rname);
+        const Reply whole = http(port, "GET", url);
+        check_text("a download: status, body, Accept-Ranges, Content-Length",
+                   std::to_string(whole.status) + " " + whole.body + " " + header(whole, "Accept-Ranges") + " " +
+                       header(whole, "Content-Length"),
+                   "200 0123456789abcdef bytes 16");
+        const std::string etag = header(whole, "ETag"), modified = header(whole, "Last-Modified");
+        check_int("  it carries an entity tag, Last-Modified and Date (1 = all)",
+                  !etag.empty() && !modified.empty() && !header(whole, "Date").empty() ? 1 : 0, 1);
+        const auto ranged = [&](const std::string& headers) {
+            const Reply r = http(port, "GET", url, headers);
+            return std::to_string(r.status) + " " + r.body + " " + header(r, "Content-Range");
+        };
+        const char* const cases[][2] = {
+            {"bytes=2-5", "206 2345 bytes 2-5/16"},
+            {"bytes=10-", "206 abcdef bytes 10-15/16"},
+            {"bytes=-3", "206 def bytes 13-15/16"},
+            {"bytes=12-100", "206 cdef bytes 12-15/16"},
+            {"BYTES=0-0", "206 0 bytes 0-0/16"},
+            {"bytes=16-", "416  bytes */16"},
+            {"bytes=-0", "416  bytes */16"},
+            {"bytes=5-2", "200 0123456789abcdef "},
+            {"bytes=0-1,4-5", "200 0123456789abcdef "},
+            {"items=0-1", "200 0123456789abcdef "},
+        };
+        for (const auto& c : cases)
+            check_text(std::string("  Range: ") + c[0], ranged(std::string("Range: ") + c[0] + "\r\n"), c[1]);
+        check_text("  Range with If-Range of its entity tag", ranged("Range: bytes=2-5\r\nIf-Range: " + etag + "\r\n"),
+                   "206 2345 bytes 2-5/16");
+        check_text("  Range with If-Range of another tag", ranged("Range: bytes=2-5\r\nIf-Range: \"0-0\"\r\n"),
+                   "200 0123456789abcdef ");
+        check_text("  Range with If-Range of a date", ranged("Range: bytes=2-5\r\nIf-Range: " + modified + "\r\n"),
+                   "200 0123456789abcdef ");
+        const Reply head = http(port, "HEAD", url), head_ranged = http(port, "HEAD", url, "Range: bytes=2-5\r\n");
+        check_text("  HEAD, without and with a Range: status, body, Content-Length, Content-Range",
+                   std::to_string(head.status) + " " + head.body + " " + header(head, "Content-Length") + " | " +
+                       std::to_string(head_ranged.status) + " " + header(head_ranged, "Content-Length") + " " +
+                       header(head_ranged, "Content-Range"),
+                   "200  16 | 200 16 ");
+        path_unlink(rpath);
+    }
     handle_from(6, R"({"type": "files", "action": "delete_file", "name": "sounds/tone 1.csv"})");
     check_line("Delete of one", "folder_message", "folder_level", "Deleted sounds/tone 1.csv.", "ok", "6");
     check_int("  the file is gone (1 = gone)", path_exists(path_join(path_join(data, "sounds"), "tone 1.csv")) ? 0 : 1, 1);

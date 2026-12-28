@@ -1486,8 +1486,7 @@ int files_download_route(mg_connection* conn, void*) {
         http_send(conn, 404, "text/plain; charset=utf-8", "no such file in the data folder");
         return 404;
     }
-    mg_send_mime_file2(conn, p.c_str(), mime_type(p), attachment(path_name(p)).c_str());
-    return 200;
+    return http_send_download(conn, p, mime_type(p), attachment(path_name(p)).c_str());
 }
 
 // ---- the user's files of the data folder (framework_plan.md, Section 86.18; interfaces.md, Section 8.2) ----------------
@@ -1540,8 +1539,7 @@ int data_file_route(mg_connection* conn, void*) {
         http_send(conn, 404, "text/plain; charset=utf-8", error.empty() ? "no such file in the data folder" : error);
         return 404;
     }
-    mg_send_mime_file2(conn, p.c_str(), mime_type(p), attachment(path_name(p)).c_str());
-    return 200;
+    return http_send_download(conn, p, mime_type(p), attachment(path_name(p)).c_str());
 }
 
 // An uploaded file's name as the data folder keeps it: ASCII letters, digits, spaces, dots, hyphens and underscores,

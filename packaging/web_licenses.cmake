@@ -81,11 +81,11 @@ function(scm_web_readme from to names with_fftw with_asio with_pffft for_android
             if(NOT with_fftw AND NOT with_asio)
                 set(block "No component under the GNU General Public License is linked into this build: the program's own licence\n(soundcardlab-LICENSE.txt) and the licences of the components above apply, each to its part.")
             elseif(NOT with_fftw)
-                set(block "Because the engine is linked with the ASIO SDK under its GPLv3 option, the package as a whole is distributed under\nthe GNU General Public License, version 3 (GPL-3.0.txt): anyone who passes it on must do so under the GPL and\nmake the corresponding source code available, as the GPL describes. The program's own code keeps its licence\n(soundcardlab-LICENSE.txt), which permits this combination.")
+                set(block "Because the engine is linked with the ASIO SDK under its GPLv3 option, the package as a whole is distributed under\nthe GNU General Public License, version 3 (GPL-3.0.txt): anyone who passes it on must do so under the GPL and\nmake the corresponding source code available, as the GPL describes.")
             endif()
         elseif(block MATCHES "^The Windows programs are linked with")
             if(for_android)
-                set(block "The Android libraries are linked with LLVM's libc++, statically, under the Apache License 2.0 with LLVM\nExceptions, whose exception asks for no notice for the parts that a program's object code embeds.")
+                set(block "The Android app's libraries are linked with LLVM's libc++ (the NDK's c++_static), statically, under the\nApache License 2.0 with LLVM Exceptions<scm-semicolon> the C library and the other system libraries they use (AAudio, zlib and the\nlike) are the phone's own and do not come with the app.")
             endif()
         elseif(block MATCHES "^[A-Za-z0-9_.+-]+\\.(txt|md)( |\n|$)")
             string(REPLACE "\n" ";" lines "${block}")
@@ -179,8 +179,8 @@ function(scm_web_licences dest src with_hdf5 with_fftw with_zlibng with_asio wit
     endif()
     file(WRITE "${dest}/index.html"
          "<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>Licences</title></head>\n<body>\n"
-         "<h1>Licences</h1>\n<p>The program and the components it contains, each under its own licence; "
-         "README.txt says which is which.</p>\n<ul>\n${items}</ul>\n</body>\n</html>\n")
+         "<h1>Licences</h1>\n<p>Below are the licences of this program and of the parts it includes. "
+         "README.txt explains which licence covers which part.</p>\n<ul>\n${items}</ul>\n</body>\n</html>\n")
 endfunction()
 
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)

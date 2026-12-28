@@ -44151,6 +44151,44 @@ No check starts two launchers in the same instant, which the lock answers with e
 holds however the first copy's Page line and its engine's entry fall, since the second launcher finds instance 1's lock
 taken at the first engine's first step.
 
+### 161.6 The gateway starts before the engine's directory, so a normal start logs "no engine running" once
+
+The user asked whether the start's console line `[gateway] status (error): no engine running (no engine directory)`
+is expected. It is, as the start is built, and it is harmless when `[gateway] status (ok): engine found` follows. The
+launcher starts the gateway as soon as its engine holds the instance's lock (`wait_claim` in `launcher/launcher.cpp`),
+which is the engine's first step (`plat_init` in `engine/apps/engine_main.cpp`; before the user's choice A in 161.4 the
+launcher did not wait at all). The engine then loads the FFT wisdom, opens its capture and render streams and makes its
+mappings, and only then publishes its directory (`engine_dir_publish`), printing `directory:`, `control:` and
+`commands:`. The gateway looks for the engine at the first pass of its loop and then once a second (`connect_engine` in
+`gateway/src/gw_core.cpp`). A look that finds no directory sets the status "no engine running (no engine directory)"
+at the level `error`, which the gateway logs once, as it logs every change of its status; the look that finds the
+directory logs "engine found". The gap is the engine's own start, the wisdom and the devices: within a second or two
+as a rule, longer for a device that is slow to open. A page opened within it shows the status in the error colour until
+the engine is found. The line is a fault only when "engine found" never follows; the engine's own lines in the same
+console then say why it stopped.
+
+Three ways to treat it, for the user's choice:
+
+- **A. Leave it as it is.** The line is a true account of the gateway's first look, and the next status line ends it.
+- **B. The gateway calls a miss in its first seconds a wait.** While no engine has been found in the first 10 s after
+  the gateway's start (the launcher's own wait, `kClaimSeconds`), the status reads "waiting for the engine to start" at
+  the level `ok`; "no engine running" stays an error after those seconds, and when a running engine is lost. A normal
+  start then shows no error in the console or on the page; a gateway started on its own, without an engine, says the
+  error 10 s later than it does now.
+- **C. The launcher waits for the engine's directory, not only its lock.** The gateway then finds the engine at its
+  first look, but the page comes up only once the devices are open, and the launcher needs a limit of its own for an
+  engine that never publishes its directory, such as one whose device does not open.
+
+**The user's choice, as built** in `dece5e45`: "just say engine seems not started, not as an error". Until the gateway has
+found an engine, a look that finds no engine directory sets the status "engine seems not started" at the level
+`warning`, with "no engine directory" as its detail (`connect_engine` in `gateway/src/gw_core.cpp`), so that a normal
+start logs `[gateway] status (warning): engine seems not started` and then `[gateway] status (ok): engine found`. A page
+shows the status in the caution colour, not the error colour; a status of the level `ok` it would not show at all.
+Once an engine has been found, a missing directory means that the engine has gone, and the gateway says "no engine
+running (no engine directory)" as an error, as it does for the other failures to connect. The gateway builds on Windows
+with no compiler warning. No check runs the gateway's own loop, which would find any engine running on the computer and
+attach to it, so the new status is checked by reading the code.
+
 ## 162. The spectrogram's levels need only 16 bits: half the bytes on the link and in memory, and no colour changes
 
 The user asked whether the spectrogram's levels, or the arithmetic that turns them into colours, could use a lower
@@ -45252,3 +45290,446 @@ zlib-ng's. Every text compared was byte for byte its source, the renamed Markdow
 its own with PFFFT, as the Android build will call it, wrote the app's 11 texts and the index, PFFFT's licence
 byte for byte. Both package checks now expect the folder's index, its README and CivetWeb's renamed text, and the
 Windows check also expects the ASIO SDK's licence there. No package was built or run for this change.
+
+## 167. The citations in the DSP code's comments, checked against the papers and the code they name
+
+Three commits on main, a39b2600, a8e2a7f2 and 8a355c19, added citations to the comments of the engine's and the
+gateway's signal-processing code: papers, standards, books, and open-source files said to implement the same
+algorithm. a39b2600 also replaced several written constants by their computation. The commit messages call the
+citations verified. The user asked for an independent check of each one: whether the bibliographic data are right,
+whether the algorithm in the repository matches the cited implementation, and, for a39b2600, whether each computed
+constant equals the one it replaced. The user then asked that the imprecise citations be fixed. The check also covers
+the references that the FRA minimum-phase commits of the day before (46dd81e9, 430906b9, 6bb6f591, b1666f04 and
+49bd76ca) put into `gateway/src/fra_calc.cpp`, because 8a355c19 edits that block too.
+
+### 167.1 Each claim was read against its source, not against the comment's summary of it
+
+The bibliographic data of the fifteen cited works that have a DOI were taken from Crossref, with no personal data in
+the requests. All fifteen match in authors, title, journal, volume, issue, pages and year. The cited open-source files
+were fetched from their main branches and read function by function:
+
+- pyroomacoustics `experimental/localization.py` and `experimental/rt60.py`;
+- pyfar `dsp/dsp.py` and pyrato `edc.py`;
+- QD's `include/qd/inline.h` and `dd_inline.h`;
+- GSL's `linalg/svd.c`, Reference-LAPACK's `dgesvj.f`, `dgsvj0.f` and `dlahqr.f`, and EISPACK's `hqr.f`;
+- SciPy's `linalg/_matfuncs.py` and `signal/_filter_design.py`;
+- S. Vigna's `splitmix64.c`.
+
+Books and papers were read wherever the cited page could be reached:
+
+- Abramowitz and Stegun's p. 887, from a page scan, and the start of Table 25.4, from the Internet Archive's text of
+  the 1968 printing;
+- Bode's Chapter XIV, from the Internet Archive's text of the Digital Library of India's scan of the 1945 edition;
+- the SplitMix paper's Fig. 16 on p. 465, Åström and Murray's chapter PDF (v3.1.5), Bechhoefer's arXiv version, and
+  Ogita, Rump and Oishi's preprint;
+- the contents list of IEC 61672-1:2013, from VDE's preview.
+
+Web pages were read too: the AIJ benchmark A-21, DLMF §3.5, the two arXiv abstracts, Stafford's post, D. H. Bailey's
+software page, and the MATLAB, SciPy and REW pages. The AES e-library and Ingenta refuse automated reading, so their
+records were taken from search results. The constants were recomputed in double precision and compared with SciPy
+(`scripts_archive/citation_check/constants_check.py`).
+
+### 167.2 The constants a39b2600 computes equal the old ones, except two that were wrong
+
+$\sqrt{2}$ and $1/\sqrt{17}$, now computed at startup, are bit for bit the literals they replaced. The 4-point
+Gauss–Legendre nodes and weights from the closed forms $x = \pm\sqrt{(15 \mp 2\sqrt{30})/35}$ and
+$w = (18 \pm \sqrt{30})/36$ differ from the old literals by at most one unit in the last place. The closed forms round
+to the double nearest the exact value except for the inner weight, which lands one unit above it; the old literals had
+the inner node and the outer weight one unit off. The ENBW factors $1/4$, $1/8$, $3/32$ and $5/64$ are exact and
+unchanged.
+
+The A-weighting poles from Annex E's expressions are 20.59899706, 107.65264864, 737.86223074 and 12 194.21714800 Hz.
+The constants 20.598997, 107.65265, 737.86223 and 12 194.217 are those values to eight significant figures: the largest
+relative difference is $1.3\times10^{-8}$, which moves the normalised weighting by at most $1.5\times10^{-7}$ dB from
+10 Hz to 20 kHz.
+
+The lock-in's settling factors are the exception. The time for $n$ cascaded first-order sections to reach 99 % of a
+step, counted in time constants, is the 0.99 quantile of the Erlang($n$, 1) distribution. SciPy's `gamma.ppf(0.99, n)`
+gives 4.605170185988, 6.638352067994, 8.405946914885 and 10.045117514832 for $n = 1$ to 4, and the Newton solution
+that a39b2600 put in agrees with these within $2\times10^{-15}$. The old literals for three and four poles,
+8.405947762 and 10.04512069, were $8.5\times10^{-7}$ and $3.2\times10^{-6}$ too large: at those times the step
+response stands at $1 - 0.0099999933$ and $1 - 0.0099999767$ instead of $1 - 0.01$. So a39b2600 shortened the
+reported settling time for three and four poles by $1.0\times10^{-7}$ and $3.2\times10^{-7}$ of itself. Its message
+does not mention this correction. No user will see it at the displayed precision.
+
+The other numbers in the new comments hold:
+
+- $10\log_{10}2 = 3.0102999566$ dB, and $10^{-3.0103/20}$ differs from $1/\sqrt{2}$ by $5\times10^{-9}$ of itself.
+  Keeping 3.0103 is needed: `gateway/checks/gen_check.cpp` compares `gfd_gaussian_sigma` to $10^{-10}$ with values
+  from `frontend/scm_client/input_filter.py`, which uses $10^{-3.0103/20}$.
+- The speech-shaped noise's band-pass peaks at $\sqrt{150 \cdot 500} = 273.86$ Hz.
+- The exceptional shift's quadratic $\lambda^2 - \tfrac{3}{2} s\lambda + s^2$ has the roots $(3 \pm j\sqrt{7})s/4$,
+  of modulus $s$.
+- The matrix exponential's Taylor remainder at $\lVert A\rVert \le 1/4$ is $7.2\times10^{-22}$. Its leading term is
+  $(1/4)^{15}/15! = 7.1\times10^{-22}$.
+- SplitMix64's increment 0x9E3779B97F4A7C15 is $\lfloor 2^{64}/\varphi \rfloor$.
+
+### 167.3 Eleven of the twenty-nine claims hold, fourteen were imprecise and four were wrong
+
+Table 391 lists each claim, what was read for it, the verdict and the outcome. A claim counts as imprecise when it names
+a counterpart as "the implementation" although that counterpart differs in settings or in method, or when it cites a
+correct paper for something the paper is not about. Four claims were wrong: the SplitMix64 attribution, the salts
+called odd, the masking table's lower limit of 46 dB, and Bode's section and equation number. Every imprecise or
+wrong comment was corrected. No line of code changed.
+
+| # | Code | Claim | Read | Verdict | Outcome |
+|---|---|---|---|---|---|
+| 1 | `correlation.cpp`, GCC-PHAT | Knapp & Carter, IEEE Trans. ASSP 24(4), 320–327, 1976 | Crossref | Holds | None |
+| 2 | same | pyroomacoustics `tdoa(..., phat=True)` as the implementation | `localization.py` | Imprecise: it divides the two spectra of one record by their magnitudes, averages nothing and does not guard empty bins; this equals $G_{ab}/\lvert G_{ab}\rvert$ only for one record | Corrected |
+| 3 | `fra.cpp`, regularised division | Farina 2000 and Novak et al. 2015 for the division, called "(Wiener)" | Crossref; the AES record of preprint 5093 | Imprecise: the citations are right but are about the stimuli; a fixed fraction of $\max\lvert X\rvert^2$ makes the division Tikhonov's, not Wiener's | Corrected |
+| 4 | same | pyfar `regularized_spectrum_inversion` and `deconvolve` | `dsp.py` | Imprecise: the same formula, the same normalisation to $\max\lvert X\rvert^2$ and 1 outside the band; pyfar's default is $10^{-10}$ inside (here $10^{-8}$) with a half-octave raised-cosine fade beyond each edge (here a step), and both functions are marked for deprecation in pyfar 0.10.0 | Corrected |
+| 5 | `generator.cpp` and `fra_calc.cpp`, Gauss–Legendre | A&S "§25.4.29 (p. 887)" and Table 25.4 (p. 916); DLMF §3.5(v) "Gaussian Quadrature" | Page scans; DLMF | Imprecise: 25.4.29 is a formula number, on p. 887, with these weights; Table 25.4 starts on p. 916; DLMF's heading is "Gauss Quadrature" (Eq. 3.5.21) | Corrected |
+| 6 | `generator.cpp`, `mix64` | SplitMix64 of Steele, Lea & Flood 2014 with Stafford's Mix13 | The paper, Fig. 16, p. 465; `splitmix64.c`; Stafford's post | Wrong: the paper's mix64 is MurmurHash3's finaliser (shifts 33) and Mix13 is only its mix64variant13 for new gammas; the function is line for line Vigna's `splitmix64.c` `next()` | Corrected |
+| 7 | same, pink rows | "odd 64-bit domain salts" | The code | Wrong: $(k+1) \cdot$ 0xD6E8FEB86659FD93 is even for the eight odd $k$ | Corrected |
+| 8 | same, speech-shaped noise | First-order 150 Hz high-pass and 500 Hz low-pass, peak at 274 Hz, distinct from Table A.4 (Section 106.2) | The code; Section 106.2 | Holds | None |
+| 9 | `lockin.cpp`, settling | The Erlang quantile; SciPy `gamma.ppf(0.99, n)` | SciPy | Holds; the old literals were wrong (Section 167.2) | None |
+| 10 | same, ENBW | $\Gamma(n - \tfrac{1}{2})/(4\sqrt{\pi}\,\Gamma(n)\,\tau)$ | Recomputed | Holds | None |
+| 11 | `meters.cpp` and `measure.cpp` | IEC 61672-1:2013 Annex E "Analytical expressions for frequency-weightings C, A, and Z"; clause 5.8, F and S | The standard's contents list | Holds | None |
+| 12 | same | "The printed Annex E nominal values" | Recomputed (Section 167.2) | Imprecise: Annex E's text was not available; the constants are the expressions' values to eight figures | Corrected |
+| 13 | `genfilter_design.cpp` and `input_filter.cpp` | −3.0103 dB kept for parity with the reference tables | `gen_check.cpp`; `input_filter.py` | Holds | None |
+| 14 | `pz_fit.cpp`, `hqr` | Martin, Peters & Wilkinson 1970; EISPACK HQR and LAPACK DLAHQR with DAT1 = 3/4, DAT2 = −7/16 | Crossref; `hqr.f`; `dlahqr.f` | Imprecise: the code is EISPACK's `hqr.f` line for line; DLAHQR keeps the constants but takes the shift every 10 iterations since the last deflation, at the block's bottom or top | Corrected |
+| 15 | `sti.cpp`, constants | IEC 60268-16:2020 Tables A.1, A.3 and A.4 via AIJ A-21 | A-21 | Holds: every value | None |
+| 16 | same, masking | Table A.2 "piecewise-linear across [46, 63), ..." | A-21 | Wrong: the table has no lower limit and neither has the code; the values at 63 and 67 dB come from the formulas, not from the table | Corrected |
+| 17 | `filter_design.cpp`, `campos_zeros` | Campos & Calderón, arXiv:1105.0957; the SciPy port; "O(1/n^2)-accurate" | The abstract; `_filter_design.py` | Imprecise: the port is line for line; the abstract states O(1/n^2) convergence for a fixed root index | Corrected |
+| 18 | same, double-double | QD `two_sum` and `two_prod` in `dd_inline.h`; Knuth §4.2.2 Theorem B; Dekker 1971 for the FMA product | `inline.h` and `dd_inline.h`; Ogita, Rump & Oishi 2005; Crossref | Imprecise: both functions are in `inline.h`; the FMA product is Ogita, Rump & Oishi's TwoProductFMA (Algorithm 3.5), and Dekker's product works by splitting; Theorem B rests on secondary sources | Corrected |
+| 19 | same | "Plain double loses ~3 digits near n = 8" | No measurement | Imprecise: added without a measurement; the earlier comment's "about 1e-13 off" is restored | Corrected |
+| 20 | same, Aberth | Aberth 1973; a port of SciPy's `_aberth` | Crossref; `_filter_design.py` | Imprecise: the step is SciPy's, but SciPy iterates on $e^{1/x}K_{n+1/2}(1/x)$ and raises an error after 50 iterations; Ehrlich 1967 added | Corrected |
+| 21 | `lsq_trf.cpp`, TRF | Branch, Coleman & Li 1999 | Crossref | Holds | None |
+| 22 | same, Jacobi | Hestenes 1958; GSL and LAPACK as implementations | Crossref; `svd.c`; `dgsvj0.f` | Imprecise: GSL is Nash's sorting variant with half-angle formulas; LAPACK shares the tangent formula but pivots and uses other tolerances; Rutishauser's title and DOI added; the overflow bound restated as 1.3e154 | Corrected |
+| 23 | `pz_fit.cpp`, `mat_expm` | Moler & Van Loan 2003, Method 3; SciPy `expm` as the counterpart; "14-term" | Crossref; the paper; `_matfuncs.py` and `_matfuncs_expm.c` | Imprecise: Method 3 is scaling and squaring (the paper's Section 3); SciPy uses Al-Mohy & Higham's Padé algorithm, now in C; the series has 15 terms (degree 14) | Corrected (Section 167.6) |
+| 24 | same, step response | Van Loan 1978, the block exponential | Crossref; the code | Holds | None |
+| 25 | `room_acoustics.cpp`, Lundeby | Acustica 81(4), 344–355, 1995; pyrato `intersection_time_lundeby` | A search record; `edc.py` | Imprecise: the same steps with other settings (first window, fit ranges, stop rule) | Corrected |
+| 26 | same, Schroeder | JASA 37(3), 409–412, 1965; pyrato `energy_decay_curve_truncation`; pyroomacoustics `measure_rt60` | Crossref; `edc.py`; `rt60.py` | Imprecise: the compensated curve is pyrato's `energy_decay_curve_lundeby`, whereas `energy_decay_curve_truncation` has no compensation and pyroomacoustics integrates the whole record | Corrected |
+| 27 | `ts_params.cpp` | Thiele 1971, Parts I and II; Small 1972 | AES records via search | Holds for Part I, 19(5), 382–392, and for Small, 20(5), 383–395; Part II's 19(6), 471–483 not confirmed | None |
+| 28 | `fra_calc.cpp`, Bode | Bode 1945, Ch. XIV, §14.7, Eq. (14-14), p. 313 | The 1945 scan's text | Wrong: the integral is Eq. (14-11) in §14.5, p. 313; Eq. (14-14) on p. 316 is the phase of a single step | Corrected |
+| 29 | same, the rest | FBS v3.1.5 §10.4, p. 10-19, Eqs. (10.9)–(10.10); Bechhoefer 2011; `genphase`, SciPy and pyfar `minimum_phase`, REW | The PDF; arXiv; the pages | Holds; Bechhoefer's DOI and equations added | Corrected |
+
+*Table 391. The citations of the DSP code's comments, each read against its source: the claim, what was read, the
+verdict, and what was done (sources in Section 167.1; the corrected comments in the files of the first column).*
+
+### 167.4 Five points rest on what could not be read
+
+Five points could not be confirmed against a primary source, and the corrected comments now say so where it matters:
+
+- Knuth's TwoSum as Theorem B of §4.2.2: the book was not seen. Ogita, Rump and Oishi credit TwoSum to Knuth (their
+  Algorithm 3.1), and other sources name Theorem B.
+- The digits Annex E of IEC 61672-1 prints: only the contents list was available.
+- The pages of Thiele's Part II.
+- Kirkeby and Nelson's 1999 paper, which pyfar cites for its formula.
+- The contents of Rutishauser's, Farina's and Novak's papers beyond their records. Farina and Novak are now cited only
+  for the stimuli.
+
+### 167.5 What changed
+
+Comment lines changed in `engine/src/correlation.cpp`, `fra.cpp`, `generator.cpp` and `meters.cpp`, and in
+`gateway/src/filter_design.cpp`, `fra_calc.cpp`, `lsq_trf.cpp`, `measure.cpp`, `pz_fit.cpp`, `room_acoustics.cpp` and
+`sti.cpp`. The diff holds no other line, so the build and the runnable package need no refresh. The scripts that
+fetched the sources and recomputed the numbers are in `scripts_archive/citation_check/`.
+
+### 167.6 The Taylor exponential is less accurate than SciPy's, by up to 700 times in the matrix, but no step response shows it
+
+The user then supplied Moler and Van Loan's paper and asked whether `mat_expm` is better than SciPy's `expm`. The paper
+confirms that Method 3 is scaling and squaring (its Section 3), with the scaled exponential taken from either a Taylor
+or a Padé approximant; its own rule scales until $\lVert A\rVert/2^s \le 1$. Its Table 1 compares the two at equal
+accuracy: Padé needs about half the work of Taylor when $\lVert A\rVert$ is small, and the advantage shrinks as the
+scaling grows. The same section names the rounding of the squarings as the method's weakest point: a computed square
+errs relative to $\lVert R\rVert^2$, not to $\lVert R^2\rVert$, which matters when $R$ is far from normal.
+
+SciPy's `expm` follows Al-Mohy and Higham (2009). It chooses a Padé degree of 3, 5, 7, 9 or 13 from
+$\eta_p = \lVert A^p\rVert_1^{1/p}$, scales to $\theta_{13} = 4.25$, and adds squarings only where its bound asks for
+them (`pick_pade_structure_d` in `scipy/linalg/src/batched_linalg/_matfuncs_expm.c`; the Python file
+`scipy/linalg/_matfuncs.py` only calls it). The repository's routine scales by the largest row sum to $1/4$ and sums
+the Taylor series to degree 14. Its truncation, $7.2\times10^{-22}$ at most, lies far below rounding, so truncation is
+not where it loses. It loses in the squarings: it takes about $\log_2(4.25/0.25) \approx 4$ more of them when $\eta_p$
+is close to $\lVert A\rVert$, and many more for the companion matrices of `pz_time_response`, whose $\eta_p$ lies far
+below $\lVert A\rVert$. The gap is widest for the repeated poles that send the step response down this path. The
+companion matrix of $(s+1)^8$ has a largest row sum of $2^8 - 1 = 255$ and a spectral radius of 1, while SciPy's
+$\eta_8$ and $\eta_{10}$ are 4.9 and 4.0. At a step of 0.1 in its time unit the routine therefore squares 7 times where
+SciPy squares none, and at a step of 1, 10 times against 1 (before SciPy's correction;
+`scripts_archive/citation_check/companion_eta.py`, which also gives $P = 4$ and 12). The extra matrix products cost
+nothing that matters for the few poles of a fit. The routine's only advantages are that it needs no linear solve and
+no norm estimates.
+
+So the answer is no: for a general matrix SciPy's algorithm is the better one, by the paper's own comparison and by its
+scaling. The marching of the state by one transition matrix per sample is what the paper's update describes for
+EigTool's graph of $\lVert e^{tA}\rVert$ (its Section 12): the errors are the approximant's truncation and the rounding
+of the repeated products.
+
+The user then asked for the comparison to be run. `scripts_archive/citation_check/expm_compare.py` ports `mat_expm`,
+`mat_mul_sq`, `real_monic_poly` and the march of `pz_time_response` operation for operation into Python, whose
+floating-point operations round as the compiled code's do without fused multiply-adds. It builds $A_\mathrm{aug}$ for
+16 sets of scaled poles in which some poles coincide, which is when the step response takes this path: $(s+1)^P$ for
+$P = 2$ to 12, one to four coinciding pole pairs of damping ratio 0.1 and 0.01 at modulus 1, and four sets that mix a
+repeated pole with a pole a hundred or a thousand times slower or faster. Each set is tried at the steps
+$h = \omega_\mathrm{scale}\,\Delta t$ of 0.01, 0.1, 1, 10 and 100. The FRA page asks for 1000 samples from $-t_\mathrm{pre}$ to
+$t_\mathrm{post}$ (`frontend/web/fra.js`), so $h = 1$ is a pole at 1 kHz shown over 160 ms, and $h = 10$ a pole at 10 kHz
+over 160 ms.
+
+For each case the script exponentiates $hA_\mathrm{aug}$ with the port and with SciPy 1.18.1. It compares both against
+mpmath's exponential of the same double matrix at 50 digits (70 digits agree with it in every case), then marches
+1000 samples in double from each matrix and from the reference rounded to double, against a 50-digit march. The march
+from the rounded reference is the floor that no exponential can beat. The step errors are taken relative to the step
+response's largest value, because four coinciding resonances with a damping ratio of 0.01 ring to $2.8\times10^{4}$
+times the final value.
+
+| Poles (scaled) | $h$ | $s$ | $\lVert hA_\mathrm{aug}\rVert_1$ | Matrix, `mat_expm` | Matrix, SciPy | Step, `mat_expm` | Step, SciPy | Step, floor |
+|---|---|---|---|---|---|---|---|---|
+| $(s+1)^8$ | 0.1 | 7 | 7.1 | $5.9\times10^{-15}$ | $9.9\times10^{-17}$ | $6.9\times10^{-14}$ | $1.8\times10^{-15}$ | $1.6\times10^{-15}$ |
+| $(s+1)^8$ | 1 | 10 | 71 | $5.0\times10^{-14}$ | $7.8\times10^{-16}$ | $2.7\times10^{-14}$ | $1.9\times10^{-15}$ | $3.4\times10^{-16}$ |
+| $(s+1)^8$ | 10 | 14 | 710 | $5.0\times10^{-13}$ | $3.1\times10^{-15}$ | $6.9\times10^{-14}$ | $6.6\times10^{-16}$ | $1.2\times10^{-16}$ |
+| $(s+1)^{12}$ | 1 | 14 | 925 | $5.8\times10^{-13}$ | $8.0\times10^{-16}$ | $1.6\times10^{-14}$ | $6.6\times10^{-15}$ | $5.2\times10^{-16}$ |
+| $(s+1)^{12}$ | 10 | 18 | 9250 | $8.4\times10^{-13}$ | $2.2\times10^{-15}$ | $5.8\times10^{-15}$ | $4.9\times10^{-15}$ | $4.4\times10^{-16}$ |
+| Four pairs, $\zeta = 0.1$ | 0.1 | 4 | 0.75 | $1.4\times10^{-15}$ | $1.1\times10^{-16}$ | $1.5\times10^{-11}$ | $1.5\times10^{-12}$ | $9.8\times10^{-13}$ |
+| Four pairs, $\zeta = 0.1$ | 10 | 10 | 75 | $4.4\times10^{-14}$ | $1.9\times10^{-15}$ | $2.4\times10^{-11}$ | $4.3\times10^{-12}$ | $1.4\times10^{-12}$ |
+| Four pairs, $\zeta = 0.01$ | 0.1 | 3 | 0.70 | $5.9\times10^{-16}$ | $1.5\times10^{-16}$ | $6.0\times10^{-11}$ | $8.0\times10^{-12}$ | $3.7\times10^{-12}$ |
+| Four pairs, $\zeta = 0.01$ | 1 | 7 | 7.0 | $6.5\times10^{-15}$ | $4.8\times10^{-16}$ | $1.2\times10^{-7}$ | $3.6\times10^{-9}$ | $1.0\times10^{-9}$ |
+| Four pairs, $\zeta = 0.01$ | 10 | 10 | 70 | $1.5\times10^{-13}$ | $4.3\times10^{-15}$ | $2.2\times10^{-7}$ | $2.2\times10^{-8}$ | $1.5\times10^{-8}$ |
+| Four pairs, $\zeta = 0.01$ | 100 | 13 | 700 | $1.4\times10^{-9}$ | $1.0\times10^{-9}$ | $9.7\times10^{-4}$ | $2.4\times10^{-4}$ | $6.6\times10^{-7}$ |
+| $-0.001$ three times, $-1$ | 10 | 7 | 20 | $7.0\times10^{-15}$ | $8.0\times10^{-16}$ | $3.5\times10^{-12}$ | $7.6\times10^{-14}$ | $1.4\times10^{-14}$ |
+
+*Table 392. The exponential of $hA_\mathrm{aug}$ from `mat_expm` and from SciPy's `expm` for a selection of the 80
+cases: the squarings $s$ that `mat_expm` takes, the relative error of each matrix in the 1-norm against the 50-digit
+reference, and the largest error of the 1000-sample step response over its largest value, marched from each matrix and
+from the reference rounded to double (the floor). All 80 rows: the output of
+`scripts_archive/citation_check/expm_compare.py`.*
+
+![Figure 492](figures/framework_expm_compare.png)
+
+*Figure 492. The relative error of $e^{hA_\mathrm{aug}}$ from `mat_expm` and from SciPy's `expm` for all 80 cases of
+Table 392's run, against the number of squarings `mat_expm` takes: its error grows with its squarings, while SciPy's
+stays near $10^{-16}$ to $10^{-15}$. The two points of each method near $10^{-9}$ are four coinciding pairs at
+$h = 100$, where the exponential itself is ill-conditioned. Drawing: `scripts_archive/fig_expm_compare.py`.*
+
+The matrix errors bear out the mechanism of the paper's Table 1 and its remark on the squarings. `mat_expm`'s error
+grows with its squarings, to $5.0\times10^{-13}$ for $(s+1)^8$ at $h = 10$ and $8.4\times10^{-13}$ for $(s+1)^{12}$, while
+SciPy's stays at or below $7\times10^{-15}$ in every case with $h \le 10$. SciPy's is the smaller in 62 of those 64
+cases, by up to 725 times ($(s+1)^{12}$ at $h = 1$); `mat_expm`'s is the smaller in one (a single pair of damping ratio
+0.1 at $h = 10$) and the two are equal in one. At $h = 100$ the four coinciding pairs leave both near $10^{-9}$, an
+exponential that no algorithm gets much better.
+
+The step responses do not show the difference. With $h \le 10$ SciPy's matrix keeps every step response within 20 times
+the floor (46 of the 64 cases within 3 times), and `mat_expm`'s within 600 times. `mat_expm`'s step error is at most
+$2.2\times10^{-7}$ of the largest value, in the case of four
+coinciding resonances with a damping ratio of 0.01, where SciPy reaches $2.2\times10^{-8}$ and the floor
+$1.5\times10^{-8}$. Every other case stays below $4\times10^{-11}$ with either exponential. A plot resolves a few parts in $10^{4}$, so no step
+response drawn on the FRA page changes. The one case that reaches a part in $10^{3}$ is the same quadruple resonance at
+$h = 100$, sampled every 16 periods of its ringing: `mat_expm` errs by $9.7\times10^{-4}$ and SciPy by
+$2.4\times10^{-4}$, both far above the floor of $6.6\times10^{-7}$, and the samples show nothing of the response.
+
+So `mat_expm` is the less accurate exponential, by up to 700 times, and it would gain that back by following
+Al-Mohy and Higham. The step responses it serves do not need it. The user nevertheless chose to replace it
+(Section 167.7).
+
+### 167.7 `mat_expm` replaced by a port of SciPy's code, which gives SciPy's degree, squarings and result
+
+The user then asked for SciPy's algorithm in the program, written here and checked to give SciPy's result.
+`pz_expm` in `gateway/src/pz_fit.cpp`, declared in `pz_fit.h`, replaces `mat_expm`. It follows SciPy's C code on its
+main branch step by step (`scipy/linalg/src/batched_linalg/_matfuncs_expm.c`):
+
+- `pick_pade_structure_d` chooses the degree $m$ and the squarings $s$;
+- `pade_UV_calc_d` forms $U$ and $V$, and $r_m = I + 2(V-U)^{-1}U$ follows;
+- `matrix_exponential_d` squares, with its shortcut for a diagonal matrix and Code Fragment 2.1 for a triangular one.
+
+That code is Al-Mohy and Higham's Algorithm 6.1 (their p. 988: Algorithm 5.1 without the accuracy test (5.6) and the
+return to Algorithm 3.1), with exact norms of $A^4$ to $A^{10}$ where the paper estimates them, which is SciPy's path for
+$n < 400$. The constants are SciPy's: $\theta_m$ from Table 3.1, the Padé coefficients $b_j = (2m-j)!/(j!\,(m-j)!)$, and
+$u/|c_{2m+1}|$ for the test $\ell(m) = 0$. Where SciPy calls BLAS and LAPACK the port has loops: the products in the
+order $i, k, j$, and Gaussian elimination with partial pivoting for $(V-U)X = U$, where SciPy solves the transposed
+system. These round in another order. `pz_time_response` calls `pz_expm` where it called `mat_expm`. An exponential
+that fails, which can happen only for a matrix that is not finite, now returns an error instead of a matrix.
+
+Two things turned up in SciPy's code on the way:
+
+- SciPy's double-precision $u/|c_{2m+1}|$ for $m = 7$, 9 and 13 are the float32 roundings of
+  $2^{-53}(2m)!\,(2m+1)!/(m!)^2$, off by $3.0\times10^{-8}$, $1.35\times10^{-8}$ and $1.5\times10^{-10}$ of themselves; for
+  $m = 3$ and 5 the float32 value is exact. They move the threshold of $\ell(m) = 0$ by as much and no more. The port
+  keeps them, so that its choices are SciPy's.
+- The installed release, SciPy 1.18.1 (`scipy/linalg/src/_matfuncs_expm.c` at v1.18.1), has $\beta = 1$ in the last
+  product of $U$ for $m = 13$ and so adds $A^6$ to $U$; the main branch has $\beta = 0$. A mirror of the C code in Python,
+  which makes SciPy's BLAS and LAPACK calls through `scipy.linalg.blas` and `scipy.linalg.lapack`, reproduces the
+  installed `scipy.linalg.expm` bit for bit in all 39 test cases when it keeps 1.18.1's $\beta = 1$, together with
+  1.18.1's triangular superdiagonal $(e^{b}-e^{a})/(b-a)$, which main computes without cancellation. The flaw costs
+  little: 1.18.1's error against 50 digits reaches $1.7\times10^{-14}$ where main's is $2.6\times10^{-15}$. Table 392's
+  SciPy column comes from 1.18.1, so its cases with $m = 13$ carry the flaw; their errors stay at or below
+  $7\times10^{-15}$.
+
+`scripts_archive/pz_fit/expm_reference.py` runs the main-branch mirror on 39 matrices and writes
+`gateway/checks/data/expm_reference.json`: for each matrix the exponential, the degree $m$, the squarings $s$, and a
+50-digit reference, with which 70 digits agree in every case. The matrices are:
+
+- the $A_\mathrm{aug}$ of `pz_time_response` for $(s+1)^P$ with $P$ = 2, 4, 8 and 12 at $h$ = 0.01 to 100, for four
+  coinciding pairs of damping ratio 0.01, and for a repeated slow pole beside a fast one;
+- random matrices of $\lVert A\rVert_1$ from $10^{-3}$ to 50, chosen so that each degree 3, 5, 7, 9 and 13 occurs, and
+  one of norm near $10^{3}$ shifted to eigenvalues at $-1$ and below ($s = 8$);
+- upper and lower triangular matrices, among them Al-Mohy and Higham's examples (1.2) with $b = 10^{3}$ and $10^{8}$,
+  and (1.9);
+- Moler and Van Loan's nilpotent example and their Taylor example, a diagonal matrix, and a $1\times1$ one.
+
+`gateway/checks/expm_check.cpp` runs `pz_expm` on each. It checks $m$ and $s$ exactly. It also checks the difference
+from SciPy's result and the port's own error against the reference, both within ten times SciPy's own error and never
+tighter than $10^{-14}$. All 156 checks pass:
+
+- the degree and the squarings are SciPy's in every case;
+- the largest difference from SciPy's result is $6.9\times10^{-14}$, for the matrix of norm $10^{3}$, whose exponential
+  SciPy itself gets to $3.4\times10^{-14}$; in six cases the two results are equal;
+- against the 50-digit reference, the port's error is at or below SciPy's in 24 cases and at most 4.9 times it in the
+  others, a few units in the last place.
+
+Accumulating the products with fused multiply-adds lowered that factor only to 4.3. The user asked to take
+fused multiply-adds if they made the code faster, and they do not, as the gateway is built: with no `/arch` flag
+`std::fma` is a library call, and a $13\times13$ product takes 2.80 µs with it against 0.84 µs without, 3.3 times as
+long. Only with `/arch:AVX2`, which the build does not use, would it be 9 % faster (0.67 against 0.73 µs;
+`scripts_archive/citation_check/fma_bench.cpp`). Either way the exponential is small beside the march of a time
+response: at most about 25 products, 21 µs, against 279 µs for the 1000 samples. The plain product was therefore kept.
+On Android's arm64 build, clang's default contraction (`-ffp-contract=on`) fuses `c += a * b` into one instruction. `pzfit_check`, whose time responses
+go through `pz_expm`, passes all 454 checks. On `pz_time_response`'s matrices the new exponential
+is up to 75 times more accurate than `mat_expm` was: $1.1\times10^{-14}$ against $8.4\times10^{-13}$ for $(s+1)^{12}$ at
+$h = 10$.
+
+## 168. The gateway's CivetWeb without access to files: NO_FILES and NO_FILESYSTEMS, the gateway's own download sender, and MD5 out of the programs
+
+The licences folder's README acknowledged two hash functions that CivetWeb compiles in, Steve Reid's SHA-1 and
+L. Peter Deutsch's MD5, and said that both served the WebSocket handshake. The user asked why a server that uses no
+cryptography needs them, and then asked that the parts of CivetWeb the gateway never uses (WebDAV, the authentication,
+MD5) be left out of the programs. In the same step the user asked for a more readable sentence on the licence page.
+This section records why each hash function is there, what CivetWeb's two build switches remove, what the gateway
+supplies in exchange, the two texts that changed, and, in 168.6, what was checked before the user put off the builds
+and what remains.
+
+### 168.1 SHA-1 belongs to the WebSocket protocol, and MD5 to features that the gateway never used
+
+The gateway builds CivetWeb with `NO_SSL` (`gateway/CMakeLists.txt`), so nothing is encrypted or signed: the pages
+talk plain `http://` and `ws://`. SHA-1 enters through the WebSocket opening handshake. The browser sends a random
+`Sec-WebSocket-Key`; the server appends the fixed GUID `258EAFA5-E914-47DA-95CA-C5AB0DC85B11`, takes the SHA-1 of the
+result and returns it base64-encoded as `Sec-WebSocket-Accept` (RFC 6455, Section 4.2.2, step 5, item 4). A client
+whose reply carries another value must fail the connection (RFC 6455, Section 4.1, the validation of the server's
+response, step 4). The value shows that the server understood a WebSocket request (RFC 6455, Section 1.3); it keeps
+nothing secret, since the key and the GUID are both public, so SHA-1's weakness to collisions does not matter here.
+CivetWeb computes it in `send_websocket_handshake`, its only use of SHA-1, with its own `sha1.inl`, because `NO_SSL`
+leaves no OpenSSL to take SHA-1 from.
+
+MD5 has no part in the handshake. CivetWeb includes `md5.inl` unconditionally and uses it in three places: the
+authentication by password files (`check_password_digest`, the Basic check in `read_auth_file`, and
+`mg_modify_passwords_file`; such a file stores MD5 of "user:realm:password"), WebDAV's lock tokens (`dav_lock_file`),
+and the TLS session context (`init_ssl_ctx_impl`, which `NO_SSL` already removed). The gateway sets no document root,
+no password file and no authentication domain (`gateway/src/server.cpp`, the options it gives `mg_start`), so none of
+this ever ran. The code stayed in the programs all the same, because `handle_request` calls `check_authorization` on
+every request, and that function can reach `authorize`, `read_auth_file` and `mg_md5`.
+
+### 168.2 What NO_FILES and NO_FILESYSTEMS remove
+
+CivetWeb 1.16 has two switches for this. Its own comment, before the test that the two are consistent, says that
+`NO_FILES` "only disables the automatic mapping between URLs and local file names", while `NO_FILESYSTEMS` removes
+every access to files and requires `NO_FILES` as well. Table 393 gives the parts that matter, from the preprocessor
+conditions around each function, which `scripts_archive/civetweb_minimal/civetweb_guards.py` reads out of
+`civetweb.c`.
+
+| Part of CivetWeb | Its functions | Before | With `NO_FILES` | With `NO_FILESYSTEMS` too |
+|---|---|---|---|---|
+| WebDAV and the writing of files | `handle_propfind`, `dav_lock_file`, `dav_unlock_file`, `dav_proppatch`, `dav_mkcol`, `put_file`, `delete_file`, `is_authorized_for_put` | in | out | out |
+| The mapping of addresses to files under a document root, and OPTIONS | the file part of `interpret_uri` and `handle_request`, `send_options` | in | out | out |
+| The authentication by password files | `open_auth_file`, `read_auth_file`, `authorize`, `mg_check_digest_access_authentication`; `check_authorization` becomes `return 1` | in | in | out |
+| Directory listings, server-side includes, the static-file handler, log files | `handle_directory_request`, `handle_ssi_file_request`, `handle_static_file_request`, `mg_fopen` | in | in | out |
+| The sending of a file | `mg_send_file`, `mg_send_mime_file`, `mg_send_mime_file2`, `mg_send_file_body` | in | in | out |
+| MD5 and the writing of password files | `md5.inl`, `mg_md5`, `check_password_digest`, `mg_modify_passwords_file` | in | in, called | compiled, called by nothing |
+
+*Table 393. The parts of CivetWeb 1.16 that the gateway's build keeps or removes, by the preprocessor conditions around
+each function in `civetweb.c` (`scripts_archive/civetweb_minimal/civetweb_guards.py`). "Before" is the gateway's build
+until now, `NO_SSL USE_WEBSOCKET NO_CGI NO_CACHING USE_IPV6`; the gateway now builds with both switches added.*
+
+Neither switch changes what a page or a script receives. Every route of the gateway is a handler registered with
+`mg_set_request_handler`. An address that no handler takes was answered 404 before, since there is no document root,
+and is answered 404 now (`civetweb.c`, `handle_request`, step 9a under `NO_FILES`). The gateway answers the browsers'
+OPTIONS requests for its remote interface itself (`gateway/src/remote.cpp`). `mg_start` now refuses a `document_root`
+option, which the gateway never gives.
+
+### 168.3 What the gateway supplies in exchange: a download sender, two log functions, and a link that drops unused code
+
+The first is the downloads. CivetWeb's `mg_send_mime_file2` sent the data folder's files: a recording
+(`gateway/src/record_web.cpp`, `download`), a snapshot's file and one of the user's files (`gateway/src/files.cpp`,
+`files_download_route` and `data_file_route`). `http_send_download` in `gateway/src/server.cpp` takes its place. The
+pages' own files already came from the gateway's `http_send_file`, which reads a file whole; a recording can be large,
+so the new function streams it in pieces of 64 KiB. It keeps what a download uses of HTTP (RFC 9110):
+
+- HEAD, Last-Modified (Section 8.8.2), an entity tag made as `http_etag_of` makes it (Section 8.8.3) and Date (Section
+  6.6.1);
+- one byte range, the user's choice, so that a browser can resume a broken download. "bytes=first-last",
+  "bytes=first-" and "bytes=-length" (Section 14.1.1) are answered 206 with Content-Range (Sections 15.3.7 and 14.4).
+  A range that cannot be satisfied, that is an int-range starting at or beyond the end or a suffix of length zero
+  (Section 14.1.2), is answered 416 with "bytes */length" (Section 15.5.17). Anything else, such as several ranges,
+  another unit, or an int-range whose last byte precedes its first, which Section 14.1.1 calls invalid, gets the whole
+  file, as Section 14.2 allows a server to do. A range is honoured for GET alone (Section 14.2);
+- If-Range (Section 13.1.5), which lets a range through only with an entity tag equal to the file's by the strong
+  comparison. A date there counts as a mismatch and sends the whole file, because a modification time to the second
+  is weak unless it can be shown to be strong (Section 8.8.2.2), and a browser resumes with the entity tag that every
+  download carries.
+
+On Windows the file is opened by its wide name, as CivetWeb's `mg_fopen` did, so that a name in any script works.
+Four things differ from CivetWeb's sender. CivetWeb sent `name.gz` with Content-Encoding gzip in place of `name` when
+such a file lay beside it and the browser accepted gzip; the new sender always sends the file that was named.
+CivetWeb ignored If-Range and could resume a file that had changed in between; the new sender checks it. CivetWeb did
+not test a range's first byte against the file's length; the new sender answers 416. The new sender also adds Date.
+Neither answers these downloads with 304: `NO_CACHING` had already kept CivetWeb from it, and the routes send
+`Cache-Control: no-store`.
+
+The second is CivetWeb's two log functions. Without a file system, `civetweb.c` stops the build unless its error
+function and its access-log function come from outside ("Must either enable filesystems or provide a custom
+mg_cry_internal_impl implementation", and the same for `log_access`). With `MG_EXTERNAL_FUNCTION_mg_cry_internal_impl`
+and `MG_EXTERNAL_FUNCTION_log_access` defined, it includes `external_mg_cry_internal_impl.inl` and
+`external_log_access.inl` by name. `gateway/civetweb_local/` holds both: each is CivetWeb 1.16's own function (MIT
+licence) without its file part, and the access log also without its Lua part. An error message still reaches the
+gateway's `log_message` callback, which reports why the server could not listen (`gateway/src/server.cpp`,
+`start_message`), and an access line would still reach a `log_access` callback, which the gateway does not set. These
+are files beside CivetWeb, not changes to `civetweb.c`, whose two local changes stay as `gateway/README.md` lists them.
+
+The third is the link. With `NO_FILESYSTEMS`, `check_password_digest` loses its only caller and the compiler drops it,
+but `mg_md5` and `mg_modify_passwords_file` are public functions and stay in CivetWeb's object file. MSVC's `/O2`
+already puts each function in its own section (`/Gy`), and the release link drops the sections that nothing calls
+(`/OPT:REF`, which the top `CMakeLists.txt` also gives with the debug files). GCC and Clang do the same only with
+`-ffunction-sections -fdata-sections` at compilation and `--gc-sections` at the link, which the Linux build did not
+have. `gateway/CMakeLists.txt` now compiles CivetWeb with the first two and gives `--gc-sections` to every program and
+library that links CivetWeb, as a link option that the civetweb target passes on: the gateway, the recorder, their
+Android libraries and the check programs.
+
+### 168.4 The licence page and the licences README
+
+The user asked that the licence page's sentence "The program and the components it contains, each under its own
+licence; README.txt says which is which." be rewritten in a more readable form. `packaging/web_licenses.cmake` now
+writes "Below are the licences of this program and of the parts it includes. README.txt explains which licence covers
+which part." The licences README no longer names MD5, which the programs should no longer contain (168.6), and says
+what SHA-1 is for: "CivetWeb compiles in Steve Reid's SHA-1, which is in the public domain, for the WebSocket
+handshake." The source tree still holds `md5.inl` with its notice intact, which is what its zlib-style licence asks of
+a source distribution.
+
+### 168.5 The checks added to files_check
+
+`files_check` now sends requests with extra headers and keeps a reply's headers. It downloads a file of 16 bytes whose
+name is not ASCII (a u with diaeresis and a sharp s, in UTF-8) and checks:
+
+- the whole file, with Accept-Ranges, Content-Length, an entity tag, Last-Modified and Date;
+- the ranges "bytes=2-5", "bytes=10-", "bytes=-3", "bytes=12-100" and "BYTES=0-0", answered 206 with their
+  Content-Range;
+- "bytes=16-" and "bytes=-0", answered 416 with "bytes */16";
+- "bytes=5-2", two ranges and another unit, answered 200 with the whole file;
+- If-Range with the file's entity tag (206), with another tag and with a date (200, the whole file);
+- HEAD with and without a range (200, no body, no Content-Range).
+
+### 168.6 What was checked, the fault it found, and what remains
+
+Before the user put off the builds, one Windows build of the gateway and its checks (msvc-release,
+`scripts_archive/civetweb_minimal/build_gateway_checks.ps1`) finished with no compiler warning, and the check programs
+ran in alphabetical order up to `main_check` before the run was stopped. All passed except two of `files_check`'s 526
+checks, both new: "Range with If-Range of another tag" and "Range with If-Range of a date" received the file from its
+third byte under a Content-Length of 16. The sender set the range aside when If-Range turned it down, but still sought
+to the range's first byte. It now seeks to the start unless it sends a range. That fix has been neither built nor run.
+
+What remains, on the user's word, is:
+
+- the Windows build and every gateway check again;
+- the scan of the new `gateway.exe` and `recorder.exe` for MD5, with `scripts_archive/civetweb_minimal/binary_scan.py`.
+  The scan finds MD5 by its additive constants $T_1$, $T_2$ and $T_3$ (RFC 1321, Section 3.4), and SHA-1, which must
+  stay, by its round constants (FIPS 180-4, Section 4.2.1). In the `gateway.exe` built before this change it finds
+  each of MD5's three constants twice and the string `.htpasswd` twice;
+- the Linux and Android builds and checks on the Linux test computer, which also try the new link options.
+
+If MD5 is still found in a program, the licences README's sentence on MD5 comes back.

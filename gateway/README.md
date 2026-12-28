@@ -255,6 +255,19 @@ made again. CivetWeb is built with `USE_IPV6`, which builds in its IPv6 listenin
 (`--ipv6`, or an IPv6 address in `--host`; `src/listen_address.h` writes CivetWeb's `listening_ports` from the two
 options).
 
+CivetWeb is also built without access to files, `NO_FILES` and `NO_FILESYSTEMS`
+(`notes/framework/framework_plan.md`, Section 168). That leaves out its mapping of addresses to a document root with
+WebDAV, its authentication by password files (with MD5), its directory listings, its log files and `mg_send_file`,
+none of which the gateway used. The gateway sends its files itself: the pages with `http_send_file` and the data
+folder's downloads with `http_send_download` (`src/server.cpp`), which streams a file and answers one byte range
+(206, 416), `If-Range` and `HEAD`. Without a file system civetweb.c asks for its error and access-log functions from
+outside (`MG_EXTERNAL_FUNCTION_mg_cry_internal_impl`, `MG_EXTERNAL_FUNCTION_log_access`): `civetweb_local/` holds
+CivetWeb's own two functions without their log files, so that its error messages still reach the gateway's
+`log_message` callback. These are files beside CivetWeb, which civetweb.c includes by name, not changes to it.
+The functions that remain but that nothing calls, such as `mg_md5`, are left out of the programs by the linker:
+MSVC's `/Gy` with the release link's `/OPT:REF`, and on Linux and Android `-ffunction-sections -fdata-sections`
+with `--gc-sections`, which `CMakeLists.txt` adds for CivetWeb.
+
 ## Style
 
 - The engine's style (`notes/framework/framework_plan.md`, Section 11): plain structures and free functions, no

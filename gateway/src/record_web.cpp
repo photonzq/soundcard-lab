@@ -255,7 +255,7 @@ bool current_export(const std::string& out, const std::string& sidecar) {
 void download(mg_connection* conn, const std::string& path, const char* mime) {
     const std::string headers = "Content-Disposition: attachment; filename=\"" + path_name(path) +
                                 "\"\r\nCache-Control: no-store\r\n";
-    mg_send_mime_file2(conn, path.c_str(), mime, headers.c_str());
+    http_send_download(conn, path, mime, headers.c_str());
 }
 
 int download_route(mg_connection* conn, void*) {
