@@ -101,7 +101,7 @@ abstract class ProgramService extends Service {
                 log.renameTo(previous);
             }
             AppFiles.write(log, "", false);  // each run's console starts empty
-            AppFiles.write(files.state(program()), "running " + Process.myPid(), false);
+            AppFiles.writeState(files.state(program()), "running " + Process.myPid());
             final String[] argv = new String[args.length + 1];
             argv[0] = program();
             System.arraycopy(args, 0, argv, 1, args.length);
@@ -122,7 +122,7 @@ abstract class ProgramService extends Service {
                     final int status = asked ? 0
                                              : Bridge.run("lib" + name + ".so", "scm_" + name + "_main", argv,
                                                           log.getPath(), environment);
-                    AppFiles.write(files.state(name), "ended " + status, false);
+                    AppFiles.writeState(files.state(name), "ended " + status);
                     final ProgramService s;
                     synchronized (RUN) {
                         ended = true;

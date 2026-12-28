@@ -62,6 +62,18 @@ final class AppFiles {
         }
     }
 
+    /**
+     * Writes a program's state (state()), replacing the file in one step: the text goes to a file beside it, which is
+     * then renamed over it, so that a reader finds the old state or the new one, never the empty file that a truncating
+     * write leaves for a moment (framework_plan.md, Section 159.55, claim 6). A rename within one folder replaces the
+     * target atomically on Linux's file systems; if it fails, the state is written in place as before.
+     */
+    static void writeState(File file, String text) {
+        final File next = new File(file.getPath() + ".next");
+        write(next, text, false);
+        if (!next.renameTo(file)) write(file, text, false);
+    }
+
     /** A small file's text, or "" if it cannot be read. */
     static String read(File file) {
         try (InputStream in = new FileInputStream(file)) {
