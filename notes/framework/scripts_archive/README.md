@@ -3617,3 +3617,10 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `import_results/fig_import_flow.py` | Figure 493: where an imported FRD, CSV or ZMA file would go, a flow diagram with `flow_style.py` whose layout check passes. | `figures/framework_import_flow.png` |
 | `import_results/section169.md` | The text of plan Section 169, as `commit_section169.py` puts it into the plan. | Historical |
 | `import_results/commit_section169.py` | Section 169, the figure, the scripts and these rows, committed through a temporary index. | Historical |
+
+## A picture of a plot panel (`panel_screenshot/`, plan Section 170)
+
+| Script | What it does | Output |
+|---|---|---|
+| `panel_screenshot/fig_panel_capture.py` | Figure 494: what a picture of a plot panel taken by the page itself would hold, a flow diagram with `flow_style.py` whose layout check passes. | `figures/framework_panel_capture.png` |
+| `panel_screenshot/commit_section170.py` | Section 170, the figure, the scripts and these rows, committed from HEAD's blobs through `../remote_fra_example/commit_example.py`'s procedure. | Historical |
