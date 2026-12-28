@@ -279,6 +279,7 @@ struct Spectrogram {
     bool has_next;
     uint64_t next_index;
     std::vector<double> acc;
+    std::vector<double> db;  // a row's powers, floored in place for their logarithm (db_levels.h)
     uint32_t acc_n;
     bool after_break;
     std::vector<float> rows;  // pending rows, bins values each

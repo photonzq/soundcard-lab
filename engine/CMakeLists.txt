@@ -78,6 +78,8 @@ add_library(engine_core STATIC
     src/gen_mod.cpp
     src/sysfx_journal.cpp
     src/live.cpp
+    src/db_levels.cpp
+    src/db_levels_log.cpp
     src/pll.cpp
     src/lockin.cpp
     src/zoom.cpp
@@ -97,6 +99,15 @@ add_library(engine_core STATIC
 # stream filtered a block at a time gives the values frame by frame gives, with every compiler.
 if(NOT MSVC)
     set_source_files_properties(src/vector_kernels.cpp src/gen_filter.cpp src/gen_mod.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+# The dB levels' logarithm (src/db_levels_log.cpp; performance_review.md, "The dB conversion timed", the user's choice
+# L1): GCC and MSVC call their own vector log10 only under fast-math, given to this one file's compilation and never to
+# the link (GCC's -ffast-math there would add crtfastmath.o, which flushes subnormal numbers in the whole program).
+# clang uses neither vector library, and the file holds a portable logarithm for it, built as the rest are.
+if(MSVC)
+    set_source_files_properties(src/db_levels_log.cpp PROPERTIES COMPILE_OPTIONS "/fp:fast")
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set_source_files_properties(src/db_levels_log.cpp PROPERTIES COMPILE_OPTIONS "-ffast-math")
 endif()
 target_include_directories(engine_core PUBLIC src)
 # The harmonic playback's sum (framework_plan.md, Section 133.4): on x86-64 a second copy built for AVX2 and FMA, which

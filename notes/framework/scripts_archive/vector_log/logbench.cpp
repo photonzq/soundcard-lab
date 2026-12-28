@@ -5,10 +5,14 @@
 //   ref       the engine's loop as written: a branch and the library's scalar log10
 //   select    the same with the floor as a select, (p > 1e-30) ? p : 1e-30, which compilers can turn into a blend
 //   portable  the select, then a branch-free natural logarithm in plain C++ that compilers vectorise without
-//             fast-math: fdlibm's e_log.c (Sun Microsystems, 1993; "Permission to use, copy, modify, and distribute
-//             this software is freely granted, provided that this notice is preserved"), its reduction of x to
-//             2^k m with m in [sqrt(2)/2, sqrt(2)) and its polynomial Lg1..Lg7 for log(1+f), its special cases left
-//             out since the input is a positive normal number; times 1/ln 10
+//             fast-math, after fdlibm's e_log.c (Sun Microsystems, 1993; "Permission to use, copy, modify, and
+//             distribute this software is freely granted, provided that this notice is preserved"): its reduction to
+//             x = 2^k (1 + f), sqrt(2)/2 < 1 + f < sqrt(2), its constants ln2_hi, ln2_lo, Lg1..Lg7 and its final form
+//             that it marks "(better accuracy)", taken throughout where e_log.c picks between two forms by the
+//             mantissa's range, and its special cases left out since the input is a positive normal number; times
+//             e_log10.c's ivln10, where e_log10.c itself splits the exponent off. The constants were written from
+//             memory for this benchmark and checked afterwards against netlib.org/fdlibm's e_log.c (1.3 95/01/18)
+//             and e_log10.c: each decimal and hex value agrees.
 //   mvec      the select, then a plain loop of std::log10 in a file of its own built with -ffast-math, which glibc's
 //             libmvec vectorises (_ZGVbN2v_log10 with SSE2, _ZGVdN4v_log10 with AVX2; logbench_fast.cpp)
 //

@@ -10,6 +10,7 @@
 #include <mutex>
 #include <utility>
 
+#include "db_levels.h"
 #include "fft.h"
 
 static const double kPi = 3.14159265358979323846;
@@ -589,6 +590,7 @@ static void sgram_setup(Spectrogram* g) {
     g->has_next = false;
     g->next_index = 0;
     g->acc.assign(g->nfft / 2 + 1, 0.0);
+    g->db.assign(g->nfft / 2 + 1, 0.0);
     g->acc_n = 0;
     g->after_break = true;
     g->rows.clear();
@@ -700,10 +702,13 @@ static void sgram_segment_done(Spectrogram* g, uint64_t end_index) {
     if (g->acc_n == g->average) {
         size_t at = g->rows.size();
         g->rows.resize(at + B);
-        for (uint32_t k = 0; k < B; ++k) {
-            const double p = g->peak ? g->acc[k] : g->acc[k] / g->average;
-            g->rows[at + k] = static_cast<float>(10.0 * std::log10(std::max(p, 0.5e-30) / 0.5));
-        }
+        // The row's powers, then 10 log10(p / 0.5) = 10 log10(2 p) of all of them at once through the compiler's vector
+        // log10 (engine/src/db_levels.h; performance_review.md, "The dB conversion timed"), floored where 2 p is not
+        // above 1e-30 as std::max(p, 0.5e-30) floored it; a NaN, which std::max passed through, is put back as NaN.
+        for (uint32_t k = 0; k < B; ++k) g->db[k] = g->peak ? g->acc[k] : g->acc[k] / g->average;
+        db_levels(g->db.data(), 2.0, B, &g->rows[at], g->db.data());
+        for (uint32_t k = 0; k < B; ++k)
+            if (std::isnan(g->acc[k])) g->rows[at + k] = std::numeric_limits<float>::quiet_NaN();
         g->flags.push_back(g->after_break ? 1 : 0);
         g->times.push_back(static_cast<double>(end_index) / g->rate);
         g->after_break = false;

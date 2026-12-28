@@ -45,6 +45,11 @@ CivetWeb compiles in Steve Reid's SHA-1, which is in the public domain, for the 
 colour maps viridis, magma, inferno and plasma (N. J. Smith, S. van der Walt, E. Firing) and cividis (J. R. Nunez,
 C. R. Anderton, R. S. Renslow) are copied from matplotlib; their authors placed them in the public domain (CC0).
 
+Built with clang (the Linux build with LLVM and the Android app), the engine and the gateway take the logarithm of
+their dB levels from a function after fdlibm's e_log.c, under its notice: "Copyright (C) 1993 by Sun Microsystems,
+Inc. All rights reserved. Developed at SunSoft, a Sun Microsystems, Inc. business. Permission to use, copy, modify,
+and distribute this software is freely granted, provided that this notice is preserved."
+
 The Windows programs are linked with Microsoft's static C and C++ runtime; the Linux programs with GCC's static C++
 runtime under the GCC Runtime Library Exception; the Android app's libraries with LLVM's libc++ (the NDK's
 c++_static), statically, under the Apache License 2.0 with LLVM Exceptions. On Android the C library and the other

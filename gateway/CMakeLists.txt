@@ -52,8 +52,18 @@ target_compile_definitions(yyjson PUBLIC YYJSON_READER_DEPTH_LIMIT=64)
 
 file(GLOB GATEWAY_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 list(REMOVE_ITEM GATEWAY_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
-# the crash report (crash_report.h): the engine's, for the gateway and the recorder
-set(ENGINE_SHARED "${ENGINE_SRC}/fft.cpp" "${ENGINE_SRC}/crash_report.cpp")
+# the crash report (crash_report.h): the engine's, for the gateway and the recorder; and the dB levels of the
+# spectrogram's rows (db_levels.h), the engine's own conversion
+set(ENGINE_SHARED "${ENGINE_SRC}/fft.cpp" "${ENGINE_SRC}/crash_report.cpp" "${ENGINE_SRC}/db_levels.cpp"
+    "${ENGINE_SRC}/db_levels_log.cpp")
+# as engine/CMakeLists.txt builds it: fast-math for this one file's compilation under GCC and MSVC, which then call
+# their own vector log10, never for the link; clang builds the portable logarithm the file holds for it as the rest are
+# built
+if(MSVC)
+    set_source_files_properties("${ENGINE_SRC}/db_levels_log.cpp" PROPERTIES COMPILE_OPTIONS "/fp:fast")
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set_source_files_properties("${ENGINE_SRC}/db_levels_log.cpp" PROPERTIES COMPILE_OPTIONS "-ffast-math")
+endif()
 if(WIN32)
     list(APPEND ENGINE_SHARED "${ENGINE_SRC}/shm_win.cpp")
 elseif(ANDROID)

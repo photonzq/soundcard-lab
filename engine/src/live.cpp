@@ -1,5 +1,7 @@
 #include "live.h"
 
+#include "db_levels.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -490,11 +492,11 @@ static void publish_spectrum(Live* L) {
         // amplitude A centred on a bin gives P = A^2 / 2), so that the sine reads 20 log10 A and a full-scale sine
         // 0 dBFS; the density scaling writes 10 log10 S in dB re FS^2/Hz (interfaces.md, Section 10, "Values"). A bin
         // with no power reads -300 dB; the threshold 1e-30 is the power whose 10 log10 is exactly -300, so the
-        // mapping is continuous there.
-        for (uint32_t i = 0; i < bins; ++i) {
-            double p = L->scaling == SCALE_DENSITY_DB ? L->bins[i] : 2.0 * L->bins[i];
-            v[k * bins + i] = static_cast<float>(p > 1e-30 ? 10.0 * std::log10(p) : -300.0);
-        }
+        // mapping is continuous there. db_levels takes the logarithm of the row at once through the compiler's vector
+        // log10, floored in place in L->bins (db_levels.h; performance_review.md, "The dB conversion timed"); a NaN
+        // reads -300 dB, as it did.
+        db_levels(L->bins, L->scaling == SCALE_DENSITY_DB ? 1.0 : 2.0, bins, v + static_cast<size_t>(k) * bins,
+                  L->bins);
     }
     uint32_t rows = ch, flags = welch_complete(w) ? RESF_COMPLETE : 0u;
     if (w->held) flags |= RESF_HELD;

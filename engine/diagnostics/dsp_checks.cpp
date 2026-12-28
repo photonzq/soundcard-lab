@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "db_levels.h"
 #include "demod.h"
 #include "feedback.h"
 #include "fft.h"
@@ -632,6 +633,52 @@ static void check_hft144d_response() {
           -3.0, 1e-3);
     check("7.07328 bins off: the near-in sidelobe, -144.065 dB (Heinzel p. 47: -144.1 at 7.073) (dB)",
           level_at(1000.92672, 1008), -144.065, 0.2);
+}
+
+// The dB levels of the published spectrum and the gateway's spectrogram rows (db_levels.h; performance_review.md,
+// "The dB conversion timed"), through the compiler's vector log10 from a file built with fast-math, or the portable
+// logarithm under clang: each float against the scalar form the engine had, x > 1e-30 ? 10 log10 x : -300, for 20 000
+// powers log-uniform over 30 decades from 0.5 down, the floor's inputs and a NaN among them, at the two scales the
+// engine uses (1, the density; 2, the power), out of place and in place. The benchmark found every float equal; a
+// vector logarithm a few units in the last place from the scalar one could change a float by one step, so up to one
+// in a thousand may differ, by at most one float step at 300 dB (2^-15 = 3.05e-5 dB).
+static void check_db_levels() {
+    std::printf("db_levels: the dB conversion against the scalar log10\n");
+    const size_t n = 20000;
+    std::vector<double> p(n), q(n);
+    std::vector<float> got(n);
+    uint64_t s = 88172645463325252ull;
+    for (size_t i = 0; i < n; ++i) {
+        s = s * 6364136223846793005ull + 1442695040888963407ull;  // Knuth's MMIX constants
+        p[i] = 0.5 * std::pow(10.0, -30.0 * (static_cast<double>(s >> 11) / 9007199254740992.0));
+    }
+    const double special[] = {0.0, 1e-35, 0.5e-30, std::numeric_limits<double>::quiet_NaN(), -1.0, 0.5, 1e-30};
+    for (size_t k = 0; k < sizeof special / sizeof special[0]; ++k) p[11 * k + 5] = special[k];
+    for (const double scale : {1.0, 2.0}) {
+        for (const bool in_place : {false, true}) {
+            std::vector<double> work = p;
+            db_levels(work.data(), scale, n, got.data(), in_place ? work.data() : q.data());
+            size_t differ = 0;
+            double worst = 0.0;
+            bool floors = true;
+            for (size_t i = 0; i < n; ++i) {
+                const double x = scale * p[i];
+                const float want = static_cast<float>(x > 1e-30 ? 10.0 * std::log10(x) : -300.0);
+                if (std::memcmp(&want, &got[i], sizeof want) != 0) {
+                    ++differ;
+                    worst = std::max(worst, static_cast<double>(std::fabs(got[i] - want)));
+                }
+                if (!(x > 1e-30) && got[i] != -300.0f) floors = false;
+            }
+            char what[160];
+            std::snprintf(what, sizeof what, "  scale %g, %s: share of floats unlike the scalar form's", scale,
+                          in_place ? "in place" : "out of place");
+            check(what, static_cast<double>(differ) / n, 0.0, 1e-3);
+            check("    the largest difference (dB)", worst, 0.0, 3.06e-5);
+            check("    every power not above 1e-30, and the NaN, reads -300 dB exactly (1 = yes)", floors ? 1.0 : 0.0,
+                  1.0, 0.0);
+        }
+    }
 }
 
 static void check_cross_spectrum() {
@@ -6528,6 +6575,7 @@ int main() {
     check_averaging();
     check_windows();
     check_hft144d_response();
+    check_db_levels();
     check_cross_spectrum();
     check_trigger();
     check_rec_trigger();

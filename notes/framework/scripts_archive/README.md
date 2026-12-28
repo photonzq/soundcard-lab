@@ -3730,4 +3730,8 @@ and a portable one, for g++, clang++ and MSVC, at the shipped level and with AVX
 | `vector_log/logbench.ps1` | The same with MSVC, at `/O2` and with `/arch:AVX2`. Argument: `-Dir`, a scratch folder. | Measured |
 | `vector_log/fig_logbench.py` | Figure 12 from the times the two runs printed. | `figures/performance_logbench.png` |
 | `vector_log/review_logbench.py` | The review's subsection and this section. Argument: the repository's root. | Historical |
+| `vector_log/export_working.py` | A tar of HEAD with the named working files laid over it, for a build of an uncommitted change on another computer. Arguments: the repository's root, the tar, the paths. | Tool |
+| `vector_log/linux_db_checks.sh` | The dB conversion as built, on the Linux computer: `build.sh --compiler gcc` and `clang` with `--checks` in build folders of its own (HOME set to the work folder's), every engine diagnostic, every gateway check, `layout_check.py`, and which log10 the programs call. | Measured |
+| `vector_log/review_db_levels.py` | The review's portable bullet made exact and its paragraphs on the choice as built, its checks and fast-math, and these rows. Argument: the repository's root. | Historical |
+| `vector_log/commit_db_levels.py` | The conversion's code, its check, the licence's paragraph, the notes and the scripts committed through a private index read from HEAD. | Historical |
 | `vector_log/commit_logbench.py` | The subsection, the figure, these scripts and this section, committed through a private index read from HEAD, the PNG byte for byte. | Historical |
