@@ -3559,3 +3559,10 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `civetweb_minimal/section168_results.py` | Plan Section 168.6 rewritten with the results of the builds and scans of 0ce5a954, in the plan and in `section168.md` alike. Argument: the plan's path. | Historical |
 | `civetweb_minimal/readme_civetweb_results.py` | These rows. Argument: this index's path. | Historical |
 | `civetweb_minimal/commit_civetweb_results.py` | Commits 168.6, `section168.md`, these scripts and rows as `commit_civetweb_minimal.py` commits, from the files as Python reads them. Arguments: the repository root, the message's file, the repository's name and e-mail. | Historical |
+
+## How much of the programs HDF5 takes (`hdf5_footprint/`)
+
+| Script | What it did | Status |
+|---|---|---|
+| `hdf5_footprint/symbol_share.py` | How much of a built program each library takes, from the sizes of its symbols (`nm -S`), grouped by name: HDF5 (`H5...`), FFTW (`fftw_...`), zlib, the C++ runtime, and the rest; each group is a lower bound, since a library's static helpers that do not follow its prefix count in the rest. The nm to use comes from the variable `NM` (`llvm-nm` for an Android library). Arguments: the programs' paths. | Check |
+| `hdf5_footprint/commit_hdf5_footprint.py` | Commits `symbol_share.py`, itself and this section from the files as Python reads them, as `civetweb_minimal/commit_civetweb_minimal.py` commits. Arguments: the repository root, the message's file, the repository's name and e-mail. | Historical |
