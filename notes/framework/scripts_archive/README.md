@@ -3643,6 +3643,8 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `panel_screenshot/capture_notes.py` | The notes that `commit_capture.py` takes in: interfaces.md Sections 9.15 and 8.2, plan Section 170.6, the frontend README, these rows. | Historical |
 | `panel_screenshot/info_bar_live_probe.py` | Pictures of the main page's scope, spectrum and spectrogram on an engine and a gateway, their bars printed (plan Section 170.7); `--extras` sets the averaging, the cross-spectrum, the persistence and the scope's average first. | PNGs to `--out` |
 | `panel_screenshot/commit_info_bar.py` | Section 170.7 with the main page's `captureInfo`, `capture.js`'s two lines and their checks, committed from HEAD's blobs (app.js's one inserted block taken from the working file). | Historical |
+| `panel_screenshot/png_compression_probe.py` | Section 170.8: the picture's PNG as the browser makes it, taken in a headless Edge with `capture_check.py`'s pages and stand-in data (the scope and the spectrogram at densities 1 and 2), its colour type, raw and deflated sizes, zlib FLEVEL, row filters, and Pillow's size at level 9 with `optimize`. Argument: a folder for the PNGs. | PNGs to the folder |
+| `panel_screenshot/png_compression_notes.py` | Section 170.8 and these two rows. Argument: the repository's root. | Historical |
 
 ## The engine's DSP comments, citations and sources of constants (`dsp_comments/`)
 
