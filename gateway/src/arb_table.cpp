@@ -16,6 +16,7 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 // Raw frame cap before resampling, so a multi-gigabyte file is refused before allocating gigabytes.
+// 4194304 = 2^22 frames, 87.4 s at 48 kHz (2^22 / 48000); the value is a design choice.
 constexpr uint64_t kMaxRawFrames = 4194304;  // ~87 s at 48 kHz
 // The longest table the resampler makes, the user's choice (notes/framework/framework_plan.md, Section 147.7):
 // 2^26 samples, 256 MiB of floats (23 min at 48 kHz). A file that states a low rate made it long without bound: 4194304
@@ -31,6 +32,12 @@ uint32_t rd32(const uint8_t* p) {
 uint64_t rd64(const uint8_t* p) { return static_cast<uint64_t>(rd32(p)) | (static_cast<uint64_t>(rd32(p + 4)) << 32); }
 
 // Modified Bessel function of the first kind I0(x), series convergent to double precision.
+// The power series I_nu(z) = (z/2)^nu sum_{k>=0} (z^2/4)^k / (k! Gamma(nu + k + 1)) (NIST Digital Library of
+// Mathematical Functions, Eq. 10.25.2, https://dlmf.nist.gov/10.25.E2) gives for nu = 0
+// I0(x) = sum_k ((x/2)^k / k!)^2; each term is the previous one times ((x/2) / k)^2, as the loop computes. All terms
+// are positive, so the sum has no cancellation, and the loop stops when a term falls below 1e-16 of the sum, about
+// half a unit in the last place of a double (2^-53 = 1.1e-16). The resampler calls it with x <= beta = 9, where the
+// terms fall below that bound by k = 22; the cap of 40 terms is a guard (a design choice).
 double bessel_i0(double x) {
     double sum = 1.0, term = 1.0;
     const double h = 0.5 * x;
@@ -62,6 +69,13 @@ std::string fmt_duration(uint64_t n, double fs) {
     return buf;
 }
 
+// One sample of a WAV file as a double, full scale = 1. Tag 1 is WAVE_FORMAT_PCM and tag 3 WAVE_FORMAT_IEEE_FLOAT
+// (Windows SDK 10.0.28000.0, shared/mmreg.h: WAVE_FORMAT_PCM 1 at line 2418, WAVE_FORMAT_IEEE_FLOAT 0x0003 at line
+// 2110), little-endian. The integer conventions are those SciPy documents for the files it reads (SciPy 1.18.1,
+// scipy/io/wavfile.py, read, Notes, lines 649-659, BSD-3-Clause licence): 8-bit PCM is unsigned, 0 .. 255 with 128 as
+// zero, and wider PCM is signed two's complement ("8-bit and lower is unsigned, while 9-bit and higher is signed").
+// Each is divided by 2^(b - 1), so the most negative code is exactly -1 and the most positive 1 - 2^-(b-1); a 24-bit
+// word is sign-extended from bit 23 by setting the bits above it.
 double decode_sample(const uint8_t* p, uint16_t tag, uint16_t bits) {
     if (tag == 1) {  // PCM integer
         if (bits == 8) return (static_cast<int>(p[0]) - 128) / 128.0;
@@ -114,6 +128,13 @@ const char* arb_rate_mode_name(ArbRateMode m) {
     }
 }
 
+// The RIFF/WAVE layout: "RIFF" or "RF64", a 32-bit size, "WAVE" (12 bytes), then chunks of a 4-byte id, a 32-bit
+// little-endian size and the body, padded to an even length. RF64 (EBU Tech 3306-2009, "MBWF / RF64: An extended
+// File Format for Audio", Section 3.4 and its list on p. 8, and Annex A.2, struct DataSize64Chunk, p. 13) replaces
+// the 32-bit sizes that read 0xFFFFFFFF ("-1") by 64-bit ones in a 'ds64' chunk whose body holds riffSize at byte 0,
+// dataSize at byte 8, sampleCount at byte 16 and tableLength at byte 24; the code reads dataSize (pos + 8) and uses
+// it for a 'data' chunk whose size reads 0xFFFFFFFF. SciPy's reader does the same (scipy/io/wavfile.py at v1.18.1,
+// _read_riff_chunk, lines 588-600, which takes the 64-bit sizes from the 'ds64' chunk after "RF64").
 bool arb_decode_wav(const uint8_t* data, size_t len, int channel, ArbDecoded* out) {
     *out = ArbDecoded{};
     if (data == nullptr || len < 12) {
@@ -162,6 +183,18 @@ bool arb_decode_wav(const uint8_t* data, size_t len, int channel, ArbDecoded* ou
             sample_rate = rd32(data + pos + 4);
             block_align = rd16(data + pos + 12);
             bits = rd16(data + pos + 14);
+            // WAVE_FORMAT_EXTENSIBLE (0xFFFE, mmreg.h line 2376): the 18-byte WAVEFORMATEX (wFormatTag, nChannels,
+            // nSamplesPerSec, nAvgBytesPerSec, nBlockAlign, wBitsPerSample, cbSize) followed by Samples (2 bytes),
+            // dwChannelMask (4 bytes) and the 16-byte SubFormat GUID, 40 bytes in all with the GUID at byte 24
+            // (Microsoft, WAVEFORMATEX and WAVEFORMATEXTENSIBLE structures, learn.microsoft.com, mmeapi.h and
+            // mmreg.h: "The cbSize member must be at least 22"). A format tag x has the SubFormat GUID
+            // {x-0000-0010-8000-00AA00389B71} (Microsoft, "Converting Between Format Tags and Subformat GUIDs",
+            // DEFINE_WAVEFORMATEX_GUID; ksmedia.h line 846 gives KSDATAFORMAT_SUBTYPE_PCM as
+            // "00000001-0000-0010-8000-00aa00389b71"). In the file the GUID's first three fields are little-endian, so
+            // its bytes are x as a 16-bit value, then 00 00 00 00 10 00 80 00 00 AA 00 38 9B 71: the code takes the
+            // tag from the first two bytes and checks the other fourteen, as ksmedia.h's IS_VALID_WAVEFORMATEX_GUID
+            // compares everything after the first 16-bit word (the same page) and as SciPy does with the twelve bytes
+            // after the first four (scipy/io/wavfile.py at v1.18.1, _read_fmt_chunk, lines 410-421).
             if (format_tag == 0xFFFEu) {  // WAVE_FORMAT_EXTENSIBLE
                 if (sz < 40) {
                     out->error = "WAV extensible fmt chunk is too short";
@@ -201,6 +234,8 @@ bool arb_decode_wav(const uint8_t* data, size_t len, int channel, ArbDecoded* ou
         return false;
     }
     const uint32_t bps = bits / 8;
+    // one frame's bytes: nBlockAlign, the frame size WAVEFORMATEX states, unless it is smaller than the channels' bytes
+    // (a malformed header), in which case those bytes
     const uint32_t stride = block_align >= channels * bps ? block_align : channels * bps;
     const uint64_t frames = pcm_bytes / stride;
     if (frames < 2) {
@@ -217,6 +252,8 @@ bool arb_decode_wav(const uint8_t* data, size_t len, int channel, ArbDecoded* ou
         return false;
     }
 
+    // channel -1 mixes the channels to one as their mean, so that a full-scale sample in every channel stays full
+    // scale
     out->samples.resize(static_cast<size_t>(frames));
     for (uint64_t i = 0; i < frames; ++i) {
         const uint8_t* fptr = pcm + i * stride;
@@ -416,6 +453,7 @@ bool arb_decode_recording(const std::string& sidecar_path, int channel, ArbDecod
     const uint64_t ch = yyjson_get_uint(yyjson_obj_get(root, "channels"));
     yyjson_val* files = yyjson_obj_get(root, "files");
     const char* sname = files ? yyjson_get_str(yyjson_obj_get(files, "samples")) : nullptr;
+    // at most 64 channels in a recording's metadata (a design choice)
     if (!(rate > 0.0) || ch == 0 || ch > 64 || sname == nullptr || sname[0] == 0) {
         out->error = "recording metadata is incomplete";
         return false;
@@ -493,6 +531,8 @@ bool arb_resample(const std::vector<float>& in, double fs_in, double fs_out, uin
         if (err) *err = "invalid resampling inputs";
         return false;
     }
+    // rates within half a hertz count as equal (a design choice; a WAV header's nSamplesPerSec is a whole number of
+    // hertz, a DWORD of WAVEFORMATEX, so two such rates that differ differ by 1 Hz or more)
     if (std::fabs(fs_in - fs_out) < 0.5) {
         if (in.size() > max_out) {
             if (err) *err = "waveform is too long (" + fmt_duration(in.size(), fs_out) + "; max " +
@@ -511,6 +551,36 @@ bool arb_resample(const std::vector<float>& in, double fs_in, double fs_out, uin
         return false;
     }
     // Kaiser-windowed sinc interpolation, beta = 9 (~90 dB stopband), half-width M = 24 input taps (scaled when downsampling).
+    //
+    // The method is band-limited interpolation (J. O. Smith III, "Digital Audio Resampling Home Page", CCRMA, Stanford,
+    // https://ccrma.stanford.edu/~jos/resample/, pages "From Theory to Practice" and "Implementation", copyright
+    // 2020-09-17): the output at the input-time t = o / ratio is sum_i x[i] h(t - i), with h the ideal low-pass
+    // (a sinc) truncated by a Kaiser window; when the rate goes down (ratio < 1) the cutoff is lowered to the output's
+    // Nyquist frequency and the filter is stretched in time by 1 / ratio, so that it spans more input samples ("the
+    // step-size through the filter table is reduced to rho L instead of L; this lowers the filter cutoff to avoid
+    // aliasing", Implementation page). In the code's terms, with dx = t - i in input samples and fc = cutoff:
+    //   h(dx) = fc sinc(fc dx) w(dx / half_w),  sinc(u) = sin(pi u) / (pi u),
+    //   w(u) = I0(beta sqrt(1 - u^2)) / I0(beta) for |u| < 1, 0 beyond,
+    // the Kaiser window of SciPy's kaiser (scipy/signal/windows/_windows.py at v1.18.1, lines 1318-1320, with
+    // alpha = half_w and n - alpha = dx). A sinc of cutoff fc (in units of fs_in / 2) has its zeros every 1 / fc input
+    // samples.
+    //
+    // The constants:
+    // - beta = 9: Kaiser's rule beta = 0.1102 (A - 8.7) for a stopband attenuation A above 50 dB (SciPy 1.18.1,
+    //   scipy/signal/_fir_filter_design.py, kaiser_beta, line 68, whose docstring cites Oppenheim and Schafer,
+    //   "Discrete-Time Signal Processing", pp. 475-476) gives A = 9 / 0.1102 + 8.7 = 90.4 dB, the "~90 dB" above. The
+    //   value 9 is a design choice.
+    // - half_w = 24 input samples on each side at ratio >= 1 (a filter 48 samples long): with Kaiser's formula
+    //   A = 2.285 (N - 1) pi width + 7.95 (kaiser_atten, line 115 of the same file; width a fraction of the Nyquist
+    //   frequency, N - 1 = 48 here) the transition band is (90.4 - 7.95) / (2.285 pi 48) = 0.239 of fs_in / 2 wide.
+    //   The 24 is a design choice.
+    // - cutoff = 0.96 of the lower Nyquist frequency: the transition band of 0.239 is centred on the cutoff, so it
+    //   runs from about 0.84 to 1.08 of that Nyquist frequency; content above about 0.92 of it is aliased or imaged
+    //   with less than the full attenuation, and content below about 0.84 passes nearly unchanged. The 0.96 is a design
+    //   choice.
+    // The weights are divided by their sum (wsum below) at each output instant, so that a constant input comes out
+    // exactly constant at every fractional position and near the ends, where the window is cut off by the record's
+    // edge; this normalisation is this code's own, not part of Smith's method.
     constexpr double kBeta = 9.0;
     const double inv_i0 = 1.0 / bessel_i0(kBeta);
     const double cutoff = std::min(1.0, ratio) * 0.96;  // normalised to fs_in / 2
@@ -529,11 +599,13 @@ bool arb_resample(const std::vector<float>& in, double fs_in, double fs_out, uin
             if (arg <= 0.0) continue;
             const double win = bessel_i0(kBeta * std::sqrt(arg)) * inv_i0;
             const double sarg = kPi * cutoff * dx;
+            // sin(u) / u -> 1 as u -> 0; below 1e-12 the quotient is 1 to double precision (sin u = u - u^3 / 6 ...)
             const double sinc = std::fabs(sarg) < 1e-12 ? 1.0 : std::sin(sarg) / sarg;
             const double w = win * sinc * cutoff;
             sum += w * static_cast<double>(in[static_cast<size_t>(i)]);
             wsum += w;
         }
+        // the normalised sum; 1e-12 guards against a vanishing weight sum (a design choice)
         (*out)[static_cast<size_t>(o)] = static_cast<float>(wsum > 1e-12 ? sum / wsum : 0.0);
     }
     return true;
@@ -554,6 +626,7 @@ bool arb_prepare(const ArbDecoded& dec, double device_fs, ArbRateMode rate_mode,
     out->play_rate = device_fs > 0.0 ? device_fs : dec.sample_rate;
 
     const bool has_rates = dec.sample_rate > 0.0 && device_fs > 0.0;
+    // the same half-hertz tolerance as arb_resample's (a design choice)
     const bool mismatch = has_rates && std::fabs(dec.sample_rate - device_fs) > 0.5;
     if (mismatch) {
         if (rate_mode == ARB_RATE_REFUSE) {
@@ -609,6 +682,16 @@ bool arb_prepare(const ArbDecoded& dec, double device_fs, ArbRateMode rate_mode,
     return true;
 }
 
+// The presets. The first five are rate-less cycle tables (sample_rate 0: the generator plays one table per period of
+// the frequency the user sets); their lengths and shapes are design choices:
+// - half_sine: sin(pi i / N), i = 0 .. N - 1, 256 samples, a half wave of a sine repeated (a rectified sine);
+// - harm13: sin(theta) + sin(3 theta) / 3, the first two terms of a square wave's Fourier series, whose odd harmonic
+//   n has the amplitude 1/n of the fundamental's (4 / pi (sin theta + sin 3 theta / 3 + ...));
+// - sinc: sinc((i - mid) / (N / 16)), zero crossings every 32 samples, times a symmetric Hann window
+//   0.5 - 0.5 cos(2 pi i / (N - 1)) so that the table's ends go to zero;
+// - damped_sine: exp(-5 t) sin(2 pi 8 t), 8 cycles over the table decaying to e^-5 = 0.7 % at its end;
+// - chirp_burst: a Hann-windowed chirp of phase 2 pi (2 t + 14 t^2), whose instantaneous frequency
+//   d(phase)/dt / (2 pi) = 2 + 28 t runs from 2 to 30 cycles per table.
 bool arb_preset(const std::string& name, ArbDecoded* out, double fs) {
     *out = ArbDecoded{};
     out->sample_rate = 0.0;
@@ -667,6 +750,10 @@ bool arb_preset(const std::string& name, ArbDecoded* out, double fs) {
         // cycles. Every standard audio rate (44.1, 48, 88.2, 96, 176.4, 192, 384 kHz) is an exact multiple of 150 Hz,
         // giving an exact N = fs / 150 native loop table with O(1) lookup per frame and zero render-thread overhead.
         // For non-multiple rates (or fs <= 0), fall back to a 2560-sample rate-less cycle table played at 150 Hz.
+        // The fallback: N = 2560 samples per 150 Hz cycle (played at 150 Hz that is 384 kHz worth of samples), with the
+        // square wave's harmonics kept below f_max = 192 kHz; N, f_max, the lower limit of 32 kHz for a native table,
+        // the tolerance of 1e-6 on fs / 150 being whole and the minimum of 64 samples are design choices. For a native
+        // table the harmonics stop at 0.495 fs, a design choice just below the Nyquist frequency fs / 2.
         size_t N = 2560;
         double f_max = 192000.0;
         if (fs >= 32000.0) {
@@ -679,8 +766,14 @@ bool arb_preset(const std::string& name, ArbDecoded* out, double fs) {
             }
         }
         const double fc = (name == "dim30") ? 30000.0 : 100000.0;
+        // 21 and 100 cycles of 3.15 kHz and 15 kHz per 150 Hz cycle (3150 / 150, 15000 / 150)
         const int kq = 21, ks = 100;
         std::vector<double> acc(N, 0.0);
+        // The square wave as its Fourier series, x(t) = (4 / pi) sum_{h odd} sin(h omega t) / h, each harmonic passed
+        // through the single-pole low-pass H(f) = 1 / (1 + j f / fc): gain 1 / sqrt(1 + (f / fc)^2), phase
+        // -atan(f / fc) (the DIM signal of Rohde & Schwarz application note 1GA64_1E, Section 5.5, p. 20: a 3.15 kHz
+        // rectangular signal band-limited by a single-pole low-pass at 30 kHz, or 100 kHz). The series stops at the
+        // table's own Nyquist (h kq <= (N - 1) / 2 cycles per table) and at f_max, so the table holds no alias.
         for (int h = 1; static_cast<size_t>(h * kq) <= (N - 1) / 2 && 3150.0 * h < f_max; h += 2) {
             const double f = 3150.0 * h;
             const double r = f / fc;
@@ -691,6 +784,7 @@ bool arb_preset(const std::string& name, ArbDecoded* out, double fs) {
         }
         const bool include_sine = static_cast<size_t>(ks) <= (N - 1) / 2 && 15000.0 < f_max;
         out->samples.resize(N);
+        // the 15 kHz sine at a quarter of the square wave's peak (1 here), 12 dB below it as 1GA64_1E states
         for (size_t i = 0; i < N; ++i) {
             const double s15 = include_sine ? 0.25 * std::sin(2.0 * kPi * ks * i / N) : 0.0;
             out->samples[i] = static_cast<float>(acc[i] + s15);
@@ -714,6 +808,7 @@ bool arb_preset(const std::string& name, ArbDecoded* out, double fs) {
             const double low = i < N / 2 ? 0.0 : -lsb;
             out->samples[i] = static_cast<float>(high + low);
         }
+        // 48 kHz without a device rate: the rate Dunn and Dennis define the J-test at (plan Section 48.3)
         out->sample_rate = fs > 0.0 ? fs : 48000.0;
         out->format = bits == 16 ? "preset (J-test, 16 bit)" : "preset (J-test, 24 bit)";
         return true;

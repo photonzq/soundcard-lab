@@ -41,6 +41,9 @@ struct ArbPrepared {
 
 // Decode a WAV or RF64 byte buffer (PCM 8/16/24/32, IEEE float 32/64, WAVE_FORMAT_EXTENSIBLE).
 // channel: 0-based channel index, or -1 to mix all channels to mono.
+// (The formats and their scaling to full scale = 1, with their sources, are in arb_table.cpp: Microsoft's
+// WAVEFORMATEX and WAVEFORMATEXTENSIBLE, EBU Tech 3306 for RF64, and SciPy's scipy.io.wavfile as the open-source
+// counterpart.)
 bool arb_decode_wav(const uint8_t* data, size_t len, int channel, ArbDecoded* out);
 
 // Decode a CSV or plain-text sample list (single-column, space/comma-separated line, or two-column time,value).
@@ -56,6 +59,10 @@ bool arb_read_table_file(const std::string& path, std::string* bytes, std::strin
 bool arb_decode_recording(const std::string& sidecar_path, int channel, ArbDecoded* out);
 
 // Kaiser-windowed sinc resampler (beta = 9, 24-tap half-width). Fails if the output would exceed max_out samples.
+// It is band-limited interpolation as J. O. Smith III describes it ("Digital Audio Resampling Home Page", CCRMA,
+// https://ccrma.stanford.edu/~jos/resample/): a Kaiser-windowed sinc evaluated at each output instant, its cutoff and
+// time scale stretched by fs_out / fs_in when the rate goes down. The derivation of its constants is in
+// arb_table.cpp.
 bool arb_resample(const std::vector<float>& in, double fs_in, double fs_out, uint32_t max_out, std::vector<float>* out,
                   std::string* err);
 
@@ -67,4 +74,6 @@ bool arb_prepare(const ArbDecoded& dec, double device_fs, ArbRateMode rate_mode,
 // "jtest24"). The J-tests are 192-sample tables at fs (native), exact at their word length (plan Section 48.3).
 // When `fs` is a positive multiple of 150 Hz, "dim30" and "dim100" generate an exact native-rate one-cycle table
 // (sample_rate = fs) for O(1) playback; otherwise they fall back to a 2560-sample 150 Hz cycle table (sample_rate = 0).
+// (150 Hz = gcd(3150 Hz, 15000 Hz), the common period of the DIM signal's square wave and sine; the fallback's 2560
+// samples are a design choice.)
 bool arb_preset(const std::string& name, ArbDecoded* out, double fs = 0.0);

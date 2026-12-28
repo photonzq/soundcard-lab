@@ -71,6 +71,9 @@ void monitor_close(OutputMonitor* mon) {
     mon->scope.has_last_raw = false;
 }
 
+// The phase in units of 2^-64 cycle: u = round(phi / 360 deg * 2^64), the engine's phase-accumulator scale. A
+// negative phase is brought into [0, 360) first, and a NaN (for which ph >= 0 is false and ph < 0 is false too)
+// becomes 0.
 uint64_t preview_phase_units(double deg) {
     double ph = std::fmod(deg, 360.0);  // 360 degrees are 0
     if (!(ph >= 0.0)) ph = ph < 0.0 ? ph + 360.0 : 0.0;
@@ -84,7 +87,11 @@ void monitor_configure(OutputMonitor* mon, const PreviewCfg& cfg, const PreviewP
     const int mode = cfg.trigger == "free" ? SCOPE_FREE : gen ? SCOPE_GENERATOR : SCOPE_AUTO;
     scope_set_reference(&mon->scope, gen, gen ? ref->index0 : 0, gen ? ref->phase0 : 0, gen ? ref->step : 0,
                         preview_phase_units(cfg.gen_phase_deg));
+    // a rising edge, a tenth of the span before the trigger and no holdoff: monitor.py's fixed settings (configure),
+    // design choices; the page sets only the span, the trigger kind, the channel and the level
     scope_configure(&mon->scope, cfg.span, mode, cfg.level, cfg.channel, SCOPE_RISING, 0.1, 0.0);
+    // average 0 shows the latest segment; N > 0 an exponential average with a time constant of N segments, whose
+    // count N is passed as the length (interfaces.md, Section 8, message `preview`, `average`); overlap 0.5 (preview.h)
     const int64_t n = static_cast<int64_t>(cfg.average);
     spectrum_configure(&mon->spectrum, cfg.nfft, window_code(cfg.window.c_str()), n > 0 ? SPEC_EXPONENTIAL : SPEC_NONE,
                        LEN_COUNT, static_cast<double>(std::max<int64_t>(n, 1)), kNaN, XS_OFF, false, kNaN, kNaN, 0.5);
@@ -138,6 +145,8 @@ void monitor_readout(OutputMonitor* mon, yyjson_mut_doc* d, yyjson_mut_val* out)
     const bool have_p = spectrum_power(&mon->spectrum, &p);
     // each channel's spectral peak as the frequency hint of its crossings, as the main page's readout has: without
     // one, the frequency fell back to a 131,072-point FFT per channel five times a second (performance_review.md)
+    // (131072 = 4 x 32768: meas_peak_frequency pads half a second, 24000 frames at 48 kHz, to the next power of two,
+    // 32768, and four times that); the tone is sought above 10 Hz (preview.h)
     std::vector<double> hints(mon->channels, kNaN);
     for (uint32_t c = 0; c < mon->channels && have_p; ++c) {
         double f = kNaN, level = kNaN;
@@ -208,6 +217,11 @@ static yyjson_mut_val* S() { return store_obj(&G->store, "preview"); }
 
 yyjson_mut_val* preview_settings() { return S(); }
 
+// The settings with their defaults where the store has none: a span of 5 ms, the auto trigger at 0 FS on output 0,
+// 32768 points ("32768 at first, the user's choice, 8192 before", interfaces.md, Section 8, message `preview`), the
+// 7-term Blackman-Harris window ("blackmanharris7 at first", the same place), the latest segment (average 0), a plot
+// 1000 pixels wide, and for the phase trigger tone 1 at 0 degrees. The span, the level, the pixels and the phase
+// trigger's defaults are design choices.
 PreviewCfg preview_cfg() {
     yyjson_mut_val* c = S();
     PreviewCfg p;
@@ -288,6 +302,8 @@ static void trigger_in_use(std::string* used, std::string* note) {
     const std::string fallback = ": level trigger on output " + std::to_string(ch + 1) + ".";
     const bool answered = g_ans.kind == ref_kind(c) && g_ans.number == ref_number(c) && g_ans.part == ref_part(c) &&
                           g_ans.status != REF_NONE;
+    // result code 3 is code 77's "no phase" refusal (the tone or source keeps no phase or does not play; for a
+    // modulator, the row's own oscillator is not in use; interfaces.md, Sections 8.10 and 42.2)
     if (!answered) {
         *note = "The phase of " + ref_name(c, false) + " has not been read from the engine yet" + fallback;
     } else if (g_ans.status == REF_REFUSED && g_ans.code == 3) {
@@ -307,6 +323,11 @@ static void trigger_in_use(std::string* used, std::string* note) {
 static RefAnswer answer_of(const CmdResult& r, int kind, int number, int part) {
     RefAnswer a = {REF_NO_ANSWER, kind, number, part, {0, 0, 0}, 0, ""};
     const double two64 = 18446744073709551616.0;  // 2^64
+    // The results come as doubles, so the 64-bit phase arrives as its two 32-bit halves (each exact in a double's
+    // 53-bit mantissa), phase0 = hi 2^32 + lo; 4294967296 = 2^32 is each half's bound. The frame index and the step
+    // must lie in [0, 2^64), the step at least 1 (interfaces.md, Section 8.10). A step, 2^64 f / fs, is mostly above
+    // 2^53 and so arrives rounded to 53 significant bits: a relative error of at most 2^-53, so that the phase it
+    // predicts drifts by at most about 1.1e-16 of a cycle per cycle elapsed.
     if (r.status == CS_DONE && r.result_code == 0) {
         const double i0 = r.results[0], hi = r.results[1], lo = r.results[2], st = std::nearbyint(r.results[3]);
         if (i0 >= 0.0 && i0 < two64 && hi >= 0.0 && hi < 4294967296.0 && lo >= 0.0 && lo < 4294967296.0 && st >= 1.0 &&
@@ -339,6 +360,7 @@ static void ask_reference() {
     }
     ++g_ref_tasks;
     const uint64_t generation = g_ref_generation;
+    // three rounds and the command's wait of 1 s (gw_cmd_v's last argument) are design choices
     gw_spawn([generation]() {
         for (int round = 0; round < 3; ++round) {  // a few rounds at most; the once-a-second request catches up
             g_ref_again = false;
@@ -422,6 +444,8 @@ void preview_check() {
 static void send_preview(double t) {
     const bool long_span = g_mon.scope.span > 1.0;
     const RefScopeTrace* tr = nullptr;
+    // at most 100 traces per span (one every span / 100 s; Section 105's choice): a 10 s span then gets a trace every
+    // 0.1 s; the default of 1000 pixels is preview_cfg's
     if (!long_span || t >= g_t_trace) {
         tr = monitor_scope_trace(&g_mon, static_cast<uint32_t>(jint(S(), "pixels", 1000)));
         if (long_span && tr != nullptr) g_t_trace = t + g_mon.scope.span / 100.0;
@@ -462,6 +486,8 @@ std::string preview_readout_text() {
 // once a second (in a task: the loop does not wait for the engine).
 void preview_tick(double t) {
     if (!g_open) return;
+    // the phase reference once a second and the readout five times a second, as interfaces.md states them (the
+    // `out_readout` row of Section 8 and Section 8.10); both intervals are design choices
     if (t >= g_t_ref) {
         g_t_ref = t + 1.0;
         ask_reference();
@@ -483,6 +509,10 @@ void preview_tick(double t) {
 
 // gateway.py, _preview_message: the settings of the `preview` message (interfaces.md, Section 8), each clamped to its
 // range; the monitor, if open, follows them and sends its trace and spectrum again.
+// The ranges: span 0.1 ms to 10 s, level -1 to 1 FS, nfft a power of two from 256 to 65536 and average 0 to 1000
+// (interfaces.md, Section 8, message `preview`); gen_number up to 3 for the four tones, 7 for the eight source slots
+// and 11 for the twelve modulator rows (the same place); the output channel up to 63 and the pixels from 100 to 4000
+// are design choices.
 static void preview_message(const Msg* m) {
     yyjson_mut_doc* d = G->store.doc;
     yyjson_mut_val* c = S();
@@ -514,6 +544,7 @@ static void preview_message(const Msg* m) {
     if (mhas(m, "nfft")) {
         // Python's int() truncates toward zero; anything outside 256 .. 65536 fails the test below anyway, so only
         // values within it are converted (a cast of a value beyond the integer's range is undefined).
+        // (65537 rather than 65536 as the open bound lets 65536.5 through to be truncated to 65536, as int() does.)
         const double v = mnum(m, "nfft", jnum(c, "nfft", 32768));
         if (v >= 256.0 && v < 65537.0) {
             const int64_t n = static_cast<int64_t>(v);

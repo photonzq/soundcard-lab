@@ -46,6 +46,8 @@ static const Column kLevels[] = {{"zf", MC_LZF},     {"zs", MC_LZS},     {"af", 
                                  {"ceq", MC_LCEQ},   {"zfmax", MC_LZFMAX}, {"afmax", MC_LAFMAX}, {"cfmax", MC_LCFMAX}};
 
 // A level, or None for no signal at all (kMeterNoLevel) or a value that is not finite.
+// The engine writes kMeterNoLevel = -999 dB (engine/src/meters.h, line 131) for a level of no signal; the test takes
+// everything up to 1 dB above it as that marker (the 1 dB margin is a design choice).
 static void set_level(yyjson_mut_doc* d, yyjson_mut_val* o, const char* key, float v) {
     const double x = static_cast<double>(v);
     if (x <= static_cast<double>(kMeterNoLevel) + 1 || !std::isfinite(x))
@@ -80,6 +82,7 @@ static yyjson_mut_val* harmonics_json(yyjson_mut_doc* d, const float* r, size_t 
     set_level(d, o, "level_dbfs", r[MC_H_LEVEL]);
     jset_num(d, o, "phase_deg", static_cast<double>(r[MC_H_PHASE]));
     set_level(d, o, "thd_db", r[MC_H_THD]);
+    // THD in percent from THD in dB, an amplitude ratio: 100 10^(dB / 20)
     if (level_ok(r[MC_H_THD]))
         jset_num(d, o, "thd_pct", 100.0 * std::pow(10.0, static_cast<double>(r[MC_H_THD]) / 20.0));
     else
@@ -114,6 +117,9 @@ std::string meters_decode(const Result& res) {
         yyjson_mut_val* lv = yyjson_mut_obj(d);
         for (const Column& s : kLevels) set_level(d, lv, s.key, r[s.col]);
         jset_val(d, ch, "levels", lv);
+        // the flag bits of the row's MC_FLAGS column as the engine sets them (engine/src/meters.h, lines 91-92):
+        // 1 valid, 2 a break in the interval, 4 a sample reached full scale, 8 a true peak above full scale while no
+        // sample was
         jset_bool(d, ch, "valid", (flags & 1) != 0);
         jset_bool(d, ch, "break", (flags & 2) != 0);
         jset_bool(d, ch, "clipped", (flags & 4) != 0);
@@ -134,6 +140,7 @@ std::string meters_decode(const Result& res) {
 // ---- the gateway's meters -----------------------------------------------------------------------------------------------
 
 static uint64_t g_seen = 0;           // result number of the meters last sent (Section 19)
+// the meters' starting interval, 0.1 s (ten updates a second), a design choice; a page sets its own
 static double g_interval = 0.1;
 static GwReply g_message;  // the engine's reply to the last refused interval or to a reset (reply.h)
 static const ResultsMap* g_results = nullptr;  // the results mapping g_seen counts in: a new one counts from 0
@@ -180,6 +187,8 @@ struct PeaksSent {
 static bool g_peaks_have_sent = false;
 static PeaksSent g_peaks_sent;
 
+// code 100's method numbers: 0 samples, 1 parabola, 2 oversample (the engine's MP_* values, engine/src/meters.h;
+// interfaces.md, Section 19.3)
 static int peaks_code(const std::string& m) { return m == "oversample" ? 2 : m == "parabola" ? 1 : 0; }
 static bool g_busy = false;  // a code 80 or 82 of this part is under way
 static bool (*g_wanted_hook)() = nullptr;
@@ -284,6 +293,7 @@ static void bank_sync() {
 }
 
 // A page's interval waits for a code 80 or 82 of this part under way, so that the engine gets them in the order sent.
+// It waits at most 400 times 5 ms, 2 s, and then goes on (both numbers are design choices).
 static void wait_idle() {
     for (int k = 0; k < 400 && g_busy; ++k) gw_sleep(0.005);
 }
@@ -396,6 +406,8 @@ static bool layout_message(const Msg* m) {
 // ---- the trend's log on disk (meters_log.h; plan Section 55) ---------------------------------------------------------
 
 static MetersLog g_mlog;
+// the log's length, 10 s to 3 600 000 s = 1000 h (interfaces.md, the `meters` row of Section 8, `log_s`, and Section
+// 19.5; the same bounds as the lock-in history's); both ends are design choices
 constexpr double kMlogMinSeconds = 10.0, kMlogMaxSeconds = 3600000.0;  // 10 s to 1000 h
 
 static double unix_now() {
@@ -480,12 +492,17 @@ static bool log_message(const Msg* m) {
                 yyjson_val* v = yyjson_obj_get(o, k);
                 return v != nullptr && yyjson_is_num(v) ? yyjson_get_num(v) : def;
             };
+            // the defaults of a new panel: the reference pitch A4 = 440 Hz of the Note reading (framework_plan.md,
+            // Section 93.3, Eqs. (346) and (347), scientific pitch notation) and a level gate of -60 dBFS ("-60 dBFS
+            // for a new panel", Section 93.9); a count of 1 for the frequency's machine (Section 93.9); design
+            // choices recorded there
             tr.source = text("source", "peak");
             tr.ref = num("ref", 440.0);
             tr.gate = num("gate", -60.0);
             tr.kind = text("kind", "events");
             tr.count = num("count", 1.0);
             tr.csv_unit = text("csv_unit", "");
+            // a channel from 0 to 63 (a design choice)
             if (tr.ch >= 0 && tr.ch < 64) traces.push_back(tr);
         }
         mlog_set_page_traces(&g_mlog, m->page, traces);
@@ -522,6 +539,7 @@ bool meters_handle(const char* kind, const Msg* m) {
         yyjson_val* tone = yyjson_obj_get(h, "tone");
         if (tone != nullptr) {
             double t = vnum(tone, g_harm.tone);
+            // one of the generator's four tones, 0 to 3 (the engine's tone numbers, interfaces.md, codes 20 and 21)
             t = t < 0 ? 0 : t > 3 ? 3 : t;
             g_harm.tone = static_cast<int>(t);
         }

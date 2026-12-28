@@ -7,6 +7,15 @@
 // and the power of noise in a band is the sum of P_k over the band divided by B. Levels in dBFS refer to a full-scale
 // sine, so a power P reads 10 log10(2 P) and an rms value s reads 20 log10(s sqrt(2)) (AES17).
 //
+// The sources of these conventions: the scaling of P_k is SciPy's scaling='spectrum' (processing.h gives the file and
+// lines); the division by B is Heinzel's: B = NENBW = N S2 / S1^2 (G. Heinzel, A. Ruediger, R. Schilling, "Spectrum
+// and spectral density estimation by the Discrete Fourier transform (DFT), ...", MPI fuer Gravitationsphysik, 2002,
+// hdl:11858/00-001M-0000-0013-557A-5, Eq. 21, p. 14), and the power spectral density is the power spectrum over the
+// noise bandwidth (Eq. 24, p. 16); that the lobe of a tone sums to its power times B follows from Parseval's relation
+// (processing.h, spectrum_peak). The dBFS reference: "the full scale amplitude (0 dBFS value) is the rms value of a
+// sine wave whose positive peak just reaches positive full scale" (B. Metzler, Audio Measurement Handbook, 2nd ed.,
+// Audio Precision, 2005, glossary, p. 146), so 0 dBFS is an rms of 1/sqrt(2) FS or a power of 1/2 FS^2.
+//
 // Python's None is NaN in the numbers here and `valid == false` for a whole result; the *_json functions write them
 // as the Python gateway does (None as null).
 #pragma once
@@ -17,14 +26,16 @@
 #include "json.h"
 
 // Main-lobe half width in bins of the windows, by the engine's window code, the first zero of each window's response:
-// kLobeHalfWidth of processing.cpp, which also holds the sources, for every window (plan Section 83.4): rectangular, Hann, Blackman-Harris (4 terms), SciPy's flat top
+// kLobeHalfWidth of processing.cpp, which also holds the sources, for every window (plan Section 83.4):
+// rectangular, Hann, Blackman-Harris (4 terms), SciPy's flat top
 // (5 terms), Blackman-Harris (7 terms), HFT90D, HFT116D, HFT144D, Albrecht's minimum-sidelobe window (7 terms);
 // `def` for any other code (measure.py, LOBE_BY_CODE).
 int meas_lobe_by_code(int code, int def);
 
 // Power gain of the A-weighting at f (Hz), 1 at 1 kHz: the analytic expression of IEC 61672-1, Annex E, with the pole
-// frequencies as commonly published (20.598997, 107.65265, 737.86223 and 12194.217 Hz). The standard's own table is
-// the check still to make (notes/framework/framework_plan.md, Section 21).
+// frequencies 20.598997, 107.65265, 737.86223 and 12194.217 Hz, the values of the standard's expressions for them to
+// eight significant figures (measure.cpp gives the expressions, their derivation and the open-source code that
+// computes the same numbers; framework_plan.md, Sections 21 and 167.2).
 double a_weighting_power(double f);
 
 struct MeasProduct {
@@ -112,6 +123,9 @@ struct MeasWaveform {
     // edges' 10 to 90 % times (s), the overshoot above the high level (% of the step), the width at 50 % of the step
     // from the first rising crossing to the next falling one (s), and that width over the period from freq_hz (%); NaN
     // where the trace holds no such edge
+    // (the state levels by the histogram-mode method of 100 bins, as MATLAB's statelevels computes them by default,
+    // and the 10, 50 and 90 % reference levels, which MATLAB's code cites as IEEE Std 181-2003, Section 5.3; the
+    // details and the file names are at meas_pulse in measure.cpp)
     double low, high, rise_s, fall_s, overshoot_pct, width_s, duty_pct;
 };
 
@@ -121,6 +135,10 @@ struct MeasWaveform {
 // lag / fs, and the height with the peak's sign, negative when one signal inverts the other (framework_plan.md,
 // Sections 51, 85.6 and 145.8). Not valid when the lags sought are all zero (with positive_only, none above zero). The
 // correlation page's rows (correlation.cpp) and the page itself (correlation.js, a region's peak) use this rule.
+// The parabola through three samples alpha, beta, gamma at -1, 0, +1 peaks at p = (alpha - gamma) / (2 (alpha -
+// 2 beta + gamma)) with the height beta - (alpha - gamma) p / 4 (J. O. Smith III, Spectral Audio Signal Processing,
+// W3K Publishing, 2011, ISBN 978-0-9745607-3-1, "Quadratic Interpolation of Spectral Peaks",
+// https://ccrma.stanford.edu/~jos/sasp/Quadratic_Interpolation_Spectral_Peaks.html, the two boxed equations).
 struct MeasCorrelation {
     bool valid;
     double lag_frames, delay_s, peak;
@@ -130,6 +148,8 @@ MeasCorrelation meas_correlation_peak_range(const float* r, uint32_t n, uint32_t
 
 // Intermodulation of the two largest tones in the band, or invalid when no second tone lies within `within_db` of the
 // largest (a harmonic of the largest, 2 to 5 times its frequency, does not count as a second tone). See measure.cpp.
+// The defaults of this and the functions below, a band of 20 Hz to 20 kHz (the audio band of the readout) and the
+// limits within_db, min_tones, max_tones and min_separation_db, are measure.py's and each a design choice.
 MeasIntermod meas_intermod(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe,
                            double f_lo = 20.0, double f_hi = 20000.0, double within_db = 20.0);
 // Total distortion + noise (TD+N) of a multitone signal in the band, or invalid with fewer than min_tones strong tones.
@@ -139,6 +159,9 @@ MeasMultitone meas_multitone_tdn(const double* p, uint32_t n_bins, double fs, do
 // Dynamic intermodulation (DIM 30 / DIM 100): 3.15 kHz square wave plus 15 kHz sine (4:1). Detects the square
 // fundamental (~3150 Hz) with its 3rd/5th harmonics and the 15 kHz sine, reads the nine products from 0.75 to
 // 13.35 kHz (5 fq - fs .. 9 fq - fs and fs - 4 fq .. fs - fq), and returns their root-sum-square over the 15 kHz sine.
+// The method as K. Schiffner, "Collection of Setups for Measurements with the R&S UPV and R&S UPP Audio Analyzers",
+// Rohde & Schwarz application note 1GA64_1E, 2014, Section 5.5, pp. 20-21 and Fig. 10, describes it after
+// IEC 60268-3 (details at meas_dim in measure.cpp).
 MeasDim meas_dim(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe,
                  double f_lo = 20.0, double f_hi = 20000.0);
 // Inter-channel crosstalk from the loudest driven channel to each quieter channel at the driven tone's frequency: one
@@ -154,7 +177,8 @@ MeasJtest meas_jtest(const double* p, uint32_t n_bins, double fs, double nfft, d
                      double margin_db);
 // The levels of Eq. (187) relative to the tone, dB: the line k of a J-test of `bits` bits.
 double jtest_expected_dbc(int k, int bits);
-// Frequency of the largest line of y (NaN if none), from a Hann-windowed FFT zero-padded four times.
+// Frequency of the largest line of y (NaN if none), from a Hann-windowed FFT zero-padded four times, refined by a
+// parabola through the logarithms of the three highest bins (Smith's quadratic interpolation, cited above).
 double meas_peak_frequency(const double* y, uint64_t n, double fs);
 // Frequency of a line of the trace from its rising crossings after the components slower than it are removed (NaN:
 // none); f_hint NaN for none.

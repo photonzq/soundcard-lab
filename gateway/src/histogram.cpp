@@ -17,8 +17,17 @@ static const double kNaN = std::numeric_limits<double>::quiet_NaN();
 // ---- the accumulator ----------------------------------------------------------------------------------------------------
 
 void hist_moments_add(HistMoments* m, double x) {
-    // Pébay's one-pass update of the central moment sums, M4 and M3 from the old M2 and M3 (SAND2008-6212, Eq. 3.1
-    // with one sample on one side)
+    // Pebay's one-pass update of the central moment sums, M4 and M3 from the old M2 and M3: P. Pebay, "Formulas for
+    // robust, one-pass parallel computation of covariances and arbitrary-order statistical moments", Sandia report
+    // SAND2008-6212 (2008), https://doi.org/10.2172/1028931, Corollary 2.2 (a set S1 of n - 1 samples and one more
+    // sample y, delta = y - mu_1), Example 2.1, Eq. (2.13), and Example 2.2, Eq. (2.16), p. 11:
+    //   M3 = M3' - 3 M2' delta / n + (n - 1)(n - 2) delta^3 / n^2,
+    //   M4 = M4' - 4 M3' delta / n + 6 M2' (delta / n)^2 + (n - 1)(n^2 - 3n + 3) delta^4 / n^3,
+    // the primes marking the sums before the sample, with M2 = M2' + (n - 1) delta^2 / n (Pebay's Eq. (1.2) with
+    // y - mu = (n - 1) delta / n, his Eq. (2.10)) and mu = mu_1 + delta / n (Eq. (1.1)). In the code n is the count
+    // after the sample, dn = delta / n and t1 = delta dn (n - 1) = (n - 1) delta^2 / n, so t1 dn^2 (n^2 - 3n + 3) is
+    // the last term of M4, t1 dn (n - 2) the last of M3, and t1 the step of M2; M4 is updated first because it needs
+    // the old M3 and M2, then M3, then M2. (Pebay's Section 3, Eq. (3.1), is the covariance's merge, not this.)
     const double n1 = m->n;
     m->n += 1.0;
     const double delta = x - m->mean, dn = delta / m->n, dn2 = dn * dn, t1 = delta * dn * n1;
@@ -37,6 +46,12 @@ void hist_moments_merge(HistMoments* a, const HistMoments& b) {
         return;
     }
     // the plan's Eqs. (138) and (139), every term from the two parts' values before the merge
+    // These are Pebay's Eqs. (1.3) to (1.6), p. 8 of SAND2008-6212 (S1 = a, S2 = b, delta_{2,1} = mu_b - mu_a):
+    // the mean and M2 as Pebay gives them from T. F. Chan, G. H. Golub, R. J. LeVeque, "Updating formulae and a
+    // pairwise algorithm for computing sample variances", Stanford University report STAN-CS-79-773 (1979), and M3
+    // and M4 as he gives them from T. B. Terriberry, "Computing higher-order moments online" (2008,
+    // http://people.xiph.org/~tterribe/notes/homs.html); his Proposition 2.1, Eq. (2.1), p. 10, generalises them to
+    // any order. Merging blocks this way gives the moments of the whole without a second pass over the samples.
     const double na = a->n, nb = b.n, n = na + nb, d = b.mean - a->mean, d2 = d * d;
     const double m2 = a->m2 + b.m2 + d2 * na * nb / n;
     const double m3 = a->m3 + b.m3 + d2 * d * na * nb * (na - nb) / (n * n) + 3.0 * d * (na * b.m2 - nb * a->m2) / n;
@@ -75,6 +90,12 @@ void hist_block_merge(HistBlock* a, const HistBlock& b) {
     a->frames += b.frames;
 }
 
+// k = floor((x - lo) bins / (hi - lo)) (plan Eq. 135), with x = hi put into the last bin. This is numpy.histogram's
+// rule for equal bins: numpy 2.3.5, numpy/lib/_histograms_impl.py, histogram (line 686 on, BSD-3-Clause licence),
+// Notes, lines 744-750 ("All but the last (righthand-most) bin is half-open"), and the index computation, lines
+// 836-863, which takes (x - first_edge) / width as the index, moves the values exactly on the last edge into the last
+// bin, and corrects indices that rounding puts one bin off at an edge (the correction is not repeated here, so a value
+// within a unit in the last place of an inner edge may land in the neighbouring bin).
 uint32_t hist_bin(double x, double lo, double hi, uint32_t bins, int* where) {
     if (x < lo) {
         *where = -1;
@@ -92,15 +113,24 @@ uint32_t hist_bin(double x, double lo, double hi, uint32_t bins, int* where) {
 // Any number of bins and any time (plan Section 57). Over a time of T seconds the histogram keeps blocks of
 // max(0.1 s, T / 100), so that the time is followed to 1 % with at most 100 blocks; the blocks' counts must fit in
 // kHistMemory bytes.
+// 512 MiB (plan Table 118, "blocks within 512 MB"), a design choice; the 0.1 s and the 100 blocks are plan Section
+// 42's design choices.
 constexpr double kHistMemory = 512.0 * 1024 * 1024;
 static double hist_block_seconds(double window_s) { return std::max(0.1, window_s / 100.0); }
+// ceil(T / block): the 1e-9 keeps a quotient that is a whole number up to rounding (T / (T / 100) may come out a
+// unit in the last place above 100) from taking one block more; the size of the tolerance is a design choice
 static size_t hist_ring_blocks(double window_s) {
     return window_s > 0 ? static_cast<size_t>(std::ceil(window_s / hist_block_seconds(window_s) - 1e-9)) : 0;
 }
+// The bytes estimated: the ring's blocks and two more (the total and the block being filled), each with per channel
+// `bins` counts and four further numbers, 8 bytes each. (A block also holds per channel the seven doubles of its
+// HistMoments and the vectors' own overhead, which this estimate leaves out.)
 static bool hist_fits(uint32_t channels, uint32_t bins, double window_s) {
     return (static_cast<double>(hist_ring_blocks(window_s)) + 2.0) * channels * (bins + 4.0) * 8.0 <= kHistMemory;
 }
 
+// The range within full scale (-1 .. 1 FS) and a time from 0 (until cleared) to 1e12 s (the upper end a design
+// choice).
 bool hist_init(HistAccum* h, uint32_t channels, uint32_t bins, double lo, double hi, double window_s, double rate) {
     if (channels == 0 || !(rate > 0) || bins < 1 || !(lo >= -1.0) || !(hi <= 1.0) || !(lo < hi) ||
         !(window_s >= 0.0 && window_s <= 1e12) || !hist_fits(channels, bins, window_s))
@@ -144,6 +174,7 @@ void hist_add(HistAccum* h, const sample_t* frames, uint64_t n, uint32_t stride)
         for (uint32_t c = 0; c < C; ++c) {
             const double x = static_cast<double>(f[c]);
             if (x != x) continue;  // not a number: counted nowhere
+            // (x != x holds only for a NaN, IEEE 754's unordered comparison)
             int where = 0;
             const uint32_t k = hist_bin(x, h->lo, h->hi, h->bins, &where);
             if (where < 0)
@@ -152,6 +183,7 @@ void hist_add(HistAccum* h, const sample_t* frames, uint64_t n, uint32_t stride)
                 b.above[c] += 1.0;
             else
                 b.counts[static_cast<size_t>(c) * h->bins + k] += 1.0;
+            // a sample at or beyond full scale (|x| >= 1 FS, the largest a converter's code reaches)
             if (std::fabs(x) >= 1.0) b.full_scale[c] += 1.0;
             hist_moments_add(&b.mom[c], x);
         }
@@ -181,10 +213,17 @@ HistStats hist_stats(const HistBlock& b, uint32_t ch) {
         return s;
     }
     s.mean = m.mean;
+    // the population standard deviation sqrt(M2 / n) (not the sample's, with n - 1), and the rms from
+    // mean(x^2) = mean^2 + M2 / n
     s.sd = std::sqrt(m.m2 / m.n);
     s.rms = std::sqrt(m.mean * m.mean + m.m2 / m.n);
     s.min = m.min;
     s.max = m.max;
+    // g1 = m3 / m2^(3/2) and g2 = m4 / m2^2 - 3 with the central moments m_i = M_i / n, so g1 = sqrt(n) M3 / M2^(3/2)
+    // and g2 = n M4 / M2^2 - 3: the biased estimators of SciPy 1.18.1, scipy/stats/_stats_py.py (BSD-3-Clause
+    // licence), skew with its default bias=True (lines 1237-1335, vals = m3 / m2**1.5 at line 1322) and kurtosis with
+    // fisher=True, bias=True (lines 1338-1438, m4 / m2**2.0 at line 1429 and vals - 3 at line 1437). SciPy returns NaN
+    // when m2 <= (eps mean)^2; here only an exactly zero M2 gives NaN.
     if (m.m2 > 0) {  // plan, Eq. (137)
         s.skew = std::sqrt(m.n) * m.m3 / std::pow(m.m2, 1.5);
         s.exkurt = m.n * m.m4 / (m.m2 * m.m2) - 3.0;
@@ -216,6 +255,8 @@ std::string hist_message(const HistAccum* h, const HistBlock& snap, double seq, 
 
 namespace {
 
+// The starting settings: 256 bins over the whole of full scale, counted until cleared (plan Section 42's table, "256
+// at first"; a design choice).
 struct Settings {
     uint32_t bins = 256;
     double lo = -1.0, hi = 1.0, window_s = 0.0;
@@ -322,6 +363,7 @@ void histogram_tick(double t) {
         if (r.frames < g_reader.buf_frames) break;
     }
     if (t < g_next_send) return;
+    // four messages a second at most (a design choice)
     g_next_send = t + 0.25;  // four a second at most
     // until cleared, only when something was counted (or missed) since the last message; over the last seconds every
     // time, since the window moves on even when held

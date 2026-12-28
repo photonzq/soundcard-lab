@@ -18,7 +18,8 @@
 #include "processing.h"
 #include "stream_reader.h"
 
-// The waveform measurements use the newest half second of output (monitor.py, MEASURE_SECONDS).
+// The waveform measurements use the newest half second of output (monitor.py, MEASURE_SECONDS). The half second is a
+// design choice of monitor.py.
 constexpr double kMonitorMeasureSeconds = 0.5;
 
 // The preview's settings as the monitor takes them (gateway.py, prev_cfg; interfaces.md, Section 8, message
@@ -29,6 +30,7 @@ constexpr double kMonitorMeasureSeconds = 0.5;
 // or "mod"), gen_number (0 to 3 for a tone, 0 to 7 for a source slot, and for a modulator its row, 0 to 11: tones 0 to 3,
 // then sources 0 to 7), gen_part (a modulator's part: 0 the amplitude part, 1 the angle part; interfaces.md, Section
 // 42) and gen_phase_deg (the trigger phase, 0 to 360 degrees). With "generator", channel and level are the fallback's.
+// The ranges are interfaces.md's (Section 8, message `preview`); the defaults are preview.cpp's preview_cfg.
 struct PreviewCfg {
     double span;
     std::string trigger;
@@ -76,11 +78,14 @@ bool monitor_open(OutputMonitor* mon, StreamMap* stream);
 void monitor_close(OutputMonitor* mon);
 // The settings (monitor.py, configure). Segments overlap by half. With the trigger "generator" and a reference, the
 // scope triggers on the reference's phase gen_phase_deg; with "generator" and no reference (null), on the level, as
-// "auto" (the fallback).
+// "auto" (the fallback). The overlap of a half is interfaces.md's ("FFT frames overlap by half", Section 8), a design
+// choice.
 void monitor_configure(OutputMonitor* mon, const PreviewCfg& cfg, const PreviewPhaseRef* ref = nullptr);
-// The trigger phase in 1/2^64 of a cycle: gen_phase_deg / 360 of a cycle, rounded, 360 degrees being 0.
+// The trigger phase in 1/2^64 of a cycle: gen_phase_deg / 360 of a cycle, rounded, 360 degrees being 0. (2^64 units
+// are the engine's full cycle of a 64-bit phase accumulator: interfaces.md, Section 8.10.)
 uint64_t preview_phase_units(double deg);
 // The frames since the last poll, up to four seconds of them (catching up if more than a second is waiting).
+// (Four reads of at most one second each, the reader's buffer: a design choice of monitor.py.)
 void monitor_poll(OutputMonitor* mon);
 // A trace not sent yet, or null. Without new frames there is no new trace.
 const RefScopeTrace* monitor_scope_trace(OutputMonitor* mon, uint32_t pixels);
@@ -91,6 +96,7 @@ void monitor_resend(OutputMonitor* mon);
 // The readout's fields added to out (monitor.py, readout): channels (per output channel the waveform measurements of
 // measure.h over the newest kMonitorMeasureSeconds, peak, the largest magnitude, and the largest tone above 10 Hz of
 // the spectrum, tone_hz and tone_dbfs), seconds, triggered, segments, missed_frames, bin_hz, enbw_bins.
+// (The 10 Hz below which no tone is sought is monitor.py's, processing.py's skip_hz default, a design choice.)
 void monitor_readout(OutputMonitor* mon, yyjson_mut_doc* d, yyjson_mut_val* out);
 
 // ---- the preview part (preview.cpp) -----------------------------------------------------------------------------------
