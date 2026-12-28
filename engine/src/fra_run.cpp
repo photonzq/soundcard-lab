@@ -18,6 +18,9 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
+// The frequency a stepped result is normalised at (the result's info carries H1 there, and the reader divides by it;
+// interfaces.md, Section 13): 1 kHz is a design choice. A run that asks for normalisation and whose grid misses
+// 1 kHz gets the point added, hidden when it lies outside the run's range (prepare_steps).
 constexpr double kAnchorHz = 1000.0;
 constexpr double kPi = 3.14159265358979323846;
 constexpr float kMissing = std::numeric_limits<float>::quiet_NaN();
@@ -90,6 +93,9 @@ bool read_window(const FraRun& run, const StreamViews& stream, uint64_t first, u
     if (frames > stream.ring.capacity - largest) return false;
     const uint64_t written = ring_write_count(&stream.ring);
     const double remaining = end > written ? static_cast<double>(end - written) / stream.hdr->sample_rate : 0;
+    // The frames still to come are due in `remaining` seconds; 3 s more is the grace after which a writer that has
+    // delivered nothing counts as stalled. The 3 s, like the 4 ms poll below, is a design choice: long against any
+    // buffering a device adds, short enough that a lost device ends the run soon.
     const auto deadline = Clock::now() + std::chrono::duration<double>(remaining + 3.0);
     while (ring_write_count(&stream.ring) < end) {
         if (stopped(run)) return false;
@@ -126,6 +132,11 @@ uint32_t fra_output_mask(const FraSettings& cfg) {
     return cfg.output_mask ? cfg.output_mask : (cfg.output >= 0 && cfg.output < 32 ? 1u << cfg.output : 0u);
 }
 
+// A window is clipped when any sample of the channel reaches |x| >= 0.99999, 1 - 1e-5 of full scale (-0.000087 dBFS),
+// so that a sample at either rail of a 24- or 32-bit stream counts. On a 16-bit stream the positive rail is
+// 32767 / 32768 = 0.999969 (engine/src/sample.cpp scales int16 by 1 / 32768), below the threshold, so there only the
+// negative rail counts; engine/src/ingest.cpp's clip counter takes 32767 / 32768 as the int16 rail, this test does
+// not. auto_level.h's auto_level_share uses the same threshold.
 bool clipped(const std::vector<float>& data, uint32_t stride, uint32_t channel) {
     for (size_t i = channel; i < data.size(); i += stride)
         if (!(std::abs(data[i]) < 0.99999f)) return true;
@@ -135,6 +146,7 @@ bool clipped(const std::vector<float>& data, uint32_t stride, uint32_t channel) 
 // The output index at which the source posted with `ticket` (the run's, or a refinement pass's) started playing, once
 // the render thread has placed it; UINT64_MAX (the run finished with its cause) if it did not start.
 uint64_t await_output(FraRun& run, const GenCommandQueue& queue, uint64_t ticket) {
+    // 3 s for the render thread to take the posted source, polled every 4 ms: design choices, as in read_window.
     const auto deadline = Clock::now() + 3s;
     while (queue.fra_ticket.load(std::memory_order_acquire) != ticket) {
         if (stopped(run) || Clock::now() >= deadline) {
@@ -248,6 +260,8 @@ bool find_pilot(FraRun& run, const StreamViews& input, const StreamViews& output
 // The frequencies of a refinement pass from the rule's positions on ln f (framework_plan.md, Section 108.10): each
 // position's frequency, left out where the table's single precision would not tell it from a point measured (`have`,
 // rising) or from the position before it, which only a finest spacing below 1e-7 of the frequency can do.
+// The 1e-7: a float carries a 24-bit significand, so neighbouring floats lie 2^-23 = 1.19e-7 of the value apart at
+// most (2^-24 = 6e-8 at least); two frequencies closer than that can round to the same float.
 std::vector<double> pass_frequencies(const std::vector<double>& positions, const std::vector<double>& have) {
     std::vector<double> out;
     for (const double u : positions) {
@@ -347,6 +361,8 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
         // Harmonics 2 to 10, those below 0.49 fs (the shared demodulator, harmonics.h, decides which): THD counts all
         // of them, and rows 7 to 9 keep harmonics 2 to 4, missing where a harmonic was not read.
         const uint32_t n_harm = kHarmonicsMax;
+        // The floor 1e-10 keeps the logarithm finite for a harmonic of 0: -200 dBc, far below any converter's
+        // distortion; a design choice.
         const auto to_dbc = [](double r) { return 20.0 * std::log10(std::max(r, 1e-10)); };
         const auto keep_harmonics = [&](const SteppedPoint& p) {
             if (p.harmonics < 2) return;
@@ -357,6 +373,9 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
         };
         // The point's SNR from the scatter of its window's segments (plan Section 45.2, Eq. 157), in dB; a point with
         // no response above the noise (an estimate at or below 0.001) is stored as -30 dB, a noiseless one as 200 dB.
+        // 10 log10(1e-3) = -30 dB is the floor plan Section 45.2 names "no response above the noise" (a choice listed
+        // in Section 45.9); 10 log10(1e20) = 200 dB is a design choice that keeps an infinite estimate (no scatter at
+        // all) finite in the float table.
         const auto keep_snr = [&](double snr) {
             if (std::isnan(snr)) return;
             v->snr_db = 10.0 * std::log10(std::clamp(snr, 1e-3, 1e20));
@@ -374,6 +393,8 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             SteppedPoint dist;
             const bool have_dist =
                 fra_stepped_point(nullptr, 0, y, in_ch, 0, dwell, 0, 0, step, amp, 0, dwell, n_harm, &dist);
+            // 1e-6 FS (-120 dBFS) is the engine's floor for "no signal" (also has_signal and fra_stepped_pair): below
+            // it the harmonics relative to the fundamental mean nothing. A design choice.
             if (v->valid && have_dist && dist.y_amplitude > 1e-6) keep_harmonics(dist);
             if (run.auto_level.on) {
                 // the reference's fundamental against the same phase reference as the response's, so that the
@@ -394,8 +415,12 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             const bool fitted = fra_stepped_point(nullptr, 0, y, in_ch, settle, dwell, 0, 0, step, amp, settle,
                                                   dwell, n_harm, &point);
             if (fitted) v->resp_amp = point.y_amplitude;
+            // the same 1e-6 FS (-120 dBFS) floor of a point without signal as above
             v->valid = fitted && point.y_amplitude > 1e-6;
             if (v->valid) {
+                // The window was placed by the pilot's whole frames; the remaining fraction `residual` (frames) of the
+                // path's delay delays the response's phase by 2 pi f residual / fs, which the factor
+                // exp(+i 2 pi f residual / fs) takes out, so that H1 holds the path's response without the delay.
                 v->h1 = std::complex<double>(point.h_re, point.h_im) * std::polar(1.0, 2.0 * kPi * f * residual / run.rate);
                 keep_harmonics(point);
                 keep_snr(fra_stepped_snr(nullptr, 0, y, in_ch, settle, dwell, 0, 0, step, amp, settle, dwell,
@@ -477,6 +502,9 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
                 run.pass.counts = second_try ? 1u : 0u;
                 run.pass.why = nullptr;
                 run.pass_state.store(1, std::memory_order_release);
+                // pass_state: 0 idle, 1 asked by the worker, 4 taken by the command thread (fra_refine_poll), 2 posted,
+                // 3 refused. The worker waits up to 3 s for the command thread, polling every 1 ms (a step of the
+                // automatic level waits on this hand-over at every try, hence the short poll); both are design choices.
                 const auto deadline = Clock::now() + 3s;
                 uint32_t got = 1;
                 for (;;) {
@@ -515,6 +543,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
         };
         // what the rule reads of a try: the level held and the largest other (dBFS), from the share at full scale for
         // an input that overflowed (Eq. 525); a level not measured counts as none (-400 dBFS)
+        // (-400 dBFS, 1e-20 FS, is the sentinel of auto_level.h's AutoLevelReading for "no level")
         const auto level_db_of = [](double a) { return a > 0.0 && std::isfinite(a) ? 20.0 * std::log10(a) : -400.0; };
         const bool two = info.reference_channel >= 0;
         const auto reading_of = [&](const StepValue& v) {
@@ -596,6 +625,8 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             return;
         }
         if (run.refine.on && run.cfg.points >= 2) {
+            // the grid's own spacing on u = ln f: points log-spaced from low to high, so neighbours differ by
+            // ln(high / low) / (points - 1) (prepare_steps builds them so)
             const double grid_step = std::log(run.cfg.high_hz / run.cfg.low_hz) / static_cast<double>(run.cfg.points - 1);
             int64_t added = 0;
             for (;;) {
@@ -719,6 +750,8 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             run.pass.auto_step = false;
             run.pass.why = nullptr;
             run.pass_state.store(1, std::memory_order_release);
+            // the same hand-over as a step of the automatic level (pass_state 0, 1, 4, 2 or 3), waiting up to 3 s and
+            // polling every 2 ms: design choices
             const auto deadline = Clock::now() + 3s;
             uint32_t got = 1;
             for (;;) {
@@ -810,12 +843,17 @@ int64_t capture_origin(const std::vector<BlockRecord>& input, const BlockRecord&
         }
     }
     if (nearest == nullptr) return -1;
+    // The time stamps count 100 ns units (qpc_100ns), so a time difference of t units is t * 1e-7 s and
+    // t * rate / 1e7 frames. The output frame's capture index is the nearest input block's first index, plus the
+    // frames that elapsed between the two stamps, plus the output frame's offset from its own block's device position.
     const double elapsed = output.qpc_100ns >= nearest->qpc_100ns
         ? static_cast<double>(distance) : -static_cast<double>(distance);
     return static_cast<int64_t>(nearest->first_index) + std::llround(elapsed * (rate / 1e7)) +
            static_cast<int64_t>(out_frame) - static_cast<int64_t>(output.device_position);
 }
 
+// Any sample above 1e-6 FS (-120 dBFS), the engine's floor of "no signal" (a design choice; a 24-bit converter's LSB
+// is 2^-23 = 1.2e-7 FS, so a digitally silent input stays below it).
 bool has_signal(const std::vector<float>& data) {
     return std::any_of(data.begin(), data.end(), [](float value) { return std::abs(value) > 1e-6f; });
 }
@@ -893,6 +931,8 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     }
     // b' frames kept ahead of the origin: 0.1 s, or for the synchronised sweep enough for its harmonics' responses
     // (plan, Section 46, Eq. 171)
+    // (the 0.1 s lead, b of plan Section 45.4, is a design choice: room for the band limit's ringing ahead of the
+    // peak and for the part of a gate that lies before it)
     const auto before = static_cast<int64_t>(plan.ir_before);
     const auto after = static_cast<int64_t>(search + plan.tail);
     const int64_t length = before + after;
@@ -928,6 +968,9 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
         return;
     }
     const bool with_noise = record > plan.record;
+    // A power of two of at least twice the record, so that the circular division acts as a linear one: the causal
+    // response stays at the start and the responses ahead of the origin (the synchronised sweep's harmonics, Farina
+    // 2000, Section 2, printed p. 5, cited in fra.h) wrap to the end instead of onto it.
     uint32_t fft_length = plan.fft_length;
     while (fft_length < 2 * record) fft_length *= 2;
     run.done.store(2, std::memory_order_relaxed);
@@ -1067,6 +1110,7 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
         }
         return nullptr;
     };
+    // the engine's 1e-6 FS floor of "no signal", as has_signal
     const auto silent = [](const std::vector<double>& v) {
         return std::none_of(v.begin(), v.end(), [](double value) { return std::abs(value) > 1e-6; });
     };
@@ -1075,6 +1119,11 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
     // P' = 2 floor(count / 2) holds noise of the mean's variance and no response (Eq. 159); its division (Eq. 160) goes
     // to run.noise on the frames of run.impulse. A reference taken from the output is periodic and has no noise (dx
     // null). Returns false, and leaves run.noise empty, for one period or a failed division.
+    // Why e / sqrt(P' count): over an even number P' of periods the alternating sum sum_p (-1)^p y_p cancels the
+    // periodic response exactly (as many + as - copies), and adds P' independent noises of variance sigma^2 each, a
+    // variance P' sigma^2. The mean of `count` periods carries noise of variance sigma^2 / count. Dividing the
+    // alternating sum by sqrt(P' count) gives P' sigma^2 / (P' count) = sigma^2 / count, the same variance, with no
+    // response in it (plan Eq. 159 writes the same factor as sqrt(P' / P) / P').
     std::vector<double> sy(N, 0.0), sx(recorded ? N : 0, 0.0), ey(N, 0.0), ex(recorded ? N : 0, 0.0), dy(N), dx;
     std::vector<double> circular_noise(N);
     const auto noise_of = [&](const std::vector<double>& xm, const std::vector<double>& ym, uint32_t count) {
@@ -1202,6 +1251,7 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
     const uint32_t channels = input.ring.channels;
     const uint32_t trigger = info.reference_channel >= 0 ? info.reference_channel : info.response_channel;
     uint64_t cursor = ring_write_count(&input.ring);
+    // the trigger input is scanned in chunks of rate / 100 frames, 10 ms (a design choice), at least one frame
     const uint64_t chunk = std::max(1u, run.rate / 100);
     bool armed = false;
     std::vector<float> data;
@@ -1258,6 +1308,8 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
             if (info.reference_channel >= 0) {
                 std::vector<float> x(n);
                 for (uint64_t j = 0; j < n; ++j) x[j] = data[j * channels + trigger];
+                // the smallest power of two of at least 2 n (fra_sweep_deconvolve asks for n <= n_fft / 2 and
+                // n_fft >= 4), so that the division is linear, not circular, as for the sweeps
                 uint32_t fft = 4;
                 while (fft < 2 * n) fft *= 2;
                 std::vector<double> ir(fft);
@@ -1326,6 +1378,7 @@ bool fra_excitation_reference(const Source& unfiltered, uint32_t rate, uint64_t 
     } catch (const std::exception&) {
         ok = false;
     }
+    // rendered in blocks of at most 4096 frames, a design choice of block size (gen_render takes a 32-bit count)
     for (uint64_t first = 0; ok && first < frames;) {
         const uint32_t n = static_cast<uint32_t>(std::min<uint64_t>(4096, frames - first));
         gen_render(g.get(), first, n, out.data() + first);
@@ -1341,6 +1394,11 @@ bool fra_excitation_reference(const Source& unfiltered, uint32_t rate, uint64_t 
 // `plan`, the source keeping its memory. The caller has checked the longest dwell against the input ring. A run's grid
 // uses it (prepare_steps) and so does each pass of the automatic refinement, without a pilot, and each step of the
 // automatic level, without a pilot or silence, since the step before has ramped out (fra_refine_poll).
+// The times (plan Section 90.2, Eq. 336, and Section 24.6): 0.10 s of silence after the 0.35 s pilot, raised-cosine
+// ramps of 5 ms, which lie inside each step's settle (the settle is refused below 5 ms, prepare_steps), and a gap of
+// 20 ms after each step's ramp-down. Each is a design choice: the silence separates the pilot from the first step, the
+// ramp keeps the step's start and end free of clicks, and the gap leaves the device a moment of silence between
+// steps. A step thus lasts settle + dwell + 5 ms + 20 ms (generator.h, gen_add_stepped_sine).
 static const char* stage_stepped(const FraSettings& cfg, Generator& staging, const std::vector<double>& freqs,
                                  double amplitude, uint64_t pilot, StepPlan& plan, double prelude_s = 0.10) {
     const uint32_t fs = staging.sample_rate;
@@ -1358,6 +1416,8 @@ static const char* stage_stepped(const FraSettings& cfg, Generator& staging, con
                                               static_cast<uint32_t>(freqs.size()), amplitude, settle, ramp, gap, 0);
     if (n < 0) return fit("No memory for the steps.");
     Source& source = staging.src[n];
+    // The pilot noise's seed: a fixed value, so that every run plays the same pilot (plan Section 24.6 notes that "the
+    // FRA uses a fixed seed"); the value itself was picked at random.
     source.seed = 0x3eda12u;
     source.ramp_frames = static_cast<uint32_t>(ramp);
     source.steps->pilot = pilot;
@@ -1389,6 +1449,8 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
     const uint32_t fs = staging.sample_rate;
     // any number of points (plan Section 57); refused only if the frequencies stop being distinct or memory runs out
     if (cfg.points < 2) return fit("Points: at least 2.");
+    // UINT32_MAX - 1: the schedule counts its steps in 32 bits (gen_add_stepped_sine_dwells' n), and a normalised run
+    // may add one more, the 1 kHz point
     if (cfg.points > static_cast<int64_t>(UINT32_MAX) - 1) return fit("Too many points for the range.");
     // settle at least the 5 ms ramp it holds; the dwell above 0 and inside the input ring (checked below); no other
     // bound (plan Section 57), the 10^9 s only keeping the frame counts inside 64 bits
@@ -1397,6 +1459,10 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
     const bool normalize = cfg.reference < 0 && cfg.normalize;
     if (normalize && kAnchorHz >= 0.5 * fs) return fit("Rate too low to normalize.");
     const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
+    // The pilot of 0.35 s (plan Section 24.6): its delay estimate's scatter halves only at 1.4 s, at 1.05 s more per
+    // run (Section 24.6's table: 0.000263 against 0.000133 frame for a pure delay at 192 kHz), and the plan kept
+    // 350 ms as the default, a design choice; at 48 kHz it is N = 16 800 frames, so the pilot's acceptance limit
+    // kFraPilotSigmas / sqrt(N) is 0.046 (plan Table 211).
     const uint64_t pilot = skip_pilot ? 0 : frames(0.35);
     const double min_frequency = normalize ? std::min(cfg.low_hz, kAnchorHz) : cfg.low_hz;
     // Each step dwells the longer of the minimum dwell and 16 periods of its own frequency (plan Section 90, Eq. 335),
@@ -1416,9 +1482,13 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
     } catch (const std::exception&) {
         return fit("No memory for that many points.");
     }
+    // The grid, log-spaced: f_k = f_lo (f_hi / f_lo)^(k / (points - 1)), k = 0 .. points - 1, equal steps of
+    // ln(f_hi / f_lo) / (points - 1) on ln f; the last is set to f_hi exactly, since pow may round it a unit off.
     for (int64_t k = 0; k < cfg.points; ++k)
         freqs.push_back(cfg.low_hz * std::pow(cfg.high_hz / cfg.low_hz, static_cast<double>(k) / (cfg.points - 1)));
     freqs.back() = cfg.high_hz;
+    // The 1 kHz point: located and compared in single precision, the table's (a float column), so that a grid point
+    // that the table would show as 1000 is made exactly 1 kHz rather than a second, indistinguishable column.
     if (normalize) {
         plan.hide_anchor = kAnchorHz < cfg.low_hz || kAnchorHz > cfg.high_hz;
         if (!plan.hide_anchor) {
@@ -1454,6 +1524,11 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
 // factor C = t_p / t_r sets the other; an MLS's peak equals its rms (1 / sqrt 2 below a sine of that peak); a sweep is
 // a sine. Returns the amplitude to give the source (the table's or the MLS's multiplier, the sweep's peak) and the
 // peak and rms as played; the caller refuses a peak above the level limit.
+// The arithmetic: a full-scale sine's rms is 1 / sqrt(2) FS, so an rms level L re that rms is an rms of
+// 10^(L/20) / sqrt(2) FS, and an rms of r FS reads r sqrt(2) on that scale (rms_aes17). Periodic noise: the table's
+// peak t_p and rms t_r give the crest factor t_p / t_r; scaling the table by a gives peak a t_p and rms a t_r, so a
+// peak level asks for a = level / t_p (rms = level t_r / t_p) and an rms level for a = (level / sqrt(2)) / t_r. An MLS
+// is +-a (gen_add_mls), whose rms is a, its peak; a sweep is a sine of peak `level`.
 double fra_excitation_amplitude(const FraSettings& cfg, const Source* noise, uint32_t period, double level,
                                 double* peak, double* rms_aes17) {
     const double r2 = std::sqrt(2.0);
@@ -1484,6 +1559,10 @@ double fra_excitation_amplitude(const FraSettings& cfg, const Source* noise, uin
 // Eq. 171): b = max(0.1 s, L ln(K + 1)) with K = min(5, floor(f2/f1)) the highest harmonic read, so that the K-th
 // harmonic's response, L ln K ahead of the linear one, and its window are kept; at least `before`, and at most what
 // fits in the impulse result (kImpulseMaxFrames) and ahead of the causal part of the circular response.
+// K at most 5: plan Section 46 reads harmonics 2 to K = min(5, floor(f2 / f1)), "as many as the band allows up to the
+// 5th, the harmonics that the Sweeps page and the Meters page read"; the test ratio >= 6 ? 5 : floor(ratio) is that
+// min (for 5 <= ratio < 6 the floor is 5 as well). Keeping L ln(K + 1) ahead of the origin keeps the K-th harmonic's
+// response (L ln K ahead, fra.h) and its window up to the place of the next one.
 static uint64_t sweep_harmonics_before(double L, double f1, double f2, uint32_t fs, uint64_t before, uint64_t after,
                                        uint32_t fft_length) {
     const double ratio = f2 / f1;
@@ -1501,6 +1580,9 @@ void fra_excitation_band(const FraSettings& cfg, double fs, double* f1, double* 
         *f2 = cfg.high_hz;
         return;
     }
+    // m octaves below f1 is f1 2^-m, m above f2 is f2 2^m (interfaces.md, Section 13.12). The top stays at or under
+    // 0.45 fs, a design choice: the plan takes about 0.45 fs as the edge of the passband that a converter's decimation
+    // filter leaves (plan Section 21), and the engine's other generators stop there too.
     *f1 = cfg.low_hz * std::exp2(-cfg.excite_below_oct);
     *f2 = std::max(cfg.high_hz, std::min(cfg.high_hz * std::exp2(cfg.excite_above_oct), 0.45 * fs));
 }
@@ -1531,6 +1613,10 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     if (periodic && (cfg.points < 1 || cfg.points > 65535)) return fit("Periods averaged: 1 to 65535.");
     if (!periodic && !(cfg.sweep_s > 0.0 && cfg.sweep_s <= 1e9)) return fit("Sweep: above 0 s.");
     const SweepKind kind = cfg.excitation == 1 ? SWEEP_LINEAR : SWEEP_SYNCHRONIZED;
+    // The period: 2^m frames for the periodic noises (their tables are powers of two), 2^m - 1 for an MLS of order m,
+    // the number of non-zero states of an m-bit maximal-length shift register (gen_add_mls in generator.h; SciPy's
+    // scipy.signal.max_len_seq, scipy/signal/_max_len_seq.py at tag v1.18.1, lines 22-30: "Length of the resulting
+    // sequence will be (2**nbits) - 1", BSD-3-Clause).
     const uint32_t period = periodic ? (1u << cfg.order) - (cfg.excitation == 4 ? 1u : 0u) : 0;
     const uint64_t in_room = input.ring.capacity - input.hdr->largest_write_frames;
     const uint64_t out_room = output.ring.capacity - output.hdr->largest_write_frames;
@@ -1542,6 +1628,8 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
         // `before` frames ahead of the reference origin.
         length = static_cast<uint64_t>(period) * (static_cast<uint64_t>(cfg.points) + 1);
         tail = 0;
+        // b = min(0.1 s, N / 4) (plan Section 40.1): the sweeps' 0.1 s lead, but never more than a quarter of the
+        // period, so that three quarters of the circular response are shown at non-negative delays; a design choice.
         before = std::min<uint64_t>(frames(0.1), period / 4);
         record = before + search;
         if (period > in_room || period > out_room || record > in_room) return fit("Period too long for buffers.");
@@ -1555,6 +1643,9 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
         if (record > in_room || length > out_room) return fit("Sweep too long for the buffers.");
     }
     const uint32_t mask = fra_output_mask(cfg);
+    // The periodic excitations' ramps: 5 ms, as the stepped sine's, but at most a quarter of the excitation. The
+    // sweep's own fades are frames(0.02) below, raised-cosine fades of 20 ms inside the sweep (gen_add_sweep's `fade`;
+    // plan Section 46 names them tau = 20 ms). Both are design choices.
     const auto ramp = static_cast<uint32_t>(std::min(frames(0.005), length / 4));
     double peak = 0.0, rms = 0.0;
     int n;
@@ -1573,6 +1664,8 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     if (n < 0) return fit("Could not build the excitation.");
     Source& source = staging.src[n];
     source.ramp_frames = ramp;
+    // 1 + 1e-9: a rounding guard, so that a peak computed to equal the limit through logarithms and square roots is not
+    // refused for a difference in its last digits
     if (!(peak <= limit * (1.0 + 1e-9))) {  // the rms asked for gives a peak above the level limit
         gen_source_release(&source);
         source = {};
@@ -1629,6 +1722,12 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
         if (!(auto_level.ceiling_dbfs <= 20.0 * std::log10(limit))) return fit("Stimulus ceiling above limit.");
         if (auto_level.hold != AL_HOLD_RESPONSE && cfg.reference < 0) return fit("Auto level needs a reference.");
         // each step a pass with a ticket of its own (fra_refine_poll), at most 2^16 in a run
+        // The arithmetic behind 16000: fra_refine_poll posts at most 2^16 - 1 = 65535 passes in a run, and with the
+        // default of 4 tries a point takes at most 4 passes (the first point's first try is the schedule's own), so
+        // 16000 points, 16001 with an added 1 kHz point, need at most 4 * 16001 - 1 = 64003, which leaves room for
+        // the refinement's default cap of 200 points at 4 tries each (800 more, 64803 in all). 16000 is a design
+        // choice under 65535 / 4 = 16383. A run with more tries per point, or a refinement without a cap, can still
+        // reach the limit, and fra_refine_poll then ends it with "Too many steps for the run.".
         if (cfg.points > 16000) return fit("Too many points for auto level.");
     } else if (!(cfg.swept && cfg.level_rms) && !(cfg.level_dbfs <= 20.0 * std::log10(limit))) {
         return fit("Stimulus above the level limit.");
@@ -1811,11 +1910,14 @@ const char* fra_align_start(FraRun& run, const FraSettings& cfg, double seconds,
         return fit("Invalid stimulus outputs.");
     if (cfg.response < 0 || cfg.response >= input.ring.channels) return fit("No such response input.");
     // at least 0.1 s; the 10^6 s only keeps the frame count inside 64 bits, the rings refuse far less
+    // (the 0.1 s minimum is a design choice)
     if (!(seconds >= 0.1 && seconds <= 1e6)) return fit("Align time: at least 0.1 s.");
     const auto frames = [fs](double s) { return static_cast<uint64_t>(std::llround(s * fs)); };
+    // the 0.10 s of silence after the pilot and its 5 ms edges, as a stepped run's pilot has them (stage_stepped)
     const uint64_t pilot = frames(seconds), gap = frames(0.10), ramp = frames(0.005);
     // widened by --pilot-search-s, as far as the ring holds it (Sections 89.8 and 89.9)
     search = fra_pilot_search(search, pilot, input, run.pilot_search_extra_s);
+    // pilot <= UINT32_MAX: estimate_pilot_delay (xcorr.h) takes the pilot's length as a 32-bit count
     if (pilot > UINT32_MAX || pilot + search > input.ring.capacity - input.hdr->largest_write_frames ||
         pilot > output.ring.capacity - output.hdr->largest_write_frames)
         return fit("Align time exceeds the buffers.");
@@ -1884,6 +1986,7 @@ const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews&
     const uint32_t fs = input.hdr->sample_rate;
     if (!(cfg.sweep_s > 0 && cfg.sweep_s <= 1e9)) return fit("Trigger timeout: above 0 s.");
     if (!(cfg.tail_s > 0 && cfg.tail_s <= 1e9)) return fit("Decay tail: above 0 s.");
+    // |level| from 1e-5 FS (-100 dBFS), a design choice well above a converter's floor, up to just under full scale
     if (!(std::abs(cfg.trigger_level) >= 0.00001 && std::abs(cfg.trigger_level) < 1))
         return fit("Trigger level: 1e-5 to 1 FS.");
     if (!(cfg.low_hz > 0)) return fit("Start: above 0 Hz.");
@@ -1892,6 +1995,7 @@ const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews&
     if (cfg.response < 0 || cfg.response >= input.ring.channels) return fit("No such response input.");
     if (cfg.reference < -1 || cfg.reference >= input.ring.channels) return fit("No such reference input.");
     if (cfg.reference == cfg.response) return fit("Choose two different inputs.");
+    // fs / 10 frames: the same 0.1 s lead before the trigger as the sweeps keep before their origin
     const uint64_t before = fs / 10, tail = static_cast<uint64_t>(std::llround(cfg.tail_s * fs));
     if (before + tail > kImpulseMaxFrames || before + tail > input.ring.capacity - input.hdr->largest_write_frames)
         return fit("Tail too long for the buffers.");
@@ -1975,6 +2079,8 @@ void fra_refine_poll(FraRun& run, Generator& staging, GenCommandQueue& queue, co
         c.kind = GC_FRA_SET;
         c.tone = kFraSourceSlot;
         // a ticket of its own, which no run's (run.id, counting from 1) can equal
+        // The pass number, 1 to 2^16 - 1 (the test above), goes into bits 48 to 63; the run's id stays in the low 48
+        // bits, which a counter of runs never fills (2^48 = 2.8e14 runs).
         c.ticket = run.id + (static_cast<uint64_t>(run.passes + 1) << 48);
         c.source = staging.src[0];
         staging.src[0] = {};

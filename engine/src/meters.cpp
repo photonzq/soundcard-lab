@@ -7,7 +7,7 @@
 
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = 3.14159265358979323846;  // pi to 21 digits, rounded to the nearest double
 // IEC 61672-1:2013, Annex E ("Analytical expressions for frequency-weightings C, A, and Z"): exact pole frequencies
 // are defined from f_r = 1000 Hz, f_L = 10^1.5 Hz, f_H = 10^3.9 Hz, f_A = 10^2.45 Hz, D = sqrt(1/2) via
 //   b = (1 / (1 - D)) * [f_r^2 + (f_L^2 * f_H^2) / f_r^2 - D * (f_L^2 + f_H^2)],  c = f_L^2 * f_H^2,
@@ -17,6 +17,9 @@ constexpr double kPi = 3.14159265358979323846;
 // 1.5e-7 dB in the weighting from 10 Hz to 20 kHz); they stay literal so that meters_checks compares the same numbers
 // (framework_plan.md, Section 167). Annex E's own printed digits were not seen: only the standard's contents list,
 // which names Annex E and clause 5.8, was read.
+// The same expressions, term for term, are in an open-source design that names the 2002 edition's clauses 5.4.6,
+// 5.4.9 and 5.4.10 for them: endolith/waveform-analysis, waveform_analysis/weighting_filters/ABC_weighting.py at
+// commit 3875474a60d0744e06c930dc8485663b6a63bd25, _derive_coefficients(), lines 180-197 (MIT licence; meters.h).
 constexpr double kF1 = 20.598997, kF2 = 107.65265, kF3 = 737.86223, kF4 = 12194.217;
 // IEC 61672-1:2013, §5.8: nominal exponential time-weighting constants, Fast = 0.125 s (125 ms) and Slow = 1.0 s.
 constexpr double kTauFast = 0.125, kTauSlow = 1.0;
@@ -24,6 +27,15 @@ constexpr double kTauFast = 0.125, kTauSlow = 1.0;
 // Map the analog pole s = -a through s = c (1 - z^-1)/(1 + z^-1), giving z = (c - a)/(c + a).
 // At digital frequency fw the substitution gives s = i c tan(pi fw/fs), so choosing c = 2 pi fw/tan(pi fw/fs)
 // matches that analog frequency. The default c = 2 fs is the unwarped transform.
+// (Solving -a = c (z - 1) / (z + 1) for z gives z = (c - a) / (c + a); on the unit circle z = e^{i w},
+// (z - 1) / (z + 1) = i tan(w / 2), w = 2 pi fw / fs.) The plain transform with c = 2 fs is SciPy's bilinear_zpk
+// (SciPy v1.18.1, scipy/signal/_filter_design.py, lines 2998 and 3002: fs2 = 2 fs, p_z = (fs2 + p) / (fs2 - p), the
+// same z for p = -a; line 3005 puts the zeros at infinity at z = -1; BSD-3-Clause licence). The prewarped constant is
+// the "bilinear transform (with compensation for frequency warping)" of R. Bristow-Johnson's Audio EQ Cookbook,
+// s <- (1 / tan(w0 / 2)) (1 - z^-1) / (1 + z^-1) for s normalised to the analog frequency w0 (ed. R. Toy, W3C Working
+// Group Note, 8 June 2021, Section 2, https://www.w3.org/TR/2021/NOTE-audio-eq-cookbook-20210608/; plan reference
+// [D3]); in absolute units that is c = 2 pi fw / tan(pi fw / fs). Example at 48 kHz (plan Section 23): the double
+// pole at f_4 = 12194.217 Hz goes to z = -0.01271 prewarped and to z = 0.1123 with c = 2 fs.
 double z_pole(double fs, double f, double fw) {
     const double a = 2.0 * kPi * f;
     double c = 2.0 * fs;
@@ -35,6 +47,7 @@ double z_pole(double fs, double f, double fw) {
 }
 
 // A biquad with zeros z1, z2 and poles p1, p2 (all real), unit gain factor.
+// (1 - z1 z^-1)(1 - z2 z^-1) = 1 - (z1 + z2) z^-1 + z1 z2 z^-2, and likewise for the poles in the denominator.
 MeterBiquad biquad(double z1, double z2, double p1, double p2) {
     MeterBiquad b;
     b.b0 = 1.0;
@@ -46,6 +59,8 @@ MeterBiquad biquad(double z1, double z2, double p1, double p2) {
     return b;
 }
 
+// The cascade's response at f: each section's B(z) / A(z) at z^-1 = e^{-i 2 pi f / fs} (z1 here is z^-1 and z2 is
+// z^-2), multiplied.
 std::complex<double> response(const MeterBiquad* q, int n, double fs, double f) {
     const std::complex<double> z1 = std::polar(1.0, -2.0 * kPi * f / fs);
     const std::complex<double> z2 = z1 * z1;
@@ -59,10 +74,18 @@ std::complex<double> response(const MeterBiquad* q, int n, double fs, double f) 
 int design(double fs, MeterWeighting w, MeterBiquad* q) {
     // The analog A and C responses have four and two zeros at s=0 respectively, and both have two zeros
     // at infinity. The bilinear transform puts them at z=1 (DC) and z=-1 (Nyquist).
+    // (plan Section 23, Eq. 38: A has six poles, double at f_1 and f_4, single at f_2 and f_3, and four zeros at 0 Hz;
+    // C has four poles, double at f_1 and f_4, and two zeros at 0 Hz.) The poles below 1 kHz are mapped with
+    // c = 2 fs, unwarped: at f_1 = 20.6 Hz and 48 kHz, tan(pi f / fs) differs from pi f / fs by a relative
+    // (pi f / fs)^2 / 3 = 6e-7, and at f_3 = 738 Hz by 8e-4, so prewarping them would change nothing that matters.
     const double p1 = z_pole(fs, kF1, 0.0);
     // The double pole at 12.2 kHz is prewarped to its own frequency only while that lies well below half the sample
     // rate: at f4 >= fs/2 the prewarped constant c = 2 pi f4 / tan(pi f4 / fs) is zero or negative and puts the pole
     // outside the unit circle (16 to 24 kHz rates); there the plain transform keeps it inside.
+    // The margin 0.45 is a design choice of commit 6875e4a9, which gives the resulting boundary,
+    // fs > f_4 / 0.45 = 27.1 kHz. Between 0.45 fs and fs / 2 the prewarped pole would still lie inside the circle but
+    // run towards the double zero at z = -1: at f_4 = 0.45 fs, c = 2 pi f_4 / tan(0.45 pi) and z = -0.727, at
+    // 0.49 fs z = -0.939, and z -> -1 as f_4 -> fs / 2.
     const double p4 = z_pole(fs, kF4, kF4 < 0.45 * fs ? kF4 : 0.0);
     int n = 0;
     if (w == MW_A) {
@@ -75,6 +98,8 @@ int design(double fs, MeterWeighting w, MeterBiquad* q) {
         q[1] = biquad(-1.0, -1.0, p4, p4);
         n = 2;
     }
+    // Normalised to a gain of 1 at 1 kHz, as the analytic curves are (Eq. 38's A_1000 = -2.000 dB and
+    // C_1000 = -0.062 dB set them to 0 dB there), by scaling the first section's numerator.
     if (n > 0) {
         const double g = 1.0 / std::abs(response(q, n, fs, 1000.0));
         q[0].b0 *= g;
@@ -84,6 +109,7 @@ int design(double fs, MeterWeighting w, MeterBiquad* q) {
     return n;
 }
 
+// One frame through a section in the transposed direct form II (meters.h, MeterBiquad).
 inline double run(MeterBiquad* q, double x) {
     const double y = q->b0 * x + q->s1;
     q->s1 = q->b1 * x - q->a1 * y + q->s2;
@@ -97,6 +123,8 @@ void start_interval(MeterBank* m) {
     for (uint32_t c = 0; c < m->channels; ++c) {
         MeterChannel* k = &m->ch[c];
         k->sum = k->sumsq = k->peak = 0.0;
+        // -1e300 and 1e300 stand for minus and plus infinity in the running maximum and minimum: any sample replaces
+        // them at once. (std::numeric_limits<double>::infinity() would do the same.)
         k->mx = -1e300;
         k->mn = 1e300;
         k->clipped = false;
@@ -108,6 +136,11 @@ void start_interval(MeterBank* m) {
 // ---- the true peak (meters.h, MeterPeakMethod; framework_plan.md, Section 155.11) ----------------------------------------
 
 // I0, the modified Bessel function of order zero, by its series (Kaiser's window).
+// I0(x) = sum_{k >= 0} (x^2 / 4)^k / (k!)^2, the power series of I_nu (NIST DLMF, Version 1.2.9, Eq. 10.25.2,
+// https://dlmf.nist.gov/10.25) with nu = 0, where Gamma(k + 1) = k!. Each term is the previous one times
+// (x^2 / 4) / k^2. The sum stops once a term falls below 1e-17 of the sum, under half the double's unit roundoff
+// (2^-53 = 1.1e-16), so further terms cannot change it; for the betas used here (5 and 7) that happens after 17 and
+// 20 terms, and the cap of 60 terms is only a guard (both counts checked against scipy.special.i0).
 double bessel_i0(double x) {
     double sum = 1.0, term = 1.0;
     const double q = x * x / 4.0;
@@ -121,6 +154,14 @@ double bessel_i0(double x) {
 
 // The taps at a half point of a sinc with Kaiser's window over |u| < H (plan Eq. 211's form): w[j] the weight of the
 // pair of samples j + 1/2 away on either side, normalised so that 0 Hz passes unchanged (2 sum w = 1).
+// h(u) = sin(pi u) / (pi u) * I0(beta sqrt(1 - (u / H)^2)) / I0(beta) (plan Section 52.2, Eq. 211): the ideal
+// interpolator for a band-limited signal, sin(pi u) / (pi u), truncated to |u| < H and tapered by Kaiser's window.
+// The window is SciPy's kaiser, w(n) = I0(beta sqrt(1 - ((n - alpha) / alpha)^2)) / I0(beta) with alpha = (M - 1) / 2
+// (SciPy v1.18.1, scipy/signal/windows/_windows.py, kaiser, lines 1318-1320; BSD-3-Clause licence), with the
+// distance from the centre (n - alpha) / alpha taken here as u / H at the half-integer offsets u = j + 1/2. At a
+// half point the samples sit symmetrically at +-(j + 1/2), so each pair shares one weight and is added before the
+// multiplication; the raw taps sum to slightly less or more than 1/2 a side, and dividing by 2 sum w makes a
+// constant input give the same constant, a gain of exactly 1 at 0 Hz. H and beta: plan Section 155.3 (meters.h).
 void half_band_taps(int H, double beta, double* w) {
     double sum = 0.0;
     for (int j = 0; j < H; ++j) {
@@ -148,6 +189,16 @@ void tp_extreme(MeterChannel* k, double y) {
 
 // One point of the waveform, in time order (a sample, or one of the four points a frame): its own value, and the top of
 // the parabola through the point before it and its two neighbours where that point is a local extreme (plan Eq. 549).
+// The vertex of the parabola through (-1, y_-1), (0, y_0), (+1, y_+1) lies at p = (y_-1 - y_+1) / (2 den) with
+// den = y_-1 - 2 y_0 + y_+1, and its value is y_0 - (y_-1 - y_+1) p / 4 = y_0 - (y_+1 - y_-1)^2 / (8 den), plan
+// Eq. (549). That is J. O. Smith III's quadratic peak interpolation, p = (1/2) (alpha - gamma) / (alpha - 2 beta +
+// gamma) and y(p) = beta - (1/4) (alpha - gamma) p ("Spectral Audio Signal Processing", W3K Publishing, 2011, ISBN
+// 978-0-9745607-3-1, section "Quadratic Interpolation of Spectral Peaks",
+// https://ccrma.stanford.edu/~jos/sasp/Quadratic_Interpolation_Spectral_Peaks.html), with alpha = y_-1 = tp_a2,
+// beta = y_0 = tp_a1 and gamma = y_+1 = y here, applied to waveform points instead of spectral magnitudes. A local
+// maximum has den < 0 and a local minimum den > 0; the tests below require that, so the vertex lies within half a
+// point of y_0 and the correction (d^2 / (8 den)) has the right sign. For a tone, the reading never exceeds the
+// true peak and misses it by little well below half the point rate (plan Section 155.2, Eq. 550).
 void tp_point(MeterChannel* k, double y) {
     tp_extreme(k, y);
     if (k->tp_have >= 2) {
@@ -165,6 +216,8 @@ void tp_point(MeterChannel* k, double y) {
 
 // A point of the 2x stream: once eight are there, the half point between the fifth newest and the fourth (its taps
 // four points either side), and the four-points-a-frame stream gains that fifth newest point and the half point.
+// The ring of 16 holds the newest 2x points; 2 kMeterHb2 = 8 are needed (z[q - 3] .. z[q + 4]), and 16, a power of
+// two, keeps the index arithmetic modulo 16 right across the wrap of the 64-bit counter.
 void tp_push_z(const MeterBank* m, MeterChannel* k, double z) {
     k->tp_z[k->tp_zn % 16] = z;
     ++k->tp_zn;
@@ -178,6 +231,8 @@ void tp_push_z(const MeterBank* m, MeterChannel* k, double z) {
 
 // One sample into MP_OVERSAMPLE's steps: once 2 kMeterHb1 are there, the half point between the sample 16 frames back
 // and the next, and the 2x stream gains that sample and the half point.
+// The half point between x[p] and x[p + 1] uses x[p - 15] .. x[p + 16], the newest 2 kMeterHb1 = 32 samples, so it
+// comes kMeterHb1 = 16 frames late (meters.h, kMeterPeakLag); the ring of 32 is exactly that history.
 void tp_oversample(const MeterBank* m, MeterChannel* k, float v) {
     constexpr uint64_t n1 = 2 * kMeterHb1;
     k->tp_x[k->tp_n % n1] = v;
@@ -264,6 +319,16 @@ void finish_interval(MeterBank* m) {
         r[MC_FLAGS] = static_cast<float>(1 + (m->interval_break ? 2 : 0) + (k->clipped ? 4 : 0) + (over ? 8 : 0));
         r[MC_RMS] = static_cast<float>(rms);
         r[MC_MEAN] = static_cast<float>(mean);
+        // ac rms = sqrt(mean square - mean^2) (plan Section 23, Eq. 34), the one-pass form that T. F. Chan, G. H. Golub
+        // and R. J. LeVeque call the textbook algorithm (Eq. 1.2 of "Algorithms for computing the sample variance:
+        // analysis and recommendations", The American Statistician 37(3), 242-247, 1983,
+        // https://doi.org/10.1080/00031305.1983.10483115). Its relative error can reach about N kappa^2 u, with
+        // kappa ~ |mean| / ac rms (their table of error bounds, row "textbook"; Table 2.1, p. 4, of the paper's
+        // version as Yale University Department of Computer Science Technical Report 222, DTIC ADA133112), so the ac
+        // rms of a small signal on a large dc offset loses digits, and the difference can even come out slightly
+        // negative, hence the fmax with 0. For one interval in double (u = 1.1e-16) with N = 48000 frames and an
+        // offset 1000 times the ac rms, the bound is 48000 x 10^6 x 1.1e-16 = 5.3e-6 of the ac power, 2.6e-6 of the
+        // ac rms.
         r[MC_AC_RMS] = static_cast<float>(std::sqrt(std::fmax(ms - mean * mean, 0.0)));
         r[MC_PEAK] = static_cast<float>(peak);
         r[MC_MAX] = static_cast<float>(mx);
@@ -309,12 +374,17 @@ bool meters_init(MeterBank* m, double fs, uint32_t channels, double interval_s) 
     m->channels = channels;
     // One exact step of tau dP/dt = x^2 - P with x^2 held for one frame. Leq separately accumulates the
     // arithmetic mean of x^2 over all recorded frames since reset.
+    // (With x^2 constant over a frame of T = 1 / fs, P(t + T) = x^2 + (P(t) - x^2) exp(-T / tau), that is
+    // P += k (x^2 - P) with k = 1 - exp(-1 / (fs tau)); plan Section 23, Eq. 35. At 48 kHz, Fast has
+    // k = 1 - exp(-1/6000) = 1.6665e-4 and Slow k = 2.0833e-5. The exponential time weighting with tau = 125 ms and
+    // 1 s is that of IEC 61672-1:2013, clause 5.8, as kTauFast and kTauSlow above say.)
     m->k_fast = 1.0 - std::exp(-1.0 / (fs * kTauFast));
     m->k_slow = 1.0 - std::exp(-1.0 / (fs * kTauSlow));
     for (uint32_t c = 0; c < channels; ++c) {
         design(fs, MW_A, m->ch[c].a);
         design(fs, MW_C, m->ch[c].c);
     }
+    // Kaiser's beta 5 for the first step (H = 16) and 7 for the second (H = 4): plan Section 155.3 (meters.h).
     half_band_taps(kMeterHb1, 5.0, m->hb1);
     half_band_taps(kMeterHb2, 7.0, m->hb2);
     m->peak_method = MP_SAMPLES;
@@ -336,6 +406,8 @@ void meters_set_peaks(MeterBank* m, uint32_t method) {
     }
 }
 
+// An interval below 1 ms (or not a number) is replaced by 0.1 s, the start-up interval of plan Section 23 (the page
+// offers 50 ms to 1 s there); the 1 ms floor is a guard, the smallest interval meters.h accepts.
 void meters_set_interval(MeterBank* m, double interval_s) {
     if (!(interval_s >= 0.001)) interval_s = 0.1;
     m->interval_s = interval_s;

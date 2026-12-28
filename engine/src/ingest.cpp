@@ -119,12 +119,16 @@ void ingest_end_session(Ingest* in) {
     in->drop_shift = 0;
 }
 
+// The capture thread is the counters' only writer, so a relaxed load and store cannot lose an increment, and they
+// avoid the locked instruction a fetch_add costs; readers see each value whole, since the counter is atomic.
 static void bump(std::atomic<uint64_t>* a, uint64_t n = 1) {
     a->store(a->load(std::memory_order_relaxed) + n, std::memory_order_relaxed);  // one writer: no read-modify-write
 }
 
 // Start a session whose first packet, at device position p, gets index w.
 static void start_session(Ingest* in, uint64_t p, uint64_t w, uint64_t qpc) {
+    // o_s = w - p, so that n = p + o_s = w for this packet (plan Section 4, Eq. 3). Unsigned arithmetic wraps modulo
+    // 2^64, so the offset is right even when p > w, and n = p + o_s comes out right for every later p.
     in->session_offset = w - p;  // modulo 2^64, like all index arithmetic
     in->session_open = true;
     in->repeat_reported = false;
@@ -163,6 +167,15 @@ static void write_frames(Ingest* in, const uint8_t* src, uint64_t n, uint32_t ma
                 convert_to_samples(in->format, src, dst, span * in->channels);
                 if (map != 0) map_channels(dst, span, map);
                 // Count the selected channels before filtering. The positive int16 rail is below 1 FS.
+                // The thresholds: for int16 the two rail codes themselves, +32767 / 32768 = 1 - 2^-15 and
+                // -32768 / 32768 = -1 exactly (sample.cpp's scaling); for the other formats |x| >= 0.99999, which
+                // is -8.7e-5 dBFS (the float nearest 0.99999 is 0.99998999). That catches the 24-bit rails
+                // (1 - 2^-23 = 0.99999988 and -1), the 32-bit maximum, which reads exactly 1.0f after rounding
+                // (sample.cpp), and float samples at or beyond full scale; it also counts the 84 positive 24-bit codes
+                // from 8388524 = 0.99998999 x 2^23 up, and as many negative ones, as at the rail. Plan Section 37.9
+                // and interfaces.md Section 28.4 state this counter's rule, and the same |x| >= 0.99999 is the test of
+                // a clipped window elsewhere in the engine (interfaces.md, Section 13.10); the exact value 0.99999 is
+                // a design choice.
                 const float rail = in->format == FMT_I16 ? 32767.0f / 32768.0f : 0.99999f;
                 uint64_t clips = 0;
                 for (uint64_t i = 0; i < span * in->channels; ++i)
@@ -192,6 +205,11 @@ static bool is_repeat(const Ingest* in, const void* data, uint32_t frames, uint6
         return false;
     if (!in->prev_time_ok || (flags & (BLK_TIMESTAMP_ERROR | BLK_DISCONTINUITY))) return false;
     if (qpc_100ns == 0 || in->prev_qpc == 0 || qpc_100ns < in->prev_qpc || in->sample_rate == 0) return false;
+    // The stamps are in 100 ns units (ingest.h), so the elapsed time in frames is (qpc - prev_qpc) 1e-7 fs. A packet
+    // of new frames was captured one packet's duration, frames / fs, after the previous one of the same size, so its
+    // stamp has advanced by about that much; one that advanced by less than half of it cannot hold new frames. The
+    // factor one half is a design choice that leaves room for the stamps' jitter on either side; the header (ingest.h)
+    // gives the case that made the rule necessary.
     double elapsed_frames = static_cast<double>(qpc_100ns - in->prev_qpc) * 1e-7 * in->sample_rate;
     if (elapsed_frames >= 0.5 * frames) return false;
     size_t bytes = static_cast<size_t>(frames) * format_bytes(in->format) * in->channels;
@@ -229,6 +247,9 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
     // The time rule: the position advance since the last packet written against the elapsed time of the stamps.
     if (in->time_tolerance > 0 && in->session_open && in->has_last && qpc_100ns != 0 && in->last_qpc != 0 &&
         !(flags & BLK_TIMESTAMP_ERROR) && qpc_100ns >= in->last_qpc) {
+        // elapsed: the stamps' difference in frames (100 ns units times 1e-7 fs, ingest.h); advance: the device
+        // position's difference, taken through int64_t so that a position that went back gives a negative advance
+        // (the conversion of uint64_t to int64_t is modulo 2^64, [conv.integral] paragraph 3 of the C++20 draft N4861).
         double elapsed = static_cast<double>(qpc_100ns - in->last_qpc) * 1e-7 * in->sample_rate;
         double advance = static_cast<double>(static_cast<int64_t>(device_position - in->last_position));
         double mismatch = advance - elapsed;
@@ -280,6 +301,8 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
         start_session(in, device_position, w, qpc_100ns);
         session_flag = BLK_SESSION_START;
     }
+    // plan Section 4: n = p + o_s (Eq. 3) and the frames missing before the packet g = n - w (Eq. 4), the unsigned
+    // difference read as signed so that a packet behind the write count gives g < 0
     uint64_t n = device_position + in->session_offset;  // Eq. (3)
     int64_t g = static_cast<int64_t>(n - w);              // Eq. (4)
     uint64_t mag = g < 0 ? static_cast<uint64_t>(-g) : static_cast<uint64_t>(g);
@@ -326,6 +349,8 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
         rec.first_index = w;
         rec.device_position = device_position - gap;
         rec.qpc_100ns = 0;
+        // a record's frame count is 32 bits: a longer gap (possible only with a gap_max above 2^32 - 1) is recorded
+        // as 0xFFFFFFFF = 2^32 - 1, its largest value, while the zeros written are the whole gap
         rec.frames = static_cast<uint32_t>(gap < 0xFFFFFFFFu ? gap : 0xFFFFFFFFu);
         rec.flags = BLK_GAP | session_flag | (in->refusal_pending ? BLK_AFTER_REFUSAL : 0u);
         if (in->channels == 2) rec.flags |= block_channel_map_flags(in->applied_channel_map);

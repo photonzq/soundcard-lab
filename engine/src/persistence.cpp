@@ -10,10 +10,21 @@
 
 namespace {
 
-// The weight's exponent at which the buffer is rescaled: exp(600) = 3.8e260, far inside a double's range, and the sum of
-// a whole history of such weights stays below 1e300 for any length of at least one record.
+// The weight's exponent at which the buffer is rescaled: exp(600) = 3.8e260, far inside a double's range, and the sum
+// of a whole history of such weights stays below 1e300 for any length of at least one record.
+// The arithmetic: exp(600) = 10^(600 / ln 10) = 10^260.58 = 3.8e260, against the largest double, 1.8e308. A pixel's
+// value is a sum of weights that grow along the traces, the newest at most exp(600); the earlier ones are smaller by
+// exp(-lambda du) per trace for traces du apart, so the sum is at most exp(600) / (1 - exp(-lambda du)). With a length
+// of L records (du = 1, lambda = ln 255 / L) that is exp(600) / (1 - 255^(-1/L)): 3.8e260 for L = 1 and about
+// exp(600) L / ln 255 for long lengths, which reaches 1e300 only for L above 1e300 ln 255 / exp(600) = 1.5e40 records.
+// With a length in seconds the bound is about exp(600) / (lambda du) for traces du seconds apart: for the page's
+// longest length, 10 s, and traces of 2 frames at 384 kHz (du = 5.2e-6 s, lambda = 0.554 per second) it is 1.3e266.
+// 600 itself is a choice: any exponent that leaves that headroom would do; a smaller one only rescales more often.
+// A weight step above 600 (a trace far later than the last, in seconds) gives exp(-e) = 0 below: every older hit
+// weighs less than exp(-600) of the new trace, nothing a byte can show, and the buffer is cleared by the rescaling.
 constexpr double kRescaleExponent = 600.0;
 
+// lambda = ln 255 / length (persistence.h, the derivation): a hit of age `length` weighs exp(-ln 255) = 1/255.
 double lambda_of(const PersistConfig* c) { return c->length > 0.0 ? std::log(255.0) / c->length : 0.0; }
 
 // Hits only grow between uniform rescalings, so we know the exact peak without a second
@@ -32,6 +43,12 @@ inline void hit(Persist* p, double* buf, PersistExtent* extent, int32_t row, int
 }
 
 // Per record: the span of rows each column's line crosses, then one weight per pixel of every span.
+// The trace is the polyline through its samples (xs in columns, ys in rows, both fractional). For every segment and
+// every column it touches, the segment is cut at the column's borders and the levels where it enters and leaves the
+// column are marked, so a column's span runs from the lowest to the highest row the polyline reaches inside it, the
+// interpolated levels at its borders included; a steep edge then lights every row it crosses. Each pixel of the span
+// gets the trace's weight once, however many samples fall in the column (persistence.h: Tonebench's addSpan, which
+// takes one span per column the same way). Rows are floor(y): row r covers r <= y < r + 1.
 void add_per_record(Persist* p, double* buf, PersistExtent* extent, const double* xs, const double* ys, uint64_t n, double w) {
     const int32_t W = static_cast<int32_t>(p->cfg.width), H = static_cast<int32_t>(p->cfg.height);
     for (int32_t c = 0; c < W; ++c) {
@@ -76,6 +93,11 @@ void add_per_record(Persist* p, double* buf, PersistExtent* extent, const double
 }
 
 // The parameter range [*t0, *t1] of the line x = a + d t, 0 <= t <= 1, that lies in [0, size); false if none.
+// Parametric clipping, one axis at a time: the line is inside the slab 0 <= a + d t <= size for t between
+// (0 - a) / d and (size - a) / d (in either order, by the sign of d), and the range the caller passes in is narrowed
+// to that interval; called for x and then for y, it leaves the part of the segment inside the picture. A line
+// parallel to the axis (d = 0) is wholly inside or wholly outside. Tonebench clips its X-Y segments with the same
+// per-edge test (persistence.ts, clipSegment(), lines 328-374, whose comment names it Liang-Barsky).
 bool clip_axis(double a, double d, double size, double* t0, double* t1) {
     if (d == 0.0) return a >= 0.0 && a < size;
     double ta = (0.0 - a) / d, tb = (size - a) / d;
@@ -89,6 +111,15 @@ bool clip_axis(double a, double d, double size, double* t0, double* t1) {
 // its straight line spends in the pixel. The time runs linearly along the line, so a pixel's share is the parameter
 // range t (0 at a, 1 at b) that the line spends in it: the line is walked from one pixel border to the next, after
 // being clipped to the picture, so that a line far outside the levels costs nothing.
+// The walk is the grid traversal of J. Amanatides and A. Woo, "A Fast Voxel Traversal Algorithm for Ray Tracing",
+// Eurographics '87 Technical Papers, Eurographics Association, 1987, https://doi.org/10.2312/egtp.19871000, section
+// "The New Traversal Algorithm", in two dimensions (its Figure 1 and the loop that follows it). With their names: the
+// ray u + t v is (xa, ya) + t (dx, dy); stepX and stepY are sx and sy; tMaxX and tMaxY, the t at which the line next
+// crosses a vertical or a horizontal pixel border, are next_x and next_y; tDeltaX and tDeltaY, the t a step of one
+// pixel along x or y takes, are step_x = 1 / |dx| and step_y = 1 / |dy|; X and Y are cx and cy. Each pass takes the
+// nearer of the two borders, credits the pixel with the parameter range up to it, and steps into the next pixel.
+// On a tie (the line through a pixel corner) this code steps x first where the paper steps y; the corner pixel then
+// gets a range of zero, which `tn > t` skips, so the shares do not depend on it.
 void add_interval(Persist* p, double* buf, PersistExtent* extent, double xa, double ya, double xb, double yb, double w) {
     const double dx = xb - xa, dy = yb - ya;
     double t0 = 0.0, t1 = 1.0;
@@ -98,11 +129,16 @@ void add_interval(Persist* p, double* buf, PersistExtent* extent, double xa, dou
     int32_t cx = static_cast<int32_t>(std::floor(px)), cy = static_cast<int32_t>(std::floor(py));
     if (sx < 0 && px == cx) --cx;  // on a border and moving down: the pixel below it
     if (sy < 0 && py == cy) --cy;
+    // inf stands for "never": the t of the next border along an axis the line does not move along. 1e300 is a choice,
+    // larger than any t the walk can reach (t stays within [0, 1]) and finite, so that sums with it stay finite.
     const double inf = 1e300;
     const double step_x = sx != 0 ? 1.0 / std::fabs(dx) : inf, step_y = sy != 0 ? 1.0 / std::fabs(dy) : inf;
     double next_x = sx > 0 ? (cx + 1 - xa) / dx : (sx < 0 ? (cx - xa) / dx : inf);
     double next_y = sy > 0 ? (cy + 1 - ya) / dy : (sy < 0 ? (cy - ya) / dy : inf);
     // At most one step per column and row the clipped line crosses, and a few more for rounding at the ends.
+    // The clipped line spans |dx| (t1 - t0) columns and |dy| (t1 - t0) rows, so it crosses at most that many borders
+    // plus one in each direction (a partial pixel at each end); the + 4 covers those and a border that rounding in
+    // next_x or next_y lands on twice. The guard only bounds the loop: the walk ends at t1 in any case.
     int64_t guard = static_cast<int64_t>(std::fabs(dx * (t1 - t0)) + std::fabs(dy * (t1 - t0))) + 4;
     double t = t0;
     while (guard-- > 0) {
@@ -196,6 +232,8 @@ void persist_free(Persist* p) {
 // PERSIST_SECONDS on the scope: the trigger time u (s) of a trace just counted, for persist_held. The times at or
 // before u - length are dropped; a time below the newest (a stream counted afresh) starts the ring again; with the ring
 // full the oldest is overwritten and remembered as lost.
+// The times enter in increasing order, so the ring stays sorted, which lets persist_held find the first time inside
+// the length by bisection (framework_plan.md, Section 81.2).
 static void held_time_add(Persist* p, double u) {
     constexpr uint32_t cap = kPersistHeldTimes;
     if (p->times_n > 0 && u < p->times[(p->times_at + p->times_n - 1) % cap]) {
@@ -226,6 +264,7 @@ bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t firs
         return false;
     }
     // Grow only on a longer trace, before changing any weights. The two arrays are shared by the channels.
+    // The test against SIZE_MAX / (2 sizeof(double)) keeps 2 sizeof(double) n, the bytes asked for, from overflowing.
     if (n > p->coord_frames) {
         if (n > SIZE_MAX / (2 * sizeof(double))) return false;
         auto* coords = static_cast<double*>(std::realloc(p->coords, 2 * sizeof(double) * n));
@@ -233,6 +272,9 @@ bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t firs
         p->coords = coords;
         p->coord_frames = n;
     }
+    // The trace's position u for the fade (persistence.h): its trigger time in seconds of capture, or its number
+    // among the traces counted since the last clear. The first trace after a clear sets the origin u0, so its weight
+    // is exp(0) = 1.
     const double u = (p->cfg.flags & PERSIST_SECONDS) ? trigger_time / fs : static_cast<double>(p->records);
     if (!p->have_u0) {
         p->u0 = u;
@@ -254,6 +296,9 @@ bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t firs
     const double w = std::exp(e);
     // Columns: the time from the trace's pre-trigger start, (first_index + j - trigger_time + pre_frames) frames,
     // over the span; rows: the level from the top of the channel's range.
+    // That is x_j = (i - t + p) W / S and y_j = (v_max - v_j) H / (v_max - v_min) for frame i = first_index + j
+    // (interfaces.md, Section 24.2): the trigger falls at column p W / S in every trace, at its interpolated time and
+    // not at a whole frame, so the traces of a jittering trigger do not smear by a frame in the picture.
     const double xscale = static_cast<double>(p->cfg.width) / static_cast<double>(span);
     const double x0 = (static_cast<double>(first_index) - trigger_time + static_cast<double>(pre_frames)) * xscale;
     double* xs = p->coords;
@@ -277,7 +322,7 @@ bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t firs
 }
 
 // PERSIST_XY: the frames of the last `length` seconds, round(length * rate), or 0 when the length is infinite or the
-// rate unknown.
+// rate unknown. (framework_plan.md, Eq. 291: round(L fs), 96 000 frames for the default 2 s at 48 kHz.)
 static uint64_t xy_window(const Persist* p) {
     if (!(p->cfg.length > 0.0) || !(p->cfg.rate > 0.0)) return 0;
     return static_cast<uint64_t>(std::llround(p->cfg.length * p->cfg.rate));
@@ -371,6 +416,9 @@ double persist_fade(const Persist* p, double now_s) {
     return std::exp(-p->lambda * (now_s - p->last_u));
 }
 
+// Eq. 291 of framework_plan.md (Section 76.9): N_held = sum_k max(0, b_k - max(a_k, m - round(L fs))) over the spans
+// a_k .. b_k - 1 of frame numbers counted without a break, m being the number after the latest frame counted; the loop
+// below is that sum with lo = m - round(L fs) (0 when the picture is younger than L).
 uint64_t persist_xy_held(const Persist* p) {
     if (!(p->cfg.flags & PERSIST_XY)) return 0;
     const uint64_t w = xy_window(p);
@@ -407,6 +455,9 @@ uint64_t persist_held(const Persist* p, double now_s) {
     }
     uint64_t held = p->times_n - a;
     // More traces within the length than the ring holds: those before its oldest time at the rate of those it holds.
+    // The n = held times kept span u_old .. u_last with n - 1 gaps, a rate of (n - 1) / (u_last - u_old) traces per
+    // second; over the time u_old - u_lo before the oldest kept time that rate adds
+    // (u_old - u_lo) (n - 1) / (u_last - u_old) traces (framework_plan.md, Section 81.2), lo here being u_lo.
     if (a == 0 && p->times_lost && p->times_lost_u > lo && held > 1 && newest > oldest)
         held += static_cast<uint64_t>(std::llround((oldest - lo) * static_cast<double>(held - 1) / (newest - oldest)));
     return std::min(held, p->records);
@@ -425,6 +476,8 @@ void persist_encode(const Persist* p, uint32_t channel, double fade, uint8_t* ou
         return;
     }
     const uint64_t first = area.first * p->cfg.width, end = area.end * p->cfg.width;
+    // Bytes 255 sqrt(fade h / peak), rounded half up, over the rows touched (persistence.h, persist_encode); the rows
+    // outside them hold no hit and are 0.
     std::memset(out, 0, first);
     vk_sqrt_u8(p->hits + channel * px + first, end - first, fade / peak, out + first);
     std::memset(out + end, 0, px - end);

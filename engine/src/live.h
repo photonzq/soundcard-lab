@@ -9,6 +9,10 @@
 //     reduced to minimum-maximum pairs if they are more than max_points, with x0 = (first_index - trigger_time) / fs;
 //     every trace it gives, not only the newest, goes into the persistence picture (persistence.h) when that is on,
 //     which is published at most at its snapshot rate;
+//     the minimum-maximum pairs are an oscilloscope's peak detect acquisition, which stores the largest and the
+//     smallest sample of each decimation interval so that narrow pulses are not lost to decimation (Keysight,
+//     InfiniiVision 3000 X-Series Oscilloscopes User's Guide, part number 75019-97126, 14th edition, June 2022,
+//     Chapter 12, "Peak Detect Acquisition Mode", p. 190); here every frame of the trace falls in exactly one pair;
 //   - the spectrum of every channel, and the cross-spectrum of a pair if asked, in the chosen scaling, when new
 //     segments have entered the average, at most once every min_publish_frames frames.
 #pragma once
@@ -158,14 +162,28 @@ struct Live {
 };
 
 // The frames beyond each end of a scope trace sent as samples (RESF_MARGIN): the page reads the band-limited waveform
-// near the trace's ends by half-band steps of 16, 4 and 3 taps and a cubic, which reach 16 + 2 + 1 frames out
-// (framework_plan.md, Section 155.11). The scope is told that the stream ends kScopeMargin frames before its newest
-// frame, so that every trace it gives has those frames after its end in the ring already.
+// near the trace's ends by three half-band steps and a cubic (framework_plan.md, Section 155.11). The scope is told
+// that the stream ends kScopeMargin frames before its newest frame, so that every trace it gives has those frames
+// after its end in the ring already.
+// How far the steps reach: the page's half-band steps are Kaiser-windowed sincs with H = 16, 4 and 3 taps on either
+// side (32, 8 and 6 taps), the first on the samples, the second on the 2x stream and the third on the 4x stream
+// (frontend/web/bandlimit.js, STEPS and step()). A step on points a unit apart loses H - 1 of them at each end, so the
+// grid of eight points a frame starts (16 - 1) + (4 - 1) / 2 + (3 - 1) / 4 = 15 + 1.5 + 0.5 = 17 frames after the first
+// sample given (bandlimit.js, grid(), `off += (w.length - 1) * unit`), and the Catmull-Rom cubic needs one more grid
+// point, 1/8 frame: a span drawn whole needs about 17.1 frames beyond each end, which 20 cover (Section 155.11: "The
+// steps of Section 155.3 need 15 + 1.5 + 0.5 = 17 frames beyond each end and the cubic one more, which 20 cover").
+// The 3 frames beyond the 17.1 are a design choice (a round number). A trace published 20 frames
+// later costs 20 / 48 000 = 0.42 ms at 48 kHz.
 constexpr uint32_t kScopeMargin = 20;
 
 // The longest scope trace (plan Section 57): 10 s of the input, at most its ring less 0.1 s, so that a trace's
 // first frames are still in the ring when its last arrive (the ring, rounded up to a power of two from its 10 s, leaves
 // 0.9 s or more at every common rate).
+// The 10 s is the user's choice (framework_plan.md, Section 57: "to enlarge the scope's span ten times (to 10 s)");
+// the 0.1 s kept free is a choice of the same section's table ("the input ring less 0.1 s"), for the reason given
+// above. The ring's default length is 10 s (engine_main.cpp, --ring-seconds) rounded up to
+// a power of two of frames (ring.h): at 48 kHz 480 000 becomes 2^19 = 524 288 frames, 10.92 s; at 44.1 kHz 441 000
+// becomes 524 288, 11.89 s; at 96 and 192 kHz 10.92 s again. So 10 s of trace fit with at least 0.92 s to spare.
 inline uint32_t live_max_trace_frames(uint32_t rate, uint64_t ring_capacity) {
     const uint64_t want = 10ull * rate, margin = rate / 10;
     const uint64_t room = ring_capacity > margin ? ring_capacity - margin : 0;
@@ -308,6 +326,11 @@ uint64_t live_take_lag(Live* L);
 // Results of a capture stream, including the completed FRA run, the input filter, the scope's persistence, the
 // harmonics of command 97 (slot 8, written by the command's handler, harmonics_command.h), the recording trigger, the
 // zoom spectrum (slot 12, written by the zoom's worker thread) and the correlation page's averager (slot 13).
+// kLiveSlots counts the slots requested below (0 to 13). kLockinColumns is the number of values in one row of the
+// lock-in snapshot, r[0] to r[15] in live.cpp's live_lockin_snapshot (interfaces.md, Section 16.3). In the requests,
+// slots whose values are 64-bit (the lock-in's doubles, the recording trigger's two doubles per record) count two
+// 32-bit units per value, and the persistence pictures, one byte per pixel, W H / 4 units per channel
+// (interfaces.md, Section 24.4); the spectrum slot has one row more than the channels for the cross-spectrum.
 constexpr uint32_t kLiveSlots = 14;
 constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls + kFastDemods + 1;  // and the fast ones, the controller
 constexpr uint32_t kLockinColumns = 16;

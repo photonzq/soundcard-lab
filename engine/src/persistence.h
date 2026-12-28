@@ -2,22 +2,50 @@
 // traces, as a digital-phosphor oscilloscope draws it. Every trace the scope takes is added to a buffer of hits per
 // pixel, one buffer per channel; the picture shows each pixel's hits as a share of the channel's brightest pixel, so
 // that the stable part of a waveform burns in and a rare glitch or a jittering edge shows as a faint haze.
+// A bench oscilloscope offers the same two kinds of persistence that the length setting gives here: infinite
+// persistence, which never erases earlier acquisitions, and variable persistence, which erases them after a set
+// time (Keysight, InfiniiVision 3000 X-Series Oscilloscopes User's
+// Guide, part number 75019-97126, 14th edition, June 2022, Chapter 8, "To set or clear persistence", p. 131); that
+// guide does not state its law of fading, which here is the exponential below. The design, counting each record once
+// per pixel, fading to 1/255 over the length and showing the square root of the share, follows the browser scope of
+// Tonebench (breedj/tonebench-audio-equipment-analyzer, commit 299c2cc5bec9f83b17dea873c3d4487e9863b36f, version
+// 0.12.1, web/src/scope/persistence.ts; the repository states no licence and no code was taken from it), moved into
+// the engine so that every trace is counted rather than only those a page fetches (notes/tonebench_analysis.md,
+// Section 3).
 //
 // What a pixel counts is a setting. Per record (the default), each trace adds one to every pixel between its lowest and
 // its highest level in each column, once per trace: the picture shows how often the trace visits each pixel, which is
 // what shows jitter and rare events. Per sample (PERSIST_PER_SAMPLE), each interval between two samples adds one,
 // shared among the pixels its straight line crosses in proportion to the time the line spends in each: the picture
 // shows where the waveform dwells, slow parts brighter than fast edges, as on an analog scope.
+// The per-record count follows Tonebench's ScopeIntensityBuffer.addSpan (persistence.ts, lines 238-254: one column's
+// span from the lower to the higher level, each pixel once per record, so that a steep edge lights every pixel it
+// crosses once per record and an edge that jitters shows as a wedge rather than a line). The
+// per-sample count has no counterpart there; its walk through the pixels is described in persistence.cpp
+// (add_interval).
 //
-// Old traces fade: a hit counts exp(-lambda * age), with lambda = ln 255 / length, so that a pixel hit once has faded to
-// 1/255 of a fresh hit after `length` records, or after `length` seconds of capture with PERSIST_SECONDS; a length of
-// 0 or less is infinite persistence. Rather than decaying the whole buffer for every trace, a trace at position u (its
-// number, or its trigger time in seconds) adds exp(lambda * (u - u0)): the shares of the pixels are the same, and the
-// buffer is rescaled only when that weight passes exp(600). In seconds, the whole picture also fades while no trace
-// comes, by exp(-lambda * (now - u_last)). That fade is the same factor for every pixel, so the live processor
+// Old traces fade: a hit counts exp(-lambda * age), with lambda = ln 255 / length, so that a pixel hit once has faded
+// to 1/255 of a fresh hit after `length` records, or after `length` seconds of capture with PERSIST_SECONDS; a length
+// of 0 or less is infinite persistence. Rather than decaying the whole buffer for every trace, a trace at position u
+// (its number, or its trigger time in seconds) adds exp(lambda * (u - u0)): the shares of the pixels are the same, and
+// the buffer is rescaled only when that weight passes exp(600). In seconds, the whole picture also fades while no
+// trace comes, by exp(-lambda * (now - u_last)). That fade is the same factor for every pixel, so the live processor
 // publishes the picture without it and the fade beside it, and the page dims the picture itself between pictures
 // (interfaces.md, Sections 24.4 and 24.5): a picture then goes out only when traces were counted, not while it only
 // fades.
+// The derivation. Requiring a hit of age `length` to weigh 1/255 of a fresh one, exp(-lambda length) = 1/255, gives
+// lambda = ln 255 / length (ln 255 = 5.5413). 1/255 is one step of the byte in which the picture is sent, so `length`
+// is the length of the visible tail; a time constant of `length` (a fall to 1/e) would instead leave 37 % of a hit
+// after `length` and need ln 255 = 5.5 times as long to reach the last step (tonebench_analysis.md, Section 3.1,
+// Eq. 1).
+// Per record this is Tonebench's decay factor (1/255)^(1/N) for N records (persistence.ts, persistenceDecay(), lines
+// 76-88, chosen there so that a single hit has faded to one step of a 256-level ramp after N records), since
+// exp(-lambda) = exp(-ln 255 / N) = (1/255)^(1/N). The growing weight gives the same shares as the decay: after the
+// trace at u_n the decayed hits of a pixel are C(p) = sum_k exp(-lambda (u_n - u_k)) h_k(p)
+// = exp(-lambda (u_n - u0)) sum_k exp(lambda (u_k - u0)) h_k(p), a factor common to every pixel times the buffer this
+// code keeps, and the picture shows only ratios to the brightest pixel (tonebench_analysis.md, Section 3.3, Eq. 5).
+// Adding a weight costs one addition per pixel a trace touches, where decaying costs one multiplication per pixel of
+// the whole buffer for every trace.
 //
 // Traces that overlap the trace counted before them are skipped, so that a sample is never counted twice (the
 // scope's triggered traces do not overlap; free-running and automatic ones can).
@@ -39,13 +67,21 @@
 
 #include <cstdint>
 
+// The size limits are design choices of the contract (interfaces.md, Section 24.3: width 16 to 1600,
+// a multiple of 4, height 16 to 800; Section 24.2: the first min(C, 8) channels). They size the results slot: its
+// max_points counts 32-bit units, 1600 x 800 / 4 = 320 000 per channel (Section 24.4), and its buffers hold
+// 1600 x 800 doubles = 10.24 MB per channel, 82 MB for 8 channels (live.cpp frees them when the persistence is off).
 constexpr uint32_t kPersistMaxWidth = 1600;  // columns at most
 constexpr uint32_t kPersistMaxHeight = 800;  // rows at most
 constexpr uint32_t kPersistMinSize = 16;     // columns and rows at least
 constexpr uint32_t kPersistMaxChannels = 8;  // the first channels of the stream at most
+// kPersistXySpans: a choice (framework_plan.md, Section 76.9, "The ring holds 128 spans"); beyond 128 breaks within one
+// length the two oldest spans are merged and the frames lost between them counted as held.
 constexpr uint32_t kPersistXySpans = 128;    // PERSIST_XY: spans of frame numbers without a break, for persist_xy_held
 // PERSIST_SECONDS on the scope: trigger times kept for persist_held. The page's shortest span (1 ms) and longest length
 // (10 s) give at most 10 000 traces within one length (traces do not overlap); more are estimated from the rate.
+// (framework_plan.md, Section 81.2: 1000 traces a second at most for a 1 ms span, times 10 s = 10 000; 16384 = 2^14 is
+// the first power of two above that, 128 kB of doubles.)
 constexpr uint32_t kPersistHeldTimes = 16384;
 
 enum PersistFlags : uint32_t {
@@ -56,7 +92,7 @@ enum PersistFlags : uint32_t {
 };
 
 struct PersistConfig {
-    uint32_t width, height;  // pixels: the columns span the trace, the rows each channel's level range (row 0 at the top)
+    uint32_t width, height;  // pixels: columns over the trace, rows over each channel's level range (row 0 at top)
     uint32_t flags;          // PersistFlags
     double length;           // records or seconds after which one hit has faded to 1/255; 0 or less: infinite
     float y_min[kPersistMaxChannels];  // the level range of each channel's rows, full scale = 1
@@ -112,6 +148,9 @@ struct Persist {
 // Take new settings (the buffers are cleared); false, with nothing changed, when they are out of range: width and
 // height within kPersistMinSize .. kPersistMax*, width a multiple of 4, y_min < y_max for every channel. With
 // PERSIST_XY one picture: x_channel and y_channel among the stream's channels, x_min < x_max, y_min[0] < y_max[0].
+// The width is a multiple of 4 because the picture goes out as one byte per pixel in a slot whose `points` count
+// 32-bit units, W H / 4 per channel (interfaces.md, Section 24.4): W divisible by 4 makes W H a whole number of units
+// for every height, so the channels' pictures follow each other without padding.
 bool persist_set(Persist* p, const PersistConfig* cfg, uint32_t stream_channels);
 void persist_clear(Persist* p);
 void persist_free(Persist* p);
@@ -151,6 +190,12 @@ double persist_fade(const Persist* p, double now_s);
 // One channel's picture as width * height bytes, row by row from the top: 255 * sqrt(share * fade), share = the
 // pixel's hits over the channel's largest; all zero before the first trace. The live processor publishes the picture
 // with fade 1 and the fade beside it, which the page applies (interfaces.md, Section 24.5).
+// The square root lifts the rare pixels that carry the information of a persistence picture: a pixel hit by 1 % of
+// the traces reads 255 sqrt(0.01) = 25.5, byte 26, where a linear scale would give 2.55, byte 3 (interfaces.md,
+// Section 24.2). It is Tonebench's intensity gamma of 0.5 (persistence.ts, INTENSITY_GAMMA, line 164, used by
+// intensityAlpha() at line 166), which its comment gives as what keeps the faint haze visible beside a trace that
+// dominates the counts.
+// The rounding is half up (vector_kernels.h, vk_sqrt_u8, which truncates y + 0.5).
 void persist_encode(const Persist* p, uint32_t channel, double fade, uint8_t* out);
 
 // The rows any channel touched since the last clear, half-open (*first .. *end - 1): every byte outside them is 0 in

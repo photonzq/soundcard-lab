@@ -9,6 +9,26 @@
 // the harmonic responses of an exponential sweep, which arrive before it, at the end: the k-th harmonic's response
 // lies L ln k seconds before the linear one (Farina; with a synchronized sweep, Novak, also in phase).
 //
+// The sources of that paragraph:
+//   - A. Farina, "Simultaneous Measurement of Impulse Response and Distortion with a Swept-Sine Technique", 108th AES
+//     Convention, Paris, 19-22 February 2000, Preprint 5093 (no DOI; http://www.angelofarina.it/Public/Papers/
+//     134-AES00.PDF, plan reference [A5]). Section 2, "Theory", printed p. 6: the exponential sweep
+//     x(t) = sin[K (e^(t/L) - 1)] with K = T omega_1 / ln(omega_2 / omega_1) and L = T / ln(omega_2 / omega_1), and the
+//     delay of the N-th order's response before the linear one, Delta t = T ln(N) / ln(omega_2 / omega_1) = L ln N
+//     (unnumbered equations). Printed p. 5: "the use of the linear deconvolution, instead of the circular one, pushes
+//     all the distortion artefacts well in advance than the linear response", which is why the transform is at least
+//     twice the record (zero padding makes the circular division act as a linear one, and the harmonics' responses,
+//     at negative times, wrap to the end of the buffer instead of onto the causal part).
+//   - A. Novak, P. Lotton, L. Simon, "Synchronized Swept-Sine: Theory, Application, and Implementation", J. Audio
+//     Eng. Soc. 63(10), 786-798 (2015), https://doi.org/10.17743/jaes.2015.0071; equation and page numbers here are
+//     those of the authors' manuscript, HAL hal-02504321 (plan reference [A6]). Section 3.2, Eqs. (18), (19) and
+//     (22), p. 5/21: the condition sin[n phi(t)] = sin[phi(t + Delta t_n)] and its exponential solution, whose
+//     Delta t_n = ln(n) / alpha; Section 3.4, Eqs. (30) to (33), pp. 6-7/21: x(t) = sin[2 pi f1 L exp(t / L)] with
+//     L = 1 / alpha = k / f1 and k a whole number.
+// Why the harmonics come out in phase (plan Section 46, Eqs. 164 and 165): with phi(t) = 2 pi f1 L (e^(t/L) - 1),
+// phi(t + L ln k) = 2 pi f1 L (k e^(t/L) - 1) = k phi(t) + 2 pi f1 L (k - 1), which is k phi(t) plus a whole number
+// of turns exactly when f1 L is a whole number, as the synchronised sweep (gen_sweep_frames) makes it.
+//
 // Stepped sine: the response at one frequency is the ratio of the response's and the stimulus's demodulated
 // components over the step's measuring window (demod.h), and the harmonic k is demodulated at k f against the
 // stimulus's phase times k.
@@ -44,12 +64,19 @@ bool fra_periodic_unity(const double* x, uint32_t n, double fs, double f_lo, dou
 
 // The time, in seconds before the linear response, at which harmonic k's response lies, for an exponential sweep of
 // rate constant L (gen_sweep_frames).
+// Delta t_k = L ln k: Farina 2000, Section 2, printed p. 6, Delta t = T ln(N) / ln(omega_2 / omega_1) with
+// L = T / ln(omega_2 / omega_1); Novak et al. 2015, Eq. (22), Delta t_n = ln(n) / alpha with alpha = 1 / L (Eq. 33).
+// Both are cited in full in this header's opening comment.
 inline double fra_harmonic_delay(double L, uint32_t k) { return L * std::log(static_cast<double>(k)); }
 
 // Frequency response from part of an impulse response: the frames centre - pre .. centre + post - 1 of the circular
 // response `ir` (n_fft values), with half-Hann tapers of `taper` frames at both ends, zero-padded to `n_out` frames
 // (a power of two), transformed; out receives n_out / 2 + 1 complex values (re, im) with the delay of `centre` frames
 // removed, so a pure delay of centre frames gives H = 1.
+// The gate with its two half-Hann tapers is a Tukey ("tapered cosine") window; its open-source counterpart is SciPy's
+// scipy.signal.windows.tukey (scipy/signal/windows/_windows.py at tag v1.18.1, lines 880-964; BSD-3-Clause), whose
+// taper is 0.5 (1 + cos(pi (-1 + 2 n / (alpha (M - 1))))). The two differ in the sampling of the taper: SciPy's
+// starts at exactly 0, the code's samples the half-Hann at half-integer points (fra.cpp shows why).
 bool fra_ir_to_response(const double* ir, uint32_t n_fft, int64_t centre, uint32_t pre, uint32_t post,
                         uint32_t taper, uint32_t n_out, double* out);
 
@@ -63,6 +90,7 @@ struct SteppedPoint {
     double h_re, h_im;     // Y / X
     double y_amplitude;    // fundamental of the response, FS
     uint32_t harmonics;    // the harmonics read, K (1: none beyond the fundamental)
+    // 9 entries: harmonics 2 to kHarmonicsMax = 10 (harmonics.h), that is kHarmonicsMax - 1.
     double harmonic[9];    // harmonic[k - 2]: amplitude of harmonic k over the fundamental, for k = 2 .. K; 0 above
     double thd;            // sqrt(sum of the harmonics' squares) over the fundamental (harmonics.h)
 };
@@ -96,5 +124,18 @@ struct SteppedPair {
 };
 
 // Four nonoverlapping time windows at the step frequency. X is the recorded reference and Y the response.
+// With X_m and Y_m the complex amplitudes of segment m (each a Hann-weighted fit at the step's frequency, demod.h),
+// the averaged auto- and cross-spectra at that one frequency are G_xx = sum |X_m|^2, G_yy = sum |Y_m|^2 and
+// G_xy = sum conj(X_m) Y_m, and
+//   H1 = G_xy / G_xx,   H2 = G_yy / conj(G_xy) = G_yy / G_yx,   coherence = |G_xy|^2 / (G_xx G_yy) = |H1 / H2|.
+// H1 minimises sum_m |Y_m - H X_m|^2 (setting the derivative with respect to conj(H) to zero,
+// sum_m conj(X_m) (Y_m - H X_m) = 0), the fit for noise on the response; H2 is 1 / G for the G that minimises
+// sum_m |X_m - G Y_m|^2, G = conj(G_xy) / G_yy, the fit for noise on the reference. Open-source
+// counterparts: sdypy-FRF (the code that pyFRF re-exports), sdypy/FRF/frf.py at tag v1.6.0, get_H1 (lines 924-946,
+// single input H1 = S_FX / S_FF at line 940), get_H2 (lines 949-971, H2 = S_XX / S_XF at line 966) and
+// get_coherence (lines 1053-1069, |H1 / H2| for a single input), MIT licence, where F is the excitation (here X) and
+// X the response (here Y); and SciPy's scipy.signal.coherence, scipy/signal/_spectral_py.py at tag v1.18.1, lines
+// 1924-2043, Cxy = |Pxy|^2 / Pxx / Pyy (line 2041), BSD-3-Clause. With four segments the coherence is coarse and
+// biased upwards: two unrelated signals give about 1/4 on average (plan Section 45, opening paragraph).
 bool fra_stepped_pair(const float* x, const float* y, uint32_t stride, uint64_t frames, uint64_t step,
                       SteppedPair* out);

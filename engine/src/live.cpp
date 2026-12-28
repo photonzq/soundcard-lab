@@ -54,6 +54,8 @@ bool live_lockin_init(Live* L, uint32_t lockin_slot) {
         return false;
     lockin_init(&L->lockin, L->fs, L->channels);
     L->lockin_slot = lockin_slot;
+    // A poll brings at most the reader's buffer of frames and the bank gives at most one output per frame; the 16
+    // spare entries are a design choice.
     L->lockin_out_cap = static_cast<uint32_t>(L->reader.buf_frames) + 16;  // at most one output per frame
     L->lockin_out = static_cast<LockinOutput*>(std::malloc(L->lockin_out_cap * sizeof(LockinOutput)));
     L->lockin_on = L->lockin_out != nullptr;
@@ -137,6 +139,7 @@ bool live_set_persist(Live* L, const PersistConfig* cfg, double rate_hz, double 
     if (!L->persist_ready) return false;
     if (!(cfg->flags & PERSIST_ON)) {
         const uint32_t generation = L->persist.generation;
+        // the largest buffers: 1600 x 800 pixels x 8 channels x 8-byte doubles = 81.9 MB (persistence.h)
         persist_free(&L->persist);  // the buffers (up to 80 MB) go when the persistence is off
         L->persist.generation = generation + 1;
         L->persist_on = false;
@@ -144,6 +147,8 @@ bool live_set_persist(Live* L, const PersistConfig* cfg, double rate_hz, double 
         L->persist_tag = tag;
         return true;
     }
+    // Pictures per second of capture, 0.5 to 100: the range of code 39 (interfaces.md, Section 24.3), a design choice;
+    // the gateway asks for 10 by default (Section 24.5, --persist-rate).
     if (!(rate_hz >= 0.5 && rate_hz <= 100.0)) return false;
     if (!persist_set(&L->persist, cfg, L->channels)) return false;
     L->persist_on = true;
@@ -172,12 +177,14 @@ bool live_set_xy_persist(Live* L, const PersistConfig* cfg, double rate_hz, doub
     if (!L->xy_ready) return false;
     if (!(cfg->flags & PERSIST_ON)) {
         const uint32_t generation = L->xy.generation;
+        // the largest buffer: 1600 x 800 pixels x 8-byte doubles = 10.24 MB (persistence.h)
         persist_free(&L->xy);  // the buffer (up to 10 MB) goes when the picture is off
         L->xy.generation = generation + 1;
         L->xy_on = false;
         L->xy_tag = tag;
         return true;
     }
+    // the persistence's range of pictures per second (live_set_persist above)
     if (!(rate_hz >= 0.5 && rate_hz <= 100.0) || !(cfg->flags & PERSIST_XY)) return false;
     PersistConfig c = *cfg;
     c.flags |= PERSIST_PER_SAMPLE | PERSIST_SECONDS;  // the X-Y picture counts each interval, its length in seconds
@@ -363,6 +370,10 @@ static void publish_scope_values(Live* L, const float* tr, uint64_t total, uint6
         if (wide) flags |= RESF_MARGIN;
     } else {
         // Minimum-maximum pairs: pair j covers frames [j * frames / pairs, (j + 1) * frames / pairs).
+        // The peak detect reduction (live.h): the integer boundaries split the frames into `pairs` runs whose lengths
+        // differ by at most one, every frame in exactly one run, so no extreme is lost; since frames > maxp >= 2 pairs
+        // here, every run holds at least two frames and the guard e <= a never acts. dx is the mean run, frames / pairs
+        // frames, in seconds.
         const uint32_t pairs = maxp / 2;
         points = 2 * pairs;
         for (uint32_t k = 0; k < ch; ++k) {
@@ -473,6 +484,11 @@ static void publish_spectrum(Live* L) {
     for (uint32_t k = 0; k < ch; ++k) {
         if (L->scaling == SCALE_DENSITY_DB) welch_density(w, k, L->bins);
         else welch_power(w, k, L->bins);
+        // The power scaling writes 10 log10(2 P), P being the one-sided power of the bin in FS^2 (spectrum.h: a sine of
+        // amplitude A centred on a bin gives P = A^2 / 2), so that the sine reads 20 log10 A and a full-scale sine
+        // 0 dBFS; the density scaling writes 10 log10 S in dB re FS^2/Hz (interfaces.md, Section 10, "Values"). A bin
+        // with no power reads -300 dB; the threshold 1e-30 is the power whose 10 log10 is exactly -300, so the
+        // mapping is continuous there.
         for (uint32_t i = 0; i < bins; ++i) {
             double p = L->scaling == SCALE_DENSITY_DB ? L->bins[i] : 2.0 * L->bins[i];
             v[k * bins + i] = static_cast<float>(p > 1e-30 ? 10.0 * std::log10(p) : -300.0);
@@ -548,6 +564,8 @@ void live_lockin_snapshot(Live* L) {
             X = d->hist[2 * q];
             Y = d->hist[2 * q + 1];
         }
+        // r[0] holds flags as the sum of bit values: 1 enabled, 2 settled, 4 overload, 8 reference missing
+        // (interfaces.md, Section 16.3); the other columns are the values named.
         r[0] = 1.0 + (lockin_settled(k, j) ? 2.0 : 0.0) + (d->overload ? 4.0 : 0.0) + (d->ref_missing ? 8.0 : 0.0);
         r[1] = X;
         r[2] = Y;
@@ -633,6 +651,8 @@ void live_lockin_snapshot(Live* L) {
     b->end_index = k->next_index;
     b->sample_rate = L->fs;
     b->dx = 1.0 / rate;
+    // Bytes 160 to 223 of the buffer header hold the lock-in stream's mapping name, 64 bytes with its terminating zero
+    // (results_layout.h, the note on RES_LOCKIN, beside ResultBuffer).
     char* name = reinterpret_cast<char*>(b) + 160;
     std::memset(name, 0, 64);
     std::snprintf(name, 64, "%s", L->lockin_name);
@@ -688,7 +708,7 @@ static void lockin_run(Live* L, const sample_t* data, uint64_t first, uint64_t c
     }
 }
 
-// ---- the zoom spectrum (zoom.h) --------------------------------------------------------------------------------------
+// ---- the zoom spectrum (zoom.h) -------------------------------------------------------------------------------------
 
 bool live_zoom_init(Live* L, uint32_t slot) {
     const ResultsHeader* h = static_cast<const ResultsHeader*>(L->res);
@@ -1054,6 +1074,7 @@ static void publish_rec_trigger(Live* L, uint64_t newest) {
     const RecTrigger* t = &L->rectrig;
     ResultBuffer* b = results_begin(L->res, L->rectrig_slot);
     // the header's fields after seq and number are this slot's alone: cleared, then the ones it uses filled
+    // (seq and number are the first two 64-bit fields of ResultBuffer, bytes 0 to 15, results_layout.h)
     std::memset(reinterpret_cast<uint8_t*>(b) + 16, 0, kResultBufferHeaderBytes - 16);
     const uint64_t n = t->count < kRecTrigRecords ? t->count : kRecTrigRecords;
     double* v = reinterpret_cast<double*>(results_values(b));
@@ -1093,6 +1114,8 @@ static void publish_rec_trigger(Live* L, uint64_t newest) {
     results_publish(L->res, L->rectrig_slot, b);
     L->rectrig_pub_count = t->count;
     L->rectrig_pub_triggers = t->triggers;
+    // published again at the latest 50 ms (fs / 20 frames) of capture later, the rate recording.md, Section 7.10, chose
+    // so that an armed recorder (reading every 30 ms) sees the scanned end move
     L->rectrig_next = newest + static_cast<uint64_t>(L->fs / 20.0);
     L->rectrig_due = false;
 }
@@ -1126,6 +1149,10 @@ static void queue_triggered_spectrum(Live* L, const ScopeTrace& trace) {
         return;
     // Start on the first complete sample at or after the interpolated crossing, independent of the scope pretrigger;
     // the vector average rotates the frame back by the fraction between them (plan Section 52).
+    // The segment starts at ceil(t), d = ceil(t) - t frames after the trigger, 0 <= d < 1. By the DFT's shift theorem
+    // a segment that holds s(n + d) has the transform S_k e^{+i 2 pi k d / N} for a component at bin k, so multiplying
+    // bin k by e^{-i 2 pi k d / N} brings every segment to the trigger before the complex average (framework_plan.md,
+    // Section 52.3, Eq. 215; the rotation itself is spectrum.cpp's, welch_set_shift).
     L->trig_spec_start = static_cast<uint64_t>(std::ceil(trace.trigger_time));
     L->trig_spec_shift = static_cast<double>(L->trig_spec_start) - trace.trigger_time;
     L->trig_spec_pending = true;
@@ -1162,6 +1189,8 @@ uint32_t live_poll(Live* L) {
     auto take = [&](const ScopeTrace& tr) {
         if (L->persist_on) persist_trace(L, tr);
         // the average's triggers wait for the frames of their records (plan Section 52)
+        // in a queue of 64 (a design choice, framework_plan.md, Section 52.2); a trigger that finds it full is counted
+        // as skipped
         if (L->savg_ready && scope_average_on(&L->savg) && tr.triggered) {
             if (L->savg_q_count < 64) {
                 L->savg_queue[(L->savg_q_head + L->savg_q_count) % 64] = tr.trigger_time;
@@ -1243,6 +1272,7 @@ uint32_t live_poll(Live* L) {
             if (newest < first + need) break;  // its last frames are still to come
             L->savg_q_head = (L->savg_q_head + 1) % 64;
             --L->savg_q_count;
+            // the record's first frame, floor(t0) - kAvgHalf + 1, would lie before frame 0 (scope_average_first_frame)
             const bool too_early = std::floor(t0) < static_cast<double>(kAvgHalf - 1);
             const bool broken = L->last_break != UINT64_MAX && L->last_break > first && L->last_break < first + need;
             LossyCopy c = {};
@@ -1263,6 +1293,7 @@ uint32_t live_poll(Live* L) {
     }
     if (averaging && L->savg.records > 0) {
         // the average in place of the traces, at most 30 times a second of capture (the full rate at most 10)
+        // (the contract of interfaces.md, Section 31.1; both rates are design choices: fs / 30 and fs / 10 frames)
         if (L->savg_force || (L->savg_dirty && newest >= L->savg_next_view)) {
             const bool full = L->savg_force || newest >= L->savg_next_full || scope_average_complete(&L->savg);
             publish_average(L, full);
@@ -1289,6 +1320,9 @@ uint32_t live_poll(Live* L) {
             // round that published it, so that rounds coarser than the interval do not stretch it (on Windows'
             // 15.6 ms rounds 30 a second asked for gave 22); after a setting, or a pause in the traces, the schedule
             // starts again from now.
+            // On schedule means this picture comes less than two intervals after the last one was due, so the next is
+            // due one interval after that; a picture later than that (a pause in the traces) starts the schedule again
+            // from now, so that a pause does not release a burst of pictures to catch up.
             const bool on_schedule = !L->persist_due && newest < L->persist_last + 2 * L->persist_every;
             const uint64_t due_at = L->persist_last + L->persist_every;
             publish_persist(L, newest);
@@ -1339,6 +1373,8 @@ uint32_t live_poll(Live* L) {
         publish_spectrum(L);
         ++published;
     }
+    // the lock-in snapshot at most ten times a second of capture (live.h, live_lockin_init; fs / 10 frames, a design
+    // choice)
     if (L->lockin_on && L->lockin.next_index >= L->lockin_last_snapshot + static_cast<uint64_t>(L->fs / 10.0)) {
         live_lockin_snapshot(L);
         ++published;

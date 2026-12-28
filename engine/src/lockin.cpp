@@ -9,14 +9,30 @@
 
 #include "nco.h"
 
-static const double kPi = 3.14159265358979323846;
+static const double kPi = 3.14159265358979323846;  // pi to 21 digits, rounded to the nearest double
 static const uint64_t kQuarter = uint64_t{1} << 62;  // a quarter cycle of a 64-bit phase
+// (a 64-bit phase counts 2^64 per cycle, nco.h, so 2^62 is a quarter cycle, pi / 2)
 
 // Settling time x = t / tau of n cascaded identical first-order RC sections to reach target fraction p (0.99) of a
 // unit step. The step response is the Erlang(n, 1) CDF: F_n(x) = 1 - exp(-x) * sum_{q=0}^{n-1} x^q / q!, with exact
 // derivative F_n'(x) = exp(-x) * x^{n-1} / (n-1)!. Solved once at startup by Newton-Raphson (for n = 1, exact -ln(1-p))
 // so there is zero runtime cost in the audio path. Open-source equivalent: SciPy `scipy.stats.gamma.ppf(0.99, n)`
 // (https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.gamma.html).
+// Why the Erlang CDF: the impulse response of n sections of time constant tau is the n-fold convolution of
+// exp(-t / tau) / tau, which is the gamma density t^(n-1) exp(-t / tau) / ((n-1)! tau^n); its integral, the step
+// response, is the regularized incomplete gamma function P(n, x) = 1 - exp(-x) e_{n-1}(x) with
+// e_{n-1}(x) = sum_{q=0}^{n-1} x^q / q! (NIST DLMF, Version 1.2.9, Eqs. 8.4.9 and 8.4.11, https://dlmf.nist.gov/8.4,
+// with n + 1 there being n here). The results, 4.605, 6.638, 8.406 and 10.045 time constants, are the 99 % settling
+// times that lock-in makers tabulate as 4.6, 6.6, 8.4 and 10.0 TC (Zurich Instruments, MFIA User Manual, "Signal
+// Processing Basics", Table 3) and round up to 5T, 7T, 9T and 10T (SR830 manual, p. 3-21; lockin.h).
+// The Newton iteration: f(x) = exp(-x) e_{n-1}(x) - (1 - p) decreases, with f'(x) = -exp(-x) x^(n-1) / (n-1)!, and is
+// convex for x > n - 1, where the gamma density falls. From a start x0 > n - 1 below the root, Newton's steps
+// therefore rise monotonically to the root without overshoot (the tangent of a convex function lies below it), and
+// from a start above the root the first step lands below it and the same holds. The start -ln(1 - p) + 1.8 (n - 1)
+// is the one-section quantile plus 1.8 time constants per further section, the mean slope of the exact quantiles
+// ((10.045 - 4.605) / 3 = 1.81), so the start lies within 0.25 of the root for n <= 4. The cap of 32 iterations and
+// the relative tolerance 1e-14 (about 45 units of the double's roundoff 2^-53) are design choices; quadratic
+// convergence reaches the tolerance in a few steps (plan Section 167.2 found the result within 2e-15 of SciPy's).
 static double erlang_step_quantile(uint32_t n, double p) {
     if (n == 0) return 0.0;
     const double tail = 1.0 - p;
@@ -48,6 +64,9 @@ static const double kSettle99[5] = {
 };
 
 void lockin_filter_figures(uint32_t poles, double tau, double sync_seconds, double* enbw, double* settle) {
+    // The mean's figures: the mean over T has the impulse response 1 / T on [0, T), so by Parseval
+    // int_{-inf}^{inf} |H(f)|^2 df = int h(t)^2 dt = T / T^2 = 1 / T, and the one-sided integral is half of it,
+    // 1 / (2T) (plan Table 37). Its step response is a ramp that reaches 1 at T exactly.
     if (poles == 0) {  // a mean over T seconds: |H|^2 = sinc^2(f T), integral 1 / (2T); settles in T
         if (enbw) *enbw = 1.0 / (2.0 * sync_seconds);
         if (settle) *settle = sync_seconds;
@@ -57,6 +76,13 @@ void lockin_filter_figures(uint32_t poles, double tau, double sync_seconds, doub
     // ENBW = int_0^inf |H(f)|^2 df gives Gamma(n - 1/2) / [4 sqrt(pi) Gamma(n) tau] = [(2n - 3)!! / (2^(n+1) (n-1)!)] / tau,
     // which satisfies the recurrence g[1] = 1/4, g[n] = g[n-1] * (2n - 3) / (2n - 2): exact binary rationals folded at
     // compile time (1/4, 1/8, 3/32, 5/64).
+    // The integral step by step: with t = u^2, int_0^inf (1 + u^2)^-n du = (1/2) int_0^inf t^(-1/2) (1 + t)^-n dt
+    // = (1/2) B(1/2, n - 1/2) by DLMF Eq. 5.12.3, int_0^inf t^(a-1) / (1 + t)^(a+b) dt = B(a, b) (NIST DLMF,
+    // Version 1.2.9, https://dlmf.nist.gov/5.12), with a = 1/2, b = n - 1/2, and B(a, b) = Gamma(a) Gamma(b) /
+    // Gamma(a + b) (Eq. 5.12.1) gives sqrt(pi) Gamma(n - 1/2) / (2 Gamma(n)); dividing by 2 pi tau (df = du / (2 pi
+    // tau)) gives the formula above. The same four values are the ENBW column of the SR830 manual's table, 1/(4T),
+    // 1/(8T), 3/(32T), 5/(64T) (Revision 2.5, p. 3-21), and Zurich Instruments' NEPBW of 0.2500, 0.1250, 0.0937 and
+    // 0.0781 / TC (MFIA User Manual, "Signal Processing Basics", Table 2; lockin.h gives both sources).
     static constexpr double g[5] = {0.0, 1.0 / 4.0, 1.0 / 8.0, 3.0 / 32.0, 5.0 / 64.0};
     if (enbw) *enbw = g[poles] / tau;
     if (settle) *settle = kSettle99[poles] * tau;
@@ -65,6 +91,7 @@ void lockin_filter_figures(uint32_t poles, double tau, double sync_seconds, doub
 // ---- the figures of a chain: a mean over L frames, sections, K means over D frames (interfaces.md, Section 16.7) ----
 
 // The step response of n first-order sections of tau at t seconds after the step (the gamma distribution's CDF).
+// P(n, t / tau) = 1 - exp(-x) sum_{q=0}^{n-1} x^q / q!, x = t / tau (DLMF Eqs. 8.4.9 and 8.4.11; erlang_step_quantile).
 static double sections_step(uint32_t n, double tau, double t) {
     if (t <= 0.0) return 0.0;
     const double x = t / tau;
@@ -105,6 +132,16 @@ static double chain_step(double fs, double T, uint32_t n, double tau, uint32_t D
 // The integral over 0 to fs/2 of |H|^2 on the frame rate: a mean over L frames (L > 1), n sections, K means over D
 // frames (D > 1). Composite Simpson's rule between the zeros of the fastest factor, and on a geometric grid around the
 // sections' corner below them, so that a narrow filter is resolved too.
+// The factors, with w = 2 pi f / fs: a section y += a (u - y) has H = a / (1 - b e^{-i w}), b = 1 - a, and
+// |1 - b e^{-i w}|^2 = 1 - 2 b cos w + b^2 = (1 - b)^2 + 4 b sin^2(w / 2), so |H|^2 = a^2 / (a^2 + 4 b sin^2(w / 2));
+// a mean over L frames has |H| = |sin(w L / 2) / (L sin(w / 2))| (the Dirichlet kernel), and K means over D frames
+// the same with D, to the power K. Composite Simpson's rule is NIST DLMF Eq. 3.5.7 (Version 1.2.9,
+// https://dlmf.nist.gov/3.5), with the error -((b - a) / 180) h^4 f''''(xi) of Eq. 3.5.8: between two zeros of the
+// fastest factor the integrand is one smooth lobe, so 16 panels (an even number, as the rule needs) per lobe make the
+// error small; 16 is a design choice. Below the first zero, where the sections' corner f_c = 1 / (2 pi tau) may lie
+// far lower, the grid starts at f_c / 16 (four octaves below the corner, where the sections' |H|^2 is
+// (1 + 1/256)^-n, within n / 256 of 1) and doubles, so that a narrow filter is resolved with the same 16 panels per
+// octave; both values are design choices.
 static double band_power(double fs, uint64_t L, uint32_t n, double tau, uint32_t D, uint32_t K) {
     const double a = n ? -std::expm1(-1.0 / (fs * tau)) : 0.0, b = 1.0 - a;
     const bool rect = L > 1, means = D > 1 && K > 0;
@@ -143,6 +180,9 @@ static double band_power(double fs, uint64_t L, uint32_t n, double tau, uint32_t
             f *= 2.0;
         }
     }
+    // From lo on, the intervals end at the multiples of step (the zeros of the fastest mean) and at fs/2. The 1e-12
+    // added before the ceiling makes a lo that sits on a multiple of step, up to rounding, start at the next one
+    // instead of producing an empty interval first (an empty one would add nothing anyway: hi > lo is tested).
     for (double k = std::ceil(lo / step + 1e-12); lo < half; k += 1.0) {
         const double hi = std::fmin(k * step, half);
         if (hi > lo) total += simpson(lo, hi);
@@ -182,6 +222,10 @@ void lockin_chain_figures(double fs, uint64_t L, uint32_t poles, double tau, uin
     if (rect && poles == 0) {
         // the mean alone, then the means: the noise bandwidth (fs/2) sum h^2, from the autocorrelations of the two
         // parts, a triangle (L - |m|) / L^2 and the means'; the step response ends at T + K (D - 1) / fs
+        // Why (fs/2) sum h^2: by Parseval's theorem for a sequence h[k] sampled at fs, sum_k h[k]^2 =
+        // (1 / fs) int_{-fs/2}^{fs/2} |H|^2 df = (2 / fs) int_0^{fs/2} |H|^2 df. And for a cascade h = a * b,
+        // sum_k h[k]^2 = sum_m r_a[m] r_b[m] with r[m] = sum_k x[k] x[k + m] each part's autocorrelation; the mean of
+        // L frames, weights 1 / L, has r[m] = (L - |m|) / L^2.
         if (means) {
             const std::vector<double> r = means_autocorrelation(D, K);
             const double Ld = static_cast<double>(L);
@@ -193,6 +237,8 @@ void lockin_chain_figures(double fs, uint64_t L, uint32_t poles, double tau, uin
     } else if (rect && !means && poles == 1) {
         // a mean over L frames, then one section: the section's noise bandwidth times the sum over m of the mean's
         // autocorrelation (L - |m|) / L^2 times the section's, normalized, b^|m| with b = 1 - alpha
+        // (the section's impulse response a b^k has r[m] = a^2 b^|m| / (1 - b^2), so r[m] / r[0] = b^|m|; the chain's
+        // sum h^2 over the section's own is then sum_m r_mean[m] b^|m|, the factor applied to the section's ENBW)
         const double b = std::exp(-1.0 / (fs * tau)), Ld = static_cast<double>(L);
         double sum = 1.0 / Ld, bm = 1.0;
         for (uint64_t m = 1; m < L; ++m) {
@@ -206,6 +252,12 @@ void lockin_chain_figures(double fs, uint64_t L, uint32_t poles, double tau, uin
     if ((rect && poles > 0) || (means && !(rect && poles == 0))) {
         // the time at which the chain's step response reaches 99 %, by bisection; the filter's own settling time plus
         // the length of the mean and of the means bounds it from above
+        // (a mean over a window W of a rising step response reaches at time t at least the value the response had at
+        // t - W, so each stage delays the 99 % point by at most its own length; the 2 frames are a margin, a design
+        // choice). The step response rises monotonically, so bisection keeps the 99 % point between lo and hi. It
+        // stops at a hundredth of a frame, a design choice far finer than the frame grid the result is used on; the
+        // cap of 80 halvings is a guard: even hi = 1.1e5 s (more than 10.05 x kMaxTau) at a sample rate of 768 kHz
+        // needs log2(1.1e5 x 768000 / 0.01) = 43 of them.
         double lo = 0.0, hi = T + (poles ? kSettle99[poles] * tau : 0.0) + (means ? K * (D - 1.0) / fs : 0.0) + 2.0 / fs;
         for (int it = 0; it < 80 && hi - lo > 0.01 / fs; ++it) {  // to a hundredth of a frame
             const double mid = 0.5 * (lo + hi);
@@ -239,6 +291,8 @@ static void demod_figures(const LockinBank* k, Demodulator* d) {
     // the overload flag's hold after the last clipped sample (the user's choice): 7 time constants of the sections,
     // when 0.09 % (one section) to 8.2 % (four) of that sample's effect is still to come; for the synchronous mean
     // its length and the means', after which the sample has left the output
+    // (1 - P(n, 7) = exp(-7) sum_{q<n} 7^q / q! = 9.1e-4, 7.3e-3, 0.030 and 0.082 for n = 1 to 4, sections_step's
+    // formula; the user's choice is recorded in interfaces.md, Section 16.3, flags column)
     d->overload_hold = d->cfg.poles > 0 ? 7.0 * d->cfg.tau * k->fs
                                         : static_cast<double>(d->L) + k->K * (k->D - 1.0);
 }
@@ -291,6 +345,17 @@ static void free_demod(Demodulator* d) {
 // again; in a full ring its outputs from hpos on, the oldest in the window, are summed directly when the statistics are
 // asked for. lockin_stats merges the blocks by Chan's rule (Eq. 416; Eq. 1.5b of that paper): at most
 // ceil(nw / kStatsBlock) merges and kStatsBlock outputs (Eq. 417), where two passes over the history read 2 nw outputs.
+// The paper's title is "Algorithms for computing the sample variance: analysis and recommendations",
+// https://doi.org/10.1080/00031305.1983.10483115. Its equations as cited here were checked in the paper's version as
+// Yale University Department of Computer Science Technical Report 222 (DTIC accession ADA133112): Section 3,
+// "Computations with shifted data", Eq. (3.2) kappa~^2 = 1 + (N / S)(xbar - d)^2 for data shifted by d, Eq. (3.4)
+// kappa~^2 < 1 + N when d is one of the data, and Eq. (3.5) E[kappa~^2] = 2 when that datum is drawn at random (pp.
+// 9-10 of the report); Eq. (1.5b), the merge of two parts' sums of squares (p. 2); and the error bound N kappa u of
+// the updating algorithms in the report's Table 2.1 (p. 4), the table called Table 1 above. Welford's update is
+// B. P. Welford, "Note on a method for calculating corrected sums of squares and products", Technometrics 4(3),
+// 419-420, 1962, https://doi.org/10.1080/00401706.1962.10490022, in the form of Chan, Golub and LeVeque's
+// Eqs. (1.3a) and (1.3b): M_j = M_{j-1} + (x_j - M_{j-1}) / j and S_j = S_{j-1} + (j - 1)(x_j - M_{j-1})^2 / j
+// (p. 1 of the report), which blk_add computes as S += dx (x - M_j) with dx = x - M_{j-1}, the same increment.
 
 static uint32_t stats_blocks(uint32_t nw) { return (nw + kStatsBlock - 1) / kStatsBlock; }
 
@@ -312,6 +377,9 @@ static void blk_add(double* b, double x, double y) {  // one output more: Welfor
 // mean is taken in that frame, (b's shift - a's shift) + b's shifted mean: two outputs of one window lie close
 // together, so their difference is exact or rounds at the spread's scale, never at the mean's, and nothing cancels
 // however far the mean lies above the spread.
+// Chan's rule written with means (Eq. 1.5b with T / n = mean): n = n_a + n_b, delta = mean_b - mean_a,
+// mean = mean_a + delta n_b / n, M = M_a + M_b + delta^2 n_a n_b / n; below f = n_b / n, so delta^2 a[0] f is
+// delta^2 n_a n_b / n.
 static void blk_merge(double* a, const double* b) {
     if (b[0] == 0.0) return;
     if (a[0] == 0.0) {
@@ -357,6 +425,7 @@ void lockin_free(LockinBank* k) {
 static double ref_hz_of(const LockinBank* k, const DemodConfig* c) {
     double f = 0.0;
     if (c->ref == REF_OSCILLATOR) f = c->freq;
+    // a 64-bit phase step per frame is step / 2^64 cycles per frame (kTwoTo64 = 2^64, nco.h), times fs frames a second
     else if (c->ref == REF_GENERATOR) f = static_cast<double>(c->gen_step) / kTwoTo64 * k->fs;
     else if (c->ref == REF_PLL && c->pll < kMaxPlls) f = k->pll_on[c->pll] ? pll_frequency(&k->pll[c->pll]) : 0.0;
     if (f <= 0.0 && c->ref == REF_PLL && c->pll < kMaxPlls) f = k->pll[c->pll].cfg.f_start;
@@ -377,6 +446,7 @@ double lockin_ref_hz(const LockinBank* k, uint32_t j) {
 
 // Using the analog n-section model, |H(r/2)| = [1 + (pi r tau)^2]^(-n/2).
 // Setting this magnitude to 0.01 (-40 dB) gives the minimum output rate r used here.
+// (plan Section 22, Eq. 30: (1 + (pi r tau)^2)^(n/2) = 100 gives (pi r tau)^2 = 100^(2/n) - 1; lockin.h header.)
 static double min_rate(const Demodulator* d) {
     const double n = d->cfg.poles;
     return std::sqrt(std::pow(100.0, 2.0 / n) - 1.0) / (kPi * d->cfg.tau);
@@ -395,6 +465,9 @@ static void choose_D(LockinBank* k) {
     if (need > k->fs) need = k->fs;
     const uint64_t fs = static_cast<uint64_t>(std::llround(k->fs));
     uint32_t best = 1;
+    // The divisors of the (whole) sample rate in rising order, so that fs / D is a whole output rate (lockin.h); the
+    // last one whose rate still meets the need is the largest D. The 1e-9 Hz slack keeps a rate equal to the need up
+    // to the rounding of the division from being refused; it is a design choice far below any rate's step.
     for (uint64_t D = 1; D <= fs; ++D) {
         if (fs % D != 0) continue;
         if (static_cast<double>(fs) / static_cast<double>(D) + 1e-9 < need) break;
@@ -454,6 +527,10 @@ static void reset_demod(Demodulator* d, uint64_t index) {
     d->ap_state = LOCKIN_AP_NONE;
 }
 
+// An angle in radians as a 64-bit phase: its fraction of a cycle in [0, 1) times 2^64 (kTwoTo64, nco.h).
+// For a negative angle smaller in size than about 1e-16 cycle, cycles - floor(cycles) rounds to exactly 1.0, and
+// 1.0 x 2^64 does not fit a uint64_t, so the cast is then undefined ([conv.fpint] paragraph 1 of the C++20 draft
+// N4861); such an angle should come out as phase 0.
 static uint64_t phase_of_rad(double rad) {
     double cycles = rad / (2.0 * kPi);
     cycles -= std::floor(cycles);
@@ -508,10 +585,14 @@ bool lockin_set_demod(LockinBank* k, uint32_t j, const DemodConfig* c, double* e
         if (!(d->ref_hz > 0.0) || c->sync_periods == 0) return d->enabled = false;
         const double L = sync_frames(c->sync_periods, k->fs, d->ref_hz);
         if (!(L <= static_cast<double>(kMaxSyncFrames))) return d->enabled = false;  // lockin_demod_problem says why
+        // at least 2 frames, a design choice: a mean of one frame would filter nothing
         d->L = L < 2.0 ? 2 : static_cast<uint64_t>(L);
         d->sbuf = static_cast<double*>(std::calloc(2 * static_cast<size_t>(d->L), sizeof(double)));
         if (!d->sbuf) return d->enabled = false;
     } else {
+        // alpha = 1 - exp(-1 / (fs tau)) (lockin.h), computed as -expm1(-x): for long time constants x is tiny
+        // (x = 2.1e-9 for tau = 1e4 s at 48 kHz), and 1 - exp(-x) would cancel to about 7 correct digits, while
+        // expm1 returns e^x - 1 to full precision for small x.
         d->alpha = -std::expm1(-1.0 / (k->fs * c->tau));
     }
     choose_D(k);  // also the figures of every demodulator, this one's with the bank's means
@@ -631,6 +712,9 @@ static bool reference_phase(const LockinBank* k, const Demodulator* d, uint64_t 
     switch (c->ref) {
     case REF_OSCILLATOR: *P = d->osc_base + d->osc_step * n; return true;
     case REF_GENERATOR: {
+        // The tone's phase at output index n - Delta (lockin.h): the whole frames of Delta move the index, and the
+        // fraction frac moves the phase back by frac steps, step x frac rounded to a 64-bit phase. The products and
+        // differences wrap modulo 2^64, a whole number of cycles.
         if (!k->delta_known) return false;
         const double fl = std::floor(k->delta), frac = k->delta - fl;
         const uint64_t n_out = n - static_cast<uint64_t>(static_cast<int64_t>(fl));  // n - floor(delta)
@@ -669,6 +753,7 @@ static double ap_sum(const Demodulator* d, double* re, double* im) {
     return n;
 }
 
+// Half a frame of slack: the weights are whole frames (D per output) but ap_need = 10 tau fs need not be whole.
 static bool ap_covered(const Demodulator* d) {
     double re, im;
     return d->ap_need > 0.0 && ap_sum(d, &re, &im) >= d->ap_need - 0.5;
@@ -696,6 +781,8 @@ static void ap_add(Demodulator* d, double x, double y, double w) {
 static void turn_demod(Demodulator* d, double extra) {
     d->cfg.phase_offset = std::remainder(d->cfg.phase_offset + extra, 2.0 * kPi);
     d->offset_phase = (d->cfg.ref == REF_PLL ? 0 : kQuarter) - phase_of_rad(d->cfg.phase_offset);
+    // A larger offset phi_0 subtracts more from the result's phase (lockin_set_demod), so everything held turns by
+    // -extra: (re + i im) exp(-i extra) = (re c + im s) + i (im c - re s).
     const double c = std::cos(extra), s = std::sin(extra);
     auto rotate = [&](double* re, double* im) {
         const double r = *re, i = *im;
@@ -729,6 +816,7 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
     k->next_index = first + n;
     const uint32_t ch = k->channels;
     uint32_t count = 0;
+    // the sqrt(2) of Z = sqrt(2) LP{x exp(-i ...)}, which makes |Z| the rms value (lockin.h; plan Eq. 25)
     const double r2 = std::sqrt(2.0);
     // The zoom's tap (zoom.h): the tapped demodulator's product, frame by frame, before its sections. Taken after a
     // restart of the filters above, so that its reset_index is the one this feed runs with.
@@ -777,6 +865,7 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
             Demodulator* d = active[j];
             const DemodConfig* c = &d->cfg;
             double x = fr[c->a];
+            // 0.999 FS = -0.0087 dBFS, the overload threshold (lockin.h, Demodulator::overload), a design choice
             if (std::fabs(x) >= 0.999) d->overload_last = idx + 1;
             if (c->input == LI_DIFFERENCE) {
                 if (std::fabs(fr[c->b]) >= 0.999) d->overload_last = idx + 1;
@@ -792,6 +881,7 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
                 nco_cos_sin_rotating(&d->nco, theta[j], &cs, &sn);
                 theta[j] += increment[j];
             }
+            // the product sqrt(2) x exp(-i theta) = sqrt(2) x (cos theta - i sin theta)
             const double input = d->ref_missing ? 0.0 : r2 * x;
             const double ur = input * cs, ui = -input * sn;
             if (d == tapped) {  // the product as it enters the sections; NaN without a reference
@@ -800,6 +890,9 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
                 tz[1] = d->ref_missing ? std::numeric_limits<double>::quiet_NaN() : ui;
             }
             double yr, yi;
+            // The mean over L frames is a running sum: add the newest product, subtract the one L frames back. Each
+            // add and subtract rounds and the errors would accumulate without bound over hours, so the sum is formed
+            // afresh from the buffer once per L frames; the sections are y += alpha (u - y), n in a row.
             if (c->poles == 0) {  // the mean over L frames
                 double* b = d->sbuf + 2 * d->spos;
                 d->sr += ur - b[0];
@@ -873,6 +966,8 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
         for (uint32_t j = 0; j < kMaxDemods; ++j) {
             Demodulator* d = &k->d[j];
             if (!d->enabled) continue;
+            // The ratio Z_d / Z_q = Z_d conj(Z_q) / |Z_q|^2: amplitude ratio and phase difference (lockin.h). A divisor
+            // that is off or exactly 0 gives 0 rather than a division by zero.
             if (d->cfg.ratio_to >= 0) {
                 const Demodulator* q = &k->d[d->cfg.ratio_to];
                 const double m = q->X * q->X + q->Y * q->Y;
@@ -944,6 +1039,9 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
 }
 
 // The history length, in outputs, of a statistics window at the bank's output rate.
+// At least 2 outputs, the fewest a sample deviation needs (it divides by m - 1); at most 2^20, the history's limit
+// (plan Section 103.1: n_w = min(round(T_w fs / D), 2^20), 16 MiB of (X, Y) doubles per demodulator, 2.9 h at 100
+// outputs a second), a design choice.
 static uint32_t stats_outputs(const LockinBank* k, double window) {
     uint32_t nw = static_cast<uint32_t>(std::llround(window * k->fs / k->D));
     if (nw < 2) nw = 2;
@@ -1005,6 +1103,7 @@ void lockin_stats(const LockinBank* k, uint32_t j, double* mx, double* my, doubl
             blk_merge(a, o);
         }
     }
+    // the mean is the shift plus the shifted mean; the sample deviation sqrt(M / (m - 1)) (plan Section 103.1)
     if (mx) *mx = a[1] + a[3];
     if (my) *my = a[2] + a[4];
     if (sx) *sx = m > 1 ? std::sqrt(a[5] / (m - 1)) : 0.0;

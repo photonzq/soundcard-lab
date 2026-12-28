@@ -14,9 +14,13 @@
 // newer record is written, it is final.
 //
 // The records are kept in a ring of kRecTrigRecords; record number k (counted from 1 since the setting) sits at
-// (k - 1) % kRecTrigRecords. With min_gap = 10 ms, at most 10 records come in 100 ms, and the ring of 64 holds the
-// last 0.64 s at least, so a reader that looks every 100 ms (recording.md, Section 7.9), or late by half a second,
-// misses none.
+// (k - 1) % kRecTrigRecords. A new record starts at most once per min_gap, so a window of length T holds at most
+// N(T) = floor(T / min_gap) + 1 record starts (recording.md, Section 7.10, Eq. 11). With min_gap = 10 ms a reader
+// that looks every 100 ms (the interval the user allowed, recording.md, Section 7.9) finds at most
+// floor(0.1 / 0.01) + 1 = 11 new records, and the 64 records kept span at least 63 x 10 ms = 0.63 s (64 starts need 63
+// gaps of at least min_gap), so a reader late by half a second misses none. The recorder in fact reads every 30 ms.
+// Both numbers, the 10 ms and the 64, were left to the build by recording.md, Section 7.9, and chosen there
+// (Section 7.10) so that a reader looking every 100 ms misses no record.
 #pragma once
 
 #include <cstdint>
@@ -24,7 +28,7 @@
 #include "trigger.h"
 
 constexpr uint32_t kRecTrigRecords = 64;
-constexpr double kRecTrigMinGapS = 0.01;  // the default min_gap, 10 ms
+constexpr double kRecTrigMinGapS = 0.01;  // the default min_gap, 10 ms (recording.md, Section 7.10; see above)
 
 struct RecTrigRecord {
     double first, last;  // fractional input indices of the burst's first and last trigger
@@ -45,8 +49,8 @@ struct RecTrigger {
 
 // A new setting: the detector with cfg, no records, the generation given.
 void rec_trig_set(RecTrigger* t, const TriggerConfig* cfg, uint64_t min_gap, uint64_t generation);
-// The same setting with a new detector configuration (the generator trigger's tone reference, which the engine follows):
-// the records, the counts and the generation stay.
+// The same setting with a new detector configuration (the generator trigger's tone reference, which the engine
+// follows): the records, the counts and the generation stay.
 void rec_trig_reconfigure(RecTrigger* t, const TriggerConfig* cfg);
 // No trigger: nothing is scanned; the records stay readable until the next setting.
 void rec_trig_off(RecTrigger* t);

@@ -3641,3 +3641,14 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `panel_screenshot/commit_section170_5.py` | Section 170.5, the user's suggestions (a bar with the heading and the cursor, a right-click that takes the picture, without the cursor from a margin), committed the same way. | Historical |
 | `panel_screenshot/commit_capture.py` | The picture of a plot as built: `frontend/web/capture.js` and `frontend/checks/capture_check.py` with the edits of the shared files (display.js, plot.js, lockin.js, sgramgl.js, style.css, the 13 pages, files.html, the gateway's upload and its check); its `export` writes main with the edits to a folder for a clean build and the checks. | Historical |
 | `panel_screenshot/capture_notes.py` | The notes that `commit_capture.py` takes in: interfaces.md Sections 9.15 and 8.2, plan Section 170.6, the frontend README, these rows. | Historical |
+
+## The engine's DSP comments, citations and sources of constants (`dsp_comments/`)
+
+The comments were written into the engine's files by five reviewers working in parallel, each on its own files; the scripts below check and commit what they wrote.
+
+| Script | What it did | Status |
+|---|---|---|
+| `dsp_comments/comment_only_check.py` | Checks that edits to C and C++ files changed comments only: the text at a commit and on disk, both stripped of every comment (string, character and raw-string literals kept), compared token by token; also lines over 120 columns, a // comment ending in a backslash, new non-ASCII bytes and mixed line ends. Arguments: the repository root, the commit, the files. | Check |
+| `dsp_comments/comment_only_selftest.py` | The checker's self-test: a comment change passes, a code change and a change inside a string literal do not. | Check |
+| `dsp_comments/commit_paths.py` | Commits named files on main from their text as Python reads it (git here can read stale copies), through a private index read from HEAD, moving main only if it is still there; files given as insert-only must differ from HEAD by insertions alone; verifies each committed blob. Arguments: the repository root, the message's file, the repository's name and e-mail, then the files. | Reusable |
+| `dsp_comments/readme_dsp_comments.py` | This section. Argument: this index's path. | Historical |

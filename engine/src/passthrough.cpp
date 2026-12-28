@@ -10,9 +10,12 @@
 static_assert(std::atomic<PassInput*>::is_always_lock_free, "The render thread must borrow its input without locking");
 
 static const double kPiP = 3.14159265358979323846;
+// kFar stands for "no missing frame within the window": any value of at least the longest ramp R gives the weight 1
+// (pass_ramp_weight), and a quarter of the 64-bit range leaves room for the + 1 steps of make_gate, which stop at kFar,
+// without any risk of wrapping around.
 static const uint64_t kFar = UINT64_MAX / 4;  // "no missing frame within the window"
 
-// ---- the input --------------------------------------------------------------------------------------------------------
+// ---- the input ------------------------------------------------------------------------------------------------------
 
 PassInput* pass_input_make(StreamViews* raw, StreamViews* filtered, uint32_t channels, uint32_t sample_rate,
                            uint64_t cap_frames) {
@@ -71,6 +74,12 @@ void pass_init(PassThrough* p) {
     p->input_generation.store(0, std::memory_order_relaxed);
     p->finished_generation.store(0, std::memory_order_relaxed);
     p->block_generation = 0;
+    // The settings before any code 44: a margin T_m of 2 ms (framework_plan.md, Section 30.5, Table 60: "a setting of
+    // 0.5, 1, 2 or 5 ms, 2 ms at start"; interfaces.md, Section 23.2: "The engine starts with 2 ms, 0 and 0 dB"),
+    // latency 0 (the least offset plus the margin), Delta 0 (none measured yet), and ramps capped at 240 frames. The
+    // 240 is a design choice; it is 5 ms at 48 kHz, while the engine's generator ramp defaults to 10 ms
+    // (engine_main.cpp, --ramp-ms), which code 44 puts in its place (engine_main.cpp, CMD_PASS_SET). With the 2 ms
+    // margin the cap binds only above 120 kHz, where 2 ms exceeds 240 frames.
     p->pending = PassConfig{0.002, 0.0, 0.0, 240};
     p->cfg_seq.store(0, std::memory_order_relaxed);
     p->cfg_seen = 0;
@@ -86,6 +95,8 @@ void pass_init(PassThrough* p) {
     std::memset(&p->st, 0, sizeof(p->st));
 }
 
+// The seqlock's writer (passthrough.h, Threads): the count made odd, a release fence so that the odd count is visible
+// before any of the new data, the data, and the even count stored with release so that the data are visible before it.
 void pass_configure(PassThrough* p, const PassConfig* c) {
     const uint64_t s = p->cfg_seq.load(std::memory_order_relaxed);
     p->cfg_seq.store(s + 1, std::memory_order_relaxed);
@@ -101,6 +112,9 @@ bool pass_swap_input(PassThrough* p, PassInput* in, bool render_running, uint32_
     const uint64_t generation = p->input_generation.fetch_add(1, std::memory_order_release) + 1;
     if (!render_running || *old == nullptr) return true;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
+    // The main thread polls every millisecond (a design choice; it sets how soon after the render thread's
+    // acknowledgement the main thread sees it). The engine passes a wait of up to 1 s (interfaces.md,
+    // Section 23.4). Only the main thread waits; the render thread never does.
     while (p->finished_generation.load(std::memory_order_acquire) != generation) {
         if (std::chrono::steady_clock::now() >= deadline) return false;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -112,6 +126,10 @@ void pass_render_restart(PassThrough* p) {
     p->seen_input = nullptr;  // the next block starts again as for a new input
 }
 
+// The seqlock's reader (passthrough.h, Threads; Boehm 2012, Figure 6): an acquire load of the count, a copy, an acquire
+// fence, a relaxed load of the count; the copy is kept when the count was even and did not change. The render thread
+// writes the status once per block. 1000 tries is a design choice, after which the caller reports "status busy, ask
+// again" (interfaces.md, Section 23.2, code 45).
 bool pass_status(const PassThrough* p, PassStatus* out) {
     for (int tries = 0; tries < 1000; ++tries) {
         const uint64_t s1 = p->st_seq.load(std::memory_order_acquire);
@@ -125,13 +143,16 @@ bool pass_status(const PassThrough* p, PassStatus* out) {
     return false;
 }
 
+// The rising half of a Hann window sampled at half-frame offsets (passthrough.h, the derivation and its source).
 double pass_ramp_weight(uint64_t d, uint32_t R) {
     if (R == 0 || d >= R) return 1.0;
     return 0.5 - 0.5 * std::cos(kPiP * (static_cast<double>(d) + 0.5) / R);
 }
 
-// ---- render thread ----------------------------------------------------------------------------------------------------
+// ---- render thread --------------------------------------------------------------------------------------------------
 
+// The render thread's seqlock reader for the settings: it never waits; a count that is odd or changes during the copy
+// leaves the old settings in force until the next block.
 static void take_config(PassThrough* p, bool* changed) {
     const uint64_t s1 = p->cfg_seq.load(std::memory_order_acquire);
     if (s1 == p->cfg_seen || (s1 & 1)) return;
@@ -284,6 +305,9 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
     uint64_t w = UINT64_MAX;
     for (int r = 0; r < 2; ++r)
         if (uses[r]) w = std::min(w, views[r]->ring.counts->write_count.load(std::memory_order_acquire));
+    // The block plays input frames n0 - L .. n0 + frames - 1 - L; the last must have been written, n0 + frames - 1 - L
+    // <= w - 1, which is L >= n0 + frames - w (interfaces.md, Section 23.4): `need` is the least offset at this block.
+    // m is the margin T_m in frames, rounded to the nearest.
     const int64_t need = static_cast<int64_t>(n0 + frames) - static_cast<int64_t>(w);  // L must be at least this
     const int64_t m = static_cast<int64_t>(std::llround(p->cfg.margin_s * fs));
     // The margin in the offset, m_off, covers the jitter between the capture and the render thread. An input ingested
@@ -299,6 +323,7 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
     uint64_t capacity = UINT64_MAX;
     for (int r = 0; r < 2; ++r)
         if (uses[r]) capacity = std::min(capacity, views[r]->ring.capacity);
+    // n0 - L >= w + K - capacity rearranged: L <= n0 - w - K + capacity.
     const int64_t most = static_cast<int64_t>(n0) - static_cast<int64_t>(w) - static_cast<int64_t>(in->largest_write) +
                          static_cast<int64_t>(capacity);
     // Capture and playback can advance by different amounts while no source reads the input. Check
@@ -324,6 +349,7 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
         if (need > p->least) p->least = need;
         if (n0 + frames >= p->measure_end) {
             if (p->cfg.latency_s > 0.0) {
+                // A latency D / fs set by the user: D = L + Delta (plan Eq. 84), so L = round(latency fs - Delta).
                 const int64_t Lf = static_cast<int64_t>(std::llround(p->cfg.latency_s * fs - p->cfg.delta));
                 if (Lf < p->least + m_off || Lf > most) {
                     p->state = PASS_REFUSED;
@@ -357,6 +383,8 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
             p->headroom0 = p->win_min;
         } else {
             p->drift = p->win_min - p->headroom0;
+            // The drift's limit is the margin (interfaces.md, Section 23.4: "A difference beyond the margin gives
+            // EV_PASS_DRIFT"), at least one frame so that a margin that rounds to 0 frames does not report jitter.
             const int64_t lim = m > 0 ? m : 1;
             if (!p->drift_reported && (p->drift > lim || p->drift < -lim)) {
                 p->drift_reported = true;
@@ -368,6 +396,8 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
         p->win_end = n0 + frames + static_cast<uint64_t>(std::llround(fs));
     }
     // the ramps at missing frames, and the lookahead that shows missing frames before they are played
+    // R = min(T_m fs, the generator's ramp), at least 1 frame (passthrough.h); the lookahead reads R frames beyond
+    // the block, as far as the buffer allows.
     uint32_t R = static_cast<uint32_t>(m > 0 ? m : 1);
     if (p->cfg.ramp_max > 0 && R > p->cfg.ramp_max) R = p->cfg.ramp_max;
     uint64_t want = static_cast<uint64_t>(frames) + R;

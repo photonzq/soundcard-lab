@@ -58,6 +58,8 @@ int32_t harmonics_command(const HarmonicsSources* s, CommandRecord* r, uint64_t*
 
     // iargs[2]: the channel mask in bits 0 to 15, the window in bits 16 to 19, the input in bit 20, and in bit 21 the
     // FRA's delay kept in place of Delta (framework_plan.md, Section 89.7).
+    // The layout is interfaces.md, Section 26.2's: 0xFFFF keeps the 16 mask bits (inputs 0 to 15), 0xF the 4 window
+    // bits; any bit at 22 or above, or a negative value, is a field this engine does not know and is refused.
     if (packed < 0 || (packed >> 22) != 0) return refuse("unknown input");
     const uint32_t mask = static_cast<uint32_t>(packed & 0xFFFF);
     const uint32_t window = static_cast<uint32_t>((packed >> 16) & 0xF);
@@ -88,14 +90,22 @@ int32_t harmonics_command(const HarmonicsSources* s, CommandRecord* r, uint64_t*
             !gen_commands_tone_reference(s->queue, static_cast<uint32_t>(tone), &g0, &p0, &st) || st == 0)
             return refuse("reference tone does not play");
         // The tone's step counts output frames; read on the input's frames it is the same frequency only at the same rate.
+        // Sample rates are whole numbers of hertz, so two rates more than 0.5 Hz apart are different rates.
         if (std::fabs(s->fs_out - fs) > 0.5) return refuse("output and input rates differ");
+        // The tone's frequency from its 64-bit step: f = step fs / 2^64, the step being the phase advance per frame
+        // in units of 2^-64 turn. The tolerance 1e-6 f (interfaces.md, Section 26.2: "more than 10^-6 f apart") is a
+        // design choice: it only has to absorb the difference between the f the request carries and the frequency
+        // the step represents, whose own resolution is fs / 2^64 = 2.6e-15 Hz at 48 kHz.
         const double f_tone = static_cast<double>(st) / kTwoTo64 * fs;
         if (std::fabs(f_tone - f) > 1e-6 * f) return refuse("f is not the tone's frequency");
         uint64_t change = 0;
         ref = harmonics_tone_reference(g0, p0, st, delta, &change);
         // The tone's reference holds from its latest change on; before it the tone had another frequency or level.
+        // The indices are unsigned 64-bit counters, so "first < change" is tested as the sign of their difference
+        // read as a signed number, which stays right across a wrap of the counters.
         if (static_cast<int64_t>(first - change) < 0) return refuse("tone changed in or after range");
     } else {
+        // No tone: the step round(2^64 f / fs) (nco_step; interfaces.md, Section 26.2) and phase 0 at the first frame.
         ref = {first, 0, nco_step(f, fs), 0.0};
     }
     uint32_t harmonics = 0;
@@ -132,6 +142,7 @@ int32_t harmonics_command(const HarmonicsSources* s, CommandRecord* r, uint64_t*
     double* vals = reinterpret_cast<double*>(results_values(b));
     std::memset(vals, 0, sizeof(double) * rows * kHarmonicsColumns);
     const double f_used = static_cast<double>(ref.step) / kTwoTo64 * fs;
+    // 32 stands for "no channel yet": the mask has at most 32 bits, so no channel index reaches it.
     uint32_t lowest = 32;
     for (uint32_t c = 0; c < rows && c < 16; ++c) {
         if (!(mask >> c & 1u)) continue;
@@ -168,6 +179,9 @@ int32_t harmonics_command(const HarmonicsSources* s, CommandRecord* r, uint64_t*
     info.harmonics = K;
     info.frequency = f;
     info.delta = tone >= 0 ? delta : 0.0;
+    // Byte 152 of the buffer header is where HarmonicsResultInfo sits (results_layout.h: "HarmonicsResultInfo sits
+    // at byte 152 of its buffer header", and static_assert(offsetof(ResultBuffer, pad) == 152)); the info is 64
+    // bytes (static_assert(sizeof(HarmonicsResultInfo) == 64)).
     std::memcpy(reinterpret_cast<uint8_t*>(b) + 152, &info, sizeof(info));
     results_publish(s->results, kHarmonicsSlot, b);
 

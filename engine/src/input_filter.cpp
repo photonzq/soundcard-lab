@@ -37,6 +37,7 @@ void filter_free(InputFilter* f) {
     f->pending = nullptr;
 }
 
+// The Gaussian FIR of plan Section 27.3 (input_filter.h): h[k] = exp(-k^2 / (2 sigma^2)) / sum, |k| <= ceil(4 sigma).
 uint32_t filter_gaussian_taps(double sigma, double* taps) {
     if (!(sigma > 0.0) || !std::isfinite(sigma)) return 0;
     const int L = static_cast<int>(std::ceil(4.0 * sigma));
@@ -52,13 +53,24 @@ uint32_t filter_gaussian_taps(double sigma, double* taps) {
     return n;
 }
 
+// The poles of a section 1 / (1 + a1 z^-1 + a2 z^-2) are the roots of z^2 + a1 z + a2. A non-finite coefficient
+// returns 2.0, any value >= 1 meaning "refuse" to the callers.
 double filter_section_pole(const double c[5]) {
     for (int i = 0; i < 5; ++i)
         if (!std::isfinite(c[i])) return 2.0;
     const double a1 = c[3], a2 = c[4];
     if (a2 == 0.0) return std::fabs(a1);  // first order: the pole is -a1 (and one at 0)
     const double disc = a1 * a1 - 4.0 * a2;
+    // complex roots z and conj(z) have z conj(z) = |z|^2 = a2, the product of the roots (Vieta); disc < 0 implies
+    // a2 > a1^2 / 4 >= 0, so the root is real
     if (disc < 0.0) return std::sqrt(a2);  // a complex pair of modulus sqrt(a2)
+    // Real roots without cancellation: q = -(a1 + sign(a1) sqrt(disc)) / 2 adds two numbers of the same sign, so it
+    // loses nothing, and is one root; the other is a2 / q, from the product of the roots. The textbook form
+    // (-a1 +- sqrt(disc)) / 2 subtracts nearly equal numbers for one of the roots when a1^2 >> |a2|, which is the
+    // catastrophic cancellation D. Goldberg describes for the quadratic formula ("What every computer scientist
+    // should know about floating-point arithmetic", ACM Computing Surveys 23(1), 5-48, 1991,
+    // https://doi.org/10.1145/103162.103163, section "Rounding Error", subsection "Cancellation", formulas (4) and
+    // (5): use one form for one root and the other for the second root, by the sign of b).
     const double q = -0.5 * (a1 + (a1 >= 0.0 ? 1.0 : -1.0) * std::sqrt(disc));
     const double r1 = std::fabs(q);
     const double r2 = q != 0.0 ? std::fabs(a2 / q) : 0.0;
@@ -89,11 +101,16 @@ uint64_t filter_settle_frames(const FilterChannelConfig* c) {
         if (p > pm) pm = p;
     }
     double frames = 0.0;
+    // pm^n = 10^(-kFilterSettleDb / 20) gives n = (kFilterSettleDb / 20) ln(10) / -ln(pm): for 80 dB,
+    // n = ln(10^4) / -ln(pm) = 9.21 / -ln(pm), plan Section 27.5, Eq. 66, in frames instead of seconds.
     if (pm > 0.0 && pm < 1.0) frames = (kFilterSettleDb / 20.0) * std::log(10.0) / -std::log(pm);
     frames += c->n_taps;
     return static_cast<uint64_t>(std::ceil(frames));
 }
 
+// H(e^{i w}) with w = 2 pi f / fs (3.14159... is pi): each section's B(z) / A(z) at z^-1 = e^{-i w} =
+// cos w - i sin w, the complex quotient as n conj(d) / |d|^2; the cascade multiplies, the parallel group adds, and
+// the FIR contributes sum_k h[k] e^{-i w k}.
 void filter_response(const FilterChannelConfig* c, double f_hz, double fs, double* re, double* im) {
     const double w = 2.0 * 3.14159265358979323846 * f_hz / fs;
     const double c1 = std::cos(w), s1 = -std::sin(w), c2 = std::cos(2 * w), s2 = -std::sin(2 * w);  // z^-1, z^-2
@@ -139,6 +156,13 @@ void filter_response(const FilterChannelConfig* c, double f_hz, double fs, doubl
     *im = hi;
 }
 
+// The hand-over without a lock (input_filter.h): the main thread writes the buffer only while pending_ready is 0 and
+// then stores 1 with release order; the capture thread loads it with acquire order, copies, and stores 0 with release
+// order. A release store synchronizes with an acquire load that reads its value ([atomics.order] paragraph 2 of the
+// C++20 working draft N4861, https://timsong-cpp.github.io/cppwp/n4861/atomics.order), so each side sees the other's
+// writes to the buffer completed. The wait counts polls with a sleep of 1 ms between them; sleep_for may sleep longer
+// than asked (to the system timer's resolution), so wait_ms bounds the number of polls, and the time spent is at
+// least wait_ms milliseconds when the buffer is never taken.
 bool filter_submit(InputFilter* f, const FilterConfig* cfg, int wait_ms) {
     for (int waited = 0; f->pending_ready.load(std::memory_order_acquire) != 0; ++waited) {
         if (waited >= wait_ms) return false;
@@ -175,6 +199,16 @@ static void take_pending(InputFilter* f) {
 
 // The steady state of a channel's filter for a constant input x: each section's output is its dc gain times its
 // input, and its states follow from Eq. (53); the FIR's history holds x.
+// (Eq. (53) of the plan as it was then; it is Eq. (60) of Section 27.3 now.) The derivation: for a constant input x
+// the output settles at y = H(1) x = x (b0 + b1 + b2) / (1 + a1 + a2), and with x and y constant the recursion
+// y = b0 x + s1, s1 = b1 x - a1 y + s2, s2 = b2 x - a2 y holds frame after frame when s1 = y - b0 x and
+// s2 = b2 x - a2 y. Starting from these states the filter outputs y at once, with no transient from the dc offset.
+// This is the initial state SciPy computes (plan Section 27.5, reference [D5]): SciPy v1.18.1,
+// scipy/signal/_signaltools.py, lfilter_zi, lines 4453 and 4462, y_inf = sum(b) / sum(a) and
+// zi[k] = sum_{j > k} (b[j] - y_inf a[j]), which for a second-order section is s1 = (b1 - y_inf a1) + (b2 - y_inf a2)
+// = y_inf - b0 and s2 = b2 - y_inf a2 for x = 1; sosfilt_zi, lines 4533-4537, chains the sections by the dc gain
+// of those before, as init_steady does by passing each section's output on. BSD-3-Clause licence.
+// den = 1 + a1 + a2 = 0 would be a pole at z = 1, which filter_check refuses (a pole modulus < 1 is required).
 static double steady_section(const double* q, double* st, double x) {
     const double den = 1.0 + q[3] + q[4];
     const double y = den != 0.0 ? x * (q[0] + q[1] + q[2]) / den : 0.0;
@@ -197,6 +231,9 @@ static void init_steady(FilterChannelState* s, double x) {
     s->needs_init = false;
 }
 
+// The transposed direct form II of plan Section 27.3, Eq. (60) (numbered Eq. (53) when this was written), the
+// recursion of SciPy's sosfilt (SciPy v1.18.1, scipy/signal/_sosfilt.pyx, _sosfilt_float, lines 37-42; input_filter.h).
+// It keeps two states per section and needs no separate input history.
 static inline double run_section(const double* q, double* st, double x) {  // transposed direct form II, Eq. (53)
     const double y = q[0] * x + st[0];
     st[0] = q[1] * x - q[3] * y + st[1];
@@ -224,6 +261,9 @@ static void run_channel_block(FilterChannelState* s, const double* x, double* y,
         for (uint32_t i = 0; i < m; ++i) y[i] = run_sections(s, x[i]);
         return;
     }
+    // An FIR of n taps needs the n - 1 inputs before each block (its history). They lie just before wpos in lin; when
+    // the block would run past the buffer's end, those n - 1 inputs move to the start (plan Section 71.2), so the
+    // kernel always reads one contiguous run of n - 1 + m inputs.
     const uint32_t keep = n - 1;
     if (s->wpos + m > keep + kFilterHistoryRoom) {  // the newest n - 1 inputs to the buffer's start
         std::memmove(s->lin, s->lin + (s->wpos - keep), static_cast<size_t>(keep) * sizeof(double));
@@ -241,6 +281,9 @@ static void write_range(InputFilter* f, const Ring* raw, uint64_t first, uint64_
     uint64_t idx = first;
     const uint64_t end = first + n;
     double x[kFilterBlock], y[kFilterBlock];
+    // Publish at most largest_write frames at a time, the raw ring's K, which no publication of the filtered ring may
+    // exceed (input_filter.h, InputFilter::largest_write), as ingest's write_frames does for the raw ring; within a
+    // piece, blocks of at most kFilterBlock frames go through each channel's filter.
     while (idx < end) {
         uint64_t piece = end - idx;
         if (piece > f->largest_write) piece = f->largest_write;

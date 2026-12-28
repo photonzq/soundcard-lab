@@ -18,6 +18,11 @@
 
 // The dwell of a stepped sine's step at f_hz, in seconds (framework_plan.md, Section 90, Eq. 335): the longer of the
 // minimum dwell and 16 periods of the step's own frequency.
+// The 16 periods: the stepped sine's floor before Section 90, a design choice the user kept when the rule became per
+// point (Section 90.1; for the Sweeps page the user chose 16 over the sweeper's own floor of 4). It also lets the SNR
+// estimate cut every window into at least four segments of at least four cycles each (fra_stepped_snr, plan Section
+// 45.2). With the page's default minimum dwell of 240 ms the rule changes nothing above 16 / 0.240 s = 66.7 Hz
+// (Section 90.2).
 inline double fra_step_dwell_s(double min_dwell_s, double f_hz) { return std::max(min_dwell_s, 16.0 / f_hz); }
 
 enum FraRunState : uint32_t {
@@ -36,6 +41,9 @@ struct FraSettings {
                            // whose rendered samples are the reference (interfaces.md, Section 8.5)
     bool level_rms = false;  // the impulse methods: level_dbfs is the excitation's rms, dB re a full-scale sine's rms
                              // (AES17), not its peak; for a sine the two are the same number
+                             // (the convention: 0 dB is the rms of a sine whose peak is full scale, 1 / sqrt(2) FS,
+                             // so a signal of rms r FS reads 20 log10(r sqrt(2)) dB; a sine of peak A has rms
+                             // A / sqrt(2) and reads 20 log10 A, its peak level)
     // The impulse methods' excitation beyond the analysis band (fra_impulse_review.md, finding 1, option B): the
     // octaves below low_hz and above high_hz that the excitation plays as well and the division regularises over,
     // 0 to 4 each (fra_excitation_band). The analysis band stays low_hz to high_hz; the external trigger, whose
@@ -71,6 +79,13 @@ struct FraAlignment {
 // A pilot is found when its correlation peak stands this many standard deviations of the correlation of unrelated
 // noise, 1 / sqrt(N) for a pilot of N frames, above zero (framework_plan.md, Section 89; the user's choice): quality >=
 // kFraPilotSigmas / sqrt(N).
+// Derivation (plan Section 89.3, Eqs. 328 to 330): for a pilot x of variance sigma_x^2 against independent white noise
+// w of variance sigma_w^2, sum_n x(n) w(n + l) over N frames has mean 0 and variance N sigma_x^2 sigma_w^2, while the
+// normalisation is about N sigma_x sigma_w, so the correlation at one lag scatters by sqrt(N) / N = 1 / sqrt(N). Over
+// L nearly independent lags noise passes k / sqrt(N) at about 2 L Q(k) of them, Q the Gaussian tail; the user chose
+// k = 6 from 5, 6 and 7: Q(6) = 9.87e-10, so with L = 0.6 s of lags (28 800 at 48 kHz) noise passes in
+// 2 * 28 800 * 9.87e-10 = 5.7e-5 of the alignments (2.3e-4 at 192 kHz). The former fixed limit 0.02 lay only 2.59
+// standard deviations up for a 0.35 s pilot at 48 kHz and let about 275 noise lags pass it (Eq. 330).
 constexpr double kFraPilotSigmas = 6.0;
 
 // A pass of the automatic refinement (framework_plan.md, Section 108.10): the frequencies the rule chose, which the
@@ -96,6 +111,8 @@ struct FraPass {
 // never less than the search itself (framework_plan.md, Sections 89.8 and 89.9). The engine's start option
 // --pilot-search-s S sets it to S - 0.5 s; by default it is 0, the search alone (the user's choice), and a longer path,
 // such as through a wireless or network link, needs the option.
+// The 0.5 s is the slack that fra_start's caller adds to the streams' buffering for the search; the option's S
+// counts from the buffering, so it adds S - 0.5 s beyond that slack (Section 89.9).
 
 struct FraRun {
     std::thread worker;
