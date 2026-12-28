@@ -6,8 +6,10 @@ HEAD. A file given after --insert-only (a file other sessions also write, such a
 unless its change from HEAD is insertions alone. A file holding a NUL byte is refused (a stale read). Then the same
 blobs are set in the repository's own index, so that these paths show as unchanged; if another git process holds the
 index's lock, that step is skipped with a warning (the commit is made either way), and each committed blob is checked
-against the file.
-Usage: commit_paths.py ROOT MESSAGE_FILE NAME EMAIL [--insert-only PATH ...] -- PATH ...
+against the file. A path given as PATH=FILE takes its text from FILE instead of the working file (a shared file as
+HEAD plus one's own hunks, or one fix of several in a file); it is left out of the repository's own index, so the
+working file's other changes still show, and its blob is checked against FILE.
+Usage: commit_paths.py ROOT MESSAGE_FILE NAME EMAIL [--insert-only PATH ...] -- PATH[=FILE] ...
 """
 import difflib
 import os
@@ -30,7 +32,13 @@ def main():
     cut = rest.index("--")
     opts, paths = rest[:cut], rest[cut + 1:]
     insert_only = set(opts[1:]) if opts[:1] == ["--insert-only"] else set()
-    paths = list(dict.fromkeys(paths + sorted(insert_only)))
+    sources = {}  # path -> the file its text comes from
+    for a in paths:
+        rel, _, src = a.partition("=")
+        sources[rel] = src or os.path.join(root, rel)
+    paths = list(dict.fromkeys(list(sources) + sorted(insert_only)))
+    for p in insert_only:
+        sources.setdefault(p, os.path.join(root, p))
     head = git(root, "rev-parse", "HEAD").decode().strip()
     index = os.path.join(root, ".git", "commit_paths_index")
     env = dict(os.environ, GIT_INDEX_FILE=index)
@@ -39,7 +47,7 @@ def main():
     for p in paths:
         if p.lower().endswith((".cmd", ".bat")):
             sys.exit(f"refused: {p} needs CRLF in the repository; commit it another way")
-        raw = open(os.path.join(root, p), "rb").read()
+        raw = open(sources[p], "rb").read()
         if b"\0" in raw:
             sys.exit(f"refused: {p} holds a NUL byte (a stale read?)")
         text = raw.replace(b"\r\n", b"\n")
@@ -60,6 +68,8 @@ def main():
     # the repository's own index: another git process (the app's status, another session) may hold its lock, and then
     # these paths only show as changed until the index is updated again; the commit itself is done, so this is a warning
     for p, blob in blobs.items():
+        if sources[p] != os.path.join(root, p):
+            continue  # text from another file: the working file still differs, and its index entry stays as it was
         r = subprocess.run(["git", "--no-optional-locks", "update-index", "--add", "--cacheinfo",
                             f"100644,{blob},{p}"], cwd=root, capture_output=True)
         if r.returncode != 0:
@@ -68,7 +78,7 @@ def main():
     # verify: each committed blob equals the file as Python reads it
     for p in paths:
         committed = git(root, "show", f"{commit}:{p}")
-        if committed != open(os.path.join(root, p), "rb").read().replace(b"\r\n", b"\n"):
+        if committed != open(sources[p], "rb").read().replace(b"\r\n", b"\n"):
             sys.exit(f"VERIFY FAILED: {p} in {commit} differs from the file")
     print(commit)
 
