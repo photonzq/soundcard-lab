@@ -46790,6 +46790,46 @@ The cases:
   to the gateway's upload, so both keep the chunks. Copy picture hands the PNG to the browser's clipboard, which may
   decode and encode it again; whether the chunks survive there is to be checked in each browser.
 
+**The user's choices and what was built.** The user chose Title, Creation Time, Description and Source, with a tIME,
+and asked that Copy picture carry the same bytes, whether the text survives there to be checked in each browser later.
+`capture.js` writes them as follows. Title is the page's name and the panel's title, "Scope and spectrum · Scope".
+Creation Time is the picture's moment in RFC 3339 with the local offset, "2026-12-28T01:02:48-05:00", the moment the
+bar and the file's name show. Description holds the bar's other lines (the heading's values, Settings, Shown, Cursor),
+one a line, separated by a line feed. Source is the input device and its rate, "Line In (USB) (input, 96000 Hz)",
+from the last state the header received (`ScmHeader.input`, new in `header.js`); it is left out while the page has no
+state. Each is an uncompressed iTXt chunk in UTF-8 with an empty language tag and translated keyword, and a tIME of the
+same moment in UTC follows them; all are inserted right after IHDR, and the browser's own chunks follow unchanged. A
+tIME that the browser wrote would be kept and none added, and bytes that are not a PNG beginning with IHDR are saved as
+they are. Save picture, Save to the data folder and Copy picture all use these bytes. Software was not chosen, so the
+gateway sends no version.
+
+**The references in the code.** Each step cites its source at the code: the PNG specification's third edition (W3C
+Recommendation of 24 June 2025), Sections 5.2, 5.3, 5.5, 5.6, 11.3.3.1, 11.3.3.4, 11.3.5.1 and 12.9, and RFC 3339,
+Section 5.6. The CRC is a line-by-line port of the specification's Annex D, "Sample CRC implementation" (its
+`make_crc_table`, `update_crc` and `crc`), with its definition from Section 5.5. It is the CRC-32/ISO-HDLC of G. Cook's
+"Catalogue of parametrised CRC algorithms with 17 bits or more" (polynomial 0x04c11db7, register and final XOR
+0xffffffff, bits reflected, check value 0xcbf43926 for the ASCII "123456789"). One departure is named there: Section
+12.9 asks encoders to discourage lines longer than 79 code points, and the Description keeps the bar's lines whole.
+
+**Its checks.** `frontend/checks/capture_png_text_check.js` runs `capture.js` in Node (27 checks). It tests the CRC
+against the catalogue's check value and against Node's `zlib.crc32` on 120 seeded random buffers of 0 to 65 537 bytes,
+and the table's constant 0xedb88320 as the catalogue's polynomial with its 32 bits reversed. On a PNG built in the check
+it tests the chunks' order, every CRC, the iTXt layout, the control characters turned into spaces, an empty text left
+out and tIME's seven bytes; then a PNG with a tIME of its own (no second one), bytes that are not a PNG (returned as
+they are), and the Creation Time in five time zones, among them the half-hour and quarter-hour offsets of Kolkata,
+St. John's and Kathmandu, each read back by `Date.parse`. `capture_check.py` reads the text from the browser's own PNGs
+in a headless Edge: the chunks' order and every CRC by Python's `zlib.crc32`, the texts as the check parses them and as
+Pillow reads them, Creation Time against the bar's time, tIME against Creation Time in UTC, the Source with a state
+given to the header on a socket of the check's own (a device named with "ü", "·" and Chinese characters), and the
+downloaded file's text against the time in its name. All passed, as did the other 35 Node checks.
+
+**Copy picture loses the text in headless Edge.** Read back through the browser's clipboard (`navigator.clipboard.read`
+in headless Edge 159), the PNG that Copy picture wrote held no text chunks and no tIME. It was 23 336 bytes against the
+saved file's 23 649, a difference of 313 bytes, which is exactly the size of the three text chunks and the tIME of that
+picture. What another program receives when it pastes was not checked, nor were Firefox and Safari. The check reports
+this as a note, not a failure, since it is the browser's behaviour; Save picture and Save to the data folder keep the
+text.
+
 ## 171. The pages in Safari: Safari 17 or later runs every function, though the copy of a plot's picture may be refused
 
 The user asked whether the pages work in the major browsers: Firefox and the browsers built on Chromium are known to,

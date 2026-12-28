@@ -62,6 +62,10 @@
         shutDown: () => { shutDown = true; status(SHUT_DOWN, "warning"); },
         // whether the page shut the instrument down: its scripts then no longer connect (the user's choice)
         get isShutDown() { return shutDown; },
+        // the input stream of the last state received (the gateway's stream_info: device, rate, channels, format),
+        // null without a connection or an input: the Source of a plot's picture (capture.js; framework_plan.md,
+        // Section 170.9)
+        get input() { return lastState?.input || null; },
         // from the page's socket and the last state it received: closing or closed, retrying; open with a state, the
         // gateway's status; still connecting, or open before the first state, the line is left as it is
         connection: (socket, m, pageState) => {

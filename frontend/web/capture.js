@@ -132,10 +132,12 @@
     }
 
     // The bar's lines: the page's name, the panel's title and the time; the heading's values; the cursor's readout.
+    // Also the picture's title for its PNG: the page's name and the panel's title.
     function barLines(P, when) {
         const {head, box} = panelOf(P.canvas);
         const title = head ? textOf(head.querySelector("h2") || head) : "";
         const first = [document.title, title, dateText(when)].filter(Boolean).join("  ·  ");
+        const named = [document.title, title].filter(Boolean).join(" · ");
         const lines = [{text: first, colour: css("--text") || "#000"}];
         const values = headingValues(head);
         if (values.length) lines.push({text: values.join("   "), colour: css("--text2") || "#555"});
@@ -147,7 +149,7 @@
         if (info && info.shown) lines.push({text: "Shown: " + info.shown, colour: css("--text2") || "#555"});
         const cursor = cursorReadouts(head, box, P.canvas);
         if (cursor.length) lines.push({text: "Cursor: " + cursor.join("   "), colour: css("--text2") || "#555"});
-        return lines;
+        return {lines, title: named};
     }
 
     function fit(g, text, width) {
@@ -165,7 +167,7 @@
     function compose(P, when) {
         const base = P.canvas, b = base.getBoundingClientRect();
         const s = globalThis.devicePixelRatio || 1;
-        const lines = barLines(P, when);
+        const {lines, title} = barLines(P, when);
         const barH = 2 * BAR_PAD_PX + lines.length * BAR_LINE_PX;
         const out = document.createElement("canvas");
         out.width = Math.max(1, Math.round(b.width * s));
@@ -208,7 +210,11 @@
             g.stroke();
             g.restore();
         }
-        return {canvas: out, name: fileName(base, when), lines: lines.map(l => l.text), barHeight: barH, scale: s};
+        // the PNG's text, as the picture is taken (below): the title, the moment, the bar's other lines, the device
+        const text = [["Title", title], ["Creation Time", rfc3339(when)],
+                      ["Description", lines.slice(1).map(l => l.text).join("\n")], ["Source", sourceText()]];
+        return {canvas: out, name: fileName(base, when), lines: lines.map(l => l.text), barHeight: barH, scale: s,
+                when, text};
     }
 
     // The picture of plot P, a right-click at (x, y) in the canvas's CSS pixels: with the cursor where the click lies
@@ -227,6 +233,122 @@
         c.toBlob(blob => (blob ? resolve(blob) : reject(new Error("the browser made no PNG"))), "image/png"));
     const canCopy = () => globalThis.isSecureContext && navigator.clipboard &&
                           typeof navigator.clipboard.write === "function" && typeof ClipboardItem === "function";
+
+    // ---- the PNG's text ---------------------------------------------------------------------------------------------
+    // The browser's PNG holds the image alone (IHDR, IDAT, IEND; framework_plan.md, Section 170.8). The page writes
+    // into it, in any browser, what the user chose (Section 170.9): the standard's Title (the page's name and the
+    // panel's title), Creation Time (the picture's moment), Description (the bar's other lines, one a line) and Source
+    // (the input device and its rate), and a tIME. From W3C, "Portable Network Graphics (PNG) Specification (Third
+    // Edition)", Recommendation of 24 June 2025, https://www.w3.org/TR/2025/REC-png-3-20250624/:
+    // - the signature is 89 50 4E 47 0D 0A 1A 0A, then the chunks from IHDR to IEND (Section 5.2);
+    // - a chunk is its data's length (4 bytes, the most significant first), its type (4 letters), its data, and the CRC
+    //   of type and data (Section 5.3, Table 5); the CRC's own references are at its code below;
+    // - iTXt (Section 11.3.3.4): the keyword, a zero byte, the compression flag 0 (not compressed) and the method 0,
+    //   the language tag (empty: unspecified) and a zero byte, the translated keyword (empty) and a zero byte, then the
+    //   text in UTF-8, its lines ended by a line feed alone; no zero byte in it, and the other control characters
+    //   (01-09, 0B-1F, 7F-9F) discouraged, so each is written as a space. iTXt is the one the standard recommends for
+    //   all text (Section 11.3.3.1), and the bar's text is not all Latin-1 ("·", "µ", "Ω"), which tEXt would need;
+    // - Title, Description, Creation Time and Source are the standard's own keywords (Section 11.3.3.1, Table 21);
+    //   Creation Time in RFC 3339's date-time, which it prefers (G. Klyne and C. Newman, RFC 3339, "Date and Time on
+    //   the Internet: Timestamps", https://www.rfc-editor.org/rfc/rfc3339, Section 5.6: date-time = full-date "T"
+    //   full-time, full-time = partial-time time-offset; here time-numoffset, the local offset, as "-05:00");
+    // - tIME (Section 11.3.5.1, Table 26): the year in 2 bytes, then the month, day, hour, minute and second, in UTC;
+    //   the time of the image's last change, here the picture's moment, since nothing changes it after;
+    // - iTXt and tIME may stand anywhere between IHDR and IEND, tIME once (Section 5.6, Table 7), and small text chunks
+    //   are recommended before IDAT (Section 12.9): they go right after IHDR. A tIME the browser wrote is kept and none
+    //   added.
+    // One departure: Section 12.9 asks encoders to discourage lines longer than 79 code points; the Description keeps
+    // the bar's lines whole, which can be longer.
+    const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];  // Section 5.2
+    // The chunk's CRC. Definition: the PNG specification above, Section 5.5 "CRC algorithm"
+    // (https://www.w3.org/TR/2025/REC-png-3-20250624/#5CRC-algorithm): the CRC of ISO 3309 and ITU-T V.42 with the
+    // polynomial x^32 + x^26 + x^23 + x^22 + x^16 + x^12 + x^11 + x^10 + x^8 + x^7 + x^5 + x^4 + x^2 + x + 1 (that of
+    // gzip, RFC 1952), the register started at all ones, each byte taken from its least significant bit, the result
+    // complemented. Code: a line-by-line port of the specification's Annex D "Sample CRC implementation"
+    // (https://www.w3.org/TR/2025/REC-png-3-20250624/#D-CRCAppendix): CRC_TABLE is its make_crc_table (the constant
+    // 0xedb88320L, the polynomial with its bits reversed, the order in which the bytes are taken), the loop in crc32
+    // is its update_crc (c = crc_table[(c ^ buf[n]) & 0xff] ^ (c >> 8)), and crc32 as a whole its crc() (started at
+    // 0xffffffffL, the result XORed with 0xffffffffL). The only change is JavaScript's: >>> for C's unsigned >>, and a
+    // final >>> 0 to read the 32 bits as unsigned. The same CRC is CRC-32/ISO-HDLC in G. Cook's "Catalogue of
+    // parametrised CRC algorithms with 17 bits or more" (https://reveng.sourceforge.io/crc-catalogue/17plus.htm,
+    // #crc.cat.crc-32-iso-hdlc): poly 0x04c11db7, init 0xffffffff, refin and refout true, xorout 0xffffffff, check
+    // 0xcbf43926 (the CRC of the ASCII "123456789"), the value frontend/checks/capture_png_text_check.js tests with
+    // Node's zlib.crc32.
+    const CRC_TABLE = (() => {  // Annex D, make_crc_table
+        const t = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+            let c = n;
+            for (let k = 0; k < 8; k++) c = c & 1 ? (0xedb88320 ^ (c >>> 1)) >>> 0 : c >>> 1;
+            t[n] = c;
+        }
+        return t;
+    })();
+    function crc32(bytes) {  // Annex D, crc(): update_crc from 0xffffffff, then XOR 0xffffffff
+        let c = 0xffffffff;
+        for (let k = 0; k < bytes.length; k++) c = CRC_TABLE[(c ^ bytes[k]) & 0xff] ^ (c >>> 8);
+        return (c ^ 0xffffffff) >>> 0;
+    }
+    function chunk(type, data) {
+        const out = new Uint8Array(12 + data.length), view = new DataView(out.buffer);
+        view.setUint32(0, data.length);  // DataView writes the most significant byte first
+        for (let k = 0; k < 4; k++) out[4 + k] = type.charCodeAt(k);
+        out.set(data, 8);
+        view.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+        return out;
+    }
+    const plainText = s => String(s).replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, " ");
+    function itxt(keyword, text) {  // keyword: one of the standard's, ASCII
+        const k = new TextEncoder().encode(keyword), t = new TextEncoder().encode(plainText(text));
+        const data = new Uint8Array(k.length + 5 + t.length);  // zero-filled: the five bytes after the keyword
+        data.set(k, 0);
+        data.set(t, k.length + 5);
+        return chunk("iTXt", data);
+    }
+    function timeChunk(when) {
+        const data = new Uint8Array(7);
+        new DataView(data.buffer).setUint16(0, when.getUTCFullYear());
+        data.set([when.getUTCMonth() + 1, when.getUTCDate(), when.getUTCHours(), when.getUTCMinutes(),
+                  when.getUTCSeconds()], 2);
+        return chunk("tIME", data);
+    }
+    function rfc3339(t) {
+        const east = -t.getTimezoneOffset(), a = Math.abs(east);
+        return `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())}T` +
+               `${two(t.getHours())}:${two(t.getMinutes())}:${two(t.getSeconds())}` +
+               `${east < 0 ? "-" : "+"}${two(Math.floor(a / 60))}:${two(a % 60)}`;
+    }
+    // the input stream of the last state the header received (header.js): its device and rate; none without one
+    function sourceText() {
+        const input = globalThis.ScmHeader?.input;
+        if (!input || !input.device) return "";
+        return input.rate > 0 ? `${input.device} (input, ${input.rate} Hz)` : `${input.device} (input)`;
+    }
+    // png with the chunks of fields ([keyword, text], an empty text left out) and tIME at `when` after its IHDR; png
+    // as it is where it is not a PNG that starts with IHDR
+    function withText(png, fields, when) {
+        const v = new DataView(png.buffer, png.byteOffset, png.byteLength);
+        const typeAt = at => String.fromCharCode(...png.subarray(at + 4, at + 8));
+        if (png.length < 33 || SIGNATURE.some((b, k) => png[k] !== b) || typeAt(8) !== "IHDR") return png;
+        const ihdrEnd = 8 + 12 + v.getUint32(8);
+        let timed = false;
+        for (let at = 8; at + 12 <= png.length; at += 12 + v.getUint32(at)) timed ||= typeAt(at) === "tIME";
+        const added = fields.filter(([, text]) => text).map(([keyword, text]) => itxt(keyword, text));
+        if (when && !timed) added.push(timeChunk(when));
+        const out = new Uint8Array(png.length + added.reduce((n, c) => n + c.length, 0));
+        out.set(png.subarray(0, ihdrEnd), 0);
+        let at = ihdrEnd;
+        for (const c of added) {
+            out.set(c, at);
+            at += c.length;
+        }
+        out.set(png.subarray(ihdrEnd), at);
+        return out;
+    }
+    // the picture's PNG with its text
+    async function pngOf(pic) {
+        const blob = await toPng(pic.canvas);
+        return new Blob([withText(new Uint8Array(await blob.arrayBuffer()), pic.text, pic.when)], {type: "image/png"});
+    }
 
     // ---- the menu ---------------------------------------------------------------------------------------------------
     let menu = null, picture = null, ticket = 0;
@@ -282,11 +404,12 @@
                 // webkit.org/blog/10855, Security and Privacy) and would refuse one made after waiting for the PNG.
                 // A promise as the value is the W3C Clipboard API's ClipboardItemData; Chrome takes it from 98,
                 // Firefox from 127, Safari from 13.1 (MDN's browser-compat-data; framework_plan.md, Section 171.3).
-                await navigator.clipboard.write([new ClipboardItem({"image/png": toPng(pic.canvas)})]);
+                // The PNG with its text, which the clipboard may encode again (framework_plan.md, Section 170.9).
+                await navigator.clipboard.write([new ClipboardItem({"image/png": pngOf(pic)})]);
                 say("Copied to the clipboard.");
                 return;
             }
-            const blob = await toPng(pic.canvas);
+            const blob = await pngOf(pic);
             if (what === "save") {
                 const a = document.createElement("a");
                 a.href = URL.createObjectURL(blob);
@@ -342,14 +465,22 @@
     });
 
     // for the checks (frontend/checks/capture_check.py): the picture of the plot on `canvas`, as a right-click at
-    // (x, y) in its CSS pixels would take it, with its PNG as a data URL
+    // (x, y) in its CSS pixels would take it, with its PNG, text included, as a data URL; and the PNG's text writer
+    // (frontend/checks/capture_png_text_check.js)
     globalThis.ScmCapture = {
         async take(canvas, x, y) {
             const P = plotOf(canvas);
             if (!P) throw new Error("not a plot's canvas");
             const pic = await take(P, x, y);
-            return {...pic, url: pic.canvas.toDataURL("image/png"), width: pic.canvas.width, height: pic.canvas.height};
+            const blob = await pngOf(pic);
+            const url = await new Promise((resolve, reject) => {
+                const r = new FileReader();
+                r.onload = () => resolve(r.result);
+                r.onerror = () => reject(r.error);
+                r.readAsDataURL(blob);
+            });
+            return {...pic, url, width: pic.canvas.width, height: pic.canvas.height};
         },
-        fileName, plots,
+        fileName, plots, withText, crc32, rfc3339,
     };
 })();

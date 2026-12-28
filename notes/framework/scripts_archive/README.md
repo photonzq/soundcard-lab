@@ -3648,6 +3648,9 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `panel_screenshot/png_compression_notes.py` | Section 170.8 and these two rows. Argument: the repository's root. | Historical |
 | `panel_screenshot/png_metadata_note.py` | Section 170.8's bullet on the picture's metadata, read from the PNGs' chunks, and this row. Argument: the repository's root. | Historical |
 | `panel_screenshot/png_text_design.py` | Section 170.9: the settings and the time in the picture's PNG as text chunks, the standard's keywords and the cases, and this row. Argument: the repository's root. | Historical |
+| `panel_screenshot/png_text_built_note.py` | Section 170.9 as built: the user's choices, the references in the code, the checks and the clipboard's loss of the text in headless Edge; interfaces.md Sections 9.15 and 8.3; frontend/README.md; this row. Argument: the repository's root. | Historical |
+| `panel_screenshot/png_spec_sections.py` | Prints chosen sections of the PNG third edition's HTML (as saved from w3.org) by their ids, the source read for Section 170.9's code. Arguments: the HTML file, then the section ids. | Tool |
+| `panel_screenshot/png_text_check_doc.py` | Calls capture_check.py's new PNG-text test from its run and describes it in its docstring (Section 170.9). Run in frontend/checks. | Historical |
 
 ## The engine's DSP comments, citations and sources of constants (`dsp_comments/`)
 

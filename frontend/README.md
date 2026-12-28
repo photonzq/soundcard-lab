@@ -980,7 +980,19 @@ picture's plot must match a screenshot of the plot on the page (the main page's 
 WebGL with the software renderer, and split by low-power drawing at a density of 2), the cursor's readout must be in
 the bar after a right-click in the plot area and not after one in a margin, also on the FRA page, the menu must save,
 send to the upload and close, Shift with the right-click must leave it shut, and the lock-in page's own plots must give
-pictures too. Pictures and screenshots go to `--out DIR`.
+pictures too. The text in each picture's PNG (framework plan, Section 170.9) must follow IHDR with every CRC as zlib
+computes it, its Title, Creation Time, Description and, with a state given to the header, Source as the bar and the
+state give them, read by the check and by Pillow, and its tIME the same moment in UTC, in the downloaded file too;
+whether the clipboard's PNG keeps the text is printed as a note. Pictures and screenshots go to `--out DIR`.
+
+```powershell
+node frontend\checks\capture_png_text_check.js
+```
+
+runs `web/capture.js` in Node and checks the PNG's text writer (framework plan, Section 170.9): the CRC against the
+check value of CRC-32/ISO-HDLC and against Node's `zlib.crc32`, the chunks written into a PNG (order, CRCs, the iTXt
+layout, control characters, tIME's bytes), a PNG with its own tIME, bytes that are not a PNG, and the Creation Time
+in RFC 3339 in five time zones.
 
 ```powershell
 node frontend\checks\bgsub_check.js

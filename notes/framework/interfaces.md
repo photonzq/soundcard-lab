@@ -996,7 +996,9 @@ recordings, the link shows a count and Files offers individual stops.
    nothing is wrong, otherwise before the trouble and in its colour ("sweeping · running, with breaks in the input").
    The pages write it through `ScmHeader` (header.js): `gateway(m, pageState)`, `connection(socket, m, pageState)`,
    `retrying()`, `notSent()`, `status(text, level, pageState, detail)`; `ScmHeader.last` holds the last call for the
-   checks. The page scripts call it as `globalThis.ScmHeader?.…`, since they load before header.js. Every page with
+   checks. `ScmHeader.input` is the input stream of the last state message received (its `device`, `rate`, `channels`,
+   `format`), null without a connection or an input; a plot's picture takes its Source from it (Section 9.15). The
+   page scripts call it as `globalThis.ScmHeader?.…`, since they load before header.js. Every page with
    the status line has a script of its own that writes it, through `gateway` or `connection` with each state message
    or by `scmStatusFromHeader`; the zoom spectrum window passes each state to `connection`, since without it the
    line kept "connecting to the gateway" while the window worked. `header_check.js` checks, for every page whose
@@ -3158,10 +3160,21 @@ name and then what was done:
 
 Escape, a click elsewhere or leaving the window closes it. On a touch screen a long press gives the same event.
 
+**The PNG's text.** The page writes text into the browser's PNG before any of the menu's items uses it
+(framework_plan.md, Section 170.9): right after IHDR, one uncompressed iTXt chunk (UTF-8, empty language tag and
+translated keyword) for each of the PNG standard's keywords: Title (the page's name and the panel's title, joined
+by " · "), Creation Time (the picture's moment in RFC 3339 with the local offset, as `2026-12-28T01:02:48-05:00`),
+Description (the bar's other lines, separated by a line feed) and Source (the input device and its rate, as
+`DEVICE (input, 96000 Hz)`, left out while the page has no state), then a tIME of the same moment in UTC; the
+browser's own chunks follow unchanged. Save picture and Save to the data folder keep it. Copy picture writes the
+same bytes, but the clipboard may drop the text: in headless Edge the PNG read back from it had none.
+
 **For other code.** Each plot of both `Plot` classes (`plot.js`, and the lock-in page's own in `lockin.js`) puts itself
 in `globalThis.ScmPlots`. A page may give a plot `captureInfo()`, which returns `{settings, shown}`, the texts of the
 bar's two lines; a plot without it, or one that throws, gives no such lines. `globalThis.ScmCapture.take(canvas, x, y)` gives the picture a right-click at `(x, y)` in the
-canvas's CSS pixels would take, with its PNG as a data URL, its bar's lines and its file's name.
+canvas's CSS pixels would take, with its PNG (its text included) as a data URL, its bar's lines and its file's name;
+`ScmCapture.withText(png, fields, when)` is the PNG's text writer, for the checks. The Source comes from
+`ScmHeader.input` (Section 8.3).
 
 `frontend/checks/capture_check.py` checks it in a headless Edge (framework_plan.md, Section 170.6).
 

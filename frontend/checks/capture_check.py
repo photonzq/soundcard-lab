@@ -15,6 +15,10 @@ where WebGL draws with the software renderer when chosen):
   sends it to the upload (pictures/), Copy picture clicked as a user clicks puts a PNG on the clipboard (the write
   started in the click, framework_plan.md, Section 171.3), Escape closes it, and Shift with the right-click leaves
   the browser's own menu;
+- the text in the picture's PNG (framework_plan.md, Section 170.9): right after IHDR the iTXt chunks Title,
+  Creation Time, Description and, with a state on the page, Source, and a tIME, every CRC as zlib computes it,
+  the texts as the bar gives them, read by this script and by Pillow; in the downloaded file too; and whether
+  the clipboard's PNG keeps them, reported only;
 - the lock-in page, whose plots are its own Plot class: the picture of its strip chart with its title.
 
     python frontend/checks/capture_check.py [--out FOLDER]
@@ -32,6 +36,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
+from datetime import datetime, timezone
 from pathlib import Path
 
 from aiohttp import ClientSession, web
@@ -45,6 +51,7 @@ import sgram_gl_render_check as sg  # noqa: E402  (its stand-in spectrogram rows
 READY = sg.READY + " && typeof ScmCapture === 'object'"
 DATE = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d")
 NAME = re.compile(r"^[a-z0-9-]+-\d{8}-\d{6}\.png$")
+RFC3339 = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")  # RFC 3339, Section 5.6, time-numoffset
 TOL = 24          # the largest channel difference of a pixel that counts as the same (antialiased edges)
 SHARE = 0.005     # the share of pixels allowed to differ by more
 
@@ -71,6 +78,68 @@ def pages_app(upload_dir):
 
 def decode(url):
     return Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))).convert("RGB")
+
+
+def png_chunks(data):
+    """The PNG's chunks: (type, data, CRC as stored, CRC as zlib.crc32 computes it over type and data)."""
+    out, at = [], 8
+    while at + 12 <= len(data):
+        n = int.from_bytes(data[at:at + 4], "big")
+        out.append((data[at + 4:at + 8].decode("latin-1"), data[at + 8:at + 8 + n],
+                    int.from_bytes(data[at + 8 + n:at + 12 + n], "big"), zlib.crc32(data[at + 4:at + 8 + n])))
+        at += 12 + n
+    return out
+
+
+def png_text(data):
+    """The PNG's iTXt texts by keyword (W3C PNG third edition, Section 11.3.3.4: keyword, zero, compression flag and
+    method, language tag and zero, translated keyword and zero, text) and its tIME as (year, month, day, hour, minute,
+    second) (Section 11.3.5.1)."""
+    texts, stamp = {}, None
+    for kind, body, _, _ in png_chunks(data):
+        if kind == "iTXt":
+            k = body.index(b"\0")
+            flag, rest = body[k + 1], body[k + 3:]
+            rest = rest[rest.index(b"\0") + 1:]  # past the language tag
+            rest = rest[rest.index(b"\0") + 1:]  # past the translated keyword
+            texts[body[:k].decode("latin-1")] = (zlib.decompress(rest) if flag else rest).decode("utf-8")
+        elif kind == "tIME":
+            stamp = (int.from_bytes(body[:2], "big"), *body[2:7])
+    return texts, stamp
+
+
+def check_png_text(who, data, lines, source=None):
+    """The text capture.js writes into the picture's PNG (framework_plan.md, Section 170.9): right after IHDR the iTXt
+    chunks and a tIME, every CRC as zlib computes it; Title the bar's first line without the time, Creation Time that
+    time in RFC 3339 with the local offset, Description the bar's other lines, Source the input device and its rate
+    (where the page has a state), as this script reads them and as Pillow reads them; tIME the same moment in UTC."""
+    chunks = png_chunks(data)
+    kinds = [c[0] for c in chunks]
+    n = sum(1 for k in kinds if k == "iTXt")
+    check(f"{who}: IHDR, {n} iTXt chunks and a tIME, then the browser's chunks; every CRC as zlib.crc32 gives it",
+          kinds[:n + 2] == ["IHDR", *["iTXt"] * n, "tIME"] and "IDAT" in kinds[n + 2:] and kinds[-1] == "IEND" and
+          all(c[2] == c[3] for c in chunks), kinds)
+    texts, stamp = png_text(data)
+    parts = lines[0].split("  ·  ")
+    expected = {"Title": " · ".join(parts[:-1]), "Creation Time": texts.get("Creation Time", ""),
+                "Description": "\n".join(lines[1:])}
+    if source:
+        expected["Source"] = source
+    check("  the texts: Title the bar's first line without the time, Description its other lines" +
+          (", Source the input device and its rate" if source else ", no Source without a state"),
+          texts == expected, {"value": texts, "reference": expected})
+    pillow = Image.open(io.BytesIO(data))
+    pillow.load()
+    check("  Pillow reads the same texts", {k: str(v) for k, v in pillow.text.items()} == texts, pillow.text)
+    created = texts.get("Creation Time", "")
+    ok = bool(RFC3339.match(created))
+    local = created[:19].replace("T", " ")
+    utc = datetime.fromisoformat(created).astimezone(timezone.utc) if ok else None
+    check(f"  Creation Time {created}: RFC 3339 with the offset, the bar's time ({parts[-1]})",
+          ok and local == parts[-1], created)
+    check(f"  tIME {stamp}: the same moment in UTC",
+          utc is not None and stamp == (utc.year, utc.month, utc.day, utc.hour, utc.minute, utc.second), utc)
+    return texts
 
 
 TAKE = """(async () => {{ const c = {canvas}, p = await ScmCapture.take(c, {x}, {y});
@@ -236,6 +305,34 @@ async def main_page(cdp, base, out):
     await cdp.frames()
 
 
+# A state message, as the gateway sends it, on a socket of the check's own that the page registers for the header
+# (header.js, scmSockets), and the scope's picture taken in the same task; then the socket's close, after which the
+# header has no state, as before.
+DEVICE = "Line In (Prüfgerät · 测试)"
+WITH_STATE = """(async () => {{ const ws = new EventTarget(); ws.readyState = 1; ws.send = () => {{}};
+  globalThis.scmSockets.push(ws);
+  ws.dispatchEvent(new MessageEvent('message', {{data: JSON.stringify({{type: 'state', input: {{device: {device},
+    rate: 96000, channels: 2, format: 'int24', share_mode: 'exclusive', buffer_frames: 480,
+    counters: {{clipped_samples: 0, gap_events: 0}}}}, record: {{running: [], starting: []}}}})}}));
+  const p = await ScmCapture.take(scopePlot.canvas, {x}, {y});
+  ws.dispatchEvent(new Event('close'));
+  return {{url: p.url, lines: p.lines, after: ScmHeader.input}}; }})()"""
+
+
+async def picture_text(cdp):
+    print("the text in the picture's PNG (framework_plan.md, Section 170.9)")
+    scope = "scopePlot.canvas"
+    g = await cdp.js(RECT.format(canvas=scope))
+    x, y = g["l"] / 2, g["t"] + g["ph"] / 2
+    pic = await picture(cdp, scope, x, y)
+    check_png_text("the scope's picture, no state on the page", base64.b64decode(pic["url"].split(",", 1)[1]),
+                   pic["lines"])
+    pic = await cdp.js(WITH_STATE.format(device=json.dumps(DEVICE), x=x, y=y))
+    check_png_text("the scope's picture with a state", base64.b64decode(pic["url"].split(",", 1)[1]), pic["lines"],
+                   source=f"{DEVICE} (input, 96000 Hz)")
+    check("  the header's input gone with the socket's close", pic["after"] is None, pic["after"])
+
+
 MENU = """(() => { const m = document.querySelector('.capture-menu');
   if (!m) return null;
   const b = [...m.querySelectorAll('button')];
@@ -275,6 +372,11 @@ async def menu(cdp, downloads, uploads):
         await asyncio.sleep(0.2)
     data = (downloads / name).read_bytes() if (downloads / name).is_file() else b""
     check(f"  Save picture: {name} downloaded, a PNG", data[:8] == b"\x89PNG\r\n\x1a\n", len(data))
+    texts, stamp = png_text(data)
+    created = texts.get("Creation Time", "")
+    check("  its text: Title, Creation Time (the file's time) and Description, and a tIME",
+          sorted(texts) == ["Creation Time", "Description", "Title"] and stamp is not None and
+          created[:19].replace("-", "").replace(":", "").replace("T", "-") == name[-19:-4], (texts, stamp, name))
     await cdp.js("document.querySelector('.capture-menu [data-do=data]').click(), true")
     m = await menu_state(cdp, lambda m: m and m["msg"].startswith("Uploaded"), timeout=15.0)
     kept = uploads / "pictures" / name
@@ -298,7 +400,10 @@ COPY_BUTTON = """(() => { const r = document.querySelector('.capture-menu [data-
 CLIPBOARD = """(async () => { const items = await navigator.clipboard.read();
   const types = items.flatMap(i => [...i.types]);
   const b = types.includes('image/png') ? await items[0].getType('image/png') : null;
-  return {types, size: b ? b.size : 0, head: b ? [...new Uint8Array(await b.slice(0, 8).arrayBuffer())] : []}; })()"""
+  const url = b ? await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result);
+                                           f.readAsDataURL(b); }) : '';
+  return {types, size: b ? b.size : 0, head: b ? [...new Uint8Array(await b.slice(0, 8).arrayBuffer())] : [],
+          url}; })()"""
 
 
 async def copy(cdp):
@@ -316,7 +421,16 @@ async def copy(cdp):
     clip = await cdp.js(CLIPBOARD) if m and m["msg"] == "Copied to the clipboard." else None
     check("  Copy picture: a PNG on the clipboard, the write started in the click",
           clip and "image/png" in clip["types"] and clip["size"] > 0 and
-          bytes(clip["head"]) == b"\x89PNG\r\n\x1a\n", {"menu": m, "clipboard": clip})
+          bytes(clip["head"]) == b"\x89PNG\r\n\x1a\n",
+          {"menu": m, "clipboard": {k: v for k, v in (clip or {}).items() if k != "url"}})
+    # Whether the clipboard keeps the PNG's text is the browser's affair (framework_plan.md, Section 170.9: the user's
+    # choice, the text written and each browser's clipboard checked): reported, not checked.
+    if clip and clip.get("url"):
+        data = base64.b64decode(clip["url"].split(",", 1)[1])
+        texts, stamp = png_text(data)
+        print(f"  note: the clipboard's PNG read back ({len(data)} bytes, chunks "
+              f"{[c[0] for c in png_chunks(data)][:8]}) keeps the text: {'yes' if texts else 'no'} "
+              f"({sorted(texts)}, tIME {stamp})")
 
 
 async def fra_page(cdp, base):
@@ -391,6 +505,7 @@ async def run(out):
                 await cdp.call(method)
             await cdp.call("Page.setDownloadBehavior", behavior="allow", downloadPath=str(downloads))
             await main_page(cdp, base, out)
+            await picture_text(cdp)
             await menu(cdp, downloads, uploads)
             await fra_page(cdp, base)
             await lockin_page(cdp, base)
