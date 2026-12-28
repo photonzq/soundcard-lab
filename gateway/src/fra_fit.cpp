@@ -122,10 +122,10 @@ bool parse_settings(yyjson_val* s, PzSettings* ps, std::string* error) {
     const int mode = read_word(s, "mode", {"max", "fixed"}, 0, error);
     const int test = read_word(s, "test", {"chi2", "hp"}, PZ_TEST_CHI2, error);
     const int weights = read_word(s, "weights", {"snr", "uniform", "relative"}, PZ_WEIGHTS_SNR, error);
-    // The default passed here for a settings object without delay_mode is PZ_DELAY_NONE, whereas PzSettings'
-    // default (pz_fit.h) and interfaces.md, Section 13.8, give "fitted"; a request with no settings object at all
-    // keeps PzSettings' fitted, since parse_settings returns before this line.
-    const int delay_mode = read_word(s, "delay_mode", {"none", "entered", "fitted"}, PZ_DELAY_NONE, error);
+    // A settings object without delay_mode gets "fitted", PzSettings' default (pz_fit.h) and the one interfaces.md,
+    // Section 13.8, documents, as a request with no settings object at all does (parse_settings returns before this
+    // line). The default passed here was PZ_DELAY_NONE, so that such an object got no fitted delay.
+    const int delay_mode = read_word(s, "delay_mode", {"none", "entered", "fitted"}, PZ_DELAY_FITTED, error);
     if (mode < 0 || test < 0 || weights < 0 || delay_mode < 0) return false;
     ps->max_order = mode == 0;
     ps->test = test;
@@ -136,7 +136,7 @@ bool parse_settings(yyjson_val* s, PzSettings* ps, std::string* error) {
     // kPzMaxOrder (pz_fit.h), k from 0 to 1000, S0 from 0.001 to 1000, the floor from 0 to 1 (a relative noise of
     // 100 %), the delay within +-kMaxDelay and the region's ends from 0 to 1e9 Hz. Apart from the orders, these limits
     // are design choices that only refuse nonsensical values; the defaults are PzSettings' (pz_fit.h, with their
-    // sources), except delay_mode's (below).
+    // sources).
     if (!read_num(s, "poles", 0, kPzMaxOrder, true, false, &poles, error, "a whole number from 0 to 20") ||
         !read_num(s, "zeros", 0, kPzMaxOrder, true, false, &zeros, error, "a whole number from 0 to 20") ||
         !read_num(s, "k", 0.0, 1e3, false, false, &ps->k, error, "a number from 0 to 1000") ||
