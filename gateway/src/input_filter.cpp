@@ -26,6 +26,13 @@
 // The limits are the user's (Section 27.10): corners from 0.1 Hz to 0.45 f_s, orders 1 to 8, the low-pass above the
 // high-pass, and at most 255 FIR taps.
 //
+// Sources of the designs: butter and bessel are SciPy's (scipy/signal/_filter_design.py at tag v1.18.1, iirfilter,
+// lines 2664-2911, with buttap and besselap), rebuilt in filter_design.cpp with the derivations; the step-invariant
+// Bessel is the zero-order-hold equivalent derived at genfilter_design.cpp, gfd_step_invariant_bessel (the transform
+// scipy.signal.cont2discrete(method="zoh") computes in state space); the Gaussian's width follows from the continuous
+// Gaussian's response exp(-2 pi^2 sigma^2 (f/fs)^2) (filter_gaussian_sigma below). Line numbers of SciPy and NumPy
+// below refer to SciPy v1.18.1 and NumPy v2.4.6.
+//
 // The imported part (framework_plan.md, Section 64) holds coefficients designed elsewhere at the input's rate
 // (coeff_import.h): its sections follow the sides' in the chain, and its taps, with the Gaussian's convolved in when
 // both are on, go to the engine tap by tap (code 98) in place of the Gaussian's width.
@@ -67,6 +74,8 @@ static const char* type_name(const std::string& t) {
     return "";
 }
 
+// The defaults are input_filter.py's, design choices: both sides off, a fourth-order Butterworth high-pass at 20 Hz
+// and an eighth-order Butterworth low-pass at 20 kHz, the audio band of plan Section 27.3, Figure 52.
 FilterCfg filter_default_cfg() {
     FilterCfg c;
     c.highpass = {false, "butterworth", 4, 20.0};
@@ -122,6 +131,7 @@ static std::string strip_ws(const std::string& s) {
 
 static int64_t clamp_i64(double x) {
     // whole numbers beyond int64 are kept at its edge (an order that large is refused either way)
+    // (9.2e18 is a design choice just below INT64_MAX = 9.223e18, so that the cast cannot overflow.)
     const int64_t edge = 9200000000000000000LL;
     if (x > 9.2e18) return edge;
     if (x < -9.2e18) return -edge;
@@ -129,6 +139,8 @@ static int64_t clamp_i64(double x) {
 }
 
 // Python's int(text) in base 10: an optional sign, digits with single underscores between them, spaces around.
+// (The underscore rule is PEP 515's, https://peps.python.org/pep-0515/, sections "Literal Grammar" and "Constructors".
+// The digits are accumulated in a double, exact up to 2^53, which covers every value that the callers do not refuse.)
 static bool py_int_text(const std::string& text, int64_t* out) {
     const std::string s = strip_ws(text);
     size_t i = 0;
@@ -213,6 +225,7 @@ static bool py_float(yyjson_val* v, double* out) {
                 continue;
             t += s[i];
         }
+        // strtod also reads hexadecimal floats ("0x1p3"), which Python's float() refuses, so any x is refused here.
         if (t.empty() || t.find_first_of("xX") != std::string::npos) return false;
         char* end = nullptr;
         const double x = std::strtod(t.c_str(), &end);
@@ -282,6 +295,9 @@ static cplx cmul2(cplx a, cplx b) {
     return cplx(a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real());
 }
 
+// The engine's taps (engine/src/input_filter.cpp, filter_gaussian_taps; plan Section 27.3): exp(-k^2 / (2 sigma^2))
+// for |k| <= L = ceil(4 sigma), normalised to a sum of 1 (gain 1 at dc). The cut at 4 sigma is the engine's design
+// choice; the outermost tap is then at most exp(-8) = 3.4e-4 of the central one.
 std::vector<double> filter_gaussian_taps(double sigma) {
     const int L = static_cast<int>(std::ceil(4.0 * sigma));
     std::vector<double> t(static_cast<size_t>(2 * L + 1));
@@ -295,6 +311,14 @@ std::vector<double> filter_gaussian_taps(double sigma) {
     return t;
 }
 
+// |sum_n h[n] exp(-i 2 pi f n / fs)| (input_filter.py, _fir_gain:
+// abs(np.sum(taps * np.exp(-2j * np.pi * f / fs * n)))).
+// The angle's factor is formed as (-2 pi f) times 1/fs: NumPy divides a complex value by a real one as by the complex
+// fs + 0i, by Smith's formula with ratio 0, which multiplies by 1/fs (numpy/_core/src/umath/loops.c.src, lines
+// 2113-2116; filter_design.cpp, cdiv). That holds when f or fs is a NumPy float; with plain Python floats the
+// scalar part is CPython's complex division (Objects/complexobject.c, _Py_c_quot, lines 105-108, v3.13.0), which
+// divides by fs, and the angle can then differ from this one in the last bit (genfilter_design.cpp's fir_gain
+// divides). The sum is sequential here and pairwise in np.sum (filter_design.cpp, np_trapezoid).
 static double fir_gain(const std::vector<double>& taps, double f, double fs) {
     const double c = (-2.0 * kPi * f) * (1.0 / fs);  // as NumPy evaluates -2j * pi * f / fs * n
     double re = 0.0, im = 0.0;
@@ -319,14 +343,22 @@ bool filter_gaussian_sigma(double fc, double fs, double* sigma) {
     // The width of the continuous Gaussian, fs sqrt(ln 2) / (2 pi fc), is only a start: near half the sample rate the
     // few taps of a narrow Gaussian attenuate less, so the width is found on the taps themselves, from a bracket.
     // Half-power (-10*log10(2) ~= -3.0103 dB, |H| ~= 1/sqrt(2)) target; kept verbatim for parity with reference tables.
+    // (Derivation of the start: the continuous Gaussian of width sigma frames has the response
+    // exp(-2 pi^2 sigma^2 (f/fs)^2); equal to 1/sqrt(2) at fc, 2 pi^2 sigma^2 (fc/fs)^2 = ln(2)/2. 10 log10 2 =
+    // 3.0102999566 dB, so 10^(-3.0103/20) differs from 1/sqrt(2) by 5e-9 of itself, plan Section 167.2.)
     GaussCtx g = {fc, fs, std::pow(10.0, -3.0103 / 20)};
+    // The widest width that fits 255 taps: 2 ceil(4 sigma) + 1 <= 255 up to 4 sigma = 127, sigma = 254/8 = 31.75.
     const double s_max = (kFilterMaxTapsDesign - 1) / 8.0;
+    // input_filter.py's grid of 400 widths, geometric (1.6 % apart) from 0.05 frames, a design choice: at 0.05 frames
+    // the outer taps are exp(-200), a single tap of gain 1, so the first value is positive at any corner and the first
+    // sign change brackets the smallest width on the grid at which the gain at fc has fallen to -3 dB.
     const std::vector<double> grid = np_geomspace(0.05, s_max, 400);
     std::vector<double> vals(grid.size());
     for (size_t k = 0; k < grid.size(); ++k) vals[k] = gauss_gain(grid[k], &g);
     for (size_t k = 0; k + 1 < grid.size(); ++k) {
         if (vals[k] > 0 && 0 >= vals[k + 1]) {  // the first width at which the gain at fc falls below -3 dB
             double s;
+            // xtol = 1e-12 frames, input_filter.py's, a design choice; rtol and maxiter are SciPy's defaults.
             brentq(gauss_gain, &g, grid[k], grid[k + 1], 1e-12, kBrentqRtol, kBrentqMaxiter, &s);
             if (2 * std::ceil(4 * s) + 1 <= kFilterMaxTapsDesign) {
                 *sigma = s;
@@ -339,6 +371,8 @@ bool filter_gaussian_sigma(double fc, double fs, double* sigma) {
 }
 
 // NumPy's complex expm1: expm1(x) cos(y) - 2 sin^2(y / 2) + i exp(x) sin(y).
+// (nc_expm1, numpy/_core/src/umath/funcs.inc.src, lines 334-340; derivation at genfilter_design.cpp, cexpm1:
+// e^x cos y - 1 = (e^x - 1) cos y - 2 sin^2(y/2), free of the cancellation against 1 for small |x + iy|.)
 static cplx cexpm1(cplx z) {
     const double a = std::sin(z.imag() / 2);
     return cplx(std::expm1(z.real()) * std::cos(z.imag()) - 2 * a * a, std::exp(z.real()) * std::sin(z.imag()));
@@ -348,6 +382,12 @@ bool filter_step_invariant_bessel(int order, double fa, double fs, std::vector<B
     // The term of each real pole p is d z^-1 / (1 - q z^-1), of each complex pair (taking p with positive imaginary
     // part) (2 Re d z^-1 - 2 Re(d conj q) z^-2) / (1 - 2 Re q z^-1 + |q|^2 z^-2), with q = exp(p T) and
     // d = (r / p) expm1(p T), r the residue of the analog H at p. The terms sum to 1 at dc.
+    // (The derivation, the zero-order-hold equivalent H(z) = (1 - z^-1) Z{sampled step response} written in partial
+    // fractions, and the combination of a conjugate pair are at genfilter_design.cpp, gfd_step_invariant_bessel; the
+    // analog design is scipy.signal.bessel(order, 2 pi fa, analog=True, norm="mag", output="zpk"), as input_filter.py
+    // calls it. The residue at a simple pole of k / prod (s - p_j) is k / prod_{j != i} (p_i - p_j). The realness
+    // tolerance 1e-12 is input_filter.py's, a design choice: the poles come with exact conjugates and an exactly real
+    // middle pole for an odd order, filter_design.cpp, bessel_zeros.)
     rows->clear();
     Zpk a;
     if (!bessel_analog_zpk(order, 2 * kPi * fa, BAND_LOWPASS, &a)) return false;
@@ -360,6 +400,10 @@ bool filter_step_invariant_bessel(int order, double fa, double fs, std::vector<B
         for (size_t j = 0; j < a.p.size(); ++j)
             if (j != i) den = cmul2(den, pi - a.p[j]);
         const cplx r = cdiv(cplx(a.k, 0.0), den);
+        // p T as NumPy forms pi * T (T promoted to T + 0i), r / p by NumPy's division (cdiv), and q = exp(p T) as
+        // e^x (cos y, sin y), the form of NumPy's own npy_cexp for ordinary finite arguments
+        // (numpy/_core/src/npymath/npy_math_complex.c.src, lines 210-221; NumPy uses the platform's cexp where the C
+        // library has one, so the last bit can differ).
         const cplx pT = cmul2(pi, cplx(T, 0.0));
         const cplx d = cmul2(cdiv(r, pi), cexpm1(pT));
         const double eq = std::exp(pT.real());
@@ -419,6 +463,7 @@ static SideDesign design_side(bool highpass, const FilterSide& s, double fs) {
     if (s.type == "gaussian") {
         double sigma;
         if (!filter_gaussian_sigma(fc, fs, &sigma)) {
+            // The continuous Gaussian's corner at the widest width 31.75 frames: fs / 239.6, 200.3 Hz at 48 kHz.
             const double lowest = fs * std::sqrt(std::log(2.0)) / (2 * kPi * ((kFilterMaxTapsDesign - 1) / 8.0));
             out.why = "the Gaussian FIR needs a corner of at least " + fmt("%.0f", std::ceil(lowest)) +
                       " Hz at this rate (255 taps)";
@@ -440,6 +485,8 @@ static SideDesign design_side(bool highpass, const FilterSide& s, double fs) {
     } else {  // step-invariant Bessel low-pass: the analog corner for which the sampled filter is -3 dB at fc
         // Half-power (-10*log10(2) ~= -3.0103 dB, |H| ~= 1/sqrt(2)); kept verbatim for parity with reference tables.
         StepCtx c = {n, fc, fs, std::pow(10.0, -3.0103 / 20)};
+        // input_filter.py's brackets for the analog corner, within a factor 2 of fc and then a factor 5, and its
+        // tolerance 1e-10 fc: design choices. A bracket without a sign change is skipped (brentq's BRENTQ_SIGN).
         const double brackets[2][2] = {{0.5 * fc, 2.0 * fc}, {0.2 * fc, 5.0 * fc}};
         for (const auto& br : brackets) {
             double fa;
@@ -457,6 +504,8 @@ static SideDesign design_side(bool highpass, const FilterSide& s, double fs) {
     return out;
 }
 
+// input_filter.py's _max_pole: the largest |root| of z^2 + a1 z + a2 (np.roots of [1, a1, a2]), or |a1| for a
+// first-order row; below 1 for a stable filter, the test filter_design applies and the engine repeats.
 double filter_max_pole(const std::vector<Biquad>& sos) {
     double p = 0.0;
     for (const Biquad& s : sos) {
@@ -543,6 +592,8 @@ int64_t filter_settle_frames(const std::vector<Biquad>& sos, double sigma, const
                              int64_t fir_len) {
     const std::vector<Biquad> all = par.empty() ? sos : both(sos, par);
     const double p = all.empty() ? 0.0 : filter_max_pole(all);
+    // Plan Eq. 66: the slowest mode decays as |p|^n, so a fall by 80 dB, a factor 10^(80/20) = 10^4 in amplitude,
+    // takes n = (80/20) ln 10 / (-ln |p|) frames; the FIR adds its length (its response ends after that many frames).
     double frames = (0.0 < p && p < 1.0) ? (kFilterSettleDbDesign / 20.0) * std::log(10.0) / -std::log(p) : 0.0;
     if (fir_len >= 0)
         frames += static_cast<double>(fir_len);
@@ -566,6 +617,11 @@ std::vector<double> filter_fir_taps(const FilterDesign& d) {
 // within a few tens of units of the last place, instead of a cosine and a sine per tap and frequency, some 6 million
 // at 255 taps for the Filters page's grids (performance_review.md, C24; framework_plan.md, Section 137). The exact
 // angles are the ones the sum of every tap took.
+// (The rotation: e^{-2 pi i x (k+1)} = e^{-2 pi i x k} e^{-2 pi i x}, so (c, s) <- (c cr - s sr, s cr + c sr) with
+// (cr, sr) = (cos, sin) of the step -2 pi x, a complex product per tap. 32 is a design choice shared with the engine's
+// gen_filter.cpp, fir_at: each product adds a relative error of a few units of 2^-53 = 1.1e-16, so 31 of them stay
+// near 32 x 3 x 1.1e-16 = 1e-14, while one cosine and one sine per 32 taps cost little; plan Section 137.4 measured the
+// response within 7.3e-15 of the taps' sum of magnitudes against the plain sum.)
 static cplx fir_response_at(const std::vector<double>& taps, double x) {
     constexpr size_t kExactEvery = 32;
     const double step = -2.0 * kPi * x;
@@ -595,6 +651,9 @@ static std::vector<double> fir_convolve(const std::vector<double>& taps, const s
     const size_t n = y.size(), nt = taps.size();
     std::vector<double> c(n, 0.0);
     if (n == 0 || nt == 0) return c;
+    // Design choices (plan Section 137.4): the direct sum up to 2^20 = 1 048 576 products, "about a million"; beyond,
+    // an FFT length that is a power of two, at least 1024 and at least four times the taps. With nfft >= 4 nt each
+    // block takes nfft - nt + 1 > 3/4 nfft new inputs, so less than a quarter of every transform's length is overlap.
     constexpr double kDirectProducts = 1048576.0;
     size_t nfft = 1024;
     while (nfft < 4 * nt) nfft <<= 1;
@@ -609,6 +668,10 @@ static std::vector<double> fir_convolve(const std::vector<double>& taps, const s
         }
         return c;
     }
+    // Overlap-add: the linear convolution of m inputs with nt taps has m + nt - 1 outputs, so with m <= nfft - nt + 1
+    // the circular convolution of length nfft (the product of the two transforms) equals it with no wrap-round, and
+    // the blocks' outputs, shifted to where each block starts, add up to the whole convolution. The transforms are
+    // engine/src/fft.h's, the inverse scaled by 1/nfft as numpy.fft.irfft is.
     const size_t block = nfft - nt + 1;  // inputs a block takes, so that its nfft outputs do not wrap round
     std::vector<double> buf(nfft, 0.0), H(nfft + 2), X(nfft + 2), work(nfft), out(nfft);
     std::copy(taps.begin(), taps.end(), buf.begin());
@@ -642,6 +705,9 @@ void filter_response(const FilterDesign& d, const double* f, size_t n, double fs
     }
 }
 
+// The structure of plan Eq. 86 run in time: the chained sections (sosfilt), then the parallel group, each of its
+// sections run on the chain's output (lfilter) and the outputs summed, then the FIR; all from rest, as the engine
+// starts a filter on an impulse.
 std::vector<double> filter_signal(const FilterDesign& d, const std::vector<double>& x) {
     std::vector<double> y = x;
     if (!d.sos.empty()) sosfilt(d.sos, x.data(), x.size(), y.data(), nullptr);
@@ -685,6 +751,9 @@ static double resp_abs2_at(const FilterDesign& d, double f, double fs) {
     return a * a;
 }
 
+// The time responses' length: the settling time of Eq. 66 with a fifth more, at least 64 frames and at most
+// kFilterTimeFramesMax (plan Section 27.7 asks for the settling time; the factor 1.2 and the 64 frames are design
+// choices).
 static int64_t time_length(int64_t settle) {
     return static_cast<int64_t>(
         std::min(std::max(static_cast<double>(settle) * 1.2, 64.0), static_cast<double>(kFilterTimeFramesMax)));
@@ -701,6 +770,8 @@ static void time_responses(const FilterDesign& d, double fs, int64_t settle, Fil
     // impulse: linear time until it stays below 1 % of its peak, at least 32 frames. A filter with a direct term (a
     // high-pass: a first sample more than ten times all that follows) is judged by its tail's peak instead, so that the
     // tail, the part that tells the filters apart, is shown (ui_audit.md, ACT-10).
+    // (The 1 %, the factor ten, the 32 frames, the half more than the last sample above 1 % (1.5) and the cap of 4000
+    // frames are design choices; ACT-10 records the cap's effect for a 20 Hz high-pass.)
     double peak = 0.0, tail = 0.0;
     for (size_t i = 1; i < hi.size(); ++i) tail = std::max(tail, std::fabs(hi[i]));
     for (double v : hi) peak = std::max(peak, std::fabs(v));
@@ -711,6 +782,8 @@ static void time_responses(const FilterDesign& d, double fs, int64_t settle, Fil
     const double want = last >= 0 ? std::max(32.0, 1.5 * static_cast<double>(last + 1)) : 32.0;
     const int64_t m = static_cast<int64_t>(std::min(std::min(want, static_cast<double>(n)), 4000.0));
     // step: logarithmic time from one frame to n frames
+    // (500 log-spaced instants, a design choice, rounded to whole frames; equal ones merge in the set, so the early
+    // part, where several instants round to the same frame, has one point per frame.)
     const std::vector<double> lg = np_logspace(0.0, std::log10(static_cast<double>(n)), 500);
     std::set<int64_t> idx;
     for (double v : lg) idx.insert(static_cast<int64_t>(std::nearbyint(v)) - 1);
@@ -734,6 +807,9 @@ FilterAnalysis filter_analysis(const FilterDesign& d, double fs, bool time_respo
     FilterAnalysis a = {};
     const FilterSide& hp = d.cfg.highpass;
     const FilterSide& lp = d.cfg.lowpass;
+    // The plot's axis (plan Section 27.7): from 1 Hz, or a tenth of the high-pass corner if that is lower, to just
+    // below fs/2, at 600 log-spaced frequencies. 0.499 fs stops short of fs/2, where a low-pass made by the bilinear
+    // transform has its zeros (z = -1) and the level would be -infinity; the exact 0.499 is a design choice.
     const double f_lo = hp.on ? std::min(1.0, 0.1 * hp.corner_hz) : 1.0;
     a.f = np_logspace(std::log10(f_lo), std::log10(0.499 * fs), 600);
     std::vector<cplx> h(a.f.size());
@@ -745,6 +821,9 @@ FilterAnalysis filter_analysis(const FilterDesign& d, double fs, bool time_respo
         a.f_ref = 0.499 * fs;  // near half the sample rate, where a high-pass made by the bilinear transform has gain 1
     else if (lp.on)
         a.f_ref = lp.corner_hz / 1000.0;  // near dc, where the low-pass's gain is 1
+    // (A thousandth of the corner, a design choice: there an order-n Butterworth low-pass is down by
+    // 10 log10(1 + 10^(-6n)), at most 4.3e-6 dB for n = 1. The page refers the phase to 0 at f_ref, within +-180 deg,
+    // plan Section 27.3, "What the page will plot".)
     else if (d.cfg.imported.on && !h.empty()) {  // an imported filter alone: where its gain on the grid is largest
         size_t best = 0;
         for (size_t i = 1; i < h.size(); ++i)
@@ -760,6 +839,9 @@ FilterAnalysis filter_analysis(const FilterDesign& d, double fs, bool time_respo
         if (std::fabs(a.f[i] - a.f_ref) < std::fabs(a.f[i_ref] - a.f_ref)) i_ref = i;
     const double shift = 2 * kPi * std::nearbyint(ph[i_ref] / (2 * kPi));
     for (double& v : ph) v -= shift;
+    // The group delay -d(phase)/d(omega), by np.gradient of the unwrapped phase on a finer grid (3000 points, 0.02
+    // decade below f_lo to 0.4995 fs, so that the plot's grid lies inside it and its ends use the second-order
+    // interior formula), then interpolated onto the plot's grid; the grid's size and margins are design choices.
     const std::vector<double> fd = np_logspace(std::log10(f_lo) - 0.02, std::log10(0.4995 * fs), 3000);
     std::vector<cplx> hd(fd.size());
     filter_response(d, fd.data(), fd.size(), fs, hd.data());
@@ -774,10 +856,17 @@ FilterAnalysis filter_analysis(const FilterDesign& d, double fs, bool time_respo
     a.mag_db.resize(h.size());
     a.phase_deg.resize(h.size());
     for (size_t i = 0; i < h.size(); ++i) {
+        // (the floor 1e-30, -600 dB, only keeps log10 finite at an exact zero; a design choice)
         a.mag_db[i] = 20 * std::log10(std::max(std::hypot(h[i].real(), h[i].imag()), 1e-30));
         a.phase_deg[i] = ph[i] * (180.0 / kPi);
     }
     // noise bandwidth: the integral of |H|^2 over 0 to fs/2 relative to the passband gain
+    // (B = int_0^{fs/2} |H(f)|^2 df / |H(f_ref)|^2, plan Section 27.3, Eq. 63 and the text after it: the width of the
+    // rectangle at the passband gain that passes the same white-noise power. The trapezoid rule on 2^13 = 8192
+    // equally spaced points from 0 to fs/2, the first (0 Hz) dropped, as input_filter.py does; 8192 is a design
+    // choice. Dropping 0 Hz leaves out the strip from 0 to fs/16382 (2.9 Hz at 48 kHz), which a high-pass's zero at dc
+    // makes negligible; for a low-pass, whose gain there is the passband's, it lowers B by about (fs/16382) / B of
+    // itself, 1 % for B = 293 Hz at 48 kHz and more for lower corners.)
     std::vector<double> fl = np_linspace(0.0, 0.5 * fs, 1 << 13);
     fl.erase(fl.begin());
     const double g_ref = resp_abs2_at(d, a.f_ref, fs);
@@ -804,6 +893,8 @@ FilterAnalysis filter_analysis(const FilterDesign& d, double fs, bool time_respo
     }
     if (time_responses_on) {
         time_responses(d, fs, sf, &a);
+        // The overshoot is the step's largest value above its final value 1, in %; the rise time the usual 10 to 90 %
+        // rise, from the first sample at or above 0.1 to the first at or above 0.9 (plan Section 27.3).
         if (lp.on) {  // the low-pass side alone: its step's overshoot and rise time
             FilterCfg c = filter_default_cfg();
             c.lowpass = lp;
@@ -1063,6 +1154,7 @@ static std::vector<double> row_args(const FilterRow& r) { return std::vector<dou
 static std::string send_taps(const FilterDesign& d, int64_t load, std::vector<double>* apply_args) {
     if (d.taps.empty()) return "";
     const std::vector<double> fir = filter_fir_taps(d);
+    // Eight taps per command: code 98 carries args[0] to args[7] (interfaces.md, Section 20.1, code 98).
     for (size_t i = 0; i < fir.size(); i += 8) {
         std::vector<double> args(8, 0.0);
         for (size_t k = 0; k < 8 && i + k < fir.size(); ++k) args[k] = fir[i + k];
@@ -1239,6 +1331,7 @@ std::string filter_view_text(const FilterRequest& req) {
     const bool want_time = req.want_time;
     std::shared_ptr<const FilterDesign> d;
     auto it = g_design.find(ch);
+    // (Sample rates are whole numbers of hertz, so a difference below 0.5 Hz means the same rate; a design choice.)
     if (it != g_design.end() && std::fabs(g_fs - fs) < 0.5) d = it->second;
     std::shared_ptr<const FilterAnalysis> plots;
     // the applied design changes only on an apply: analyse it once
@@ -1468,6 +1561,9 @@ void filter_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     // the presets (input_filter.py, PRESETS): their labels, and their settings as given (a side may be only "on"). The
     // labels are short names (ui_audit.md, FLT-13); what each sets and why it is there are in the Filters page's
     // bubble on its Preset list, and no commercial instrument is named.
+    // (The three are plan Section 27.7's presets, the user's choice in Table 52: ac coupling of first order at 1 Hz,
+    // of second order at 4.1 Hz, and the audio band of a fourth-order 20 Hz high-pass with an eighth-order 20 kHz
+    // low-pass.)
     struct Preset {
         const char* key;
         const char* label;
@@ -1511,6 +1607,7 @@ void filter_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
 
 void filter_stream_attached(double rate) {
     // designed for another rate: the engine has switched it off; or an equaliser must be designed for this rate
+    // (the 0.5 Hz tolerance tells whole-hertz rates apart, as in filter_view_text; a design choice)
     if ((!g_applied.empty() && std::fabs(rate - g_fs) > 0.5) || calibration_needs_reload())
         gw_spawn([]() { filter_reload_all(); });
 }

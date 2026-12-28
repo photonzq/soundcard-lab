@@ -2,6 +2,13 @@
 // scm_client/input_filter.py and of SciPy it needs (see genfilter_design.h). Each function names the Python function
 // it follows; where SciPy's or NumPy's order of operations decides the last bits of a value, the same order is kept,
 // so that the sections sent to the engine agree with the Python gateway's to rounding.
+//
+// The counterparts named below were read at fixed versions, and line numbers refer to them: SciPy at tag v1.18.1 and
+// NumPy at tag v2.4.6 (both BSD-3-Clause licence), LAPACK at Reference-LAPACK tag v3.12.1 (modified BSD licence),
+// CPython at tag v3.13.0 (PSF licence). Several functions here repeat filter_design.cpp's ports (buttap, besselap,
+// zpk2sos, brentq); that file carries the derivations, and the comments here name only what differs. Unlike
+// filter_design.cpp, this file uses std::complex's own * and /, whose formulas the C++ library chooses, so its
+// complex arithmetic agrees with NumPy's to rounding rather than operation for operation.
 #include "genfilter_design.h"
 
 #include <algorithm>
@@ -13,6 +20,7 @@
 
 #include "fft.h"
 
+// pi rounded to double, Python's repr of math.pi and np.pi.
 static const double kPi = 3.141592653589793;
 
 const char* const kGfdSlotNames[kGfdSlotCount] = {"tone0",   "tone1",   "tone2",   "tone3",   "source0",
@@ -27,6 +35,13 @@ int gfd_slot_index(const std::string& slot) {
 
 // ---- settings the contract leaves open, chosen in genfilter.py (interfaces.md, Section 25.4) -------------------------
 
+// interfaces.md, Section 25.4, "As built, the gateway settles what the table leaves open", lists these values; they
+// are design choices. 0.1 Hz and 0.45 fs are the input filter's corner limits, the user's decisions (plan
+// Section 27.10, Table 52: the lowest high-pass corner 0.1 Hz, the highest low-pass corner 0.45 fs); Q from 0.1 to
+// 100, the cookbook gains within +-30 dB, the graphic bands within +-18 dB (plan Section 31.5), a response's levels
+// within +-60 dB and at most 256 points, and its taps odd from 15 to 4095 (4095 being the FIR limit of Section 25.1;
+// an odd length, because a symmetric FIR of even length has a zero at fs/2, plan Section 64.1) are design choices.
+// The plots start at 10 Hz (Section 25.4).
 static const double kMinFreqHz = 0.1;   // input_filter.MIN_CORNER_HZ
 static const double kMaxFreqFs = 0.45;  // input_filter.MAX_CORNER_FS
 static const double kMinQ = 0.1, kMaxQ = 100.0;
@@ -37,6 +52,7 @@ static const int kResponseMaxPoints = 256;
 static const int kResponseTapsLo = 15, kResponseTapsHi = 4095;
 static const double kPlotFMin = 10.0;
 // The input filter's limits (input_filter.py, Section 27.10).
+// (Orders 1 to 8: plan Table 52; at most 255 taps: the engine's FIR limit, kFilterMaxTaps, plan Section 27.3.)
 static const int kIfMaxOrder = 8;
 static const int kIfMaxTaps = 255;
 
@@ -95,6 +111,11 @@ static std::string db_text(double g) {  // genfilter._db: f"{g:+.3g} dB"
 
 // Python's repr of a float: the shortest text that reads back to the same value, in fixed notation for decimal
 // exponents from -4 to 15 and with ".0" when it has no fraction.
+// (CPython v3.13.0, Python/pystrtod.c, format_float_short: repr is mode 'r', the shortest round-trip digits, and
+// switches to exponent notation when decpt <= -4 or decpt > 16, lines 1093-1100, where decpt is the decimal exponent
+// plus one; the ".0" is add_dot_0_if_integer, line 1116.) The loop below finds the shortest digit count p for which
+// the correctly rounded p-digit decimal reads back as v, which is the length of the shortest round-trip string, by
+// asking printf for 1, 2, ... significant digits; 17 digits always suffice for a double.
 static std::string py_float_repr(double v) {
     if (std::isnan(v)) return "nan";
     if (std::isinf(v)) return v > 0 ? "inf" : "-inf";
@@ -171,6 +192,10 @@ static std::string py_repr(yyjson_val* v) {
 }
 
 // float(x) as Python converts a JSON value: numbers, booleans and numeric strings; false for anything else.
+// (Python's float() accepts an underscore only singly between two digits, by the grammar digit (["_"] digit)* of
+// PEP 515, https://peps.python.org/pep-0515/, sections "Literal Grammar" and "Constructors"; this drops every
+// underscore and so accepts a few texts Python refuses, such as "1__0" or "_10". input_filter.cpp's py_float keeps
+// Python's rule.)
 static bool py_float(yyjson_val* v, double* out) {
     if (v == nullptr) return false;
     if (yyjson_is_bool(v)) {
@@ -211,6 +236,8 @@ static bool py_truth(yyjson_val* v) {
 }
 
 static int64_t to_int64(double v) {  // int() of a finite float, kept within 64 bits
+    // 9.2e18 is a design choice just below INT64_MAX = 9.223e18, so that the cast below cannot overflow; any value that
+    // large is refused later as an order or a tap count either way.
     double t = std::trunc(v);
     if (t >= 9.2e18) return INT64_C(9200000000000000000);
     if (t <= -9.2e18) return -INT64_C(9200000000000000000);
@@ -220,6 +247,8 @@ static int64_t to_int64(double v) {  // int() of a finite float, kept within 64 
 // ---- small numerical helpers ------------------------------------------------------------------------------------------
 
 // numpy.linspace(start, stop, num): i * step + start, the last exactly stop.
+// (numpy/_core/function_base.py, lines 150-176, v2.4.6; NumPy's branch for a step that underflows to 0, lines 155-161,
+// is left out, since the callers' spans are never that small; filter_design.cpp's np_linspace has it.)
 static std::vector<double> linspace(double start, double stop, int num) {
     std::vector<double> y(num > 0 ? num : 0);
     if (num == 1) {
@@ -232,6 +261,7 @@ static std::vector<double> linspace(double start, double stop, int num) {
     return y;
 }
 
+// numpy.logspace and numpy.geomspace as in filter_design.cpp (function_base.py, lines 300-302 and 436-446).
 static std::vector<double> logspace(double start, double stop, int num) {
     std::vector<double> y = linspace(start, stop, num);
     for (double& v : y) v = std::pow(10.0, v);
@@ -246,6 +276,8 @@ static std::vector<double> geomspace(double start, double stop, int num) {
 }
 
 static double polyval_inc(double x, const double* c, int n) {  // numpy.polynomial.polynomial.polyval: c0 + c1 x + ...
+    // (numpy/polynomial/polynomial.py, lines 755-758, v2.4.6: c0 = c[-1], then c0 = c[-i] + c0 * x, the same products
+    // and sums as r * x + c[i] here, since addition is commutative in IEEE arithmetic.)
     double r = c[n - 1];
     for (int i = n - 2; i >= 0; --i) r = r * x + c[i];
     return r;
@@ -259,6 +291,10 @@ static double sixdig(double v) {  // genfilter._sig: float(f"{v:.6g}"), NaN for 
 }
 
 // numpy's complex expm1: expm1(x) cos(y) - 2 sin^2(y / 2) + i exp(x) sin(y).
+// (NumPy's nc_expm1, numpy/_core/src/umath/funcs.inc.src, lines 334-340, v2.4.6, operation for operation.) Derivation:
+// exp(x + i y) - 1 = (e^x cos y - 1) + i e^x sin y, and e^x cos y - 1 = (e^x - 1) cos y + (cos y - 1) with
+// cos y - 1 = -2 sin^2(y/2). Both terms are then formed without the cancellation of e^x cos y against 1, which for a
+// pole far below the sample rate (|p T| ~ 1e-5 or less) would lose most digits of d = (r / p) expm1(p T).
 static GfComplex cexpm1(GfComplex z) {
     double a = std::sin(z.imag() / 2);
     return GfComplex(std::expm1(z.real()) * std::cos(z.imag()) - 2 * a * a, std::exp(z.real()) * std::sin(z.imag()));
@@ -269,12 +305,36 @@ static bool is_real(GfComplex z) { return z.imag() == 0.0; }  // numpy.isreal
 // ---- the roots of a quadratic as numpy.roots gives them -------------------------------------------------------------
 
 // Fortran SIGN(a, b) as the LAPACK that NumPy ships evaluates it: a negative zero counts as positive.
+// (It matters only for b = -0.0. In gfd_poly_roots, b is the quadratic's -c1/c0 and p in dlanv2 below is half of it,
+// which is -0.0 for c1 = 0 and c0 > 0; the sign then picks which of two real roots +-r comes first.)
 static double fsign(double a, double b) { return b >= 0 ? std::fabs(a) : -std::fabs(a); }
 
 // LAPACK's dlanv2 on the 2 x 2 matrix [[a, b], [c, d]]: its eigenvalues in the order LAPACK returns them, which is
 // the order numpy.linalg.eigvals, and so numpy.roots, gives them for a companion matrix of size 2.
+// The chain: numpy.roots builds the companion matrix [[-c1/c0, -c2/c0], [1, 0]] and calls eigvals
+// (numpy/lib/_polynomial_impl.py, lines 249-254, v2.4.6); eigvals calls LAPACK's dgeev through _umath_linalg
+// (numpy/linalg/_linalg.py, line 1248; numpy/linalg/umath_linalg.cpp, call_geev, lines 2150-2154); dgeev balances
+// the matrix (DGEBAL with JOB = 'B', Reference-LAPACK v3.12.1, SRC/dgeev.f, line 366) and computes the eigenvalues
+// with DHSEQR, which for a small matrix calls DLAHQR (SRC/dhseqr.f, lines 455-467), which hands a 2 x 2 block that
+// has split off to DLANV2 (SRC/dlahqr.f, lines 358 and 587). This port follows SRC/dlanv2.f (lines 160-307) branch
+// for branch: c = 0 (lines 165-167); b = 0, swapping the
+// diagonal (169-179); equal diagonal with b and c of opposite signs, already standard (181-184); otherwise
+// z = (p / scale) p + (bcmax / scale) bcmis, the discriminant scaled by scale = max(|p|, |b|, |c|) (188-193), real
+// eigenvalues when z >= 4 eps (198-212), else a rotation that makes the diagonal equal and reads the complex pair or a
+// nearly equal real pair from the off-diagonal (214-293); the pair is stored as rt1 = (a, +sqrt|b| sqrt|c|),
+// rt2 = (d, -...) (299-307). Only the eigenvalues are kept, so the rotation's cs and sn after the last step are not
+// formed. Three differences from LAPACK: the matrix is not balanced first (balancing scales b and c by powers of two,
+// so the computed eigenvalues can differ from NumPy's in the last bits); the loop of lines 219-235, which rescales
+// sigma and temp when either reaches SAFMX2 = 2^485 or falls to SAFMN2 = 2^-485 (lines 162-164 with SAFMIN = 2^-1022
+// and EPS = 2^-52), is left out, harmless for the coefficients of a section; and lines 256-259 parenthesise two
+// products against fused multiply-adds (LAPACK issue 1031), which this C++ leaves to the compiler's contraction
+// setting.
 static void dlanv2(double a, double b, double c, double d, GfComplex* rt1, GfComplex* rt2) {
+    // DLAMCH('P') = eps * base, the spacing of doubles at 1, 2^-52 = 2.220446049250313e-16 (dlanv2.f, line 161;
+    // INSTALL/dlamch.f, lines 100-106 and 123-124: EPSILON(0d0) * 0.5 * RADIX).
     const double eps = 2.220446049250313e-16;  // dlamch('P')
+    // MULTPL = 4 (dlanv2.f, line 143): a z below 4 eps is too close to rounding to decide between real and complex,
+    // and goes to the rotation branch, which handles both.
     const double multpl = 4.0;
     if (c == 0.0) {
     } else if (b == 0.0) {
@@ -347,6 +407,7 @@ std::vector<GfComplex> gfd_poly_roots(const double* c, int n) {
     if (len == 2) {
         out.push_back(GfComplex(-c[first + 1] / c[first], 0.0));
     } else if (len == 3) {
+        // The companion matrix of numpy.roots (lines 252-253): first row -p[1:] / p[0], ones on the subdiagonal.
         GfComplex r1, r2;
         dlanv2(-c[first + 1] / c[first], -c[first + 2] / c[first], 1.0, 0.0, &r1, &r2);
         out.push_back(r1);
@@ -360,7 +421,9 @@ std::vector<GfComplex> gfd_poly_roots(const double* c, int n) {
 
 // ---- Brent's method (scipy.optimize.brentq, its C code) and the secant method (scipy.optimize.newton) ----------------
 
+// SciPy's brentq.c (lines 36-130, v1.18.1) line for line; filter_design.cpp's brentq explains each step.
 bool gfd_brentq(GfdFunc f, void* data, double xa, double xb, double xtol, double* root) {
+    // SciPy's defaults _rtol = 4 * np.finfo(float).eps = 4 * 2^-52 and _iter = 100 (_zeros_py.py, lines 9-11).
     const double rtol = 4 * 2.220446049250313e-16;
     const int iter = 100;
     double xpre = xa, xcur = xb, xblk = 0., fblk = 0., spre = 0., scur = 0.;
@@ -427,6 +490,10 @@ bool gfd_brentq(GfdFunc f, void* data, double xa, double xb, double xtol, double
 }
 
 // scipy.optimize.newton without a derivative: the secant method from x0 and x0 (1 + 1e-4) + 1e-4, tol 1.48e-8.
+// (scipy/optimize/_zeros_py.py, lines 360-401, v1.18.1, with newton's defaults tol = 1.48e-8 and maxiter = 50,
+// line 122; filter_design.cpp's besselap_mag explains the two forms of the step. Where SciPy, with its default
+// disp = True, raises, when two function values are equal at distinct points (lines 377-385) or after 50 iterations
+// (lines 403-405), this returns the midpoint or the last estimate instead; the Bessel normalisation never gets there.)
 static double secant(GfdFunc f, void* data, double x0) {
     const double tol = 1.48e-8;
     double p0 = x0, eps = 1e-4;
@@ -455,6 +522,10 @@ static double secant(GfdFunc f, void* data, double x0) {
 
 // ---- the analog prototypes ----------------------------------------------------------------------------------------------
 
+// scipy.signal.buttap (_filter_design.py, lines 4682-4685): p = -exp(i pi m / (2N)), m = -N+1, -N+3, ..., N-1; the
+// derivation is at filter_design.cpp's buttap. The angle pi m / (2N) is divided here where NumPy multiplies by
+// 1/(2N), and the exponential is std::exp's, so a pole can differ from SciPy's in the last bit (for orders 1 to 8 the
+// angle differs only at N = 6, m = +-5).
 void gfd_buttap(int n, std::vector<GfComplex>* p) {  // scipy.signal.buttap
     p->clear();
     for (int m = -n + 1; m < n; m += 2) {
@@ -467,6 +538,17 @@ void gfd_buttap(int n, std::vector<GfComplex>* p) {  // scipy.signal.buttap
 // the starting points of Campos and Calderon, Aberth's iteration and Newton's on the polynomial (SciPy iterates on the
 // modified Bessel function of the second kind, whose zeros in 1/x are the same), then each made the mean of itself
 // and its conjugate partner, as SciPy does.
+// (SciPy: _campos_zeros, _aberth and _bessel_zeros, _filter_design.py, lines 5130-5230, v1.18.1; the starting points'
+// formulas, the Aberth step and the mirror order of the conjugates are derived in filter_design.cpp, campos_zeros and
+// bessel_zeros.) This routine differs from filter_design.cpp's and from SciPy's in three ways: the Aberth sweep moves
+// each estimate at once, so that later estimates of the same sweep see it (Gauss-Seidel order), where SciPy moves all
+// of them after the sweep; its test |alpha| <= 1e-15 max(1, |x|) is relative for |x| > 1 where SciPy's is absolute;
+// and the Newton polish evaluates y_n in plain double, where filter_design.cpp uses double-double. The last limits the
+// accuracy of the zeros to the rounding of y_n near them: a Python transcription of this routine, run against 40-digit
+// roots of y_n (mpmath), left relative errors up to 2.2e-16 for n <= 3, 5.6e-16 for n = 4 and 5, 3.1e-15 for n = 6,
+// 7.2e-15 for n = 7 and 2.5e-14 for n = 8, so for the higher orders the poles here can differ from SciPy's by more
+// than the last bit. The limits 1e-15 (SciPy's tol) and 50 iterations (SciPy's maxiter, also newton's default) are
+// SciPy's values (lines 5155 and 5221; _zeros_py.py, line 122).
 static std::vector<GfComplex> bessel_zeros(int n) {
     std::vector<GfComplex> x(n);
     if (n == 1) {
@@ -493,6 +575,7 @@ static std::vector<GfComplex> bessel_zeros(int n) {
         }
     }
     // the polynomial's coefficients, lowest first
+    // (c_k = (n + k)! / ((n - k)! k! 2^k), computed exactly up to n = 9 as filter_design.cpp, bessel_coeffs, shows.)
     std::vector<double> c(n + 1);
     for (int k = 0; k <= n; ++k) {
         double v = 1.0;
@@ -552,6 +635,8 @@ struct NormData {
     double k;
 };
 
+// (SciPy's _norm_factor, _filter_design.py, lines 5233-5258: cutoff(w) = |k / prod(i w - p)| - 1/sqrt(2), whose zero
+// is the -3 dB frequency of the delay-normalised filter.)
 static double norm_cutoff(double w, void* data) {  // scipy's _norm_factor: |H(j w)| - 1/sqrt(2)
     const NormData* nd = static_cast<const NormData*>(data);
     GfComplex prod(1.0, 0.0);
@@ -559,6 +644,9 @@ static double norm_cutoff(double w, void* data) {  // scipy's _norm_factor: |H(j
     return std::abs(nd->k / prod) - 1 / std::sqrt(2.0);
 }
 
+// (besselap with norm="mag", _filter_design.py, lines 5345-5362: poles 1/x for the zeros x of y_n, the gain
+// a_last = (2n)!/(n! 2^n) of the delay-normalised filter, then poles divided by the -3 dB frequency found from the
+// start 1.5 and the gain by its n-th power; filter_design.cpp's besselap_mag derives each step.)
 void gfd_besselap_mag(int n, std::vector<GfComplex>* p, double* k) {  // scipy.signal.besselap(n, norm="mag")
     p->clear();
     if (n == 0) {
@@ -580,6 +668,11 @@ void gfd_besselap_mag(int n, std::vector<GfComplex>* p, double* k) {  // scipy.s
 
 // scipy's _cplxreal: the complex values with positive imaginary part (each pair once, averaged), sorted by real part
 // and then by the size of the imaginary part, and the real values, sorted.
+// (_filter_design.py, lines 1035-1086; filter_design.cpp's cplxreal lists the steps. tol = 100 eps = 2.2e-14 is
+// SciPy's, line 1043. Two checks of SciPy are not made here: an unequal count of halves above and below the axis
+// returns no pairs, where SciPy raises (lines 1061-1063), and a positive half that does not match its partner's
+// conjugate within tol (lines 1079-1081) is averaged anyway. The pair's mean is (zp + conj(zn)) / 2 written out, as
+// line 1084.)
 static void cplxreal(std::vector<GfComplex> z, std::vector<GfComplex>* zc, std::vector<double>* zr) {
     zc->clear();
     zr->clear();
@@ -626,6 +719,9 @@ static std::vector<GfComplex> concat_cplxreal(const std::vector<GfComplex>& v) {
 }
 
 // scipy's _nearest_real_complex_idx: the index of the element of fro nearest to `to` (which: 0 any, 1 real, 2 complex).
+// (_filter_design.py, lines 1465-1475. np.argsort is not guaranteed stable and std::stable_sort is, so the index can
+// differ from SciPy's only when two distinct values lie at exactly the same distance, which an imported set of zeros
+// could produce: zeros at +1 and -1 are equidistant from a pole on the imaginary axis.)
 static size_t nearest_idx(const std::vector<GfComplex>& fro, GfComplex to, int which) {
     std::vector<size_t> order(fro.size());
     std::iota(order.begin(), order.end(), 0);
@@ -640,6 +736,8 @@ static size_t nearest_idx(const std::vector<GfComplex>& fro, GfComplex to, int w
 }
 
 // numpy.poly of up to two roots as a real polynomial (the roots are real or a conjugate pair).
+// (SciPy's poly, scipy/signal/_polyutils.py, lines 140-165: convolution with [1, -r] for each root, the real part kept
+// when the roots are closed under conjugation; filter_design.cpp's single_zpksos shows why the imaginary parts vanish.)
 static std::vector<double> poly_real(const std::vector<GfComplex>& r) {
     std::vector<GfComplex> a{GfComplex(1.0, 0.0)};
     for (const GfComplex& z : r) {
@@ -656,6 +754,7 @@ static std::vector<double> poly_real(const std::vector<GfComplex>& r) {
 }
 
 static GfRow single_zpksos(const std::vector<GfComplex>& z, const std::vector<GfComplex>& p) {  // gain 1
+    // (_single_zpksos, _filter_design.py, lines 1478-1484: each polynomial at the end of its half of the row.)
     GfRow sos{0, 0, 0, 0, 0, 0};
     std::vector<double> b = poly_real(z), a = poly_real(p);
     for (size_t i = 0; i < b.size(); ++i) sos[3 - b.size() + i] = b[i];
@@ -664,6 +763,7 @@ static GfRow single_zpksos(const std::vector<GfComplex>& z, const std::vector<Gf
 }
 
 static size_t idx_worst(const std::vector<GfComplex>& p) {  // digital: the pole nearest the unit circle
+    // (zpk2sos's idx_worst, lines 1714-1717: np.argmin(|1 - |p||), the first index of the minimum, as the strict < .)
     size_t best = 0;
     for (size_t i = 1; i < p.size(); ++i)
         if (std::fabs(1 - std::abs(p[i])) < std::fabs(1 - std::abs(p[best]))) best = i;
@@ -676,6 +776,8 @@ static size_t count_real(const std::vector<GfComplex>& v) {
     return n;
 }
 
+// SciPy's zpk2sos with pairing "nearest" for a digital filter (_filter_design.py, lines 1683-1798), step for step as
+// filter_design.cpp's zpk2sos, whose comments give the line of each step and the reasons for the pairing rules.
 std::vector<GfRow> gfd_zpk2sos(const std::vector<GfComplex>& z_in, const std::vector<GfComplex>& p_in, double k) {
     if (z_in.empty() && p_in.empty()) return {GfRow{k, 0., 0., 1., 0., 0.}};
     std::vector<GfComplex> z = z_in, p = p_in;
@@ -746,6 +848,10 @@ std::vector<GfRow> gfd_zpk2sos(const std::vector<GfComplex>& z_in, const std::ve
 // scipy.signal.butter or bessel(norm="mag") of a digital low-pass or high-pass, output="sos" (iirfilter): the
 // prototype, the transform to the corner prewarped as 2 fs' tan(pi Wn / fs') with fs' = 2 and Wn = fc / (fs / 2),
 // the bilinear transform at fs' = 2, and the pairing into sections.
+// (iirfilter, _filter_design.py: Wn = fc / (fs/2), line 2813; fs' = 2 and the prewarping, lines 2871-2872; lp2lp_zpk
+// or lp2hp_zpk, lines 2882-2885 with the bodies at lines 3076-3084 and 3158-3169; bilinear_zpk, lines 2996-3010;
+// zpk2sos, line 2911. filter_design.cpp's digital_zpk, lp2lp_zpk, lp2hp_zpk and bilinear_zpk derive each map.) The
+// corner is not checked here; gfd_design_side keeps it within 0.1 Hz to 0.45 fs, inside SciPy's 0 < Wn < 1.
 std::vector<GfRow> gfd_iir_sos(bool bessel, bool highpass, int order, double fc, double fs) {
     std::vector<GfComplex> z, p;
     double k = 1.0;
@@ -784,6 +890,9 @@ std::vector<GfRow> gfd_iir_sos(bool bessel, bool highpass, int order, double fc,
 
 // ---- the input filter's side designs (input_filter.py) ------------------------------------------------------------------
 
+// The engine's Gaussian taps (engine/src/input_filter.cpp, filter_gaussian_taps; plan Section 27.3):
+// exp(-k^2 / (2 sigma^2)) for |k| <= L = ceil(4 sigma), normalised to a sum of 1 so that the gain at dc is 1. The cut
+// at 4 sigma is the engine's design choice; the outermost tap is then at most exp(-8) = 3.4e-4 of the central one.
 std::vector<double> gfd_gaussian_taps(double sigma) {
     int L = static_cast<int>(std::ceil(4.0 * sigma));
     std::vector<double> t(2 * L + 1);
@@ -799,6 +908,11 @@ std::vector<double> gfd_gaussian_taps(double sigma) {
 }
 
 static double fir_gain(const std::vector<double>& taps, double f, double fs) {  // input_filter._fir_gain
+    // |sum_n h[n] exp(-i 2 pi f n / fs)|, the FIR's gain at f. Python forms the angle as (-2j pi f / fs) n; when f and
+    // fs are Python floats that division is CPython's, a true division (filter_design.cpp, cdiv), as here, whereas
+    // input_filter.cpp's fir_gain multiplies by 1/fs as NumPy's complex division would; the two differ at most in the
+    // last bit of the angle. np.sum adds the terms pairwise (see filter_design.cpp, np_trapezoid) where this loop adds
+    // them in order, which can change the last bits of the gain.
     double w = -2 * kPi * f / fs;
     GfComplex s(0.0, 0.0);
     for (size_t n = 0; n < taps.size(); ++n) {
@@ -823,14 +937,24 @@ static double gauss_gain(double x, void* data) {
 double gfd_gaussian_sigma(double fc, double fs) {
     // Half-power (-10*log10(2) ~= -3.0103 dB, |H| ~= 1/sqrt(2)) target; 4-decimal -3.0103 kept verbatim for parity with
     // gen_check reference tables.
+    // (10 log10 2 = 3.0102999566 dB, so 10^(-3.0103/20) differs from 1/sqrt(2) by 5e-9 of itself, plan Section 167.2;
+    // input_filter.py's gaussian_sigma uses the same literal.) The continuous Gaussian's start value follows from its
+    // transfer function exp(-2 pi^2 sigma^2 (f/fs)^2): setting it to 1/sqrt(2) at fc gives
+    // 2 pi^2 sigma^2 (fc/fs)^2 = ln(2)/2, so sigma = fs sqrt(ln 2) / (2 pi fc).
     GaussData g{fc, fs, std::pow(10.0, -3.0103 / 20)};
+    // The widest Gaussian that fits 255 taps: 2 ceil(4 sigma) + 1 <= 255 holds up to 4 sigma = 127, sigma = 254/8.
     double s_max = (kIfMaxTaps - 1) / 8.0;
+    // The search grid, 400 widths spaced geometrically (1.6 % apart) from 0.05 frames to s_max, is input_filter.py's,
+    // a design choice. At 0.05 frames the outer taps are exp(-200), so the FIR is a single tap of gain 1 and the first
+    // grid value is positive at any corner; the first sign change brackets the smallest width on the grid at which the
+    // gain at fc has fallen to -3 dB.
     std::vector<double> grid = geomspace(0.05, s_max, 400);
     std::vector<double> vals(grid.size());
     for (size_t i = 0; i < grid.size(); ++i) vals[i] = gauss_gain(grid[i], &g);
     for (size_t k = 0; k + 1 < grid.size(); ++k) {
         if (vals[k] > 0 && 0 >= vals[k + 1]) {  // the first width at which the gain at fc falls below -3 dB
             double s = 0;
+            // xtol = 1e-12 frames, input_filter.py's value, a design choice.
             gfd_brentq(gauss_gain, &g, grid[k], grid[k + 1], 1e-12, &s);
             return 2 * std::ceil(4 * s) + 1 <= kIfMaxTaps ? s : NAN;
         }
@@ -842,6 +966,19 @@ double gfd_gaussian_sigma(double fc, double fs) {
 // each real pole p is d z^-1 / (1 - q z^-1), of each complex pair (taking p with positive imaginary part)
 // (2 Re d z^-1 - 2 Re(d conj q) z^-2) / (1 - 2 Re q z^-1 + |q|^2 z^-2), with q = exp(p T) and d = (r / p) expm1(p T),
 // r the residue of the analog H at p. The terms sum to 1 at dc.
+// Derivation (plan Section 27.3). With H(s) = sum_i r_i / (s - p_i) (simple poles, no zeros), the step-invariant
+// (zero-order-hold) equivalent is H(z) = (1 - z^-1) Z{samples of the analog step response}. The step response's
+// transform is H(s)/s = sum_i (r_i/p_i) (1/(s - p_i) - 1/s), whose samples at t = nT have the z-transform
+// sum_i (r_i/p_i) (1/(1 - q_i z^-1) - 1/(1 - z^-1)) with q_i = exp(p_i T). Multiplying by (1 - z^-1):
+// (r_i/p_i) ((1 - z^-1)/(1 - q_i z^-1) - 1) = (r_i/p_i) (q_i - 1) z^-1 / (1 - q_i z^-1), so
+// d_i = (r_i/p_i) expm1(p_i T), computed with expm1 because q_i - 1 cancels for |p_i T| << 1. A conjugate pair's two
+// terms combine over the common denominator (1 - q z^-1)(1 - conj(q) z^-1) = 1 - 2 Re q z^-1 + |q|^2 z^-2 into the
+// numerator
+// (d + conj d) z^-1 - (d conj(q) + conj(d) q) z^-2 = 2 Re d z^-1 - 2 Re(d conj q) z^-2. At z = 1 each term is
+// (r/p)(q - 1)/(1 - q) = -r/p, and -sum r_i/p_i = H(0) = 1 for this normalised low-pass. SciPy computes the same
+// transform in state space as scipy.signal.cont2discrete(method="zoh") (scipy/signal/_lti_conversion.py, lines
+// 528-546, v1.18.1), whose docstring cites G. F. Franklin, J. D. Powell and M. L. Workman, Digital Control of Dynamic
+// Systems, 3rd ed., Addison-Wesley, 1998, pp. 204-206 (lines 447-449).
 std::vector<GfRow> gfd_step_invariant_bessel(int order, double fa, double fs) {
     std::vector<GfComplex> p;
     double k;
@@ -851,9 +988,13 @@ std::vector<GfRow> gfd_step_invariant_bessel(int order, double fa, double fs) {
     k = k * std::pow(wo, static_cast<double>(p.size()));
     double T = 1.0 / fs;
     std::vector<GfRow> rows;
+    // The relative tolerance 1e-12 that tells a real pole from a complex one is input_filter.py's, a design choice; the
+    // Bessel poles come from bessel_zeros with exact conjugates and an imaginary part of exactly 0 for the real pole
+    // of an odd order, so any tolerance far above rounding and far below the poles' spread works.
     for (size_t i = 0; i < p.size(); ++i) {
         GfComplex pi = p[i];
         if (pi.imag() < -1e-12 * std::abs(pi)) continue;  // the pair is made from its partner with positive imaginary part
+        // The residue of H(s) = k / prod_j (s - p_j) at the simple pole p_i: r_i = k / prod_{j != i} (p_i - p_j).
         GfComplex prod(1.0, 0.0);
         for (size_t j = 0; j < p.size(); ++j)
             if (j != i) prod *= (pi - p[j]);
@@ -871,6 +1012,7 @@ std::vector<GfRow> gfd_step_invariant_bessel(int order, double fa, double fs) {
 }
 
 static GfComplex row_response(const GfRow& row, double f, double fs) {  // scipy.signal.freqz of one row at f
+    // (freqz, _filter_design.py, lines 562-567: B(z)/A(z) at z^-1 = exp(-i 2 pi f / fs) by Horner's rule.)
     double w = 2 * kPi * f / fs;
     GfComplex zm1 = std::exp(GfComplex(0.0, -w));
     GfComplex num = (row[2] * zm1 + row[1]) * zm1 + row[0];
@@ -892,6 +1034,8 @@ static double step_gain(double fa, void* data) {
 }
 
 double gfd_max_pole(const std::vector<GfRow>& rows) {  // input_filter._max_pole
+    // The largest |root| of z^2 + a1 z + a2 over the rows, or |a1| for a first-order row (a2 = 0: the pole -a1); a
+    // section is stable when this is below 1, the test design_normalized and coeff_realize apply.
     double p = 0.0;
     for (const GfRow& s : rows) {
         if (s[5] != 0) {
@@ -923,6 +1067,8 @@ bool gfd_design_side(const char* side_c, const std::string& type, int64_t order,
     if (type == "gaussian") {
         double s = gfd_gaussian_sigma(fc, fs);
         if (std::isnan(s)) {
+            // The continuous Gaussian's corner fs sqrt(ln 2) / (2 pi sigma) at the widest sigma = 254/8 = 31.75:
+            // fs / 239.6, 200.3 Hz at 48 kHz (plan Section 27.3).
             double lowest = fs * std::sqrt(std::log(2.0)) / (2 * kPi * ((kIfMaxTaps - 1) / 8.0));
             *why = "the Gaussian FIR needs a corner of at least " + std::to_string(static_cast<long long>(std::ceil(lowest))) +
                    " Hz at this rate (255 taps)";
@@ -942,6 +1088,10 @@ bool gfd_design_side(const char* side_c, const std::string& type, int64_t order,
     } else {  // the step-invariant Bessel low-pass: the analog corner for which the sampled filter is -3 dB at fc
         // Half-power (-10*log10(2) ~= -3.0103 dB, |H| ~= 1/sqrt(2)); kept verbatim for parity with gen_check tables.
         StepData sd{static_cast<int>(order), fc, fs, std::pow(10.0, -3.0103 / 20)};
+        // The analog corner fa is searched first within a factor 2 of fc, then within a factor 5, to a tolerance of
+        // 1e-10 fc: input_filter.py's brackets and tolerance, design choices. For a corner far below fs/2 the sampled
+        // filter is close to the analog one and fa is close to fc; gfd_brentq refuses a bracket without a sign
+        // change, and then the wider one is tried.
         const double brackets[2][2] = {{0.5 * fc, 2.0 * fc}, {0.2 * fc, 5.0 * fc}};
         for (const auto& br : brackets) {
             double fa;
@@ -958,6 +1108,15 @@ bool gfd_design_side(const char* side_c, const std::string& type, int64_t order,
 
 // ---- the blocks ---------------------------------------------------------------------------------------------------------
 
+// The Audio EQ Cookbook's biquads (W3C Working Group Note "Audio EQ Cookbook", 8 June 2021,
+// https://www.w3.org/TR/audio-eq-cookbook/, Section 2), symbol for symbol: w0 = 2 pi f0 / Fs, alpha = sin(w0) / (2 Q)
+// ("case: Q"), A = 10^(dBgain/40), so that A^2 is the linear gain at f0 for the peaking section; b[0..2], a[0..2] are
+// its b0, b1, b2, a0, a1, a2 for peakingEQ (H(s) = (s^2 + s A/Q + 1)/(s^2 + s/(A Q) + 1)), notch, lowShelf and
+// highShelf, with s = 2 sqrt(A) alpha its "handy intermediate variable" for the shelves; the row is divided by a0, the
+// Note's form normalised to a0 = 1. The analog prototypes are mapped by the bilinear transform prewarped to
+// f0, so the section's centre or corner lies at f0 exactly; the Q of a peaking section is defined there between the
+// frequencies where the gain in dB is half the peak's (the Note's definition of BW for peakingEQ), which is why the
+// graphic equaliser's Q of plan Eq. 93 makes neighbouring bands cross at half their gain.
 GfRow gfd_cookbook(const char* kind_c, double f0, double q, double gain_db, double fs) {
     std::string kind = kind_c;
     double w0 = 2.0 * kPi * f0 / fs;
@@ -985,6 +1144,12 @@ GfRow gfd_cookbook(const char* kind_c, double f0, double q, double gain_db, doub
     return GfRow{b[0] / a[0], b[1] / a[0], b[2] / a[0], 1.0, a[1] / a[0], a[2] / a[0]};
 }
 
+// The base-10 mid-band frequencies of IEC 61260-1:2014 for an odd b, f_m = 1000 Hz x 10^(3x/(10b)) = f_r G^(x/b)
+// with G = 10^(3/10) (Eqs. 1 and 2 as python-acoustics v0.2.6 implements them, acoustics/standards/
+// iec_61260_1_2014.py, lines 46-74, BSD-3-Clause licence; plan Section 31.5). The band indices are the plan's
+// choice: x = -5 .. 4 for octaves, 31.6 Hz to 15.8 kHz (nominally 31.5 Hz to 16 kHz, 10 bands), and x = -17 .. 13 for
+// thirds, 19.95 Hz to 19.95 kHz (nominally 20 Hz to 20 kHz, 31 bands); x1 is one past the last. ratio receives
+// r = G^(1/b), the ratio of neighbouring centres.
 std::vector<double> gfd_graphic_centres(int b, double* ratio) {
     std::vector<double> out;
     int x0 = b == 1 ? -5 : -17, x1 = b == 1 ? 5 : 14;
@@ -993,6 +1158,11 @@ std::vector<double> gfd_graphic_centres(int b, double* ratio) {
     return out;
 }
 
+// Q = sqrt(r) / (r - 1) (plan Eq. 93, Section 31.5). Derivation: the cookbook's peaking section has its half-gain
+// (in dB) points at normalised frequencies W_lo, W_hi with W_hi - W_lo = 1/Q and W_hi W_lo = 1 for any gain; for the
+// band edges to sit at the geometric midpoints between neighbours, W_lo = r^(-1/2) and W_hi = r^(1/2) (IEC 61260-1's
+// band edges f_m G^(-+1/(2b)), python-acoustics lines 77-110), so 1/Q = r^(1/2) - r^(-1/2) = (r - 1)/sqrt(r).
+// Octaves: r = 10^0.3 = 1.9953, Q = 1.419; thirds: r = 10^0.1 = 1.2589, Q = 4.333.
 double gfd_graphic_q(int b) {
     double r;
     gfd_graphic_centres(b, &r);
@@ -1000,6 +1170,8 @@ double gfd_graphic_q(int b) {
 }
 
 // numpy.interp(x, xp, fp) with the end values held beyond the points.
+// (numpy/_core/src/multiarray/compiled_base.c, arr_interp, lines 634-702, v2.4.6, as filter_design.cpp's np_interp
+// describes; a single point gives its value everywhere, lines 634-644.)
 static double interp(double x, const std::vector<double>& xp, const std::vector<double>& fp) {
     size_t n = xp.size();
     if (n == 1) return fp[0];
@@ -1016,6 +1188,10 @@ static double interp(double x, const std::vector<double>& xp, const std::vector<
     return r;
 }
 
+// genfilter.response_fir (plan Eq. 94, Section 31.6), firwin2's steps (scipy/signal/_fir_filter_design.py, lines
+// 747-772, v1.18.1). M, the transform length, is the smallest power of two not below 4L, a design choice of plan
+// Eq. 94; its effect is that the mesh of M/2 + 1 points samples the wanted response at a spacing fs/M <= fs/(4L), at
+// most a sixteenth of the Hann window's main lobe, 4 fs / L wide (plan Section 31.6), which later smooths it.
 std::vector<double> gfd_response_fir(const std::vector<std::array<double, 2>>& points, int taps, double fs) {
     int n = taps;
     int lg = static_cast<int>(std::ceil(std::log2(4.0 * n)));
@@ -1028,6 +1204,11 @@ std::vector<double> gfd_response_fir(const std::vector<std::array<double, 2>>& p
     std::vector<double> x = linspace(0.0, fs / 2.0, M / 2 + 1);  // the frequencies k fs / M, as firwin2's mesh
     // the wanted level in dB, linear against log frequency, held at the end values beyond the points (and at 0 Hz,
     // whose logarithm is below every point's), times the shift by (L - 1)/2
+    // The shift: firwin2 multiplies the zero-phase samples D_k by exp(-i pi (L-1)/2 x / nyq) (line 755), a delay of
+    // (L - 1)/2 samples, so that the first L outputs of the inverse transform are the kernel centred on (L - 1)/2
+    // (plan Eq. 94, g[j - (L-1)/2]). The angle is ((c pi) x) / (fs/2) with c = -(L - 1)/2; genfilter.py writes it as
+    // the complex -(L-1)/2 * 1j * pi * x / (fs/2), whose division NumPy performs as a product with 1/(fs/2) (see
+    // filter_design.cpp, cdiv), so the angle can differ from this one in the last bit.
     std::vector<double> spec(2 * (M / 2 + 1));
     double c = -(n - 1) / 2.0;
     for (int i = 0; i <= M / 2; ++i) {
@@ -1038,6 +1219,9 @@ std::vector<double> gfd_response_fir(const std::vector<std::array<double, 2>>& p
         spec[2 * i] = D * std::cos(th);
         spec[2 * i + 1] = D * std::sin(th);
     }
+    // The inverse real FFT of the half spectrum, x_n = (1/M) sum_k X_k exp(+2 pi i k n / M) with X_{M-k} = conj(X_k)
+    // (engine/src/fft.h, fft_reald_inverse), the normalisation of numpy.fft.irfft's default norm="backward". If the
+    // plan cannot be made, g stays zero and so do the taps.
     std::vector<double> g(M);
     FftRealD* plan = fft_reald_create(static_cast<uint32_t>(M));
     if (plan != nullptr) {
@@ -1046,6 +1230,10 @@ std::vector<double> gfd_response_fir(const std::vector<std::array<double, 2>>& p
     }
     std::vector<double> out(n);
     for (int j = 0; j < n; ++j) {
+        // The symmetric Hann window w_j = 1/2 - 1/2 cos(2 pi j / (L - 1)) (plan Eq. 94), as genfilter.py writes it.
+        // SciPy's get_window("hann", L, fftbins=False) gives the same window up to rounding, computed as
+        // 0.5 + 0.5 cos(t) on t = linspace(-pi, pi, L) (scipy/signal/windows/_windows.py, _general_cosine_impl, lines
+        // 55-65, and general_hamming, line 1116, v1.18.1).
         double w = 0.5 - 0.5 * std::cos(2.0 * kPi * j / (n - 1));  // the symmetric Hann window
         out[j] = g[j] * w;
     }
@@ -1098,6 +1286,11 @@ bool gfd_normalize(yyjson_val* blocks, std::vector<GfBlock>* out, std::string* w
         d.kind = kind;
         d.bypass = py_truth(yyjson_obj_get(b, "bypass"));
         // the kind's fields, missing ones from genfilter.DEFAULTS
+        // (The defaults are genfilter.py's, design choices: a high-pass of order 2 at 20 Hz and a low-pass of order 4
+        // at 10 kHz, Butterworth; ten octave bands at 0 dB; a flat response from 20 Hz to 20 kHz with 255 taps; a
+        // peaking section at 1 kHz, Q 1, +6 dB; a notch at 1 kHz, Q 10; shelves at 100 Hz (+6 dB) and 10 kHz (-6 dB)
+        // with Q 0.7071. That Q is 1/sqrt(2) to four digits, the cookbook's steepest shelf that stays monotonic: its
+        // relation 1/Q = sqrt((A + 1/A)(1/S - 1) + 2) gives 1/Q = sqrt(2) for the slope S = 1.)
         auto field = [&](const char* key) { return yyjson_obj_get(b, key); };
         double x;
         if (kind == "highpass" || kind == "lowpass") {
@@ -1481,6 +1674,9 @@ static void design_normalized(const std::vector<GfBlock>& blocks, double fs, GfD
     for (double v : fir) finite = finite && std::isfinite(v);
     if (!finite) return refuse("the design is not finite");
     if (!all.empty() && gfd_max_pole(all) >= 1.0) return refuse("the design is not stable");
+    // A symmetric or antisymmetric FIR of n taps delays every frequency by (n - 1)/2 samples, (n - 1)/(2 fs) seconds
+    // (plan Eq. 95; Section 64.1, Eqs. 251 and 252); any other FIR has no constant delay (NaN). The streaming kinds
+    // take at most kGfdMaxStreamingTaps taps (interfaces.md, Section 25.2).
     int n = have_fir ? static_cast<int>(fir.size()) : 0;
     out->ok = true;
     out->sos = serial;
@@ -1544,6 +1740,9 @@ std::vector<GfTapGroup> gfd_tap_groups(const GfDesign& d) {
 // ---- responses -----------------------------------------------------------------------------------------------------------
 
 // B, A and their derivatives with respect to omega at e^{i omega} = 1 / z1 (genfilter._section_terms).
+// With z1 = e^{-i omega}, dz1/domega = -i z1 and d(z1^2)/domega = -2i z1^2, so dB/domega = -i (b1 z1 + 2 b2 z1^2) and
+// likewise for A. The group delay of the section is then -d arg(B/A)/domega = -Im(dB/B - dA/A) samples, since
+// d ln H / domega = H'/H and arg H = Im ln H.
 static void section_terms(const GfRow& row, GfComplex z1, GfComplex* B, GfComplex* A, GfComplex* dB, GfComplex* dA) {
     GfComplex z2 = z1 * z1;
     *B = row[0] + row[1] * z1 + row[2] * z2;
@@ -1553,6 +1752,8 @@ static void section_terms(const GfRow& row, GfComplex z1, GfComplex* B, GfComple
     *dA = mi * (row[4] * z1 + 2.0 * row[5] * z2);
 }
 
+// H(f) = (product of the serial sections) x (sum of the parallel sections) x (FIR), plan Eq. 86, each evaluated at
+// z^-1 = exp(-i 2 pi f / fs).
 std::vector<GfComplex> gfd_response(const GfDesign& d, const std::vector<double>& f) {
     std::vector<GfComplex> h(f.size(), GfComplex(1.0, 0.0));
     for (size_t i = 0; i < f.size(); ++i) {
@@ -1583,6 +1784,10 @@ std::vector<GfComplex> gfd_response(const GfDesign& d, const std::vector<double>
 }
 
 // numpy.unwrap with the default discontinuity pi.
+// (numpy/lib/_function_base_impl.py, lines 1825-1852, v2.4.6, as filter_design.cpp's np_unwrap describes. The reduction
+// mod(dd + pi, 2 pi) is written with fmod and one correction: fmod takes the sign of the dividend, so a negative
+// remainder gets 2 pi added, NumPy's npy_divmod rule; a zero remainder, of either sign, then gives ddmod = -pi as
+// NumPy's +0 does.)
 static void unwrap(std::vector<double>* p) {
     double corr = 0.0;
     std::vector<double> in = *p;
@@ -1610,6 +1815,10 @@ static std::vector<double> root_freqs(const GfDesign& d) {
     for (const GfRow& r : d.sos) polys.push_back({1.0, r[4], r[5]});
     for (const GfRow& r : d.par) polys.push_back({1.0, r[4], r[5]});
     std::vector<double> out;
+    // A complex pair of c0 z^2 + c1 z + c2 is z = (-c1 +- i sqrt(-disc)) / (2 c0); the root with positive imaginary
+    // part has the angle atan2(sqrt(-disc) / (2 |c0|), -c1 / (2 c0)), and an angle theta on the unit circle's scale is
+    // the frequency theta fs / (2 pi). The "1.29 % apart" above is the grid's ratio at 48 kHz:
+    // (0.45 x 48000 / 10)^(1/599) = 1.0129.
     for (const auto& c : polys) {  // c0 z^2 + c1 z + c2 = 0, from c0 + c1 z^-1 + c2 z^-2
         double disc = c[1] * c[1] - 4.0 * c[0] * c[2];
         if (c[0] == 0.0 || disc >= 0.0) continue;
@@ -1621,6 +1830,8 @@ static std::vector<double> root_freqs(const GfDesign& d) {
 
 // The plots' frequencies (genfilter.plot_grid): the log grid from 10 Hz to 0.45 fs with the roots' frequencies added,
 // in rising order, a point closer than 1e-9 of its frequency to the one below it left out.
+// (The relative gap 1e-9 below which a point is dropped is genfilter.py's, a design choice: it only removes a root
+// frequency that coincides with a grid point or another root to rounding.)
 static std::vector<double> plot_grid(const GfDesign& d, int points) {
     std::vector<double> f = logspace(std::log10(kPlotFMin), std::log10(kMaxFreqFs * d.fs), points);
     std::vector<double> extra = root_freqs(d);
@@ -1641,6 +1852,12 @@ static std::vector<double> plot_grid(const GfDesign& d, int points) {
 // taps' sum of magnitudes counts as a null as a section's zero does. At a point on a section's zero (its numerator within 1e-9 of its coefficients' sum of magnitudes, a
 // notch's null) the level is the floor, -300 dB, and the phase and the group delay are not defined (NaN, null in the
 // JSON); the phase is unwrapped over the other points.
+// (The formulas: a section's group delay -Im(dB/B - dA/A), section_terms; the parallel group's -Im(H_p'/H_p) with
+// H_p' = sum (dB A - B dA) / A^2, the derivative of sum B/A; a symmetric FIR's real amplitude
+// sum h[n] cos(w (n - c)) and delay c (plan Section 64.1, Eq. 251); any other FIR's delay
+// c + Re(sum (n - c) h[n] e^{-i w (n - c)} / S) (Eq. 253 taken about the centre). The null tolerance 1e-9 is
+// genfilter.py's, a design choice (plan Section 64.1); the floor 1e-15 in magnitude is -300 dB, interfaces.md,
+// Section 25.4.)
 void gfd_plots(const GfDesign& d, GfPlots* out, int points) {
     double fs = d.fs;
     std::vector<double> f = plot_grid(d, points);
@@ -1724,6 +1941,7 @@ void gfd_plots(const GfDesign& d, GfPlots* out, int points) {
     for (size_t i = 0, k = 0; i < np; ++i)
         if (!null[i]) ph[i] = kept[k++];
     // the branch that puts the passband (the largest gain on the grid) within +-180 degrees
+    // (std::nearbyint rounds halves to even in the default rounding mode, as Python's round() and np.round do.)
     double turns = std::nearbyint(ph[i_ref] / (2.0 * kPi));
     for (double& v : ph) v = v - 2.0 * kPi * turns;
     out->f.resize(np);
@@ -1772,6 +1990,10 @@ static void section_roots(const GfRow& row, std::vector<GfComplex>* zr, std::vec
 // For the z-plane root r, s = sigma + j omega = fs ln r (framework_plan.md, Eq. 99): the natural frequency
 // f_n = |s| / 2 pi (Hz); Q = |s| / (-2 sigma) for a complex root left of the frequency axis, NaN otherwise; and whether
 // s is real (a plain decay, z real and positive), for which f_n = |sigma| / 2 pi is its corner.
+// (Derivation of Q: a pole pair s = -w_n / (2Q) +- i w_n sqrt(1 - 1/(4Q^2)) of s^2 + (w_n / Q) s + w_n^2 has |s| = w_n
+// and Re s = -w_n / (2Q), so Q = |s| / (-2 Re s). The map z = exp(s / fs) of plan Eq. 99 is inverted by the principal
+// logarithm, which returns the s with |Im s| <= pi fs, the one whose frequency lies within the band 0 to fs/2.
+// The tolerances 1e-9 (realness), 1e-12 (the floors) are genfilter.py's, design choices.)
 static void natural(GfComplex r, double fs, double* fn, double* q, bool* real) {
     // fs ln r as NumPy forms it, a complex product: at r = 0 it is (-inf, nan), so that f_n is infinite and s not real
     GfComplex lr = std::log(r);
@@ -1782,10 +2004,14 @@ static void natural(GfComplex r, double fs, double* fn, double* q, bool* real) {
     *q = (!*real && s.real() < -1e-12 * std::max(as, 1.0)) ? as / (-2.0 * s.real()) : NAN;
 }
 
+// (1e-12 is genfilter.ORIGIN, a design choice. zpk2sos pads with roots at exactly 0, and the roots of a section's
+// quadratic whose last coefficient is 0 come out as exact zeros, so they fall within it.)
 static const double kOrigin = 1e-12;  // |z| at or below which a root counts as z = 0 (genfilter.ORIGIN)
 
 // The roots with Im >= 0 (each conjugate pair once) as {f, q, real, n}, equal ones counted together; a root at z = 0
 // has no image in the s-plane and is left out.
+// (Two roots count as equal when their f agree within 1e-9 relative plus 1e-12 absolute and their Q within 1e-9
+// relative: genfilter.py's tolerances, design choices; repeated roots that rounding has separated fall within them.)
 static std::vector<GfRootGroup> group(const std::vector<GfComplex>& items, double fs) {
     std::vector<GfRootGroup> out;
     for (const GfComplex& r : items) {
@@ -1883,6 +2109,8 @@ void gfd_roots(const GfDesign& d, GfRoots* out) {
         br.zeros = group(pz[k], d.fs);
         out->blocks.push_back(br);
     }
+    // An FIR of L taps has L - 1 zeros (its polynomial in z^-1 has degree L - 1); they are counted, not listed
+    // (interfaces.md, Section 25.4). The parallel group's zeros are not computed (plan Section 27.3).
     out->fir_zeros = std::max(0, d.length - 1);
     out->parallel_zeros = !d.par.empty();
 }

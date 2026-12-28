@@ -29,6 +29,8 @@ static bool finite_num(yyjson_val* v, double* out) {
 }
 
 // The first `max` bytes of a UTF-8 text, cut where a character starts.
+// (A continuation byte of UTF-8 has the bit pattern 10xxxxxx, so (byte & 0xC0) == 0x80 marks one, RFC 3629,
+// Section 3; stepping back over them from position max lands on the first byte of a character, which is excluded.)
 static std::string utf8_cut(const char* s, size_t n, size_t max) {
     if (n <= max) return std::string(s, n);
     size_t k = max;
@@ -204,6 +206,11 @@ static std::string root_text(Cplx r) {
 // The roots with their conjugates matched: a root within 100 eps of its size of the real axis counts as real (as
 // scipy.signal's _cplxreal takes it), and each root above the axis needs one below it within 1e-9 of its size of its
 // conjugate; a pair is replaced by its mean and that mean's conjugate. False with the root left without a partner.
+// (Plan Section 64.3. The realness test is _cplxreal's, scipy/signal/_filter_design.py, lines 1041-1043 and 1049,
+// tag v1.18.1, with eps = 2^-52; the matching tolerance 1e-9 is a design choice, far looser than _cplxreal's
+// 100 eps, so that roots written with nine or more significant digits still pair; each root above the axis takes the
+// nearest unused one below it rather than the one at the same sorted position. Making each pair exactly conjugate
+// is what makes the sections' coefficients exactly real.)
 static bool pair_conjugates(const std::vector<Cplx>& in, std::vector<Cplx>* out, Cplx* lone) {
     const double tol = 100 * 2.220446049250313e-16;
     std::vector<Cplx> up, down;
@@ -248,6 +255,8 @@ bool coeff_realize(const CoeffSet& c, double fs, int max_sections, int max_taps,
         *why = "no design rate is given";
         return false;
     }
+    // The same rate within 1e-9 of it (plan Section 64.3), a design choice: the same coefficients at another rate
+    // move every frequency by the ratio of the rates.
     if (std::fabs(c.fs_hz - fs) > 1e-9 * fs) {
         *why = "designed for " + gfd_fmt_g(c.fs_hz, 9) + " Hz, but the stream runs at " + gfd_fmt_g(fs, 9) +
                " Hz; design it again at that rate";
@@ -272,9 +281,12 @@ bool coeff_realize(const CoeffSet& c, double fs, int max_sections, int max_taps,
                 *why = "section " + std::to_string(k + 1) + " has a0 = 0";
                 return false;
             }
+            // Dividing the row by a0 leaves the section's transfer function unchanged and gives the a0 = 1 form the
+            // engine runs (SciPy's sosfilt requires it of its rows as well).
             double a0 = r[3];
             sos->push_back({r[0] / a0, r[1] / a0, r[2] / a0, 1.0, r[4] / a0, r[5] / a0});
         }
+        // The overall gain multiplies the first numerator, as SciPy's zpk2sos places k (_filter_design.py, line 1797).
         for (int i = 0; i < 3; ++i) (*sos)[0][i] *= c.gain;
     } else if (c.form == "zpk") {
         std::vector<Cplx> z, p;
@@ -293,6 +305,7 @@ bool coeff_realize(const CoeffSet& c, double fs, int max_sections, int max_taps,
                        gfd_fmt_g(std::abs(r), 9) + "), so the filter would not be stable";
                 return false;
             }
+        // The section count zpk2sos will make, (max(zeros, poles) + 1) / 2 (_filter_design.py, line 1693).
         size_t n = (std::max(z.size(), p.size()) + 1) / 2;
         if (n > static_cast<size_t>(max_sections)) {
             *why = std::to_string(n) + " sections, more than " + std::to_string(max_sections);
@@ -318,6 +331,8 @@ bool coeff_realize(const CoeffSet& c, double fs, int max_sections, int max_taps,
         *why = "the coefficients are not finite";
         return false;
     }
+    // The sections' poles from their coefficients: an sos set is checked only here; a zpk set's poles were checked
+    // before the pairing as well, and are checked again as the sections hold them.
     if (!sos->empty()) {
         double m = gfd_max_pole(*sos);
         if (!(m < 1.0)) {
@@ -329,6 +344,8 @@ bool coeff_realize(const CoeffSet& c, double fs, int max_sections, int max_taps,
     return true;
 }
 
+// (Plan Section 64.1: the tolerance 1e-9 of the largest tap, so that coefficients printed with fewer digits still count
+// as symmetric. A single tap, or all zeros, counts as symmetric: a constant delay of 0.)
 int coeff_fir_symmetry(const std::vector<double>& h) {
     size_t n = h.size();
     double m = 0;

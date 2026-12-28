@@ -17,6 +17,11 @@
 #include "json.h"
 
 // The limits are the user's (framework_plan.md, Section 27.10).
+// (Table 52 there: the lowest high-pass corner 0.1 Hz, chosen over 0.01 Hz, whose pole error at 192 kHz is 2.9e-4
+// against 2.0e-6; the highest low-pass corner 0.45 fs, chosen over 0.40 and 0.49 fs; orders 1 to 8. The 255 taps and
+// 16 sections are the engine's limits, which the static_asserts in input_filter.cpp tie to it; 80 dB is the decay the
+// engine waits for before its second break, plan Eq. 66, t_s = ln(10^4) / (-fs ln |p_max|). 2^20 frames, about 22 s
+// at 48 kHz and 5.5 s at 192 kHz, bounds the Filters page's time responses, a design choice.)
 constexpr double kFilterMinCornerHz = 0.1;
 constexpr double kFilterMaxCornerFs = 0.45;
 constexpr int kFilterMaxOrder = 8;
@@ -84,9 +89,12 @@ bool filter_gaussian_sigma(double fc, double fs, double* sigma);
 // The step-invariant Bessel low-pass of analog corner fa (Hz) as parallel sections.
 bool filter_step_invariant_bessel(int order, double fa, double fs, std::vector<Biquad>* rows);
 // The largest pole modulus of the sections (np.roots of 1, a1, a2).
+// (By filter_design.h's poly_roots, whose closed form for degree 2 gives the same moduli as NumPy's eigenvalues to
+// rounding; a first-order row, a2 = 0, has the single pole -a1.)
 double filter_max_pole(const std::vector<Biquad>& sos);
 // The engine's filter_settle_frames: the slowest pole's decay by 80 dB, plus the FIR's length (fir_len, or the
 // Gaussian's 2 ceil(4 sigma) + 1 when fir_len is negative).
+// (Plan Eq. 66: |p_max|^n = 10^(-80/20) gives n = ln(10^4) / (-ln |p_max|) frames.)
 int64_t filter_settle_frames(const std::vector<Biquad>& sos, double sigma, const std::vector<Biquad>& par,
                              int64_t fir_len = -1);
 // The design's FIR as the engine runs it: the Gaussian's taps, the imported taps, or the two convolved; empty for none.
