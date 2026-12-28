@@ -3755,6 +3755,7 @@ Plan Section 172, a design with its cases for the user: Eqs. (568) and (569), Ta
 | `bg_subtract/vector_log_probe.sh` | performance_review.md's vectorised logarithms: on the Linux box, glibc's vector log10 and which g++ and clang++ flags make the engine's dB loop call it, compiled to assembly only. Run with `ssh USER@HOST 'sh -s' < vector_log_probe.sh`. | Probed |
 | `bg_subtract/vector_log_probe.ps1` | The same with MSVC: the vectoriser's report and the calls in the assembly for the loop as written, branch-free, and log10, log and fmax alone. Argument: `-Dir`, a scratch folder. | Probed |
 | `bg_subtract/review_vector_log.py` | The paragraph on vectorised logarithms and these rows; committed with `../dsp_comments/commit_paths.py`. Argument: the repository's root. | Historical |
+| `bg_subtract/plan_172_7_waterfall.py` | Section 172.7: the 3D waterfall does not subtract the background (forwardWaterfall and postWaterfallSlices send raw rows), the design proposed and the cases S, R and WB; this row. Argument: the repository's root. | Historical |
 
 ## The engine's dB conversion timed (`vector_log/`)
 
