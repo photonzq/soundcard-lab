@@ -14,6 +14,8 @@
 #include "zoom_coeffs.h"
 
 static const double kPi = 3.14159265358979323846;
+// 2^64 = 18446744073709551616, exact in a double (a power of two): the full turn of the lock-in's 64-bit phase words
+// (lockin.h, offset_phase), so that a phase word p stands for the angle 2 pi p / 2^64.
 static const double kTwoTo64d = 18446744073709551616.0;
 
 // ---- the decimation chain -------------------------------------------------------------------------------------------
@@ -40,7 +42,10 @@ bool zoom_chain_init(ZoomChain* c, uint32_t m, uint32_t max_in) {
         s->K = kZoomPairs[d];
         s->c = kZoomTaps[d];
         // stage j takes at most ceil(max_in / 2^j) <= (max_in >> j) + 1 inputs of a feed
+        // (Each stage keeps at most ceil(n / 2) of its n inputs, those of even index, and nested ceilings of halving
+        // equal one ceiling of the whole division, ceil(ceil(n / 2) / 2) = ceil(n / 4); the + 2 leaves one spare.)
         s->cap = (max_in >> j) + 2;
+        // L1 = L - 1 = 4K - 2: the inputs a stage keeps from one feed to the next, the history its next output needs.
         const size_t L1 = 4 * static_cast<size_t>(s->K) - 2;
         s->buf = static_cast<double*>(std::calloc(2 * (L1 + s->cap), sizeof(double)));
         if (!s->buf) {
@@ -70,6 +75,11 @@ void zoom_chain_reset(ZoomChain* c) {
 // own rate. The outputs it keeps, at its inputs of even index, go to out (polyphase: no other output is computed);
 // each adds the K symmetric pairs of inputs before it multiplies, h[2t] = h[L - 1 - 2t] = c[t], and the centre,
 // h[2K - 1] = 1/2; the zero taps are skipped. The last L - 1 inputs then move to the front. Returns the outputs.
+// The sum is y[p] = sum_t h[t] x[p - t] = x[p - (2K - 1)] / 2 + sum_{t<K} c[t] (x[p - 2t] + x[p - (L - 1) + 2t]).
+// The samples are complex, stored as (re, im) pairs of doubles, so one sample is 2 doubles: x[-2 * centre] is the
+// sample 2K - 1 before p, a -= 4 steps back by two samples (the next even tap) and b += 4 forward by two.
+// Keeping only the outputs at even p is the polyphase form of decimation by 2: the outputs dropped are never
+// computed, so the stage costs per kept output what a full filter costs per input.
 static uint32_t stage_run(ZoomStage* s, uint32_t n, uint64_t p0, double* out) {
     const uint32_t K = s->K;
     const ptrdiff_t L1 = 4 * static_cast<ptrdiff_t>(K) - 2, centre = 2 * static_cast<ptrdiff_t>(K) - 1;
@@ -106,12 +116,15 @@ uint32_t zoom_chain_feed(ZoomChain* c, const double* z, uint64_t first, uint32_t
         if (c->observe) c->observe(c->observe_ctx, j, dst, n, next);
         p0 = next;
     }
+    // After m stages p0 is in the last stage's output rate, one output per 2^m frames, so its capture index is
+    // p0 * 2^m: the outputs fall on the multiples of 2^m (zoom.h).
     *index0 = p0 << c->m;
     return n;
 }
 
 // ---- settings ---------------------------------------------------------------------------------------------------------
 
+// Eq. 376 with S = (25/32) f_out (zoom.h: the span), half = S / 2, and the top 0.47 fs (kZoomFlatShare).
 const char* zoom_band_problem(double centre_hz, double fs, uint32_t stages, char* buf, unsigned len) {
     const double fout = fs / static_cast<double>(uint64_t{1} << stages), half = 0.5 * (25.0 / 32.0) * fout;
     const double top = kZoomFlatShare * fs;
@@ -197,10 +210,17 @@ static ZoomWork* work_create(const ZoomSettings* s, double fs, uint32_t R) {
     w->half = (L - 1) / 2;
     w->R = R;
     w->recs = R / N + 2;  // the records that can be in flight at once, each its own entry
+    // (The ring holds R outputs, R / N whole records; one more may be partly overwritten and one more be filling.)
     const double fout = fs / static_cast<double>(uint64_t{1} << s->stages), rec_rate = fout / N;
+    // g records per row: the fewest that keep the rows at or below kZoomRowsPerSecond, ceil(rec_rate / 100)
+    // (interfaces.md, Section 40.1, g = ceil(f_out / (100 N))).
     w->g = rec_rate > kZoomRowsPerSecond ? static_cast<uint32_t>(std::ceil(rec_rate / kZoomRowsPerSecond)) : 1;
+    // The result's room, kZoomValues 32-bit values (results_layout.h), holds the average's L values and the record in
+    // progress's L, then per row its L values and its record's 64-bit number as two 32-bit values: L + 2.
     w->rows_cap = std::min<uint32_t>(kZoomMaxRows, (kZoomValues - 2 * L) / (L + 2));
     const double row_rate = rec_rate / w->g;
+    // The rows of the last 2 s, and one more (interfaces.md, Section 40.1), a design choice: results come at least
+    // within 50 ms of new rows (worker_pass), so 2 s of rows always reach back to the previous result.
     w->rows_publish = std::min<uint32_t>(w->rows_cap, static_cast<uint32_t>(std::ceil(2.0 * row_rate)) + 1);
     w->fft = fft_reald_create_reused(N);
     auto alloc = [](size_t n) { return static_cast<double*>(std::calloc(n, sizeof(double))); };
@@ -231,6 +251,7 @@ static ZoomWork* work_create(const ZoomSettings* s, double fs, uint32_t R) {
         sw2 += w->win[i] * w->win[i];
     }
     w->win_sum = sw;
+    // The noise bandwidth in lines, N sum w^2 / (sum w)^2 (Heinzel's NENBW, [H] Eq. 21, p. 14, cited in spectrum.cpp).
     w->enbw_bins = sw > 0.0 ? N * sw2 / (sw * sw) : 0.0;
     w->epoch = UINT64_MAX;
     w->target = s->avg_count;
@@ -254,11 +275,15 @@ static void transform(ZoomWork* w, const double* ring, uint64_t start, uint32_t 
     for (uint32_t i = n; i < w->N; ++i) w->xr[i] = w->xi[i] = 0.0;
     fft_reald_forward(w->fft, w->xr, w->fr, w->fw);
     fft_reald_forward(w->fft, w->xi, w->fi, w->fw);
+    // |Z_k|^2 / (sum w)^2: a component on line k of amplitude a (complex) reads |a|^2, the scaling of spectrum.cpp's
+    // welch_power without the one-sided doubling, since a complex record has no mirrored half (plan Eq. 377).
     const double g = 1.0 / (wsum * wsum);
     const int32_t half = static_cast<int32_t>(w->half);
     for (int32_t k = -half; k <= half; ++k) {
         const uint32_t m = static_cast<uint32_t>(k < 0 ? -k : k);
         const double ar = w->fr[2 * m], ai = w->fr[2 * m + 1], br = w->fi[2 * m], bi = w->fi[2 * m + 1];
+        // k >= 0: Z_k = A_k + i B_k = (ar + i ai) + i (br + i bi) = (ar - bi) + i (ai + br);
+        // k < 0, line N - m: Z_{N-m} = conj(A_m) + i conj(B_m) = (ar - i ai) + i (br - i bi) = (ar + bi) + i (br - ai).
         const double zr = k >= 0 ? ar - bi : ar + bi, zi = k >= 0 ? ai + br : br - ai;
         P[k + half] = (zr * zr + zi * zi) * g;
     }
@@ -266,6 +291,10 @@ static void transform(ZoomWork* w, const double* ring, uint64_t start, uint32_t 
 
 // dBFS in the power scaling of RES_SPECTRUM: 10 log10(2 P), so that a full-scale sine on a line reads 0 dBFS; -300 for
 // no power.
+// (The tap is z = sqrt(2) x exp(-i theta), plan Eq. 370 (lockin.cpp). A sine x = A cos(theta + phi) at the centre gives
+// z = (A / sqrt(2)) (exp(i phi) + exp(-i (2 theta + phi))); the half-bands remove the second term, and the line at the
+// centre reads P = |A / sqrt(2)|^2 = A^2 / 2, as welch_power reads a real sine. 2 P = A^2 is 1 for A = 1, a full-scale
+// sine: 0 dBFS. The -300 dBFS for a line without power is a design choice, plan Section 99.12.)
 static float db_of(double p) {
     return p > 0.0 ? static_cast<float>(10.0 * std::log10(2.0 * p)) : -300.0f;
 }
@@ -298,6 +327,9 @@ static void publish(Zoom* z, ZoomWork* w, uint32_t state, uint64_t first_out, ui
     }
     const uint32_t N = z->set.points, m = z->set.stages;
     const double fout = z->fs / static_cast<double>(uint64_t{1} << m), df = fout / N;
+    // span: a record's N outputs cover N 2^m capture frames. Record q's first output lies at first_out + q span and
+    // its last at first_out + (q + 1) span - 2^m; each output stands for the input tau frames earlier (zoom.h), and
+    // end_index is one past the last, hence the - tau and + 1 below.
     const uint64_t tau = z->chain.tau, span = static_cast<uint64_t>(N) << m;
     b->kind = RES_ZOOM;
     b->channels = 1;
@@ -326,6 +358,7 @@ static void publish(Zoom* z, ZoomWork* w, uint32_t state, uint64_t first_out, ui
     b->cross_form = 0;
     b->cross_a = b->cross_b = 0;
     b->hop = N;
+    // The records follow one another without overlap (hop = N), so each counts as one independent record.
     b->equivalent_segments = w ? static_cast<double>(w->count) : 0.0;
     ZoomResultInfo info = {};
     info.generation = z->generation;
@@ -345,6 +378,9 @@ static void publish(Zoom* z, ZoomWork* w, uint32_t state, uint64_t first_out, ui
     info.flags = (w && w->avg_clipped ? 1u : 0u) | (w && w->prog_ok && w->prog_clipped ? 2u : 0u) |
                  (w && w->prog_ok ? 4u : 0u);
     info.tau = tau;
+    // Byte 152 of the buffer header is where every result kind keeps its own information (results_layout.h, "RES_ZOOM
+    // metadata at byte 152 of ResultBuffer", with static_assert(sizeof(ZoomResultInfo) == 96) "within the 104 bytes
+    // from byte 152"; interfaces.md, Sections 30.2 and 40.1).
     std::memcpy(reinterpret_cast<uint8_t*>(b) + 152, &info, sizeof(info));
     results_publish(z->res, z->slot, b);
 }
@@ -405,6 +441,8 @@ static bool worker_pass(Zoom* z, ZoomWork* w, bool update_due, bool rows_may_go)
     const uint32_t N = w->N, L = w->L;
     const uint64_t completed = wr / N;
     // records whose first output the writer has overwritten are lost; a row being gathered across them is dropped
+    // (The ring holds the outputs wr - R .. wr - 1; record q starts at output q N, so it is whole while q N >= wr - R,
+    // and the oldest whole record is q_min = ceil((wr - R) / N).)
     if (completed > w->done && wr > w->R) {
         const uint64_t q_min = (wr - w->R + N - 1) / N;
         if (w->done < q_min) {
@@ -417,6 +455,9 @@ static bool worker_pass(Zoom* z, ZoomWork* w, bool update_due, bool rows_may_go)
     while (w->done < completed) {
         const uint64_t q = w->done, start = q * N;
         transform(w, z->ring, start, N, w->win, w->win_sum, w->P);
+        // The copy is checked after it is made, as a sequence lock is: the fence keeps the reads of the ring before
+        // the loads of epoch and written below, and if the writer has since passed start + R, the copy may hold
+        // newer outputs and is counted as lost.
         std::atomic_thread_fence(std::memory_order_acquire);
         if (z->epoch.load(std::memory_order_acquire) != e) return false;  // a reset meanwhile: the next pass restarts
         const uint64_t w2 = z->written.load(std::memory_order_acquire);
@@ -457,6 +498,7 @@ static bool worker_pass(Zoom* z, ZoomWork* w, bool update_due, bool rows_may_go)
     // a result at the update rate, and within 50 ms of new records, rows or a change, so that the rows a result holds
     // (those of the last 2 s) always reach back to the previous result
     if (!update_due && !(w->pending && rows_may_go)) return false;
+    // (The minimum of 16 outputs is a design choice, plan Section 99.12.)
     // the record in progress: the outputs since the last completed record, from 16 on. It is transformed again only
     // when an output or a reset came since its last transform (plan Section 99.14): at a large m an output comes far
     // more seldom than an update. Meanwhile its line powers stand and only its clipping mark is read again; a change of
@@ -482,6 +524,8 @@ static bool worker_pass(Zoom* z, ZoomWork* w, bool update_due, bool rows_may_go)
                 if (z->epoch.load(std::memory_order_acquire) == e && w2 - pstart <= w->R) {
                     for (uint32_t k = 0; k < L; ++k) w->prog_db[k] = db_of(w->P[k]);
                     const double fout = z->fs / static_cast<double>(uint64_t{1} << z->set.stages);
+                    // The window spans n outputs, so its noise bandwidth is NENBW(n) = n s2 / s1^2 bins of
+                    // f_out / n each ([H] Eqs. 21 and 22, cited in spectrum.cpp), whatever the zero padding to N.
                     w->prog_enbw_hz = n * s2 / (s1 * s1) * fout / n;
                     w->prog_clipped =
                         w->rec_clip[completed % w->recs].load(std::memory_order_acquire) == completed + 1;
@@ -507,6 +551,8 @@ static void worker_main(Zoom* z) {
     std::unique_lock<std::mutex> lk(z->mu);
     while (!z->quit) {
         const auto now = clock::now();
+        // The worker wakes at most 50 ms apart (a design choice, plan Section 99.10 and interfaces.md, Section 40.1),
+        // which the ring's quarter-second margin covers five times over (ring_size).
         const auto until = std::min(next_update, now + std::chrono::milliseconds(50));
         z->cv.wait_until(lk, until, [z] { return z->quit || z->wake; });
         if (z->quit) break;
@@ -529,6 +575,9 @@ static void worker_main(Zoom* z) {
 
 // ---- the zoom ---------------------------------------------------------------------------------------------------------
 
+// The ring: at least 2 N outputs, and N more than a quarter of a second of outputs (0.25 fout), rounded up to a power
+// of two so that an index is reduced by a mask (zoom.h; plan Section 99.10). 0.25 s is a design choice, five of the
+// worker's 50 ms wakes.
 static uint32_t ring_size(uint32_t N, double fout) {
     const double need = std::max(2.0 * N, N + std::ceil(0.25 * fout));
     uint32_t r = 1;
@@ -631,6 +680,8 @@ void zoom_average(Zoom* z, ZoomAverageAction a) {
 // worker told by a new epoch; the reference's marks as they are now.
 static void do_reset(Zoom* z, const LockinBank* k, uint64_t first) {
     zoom_chain_reset(&z->chain);
+    // 2 tau = sum_j (L_j - 1) 2^j frames is the chain's whole impulse response (plan Eq. 375): an output at or past
+    // first + 2 tau depends on no input from before the reset, when the stages held zeros.
     z->valid_from = first + 2 * z->chain.tau;
     z->counting = false;
     z->w_local = 0;
@@ -708,6 +759,10 @@ void zoom_feed(Zoom* z, const LockinBank* k) {
         z->clip_until = until;
     }
     // a phase offset set since the reset turns the product; turned back by the difference (zoom.h)
+    // The tap is z = sqrt(2) x exp(-i theta) with theta = h P - offset_phase (lockin.cpp, the product written into
+    // tap->buf), so z carries exp(+i offset_phase): an offset changed from ref to cur multiplies z by
+    // exp(i (cur - ref)), and multiplying by exp(i (ref - cur)) undoes it. The difference of the 64-bit phase words,
+    // taken as a signed 64-bit integer, is the shorter turn, in [-pi, pi), scaled by 2 pi / 2^64.
     const double* zin = t->buf;
     const uint32_t n = static_cast<uint32_t>(t->n);
     if (t->offset_phase != z->ref_offset) {

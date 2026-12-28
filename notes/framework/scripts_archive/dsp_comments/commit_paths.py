@@ -4,7 +4,9 @@ matches `*.cmd` or `*.bat` would need CRLF and is refused), written as a blob an
 HEAD; the commit is made from that index with HEAD as its parent, and main moves to it only if main is still at that
 HEAD. A file given after --insert-only (a file other sessions also write, such as the scripts index) is refused
 unless its change from HEAD is insertions alone. A file holding a NUL byte is refused (a stale read). Then the same
-blobs are set in the repository's own index, so that these paths show as unchanged.
+blobs are set in the repository's own index, so that these paths show as unchanged; if another git process holds the
+index's lock, that step is skipped with a warning (the commit is made either way), and each committed blob is checked
+against the file.
 Usage: commit_paths.py ROOT MESSAGE_FILE NAME EMAIL [--insert-only PATH ...] -- PATH ...
 """
 import difflib
@@ -55,8 +57,14 @@ def main():
     commit = git(root, "commit-tree", tree, "-p", head, "-F", message_file, env=cenv).decode().strip()
     git(root, "update-ref", "-m", "commit (commit_paths.py)", "refs/heads/main", commit, head)
     os.remove(index)
+    # the repository's own index: another git process (the app's status, another session) may hold its lock, and then
+    # these paths only show as changed until the index is updated again; the commit itself is done, so this is a warning
     for p, blob in blobs.items():
-        git(root, "update-index", "--add", "--cacheinfo", f"100644,{blob},{p}")
+        r = subprocess.run(["git", "--no-optional-locks", "update-index", "--add", "--cacheinfo",
+                            f"100644,{blob},{p}"], cwd=root, capture_output=True)
+        if r.returncode != 0:
+            print(f"warning: the repository's index was not updated ({r.stderr.decode(errors='replace').strip()[:120]})")
+            break
     # verify: each committed blob equals the file as Python reads it
     for p in paths:
         committed = git(root, "show", f"{commit}:{p}")

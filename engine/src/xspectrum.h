@@ -8,11 +8,32 @@
 //   H2 = G_yy / G_yx          unbiased by noise on x
 //   coherence = |G_xy|^2 / (G_xx G_yy), between 0 and 1: the fraction of y's power that is linear in x
 //
+// Source of the three estimators, with x the analyser's channel A and y its channel B: H. Herlufsen, "Dual Channel
+// FFT Analysis (Part I)", Bruel & Kjaer Technical Review No. 1-1984, from p. 3 (Bruel & Kjaer's own PDF,
+// https://www.bksv.com/media/doc/bv0013.pdf, also kept by the Internet Archive):
+//   - the cross spectrum S_AB(f) = E[A*(f) B(f)], Eq. (2.7), p. 9, the conjugate on the input as in G_xy = conj(X) Y
+//     here, and the one-sided G = 2 S for f > 0 and S at f = 0, Eqs. (2.8) and (2.9), p. 10;
+//   - the coherence gamma^2(f) = |G_AB(f)|^2 / (G_AA(f) G_BB(f)), p. 16, and, with noise n(t) on the output only,
+//     gamma^2 = G_VV / G_BB, Eq. (4.15), p. 30, the share of the output's power linearly related to the input
+//     ("Coherent Power = gamma^2(f) G_BB(f)", p. 30);
+//   - H1 = G_AB / G_AA, Eq. (4.4), and H2 = G_BB / G_BA, Eq. (4.7), both p. 27, with H1 / H2 = gamma^2, Eq. (4.8);
+//   - noise on the output (Section 4.2, p. 29): H1 is unbiased, Eq. (4.12), while H2 = H (1 + G_NN / G_VV)
+//     overestimates, Eq. (4.13); noise on the input (Section 4.3, pp. 31-32): H1 = H / (1 + G_MM / G_UU)
+//     underestimates, Eq. (4.16), while H2 is unbiased, Eq. (4.17).
+// The coherence is the formula of SciPy 1.18.1, scipy/signal/_spectral_py.py, coherence, line 2041,
+// Cxy = np.abs(Pxy)**2 / Pxx / Pyy, with Pxx, Pyy from welch and Pxy from csd (lines 2033-2039). It is computed from
+// averages: with a single segment it is 1 at every bin whatever the signals, and its bias falls as the equivalent
+// count of segments grows.
+//
 // The caller aligns x with y to a whole frame (the output index n_out = n_in - Delta, plan Eq. 14) and passes the
 // remaining fraction of Delta, or any known delay, to xspec_response, which removes it as a linear phase. With a
 // periodic stimulus of period nfft (periodic noise or a multitone, generator.h) use the rectangular window and
 // hop = nfft: every segment then holds whole periods and there is no leakage. The window, the transforms and the
 // averages are in double precision.
+// (Why no leakage: a signal of period N is a sum of exp(i 2 pi k n / N) with whole k, and the rectangular window's
+// transform over N samples is zero at every other whole bin, so each component lands in its own bin alone; Heinzel's
+// report, [H] in spectrum.cpp, Section C.1, p. 30, gives the rectangular window's first zero at 1.00 bin. The
+// response y of a linear system to it is periodic too once its transient has died away.)
 #pragma once
 
 #include <cstdint>
@@ -53,5 +74,8 @@ inline uint32_t xspec_bins(const XSpectrum* s) { return s->cfg.nfft / 2 + 1; }
 
 // Per bin: H1 (re, im pairs, 2 * bins values), H2 (same), the coherence, and the one-sided power spectral densities
 // of x and y in FS^2/Hz. Any pointer may be null. delay_frames is removed: H is multiplied by exp(+2 pi i f d / fs).
+// (By the DFT's shift theorem, a y that lags x by d frames carries the factor exp(-2 pi i f d / fs) in every
+// cross-spectrum G_xy, f = k fs / nfft at bin k; multiplying by its inverse leaves the response without the delay.
+// J. O. Smith III, "Mathematics of the DFT", 2nd ed., section "Shift Theorem", cited in spectrum.h.)
 void xspec_response(const XSpectrum* s, double delay_frames, double* h1, double* h2, double* coherence, double* gxx,
                     double* gyy);

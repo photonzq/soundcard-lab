@@ -74,6 +74,38 @@ def main(root):
 // Stage d from the chain's end (d = 0 the last; a stage further from the end takes d = 7's) has length L = 4K - 1 and
 // nonzero taps h[2i] = c[i] for i = 0 .. K - 1, mirrored, h[L - 1 - 2i] = c[i], and the centre h[2K - 1] = 1/2 (not
 // stored). Every value is printed with 17 significant digits, which gives the script's double back exactly.
+//
+// How to regenerate and check the table. The design, zoom_design_numbers.py, halfband_equiripple_taps(d, 160.0), for
+// each d = 0 .. 7: the pass edge as a share of the stage's input rate is fp = (S / 2) / 2^(d + 1) with S = 25/32 (the
+// protected span as a share of the final output rate; zoom.h); starting at K = 2, it calls
+//     g = scipy.signal.remez(2K, [0, 2 fp], [1], fs=1.0, grid_density=max(16, int(4 / fp)))
+// forms h with h[0::2] = g / 2 and h[2K - 1] = 1/2, evaluates |H| with scipy.signal.freqz(h, worN=2^17, fs=1.0), and
+// increases K by 1 until the smallest rejection over f >= 0.5 - fp reaches 160 dB; c[i] = h[2i] = g[i] / 2. The
+// denser grid for small fp is the script's own choice ("the default 16 points per tap leaves fewer than one extremal
+// frequency per point in the band of a stage far from the end"). Run with SciPy 1.18.1 and NumPy 2.3.5, the design
+// gives every value below bit for bit, with the lengths 95, 31, 19, 15, 11, 11, 7, 7 of plan Table 225 and the
+// deviations and rejections printed with each array; research_records/zoom/zoom_coefficients.txt holds the
+// script's record of the same. scipy.signal.remez is SciPy's Parks-McClellan exchange (SciPy 1.18.1,
+// scipy/signal/_fir_filter_design.py, remez, lines 780-952, BSD-3-Clause), whose docstring cites J. H. McClellan
+// and T. W. Parks, "A unified approach to the design of optimum FIR linear-phase digital filters", IEEE Transactions
+// on Circuit Theory 20(6), 697-701 (1973), https://doi.org/10.1109/TCT.1973.1083764, and J. H. McClellan, T. W.
+// Parks and L. R. Rabiner, "A computer program for designing optimum FIR linear phase digital filters", IEEE
+// Transactions on Audio and Electroacoustics 21(6), 506-526 (1973), https://doi.org/10.1109/TAU.1973.1162525
+// (lines 836-842).
+//
+// Why the construction gives a half-band filter (P. P. Vaidyanathan and T. Q. Nguyen, "A 'trick' for the design of
+// FIR half-band filters", IEEE Transactions on Circuits and Systems 34(3), 297-300 (1987),
+// https://doi.org/10.1109/TCS.1987.1086124; plan Section 99.4, Eq. 373, [A19]). G is symmetric and of even length 2K
+// (a type II linear-phase filter), so G(e^{{i theta}}) = e^{{-i theta (2K-1)/2}} A(theta) with a real amplitude
+// A(theta) = 2 sum_{{n<K}} g[n] cos((K - 1/2 - n) theta). Each cosine has a half-integer factor, so
+// A(2 pi - theta) = -A(theta), and A(pi) = 0: the response is zero at half its rate whatever the design, and remez
+// fits A to 1 on the single band [0, 2 fp] of the rate alone. Then H(e^{{i w}}) = (e^{{-i (2K-1) w}} + G(e^{{2iw}})) / 2
+// = e^{{-i (2K-1) w}} (1 + A(2w)) / 2, a linear phase of delay 2K - 1 = (L - 1)/2 samples and the amplitude
+// A_H(w) = (1 + A(2w)) / 2, for which A_H(w) + A_H(pi - w) = (1 + A(2w) + 1 + A(2 pi - 2w)) / 2 = 1: symmetric
+// about a quarter of the rate. With angles in radians per sample and the pass edge w_p = 2 pi fp: where
+// |A - 1| <= delta on [0, 2 w_p], A_H lies within delta / 2 of 1 on [0, w_p] and within delta / 2 of 0 on
+// [pi - w_p, pi], with equal ripple in both bands. Every tap of H at an even, nonzero distance from the centre is
+// zero, because G(z^2) has only even powers of z and the centre term z^-(2K-1) is odd.
 #pragma once
 
 #include <cstdint>

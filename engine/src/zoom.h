@@ -12,6 +12,10 @@
 // polyphase form), skips its zero taps and adds each symmetric pair of inputs before it multiplies: K + 1 multiplies per
 // real output for a stage of length 4K - 1. Everything is in double precision. The outputs fall at the capture indices
 // that are multiples of 2^m, and each stands for the input at its index less tau = sum_j (L_j - 1) / 2 2^j (Eq. 375).
+// (Why a half-band, why these lengths and how the taps were made: zoom_coeffs.h. Why tau: a symmetric FIR of length
+// L delays by (L - 1)/2 of its own input samples, and stage j's input samples are 2^j frames apart, so the stages'
+// delays add to tau frames; plan Section 99.4. Why K + 1 multiplies: of the 4K - 1 taps only the 2K at even
+// positions and the centre are nonzero, and the 2K even ones are K mirrored pairs, h[2i] = h[L - 1 - 2i].)
 // A reset (a new setting, a break in the data, a new reference, a reference that went missing, the band leaving the
 // input's band) clears every stage and drops the outputs of the first 2 tau frames, the whole impulse response, so that
 // every output counted was computed from input after the reset alone. The memory is allocated when the zoom is set.
@@ -27,9 +31,25 @@
 // of outputs, so that a completed record is whole when the worker reads it; one overwritten before is counted as lost
 // (zoom_lost) and the caller logs it. Where records complete faster than 100 a second, consecutive records are
 // averaged (power) into one row, as the main page's spectrogram does above 100 rows a second.
+// (The ring's quarter of a second is a margin of five of the worker's 50 ms wakes, so that a record that has just
+// completed is still whole while the next one fills and while the worker wakes to read it: a design choice, plan
+// Section 99.10. The 100 rows a second follow the spectrogram's rule, interfaces.md, Section 8.)
+//
+// The span. L - 1 = 25 N / 32 line spacings of f_out / N cover S = 25/32 f_out, the share of the output rate that the
+// half-bands keep flat and protected (zoom_coeffs.h). It is the share an FFT analyser of HP's shows: the 35670A
+// displays at most 1600 lines over at most 102.4 kHz in one-channel mode (Keysight, 35670A Dynamic Signal Analyzer
+// data sheet 5966-3064E, p. 4, "Spans 195.3 mHz to 102.4 kHz", "Minimum resolution 122 uHz (1600 line display)", with
+// its footnote "Show all lines mode allows display of up to 131.1 ... kHz", "not alias protected"), sampling at
+// 262 144 Hz in that mode (Agilent 35670A Service Guide 35670-90066, p. 1-9, "Sampling period 1 channel mode ...
+// (1/262144 Hz)"), so 102.4 kHz / (262.144 kHz / 2) = 0.78125 = 25/32, and 1600 of the 2048 lines up to half the
+// sampling rate are shown (plan Section 99.3).
 //
 // The transform of N complex points is two real ones of fft.h: the real and the imaginary parts apart, joined as
 // Z_k = A_k + i B_k and Z_{N-k} = conj(A_k) + i conj(B_k). The plan is fft_reald_create_reused(N), from the wisdom
+// (The join: the transform is linear, so Z = DFT(x_r) + i DFT(x_i) = A + i B at every k; fft.h returns A and B for
+// k = 0 .. N/2 only, and for real signals A_{N-k} = conj(A_k) and B_{N-k} = conj(B_k), the Hermitian symmetry of a
+// real signal's DFT, J. O. Smith III, "Mathematics of the DFT", section "Symmetry", cited in fft.h, which gives the
+// second form.)
 // (fft_wisdom measures every power of two from 16 to 1048576; framework_plan.md, Section 98), estimated without it;
 // nothing is measured while the engine runs.
 //
@@ -51,6 +71,16 @@
 #include "lockin.h"
 #include "spectrum.h"
 
+// The limits, with their sources. m = 1 .. 20 and N = 128 .. 16384 (25 N / 32 = 100 .. 12 800 line spacings) are the
+// user's choices (plan Sections 99.8 and 99.9, item 3). kZoomChunk bounds the tap's buffer (2 x 4096 doubles, 64 KiB)
+// and the chain's per-feed arrays; kZoomMaxRows (256) and kZoomRowsPerSecond (100, interfaces.md, Section 8, as the
+// spectrogram) bound a result's rows; kZoomMinRate and kZoomMaxRate bound the update rate the window sends
+// (interfaces.md, Section 40.2, "the updates a second (0.1 to 30)"). These are design choices.
+// kZoomFlatShare: the top of the flat band of the Scarlett 2i2's converter, the CS5381, whose decimation filter is
+// flat within -0.1 dB from 0 to 0.47 Fs in its single-speed mode, 2 kHz to 54 kHz (Cirrus Logic, CS5381 data sheet
+// DS563F3, October 2021, "Digital Filter Characteristics", p. 7; plan Section 26 and Eq. 376). The same table gives
+// 0.45 Fs in double-speed mode (50 kHz to 108 kHz) and 0.24 Fs in quad-speed mode (100 kHz to 216 kHz), so at 96 and
+// 192 kHz the band rule below is wider than that converter's flat band.
 constexpr uint32_t kZoomMinStages = 1, kZoomMaxStages = 20;     // m (plan Section 99.9, item 3)
 constexpr uint32_t kZoomMinPoints = 128, kZoomMaxPoints = 16384;  // N, a power of two: 100 to 12 800 lines
 constexpr uint32_t kZoomMaxLines = kZoomMaxPoints / 32 * 25 + 1;  // L = 25 N / 32 + 1 lines in the span
@@ -120,6 +150,8 @@ inline uint32_t zoom_lines(uint32_t N) { return N / 32 * 25 + 1; }
 const char* zoom_settings_problem(const ZoomSettings* s, double fs);
 // The band rule, Eq. (376): S/2 < f_z < 0.47 fs - S/2 for S = 25/32 f_out; null, or a short reason, with the band and
 // its limits written into buf when buf is not null.
+// (Below, the band would reach 0 Hz, where the input's negative frequencies, shifted down with the rest, fold in;
+// above, it would reach the converter's own transition band; plan Section 99.4.)
 const char* zoom_band_problem(double centre_hz, double fs, uint32_t stages, char* buf, unsigned len);
 
 // ---- the zoom -----------------------------------------------------------------------------------------------------------
@@ -174,6 +206,9 @@ struct Zoom {
     struct ZoomWork* w;       // the worker's own buffers (zoom.cpp)
 };
 
+// 5 ms = 5 000 000 ns, a design choice equal to the period within which the command thread, which also runs the
+// analysis, must poll (interfaces.md, Section 11, item 2: "call live_poll(&live) at least every 5 ms"); the console's
+// line for it is in interfaces.md, Section 40.1.
 constexpr uint64_t kZoomStallNs = 5000000;  // a feed longer than 5 ms is reported (zoom_take_stall)
 
 // Make a zoom with the setting s (zoom_settings_problem must accept it), its chain and ring for the stream's rate fs,

@@ -19,6 +19,8 @@ const char* corr_settings_problem(const CorrSettings* s, uint32_t in_channels, c
     if (s->nfft < kCorrMinPoints || s->nfft > kCorrMaxPoints || (s->nfft & (s->nfft - 1)) != 0)
         return say("record length out of range");
     // the overlap at most 31/32, as the spectrum's (spectrum.h, kWelchMaxOverlap): the hop at least nfft/32
+    // (nfft is a power of two of at least 1024 here, so nfft / 32 is exact and equals welch_hop_from_overlap's hop
+    // at the overlap 31/32.)
     if (s->hop == 0 || s->hop > s->nfft || s->hop < s->nfft / 32) return say("overlap out of range");
     if (s->estimator != CORR_CIRCULAR && s->estimator != CORR_LINEAR) return say("estimator out of range");
     if (s->average != AVG_LINEAR && s->average != AVG_EXPONENTIAL && s->average != AVG_NONE)
@@ -104,6 +106,13 @@ Corr* corr_create(const CorrSettings* s, double fs, uint32_t in_channels) {
     if (ok && s->estimator == CORR_CIRCULAR) {
         // Hann, and its circular autocorrelation over its value at lag 0: the windowed records' correlation is the
         // signals' times this, which the plain form divides out (framework_plan.md, Section 101.3)
+        // How it is computed: by the correlation theorem (Smith, "Mathematics of the DFT", section
+        // "Cross-Correlation", cited in xcorr.cpp) the inverse transform of |W_k|^2 is the circular autocorrelation
+        // c[j] = sum_i w[i] w[(i + j) mod n]; dividing by c[0] = sum w^2 gives 1 at lag 0. This is the circular
+        // counterpart of Boersma's r_w(tau) (correlation.h; his Eq. 8 gives it in closed form for the linear case).
+        // For a stationary signal of correlation r(j), the windowed record's expected circular correlation is
+        // sum_i w[i] w[i + j] E x[i] x[i + j] = r(j) c[j] wherever the wrapped products (i + j >= n), which meet
+        // samples from another time, carry little window weight, so the division leaves r(j) (plan Section 91.2).
         c->window = static_cast<double*>(std::malloc(n * sizeof(double)));
         c->wcorr = static_cast<double*>(std::malloc(n * sizeof(double)));
         ok = c->window && c->wcorr && window_fill_d(WIN_HANN, n, c->window);
@@ -114,6 +123,7 @@ Corr* corr_create(const CorrSettings* s, double fs, uint32_t in_channels) {
                 c->spec[2 * k + 1] = 0.0;
             }
             fft_reald_inverse(c->fft, c->spec, c->wcorr);
+            // (1.0 only guards the division; Hann's c[0] = sum w^2 = 3n/8 is never 0 for the lengths allowed.)
             const double w0 = c->wcorr[0] > 0.0 ? c->wcorr[0] : 1.0;
             for (uint32_t i = 0; i < n; ++i) c->wcorr[i] /= w0;
         }
@@ -141,6 +151,8 @@ Corr* corr_create(const CorrSettings* s, double fs, uint32_t in_channels) {
     // The square of the overlap correlation of records j hops apart, for the equivalent count, as the spectrum's
     // (spectrum.h; [H] Eq. 27 in spectrum.cpp): OC(d) = sum_i w[i] w[i + d] / sum_i w[i]^2, the record's own weights
     // (Hann, or the plain record for the linear estimator).
+    // For the linear estimator every weight is 1 (the zero padding adds no samples of the signal), so
+    // sum_i w[i] w[i + d] is the count of shared samples, n - d, and sum_i w[i]^2 = n: OC(d) = 1 - d/n.
     c->ovl_lags = (n - 1) / s->hop;
     if (c->ovl_lags > kOverlapLagsMax) c->ovl_lags = kOverlapLagsMax;
     if (ok && c->ovl_lags > 0) {
@@ -210,6 +222,8 @@ bool corr_set_offset(Corr* c, bool known, double delta_frames) {
     c->offset_frac = c->offset - whole;
     if (c->rot != nullptr) {
         // The output's frames read from n - floor(Delta); the fraction delays them by f more, X_k exp(-i 2 pi k f / M)
+        // (the shift theorem, DFT_k[x(n - f)] = exp(-i 2 pi k f / M) X(k); spectrum.h cites it. For a fraction of a
+        // frame it is exact for components on the transform's bins and approximate between them.)
         const uint32_t bins = c->M / 2 + 1;
         const double step = -2.0 * kPi * c->offset_frac / c->M;
         for (uint32_t k = 0; k < bins; ++k) {
@@ -240,6 +254,8 @@ static void process_record(Corr* c) {
             for (uint32_t i = 0; i < n; ++i) mean += g.rec[i];
             mean /= n;
         }
+        // The record's energy, the sum of its squared (windowed) samples, is its correlation's value at lag 0; its
+        // average, epow, is what corr_rows normalises by.
         double energy = 0.0;
         for (uint32_t i = 0; i < n; ++i) {
             const double v = (g.rec[i] - mean) * (c->window != nullptr ? c->window[i] : 1.0);
@@ -474,6 +490,15 @@ void corr_rows(Corr* c, float* values) {
             // https://github.com/LCAV/pyroomacoustics/blob/master/pyroomacoustics/experimental/localization.py, which
             // divides the two spectra of a single record by their magnitudes before multiplying them. For one record
             // that equals G_ab / |G_ab|; it averages nothing and does not guard empty bins.
+            // The counterpart's precise place: pyroomacoustics v0.11.1 (MIT licence), the file above at the tag
+            // https://github.com/LCAV/pyroomacoustics/blob/v0.11.1/pyroomacoustics/experimental/localization.py,
+            // function tdoa, lines 96-169: it names Knapp and Carter as its reference (lines 114-117), divides
+            // X1 /= |X1| and X2 /= |X2| (lines 152-154) and transforms X1 * conj(X2) back (line 156), the conjugate on
+            // the second signal, so its lag has the opposite sign to this code's conj(X_a) X_b. Knapp and Carter's
+            // DOI is https://doi.org/10.1109/TASSP.1976.1162830 (IEEE Transactions on Acoustics, Speech, and Signal
+            // Processing 24(4), 320-327, August 1976). The floor 1e-12 of the largest magnitude is a design choice
+            // (plan Section 51.9, Table 102); it lies about four orders of magnitude above double precision's relative
+            // rounding, 2^-53 = 1.1e-16, so bins that hold only rounding are zeroed rather than given a random phase.
             double big = 0.0;
             for (uint32_t k = 0; k < bins; ++k) {
                 c->buf[k] = std::hypot(row.acc[2 * k], row.acc[2 * k + 1]);
@@ -491,6 +516,8 @@ void corr_rows(Corr* c, float* values) {
         // buf[j] = (1/M) sum_k S_k exp(+2 pi i k j / M): the averaged sum over n of x_a[n] x_b[n + j], j modulo M
         fft_reald_inverse(c->fft, c->spec, c->buf);
         // the plain form over the square root of the mean record energies (each record's sum at lag 0, by Parseval)
+        // (The normalisation of plan Eq. 527, rho_ab = r_ab(tau) / sqrt(r_aa(0) r_bb(0)): a correlation coefficient,
+        // at most 1 in magnitude by the Cauchy-Schwarz inequality; 1.0 below only guards a signal that is all zero.)
         double norm = autoc ? c->sig[row.sa].epow : std::sqrt(c->sig[row.sa].epow * c->sig[row.sb].epow);
         if (!(norm > 0.0)) norm = 1.0;
         for (uint32_t i = 0; i < lags; ++i) {
@@ -503,6 +530,9 @@ void corr_rows(Corr* c, float* values) {
                     const double count = static_cast<double>(n) - static_cast<double>(lag < 0 ? -lag : lag);
                     v = v * n / (count * norm);
                 } else {
+                    // Boersma's division by the window's correlation (correlation.h), floored at 0.001 so that the
+                    // edge of the row, where Hann's circular correlation becomes small, is not divided by nearly 0;
+                    // the floor is a design choice whose effect plan Section 91.2 works out (Eqs. for h_e and G_e).
                     v = v / norm / (c->wcorr[j] > 1e-3 ? c->wcorr[j] : 1e-3);
                 }
             }

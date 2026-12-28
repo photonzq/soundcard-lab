@@ -22,6 +22,23 @@
 //     products (Eq. 527).
 // Each signal is transformed once a record, whatever the number of entries using it.
 //
+// The sources of the two estimators:
+//   - Dividing the correlation of a windowed record by the window's own correlation is P. Boersma, "Accurate
+//     short-term analysis of the fundamental frequency and the harmonics-to-noise ratio of a sampled sound",
+//     Proceedings of the Institute of Phonetic Sciences, University of Amsterdam, 17, 97-110 (1993), no DOI,
+//     https://www.fon.hum.uva.nl/paul/papers/Proceedings_1993.pdf: Section 2, "Windowing and the lag domain", Step 3,
+//     Eq. (8), p. 99 (the normalised autocorrelation of a Hanning window) and Eq. (9), p. 100,
+//     r_x(tau) ~ r_a(tau) / r_w(tau), "we divide the autocorrelation r_a(tau) of the windowed signal by the
+//     autocorrelation r_w(tau) of the window". Boersma pads with zeros and so divides linear correlations, and shows
+//     the result only up to half the window length (his Fig. 1, p. 100); the circular estimator here divides circular
+//     ones, whose lags beyond nfft/4 would hold too many wrapped products, hence its row of -nfft/4 .. nfft/4
+//     (framework_plan.md, Sections 91.2 and 145.4).
+//   - The linear estimator's division by nfft - |tau| makes each lag the mean of its products, the "adjusted"
+//     estimator that statsmodels computes (statsmodels 0.14.6, statsmodels/tsa/stattools.py, acovf, lines 396-531,
+//     BSD-3-Clause: "adjusted : bool ... If True, then denominators is n-k, otherwise n", lines 404-405; the divisors
+//     at lines 510-512, and the same zero-padded FFT, at least 2 n + 1 points, at lines 519-524). Padding the record
+//     of nfft frames to M = 2 nfft >= 2 nfft - 1 points keeps the circular correlation from wrapping (xcorr.cpp).
+//
 // The average (framework_plan.md, Section 145.7): each autocorrelation keeps the average of |X_a|^2, each pair that of
 // G_ab = conj(X_a) X_b (with b inverted, its negative), and each signal the average of its record energy sum(x^2)
 // (under the window for the circular estimator), all with the same weights: the mean of the records since the start
@@ -34,6 +51,10 @@
 // root of the two signals' mean record energies, so that one signal on both reads 1 at its lag and every
 // autocorrelation reads exactly 1 at lag 0; or the phase transform (a pair's phat): G_ab / |G_ab| transformed back, not
 // divided, a pure delay reading 1 at its lag once the records are many. Positive lags: b later than a.
+// (The phase transform is the GCC-PHAT weighting of C. H. Knapp and G. C. Carter, cited in correlation.cpp at
+// corr_rows. A pure delay b[n] = a[n - d] makes each record's product conj(X_a) X_b = |X_a|^2 exp(-i 2 pi k d / M),
+// so the average divided by its magnitude tends to exp(-i 2 pi k d / M), whose inverse transform is 1 at lag d and 0
+// elsewhere; plan Section 101.3, Eq. 405.)
 //
 // Threading: the engine's processing thread makes every call; nothing here blocks. The memory is allocated by
 // corr_create.
@@ -48,12 +69,20 @@
 
 constexpr uint32_t kCorrMinPoints = 1024, kCorrMaxPoints = 524288;  // the spectrum's lengths (Section 145.15)
 // The results slot's room in 32-bit values (Section 145.17): rows of lags and a descriptor per row
+// (2^22 values = 16 MiB, the user's choice in Section 145.17; one row of the longest linear record, 2 * 524288 - 1
+// lags, fits in it four times with its descriptors.)
 constexpr uint32_t kCorrValues = 1u << 22;
+// The entries and the ids (design choices): an id takes 11 bits in corr_entry_bits, 0 .. 2047, so the inputs take
+// 0 .. kCorrOutput - 1 and the outputs kCorrOutput .. 2 kCorrOutput - 1 with kCorrOutput = 1024 = 2^11 / 2. The
+// chunk of 8192 input frames bounds the output buffer that one feed reads (out_chunk, kCorrChunk times the output's
+// channels) and is a design choice.
 constexpr uint32_t kCorrMaxEntries = 1024;  // entries a setting names at most
 constexpr uint32_t kCorrOutput = 1024;      // a signal id from here names the output channel id - kCorrOutput
 constexpr uint32_t kCorrChunk = 8192;       // input frames handled at a time (the output's frames are read per chunk)
 // The automatic peak is sought within this fraction of the lags a row reaches: 0.7 N/4 (circular, Section 91) and
 // 0.7 (N - 1) (linear, Section 145.17). The gateway's peaks and the page's shading use it.
+// (0.7 is the user's choice, plan Section 91.1, for the circular estimator, whose edges suffer from the wrapped
+// products and the window's falling correlation, Section 91.2; Section 145.17 keeps it for the linear one.)
 constexpr double kCorrSearchFraction = 0.7;
 
 enum CorrEstimator : uint32_t { CORR_CIRCULAR = 0, CORR_LINEAR = 1 };
@@ -77,6 +106,8 @@ struct CorrEntry {
 
 // An entry in one double of a command record and one 32-bit descriptor of a result: a (11 bits), b (11 bits), invert
 // (bit 22), phat (bit 23).
+// (24 bits in all: a double holds every integer below 2^53 exactly, so the value survives the command's double, and
+// 0x7FF = 2^11 - 1 masks one id.)
 inline uint32_t corr_entry_bits(const CorrEntry& e) {
     return (e.a & 0x7FFu) | (e.b & 0x7FFu) << 11 | (e.invert ? 1u << 22 : 0u) | (e.phat ? 1u << 23 : 0u);
 }

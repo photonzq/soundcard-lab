@@ -8,6 +8,8 @@ static const double kPi = 3.14159265358979323846;
 
 bool xspec_init(XSpectrum* s, const WelchConfig* cfg) {
     std::memset(s, 0, sizeof(*s));
+    // The shortest segment, 4 frames (three bins), is a design choice; the hop must lie between 1 and nfft, as for the
+    // spectrum (welch_init).
     if (cfg->nfft < 4 || cfg->hop == 0 || cfg->hop > cfg->nfft) return false;
     s->cfg = *cfg;
     const uint32_t n = cfg->nfft, bins = n / 2 + 1;
@@ -56,6 +58,8 @@ void xspec_clear(XSpectrum* s) {
     s->have_index = false;
 }
 
+// One segment: its own mean removed when asked, windowed and transformed, as spectrum.cpp's process_segment does
+// (Heinzel's procedure 4 and SciPy's detrend='constant'; spectrum.h).
 static void transform(XSpectrum* s, const float* seg, double* out) {
     const uint32_t n = s->cfg.nfft;
     double mean = 0.0;
@@ -71,6 +75,8 @@ static void process_segment(XSpectrum* s) {
     const uint32_t n = s->cfg.nfft, bins = n / 2 + 1;
     transform(s, s->xseg, s->xs);
     transform(s, s->yseg, s->ys);
+    // The running mean, then the exponential mean of time constant average_count segments (derived in spectrum.cpp,
+    // process_segment).
     double w = 1.0 / static_cast<double>(s->segments + 1);
     if (s->cfg.average == AVG_EXPONENTIAL && s->cfg.average_count > 0 && s->segments + 1 > s->cfg.average_count)
         w = 1.0 / s->cfg.average_count;
@@ -78,7 +84,7 @@ static void process_segment(XSpectrum* s) {
     for (uint32_t k = 0; k < bins; ++k) {
         double xr = s->xs[2 * k], xi = s->xs[2 * k + 1], yr = s->ys[2 * k], yi = s->ys[2 * k + 1];
         double pxx = xr * xr + xi * xi, pyy = yr * yr + yi * yi;
-        double cr = xr * yr + xi * yi, ci = xr * yi - xi * yr;  // conj(X) Y
+        double cr = xr * yr + xi * yi, ci = xr * yi - xi * yr;  // conj(X) Y = (xr - i xi)(yr + i yi), Herlufsen Eq. 2.7
         if (replace) {
             s->gxx[k] = pxx, s->gyy[k] = pyy, s->gxy[2 * k] = cr, s->gxy[2 * k + 1] = ci;
         } else {
@@ -123,6 +129,9 @@ void xspec_response(const XSpectrum* s, double delay_frames, double* h1, double*
     // For Y = H X, Gxy = H Gxx and Gyy = |H|^2 Gxx. Both quotients recover H, and coherence is one.
     // Uncorrelated response noise adds to Gyy, so H1 avoids that bias. Uncorrelated reference noise adds to Gxx,
     // so H2 avoids the corresponding bias. Common one-sided and window factors cancel in all three ratios.
+    // (Herlufsen, Technical Review 1984-1, Sections 4.1 to 4.3, pp. 28-32, Eqs. 4.12, 4.13, 4.16 and 4.17; xspectrum.h.
+    // The one-sided factor 2 and the scale 1 / (fs sum w^2) multiply numerator and denominator alike, so the averages
+    // are kept unscaled and only the densities gxx and gyy are scaled, by dens and the one-sided factor.)
     for (uint32_t k = 0; k < bins; ++k) {
         const double pxx = s->gxx[k], pyy = s->gyy[k], cr = s->gxy[2 * k], ci = s->gxy[2 * k + 1];
         // exp(+2 pi i k d / n) removes a delay of d frames from y relative to x
@@ -138,7 +147,9 @@ void xspec_response(const XSpectrum* s, double delay_frames, double* h1, double*
             h2[2 * k] = r * er - i * ei;
             h2[2 * k + 1] = r * ei + i * er;
         }
+        // |G_xy|^2 / (G_xx G_yy) (Herlufsen p. 16; SciPy's coherence, xspectrum.h); 0 where either power is 0.
         if (coherence) coherence[k] = (pxx > 0.0 && pyy > 0.0) ? (cr * cr + ci * ci) / (pxx * pyy) : 0.0;
+        // DC and, for even n, Nyquist are not doubled (spectrum.cpp, one_sided).
         const bool edge = (k == 0) || (n % 2 == 0 && k == n / 2);
         if (gxx) gxx[k] = pxx * dens * (edge ? 1.0 : 2.0);
         if (gyy) gyy[k] = pyy * dens * (edge ? 1.0 : 2.0);

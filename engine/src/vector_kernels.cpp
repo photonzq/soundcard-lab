@@ -6,6 +6,14 @@
 #if defined(__x86_64__) || defined(_M_X64)
 #define VK_HAVE_X86 1
 #include <immintrin.h>
+// The AVX and FMA functions are compiled for those instructions while the rest of the file stays at the baseline
+// (SSE2 on x86-64), and run only after have_avx / have_fma have found them on the processor and the system. With GCC
+// and Clang the function attribute target("avx") or target("avx,fma") lets one function use the intrinsics of that
+// extension without compiling the whole file for it. MSVC needs no attribute: its /arch option governs the compiler's
+// own code generation ("/arch only affects code generation for native functions", Microsoft, "/arch (x64)",
+// https://learn.microsoft.com/en-us/cpp/build/reference/arch-x64, which also says to test for an extension with
+// __cpuid before executing code that uses it), while an intrinsic names its instruction explicitly and is emitted
+// as written.
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>
 #define VK_TARGET_AVX  // MSVC accepts explicit AVX instructions without /arch:AVX
@@ -36,12 +44,22 @@ void sqrt_u8_scalar(const double* buf, uint64_t n, double scale, uint8_t* out) {
 #if defined(VK_HAVE_X86)
 // Sixteen values of 0 to 255 in four vectors of four 32-bit integers, as sixteen bytes: two narrowing packs that
 // saturate, which never act since every value is within 0 to 255.
+// (PACKSSDW, _mm_packs_epi32, narrows signed 32-bit integers to 16 bits "using signed saturation", and PACKUSWB,
+// _mm_packus_epi16, narrows signed 16-bit integers to unsigned bytes, storing FFH or 00H for a value "greater than
+// FFH or less than 00H": Intel SDM, 325462-093US, Vol. 2B, PACKSSWB/PACKSSDW, p. 4-183, and PACKUSWB, p. 4-196.
+// Both keep their operands' order, a and b then c and d, so the bytes come out in the order of the values.)
 inline __m128i pack16(__m128i a, __m128i b, __m128i c, __m128i d) {
     return _mm_packus_epi16(_mm_packs_epi32(a, b), _mm_packs_epi32(c, d));
 }
 
 // Two values: s = buf * scale held in [0, 1] (max, then min), then 255 sqrt(s) + 0.5 truncated, as the plain loop: a
 // value s <= 0 gives sqrt(0) = 0, 0.5, truncated 0, the plain loop's 0.
+// The operations are the plain loop's, in its order and in double, so the bytes are its bytes. A NaN product also
+// gives 0, as in the plain loop (where s > 0.0 is false for NaN): MAXPD returns its second operand when one operand is
+// a NaN ("If only one value is a NaN (SNaN or QNaN) for this instruction, the second operand (source operand) ... is
+// written to the result", Intel SDM, Vol. 2B, MAXPD, p. 4-5), and the second operand here is 0. The conversion is
+// CVTTPD2DQ, which truncates ("When a conversion is inexact, a truncated (round toward zero) value is returned",
+// Vol. 2A, CVTTPD2DQ, p. 3-244), as static_cast<uint8_t> of a double does; the value lies in [0.5, 255.5].
 inline __m128i two_sse2(const double* p, __m128d k) {
     __m128d s = _mm_mul_pd(_mm_loadu_pd(p), k);
     s = _mm_min_pd(_mm_max_pd(s, _mm_setzero_pd()), _mm_set1_pd(1.0));
@@ -56,6 +74,9 @@ void sqrt_u8_sse2(const double* buf, uint64_t n, double scale, uint8_t* out) {
     for (; i + 16 <= n; i += 16) {
         // Traces occupy only part of most rows. OR the raw bits so even a very small
         // nonzero hit keeps the full precision path. Reuse the loads for the conversion.
+        // (All sixteen doubles have all bits zero, that is +0.0, exactly when the OR of their bits is zero; the byte
+        // compare with zero then sets all 16 mask bits, 0xffff. A -0.0, whose sign bit is set, takes the full path
+        // and gives 0 there too.)
         const double* q = buf + i;
         const auto a = _mm_or_pd(_mm_loadu_pd(q), _mm_loadu_pd(q + 2));
         const auto b = _mm_or_pd(_mm_loadu_pd(q + 4), _mm_loadu_pd(q + 6));
@@ -88,6 +109,18 @@ VK_TARGET_AVX inline __m128i four_avx(const double* p, __m256d k) {
 // float ulps at 1. Even 4 * 2^-23 * 255.5 < 2^-13 in byte units. Subnormal floats
 // are far below the first nonzero code. If any lane comes within 2^-13 of an integer
 // after adding 0.5, redo the group in double so truncation gives the original byte.
+//
+// The same argument written out. Single precision has 24 bits of precision (Intel SDM, Vol. 1, Table 4-2, p. 4-5), so
+// a float near 1 is spaced 2^-23 apart (one ulp at 1) and a correctly rounded operation errs by at most half of
+// that, relative. Counted relative to the result, the conversion of s to float errs by at most 1/2 ulp, which the
+// square root halves; the square root, the multiply by 255 and the add of 0.5 are allowed 1 ulp each, which is
+// generous. The value u = 255 sqrt(s) + 0.5 is at most 255.5, so its total error is below
+// (1/2 + 1 + 1 + 1) * 2^-23 * 255.5 < 4 * 2^-23 * 255.5 = 1022 * 2^-23 < 1024 * 2^-23 = 2^-13. If the float u is
+// farther than 2^-13 from every integer, the exact value lies strictly between the same two integers, and so does the
+// double the plain loop computes (its own error is about 2^-53 * 256, far smaller), so the truncations agree; if any
+// lane is within 2^-13 of an integer the group takes the double path. The first nonzero byte needs u >= 1, that is
+// s >= (0.5 / 255)^2 = 3.8e-6, while floats become subnormal only below 2^-126 = 1.2e-38, so a flush of subnormals
+// to zero can only turn a 0 into a 0.
 VK_TARGET_AVX inline __m256 eight_avx(const double* q, __m256d k) {
     const __m128 lo = _mm256_cvtpd_ps(_mm256_mul_pd(_mm256_loadu_pd(q), k));
     const __m128 hi = _mm256_cvtpd_ps(_mm256_mul_pd(_mm256_loadu_pd(q + 4), k));
@@ -96,6 +129,8 @@ VK_TARGET_AVX inline __m256 eight_avx(const double* q, __m256d k) {
     return _mm256_add_ps(_mm256_mul_ps(_mm256_sqrt_ps(x), _mm256_set1_ps(255.0f)), _mm256_set1_ps(0.5f));
 }
 
+// The lanes within 2^-13 of an integer: |round_to_nearest(x) - x| <= 2^-13, the absolute value taken by clearing
+// the sign bit (andnot with -0.0f, whose only set bit is the sign); the compare's mask is all ones in such a lane.
 VK_TARGET_AVX inline __m256 close_to_integer(__m256 x) {
     const __m256 nearest = _mm256_round_ps(x, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
     return _mm256_cmp_ps(_mm256_andnot_ps(_mm256_set1_ps(-0.f), _mm256_sub_ps(nearest, x)),
@@ -135,6 +170,18 @@ VK_TARGET_AVX void sqrt_u8_avx(const double* buf, uint64_t n, double scale, uint
 
 // AVX needs the processor's instruction and the system's saving of the 32-byte registers (OSXSAVE, and XCR0's SSE and
 // AVX state bits).
+// This is Intel's procedure, Intel SDM, 325462-093US, Vol. 1, Section 14.3 "Detection of Intel AVX Instructions",
+// p. 14-15: "1) Detect CPUID.01H:ECX.OSXSAVE[27] = 1 (XGETBV enabled for application use). 2) Issue XGETBV and verify
+// that XCR0[2:1] = '11b' (XMM state and YMM state are enabled by OS). 3) detect CPUID.01H:ECX.AVX[28] = 1 (AVX
+// instructions supported)", with the same masks in its Example 14-1, p. 14-16 (and 018000000H = bits 27 and 28, then
+// XGETBV's EAX and 06H). Without step 2 an AVX instruction would raise #UD on a system that does not save the YMM
+// state ("Intel AVX instructions will #UD regardless of CPUID.01H:ECX.AVX[28]", p. 14-16). In the MSVC branch, r[2]
+// is ECX of leaf 1, (1 << 28) the AVX bit, (1 << 27) OSXSAVE, and (_xgetbv(0) & 6) == 6 XCR0 bits 1 and 2. In the GCC
+// and Clang branch, __builtin_cpu_supports("avx") makes the same test: libgcc sets FEATURE_AVX only when XGETBV shows
+// (XSTATE_SSE | XSTATE_YMM) (GCC 14.2.0, gcc/common/config/i386/cpuinfo.h, get_available_features, lines 696-748 and
+// 800-803; GPL-3.0 with the GCC Runtime Library Exception), and compiler-rt likewise requires bits 27 and 28 and
+// (EAX & 0x6) == 0x6 (LLVM 19.1.0, compiler-rt/lib/builtins/cpu_model/x86.c, lines 875-881 and 896-897; Apache-2.0
+// with LLVM exception).
 bool have_avx() {
 #if defined(_MSC_VER) && !defined(__clang__)
     int r[4];
@@ -148,6 +195,12 @@ bool have_avx() {
 }
 
 // FMA3 (fused multiply-add on the 32-byte registers): the processor's instruction, on top of AVX's register saving.
+// Intel SDM, Vol. 1, Section 14.5.3 "Detection of FMA", p. 14-24: "Hardware support for FMA is indicated by
+// CPUID.01H:ECX.FMA[12]=1. Application Software must identify that hardware supports AVX, after that it must also
+// detect support for FMA". The AVX test comes first here because the FMA bit alone says nothing of the system's
+// register saving: compiler-rt sets FEATURE_FMA from that bit alone (LLVM 19.1.0, x86.c, lines 856-857), while libgcc
+// sets it only when AVX is usable (GCC 14.2.0, cpuinfo.h, lines 800-806); (1 << 12) is the FMA bit (GCC 14.2.0,
+// gcc/config/i386/cpuid.h, line 32, bit_FMA).
 bool have_fma() {
     if (!have_avx()) return false;
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -164,6 +217,10 @@ bool have_fma() {
 #if defined(VK_HAVE_NEON)
 // Two vectors of two doubles at a time: held in [0, 1], 255 sqrt(s) + 0.5 truncated toward zero (FCVTZS), narrowed
 // to four 32-bit integers.
+// The operations are the plain loop's, in double and in its order, so the bytes are its bytes. vmaxnmq_f64 (FMAXNM)
+// is used rather than vmaxq_f64 (FMAX) because it returns the number when the other operand is a quiet NaN, so a NaN
+// product becomes 0 as in the plain loop and in the x86 paths, where FMAX would pass the NaN on. vmovn_s64 keeps the
+// low 32 bits of each value, exact for 0 .. 255.
 inline int32x4_t four_neon(const double* p, float64x2_t k) {
     const float64x2_t zero = vdupq_n_f64(0.0), one = vdupq_n_f64(1.0), m = vdupq_n_f64(255.0), h = vdupq_n_f64(0.5);
     float64x2_t a = vminq_f64(vmaxnmq_f64(vmulq_f64(vld1q_f64(p), k), zero), one);
@@ -177,6 +234,8 @@ void sqrt_u8_neon(const double* buf, uint64_t n, double scale, uint8_t* out) {
     const float64x2_t k = vdupq_n_f64(scale);
     uint64_t i = 0;
     for (; i + 16 <= n; i += 16) {
+        // The OR of the sixteen doubles' bits, as in the SSE2 path; its largest 32-bit lane is 0 exactly when every
+        // double is +0.0.
         uint32x4_t bits = vdupq_n_u32(0);
         for (int j = 0; j < 16; j += 2)
             bits = vorrq_u32(bits, vreinterpretq_u32_f64(vld1q_f64(buf + i + j)));
@@ -201,6 +260,10 @@ double dot_scalar(const double* a, const double* b, uint32_t n) {
     return s;
 }
 
+// The vector sums keep several partial sums: lane l of accumulator s0 adds the terms i = l, l + 4, l + 8, ...
+// (SSE2: s0 holds i mod 4 = 0, 1 and s1 holds 2, 3), and they are added together at the end, then the remainder of
+// fewer than 4 (8 for AVX) terms by the plain loop. That changes the order of the additions, hence the rounding, by at
+// most the bound in vector_kernels.h, and lets consecutive additions proceed without waiting for each other.
 #if defined(VK_HAVE_X86)
 double dot_sse2(const double* a, const double* b, uint32_t n) {
     __m128d s0 = _mm_setzero_pd(), s1 = _mm_setzero_pd();
@@ -225,6 +288,9 @@ VK_TARGET_AVX double dot_avx(const double* a, const double* b, uint32_t n) {
     s0 = _mm256_add_pd(s0, s1);
     double t[4];
     _mm256_storeu_pd(t, s0);
+    // VZEROUPPER "is recommended when transitioning between AVX and legacy SSE code; it will eliminate performance
+    // penalties caused by false dependencies" (Intel SDM, 325462-093US, Vol. 2C, VZEROUPPER, p. 5-776); the code after
+    // it, and the callers, are compiled for SSE2.
     _mm256_zeroupper();  // no AVX-to-SSE transition penalty in the code after it
     return (t[0] + t[1]) + (t[2] + t[3]) + dot_scalar(a + i, b + i, n - i);
 }
@@ -248,6 +314,11 @@ double dot_neon(const double* a, const double* b, uint32_t n) {
 // outputs in the lanes of several accumulators, broadcasts one tap at a time and multiplies it into all of them, so that
 // a tap is loaded once per group instead of once per output and the accumulators' additions do not wait on each other.
 // The outputs past the last whole group take narrower groups and then one at a time, with the same operations per lane.
+// In a pass, lane l of accumulator a_r holds output j + (lane width) r + l, and the load at q + (lane width) r takes
+// x[j + (lane width) r + l - k] for tap k, since q = p - k = x + j - k: each lane follows its own output's sum
+// s = s + h[k] x[j - k] for k = 0, 1, ..., L - 1, the plain loop's order (vector_kernels.h explains why that gives its
+// bits). Eight accumulators let eight independent additions run at once, so the latency of one addition does not
+// hold the next; the choice of eight and of 32 (AVX) or 16 (SSE2, NEON) outputs per pass is plan Section 71.1's.
 
 void fir_scalar(const double* h, uint32_t L, const double* x, double* y, uint32_t n) {
     for (uint32_t j = 0; j < n; ++j) {
@@ -340,6 +411,9 @@ VK_TARGET_AVX void fir_avx(const double* h, uint32_t L, const double* x, double*
 
 // The same with fused multiply-adds, one rounding per term; the last outputs one at a time with the scalar fused
 // multiply-add, so that every output is the same chain of fused operations wherever it falls.
+// (_mm256_fmadd_pd(a, b, c) is a b + c rounded once; _mm_fmadd_sd is the same on the low lane alone, so the tail
+// repeats each lane's operations exactly. The plain fir_scalar cannot serve as the tail here, since it rounds the
+// product and the sum separately.)
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
@@ -389,6 +463,8 @@ VK_TARGET_AVX_FMA void fir_avx_fma(const double* h, uint32_t L, const double* x,
 #if defined(VK_HAVE_NEON)
 // Sixteen outputs per pass in eight 2-lane accumulators with fused multiply-adds (every 64-bit ARM processor has
 // them), then two at a time, then one at a time with the scalar fused multiply-add.
+// (vfmaq_f64(a, b, c) is a + b c rounded once, and std::fma(x, y, z) computes x y + z with a single rounding, so the
+// tail repeats each lane's operations exactly; -ffp-contract=off keeps the compiler from changing anything else.)
 void fir_neon(const double* h, uint32_t L, const double* x, double* y, uint32_t n) {
     uint32_t j = 0;
     for (; j + 16 <= n; j += 16) {
@@ -452,6 +528,11 @@ VectorKind detect() {
 
 }  // namespace
 
+// "Thread-safe since C++11": a block-scope static is initialised the first time control passes its declaration, and
+// "if control enters the declaration concurrently while the variable is being initialized, the concurrent execution
+// shall wait for completion of the initialization" (ISO/IEC 14882:2011, working draft N3337, Section 6.7
+// [stmt.dcl], paragraph 4, p. 131, https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2012/n3337.pdf). The same
+// holds for vk_dot, vk_fir_best and vk_fir_block below.
 VectorKind vk_best() {
     static const VectorKind kind = detect();  // once; thread-safe since C++11
     return kind;

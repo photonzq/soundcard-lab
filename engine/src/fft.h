@@ -8,19 +8,51 @@
 // others in the Android build (SCM_PFFFT: third_party/pffft; framework_plan.md, Section 159.34), and pocketfft
 // otherwise. FFTW, oneMKL and pocketfft agree to within a few units of the last bit (framework_plan.md, Section 73).
 //
+// The libraries, precisely, so that each statement here and in fft.cpp can be checked against its source:
+//   - pocketfft: the C++ header pocketfft_hdronly.h of https://github.com/mreineck/pocketfft at commit
+//     2b80f5e8f323e5c5f5aa8f4f579265d9c364728d (recorded in engine/third_party/pocketfft/README.md; the vendored file
+//     is byte for byte that commit's), 3-clause BSD licence. Its real transform is the class pocketfft_r (line 2704 of
+//     that file), whose exec (lines 2731-2732) runs either the FFTPACK-style rfftp::exec (lines 2431-2477) or, for a
+//     length with a large prime factor, Bluestein's algorithm (fftblue). NumPy uses the same header for numpy.fft:
+//     numpy/fft/_pocketfft_umath.cpp at NumPy's tag v2.5.5 includes "pocketfft/pocketfft_hdronly.h" (line 24) and
+//     plans its real transforms with pocketfft::detail::pocketfft_r (line 172).
+//   - FFTW 3.3.10, https://www.fftw.org (GPL-2.0-or-later). The manual sections cited in fft.cpp are those of the
+//     3.3.10 manual (doc/reference.texi and doc/threads.texi at the tag fftw-3.3.10 of https://github.com/FFTW/fftw3:
+//     chapter 4 "FFTW Reference", chapter 5 "Multi-threaded FFTW"), numbered as in the online manual
+//     https://www.fftw.org/fftw3_doc/.
+//   - PFFFT: https://github.com/marton78/pffft, release v1.3.2 (commit 74d3570c5f29, recorded in
+//     engine/third_party/pffft/README.md), a BSD-style licence that carries FFTPACK's notice from UCAR.
+//
+// Conventions common to every backend: the forward transform is unnormalised, X_k = sum_n x_n exp(-2 pi i k n / N), as
+// FFTW's r2c is (FFTW manual, Section 4.3.3 "Real-data DFTs": "FFTW computes an unnormalized transform: computing an
+// r2c followed by a c2r transform (or vice versa) will result in the original data multiplied by the size of the
+// transform"), and its output is the N/2 + 1 non-negative frequencies of the complex DFT, X_{N-k} = conj(X_k) being
+// redundant for real input (Section 4.3.4 "Real-data DFT Array Format"). The inverse here carries the 1/N, so that
+// fft_real_inverse(fft_real_forward(x)) gives x back; every backend in fft.cpp applies that factor itself.
+//
 // FFTW chooses its algorithm by a planner, which can measure: time the candidate algorithms on this computer and keep
-// the fastest, about 0.1 s at a few thousand points and 10 to 13 s at 524288. Only the program fft_wisdom measures
+// the fastest, about 0.1 s at a few thousand points and 10 to 13 s at 524288 (measured on this project's computers:
+// the first measurement of a length took 0.10 s at 1024 points, 0.25 s at 8192 and 11.61 s at 524288 in plan
+// Table 149, and 11.2 s at 524288 with FFTW's SSE2 and AVX2 code in plan Section 73.1). Only the program fft_wisdom
+// measures
 // (fft_measure_lengths), every length the pages offer, once per computer, into a wisdom file that the engine and the
 // gateway read; the launcher and the start scripts run it before they start the engine (framework_plan.md,
 // Section 98). While a program runs nothing is measured: a plan made with fft_reald_create_reused, for a transform run
 // segment after segment (the spectrum, the spectrogram), is planned from the wisdom at once, and estimated when the
 // wisdom lacks its length; every other plan is estimated, made at once from FFTW's model and 1.17 to 1.36 times slower
-// to run (plan Table 149). Without fft_planning_configure every plan is estimated, so that the checks run quickly and
-// give the same values every run. oneMKL has no planner to measure: its plans are made at once, and planning and
-// wisdom do not apply to it.
+// to run (plan Table 149 and Section 98.3: one spectrum segment of two channels took 6.9 against 5.9 us at 1024
+// points and 9700.2 against 7133.9 us at 524288, estimated against measured). Without fft_planning_configure every
+// plan is estimated, so that the checks run quickly and give the same values every run (FFTW manual, Section 4.3.2
+// "Planner Flags": FFTW_ESTIMATE picks a plan by "a simple heuristic" instead of timing, so it depends on nothing that
+// varies from run to run). oneMKL has no planner to measure: its plans are made at once, and planning and wisdom do
+// not apply to it.
 //
 // A plan may be used by several threads at once; each thread passes its own work and output arrays. Plans may be made
-// and destroyed from several threads: FFTW's planner, which is not thread-safe, runs under a lock.
+// and destroyed from several threads: FFTW's planner, which is not thread-safe, runs under a lock. The source of that
+// rule is the FFTW manual, Section 5.4 "Thread safety": "the only thread-safe routine in FFTW is fftw_execute (and the
+// new-array variants thereof). All other routines (e.g. the planner) should only be called from one thread at a
+// time", and "since the plan is not modified by fftw_execute, it is safe to execute the same plan in parallel by
+// multiple threads", provided each thread passes its own arrays through a new-array execute function (Section 4.6).
 #pragma once
 
 #include <cstdint>
@@ -33,7 +65,12 @@ void fft_real_destroy(FftReal* f);
 uint32_t fft_real_length(const FftReal* f);
 
 // X_k = sum_{n=0}^{N-1} x_n exp(-2 pi i k n / N) for k = 0 ... N/2. out holds 2 * (N/2 + 1) floats as (re, im) pairs;
-// work holds N floats. Returns 0, or -1 if the transform could not run (out is then zero).
+// work holds N floats. Returns 0, or -1 if the transform could not run (out is then zero). The layout is that of
+// FFTW's r2c output, an array of N/2 + 1 interleaved complex values (FFTW manual, Section 4.3.4), and of
+// numpy.fft.rfft; Im X_0 is always 0, and so is Im X_{N/2} for even N, since those two bins of a real signal are real
+// (the DFT of a real signal is Hermitian, X_{N-k} = conj(X_k), so X_0 and X_{N/2} equal their own conjugates; J. O.
+// Smith III, "Mathematics of the Discrete Fourier Transform (DFT), with Audio Applications", 2nd ed., W3K Publishing,
+// 2007, ISBN 978-0-9745607-4-8, section "Symmetry", https://ccrma.stanford.edu/~jos/mdft/Symmetry.html).
 int fft_real_forward(const FftReal* f, const float* in, float* out, float* work);
 
 // The inverse: x_n = (1/N) sum_k X_k exp(+2 pi i k n / N) from the half spectrum in (re, im) pairs as
@@ -57,7 +94,10 @@ int fft_reald_inverse(const FftRealD* f, const double* in, double* out);
 bool fft_planning_configure(bool measure, const char* wisdom, char* err, unsigned errlen);
 
 // The longest transform the pages offer, the gateway's spectrogram (frontend/web/index.html, `sg-nfft`, 1048576); the
-// engine's spectrum goes to 524288 (kMaxNfft, engine_main.cpp).
+// engine's spectrum goes to 524288 (kMaxNfft, engine/apps/engine_main.cpp, line 203). fft_wisdom measures every power
+// of two from 16 up to this length (engine/apps/fft_wisdom.cpp, lines 10 and 33), so that no length a page can ask for
+// is left to be measured while the engine runs (framework_plan.md, Section 98.8). The value is the longest option of
+// the `sg-nfft` list (index.html, line 528), not a property of FFTW.
 constexpr uint32_t kFftLongestMeasured = 1048576;
 
 // For fft_wisdom, after fft_planning_configure: measure each of the `count` lengths that the wisdom lacks, write the
