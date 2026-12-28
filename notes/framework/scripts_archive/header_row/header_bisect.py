@@ -1,5 +1,6 @@
 """Runs header_row_render_check.py on the frontend as committed at the given commits, cut down to the main page at a
-width of 1280 px (HB_WIDTH sets another), and prints for each commit whether the summary is cut with a status message, with the header's boxes.
+width of 1280 px (HB_WIDTH sets another), and prints for each commit whether the summary is cut with a status
+message, with the header's boxes (framework_plan.md, Section 68.6).
 Usage: header_bisect.py REPO WORKDIR COMMIT ...
 """
 import json
@@ -24,7 +25,12 @@ for commit in sys.argv[3:]:
     t = src.read_text(encoding="utf-8")
     t = re.sub(r"PAGES = \[[^\]]*\]", 'PAGES = ["/"]', t, count=1, flags=re.S)
     t = t.replace("for width in (1600, 1440, 1280):", f"for width in ({os.environ.get('HB_WIDTH', '1280')},):")
-    t = t.replace("statusText: textWidth,", "statusText: textWidth, summaryText: (() => { const h = q('#hdr-health'); if (!h) return 0; const r = document.createRange(); r.selectNodeContents(h); return r.getBoundingClientRect().width; })(), clearW: box(q('#hdr-health-clear')) ? box(q('#hdr-health-clear'))[2] - box(q('#hdr-health-clear'))[0] : null,")
+    # the summary's text width and Clear's width besides
+    t = t.replace("statusText: textWidth,",
+                  "statusText: textWidth, summaryText: (() => { const h = q('#hdr-health'); if (!h) return 0; "
+                  "const r = document.createRange(); r.selectNodeContents(h); return r.getBoundingClientRect().width; "
+                  "})(), clearW: box(q('#hdr-health-clear')) ? box(q('#hdr-health-clear'))[2] - "
+                  "box(q('#hdr-health-clear'))[0] : null,")
     # after the summary's check with a status message, the measurements themselves
     anchor = '    check(f"{tag}: with a status message the summary\'s text is not cut", b["summaryCut"] is False,\n'
     if anchor not in t:
@@ -46,7 +52,8 @@ for commit in sys.argv[3:]:
             print(f"   {k}: links end {s['lastLink'][2] if s['lastLink'] else None}, msgs {w(s['msgs'])} px, "
                   f"status text {round(s['statusText'], 1)} px, summary {w(s['summary'])} px (cut {s['summaryCut']}), "
                   f"summary left {s['summary'][0] if s['summary'] else None}, gear {w(s['gear'])}, "
-                  f"output {w(s['output'])}, stop {w(s['stop'])}, header right {s['header'][2]}, summary text {round(s.get('summaryText', 0), 1)} px, clear {s.get('clearW')}")
+                  f"output {w(s['output'])}, stop {w(s['stop'])}, header right {s['header'][2]}, "
+                  f"summary text {round(s.get('summaryText', 0), 1)} px, clear {s.get('clearW')}")
     else:
         print(out[-1500:])
     shutil.rmtree(d, ignore_errors=True)

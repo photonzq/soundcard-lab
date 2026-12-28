@@ -738,8 +738,13 @@ header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-
 .page-links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
 /* Row 1, left of the Settings button (Section 68): the acquisition summary in a slot of fixed width, its
    text at the slot's right end and cut with an ellipsis (its title holds it whole); its Clear keeps its room while
-   hidden (slot-hidden). A change of either moves nothing in the header. */
-#hdr-health { flex: 0 1 46ch; width: 46ch; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+   hidden (slot-hidden). A change of either moves nothing in the header while the slot has empty room. Where the row
+   is short the slot gives up its empty room before the messages give any (framework_plan.md, Section 68.6, the
+   user's H2): a flex shrink factor of 1000 against the messages' 1 takes the shortage from the slot (CSS Flexbox
+   Level 1, Section 9.7: the shortage is shared in proportion to shrink factor times base size) until it reaches its
+   minimum width, --hdr-health-min, its text's width as header.js measures it, kept below the room the row leaves;
+   the messages then give the rest. */
+#hdr-health { flex: 0 1000 46ch; width: 46ch; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: var(--hdr-health-min, 0px); }
 #hdr-health-clear { flex: none; min-width: 0; padding: 0 5px; height: 20px; font-size: 13px; line-height: 1; }
 #hdr-rec { color: var(--error); font-weight: 600; font-variant-numeric: tabular-nums; }
 #hdr-rec, #hdr-rec-stop { white-space: nowrap; flex: none; }

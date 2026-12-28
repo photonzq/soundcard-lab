@@ -944,9 +944,11 @@ each shown only while it has something to say, are packed against the summary, f
 Stop output's reply, the recording's indicator with Stop recording, the clipping badges, and the status line next to
 the summary (`span.header-msgs`, header.js and style.css). None of them moves the links, the summary's text, Clear,
 Settings, the output indicator or Stop output, or changes the header's height; they move only among one another as
-they come and go. Where the row is short, the messages and the summary's slot shrink together, the slot first giving up
-the room its text leaves: with the side panel and a status message alone the status gets 232 px of its 232 at a window
-1440 px wide and 173 at 1280 px, the summary whole. With every message at once, those that do not fit are cut off at the
+they come and go. Where the row is short, the summary's slot first gives up the room its text leaves (its minimum
+width is its text's width, `--hdr-health-min`, which header.js measures and keeps below the room the row leaves),
+then the messages give theirs (framework_plan.md, Sections 68.6 and 68.7): with the side panel and a status message
+alone the status gets 232 px of its 232 at a window 1440 px wide and 97 at 1280 px, the summary whole. With every
+message at once, those that do not fit are cut off at the
 messages' left edge, never over the links, and the status line, longer than its room, is cut with an ellipsis; the
 summary may then be cut as well. Each cut text has its whole text as its title. During recording the Files link shows
 the longest reported stream duration. Stop recording targets the single active recorder by PID. With several
