@@ -166,6 +166,9 @@ struct PassThrough {
 void pass_init(PassThrough* p);
 // Command thread: new settings. The render thread measures the offset again.
 void pass_configure(PassThrough* p, const PassConfig* c);
+// Command thread: the cap on the ramps at missing frames alone (frames; 0: none), the other settings kept as they are;
+// engine_main.cpp sets it to the generator queue's ramp whenever it opens the output, so that it follows the rate.
+void pass_set_ramp_max(PassThrough* p, uint32_t ramp_max);
 // Single main-thread writer, one serial renderer. True means *old can be reclaimed. With no renderer or no
 // previous input this is immediate. Otherwise wait up to wait_ms for a block that observed the replacement
 // to finish. On timeout the exchange still stands but *old may be in use. Keep its buffers and mappings alive.

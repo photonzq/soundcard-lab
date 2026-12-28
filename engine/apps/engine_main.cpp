@@ -1343,6 +1343,9 @@ int main(int argc, char** argv) {
         queue = new GenCommandQueue;
         gen_commands_init(queue, static_cast<uint32_t>(o.ramp_ms * 1e-3 * rs.rate));
         gf_bank_reset(&gfbank, static_cast<double>(rs.rate), queue->ramp_frames);  // no filter until loaded again
+        // the pass-through's ramps at missing frames last at most the generator's ramp at this rate, from the start
+        // and not only after a code 44 (passthrough.cpp, pass_init)
+        pass_set_ramp_max(g_pass, queue->ramp_frames);
         std::memset(mod_cmd, 0, sizeof(mod_cmd));  // nor modulation: the generator's block starts empty
         if (gen_mod_attach(&gen, queue->ramp_frames) == nullptr) {
             std::snprintf(e, elen, "generator modulation: out of memory");

@@ -77,9 +77,11 @@ void pass_init(PassThrough* p) {
     // The settings before any code 44: a margin T_m of 2 ms (framework_plan.md, Section 30.5, Table 60: "a setting of
     // 0.5, 1, 2 or 5 ms, 2 ms at start"; interfaces.md, Section 23.2: "The engine starts with 2 ms, 0 and 0 dB"),
     // latency 0 (the least offset plus the margin), Delta 0 (none measured yet), and ramps capped at 240 frames. The
-    // 240 is a design choice; it is 5 ms at 48 kHz, while the engine's generator ramp defaults to 10 ms
-    // (engine_main.cpp, --ramp-ms), which code 44 puts in its place (engine_main.cpp, CMD_PASS_SET). With the 2 ms
-    // margin the cap binds only above 120 kHz, where 2 ms exceeds 240 frames.
+    // 240 is a design choice, 5 ms at 48 kHz, that holds only until the output opens: engine_main.cpp then sets the
+    // cap to the generator queue's ramp (pass_set_ramp_max; --ramp-ms, 10 ms by default) at the rate opened, and code
+    // 44 sets it the same way (CMD_PASS_SET). Before that change the cap stayed at 240 frames until a code 44, which
+    // the gateway sends only for settings other than the defaults, so that above 120 kHz, where the 2 ms margin
+    // exceeds 240 frames, the ramps were shorter than the margin and than the generator's ramp.
     p->pending = PassConfig{0.002, 0.0, 0.0, 240};
     p->cfg_seq.store(0, std::memory_order_relaxed);
     p->cfg_seen = 0;
@@ -103,6 +105,13 @@ void pass_configure(PassThrough* p, const PassConfig* c) {
     std::atomic_thread_fence(std::memory_order_release);
     p->pending = *c;
     p->cfg_seq.store(s + 2, std::memory_order_release);
+}
+
+    // The command thread is the seqlock's only writer, so it may read `pending` directly: no write can be in progress.
+void pass_set_ramp_max(PassThrough* p, uint32_t ramp_max) {
+    PassConfig c = p->pending;
+    c.ramp_max = ramp_max;
+    pass_configure(p, &c);
 }
 
 bool pass_swap_input(PassThrough* p, PassInput* in, bool render_running, uint32_t wait_ms, PassInput** old) {
