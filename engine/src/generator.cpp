@@ -15,16 +15,49 @@ static const double kPi = 3.14159265358979323846;
 //
 // h(t): a windowed sinc with cutoff kFc (cycles per frame) and a Kaiser window of half-width kZ frames, normalised to
 // unit area. H(t) is its integral and Q(t) the integral of H. A step of height J at time t_e becomes
-// naive + J r(n - t_e) with r = H - u, and a change S of slope becomes naive + S q(n - t_e) with q = Q - max(t, 0); both
-// corrections vanish beyond kZ frames from the event.
+// naive + J r(n - t_e) with r = H - u, and a change S of slope becomes naive + S q(n - t_e) with
+// q = Q - max(t, 0); both corrections vanish beyond kZ frames from the event.
+//
+// The method. H is the band-limited step, "BLEP" (E. Brandt, "Hard Sync Without Aliasing", Proc. International
+// Computer Music Conference (ICMC) 2001, author's copy https://www.cs.cmu.edu/~eli/papers/icmc01-hardsync.pdf:
+// Section 4.2, p. 2, the windowed-sinc table with its oversampling factor Omega, number of zero crossings N_z and
+// window; Section 6.1, p. 3, where the windowed sinc is integrated in advance into a band-limited step, the BLEP,
+// which is placed instead of an impulse; Section 6.3, p. 4, mixing a band-limited step in at each discontinuity, and
+// band-limited ramps for
+// waveforms whose first derivative jumps, such as the triangle). Brandt prefers a minimum-phase step (MinBLEP) to
+// avoid look-ahead; this generator knows every event's time in advance from the 64-bit phase, so it keeps the
+// symmetric, linear-phase step, whose correction r = H - u extends kZ frames to both sides of the event.
+// Q is the band-limited ramp, "BLAMP", and q = Q - max(t, 0) its residual (F. Esqueda, V. Valimaki and S. Bilbao,
+// "Rounding Corners with BLAMP", Proc. 19th Int. Conference on Digital Audio Effects (DAFx-16), Brno, 2016,
+// pp. 121-128, Section 2: the ramp r(t) = t u(t), Eq. (2); the BLEP as the integral of the band-limited impulse,
+// Eq. (5); the BLAMP as its integral, Eqs. (6) and (7), p. 122; and Fig. 2 with the following paragraph, p. 122:
+// the BLAMP residual is the BLAMP minus the trivial ramp, centred at the exact time of each corner, sampled at the
+// frames and scaled by the change of slope). Esqueda et al. integrate an ideal sinc
+// (their Eqs. 4 to 7); here the sinc is Kaiser-windowed and integrated numerically, so that both residuals have a
+// finite length of 2 kZ frames.
 //
 // For a high dynamic range: kFc = 0.45, kZ = 48 and a Kaiser beta of 14.5 give a passband to about 0.40 fs and a
 // stopband from about 0.50 fs at about -140 dB (the Kaiser design rule A = 140 dB: beta = 0.1102 (A - 8.7) = 14.5,
-// transition (A - 7.95) / (14.36 * 2 kZ) = 0.096 fs), so a harmonic above fs / 2 folds back at about -140 dB below the
-// step's own spectrum. h, H and Q are tabulated at kO points per frame: H by 4-point Gauss-Legendre quadrature of h over
+// transition (A - 7.95) / (14.36 * 2 kZ) = 0.096 fs), so a harmonic above fs / 2 folds back at about -140 dB below
+// the step's own spectrum. The rule is Kaiser's empirical design formula for the window method:
+// beta = 0.1102 (A - 8.7) for A > 50 dB, and the filter order N - 1 = (A - 7.95) / (2.285 Delta_omega) with
+// Delta_omega the transition width in rad per sample (SciPy, scipy/signal/_fir_filter_design.py, tag v1.14.1:
+// kaiser_beta, lines 36 to 71, the formula on lines 65 and 66; kaiserord, lines 117 to 248, the order on line 246,
+// "numtaps = (A - 7.95) / 2.285 / (np.pi * width) + 1" with width a fraction of the Nyquist frequency; BSD-3-Clause;
+// both docstrings cite A. V. Oppenheim and R. W. Schafer, "Discrete-Time Signal Processing", pp. 475-476).
+// Substitution: Delta_omega = 2 pi Delta_f with Delta_f in cycles per frame, so N - 1 = (A - 7.95) /
+// (2.285 * 2 pi * Delta_f) = (A - 7.95) / (14.357 Delta_f). The kernel spans 2 kZ = 96 frames, so N - 1 = 96 and
+// Delta_f = (140 - 7.95) / (14.357 * 96) = 0.0958; centred on kFc = 0.45 the band runs from 0.45 - 0.048 = 0.402
+// (passband edge) to 0.45 + 0.048 = 0.498 (stopband edge), and beta = 0.1102 * (140 - 8.7) = 14.47, rounded to 14.5.
+// The stopband edge lies 0.498 / 0.45 = 1.107 times above the cutoff, the figure gen_mod.h quotes for the stretched
+// kernel. The choice of A = 140 dB (with kFc and kZ following from it) is a design choice made "for a high dynamic
+// range" (commit 22c2bce7, "Precision for a high dynamic range": "the band-limiting kernel of the waves stops at about
+// -140 dB"); it lies 10 dB above the float32 output's -150 dB rounding.
+// h, H and Q are tabulated at kO points per frame: H by 4-point Gauss-Legendre quadrature of h over
 // each interval, Q by the exact integral of the cubic Hermite interpolant of H, and both are read by cubic Hermite
 // interpolation with their known derivatives (H' = h, Q' = H), which keeps the tables' error near 1e-12, far below
-// the float32 output.
+// the float32 output. kO = 512 is a design choice (Brandt's Omega, Section 4.2, which he sets to 64 with linear
+// interpolation), with the table error of about 1e-12 as its outcome.
 static const int kZ = 48;
 static const int kO = 512;
 static const int kBlepN = 2 * kZ * kO + 1;
@@ -36,6 +69,15 @@ static double s_H[kBlepN];
 static double s_Q[kBlepN];
 static bool s_blep_ready = false;
 
+// The modified Bessel function of the first kind and order zero by its power series,
+// I_0(x) = sum_{k >= 0} (x^2 / 4)^k / (k!)^2: NIST DLMF, Eq. 10.25.2 (https://dlmf.nist.gov/10.25.E2),
+// I_nu(z) = (z/2)^nu sum_k (z^2/4)^k / (k! Gamma(nu + k + 1)), with nu = 0 so that Gamma(k + 1) = k!; the same series
+// that Harris prints under the Kaiser-Bessel window (Proc. IEEE 66(1), 1978, Section V-I, Eq. (46a), p. 73). Each
+// term follows from the last by the factor q / k^2 with q = x^2 / 4. All terms are positive, so the sum has no
+// cancellation; the loop stops once a term falls below 1e-17 of the sum, under half a unit in the last place of a
+// double (2^-53 = 1.1e-16), so further terms could not change the result. At the largest argument used, x = 14.5,
+// that takes 29 terms; the cap of 500 is only a guard against a non-terminating loop and is never reached for the
+// arguments here.
 static double bessel_i0(double x) {
     double sum = 1.0, term = 1.0, q = 0.25 * x * x;
     for (int k = 1; k < 500; ++k) {
@@ -46,6 +88,13 @@ static double bessel_i0(double x) {
     return sum;
 }
 
+// h(t) before normalisation: the ideal low-pass of cutoff kFc cycles per frame, 2 kFc sinc(2 kFc t) with
+// sinc(x) = sin(pi x) / (pi x) (unit area, its spectrum 1 below kFc and 0 above), times the Kaiser window
+// w(t) = I_0(beta sqrt(1 - (t / kZ)^2)) / I_0(beta) on |t| < kZ. The window is Kaiser's (Harris, 1978, Section V-I,
+// Eq. (46a), p. 73, with his N / 2 = kZ and pi alpha = beta; SciPy, scipy/signal/windows/_windows.py, tag v1.14.1,
+// kaiser, definition in the docstring on lines 1143 and 1144 and code on lines 1228 and 1229, BSD-3-Clause). i0b is
+// I_0(beta), passed in so that it is computed once. The window makes the truncated sinc's area slightly different
+// from 1, which blep_init corrects by dividing by the computed area.
 static double kernel(double t, double i0b) {
     if (t <= -kZ || t >= kZ) return 0.0;
     double x = 2.0 * kFc * t;
@@ -88,6 +137,13 @@ static void blep_init() {
         s_h[j] /= area;
         s_H[j] /= area;
     }
+    // Q(t_j) = Q(t_{j-1}) + integral of H over [t_{j-1}, t_j]. H between two nodes is taken as its cubic Hermite
+    // interpolant p (the same one hermite() reads), fixed by p(0) = H0, p(d) = H1, p'(0) = h0, p'(d) = h1 with H' = h.
+    // Its integral is exact: integral_0^d p = d (H0 + H1) / 2 + d^2 (h0 - h1) / 12. (Derivation: write p in the
+    // Hermite basis of hermite() below with u = x / d; the basis functions integrate over u in [0, 1] to 1/2, 1/12,
+    // 1/2 and -1/12, each derivative term carrying a factor d, and dx = d du gives the factors d and d^2.) This is the
+    // trapezoidal rule with its end correction, the first term of the Euler-Maclaurin formula, and it is exact for
+    // any cubic, so Q inherits the accuracy of H's interpolant rather than adding a quadrature error of its own.
     s_Q[0] = 0.0;
     for (int j = 1; j < kBlepN; ++j)  // the integral of the cubic Hermite interpolant of H over the interval
         s_Q[j] = s_Q[j - 1] + 0.5 * d * (s_H[j - 1] + s_H[j]) + d * d / 12.0 * (s_h[j - 1] - s_h[j]);
@@ -95,6 +151,13 @@ static void blep_init() {
 }
 
 // Cubic Hermite interpolation of a table f with derivative table df (per frame) at t.
+// With u in [0, 1) the position between nodes j and j + 1 and d = 1 / kO the node spacing in frames, the cubic that
+// matches the values f_j, f_{j+1} and the slopes df_j, df_{j+1} at both ends is
+// p(u) = (2u^3 - 3u^2 + 1) f_j + (u^3 - 2u^2 + u) d df_j + (-2u^3 + 3u^2) f_{j+1} + (u^3 - u^2) d df_{j+1}:
+// each basis polynomial is 1 (or has slope 1) at one end condition and 0 at the other three, which can be checked by
+// evaluating it and its derivative at u = 0 and u = 1; the slopes are multiplied by d because the derivative tables
+// are per frame while u runs over one node interval. Because the exact derivatives are known (H' = h, Q' = H), this
+// interpolant errs only at fourth order in d, far less than linear interpolation would.
 static inline double hermite(const double* f, const double* df, double t) {
     double x = (t + kZ) * kO;
     int j = static_cast<int>(x);
@@ -165,6 +228,13 @@ static Source* new_source(Generator* g, SourceKind kind, uint32_t mask, double a
 }
 
 // 64-bit phase of an angle in radians (2^64 = one cycle).
+// cycles - floor(cycles) reduces the angle to [0, 1) of a cycle for either sign, and the product with 2^64 (exact
+// scaling) is truncated to the integer phase. The reduction is exact in double, but the conversion of the angle to
+// cycles carries the double's relative precision of the input angle: an angle of 1000 rad keeps about 2^-53 * 159
+// cycles = 1.8e-14 of a cycle. One edge: a negative angle smaller in magnitude than about 2^-54 cycles gives
+// cycles - floor(cycles) = 1 - tiny, which rounds to exactly 1.0, and 1.0 * 2^64 does not fit uint64_t (an
+// out-of-range conversion, undefined behaviour); gen_mod_phase64 in gen_mod.h avoids this by rounding to a signed
+// value instead.
 static uint64_t phase_of(double rad) {
     double cycles = rad / (2.0 * kPi);
     cycles -= std::floor(cycles);
@@ -318,6 +388,9 @@ int gen_add_stream(Generator* g, PlaybackView* play, uint32_t channel_mask, doub
         s->play_gain[c] = std::isfinite(gc) && gc >= 0.0f ? gc : 0.0f;
     }
     s->play_channels = C;
+    // The pause ramp R (10 ms when the row's ramp is 0, at least one frame) and the low-water margin W = 0.05 fs
+    // (50 ms) are the design choices of framework_plan.md, Section 48, Eq. (181): ramp out when the ring holds fewer
+    // than B + R frames (B the block), play again when it holds B + R + W.
     s->play_ramp = ramp_frames > 0 ? ramp_frames : std::max<uint32_t>(1, static_cast<uint32_t>(0.01 * g->sample_rate));
     s->play_pos = s->play_ramp;  // the start's ramp is the envelope's; the pause ramp starts open
     s->play_flush_seen = play->hdr->flush_request.load(std::memory_order_acquire);
@@ -348,6 +421,12 @@ uint64_t gen_sweep_frames(SweepKind kind, double f1, double f2, uint64_t frames,
     // With phi(t) = 2 pi f1 L [exp(t/L) - 1], phi(t + L log(k)) - k phi(t) = 2 pi f1 L (k - 1).
     // Choose whole f1 L for the synchronized sweep so the shifted fundamental and the kth harmonic have
     // the same phase modulo 2 pi. Recompute the duration from the resulting L.
+    // (Derivation: phi(t + L ln k) = 2 pi f1 L [k exp(t/L) - 1] and k phi(t) = 2 pi f1 L [k exp(t/L) - k]; their
+    // difference is 2 pi f1 L (k - 1), a multiple of 2 pi for every k exactly when f1 L is a whole number. This is
+    // Novak, Lotton and Simon's synchronisation condition, J. Audio Eng. Soc. 63(10), 786-798, 2015,
+    // https://doi.org/10.17743/jaes.2015.0071, Section 3.2, Eqs. (18) and (19), and Section 3.4, Eqs. (30) to (32):
+    // k = round(f1 T~ / ln(f2 / f1)) for the requested length T~, L = k / f1, T = L ln(f2 / f1). "cycles" below is
+    // their k; at least one cycle is kept so that L > 0.)
     double cycles = std::round(f1 * T / lr);
     if (cycles < 1.0) cycles = 1.0;
     *L = cycles / f1;
@@ -357,6 +436,10 @@ uint64_t gen_sweep_frames(SweepKind kind, double f1, double f2, uint64_t frames,
 double gen_sweep_phase(const SweepState* sw, double t, double fs) {
     // Phase is the integral of 2 pi f(t). For an exponential sweep f(t) = f1 exp(t/L), expm1 preserves
     // the first samples' precision when t/L is small.
+    // Both laws are Farina's (AES 108th Convention, 2000, preprint 5093, Section 2): the linear sweep's
+    // f(t) = omega1 t + (omega2 - omega1) t^2 / (2 T) on printed p. 5 and the exponential sweep
+    // sin[K (e^(t/L) - 1)], K = 2 pi f1 L, on printed p. 6. exp(t/L) - 1 computed as exp(t/L) - 1.0 would lose the
+    // leading digits to cancellation for t much smaller than L; std::expm1 returns it to full relative precision.
     if (sw->kind == SWEEP_LINEAR) {
         const double T = static_cast<double>(sw->frames) / fs;
         return 2.0 * kPi * (sw->f1 * t + (sw->f2 - sw->f1) * t * t / (2.0 * T));
@@ -375,6 +458,8 @@ int gen_add_sweep(Generator* g, uint32_t channel_mask, SweepKind kind, double f1
     sw->f1 = f1;
     sw->f2 = f2;
     sw->frames = gen_sweep_frames(kind, f1, f2, frames, g->sample_rate, &sw->L);
+    // the two fades together may not exceed the sweep, and a repetition period shorter than one sweep is lengthened
+    // to the sweep, so that a sweep is never cut by the next one's start
     sw->fade = 2 * fade <= sw->frames ? fade : sw->frames / 2;
     sw->period = (period > 0 && period < sw->frames) ? sw->frames : period;
     return static_cast<int>(g->n_sources++);
@@ -402,6 +487,12 @@ int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint3
         // C_k = A_k - i B_k of t(phi) = sum_k A_k cos(2 pi k phi) + B_k sin(2 pi k phi), k = 1 .. (length - 1) / 2,
         // from the double-precision FFT, X_k = sum_n t_n exp(-2 pi i k n / L) = (L / 2) C_k; the mean and the Nyquist
         // term are left out.
+        // Why L / 2: a component A cos(2 pi k n / L) + B sin(2 pi k n / L) with 0 < k < L / 2 equals
+        // Re[(A - i B) exp(i 2 pi k n / L)] = ((A - i B) e^{+} + (A + i B) e^{-}) / 2, and only the e^{+} part
+        // correlates with exp(-i 2 pi k n / L) over the L samples, giving L (A - i B) / 2; hence C_k = 2 X_k / L. The
+        // FFT's output holds bin k as the pair X[2k] (real part), X[2k + 1] (imaginary part). K = (length - 1) / 2 is
+        // the last bin strictly below the Nyquist bin L / 2 for either parity of L, and the reason a table needs at
+        // least 3 samples here (K >= 1).
         const uint32_t K = (length - 1) / 2;
         double* c = static_cast<double*>(std::malloc(2 * static_cast<size_t>(K) * sizeof(double)));
         double* in = static_cast<double*>(std::malloc(static_cast<size_t>(length) * sizeof(double)));
@@ -449,6 +540,13 @@ static uint64_t mix64(uint64_t x) {
     return x ^ (x >> 31);
 }
 
+// A uniform double in the open interval (0, 1) from 64 random bits. The top 53 bits (x >> 11) fill a double's 53-bit
+// significand exactly, and the scale 1 / 9007199254740992 = 2^-53 maps them to k / 2^53; this is the conversion
+// S. Vigna recommends, (x >> 11) * 0x1.0p-53, which makes every dyadic rational k / 2^53 equally likely
+// (https://prng.di.unimi.it/, section "Generating uniform doubles in the unit interval"). Adding 0.5 shifts
+// the grid to (k + 1/2) / 2^53, symmetric about 1/2 and never 0 or 1, so that log(u) in the Box-Muller transform
+// below is always finite. The smallest value, 2^-54, bounds the Gaussian at sqrt(-2 ln 2^-54) = 8.65 standard
+// deviations.
 static double unit_open(uint64_t x) { return (static_cast<double>(x >> 11) + 0.5) * (1.0 / 9007199254740992.0); }
 
 // A table of `length` frames from half a spectrum (bins 0 .. length / 2 as re, im pairs), by the inverse FFT in double
@@ -470,6 +568,8 @@ static float* table_from_spectrum(const double* half, uint32_t length) {
     return out;
 }
 
+// n & (n - 1) clears the lowest set bit, so it is zero exactly for powers of two. At least 4 samples, because the
+// periodic tables use the bins 1 to n / 2 - 1 (no mean, no Nyquist bin), and n / 2 - 1 >= 1 needs n >= 4.
 static bool power_of_two(uint32_t n) { return n >= 4 && (n & (n - 1)) == 0; }
 
 // The spectra of periodic noise (gen_add_periodic_noise and gen_add_sti_speech_noise).
@@ -482,6 +582,14 @@ static const double kStiSpeechOctaveDb[7] = {-2.5, 0.5, 0.0, -6.0, -12.0, -18.0,
 
 // The octave of IEC 60268-16's seven (0 for 125 Hz .. 6 for 8 kHz) whose base-10 band holds f, -1 for none: the
 // midbands 1000 x 10^(0.3 m), m = -3 .. 3, with the edges 10^(+-0.15) of a midband (IEC 61260-1; plan Eq. 174).
+// In the standard's terms the octave ratio is G = 10^(3/10), the exact midbands f_m = f_r G^(x/b) with f_r = 1000 Hz
+// and b = 1, and the band edges f_m G^(-1/(2b)) and f_m G^(+1/(2b)); for b = 1, G^(1/2) = 10^0.15 = 1.4125. These are
+// IEC 61260-1:2014 Eqs. (1) to (5) as python-acoustics implements them (acoustics/standards/iec_61260_1_2014.py, tag
+// v0.2.6: OCTAVE_FREQUENCY_RATIO on line 46, exact_center_frequency on lines 53 to 74, lower_frequency and
+// upper_frequency on lines 77 to 110; BSD-3-Clause). The exact midbands run from 1000 x 10^-0.9 = 125.9 Hz to
+// 1000 x 10^0.9 = 7943 Hz, the nominal 125 Hz and 8 kHz octaves. Each band is closed below and open above; the upper
+// edge of one octave and the lower edge of the next are the same number, 1000 x 10^(0.3 m + 0.15), computed along
+// two paths, so they agree to within the rounding of std::pow.
 static int sti_octave_of(double f) {
     for (int m = -3; m <= 3; ++m) {
         const double fm = 1000.0 * std::pow(10.0, 0.3 * m);
@@ -502,6 +610,10 @@ static int periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, 
     // The speech spectrum of IEC 60268-16: pink within each octave (power 1/f per bin, equal power per fraction of an
     // octave), each octave's bins scaled together so that its power is 10^(L/10) of Table A.4's level L exactly on
     // this period's bins; nothing outside the seven octaves (framework_plan.md, Section 106.9).
+    // Derivation of octave_gain: bin k of octave o gets the amplitude a_k = g_o / sqrt(k), so the octave's power on
+    // this period's bins is g_o^2 sum_{k in o} 1/k = g_o^2 sum[o]. Setting that equal to 10^(L_o / 10) gives
+    // g_o = sqrt(10^(L_o / 10) / sum[o]), the line below. The levels are relative; the table is scaled to the
+    // requested rms afterwards, which keeps the octaves' ratios.
     double octave_gain[7] = {0, 0, 0, 0, 0, 0, 0};
     if (shape == PS_STI_SPEECH) {
         double sum[7] = {0, 0, 0, 0, 0, 0, 0};
@@ -532,6 +644,8 @@ static int periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, 
             const int o = sti_octave_of(k * fs / length);
             a = o >= 0 ? octave_gain[o] / std::sqrt(static_cast<double>(k)) : 0.0;
         }
+        // an independent phase per bin, uniform on (0, 2 pi): the bin number hashed with the seed, so the same seed
+        // gives the same table on any computer (a random-phase multisine)
         double ph = 2.0 * kPi * unit_open(mix64(seed ^ mix64(static_cast<uint64_t>(k))));
         half[2 * k] = a * std::cos(ph);
         half[2 * k + 1] = a * std::sin(ph);
@@ -539,6 +653,8 @@ static int periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, 
     float* tab = table_from_spectrum(half, length);
     std::free(half);
     if (!tab) return -1;
+    // the rms of the table as rounded to float, so that the scaled table's own rms is the requested one (the bins'
+    // amplitudes above are relative)
     double ss = 0.0;
     for (uint32_t i = 0; i < length; ++i) ss += static_cast<double>(tab[i]) * tab[i];
     const double scale = rms / std::sqrt(ss / length);
@@ -572,6 +688,19 @@ int gen_add_multitone(Generator* g, uint32_t channel_mask, uint32_t length, cons
     if (!(total > 0.0)) return -1;
     double* half = static_cast<double*>(std::calloc(static_cast<size_t>(length) + 2, sizeof(double)));
     if (!half) return -1;
+    // Schroeder's phases. M. R. Schroeder's rule for a low peak factor,
+    // Phi_k = Phi_1 - 2 pi sum_{l=1}^{k-1} (k - l) p_l
+    // with p_l the l-th component's relative power, as J. Ojarand and M. Min state it ("Recent Advances in Crest
+    // Factor Minimization of Multisine", Elektronika ir Elektrotechnika 23(2), 59-62, 2017,
+    // https://doi.org/10.5755/j01.eie.23.2.18001, Eq. (2), p. 59, citing M. Schroeder, "Synthesis of low-peak-factor
+    // signals and binary sequences with low autocorrelation", IEEE Trans. Inf. Theory 16(1), 85-89, 1970,
+    // https://doi.org/10.1109/TIT.1970.1054411). Mapping: their 1-based k is i + 1 here, their sum over l = 1 .. k - 1
+    // is the sum over the earlier tones l = 0 .. i - 1, p_l = amps[l]^2 / total, and Phi_1 = 0. Their components are
+    // sines and these are cosines, which is their form with Phi_1 = pi / 2, a common rotation of all phases (their
+    // "ad hoc addend"). For n equal powers the rule gives phi_i = -pi i (i + 1) / n, which differs from their
+    // Eq. (3), -pi k^2 / n with k = i + 1, only by +pi (i + 1) / n, linear in the tone's index: for tones on
+    // consecutive bins that is a shift in time and a common phase, which leave the crest factor unchanged. The phase
+    // uses each tone's place in the list, not its bin number, so the rule assumes the list is in frequency order.
     double cum = 0.0, cum_weighted = 0.0;  // Schroeder: phi_k = -2 pi sum_{l<k} (k - l) p_l
     for (uint32_t i = 0; i < n; ++i) {
         int64_t k = static_cast<int64_t>(std::llround(freqs[i] * length / fs));
@@ -609,6 +738,21 @@ int gen_add_multitone(Generator* g, uint32_t channel_mask, uint32_t length, cons
 
 // Feedback taps of maximum-length sequences, orders 2 to 20 (Xilinx XAPP052, Table 3); a Galois register with the mask
 // sum 2^(t - 1) over the taps t steps through all 2^m - 1 non-zero states, which gen_add_mls verifies.
+// Source: P. Alfke, "Efficient Shift Registers, LFSR Counters, and Long Pseudo-Random Sequence Generators", Xilinx
+// application note XAPP 052, version 1.1, 7 July 1996, Table 3, "Taps for Maximum-Length LFSR Counters", p. 5 (read
+// from the Internet Archive's copy of
+// http://www.xilinx.com/support/documentation/application_notes/xapp052.pdf, snapshot 20131204030215). Every row for
+// orders 3 to 20 equals that table's "XNOR from" column (for example 8: 8,6,5,4; 12: 12,6,4,1; 16: 16,15,13,4;
+// 19: 19,6,2,1). The table starts at order 3; the row for order 2, taps 2 and 1, is the polynomial x^2 + x + 1, the
+// only primitive one of degree 2, and is checked like the others.
+// How the taps are used: XAPP052 lists taps for a shift register with XNOR feedback (Fibonacci form, bits numbered
+// 1 to n); here the same tap numbers t set bit t - 1 of the mask of a Galois register with XOR feedback (shift right,
+// and XOR the mask in when the bit shifted out is 1). Depending on the bit order the two forms realise the same
+// feedback polynomial or its reciprocal, and the reciprocal of a primitive polynomial is again primitive, so the
+// period stays 2^m - 1; the XOR form's lock-up state
+// is all zeros (XNOR's is all ones), which a register started at 1 never reaches. Rather than rely on this argument,
+// gen_add_mls runs the register through its period and refuses a table that returns to its start early; all nineteen
+// rows were also checked off line to give period 2^m - 1.
 static const uint8_t kMlsTaps[21][4] = {
     {0, 0, 0, 0},     {0, 0, 0, 0},     {2, 1, 0, 0},     {3, 2, 0, 0},     {4, 3, 0, 0},    {5, 3, 0, 0},
     {6, 5, 0, 0},     {7, 6, 0, 0},     {8, 6, 5, 4},     {9, 5, 0, 0},     {10, 7, 0, 0},   {11, 9, 0, 0},
@@ -670,6 +814,10 @@ bool gen_retune(Generator* g, int source, double freq_hz, double phase_jump_rad,
 // ---- rendering ------------------------------------------------------------------------------------------------------
 
 // Raised-cosine envelope of a source with start, stop and ramp (1 between the ramps, 0 outside), times its burst gate.
+// Each ramp is half a Hann window, 0.5 - 0.5 cos(pi u / ramp) rising and 0.5 + 0.5 cos(pi u / ramp) falling (Harris,
+// Proc. IEEE 66(1), 1978, Section V-C, Eq. (27b), p. 60; see generator.h, "Ramps"). The burst gate repeats every
+// burst_period frames from the start and puts a rising ramp at the start of each on time and a falling one at its
+// end, both inside the burst_on frames.
 static double envelope(const Source* s, uint64_t n) {
     const uint64_t start = s->start_index, stop = s->stop_index;
     const uint32_t ramp = s->ramp_frames;
@@ -696,10 +844,24 @@ static double envelope(const Source* s, uint64_t n) {
 static const double kSqrt3 = std::sqrt(3.0);
 static const double kInvSqrt17 = 1.0 / std::sqrt(17.0);
 
+// The white noise of frame n: a counter-based generator, each sample the hash mix64(seed ^ mix64(n)) of the seed and
+// the index, so no state is carried from frame to frame and any frame can be recomputed alone.
+// Uniform: 2u - 1 is uniform on (-1, 1) with variance 1/3, so the factor sqrt 3 makes its rms 1.
+// Gaussian: the Box-Muller transform, y1 = sqrt(-2 ln x1) cos(2 pi x2) for two independent uniform deviates x1, x2 on
+// (0, 1) (W. H. Press, S. A. Teukolsky, W. T. Vetterling and B. P. Flannery, "Numerical Recipes in C", 2nd ed.,
+// Cambridge University Press, 1992, ISBN 0-521-43108-5, Section 7.2, Eq. (7.2.10), p. 289, which names it after
+// G. E. P. Box and M. E. Muller, "A Note on the Generation of Random Normal Deviates", Ann. Math. Statist. 29(2),
+// 610-611, 1958, https://doi.org/10.1214/aoms/1177706645). The same formula is CPython's random.gauss
+// (Lib/random.py, tag v3.13.1, Random.gauss, lines 555 to 591, the transform on lines 586 to 589; PSF licence), which
+// keeps the sine partner y2 for its next call. Here only the cosine output is used, so that every sample stays a
+// function of its own index; the price is one logarithm and two hashes per sample instead of per pair of samples.
+// x1 must be strictly positive for the logarithm, which unit_open guarantees.
 static double noise_value(const Source* s, uint64_t n) {
     uint64_t h = mix64(s->seed ^ mix64(n));
     if (!s->gaussian) return kSqrt3 * (2.0 * unit_open(h) - 1.0);  // uniform, rms 1
     // Box-Muller transform; odd 64-bit salt separates the second independent uniform draw u2 from u1.
+    // The salt 0xD1B54A32D192ED03 is randomly picked: any fixed constant that makes the second hash differ from the
+    // first serves.
     double u1 = unit_open(h), u2 = unit_open(mix64(h ^ 0xD1B54A32D192ED03ull));
     return std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * kPi * u2);  // Gaussian, rms 1
 }
@@ -710,6 +872,23 @@ double gen_noise_value(const Source* s, uint64_t n) { return noise_value(s, n); 
 // its value at frame n is a function of floor((n + 2^k) / 2^(k + 1)); 16 octave rows plus 1 white row = 17 independent
 // uniform rows of RMS 1, separated by distinct 64-bit salts before mix64 ((k + 1) * 0xD6E8FEB86659FD93 for row k,
 // even when k is odd, and 0xA0761D6478BD642F for the white row).
+// The method: a sum of white-noise rows, row k updated half as often as row k - 1, approximates a 1/f spectrum with
+// one row per octave (R. Whittle, "DSP generation of Pink (1/f) Noise", https://www.firstpr.com.au/dsp/pink-noise/,
+// section "The Voss algorithm", which credits it to R. F. Voss as described in M. Gardner, "White and Brown Music,
+// Fractal Curves and One-Over-f Fluctuations", Scientific American, 1978, and cites R. F. Voss and J. Clarke,
+// "'1/f noise' in music: Music from 1/f noise", J. Acoust. Soc. Am. 63(1), 258-263, 1978,
+// https://doi.org/10.1121/1.381721). J. McCartney's refinement, his Music-DSP post of 2 September 1999 quoted in the
+// same page's section "The Voss-McCartney algorithm", updates exactly one row per sample, the row whose index is the
+// number of trailing zeros of a running counter, and adds a white value every sample;
+// open-source implementation: PortAudio, examples/paex_pink.c, tag v19.7.0, GeneratePinkNoise, lines 113 to 153
+// (the trailing-zero count on lines 123 to 131, the extra white value on lines 142 to 144; MIT-style licence). Here
+// the rows are not stored: row k's value is the hash of (seed, k, m) with m = floor((n + 2^k) / 2^(k + 1)), which
+// increments exactly at the frames n with k trailing zeros (n + 2^k is then a multiple of 2^(k + 1)), so the noise
+// stays a function of the frame index. At a frame with 16 or more trailing zeros no row of 0 to 15 changes, as
+// PortAudio's counter skips its index 0. Row k holds each value for 2^(k + 1) frames. The sum of the 17 rows has
+// variance 17 (each uniform row has variance 1 after the factor sqrt 3), hence the factor 1 / sqrt 17 for rms 1.
+// The salts 0xD6E8FEB86659FD93 and 0xA0761D6478BD642F are randomly picked: any distinct constants that keep the
+// rows' hashes apart serve.
 static double pink_value(const Source* s, uint64_t n) {
     double sum = 0.0;
     for (uint32_t k = 0; k < 16; ++k) {
@@ -724,12 +903,17 @@ static double pink_value(const Source* s, uint64_t n) {
 // Exact sine of a 64-bit phase. The interpolated table of nco.h errs by up to 2.9e-7 (-131 dB), more than a
 // 24-bit converter's step; std::sin of the phase in double errs by about 1e-16, and the float32 output then sets the
 // floor (about -150 dB of the amplitude).
+// (2.9e-7 = (2 pi / 4096)^2 / 8, the largest error of linear interpolation in the 4096-entry table, derived in nco.h;
+// a 24-bit converter's step is 2^-23 = 1.2e-7 of full scale, -138.5 dB.)
 static double tone_sin(const Generator* g, uint64_t phase) {
     (void)g;
     return std::sin(nco_radians(phase));
 }
 
 // Fold a pending retune into the tone once rendering has reached it.
+// The phase at the change, phase0 + (at - index0) step + jump, is computed in 64-bit unsigned arithmetic, which wraps
+// modulo 2^64, one cycle (nco.h); the product (at - index0) step may overflow many times over and still gives the
+// exact phase, so a retune keeps the phase continuous to the last bit.
 static void tone_fold(ToneState* t, uint64_t first) {
     if (!t->pending || first < t->pending_index) return;
     uint64_t at = t->pending_index;
@@ -800,6 +984,17 @@ static double blep_sum(uint64_t phase, uint64_t theta, double period, bool ramp)
     return sum;
 }
 
+// A band-limited wave at frame n: the naive waveform from the phase, plus the BLEP residual r at each jump of value
+// and the BLAMP residual q at each jump of slope (see the top of this file).
+// Square (pulse) of duty d and amplitude A: 2A (1 - d) for the first fraction d of the cycle and -2A d for the rest,
+// whose mean d 2A (1 - d) - (1 - d) 2A d is 0; it jumps by +2A at phase 0 and by -2A at phase d.
+// Triangle of symmetry d: from -A to +A over the rising fraction d, slope 2A / d per cycle, then back over 1 - d,
+// slope -2A / (1 - d) per cycle. In frames, with delta = step / 2^64 cycles per frame, the slopes are 2A delta / d and
+// -2A delta / (1 - d), so at phase 0 the slope rises by S = 2A delta (1 / d + 1 / (1 - d)) = 2A delta / (d (1 - d))
+// and at phase d it falls by the same S.
+// Sawtooth: A (2 phi - 1), rising from -A to +A, with a jump of -2A at phase 0.
+// The duty's phase D = d 2^64 is the same edge position that gf_wave_harmonics (gen_filter.cpp) uses, so the
+// band-limited and the harmonic renderings of one wave agree.
 static double wave_value(const Source* s, uint64_t n) {
     const uint64_t P = tone_phase_at(&s->tone, n), step = tone_step_at(&s->tone, n);
     if (step == 0) return 0.0;
@@ -848,9 +1043,15 @@ static double sweep_value(const Generator* g, const Source* s, uint64_t n) {
 // The frequency at which harmonic k is counted and faded, cycles per frame: k f, and for the harmonics above the
 // fundamental k f + cut, cut being the row's amplitude part's top line B_m / fs (gen_mod.h; plan Section 129), so that
 // they stay below 0.45 fs - B_m and the product's sidebands below 0.45 fs. The fundamental is kept as without a cut.
+// The band edges of the harmonic playback, 0.40 fs (fade starts) and 0.45 fs (last harmonic), are design choices of
+// the plan (framework_plan.md, Section 31, the text after Eq. (88): w_k is 1 up to 0.40 fs and falls to 0 at
+// 0.45 fs, "which keeps the synthesis free of aliases"); 0.40 fs is also the passband edge of the band-limited waves'
+// kernel at the top of this file.
 static inline double counted_at(uint32_t k, double f, double cut) { return k > 1 ? k * f + cut : k * f; }
 
 // The most harmonics played at f with the cut, given K, those below 0.45 fs at f.
+// Harmonic k > 1 is counted at k f + cut, so k f + cut <= 0.45 gives k <= (0.45 - cut) / f; the fundamental is kept
+// even when that bound falls below 1.
 static inline uint32_t harmonics_with_cut(uint32_t K, double f, double cut) {
     if (!(cut > 0.0) || K <= 1) return K;
     const double kc = (0.45 - cut) / f;
@@ -858,10 +1059,16 @@ static inline uint32_t harmonics_with_cut(uint32_t K, double f, double cut) {
 }
 
 // The raised-cosine weights of the harmonics faded at one step and cut, k0 to k0 + n - 1 (those counted above 0.40 up
-// to the most harmonic_value plays there), kept for the frames that follow: at a fixed frequency they are the same every
-// frame (performance_review.md, "Suggested optimizations", C14). Per thread; a new step or cut fills them afresh.
+// to the most harmonic_value plays there), kept for the frames that follow: at a fixed frequency they are the same
+// every frame (performance_review.md, "Suggested optimizations", C14). Per thread; a new step or cut fills them afresh.
 // Without a cut at most 0.05 x 2047 / 0.45 + 3 = 230 are faded; with a cut, amplitude modulation's or the harmonics'
 // budget's, up to all the harmonics played, so the weights hold kMaxCycleHarmonics (framework_plan.md, Section 133.4).
+// (Derivation of 230: the most harmonics are played when all 2047 fit below 0.45 fs, at f = 0.45 / 2047 cycles per
+// frame; the fade band 0.40 to 0.45 fs is 0.05 wide and holds 0.05 / f = 0.05 x 2047 / 0.45 = 227.4 harmonics, and
+// 3 more cover the rounding at its two ends.)
+// Each weight is the falling half of a raised cosine (Hann) across the fade band,
+// w = 1/2 + (1/2) cos(pi (f_k - 0.40) / 0.05), 1 at 0.40 fs and 0 at 0.45 fs, so a harmonic that crosses the band
+// as the frequency changes enters or leaves with a continuous level and slope.
 struct FadeWeights {
     uint64_t step;  // 0: none kept (a step of 0 plays nothing)
     double cut;
@@ -934,6 +1141,12 @@ static double table_value(const Generator* g, const Source* s, uint64_t n, uint6
     double f = x - i;
     double y1 = t[i], y2 = t[(i + 1) % L];
     if (s->table_play == TABLE_LINEAR) return y1 + f * (y2 - y1);
+    // Catmull-Rom, the 4-point, 3rd-order Hermite interpolator in Niemitalo's x-form ("Polynomial Interpolators for
+    // High-Quality Resampling of Oversampled Audio", 2001, Section 6, p. 43): with his y[-1], y[0], y[1], y[2] =
+    // y0, y1, y2, y3 and x = f, c0 = y1, c1 = (y2 - y0) / 2, c2 = y0 - 5 y1 / 2 + 2 y2 - y3 / 2,
+    // c3 = (y3 - y0) / 2 + 3 (y1 - y2) / 2 and ((c3 x + c2) x + c1) x + c0. The line below is the same polynomial with
+    // the factor 1/2 taken out: 2 c1 = y2 - y0, 2 c2 = 2 y0 - 5 y1 + 4 y2 - y3, 2 c3 = 3 (y1 - y2) + y3 - y0. The
+    // indices wrap modulo L because the table is one period.
     double y0 = t[(i + L - 1) % L], y3 = t[(i + 2) % L];  // Catmull-Rom
     return y1 + 0.5 * f * (y2 - y0 + f * (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3 + f * (3.0 * (y1 - y2) + y3 - y0)));
 }
@@ -946,9 +1159,10 @@ static void add_to_channels(float* frame, uint32_t channels, uint32_t mask, doub
 // A stream (SRC_STREAM; playback.h): this block's frames from the playback ring, read once, at most one ring frame per
 // output frame. The client's pause and flush and a ring that runs low (fewer frames than the block and a ramp, while
 // the end of the file has not been written) ramp the stream out over the source's ramp time with a raised cosine; a
-// paused or starved stream reads nothing, so the file's position holds. A starved one resumes, ramping in, once the ring
-// holds the block, the ramp and a low-water mark of 50 ms more; running low while it plays counts an underrun, waiting
-// for the first frames after a flush does not. A flush empties the ring once silent and says so. Each
+// paused or starved stream reads nothing, so the file's position holds. A starved one resumes, ramping in, once the
+// ring holds the block, the ramp and a low-water mark of 50 ms more (framework_plan.md, Section 48, Eq. 181); running
+// low while it plays counts an underrun, waiting for the first frames after a flush does not. A flush empties the
+// ring once silent and says so. Each
 // channel plays on the outputs and with the gain the header gives it: a changed gain moves linearly over the block, and
 // a changed routing fades out on the outputs it leaves and in on those it reaches over the block. A one-channel ring
 // passes through the slot's streaming filter (gen_filter.h); a ring of more channels plays unfiltered. Once the end of
@@ -1001,8 +1215,8 @@ static void stream_render(Source* s, uint64_t first, uint32_t frames, float* out
         added[c] = now & ~was;
     }
     const bool filtered = C == 1 && (s->gf.stream != nullptr || s->gf.fade_frames != 0);
-    // With the streaming filter (one channel), the values wait in xb, with their frame's weight and whether it was silent,
-    // for gf_stream_block over up to kGfBlock frames, and are then added (plan Section 71).
+    // With the streaming filter (one channel), the values wait in xb, with their frame's weight and whether it was
+    // silent, for gf_stream_block over up to kGfBlock frames, and are then added (plan Section 71).
     double xb[kGfBlock], yb[kGfBlock], wb[kGfBlock];
     bool silent_b[kGfBlock];
     uint32_t nb = 0, ib = 0;
@@ -1108,9 +1322,9 @@ static void stream_render(Source* s, uint64_t first, uint32_t frames, float* out
 // gain[i] multiplies what it plays after its filter, phi[i] (rad) is added to a carrier's phase after its filter's
 // response at the carrier, peak_hz is the row's largest frequency deviation, by which a harmonic table counts its
 // harmonics, and am_top_hz the top line of the row's amplitude part, which a harmonic table's harmonics above the
-// fundamental leave room for (plan Section 129); what it plays is added to record[i]. pass_off is the first frame's place in the pass block (PassBlock), and
-// blk_off and blk_frames place the frames within the render block, over which a control output moves to its newest
-// value and a stream moves its gains.
+// fundamental leave room for (plan Section 129); what it plays is added to record[i]. pass_off is the first frame's
+// place in the pass block (PassBlock), and blk_off and blk_frames place the frames within the render block, over
+// which a control output moves to its newest value and a stream moves its gains.
 static void render_source(Generator* g, Source* s, uint64_t first, uint32_t frames, float* out, uint32_t pass_off,
                           uint32_t blk_off, uint32_t blk_frames, const double* gain, const double* phi, double peak_hz,
                           double am_top_hz, double* record) {
@@ -1124,6 +1338,9 @@ static void render_source(Generator* g, Source* s, uint64_t first, uint32_t fram
     if (s->kind == SRC_DC || s->kind == SRC_STEPPED_SINE) gain = phi = nullptr;
     if (!(s->kind == SRC_TONE || (s->kind == SRC_TABLE && s->table_play == TABLE_HARMONIC))) phi = nullptr;
     const double fs = static_cast<double>(g->sample_rate);
+    // the deviation is clamped to 0.49 fs because nco_step requires f < fs / 2 (nco.h); a deviation above 0.45 fs
+    // plays no harmonic anyway, since every harmonic is then counted above 0.45 fs. The AM top line is clamped to
+    // 0.45 fs, the top of the harmonic band, beyond which a larger cut changes nothing.
     const uint64_t peak = phi != nullptr && peak_hz > 0.0 ? nco_step(peak_hz < 0.49 * fs ? peak_hz : 0.49 * fs, fs) : 0;
     double cut = gain != nullptr && am_top_hz > 0.0 ? (am_top_hz < 0.45 * fs ? am_top_hz : 0.45 * fs) / fs : 0.0;
     if (s->budget_cut > cut) cut = s->budget_cut;  // the harmonics' budget lowers the band further (Section 133.4)
@@ -1292,6 +1509,9 @@ static void harmonic_budget(Generator* g, uint64_t first, uint32_t frames) {
         uint32_t share = static_cast<uint32_t>(static_cast<double>(K[si]) * r);
         if (share < 1) share = 1;
         // the cut that leaves `share` harmonics: harmonics_with_cut keeps those up to (0.45 - cut) / f = share + 1/2
+        // (it keeps floor((0.45 - cut) / f) of them; aiming at share + 1/2 rather than share puts the bound half a
+        // harmonic away from an integer, so rounding in the division cannot drop the last one; solving for the cut
+        // gives cut = 0.45 - (share + 1/2) f, the line below)
         const double cut = 0.45 - (static_cast<double>(share) + 0.5) * f[si];
         if (cut > cut0[si]) g->src[si].budget_cut = cut;
         played += share < K[si] ? share : K[si];

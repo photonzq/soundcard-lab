@@ -29,10 +29,11 @@
 // periodic excitations take the streaming path as well, and the free response plays on exactly while the run records
 // (GfSource::hold); the stepped sine stays exact (fra_run.cpp).
 //
-// Ownership. The command thread keeps its own copy of each slot's filter (GfBank) and builds sources with it. The render
-// thread keeps a second copy per slot (GenCommandQueue::filter), handed over through the command queue (GC_FILTER_SET)
-// and handed back through the retire queue when it is replaced; a tone holds a borrowed pointer to it. A source owns its
-// stepped-sine response, its streaming filters and its tables; they travel with the source as its tables do. Nothing
+// Ownership. The command thread keeps its own copy of each slot's filter (GfBank) and builds sources with it. The
+// render thread keeps a second copy per slot (GenCommandQueue::filter), handed over through the command queue
+// (GC_FILTER_SET) and handed back through the retire queue when it is replaced; a tone holds a borrowed pointer to
+// it. A source owns its stepped-sine response, its streaming filters and its tables; they travel with the source as
+// its tables do. Nothing
 // here allocates or frees in the render thread.
 #pragma once
 
@@ -43,17 +44,31 @@ struct Generator;
 struct GenCommandQueue;
 struct SourceRequest;
 
+// 13 slots: 4 tones + 8 source numbers + the FRA's source (the layout in the header comment above).
 constexpr uint32_t kGfSlots = 13;
 constexpr uint32_t kGfSourceSlot0 = 4;  // the filter slot of source number 0
 constexpr uint32_t kGfFraSlot = 12;     // the FRA's reserved source
+// The limits are design choices of framework_plan.md, Section 31 (its table of choices) and interfaces.md,
+// Section 25.1: up to 48 sections, so that "the graphic equaliser's 31 bands plus high- and low-pass and peaking
+// sections fit"; up to 8 of them in the parallel group, the form of the input filter's step-invariant Bessel design
+// (interfaces.md, Section 20.1), which the generator's filter shares.
 constexpr uint32_t kGfMaxSections = 48;
 constexpr uint32_t kGfMaxParallel = 8;
+// 4095 taps for the exact kinds: the plan's table gives the resolution this buys, about 2 fs / L = 23 Hz at 48 kHz,
+// paid once when a source is built. 1023 taps for the streaming kinds, which run in the render thread: by Eq. (92),
+// P = (5 S + L) fs multiply-adds per second, the largest filter (S = 48, L = 1023) at 192 kHz costs
+// (5 x 48 + 1023) x 192 000 = 2.42e8 per second and per source, and 4095 taps would cost 3.4 times as much
+// (framework_plan.md, Section 31, text after Eq. (92)).
 constexpr uint32_t kGfMaxTaps = 4095;        // any length up to it, symmetric or not (plan Section 64)
 constexpr uint32_t kGfMaxStreamTaps = 1023;  // the streaming kinds (plan, Eq. 92)
 // The streaming filter works on blocks of at most this many frames (gf_stream_block; the render loop's own pieces).
+// A design choice (framework_plan.md, Section 71.2), the same 256 as the input filter's kFilterBlock; the stack
+// buffers of the render loop (xb, yb, wb in generator.cpp) hold this many doubles each.
 constexpr uint32_t kGfBlock = 256;
 // Frames of room after a stream's FIR history: the newest taps - 1 inputs move to the buffer's start only when a block
 // would pass its end, once in at least this many frames.
+// A design choice (framework_plan.md, Section 71.2): for 1023 taps the move copies 1022 x 8 B, about 8 KiB, once in
+// 8192 frames, about 1 byte per frame.
 constexpr uint32_t kGfHistoryRoom = 8192;
 
 // One filter: `sections` sections (b0, b1, b2, a1, a2; a0 = 1), the last `parallel` of them summed, then `taps` taps.
@@ -77,6 +92,7 @@ struct GfStream {
     uint32_t wpos;  // where the FIR's next input goes in `lin`; the taps - 1 inputs before it are its history
     double* sos;    // sections x 5
     double* state;  // sections x 2, transposed direct form II
+                    // (the structure of SciPy's sosfilt; see run_section in gen_filter.cpp)
     double* fir;    // taps
     double* lin;    // taps - 1 + kGfHistoryRoom inputs of the FIR, oldest first (plan Section 71)
 };
@@ -112,7 +128,8 @@ struct GfSource {
 // ---- the response ---------------------------------------------------------------------------------------------------
 
 // H at the frequency of a 64-bit phase step per frame (2^64 = one cycle per frame), from the exact phase of every
-// delay; a null filter is H = 1.
+// delay; a null filter is H = 1. (Evaluating at the tone's own step rather than at a frequency in hertz makes H the
+// response at exactly the frequency the oscillator plays, f = step fs / 2^64; nco.h.)
 void gf_response_step(const GenFilter* f, uint64_t step, double* re, double* im);
 // H at bin k of a period of n frames, k fs / n.
 void gf_response_bin(const GenFilter* f, uint64_t k, uint64_t n, double* re, double* im);
@@ -124,9 +141,9 @@ double gf_max_pole(const GenFilter* f);
 // The harmonics of a wave (plan, Eq. 89) as the engine plays it: shape (WaveShape), amplitude a, duty d, duty phase
 // D = d 2^64; harmonic k = 1 .. n as (re, im) pairs of C_k, so that x = Re sum_k C_k exp(i k theta).
 void gf_wave_harmonics(uint32_t shape, double a, double d, uint64_t D, uint32_t n, double* c);
-// A wave (SRC_WAVE) made the harmonic mode of a table, its harmonics C_k (Eq. 89) times H(k f) of filter f (null: H = 1),
-// as a filtered wave is; a wave whose row is modulated in angle, or in amplitude by a signal of known band, plays this
-// way (gen_mod.h). Returns null, or the reason.
+// A wave (SRC_WAVE) made the harmonic mode of a table, its harmonics C_k (Eq. 89) times H(k f) of filter f
+// (null: H = 1), as a filtered wave is; a wave whose row is modulated in angle, or in amplitude by a signal of known
+// band, plays this way (gen_mod.h). Returns null, or the reason.
 const char* gf_wave_harmonic(const GenFilter* f, Source* s);
 // Circular filtering of one period of n frames (plan, Eq. 90), in double: out[m] from in[m]. False if out of memory.
 bool gf_filter_periodic(const GenFilter* f, const double* in, uint32_t n, double* out);

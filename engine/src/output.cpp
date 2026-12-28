@@ -20,6 +20,8 @@ bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, ui
     o->sample_rate = sample_rate;
     o->largest_write = largest_write;
     o->gen = gen;
+    // dBFS of an amplitude: L = 20 log10(a), so a = 10^(L / 20); 0 dBFS (the default, the user's choice in
+    // framework_plan.md, Section 15) gives a limit of exactly 1, full scale
     o->limit = static_cast<float>(std::pow(10.0, level_limit_dbfs / 20.0));
     o->scratch = static_cast<float*>(std::malloc(static_cast<size_t>(largest_write) * channels * sizeof(float)));
     o->clip_reported = false;
@@ -88,6 +90,9 @@ static void control_block(Output* o) {
     }
 }
 
+// A counter with a single writer (the render thread) and any number of readers: a relaxed load and store instead of
+// fetch_add, since no other thread writes it; readers see each value whole because the variable is atomic, but no
+// ordering with other memory is implied, which a counter for display does not need.
 static void bump(std::atomic<uint64_t>* a, uint64_t n = 1) {
     a->store(a->load(std::memory_order_relaxed) + n, std::memory_order_relaxed);  // one writer
 }
@@ -128,6 +133,9 @@ const float* output_render(Output* o, uint32_t frames, uint64_t play_position, u
         gen_render(o->gen, n0, frames, o->scratch);
         const double ns = static_cast<double>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+        // the block lasts frames / fs seconds; the render time is kept as millionths of that (1e6 = 100 %), clamped
+        // to 4e9 (4000 times the block's length), which still fits a uint32_t (largest 4 294 967 295), so the
+        // conversion cannot overflow
         const double block_ns = o->sample_rate > 0 ? 1e9 * frames / o->sample_rate : 0.0;
         if (block_ns > 0.0 && ns > block_ns) {
             o->counters.slow_renders.fetch_add(1, std::memory_order_relaxed);
@@ -144,6 +152,8 @@ const float* output_render(Output* o, uint32_t frames, uint64_t play_position, u
     // Both paths are done with the borrowed pass-through samples, including a stop before gen_render.
     if (o->pass != nullptr) pass_finish_block(o->pass, o->gen);
     // The level limit: no sample leaves beyond it, whatever the settings.
+    // A hard clip (each sample clamped to [-limit, +limit]), counted per sample and per channel; it is a protection,
+    // not a signal path, so its distortion is reported (EV_CLIPPED, the counters) rather than avoided.
     uint64_t clipped = 0;
     uint64_t per_channel[kClipChannels] = {};
     const uint32_t C = o->channels;
@@ -181,10 +191,14 @@ void output_note_interruptions(Output* o, uint64_t count) {
 
 void output_skip(Output* o, uint64_t frames, uint64_t play_position, uint64_t qpc_100ns) {
     const uint64_t n0 = ring_write_count(o->ring);
+    // the record's frame count is 32 bits: a longer gap is recorded as 0xFFFFFFFF (2^32 - 1, the largest value), while
+    // the ring below still moves on by the full count
     BlockRecord rec = {n0, play_position, qpc_100ns,
                        static_cast<uint32_t>(frames < 0xFFFFFFFFu ? frames : 0xFFFFFFFFu), BLK_GAP};
     blocks_append(o->blocks, &rec);
     uint64_t left = frames;
+    // (Eq. 7 of framework_plan.md, Section 5: a reader trusts frames up to C - K behind the published count, K being
+    // the largest single write, so no single publication may exceed K frames)
     while (left > 0) {  // in pieces of at most K, each published (Eq. 7)
         uint64_t piece = left < o->largest_write ? left : o->largest_write;
         ring_write_zeros(o->ring, piece);

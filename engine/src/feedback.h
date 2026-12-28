@@ -13,6 +13,16 @@
 // Threads: settings come from the command thread (fast_set, ctl_set), are handed over through a sequence counter and
 // taken by the capture thread (fast_feed) or the render thread (ctl_render) at their next call. Nothing here allocates,
 // waits or takes a lock in the capture or render thread.
+//
+// The demodulation is that of a dual-phase lock-in amplifier: the input is multiplied by the reference's cosine and
+// sine (two phase-sensitive detectors 90 deg apart) and low-pass filtered, giving X = V cos(theta) and
+// Y = V sin(theta), with R = (X^2 + Y^2)^(1/2) and theta = atan(Y / X) (Stanford Research Systems, "Model SR830 DSP
+// Lock-In Amplifier" manual, Revision 2.5 (10/2011), Chapter 3, "What is a lock-in amplifier?", pp. 3-1 and 3-2).
+// X and Y are reported in rms units, the convention the same manual states for lock-in amplifiers in general
+// ("RMS or Peak?", p. 3-3); here in FS rms, hence the factor sqrt 2 in fast_feed (feedback.cpp).
+// The sequence counter is a seqlock (H.-J. Boehm, "Can seqlocks get along with programming language memory
+// models?", Proc. 2012 ACM SIGPLAN Workshop on Memory Systems Performance and Correctness (MSPC '12), 12-20,
+// https://doi.org/10.1145/2247684.2247688; details at seq_read in feedback.cpp).
 #pragma once
 #include <atomic>
 #include <cstdint>
@@ -22,10 +32,18 @@
 #include "nco.h"
 #include "ring.h"
 
+// Two fast demodulators: a design choice (framework_plan.md, Sections 24.1 and 24.2; interfaces.md, Section 16.6).
 constexpr uint32_t kFastDemods = 2;
 // The lowest demodulation frequency whose period the one-period mean holds: its history has fs / kFastMeanMinHz frames
 // per demodulator, allocated before the capture thread starts. Below it the mean spans that history, 1 s.
+// A design choice that sets the history's memory, 2 x 8 B x fs per demodulator (3 MB at 192 kHz), and the work of
+// the mean's periodic re-summation, up to fs values once per period (framework_plan.md, Section 110.10, where
+// L = 192 000 frames at 1 Hz and 192 kHz is the case that must be bounded).
 constexpr double kFastMeanMinHz = 1.0;
+// A design choice: the render thread writes at most one point per tone per render block (ctl_render, at a retune),
+// so 64 points cover the last 64 blocks even if the tone was retuned in every one of them; a fast demodulator that
+// looks back further than that (a delay Delta of more than 64 blocks while retuning every block) finds no point and
+// marks its output not valid.
 constexpr uint32_t kRefHistory = 64;  // reference points kept per tone; a retune per render block at most
 
 // ---- the history of a tone's reference ---------------------------------------------------------------------------
@@ -151,6 +169,9 @@ struct CtlConfig {
     double setpoint;    // FS rms, or rad for the phase
     double kp;          // actuator units per unit of error
     double ki;          // actuator units per unit of error per second
+                        // (u = u0 + kp e + integral of ki e dt: a PI controller in the parallel form, as in
+                        // K. J. Astrom and R. M. Murray, "Feedback Systems", 2nd ed., v3.1.5, Chapter 11; see
+                        // ctl_render in feedback.cpp)
     double out_min, out_max;  // limits of the actuator (amplitude FS peak; phase rad; frequency Hz)
     double slew;        // largest change of the actuator per second (0: no limit)
 };

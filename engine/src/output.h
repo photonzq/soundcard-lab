@@ -5,6 +5,7 @@
 // The output ring's index is the device's time line: when the device ran out of frames, output_skip writes the frames
 // it played without new data as a gap of zeros and moves the index on by as many ("skip with the device", Table 24),
 // so that a frame's index stays the number of frames the device has played before it since the stream started.
+// (Table 24 of framework_plan.md, Section 18: the two ways to continue after the render thread was late by k frames.)
 //
 // Nothing here allocates after output_init; counters are atomics that the main thread copies into the state record.
 #pragma once
@@ -25,6 +26,7 @@ struct OutputCounters {
     std::atomic<uint64_t> clipped_samples;
     // Samples held at the level limit on each of the first kClipChannels channels, so that a measurement on some
     // outputs is not failed by clipping on another (interfaces.md, Section 8.5). Reset with clipped_samples.
+    // 32 = kClipChannels (below), the bits of the 32-bit channel masks the generator and output_clipped_on use.
     std::atomic<uint64_t> clipped_channel[32];
     // A reset of packets, underruns, skipped frames and clipped samples (CMD_COUNTERS_RESET), applied by the render
     // thread at its next block as for IngestCounters.
@@ -58,6 +60,7 @@ struct Output {
     uint64_t largest_write;  // K of the output ring: no single publication exceeds it
     Generator* gen;
     float limit;      // level limit, linear (full scale = 1)
+                      // (10^(L / 20) for the limit L in dBFS, set by output_init)
     float* scratch;   // largest_write * channels samples, allocated by output_init
     bool clip_reported;
     uint32_t session;

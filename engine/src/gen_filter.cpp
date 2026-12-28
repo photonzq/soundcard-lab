@@ -22,8 +22,25 @@ static const double kPi = 3.14159265358979323846;
 // b0 + b1 cos w + b2 cos 2w cancels to a small remainder that the rounding of cos w (1e-16) would spoil by a relative
 // 1e-16 / w^2; in this form every term is of the size of the result, and the three coefficients are summed with their
 // rounding errors kept (sum3), so the response holds to about 1e-15 even at a few hertz.
+//
+// Derivation: with z^-1 = 1 - t, z^-2 = (1 - t)^2 = 1 - 2t + t^2, so
+// b0 + b1 (1 - t) + b2 (1 - 2t + t^2) = (b0 + b1 + b2) - (b1 + 2 b2) t + b2 t^2. With z^-1 = v - 1 instead,
+// b0 + b1 (v - 1) + b2 (v - 1)^2 = (b0 - b1 + b2) + (b1 - 2 b2) v + b2 v^2. On the unit circle z^-1 = exp(-i w), so
+// t = 1 - cos w + i sin w = 2 sin^2(w/2) + i sin w and v = 1 + cos w - i sin w = 2 cos^2(w/2) - i sin w; both are
+// formed from sin(w/2) and cos(w/2) without the cancellation of 1 - cos w. The denominator 1 + a1 z^-1 + a2 z^-2 is
+// treated the same way with b0 = 1. At a low frequency, a high-pass section's numerator sum b0 + b1 + b2 is near 0
+// and its value comes from the t and t^2 terms, which are now computed directly rather than as a small difference.
 
 // a + b + c rounded once (two-sum of each addition, the errors added at the end).
+// Each addition is Knuth's error-free TwoSum: x = fl(a + b), z = fl(x - a), y = fl((a - (x - z)) + (b - z)) with
+// a + b = x + y exactly (T. Ogita, S. M. Rump and S. Oishi, "Accurate Sum and Dot Product", SIAM J. Sci. Comput.
+// 26(6), 1955-1988, 2005, https://doi.org/10.1137/030601818, Algorithm 3.1 and Eq. (3.1); here x = s, z = bb,
+// y = e1). Chaining it over the three terms and adding the two error terms at the end is their cascaded summation,
+// Algorithm 4.1 (Sum2s), with n = 3: res = fl(pi_3 + sigma_3), sigma_3 = q_2 + q_3 (here t + (e1 + e2)). Its result
+// obeys |res - s| <= eps |s| + gamma_{n-1}^2 sum |p_i| (their Proposition 4.5, Eq. (4.8), for the equivalent
+// Algorithm 4.4), the accuracy of a sum computed in twice the working precision (their abstract). Page numbers of the
+// authors' preprint, https://www.tuhh.de/ti3/paper/rump/OgRuOi05.pdf: Algorithm 3.1 on p. 7, Algorithm 4.1 on p. 9,
+// Proposition 4.5 on p. 12.
 static double sum3(double a, double b, double c) {
     const double s = a + b, bb = s - a, e1 = (a - (s - bb)) + (b - bb);
     const double t = s + c, cc = t - s, e2 = (s - (t - cc)) + (c - cc);
@@ -35,6 +52,8 @@ struct Near {
     double tr, ti;  // t = 1 - z^-1, or v = 1 + z^-1
 };
 
+// Which expansion point is nearer: |sin(w/2)| <= |cos(w/2)| exactly when cos w = cos^2(w/2) - sin^2(w/2) >= 0, that
+// is for w within a quarter cycle of 0, where z^-1 is nearer to 1 than to -1. s1 = 2 sin(w/2) cos(w/2) = sin w.
 static Near near_of(double w) {
     const double sh = std::sin(0.5 * w), ch = std::cos(0.5 * w), s1 = 2.0 * sh * ch;
     Near p;
@@ -65,6 +84,7 @@ static void section_at(const double* q, const Near& p, double* re, double* im) {
         quad(sum3(q[0], -q[1], q[2]), q[1] - 2.0 * q[2], q[2], p, &nr, &ni);
         quad(sum3(1.0, -q[3], q[4]), q[3] - 2.0 * q[4], q[4], p, &dr, &di);
     }
+    // the complex quotient N / D = N conj(D) / |D|^2
     const double dd = dr * dr + di * di;
     *re = (nr * dr + ni * di) / dd;
     *im = (ni * dr - nr * di) / dd;
@@ -106,6 +126,9 @@ static void sections_at(const GenFilter* f, double w, double* re, double* im) {
 // `angle` (which reduces it exactly, from the 64-bit phase or from k m mod n) and the delays between are reached by
 // multiplying by z^-1, so the rounding grows over 32 products at most (about 1e-14) while the cost stays near one
 // complex multiply-add per tap.
+// (32 is a design choice between the two costs: each complex product adds a relative error of a few times
+// 2^-53 = 1.1e-16, so 31 of them stay below about 32 x 3 x 1.1e-16 = 1e-14, and one sine and cosine per 32 taps adds
+// little to the 32 multiply-adds.)
 template <class Angle>
 static void fir_at(const GenFilter* f, Angle angle, double* re, double* im) {
     double sr = 0.0, si = 0.0;
@@ -141,6 +164,9 @@ void gf_response_step(const GenFilter* f, uint64_t step, double* re, double* im)
     *im = hi;
 }
 
+// At bin k of a period of n frames the delay m has the angle 2 pi k m / n; (k m) mod n is taken in integers first,
+// exactly (k < n and m < 4095, so the product fits 64 bits for any period a table can have), so the angle stays
+// in [0, 2 pi) without the rounding a large k m / n would carry.
 void gf_response_bin(const GenFilter* f, uint64_t k, uint64_t n, double* re, double* im) {
     k %= n;
     double hr, hi, fr, fi;
@@ -163,6 +189,19 @@ double gf_max_pole(const GenFilter* f) {
 
 // ---- the exact paths ------------------------------------------------------------------------------------------------
 
+// The Fourier coefficients of the waves as wave_value (generator.cpp) plays them, framework_plan.md, Section 31,
+// Eq. (89): with c_k = integral_0^1 x(phi) exp(-i 2 pi k phi) dphi and C_k = 2 c_k for k >= 1. Derivation by the
+// derivative rule c_k(x') = i 2 pi k c_k(x), the derivatives being impulses at the edges:
+//   square: x' = 2A [delta(phi) - delta(phi - d)], so i 2 pi k c_k = 2A (1 - e^{-i 2 pi k d}) and
+//           C_k = 2A (1 - e^{-i 2 pi k d}) / (i pi k);
+//   triangle: x'' = (2A / (d (1 - d))) [delta(phi) - delta(phi - d)] (the slope rises by 2A / d + 2A / (1 - d) at 0
+//           and falls by as much at d), so -4 pi^2 k^2 c_k = (2A / (d (1 - d))) (1 - e^{-i 2 pi k d}) and
+//           C_k = -A (1 - e^{-i 2 pi k d}) / (pi^2 k^2 d (1 - d));
+//   sawtooth: x' = 2A - 2A delta(phi) (slope 2A per cycle, a jump of -2A at 0), so for k >= 1 i 2 pi k c_k = -2A and
+//           C_k = 2 i A / (pi k).
+// The three formulas were checked off line against the FFT of the sampled waves (k = 1 to 7, duty 0.3). The real and
+// imaginary parts of 1 - e^{-i 2 pi k d} = 2 sin^2(pi k d) + i sin(2 pi k d) are formed from the half angle, again to
+// avoid the cancellation of 1 - cos at small k d.
 void gf_wave_harmonics(uint32_t shape, double a, double d, uint64_t D, uint32_t n, double* c) {
     for (uint32_t k = 1; k <= n; ++k) {
         // 1 - exp(-i 2 pi k d) = 2 sin^2(pi k d) + i sin(2 pi k d), the angle from the duty's 64-bit phase times k
@@ -203,8 +242,14 @@ bool gf_filter_periodic(const GenFilter* f, const double* in, uint32_t n, double
     double* work = static_cast<double*>(std::malloc(static_cast<size_t>(n) * sizeof(double)));
     double* fold = static_cast<double*>(std::calloc(n, sizeof(double)));
     bool ok = p && X && F && work && fold && fft_reald_forward(p, in, X, work) == 0;
+    // Circular filtering (plan, Eq. 90): the steady-state output of a filter driven by a sequence of period n is again
+    // of period n, with each DFT bin k multiplied by H at the bin's frequency k fs / n. So the period is transformed,
+    // every bin multiplied by the sections' H (evaluated exactly at 2 pi k / n) and the FIR's H, and transformed back;
+    // the result is what the filter would play after its transient has died away, with no start-up.
     if (ok && f->taps > 0) {
         // The FIR folded onto the period, h_p[r] = sum_q h[r + q n]: its DFT is the FIR's response at the bins exactly.
+        // (Because exp(-i 2 pi k (r + q n) / n) = exp(-i 2 pi k r / n), the taps r + q n all contribute to bin k with
+        // the phase of tap r.)
         for (uint32_t m = 0; m < f->taps; ++m) fold[m % n] += f->fir[m];
         ok = fft_reald_forward(p, fold, F, work) == 0;
     }
@@ -231,6 +276,9 @@ bool gf_filter_periodic(const GenFilter* f, const double* in, uint32_t n, double
 // ---- render thread --------------------------------------------------------------------------------------------------
 
 // The response at index n, along the move if one is under way.
+// The magnitude and the phase move along the rising half of a raised cosine (Hann) over move_frames, the same ramp
+// shape as the generator's envelopes (generator.h, "Ramps"), so a change of the filter or of the frequency changes
+// the tone's level and phase with a continuous slope.
 static void response_now(GfSource* f, uint64_t n, double* m, double* a) {
     if (f->move_frames != 0) {
         const uint64_t u = n - f->move_start;
@@ -252,6 +300,8 @@ void gf_move(GfSource* f, uint64_t n, double mag, double arg) {
     f->mag0 = m;
     f->arg0 = a;
     f->mag1 = mag;
+    // std::remainder(x, 2 pi) returns x - 2 pi round(x / 2 pi), in [-pi, pi]: the target phase is unwrapped to within
+    // half a turn of the present one, so the move turns the phase by at most pi
     f->arg1 = a + std::remainder(arg - a, 2.0 * kPi);  // the shorter way round
     f->arg_target = arg;
     f->move_start = n;
@@ -265,6 +315,9 @@ static void respond(const GenFilter* nf, uint64_t step, double* mag, double* arg
     *arg = std::atan2(im, re);
 }
 
+// Eq. (87) of the plan: in steady state a sine through a linear filter comes out as |H(f)| sin(phi + arg H(f)), so the
+// tone is played with its own phase phi and the filter's gain and phase shift at the tone's frequency, which is exact
+// at every frame and needs no filter state.
 double gf_tone_sin(GfSource* f, uint64_t n, uint64_t phase, uint64_t step) {
     if (step != f->step) {  // a retune has reached this frame: the response at the new frequency, moved to
         double mag, arg;
@@ -328,6 +381,12 @@ void gf_set_dc_filter(GfSource* f, const GenFilter* nf, uint64_t n, uint32_t ram
     gf_move(f, n, mag, arg);
 }
 
+// One second-order section, H(z) = (b0 + b1 z^-1 + b2 z^-2) / (1 + a1 z^-1 + a2 z^-2) with q = (b0, b1, b2, a1, a2),
+// in the transposed direct form II: y = b0 x + s1; s1 <- b1 x - a1 y + s2; s2 <- b2 x - a2 y. This is line for line
+// SciPy's section loop (scipy/signal/_sosfilt.pyx, tag v1.14.1, _sosfilt_float, lines 49 to 54; BSD-3-Clause), whose
+// sos rows are (b0, b1, b2, a0, a1, a2) with a0 = 1, so its sos[s, 4] and sos[s, 5] are q[3] and q[4] here and its
+// zi[s, 0], zi[s, 1] are st[0], st[1] (framework_plan.md, reference [D6], scipy.signal.sosfilt). The transposed form
+// needs two states per section and keeps them of the size of the signal, which suits 64-bit floating point.
 static inline double run_section(const double* q, double* st, double x) {  // transposed direct form II
     const double y = q[0] * x + st[0];
     st[0] = q[1] * x - q[3] * y + st[1];
@@ -396,6 +455,8 @@ static uint64_t input_end(const Source* s) {
 
 // After the end: the free response exactly for the FIR's length (after which an FIR alone is silent), then, if there
 // are sections, for the source's hold (an FRA run's recording), and then a raised-cosine fade over the ramp.
+// (An FIR of L taps fed zeros is exactly silent L - 1 frames after its last non-zero input; a recursive section's
+// free response decays only exponentially and never reaches zero, hence the fade, which ends it without a step.)
 static void tail_parts(const GfSource* f, uint64_t* exact, uint64_t* fade) {
     uint64_t d = 0;
     bool iir = false;
@@ -443,6 +504,8 @@ void gf_stream_block(GfSource* f, const Source* s, uint64_t n0, uint32_t count, 
                     gf_stream_run_block(f->fading, xb, y0, inside);
                 else
                     std::memcpy(y0, xb, static_cast<size_t>(inside) * sizeof(double));
+                // the cross-fade from the old filter's output y0 to the new one's yb, weighted by the rising half
+                // of a raised cosine (generator.h, "Ramps")
                 for (uint32_t i = 0; i < inside; ++i) {
                     const double w = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(u0 + i) / f->fade_frames);
                     yb[i] = y0[i] + w * (yb[i] - y0[i]);
@@ -547,6 +610,7 @@ static const char* prepare_wave(const GenFilter* f, Source* s) {
     const uint64_t step = s->tone.step;
     const double fc = static_cast<double>(step) / kTwoTo64;
     if (!(fc > 0.0)) return nullptr;
+    // 0.45 fs: the top of the harmonic playback band (generator.cpp, counted_at; plan Section 31, after Eq. 88)
     const double kmax = 0.45 / fc;  // as harmonic_value limits it
     // and at most the kMaxCycleHarmonics harmonic_value plays a frame, capped in double before the conversion: a very
     // low frequency would otherwise ask for harmonics never played, gigabytes of them, or overflow 32 bits
@@ -667,6 +731,9 @@ static const char* prepare_steps(const GenFilter* f, Source* s) {
                 edge < st->ramp ? 0.5 - 0.5 * std::cos(kPi * static_cast<double>(edge) / st->ramp) : 1.0;
             x[rel] = fade * gen_noise_value(s, rel) / std::sqrt(3.0);
         }
+        // filtered circularly over its own length, so that the filtered pilot is still exactly `pilot` frames long
+        // (its filtered tail wraps onto its start instead of running past its end); the raised-cosine edges make the
+        // wrapped part small
         ok = gf_filter_periodic(f, x, static_cast<uint32_t>(pilot), a + 2 * static_cast<size_t>(n));
     }
     std::free(x);
@@ -881,15 +948,22 @@ const char* gf_bank_apply(GfBank* b, GenCommandQueue* q, Generator* staging, uin
     if (P < 0 || P > static_cast<int64_t>(kGfMaxParallel)) return "parallel sections: 0 to 8";
     if (P > S) return "more parallel than sections";
     if (L < 0 || L > static_cast<int64_t>(kGfMaxTaps)) return "taps: 0 to 4095";  // any length (plan Section 64)
+    // A filter's coefficients hold for the rate they were designed for; a rate within half a hertz of the output's is
+    // accepted (sample rates are whole numbers of hertz, so any two different rates differ by at least 1 Hz), and the
+    // negated comparison also refuses a NaN.
     if (!(std::fabs(fs_designed - b->fs) < 0.5)) return "designed for another rate";
     const GfStage* st = &b->stage[f];
     if (S > 0 || L > 0) {
         bool staged = load == st->load;
+        // the bit mask of sections 0 .. S - 1; S >= 64 is guarded because a shift by 64 bits is undefined, though
+        // S <= 48 here
         const uint64_t need = S >= 64 ? ~uint64_t{0} : (uint64_t{1} << S) - 1u;
         staged = staged && (st->sections & need) == need;
         for (int64_t m = 0; staged && m < L; ++m) staged = (st->taps[m / 64] >> (m % 64)) & 1u;
         if (!staged) return "not all staged under this load";
     }
+    // a section is stable when both poles lie strictly inside the unit circle (largest pole modulus below 1, from
+    // input_filter.h's filter_section_pole, which returns 2 for a non-finite coefficient, so that is refused too)
     for (int64_t j = 0; j < S; ++j)
         if (!(filter_section_pole(st->sos[j]) < 1.0)) return "section not finite or stable";
     for (int64_t m = 0; m < L; ++m)

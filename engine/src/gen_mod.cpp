@@ -13,6 +13,13 @@ static const double kPi = 3.14159265358979323846;
 
 // The Fourier coefficient b_k of a shape's value, s(x) = sum_k b_k sin(2 pi k x), all in phase with a sine: the
 // triangle 4x, 2 - 4x, 4x - 4 on the quarters; the square 1 then -1; the sawtooth 2x then 2x - 2, its step at x = 1/2.
+// b_k = 2 integral_0^1 s(x) sin(2 pi k x) dx (all three shapes are odd about x = 0, so there are no cosine terms):
+//   triangle: 8 / (pi^2 k^2) for odd k, the sign alternating (+ for k = 1, 5, 9, ..., - for k = 3, 7, ...), 0 for
+//             even k;
+//   square: 4 / (pi k) for odd k, 0 for even k;
+//   sawtooth (step at 1/2): 2 (-1)^(k+1) / (pi k).
+// These follow by integrating by parts over the pieces; they were checked off line by numerical integration
+// (b_1 = 0.81057 = 8 / pi^2 for the triangle, 1.27324 = 4 / pi for the square, 0.63662 = 2 / pi for the sawtooth).
 static double series_coef(uint32_t shape, uint32_t k) {
     switch (shape) {
     case MOD_SINE: return k == 1 ? 1.0 : 0.0;
@@ -27,6 +34,9 @@ static double series_coef(uint32_t shape, uint32_t k) {
 
 // The series cut after K harmonics at the 64-bit phase P: the value sum b_k sin(2 pi k x), or the integral over a cycle
 // with zero mean, sum -b_k cos(2 pi k x) / (2 pi k).
+// (integral of sin(2 pi k x) dx = -cos(2 pi k x) / (2 pi k), which has zero mean over a cycle.) The harmonics' cosines
+// and sines come from the powers z^k of z = exp(i 2 pi x), one complex product per harmonic from the exact z of the
+// 64-bit phase; over at most kModSeriesMax - 1 = 31 products the rounding stays near 31 x 1e-16.
 static double series(uint32_t shape, uint32_t K, uint64_t P, bool integral) {
     double zr, zi;
     nco_cos_sin_exact(P, &zr, &zi);  // cos and sin of 2 pi x
@@ -60,6 +70,10 @@ static void since_until(uint64_t P, uint64_t e, double period, double* since, do
 // per `period` frames, about the phase P; the kernel's time axis scaled by alpha (its cutoff 0.45 alpha fs). A step J
 // gives J times the sum of r(alpha tau); a change D of slope per frame gives D times the sum of q(alpha tau) / alpha
 // (generator.cpp).
+// Why these scalings: the stretched kernel h_a(t) = alpha h(alpha t) keeps unit area and has its cutoff at alpha times
+// the original's. Its step integral is H_a(t) = H(alpha t), so the step residual is r(alpha t); its ramp integral is
+// Q_a(t) = integral H(alpha t') dt' = Q(alpha t) / alpha, so the ramp residual is q(alpha t) / alpha. The kernel's
+// half-width grows to kZ / alpha frames (zt below), and every event within it on either side is summed.
 static double edge_sum(uint64_t P, uint64_t e, double period, double alpha, bool ramp) {
     const double zt = static_cast<double>(kGenEdgeHalfWidth) / alpha;
     double since, until;
@@ -88,6 +102,17 @@ static double shape_eval(uint32_t shape, uint32_t K, double alpha, double period
     // became 1.0 (framework_plan.md, Section 126.6).
     const double x = static_cast<double>(P >> 11) * (1.0 / 9007199254740992.0);  // 2^-53
     const double p = period;
+    // Each shape: the naive piecewise value or integral from x, plus the band-limiting corrections at its corners
+    // (edge_sum). With x = n / p cycles, d/dn = (1 / p) d/dx, so a jump of the shape's slope ds/dx by J is a change of
+    // J / p per frame:
+    //   triangle value: ds/dx falls by 8 (from +4 to -4) at x = 1/4 and rises by 8 at 3/4, hence -8 / p and +8 / p;
+    //   triangle integral: S = 2x^2, 2x - 2x^2 - 1/4, 2 (1 - x)^2 on the pieces, minus its mean 1/8; S' = s has no
+    //   jump, so S has no corner and its lines fall as 1 / k^3 without correction;
+    //   square value: jumps of +2 at 0 and -2 at 1/2; square integral: S = x or 1 - x, minus its mean 1/4, whose slope
+    //   jumps by +2 at 0 and -2 at 1/2, hence +-2 / p per frame;
+    //   sawtooth value: a jump of -2 at 1/2; sawtooth integral: S = x^2 or (1 - x)^2, minus its mean 1/12, whose slope
+    //   jumps by -2 at 1/2, hence -2 / p.
+    // The means (1/8, 1/4, 1/12) make each S have zero mean over a cycle, as the series' integral has.
     switch (shape) {
     case MOD_TRIANGLE:
         if (integral) {  // no corners: its lines fall off as 1 / k^3
@@ -127,6 +152,8 @@ static double shape_eval(uint32_t shape, uint32_t K, double alpha, double period
 
 // How a part's own oscillator is band-limited at rate fs: the harmonics k f_m below the band, at least the fundamental;
 // below kModSeriesMax of them the series (alpha 0), otherwise the kernel stretched to the band.
+// The band is capped at 0.45 fs, the edge kernel's own cutoff (generator.cpp), so alpha = top / (0.45 fs) <= 1: the
+// kernel is only ever stretched (narrowed in frequency), never compressed beyond its design.
 static void band_limit(uint32_t shape, double freq, double band, double fs, uint32_t* K, double* alpha) {
     *K = 1;
     *alpha = 0.0;
@@ -151,6 +178,12 @@ double gen_mod_shape_at(uint32_t shape, double freq, double band, double fs, dou
 
 // ---- the command ----------------------------------------------------------------------------------------------------
 
+// The packing of a part's integers (interfaces.md, Section 42.2, code 88): kind + 16 from + 256 shape + 65536 src
+// + 2^24 ring, so kind in bits 0 to 3, from in bits 4 to 7, shape in bits 8 to 15, src in bits 16 to 23 and ring in
+// bits 24 to 31, which the masks and shifts below take apart. The limits refused below (an AM depth above 1000, a PM
+// deviation above 1e6 rad, an FM deviation over fs / 2, a modulating frequency outside 0 to fs / 2, an input channel
+// from 64) are the interface's design choices, listed with code 88 there; fs / 2 is the highest frequency the output
+// can carry, so a larger deviation or modulating frequency would only alias.
 static const char* parse_part(uint32_t row, bool angle, const double* a, int64_t packed, double fs, ModPartSet* p) {
     std::memset(p, 0, sizeof(*p));
     if (packed < 0) return angle ? "angle part out of range" : "AM part out of range";
@@ -209,6 +242,11 @@ const char* gen_mod_parse(uint32_t row, const double* args, const int64_t* iargs
     return nullptr;
 }
 
+// Cycle detection by depth-first search with three states per row: 0 not yet visited, 1 open (on the current path),
+// 2 finished. A directed graph has a cycle exactly when the search meets an edge to an open row (a "back edge"),
+// since the open rows form the path from the root to the current row. The search is iterative, with an explicit stack
+// of at most kModRows rows and, for each, the next of its two parts to look at, so it needs no recursion and no
+// allocation in the command thread.
 bool gen_mod_loop(const ModSet* rows) {
     // a row's dependencies: the rows its parts take; a loop exists if a depth-first walk meets an open row again
     uint8_t state[kModRows] = {};
@@ -265,6 +303,8 @@ static bool fm_own(const ModPart* p) {
 
 // The fade of a change: the queue's ramp, and at least one period (at most 10 s) of a frequency modulation by the
 // row's own oscillator on either side.
+// (One period bounds the fade's own frequency term at (pi / 2) S_max of the deviation, as derived in gen_mod.h,
+// "Changes"; a ramp of 0 frames is taken as 1 so that a fade always has a length.)
 static uint32_t fade_length(const GenMod* gm, const ModSlot* ms) {
     double f = gm->ramp > 0 ? gm->ramp : 1.0;
     for (int i = 0; i < 2; ++i)
@@ -277,6 +317,8 @@ static uint32_t fade_length(const GenMod* gm, const ModSlot* ms) {
 }
 
 // The top line B_m of an amplitude part, Hz (gen_mod.h): what a harmonic table in its row leaves room for.
+// For the kernel-band-limited shapes alpha 0.45 fs is the band the kernel was stretched to (band_limit), the
+// frequency where its lines start to fall towards the stopband.
 static double am_top(const ModPart* p, double fs) {
     if (p->set.kind == AM_OFF) return 0.0;
     if (p->set.from != MOD_OWN) return p->set.band;  // as stated (0: none)
@@ -296,6 +338,13 @@ static void row_flags(GenMod* gm, ModSlot* ms) {
         if (p->set.from == MOD_ROW) ms->links |= 1u;
         if (p->set.from == MOD_INPUT) ms->links |= 2u << (p->set.ring & 1u);
     }
+    // The largest deviation of the instantaneous frequency. FM: delta f itself (for a row or an input, the deviation
+    // at a signal of 1 FS). PM by an own oscillator: the phase beta s(f_m t) deviates the frequency
+    // by (beta / 2 pi) f_m s'(x), with s' the shape's slope per cycle; for the sine s' = 2 pi cos, so the peak is
+    // beta f_m, the value used here for every shape. For the triangle (|s'| = 4) the true peak is 4 / (2 pi) = 0.64
+    // times that; for the square and the sawtooth the band-limited jumps make the slope, and so the deviation near
+    // each edge, much larger than beta f_m, which this count does not include. PM by a row or an input has no known
+    // deviation and counts 0.
     for (int i = 0; i < 2; ++i) {
         const ModPart* p = &ms->angle[i];
         double d = 0.0;
@@ -411,6 +460,9 @@ uint32_t gen_mod_order(Generator* g, uint32_t* order) {
         return count;
     }
     // depth-first: a row after the rows it takes; a row met again while it is open closes a loop
+    // (A row is appended to `order` when it finishes, after every row it takes has finished: the post-order of a
+    // depth-first search, which is a topological order of the dependencies whenever there is no loop. A loop's rows
+    // are marked in `broken`, their row inputs read as 0, and they still each appear once in the order.)
     uint8_t state[kGfSlots] = {};  // 0 new, 1 open, 2 done
     uint32_t broken = 0;
     struct Frame {
@@ -490,6 +542,12 @@ static double angle_term(const Generator* g, GenMod* gm, uint32_t r, ModPart* p,
     if (p->set.from == MOD_OWN)  // Eq. (392) as a closed form of the index: 2 pi (delta f / f_m) S(x)
         return 2.0 * kPi * (p->set.depth / p->set.freq) * signal(g, gm, r, p, n, i, pass_off, true);
     // by another row or an input: the running sum of the signal through the corrected integrator's FIR
+    // (gen_mod.h: the FIR C of gen_mod_coeffs.h followed by the running sum integrates exactly up to 0.3 fs, 15 frames
+    // late). hist is a circular buffer of the last kModFirTaps inputs, read newest first against kModFir; acc is the
+    // integral in cycles, delta f y / fs per frame. Whole cycles are taken out of acc to keep its magnitude, and so
+    // its rounding, small (2 pi acc changes by a multiple of 2 pi, which no sine can see); this is done only while
+    // the part plays alone ("sole"), because during a fade acc is weighted by w < 1 and a whole cycle removed from it
+    // would change the weighted phase by 2 pi w.
     p->hist[p->hpos] = signal(g, gm, r, p, n, i, pass_off, false);
     double y = 0.0;
     uint32_t j = p->hpos;
@@ -517,6 +575,8 @@ void gen_mod_chunk(Generator* g, uint32_t r, uint64_t n0, uint32_t count, uint32
             phi[i] = angle_term(g, gm, r, &ms->angle[0], n, i, pass_off, true);
             continue;
         }
+        // the new setting's weight w rises along a raised cosine over the fade (generator.h, "Ramps"); the factor and
+        // the phase term are the weighted sums of the two settings' (gen_mod.h, "Changes")
         const double u = static_cast<double>(n - ms->fade_start) / ms->fade_frames;
         const double w = n < ms->fade_start ? 0.0 : 0.5 - 0.5 * std::cos(kPi * u);
         gain[i] = w * am_term(g, gm, r, &ms->am[0], n, i, pass_off) +
