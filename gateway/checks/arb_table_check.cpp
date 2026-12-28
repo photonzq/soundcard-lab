@@ -283,15 +283,28 @@ void check_resampling_and_prepare() {
         check("dim100 at 192 kHz length 1280", arb_preset("dim100", &d100_192, 192000.0) ? static_cast<double>(d100_192.samples.size()) : 0.0, 1280, 0);
         check("dim100 at 192 kHz sample_rate", d100_192.sample_rate, 192000.0, 0);
         // Verify bin 21 (3.15 kHz), bin 100 (15 kHz), and bin 189 (9 * 3.15 = 28.35 kHz) 30 kHz vs 100 kHz roll-off.
+        // The table is scaled to a peak of 1 (arb_preset), so each amplitude is checked relative to the 15 kHz sine's,
+        // which the preset makes a quarter of the square wave's amplitude before scaling: the reference is the
+        // unscaled amplitude divided by 0.25.
         const double r30_1 = 3150.0 / 30000.0, r30_9 = 28350.0 / 30000.0;
         const double r100_9 = 28350.0 / 100000.0;
-        check("dim30 bin 21 amplitude (4/pi / sqrt(1 + (3.15/30)^2))", bin_amp(d30_96.samples, 21),
-              (4.0 / kPi) / std::sqrt(1.0 + r30_1 * r30_1), 1e-5);
-        check("dim30 bin 100 amplitude (0.25)", bin_amp(d30_96.samples, 100), 0.25, 1e-5);
-        check("dim30 bin 189 (28.35 kHz, 30 kHz pole)", bin_amp(d30_96.samples, 189),
-              (4.0 / (kPi * 9.0)) / std::sqrt(1.0 + r30_9 * r30_9), 1e-5);
-        check("dim100 bin 189 (28.35 kHz, 100 kHz pole)", bin_amp(d100_192.samples, 189),
-              (4.0 / (kPi * 9.0)) / std::sqrt(1.0 + r100_9 * r100_9), 1e-5);
+        const double s30 = bin_amp(d30_96.samples, 100), s100 = bin_amp(d100_192.samples, 100);
+        check("dim30 bin 21 / bin 100 amplitude (4/pi / sqrt(1 + (3.15/30)^2) / 0.25)",
+              bin_amp(d30_96.samples, 21) / s30, (4.0 / kPi) / std::sqrt(1.0 + r30_1 * r30_1) / 0.25, 1e-4);
+        check("dim30 bin 189 / bin 100 (28.35 kHz, 30 kHz pole)", bin_amp(d30_96.samples, 189) / s30,
+              (4.0 / (kPi * 9.0)) / std::sqrt(1.0 + r30_9 * r30_9) / 0.25, 1e-4);
+        check("dim100 bin 189 / bin 100 (28.35 kHz, 100 kHz pole)", bin_amp(d100_192.samples, 189) / s100,
+              (4.0 / (kPi * 9.0)) / std::sqrt(1.0 + r100_9 * r100_9) / 0.25, 1e-4);
+        // the peak of 1 itself, exact: the largest sample is x / x = 1 before the float conversion, which keeps it
+        auto peak_of = [](const std::vector<float>& s) {
+            double p = 0.0;
+            for (const float v : s) p = std::max(p, std::fabs(static_cast<double>(v)));
+            return p;
+        };
+        check("dim30 at 96 kHz peak 1", peak_of(d30_96.samples), 1.0, 0);
+        check("dim100 at 192 kHz peak 1", peak_of(d100_192.samples), 1.0, 0);
+        check("dim30 fallback peak 1", peak_of(d30_0.samples), 1.0, 0);
+        check("dim100 fallback peak 1", peak_of(d100_0.samples), 1.0, 0);
     }
 
     // The J-test (Dunn and Dennis 1994, AES preprint 3868, Section 2.6, printed page 4; plan Section 48.3): 192 samples

@@ -783,11 +783,24 @@ bool arb_preset(const std::string& name, ArbDecoded* out, double fs) {
         }
         const bool include_sine = static_cast<size_t>(ks) <= (N - 1) / 2 && 15000.0 < f_max;
         out->samples.resize(N);
-        // the 15 kHz sine at a quarter of the square wave's peak (1 here), 12 dB below it as 1GA64_1E states
+        // the 15 kHz sine at a quarter of the square wave's amplitude (1 here), 12 dB below it as 1GA64_1E states
+        double peak = 0.0;
         for (size_t i = 0; i < N; ++i) {
             const double s15 = include_sine ? 0.25 * std::sin(2.0 * kPi * ks * i / N) : 0.0;
-            out->samples[i] = static_cast<float>(acc[i] + s15);
+            acc[i] += s15;
+            peak = std::max(peak, std::fabs(acc[i]));
         }
+        // The sum peaks well above 1. The square wave alone reaches 1.03 to 1.18, its level 1 plus the ringing where the
+        // series stops (most at 44.1 and 48 kHz, where the series stops lowest), and the sine adds up to 0.25 on top,
+        // so the table's largest sample is 1.28 to 1.43 (computed for the fallback table and for native tables at 44.1,
+        // 48, 96 and 192 kHz, DIM 30 and DIM 100, by scripts_archive/dsp_comments/dim_peak.py). The DIM signal is
+        // defined by the ratio of its two parts (the 4 : 1 amplitude ratio above), not by its absolute level, which the
+        // generator's level sets. The table is therefore divided by its own largest magnitude, so that it peaks at
+        // exactly 1 (x / x is exactly 1 in floating point) and stays within full scale when the table is played without
+        // normalisation ("normalize" off). With normalisation on, the default, nothing changes: arb_prepare divides by
+        // the peak anyway.
+        for (size_t i = 0; i < N; ++i)
+            out->samples[i] = static_cast<float>(peak > 0.0 ? acc[i] / peak : acc[i]);
         return true;
     }
     if (name == "jtest16" || name == "jtest24") {
