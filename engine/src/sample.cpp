@@ -92,9 +92,11 @@ void convert_to_samples(SampleFormat f, const void* src, sample_t* dst, uint64_t
 // is exact in double too. The comparisons are done in double before the cast, because casting a double that the
 // integer type cannot hold is undefined behaviour ([conv.fpint] paragraph 1, Section 7.3.10 of the C++20 working
 // draft N4861, https://timsong-cpp.github.io/cppwp/n4861/conv.fpint). A NaN fails both comparisons and would reach
-// the cast; nothing in this file guards against one, so a NaN must not get this far.
+// the cast, so it is taken first and gives the code 0, silence: a NaN can come from a computation upstream (a
+// generator or filter fed a NaN), and the device must still get a defined code.
 static int32_t to_code(sample_t x, double scale, int32_t lo, int32_t hi) {
     double v = std::nearbyint(static_cast<double>(x) * scale);
+    if (v != v) return 0;  // NaN
     if (v < lo) return lo;
     if (v > hi) return hi;
     return static_cast<int32_t>(v);
@@ -139,10 +141,11 @@ void convert_from_samples(SampleFormat f, const sample_t* src, void* dst, uint64
     case FMT_I32: {
         // 2147483648 = 2^31. The same rounding and holding as to_code, written out with the bounds 2^31 - 1 and
         // -2^31: a double holds every int32 exactly (p = 53, sample.h), so the comparisons are exact, and the cast is
-        // reached only inside the range (as in to_code, a NaN would fail both tests and reach the cast).
+        // reached only inside the range; a NaN, which fails both tests, gives the code 0, as in to_code.
         int32_t* d = static_cast<int32_t*>(dst);
         for (uint64_t i = 0; i < n; ++i) {
             double v = std::nearbyint(static_cast<double>(src[i]) * 2147483648.0);
+            if (v != v) v = 0.0;  // NaN
             d[i] = v >= 2147483647.0 ? 2147483647 : (v <= -2147483648.0 ? INT32_MIN : static_cast<int32_t>(v));
         }
         break;
