@@ -3696,3 +3696,5 @@ Plan Section 172, a design with its cases for the user: Eqs. (568) and (569), Ta
 | `bg_subtract/fig_bg_subtract.py` | Figure 496: the subtraction as proposed (cases M1, W1, B2), a flow diagram with `flow_style.py` whose layout check passes. | `figures/framework_bg_subtract.png` |
 | `bg_subtract/section172.md` | Section 172's text as inserted. | Historical |
 | `bg_subtract/commit_section172.py` | Section 172, its figure, these scripts and these rows, committed through a private index read from HEAD, the PNG byte for byte, the plan's numbering checked on the new commit before main moves. | Historical |
+| `bg_subtract/section172_5.md` | Section 172.5's text: the user's choices M1, T1 with T3, W1, B2, and the median's correction as cases C1 to C3. | Historical |
+| `bg_subtract/edit_plan_172_5.py` | Appends Section 172.5 and these rows; committed with `../dsp_comments/commit_paths.py`. Argument: the repository's root. | Historical |
