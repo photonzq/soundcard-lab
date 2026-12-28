@@ -416,6 +416,35 @@ its changes in one chapter.
 - *M9c, at each release.* The manual is brought up to date for each package released, so that each package carries the
   manual of its version (with M5b).
 
+**M10. The built PDF and HTML in the repository.** pandoc builds the PDF and the HTML from the Markdown source (M1c),
+and the manual stays with the notes in the repository (M5a).
+
+- *M10a, the source only.* The PDF and the HTML are built locally into a folder that git ignores, as the notes' PDFs
+  are; the repository holds the Markdown, the figures' PNGs and the scripts that make them, and a reader without pandoc
+  reads the Markdown, which GitHub renders with its math.
+- *M10b, the source and the PDF.* The PDF is committed beside the source at chosen points, such as a finished chapter,
+  so that a reader opens the book without building it; each committed PDF adds its whole size to the repository's
+  history, several megabytes for a book of some hundreds of pages with figures.
+- *M10c, the source, the PDF and the HTML.* As M10b, with the HTML as well, which a checkout then reads in a browser.
+
+**M11. The first page.** With the order by page (M8b), the first pair written is one page's chapter of Part II with its
+chapters of Part III.
+
+- *M11a, the main page* (scope, spectrum and spectrogram; Chapters 5, 19 and 21). It is the page every user opens first,
+  and its theory (the spectrum, the windows, the averaging, distortion and noise) underlies most of the other pages.
+- *M11b, the frequency response* (Chapters 9, 23 and 24). The largest page, with the most derivation: the stepped sine,
+  the impulse methods and the curve fit, where the design log's text is most spread over revisions.
+- *M11c, the lock-in* (Chapters 8 and 22). The program's most distinctive instrument, with a compact theory.
+- *M11d, the generator* (Chapters 7 and 29). The stimulus of every measurement, and the most controls of any page.
+
+**M12. The screenshots' theme.** The pages have a light and a dark theme (Section 165), chosen in the gear and kept by
+each browser; the screenshots of M6c are taken in one of them.
+
+- *M12a, light,* the pages' default, which also prints well in the PDF.
+- *M12b, dark,* as the pages look to a user who chose it.
+- *M12c, both:* each screenshot taken twice, the HTML showing the one that matches the reader's theme, which needs some
+  HTML beyond pandoc's own, and the PDF the light one; twice the pictures to retake.
+
 ## 7. The design log's Sections 149 to 173 and the chapters they join
 
 The table of contents of Section 3 was drawn up when the design log ended at Section 148. The later sections add the
@@ -446,3 +475,23 @@ E.
   Chapter 27 the true peak (P155); in Section 29.1 the phase-continuous knob step (P154, Eq. 539 to 544); in Chapter
   31 the pass-through's margin under ASIO (P160, Eq. 556 and 557); and in Appendix D the citations of the DSP code
   checked against their sources (P167).
+
+## 8. The user's choices
+
+The user answered M1 to M8 as follows; M9 to M12 are asked next. Each line states the choice and what it means for the
+manual.
+
+- The manual is Markdown in the notes' own form, built by pandoc to a PDF and to HTML (M1c).
+- It is one book of four parts (M2a).
+- Its equations are numbered globally through the book, as in the design log (M3b). pandoc-crossref makes the numbers
+  from labels, so an inserted equation renumbers the later ones at the next build; Appendix E maps each to the design
+  log's number.
+- The information bubbles stay separate texts (M4a): a feature that changes a page updates its bubble and its section of
+  the manual.
+- The manual stays with the notes in the repository and is not shipped with the packages (M5a); it may quote this
+  computer's measurements and named hardware as the notes do.
+- Parts I and II have screenshots of the pages, retaken by a script in a headless Edge, and Part III has drawn figures
+  (M6c).
+- Windows, Linux and Android share one text, with a marked paragraph where they differ (M7a); the Android topics of
+  Section 7 join Chapter 1 and the chapters they concern as such paragraphs, not a chapter of their own.
+- The manual is written page by page, each page's chapter of Part II with its chapters of Part III (M8b).
