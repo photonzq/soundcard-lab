@@ -1,0 +1,9 @@
+| `android_port/section159_review_triage.md` | Plan Section 159.55 as committed, inserted by `insert_subsection159.py`: an outside review of the Android port, its sixteen points each with what the code and the documentation show, the verdict and the outcome; the seven fixes, the build and the scan; the choice for the user on the sockets' peers and names. | Historical |
+| `android_port/section159_review_refs.md` | The references [AD63] to [AD67] of Section 159.55, inserted with it: JNI's modified UTF-8 and CheckJNI, unix(7) on descriptors beyond the control buffer, Android 13's notification permission, 16 KB page sizes, and the unprocessed audio source. | Historical |
+| `android_port/edit_recorder_args.py` | Made the fix of Section 159.55's claims 1a and 1b: the recorder's arguments kept in the bridge as bytes, and a 3 s timeout on the recorder's socket. | Historical |
+| `android_port/edit_stop_race.py` | Made the fix of claim 2: no program started once a stop was asked, the stop called again until the program returns, and a lone gateway ended at Stop. | Historical |
+| `android_port/edit_state_atomic.py` | Made the fix of claim 6: the programs' state files replaced in one step (`AppFiles.writeState`). | Historical |
+| `android_port/edit_nsd_rates.py` | Made the fixes of claim 7 (the announcement's callbacks) and of the minor claim on `rates()`. | Historical |
+| `android_port/edit_notifications.py` | Made the fix of claim 5a: `POST_NOTIFICATIONS` declared and asked for at the first Start on Android 13 and later. | Historical |
+| `android_port/commit_review_fixes.py` | Committed those fixes one by one from a copy of the tree, each script run in order, and checked the result against the worktree's files before moving the branch. | Historical |
+| `android_port/readme_rows_159_55.txt` | These rows as they stand in this README, added by `add_readme_rows.py`. | Historical |
