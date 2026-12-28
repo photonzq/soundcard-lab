@@ -241,6 +241,19 @@ int main(int argc, char** argv) {
     check("90 dB: 0.5 L - 59.8", sti_masking_slope_db(90.0), -14.8, 1e-12);
     check("100 dB and above: -10", sti_masking_slope_db(110.0), -10.0, 0);
 
+    // Eq. 436 capped at 1 (IEC 60268-16:2020 A.2.1 as pyrato cites it): MTI of 1 in every octave but 0 at 250 Hz sums
+    // to 1.036 (sti.cpp), and the index reads 1; seven MTI of 1 give 1, seven of 0 give 0.
+    std::printf("Eq. 436's cap at 1\n");
+    {
+        double mti[kStiBands];
+        for (int k = 0; k < kStiBands; ++k) mti[k] = 1.0;
+        check("seven MTI of 1: STI 1", sti_index(mti), 1.0, 1e-12);
+        mti[1] = 0.0;
+        check("MTI 1 but 0 at 250 Hz (a sum of 1.036): STI capped at 1", sti_index(mti), 1.0, 0.0);
+        for (int k = 0; k < kStiBands; ++k) mti[k] = 0.0;
+        check("seven MTI of 0: STI 0", sti_index(mti), 0.0, 0.0);
+    }
+
     std::printf("AIJ benchmark A-21: Eqs. 434 and 435 against its Steps 6 and 13\n");
     {
         double cn[kStiBands], ca[kStiBands];

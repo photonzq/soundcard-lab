@@ -163,13 +163,17 @@ void sti_factors(const StiLevels& lv, double c_noise[kStiBands], double c_aud[kS
 // because dropping octave k from all ones removes alpha_k but also the redundancy terms beta_{k-1} + beta_k: MTI of 1
 // in every octave but 0 at 250 Hz gives 1.381 - 0.127 - (0.381 - 0.085 - 0.078) = 1.036, the largest value over
 // MTI in [0, 1] (the sum is convex in the MTI, each -sqrt(xy) being convex, so its largest value lies at a corner of
-// the cube, and 1.036 is the largest of the 128 corners). pyrato (parameters.py, line 1085) and Cieslar-Simon/STI
-// (STI_IR.m, line 401) cap the result at 1; this function returns the sum as it is.
+// the cube, and 1.036 is the largest of the 128 corners). The index is capped at 1, as pyrato (parameters.py, line
+// 1085, citing IEC 60268-16:2020 A.2.1) and Cieslar-Simon/STI (STI_IR.m, line 401) cap it; before the cap this
+// function returned the sum as it was, and so could report an STI above 1. No lower bound is needed: each redundancy
+// term is at most the mean of its two octaves' MTI (sqrt(x y) <= (x + y) / 2), and every weight alpha_k is at least
+// half the redundancy factors beside it (alpha_k >= (beta_{k-1} + beta_k) / 2 for all seven octaves), so the sum is
+// never negative for MTI in [0, 1].
 double sti_index(const double mti[kStiBands]) {
     double s = 0.0;
     for (int k = 0; k < kStiBands; ++k) s += kStiAlpha[k] * mti[k];
     for (int k = 0; k + 1 < kStiBands; ++k) s -= kStiBeta[k] * std::sqrt(mti[k] * mti[k + 1]);
-    return s;
+    return std::min(s, 1.0);
 }
 
 StiResult sti_result(const StiMtf& mtf, const StiLevels& lv) {
