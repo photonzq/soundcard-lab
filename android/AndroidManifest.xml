@@ -14,6 +14,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- The engine's notification in the notification drawer: from Android 13 an app's notifications are off until the
+         user allows them (Section 159.55); the service runs in the foreground either way. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- The native libraries unpacked on installation, so that the services open them by name. -->
     <application

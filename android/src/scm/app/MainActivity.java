@@ -396,8 +396,19 @@ public final class MainActivity extends Activity {
         pendingHost = host;
         pendingPort = p;
         pendingIpv6 = ipv6Taken(c);
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, PERMISSION_REQUEST);
+        // The microphone, which the engine needs, and from Android 13 the notifications, without which the engine's
+        // notification is not shown in the drawer (Section 159.55): asked for once only, so that a user who said no is
+        // not asked at every Start; Android's settings for the app can allow them later.
+        final List<String> ask = new ArrayList<>();
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            ask.add(Manifest.permission.RECORD_AUDIO);
+        if (Build.VERSION.SDK_INT >= 33 && !settings.getBoolean("notificationsAsked", false)
+            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            ask.add(Manifest.permission.POST_NOTIFICATIONS);
+            settings.edit().putBoolean("notificationsAsked", true).apply();
+        }
+        if (!ask.isEmpty()) {
+            requestPermissions(ask.toArray(new String[0]), PERMISSION_REQUEST);
             return;
         }
         startPrograms();
@@ -406,7 +417,8 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         if (request != PERMISSION_REQUEST) return;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startPrograms();
+        // Start goes on with the microphone, whatever the answer about the notifications
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startPrograms();
         else say("The engine needs the microphone; Start asks for it again.");
     }
 
