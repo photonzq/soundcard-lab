@@ -3716,3 +3716,18 @@ Plan Section 172, a design with its cases for the user: Eqs. (568) and (569), Ta
 | `bg_subtract/vector_log_probe.sh` | performance_review.md's vectorised logarithms: on the Linux box, glibc's vector log10 and which g++ and clang++ flags make the engine's dB loop call it, compiled to assembly only. Run with `ssh USER@HOST 'sh -s' < vector_log_probe.sh`. | Probed |
 | `bg_subtract/vector_log_probe.ps1` | The same with MSVC: the vectoriser's report and the calls in the assembly for the loop as written, branch-free, and log10, log and fmax alone. Argument: `-Dir`, a scratch folder. | Probed |
 | `bg_subtract/review_vector_log.py` | The paragraph on vectorised logarithms and these rows; committed with `../dsp_comments/commit_paths.py`. Argument: the repository's root. | Historical |
+
+## The engine's dB conversion timed (`vector_log/`)
+
+performance_review.md, "The dB conversion timed": the engine's conversion as written, the compilers' own vector log10
+and a portable one, for g++, clang++ and MSVC, at the shipped level and with AVX2; Figure 12.
+
+| Script | What it did | Status |
+|---|---|---|
+| `vector_log/logbench.cpp` | The four forms (ref, select, portable, vector) timed over 2 × 4097 and 2 × 32 769 bins, best of 15 trials, and their floats compared with ref's. | Measured |
+| `vector_log/logbench_fast.cpp` | The plain loop of `std::log10` that a fast-math build turns into the compiler's vector log10. | Measured |
+| `vector_log/logbench.sh` | Builds and runs the benchmark on the Linux computer with g++ and clang++, at `-O3` and with AVX2, on one core. Run as its header says, with the host written USER@HOST. | Measured |
+| `vector_log/logbench.ps1` | The same with MSVC, at `/O2` and with `/arch:AVX2`. Argument: `-Dir`, a scratch folder. | Measured |
+| `vector_log/fig_logbench.py` | Figure 12 from the times the two runs printed. | `figures/performance_logbench.png` |
+| `vector_log/review_logbench.py` | The review's subsection and this section. Argument: the repository's root. | Historical |
+| `vector_log/commit_logbench.py` | The subsection, the figure, these scripts and this section, committed through a private index read from HEAD, the PNG byte for byte. | Historical |
