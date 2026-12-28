@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <stddef.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -98,9 +99,17 @@ int call_entry(const std::string& lib, const std::string& fn, std::vector<std::s
     return code;  // the library stays loaded: the service ends its process after the program, as Section 159.10 asks
 }
 
-// The recorder's service: the gateway's connection, which hears the recorder's start and end, and the recording's log.
+// The recorder's service: the gateway's connection, which hears the recorder's start and end, the recording's log,
+// and the recorder's arguments as the gateway sent them. The arguments stay here as bytes: JNI's string functions take
+// and give modified UTF-8, which writes a character beyond the Basic Multilingual Plane as two three-byte surrogates,
+// so that a folder's name holding one would reach the recorder changed (framework_plan.md, Section 159.55, claim 1a).
 int g_link = -1;
 int g_log = -1;
+std::vector<std::string> g_args;
+// How long the recorder's socket waits for a connection's request, as the engine's hub's clients wait for its reply
+// (kRequestTimeoutMs, engine/src/shm_android.cpp): a connection that sends nothing in that time is closed, so that it
+// cannot keep the recorder from the next recording (Section 159.55, claim 1b).
+constexpr int kRecorderRequestTimeoutMs = 3000;
 
 }  // namespace
 
@@ -232,21 +241,21 @@ extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_gatewayAnnounceOutcome
 }
 
 // The recorder's service, idle: listens on the abstract socket of that name until the gateway asks for a recording,
-// then stops listening, so that the name is free until the next service, and returns the recorder's arguments; null
-// when the socket cannot be opened, as when another process holds the name.
-extern "C" JNIEXPORT jobjectArray JNICALL Java_scm_app_Bridge_waitRecorder(JNIEnv* env, jclass, jstring name) {
+// then stops listening, so that the name is free until the next service, and keeps the recorder's arguments for
+// runRecorder; false when the socket cannot be opened, as when another process holds the name.
+extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_waitRecorder(JNIEnv* env, jclass, jstring name) {
     using namespace app_recorder_protocol;
     const std::string n = utf8(env, name);
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
-    if (n.empty() || n.size() + 1 > sizeof(addr.sun_path)) return nullptr;
+    if (n.empty() || n.size() + 1 > sizeof(addr.sun_path)) return JNI_FALSE;
     std::memcpy(addr.sun_path + 1, n.data(), n.size());  // the abstract namespace: a null byte first
     const auto addr_len = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + 1 + n.size());
     const int listener = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
-    if (listener < 0) return nullptr;
+    if (listener < 0) return JNI_FALSE;
     if (bind(listener, reinterpret_cast<sockaddr*>(&addr), addr_len) != 0 || listen(listener, 4) != 0) {
         close(listener);
-        return nullptr;
+        return JNI_FALSE;
     }
     std::vector<std::string> args;
     for (;;) {
@@ -254,8 +263,10 @@ extern "C" JNIEXPORT jobjectArray JNICALL Java_scm_app_Bridge_waitRecorder(JNIEn
         if (c < 0) {
             if (errno == EINTR) continue;
             close(listener);
-            return nullptr;
+            return JNI_FALSE;
         }
+        const timeval wait{kRecorderRequestTimeoutMs / 1000, (kRecorderRequestTimeoutMs % 1000) * 1000};
+        setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait));  // a request that does not come fails the read
         std::vector<char> buffer(kRequestMax);
         char control[CMSG_SPACE(sizeof(int))] = {};
         iovec iov{buffer.data(), buffer.size()};
@@ -287,26 +298,22 @@ extern "C" JNIEXPORT jobjectArray JNICALL Java_scm_app_Bridge_waitRecorder(JNIEn
         close(c);
     }
     close(listener);
-    jobjectArray out = env->NewObjectArray(static_cast<jsize>(args.size()), env->FindClass("java/lang/String"), nullptr);
-    for (size_t i = 0; i < args.size(); ++i) {
-        jstring s = env->NewStringUTF(args[i].c_str());
-        env->SetObjectArrayElement(out, static_cast<jsize>(i), s);
-        env->DeleteLocalRef(s);
-    }
-    return out;
+    g_args = args;
+    return JNI_TRUE;
 }
 
-// The recorder's service, taken: answers the gateway with this process's number, runs the recorder with its output in
-// the recording's log, and tells the gateway its exit code, which the gateway hears while it still listens.
+// The recorder's service, taken: answers the gateway with this process's number, runs the recorder with the arguments
+// that waitRecorder kept and its output in the recording's log, and tells the gateway its exit code, which the gateway
+// hears while it still listens.
 extern "C" JNIEXPORT jint JNICALL Java_scm_app_Bridge_runRecorder(JNIEnv* env, jclass, jstring library, jstring entry,
-                                                                 jobjectArray argv, jobjectArray environment) {
+                                                                 jobjectArray environment) {
     using namespace app_recorder_protocol;
     set_environment(env, environment);
     redirect_output(g_log);
     g_log = -1;
     const Message started{kStarted, static_cast<uint32_t>(getpid())};
     send(g_link, &started, sizeof(started), MSG_NOSIGNAL);
-    const int code = call_entry(utf8(env, library), utf8(env, entry), utf8_array(env, argv));
+    const int code = call_entry(utf8(env, library), utf8(env, entry), g_args);
     const Message ended{kEnded, static_cast<uint32_t>(code)};
     send(g_link, &ended, sizeof(ended), MSG_NOSIGNAL);  // a gateway that no longer listens makes this fail, harmlessly
     close(g_link);

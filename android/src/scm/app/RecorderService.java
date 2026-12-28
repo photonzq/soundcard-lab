@@ -44,8 +44,7 @@ public final class RecorderService extends Service {
         files.logs.mkdirs();
         final File state = files.state("recorder");
         AppFiles.write(state, "idle " + Process.myPid(), false);
-        final String[] args = Bridge.waitRecorder(SOCKET);
-        if (args == null) {
+        if (!Bridge.waitRecorder(SOCKET)) {
             AppFiles.write(state, "failed: the socket " + SOCKET + " could not be opened", false);
             return;  // the engine's service ends this process when it unbinds it
         }
@@ -53,7 +52,7 @@ public final class RecorderService extends Service {
             taken = true;
         }
         AppFiles.write(state, "running " + Process.myPid(), false);
-        final int status = Bridge.runRecorder("librecorder.so", "scm_recorder_main", args, files.environment());
+        final int status = Bridge.runRecorder("librecorder.so", "scm_recorder_main", files.environment());
         AppFiles.write(state, "ended " + status, false);
         Process.killProcess(Process.myPid());
     }

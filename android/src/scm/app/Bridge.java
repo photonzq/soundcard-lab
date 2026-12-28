@@ -22,15 +22,17 @@ final class Bridge {
 
     /**
      * The recorder's service, idle: listens on the abstract socket of this name until the gateway asks for a recording,
-     * and returns the recorder's arguments; null if the socket could not be opened (Section 159.24).
+     * and keeps the recorder's arguments in the bridge, as the bytes the gateway sent; false if the socket could not be
+     * opened (Sections 159.24 and 159.55).
      */
-    static native String[] waitRecorder(String socketName);
+    static native boolean waitRecorder(String socketName);
 
     /**
      * The recorder's service, taken: tells the gateway this process's number, runs the recorder's entry function with
-     * its output in the recording's log, which came with the request, and tells the gateway its exit status.
+     * the arguments that waitRecorder kept and its output in the recording's log, which came with the request, and tells
+     * the gateway its exit status.
      */
-    static native int runRecorder(String library, String entry, String[] argv, String[] environment);
+    static native int runRecorder(String library, String entry, String[] environment);
 
     /**
      * Reports the media stream's volume on the engine's output into the engine (interfaces.md, Section 27.7; Section
