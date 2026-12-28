@@ -132,14 +132,15 @@ uint32_t fra_output_mask(const FraSettings& cfg) {
     return cfg.output_mask ? cfg.output_mask : (cfg.output >= 0 && cfg.output < 32 ? 1u << cfg.output : 0u);
 }
 
-// A window is clipped when any sample of the channel reaches |x| >= 0.99999, 1 - 1e-5 of full scale (-0.000087 dBFS),
-// so that a sample at either rail of a 24- or 32-bit stream counts. On a 16-bit stream the positive rail is
-// 32767 / 32768 = 0.999969 (engine/src/sample.cpp scales int16 by 1 / 32768), below the threshold, so there only the
-// negative rail counts; engine/src/ingest.cpp's clip counter takes 32767 / 32768 as the int16 rail, this test does
-// not. auto_level.h's auto_level_share uses the same threshold.
-bool clipped(const std::vector<float>& data, uint32_t stride, uint32_t channel) {
+// A window is clipped when any sample of the channel stands at full scale by the input's format
+// (sample_at_full_scale, sample.h): for a 16-bit input its two rail codes, +32767 / 32768 and -1, and for the other
+// formats |x| >= 0.99999, 1 - 1e-5 of full scale (-0.000087 dBFS), so that a sample at either rail of a 24- or 32-bit
+// stream counts. The format is the run's input_format, which the caller sets; until it took the format, this test
+// used 0.99999 for every format and so missed the positive rail of a 16-bit input, 32767 / 32768 = 0.999969.
+// auto_level.h's auto_level_share counts its share with the same rule.
+bool clipped(const std::vector<float>& data, uint32_t stride, uint32_t channel, uint32_t format) {
     for (size_t i = channel; i < data.size(); i += stride)
-        if (!(std::abs(data[i]) < 0.99999f)) return true;
+        if (sample_at_full_scale(data[i], format)) return true;
     return false;
 }
 
@@ -342,8 +343,9 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             finish(run, FRA_FAILED, "Input stream interrupted.");
             return false;
         }
-        const bool response_clipped = clipped(captured, in_ch, info.response_channel);
-        const bool reference_clipped = info.reference_channel >= 0 && clipped(captured, in_ch, alignment_channel);
+        const bool response_clipped = clipped(captured, in_ch, info.response_channel, run.input_format);
+        const bool reference_clipped =
+            info.reference_channel >= 0 && clipped(captured, in_ch, alignment_channel, run.input_format);
         if (response_clipped || reference_clipped) {
             if (!run.auto_level.on) {
                 finish(run, FRA_FAILED, "Input clipped: lower the level.");
@@ -353,8 +355,10 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             // level the share of samples at full scale implies (auto_level.h, Eq. 525)
             v->overflow = true;
             if (response_clipped)
-                v->resp_share = auto_level_share(captured.data() + info.response_channel, in_ch, dwell);
-            if (reference_clipped) v->ref_share = auto_level_share(captured.data() + alignment_channel, in_ch, dwell);
+                v->resp_share =
+                    auto_level_share(captured.data() + info.response_channel, in_ch, dwell, run.input_format);
+            if (reference_clipped)
+                v->ref_share = auto_level_share(captured.data() + alignment_channel, in_ch, dwell, run.input_format);
             return true;
         }
         const float* y = captured.data() + info.response_channel;
@@ -895,8 +899,8 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     const auto& info = run.impulse_info;
     const uint32_t in_ch = input.ring.channels, out_ch = output.ring.channels;
     const bool recorded = info.reference_channel >= 0;
-    if (clipped(captured, in_ch, info.response_channel) ||
-        (recorded && clipped(captured, in_ch, static_cast<uint32_t>(info.reference_channel)))) {
+    if (clipped(captured, in_ch, info.response_channel, run.input_format) ||
+        (recorded && clipped(captured, in_ch, static_cast<uint32_t>(info.reference_channel), run.input_format))) {
         finish(run, FRA_FAILED, "Input clipped: lower the level.");
         return;
     }
@@ -949,8 +953,8 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     uint64_t record = plan.record;
     if (extra <= input.ring.capacity - input.hdr->largest_write_frames &&
         read_window(run, input, capture_start + plan.record, extra, captured, blocks) &&
-        !clipped(captured, in_ch, info.response_channel) &&
-        !(recorded && clipped(captured, in_ch, static_cast<uint32_t>(info.reference_channel)))) {
+        !clipped(captured, in_ch, info.response_channel, run.input_format) &&
+        !(recorded && clipped(captured, in_ch, static_cast<uint32_t>(info.reference_channel), run.input_format))) {
         record = plan.record + extra;
         response.resize(record);
         reference.resize(record, 0.0f);
@@ -1164,8 +1168,8 @@ void run_periodic(FraRun& run, const SweepPlan& plan, const GenCommandQueue& que
             finish(run, FRA_FAILED, "Input stream interrupted.");
             return;
         }
-        if (clipped(captured, in_ch, info.response_channel) ||
-            (recorded && clipped(captured, in_ch, static_cast<uint32_t>(info.reference_channel)))) {
+        if (clipped(captured, in_ch, info.response_channel, run.input_format) ||
+            (recorded && clipped(captured, in_ch, static_cast<uint32_t>(info.reference_channel), run.input_format))) {
             finish(run, FRA_FAILED, "Input clipped: lower the level.");
             return;
         }
@@ -1280,7 +1284,7 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
             // them; none if it does not, or if they clipped.
             std::vector<float> pre;
             bool have_pre = first >= n && read_window(run, input, first - n, n, data, blocks) &&
-                            !clipped(data, channels, info.response_channel);
+                            !clipped(data, channels, info.response_channel, run.input_format);
             if (have_pre) {
                 pre.resize(n);
                 for (uint64_t j = 0; j < n; ++j) pre[j] = data[j * channels + info.response_channel];
@@ -1289,8 +1293,8 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
                 finish(run, FRA_FAILED, "Recording interrupted.");
                 return;
             }
-            if (clipped(data, channels, info.response_channel) ||
-                (info.reference_channel >= 0 && clipped(data, channels, trigger))) {
+            if (clipped(data, channels, info.response_channel, run.input_format) ||
+                (info.reference_channel >= 0 && clipped(data, channels, trigger, run.input_format))) {
                 finish(run, FRA_FAILED, "Input clipped: lower the level.");
                 return;
             }

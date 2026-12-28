@@ -4769,6 +4769,9 @@ int main(int argc, char** argv) {
                 fra.stop_generation = seen_stop;
                 fra.results = host.results;  // the worker publishes the result so far into the run's slot (Section 13.2)
                 fra.filtered_input = use_filtered;  // before the worker starts: its partial results carry the flag
+                // the capture's sample format, for the clip test of a measured window (sample_at_full_scale: a 16-bit
+                // input's positive rail reads 32767 / 32768)
+                fra.input_format = in.ws.format;
                 fra.keys = fra_keys();  // a stepped run without a reference input uses the alignment kept for these
                 fra_tie();
                 const char* why;
@@ -4879,6 +4882,7 @@ int main(int argc, char** argv) {
                 fra.stop_generation = seen_stop;
                 fra.results = host.results;
                 fra.filtered_input = use_filtered;
+                fra.input_format = in.ws.format;  // as above
                 fra.keys = fra_keys();
                 fra_tie();
                 auto& output = host.slots[rslot];

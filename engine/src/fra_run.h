@@ -125,6 +125,11 @@ struct FraRun {
     uint32_t total = 0;
     uint32_t output_mask = 0;  // the excitation's outputs: clipping is judged on these channels only
     bool filtered_input = false;  // measured on the filtered input stream (input_filter.h): the result is flagged
+    // The capture device's sample format (SampleFormat, sample.h), which the clip test of a measured window and the
+    // automatic level's share of clipped samples need: a 16-bit input's positive rail reads 32767 / 32768, below the
+    // threshold of the other formats (sample_at_full_scale). The caller sets it before fra_start, fra_align_start or
+    // fra_start_external, as it sets filtered_input; FMT_UNKNOWN takes the other formats' threshold.
+    uint32_t input_format = FMT_UNKNOWN;
     void* results = nullptr;      // the results mapping: the worker publishes partial results into the run's slot,
                                   // the command thread the complete one after joining it (never both at once)
     const char* message = "";

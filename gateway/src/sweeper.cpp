@@ -852,9 +852,11 @@ uint64_t ring_write_count(StreamMap* raw, StreamMap* flt, bool want_filtered) {
 
 // One step's window measured into *rec. shares (when not null): the share of the window's samples at full scale on the
 // response input and on the reference input (0 without one), the automatic level's test of an overflow (auto_level.h,
-// |x| >= 0.99999 on the raw input; framework_plan.md, Section 143.7).
+// framework_plan.md, Section 143.7), by the capture device's sample format `in_format` (a SampleFormat): for a 16-bit
+// input its two rail codes, +32767 / 32768 and -1, and |x| >= 0.99999 for the other formats (sample_at_full_scale,
+// engine/src/sample.h). FMT_UNKNOWN takes the other formats' threshold.
 bool measure_step(const SweepPlan& plan, SweepPoint* rec, StreamMap* raw, StreamMap* flt, uint64_t first, uint64_t end,
-                  std::string* why, double* shares = nullptr) {
+                  std::string* why, double* shares = nullptr, uint32_t in_format = FMT_UNKNOWN) {
     const double fs = plan.sample_rate;
     const int ch = plan.response;
     const int ref = plan.reference;
@@ -951,9 +953,10 @@ bool measure_step(const SweepPlan& plan, SweepPoint* rec, StreamMap* raw, Stream
         shares[0] = shares[1] = 0.0;
         if (clip_frames > clip_start) {
             const uint64_t nf = clip_frames - clip_start;
-            shares[0] = auto_level_share(&clip_src[clip_start * nch + static_cast<size_t>(ch)], nch, nf);
+            shares[0] = auto_level_share(&clip_src[clip_start * nch + static_cast<size_t>(ch)], nch, nf, in_format);
             if (ref >= 0 && static_cast<uint32_t>(ref) < nch)
-                shares[1] = auto_level_share(&clip_src[clip_start * nch + static_cast<size_t>(ref)], nch, nf);
+                shares[1] =
+                    auto_level_share(&clip_src[clip_start * nch + static_cast<size_t>(ref)], nch, nf, in_format);
         }
     }
 
@@ -1179,6 +1182,14 @@ void run_sweep(SweepPlan plan) {
     G->state_dirty = true;
 
     bool rings_ok = true;
+    // the capture device's sample format, for the automatic level's share of clipped samples (measure_step): read
+    // here, under the lock, from the engine's directory; a check's test environment has none (FMT_UNKNOWN)
+    uint32_t in_format = FMT_UNKNOWN;
+    if (g_test_env == nullptr) {
+        const int in_slot = gw_input_slot();
+        const StreamStatus* in_status = in_slot >= 0 ? gw_slot(in_slot) : nullptr;
+        if (in_status != nullptr) in_format = in_status->device_format;
+    }
     if (g_test_env == nullptr) {
         StreamMap* s = G->stream;
         const std::string sname = s ? s->name : std::string();
@@ -1285,7 +1296,7 @@ void run_sweep(SweepPlan plan) {
 
             *rec = sweep_blank_point(index, st.outer, level, st.freq_hz, plan.harmonics);
             std::string why;
-            if (!measure_step(plan, rec, raw, flt, first, end, &why, shares)) {
+            if (!measure_step(plan, rec, raw, flt, first, end, &why, shares, in_format)) {
                 message = "The sweep failed: " + why + ".";
                 return false;
             }

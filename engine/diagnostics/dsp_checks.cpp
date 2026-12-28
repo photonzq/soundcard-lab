@@ -6256,7 +6256,30 @@ static void check_auto_level_rule() {
         std::vector<float> x(48000);
         for (size_t i = 0; i < x.size(); ++i) x[i] = static_cast<float>(a * std::sin(2.0 * kPiD * 997.0 * i / 48000.0));
         check("  a sampled sine at +2 dBFS: its share read back as its level (dBFS)",
-              auto_level_from_share(auto_level_share(x.data(), 1, x.size())), 2.0, 0.01);
+              auto_level_from_share(auto_level_share(x.data(), 1, x.size(), FMT_F32)), 2.0, 0.01);
+        // the same sine through a 16-bit converter: clipped to the codes -32768 .. 32767 and read back as
+        // convert_to_samples reads int16 (code / 32768), so that its positive rail is 32767 / 32768; with the input's
+        // format the share counts both rails and reads back +2 dBFS, while the other formats' threshold (0.99999)
+        // misses the positive rail and counts about half the share (sample_at_full_scale, sample.h)
+        std::vector<float> q(x.size());
+        for (size_t i = 0; i < x.size(); ++i) {
+            const double code = std::clamp(std::nearbyint(a * std::sin(2.0 * kPiD * 997.0 * i / 48000.0) * 32768.0),
+                                           -32768.0, 32767.0);
+            q[i] = static_cast<float>(code / 32768.0);
+        }
+        check("  the sine read from a 16-bit input: its share with the int16 rails read back as its level (dBFS)",
+              auto_level_from_share(auto_level_share(q.data(), 1, q.size(), FMT_I16)), 2.0, 0.01);
+        check("  the same samples with the 0.99999 threshold: the positive rail missed, about half the share",
+              auto_level_share(q.data(), 1, q.size(), FMT_F32) / auto_level_share(q.data(), 1, q.size(), FMT_I16),
+              0.5, 0.02);
+        check("  sample_at_full_scale: +32767/32768 is the int16 rail (1 = yes)",
+              sample_at_full_scale(32767.0f / 32768.0f, FMT_I16) ? 1.0 : 0.0, 1.0, 0.0);
+        check("  sample_at_full_scale: +32766/32768 is not (1 = yes)",
+              sample_at_full_scale(32766.0f / 32768.0f, FMT_I16) ? 1.0 : 0.0, 0.0, 0.0);
+        check("  sample_at_full_scale: +32767/32768 of a 24-bit or float stream is not (1 = yes)",
+              sample_at_full_scale(32767.0f / 32768.0f, FMT_I24) ? 1.0 : 0.0, 0.0, 0.0);
+        check("  sample_at_full_scale: a NaN counts as clipped (1 = yes)",
+              sample_at_full_scale(std::numeric_limits<float>::quiet_NaN(), FMT_F32) ? 1.0 : 0.0, 1.0, 0.0);
     }
     AutoLevelSettings s;  // the user's defaults: -1 dBFS, +-2 dB, ceilings -0.5 dBFS, start -15.5 dBFS, 4 tries
     s.on = true;

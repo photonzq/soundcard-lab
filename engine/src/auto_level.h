@@ -24,6 +24,8 @@
 #include <cstdint>
 #include <limits>
 
+#include "sample.h"
+
 // What is held (code 22's iargs[1]): the response input, the reference input, or the reference less the response.
 enum AutoLevelHold : uint32_t { AL_HOLD_RESPONSE = 0, AL_HOLD_REFERENCE = 1, AL_HOLD_DIFFERENCE = 2 };
 
@@ -69,18 +71,18 @@ inline double auto_level_from_share(double p) {
     return s > 1e-3 ? -20.0 * std::log10(s) : 60.0;
 }
 
-// The share of the samples of one channel at or above full scale, the engine's test of a clipped window (|x| >= 0.99999
-// in fra_run.cpp's `clipped`).
-// 0.99999 is 1 - 1e-5, -0.000087 dBFS: a sample within 1e-5 of full scale counts as full scale. The positive rail of a
-// 24-bit stream, (2^23 - 1) / 2^23 = 0.99999988, and of a 32-bit stream lie above it, so both rails count there. On a
-// 16-bit stream the positive rail is 32767 / 32768 = 0.999969 (engine/src/sample.cpp scales int16 by 1 / 32768),
-// below this threshold, so only the negative rail, -1, counts; engine/src/ingest.cpp's clip counter uses
-// 32767 / 32768 for int16 for that reason, and this test does not.
-inline double auto_level_share(const float* data, uint32_t stride, uint64_t frames) {
+// The share of the samples of one channel at full scale, by the engine's test of a clipped window, which takes the
+// input's sample format (sample_at_full_scale, sample.h; fra_run.cpp's `clipped`): for a 16-bit input its two rail
+// codes, +32767 / 32768 and -1; for the other formats |x| >= 0.99999, 1 - 1e-5 or -0.000087 dBFS, where the positive
+// rail of a 24-bit stream, (2^23 - 1) / 2^23 = 0.99999988, and of a 32-bit stream lie above the threshold, so that both
+// rails count. Until the share took the format it used 0.99999 for every format, which lies above a 16-bit stream's
+// positive rail, 32767 / 32768 = 0.999969: a symmetric clip of a 16-bit input was then counted at half its share and
+// Eq. 525 below set its level too low. `format` is a SampleFormat; FMT_UNKNOWN takes the other formats' threshold.
+inline double auto_level_share(const float* data, uint32_t stride, uint64_t frames, uint32_t format) {
     if (frames == 0) return 0.0;
     uint64_t n = 0;
     for (uint64_t i = 0; i < frames; ++i)
-        if (!(std::abs(data[i * stride]) < 0.99999f)) ++n;
+        if (sample_at_full_scale(data[i * stride], format)) ++n;
     return static_cast<double>(n) / static_cast<double>(frames);
 }
 

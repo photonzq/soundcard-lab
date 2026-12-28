@@ -47,6 +47,22 @@ enum SampleFormat : uint32_t {
     FMT_F32 = 5,
 };
 
+// Whether a sample of a stream whose device delivers `format` stands at full scale, the test of a clipped sample in
+// a measured window (the FRA's clip test and the automatic level's share of clipped samples, fra_run.cpp and
+// auto_level.h, and the gateway's sweep through auto_level.h). For int16 the two rail codes themselves:
+// +32767 / 32768 = 1 - 2^-15 = 0.99996948 and -32768 / 32768 = -1 exactly (convert_to_samples' scaling by 2^-15), so
+// that a sample at the positive rail counts; a single threshold of 0.99999 lies above that rail and missed it, so that
+// clipping on the positive rail of a 16-bit input went unseen and a symmetric clip was counted at half its share. For
+// every other format |x| >= 0.99999, -8.7e-5 dBFS: it catches the 24-bit rails (1 - 2^-23 = 0.99999988 and -1), the
+// 32-bit maximum, which reads exactly 1.0f after rounding (sample.cpp), and float samples at or beyond full scale; the
+// value 0.99999 is a design choice (framework_plan.md, Section 37.9; interfaces.md, Sections 13.10 and 28.4). The
+// test is written as "not strictly inside", so that a NaN counts as clipped. ingest.cpp's clip counter uses the same
+// rails in its own loop, where a NaN is not counted.
+inline bool sample_at_full_scale(float x, uint32_t format) {
+    if (format == FMT_I16) return !(x < 32767.0f / 32768.0f && x > -1.0f);
+    return !(x < 0.99999f && x > -0.99999f);
+}
+
 // Bytes per sample in the device format (0 for FMT_UNKNOWN).
 uint32_t format_bytes(SampleFormat f);
 
