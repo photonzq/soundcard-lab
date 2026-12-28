@@ -273,8 +273,9 @@ def analysis(d, fs, time_responses=True):
     mag = 20 * np.log10(np.maximum(np.abs(h), 1e-30))
     out = {"f": _sig(f), "mag_db": _sig(mag), "phase_deg": _sig(np.degrees(ph)), "group_delay_s": _sig(gd),
            "f_ref": f_ref}
-    # noise bandwidth: the integral of |H|^2 over 0 to fs/2 relative to the passband gain
-    fl = np.linspace(0.0, 0.5 * fs, 1 << 13)[1:]
+    # noise bandwidth: the integral of |H|^2 over 0 to fs/2 relative to the passband gain, 0 Hz included (without it
+    # a low-pass loses the strip from 0 to fs/16382 at its passband gain; the gateway's input_filter.cpp says more)
+    fl = np.linspace(0.0, 0.5 * fs, 1 << 13)
     g_ref = abs(response(d, [f_ref], fs)[0]) ** 2
     out["enbw_hz"] = float(np.trapezoid(np.abs(response(d, fl, fs)) ** 2, fl) / g_ref) if g_ref > 0 else None
     sf = settle_frames(d["sos"], d["sigma"], d.get("par"))

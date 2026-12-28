@@ -863,12 +863,13 @@ FilterAnalysis filter_analysis(const FilterDesign& d, double fs, bool time_respo
     // noise bandwidth: the integral of |H|^2 over 0 to fs/2 relative to the passband gain
     // (B = int_0^{fs/2} |H(f)|^2 df / |H(f_ref)|^2, plan Section 27.3, Eq. 63 and the text after it: the width of the
     // rectangle at the passband gain that passes the same white-noise power. The trapezoid rule on 2^13 = 8192
-    // equally spaced points from 0 to fs/2, the first (0 Hz) dropped, as input_filter.py does; 8192 is a design
-    // choice. Dropping 0 Hz leaves out the strip from 0 to fs/16382 (2.9 Hz at 48 kHz), which a high-pass's zero at dc
-    // makes negligible; for a low-pass, whose gain there is the passband's, it lowers B by about (fs/16382) / B of
-    // itself, 1 % for B = 293 Hz at 48 kHz and more for lower corners.)
-    std::vector<double> fl = np_linspace(0.0, 0.5 * fs, 1 << 13);
-    fl.erase(fl.begin());
+    // equally spaced points from 0 to fs/2, 0 Hz included, as input_filter.py does; 8192 is a design choice. The
+    // point at 0 Hz is kept: without it the integral starts at the second point, fs/16382 (2.9 Hz at 48 kHz), and
+    // leaves out the strip below it. A high-pass's zero at dc makes that strip negligible, but a low-pass passes it at
+    // the passband's gain, so dropping it lowered B by about (fs/16382) / B of itself, 1 % for B = 293 Hz at 48 kHz
+    // and more for lower corners. The response at 0 Hz is finite for every design here (z = 1 is never a pole of a
+    // stable section), so the point needs no special case.)
+    const std::vector<double> fl = np_linspace(0.0, 0.5 * fs, 1 << 13);
     const double g_ref = resp_abs2_at(d, a.f_ref, fs);
     a.has_enbw = g_ref > 0;
     a.enbw_hz = a.has_enbw ? np_trapezoid(resp_abs2(d, fl, fs), fl) / g_ref : 0.0;
