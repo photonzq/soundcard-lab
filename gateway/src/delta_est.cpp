@@ -130,11 +130,20 @@ bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int
     FftRealD* plan = fft_reald_create(static_cast<uint32_t>(n));
     if (plan == nullptr) return false;
     std::vector<double> buf(n, 0.0), work(n), X(2 * (n / 2 + 1)), Y(2 * (n / 2 + 1));
+    // Each transform returns 0, or -1 when it fails (engine/src/fft.h; fft.cpp); a failed one gives no correlation,
+    // as a failed plan does above, instead of a result read from arrays it never filled. The return codes were not
+    // checked here before.
     std::copy(x, x + nx, buf.begin());
-    fft_reald_forward(plan, buf.data(), X.data(), work.data());
+    if (fft_reald_forward(plan, buf.data(), X.data(), work.data()) != 0) {
+        fft_reald_destroy(plan);
+        return false;
+    }
     std::fill(buf.begin(), buf.end(), 0.0);
     std::copy(y, y + ny, buf.begin());
-    fft_reald_forward(plan, buf.data(), Y.data(), work.data());
+    if (fft_reald_forward(plan, buf.data(), Y.data(), work.data()) != 0) {
+        fft_reald_destroy(plan);
+        return false;
+    }
     const size_t nb = n / 2 + 1;
     std::vector<std::complex<double>> S(nb);
     std::vector<double> half(2 * nb);
@@ -144,8 +153,9 @@ bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int
         half[2 * k + 1] = S[k].imag();
     }
     std::vector<double> r(n);
-    fft_reald_inverse(plan, half.data(), r.data());
+    const int inverse_rc = fft_reald_inverse(plan, half.data(), r.data());
     fft_reald_destroy(plan);
+    if (inverse_rc != 0) return false;
 
     // The lags searched, lo .. hi; a negative lag l sits at index n + l of the circular result.
     const size_t nl = static_cast<size_t>(hi - lo + 1);
