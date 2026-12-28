@@ -41,6 +41,15 @@ settings (the FFT's points, window and ENBW, the averaging, the trigger) and wha
 cross-spectrum, the scope's average and persistence). Shift with the right-click opens the browser's own menu
 (`notes/framework/interfaces.md`, Section 9.15).
 
+**Background subtraction.** **Bkg** in the heading of the spectrum and of the spectrogram subtracts a background from
+the plot, bin by bin in power; the gear beside it opens **Background**, which sets the average (mean or median) and its
+length (1 s by default) and has **Measure** and **Clear**. Turning Bkg on measures a background first when none
+matches the plot's FFT length, window and channel. While it is on, Bottom moves to the background's own floor (the
+level below which 5 % of its bins lie). It removes steady lines such as hum and the mean noise floor, not the noise's
+scatter: average the spectrum to see below the background. Save CSV, Measurements and the 3D and zoom windows keep
+the raw levels; a picture of the plot says that the background was subtracted (`notes/framework/interfaces.md`,
+Section 9.16).
+
 ## What runs where
 
 | Part | File | Role |
@@ -972,6 +981,19 @@ WebGL with the software renderer, and split by low-power drawing at a density of
 the bar after a right-click in the plot area and not after one in a margin, also on the FRA page, the menu must save,
 send to the upload and close, Shift with the right-click must leave it shut, and the lock-in page's own plots must give
 pictures too. Pictures and screenshots go to `--out DIR`.
+
+```powershell
+node frontend\checks\bgsub_check.js
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\bg_subtract_check.py
+```
+
+check the background subtracted from the spectrum and the spectrogram (interfaces note, Section 9.16; framework plan,
+Section 172). The first runs `web/bgsub.js` in Node: the mean and the median of a background, the median's
+correction, the subtraction on levels and on the rows' codes and its table against the exact result, the percentile,
+and on simulated noise the median's store and the residue's scatter of Eq. (569). The second serves the pages without
+an engine or a gateway and drives the main page in a headless Edge: the spectrogram in 2D and by WebGL and the
+spectrum, each with a background measured from stand-in rows or frames, the switch, the levels drawn, Bottom's entry,
+the dialog and the picture's line.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\spectrum_margin_render_check.py

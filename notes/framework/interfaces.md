@@ -3165,6 +3165,35 @@ canvas's CSS pixels would take, with its PNG as a data URL, its bar's lines and 
 
 `frontend/checks/capture_check.py` checks it in a headless Edge (framework_plan.md, Section 170.6).
 
+### 9.16 The background subtracted from the spectrum and the spectrogram
+
+The main page's spectrum and spectrogram each have, beside Bottom in their heading, a switch Bkg (a button with
+`aria-pressed`) and a gear (U+E713) that opens the dialog "Background", not modal, for that plot (framework_plan.md,
+Section 172):
+
+- *The dialog.* Average, Mean or Median; Length (s), 0.1 to 600, 1 by default; Measure, Clear, Close; a line of three
+  lines' room that says what is measured or held ("Mean of 1.0 s, 12 frames, measured at 22:14:03; subtracted.") and
+  why the subtraction stopped. Each plot keeps its own average and length, in the hidden lists `spec-bg-type`,
+  `spec-bg-seconds`, `sg-bg-type` and `sg-bg-seconds`, kept across reloads; Escape shuts the dialog.
+- *Measuring.* Measure averages the frames (the spectrum, timed by their arrival) or rows (the spectrogram, by their
+  row interval) that arrive over the length, as they are received: the mean of each bin's power, or its median divided
+  by the median-to-mean ratio of noise for the frames' own count (Section 172.5); the background is held with the FFT
+  length, the window, the bin width and, for the spectrogram, the channel it was measured with, for as long as the
+  page lives.
+- *The switch.* Pressed, it subtracts the background held, or measures one first where none matches the plot's
+  settings; another FFT length, window, bin width or channel releases it and says so. Released, it draws the raw levels
+  again. The subtraction is in full-scale power, bin by bin, before the units, the calibration offsets and the density
+  view; where nothing positive is left the spectrum's level is $-300$ dBFS and the spectrogram's code $-32768$, drawn at
+  the bottom.
+- *Bottom.* While the subtraction is on, Bottom has an entry of its own at the level below which 5 % of the
+  background's bins over the frequency axis lie, 0 Hz left out, the lowest of the channels shown, rounded down to
+  1 dB: its value carries a decimal ("−124.0"), it reads "−124 dBFS (background)", and it is chosen; released, the
+  entry goes and the entry chosen before comes back if the background's was still chosen. An entry marked
+  `data-transient` is not kept across reloads by `header.js`.
+- *What follows it.* The plots as drawn, the cursors' readouts, the octave bands, the band power and the spectrogram's
+  slices; a picture of the plot names it on its Shown line ("background subtracted (mean of 1.0 s, measured at
+  22:14:03)"). Save CSV, the Measurements panel, the 3D waterfall window and the zoom window keep the raw levels.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared

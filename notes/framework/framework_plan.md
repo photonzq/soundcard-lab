@@ -47140,3 +47140,69 @@ receives with them (`equivalent_segments`), 1 at the default, the latest segment
   $\sqrt{K_f}$, from a steady line, which hardly scatters, and the bin gets the correction of the one it resembles:
   right for both, but the scatter is itself estimated from the few frames of the measurement, 11 in 1 s for the
   default spectrum, and a bin of a line in noise gets a correction between the two.
+
+### 172.6 The subtraction as built, and why the spectrogram's runs before WebGL draws it
+
+The subtraction is built as Sections 172.3 and 172.5 set it out, the user's cases M1, T1 and T3 with the noise
+correction C2, W1 and B2. `frontend/web/bgsub.js` holds the background's measurement, the mean and the median, the
+median's correction and the subtraction, with no DOM, so that a Node check runs it as it is; `app.js` runs the switch
+Bkg and the gear in each of the two headings, the dialog "Background", the Bottom entry and the readers of what is
+drawn; `header.js` keeps no entry marked `data-transient` across reloads; interfaces.md, Section 9.16, states the
+page's behaviour. The pieces, with what each does:
+
+- *The spectrum.* The frame as received is kept as `specRaw`, a measurement under way takes it, and `specFrame`, which
+  the drawing, the octave bands, the band power and the cursor read, is the frame less the background (Eq. (568) on
+  its dB levels, the floor of $-300$ dBFS where nothing positive is left). The cross-spectrum's row is subtracted with
+  its own background row, and its median is taken without a correction, since its statistics are not those of one
+  channel's noise.
+- *The spectrogram.* A kept row's codes as drawn come from `sgRowCodes`, which `sgPaintRow` (2D) and `sgReduce`
+  (WebGL's texture) both call, and one bin's from `sgCodeAt`, which the cursor and the slices call; the 3D window's
+  rows stay raw.
+- *The median's correction.* For the spectrum the frames' equivalent count comes with the readout
+  (`equivalent_segments`): 1 for the latest segment and for a vector average, whose noise power scatters as one
+  segment's, the count for a linear or exponential average, none for peak hold. A spectrogram row is one segment, or
+  the power mean of the segments the gateway combines into it, counted from the row interval and the hop without
+  their overlap; a peak-held row is not corrected. The median keeps at most 256 frames and $2^{24}$ codes; beyond
+  them every second frame kept is dropped and the stride doubles.
+- *Bottom.* The entry carries the value with a decimal, "−124.0", so that it never equals one of the list's own, sits
+  in the list's rising order, reads "−124 dBFS (background)", and is chosen with the list's own change event; the
+  headings' Bottom steppers now read the list as it is at each step.
+- *The picture.* A picture of the plot gives "background subtracted (mean of 1.0 s, measured at 22:14:03)" on its
+  Shown line, which the user asked for while the build was under way.
+
+*Why the spectrogram's subtraction runs before WebGL draws it.* The user asked whether it is done by WebGL and whether
+that would be faster. It is done on the processor for both drawings, because the texture WebGL draws from holds a row
+already reduced to the plot's pixel columns, each the largest level of the bins under it (Section 156.9), and the
+largest of the levels less each bin's background is not the largest level less one background: a subtraction in the
+shader would be exact only where a column holds a single bin. Doing it there would need a texture of every bin, with
+the reduction moved into the shader, larger than WebGL's texture limit at the largest FFT lengths (16 385 bins against
+a limit of 16 384 on many graphics processors). On the processor the cost was measured in Node
+(`scripts_archive/bg_subtract/bench_subtract_codes.js`): a power and a logarithm per bin took 28 µs a row of 1025 bins,
+2.6 ms for each second of the default 93.75 rows a second, and 1.4 s for a history of 2000 rows of 16 385 bins, painted
+again whole when the switch changes and, in 2D, at each change of Top, Bottom or the colour map. Since the rows are
+codes of 0.01 dB, the level less the background depends on the difference of the two codes alone,
+$q + 1000\log_{10}(1 - 10^{-d/1000})$ with $d = q - q_b$, which a table of 65 536 entries gives, made once at the
+subtraction's first use: 4.7 µs a row of 1025 bins and 0.11 s for the largest history, 6 to 15 times less (the times
+vary by some tens of percent from run to run). It differs from the exact result by at most 1 code where the
+level stands 3 dB or more above the background (`bgsub_check.js`), and by up to 105 codes closer to it, where the
+result lies within the residue's scatter (Section 172.1). WebGL would therefore not be faster by anything that shows.
+
+*Without the subtraction the page takes no logarithm.* The user asked whether the table serves the levels without a
+subtraction too. It does not need to: the spectrum's levels come as dB from the engine, which writes $10\log_{10}(2P)$
+for each bin (`engine/src/live.cpp`), and the spectrogram's from the gateway, which takes the logarithm of each row's
+power (`gateway/src/processing.cpp`) and codes it in 0.01 dB (`bin_append_centi_db`, Section 162); the page maps the
+codes to colours by its table of every code's colour (Section 162.7) or in WebGL's shader. The subtraction's table is
+used only while a background is subtracted.
+
+*The checks.* `frontend/checks/bgsub_check.js` (31 checks): the mean and the median from known frames, the
+correction against `scipy.stats.chi2.median`, the subtraction on levels and on codes, the table against the exact
+result, the percentile, the median's store over 2001 frames of simulated noise (the corrected median within 0.03 dB of
+the noise's mean, the uncorrected one 1.56 dB low), and the residue's scatter of Eq. (569) on simulated noise, 1.041
+against $\sqrt{1 + 1/11} = 1.0445$. `frontend/checks/bg_subtract_check.py` (32 checks) in a headless Edge with the
+pages served alone: the spectrogram in 2D and by WebGL, a background measured from 0.5 s of rows, the switch pressed,
+99.94 % of the plot area at the colour map's lowest colour where the rows equal the background, a tone 10 dB above it
+reading −61.92 dBFS against −61.921 by Eq. (568), Bottom's entry at −124 dBFS (the 5th percentile of the stand-in
+slope), not stored across reloads, the picture's Shown line, the switch released giving −140 back; the dialog; the
+spectrum, a tone 5.6 dB above the background reading −111.402 dBFS as Eq. (568) gives, Bottom's entry, the picture's
+line. The 35 Node checks, `sgram_gl_render_check.py`, `zoom_render_check.py` and `capture_check.py` passed too. Not
+tried with an engine and a sound card.

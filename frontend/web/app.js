@@ -36,6 +36,17 @@ let synced = false;  // controls set from the gateway's first state message
 let sourcesFollowed = false;  // the source fields filled from the state at least once (followSource)
 let state = null;
 let scopeFrame = null, specFrame = null;
+// specRaw: the newest spectrum as received; specFrame: as drawn, with the background subtracted while that is on
+// (framework_plan.md, Section 172)
+let specRaw = null;
+// The background of each plot (bgsub.js; framework_plan.md, Section 172): on, the switch pressed; bg, the background
+// held (BgSub.finish); measure, the measurement under way: its type and length, the measurement itself once
+// the first frame has come (BgSub.start) and the time of the last frame taken; pendingOn, the switch pressed before a background was held; prevBottom, Bottom's entry before the
+// background's own was chosen, bottomSet the value of that entry; note, why the subtraction was suspended.
+const bgState = {
+    spectrum: {on: false, bg: null, measure: null, pendingOn: false, prevBottom: null, bottomSet: null, note: ""},
+    spectrogram: {on: false, bg: null, measure: null, pendingOn: false, prevBottom: null, bottomSet: null, note: ""},
+};
 let bandEnbw;  // bandwidth used by the last band readout
 let persistFrame = null;  // the newest persistence picture (interfaces.md, Section 24.4)
 let scopeMap = null, specMap = null, sgMap = null;  // the axes as last drawn (cursor readouts)
@@ -308,12 +319,14 @@ specPlot.captureInfo = () => {
     const shown = [shownChannels(specShows, n)];
     if ($("cross").value !== "off")
         shown.push($("cross-sum").textContent.replace(/^Cross-spectrum: /, "cross-spectrum, "));
+    if (bgState.spectrum.on && bgState.spectrum.bg) shown.push(bgCaptureText("spectrum"));  // Section 172
     return {settings: parts.join(" · "), shown: shown.join("; ")};
 };
 sgramPlot.captureInfo = () => {
     const ch = (parseInt($("sg-chan").value || "0", 10) || 0) + 1, n = inputCount();
+    const st = bgState.spectrogram, bgText = st.on && st.bg ? "; " + bgCaptureText("spectrogram") : "";  // Section 172
     return {settings: fftText(FFT_TARGETS.spectrogram),  // the time shown is in its heading
-            shown: `Ch ${ch}${n ? ` (of ${n} input${n === 1 ? "" : "s"})` : ""}`};
+            shown: `Ch ${ch}${n ? ` (of ${n} input${n === 1 ? "" : "s"})` : ""}${bgText}`};
 };
 
 // The mini legend at a plot's top left, as the Lock-in's strip chart has it: [text, colour variable] per trace drawn.
@@ -1266,11 +1279,26 @@ function sgColumns(F) {
     }
 }
 
+// A kept row's codes as drawn: [array, offset] of the row in the ring, or, while the background is subtracted
+// (framework_plan.md, Section 172), of the row less the background's power in a scratch row (Eq. 568), the code
+// -32768 where nothing positive is left. sgCodeAt does the same for one bin.
+function sgRowCodes(slot) {
+    const st = bgState.spectrogram;
+    if (!st.on || !st.bg) return [sg.rows, slot * sg.bins];
+    if (!sg.subRow || sg.subRow.length !== sg.bins) sg.subRow = new Int16Array(sg.bins);
+    BgSub.subtractCodes(st.bg, 0, sg.rows, slot * sg.bins, sg.subRow, 0, sg.bins);
+    return [sg.subRow, 0];
+}
+function sgCodeAt(slot, bin) {
+    const st = bgState.spectrogram, q = sg.rows[slot * sg.bins + bin];
+    return st.on && st.bg ? BgSub.subtractCode(st.bg, 0, bin, q) : q;
+}
+
 // A kept row reduced to the F columns (sgColumns), into out: the same reduction as sgPaintRow's, for WebGL's texture,
 // in the rows' own 16-bit codes of 0.01 dB (the largest code is the largest level; an interpolation is rounded to the
 // nearest code), which the shader turns into dB (sgramgl.js).
 function sgReduce(slot, out) {
-    const F = sg.F, b0 = slot * sg.bins, r = sg.rows;
+    const F = sg.F, [r, b0] = sgRowCodes(slot);
     for (let c = 0; c < F; c++) {
         let v;
         if (sg.hi[c] >= 0) {
@@ -1293,7 +1321,7 @@ function sgPaintRow(slot) {
     }
     // each column's largest code (or two codes interpolated, rounded to the nearest code, as sgReduce for WebGL) and its
     // colour from the table of every code's colour (sgColourTable), one 32-bit word a pixel
-    const F = sg.F, d = sg.line32, t = sg.colours, b0 = slot * sg.bins, r = sg.rows;
+    const F = sg.F, d = sg.line32, t = sg.colours, [r, b0] = sgRowCodes(slot);
     for (let c = 0; c < F; c++) {
         let q;
         if (sg.hi[c] >= 0) {
@@ -1434,6 +1462,7 @@ function sgAddRows(buf) {
     const data = coded ? new Int16Array(buf, at, nrows * bins) : new Float32Array(buf, at, nrows * bins);
     if (bins !== sg.bins || dx !== sg.dx || rowInterval !== sg.rowInterval || channel !== sg.channel)
         sgReset(bins, dx, rowInterval, channel);
+    bgCheckSpectrogram();  // rows of other FFT settings or another channel than the background's (Section 172)
     // With the tab hidden nothing is drawn, so the rows are kept with their maxima alone and the first draw after the
     // tab shows again reduces every kept row (framework_plan.md, Section 156.18, the user's choice).
     const painted = sg.key !== "" && sgramPlot.visible && !document.hidden;
@@ -1453,6 +1482,7 @@ function sgAddRows(buf) {
         }
         sg.rowMax[sg.head] = max * SG_DB;
         sg.flags[sg.head] = flags[j];
+        if (bgState.spectrogram.measure) bgFeedRow(sg.head);  // a background being measured takes the raw row
         if (painted) sgPaintRow(sg.head);
         sg.head = (sg.head + 1) % sg.cap;
         sg.count = Math.min(sg.count + 1, sg.cap);
@@ -2299,6 +2329,7 @@ let lastHold = false;  // from the newest state/readout: Stop and Continue share
 let lastComplete = false;
 let specSingleArmed = false, specSingleSkip = 0, specSingleFreeze = false;
 let lastSegments = 0;  // FFT frames in the spectrum's average, which an input reopening restarts
+let lastEqSegments = 1;  // their equivalent count (interfaces.md, Section 11.2), for the background's median (Section 172)
 
 function averagingInputs() {
     const [average, lengthBy] = $("avg").value.split(":");
@@ -3225,7 +3256,8 @@ function unitLabels() {
     const relabel = (id, text) => {
         for (const o of $(id).options || []) {
             if (o.value === "auto") continue;
-            const t = text(parseFloat(o.value));
+            // Bottom's entry at the background's bottom level says so (framework_plan.md, Section 172)
+            const t = text(parseFloat(o.value)) + (o.dataset && o.dataset.bg ? " (background)" : "");
             if (o.text !== t) o.text = t;
         }
     };
@@ -3317,6 +3349,7 @@ function showReadout(m) {
     const sp = state ? state.spectrum : null;
     if (!sp) return;
     lastSegments = sp.average === "none" ? 0 : (m.segments || 0);
+    lastEqSegments = m.equivalent_segments > 0 ? m.equivalent_segments : Math.max(1, m.segments || 1);
     // The boxes are as wide as the target count (4 digits without one), so that the sentence has no wide gaps; the
     // folded box's summary line, in the system font, gets the same text without boxes.
     const cw = m.target > 0 ? String(Math.round(m.target)).length : 4;
@@ -3748,7 +3781,9 @@ function connect() {
                 if (specSingleSkip > 0) { specSingleSkip--; return; }
                 if (specSingleFreeze) { specSingleFreeze = false; return; }
                 if (f.flags & FLAG_CROSS_LINEAR) splitSignedCross(f);
-                specFrame = f;
+                specRaw = f;
+                bgFeedSpectrum(f);  // a background being measured takes the raw frame (Section 172)
+                specFrame = bgSpectrumFrame(f);
                 requestDraw($("band-on").checked ? ["spectrum", "band"] : "spectrum");
                 if (specSingleArmed) {
                     specSingleArmed = false;
@@ -3838,19 +3873,19 @@ function refreshSpectralScales() {
 }
 function spectralScale(id, field, fft) {
     const select = $(field), val = $(id + "-val");
-    const options = Array.from(select.options).sort((a, b) => Number(a.value) - Number(b.value));
-    const positions = options.map((_, i) => i + 1);
+    // the list as it is now: Bottom gains and loses the background's own entry (framework_plan.md, Section 172)
+    const options = () => Array.from(select.options).sort((a, b) => Number(a.value) - Number(b.value));
     const refresh = scaleControl(id, {
-        values: () => positions,
-        get: () => options.findIndex(o => o.value === select.value) + 1,
+        values: () => options().map((_, i) => i + 1),
+        get: () => options().findIndex(o => o.value === select.value) + 1,
         set: pos => {
             if (fft) {
-                select.value = options[pos - 1].value;
+                select.value = options()[pos - 1].value;
                 fft.changed();  // same command and dialog refresh as picking an FFT table row
-            } else setField(select, options[pos - 1].value);
+            } else setField(select, options()[pos - 1].value);
         },
         text: pos => {
-            const option = options[pos - 1];
+            const option = options()[pos - 1];
             if (!option) return "-";
             const label = fft ? option.value + " points" : option.text || option.value;
             if (val.title !== label) val.title = label;
@@ -3878,6 +3913,301 @@ function linScale(id, field, auto) {
 }
 linScale("spec-ylin", "ytop-lin", () => specAutoTop);
 linScale("sg-ylin", "sg-top-lin", () => sg.autoTop);
+
+// ---- the background subtracted (bgsub.js; framework_plan.md, Sections 172.3 and 172.5) ------------------------------
+// Each of the two plots has a switch in its heading that subtracts a background, and a gear that opens the dialog
+// "Background": the average's type (mean or median) and length, Measure, Clear, and a line that says what is held. A
+// background is measured from the frames or rows that arrive over the length (the user's case M1), held with the FFT
+// settings it belongs to, and subtracted in power from what the plot draws (W1): the spectrum's frame as every reader
+// of specFrame takes it, the spectrogram's rows as painted in 2D or reduced for WebGL's texture (sgRowCodes), read by
+// the cursor and the slices (sgCodeAt). Save CSV, the Measurements panel and the 3D and zoom windows keep the raw
+// levels. A picture of the plot names the subtraction on its Shown line (captureInfo). While the subtraction is on,
+// Bottom chooses an entry of its own at the level below which 5 % of the background's bins over the frequencies shown
+// lie (B2); the entry is not kept across reloads (header.js skips options marked data-transient), and turning the
+// subtraction off chooses the entry chosen before, if the background's is still chosen.
+const BG_TARGETS = {
+    spectrum: {sw: "spec-bg", gear: "spec-bg-gear", type: "spec-bg-type", seconds: "spec-bg-seconds",
+               bottom: "ybottom", title: "Background: spectrum", what: "frames"},
+    spectrogram: {sw: "sg-bg", gear: "sg-bg-gear", type: "sg-bg-type", seconds: "sg-bg-seconds",
+                  bottom: "sg-bottom", title: "Background: spectrogram", what: "rows"},
+};
+const BG_PERCENTILE = 0.05;     // the user's choice B2: Bottom at the background's 5th percentile (Section 172.5)
+const BG_SECONDS = [0.1, 600];  // the length's range in the dialog, a design choice: from a few frames to ten minutes
+let bgDialogTarget = null;      // the plot the dialog is open for
+
+const bgSpecWindow = () => (state && state.spectrum && state.spectrum.window) || $("window").value;
+const bgSgWindow = () => (state && state.spectrogram && state.spectrogram.window) || $("sg-window").value;
+const bgSpecKey = f => [f.points, f.dx, f.channels, f.flags & FLAG_CROSS, bgSpecWindow()].join("|");
+const bgSgKey = () => [sg.bins, sg.dx, sg.channel, bgSgWindow()].join("|");
+const bgTime = d => d.toTimeString().slice(0, 8);
+
+// The equivalent count of the frames a median is taken of, for its noise correction (Section 172.5): 1 for the latest
+// segment and for a vector average, whose noise power scatters as one segment's; the readout's count for a linear or
+// exponential average; null, uncorrected, for peak hold, whose frames are not means.
+function bgSpecKf() {
+    const kind = $("avg").value.split(":")[0];
+    if (kind === "peak") return null;
+    if (kind === "none" || kind === "vlinear" || kind === "vexponential") return 1;
+    return lastEqSegments;
+}
+// A spectrogram row is one segment, or the power mean of several where the gateway combines them (Section 156.7):
+// their count from the row interval and the hop, not reduced for their overlap, so that the correction is then a
+// little short; peak-held rows stay uncorrected.
+function bgSgKf() {
+    if ($("sg-combine").value === "peak") return null;
+    const hop = 2 * (sg.bins - 1) * (1 - (parseFloat($("sg-overlap").value) || 0));
+    return hop > 0 ? Math.max(1, Math.round(sg.rowInterval * inputRate() / hop)) : 1;
+}
+function bgSeconds(target) {
+    const v = parseFloat($(BG_TARGETS[target].seconds).value);
+    return Number.isFinite(v) ? Math.min(BG_SECONDS[1], Math.max(BG_SECONDS[0], v)) : 1;
+}
+
+// A measurement starts with its settings and takes the shape of the first frame or row that comes.
+function bgStartMeasure(target) {
+    const st = bgState[target];
+    st.note = "";
+    st.measure = {type: $(BG_TARGETS[target].type).value, seconds: bgSeconds(target), m: null, last: 0};
+    bgUi(target);
+}
+function bgStop(target, note) {
+    const st = bgState[target];
+    st.measure = null;
+    st.pendingOn = false;
+    st.note = note;
+    bgUi(target);
+}
+function bgDone(target) {
+    const st = bgState[target];
+    st.bg = BgSub.finish(st.measure.m, new Date());
+    st.measure = null;
+    if (st.pendingOn) { st.pendingOn = false; st.on = true; }
+    bgApply(target);
+}
+// The spectrum's frame as received, to a measurement under way; its time is the time since the last frame taken.
+function bgFeedSpectrum(f) {
+    const ms = bgState.spectrum.measure;
+    if (!ms) return;
+    const now = performance.now(), key = bgSpecKey(f);
+    if (!ms.m) {
+        const cross = !!(f.flags & FLAG_CROSS), kf = bgSpecKf();
+        ms.m = BgSub.start({type: ms.type, seconds: ms.seconds, key, rows: f.channels, bins: f.points,
+                            kf: Array.from({length: f.channels}, (_, r) => cross && r === f.channels - 1 ? null : kf),
+                            meta: {dx: f.dx, inputs: f.channels - (cross ? 1 : 0)}});
+        ms.last = now;
+    } else if (ms.m.key !== key) {
+        return bgStop("spectrum", "The FFT settings changed during the measurement: measure again.");
+    }
+    const done = BgSub.feed(ms.m, f.data, false, (now - ms.last) / 1000);
+    ms.last = now;
+    if (done) bgDone("spectrum"); else bgUi("spectrum");
+}
+// A spectrogram row as received (its codes in the ring), to a measurement under way; its time is the row interval.
+function bgFeedRow(slot) {
+    const ms = bgState.spectrogram.measure, key = bgSgKey();
+    if (!ms.m) {
+        ms.m = BgSub.start({type: ms.type, seconds: ms.seconds, key, rows: 1, bins: sg.bins, kf: bgSgKf(),
+                            meta: {dx: sg.dx}});
+    } else if (ms.m.key !== key) {
+        return bgStop("spectrogram", "The FFT settings or the channel changed during the measurement: measure again.");
+    }
+    if (BgSub.feed(ms.m, sg.rows.subarray(slot * sg.bins, (slot + 1) * sg.bins), true, sg.rowInterval))
+        bgDone("spectrogram");
+    else if (ms.m.frames % 16 === 0) bgUi("spectrogram");  // the progress, not at every row
+}
+
+// The spectrum as drawn: the frame less the background while that is subtracted and belongs to the frame's settings.
+function bgSpectrumFrame(f) {
+    const st = bgState.spectrum;
+    if (!st.on || !st.bg) return f;
+    if (st.bg.key !== bgSpecKey(f)) { bgSuspend("spectrum"); return f; }
+    return Object.assign({}, f, {data: BgSub.subtractLevels(st.bg, f.data)});
+}
+// Rows of other FFT settings or another channel than the background's suspend the spectrogram's subtraction.
+function bgCheckSpectrogram() {
+    const st = bgState.spectrogram;
+    if (st.on && st.bg && st.bg.key !== bgSgKey()) bgSuspend("spectrogram");
+}
+function bgSuspend(target) {
+    const st = bgState[target];
+    st.on = false;
+    st.note = target === "spectrum" ? "The FFT settings changed: the subtraction stopped; measure again." :
+        "The FFT settings or the channel changed: the subtraction stopped; measure again.";
+    if (target === "spectrogram") { sg.key = ""; sg.glStale = true; }
+    bgBottom(target);
+    bgUi(target);
+}
+// After the switch, a new background or Clear: the plot drawn again as it now is, Bottom and the controls.
+function bgApply(target) {
+    if (target === "spectrum") {
+        if (specRaw) specFrame = bgSpectrumFrame(specRaw);
+        requestDraw($("band-on").checked ? ["spectrum", "band"] : "spectrum");
+    } else {
+        sg.key = "";  // every kept row painted again, or reduced again into WebGL's texture
+        sg.glStale = true;
+        requestDraw("spectrogram");
+    }
+    bgBottom(target);
+    bgUi(target);
+}
+
+// Bottom's entry at the background's bottom level (B2), in the list's terms: the spectrum's list is relative to its
+// Top's unit shift (drawSpectrum: bottom = sc.top + value; a channel's level drawn at dBFS + its offset + the density
+// shift); the spectrogram's maps value + shift - off to dBFS (sgScale, sgColourTable). 0 Hz is left out, the bins from
+// the axis's lower to its upper frequency kept; the lowest of the channels shown.
+function bgBottomValue(target) {
+    const bg = bgState[target].bg, dx = bg.meta.dx, ax = freqAxis(inputRate(), dx);
+    const lo = Math.max(1, Math.ceil(ax.fmin / dx)), hi = Math.floor(ax.fmax / dx);
+    if (target === "spectrum") {
+        const sc = specScale();
+        let low = Infinity;
+        for (let ch = 0; ch < bg.meta.inputs; ch++) {
+            if (!specShows(ch)) continue;
+            const p = BgSub.percentileDb(bg, ch, lo, hi, BG_PERCENTILE);
+            if (p !== null) low = Math.min(low, p + lvlOffset(ch) + sc.shift);
+        }
+        return Number.isFinite(low) ? Math.floor(low - sc.top) : null;
+    }
+    const s = sgScale(), p = BgSub.percentileDb(bg, 0, lo, hi, BG_PERCENTILE);
+    return p === null ? null : Math.floor(p + s.off - s.shift);
+}
+// The entry's value carries a decimal ("-127.0"), so that it never equals one of the list's own, and is placed in the
+// list's rising order. st.bottomSet is the value chosen, st.prevBottom the entry before.
+function bgBottom(target) {
+    const st = bgState[target], sel = $(BG_TARGETS[target].bottom);
+    if (!sel || !sel.options) return;
+    let opt = Array.from(sel.options).find(o => o.dataset && o.dataset.bg);
+    const v = st.on && st.bg ? bgBottomValue(target) : null;
+    if (v === null) {
+        const restore = st.prevBottom !== null && sel.value === st.bottomSet;
+        if (opt) opt.remove();
+        if (restore) setField(sel, st.prevBottom);
+        st.prevBottom = null;
+        st.bottomSet = null;
+        unitLabels();
+        return;
+    }
+    if (st.prevBottom === null) st.prevBottom = sel.value;
+    if (!opt) {
+        opt = document.createElement("option");
+        opt.dataset.bg = "1";
+        opt.dataset.transient = "1";  // header.js keeps no transient entry across reloads
+    }
+    opt.value = v.toFixed(1);
+    const after = Array.from(sel.options).find(o => o !== opt && Number(o.value) > v);
+    sel.insertBefore(opt, after || null);
+    st.bottomSet = opt.value;
+    unitLabels();
+    setField(sel, opt.value);
+}
+
+// The switch and the dialog's line.
+function bgHeldText(target) {
+    const bg = bgState[target].bg, what = BG_TARGETS[target].what;
+    const kind = bg.type === "median" ? "Median" : bg.fell ? "Mean (frames too large for a median)" : "Mean";
+    const n = bg.kept < bg.frames ? `${bg.frames} ${what}, ${bg.kept} of them for the median` : `${bg.frames} ${what}`;
+    const r = bg.ratios[0];
+    const corr = bg.type !== "median" ? "" : r !== 1 ? `, noise correction +${(-10 * Math.log10(r)).toFixed(2)} dB` :
+        ", not corrected (peak-held frames)";
+    return `${kind} of ${bg.seconds} s, ${n}${corr}, measured at ${bgTime(bg.at)}`;
+}
+function bgCaptureText(target) {
+    const bg = bgState[target].bg;
+    return `background subtracted (${bg.type} of ${bg.seconds} s, measured at ${bgTime(bg.at)})`;
+}
+function bgStatusText(target) {
+    const st = bgState[target], lines = [];
+    if (st.measure) {
+        const m = st.measure.m;
+        lines.push(`Measuring: ${(m ? m.covered : 0).toFixed(1)} of ${st.measure.seconds} s, ` +
+                   `${m ? m.frames : 0} ${BG_TARGETS[target].what}.`);
+    }
+    if (st.bg) lines.push(bgHeldText(target) + (st.on ? "; subtracted." : "; not subtracted."));
+    else if (!st.measure) lines.push("No background held.");
+    if (st.note) lines.push(st.note);
+    return lines.join("\n");
+}
+function bgUi(target) {
+    const t = BG_TARGETS[target], st = bgState[target], sw = $(t.sw);
+    const pressed = st.on || st.pendingOn ? "true" : "false";
+    if (sw.getAttribute("aria-pressed") !== pressed) sw.setAttribute("aria-pressed", pressed);
+    const title = st.measure && st.pendingOn ? "Measuring the background, then subtracting it" :
+        st.on ? "Subtracting the background: a click stops it" : "Subtract the background (the gear sets it)";
+    if (sw.title !== title) sw.title = title;
+    if (bgDialogTarget === target) {
+        const text = bgStatusText(target);
+        if ($("bg-status").textContent !== text) $("bg-status").textContent = text;
+    }
+}
+
+// The switch: off, or on with the background held if it belongs to the plot's settings, else measured first.
+function bgSwitch(target) {
+    const st = bgState[target];
+    st.note = "";
+    if (st.on || st.pendingOn) {  // off; a measurement under way goes on and is kept
+        st.on = false;
+        st.pendingOn = false;
+        return bgApply(target);
+    }
+    const key = target === "spectrum" ? (specRaw ? bgSpecKey(specRaw) : null) : (sg.bins ? bgSgKey() : null);
+    if (st.bg && key !== null && st.bg.key === key) {
+        st.on = true;
+        return bgApply(target);
+    }
+    st.pendingOn = true;
+    if (!st.measure) bgStartMeasure(target);
+    bgUi(target);
+}
+function bgClear(target) {
+    const st = bgState[target];
+    st.bg = null;
+    st.on = false;
+    st.pendingOn = false;
+    st.measure = null;
+    st.note = "";
+    bgApply(target);
+}
+// The dialog, not modal (as the FFT dialog, fftdialog.js): left of the plot's panel, level with the gear.
+function bgOpen(target, anchor) {
+    const t = BG_TARGETS[target], dlg = $("bg-dialog");
+    bgDialogTarget = target;
+    $("bg-title").textContent = t.title;
+    $("bg-type").value = $(t.type).value;
+    $("bg-seconds").value = $(t.seconds).value;
+    bgUi(target);
+    if (!dlg.open) dlg.show();
+    if (anchor && anchor.getBoundingClientRect && dlg.getBoundingClientRect) {
+        const panel = (anchor.closest && anchor.closest(".panel")) || anchor;
+        const a = anchor.getBoundingClientRect(), p = panel.getBoundingClientRect(), r = dlg.getBoundingClientRect();
+        const left = p.left - r.width - 12, top = a.top - 40;
+        dlg.style.left = Math.round(Math.max(8, Math.min(left, window.innerWidth - r.width - 8))) + "px";
+        dlg.style.top = Math.round(Math.max(8, Math.min(top, window.innerHeight - r.height - 8))) + "px";
+    }
+}
+for (const target of Object.keys(BG_TARGETS)) {
+    const t = BG_TARGETS[target];
+    $(t.sw).addEventListener("click", () => bgSwitch(target));
+    $(t.gear).addEventListener("click", () => bgOpen(target, $(t.gear)));
+}
+$("bg-type").addEventListener("change", () => {
+    if (bgDialogTarget) setField($(BG_TARGETS[bgDialogTarget].type), $("bg-type").value);
+});
+$("bg-seconds").addEventListener("change", () => {
+    if (!bgDialogTarget) return;
+    const store = $(BG_TARGETS[bgDialogTarget].seconds), v = parseFloat($("bg-seconds").value);
+    if (v >= BG_SECONDS[0] && v <= BG_SECONDS[1]) setField(store, String(v));
+    else $("bg-seconds").value = store.value;  // out of range: the length held stays
+});
+$("bg-measure").addEventListener("click", () => { if (bgDialogTarget) bgStartMeasure(bgDialogTarget); });
+$("bg-clear").addEventListener("click", () => { if (bgDialogTarget) bgClear(bgDialogTarget); });
+$("bg-close").addEventListener("click", () => $("bg-dialog").close());
+$("bg-dialog").addEventListener("close", () => { bgDialogTarget = null; });
+// A dialog that is not modal has no Escape of its own: Escape anywhere on the page shuts it, unless a field or a
+// dropdown list used it first (as the FFT dialog's).
+document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if ($("bg-dialog").open) $("bg-dialog").close();
+});
 $("nfft-pick").addEventListener("click", () => FftDialog.open(FFT_TARGETS.spectrum, $("nfft-pick")));
 $("window-pick").addEventListener("click", () => FftDialog.open(FFT_TARGETS.spectrum, $("window-pick")));
 $("sg-nfft-pick").addEventListener("click", () => FftDialog.open(FFT_TARGETS.spectrogram, $("sg-nfft-pick")));
@@ -4524,7 +4854,7 @@ function sgCursor() {
         // it can cover several bins in frequency and several row centres in time.
         const bin = Math.max(0, Math.min(sg.bins - 1, Math.round(fr / sg.dx)));
         const s = sgScale();  // the channel's level in the units chosen, or its rms amplitude (Section 96)
-        const v = sg.rows[slot * sg.bins + bin] * SG_DB + s.off;  // the kept code in dB, then the unit's offset
+        const v = sgCodeAt(slot, bin) * SG_DB + s.off;  // the code as drawn in dB, then the unit's offset
         parts.push(s.lin ? linCell(ampOf(v, s.ref), s.linUnit) : fnum(v, 3, 1, true) + " " + s.unit);
     }
     writeReadout(P, out, parts, "spectrogram");
@@ -4784,7 +5114,8 @@ function drawSlices() {
                 c.lineWidth = 1;
                 // the row's codes in dB, in a scratch row kept for the next draw
                 if (!sg.sliceRow || sg.sliceRow.length !== sg.bins) sg.sliceRow = new Float32Array(sg.bins);
-                for (let i = 0, q = slot * sg.bins; i < sg.bins; i++) sg.sliceRow[i] = sg.rows[q + i] * SG_DB;
+                const [rr, q] = sgRowCodes(slot);  // as drawn: less the background while that is subtracted
+                for (let i = 0; i < sg.bins; i++) sg.sliceRow[i] = rr[q + i] * SG_DB;
                 spectrumPath(P, vax, X, db => Y(lv(db + s.off)), {x0: 0, dx: sg.dx, points: sg.bins}, sg.sliceRow,
                              true);
                 c.stroke();
@@ -4815,7 +5146,7 @@ function drawSlices() {
                 c.strokeStyle = colour;
                 c.lineWidth = 1;
                 valuePath(P, sg.count, j => X((sg.total - sg.count + j) * sg.rowInterval),
-                          j => lv(sg.rows[((first + j) % sg.cap) * sg.bins + bin] * SG_DB + s.off), Y);
+                          j => lv(sgCodeAt((first + j) % sg.cap, bin) * SG_DB + s.off), Y);
                 c.stroke();
             }
             P.unclip();

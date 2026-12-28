@@ -3698,3 +3698,6 @@ Plan Section 172, a design with its cases for the user: Eqs. (568) and (569), Ta
 | `bg_subtract/commit_section172.py` | Section 172, its figure, these scripts and these rows, committed through a private index read from HEAD, the PNG byte for byte, the plan's numbering checked on the new commit before main moves. | Historical |
 | `bg_subtract/section172_5.md` | Section 172.5's text: the user's choices M1, T1 with T3, W1, B2, and the median's correction as cases C1 to C3. | Historical |
 | `bg_subtract/edit_plan_172_5.py` | Appends Section 172.5 and these rows; committed with `../dsp_comments/commit_paths.py`. Argument: the repository's root. | Historical |
+| `bg_subtract/notes_172_6.py` | Section 172.6, interfaces.md Section 9.16, the frontend README's paragraph and its two checks, and these rows. Argument: the repository's root. | Historical |
+| `bg_subtract/bench_subtract_codes.js` | Section 172.6: the spectrogram's subtraction timed in Node, a row of 1025, 4097 and 16 385 bins, 2000 rows each. Argument: `table` (bgsub.js as built) or `exact` (a power and a logarithm per bin, as first written). | Measured |
+| `bg_subtract/commit_s172_6.py` | The subtraction's code, checks and notes committed through a private index read from HEAD, each edited file taken only if it is HEAD's text with its edits. | Historical |

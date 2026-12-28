@@ -181,7 +181,7 @@ const sandbox = {
     confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
-for (const f of ["display.js", "settings.js", "colormaps.js", "plot.js", "replies.js", "follow.js", "units.js", "bandlimit.js", "fftdialog.js", "knob.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "settings.js", "colormaps.js", "plot.js", "replies.js", "follow.js", "units.js", "bandlimit.js", "fftdialog.js", "knob.js", "bgsub.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 // The stand-in gateway never echoes the views the page sends, which follow.js would hold back for 3 s (race_audit.md,
 // RACE-14): the checks' states count as far apart, each reading of the clock 10 s after the last; a check of the hold

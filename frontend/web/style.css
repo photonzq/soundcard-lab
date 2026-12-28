@@ -877,6 +877,15 @@ button.knob-pm { min-width: 48px; font-size: 18px; }
 button.fft-pick { width: 100%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .form > .fft-res { grid-column: 1 / -1; margin: 0; min-height: 16px; white-space: nowrap; }
 dialog.fft-dialog .form { grid-template-columns: auto 200px; }
+/* The background subtracted from the main page's spectrum and spectrogram (app.js; framework_plan.md, Section 172):
+   the switch Bkg in a plot's heading tinted while pressed, as the zoom tools' pressed buttons; the dialog's line in a
+   room of three lines of its own, so that what it says never moves the buttons below it. Layout only. */
+button.bg-switch[aria-pressed="true"] {
+    --button-stroke: var(--accent-fill);
+    --button-fill: color-mix(in srgb, var(--button-stroke) 20%, var(--plot));
+}
+dialog.bg-dialog .form { grid-template-columns: auto 120px; }
+.bg-status { width: 340px; height: 48px; margin: 6px 0 0; overflow: hidden; white-space: pre-line; }
 table.fft-table th { text-align: right; padding: 0 0 2px 14px; font-weight: normal; white-space: nowrap; }
 table.fft-table td { padding: 1px 0 1px 14px; white-space: nowrap; }
 table.fft-table td:first-child, table.fft-table th:first-child { padding-left: 0; }

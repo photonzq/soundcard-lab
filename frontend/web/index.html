@@ -63,6 +63,7 @@
                     <span id="spec-bottom-val" class="fw" style="width: 4ch"></span>
                     <button type="button" id="spec-bottom-up" title="Increase spectrum lower level limit" aria-label="Increase spectrum lower level limit">+</button>
                 </span>
+                <span class="scale small"><button type="button" id="spec-bg" class="bg-switch" aria-pressed="false" title="Subtract the background (the gear sets it)">Bkg</button><button type="button" id="spec-bg-gear" class="refine-gear" title="Background: its average, length and measurement" aria-label="Background settings">&#xE713;</button></span>
                 <span class="scale small" data-laxis="lin" hidden><span>Top</span>
                     <button type="button" id="spec-ylin-dn" title="Smaller top of the linear scale: the next of 1, 2, 5 times a power of ten" aria-label="Smaller top of the linear scale">&minus;</button>
                     <span id="spec-ylin-val" class="fw" style="width: 7ch"></span>
@@ -96,6 +97,7 @@
                     <span id="sg-bottom-val" class="fw" style="width: 4ch"></span>
                     <button type="button" id="sg-bottom-up" title="Increase spectrogram lower level limit" aria-label="Increase spectrogram lower level limit">+</button>
                 </span>
+                <span class="scale small"><button type="button" id="sg-bg" class="bg-switch" aria-pressed="false" title="Subtract the background (the gear sets it)">Bkg</button><button type="button" id="sg-bg-gear" class="refine-gear" title="Background: its average, length and measurement" aria-label="Background settings">&#xE713;</button></span>
                 <span class="scale small" data-sglaxis="lin" hidden><span>Top</span>
                     <button type="button" id="sg-ylin-dn" title="Smaller top of the linear colour scale: the next of 1, 2, 5 times a power of ten" aria-label="Smaller top of the linear colour scale">&minus;</button>
                     <span id="sg-ylin-val" class="fw" style="width: 7ch"></span>
@@ -843,6 +845,25 @@
     <table class="counters fft-table" id="fft-table"></table>
     <div class="buttons dialog-buttons"><button id="fft-close" type="button">Close</button></div>
 </dialog>
+<dialog id="bg-dialog" class="floating bg-dialog" aria-labelledby="bg-title">
+    <h2><span id="bg-title" tabindex="-1" autofocus>Background</span><button type="button" class="info" id="bg-about-i" data-info="bg-about" aria-label="Information">&#xE946;</button><span id="bg-about" class="info-pop info-wide" popover="manual"><span class="info-text">Subtracts a background from the plot in power, bin by bin: the level drawn is that of the power less the background's power, and the plot's bottom where nothing positive is left (framework_plan.md, Section 172).</span><span class="info-text">Measure averages the frames (spectrum) or rows (spectrogram) that arrive over the length set: the mean of their power, or its median, which a click during the measurement does not move. The median is corrected to the mean of noise, by ln 2 (1.59 dB) for single frames and less for averaged ones.</span><span class="info-text">Bkg in the plot's heading turns the subtraction on, and measures first where no background belongs to the plot's FFT length, window and channel; another of these stops it. While it is on, Bottom moves to the level below which 5 % of the background's bins lie.</span><span class="info-text">It removes steady lines and the mean floor of the noise, not the noise's scatter: with single frames what is left of the background still reaches about its own level, and averaging the spectrum lowers it. Save CSV, the Measurements panel and the 3D and zoom windows keep the raw levels; a picture of the plot says that the background is subtracted.</span></span></h2>
+    <div class="form">
+        <label for="bg-type">Average</label>
+        <select id="bg-type">
+            <option value="mean" selected>Mean</option>
+            <option value="median">Median</option>
+        </select>
+        <label for="bg-seconds">Length (s)</label>
+        <input id="bg-seconds" type="number" min="0.1" max="600" step="0.1" value="1">
+    </div>
+    <p id="bg-status" class="small bg-status" role="status"></p>
+    <div class="buttons dialog-buttons"><button id="bg-measure" type="button">Measure</button><button id="bg-clear" type="button">Clear</button><button id="bg-close" type="button">Close</button></div>
+    <!-- each plot's own settings, kept across reloads; the dialog shows those of the plot it is open for -->
+    <select id="spec-bg-type" data-persist hidden><option value="mean" selected>Mean</option><option value="median">Median</option></select>
+    <input id="spec-bg-seconds" type="number" data-persist hidden value="1">
+    <select id="sg-bg-type" data-persist hidden><option value="mean" selected>Mean</option><option value="median">Median</option></select>
+    <input id="sg-bg-seconds" type="number" data-persist hidden value="1">
+</dialog>
 <dialog id="ic-dialog" class="floating ic-dialog" aria-labelledby="ic-title">
     <h2><span id="ic-title" tabindex="-1" autofocus>Gain and microphone</span><button type="button" class="info" id="ic-kinds-i" data-info="ic-kinds" aria-label="Information">&#xE946;</button><span id="ic-kinds" class="info-pop" popover="manual">The table lists the gains that act on the input, each with its Kind. An analog gain raises the signal before conversion. A digital gain scales the samples and their noise together, so the engine puts each digital stage it knows at 0 dB, or at its step nearest 0 dB, and its Setting says kept at 0 dB, nearest available step or 0 dB not confirmed. A gain of kind unknown is one the device does not identify; it is left as found and offered as an analog one is. On Linux in Shared mode PipeWire sets the card's mixer: its Combined route gain (kind combined) stands for those stages, and the card's controls read set by PipeWire. On Windows the Endpoint level is digital where Windows applies it in software, and then bypassed in Exclusive mode, and unknown where the device applies it. The Gain line in the Input panel sums the known values of the gains on the microphone in use, each stage once, PipeWire's combined gain left out. Channels sets which of a two-channel device's channels become In 1 and In 2 (In 1 left, In 2 right; Both from left; Both from right; In 1 right, In 2 left), for every measurement of the input.<span id="ic-digital"></span></span></h2>
     <div class="ic-sources">
@@ -876,6 +897,7 @@
 <script src="/static/fftdialog.js"></script>
 <script src="/static/knob.js"></script>
 <script src="/static/sgramgl.js"></script>
+<script src="/static/bgsub.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/inputcontrols.js"></script>
 <script src="/static/save.js"></script>

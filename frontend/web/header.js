@@ -123,7 +123,13 @@
                 if (isBox) c.checked = v === "true"; else c.value = v;
                 c.dispatchEvent(new Event("change"));
             }
-            c.addEventListener("change", () => store.setItem(key(c.id), isBox ? String(c.checked) : c.value));
+            c.addEventListener("change", () => {
+                // an entry a script adds for the moment (data-transient, as the main page's Bottom at the background's
+                // level, framework_plan.md, Section 172) is not kept: the entry before it stays the one kept
+                const o = c.selectedOptions && c.selectedOptions[0];
+                if (o && o.dataset && o.dataset.transient) return;
+                store.setItem(key(c.id), isBox ? String(c.checked) : c.value);
+            });
         }
     }
 
