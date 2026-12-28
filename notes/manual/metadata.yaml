@@ -1,0 +1,8 @@
+# The build's settings for pandoc-crossref, read with --metadata-file=metadata.yaml. References read as they do in the
+# notes, "Eq. 22", "Figure 17", "Table 29" and "Section 20" (with "Eqs.", "Figures", "Tables" and "Sections" for more
+# than one), and each links to what it names.
+eqnPrefix: ["Eq.", "Eqs."]
+figPrefix: ["Figure", "Figures"]
+tblPrefix: ["Table", "Tables"]
+secPrefix: ["Section", "Sections"]
+linkReferences: true

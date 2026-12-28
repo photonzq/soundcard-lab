@@ -3814,3 +3814,17 @@ and a portable one, for g++, clang++ and MSVC, at the shipped level and with AVX
 |---|---|---|
 | `node18_fallback/edit_capture_check.py` | `capture_png_text_check.js` takes a bitwise CRC-32 as its reference where Node has no `zlib.crc32` (Ubuntu 24.04's Node 18.19.1), so that it passes in `build.sh --run-checks` there. | Historical |
 | `node18_fallback/commit_node18_fallback.py` | That change, the scripts and these rows, committed through a temporary index. | Historical |
+
+## The manual's chapters (`manual_chapters/`)
+
+The scripts behind the chapters of the user manual in `notes/manual/`: the checks and test builds, the edits made by
+script, the numbers computed for the chapters, and their commits.
+
+| Script | What it does | Output |
+|---|---|---|
+| `manual_chapters/manual_check.py` | Static checks and test builds of chapters: prose lines over 120 characters, display-math fences, cross-references against the chapters' labels, citations against `references.bib`, a build with `--citeproc` alone, and with pandoc-crossref the build that the manual's README gives, with the references left undefined and the prefixes they read with. Arguments: the manual's folder, pandoc, pandoc-crossref or `-`, an output folder and the chapter files. | Reusable |
+| `manual_chapters/ch19_show_lines.py` | A quick look at three stretches of Chapter 19 with each line's length. | Historical |
+| `manual_chapters/ch19_fixes_round1.py` | The first round of fixes to Chapter 19 after it was written (the background figure's caption, the two 7-term windows, the zoom span's flat band cited to the CS5381's data sheet, three rewrapped lines), as run. | Historical |
+| `manual_chapters/ch19_bg_table_counts.py` | The background subtraction's scatter recomputed for Chapter 19's table from the page's frame counts (13, 119 and 705 frames for 1, 10 and 60 s; a linear average over 1 s and 10 s holding 10 and 116 segments), against the design log's Table 397. | Current |
+| `manual_chapters/crossref_render_probe.py` | How a test build renders its references, headings and equation numbers; it showed pandoc-crossref's default prefixes before `metadata.yaml` set the notes' own. Argument: the built HTML. | Historical |
+| `manual_chapters/commit_ch19.py` | The commit: Chapter 19, the manual folder's README, bibliography, source map and `metadata.yaml`, these scripts and these rows, through a temporary index. | Historical |
