@@ -716,9 +716,10 @@ TsResult ts_compute(const TsConfig& cfg, const TsSweep* free_sweep, const TsSwee
         const double p_sq = (rho0 * c0 * eta0) / (2.0 * kPi);
         res.spl_1w_db = 10.0 * std::log10(p_sq / (kTsRefPressure * kTsRefPressure));
         // 2.83 V rms across R_e delivers 2.83^2 / R_e = 8.0089 / R_e W, so the sensitivity at 2.83 V is the 1 W one
-        // plus 10 log10(8.0089 / R_e) (LIMP Table 5.1: + 20 log(2.83 / sqrt(R_E))). The code takes 8, i.e. 2.828 V =
-        // sqrt(8) V, which reads 10 log10(8.0089 / 8) = 0.0048 dB below LIMP's figure.
-        res.spl_283v_db = res.spl_1w_db + 10.0 * std::log10(8.0 / re);
+        // plus 10 log10(8.0089 / R_e), LIMP's + 20 log(2.83 / sqrt(R_E)) (Table 5.1; kTsSensitivityVolts in
+        // ts_params.h). The code used to take 8, that is sqrt(8) = 2.828 V, which read 10 log10(8.0089 / 8) =
+        // 0.0048 dB below LIMP's figure.
+        res.spl_283v_db = res.spl_1w_db + 10.0 * std::log10(kTsSensitivityVolts * kTsSensitivityVolts / re);
     };
 
     if (method == "mass") {

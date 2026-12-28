@@ -71,7 +71,8 @@ class ImpulseResponse:
 
     def wav(self):
         data = self.samples.tobytes()
-        fmt = struct.pack("<4sIHHIIHH", b"fmt ", 16, 3, 1, self.rate, 4 * self.rate, 4, 32)
+        # 18 bytes: a non-PCM format (3, IEEE float) carries cbSize, 0 here (the gateway's fra_calc.cpp gives sources)
+        fmt = struct.pack("<4sIHHIIHHH", b"fmt ", 18, 3, 1, self.rate, 4 * self.rate, 4, 32, 0)
         fact = struct.pack("<4sII", b"fact", 4, self.samples.size)
         zero = -self.first
         # The reference origin is stored as a cue, even when a player starts at the first saved sample.

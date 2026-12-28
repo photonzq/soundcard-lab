@@ -49,6 +49,10 @@ constexpr double kTsSoundSpeed = 343.2;   // c_0 (m/s)
 // and B. Metzler, Audio Measurement Handbook, 2nd ed., Audio Precision, 2005, glossary, p. 147 ("0 dBspl corresponds
 // to a sound pressure of 20 micropascal").
 constexpr double kTsRefPressure = 20e-6;  // p_ref = 20 uPa
+// 2.83 V rms, the drive voltage of the second sensitivity figure: LIMP manual v1.9.8, Table 5.1, p. 32, which gives
+// L_p(2.83 V / 1 m) = L_p(1 W / 1 m) + 20 log(2.83 / sqrt(R_E)). (2.83 V is the voltage that puts 1 W into 8 ohm,
+// rounded: sqrt(8) = 2.828.)
+constexpr double kTsSensitivityVolts = 2.83;
 
 // One calibrated impedance sweep snapshot (frequencies in Hz, complex Z in ohm, optional impedance flags).
 struct TsSweep {

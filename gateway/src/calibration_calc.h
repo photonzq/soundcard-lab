@@ -194,15 +194,6 @@ struct CalPhaseDesignOptions {
     bool ref_is_self = false;
 };
 
-// Designs a pair of Schur all-pass cascades (ap_a, ap_b) jointly so arg(H_a) - arg(H_b) matches phi_res_b - phi_res_a
-// within phase_tol_deg using as few all-pass sections as possible (ideal for 2-channel Match channels).
-bool cal_design_matched_allpass_pair(const std::vector<double>& f, const std::vector<double>& phi_res_a_rad,
-                                     const std::vector<double>& phi_res_b_rad, const std::vector<double>& weight,
-                                     double fs, double phase_tol_deg, int max_ap_a, int max_ap_b,
-                                     std::vector<Biquad>* out_ap_a, std::vector<int>* out_kinds_a,
-                                     std::vector<Biquad>* out_ap_b, std::vector<int>* out_kinds_b,
-                                     double* out_max_phase_deg, double* out_rms_phase_deg, std::string* err);
-
 // boost_limit_db = NaN for no boost limit.
 bool cal_design_equaliser(const std::vector<CalCurvePoint>& points, double fs, double f_cal,
                           const std::string& range_rule, double boost_limit_db, double tolerance_db, int max_sections,

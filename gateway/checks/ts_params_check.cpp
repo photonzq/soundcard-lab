@@ -124,7 +124,8 @@ int main() {
                              (kTsSoundSpeed * kTsSoundSpeed * kTsSoundSpeed * qes_true);
     const double spl1w_true =
         10.0 * std::log10((kTsAirDensity * kTsSoundSpeed * eta0_true) / (2.0 * kPi * kTsRefPressure * kTsRefPressure));
-    const double spl283_true = spl1w_true + 10.0 * std::log10(8.0 / drv.re);
+    // + 20 log10(2.83 / sqrt(R_e)), LIMP manual v1.9.8, Table 5.1, p. 32, written out
+    const double spl283_true = spl1w_true + 20.0 * std::log10(2.83 / std::sqrt(drv.re));
 
     std::printf("--- 1. Free-air 6.5\" woofer (|Z(20 kHz)| = 226 ohm > Zmax)\n");
     TsSweep free_sw = synth_sweep(drv, 10.0, 20000.0, 81);

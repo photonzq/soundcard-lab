@@ -447,23 +447,26 @@ std::string fra_impulse_wav(const FraImpulse& imp) {
     // WAVE_FORMAT_IEEE_FLOAT (0x0003), which the 1991 specification does not yet list; P. Kabal's WAVE page gives it in
     // its table of format codes, with Microsoft's mmreg.h and RFC 2361 as its references
     // (https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/WAVE/WAVE.html, updated 2022-09-27).
-    // The sizes: fmt 16 bytes (2 + 2 + 4 + 4 + 2 + 2), dwAvgBytesPerSec = 4 * rate and wBlockAlign = 4 for one channel
-    // of 4-byte samples; fact 4 bytes; cue 4 + 24 = 28 bytes for one cue point. The 1991 specification requires the
-    // fact chunk for compressed formats; Kabal's page reads the later documents as requiring it for every non-PCM
-    // format, which includes floating point. That page also says a non-PCM fmt chunk carries cbSize (18 bytes, cbSize
-    // = 0), which this 16-byte chunk, like fra.py's (ImpulseResponse.wav), leaves out. The cue point marks the
-    // impulse's time origin: dwSampleOffset = -first_frame, the sample at t = 0 within the data chunk.
+    // The sizes: fmt 18 bytes (2 + 2 + 4 + 4 + 2 + 2, then the 2-byte cbSize), dwAvgBytesPerSec = 4 * rate and
+    // wBlockAlign = 4 for one channel of 4-byte samples; fact 4 bytes; cue 4 + 24 = 28 bytes for one cue point. The
+    // 1991 specification requires the fact chunk for compressed formats; Kabal's page reads the later documents as
+    // requiring it for every non-PCM format, which includes floating point. That page also says a non-PCM fmt chunk
+    // carries cbSize, the size of an extension that follows it: 18 bytes with cbSize = 0 for floating point, which has
+    // no extension. The chunk used to be the 16 bytes of PCM, without cbSize, as fra.py's (ImpulseResponse.wav) was;
+    // both now write the 18. The cue point marks the impulse's time origin: dwSampleOffset = -first_frame, the sample
+    // at t = 0 within the data chunk.
     std::string chunks;
     chunks.reserve(100);
-    // fmt chunk: 16 bytes, IEEE float (format 3), mono, 32-bit.
+    // fmt chunk: 18 bytes, IEEE float (format 3), mono, 32-bit, cbSize 0.
     chunks.append("fmt ", 4);
-    append_u32_le(&chunks, 16);
+    append_u32_le(&chunks, 18);
     append_u16_le(&chunks, 3);
     append_u16_le(&chunks, 1);
     append_u32_le(&chunks, rate);
     append_u32_le(&chunks, 4u * rate);
     append_u16_le(&chunks, 4);
     append_u16_le(&chunks, 32);
+    append_u16_le(&chunks, 0);
     // fact chunk: sample count.
     chunks.append("fact", 4);
     append_u32_le(&chunks, 4);
