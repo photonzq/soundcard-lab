@@ -46746,6 +46746,42 @@ would need a PNG encoder in the page's script, or a second compression in the ga
 alone; nothing is changed. Other versions of Edge and Chrome, and Firefox and Safari, have encoders of their own, not
 measured here.
 
+### 170.9 The settings and the time in the picture's PNG: text chunks the page writes itself, in any browser
+
+The user proposed writing information such as the settings and the time into the picture's PNG, where the browser
+allows it. No browser support is needed. `toBlob` gives the page the PNG's bytes, and the page can insert text chunks
+between the image header and the end of the file before it saves them; any browser can do that much with an
+`ArrayBuffer`. A chunk is its length, its four-letter type, its data and a CRC-32 of type and data (PNG specification,
+third edition, W3C, Section 5.3); the CRC is a 256-entry table and one loop.
+
+What the standard offers (W3C, PNG specification, third edition, Section 11.3.3):
+
+- *Text chunks with predefined keywords* (Section 11.3.3.1, Table 21): Title ("Short (one line) title or caption for
+  image"), Description ("possibly long"), Creation Time ("Time of original image creation"), Software ("Software used
+  to create the image"), Source ("Device used to create the image"), Comment, and others. For Creation Time the date
+  "SHOULD be in the RFC 3339 date-time format or in the date format defined in section 5.2.14 of RFC 1123", RFC 3339
+  preferred. A keyword may also be the program's own (1 to 79 Latin-1 bytes).
+- *iTXt*, text in UTF-8 (Section 11.3.3.4), which the standard recommends for all text; tEXt holds Latin-1 only, and
+  the bar's text has "·", "µ" and "Ω".
+- *tIME*, the time of the last modification, in UTC (Section 11.3.5.1).
+
+What the page has at hand: the bar's lines (`compose` in `capture.js`: the page and the panel, the date and time, the
+heading's values, Settings, Shown, Cursor), the file's name, and on the main page the input device
+(`state.input.device`). The program's version it does not have: the gateway holds it (`SCM_VERSION`, which it already
+writes into presets as their "program"; Section 86.14), and would have to send it with its state.
+
+The cases:
+
+- *Fields.* Title, "Scope and spectrum · Spectrum"; Creation Time, the capture's moment in RFC 3339 with the local
+  offset, "2026-12-28T00:52:13-05:00", the moment the bar and the file's name already show; Description, the bar's
+  other lines, one a line. Each of these the page has already. Software, "soundcardlab" with the program's version,
+  once the gateway sends it. Source, the audio device with its rate. tIME, in UTC. And a copy of the settings for a
+  program to read, under a keyword of the program's own as JSON, which would need each page to give its settings as
+  fields rather than as the bar's sentences.
+- *Where they survive.* Save picture writes the file the page made, and Save to the data folder sends the same bytes
+  to the gateway's upload, so both keep the chunks. Copy picture hands the PNG to the browser's clipboard, which may
+  decode and encode it again; whether the chunks survive there is to be checked in each browser.
+
 ## 171. The pages in Safari: Safari 17 or later runs every function, though the copy of a plot's picture may be refused
 
 The user asked whether the pages work in the major browsers: Firefox and the browsers built on Chromium are known to,
