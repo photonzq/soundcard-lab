@@ -30,7 +30,15 @@
 constexpr char kPlaybackMagic[8] = {'S', 'C', 'M', 'P', 'L', 'Y', '0', '1'};
 // 2: `eof` carries the number of the flush it was written after (playback_eof_mark; race_audit.md, RACE-1)
 constexpr uint32_t kPlaybackVersion = 2;
+// Up to 8 channels in one ring, a design choice (framework_plan.md, Section 48.2, Table 92).
 constexpr uint32_t kPlaybackMaxChannels = 8;
+// The ring's capacity C in frames: the smallest power of two that holds T_r = 4 s at the output's rate, within
+// 2^12 <= C <= 2^22 (plan Section 48.2, Eq. 180; playback_capacity_for below, which the gateway calls with
+// kRingSeconds = 4.0 in gateway/src/stream_play.cpp). At 48 kHz 4 s are 192 000 frames, so C = 2^18 = 262 144 frames
+// (5.46 s), 2 MiB for a stereo ring. The cap 2^22 = 4 194 304 frames holds 4 s up to 4 194 304 / 4 = 1 048 576 Hz,
+// so that it binds only above that rate, and the largest ring takes 2^22 x 8 channels x 4 bytes = 128 MiB; the floor
+// 2^12 = 4096 frames holds 4 s only below 1024 Hz, so that it binds only there. The plan states both bounds without
+// a reason: they are design choices.
 constexpr uint64_t kPlaybackMinFrames = uint64_t{1} << 12;
 constexpr uint64_t kPlaybackMaxFrames = uint64_t{1} << 22;
 
@@ -46,6 +54,13 @@ enum PlaybackState : uint32_t {
     PLAY_ENDED = 4,     // the end of the file has been played: the source ends
 };
 
+// The header: the fields the client writes once at creation, then the client's controls and the render thread's
+// state, each group starting on its own 64-byte boundary (alignas(64)), and the frames after the header at the next
+// 64-byte boundary (playback_data_offset; plan Section 48.2, Table 97). 64 bytes is the cache line of the x86-64
+// processors (Intel 64 and IA-32 Architectures Software Developer's Manual, order number 325462-093, Vol. 3A,
+// Chapter 14, Table 14-1, p. 14-2: a 64-byte line for the L1 data cache of the Core i7, Core 2 and Atom processors),
+// so that a line holds the fields of one writer only, and the client's stores and the render thread's stores do not
+// pull the same line back and forth between their cores.
 struct PlaybackHeader {
     char magic[8];         // kPlaybackMagic
     uint32_t version;      // kPlaybackVersion
@@ -86,7 +101,7 @@ inline uint64_t playback_bytes(uint64_t capacity, uint32_t channels) {
     return playback_data_offset() + capacity * channels * sizeof(float);
 }
 
-// The smallest power of two of at least `seconds` at `sample_rate`, within the limits above.
+// The smallest power of two of at least `seconds` at `sample_rate`, within the limits above (plan Eq. 180).
 inline uint64_t playback_capacity_for(double seconds, double sample_rate) {
     const double want = seconds * sample_rate;
     uint64_t c = kPlaybackMinFrames;
@@ -94,6 +109,10 @@ inline uint64_t playback_capacity_for(double seconds, double sample_rate) {
     return c;
 }
 
+// Each channel's gain travels as the 32 bits of a float in an atomic integer, copied with memcpy, so that the render
+// thread reads a whole value the client wrote, without a lock. Relaxed order suffices for the gains and the routings:
+// each is one value that depends on no other field, and the render thread fades from the old value to the new one
+// over one block whenever it changes.
 inline float playback_gain(const PlaybackHeader* h, uint32_t c) {
     const uint32_t b = h->gain_bits[c].load(std::memory_order_relaxed);
     float g;

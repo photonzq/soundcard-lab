@@ -3665,6 +3665,8 @@ The comments were written into the engine's files by five reviewers working in p
 | `dsp_comments/readme_dsp_fixes.py` | These rows. Argument: this index's path. | Historical |
 | `dsp_comments/fix_live_lockin_chunk.py` | The lock-in stream's copy buffer made small and fixed, on the user's choice: kLockinWriteChunk = 4096 outputs (384 KiB) instead of 1b43e2e8's worst-case size (the input ring's capacity times 96 bytes, 50 MB at 48 kHz, 201 MB at 192 kHz), a longer batch written in parts with a block record each; with a `core_checks` check of a 48000-output batch. Run from the repository root. | Historical |
 | `dsp_comments/readme_lockin_chunk.py` | These rows. Argument: this index's path. | Historical |
+| `dsp_comments/comment_five_headers.py` | Comments, citations and sources of constants for `demod.h` (IEEE 1241-2010 Annex B.1, weighted, without the constant term), `seqlock.h` (Boehm 2012 Figures 1 and 6, Linux v6.12 seqlock.h, the formal race by N4861), `harmonic_sum.h` (Eq. 514, Boost 1.86.0's second-order Horner, the plan's Table 331), `gen_mod_coeffs.h` (the running sum's response derived, the fit's errors) and `playback.h` (Eq. 180's bounds, the 64-byte line of the Intel SDM's Table 14-1), the last header's text also in `modulation/integrator_coefficients.py`'s template. Run from the repository root. | Historical |
+| `dsp_comments/gen_mod_coeffs_check.py` | From the 32 taps of `gen_mod_coeffs.h`: the DC gain, the relative error of FIR plus running sum against the integral 15 frames late up to 0.10 to 0.40 fs, the delay, the response at fs/2, and whether the generator's fit gives the same taps. Argument: the repository root. | Check |
 
 ## The pages in Safari (`safari_compat/`)
 
