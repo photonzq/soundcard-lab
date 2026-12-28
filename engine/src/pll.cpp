@@ -1,5 +1,6 @@
 #include "pll.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -127,10 +128,12 @@ void pll_feed(Pll* p, float r, uint64_t index) {
             // (cos(2 pi c) rises through zero where its derivative -2 pi sin(2 pi c) > 0, at c = -1/4 cycle.) The
             // phase of frame index + 1 is -1/4 + (index + 1 - t_last) / period cycles; its fraction in [0, 1) times
             // 2^64 is the oscillator's 64-bit phase (kTwoTo64 = 2^64, nco.h). If cycles is negative and smaller in size
-            // than about 1e-16, frac rounds to exactly 1.0 and 2^64 does not fit a uint64_t: the cast is then
-            // undefined ([conv.fpint] paragraph 1 of the C++20 draft N4861); that phase should be 0.
+            // than about 1e-16, frac rounds to exactly 1.0 and 2^64 does not fit a uint64_t, which would make the cast
+            // undefined ([conv.fpint] paragraph 1 of the C++20 draft N4861): that phase is 0, as is the phase of a
+            // fraction outside [0, 1) for any other reason (a NaN fails the test).
             const double cycles = -0.25 + (static_cast<double>(index + 1) - p->zc_last) / period;
-            const double frac = cycles - std::floor(cycles);
+            double frac = cycles - std::floor(cycles);
+            if (!(frac >= 0.0 && frac < 1.0)) frac = 0.0;
             start_tracking(p, f, static_cast<uint64_t>(frac * kTwoTo64), index);
         }
         return;
@@ -159,15 +162,20 @@ void pll_feed(Pll* p, float r, uint64_t index) {
     const double amp_now = std::sqrt(2.0) * std::sqrt(p->z2r * p->z2r + p->z2i * p->z2i);
     p->amplitude = p->amplitude > 0.0 ? p->amplitude + p->alpha_lock * (amp_now - p->amplitude) : amp_now;
     p->e2 += p->alpha_lock * (e * e - p->e2);
-    const double corr = p->kp * e + p->ki * p->acc;  // cycles per frame
+    double corr = p->kp * e + p->ki * p->acc;  // cycles per frame
     // The advance in 64-bit phase units (2^64 per cycle, kTwoTo64 in nco.h): delta0 * 2^64 is a fraction of a cycle
     // below one half for any frequency below fs / 2, and the correction, which can be negative, goes through int64_t
     // so that the unsigned sum subtracts it modulo 2^64 ([conv.integral] paragraph 3 of the C++20 draft N4861 makes
     // the conversion of a negative int64_t to uint64_t modular). Converting a double to int64_t is undefined when the
     // value does not fit ([conv.fpint] paragraph 1 of N4861), so |corr| must stay below half a cycle per frame. It
     // does while the loop tracks: k_p e is at most k_p pi (2.8e-5 cycles for B_L = 1 Hz at 48 kHz) and k_i acc is the
-    // frequency correction (f - f_start) / fs, far below one half for a reference below fs / 2. Nothing here bounds
-    // acc, though, if the loop runs for long on a signal it cannot follow.
+    // frequency correction (f - f_start) / fs, far below one half for a reference below fs / 2. Nothing bounds acc,
+    // though, if the loop runs for long on a signal it cannot follow, and a NaN reaching the detector makes corr NaN:
+    // so corr is clamped into (-1/2, 1/2) cycle per frame, just inside the range whose conversion is defined, and a
+    // NaN gives no correction. The clamp never acts while the loop tracks; when it acts the loop has lost the tone,
+    // which the lock test below reports.
+    if (!(corr == corr)) corr = 0.0;
+    corr = std::clamp(corr, -0.4999999, 0.4999999);
     p->phase += static_cast<uint64_t>(p->delta0 * kTwoTo64) + static_cast<uint64_t>(static_cast<int64_t>(corr * kTwoTo64));
     // The lock test (pll.h): both conditions held without a break for 2 / B_L seconds, which is 2 fs / B_L frames;
     // a single failing frame clears the lock and starts the count again.

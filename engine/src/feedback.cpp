@@ -16,10 +16,12 @@ const double kSqrt2 = std::sqrt(2.0);
 
 // An angle in radians as a 64-bit phase (2^64 = one cycle), as phase_of in generator.cpp; 18446744073709551616 = 2^64.
 // The same edge applies: a negative angle smaller in magnitude than about 2^-54 cycles reduces to turns = 1.0, and
-// 2^64 does not fit uint64_t.
+// 2^64 does not fit uint64_t; such an angle, and a NaN or infinite one, comes out as phase 0 (the fraction is taken as
+// 0 unless it lies in [0, 1), a test that a NaN fails).
 uint64_t phase_of_rad(double rad) {
     double turns = rad / (2.0 * kPi);
     turns -= std::floor(turns);
+    if (!(turns >= 0.0 && turns < 1.0)) turns = 0.0;
     return static_cast<uint64_t>(turns * 18446744073709551616.0);
 }
 

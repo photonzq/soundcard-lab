@@ -234,10 +234,12 @@ static Source* new_source(Generator* g, SourceKind kind, uint32_t mask, double a
 // cycles = 1.8e-14 of a cycle. One edge: a negative angle smaller in magnitude than about 2^-54 cycles gives
 // cycles - floor(cycles) = 1 - tiny, which rounds to exactly 1.0, and 1.0 * 2^64 does not fit uint64_t (an
 // out-of-range conversion, undefined behaviour); gen_mod_phase64 in gen_mod.h avoids this by rounding to a signed
-// value instead.
+// value instead. Here the fraction is taken as 0 unless it lies in [0, 1), so that such an angle, and a NaN or
+// infinite one, gives phase 0 (the test is written so that a NaN fails it).
 static uint64_t phase_of(double rad) {
     double cycles = rad / (2.0 * kPi);
     cycles -= std::floor(cycles);
+    if (!(cycles >= 0.0 && cycles < 1.0)) cycles = 0.0;
     return static_cast<uint64_t>(cycles * kTwoTo64);
 }
 

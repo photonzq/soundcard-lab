@@ -529,11 +529,13 @@ static void reset_demod(Demodulator* d, uint64_t index) {
 
 // An angle in radians as a 64-bit phase: its fraction of a cycle in [0, 1) times 2^64 (kTwoTo64, nco.h).
 // For a negative angle smaller in size than about 1e-16 cycle, cycles - floor(cycles) rounds to exactly 1.0, and
-// 1.0 x 2^64 does not fit a uint64_t, so the cast is then undefined ([conv.fpint] paragraph 1 of the C++20 draft
-// N4861); such an angle should come out as phase 0.
+// 1.0 x 2^64 does not fit a uint64_t, which would make the cast undefined ([conv.fpint] paragraph 1 of the C++20 draft
+// N4861); a NaN or infinite angle would reach the cast as NaN. Such an angle comes out as phase 0: the fraction is
+// taken as 0 unless it lies in [0, 1), the test written so that a NaN fails it.
 static uint64_t phase_of_rad(double rad) {
     double cycles = rad / (2.0 * kPi);
     cycles -= std::floor(cycles);
+    if (!(cycles >= 0.0 && cycles < 1.0)) cycles = 0.0;
     return static_cast<uint64_t>(cycles * kTwoTo64);
 }
 
@@ -566,6 +568,9 @@ const char* lockin_pll_problem(const LockinBank* k, uint32_t p, const PllConfig*
     if (p >= kMaxPlls) return "no such PLL";
     if (c->channel >= k->channels) return "PLL channel not in the input";
     if (!(c->bandwidth > 0.0)) return "loop bandwidth must be above 0";
+    // A start frequency (0: from the zero crossings) must lie below fs / 2: the oscillator's step delta0 * 2^64
+    // (pll.cpp) is then below 2^63 and fits its conversion, and a tone at or above fs / 2 is not one the input holds.
+    if (!(c->f_start >= 0.0 && c->f_start < 0.5 * k->fs)) return "start frequency must be below half the sample rate";
     return nullptr;
 }
 
