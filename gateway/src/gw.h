@@ -246,6 +246,19 @@ size_t ws_frame_header(unsigned char* out, int opcode, size_t payload);
 bool http_etag_of(const std::string& path, std::string* etag);
 // Whether a request's If-None-Match (a list of entity tags, or "*") names the tag (weak comparison, RFC 9110 8.8.3.2).
 bool http_etag_matches(const char* if_none_match, const std::string& etag);
+// The answer to a request for a file of the pages, which http_send_file writes (server.cpp) and the checks call:
+// 200 with the file, or with its gzip form and "Content-Encoding: gzip" for a browser whose Accept-Encoding takes
+// it (page_gzip.h); 304 when If-None-Match names the version that would be sent; 404 without a file. headers: the
+// extra headers given ("Cache-Control: no-store" served as no-cache), then Vary, ETag and Content-Encoding as they
+// apply, each line ending in \r\n.
+struct HttpFileReply {
+    int status = 404;
+    const char* content_type = "text/plain";
+    std::string headers;
+    std::string body;
+};
+HttpFileReply http_file_reply(const std::string& path, const char* extra_headers, const char* accept_encoding,
+                              const char* if_none_match);
 
 // Binary messages to the pages (interfaces.md, Section 8): the header kind, channels, points, flags, x0, dx.
 std::string bin_header(uint32_t kind, uint32_t channels, uint32_t points, uint32_t flags, double x0, double dx);

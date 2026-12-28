@@ -1991,10 +1991,18 @@ time does.
 **The page files over a slow link.** The pages' files (the HTML of `/` and of every page's route, and the scripts and
 styles under `/static/`) are served with `Cache-Control: no-cache` and an entity tag, `ETag: "<size>-<mtime>"`, the
 file's size and its modification time in hexadecimal (in 100 ns since 1601 on Windows, in ns since 1970 on Linux). The
-browser keeps a file and asks for it each time; a request whose `If-None-Match` names the file's tag (strong or weak,
-in a list, or `*`) gets `304 Not Modified` with the tag and the cache rule and no body, and an edited file has a new tag
+browser keeps a file and asks for it each time; a request whose `If-None-Match` names the file's tag (strong or weak, in
+a list, or `*`) gets `304 Not Modified` with the tag and the cache rule and no body, and an edited file has a new tag
 and comes whole. So a page opened again over a slow link loads none of the 1.7 MB of the pages' files that did not
-change, and an edited page is never shown from a cache. The fonts under `fonts/` keep `max-age=86400` and carry the tag
+change, and an edited page is never shown from a cache. A gateway built with zlib-ng, as the packages are
+(`GATEWAY_ZLIBNG`), sends a file that is HTML, a script, a style sheet, JSON or SVG compressed by gzip to a browser
+whose `Accept-Encoding` takes it (`gzip` or `x-gzip`, or `*`, with a weight above 0): `Content-Encoding: gzip`, the form
+made by zlib-ng at level 6 once per version of the file and kept in memory (`gateway/src/page_gzip.h`), under the file's
+tag with `-gz` before its closing quote, `"<size>-<mtime>-gz"`, so that a 304 names the form the browser holds; a file
+that gzip would not shorten goes as it is. Every answer for such a file carries `Vary: Accept-Encoding`, so that a cache
+between the gateway and the browser keeps the two forms apart. A browser that does not take gzip, and a gateway without
+zlib-ng (a developer's build by default), get the files as they are. The main page's files, 925.0 KiB, cross the network
+as 271.5 KiB (framework_plan.md, Section 43.3, item 2). The fonts under `fonts/` keep `max-age=86400` and carry the tag
 as well. Everything the gateway makes (`/theme.css`, the API's answers, the downloads) keeps `no-store`. A route that
 serves a page's file through `http_send_file` with `no-store` gets `no-cache` and the tag.
 

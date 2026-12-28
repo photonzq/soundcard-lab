@@ -8557,17 +8557,16 @@ value is only $\sqrt{2}\,\sigma$. Screenshot: `scripts_archive/histogram_shots.p
 
 ## 43. Optimising the release package
 
-A release goes to computers the program has not been built on, often over a slower link than the developer's, so it
-is worth asking whether the package should be made smaller or faster when it is packed: whether the pages' scripts
-should be minified, as web sites minify theirs, and what else the build could do. The answer found here is that
-minifying would save little where it counts and add a tool to the pipeline, while three other changes would save more:
-pages that the browser keeps and asks for again only when they change, a compressed download of the pages over the
-network, and a better-compressed archive. Section 43.1 states what the package and the pages weigh and how they are
-served now, Section 43.2 what minifying would save and cost, Section 43.3 what would help more, and Section 43.4 lists
-the decisions, which are the user's. Two of them have been made since: the pages' caching was built (Section
-43.3, item 1) and the debug files are an option (item 5); the scripts stay as they are, not minified. The numbers
-come from
-`scripts_archive/web_release_numbers.py`, `web_parse_time.js` and `fig_release_web.py`.
+A release goes to computers the program has not been built on, often over a slower link than the developer's, so it is
+worth asking whether the package should be made smaller or faster when it is packed: whether the pages' scripts should
+be minified, as web sites minify theirs, and what else the build could do. The answer found here is that minifying would
+save little where it counts and add a tool to the pipeline, while three other changes would save more: pages that the
+browser keeps and asks for again only when they change, a compressed download of the pages over the network, and a
+better-compressed archive. Section 43.1 states what the package and the pages weigh and how they are served now, Section
+43.2 what minifying would save and cost, Section 43.3 what would help more, and Section 43.4 lists the decisions, which
+are the user's. Three of them have been made since: the pages' caching and their compression by gzip were built (Section
+43.3, items 1 and 2) and the debug files are an option (item 5); the scripts stay as they are, not minified. The numbers
+come from `scripts_archive/web_release_numbers.py`, `web_parse_time.js` and `fig_release_web.py`.
 
 ### 43.1 What the package and the pages weigh
 
@@ -8656,12 +8655,23 @@ or network.
    comes whole, and an unchanged one costs a `304` without a body.
 2. **Compressed pages over the network.** The gateway already links zlib, statically, for HDF5's deflate filter. It
    could deflate each page file once, keep the result in memory against the file's size and time, and send it with
-   `Content-Encoding: gzip` to a browser that asks for it: the main page would cross the network as 120.7 KiB instead
-   of 403.8 KiB (Figure 116), 70 % less, which matters on Wi-Fi and slower links and not on the same computer.
-   Since then the packages also link zlib-ng (`GATEWAY_ZLIBNG`, for the persistence pictures, Section 73), which
-   writes the gzip format as well; and with the pages' caching (item 1) a page's files cross the network whole only
-   at its first load and after a change, so gzip would now save bytes only then. It is not built: the gateway sends
-   no `Content-Encoding`.
+   `Content-Encoding: gzip` to a browser that asks for it: the main page would cross the network as 120.7 KiB instead of
+   403.8 KiB (Figure 116), 70 % less, which matters on Wi-Fi and slower links and not on the same computer. Since then
+   the packages also link zlib-ng (`GATEWAY_ZLIBNG`, for the persistence pictures, Section 73), which writes the gzip
+   format as well; and with the pages' caching (item 1) a page's files cross the network whole only at its first load
+   and after a change, so gzip would now save bytes only then. Built, as the user asked once zlib-ng was linked
+   (`gateway/src/page_gzip.h`, `http_file_reply` in `server.cpp`; interfaces.md, Section 8.11): a gateway with zlib-ng
+   sends HTML, scripts, style sheets, JSON and SVG compressed by gzip to a browser whose `Accept-Encoding` takes it,
+   each file compressed at level 6 once per version and kept in memory, under its own tag, `"<size>-<mtime>-gz"`, with
+   `Vary: Accept-Encoding`; a file that gzip would not shorten, the fonts, and every file of a gateway without zlib-ng
+   go as they are. Compressed so, by the gateway's own code (`scripts_archive/page_gzip/page_gzip_sizes.cpp` and
+   `page_gzip_pages.py`), the main page's 22 files take 271.5 KiB in place of 925.0 KiB, 29 %, and all 74 page files
+   916.4 KiB in place of 3302.1 KiB, 28 %, which the gateway keeps in memory at most. By Eq. (144), $t = 8B/R$, the main
+   page's first load over 10 Mbit/s takes $8 \times 278\,016 / 10^{7}\ \mathrm{s^{-1}} = 0.22$ s in place of
+   $8 \times 947\,200 / 10^{7}\ \mathrm{s^{-1}} = 0.76$ s. `page_gzip_check` (55 checks with zlib-ng, on Windows and
+   Linux; 32 without) drives `http_file_reply` on files it writes: the gzip form unpacking to the file, made once, the
+   two tags and their 304s, an edited file, a file gzip would not shorten, a font, a missing file, and `Accept-Encoding`
+   read with its weights.
 3. **A better-compressed archive.** The same files packed as a tar compressed by xz at its highest level take 2.39 MB
    against the zip's 3.56 MB, a third less, for the Windows package, measured by repacking its contents; most of the
    saving is in the binaries, which zip's deflate compresses less well. A `.tar.xz` suits Linux, where tar and xz are
@@ -8714,10 +8724,10 @@ NaN can silently vanish.
 
 ### 43.4 Decisions left to the user
 
-Table 84 lists the decisions with their cases and consequences. Two have been made: the pages' caching, built for
-every build (Section 43.3, item 1), and the debug symbols, an option off by default (item 5). The others stand
-as they are: the scripts not minified, the pages not compressed, the archives as they are and the linking as it
-is.
+Table 84 lists the decisions with their cases and consequences. Three have been made: the pages' caching, built for
+every build (Section 43.3, item 1), their compression by gzip in a gateway with zlib-ng (item 2), and the debug symbols,
+an option off by default (item 5). The others stand as they are: the scripts not minified, the archives as they are and
+the linking as it is.
 
 *Table 84. The decisions of optimising the release package, with their cases.*
 
@@ -8731,6 +8741,7 @@ is.
 | | `no-cache` with an `ETag` of the file's size and time in every build (built, interfaces.md Section 8.11) | As the second case, and an edited file in a developer's build has a new tag |
 | Compression of the page files | None, as now | No cost on the same computer; 3.3 times the bytes on a network |
 | | gzip on request, deflated once per file and kept | 70 % fewer bytes on a network; a little memory in the gateway |
+| | gzip on request by zlib-ng at level 6, once per file version, in a gateway with zlib-ng (built; the user's choice) | The main page's files 271.5 KiB in place of 925.0 KiB on a network; at most 916.4 KiB kept in memory; a developer's build without zlib-ng sends the files as they are |
 | The archive | zip on Windows, gzipped tar on Linux, as now | Opens anywhere without another program |
 | | xz-compressed tar on Linux, zip on Windows | A third less on Linux (as measured for the Windows files); Windows unchanged |
 | | xz or 7-Zip on both | A third less on both; some Windows users need another program |

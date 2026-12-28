@@ -18,6 +18,7 @@
 #include "civetweb.h"
 #include "gw.h"
 #include "listen_address.h"
+#include "page_gzip.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -976,32 +977,72 @@ bool http_etag_matches(const char* h, const std::string& etag) {
 // Modified without the file, so that a page opened again over a slow link asks for each file but loads none that did
 // not change (interfaces.md, Section 8.11). The callers' "Cache-Control: no-store" (so that an edited page is never
 // shown from a cache) is served as no-cache, which with the validator does the same: the browser may keep the file but
-// asks every time, and an edited file has a new tag. Other headers, such as the fonts' max-age, are kept.
-void http_send_file(mg_connection* conn, const std::string& path, const char* extra_headers) {
+// asks every time, and an edited file has a new tag. Other headers, such as the fonts' max-age, are kept. A text, a
+// script, a style sheet, JSON or SVG goes compressed by gzip to a browser whose Accept-Encoding takes it, when the
+// gateway has zlib-ng (page_gzip.h; framework_plan.md, Section 43.3, item 2): its gzip form, made once per version and
+// kept, with that form's own tag, and with "Vary: Accept-Encoding" on every answer for such a file, so that a cache
+// between the gateway and the browser keeps the two forms apart. The choices are http_file_reply's, which needs no
+// connection (the checks call it); http_send_file writes them.
+HttpFileReply http_file_reply(const std::string& path, const char* extra_headers, const char* accept_encoding,
+                              const char* if_none_match) {
     static const char kNoStore[] = "Cache-Control: no-store\r\n";
-    std::string headers = extra_headers ? extra_headers : "";
-    const size_t at = headers.find(kNoStore);
-    if (at != std::string::npos) headers.replace(at, sizeof(kNoStore) - 1, "Cache-Control: no-cache\r\n");
-    std::string etag;
-    if (http_etag_of(path, &etag)) {
-        headers += "ETag: " + etag + "\r\n";
-        if (http_etag_matches(mg_get_header(conn, "If-None-Match"), etag)) {
-            // no Content-Length: a 304's would have to be the file's (RFC 9110, Section 8.6)
-            mg_printf(conn, "HTTP/1.1 304 Not Modified\r\nConnection: close\r\n%s\r\n", headers.c_str());
-            return;
+    HttpFileReply r;
+    r.content_type = mime_type(path);
+    r.headers = extra_headers ? extra_headers : "";
+    const size_t at = r.headers.find(kNoStore);
+    if (at != std::string::npos) r.headers.replace(at, sizeof(kNoStore) - 1, "Cache-Control: no-cache\r\n");
+    const bool gz_type = page_gzip_available() && page_gzip_type(r.content_type);
+    if (gz_type) r.headers += "Vary: Accept-Encoding\r\n";
+    bool have_body = false;
+    auto read_body = [&]() {
+        FILE* f = std::fopen(path.c_str(), "rb");
+        if (f == nullptr) return false;
+        char buf[65536];
+        size_t n;
+        while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) r.body.append(buf, n);
+        std::fclose(f);
+        have_body = true;
+        return true;
+    };
+    std::string etag, gz;
+    const bool tagged = http_etag_of(path, &etag);
+    bool use_gz = false;
+    if (gz_type && tagged && page_gzip_accepted(accept_encoding) && !page_gzip_lookup(path, etag, &gz, &use_gz)) {
+        if (!read_body()) return HttpFileReply{};  // gone since its tag was read: 404
+        use_gz = page_gzip_store(path, etag, r.body, &gz);
+    }
+    if (tagged) {
+        const std::string tag = use_gz ? page_gzip_tag(etag) : etag;
+        r.headers += "ETag: " + tag + "\r\n";
+        if (http_etag_matches(if_none_match, tag)) {
+            r.status = 304;
+            r.body.clear();
+            return r;
         }
     }
-    FILE* f = std::fopen(path.c_str(), "rb");
-    if (f == nullptr) {
+    if (use_gz) {
+        r.headers += "Content-Encoding: gzip\r\n";
+        r.body = std::move(gz);
+    } else if (!have_body && !read_body()) {
+        return HttpFileReply{};  // no file: 404
+    }
+    r.status = 200;
+    return r;
+}
+
+void http_send_file(mg_connection* conn, const std::string& path, const char* extra_headers) {
+    const HttpFileReply r = http_file_reply(path, extra_headers, mg_get_header(conn, "Accept-Encoding"),
+                                            mg_get_header(conn, "If-None-Match"));
+    if (r.status == 304) {
+        // no Content-Length: a 304's would have to be the file's (RFC 9110, Section 8.6)
+        mg_printf(conn, "HTTP/1.1 304 Not Modified\r\nConnection: close\r\n%s\r\n", r.headers.c_str());
+        return;
+    }
+    if (r.status != 200) {
         http_not_found(conn);
         return;
     }
-    std::string body;
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) body.append(buf, n);
-    std::fclose(f);
-    http_send(conn, 200, mime_type(path), body, headers.c_str());
+    http_send(conn, 200, r.content_type, r.body, r.headers.c_str());
 }
 
 // ---- a file of the data folder as a download ------------------------------------------------------------------------

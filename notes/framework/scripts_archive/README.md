@@ -2226,6 +2226,17 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `pulse_check/insert_section128.py` | Section 128 at the plan's end and these rows. Run from the repository root. | Historical |
 | `pulse_check/reflow_section128.py` | After the insert: the paragraph of 128.1 whose formula was split across two lines reflowed at 120 characters. Run from the repository root. | Historical |
 
+## The pages' files compressed by gzip (`page_gzip/`, plan Section 43.3, item 2)
+
+| Script | What it did | Status |
+|---|---|---|
+| `page_gzip/server_gzip_edits.py` | `http_file_reply` in `gateway/src/server.cpp` (and `gw.h`), the gzip form for a browser that takes it, with its own tag and `Vary`; `http_send_file` writing its answer. Run from the repository root. | Historical |
+| `page_gzip/test_page_gzip_windows.cmd` | The gateway built with and without zlib-ng, each in a folder of its own, and `page_gzip_check` and `queue_check` run in each. Arguments: the source tree, the two build folders, the log folder. | Current |
+| `page_gzip/test_page_gzip_linux.sh` | The same with zlib-ng on Linux, at low priority. Arguments: the source tree, the build folder, the log folder. | Current |
+| `page_gzip/page_gzip_sizes.cpp`, `page_gzip_sizes_build.cmd` | Every page file compressed by the gateway's `page_gzip.cpp` (zlib-ng, level 6), a table of its bytes and its gzip bytes. Arguments of the `.cmd`: the repository root, the output folder. | Printed |
+| `page_gzip/page_gzip_pages.py` | That table summed per page, as `web_release_numbers.py` finds a page's files. Arguments: the repository root, the table. | Printed |
+| `page_gzip/page_gzip_notes.py` | interfaces.md Section 8.11, plan Section 43 (opening, item 2, Table 84, 43.4) and these rows. Run from the repository root. | Historical |
+
 ## Debug files beside the package (`debug_files/`, plan Section 43.3, item 5)
 
 | Script | What it did | Status |
