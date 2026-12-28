@@ -3629,6 +3629,8 @@ Each fix is committed on its own, and its row in Table R1 of fra_impulse_review.
 | `import_results/static_panels_shot.py` | Screenshots of the FRA and Impedance pages served without a gateway, to see the two buttons in their rows. | PNGs in a folder given |
 | `import_results/section169_5.md` | The text of plan Section 169.5, what was built, as `commit_import_pages.py` puts it into the plan. | Historical |
 | `import_results/commit_import_pages.py` | The pages' half, the gateway's later changes, the notes and these rows, committed through a temporary index. | Historical |
+| `import_results/linux_import_run.sh` | On the Linux test computer, one step after another in an export of the commit: `build.sh --run-checks` with a scratch HOME, the runnable package by `../live_analysis_gaps/linux_package_run.sh`, and the Android APK by `android/build_apk.sh --build --debuggable`, signed with the debug key of the app on the phone. | Logs and the APK in the work folder |
+| `import_results/commit_linux_run.py` | That script and these rows, committed through a temporary index. | Historical |
 
 ## A picture of a plot panel (`panel_screenshot/`, plan Section 170)
 
