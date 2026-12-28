@@ -3663,3 +3663,16 @@ The comments were written into the engine's files by five reviewers working in p
 | `dsp_comments/fix_live_lockin_buffer.py` | The lock-in stream's frames go into a buffer allocated once with the lock-in's outputs, where `lockin_run` allocated a vector at every batch; a doubled `scope_on` assignment removed. Run from the repository root. | Historical |
 | `dsp_comments/build_engine_checks.ps1` | Builds the engine and its diagnostics in the msvc-release preset with Visual Studio's tools, counts the compiler's warnings, and runs the eleven diagnostics that `build.ps1 -RunChecks` runs. Argument: `-Root`, the repository root. | Check |
 | `dsp_comments/readme_dsp_fixes.py` | These rows. Argument: this index's path. | Historical |
+
+## The pages in Safari (`safari_compat/`)
+
+Plan Section 171, a static reading of the pages against MDN's browser-compat-data: Table 396, Figure 495 and Eq. (567).
+
+| Script | What it did | Status |
+|---|---|---|
+| `safari_compat/bcd_versions.py` | Table 396's versions: for each web feature the pages use, the first Safari (macOS and iOS), Chrome and Firefox that has it, from MDN's browser-compat-data fetched raw from GitHub into the folder given as argument, with `browsers/safari.json` for the release dates. | Table 396 |
+| `safari_compat/fig_safari_features.py` | Figure 495: each feature at the release date of its first Safari, marked by what the pages lose without it. Argument: the folder `bcd_versions.py` filled. | `figures/framework_safari_features.png` |
+| `safari_compat/section171.md` | Section 171's text as inserted. | Historical |
+| `safari_compat/fix_section171.py` | The corrections made to `section171.md` once its claims were checked against the code and the sources, and the clipboard paragraph wrapped again. | Historical |
+| `safari_compat/edit_plan_171.py` | Appends `section171.md` to HEAD's plan, refusing where the working plan differs from HEAD's. Argument: the repository's root. | Historical |
+| `safari_compat/commit_section171.py` | Section 171, its figure, these scripts and these rows, committed through a private index read from HEAD, the PNG byte for byte, the plan's numbering checked on the new commit before main moves. | Historical |
