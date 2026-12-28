@@ -946,7 +946,8 @@ the summary (`span.header-msgs`, header.js and style.css). None of them moves th
 Settings, the output indicator or Stop output, or changes the header's height; they move only among one another as
 they come and go. Where the row is short, the summary's slot first gives up the room its text leaves (its minimum
 width is its text's width, `--hdr-health-min`, which header.js measures and keeps below the room the row leaves),
-then the messages give theirs (framework_plan.md, Sections 68.6 and 68.7): with the side panel and a status message
+then the messages give theirs, keeping 8 characters' room while one shows as far as the row has it
+(`--hdr-msgs-min`; framework_plan.md, Sections 68.6 to 68.8): with the side panel and a status message
 alone the status gets 232 px of its 232 at a window 1440 px wide and 97 at 1280 px, the summary whole. With every
 message at once, those that do not fit are cut off at the
 messages' left edge, never over the links, and the status line, longer than its room, is cut with an ellipsis; the

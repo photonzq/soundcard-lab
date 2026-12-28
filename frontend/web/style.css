@@ -775,7 +775,10 @@ header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-
    slot first giving up the room its text leaves (the text sits at its right end), the messages from the left: those
    that do not fit are cut off at the messages' left edge, never over the links, and the status line, longer than its
    room, is cut with an ellipsis (its title holds the whole text). */
-.header-msgs { flex: 0 1 auto; min-width: 0; display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; overflow: hidden; }
+/* While any message shows, the messages keep 8 characters' room, a word or two and the ellipsis, also in a row too
+   short for the summary's text, as far as the row has it: --hdr-msgs-min, which header.js sets (framework_plan.md,
+   Section 68.8, the user's R1 with 8ch). */
+.header-msgs { flex: 0 1 auto; min-width: var(--hdr-msgs-min, 0px); display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; overflow: hidden; }
 .header-msgs > * { flex: none; white-space: nowrap; }
 .header-msgs > #status, .header-msgs > .stop-message, .header-msgs > #hdr-remote { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .header-msgs > .stop-message:empty, .header-msgs > .clip-badge.off { display: none; }

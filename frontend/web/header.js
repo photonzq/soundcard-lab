@@ -225,15 +225,39 @@
     });
 
     // The summary's slot gives up its empty room before the messages give any (framework_plan.md, Section 68.6, the
-    // user's H2). style.css shrinks the slot first, down to its minimum width (--hdr-health-min), which is set here to
-    // its text's width, so that the messages then give the rest; the minimum is kept below the room the row's right end
-    // leaves beside its other parts (Clear, Settings, the output indicator, Stop output) and the gaps between them, so
-    // that a row too short even for the text cuts it with an ellipsis rather than pushing the row over the links. Read
-    // again when the text changes, whoever writes it (a MutationObserver; without one, showAcquisition's writing), and
-    // when the row's width changes; written only when it changes.
+    // user's H2): style.css shrinks the slot first, down to its minimum width (--hdr-health-min), set here to its
+    // text's width, so that the messages then give the rest. While any message shows, the messages keep a room of
+    // their own (--hdr-msgs-min, Section 68.8, the user's R1 with 8ch): MSG_ROOM_CH times the width of "0" in their
+    // font, which is CSS's ch (CSS Values and Units Module Level 4, W3C Working Draft of 12 March 2024, Section 6.1.1:
+    // "the used advance measure of the '0' (ZERO, U+0030) glyph in the font used to render it"; a canvas's
+    // measureText gives that advance). Both minimums stay within the room the row's right end leaves beside its other
+    // parts (Clear, Settings, the output indicator, Stop output) and the gaps between them, the messages' first: where
+    // the row cannot hold both, the summary's text is cut with an ellipsis, then the messages' room shrinks, and
+    // neither pushes the row further over the links. Read again when the summary's text or a message changes, whoever
+    // writes it (MutationObservers; without them, showAcquisition's writing), when the row's width changes and once
+    // the fonts have loaded; written only when they change.
+    const MSG_ROOM_CH = 8;
     const healthEnd = health ? health.parentElement : null;
+    const msgs = healthEnd ? healthEnd.querySelector(":scope > .header-msgs") : null;
     const textObserved = !!health && typeof MutationObserver !== "undefined";
-    let healthMin = -1;
+    let healthMin = -1, msgsMin = -1, showing = false, chFont = null, chPx = 0;
+    function chWidth() {  // the width of "0" in the messages' font, kept until the font changes
+        // the font from its parts: the computed shorthand `font` can be "" (headless Edge 159 gives it so here)
+        const s = getComputedStyle(msgs), font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+        if (font !== chFont) {
+            const g = document.createElement("canvas").getContext?.("2d");
+            if (!g) return 0;
+            g.font = font;
+            chFont = font;
+            chPx = g.measureText("0").width;
+        }
+        return chPx;
+    }
+    function markMessages() {
+        if (!msgs) return;
+        showing = [...msgs.children].some(e => e.getClientRects().length && e.textContent.trim());
+        fitSummary();
+    }
     function fitSummary() {
         if (!health || !healthEnd || typeof document.createRange !== "function" ||
             typeof getComputedStyle !== "function") return;
@@ -245,21 +269,33 @@
         }
         const parts = [...healthEnd.children].filter(e => e.getClientRects().length);  // those laid out
         const gap = parseFloat(getComputedStyle(healthEnd).columnGap) || 0;
-        const fixed = parts.filter(e => e !== health && !e.classList.contains("header-msgs"))
+        const fixed = parts.filter(e => e !== health && e !== msgs)
             .reduce((w, e) => w + e.getBoundingClientRect().width, 0);
-        const room = Math.floor(healthEnd.clientWidth - fixed - gap * Math.max(0, parts.length - 1));
-        const min = Math.max(0, Math.min(text, room));
-        if (min === healthMin) return;
-        healthMin = min;
-        health.style.setProperty("--hdr-health-min", min + "px");
+        // the room for the summary and the messages together
+        const free = healthEnd.clientWidth - fixed - gap * Math.max(0, parts.length - 1);
+        const mMin = showing && msgs ? Math.max(0, Math.floor(Math.min(MSG_ROOM_CH * chWidth(), free))) : 0;
+        const hMin = Math.max(0, Math.min(text, Math.floor(free - mMin)));
+        if (msgs && mMin !== msgsMin) {
+            msgsMin = mMin;
+            msgs.style.setProperty("--hdr-msgs-min", mMin + "px");
+        }
+        if (hMin !== healthMin) {
+            healthMin = hMin;
+            health.style.setProperty("--hdr-health-min", hMin + "px");
+        }
     }
     if (healthEnd) {
         if (typeof ResizeObserver !== "undefined") new ResizeObserver(fitSummary).observe(healthEnd);
         else if (typeof window !== "undefined" && typeof window.addEventListener === "function")
             window.addEventListener("resize", fitSummary);
-        document.fonts?.ready?.then(fitSummary);  // the text's width in the font it is drawn in
-        if (textObserved)
+        document.fonts?.ready?.then(fitSummary);  // the widths in the fonts they are drawn in
+        if (textObserved) {
             new MutationObserver(fitSummary).observe(health, {childList: true, characterData: true, subtree: true});
+            // a message shown or gone, whoever writes it: its text, a hidden attribute or a badge's class off
+            if (msgs) new MutationObserver(markMessages).observe(msgs, {childList: true, characterData: true,
+                subtree: true, attributes: true, attributeFilter: ["hidden", "class"]});
+        }
+        markMessages();  // the page's first status ("connecting to the gateway") is a message
     }
 
     function showAcquisition(m) {

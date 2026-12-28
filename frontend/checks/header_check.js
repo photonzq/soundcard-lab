@@ -408,8 +408,10 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
           /visibility:\s*hidden/.test(rule(".clip-badge.off")) && !/display/.test(rule(".clip-badge.off")) ? 1 : 0, 1, 0);
     check("style.css: no rule of a second header row (.header-line) left (count)", (css.match(/\.header-line\b/g) || [])
         .length, 0, 0);
+    // their minimum width is the room header.js keeps for them while one shows (plan Section 68.8), 0 otherwise
     check("style.css: the messages packed at the right, shrinking, cut at their edge (1 = yes)",
-          ["flex: 0 1 auto", "min-width: 0", "display: flex", "justify-content: flex-end", "overflow: hidden"]
+          ["flex: 0 1 auto", "min-width: var(--hdr-msgs-min, 0px)", "display: flex", "justify-content: flex-end",
+           "overflow: hidden"]
               .every(d => rule(".header-msgs").includes(d)) ? 1 : 0, 1, 0);
     check("style.css: the status line and the reply at most the messages' width, with an ellipsis (1 = yes)",
           ["max-width: 100%", "overflow: hidden", "text-overflow: ellipsis"]
