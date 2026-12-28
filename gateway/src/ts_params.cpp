@@ -1,11 +1,17 @@
 // Loudspeaker Thiele-Small parameter extraction (ts_params.h; notes/framework/framework_plan.md, Section 49).
 //
-// Core small-signal transducer equations follow A. N. Thiele, "Loudspeakers in Vented Boxes", J. Audio Eng. Soc.
-// 19(5), 382-392 & 19(6), 471-483 (1971), and R. H. Small, "Direct-Radiator Loudspeaker System Analysis", J. Audio
-// Eng. Soc. 20(5), 383-395 (1972): motional parallel RLC resonance Z_mot = R_es / (1 + j Q_ms (f/f_s - f_s/f)),
+// Core small-signal transducer equations: motional parallel RLC resonance Z_mot = R_es / (1 + j Q_ms (f/f_s - f_s/f)),
 // added-mass / closed-box Tier-2 extraction of M_ms, C_ms, R_ms, V_as, Bl, and half-space (2*pi sr) reference
 // efficiency eta_0 = 4 pi^2 f_s^3 V_as / (c_0^3 Q_es). High-frequency voice-coil eddy-current losses are modelled by
 // the standard parallel R_2 || j*w*L_2 (LR-2) branch in series with R_e + j*w*L_e.
+// Sources (ts_params.h gives the full references): I. Mateljan, LIMP User Manual, version 1.9.8, ARTALABS, December
+// 2024 (plan reference [M4]), Chapter 5, printed pages 31-37: Table 5.1 (p. 32) for the definitions, eta_0 and the
+// sensitivities; Fig. 5.1 (p. 32) for the circuits; Section 5.2.2 (pp. 34-35) for the three-point method;
+// Sections 5.3.1 and 5.3.2 (pp. 36-37) for the added-mass and closed-box methods. LIMP credits the definitions to
+// Thiele and Small, and the closed-box relation to R. H. Small, "Direct-Radiator Loudspeaker System Analysis",
+// J. Audio Eng. Soc. 20 (June 1972) (its reference [6]; the paper of that title and author in IEEE Trans. Audio
+// Electroacoust. 19(4), 269-281, 1971, is https://doi.org/10.1109/TAU.1971.1162200). Every formula is derived
+// below where it is used.
 #include "ts_params.h"
 
 #include <algorithm>
@@ -28,6 +34,8 @@ Cx ts_model_z(double f_hz, double re_ohm, double fs_hz, double qms, double res_o
     // Voice coil resistance + pure inductance
     Cx z{re_ohm, w * le_h};
     // Optional LR-2 parallel eddy-current branch: (j*w*L2 * R2) / (R2 + j*w*L2)
+    // With x2 = w L2: j x2 R2 / (R2 + j x2) = j x2 R2 (R2 - j x2) / (R2^2 + x2^2)
+    //   = (R2 x2^2 + j R2^2 x2) / (R2^2 + x2^2), the real and imaginary parts added below.
     if (l2_h > 0.0 && r2_ohm > 0.0) {
         const double x2 = w * l2_h;
         const double den = r2_ohm * r2_ohm + x2 * x2;
@@ -37,6 +45,9 @@ Cx ts_model_z(double f_hz, double re_ohm, double fs_hz, double qms, double res_o
         }
     }
     // Motional parallel RLC resonance: R_es / (1 + j * Q_ms * (f/f_s - f_s/f))
+    // (the circuit L_CES || R_ES || C_MES of LIMP's Fig. 5.1b, p. 32; its admittance (1/R_es)(1 + j d) with the
+    // detuning d = Q_ms (f/f_s - f_s/f), see ts_model_z in ts_params.h). With d real:
+    // R_es / (1 + j d) = R_es (1 - j d) / (1 + d^2), the real part R_es / (1 + d^2), the imaginary -R_es d / (1 + d^2).
     const double detune = qms * (f_hz / fs_hz - fs_hz / f_hz);
     const double denom = 1.0 + detune * detune;
     z.re += res_ohm / denom;
@@ -47,6 +58,9 @@ Cx ts_model_z(double f_hz, double re_ohm, double fs_hz, double qms, double res_o
 double ts_effective_sd_cm2(const TsConfig& cfg) {
     if (pos_finite(cfg.sd_cm2)) return cfg.sd_cm2;
     if (pos_finite(cfg.diameter_mm)) {
+        // The piston area of the effective diameter: S_d = pi D^2 / 4 (D in cm, 1 mm = 0.1 cm). LIMP (manual
+        // v1.9.8, pp. 31 and 37) and REW (help, "Thiele Small Parameters") take D as the cone plus a third to a half
+        // of the surround's width; which part to include is the user's.
         const double d_cm = cfg.diameter_mm * 0.1;
         return 0.25 * kPi * d_cm * d_cm;
     }
@@ -77,6 +91,9 @@ CleanData filter_sweep(const TsSweep& s) {
         pts.push_back(Pt{s.f[i], s.z[i]});
     }
     std::sort(pts.begin(), pts.end(), [](const Pt& a, const Pt& b) { return a.f < b.f; });
+    // A frequency within a relative 1e-12 of the previous one counts as a repeat and is dropped (the first kept), so
+    // that the log-frequency steps below never divide by zero; a design choice, a few thousand times the double's
+    // rounding.
     CleanData out;
     out.f.reserve(pts.size());
     out.z.reserve(pts.size());
@@ -93,6 +110,8 @@ CleanData filter_sweep(const TsSweep& s) {
 }
 
 // Log-frequency linear interpolation of complex Z at target frequency f0. Returns {NaN, NaN} if outside range.
+// (The real and imaginary parts each linear in ln f between the two neighbouring points: t = (ln f0 - ln f_lo) /
+// (ln f_hi - ln f_lo), Z = Z_lo + t (Z_hi - Z_lo).)
 Cx interp_z_at(const CleanData& d, double f0) {
     if (d.f.size() < 2 || f0 < d.f.front() || f0 > d.f.back()) return Cx{kNaN, kNaN};
     auto it = std::lower_bound(d.f.begin(), d.f.end(), f0);
@@ -106,6 +125,11 @@ Cx interp_z_at(const CleanData& d, double f0) {
 }
 
 // Estimate L_e (in mH) at a reference frequency (e.g. 1 kHz or 10 kHz), well above resonance.
+// L_e = Im Z(f) / (2 pi f): the "old industry standard" that LIMP's manual (v1.9.8, p. 33) describes, the voice
+// coil's inductance specified as the inductive component of the impedance at 1 kHz. Above resonance the motional
+// branch adds -R_es d / (1 + d^2), which is small and negative once the detuning d is large, so the estimate is taken
+// only above 2 f_s (a design choice); the lossy inductance makes the value fall with frequency, which is why 1 kHz and
+// 10 kHz are both reported.
 double le_at_freq_mh(const CleanData& d, double f_ref, double fs_hz) {
     if (!(f_ref > 2.0 * fs_hz)) return kNaN;
     Cx z = interp_z_at(d, f_ref);
@@ -143,6 +167,13 @@ int find_resonance_peak(const CleanData& d) {
 }
 
 // Quadratic refinement of (f_s, Z_max) in log-frequency around interior peak index ipk.
+// The parabola y = a u^2 + b u + y1 through (u0, y0), (0, y1), (u2, y2), with u = ln f - ln f_ipk, has from the two
+// equations y0 - y1 = a u0^2 + b u0 and y2 - y1 = a u2^2 + b u2 (Cramer's rule, determinant u0 u2 (u0 - u2)):
+//   a = (u2 (y0 - y1) - u0 (y2 - y1)) / (u0 u2 (u0 - u2)),  b = (u0^2 (y2 - y1) - u2^2 (y0 - y1)) / (u0 u2 (u0 - u2)),
+// and its vertex at u = -b / (2a), y = y1 + a u^2 + b u. It is accepted only for a maximum (a < 0) that lies between
+// the outer points and not below the sampled peak; otherwise the sampled peak is kept. The 1e-18 guards the
+// determinant against coincident points (a design choice; for points 1 % apart in frequency, |u| = 0.01, the
+// determinant is of order 1e-6). The log axis is used because the motional resonance is symmetric in ln f (below).
 void refine_peak(const CleanData& d, int ipk, double* fs_out, double* zmax_out) {
     const double x0 = std::log(d.f[static_cast<size_t>(ipk - 1)]);
     const double x1 = std::log(d.f[static_cast<size_t>(ipk)]);
@@ -175,6 +206,11 @@ void refine_peak(const CleanData& d, int ipk, double* fs_out, double* zmax_out) 
 
 // Estimate DC resistance R_e from a sweep when the user did not enter a DMM value.
 // Uses the minimum positive real part Re(Z) in the low-to-mid band (below f_s or the trough above f_s).
+// Why the minimum of Re Z: in the model every term adds a non-negative real part to R_e (the motional branch
+// R_es / (1 + d^2) >= 0, the eddy branch R2 x2^2 / (R2^2 + x2^2) >= 0), so Re Z >= R_e everywhere and comes closest
+// where the motional branch is far detuned and the eddy branch has not yet risen. The upper limit max(10 f_s, 1 kHz)
+// keeps the search out of the high band where the eddy losses lift Re Z; both numbers are design choices. LIMP's
+// manual (v1.9.8, p. 34) asks for R_E from a dc ohmmeter, which is why an entered value takes precedence.
 double estimate_re(const CleanData& d, int ipk) {
     const double fs = d.f[static_cast<size_t>(ipk)];
     double min_re = std::numeric_limits<double>::infinity();
@@ -191,6 +227,10 @@ double estimate_re(const CleanData& d, int ipk) {
 }
 
 // Find f_1 < f_s and f_2 > f_s where |Z(f)| crosses R_0 = sqrt(R_e * Z_max).
+// LIMP's manual (v1.9.8, Section 5.2.2, pp. 34-35) lets the crossing level Z_1 = r_1 R_E be any value between R_E and
+// Z_max; the classic choice r_1 = sqrt(r_0), Z_1 = sqrt(R_E Z_max), makes its Q_MS formula reduce to
+// f_s sqrt(r_0) / (f_2 - f_1) (ts_analyze_sweep). Between two samples the crossing is interpolated linearly in
+// ln |Z| against ln f, a design choice that follows the curve's near-straight flanks on log-log axes.
 void find_crossings(const CleanData& d, int ipk, double r0_ohm, double* f1_out, double* f2_out) {
     *f1_out = kNaN;
     *f2_out = kNaN;
@@ -251,6 +291,12 @@ void unpack_params(const std::vector<double>& x, const FitCtx& ctx, double* re, 
     *re = (ctx.fixed_re > 0.0) ? ctx.fixed_re : std::exp(x[idx]);
 }
 
+// The fit's residuals: the real and imaginary parts of (Z_model - Z_measured) / |Z_measured| at every point, so that
+// the least squares minimises the sum of squared relative complex errors and the peak (tens of ohms) does not
+// outweigh the flanks (a few ohms). This differs from LIMP's nonlinear fit (manual v1.9.8, Section 5.2.3, p. 35),
+// which minimises the squared differences of magnitudes, sum (|Z_M| - |Z_LE| - |Z_LF|)^2; fitting the complex
+// value uses the phase too. The parameters are fitted in logarithms where they must stay positive (f_s, Q_ms, R_es,
+// R_2, R_e), which keeps them positive and makes the steps relative.
 void model_residuals(const std::vector<double>& x, std::vector<double>* r, void* user) {
     const auto* ctx = static_cast<const FitCtx*>(user);
     const CleanData& d = *ctx->d;
@@ -279,6 +325,7 @@ double compute_rms_pct(const CleanData& d, double re, double fs, double qms, dou
 }
 
 // Dense log-spaced evaluation grid spanning the measured sweep for smooth plot overlays.
+// At least 160 points (a design choice), or as many as the sweep has.
 void build_overlay_curve(const CleanData& d, double re, double fs, double qms, double res, double le_h,
                          double l2_h, double r2, RVec* fit_f, CVec* fit_z) {
     const double f_lo = d.f.front();
@@ -325,6 +372,8 @@ TsSweepFit ts_analyze_sweep(const TsSweep& sweep, double fixed_re_ohm, bool use_
     out.rms_error_pct = kNaN;
 
     const CleanData d = filter_sweep(sweep);
+    // Five points: the fewest that hold an interior peak with a neighbour on each side and the crossings beyond them;
+    // a design choice.
     if (d.f.size() < 5) {
         out.error = "At least 5 valid impedance points are needed.";
         return out;
@@ -345,16 +394,26 @@ TsSweepFit ts_analyze_sweep(const TsSweep& sweep, double fixed_re_ohm, bool use_
         out.error = "Could not determine DC resistance R_e from the sweep.";
         return out;
     }
+    // A peak of at most 1.15 R_e is refused (a design choice): Q_es = Q_ms / (r_0 - 1) below grows as 1 / (r_0 - 1),
+    // so a small error in Z_max or R_e near r_0 = 1 becomes a large error in Q_es (at r_0 = 1.15, 1 % on Z_max moves
+    // r_0 - 1 by about 8 %).
     if (zmax_init <= re_init * 1.15) {
         out.error = "Impedance peak is too small relative to R_e (Z_max / R_e <= 1.15).";
         return out;
     }
 
+    // r_0 = Z_max / R_e and the crossing level R_0 = sqrt(R_e Z_max) = R_e sqrt(r_0) (LIMP manual v1.9.8, Section
+    // 5.2.2, p. 35, steps 2 and 3, with r_1 = sqrt(r_0)).
     const double r0_init = zmax_init / re_init;
     const double r0_ohm = std::sqrt(re_init * zmax_init);
     double f1 = kNaN, f2 = kNaN;
     find_crossings(d, ipk, r0_ohm, &f1, &f2);
 
+    // A missing crossing is mirrored about f_s in log frequency: f_1 f_2 = f_s^2. Why: the motional impedance depends
+    // on f only through d = Q_ms (f/f_s - f_s/f), and f -> f_s^2 / f turns d into -d, which leaves |Z_mot|
+    // unchanged; so the two frequencies of equal |Z| lie symmetrically about f_s on a log axis (LIMP manual v1.9.8,
+    // p. 34: |Z(f1)| = |Z(f2)| "if f1 f2 = fS^2"; and p. 35, which itself sets f2 = fS^2 / f1 when only one is
+    // measured). The voice coil's inductance breaks the symmetry slightly, hence the warning.
     bool mirrored_crossing = false;
     double f1_eff = f1, f2_eff = f2;
     if (!pos_finite(f1_eff) && pos_finite(f2_eff) && f2_eff > fs_init) {
@@ -368,12 +427,20 @@ TsSweepFit ts_analyze_sweep(const TsSweep& sweep, double fixed_re_ohm, bool use_
     }
 
     double qms_init = kNaN, qes_init = kNaN, qts_init = kNaN;
+    // The three-point Q factors (LIMP manual v1.9.8, Section 5.2.2, pp. 34-35):
+    //   Q_ms = f_s / (f_2 - f_1) sqrt((r_0^2 - r_1^2) / (r_1^2 - 1)), which with r_1 = sqrt(r_0) becomes
+    //   f_s / (f_2 - f_1) sqrt((r_0^2 - r_0) / (r_0 - 1)) = f_s sqrt(r_0) / (f_2 - f_1);
+    //   Q_es = Q_ms / (r_0 - 1) (step 5): from Z_max = R_E + R_ES (p. 34) R_ES = R_E (r_0 - 1), and Q_es / Q_ms =
+    //   R_E / R_ES (Table 5.1 through Fig. 5.1b's elements: Q_ms = w_s C_MES R_ES, Q_es = w_s C_MES R_E);
+    //   Q_ts = Q_ms Q_es / (Q_ms + Q_es) (step 6; Table 5.1).
     if (pos_finite(f1_eff) && pos_finite(f2_eff) && f2_eff > f1_eff) {
         qms_init = (fs_init * std::sqrt(r0_init)) / (f2_eff - f1_eff);
         qes_init = qms_init / (r0_init - 1.0);
         qts_init = (qms_init * qes_init) / (qms_init + qes_init);
     } else {
         // Fallback rough initial Q estimate for nonlinear model fit when sweep is very narrow
+        // (Q_ms = 3 is a design choice, a start for the fit only; r_0 - 1 is held at 0.2 or more so that the start
+        // for Q_es stays finite; also a design choice)
         qms_init = 3.0;
         qes_init = qms_init / std::max(0.2, r0_init - 1.0);
         qts_init = (qms_init * qes_init) / (qms_init + qes_init);
@@ -387,6 +454,8 @@ TsSweepFit ts_analyze_sweep(const TsSweep& sweep, double fixed_re_ohm, bool use_
     const double le_1k = le_at_freq_mh(d, 1000.0, fs_init);
     const double le_10k = le_at_freq_mh(d, 10000.0, fs_init);
     // Initial voice-coil inductance guess (mH) from highest available point above 3*f_s
+    // (3 f_s, and the clamp of the start to 0 .. 50 mH below, are design choices; the clamp only keeps a wild start
+    // out of the fit)
     double le_init_mh = 0.0;
     if (pos_finite(le_10k)) le_init_mh = le_10k;
     else if (pos_finite(le_1k)) le_init_mh = le_1k;
@@ -395,6 +464,8 @@ TsSweepFit ts_analyze_sweep(const TsSweep& sweep, double fixed_re_ohm, bool use_
     le_init_mh = std::clamp(le_init_mh, 0.0, 50.0);
 
     // Check coarse frequency step near peak
+    // (the two neighbours of the peak more than a factor 1.8 apart, about 0.85 octave: a design choice. For a Q_ms of
+    // a few, the resonance's half-power width f_s / Q_ms is a fraction of f_s, so such a grid holds few points on it.)
     const double step_ratio =
         d.f[static_cast<size_t>(ipk + 1)] / d.f[static_cast<size_t>(ipk - 1)];
     if (step_ratio > 1.8) {
@@ -402,6 +473,13 @@ TsSweepFit ts_analyze_sweep(const TsSweep& sweep, double fixed_re_ohm, bool use_
     }
 
     if (use_model_fit) {
+        // The start and the bounds of the fit. R_es starts at Z_max - R_e (Z_max = R_E + R_ES, LIMP manual p. 34),
+        // at least 0.05 R_e. f_s may move within a factor 4 of its first estimate, and at most an octave below the
+        // sweep's lowest point or 1.5 times past its highest; R_e within 0.15 to 2.5 times its estimate (at least
+        // 0.05 ohm, up to R_e + 10 ohm). All these factors, and those of Q_ms (0.1 to 120, start clamped to
+        // 0.15 .. 80), R_es (0.01 to 1000 R_e, start 0.05 to 500 R_e) and L_e (0 to 500 mH) below, are design
+        // choices: wide bounds that keep the logarithms finite and the fit away from absurd values, not limits of
+        // real drivers.
         const double res_init = std::max(0.05 * re_init, zmax_init - re_init);
         const double lo_log_fs = std::log(std::max(d.f.front() * 0.5, fs_init * 0.25) / fs_init);
         const double hi_log_fs = std::log(std::min(d.f.back() * 1.5, fs_init * 4.0) / fs_init);
@@ -424,6 +502,8 @@ TsSweepFit ts_analyze_sweep(const TsSweep& sweep, double fixed_re_ohm, bool use_
             ub.push_back(hi_log_re);
         }
 
+        // At most 150 evaluations, and ftol = xtol = gtol = 1e-10, a hundred times tighter than SciPy's least_squares
+        // defaults of 1e-8 (lsq_trf.h); both design choices.
         LsqResult sol1;
         bool ok1 = lsq_trf(model_residuals, &ctx1, x0, lb, ub, 150, &sol1, 1e-10, 1e-10, 1e-10);
         if (ok1 && sol1.status >= 0) {
@@ -437,6 +517,12 @@ TsSweepFit ts_analyze_sweep(const TsSweep& sweep, double fixed_re_ohm, bool use_
             bool used_lr2 = false;
 
             // Stage 2: Optional LR-2 lossy inductance branch when sweep has high-frequency coverage
+            // (coverage past 5 f_s with at least 10 points, plan Section 49; a design choice). The start splits the
+            // fitted L_e1: L_2 half of it (clamped to 0.02 .. 50 mH) and L_e = L_e1 - L_2 / 2, so that (unclamped) the
+            // inductance below the branch's turn, L_e + L_2 = 1.25 L_e1, and above it, where the branch becomes R_2
+            // and only L_e is left, 0.75 L_e1, bracket stage 1's single value; R_2 starts where the branch
+            // turns, w L_2 = R_2, at f_mid, the geometric middle of the band from max(4 f_s, 500 Hz) to the sweep's
+            // top (clamped to 0.5 .. 5000 ohm). These seeds and clamps are design choices.
             if (d.f.back() >= 5.0 * fs1 && d.f.size() >= 10) {
                 FitCtx ctx2{&d, fs_init, re_fixed ? fixed_re_ohm : 0.0, true};
                 const double l2_seed_mh = std::clamp(0.5 * (le1_h * 1e3), 0.02, 50.0);
@@ -451,12 +537,17 @@ TsSweepFit ts_analyze_sweep(const TsSweep& sweep, double fixed_re_ohm, bool use_
                     lb2.push_back(lb.back());
                     ub2.push_back(ub.back());
                 }
+                // The LR-2 fit replaces stage 1 only if it lowers the cost by more than 0.5 % (a design choice: two
+                // more parameters always lower the cost a little, so a mere improvement does not show the branch is
+                // there). Bounds: L_2 0 to 500 mH, R_2 0.05 ohm to 100 kohm, 200 evaluations; design choices.
                 LsqResult sol2;
                 if (lsq_trf(model_residuals, &ctx2, x2, lb2, ub2, 200, &sol2, 1e-10, 1e-10, 1e-10) &&
                     sol2.status >= 0 && sol2.cost < best_cost * 0.995) {
                     double re2, fs2, qms2, res2, le2_h, l2_2, r2_2;
                     unpack_params(sol2.x, ctx2, &re2, &fs2, &qms2, &res2, &le2_h, &l2_2, &r2_2);
                     // Accept LR-2 only if the eddy-current branch contributes non-trivially (L2 > 1 uH)
+                    // (L_2 > 1 uH is the plan's rule, Section 49; R_2 > 0.05 ohm, the lower bound, keeps a branch
+                    // pinned at its bound out; both design choices)
                     if (l2_2 > 1e-6 && r2_2 > 0.05) {
                         best_cost = sol2.cost;
                         b_re = re2;
@@ -480,6 +571,8 @@ TsSweepFit ts_analyze_sweep(const TsSweep& sweep, double fixed_re_ohm, bool use_
                 out.fs_hz = b_fs;
                 out.res_ohm = b_res;
                 out.zmax_ohm = cabs(ts_model_z(b_fs, b_re, b_fs, b_qms, b_res, b_le, b_l2, b_r2));
+                // r_0 = (R_e + R_es) / R_e (Z_max = R_E + R_ES at f_s, LIMP manual p. 34) and Q_es = Q_ms R_e / R_es
+                // (Q_ms = w_s C_MES R_ES, Q_es = w_s C_MES R_E, from Table 5.1 through Fig. 5.1b's elements)
                 out.r0 = (b_re + b_res) / b_re;
                 out.f1_hz = f1;
                 out.f2_hz = f2;
@@ -495,6 +588,7 @@ TsSweepFit ts_analyze_sweep(const TsSweep& sweep, double fixed_re_ohm, bool use_
                 }
                 out.rms_error_pct = compute_rms_pct(d, b_re, b_fs, b_qms, b_res, b_le, b_l2, b_r2);
                 build_overlay_curve(d, b_re, b_fs, b_qms, b_res, b_le, b_l2, b_r2, &out.fit_f, &out.fit_z);
+                // A residual above 5 % rms of |Z| is reported (a design choice).
                 if (out.rms_error_pct > 5.0) {
                     out.warnings.push_back("High model fit residual (" + fmt_num(out.rms_error_pct, "%.2f") +
                                            "%); check sweep range, calibration, or cabinet resonances.");
@@ -513,6 +607,8 @@ TsSweepFit ts_analyze_sweep(const TsSweep& sweep, double fixed_re_ohm, bool use_
     if (mirrored_crossing) {
         // warning already added above
     }
+    // R_es = Z_max - R_e = R_e (r_0 - 1) (LIMP manual p. 34, Z_max = R_E + R_ES); L_e for the overlay from 1 kHz,
+    // the convention of p. 33.
     const double res_3pt = re_init * (r0_init - 1.0);
     const double le_3pt_h = (pos_finite(le_1k) ? le_1k : le_init_mh) * 1e-3;
 
@@ -569,6 +665,7 @@ TsResult ts_compute(const TsConfig& cfg, const TsSweep* free_sweep, const TsSwee
 
     res.ok = true;
     res.tier = 1;
+    // EBP = f_s / Q_es, as plan Section 49 defines it.
     res.ebp_hz = res.free_fit.fs_hz / res.free_fit.qes;
     for (const std::string& w : res.free_fit.warnings) res.warnings.push_back("Free-air: " + w);
     if (res.free_fit.re_source != "entered") {
@@ -611,8 +708,16 @@ TsResult ts_compute(const TsConfig& cfg, const TsSweep* free_sweep, const TsSwee
         if (!pos_finite(eta0)) return;
         res.eta0_pct = 100.0 * eta0;
         // Half-space (2*pi sr) reference SPL at 1 m for 1 W electrical input
+        // LIMP manual v1.9.8, Table 5.1, p. 32: L_p(1 W / 1 m) = 10 log(rho_0 c eta_0 / (2 pi)) - 20 log(p_ref),
+        // which it writes as 112.1 + 10 log(eta_0). Derivation: 1 W in gives the acoustic power P_A = eta_0 x 1 W,
+        // spread over a half sphere of radius r = 1 m, area 2 pi r^2, as the intensity I = p^2 / (rho_0 c); so
+        // p^2 = rho_0 c eta_0 / (2 pi) Pa^2 and L_p = 10 log10(p^2 / p_ref^2). With this file's air the constant is
+        // 10 log10(1.204 x 343.2 / (2 pi (20e-6)^2)) = 112.16 dB.
         const double p_sq = (rho0 * c0 * eta0) / (2.0 * kPi);
         res.spl_1w_db = 10.0 * std::log10(p_sq / (kTsRefPressure * kTsRefPressure));
+        // 2.83 V rms across R_e delivers 2.83^2 / R_e = 8.0089 / R_e W, so the sensitivity at 2.83 V is the 1 W one
+        // plus 10 log10(8.0089 / R_e) (LIMP Table 5.1: + 20 log(2.83 / sqrt(R_E))). The code takes 8, i.e. 2.828 V =
+        // sqrt(8) V, which reads 10 log10(8.0089 / 8) = 0.0048 dB below LIMP's figure.
         res.spl_283v_db = res.spl_1w_db + 10.0 * std::log10(8.0 / re);
     };
 
@@ -621,6 +726,10 @@ TsResult ts_compute(const TsConfig& cfg, const TsSweep* free_sweep, const TsSwee
             res.warnings.push_back("Enter the added mass (g) to compute M_ms, C_ms, V_as, and Bl.");
             return res;
         }
+        // The added mass must lower the resonance: a shift of less than 1 % is refused, one of less than 8 % warned
+        // of; both design choices. Since (f_s / f_s')^2 - 1 = M_add / M_ms, an 8 % drop means M_add of 18 % of M_ms
+        // and the 20 to 50 % drop the warning suggests means M_add of 56 % to 300 % of M_ms; REW's help ("Thiele
+        // Small Parameters") recommends an added mass of about half the expected M_ms, a drop of 18 %.
         if (fsp >= fs * 0.99) {
             res.warnings.push_back("Added-mass resonance f_s' (" + fmt_num(fsp, "%.2f") +
                                    " Hz) must be below free-air f_s (" + fmt_num(fs, "%.2f") + " Hz).");
@@ -630,6 +739,17 @@ TsResult ts_compute(const TsConfig& cfg, const TsSweep* free_sweep, const TsSwee
             res.warnings.push_back("Small frequency shift (< 8%); heavier added mass (20-50% drop) gives lower noise.");
         }
 
+        // The added-mass method in its "constant compliance" form (LIMP manual v1.9.8, Section 5.3.1, p. 36, which
+        // names it as AES2-2012's): with the suspension's compliance the same in both sweeps,
+        // w_s^2 = 1 / (M_ms C_ms) and w_s'^2 = 1 / ((M_ms + M_add) C_ms), so (f_s / f_s')^2 = (M_ms + M_add) / M_ms and
+        //   M_ms = M_add / ((f_s / f_s')^2 - 1).
+        // LIMP's default is the "constant force factor Bl" form, M_ms = M_add / (f_s Q_es' / (f_s' Q_es) - 1), which
+        // it finds better in most cases (p. 37), since the compliance changes with the cone's excursion and creeps at
+        // low frequencies; the two agree exactly when f_s' Q_es' / (f_s Q_es) = 1, which is what the compliance-shift
+        // diagnostic below reports. Then, from Table 5.1 (p. 32; the same three lines on p. 36):
+        //   C_ms = 1 / (w_s^2 M_ms), from w_s = 1 / sqrt(M_ms C_ms);
+        //   R_ms = w_s M_ms / Q_ms, from Q_ms = w_s M_ms / R_ms;
+        //   Bl = sqrt(w_s M_ms R_e / Q_es), from Q_es = w_s M_ms R_e / Bl^2.
         const double m_add_kg = cfg.added_mass_g * 1e-3;
         const double ratio = fs / fsp;
         const double mms_kg = m_add_kg / (ratio * ratio - 1.0);
@@ -644,6 +764,11 @@ TsResult ts_compute(const TsConfig& cfg, const TsSweep* free_sweep, const TsSwee
         res.tier = 2;
 
         // Compliance-shift diagnostic: under linear suspension, (f_s' * Q_es') / (f_s * Q_es) == 1
+        // Derivation (Table 5.1's Q_es = w M R_e / Bl^2, with Bl and R_e the same in both sweeps):
+        // f Q_es = 2 pi f^2 M R_e / Bl^2 = R_e / (2 pi Bl^2 C) since (2 pi f)^2 M C = 1, for either mass; so
+        // f_s' Q_es' / (f_s Q_es) = C_ms / C_ms', and its departure from 1 is the change of compliance between the
+        // sweeps (a stiffer or softer suspension, or a changed mounting). The 15 % limit of the warning is the plan's
+        // design choice (Section 49).
         const double c_ratio = (fsp * qesp) / (fs * qes);
         res.compliance_shift_pct = 100.0 * (c_ratio - 1.0);
         if (std::fabs(res.compliance_shift_pct) > 15.0) {
@@ -652,6 +777,10 @@ TsResult ts_compute(const TsConfig& cfg, const TsSweep* free_sweep, const TsSwee
         }
 
         if (pos_finite(sd_m2)) {
+            // V_as = rho_0 c^2 S_d^2 C_ms (Table 5.1): the volume of air whose acoustic compliance V / (rho_0 c^2),
+            // seen through the piston area (C = C_A / S_d^2 in mechanical terms), equals C_ms.
+            // eta_0 = 4 pi^2 f_s^3 V_as / (c^3 Q_es) (Table 5.1, the second form of its "power available
+            // efficiency"; the first is rho_0 S^2 Bl^2 / (2 pi c R_E M_MS^2)).
             const double vas_m3 = rho0 * c0 * c0 * sd_m2 * sd_m2 * cms;
             res.vas_l = vas_m3 * 1e3;
             const double eta0 = (4.0 * kPi * kPi * fs * fs * fs * vas_m3) / (c0 * c0 * c0 * qes);
@@ -664,6 +793,10 @@ TsResult ts_compute(const TsConfig& cfg, const TsSweep* free_sweep, const TsSwee
             res.warnings.push_back("Enter the test box volume V_b (L) to compute V_as, M_ms, C_ms, and Bl.");
             return res;
         }
+        // The box must raise the resonance: a rise of less than 1 % is refused, one of less than 10 % warned of; both
+        // design choices. With the mass unchanged, (f_c / f_s)^2 = 1 + V_as / V_b, so a 10 % rise means
+        // V_as / V_b = 0.21 and the suggested 1.3 to 2 times f_s means V_as / V_b from 0.69 to 3; REW's help ("Thiele
+        // Small Parameters") suggests a box of a little less than the expected V_as, V_as / V_b a little above 1.
         if (fsp <= fs * 1.01) {
             res.warnings.push_back("Closed-box resonance f_c (" + fmt_num(fsp, "%.2f") +
                                    " Hz) must be above free-air f_s (" + fmt_num(fs, "%.2f") + " Hz).");
@@ -673,6 +806,15 @@ TsResult ts_compute(const TsConfig& cfg, const TsSweep* free_sweep, const TsSwee
             res.warnings.push_back("Small frequency shift (< 10%); a smaller test box (f_c ~ 1.3-2 x f_s) gives lower noise.");
         }
 
+        // The closed-box method (LIMP manual v1.9.8, Section 5.3.2, p. 37, after Small, its reference [6]):
+        //   V_as = V_b (f_c Q_ec / (f_s Q_es) - 1).
+        // Derivation: the box's air is a second spring acting on the cone with the suspension, of compliance
+        // C_mb = V_b / (rho_0 c^2 S_d^2); the stiffnesses add, so 1 / C_mc = 1 / C_ms + 1 / C_mb =
+        // 1 / C_ms + rho_0 c^2 S_d^2 / V_b = (1 + V_as / V_b) / C_ms (V_as = rho_0 c^2 S_d^2 C_ms); and by the
+        // relation of the compliance-shift diagnostic above, f Q_e = R_e / (2 pi Bl^2 C) for either sweep, so
+        // f_c Q_ec / (f_s Q_es) = C_ms / C_mc = 1 + V_as / V_b, whatever the box does to the moving mass (its air
+        // load). The fallback (f_c / f_s)^2 - 1 assumes the mass unchanged instead, from w^2 = 1 / (M C); it is used
+        // when the first form gives no positive alpha (at most 0.01, a design choice), as when Q_ec is poorly found.
         const double vb_m3 = cfg.box_volume_l * 1e-3;
         double alpha = (fsp * qesp) / (fs * qes) - 1.0;
         if (!(alpha > 0.01)) {
@@ -686,6 +828,8 @@ TsResult ts_compute(const TsConfig& cfg, const TsSweep* free_sweep, const TsSwee
         res.tier = 2;
 
         if (pos_finite(sd_m2)) {
+            // LIMP manual v1.9.8, Section 5.3.2, p. 37: C_ms = V_as / (rho_0 c^2 S^2), M_ms = 1 / (C_ms w_s^2), and Bl,
+            // R_ms as in the added-mass method.
             const double cms = vas_m3 / (rho0 * c0 * c0 * sd_m2 * sd_m2);
             const double mms_kg = 1.0 / (ws * ws * cms);
             const double rms = (ws * mms_kg) / qms;

@@ -25,6 +25,12 @@ Cx operator*(Cx a, Cx b) { return Cx{a.re * b.re - a.im * b.im, a.re * b.im + a.
 Cx operator/(Cx a, Cx b) {
     // numpy's complex division (loops of the true_divide ufunc): Smith's method, and a division by 0 + 0j that gives
     // the parts' own divisions by zero (inf or NaN), as numpy does under errstate(divide="ignore")
+    // (numpy/_core/src/umath/loops.c.src at tag v2.2.6, @TYPE@_divide, lines 2076-2106, line for line; numpy divides
+    // the imaginary part by |b.im| where this code divides by |b.re|, both 0 in that branch.) Smith's method
+    // (impedance_calc.h): (a.re + j a.im) / (b.re + j b.im) multiplied above and below by 1 - j r with
+    // r = b.im / b.re when |b.re| >= |b.im|, which leaves the denominator b.re + b.im r = |b|^2 / b.re and never forms
+    // |b|^2 itself, so that it neither overflows nor underflows where the naive formula would; the other branch swaps
+    // the roles of the two parts.
     double br = std::fabs(b.re), bi = std::fabs(b.im);
     if (br >= bi) {
         if (br == 0.0 && bi == 0.0) return Cx{a.re / br, a.im / br};
@@ -41,6 +47,11 @@ double cabs(Cx a) { return std::hypot(a.re, a.im); }
 double carg(Cx a) { return std::atan2(a.im, a.re); }
 bool cfinite(Cx a) { return std::isfinite(a.re) && std::isfinite(a.im); }
 
+// numpy's npy_csqrt fallback (numpy/_core/src/npymath/npy_math_complex.c.src at tag v2.2.6, lines 345-420), without
+// its rescaling of parts near DBL_MAX, which no impedance reaches: with t = sqrt((|re| + |z|) / 2), the root is
+// (t, im / (2t)) for re >= 0 and (|im| / (2t), copysign(t, im)) for re < 0. Derivation: (x + j y)^2 = re + j im
+// gives x^2 - y^2 = re and 2 x y = im, with x^2 + y^2 = |z|, so x^2 = (re + |z|) / 2 and y^2 = (|z| - re) / 2; the
+// larger of the two is computed from the sum |re| + |z| (no cancellation) and the smaller from im / (2t).
 Cx csqrt_np(Cx a) {
     if (a.re == 0.0 && a.im == 0.0) return Cx{0.0, a.im};
     if (std::isinf(a.im)) return Cx{kInf, a.im};
@@ -54,6 +65,8 @@ Cx csqrt_np(Cx a) {
 
 const char* const kImpSteps[IMP_STEPS] = {"thru", "open", "short", "load"};
 const char* const kImpInputTypes[IMP_INPUT_TYPES] = {"mic", "line", "instrument"};
+// Focusrite, Scarlett 2i2 4th Gen User Guide, version 4.0, 13 June 2024, Specifications, p. 43: Input Impedance 3 kOhm
+// (microphone inputs), 60 kOhm (line inputs), 1 MOhm (instrument inputs); see impedance_calc.h.
 const double kImpInputOhm[IMP_INPUT_TYPES] = {3e3, 60e3, 1e6};
 
 bool imp_is_input_type(const std::string& type) {
@@ -74,6 +87,10 @@ const char* const kImpFlagNames[IMP_FLAG_COUNT] = {"ratio", "no signal", "cohere
                                                    "strong compensation", "near a standard", "input loading",
                                                    "band edge", "outside the calibration", "negative resistance"};
 
+// In the order of ImpLimits (impedance_calc.h): ratio 0.01 to 100, LIMP's R/100 to R*100 (LIMP User Manual v1.9.8,
+// Section 4.7.1, p. 29), the owner's decision; coherence 0.9, the owner's decision, a design choice; suppression 10,
+// compensation 0.5, near a standard 10, loading 0.1, band edge 20 Hz and 0.4 fs: starting settings, design choices,
+// each described with what a smaller or larger value does in impedance_plan.md, Section 10, item 3.
 const ImpLimits kImpLimits = {0.01, 100.0, 0.9, 10.0, 0.5, 10.0, 0.1, 20.0, 0.4};
 const char* const kImpLimitNames[IMP_LIMIT_COUNT] = {"ratio_low", "ratio_high", "coherence", "suppression",
                                                      "compensation", "near_standard", "loading", "band_low_hz",
@@ -93,6 +110,10 @@ double imp_limit_value(const ImpLimits& lim, int i) {
     }
 }
 
+// In the order of ImpChecks: the thru within 2 dB (REW's limit for its open calibration, REW help "Impedance
+// Measurement"); then starting settings, design choices (impedance_plan.md, Section 10, item 4): input 2's resistance
+// found by the open within a factor 3 of the stated one, Z_L below 1 ohm (Section 5.7, "below an ohm"), R' within 5 %
+// of the entered R in the series mode and within 30 % of R || R_in2 in the shunt mode.
 const ImpChecks kImpChecks = {2.0, 3.0, 1.0, 0.05, 0.3};
 
 // ---- Eqs. (1), (2), (6) and (30) ----------------------------------------------------------------------------------------
@@ -106,6 +127,8 @@ CVec imp_raw_z(const CVec& h, const CVec& r, bool series) {
     return out;
 }
 
+// Eq. (30): R alone; R in parallel with C, 1 / (1/R + j w C) = R / (1 + j w R C), with C entered in pF (1e-12 F);
+// or R in series with L, R + j w L, with L entered in nH (1e-9 H).
 CVec imp_element_z(const ImpElement& spec, const RVec& f) {
     CVec out(f.size());
     double r = spec.ohm;
@@ -138,6 +161,10 @@ CVec imp_parallel(const CVec& a, const CVec& b) {
 CVec imp_coordinate(const CVec& h_m, const CVec& h_thru) {
     // If h_m = h_thru / (1 + x), inverting the normalized transfer gives x directly.
     // The thru then maps to zero, and the calibration equations can use the same coordinate for each standard.
+    // In the series mode H = Z_eff / (R' + Z_eff), so x = 1/H - 1 = R' / Z_eff, an admittance times R'; with the
+    // device's lead Z_L in series and input 2's admittance Y_sh across them, 1 / Z_eff = Y_sh + 1 / (Z + Z_L), which
+    // is Eq. (7), w = R' (Y_sh + 1 / (Z + Z_L)). In the shunt mode H = R'_eff / (Z_eff + R'_eff), so
+    // x = Z_eff / R', an impedance over R', which is Eq. (10), v = (Z_L + 1 / (Y_p + 1/Z)) / R'.
     CVec out(h_m.size());
     for (size_t i = 0; i < h_m.size(); ++i) out[i] = h_thru[i] / h_m[i] - cx(1.0);
     return out;
@@ -145,6 +172,12 @@ CVec imp_coordinate(const CVec& h_m, const CVec& h_thru) {
 
 // ---- the parameters of each mode, with the stand-ins of Table 3 ----------------------------------------------------------
 
+// Eq. (8), derived from Eq. (7), w = R' (Y_sh + 1 / (Z + Z_L)), at the three standards: the open (Z -> infinity)
+// gives w_o = R' Y_sh; the short (Z = 0) w_s = R' (Y_sh + 1 / Z_L); the load (Z = Z_std) w_l = R' (Y_sh + 1 /
+// (Z_std + Z_L)). Hence Y_sh = w_o / R' and Z_L = R' / (w_s - w_o); and from the load, Z_std + Z_L = R' / (w_l - w_o),
+// so Z_std = R' (1 / (w_l - w_o) - 1 / (w_s - w_o)) = R' (w_s - w_l) / ((w_l - w_o)(w_s - w_o)), that is
+// R' = Z_std (w_l - w_o)(w_s - w_o) / (w_s - w_l). A skipped step takes Table 3's stand-in and the remaining
+// equations are solved the same way, branch by branch below.
 ImpParams imp_series_parameters(const CVec* w_o, const CVec* w_s, const CVec* w_l, const CVec& z_std, const CVec& z_r,
                                 Cx y_in2) {
     size_t n = z_r.size();
@@ -169,6 +202,12 @@ ImpParams imp_series_parameters(const CVec* w_o, const CVec* w_s, const CVec* w_
             y_sh = wo / rp;
         } else if (w_s) {  // open skipped: Y_sh = 1/R_in2; a = 1/R' from a quadratic
             // a (w_s - w_l) = Z_std (a w_s - Y)(a w_l - Y)
+            // (from the short, 1 / Z_L = a w_s - Y, and the load, 1 / (Z_std + Z_L) = a w_l - Y, so
+            // Z_std = 1 / (a w_l - Y) - 1 / (a w_s - Y) = a (w_s - w_l) / ((a w_l - Y)(a w_s - Y)). Expanded:
+            // Z_std w_s w_l a^2 - (Z_std Y (w_s + w_l) + (w_s - w_l)) a + Z_std Y^2 = 0, the coefficients qa, qb, qc,
+            // solved by the quadratic formula a = (-qb +- sqrt(qb^2 - 4 qa qc)) / (2 qa) with numpy's principal
+            // complex root. Both roots satisfy the two equations; the one nearer 1 / R as entered is taken as the
+            // physical 1 / R', since the fixture's resistor is known to within its tolerance.)
             Cx ws = (*w_s)[i], wl = (*w_l)[i], y = y_in2, zs = z_std[i];
             Cx qa = (zs * ws) * wl;
             Cx qb = -((zs * y) * (ws + wl) + (ws - wl));
@@ -192,6 +231,13 @@ ImpParams imp_series_parameters(const CVec* w_o, const CVec* w_s, const CVec* w_
     return p;
 }
 
+// Eq. (11), derived from Eq. (10), v = (Z_L + 1 / (Y_p + 1/Z)) / R', at the three standards: the short (Z = 0)
+// gives v_s = Z_L / R'; the open (Z -> infinity) v_o = (Z_L + 1 / Y_p) / R'; the load v_l = (Z_L + 1 / (Y_p +
+// 1 / Z_std)) / R'. Hence Z_L = R' v_s and Y_p = 1 / (R' (v_o - v_s)); and from the load,
+// 1 / (R' (v_l - v_s)) = Y_p + 1 / Z_std = 1 / (R' (v_o - v_s)) + 1 / Z_std, so
+// R' = Z_std (1 / (v_l - v_s) - 1 / (v_o - v_s)). The stand-ins of Table 3 (Y_p = 0, Z_L = 0, R' = R || R_in2, the
+// last LIMP's practice of entering R || R_in in place of R, LIMP User Manual v1.9.8, Section 4.7.1, p. 29) reduce the
+// branches below.
 ImpParams imp_shunt_parameters(const CVec* v_o, const CVec* v_s, const CVec* v_l, const CVec& z_std, const CVec& z_r,
                                Cx y_in2) {
     size_t n = z_r.size();
@@ -229,6 +275,10 @@ ImpParams imp_shunt_parameters(const CVec* v_o, const CVec* v_s, const CVec* v_l
     return p;
 }
 
+// Eqs. (28) and (29): Eq. (7) or Eq. (10) solved for Z with the device's coordinate x. Series:
+// x / R' = Y_sh + 1 / (Z + Z_L), so Z = 1 / (x / R' - Y_sh) - Z_L. Shunt: R' x - Z_L = 1 / (Y_p + 1/Z), so
+// Z = 1 / (1 / (R' x - Z_L) - Y_p). Each parameter appears once, so that a skipped step's stand-in (0) simply
+// drops its term.
 CVec imp_corrected(bool series, const CVec& h_m, const CVec& h_thru, const ImpParams& p) {
     CVec out(h_m.size());
     for (size_t i = 0; i < h_m.size(); ++i) {
@@ -257,6 +307,12 @@ static double sign_np(double v) {
 
 static bool differ_np(double a, double b) { return !(a == b); }  // numpy's != (NaN differs from everything)
 
+// The end slope of the monotone cubic: SciPy's PchipInterpolator._edge_case (scipy/interpolate/_cubic.py at tag
+// v1.14.1, lines 262-275, BSD-3-Clause), the one-sided three-point estimate ((2 h0 + h1) d0 - h0 d1) / (h0 + h1) (the
+// derivative at the end of the parabola through the first three points), set to 0 when its sign differs from the
+// first secant's d0, and limited to 3 d0 when the secants change sign and it exceeds 3 |d0| (SciPy's comments:
+// "one-sided three-point estimate for the derivative", "try to preserve shape"; its docstring credits the end rule to
+// C. Moler, Numerical Computing with MATLAB, 2004, and its code comment to that book's Chapter 3.6, pchiptx.m).
 static double edge_slope(double h0, double h1, double d0, double d1) {
     double s = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1);
     if (differ_np(sign_np(s), sign_np(d0))) return 0.0;
@@ -265,6 +321,12 @@ static double edge_slope(double h0, double h1, double d0, double d1) {
 }
 
 // Fritsch-Carlson slopes of the monotone piecewise cubic through (x, y), y real.
+// The interior rule is SciPy's PchipInterpolator._find_derivatives (scipy/interpolate/_cubic.py at tag v1.14.1,
+// lines 277-324, BSD-3-Clause), whose docstring cites F. N. Fritsch, J. Butland, SIAM J. Sci. Stat. Comput. 5(2),
+// 300-304 (1984), https://doi.org/10.1137/0905021: with h_k = x_{k+1} - x_k and the secants d_k, the slope at an
+// interior point is 0 where d_{k-1} and d_k differ in sign or either is 0, else the weighted harmonic mean
+// (w1 + w2) / m_k = w1 / d_{k-1} + w2 / d_k with w1 = 2 h_k + h_{k-1}, w2 = h_k + 2 h_{k-1}. Two points give the
+// straight line (both slopes the secant), as SciPy's "only have two points" branch does.
 static RVec pchip_slopes(const RVec& x, const RVec& y) {
     size_t n = x.size();
     RVec h(n - 1), d(n - 1), m(n, 0.0);
@@ -303,11 +365,19 @@ static double pchip_at(const RVec& x, const RVec& y, const RVec& m, double xi) {
     double h = x[j + 1] - x[j];
     double t = (xi - x[j]) / h;
     double t2 = t * t, t3 = std::pow(t, 3.0);
+    // The cubic Hermite basis on t in [0, 1]: h00 = 2t^3 - 3t^2 + 1 and h01 = -2t^3 + 3t^2 carry the end values,
+    // h10 = t^3 - 2t^2 + t and h11 = t^3 - t^2 the end slopes (times h, since d/dx = (1/h) d/dt). Each is the cubic
+    // with value or slope 1 at one end and 0 in the other three conditions, e.g. h10(0) = 0, h10'(0) = 1,
+    // h10(1) = 0, h10'(1) = 0; so the sum below matches y and m at both ends of the interval.
     double h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
     return h00 * y[j] + h10 * h * m[j] + h01 * y[j + 1] + h11 * h * m[j + 1];
 }
 
 // np.interp for xi within [x[0], x[n-1]] or NaN (the callers clip first).
+// numpy's arr_interp (numpy/_core/src/multiarray/compiled_base.c at tag v2.2.6, lines 668-704, BSD-3-Clause): the
+// value at an abscissa returned exactly, the last abscissa returning the last value, and, when the line from the left
+// point gives NaN (an infinite slope times zero, say), the same line from the right point, then the common value
+// where both ends are equal ("If we get nan in one direction, try the other").
 static double interp_np(const RVec& x, const RVec& y, double xi) {
     if (std::isnan(xi)) return xi;
     size_t n = x.size();
@@ -350,6 +420,8 @@ void imp_interpolate(const RVec& f_cal, const CVec& values, const RVec& f, bool 
     if (x.empty()) return;
     size_t n = x.size();
     // a frequency counts as outside when it lies beyond the calibrated range by more than rounding
+    // (1e-9 in ln f, a relative 1e-9 in frequency: a design choice, far above the rounding of a logarithm and far
+    // below any frequency step)
     for (size_t i = 0; i < nf; ++i)
         (*outside)[i] = (xi[i] < x[0] - 1e-9) || (xi[i] > x[n - 1] + 1e-9) || !std::isfinite(xi[i]);
     if (n == 1) {
@@ -414,6 +486,9 @@ ImpResult imp_correct(bool series, const RVec& f, const CVec& h_m, const ImpStep
 const char* const kImpRepNames[IMP_REP_COUNT] = {"abs", "phase_deg", "rs", "xs", "cs", "ls", "gp",
                                                  "bp",  "cp",        "lp", "rp", "q",  "d"};
 
+// Eq. (27), Keysight's definitions (Impedance Measurement Handbook, 5950-3000, Table 1-2, p. 16; see
+// impedance_calc.h): Cs = -1 / (w Xs), Ls = Xs / w, Cp = Bp / w, Lp = -1 / (w Bp), Rp = 1 / Gp, Q = |Xs| / Rs,
+// D = 1 / Q.
 ImpRep imp_representations(const RVec& f, const CVec& z_in) {
     size_t n = f.size();
     ImpRep r;
@@ -459,8 +534,12 @@ std::vector<int64_t> imp_flags(bool series, const RVec& f, const ImpResult& resu
             double c = (*coherence)[i];
             if (std::isfinite(c) && c < lim.coherence) out[i] |= IMP_FLAG_COHERENCE;
         }
+        // Suppression: Q = |X| / |R| above the limit, or D = 1/Q above it. When one part is many times the other, the
+        // smaller part is a small difference of the measured values and inherits their error amplified, as the MFIA's
+        // error amplification ratio warns (impedance_plan.md, Section 7).
         double q = std::fabs(z.im) / std::fabs(z.re);
         if (finite && (q > lim.suppression || 1 / q > lim.suppression)) out[i] |= IMP_FLAG_SUPPRESSION;
+        // Strong compensation: |Z - Z_raw| / |Z|, the share of the result that the correction supplied.
         double comp = cabs(z - result.z_raw[i]) / absz;
         if (finite && comp > lim.compensation) out[i] |= IMP_FLAG_COMPENSATION;
         // near the short: the lead it measured is at least 1/k of the result; near the open (shunt mode): the stray
@@ -468,6 +547,8 @@ std::vector<int64_t> imp_flags(bool series, const RVec& f, const ImpResult& resu
         bool near = absz < k * cabs(result.p.z_l[i]);
         if (!series) near = near || (absz * cabs(result.p.y[i]) > 1 / k);
         if (finite && near) out[i] |= IMP_FLAG_NEAR_STANDARD;
+        // Input loading (series mode): input 2's admittance across the device changes the reading by about
+        // -Z Y_sh (impedance_plan.md, Eq. 13), so |Z| |Y_sh| is the relative size of that correction.
         if (series && finite && absz * cabs(result.p.y[i]) > lim.loading) out[i] |= IMP_FLAG_LOADING;
         bool edge = f[i] < lim.band_low_hz;
         if (sample_rate != 0.0) edge = edge || f[i] > lim.band_high_fraction * sample_rate;
@@ -527,6 +608,10 @@ std::string pyfmt(const char* fmt, double v) {
     return buf;
 }
 
+// CPython's repr (impedance_calc.h gives the source): the fewest significant digits, 1 to 17, that read back to v,
+// then fixed notation for a scientific exponent from -4 to 15 and exponent notation outside it, with ".0" added to a
+// whole number in fixed notation. 17 digits always read back: a double's 53-bit significand needs
+// ceil(1 + 53 log10 2) = ceil(16.95) = 17 decimal digits to be recovered (the value of max_digits10 for double).
 std::string py_float_repr(double v) {
     if (std::isnan(v)) return "nan";
     if (std::isinf(v)) return v < 0 ? "-inf" : "inf";
@@ -566,6 +651,8 @@ std::string py_float_repr(double v) {
     return neg ? "-" + out : out;
 }
 
+// The SI prefixes mega, kilo, none and milli (scales 1e6, 1e3, 1, 1e-3) with four significant digits; below 1 mOhm
+// the value stays in mOhm with three.
 std::string imp_ohm_text(double v) {
     if (!std::isfinite(v)) return "infinity";
     static const double scales[4] = {1e6, 1e3, 1.0, 1e-3};
@@ -577,6 +664,11 @@ std::string imp_ohm_text(double v) {
 
 // ---- Section 5.6: swapped inputs, and the wrong mode ------------------------------------------------------------------------
 
+// impedance_plan.md, Section 5.6: in the series mode (R first, device to ground) the short gives U2 = 0, |H_s| near 0,
+// and the open U2 = U1, |H_o| near 1 (by Eq. 1's divider H = Z / (R + Z)); in the shunt mode the reverse. Inputs
+// swapped measure 1/H, which reverses the order, as REW's impedance help describes for a series rig (the impedance
+// about R too high and the phase near 180 degrees). The medians over frequency are compared so that a few bad points
+// do not decide.
 std::string imp_swap_check(bool series, const CVec& h_open, const CVec& h_short) {
     RVec ao, as;
     for (const Cx& h : h_open) ao.push_back(cabs(h));
@@ -651,6 +743,7 @@ void imp_step_checks(bool series, const ImpResult& result, const ImpElement& r_s
                 out[IMP_LOAD] = "the load finds R' = " + imp_ohm_text(rp) + ", " + pyfmt("%+.1f", 100 * dev) +
                                 " % from the entered R: check R, the standard's value and the wiring";
         } else {
+            // shunt mode: input 2 loads R, so the load step should find R' = R || R_in2 = R R_in2 / (R + R_in2)
             double ref = r_ohm * r_in2 / (r_ohm + r_in2);
             double dev = rp / ref - 1;
             if (std::fabs(dev) > kImpChecks.r_shunt)
@@ -663,6 +756,8 @@ void imp_step_checks(bool series, const ImpResult& result, const ImpElement& r_s
 
 // ---- files: ZMA and CSV -----------------------------------------------------------------------------------------------------
 
+// One line per frequency, "frequency |Z| phase" (impedance_calc.h), with CRLF line ends; the frequency and the phase
+// to six significant digits and |Z| to nine, the precision the Python port printed (a design choice).
 std::string imp_zma_text(const RVec& f, const CVec& z) {
     std::string out;
     bool first = true;
@@ -809,6 +904,8 @@ std::string imp_csv_text(const RVec& f, const CVec& z, const CVec& h_m, const RV
 
 // ---- the stepped sine's rows ------------------------------------------------------------------------------------------------
 
+// H = 10^(gain_dB / 20) exp(j phase_deg pi / 180), the stepped sine's H1 rebuilt from its gain in dB and phase in
+// degrees; rows[5] is the coherence gamma^2 (the row order in impedance_calc.h).
 void imp_from_fra_rows(const std::vector<RVec>& rows, RVec* f, CVec* h, RVec* coherence) {
     *f = rows.size() > 0 ? rows[0] : RVec();
     size_t n = f->size();

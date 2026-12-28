@@ -21,6 +21,10 @@ struct Result;
 
 // The engine's 7-term Blackman-Harris window (engine/src/spectrum.cpp, with its source), periodic like the engine's,
 // and its main-lobe half width in bins, the number of terms (measure.LOBE_BY_CODE[4]).
+// Why the number of terms: a K-term cosine-sum window w(n) = sum_{k=0}^{K-1} (-1)^k a_k cos(2 pi k n / N) has a
+// transform that is a sum of K shifted Dirichlet kernels centred on bins -(K-1) .. K-1, whose first common zero
+// falls K bins from the centre, so its main lobe spans K bins on each side (7 for 7 terms); the Python counterpart
+// frontend/scm_client/measure.py writes the same in LOBE_BY_CODE (window code 4: 7).
 constexpr int kSweepLobe = 7;
 void sweep_window(size_t n, std::vector<double>* w);
 // One-sided power spectrum of a block (FS^2 per bin, a sine of peak amplitude A centred on a bin reads A^2/2), bins 0
@@ -28,7 +32,9 @@ void sweep_window(size_t n, std::vector<double>* w);
 void sweep_power_spectrum(const double* x, size_t n, std::vector<double>* p, double* enbw);
 // The spectrum measurements of a block x of one input: meas_spectrum of its spectrum, or false when the band holds too
 // few bins or the largest line in the band is not the tone (more than two main lobes away from freq_hz, as at a level
-// below the noise or the hum) (sweeper.py, measure_point). The calibration part uses it too.
+// below the noise or the hum) (sweeper.py, measure_point). The calibration part uses it too. The tolerance of two
+// main lobes, 2 x 7 bins, is a design choice: a tone on the grid peaks within half a bin of its frequency, and one
+// pulled by a neighbouring line stays inside its own main lobe, so a peak farther away is another line.
 bool sweep_measure_point(const double* x, size_t n, double fs, double freq_hz, double f_lo, double f_hi,
                          int harmonics, MeasSpectrum* out);
 
@@ -37,17 +43,41 @@ bool sweep_measure_point(const double* x, size_t n, double fs, double freq_hz, d
 // Any number of steps, settle and dwell, and any level up to full scale (plan Section 57): the steps only below a
 // memory guard, the dwell only inside the input ring the sweep reads (run_sweep refuses it by name), the times inside
 // 10^9 s so that their frame counts stay in 64 bits.
+// 10^7 steps: the memory guard of interfaces.md, Section 26.3 ("At most 10^7 steps (a memory guard)"), a design
+// choice; a SweepPoint is some hundreds of bytes, so 10^7 of them stay within a few GB.
 constexpr int kSweepMaxSteps = 10000000;
+// 10^9 s: even at 768 kHz, 10^9 s is 7.68 x 10^14 frames, far inside a signed 64-bit count (2^63 = 9.2 x 10^18), so
+// every settle and dwell converts to frames without overflow; a design choice with that margin.
 constexpr double kSweepTimeMax = 1e9;     // s
 constexpr double kSweepLevelMax = 0.0;   // dBFS, full scale
+// Harmonics 1 to 10, the most that command 97 reads (interfaces.md, Section 26.2, args[1] K from 1 to 10). Ten
+// follows IEEE Std 1241-2010 (https://doi.org/10.1109/IEEESTD.2011.5692956), Clause 8.8.1, p. 52, whose THD is
+// "unless otherwise specified" composed of "the lowest nine harmonics, second through tenth inclusive".
 constexpr int kSweepMaxHarmonics = 10;
 constexpr int kSweepTwinSlots = 6;  // two tones play on the first free one of engine sources 0 to 5 (Source 1 to 6);
                                     // 6 and 7 are the inputs' rows and are never taken
 constexpr int kSweepTwinPhases = 2;  // code 40 multitone sub-kind: zero phases, so that the two peaks meet (a1 + a2)
-constexpr double kSweepSnrSmallSignalDb = 40.0;  // steps whose SNR exceeds this give the small-signal gain (Section 26.3)
-constexpr double kSweepDrLevelDbfs = -60.0;      // the dynamic range is read within 1 dB of this level (plan, Eq. 104)
+// Steps whose SNR exceeds 40 dB give the small-signal gain (interfaces.md, Section 26.3, "the median gain of the steps
+// whose SNR exceeds 40 dB"); the threshold is a design choice. At 40 dB the noise moves a gain read from the
+// fundamental by at most about 20 log10(1 + 10^(-40/20)) = 0.09 dB, well inside the 1 dB of the compression point.
+constexpr double kSweepSnrSmallSignalDb = 40.0;
+// The dynamic range is read within 1 dB of this level (plan, Eq. 104). -60 dBFS is the level of the dynamic-range
+// method that B. Metzler, Audio Measurement Handbook, 2nd ed., Audio Precision, 2005 (plan reference [A3]),
+// pp. 137-138, describes for digital converters: a THD+N measurement made on a signal 60 dB below full scale, to which
+// 60 dB is added (his example: THD+N of -32 dB at -60 dBFS gives a dynamic range of 92 dB). The 1 dB window is a
+// design choice of the plan (interfaces.md, Section 26.3).
+constexpr double kSweepDrLevelDbfs = -60.0;
 
-// The stimuli: one tone, or the twin tones (framework_plan.md, Table 66; interfaces.md, Section 26.3).
+// The stimuli: one tone, or the twin tones (framework_plan.md, Table 66; interfaces.md, Section 26.3). Their standard
+// frequencies and ratios, as the sources describe them:
+//   - SMPTE: SMPTE RP120-1983, 60 Hz and 7 kHz, the high tone at a quarter of the low tone's amplitude (-12.04 dB),
+//     and DIN: DIN 45403, which permits several pairs, 250 Hz and 8 kHz commonly, at the same 4:1 ratio; both as
+//     B. Metzler, Audio Measurement Handbook, 2nd ed., Audio Precision, 2005 (plan reference [A3]), p. 36, describes
+//     them;
+//   - AES17: 41 Hz and 7993 Hz at 4:1, the setups that K. Schiffner, "Collection of Setups for Measurements with the
+//     R&S UPV and R&S UPP Audio Analyzers", Rohde & Schwarz application note 1GA64_1E, 2014 (plan reference [A7]),
+//     p. 18, uses for digital interfaces "in compliance with AES 17";
+//   - CCIF: two equal-amplitude tones spaced closely, 13 and 14 kHz or 19 and 20 kHz (1 kHz apart), Metzler p. 38.
 enum SweepStimulus { STIM_TONE = 0, STIM_SMPTE, STIM_DIN, STIM_AES17, STIM_CCIF, STIM_COUNT };
 extern const char* const kSweepStimuli[STIM_COUNT];
 int sweep_stimulus_code(const std::string& name);  // -1 for an unknown one
@@ -77,7 +107,9 @@ bool sweep_step_list(const std::vector<double>& levels, const std::vector<double
                      std::vector<SweepStep>* out, std::string* err);
 
 // The multitone's period in frames: the smallest power of two of at least one second, so that its bins, the
-// frequencies the two tones are locked to, lie at most 1 Hz apart.
+// frequencies the two tones are locked to, lie at most 1 Hz apart. (A period of P frames repeats every P / fs s, so
+// its harmonics, the bins, lie fs / P apart; P >= fs gives fs / P <= 1 Hz. A power of two suits the engine's
+// multitone, which is built on the FFT's bins, code 40 kind 9.)
 int64_t sweep_twin_period(double fs);
 // The frequency of the multitone bin nearest f (gen_add_multitone, engine/src/generator.cpp).
 double sweep_bin_lock(double f, double fs, int64_t period);
@@ -88,11 +120,18 @@ void sweep_twin_tones(int stimulus, double f, double level_dbfs, double fs, doub
 double sweep_stimulus_rms(int stimulus, double level_dbfs, double freq_hz, double fs);
 // A step's dwell in seconds (framework_plan.md, Section 90, Eq. 338): the longer of the Dwell and 16 periods of the
 // step's lowest tone, the tone itself or the lower of the two sweep_twin_tones gives (for SMPTE, DIN and AES17 the
-// method's tone, or the frequency swept where that is lower; for CCIF the frequency swept).
+// method's tone, or the frequency swept where that is lower; for CCIF the frequency swept). The 16 periods are the
+// user's design choice (plan Section 90.1: "the user chose 16 over the sweeper's own floor of 4"), the same number as
+// the stepped sine's per-point rule, Eq. (335).
 double sweep_step_dwell_s(int stimulus, double dwell_s, double freq_hz, double fs);
 
 // ---- the harmonics slot (interfaces.md, Section 26.2) --------------------------------------------------------------
 
+// The slot's layout, fixed by the interface (interfaces.md, Section 26.2): each row holds 25 values, column 0 the
+// valid flag, 1 the frequency, 2 and 3 the frames and periods, 4 the THD, and 5 to 24 the amplitude and phase of
+// harmonics 1 to 10 in pairs (5 + 2 x 10 = 25); HarmonicsResultInfo sits at byte 152 of the buffer header with the
+// request's number (64-bit) at its offset 0; iargs[2] packs the channel mask in bits 0 to 15, the window in bits 16
+// to 19 (a unit of 2^16 = 65536) and the input in bit 20 (2^20 = 1048576).
 constexpr int kSweepHarmColumns = 25;
 constexpr int kSweepHarmInfoOffset = 152;  // HarmonicsResultInfo in the buffer header: the request's number first
 constexpr int64_t kSweepInputFilteredBit = 1048576;
@@ -137,7 +176,8 @@ struct SweepPoint {
 SweepPoint sweep_blank_point(int64_t index, int64_t outer, double level_dbfs, double freq_hz, int k);
 // The fundamental and harmonics 2 to K of a tone step from the corrected amplitudes a_1 .. a_K (FS peak, amps[10]) and
 // the fundamental's phase (rad, NaN for None): the received level, the gain, the phase and THD over the harmonics
-// below 0.49 fs.
+// below 0.49 fs. (0.49 fs is the engine's limit for a harmonic it can resolve, kHarmonicsLimit in
+// engine/src/harmonics.h, which gives the reason: at fs / 2 the cosine and sine columns of the fit coincide.)
 void sweep_fill_harmonics(SweepPoint* rec, const double* amps, double phase_rad, int k, double fs, double f);
 // THD+N, the SNR and the noise of a tone step from meas_spectrum (m null: the tone was not found).
 void sweep_fill_spectrum(SweepPoint* rec, const MeasSpectrum* m);
@@ -176,13 +216,16 @@ struct SweepStops {
     double thdn_db, compression_db, max_vrms, max_w, load_ohm;
 };
 // The stop rule a step meets, or "": clipping, the THD+N limit, the compression limit (in an inner sweep of level,
-// against the median gain of the earlier steps that stand clear of the noise, at least three of them).
+// against the median gain of the earlier steps that stand clear of the noise, at least three of them). Three is a
+// design choice; with three, the median already ignores one step whose gain is off.
 std::string sweep_stop_rule(const SweepStops& stops, const SweepPoint& rec, const std::vector<SweepPoint>& earlier,
                             bool level_kind);
 const char* sweep_rule_words(const std::string& rule);
 // The output limits checked before the sweep starts: "" or the reason the sweep is refused, naming the first step that
 // would exceed a limit (V rms = K_out x the stimulus's rms in FS for the largest K_out among the outputs played on,
-// P = V_rms^2 / R, plan Eq. 105). k_out[32]: K in V/FS of each output, NaN or 0 where it has none.
+// P = V_rms^2 / R, plan Eq. 105). k_out[32]: K in V/FS of each output, NaN or 0 where it has none. (Eq. 105 writes the
+// same power from a peak level, P = (K 10^(L/20))^2 / (2 R); with V_rms = K a / sqrt(2) for a sine of peak a FS, the
+// two agree. The largest K is taken so that the check holds for every output played on.)
 std::string sweep_output_limit_refusal(const SweepStops& stops, uint32_t outputs, int stimulus,
                                        const std::vector<SweepStep>& steps, const double* k_out, double fs);
 

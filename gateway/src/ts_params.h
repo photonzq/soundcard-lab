@@ -7,6 +7,21 @@
 //     (LR-2 voice-coil inductance model with R_e, f_s, Q_ms, R_es, L_e, R_2, L_2 via lsq_trf).
 //   - Two-sweep mechanical & motor extraction (Tier 2): added-mass method (M_add) or closed-box method (V_b),
 //     producing M_ms, C_ms, R_ms, V_as, Bl, eta_0, SPL (1 W / 2.83 V at 1 m), and EBP.
+//
+// The readable source for every formula here is the manual of ARTA's impedance program: I. Mateljan, "LIMP: Program
+// for Loudspeaker Impedance Measurement, User Manual", version 1.9.8, December 2024 (plan reference [M4]; copy at
+// notes/framework/sources/distortion/limp_manual/LIMP-user-manual.pdf;
+// https://www.artalabs.hr/download/LIMP-user-manual.pdf), Chapter 5 (printed page numbers): Table 5.1, p. 32 (the
+// definitions of f_s, Q_ms, Q_es, Q_ts, V_as, eta_0 and the
+// sensitivities, which it credits to Thiele and Small), Fig. 5.1, p. 32 (the low-frequency circuit R_E, L_CES, R_ES,
+// C_MES, and the "L2R" voice-coil model L_E + (L_2 || R_2) that this code calls LR-2), Section 5.2.2, pp. 34-35 (the
+// classic three-point method), Section 5.3.1, p. 36 (the added-mass method) and Section 5.3.2, p. 37 (the closed-box
+// method). The manual credits the closed-box relation and the definitions to its reference [6], R. H. Small,
+// "Direct-Radiator Loudspeaker System Analysis", J. Audio Eng. Soc. 20 (June 1972), a paper of the same title and
+// author also in IEEE Trans. Audio Electroacoust. 19(4), 269-281 (1971), https://doi.org/10.1109/TAU.1971.1162200;
+// and the parameters to its reference [7], A. N. Thiele, "The Thiele-Small Parameters for Measuring, Specifying and
+// Designing Loudspeakers", PALA International Conference, Singapore, 2004. Each formula is also derived where it is
+// used (ts_params.cpp), so that it can be checked without the papers.
 #pragma once
 
 #include <cstdint>
@@ -15,9 +30,24 @@
 
 #include "impedance_calc.h"
 
-// Standard dry air at 20 degC, 1 atm (matching LIMP / REW).
+// Standard dry air at 20 degC, 1 atm (plan Section 49). Neither LIMP nor REW uses exactly these: LIMP's Table 5.1
+// (manual v1.9.8, p. 32) takes rho_0 = 1.18 kg/m^3 and c = 345 m/s, and REW computes the air's properties from the
+// temperature and pressure the user enters (REW help, "Thiele Small Parameters", roomeqwizard.com help page
+// thielesmall.html). The values here are the ideal gas's at T = 293.15 K and p = 101 325 Pa:
+//   rho_0 = p M / (R T) = 101325 x 0.0289644 / (8.314462618 x 293.15) = 1.2041 kg/m^3,
+//   c_0 = sqrt(gamma R T / M) = sqrt(1.4 x 8.314462618 x 293.15 / 0.0289644) = 343.24 m/s,
+// with M = 28.9644 kg/kmol, the mean molecular weight of dry air at sea level, and gamma = 1.40, both from the U.S.
+// Standard Atmosphere, 1976 (NOAA, NASA, USAF; NOAA-S/T 76-1562, NASA-TM-X-74335), Section 1.3.10, Eq. (50), p. 18
+// (c = (gamma R* T / M0)^(1/2), gamma "taken to be 1.40 exact") and Table 10, p. 20 (M0, and P0 = 1.01325 x 10^5 Pa),
+// read from https://ntrs.nasa.gov/citations/19770009539; and R = 8.314 462 618 J mol^-1 K^-1 (exact), the CODATA 2022
+// molar gas constant (https://physics.nist.gov/cgi-bin/cuu/Value?r). Against LIMP's pair, rho_0 c_0^2 is 0.97 %
+// larger (V_as from a measured C_ms 0.97 % larger, Eq. V_as = rho_0 c_0^2 S_d^2 C_ms) and the 1 W sensitivity's
+// constant 10 log10(rho_0 c_0 / (2 pi p_ref^2)) is 112.16 dB against LIMP's 112.09 dB (its "112,1").
 constexpr double kTsAirDensity = 1.204;   // rho_0 (kg/m^3)
 constexpr double kTsSoundSpeed = 343.2;   // c_0 (m/s)
+// p_ref = 20 uPa, the reference of the sound pressure level: LIMP manual v1.9.8, Table 5.1, p. 32 ("p_ref = 20 uPa"),
+// and B. Metzler, Audio Measurement Handbook, 2nd ed., Audio Precision, 2005, glossary, p. 147 ("0 dBspl corresponds
+// to a sound pressure of 20 micropascal").
 constexpr double kTsRefPressure = 20e-6;  // p_ref = 20 uPa
 
 // One calibrated impedance sweep snapshot (frequencies in Hz, complex Z in ohm, optional impedance flags).
@@ -106,6 +136,11 @@ struct TsResult {
 // Evaluate the LR-2 loudspeaker complex impedance model at frequency f_hz:
 //   Z(jw) = R_e + jw L_e + (jw L_2 R_2) / (R_2 + jw L_2) + R_es / (1 + j Q_ms (f/f_s - f_s/f))
 // Set l2_h <= 0 or r2_ohm <= 0 to disable the LR-2 eddy-current branch.
+// The blocked part is LIMP's "L2R" model (manual v1.9.8, Fig. 5.1c, p. 32, and p. 33: R_E in series with L_E and
+// the parallel pair L_2 || R_2, "the most commonly used equivalent circuit"); the motional part is the parallel
+// circuit L_CES, R_ES, C_MES of its Fig. 5.1b, whose admittance 1/R_ES + j w C_MES + 1/(j w L_CES) equals
+// (1/R_ES)(1 + j Q_ms (f/f_s - f_s/f)) with w_s = 1/sqrt(L_CES C_MES) and Q_ms = w_s C_MES R_ES (Table 5.1's
+// Q_MS = w_s M_MS / R_MS, mapped through L_CES = Bl^2 C_MS, R_ES = Bl^2 / R_MS, C_MES = M_MS / Bl^2 of p. 31).
 Cx ts_model_z(double f_hz, double re_ohm, double fs_hz, double qms, double res_ohm, double le_h,
               double l2_h = 0.0, double r2_ohm = 0.0);
 

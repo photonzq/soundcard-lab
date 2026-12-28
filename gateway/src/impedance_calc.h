@@ -20,6 +20,14 @@
 // Arrays are vectors over frequency. Complex arithmetic follows numpy's exactly (Cx below), including a division by
 // zero, which gives infinities and NaN as numpy does rather than stopping, so that the flags see the same points as
 // not finite.
+//
+// The two equations of the fixture, derived. In the series mode R is first and the device Z goes to ground, so the
+// divider gives U2 = U1 Z / (R + Z), H = Z / (R + Z), and solving for Z, Z = R H / (1 - H) (Eq. 1). In the shunt mode
+// the device is first and R goes to ground, U2 = U1 R / (R + Z), and Z = R (1 - H) / H (Eq. 2). The series form is
+// LIMP's, Z = R / (U1 / U2 - 1) (I. Mateljan, LIMP User Manual, version 1.9.8, ARTALABS, December 2024, Section 2.1,
+// p. 4, Fig. 2.1; plan reference [M4]), and both are the I-V method's Z = R V1 / V2 with the voltage across the device
+// and across R (Keysight Technologies, Impedance Measurement Handbook, 5950-3000, 10 July 2020, Fig. 2-3, p. 24;
+// impedance_plan.md reference [K1], local copy notes/sources/impedance/keysight/).
 #pragma once
 
 #include <cstdint>
@@ -37,11 +45,21 @@ Cx operator+(Cx a, Cx b);
 Cx operator-(Cx a, Cx b);
 Cx operator-(Cx a);
 Cx operator*(Cx a, Cx b);
-Cx operator/(Cx a, Cx b);  // numpy's division (Smith's method; 0 + 0j in the denominator gives inf or NaN parts)
+// numpy's division (Smith's method; 0 + 0j in the denominator gives inf or NaN parts). The code is numpy's complex
+// divide loop (numpy/_core/src/umath/loops.c.src at tag v2.2.6, @TYPE@_divide, lines 2076-2106; BSD-3-Clause
+// licence). Smith's method is described in M. Baudin, R. L. Smith, "A Robust Complex Division in Scilab",
+// arXiv:1210.4539v2 (2012), Section 2.4 and Fig. 3, p. 6, which cites it as R. L. Smith, "Algorithm 116: Complex
+// division", Commun. ACM 5(8), 435 (1962), https://doi.org/10.1145/368637.368661 (its reference [17]).
+Cx operator/(Cx a, Cx b);
 double cabs(Cx a);          // np.abs: the hypotenuse
 double carg(Cx a);          // np.angle: atan2(im, re)
 bool cfinite(Cx a);         // np.isfinite of a complex value: both parts finite
-Cx csqrt_np(Cx a);          // np.sqrt of a complex value: the principal root
+// np.sqrt of a complex value: the principal root, the branch with a non-negative real part (and, on the cut along
+// the negative real axis, the sign of the imaginary part following that of the argument's); numpy's fallback
+// npy_csqrt in numpy/_core/src/npymath/npy_math_complex.c.src (tag v2.2.6, lines 345-420; from FreeBSD's msun,
+// BSD licence), which cites "Algorithm 312, CACM vol 10, Oct 1967": P. Friedland, "Algorithm 312: Absolute value and
+// square root of a complex number", Commun. ACM 10(10), 665 (1967), https://doi.org/10.1145/363717.363780.
+Cx csqrt_np(Cx a);
 
 typedef std::vector<double> RVec;
 typedef std::vector<Cx> CVec;
@@ -52,9 +70,11 @@ enum { IMP_THRU = 0, IMP_OPEN, IMP_SHORT, IMP_LOAD, IMP_STEPS };
 extern const char* const kImpSteps[IMP_STEPS];  // "thru", "open", "short", "load"
 
 // The stated input resistance of each input type of the interface the plan was written for (impedance_plan.md,
-// Section 5.2): mic 3 kOhm, line 60 kOhm, instrument 1 MOhm. Used only where the open (series mode) or the load (shunt
-// mode) is skipped (Table 3) and for the checks of Section 5.7. The type "custom" takes a real resistance the user
-// enters instead (custom_ohm below; impedance_plan.md, Section 8.3), not one of these.
+// Section 5.2): mic 3 kOhm, line 60 kOhm, instrument 1 MOhm (Focusrite, Scarlett 2i2 4th Gen User Guide, version
+// 4.0, 13 June 2024, Specifications, p. 43, the "Input Impedance" of the microphone, line and instrument inputs;
+// impedance_plan.md reference [S1], local copy notes/sources/interfaces/). Used only where the open (series mode) or
+// the load (shunt mode) is skipped (Table 3) and for the checks of Section 5.7. The type "custom" takes a real
+// resistance the user enters instead (custom_ohm below; impedance_plan.md, Section 8.3), not one of these.
 enum { IMP_INPUT_TYPES = 3 };
 extern const char* const kImpInputTypes[IMP_INPUT_TYPES];  // "mic", "line", "instrument"
 extern const double kImpInputOhm[IMP_INPUT_TYPES];
@@ -82,6 +102,11 @@ extern const char* const kImpFlagNames[IMP_FLAG_COUNT];  // the names of bits 0 
 // Where each flag sits: software settings (impedance_plan.md, Section 10, item 3). The ratio window and the coherence
 // limit are the owner's choice (LIMP's 0.01 to 100, and 0.9). The others are starting settings that the owner has not
 // decided yet; each line says what a smaller or larger value does.
+// LIMP's window: "As a rule of thumb, we can define measurement range from R/100 to R*100 for most soundcards and
+// signal types" (LIMP User Manual, version 1.9.8, Section 4.7.1, p. 29), the input noise limiting U2 for a small Z and
+// U1 - U2 for a large one. The coherence limit 0.9 is a design choice of the owner's (impedance_plan.md, Section 10);
+// the starting settings (kImpLimits in impedance_calc.cpp: 10, 0.5, 10, 0.1, 20 Hz, 0.4) are design choices listed
+// there with what a smaller or larger value does.
 struct ImpLimits {
     double ratio_low;           // decided: |Z|/R below it is flagged
     double ratio_high;          // decided: |Z|/R above it is flagged
@@ -102,6 +127,11 @@ double imp_limit_value(const ImpLimits& lim, int i);
 
 // The checks of Section 5.7 on each step's parameter: what is expected, as starting settings (not decided). A step
 // outside is kept and used, with the reason shown; whether it should be refused instead is the owner's choice.
+// REW's 2 dB: its impedance help abandons the open calibration "If the difference between the 2 channels is too large
+// (more than 2 dB)" (REW help, "Impedance Measurement", local copy notes/sources/rew/betahelp/impedancemeasurement.txt;
+// impedance_plan.md reference [R13]). The other expected sizes (kImpChecks in impedance_calc.cpp: a factor 3, 1 ohm,
+// 5 %, 30 %) are starting settings, design choices (impedance_plan.md, Sections 5.7 and 10, item 4; "Z_L below an ohm"
+// is Section 5.7's).
 struct ImpChecks {
     double thru_db;      // |20 log10 |H_thru|| within this (REW's 2 dB)
     double y_sh_factor;  // series: 1/Re(Y_sh) within this factor of input 2's stated resistance
@@ -148,6 +178,13 @@ ImpParams imp_shunt_parameters(const CVec* v_o, const CVec* v_s, const CVec* v_l
 // Eq. (28) (series) or Eq. (29) (shunt): the device's impedance from the measured ratio and the parameters.
 CVec imp_corrected(bool series, const CVec& h_m, const CVec& h_thru, const ImpParams& p);
 // Eq. (5): the open/short/load correction in any bilinear coordinate m of Z (for the checks).
+// Z = Z_std (m_s - m_x)(m_l - m_o) / ((m_x - m_o)(m_s - m_l)): with m the measured impedance this is the
+// open/short/load compensation of Keysight's Impedance Measurement Handbook (5950-3000, 10 July 2020, Appendix C,
+// Eq. (14), p. 148: Zdut = (Zs - Zxm)(Zsm - Zo) / ((Zxm - Zo)(Zs - Zsm)) Zstd, with Zsm the load's reading). It holds
+// in any coordinate that is a bilinear (Moebius) function of Z, since such a map preserves the cross-ratio of four
+// points, which is what the formula expresses (impedance_plan.md, Section 5.4): the true values of open, short and
+// load are infinity, 0 and Z_std, and the cross-ratio (x, l; s, o) = (Z - 0)(Z_std - inf) / ((Z_std - 0)(Z - inf))
+// reduces to Z / Z_std, which must equal the measured (m_x - m_s)(m_l - m_o) / ((m_l - m_s)(m_x - m_o)).
 CVec imp_osl(const CVec& m_o, const CVec& m_s, const CVec& m_l, const CVec& m_x, const CVec& z_std);
 
 // ---- interpolation of a stored step onto the device's frequencies (Section 5.7) ------------------------------------------
@@ -155,6 +192,15 @@ CVec imp_osl(const CVec& m_o, const CVec& m_s, const CVec& m_l, const CVec& m_x,
 // A step's complex readings `values` on its frequencies `f_cal`, at the frequencies `f`: in log f, the real and the
 // imaginary part separately, linearly or by PCHIP (monotone cubic). Outside the calibrated range the edge value is
 // held, and `outside` marks those frequencies. Points without a value (NaN) are left out.
+// The linear interpolation is numpy's np.interp (numpy/_core/src/multiarray/compiled_base.c at tag v2.2.6,
+// arr_interp, lines 668-704; BSD-3-Clause), and the cubic one SciPy's PchipInterpolator (scipy/interpolate/_cubic.py
+// at tag v1.14.1, PchipInterpolator._find_derivatives, lines 277-324, and _edge_case, lines 262-275; BSD-3-Clause),
+// whose docstring cites F. N. Fritsch, J. Butland, "A method for constructing local monotone piecewise cubic
+// interpolants", SIAM J. Sci. Stat. Comput. 5(2), 300-304 (1984), https://doi.org/10.1137/0905021, for the interior
+// slopes and C. Moler, Numerical Computing with MATLAB (2004), Chapter 3.6 (pchiptx.m), for the end slopes.
+// The interpolation, offered linearly or by PCHIP, follows Zurich Instruments' MFIA, whose compensation setting
+// "Interpolation" offers "Linear" and "Piecewise Cubic Hermite (PCHIP)" (MFIA User Manual, "Impedance Analyzer Tab";
+// impedance_plan.md, Section 5.7, reference [Z2], local copy notes/sources/impedance/zi/).
 void imp_interpolate(const RVec& f_cal, const CVec& values, const RVec& f, bool pchip, CVec* out,
                      std::vector<char>* outside);
 
@@ -189,6 +235,11 @@ ImpResult imp_correct(bool series, const RVec& f, const CVec& h_m, const ImpStep
 // Every quantity of Eq. (27) at the frequencies f for the impedances z: |Z| (ohm), phase (deg), Rs, Xs (ohm), Cs (F),
 // Ls (H), Gp, Bp (S), Cp (F), Lp (H), Rp (ohm), Q = |Xs|/Rs and D = Rs/|Xs|, which take the sign of Rs (negative for a
 // negative resistance, which the flags mark). The quantities are in the order of kImpRepNames.
+// The definitions are Keysight's (Impedance Measurement Handbook, 5950-3000, 10 July 2020, Table 1-2, p. 16): with
+// Z = Rs + j Xs and Y = 1/Z = Gp + j Bp at w = 2 pi f, Ls = Xs / w and Cs = -1 / (w Xs) (from XL = w Ls,
+// XC = -1 / (w Cs)), Cp = Bp / w and Lp = -1 / (w Bp) (from BC = w Cp, BL = -1 / (w Lp)), Rp = 1 / Gp, Q = Xs / Rs,
+// D = Rs / Xs. Here Q and D use |Xs|, so that they are magnitudes for a capacitor as for an inductor
+// (impedance_plan.md, Section 7).
 enum { IMP_REP_COUNT = 13 };
 extern const char* const kImpRepNames[IMP_REP_COUNT];  // abs, phase_deg, rs, xs, cs, ls, gp, bp, cp, lp, rp, q, d
 struct ImpRep {
@@ -263,4 +314,9 @@ double imp_nanmax(const RVec& v);
 // infinities and NaN are written as Python writes them ("inf", "-inf", "nan", "+nan").
 std::string pyfmt(const char* fmt, double v);
 // Python's repr of a float: the shortest text that reads back to the same value ("1000.0", "1e-05", "nan", "inf").
+// CPython's float_repr calls PyOS_double_to_string(v, 'r', 0, Py_DTSF_ADD_DOT_0, NULL) (Objects/floatobject.c at tag
+// v3.13.0, lines 375-389), whose format_float_short (Python/pystrtod.c, same tag, lines 1093-1100 and 1202-1206)
+// switches to the exponent form when the decimal point position decpt satisfies decpt <= -4 or decpt > 16, i.e. a
+// scientific exponent below -4 or of 16 and above, and writes the exponent as "%+.02d" (a sign and at least two
+// digits); PSF licence.
 std::string py_float_repr(double v);

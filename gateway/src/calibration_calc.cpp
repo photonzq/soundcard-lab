@@ -66,6 +66,8 @@ std::vector<std::string> split_lines(const std::string& text) {
 }
 
 // Matches Python's _NUM: r"^\s*[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?"
+// (REW's rule for calibration files: "Only lines which begin with a number are loaded, others are ignored", and
+// "Spaces before values are ignored"; REW help, calfiles.html, local copy notes/sources/rew/betahelp/calfiles.txt.)
 bool starts_with_number(const std::string& line) {
     size_t i = 0;
     const size_t n = line.size();
@@ -78,6 +80,8 @@ bool starts_with_number(const std::string& line) {
 }
 
 // Scans case-insensitive "<keyword><ws>*[:=]?<ws>*([-+]?digits([.,]digits)?)<ws>*dB"
+// (the two sensitivity lines REW's help describes, "Sens Factor =1.2345dB, SERNO: XXXXXXX" and
+// "Sensitivity -12.34 dBFS", calfiles.html; a decimal comma is accepted as well)
 bool scan_labeled_db(const std::string& line, const char* word1, const char* word2, double* out) {
     const std::string low = lower_ascii(line);
     const size_t n = low.size();
@@ -126,6 +130,9 @@ bool scan_labeled_db(const std::string& line, const char* word1, const char* wor
     return false;
 }
 
+// The numbers of a curve's line: with a semicolon on the line, fields split at semicolons and a decimal comma read as
+// a point (the plan's addition for spreadsheet exports, Table 54); otherwise split at commas, tabs and spaces, REW's
+// separators. Reading stops at the first field that is not a number, so a trailing comment is ignored.
 std::vector<double> parse_curve_fields(const std::string& line) {
     std::vector<std::string> parts;
     if (line.find(';') != std::string::npos) {
@@ -161,6 +168,9 @@ std::vector<double> parse_curve_fields(const std::string& line) {
 }
 
 // RFC-4180 CSV parser returning rows of strings.
+// (RFC 4180, Section 2, https://www.rfc-editor.org/rfc/rfc4180: records separated by line breaks, rule 1, here CRLF,
+// CR or LF; a field may be enclosed in double quotes, rule 5, and then may hold commas and line breaks, rule 6; a
+// double quote inside such a field is written twice, rule 7. Blank lines give no row.)
 std::vector<std::vector<std::string>> parse_csv(const std::string& text) {
     std::vector<std::vector<std::string>> rows;
     std::vector<std::string> row;
@@ -251,6 +261,11 @@ struct EqProblem {
     double boost_limit_db = 0.0;
 };
 
+// The realised gain in dB of the sections given by full_p (rows of log10 f0, gain dB, log10 Q) on the grid, relative
+// to its gain at f_cal: each section's H(e^{jw}) = (b0 + b1 z^-1 + b2 z^-2) / (1 + a1 z^-1 + a2 z^-2) with
+// e1 = z^-1 = e^{-jw} and e2 = z^-2 precomputed, multiplied over the sections; the last grid entry is f_cal, whose
+// gain is subtracted so that the fit works on the response normalised as Eq. (80) normalises the target. |H| is
+// floored at 1e-12 (-240 dB) only to keep the logarithm finite; a design choice far below any real response.
 void eq_eval_realised(const EqProblem& prob, const std::vector<double>& full_p, std::vector<double>* realised) {
     const size_t nsec = prob.kinds.size();
     const size_t nfa = prob.e1.size();  // grid_points + 1 (last is f_cal)
@@ -274,6 +289,12 @@ void eq_eval_realised(const EqProblem& prob, const std::vector<double>& full_p, 
     }
 }
 
+// The residuals: weight x (realised - target) in dB at every grid point, and, with a boost limit, a one-sided penalty
+// 10 x max(realised - limit, 0) at every point, which is zero while the response stays under the limit and grows
+// steeply past it, so that the least squares keeps the limit in the realised response
+// (frontend/scm_client/calibration.py, design_equaliser's docstring: "a boost limit, when set, holds in the realised
+// response through a one-sided penalty"). The factor 10 is a design choice. With fixed parameters (a new section
+// fitted alone), the earlier sections' parameters come first.
 void eq_eval_residual(const EqProblem& prob, const std::vector<double>& p, std::vector<double>* res) {
     std::vector<double> full;
     if (prob.fixed.empty()) {
@@ -312,6 +333,17 @@ std::vector<double> eq_fit(const EqProblem& prob, const std::vector<double>& x0,
 // Three all-pass parameterisations share the same palindromic biquad execution (Eq. 60; calibration_file_format.md Eq. 11):
 //   AP_PARAM_S1  : 1st-order Schur/real pole a in (-1, 1): H(z) = (a + z^-1) / (1 + a*z^-1).
 //   AP_PARAM_S2  : 2nd-order Schur lattice (k1, k2) in (-1, 1)^2: a1 = k1*(1 + k2), a2 = k2.
+//                  This is the step-up (Levinson) recursion from reflection coefficients to the direct form: from
+//                  A1(z) = 1 + k1 z^-1, A2(z) = A1(z) + k2 z^-2 A1(1/z) = 1 + k1 (1 + k2) z^-1 + k2 z^-2. The same
+//                  step is the open-source spectrum library's levup (T. Cokelaer, spectrum, tag v0.8.1,
+//                  src/spectrum/levinson.py, lines 278-305, anxt = [acur, 0] + knxt [conj(reversed acur), 1], which
+//                  its docstring credits to P. Stoica, R. Moses, Introduction to Spectral Analysis, Prentice Hall,
+//                  1997, Chapter 3), called by rc2poly (src/spectrum/linear_prediction.py, lines 102-131); BSD
+//                  licence. Why the box (-1, 1)^2: z^2 + a1 z + a2 has both roots inside the unit circle exactly when
+//                  |a2| < 1 and |a1| < 1 + a2 (the product of the roots is a2, and the polynomial must be positive at
+//                  z = 1 and z = -1, 1 + a1 + a2 > 0 and 1 - a1 + a2 > 0); with a2 = k2 and a1 = k1 (1 + k2) the
+//                  second condition is |k1| (1 + k2) < 1 + k2, i.e. |k1| < 1. So every point of the open box is a
+//                  stable section and every stable section is a point of it, which lets the fit use plain bounds.
 //   AP_PARAM_CB2 : 2nd-order Audio EQ Cookbook "APF" Q-form in (log10 f0, log10 Q):
 //                  R. Bristow-Johnson, "Cookbook formulae for audio equalizer biquad filter coefficients", ed. R. Toy,
 //                  W3C Working Group Note, 8 June 2021, section "APF: All-Pass Filter"
@@ -339,6 +371,10 @@ Biquad ap_param_to_biquad(int pkind, const double* p, double fs, int* out_bq_kin
 
 int ap_param_count(int pkind) { return pkind == AP_PARAM_S1 ? 1 : 2; }
 
+// The bounds of one all-pass section's parameters. S1 and S2: (-0.9999, 0.9999), the open box of stable sections
+// (above) closed a hair inside, so that no pole reaches the unit circle (the margin is a design choice). CB2: f0 from
+// 5 Hz to 0.49 fs and Q from 0.05 to 20, in log10; design choices (0.49 fs keeps w0 below pi, where sin w0 and so
+// alpha vanish).
 void ap_section_bounds(int pkind, double fs, std::vector<double>* lo, std::vector<double>* hi) {
     if (pkind == AP_PARAM_S1) {
         lo->push_back(-0.9999);
@@ -356,6 +392,8 @@ void ap_section_bounds(int pkind, double fs, std::vector<double>* lo, std::vecto
     }
 }
 
+// The phase fit's problem. eps_rad, the tolerance in radians that scales the residuals (1 degree until the caller
+// sets it from phase_tol_deg); fs 48 kHz is only the default before the caller sets it.
 struct ApProblem {
     double fs = 48000.0;
     double eps_rad = kPi / 180.0;
@@ -369,6 +407,13 @@ struct ApProblem {
     std::vector<std::complex<double>> e1, e2;
 };
 
+// The residuals of the phase fit. The all-pass cascade H_ap should bring the residual phase phi_res to the reference
+// delayed by the common delay d (samples, phase -d w at w = 2 pi f / fs): phi_res + arg H_ap = phi_ref - d w, i.e.
+// arg H_ap = delta - d w with delta = phi_ref - phi_res. So u = H_ap e^{j (d w - delta)} should be 1, and since
+// |H_ap| = 1, u = e^{j e} with e the phase error. The residual pair (Re u - 1, Im u) has the norm
+// |e^{j e} - 1| = 2 |sin(e / 2)|, about |e| for a small error, and, unlike the angle itself, no jump at e = +-pi, so
+// the least squares sees a smooth function. Divided by eps_rad (and times the point's weight) it is 1 at the
+// tolerance.
 void ap_eval_residual(const ApProblem& prob, const std::vector<double>& x, std::vector<double>* res) {
     const double d_common = prob.free_delay ? x[0] : prob.fixed_delay;
     size_t off = prob.free_delay ? 1 : 0;
@@ -406,6 +451,8 @@ std::vector<double> ap_fit(const ApProblem& prob, const std::vector<double>& x0,
     return res.x;
 }
 
+// The fit's phase errors in degrees, arg u at every point: the largest magnitude, and the rms weighted by the squared
+// weights, sqrt(sum w^2 e^2 / sum w^2), the same weighting the least squares applies to the residuals.
 void ap_measure_errors(const ApProblem& prob, const std::vector<double>& x, std::vector<double>* err_deg,
                        double* max_deg, double* rms_deg, double* out_delay) {
     const double d_common = prob.free_delay ? x[0] : prob.fixed_delay;
@@ -451,6 +498,10 @@ struct ApPairProblem {
     std::vector<std::complex<double>> e1, e2;
 };
 
+// The paired fit's residuals: two cascades H_a and H_b, one per channel, should make the two compensated phases equal,
+// phi_res_a + arg H_a = phi_res_b + arg H_b, i.e. arg H_a - arg H_b = delta = phi_res_b - phi_res_a. As |H_b| = 1,
+// conj(H_b) = 1 / H_b, so u = H_a conj(H_b) e^{-j delta} = e^{j e} with e the difference's error; residuals as in
+// ap_eval_residual. No common delay enters: a delay shared by both channels cancels in their difference.
 void ap_pair_eval(const ApPairProblem& prob, const std::vector<double>& x, std::vector<double>* res,
                   double* out_max_deg = nullptr, double* out_rms_deg = nullptr) {
     const size_t m = prob.delta_rad.size();
@@ -500,6 +551,7 @@ void ap_pair_cb(const std::vector<double>& x, std::vector<double>* r, void* user
 
 // ---- conversions ----------------------------------------------------------------------------------------------------
 
+// Eqs. (76) to (79), derived in calibration_calc.h: a full-scale sine reads K / sqrt(2) V rms.
 double cal_dbv_offset(double k) { return 20.0 * std::log10(k / std::sqrt(2.0)); }
 double cal_dbu_offset(double k) { return cal_dbv_offset(k) - 20.0 * std::log10(kCalDbuRef); }
 double cal_k_output(double v_dmm, double a_fs) { return std::sqrt(2.0) * v_dmm / a_fs; }
@@ -616,6 +668,7 @@ bool cal_read_factors(const std::string& text, std::vector<CalFactorRow>* out, s
                 *err = "invalid fs_sine_vrms";
                 return false;
             }
+            // REW's quantity, the rms voltage of a full-scale sine, K / sqrt(2) (plan Table 54), so K = sqrt(2) V_rms.
             k = std::sqrt(2.0) * vrms;
         } else {
             *err = "each row needs k_v_per_fs or fs_sine_vrms";
@@ -718,6 +771,9 @@ std::string cal_write_spl(const std::vector<CalSplRow>& rows) {
 
 // ---- equaliser target & Audio EQ Cookbook biquads -------------------------------------------------------------------
 
+// The curve's gain at f: linear in log10 f between its points and held at its end values outside them (np_interp, the
+// port of np.interp; frontend/scm_client/calibration.py, curve_db_at). Gain keeps the logarithmic frequency axis
+// (plan Section 29.4: "Gain retains its logarithmic frequency grid"), while the phase is interpolated in Hz below.
 std::vector<double> cal_curve_db_at(const std::vector<CalCurvePoint>& points, const std::vector<double>& f) {
     std::vector<double> fp(points.size()), gp(points.size()), lf(f.size());
     for (size_t i = 0; i < points.size(); ++i) {
@@ -747,6 +803,10 @@ std::vector<double> cal_target_db(const std::vector<CalCurvePoint>& points, cons
     std::vector<double> t(f.size());
     for (size_t i = 0; i < f.size(); ++i) t[i] = -(at_f[i] - at_cal);
 
+    // Beyond the curve's range the taper w = 0.5 (1 + cos(pi u)) with u the distance outside the range in octaves over
+    // taper_octaves, clipped to [0, 1]: w = 1 at the edge, falling smoothly (zero slope at both ends) to 0 at
+    // taper_octaves outside (frontend/scm_client/calibration.py, target_db: "tapered to 0 dB over a third of an octave
+    // (raised cosine)"); the third of an octave is a design choice.
     if (range_rule == "taper" && !points.empty()) {
         const double l_lo = std::log2(points.front().freq_hz);
         const double l_hi = std::log2(points.back().freq_hz);
@@ -780,6 +840,7 @@ Biquad cal_biquad_allpass(double f0, double q, double fs) {
     const double w0 = 2.0 * kPi * f0 / fs;
     const double c = std::cos(w0);
     const double s = std::sin(w0);
+    // Q floored at 1e-6 only so that a Q of 0 cannot divide by zero (a guard; the fit's bounds keep Q >= 0.05).
     const double alpha = s / (2.0 * std::max(q, 1e-6));
     const double b0 = 1.0 - alpha;
     const double b1 = -2.0 * c;
@@ -788,6 +849,8 @@ Biquad cal_biquad_allpass(double f0, double q, double fs) {
     return Biquad{{b0 / d0, b1 / d0, b2 / d0, 1.0, b1 / d0, b0 / d0}};
 }
 
+// r is clamped to [0, 0.999999] so that the poles stay strictly inside the unit circle (the margin is a design
+// choice; the header derives the section).
 Biquad cal_biquad_allpass_pole(double f0, double r, double fs) {
     const double rr = std::max(0.0, std::min(r, 0.999999));
     const double w0 = 2.0 * kPi * f0 / fs;
@@ -796,6 +859,8 @@ Biquad cal_biquad_allpass_pole(double f0, double r, double fs) {
     return Biquad{{a2, a1, 1.0, 1.0, a1, a2}};
 }
 
+// a clamped to (-1, 1) by 1e-6 so that the pole at z = -a stays inside the unit circle (a design choice of margin).
+// Stored as a biquad with b2 = a2 = 0: (a + z^-1 + 0 z^-2) / (1 + a z^-1 + 0 z^-2).
 Biquad cal_biquad_allpass1(double a) {
     const double ac = std::max(-0.999999, std::min(a, 0.999999));
     return Biquad{{ac, 1.0, 0.0, 1.0, ac, 0.0}};
@@ -807,6 +872,11 @@ std::vector<double> cal_curve_unwrapped_rad_at(const std::vector<CalCurvePoint>&
         if (!p.has_phase || !std::isfinite(p.phase_deg)) return {};
     // Delay is linear in Hz. Interpolation in log Hz bends even a pure delay and makes the
     // phase fitter spend all-pass sections trying to correct the interpolation error.
+    // The phase is unwrapped first by the shortest step between neighbours, step - 360 round(step / 360), np.unwrap's
+    // rule with its default discontinuity of pi (but for a step of exactly 180 degrees); it is right only while the
+    // true step between two
+    // points stays below 180 degrees (plan Section 29.4, "Space points closely enough to keep the true phase step
+    // below 180 degrees").
     std::vector<double> fp(points.size()), pp(points.size());
     for (size_t i = 0; i < points.size(); ++i) {
         fp[i] = points[i].freq_hz;
@@ -823,6 +893,11 @@ std::vector<double> cal_curve_unwrapped_rad_at(const std::vector<CalCurvePoint>&
     return out;
 }
 
+// The Audio EQ Cookbook's peakingEQ, lowShelf and highShelf (W3C Working Group Note, 8 June 2021, Section 2; the
+// reference is in calibration_calc.h): A = 10^(dBgain/40), w0 = 2 pi f0 / fs, alpha = sin(w0) / (2 Q), and for the
+// shelves the note's "handy intermediate variable" 2 sqrt(A) alpha (r below). Each set of coefficients is the note's,
+// term for term; the last line divides by a0 (here d0) as its normalised form does. The other kind (high shelf) is
+// the else branch.
 Biquad cal_biquad(int kind, double f0, double gain_db, double q, double fs) {
     const double a = std::pow(10.0, gain_db / 40.0);
     const double w0 = 2.0 * kPi * f0 / fs;
@@ -865,6 +940,8 @@ void cal_response(const std::vector<Biquad>& sos, const double* f, size_t n, dou
     sosfreqz(sos, f, n, fs, out);
 }
 
+// The largest pole radius over the sections: the roots of z^2 + a1 z + a2, the denominator 1 + a1 z^-1 + a2 z^-2
+// multiplied by z^2.
 double cal_max_pole_radius(const std::vector<Biquad>& sos) {
     double r = 0.0;
     for (const Biquad& s : sos) {
@@ -877,6 +954,18 @@ double cal_max_pole_radius(const std::vector<Biquad>& sos) {
 namespace {
 
 // Initializes Schur k1, k2 pairs for an order-(2*n_ap) Thiran all-pass approximating delay D.
+// The Thiran all-pass of order N with maximally flat group delay D at dc has the denominator coefficients
+//   a_k = (-1)^k C(N, k) prod_{n=0}^{N} (D - N + n) / (D - N + k + n),  k = 0 .. N,
+// as J. O. Smith III gives them (Physical Audio Signal Processing, W3K Publishing, 2010, ISBN 978-0-9745607-2-4,
+// online edition, "Thiran Allpass Interpolators",
+// https://ccrma.stanford.edu/~jos/pasp/Thiran_Allpass_Interpolators.html, with his Matlab function on the page
+// "Thiran Allpass Interpolation in Matlab", which the loops below follow), his reference [501]: J.-P. Thiran,
+// "Recursive digital filters with maximally flat group delay", IEEE Trans. Circuit Theory 18(6), 659-664 (1971),
+// https://doi.org/10.1109/TCT.1971.1083363. Smith notes that stability is guaranteed for a sufficiently large D,
+// with the rule of thumb D about equal to the order; the floor D >= N - 0.35 keeps the seed in that region and is a
+// design choice. The roots of A(z) are then split into conjugate pairs (and pairs of
+// real roots), each pair's quadratic 1 + a1 z^-1 + a2 z^-2 turned back into the lattice's (k1, k2) by inverting the
+// step-up recursion: k2 = a2, k1 = a1 / (1 + k2). These are only the seeds of the fit.
 bool thiran_schur_pairs(int n_ap, double D, std::vector<double>* out_pairs) {
     const int order = 2 * n_ap;
     if (order <= 0) return false;
@@ -889,6 +978,7 @@ bool thiran_schur_pairs(int n_ap, double D, std::vector<double>* out_pairs) {
         for (int n = 0; n <= order; ++n) {
             const double num = d_eff - order + n;
             const double d = d_eff - order + k + n;
+            // a factor D - N + k + n at (or within rounding of) zero would divide by zero: no seed (a guard)
             if (std::fabs(d) < 1e-12) return false;
             prod *= num / d;
         }
@@ -897,6 +987,9 @@ bool thiran_schur_pairs(int n_ap, double D, std::vector<double>* out_pairs) {
     const auto roots = poly_roots(den);
     std::vector<std::complex<double>> pos;
     std::vector<double> reals;
+    // A root at radius 0.995 or more is pulled in to 0.99, so that the seed starts well inside the lattice's box;
+    // roots with |Im| <= 1e-7 count as real, the others are kept by their upper-half-plane member (the conjugate is
+    // implied). The three numbers are design choices.
     for (const auto& r : roots) {
         std::complex<double> z = r;
         const double mag = std::abs(z);
@@ -905,6 +998,8 @@ bool thiran_schur_pairs(int n_ap, double D, std::vector<double>* out_pairs) {
         else if (std::fabs(z.imag()) <= 1e-7) reals.push_back(z.real());
     }
     out_pairs->clear();
+    // A conjugate pair z, z* gives (1 - z q)(1 - z* q) = 1 - 2 Re(z) q + |z|^2 q^2 with q = z^-1; two real roots r1, r2
+    // give 1 - (r1 + r2) q + r1 r2 q^2. (k1, k2) are clamped to +-0.999 (a design choice) inside the fit's bounds.
     for (const auto& z : pos) {
         const double a1 = -2.0 * z.real();
         const double a2 = std::norm(z);
@@ -935,6 +1030,7 @@ void ap_make_bounds(const std::vector<int>& pkinds, bool free_delay, double d_ma
     for (int pk : pkinds) ap_section_bounds(pk, fs, lo, hi);
 }
 
+// A candidate design; 1e9 degrees stands for "no fit yet", larger than any error a fit can report.
 struct ApCandidate {
     std::vector<int> pkinds;
     std::vector<double> x;
@@ -963,6 +1059,8 @@ bool cal_design_allpass_phase(const std::vector<double>& f, const std::vector<do
 
     ApProblem prob;
     prob.fs = fs;
+    // The residuals' scale: the tolerance, at least 0.05 degree (a design choice) so that a tolerance of 0 does not
+    // divide by zero.
     prob.eps_rad = std::max(phase_tol_deg, 0.05) * (kPi / 180.0);
     prob.free_delay = !std::isfinite(fixed_common_delay_samples);
     prob.fixed_delay = prob.free_delay ? 0.0 : std::max(0.0, fixed_common_delay_samples);
@@ -990,6 +1088,12 @@ bool cal_design_allpass_phase(const std::vector<double>& f, const std::vector<do
     }
 
     // Linear regression of unwrapped delta vs w_norm to remove integer 2*pi wrap offset and estimate bulk delay.
+    // Weighted least squares of the line delta = phi0 + slope w with weights W = weight^2: the normal equations
+    //   [sum W, sum W w; sum W w, sum W w^2] [phi0; slope] = [sum W delta; sum W w delta]
+    // give slope = (sum W sum W w delta - sum W w sum W delta) / det and phi0 = (sum W delta - slope sum W w) / sum W,
+    // det = sum W sum W w^2 - (sum W w)^2 (det <= 1e-18 means all w alike: no slope, a guard). The slope is the bulk
+    // delay in samples (a phase of d w at w = 2 pi f / fs); the intercept phi0 rounded to a multiple of 2 pi is the
+    // wrap offset that the unwrapped curves may carry, and is taken out of delta.
     double sw = 0.0, sw2 = 0.0, sd = 0.0, swd = 0.0, wt = 0.0;
     for (size_t k = 0; k < m; ++k) {
         const double wk = prob.weight[k] * prob.weight[k];
@@ -1006,6 +1110,10 @@ bool cal_design_allpass_phase(const std::vector<double>& f, const std::vector<do
     for (double& d : prob.delta_rad) d -= wrap_shift;
 
     // Peak local group delay across smoothed segments (ignoring very low-f tiny dw noise) for non-linear curves.
+    // The local delay d delta / d w (samples) from differences over two grid steps, taken only where those span at
+    // least 0.02 rad (0.02 fs / (2 pi), 153 Hz at 48 kHz), where a small dw would turn phase noise into large delays;
+    // 0.02 is a design choice. The common delay's upper bound d_max = max(32, peak + 16) samples leaves room above
+    // the steepest local delay; 32 and 16 are design choices.
     double gd_peak = std::max(0.0, slope);
     for (size_t k = 2; k < m; ++k) {
         const double dw = prob.w_norm[k] - prob.w_norm[k - 2];
@@ -1028,6 +1136,10 @@ bool cal_design_allpass_phase(const std::vector<double>& f, const std::vector<do
     };
 
     // Candidate 0: zero all-pass sections (pure common delay when free_delay).
+    // The evaluation budgets of the fits below (60, 100, 120, 160 and 200 evaluations of lsq_trf), the seeds and the
+    // order in which candidates are tried are design choices of this search, which tries the cheapest designs first and
+    // keeps the best; plan Section 29.4 describes the stage, and Section 29.4's check (a 0.2-sample skew at 48 kHz
+    // brought from 30 degrees to about 0.075 degree with a 1-degree tolerance) is its test.
     ApCandidate best;
     {
         std::vector<double> x0;
@@ -1057,6 +1169,11 @@ bool cal_design_allpass_phase(const std::vector<double>& f, const std::vector<do
     };
 
     // Track 1-section candidates: 1x AP1, 1x Schur AP2, 1x Cookbook AP2.
+    // The first-order seed: a section whose dc delay is d_need samples has a = (1 - d) / (1 + d) (J. O. Smith III,
+    // Physical Audio Signal Processing, online edition, "First-Order Allpass Interpolation", eta = (1 - Delta) /
+    // (1 + Delta), from its Eq. (4.3)). d_need is half a sample with a free delay, else what the fixed delay asks
+    // beyond the bulk slope, at least 0.05 sample; a is held within +-0.95. The other seeds (delays of slope + 0.1
+    // with a = 0, slope + 1 with a = -0.5) spread the start; all these numbers are design choices.
     ApCandidate c_1sec;
     {
         const double d_need = std::max(0.05, (prob.free_delay ? 0.5 : (prob.fixed_delay - slope)));
@@ -1080,6 +1197,9 @@ bool cal_design_allpass_phase(const std::vector<double>& f, const std::vector<do
     if (best.max_deg <= phase_tol_deg || max_ap_sections == 1) {
         if (max_ap_sections == 1 && best.max_deg > phase_tol_deg) {
             // Also try 1x S2 and 1x CB2 when restricted to 1 biquad.
+            // (D2 = 1.65 samples is the second-order Thiran seed at the floor N - 0.35 with N = 2; with a fixed delay,
+            // the delay asked beyond the slope, at least 0.4 sample. The Cookbook section starts at the worst
+            // frequency with Q = 0.707, about 1/sqrt(2). Design choices.)
             std::vector<double> pairs;
             const double D2 = prob.free_delay ? 1.65 : std::max(0.4, prob.fixed_delay - slope);
             thiran_schur_pairs(1, D2, &pairs);
@@ -1135,6 +1255,9 @@ bool cal_design_allpass_phase(const std::vector<double>& f, const std::vector<do
     }
 
     // Track A: Thiran-seeded multi-section Schur AP2 ladder for broadband fractional delay.
+    // Up to 6 second-order sections (a Thiran filter of order 12), each ladder seeded with the Thiran delay 2 ns - 0.35
+    // (the floor of thiran_schur_pairs) or, with a fixed delay, the delay asked beyond the slope, skipped when that is
+    // more than half a sample below the order. 6, 0.35 and 0.5 are design choices.
     if (best.max_deg > phase_tol_deg && max_ap_sections >= 2) {
         const int max_schur = std::min(max_ap_sections, 6);
         for (int ns = 2; ns <= max_schur; ++ns) {
@@ -1157,6 +1280,9 @@ bool cal_design_allpass_phase(const std::vector<double>& f, const std::vector<do
     }
 
     // Track B: Greedy refinement adding AP_PARAM_CB2 (and AP_PARAM_S2 near Nyquist) until tolerance or stall.
+    // Each step adds a Cookbook section at the worst frequency with Q = 1 (log10 1 = 0) and, where that frequency lies
+    // above 0.1 fs, also tries a Schur section started at (0, 0); a step that improves the largest error by less than
+    // 0.5 % counts as a stall, and two stalls end the search. 1, 0.1 fs, 0.995 and 2 are design choices.
     if (best.max_deg > phase_tol_deg) {
         ApCandidate cur = best;
         int stall = 0;
@@ -1224,6 +1350,7 @@ bool cal_design_matched_allpass_pair(const std::vector<double>& f, const std::ve
 
     ApPairProblem prob;
     prob.fs = fs;
+    // as in cal_design_allpass_phase: the tolerance, at least 0.05 degree (a design choice)
     prob.eps_rad = std::max(phase_tol_deg, 0.05) * (kPi / 180.0);
     for (size_t i = 0; i < f.size(); ++i) {
         if (!(weight[i] > 0.0)) continue;
@@ -1252,6 +1379,9 @@ bool cal_design_matched_allpass_pair(const std::vector<double>& f, const std::ve
         {{AP_PARAM_CB2}, {AP_PARAM_CB2}, true},
     };
 
+    // The Cookbook pair's seed frequency: where the two channels' phases differ most, held within 10 Hz to 0.45 fs
+    // (1 kHz if no point is weighted); the Schur topologies start at (0, 0), a section with its poles at the origin,
+    // a pure delay. These seeds, the list of topologies and the budget of 200 evaluations are design choices.
     double f_seed = 1000.0;
     {
         double best_d = -1.0;
@@ -1336,6 +1466,9 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
     const bool do_mag = (mode != "phase");
     const bool do_phase = (mode == "gain_phase" || mode == "phase");
 
+    // The fit's grid: grid_points frequencies (160 by default, cal_design_equaliser's callers and the Python port)
+    // spaced logarithmically from 10 Hz to 0.45 fs (frontend/scm_client/calibration.py, design_equaliser: "on a
+    // log-frequency grid from 10 Hz to 0.45 fs"); the two ends are design choices.
     const std::vector<double> f = np_geomspace(10.0, 0.45 * fs, grid_points);
     const std::vector<double> t = cal_target_db(points, f, f_cal, range_rule, boost_limit_db);
     const double p_lo = points.front().freq_hz;
@@ -1355,6 +1488,8 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
     std::vector<int> kinds_mag;
     if (do_mag) {
         // Two sections are held back for the all-pass stage, except for a reference that matches itself.
+        // (Plan Section 130.3 describes the self-matching reference. Two sections, and holding them back only when at
+        // least six are available, so that the gain fit keeps four or more, are design choices.)
         const bool hold_back = do_phase && !opts.ref_is_self && max_sections >= 6;
         const int mag_cap = hold_back ? max_sections - 2 : max_sections;
         CalEqualiserDesign stage1;
@@ -1363,6 +1498,9 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
             return false;
         }
         // Run existing magnitude fit using the existing solver logic.
+        // Weight 1 inside the curve's range and 0.3 outside it, where "the target is a rule, not data"
+        // (frontend/scm_client/calibration.py, design_equaliser; plan Section 29.8: outside the range the target "is
+        // fitted with a lower weight and not counted"); 0.3 is a design choice.
         std::vector<double> weight(f.size());
         for (size_t i = 0; i < f.size(); ++i) weight[i] = inside[i] ? 1.0 : 0.3;
 
@@ -1385,6 +1523,9 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
             prob.e2[f.size()] = prob.e1[f.size()] * prob.e1[f.size()];
         }
 
+        // Each section's parameters (log10 f0, gain in dB, log10 Q) bounded to f0 from 10 Hz to 0.49 fs, gain within
+        // +-30 dB and Q from 0.2 to 20 (frontend/scm_client/calibration.py, design_equaliser, bounds); design choices.
+        // f0 is fitted in log10 so that a step means the same ratio at 20 Hz as at 20 kHz, Q likewise.
         const double lo_f = std::log10(10.0), hi_f = std::log10(0.49 * fs);
         const double lo_q = std::log10(0.2), hi_q = std::log10(20.0);
         auto make_bounds = [&](size_t nsec, std::vector<double>* lo, std::vector<double>* hi) {
@@ -1411,6 +1552,13 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
             return wmax;
         };
 
+        // The start: a low shelf at the curve's lowest point (at least 20 Hz) and a high shelf at its highest (at most
+        // 0.4 fs), each with the target's end value (held within +-29 dB, inside the +-30 dB bounds) and Q = 0.707,
+        // about 1/sqrt(2); fitted with at most 200 evaluations. Then peaking sections are added one at a time at the
+        // grid point of largest weighted error, started with the gain that cancels that error and Q = 2, fitted alone
+        // (60 evaluations) and then with all sections together (40), while the largest error inside the range exceeds
+        // the tolerance and sections remain (the Python docstring: "Each new section is fitted alone first, then all
+        // sections together with a short budget"). These numbers are design choices of the Python port.
         prob.kinds = {CAL_BQ_LOW_SHELF, CAL_BQ_HIGH_SHELF};
         std::vector<double> p = {
             std::log10(std::max(p_lo, 20.0)), std::max(-29.0, std::min(29.0, t.front())), std::log10(0.707),
@@ -1454,6 +1602,8 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
             sos_mag[s] = cal_biquad(prob.kinds[s], std::pow(10.0, p[3 * s]), p[3 * s + 1], std::pow(10.0, p[3 * s + 2]),
                                     fs);
         }
+        // Scale the first section's numerator so that the cascade is exactly 0 dB at f_cal, "so the factors and
+        // offsets measured there hold" (frontend/scm_client/calibration.py, design_equaliser; plan Eq. 80).
         std::complex<double> h_cal(1.0, 0.0);
         cal_response(sos_mag, &f_cal, 1, fs, &h_cal);
         const double g_cal = std::abs(h_cal);
@@ -1494,6 +1644,7 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
                 if (err) *err = "the phase curve is outside the fitting range";
                 return false;
             }
+            // at least 120 points (a design choice), logarithmically spaced
             const std::vector<double> fp = np_geomspace(fp_lo, fp_hi, std::max(grid_points, 120));
             const std::vector<double> phi_cp = cal_curve_unwrapped_rad_at(points, fp);
             std::vector<std::complex<double>> hm(fp.size(), {1.0, 0.0});
@@ -1563,6 +1714,7 @@ bool cal_design_equaliser_ex(const std::vector<CalCurvePoint>& points, double fs
     out->realised_deg.resize(f.size());
     double max_err = 0.0;
     for (size_t i = 0; i < f.size(); ++i) {
+        // |H| floored at 1e-300 only to keep the logarithm finite (a guard)
         out->realised_db[i] = 20.0 * std::log10(std::max(std::abs(hf[i]), 1e-300));
         out->realised_deg[i] = cal_wrap_deg(std::arg(hf[i]) * (180.0 / kPi));
         if (!any_inside || inside[i]) max_err = std::max(max_err, std::fabs(out->realised_db[i] - t[i]));
