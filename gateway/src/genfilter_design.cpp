@@ -19,6 +19,7 @@
 #include <numeric>
 
 #include "fft.h"
+#include "filter_design.h"
 
 // pi rounded to double, Python's repr of math.pi and np.pi.
 static const double kPi = 3.141592653589793;
@@ -275,14 +276,6 @@ static std::vector<double> geomspace(double start, double stop, int num) {
     return y;
 }
 
-static double polyval_inc(double x, const double* c, int n) {  // numpy.polynomial.polynomial.polyval: c0 + c1 x + ...
-    // (numpy/polynomial/polynomial.py, lines 755-758, v2.4.6: c0 = c[-1], then c0 = c[-i] + c0 * x, the same products
-    // and sums as r * x + c[i] here, since addition is commutative in IEEE arithmetic.)
-    double r = c[n - 1];
-    for (int i = n - 2; i >= 0; --i) r = r * x + c[i];
-    return r;
-}
-
 static double sixdig(double v) {  // genfilter._sig: float(f"{v:.6g}"), NaN for a value that is not finite
     if (!std::isfinite(v)) return NAN;
     char buf[64];
@@ -534,101 +527,15 @@ void gfd_buttap(int n, std::vector<GfComplex>* p) {  // scipy.signal.buttap
     }
 }
 
-// The zeros of the ordinary Bessel polynomial y_n(x) = sum_k (n + k)! / ((n - k)! k! 2^k) x^k (scipy's _bessel_zeros):
-// the starting points of Campos and Calderon, Aberth's iteration and Newton's on the polynomial (SciPy iterates on the
-// modified Bessel function of the second kind, whose zeros in 1/x are the same), then each made the mean of itself
-// and its conjugate partner, as SciPy does.
-// (SciPy: _campos_zeros, _aberth and _bessel_zeros, _filter_design.py, lines 5130-5230, v1.18.1; the starting points'
-// formulas, the Aberth step and the mirror order of the conjugates are derived in filter_design.cpp, campos_zeros and
-// bessel_zeros.) This routine differs from filter_design.cpp's and from SciPy's in three ways: the Aberth sweep moves
-// each estimate at once, so that later estimates of the same sweep see it (Gauss-Seidel order), where SciPy moves all
-// of them after the sweep; its test |alpha| <= 1e-15 max(1, |x|) is relative for |x| > 1 where SciPy's is absolute;
-// and the Newton polish evaluates y_n in plain double, where filter_design.cpp uses double-double. The last limits the
-// accuracy of the zeros to the rounding of y_n near them: a Python transcription of this routine, run against 40-digit
-// roots of y_n (mpmath), left relative errors up to 2.2e-16 for n <= 3, 5.6e-16 for n = 4 and 5, 3.1e-15 for n = 6,
-// 7.2e-15 for n = 7 and 2.5e-14 for n = 8, so for the higher orders the poles here can differ from SciPy's by more
-// than the last bit. The limits 1e-15 (SciPy's tol) and 50 iterations (SciPy's maxiter, also newton's default) are
-// SciPy's values (lines 5155 and 5221; _zeros_py.py, line 122).
-static std::vector<GfComplex> bessel_zeros(int n) {
-    std::vector<GfComplex> x(n);
-    if (n == 1) {
-        x[0] = GfComplex(-1.0, 0.0);
-    } else {
-        const double cs[] = {0, 0, 2, 0, -3, 1};
-        const double c3[] = {16, -8};
-        const double c2[] = {-24, -12, 12};
-        const double c1[] = {8, 24, -12, -2};
-        const double c0[] = {0, -6, 0, 5, -1};
-        const double cr[] = {0, 0, 2, 1};
-        const double ca1[] = {-6, -6};
-        double nn = n;
-        double s = polyval_inc(nn, cs, 6);
-        double b3 = polyval_inc(nn, c3, 2) / s, b2 = polyval_inc(nn, c2, 3) / s, b1 = polyval_inc(nn, c1, 4) / s;
-        double b0 = polyval_inc(nn, c0, 5) / s;
-        double r = polyval_inc(nn, cr, 4);
-        double a1 = polyval_inc(nn, ca1, 2) / r, a2 = 6 / r;
-        for (int k = 1; k <= n; ++k) {
-            double kk = k;
-            double xr = (a2 * kk + a1) * kk;
-            double yi = ((b3 * kk + b2) * kk + b1) * kk + b0;
-            x[k - 1] = GfComplex(xr, yi);
-        }
-    }
-    // the polynomial's coefficients, lowest first
-    // (c_k = (n + k)! / ((n - k)! k! 2^k), computed exactly up to n = 9 as filter_design.cpp, bessel_coeffs, shows.)
-    std::vector<double> c(n + 1);
-    for (int k = 0; k <= n; ++k) {
-        double v = 1.0;
-        for (int j = n - k + 1; j <= n + k; ++j) v *= j;  // (n + k)! / (n - k)!
-        for (int j = 2; j <= k; ++j) v /= j;
-        v /= std::ldexp(1.0, k);
-        c[k] = v;
-    }
-    auto eval = [&](GfComplex z, GfComplex* dp) {
-        GfComplex pv(c[n], 0.0), dv(0.0, 0.0);
-        for (int k = n - 1; k >= 0; --k) {
-            dv = dv * z + pv;
-            pv = pv * z + c[k];
-        }
-        *dp = dv;
-        return pv;
-    };
-    if (n > 1) {
-        for (int it = 0; it < 50; ++it) {  // Aberth-Ehrlich
-            std::vector<GfComplex> alpha(n);
-            bool small = true;
-            for (int k = 0; k < n; ++k) {
-                GfComplex dp;
-                GfComplex pv = eval(x[k], &dp);
-                alpha[k] = -pv / dp;
-                if (std::abs(alpha[k]) > 1e-15 * std::max(1.0, std::abs(x[k]))) small = false;
-            }
-            for (int k = 0; k < n; ++k) {
-                GfComplex beta(0.0, 0.0);
-                for (int j = 0; j < n; ++j)
-                    if (j != k) beta += 1.0 / (x[k] - x[j]);
-                x[k] += alpha[k] / (1.0 + alpha[k] * beta);
-            }
-            if (small) break;
-        }
-    }
-    for (int k = 0; k < n; ++k) {  // Newton's method on each zero
-        for (int it = 0; it < 50; ++it) {
-            GfComplex dp;
-            GfComplex pv = eval(x[k], &dp);
-            if (pv == GfComplex(0.0, 0.0) || dp == GfComplex(0.0, 0.0)) break;
-            GfComplex step = pv / dp;
-            x[k] -= step;
-            if (std::abs(step) <= 1e-15) break;
-        }
-    }
-    std::vector<GfComplex> out(n);
-    for (int k = 0; k < n; ++k) {
-        GfComplex partner = std::conj(x[n - 1 - k]);
-        out[k] = GfComplex((x[k].real() + partner.real()) / 2, (x[k].imag() + partner.imag()) / 2);
-    }
-    return out;
-}
+// The zeros of the ordinary Bessel polynomial y_n come from filter_design.cpp's bessel_polynomial_zeros
+// (filter_design.h): the starting points of Campos and Calderon, the Aberth-Ehrlich iteration and a Newton polish in
+// which y_n is evaluated in double-double, then each zero made the mean of itself and its conjugate partner, as SciPy
+// does (SciPy: _campos_zeros, _aberth and _bessel_zeros, _filter_design.py, lines 5130-5230, v1.18.1; filter_design.cpp
+// derives each step). This file used to repeat that routine with the Newton polish in plain double, which limits the
+// zeros to the rounding of y_n near them: a Python transcription of that routine, run against 40-digit roots of y_n
+// (mpmath), left relative errors up to 2.2e-16 for n <= 3, 5.6e-16 for n = 4 and 5, 3.1e-15 for n = 6, 7.2e-15 for
+// n = 7 and 2.5e-14 for n = 8, where the double-double polish ends at the zeros' double values. Both prototypes, the
+// input filter's (filter_design.cpp, besselap_mag) and this one, now start from the same zeros.
 
 struct NormData {
     const std::vector<GfComplex>* p;
@@ -653,7 +560,14 @@ void gfd_besselap_mag(int n, std::vector<GfComplex>* p, double* k) {  // scipy.s
         *k = 1.0;
         return;
     }
-    std::vector<GfComplex> z = bessel_zeros(n);
+    std::vector<GfComplex> z;
+    if (!bessel_polynomial_zeros(n, &z)) {
+        // An order outside 1 to 16 (n < 0 or n > 16; the designs ask for 1 to 8, kIfMaxOrder) or a failed root
+        // finding: no poles and a gain that is not a number, so that whatever is built from it is not finite either
+        // and cannot pass for a filter (before, a negative n made a vector of negative size).
+        *k = NAN;
+        return;
+    }
     for (const GfComplex& zi : z) p->push_back(1.0 / zi);
     double a_last = 1.0;  // (2n)! / n! / 2^n
     for (int j = n + 1; j <= 2 * n; ++j) a_last *= j;
@@ -989,8 +903,9 @@ std::vector<GfRow> gfd_step_invariant_bessel(int order, double fa, double fs) {
     double T = 1.0 / fs;
     std::vector<GfRow> rows;
     // The relative tolerance 1e-12 that tells a real pole from a complex one is input_filter.py's, a design choice; the
-    // Bessel poles come from bessel_zeros with exact conjugates and an imaginary part of exactly 0 for the real pole
-    // of an odd order, so any tolerance far above rounding and far below the poles' spread works.
+    // Bessel poles come from bessel_polynomial_zeros (filter_design.cpp) with exact conjugates and an imaginary part
+    // of exactly 0 for the real pole of an odd order, so any tolerance far above rounding and far below the poles'
+    // spread works.
     for (size_t i = 0; i < p.size(); ++i) {
         GfComplex pi = p[i];
         if (pi.imag() < -1e-12 * std::abs(pi)) continue;  // the pair is made from its partner with positive imaginary part

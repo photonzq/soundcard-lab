@@ -189,7 +189,8 @@ double gfd_max_pole(const std::vector<GfRow>& rows);  // input_filter._max_pole
 // SciPy's analog prototypes and designs, in zeros, poles and gain.
 // (scipy/signal/_filter_design.py at tag v1.18.1: buttap lines 4652-4686, besselap lines 5261-5376; the same
 // algorithms as filter_design.cpp's buttap and besselap_mag, which give the derivations, written a second time here
-// with some differences that genfilter_design.cpp, bessel_zeros, lists.)
+// in NumPy's order of operations; the Bessel polynomial's zeros themselves are filter_design.cpp's,
+// bessel_polynomial_zeros, as genfilter_design.cpp says above gfd_besselap_mag.)
 void gfd_buttap(int n, std::vector<GfComplex>* p);
 void gfd_besselap_mag(int n, std::vector<GfComplex>* p, double* k);
 // scipy.signal.butter / bessel(norm="mag") of a digital low-pass or high-pass at fc (Hz), output="sos".

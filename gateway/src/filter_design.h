@@ -59,10 +59,15 @@ cplx cdiv(cplx a, cplx b);
 // besselap lines 5261-5376, lp2lp_zpk 3013-3086, lp2hp_zpk 3089-3171, lp2bp_zpk 3174-3272, bilinear_zpk 2926-3010,
 // zpk2sos 1487-1798.
 Zpk buttap(int n);                    // Butterworth, cutoff 1 rad/s
-// besselap_mag supports orders 0 to 16 only: its polynomial helpers in filter_design.cpp hold the coefficients in a
-// fixed array of 17 values, and nothing here checks the order against that size. The coefficients are exact in double
-// precision up to order 9 (filter_design.cpp, bessel_coeffs); every caller asks for order 8 at most.
+// besselap_mag supports orders 0 to 16 only and returns false for any other: its polynomial helpers in
+// filter_design.cpp hold the coefficients in a fixed array of 17 values (kBesselMaxOrder + 1), and bessel_zeros refuses
+// a larger order before they are filled. The coefficients are exact in double precision up to order 9
+// (filter_design.cpp, bessel_coeffs); every caller asks for order 8 at most.
 bool besselap_mag(int n, Zpk* out);   // Bessel with norm="mag": -3 dB at 1 rad/s; false if the root finding fails
+// The n zeros of the ordinary Bessel polynomial y_n, in the order besselap_mag takes them (its poles are their
+// reciprocals), polished in double-double and with every conjugate pair exact; false for an order outside 1 to 16 or
+// if the root finding fails. genfilter_design.cpp's besselap uses it too.
+bool bessel_polynomial_zeros(int n, std::vector<cplx>* out);
 Zpk lp2lp_zpk(const Zpk& in, double wo);
 Zpk lp2hp_zpk(const Zpk& in, double wo);
 Zpk lp2bp_zpk(const Zpk& in, double wo, double bw);  // band-pass of centre wo and width bw (rad/s)

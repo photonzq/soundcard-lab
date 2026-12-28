@@ -151,8 +151,13 @@ static std::vector<cplx> campos_zeros(int n) {
 // step is exact: the largest intermediate product is (n + j)! / (n - j)! at j = n, that is (2n)!, which stays below
 // 2^53 = 9.007e15 up to n = 9 (18! = 6.402e15; 20! = 2.43e18 for n = 10), every partial quotient
 // (n + j)! / ((n - j)! m!) for m <= j is a whole number (a product of 2j consecutive integers is divisible by (2j)!,
-// hence by m!), and the final division by 2^j only shifts the exponent. The coefficient array c of the callers has
-// 17 entries, so n must not exceed 16; the inputs to this file stay at 8 or below (the input filter's kFilterMaxOrder).
+// hence by m!), and the final division by 2^j only shifts the exponent. The callers hold c in an array of
+// kBesselMaxOrder + 1 entries, and bessel_zeros, through which every call comes, refuses an order above
+// kBesselMaxOrder, so nothing is written past the array's end. 16 is the array's size less one, a design choice well
+// above the orders asked for (at most 8, the input filter's kFilterMaxOrder and the generator filters' kIfMaxOrder);
+// from order 10 on the coefficients are no longer exact, as said above.
+static const int kBesselMaxOrder = 16;
+
 static void bessel_coeffs(int n, double* c) {
     for (int j = 0; j <= n; ++j) {
         double v = 1.0;
@@ -167,7 +172,7 @@ static void bessel_coeffs(int n, double* c) {
 // p_{j-1} = p_j x + c_{j-1} and its derivative d_{j-1} = d_j x + p_j, which is the derivative of the first recurrence
 // by the product rule (the standard scheme for Newton's method on a polynomial).
 static void bessel_y(int n, cplx x, cplx* f, cplx* fp) {
-    double c[17] = {};
+    double c[kBesselMaxOrder + 1] = {};
     bessel_coeffs(n, c);
     cplx p(c[n], 0.0), d(0.0, 0.0);
     for (int j = n - 1; j >= 0; --j) {
@@ -218,7 +223,7 @@ static DD dd_mul(DD a, double b) {
 }
 
 static cplx bessel_y_dd(int n, cplx x) {
-    double c[17] = {};
+    double c[kBesselMaxOrder + 1] = {};
     bessel_coeffs(n, c);
     DD pr = {c[n], 0.0}, pi = {0.0, 0.0};
     const double xr = x.real(), xi = x.imag();
@@ -232,6 +237,9 @@ static cplx bessel_y_dd(int n, cplx x) {
 }
 
 static bool bessel_zeros(int n, std::vector<cplx>* out) {
+    // an order the coefficient arrays of bessel_y and bessel_y_dd cannot hold, or none at all, is refused (the check
+    // that keeps them within their kBesselMaxOrder + 1 entries; see bessel_coeffs)
+    if (n < 1 || n > kBesselMaxOrder) return false;
     std::vector<cplx> x = campos_zeros(n);
     const size_t N = x.size();
     // Aberth-Ehrlich simultaneous root-finding iteration (O. Aberth, "Iteration Methods for Finding all Zeros of a
@@ -313,6 +321,10 @@ static bool bessel_zeros(int n, std::vector<cplx>* out) {
     *out = y;
     return true;
 }
+
+// The same zeros for genfilter_design.cpp's besselap (filter_design.h), so that both prototypes use the zeros polished
+// in double-double rather than a second, less accurate polish.
+bool bessel_polynomial_zeros(int n, std::vector<cplx>* out) { return bessel_zeros(n, out); }
 
 bool besselap_mag(int n, Zpk* out) {
     out->z.clear();
