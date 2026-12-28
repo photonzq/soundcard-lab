@@ -33,6 +33,11 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # libasound stay shared, as every distribution has them (glibc: the oldest the package supports is the one it was
     # built on).
     string(APPEND CMAKE_EXE_LINKER_FLAGS " -static-libstdc++ -static-libgcc")
+    # Every function and datum in a section of its own, and the linker dropping what nothing reaches, as MSVC's /Gy
+    # and /OPT:REF do for the Windows build (framework_plan.md, Section 43.3, item 4); the libraries built before
+    # (FFTW, HDF5, zlib-ng) lose their objects that nothing reaches.
+    add_compile_options(-ffunction-sections -fdata-sections)
+    add_link_options(LINKER:--gc-sections)
 endif()
 
 # No path of the build computer in the programs: the gateway finds the pages beside itself (gateway/src/main.cpp).

@@ -2234,6 +2234,11 @@ Each fix is committed on its own, and its row in Table 6 of race_audit.md says w
 | `launcher_size/launcher_link_map.sh` | The launcher linked again by the package build folder's own command with GNU ld's map, and the map's reasons for taking each member of the engine's libraries and the number of FFTW members taken. Run on the Linux build machine; argument: the package build folder. | Printed |
 | `launcher_size/launcher_gc_sections.sh` | The launcher alone built with `-ffunction-sections -fdata-sections` and `-Wl,--gc-sections` in a folder of its own, its stripped size and its symbols by library. Arguments: the source tree, the build folder, `launcher_symbols.py`. | Printed |
 | `launcher_size/launcher_size_note.py` | Section 43.3, item 4, Table 84's row and these rows. Run from the repository root. | Historical |
+| `launcher_size/split_engine_base.py` | `engine_base` split from `engine_platform` (`engine/CMakeLists.txt`), the launcher on it (`launcher/CMakeLists.txt`), `engine_dir.cpp` without `engine_host.h`, and the Linux package's `-ffunction-sections -fdata-sections` and `--gc-sections` (root `CMakeLists.txt`). Argument: the tree (default the repository root). | Historical |
+| `launcher_size/test_split_linux.sh` | On the Linux build machine: the launcher with the split alone (size, symbols by library, link map), then the whole change (package, the programs' sizes beside a package given, every check that needs no sound card, `package_check_linux.py`). Arguments: the two trees, the work folder, the package to compare. | Printed |
+| `launcher_size/test_split_windows.cmd` | The package built on Windows with the split, `platform_checks` and `layout_dump` built, `platform_checks` run, the launcher's version and size. Arguments: the tree, the build folder, the log folder. | Printed |
+| `launcher_size/launcher_libstdcxx.py` | What libstdc++ and libgcc give the launcher, by purpose (std::string, the demangler, exception handling, new and delete, streams). Run on the Linux build machine; argument: the build folder. | Printed |
+| `launcher_size/split_notes.py` | Section 43 (opening, item 4, Table 84, 43.4), BUILDING.md's compiler settings and these rows. Run from the repository root. | Historical |
 
 ## The pages' files compressed by gzip (`page_gzip/`, plan Section 43.3, item 2)
 

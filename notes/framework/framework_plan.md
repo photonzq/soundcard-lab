@@ -8564,9 +8564,10 @@ save little where it counts and add a tool to the pipeline, while three other ch
 browser keeps and asks for again only when they change, a compressed download of the pages over the network, and a
 better-compressed archive. Section 43.1 states what the package and the pages weigh and how they are served now, Section
 43.2 what minifying would save and cost, Section 43.3 what would help more, and Section 43.4 lists the decisions, which
-are the user's. Three of them have been made since: the pages' caching and their compression by gzip were built (Section
-43.3, items 1 and 2) and the debug files are an option (item 5); the scripts stay as they are, not minified. The numbers
-come from `scripts_archive/web_release_numbers.py`, `web_parse_time.js` and `fig_release_web.py`.
+are the user's. Four of them have been made since: the pages' caching and their compression by gzip were built (Section
+43.3, items 1 and 2), the Linux package's unused sections are dropped with the launcher freed of the engine's processing
+core (item 4), and the debug files are an option (item 5); the scripts stay as they are, not minified. The numbers come
+from `scripts_archive/web_release_numbers.py`, `web_parse_time.js` and `fig_release_web.py`.
 
 ### 43.1 What the package and the pages weigh
 
@@ -8715,7 +8716,25 @@ or network.
    (`launcher_gc_sections.sh`, only the launcher, from main f39d7f63), the Linux launcher is 187 KB stripped, without a
    warning: FFTW gone, libstdc++ 60 KB, the launcher's own code the same. Linking the launcher against the three objects
    it uses, without `engine_core`, would end the chain too. What `--gc-sections` saves in the engine, the gateway and
-   the recorder, which do call FFTW, is still to measure, and so is whether the checks pass with it.
+   the recorder, which do call FFTW, is still to measure, and so is whether the checks pass with it. Built, as the user
+   chose: the chain cut at its origin, and the unused sections dropped as well. The platform layer is split
+   (`engine/CMakeLists.txt`): `engine_base` holds the platform files, the shared memory, the engine directory and the
+   crash report, which call nothing of `engine_core` or of the engine host (by `nm` of their objects), and links no
+   `engine_core`; `engine_platform` keeps the engine host on `engine_base` and `engine_core`, so that the engine, its
+   diagnostics and the Android build take what they took. The launcher links `engine_base` alone, and `engine_dir.cpp`
+   no longer includes `engine_host.h`, which it never used. The package build on Linux compiles with
+   `-ffunction-sections -fdata-sections` and links with `--gc-sections` (the root `CMakeLists.txt`). The split alone
+   takes the Linux launcher from 3.68 MB to 257 KB stripped, no member of FFTW in it
+   (`scripts_archive/launcher_size/test_split_linux.sh`); with the unused sections dropped too, against the package of
+   main f39d7f63, the launcher is 183 KB, the engine 3.31 MB in place of 4.53 MB (27 % less), the gateway 11.93 MB in
+   place of 12.22 MB (2 %), the recorder 556 KB in place of 998 KB (44 %), `fft_wisdom` 2.40 MB in place of 3.62 MB (34
+   %), and the archive 9.42 MB in place of 12.11 MB (22 %), built without a warning; every engine diagnostic and gateway
+   check that needs no sound card passes (63 programs), and `package_check_linux.py` passes every case. The Windows
+   launcher is unchanged at 243 712 bytes, MSVC having dropped that code already, and `platform_checks` passes
+   (`test_split_windows.cmd`). `std::string` stays in the launcher: after the split it takes 7 KB of the 106 KB that
+   libstdc++ and libgcc give it, 0.4 KB with the unused sections dropped (`launcher_libstdcxx.py`), while the demangler
+   that the default terminate handler uses for an uncaught exception's type takes 47 KB and the exception handling 27
+   KB, the C++ runtime's own in every program.
 5. **Symbols kept, not shipped.** The package carries no debug information. Building it with `/Zi` and `/DEBUG` (with
    `/OPT:REF` and `/OPT:ICF` then given explicitly, since `/DEBUG` turns them off) or with `-g`, and keeping the PDB
    files or the separated debug files beside each release outside the archive, would let a crash dump that a user sends
@@ -8755,10 +8774,10 @@ NaN can silently vanish.
 
 ### 43.4 Decisions left to the user
 
-Table 84 lists the decisions with their cases and consequences. Three have been made: the pages' caching, built for
-every build (Section 43.3, item 1), their compression by gzip in a gateway with zlib-ng (item 2), and the debug symbols,
-an option off by default (item 5). The others stand as they are: the scripts not minified, the archives as they are and
-the linking as it is.
+Table 84 lists the decisions with their cases and consequences. Four have been made: the pages' caching, built for every
+build (Section 43.3, item 1), their compression by gzip in a gateway with zlib-ng (item 2), the unused sections dropped
+on Linux with the launcher freed of the processing core (item 4), and the debug symbols, an option off by default (item
+5). The others stand as they are: the scripts not minified, the archives as they are, and no link-time optimisation.
 
 *Table 84. The decisions of optimising the release package, with their cases.*
 
@@ -8779,6 +8798,7 @@ the linking as it is.
 | Linking | As now | |
 | | Unused sections dropped on Linux | The launcher 3.67 MB to 187 KB stripped (measured, item 4); the other programs by an amount to measure |
 | | Link-time optimisation on both | Smaller and possibly faster programs, a longer build; gains to measure |
+| | Unused sections dropped on Linux, the launcher linking `engine_base` without the processing core (built; the user's choice) | The Linux archive 9.42 MB in place of 12.11 MB; the launcher 183 KB in place of 3.68 MB, the engine 27 %, the recorder 44 % and `fft_wisdom` 34 % smaller, the gateway 2 %; every check passes |
 | Debug symbols | None built, the Linux programs stripped, as now | A crash dump cannot be read; a crash report's module and offset name a function only while the build folder keeps the unstripped programs |
 | | Built, kept beside each release, not shipped | A crash dump can be read; the package unchanged |
 | | An option, off by default, on with the package scripts' `--debug-files` (the user's choice) | As the first case until it is turned on, then as the second; a longer build |

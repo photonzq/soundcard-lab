@@ -196,15 +196,18 @@ presets `linux-debug` (and `linux-tsan` for the engine) build the same into fold
 `linux-clang-release` with LLVM's clang and lld ("A build with LLVM" below).
 
 **Compiler settings.** The release presets take CMake's release flags: `/O2 /Ob2` with MSVC, its highest general
-optimisation (MSVC has no higher level), and `-O3` with gcc and Clang, with the projects' warning flags. Nothing
-beyond that is set: no whole-program optimisation (`/GL` with `/LTCG`, or `-flto`), no instruction set beyond the
-processor family's baseline (SSE2 on x86-64, so no `/arch:AVX2` or `-march=native`), and no relaxed floating point
-(`/fp:fast`, `-ffast-math`). The reasons are measured: in the performance review (`notes/framework/performance_review.md`)
-the engine took 1 to 5 % of a core and the gateway 1.3 to 4 % across the pages and loads measured, while the browser
-drawing the pages took 60 to 185 %, which no compiler setting of these programs changes. A newer instruction set
-would stop the programs on processors without it, relaxed floating point would change measured values and the checks'
-reference data, and whole-program optimisation lengthens every build for little on such loads. A setting is worth
-trying only where a profile shows these programs' own processor time to matter, and then measured before and after.
+optimisation (MSVC has no higher level), and `-O3` with gcc and Clang, with the projects' warning flags. Nothing beyond
+that is set: no whole-program optimisation (`/GL` with `/LTCG`, or `-flto`), no instruction set beyond the processor
+family's baseline (SSE2 on x86-64, so no `/arch:AVX2` or `-march=native`), and no relaxed floating point (`/fp:fast`,
+`-ffast-math`). The reasons are measured: in the performance review (`notes/framework/performance_review.md`) the engine
+took 1 to 5 % of a core and the gateway 1.3 to 4 % across the pages and loads measured, while the browser drawing the
+pages took 60 to 185 %, which no compiler setting of these programs changes. A newer instruction set would stop the
+programs on processors without it, relaxed floating point would change measured values and the checks' reference data,
+and whole-program optimisation lengthens every build for little on such loads. A setting is worth trying only where a
+profile shows these programs' own processor time to matter, and then measured before and after. The package build on
+Linux (the root `CMakeLists.txt`) adds `-ffunction-sections -fdata-sections` and the linker's `--gc-sections`, so that
+the linker drops the functions and data that nothing reaches, as MSVC's `/OPT:REF` does on Windows: the Linux archive is
+22 % smaller with it (`notes/framework/framework_plan.md`, Section 43.3, item 4).
 
 The gateway builds HDF5 exports when CMake finds HDF5's C library and builds without them otherwise
 (`gateway/README.md`, "HDF5 exports").

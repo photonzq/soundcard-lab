@@ -160,25 +160,30 @@ else()
 endif()
 target_link_libraries(engine_core PUBLIC Threads::Threads)
 
-# The platform layer (framework plan, Section 37.3): the names' prefix, the clocks, the console's stop and the shared
-# memory (platform.h, shm.h), and the engine host and directory built on them.
+# The platform layer (framework plan, Section 37.3), in two parts. engine_base: the names' prefix, the clocks, the
+# console's stop and the shared memory (platform.h, shm.h), the engine directory (engine_dir.h) and the crash report
+# (crash_report.h), which call nothing of the processing core; the launcher links it alone, so that it takes nothing of
+# engine_core or of the FFT library behind it (framework_plan.md, Section 43.3, item 4). engine_platform: the engine
+# host (engine_host.h), on engine_base and engine_core.
 if(WIN32)
-    add_library(engine_platform STATIC src/platform_win.cpp src/shm_win.cpp src/engine_host.cpp src/engine_dir.cpp
-                src/crash_report.cpp)
-    target_link_libraries(engine_platform PUBLIC engine_core ole32 dbghelp)
+    add_library(engine_base STATIC src/platform_win.cpp src/shm_win.cpp src/engine_dir.cpp src/crash_report.cpp)
+    # ole32: COM for the threads (platform_win.cpp); dbghelp: the crash report's stack walk
+    target_link_libraries(engine_base PUBLIC ole32 dbghelp)
 elseif(ANDROID)
     # Android (framework_plan.md, Sections 159.9 and 159.10): bionic has no POSIX shared-memory objects and no separate
     # librt, so the mappings are ASharedMemory regions (shm_android.cpp, libandroid); the crash report names each
     # frame's module through dladdr (libdl).
-    add_library(engine_platform STATIC src/platform_posix.cpp src/shm_android.cpp src/engine_host.cpp
-                src/engine_dir.cpp src/crash_report.cpp)
-    target_link_libraries(engine_platform PUBLIC engine_core android ${CMAKE_DL_LIBS})
+    add_library(engine_base STATIC src/platform_posix.cpp src/shm_android.cpp src/engine_dir.cpp src/crash_report.cpp)
+    target_link_libraries(engine_base PUBLIC android ${CMAKE_DL_LIBS})
 else()
-    add_library(engine_platform STATIC src/platform_posix.cpp src/shm_posix.cpp src/engine_host.cpp src/engine_dir.cpp
-                src/crash_report.cpp)
+    add_library(engine_base STATIC src/platform_posix.cpp src/shm_posix.cpp src/engine_dir.cpp src/crash_report.cpp)
     # shm_open lives in librt with glibc before 2.34 and in libc since; linking rt is harmless on both.
-    target_link_libraries(engine_platform PUBLIC engine_core rt)
+    target_link_libraries(engine_base PUBLIC rt)
 endif()
+target_include_directories(engine_base PUBLIC src)
+target_link_libraries(engine_base PUBLIC Threads::Threads)  # pthread_sigmask (platform_posix.cpp)
+add_library(engine_platform STATIC src/engine_host.cpp)
+target_link_libraries(engine_platform PUBLIC engine_base engine_core)
 
 # The Windows audio layer: WASAPI devices, streams and the endpoints' enhancements.
 if(WIN32)

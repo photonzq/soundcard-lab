@@ -8,7 +8,6 @@
 #include <sys/mman.h>
 #endif
 
-#include "engine_host.h"
 #include "platform.h"
 #include "seqlock.h"
 
