@@ -478,8 +478,7 @@ E.
 
 ## 8. The user's choices
 
-The user answered M1 to M8 as follows; M9 to M12 are asked next. Each line states the choice and what it means for the
-manual.
+The user answered M1 to M12 as follows. Each line states the choice and what it means for the manual.
 
 - The manual is Markdown in the notes' own form, built by pandoc to a PDF and to HTML (M1c).
 - It is one book of four parts (M2a).
@@ -495,3 +494,11 @@ manual.
 - Windows, Linux and Android share one text, with a marked paragraph where they differ (M7a); the Android topics of
   Section 7 join Chapter 1 and the chapters they concern as such paragraphs, not a chapter of their own.
 - The manual is written page by page, each page's chapter of Part II with its chapters of Part III (M8b).
+- The manual is kept current in the same change as the feature, as the notes are (M9a): the session that lands a feature
+  also updates its section of the manual and, by M4a, the page's bubble.
+- This repository holds the manual's source; its HTML is planned for a separate repository published on github.io (M10,
+  the user's own answer). The PDF, which the answer does not name, is built locally and kept out of git until the user
+  says otherwise. The separate repository is the user's to create, and each upload of the HTML to it is a publication
+  that gets the pre-publication sweep, as the pushes of this repository do.
+- The first chapters written are the main page's: Chapter 5 with Chapters 19 and 21 (M11a).
+- The screenshots are taken in the light theme, the pages' default (M12a).
