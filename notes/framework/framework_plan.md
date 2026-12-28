@@ -47449,3 +47449,52 @@ The cases left to the user:
   while the subtraction is on the window's Bottom takes an entry of its own at the same 5th percentile (sent with the
   context, in the window's units), not kept across reloads, and the entry chosen before comes back when the
   subtraction stops. WB2 is proposed, for the same reason as B2: the levels the subtraction uncovers are shown.
+
+### 172.8 The 3D waterfall's subtraction as built, on the rows' codes
+
+The user chose S1, R2 and WB2 of Section 172.7: the window follows the main page's spectrogram switch, the slices
+already in its stack stay as they came when the subtraction starts or stops, and its Bottom takes the main page's level
+at the background's 5th percentile while it subtracts.
+
+**The main page** (`app.js`). `wfBg` says whether the rows handed to the window are to be less the background: while
+the spectrogram's subtraction is on and its background belongs to the rows' FFT length, bin width, channel and window
+(the spectrogram's own test, `bgSgKey`), it gives the text that names the background, as the spectrogram's picture
+names it, and "" otherwise. `forwardWaterfall` (each frame of rows as it comes) and `postWaterfallSlices` (the slices
+the window asks for from the kept rows) then hand over the rows' 16-bit codes less the background, turned into dB:
+the live rows by `BgSub.subtractCodes`, rows sent as floats being coded first as `sgAddRows` codes them (`sgCode`), and
+the kept rows through `sgRowCodes`, which the 2D drawing calls. Each message carries `bg`, and the context `bgBottom`,
+the value of the main page's Bottom entry at the background's 5th percentile (Section 172.6), `null` while nothing is
+subtracted.
+
+**Why on the codes.** The design of Section 172.7 subtracted on the rows' dB levels (`BgSub.subtractLevels`). Those
+levels reach the window as 32-bit floats, while the background holds each bin's power in 64-bit floats from the codes
+it was measured from. Where a bin equals the background the two then differ by the floats' rounding, and the
+subtraction leaves a residue instead of the floor. `residue_float32.js` (scripts archive, `bg_subtract/`) measured it:
+for coded rows, 7 682 of the 16 001 codes from −160 to 0 dB leave a positive residue, at most 57.7 dB below the
+background; for rows sent as floats, about half of 200 000 random levels leave one, at most 29.4 dB below it and
+33.7 dB on average. Subtracted on the codes, as the 2D spectrogram is, a bin equal to the background gives the code
+−32768 (−327.68 dB, a kept row's floor), and the 3D stack holds what the 2D plot shows, code for code. The floor is
+therefore −327.68 dB, not the −300 dBFS that Section 172.7 named.
+
+**The window** (`waterfall.js`, `waterfall.html`). Each slice keeps whether it came subtracted (`sub`). `bgText` gives
+the last background's text where every slice held came so, and adds "in k of n slices" where the stack holds both
+(the user's R2), "" where none did. A mark "background subtracted" in the plot's heading shows while any slice held
+came so, its whole text as its title, its room kept while hidden; the line under Clear ends with the text, and a
+picture of the plot gives it on its Shown line (`captureInfo`); the mark itself is left out of the picture's heading
+line (`data-capture="off"`), which would repeat it. While `bgBottom` is a number, Bottom takes an entry of its own at
+it, marked `data-transient` so that `header.js` keeps the entry chosen before across reloads, and chosen whenever the
+value changes; once it is `null` the entry goes, and the one chosen before comes back if the background's was still
+chosen (a typed value among them, put back in the list). The plot's information bubble says so.
+
+**Its checks.** `waterfall_page_check.js` gained 12 checks: two rows that came subtracted marked and the older slices
+not, the text with "in 2 of 4 slices", the mark and its title, the line under Clear, the picture's Shown line, Bottom's
+transient entry at −127; the stack filled with 20 subtracted slices giving the text alone; the subtraction stopped,
+the new slice raw, "in 19 of 20 slices" and Bottom's earlier entry back; and once every subtracted slice has left, no
+text and the mark hidden. `bg_subtract_check.py` gained 9 in a headless Edge, against a stand-in window: raw rows while
+the switch is off; with it pressed, the tone 10 dB above the background at −61.920 dBFS against −61.921 by Eq. (568), a
+bin equal to the background at −327.68 dB, every bin the code the 2D spectrogram draws for the same row (largest
+difference 0), the background named and Bottom's entry −124 sent; the slices asked for subtracted the same way; and raw
+rows again once the switch is released. Both passed, as did the other Node checks, `waterfall_render_check.py` and
+`wf_gl_render_check.py`. `header_row_render_check.py` fails on every page at a width of 1280 ("with a status message the
+summary's text is not cut"), and fails the same way on the frontend as committed at 7aa2edbf, before this work and the
+picture's text of Section 170.9; it is not caused by them. Not tried with an engine and a sound card.

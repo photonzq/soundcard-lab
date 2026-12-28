@@ -10,6 +10,10 @@ hands them):
   not stored across reloads, the picture's Shown line naming the subtraction, and the switch released giving the
   earlier Bottom back;
 - the gear's dialog: open for the plot, its line saying what is held, Escape shutting it;
+- the rows handed to the 3D waterfall window (Section 172.7), to a stand-in window: raw while the switch is off;
+  with it pressed, the live rows and the slices asked for less the background, code for code as the 2D
+  spectrogram draws them, the tone by Eq. (568), the background named and Bottom's entry sent; raw again once
+  it is released;
 - the spectrum: a background measured from 0.3 s of frames, the frame drawn less the background (the floor where
   they are equal, Eq. (568) at a tone), Bottom's entry, the picture's Shown line;
 - no exception in the page.
@@ -121,6 +125,59 @@ async def spectrogram(cdp, mode):
     check("  the picture without it", not any("background subtracted" in ln for ln in pic["lines"]), pic["lines"])
 
 
+# A stand-in for the 3D waterfall window (framework_plan.md, Section 172.7): counted as open (hidden, so that no hello
+# is needed), keeping the messages the page posts to it.
+WF_STUB = """(() => { window.__wf = []; wfWin = {closed: false, postMessage: m => window.__wf.push(m)};
+  wfHidden = true; wfHelloAt = performance.now(); return wfOpen(); })()"""
+TONE_ROW = "(j, i) => i === 500 ? __steady(j, i) + 10 : __steady(j, i)"
+HAND_WF = f"(() => {{ const b = __mk(1, {TONE_ROW}); sgAddRows(b); forwardWaterfall(b); return true; }})()"
+# the last message to the window: its newest row at the tone's bin and at a bin equal to the background, how far its
+# codes lie from the 2D spectrogram's newest row as drawn (sgCodeAt), and the main page's Bottom entry
+WF_LAST = """(() => { const m = __wf.at(-1), o = (m.rows - 1) * m.bins, slot = (sg.head - 1 + sg.cap) % sg.cap;
+  let worst = 0;
+  for (let i = 0; i < m.bins; i++)
+    worst = Math.max(worst, Math.abs(Math.round(m.data[o + i] * 100) - sgCodeAt(slot, i)));
+  const e = [...document.getElementById('sg-bottom').options].find(o => o.dataset.bg);
+  return {history: m.history, seq: m.seq, rows: m.rows, bg: m.bg, bgBottom: m.bgBottom, tone: m.data[o + 500],
+          flat: m.data[o + 400], worst, entry: e ? e.value : null}; })()"""
+
+
+async def waterfall(cdp):
+    print("the rows handed to the 3D waterfall window (framework_plan.md, Section 172.7)")
+    ok = await cdp.js(WF_STUB)
+    check("a stand-in window counted as open", ok is True, ok)
+    L = STEADY(500)
+    exact = 10 * math.log10(10 ** ((L + 10) / 10) - 10 ** (L / 10))
+    await cdp.js(HAND_WF)
+    r = await cdp.js(WF_LAST)
+    check("the subtraction off: the row as it came, nothing named, no Bottom entry sent",
+          r["bg"] == "" and r["bgBottom"] is None and abs(r["tone"] - (L + 10)) <= 1e-4, r)
+    await cdp.js("document.getElementById('sg-bg').click(), true")
+    await cdp.js(HAND_WF)
+    r = await cdp.js(WF_LAST)
+    check(f"the switch pressed: the tone 10 dB above the background as Eq. (568) gives ({exact:.3f} dBFS, +- 0.02 dB)",
+          abs(r["tone"] - exact) <= 0.02, r)
+    check("  a bin equal to the background at a kept row's floor, the code -32768 (-327.68 dB)",
+          abs(r["flat"] + 327.68) < 1e-3, r)
+    check("  every bin the code the 2D spectrogram draws for the same row (sgCodeAt; largest difference 0)",
+          r["worst"] == 0, r)
+    check("  the background named as the spectrogram's picture names it",
+          r["bg"].startswith("background subtracted (mean of 0.5 s, measured at"), r)
+    check("  Bottom's entry sent: the main page's at the background's 5th percentile",
+          r["entry"] is not None and r["bgBottom"] == float(r["entry"]), r)
+    await cdp.js("postWaterfallSlices(4, 1, 7), true")
+    r = await cdp.js(WF_LAST)
+    check("the slices the window asks for (history) subtracted as well, the newest the tone's row",
+          r["history"] and r["seq"] == 7 and r["rows"] == 4 and abs(r["tone"] - exact) <= 0.02 and
+          abs(r["flat"] + 327.68) < 1e-3 and r["worst"] == 0 and r["bg"].startswith("background subtracted"), r)
+    await cdp.js("document.getElementById('sg-bg').click(), true")
+    await cdp.js(HAND_WF)
+    r = await cdp.js(WF_LAST)
+    check("the switch released: raw rows again, nothing named, no Bottom entry sent",
+          r["bg"] == "" and r["bgBottom"] is None and abs(r["tone"] - (L + 10)) <= 1e-4, r)
+    await cdp.js("(() => { wfWin = null; wfHidden = false; wfHelloAt = -Infinity; return true; })()")
+
+
 async def dialog(cdp):
     print("the gear's dialog")
     await cdp.js("document.getElementById('sg-bg-gear').click(), true")
@@ -214,6 +271,7 @@ async def run():
             await cdp.js(sg.SETUP)
             await spectrogram(cdp, "2d")
             await dialog(cdp)
+            await waterfall(cdp)
             await spectrogram(cdp, "webgl")
             await spectrum(cdp)
             check("no exception in the page", not cdp.exceptions, cdp.exceptions[:3])

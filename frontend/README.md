@@ -942,7 +942,9 @@ of other settings), the axes, each logarithmic or linear (linear levels by plan 
 labels), the Ranges panel's x, y and z (the slices of plan Eq. 302, typed levels kept in Top's and Bottom's lists,
 Auto), the geometry of plan Eqs. (295) and (296), and the drawing calls of design B: the picture copied one step toward
 the front, the slice that comes to the back drawn behind what is there with `destination-over`, its stroke and then its
-fill, and every slice drawn again after a change, after N slices and when the slices stop. No browser is used.
+fill, and every slice drawn again after a change, after N slices and when the slices stop; and the background subtracted
+on the main page (framework plan, Section 172.8): each slice's mark, the text with the slices it holds, the heading's
+mark, the line under Clear, the picture's line and Bottom's entry. No browser is used.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\waterfall_render_check.py
@@ -1005,7 +1007,8 @@ correction, the subtraction on levels and on the rows' codes and its table again
 and on simulated noise the median's store and the residue's scatter of Eq. (569). The second serves the pages without
 an engine or a gateway and drives the main page in a headless Edge: the spectrogram in 2D and by WebGL and the
 spectrum, each with a background measured from stand-in rows or frames, the switch, the levels drawn, Bottom's entry,
-the dialog and the picture's line.
+the dialog and the picture's line; and the rows handed to a stand-in 3D waterfall window, subtracted code for code as
+the 2D spectrogram draws them while the switch is pressed, raw otherwise.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\spectrum_margin_render_check.py

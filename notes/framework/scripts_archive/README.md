@@ -3756,6 +3756,10 @@ Plan Section 172, a design with its cases for the user: Eqs. (568) and (569), Ta
 | `bg_subtract/vector_log_probe.ps1` | The same with MSVC: the vectoriser's report and the calls in the assembly for the loop as written, branch-free, and log10, log and fmax alone. Argument: `-Dir`, a scratch folder. | Probed |
 | `bg_subtract/review_vector_log.py` | The paragraph on vectorised logarithms and these rows; committed with `../dsp_comments/commit_paths.py`. Argument: the repository's root. | Historical |
 | `bg_subtract/plan_172_7_waterfall.py` | Section 172.7: the 3D waterfall does not subtract the background (forwardWaterfall and postWaterfallSlices send raw rows), the design proposed and the cases S, R and WB; this row. Argument: the repository's root. | Historical |
+| `bg_subtract/notes_172_8.py` | Section 172.8, the 3D waterfall's subtraction as built; interfaces.md Sections 35.2 and 9.16; the frontend README's paragraphs of the two checks; these rows. Argument: the repository's root. | Historical |
+| `bg_subtract/residue_float32.js` | Section 172.8: the residue a bin equal to the background leaves when rows of 32-bit float dB levels are subtracted against the background's 64-bit powers, for coded rows (every code from -160 to 0 dB) and rows sent as floats (200 000 random levels). Run with node, no argument. | Historical |
+| `bg_subtract/waterfall_html_172_7.py` | The waterfall window's heading mark "background subtracted" and its information bubble's item (Section 172.8). Argument: the repository's root. | Historical |
+| `bg_subtract/edits_172_8.py` | The three small edits made by hand-run scripts for Section 172.8: app.js using sgCode and wfBg throughout, waterfall_page_check.js filling the stack to N slices, bg_subtract_check.py calling its waterfall test; kept as they ran. | Historical |
 
 ## The engine's dB conversion timed (`vector_log/`)
 

@@ -42,7 +42,16 @@
 //                    rows follows a break; and {type: "scm-wf-context", and the context} at each hello that wants no
 //                    slices. The context: rate, off and shift (the level offset from dBFS and the shift of the scale's
 //                    ends, as the main page's spectrogram has them, sgScale), unit, fLo and fHi (its lowest and highest
-//                    frequency; 0 for the default ends), fftWindow (the window's name) and held (the display held).
+//                    frequency; 0 for the default ends), fftWindow (the window's name) and held (the display held);
+//                    bg, the text naming the background subtracted from the rows, "" for raw rows, and bgBottom, the
+//                    main page's Bottom entry at the background's 5th percentile while it subtracts, null otherwise.
+//
+// The background (framework_plan.md, Section 172.7): while the main page's spectrogram subtracts its background, the
+// rows come subtracted (the user's S1). Each slice keeps whether it came so (sub); the slices already in the stack when
+// the subtraction starts or stops stay as they came (R2), so that the stack can hold both: the heading's mark, the line
+// under Clear and a picture of the plot say in how many of the slices held it is subtracted. While it is subtracted,
+// Bottom takes an entry of its own at the main page's (WB2), not kept across reloads, and the entry chosen before comes
+// back when it stops, if the background's is still chosen.
 
 const $ = id => document.getElementById(id);
 // This window has no connection of its own: the header writes the gateway's status from its own (header.js).
@@ -56,7 +65,11 @@ const requestDraw = ScmDisplay.scheduler(["wf"], () => draw());
 
 let context = null;     // the newest context from the main page (above)
 let src = null;         // the rows' settings: {bins, dx, rowInterval, channel}
-let slices = [];        // newest first: {data (Float32Array of bins, dBFS), brk (a break among its rows)}
+let slices = [];        // newest first: {data (Float32Array of bins, dBFS), brk (a break among its rows), sub (the
+                        // background subtracted from it, Section 172.7)}
+let lastBg = "";        // the text of the last background the rows came less (context.bg), kept after it stops
+let bgPrevBottom = null, bgBottomSet = null;  // Bottom's entry before the background's, and the background's (WB2)
+let bgMarkShown = false;  // the heading's mark shown (showInfo)
 let sinceSlice = 0;     // rows since the newest slice
 let brkSince = false;   // a break among those rows
 let lastSliceAt = -Infinity, lastRowsAt = -Infinity;
@@ -309,8 +322,15 @@ const sliceSeconds = () => (src ? every() * src.rowInterval : 0);
 
 // The side panel's lines: the slices held of N, the time between slices and the stack's span, the slices drawn where Z
 // draws part of the stack, and the angle drawn where whole pixels make it differ from the one chosen by more than half
-// a degree (the whole line in its tooltip, as the panel cuts it); the rows' channel, FFT length and window.
+// a degree (the whole line in its tooltip, as the panel cuts it); the rows' channel, FFT length and window, and the
+// background subtracted (bgText; Section 172.7), which the heading's mark also shows while any slice held has it.
 function showInfo(g) {
+    const bg = bgText(), mark = $("wf-bg-mark");
+    if (bgMarkShown !== !!bg) {  // its room kept while hidden (slot-hidden), so that the heading does not move
+        bgMarkShown = !!bg;
+        mark.classList.toggle("slot-hidden", !bg);
+    }
+    if (mark.title !== bg) mark.title = bg;
     if (!src) { say("wf-info", ""); say("wf-source", ""); return; }
     const dt = sliceSeconds(), t = Engineering.time(Math.max(dt, 1e-9)), n = N();
     const total = (n - 1) * dt, tt = Engineering.time(Math.max(total, 1e-9));
@@ -321,8 +341,10 @@ function showInfo(g) {
         (g && Math.abs(g.angle - asked) > 0.5 ? `; ${g.angle.toFixed(1)}° drawn` : "");
     say("wf-info", text);
     if ($("wf-info").title !== text) $("wf-info").title = text;
-    say("wf-source", `Input ${src.channel + 1}, ${nfftOf(src.bins)}-point FFT` +
-        (context && context.fftWindow ? `, ${context.fftWindow}` : ""));
+    const source = `Input ${src.channel + 1}, ${nfftOf(src.bins)}-point FFT` +
+        (context && context.fftWindow ? `, ${context.fftWindow}` : "") + (bg ? `; ${bg}` : "");
+    say("wf-source", source);
+    if ($("wf-source").title !== source) $("wf-source").title = source;
 }
 
 // The floor of the stack under the picture, and the axes' labels with the slices' times (wf3d.js, Wf3d.drawFloor and
@@ -950,19 +972,69 @@ $("wf-clear").addEventListener("click", () => {  // the stack starts again from 
 
 // ---- the opener -------------------------------------------------------------------------------------------------------
 
-const CONTEXT_KEYS = ["rate", "off", "shift", "unit", "fLo", "fHi", "fftWindow", "held"];
+const CONTEXT_KEYS = ["rate", "off", "shift", "unit", "fLo", "fHi", "fftWindow", "held", "bg", "bgBottom"];
 function takeContext(m) {
     const next = {};
     for (const k of CONTEXT_KEYS) next[k] = m[k];
     if (!(next.rate > 0)) return;
+    next.bg = typeof next.bg === "string" ? next.bg : "";
+    next.bgBottom = Number.isFinite(next.bgBottom) ? next.bgBottom : null;
     // the window opens with the main page's spectrogram Level axis (framework_plan.md, Section 96.11, G2); changed
     // here it stays the window's until the window opens again
     if (!context && (m.laxis === "lin" || m.laxis === "db") && $("wf-laxis").value !== m.laxis) setField($("wf-laxis"), m.laxis);
     const changed = !context || CONTEXT_KEYS.some(k => context[k] !== next[k]);
     if (context && (next.unit !== context.unit || next.shift !== context.shift)) linFrom = 0;  // another linear unit
+    const bottomChanged = (context ? context.bgBottom : null) !== next.bgBottom;
     context = next;
+    if (next.bg) lastBg = next.bg;
+    if (bottomChanged) bgBottom(next.bgBottom);
     if (changed) { relabel(); requestDraw("wf"); }
 }
+
+// Bottom while the background is subtracted (framework_plan.md, Section 172.7, the user's WB2), as the main page's
+// spectrogram's (app.js, bgBottom): an entry of its own at v, the main page's Bottom entry at the background's 5th
+// percentile, in the same list units, chosen whenever v changes; marked data-transient, so that header.js keeps the
+// entry chosen before across reloads. v null: the entry goes, and the one chosen before comes back if the background's
+// was still chosen. Its value carries a decimal ("-127.0") and so never equals one of the list's own steps.
+function bgBottom(v) {
+    const sel = $("wf-bottom");
+    let opt = Array.from(sel.options).find(o => o.dataset && o.dataset.bg);
+    if (v === null) {
+        const restore = bgPrevBottom !== null && sel.value === bgBottomSet;
+        if (opt) opt.remove();
+        // a typed value chosen before went with the change to the background's entry (dropTyped): typedOption puts it
+        // back, and finds one of the list's own steps
+        if (restore) setField(sel, typedOption(sel, parseFloat(bgPrevBottom)));
+        bgPrevBottom = null;
+        bgBottomSet = null;
+        relabel();
+        return;
+    }
+    if (bgPrevBottom === null) bgPrevBottom = sel.value;
+    if (opt) opt.remove();  // placed again in the list's rising order below
+    else {
+        opt = document.createElement("option");
+        opt.dataset.bg = "1";
+        opt.dataset.transient = "1";
+    }
+    opt.value = v.toFixed(1);
+    const after = Array.from(sel.options).find(o => Number(o.value) > v);
+    sel.add(opt, after || null);
+    bgBottomSet = opt.value;
+    relabel();
+    setField(sel, opt.value);
+}
+
+// In how many of the slices held the background is subtracted, with the last background's text (lastBg): "" in none,
+// the text alone in all, and "in k of n slices" after it where the stack holds both (the user's R2).
+function bgText() {
+    const held = slices.slice(0, N()), k = held.reduce((n, s) => n + (s.sub ? 1 : 0), 0);
+    if (!k) return "";
+    const what = lastBg || "background subtracted";
+    return k === held.length ? what : `${what}, in ${k} of ${held.length} slices`;
+}
+// A picture of the plot (capture.js) names it on its Shown line.
+plot.captureInfo = () => ({shown: bgText()});
 
 // No row from the main page for 3 s, or for three row intervals where those are longer: the plot's stale mark.
 const stale = () => performance.now() - lastRowsAt > Math.max(3000, 3000 * src.rowInterval);
@@ -992,7 +1064,7 @@ function takeRows(m) {
         slices = [];
         sliceGen++;
         for (let j = m.rows - 1; j >= 0 && slices.length < N(); j--)
-            slices.push({data: m.data.slice(j * m.bins, (j + 1) * m.bins), brk: (m.flags[j] & 1) !== 0});
+            slices.push({data: m.data.slice(j * m.bins, (j + 1) * m.bins), brk: (m.flags[j] & 1) !== 0, sub: !!m.bg});
         sinceSlice = 0;
         brkSince = false;
         noteKept(geometry(plot));
@@ -1020,7 +1092,7 @@ function takeRows(m) {
     for (let j = 0; j < m.rows; j++) {
         if (m.flags[j] & 1) brkSince = true;
         if (++sinceSlice < every()) continue;
-        added.push({data: m.data.slice(j * m.bins, (j + 1) * m.bins), brk: brkSince});
+        added.push({data: m.data.slice(j * m.bins, (j + 1) * m.bins), brk: brkSince, sub: !!m.bg});
         sinceSlice = 0;
         brkSince = false;
     }

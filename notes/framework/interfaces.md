@@ -3213,7 +3213,8 @@ Section 172):
   `data-transient` is not kept across reloads by `header.js`.
 - *What follows it.* The plots as drawn, the cursors' readouts, the octave bands, the band power and the spectrogram's
   slices; a picture of the plot names it on its Shown line ("background subtracted (mean of 1.0 s, measured at
-  22:14:03)"). Save CSV, the Measurements panel, the 3D waterfall window and the zoom window keep the raw levels.
+  22:14:03)"). The rows handed to the 3D waterfall window are subtracted too (Section 35.2). Save CSV, the
+  Measurements panel and the zoom window keep the raw levels.
 
 ## 10. Results computed by the engine: the results mapping
 
@@ -9360,7 +9361,7 @@ hello until an answer with that `seq` comes. The fields of `scm-wf-rows`:
 | `history`, `seq` | False for the rows of a frame as they come; true for an answer, with the request's `seq` |
 | `bins`, `dx`, `rowInterval`, `channel` | The rows' bins, bin width (Hz), time between rows (s) and input channel (0-based), as in the frame (Section 8) |
 | `rows`, `flags`, `data` | The rows in the message; a `Uint8Array` of their flags (bit 0: the data before the row do not follow on); a `Float32Array` of `rows` × `bins` levels in dBFS, the oldest row first; both copies, handed over (transferred) |
-| The context | `rate` (the input's rate, Hz); `off` and `shift` (the offset from dBFS to the unit shown and the shift of the level scale's ends, as the spectrogram's, `sgScale`, Section 22.6); `unit`; `fLo` and `fHi` (the Display panel's lowest and highest frequency, 0 for the defaults; Section 8; the window chooses its axis's kind); `fftWindow` (the spectrogram's window as its list names it); `held` (the main page's display held); `laxis` (the spectrogram's Level axis, `db` or `lin`, which the window takes when it opens) |
+| The context | `rate` (the input's rate, Hz); `off` and `shift` (the offset from dBFS to the unit shown and the shift of the level scale's ends, as the spectrogram's, `sgScale`, Section 22.6); `unit`; `fLo` and `fHi` (the Display panel's lowest and highest frequency, 0 for the defaults; Section 8; the window chooses its axis's kind); `fftWindow` (the spectrogram's window as its list names it); `held` (the main page's display held); `laxis` (the spectrogram's Level axis, `db` or `lin`, which the window takes when it opens); `bg` (the text naming the background subtracted from the rows, as the spectrogram's picture names it, "" for raw rows; Section 9.16); `bgBottom` (while it is subtracted, the value of the main page's Bottom entry at the background's 5th percentile, in the window's list units, which are the spectrogram's; `null` otherwise) |
 
 An answer holds the slices themselves: every `every`-th row the main page keeps, back from the newest, at most `slices`
 of them, the oldest first, each flagged when one of its `every` rows follows a break, the oldest row kept counting
@@ -9372,6 +9373,15 @@ less than 3 s old (`wfCheck`, once a second), or whose last hello said `hidden`,
 found again across a reload of the main page; the window closes itself when the main page closes. A hidden window is
 still handed every frame of rows, since its stack is built from them (framework_plan.md, Section 156.18); it keeps the
 slices that come and reduces or draws them at its first draw after it shows again.
+
+While the main page's spectrogram subtracts its background and the background belongs to the rows (Section 9.16;
+framework_plan.md, Sections 172.7 and 172.8), every `scm-wf-rows`, live or an answer, carries the rows less it: the
+rows' 0.01 dB codes less the background as the spectrogram draws them (`BgSub.subtractCodes`), turned into dB, the
+code −32768 (−327.68 dB) where nothing positive is left, with `bg` naming it. The window keeps with each slice
+whether it came so, keeps the slices already held as they came when the subtraction starts or stops, shows a mark
+"background subtracted" in its heading while any slice held came so, ends the line under Clear and a picture's
+Shown line with `bg`'s text (and "in k of n slices" where the stack holds both), and while `bgBottom` is a number
+chooses a Bottom entry of its own at it, not kept across reloads.
 
 ### 35.3 The rows asked for
 

@@ -855,6 +855,50 @@ console.log("hidden");
     flush();
 }
 
+// ---- the background subtracted on the main page (framework_plan.md, Section 172.7) ----------------------------------------
+// Rows that come with the context's bg (the background subtracted) and bgBottom (the main page's Bottom entry): each
+// slice keeps whether it came so (the user's R2), the mark, the line under Clear and a picture's Shown line say in how
+// many of the slices held, and Bottom takes an entry of its own while it lasts (WB2).
+console.log("the background subtracted on the main page");
+{
+    if (run("every()") !== 1) setSel("wf-every", 1);
+    const BG = "background subtracted (mean of 1 s, measured at 01:02:03)";
+    const sel = elements["wf-bottom"], bottomBefore = sel.value;
+    const expect = () => {
+        const held = run("Math.min(slices.length, N())"), k = run(`slices.slice(0, ${held}).filter(s => s.sub).length`);
+        return k === 0 ? "" : k === held ? BG : `${BG}, in ${k} of ${held} slices`;
+    };
+    deliver(rowsMsg([-50, -49], null, {bg: BG, bgBottom: -127}));
+    const held = run("Math.min(slices.length, N())");
+    check("two rows that came subtracted: the two newest slices marked (count)",
+          run("slices.slice(0, 2).filter(s => s.sub === true).length"), 2, 0);
+    check("  the slices held before them not (count)", run(`slices.slice(2, ${held}).filter(s => s.sub).length`), 0, 0);
+    const mixed = `${BG}, in 2 of ${held} slices`;
+    check(`  the text: "${mixed}" (1 = yes)`, yes(held > 2 && run("bgText()") === mixed && expect() === mixed), 1, 0);
+    check("  the heading's mark shown, its title the text (1 = yes)",
+          yes(run("bgMarkShown") === true && elements["wf-bg-mark"].title === mixed), 1, 0);
+    check("  the line under Clear ends with it (1 = yes)", yes(elements["wf-source"].textContent.endsWith(`; ${mixed}`)),
+          1, 0);
+    check("  a picture's Shown line is it (plot.captureInfo; 1 = yes)", yes(run("plot.captureInfo().shown") === mixed), 1, 0);
+    check("  Bottom takes an entry of its own at the main page's -127, transient (1 = yes)",
+          yes(sel.value === "-127.0" && sel.options.some(o => o.dataset.bg && o.dataset.transient && o.value === "-127.0")),
+          1, 0);
+    const n = run("N()");  // the slices the stack holds once full
+    deliver(rowsMsg(Array.from({length: n}, (_, k) => -60 + k / 10), null, {bg: BG, bgBottom: -127}));
+    check(`the stack filled with ${n} subtracted slices: the text alone (1 = yes)`,
+          yes(run("Math.min(slices.length, N())") === n && run("bgText()") === BG), 1, 0);
+    deliver(rowsMsg([-45], null, {bg: "", bgBottom: null}));
+    check("the subtraction stopped: the new slice raw, the one before still subtracted (1 = yes)",
+          yes(run("slices[0].sub") === false && run("slices[1].sub") === true), 1, 0);
+    check("  the text says in how many slices, the last background's text kept (1 = yes)",
+          yes(run("bgText()") === `${BG}, in ${n - 1} of ${n} slices`), 1, 0);
+    check("  Bottom's entry gone and the one chosen before chosen again (1 = yes)",
+          yes(sel.value === bottomBefore && !sel.options.some(o => o.dataset.bg)), 1, 0);
+    deliver(rowsMsg(Array.from({length: n}, () => -70), null, {bg: "", bgBottom: null}));
+    check("  once every subtracted slice has left: no text, the mark hidden (1 = yes)",
+          yes(run("bgText()") === "" && run("bgMarkShown") === false && elements["wf-bg-mark"].title === ""), 1, 0);
+}
+
 // ---- Clear, other origins, the opener -------------------------------------------------------------------------------------
 console.log("Clear and the opener");
 elements["wf-clear"].click();

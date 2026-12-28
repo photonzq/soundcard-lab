@@ -1799,7 +1799,9 @@ $("scope-xy").addEventListener("click", () => {
 // with the spectrogram unticked. At the window's asking (its hello's `slices`) it hands it the slices it wants from the
 // rows kept here (sg): every `every`-th row back from the newest. The window says hello once a second and counts as
 // open as the X–Y window does, a hidden one too (its hello's `hidden`). Its rows build its stack, so that a hidden
-// window is still handed every row (framework_plan.md, Section 156.18).
+// window is still handed every row (framework_plan.md, Section 156.18). While the spectrogram's background is
+// subtracted, the rows handed over, live or kept, are subtracted too (wfBg; Section 172.7); the slices already in
+// the window's stack stay as they came (the user's R2).
 let wfWin = null, wfHelloAt = -Infinity, wfWasOpen = false, wfHidden = false;
 const wfOpen = () => !!(wfWin && !wfWin.closed && (wfHidden || performance.now() - wfHelloAt < 3000));
 function wfCheck() {  // the window opened or went: the views asked for change with it
@@ -1810,13 +1812,31 @@ function wfCheck() {  // the window opened or went: the views asked for change w
 }
 // What the window needs to draw the rows in this page's units: the level offset from dBFS, the shift of the scale's
 // ends and the unit (sgScale), the lowest and highest frequency of the Display panel (freqLimits; the window chooses
-// its own logarithmic or linear axis), the spectrogram window's name and the hold.
+// its own logarithmic or linear axis), the spectrogram window's name and the hold; and while the spectrogram's
+// background is subtracted from the rows (wfBg), the text that names it (bg, "" otherwise) and the value of
+// this page's Bottom entry at its 5th percentile (bgBottom, in the window's list units, which are the spectrogram's;
+// null otherwise), which the window's Bottom takes (framework_plan.md, Section 172.7, the user's WB2).
 function wfContext() {
     const s = sgScale(), [lo, hi] = freqLimits($("f-lo"), $("f-hi")), win = $("sg-window");
     const opt = win.options ? Array.from(win.options).find(o => o.value === win.value) : null;
+    const st = bgState.spectrogram, bg = sg.bins ? wfBg(sg.bins, sg.dx, sg.channel) : "";
+    const bottom = bg && st.bottomSet !== null ? parseFloat(st.bottomSet) : NaN;
     return {rate: inputRate(), off: s.off, shift: s.shift, unit: s.unit,
             fLo: lo || 0, fHi: hi || 0, fftWindow: opt && opt.text ? opt.text : win.value,
-            held: !!(state && state.running === false), laxis: sgLinear() ? "lin" : "db"};
+            held: !!(state && state.running === false), laxis: sgLinear() ? "lin" : "db",
+            bg, bgBottom: Number.isFinite(bottom) ? bottom : null};
+}
+// Whether the rows handed to the window are to be less the spectrogram's background: while it is subtracted and belongs
+// to the rows' FFT settings and channel (the spectrogram's own test, bgSgKey); the text naming it, or "" for raw rows
+// (framework_plan.md, Section 172.7, the user's S1: the window follows the spectrogram's switch). The rows are then
+// subtracted on their 0.01 dB codes, as the spectrogram draws them (BgSub.subtractCodes, Eq. 568), so that the 3D stack
+// holds what the 2D plot shows, code for code, the code -32768 (-327.68 dB, a kept row's floor) where nothing positive
+// is left; dB levels of 32-bit floats against the background's powers would leave a residue some 30 to 60 dB below
+// the background where a bin equals it (Section 172.8).
+function wfBg(bins, dx, channel) {
+    const st = bgState.spectrogram;
+    return st.on && st.bg && st.bg.key === [bins, dx, channel, bgSgWindow()].join("|") ? bgCaptureText("spectrogram")
+                                                                                        : "";
 }
 function postWaterfall(m, transfer) {
     try {
@@ -1833,15 +1853,23 @@ function forwardWaterfall(buf) {
     const bins = dv.getUint32(8, true), dx = dv.getFloat64(24, true), rows = dv.getUint32(32, true);
     const channel = dv.getUint32(36, true), rowInterval = dv.getFloat64(40, true);
     const flags = new Uint8Array(buf, 56, rows).slice(), at = 56 + rows + ((4 - rows % 4) % 4), n = rows * bins;
-    // the window takes levels in dB as 32-bit floats (interfaces.md, Section 35.2): 16-bit codes are turned into them
+    // the window takes levels in dB as 32-bit floats (interfaces.md, Section 35.2): 16-bit codes are turned into them;
+    // while the background is subtracted (wfBg), the rows' codes less it, levels sent as floats coded as sgAddRows
+    // codes them (sgCode)
+    const coded = (dv.getUint32(12, true) & SG_CDB_FLAG) !== 0, bg = wfBg(bins, dx, channel);
     let data;
-    if ((dv.getUint32(12, true) & SG_CDB_FLAG) !== 0) {
+    if (bg) {
+        const q = coded ? new Int16Array(buf, at, n) : Int16Array.from(new Float32Array(buf, at, n), sgCode);
+        const out = new Int16Array(n);
+        for (let r = 0; r < rows; r++) BgSub.subtractCodes(bgState.spectrogram.bg, 0, q, r * bins, out, r * bins, bins);
+        data = Float32Array.from(out, c => c * SG_DB);
+    } else if (coded) {
         const q = new Int16Array(buf, at, n);
         data = new Float32Array(n);
         for (let i = 0; i < n; i++) data[i] = q[i] * SG_DB;
     } else data = new Float32Array(buf, at, n).slice();
     postWaterfall(Object.assign({type: "scm-wf-rows", history: false, seq: 0, bins, dx, rowInterval, channel, rows,
-                                 flags, data}, wfContext()), [flags.buffer, data.buffer]);
+                                 flags, data}, wfContext(), {bg}), [flags.buffer, data.buffer]);
 }
 // The slices the window asks for from the rows kept here: every `every`-th row back from the newest, at most `want`,
 // the oldest first, each flagged when one of its `every` rows follows a break (the oldest row kept counts none, as the
@@ -1852,13 +1880,15 @@ function postWaterfallSlices(want, every, seq) {
     picks.reverse();
     const rows = picks.length, flags = new Uint8Array(rows), data = new Float32Array(rows * bins);
     const slot = j => (sg.head - sg.count + j + sg.cap) % sg.cap;
+    const bg = wfBg(bins, sg.dx, sg.channel);  // as the live rows: the kept codes less the background (Section 172.7)
     picks.forEach((j, r) => {
         for (let i = Math.max(1, j - k + 1); i <= j; i++) if (sg.flags[slot(i)] & 1) flags[r] = 1;
-        const q = slot(j) * bins, o = r * bins;
-        for (let i = 0; i < bins; i++) data[o + i] = sg.rows[q + i] * SG_DB;  // the kept codes in dB
+        const [a, q] = bg ? sgRowCodes(slot(j)) : [sg.rows, slot(j) * bins], o = r * bins;
+        for (let i = 0; i < bins; i++) data[o + i] = a[q + i] * SG_DB;  // the kept codes in dB
     });
     postWaterfall(Object.assign({type: "scm-wf-rows", history: true, seq, bins, dx: sg.dx, rowInterval: sg.rowInterval,
-                                 channel: sg.channel, rows, flags, data}, wfContext()), [flags.buffer, data.buffer]);
+                                 channel: sg.channel, rows, flags, data}, wfContext(), {bg}),
+                  [flags.buffer, data.buffer]);
 }
 if (typeof window.addEventListener === "function") {
     window.addEventListener("message", ev => {
@@ -3920,8 +3950,9 @@ linScale("sg-ylin", "sg-top-lin", () => sg.autoTop);
 // background is measured from the frames or rows that arrive over the length (the user's case M1), held with the FFT
 // settings it belongs to, and subtracted in power from what the plot draws (W1): the spectrum's frame as every reader
 // of specFrame takes it, the spectrogram's rows as painted in 2D or reduced for WebGL's texture (sgRowCodes), read by
-// the cursor and the slices (sgCodeAt). Save CSV, the Measurements panel and the 3D and zoom windows keep the raw
-// levels. A picture of the plot names the subtraction on its Shown line (captureInfo). While the subtraction is on,
+// the cursor and the slices (sgCodeAt), and the rows handed to the 3D waterfall window (wfBg; Section 172.7, the
+// user's S1). Save CSV, the Measurements panel and the zoom window keep the raw levels. A picture of the plot names the
+// subtraction on its Shown line (captureInfo). While the subtraction is on,
 // Bottom chooses an entry of its own at the level below which 5 % of the background's bins over the frequencies shown
 // lie (B2); the entry is not kept across reloads (header.js skips options marked data-transient), and turning the
 // subtraction off chooses the entry chosen before, if the background's is still chosen.
