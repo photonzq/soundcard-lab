@@ -37,10 +37,13 @@ graphic equalisers of the generator's filter (Section 31) with the calibration's
 frequency against time on the Lock-in page (Section 92.5), the Meters page's speed in RPM (Section 93.10), the
 speech transmission index on the FRA page (Section 106), the zoom spectrum (Section 99), the generator's
 amplitude, phase and frequency modulation (Sections 100, 105 and 119), the stepped sine's automatic resolution
-(Section 108) and the curve fit of poles and zeros on the FRA page with its scripts for MATLAB and Python
-(Sections 111 and 116). A feature built in part counts as built, with what is left named in Table 29 of the
-plan, as for minimum phase, the logs' alarms, the stepped sine's automatic level, an equaliser designed for a
-device under test, order tracking and automated test runs.
+and level (Sections 108 and 143.7), the curve fit of poles and zeros on the FRA page with its scripts for MATLAB
+and Python (Sections 111 and 116), the decay views of an impulse response (interface note, Section 13.10), the
+normalized copy of a recording for listening (Section 164.4), the import of FRD, CSV and ZMA files (Section 169),
+the picture of a plot panel (Section 170) and a background subtracted from the main page's spectrum and
+spectrogram (Section 172). A feature built in part counts as built, with what is left named in Table 29 of the
+plan, as for dither on the output, general trace arithmetic and user functions, spectrum limit lines, the logs'
+alarms, an equaliser designed for a device under test, order tracking and automated test runs.
 """
 
 PROGRAM_GROUPS = [
