@@ -3804,3 +3804,10 @@ and a portable one, for g++, clang++ and MSVC, at the shipped level and with AVX
 | `auto_level_units/edit_render_check_2.py` | The render check's cases: the FRA start level in dBV, the Sweeps target in dBV sent in dBFS. | Historical |
 | `auto_level_units/edit_notes_173_cases.py` | Plan Section 173.4 with the user's choices, and interfaces.md, Section 13.11. | Historical |
 | `auto_level_units/commit_cases_173.py` | These, committed through a temporary index. | Historical |
+
+## A page check under Node.js 18 (`node18_fallback/`)
+
+| Script | What it does | Output |
+|---|---|---|
+| `node18_fallback/edit_capture_check.py` | `capture_png_text_check.js` takes a bitwise CRC-32 as its reference where Node has no `zlib.crc32` (Ubuntu 24.04's Node 18.19.1), so that it passes in `build.sh --run-checks` there. | Historical |
+| `node18_fallback/commit_node18_fallback.py` | That change, the scripts and these rows, committed through a temporary index. | Historical |

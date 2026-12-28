@@ -5,9 +5,12 @@
 //   https://reveng.sourceforge.io/crc-catalogue/17plus.htm#crc.cat.crc-32-iso-hdlc), and Node's zlib.crc32 (Node.js
 //   documentation, zlib, "zlib.crc32(data[, value])", added in v22.2.0,
 //   https://nodejs.org/docs/latest-v24.x/api/zlib.html#zlibcrc32data-value) on seeded random data; and the table's
-//   constant 0xedb88320 as the catalogue's polynomial 0x04c11db7 with its 32 bits reversed;
+//   constant 0xedb88320 as the catalogue's polynomial 0x04c11db7 with its 32 bits reversed. Where Node has no
+//   zlib.crc32 (Ubuntu 24.04's Node 18.19.1 has none), the reference is a CRC-32/ISO-HDLC computed here one bit at a
+//   time from the catalogue's parameters, independent of capture.js's table, itself checked against the check value;
+//   the line that compares with zlib.crc32 then says it is skipped;
 // - the chunks written into a PNG built here: their order (IHDR, the text, tIME, then the PNG's own chunks unchanged),
-//   each CRC as zlib.crc32 gives it, the iTXt layout (keyword, five zero bytes, UTF-8 text; W3C PNG third edition,
+//   each CRC as the reference gives it, the iTXt layout (keyword, five zero bytes, UTF-8 text; W3C PNG third edition,
 //   Section 11.3.3.4), the text as given with the control characters other than the line feed as spaces, an empty
 //   text left out, and tIME's seven bytes in UTC (Section 11.3.5.1, Table 26);
 // - a PNG with a tIME of its own gets no second one (Section 5.6, Table 7), and bytes that are not a PNG are returned
@@ -35,6 +38,21 @@ function same(name, value, reference) {
 }
 const hex = n => "0x" + (n >>> 0).toString(16).padStart(8, "0");
 
+// The reference CRC: Node's zlib.crc32 where this Node has it; else CRC-32/ISO-HDLC from the catalogue's parameters
+// (reflected in and out, the polynomial 0x04c11db7 reflected to 0xedb88320, initial value and final XOR 0xffffffff),
+// one bit at a time, which shares nothing with capture.js's table but the polynomial.
+function bitwiseCrc32(data) {
+    let c = 0xffffffff;
+    for (const b of data) {
+        c ^= b;
+        for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+    }
+    return (c ^ 0xffffffff) >>> 0;
+}
+const hasZlibCrc = typeof zlib.crc32 === "function";
+const refCrc32 = hasZlibCrc ? data => zlib.crc32(data) >>> 0 : bitwiseCrc32;
+const refName = hasZlibCrc ? "zlib.crc32" : "the bitwise CRC-32";
+
 // A seeded generator (a 32-bit linear congruential one, Numerical Recipes' constants 1664525 and 1013904223).
 let seed = 20261228;
 const byte = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 24;
@@ -42,7 +60,10 @@ const byte = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 24
 console.log("the CRC");
 same("CRC of the ASCII \"123456789\" (the catalogue's check value)", hex(C.crc32(Buffer.from("123456789", "ascii"))),
      "0xcbf43926");
-same("  the same by zlib.crc32", hex(zlib.crc32(Buffer.from("123456789", "ascii"))), "0xcbf43926");
+same("  the same by the bitwise CRC-32", hex(bitwiseCrc32(Buffer.from("123456789", "ascii"))), "0xcbf43926");
+if (hasZlibCrc) same("  the same by zlib.crc32", hex(zlib.crc32(Buffer.from("123456789", "ascii"))), "0xcbf43926");
+else console.log(`  skip   the same by zlib.crc32: this Node (${process.version}) has none; the bitwise CRC-32 ` +
+                 "is the reference below");
 let reversed = 0;
 for (let k = 0; k < 32; k++) if (0x04c11db7 & (1 << k)) reversed |= 1 << (31 - k);
 same("the catalogue's polynomial 0x04c11db7, its bits reversed (the table's constant)", hex(reversed), "0xedb88320");
@@ -50,19 +71,19 @@ let differing = 0;
 for (const n of [0, 1, 2, 3, 4, 7, 8, 13, 255, 256, 1000, 65537]) {
     for (let rep = 0; rep < 10; rep++) {
         const data = Uint8Array.from({length: n}, byte);
-        if (C.crc32(data) !== zlib.crc32(data)) differing++;
+        if (C.crc32(data) >>> 0 !== refCrc32(data)) differing++;
     }
 }
-same("120 random buffers of 0 to 65537 bytes: CRCs differing from zlib.crc32", differing, 0);
+same(`120 random buffers of 0 to 65537 bytes: CRCs differing from ${refName}`, differing, 0);
 
-// A PNG of one RGBA pixel: the signature, IHDR, IDAT and IEND, its CRCs by zlib.crc32.
+// A PNG of one RGBA pixel: the signature, IHDR, IDAT and IEND, its CRCs by the reference.
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 function chunk(type, data) {
     const out = Buffer.alloc(12 + data.length);
     out.writeUInt32BE(data.length, 0);
     out.write(type, 4, "ascii");
     Buffer.from(data).copy(out, 8);
-    out.writeUInt32BE(zlib.crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+    out.writeUInt32BE(refCrc32(out.subarray(4, 8 + data.length)), 8 + data.length);
     return out;
 }
 const ihdr = Buffer.alloc(13);
@@ -78,7 +99,7 @@ function chunksOf(bytes) {
     for (let at = 8; at + 12 <= b.length;) {
         const n = b.readUInt32BE(at), type = b.toString("ascii", at + 4, at + 8);
         out.push({type, data: b.subarray(at + 8, at + 8 + n), crc: b.readUInt32BE(at + 8 + n),
-                  crcOk: b.readUInt32BE(at + 8 + n) === zlib.crc32(b.subarray(at + 4, at + 8 + n)),
+                  crcOk: b.readUInt32BE(at + 8 + n) === refCrc32(b.subarray(at + 4, at + 8 + n)),
                   bytes: b.subarray(at, at + 12 + n)});
         at += 12 + n;
     }
@@ -98,7 +119,7 @@ const out = C.withText(png, fields, when);
 const chunks = chunksOf(out);
 same("the signature kept", [...out.subarray(0, 8)], [...SIGNATURE]);
 same("the chunks' order", chunks.map(c => c.type), ["IHDR", "iTXt", "iTXt", "iTXt", "tIME", "IDAT", "IEND"]);
-same("every CRC as zlib.crc32 gives it", chunks.map(c => c.crcOk), chunks.map(() => true));
+same(`every CRC as ${refName} gives it`, chunks.map(c => c.crcOk), chunks.map(() => true));
 same("the PNG's own chunks unchanged, byte for byte",
      ["IHDR", "IDAT", "IEND"].map(t => Buffer.compare(chunks.find(c => c.type === t).bytes,
                                                        own.find(o => o.toString("ascii", 4, 8) === t))),
