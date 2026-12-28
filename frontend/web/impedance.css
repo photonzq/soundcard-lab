@@ -116,7 +116,7 @@
 
 /* Loudspeaker Thiele-Small collapsible panel (Section 49). */
 #imp-ts-details { margin-top: 0; }
-.imp-ts-summary { cursor: pointer; user-select: none; list-style-position: outside; }
+.imp-ts-summary { cursor: pointer; -webkit-user-select: none; user-select: none; list-style-position: outside; }
 .imp-ts-heading { font-size: 14px; font-weight: 600; }
 .imp-ts-body { margin-top: 6px; }
 .imp-ts-sweeps { border-collapse: collapse; width: 100%; margin: 6px 0 4px; }

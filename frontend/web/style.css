@@ -313,7 +313,7 @@ aside {
     pointer-events: none;
     z-index: 1000;
 }
-body.splitter-dragging { cursor: col-resize; user-select: none; }
+body.splitter-dragging { cursor: col-resize; -webkit-user-select: none; user-select: none; }
 /* The separator across the page between a panel above the plots and the plots (the Generator page's diagram): the
    same in the column's 6 px gap, the row-resize cursor and a line across. */
 .splitter.splitter-h {
@@ -331,7 +331,7 @@ body.splitter-dragging { cursor: col-resize; user-select: none; }
     height: 2px;
 }
 .splitter-guide.splitter-guide-h { height: 2px; }
-body.splitter-dragging-h { cursor: row-resize; user-select: none; }
+body.splitter-dragging-h { cursor: row-resize; -webkit-user-select: none; user-select: none; }
 
 /* Reserved message lines (ui_audit.md): keep height fixed so status, reply and warning text never shifts controls. */
 .msg-line {
@@ -827,6 +827,7 @@ dialog.floating > h2.dlg-bar {
     top: -1em;
     z-index: 1;
     cursor: move;
+    -webkit-user-select: none;  /* Safari before 27.3 knows only the prefixed form (framework_plan.md, 171.3) */
     user-select: none;
     touch-action: none;
 }

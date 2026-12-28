@@ -12,7 +12,9 @@ where WebGL draws with the software renderer when chosen):
   its own after a right-click in the plot area and none after one in a margin, also on the FRA page, whose cursor
   follows the pointer over the margins;
 - the menu: a right-click opens it with the file's name, Save picture downloads that PNG, Save to the data folder
-  sends it to the upload (pictures/), Escape closes it, and Shift with the right-click leaves the browser's own menu;
+  sends it to the upload (pictures/), Copy picture clicked as a user clicks puts a PNG on the clipboard (the write
+  started in the click, framework_plan.md, Section 171.3), Escape closes it, and Shift with the right-click leaves
+  the browser's own menu;
 - the lock-in page, whose plots are its own Plot class: the picture of its strip chart with its title.
 
     python frontend/checks/capture_check.py [--out FOLDER]
@@ -280,6 +282,7 @@ async def menu(cdp, downloads, uploads):
     check("  Save to the data folder: the PNG sent to the upload into pictures/, the gateway's answer shown",
           sent[:8] == b"\x89PNG\r\n\x1a\n" and (not data or sent == data) and
           m["msg"] == f"Uploaded pictures/{name} ({len(sent) / 1e6:.1f} MB).", m)
+    await copy(cdp)
     await cdp.key("Escape")
     m = await menu_state(cdp, lambda m: m and not m["open"])
     check("  Escape closes it", m and not m["open"], m)
@@ -288,6 +291,32 @@ async def menu(cdp, downloads, uploads):
     m = await cdp.js(MENU)
     check("Shift with the right-click: the menu not opened (the browser's own menu left)", m and not m["open"], m)
     await cdp.key("Escape")
+
+
+COPY_BUTTON = """(() => { const r = document.querySelector('.capture-menu [data-do=copy]').getBoundingClientRect();
+  return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()"""
+CLIPBOARD = """(async () => { const items = await navigator.clipboard.read();
+  const types = items.flatMap(i => [...i.types]);
+  const b = types.includes('image/png') ? await items[0].getType('image/png') : null;
+  return {types, size: b ? b.size : 0, head: b ? [...new Uint8Array(await b.slice(0, 8).arrayBuffer())] : []}; })()"""
+
+
+async def copy(cdp):
+    """Copy picture, clicked by the mouse as a user clicks it (a gesture, which a script's click() is not), with the
+    clipboard allowed and the page focused as a shown window is; then the clipboard read back."""
+    await cdp.call("Browser.grantPermissions", permissions=["clipboardReadWrite", "clipboardSanitizedWrite"])
+    await cdp.call("Emulation.setFocusEmulationEnabled", enabled=True)
+    b = await cdp.js(COPY_BUTTON)
+    p = {"x": b["x"], "y": b["y"], "button": "left", "clickCount": 1}
+    await cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=b["x"], y=b["y"])
+    await cdp.call("Input.dispatchMouseEvent", type="mousePressed", buttons=1, **p)
+    await cdp.call("Input.dispatchMouseEvent", type="mouseReleased", buttons=0, **p)
+    m = await menu_state(cdp, lambda m: m and (m["msg"].startswith("Copied") or m["msg"].startswith("Not")),
+                         timeout=15.0)
+    clip = await cdp.js(CLIPBOARD) if m and m["msg"] == "Copied to the clipboard." else None
+    check("  Copy picture: a PNG on the clipboard, the write started in the click",
+          clip and "image/png" in clip["types"] and clip["size"] > 0 and
+          bytes(clip["head"]) == b"\x89PNG\r\n\x1a\n", {"menu": m, "clipboard": clip})
 
 
 async def fra_page(cdp, base):

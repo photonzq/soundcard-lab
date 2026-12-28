@@ -3151,7 +3151,8 @@ name and then what was done:
 - *Save picture*: the PNG downloaded as `PAGE-PLOT-YYYYMMDD-HHMMSS.png`, the plot named by its canvas's id (without the
   page's name when the id begins with it), in the characters the data folder's upload keeps;
 - *Copy picture*: the PNG put on the clipboard (`navigator.clipboard.write`), offered only in a secure context, that
-  is a page opened as `localhost` or `127.0.0.1`;
+  is a page opened as `localhost` or `127.0.0.1`. The write starts in the click itself, with the PNG's promise as
+  the `ClipboardItem`'s value, since Safari takes a write only during the click (framework_plan.md, Section 171.3);
 - *Save to the data folder*: the PNG sent to `POST /api/data/upload?dir=pictures&name=NAME` (Section 8.2), the
   gateway's answer shown.
 

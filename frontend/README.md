@@ -10,6 +10,12 @@ what the engine gives the output device in time and in frequency. The interfaces
 the pages are specified in `notes/framework/interfaces.md`; the design is in `notes/framework/framework_plan.md`
 (Sections 7, 10 and 14).
 
+## Browsers
+
+The pages need Chrome or Edge 114 or later, Firefox 125 or later (127 for Copy picture), or Safari 17 or later,
+which every Mac on macOS 12 Monterey or newer can install (`notes/framework/framework_plan.md`, Section 171). The
+checks run Microsoft Edge on Windows and Google Chrome or Chromium on Linux; Firefox and Safari are not checked.
+
 ## Display settings
 
 The gear beside the output indicator opens **Settings**, whose **Display** section holds these. (Its **Audio

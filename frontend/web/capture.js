@@ -276,6 +276,16 @@
 
     async function act(what, pic) {
         try {
+            if (what === "copy") {
+                // The write starts in the click itself, the PNG given as a promise that the clipboard waits for:
+                // Safari takes a write only during the click's gesture (WebKit, "Async Clipboard API",
+                // webkit.org/blog/10855, Security and Privacy) and would refuse one made after waiting for the PNG.
+                // A promise as the value is the W3C Clipboard API's ClipboardItemData; Chrome takes it from 98,
+                // Firefox from 127, Safari from 13.1 (MDN's browser-compat-data; framework_plan.md, Section 171.3).
+                await navigator.clipboard.write([new ClipboardItem({"image/png": toPng(pic.canvas)})]);
+                say("Copied to the clipboard.");
+                return;
+            }
             const blob = await toPng(pic.canvas);
             if (what === "save") {
                 const a = document.createElement("a");
@@ -286,9 +296,6 @@
                 a.remove();
                 setTimeout(() => URL.revokeObjectURL(a.href), 60000);
                 say(`Sent to the browser's downloads as ${pic.name}.`);
-            } else if (what === "copy") {
-                await navigator.clipboard.write([new ClipboardItem({"image/png": blob})]);
-                say("Copied to the clipboard.");
             } else if (what === "data") {
                 const url = `/api/data/upload?dir=${encodeURIComponent(PICTURES_DIR)}&name=${encodeURIComponent(pic.name)}`;
                 const r = await fetch(url, {method: "POST", body: blob});
