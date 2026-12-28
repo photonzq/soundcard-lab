@@ -8564,7 +8564,9 @@ minifying would save little where it counts and add a tool to the pipeline, whil
 pages that the browser keeps and asks for again only when they change, a compressed download of the pages over the
 network, and a better-compressed archive. Section 43.1 states what the package and the pages weigh and how they are
 served now, Section 43.2 what minifying would save and cost, Section 43.3 what would help more, and Section 43.4 lists
-the decisions, which are the user's. Nothing of it is built. The numbers come from
+the decisions, which are the user's. Two of them have been made since: the pages' caching was built (Section
+43.3, item 1) and the debug files are an option (item 5); the scripts stay as they are, not minified. The numbers
+come from
 `scripts_archive/web_release_numbers.py`, `web_parse_time.js` and `fig_release_web.py`.
 
 ### 43.1 What the package and the pages weigh
@@ -8590,7 +8592,7 @@ A page loads its HTML, its scripts and its style sheets, and the fonts once (Fig
 in all, are 35 % comments and indentation. The gateway serves every page file as it is on disk, read at each request, uncompressed, and with `Cache-Control: no-store`
 (`gateway/src/server.cpp`, `static_handler`), so that an edited page is never shown from a cache; only the fonts, 50.9 KiB
 in six WOFF2 files, are cached for a day. Every page load and every switch between pages therefore fetches the page's
-files again.
+files again. (So it was when this section was written; the caching of Section 43.3, item 1, has been built since.)
 
 ![Figure 116](figures/framework_release_web.png)
 
@@ -8648,7 +8650,10 @@ or network.
    time in place of `no-store`. The browser then asks again at every load, as now, and receives a short
    `304 Not Modified` with no body while the file is unchanged: a page switch or a reload after the first load costs
    about one round trip per file instead of the whole page (Figure 116), and a page is never shown stale. A developer's
-   build, which serves the source tree, keeps `no-store`.
+   build, which serves the source tree, keeps `no-store`. Built the same day, for every build (interfaces.md, Section
+   8.11, "The page files over a slow link"): each page file is served with `no-cache` and `ETag: "<size>-<mtime>"`,
+   the file's size and modification time, so that an edited file, in a developer's build too, has a new tag and
+   comes whole, and an unchanged one costs a `304` without a body.
 2. **Compressed pages over the network.** The gateway already links zlib, statically, for HDF5's deflate filter. It
    could deflate each page file once, keep the result in memory against the file's size and time, and send it with
    `Content-Encoding: gzip` to a browser that asks for it: the main page would cross the network as 120.7 KiB instead
@@ -8705,8 +8710,10 @@ NaN can silently vanish.
 
 ### 43.4 Decisions left to the user
 
-Table 84 lists the decisions with their cases and consequences; the user has made one, the debug symbols' (an
-option, off by default; Section 43.3, item 5).
+Table 84 lists the decisions with their cases and consequences. Two have been made: the pages' caching, built for
+every build (Section 43.3, item 1), and the debug symbols, an option off by default (item 5). The others stand
+as they are: the scripts not minified, the pages not compressed, the archives as they are and the linking as it
+is.
 
 *Table 84. The decisions of optimising the release package, with their cases.*
 
@@ -8715,8 +8722,9 @@ option, off by default; Section 43.3, item 5).
 | Minifying the scripts | Not done | Readable scripts in the package, the same files the checks run; 2.8 % more archive (Eq. 143) |
 | | Comments and indentation out | 96.6 KiB less archive; the page checks run on the stripped files too |
 | | A full minifier with source maps | Up to 8 % less archive; a JavaScript toolchain in the release build; errors read through the maps |
-| Caching of the page files | `no-store`, as now | Every load and page switch fetches the page again |
+| Caching of the page files | `no-store`, as it was | Every load and page switch fetches the page again |
 | | `no-cache` with an `ETag` in a package, `no-store` in a developer's build | One round trip per file after the first load; never stale |
+| | `no-cache` with an `ETag` of the file's size and time in every build (built, interfaces.md Section 8.11) | As the second case, and an edited file in a developer's build has a new tag |
 | Compression of the page files | None, as now | No cost on the same computer; 3.3 times the bytes on a network |
 | | gzip on request, deflated once per file and kept | 70 % fewer bytes on a network; a little memory in the gateway |
 | The archive | zip on Windows, gzipped tar on Linux, as now | Opens anywhere without another program |
