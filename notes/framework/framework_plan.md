@@ -8678,7 +8678,17 @@ or network.
    by looking for the letters `gzip`, so that `gzip;q=0` counts as taking it. The gateway serves the pages through its
    own handler, which already set the entity tags, and builds CivetWeb without access to files (`NO_FILES`,
    `NO_FILESYSTEMS`; Section 168), so none of that path is in the programs; the compression itself is zlib-ng's, which
-   the gateway linked already.
+   the gateway linked already. Taking `NO_FILES` out again would not make it simpler. That path never served the pages,
+   even before Section 168 (Section 168.2), so the pages' routes would have to hand their files to `mg_send_mime_file2`;
+   that and the static-file handler sit behind `NO_FILESYSTEMS`, so both switches would go, and with them the password
+   authentication and the calls of MD5 that Section 168 left out at the user's request. Its gzip would then be the
+   `<file>.gz` files, which the package build would have to make and which CivetWeb sends without looking whether they
+   are older than their files, or the compression on the fly, which needs `USE_ZLIB`, the missing `mod_zlib.inl` and
+   classic zlib's names: the gateway's zlib-ng is built with `ZLIB_COMPAT=OFF` (`packaging/build_deps_*`), its own
+   `zng_` names, so that it lies beside HDF5's classic zlib, and in compatibility mode it would take the same names as
+   that zlib; only the packages, which link HDF5's zlib statically, would have one to offer. And under `NO_CACHING`,
+   which the gateway builds with, that path sends `no-store` (`send_static_cache_header`), which would undo the entity
+   tags' 304s, and it sends no `Vary`.
 3. **A better-compressed archive.** The same files packed as a tar compressed by xz at its highest level take 2.39 MB
    against the zip's 3.56 MB, a third less, for the Windows package, measured by repacking its contents; most of the
    saving is in the binaries, which zip's deflate compresses less well. A `.tar.xz` suits Linux, where tar and xz are
