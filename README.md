@@ -2,7 +2,7 @@
 
 **A software-defined measurement instrument for PC sound cards and USB audio interfaces.**
 
-soundcardlab combines real-time signal generation, acquisition, spectral analysis, phase-sensitive detection, and automated measurements in a single application. On **Windows**, it supports WASAPI and optional ASIO. On **Linux**, it supports direct ALSA access and shared audio through PipeWire or PulseAudio.
+soundcardlab combines real-time signal generation, acquisition, spectral analysis, phase-sensitive detection, and automated measurements in a single application. On **Windows**, it supports WASAPI and optional ASIO. On **Linux**, it supports direct ALSA access and shared audio through PipeWire or PulseAudio. On **Android**, an app runs the same engine and gateway on the phone through AAudio, and its pages open in a browser on the phone or on any device of the network.
 
 Use an audio interface to characterise amplifiers and filters, measure noise and distortion, recover weak signals with a digital lock-in amplifier, analyse feedback loops, measure complex impedance, or perform acoustic measurements.
 
@@ -78,6 +78,7 @@ The audio engine, measurement gateway, recorder, and launcher are written in C++
 - **Engine (`engine/`)** handles real-time audio I/O and DSP. Separate timestamped, sample-indexed ring buffers in shared memory hold the raw input, filtered input and output. The output ring contains the samples sent to the audio device. The analyser and recorder can read the streams concurrently.
   - **Windows (10/11, 64-bit):** **WASAPI** (shared, shared-raw, and exclusive modes) plus optional **ASIO** support (`ENGINE_WITH_ASIO=ON`).
   - **Linux (64-bit):** **ALSA** (`hw:` exclusive mode) and **PipeWire / PulseAudio** (shared mode via ALSA's `default` PCM) with real-time `SCHED_FIFO` thread priority.
+  - **Android (9 or newer, 64-bit ARM):** **AAudio** (shared mode, with Android's processing or without it, and exclusive mode where the device grants it), run by the app in `android/`, which starts the engine and the gateway and shows the pages' address.
 - **Gateway and recorder (`gateway/`)** provide the compiled C++ HTTP/WebSocket server (`CivetWeb` + `yyjson`) bridging the engine's shared memory to the web UI, running measurement sweeps/fits/exports, and spawning the standalone `recorder` process.
 - **Web interface (`frontend/web/`)** consists of static HTML/CSS/JS pages served directly by the gateway and usable from any modern browser locally or across the LAN.
 - **Launcher (`launcher/`)** provides the `soundcardlab` executable used in standalone packages to start and stop the engine and gateway together (and precompute FFTW wisdom on first launch when built with FFTW).
@@ -114,6 +115,18 @@ sudo apt install -y build-essential cmake ninja-build git pkg-config libasound2-
 
 Omit `-Shared` / `--shared` to open the audio interface in exclusive mode instead of sharing it with other applications.
 
+### Android
+The APK is built on a Linux x86-64 computer with the Android SDK and NDK; [`BUILDING.md`](BUILDING.md) ("A build for Android phones") sets them up once.
+```bash
+# HDF5 for the phone, once
+packaging/build_deps_android.sh
+
+# The programs and the APK: --release for others, --debuggable for trials
+sh android/build_apk.sh --build --release
+adb install -r ~/soundcard-app-build/soundcardlab.apk
+```
+Start the app on the phone and open the address it shows.
+
 ### Redistributable Packages
 `packaging/` builds self-contained archives (`soundcardlab-<version>-<platform>.zip` / `.tar.gz`) that run without installing external runtimes:
 - **Windows:** `packaging\build_deps_windows.cmd` followed by `packaging\build_package_windows.cmd`
@@ -129,10 +142,11 @@ Omit `-Shared` / `--shared` to open the audio interface in exclusive mode instea
 | `gateway/` | Compiled C++ HTTP/WebSocket gateway, measurement services, REST API, and standalone recorder ([`gateway/README.md`](gateway/README.md)) |
 | `frontend/` | Web pages (`web/`), Python REST/FRA script examples (`examples/`), tools, and check suites ([`frontend/README.md`](frontend/README.md)) |
 | `launcher/` | Standalone `soundcardlab` launcher for packaged builds |
+| `android/` | The Android app (Java, the JNI bridge and the manifest) and `build_apk.sh`, which builds its APK without Gradle |
 | `packaging/` | Dependency build scripts, package build scripts, and archive verification checks |
 | `licenses/` | License notices and full texts for the project and bundled third-party components |
 | `notes/` | Architecture plan (`notes/framework/framework_plan.md`), interface specification (`notes/framework/interfaces.md`), calibration format spec, and archived verification scripts |
-| `BUILDING.md` | Complete build, setup, and offline/live test instructions for Windows and Linux |
+| `BUILDING.md` | Complete build, setup, and offline/live test instructions for Windows, Linux and Android |
 
 ---
 
