@@ -118,15 +118,15 @@ uint32_t trig_scan(TriggerDetector* d, const float* x, uint32_t stride, uint64_t
             double tt = trig_generator_next(c, t);
             if (tt < 0.0 || tt >= end) break;
             out[count++] = tt;
-            // The next search starts just after the trigger found, since trig_generator_next returns the first trigger
-            // at or after t and would otherwise return tt again. 1e-6 frames is a choice: far below any period (a
-            // tone below the Nyquist rate has a period above 2 frames) and above the rounding of t while the
-            // half-unit in the last place of t stays below 1e-6, that is while t < 2^34 frames (4.1 days at 48 kHz,
-            // 1.0 day at 192 kHz: the spacing of doubles at 2^34 is 2^-18 = 3.8e-6). From 2^34 frames on, tt + 1e-6
-            // rounds back to tt, and the loop can store the same trigger time again until max_out is reached; the
-            // scope's accept() then refuses the copies (holdoff or overlap), and the recording trigger joins them to
-            // the newest record but counts each in `triggers`.
-            t = tt + 1e-6;
+            // The next search starts after the trigger found, since trig_generator_next returns the first trigger at or
+            // after t and would otherwise return tt again. It starts at frame floor(tt) + 1, as the full-buffer path
+            // below resumes: that frame lies after tt for any t (floor and the sum are exact for every frame index a
+            // double holds, below 2^53), and no trigger lies between tt and it, since a tone below the Nyquist rate has
+            // a period above 2 frames. A step of a fixed fraction of a frame, tt + 1e-6 as before, rounds back to tt
+            // once t reaches 2^34 frames (4.1 days at 48 kHz: the spacing of doubles there is 2^-18 = 3.8e-6), and the
+            // loop then stored the same trigger time again until max_out was reached, each copy counted in the
+            // recording trigger's `triggers`.
+            t = std::floor(tt) + 1.0;
         }
         // full: go on after the frame of the last trigger (the next one lies a period later). The trigger at tt lies
         // between frames floor(tt) and floor(tt) + 1, so the frames up to floor(tt) are done; the next scan starts at
