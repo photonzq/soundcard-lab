@@ -35,11 +35,13 @@ AndroidEffectsReport android_reports_effects();
 // interfaces.md, Section 27.7): AAudio's id, which opens the device, and the name that the app gives it.
 struct AndroidDevice {
     int32_t id;
-    char name[128];  // UTF-8, cut at a whole character
+    char name[128];      // UTF-8, cut at a whole character
+    uint32_t rate_bits;  // bit k: the device lists kDeviceRates[k] (device_list.h); 0: it lists none of them, or any rate
 };
 
-// lines: one device to a line, AAudio's id in decimal, a tab and the name in UTF-8; the report replaces the
-// direction's list. A line without a positive id and a tab is skipped.
+// lines: one device to a line, AAudio's id in decimal, a tab and the name in UTF-8, and optionally a second tab and the
+// rates the device lists, in decimal, separated by commas (Section 159.54); the report replaces the direction's list.
+// A line without a positive id and a tab is skipped.
 void android_reports_set_devices(bool capture, const char* lines);
 // The direction's devices as last reported, at most max of them; their number (0 before the first report).
 int android_reports_devices(bool capture, AndroidDevice* out, int max);

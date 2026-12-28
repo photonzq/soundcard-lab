@@ -1,11 +1,14 @@
 // The app's reports of what only Java can read on Android (android_reports.h).
 #include "android_reports.h"
 
+#include "device_list.h"  // kDeviceRates
+
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace {
@@ -30,9 +33,28 @@ bool parse_device(const char* p, size_t n, AndroidDevice* d) {
     const long v = std::strtol(num, &end, 10);
     if (*end != 0 || v <= 0 || v > INT32_MAX) return false;
     d->id = static_cast<int32_t>(v);
-    // The name, cut where it would not fit at a whole UTF-8 character: back from a continuation byte (10xxxxxx).
+    // The rates after a second tab, if any: the bits of kDeviceRates among them (Section 159.54).
     const char* name = tab + 1;
     size_t m = n - k - 1;
+    d->rate_bits = 0;
+    const char* tab2 = static_cast<const char*>(std::memchr(name, '\t', m));
+    if (tab2 != nullptr) {
+        const size_t name_len = static_cast<size_t>(tab2 - name);
+        std::string rates(tab2 + 1, m - name_len - 1);
+        for (size_t at = 0; at < rates.size();) {
+            const size_t comma = rates.find(',', at);
+            const std::string one = rates.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+            char* stop = nullptr;
+            const long rate = std::strtol(one.c_str(), &stop, 10);
+            if (stop != one.c_str() && *stop == 0)
+                for (uint32_t b = 0; b < 8; ++b)
+                    if (rate == static_cast<long>(kDeviceRates[b])) d->rate_bits |= 1u << b;
+            if (comma == std::string::npos) break;
+            at = comma + 1;
+        }
+        m = name_len;
+    }
+    // The name, cut where it would not fit at a whole UTF-8 character: back from a continuation byte (10xxxxxx).
     if (m > sizeof(d->name) - 1) {
         m = sizeof(d->name) - 1;
         while (m > 0 && (static_cast<unsigned char>(name[m]) & 0xC0u) == 0x80u) --m;
@@ -45,7 +67,8 @@ bool parse_device(const char* p, size_t n, AndroidDevice* d) {
 bool same_devices(const std::vector<AndroidDevice>& a, const std::vector<AndroidDevice>& b) {
     if (a.size() != b.size()) return false;
     for (size_t i = 0; i < a.size(); ++i)
-        if (a[i].id != b[i].id || std::strcmp(a[i].name, b[i].name) != 0) return false;
+        if (a[i].id != b[i].id || std::strcmp(a[i].name, b[i].name) != 0 || a[i].rate_bits != b[i].rate_bits)
+            return false;
     return true;
 }
 

@@ -3,7 +3,10 @@ package scm.app;
 import android.content.Context;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
+import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioProfile;
+import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 
@@ -12,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
 /**
  * What only Java can read on Android, reported into the engine while the engine runs (framework_plan.md, Sections
@@ -139,7 +143,10 @@ final class SystemReports {
         devicesPending = !(in && out);
     }
 
-    /** One line per device offered: AAudio's id (AudioDeviceInfo.getId), a tab and the device's name. */
+    /**
+     * One line per device offered: AAudio's id (AudioDeviceInfo.getId), a tab, the device's name, a tab and the rates
+     * that Android lists for the device (rates(); Section 159.54).
+     */
     private String deviceLines(boolean capture) {
         final List<AudioDeviceInfo> kept = new ArrayList<>();
         final List<String> names = new ArrayList<>();
@@ -158,7 +165,31 @@ final class SystemReports {
             final AudioDeviceInfo d = kept.get(i);
             String name = names.get(i);
             if (times.get(name) > 1) name += " (" + tellApart(d) + ")";  // two devices would read the same
-            b.append(d.getId()).append('\t').append(name).append('\n');
+            b.append(d.getId()).append('\t').append(name).append('\t').append(rates(d)).append('\n');
+        }
+        return b.toString();
+    }
+
+    /**
+     * The rates that Android lists for the device, separated by commas: those of its audio profiles for the PCM
+     * encodings (API 31), else getSampleRates(); empty where it lists none, which means any rate (Section 159.54).
+     */
+    private static String rates(AudioDeviceInfo d) {
+        final TreeSet<Integer> set = new TreeSet<>();
+        if (Build.VERSION.SDK_INT >= 31) {
+            for (AudioProfile p : d.getAudioProfiles()) {
+                final int f = p.getFormat();
+                if (f == AudioFormat.ENCODING_PCM_16BIT || f == AudioFormat.ENCODING_PCM_FLOAT
+                    || f == AudioFormat.ENCODING_PCM_24BIT_PACKED || f == AudioFormat.ENCODING_PCM_32BIT)
+                    for (int r : p.getSampleRates()) set.add(r);
+            }
+        }
+        if (set.isEmpty())
+            for (int r : d.getSampleRates()) set.add(r);
+        final StringBuilder b = new StringBuilder();
+        for (int r : set) {
+            if (b.length() > 0) b.append(',');
+            b.append(r);
         }
         return b.toString();
     }

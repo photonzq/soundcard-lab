@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "android_reports.h"
+#include "device_list.h"  // kDeviceRates
 #include "events.h"
 #include "platform.h"
 #include "ring.h"
@@ -99,11 +100,29 @@ int audio_list(bool capture, DeviceInfo* out, int max, char* err, size_t errlen)
 }
 
 // AAudio grants exclusive mode, its MMAP path, or falls back to shared mode only when a stream opens, and gives the
-// format only then (the backend's line says which; framework_plan.md, Sections 159.25 and 159.26). So the default
-// devices are listed as accepting exclusive mode, with one entry whose rate, channels and format are unknown (0), and
-// the list's exclusive rates stay empty.
-int audio_exclusive_formats(bool, const wchar_t*, uint32_t, FormatSupport* out, int max) {
+// format only then (the backend's line says which; framework_plan.md, Sections 159.25 and 159.26). A device that the
+// app reported with the rates Android lists for it (AudioDeviceInfo, Section 159.54) gives one entry for each of those
+// rates, of unknown channels and format, so that the device list's exclusive rates hold them and the pages offer them
+// in exclusive mode; whether AAudio's MMAP path opens at a rate shows only when the stream opens, on the backend's
+// line. The default devices, which reach whatever device is plugged in, and a device that lists none of the rates,
+// give one entry whose rate, channels and format are unknown (0), and their exclusive rates stay empty.
+int audio_exclusive_formats(bool capture, const wchar_t* id, uint32_t, FormatSupport* out, int max) {
     if (out == nullptr || max < 1) return 0;
+    char text[32] = {};
+    if (id != nullptr) plat_wide_to_utf8(id, text, sizeof(text));
+    char* end = nullptr;
+    const long want = std::strtol(text, &end, 10);
+    if (end != text && *end == 0 && want > 0) {
+        AndroidDevice reported[32];
+        const int got = android_reports_devices(capture, reported, 32);
+        for (int i = 0; i < got; ++i) {
+            if (reported[i].id != static_cast<int32_t>(want) || reported[i].rate_bits == 0) continue;
+            int n = 0;
+            for (uint32_t b = 0; b < 8 && n < max; ++b)
+                if (reported[i].rate_bits & (1u << b)) out[n++] = FormatSupport{kDeviceRates[b], 0, FMT_UNKNOWN};
+            return n;
+        }
+    }
     out[0] = FormatSupport{0, 0, FMT_UNKNOWN};
     return 1;
 }

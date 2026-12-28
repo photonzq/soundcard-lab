@@ -8259,8 +8259,13 @@ exports only once `libengine.so` is loaded, and reports nothing before that (fra
 
 A fourth call lists the devices, which on Android only Java can list (framework_plan.md, Section 159.34):
 `void scm_engine_report_devices(int capture, const char* lines)`, `capture` nonzero for the inputs, and `lines` one
-device to a line, AAudio's device id in decimal (`AudioDeviceInfo.getId()`), a tab and the device's name in UTF-8; a
-report replaces that direction's list, and a line without a positive id and a tab is skipped. The app reports both
+device to a line, AAudio's device id in decimal (`AudioDeviceInfo.getId()`), a tab and the device's name in UTF-8,
+and a second tab and the rates that Android lists for the device, in decimal and separated by commas (the rates of
+`AudioDeviceInfo.getAudioProfiles()` for the PCM encodings from API 31, else `getSampleRates()`; empty where Android
+lists none, which means any rate; framework_plan.md, Section 159.54); a report replaces that direction's list, and a
+line without a positive id and a tab is skipped, while a line without the second tab lists no rate. A reported
+device's rates among those of Section 17.6 become its exclusive rates in the device list, which the rate lists offer
+in exclusive mode; the default devices list none. The app reports both
 lists at every change of the connected devices (`AudioManager.registerAudioDeviceCallback`), of the types that an app
 can record from or play to, and again at the next second while the engine's library is not yet loaded. The engine's
 device list (Section 17.6) gives the default device of each direction first, with the identifier `default`, and then
