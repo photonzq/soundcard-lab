@@ -469,21 +469,20 @@ bool arb_decode_recording(const std::string& sidecar_path, int channel, ArbDecod
         out->error = "recording sample file path is invalid";
         return false;
     }
-    FILE* f = std::fopen(spath.c_str(), "rb");
+    // The samples file by its UTF-8 name (open_utf8: on Windows through its wide name, so that a folder or file name
+    // outside the system's code page opens) and its size from std::filesystem, a 64-bit count, as
+    // arb_read_table_file takes them. Before, std::fopen took the UTF-8 bytes as the ANSI code page's on Windows, and
+    // std::ftell returned a long, 32 bits there, so a file over 2 GB was refused as one that "could not size" instead
+    // of as too long.
+    std::error_code size_ec;
+    const uint64_t fsize = std::filesystem::file_size(fs_path(spath), size_ec);
+    std::FILE* f = size_ec ? nullptr : open_utf8(spath);
     if (f == nullptr) {
-        out->error = "could not open recording sample file";
-        return false;
-    }
-    std::fseek(f, 0, SEEK_END);
-    const long long fsize = std::ftell(f);
-    std::fseek(f, 0, SEEK_SET);
-    if (fsize < 0) {
-        std::fclose(f);
-        out->error = "could not size recording sample file";
+        out->error = size_ec ? "could not size recording sample file" : "could not open recording sample file";
         return false;
     }
     const uint64_t frame_bytes = ch * sizeof(float);
-    const uint64_t frames = static_cast<uint64_t>(fsize) / frame_bytes;
+    const uint64_t frames = fsize / frame_bytes;
     if (frames < 2) {
         std::fclose(f);
         out->error = "recording has fewer than 2 samples";
