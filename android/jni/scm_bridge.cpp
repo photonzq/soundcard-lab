@@ -149,12 +149,13 @@ Function engine_function(const char* name, void** handle) {
 
 }  // namespace
 
-extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_reportOutputVolume(JNIEnv*, jclass, jboolean known,
-                                                                            jboolean mute, jdouble db,
+extern "C" JNIEXPORT jboolean JNICALL Java_scm_app_Bridge_reportOutputVolume(JNIEnv*, jclass, jint device_id,
+                                                                            jboolean known, jboolean mute, jdouble db,
                                                                             jdouble scalar) {
     void* handle = nullptr;
-    const auto fn = engine_function<void (*)(int, int, double, double)>("scm_engine_report_output_volume", &handle);
-    if (fn != nullptr) fn(known ? 1 : 0, mute ? 1 : 0, db, scalar);
+    const auto fn =
+        engine_function<void (*)(int, int, int, double, double)>("scm_engine_report_output_volume", &handle);
+    if (fn != nullptr) fn(static_cast<int>(device_id), known ? 1 : 0, mute ? 1 : 0, db, scalar);
     if (handle != nullptr) dlclose(handle);  // the reference RTLD_NOLOAD took; the engine's own stays
     return fn != nullptr ? JNI_TRUE : JNI_FALSE;
 }

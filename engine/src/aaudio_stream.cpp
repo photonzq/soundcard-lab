@@ -268,7 +268,18 @@ int audio_open(AndroidAudioStream* s, const StreamConfig* cfg, char* err, size_t
         for (int i = 0; i < n; ++i)
             if (reported[i].id == s->device_id) std::snprintf(s->name, sizeof(s->name), "%s", reported[i].name);
     }
-    plat_utf8_to_wide(id, s->id, 256);
+    // Android may open another device than the one asked for (Android NDK reference, AAudio,
+    // AAudioStream_getDeviceId): the stream then names the device that plays, whose name it already took above, so that
+    // the status's id and name agree and a preset's check sees the change (android_aaudio_review.md, finding 4).
+    if (device != AAUDIO_UNSPECIFIED && s->device_id != device) {
+        char granted[32];
+        std::snprintf(granted, sizeof(granted), "%d", s->device_id);
+        plat_utf8_to_wide(granted, s->id, 256);
+        std::printf("AAudio %s: device %d asked, device %d opened instead; the stream's status names device %d\n", dir,
+                    device, s->device_id, s->device_id);
+    } else {
+        plat_utf8_to_wide(id, s->id, 256);
+    }
     s->io = std::calloc(static_cast<size_t>(capacity) * static_cast<size_t>(channels), format_bytes(fmt));
     if (s->io == nullptr) {
         std::snprintf(err, errlen, "out of memory");
@@ -491,18 +502,37 @@ int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop
     int64_t last_stamp_pos = -1, last_stamp_ns = -1;
     uint64_t steps = 0;            // beyond the tolerance
     double largest_step_ms = 0.0;  // of all steps
+    // reads that bring no frame: said in the console after a second, and again when frames come (finding 5 of
+    // android_aaudio_review.md; a stalled capture thread is said in the console, as the other systems say theirs)
+    uint64_t idle_since = 0;
+    bool idle_said = false;
+    // the device's count ahead of the frames read by more than AAudio's buffer: said once per stretch (finding 3)
+    bool overflow_said = false;
     while (stop->load(std::memory_order_relaxed) == 0) {
         const aaudio_result_t r = AAudioStream_read(st, s->io, want, timeout_ns);
-        if (r < 0) {
-            if (r == AAUDIO_ERROR_TIMEOUT) continue;
+        if (r < 0 && r != AAUDIO_ERROR_TIMEOUT) {
             *code_out = r;
             end = loop_end_of(r);
             break;
         }
-        if (r == 0) {
-            if (!event) plat_sleep_ms(s->poll_ms);
+        if (r <= 0) {
+            const uint64_t now = plat_monotonic_100ns();
+            if (idle_since == 0) idle_since = now;
+            else if (!idle_said && now - idle_since >= 10000000) {
+                std::printf("capture: AAudio has given no frame for 1 s\n");
+                std::fflush(stdout);
+                idle_said = true;
+            }
+            if (r == 0 && !event) plat_sleep_ms(s->poll_ms);
             continue;
         }
+        if (idle_said) {
+            std::printf("capture: AAudio gives frames again after %.1f s without\n",
+                        static_cast<double>(plat_monotonic_100ns() - idle_since) * 1e-7);
+            std::fflush(stdout);
+            idle_said = false;
+        }
+        idle_since = 0;
         // The packet's first frame: AAudio's read count after the read, less the frames read. Where an overrun made
         // AAudio move its read count on past frames it lost, the packet starts later than the last one ended, and
         // the ingest fills the missing frames with zeros.
@@ -513,6 +543,26 @@ int audio_capture_loop(AndroidAudioStream* s, Ingest* in, std::atomic<int>* stop
         if (x > s->xruns) {
             pending |= BLK_DISCONTINUITY;
             s->xruns = x;
+        }
+        // An input's read count may count only the frames this app took (AAudio's legacy path, AudioStreamRecord,
+        // which also gives no xrun count), so frames lost to an overrun need not move it on, and the packet times,
+        // taken from the same stamps, cannot show them either (android_aaudio_review.md, finding 3). The device's own
+        // count (getFramesWritten of an input) can: when it runs ahead of the frames read by more than AAudio's buffer
+        // and a burst, frames were lost, of unknown number, and the packet is marked as a discontinuity.
+        const int64_t device_count = AAudioStream_getFramesWritten(st);
+        const int64_t backlog = device_count - read_after;
+        const int64_t holds = static_cast<int64_t>(s->buffer_frames) + static_cast<int64_t>(s->burst_frames);
+        if (device_count > 0 && backlog > holds) {
+            pending |= BLK_DISCONTINUITY;
+            if (!overflow_said) {
+                std::printf("capture: the device ran %lld frames ahead of the frames read, more than AAudio's buffer "
+                            "of %u: frames were lost, the packet is marked as a discontinuity\n",
+                            static_cast<long long>(backlog), s->buffer_frames);
+                std::fflush(stdout);
+                overflow_said = true;
+            }
+        } else {
+            overflow_said = false;
         }
         // Its time: the frame at the stamp's position entered the device at the stamp's time, and the packet's first
         // frame is (pos - stamp position) frames later.
@@ -591,9 +641,21 @@ static aaudio_result_t render_write(AndroidAudioStream* s, Output* out, uint32_t
     const uint32_t bpf = format_bytes(s->format) * s->channels;
     const char* p = static_cast<const char*>(s->io);
     uint32_t left = n;
+    int empty = 0;  // tries in a row that took no frame, 100 ms each: said in the console after a second (finding 5)
     while (left > 0) {
         const aaudio_result_t r = AAudioStream_write(aa(s), p, static_cast<int32_t>(left), block ? 100000000LL : 0);
         if (r < 0) return r;
+        if (r == 0 && block && ++empty == 10) {
+            std::printf("render: AAudio has taken no frame for 1 s\n");
+            std::fflush(stdout);
+        }
+        if (r > 0) {
+            if (empty >= 10) {
+                std::printf("render: AAudio takes frames again after %.1f s without\n", empty * 0.1);
+                std::fflush(stdout);
+            }
+            empty = 0;
+        }
         p += static_cast<size_t>(r) * bpf;
         left -= static_cast<uint32_t>(r);
         if (left > 0 && (!block || stop->load(std::memory_order_relaxed) != 0)) break;
@@ -607,15 +669,22 @@ struct RenderTrack {
     bool have_stamp = false;
     int64_t stamp_pos = 0;
     int64_t stamp_ns = 0;
+    bool held = false;    // a stamp showed a shortfall beyond the threshold, not yet confirmed
+    int64_t held_ns = 0;  // that stamp's time
 };
 
 // The play position on the device's time line, and its time: AAudio's stamp, the frame that left the device at the
 // stamp's time, plus the frames played without data. Where the time between two stamps exceeds the frames between
-// them by more than the threshold, the device played that many frames without data: they are recorded with
-// output_skip, which also writes the underrun event. Without a stamp of this run yet, the frames AAudio has taken, at
-// the present time. Returns whether a stamp was taken, and that stamp in *stamp_pos and *stamp_ns.
-static bool play_position(AndroidAudioStream* s, Output* out, RenderTrack* t, uint64_t threshold, uint64_t* play,
-                          uint64_t* qpc, int64_t* stamp_pos, int64_t* stamp_ns) {
+// them by more than the threshold, the device may have played that many frames without data; but one stamp that
+// strays gives the same shortfall, and the next stamp undoes it (android_aaudio_review.md, finding 2). So the shortfall
+// is held, with the earlier stamp kept as the baseline, until another stamp, of another time, still shows it against
+// that baseline, or AAudio counts an xrun (xrun_rose): only then are the frames recorded with output_skip, which also
+// writes the underrun event, and *gap says so. A shortfall that the next stamp undoes is dropped. Without a stamp of
+// this run yet, the frames AAudio has taken, at the present time. Returns whether a stamp was taken, and that stamp in
+// *stamp_pos and *stamp_ns.
+static bool play_position(AndroidAudioStream* s, Output* out, RenderTrack* t, uint64_t threshold, bool xrun_rose,
+                          bool* gap, uint64_t* play, uint64_t* qpc, int64_t* stamp_pos, int64_t* stamp_ns) {
+    *gap = false;
     AAudioStream* st = aa(s);
     int64_t pos = 0, ns = 0;
     if (!stamp(s, &pos, &ns)) {
@@ -624,17 +693,28 @@ static bool play_position(AndroidAudioStream* s, Output* out, RenderTrack* t, ui
         *qpc = plat_monotonic_100ns();
         return false;
     }
+    bool advance = !t->have_stamp || ns != t->stamp_ns;
     if (t->have_stamp && ns > t->stamp_ns) {
         const double elapsed = static_cast<double>(ns - t->stamp_ns) * 1e-9 * s->rate;
         const double shortfall = elapsed - static_cast<double>(pos - t->stamp_pos);
         if (shortfall > static_cast<double>(threshold)) {
-            const uint64_t k = static_cast<uint64_t>(std::llround(shortfall));
-            output_skip(out, k, static_cast<uint64_t>(pos) + t->skipped + k, static_cast<uint64_t>(ns / 100));
-            t->skipped += k;
-            s->frames += k;
+            if (xrun_rose || (t->held && ns != t->held_ns)) {  // confirmed: an xrun, or a second stamp shows it too
+                const uint64_t k = static_cast<uint64_t>(std::llround(shortfall));
+                output_skip(out, k, static_cast<uint64_t>(pos) + t->skipped + k, static_cast<uint64_t>(ns / 100));
+                t->skipped += k;
+                s->frames += k;
+                t->held = false;
+                *gap = true;
+            } else {  // the first stamp to show it: held, the baseline kept
+                t->held = true;
+                t->held_ns = ns;
+                advance = false;
+            }
+        } else {
+            t->held = false;  // none, or undone by this stamp
         }
     }
-    if (!t->have_stamp || ns != t->stamp_ns) {
+    if (advance) {
         t->stamp_pos = pos;
         t->stamp_ns = ns;
         t->have_stamp = true;
@@ -655,8 +735,9 @@ int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop
     const uint64_t burst = s->burst_frames;
     const uint64_t capacity = s->buffer_frames;
     // The queue. Event-driven: queue_frames, refilled a burst at a time by writes that block until there is room.
-    // Timer-driven: cfg->queue_frames, at most the capacity less a burst, refilled every poll interval without
-    // blocking. Either way AAudio's buffer size is the queue: with the buffer size the whole capacity and a first fill
+    // Timer-driven: cfg->queue_frames, at most the capacity less a burst, refilled every poll interval by writes of at
+    // most the free space, which block, 100 ms a try, only where AAudio takes less than it said it had room for.
+    // Either way AAudio's buffer size is the queue: with the buffer size the whole capacity and a first fill
     // of half of it, the test phone's output on AAudio's legacy path took the first fill and no more frames, as if
     // Android's mixer waited for a full buffer before it started the track (framework_plan.md, Section 159.14).
     uint64_t target = s->queue_frames;
@@ -666,8 +747,11 @@ int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop
         if (target == 0 || target > room) target = room;
     }
     if (target > out->largest_write) target = out->largest_write;
-    // AAudio may hold the buffer size below what was asked; the queue, and the first fill, keep within what it took
-    const int32_t size = AAudioStream_setBufferSizeInFrames(st, static_cast<int32_t>(target));
+    // AAudio may hold the buffer size below what was asked, or refuse the call: the queue, and the first fill, keep
+    // within the size it then has, read back rather than taken from the setter's return (finding 5 of
+    // android_aaudio_review.md), so that the first fill, which does not block, is taken whole
+    AAudioStream_setBufferSizeInFrames(st, static_cast<int32_t>(target));
+    const int32_t size = AAudioStream_getBufferSizeInFrames(st);
     if (size > 0 && static_cast<uint64_t>(size) < target) target = static_cast<uint64_t>(size);
     s->frames = 0;  // frames written plus frames skipped: the device's time line
     aaudio_result_t r = render_write(s, out, static_cast<uint32_t>(target), 0, 0, stop, false);
@@ -718,11 +802,17 @@ int audio_render_loop(AndroidAudioStream* s, Output* out, std::atomic<int>* stop
         }
         uint64_t play = 0, qpc = 0;
         int64_t spos = 0, sns = 0;
-        const bool stamped = play_position(s, out, &track, threshold, &play, &qpc, &spos, &sns);
         const int32_t x = AAudioStream_getXRunCount(st);
-        if (x > s->xruns) {
+        const bool xrun_rose = x > s->xruns;
+        bool gap = false;
+        const bool stamped = play_position(s, out, &track, threshold, xrun_rose, &gap, &play, &qpc, &spos, &sns);
+        if (xrun_rose) {
             event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), qpc, out->session, 0, play,
                         "xrun");
+            // AAudio tells how many interruptions, not how long: without a gap from the stamps in this poll, the
+            // underrun counter that FRA compares still rises by them (android_aaudio_review.md, finding 1); with one,
+            // that gap counted the interruption already
+            if (!gap) output_note_interruptions(out, static_cast<uint64_t>(x - s->xruns));
             s->xruns = x;
         }
         uint64_t n = burst;  // event-driven: the write waits until AAudio has room for it

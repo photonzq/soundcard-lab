@@ -36,10 +36,11 @@ final class Bridge {
 
     /**
      * Reports the media stream's volume on the engine's output into the engine (interfaces.md, Section 27.7; Section
-     * 159.31): whether it is known, Android's mute, the level in dB and the index over the largest index. False unless
-     * this process runs the engine.
+     * 159.31): the output device it was read for, whether it is known, Android's mute, the level in dB and the index
+     * over the largest index. The engine takes it only while that device is still its open output. False unless this
+     * process runs the engine.
      */
-    static native boolean reportOutputVolume(boolean known, boolean mute, double db, double scalar);
+    static native boolean reportOutputVolume(int deviceId, boolean known, boolean mute, double db, double scalar);
 
     /**
      * Reports the effects on the engine's capture into the engine (interfaces.md, Section 27.7): whether they are

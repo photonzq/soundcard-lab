@@ -24,7 +24,9 @@ struct AndroidEffectsReport {
 void android_reports_set_output_device(int32_t device_id);
 int32_t android_reports_output_device();
 
-void android_reports_set_volume(bool known, bool mute, double db, double scalar);
+// The volume the app read for output device device_id: taken only while that device is still the open output, so that a
+// report for the output before never stands for the next one (android_aaudio_review.md, finding 7).
+void android_reports_set_volume(int32_t device_id, bool known, bool mute, double db, double scalar);
 AndroidVolumeReport android_reports_volume();
 
 // tags: the effects as the app names them, separated by commas: "aec", "ns", "agc", or "other" for any other type.

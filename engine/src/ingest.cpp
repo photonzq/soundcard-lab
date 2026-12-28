@@ -183,10 +183,14 @@ static void write_frames(Ingest* in, const uint8_t* src, uint64_t n, uint32_t ma
 }
 
 // A repeat: the same frames as the previous packet, with a time stamp that advanced by less than half of that
-// packet's duration, which no packet of new frames can have.
+// packet's duration, which no packet of new frames can have. Both times must be the device's: a time estimated from a
+// read's return (BLK_TIMESTAMP_ERROR) says nothing of when the frames were captured, and two packets drained from a
+// backlog can come a millisecond apart with the same samples, as silence and periodic signals give; across a
+// discontinuity the previous packet is no reference either (android_aaudio_review.md, finding 8).
 static bool is_repeat(const Ingest* in, const void* data, uint32_t frames, uint64_t qpc_100ns, uint32_t flags) {
     if (!in->drop_repeats || !in->has_prev || data == nullptr || (flags & BLK_SILENT) || frames != in->prev_frames)
         return false;
+    if (!in->prev_time_ok || (flags & (BLK_TIMESTAMP_ERROR | BLK_DISCONTINUITY))) return false;
     if (qpc_100ns == 0 || in->prev_qpc == 0 || qpc_100ns < in->prev_qpc || in->sample_rate == 0) return false;
     double elapsed_frames = static_cast<double>(qpc_100ns - in->prev_qpc) * 1e-7 * in->sample_rate;
     if (elapsed_frames >= 0.5 * frames) return false;
@@ -369,6 +373,7 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
         std::memcpy(in->prev_raw, data, static_cast<size_t>(frames) * format_bytes(in->format) * in->channels);
         in->prev_frames = frames;
         in->prev_qpc = qpc_100ns;
+        in->prev_time_ok = !(flags & BLK_TIMESTAMP_ERROR);
     }
     if (in->fast != nullptr) fast_feed(in->fast, in->ring, ring_write_count(in->ring));  // feedback (feedback.h)
     return INGEST_WRITTEN;

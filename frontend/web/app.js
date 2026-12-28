@@ -2733,13 +2733,24 @@ function showProcessing(m) {
     // the system that processes a shared input: Windows, or on Android Android itself (the exclusive line keeps its
     // length, the others grow by a character at most)
     const sys = android ? "Android" : "Windows", sysOf = android ? "Android's" : "Windows'";
-    let line;
-    // the mode by the name of the Mode list, then what it means here (ui_audit.md, MAIN-19)
+    let line, why = "";
+    // the mode by the name of the Mode list, then what it means here (ui_audit.md, MAIN-19). On Android a raw input is
+    // AAudio's unprocessed preset asked for, which a device without support for it may still process, and exclusive
+    // access bypasses Android's mixer while the device's own processing is unknown: the lines say what was asked, their
+    // titles what is not known (android_aaudio_review.md, finding 6)
     if (linux) line = exclusive ? "Mode: Exclusive. The engine opens the card directly, without PipeWire."
                                 : "Mode: Shared. The input goes through PipeWire.";
-    else if (exclusive) line = `Mode: Exclusive. ${sys} does not process the input.`;  // 286 px of 289: one line
+    else if (exclusive && android) {
+        line = "Mode: Exclusive. The input bypasses Android's mixer.";
+        why = "Exclusive access takes the input past Android's mixer and its effects; what the device itself does to " +
+              "the signal is not known.";
+    } else if (exclusive) line = `Mode: Exclusive. ${sys} does not process the input.`;  // 286 px of 289: one line
     else if (!p) line = `Mode: Shared. The gateway does not report ${sysOf} processing.`;
-    else if (p.raw_active) line = `Mode: Shared, raw. ${sysOf} processing is bypassed.`;
+    else if (p.raw_active && android) {
+        line = "Mode: Shared, raw. Unprocessed input asked of Android.";
+        why = "Android's unprocessed input preset was asked for. A device that does not support it may still process " +
+              "the input, and the app cannot tell.";
+    } else if (p.raw_active) line = `Mode: Shared, raw. ${sysOf} processing is bypassed.`;
     else line = `Mode: Shared. ${sys} processes this input` +
         (p.raw_supported ? "; the device also offers Shared, raw." : "; the device does not offer Shared, raw.");
     // Windows lists a stream's effects; Android only through the app, from API 29 (interfaces.md, Section 27.7), so its
@@ -2747,7 +2758,7 @@ function showProcessing(m) {
     const effectsShown = !linux && p && !exclusive && (!android || p.effects_known);
     if (effectsShown && p.effects_known && !p.effects_on.length) line += " No effect is on.";
     if (effectsShown && !p.effects_known) line += " Windows does not list this stream's effects.";
-    putText($("proc-line"), line);
+    putText($("proc-line"), line, why);
     const on = p && !exclusive ? p.effects_on : [];
     $("proc-warning").hidden = !on.length;
     if (on.length) {

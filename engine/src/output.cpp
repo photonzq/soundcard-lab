@@ -175,6 +175,10 @@ const float* output_render(Output* o, uint32_t frames, uint64_t play_position, u
     return o->scratch;
 }
 
+void output_note_interruptions(Output* o, uint64_t count) {
+    if (count > 0) bump(&o->counters.underruns, count);
+}
+
 void output_skip(Output* o, uint64_t frames, uint64_t play_position, uint64_t qpc_100ns) {
     const uint64_t n0 = ring_write_count(o->ring);
     BlockRecord rec = {n0, play_position, qpc_100ns,

@@ -100,7 +100,7 @@ final class SystemReports {
         final int id = Bridge.outputDeviceId();
         final AudioDeviceInfo device = id != 0 ? outputDevice(id) : null;
         if (device == null) {  // no output open, or Android lists no output device of that id
-            Bridge.reportOutputVolume(false, false, 0, 0);
+            Bridge.reportOutputVolume(id, false, false, 0, 0);
             return;
         }
         final int index = audio.getStreamVolume(STREAM);
@@ -112,15 +112,15 @@ final class SystemReports {
         } catch (IllegalArgumentException e) {
             // A device type that Android gives no volume for, or an index that moved out of range between the calls
             // (getStreamVolumeDb in AudioManager.java checks both): unknown until the next report.
-            Bridge.reportOutputVolume(false, false, 0, 0);
+            Bridge.reportOutputVolume(id, false, false, 0, 0);
             return;
         }
         if (Double.isNaN(db)) {
-            Bridge.reportOutputVolume(false, false, 0, 0);
+            Bridge.reportOutputVolume(id, false, false, 0, 0);
             return;
         }
         if (db == Double.NEGATIVE_INFINITY) db = VOLUME_MIN_DB;
-        Bridge.reportOutputVolume(true, mute, db, max > 0 ? (double) index / max : 0);
+        Bridge.reportOutputVolume(id, true, mute, db, max > 0 ? (double) index / max : 0);
     }
 
     /** The output device that Android lists with this id; null if none. */

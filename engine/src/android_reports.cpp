@@ -103,6 +103,9 @@ uint32_t bits_of(const char* tags) {
 
 void android_reports_set_output_device(int32_t device_id) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    // Another output, or none: the volume reported for the one before is no longer this output's, so it is unknown
+    // until the app reports again (android_aaudio_review.md, finding 7).
+    if (device_id != g_output_device) g_volume = {false, false, 0.0, 0.0};
     g_output_device = device_id;
 }
 
@@ -111,8 +114,9 @@ int32_t android_reports_output_device() {
     return g_output_device;
 }
 
-void android_reports_set_volume(bool known, bool mute, double db, double scalar) {
+void android_reports_set_volume(int32_t device_id, bool known, bool mute, double db, double scalar) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (device_id != g_output_device) return;  // a report for an output that is no longer open
     g_volume = {known, known && mute, known ? db : 0.0, known ? scalar : 0.0};
 }
 

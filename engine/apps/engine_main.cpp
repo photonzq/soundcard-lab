@@ -1078,8 +1078,8 @@ extern "C" void scm_engine_stop() { g_stop.store(1); }
 // What only the app's Java side can read (framework_plan.md, Section 159.28; interfaces.md, Section 27.7): the media
 // volume on the engine's output and the effects and the silencing of its input, which the app reports once a second
 // with these calls, and the AAudio device of the engine's output, on whose type the volume depends (android_reports.h).
-extern "C" void scm_engine_report_output_volume(int known, int mute, double db, double scalar) {
-    android_reports_set_volume(known != 0, mute != 0, db, scalar);
+extern "C" void scm_engine_report_output_volume(int device_id, int known, int mute, double db, double scalar) {
+    android_reports_set_volume(device_id, known != 0, mute != 0, db, scalar);
 }
 extern "C" void scm_engine_report_input_effects(int known, const char* tags, int silenced) {
     android_reports_set_effects(known != 0, tags, silenced != 0);

@@ -8227,10 +8227,12 @@ Android gives the volume that it applies to a stream, and the effects that it ap
 process as a library, through three calls that `libengine.so` exports (`engine_main.cpp`; the app's bridge finds them
 with `dlsym`, as it finds `scm_engine_stop`):
 
-- `void scm_engine_report_output_volume(int known, int mute, double db, double scalar)`: the volume of the media
-  stream, which Android applies to the engine's output (usage media): `db` from `AudioManager.getStreamVolumeDb` for
-  the stream's index on the type of the output's device (API 28), `scalar` the index over the largest index, `mute`
-  from `isStreamMute` (API 23); `known` 0 where the app finds no output device.
+- `void scm_engine_report_output_volume(int device_id, int known, int mute, double db, double scalar)`: the volume of
+  the media stream, which Android applies to the engine's output (usage media): `device_id` the output device it was
+  read for, which the engine compares with its open output and otherwise ignores the report, `db` from
+  `AudioManager.getStreamVolumeDb` for the stream's index on the type of the output's device (API 28), `scalar` the
+  index over the largest index, `mute` from `isStreamMute` (API 23); `known` 0 where the app finds no output device.
+  The engine drops the volume whenever its output device changes or closes (framework_plan.md, Section 159.56).
 - `void scm_engine_report_input_effects(int known, const char* tags, int silenced)`: the effects on the engine's
   capture, from Android's recording configuration (`getEffects` and `getClientEffects`, API 29), named by tags
   separated by commas, `aec`, `ns` and `agc` for `AudioEffect.EFFECT_TYPE_AEC`, `EFFECT_TYPE_NS` and `EFFECT_TYPE_AGC`

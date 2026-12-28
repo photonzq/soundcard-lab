@@ -953,8 +953,23 @@ private:
                 running = s && str(get(s, "device_id")) == ids[k] && str(get(s, "state")) == "running";
                 if (!running) gw_sleep(0.2);
             }
+            // what opened, against the preset: a rate or a mode the engine fell back to is named, since a stream
+            // that runs on the device is not yet the stream the preset asked for (android_aaudio_review.md, finding 4)
+            std::string differs;
+            if (running) {
+                State now;
+                yyjson_val* s = now(in ? "/input" : "/output");
+                const std::string got_mode = s && on_asio(s) ? "asio"
+                                             : in            ? str(at(s, "/processing/mode"))
+                                                             : str(get(s, "share_mode"));
+                const int64_t got_rate = inum(get(s, "rate"), 0);
+                if ((exclusive || asio) && rate > 0 && got_rate != rate)
+                    differs += ", at " + std::to_string(got_rate) + " Hz, not the preset's " + std::to_string(rate);
+                if (!got_mode.empty() && got_mode != mode) differs += ", in mode " + got_mode + ", not " + mode;
+            }
             if (running) add("audio_interface", "set", std::string("Audio interface: the ") + dir + " \"" + names[k] +
-                                                           "\" opened" + (how.empty() ? "" : " (" + how + ")"));
+                                                           "\" opened" + (how.empty() ? "" : " (" + how + ")") +
+                                                           differs);
             else skip("audio_interface", std::string("the ") + dir + " \"" + names[k] + "\" did not open: " +
                                              (in ? G->input_message.text : G->output_message.text));
         }

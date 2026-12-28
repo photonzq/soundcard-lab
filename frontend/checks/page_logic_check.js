@@ -1197,8 +1197,9 @@ const androidState = (share, raw) => {
 };
 const procLine = () => elements["proc-line"].textContent;
 deliver(JSON.stringify(androidState("shared", true)));
-check(`Android, shared raw: the processing line speaks of Android's processing (1 = yes; "${procLine()}")`,
-      procLine() === "Mode: Shared, raw. Android's processing is bypassed." ? 1 : 0, 1, 0);
+check(`Android, shared raw: the processing line says the unprocessed input was asked for (1 = yes; "${procLine()}")`,
+      procLine() === "Mode: Shared, raw. Unprocessed input asked of Android." &&
+      /may still process/.test(elements["proc-line"].title) ? 1 : 0, 1, 0);
 check("Android: the input's raw choice is shown and offered (1 = yes)",
       !modeOption("in-mode", "raw").hidden && !modeOption("in-mode", "raw").disabled ? 1 : 0, 1, 0);
 {
@@ -1228,8 +1229,9 @@ deliver(JSON.stringify(androidState("shared", false)));
 check(`Android, shared processed: the line says Android processes the input and offers raw (1 = yes; "${procLine()}")`,
       procLine() === "Mode: Shared. Android processes this input; the device also offers Shared, raw." ? 1 : 0, 1, 0);
 deliver(JSON.stringify(androidState("exclusive", true)));
-check(`Android, exclusive: the line speaks of Android, not Windows (1 = yes; "${procLine()}")`,
-      procLine() === "Mode: Exclusive. Android does not process the input." ? 1 : 0, 1, 0);
+check(`Android, exclusive: the line says Android's mixer is bypassed (1 = yes; "${procLine()}")`,
+      procLine() === "Mode: Exclusive. The input bypasses Android's mixer." &&
+      /not known/.test(elements["proc-line"].title) ? 1 : 0, 1, 0);
 {
     // the effects that the app reports from Android's recording configuration (interfaces.md, Section 27.7;
     // framework_plan.md, Section 159.28), the engine switching none of them

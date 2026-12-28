@@ -91,5 +91,9 @@ const float* output_render(Output* o, uint32_t frames, uint64_t play_position, u
 // The device played `frames` frames without new data: record them as a gap of zeros and move the index on.
 void output_skip(Output* o, uint64_t frames, uint64_t play_position, uint64_t qpc_100ns);
 
+// The device counted `count` interruptions whose length nobody knows (AAudio's xrun count): the underrun counter, which
+// FRA compares over a measurement, rises by them without a gap in the ring (android_aaudio_review.md, finding 1).
+void output_note_interruptions(Output* o, uint64_t count);
+
 // A new session starts (the render stream was started again): the next block record carries BLK_SESSION_START.
 void output_new_session(Output* o);

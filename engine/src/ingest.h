@@ -81,6 +81,7 @@ struct Ingest {
     uint32_t prev_frames;
     uint64_t prev_qpc;
     bool has_prev;
+    bool prev_time_ok;  // the previous packet's time came from the device, not marked BLK_TIMESTAMP_ERROR
     uint64_t time_tolerance;  // frames; 0 switches the time rule off
     uint64_t last_position;   // device position and time stamp of the last packet written, for the time rule
     uint64_t last_qpc;

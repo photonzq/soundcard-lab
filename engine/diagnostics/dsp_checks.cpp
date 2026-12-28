@@ -2307,7 +2307,8 @@ static void check_lockin() {
         double enbw = 0.0, settle = 0.0;
         lockin_set_demod(&k, 0, &c, &enbw, &settle);
         check("filter figures: 4 poles, tau 50 ms: noise bandwidth (Hz)", enbw, 5.0 / 64.0 / 0.05, 1e-12);
-        check("filter figures: settling to 99 % (s)", settle, 10.04512069 * 0.05, 1e-9);
+        // the Erlang(4, 1) quantile at 0.99: scipy.stats.gamma.ppf(0.99, 4) = 10.045117514831617 time constants
+        check("filter figures: settling to 99 % (s)", settle, 10.045117514831617 * 0.05, 1e-9);
         lockin_set_rate(&k, 100.0);
         check("output rate: 100 Hz asked, 100 Hz used", lockin_rate(&k), 100.0, 0.0);
         std::vector<LockinOutput> o = run_bank(&k, x, 1);
