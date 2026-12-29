@@ -3860,3 +3860,11 @@ script, the numbers computed for the chapters, and their commits.
 | `lockin_reply_lines/commit_section58_4_live.py` | Section 58.4's live run, in the plan and in `section58_4.md`, committed through a temporary index. | Historical |
 | `lockin_reply_lines/quick_look_58_4_lines.py` | A quick look first typed inline: plan Section 58.4's longest line and whether it holds the live run. | Historical |
 | `lockin_reply_lines/commit_quick_look_58_4.py` | That script, this one and these rows, committed through a temporary index. | Historical |
+
+## Minimize on the maximized plot (`plot_window_controls/`, ui_audit.md)
+
+| Script | What it does | Output |
+|---|---|---|
+| `plot_window_controls/edit_minimize_maximized.py` | `setMinimized` in `app.js` restores the layout first when the plot minimized is the maximized one, and `page_logic_check.js` checks it. | Historical |
+| `plot_window_controls/audit_entry.md` | The entry of ui_audit.md, as `commit_minimize_fix.py` puts it there. | Historical |
+| `plot_window_controls/commit_minimize_fix.py` | The fix, then the entry, the scripts and these rows, committed through temporary indexes. | Historical |
