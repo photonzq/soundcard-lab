@@ -14,7 +14,8 @@ The plots column on the right holds, under a result bar: **Impulse response**, t
 Impulse response; **Magnitude** and **Phase**, always; **Group delay** when ticked; the **Loop plot** when chosen;
 **Coherence** for a stepped sine with two inputs; **SNR**; **Stimulus level** for the automatic level; **Distortion**;
 **Room acoustics** and **Speech intelligibility (STI)**, while the newest impulse's measurement is the one picked last;
-and **Time response**. With two inputs, the result bar's legend names the estimators H1 and H2. Coherence, SNR, Stimulus
+and **Time response**. With two inputs the Magnitude, Phase and Group delay plots draw $H_1$ solid, $H_2$ dashed
+and $H_\mathrm{r}$ dotted, which the cursor's readout names. Coherence, SNR, Stimulus
 level, Distortion, Room acoustics, STI and Time response fold to their heading with the minimize button in their corner,
 and stay folded across reloads; the others do not fold. A movable separator lies between the two columns: dragging it
 moves a guide line, a release applies it, the arrow keys move it by 16 pixels, and a double click or Home restores the
@@ -230,9 +231,10 @@ colour: "Ref #2 covers only 200 Hz to 5 kHz". The limits and the loop margins ar
 **Files.** Save writes `fra-N.csv` (`fra-N-gated.csv` for an impulse measurement, though an imported one keeps
 `fra-N.csv`, and `-partial` for an incomplete run),
 with the time it was written in its first lines and the columns `frequency_hz,gain_db,phase_deg` (normalised:
-`relative_gain_db`), with two inputs `h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence`, then the distortion, the
-`snr_db`, the automatic level's drive and mark, and, under volts or pascals, the gain in dB re 1 V/V or 1 Pa/V with
-the calibration's name, for $H_1$ and $H_2$ with two inputs and not for a normalised gain.
+`relative_gain_db`), with two inputs `h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence` and, for a run that has
+$H_\mathrm{r}$, `hr_db,hr_phase_deg`, then the distortion, the `snr_db`, the automatic level's drive and mark, and,
+under volts or pascals, the gain in dB re 1 V/V or 1 Pa/V with the calibration's name, for $H_1$, $H_2$ and
+$H_\mathrm{r}$ with two inputs and not for a normalised gain.
 Save norm. writes `fra-N-re-M.csv` with the gain in dB and as a ratio and the phase, each relative to the reference
 M. Save harm. writes `fra-N-harmonics.csv` with the THD and the 2nd to 5th harmonics and their noise floors, Save
 room `fra-N-room.csv` and Save STI `fra-N-sti.csv`. The Impulse gate's Save WAV writes the impulse response as a
@@ -258,8 +260,9 @@ stay in this browser until **Clear**.
 **Magnitude** shows the gain in dB of its unit, or linear with **Scale** on Linear, and **Smoothing** from 1/24 to 1/1
 octave averages the magnitude as a power mean over the band, and the group delay linearly with the same weights; the
 phase is not smoothed. Each measurement shown
-is drawn in its colour, the one picked last on top: the stepped sine with dots, its $H_2$ hollow and dashed with two
-inputs, and the impulse methods as lines. The automatic range shrinks to 0.2 dB when a response is that flat, so that
+is drawn in its colour, the one picked last on top: the stepped sine with dots, with two inputs its $H_2$ dashed with
+hollow dots and its $H_\mathrm{r}$ dotted with hollow squares ([@sec:fr-stepped-two]), and the impulse methods as
+lines. The automatic range shrinks to 0.2 dB when a response is that flat, so that
 its ripple shows.
 
 **Phase** is positive where the response leads. With one input the path's delay is removed, so that a pure delay shows

@@ -48530,6 +48530,68 @@ and to call it Hr, with the export columns `hr_db` and `hr_phase_deg`. The user 
 and the build to wait for a later request, so nothing is built yet; 175.5 lists what the build touches, and its
 as-built notes will follow as a late subsection with no new numbers.
 
+### 175.8 $H_\mathrm{r}$ as built
+
+Built as the user chose in 175.7, on a branch merged into main: the engine in f0e14615, the gateway in 76c69bae, the
+page in 8d777b0c, and these notes and the manual after them.
+
+**What the engine computes.** `fra_stepped_ratio` (`engine/src/fra.cpp`, its sources in `fra.h`) fits frames 0 to
+$W - 1$ of the reference and the response at once with the engine's harmonic demodulator (`harmonics.h`): a constant
+and harmonics 1 to 10 of the step's frequency below 0.49 fs, Hann-weighted, against the phase reference
+{index0 0, phase0 0, step} of `fra_stepped_point` and `fra_stepped_pair`. One call fits both channels on a shared Gram
+matrix. With each input's fundamental $a_1 \sin(\varphi + \theta_1)$,
+$H_\mathrm{r} = (a_{1y}/a_{1x})\,e^{i(\theta_{1y} - \theta_{1x})}$. The run computes it at every valid point with a
+reference input, beside $H_1$, $H_2$ and the coherence, which are unchanged, and `add_column` writes its gain and
+phase to rows 13 and 14 (`kFraRows` 15, results layout version 17 in `results_layout.h`; the Python client's
+`RESULTS_VERSION` follows). The rows are NaN where the fit cannot be made, at a test frequency at or above 0.49 fs
+where the distortion rows are missing too, or where the reference's fundamental is not above 1e-6 FS, the engine's
+floor of a point without signal.
+
+**A correction to 175.3.** 175.3 described the fits the engine makes today as the response's joint fit against the
+reference's fit of the fundamental alone (Figure 503), and the whole-window form as the one-input mode's computation
+applied to both inputs. In the code the response of a stepped point, $H_1$ with one input and the response under the
+automatic level, comes from the single-tone fit of `demod.h`: Hann-weighted least squares of a sine at the test
+frequency without a constant (IEEE Std 1241-2010, Annex B.1, as `demod.h` cites it). Only the distortion's harmonic
+ratios come from the joint fit of `harmonics.h`, a constant with harmonics 1 to 10. So the two fits of Figure 503 share
+a model, the single-tone one, and that design's only limitation is that the reference is fitted under the automatic
+level alone. The design the user chose, the joint model on both inputs (Figure 502), was built as 175.3 describes it;
+with one input the program keeps the single-tone fit. Over a whole window of at least 16 periods the two models'
+fundamentals differ only by what a harmonic or an offset leaks into the single-tone fit through the Hann window's side
+lobes.
+
+**Normalization.** The engine normalizes only runs with one input (`fra_run.cpp`: `normalize` is
+`cfg.reference < 0 && cfg.normalize`), so 175.5's division of $H_\mathrm{r}$ by its own 1 kHz value in the gateway has
+no case. The page's 1k Norm switch, which normalizes the view of a run with two inputs too, divides $H_\mathrm{r}$'s
+gain by its own 1 kHz value, as it does $H_1$'s and $H_2$'s.
+
+**Gateway.** Rows 13 and 14 take the input filters' and the calibration's corrections, as $H_1$'s and $H_2$'s do, each
+a ratio of the response to the reference (`fra_unfilter` in `fra_calc.cpp`, which now skips a pair a table lacks, and
+`cal_fra_correct` in `calibration.cpp`). The CSV names them `hr_db` and `hr_phase_deg`, or `unused_hr_db` and
+`unused_hr_phase_deg` with one input, and its title mentions them.
+
+**Page.** The magnitude, phase and group delay plots draw $H_\mathrm{r}$ as a third curve of each measurement that has
+it: a dotted line (1.5 px on, 3 px off) with hollow squares 6 px wide, beside $H_1$'s solid line with filled dots and
+$H_2$'s dashed line with hollow dots, named Hr at the cursor. The 1k Norm switch divides it as above. Save writes
+`hr_db` and `hr_phase_deg` after the coherence, and `hr` with $H_1$ and $H_2$ in a physical unit. The pictures' Shown
+lines of those three plots name the line styles, "H1 solid, H2 dashed, Hr dotted". The two-input bubble has an item on
+$H_\mathrm{r}$ with a worked case (noise on the reference at 0 dB per segment: $H_1$ 6.0 dB low, $H_\mathrm{r}$
+0.16 dB low), the 1k Norm bubble names it, and so does the page's legend of the estimators, although the page has never
+shown that legend (it has been `hidden` since the page's first version). Every other use is as before: the view
+relative to a Ref, the curve fit, the limits, the Impedance page and the calibration export take $H_1$, and the loop
+margins and the Nyquist and loop plots $H_1$ and $H_2$. A result kept from before shows no $H_\mathrm{r}$.
+
+**Checks.** `fra_snr_checks.cpp`: 26 checks pass, 9 of them new. With harmonics and offsets on both inputs and no
+noise, $H_\mathrm{r}$ equals the response at the fundamental to $7.9 \times 10^{-9}$; with pure sines it equals $H_1$
+and $H_2$ to $2 \times 10^{-15}$; with noise on the reference alone, at a whole-window ratio measured from the trials
+as 2.02 (designed 2), the mean of $\mathrm{Re}(H_\mathrm{r}/H)$ over 16 000 trials is 0.863 against
+$1 - e^{-2.02} = 0.868$ (Eq. 574; tolerance 0.05 from `hr_estimator/hr_tolerance_sim.py`). `dsp_checks` (1115) and
+`layout_check.py` (296 comparisons) pass unchanged. `calibration_check` (614, three new: $H_\mathrm{r}$'s rows corrected
+exactly as $H_1$'s), `fra_check` (282), `room_acoustics_check` (75), `sti_check` (104) and `sweep_check` (269) pass on
+the 15-row table. `fra_page_check.js` (six new) and every page check that loads the FRA scripts pass. The engine and the
+gateway built with MSVC in Release with no warnings. The packages were not rebuilt, a basic test only, as the user asked
+with the external mode to follow; the Android package needs the same code at layout version 17, in that separate work.
+The manual's Chapters 9 and 23 and its source map describe $H_\mathrm{r}$ as built, and the manual's checks pass.
+
 ## 176. An external-excitation mode for $H_1$ and $H_2$: the inputs averaged with no stimulus played
 
 The user proposed a mode in which the program plays nothing and the two inputs are cut into segments, transformed and

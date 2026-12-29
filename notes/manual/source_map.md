@@ -720,8 +720,9 @@ as the user chose. What it gives, and how `sec:fr-stepped-two` uses it:
   `manual_chapters/fig_ch23_estimators.py`, with another seed); the design log took the comparison into P175 with
   the ways of adding it to the program. The program computes $\hat H_1$, $\hat H_2$ and $\gamma^2$; the user chose
   (2026-12-29) to add $\hat H_\mathrm{r}$, computed from whole-window fits of both inputs and shown as a third curve
-  named Hr (P175.7), not built yet. When it is built, the chapter's subsection, which analyses the four segments'
-  sums, gains the whole-window form.
+  named Hr (P175.7), built as P175.8 records: the chapter's subsection, which analyses the four segments' sums,
+  adds the whole-window form the program computes, whose noise for white noise is that of the mean of the
+  segments' fits, so that its bias is the same; Chapter 9 says how the plots draw it and which columns Save writes.
 - **The sources of the synchronised sweep.** The design log's reference [A6] lists L. Simon before P. Lotton; the
   DOI's record at Crossref, `fra.h` and `fra.cpp` have Novak, Lotton and Simon, which the bibliography follows, while
   the comment in `sweep_harmonics.cpp` has the design log's order. The design log cites [A6] at its Eqs. 10, 33 and

@@ -461,6 +461,18 @@ segment, $\hat H_1$'s bias is
 $-20\log_{10}(1 + 10^{-6}) = -8.7\times10^{-6}$ dB, so that $\hat H_1$ and $\hat H_\mathrm{r}$ agree to within their
 scatter; $\hat H_2$ then reads high by $\Delta G_2$, and $\hat H_1/\hat H_2 = \gamma^2$ measures the response's noise.
 
+**What the program computes.** The program computes $\hat H_\mathrm{r}$ in a whole-window form: one
+least-squares fit over the whole window of both inputs at once, with the model the response's distortion is read
+with, a constant and harmonics 1 to 10 of the step's frequency below 0.49 times the sample rate, under the Hann
+window and against the step's phase, and the ratio of the two fundamentals,
+$\hat H_\mathrm{r} = Y_\mathrm{W}/X_\mathrm{W}$. A fit's noise power falls in proportion to the frames it spans,
+so with white noise the whole window's fit has the noise of the mean of the $M_\gamma$ segments' fits, and
+[@eq:fr-ratio-bias] and [@eq:fr-ratio-db] hold for it with the same $M_\gamma S_x$: at 0 dB per segment it reads
+0.16 dB low where $\hat H_1$ reads 6.0 dB low ([@tbl:fr-ratio]). A harmonic or an offset on either input is fitted
+out of its fundamental alike. The FRA page draws $\hat H_\mathrm{r}$ dotted beside $\hat H_1$ and $\hat H_2$, names
+it Hr at the cursor and writes it to the CSV as `hr_db` and `hr_phase_deg`; its other uses of the response are as
+before.
+
 ## The dwell for each point {#sec:fr-dwell}
 
 Each step's dwell is the longer of the Minimum dwell $T_\mathrm{min}$ and 16 periods of its own frequency,
