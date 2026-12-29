@@ -356,22 +356,26 @@ deliver(stateMsg(stream("output", 2), srcs));
 }
 srcs[2] = source(2, {on: true, playing: true, channels: 2, applied_db: -20});
 deliver(stateMsg(stream("output", 2), srcs));
-// The FRA stimulus (row 12) keeps at least one output: the measurement plays it.
+// The FRA stimulus (row 12) may be left with no output: the FRA's external mode, its Stepped sine playing nothing
+// (framework_plan.md, Sections 176.8 to 176.10). Unticking its last output sends the mask 0, refused by nothing.
 n0 = sent.length;
 junc(12, 0).checked = false;
 fire(junc(12, 0), "change");
-check("unticking the FRA stimulus's last output: refused, box ticked again, no message (1 = yes)",
-      sent.length === n0 && junc(12, 0).checked && elements["diag-refusals"].textContent ===
-      "FRA stimulus keeps at least one output." ? 1 : 0, 1, 0);
+m = sent[sent.length - 1];
+check("unticking the FRA stimulus's last output: fra_outputs with mask 0, no refusal (1 = yes)",
+      sent.length === n0 + 1 && m.type === "fra_outputs" && m.mask === 0 &&
+      elements["diag-refusals"].textContent === "" ? 1 : 0, 1, 0);
+// The page's own refusal, here a refused Add (rowsReply), on the refusals line, not on the line of what plays.
+deliver(JSON.stringify({type: "generator_rows_reply", action: "add", ok: false, message: "no free source slot"}));
 check("the page's refusal on the refusals line, not on the line of what plays (1 = yes)",
+      elements["diag-refusals"].textContent === "No free source slot." &&
       elements["diag-refusals"].title === elements["diag-refusals"].textContent &&
       elements["diag-playing"].textContent === "Playing: Source 3, Source 5." ? 1 : 0, 1, 0);
 // GEN-3: the page's own refusal goes at the next action on the page, a press of the pointer or of a key anywhere.
 (docListeners.pointerdown || []).forEach(fn => fn({type: "pointerdown"}));
 check("a pointer pressed anywhere on the page clears the page's refusal, the line keeps its place (1 = yes)",
       elements["diag-refusals"].textContent === "" && !elements["diag-refusals"].hidden ? 1 : 0, 1, 0);
-junc(12, 0).checked = false;
-fire(junc(12, 0), "change");
+deliver(JSON.stringify({type: "generator_rows_reply", action: "add", ok: false, message: "no free source slot"}));
 (docListeners.keydown || []).forEach(fn => fn({key: "Tab", defaultPrevented: false}));
 check("a key pressed clears it too (1 = yes)", elements["diag-refusals"].textContent === "" ? 1 : 0, 1, 0);
 onBoxes[1].checked = true;

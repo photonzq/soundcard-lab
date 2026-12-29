@@ -105,6 +105,11 @@ let alignment = null;
 const measuring = () => ["aligning", "measuring", "analyzing"].includes(status.phase);
 const impulseMode = () => method.value === "impulse";
 const externalMode = () => impulseMode() && el("excitation").value === "6";
+// No output ticked (framework_plan.md, Sections 176.8 to 176.10): the shared outputs (state.fra_out.outputs) are
+// none, and nothing of the program's own plays. The Stepped sine then runs free, averaging the two inputs per FFT bin
+// (freeMode); the External trigger plays nothing anyway; the other stimuli would have nothing to play on.
+const noOutput = () => (deviceState?.fra_out?.outputs ?? 1) === 0;
+const freeMode = () => !impulseMode() && noOutput();
 // The impulse method's periodic stimuli (noise, MLS) and their level set as the rms (interfaces.md, Section 13); a
 // sweep is a sine, whose rms level (re a full-scale sine's) and peak level are the same number, so it has no choice
 const periodicMode = () => impulseMode() && !externalMode() && Number(el("excitation").value) >= 2;
@@ -417,8 +422,8 @@ function outputBoxes(count) {
             cb.type = "checkbox";
             cb.value = String(j);
             cb.addEventListener("change", () => {
+                // every box may be unticked: no output, the external mode (framework_plan.md, Section 176.8)
                 const mask = outputMask();
-                if (mask === 0) { cb.checked = true; return; }  // at least one output
                 if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type: "fra_outputs", mask}));
             });
             lab.append(cb, " " + (j + 1) + " ");
@@ -449,7 +454,7 @@ function showShared() {
     const entries = Object.entries(fo?.shared ?? {});
     const note = el("shared"), text = el("shared-text");
     // the line takes no room while there is nothing to say (the user's exception to reserved lines: a rare message)
-    const none = externalMode() || entries.length === 0;
+    const none = externalMode() || noOutput() || entries.length === 0;
     put(note, "hidden", none);
     if (none) {
         setText(text, "");
@@ -525,7 +530,10 @@ function showState() {
     const ins = deviceState?.input;
     const outs = deviceState?.output;
     const external = externalMode();
-    const available = Boolean(deviceState?.fra_available && ins?.state === "running" && (external || outs?.state === "running"));
+    const free = freeMode();  // no output ticked: the Stepped sine runs free (Section 176.9)
+    // a run that plays nothing needs no output stream
+    const available = Boolean(deviceState?.fra_available && ins?.state === "running" &&
+                              (external || free || outs?.state === "running"));
     const paired = mode.value === "pair";
     const active = measuring();
     const swept = impulseMode();
@@ -540,12 +548,12 @@ function showState() {
     showRunLength();  // the rate or the method may have changed
     // the setup's rows follow the inputs, the method and the stimulus: set again only when one of these changes, not at
     // every state and status of the gateway
-    const rows = `${paired}|${swept}|${periodic}|${external}`;
+    const rows = `${paired}|${swept}|${periodic}|${external}|${free}`;
     if (rows !== rowsShown) {
         rowsShown = rows;
         for (const item of document.querySelectorAll("[data-fra-pair]")) put(item, "hidden", !paired);
         for (const item of document.querySelectorAll(
-            "[data-fra-step], [data-fra-impulse], [data-fra-generated]")) {
+            "[data-fra-step], [data-fra-impulse], [data-fra-generated], [data-fra-free], [data-fra-played]")) {
             const hidden = (item.hasAttribute("data-fra-step") && swept) ||
                 (item.hasAttribute("data-fra-impulse") && !swept) ||
                 (item.hasAttribute("data-fra-sweep") && (periodic || external)) ||
@@ -553,25 +561,39 @@ function showState() {
                 (item.hasAttribute("data-fra-aperiodic") && periodic) ||
                 (item.hasAttribute("data-fra-external") && !external) ||
                 (item.hasAttribute("data-fra-generated") && external) ||
-                (item.hasAttribute("data-fra-single") && paired);
+                (item.hasAttribute("data-fra-single") && paired) ||
+                // with no output ticked, the fields that act on a stimulus of the program's own go, the free
+                // run's Delay and line come (Section 176.8)
+                (item.hasAttribute("data-fra-played") && free) ||
+                (item.hasAttribute("data-fra-free") && !free);
             put(item, "hidden", hidden);
             if (item.matches("input, select")) put(item, "disabled", hidden);
         }
     }
-    const incompatible = available && !external && ins.rate !== outs.rate;
+    const incompatible = available && !external && !free && ins.rate !== outs.rate;
     const insufficient = paired && (ins?.channels ?? 0) < 2;
+    // with no output ticked: the free run needs a reference input, and only the External trigger among the impulse
+    // response's stimuli plays nothing (the engine's and the gateway's refusals in their words)
+    const unpaired = free && !paired;
+    const silent = noOutput() && swept && !external;
     put(el("settings"), "disabled", !available || active || pending);
     refineUi.disable(!available || active || pending);
     autoUi.disable(!available || active || pending);
     autoUi.applies(!swept);  // the stepped sine's alone: the other methods' level field shows its value
     autoUi.allowHolds(paired ? ["response", "reference"] : ["response"]);
-    put(start, "disabled", !available || active || pending || incompatible || insufficient);
+    put(start, "disabled", !available || active || pending || incompatible || insufficient || unpaired || silent);
     put(cancel, "disabled", !available || !active || pending);
     // Align delay plays its burst as Run would play the stimulus (Section 89); x forgets a delay kept
-    put(alignRun, "disabled", !available || active || pending || incompatible || external);
+    put(alignRun, "disabled", !available || active || pending || incompatible || external || free);
     put(alignForget, "disabled", !alignment?.have || active || pending);
-    put(progress, "max", status.total || 1);
-    put(progress, "value", status.done);
+    // a free run has no end: its bar runs without a value while it averages (an indeterminate progress bar)
+    if (status.kind === "external" && !status.total && active) progress.removeAttribute("value");
+    else {
+        put(progress, "max", status.total || 1);
+        // after a bar without a value the browser reads 0, which put() would not write again
+        if (!progress.hasAttribute("value")) progress.value = status.done;
+        else put(progress, "value", status.done);
+    }
     // The header's status line gives the gateway's warnings and errors as on every page (breaks in the input among
     // them), after "measuring" while this page's run aligns, measures or analyzes (header.js); the setup panel says
     // what the FRA has, or what it lacks (usability review 2.7). Before the first state it says it is connecting.
@@ -582,11 +604,11 @@ function showState() {
         const inputMode = ins.processing.mode === "exclusive" ? "exclusive" :
             ins.processing.raw_active ? "shared raw" : "shared processed";
         // the devices, with their rate while they share one; the mismatch is on the warning line above Run (FRA-8)
-        devicesText = (external ? "" : outs.device + " → ") + ins.device + " (" + inputMode + ")" +
+        devicesText = (external || free ? "" : outs.device + " → ") + ins.device + " (" + inputMode + ")" +
             (incompatible ? "" : `, ${ins.rate} Hz`);
         put(devices, "className", "small");
     } else {
-        const inRun = ins?.state === "running", outRun = external || outs?.state === "running";
+        const inRun = ins?.state === "running", outRun = external || free || outs?.state === "running";
         const missing = deviceState?.engine && !deviceState.fra_available ? "This engine offers no FRA." :
             !inRun && !outRun ? "No input and no output stream running: open both from Scope and spectrum." :
             !inRun ? "No input stream running: open it from Scope and spectrum." :
@@ -602,12 +624,14 @@ function showState() {
     // longer carries. Written only when it changes.
     const warn = el("reference-warn");
     const reasons = [insufficient ? "Two capture channels are required." : "",
-                     incompatible ? `Rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz.` : ""];
+                     incompatible ? `Rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz.` : "",
+                     unpaired ? "No output ticked: choose a reference input." : "",
+                     silent ? "No output is ticked: use the Stepped sine or External trigger." : ""];
     const warnText = reasons.filter(Boolean).join(" ");
     put(warn, "textContent", warnText);
     put(warn, "title", warnText);
     put(warn, "hidden", !warnText);  // no room while Run has no reason to be disabled (a rare message)
-    put(warn, "className", "small " + (insufficient ? "status-error" : "status-warning"));
+    put(warn, "className", "small " + (insufficient || unpaired || silent ? "status-error" : "status-warning"));
     // what the reference is: in the setup title's information bubble, written only when its text changes, so that a
     // pinned bubble keeps a selection in it (FRA-19); a missing channel stays in view
     put(el("reference-help-i"), "hidden", insufficient);
@@ -616,6 +640,9 @@ function showState() {
             (paired ? "Reference input" : "Response input") + " to reach the Trigger level (FS): a positive level " +
             "triggers on a rising crossing, a negative level on a falling one. It records from 0.1 s before that " +
             "sample, time zero, to the Decay tail (s) after it." :
+        free ? "The Reference input is the signal that excites the device, such as a shaker's drive or a force; gain " +
+            "and phase are the Response input's relative to it, averaged per FFT bin over segments of the Minimum " +
+            "dwell." :
         paired ? "Route the stimulus to the Reference input and the device's output to the Response input: gain and " +
             "phase are the Response input's relative to the Reference input's." :
             swept ? "The stimulus's samples as rendered for the output are the reference, placed on the input's time " +
@@ -644,6 +671,18 @@ function fieldProblem() {
     if (!(get("low") > 0)) return {key: "low", text: "Start: above 0 Hz."};
     if (get("low") >= get("high")) return {key: "range", text: "Stop frequency must be above start frequency."};
     if (method.value === "stepped" && !(get("dwell") > 0)) return {key: "dwell", text: "Minimum dwell: above 0 ms."};
+    // the free run's delay and the External trigger's hits and window (framework_plan.md, Section 176.9), in the
+    // engine's words (fra_start_free, start_hits)
+    if (freeMode() && !(get("x-delay") >= 0))
+        return {key: "x-delay", text: "Delay: from 0 to below a segment's length."};
+    if (externalMode()) {
+        const hits = get("hits");
+        if (!(Number.isInteger(hits) && hits >= 1 && hits <= 65535))
+            return {key: "hits", text: "Hits averaged: a whole number from 1 to 65535."};
+        if (hits >= 2 && mode.value !== "pair")
+            return {key: "hits-reference", text: "Averaging hits needs a reference input."};
+        if (hits >= 2 && !(get("tau-w") >= 0)) return {key: "tau-w", text: "Window time constant: 0 s or more."};
+    }
     if (impulseMode() && !periodicMode()) {
         if (externalMode()) {
             if (!(get("timeout") > 0)) return {key: "timeout", text: "Trigger timeout: above 0 s."};
@@ -693,7 +732,16 @@ function showStatus(next) {
     // an alignment's end, "Delay aligned.", says what was done: no result bar repeats it (Section 89)
     const said = next.phase === "complete" && next.kind !== "align" ? "" : next.message || "";
     let tip = "";  // the line's title where it says more than the line (else the line's own text)
-    if (next.phase === "measuring" && !impulseMode()) {
+    // an external run (interfaces.md, Section 13.14): running free, the segments averaged so far, Cancel ending it
+    // with the average; per hit, the hits averaged of those asked for, and the hit waited for
+    if (next.kind === "external" && (next.phase === "measuring" || next.phase === "aligning") &&
+        (next.total > 0 || next.phase === "measuring")) {
+        putHtml(message, next.total > 0
+            ? (next.phase === "aligning" ? "Waiting for hit " + fnum(next.done + 1, 5, 0, false) + " of " +
+               fnum(next.total, 5, 0, false) + "." : "Recording hit " + fnum(next.done + 1, 5, 0, false) + " of " +
+               fnum(next.total, 5, 0, false) + ".")
+            : "Averaged " + fnum(next.done, 7, 0, false) + " segments; Cancel ends the run with the average.");
+    } else if (next.phase === "measuring" && !impulseMode()) {
         putHtml(message, "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps.");
         // the 1 kHz reference of a normalized run is a step more than the points asked for: said on hover, in the
         // line's title (ui_audit.md, ACT-3; the user's choice), so that the line stays short
@@ -706,7 +754,9 @@ function showStatus(next) {
     }
     else {
         // a run cut short keeps what it measured (the user's choice; interfaces.md, Section 13.2)
-        const kept = result?.partial && result.run === next.run && (next.phase === "cancelled" || next.phase === "failed")
+        // an external run says itself what it keeps
+        const kept = result?.partial && !result.external && result.run === next.run &&
+            (next.phase === "cancelled" || next.phase === "failed")
             ? (result.method === "impulse" ? (result.periods === 1 ? "The period measured is kept." :
                    "The average of the " + result.periods + " periods measured is kept.") :
                result.rows[0].length === 1 ? "The point measured is kept." :
@@ -924,6 +974,7 @@ function measurementText(picked, data, full = false) {
     }
     if (data.stored_only)
         return "Measurement " + picked.no + " · kept by Store before the history: gain and phase of H1 only";
+    if (data.external) return externalText(data, picked.no, full);
     const swept = data.method === "impulse";
     // a result so far (interfaces.md, Section 13.2): while its run measures, or after it ended early
     const ended = data.partial && !(status.run === data.run && measuring());
@@ -979,6 +1030,31 @@ function measurementText(picked, data, full = false) {
         (data.taper_ms > 0 ? ", taper " + ms(data.taper_ms) : "") : "";
     return ["Measurement " + picked.no, method.filter(Boolean).join(", "), inputs + output, timing, gate,
             rateText(data.sample_rate)].filter(Boolean).join(" · ") + tail;
+}
+
+// The result bar's text for a run of the external mode (framework_plan.md, Sections 176.9 and 176.10; interfaces.md,
+// Section 13.14): the inputs; running free, the segments averaged and their worth in independent ones (Eq. 578),
+// their length and the delay taken out; per hit, the hits averaged of those asked and the window's time constant;
+// the bins' spacing, the segments or records left out, the breaks in the input, and with `full` the band and rate.
+function externalText(data, no, full) {
+    const x = data.external, free = x.mode === 1;
+    const ended = data.partial && !(status.run === data.run && measuring());
+    const partialNote = !data.partial ? "" :
+        ended ? " · incomplete: what was averaged before the run ended" : " · measuring: the result so far";
+    const inputs = "Input " + (data.response + 1) + " / Input " + (data.reference + 1);
+    const ms = 1000 * x.nfft / data.sample_rate;
+    const count = free
+        ? x.segments + (x.segments === 1 ? " segment" : " segments") + " of " + ms.toFixed(1) + " ms, worth " +
+          x.equivalent.toFixed(1)
+        : x.segments + " of " + x.hits + " hits, records of " + ms.toFixed(1) + " ms";
+    const parts = [free ? "no output, running free" : "external trigger, hits averaged", inputs, count,
+                   "bins " + x.bin_hz.toPrecision(4) + " Hz apart",
+                   free && x.delay_s > 0 ? "delay " + (1000 * x.delay_s).toFixed(3) + " ms" : "",
+                   !free && x.tau_w_s > 0 ? "response window " + x.tau_w_s + " s" : "",
+                   x.rejected > 0 ? x.rejected + " left out" : "",
+                   x.breaks > 0 ? x.breaks + (x.breaks === 1 ? " break" : " breaks") : ""];
+    if (full) parts.push(shortHz(x.low_hz) + " to " + shortHz(x.high_hz), rateText(data.sample_rate));
+    return ["Measurement " + no, ...parts.filter(Boolean)].join(" · ") + partialNote + gainNote(gainScale(data));
 }
 
 // ---- room acoustics (interfaces.md, Section 13.4) -------------------------------------------------------------------
@@ -1818,7 +1894,7 @@ function scriptData(entry, table, name, stem, extra = []) {
     const inputs = res.reference >= 0 ? `response input ${res.response + 1} over reference input ${res.reference + 1}` :
         `input ${res.response + 1} over the stimulus`;
     const head = [`Measurement #${entry.no} (${historyText(entry)}): run ${res.run}, ${swept ? "swept" : "stepped"}, ` +
-                  `${inputs}, output ${res.output + 1}` +
+                  `${inputs}, ` + (res.output >= 0 ? `output ${res.output + 1}` : "no output (external excitation)") +
                   (Number.isFinite(res.level_dbfs) ? ` at ${res.level_dbfs.toFixed(2)} dBFS` : "") + "."];
     const dB = v => `${+v.toPrecision(6)} dB`;
     if (r.normalized) {
@@ -2696,7 +2772,8 @@ function drawResponse(due) {
             // one measurement's series; fitted: the curve fit's response over the measurement picked last
             // (fra_fit.js), dashed in the text's colour without markers, on top of the measurements
             const seriesOf = (r, colour, tag, fitted) => {
-                const f = r.rows[0], rSwept = fitted || r.method === "impulse";
+                // an external result has a value at every FFT bin, often thousands: drawn as lines, no markers
+                const f = r.rows[0], rSwept = fitted || r.method === "impulse" || !!r.external;
                 if (relative) {
                     const rel = relativeTo(r, curve);
                     if ((phase || delay) && phaseKind !== "measured") {
@@ -3451,6 +3528,9 @@ start.addEventListener("click", () => {
         excite_below_oct: get("excite-below"), excite_above_oct: get("excite-above"),
         level: levelAsRms() ? "rms" : "peak",
         filtered: el("filtered").checked,  // interfaces.md, Section 20.4
+        // the external mode (interfaces.md, Section 13.14): the free run's delay of the response behind the reference
+        // (s), the External trigger's hits to average and the time constant of the window on the response (s)
+        delay_s: get("x-delay") / 1000, hits: get("hits"), tau_w_s: get("tau-w"),
         refine: refineUi.value(),  // a stepped run's automatic refinement (interfaces.md, Section 13.7)
         auto_level: autoUi.value(),  // a stepped run's automatic level (interfaces.md, Section 13.11)
     }));
@@ -3492,10 +3572,11 @@ const SETTING_FIELDS = {method: "method", excitation: "excitation", mode: "mode"
     reference: "reference", normalize: "normalize", low_hz: "low", high_hz: "high", points: "points", level: "level-kind",
     settle_ms: "settle", dwell_ms: "dwell", sweep_s: "sweep", order: "order", repeats: "repeats",
     timeout_s: "timeout", trigger_level: "trigger", tail_s: "tail", align_s: "align", filtered: "filtered",
-    excite_below_oct: "excite-below", excite_above_oct: "excite-above"};
+    excite_below_oct: "excite-below", excite_above_oct: "excite-above", delay_ms: "x-delay", hits: "hits",
+    tau_w_s: "tau-w"};
 const NUMERIC_SETTINGS = new Set(["excitation", "response", "reference", "low_hz", "high_hz", "points", "settle_ms",
     "dwell_ms", "sweep_s", "order", "repeats", "timeout_s", "trigger_level", "tail_s", "align_s",
-    "excite_below_oct", "excite_above_oct"]);
+    "excite_below_oct", "excite_above_oct", "delay_ms", "hits", "tau_w_s"]);
 
 function formSettings() {
     const s = {};

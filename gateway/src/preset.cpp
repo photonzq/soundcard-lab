@@ -567,12 +567,14 @@ V sec_fra(D d, const State& st) {
     keys(d, s, f, {"method"});
     const int64_t ex = inum(get(f, "excitation"), 0);
     if (ex >= 0 && ex < 7) jset_str(d, s, "excitation", kExcitations[ex]);
-    jset_val(d, s, "outputs", outputs_list(d, inum(st("/fra_out/outputs"), 1)));
+    // an empty list when no output is ticked, the FRA's external mode (sec_generator's fra_outputs says why)
+    const int64_t fra_out = inum(st("/fra_out/outputs"), 1);
+    jset_val(d, s, "outputs", fra_out == 0 ? yyjson_mut_arr(d) : outputs_list(d, fra_out));
     jset_val(d, s, "response", from1(d, get(f, "response")));
     jset_val(d, s, "reference", str(get(f, "mode")) == "pair" ? from1(d, get(f, "reference")) : yyjson_mut_null(d));
     keys(d, s, f, {"normalize", "low_hz", "high_hz", "points", "level_dbfs", "level", "settle_ms", "dwell_ms", "sweep_s",
                    "order", "repeats", "trigger_level", "timeout_s", "tail_s", "excite_below_oct", "excite_above_oct",
-                   "align_s", "filtered", "gate", "refine", "auto_level", "fit"});
+                   "align_s", "filtered", "gate", "refine", "auto_level", "fit", "delay_ms", "hits", "tau_w_s"});
     if (V t = sec_fra_sti(d, st)) jset_val(d, s, "sti", t);
     return s;
 }
@@ -1930,7 +1932,7 @@ private:
         unknown("fra", x, {"method", "excitation", "outputs", "response", "reference", "normalize", "low_hz", "high_hz",
                            "points", "level_dbfs", "level", "settle_ms", "dwell_ms", "sweep_s", "order", "repeats",
                            "trigger_level", "timeout_s", "tail_s", "excite_below_oct", "excite_above_oct", "align_s",
-                           "filtered", "gate", "sti", "refine", "auto_level", "fit"});
+                           "filtered", "gate", "sti", "refine", "auto_level", "fit", "delay_ms", "hits", "tau_w_s"});
         unknown("fra", get(x, "gate"), {"start_ms", "end_ms", "taper_ms", "at_peak"}, "gate");
         unknown("fra", get(x, "auto_level"),
                 {"on", "hold", "target_dbfs", "band_db", "ceiling_dbfs", "other_ceiling_dbfs", "start_dbfs", "tries"},
@@ -1949,7 +1951,7 @@ private:
         keys(o.d, st, x, {"method", "normalize", "low_hz", "high_hz", "points", "level_dbfs", "level", "settle_ms",
                           "dwell_ms", "sweep_s", "order", "repeats", "trigger_level", "timeout_s", "tail_s",
                           "excite_below_oct", "excite_above_oct", "align_s", "filtered", "gate", "refine",
-                          "auto_level", "fit"});
+                          "auto_level", "fit", "delay_ms", "hits", "tau_w_s"});
         if (yyjson_val* ex = get(x, "excitation")) {
             int64_t code = -1;
             for (int k = 0; k < 7; ++k)

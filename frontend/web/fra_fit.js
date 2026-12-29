@@ -640,6 +640,23 @@ const FraFit = (() => {
                 out.push(node("p", {className: "small" + (gone ? " status-warning" : ""), textContent:
                     `Relative to #${t.relative_to.no}` + (gone ? ", which is gone: no overlay" : "")}));
             }
+            // A measurement averaged over hits with the exponential window e^(-t / tau_w) on the response
+            // (framework_plan.md, Section 176.3, Eq. 577; its result's external.tau_w_s): the window added 1 / tau_w
+            // to every root's decay rate, 1 / (2 pi tau_w) in these roots' hertz. In the Fit view the last column
+            // gives each root's Q with that taken out, its real part raised by `back`; the roots, f0, Q and the
+            // curve stay the fit's, of the response as measured.
+            const xr = view.which === "fit" ? measurement()?.entry?.result?.external : null;
+            const tauW = xr && xr.mode === 2 && xr.tau_w_s > 0 ? xr.tau_w_s : 0;
+            const back = tauW > 0 ? 1 / (2 * Math.PI * tauW) : 0;
+            if (back > 0 && view.form === "pz") {
+                const line = node("p", {className: "small", textContent: `Response window ${num6(tauW)} s`});
+                infoIcon("fra-fit-window", "The hits were averaged with the response weighted by e^(-t / tau) " +
+                    "from the trigger on, tau being the Window time constant, which adds 1 / tau to the decay " +
+                    "rate of every pole and zero (Herlufsen, pp. 52 and 53). Q, window out is each root's Q with " +
+                    `that taken out: its real part raised by 1 / (2 pi tau) = ${num6(back)} Hz. The roots, f0, Q ` +
+                    "and the curve are the fit's, of the response as measured.", line);
+                out.push(line);
+            }
             const tbl = node("table", {className: "fit-roots"});
             const tr = (cells, cls) => {
                 const r = node("tr", {className: cls || ""}, tbl);
@@ -667,7 +684,7 @@ const FraFit = (() => {
                 const delayCell = editable() ? editNumber(t.delay * 1e3, v => change({...t, delay: v * 1e-3}), "Delay (ms)")
                     : num6(t.delay * 1e3);
                 tr(["T (ms)", delayCell, "", ""]);
-                tr(["", "Root", "f₀", "Q"], "fit-head");
+                tr(["", "Root", "f₀", "Q", ...(back > 0 ? ["Q, window out"] : [])], "fit-head");
                 for (const side of ["poles", "zeros"]) {
                     (t[side] || []).forEach((r, i) => {
                         const {f0, q} = natural(r);
@@ -676,7 +693,9 @@ const FraFit = (() => {
                         const kind = (side === "poles" ? "Pole" : "Zero") + (fixed ? " (fixed)" : "");
                         const rootCell = editable() ? editRoot(t, side, i, scale) : rootText(r, scale);
                         const qText = q === null ? "real" : num6(q);
-                        const cells = [kind, rootCell, hz(f0), qText];
+                        const qOut = back > 0 ? natural([r[0] + back, r[1]]).q : null;
+                        const cells = [kind, rootCell, hz(f0), qText,
+                                       ...(back > 0 ? [qOut === null ? "real" : num6(qOut)] : [])];
                         const rr = tr(cells, far(r) ? "fit-far" : "");
                         if (editable()) {
                             const td = node("td", {}, rr);

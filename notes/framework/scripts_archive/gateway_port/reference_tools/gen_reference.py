@@ -226,7 +226,9 @@ STEPS = [
     {"refuse": {}},
     {"call": "poll", "playing": 77, "bits": 0},
     {"msg": {"type": "fra_outputs", "mask": 3}},
-    {"msg": {"type": "fra_outputs", "mask": 0}},
+    # no mask: ignored by the gateway; a mask of 0 was ignored as well until it became the FRA's external mode
+    # (framework_plan.md, Section 176.11), and this step then took this form, its recorded state unchanged
+    {"msg": {"type": "fra_outputs"}},
     {"msg": {"type": "counters", "action": "reset", "streams": "output"}},
     {"msg": {"type": "counters", "action": "reset"}},
     {"msg": {"type": "input", "action": "sysfx_off"}},

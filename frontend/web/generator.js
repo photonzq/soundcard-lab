@@ -1050,17 +1050,12 @@ function toggleRow(i, cb) {
 }
 
 // A crossing's box routes a block to an output or takes it off. A tone or a source may be left with no output and stay
-// on, to modulate another row (framework_plan.md, Section 119); the FRA stimulus keeps at least one output, since the
-// measurement plays it.
+// on, to modulate another row (framework_plan.md, Section 119); the FRA stimulus may be left with none as well, which
+// is the FRA's external mode, its Stepped sine then playing nothing and averaging the two inputs (framework_plan.md,
+// Sections 176.8 to 176.10).
 function route(i, j, cb) {
     if (!state || heldBySweep(i)) return;
     const next = maskOf(record(i)) ^ (1 << j);
-    if (next === 0 && i === FRA_ROW) {
-        cb.checked = true;
-        note = `${rowName(i)} keeps at least one output.`;
-        showDiagLines();
-        return;
-    }
     note = "";
     if (i === 0) send({type: "tone", channels: next});
     else if (isXtone(i)) send({type: "tone", index: xk(i), channels: next});

@@ -416,7 +416,8 @@ void check_meters_peaks() {
 }
 
 // A generator row's outputs (framework_plan.md, Section 119): an empty list is no output, mask 0, and "all" the full
-// mask; saved, mask 0 is an empty list and the full mask "all". Elsewhere an empty list is still refused.
+// mask; saved, mask 0 is an empty list and the full mask "all". The FRA's outputs take an empty list as well since it
+// became the FRA's external mode, no output ticked (Section 176.11), and save it back as one.
 void check_no_output_rows() {
     std::printf("a generator row on no output, and on every output\n");
     gw_set_command_hook(stand_in);
@@ -437,8 +438,17 @@ void check_no_output_rows() {
                jfield(r, "/sections/generator/signals/Source 2/outputs"), "\"all\"");
     if (d) yyjson_doc_free(d);
     lines = load_text(R"({"format":"soundcard-preset","version":1,"sections":{"fra":{"outputs":[]}}})");
-    report(count_kind(lines, "skipped") >= 1, "an empty list for the FRA's outputs is still refused (skipped lines)",
-           std::to_string(count_kind(lines, "skipped")), "1 or more");
+    report(count_kind(lines, "skipped") == 0,
+           "an empty list for the FRA's outputs: taken, nothing skipped (skipped lines)",
+           std::to_string(count_kind(lines, "skipped")), "0");
+    check_text("  the FRA's outputs: none ticked, mask 0", field("/fra_out/outputs"), "0");
+    const std::string fra_text = preset_text("no fra output", "");
+    yyjson_doc* fd = yyjson_read(fra_text.data(), fra_text.size(), 0);
+    yyjson_val* fr = fd ? yyjson_doc_get_root(fd) : nullptr;
+    check_text("  saved as an empty list in the FRA's section", jfield(fr, "/sections/fra/outputs"), "[]");
+    check_text("  and in the generator's fra_outputs", jfield(fr, "/sections/generator/fra_outputs"), "[]");
+    if (fd) yyjson_doc_free(fd);
+    send(R"({"type":"fra_outputs","mask":1})");
 }
 
 // A multitone's standard signal (framework_plan.md, Section 123): kept with the source, saved in a preset with its
