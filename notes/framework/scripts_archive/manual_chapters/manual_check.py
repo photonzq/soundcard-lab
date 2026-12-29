@@ -4,7 +4,8 @@ Usage, from anywhere:
     python manual_check.py <manual folder> <pandoc> <pandoc-crossref or -> <output folder> <chapter.md> [...]
 
 1. Prose lines over 120 characters (table rows, which start with "|", are exempt).
-2. Display-math fences: the lines that are "$$" alone, and the closing lines that carry a label.
+2. Display-math fences: the lines that are "$$" alone, and the closing lines that carry a label; and the figures'
+   image files, which must exist relative to the manual's folder.
 3. Cross-references: every [@eq:...], [@fig:...], [@tbl:...] and [@sec:...] against the labels {#...} of the chapters
    given; a label that a chapter still to be written defines shows as not defined here.
 4. Citations: every other [@key] against references.bib, and the entries that no chapter cites.
@@ -46,6 +47,9 @@ def main():
         closes = sum(1 for s in lines if s.startswith("$$") and s.strip() != "$$")
         print(f"  display math: {closes} labelled blocks; {bare - closes} lines of '$$' beyond their openings, "
               f"two for each unlabelled block")
+        images = re.findall(r"\]\(([^()\s]+\.(?:png|jpg|svg))\)\{#fig:", text)
+        absent = [p for p in images if not (folder / p).is_file()]
+        print(f"  figures: {len(images)} images, missing files: {absent or 'none'}")
         labels |= set(re.findall(r"\{#((?:eq|fig|tbl|sec):[A-Za-z0-9_-]+)", text))
         for m in re.finditer(r"\[([^\[\]]*@[^\[\]]*)\]", text):
             for key in re.findall(r"@([A-Za-z0-9_:.-]+[A-Za-z0-9_])", m.group(1)):

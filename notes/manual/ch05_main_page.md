@@ -22,6 +22,15 @@ alone; the scope at 10 ms, triggered in Auto mode on a rising edge through 0 on 
 width; the spectrogram at 2048 points through Hann with 75 % overlap; and the measurement band from 20 Hz to 20 kHz with
 nine harmonics.
 
+[@fig:main-page] shows the page with tone 1 played through the computer's own speaker into its microphone. The
+pictures of this chapter were taken in the light theme, in a window of 1600 by 1000 pixels.
+
+![The main page with tone 1, 1001.953 Hz (bin 171 of the spectrum's 8192 points at 48 kHz) at −30 dBFS peak, played
+through the computer's own speaker into its microphone: the scope triggered on the tone, the vertical range on Auto;
+the spectrum averaged over 16 FFT frames, the tone standing about 50 dB above the room's noise; the spectrogram's last
+10 s, the room's sound and, in its newest 5 s, the tone; and the side column's Input, Output, Display and Scope
+panels.](figures/ch05_page.png){#fig:main-page width=100%}
+
 ## The plots and what they share {#sec:main-page-plots}
 
 Each plot panel has the same window buttons at the right of its heading. **Minimize** keeps the panel receiving data,
@@ -44,7 +53,22 @@ the page comes from localhost or 127.0.0.1) and **Save to the data folder**, whi
 `pictures/`. The bar over the picture holds the page's and the panel's titles, the date and time, the heading's values,
 a "Settings:" line, a "Shown:" line and the cursor's readout, for example "Settings: 8192 points · Flat top, HFT144D ·
 ENBW 26.59 Hz · overlap 50 % · averaging linear, 16 FFT frames". A right-click in a margin gives a picture without the
-cursor, and Shift with the right-click gives the browser's own menu.
+cursor, and Shift with the right-click gives the browser's own menu. The PNG also keeps the bar's lines as text, with
+the moment and, as its source, the input device and its rate, so that a file found later says where it came from.
+[@fig:main-export-spectrum], [@fig:main-export-scope] and [@fig:main-export-spectrogram] are pictures exported in this
+way from the page of [@fig:main-page].
+
+![The Spectrum panel's picture as a right-click in its margin exports it: the bar with the page, the panel and the
+moment, the settings and the channels shown, over the plot as
+drawn.](figures/ch05_export_spectrum.png){#fig:main-export-spectrum width=100%}
+
+![The Scope panel's picture as a right-click in its plot area exports it: the bar adds the heading's run state and a
+"Cursor:" line with the time, the value under the pointer and each channel's value there, and the plot shows the
+cursor's crosshair.](figures/ch05_export_scope.png){#fig:main-export-scope width=100%}
+
+![The Spectrogram panel's picture: the bar carries the heading's line with the channel, the bin, the noise bandwidth,
+the time between rows and the time
+shown.](figures/ch05_export_spectrogram.png){#fig:main-export-spectrogram width=100%}
 
 A plot that has nothing to draw says why: "no data", "input silent", "No channel ticked beside Scope in the Display
 panel" (or beside Spectrum), "held" while the plots are held, or "no data since hh:mm:ss:" followed by the reason, "the
@@ -86,7 +110,13 @@ triggered average's count. **Save CSV** saves the samples of the trace shown, wi
 it is shown. **X–Y** opens the X–Y display in a window of its own, one input against another, sample by sample, from
 these traces. Then come the zoom buttons, the **x** control, whose − and + step the time span through its values of 1,
 2 and 5 times a power of ten, and the **y** control, whose − and + step the vertical range and whose **Auto** lets it
-follow the trace. The folded panel's summary reads, for example, "10 ms, Auto · running".
+follow the trace. The folded panel's summary reads, for example, "10 ms, Auto · running". [@fig:main-scope] shows the
+panel.
+
+![The Scope panel of [@fig:main-page]: the run state "triggered", Save CSV, X–Y, the zoom buttons and the x and y
+controls in the heading; both microphone channels triggered on a rising edge through 0 FS on channel 1, the trigger at
+10 % of the width and its level's handle at the left edge, and the trace drawn as the band-limited curve between the
+samples.](figures/ch05_scope.png){#fig:main-scope width=100%}
 
 **Time span** runs from 1 ms to 10 s, 10 ms by default; the engine's longest trace is 10 s of frames. A span of more
 than two frames per pixel arrives as a minimum and a maximum for each pixel. A trace that is not triggered ends 20
@@ -202,6 +232,12 @@ centre can be the frequency under this spectrum's cursor. Then come the zoom but
 the FFT length; **Top** and **Bottom**, each with − and +; **Bkg** and its gear, for the background subtraction below;
 and on the linear level axis a **Top** with −, + and **Auto**. The right margin holds **Save CSV** and, under it, the
 FFT length and the noise bandwidth, or the octave bands' resolution, and "triggered" while the spectrum is triggered.
+[@fig:main-spectrum] shows the panel.
+
+![The Spectrum panel of [@fig:main-page]: 8192 points through the flat top HFT144D, averaged over 16 FFT frames; the
+tone at 1 kHz on both channels, the room's noise below it, highest at the lowest frequencies, and the input's roll-off
+toward half the rate; the right margin gives the length and the noise bandwidth, 26.59
+Hz.](figures/ch05_spectrum.png){#fig:main-spectrum width=100%}
 
 ### FFT length, window and overlap
 
@@ -333,7 +369,13 @@ rows and the time shown, for example "Ch 1 · bin 23.44 Hz · ENBW 35.16 Hz, row
 **3D**, which opens the 3D waterfall of these rows in a window of its own; a channel button, "Ch 1", which steps to the
 next channel; **FFT**, **Top** and **Bottom** with − and +; **Bkg** with its gear; and on the linear scale a **Top**
 with −, + and **Auto**. The spectrogram itself has no zoom buttons; its slices do. A colour bar with its labels stands
-in the right margin, and a short tick on the time axis marks each break in the data.
+in the right margin, and a short tick on the time axis marks each break in the data. [@fig:main-spectrogram] shows
+the panel.
+
+![The Spectrogram panel of [@fig:main-page]: channel 1 at 2048 points through Hann, the rows of the last 10 s down the
+time axis, the newest at the top, in the colour map viridis from −140 dBFS (Bottom) to 0 dBFS (Top); the room's sound
+fills it, and the tone shows as a line at 1 kHz in the newest 5
+s.](figures/ch05_spectrogram.png){#fig:main-spectrogram width=100%}
 
 The panel's **Channel** chooses the channel. **FFT length** offers 16 to 1 048 576 points, 2048 by default, and
 **Window** the spectrum's windows except "Blackman-Harris, 7 terms": "Hann" (the default), "Blackman-Harris, 4 terms",
@@ -399,6 +441,13 @@ The two tables have a column for each channel that either plot shows. Their rows
 there is no value. The core rows always show; the groups for the dynamic range, the intermodulation, DIM, the multitone
 and the crosstalk appear when the signal calls for them and then stay for the session. Where every channel shares a
 unit the row's label carries it, for example "THD (%)", and with mixed calibrations each cell carries its own.
+[@fig:main-measurements] shows the panel for the tone of [@fig:main-page].
+
+![The Measurements panel for the acoustic loop of [@fig:main-page], unfolded: the waveform table from the scope's
+trace and the spectrum table from the averaged spectrum. The speaker's harmonics do not stand out of the room's noise,
+so that the harmonic rows and THD read largely that noise in the harmonics' bins ([@sec:distortion-thd-floor]), and
+THD+N and SNR are set by the room's noise, most of it below a few hundred hertz; the intermodulation and multitone
+rows show "-" for one tone.](figures/ch05_measurements.png){#fig:main-measurements width=40%}
 
 **The waveform table** reads the samples of the trace shown, over the time span and after the input filter, or the
 triggered average's samples while it is shown. Its rows are these:
@@ -470,7 +519,11 @@ tone without leakage ([@sec:spectrum-coherent]); the field keeps the frequency a
 bin: 997 Hz asked at 8192 points and 48 kHz, for example, reads "Playing 996.094 Hz (bin 170) at -20.0 dBFS peak".
 **Outputs** has a numbered box for each output channel, all ticked at first, or reads "no output stream".
 **Start tone** and **Stop tone** switch it; a start with no output ticked is refused with "Tick at least one output.",
-and a playing tone keeps at least one output.
+and a playing tone keeps at least one output. [@fig:main-tone] shows the panel while the tone plays.
+
+![The tone generator's panel while the tone of [@fig:main-page] plays: 1000 Hz asked and locked to a spectrum bin, so
+that it plays 1001.953 Hz, bin 171 of the spectrum's 8192 points at 48 kHz, at −30 dBFS peak on outputs 1 and 2; the
+panel's summary line says what plays.](figures/ch05_tone.png){#fig:main-tone width=45%}
 
 A change of frequency or level while the tone plays is sent at once: a new frequency cross-fades to the tone's phase as
 counted from the output's first frame, and a new level or set of outputs keeps the phase. A positive entry in Peak

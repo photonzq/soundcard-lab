@@ -15,8 +15,9 @@ it is; the history of each feature, the designs not chosen and the checks stay i
 - `source_map.md`: Appendix E, each manual section against the design log's sections and equations, the interface
   note's sections and the information bubbles it was compiled from, so that a change to a note shows which section of
   the manual to update.
-- `figures/`: the screenshots of the pages (Parts I and II). The drawn figures of Part III are the design log's own
-  PNGs, referenced from `../framework/figures/`.
+- `figures/`: the screenshots of the pages (Parts I and II), taken live in a headless Edge by the scripts in
+  `../framework/scripts_archive/manual_chapters/` (Chapter 5's by `ch05_screenshots.py`), which retake them after a
+  page changes. The drawn figures of Part III are the design log's own PNGs, referenced from `../framework/figures/`.
 
 ## How the chapters are written
 

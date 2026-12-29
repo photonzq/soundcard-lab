@@ -217,5 +217,22 @@ number that the same equation, figure or table has in the design log, or a dash 
 - **Labels whose meaning is in doubt.** The source field "Starting phase (degrees)" is named without explaining it,
   since I8.6 defines a wave's phase at the output stream's frame 0. The source line "By the engine" is described as
   naming whose results the figures are read from, since the gateway computes the figures (I18, P104.4).
-- **Screenshots still to come.** Choice M6c gives Part II screenshots, taken by a headless-Edge script in the light
-  theme (M12a). Chapter 5 has none yet, since taking them needs the program running.
+- **The screenshots are taken live, not drawn** (choices M6c and M12a). `manual_chapters/ch05_screenshots.py` runs an
+  engine and a gateway of their own instance of the program on the computer's own microphone and speaker, plays tone 1
+  at −30 dBFS into the room for the few seconds the pictures need, and takes all nine in a headless Edge in the light
+  theme; it retakes them after the page changes. The levels in them are that room's and that computer's, so the
+  captions state only what a retake keeps: the settings, the tone and what each panel shows.
+
+### Figures
+
+| Manual label | Design log | File |
+|---|---|---|
+| `fig:main-page` | — (taken live) | `figures/ch05_page.png` |
+| `fig:main-export-spectrum` | — (exported by the page, P170) | `figures/ch05_export_spectrum.png` |
+| `fig:main-export-scope` | — (exported by the page, P170) | `figures/ch05_export_scope.png` |
+| `fig:main-export-spectrogram` | — (exported by the page, P170) | `figures/ch05_export_spectrogram.png` |
+| `fig:main-scope` | — (taken live) | `figures/ch05_scope.png` |
+| `fig:main-spectrum` | — (taken live) | `figures/ch05_spectrum.png` |
+| `fig:main-spectrogram` | — (taken live) | `figures/ch05_spectrogram.png` |
+| `fig:main-measurements` | — (taken live) | `figures/ch05_measurements.png` |
+| `fig:main-tone` | — (taken live) | `figures/ch05_tone.png` |
