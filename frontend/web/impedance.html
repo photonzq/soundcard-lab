@@ -93,9 +93,9 @@
             <h2>Sweep</h2>
             <div class="form">
                 <label for="imp-low">Start (Hz)</label>
-                <input id="imp-low" type="number" min="0" step="any" value="20">
+                <input id="imp-low" type="number" data-si-prefix min="0" step="any" value="20">
                 <label for="imp-high">Stop (Hz)</label>
-                <input id="imp-high" type="number" min="0" step="any" value="20000">
+                <input id="imp-high" type="number" data-si-prefix min="0" step="any" value="20000">
                 <label for="imp-points">Log-spaced points</label>
                 <input id="imp-points" type="number" min="2" value="31">
                 <label for="imp-settle">Settle (ms)</label>
@@ -129,7 +129,7 @@
             <h2>Spot frequency<button type="button" class="info" id="imp-spot-help-i" data-info="imp-spot-help" aria-label="Information">&#xE946;</button><span id="imp-spot-help" class="info-pop info-math" popover="manual">Start spot plays tone 1 at Frequency (Hz) on the outputs ticked under Stimulus outputs, at Stimulus peak (dBFS), and sets two lock-in demodulators on it, each a four-pole low-pass of time constant <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003C4;</mi></mrow></math>, the Time constant (s) set here: 8 on U1 input and 7 on U2 input, 7 giving its ratio to 8, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>H</mi><mi>m</mi></msub><mo>&#x0003D;</mo><msub><mi>U</mi><mn>2</mn></msub><mo>&#x0002F;</mo><msub><mi>U</mi><mn>1</mn></msub></mrow></math>, continuously. The ratio is corrected like a sweep point, with the calibration steps interpolated at the tone's frequency as Interpolation in log f sets, and flagged as a sweep point is, without the coherence. The table gives each quantity from the latest ratio (now) and from the ratio's mean over the lock-in's statistics window (mean), which is the Lock-in page's strip-chart Time span (s), 30 s unless changed there; the heading names it. Beside |Z| is the spread in Ω, <math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007C;</mo><mfrac><mrow><mi>d</mi><mi>Z</mi></mrow><mrow><mi>d</mi><msub><mi>H</mi><mi>m</mi></msub></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x0007C;</mo></mrow><msqrt><mrow><msubsup><mi>&#x003C3;</mi><mi>X</mi><mn>2</mn></msubsup><mo>&#x0002B;</mo><msubsup><mi>&#x003C3;</mi><mi>Y</mi><mn>2</mn></msubsup></mrow></msqrt><mo>&#x0002C;</mo></mrow></math> <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x003C3;</mi><mi>X</mi></msub></mrow></math> and <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x003C3;</mi><mi>Y</mi></msub></mrow></math> the standard deviations of the ratio's real and imaginary parts over that window: the scatter of single readings carried to <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>Z</mi></mrow></math> to first order, not the uncertainty of the mean. Strip chart draws the chosen quantity's now values over the Span. The lock-in page shows demodulators 7 and 8 while this runs.</span></h2>
             <div class="form">
                 <label for="imp-spot-f">Frequency (Hz)</label>
-                <input id="imp-spot-f" type="number" min="0" step="any" value="1000">
+                <input id="imp-spot-f" type="number" data-si-prefix min="0" step="any" value="1000">
                 <label for="imp-spot-tau">Time constant (s)</label>
                 <input id="imp-spot-tau" type="number" min="0.001" max="100" step="any" value="0.1">
                 <label for="imp-strip-q">Strip chart</label>

@@ -295,3 +295,79 @@ const CalUnits = (() => {
     document.addEventListener("change", turn, true);
     document.addEventListener("keydown", e => { if (e && e.key === "Enter") turn(e); }, true);
 })();
+
+// SI prefixes typed into frequency and linear-level fields (interfaces.md, Section 9.17; framework_plan.md, Section
+// 174, Table 400). A number field that sets a frequency in Hz or a level in a linear unit (FS, V, W) carries the
+// attribute data-si-prefix. In it the keys M, k, m, u and n, in that case, multiply the number in the field by 1e6,
+// 1e3, 1e-3, 1e-6 and 1e-9 at once: 1.5 then k shows 1500, 100 then m shows 0.1. Only these five, for now. The field
+// then holds a plain number, which the page commits, checks against its limits and sends as it does a typed one, on
+// Enter or when the field loses focus; the conversion is the page's alone, and the engine's commands and the REST
+// front end take plain numbers only. A pasted number with one of the prefixes after it ("1.5k", "2.2 u") replaces the
+// field's text with its value; other pasted text is the browser's own paste. A field whose unit carries a prefix of its
+// own (ms, pF) does not take the attribute, since the prefix would then multiply the wrong unit.
+const SiPrefix = (() => {
+    const POWERS = {M: 6, k: 3, m: -3, u: -6, n: -9};
+    const NUMBER = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))(?:[eE]([+-]?\d+))?\s*$/;
+
+    // The number in text with the prefix applied, or null for text that is not one number and for a key that is not
+    // one of the five. The value is read from the decimal digits with the exponent shifted, so that 1.1 with m gives
+    // 0.0011 and not 1.1 * 0.001 = 0.0011000000000000001.
+    function apply(text, prefix) {
+        const p = Object.hasOwn(POWERS, prefix) ? POWERS[prefix] : null;
+        const m = p === null ? null : NUMBER.exec(String(text));
+        if (!m) return null;
+        const v = Number(`${m[1]}e${(m[2] ? parseInt(m[2], 10) : 0) + p}`);
+        return Number.isFinite(v) ? v : null;
+    }
+
+    // A pasted text of one number and one prefix after it, spaces allowed around them; null for any other text.
+    function parse(text) {
+        const m = /^\s*(\S+?)\s*([Mkmun])\s*$/.exec(String(text));
+        return m ? apply(m[1], m[2]) : null;
+    }
+
+    const marked = t => !!t && t.tagName === "INPUT" && t.type === "number" &&
+        typeof t.hasAttribute === "function" && t.hasAttribute("data-si-prefix");
+    // The fields this script wrote a number into since their last change event, with the text written. A browser that
+    // fires no change for a value a script wrote (Edge does fire one, on Enter and on leaving the field) gets one when
+    // the field loses focus still holding that text; the browser's own change comes before focusout, so that a field
+    // never hears two, and a field that the user or the page has written since is left to the browser.
+    const written = new WeakMap();
+    function write(t, v) {
+        t.value = String(v);
+        written.set(t, t.value);
+        t.dispatchEvent(new Event("input", {bubbles: true}));
+    }
+
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+        // Capture phase at the document: before the field's own listeners and a page's keys
+        document.addEventListener("keydown", e => {
+            const t = e && e.target;
+            if (!marked(t) || !Object.hasOwn(POWERS, e.key) || e.ctrlKey || e.altKey || e.metaKey || e.isComposing)
+                return;
+            e.preventDefault();  // the letter never enters the field as text
+            if (e.repeat) return;  // a held key applies once
+            const v = apply(t.value, e.key);  // an empty field, or text that is not a number yet, stays as it is
+            if (v !== null) write(t, v);
+        }, true);
+        document.addEventListener("paste", e => {
+            const t = e && e.target;
+            if (!marked(t)) return;
+            const v = parse(e.clipboardData ? e.clipboardData.getData("text/plain") : "");
+            if (v === null) return;
+            e.preventDefault();
+            write(t, v);
+        }, true);
+        document.addEventListener("change", e => { if (e && e.target) written.delete(e.target); }, true);
+        document.addEventListener("focusout", e => {
+            const t = e && e.target;
+            if (!t || !written.has(t)) return;
+            setTimeout(() => {
+                const text = written.get(t);
+                if (!written.delete(t) || t.value !== text) return;
+                t.dispatchEvent(new Event("change", {bubbles: true}));
+            }, 0);
+        }, true);
+    }
+    return {POWERS, apply, parse};
+})();

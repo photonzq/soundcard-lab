@@ -199,6 +199,7 @@ const CoeffParse = (() => {
         const formSel = field("Form", node("select", {}), o.limits ? [...ABOUT, ["item", o.limits]] : ABOUT);
         for (const [v, t] of FORMS) formSel.add(new Option(t, v));
         const fsIn = field("Designed at (Hz)", node("input", {type: "number", min: "1", step: "any"}));
+        fsIn.dataset.siPrefix = "";  // SI prefixes, as 48k (units.js; interfaces.md, Section 9.17)
         const gainIn = field("Gain", node("input", {type: "text"}));
         gainIn.title = "One number, or several (MATLAB's scale values) that are multiplied";
         const boxes = node("div", {className: "span-2 coeff-boxes"}, form);

@@ -3226,6 +3226,38 @@ Section 172):
   22:14:03)"). The rows handed to the 3D waterfall window are subtracted too (Section 35.2). Save CSV, the
   Measurements panel and the zoom window keep the raw levels.
 
+### 9.17 SI prefixes typed into frequency and level fields are converted by the page
+
+A number field that sets a frequency in Hz (the lock-in's rate in Sa/s among them) or a level in a linear unit (FS, V
+or W) carries the attribute `data-si-prefix` (framework_plan.md, Section 174, Table 400). In such a field the keys M,
+k, m, u and n, in exactly that case, multiply the number in the field by $10^{6}$, $10^{3}$, $10^{-3}$, $10^{-6}$ and
+$10^{-9}$ at once: `units.js` listens at the document, in the capture phase, keeps the letter out of the field, writes
+the product into it and sends an `input` event, so that the field shows a plain number (1.5 then k shows 1500) and the
+page's listeners read it. The product is formed from the field's decimal text with its exponent shifted, so that 1.1
+then m reads 0.0011 and not 0.0011000000000000001. The key acts on the whole number in the field, since a number field
+gives no caret position; a held key acts once; with Ctrl, Alt or Meta, while text is being composed, in an empty field
+and in a field whose text is not yet a number ("1.", "-"), nothing is converted. Any other letter is the browser's,
+which keeps it out of a number field. Only these five prefixes are taken: µ, K, G and a unit after the prefix ("1.5kHz")
+are not.
+
+The commit is the browser's own, as for a typed number: Enter, or leaving the field, fires `change`, and the page then
+checks the number against its limits and sends it. Edge fires that change after the script's write; for a browser that
+fires none, `units.js` sends one when the field loses focus while it still holds the number written, and none when the
+browser's own change came first or the field was written again since. A paste of one number with one of the prefixes
+after it, spaces allowed ("1.5k", "2.2 u"), replaces the field's text with its value, as a typed number and key would;
+any other pasted text is the browser's own paste.
+
+The conversion is the pages' alone. The page messages, the engine's commands and the REST front end (Section 39.2)
+take plain numbers, and neither the gateway nor the engine reads a prefix: the gateway's readers of a message's
+numbers (`vnum` in `gateway/src/json.cpp`, `parse_json_num` in `gateway/src/calibration.cpp`) take a JSON number, or a
+string that holds exactly one number, so "1.5k" reaches a handler as no number and is treated as any field that is not
+a number (the tone answers "frequency or level is not a number"). A program converts its prefixes itself.
+
+A field whose unit carries a prefix of its own (ms, pF, nH, mV/Pa) does not take the attribute, since the prefix would
+multiply that unit; nor do fields in dB, degrees, percent, counts or times. A new frequency or linear-level field in a
+unit without a prefix takes it. `units.js` is loaded on every page that has such a field, the Files page among them for
+the recorder's trigger levels. Checks: `frontend/checks/si_prefix_render_check.py`.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared
@@ -10080,6 +10112,11 @@ which a page never sends, is the remote page's); at most 1 048 576 bytes, as on 
 taken. The gateway hands the message to the same handler as a page's, with the gateway's lock held as for a page, so a
 refusal reads as it would on the page. The handler returns once the engine has answered every command the message sent
 (`gw_cmd` waits for each answer).
+
+The numbers in the message are plain JSON numbers. The SI prefixes that the pages' frequency and level fields take
+(Section 9.17) are converted by the page's script before its message is sent, and are not accepted here: neither the
+gateway nor the engine reads a prefix, so "1.5k" reads as no number, and the handler treats it as any field that is
+not a number (the tone answers "frequency or level is not a number"). A program sends 1500.
 
 `wait=S` (seconds, 0 or more; 0 when left out) waits, after the handler has returned, until no run that the remote page
 started is still going, or for $S$ seconds, whichever comes first, asking every 50 ms with the lock released. The runs

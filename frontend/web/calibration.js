@@ -232,6 +232,7 @@ const PP_PER_RMS = 2 * Math.SQRT2;
 function dmmFields(kind, c) {
     const v = input("number", {min: 0, step: "any", id: `cal-${kind}-v-${c}`});
     const pp = input("number", {min: 0, step: "any", id: `cal-${kind}-vpp-${c}`});
+    v.dataset.siPrefix = pp.dataset.siPrefix = "";  // SI prefixes, as 250m (units.js; interfaces.md, Section 9.17)
     const fill = (from, to, factor, typed) => from.addEventListener("input", () => {
         const x = String(from.value).trim() === "" ? NaN : Number(from.value);
         to.value = Number.isFinite(x) ? String(+(x * factor).toPrecision(6)) : "";

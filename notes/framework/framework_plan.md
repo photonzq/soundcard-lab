@@ -48092,3 +48092,163 @@ calibration of 1 V/FS on input 1 and output 1: on the FRA page the target $-1$ d
 $-3.01$, $-10$ dBV sent as $-6.9897$ dBFS (Eq. 570 to $10^{-9}$), a positive entry turned negative, the start at
 $-18.51$ dBV and the stimulus ceiling in dBFS, and with the reference input 2 held, which has no factor, the target back
 in dBFS at $-6.99$; on the Sweeps page the target in dBV and sent in dBFS, its start in dBFS.
+
+## 174. SI prefixes typed into frequency and level fields: the page converts them, and the commands and the REST front end take plain numbers
+
+The user asked that the number fields, where it makes sense, for frequencies and levels, accept a few SI prefixes, M,
+k, m, u and n and no more for now, converted to a plain number before the page's own checks apply; and that it be
+written down that the REST front end does not accept them, since the conversion is done in the pages' script. These
+fields span many decades (a tone from 1 Hz to tens of kilohertz, a trigger level from 1 mFS to 1 FS, an output in
+volts or millivolts), and a prefix saves typing zeros and miscounting them. Section 174.1 explains why the prefix is converted as
+its key is pressed, Section 174.2 what the key does and how the commit stays the browser's (Figure 499), Section 174.3
+which fields take the prefixes (Table 400), Section 174.4 the REST front end, Section 174.5 the checks and Section 174.6
+what is left open. The interface is in interfaces.md, Section 9.17, and the REST front end's part in its Section 39.2.
+
+### 174.1 A browser keeps letters out of a number field, so the page converts the prefix as its key is pressed
+
+The pages' number fields are `input type="number"`. Edge keeps the characters typed into one to digits, the sign, the
+decimal point and the exponent's e, and of text inserted into it at once it keeps only those characters: in a headless
+Edge 159, with the text inserted by the DevTools' `Input.insertText` (as an input method inserts it; a paste from the
+clipboard was not tried), "1.5kHz" and "1.5k" became 1.5, "2.2 u" became 2.2 and "1,5" became 15, none of them marked
+invalid. Firefox lets the letters in but then reads the field as empty. Either way "1.5k" can
+neither be typed into the field nor read from it when the entry is committed. Three ways around this were weighed:
+
+1. *Convert at the key (chosen).* `units.js` catches the prefix's key in a field that carries the attribute
+   `data-si-prefix`, as it catches the commit of a level field for the negative-level rule (Section 124), keeps the
+   letter out and writes the product into the field at once. The field stays a number field, so its spinner, its arrow
+   keys, the browser's checks of `min`, `max` and `step`, `valueAsNumber`, the knobs (`knob.js`) and every page's
+   listeners stay as they are.
+2. *Text fields parsed at the commit.* The field would show "1.5k" until Enter, but would lose the spinner, the arrow
+   keys and the browser's checks of `min`, `max` and `step`, and every reader of the some 70 fields concerned would
+   change. That is a larger change for no gain the user asked for.
+3. *Fields found from their labels' units at run time.* No list to keep, but a reworded label would silently change
+   which fields convert. An attribute is explicit, and the check below verifies the list.
+
+### 174.2 The key converts the number at once, and the commit stays the browser's
+
+In a marked field, M, k, m, u and n, in exactly that case, multiply the number in the field by $10^{6}$, $10^{3}$,
+$10^{-3}$, $10^{-6}$ and $10^{-9}$. The field then shows a plain number (1.5 then k shows 1500), and an `input` event
+tells the page's listeners, as a typed digit does. Figure 499 shows the path from the key to the command.
+
+![Figure 499](figures/framework_si_prefix.png)
+
+*Figure 499. SI prefixes typed or pasted into a frequency or level field. `units.js` keeps the prefix's letter out of a
+marked number field and writes the number times the prefix into it with an input event; the browser's own change, on
+Enter or on leaving the field, commits it, and where a browser fires none, `units.js` sends one on focusout. The page
+then checks the number against its limits and sends its message with a plain number. A program sends plain numbers
+too: the gateway reads a JSON number or a string of exactly one number, and a prefixed text is no number to it.*
+
+The commit is left to the browser. In a headless Edge 159, after a script wrote 1500 into the focused field and sent an
+`input` event, Edge fired one `change` on Enter and one on leaving the field, as it does for a typed number; a `change`
+sent by the script as well made two, so `units.js` sends none of its own at the key. A browser-owned edit
+(`document.execCommand("insertText")` over the field's selected text) was tried too: Edge then fired no `change` on
+leaving the field, so that way was dropped. For a browser that fires no `change` after a script's write (Firefox and
+Safari were not checked), `units.js` sends one when the field loses focus while it still holds the number it wrote. The
+browser's own `change` comes before focusout and clears that mark, so a field never hears two, and a field written
+again since, by the user or the page, is left to the browser.
+
+The cases, as built:
+
+- *The whole number.* A number field gives no caret position, so the key multiplies the field's whole number: 2, k and
+  k read 2000000. A held key acts once.
+- *Case.* m and M are $10^{9}$ apart, and Caps Lock turns one into the other. The field shows the product at once,
+  before the entry is committed, and that is the guard.
+- *Exact decimals.* The product is formed from the field's decimal text with its exponent shifted, so 1.1 then m reads
+  0.0011, where $1.1 \times 0.001$ in floating point would give 0.0011000000000000001; -5 then m reads -0.005, and 1e3
+  then k reads 1000000.
+- *Nothing converted.* An empty field, text that is not yet a number ("1.", "-"), a key with Ctrl, Alt or Meta (Ctrl+M
+  and the like stay the browser's), and a key pressed while text is being composed. Any other letter is the
+  browser's, which keeps it out.
+- *Paste.* A paste of one number with one of the prefixes after it, spaces allowed ("1.5k", "2.2 u"), replaces the
+  field's text with its value, where Edge's insertion of the same text kept 1.5 and 2.2. Any other text is the
+  browser's own paste, including "1.5kHz", which Edge's insertion cuts to 1.5 (Section 174.6).
+- *Only five.* The micro sign µ, K, G and a unit after the prefix are not taken: the user asked for no more than M, k,
+  m, u and n for now.
+
+### 174.3 The fields that take the prefixes are the frequencies in Hz and the levels in a linear unit
+
+A field takes the attribute when it sets a frequency in Hz (with the lock-in's output rate in Sa/s, a frequency too) or
+a level in a linear unit without a prefix of its own: FS, V and W, and an axis's range in the input's unit on the XY
+page (FS, V or Pa). Table 400 lists them, 49 in the pages' HTML and the rest made by the pages' scripts. `units.js` is
+now also loaded on the Files page, for the recorder's trigger levels.
+
+*Table 400. The number fields that take the SI prefixes M, k, m, u and n, by page; "script" marks a field that a page's
+script makes.*
+
+| Page | Frequencies (Hz) | Levels (FS, V, W) |
+|---|---|---|
+| Main | `freq`, `src-freq`, `src-freq2`, `band-lo`, `band-hi`, `m-flo`, `m-fhi` | `tlevel`, `thyst`, `twlow`, `twhigh` (FS), `src-value` (FS) |
+| Generator | `t-freq`, `d-freq`, `d-freq2`; the modulation's frequency and band (`gm-…-freq`, `gm-am-band`, script); a filter block's corner and frequency, and the coefficients' "Designed at" (script) | `pv-level`, `d-offset`, `d-value` (FS); `t-volts`, `d-volts` (V rms) |
+| FRA | `fra-low`, `fra-high`; the curve fit's `fra-fit-lo`, `fra-fit-hi` and `fra-fit-scale` (script) | `fra-trigger` (FS) |
+| Impedance | `imp-low`, `imp-high`, `imp-spot-f` | none |
+| Sweeps | `sw-fstart`, `sw-fstop` | `sw-stop-vrms` (V rms), `sw-stop-w` (W) |
+| Lock-in | `li-freq`, `li-f-freq`, `li-pf`, `li-pbw`, `li-rate` (Sa/s) | `li-c-sp` (FS rms), `li-c-min`, `li-c-max` (FS peak), `li-pmin` (FS rms) |
+| Filters | `f-highpass-corner`, `f-lowpass-corner`; the imported coefficients' "Designed at" (script) | none |
+| Calibration | `cal-fcal` | the DMM's readings `cal-out-v-…`, `cal-in-v-…` (V rms) and `cal-out-vpp-…`, `cal-in-vpp-…` (V pp) (script) |
+| Waterfall | `wf-xlo`, `wf-xhi` | none |
+| Zoom spectrum | `zs-centre` | none |
+| XY | none | `xy-xlo`, `xy-xhi`, `xy-ylo`, `xy-yhi` (the inputs' unit) |
+| Meters | the tuner's A4 (`data-f="ref"`, script) | none |
+| Files | none | the recorder's `rec-tlevel`, `rec-thyst`, `rec-twlow`, `rec-twhigh` (FS, script) |
+
+The fields left out, and why:
+
+- *Levels in dB* (dBFS, dBV, dB SPL, dB of gain and margin): a prefix means nothing on a logarithmic scale.
+- *Units with a prefix of their own*: the Impedance page's C in pF and L in nH, the microphone sensitivity in mV/Pa,
+  the correlation region in ms, a pulse width in samples or µs. The prefix would multiply the wrong unit
+  (Section 174.6).
+- *Resistances in Ω* (the Impedance page's R, the standard and U2's input resistance, the Thiele-Small Re, the Sweeps
+  page's load): neither a frequency nor a level, so they wait for the user's decision (Section 174.6).
+- *Times, angles, percentages, counts, octaves, ratios and gains* (seconds, milliseconds, hours, degrees, %, points,
+  harmonics, the lock-in controller's gains in FS per FS rms, its slew in FS per second, a scale in FS per unit, the
+  zoom spectrum's updates per second): not asked for, and prefixes rarely help there.
+- *The modulation's depth or deviation*: its unit is chosen in a list beside it (a percentage, or Hz for a frequency
+  deviation), so one attribute cannot serve both.
+
+### 174.4 The REST front end and the engine's commands take plain numbers
+
+The conversion happens only in the pages' script, before a page sends its message. Neither the gateway nor the engine
+reads a prefix. The gateway's readers of a message's numbers, `vnum` (`gateway/src/json.cpp`, behind `mnum`) and
+`parse_json_num` (`gateway/src/calibration.cpp`), take a JSON number, or a string that holds exactly one number, so
+"1.5k" reaches a handler as no number and is treated as any field that is not a number: the tone, for one, answers
+"frequency or level is not a number" and changes nothing. A program, through the REST front end (interfaces.md,
+Section 39.2) or a WebSocket of its own, sends 1500 and converts any prefix itself. Both interfaces.md, Section 9.17
+and Section 39.2 say so.
+
+### 174.5 Checks
+
+`frontend/checks/si_prefix_render_check.py` runs the pages in a headless Edge against a stand-in gateway, with no
+engine, and all its 105 checks pass:
+
+- on each of the 14 pages, the marked fields are those of Table 400, every field in the HTML is marked, and no other
+  number field is; a filter block of every kind marks a field exactly when its label is in Hz;
+- with keys pressed as a user presses them, in a test field on the main page: 1.5 then k reads 1500 with one `input`
+  event, and Enter or Tab then fires one `change`; each prefix on 2; 1.1 then m reads 0.0011, -5 then m -0.005 and
+  1e3 then k 1000000; a held key, Ctrl+k, K and k in an empty field change nothing, nor does k in an unmarked field;
+- the fallback: one `change` on focusout after a conversion, none on a second focusout, and none when the field was
+  written again since;
+- paste: "1.5k" reads 1500 and "2.2 u" 0.0000022, while "42" and "1.5kHz" are left to the browser;
+- 3 then k reads 3000 in a real field on eight pages (the Filters page's corners, disabled while their side is off,
+  lose the focus when typed into and are passed over);
+- on the Generator page, the tone's frequency 1.5 then k, committed, sends a tone message with `freq_hz` 1500, through
+  the page's own checks;
+- no script error from `units.js` on any page.
+
+`frontend/checks/negative_levels_render_check.py`, which shares `units.js`, and the 36 Node checks of the pages pass as
+well. The probes of Edge's behaviour in Section 174.1 and Section 174.2 are kept in
+`notes/framework/scripts_archive/si_prefix/`.
+
+### 174.6 What is left open
+
+- *Resistance, capacitance and inductance.* The Impedance page's R in Ω would take the attribute as it is. Its C in pF
+  and L in nH would need the field's own power of ten (an attribute value such as `-12`), so that 100n in a pF field
+  reads 100000. Neither is a frequency or a level, so neither was marked.
+- *A unit after the prefix in a paste.* Edge's insertion of "1.5kHz" keeps only its digits and reads 1.5, a factor 1000
+  off, with no sign of it, and a paste from the clipboard very likely does the same (not tried); so does any inserted
+  text with letters, and a decimal comma ("1,5" reads 15).
+  `units.js` could take a unit after the prefix that matches the field's (Hz, V, W, FS), or refuse a paste with letters
+  and leave the field as it was. Neither was built, since the user asked for the five prefixes and no more.
+- *A hint on the pages.* Nothing on a page says that the fields take prefixes; an information bubble, a field's title
+  or the user manual could. Nothing was added, as the pages stay terse.
+- *Other browsers.* Firefox and Safari were not checked; the fallback covers a browser that fires no `change` after a
+  script's write.

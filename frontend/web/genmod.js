@@ -119,6 +119,8 @@ const GenMod = (() => {
                             node("input", {id: `gm-${key}-band`, type: "number", min: "0", step: "any",
                                            placeholder: "half of 0.45 fs"}), BAND_ABOUT);
         }
+        // the frequencies take the SI prefixes M, k, m, u and n (units.js; interfaces.md, Section 9.17)
+        for (const f of [p.freqF, p.bandF]) if (f) f.control.dataset.siPrefix = "";
         const dl = node("label", {htmlFor: `gm-${key}-depth`, textContent: key === "am" ? "Depth" : "Deviation"}, form);
         if (key === "am") infoIcon("gm-depth-about", DEPTH_ABOUT, dl);
         const box = node("span", {className: "gm-depth"}, form);

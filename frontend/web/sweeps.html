@@ -99,9 +99,9 @@
                             <option value="range">Range</option>
                         </select>
                         <label for="sw-fstart" id="sw-fstart-lab">Frequency (Hz)</label>
-                        <input id="sw-fstart" type="number" min="1" step="any" value="1000" required data-persist>
+                        <input id="sw-fstart" type="number" data-si-prefix min="1" step="any" value="1000" required data-persist>
                         <label for="sw-fstop" data-range hidden>Stop (Hz)</label>
-                        <input id="sw-fstop" type="number" min="1" step="any" value="10000" required data-range hidden data-persist>
+                        <input id="sw-fstop" type="number" data-si-prefix min="1" step="any" value="10000" required data-range hidden data-persist>
                         <label for="sw-fppd" data-range hidden>Points per decade</label>
                         <input id="sw-fppd" type="number" min="1" step="1" value="3" required data-range hidden data-persist>
                         <label for="sw-order" data-grid hidden>Order<button type="button" class="info" id="sw-order-help-i" data-info="sw-order-help" aria-label="Information">&#xE946;</button><span id="sw-order-help" class="info-pop" popover="manual">Levels first makes a sweep of level, from Start level to Stop level, at each frequency of the range, one curve per frequency. Frequencies first makes a sweep of frequency over the range at each level, one curve per level. The key above the plots names each curve by its frequency or its level. Order shows only with Frequencies set to Range and more than one level; with one frequency the sweep is one of level, and with one level one of frequency. A stop rule ends the inner sweep it acts in, and the next one starts.</span></label>
@@ -137,9 +137,9 @@
                         <label for="sw-stop-comp"><input id="sw-stop-comp-on" type="checkbox" data-persist aria-label="Use the compression limit">Gain fallen by (dB)</label>
                         <input id="sw-stop-comp" type="number" min="0" step="any" value="3" data-persist>
                         <label for="sw-stop-vrms"><input id="sw-stop-vrms-on" type="checkbox" data-persist aria-label="Use the output voltage limit">Output above (V rms)</label>
-                        <input id="sw-stop-vrms" type="number" min="0" step="any" value="1" data-persist>
+                        <input id="sw-stop-vrms" type="number" data-si-prefix min="0" step="any" value="1" data-persist>
                         <label for="sw-stop-w"><input id="sw-stop-w-on" type="checkbox" data-persist aria-label="Use the output power limit">Output above (W)</label>
-                        <input id="sw-stop-w" type="number" min="0" step="any" value="0.1" data-persist>
+                        <input id="sw-stop-w" type="number" data-si-prefix min="0" step="any" value="0.1" data-persist>
                         <label for="sw-stop-load">Into (Ω)</label>
                         <input id="sw-stop-load" type="number" min="0.1" step="any" value="32" data-persist>
                     </div>

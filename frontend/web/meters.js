@@ -666,7 +666,7 @@ function addPanel(p, store = true) {
             <label data-level>Weighting</label><select data-f="weighting" data-level></select>
             <label data-level>Time</label><select data-f="time" data-level></select>
             <label data-note>Source</label><select data-f="source" data-note></select>
-            <label data-note title="The reference pitch A4 in hertz">A4 (Hz)</label><input type="number" data-f="ref" data-note min="0" step="any">
+            <label data-note title="The reference pitch A4 in hertz">A4 (Hz)</label><input type="number" data-si-prefix data-f="ref" data-note min="0" step="any">
             <label data-note title="Below this level of the fundamental the panel shows a dash and keeps nothing">Gate (dBFS)</label><input type="number" data-f="gate" data-note step="any">
             <label data-rpm>Machine</label><select data-f="kind" data-rpm></select>
             <label data-rpm data-count>Events</label><input type="number" data-f="count" data-rpm min="1" step="1">

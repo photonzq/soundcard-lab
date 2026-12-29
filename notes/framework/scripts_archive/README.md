@@ -3912,3 +3912,15 @@ script, the numbers computed for the chapters, and their commits.
 | `noise_band_refusal/check_noise_band_windows.cmd` | Builds and runs on this computer the engine's `command_checks` and `dsp_checks` and the gateway's `room_acoustics_check` and `sti_check` from the last commit exported with git archive, the changed files of the working tree copied over it, each in a build folder of its own, a log each. Arguments: the repository root, a new export folder, the engine's and the gateway's build folders and a log folder. | Tool |
 | `noise_band_refusal/commit_noise_band.py` | The commit: the engine's band refusals and their check, the room and STI comments, plan Section 106.9, interfaces.md, ui_audit.md GEN-26, the source map, these scripts and rows, through a temporary index with HEAD's version of each edited file and this work's hunks alone. | Historical |
 | `noise_band_refusal/commit_noise_band_hash.py` | The commit that stamps ui_audit.md's GEN-26 with the commit that fixed it, this script and this row, through a temporary index. | Historical |
+
+## SI prefixes in the frequency and level fields (`si_prefix/`, plan Section 174)
+
+| Script | What it does | Output |
+|---|---|---|
+| `si_prefix/mark_fields.py` | Puts `data-si-prefix` on the 49 frequency and level fields in the pages' HTML (plan Table 400) and loads `units.js` on the Files page, each field found exactly once and a number field, line endings kept. Run with the repository's root as its argument. | The pages' HTML |
+| `si_prefix/fig_si_prefix.py` | Figure 499: the prefix from the key or the paste to the page's command, and a program's plain numbers, a flow diagram with `flow_style.py` whose layout check passes. | `figures/framework_si_prefix.png` |
+| `si_prefix/si_change_probe.py` | Which change events a headless Edge fires on Enter and on leaving a number field after a script wrote the converted number, with and without a change from the script (Section 174.2). | Printed |
+| `si_prefix/si_change_probe2.py` | The same with the number written as a browser-owned edit (`document.execCommand("insertText")`), which fired no change on leaving the field (Section 174.2). | Printed |
+| `si_prefix/si_insert_probe.py` | What Edge keeps of text with letters inserted into a number field: "1.5kHz" reads 1.5, "1,5" reads 15 (Sections 174.1 and 174.6). | Printed |
+| `si_prefix/si_filters_probe.py` | Why the Filters page's corner field loses the focus when typed into while its side is off (Section 174.5). | Printed |
+| `si_prefix/commit_si_prefix.py` | The commit: `units.js`, the marked fields, the check, the notes, the figure and these rows, the shared files as HEAD's blobs plus this work's changed lines, reviewed first and found again at the commit. Run from the repository's root. | Historical |

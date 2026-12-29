@@ -385,11 +385,11 @@ const FraFit = (() => {
             "of the plots go back as before. Zoom to band zooms the frequency plots to the band of the table shown, " +
             "with a little room either side, as one more step that their Undo takes back.");
         const regionRow = row();
-        const loIn = numberInput("fra-fit-lo", {min: 0, step: "any", placeholder: "lowest", "aria-label": "From (Hz)"},
-                                 regionRow);
+        const loIn = numberInput("fra-fit-lo", {min: 0, step: "any", placeholder: "lowest", "aria-label": "From (Hz)",
+                                                "data-si-prefix": ""}, regionRow);
         node("span", {className: "small", textContent: "to"}, regionRow);
-        const hiIn = numberInput("fra-fit-hi", {min: 0, step: "any", placeholder: "highest", "aria-label": "To (Hz)"},
-                                 regionRow);
+        const hiIn = numberInput("fra-fit-hi", {min: 0, step: "any", placeholder: "highest", "aria-label": "To (Hz)",
+                                                "data-si-prefix": ""}, regionRow);
         const fromViewBtn = node("button", {type: "button", id: "fra-fit-from-view", textContent: "From the view",
                                             title: "The region's ends from the frequency plots' zoomed view"},
                                  regionRow);
@@ -465,7 +465,8 @@ const FraFit = (() => {
                                                 ["poly", "Polynomial"]], tableHead, "Form");
         node("span", {className: "small", textContent: "Scale (Hz)"}, tableHead);
         const scaleIn = numberInput("fra-fit-scale", {min: 1e-12, step: "any", required: "",
-                                                      "aria-label": "Frequency scale (Hz)"}, tableHead);
+                                                      "aria-label": "Frequency scale (Hz)", "data-si-prefix": ""},
+                                    tableHead);
         infoIcon("fra-fit-forms",
             "Pole-zero: each root in Hz, a pair as a ± bj with its natural frequency and Q. Pole-residue: " +
             "Σ rₖ / (s′ − pₖ) and the polynomial part when the zeros are as many as the poles or more (Eq. 461). " +

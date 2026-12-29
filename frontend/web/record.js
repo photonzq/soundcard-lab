@@ -84,13 +84,13 @@
                     <option value="either">Either</option>
                 </select>
                 <label for="rec-tlevel" data-rtrig="edge pulse">Trigger level (FS)</label>
-                <input id="rec-tlevel" data-rtrig="edge pulse" type="number" min="-1" max="1" step="0.001" value="0">
+                <input id="rec-tlevel" data-rtrig="edge pulse" type="number" data-si-prefix min="-1" max="1" step="0.001" value="0">
                 <label for="rec-thyst" data-rtrig="edge window pulse">Hysteresis (FS)</label>
-                <input id="rec-thyst" data-rtrig="edge window pulse" type="number" min="0" max="1" step="0.001" value="0">
+                <input id="rec-thyst" data-rtrig="edge window pulse" type="number" data-si-prefix min="0" max="1" step="0.001" value="0">
                 <label for="rec-twlow" data-rtrig="window">Window low (FS)</label>
-                <input id="rec-twlow" data-rtrig="window" type="number" min="-1" max="1" step="0.001" value="-0.5">
+                <input id="rec-twlow" data-rtrig="window" type="number" data-si-prefix min="-1" max="1" step="0.001" value="-0.5">
                 <label for="rec-twhigh" data-rtrig="window">Window high (FS)</label>
-                <input id="rec-twhigh" data-rtrig="window" type="number" min="-1" max="1" step="0.001" value="0.5">
+                <input id="rec-twhigh" data-rtrig="window" type="number" data-si-prefix min="-1" max="1" step="0.001" value="0.5">
                 <label for="rec-twwhen" data-rtrig="window">Fires when the signal</label>
                 <select id="rec-twwhen" data-rtrig="window">
                     <option value="exit" selected>leaves the window</option>

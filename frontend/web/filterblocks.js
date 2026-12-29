@@ -97,6 +97,8 @@ const FilterBlocks = (() => {
         function numField(form, b, key, label, attrs) {
             const inp = field(form, label, node("input", Object.assign({type: "number", step: "any",
                                                                         value: String(b[key])}, attrs || {})));
+            // a frequency (a key in Hz) takes the SI prefixes M, k, m, u and n (units.js; interfaces.md, Section 9.17)
+            if (/_hz$/.test(key)) inp.dataset.siPrefix = "";
             inp.addEventListener("input", () => { b[key] = parseFloat(inp.value); o.changed(); });
             return inp;
         }

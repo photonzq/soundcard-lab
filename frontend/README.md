@@ -1011,6 +1011,19 @@ the dialog and the picture's line; and the rows handed to a stand-in 3D waterfal
 the 2D spectrogram draws them while the switch is pressed, raw otherwise.
 
 ```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\si_prefix_render_check.py
+```
+
+checks the SI prefixes M, k, m, u and n typed or pasted into the frequency and level fields (interfaces note, Section
+9.17; framework plan, Section 174) in a headless Edge against a stand-in gateway: on each of the 14 pages the fields
+that carry `data-si-prefix` must be those of the plan's Table 400; keys pressed as a user presses them must turn 1.5
+then k into 1500 with one input event and one change on Enter or Tab, give each prefix's factor exactly (1.1 then m
+reads 0.0011), and change nothing for a held key, Ctrl+k, K, an empty field or an unmarked field; the change sent on
+focusout for a browser that fires none must come once and only while the field holds the number written; a paste of
+"1.5k" must read 1500 while "42" and "1.5kHz" stay the browser's; and the Generator's tone frequency 1.5 then k must
+send `freq_hz` 1500.
+
+```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\spectrum_margin_render_check.py
 ```
 
