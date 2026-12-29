@@ -4371,6 +4371,10 @@ function label(b, glyph, text) {
 }
 
 function setMinimized(v, on) {
+    // the maximized plot minimized: the layout restored first, so that the other plots show again beside it, as Close
+    // does (setOpen); Maximize hides every plot but the maximized one (.plots.maximized in index.css), and a minimize
+    // alone left that in force, the page then showing this one plot folded (the user's report; ui_audit.md)
+    if (on && maxed === v) setMaximized(v);
     panelEl(v).classList.toggle("minimized", on);
     remember("min:" + v, on ? "1" : "0");
     label(capButton(v, "min"), on ? GLYPH.restore : GLYPH.min, on ? "Restore" : "Minimize (keeps receiving data)");

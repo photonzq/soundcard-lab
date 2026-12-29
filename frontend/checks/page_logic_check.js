@@ -727,6 +727,15 @@ check("maximize again restores (1 = no marks left)",
 run("setMinimized('scope', true)");
 check("minimize marks the scope panel (1 = yes)", elements["scope-panel"].classList.contains("minimized") ? 1 : 0, 1, 0);
 run("setMinimized('scope', false)");
+// Minimize of the maximized panel restores the layout first (the user's report: only that panel was left, folded)
+run("setMaximized('spectrum')");
+run("setMinimized('spectrum', true)");
+check("minimize of the maximized spectrum: nothing maximized any more, the spectrum minimized (1 = yes)",
+      !selected[".plots"].classList.contains("maximized") && !elements["spectrum-panel"].classList.contains("maxed") &&
+      elements["spectrum-panel"].classList.contains("minimized") && run("maxed") === null ? 1 : 0, 1, 0);
+run("setMinimized('spectrum', false)");
+check("  restored again: the spectrum shown, not maximized (1 = yes)",
+      !elements["spectrum-panel"].classList.contains("minimized") && run("maxed") === null ? 1 : 0, 1, 0);
 elements["show-spectrogram"].checked = true;
 fire("show-spectrogram");
 deliver(buf);  // rows again, so that the spectrogram holds history
