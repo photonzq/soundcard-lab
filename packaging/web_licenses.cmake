@@ -129,6 +129,10 @@ function(scm_web_readme from to names with_fftw with_asio with_pffft for_android
         string(REPLACE "the recorder, the launcher and the pages)" "the recorder, the app and the pages)" text "${text}")
         string(REPLACE "the HDF5 exports, linked into the gateway and the\nHDF5-COPYING_LBNL.txt   recorder; the second"
                        "the HDF5 exports, linked into the gateway; the\nHDF5-COPYING_LBNL.txt   second" text "${text}")
+        # the QR Code generator, which the app alone carries, after the last entry of the list of components
+        string(REPLACE "maps of the spectrogram and of the persistence pictures.\n"
+                       "maps of the spectrogram and of the persistence pictures.\nQR-Code-generator-LICENSE.txt\n                        Project Nayuki's QR Code generator 1.8.0 (MIT licence): the QR code of the pages' address\n                        in the app.\n"
+                       text "${text}")
     endif()
     file(WRITE "${to}" "${text}\n")
 endfunction()
@@ -148,6 +152,9 @@ function(scm_web_licences dest src with_hdf5 with_fftw with_zlibng with_asio wit
     set(copied "")
     set(readme_from "")
     scm_licence_files(pairs "${src}" ${with_hdf5} ${with_fftw} ${with_zlibng} ${with_asio} ${with_pffft} ${with_zlib})
+    if(for_android)  # the app's own Java code carries the QR Code generator (android/third_party/qrcodegen)
+        list(APPEND pairs "${src}/android/third_party/qrcodegen/LICENSE.txt|QR-Code-generator-LICENSE.txt")
+    endif()
     file(REMOVE_RECURSE "${dest}")
     file(MAKE_DIRECTORY "${dest}")
     set(items "")

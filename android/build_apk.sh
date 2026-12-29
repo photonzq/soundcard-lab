@@ -183,9 +183,10 @@ rm -rf "$work/classes" "$work/dex" "$work/assets" "$work/stage" "$work/base.apk"
 mkdir -p "$work/classes" "$work/dex" "$work/assets" "$work/stage/lib/arm64-v8a"
 
 echo "== the Java classes"
-# Java 8's language level, which d8 turns into code for API 28; android.jar takes the JDK's own classes' place.
+# Java 8's language level, which d8 turns into code for API 28; android.jar takes the JDK's own classes' place. The
+# app's sources and, beside them, the QR Code generator's (third_party/qrcodegen, notes/framework/android_main_screen.md).
 javac -source 8 -target 8 -bootclasspath "$platform" -encoding UTF-8 -Xlint:-options -d "$work/classes" \
-    $(find "$here/src" -name '*.java' | sort)
+    $(find "$here/src" "$here/third_party/qrcodegen" -name '*.java' | sort)
 "$tools/d8" --release --min-api "$min_sdk" --lib "$platform" --output "$work/dex" \
     $(find "$work/classes" -name '*.class' | sort)
 

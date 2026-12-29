@@ -2,7 +2,7 @@
 
 Design note, 2026-12-29. The launcher icon and web favicon are in `564549a0`. The screen below is a
 proposal for [MainActivity](../../android/src/scm/app/MainActivity.java). The layout, new controls and QR
-sharing have not been implemented.
+sharing have not been implemented. The screen keeps the device's own theme, the user's choice of the review below.
 
 ## Address first
 
@@ -15,7 +15,8 @@ in view. The [original one-screen design](scripts_archive/android_port/section15
 ![Proposed main screen before starting and while running](figures/android_main_screen.svg)
 
 *Left, stopped. Right, running. The names and console lines are examples. Port 8765 was busy, so the
-gateway opened 8766. The QR button shows the proposed optional sharing action.*
+gateway opened 8766. The QR button shows the proposed optional sharing action. The drawing uses the device's dark
+theme; colour marks only the programs' states.*
 
 **Omit Open pages.** The measurement pages have dense controls and plots that are awkward on a small
 touch-only screen. Make it easy to use the instrument from a computer or tablet. The existing ability to
@@ -32,20 +33,30 @@ and the current build without Gradle. The following dimensions are starting poin
 | Address | Large centred white host and port, with a small mDNS service name below when available. Keep this the most legible number on the screen. Reserve its place when stopped. |
 | Sharing | **Copy URL** and, if implemented, **QR code**. Keep long press on each address as the direct copy shortcut. Until QR is implemented, use one compact copy action. |
 | Status | Engine, Gateway and Recorder in three aligned columns. Use a short word with each indicator so the state remains clear without colour. |
-| Operation | Equal-width Start and Stop buttons, 48 dp high. Keep each in its own position when disabled. Blue for Start, a muted red for Stop. |
-| Network and port | Two editable fields while stopped. Show a compact locked summary of the active binding and port during operation. Retain the requested values for the next start. |
+| Operation | Equal-width Start and Stop buttons, 48 dp high. Keep each in its own position when disabled. Use Android's own buttons in the device's theme, with no colours of the app's own. |
+| Network and port | Two editable fields while stopped. Show a compact locked summary of the active binding and port during operation, with a lock icon; a tap on the lock shows a short message that the engine must be stopped, and started again, to change them (the user's request). Retain the requested values for the next start. |
 | Switches | Use the **same native switch** for Keep screen on and IPv6. Match the track, thumb, label size and spacing. Make the whole labelled area tappable. |
 | Console | Give the remaining height to selectable monospaced output. Use a **30 dp visible header** with a 12 sp label and a small expand symbol. Set log output in 12–13 sp. A touch target can extend into the surrounding padding without covering selectable text. |
 
-Use 16 dp side margins and 10–14 dp between groups. Reduce the earlier 12 dp panel radius to **8 dp**
-and use 5–6 dp on the smaller fields and actions. Favour simple dividers. Keep the fine grid in the
-icon and leave the address background plain. The numbers, buttons and console text take priority
-over decoration.
+Use 16 dp side margins and 10–14 dp between groups. Draw no panels, backgrounds or rounded corners of
+the app's own: the screen keeps the device's theme (`Theme.DeviceDefault`, dark), and thin dividers may
+separate the groups. Keep the fine grid in the icon and leave the address background plain. The
+numbers, buttons and console text take priority over decoration.
 
-Start with the dark [web palette](../../frontend/web/style.css), using charcoal near `#202020` for the page,
-`#2C2C2C` for the settings, a deeper neutral for the console, white for the address and `#479EF5` as the
-action accent. Use blue, green and violet for the engine, gateway and app tags in the console. Leave
-the message bodies in a light neutral. Preserve the actual log text for selection and copying.
+Keep the theme's own colours for the page, the settings, the console and the controls, and white for the address, which
+the user asked for. Use colour only to mark states, from the pages' own dark theme (`frontend/web/style.css`,
+`:root[data-theme="dark"]`), whose colours are made for dark backgrounds: its `--ok` green `#6CCB5F` for a program
+running or listening and its `--error` red `#FF99A4` for the recording dot, and for the outline of a program stopped or
+idle the labels' grey below. Every text, icon and line of the app's own takes one of three greys, the theme's own text
+colours, the user's choice of no more than three once too many greys showed: the primary (`textColorPrimary`) for what
+is read, the state words, the line of pages open, the values and the console; the secondary (`textColorSecondary`) for
+what labels, the small labels, the line under the address, the outline mark, the lock and the console's icon; and the
+tertiary (`textColorTertiary`) for what is inactive or only structure, "- Not running -", "- Stopping -", the unselected
+addresses and the dividers. The large address stays white, the user's earlier choice, and the buttons, fields and
+switches keep the theme's own drawing, their disabled look included. The project palette's muted green `#477A57` and red
+`#9E403D`, tried first, were too dim on the dark theme (contrast about 2.6 and 2.1 to 1 on a `#303030` background), the
+user's finding. The console's program tags (engine, gateway, app) stay in the theme's text colours. Preserve the actual
+log text for selection and copying.
 
 ### State transitions and narrow screens
 
@@ -178,7 +189,9 @@ the encoder's facts follow.
    5 to 6 dp corner radii, a blue Start and a red Stop, and coloured console tags. The app now draws Android's own views
    in the device's dark theme (`Theme.DeviceDefault`), restyled only where the user asked (the white address). The
    restrained alternative keeps the theme's own buttons, switches and backgrounds, and uses colour only to label states:
-   the status indicators, the recording dot and the console tags. Which of the two is the user's choice.
+   the status indicators, the recording dot and the console tags. Which of the two is the user's choice. The user
+   chose the native theme, and the sections above now say so; the console's tags stay in the theme's text colours,
+   since the palette's colours are too dark for text on the dark theme.
 2. *Which address is shared.* With several lines in the large block, the line to share has to be chosen. A tap on a
    line could select it, marked as selected, with Copy URL and QR acting on the selected line and the first network
    address selected at the start; the long press keeps copying its own line.
@@ -201,4 +214,55 @@ that gives the same result, so the release suffices. `QrCode.encodeText(url, QrC
 version that fits and raises the error correction within it where room is left. The plan for the build: the four files
 unchanged under `android/third_party/qrcodegen/`, with the licence text and a note of the release, the tag's commit and
 the archive's SHA-256; `build_apk.sh` compiling that folder beside `android/src`; and the licence added to the
-Android licences that `packaging/web_licenses.cmake` writes, with its entry in the pages' README.
+Android licences that `packaging/web_licenses.cmake` writes, with its entry in the pages' README. That is now
+done: the four files are in `android/third_party/qrcodegen/` with their licence and provenance (its `README.md`),
+`build_apk.sh` compiles them, and the APK's licences carry `QR-Code-generator-LICENSE.txt` with an entry that only the
+Android copy of the README gets, since the packages carry `licenses/README.txt` unchanged.
+
+## The first pass as built
+
+`MainActivity.java` now builds the screen of this note in the device's own theme, in portrait. It was compiled and
+packaged on the Linux test computer and read through; it has not run on a phone, so the dimensions above remain starting
+points for the first trial. The review's open points were settled as recommended, and each can be changed.
+
+- The title is Android's own title bar, with the launcher icon beside the app's name (`ActionBar.setIcon`); the build
+  has no R class, so the icon is found by name.
+- Under a small "WEB INTERFACE" label, the large block shows each address as before, white, from 34 sp down to 14 sp; a
+  long IPv6 address may now take two lines, broken after its colons and never within the port (zero-width spaces in the
+  shown text only). A tap on a line selects it for sharing, the others then shown fainter; the first address another
+  device can open is selected at the start; a long press still copies its own line. While stopped the line below
+  previews the address once started; while running it carries the announced name.
+- Copy URL and QR code act on the selected address with its scheme and closing slash, enabled only while the gateway has
+  given an address for this run and no Stop is under way; QR code is hidden for an address of this phone alone. The QR
+  code opens in Android's own dialog, black modules on white with a four-module quiet zone, each module a whole number
+  of pixels within 70 % of the screen's shorter side, drawn without scaling, and the full link beneath it; the dialog
+  closes when the selected address, the gateway's run or the sharing changes.
+- The three programs' states stand in three columns, a word after a mark: a filled dot in the pages' dark-theme green
+  for running or listening, in its red for recording, and a grey outline for every other state. The engine reads
+  Starting from Start until its state says running, for at most 15 s, then Running; the gateway reads Starting until it
+  has given the pages' address for this run, then Listening, and Ended where it has returned while the engine runs; the
+  recorder reads Idle, Starting, Ready or Recording. Under the gateway's state a small line gives the pages open while
+  the gateway runs, "no page open", "1 page open" or "N pages open", the user's suggestion: the gateway writes "page
+  connected (N open)" and "page disconnected (N open)" as a page comes or goes, each with the count itself, so the
+  newest of those lines gives it and a line missed changes nothing for long. A page is a browser's tab or window of the
+  pages, the phone's own browser included; programs that use the REST interface are not counted, and a page whose
+  computer went away without closing it counts until the gateway's connection to it ends.
+- Start and Stop share the width, 48 dp high, Android's own buttons. Stop greys the sharing at once and shows "-
+  Stopping -" in the large block until both programs have ended (the review's point 3).
+- The network and the port are fields while stopped and a locked summary in the same room while running, so nothing
+  below moves: the chosen network and the port the gateway actually took, with Android's lock icon in the theme's grey
+  (its secondary text colour, the user's choice), whose tap shows the message "To change the network or the port, stop
+  the engine and start it again." (the user's request). A port outside 1024 to 65535 gets Android's error mark by the
+  field.
+- Keep screen on and IPv6 are Android's own switches, side by side; the IPv6 rule stays as built in Section 159.37 of
+  the plan.
+- The console has a 30 dp header with an icon in the same grey, the user's choice: four corner marks pointing outward,
+  and inward once expanded, drawn for the app as vectors (`android/res/drawable/ic_console_expand.xml` and
+  `ic_console_collapse.xml`) rather than taken from a font or an icon set, with a 48 dp wide touch target; Expand gives
+  the console the whole screen below the title bar, its lines and place kept (the review's point 4). Its text is 12 sp.
+- The controls above the console scroll in a view of their own, so none is out of reach where the screen is short; the
+  two-pane landscape layout is not built (the review's point 5).
+
+The checks: `javac` with every lint warning (`-Xlint:all`) gives none for the app's code and one for the encoder's
+unchanged `DataTooLongException` (no `serialVersionUID`), which the build's own lint settings do not report;
+`build_apk.sh` packaged the APK. Nothing was installed on a phone.

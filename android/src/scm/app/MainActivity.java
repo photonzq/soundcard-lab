@@ -1,21 +1,30 @@
 package scm.app;
 
 import android.Manifest;
+import android.app.ActionBar;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.content.res.TypedArray;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextWatcher;
+import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -24,14 +33,19 @@ import android.view.WindowInsets;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import io.nayuki.qrcodegen.QrCode;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -49,11 +63,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The app's one activity (framework_plan.md, Sections 159.7, 159.17 and 159.23): the network and the port that the
- * gateway listens on, chosen before Start; Start and Stop; the address at which a computer on the same network opens
- * the pages, in large type once the gateway listens, where a long press copies it; the programs' states; and the
- * console, with the programs' lines as they come. The programs run in the services' own processes, so the activity
- * may close and open again without stopping them.
+ * The app's one activity (framework_plan.md, Sections 159.7, 159.17 and 159.23; its screen as
+ * notes/framework/android_main_screen.md proposes it, in the device's own theme, the user's choice): from the top, the
+ * address at which a computer on the same network opens the pages, in large type once the gateway listens, where a tap
+ * selects a line and a long press copies it; Copy URL and QR code for the selected address; the three programs' states;
+ * Start and Stop; the network and the port, chosen before Start and shown locked while the programs run; the switches
+ * for the screen and IPv6; and the console, with the programs' lines as they come, which can take the whole screen. The
+ * programs run in the services' own processes, so the activity may close and open again without stopping them.
  */
 public final class MainActivity extends Activity {
     private static final int PERMISSION_REQUEST = 1;
@@ -63,6 +79,24 @@ public final class MainActivity extends Activity {
     private static final int CONSOLE_LINES = 2000;
     /** The lowest port that Linux lets a program without privileges listen on (ip_unprivileged_port_start). */
     private static final int LOWEST_PORT = 1024;
+    /** How long after Start the engine counts as starting while its state does not say running yet. */
+    private static final long STARTING_MS = 15000;
+    /**
+     * The colours that mark a program's state, and only that (android_main_screen.md, "Layout and behaviour", the
+     * user's choice of the native theme), taken from the pages' own dark theme, made for dark backgrounds, as the user
+     * chose once the project palette's muted green and red proved too dim there: its --ok for running or listening and
+     * its --error for a recording (frontend/web/style.css, :root[data-theme="dark"]). The outline of any other state
+     * is in the screen's second grey (grey).
+     */
+    private static final int STATE_ACTIVE = 0xFF6CCB5F;
+    private static final int STATE_RECORDING = 0xFFFF99A4;
+    /**
+     * The screen's three greys, the user's choice of no more than three: the theme's own text colours, primary for what
+     * is read, secondary for what labels, tertiary for what is inactive or only structure (grey).
+     */
+    private static final int GREY_READ = 0;
+    private static final int GREY_LABEL = 1;
+    private static final int GREY_FAINT = 2;
     /** The gateway's line with an address of the pages, "open http://ADDRESS:PORT/" (gateway/src/main.cpp). */
     private static final Pattern PAGE_ADDRESS = Pattern.compile("\\bopen (https?://\\S+)");
     /**
@@ -78,6 +112,12 @@ public final class MainActivity extends Activity {
      */
     private static final Pattern ANNOUNCED = Pattern.compile("mDNS: \"(.*)\" is announced on the network");
     private static final Pattern RENAMED = Pattern.compile("mDNS: .*; announced as \"(.*)\"");
+    /**
+     * The gateway's lines when a page connects or goes, "page connected (N open)" and "page disconnected (N open)"
+     * (gw_page_opened and gw_page_closed in gateway/src/gw_core.cpp; interfaces.md, Section 27.6), each with the number
+     * of pages open, the pages of the REST interface not counted: the newest line gives the count.
+     */
+    private static final Pattern PAGES_OPEN = Pattern.compile("\\bpage (?:connected|disconnected) \\((\\d+) open\\)");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Choice> choices = new ArrayList<>();
@@ -92,27 +132,54 @@ public final class MainActivity extends Activity {
     private SharedPreferences settings;
     private AppFiles files;
     private LinearLayout root;
+    /** Everything above the console's header, which the console's Expand hides, in a scroll view of its own. */
+    private LinearLayout controls;
+    private ScrollView controlsScroll;
     private Spinner network;
-    private CheckBox ipv6;
-    /** The key of the network choice the IPv6 tickbox was last set for; null before the first (followIpv6). */
+    private Switch ipv6;
+    /** The key of the network choice the IPv6 switch was last set for; null before the first (followIpv6). */
     private String ipv6SetFor;
     private EditText port;
+    /** The network and the port: the fields while stopped, the locked summary while the programs run. */
+    private LinearLayout bindingFields;
+    private LinearLayout bindingLocked;
+    private TextView lockedNetwork;
+    private TextView lockedPort;
     private Button start;
     private Button stop;
+    private Button copyUrl;
+    private Button qrCode;
     private TextView address;
     /** The pages' addresses in large type, one line each, or "- Not running -" (the user's choice). */
     private LinearLayout bigAddress;
-    /** The links that bigAddress shows, so that it is built again only when they change; null before the first. */
+    /** What bigAddress shows, so that it is built again only when that changes; null before the first. */
     private String bigShown;
-    private TextView states;
+    /** The link that Copy URL and QR code share: the selected line of bigAddress, or null. */
+    private String selectedLink;
+    private TextView engineState;
+    private TextView gatewayState;
+    private TextView recorderState;
     private TextView console;
     private ScrollView scroll;
+    private ImageButton expand;
+    private boolean expanded;
     private boolean polling;
     private boolean gatewayRunning;
+    /** Set when Stop is pressed, so that sharing stops at once; cleared once neither program runs. */
+    private boolean stopping;
+    /** When Start was pressed (SystemClock.uptimeMillis), 0 before; the engine counts as starting for STARTING_MS. */
+    private long startedAt;
     private String pendingHost;
     private int pendingPort;
     private boolean pendingIpv6;
     private String announced = "";  // the name the gateway's announcement went out under, or empty
+    /** The pages open, as the gateway's newest page line gave it, for this gateway run; 0 before any. */
+    private int pagesOpen;
+    /** The line under the gateway's state with the pages open, while the gateway runs (the user's suggestion). */
+    private TextView gatewayPages;
+    /** The QR code's dialog while it is open, and the link it encodes. */
+    private AlertDialog qrDialog;
+    private String qrLink;
 
     /** A network the gateway may listen on, by its key in the settings. */
     private static final class Choice {
@@ -145,62 +212,159 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         settings = getSharedPreferences("settings", MODE_PRIVATE);
         files = new AppFiles(this);
-        final int pad = dp(12);
+        showTitleIcon();
+        final int side = dp(16);  // 16 dp side margins (android_main_screen.md, "Layout and behaviour")
+        final int pad = dp(8);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad, pad, pad);
+        root.setPadding(side, pad, side, pad);
+
+        controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        // scrollable, so that no control is out of reach where the screen is short, in landscape or with large text
+        controlsScroll = new ScrollView(this);
+        controlsScroll.addView(controls, matchWidth());
+        root.addView(controlsScroll, matchWidth());
+
+        // The address first: the most legible line of the screen, its place kept while stopped.
+        final TextView heading = smallLabel("WEB INTERFACE");
+        heading.setGravity(Gravity.CENTER);
+        heading.setLetterSpacing(0.08f);
+        controls.addView(heading, matchWidth());
+        bigAddress = new LinearLayout(this);
+        bigAddress.setOrientation(LinearLayout.VERTICAL);
+        controls.addView(bigAddress, matchWidth());
+        address = new TextView(this);
+        address.setGravity(Gravity.CENTER);
+        address.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        address.setTextColor(grey(GREY_LABEL));
+        address.setTextIsSelectable(true);
+        controls.addView(address, matchWidth());
 
         LinearLayout row = row();
-        row.addView(label("Network"));
-        network = new Spinner(this);
-        row.addView(network, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(row);
+        copyUrl = new Button(this);
+        copyUrl.setText("Copy URL");
+        qrCode = new Button(this);
+        qrCode.setText("QR code");
+        row.addView(copyUrl, weighted());
+        row.addView(qrCode, weighted());
+        controls.addView(row, spaced(dp(6)));
+        controls.addView(divider(), dividerParams());
 
+        // The three programs' states, a word beside each mark so that the state reads without its colour.
         row = row();
-        ipv6 = new CheckBox(this);
-        ipv6.setText("IPv6 as well");  // for every network and this phone only, as the gateway's --ipv6 takes it
-        row.addView(ipv6);
-        root.addView(row);
-
-        row = row();
-        row.addView(label("Port"));
-        port = new EditText(this);
-        port.setInputType(InputType.TYPE_CLASS_NUMBER);
-        port.setEms(5);
-        port.setSingleLine(true);
-        row.addView(port);
-        CheckBox screen = new CheckBox(this);
-        screen.setText("Keep the screen on");
-        row.addView(screen);
-        root.addView(row);
+        row.setGravity(Gravity.TOP);  // the columns aligned at the top, so the gateway's extra line moves no other
+        engineState = stateCell(row, "Engine");
+        gatewayState = stateCell(row, "Gateway");
+        recorderState = stateCell(row, "Recorder");
+        // a line's room kept, so that nothing moves when the count comes; read, so in the state word's grey
+        gatewayPages = new TextView(this);
+        gatewayPages.setText(" ");
+        gatewayPages.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        gatewayPages.setTextColor(grey(GREY_READ));
+        ((LinearLayout) gatewayState.getParent()).addView(gatewayPages);
+        controls.addView(row, spaced(dp(4)));
 
         row = row();
         start = new Button(this);
         start.setText("Start");
         stop = new Button(this);
         stop.setText("Stop");
-        row.addView(start);
-        row.addView(stop);
-        root.addView(row);
+        row.addView(start, new LinearLayout.LayoutParams(0, dp(48), 1f));  // equal width, 48 dp high
+        row.addView(stop, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        controls.addView(row, spaced(dp(8)));
+        controls.addView(divider(), dividerParams());
 
-        bigAddress = new LinearLayout(this);
-        bigAddress.setOrientation(LinearLayout.VERTICAL);
-        bigAddress.setPadding(0, dp(8), 0, dp(8));
-        root.addView(bigAddress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                                                               ViewGroup.LayoutParams.WRAP_CONTENT));
-        address = new TextView(this);
-        address.setTextIsSelectable(true);
-        root.addView(address);
-        states = new TextView(this);
-        root.addView(states);
+        // The network and the port: the fields while stopped, a locked summary in the same room while running.
+        final FrameLayout binding = new FrameLayout(this);
+        bindingFields = row();
+        final LinearLayout networkColumn = column();
+        networkColumn.addView(smallLabel("Network"));
+        network = new Spinner(this);
+        networkColumn.addView(network, matchWidth());
+        bindingFields.addView(networkColumn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final LinearLayout portColumn = column();
+        portColumn.setPadding(dp(12), 0, 0, 0);
+        portColumn.addView(smallLabel("Port"));
+        port = new EditText(this);
+        port.setInputType(InputType.TYPE_CLASS_NUMBER);
+        port.setEms(5);
+        port.setSingleLine(true);
+        portColumn.addView(port);
+        bindingFields.addView(portColumn);
+        binding.addView(bindingFields, matchWidth());
+        bindingLocked = row();
+        final LinearLayout lockedNetworkColumn = column();
+        lockedNetworkColumn.addView(smallLabel("Network"));
+        lockedNetwork = new TextView(this);
+        lockedNetwork.setMaxLines(1);
+        lockedNetworkColumn.addView(lockedNetwork);
+        bindingLocked.addView(lockedNetworkColumn,
+                              new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final LinearLayout lockedPortColumn = column();
+        lockedPortColumn.setPadding(dp(12), 0, 0, 0);
+        lockedPortColumn.addView(smallLabel("Port"));
+        lockedPort = new TextView(this);
+        lockedPortColumn.addView(lockedPort);
+        bindingLocked.addView(lockedPortColumn);
+        final ImageButton lock = new ImageButton(this);
+        lock.setImageResource(android.R.drawable.ic_lock_lock);
+        lock.setImageTintList(grey(GREY_LABEL));  // grey, the user's choice
+        lock.setBackground(null);
+        lock.setContentDescription("Locked while the engine runs");
+        lock.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // the user's request: the lock says how to change the network or the port
+                Toast.makeText(MainActivity.this, "To change the network or the port, stop the engine and start it "
+                               + "again.", Toast.LENGTH_LONG).show();
+            }
+        });
+        bindingLocked.addView(lock, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        bindingLocked.setVisibility(View.INVISIBLE);
+        binding.addView(bindingLocked, matchWidth());
+        controls.addView(binding, spaced(dp(4)));
+
+        row = row();
+        final Switch screen = new Switch(this);
+        screen.setText("Keep screen on");
+        ipv6 = new Switch(this);
+        ipv6.setText("IPv6");  // for every network and this phone only, as the gateway's --ipv6 takes it
+        row.addView(screen, weighted());
+        final LinearLayout.LayoutParams ipv6Params = weighted();
+        ipv6Params.setMarginStart(dp(24));
+        row.addView(ipv6, ipv6Params);
+        controls.addView(row, spaced(dp(4)));
+        controls.addView(divider(), dividerParams());
+
+        // The console: a header with the Expand icon (the user's choice), then the remaining height.
+        row = row();
+        final TextView consoleLabel = smallLabel("Console");
+        row.addView(consoleLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        expand = new ImageButton(this);
+        expand.setImageTintList(grey(GREY_LABEL));  // grey, as the lock
+        expand.setBackground(null);
+        expand.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        expand.setPadding(dp(6), dp(3), dp(6), dp(3));
+        expand.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setExpanded(!expanded);
+            }
+        });
+        // a 48 dp wide touch target across the header's 30 dp (android_main_screen.md, "Layout and behaviour")
+        row.addView(expand, new LinearLayout.LayoutParams(dp(48), dp(30)));
+        root.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30)));
 
         scroll = new ScrollView(this);
         console = new TextView(this);
         console.setTypeface(Typeface.MONOSPACE);
-        console.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        console.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        console.setTextColor(grey(GREY_READ));
         console.setTextIsSelectable(true);
         scroll.addView(console);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        setExpanded(false);  // the icon and its description
 
         // From API 35 an app's window reaches under the system's bars; the bars' room, and the keyboard's, become
         // padding, so that no control lies under them.
@@ -223,7 +387,7 @@ public final class MainActivity extends Activity {
                     right = old[2];
                     bottom = old[3];
                 }
-                v.setPadding(pad + left, pad + top, pad + right, pad + bottom);
+                v.setPadding(side + left, pad + top, side + right, pad + bottom);
                 return insets;
             }
         });
@@ -239,14 +403,17 @@ public final class MainActivity extends Activity {
 
             @Override
             public void afterTextChanged(Editable s) {
-                showAddress(gatewayRunning);
+                final int p = portTyped();
+                // the allowed range by the field, in Android's own error mark
+                port.setError(p < LOWEST_PORT || p > 65535 ? "A port from " + LOWEST_PORT + " to 65535" : null);
+                showAddress();
             }
         });
         network.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 followIpv6(selected());
-                showAddress(gatewayRunning);
+                showAddress();
             }
 
             @Override
@@ -255,9 +422,9 @@ public final class MainActivity extends Activity {
         ipv6.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton button, boolean on) {
-                // kept only where the choice takes IPv6: the tickbox unticked for one interface is not the user's
+                // kept only where the choice takes IPv6: the switch turned off for one interface is not the user's
                 if (ipv6Allowed(selected())) settings.edit().putBoolean("ipv6", on).apply();
-                showAddress(gatewayRunning);
+                showAddress();
             }
         });
         screen.setChecked(settings.getBoolean("screen", false));
@@ -279,9 +446,25 @@ public final class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 say("Stop pressed");
+                stopping = true;  // sharing stops at once, before the gateway has ended (android_main_screen.md)
+                startedAt = 0;
+                showAddress();
                 startService(new Intent(MainActivity.this, EngineService.class).setAction(EngineService.ACTION_STOP));
             }
         });
+        copyUrl.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (selectedLink != null) copy(selectedLink);
+            }
+        });
+        qrCode.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (selectedLink != null && !isLoopback(selectedLink)) showQr(selectedLink);
+            }
+        });
+        showAddress();
     }
 
     @Override
@@ -297,6 +480,24 @@ public final class MainActivity extends Activity {
         polling = false;
         handler.removeCallbacks(poll);
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (qrDialog != null) qrDialog.dismiss();
+        super.onDestroy();
+    }
+
+    /**
+     * The app's icon beside its title in Android's own title bar, the one title bar (android_main_screen.md); the
+     * resource by its name, since the build makes no R class.
+     */
+    private void showTitleIcon() {
+        final ActionBar bar = getActionBar();
+        final int icon = getResources().getIdentifier("ic_launcher", "mipmap", getPackageName());
+        if (bar == null || icon == 0) return;
+        bar.setDisplayShowHomeEnabled(true);
+        bar.setIcon(icon);
     }
 
     // ---- the network and the port ----------------------------------------------------------------------------------
@@ -356,10 +557,10 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * Sets the IPv6 tickbox for the network choice, as the user asked: greyed and unticked where the choice cannot take
-     * IPv6 (one interface's IPv4 address), enabled and ticked, the default, where it can (every network, this phone
-     * only). It is set only when the choice changes, so that the user's untick stands while the choice does; for the
-     * first choice shown, the saved value counts, ticked where none is saved.
+     * Sets the IPv6 switch for the network choice, as the user asked: greyed and off where the choice cannot take IPv6
+     * (one interface's IPv4 address), enabled and on, the default, where it can (every network, this phone only). It is
+     * set only when the choice changes, so that the user's choice stands while the network's does; for the first
+     * choice shown, the saved value counts, on where none is saved.
      */
     private void followIpv6(Choice c) {
         final boolean allowed = ipv6Allowed(c);
@@ -445,6 +646,9 @@ public final class MainActivity extends Activity {
         pageAddresses.clear();
         everyNetwork = false;
         announced = "";
+        pagesOpen = 0;
+        stopping = false;
+        startedAt = SystemClock.uptimeMillis();
         startForegroundService(new Intent(this, EngineService.class)
                                    .setAction(EngineService.ACTION_START)
                                    .putExtra(EngineService.EXTRA_HOST, pendingHost)
@@ -512,19 +716,67 @@ public final class MainActivity extends Activity {
             pageAddresses.clear();
             everyNetwork = false;
             announced = "";
+            pagesOpen = 0;
         }
         show(engineLog.read(files.log("engine")), "engine");
         show(gatewayLog.read(files.log("gateway")), "gateway");
         final boolean running = engine.running || gateway.running;
+        if (!running) stopping = false;  // both have ended: the Stop is done
+        if (engine.running || SystemClock.uptimeMillis() - startedAt > STARTING_MS) startedAt = 0;
         start.setEnabled(!running);
         stop.setEnabled(running);
         network.setEnabled(!running);
         ipv6.setEnabled(!running && ipv6Allowed(selected()));
         port.setEnabled(!running);
-        states.setText("Engine: " + engine.text + "    Gateway: " + gateway.text + "    Recorder: " +
-                       recorderText(engine.running));
+        // the fields while stopped, the locked summary in the same room while running: nothing below moves
+        bindingFields.setVisibility(running ? View.INVISIBLE : View.VISIBLE);
+        bindingLocked.setVisibility(running ? View.VISIBLE : View.INVISIBLE);
         gatewayRunning = gateway.running;
-        showAddress(gatewayRunning);
+        final List<String> shown = gatewayRunning && !stopping ? pagesShown() : Collections.<String>emptyList();
+        showStates(engine, gateway, !shown.isEmpty());
+        if (running) {
+            final Choice c = selected();
+            lockedNetwork.setText(c != null ? c.label : "");
+            lockedPort.setText(portInUse());
+        }
+        showAddress();
+    }
+
+    /**
+     * The three programs' states, each a word with its mark (android_main_screen.md, "State transitions"): the engine
+     * starting from Start until its state says running, then running; the gateway listening only once it has given the
+     * pages' address for this run, starting before, and ended where it has returned while the engine runs; the
+     * recorder ready, starting, recording, or idle while the engine does not run.
+     */
+    private void showStates(State engine, State gateway, boolean listening) {
+        if (engine.running) setState(engineState, stopping ? "Stopping" : "Running", stopping ? 0 : STATE_ACTIVE);
+        else setState(engineState, startedAt != 0 ? "Starting" : "Stopped", 0);
+        if (gateway.running) {
+            if (stopping) setState(gatewayState, "Stopping", 0);
+            else if (listening) setState(gatewayState, "Listening", STATE_ACTIVE);
+            else setState(gatewayState, "Starting", 0);
+        } else if (engine.running && gateway.text.startsWith("ended")) {
+            setState(gatewayState, "Ended", 0);  // a failed gateway, told apart while the engine still runs
+        } else {
+            setState(gatewayState, engine.running || startedAt != 0 ? "Starting" : "Stopped", 0);
+        }
+        gatewayPages.setText(!gateway.running ? " "
+                             : pagesOpen == 0 ? "no page open"
+                             : pagesOpen == 1 ? "1 page open" : pagesOpen + " pages open");
+        final String r = recorderText(engine.running);
+        if (r.equals("recording")) setState(recorderState, "Recording", STATE_RECORDING);
+        else if (r.equals("ready")) setState(recorderState, "Ready", 0);
+        else if (r.equals("starting")) setState(recorderState, "Starting", 0);
+        else setState(recorderState, "Idle", 0);
+    }
+
+    /** A state's word after its mark: a filled dot in the given colour, or with 0 an outline in the labels' grey. */
+    private void setState(TextView v, String word, int colour) {
+        final SpannableStringBuilder s = new SpannableStringBuilder(colour != 0 ? "\u25CF " : "\u25CB ");
+        s.setSpan(new ForegroundColorSpan(colour != 0 ? colour : grey(GREY_LABEL).getDefaultColor()), 0, 1,
+                  Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        s.append(word);
+        v.setText(s);
     }
 
     /**
@@ -539,16 +791,36 @@ public final class MainActivity extends Activity {
         return engineRunning ? "starting" : "not running";
     }
 
+    /** The port the gateway listens on, from its own link (it may have taken the next one), else the one asked for. */
+    private String portInUse() {
+        for (String link : pageAddresses) {
+            final String hostPort = link.replaceFirst("^https?://", "").replaceFirst("/.*$", "");
+            final int colon = hostPort.lastIndexOf(':');
+            if (colon > 0) return hostPort.substring(colon + 1);
+        }
+        return Integer.toString(settings.getInt("port", GatewayService.DEFAULT_PORT));
+    }
+
     /**
-     * The pages' address: in the large block from the gateway's own lines while it runs, with this line keeping only
-     * the name announced by mDNS-SD (the user's choice, the large block showing the addresses); else on this line what
-     * the chosen network and port will give.
+     * The pages' address: in the large block from the gateway's own lines while it listens and no Stop is under way,
+     * with the line below keeping only the name announced by mDNS-SD (the user's choice); else on that line what the
+     * chosen network and port will give. Copy URL and QR code act on the selected line, and only while it is shown;
+     * QR code is hidden for an address of this phone alone, which no other device can open.
      */
-    private void showAddress(boolean gatewayRunning) {
-        final List<String> shown = gatewayRunning ? pagesShown() : Collections.<String>emptyList();
+    private void showAddress() {
+        final List<String> shown = gatewayRunning && !stopping ? pagesShown() : Collections.<String>emptyList();
+        if (selectedLink == null || !shown.contains(selectedLink)) selectedLink = firstShared(shown);
         showBigAddress(shown);
+        copyUrl.setEnabled(selectedLink != null);
+        qrCode.setEnabled(selectedLink != null);
+        qrCode.setVisibility(selectedLink != null && isLoopback(selectedLink) ? View.INVISIBLE : View.VISIBLE);
+        if (qrDialog != null && qrDialog.isShowing() && !qrLink.equals(selectedLink)) qrDialog.dismiss();
         if (!shown.isEmpty()) {
             address.setText(announced.isEmpty() ? "" : "Announced by mDNS-SD as \"" + announced + "\"");
+            return;
+        }
+        if (stopping) {
+            address.setText("");
             return;
         }
         final Choice c = selected();
@@ -560,15 +832,23 @@ public final class MainActivity extends Activity {
         if (c.key.equals("any")) {
             final List<String> all = new ArrayList<>();
             for (Choice n : choices) {
-                if (n.key.startsWith("if:")) all.add("http://" + n.host + ":" + p + "/");
+                if (n.key.startsWith("if:")) all.add(n.host + ":" + p);
             }
-            address.setText("Pages, once started: " + join(all, "   ") + (ipv6Taken(c) ? ", and on IPv6" : ""));
+            address.setText("Once started: " + join(all, "   ") + (ipv6Taken(c) ? ", and on IPv6" : ""));
         } else if (c.key.equals("local")) {
-            address.setText("Pages, once started: http://127.0.0.1:" + p + "/"
-                            + (ipv6Taken(c) ? " or http://[::1]:" + p + "/" : "") + " (on this phone only)");
+            address.setText("Once started: 127.0.0.1:" + p + (ipv6Taken(c) ? " or [::1]:" + p : "")
+                            + " (on this phone only)");
         } else {
-            address.setText("Pages, once started: http://" + c.host + ":" + p + "/");
+            address.setText("Once started: " + c.host + ":" + p);
         }
+    }
+
+    /** The link selected by default: the first that another device can open, else the first. */
+    private static String firstShared(List<String> links) {
+        for (String link : links) {
+            if (!isLoopback(link)) return link;
+        }
+        return links.isEmpty() ? null : links.get(0);
     }
 
     /** Adds a link of the pages that the gateway gave, once. */
@@ -605,28 +885,35 @@ public final class MainActivity extends Activity {
 
     /**
      * The pages' addresses in large type while the gateway listens, one line each, the address and the port without
-     * the link's scheme; "- Not running -" otherwise, so that the block keeps its place (the user's choices). A long
-     * press on a line copies its whole link and says so.
+     * the link's scheme; "- Not running -", or "- Stopping -" once Stop is pressed, otherwise, so that the block keeps
+     * its place (the user's choices). A tap on a line selects it for Copy URL and QR code, the others then shown
+     * fainter; a long press copies its whole link and says so.
      */
     private void showBigAddress(List<String> links) {
-        final String key = join(links, "\n");
+        final String key = (stopping ? "stopping\n" : "") + join(links, "\n") + "\n" + selectedLink;
         if (key.equals(bigShown)) return;
         bigShown = key;
         bigAddress.removeAllViews();
         if (links.isEmpty()) {
-            final TextView t = bigLine("- Not running -");
-            t.setAlpha(0.6f);
+            final TextView t = bigLine(stopping ? "- Stopping -" : "- Not running -");
+            t.setTextColor(grey(GREY_FAINT));  // inactive
             bigAddress.addView(t, bigLineParams());
             return;
         }
         for (final String link : links) {
-            final TextView t = bigLine(link.replaceFirst("^https?://", "").replaceFirst("/$", ""));
+            final TextView t = bigLine(shownAddress(link));
+            if (links.size() > 1 && !link.equals(selectedLink)) t.setTextColor(grey(GREY_FAINT));  // not selected
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectedLink = link;
+                    showAddress();
+                }
+            });
             t.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override
                 public boolean onLongClick(View v) {
-                    final ClipboardManager clipboard = getSystemService(ClipboardManager.class);
-                    if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("Pages", link));
-                    Toast.makeText(MainActivity.this, "Address copied", Toast.LENGTH_SHORT).show();
+                    copy(link);
                     return true;
                 }
             });
@@ -635,8 +922,28 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * A line of the large block: bold and centred, on one line, as large as its width allows from 34 sp down to 14 sp
-     * (TextView's uniform autosizing, API 26), so that a long address, an IPv6 one say, still fits.
+     * A link as the large block shows it: the host and the port, without the scheme and the closing slash. Within an
+     * IPv6 address a zero-width space follows each colon, and one stands before the port's colon, so that a long
+     * address wraps between its groups, and never within the port, once the type has reached its smallest size.
+     */
+    private static String shownAddress(String link) {
+        final String hostPort = link.replaceFirst("^https?://", "").replaceFirst("/$", "");
+        if (!hostPort.startsWith("[")) return hostPort;
+        final int close = hostPort.indexOf(']');
+        if (close < 0) return hostPort;
+        return hostPort.substring(0, close).replace(":", ":\u200B") + "]\u200B" + hostPort.substring(close + 1);
+    }
+
+    /** Copies a link of the pages whole, with its scheme and closing slash, and says so. */
+    private void copy(String link) {
+        final ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+        if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("Pages", link));
+        Toast.makeText(this, "Address copied", Toast.LENGTH_SHORT).show();
+    }
+
+    /**
+     * A line of the large block: bold and centred, as large as its room allows from 34 sp down to 14 sp (TextView's
+     * uniform autosizing, API 26), on one line, or on two for a long IPv6 address at the smallest size.
      */
     private TextView bigLine(String text) {
         final TextView t = new TextView(this);
@@ -644,7 +951,7 @@ public final class MainActivity extends Activity {
         t.setTextColor(Color.WHITE);  // the user's choice, on the dark Theme.DeviceDefault
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
-        t.setMaxLines(1);
+        t.setMaxLines(2);
         t.setAutoSizeTextTypeUniformWithConfiguration(14, 34, 1, TypedValue.COMPLEX_UNIT_SP);
         return t;
     }
@@ -652,6 +959,73 @@ public final class MainActivity extends Activity {
     /** A large line's room: the whole width and a fixed height, which autosizing needs to fit the text into. */
     private LinearLayout.LayoutParams bigLineParams() {
         return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+    }
+
+    // ---- the QR code -------------------------------------------------------------------------------------------------
+
+    /**
+     * The QR code of a link in a dialog, made on the phone with Project Nayuki's encoder
+     * (android/third_party/qrcodegen; android_main_screen.md, "Sharing a URL"): the whole link, error correction level
+     * M, black modules on an opaque white square with the four-module quiet zone on every side, each module a whole
+     * number of pixels, floor(W / (N + 8)) for N modules in W pixels, drawn without scaling or smoothing; the link in
+     * full beneath it. The dialog closes when the selected link changes or sharing stops.
+     */
+    private void showQr(String link) {
+        final QrCode qr;
+        try {
+            qr = QrCode.encodeText(link, QrCode.Ecc.MEDIUM);
+        } catch (RuntimeException e) {  // DataTooLongException: a link too long for any QR version
+            Toast.makeText(this, "This address is too long for a QR code.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final int quiet = 4;
+        final int modules = qr.size + 2 * quiet;
+        // 70 % of the screen's shorter side, which leaves the dialog's own margins and padding room on a phone
+        final int room = Math.round(0.7f * Math.min(getResources().getDisplayMetrics().widthPixels,
+                                                    getResources().getDisplayMetrics().heightPixels));
+        final int unit = Math.max(1, room / modules);
+        final int side = unit * modules;
+        final int[] pixels = new int[side * side];
+        for (int y = 0; y < side; ++y) {
+            final int my = y / unit - quiet;
+            for (int x = 0; x < side; ++x) {
+                final int mx = x / unit - quiet;
+                final boolean dark = mx >= 0 && my >= 0 && mx < qr.size && my < qr.size && qr.getModule(mx, my);
+                pixels[y * side + x] = dark ? Color.BLACK : Color.WHITE;
+            }
+        }
+        final Bitmap bitmap = Bitmap.createBitmap(pixels, side, side, Bitmap.Config.ARGB_8888);
+        final LinearLayout box = column();
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(16), dp(16), dp(16), dp(8));
+        final ImageView image = new ImageView(this);
+        image.setImageBitmap(bitmap);
+        image.setScaleType(ImageView.ScaleType.CENTER);  // drawn at its own size: no rescaling of the modules
+        box.addView(image, new LinearLayout.LayoutParams(side, side));
+        final TextView url = new TextView(this);
+        url.setText(link);
+        url.setGravity(Gravity.CENTER);
+        url.setTextIsSelectable(true);
+        url.setPadding(0, dp(12), 0, 0);
+        box.addView(url, matchWidth());
+        if (qrDialog != null) qrDialog.dismiss();
+        qrLink = link;
+        qrDialog = new AlertDialog.Builder(this).setView(box).setPositiveButton("Close", null).create();
+        qrDialog.show();
+    }
+
+    // ---- the console ------------------------------------------------------------------------------------------------
+
+    /** The console over the whole screen below the title, or back below the controls; its lines and place stay. */
+    private void setExpanded(boolean on) {
+        expanded = on;
+        controlsScroll.setVisibility(on ? View.GONE : View.VISIBLE);
+        // four corner marks pointing outward to expand, inward to collapse (android/res/drawable); the resource by
+        // its name, since the build makes no R class
+        final int icon = getResources().getIdentifier(on ? "ic_console_collapse" : "ic_console_expand", "drawable",
+                                                      getPackageName());
+        if (icon != 0) expand.setImageResource(icon);
+        expand.setContentDescription(on ? "Collapse the console" : "Expand the console");
     }
 
     /** Appends a program's lines, tagged with its name where the line has no tag of its own, and keeps the end in view. */
@@ -676,6 +1050,8 @@ public final class MainActivity extends Activity {
                 final Matcher r = RENAMED.matcher(line);
                 if (a.find()) announced = a.group(1);
                 else if (r.find()) announced = r.group(1);
+                final Matcher o = PAGES_OPEN.matcher(line);
+                if (o.find()) pagesOpen = Integer.parseInt(o.group(1));
             }
         }
         if (lines.size() > CONSOLE_LINES + CONSOLE_LINES / 4) {
@@ -752,11 +1128,79 @@ public final class MainActivity extends Activity {
         return r;
     }
 
-    private TextView label(String text) {
-        TextView t = new TextView(this);
+    private LinearLayout column() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        return c;
+    }
+
+    /** A small label, 12 sp in the labels' grey. */
+    private TextView smallLabel(String text) {
+        final TextView t = new TextView(this);
         t.setText(text);
-        t.setPadding(0, 0, dp(8), 0);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        t.setTextColor(grey(GREY_LABEL));
         return t;
+    }
+
+    /** One of the three states' columns: the program's name above its state, centred; returns the state's view. */
+    private TextView stateCell(LinearLayout row, String name) {
+        final LinearLayout cell = column();
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        final TextView label = smallLabel(name);
+        cell.addView(label);
+        final TextView value = new TextView(this);
+        value.setTypeface(Typeface.DEFAULT_BOLD);
+        value.setTextColor(grey(GREY_READ));
+        cell.addView(value);
+        row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return value;
+    }
+
+    /**
+     * One of the screen's three greys (GREY_READ, GREY_LABEL, GREY_FAINT): the theme's own textColorPrimary,
+     * textColorSecondary or textColorTertiary, so that every text, icon and line of the app's own takes one of three
+     * levels (the user's choice); the buttons, fields and switches keep the theme's own drawing.
+     */
+    private ColorStateList grey(int level) {
+        final int[] attrs = {android.R.attr.textColorPrimary, android.R.attr.textColorSecondary,
+                             android.R.attr.textColorTertiary};
+        final TypedArray a = getTheme().obtainStyledAttributes(new int[] {attrs[level]});
+        try {
+            final ColorStateList c = a.getColorStateList(0);
+            return c != null ? c : ColorStateList.valueOf(Color.GRAY);
+        } finally {
+            a.recycle();
+        }
+    }
+
+    /** A thin divider between the groups, in the faint grey, the third of the screen's three. */
+    private View divider() {
+        final View d = new View(this);
+        d.setBackgroundColor(grey(GREY_FAINT).getDefaultColor());
+        return d;
+    }
+
+    /** A divider's room: the whole width, 1 dp high, 10 dp above and below (10 to 14 dp between groups). */
+    private LinearLayout.LayoutParams dividerParams() {
+        final LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        p.setMargins(0, dp(10), 0, dp(10));
+        return p;
+    }
+
+    private static LinearLayout.LayoutParams matchWidth() {
+        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private static LinearLayout.LayoutParams weighted() {
+        return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+    }
+
+    /** The whole width, with the given room above. */
+    private static LinearLayout.LayoutParams spaced(int above) {
+        final LinearLayout.LayoutParams p = matchWidth();
+        p.setMargins(0, above, 0, 0);
+        return p;
     }
 
     private int dp(int value) {
