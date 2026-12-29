@@ -80,12 +80,14 @@ public final class MainActivity extends Activity {
     /** How long after Start the engine counts as starting while its state does not say running yet. */
     private static final long STARTING_MS = 15000;
     /**
-     * The colours that mark a program's state, and only that, from the project's palette (android_main_screen.md,
-     * "Layout and behaviour", the user's choice of the native theme): muted green for running or listening, muted red
-     * for a recording, and grey for the outline of any other state.
+     * The colours that mark a program's state, and only that (android_main_screen.md, "Layout and behaviour", the
+     * user's choice of the native theme), taken from the pages' own dark theme, made for dark backgrounds, as the user
+     * chose once the project palette's muted green and red proved too dim there: its --ok for running or listening and
+     * its --error for a recording (frontend/web/style.css, :root[data-theme="dark"]); the project palette's grey for
+     * the outline of any other state.
      */
-    private static final int STATE_ACTIVE = 0xFF477A57;
-    private static final int STATE_RECORDING = 0xFF9E403D;
+    private static final int STATE_ACTIVE = 0xFF6CCB5F;
+    private static final int STATE_RECORDING = 0xFFFF99A4;
     private static final int STATE_OTHER = 0xFF6F6F6F;
     /** The gateway's line with an address of the pages, "open http://ADDRESS:PORT/" (gateway/src/main.cpp). */
     private static final Pattern PAGE_ADDRESS = Pattern.compile("\\bopen (https?://\\S+)");
