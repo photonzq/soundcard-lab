@@ -245,14 +245,16 @@ points for the first trial. The review's open points were settled as recommended
 - Start and Stop share the width, 48 dp high, Android's own buttons. Stop greys the sharing at once and shows "-
   Stopping -" in the large block until both programs have ended (the review's point 3).
 - The network and the port are fields while stopped and a locked summary in the same room while running, so nothing
-  below moves: the chosen network and the port the gateway actually took, with Android's lock icon, whose tap shows the
-  message "To change the network or the port, stop the engine and start it again." (the user's request). A port outside
-  1024 to 65535 gets Android's error mark by the field.
+  below moves: the chosen network and the port the gateway actually took, with Android's lock icon in the theme's grey
+  (its secondary text colour, the user's choice), whose tap shows the message "To change the network or the port, stop
+  the engine and start it again." (the user's request). A port outside 1024 to 65535 gets Android's error mark by the
+  field.
 - Keep screen on and IPv6 are Android's own switches, side by side; the IPv6 rule stays as built in Section 159.37 of
   the plan.
-- The console has a 30 dp header with the words Expand and Collapse rather than a symbol, whose glyph not every phone's
-  font draws; Expand gives the console the whole screen below the title bar, its lines and place kept (the review's
-  point 4). Its text is 12 sp.
+- The console has a 30 dp header with an icon in the same grey, the user's choice: four corner marks pointing outward,
+  and inward once expanded, drawn for the app as vectors (`android/res/drawable/ic_console_expand.xml` and
+  `ic_console_collapse.xml`) rather than taken from a font or an icon set, with a 48 dp wide touch target; Expand gives
+  the console the whole screen below the title bar, its lines and place kept (the review's point 4). Its text is 12 sp.
 - The controls above the console scroll in a view of their own, so none is out of reach where the screen is short; the
   two-pane landscape layout is not built (the review's point 5).
 
