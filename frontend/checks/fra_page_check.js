@@ -29,7 +29,10 @@
 //   in the result bar, not as the old Store's response (FRA-22), and the Distortion bubble naming Save harm. (FRA-21),
 // - the pictures' bar (framework_plan.md, Section 170.10): a stepped run's and an impulse's "Settings:" line in full,
 //   the same on every plot, and the "Shown:" line of the magnitude, phase, group delay, Stimulus level, distortion and
-//   impulse plots, following their Scale, Smoothing, View and Wrap.
+//   impulse plots, following their Scale, Smoothing, View and Wrap,
+// - H_r, the third estimate of a run with a reference input (framework_plan.md, Section 175.7): at the cursor, on the
+//   magnitude picture's Shown line, in the CSV after the coherence, and divided by its own gain at 1 kHz by the 1k Norm
+//   switch; none for a run without its rows.
 //
 //     node frontend/checks/fra_page_check.js
 "use strict";
@@ -798,6 +801,34 @@ process.exitCode = failed.length ? 1 : 0;
     elements["fra-magnitude"].dispatch("pointermove", {offsetX: 1000});
     checkText("FRA-18: H1 and H2 at the cursor, the unit once at the end", $("magnitude-cursor").textContent,
               "1000.0 Hz, H1 -3.00, H2 -3.10 dB");
+    // H_r (framework_plan.md, Section 175.7): a run with a reference input and rows 13 and 14 draws it as a third curve,
+    // named Hr at the cursor, on the pictures' Shown line and in the CSV after the coherence, and the 1k Norm switch
+    // divides its gain by its own at 1 kHz, its phase as measured; the run above, without those rows, shows none
+    {
+        deliver({type: "fra_result", run: 7, method: "stepped", output: 0, response: 0, reference: 1, normalized: false,
+                 level_dbfs: -20, settle_ms: 70, dwell_ms: 240, sample_rate: 48000,
+                 rows: [[100, 1000], [-3, -3], [0, 0], [-3.1, -3.1], [0, 0], [1, 1], [null, null], [null, null],
+                        [null, null], [null, null], [35.5, 58.25], [-20, -20], [null, null], [-2.5, -3.05], [1, 2]]});
+        onlyNewest();
+        elements["fra-magnitude"].dispatch("pointermove", {offsetX: 1000});
+        checkText("H_r: H1, H2 and Hr at the cursor", $("magnitude-cursor").textContent,
+                  "1000.0 Hz, H1 -3.00, H2 -3.10, Hr -3.05 dB");
+        checkText("H_r: the magnitude picture's Shown names the three lines", barOf("magnitude").shown.split("; ")[1],
+                  "H1 solid, H2 dashed, Hr dotted");
+        let blob = null;
+        const kept = [sandbox.Blob, sandbox.URL];
+        sandbox.Blob = class { constructor(parts) { this.text = parts.join(""); } };
+        sandbox.URL = {createObjectURL: b => { blob = b; return "blob:fra"; }, revokeObjectURL() {}};
+        vm.runInContext("saveResultCsv(result, 8)", sandbox);
+        [sandbox.Blob, sandbox.URL] = kept;
+        const lines = blob ? csvSplit(blob.text).rest : [];
+        checkText("H_r: the CSV's header, Hr after the coherence", lines[0] || "",
+                  "frequency_hz,h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence,hr_db,hr_phase_deg,snr_db");
+        checkText("H_r: the CSV's 1 kHz line", lines[2] || "", "1000,-3,0,-3.1,0,1,-3.05,2,58.25");
+        const normed = vm.runInContext("normView(result, true, 8).result", sandbox);
+        check("H_r: the 1k Norm switch, Hr's gain at 100 Hz over its own at 1 kHz (dB)", normed.rows[13][0], 0.55, 1e-9);
+        check("H_r: the 1k Norm switch, Hr's phase at 100 Hz as measured (deg)", normed.rows[14][0], 1, 0);
+    }
     deliver({type: "fra_result", run: 6, method: "stepped", output: 0, response: 0, reference: 1, normalized: false,
              level_dbfs: -20, settle_ms: 70, dwell_ms: 240, sample_rate: 48000,
              rows: [[100, 1000], [-3, -3], [0, 0], [-3.1, -3.1], [0, 0], [1, 1], [null, null], [null, null],

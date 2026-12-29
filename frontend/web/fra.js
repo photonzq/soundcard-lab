@@ -110,11 +110,14 @@ const externalMode = () => impulseMode() && el("excitation").value === "6";
 const periodicMode = () => impulseMode() && !externalMode() && Number(el("excitation").value) >= 2;
 const levelAsRms = () => periodicMode() && el("level-kind").value === "rms";
 
+// The magnitude, the phase and the group delay draw H1, and with a reference input H2 and, where the result has it, H_r
+// (rows 13 and 14 since results layout version 17; framework_plan.md, Section 175.7): a third curve, every other use
+// keeping H1 (the user's choice).
 const plots = [
-    {id: "magnitude", unit: "dB", rows: [1, 3]},
-    {id: "phase", unit: "°", rows: [2, 4]},
+    {id: "magnitude", unit: "dB", rows: [1, 3, 13]},
+    {id: "phase", unit: "°", rows: [2, 4, 14]},
     // from the phase rows; its unit (ms or µs) is set by its values
-    {id: "delay", unit: "ms", rows: [2, 4]},
+    {id: "delay", unit: "ms", rows: [2, 4, 14]},
     {id: "coherence", unit: "γ²", rows: [5], limits: [0, 1]},
     // the signal-to-noise ratio of the measured response (framework_plan.md, Section 45): row 10 of a stepped result,
     // snr_db of a gated one (snrValues)
@@ -838,6 +841,13 @@ function freqSpan(r, swept) {
 // The SNR of a result in dB, one value per frequency, or null where it has none: row 10 of a stepped result, snr_db of a
 // gated impulse response that had a noise impulse (framework_plan.md, Section 45).
 const snrValues = data => (data ? (data.method === "impulse" ? data.snr_db : data.rows[10]) ?? null : null);
+// H_r's rows, 13 and 14 (results layout version 17; framework_plan.md, Section 175.7): a stepped result with a
+// reference input measured since has them; one kept from before, or one without a reference input, has not, and shows
+// no H_r. The tags and H_r's dots (a line beside H1's solid one, as H2's is dashed; a design choice of the build).
+const hasHr = data => !!data && data.method !== "impulse" && data.reference >= 0 && Array.isArray(data.rows) &&
+    data.rows.length > 14 && Array.isArray(data.rows[13]) && data.rows[13].some(Number.isFinite);
+const ESTIMATOR_TAGS = ["H1 ", "H2 ", "Hr "];
+const HR_DASH = [1.5, 3];
 // The automatic level's marks of a stepped result, one per point (row 12; auto_level.h's AutoLevelMark: 0 in the
 // band, 1 at a ceiling, 2 turned back, 3 at the count of measurements, 4 left out), or null for a run without it
 // (framework_plan.md, Section 143.7).
@@ -1599,6 +1609,8 @@ function normView(result, on, no) {
     } else if (on) {
         const swept = result.method === "impulse";
         const pairs = result.reference >= 0 && !swept && result.rows.length >= 5 ? [[1, 2], [3, 4]] : [[1, 2]];
+        // H_r's gain divided by its own value at 1 kHz, as H1's and H2's are (framework_plan.md, Section 175.5)
+        if (hasHr(result)) pairs.push([13, 14]);
         const n = normalizeRows(result.rows, pairs, NORM_HZ, result.unwrapped_phase_deg);
         if (n.problem === undefined) {
             // the phase and its unwrapped form as they were: the gain alone is divided
@@ -2008,6 +2020,16 @@ function drawnParts() {
     return [FraHistory.shown().filter(e => e !== last).concat([last]).map(historyText).join("; "),
             ref ? "relative to #" + ref.no + " (Ref)" : "", fit ? fit.label + " dashed" : ""];
 }
+// the estimators the magnitude, phase and group delay plots draw for a stepped measurement with a reference input, as
+// their lines show them: H1 solid, H2 dashed and, where a measurement drawn has it, H_r dotted (framework_plan.md,
+// Section 175.7); nothing in a view relative to a Ref, which draws H1 alone, or without such a measurement
+function estimatorsText() {
+    const last = FraHistory.last();
+    if (!last || relativeOn()) return "";
+    const drawn = FraHistory.shown().filter(e => e !== last).concat([last]).map(e => e.result);
+    if (!drawn.some(r => r.reference >= 0 && r.method !== "impulse")) return "";
+    return "H1 solid, H2 dashed" + (drawn.some(hasHr) ? ", Hr dotted" : "");
+}
 const smoothText = () => (el("smooth").value === "0" ? "no smoothing" : optionText("smooth") + " smoothing");
 const PHASE_VIEWS = {measured: "measured phase", both: "measured and minimum phase", min: "minimum phase",
                      excess: "excess phase"};
@@ -2026,14 +2048,15 @@ const shownParts = {
     magnitude: () => {
         const relative = relativeOn(), linear = el("mag-scale").value === "lin", scale = gainScale(result);
         const waveform = !!result && result.excitation === 6 && (result.reference ?? -1) < 0;
-        return [...drawnParts(), (linear ? "linear" : "dB") + ", " + smoothText(),
+        return [...drawnParts(), estimatorsText(), (linear ? "linear" : "dB") + ", " + smoothText(),
                 relative || !result ? "" : (waveform ? "waveform in " : "gain in ") +
                     (scale.unit || (waveform ? "FS" : "FS/FS")),
                 marginsText(), limits && !relative ? el("limits-info").textContent : ""];
     },
-    phase: () => [...drawnParts(), PHASE_VIEWS[el("phase-kind").value] || "",
+    phase: () => [...drawnParts(), estimatorsText(), PHASE_VIEWS[el("phase-kind").value] || "",
                   el("wrap-phase").checked ? "wrapped at ±180°" : "unwrapped", marginsText()],
-    delay: () => [...drawnParts(), "from the " + (PHASE_VIEWS[el("phase-kind").value] || "measured phase"),
+    delay: () => [...drawnParts(), estimatorsText(), "from the " +
+                  (PHASE_VIEWS[el("phase-kind").value] || "measured phase"),
                   smoothText()],
     coherence: () => [lastText()],
     snr: () => [lastText()],
@@ -2719,10 +2742,13 @@ function drawResponse(due) {
                 }
                 const rDual = r.reference >= 0 && !rSwept, sc = gainScale(r);
                 const anchorR = phaseAnchor(r, f);
-                return item.rows.slice(0, rDual ? 2 : 1).flatMap((row, i) => {
-                    const chTag = tag + (rDual ? "H" + (i + 1) + " " : "");
+                return item.rows.slice(0, rDual ? (hasHr(r) ? 3 : 2) : 1).flatMap((row, i) => {
+                    const chTag = tag + (rDual ? ESTIMATOR_TAGS[i] : "");
+                    // the line beside H1's solid one: H2 dashed, H_r dotted (HR_DASH); `dashed` dashes every curve (a
+                    // fit, the minimum phase drawn with the measured)
+                    const dashOf = dashed => (dashed || i === 1 ? true : i === 2 ? HR_DASH : false);
                     if ((phase || delay) && phaseKind !== "measured") {
-                        const rawMag = r.rows[i === 0 ? 1 : 3];
+                        const rawMag = r.rows[[1, 3, 13][i]];
                         const magForMp = mpSmooth > 0 ? smoothFractionalOctave(f, rawMag, mpSmooth) : rawMag;
                         const cont = i === 0 ? continuousPhase(r) : null;
                         const measCont = cont || unwrapPhase(r.rows[row], anchorR);
@@ -2733,29 +2759,29 @@ function drawResponse(due) {
                         if (phase) {
                             if (phaseKind === "both") {
                                 const mv = wrapped ? r.rows[row] : (i === 0 && r.unwrapped_phase_deg ? r.unwrapped_phase_deg : measCont);
-                                out.push({f, v: mv, colour, dash: fitted || i === 1, hollow: !fitted && i === 1,
-                                          label: chTag, swept: rSwept});
+                                out.push({f, v: mv, colour, dash: dashOf(fitted), hollow: !fitted && i > 0,
+                                          square: i === 2, label: chTag, swept: rSwept});
                             }
                             if (mp?.ok && (phaseKind === "both" || phaseKind === "min") && Array.isArray(mp.min_phase_deg))
-                                out.push({f, v: maybeWrap(mp.min_phase_deg), colour, dash: phaseKind === "both" || fitted || i === 1,
-                                          hollow: !fitted && phaseKind !== "both" && i === 1,
+                                out.push({f, v: maybeWrap(mp.min_phase_deg), colour, dash: dashOf(phaseKind === "both" || fitted),
+                                          hollow: !fitted && phaseKind !== "both" && i > 0, square: i === 2,
                                           label: chTag + "min ", swept: phaseKind === "both" || rSwept});
                             if (mp?.ok && phaseKind === "excess" && Array.isArray(mp.excess_phase_deg))
-                                out.push({f, v: maybeWrap(mp.excess_phase_deg), colour, dash: fitted || i === 1,
-                                          hollow: !fitted && i === 1, label: chTag + "exc ", swept: rSwept});
+                                out.push({f, v: maybeWrap(mp.excess_phase_deg), colour, dash: dashOf(fitted),
+                                          hollow: !fitted && i > 0, square: i === 2, label: chTag + "exc ", swept: rSwept});
                         } else {
                             if (phaseKind === "both") {
                                 const mv = maybeSmoothGd(f, cont ? groupDelay(f, cont, true) : groupDelay(f, r.rows[row]));
-                                out.push({f, v: mv, colour, dash: fitted || i === 1, hollow: !fitted && i === 1,
-                                          label: chTag, swept: rSwept});
+                                out.push({f, v: mv, colour, dash: dashOf(fitted), hollow: !fitted && i > 0,
+                                          square: i === 2, label: chTag, swept: rSwept});
                             }
                             if (mp?.ok && (phaseKind === "both" || phaseKind === "min") && Array.isArray(mp.min_gd_s))
-                                out.push({f, v: maybeSmoothGd(f, mp.min_gd_s), colour, dash: phaseKind === "both" || fitted || i === 1,
-                                          hollow: !fitted && phaseKind !== "both" && i === 1,
+                                out.push({f, v: maybeSmoothGd(f, mp.min_gd_s), colour, dash: dashOf(phaseKind === "both" || fitted),
+                                          hollow: !fitted && phaseKind !== "both" && i > 0, square: i === 2,
                                           label: chTag + "min ", swept: phaseKind === "both" || rSwept});
                             if (mp?.ok && phaseKind === "excess" && Array.isArray(mp.excess_gd_s))
-                                out.push({f, v: maybeSmoothGd(f, mp.excess_gd_s), colour, dash: fitted || i === 1,
-                                          hollow: !fitted && i === 1, label: chTag + "exc ", swept: rSwept});
+                                out.push({f, v: maybeSmoothGd(f, mp.excess_gd_s), colour, dash: dashOf(fitted),
+                                          hollow: !fitted && i > 0, square: i === 2, label: chTag + "exc ", swept: rSwept});
                         }
                         return out;
                     }
@@ -2777,7 +2803,7 @@ function drawResponse(due) {
                         v = smooth > 0 ? smoothFractionalOctave(f, values, smooth) : values;
                         if (linear) v = v.map(shownMag);
                     }
-                    return [{f, v, colour, dash: fitted || i === 1, hollow: !fitted && i === 1,
+                    return [{f, v, colour, dash: dashOf(fitted), hollow: !fitted && i > 0, square: i === 2,
                              label: chTag, swept: rSwept}];
                 });
             };
@@ -2973,7 +2999,8 @@ function drawResponse(due) {
         for (const s of series) {
             c.strokeStyle = c.fillStyle = s.colour;
             c.lineWidth = 1.5;
-            c.setLineDash(s.dash ? [5, 4] : []);
+            // a pattern of its own (H_r's dots, HR_DASH), the common dashes, or a solid line
+            c.setLineDash(Array.isArray(s.dash) ? s.dash : s.dash ? [5, 4] : []);
             c.beginPath();
             let previous = null;
             let previousX = 0;
@@ -3006,7 +3033,10 @@ function drawResponse(due) {
             for (const [n, value] of s.v.entries()) {
                 if (!Number.isFinite(value)) continue;
                 c.beginPath();
-                c.arc(p.m.l + xpos(s.f[n]), p.m.t + ypos(value), s.hollow ? 3.5 : 2.7, 0, 2 * Math.PI);
+                const mx = p.m.l + xpos(s.f[n]), my = p.m.t + ypos(value);
+                // H_r's squares, 6 px a side, about the hollow circle's 7 px across (a design choice of the build)
+                if (s.square) c.rect(mx - 3, my - 3, 6, 6);
+                else c.arc(mx, my, s.hollow ? 3.5 : 2.7, 0, 2 * Math.PI);
                 if (s.hollow) c.stroke();
                 else c.fill();
             }
@@ -4218,6 +4248,13 @@ function saveResultCsv(result, no) {
         (!result.normalized ? "frequency_hz,gain_db,phase_deg" : phaseDivided(result) ?
             "frequency_hz,relative_gain_db,relative_phase_deg" : "frequency_hz,relative_gain_db,phase_deg");
     const rows = result.rows.slice(0, dual ? 6 : 3);
+    // H_r after the coherence where the result has it (rows 13 and 14; framework_plan.md, Section 175.7), the names the
+    // user chose
+    const withHr = dual && hasHr(result);
+    if (withHr) {
+        headers += ",hr_db,hr_phase_deg";
+        rows.push(result.rows[13], result.rows[14]);
+    }
     if (hasDist) {
         headers += ",thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc";  // hd: harmonics, as the gateway's CSV names them
         rows.push(...result.rows.slice(6, 10));
@@ -4232,11 +4269,11 @@ function saveResultCsv(result, no) {
         headers += ",drive_dbfs,auto_level_mark";
         rows.push(result.rows[11], marks);
     }
-    // the gain in physical units after the full-scale columns, H1 and H2 alike; a normalized gain has none
+    // the gain in physical units after the full-scale columns, H1, H2 and H_r alike; a normalized gain has none
     const scale = gainScale(result);
     if (scale.physical) {
         const re = "_db_re_1_" + csvName(scale.unit);
-        for (const [name, row] of dual ? [["h1", 1], ["h2", 3]] : [["gain", 1]]) {
+        for (const [name, row] of dual ? [["h1", 1], ["h2", 3], ...(withHr ? [["hr", 13]] : [])] : [["gain", 1]]) {
             headers += "," + name + re;
             rows.push(result.rows[row].map(v => (Number.isFinite(v) ? v + scale.db : null)));
         }

@@ -3957,3 +3957,11 @@ script, the numbers computed for the chapters, and their commits.
 | `external_mode/record_section176_9.py` | 176.9 at the end of Section 176 with its figures (as bytes), scripts and these rows, through a temporary index with HEAD's plan and index and this work's lines alone. | Historical |
 | `external_mode/section176_10.md` | The text of 176.10, the user's choices on a long free run (the continuous reader, a results slot of its own, 2^18 points as the longest segment); added at the end of Section 176 by `record_choices_176_10.py`. | Historical |
 | `external_mode/record_choices_176_10.py` | The user's choices on 176.9 as 176.10, through a temporary index with HEAD's plan and index and this work's lines alone. | Historical |
+
+## The third two-input estimate as built (`hr_estimator/`, plan Section 175)
+
+| Script | What it does | Output |
+|---|---|---|
+| `hr_estimator/edit_fra_page_hr.py` | The FRA page's texts for $H_\mathrm{r}$: an item in the bubble of the stepped sine with two inputs, with its worked case (noise on the reference at 0 dB per segment: H1 6.0 dB low, Hr 0.16 dB low), Hr named in the 1k Norm bubble, and Hr in the page's hidden legend with its style in fra.css; formulas by latex2mathml 3.81.1. | Historical |
+| `hr_estimator/edit_fra_shown_parts.py` | A one-off edit of `fra.js`, first run inline: the magnitude's, the phase's and the group delay's pictures' Shown lines name the line styles (H1 solid, H2 dashed, Hr dotted). | Historical |
+| `hr_estimator/hr_tolerance_sim.py` | The scatter of the mean of $H_\mathrm{r}/H = 1/(1+z)$ over 4000 trials at $S$ = 2, 3 and 4, which set the tolerance of the engine's check of the bias with noise on the reference (`fra_snr_checks.cpp`). | Printed table |
