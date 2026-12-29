@@ -48491,3 +48491,11 @@ and older results would differ under the same name.*
    main curve follows. Recommended: the third curve first, so that both are compared on real measurements before any
    use is switched; the setting can follow.
 3. **Its name.** "Hr" (the ratio), as the manual's Chapter 23 writes $\hat H_\mathrm{r}$, or another the user prefers.
+
+### 175.7 The user's choices
+
+On 2026-12-29 the user chose to compute $H_\mathrm{r}$ from whole-window fits of both inputs with one harmonic model
+(Figure 502), to show it as a third curve beside $H_1$ and the dashed $H_2$, every other use keeping $H_1$ (Figure 505),
+and to call it Hr, with the export columns `hr_db` and `hr_phase_deg`. The user asked for the choices to be recorded
+and the build to wait for a later request, so nothing is built yet; 175.5 lists what the build touches, and its
+as-built notes will follow as a late subsection with no new numbers.

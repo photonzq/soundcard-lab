@@ -3934,3 +3934,4 @@ script, the numbers computed for the chapters, and their commits.
 | `ratio_estimator/edit_arrow_fractions.py` | A one-off edit of `fig_ratio_designs.py`, first run inline: the legend rows per diagram and the exact side fractions that make the arrows from two-row blocks run straight. | Historical |
 | `ratio_estimator/commit_section175_draft.py` | The commit: the draft of Section 175, its figures (as bytes) and scripts, the git-ignore line and these rows, through a temporary index. | Historical |
 | `ratio_estimator/insert_section175.py` | Section 175 at the plan's end, after Section 174, with this script and these rows, through a temporary index with HEAD's plan and the section alone. | Historical |
+| `ratio_estimator/record_choices_175_7.py` | The user's choices on Section 175 as 175.7 (whole-window fits, a third curve, the name Hr, the build to wait) and the manual's source map brought up to date, through a temporary index. | Historical |

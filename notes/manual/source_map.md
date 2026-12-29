@@ -626,9 +626,9 @@ Left as they are: the HP 3562A's pages, which the design log cites (P143.1, Tabl
 | `eq:fr-hd-poly` | Eqs. 408 and 409 | `eq:fr-refine-trend` | Eq. 442 |
 | `eq:fr-hwindow` | Eq. 167 | `eq:fr-refine-noise` | Eq. 444 |
 | `eq:fr-level` | Eq. 523 | `eq:fr-clip-share` | Eq. 525 |
-| `eq:fr-level-units` | Eq. 570 | `eq:fr-ratio` | — (derived here, as the user asked) |
-| `eq:fr-ratio-error` | — (derived here) | `eq:fr-ratio-gain` | — (derived here) |
-| `eq:fr-ratio-bias` | — (derived here) | `eq:fr-ratio-db` | — (derived here) |
+| `eq:fr-level-units` | Eq. 570 | `eq:fr-ratio` | Eq. 572 (P175, after the manual) |
+| `eq:fr-ratio-error` | Eq. 573 (P175) | `eq:fr-ratio-gain` | — (derived here) |
+| `eq:fr-ratio-bias` | Eq. 574 (P175) | `eq:fr-ratio-db` | — (derived here) |
 
 ### Figures and tables
 
@@ -714,11 +714,14 @@ as the user chose. What it gives, and how `sec:fr-stepped-two` uses it:
   about $1/M = 0.25$ without a source; the manual derives it, since Herlufsen's first part leaves the errors of few
   averages to a later section. The biases of $\hat H_1$ and $\hat H_2$ are derived in the manual and cited to
   Herlufsen's Sections 4.2, 4.3 and 4.5.
-- **The ratio of the mean amplitudes** (`sec:fr-stepped-two`). Neither the design log nor I13 compares $\hat H_1$ and
-  $\hat H_2$ with dividing the two inputs' mean demodulated amplitudes; the manual does, as the user asked, with its
-  own derivation and a Monte Carlo of four segments (`manual_chapters/ch23_ratio_numbers.py`, 25 checks; the
-  figure's markers come from `manual_chapters/fig_ch23_estimators.py`, with another seed). The program computes
-  $\hat H_1$, $\hat H_2$ and $\gamma^2$, not $\hat H_\mathrm{r}$; whether it should is for the user to decide.
+- **The ratio of the mean amplitudes** (`sec:fr-stepped-two`). The manual compared $\hat H_1$ and $\hat H_2$ with
+  dividing the two inputs' mean demodulated amplitudes first, as the user asked, with its own derivation and a Monte
+  Carlo of four segments (`manual_chapters/ch23_ratio_numbers.py`, 25 checks; the figure's markers come from
+  `manual_chapters/fig_ch23_estimators.py`, with another seed); the design log took the comparison into P175 with
+  the ways of adding it to the program. The program computes $\hat H_1$, $\hat H_2$ and $\gamma^2$; the user chose
+  (2026-12-29) to add $\hat H_\mathrm{r}$, computed from whole-window fits of both inputs and shown as a third curve
+  named Hr (P175.7), not built yet. When it is built, the chapter's subsection, which analyses the four segments'
+  sums, gains the whole-window form.
 - **The sources of the synchronised sweep.** The design log's reference [A6] lists L. Simon before P. Lotton; the
   DOI's record at Crossref, `fra.h` and `fra.cpp` have Novak, Lotton and Simon, which the bibliography follows, while
   the comment in `sweep_harmonics.cpp` has the design log's order. The design log cites [A6] at its Eqs. 10, 33 and
