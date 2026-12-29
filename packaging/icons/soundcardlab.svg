@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="18 18 72 72">
+<!-- The program's icon: android/res/drawable/ic_scope_grid.xml and ic_scope_trace.xml, the central 72 dp under a rounded square. Written by packaging/make_icons.py; not edited by hand. -->
+<defs><clipPath id="m"><rect x="18" y="18" width="72" height="72" rx="12"/></clipPath></defs>
+<g clip-path="url(#m)">
+<path d="M0,0H108V108H0Z" fill="#E4F1FF"/>
+<path d="M9,0V108 M18,0V108 M27,0V108 M36,0V108 M45,0V108 M54,0V108 M63,0V108 M72,0V108 M81,0V108 M90,0V108 M99,0V108 M0,9H108 M0,18H108 M0,27H108 M0,36H108 M0,45H108 M0,54H108 M0,63H108 M0,72H108 M0,81H108 M0,90H108 M0,99H108" fill="none" stroke="#BCD7F0" stroke-width="0.8"/>
+<path d="M26,54H32 C40,54 38,35 46,35 C54,35 54,73 62,73 C70,73 68,54 76,54 H82" fill="none" stroke="#0F6CBD" stroke-width="5.6" stroke-linecap="round"/>
+<path d="M71.5,36 a3.5,3.5 0,1 0,7 0 a3.5,3.5 0,1 0,-7 0 Z" fill="#0F6CBD"/>
+</g>
+</svg>

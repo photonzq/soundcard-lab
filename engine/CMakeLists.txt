@@ -207,6 +207,9 @@ if(WIN32)
 
     add_executable(engine apps/engine_main.cpp)
     target_link_libraries(engine PRIVATE engine_win)
+    # the program's icon, the drawing with an E (packaging/make_icons.py; framework_plan.md, Section 177)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../packaging/app_icon.cmake")
+    scm_icon_resource(engine engine.ico)
 elseif(ANDROID)
     # The Android audio layer (framework_plan.md, Sections 159.9 and 159.13): AAudio behind audio.h (aaudio_stream.h),
     # libaaudio from API 26, the phone's default devices. No system effects to switch (sysfx_none.cpp) and no input

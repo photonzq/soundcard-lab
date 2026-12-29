@@ -1,6 +1,7 @@
 """Measures a frequency response from a program over the sound-card instrument's REST routes (notes/framework/
 interfaces.md, Sections 13 and 39): it starts a stepped-sine FRA run with one request that waits until the run has
-ended, reads the run's reply, its end state and its result, prints the points and draws the gain and the phase.
+ended, reads the run's reply, its end state and its result, prints the points, draws the gain and the phase, and with
+--save writes every row of the result to a CSV file.
 
     python rest_fra_example.py [--url http://127.0.0.1:8765] [--low 20] [--high 20000] [--points 31] [--dbfs -30]
                                [--output 1] [--response 1] [--reference 0] [--outputs MASK] [--settle-ms 50]
@@ -12,9 +13,9 @@ it. --reference 0 measures against the generator, --reference N against input N 
 first plays a short pilot and finds it on the reference input (on the response input with the generator), to know
 where the excitation begins, unless, for a run against the generator, a delay that the FRA page's Align delay kept
 serves (interfaces.md, Section 13.5); a path through the air may be too weak for the pilot, and the run then ends
-"failed", while a cable from the output to the input is not. --outputs is the mask of the outputs the excitation plays on (bit 0 = output 1); left out, it stays
-as the gateway holds it, the FRA page's output boxes. The level --dbfs is the excitation's peak in dB re full
-scale.
+"failed", while a cable from the output to the input is not. --outputs is the mask of the outputs the excitation
+plays on (bit 0 = output 1); left out, it stays as the gateway holds it, the FRA page's output boxes. The level --dbfs
+is the excitation's peak in dB re full scale.
 
 The run is one request: POST /api/v1/message?wait=S with {"type": "fra", "action": "start", ...} answers once the run
 has ended (complete, cancelled or failed) or after S seconds (--timeout), with the FRA's reply among the answer's
@@ -22,10 +23,15 @@ messages. Ctrl-C cancels the run. The status and the result come from GET /api/v
 /api/v1/traces/fra_result, which the program's page receives because it shows the view "fra" (an FRA start is taken
 only from a page that shows it, interfaces.md, Section 8); at its end the example asks for no views again, also after
 an error, since the views of a program's page last after the program has ended (interfaces.md, Section 39.1). Exit
-code 0 for a complete run, 2 for a run that ended without a result, 1 for an error.
+code 0 for a complete run, 2 for a run that ended without a result, 1 for an error. rest_fra_progress_example.py,
+beside this file, measures the same way but shows each point while the run measures.
+
+--save STEM writes STEM.png and STEM.pdf, the plot, and STEM.csv, every row of the result (interfaces.md, Section 13)
+as a column, named as the FRA page's Export CSV names them, one line per point, empty where the engine has no value.
 
 It needs Python 3.9 or later with NumPy and Matplotlib; the HTTP requests use the standard library alone."""
 import argparse
+import csv
 import json
 import sys
 import urllib.error
@@ -110,14 +116,10 @@ def row(result, k):
     return np.array([np.nan if v is None else v for v in rows[k]], dtype=float) if k < len(rows) else None
 
 
-def measure(gw, args):
-    try:
-        return measure_views_on(gw, args)
-    finally:
-        views_off(gw)
-
-
-def measure_views_on(gw, args):
+def prepare(gw, args):
+    """Checks that the streams and the channels asked for are there and asks for the view "fra"; returns the state and
+    the answer to the views message, whose `sequences` give the newest sequence number of each name the program's page
+    keeps."""
     state = gw.state()
     inp, out = state.get("input"), state.get("output")
     if inp is None or out is None:
@@ -127,26 +129,48 @@ def measure_views_on(gw, args):
         if not (name == "--reference" and ch == 0) and not 1 <= ch <= n:
             raise RuntimeError(f"{name} {ch}: the stream has channels 1 to {n}")
     # the views this program asks for: "fra" brings the FRA's status and result; the others named off
-    gw.message(type="views", fra=True, scope=False, spectrum=False, spectrogram=False, readout=False)
+    answer = gw.message(type="views", fra=True, scope=False, spectrum=False, spectrogram=False, readout=False)
+    return state, answer
+
+
+def start_message(args):
+    """The FRA start: a stepped sine over the band, channels from 0 as the messages number them."""
     start = dict(type="fra", action="start", method="stepped", low_hz=args.low, high_hz=args.high,
                  points=args.points, dbfs=args.dbfs, settle_ms=args.settle_ms, dwell_ms=args.dwell_ms,
                  output=args.output - 1, response=args.response - 1, reference=args.reference - 1)
     if args.outputs is not None:
         start["outputs"] = args.outputs
-    print(f"measuring {args.points} points from {args.low:g} to {args.high:g} Hz at {args.dbfs:g} dBFS; "
-          f"waiting up to {args.timeout:g} s")
-    try:
-        answer = gw.message(wait=args.timeout, **start)
-    except KeyboardInterrupt:
-        gw.message(type="fra", action="cancel")
-        raise RunEnded("cancelled from the keyboard")
+    return start
+
+
+def fra_reply(answer):
+    """The FRA's reply to a start among the answer's messages; a refusal raises with its reason."""
     replies = [m for m in answer["messages"] if m.get("type") == "fra_reply"]
     if not replies or not replies[0].get("ok"):
         why = replies[0].get("message") if replies else "; ".join(answer["replies"].values()) or "no reply"
         raise RuntimeError(f"the run was refused: {why}")
-    reply = replies[0]
-    if reply.get("warning"):
-        print(f"warning: {reply['warning']}")
+    if replies[0].get("warning"):
+        print(f"warning: {replies[0]['warning']}")
+    return replies[0]
+
+
+def measure(gw, args):
+    try:
+        return measure_views_on(gw, args)
+    finally:
+        views_off(gw)
+
+
+def measure_views_on(gw, args):
+    state, _ = prepare(gw, args)
+    print(f"measuring {args.points} points from {args.low:g} to {args.high:g} Hz at {args.dbfs:g} dBFS; "
+          f"waiting up to {args.timeout:g} s")
+    try:
+        answer = gw.message(wait=args.timeout, **start_message(args))
+    except KeyboardInterrupt:
+        gw.message(type="fra", action="cancel")
+        raise RunEnded("cancelled from the keyboard")
+    reply = fra_reply(answer)
     if not answer["done"]:
         gw.message(type="fra", action="cancel")
         raise RuntimeError(f"run {reply['run']} had not ended after {answer['waited_s']:.0f} s: cancelled")
@@ -163,6 +187,38 @@ def measure_views_on(gw, args):
             if result.get("run") == reply["run"] and not result.get("partial"):
                 return state, result
     raise RuntimeError(f"no result of run {reply['run']}")
+
+
+# ---- every row to a CSV file ------------------------------------------------------------------------------------------
+
+# The result's columns, named as the FRA page's Export CSV and the gateway's export of the trace name them (fra_columns in
+# gateway/src/files.cpp; interfaces.md, Section 13): H1 and H2 with the coherence where a reference input is named, the
+# gain relative to 1 kHz when the result is normalized, the plain gain otherwise; the distortion, the SNR, the drive
+# and the automatic level's mark; and since results layout version 17 H_r's gain and phase, "unused" without a
+# reference input. A row beyond these, from a newer layout, is named row_<k>.
+def columns(result):
+    reference = result.get("reference")
+    dual = isinstance(reference, (int, float)) and reference >= 0
+    if dual:
+        head = ["frequency_hz", "h1_db", "h1_phase_deg", "h2_db", "h2_phase_deg", "coherence"]
+    elif result.get("normalized"):
+        head = ["frequency_hz", "relative_gain_db", "phase_deg", "unused_db", "unused_deg", "unused"]
+    else:
+        head = ["frequency_hz", "gain_db", "phase_deg", "unused_db", "unused_deg", "unused"]
+    head += ["thd_dbc", "hd2_dbc", "hd3_dbc", "hd4_dbc", "snr_db", "drive_dbfs", "auto_level_mark"]
+    head += ["hr_db", "hr_phase_deg"] if dual else ["unused_hr_db", "unused_hr_phase_deg"]
+    n = len(result.get("rows") or [])
+    return head[:n] + [f"row_{k}" for k in range(len(head), n)]
+
+
+def save_csv(result, path):
+    """Every row of the result as a column, one line per point, a value as the gateway sent it, empty for null."""
+    rows = result.get("rows") or []
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(columns(result))
+        for i in range(len(rows[0]) if rows else 0):
+            w.writerow(["" if r[i] is None else repr(r[i]) for r in rows])
 
 
 # ---- the plot (the project's plotting style) ----------------------------------------------------------------------------
@@ -242,8 +298,11 @@ def plot(state, result, args):
     plt.close(fig)
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+# ---- the program ---------------------------------------------------------------------------------------------------------
+
+
+def arguments(description):
+    ap = argparse.ArgumentParser(description=description)
     ap.add_argument("--url", default="http://127.0.0.1:8765", help="the gateway's address")
     ap.add_argument("--low", type=float, default=20.0, help="the lowest frequency, Hz")
     ap.add_argument("--high", type=float, default=20000.0, help="the highest frequency, Hz")
@@ -256,24 +315,37 @@ def main():
     ap.add_argument("--settle-ms", type=float, default=50.0, help="the settling time at each point, ms")
     ap.add_argument("--dwell-ms", type=float, default=100.0, help="the least measuring time at each point, ms")
     ap.add_argument("--timeout", type=float, default=600.0, help="the longest wait for the run, s")
-    ap.add_argument("--save", default="", help="write STEM.png and STEM.pdf")
+    ap.add_argument("--save", default="", help="write STEM.png, STEM.pdf and STEM.csv")
     ap.add_argument("--no-show", action="store_true", help="draw no window")
-    args = ap.parse_args()
-    gw = Gateway(args.url)
-    try:
-        state, result = measure(gw, args)
-    except RunEnded as e:
-        print(f"rest_fra_example: {e}", file=sys.stderr)
-        sys.exit(2)
-    except (OSError, RuntimeError) as e:
-        print(f"rest_fra_example: {e}", file=sys.stderr)
-        sys.exit(1)
+    return ap.parse_args()
+
+
+def report(state, result, args):
+    """The points printed, every row to STEM.csv with --save, and the plot."""
     f, gain, phase, snr = (row(result, k) for k in (ROW_FREQ, ROW_GAIN, ROW_PHASE, ROW_SNR))
     print(f"{'f (Hz)':>10} {'gain (dB)':>10} {'phase (deg)':>12} {'SNR (dB)':>9}")
     for i in range(len(f)):
         print(f"{f[i]:10.2f} {gain[i]:10.2f} {phase[i]:12.1f} {snr[i] if snr is not None else np.nan:9.1f}")
+    if args.save:
+        save_csv(result, args.save + ".csv")
+        print(f"wrote {args.save}.csv, {len(result.get('rows') or [])} columns")
     plot(state, result, args)
 
 
+def run(measure_fn, name, description):
+    """Runs a measurement and reports it, with the exit codes of the docstring."""
+    args = arguments(description)
+    gw = Gateway(args.url)
+    try:
+        state, result = measure_fn(gw, args)
+    except RunEnded as e:
+        print(f"{name}: {e}", file=sys.stderr)
+        sys.exit(2)
+    except (OSError, RuntimeError) as e:
+        print(f"{name}: {e}", file=sys.stderr)
+        sys.exit(1)
+    report(state, result, args)
+
+
 if __name__ == "__main__":
-    main()
+    run(measure, "rest_fra_example", __doc__.split("\n\n")[0])

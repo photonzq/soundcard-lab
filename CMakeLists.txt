@@ -79,6 +79,8 @@ add_subdirectory(launcher)
 #   examples/            Python programs that use the program: its REST routes, and the scripts its FRA page saves
 #   licenses/            the program's licence and every component's
 #   README.txt, VERSION
+#   share/soundcardlab.svg, install-desktop-entry.sh   on Linux, the icon and the script that adds the program
+#                        to the desktop's application menu (framework_plan.md, Section 177)
 install(TARGETS launcher RUNTIME DESTINATION .)
 install(TARGETS engine gateway recorder RUNTIME DESTINATION bin)
 if(ENGINE_FFTW)  # the program that measures FFTW's plans, which the launcher runs first (Section 98)
@@ -166,6 +168,13 @@ if(WIN32)
     install(FILES packaging/README-windows.txt DESTINATION . RENAME README.txt)
 else()
     install(FILES packaging/README-linux.txt DESTINATION . RENAME README.txt)
+endif()
+# A Linux package's menu entry (framework_plan.md, Section 177): the icon, which packaging/make_icons.py draws
+# from the Android launcher icon, and the script that adds the entry for the user's desktop with this folder's
+# path. A Windows package's programs carry their icons inside (packaging/app_icon.cmake).
+if(NOT WIN32)
+    install(FILES packaging/icons/soundcardlab.svg DESTINATION share)
+    install(PROGRAMS packaging/install-desktop-entry.sh DESTINATION .)
 endif()
 
 # ---- the archive -----------------------------------------------------------------------------------------------------

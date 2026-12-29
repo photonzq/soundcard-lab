@@ -11131,6 +11131,30 @@ ended failed, all its checks passed. Since $H_\mathrm{r}$'s gain and phase were 
 Section 13.13; results layout version 17, `kFraRows` 15) it expects fifteen rows, the gateway passing on every row the
 engine writes; that expectation has not yet been run against a live engine.
 
+**Every row to a CSV file, and a second FRA example that shows the run's progress.** The user asked to extend the FRA
+example to save all the rows and to show the run's progress, then to keep the progress in an example of its own, since
+following a run takes more than one request. `rest_fra_example.py --save STEM` now also writes `STEM.csv`: every row
+of the result as a column, named as the FRA page's Export CSV and the gateway's export of the trace name them
+(`fra_columns` in `gateway/src/files.cpp`: H1, H2 and the coherence with a reference input, the plain or relative gain
+otherwise, the distortion, the SNR, the drive, the automatic level's mark and $H_\mathrm{r}$'s two rows, "unused"
+where they do not apply), one line per point, each value as the gateway sent it and empty for null; a row of a later
+layout is named `row_<k>`. `frontend/examples/rest_fra_progress_example.py` measures the same way and uses that file's
+routes, arguments, CSV and plot, so the two stay together. It takes the newest sequence number of `fra_status` and
+`fra_result` from the answer to its views message (`sequences`), sends the start without `wait=`, whose answer comes
+once the engine has taken the run with the FRA's reply, and then asks for `fra_status?after=N&wait=0.5` and
+`fra_result?after=M` in turn until the run ends or `--timeout` passes, when it cancels the run. It prints each change
+of phase and count of points, and each point's frequency, gain and phase from the partial results as they arrive,
+passing over any status or result of another run. A route keeps only the newest message under a name, so a status
+between two requests can be missed but never a point, since each partial result holds every point before it. Once
+the status says complete it takes the final result, which may come just after, and reports it as the first example
+does. Against the stand-in (`scripts_archive/remote_fra_example/standin_check.py`, which now also plays a run in time
+from its start) all 29 checks passed: the CSV's fifteen named columns and values for the first example; and for the
+second, the start without a wait, each of 15 points printed once and in order, an older run's and another run's
+results passed over, the phases printed, the files written, a failed run's message with exit code 2, and a run that
+never ends cancelled after `--timeout` with exit code 1. `remote_live_check.py` runs both FRA examples once and
+expects the CSV beside the PNG and the PDF of a complete run; neither example has been run against a live engine
+since these changes.
+
 ### 50.12 Work that a view starts, and a program that leaves its views on
 
 Some of the gateway's work runs only while a page shows the view that needs it, so that nobody pays for what nobody
@@ -31093,7 +31117,8 @@ installs them in its folder `examples/` beside `rest_example.py`.
 | `fra_script_bode.py` | The data and the model in gain and phase, and the model's deviation within the band it was fitted over (`region_hz`); several files at once | Within 0.0189 dB and 0.166° (Figure 373) |
 | `fra_script_lti.py` | The roots with $f_0$, $Q$ and their half-plane; SciPy's response of `(z, p, k)` with the delay against `H_model`; the step response from the partial fractions, the delay as a shift and as a Padé approximant for $T \ge 0$; python-control where it is installed | $1.2 \times 10^{-16}$ against `H_model`; the partial fractions within $2.7 \times 10^{-13}$ |
 | `rest_example.py` | The REST routes (interfaces.md, Section 39), there before | |
-| `rest_fra_example.py` | A stepped-sine FRA run over the REST routes, started with `wait=` and drawn in gain and phase (Section 50.11) | |
+| `rest_fra_example.py` | A stepped-sine FRA run over the REST routes, started with `wait=` and drawn in gain and phase, every row written to a CSV file with `--save` (Section 50.11) | |
+| `rest_fra_progress_example.py` | The same run without `wait=`, its phase, count of points and each point shown as the partial results arrive; uses `rest_fra_example.py` beside it (Section 50.11) | |
 | `rest_persist_example.py` | The scope's persistence picture over the REST routes, decoded and drawn with axes (Section 50.13) | |
 
 ![Figure 373](figures/framework_fra_examples_bode.png)
@@ -49062,3 +49087,120 @@ run takes is $2^{18}$ points, 5.461 s and 0.18 Hz at 48 kHz, which sizes the slo
 each of the 131 073 bins up to the Nyquist frequency. A Minimum dwell whose segment would be longer is refused, as the
 stepped sine refuses a dwell too long for its buffers today ("Dwell too long for the buffers."). Nothing is built yet;
 with 176.8 and the acceptance recorded in 176.9, these choices complete the design that the build of 176.6 follows.
+
+## 177. The programs' icons: the Android drawing on the Windows programs, a letter for each helper, a Linux menu entry
+
+The Android app has had a launcher icon since the port (a light grid and a blue scope trace with its trigger dot), and
+the pages' favicon was drawn from it. The Windows programs had no icon, so Explorer showed the generic one for all of
+them, and the Linux package had no way into a desktop's menu. The user asked for the same drawing on the Windows
+programs and for Linux where a standard exists, with the engine, the gateway and the recorder told apart by a small E,
+G or R at the bottom left. The user's choices: the launcher gets the drawing alone and the three helpers the badged
+one; the small tools (`fft_wisdom`, which the launcher runs, `asio_probe` and the diagnostics) get no icon; a Python
+script draws the icons, and its output (the `.ico` files and the SVG) is committed, so that a build needs no drawing
+tool; the badge's letter is Consolas, its outlines extracted once into the repository; the letter sits at the badge's
+geometric centre. The user also asked for the Windows programs' version details. Section 38.12 (case B3) gives them
+by a version resource in the same four programs; this section adds no second one, and its icon resource sits beside
+that one in a resource file of its own.
+
+### 177.1 One drawing, drawn by one script
+
+`packaging/make_icons.py` reads the Android launcher's two vector drawables, `android/res/drawable/ic_scope_grid.xml`
+and `ic_scope_trace.xml`, and writes every icon from them, so that the drawing has one source:
+
+- `packaging/icons/soundcardlab.ico`, the launcher's icon, the drawing alone;
+- `packaging/icons/engine.ico`, `gateway.ico` and `recorder.ico`, the drawing with a badge E, G or R;
+- `packaging/icons/soundcardlab.svg`, the drawing for a Linux menu entry (177.4);
+- `frontend/web/favicon.ico`, the pages' icon, which the script now redraws as well, so that the browser page that drew
+  it before (`scripts_archive/android_port/make_favicon.html`) is no longer needed.
+
+Each icon shows the central 72 dp of the 108 dp canvas under a rounded square with a 12 dp corner radius, the part an
+Android launcher shows and the crop the favicon had. The script reads the drawables' path data itself (the commands
+M, L, H, V, C, Q, A and Z, absolute and relative), cuts the curves into short straight pieces, draws each size at 16
+times its size and averages it down, so that every edge is antialiased by area. A Windows icon holds 16, 20, 24, 32,
+40, 48 and 64 px as 32-bit bitmaps and 256 px as PNG, the usual layout for a program's icon, which Explorer picks from
+for each view; the favicon keeps its six PNG images of 16 to 128 px. The script needs Pillow only and is run by hand
+after a change of the drawables or of the letters, `python packaging/make_icons.py [--preview sheet.png]`; `--preview`
+writes every size of every icon, enlarged, on a light and a dark ground for a look by eye.
+
+### 177.2 The badge and its letter at the badge's centre
+
+The badge is a rounded square in the trace's own blue (`#0F6CBD`) at the bottom left, about 0.40 of the icon's side,
+its corner radius the icon's. From 32 px a white rim along its top and right edge sets it apart from the grid and the
+trace; at 16 to 24 px it covers the trace's left end, which at those sizes is only a few pixels long, and from 32 px it
+stays below that end, which lies at half the height. The letter is white Consolas Bold. Its outlines are kept as plain
+path data in `packaging/icons/badge_letters.svg`, which `scripts_archive/app_icons/extract_badge_glyphs.py` wrote once
+from the font file of the computer it ran on (fontTools: the three glyphs' outlines, in font units, y down from the cap
+height of 1307 units). The font file itself is copied nowhere, and the user judged that the three outlines, kept so,
+raise no copyright concern. `make_icons.py` needs no font and fills the outlines by the even-odd rule, so that the
+counters of G and R stay open.
+
+The letter's ink box is centred on the badge exactly, horizontally and vertically, at every size. Centring alone would
+leave the small sizes blurred, since a centre that falls between pixels puts the letter's straight strokes across two
+pixel rows or columns. So the script searches, for each size, the badge's side within a pixel of the planned 0.40 and
+the letter's cap height within 0.08 of 0.62 of the side, under three rules. The side and the cap height have the same
+parity, so that the centred letter's baseline lies on a pixel edge. Up to 64 px the cap height is odd, so that the E's
+three bars each fall on one pixel row; with an even one the middle bar straddles two rows and smears, as it did at 20
+and 24 px in a first drawing. Of the combinations left, the one whose E, G and R left edges lie nearest to pixel edges
+in sum is taken, so that the vertical strokes are as sharp as the centre allows. The result, in pixels, is a side of 9
+and a cap height of 5 at 16 and 20 px, 11 and 7 at 24 px, 13 and 9 at 32 px, 15 and 9 at 40 px, 19 and 11 at 48 px,
+25 and 15 at 64 px and 103 and 65 at 256 px; the E's left edge falls within 0.01 px of a pixel edge at 16 and 20 px.
+Figure 518 shows the four icons at five of their sizes, pixel for pixel.
+
+![Figure 518](figures/framework_app_icons.png)
+
+*Figure 518. The programs' icons as `packaging/make_icons.py` draws them: the launcher's (the drawing alone) and the
+engine's, the gateway's and the recorder's (the drawing with a badge E, G or R), each size shown pixel for pixel at one
+display size (`scripts_archive/fig_app_icons.py`).*
+
+### 177.3 Windows: the icon inside each program
+
+`packaging/app_icon.cmake` gives `scm_icon_resource(<target> <icon>)`. On Windows it writes a resource file of one line,
+`1 ICON "<the icon file>"`, into the build folder and adds it to the program, so that the icon file is compiled into
+the program as icon group 1, the lowest ordinal, which Explorer shows for the file; the icon file is a dependency of
+that resource, so that a new drawing recompiles it. On other systems it does nothing. It is called beside the version
+resource of Section 38.12 for the launcher (`soundcardlab.ico`), the engine (`engine.ico`), the gateway (`gateway.ico`)
+and the recorder (`recorder.ico`), in `launcher/CMakeLists.txt`, `engine/CMakeLists.txt` and `gateway/CMakeLists.txt`,
+and so also in the engine's and the gateway's builds of their own (`build.ps1`). The two resources stay in separate
+files, so that neither feature's file holds the other's lines.
+
+The icon then shows in Explorer, in shortcuts and the Start menu, in Task Manager, and in the title bar and taskbar
+button of a console window run by the classic console host. Windows 11 runs console programs in Windows Terminal by
+default, whose taskbar button shows the Terminal's icon, not the program's; the pages, which open in the browser,
+carry the favicon.
+
+### 177.4 Linux: a menu entry the user adds
+
+A Linux program file has no place for an icon. The desktops (GNOME, KDE and the others) follow freedesktop.org's
+Desktop Entry and Icon Theme specifications instead: a `.desktop` file in `~/.local/share/applications` names the
+program to start and an icon by name, which they look up in `~/.local/share/icons/hicolor/scalable/apps`. A package
+that unpacks anywhere cannot register itself, so the Linux package carries the icon as `share/soundcardlab.svg` and the
+script `install-desktop-entry.sh` beside the launcher. Run once, it copies the icon there and writes
+`soundcardlab.desktop`, whose `Exec` names this folder's `./soundcardlab` in double quotes (the path's `\`, `"`, `` ` ``
+and `$` escaped as the specification asks, then its backslashes doubled, `%` written as `%%`), with `Terminal=true`:
+the launcher's messages show in that terminal and Ctrl+C there stops the programs. It writes only into the home folder
+(`$XDG_DATA_HOME` where it is set) and needs no administrator; run again, it updates the entry, so that it follows the
+folder after a move, and `--remove` takes the entry and the icon out. It refreshes the menu's cache with
+`update-desktop-database` where a desktop keeps one. The Linux README's new paragraph "The application menu" says so.
+The engine, the gateway and the recorder get no entry and no icon on Linux, since no desktop shows one for them.
+
+### 177.5 The checks
+
+`packaging/package_check_windows.py` (1a) opens each program as a data file, so that nothing of it runs, and checks
+that its icon group 1 lists the sizes of its icon file in `packaging/icons` and that each of its images equals that
+file's, and that `fft_wisdom.exe` has no icon. `packaging/package_check_linux.py` (1a) runs `install-desktop-entry.sh`
+with `XDG_DATA_HOME` set to a folder of its own, in the check's folder whose path holds a space and a letter beyond
+ASCII, and checks the entry's `Exec`, `Icon`, `Terminal` and `Type` lines, that the icon equals the package's, that
+`desktop-file-validate` finds nothing wrong where it is installed, and that `--remove` takes both out. Every image of
+every icon file, decoded again by Pillow, equals the image the script drew, and the SVG drawn by Edge shows the same
+drawing as the 256 px icon.
+
+Both packages were built from an export of main at `d72b1e60` with this section's files and Section 38.12's edits, not
+yet committed then, applied on top (the build number given as 1): on Windows by `build_package_windows.cmd`, on the
+Linux test computer by the preset `package-linux`, each with no compiler warning, each program's icon and version
+resources compiled side by side. Of the two package checks only the new cases ran, on the unpacked packages. On
+Windows (1a) all five checks passed, Windows' own icon of each file (`ExtractAssociatedIcon`) is the drawing with
+its badge and `fft_wisdom.exe` keeps the generic one, and Explorer's version fields show Section 38.12's
+descriptions and `1+00000000`. On Linux (1a) all eight checks passed, `desktop-file-validate` included. Run once
+more in a folder whose name holds spaces, a dollar sign, double quotes, backticks and a percent sign, the script
+wrote an entry that `desktop-file-validate` accepts and whose `Exec`, decoded by the specification's rules, gives
+that folder's path back exactly. The other cases of the two package checks (the launcher's runs) were not run.
