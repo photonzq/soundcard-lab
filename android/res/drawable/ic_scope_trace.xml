@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The trace and trigger dot fit inside the central 66 dp circle, including the stroke caps. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#0F6CBD" android:strokeWidth="5.6" android:strokeLineCap="round"
+        android:pathData="M26,54H32 C40,54 38,35 46,35 C54,35 54,73 62,73 C70,73 68,54 76,54 H82" />
+    <path android:fillColor="#0F6CBD"
+        android:pathData="M71.5,36 a3.5,3.5 0,1 0,7 0 a3.5,3.5 0,1 0,-7 0 Z" />
+</vector>

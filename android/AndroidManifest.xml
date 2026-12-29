@@ -21,6 +21,7 @@
     <!-- The native libraries unpacked on installation, so that the services open them by name. -->
     <application
         android:label="Soundcard Lab Engine"
+        android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:extractNativeLibs="true"
         android:theme="@android:style/Theme.DeviceDefault">

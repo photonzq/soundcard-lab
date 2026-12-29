@@ -37,7 +37,7 @@ async def run(port):
             async with http.get(base + path) as r:
                 body = await r.read()
                 check(f"GET {path}: status 200 and a body", int(r.status == 200 and len(body) > 100), 1)
-                check(f"GET {path}: Cache-Control no-store", int(r.headers.get("Cache-Control") == "no-store"), 1)
+                check(f"GET {path}: Cache-Control no-cache", int(r.headers.get("Cache-Control") == "no-cache"), 1)
         async with http.get(base + "/static/../gateway.py") as r:
             check("GET /static/../gateway.py: refused", int(r.status in (400, 403, 404)), 1)
         async with http.get(base + "/theme.css") as r:
@@ -45,7 +45,17 @@ async def run(port):
             check("theme.css has --accent, --accent-dark1 and --accent-dark2",
                   int(all(v in css for v in ("--accent:", "--accent-dark1:", "--accent-dark2:"))), 1)
         async with http.get(base + "/favicon.ico") as r:
-            check("favicon.ico: 204", r.status, 204)
+            check("favicon.ico: status", r.status, 200)
+            check("favicon.ico: MIME type", int(r.content_type == "image/vnd.microsoft.icon"), 1)
+            icon = await r.read()
+            count = int.from_bytes(icon[4:6], "little")
+            check("favicon.ico: ICO header and directory",
+                  int(icon[:4] == b"\x00\x00\x01\x00" and count > 0 and len(icon) > 6 + 16 * count), 1)
+            tag = r.headers.get("ETag")
+            check("favicon.ico: revalidate", int(bool(tag) and r.headers.get("Cache-Control") == "no-cache"), 1)
+        if tag:
+            async with http.get(base + "/favicon.ico", headers={"If-None-Match": tag}) as r:
+                check("favicon.ico: unchanged", r.status, 304)
         async with http.post(base + "/stop", data="x", headers={"Content-Type": "text/plain"}) as r:
             check("POST /stop as text: 415", r.status, 415)
         ref = defaults()

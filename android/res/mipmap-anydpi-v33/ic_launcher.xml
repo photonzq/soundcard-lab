@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_scope_grid" />
+    <foreground android:drawable="@drawable/ic_scope_trace" />
+    <!-- Keep the fine grid out of the single-colour silhouette. -->
+    <monochrome android:drawable="@drawable/ic_scope_trace" />
+</adaptive-icon>

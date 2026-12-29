@@ -1,0 +1,83 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Soundcard Lab favicon</title>
+<style>
+body { font: 16px/1.5 system-ui; max-width: 44em; margin: 3em auto; color-scheme: light dark; }
+canvas { margin-right: 16px; vertical-align: middle; }
+</style>
+<h1>Soundcard Lab favicon</h1>
+<p>Select both <code>ic_scope_grid.xml</code> and <code>ic_scope_trace.xml</code> from
+<code>android/res/drawable/</code>. Save the result in <code>frontend/web/</code>.</p>
+<input type="file" multiple accept=".xml" aria-label="Launcher icon layers">
+<p id="preview"></p>
+<a hidden download="favicon.ico">Save favicon.ico</a>
+<script>
+// A local export of these two vector drawables. They use plain filled or stroked paths in the
+// same 108 dp viewport. The web icon shows the central 72 dp under a slightly rounded square mask.
+const save = document.querySelector("a"), preview = document.getElementById("preview");
+function render(paths, size) {
+    const large = document.createElement("canvas"), tile = document.createElement("canvas");
+    large.width = large.height = size * 8;
+    const ctx = large.getContext("2d");
+    ctx.scale(large.width / 72, large.height / 72);
+    ctx.translate(-18, -18);
+    ctx.beginPath();
+    ctx.roundRect(18, 18, 72, 72, 12);
+    ctx.clip();
+    for (const p of paths) {
+        const attr = name => p.getAttributeNS("http://schemas.android.com/apk/res/android", name);
+        const path = new Path2D(attr("pathData"));
+        if (attr("fillColor")) {
+            ctx.fillStyle = attr("fillColor");
+            ctx.fill(path);
+        }
+        if (attr("strokeColor")) {
+            ctx.strokeStyle = attr("strokeColor");
+            ctx.lineWidth = Number(attr("strokeWidth"));
+            ctx.lineCap = attr("strokeLineCap") || "butt";
+            ctx.stroke(path);
+        }
+    }
+    tile.width = tile.height = size;
+    const small = tile.getContext("2d");
+    small.imageSmoothingQuality = "high";
+    small.drawImage(large, 0, 0, size, size);
+    preview.append(tile);
+    return new Promise(resolve => tile.toBlob(resolve, "image/png"));
+}
+
+document.querySelector("input").onchange = async event => {
+    save.hidden = true;
+    URL.revokeObjectURL(save.href);
+    preview.replaceChildren();
+    const paths = [];
+    for (const name of ["ic_scope_grid.xml", "ic_scope_trace.xml"]) {
+        const file = Array.from(event.target.files).find(f => f.name === name);
+        const doc = file && new DOMParser().parseFromString(await file.text(), "application/xml");
+        if (!doc || doc.querySelector("parsererror") || !doc.querySelector("vector > path")) {
+            preview.textContent = "Missing or invalid file " + name;
+            return;
+        }
+        paths.push(...doc.querySelectorAll("vector > path"));
+    }
+    const sizes = [16, 24, 32, 48, 64, 128];
+    const images = await Promise.all(sizes.map(size => render(paths, size)));
+    // Little-endian ICO header, then one 16-byte directory entry per PNG. Each offset is absolute.
+    const header = new DataView(new ArrayBuffer(6 + images.length * 16));
+    header.setUint16(2, 1, true);
+    header.setUint16(4, images.length, true);
+    let offset = header.byteLength;
+    images.forEach((image, i) => {
+        const entry = 6 + 16 * i;
+        header.setUint8(entry, sizes[i]);
+        header.setUint8(entry + 1, sizes[i]);
+        header.setUint16(entry + 4, 1, true);
+        header.setUint16(entry + 6, 32, true);
+        header.setUint32(entry + 8, image.size, true);
+        header.setUint32(entry + 12, offset, true);
+        offset += image.size;
+    });
+    save.href = URL.createObjectURL(new Blob([header, ...images], {type: "image/vnd.microsoft.icon"}));
+    save.hidden = false;
+};
+</script>

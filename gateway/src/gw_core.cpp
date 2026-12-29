@@ -1153,10 +1153,7 @@ static int r_sweeps(mg_connection* c, void*) { return page_file(c, "sweeps.html"
 static int r_fra(mg_connection* c, void*) { return page_file(c, "fra.html"); }
 static int r_correlation(mg_connection* c, void*) { return page_file(c, "correlation.html"); }
 
-static int r_favicon(mg_connection* c, void*) {
-    http_send(c, 204, "text/plain", "");
-    return 204;
-}
+static int r_favicon(mg_connection* c, void*) { return page_file(c, "favicon.ico"); }
 
 static int r_theme(mg_connection* c, void*) {
     gw_lock();

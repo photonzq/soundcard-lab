@@ -189,7 +189,8 @@ javac -source 8 -target 8 -bootclasspath "$platform" -encoding UTF-8 -Xlint:-opt
 "$tools/d8" --release --min-api "$min_sdk" --lib "$platform" --output "$work/dex" \
     $(find "$work/classes" -name '*.class' | sort)
 
-echo "== the manifest and the pages"
+echo "== the manifest, launcher icon and pages"
+"$tools/aapt2" compile --dir "$here/res" -o "$work/resources.zip"
 cp -r "$root/frontend/web" "$work/assets/web"
 # Steinberg's ASIO Compatible logo only in a build whose engine offers ASIO drivers, as the computers' packages do (top
 # CMakeLists.txt), since Steinberg's usage guidelines bind the logo to ASIO-compatible products (framework_plan.md,
@@ -207,7 +208,7 @@ cmake -DSRC="$root" -DDEST="$work/assets/web/licenses" -DWITH_PFFFT=ON -DWITH_HD
 "$tools/aapt2" link -o "$work/base.apk" -I "$platform" --manifest "$here/AndroidManifest.xml" \
     --min-sdk-version "$min_sdk" --target-sdk-version "$target_sdk" --version-code "$version_code" \
     --version-name "$version_name" \
-    --rename-manifest-package "$app_id" -A "$work/assets" $debug_mode
+    --rename-manifest-package "$app_id" -A "$work/assets" $debug_mode "$work/resources.zip"
 
 echo "== the JNI bridge and the programs' libraries"
 # libc++ linked in, as the programs' libraries have it, so that the APK carries no libc++_shared.so; pages of 16 KiB,

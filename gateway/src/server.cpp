@@ -900,6 +900,7 @@ const char* mime_type(const std::string& path) {
     if (ext == "css") return "text/css; charset=utf-8";
     if (ext == "json") return "application/json";
     if (ext == "svg") return "image/svg+xml";
+    if (ext == "ico") return "image/vnd.microsoft.icon";
     if (ext == "png") return "image/png";
     if (ext == "csv") return "text/csv; charset=utf-8";
     if (ext == "md") return "text/markdown; charset=utf-8";
