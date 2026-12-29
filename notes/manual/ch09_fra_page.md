@@ -140,8 +140,12 @@ from 2 kHz with one octave below receives energy down to 1 kHz.
 
 ## Running a measurement {#sec:fra-page-run}
 
-**Run** checks the fields first, names a field out of its limits, and refuses "Choose different reference and response
-inputs." and "Stop frequency must be above start frequency."; then it starts the measurement. It is disabled while the
+**Run** checks the fields first and names a field out of its limits. It refuses "Choose different reference and
+response inputs." and "Stop frequency must be above start frequency.", and, in the engine's own words and only for the
+fields the method uses, a Start, Minimum dwell, Sweep, Trigger timeout or Decay tail of 0 ("Start: above 0 Hz.",
+"Minimum dwell: above 0 ms.", "Sweep: above 0 s.", "Trigger timeout: above 0 s.", "Decay tail: above 0 s.") and a
+trigger level under $10^{-5}$ FS in size ("Trigger level: 1e-5 to 1 FS."); then it starts the measurement. A
+message of these goes once its field is corrected. It is disabled while the
 FRA is not available, while a measurement runs, when the output and input rates differ ("Rates differ: output X Hz,
 input Y Hz.", in the caution colour), except for External trigger, which plays nothing, and with two inputs on fewer
 than two capture channels ("Two capture channels are
@@ -169,8 +173,8 @@ average of the N periods measured is kept." The header's status line reads "meas
 under way. While the Impedance page measures, the line reads "The Impedance page is measuring (run N); its result is
 on that page." and Run stays disabled.
 
-The engine refuses a start it cannot run, with a reason on the message line. The common ones are "Start: above 0 Hz.",
-"Stop must be above start.", "Stop must be below Nyquist.", "Stimulus above the level limit.", "Peak above the level
+The engine refuses a start it cannot run, with a reason on the message line. The common ones are "Stop must be below
+Nyquist.", "Stimulus above the level limit.", "Peak above the level
 limit.", "Input and output rates differ.", "Choose two different inputs.", "Too many points for the range.", "Rate too
 low to normalize.", "Dwell too long for the buffers.", "Sweep too long for the buffers.", "Period too long for
 buffers.", "Too many points for auto level.", "Auto level needs a reference." and "Generator busy: try again.". A run

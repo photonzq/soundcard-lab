@@ -634,7 +634,21 @@ function fieldProblem() {
     const get = name => Number(el(name).value);
     const ref = mode.value === "pair" ? get("reference") : -1;
     if (ref === get("response")) return {key: "inputs", text: "Choose different reference and response inputs."};
+    // the engine's bounds that a field's min cannot say, checked only for the fields the method uses and said in the
+    // engine's own words (engine/src/fra_run.cpp: fra_start, prepare_steps, prepare_sweep, fra_start_external): a Start,
+    // a Minimum dwell, a Sweep, a Trigger timeout and a Decay tail above 0, and a trigger level from 1e-5 FS to under 1
+    // in size (ui_audit.md, FRA-23)
+    if (!(get("low") > 0)) return {key: "low", text: "Start: above 0 Hz."};
     if (get("low") >= get("high")) return {key: "range", text: "Stop frequency must be above start frequency."};
+    if (method.value === "stepped" && !(get("dwell") > 0)) return {key: "dwell", text: "Minimum dwell: above 0 ms."};
+    if (impulseMode() && !periodicMode()) {
+        if (externalMode()) {
+            if (!(get("timeout") > 0)) return {key: "timeout", text: "Trigger timeout: above 0 s."};
+            const size = Math.abs(get("trigger"));
+            if (!(size >= 1e-5 && size < 1)) return {key: "trigger", text: "Trigger level: 1e-5 to 1 FS."};
+        } else if (!(get("sweep") > 0)) return {key: "sweep", text: "Sweep: above 0 s."};
+        if (!(get("tail") > 0)) return {key: "tail", text: "Decay tail: above 0 s."};
+    }
     return null;
 }
 
@@ -868,6 +882,14 @@ function displayResult() {
         info = `Measurement ${picked.no} · imported from ${im.name} (${im.format}): ${im.points} points, gain and ` +
             (im.min_phase ? "the minimum phase of its gain" : "phase") +
             (Array.isArray(data.snr_db) ? ", with its SNR" : "");
+    } else if (data && data.synthesized) {
+        // a curve fit's model added to the list (fra_fit.js, addToList): its name as the list gives it, its orders (a
+        // pair counted as two) and the measurement at whose frequencies it is drawn. Its result also carries
+        // stored_only, so this branch comes first (ui_audit.md, FRA-22).
+        const s = data.synthesized, roots = list => (list || []).reduce((n, r) => n + (r[1] === 0 ? 1 : 2), 0);
+        const p = roots(s.table?.poles), z = roots(s.table?.zeros);
+        info = `Measurement ${picked.no} · ${FraFit.synthesizedName(data)}: a model of ${p} pole${p === 1 ? "" : "s"} ` +
+            `and ${z} zero${z === 1 ? "" : "s"}, at the frequencies of #${s.from}`;
     } else if (data && data.stored_only) {
         info = "Measurement " + picked.no + " · kept by Store before the history: gain and phase of H1 only";
     } else if (data) {
@@ -3247,7 +3269,8 @@ el("level-kind").addEventListener("change", showState);  // the level field's la
 // Run is a plain button: Enter in a field must not start a measurement, which plays the stimulus. The form only
 // checks the fields' ranges, and a submission of it (Enter, where the browser allows one) does nothing.
 form.addEventListener("submit", event => event.preventDefault());
-for (const name of ["mode", "response", "reference", "low", "high"])  // FRA-19
+for (const name of ["mode", "response", "reference", "low", "high", "dwell", "sweep", "timeout", "tail", "trigger"])
+    // FRA-19, FRA-23
     for (const type of ["input", "change"]) el(name).addEventListener(type, fieldCheck);
 start.addEventListener("click", () => {
     if (!form.reportValidity()) return;

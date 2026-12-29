@@ -472,18 +472,24 @@ number that the same equation, figure or table has in the design log, or a dash 
 
 These are the program's, not the manual's; the manual describes what the page does and quotes what it shows.
 
-- The Distortion plot's bubble (`fra-dist-help`) still ends with a "Save CSV" that the panel no longer has.
-- A curve fit's entry, when picked, gives the result bar "kept by Store before the history: gain and phase of H1
-  only", the text of a response kept by the old Store (`fra.js`, `displayResult`, the `stored_only` branch first).
+- **Fixed (ui_audit.md, FRA-21).** The Distortion plot's bubble (`fra-dist-help`) ended with a "Save CSV" that the
+  panel no longer has; it now names the list's Save harm.
+- **Fixed (FRA-22).** A curve fit's entry, when picked, gave the result bar "kept by Store before the history: gain and
+  phase of H1 only", the text of a response kept by the old Store, since its result also carries `stored_only` and
+  `displayResult` tested that first. It now reads, for example, "Measurement 7 · fit of #5: a model of 3 poles and 1
+  zero, at the frequencies of #5".
+- **Fixed (FRA-23).** The page accepted a Start, Minimum dwell, Sweep, Trigger timeout and Decay tail of 0 and a trigger
+  level under $10^{-5}$ FS in size, which the engine refuses (`fra_run.cpp`); Run now refuses them in the engine's words,
+  for the fields the method uses, and the engine's "Stop must be above start." stays behind the page's own check. The
+  manual's Run paragraph says so.
 - The STI Levels dialog's progress line shows another page's STI reply too (`sti.status.message` without
   `ScmReplies.mine`; I8.3).
 - One point without a signal reads "1 points had insufficient signal." (`showStatus`).
-- The page accepts Start 0, Minimum dwell 0 and a Trigger level of 0, which the engine then refuses by name.
 - The setup line says "No output stream running: open it from Scope and spectrum.", while the streams are opened in the
   Settings dialog alone (`settings.js`, its head comment); the manual's procedure names the Settings dialog.
-- While the Impedance page measures, this page's Cancel stays enabled and would cancel that run: the status phase is
-  set before the page returns for the Impedance page's run (`fra.js`), and the gateway's cancel checks no origin
-  (`gateway/src/fra.cpp`). Not tried live.
+- **Not a problem (the user, 2026-12-29).** While the Impedance page measures, this page's Cancel stays enabled and
+  would cancel that run: the status phase is set before the page returns for the Impedance page's run (`fra.js`), and
+  the gateway's cancel checks no origin (`gateway/src/fra.cpp`). Left as it is.
 - The STI's upper edge is written 11.2, 11.3 and 11.22 kHz in three bubbles.
 - The curve fit on the 21 points of [@fig:fra-fit]: the Max Order climb ran out of points at 18 poles and 18 zeros,
   $\chi^2_\nu$ 303, and the closest fit holds pole pairs at 150 Hz and 252.4 Hz with real parts of $-2\times10^{-21}$ and

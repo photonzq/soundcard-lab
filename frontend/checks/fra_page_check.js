@@ -23,7 +23,10 @@
 //   the dB it is raised by (Section 115); and a table's response as a model of the measurement as measured
 //   (asMeasuredModel),
 // - Import… (Section 169): a file with a phase added as a measurement, one without a phase added once the gateway's
-//   minimum phase of its gain comes, a reply that failed and a file refused named on the note line.
+//   minimum phase of its gain comes, a reply that failed and a file refused named on the note line,
+// - a Start, Minimum dwell, Sweep, Trigger timeout and Decay tail of 0 and a trigger level under 1e-5 FS refused by
+//   the page in the engine's words, only for the fields the method uses (FRA-23), a curve fit's entry named as a model
+//   in the result bar, not as the old Store's response (FRA-22), and the Distortion bubble naming Save harm. (FRA-21).
 //
 //     node frontend/checks/fra_page_check.js
 "use strict";
@@ -647,6 +650,63 @@ console.log("the rates' mismatch on the warning line (FRA-8), field problems and
     $("high").value = "30000";
     $("high").dispatch("input");
     checkText("FRA-19: the stop frequency raised above it: the message goes", $("message").textContent, "");
+    $("low").value = "100";  // the defaults again, from which each case below departs and to which it returns
+    $("high").value = "10000";
+
+    // FRA-23: the engine's bounds that a field's min cannot say, refused by the page in the engine's words, each
+    // message gone once its field is fixed; a field that the method does not use is not checked
+    console.log("fields the engine refuses, refused by the page first (FRA-23)");
+    const fieldCase = (name, bad, good, text, label) => {
+        const was = $(name).value;
+        $(name).value = bad;
+        $("start").click();
+        checkText(`FRA-23: ${label}: said`, $("message").textContent, text);
+        check("  in the error colour, nothing sent (1 = yes)",
+              /status-error/.test($("message").className) && sentNow() === before ? 1 : 0, 1, 0);
+        $(name).value = good;
+        $(name).dispatch("input");
+        checkText(`FRA-23: ${label}, corrected: the message goes`, $("message").textContent, "");
+        $(name).value = was;
+    };
+    const noProblem = () => (vm.runInContext("fieldProblem() === null", sandbox) ? 1 : 0);
+    fieldCase("low", "0", "100", "Start: above 0 Hz.", "a Start of 0 Hz");
+    fieldCase("dwell", "0", "240", "Minimum dwell: above 0 ms.", "a Minimum dwell of 0 ms");
+    $("method").value = "impulse";
+    $("method").dispatch("change");
+    $("excitation").value = "0";
+    $("excitation").dispatch("change");
+    $("dwell").value = "0";
+    check("FRA-23: the impulse method: the stepped sine's dwell of 0 not checked (1 = no problem)", noProblem(), 1, 0);
+    $("dwell").value = "240";
+    fieldCase("sweep", "0", "2", "Sweep: above 0 s.", "a sweep of 0 s");
+    fieldCase("tail", "0", "1", "Decay tail: above 0 s.", "a decay tail of 0 s");
+    $("excitation").value = "2";
+    $("excitation").dispatch("change");
+    $("tail").value = "0";
+    $("sweep").value = "0";
+    check("FRA-23: periodic noise: the sweep's and the tail's 0 not checked (1 = no problem)", noProblem(), 1, 0);
+    $("tail").value = "1";
+    $("sweep").value = "2";
+    $("excitation").value = "6";
+    $("excitation").dispatch("change");
+    fieldCase("timeout", "0", "10", "Trigger timeout: above 0 s.", "a trigger timeout of 0 s");
+    fieldCase("tail", "0", "1", "Decay tail: above 0 s.", "an external trigger's decay tail of 0 s");
+    fieldCase("trigger", "0", "0.05", "Trigger level: 1e-5 to 1 FS.", "a trigger level of 0");
+    fieldCase("trigger", "0.000005", "-0.05", "Trigger level: 1e-5 to 1 FS.", "a trigger level of 5e-6 FS");
+    $("trigger").value = "-0.05";
+    check("FRA-23: a negative trigger level of 0.05 FS, a falling crossing: no problem (1 = yes)", noProblem(), 1, 0);
+    $("trigger").value = "0.05";
+    $("method").value = "stepped";
+    $("method").dispatch("change");
+    $("excitation").value = "0";
+    $("excitation").dispatch("change");
+    check("FRA-23: the defaults again: no problem (1 = yes)", noProblem(), 1, 0);
+
+    // FRA-21: the Distortion plot's bubble names the list's Save harm., not the Save CSV the panel no longer has
+    const distAt = html.indexOf('id="fra-dist-help"');
+    const distHelp = html.slice(distAt, html.indexOf('id="', distAt + 4));  // up to the next element with an id
+    check("FRA-21: the Distortion bubble names Save harm. and no Save CSV (1 = yes)",
+          distHelp.includes("Save harm. in the Measurements panel") && !distHelp.includes("Save CSV") ? 1 : 0, 1, 0);
     $("low").value = "100";
     $("high").value = "10000";
     deliver({type: "fra_reply", action: "start", ok: true, run: 30, total: 2, message: "Aligning output and input.",
@@ -2041,6 +2101,9 @@ process.exitCode = failed.length ? 1 : 0;
         run(`for (const e of FraHistory.shown()) if (![${idM}, ${idA}, ${idB}, ${idOld}].includes(e.id)) ` +
             "FraHistory.toggle(e.id)");
         run(`FraHistory.pick(${idA}); displayResult();`);
+        checkText("FRA-22: a fit of the list picked: the result bar names the model, not the old Store",
+                  $("result-info").textContent,
+                  `Measurement ${noA} · fit of #${noM}: a model of 1 pole and 0 zeros, at the frequencies of #${noM}`);
         const fm = run("(() => { const m = fitMeasurement(); return m ? [m.entry.id, m.picked && m.picked.id] : null; })()");
         check("a fit of the list picked: the dialog fits the measurement it came from, the fit given as picked (1 = yes)",
               fm && fm[0] === idM && fm[1] === idA ? 1 : 0, 1, 0);
