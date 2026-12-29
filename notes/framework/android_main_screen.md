@@ -43,15 +43,20 @@ the app's own: the screen keeps the device's theme (`Theme.DeviceDefault`, dark)
 separate the groups. Keep the fine grid in the icon and leave the address background plain. The
 numbers, buttons and console text take priority over decoration.
 
-Keep the theme's own colours for the page, the settings, the console and the controls, and white for
-the address, which the user asked for. Use colour only to mark states, from the pages' own dark theme
-(`frontend/web/style.css`, `:root[data-theme="dark"]`), whose colours are made for dark backgrounds:
-its `--ok` green `#6CCB5F` for a program running or listening and its `--error` red `#FF99A4` for the
-recording dot, and the project palette's grey `#6F6F6F` for the outline of a program stopped or idle.
-The project palette's muted green `#477A57` and red `#9E403D`, tried first, were too dim on the dark
-theme (contrast about 2.6 and 2.1 to 1 on a `#303030` background), the user's finding. The console's
-program tags (engine, gateway, app) stay in the theme's text colours. Preserve the actual log text for
-selection and copying.
+Keep the theme's own colours for the page, the settings, the console and the controls, and white for the address, which
+the user asked for. Use colour only to mark states, from the pages' own dark theme (`frontend/web/style.css`,
+`:root[data-theme="dark"]`), whose colours are made for dark backgrounds: its `--ok` green `#6CCB5F` for a program
+running or listening and its `--error` red `#FF99A4` for the recording dot, and for the outline of a program stopped or
+idle the labels' grey below. Every text, icon and line of the app's own takes one of three greys, the theme's own text
+colours, the user's choice of no more than three once too many greys showed: the primary (`textColorPrimary`) for what
+is read, the state words, the line of pages open, the values and the console; the secondary (`textColorSecondary`) for
+what labels, the small labels, the line under the address, the outline mark, the lock and the console's icon; and the
+tertiary (`textColorTertiary`) for what is inactive or only structure, "- Not running -", "- Stopping -", the unselected
+addresses and the dividers. The large address stays white, the user's earlier choice, and the buttons, fields and
+switches keep the theme's own drawing, their disabled look included. The project palette's muted green `#477A57` and red
+`#9E403D`, tried first, were too dim on the dark theme (contrast about 2.6 and 2.1 to 1 on a `#303030` background), the
+user's finding. The console's program tags (engine, gateway, app) stay in the theme's text colours. Preserve the actual
+log text for selection and copying.
 
 ### State transitions and narrow screens
 
