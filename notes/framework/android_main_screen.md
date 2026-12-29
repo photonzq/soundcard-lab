@@ -44,10 +44,14 @@ separate the groups. Keep the fine grid in the icon and leave the address backgr
 numbers, buttons and console text take priority over decoration.
 
 Keep the theme's own colours for the page, the settings, the console and the controls, and white for
-the address, which the user asked for. Use colour only to mark states, from the project's palette:
-muted green `#477A57` for a program running or listening, muted red `#9E403D` for the recording dot,
-and a grey `#6F6F6F` outline for a program stopped or idle. The console's program tags (engine,
-gateway, app) stay in the theme's text colours. Preserve the actual log text for selection and copying.
+the address, which the user asked for. Use colour only to mark states, from the pages' own dark theme
+(`frontend/web/style.css`, `:root[data-theme="dark"]`), whose colours are made for dark backgrounds:
+its `--ok` green `#6CCB5F` for a program running or listening and its `--error` red `#FF99A4` for the
+recording dot, and the project palette's grey `#6F6F6F` for the outline of a program stopped or idle.
+The project palette's muted green `#477A57` and red `#9E403D`, tried first, were too dim on the dark
+theme (contrast about 2.6 and 2.1 to 1 on a `#303030` background), the user's finding. The console's
+program tags (engine, gateway, app) stay in the theme's text colours. Preserve the actual log text for
+selection and copying.
 
 ### State transitions and narrow screens
 
@@ -228,12 +232,12 @@ points for the first trial. The review's open points were settled as recommended
   code opens in Android's own dialog, black modules on white with a four-module quiet zone, each module a whole number
   of pixels within 70 % of the screen's shorter side, drawn without scaling, and the full link beneath it; the dialog
   closes when the selected address, the gateway's run or the sharing changes.
-- The three programs' states stand in three columns, a word after a mark: a filled dot in the palette's green for
-  running or listening, in its red for recording, and a grey outline for every other state. The engine reads Starting
-  from Start until its state says running, for at most 15 s, then Running; the gateway reads Starting until it has given
-  the pages' address for this run, then Listening, and Ended where it has returned while the engine runs; the recorder
-  reads Idle, Starting, Ready or Recording. Under the gateway's state a small line gives the pages open while the
-  gateway runs, "no page open", "1 page open" or "N pages open", the user's suggestion: the gateway writes "page
+- The three programs' states stand in three columns, a word after a mark: a filled dot in the pages' dark-theme green
+  for running or listening, in its red for recording, and a grey outline for every other state. The engine reads
+  Starting from Start until its state says running, for at most 15 s, then Running; the gateway reads Starting until it
+  has given the pages' address for this run, then Listening, and Ended where it has returned while the engine runs; the
+  recorder reads Idle, Starting, Ready or Recording. Under the gateway's state a small line gives the pages open while
+  the gateway runs, "no page open", "1 page open" or "N pages open", the user's suggestion: the gateway writes "page
   connected (N open)" and "page disconnected (N open)" as a page comes or goes, each with the count itself, so the
   newest of those lines gives it and a line missed changes nothing for long. A page is a browser's tab or window of the
   pages, the phone's own browser included; programs that use the REST interface are not counted, and a page whose
