@@ -3868,3 +3868,10 @@ script, the numbers computed for the chapters, and their commits.
 | `plot_window_controls/edit_minimize_maximized.py` | `setMinimized` in `app.js` restores the layout first when the plot minimized is the maximized one, and `page_logic_check.js` checks it. | Historical |
 | `plot_window_controls/audit_entry.md` | The entry of ui_audit.md, as `commit_minimize_fix.py` puts it there. | Historical |
 | `plot_window_controls/commit_minimize_fix.py` | The fix, then the entry, the scripts and these rows, committed through temporary indexes. | Historical |
+
+## One build number for the packages and the pages (`build_number/`, plan Section 38.12)
+
+| Script | What it does | Output |
+|---|---|---|
+| `build_number/section38_12.md` | The text of plan Section 38.12, as `commit_section38_12.py` puts it into the plan. | Historical |
+| `build_number/commit_section38_12.py` | Section 38.12, the scripts and these rows, committed through a temporary index. | Historical |
