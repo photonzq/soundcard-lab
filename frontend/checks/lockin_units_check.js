@@ -720,9 +720,9 @@ console.log("the page run whole: replies by origin and kind");
     stateL({demod: APC}, {"lockin.messages.demod": 2});
     checkText("Auto phase cancelled while it waited: shown", text("li-msg"), APC);
     check("  in the caution colour (1 = yes)", /status-warning/.test(pageEls["li-msg"].className) ? 1 : 0, 1, 0);
-    const APOFF = "demodulator 1: refused: Auto phase needs the demodulator on; the phase offset stays";
+    const APOFF = "demodulator 1: refused: demodulator is off";
     stateL({demod: APOFF}, {"lockin.messages.demod": 2});
-    checkText("Auto phase for a demodulator that is off: the gateway's refusal shown", text("li-msg"), APOFF);
+    checkText("Auto phase for a demodulator that is off: the engine's refusal shown (plan 58.4)", text("li-msg"), APOFF);
     check("  in the error colour (1 = yes)", /status-error/.test(pageEls["li-msg"].className) ? 1 : 0, 1, 0);
     stateL({demod: "demodulator 2: Auto phase averaging the newest 10 time constants, 5 s left"},
            {"lockin.messages.demod": 2});

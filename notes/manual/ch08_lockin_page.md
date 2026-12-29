@@ -176,8 +176,9 @@ all ([@eq:li-autophase-wait]). While it waits, the reply line under the panel's 
 caution colour, for example "demodulator 1: Auto phase averaging the newest 10 time constants, 13 s left", and it
 clears when Auto phase applies and the Phase offset field takes the new value; "Auto phase cancelled: the filter
 started again" says that a break in the input or a change of the means started the filter again first. Set
-demodulator, Demodulator off or Restart cancels the wait. Auto phase for a demodulator that is off is refused, and its
-phase offset stays. In volts or pascals, θ after Auto phase reads the phase of the input's equaliser at that frequency.
+demodulator, Demodulator off or Restart cancels the wait. Auto phase, Demodulator off and Restart for a demodulator
+that is off are refused, "demodulator 1: refused: demodulator is off", and its phase offset stays. In volts or pascals,
+θ after Auto phase reads the phase of the input's equaliser at that frequency.
 
 The **±** buttons open a knob dialog for the frequency and the phase offset. A click on a digit, then + or −, steps it;
 Left and Right choose the digit, Up and Down step it, and the wheel steps the digit under the pointer. On a demodulator

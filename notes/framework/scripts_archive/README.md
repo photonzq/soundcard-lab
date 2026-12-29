@@ -3840,7 +3840,7 @@ script, the numbers computed for the chapters, and their commits.
 | `manual_chapters/ch08_screenshots.py` | Chapter 8's six pictures, taken live: an engine and a gateway of their own instance (7) in shared mode, tone 1 at 1000 Hz and -30 dBFS through the computer's own speaker, the offset measured with the page's Measure, three demodulators on the generator tone (inputs 1 and 2, and the second harmonic as a ratio), Auto phase, a headless Edge in the light theme; the page, the readout table, the strip chart with its statistics and its exported picture (`ScmCapture.take`), the Demodulator panel and the offset box. Arguments: the repository root, the release folder (bin/, web/) and an output folder; `--run` seconds after Auto phase. | Reusable |
 | `manual_chapters/commit_ch08_ch22.py` | The commit: Chapters 8 and 22, the six pictures (as bytes), their bibliography entries and source-map rows, the links from Chapters 5, 19 and 21, the manual's README, these scripts and these rows, through a temporary index. | Historical |
 
-## The Lock-in page's Auto phase line and statistics bubble (`lockin_reply_lines/`, plan Sections 58.1, 58.2 and 103.5)
+## The Lock-in page's Auto phase line and statistics bubble (`lockin_reply_lines/`, plan Sections 58.1 to 58.4 and 103.5)
 
 | Script | What it does | Output |
 |---|---|---|
@@ -3853,3 +3853,5 @@ script, the numbers computed for the chapters, and their commits.
 | `lockin_reply_lines/autophase_live_check.py` | Auto phase's reply lines tried live: an engine and a gateway of their own instance, the Lock-in page in a headless Edge, nothing played; demodulator 1 set with four poles of `--tau` s and Auto phase pressed at once (the line, its colour and the Phase offset field every half second), then Auto phase for the demodulator switched off. Arguments: the repository root and the release folder (bin/). | Reusable |
 | `lockin_reply_lines/section58_3.md` | The text of plan Section 58.3: option A tried live; the off demodulator's case of 58.1 read wrongly (the engine refuses it, "no such demodulator"); three ways on. | Historical |
 | `lockin_reply_lines/commit_section58_3.py` | Section 58.3, the live check and these rows, committed through a temporary index. | Historical |
+| `lockin_reply_lines/section58_4.md` | The text of plan Section 58.4, way (2) of 58.3 as built: the gateway's unreachable branch removed, the engine's refusal for a demodulator that is off worded "demodulator is off", the checks and the live run. | Historical |
+| `lockin_reply_lines/commit_section58_4.py` | Those changes, the subsection and these rows, committed through a temporary index. | Historical |

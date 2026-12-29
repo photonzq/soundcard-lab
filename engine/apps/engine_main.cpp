@@ -3962,16 +3962,20 @@ int main(int argc, char** argv) {
                 }
                 LockinBank* k = live_lockin(&live);
                 const int32_t j = static_cast<int32_t>(r->target);
+                // a demodulator of the bank that is off is refused by that name, as lockin_set_phase does, and a
+                // number beyond the bank as no such demodulator (framework_plan.md, Sections 58.3 and 58.4)
+                const char* missing =
+                    j >= 0 && j < static_cast<int32_t>(kMaxDemods) ? "demodulator is off" : "no such demodulator";
                 if (r->code == CMD_LOCKIN_RESET) {
                     // the target's filters only, or with -1 every filter and every PLL's lock (interfaces.md, 16.4)
                     const char* said = lockin_reset_command(k, j, k->next_index);
                     if (!said) {
-                        fail(r, &status, 2, "no such demodulator");
+                        fail(r, &status, 2, missing);
                         break;
                     }
                     reply(r, 0, said);
                 } else if (j < 0 || j >= static_cast<int32_t>(kMaxDemods) || !k->d[j].enabled) {
-                    fail(r, &status, 2, "no such demodulator");
+                    fail(r, &status, 2, missing);
                     break;
                 } else if (r->code == CMD_LOCKIN_OFF) {
                     lockin_demod_off(k, static_cast<uint32_t>(j));

@@ -262,9 +262,11 @@ number that the same equation, figure or table has in the design log, or a dash 
 - **Auto phase's waiting line** (`sec:lockin-page-phase`), fixed. The page's `reply` in `lockin.js` showed only texts
   that hold "refused: ", so that the line that the Auto phase button's title, I16.5 and P58 promise ("… Auto phase
   averaging the newest 10 time constants, N s left") never appeared. The user chose option A of P58.1: the page now
-  shows Auto phase's waiting and cancelled lines in the caution colour (P58.2), and the manual describes that. On the
-  same path, Auto phase for a demodulator that is off set its stored offset to 0 without a word; the gateway now
-  refuses it (case (ii) of P58.1) and the manual says so.
+  shows Auto phase's waiting and cancelled lines in the caution colour (P58.2, tried live in P58.3), and the manual
+  describes that. P58.1 also took Auto phase for a demodulator that is off to set its stored offset to 0; a live run
+  showed that the engine refuses it before its state is read (P58.3), so that it never did. The engine's refusal of
+  Auto phase, Off and Restart for a demodulator that is off now reads "demodulator is off" instead of "no such
+  demodulator" (P58.4), as the manual says.
 - **The statistics during settling** (`sec:lockin-page-stats`), fixed. The bubble `#li-stats-help` said that the
   outputs taken while the filter settles count, while the engine admits only settled outputs (`engine/src/lockin.cpp`,
   the statistics' push; I16.3, I8.4) and the page shows "-" while a demodulator settles (`showStats`). The bubble now
