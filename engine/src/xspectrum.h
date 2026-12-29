@@ -59,22 +59,23 @@ struct XSpectrum {
     uint64_t segments;
     uint64_t next_index;
     bool have_index;
-    // A segment holding a frame at or above `over` (FS) on either input is left out and counted in `rejected`
-    // (xspec_set_overload; 0, the default, leaves none out). last_over: the index of the newest such frame.
-    double over;
-    bool have_over;
-    uint64_t last_over;
-    uint64_t rejected;
-    // The equivalent count of independent segments of the linear mean (xspec_equivalent): rho_prefix[m] is
-    // sum_{j=1..m} rho(j hop), rho(s) = OC(s)^2 the square of the window's overlap correlation s frames apart, for
-    // m = 0 .. rho_terms, the hops at which two segments still overlap; segments a hop apart form a run, a break or a
-    // segment left out ends it; eq_den accumulates the count's denominator (xspectrum.cpp, xspec_feed).
-    double* rho_prefix;
-    uint32_t rho_terms;
-    uint64_t run_len;
-    bool have_last;
+    // The overload rule (xspec_set_overload): a segment in which either input reaches `over` is left out of the
+    // average, so that a clipped stretch of signal does not enter it.
+    double over;          // the overload level, FS; 0 (the default): no segment is left out
+    bool have_over;       // a frame at the overload level has been seen since the last clear
+    uint64_t last_over;   // the index of the newest such frame: a segment that holds it is left out
+    uint64_t rejected;    // the segments (or records) left out since the last clear
+    // The equivalent count (xspec_equivalent): what the linear mean of overlapping segments is worth in independent
+    // ones, M = m^2 / D (framework_plan.md, Eq. 578), for the SNR of the averaged estimate (Eq. 575). Two segments j
+    // hops apart share frames, and their powers correlate by rho(j hop) = OC(j hop)^2, OC being the window's overlap
+    // correlation (spectrum.h); segments one hop after another form a run, and a break, a jump of the index or a
+    // segment left out ends the run.
+    double* rho_prefix;   // rho_prefix[j] = rho(hop) + rho(2 hop) + ... + rho(j hop), j = 0 .. rho_terms
+    uint32_t rho_terms;   // the hops at which two segments still overlap, (nfft - 1) / hop
+    uint64_t run_len;     // the segments in the current run so far
+    bool have_last;       // a segment has been averaged in the current run (cleared by a break or a segment left out)
     uint64_t last_start;  // the newest segment averaged: its first frame's index (kept across a break)
-    double eq_den;
+    double eq_den;        // D, the count's denominator: each segment adds 1 + 2 rho_prefix[min(run_len, rho_terms)]
     uint64_t first_start;  // the first segment averaged since the last clear: its first frame's index
 };
 

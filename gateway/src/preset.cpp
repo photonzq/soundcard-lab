@@ -383,7 +383,10 @@ V sec_generator(D d, const State& st) {
         keys(d, o, p, {"margin_ms", "latency_ms", "gain_limit_db"});
         jset_val(d, s, "passthrough", o);
     }
-    jset_val(d, s, "fra_outputs", outputs_list(d, inum(st("/fra_out/outputs"), 1)));
+    // the FRA's outputs; an empty list when none is ticked, the FRA's external mode (framework_plan.md, Section 176.8),
+    // which outputs_list would write as "all", its meaning for a tone's mask 0
+    const int64_t fra_out = inum(st("/fra_out/outputs"), 1);
+    jset_val(d, s, "fra_outputs", fra_out == 0 ? yyjson_mut_arr(d) : outputs_list(d, fra_out));
     return s;
 }
 
@@ -1592,7 +1595,9 @@ private:
     void load_fra_outputs(yyjson_val* fo, const char* sec, int* set) {
         int64_t mask = 0;
         std::string why;
-        if (!outputs_mask(fo, &mask, &why) || mask == 0) {
+        // an empty list: no output ticked, the FRA's external mode (framework_plan.md, Section 176.8)
+        const bool none = fo != nullptr && yyjson_is_arr(fo) && yyjson_arr_size(fo) == 0;
+        if (!none && (!outputs_mask(fo, &mask, &why) || mask == 0)) {
             if (why.empty()) why = "the FRA's stimulus needs its outputs named";
             skip(sec, "the FRA's outputs skipped: " + why);
             return;

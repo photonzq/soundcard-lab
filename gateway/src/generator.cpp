@@ -1701,9 +1701,10 @@ bool gen_handle(const char* kind, const Msg* m) {
         double v = std::trunc(mnum(m, "mask", 0));
         double r = std::fmod(v, 4294967296.0);
         if (r < 0) r += 4294967296.0;
-        uint32_t mask = static_cast<uint32_t>(r);
-        if (mask) {
-            g_fra_outputs = mask;
+        // 0, no output ticked, is the FRA's external mode (framework_plan.md, Sections 176.8 to 176.10; interfaces.md,
+        // Section 13.14): the Stepped sine then runs free and plays nothing. A message without a mask changes nothing.
+        if (mhas(m, "mask")) {
+            g_fra_outputs = static_cast<uint32_t>(r);
             G->state_dirty = true;
         }
     } else if (std::strcmp(kind, "input") == 0) {

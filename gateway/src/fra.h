@@ -62,6 +62,8 @@ void fra_set_send_hook(void (*hook)(int target, int page, const std::string& tex
 // Test helpers: inject a synthetic stepped-sine or impulse result (as if read from the results mapping) and run one
 // synchronous poll pass (without spawning a thread).
 void fra_set_test_results(const Result* fra_res, const Result* impulse_res);
+// checks only: an external run's result (slot "xresponse") for the next poll_fra_body, as fra_set_test_results
+void fra_set_test_xresult(const Result* x_res);
 void fra_poll_once_for_check();
 void fra_set_impulse_for_check(const FraImpulse* imp);
 // A function the gate handler calls while its FFT runs with the lock released (null: none), so that a check can

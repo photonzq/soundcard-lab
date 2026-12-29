@@ -1533,6 +1533,135 @@ int main(int argc, char** argv) {
                        j.find("\"gate_error_deg\":[") != std::string::npos, true);
     }
 
+    // The FRA's external mode (framework_plan.md, Sections 176.8 to 176.10; interfaces.md, Section 13.14). With no
+    // output ticked, the shared mask 0 (a fra_outputs message now takes it): the Stepped sine runs free (code 70,
+    // iargs[1] bit 17 and no outputs, args[6] the delay); the External trigger takes the hits in iargs[0] bits 37 to 52
+    // and the window's time constant in args[7]; another impulse method is refused by name, no command sent. A result
+    // of the slot "xresponse" goes to the pages as a two-input stepped result of fifteen rows, the SNR in row 10 and the
+    // run's counts under "external", and a free run's status, `total` 0, reads as external, not as an alignment's.
+    // (The requests stay on one line each, as the other requests of this check.)
+    {
+        Msg om = {};
+        const std::string none = R"({"type":"fra_outputs","mask":0})";
+        if (msg_parse(none.data(), none.size(), &om)) {
+            gen_handle("fra_outputs", &om);
+            msg_free(&om);
+        }
+        check_num("external: a fra_outputs message takes the mask 0", static_cast<double>(gen_fra_outputs_mask()), 0.0,
+                  0.0);
+        g_cmds.clear();
+        g_sent.clear();
+        handle_json(R"({"type":"fra","action":"start","method":"stepped","low_hz":20,"high_hz":20000,"dbfs":-20,"settle_ms":50,"dwell_ms":100,"points":10,"output":0,"response":0,"reference":1,"delay_s":0.002})");
+        const bool one = g_cmds.size() == 1 && g_cmds[0].code == CMD_FRA_START;
+        check_bool("external, stepped with no output: one code 70", one, true);
+        check_num("external, stepped with no output: iargs[1] = bit 17 alone (no outputs)",
+                  one ? static_cast<double>(g_cmds[0].iargs[1]) : -1.0, 131072.0, 0.0);
+        check_num("external, stepped with no output: args[6], the delay (s)",
+                  one && g_cmds[0].args.size() > 6 ? g_cmds[0].args[6] : -1.0, 0.002, 0.0);
+        g_fake_status[0] = 42.0; g_fake_status[1] = 2.0; g_fake_status[2] = 5.0; g_fake_status[3] = 0.0;
+        g_fake_reply = "Averaging the inputs.";
+        g_sent.clear();
+        fra_poll_once_for_check();
+        bool external_kind = false, align_kind = false;
+        for (const auto& s : g_sent) {
+            if (s.second.find("\"type\":\"fra_status\"") == std::string::npos) continue;
+            external_kind = external_kind || s.second.find("\"kind\":\"external\"") != std::string::npos;
+            align_kind = align_kind || s.second.find("\"kind\":\"align\"") != std::string::npos;
+        }
+        check_bool("external: the free run's status, total 0, reads as external", external_kind, true);
+        check_bool("external: and not as an alignment's", align_kind, false);
+
+        Result syn_x = {};
+        syn_x.number = 1;
+        syn_x.h.kind = RES_XRESPONSE;
+        syn_x.h.channels = kXRows;
+        syn_x.h.points = 3;
+        syn_x.h.sample_rate = 48000.0;
+        syn_x.h.flags = RESF_PARTIAL;
+        XResponseResultInfo xinfo = {};
+        xinfo.run_id = 42;
+        xinfo.segments = 10;
+        xinfo.rejected = 1;
+        xinfo.breaks = 2;
+        xinfo.equivalent = 10.0 / 1.05;
+        xinfo.delay_frames = 96.0;
+        xinfo.nfft = 8192;
+        xinfo.hop = 4096;
+        xinfo.mode = 1;
+        xinfo.response_channel = 0;
+        xinfo.reference_channel = 1;
+        xinfo.first_bin = 4;
+        xinfo.low_hz = 20.0f;
+        xinfo.high_hz = 20000.0f;
+        std::memcpy(syn_x.raw_header + 152, &xinfo, sizeof(xinfo));
+        const std::vector<float> xv = {23.4375f, 29.296875f, 35.15625f,  // the bins' frequencies
+                                       -6.0f, -6.1f, -6.2f,  0.0f, -1.0f, -2.0f,  // H1
+                                       -5.9f, -6.0f, -6.1f,  0.0f, -1.0f, -2.0f,  // H2
+                                       0.99f, 0.98f, 0.97f,                         // the coherence
+                                       29.75f, 26.75f, 25.0f};                      // the SNR (dB)
+        syn_x.values.resize(xv.size() * sizeof(float));
+        std::memcpy(syn_x.values.data(), xv.data(), syn_x.values.size());
+        g_fake_status[1] = 3.0;  // complete: the run's last result goes out whatever the throttle
+        g_fake_reply = "Averaging stopped.";
+        fra_set_test_xresult(&syn_x);
+        fra_poll_once_for_check();
+        yyjson_doc* xd = yyjson_read(fra_result_json().data(), fra_result_json().size(), 0);
+        yyjson_val* xr = xd ? yyjson_doc_get_root(xd) : nullptr;
+        const auto rows = arr_2d(xr ? yyjson_obj_get(xr, "rows") : nullptr);
+        yyjson_val* ext = xr ? yyjson_obj_get(xr, "external") : nullptr;
+        const auto ext_num = [ext](const char* key) {
+            yyjson_val* v = ext ? yyjson_obj_get(ext, key) : nullptr;
+            return v && yyjson_is_num(v) ? yyjson_get_num(v) : kNaN;
+        };
+        check_num("external result: fifteen rows, as a stepped run's", static_cast<double>(rows.size()), 15.0, 0.0);
+        if (rows.size() == 15) {
+            check_vec("external result: row 0, the bins' frequencies", rows[0], {23.4375, 29.296875, 35.15625}, 0.0);
+            check_vec("external result: row 3, H2's gain", rows[3], {-5.9f, -6.0f, -6.1f}, 1e-6);
+            check_vec("external result: row 5, the coherence", rows[5], {0.99f, 0.98f, 0.97f}, 1e-6);
+            check_vec("external result: row 10, the SNR", rows[10], {29.75, 26.75, 25.0}, 0.0);
+            check_vec("external result: row 6, no distortion (null)", rows[6], {kNaN, kNaN, kNaN}, 0.0);
+            check_vec("external result: row 13, no H_r (null)", rows[13], {kNaN, kNaN, kNaN}, 0.0);
+        }
+        check_str("external result: method", xr ? std::string(yyjson_get_str(yyjson_obj_get(xr, "method"))) : "",
+                  "stepped");
+        check_num("external result: no output (-1)", xr ? yyjson_get_num(yyjson_obj_get(xr, "output")) : kNaN, -1.0,
+                  0.0);
+        check_num("external result: the reference input", xr ? yyjson_get_num(yyjson_obj_get(xr, "reference")) : kNaN,
+                  1.0, 0.0);
+        check_num("external result: mode 1, running free", ext_num("mode"), 1.0, 0.0);
+        check_num("external result: segments", ext_num("segments"), 10.0, 0.0);
+        check_num("external result: equivalent count", ext_num("equivalent"), 10.0 / 1.05, 1e-12);
+        check_num("external result: rejected", ext_num("rejected"), 1.0, 0.0);
+        check_num("external result: breaks", ext_num("breaks"), 2.0, 0.0);
+        check_num("external result: the delay, 96 frames at 48 kHz (s)", ext_num("delay_s"), 0.002, 1e-15);
+        check_num("external result: the bins' spacing (Hz)", ext_num("bin_hz"), 48000.0 / 8192.0, 1e-12);
+        check_bool("external result: partial, as published",
+                   xr && yyjson_is_true(yyjson_obj_get(xr, "partial")), true);
+        if (xd) yyjson_doc_free(xd);
+
+        g_cmds.clear();
+        g_sent.clear();
+        handle_json(R"({"type":"fra","action":"start","method":"impulse","low_hz":20,"high_hz":2000,"dbfs":0,"sweep_s":10,"tail_s":1,"trigger_level":0.1,"excitation":6,"order":15,"output":0,"response":0,"reference":1,"hits":5,"tau_w_s":0.25})");
+        const bool hit = g_cmds.size() == 1 && g_cmds[0].code == CMD_FRA_SWEEP_START;
+        check_bool("external, External trigger with no output: one code 73", hit, true);
+        check_num("external, External trigger: the hits in iargs[0] bits 37 to 52",
+                  hit ? static_cast<double>((g_cmds[0].iargs[0] >> 37) & 0xFFFF) : -1.0, 5.0, 0.0);
+        check_num("external, External trigger: args[7], the window's time constant (s)",
+                  hit && g_cmds[0].args.size() > 7 ? g_cmds[0].args[7] : -1.0, 0.25, 0.0);
+        check_num("external, External trigger: iargs[1], no outputs",
+                  hit ? static_cast<double>(g_cmds[0].iargs[1]) : -1.0, 0.0, 0.0);
+        g_cmds.clear();
+        g_sent.clear();
+        handle_json(R"({"type":"fra","action":"start","method":"impulse","low_hz":20,"high_hz":2000,"dbfs":-18,"sweep_s":2,"tail_s":1,"trigger_level":0.1,"excitation":0,"order":15,"output":0,"response":0,"reference":-1})");
+        check_num("external, a log sweep with no output: refused, no command", static_cast<double>(g_cmds.size()), 0.0,
+                  0.0);
+        check_bool("external, a log sweep with no output: the reply names the cause",
+                   !g_sent.empty() && g_sent.back().second.find("No output is ticked") != std::string::npos, true);
+        gen_set_fra_outputs_mask(1);
+        g_fake_status[0] = 7.0; g_fake_status[1] = 3.0; g_fake_status[2] = 3.0; g_fake_status[3] = 3.0;
+        g_fake_reply = "Measurement complete.";
+    }
+
     gw_unlock();
     yyjson_doc_free(doc);
     std::printf("%d checks, %d failed\n", g_count, g_failed);

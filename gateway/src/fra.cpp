@@ -66,6 +66,16 @@ void fra_table_clear() {
     g_table_sent_s = -1e300;
 }
 
+// The FRA's external mode (framework_plan.md, Sections 176.9 and 176.10; interfaces.md, Section 13.14), runs that play
+// nothing: running free (code 70 with kFraFreeRunBit) or the External trigger averaged over hits (code 73 with a hit
+// count). Their results come from the slot "xresponse" (slot 14), read at every poll (g_x_number: the number of the
+// result read last). g_x_run is the newest external run this gateway started or whose result it read: a free run's
+// status has `total` 0, as it has no end, which would otherwise read as an alignment's (Section 13.5).
+constexpr uint64_t kFraFreeRunBit = 1ull << 17;  // layout.py, FRA_FREE_RUN_BIT: code 70 iargs[1]
+uint64_t g_x_number = 0;
+int64_t g_x_run = -1;
+double g_x_sent_s = -1e300;  // when an external run's partial result was last sent (the throttle in x_result)
+
 // The delay alignment the engine keeps for stepped runs without a reference input (framework_plan.md, Section 89;
 // interfaces.md, Section 13.5): read with code 79 when the FRA's phase changes, after Align delay and forget, and
 // when a stream reopens (g_align_streams), and sent to the FRA view as fra_align when it changed.
@@ -97,6 +107,7 @@ void (*g_send_hook)(int target, int page, const std::string& text) = nullptr;
 bool g_test_mode = false;
 const Result* g_test_fra = nullptr;
 const Result* g_test_imp = nullptr;
+const Result* g_test_x = nullptr;  // an external run's result (x_result)
 
 void emit_view(const std::string& text) {
     if (g_send_hook) g_send_hook(1, 0, text);
@@ -208,6 +219,85 @@ void query_align() {
     }
 }
 
+// A result of the external mode (slot "xresponse"; interfaces.md, Section 13.14) to the pages as a fra_result: the
+// table of a two-input stepped run, one column per bin of the band, its seven rows in their places among the stepped
+// table's fifteen (the frequency, H1's and H2's gain and phase, the coherence, and the SNR in row 10; the distortion,
+// drive, mark and H_r rows empty), with what the run met under "external". The input filter's and the calibration's
+// corrections are applied as to a stepped run's table. While the run goes, a result is sent at most every 2.5e-4 s per
+// bin, as a large stepped table is (Table 405 of plan Section 176.9); the run's last result, `ended`, always. False
+// when the throttle held it back: the caller reads the slot again at the next poll, so that a run's last result,
+// published while its status still read as measuring, is not lost.
+bool x_result(const Result& res, bool ended) {
+    XResponseResultInfo info = {};
+    std::memcpy(&info, res.raw_header + 152, sizeof(info));
+    if (info.run_id > 0) g_x_run = std::max(g_x_run, static_cast<int64_t>(info.run_id));
+    const uint32_t npts = res.h.points, nrows = res.h.channels;
+    if (nrows < kXRows || res.values.size() < static_cast<size_t>(nrows) * npts * sizeof(float)) return true;
+    const bool partial = (res.h.flags & RESF_PARTIAL) != 0;
+    const double now_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (partial && !ended && now_s - g_x_sent_s < 2.5e-4 * static_cast<double>(npts)) return false;
+    g_x_sent_s = now_s;
+    // the slot's rows in the stepped table's places (results_layout.h, kFraRows and RES_XRESPONSE)
+    static constexpr uint32_t kPlace[kXRows] = {0, 1, 2, 3, 4, 5, 10};
+    std::vector<std::vector<double>> rows(kFraRows, std::vector<double>(npts, kNaN));
+    const float* vals = res.f32();
+    for (uint32_t r = 0; r < kXRows; ++r)
+        for (uint32_t c = 0; c < npts; ++c) rows[kPlace[r]][c] = static_cast<double>(vals[size_t{r} * npts + c]);
+    const bool filtered = (res.h.flags & RESF_FILTERED) != 0;
+    const int response = static_cast<int>(info.response_channel);
+    if (filtered) fra_unfilter(&rows, response, info.reference_channel, false);
+    if (g_cal && g_cal->fra_correct) g_cal->fra_correct(&rows, response, info.reference_channel, filtered);
+    const double fs = res.h.sample_rate, nfft = info.nfft > 0 ? info.nfft : 1.0;
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "type", "fra_result");
+    jset_int(d, o, "run", static_cast<int64_t>(info.run_id));
+    jset_str(d, o, "method", "stepped");
+    jset_null(d, o, "level_dbfs");  // nothing was played
+    jset_num(d, o, "settle_ms", 0.0);
+    // a segment's or a record's length, in place of a step's dwell
+    jset_num(d, o, "dwell_ms", 1000.0 * nfft / fs);
+    jset_num(d, o, "dwell_max_ms", 1000.0 * nfft / fs);
+    jset_num(d, o, "offset_frames", 0.0);
+    jset_num(d, o, "sample_rate", fs);
+    jset_int(d, o, "output", -1);  // no output
+    jset_int(d, o, "response", response);
+    jset_int(d, o, "reference", info.reference_channel);
+    jset_bool(d, o, "normalized", false);
+    yyjson_mut_val* x = yyjson_mut_obj(d);
+    jset_int(d, x, "mode", info.mode);  // 1 running free, 2 a record per hit
+    jset_int(d, x, "segments", static_cast<int64_t>(info.segments));
+    jset_num(d, x, "equivalent", info.equivalent);
+    jset_int(d, x, "rejected", static_cast<int64_t>(info.rejected));
+    jset_int(d, x, "breaks", static_cast<int64_t>(info.breaks));
+    jset_int(d, x, "missed", static_cast<int64_t>(info.missed));
+    jset_int(d, x, "nfft", info.nfft);
+    jset_int(d, x, "hop", info.hop);
+    jset_num(d, x, "bin_hz", fs / nfft);
+    jset_num(d, x, "delay_s", fs > 0.0 ? info.delay_frames / fs : 0.0);
+    jset_num(d, x, "tau_w_s", info.tau_w_s);
+    jset_int(d, x, "hits", info.hits);
+    jset_num(d, x, "low_hz", info.low_hz);
+    jset_num(d, x, "high_hz", info.high_hz);
+    jset_val(d, o, "external", x);
+    yyjson_mut_val* jrows = yyjson_mut_arr(d);
+    for (const auto& row : rows) {
+        yyjson_mut_val* jr = yyjson_mut_arr(d);
+        for (double v : row) {
+            if (std::isfinite(v)) yyjson_mut_arr_append(jr, yyjson_mut_real(d, v));
+            else yyjson_mut_arr_append(jr, yyjson_mut_null(d));
+        }
+        yyjson_mut_arr_append(jrows, jr);
+    }
+    jset_val(d, o, "rows", jrows);
+    jset_bool(d, o, "filtered", filtered);
+    if (partial) jset_bool(d, o, "partial", true);
+    g_result_json = json_text(d, o);
+    yyjson_mut_doc_free(d);
+    emit_view(g_result_json);
+    return true;
+}
+
 // One poll pass (gateway.py, _poll_fra). Runs with G->mu held; releases G->mu across gw_cmd.
 void poll_fra_body() {
     g_polling = true;
@@ -238,7 +328,10 @@ void poll_fra_body() {
         jset_str(d, o, "type", "fra_status");
         jset_int(d, o, "run", run);
         if (impedance_started_run(run)) jset_str(d, o, "origin", "impedance");  // ui_audit.md, ACT-1
-        if (run > 0 && total == 0) jset_str(d, o, "kind", "align");  // code 79's alignment counts no steps (13.5)
+        // an external run (Section 13.14): running free, `done` counts the segments averaged and `total` is 0; per
+        // hit, the hits averaged of `total`. Else code 79's alignment, which counts no steps (13.5).
+        if (run > 0 && run == g_x_run) jset_str(d, o, "kind", "external");
+        else if (run > 0 && total == 0) jset_str(d, o, "kind", "align");
         jset_str(d, o, "phase", phase_s);
         jset_int(d, o, "done", done);
         jset_int(d, o, "total", total);
@@ -410,6 +503,24 @@ void poll_fra_body() {
         }
     }
 
+    // the external mode's result (Section 13.14): every newer one, the last of an ended run sent whatever its age
+    Result local_x = {};
+    const Result* x_res = nullptr;
+    if (g_test_mode) {
+        if (g_test_x != nullptr && g_test_x->number > g_x_number) {
+            x_res = g_test_x;
+            g_test_x = nullptr;
+        }
+    } else if (mapping != nullptr && results_slot(mapping, "xresponse") != nullptr &&
+               results_read_slot(mapping, "xresponse", g_x_number, &local_x)) {
+        x_res = &local_x;
+    }
+    if (x_res != nullptr) {
+        // idle, complete, cancelled or failed (kFraStates): the run has ended, and its last result goes out now
+        const bool ended = phase_i == 0 || phase_i == 3 || phase_i == 4 || phase_i == 5;
+        if (x_result(*x_res, ended)) g_x_number = x_res->number;
+    }
+
     Result local_imp = {};
     const Result* imp_res = nullptr;
     if (g_test_mode) {
@@ -474,7 +585,7 @@ void poll_fra_body() {
     if (g_status_json != status_json) {
         g_status_json = status_json;
         // an alignment's status reaches the Sweeps page too, whose Align delay may have started it (Section 89.7)
-        if (run > 0 && total == 0) emit_align_views(g_status_json);
+        if (run > 0 && total == 0 && run != g_x_run) emit_align_views(g_status_json);
         else emit_view(g_status_json);
         impedance_on_fra_status(g_status_json);
     }
@@ -546,6 +657,11 @@ void fra_set_test_results(const Result* fra_res, const Result* impulse_res) {
     g_test_imp = impulse_res;
 }
 
+void fra_set_test_xresult(const Result* x_res) {
+    g_test_mode = true;
+    g_test_x = x_res;
+}
+
 void fra_poll_once_for_check() { poll_fra_body(); }
 
 void fra_set_gate_hook_for_check(void (*hook)()) { g_gate_unlocked_hook = hook; }
@@ -613,6 +729,10 @@ void fra_init() {
     g_test_mode = false;
     g_test_fra = nullptr;
     g_test_imp = nullptr;
+    g_test_x = nullptr;
+    g_x_number = 0;
+    g_x_run = -1;
+    g_x_sent_s = -1e300;
     g_align_dirty = true;
     g_align_json.clear();
     g_align_streams.clear();
@@ -659,6 +779,8 @@ void fra_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
 
 void fra_results_closed() {
     g_result_number = 0;
+    g_x_number = 0;  // the external mode's slot went with the mapping (Section 13.14)
+    g_x_run = -1;
     g_result_json.clear();
     fra_table_clear();
     g_impulse_number = 0;
@@ -1112,6 +1234,19 @@ bool fra_handle(const char* kind, const Msg* m) {
         } else {
             ok_args = parse_int_arg(mget(m, "points"), &a0);
         }
+        // The External trigger (excitation 6) averaged over hits (framework_plan.md, Sections 176.3 and 176.9;
+        // interfaces.md, Section 13.14): `hits`, how many hits to average, 1 (absent: the single hit and its impulse)
+        // to 65535, in iargs[0] bits 37 to 52; and `tau_w_s`, the time constant in seconds of the exponential window
+        // that weights the response of each hit from the trigger on (0: none), in args[7] in place of the sweep's
+        // order, which the External trigger does not use.
+        const bool external = swept && mnum(m, "excitation", 0.0) == 6.0;
+        int64_t hits = 1;
+        if (external) {
+            if (yyjson_val* hv = mget(m, "hits")) ok_args = ok_args && parse_int_arg(hv, &hits);
+            ok_args = ok_args && hits >= 1 && hits <= 0xFFFF;
+            if (ok_args) a0 |= hits << 37;
+            args[7] = mnum(m, "tau_w_s", 0.0);
+        }
         ok_args = ok_args && parse_int_arg(mget(m, "output"), &out_ch) &&
                   parse_int_arg(mget(m, "response"), &resp_ch) &&
                   parse_int_arg(mget(m, "reference"), &ref_ch);
@@ -1126,12 +1261,24 @@ bool fra_handle(const char* kind, const Msg* m) {
             else if (mo != 0) mask = static_cast<uint64_t>(mo) & 0xFFFFFFFFull;
         }
         mask &= 0xFFFFFFFFull;
-        if (ok_args && mask == 0) ok_args = false;
+        // No output ticked (framework_plan.md, Sections 176.8 to 176.10): the Stepped sine runs free, averaging the two
+        // inputs, with `delay_s`, the response's lag behind the reference in seconds, in args[6]; the External trigger
+        // plays nothing anyway; the other impulse methods would have nothing to play on.
+        const bool no_output = mask == 0;
+        const bool free_run = !swept && no_output;
+        if (free_run) args.push_back(mnum(m, "delay_s", 0.0));
+        // the runs whose results come from the slot "xresponse" (x_result)
+        const bool x_start = free_run || (external && hits >= 2);
 
         if (!ok_args) {
             reply.status = -1;
             reply.result_code = -1;
             std::snprintf(reply.reply, sizeof(reply.reply), "Invalid measurement settings.");
+        } else if (swept && no_output && !external) {
+            reply.status = -1;
+            reply.result_code = -1;
+            std::snprintf(reply.reply, sizeof(reply.reply), "%s",
+                          "No output is ticked: use the Stepped sine or External trigger.");
         } else if (!refine_ok) {
             reply.status = -1;
             reply.result_code = -1;
@@ -1141,13 +1288,15 @@ bool fra_handle(const char* kind, const Msg* m) {
             reply.result_code = -1;
             std::snprintf(reply.reply, sizeof(reply.reply), "Invalid auto level settings.");
         } else {
-            uint32_t lowest = 0;
-            uint64_t tmp = mask;
-            while ((tmp & 1ull) == 0) {
-                tmp >>= 1;
-                ++lowest;
+            // the outputs in bits 32 to 63 and the lowest of them in bits 0 to 7; none for a run that plays nothing,
+            // the free run marked by kFraFreeRunBit
+            uint64_t packed = 0;
+            if (mask != 0) {
+                uint32_t lowest = 0;
+                while ((mask >> lowest & 1ull) == 0) ++lowest;
+                packed = (mask << 32) | static_cast<uint64_t>(lowest);
             }
-            uint64_t packed = (mask << 32) | static_cast<uint64_t>(lowest);
+            if (free_run) packed |= kFraFreeRunBit;
             yyjson_val* fv = mget(m, "filtered");
             const bool want_filtered = (fv != nullptr && yyjson_is_true(fv)) && filter_active();
             filter_set_fra_filtered(want_filtered);
@@ -1161,7 +1310,7 @@ bool fra_handle(const char* kind, const Msg* m) {
             // code 22 right before the start, which takes it; the run's level is then the start's (the drive of its
             // first point), the level field showing Auto (framework_plan.md, Section 143.7)
             bool before_ok = true;  // codes 22 and 89, each sent only when asked for, accepted
-            if (!swept && autolevel.on) {
+            if (!swept && !free_run && autolevel.on) {
                 args[2] = autolevel.start_dbfs;
                 reply = gw_cmd_v(CMD_FRA_AUTO_LEVEL, 0,
                                  {autolevel.target_dbfs, autolevel.band_db, autolevel.ceiling_dbfs,
@@ -1173,7 +1322,7 @@ bool fra_handle(const char* kind, const Msg* m) {
                     std::snprintf(reply.reply, sizeof(reply.reply), "This engine has no auto level.");
             }
             // code 89 right before the start, which takes it (an engine without it refuses a refining start)
-            if (before_ok && !swept && refine.on) {
+            if (before_ok && !swept && !free_run && refine.on) {
                 const int64_t flags = 1 | (refine.phase ? 2 : 0) | (refine.trend ? 4 : 0);
                 reply = gw_cmd_v(CMD_FRA_REFINE, 0, {refine.threshold_db, refine.finest, refine.k, refine.phase_deg},
                                  {flags, refine.cap, 0, 0}, "", 2.0);
@@ -1182,6 +1331,8 @@ bool fra_handle(const char* kind, const Msg* m) {
                     std::snprintf(reply.reply, sizeof(reply.reply), "This engine has no refinement.");
             }
             if (before_ok) reply = gw_cmd_v(swept ? CMD_FRA_SWEEP_START : CMD_FRA_START, 0, args, iargs, "", 2.0);
+            // an external run's status and results are the slot "xresponse"'s (x_result), its status not an alignment's
+            if (before_ok && x_start && cmd_ok(&reply)) g_x_run = static_cast<int64_t>(reply.results[0]);
             G->state_dirty = true;
         }
     } else if (action == "align") {
