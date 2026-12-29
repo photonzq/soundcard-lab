@@ -232,7 +232,12 @@ points for the first trial. The review's open points were settled as recommended
   running or listening, in its red for recording, and a grey outline for every other state. The engine reads Starting
   from Start until its state says running, for at most 15 s, then Running; the gateway reads Starting until it has given
   the pages' address for this run, then Listening, and Ended where it has returned while the engine runs; the recorder
-  reads Idle, Starting, Ready or Recording.
+  reads Idle, Starting, Ready or Recording. Under the gateway's state a small line gives the pages open while the
+  gateway runs, "no page open", "1 page open" or "N pages open", the user's suggestion: the gateway writes "page
+  connected (N open)" and "page disconnected (N open)" as a page comes or goes, each with the count itself, so the
+  newest of those lines gives it and a line missed changes nothing for long. A page is a browser's tab or window of the
+  pages, the phone's own browser included; programs that use the REST interface are not counted, and a page whose
+  computer went away without closing it counts until the gateway's connection to it ends.
 - Start and Stop share the width, 48 dp high, Android's own buttons. Stop greys the sharing at once and shows "-
   Stopping -" in the large block until both programs have ended (the review's point 3).
 - The network and the port are fields while stopped and a locked summary in the same room while running, so nothing

@@ -8419,6 +8419,11 @@ and 159.26):
   when a stream opens. The engine's device list gives AAudio's default devices as accepting exclusive mode, with no
   format or rate known before a stream opens.
 - A mode is sent without a device, as on Windows, so that the device in use stays.
+- The Android app reads these lines of the gateway's console to fill its main screen
+  (android/src/scm/app/MainActivity.java), so their wording stays in step with it: the addresses printed at start (`open
+  http://...`, `on the network: ...`, Section 8.9), the mDNS lines (`mDNS: "NAME" is announced on the network`, `...;
+  announced as "NAME"`, Section 27.8), and the page lines `page connected (N open)` and `page disconnected (N open)`,
+  which carry the number of pages open, the REST interface's not counted.
 - The main page's Input panel speaks of Android's processing where it speaks of Windows' on Windows: "Mode: Shared,
   raw. Android's processing is bypassed.", "Mode: Shared. Android processes this input; the device also offers Shared,
   raw." and "Mode: Exclusive. Android does not process the input." Android lists no effects, so the lines about
