@@ -399,6 +399,69 @@ def taken_instance_case(title, root, log_dir):
     check("  no engine or gateway of the package is left running", not left, str(left))
 
 
+def resource(module, name, kind):
+    """A resource's bytes (FindResourceW, LoadResource, LockResource), or None when the module has none of that name."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.FindResourceW.restype = wintypes.HANDLE
+    k32.FindResourceW.argtypes = (wintypes.HMODULE, wintypes.LPVOID, wintypes.LPVOID)
+    k32.SizeofResource.restype = wintypes.DWORD
+    k32.SizeofResource.argtypes = (wintypes.HMODULE, wintypes.HANDLE)
+    k32.LoadResource.restype = wintypes.HANDLE
+    k32.LoadResource.argtypes = (wintypes.HMODULE, wintypes.HANDLE)
+    k32.LockResource.restype = ctypes.c_void_p
+    k32.LockResource.argtypes = (wintypes.HANDLE,)
+    found = k32.FindResourceW(module, ctypes.c_void_p(name), ctypes.c_void_p(kind))
+    if not found:
+        return None
+    size = k32.SizeofResource(module, found)
+    return ctypes.string_at(k32.LockResource(k32.LoadResource(module, found)), size)
+
+
+def icon_case(root):
+    """The programs' icons (framework_plan.md, Section 177): each program's icon group 1 (RT_GROUP_ICON) lists the
+    sizes of its icon file in packaging/icons, and each of its images (RT_ICON) equals that file's; fft_wisdom, a tool
+    the launcher runs, has none. The check reads the icon files of the repository it lies in."""
+    import struct
+    print("1a. The programs' icons")
+    icons = Path(__file__).resolve().parent / "icons"
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.LoadLibraryExW.restype = wintypes.HMODULE
+    k32.LoadLibraryExW.argtypes = (wintypes.LPCWSTR, wintypes.HANDLE, wintypes.DWORD)
+    k32.FreeLibrary.argtypes = (wintypes.HMODULE,)
+    datafile = 0x2 | 0x20   # LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE: nothing of it runs
+    for exe, ico in (("soundcardlab.exe", "soundcardlab.ico"), ("bin/engine.exe", "engine.ico"),
+                     ("bin/gateway.exe", "gateway.ico"), ("bin/recorder.exe", "recorder.ico"),
+                     ("bin/fft_wisdom.exe", None)):
+        module = k32.LoadLibraryExW(str(root / exe), None, datafile)
+        if not module:
+            check(f"{exe} opens as a data file", False, f"error {ctypes.get_last_error()}")
+            continue
+        try:
+            group = resource(module, 1, 14)                  # RT_GROUP_ICON
+            if ico is None:
+                check(f"{exe} has no icon", group is None)
+                continue
+            data = (icons / ico).read_bytes()
+            count = struct.unpack_from("<H", data, 4)[0]
+            images = []
+            for i in range(count):
+                w, h, _, _, _, _, size, offset = struct.unpack_from("<BBBBHHII", data, 6 + 16 * i)
+                images.append(((w or 256, h or 256), data[offset:offset + size]))
+            if group is None:
+                check(f"{exe} carries an icon", False, "no icon group 1")
+                continue
+            n = struct.unpack_from("<H", group, 4)[0]
+            same, sizes = n == count, []
+            for i in range(n):
+                w, h, _, _, _, _, size, rid = struct.unpack_from("<BBBBHHIH", group, 6 + 14 * i)
+                sizes.append(w or 256)
+                image = resource(module, rid, 3)             # RT_ICON
+                same = same and i < count and image == images[i][1]
+            check(f"{exe} carries {ico}: the same {count} images", same,
+                  "sizes " + ", ".join(str(s) for s in sizes))
+        finally:
+            k32.FreeLibrary(module)
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("archive")
@@ -437,6 +500,7 @@ def main():
           (root / "licenses" / "soundcardlab-LICENSE.txt").is_file())
     v = subprocess.run([str(root / "soundcardlab.exe"), "--version"], capture_output=True, text=True).stdout.strip()
     check("soundcardlab.exe --version names the package's version", v == (root / "VERSION").read_text().strip(), v)
+    icon_case(root)
 
 
     # fft_wisdom measures the FFT lengths this computer lacks before the launcher starts the engine (plan Section 98):

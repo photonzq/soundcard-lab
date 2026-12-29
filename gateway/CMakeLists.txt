@@ -263,11 +263,16 @@ endif()
 
 add_executable(gateway src/main.cpp)
 target_link_libraries(gateway PRIVATE gateway_lib)
+# the programs' icons, the drawing with a G and an R on Windows (packaging/make_icons.py; framework_plan.md,
+# Section 177)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../packaging/app_icon.cmake")
+scm_icon_resource(gateway gateway.ico)
 
 target_sources(gateway_lib PRIVATE recorder/recorder_core.cpp recorder/trigger_events.cpp)
 target_include_directories(gateway_lib PUBLIC recorder)
 add_executable(recorder recorder/recorder_main.cpp)
 target_link_libraries(recorder PRIVATE gateway_lib)
+scm_icon_resource(recorder recorder.ico)
 if(WIN32)
     target_link_libraries(recorder PRIVATE shell32)
 endif()

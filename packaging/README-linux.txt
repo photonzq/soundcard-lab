@@ -75,6 +75,13 @@ Starting
   ./soundcardlab --engine-arg --help    passes an option to the engine (bin/engine --help lists them)
   ./soundcardlab --help                 all options
 
+The application menu (once per folder)
+  ./install-desktop-entry.sh adds soundcardlab to the desktop's application menu for this user, with its icon.
+  The entry starts ./soundcardlab of this folder in a terminal, where its messages show and Ctrl+C stops it. The
+  script writes only into the home folder (~/.local/share/applications and ~/.local/share/icons) and needs no
+  administrator. The entry names this folder: run the script again after moving the folder.
+  ./install-desktop-entry.sh --remove takes the entry and the icon out again.
+
 Opening the page from another device
   Other computers and phones on the network open the page at http://<this computer's address>:8765/; the gateway
   prints these addresses when it starts (a firewall such as ufw may need port 8765 opened). The gateway asks for no

@@ -459,6 +459,46 @@ def browser_case(title, exe, root, port, log_path, how):
     shutil.rmtree(stub_dir, ignore_errors=True)
 
 
+def desktop_exec(path):
+    """A path as the Exec key of a desktop entry writes it: \\ " ` $ escaped by a backslash (the specification's quoting
+    of arguments), then every backslash doubled (its escaping of string values), % written as %%."""
+    quoted = "".join("\\" + c if c in '\\"`$' else c for c in path)
+    return quoted.replace("\\", "\\\\").replace("%", "%%")
+
+
+def menu_entry_case(root):
+    """The menu entry (framework_plan.md, Section 177): install-desktop-entry.sh run with XDG_DATA_HOME set to a folder
+    of its own writes the entry, whose Exec names this folder's launcher in double quotes (the folder's path holds a
+    space and a letter beyond ASCII), and the icon equal to the package's; desktop-file-validate, where it is
+    installed, finds nothing wrong with the entry; --remove takes both out."""
+    print("1a. The application menu (install-desktop-entry.sh)")
+    data = Path(tempfile.mkdtemp(prefix="scm-menu-"))
+    env = dict(os.environ, XDG_DATA_HOME=str(data))
+    r = subprocess.run([str(root / "install-desktop-entry.sh")], capture_output=True, text=True, env=env)
+    check("the script ends with exit code 0", r.returncode == 0, (r.stderr or r.stdout).strip()[-200:])
+    entry = data / "applications" / "soundcardlab.desktop"
+    icon = data / "icons" / "hicolor" / "scalable" / "apps" / "soundcardlab.svg"
+    text = entry.read_text(encoding="utf-8") if entry.is_file() else ""
+    exe = str((root / "soundcardlab").resolve())
+    want = 'Exec="' + desktop_exec(exe) + '"'
+    got = next((line for line in text.splitlines() if line.startswith("Exec=")), "no Exec line")
+    check("the entry starts this folder's launcher", got == want, got)
+    for line in ("Icon=soundcardlab", "Terminal=true", "Type=Application"):
+        check(f"the entry says {line}", line in text.splitlines())
+    check("the icon is the package's share/soundcardlab.svg",
+          icon.is_file() and icon.read_bytes() == (root / "share" / "soundcardlab.svg").read_bytes())
+    if shutil.which("desktop-file-validate"):
+        v = subprocess.run(["desktop-file-validate", str(entry)], capture_output=True, text=True)
+        check("desktop-file-validate finds nothing wrong with the entry", v.returncode == 0 and not v.stdout.strip(),
+              (v.stdout + v.stderr).strip() or "nothing printed")
+    else:
+        print("  (desktop-file-validate is not installed here: the entry is not validated; package "
+              "desktop-file-utils)")
+    r = subprocess.run([str(root / "install-desktop-entry.sh"), "--remove"], capture_output=True, text=True, env=env)
+    check("--remove ends with exit code 0 and takes the entry and the icon out",
+          r.returncode == 0 and not entry.exists() and not icon.exists(), (r.stderr or r.stdout).strip()[-200:])
+    shutil.rmtree(data, ignore_errors=True)
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("archive")
@@ -485,10 +525,13 @@ def main():
                 "licenses/SciPy-LICENSE.txt", "licenses/FFTW-COPYING.txt", "licenses/FFTW-COPYRIGHT.txt",
                 "licenses/zlib-ng-LICENSE.md", "licenses/turbo-colormap-LICENSE.txt",
                 # the same texts for the pages, ".md" named ".txt" (framework_plan.md, Section 166.8)
-                "web/licenses/index.html", "web/licenses/README.txt", "web/licenses/CivetWeb-LICENSE.txt"):
+                "web/licenses/index.html", "web/licenses/README.txt", "web/licenses/CivetWeb-LICENSE.txt",
+                # the menu entry's icon and script (framework_plan.md, Section 177)
+                "share/soundcardlab.svg", "install-desktop-entry.sh"):
         check(f"{rel} is there", (root / rel).is_file())
     for rel in ("soundcardlab", "bin/engine", "bin/gateway", "bin/recorder", "bin/fft_wisdom"):
         check(f"{rel} is executable", os.access(root / rel, os.X_OK))
+    check("install-desktop-entry.sh is executable", os.access(root / "install-desktop-entry.sh", os.X_OK))
     check("the program's own licence is there (licenses/soundcardlab-LICENSE.txt)",
           (root / "licenses" / "soundcardlab-LICENSE.txt").is_file())
     v = subprocess.run([str(root / "soundcardlab"), "--version"], capture_output=True, text=True).stdout.strip()
@@ -497,6 +540,7 @@ def main():
         deps = subprocess.run(["ldd", str(root / rel)], capture_output=True, text=True).stdout
         bad = [l.split()[0] for l in deps.splitlines() if "libstdc++" in l or "libhdf5" in l or "libz.so" in l]
         check(f"{rel} needs no libstdc++, HDF5 or zlib library on the system", not bad, ", ".join(bad))
+    menu_entry_case(root)
 
 
     # fft_wisdom measures the FFT lengths this computer lacks before the launcher starts the engine (plan Section 98):
