@@ -149,3 +149,56 @@ select both drawable XML files and save the result over `frontend/web/favicon.ic
 the 16, 24, 32, 48, 64 and 128 px entries. The gateway serves the file at `/favicon.ico` on all
 platforms. The Android build compiles `android/res` with AAPT2 and packages the same browser icon
 with the measurement pages.
+
+## Review before building
+
+The proposal was read against the code on `android-port` (ede9b99d) and `main`, and the encoder it names was
+fetched and read, before any of it is built. What the code already does, what the proposal still needs settled, and
+the encoder's facts follow.
+
+**Already in the code.** Several behaviours that the proposal asks for exist and need only be kept.
+
+- The gateway tries the next port when one is busy, up to 16 (`port_tries`, `gateway/src/main.cpp`), and the app's
+  large block and copy take the port from the gateway's own line, never from the saved port, so the right-hand example
+  of 8766 is what the app would show today.
+- The previous run's addresses and announced name are cleared when the gateway's run changes (`pageAddresses`,
+  `announced` in `MainActivity.java`), and 127.0.0.1 is shown only where no other address exists (plan Section 159.42).
+- The gateway lists no link-local IPv6 address (`gateway/src/net_addresses.cpp`, the scope test of the netlink list),
+  so the exclusion asked for under "Sharing a URL" holds already.
+- IPv6 is enabled for every network and this phone only, disabled and unticked for one interface, and a disabled
+  tickbox writes no saved value (`followIpv6`, plan Section 159.37). It turns on, its default, whenever the choice
+  changes to one that takes IPv6, rather than returning to the value saved before; the proposal's wording allows
+  either, and the user chose the default on.
+- The console keeps the reader's place when scrolled back and follows new lines only while at the end (`show`), and
+  the recorder's state already reads ready, recording or starting (`recorderText`).
+
+**To settle before building.**
+
+1. *The look.* The proposal styles the screen: a charcoal page and settings panel from the pages' dark palette, 8 dp and
+   5 to 6 dp corner radii, a blue Start and a red Stop, and coloured console tags. The app now draws Android's own views
+   in the device's dark theme (`Theme.DeviceDefault`), restyled only where the user asked (the white address). The
+   restrained alternative keeps the theme's own buttons, switches and backgrounds, and uses colour only to label states:
+   the status indicators, the recording dot and the console tags. Which of the two is the user's choice.
+2. *Which address is shared.* With several lines in the large block, the line to share has to be chosen. A tap on a
+   line could select it, marked as selected, with Copy URL and QR acting on the selected line and the first network
+   address selected at the start; the long press keeps copying its own line.
+3. *Stopping.* The proposal invalidates sharing as soon as shutdown begins. The activity shows the addresses until the
+   gateway's state says it has ended, which takes up to 5 s at Stop; a flag set when Stop is pressed, cleared when both
+   programs have ended, would grey the sharing actions at once.
+4. *The console's expand symbol.* What expanding does is not stated: the console taking the whole screen, with the
+   address and the buttons hidden until it is collapsed again, is one reading.
+5. *Landscape.* The activity handles rotation itself (`android:configChanges` holds orientation and screen size), so it
+   is not recreated on a turn; a two-pane landscape layout needs the activity to rebuild or re-parent its views in
+   `onConfigurationChanged`. The portrait screen can be built first and landscape after a phone trial.
+
+**The encoder.** Project Nayuki's QR Code generator, release v1.8.0, is the latest tag (commit 720f62bd). Its Java
+sources carry the MIT licence in each file's header, and the full text stands at the end of its Readme. The app needs
+four of them, `QrCode.java`, `QrSegment.java`, `BitBuffer.java` and `DataTooLongException.java` (1322 lines), which use
+only `java.util` and `java.nio.charset` and compile at Java 8, the level `build_apk.sh` uses; `module-info.java` needs
+Java 9 and is left out, and `QrSegmentAdvanced.java` (kanji and optimal segmentation) is not needed. The branch after
+the tag changes the Java code twice: a documentation word, and a simpler computation of the alignment patterns' spacing
+that gives the same result, so the release suffices. `QrCode.encodeText(url, QrCode.Ecc.MEDIUM)` picks the smallest
+version that fits and raises the error correction within it where room is left. The plan for the build: the four files
+unchanged under `android/third_party/qrcodegen/`, with the licence text and a note of the release, the tag's commit and
+the archive's SHA-256; `build_apk.sh` compiling that folder beside `android/src`; and the licence added to the
+Android licences that `packaging/web_licenses.cmake` writes, with its entry in the pages' README.
