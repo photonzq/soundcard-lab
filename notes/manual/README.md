@@ -11,8 +11,8 @@ it is; the history of each feature, the designs not chosen and the checks stay i
 - `chNN_name.md`: one file per chapter, named by its number in the outline's table of contents, so that the files sort
   in the book's order. Chapter 5 (the main page) and its theory chapters, 19 (the spectrum) and 21 (distortion and
   noise), are the first written (choice M11a); Chapter 8 (the Lock-in page) and its theory chapter, 22 (the lock-in),
-  follow, then Chapter 9 (the FRA page) with its theory chapters, 23 (the frequency response) and 24 (the curve fit of
-  poles and zeros).
+  follow, then Chapter 9 (the FRA page) with its theory chapters, 23 (the frequency response), 24 (the curve fit of
+  poles and zeros) and 25 (room acoustics and speech intelligibility).
 - `references.bib`: the sources the chapters cite, in BibTeX.
 - `source_map.md`: Appendix E, each manual section against the design log's sections and equations, the interface
   note's sections and the information bubbles it was compiled from, so that a change to a note shows which section of

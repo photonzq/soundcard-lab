@@ -480,3 +480,101 @@
   publisher = {Van Nostrand},
   year      = {1945}
 }
+
+% [AC1]; the standard's text was not read: the start at -20 dB, the ranges of EDT, T20 and T30 and the clarity
+% parameters as the design log's Section 47 and the gateway's room_acoustics.cpp take them
+@misc{iso3382_1,
+  author       = {{ISO}},
+  title        = {Acoustics -- Measurement of room acoustic parameters -- Part 1: Performance spaces},
+  howpublished = {ISO 3382-1:2009},
+  year         = {2009}
+}
+
+% [AC2]; the standard's text was not read: time-reversed octave filtering and B T >= 4 as Section 47 takes them
+@misc{iso3382_2,
+  author       = {{ISO}},
+  title        = {Acoustics -- Measurement of room acoustic parameters -- Part 2: Reverberation time in ordinary rooms},
+  howpublished = {ISO 3382-2:2008},
+  year         = {2008}
+}
+
+% [GF2]; the standard's text was not read: the base-10 octaves as python-acoustics implements them
+@misc{iec61260,
+  author       = {{IEC}},
+  title        = {Electroacoustics -- Octave-band and fractional-octave-band filters -- Part 1: Specifications},
+  howpublished = {IEC 61260-1:2014},
+  year         = {2014}
+}
+
+% Section 106; the standard's text was not read: its steps and constants as the AIJ benchmark A-21 prints them
+@misc{iec60268_16,
+  author       = {{IEC}},
+  title        = {Sound system equipment -- Part 16: Objective rating of speech intelligibility by speech
+                  transmission index},
+  howpublished = {IEC 60268-16:2020, edition 5},
+  year         = {2020}
+}
+
+% [AC3]; not read here: cited for the backward integration, without a locator
+@article{schroeder1965,
+  author  = {Schroeder, M. R.},
+  title   = {New Method of Measuring Reverberation Time},
+  journal = {The Journal of the Acoustical Society of America},
+  volume  = {37},
+  number  = {3},
+  pages   = {409--412},
+  year    = {1965},
+  doi     = {10.1121/1.1909343}
+}
+
+% [AC4]; not read here, and it has no DOI: cited for the iteration, whose steps the gateway takes as pyrato
+% implements them
+@article{lundeby1995,
+  author  = {Lundeby, A. and Vigran, T. E. and Bietz, H. and Vorl{\"a}nder, M.},
+  title   = {Uncertainties of Measurements in Room Acoustics},
+  journal = {Acustica},
+  volume  = {81},
+  number  = {4},
+  pages   = {344--355},
+  year    = {1995}
+}
+
+% Cited by the gateway's room parameters (gateway/src/room_acoustics.cpp) for the open implementation of Lundeby's
+% iteration and Schroeder's curve it follows with other settings
+@misc{pyrato,
+  author       = {{pyfar}},
+  title        = {pyrato v1.1.0: room acoustics in Python},
+  howpublished = {MIT licence},
+  url          = {https://github.com/pyfar/pyrato/tree/v1.1.0}
+}
+
+% Section 106 [AIJ benchmark A-21]: the Steps 1 to 18 and Tables A.1 to A.4, read again for the manual
+@misc{aij_a21,
+  author       = {{Architectural Institute of Japan}},
+  title        = {Benchmark Problems for Acoustical Parameters, Basic: {A-21}, Speech Transmission Index},
+  howpublished = {Calculation procedure complying with IEC 60268-16:2020 edition 5},
+  url          = {https://news-sv.aij.or.jp/kankyo/s24/benchmark/a21/a21.html}
+}
+
+% Sections 106 and 109: the cross-check of the STI; the program's code cites its source file's lines
+@misc{matlab_sti,
+  author       = {{MathWorks}},
+  title        = {speechTransmissionIndex},
+  howpublished = {Audio Toolbox, MATLAB R2026a},
+  year         = {2026}
+}
+
+% [M6], Section 122: the help pages read again for the manual
+@misc{rew_waterfall,
+  author       = {Mulcahy, J.},
+  title        = {{REW} help: Waterfall Graph},
+  howpublished = {Room EQ Wizard documentation},
+  url          = {https://www.roomeqwizard.com/help/help_en-GB/html/graph_waterfall.html}
+}
+
+@misc{rew_csd,
+  author       = {Mulcahy, J.},
+  title        = {{REW} help: Spectral Decay Graph},
+  howpublished = {Room EQ Wizard documentation},
+  url          = {https://www.roomeqwizard.com/help/help_en-GB/html/graph_csd.html}
+}

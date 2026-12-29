@@ -347,15 +347,16 @@ taper of 1 ms, Phase relative to peak ticked, and its line, a gate of 55 ms that
 **Room acoustics** gives, for an impulse measured in a room, the decay parameters of the broadband response and of the
 octave bands from 63 Hz to 8 kHz inside the band measured: EDT, T20 and T30 in seconds, the curvature, the clarity C50
 and C80, the definition D50 and the centre time Ts, with the impulse-to-noise ratio INR, and a note where a parameter
-lacks the INR it needs ("INR under 35 dB: no T20") or where a band is too narrow for its decay. A click on a row shows
+lacks the INR it needs ("INR under 35 dB: no T20") or where a band is too narrow for its decay; [@sec:room-params]
+derives them and [@sec:room-scatter] says how far one measurement of them can be trusted. A click on a row shows
 its band's energy decay curve, as does the panel's list **Energy decay (Schroeder) curve**. **Decay…** opens the
 **Decay views**: a sliding window over the impulse, the cumulative spectral decay or the burst decay, with the Case
-Room, for a room's modes, or Speaker, for a loudspeaker's drive units.
+Room, for a room's modes, or Speaker, for a loudspeaker's drive units ([@sec:decay-views]).
 
 **Speech intelligibility (STI)** gives the speech transmission index from the impulse response by IEC 60268-16's
 indirect method, for each octave from 125 Hz to 8 kHz and in all, with "response alone", the index the impulse alone
-allows. The levels of the speech and the background noise at the listener lower it, and **Levels…** sets them in four
-steps:
+allows ([@sec:sti]). The levels of the speech and the background noise at the listener lower it, and **Levels…** sets
+them in four steps:
 
 1. Measure the impulse response on this page with the impulse method, the microphone at the listener and the sweep
    from 89 Hz or lower to 11.22 kHz or higher, the edges of the octaves from 125 Hz to 8 kHz.

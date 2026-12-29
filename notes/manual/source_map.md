@@ -798,3 +798,168 @@ held; the others rest on the file and line given. Each is fixed in the chapter.
 - **A locator that differs.** The design log cites Richardson and Formenti at Eqs. (16) to (22), pp. 8 and 9, and
   `pz_fit.h` at Figs. 12 to 14 and Eqs. (16) to (18), pp. 7 and 8, of the same copy; the manual cites the paper
   without a locator.
+
+## Chapter 25, room acoustics and speech intelligibility
+
+### Sections
+
+| Manual section | Design log | Interface note | Code |
+|---|---|---|---|
+| `sec:room-sti`, the chapter | P47, P106, P109, P122, P125 | I13.4, I13.6, I13.10 | `gateway/src/room_acoustics.cpp`, `sti.cpp`, `sti_levels.cpp`, `decay_views.cpp` |
+| `sec:room-params`, the room parameters | P47 (Eqs. 174 to 177, Table 91), P109 (Eq. 445, Table 263) | I13.4 | `room_acoustics.cpp` (`room_acoustics`, `octave_sos`, `lundeby`, `room_band`, `decay_time`) |
+| `sec:room-scatter`, how far one measurement can be trusted | P47 (Eqs. 233 to 236, Tables 110 and 111, Figure 154) | — | `scripts_archive/room_acoustics_stats.cpp`, `room_tolerance_numbers.py`; `gateway/checks/room_acoustics_check.cpp` |
+| `sec:decay-views`, decay views | P122 (Eqs. 479 to 486, Tables 304 to 306, Figure 374) | I13.10 | `decay_views.cpp`, `frontend/web/fra_decay.js` |
+| `sec:sti`, the speech transmission index | P106 (Eqs. 433 to 439, Tables 248 to 253, Figure 325), P109 (Tables 261 and 262, Figure 337), P125 (Eqs. 489 to 491, Tables 311 and 312) | I13.6 | `sti.cpp`, `sti.h`, `sti_levels.cpp`, `engine/src/generator.cpp` (`gen_add_sti_speech_noise`) |
+
+### Equations
+
+| Manual label | Design log | Manual label | Design log |
+|---|---|---|---|
+| `eq:room-octave` | Eq. 174 | `eq:decay-width` | Eq. 484 |
+| `eq:room-backward` | Eq. 445 | `eq:decay-period` | Eq. 485 |
+| `eq:room-end-test` | — (P47, Lundeby's step 3; `lundeby`) | `eq:decay-rate` | Eq. 486 |
+| `eq:room-tail` | Eq. 175 | `eq:sti-mod` | — (P106.1; `sti_mod_hz`) |
+| `eq:room-schroeder` | Eq. 176 | `eq:sti-mtf` | Eq. 433 |
+| `eq:room-t60` | — (P47; `decay_time`) | `eq:sti-mtf-decay` | — (P106.7's closed form, derived here) |
+| `eq:room-clarity` | Eq. 177 | `eq:sti-filter` | Eq. 437 |
+| `eq:room-scatter` | Eq. 233 | `eq:sti-noise` | Eq. 434 |
+| `eq:room-jensen` | Eq. 234 | `eq:sti-hearing` | Eq. 435 |
+| `eq:room-bias` | Eq. 235 | `eq:sti-masking` | — (Table A.2; `sti_masking_slope_db`) |
+| `eq:room-tolerance` | Eq. 236 | `eq:sti-ti` | Eq. 436, its first line |
+| `eq:decay-tone` | Eq. 479 | `eq:sti-index` | Eq. 436, its second line |
+| `eq:decay-window` | Eq. 481 | `eq:sti-level` | — (P106.10; `StiBandMeter`) |
+| `eq:decay-csd` | Eq. 480 | `eq:sti-testnoise` | Eq. 438 |
+| `eq:decay-parseval` | Eq. 482 | `eq:sti-noise-spread` | Eq. 439 |
+| `eq:decay-burst` | Eq. 483 | `eq:sti-level-scatter` | Eq. 489 |
+| | | `eq:sti-snr-scatter` | Eq. 490 |
+| | | `eq:sti-index-scatter` | Eq. 491 |
+
+### Figures and tables
+
+| Manual label | Design log | File |
+|---|---|---|
+| `fig:room-stats` | Figure 154 (P47) | `../framework/figures/framework_room_stats.png` |
+| `fig:decay-example` | Figure 374 (P122.1) | `../framework/figures/framework_decay_example.png` |
+| `fig:sti-built` | Figure 325 (P106.10) | `../framework/figures/framework_sti_built.png` |
+| `fig:sti-calibration` | Figure 313 (P106.4) | `../framework/figures/framework_sti_calibration.png` |
+| `fig:sti-cross` | Figure 337 (P109) | `../framework/figures/framework_sti_cross_diff.png` |
+| `tbl:room-gates` | — (P47; `room_band`) | — |
+| `tbl:room-scatter` | Table 110 (P47), the bias over ISO's range only | — |
+| `tbl:decay-cases` | Table 305, P122.7 and P122.8 | — |
+| `tbl:sti-constants` | Tables A.1, A.3 and A.4 as A-21 prints them (`kStiAlpha`, `kStiBeta`, `kStiThresholdDb`, `kStiSpeechDb`) | — |
+| `tbl:sti-needs` | Table 248 (P106.1) | — |
+| `tbl:sti-level-scatter` | Table 311 (P125.3) | — |
+
+### The sources
+
+- **Read again for the manual.** A-21's page, its Steps 1 to 18 and Tables A.1 to A.4, which agree with the constants
+  of `sti.cpp`; REW's help pages Waterfall Graph and Spectral Decay Graph (`help_en-GB`); ARTA's manual, §6.5,
+  pp. 118 and 119, rendered and read. `ch25_numbers.py` recomputes every number the chapter substitutes (145 checks,
+  none off).
+- **Not read.** ISO 3382-1, ISO 3382-2, IEC 61260-1 and IEC 60268-16, as the design log says of each: the chapter
+  cites them for what the design log and the code take from them, through A-21, pyrato and MATLAB. Schroeder (1965)
+  and Lundeby and others (1995) are cited for their methods without a locator; the steps of Lundeby's iteration are
+  the program's, which follow pyrato's implementation with other settings, as `room_acoustics.cpp` records.
+  pyrato and MATLAB's `speechTransmissionIndex.m` are cited as the code's comments cite them.
+
+### Where the manual departs from the design log
+
+- **The resolution of a decay view.** REW's help says only that the overall width, left side plus right side, sets
+  each slice's resolution; $1/(T_r + T_w)$ is the program's reading of it, which P122 attributes to REW.
+- **The cap at 1.** `sti_index` caps the STI at 1, since a weak octave between strong ones can lift the sum to 1.036;
+  neither the design log nor I13.6 says so, and the manual gives it from the code.
+- **The noise taken from the speech.** The code subtracts the noise from the speech only when both are measured, and
+  takes speech measured beside a noise from elsewhere as the speech alone, with a note; the manual says so, as I13.6
+  says "with both measured".
+- **What the checks are.** P47's Eq. 232, the normal values of the check's synthetic rooms, and Table 111, the checks'
+  tolerances before and after, document the program's own checks and stay in the design log; Eq. 236 appears as the
+  error a mean over $N$ positions can be expected to keep.
+- **Two values rounded otherwise.** P125.4's text gives the factor $\sqrt{g^2 + (g - 1)^2}$ at 3 dB as 2.243 and the
+  bound for 10 dB over 1 s as 0.004, where its Table 312 has 2.242 and 0.0035; the manual gives 2.2425 and 0.0035, as
+  `ch25_numbers.py` computes them.
+- **A-21's cross-references.** A-21's Step 9 refers to Table A.3 for the masking slope and its Step 12 to Table A.2
+  for the threshold; the formulas and values are those of Table A.2 and Table A.3, as the manual names them. A-21
+  prints 6.3 Hz as 5.3 Hz among the modulation frequencies; the program takes the exact $10^{n/10}$ Hz.
+
+### What the review against the code found
+
+A read-only review compared every statement about the program with the code; about 120 held, and each finding below
+was checked again in the code before it was acted on.
+
+- **Corrected: the external trigger's band.** The draft said an external trigger states no band, so 20 Hz to
+  $0.45 f_s$ is taken. `fra_run.cpp` refuses an external-trigger run without Start and Stop and stores both, so every
+  method's band is its Start to Stop; the fallback applies only to an impulse without a valid band.
+- **Corrected: a record that has not reached the noise.** The draft said the end-of-record test leaves the record
+  whole. It only clears `reached`: the truncation and the tail stay as found ("Only a note", the code's comment). Only
+  a crossing past the record's end, or before its start, leaves the record whole, with the tail taken from the line at
+  the record's end; the chapter now gives the cases.
+- **Corrected: the decay views' levels.** The draft said every quantity of the chapter is free of the response's gain;
+  the decay views give levels in dB of it, a unit impulse reading 0 dB.
+- **Added: Lundeby's other stops.** The first fit with fewer than three blocks or a line that does not fall stops the
+  iteration with the record whole and no tail; the passes also stop, keeping the last crossing, with fewer than four
+  blocks or a late fit of fewer than three blocks or one that does not fall. $B T_h$ is held at 1 or more, so the
+  end-of-record bound is at most 18.4 dB.
+- **Added: the STI's octaves without an INR.** Only octaves that the room parameters analysed, wholly inside the band,
+  carry an INR; at rates up to 24 933 Hz the 8 kHz octave is always partly outside the band.
+- **Corrected: the levels' refusals.** Speech less than 0.1 dB above the noise in any octave refuses the levels as a
+  whole, the note naming the first such octave, and the panel reads "STI not given"; any mixture of units is refused,
+  not only a measured level beside a typed one; the note on measured speech applies whenever the noise is not
+  measured; a recording's levels go through the response input's calibration, with their note.
+- **Corrected: three quotations.** "partly outside the band measured (octave … to … Hz)", the full note on levels in
+  dB re full scale, and the panel's own "masking and the threshold left out" are quoted as the code writes them, and
+  the STI's "No STI" messages for the analysed part are added.
+- **Corrected: the test noise's band.** The draft said the row's band must hold the seven octaves; nothing enforces
+  it: an octave partly inside gets its whole Table A.4 power on its bins there, and one outside stays silent.
+- **Corrected: the test noise's scatter.** The draft gave 0.031 dB (Eq. 439) and 0.0096 dB (P125.3's simulation)
+  for the same quantity without saying why; Eq. 439 treats the leftover part of a period as random noise and
+  overstates it, which the chapter now says, with the random noise's 0.146 dB beside the filter's 0.141 dB.
+- **Corrected: the decay views' equations.** The sliding window's and the CSD's windows are now written with the
+  delay counted from the peak $t_0$, as the text and `decay_views.cpp` count it; the CSD's width is
+  $T_r + T_w - \tau$; Parseval's relation holds exactly only for a rectangular left edge and a right end past the
+  response, which the program's Hann and Tukey sides make approximate.
+- **Made explicit: the zeros' energy.** The STI keeps the energy in the zeros at its own times, the room parameters
+  add it to the start's sample.
+- **Not changed: runtime results.** The scatter table's EDT and $T_{20}$ columns, the bias constant and the checks'
+  and MATLAB's results are the design log's measurements, which reading code cannot check; the $T_{30}$ columns and
+  the clarity bounds agree with `room_acoustics_check.cpp`.
+
+### Program text and behaviour found while writing, for the user to decide
+
+- **Stale text about the external trigger's band.** `room_acoustics.cpp` (the band's comment) and `sti.cpp` (likewise)
+  say that an external trigger states no band, and I13.4 says the band defaults to 20 Hz to $0.45 f_s$ "as for
+  external trigger"; the engine now refuses an external-trigger run without Start and Stop and passes both on.
+- **Stale comments on Lundeby's fits.** `room_acoustics.cpp`'s comments say the first fit ends at the first block
+  within 10 dB of the noise and the late fit at the first within 5 dB; the code's fits stop before those blocks, as the
+  chapter says.
+- **A misleading refusal.** A speech-spectrum noise row whose band holds none of the seven octaves is refused with "no
+  room for another source" (`gen_commands.cpp`, after `gen_add_sti_speech_noise` returns $-1$), which names the
+  wrong cause.
+- **The cap at 1 is undocumented.** `sti_index` caps the STI at 1, which neither the design log nor I13.6 states.
+
+### What the review against the notes and the sources found
+
+A second read-only review checked every number, derivation, table cell and citation against the design log, the
+interfaces note, A-21's page, REW's two help pages and ARTA's pages 118 and 119; about 220 numbers, 32 of 33
+derivation steps, every cell of the six tables and 34 of 39 citations held. Each finding was checked again before it
+was acted on.
+
+- **Corrected: the STI's bound.** The draft said the STI moves by at most $\alpha_k$ per unit of $\mathrm{MTI}_k$
+  "since the redundancy terms subtract", which bounds the derivative from above only. Its magnitude passes $\alpha_k$
+  when an octave's MTI lies below its neighbours' by $(4\alpha_k/(\beta_{k-1} + \beta_k))^2$, 9.7 at 250 Hz and 16 to
+  454 elsewhere; the chapter now gives the derivative and the condition, as P125.4 does not.
+- **Corrected: the bias's cause.** The range set on the measured curve explains most of the bias, not all of it: the
+  fixed range's $c = 0.42$ still lies about $0.2/(BT)$ above Jensen's term, a remainder P47 has not traced.
+- **Corrected: attributions.** ISO 3382-2 is cited for $B T \ge 4$ only, the choice of $T_{20}$ or EDT being the
+  program's; the modulation transfer is cited to A-21's Step 3 without Schroeder's name, which A-21 does not give;
+  REW's help finds the CSD "often more useful" for drive units, whose later response can be noisy; the table's
+  caption ties only the 100 ms rise time to room resonances; the calibration offsets of A-21 are MATLAB's results,
+  against its 0.3120; and the response alone of A-21, 0.3541, and its STI with the levels, 0.3115, are the program's.
+- **Removed: REW's import.** The sentence that REW imports no decay data but computes its views from the program's
+  WAV cited the CSD page, which says nothing of importing, and stated as fact what P122.7 records as not tried.
+- **Corrected: wording.** The tolerance's chance is at most $6.3 \times 10^{-5}$ for a Gaussian scatter; the
+  clarity values' bounds are the broadband tolerances, without "in proportion"; the sliding window's right side is
+  flat to three quarters of $T_w$; the default speech level is at the listener, the level A-21 sets at 1 m from the
+  talker; the test noise's 0.0096 dB is a simulation of random-phase lines from 60 to 260 Hz; the attenuations are
+  given at twice the centre and at the next base-10 centre; the example figure's window is 100 ms and 400 ms; and
+  $27.288/20 = 1.3644$.
+- **Confirmed: the fixes of the first review,** which reached the text while this review read it.
