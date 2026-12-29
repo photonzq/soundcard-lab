@@ -176,3 +176,46 @@ number that the same equation, figure or table has in the design log, or a dash 
   cites Eq. 1 for the general form and the code's citations for the full-scale form.
 - **Not yet linked.** The frequency-response page's synchronised sweep and the lock-in are named but not referred to by
   label; the references follow when their chapters are written.
+
+## Chapter 5, the main page
+
+### Sections
+
+| Manual section | Design log | Interface note | Code and bubbles |
+|---|---|---|---|
+| `sec:main-page`, the page and where its settings live | P63.7, P86.14 | I8 | `frontend/web/index.html`, `app.js` (`showState`, `VIEW_IDS`, `sendView`, `followView`), `header.js`, `gateway/src/main_page.cpp`, `gateway/src/processing.cpp` (`scope_init`, `spectrogram_init`), `gateway/src/measure.h` |
+| `sec:main-page-plots`, the plots and what they share | P170.6, P170.7 | I9.8, I9.15 | `plot.js` (`zoomButtons`), `app.js` (`setOpen`, `writeReadout`, `staleReason`), `capture.js` |
+| `sec:main-page-display`, the Display panel | P68 | — | `plot.js` (`channelTicks`, `freqAxisOf`, `fitFreqLists`), `units.js` (`SYSTEMS`), `save.js`; bubbles `#f-range-about`, `#units-about` |
+| `sec:main-page-scope`, the scope | P52.1 to P52.4, P81, P155.10, P155.11 | I9.13, I11.1, I11.4, I24 | `app.js` (`triggerFields`, `scopeLevelMarks`, `showScopeAverage`, `persistCount`, `scopeCursor`); bubbles `#sdraw-help`, `#savg-help`, `#persist-help` |
+| `sec:main-page-spectrum`, the spectrum | P51.2, P51.3, P52.3, P60, P63.7, P84.4, P85, P96, P101.2, P101.4, P132.4, P172 | I8.7, I9.16, I11.2, I11.3, I14 | `app.js` (`updateSpecInfo`, `showReadout`, `vectorOptions`, `crossFields`, `showBandPower`, `bgUi`, `bgBottom`, `specCsvLink`), `fftdialog.js`, `bgsub.js`; bubbles `#spec-scale-help`, `#fft-about`, `#avg-help`, `#avg-reject-help`, `#cross-help`, `#band-help`, `#rta-help`, `#bg-about` |
+| `sec:main-page-spectrogram`, the spectrogram | P51.4, P96.6, P156.7 to P156.10, P162.3, P162.6, P172.8 | I8.7, I9.14, I9.16 | `app.js` (`drawSpectrogram`, `sgReset`, `drawSlices`, `sgCursor`, `wfBg`), `settings.js`, `display.js`; bubbles `#sg-cmap-about`, `#sg-laxis-help`, `#sg-slices-help` |
+| `sec:main-page-measurements`, the measurements | P21, P51.5, P68, P87, P96.11, P96.12 | I18, I18.1 | `app.js` (`showMeasurements`, `intermodRows`, `jtestRows`, `jtestMessage`, `setForJtest`, `drawJtestMarks`), `gateway/src/measure.cpp`; bubbles `#m-wave-help`, `#m-spec-help`, `#m-jtest-help` |
+| `sec:main-page-sources`, the tone generator and the signal sources | P123, P124 | I8.1, I8.6, I8.8, I9.11 | `app.js` (`sendTone`, `setOutputs`, `kindFields`, `pulseFields`, `startSource`, `sourceText`), `plot.js` (`sourceLevelLabel`, `mtTones`), `index.html` (the sources' `data-kind`); bubbles `#knob-about`, `#src-level-help` |
+| `sec:main-page-io`, the Engine, Events, Input and Output panels | P78 | I8.12 | `app.js` (`streamText`, `showProcessing`, `showInputLevels`, `showInputClips`, `volumeText`), `index.html` (the dialog "Gain and microphone"); bubbles `#engine-about`, `#filt-about`, `#zero-runs-about`, `#out-volume-about`, `#ic-kinds` |
+| `sec:main-page-procedures`, measurements step by step | P21, P52, P60, P81.4, P85.6, P101.4, P123.5, P156.7, P172.1 | I14.1, I18, I18.1 | — |
+| `sec:main-page-pitfalls`, what spoils a measurement | P51.2, P52.2 (Eq. 214), P63.1, P101.4 (Eq. 406), P155.2, P155.9, P156.7, P162.3, P172.1, P172.5 | I14.1, I18 | — |
+
+`tbl:main-page-rows` has no counterpart in the design log; it gathers I18 and the bubble `#m-spec-help`.
+
+### Where the manual departs from the notes
+
+- **The page's README is behind the page.** `frontend/README.md` gives the time span up to 1 s (the page offers 10 s),
+  fewer FFT lengths, windows and overlaps, spectrogram lengths of 256 to 16 384 points (the page offers 16 to
+  1 048 576), a DC row, an rms row and harmonics 2 to 5 in the measurements (the page has neither row and counts nine
+  harmonics), device lists in the Input and Output panels (now in the Settings dialog), "Hold" (now "Hold plots"), and
+  the 7-term window alone for noise (I18 adds HFT144D). The manual follows the page.
+- **The 3D window and the background.** The bubble `#bg-about` and the README say that the 3D window keeps the raw
+  levels. The code (`wfBg`), P172.8 and I9.16 subtract its rows while the spectrogram's subtraction is on; the manual
+  follows the code, and the bubble and the README need the same change.
+- **Smaller differences in the notes.** I8.7's quoted spectrogram heading differs from the text that the code writes;
+  I8.3 lists ten page links where the page has eleven, with Correlation; P60.2 calls the spectrum's Units the page's
+  own, while P86.14 keeps it in the gateway too; P51.1's correlation forms in the cross box moved to the Correlation
+  page (P145.9); P155.1's Draw list was replaced by that of P155.10 and P155.11; and P172.3's proposed switch
+  "Background" was built as "Bkg".
+- **Not stated by any source, and so left out.** The Auto trigger mode's time-out, and why the spectrogram's window
+  list leaves out the 7-term Blackman–Harris window.
+- **Labels whose meaning is in doubt.** The source field "Starting phase (degrees)" is named without explaining it,
+  since I8.6 defines a wave's phase at the output stream's frame 0. The source line "By the engine" is described as
+  naming whose results the figures are read from, since the gateway computes the figures (I18, P104.4).
+- **Screenshots still to come.** Choice M6c gives Part II screenshots, taken by a headless-Edge script in the light
+  theme (M12a). Chapter 5 has none yet, since taking them needs the program running.

@@ -3830,3 +3830,5 @@ script, the numbers computed for the chapters, and their commits.
 | `manual_chapters/commit_ch19.py` | The commit: Chapter 19, the manual folder's README, bibliography, source map and `metadata.yaml`, these scripts and these rows, through a temporary index. | Historical |
 | `manual_chapters/ch21_floor_hft144d.py` | The THD+N floor that the analysis sets for a pure tone through HFT144D, for Chapter 21's table of floors, with the design log's estimator (`distortion_floor.py`), checked first against Table 32's rows for the rectangular and the 7-term windows. | Current |
 | `manual_chapters/commit_ch21.py` | The commit: Chapter 21, its bibliography entries and source-map rows, its script and these rows, through a temporary index. | Historical |
+| `manual_chapters/commit_ch05.py` | The commit: Chapter 5, the main page, its source-map rows, the script that made this one and these rows, through a temporary index. | Historical |
+| `manual_chapters/make_commit_ch05.py` | How `commit_ch05.py` was made from `commit_ch21.py`, as run. | Historical |
