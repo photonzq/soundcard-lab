@@ -46,9 +46,10 @@ The chapters are pandoc Markdown (choice M1c), built into one book of four parts
 
 The build needs pandoc with the pandoc-crossref filter built for the same version of pandoc (`pandoc-crossref --version`
 names it; the chapters are built with pandoc 3.15 and pandoc-crossref 0.3.27) and, for the PDF, a TeX distribution with
-XeLaTeX. `metadata.yaml` holds the filter's settings, so that references read "Eq. 22", "Figure 17", "Table 29" and
-"Section 20", as in the notes. The output goes to `build/`, which git ignores (M10): this repository holds only the
-sources, and the HTML is to be published from a separate repository.
+XeLaTeX. `metadata.yaml` holds the book's title, "User's Manual for soundcardlab", and the filter's settings, so that
+references read "Eq. 22", "Figure 17", "Table 29" and "Section 20", as in the notes. The output goes to `build/`,
+which git ignores (M10): this repository holds only the sources, and the HTML is to be published from a separate
+repository.
 
 The commands below are for PowerShell, run in this folder. PowerShell passes `ch*.md` to pandoc unexpanded, and pandoc
 does not expand it either, so the chapters are listed with `Get-ChildItem`, which gives them in the book's order; in a

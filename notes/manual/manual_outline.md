@@ -502,3 +502,5 @@ The user answered M1 to M12 as follows. Each line states the choice and what it 
   that gets the pre-publication sweep, as the pushes of this repository do.
 - The first chapters written are the main page's: Chapter 5 with Chapters 19 and 21 (M11a).
 - The screenshots are taken in the light theme, the pages' default (M12a).
+- The book's title is "User's Manual for soundcardlab", with the program's name written as its pages and README write
+  it (the user's choice); `metadata.yaml` holds it, so that every build carries it.
