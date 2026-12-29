@@ -85,12 +85,18 @@ public final class MainActivity extends Activity {
      * The colours that mark a program's state, and only that (android_main_screen.md, "Layout and behaviour", the
      * user's choice of the native theme), taken from the pages' own dark theme, made for dark backgrounds, as the user
      * chose once the project palette's muted green and red proved too dim there: its --ok for running or listening and
-     * its --error for a recording (frontend/web/style.css, :root[data-theme="dark"]); the project palette's grey for
-     * the outline of any other state.
+     * its --error for a recording (frontend/web/style.css, :root[data-theme="dark"]). The outline of any other state
+     * is in the screen's second grey (grey).
      */
     private static final int STATE_ACTIVE = 0xFF6CCB5F;
     private static final int STATE_RECORDING = 0xFFFF99A4;
-    private static final int STATE_OTHER = 0xFF6F6F6F;
+    /**
+     * The screen's three greys, the user's choice of no more than three: the theme's own text colours, primary for what
+     * is read, secondary for what labels, tertiary for what is inactive or only structure (grey).
+     */
+    private static final int GREY_READ = 0;
+    private static final int GREY_LABEL = 1;
+    private static final int GREY_FAINT = 2;
     /** The gateway's line with an address of the pages, "open http://ADDRESS:PORT/" (gateway/src/main.cpp). */
     private static final Pattern PAGE_ADDRESS = Pattern.compile("\\bopen (https?://\\S+)");
     /**
@@ -231,6 +237,7 @@ public final class MainActivity extends Activity {
         address = new TextView(this);
         address.setGravity(Gravity.CENTER);
         address.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        address.setTextColor(grey(GREY_LABEL));
         address.setTextIsSelectable(true);
         controls.addView(address, matchWidth());
 
@@ -250,7 +257,11 @@ public final class MainActivity extends Activity {
         engineState = stateCell(row, "Engine");
         gatewayState = stateCell(row, "Gateway");
         recorderState = stateCell(row, "Recorder");
-        gatewayPages = smallLabel(" ");  // a line's room kept, so that nothing moves when the count comes
+        // a line's room kept, so that nothing moves when the count comes; read, so in the state word's grey
+        gatewayPages = new TextView(this);
+        gatewayPages.setText(" ");
+        gatewayPages.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        gatewayPages.setTextColor(grey(GREY_READ));
         ((LinearLayout) gatewayState.getParent()).addView(gatewayPages);
         controls.addView(row, spaced(dp(4)));
 
@@ -298,7 +309,7 @@ public final class MainActivity extends Activity {
         bindingLocked.addView(lockedPortColumn);
         final ImageButton lock = new ImageButton(this);
         lock.setImageResource(android.R.drawable.ic_lock_lock);
-        lock.setImageTintList(secondaryTint());  // grey, the user's choice: the theme's secondary text colour
+        lock.setImageTintList(grey(GREY_LABEL));  // grey, the user's choice
         lock.setBackground(null);
         lock.setContentDescription("Locked while the engine runs");
         lock.setOnClickListener(new View.OnClickListener() {
@@ -331,7 +342,7 @@ public final class MainActivity extends Activity {
         final TextView consoleLabel = smallLabel("Console");
         row.addView(consoleLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         expand = new ImageButton(this);
-        expand.setImageTintList(secondaryTint());  // grey, as the lock
+        expand.setImageTintList(grey(GREY_LABEL));  // grey, as the lock
         expand.setBackground(null);
         expand.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         expand.setPadding(dp(6), dp(3), dp(6), dp(3));
@@ -349,6 +360,7 @@ public final class MainActivity extends Activity {
         console = new TextView(this);
         console.setTypeface(Typeface.MONOSPACE);
         console.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        console.setTextColor(grey(GREY_READ));
         console.setTextIsSelectable(true);
         scroll.addView(console);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -758,10 +770,10 @@ public final class MainActivity extends Activity {
         else setState(recorderState, "Idle", 0);
     }
 
-    /** A state's word after its mark: a filled dot in the given colour, or with 0 an outline in the palette's grey. */
-    private static void setState(TextView v, String word, int colour) {
+    /** A state's word after its mark: a filled dot in the given colour, or with 0 an outline in the labels' grey. */
+    private void setState(TextView v, String word, int colour) {
         final SpannableStringBuilder s = new SpannableStringBuilder(colour != 0 ? "\u25CF " : "\u25CB ");
-        s.setSpan(new ForegroundColorSpan(colour != 0 ? colour : STATE_OTHER), 0, 1,
+        s.setSpan(new ForegroundColorSpan(colour != 0 ? colour : grey(GREY_LABEL).getDefaultColor()), 0, 1,
                   Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         s.append(word);
         v.setText(s);
@@ -884,13 +896,13 @@ public final class MainActivity extends Activity {
         bigAddress.removeAllViews();
         if (links.isEmpty()) {
             final TextView t = bigLine(stopping ? "- Stopping -" : "- Not running -");
-            t.setAlpha(0.6f);
+            t.setTextColor(grey(GREY_FAINT));  // inactive
             bigAddress.addView(t, bigLineParams());
             return;
         }
         for (final String link : links) {
             final TextView t = bigLine(shownAddress(link));
-            if (links.size() > 1 && !link.equals(selectedLink)) t.setAlpha(0.55f);
+            if (links.size() > 1 && !link.equals(selectedLink)) t.setTextColor(grey(GREY_FAINT));  // not selected
             t.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1122,12 +1134,12 @@ public final class MainActivity extends Activity {
         return c;
     }
 
-    /** A small label, 12 sp in the theme's secondary text colour. */
+    /** A small label, 12 sp in the labels' grey. */
     private TextView smallLabel(String text) {
         final TextView t = new TextView(this);
         t.setText(text);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        t.setAlpha(0.7f);
+        t.setTextColor(grey(GREY_LABEL));
         return t;
     }
 
@@ -1139,14 +1151,21 @@ public final class MainActivity extends Activity {
         cell.addView(label);
         final TextView value = new TextView(this);
         value.setTypeface(Typeface.DEFAULT_BOLD);
+        value.setTextColor(grey(GREY_READ));
         cell.addView(value);
         row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return value;
     }
 
-    /** The theme's own secondary text colour, the grey of the lock and the console's icon (the user's choice). */
-    private ColorStateList secondaryTint() {
-        final TypedArray a = getTheme().obtainStyledAttributes(new int[] {android.R.attr.textColorSecondary});
+    /**
+     * One of the screen's three greys (GREY_READ, GREY_LABEL, GREY_FAINT): the theme's own textColorPrimary,
+     * textColorSecondary or textColorTertiary, so that every text, icon and line of the app's own takes one of three
+     * levels (the user's choice); the buttons, fields and switches keep the theme's own drawing.
+     */
+    private ColorStateList grey(int level) {
+        final int[] attrs = {android.R.attr.textColorPrimary, android.R.attr.textColorSecondary,
+                             android.R.attr.textColorTertiary};
+        final TypedArray a = getTheme().obtainStyledAttributes(new int[] {attrs[level]});
         try {
             final ColorStateList c = a.getColorStateList(0);
             return c != null ? c : ColorStateList.valueOf(Color.GRAY);
@@ -1155,13 +1174,10 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** A thin divider between the groups, in the theme's own divider colour. */
+    /** A thin divider between the groups, in the faint grey, the third of the screen's three. */
     private View divider() {
         final View d = new View(this);
-        final TypedValue v = new TypedValue();
-        if (getTheme().resolveAttribute(android.R.attr.listDivider, v, true) && v.resourceId != 0)
-            d.setBackgroundResource(v.resourceId);
-        else d.setBackgroundColor(0x33FFFFFF);
+        d.setBackgroundColor(grey(GREY_FAINT).getDefaultColor());
         return d;
     }
 
