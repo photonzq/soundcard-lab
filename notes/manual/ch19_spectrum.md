@@ -612,8 +612,8 @@ traces, and it is dark after $\ln(4 \cdot 255^2)/\lambda = 2.25\,L$, 4.5 s for a
 A finer spacing of lines needs a longer record, $1/\Delta f$ seconds for a spacing $\Delta f$, whatever the method; the
 zoom spectrum only spends no work on the frequencies outside its span. It shifts a chosen centre frequency $f_z$ to
 0 Hz, filters away what lies outside a span around it, keeps one sample in $D = 2^m$, and transforms $N$ of the
-complex samples that remain. The shift is the IQ product of one of the lock-in's demodulators, taken before its
-filters,
+complex samples that remain. The shift is the IQ product of one of the lock-in's demodulators ([@sec:lockin-demod]),
+taken before its filters,
 
 $$
 z[n] = \sqrt{2}\;x[n]\;e^{-i\,(h\,\varphi[n] - \varphi_0')} ,

@@ -174,8 +174,8 @@ number that the same equation, figure or table has in the design log, or a dash 
 - **Citations that differ between the log and the code.** For ENOB, P21 cites MT-003 Eq. 1, p. 5 and IEEE 1241 §9.4;
   the code cites MT-003 Eq. 2, p. 6 and IEEE 1241 §9.4.2, Eq. 71, p. 67 for the form referred to full scale. The manual
   cites Eq. 1 for the general form and the code's citations for the full-scale form.
-- **Not yet linked.** The frequency-response page's synchronised sweep and the lock-in are named but not referred to by
-  label; the references follow when their chapters are written.
+- **Not yet linked.** The frequency-response page's synchronised sweep is named but not referred to by label; the
+  reference follows when its chapter is written. The lock-in's line refers to `sec:lockin-page-procedures`.
 
 ## Chapter 5, the main page
 
@@ -236,3 +236,175 @@ number that the same equation, figure or table has in the design log, or a dash 
 | `fig:main-spectrogram` | — (taken live) | `figures/ch05_spectrogram.png` |
 | `fig:main-measurements` | — (taken live) | `figures/ch05_measurements.png` |
 | `fig:main-tone` | — (taken live) | `figures/ch05_tone.png` |
+
+## Chapter 8, the Lock-in page
+
+### Sections
+
+| Manual section | Design log | Interface note | Code and bubbles |
+|---|---|---|---|
+| `sec:lockin-page`, the page and where its settings live | P22, P86.3, P86.10 (Table 201) | I8 (the `lockin` and `delta` rows), I8.3, I9.2, I9.5, I9.8, I16.2, I16.5 | `frontend/web/lockin.html`, `lockin.css`, `lockin.js` (`sendViews`, `readSubRow`, `narrowReadout`), `splitter.js`, `gateway/src/state_defaults.inc`, `gateway/src/preset.cpp` (`sec_lockin`, `load_lockin`) |
+| `sec:lockin-page-demod`, setting a demodulator | P22, P145.17 | I16.1, I16.4, I40.5 | `lockin.js` (`markOn`, `loadDemod`, `buildChans`, `fields`, `sendDemod`, `badFields`, `showReplies`, `reply`), the engine's refusals (`lockin_demod_problem` in `engine/src/lockin.cpp`) |
+| `sec:lockin-page-table`, the readout table | P22, P92.3 | I9.4, I16.1, I16.3, I16.5 | `lockin.js` (the readout rows, `readSubRow`), `lockin.html` (the table's columns), `lockin.css` |
+| `sec:lockin-page-rate`, the output rate | P22 (Eq. 30), P26 (Eqs. 55 and 56) | I16.1, I16.7 | `lockin.js` (`showPending`), `gateway/src/lockin.cpp` (`lockin_message`), `engine/src/lockin.cpp` (`min_rate`, `choose_D`); bubble `#li-rate-about` |
+| `sec:lockin-page-phase`, the offset, Auto phase and the knob | P24.1, P24.3, P24.5, P24.6, P58, P59 | I8 (the `delta` row), I9.11, I16.4, I16.6, I16.8, I16.9, I23.2, I26.6, I41 | `gateway/src/delta.cpp` (`measure_steps`, `delta_state`), `gateway/src/delta_est.cpp` (`delta_loop_estimate`), `lockin.js` (`showDelta`), `knob.js`; the title of `#li-auto` and the offset's bubble |
+| `sec:lockin-page-plots`, strip chart, X-Y plot and phasors | P92.5 | I9.2, I9.8, I9.9, I16.2, I16.5 | `lockin.js` (`drawStrip`, `drawPolar`, `demodUnits`), `plot.js` |
+| `sec:lockin-page-stats`, the statistics | P82.3, P103 | I8.4, I16.3 | `lockin.js` (`showStats`), `engine/src/lockin.cpp` (`lockin_stats`); bubble `#li-stats-help` |
+| `sec:lockin-page-units`, Units | — | — | `units.js` (`SYSTEMS`, `CalUnits.onChange`), `lockin.js` (`demodUnits`); bubble `#li-units-about` |
+| `sec:lockin-page-history`, saving the history | P54.1, P54.3, P54.4, P54.6, P54.7, P56.1, P92.5 | I8.2, I37, I37.3 | `gateway/src/files.cpp` (`files_trace_route`, `trace_lockin`, `trace_lockin_stream`, `lockin_disk_csv`, `files_lockin_history_state`), `gateway/src/lockin_disk.cpp` and `.h`, `gateway/src/calexport.cpp`, `lockin.js` (`showHistory`) |
+| `sec:lockin-page-feedback`, the fast demodulators and the controller | P24, P24.1, P24.2 | I8.5, I16.6, I16.7 | `engine/src/feedback.cpp` (`fast_feed`, `ctl_render`), `lockin.js` (`fbFields`, `showFeedbackState`) |
+| `sec:lockin-page-pll`, the PLL | P22, P78.5, P92.2, P92.5 | I16.2, I16.3, I16.4 | `engine/src/pll.cpp`, `lockin.js` (the PLL lines); the PLL panel's bubble |
+| `sec:lockin-page-procedures`, measurements step by step | P22, P24.3, P44.7, P82.6, P86.2 | I16.1, I16.7 | `notes/framework/gain_stability.md` (its Section 1) |
+| `sec:lockin-page-pitfalls`, what spoils a lock-in measurement | P22, P24.3, P24.4, P82.6 (Table 186) | I8.11, I13.1, I16.2, I17 | `notes/framework/e2x2_frame_drops.md` (its Section 9.5 and Eq. 23) |
+
+### Where the manual departs from the notes
+
+- **Auto phase's waiting line** (`sec:lockin-page-phase`). The title of the Auto phase button (`#li-auto`), I16.5
+  and P58 say that the reply line gives the time left while Auto phase waits, and the gateway writes that line ("…
+  Auto phase averaging the newest 10 time constants, N s left") and "phase offset set". The page's `reply` in
+  `lockin.js` shows only texts that hold "refused: ", so that neither appears, and only the Phase offset field changes
+  when Auto phase applies. The manual describes the page as it runs; whether the title or `reply` should change is the
+  user's decision.
+- **The statistics during settling** (`sec:lockin-page-stats`). The bubble `#li-stats-help` says that the outputs taken
+  while the filter settles count. The engine admits only settled outputs (`engine/src/lockin.cpp`, the statistics'
+  push; I16.3, I8.4), and the page shows "-" while a demodulator settles (`showStats`). The manual follows the engine;
+  the bubble's sentence is out of date.
+- **Ref. (Hz) for a PLL reference** (`sec:lockin-page-table`). P92.3 and its Table 214 say that the column follows the
+  PLL live. The engine sets it at Set demodulator and at a retune only, as the column's bubble says ("for a PLL, as at
+  Set demodulator"); the manual follows the engine.
+- **The loop line's 4 ms.** The loop line's bubble calls them the gateway's polls. They are the engine's capture-thread
+  poll and its processing loop's sleep, 2 ms each (P24.1; `gateway/src/delta_est.h`). Chapter 22 calls them polls
+  without naming whose, and says that the line leaves out the filter's delay.
+- **The history's length** (`sec:lockin-page-history`). I8.2's first bullet and `state_defaults.inc` give `history_s`
+  as 600 s at the start, which describes the memory-only gateway that the checks use; the gateway program reports the
+  disk history's length, 36 000 s (10 h) at the start (`files.cpp`, `files_lockin_history_state`; the check of P54.6).
+  The README's "Current results as CSV" still describes a history of the newest X and Y of the demodulators that are
+  on, 600 s at the start. The manual follows the program.
+- **"room for N frames".** I8's `lockin` row gives the disk history's frames as round(history_s × rate) + 1, while
+  `files.cpp` computes them without the + 1. The manual quotes the line's words and no count.
+- **The history's length and presets.** P86.2 (Table 193) lists `history_s` among the messages that loading a preset
+  sends; P86.10 (Table 201) and `preset.cpp` leave it out. The manual follows `preset.cpp`.
+- **The history's blocks on disk.** P54.1 and P54.2 describe 16 channels in blocks marked "LKH1"; the program writes
+  "LKH2" blocks that also carry the PLLs (P92.5, `lockin_disk.h`). The sizes per demodulator that the manual gives did
+  not change.
+- **Fields that the choice does not use.** I9.1 item 2 says that such a field is hidden, not disabled; the Lock-in page
+  disables them (`fields`, `fbFields`), as I16.5 states. The manual follows the page.
+- **The X-Y plot's time.** A comment in `lockin.js` says that the X-Y plot shows X against Y over the strip chart's
+  span; `drawPolar` uses the X-Y persistence, as I16.5 says. The manual follows `drawPolar`.
+- **Who uses the offset.** The offset's bubble names the lock-in and the scope's generator trigger. The fast
+  demodulators (I16.6), the Generator page's pass-through latency (I23.2), the Meters page's harmonic fit, the sweeper's
+  harmonic demodulator (I26.6, P89.7) and the Correlation page (I41) use it too; the manual names the first of them and
+  "the other pages that demodulate a generator tone".
+- **Design text that the program has left behind.** The opening of I16 and P22 say that the commands and the page are
+  still to be built; P22 says that the engine raises the rate to the bound of Eq. 30, where it also rounds the rate
+  up to a divisor of the sample rate; P24.5's Table 44 says that no burst is chosen yet, where `delta.cpp` fixes white
+  noise at −20 dBFS for 0.5 s, a search of ±0.25 s widened to ±1 s and a peak at least twice the next; and P22's
+  Table 38 and P24's Table 43 list cases where the page has the defaults that the manual gives. The manual describes
+  the program as built.
+- **Not confirmed, and so left out.** What the State column shows while a demodulator's generator tone does not play
+  (P86.2 says "no reference" until the tone plays; the engine's Set reply reads "demodulator set; its tone does not
+  play"), and the largest harmonic, 255, that the command's 8-bit field carries, which the page does not enforce
+  (I16.4).
+- **Measurements quoted.** The rate difference of two devices (`sec:lockin-page-procedures`) is P44.7's set-up, which
+  has not been tried on two devices, and the manual says so. The gain stability of a loopback comes from
+  `notes/framework/gain_stability.md`, a record of one interface at 192 kHz; its numbers are that record's.
+- **The pictures' bars** (`sec:lockin-page-plots`). The main page's plots give their pictures the lines "Settings:" and
+  "Shown:" (`captureInfo`, P170.7), and P170.7 records that the other pages give none yet. The Lock-in page's strip
+  chart exports the title line alone, the page, the panel and the moment, with the moment and the input device in the
+  PNG's text (P170.9); the manual says that its bar has no such lines.
+- **The screenshots are taken live, not drawn** (choices M6c and M12a). `manual_chapters/ch08_screenshots.py` runs an
+  engine and a gateway of their own instance of the program, plays tone 1 at 1 kHz and −30 dBFS through the computer's
+  own speaker, measures the offset with Measure (a burst of 0.5 s at −20 dBFS), sets three demodulators and Auto
+  phase, and takes the six pictures in a headless Edge in the light theme, with about 30 s of sound in all. The levels,
+  the offset and the phases in them are that room's and that computer's; the captions give the settings, and the
+  run's readings only as examples.
+
+### Figures
+
+| Manual label | Design log | File |
+|---|---|---|
+| `fig:lockin-page` | — (taken live) | `figures/ch08_page.png` |
+| `fig:lockin-demod-panel` | — (taken live) | `figures/ch08_demod_panel.png` |
+| `fig:lockin-demods` | — (taken live) | `figures/ch08_demods.png` |
+| `fig:lockin-offset` | — (taken live) | `figures/ch08_offset.png` |
+| `fig:lockin-strip` | — (taken live) | `figures/ch08_strip.png` |
+| `fig:lockin-export-strip` | — (exported by the page, P170) | `figures/ch08_export_strip.png` |
+
+## Chapter 22, the lock-in
+
+### Sections
+
+| Manual section | Design log | Interface note | Code |
+|---|---|---|---|
+| `sec:lockin-demod`, demodulation and the references | P18 (Eqs. 14 and 15), P22 (Eq. 25, Table 36, Figure 29), P99.2 (Eq. 370) | I16.1, I16.6, I16.8 | `engine/src/lockin.cpp` (`lockin_feed`, `reference_phase`), `engine/src/lockin.h`, `engine/src/nco.h`, `engine/apps/engine_main.cpp` (the `lockin_keep` loop), `engine/src/live.cpp` (`raw_separate`) |
+| `sec:lockin-filters`, the filters | P17 (Eq. 12), P22 (Eqs. 26 to 29, Table 37, Figure 30), P26, P82.5 (Eq. 312, Table 186), P167.2 | I16.7 | `engine/src/lockin.cpp` (`lockin_set_demod`, `lockin_filter_figures`, `lockin_chain_figures`, `erlang_step_quantile`, `sync_frames`) |
+| `sec:lockin-rate`, the output rate and the means before each output | P22 (Eq. 30), P26 (Eqs. 50 to 56) | I16.1, I16.2, I16.7 | `engine/src/lockin.cpp` (`min_rate`, `choose_D`, `means_whole`), `notes/framework/gain_stability.md` (its Section 1) |
+| `sec:lockin-pll`, the phase-locked loop | P22 (Eqs. 31 and 32, Figure 31), P44.3 (Eq. 149), P44.6 (Eq. 429), P44.7, P78.5, P92.2 (Eqs. 343 and 345), P92.5 | I16.2, I16.3 | `engine/src/pll.h`, `engine/src/pll.cpp` (`set_gains`, `pll_feed`, `pll_frequency`, `start_tracking`) |
+| `sec:lockin-feedback`, the offset, the delays and feedback through the interface | P18 (Table 27), P24.1 (Eqs. 41 and 42, Figure 38), P24.2, P24.3 to P24.6 (Eqs. 43 to 46) | I16.6, I16.7 | `gateway/src/delta.cpp`, `gateway/src/delta_est.cpp` (`delta_loop_estimate`), `engine/src/feedback.cpp` (`fast_feed`, `ctl_render`) |
+| `sec:lockin-autophase`, Auto phase | P58 (Eqs. 239 to 241, Table 116), P59 | I16.8, I16.9 | `engine/src/lockin.cpp` (`ap_setup`, `ap_add`, `ap_apply`, `turn_demod`, `lockin_autophase_state`, `lockin_retune`) |
+| `sec:lockin-stats`, the statistics of the history | P82.3 (Eq. 309), P103 (Eqs. 415 to 417, Table 243) | I16.3 | `engine/src/lockin.cpp` (`blk_add`, `blk_merge`, `lockin_stats`, `stats_rebuild`) |
+
+### Equations
+
+| Manual label | Design log | Manual label | Design log |
+|---|---|---|---|
+| `eq:li-demod` | Eq. 25 | `eq:li-lock-time` | — (P78.5) |
+| `eq:li-product` | — (P22) | `eq:li-pll-noise` | Eq. 32 |
+| `eq:li-nco` | — (`nco.h`; MT-085, Eq. 1) | `eq:li-float-step` | Eq. 343 |
+| `eq:li-generator` | Eqs. 14 and 15 | `eq:li-rate-diff` | Eq. 429 |
+| `eq:li-ratio` | — (`lockin_feed`) | `eq:li-delta` | Eq. 43 |
+| `eq:li-offset-loss` | — (P22) | `eq:li-phase-slope` | — (P24.6) |
+| `eq:li-sections` | Eq. 26 | `eq:li-delta-error` | Eq. 44 (and Eq. 45 in the text) |
+| `eq:li-enbw` | Eq. 27 | `eq:li-drift` | Eq. 46 |
+| `eq:li-noise` | Eq. 28 | `eq:li-loop` | Eq. 41 |
+| `eq:li-2f` | Eq. 29 | `eq:li-crossover` | Eq. 42 |
+| `eq:li-mean-leak` | Eq. 312 | `eq:li-pi` | — (`ctl_render`; I16.6) |
+| `eq:li-rate` | Eq. 30 | `eq:li-autophase` | Eqs. 239 and 240 |
+| `eq:li-means` | Eqs. 55 and 56 | `eq:li-autophase-wait` | Eq. 241 |
+| `eq:li-pll-closed` | Eq. 149 (and `pll.h`) | `eq:li-stats` | — (P103) |
+| `eq:li-pll-gains` | Eq. 31 (and Eq. 345 in the text) | `eq:li-welford` | Eq. 415 |
+| | | `eq:li-chan` | Eq. 416 (and Eq. 417 in the text) |
+
+### Figures and tables
+
+| Manual label | Design log | File |
+|---|---|---|
+| `fig:li-bank` | Figure 29 (P22) | `../framework/figures/framework_lockin_bank.png` |
+| `fig:li-filters` | Figure 30 (P22) | `../framework/figures/framework_lockin_filters.png` |
+| `fig:li-pll` | Figure 31 (P22) | `../framework/figures/framework_lockin_pll.png` |
+| `fig:li-loop` | Figure 38 (P24.1) | `../framework/figures/framework_feedback_loop_delay.png` |
+| `tbl:li-filters` | Table 37 (P22) | — |
+| `tbl:li-loop` | Table 27 (P18), its rows with the bank in the processing thread | — |
+| `tbl:li-autophase` | Table 116 (P58) | — |
+
+### Where the manual departs from the design log
+
+- **A retuned generator tone** (`sec:lockin-demod`). P22 says that a retuned tone keeps the bank's filter running. The
+  engine instead sets every demodulator on the tone again when a command moves the tone, which starts its filter again
+  (`engine_main.cpp`, the `lockin_keep` loop; I16.8), and does not follow the controller's retunes (I16.6). The manual
+  follows the engine. That the bank ignores the controller's retunes is read from the code (`publish_tone` runs only
+  for commands), not checked.
+- **The PLL's natural frequency** (`sec:lockin-pll`). The comment in `pll.cpp`'s `set_gains` gives
+  $\omega_n/(2\pi) = 0.159\,B_L$ with 1.8° of detector lag. Eq. 345 gives $0.300\,B_L$, which
+  $1.8856/(2\pi) = 0.3001$ confirms, and the detector's lag at $f_n$ is then $2\arctan(0.03) = 3.4°$. Only the comment
+  is affected, no computed value; the manual follows Eq. 345.
+- **The dBFS of the noise example** (`eq:li-noise`). P22's "−161.1 dBFS" is $20\log_{10}$ of the rms in FS. On the
+  page's scale, where a full-scale sine reads 0 dBFS, the same value reads
+  $20\log_{10}(\sqrt 2 \times 8.8\times10^{-9}) = -158.1$ dBFS; the manual gives that.
+- **The rate's divisor** (`sec:lockin-rate`). P22 says that the engine raises the rate to Eq. 30's bound; it also rounds
+  the rate up to a divisor of the sample rate (I16.1), as the manual says.
+- **First-build results.** P22 quotes results of the first build ($7\times10^{-9}$ FS, $10^{-6}$ Hz,
+  $2\times10^{-6}$ rad, a ratio within $5\times10^{-8}$) that are tighter than the tolerances of the engine's
+  `check_lockin` ($2\times10^{-7}$, $10^{-4}$ Hz, $10^{-3}$ rad, $10^{-4}$). The manual quotes neither, only the
+  simulations and records whose values it states.
+- **Design text that the program has left behind.** P17's statement that the lock-in runs in Python; P22's idea of
+  running the bank in the capture thread, which P24.2 replaced with two fast demodulators there; P24.2's results ring
+  and its hold on an overload, where the fast path publishes only its newest output and has no overload flag; Table
+  43's fast filters, where the program offers one section, or a one-period mean and one section, of any $\tau > 0$, 5 ms
+  by default; P58's first rule for Auto phase, the mean over the statistics' window; and P92.1 to P92.4 and P103.1,
+  superseded by P92.5 and by P103.3 and P103.4. The manual describes the program as built.
+- **Line numbers in the design log.** P26, P82.3, P82.5 and P147.3 cite lines of `lockin.cpp` that have since moved;
+  this map names functions instead.
+- **Citations found only in the code.** The SR830 and Zurich Instruments manuals, the DLMF, MT-085, Borre et al. and
+  Åström and Murray are cited in the engine's comments, not in the design log's list of references. The manual cites
+  them with the pages and equations that the comments give.

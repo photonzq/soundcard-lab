@@ -156,9 +156,9 @@ active.
   trailing crossing, and the trigger falls on the trailing one.
 - **Generator tone.** **Tone** is "Tone 1 (the tone generator)", the default, or tones 2 to 4 of the Generator page;
   **Trigger phase (degrees)** runs from 0 to 360; and **Output-to-input offset (frames)**, shared with the Lock-in
-  page, where it can be measured, places the tone's phase on the input. The engine computes this trigger from the tone's
-  own phase and examines no input, so that a response buried in noise still stands still, without the jitter of an edge
-  trigger.
+  page, where it can be measured ([@sec:lockin-page-phase]), places the tone's phase on the input. The engine computes
+  this trigger from the tone's own phase and examines no input, so that a response buried in noise still stands still,
+  without the jitter of an edge trigger.
 
 **Trigger position** places the trigger at 0 % (the left edge), 10 % (the default), 25 %, 50 % (the centre), 75 %, 90 %
 or 100 % (the right edge) of the width, and **Holdoff (ms)** ignores crossings for that time after a trigger. A

@@ -487,7 +487,8 @@ The program reads harmonics coherently in these places:
 - The frequency-response page's stepped sine reads THD from harmonics 2 to 10 below $0.49 f_s$, and HD2 to HD4, from
   the fit with Hann weights.
 - The Sweeps page reads the harmonics of each step with the fit ([@sec:distortion-sweeps]).
-- The lock-in reads harmonics 2 to 8 with up to eight demodulators at multiples of its reference.
+- The lock-in reads harmonics 2 to 8 with up to eight demodulators at multiples of its reference
+  ([@sec:lockin-page-procedures]).
 
 ## Distortion against level and frequency {#sec:distortion-sweeps}
 
@@ -624,7 +625,7 @@ figures beside it: a harmonic that lies well above the loopback's is the device'
 Jitter that depends on the data that a digital link carries shows as sidebands around a tone. Dunn's J-test provokes it
 with a signal whose low bits all change together, and reads the converter's analog output for its lines
 [@dunn1994, §§2.5–2.6, pp. 3–4]; bench analysers generate it at exact data values, without dither, as the chapter on
-the J-test of Audio Precision's manual describes [@ap_system_two, p. {9-14}]. The 24-bit cycle is the words C00000
+the J-test of Audio Precision's manual describes [@ap_system_two{}, p. 9-14]. The 24-bit cycle is the words C00000
 C00000 400000 400000, 24 times, then BFFFFF BFFFFF 3FFFFF 3FFFFF, 24 times [@dunn1994, §2.6, p. 4]; the 16-bit form
 C000 C000 4000 4000 and BFFF BFFF 3FFF 3FFF follows the same pattern. As fractions of full scale, with $b$ the word
 length,

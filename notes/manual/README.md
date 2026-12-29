@@ -10,14 +10,16 @@ it is; the history of each feature, the designs not chosen and the checks stay i
 - `manual_outline.md`: the outline, the table of contents and the user's choices M1 to M12.
 - `chNN_name.md`: one file per chapter, named by its number in the outline's table of contents, so that the files sort
   in the book's order. Chapter 5 (the main page) and its theory chapters, 19 (the spectrum) and 21 (distortion and
-  noise), are the first written (choice M11a).
+  noise), are the first written (choice M11a); Chapter 8 (the Lock-in page) and its theory chapter, 22 (the lock-in),
+  follow.
 - `references.bib`: the sources the chapters cite, in BibTeX.
 - `source_map.md`: Appendix E, each manual section against the design log's sections and equations, the interface
   note's sections and the information bubbles it was compiled from, so that a change to a note shows which section of
   the manual to update.
 - `figures/`: the screenshots of the pages (Parts I and II), taken live in a headless Edge by the scripts in
-  `../framework/scripts_archive/manual_chapters/` (Chapter 5's by `ch05_screenshots.py`), which retake them after a
-  page changes. The drawn figures of Part III are the design log's own PNGs, referenced from `../framework/figures/`.
+  `../framework/scripts_archive/manual_chapters/` (Chapter 5's by `ch05_screenshots.py`, Chapter 8's by
+  `ch08_screenshots.py`), which retake them after a page changes. The drawn figures of Part III are the design log's
+  own PNGs, referenced from `../framework/figures/`.
 
 ## How the chapters are written
 
