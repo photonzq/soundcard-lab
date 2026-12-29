@@ -141,7 +141,7 @@
                         <label for="sw-stop-w"><input id="sw-stop-w-on" type="checkbox" data-persist aria-label="Use the output power limit">Output above (W)</label>
                         <input id="sw-stop-w" type="number" data-si-prefix min="0" step="any" value="0.1" data-persist>
                         <label for="sw-stop-load">Into (Ω)</label>
-                        <input id="sw-stop-load" type="number" min="0.1" step="any" value="32" data-persist>
+                        <input id="sw-stop-load" type="number" data-si-prefix min="0.1" step="any" value="32" data-persist>
                     </div>
                 </details>
                 <div class="fra-settings"><div class="form">
@@ -177,7 +177,7 @@
                     <option value="freq">Frequency</option>
                 </select>
                 <label for="sw-load" data-power hidden>R (Ω)</label>
-                <input id="sw-load" type="number" min="0.1" step="any" value="8" data-power hidden data-persist>
+                <input id="sw-load" type="number" data-si-prefix min="0.1" step="any" value="8" data-power hidden data-persist>
                 <button id="sw-plots-open" type="button">Plots…</button>
             </span>
         </div>

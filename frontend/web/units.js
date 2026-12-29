@@ -296,38 +296,47 @@ const CalUnits = (() => {
     document.addEventListener("keydown", e => { if (e && e.key === "Enter") turn(e); }, true);
 })();
 
-// SI prefixes typed into frequency and linear-level fields (interfaces.md, Section 9.17; framework_plan.md, Section
-// 174, Table 400). A number field that sets a frequency in Hz or a level in a linear unit (FS, V, W) carries the
-// attribute data-si-prefix. In it the keys M, k, m, u and n, in that case, multiply the number in the field by 1e6,
-// 1e3, 1e-3, 1e-6 and 1e-9 at once: 1.5 then k shows 1500, 100 then m shows 0.1. Only these five, for now. The field
+// SI prefixes typed into frequency, level, resistance, capacitance and inductance fields (interfaces.md, Section 9.17;
+// framework_plan.md, Sections 174 and 174.7, Table 400). A number field that sets a frequency in Hz, a level in a linear
+// unit (FS, V, W), a resistance, a capacitance or an inductance carries the attribute data-si-prefix. In it the keys M,
+// k, m, u and n, in that case, multiply the number in the field by 1e6, 1e3, 1e-3, 1e-6 and 1e-9 at once: 1.5 then k
+// shows 1500, 100 then m shows 0.1. Only these five, for now. A field whose unit carries a prefix of its own gives that
+// unit's power of ten as the attribute's value, data-si-prefix="-12" for pF and "-9" for nH, so that the key's prefix
+// is taken relative to it: 100 then n in a pF field shows 100000 (100 nF); an empty value is 0 (Hz, V, ohm). The field
 // then holds a plain number, which the page commits, checks against its limits and sends as it does a typed one, on
 // Enter or when the field loses focus; the conversion is the page's alone, and the engine's commands and the REST
 // front end take plain numbers only. A pasted number with one of the prefixes after it ("1.5k", "2.2 u") replaces the
-// field's text with its value; other pasted text is the browser's own paste. A field whose unit carries a prefix of its
-// own (ms, pF) does not take the attribute, since the prefix would then multiply the wrong unit.
+// field's text with its value; other pasted text is the browser's own paste.
 const SiPrefix = (() => {
     const POWERS = {M: 6, k: 3, m: -3, u: -6, n: -9};
     const NUMBER = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))(?:[eE]([+-]?\d+))?\s*$/;
 
-    // The number in text with the prefix applied, or null for text that is not one number and for a key that is not
-    // one of the five. The value is read from the decimal digits with the exponent shifted, so that 1.1 with m gives
+    // The number in text with the prefix applied, in a field whose unit is 10^unit of the base unit (0 for Hz, V,
+    // ohm; -12 for pF), or null for text that is not one number, a key that is not one of the five and a unit that is
+    // not a whole number. The value is read from the decimal digits with the exponent shifted, so that 1.1 with m gives
     // 0.0011 and not 1.1 * 0.001 = 0.0011000000000000001.
-    function apply(text, prefix) {
+    function apply(text, prefix, unit = 0) {
         const p = Object.hasOwn(POWERS, prefix) ? POWERS[prefix] : null;
-        const m = p === null ? null : NUMBER.exec(String(text));
+        const m = p === null || !Number.isInteger(unit) ? null : NUMBER.exec(String(text));
         if (!m) return null;
-        const v = Number(`${m[1]}e${(m[2] ? parseInt(m[2], 10) : 0) + p}`);
+        const v = Number(`${m[1]}e${(m[2] ? parseInt(m[2], 10) : 0) + p - unit}`);
         return Number.isFinite(v) ? v : null;
     }
 
     // A pasted text of one number and one prefix after it, spaces allowed around them; null for any other text.
-    function parse(text) {
+    function parse(text, unit = 0) {
         const m = /^\s*(\S+?)\s*([Mkmun])\s*$/.exec(String(text));
-        return m ? apply(m[1], m[2]) : null;
+        return m ? apply(m[1], m[2], unit) : null;
     }
 
     const marked = t => !!t && t.tagName === "INPUT" && t.type === "number" &&
         typeof t.hasAttribute === "function" && t.hasAttribute("data-si-prefix");
+    // The power of ten of a marked field's unit: the attribute's value, empty for 0; NaN for any other text, so that
+    // a mistyped attribute converts nothing rather than by the wrong factor.
+    function unitOf(t) {
+        const a = String(t.getAttribute("data-si-prefix") ?? "").trim();
+        return a === "" ? 0 : /^[+-]?\d+$/.test(a) ? parseInt(a, 10) : NaN;
+    }
     // The fields this script wrote a number into since their last change event, with the text written. A browser that
     // fires no change for a value a script wrote (Edge does fire one, on Enter and on leaving the field) gets one when
     // the field loses focus still holding that text; the browser's own change comes before focusout, so that a field
@@ -347,13 +356,13 @@ const SiPrefix = (() => {
                 return;
             e.preventDefault();  // the letter never enters the field as text
             if (e.repeat) return;  // a held key applies once
-            const v = apply(t.value, e.key);  // an empty field, or text that is not a number yet, stays as it is
+            const v = apply(t.value, e.key, unitOf(t));  // an empty field, or text not yet a number, stays
             if (v !== null) write(t, v);
         }, true);
         document.addEventListener("paste", e => {
             const t = e && e.target;
             if (!marked(t)) return;
-            const v = parse(e.clipboardData ? e.clipboardData.getData("text/plain") : "");
+            const v = parse(e.clipboardData ? e.clipboardData.getData("text/plain") : "", unitOf(t));
             if (v === null) return;
             e.preventDefault();
             write(t, v);
@@ -369,5 +378,5 @@ const SiPrefix = (() => {
             }, 0);
         }, true);
     }
-    return {POWERS, apply, parse};
+    return {POWERS, apply, parse, unitOf};
 })();

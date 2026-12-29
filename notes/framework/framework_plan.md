@@ -48099,10 +48099,12 @@ The user asked that the number fields, where it makes sense, for frequencies and
 k, m, u and n and no more for now, converted to a plain number before the page's own checks apply; and that it be
 written down that the REST front end does not accept them, since the conversion is done in the pages' script. These
 fields span many decades (a tone from 1 Hz to tens of kilohertz, a trigger level from 1 mFS to 1 FS, an output in
-volts or millivolts), and a prefix saves typing zeros and miscounting them. Section 174.1 explains why the prefix is converted as
-its key is pressed, Section 174.2 what the key does and how the commit stays the browser's (Figure 499), Section 174.3
-which fields take the prefixes (Table 400), Section 174.4 the REST front end, Section 174.5 the checks and Section 174.6
-what is left open. The interface is in interfaces.md, Section 9.17, and the REST front end's part in its Section 39.2.
+volts or millivolts), and a prefix saves typing zeros and miscounting them. Section 174.1 explains why the prefix is
+converted as its key is pressed, Section 174.2 what the key does and how the commit stays the browser's (Figure 499),
+Section 174.3 which fields take the prefixes (Table 400), Section 174.4 the REST front end, Section 174.5 the checks,
+Section 174.6 what is left open, and Section 174.7 the resistances, capacitances and inductances that the user then
+asked to add.
+The interface is in interfaces.md, Section 9.17, and the REST front end's part in its Section 39.2.
 
 ### 174.1 A browser keeps letters out of a number field, so the page converts the prefix as its key is pressed
 
@@ -48132,8 +48134,9 @@ tells the page's listeners, as a typed digit does. Figure 499 shows the path fro
 
 ![Figure 499](figures/framework_si_prefix.png)
 
-*Figure 499. SI prefixes typed or pasted into a frequency or level field. `units.js` keeps the prefix's letter out of a
-marked number field and writes the number times the prefix into it with an input event; the browser's own change, on
+*Figure 499. SI prefixes typed or pasted into a marked number field (a frequency, a level, and since Section 174.7 a
+resistance, capacitance or inductance). `units.js` keeps the prefix's letter out of the field and writes the number
+times the prefix, relative to the field's unit, into it with an input event; the browser's own change, on
 Enter or on leaving the field, commits it, and where a browser fires none, `units.js` sends one on focusout. The page
 then checks the number against its limits and sends its message with a plain number. A program sends plain numbers
 too: the gateway reads a JSON number or a string of exactly one number, and a prefixed text is no number to it.*
@@ -48169,36 +48172,38 @@ The cases, as built:
 
 A field takes the attribute when it sets a frequency in Hz (with the lock-in's output rate in Sa/s, a frequency too) or
 a level in a linear unit without a prefix of its own: FS, V and W, and an axis's range in the input's unit on the XY
-page (FS, V or Pa). Table 400 lists them, 49 in the pages' HTML and the rest made by the pages' scripts. `units.js` is
-now also loaded on the Files page, for the recorder's trigger levels.
+page (FS, V or Pa); since Section 174.7, also a resistance, a capacitance or an inductance. Table 400 lists them, 59
+in the pages' HTML (49 at first and 10 from Section 174.7) and the rest made by the pages' scripts. `units.js` is now
+also loaded on the Files page, for the recorder's trigger levels.
 
 *Table 400. The number fields that take the SI prefixes M, k, m, u and n, by page; "script" marks a field that a page's
-script makes.*
+script makes. The last column, added in Section 174.7, gives a unit with a prefix of its own and the attribute's value
+in brackets.*
 
-| Page | Frequencies (Hz) | Levels (FS, V, W) |
-|---|---|---|
-| Main | `freq`, `src-freq`, `src-freq2`, `band-lo`, `band-hi`, `m-flo`, `m-fhi` | `tlevel`, `thyst`, `twlow`, `twhigh` (FS), `src-value` (FS) |
-| Generator | `t-freq`, `d-freq`, `d-freq2`; the modulation's frequency and band (`gm-…-freq`, `gm-am-band`, script); a filter block's corner and frequency, and the coefficients' "Designed at" (script) | `pv-level`, `d-offset`, `d-value` (FS); `t-volts`, `d-volts` (V rms) |
-| FRA | `fra-low`, `fra-high`; the curve fit's `fra-fit-lo`, `fra-fit-hi` and `fra-fit-scale` (script) | `fra-trigger` (FS) |
-| Impedance | `imp-low`, `imp-high`, `imp-spot-f` | none |
-| Sweeps | `sw-fstart`, `sw-fstop` | `sw-stop-vrms` (V rms), `sw-stop-w` (W) |
-| Lock-in | `li-freq`, `li-f-freq`, `li-pf`, `li-pbw`, `li-rate` (Sa/s) | `li-c-sp` (FS rms), `li-c-min`, `li-c-max` (FS peak), `li-pmin` (FS rms) |
-| Filters | `f-highpass-corner`, `f-lowpass-corner`; the imported coefficients' "Designed at" (script) | none |
-| Calibration | `cal-fcal` | the DMM's readings `cal-out-v-…`, `cal-in-v-…` (V rms) and `cal-out-vpp-…`, `cal-in-vpp-…` (V pp) (script) |
-| Waterfall | `wf-xlo`, `wf-xhi` | none |
-| Zoom spectrum | `zs-centre` | none |
-| XY | none | `xy-xlo`, `xy-xhi`, `xy-ylo`, `xy-yhi` (the inputs' unit) |
-| Meters | the tuner's A4 (`data-f="ref"`, script) | none |
-| Files | none | the recorder's `rec-tlevel`, `rec-thyst`, `rec-twlow`, `rec-twhigh` (FS, script) |
+| Page | Frequencies (Hz) | Levels (FS, V, W) | Resistances, capacitances, inductances |
+|---|---|---|---|
+| Main | `freq`, `src-freq`, `src-freq2`, `band-lo`, `band-hi`, `m-flo`, `m-fhi` | `tlevel`, `thyst`, `twlow`, `twhigh` (FS), `src-value` (FS) | none |
+| Generator | `t-freq`, `d-freq`, `d-freq2`; the modulation's frequency and band (`gm-…-freq`, `gm-am-band`, script); a filter block's corner and frequency, and the coefficients' "Designed at" (script) | `pv-level`, `d-offset`, `d-value` (FS); `t-volts`, `d-volts` (V rms) | none |
+| FRA | `fra-low`, `fra-high`; the curve fit's `fra-fit-lo`, `fra-fit-hi` and `fra-fit-scale` (script) | `fra-trigger` (FS) | none |
+| Impedance | `imp-low`, `imp-high`, `imp-spot-f` | none | `imp-r-ohm`, `imp-std-ohm`, `imp-input-ohm`, `imp-ts-re` (Ω); `imp-r-c`, `imp-std-c` (pF, `-12`); `imp-r-l`, `imp-std-l` (nH, `-9`) |
+| Sweeps | `sw-fstart`, `sw-fstop` | `sw-stop-vrms` (V rms), `sw-stop-w` (W) | `sw-stop-load`, `sw-load` (Ω) |
+| Lock-in | `li-freq`, `li-f-freq`, `li-pf`, `li-pbw`, `li-rate` (Sa/s) | `li-c-sp` (FS rms), `li-c-min`, `li-c-max` (FS peak), `li-pmin` (FS rms) | none |
+| Filters | `f-highpass-corner`, `f-lowpass-corner`; the imported coefficients' "Designed at" (script) | none | none |
+| Calibration | `cal-fcal` | the DMM's readings `cal-out-v-…`, `cal-in-v-…` (V rms) and `cal-out-vpp-…`, `cal-in-vpp-…` (V pp) (script) | none |
+| Waterfall | `wf-xlo`, `wf-xhi` | none | none |
+| Zoom spectrum | `zs-centre` | none | none |
+| XY | none | `xy-xlo`, `xy-xhi`, `xy-ylo`, `xy-yhi` (the inputs' unit) | none |
+| Meters | the tuner's A4 (`data-f="ref"`, script) | none | none |
+| Files | none | the recorder's `rec-tlevel`, `rec-thyst`, `rec-twlow`, `rec-twhigh` (FS, script) | none |
 
 The fields left out, and why:
 
 - *Levels in dB* (dBFS, dBV, dB SPL, dB of gain and margin): a prefix means nothing on a logarithmic scale.
-- *Units with a prefix of their own*: the Impedance page's C in pF and L in nH, the microphone sensitivity in mV/Pa,
-  the correlation region in ms, a pulse width in samples or µs. The prefix would multiply the wrong unit
-  (Section 174.6).
-- *Resistances in Ω* (the Impedance page's R, the standard and U2's input resistance, the Thiele-Small Re, the Sweeps
-  page's load): neither a frequency nor a level, so they wait for the user's decision (Section 174.6).
+- *Units with a prefix of their own that are not a resistance, a capacitance or an inductance*: the microphone
+  sensitivity in mV/Pa, the correlation region in ms, a pulse width in samples or µs. Without the unit's power of ten
+  in the attribute (Section 174.7) the prefix would multiply the wrong unit, and these were not asked for.
+- *Resistances in Ω, and the Impedance page's C in pF and L in nH*: left out at first, as neither a frequency nor a
+  level, and taken since Section 174.7, as the user chose.
 - *Times, angles, percentages, counts, octaves, ratios and gains* (seconds, milliseconds, hours, degrees, %, points,
   harmonics, the lock-in controller's gains in FS per FS rms, its slew in FS per second, a scale in FS per unit, the
   zoom spectrum's updates per second): not asked for, and prefixes rarely help there.
@@ -48218,7 +48223,7 @@ and Section 39.2 say so.
 ### 174.5 Checks
 
 `frontend/checks/si_prefix_render_check.py` runs the pages in a headless Edge against a stand-in gateway, with no
-engine, and all its 105 checks pass:
+engine, and all its checks pass, 105 at first and 126 with those of Section 174.7:
 
 - on each of the 14 pages, the marked fields are those of Table 400, every field in the HTML is marked, and no other
   number field is; a filter block of every kind marks a field exactly when its label is in Hz;
@@ -48240,9 +48245,7 @@ well. The probes of Edge's behaviour in Section 174.1 and Section 174.2 are kept
 
 ### 174.6 What is left open
 
-- *Resistance, capacitance and inductance.* The Impedance page's R in Ω would take the attribute as it is. Its C in pF
-  and L in nH would need the field's own power of ten (an attribute value such as `-12`), so that 100n in a pF field
-  reads 100000. Neither is a frequency or a level, so neither was marked.
+- *Resistance, capacitance and inductance.* Adopted: the user chose to add them, built as Section 174.7 gives.
 - *A unit after the prefix in a paste.* Edge's insertion of "1.5kHz" keeps only its digits and reads 1.5, a factor 1000
   off, with no sign of it, and a paste from the clipboard very likely does the same (not tried); so does any inserted
   text with letters, and a decimal comma ("1,5" reads 15).
@@ -48252,6 +48255,33 @@ well. The probes of Edge's behaviour in Section 174.1 and Section 174.2 are kept
   or the user manual could. Nothing was added, as the pages stay terse.
 - *Other browsers.* Firefox and Safari were not checked; the fallback covers a browser that fires no `change` after a
   script's write.
+
+### 174.7 Resistances, capacitances and inductances take the prefixes too, each relative to its field's unit
+
+After Section 174.6 the user chose to extend the prefixes to the resistance, capacitance and inductance fields. Ten
+fields take them (Table 400, last column): on the Impedance page the reference resistor R, the load standard and U2's
+input resistance for Custom, each in Ω, the Thiele-Small DC resistance Re in Ω, and the capacitance and inductance of
+R and of the standard; on the Sweeps page the load R and the load of the stop "Output above (W) into (Ω)".
+
+A resistance is in Ω, a unit without a prefix, and takes the attribute as the frequencies do: 4.7 then k reads 4700.
+The capacitances are in pF and the inductances in nH, fixed units that the gateway's settings keep as `c_pf` and
+`l_nh`. For them the attribute's value gives the power of ten of the field's unit, `data-si-prefix="-12"` and `"-9"`,
+and the prefix is taken relative to it: the number $x$ typed then a prefix of power $p$ in a field whose unit is
+$10^{u}$ of the base unit reads $x' = x \cdot 10^{p - u}$, formed, as before, from the decimal text with its exponent
+shifted by $p - u$. So 100 then n in a pF field ($p = -9$, $u = -12$) reads $100 \cdot 10^{3} = 100000$, which is
+100 nF; 4.7 then u reads 4700000 (4.7 µF); 10 then u in an nH field ($u = -9$) reads 10000 (10 µH); 2 then m reads
+2000000 (2 mH); 5 then n reads 5. The pico prefix p, which would
+leave a pF field's number as it is, is not among the five and is not needed there. An empty value is $u = 0$; a value
+that is not a whole number converts nothing, so that a mistyped attribute never converts by a wrong factor. The field
+keeps its unit (pF, nH) and shows the plain number in it; it does not switch to nF or µH.
+
+The check (`frontend/checks/si_prefix_render_check.py`) now also requires every marked field's attribute value to be
+its unit's power, `-12` and `-9` for the four fields above and empty for every other, and on the Impedance page reads
+100 then n in R's capacitance as 100000, 10 then u in its inductance as 10000, 4.7 then u in the standard's
+capacitance as 4700000, 2 then m in its inductance as 2000000, and a paste of "100n" there as 100000. R's capacitance
+100 then n, committed, sends the settings message `{"type": "impedance", "action": "settings", "r": {"c_pf": 100000}}`
+through the page's own checks, and R itself takes 4.7 then k, typed, as 4700. All 126 checks pass, and so do the
+negative-level check and the 36 Node checks.
 
 ## 175. A third two-input estimate for the stepped sine: the two inputs demodulated and divided
 

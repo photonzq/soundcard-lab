@@ -3226,15 +3226,16 @@ Section 172):
   22:14:03)"). The rows handed to the 3D waterfall window are subtracted too (Section 35.2). Save CSV, the
   Measurements panel and the zoom window keep the raw levels.
 
-### 9.17 SI prefixes typed into frequency and level fields are converted by the page
+### 9.17 SI prefixes typed into frequency, level, resistance, capacitance and inductance fields are converted by the page
 
-A number field that sets a frequency in Hz (the lock-in's rate in Sa/s among them) or a level in a linear unit (FS, V
-or W) carries the attribute `data-si-prefix` (framework_plan.md, Section 174, Table 400). In such a field the keys M,
-k, m, u and n, in exactly that case, multiply the number in the field by $10^{6}$, $10^{3}$, $10^{-3}$, $10^{-6}$ and
-$10^{-9}$ at once: `units.js` listens at the document, in the capture phase, keeps the letter out of the field, writes
-the product into it and sends an `input` event, so that the field shows a plain number (1.5 then k shows 1500) and the
-page's listeners read it. The product is formed from the field's decimal text with its exponent shifted, so that 1.1
-then m reads 0.0011 and not 0.0011000000000000001. The key acts on the whole number in the field, since a number field
+A number field that sets a frequency in Hz (the lock-in's rate in Sa/s among them), a level in a linear unit (FS, V or
+W), a resistance, a capacitance or an inductance carries the attribute `data-si-prefix` (framework_plan.md, Sections
+174 and 174.7, Table 400). In such a field the keys M, k, m, u and n, in exactly that case, multiply the number in the
+field by $10^{6}$, $10^{3}$, $10^{-3}$, $10^{-6}$ and $10^{-9}$ at once, relative to the field's unit: `units.js`
+listens at the document, in the capture phase, keeps the letter out of the field, writes the product into it and sends
+an `input` event, so that the field shows a plain number (1.5 then k shows 1500) and the page's listeners read it.
+The product is formed from the field's decimal text with its exponent shifted, so that 1.1 then m reads 0.0011 and
+not 0.0011000000000000001. The key acts on the whole number in the field, since a number field
 gives no caret position; a held key acts once; with Ctrl, Alt or Meta, while text is being composed, in an empty field
 and in a field whose text is not yet a number ("1.", "-"), nothing is converted. Any other letter is the browser's,
 which keeps it out of a number field. Only these five prefixes are taken: µ, K, G and a unit after the prefix ("1.5kHz")
@@ -3253,10 +3254,14 @@ numbers (`vnum` in `gateway/src/json.cpp`, `parse_json_num` in `gateway/src/cali
 string that holds exactly one number, so "1.5k" reaches a handler as no number and is treated as any field that is not
 a number (the tone answers "frequency or level is not a number"). A program converts its prefixes itself.
 
-A field whose unit carries a prefix of its own (ms, pF, nH, mV/Pa) does not take the attribute, since the prefix would
-multiply that unit; nor do fields in dB, degrees, percent, counts or times. A new frequency or linear-level field in a
-unit without a prefix takes it. `units.js` is loaded on every page that has such a field, the Files page among them for
-the recorder's trigger levels. Checks: `frontend/checks/si_prefix_render_check.py`.
+The attribute's value is the power of ten $u$ of the field's unit, empty for 0: a field in Hz, V or Ω carries
+`data-si-prefix`, the Impedance page's capacitances in pF carry `data-si-prefix="-12"` and its inductances in nH
+`data-si-prefix="-9"`. The number $x$ then a prefix of power $p$ reads $x \cdot 10^{p - u}$ in the field's own unit:
+100 then n in a pF field reads 100000 (100 nF), 10 then u in an nH field 10000 (10 µH). A value that is not a whole
+number converts nothing. Fields in dB, degrees, percent, counts or times are not marked, nor are the microphone
+sensitivity in mV/Pa and the correlation region in ms. A new field of the kinds above takes the attribute, with its
+unit's power when the unit has a prefix. `units.js` is loaded on every page that has such a field, the Files page
+among them for the recorder's trigger levels. Checks: `frontend/checks/si_prefix_render_check.py`.
 
 ## 10. Results computed by the engine: the results mapping
 

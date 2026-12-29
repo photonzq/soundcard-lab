@@ -3924,6 +3924,8 @@ script, the numbers computed for the chapters, and their commits.
 | `si_prefix/si_insert_probe.py` | What Edge keeps of text with letters inserted into a number field: "1.5kHz" reads 1.5, "1,5" reads 15 (Sections 174.1 and 174.6). | Printed |
 | `si_prefix/si_filters_probe.py` | Why the Filters page's corner field loses the focus when typed into while its side is off (Section 174.5). | Printed |
 | `si_prefix/commit_si_prefix.py` | The commit: `units.js`, the marked fields, the check, the notes, the figure and these rows, the shared files as HEAD's blobs plus this work's changed lines, reviewed first and found again at the commit. Run from the repository's root. | Historical |
+| `si_prefix/mark_rcl_fields.py` | Puts `data-si-prefix` on the ten resistance, capacitance and inductance fields of the Impedance and Sweeps pages (Section 174.7), with the power of ten of the field's unit as its value: empty for Ω, `-12` for pF, `-9` for nH. Run with the repository's root as its argument. | The pages' HTML |
+| `si_prefix/commit_si_rcl.py` | The commit of Section 174.7: `units.js`'s unit power, the marked fields, the check, the notes and these rows, through `commit_si_prefix.py`'s review and commit with its own lists of files. | Historical |
 
 ## A third two-input estimate, the ratio of the demodulated amplitudes (`ratio_estimator/`, plan Section 175)
 

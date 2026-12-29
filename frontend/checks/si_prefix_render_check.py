@@ -1,13 +1,14 @@
-"""Checks in a headless Microsoft Edge the SI prefixes typed into the frequency and linear-level number fields (units.js;
-interfaces.md, Section 9.17; framework_plan.md, Section 174, Table 400), against a stand-in gateway. No engine is
-started and nothing is played.
+"""Checks in a headless Microsoft Edge the SI prefixes typed into the frequency, linear-level, resistance, capacitance
+and inductance number fields (units.js; interfaces.md, Section 9.17; framework_plan.md, Sections 174 and 174.7, Table
+400), against a stand-in gateway. No engine is started and nothing is played.
 
 The stand-in serves the real page files (frontend/web) at the gateway's routes and accepts each page's WebSocket at
 /ws with a state of two inputs and two outputs, so that the Calibration page makes its rows; it keeps what the pages
 send. Edge runs with a fresh temporary profile on ports of the check's own. It checks:
   - on each of the 14 pages, the number fields that carry data-si-prefix as the page is loaded are those of Table 400
     (by id, or the tuner's A4 field by data-f="ref"), every field the page's HTML has is among them, and no other
-    number field carries it; on the Generator page, a block of each kind made by FilterBlocks marks a field exactly
+    number field carries it; the attribute's value is the power of ten of the field's unit (-12 for the Impedance
+    page's C in pF, -9 for its L in nH, empty elsewhere); on the Generator page, a block of each kind made by FilterBlocks marks a field exactly
     when its label is in Hz, and the coefficients block's "Designed at (Hz)" is marked;
   - with keys pressed as a user presses them, in a marked field added to the main page: 1.5 then k reads 1500 and one
     input event; Enter then fires one change, and so does leaving the field by Tab; 2 with M, k, m, u and n reads 2e6,
@@ -22,6 +23,9 @@ send. Edge runs with a fresh temporary profile on ports of the check's own. It c
     that real field;
   - on the Generator page, the tone's frequency entered as 1.5 then k and committed sends a tone message with
     freq_hz 1500: the page's own compliance and command take the converted number;
+  - on the Impedance page, 100 then n in R's capacitance (pF) reads 100000, 10 then u in its inductance (nH) 10000,
+    4.7 then u in the standard's capacitance 4700000, a paste of "100n" there 100000, and R's capacitance 100 then n,
+    committed, sends the settings message with r.c_pf 100000; R itself takes 4.7 then k as 4700;
   - no script error from units.js on any page.
 
     python frontend/checks/si_prefix_render_check.py"""
@@ -53,8 +57,11 @@ PAGES = [("/", "index.html", ["freq", "src-freq", "src-freq2", "band-lo", "band-
          ("/generator", "generator.html", ["t-freq", "d-freq", "d-freq2", "pv-level", "d-offset", "d-value",
                                            "d-volts", "t-volts"]),
          ("/fra", "fra.html", ["fra-low", "fra-high", "fra-trigger"]),
-         ("/impedance", "impedance.html", ["imp-low", "imp-high", "imp-spot-f"]),
-         ("/sweeps", "sweeps.html", ["sw-fstart", "sw-fstop", "sw-stop-vrms", "sw-stop-w"]),
+         ("/impedance", "impedance.html", ["imp-low", "imp-high", "imp-spot-f", "imp-input-ohm", "imp-r-ohm",
+                                           "imp-std-ohm", "imp-ts-re", "imp-r-c", "imp-std-c", "imp-r-l",
+                                           "imp-std-l"]),
+         ("/sweeps", "sweeps.html", ["sw-fstart", "sw-fstop", "sw-stop-vrms", "sw-stop-w", "sw-stop-load",
+                                     "sw-load"]),
          ("/lockin", "lockin.html", ["li-freq", "li-f-freq", "li-pf", "li-pbw", "li-rate", "li-c-sp", "li-c-min",
                                      "li-c-max", "li-pmin"]),
          ("/filters", "filters.html", ["f-highpass-corner", "f-lowpass-corner"]),
@@ -65,6 +72,8 @@ PAGES = [("/", "index.html", ["freq", "src-freq", "src-freq2", "band-lo", "band-
          ("/meters", "meters.html", []),
          ("/correlation", "correlation.html", []),
          ("/files", "files.html", [])]
+# The power of ten of a field's unit, the attribute's value (Section 174.7); every other marked field has an empty one
+UNITS = {"imp-r-c": "-12", "imp-std-c": "-12", "imp-r-l": "-9", "imp-std-l": "-9"}
 # Table 400's fields that scripts make: by id, or by data-f for the tuner's A4 field
 SCRIPT_MADE = re.compile(r"^(gm-[a-z]+-(freq|band)|fra-fit-(lo|hi|scale)|cal-(in|out)-(v|vpp)-\d+|"
                          r"rec-(tlevel|thyst|twlow|twhigh)|[a-z0-9-]+-designed-at-hz|data-f=ref)$")
@@ -119,7 +128,7 @@ FIELDS_JS = """(() => [...document.querySelectorAll('input[type=number]')].map(e
     const shown = document.activeElement === e;
     e.blur();
     if (before && before.focus) before.focus();
-    return {key, marked: e.hasAttribute('data-si-prefix'), shown};
+    return {key, marked: e.hasAttribute('data-si-prefix'), unit: e.getAttribute('data-si-prefix'), shown};
 }))()"""
 
 # The test fields on the main page: a marked one, one without the attribute, and a text field to leave them for
@@ -257,12 +266,61 @@ async def behaviour(cdp):
         a: SiPrefix.apply('1.5', 'k'), b: SiPrefix.apply('', 'k'), c: SiPrefix.apply('1.5', 'K'),
         d: SiPrefix.apply('.5', 'M'), e: SiPrefix.apply('1e-3', 'k'), f: SiPrefix.parse(' 3 M '),
         g: SiPrefix.parse('k'), h: SiPrefix.parse('1.5K'), i: SiPrefix.parse('1.5\\u00b5'), j: SiPrefix.parse('1,5k'),
-        k: Object.keys(SiPrefix.POWERS).join('')}))()""")
+        k: Object.keys(SiPrefix.POWERS).join(''), l: SiPrefix.apply('100', 'n', -12), m: SiPrefix.apply('10', 'u', -9),
+        n: SiPrefix.apply('1', 'k', NaN), o: SiPrefix.parse('100n', -12),
+        p: (() => { const e = document.createElement('input'); e.setAttribute('data-si-prefix', '-12');
+                    const a = SiPrefix.unitOf(e); e.setAttribute('data-si-prefix', ''); const b = SiPrefix.unitOf(e);
+                    e.setAttribute('data-si-prefix', 'pF'); return [a, b, SiPrefix.unitOf(e)]; })()}))()""")
     want = {"a": 1500, "b": None, "c": None, "d": 500000, "e": 1, "f": 3000000, "g": None, "h": None, "i": None,
-            "j": None, "k": "Mkmun"}
+            "j": None, "k": "Mkmun", "l": 100000, "m": 10000, "n": None, "o": 100000, "p": [-12, 0, None]}
     check("SiPrefix.apply and parse: 1.5 k, '' k, 1.5 K, .5 M, 1e-3 k, ' 3 M ', 'k', '1.5K', 1.5 and the micro sign, "
-          "'1,5k'; the five",
+          "'1,5k'; the five; 100 n in pF, 10 u in nH, a unit not a number, '100n' in pF; unitOf -12, '' and 'pF'",
           r == want, json.dumps(r))
+
+
+CONVERT_JS = """((id, text, key) => {
+    const e = document.getElementById(id);
+    e.value = text;
+    e.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+    return e.value;
+})"""
+
+
+async def impedance(cdp, received):
+    """The capacitance and inductance fields in pF and nH, and a converted capacitance followed to its message."""
+    for fid, text, key_, want in (("imp-r-c", "100", "n", "100000"), ("imp-r-l", "10", "u", "10000"),
+                                  ("imp-std-c", "4.7", "u", "4700000"), ("imp-std-l", "2", "m", "2000000")):
+        v = await cdp.js(f"{CONVERT_JS}({json.dumps(fid)}, {json.dumps(text)}, {json.dumps(key_)})")
+        check(f"{fid} ({'pF' if fid.endswith('c') else 'nH'}): {text} then {key_} reads {want}", v == want, repr(v))
+    r = await cdp.js("""(() => {
+        const e = document.getElementById('imp-std-c');
+        e.value = '7';
+        const dt = new DataTransfer(); dt.setData('text/plain', '100n');
+        const ev = new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true});
+        e.dispatchEvent(ev);
+        return {v: e.value, taken: ev.defaultPrevented};
+    })()""")
+    check("imp-std-c: a paste of '100n' reads 100000 (pF)", r["v"] == "100000" and r["taken"], json.dumps(r))
+    del received[:]
+    await cdp.js("""(() => {
+        const e = document.getElementById('imp-r-c');
+        e.value = '100';
+        e.dispatchEvent(new KeyboardEvent('keydown', {key: 'n', bubbles: true, cancelable: true}));
+        e.dispatchEvent(new Event('change', {bubbles: true}));
+        return e.value;
+    })()""")
+    await asyncio.sleep(0.5)
+    sent = [m for m in received if m.get("type") == "impedance" and m.get("action") == "settings" and "r" in m]
+    check("R's capacitance 100 then n, committed, sends r.c_pf 100000", bool(sent) and
+          sent[-1]["r"].get("c_pf") == 100000, json.dumps(sent[-1:]))
+    await cdp.js("(() => { window.scmLog = []; return true; })()")
+    if await typed(cdp, "imp-r-ohm", "4.7"):
+        await key(cdp, "k")
+        v = await value(cdp, "imp-r-ohm")
+        check("imp-r-ohm (ohm): 4.7 typed then k reads 4700", v == "4700", repr(v))
+        await cdp.js("document.getElementById('imp-r-ohm').blur()")
+    else:
+        print("  ..   imp-r-ohm takes no focus as loaded; its conversion stands on the fields above")
 
 
 async def run(args, received):
@@ -304,6 +362,8 @@ async def run(args, received):
             unmarked_made = [f["key"] for f in got if not f["marked"] and SCRIPT_MADE.match(f["key"])]
             check("every field of Table 400 that the scripts made is marked", not unmarked_made,
                   ", ".join(unmarked_made))
+            wrong_unit = [f"{f['key']}={f['unit']!r}" for f in got if f["marked"] and f["unit"] != UNITS.get(f["key"], "")]
+            check("each marked field's unit power as Section 174.7 gives it", not wrong_unit, ", ".join(wrong_unit))
             shown = [f["key"] for f in got if f["marked"] and f["shown"] and f["key"] in fields]
             await cdp.js("(() => { window.scmLog = []; return true; })()")
             for fid in shown:
@@ -320,6 +380,8 @@ async def run(args, received):
                 break
             if route == "/":
                 await behaviour(cdp)
+            if route == "/impedance":
+                await impedance(cdp, received)
             if route == "/generator":
                 r = await cdp.js("""(() => {
                     const c = document.createElement('div'); document.body.append(c);

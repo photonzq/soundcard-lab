@@ -1014,14 +1014,17 @@ the 2D spectrogram draws them while the switch is pressed, raw otherwise.
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\si_prefix_render_check.py
 ```
 
-checks the SI prefixes M, k, m, u and n typed or pasted into the frequency and level fields (interfaces note, Section
-9.17; framework plan, Section 174) in a headless Edge against a stand-in gateway: on each of the 14 pages the fields
-that carry `data-si-prefix` must be those of the plan's Table 400; keys pressed as a user presses them must turn 1.5
-then k into 1500 with one input event and one change on Enter or Tab, give each prefix's factor exactly (1.1 then m
-reads 0.0011), and change nothing for a held key, Ctrl+k, K, an empty field or an unmarked field; the change sent on
-focusout for a browser that fires none must come once and only while the field holds the number written; a paste of
-"1.5k" must read 1500 while "42" and "1.5kHz" stay the browser's; and the Generator's tone frequency 1.5 then k must
-send `freq_hz` 1500.
+checks the SI prefixes M, k, m, u and n typed or pasted into the frequency, level, resistance, capacitance and
+inductance fields (interfaces note, Section 9.17; framework plan, Sections 174 and 174.7) in a headless Edge against a
+stand-in gateway: on each of the 14 pages the fields that carry `data-si-prefix` must be those of the plan's Table 400,
+the attribute's value the power of ten of the field's unit (-12 for pF, -9 for nH, empty otherwise); keys pressed as a
+user presses them must turn 1.5 then k into 1500 with one input event and one change on Enter or Tab, give each
+prefix's factor exactly (1.1 then m reads 0.0011), and change nothing for a held key, Ctrl+k, K, an empty field or an
+unmarked field; the change sent on focusout for a browser that fires none must come once and only while the field
+holds the number written; a paste of "1.5k" must read 1500 while "42" and "1.5kHz" stay the browser's; the
+Generator's tone frequency 1.5 then k must send `freq_hz` 1500; and on the Impedance page 100 then n in a capacitance
+in pF must read 100000, 10 then u in an inductance in nH 10000, and R's capacitance so converted must send `c_pf`
+100000.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\spectrum_margin_render_check.py
