@@ -3839,3 +3839,10 @@ script, the numbers computed for the chapters, and their commits.
 | `manual_chapters/citation_locator_probe.py` | How pandoc's citeproc renders citations whose page numbers hold a hyphen (the SR830 manual's "3-21"), written in several ways, and every citation of the chapters given beside its rendering: `p. {3-21}` prints the braces and a range's dash, while the empty locator `[@key{}, p. 3-21]` prints the page as written. Arguments: the manual's folder, pandoc and the chapter files. | Reusable |
 | `manual_chapters/ch08_screenshots.py` | Chapter 8's six pictures, taken live: an engine and a gateway of their own instance (7) in shared mode, tone 1 at 1000 Hz and -30 dBFS through the computer's own speaker, the offset measured with the page's Measure, three demodulators on the generator tone (inputs 1 and 2, and the second harmonic as a ratio), Auto phase, a headless Edge in the light theme; the page, the readout table, the strip chart with its statistics and its exported picture (`ScmCapture.take`), the Demodulator panel and the offset box. Arguments: the repository root, the release folder (bin/, web/) and an output folder; `--run` seconds after Auto phase. | Reusable |
 | `manual_chapters/commit_ch08_ch22.py` | The commit: Chapters 8 and 22, the six pictures (as bytes), their bibliography entries and source-map rows, the links from Chapters 5, 19 and 21, the manual's README, these scripts and these rows, through a temporary index. | Historical |
+
+## The Lock-in page's Auto phase line and statistics bubble (`lockin_reply_lines/`, plan Section 58.1)
+
+| Script | What it does | Output |
+|---|---|---|
+| `lockin_reply_lines/section58_1.md` | The text of plan Section 58.1 (the page hid Auto phase's waiting line; Auto phase pressed for a demodulator that is off zeroes its stored offset; options A and B, cases (i) and (ii)), as `commit_section58_1.py` puts it into the plan. | Historical |
+| `lockin_reply_lines/commit_section58_1.py` | Section 58.1, the scripts and these rows, committed through a temporary index. | Historical |
