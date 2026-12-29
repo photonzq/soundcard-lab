@@ -3935,3 +3935,13 @@ script, the numbers computed for the chapters, and their commits.
 | `ratio_estimator/commit_section175_draft.py` | The commit: the draft of Section 175, its figures (as bytes) and scripts, the git-ignore line and these rows, through a temporary index. | Historical |
 | `ratio_estimator/insert_section175.py` | Section 175 at the plan's end, after Section 174, with this script and these rows, through a temporary index with HEAD's plan and the section alone. | Historical |
 | `ratio_estimator/record_choices_175_7.py` | The user's choices on Section 175 as 175.7 (whole-window fits, a third curve, the name Hr, the build to wait) and the manual's source map brought up to date, through a temporary index. | Historical |
+
+## An external-excitation mode for H1 and H2, the inputs averaged with no stimulus played (`external_mode/`, plan Section 176)
+
+| Script | What it does | Output |
+|---|---|---|
+| `external_mode/section176.md` | The text of plan Section 176, the evaluation of an external-excitation mode for $H_1$ and $H_2$, the program playing nothing and the two inputs averaged per FFT bin: what exists in four places, what carries over (Eqs. 575 and 576, Table 403, the SNR of the averaged estimate from the coherence and the count of records), what impact testing adds (Eq. 577), where the mode could live and how it could be entered (Table 404, Figures 508 to 512), what building it touches and the user's choices; inserted after Section 175 by `insert_section176.py`. | Historical |
+| `external_mode/fig_external_designs.py` | Figures 508 to 512, a flow diagram for each design of Section 176 (flow_style.py, its layout check passing). The PNGs to `figures/`, the PDFs to the git-ignored `research_records/external_mode/local/`. Arguments: figure names, or none for all. | `framework_external_*` |
+| `external_mode/edit_method_names.py` | A one-off edit of `fig_external_designs.py`, first run inline: the page's own names (the Method list, the Minimum dwell, the impulse method's fields) and the count of records in the SNR block. | Historical |
+| `external_mode/check_section176_numbers.py` | Checks of Section 176's numbers, printed as value, reference, error and tolerance: the worked dB values, the delay's bias, the bins in a band, the table's windows, and a small Monte Carlo of Eq. 575's right side and of the coherence of unrelated signals. | Printed table |
+| `external_mode/insert_section176.py` | The commit: Section 176 at the plan's end, after Section 175, with its figures (as bytes), its scripts, the git-ignore line and these rows, through a temporary index with HEAD's plan, index and .gitignore and this work's lines alone. | Historical |
