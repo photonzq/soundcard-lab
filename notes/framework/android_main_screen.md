@@ -1,6 +1,6 @@
 # Android main screen and address sharing
 
-Design note, 2026-12-29. The launcher icon and web favicon are in `f068951e`. The screen below is a
+Design note, 2026-12-29. The launcher icon and web favicon are in `564549a0`. The screen below is a
 proposal for [MainActivity](../../android/src/scm/app/MainActivity.java). The layout, new controls and QR
 sharing have not been implemented.
 

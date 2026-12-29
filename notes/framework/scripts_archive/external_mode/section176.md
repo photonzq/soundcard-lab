@@ -11,7 +11,7 @@ could live and how it could be entered. Nothing is built; the choices are the us
 
 ### 176.1 Most of it exists, in four places
 
-Read from the code at main 2a088d5f:
+Read from the code at main 98678e8d:
 
 - **The FRA page's External trigger**, a Stimulus of its Impulse response method, plays nothing already.
   `run_external` (`engine/src/fra_run.cpp`) scans the trigger input, the reference input when there is one and else

@@ -85,7 +85,7 @@ figure of the manual's Chapter 23, drawn by `scripts_archive/manual_chapters/fig
 
 ### 175.2 The engine already demodulates both inputs against one oscillator
 
-Read from the code at main 65f93097:
+Read from the code at main 06f4d1a5:
 
 - `fra_stepped_pair` (`engine/src/fra.cpp`) fits the Hann-weighted sine in each of the four segments on both inputs
   with one `DemodRef` whose phase runs from the window's frame 0 (`index0` 0, `phase0` 0; `demod.h`), so the segments'

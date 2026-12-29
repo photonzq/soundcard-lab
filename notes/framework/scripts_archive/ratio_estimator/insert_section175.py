@@ -1,5 +1,5 @@
 """Inserts plan Section 175 (section175.md, the evaluation of a third two-input estimate for the stepped sine) at the
-plan's end, after Section 174, which another session landed in a03cf1a0, and commits it with this script and the
+plan's end, after Section 174, which another session landed in 38f46121, and commits it with this script and the
 index's rows through a temporary index: the plan is HEAD's version with the section appended, so that no other
 session's uncommitted line goes with it; the working plan and the working index get the same edits afterwards.
 main moves only if no other commit came first.
@@ -23,7 +23,7 @@ ROW = ("| `ratio_estimator/insert_section175.py` | Section 175 at the plan's end
        "and these rows, through a temporary index with HEAD's plan and the section alone. | Historical |\n")
 MESSAGE = (
     "Plan Section 175 inserted after Section 174: a third two-input estimate for the stepped sine, the two inputs "
-    "demodulated and divided (Eqs. 572-574, Tables 401-402, Figures 500-507), the text drafted in 4ff8dd80, as "
+    "demodulated and divided (Eqs. 572-574, Tables 401-402, Figures 500-507), the text drafted in 219d7de4, as "
     "claimed to the session of Section 174; the design choices are the user's"
 )
 
