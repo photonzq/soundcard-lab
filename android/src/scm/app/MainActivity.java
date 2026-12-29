@@ -9,6 +9,8 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.content.res.TypedArray;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -153,7 +155,7 @@ public final class MainActivity extends Activity {
     private TextView recorderState;
     private TextView console;
     private ScrollView scroll;
-    private TextView expand;
+    private ImageButton expand;
     private boolean expanded;
     private boolean polling;
     private boolean gatewayRunning;
@@ -296,6 +298,7 @@ public final class MainActivity extends Activity {
         bindingLocked.addView(lockedPortColumn);
         final ImageButton lock = new ImageButton(this);
         lock.setImageResource(android.R.drawable.ic_lock_lock);
+        lock.setImageTintList(secondaryTint());  // grey, the user's choice: the theme's secondary text colour
         lock.setBackground(null);
         lock.setContentDescription("Locked while the engine runs");
         lock.setOnClickListener(new View.OnClickListener() {
@@ -323,22 +326,23 @@ public final class MainActivity extends Activity {
         controls.addView(row, spaced(dp(4)));
         controls.addView(divider(), dividerParams());
 
-        // The console: a header with Expand, then the remaining height.
+        // The console: a header with the Expand icon (the user's choice), then the remaining height.
         row = row();
         final TextView consoleLabel = smallLabel("Console");
         row.addView(consoleLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        expand = new TextView(this);
-        expand.setText("Expand");
-        expand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        expand.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        expand.setPadding(dp(16), 0, 0, 0);
+        expand = new ImageButton(this);
+        expand.setImageTintList(secondaryTint());  // grey, as the lock
+        expand.setBackground(null);
+        expand.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        expand.setPadding(dp(6), dp(3), dp(6), dp(3));
         expand.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 setExpanded(!expanded);
             }
         });
-        row.addView(expand, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)));
+        // a 48 dp wide touch target across the header's 30 dp (android_main_screen.md, "Layout and behaviour")
+        row.addView(expand, new LinearLayout.LayoutParams(dp(48), dp(30)));
         root.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30)));
 
         scroll = new ScrollView(this);
@@ -348,6 +352,7 @@ public final class MainActivity extends Activity {
         console.setTextIsSelectable(true);
         scroll.addView(console);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        setExpanded(false);  // the icon and its description
 
         // From API 35 an app's window reaches under the system's bars; the bars' room, and the keyboard's, become
         // padding, so that no control lies under them.
@@ -1003,7 +1008,12 @@ public final class MainActivity extends Activity {
     private void setExpanded(boolean on) {
         expanded = on;
         controlsScroll.setVisibility(on ? View.GONE : View.VISIBLE);
-        expand.setText(on ? "Collapse" : "Expand");
+        // four corner marks pointing outward to expand, inward to collapse (android/res/drawable); the resource by
+        // its name, since the build makes no R class
+        final int icon = getResources().getIdentifier(on ? "ic_console_collapse" : "ic_console_expand", "drawable",
+                                                      getPackageName());
+        if (icon != 0) expand.setImageResource(icon);
+        expand.setContentDescription(on ? "Collapse the console" : "Expand the console");
     }
 
     /** Appends a program's lines, tagged with its name where the line has no tag of its own, and keeps the end in view. */
@@ -1132,6 +1142,17 @@ public final class MainActivity extends Activity {
         cell.addView(value);
         row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return value;
+    }
+
+    /** The theme's own secondary text colour, the grey of the lock and the console's icon (the user's choice). */
+    private ColorStateList secondaryTint() {
+        final TypedArray a = getTheme().obtainStyledAttributes(new int[] {android.R.attr.textColorSecondary});
+        try {
+            final ColorStateList c = a.getColorStateList(0);
+            return c != null ? c : ColorStateList.valueOf(Color.GRAY);
+        } finally {
+            a.recycle();
+        }
     }
 
     /** A thin divider between the groups, in the theme's own divider colour. */
