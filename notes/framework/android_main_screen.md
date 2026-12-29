@@ -34,7 +34,7 @@ and the current build without Gradle. The following dimensions are starting poin
 | Sharing | **Copy URL** and, if implemented, **QR code**. Keep long press on each address as the direct copy shortcut. Until QR is implemented, use one compact copy action. |
 | Status | Engine, Gateway and Recorder in three aligned columns. Use a short word with each indicator so the state remains clear without colour. |
 | Operation | Equal-width Start and Stop buttons, 48 dp high. Keep each in its own position when disabled. Use Android's own buttons in the device's theme, with no colours of the app's own. |
-| Network and port | Two editable fields while stopped. Show a compact locked summary of the active binding and port during operation. Retain the requested values for the next start. |
+| Network and port | Two editable fields while stopped. Show a compact locked summary of the active binding and port during operation, with a lock icon; a tap on the lock shows a short message that the engine must be stopped, and started again, to change them (the user's request). Retain the requested values for the next start. |
 | Switches | Use the **same native switch** for Keep screen on and IPv6. Match the track, thumb, label size and spacing. Make the whole labelled area tappable. |
 | Console | Give the remaining height to selectable monospaced output. Use a **30 dp visible header** with a 12 sp label and a small expand symbol. Set log output in 12–13 sp. A touch target can extend into the surrounding padding without covering selectable text. |
 
@@ -205,4 +205,7 @@ that gives the same result, so the release suffices. `QrCode.encodeText(url, QrC
 version that fits and raises the error correction within it where room is left. The plan for the build: the four files
 unchanged under `android/third_party/qrcodegen/`, with the licence text and a note of the release, the tag's commit and
 the archive's SHA-256; `build_apk.sh` compiling that folder beside `android/src`; and the licence added to the
-Android licences that `packaging/web_licenses.cmake` writes, with its entry in the pages' README.
+Android licences that `packaging/web_licenses.cmake` writes, with its entry in the pages' README. That is now
+done: the four files are in `android/third_party/qrcodegen/` with their licence and provenance (its `README.md`),
+`build_apk.sh` compiles them, and the APK's licences carry `QR-Code-generator-LICENSE.txt` with an entry that only the
+Android copy of the README gets, since the packages carry `licenses/README.txt` unchanged.
