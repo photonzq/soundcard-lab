@@ -19,8 +19,9 @@ it is; the history of each feature, the designs not chosen and the checks stay i
   the manual to update.
 - `figures/`: the screenshots of the pages (Parts I and II), taken live in a headless Edge by the scripts in
   `../framework/scripts_archive/manual_chapters/` (Chapter 5's by `ch05_screenshots.py`, Chapter 8's by
-  `ch08_screenshots.py`, Chapter 9's by `ch09_screenshots.py`), which retake them after a page changes. The drawn
-  figures of Part III are the design log's own PNGs, referenced from `../framework/figures/`.
+  `ch08_screenshots.py`, Chapter 9's impulse and gate by `ch09_screenshots.py` and its other pictures by
+  `fra_pictures.py`, a real measurement on another computer reached by SSH), which retake them after a page changes.
+  The drawn figures of Part III are the design log's own PNGs, referenced from `../framework/figures/`.
 
 ## How the chapters are written
 

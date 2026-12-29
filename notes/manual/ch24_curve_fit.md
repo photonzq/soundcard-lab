@@ -249,10 +249,11 @@ each pole with its nearest zero of the same kind, real with real and pair with p
 good. If no fit of the climb is good, the closest one gets the second start of [@sec:fit-ml], and the outcome is
 either a good fit or "No good fit within the bounds: the closest". The climb also stops when the next fit would have
 more parameters than the points allow, and then reports "No good fit before the points ran out: the closest"; a fit
-that close to its points' number can follow each point with undamped resonances, as [@fig:fra-fit] shows on 21
-points. [@fig:fit-climb] shows the climbs on the test
-responses: each ends at its response's orders. **Fixed Order** makes one fit at the orders given, with the second
-start, and cancels pairs only on request.
+that close to its points' number can follow each point with undamped resonances. [@fig:fit-climb] shows the climbs on
+the test responses: each ends at its response's orders. **Fixed Order** makes one fit at the orders given, with the
+second start, and cancels pairs only on request. On the RC network of [@fig:fra-page], 40 points from 100 Hz to 60 kHz,
+Max Order with the defaults made 14 fits and kept a good one of 3 poles and 3 zeros with $\chi^2_\nu$ of 0.0505
+([@fig:fra-fit]).
 
 ![The Max Order climb on the test responses A, B, C and E of [@tbl:fit-responses] with the test of [@eq:fit-test] at
 $k = 3$: each fit's $\chi^2_\nu$ over its limit, in decibels, in the order the fits are made. Each climb falls below

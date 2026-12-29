@@ -439,6 +439,7 @@ number that the same equation, figure or table has in the design log, or a dash 
 | `fig:fra-impulse` | — (taken live) | `figures/ch09_impulse.png` |
 | `fig:fra-gate` | — (taken live) | `figures/ch09_gate.png` |
 | `fig:fra-fit` | — (taken live) | `figures/ch09_fit.png` |
+| `fig:fra-drive` | — (exported by the page, P170) | `figures/ch09_export_drive.png` |
 
 ### Where the manual departs from the notes
 
@@ -460,13 +461,24 @@ number that the same equation, figure or table has in the design log, or a dash 
 - **The STI's upper sweep edge.** The STI panel's bubble says 11.2 kHz, the Levels dialog's bubble 11.3 kHz and I13.6
   and the Generator's bubble 11.22 kHz; the 8 kHz octave's edge is $1000 \times 10^{1.05} = 11\,220$ Hz (`sti.cpp`),
   which the manual gives.
-- **The pictures are taken live, not drawn** (choices M6c and M12a). `manual_chapters/ch09_screenshots.py` runs an
-  engine and a gateway of their own instance, plays a stepped sine of 20 points with Normalize at 1 kHz and then a
-  logarithmic sweep of 2 s through the computer's own speaker and microphone at the default −24 dBFS, about 20 s of
-  sound, and takes the seven pictures in a headless Edge in the light theme with a new profile. The levels, phases and
-  the fit in them are that room's and that laptop's; the captions give the settings, and the readings only as examples.
-  The script sends change events that bubble: the page sends its settings from the form's change listener, and a field
-  whose change the gateway never received is set back at the gateway's next state message.
+- **The pictures are taken live, not drawn** (choices M6c and M12a), in two sets. The impulse and the gate
+  ([@fig:fra-impulse], [@fig:fra-gate]) come from `manual_chapters/ch09_screenshots.py`, which runs an engine and a
+  gateway of their own instance and plays a logarithmic sweep of 2 s through a laptop's own speaker and microphone at
+  the default −24 dBFS; their levels and times are that room's and that laptop's. The user chose that the examples of
+  the frequency response and the curve fit use no room response (2026-12-29, "let's not use the measured room
+  response (but keep for STI etc)") but a real measurement on the Linux test computer from 100 Hz to 60 kHz, with the
+  automatic level and the automatic refinement. The other six pictures come from `manual_chapters/fra_pictures.py`
+  there: an engine and a gateway of their own instance on its USB interface (the E2x2) at 192 kHz in exclusive mode,
+  through an RC network that the user wired from output 1 to input 1 for the example, the stepped sine with the page's
+  other defaults, and the curve fit with the dialog's defaults, added to the list. The script waits 35 s after the
+  streams open and clears the streams' counters just before the run. A first take had the interface slip (the
+  header's "runs of exact zeros in the input", framework_plan.md, Section 77), and its fit came out at 7 poles and 7
+  zeros with nearly cancelling pairs at the two lowest points, 100.4 Hz with $Q$ of 242 and 139.7 Hz with $Q$ of
+  $143\,395$;
+  the takes without a slip fitted 3 poles and 3 zeros. The captions' numbers come from `ch09_rc_numbers.py` on the
+  result that the final take saved, and from the dialog's own lines. Both scripts send change events that bubble: the
+  page sends its settings from the form's change listener, and a field whose change the gateway never received is set
+  back at the gateway's next state message.
 
 ### Program text and behaviour found while writing, for the user to decide
 
@@ -491,7 +503,10 @@ These are the program's, not the manual's; the manual describes what the page do
   would cancel that run: the status phase is set before the page returns for the Impedance page's run (`fra.js`), and
   the gateway's cancel checks no origin (`gateway/src/fra.cpp`). Left as it is.
 - The STI's upper edge is written 11.2, 11.3 and 11.22 kHz in three bubbles.
-- The curve fit on the 21 points of [@fig:fra-fit]: the Max Order climb ran out of points at 18 poles and 18 zeros,
+- With six outputs, as the E2x2 gives, the row of the Stimulus outputs' tick boxes runs past the side column's
+  320 pixels: box 4 is cut at the column's edge and the column scrolls sideways ([@fig:fra-setup]).
+- The curve fit with its defaults on a stepped sine of 21 points through a laptop's speaker and microphone in a room,
+  made for the chapter's first pictures: the Max Order climb ran out of points at 18 poles and 18 zeros,
   $\chi^2_\nu$ 303, and the closest fit holds pole pairs at 150 Hz and 252.4 Hz with real parts of $-2\times10^{-21}$ and
   $-4\times10^{-24}$, $Q$ of $3.5\times10^{22}$ and $3.6\times10^{25}$: Stable poles bounds a pole's real part at 0, and
   the refinement brings the pairs to that bound to follow single points. The dialog's message names the 150 Hz

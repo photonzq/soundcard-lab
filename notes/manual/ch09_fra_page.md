@@ -20,12 +20,13 @@ and stay folded across reloads; the others do not fold. A movable separator lies
 moves a guide line, a release applies it, the arrow keys move it by 16 pixels, and a double click or Home restores the
 usual width of 320 pixels. In a window 720 pixels wide or narrower, the side column moves above the plots.
 
-![The FRA page after two runs through a laptop's speaker and its microphone at the default −24 dBFS, from 100 Hz to
-10 kHz: a stepped sine of 20 points and the 1 kHz point with Normalize at 1 kHz (#1, magenta, picked last) and a
-logarithmic sweep of 2 s (#2, blue). The impulse response shows the sweep's default gate; the SNR and Distortion plots
-show the measurement picked last. The stepped sine's phase is taken relative to the delay its pilot found, the sweep's
-relative to the impulse's peak, so that the two phases differ by a slope. The levels and phases are that room's and that
-laptop's.](figures/ch09_page.png){#fig:fra-page width=100%}
+![The FRA page after a stepped sine through an RC network wired from output 1 to input 1 of a USB interface at 192 kHz,
+from 100 Hz to 60 kHz with Normalize at 1 kHz, the automatic level and the automatic refinement (#1, picked last), and
+its curve fit added to the list (#2), the fit's response dashed over it. Below the network's corner the gain rises
+20 dB a decade, from −20.01 dB at 100 Hz to +34.49 dB at 60 kHz relative to 1 kHz, where it was −23.52 dB. The phase
+leads by 94.1° at 100 Hz and, taken relative to the delay that the alignment kept, rises to 355° at 60 kHz. The SNR,
+Stimulus level and Distortion plots show the measurement picked
+last.](figures/ch09_page.png){#fig:fra-page width=100%}
 
 The gateway holds the measurement's settings, so that every window of one gateway shares them and a preset saves them:
 the method, the stimulus, the inputs and outputs, the band, the levels, the timing, the gate, the automatic
@@ -68,9 +69,10 @@ in the error colour. Its grid shows the fields that the chosen method uses, and 
 
 : The Measurement setup's fields, their defaults and limits, and the methods that use them. {#tbl:fra-setup}
 
-![The Measurement setup panel of [@fig:fra-page] with the impulse method chosen, as the second run left it: the fields
-that the logarithmic sweep uses, at their defaults, under the line that names the
-streams.](figures/ch09_setup.png){#fig:fra-setup width=35%}
+![The Measurement setup panel of [@fig:fra-page], under the line that names the streams: the stepped sine from 100 Hz
+to 60 kHz on output 1 and input 1, Normalize at 1 kHz and Automatic refinement ticked, and the level field reading Auto
+for the automatic level; below Run, the delay that the run's alignment kept. With six outputs the row of their boxes
+runs past the column's edge.](figures/ch09_setup.png){#fig:fra-setup width=35%}
 
 **Method and stimulus.** The stepped sine plays one test frequency at a time, spaced evenly in $\log f$ from Start to
 Stop, waits the Settle time and measures for the Minimum dwell or 16 periods of the frequency, whichever is longer
@@ -209,10 +211,10 @@ for a fit made relative to a reference. The buttons under the list act on the me
 
 : The buttons under the measurements list. {#tbl:fra-buttons}
 
-![The Measurements panel of [@fig:fra-page]: the stepped sine #1, shown normalised at 1 kHz and picked last
-(outlined), and the sweep #2, each with its colour square and the ✓ of a measurement shown. Save norm. waits for a
-reference, and the buttons of a sweep's harmonics, room and STI for a measurement that has
-them.](figures/ch09_list.png){#fig:fra-list width=40%}
+![The Measurements panel of [@fig:fra-page]: the stepped sine #1, picked last (outlined), and its curve fit #2, which
+Add to the list named "fit of #1, 100 Hz to 60 kHz", each with its colour square, the ✓ of a measurement shown and
+the 1k Norm mark. Save norm. waits for a reference, and the buttons of a sweep's harmonics, room and STI are left out
+for measurements that have none.](figures/ch09_list.png){#fig:fra-list width=40%}
 
 **1k Norm** divides the gain of a measurement shown by its gain at 1 kHz, its 1 kHz point or a value interpolated
 between the points either side ([@sec:fr-gate-norm]); the phase stays as measured. A run measured with Normalize at
@@ -280,11 +282,19 @@ octave.".
 The pointer over any plot over frequency picks the nearest point of the measurement picked last on all of them, and
 each heading reads the values there, for example "1000.0 Hz, #3 -0.12, #5 H1 -0.10, #5 H2 -0.11 dB". The zoom buttons of
 each heading zoom by a rectangle, undo the last zoom and show the whole range; the plots over frequency share one
-frequency view. A right-click on a plot gives its picture as on the main page ([@sec:main-page-plots]).
+frequency view. A right-click on a plot gives its picture as on the main page ([@sec:main-page-plots]). On this page
+the bar's "Settings:" line gives the measurement picked last, the same on every plot: the result bar's line with the
+method, the band, the number of points, a stepped sine's settle, a sweep's tail, an impulse's gate and the sample rate
+added, or a file's or a curve fit's own line. Its "Shown:" line names the measurements that plot draws, as the list
+names them, with the reference and the curve fit's dashed response, and how the plot is set: the Magnitude's scale,
+smoothing, unit, loop margins and limits, the Phase's view and wrapping, the group delay's phase and smoothing, the
+harmonics' source, the loop plot's range and critical point, the time response's view, DC and span, the impulse's
+gate and view, the room's band and the STI's level sources.
 
-![The Magnitude plot of [@fig:fra-page] as a right-click exports it: the bar names the page, the panel and the moment,
-over the plot as drawn, with the stepped sine #1 normalised at 1 kHz and the sweep #2 as
-measured.](figures/ch09_export_magnitude.png){#fig:fra-export width=100%}
+![The Magnitude plot of [@fig:fra-page] as a right-click in its margin exports it. Under the page, the panel and the
+moment, the "Settings:" line gives the measurement #1, a stepped sine of 40 points from 100 Hz to 60 kHz at the
+automatic level, and the "Shown:" line the fit #2 of the list, #1 and the fit's response dashed, in dB without
+smoothing, the gain in FS/FS.](figures/ch09_export_magnitude.png){#fig:fra-export width=100%}
 
 **Loop margins** treats the response as a loop gain: "Unstable at -180°" for a loop gain measured with the loop opened,
 "Unstable at 0°" for the ratio across an injection point in a closed loop, which is minus the loop gain. The result line
@@ -316,9 +326,9 @@ sweep, dashed lines labelled H2 to H5 mark where the harmonic responses lie, ahe
 ([@sec:fr-harmonics]); the gate should stay clear of them. With the default sweep, H2 lies 298 ms ahead of the peak,
 while a sweep of 0.5 s from 20 Hz to 20 kHz brings it to 35 ms.
 
-![The Impulse response panel of the sweep #2 of [@fig:fra-page] while it was picked last: the peak 9.46 ms after the
-time zero, marked H1, and the default gate shaded from 5 ms before the peak to 50 ms after
-it.](figures/ch09_impulse.png){#fig:fra-impulse width=100%}
+![The Impulse response panel after a logarithmic sweep of 2 s from 100 Hz to 10 kHz at −24 dBFS, through a laptop's
+speaker and its microphone in a room: the peak 9.46 ms after the time zero, marked H1, and the default gate shaded from
+5 ms before the peak to 50 ms after it.](figures/ch09_impulse.png){#fig:fra-impulse width=100%}
 
 The **Impulse gate** panel sets the part of the impulse that the response is computed from: **Start (ms)** and **End
 (ms)** relative to the time zero, **Taper per edge (ms)**, a raised-cosine fade at each end, and **Phase relative to
@@ -400,11 +410,13 @@ ticked, as by default, dashed outside it, or else inside the band only; **Save .
 measurement and the table as MATLAB and Python scripts. The map **Poles and zeros** draws the roots in the s-plane with
 a logarithmic radius, so that the angle shows $Q$, or out to 100 Hz, 1 kHz or 10 kHz, or in the z-plane.
 
-![The Curve fit dialog after Fit with its defaults on the stepped sine #1 of [@fig:fra-page]. With 21 points the climb
-ran out of points before a good fit; the closest fit, 18 poles and 18 zeros with $\chi^2_\nu$ of 303, holds pole pairs
-on the imaginary axis, $Q$ of $10^{22}$ and more, and the message says that the resonances lack points. A response
-with this much detail needs more points, from a sweep or from the automatic refinement
-([@sec:fit-order]).](figures/ch09_fit.png){#fig:fra-fit width=45%}
+![The Curve fit dialog after Fit with its defaults on the stepped sine #1 of [@fig:fra-page]: "Good fit: 3 poles and
+3 zeros, χ²/ν 0.0505 (14 fits)". The real zero at +6.259 Hz lies in the right half-plane, grey since it is more than
+a decade below the region; above 100 Hz it acts as a zero at the origin followed by a high-pass with its pole at
+6.259 Hz would, since $s^2/(s+p) = s - p + p^2/(s+p)$ and the last term is under 0.4 % of $s$ from 100 Hz. The real
+pole at 134.8 kHz and the pole pair at 88.84 kHz, nearly mirrored by the zero pair at 87.16 kHz in the right
+half-plane, lie above the band, with the delay $T$ of −17.2 µs
+([@sec:fit-delay]).](figures/ch09_fit.png){#fig:fra-fit width=45%}
 
 ## Automatic refinement and the automatic level {#sec:fra-page-refine}
 
@@ -415,7 +427,10 @@ never closer than the finest spacing. The new points are measured in passes afte
 result holds them in frequency order with the grid's ([@sec:fr-refine-level]). The gear sets **Threshold (dB)**, 2 by
 default, **Finest spacing, 1 / n**, 200, so that no interval is split into parts closer than 1/200 of the grid's
 spacing, **Noise margin (σ)**, 3, below which a change counts as noise, **Points added at most**, 200, or 0 for no
-limit, and the optional **Phase test** with its **Phase step (°)**, 30 by default, and **Trend test**.
+limit, and the optional **Phase test** with its **Phase step (°)**, 30 by default, and **Trend test**. On the RC network
+of [@fig:fra-page] the gain rises 20 dB a decade, 2.92 dB across each interval of the 20 points, which are
+$\log_{10}(60\,000/100)/19 = 0.146$ decade apart: more than the threshold, so that the refinement added one point in
+each of the 19 intervals, 40 points with the 1 kHz point.
 
 **Automatic level**, for the stepped sine, sets the stimulus at each point so that the input held reads a target, as
 the auto gain of HP's 3562A and 3563A sets their source [@hp3562a{}, pp. 3-3 and 3-4; @hp3563a{}, pp. 5-10 and 5-11]
@@ -427,7 +442,12 @@ page's Units through the calibration of the input held, so that its label reads,
 Start level follows the first output's units as the level field does; the ceilings stay in dBFS. A measurement in which
 an input reaches full scale is never kept: the stimulus is lowered at once, and a point still overflowing at its last
 measurement is left out. The Stimulus level plot draws each point's drive, a point kept outside the band hollow and a
-point left out in the error colour.
+point left out in the error colour, as [@fig:fra-drive] shows for the RC network.
+
+![The Stimulus level plot of [@fig:fra-page] as exported. Up to 11.1 kHz input 1 stays below the band of −1 ± 2 dBFS
+even at the stimulus's ceiling of −0.5 dBFS, and these 30 points are kept, hollow; above, the network's gain has risen
+enough for the automatic level to hold input 1 in the band, and the stimulus falls from −1.50 dBFS at 13.2 kHz to
+−12.12 dBFS at 60 kHz.](figures/ch09_export_drive.png){#fig:fra-drive width=100%}
 
 ## Measurements step by step {#sec:fra-page-procedures}
 
