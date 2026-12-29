@@ -1,0 +1,151 @@
+# Android main screen and address sharing
+
+Design note, 2026-12-29. The launcher icon and web favicon are in `f068951e`. The screen below is a
+proposal for [MainActivity](../../android/src/scm/app/MainActivity.java). The layout, new controls and QR
+sharing have not been implemented.
+
+## Address first
+
+The phone can sit on the bench beside a USB interface while a computer runs the measurement pages.
+At a glance the operator needs to see the address to type, whether the three programs are running and
+what the last few console lines say. Keep one activity, two fixed Start and Stop buttons, and the console
+in view. The [original one-screen design](scripts_archive/android_port/section159_7.md) and the
+[large white address](scripts_archive/android_port/section159_address_block.md) already serve this use well.
+
+![Proposed main screen before starting and while running](figures/android_main_screen.svg)
+
+*Left, stopped. Right, running. The names and console lines are examples. Port 8765 was busy, so the
+gateway opened 8766. The QR button shows the proposed optional sharing action.*
+
+**Omit Open pages.** The measurement pages have dense controls and plots that are awkward on a small
+touch-only screen. Make it easy to use the instrument from a computer or tablet. The existing ability to
+open the address manually in a browser on the phone remains useful.
+
+## Layout and behaviour
+
+The drawing uses 384 dp of available width, excluding the system bars. Keep the native Android views
+and the current build without Gradle. The following dimensions are starting points for a phone trial.
+
+| Area, from the top | Proposed treatment |
+| --- | --- |
+| Title | One line of 18 sp text with a 26 dp scope icon. Use a single title bar. Avoid a second title under the system action bar. |
+| Address | Large centred white host and port, with a small mDNS service name below when available. Keep this the most legible number on the screen. Reserve its place when stopped. |
+| Sharing | **Copy URL** and, if implemented, **QR code**. Keep long press on each address as the direct copy shortcut. Until QR is implemented, use one compact copy action. |
+| Status | Engine, Gateway and Recorder in three aligned columns. Use a short word with each indicator so the state remains clear without colour. |
+| Operation | Equal-width Start and Stop buttons, 48 dp high. Keep each in its own position when disabled. Blue for Start, a muted red for Stop. |
+| Network and port | Two editable fields while stopped. Show a compact locked summary of the active binding and port during operation. Retain the requested values for the next start. |
+| Switches | Use the **same native switch** for Keep screen on and IPv6. Match the track, thumb, label size and spacing. Make the whole labelled area tappable. |
+| Console | Give the remaining height to selectable monospaced output. Use a **30 dp visible header** with a 12 sp label and a small expand symbol. Set log output in 12–13 sp. A touch target can extend into the surrounding padding without covering selectable text. |
+
+Use 16 dp side margins and 10–14 dp between groups. Reduce the earlier 12 dp panel radius to **8 dp**
+and use 5–6 dp on the smaller fields and actions. Favour simple dividers. Keep the fine grid in the
+icon and leave the address background plain. The numbers, buttons and console text take priority
+over decoration.
+
+Start with the dark [web palette](../../frontend/web/style.css), using charcoal near `#202020` for the page,
+`#2C2C2C` for the settings, a deeper neutral for the console, white for the address and `#479EF5` as the
+action accent. Use blue, green and violet for the engine, gateway and app tags in the console. Leave
+the message bodies in a light neutral. Preserve the actual log text for selection and copying.
+
+### State transitions and narrow screens
+
+- **Before Start**, distinguish the address preview from a live endpoint. Keep “– Not running –” in
+  the large block and disable sharing. If the port is invalid, explain the allowed range by the field.
+- **During startup**, show Starting until the corresponding evidence arrives. An engine process can be
+  alive before audio is flowing. Use Listening only after the gateway supplies the address for this run.
+  Clear the previous address and announcement on restart. Report a failed gateway separately if the
+  engine is still alive. Keep Stop available in that case.
+- **While running**, lock the network, port and IPv6 choice. Keep screen on remains available. Preserve
+  the [existing network rules](scripts_archive/android_port/section159_23.md). IPv6 is selectable for
+  Every network and This phone only, and disabled and off for an individual IPv4 interface. A disabled
+  switch must not overwrite the saved preference. Show the recorder's Ready, Recording and Starting
+  states separately. Reserve a red dot with the word Recording for an active recording.
+- **On Stop**, invalidate sharing as soon as shutdown begins. Retain the log and restore
+  the saved settings. When the operator scrolls back, preserve that position until they return to the
+  end. Expanding the console should preserve the same selection and history.
+- **In landscape**, put the controls and address on the left and the console on the right where width
+  permits. Keep the controls scrollable if the keyboard, larger text or several addresses consume the
+  available height. Stack the switches on very narrow screens. Long IPv6 addresses may wrap at a
+  sensible boundary once the existing 14 sp minimum is reached. Never truncate a port.
+
+Defer a separate input/output summary until the engine can provide current route, rate, channels and
+granted sharing mode reliably. The [AAudio review](android_aaudio_review.md) describes why a process
+state and a selected device alone cannot establish those facts.
+
+## Sharing a URL
+
+Use the **same selected, current gateway URL** for display, long press, Copy URL and QR. Keep the
+scheme and trailing slash in the copied and encoded strings. Display the shorter host and port.
+For the right-hand example the result is `http://192.168.1.42:8766/`. Reconstructing the URL from the
+saved port would send the operator to the wrong service.
+
+Preserve one line per available endpoint and the preference for network addresses over loopback.
+When several addresses are available, let the operator select the one to share. A label such as
+“Every network” or a wildcard bind address is never a destination. For This phone only, copying the
+local link is useful but a QR code for a second device is misleading. Hide that action. Also exclude
+unscoped link-local IPv6 addresses that would require the receiving device to choose an interface.
+
+Generate the code locally on demand, in a dismissible dialog. Show the full URL beneath it and make
+the host and port easy to check. Dismiss or regenerate an open code if the selected address, port or
+gateway run changes. A QR code gives the recipient the ordinary control URL and adds no authentication.
+Keep the existing network exposure and warnings. No online QR service or camera permission is needed.
+
+### Library or a small encoder?
+
+**Prefer Nayuki's Java QR Code generator.** [The project](https://www.nayuki.io/page/qr-code-generator-library)
+provides an MIT-licensed encoder with only standard-library dependencies. If adopted, pin a release,
+carry the encoding sources and licence, and include the notice in the
+[Android licence bundle](../../packaging/web_licenses.cmake). The
+[APK script](../../android/build_apk.sh) already compiles Java sources with `javac` and D8.
+The [Java API](https://github.com/nayuki/QR-Code-generator/blob/master/java/src/main/java/io/nayuki/qrcodegen/QrCode.java)
+can encode the full URL with `QrCode.encodeText(url, QrCode.Ecc.MEDIUM)`. Draw the resulting
+`size` × `size` modules with `getModule(x, y)` onto an Android bitmap. The sample desktop image
+export code is unnecessary.
+
+[ZXing Core](https://github.com/zxing/zxing) is a reasonable Apache-2.0 alternative.
+Its [QRCodeWriter](https://github.com/zxing/zxing/blob/master/core/src/main/java/com/google/zxing/qrcode/QRCodeWriter.java)
+returns a bit matrix. It is attractive if the app later needs other barcode formats or a decoder.
+For a single outbound URL, Nayuki has the narrower scope.
+
+A hand-written encoder is feasible if the input is deliberately restricted. The byte counts illustrate
+the cost of that restriction. A simple byte-mode encoder using error correction level M needs the
+following capacities, from [DENSO WAVE's version table](https://www.qrcode.com/en/about/versionPage/versionPage1_10.html).
+
+| HTTP URL in ASCII, including the final slash | Bytes | Smallest fitting version at M | Matrix | Byte capacity |
+| --- | ---: | --- | --- | ---: |
+| `http://192.168.1.42:8766/` | 25 | 2 | 25 × 25 | 26 |
+| Four three-digit IPv4 octets and a five-digit port | 7 + 15 + 1 + 5 + 1 = 29 | 3 | 29 × 29 | 42 |
+| Eight four-digit IPv6 groups, brackets and a five-digit port | 7 + 2 + 39 + 1 + 5 + 1 = 55 | 4 | 33 × 33 | 62 |
+
+A fixed version 3-M would cover all plain IPv4 root links. Version 4-M would also cover the full
+IPv6 example. Count encoded bytes explicitly if hostnames, scope identifiers or paths are added.
+Never shorten an overlong URL to make it fit.
+
+Fixing the version simplifies the tables. The implementation still needs byte framing, padding,
+Reed–Solomon error correction, block ordering, the functional patterns, data placement, masking,
+format bits and independent decode tests. That is substantial work for an occasional action.
+**Write the Android drawing and dialog code locally and use a library for encoding.** No QR library
+is included in this change.
+
+Render black modules on an opaque white square in either theme. Keep the
+[four-module quiet zone](https://www.qrcode.com/en/howto/code.html) on every side. For an available
+width of `W` physical pixels and `N` modules, use `floor(W / (N + 8))` pixels per module, centre the
+result and avoid antialiasing or fractional rescaling. For example, a 33-module code at 410 px has
+10 px modules and 40 px of white border on each side. Verify decoded text on another device for the
+examples above, a fallback port, two simultaneous addresses and a restart.
+
+## Icon files and reproduction
+
+The [grid](../../android/res/drawable/ic_scope_grid.xml) and
+[trace with trigger dot](../../android/res/drawable/ic_scope_trace.xml) are the artwork for both
+icons. The grid is light enough to recede at tab sizes. The trace fits the safe area of the
+[Android adaptive icon](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive).
+The themed Android icon uses just the trace and dot. The notification keeps its existing microphone
+symbol.
+
+To regenerate [favicon.ico](../../frontend/web/favicon.ico), open
+[make_favicon.html](scripts_archive/android_port/make_favicon.html) locally in a modern browser,
+select both drawable XML files and save the result over `frontend/web/favicon.ico`. The page previews
+the 16, 24, 32, 48, 64 and 128 px entries. The gateway serves the file at `/favicon.ico` on all
+platforms. The Android build compiles `android/res` with AAPT2 and packages the same browser icon
+with the measurement pages.
