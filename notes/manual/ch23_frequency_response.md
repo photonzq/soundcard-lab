@@ -290,21 +290,47 @@ $$
 \gamma^2 = \frac{\lvert G_{xy}\rvert^2}{G_{xx}\, G_{yy}} = \frac{\hat H_1}{\hat H_2} .
 $$ {#eq:fr-h12}
 
+These are the two estimates of dual-channel FFT analysis and its coherence, with the reference input as Herlufsen's
+channel A, the input of his system, and the response input as his channel B, its output. He defines
+$H_1 = G_{AB}/G_{AA}$ and $H_2 = G_{BB}/G_{BA}$ and notes that their ratio is the coherence
+[@herlufsen1984, Eqs. (4.4), (4.7) and (4.8), p. 27], which he defines as
+$\gamma^2 = \lvert G_{AB}\rvert^2/(G_{AA}\, G_{BB})$, the squared correlation coefficient of the two spectra at one
+frequency, so that it measures from 0 to 1 how far the two signals are linearly related there
+[@herlufsen1984, pp. 16 and 17]. [@eq:fr-h12] is the same with $x$ for A and $y$ for B. His cross spectrum
+conjugates the first channel's spectrum, $S_{AB} = \mathrm{E}[\overline{A}\, B]$ [@herlufsen1984, Eq. (2.7), p. 9],
+as $G_{xy}$ conjugates the reference's. His spectra are means over the records, and his one-sided spectra are doubled
+at positive frequencies [@herlufsen1984, Eqs. (2.8) and (2.9), p. 10]; the sums of [@eq:fr-spectra] leave out the
+division by the number of segments and the factor 2, which cancel in all three ratios.
+
 $\hat H_1$ is the $H$ that minimises $\sum_m \lvert Y_m - H X_m\rvert^2$, the fit for noise on the response: setting the
 derivative with respect to $\overline H$ to zero gives $\sum_m \overline{X_m}(Y_m - H X_m) = 0$, so that
 $H = G_{xy}/G_{xx}$. $\hat H_2$ is $1/G$ for the $G$ that minimises $\sum_m \lvert X_m - G Y_m\rvert^2$, the fit for
-noise on the reference: $G = \overline{G_{xy}}/G_{yy}$. Their biases follow from the expected sums. With the stimulus
-$U$ as it enters the device, noise $N$ on the reference and $M$ on the response, $X = U + N$ and $Y = HU + M$, the
-noises unrelated to $U$ and to each other, the expected sums are $G_{uu} + G_{nn}$, $\lvert H\rvert^2 G_{uu} + G_{mm}$
-and $H G_{uu}$, so that
+noise on the reference: $G = \overline{G_{xy}}/G_{yy}$. Herlufsen calls $H_1$ the optimum estimate when there is
+noise at the output, the one that minimises that noise, and obtains $H_2$ as the optimum when there is noise at the
+input by viewing the system backwards, from its output to its input, as the fit for $G$ does
+[@herlufsen1984, Appendix A, Eqs. (A.3) and (A.4), pp. 55 and 56, and p. 29]. Their biases follow from the expected
+sums. With the stimulus $U$ as it enters the device, noise $M$ on the reference and $N$ on the response, the letters
+Herlufsen gives the noise at his input and at his output, $X = U + M$ and $Y = HU + N$, the noises unrelated to $U$
+and to each other, the expected sums are $G_{uu} + G_{mm}$, $\lvert H\rvert^2 G_{uu} + G_{nn}$ and $H G_{uu}$, so
+that
 
 $$
-\hat H_1 \approx \frac{H}{1 + G_{nn}/G_{uu}} , \qquad
-\hat H_2 \approx H \left(1 + \frac{G_{mm}}{\lvert H\rvert^2 G_{uu}}\right) :
+\hat H_1 \approx \frac{H}{1 + G_{mm}/G_{uu}} , \qquad
+\hat H_2 \approx H \left(1 + \frac{G_{nn}}{\lvert H\rvert^2 G_{uu}}\right) :
 $$ {#eq:fr-h12-bias}
 
 noise on the response leaves $\hat H_1$ unbiased and raises $\hat H_2$, noise on the reference lowers $\hat H_1$ and
 leaves $\hat H_2$ unbiased, with noise on both the true gain lies between the two, and they agree where $\gamma^2 = 1$.
+Herlufsen derives the same biases with noise at the output
+[@herlufsen1984, Section 4.2, Eqs. (4.12) and (4.13), p. 29], at the input
+[@herlufsen1984, Section 4.3, Eqs. (4.16) and (4.17), pp. 31 and 32] and at both, where the two estimates bound the
+true gain, $\lvert H_1\rvert \le \lvert H\rvert \le \lvert H_2\rvert$
+[@herlufsen1984, Section 4.5, Eqs. (4.26), (4.27) and (4.29), pp. 35 and 36]; his $G_{VV}$ is
+$\lvert H\rvert^2 G_{UU}$, the noise-free part of the response.
+
+Herlufsen's spectra, and so his coherence, are expected values, the means over $n_d$ records as $n_d$ grows without
+bound [@herlufsen1984, Eqs. (2.4), (2.5) and (2.7), pp. 8 and 9]. He leaves the error of a finite $n_d$ to his
+Section 9, which this first part of his article does not hold, so the bias of four segments is derived here.
 
 With four segments the coherence reads high. For two unrelated noises, let $u = X/\lVert X\rVert$ be the reference's
 segments as a unit vector in $\mathbb{C}^{M_\gamma}$; then $\gamma^2 = \lvert u^\mathrm{H} Y\rvert^2/\lVert Y\rVert^2$,
@@ -325,6 +351,115 @@ fraction of a frame is applied. Each point's SNR comes from 4 to 16 segments, ne
 ([@sec:fr-snr]),
 and the harmonics are read on the response input against the oscillator. The Impedance page runs the same measurement,
 with its two voltages as the reference and the response.
+
+### Dividing the two inputs' mean amplitudes gives the same scatter and less bias
+
+The program plays the stimulus itself, a sine whose phase follows the oscillator, so the reference's component at the
+step's frequency is the same in every segment. The two inputs could therefore each be demodulated, averaged over the
+segments and divided, as the readings of two lock-in amplifiers would be; with one input the program already divides
+the response's amplitude by the stimulus's ([@eq:fr-h-one]). With the segments' amplitudes of [@eq:fr-spectra], that
+ratio is
+
+$$
+\hat H_\mathrm{r} = \frac{\langle Y\rangle}{\langle X\rangle} = \frac{\sum_m Y_m}{\sum_m X_m} , \qquad
+\langle X\rangle = \frac{1}{M_\gamma} \sum_{m=1}^{M_\gamma} X_m .
+$$ {#eq:fr-ratio}
+
+With one segment, $\hat H_1$, $\hat H_2$ and $\hat H_\mathrm{r}$ are the same quotient $Y_1/X_1$; they differ only in
+how they combine the segments. $\hat H_1$ and $\hat H_2$ average products, in which each segment's phase cancels, as a
+stimulus that changes from segment to segment, a random noise for instance, needs; $\hat H_\mathrm{r}$ averages the
+amplitudes first, which keeps only what repeats in phase with the oscillator. Take, as above, $X_m = U + M_m$ and
+$Y_m = HU + N_m$ with $U$ the same in every segment, the noises circular complex Gaussian, independent of each other
+and from segment to segment, and the per-segment signal-to-noise ratios $S_x = G_{uu}/G_{mm}$ on the reference and
+$S_y = \lvert H\rvert^2 G_{uu}/G_{nn}$ on the response.
+
+**The scatter is the same.** Write $\delta_x = \langle M\rangle/U$ and $\delta_y = \langle N\rangle/(HU)$, and keep
+the first order in the noises. [@eq:fr-ratio] gives $\hat H_\mathrm{r} = H(1 + \delta_y)/(1 + \delta_x)$, that is
+$H(1 + \delta_y - \delta_x)$. In $\hat H_1$ the numerator is
+$\sum_m \overline{X_m}\, Y_m = M_\gamma H \lvert U\rvert^2 (1 + \delta_y + \overline{\delta_x})$ and the denominator
+$\sum_m \lvert X_m\rvert^2 = M_\gamma \lvert U\rvert^2 (1 + \delta_x + \overline{\delta_x})$, so that
+$\hat H_1 \approx H(1 + \delta_y - \delta_x)$ as well, and the same steps give it for $\hat H_2$. All three thus
+scatter alike,
+
+$$
+\hat H \approx H \left(1 + \delta_y - \delta_x\right) , \qquad
+\mathrm{E}\,\lvert \delta_y - \delta_x\rvert^2 = \frac{1}{M_\gamma}\left(\frac{1}{S_x} + \frac{1}{S_y}\right) .
+$$ {#eq:fr-ratio-error}
+
+A circular error puts half its power into the gain's direction, and
+$20\log_{10}\lvert 1 + \delta\rvert \approx (20/\ln 10)\,\mathrm{Re}\,\delta$, so that the gain scatters by
+
+$$
+\sigma_G = \frac{20}{\ln 10} \sqrt{\frac{1}{2M_\gamma}\left(\frac{1}{S_x} + \frac{1}{S_y}\right)}\ \mathrm{dB} .
+$$ {#eq:fr-ratio-gain}
+
+At $S_x = S_y = 100$, 20 dB, and $M_\gamma = 4$, $\sigma_G = 8.686\sqrt{(0.01 + 0.01)/8} = 0.434$ dB for each of the
+three. A Monte Carlo of $2\times10^5$ sets of four segments finds the relative scatters 0.0704, 0.0715 and 0.0709 for
+$\hat H_1$, $\hat H_2$ and $\hat H_\mathrm{r}$, against $\sqrt{0.02/4} = 0.0707$, while $\hat H_1 - \hat H_\mathrm{r}$
+scatters only 0.087 as much, being of second order ([@fig:fr-estimators]b).
+
+**The bias is not.** The biases of [@eq:fr-h12-bias] come from the noise powers in $G_{xx}$ and $G_{yy}$, which grow
+with the number of segments as the signal's powers do, so that averaging does not remove them: Herlufsen states them
+for averages long enough to have removed the random errors [@herlufsen1984, p. 28]. The same Monte Carlo at
+$S_x = 1$, 0 dB, gives a mean $\hat H_1$ of 0.533 of $H$ with four segments and 0.502 with 64, against the limit 0.5.
+In $\hat H_\mathrm{r}$ the numerator's noise has zero mean and is independent of the denominator, so that the
+response's noise leaves it unbiased, and the reference's noise enters only through the mean of
+$1/(U + \langle M\rangle)$. On a circle $\lvert z\rvert = r$ the mean of $1/(U + z)$ is $1/U$ for $r < \lvert U\rvert$
+and 0 for $r > \lvert U\rvert$: inside, $1/(U + z) = (1/U)\sum_{k \ge 0} (-z/U)^k$, outside,
+$1/(U + z) = (1/z)\sum_{k \ge 0} (-U/z)^k$, and every term but the first inside carries a factor $e^{\pm i j\theta}$
+with $j \ge 1$, which averages to zero round the circle. For a circular Gaussian $z$ with
+$\mathrm{E}\lvert z\rvert^2 = \sigma^2$, $\lvert z\rvert^2$ is exponentially distributed, and
+$P(\lvert z\rvert < \lvert U\rvert) = 1 - e^{-\lvert U\rvert^2/\sigma^2}$. With
+$\sigma^2 = \mathrm{E}\lvert\langle M\rangle\rvert^2 = \lvert U\rvert^2/(M_\gamma S_x)$,
+
+$$
+\mathrm{E}\left[\frac{1}{U + \langle M\rangle}\right] = \frac{1 - e^{-M_\gamma S_x}}{U} , \qquad
+\mathrm{E}\left[\hat H_\mathrm{r}\right] = H \left(1 - e^{-M_\gamma S_x}\right) .
+$$ {#eq:fr-ratio-bias}
+
+Averaging before the division thus makes the bias fall exponentially with $M_\gamma S_x$, the reference's
+signal-to-noise ratio after averaging, where $\hat H_1$'s stays at $1/(1 + 1/S_x)$. In the gain,
+
+$$
+\Delta G_1 = -20\log_{10}\left(1 + \frac{1}{S_x}\right) , \quad
+\Delta G_2 = 20\log_{10}\left(1 + \frac{1}{S_y}\right) , \quad
+\Delta G_\mathrm{r} = 20\log_{10}\left(1 - e^{-M_\gamma S_x}\right) \ \mathrm{dB} ,
+$$ {#eq:fr-ratio-db}
+
+with $S_x$ and $S_y$ as power ratios. At $S_x = 1$, 0 dB, and $M_\gamma = 4$, $\Delta G_1 = -20\log_{10} 2 = -6.02$ dB
+and $\Delta G_\mathrm{r} = 20\log_{10}(1 - e^{-4}) = 20\log_{10} 0.9817 = -0.16$ dB; the Monte Carlo finds a mean
+$\hat H_\mathrm{r}$ of 0.980 of $H$ there, against $1 - e^{-4} = 0.982$ ([@tbl:fr-ratio], [@fig:fr-estimators]a).
+
+| Per-segment ratio $S$ | $\Delta G_1$, noise on the reference | $\Delta G_2$, noise on the response | $\Delta G_\mathrm{r}$, noise on the reference |
+|---|---|---|---|
+| 0 dB | −6.021 dB | +6.021 dB | −0.161 dB |
+| 3 dB | −3.529 dB | +3.529 dB | −0.0030 dB |
+| 6 dB | −1.946 dB | +1.946 dB | $-1.05\times10^{-6}$ dB |
+| 10 dB | −0.828 dB | +0.828 dB | $-3.7\times10^{-17}$ dB |
+| 20 dB | −0.086 dB | +0.086 dB | $-1.7\times10^{-173}$ dB |
+
+: The biases of the gain from [@eq:fr-ratio-db] for four segments, each under the noise that biases it; noise on the
+response leaves $\hat H_1$ and $\hat H_\mathrm{r}$ unbiased, noise on the reference $\hat H_2$. {#tbl:fr-ratio}
+
+![The two-input estimates for the program's own sine, four segments per point. (a) The bias of the gain against the
+per-segment signal-to-noise ratio of the input whose noise biases each estimate, from [@eq:fr-h12-bias] for many
+segments and [@eq:fr-ratio-bias] (lines), and from a Monte Carlo of $10^5$ sets of four segments per marker. (b) The
+scatter of the gain with noise on both inputs, [@eq:fr-ratio-gain] (dashed), against the same Monte Carlo. At low
+ratios the four-segment means of $\hat H_1$ and $\hat H_2$ lie inside their many-segment limits, toward the single
+quotient $Y_1/X_1$, while $\hat H_\mathrm{r}$ stays unbiased; all three scatter
+alike.](figures/ch23_estimators.png){#fig:fr-estimators width=100%}
+
+**What the products give in return.** $\hat H_1$ and $\hat H_2$ still give three things that the ratio does not. The
+coherence needs the products; with the ratio, the scatter of the segments, which the SNR of [@sec:fr-snr] measures,
+has to serve as the check on the noise. A stimulus whose phase against the oscillator turns from segment to segment,
+by $\phi_m$ in segment $m$, as when the output and the inputs run on different clocks, cancels in each product
+$\overline{X_m}\, Y_m$, while the means lose the factor $\lvert\langle e^{i\phi_m}\rangle\rvert$ of their amplitude,
+and signal-to-noise ratio with it, although their ratio stays $H$ for a quiet device. And a stimulus that changes
+from segment to segment, as a random noise does, leaves only the products a phase to average; the stepped sine's does
+not change. On one clock only the coherence remains of these, and where the reference input is clean, say 60 dB per
+segment, $\hat H_1$'s bias is
+$-20\log_{10}(1 + 10^{-6}) = -8.7\times10^{-6}$ dB, so that $\hat H_1$ and $\hat H_\mathrm{r}$ agree to within their
+scatter; $\hat H_2$ then reads high by $\Delta G_2$, and $\hat H_1/\hat H_2 = \gamma^2$ measures the response's noise.
 
 ## The dwell for each point {#sec:fr-dwell}
 

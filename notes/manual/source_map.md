@@ -604,9 +604,9 @@ Left as they are: the HP 3562A's pages, which the design log cites (P143.1, Tabl
 | `eq:fr-h-one` | — (`run_steps`; the Magnitude bubble) | `eq:fr-sweep-noise-time` | Eq. 161 |
 | `eq:fr-thd-stepped` | — (`harmonics.h`) | `eq:fr-sweep-extra` | Eq. 162 |
 | `eq:fr-units` | Eq. 82 | `eq:fr-snr-gated` | Eq. 163 |
-| `eq:fr-spectra` | — (I13; `fra_stepped_pair`) | `eq:fr-taper` | — (`fra_impulse_gate`) |
-| `eq:fr-h12` | — (I13; `fra.h`) | `eq:fr-gate` | — (`fra_impulse_gate`; review finding 2) |
-| `eq:fr-h12-bias` | — (derived here) | `eq:fr-unity` | — (review finding 1) |
+| `eq:fr-spectra` | — (I13; `fra_stepped_pair`; Herlufsen, Eqs. (2.7) to (2.9)) | `eq:fr-taper` | — (`fra_impulse_gate`) |
+| `eq:fr-h12` | — (I13; `fra.h`; Herlufsen, Eqs. (4.4), (4.7) and (4.8), and p. 16) | `eq:fr-gate` | — (`fra_impulse_gate`; review finding 2) |
+| `eq:fr-h12-bias` | — (derived here; Herlufsen, Eqs. (4.13), (4.16), (4.26) and (4.27)) | `eq:fr-unity` | — (review finding 1) |
 | `eq:fr-coh-bias` | — (derived here; I13 states the value) | `eq:fr-norm` | Eq. 471 |
 | `eq:fr-dwell` | Eq. 335 | `eq:fr-norm-interp` | Eq. 327 |
 | `eq:fr-run` | Eq. 336 | `eq:fr-gd` | Eq. 71 |
@@ -626,7 +626,9 @@ Left as they are: the HP 3562A's pages, which the design log cites (P143.1, Tabl
 | `eq:fr-hd-poly` | Eqs. 408 and 409 | `eq:fr-refine-trend` | Eq. 442 |
 | `eq:fr-hwindow` | Eq. 167 | `eq:fr-refine-noise` | Eq. 444 |
 | `eq:fr-level` | Eq. 523 | `eq:fr-clip-share` | Eq. 525 |
-| `eq:fr-level-units` | Eq. 570 | | |
+| `eq:fr-level-units` | Eq. 570 | `eq:fr-ratio` | — (derived here, as the user asked) |
+| `eq:fr-ratio-error` | — (derived here) | `eq:fr-ratio-gain` | — (derived here) |
+| `eq:fr-ratio-bias` | — (derived here) | `eq:fr-ratio-db` | — (derived here) |
 
 ### Figures and tables
 
@@ -644,6 +646,42 @@ Left as they are: the HP 3562A's pages, which the design log cites (P143.1, Tabl
 | `tbl:fr-snr-checks` | Table 89 (P45.8), with the tolerances of `engine/diagnostics/fra_snr_checks.cpp` | — |
 | `tbl:fr-gate-error` | `../framework/fra_impulse_review.md`, the calculated example of finding 1 | — |
 | `tbl:fr-norm` | Table 210 (P88.4) | — |
+| `fig:fr-estimators` | — (drawn for the manual by `manual_chapters/fig_ch23_estimators.py`) | `figures/ch23_estimators.png` |
+| `tbl:fr-ratio` | — (`manual_chapters/ch23_ratio_numbers.py`) | — |
+
+### Herlufsen's review, the source of the estimators and the coherence
+
+The user asked for a source for $H_1$, $H_2$ and the coherence, and supplied the PDF of Brüel & Kjær's Technical Review
+No. 1, 1984: 60 pages, the article on its printed pages 3 to 56, each printed page two less than the file's page. It
+was read in full as rendered pages. The bibliography links the copy that the Internet Archive captured on 7 June 2024,
+as the user chose. What it gives, and how `sec:fr-stepped-two` uses it:
+
+- $H_1 = G_{AB}/G_{AA}$, Eq. (4.4), $H_2 = G_{BB}/G_{BA}$, Eq. (4.7), and $H_1/H_2 = \gamma^2$, Eq. (4.8), all on p. 27,
+  where `engine/src/xspectrum.h` places them; `eq:fr-h12` is the same with the reference as channel A.
+- The coherence $\gamma^2 = \lvert G_{AB}\rvert^2/(G_{AA}\, G_{BB})$, printed without a number on p. 16, and on p. 17
+  the statement that it measures from 0 to 1 the linear relationship of the two signals at each frequency, as the
+  squared correlation coefficient of Eq. (3.8). Compared with `eq:fr-h12`: the same quotient, with the conjugate on the
+  first channel as in his cross spectrum, Eq. (2.7), p. 9. His division by the number of records and the one-sided
+  factor 2 of Eqs. (2.8) and (2.9), p. 10, which the program's sums leave out, cancel in the quotient. His spectra are
+  expected values (Eqs. 2.4, 2.5 and 2.7), and he defers the errors of a finite number of averages, on pp. 9 and 28, to
+  a Section 9 that this first part does not hold, so the bias of four segments, `eq:fr-coh-bias`, stays the manual's
+  own derivation.
+- The optimum estimates: $H_1$ minimises the noise at the output (p. 29, after his Ref. [4], J. S. Bendat and A. G.
+  Piersol, *Engineering Applications of Correlation and Spectral Analysis*, 1980), and $H_2$ is the optimum with noise
+  at the input, by viewing the system backwards (Appendix A, Eqs. (A.3) and (A.4), pp. 55 and 56); these are the
+  chapter's two least-squares fits. He credits the insensitivity of $H_2$ to noise at the input to his Ref. [5], L. D.
+  Mitchell's paper in the *Journal of Mechanical Design* 104, 1982 (p. 32). Neither reference was read here.
+- The biases: noise at the output, Eqs. (4.12) and (4.13), p. 29; at the input, Eqs. (4.16) and (4.17), pp. 31 and
+  32; at both, Eqs. (4.26) and (4.27), p. 35, with $\lvert H_1\rvert \le \lvert H\rvert \le \lvert H_2\rvert$,
+  Eq. (4.29), p. 36. They match `eq:fr-h12-bias` with his $G_{VV} = \lvert H\rvert^2 G_{UU}$. The chapter's noise
+  letters now follow his, $M$ on the reference (his input) and $N$ on the response (his output); the first version of
+  the chapter had them the other way round.
+- Three misprints in the source, which the chapter does not follow: the middle member of Eq. (4.16) has $G_{NN}$
+  where $G_{MM}$ is meant (p. 31); the summary writes $H_1 = G_{BA}/G_{AA}$, against Eq. (4.4) (p. 41); and
+  Eq. (A.4) writes $G_{BB}/G_{AB}$, where Eq. (A.3) gives $G_{BB}/G_{BA}$ (p. 56).
+- The locators in the engine's comments (`xspectrum.h`, `spectrum.h`, `spectrum.cpp`) hold: Eq. (2.7) on p. 9,
+  Eqs. (2.8) and (2.9) on p. 10, the coherence on p. 16, Eq. (4.15) on p. 30, and the equations of Sections 4.2 and
+  4.3 above.
 
 ### Where the manual departs from the design log
 
@@ -673,7 +711,14 @@ Left as they are: the HP 3562A's pages, which the design log cites (P143.1, Tabl
   tighter than the checks' tolerances (0.01 dB); [@tbl:fr-snr-checks] gives both, and elsewhere the manual quotes the
   results only as what one run showed.
 - **The coherence's bias and the estimators' biases** (`sec:fr-stepped-two`). I13 states that unrelated signals read
-  about $1/M = 0.25$ without a source; the manual derives it, and the biases of $\hat H_1$ and $\hat H_2$, itself.
+  about $1/M = 0.25$ without a source; the manual derives it, since Herlufsen's first part leaves the errors of few
+  averages to a later section. The biases of $\hat H_1$ and $\hat H_2$ are derived in the manual and cited to
+  Herlufsen's Sections 4.2, 4.3 and 4.5.
+- **The ratio of the mean amplitudes** (`sec:fr-stepped-two`). Neither the design log nor I13 compares $\hat H_1$ and
+  $\hat H_2$ with dividing the two inputs' mean demodulated amplitudes; the manual does, as the user asked, with its
+  own derivation and a Monte Carlo of four segments (`manual_chapters/ch23_ratio_numbers.py`, 25 checks; the
+  figure's markers come from `manual_chapters/fig_ch23_estimators.py`, with another seed). The program computes
+  $\hat H_1$, $\hat H_2$ and $\gamma^2$, not $\hat H_\mathrm{r}$; whether it should is for the user to decide.
 - **The sources of the synchronised sweep.** The design log's reference [A6] lists L. Simon before P. Lotton; the
   DOI's record at Crossref, `fra.h` and `fra.cpp` have Novak, Lotton and Simon, which the bibliography follows, while
   the comment in `sweep_harmonics.cpp` has the design log's order. The design log cites [A6] at its Eqs. 10, 33 and
