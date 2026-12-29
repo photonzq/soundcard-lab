@@ -17,10 +17,11 @@ opens one page connection as a page does, and drives the instrument over the thr
 - a preflight of a page of another site answered with an ok status and the CORS headers, and a POST that carries
   another site's Origin taken;
 - the example programs run once each against the gateway, their PNGs and PDFs written to the log folder:
-  frontend/examples/rest_example.py, frontend/examples/rest_fra_example.py with 7 points from 200 Hz to 2 kHz, which
-  exits 0 for a complete run and 2 for a run that ended without a result (without a loopback the alignment through
-  the room may fail), and frontend/examples/rest_persist_example.py, which takes the scope's persistence picture
-  after 2 s of traces; after it the persistence is off again;
+  frontend/examples/rest_example.py, frontend/examples/rest_fra_example.py and rest_fra_progress_example.py with 7
+  points from 200 Hz to 2 kHz, which exit 0 for a complete run (their CSVs then written too) and 2 for a run that ended
+  without a result (without a loopback the alignment through the room may fail), and
+  frontend/examples/rest_persist_example.py, which takes the scope's persistence picture after 2 s of traces; after it
+  the persistence is off again;
 - the persistence set as a page sets it, with a range of its own on each channel: the state's persist.ranges as sent,
   and rest_persist_example.py --read-only reading that picture with those ranges and leaving the persistence on.
 
@@ -290,18 +291,19 @@ async def run(args, logdir):
     check_yes("the example's PNG and PDF written", out.with_suffix(".png").is_file() and out.with_suffix(".pdf").is_file(),
               out)
 
-    # the FRA example program, once: 7 points, a run of a few seconds
-    out = logdir / "rest_fra_example"
-    r = subprocess.run([sys.executable, str(FRONTEND / "examples" / "rest_fra_example.py"), "--url", url,
-                        "--dbfs", str(args.dbfs), "--low", "200", "--high", "2000", "--points", "7", "--timeout", "120",
-                        "--save", str(out), "--no-show"],
-                       capture_output=True, text=True, timeout=300)
-    print("  " + (r.stdout + r.stderr).strip().replace("\n", "\n  "))
-    check_yes("the FRA example's exit code: 0, or 2 for a run that ended without a result", r.returncode in (0, 2),
-              r.returncode)
-    if r.returncode == 0:
-        check_yes("the FRA example's PNG and PDF written",
-                  out.with_suffix(".png").is_file() and out.with_suffix(".pdf").is_file(), out)
+    # the FRA example programs, once each: 7 points, a run of a few seconds; the second shows each point as it comes
+    for name in ("rest_fra_example", "rest_fra_progress_example"):
+        out = logdir / name
+        r = subprocess.run([sys.executable, str(FRONTEND / "examples" / f"{name}.py"), "--url", url,
+                            "--dbfs", str(args.dbfs), "--low", "200", "--high", "2000", "--points", "7", "--timeout",
+                            "120", "--save", str(out), "--no-show"],
+                           capture_output=True, text=True, timeout=300)
+        print("  " + (r.stdout + r.stderr).strip().replace("\n", "\n  "))
+        check_yes(f"{name}'s exit code: 0, or 2 for a run that ended without a result", r.returncode in (0, 2),
+                  r.returncode)
+        if r.returncode == 0:
+            check_yes(f"{name}'s PNG, PDF and CSV written", all(out.with_suffix(s).is_file()
+                                                                for s in (".png", ".pdf", ".csv")), out)
 
     # the persistence example, once: 2 s of traces, then the persistence switched off at its end
     out = logdir / "rest_persist_example"

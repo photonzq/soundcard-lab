@@ -10092,9 +10092,11 @@ A program controls the instrument as a page does, over three HTTP routes on the 
 fetches the traces and results the pages are sent. The routes take the gateway's options as the pages do: they listen
 where the pages listen (Section 8.9) and ask no password. One program at a time is assumed, as an instrument serves one
 controller; every request acts as one page of the gateway, the remote page, and programs that reach the gateway at
-once share it. Any language with an HTTP client can use the routes. Three complete programs in Python come with the
+once share it. Any language with an HTTP client can use the routes. Four complete programs in Python come with the
 program: `frontend/examples/rest_example.py` sets a tone and reads a fresh spectrum and the scope as binary frames,
-`frontend/examples/rest_fra_example.py` runs a stepped-sine FRA with `wait=` and draws its result, and
+`frontend/examples/rest_fra_example.py` runs a stepped-sine FRA with `wait=`, draws its result and writes every row
+to a CSV file, `frontend/examples/rest_fra_progress_example.py` runs the same FRA without `wait=` and shows each point
+as its partial result arrives (polling `fra_status` and `fra_result` with `after=`, Section 39.4), and
 `frontend/examples/rest_persist_example.py` takes the scope's persistence picture, decodes it and draws it with axes.
 
 | Route | What it does |

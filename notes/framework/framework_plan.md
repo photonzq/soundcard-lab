@@ -11131,6 +11131,30 @@ ended failed, all its checks passed. Since $H_\mathrm{r}$'s gain and phase were 
 Section 13.13; results layout version 17, `kFraRows` 15) it expects fifteen rows, the gateway passing on every row the
 engine writes; that expectation has not yet been run against a live engine.
 
+**Every row to a CSV file, and a second FRA example that shows the run's progress.** The user asked to extend the FRA
+example to save all the rows and to show the run's progress, then to keep the progress in an example of its own, since
+following a run takes more than one request. `rest_fra_example.py --save STEM` now also writes `STEM.csv`: every row
+of the result as a column, named as the FRA page's Export CSV and the gateway's export of the trace name them
+(`fra_columns` in `gateway/src/files.cpp`: H1, H2 and the coherence with a reference input, the plain or relative gain
+otherwise, the distortion, the SNR, the drive, the automatic level's mark and $H_\mathrm{r}$'s two rows, "unused"
+where they do not apply), one line per point, each value as the gateway sent it and empty for null; a row of a later
+layout is named `row_<k>`. `frontend/examples/rest_fra_progress_example.py` measures the same way and uses that file's
+routes, arguments, CSV and plot, so the two stay together. It takes the newest sequence number of `fra_status` and
+`fra_result` from the answer to its views message (`sequences`), sends the start without `wait=`, whose answer comes
+once the engine has taken the run with the FRA's reply, and then asks for `fra_status?after=N&wait=0.5` and
+`fra_result?after=M` in turn until the run ends or `--timeout` passes, when it cancels the run. It prints each change
+of phase and count of points, and each point's frequency, gain and phase from the partial results as they arrive,
+passing over any status or result of another run. A route keeps only the newest message under a name, so a status
+between two requests can be missed but never a point, since each partial result holds every point before it. Once
+the status says complete it takes the final result, which may come just after, and reports it as the first example
+does. Against the stand-in (`scripts_archive/remote_fra_example/standin_check.py`, which now also plays a run in time
+from its start) all 29 checks passed: the CSV's fifteen named columns and values for the first example; and for the
+second, the start without a wait, each of 15 points printed once and in order, an older run's and another run's
+results passed over, the phases printed, the files written, a failed run's message with exit code 2, and a run that
+never ends cancelled after `--timeout` with exit code 1. `remote_live_check.py` runs both FRA examples once and
+expects the CSV beside the PNG and the PDF of a complete run; neither example has been run against a live engine
+since these changes.
+
 ### 50.12 Work that a view starts, and a program that leaves its views on
 
 Some of the gateway's work runs only while a page shows the view that needs it, so that nobody pays for what nobody
@@ -31093,7 +31117,8 @@ installs them in its folder `examples/` beside `rest_example.py`.
 | `fra_script_bode.py` | The data and the model in gain and phase, and the model's deviation within the band it was fitted over (`region_hz`); several files at once | Within 0.0189 dB and 0.166° (Figure 373) |
 | `fra_script_lti.py` | The roots with $f_0$, $Q$ and their half-plane; SciPy's response of `(z, p, k)` with the delay against `H_model`; the step response from the partial fractions, the delay as a shift and as a Padé approximant for $T \ge 0$; python-control where it is installed | $1.2 \times 10^{-16}$ against `H_model`; the partial fractions within $2.7 \times 10^{-13}$ |
 | `rest_example.py` | The REST routes (interfaces.md, Section 39), there before | |
-| `rest_fra_example.py` | A stepped-sine FRA run over the REST routes, started with `wait=` and drawn in gain and phase (Section 50.11) | |
+| `rest_fra_example.py` | A stepped-sine FRA run over the REST routes, started with `wait=` and drawn in gain and phase, every row written to a CSV file with `--save` (Section 50.11) | |
+| `rest_fra_progress_example.py` | The same run without `wait=`, its phase, count of points and each point shown as the partial results arrive; uses `rest_fra_example.py` beside it (Section 50.11) | |
 | `rest_persist_example.py` | The scope's persistence picture over the REST routes, decoded and drawn with axes (Section 50.13) | |
 
 ![Figure 373](figures/framework_fra_examples_bode.png)

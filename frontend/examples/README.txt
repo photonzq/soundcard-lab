@@ -10,9 +10,16 @@ rest_example.py
 
 rest_fra_example.py
     Measures a frequency response over the REST routes: starts a stepped-sine FRA run with one request that waits
-    until the run has ended, prints the points and plots the gain and the phase. Ctrl-C cancels the run. Each run
-    first plays a short pilot to find its delay, which a path through the air may be too weak for; a cable from an
-    output to an input is not. The program must be running.
+    until the run has ended, prints the points and plots the gain and the phase; with --save STEM it also writes
+    STEM.csv, every row of the result as a column, named as the FRA page's Export CSV names them. Ctrl-C cancels the
+    run. Each run first plays a short pilot to find its delay, which a path through the air may be too weak for; a
+    cable from an output to an input is not. The program must be running.
+
+rest_fra_progress_example.py
+    The same measurement, showing the run's progress while it measures: the run's phase and its count of points, and
+    each point's frequency, gain and phase as soon as the gateway sends it. It starts the run without waiting and
+    then asks the gateway for each newer status and partial result. It uses rest_fra_example.py, so keep the two
+    files together; it takes the same arguments.
 
 rest_persist_example.py
     Takes the scope's persistence picture over the REST routes: plays a tone, switches the persistence on at a size
