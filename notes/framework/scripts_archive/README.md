@@ -3929,7 +3929,8 @@ script, the numbers computed for the chapters, and their commits.
 
 | Script | What it does | Output |
 |---|---|---|
-| `ratio_estimator/section175.md` | The text of plan Section 175, the evaluation of adding $H_\mathrm{r}$, the ratio of the two inputs' demodulated amplitudes, to the stepped sine: what it gains (Eqs. 572 to 574), what the engine computes today, four ways to compute it and three to show it (Tables 401 and 402, Figures 500 to 507), what it touches and the user's choices; to be inserted into the plan after Section 174. | Draft |
+| `ratio_estimator/section175.md` | The text of plan Section 175, the evaluation of adding $H_\mathrm{r}$, the ratio of the two inputs' demodulated amplitudes, to the stepped sine: what it gains (Eqs. 572 to 574), what the engine computes today, four ways to compute it and three to show it (Tables 401 and 402, Figures 500 to 507), what it touches and the user's choices; inserted after Section 174 by `insert_section175.py`. | Historical |
 | `ratio_estimator/fig_ratio_designs.py` | Figures 501 to 507, a flow diagram for each design of Section 175 (flow_style.py, its layout check passing). The PNGs to `figures/`, the PDFs to the git-ignored `research_records/ratio_estimator/local/`. Arguments: figure names, or none for all. | `framework_ratio_*` |
 | `ratio_estimator/edit_arrow_fractions.py` | A one-off edit of `fig_ratio_designs.py`, first run inline: the legend rows per diagram and the exact side fractions that make the arrows from two-row blocks run straight. | Historical |
 | `ratio_estimator/commit_section175_draft.py` | The commit: the draft of Section 175, its figures (as bytes) and scripts, the git-ignore line and these rows, through a temporary index. | Historical |
+| `ratio_estimator/insert_section175.py` | Section 175 at the plan's end, after Section 174, with this script and these rows, through a temporary index with HEAD's plan and the section alone. | Historical |
