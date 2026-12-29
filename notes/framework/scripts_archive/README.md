@@ -3924,3 +3924,12 @@ script, the numbers computed for the chapters, and their commits.
 | `si_prefix/si_insert_probe.py` | What Edge keeps of text with letters inserted into a number field: "1.5kHz" reads 1.5, "1,5" reads 15 (Sections 174.1 and 174.6). | Printed |
 | `si_prefix/si_filters_probe.py` | Why the Filters page's corner field loses the focus when typed into while its side is off (Section 174.5). | Printed |
 | `si_prefix/commit_si_prefix.py` | The commit: `units.js`, the marked fields, the check, the notes, the figure and these rows, the shared files as HEAD's blobs plus this work's changed lines, reviewed first and found again at the commit. Run from the repository's root. | Historical |
+
+## A third two-input estimate, the ratio of the demodulated amplitudes (`ratio_estimator/`, plan Section 175)
+
+| Script | What it does | Output |
+|---|---|---|
+| `ratio_estimator/section175.md` | The text of plan Section 175, the evaluation of adding $H_\mathrm{r}$, the ratio of the two inputs' demodulated amplitudes, to the stepped sine: what it gains (Eqs. 572 to 574), what the engine computes today, four ways to compute it and three to show it (Tables 401 and 402, Figures 500 to 507), what it touches and the user's choices; to be inserted into the plan after Section 174. | Draft |
+| `ratio_estimator/fig_ratio_designs.py` | Figures 501 to 507, a flow diagram for each design of Section 175 (flow_style.py, its layout check passing). The PNGs to `figures/`, the PDFs to the git-ignored `research_records/ratio_estimator/local/`. Arguments: figure names, or none for all. | `framework_ratio_*` |
+| `ratio_estimator/edit_arrow_fractions.py` | A one-off edit of `fig_ratio_designs.py`, first run inline: the legend rows per diagram and the exact side fractions that make the arrows from two-row blocks run straight. | Historical |
+| `ratio_estimator/commit_section175_draft.py` | The commit: the draft of Section 175, its figures (as bytes) and scripts, the git-ignore line and these rows, through a temporary index. | Historical |

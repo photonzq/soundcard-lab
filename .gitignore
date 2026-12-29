@@ -30,6 +30,7 @@ notes/framework/research_records/pz_fit/local/
 notes/framework/research_records/decay_views/local/
 notes/framework/research_records/hp_autolevel/local/
 notes/framework/research_records/estimator_ratio/local/
+notes/framework/research_records/ratio_estimator/local/
 
 # Build trees (the CMake presets put them outside the repository; these catch builds made inside it)
 build/
