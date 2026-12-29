@@ -13,8 +13,9 @@
     .muted { fill:#9099a4 }
     .blue { fill:#8ac7ff }
     .log { white-space:pre; font:12px "Roboto Mono",Consolas,monospace; fill:#d7dfe9 }
-    .gateway { fill:#83debb }
-    .app { fill:#cab8f8 }
+    .gateway { fill:#9099a4 }
+    .app { fill:#9099a4 }
+    .engine { fill:#9099a4 }
   </style>
   <defs>
     <pattern id="grid" width="9" height="9" patternUnits="userSpaceOnUse">
@@ -30,44 +31,44 @@
         <circle cx="75" cy="36" r="3.5" fill="#0f6cbd"/>
       </g>
       <text x="52" y="32" class="title">Soundcard Lab Engine</text>
-      <rect x="16" y="52" width="352" height="148" rx="8" fill="#121920"/>
-      <text x="192" y="75" class="small blue mid" letter-spacing="1.3">WEB INTERFACE</text>
+      <path d="M16 207h352M16 321h352M16 460h352" stroke="#3a3d41"/>
+      <text x="192" y="75" class="small label mid" letter-spacing="1.3">WEB INTERFACE</text>
       <g class="mid">
         <text x="76" y="225" class="label">Engine</text>
         <text x="192" y="225" class="label">Gateway</text>
         <text x="308" y="225" class="label">Recorder</text>
       </g>
       <path d="M134 216v33M250 216v33" stroke="#40464d"/>
-      <rect x="16" y="328" width="352" height="125" rx="8" fill="#2c2e31"/>
+      
       <text x="29" y="350" class="label">Network</text>
       <text x="263" y="350" class="label">Port</text>
       <path d="M29 401h326" stroke="#44484d"/>
       <text x="29" y="432">Keep screen on</text>
       <rect x="148" y="416" width="36" height="20" rx="10" fill="#479ef5"/>
       <circle cx="174" cy="426" r="7" fill="white"/>
-      <rect x="16" y="467" width="352" height="183" rx="8" fill="#12151a"/>
+      
       <text x="28" y="487" class="small">Console</text>
       <path stroke="#aab6c4" stroke-width="1.5" fill="none" d="M342 481v-5h5m3 0h5v5m0 3v5h-5m-3 0h-5v-5"/>
       <path stroke="#2b3037" d="M16 497h352"/>
     </g>
     <g id="actions" class="mid">
-      <rect x="28" y="146" width="160" height="42" rx="6" fill="#284763"/>
-      <rect x="196" y="146" width="160" height="42" rx="6" fill="#2c3845"/>
+      <rect x="28" y="146" width="160" height="42" rx="2" fill="#3a3d41"/>
+      <rect x="196" y="146" width="160" height="42" rx="2" fill="#3a3d41"/>
       <text x="108" y="172" class="bold">Copy URL</text>
       <text x="276" y="172" class="bold">QR code</text>
     </g>
     <g id="v6">
       <text x="263" y="432">IPv6</text>
-      <rect x="319" y="416" width="36" height="20" rx="10" fill="#69717c"/>
-      <circle cx="329" cy="426" r="7" fill="white"/>
+      <rect x="319" y="416" width="36" height="20" rx="10" fill="#479ef5"/>
+      <circle cx="345" cy="426" r="7" fill="white"/>
     </g>
     <g id="start">
-      <path fill="#102234" d="M71 283l12 7-12 7Z"/>
-      <text x="92" y="295" class="bold" style="fill:#102234">Start</text>
+      <path fill="#f5f7fa" d="M71 283l12 7-12 7Z"/>
+      <text x="92" y="295" class="bold">Start</text>
     </g>
     <g id="stop">
-      <rect x="251" y="284" width="12" height="12" rx="1.5" fill="#ffb4b0"/>
-      <text x="272" y="295" class="bold" style="fill:#ffb4b0">Stop</text>
+      <rect x="251" y="284" width="12" height="12" rx="1.5" fill="#f5f7fa"/>
+      <text x="272" y="295" class="bold">Stop</text>
     </g>
   </defs>
   <use xlink:href="#common"/>
@@ -79,9 +80,9 @@
     <text x="192" y="246">Stopped</text>
     <text x="308" y="246">Idle</text>
   </g>
-  <rect x="16" y="266" width="171" height="48" rx="8" fill="#7dbdff"/>
+  <rect x="16" y="266" width="171" height="48" rx="2" fill="#3a3d41"/>
   <use xlink:href="#start"/>
-  <rect x="197" y="266" width="171" height="48" rx="8" fill="#333639"/>
+  <rect x="197" y="266" width="171" height="48" rx="2" fill="#3a3d41" opacity=".42"/>
   <use xlink:href="#stop" opacity=".42"/>
   <g fill="#202224" stroke="#545b63">
     <rect x="28" y="357" width="221" height="36" rx="5"/>
@@ -93,22 +94,22 @@
   <use xlink:href="#v6"/>
   <text x="28" y="518" class="log"><tspan class="app">app      </tspan>Stop pressed</text>
   <text x="28" y="538" class="log"><tspan class="gateway">gateway  </tspan>Stopped</text>
-  <text x="28" y="558" class="log"><tspan class="blue">engine   </tspan>Stopped</text>
+  <text x="28" y="558" class="log"><tspan class="engine">engine   </tspan>Stopped</text>
   <g transform="translate(408 0)">
     <use xlink:href="#common"/>
     <text x="192" y="111" class="mid" style="font-size:32px;font-weight:700;fill:white">192.168.1.42:8766</text>
     <text x="192" y="131" class="mid label">mDNS · soundcardlab on Bench</text>
     <use xlink:href="#actions"/>
-    <circle cx="43" cy="241" r="3.5" fill="#6ccb5f"/>
+    <circle cx="43" cy="241" r="3.5" fill="#477A57"/>
     <text x="53" y="246" class="bold">Running</text>
-    <circle cx="154" cy="241" r="3.5" fill="#6ccb5f"/>
+    <circle cx="154" cy="241" r="3.5" fill="#477A57"/>
     <text x="164" y="246" class="bold">Listening</text>
-    <circle cx="280" cy="241" r="3.5" fill="none" stroke="#a8b3bf" stroke-width="1.5"/>
+    <circle cx="280" cy="241" r="3.5" fill="none" stroke="#6F6F6F" stroke-width="1.5"/>
     <text x="290" y="246" class="bold">Ready</text>
-    <rect x="16" y="266" width="171" height="48" rx="8" fill="#333639"/>
+    <rect x="16" y="266" width="171" height="48" rx="2" fill="#3a3d41" opacity=".42"/>
     <path fill="#9099a4" d="M71 283l12 7-12 7Z"/>
     <text x="92" y="295" class="muted bold">Start</text>
-    <rect x="197" y="266" width="171" height="48" rx="8" fill="#482e30"/>
+    <rect x="197" y="266" width="171" height="48" rx="2" fill="#3a3d41"/>
     <use xlink:href="#stop"/>
     <text x="29" y="380">Every network</text>
     <text x="263" y="380">8766</text>
@@ -119,10 +120,10 @@
     <use xlink:href="#v6" opacity=".6"/>
     <g class="log" xml:space="preserve">
       <text x="28" y="518" class="log"><tspan class="app">app      </tspan>Start pressed</text>
-      <text x="28" y="538" class="log"><tspan class="blue">engine   </tspan>AAudio input · E2x2</text>
-      <text x="28" y="558" class="log"><tspan class="blue">engine   </tspan>48 kHz · 2 ch · exclusive</text>
-      <text x="28" y="578" class="log"><tspan class="blue">engine   </tspan>AAudio output · E2x2</text>
-      <text x="28" y="598" class="log"><tspan class="blue">engine   </tspan>48 kHz · 2 ch · exclusive</text>
+      <text x="28" y="538" class="log"><tspan class="engine">engine   </tspan>AAudio input · E2x2</text>
+      <text x="28" y="558" class="log"><tspan class="engine">engine   </tspan>48 kHz · 2 ch · exclusive</text>
+      <text x="28" y="578" class="log"><tspan class="engine">engine   </tspan>AAudio output · E2x2</text>
+      <text x="28" y="598" class="log"><tspan class="engine">engine   </tspan>48 kHz · 2 ch · exclusive</text>
       <text x="28" y="618" class="log"><tspan class="gateway">gateway  </tspan>Port 8765 in use</text>
       <text x="28" y="638" class="log"><tspan class="gateway">gateway  </tspan>http://192.168.1.42:8766/</text>
     </g>

@@ -2,7 +2,7 @@
 
 Design note, 2026-12-29. The launcher icon and web favicon are in `564549a0`. The screen below is a
 proposal for [MainActivity](../../android/src/scm/app/MainActivity.java). The layout, new controls and QR
-sharing have not been implemented.
+sharing have not been implemented. The screen keeps the device's own theme, the user's choice of the review below.
 
 ## Address first
 
@@ -15,7 +15,8 @@ in view. The [original one-screen design](scripts_archive/android_port/section15
 ![Proposed main screen before starting and while running](figures/android_main_screen.svg)
 
 *Left, stopped. Right, running. The names and console lines are examples. Port 8765 was busy, so the
-gateway opened 8766. The QR button shows the proposed optional sharing action.*
+gateway opened 8766. The QR button shows the proposed optional sharing action. The drawing uses the device's dark
+theme; colour marks only the programs' states.*
 
 **Omit Open pages.** The measurement pages have dense controls and plots that are awkward on a small
 touch-only screen. Make it easy to use the instrument from a computer or tablet. The existing ability to
@@ -32,20 +33,21 @@ and the current build without Gradle. The following dimensions are starting poin
 | Address | Large centred white host and port, with a small mDNS service name below when available. Keep this the most legible number on the screen. Reserve its place when stopped. |
 | Sharing | **Copy URL** and, if implemented, **QR code**. Keep long press on each address as the direct copy shortcut. Until QR is implemented, use one compact copy action. |
 | Status | Engine, Gateway and Recorder in three aligned columns. Use a short word with each indicator so the state remains clear without colour. |
-| Operation | Equal-width Start and Stop buttons, 48 dp high. Keep each in its own position when disabled. Blue for Start, a muted red for Stop. |
+| Operation | Equal-width Start and Stop buttons, 48 dp high. Keep each in its own position when disabled. Use Android's own buttons in the device's theme, with no colours of the app's own. |
 | Network and port | Two editable fields while stopped. Show a compact locked summary of the active binding and port during operation. Retain the requested values for the next start. |
 | Switches | Use the **same native switch** for Keep screen on and IPv6. Match the track, thumb, label size and spacing. Make the whole labelled area tappable. |
 | Console | Give the remaining height to selectable monospaced output. Use a **30 dp visible header** with a 12 sp label and a small expand symbol. Set log output in 12–13 sp. A touch target can extend into the surrounding padding without covering selectable text. |
 
-Use 16 dp side margins and 10–14 dp between groups. Reduce the earlier 12 dp panel radius to **8 dp**
-and use 5–6 dp on the smaller fields and actions. Favour simple dividers. Keep the fine grid in the
-icon and leave the address background plain. The numbers, buttons and console text take priority
-over decoration.
+Use 16 dp side margins and 10–14 dp between groups. Draw no panels, backgrounds or rounded corners of
+the app's own: the screen keeps the device's theme (`Theme.DeviceDefault`, dark), and thin dividers may
+separate the groups. Keep the fine grid in the icon and leave the address background plain. The
+numbers, buttons and console text take priority over decoration.
 
-Start with the dark [web palette](../../frontend/web/style.css), using charcoal near `#202020` for the page,
-`#2C2C2C` for the settings, a deeper neutral for the console, white for the address and `#479EF5` as the
-action accent. Use blue, green and violet for the engine, gateway and app tags in the console. Leave
-the message bodies in a light neutral. Preserve the actual log text for selection and copying.
+Keep the theme's own colours for the page, the settings, the console and the controls, and white for
+the address, which the user asked for. Use colour only to mark states, from the project's palette:
+muted green `#477A57` for a program running or listening, muted red `#9E403D` for the recording dot,
+and a grey `#6F6F6F` outline for a program stopped or idle. The console's program tags (engine,
+gateway, app) stay in the theme's text colours. Preserve the actual log text for selection and copying.
 
 ### State transitions and narrow screens
 
@@ -178,7 +180,9 @@ the encoder's facts follow.
    5 to 6 dp corner radii, a blue Start and a red Stop, and coloured console tags. The app now draws Android's own views
    in the device's dark theme (`Theme.DeviceDefault`), restyled only where the user asked (the white address). The
    restrained alternative keeps the theme's own buttons, switches and backgrounds, and uses colour only to label states:
-   the status indicators, the recording dot and the console tags. Which of the two is the user's choice.
+   the status indicators, the recording dot and the console tags. Which of the two is the user's choice. The user
+   chose the native theme, and the sections above now say so; the console's tags stay in the theme's text colours,
+   since the palette's colours are too dark for text on the dark theme.
 2. *Which address is shared.* With several lines in the large block, the line to share has to be chosen. A tap on a
    line could select it, marked as selected, with Copy URL and QR acting on the selected line and the first network
    address selected at the start; the long press keeps copying its own line.
