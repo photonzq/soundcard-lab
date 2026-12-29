@@ -102,6 +102,12 @@ public final class MainActivity extends Activity {
      */
     private static final Pattern ANNOUNCED = Pattern.compile("mDNS: \"(.*)\" is announced on the network");
     private static final Pattern RENAMED = Pattern.compile("mDNS: .*; announced as \"(.*)\"");
+    /**
+     * The gateway's lines when a page connects or goes, "page connected (N open)" and "page disconnected (N open)"
+     * (gw_page_opened and gw_page_closed in gateway/src/gw_core.cpp; interfaces.md, Section 27.6), each with the number
+     * of pages open, the pages of the REST interface not counted: the newest line gives the count.
+     */
+    private static final Pattern PAGES_OPEN = Pattern.compile("\\bpage (?:connected|disconnected) \\((\\d+) open\\)");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Choice> choices = new ArrayList<>();
@@ -157,6 +163,10 @@ public final class MainActivity extends Activity {
     private int pendingPort;
     private boolean pendingIpv6;
     private String announced = "";  // the name the gateway's announcement went out under, or empty
+    /** The pages open, as the gateway's newest page line gave it, for this gateway run; 0 before any. */
+    private int pagesOpen;
+    /** The line under the gateway's state with the pages open, while the gateway runs (the user's suggestion). */
+    private TextView gatewayPages;
     /** The QR code's dialog while it is open, and the link it encodes. */
     private AlertDialog qrDialog;
     private String qrLink;
@@ -232,9 +242,12 @@ public final class MainActivity extends Activity {
 
         // The three programs' states, a word beside each mark so that the state reads without its colour.
         row = row();
+        row.setGravity(Gravity.TOP);  // the columns aligned at the top, so the gateway's extra line moves no other
         engineState = stateCell(row, "Engine");
         gatewayState = stateCell(row, "Gateway");
         recorderState = stateCell(row, "Recorder");
+        gatewayPages = smallLabel(" ");  // a line's room kept, so that nothing moves when the count comes
+        ((LinearLayout) gatewayState.getParent()).addView(gatewayPages);
         controls.addView(row, spaced(dp(4)));
 
         row = row();
@@ -614,6 +627,7 @@ public final class MainActivity extends Activity {
         pageAddresses.clear();
         everyNetwork = false;
         announced = "";
+        pagesOpen = 0;
         stopping = false;
         startedAt = SystemClock.uptimeMillis();
         startForegroundService(new Intent(this, EngineService.class)
@@ -683,6 +697,7 @@ public final class MainActivity extends Activity {
             pageAddresses.clear();
             everyNetwork = false;
             announced = "";
+            pagesOpen = 0;
         }
         show(engineLog.read(files.log("engine")), "engine");
         show(gatewayLog.read(files.log("gateway")), "gateway");
@@ -726,6 +741,9 @@ public final class MainActivity extends Activity {
         } else {
             setState(gatewayState, engine.running || startedAt != 0 ? "Starting" : "Stopped", 0);
         }
+        gatewayPages.setText(!gateway.running ? " "
+                             : pagesOpen == 0 ? "no page open"
+                             : pagesOpen == 1 ? "1 page open" : pagesOpen + " pages open");
         final String r = recorderText(engine.running);
         if (r.equals("recording")) setState(recorderState, "Recording", STATE_RECORDING);
         else if (r.equals("ready")) setState(recorderState, "Ready", 0);
@@ -1008,6 +1026,8 @@ public final class MainActivity extends Activity {
                 final Matcher r = RENAMED.matcher(line);
                 if (a.find()) announced = a.group(1);
                 else if (r.find()) announced = r.group(1);
+                final Matcher o = PAGES_OPEN.matcher(line);
+                if (o.find()) pagesOpen = Integer.parseInt(o.group(1));
             }
         }
         if (lines.size() > CONSOLE_LINES + CONSOLE_LINES / 4) {
