@@ -312,13 +312,17 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
     }
     run.state.store(FRA_MEASURING, std::memory_order_release);
 
-    // One step's values: H1 (and for two inputs H2 and the coherence), the distortion and the SNR; and what the
+    // One step's values: H1 (and for two inputs H2, the coherence and H_r), the distortion and the SNR; and what the
     // automatic level reads (framework_plan.md, Section 143.7): the fundamental's amplitude (FS) on the response and
     // the reference input and of the reference less the response, NaN where not measured, and for a window in which an
     // input overflowed, the share of that input's samples at full scale (its values then not measured).
     struct StepValue {
         bool valid = false;
         std::complex<double> h1, h2;
+        // H_r, the ratio of the two inputs' whole-window fits (fra_stepped_ratio; framework_plan.md, Section 175.7):
+        // have_hr false where it could not be fitted
+        std::complex<double> hr;
+        bool have_hr = false;
         double coherence = 0.0;
         double thd_dbc = kMissing, h2_dbc = kMissing, h3_dbc = kMissing, h4_dbc = kMissing, snr_db = kMissing;
         double resp_amp = kNaND, ref_amp = kNaND, diff_amp = kNaND;
@@ -393,6 +397,9 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
                 v->coherence = point.coherence;
                 keep_snr(fra_stepped_snr(captured.data() + alignment_channel, in_ch, y, in_ch, 0, dwell, 0, 0, step,
                                          amp, 0, dwell, nullptr));
+                // H_r from one joint fit of both inputs over the whole window (framework_plan.md, Section 175.7)
+                v->have_hr = fra_stepped_ratio(captured.data(), in_ch, alignment_channel, info.response_channel, dwell,
+                                               step, &v->hr);
             }
             SteppedPoint dist;
             const bool have_dist =
@@ -459,6 +466,8 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
         c[10] = ok ? static_cast<float>(v.snr_db) : kMissing;
         c[11] = static_cast<float>(drive_dbfs);
         c[12] = mark;
+        c[13] = pair && v.have_hr ? db(v.hr) : kMissing;
+        c[14] = pair && v.have_hr ? deg(v.hr) : kMissing;
         run.table.push_back(c);
         column_freq.push_back(f);
         usable += ok ? 1u : 0u;

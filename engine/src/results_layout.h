@@ -37,8 +37,9 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // (RESF_MARGIN) and gives a meters row the peak method in column 36 and an inter-sample over in its flags' bit 3,
 // framework_plan.md Section 155.11. Version 16 gives the impulse result's info the band the excitation played
 // (ImpulseResultInfo's excite_low_hz and excite_high_hz) and the impulse slot a third channel, the unity path's
-// impulse (RESF_UNITY), fra_impulse_review.md, finding 1.
-constexpr uint32_t kResultsLayoutVersion = 16;
+// impulse (RESF_UNITY), fra_impulse_review.md, finding 1. Version 17 gives the stepped table (slot 3) two rows more,
+// H_r's gain and phase, the ratio of the two inputs' whole-window fits (kFraRows 15), framework_plan.md Section 175.7.
+constexpr uint32_t kResultsLayoutVersion = 17;
 constexpr uint32_t kMaxResultSlots = 14;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
@@ -52,8 +53,10 @@ enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_
 constexpr uint32_t kFraWindowColumns = 128;
 // f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc, SNR dB, and since layout version 13 the
 // drive the point was measured at (dBFS peak) and, with the automatic level, how the point ended (auto_level.h's
-// AutoLevelMark, 0 to 4; NaN without it; framework_plan.md, Section 143.7)
-constexpr uint32_t kFraRows = 13;
+// AutoLevelMark, 0 to 4; NaN without it; framework_plan.md, Section 143.7), and since layout version 17 H_r dB and
+// H_r deg, the ratio of the reference's and the response's whole-window fits (fra_stepped_ratio, fra.h; NaN without a
+// reference input or where it could not be fitted; framework_plan.md, Section 175.7)
+constexpr uint32_t kFraRows = 15;
 // RES_IMPULSE (slot 4): channel 0 the impulse response; then the noise impulse on the same frames when the run has a
 // noise estimate (plan Section 45); then, flagged RESF_UNITY, the unity path's impulse on the same frames, the inverse
 // transform of the regularised division's |X|^2 / (|X|^2 + eps) (fra.h; fra_impulse_review.md, finding 1). So

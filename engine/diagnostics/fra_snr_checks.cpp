@@ -13,6 +13,9 @@
 //  4. The synchronised sweep (Eqs. 161 and 162): the noise impulse cut after the impulse from the longer record against
 //     the impulse's error, in three bands; and the rejected design, the same frames without the longer record, which
 //     lacks the noise of the sweep's last frequencies.
+//  5. H_r, the ratio of the two inputs' whole-window fits (fra_stepped_ratio; plan Section 175): without noise, equal
+//     to the response at the fundamental with harmonics and offsets on both inputs, and to H1 and H2 for pure sines;
+//     with noise on the reference alone, its mean over 16000 trials against H (1 - e^(-S)) (plan Eq. 574).
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -275,6 +278,79 @@ static void check_sweep() {
           "is under one half", plain.ratio[2] < 0.5 ? 1.0 : 0.0, 1.0, 0.0);
 }
 
+// 5. H_r (fra_stepped_ratio): x the reference, y the response, interleaved, 16 periods of 1 kHz (768 frames at 48 kHz),
+// the fewest a step's dwell holds (fra_step_dwell_s).
+static void check_stepped_ratio() {
+    const double f = 1000.0, A = 0.1;
+    const uint64_t W = 768;
+    const uint64_t step = step_of(f);
+    // the response at f and at 2 f
+    const std::complex<double> h_f = std::polar(0.5, 0.7), h_2f = std::polar(0.2, -1.1);
+    std::vector<float> xy(2 * W);
+    // a. no noise: a second harmonic of 10 % and an offset on the reference, the response weighting its fundamental and
+    // its second harmonic differently, with an offset of its own; the samples are floats, so the error is the
+    // rounding of 24-bit mantissas, about 1e-7 of the amplitude, which 2e-6 covers (a choice)
+    for (uint64_t n = 0; n < W; ++n) {
+        const double phi = phase_of(step, n);
+        xy[2 * n] = static_cast<float>(A * std::sin(phi) + 0.1 * A * std::sin(2.0 * phi + 0.3) + 0.02);
+        xy[2 * n + 1] = static_cast<float>(std::abs(h_f) * A * std::sin(phi + std::arg(h_f)) +
+                                           std::abs(h_2f) * 0.1 * A * std::sin(2.0 * phi + 0.3 + std::arg(h_2f)) - 0.01);
+    }
+    std::complex<double> hr;
+    const bool fitted = fra_stepped_ratio(xy.data(), 2, 0, 1, W, step, &hr);
+    check("H_r, no noise, a harmonic and an offset on both inputs: fitted", fitted ? 1.0 : 0.0, 1.0, 0.0);
+    check("H_r, no noise, a harmonic and an offset on both inputs: |H_r - H(f)| / |H(f)|",
+          std::abs(hr - h_f) / std::abs(h_f), 0.0, 2e-6);
+    // pure sines: H_r, H1 and H2 the same response
+    for (uint64_t n = 0; n < W; ++n) {
+        const double phi = phase_of(step, n);
+        xy[2 * n] = static_cast<float>(A * std::sin(phi));
+        xy[2 * n + 1] = static_cast<float>(std::abs(h_f) * A * std::sin(phi + std::arg(h_f)));
+    }
+    SteppedPair pair;
+    const bool paired = fra_stepped_pair(xy.data(), xy.data() + 1, 2, W, step, &pair);
+    fra_stepped_ratio(xy.data(), 2, 0, 1, W, step, &hr);
+    check("H_r, pure sines: fra_stepped_pair valid", paired ? 1.0 : 0.0, 1.0, 0.0);
+    check("H_r, pure sines: |H_r - H1| / |H|", std::abs(hr - pair.h1) / std::abs(h_f), 0.0, 2e-6);
+    check("H_r, pure sines: |H_r - H2| / |H|", std::abs(hr - pair.h2) / std::abs(h_f), 0.0, 2e-6);
+    // b. noise on the reference alone, for a whole-window SNR S = W A^2 / (6 sigma^2) of 2 by the Hann window's error
+    // (check 1): E[H_r] = H (1 - e^(-S)), plan Eq. 574 with the whole window's SNR in place of M S. The response has no
+    // noise, so its fit is exact and H / H_r is the reference's fit over A: S is estimated from those, as
+    // |mean u|^2 / (mean |u|^2 - |mean u|^2). The mean of 1 / (1 + z) has heavy tails: over 16000 trials its standard
+    // deviation at S = 2 is about 0.011 (0.0215 for 4000, from 400 repetitions of z complex Gaussian), so 0.05 is
+    // about 4.5 of them, a choice; 1 - e^(-2) = 0.865 sets the bias 12 of them away from no bias.
+    const double S = 2.0;
+    const double sigma_x = A * std::sqrt(static_cast<double>(W) / (6.0 * S));
+    std::mt19937_64 rng(5175);
+    std::normal_distribution<double> unit(0.0, 1.0);
+    const int trials = 16000;
+    std::complex<double> sum_ratio = {}, sum_u = {};
+    double sum_u2 = 0.0;
+    int used = 0;
+    for (int t = 0; t < trials; ++t) {
+        for (uint64_t n = 0; n < W; ++n) {
+            const double phi = phase_of(step, n);
+            xy[2 * n] = static_cast<float>(A * std::sin(phi) + sigma_x * unit(rng));
+            xy[2 * n + 1] = static_cast<float>(std::abs(h_f) * A * std::sin(phi + std::arg(h_f)));
+        }
+        if (!fra_stepped_ratio(xy.data(), 2, 0, 1, W, step, &hr)) continue;
+        ++used;
+        sum_ratio += hr / h_f;
+        const std::complex<double> u = h_f / hr;
+        sum_u += u;
+        sum_u2 += std::norm(u);
+    }
+    const double count = static_cast<double>(used);
+    const std::complex<double> mean_ratio = sum_ratio / count, mean_u = sum_u / count;
+    const double s_est = std::norm(mean_u) / (sum_u2 / used - std::norm(mean_u));
+    check("H_r, noise on the reference: trials fitted", used, trials, 0.0);
+    check("H_r, noise on the reference: the reference's whole-window SNR from the trials against the design's 2",
+          s_est, S, 0.1);
+    check("H_r, noise on the reference: mean of Re(H_r / H) against 1 - e^(-S)", mean_ratio.real(),
+          1.0 - std::exp(-s_est), 0.05);
+    check("H_r, noise on the reference: mean of Im(H_r / H)", mean_ratio.imag(), 0.0, 0.05);
+}
+
 int main() {
     std::printf("the stepped sine with one input: segments' scatter against the whole window's error\n");
     check_stepped_single(1000.0, 0.24, 16);
@@ -288,6 +364,8 @@ int main() {
     check_periodic(4, true);
     std::printf("the synchronised sweep: the noise after the impulse\n");
     check_sweep();
+    std::printf("the stepped sine with two inputs: H_r, the ratio of the whole-window fits\n");
+    check_stepped_ratio();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

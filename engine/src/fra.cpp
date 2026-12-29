@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <vector>
 
 #include "demod.h"
 #include "fft.h"
@@ -424,4 +425,24 @@ bool fra_stepped_pair(const float* x, const float* y, uint32_t stride, uint64_t 
     out->h2 = yy / std::conj(xy);
     out->coherence = std::clamp(cross / (xx * yy), 0.0, 1.0);
     return true;
+}
+
+bool fra_stepped_ratio(const float* frames, uint32_t stride, uint32_t x_channel, uint32_t y_channel, uint64_t n,
+                       uint64_t step, std::complex<double>* hr) {
+    if (x_channel >= 32 || y_channel >= 32 || x_channel == y_channel || x_channel >= stride || y_channel >= stride)
+        return false;
+    // the phase reference of fra_stepped_point and fra_stepped_pair: phase 0 at the window's first frame
+    const DemodRef ref = {0, 0, step, 0.0};
+    std::vector<HarmonicsResult> fit(std::max(x_channel, y_channel) + 1);
+    // one call fits both inputs over the same frames with the same weights (harmonics.h: the Gram matrix is shared)
+    if (harmonics_measure(frames, stride, (1u << x_channel) | (1u << y_channel), 0, n, &ref, kHarmonicsMax, HARM_HANN,
+                          fit.data()) != nullptr)
+        return false;
+    const HarmonicsResult& x = fit[x_channel];
+    const HarmonicsResult& y = fit[y_channel];
+    // 1e-6 FS (-120 dBFS) on the reference: the floor of a point without signal that fra_stepped_pair and the run use
+    // (fra_run.cpp), a design choice; the response's fundamental must only be above 0 for its logarithm in the table
+    if (!(x.amplitude[0] > 1e-6) || !(y.amplitude[0] > 0.0)) return false;
+    *hr = std::polar(y.amplitude[0] / x.amplitude[0], y.phase[0] - x.phase[0]);
+    return std::isfinite(hr->real()) && std::isfinite(hr->imag());
 }

@@ -139,3 +139,18 @@ struct SteppedPair {
 // biased upwards: two unrelated signals give about 1/4 on average (plan Section 45, opening paragraph).
 bool fra_stepped_pair(const float* x, const float* y, uint32_t stride, uint64_t frames, uint64_t step,
                       SteppedPair* out);
+
+// H_r of a stepped-sine point with a reference input (framework_plan.md, Sections 175.3 and 175.7, Figure 502): the
+// reference's and the response's fundamentals from one fit over the whole window, frames 0 .. n - 1, of both inputs,
+// and their ratio H_r = Y_1 / X_1. The fit is the model the response's distortion is read with (fra_stepped_point):
+// the engine's harmonic demodulator (harmonics.h), a weighted least-squares fit of a constant and harmonics 1 to
+// kHarmonicsMax of the step's frequency (those below 0.49 fs), all at once, with the Hann window, against the phase
+// reference {index0 0, phase0 0, step} that fra_stepped_point and fra_stepped_pair use. One model on both inputs keeps
+// a harmonic or an offset of either out of its fundamental alike, and a phase common to both inputs (a turn of the
+// stimulus against the reference) cancels in the ratio. frames: interleaved, `stride` channels per frame; x_channel the
+// reference input, y_channel the response, both below 32 and below stride. With A_k e^(i theta_k) each input's k-th
+// harmonic as harmonics.h writes it, a_k sin(k phi + theta_k), H_r = (a_1y / a_1x) e^(i (theta_1y - theta_1x)).
+// False where the fit cannot be made (a frequency not below 0.49 fs, fewer than two periods in the window, a basis
+// that cannot be resolved), or the reference's fundamental is not above 1e-6 FS or the response's not above 0.
+bool fra_stepped_ratio(const float* frames, uint32_t stride, uint32_t x_channel, uint32_t y_channel, uint64_t n,
+                       uint64_t step, std::complex<double>* hr);
