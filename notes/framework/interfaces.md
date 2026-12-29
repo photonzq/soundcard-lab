@@ -563,7 +563,7 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `scope` | `span` (s, 0.0001 to 10; framework_plan.md, Section 57), `mode` (`auto`, `normal` or `free`), `level` (trigger level, full scale = 1), `channel` (trigger channel, from 0), `slope` (`rising` or `falling`), `position` (fraction of the span before the trigger, 0 to 1), `holdoff` (s, 0 or more: after an accepted trigger, crossings within this time are ignored; triggers are accepted in time order over all the data), `pixels` (width of the plot in device pixels; above two values per pixel the scope is sent as minimum-maximum pairs), `action` (`run`; `stop`, which keeps the last trace; `single`, which arms the scope, shows the first trigger after the arming and stops; in free-running mode `single` takes the first full span after the arming) |
 | `spectrum` | `nfft` (a power of two from 256 to 524288), `window` (`hft144d`, the default, `hft116d` or `hft90d` (Heinzel's flat tops), `flattop` (SciPy's flat top), `blackmanharris7` (7 terms), `albrecht7` (Albrecht's minimum-sidelobe window, 7 terms), `blackmanharris`, `hann` or `rect`; framework_plan.md, Section 63, Table 123), `overlap` (0 to 0.96875 of a segment, which the page offers as 0, 0.5, 0.75, 0.875, 0.9375 and 0.96875; a higher one refuses the whole message, the reason in `spectrum.message`; framework_plan.md, Section 132), `triggered` (true: each FFT frame starts at the scope's trigger, one frame per trigger), `average` (`linear`, `exponential`, `peak` or `none`, with the rules of Section 11.2), `length_by` (`unbounded`: a linear average that runs until it is stopped; `count`: `count` segments, for the exponential average its time constant; `seconds`: `seconds` of data, converted to segments as Section 14.4 gives), `count` (1 to 2^32 − 1, the engine's 32 bits), `seconds` (above 0), `cross` (`off`, `real`, `magnitude` or `real_signed`: the cross-spectrum of the pair, Section 14.1; `real_signed`, the real part with its sign, the engine's alone, comes in linear values, plan Section 96), `pair` ([a, b], two different input channels from 0; a pair of one channel twice is not taken), `invert` (true: channel b of the pair taken with the opposite sign, for an input that inverts the signal the two share; framework_plan.md, Section 85.6), `action` (`restart`: drop the average; `stop`: add no more segments, keep the average; `continue`: add segments again) |
 | `tone` | `index` (absent or 0: the tone generator, tone 1; 1 to 3: tones 2 to 4, Section 8.5, without `lock_fft_bin`), `phase_deg` (the phase at output frame 0, Section 8.6; absent: kept), `on` (true or false), `freq_hz` (the frequency asked for), `dbfs` (peak amplitude in dB relative to full scale, a full-scale sine being 0 dBFS), `channels` (mask of output channels, bit 0 = first; 0 = no output, the tone on and heard nowhere, as a modulating signal; the full mask, `0xFFFFFFFF`, every output; 3, outputs 1 and 2, by default for the tone and tones 2 to 4, framework_plan.md, Section 68), `lock_fft_bin` (true: the gateway plays the bin centre nearest to `freq_hz` in the live spectrum, $f = k f_s / N_\mathrm{fft}$ with $k = \mathrm{round}(f_\mathrm{asked} N_\mathrm{fft} / f_s)$ held to $1 \le k \le N_\mathrm{fft}/2 - 1$, so that a rectangular window shows the tone without leakage; when the spectrum's `nfft` changes the gateway snaps again from the frequency asked for and, if the tone plays, sets it again) |
-| `fra_outputs` | `mask`: the outputs the frequency-response excitation plays on (bit $c$ = output $c+1$; 0 is ignored). Section 8.5 |
+| `fra_outputs` | `mask`: the outputs the frequency-response excitation plays on (bit $c$ = output $c+1$; 0: no output, the FRA's external mode, Section 13.14; a message without `mask` changes nothing). Section 8.5 |
 | `scope`, further fields | `trigger` (`edge`, `window`, `pulse` or `generator`), `slope` may also be `either`, `hysteresis` (FS), `low` and `high` (the window, FS), `window_when` (`exit` or `enter`), `pulse_negative` (true or false), `pulse_condition` (`shorter`, `longer`, `inside` or `outside`), `width_min` and `width_max` (s), `gen_tone` (0 to 3), `gen_phase_deg` (the trigger phase in degrees), `delta` (the offset $\Delta$ in frames, code 35; it sets the gateway's one offset, the `delta` record of the state, as set by hand). With the engine's results, `action` `single` in free-running mode takes the first trace and then stops the scope |
 | `spectrogram` | `nfft` (a power of two from 16 to 2^24; the page offers 16 to 1048576), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0), `max_rows` (the most rows a second: 100, 50, 25, 10 or 5; framework_plan.md, Section 156.7), `combine` (`mean`, a row the mean of its segments' power, or `peak`, each bin's largest power); a value outside these lists is left out |
 | `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 or more; the measurement stops at the band's top and at Nyquist) |
@@ -1371,7 +1371,8 @@ number; tone 1 (the engine's tone 0) is the main page's tone.
   measurement aligns or measures) and `shared` (per output number as text, the names of the signals that play there,
   "tone 1" to "tone 4" and "source 1" to "source 8"). The mask is one setting for every page: the message
   `{type: "fra_outputs", mask}` sets it (the generator page's crossings of the excitation's row, the FRA page's boxes),
-  and an FRA start with `outputs` sets it too.
+  and an FRA start with `outputs` sets it too. A mask of 0, no output ticked, is the FRA's external mode
+  (Section 13.14), and a preset keeps it as an empty list.
 - The start's reply `fra_reply` carries `warning` when other signals play on the driven outputs, worded as the FRA
   page's note while the measurement plays: "Output 1 also plays the tone generator: the response contains it." Outputs
   that carry the same signals share one clause ("Outputs 1 and 2 also play Source 5 and Tone 2"), clauses are joined by
@@ -3278,18 +3279,18 @@ The diagnostic `layout_dump.cpp` should print them for clients in other language
 | Offset | Field | Type | Content |
 |---|---|---|---|
 | 0 | `magic` | 8 bytes | `SCMRES01`, written last, so a reader that sees it sees a complete header |
-| 8 | `layout_version` | 32-bit unsigned | 8 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5; version 8 added `PersistResultInfo`'s `frames_held`, Sections 24.4 and 33.5; version 9 fills it in the scope's pictures too, the traces the picture holds, Section 24.4 and plan Section 81; version 10 gives each step of the stepped sine its own dwell and adds `FraResultInfo`'s `dwell_max_s`, Section 13 and plan Section 90; version 11 added slot 11, `rec_trigger`, after the others, Section 15.6; version 12 added slot 12, `zoom`, after the others, Section 40.1; version 13 gave the `fra` slot two rows more, the drive of each point and the automatic level's mark, Section 13.11; version 14 added slot 13, `correlation`, after the others, Section 41; version 15 lets a scope result hold frames beyond its span's ends, flag bit 11, and gives a meters row its peak method in column 36 and an over in its flags' bit 3, Sections 10 and 19.2; version 16 gives the impulse result's info the band played and the `impulse` slot a third channel, the unity path's impulse, flag bit 12, Section 13.12; version 17 gave the `fra` slot two rows more, the gain and phase of $H_\mathrm{r}$, Section 13.13). The current version is 17 |
+| 8 | `layout_version` | 32-bit unsigned | 8 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6; version 4 gave the `fra` slot an eleventh row, the SNR, and the `impulse` slot a second channel, the noise impulse, Section 13; version 5 added slot 9, `scope_average`, Section 31; version 6 carries the stepped-sine table in windows, plan Section 57; version 7 added slot 10, `xy_persist`, after the others, Section 33.5; version 8 added `PersistResultInfo`'s `frames_held`, Sections 24.4 and 33.5; version 9 fills it in the scope's pictures too, the traces the picture holds, Section 24.4 and plan Section 81; version 10 gives each step of the stepped sine its own dwell and adds `FraResultInfo`'s `dwell_max_s`, Section 13 and plan Section 90; version 11 added slot 11, `rec_trigger`, after the others, Section 15.6; version 12 added slot 12, `zoom`, after the others, Section 40.1; version 13 gave the `fra` slot two rows more, the drive of each point and the automatic level's mark, Section 13.11; version 14 added slot 13, `correlation`, after the others, Section 41; version 15 lets a scope result hold frames beyond its span's ends, flag bit 11, and gives a meters row its peak method in column 36 and an over in its flags' bit 3, Sections 10 and 19.2; version 16 gives the impulse result's info the band played and the `impulse` slot a third channel, the unity path's impulse, flag bit 12, Section 13.12; version 17 gave the `fra` slot two rows more, the gain and phase of $H_\mathrm{r}$, Section 13.13; version 18 added slot 14, `xresponse`, after the others, the FRA's external mode, Section 13.14). The current version is 18 |
 | 12 | `slot_count` | 32-bit unsigned | Result slots in use |
 | 16 | `total_bytes` | 64-bit unsigned | Size of the mapping |
 | 24 | `engine_pid` | 32-bit unsigned | Process ID of the engine |
 | 32 | `analysis_missed_frames` | 64-bit unsigned, atomic | The input frames the engine's live analysis lost, overwritten in the stream's ring before its readers read them (the filtered and the raw reader), since the analysis started or the input's counters were last reset (code 66); written at the poll after it changes; 0 from an engine before this field (framework_plan.md, Section 134.4) |
-| 64 | `slots` | 13 × 64 bytes (`kMaxResultSlots`) | The slot directory below |
+| 64 | `slots` | 15 × 64 bytes (`kMaxResultSlots`) | The slot directory below |
 
 **Slot directory entry**, 64 bytes:
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
-| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response, 4 lock-in snapshot, 5 impulse response, 6 meters, 7 input filter (Section 20.3), 8 the scope's persistence (Section 24.4), 9 harmonics (Section 26.2), 10 the scope's triggered average (Section 31), 11 the X–Y picture (Section 33.5), 12 the recording trigger (Section 15.6), 13 the zoom spectrum (Section 40.1) |
+| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response, 4 lock-in snapshot, 5 impulse response, 6 meters, 7 input filter (Section 20.3), 8 the scope's persistence (Section 24.4), 9 harmonics (Section 26.2), 10 the scope's triggered average (Section 31), 11 the X–Y picture (Section 33.5), 12 the recording trigger (Section 15.6), 13 the zoom spectrum (Section 40.1), 14 the correlation page's averager (Section 41), 15 the FRA's external mode (Section 13.14) |
 | 4 | `stream_slot` | 32-bit unsigned | The capture stream slot the results come from |
 | 8 | `offset` | 64-bit unsigned | Offset of the slot's control block from the start of the mapping |
 | 16 | `buffer_bytes` | 64-bit unsigned | Bytes of one buffer: 256 plus 4 × `max_channels` × `max_points`, rounded up to 64 |
@@ -3610,10 +3611,10 @@ Cancel ramps the stimulus down at the next render block; the result so far stays
 
 | Command | Arguments and response |
 |---|---|
-| 70, start | `args`: start and stop frequency (Hz), level (dBFS), settle and minimum dwell (s), normalize (0 or 1). `iargs`: logarithmic point count (2 or more, no upper limit: framework_plan.md, Section 57), zero-based output, response and reference channels (reference −1 uses the generator). Returns run ID and actual step count. |
+| 70, start | `args`: start and stop frequency (Hz), level (dBFS), settle and minimum dwell (s), normalize (0 or 1), and with bit 17 of `iargs[1]` the delay of the response behind the reference (s) in `args[6]`. `iargs`: logarithmic point count (2 or more, no upper limit: framework_plan.md, Section 57), zero-based output, response and reference channels (reference −1 uses the generator); bit 17 of `iargs[1]`, no output, starts the external mode running free (Section 13.14). Returns run ID and actual step count (0 running free). |
 | 71, cancel | Requests cancellation of the active run. |
 | 72, status | Returns run ID, state (0 idle, 1 aligning, 2 measuring, 3 complete, 4 cancelled, 5 failed, 6 analyzing), completed and total stages or steps. The reply gives the current status or failure message. `iargs[0]`: 1 + the first column of the stepped table the caller lacks, or 0 for none (Section 13.2). Every FRA refusal and status reply fits the 31 characters of `CommandRecord.reply` and names one cause; refused starts print the full request to the engine console. |
-| 73, impulse response | `args`: lower and upper frequency (Hz), level (dBFS: the peak, or with bit 16 of `iargs[0]` the rms re a full-scale sine's, Eq. 129 of the plan), sweep length or external-trigger timeout (s), decay tail (s; not used by the periodic excitations), signed trigger level (FS), excitation code, sequence order. `iargs`: the periods averaged (bits 0 to 15; 1 to 65535 for the periodic excitations) plus 65536 when the level is the rms plus the excitation's margins below and above the band in hundredths of an octave in bits 17 to 26 and 27 to 36 (0 to 4 octaves each; Section 13.12), then the three channel selectors used by command 70. |
+| 73, impulse response | `args`: lower and upper frequency (Hz), level (dBFS: the peak, or with bit 16 of `iargs[0]` the rms re a full-scale sine's, Eq. 129 of the plan), sweep length or external-trigger timeout (s), decay tail (s; not used by the periodic excitations), signed trigger level (FS), excitation code, sequence order. `iargs`: the periods averaged (bits 0 to 15; 1 to 65535 for the periodic excitations) plus 65536 when the level is the rms plus the excitation's margins below and above the band in hundredths of an octave in bits 17 to 26 and 27 to 36 (0 to 4 octaves each; Section 13.12), then the three channel selectors used by command 70. For the external trigger, bits 37 to 52 of `iargs[0]` are the hits to average (0 or 1: a single hit) and, for more than one hit, `args[7]` is the window's time constant on the response (s) in place of the order (Section 13.14). |
 | 79, delay alignment | Reads, measures or forgets the delay kept for stepped runs with one input (Section 13.5). |
 
 The `fra` slot of kind 3 stores fifteen float32 rows (`kFraRows`): frequency (Hz), gain (dB), wrapped phase (degrees),
@@ -3672,6 +3673,7 @@ the crest factor from the stimulus's own table and refuses an rms whose peak wou
 the level limit."). A sweep is a sine, whose rms level and peak level are the same number.
 External mode uses the recorded reference as the trigger input in two-channel mode and the response input in
 single-channel mode. It stores the triggered waveform directly for a single-channel external pulse measurement.
+With more than one hit asked for, it averages the hits per FFT bin instead (Section 13.14).
 
 For a generated sweep and its decay tail, with two inputs, the reference is
 the simultaneously recorded second channel. With a single input, the reference is the actual render-ring waveform
@@ -3702,7 +3704,7 @@ cue when `wav=1` is given. A `fra` message with action `gate` takes the run ID, 
 the optional peak phase origin and a request revision. The gateway transforms that window off its event loop and
 returns `fra_gate` to the requesting socket. The other subscribers can choose their own gates without another
 hardware acquisition. The gateway keeps the newest gated response for snapshots and the Files page (`fra_gated`), and
-forgets it when a new impulse arrives. The broadband cross-spectral estimator in `xspectrum.h` is available to later modes. The page's loop margins and group delay are in Section 21; its level sweep has moved to the Sweeps page (Section 26).
+forgets it when a new impulse arrives. The broadband cross-spectral estimator in `xspectrum.h` serves the external mode (Section 13.14). The page's loop margins and group delay are in Section 21; its level sweep has moved to the Sweeps page (Section 26).
 
 ### 13.1 The impedance page
 
@@ -4063,7 +4065,8 @@ gets `fra_reply` with that action (with `run` and `total` for align). Align is r
 sweep, as start is. The gateway reads the offset with code 79 when the FRA's phase changes, after forget, when either
 stream's generation or session changes, and once after it starts, and sends `fra_align` to the sockets that show the
 `fra` view when it changed, and to a new subscriber. A `fra_status` of a run with a total of 0 carries
-`kind: "align"`.
+`kind: "align"`, except a free run of the external mode, whose total is 0 as well and which carries
+`kind: "external"` (Section 13.14).
 
 | `fra_align` field | Meaning |
 |---|---|
@@ -4619,6 +4622,95 @@ harmonics and offsets on both inputs and no noise, equal to H1 and H2 for pure s
 alone its mean over 16000 trials against $H(1 - e^{-S})$, plan Eq. 574); `gateway/checks/calibration_check.cpp`
 (rows 13 and 14 corrected exactly as H1's); `frontend/checks/fra_page_check.js` (the cursor, the magnitude picture's
 Shown line, the CSV and the 1k Norm switch).
+
+### 13.14 The external mode: the two inputs averaged per FFT bin with no stimulus played
+
+The program plays nothing and divides the two inputs per FFT bin, for a device excited by something else: a shaker on
+another generator, the device's own operation, an impact hammer (framework_plan.md, Section 176; the user's choices in
+176.8 and 176.10; as built, 176.11). It has two forms, and both write the results slot `xresponse` below.
+
+**Running free.** The Stepped sine with no output ticked, the shared mask `fra_out.outputs` 0 (Section 8.5), starts
+command 70 with bit 17 of `iargs[1]` set, the outputs mask in bits 32 to 63 empty (else "Outputs given for a run
+without outputs."), and in `args[6]` the delay of the response behind the reference, in seconds. `fra_start_free`
+(`engine/src/fra_run.cpp`) needs a reference input, the signal that excites the device. Its segment is the power of two
+of frames at or above the minimum dwell times the rate, at most $2^{18}$ frames; the segments are Hann-weighted, half a
+segment apart and their means removed, and averaged linearly until the run is stopped. A delay line holds the
+reference back by the delay's whole frames, and `xspec_response` removes the rest of a frame as a phase. A reader of the
+FRA's own (`engine/src/stream_reader.h`) takes the input ring's pieces of continuous data in the FRA's thread. A piece
+after a break (a gap, a discontinuity, a new session or frames missed) drops the segment being filled, and a segment in
+which either input reaches 0.999 FS is left out. Frames missed and an input that delivers nothing go to the engine's
+console. A stop (Cancel, the urgent stop or a stream closing) completes the run with the average so far, "Averaging
+stopped."; an input that delivers nothing for 3 s fails it, "The input stopped: the average so far is kept.", the
+average kept. The start replies "Averaging the inputs."; the status stays measuring, its `done` counting the segments
+averaged and its `total` 0, since the run has no end. The refusals, each at most 63 characters: "No output ticked:
+choose a reference input.", "Minimum dwell: above 0 ms.", "Dwell too long: segments hold at most 262144 frames.",
+"No FFT bin between Start and Stop: lengthen the dwell.", "Delay: from 0 to below a segment's length." and "No memory
+for the segments.", besides the band's and the inputs' refusals that every method has.
+
+**A record per hit.** The External trigger (command 73, excitation 6) takes in bits 37 to 52 of `iargs[0]` the hits
+to average, 0 or 1 being the single hit and its impulse as before, which a gateway that does not know the field sends.
+For more than one hit, `args[7]`, the sequence order of the other excitations, is the time constant $\tau_w$ in seconds
+of the exponential window on the response, 0 for none. `start_hits` needs a reference input, the force ("Averaging
+hits needs a reference input."), a record of at most $2^{18}$ frames ("Decay tail too long to average hits.") and
+$\tau_w \ge 0$ ("Window time constant: 0 s or more."). The trigger is the reference input's crossing of the Trigger
+level, armed by a frame on the other side first. Each record runs from 0.1 s before the crossing to the Decay tail
+after it. Each input's offset, the mean of the first half of that lead, is removed. The force takes the force window,
+1 over the pulse with half-cosine edges and 0 beyond, and the response $e^{-t/\tau_w}$ from the crossing on
+(framework_plan.md, Section 176.11, gives the force window's rule). The record is padded with zeros to the power of two
+at or above its frames and averaged as one segment. A record that cannot be read, that reaches 0.999 FS or that holds a
+second hit, the force at the Trigger level again after its window, is left out and counted; a gap in the trigger input
+is stepped over, and the trigger is armed again after each record. The status is aligning while the run waits for a
+hit and measuring while it records one; its `done` counts the hits averaged and its `total` is the hits asked for. The
+run completes at that count, "Measurement complete."; a stop keeps the hits so far, "Averaging stopped." (cancelled
+when there is none); and no hit within the Trigger timeout, which counts from the start and from each hit, fails it,
+"Trigger timed out: the hits so far are kept." or, with none, "External trigger timed out.". The window adds
+$1/\tau_w$ to every mode's decay rate (Herlufsen, pp. 52 and 53; plan Eq. 577), which the result reports.
+
+**The slot.** Slot 14, `xresponse`, kind `RES_XRESPONSE` = 15 (results layout version 18), has room for 7 rows of
+$2^{17} + 1$ float32 values, every bin up to the Nyquist frequency of the longest segment. A result holds one value per
+FFT bin from Start to Stop in each row: the bin's frequency (Hz), H1's gain (dB) and wrapped phase (degrees), H2's gain
+and phase, the coherence, and the SNR of the average in dB, $10\log_{10}$ of $M\gamma^2/(1 - \gamma^2)$ (plan Eq. 575)
+with $M$ the equivalent count of segments (Eq. 578), bounded to −30 and 200 dB as the stepped sine's SNR row is. The
+coherence and the SNR are NaN until two segments are averaged, since one segment's coherence is 1 whatever the
+signals; H1 and H2 are NaN where an input has no power. The worker writes the slot about every 0.25 s while anything
+changed (running free) or after each hit, and its last result before the run's state changes; the command thread
+writes nothing there. The flags are `RESF_PARTIAL` while the run goes and after a failure, `RESF_COMPLETE` after a
+completion, and `RESF_FILTERED` on the filtered input. The buffer header gives the bins' frequencies (`x0`, `dx`),
+`segments`, `nfft`, `hop`, `window` (Hann running free; rectangular per hit, the records having windows of their own),
+`equivalent_segments`, and in `first_index` and `end_index` the response's frames averaged. `XResponseResultInfo` at
+byte 152, 104 bytes: `run_id`, `segments`, `rejected`, `breaks`, `missed`, `equivalent`, `delay_frames`, `tau_w_s`,
+`nfft`, `hop`, `mode` (1 running free, 2 a record per hit), `response_channel`, `reference_channel`, `first_bin`,
+`hits`, `low_hz`, `high_hz` and `reserved`; `engine/src/results_layout.h` says what each holds.
+
+**The gateway.** A start with no output ticked, the shared mask 0 or `outputs` 0 with that mask, goes as follows: the
+Stepped sine as command 70 with bit 17 and `delay_s` (s; absent, 0) in `args[6]`; the External trigger as before,
+with `hits` (1 to 65535; absent, 1) and `tau_w_s` (s; absent, 0); any other stimulus of the Impulse response is refused
+with "No output is ticked: use the Stepped sine or External trigger.". No automatic level or refinement goes with a
+free run. The `fra_outputs` message takes the mask 0, and a preset keeps it as an empty list. The gateway reads the
+slot `xresponse` at every poll and sends it as a `fra_result` of `method` "stepped", with the fifteen rows of a
+two-input stepped run (the slot's seven in rows 0 to 5 and 10, the others `null`), `output` −1, `level_dbfs` `null`,
+`dwell_ms` the segment's or the record's length, `filtered`, `partial` while it is, and `external`: `{mode, segments,
+equivalent, rejected, breaks, missed, nfft, hop, bin_hz, delay_s, tau_w_s, hits, low_hz, high_hz}`. The input filters'
+and the calibration's corrections apply as to a stepped table. A partial result goes out at most every 2.5e-4 s per
+bin, as a large stepped table does; a run's last result always. A `fra_status` of a run started as external, or whose
+result names it, carries `kind: "external"`. The FRA form kept by the gateway holds `delay_ms`, `hits` and `tau_w_s`.
+
+**The page.** Every output box of the FRA page may be unticked; with none ticked, a line says so, the fields that act on
+a stimulus go (Stimulus peak, Settle, Log-spaced points, Automatic refinement and level, Align time and Align delay)
+and the Delay (ms) field comes; Run needs two inputs. The External trigger has Hits averaged and Window time constant
+(s). An external result is drawn as lines without markers, and the result bar names its counts. The curve fit's table
+of a measurement averaged over hits with the window adds "Q, window out", each root's Q with $1/(2\pi\tau_w)$ added to
+its real part. The generator page's row of the FRA stimulus may be left with no output.
+
+Checks: `engine/diagnostics/dsp_checks.cpp` (the equivalent count against Eq. 578 over runs, breaks and overloaded
+segments; a free run on an in-memory stream: H1 and H2 of $0.5\,x[n - 37]$ with the delay given in seconds, a gap and
+an overload, noise against Eq. 575, a stalled input and the refusals; a simulated hammer on one mode, H1 against the
+mode with its decay rate raised by $1/\tau_w$ and the rate read from H1's half-power width, Eq. 577, a second hit and
+an overload left out, a stop, a timeout and the refusals); `frontend/checks/layout_check.py` (the struct and the
+constants); `gateway/checks/fra_check.cpp` (the commands with no output, the result's fifteen rows and counts, the
+status kind); `gateway/checks/preset_check.cpp` (an empty FRA output list); `gateway/checks/gen_check.cpp` (its
+replayed trace sends a `fra_outputs` without a mask where it sent 0); `frontend/checks/fra_page_check.js` and
+`generator_page_check.js`.
 
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 

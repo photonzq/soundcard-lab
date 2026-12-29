@@ -539,7 +539,7 @@ input's rate, or that input is skipped.
 | `filters` | An object keyed by row name, `"FRA stimulus"` included, each the row's list of filter blocks as a saved preset writes them, or `[]` for no filter. The blocks are best copied from a saved preset rather than written by hand. |
 | `modulation` | An object keyed by row name (not `"FRA stimulus"`), each `{am, angle}`: the row's amplitude and angle parts with the fields of the page message `genmod` (interfaces.md, Section 42.3), `type`, `source`, `shape`, `depth`, `freq`, `phase_deg`, `row` (the modulating row, by name), `input` (from 1), `ring` and `band_hz` (the stated band of another row or an input in the amplitude part, Hz; 0 or absent: none stated, framework_plan.md, Section 129); a part left out is off, and both parts `{"type": "off"}` switch the row's modulation off. Set after the rows and signals; a row not named keeps its modulation. |
 | `passthrough` | `{margin_ms, latency_ms, gain_limit_db}` |
-| `fra_outputs` | The outputs the FRA's stimulus plays on, a list or `"all"` |
+| `fra_outputs` | The outputs the FRA's stimulus plays on, a list or `"all"`; an empty list for none, the FRA's external mode (interfaces.md, Section 13.14) |
 
 *Table 8. A tone's fields (`"Tone 1"` to `"Tone 4"`).*
 
@@ -607,12 +607,13 @@ calibration `"V"`, `"dBV"`, `"dBu"`, `"Pa"`, `"dB SPL"`); for `"level"`, `weight
 |---|---|
 | `method` | `"stepped"` or `"impulse"` |
 | `excitation` | Without regard to case: `"log sweep"`, `"linear sweep"`, `"periodic white"`, `"periodic pink"`, `"mls"`, `"periodic speech"` or `"external"` |
-| `outputs` | The stimulus's outputs, a list or `"all"` |
+| `outputs` | The stimulus's outputs, a list or `"all"`; an empty list for none, the external mode (interfaces.md, Section 13.14) |
 | `response`, `reference` | The response input from 1; the reference input from 1, or `null` for a single-channel measurement |
 | `normalize`, `filtered` | `true` or `false` |
 | `low_hz`, `high_hz`, `points` | The range and the number of frequencies |
 | `level_dbfs`, `level` | The stimulus level; `"peak"` or `"rms"` |
 | `settle_ms`, `dwell_ms`, `sweep_s`, `order`, `repeats`, `trigger_level`, `timeout_s`, `tail_s`, `align_s` | As the FRA page's fields (`align_s`: Align time (s), framework_plan.md, Section 89) |
+| `delay_ms`, `hits`, `tau_w_s` | The external mode's fields (interfaces.md, Section 13.14): the free run's Delay (ms), and the External trigger's Hits averaged and Window time constant (s) |
 | `gate` | `{start_ms, end_ms, taper_ms, at_peak}`, `taper_ms` `null` for the automatic taper |
 | `refine` | The automatic refinement (framework_plan.md, Section 108.10; interfaces.md, Section 13.7): `{on, threshold_db, finest, k, cap, phase, phase_deg, trend}` |
 | `auto_level` | The automatic level (framework_plan.md, Section 143.7; interfaces.md, Section 13.11): `{on, hold, target_dbfs, band_db, ceiling_dbfs, other_ceiling_dbfs, start_dbfs, tries}`, `hold` `"response"` or `"reference"` |
