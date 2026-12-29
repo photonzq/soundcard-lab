@@ -259,16 +259,16 @@ number that the same equation, figure or table has in the design log, or a dash 
 
 ### Where the manual departs from the notes
 
-- **Auto phase's waiting line** (`sec:lockin-page-phase`). The title of the Auto phase button (`#li-auto`), I16.5
-  and P58 say that the reply line gives the time left while Auto phase waits, and the gateway writes that line ("…
-  Auto phase averaging the newest 10 time constants, N s left") and "phase offset set". The page's `reply` in
-  `lockin.js` shows only texts that hold "refused: ", so that neither appears, and only the Phase offset field changes
-  when Auto phase applies. The manual describes the page as it runs; whether the title or `reply` should change is the
-  user's decision.
-- **The statistics during settling** (`sec:lockin-page-stats`). The bubble `#li-stats-help` says that the outputs taken
-  while the filter settles count. The engine admits only settled outputs (`engine/src/lockin.cpp`, the statistics'
-  push; I16.3, I8.4), and the page shows "-" while a demodulator settles (`showStats`). The manual follows the engine;
-  the bubble's sentence is out of date.
+- **Auto phase's waiting line** (`sec:lockin-page-phase`), fixed. The page's `reply` in `lockin.js` showed only texts
+  that hold "refused: ", so that the line that the Auto phase button's title, I16.5 and P58 promise ("… Auto phase
+  averaging the newest 10 time constants, N s left") never appeared. The user chose option A of P58.1: the page now
+  shows Auto phase's waiting and cancelled lines in the caution colour (P58.2), and the manual describes that. On the
+  same path, Auto phase for a demodulator that is off set its stored offset to 0 without a word; the gateway now
+  refuses it (case (ii) of P58.1) and the manual says so.
+- **The statistics during settling** (`sec:lockin-page-stats`), fixed. The bubble `#li-stats-help` said that the
+  outputs taken while the filter settles count, while the engine admits only settled outputs (`engine/src/lockin.cpp`,
+  the statistics' push; I16.3, I8.4) and the page shows "-" while a demodulator settles (`showStats`). The bubble now
+  says what the engine does (P103.5), as the manual does.
 - **Ref. (Hz) for a PLL reference** (`sec:lockin-page-table`). P92.3 and its Table 214 say that the column follows the
   PLL live. The engine sets it at Set demodulator and at a retune only, as the column's bubble says ("for a PLL, as at
   Set demodulator"); the manual follows the engine.

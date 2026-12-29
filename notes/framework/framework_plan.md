@@ -12680,6 +12680,32 @@ is.
 **Suggested.** Option A, since it is what this section, the button's title, interfaces.md, Sections 8.3 and 16.5, and
 LCK-2's fix already state; and case (ii), since a refused request should leave the settings as they were and say why.
 
+### 58.2 Option A and case (ii), as built
+
+**The user's choices.** The user chose option A of Section 58.1, so that the page shows Auto phase's reservations, and
+case (ii), so that the gateway refuses Auto phase for a demodulator that is off.
+
+**As built.** In `frontend/web/lockin.js`, `reply` shows a reply that holds the mark "refused: " in the error colour, as
+before, and a reply in which Auto phase waits or ended without applying, the texts ": Auto phase averaging" and ": Auto
+phase cancelled" (`isReservation`), in the caution colour (`status-warning`); any other reply, "phase offset set" among
+them, is not shown, so that it clears the line. In `gateway/src/lockin.cpp`, a request for Auto phase that the engine
+answers with the state `LOCKIN_AP_NONE` makes the panel's line read "demodulator N: refused: Auto phase needs the
+demodulator on; the phase offset stays", and nothing is stored. The Auto phase button's title, interfaces.md, Section
+16.5, and the choices of Section 58 now hold as written. interfaces.md names the refusal in Section 16.4 (command 52)
+and says in Section 16.5 what the page shows; ui_audit.md's LCK-2 records why its first fix hid the line; and the
+manual's Chapter 8 describes the countdown and the refusal.
+
+**Checks.** `frontend/checks/lockin_units_check.js` gains nine checks: the waiting line shown in the caution colour,
+cleared by "phase offset set" with no colour left, "Auto phase cancelled: the filter started again" in the caution
+colour, the refusal in the error colour, and demodulator 2's waiting line not shown while demodulator 1 is selected;
+all its checks pass under Node.js 24.20.0. `gateway/checks/lockin_check.cpp` gains `check_autophase_off`, five checks:
+demodulator 3, set with an offset of 25° and switched off, keeps 25°; Auto phase asked of a stand-in engine that
+answers as the engine does for a demodulator that is off ("no auto phase", the state `LOCKIN_AP_NONE`, the offset 0)
+gives the refusal on the panel's line; the stored offset stays 25°; one command 52 is sent; and no question follows at
+the next two ticks. Built in the gateway's release folder with no compiler warning, `lockin_check` passes all 675
+checks, among them the waiting and applying of `check_autophase_wait`. The message check's autophase step, whose
+stand-in answers with the state 100, still stores 0.25 rad and says "demodulator 2: ok". Not tried live yet.
+
 ## 59. The lock-in's phase offsets on the knob, turned live
 
 The user asked that the Lock-in page's phase offsets get the same entry panel as the frequencies and the levels, the
@@ -24808,6 +24834,17 @@ it to the last digit printed and their deviation within $4.9 \times 10^{-16}$.
 defaults' window of 3000; the means of two rounds' medians of Table 243, on a logarithmic axis.*
 
 Built on the user's word (claim C18 of the performance review); nothing is left open.
+
+### 103.5 The statistics bubble said that outputs taken while settling count
+
+The strip chart's information bubble (`#li-stats-help` in `frontend/web/lockin.html`) said "The outputs taken while the
+filter settles count." Only settled outputs enter the statistics, and for a ratio only those whose divisor has settled
+too (`engine/src/lockin.cpp`, the statistics' push; impedance_plan.md, Section 9.4, the user's choice; interfaces.md,
+Sections 8.4 and 16.3), and the table shows "-" while a demodulator settles (`showStats` in `frontend/web/lockin.js`).
+The bubble now says so: "Only settled outputs count, and for a ratio only those whose divisor has settled too: the
+table shows a dash while the demodulator settles, and its statistics start at the settled point." The sentence was
+found while the manual's Chapter 8 was written. `scripts_archive/frontend_edits/info_tips_texts_lockin.py`, which wrote
+the bubble before, keeps the old sentence as it ran.
 
 ## 104. Unpublished transforms, clip rescans, history moves and repeated readout measurements left out
 

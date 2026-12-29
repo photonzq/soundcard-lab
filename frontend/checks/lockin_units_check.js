@@ -707,6 +707,26 @@ console.log("the page run whole: replies by origin and kind");
               text("li-msg"), "");
     stateL({demod: "demodulator 1: ENBW 1.2345 Hz, settles in 0.46 s, output rate 100.0 Sa/s"}, {"lockin.messages.demod": 2});
     checkText("this page's plain confirmation 'demodulator 1: ENBW …': not shown (LCK-2)", text("li-msg"), "");
+    // Auto phase's reservations (framework_plan.md, Sections 58.1 and 58.2): the wait with the time left, and its end
+    // without applying, in the caution colour; "phase offset set", a plain confirmation, clears the line
+    const APW = "demodulator 1: Auto phase averaging the newest 10 time constants, 13 s left";
+    stateL({demod: APW}, {"lockin.messages.demod": 2});
+    checkText("Auto phase waiting for demodulator 1: the time left shown (plan 58.1)", text("li-msg"), APW);
+    check("  in the caution colour (1 = yes)", /status-warning/.test(pageEls["li-msg"].className) ? 1 : 0, 1, 0);
+    stateL({demod: "demodulator 1: phase offset set"}, {"lockin.messages.demod": 2});
+    checkText("Auto phase applied: 'phase offset set' not shown, the line cleared (LCK-2)", text("li-msg"), "");
+    check("  no colour left (1 = yes)", /status-(warning|error)/.test(pageEls["li-msg"].className) ? 0 : 1, 1, 0);
+    const APC = "demodulator 1: Auto phase cancelled: the filter started again";
+    stateL({demod: APC}, {"lockin.messages.demod": 2});
+    checkText("Auto phase cancelled while it waited: shown", text("li-msg"), APC);
+    check("  in the caution colour (1 = yes)", /status-warning/.test(pageEls["li-msg"].className) ? 1 : 0, 1, 0);
+    const APOFF = "demodulator 1: refused: Auto phase needs the demodulator on; the phase offset stays";
+    stateL({demod: APOFF}, {"lockin.messages.demod": 2});
+    checkText("Auto phase for a demodulator that is off: the gateway's refusal shown", text("li-msg"), APOFF);
+    check("  in the error colour (1 = yes)", /status-error/.test(pageEls["li-msg"].className) ? 1 : 0, 1, 0);
+    stateL({demod: "demodulator 2: Auto phase averaging the newest 10 time constants, 5 s left"},
+           {"lockin.messages.demod": 2});
+    checkText("Auto phase waiting for demodulator 2 while 1 is selected: not shown (LCK-3)", text("li-msg"), "");
     stateL({pll: "PLL 1: PLL started"}, {"lockin.messages.pll": 2});
     checkText("this page's plain 'PLL 1: PLL started': not shown (LCK-2)", text("li-p-msg"), "");
     stateL({pll: "PLL 1: refused: no lock-in, or no such PLL"}, {"lockin.messages.pll": 2});

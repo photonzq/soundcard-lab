@@ -712,7 +712,9 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   controller set", "measured 1234.500 frames (25.719 ms); …"), some repeating the line above (`#li-filter-info`) against
   Section 8.3. Fix: show only refusals and reservations. Checks: `lockin_page_render_check.py:95-97` (asserts "ENBW" in
   `li-msg`; move it to `#li-filter-info`).
-  **Fixed** in d2eaf2d.
+  **Fixed** in d2eaf2d. Its test kept the refusals alone, so that Auto phase's waiting line, a reservation, was hidden
+  as well; the page now shows Auto phase's waiting and cancelled lines in the caution colour (framework_plan.md,
+  Sections 58.1 and 58.2; `lockin_units_check.js`).
 - **LCK-3.** Replies caused elsewhere appear here: the Impedance page's spot mode sets demodulators 7 and 8, and the
   Demodulator panel shows "demodulator 8: ENBW …"; a refused offset typed on the main page shows in the offset box; with
   demodulator 4 selected the line reads "demodulator 1: …"; a reload shows an old reply. Fix: the reply with its index,

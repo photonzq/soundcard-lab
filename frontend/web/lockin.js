@@ -1730,19 +1730,24 @@ function fieldNote(id, bad) {
 // demodulators', the controller's, and under the strip chart only a refused statistics request. A refusal is shown in
 // the error colour where its Set was pressed. The selected demodulator's filter as last set stays beside its time
 // constant: the ENBW and the settling time to 99 %.
-// Only refusals are shown: the plain confirmations ("demodulator 1: ENBW …", "PLL 1: PLL started", "controller:
-// controller set", "statistics: statistics started again") are not (interfaces.md, Section 8.3; ui_audit.md, LCK-2),
-// and only the replies to this page's own requests and the gateway's own (replies.js; LCK-3): the Impedance page's spot
-// mode sets demodulators 7 and 8, and their replies stay on that page. The gateway marks every refusal "refused: "
-// (lockin.cpp), the statistics' too, but not "statistics: no lock-in", a window it keeps for when a demodulator runs, so
-// that is the one test (LCK-8).
+// Refusals and reservations are shown: the plain confirmations ("demodulator 1: ENBW …", "PLL 1: PLL started",
+// "controller: controller set", "statistics: statistics started again", "demodulator 1: phase offset set") are not
+// (interfaces.md, Section 8.3; ui_audit.md, LCK-2), and only the replies to this page's own requests and the gateway's
+// own (replies.js; LCK-3): the Impedance page's spot mode sets demodulators 7 and 8, and their replies stay on that
+// page. The gateway marks every refusal "refused: " (lockin.cpp), the statistics' too, but not "statistics: no
+// lock-in", a window it keeps for when a demodulator runs, so that is the one test (LCK-8). The reservations are Auto
+// phase's lines that it waits for settled outputs, with the time left, and that the wait ended without applying, shown
+// in the caution colour; "phase offset set" then takes their place and clears the line, as the Phase offset field
+// takes the new value (framework_plan.md, Sections 58.1 and 58.2).
 const isRefusal = t => /\brefused: /.test(t || "");
+const isReservation = t => /: Auto phase (averaging|cancelled)\b/.test(t || "");
 function reply(id, text, hint) {
     if (noteHeld(id)) return;  // the page's own note about a field stays a while
-    const bad = isRefusal(text), shown = bad ? text + (hint ? ` (${hint})` : "") : "";
+    const bad = isRefusal(text), held = !bad && isReservation(text);
+    const shown = bad ? text + (hint ? ` (${hint})` : "") : held ? text : "";
     setText($(id), shown);
     setProp($(id), "title", shown);
-    setProp($(id), "className", "small" + (bad ? " status-error" : ""));
+    setProp($(id), "className", "small" + (bad ? " status-error" : held ? " status-warning" : ""));
 }
 
 function showReplies() {

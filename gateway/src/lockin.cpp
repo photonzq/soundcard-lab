@@ -825,7 +825,7 @@ void lockin_message(const Msg* m) {
         } else {
             const uint32_t code = act == "off" ? CMD_LOCKIN_OFF : act == "autophase" ? CMD_LOCKIN_AUTOPHASE : CMD_LOCKIN_RESET;
             CmdResult r = send(code, j, nullptr);
-            bool waiting = false;
+            bool waiting = false, refused_ap = false;
             if (cmd_ok(&r)) {
                 yyjson_mut_val* d = cfg_rec("demods", j);
                 g_ap[j].on = false;  // Off and Restart cancel a wait; Auto phase asked again starts it afresh
@@ -836,10 +836,19 @@ void lockin_message(const Msg* m) {
                     waiting = true;
                     g_ap[j] = {true, -1.0, gw_origin(), std::lround(std::ceil(std::max(0.0, r.results[1])))};
                     say("demod", panel_text("demodulator", j, ap_waiting_text(r.results[1])));
+                } else if (act == "autophase" && std::lround(r.results[2]) == LOCKIN_AP_NONE) {
+                    // to a request the engine answers LOCKIN_AP_NONE, with the offset 0, only for a demodulator that
+                    // is off (lockin_autophase_state, engine/src/lockin.h): refused, and the offset stored for the
+                    // demodulator's next Set left as it was (framework_plan.md, Section 58.1, case (ii)). The engine's
+                    // answer decides, not this record, which counts a demodulator set before the gateway started as
+                    // off.
+                    refused_ap = true;
+                    say("demod", panel_text("demodulator", j,
+                                            "refused: Auto phase needs the demodulator on; the phase offset stays"));
                 } else if (act == "autophase")
                     jset_num(G->store.doc, d, "phase_deg", r.results[0] * (180.0 / kPi));  // math.degrees
             }
-            if (!waiting) say("demod", panel_text("demodulator", j, gw_said(r)));
+            if (!waiting && !refused_ap) say("demod", panel_text("demodulator", j, gw_said(r)));
             if (act == "off") keep_off_settings(td, "demods", j, st);
         }
     } else if ((act == "pll_set" || act == "pll_off") && j >= 0 && j < kLockinPlls) {

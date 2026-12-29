@@ -171,9 +171,13 @@ the measurement.](figures/ch08_offset.png){#fig:lockin-offset width=40%}
 **Auto phase** sets the phase offset so that the mean phase of the newest settled outputs becomes 0: θ then reads about
 0 and Y about 0 in full-scale units, so that the component lies in X. It averages the newest 10 time constants of
 settled outputs, or 10 lengths of a synchronous mean ([@sec:lockin-autophase]); just after Set demodulator, with fewer
-in hand, it waits for them. While it waits, the page shows nothing: the Phase offset field takes the new value when it
-applies. Set demodulator, Demodulator off or Restart cancels the wait. In volts or pascals, θ after Auto phase reads the
-phase of the input's equaliser at that frequency.
+in hand, it waits for them: with four poles, up to $10.05\tau$ of settling and $10\tau$ of outputs, about $20\tau$ in
+all ([@eq:li-autophase-wait]). While it waits, the reply line under the panel's buttons says the time left in the
+caution colour, for example "demodulator 1: Auto phase averaging the newest 10 time constants, 13 s left", and it
+clears when Auto phase applies and the Phase offset field takes the new value; "Auto phase cancelled: the filter
+started again" says that a break in the input or a change of the means started the filter again first. Set
+demodulator, Demodulator off or Restart cancels the wait. Auto phase for a demodulator that is off is refused, and its
+phase offset stays. In volts or pascals, θ after Auto phase reads the phase of the input's equaliser at that frequency.
 
 The **±** buttons open a knob dialog for the frequency and the phase offset. A click on a digit, then + or −, steps it;
 Left and Right choose the digit, Up and Down step it, and the wheel steps the digit under the pointer. On a demodulator

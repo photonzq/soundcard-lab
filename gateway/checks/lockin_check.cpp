@@ -981,6 +981,68 @@ static void check_autophase_wait() {
     G->engine.reset();
 }
 
+// ---- Auto phase for a demodulator that is off: refused, its stored offset kept (framework_plan.md, Section 58.1) ----
+
+// The engine's answer to command 52 for a demodulator that is off: "no auto phase" with the results 0, 0 and
+// LOCKIN_AP_NONE (engine/apps/engine_main.cpp; lockin_autophase_state). Any other command as stand_in.
+static int g_none_answers = 0;
+static void ap_none_stand_in(uint32_t code, uint32_t target, const std::vector<double>& args,
+                             const std::vector<int64_t>& iargs, const char* text, CmdResult* out) {
+    if (code != CMD_LOCKIN_AUTOPHASE) {
+        stand_in(code, target, args, iargs, text, out);
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> g(g_sent_mu);
+        g_sent.push_back(Sent{code, target, args, iargs});
+    }
+    std::memset(out, 0, sizeof(*out));
+    out->status = CS_DONE;
+    ++g_none_answers;
+    std::snprintf(out->reply, sizeof(out->reply), "%s", "no auto phase");
+}
+
+static void check_autophase_off() {
+    std::printf("Auto phase for a demodulator that is off: refused, its stored offset kept\n");
+    G->engine = std::shared_ptr<EngineLink>(new EngineLink(), [](EngineLink*) {});
+    gw_set_command_hook(ap_none_stand_in);
+    g_refuse = nullptr;
+    g_none_answers = 0;
+    auto handle = [](const std::string& text) {
+        Msg m;
+        if (!msg_parse(text.data(), text.size(), &m)) return;
+        m.page = 0;
+        gw_lock();
+        gw_handle("lockin", &m);
+        gw_unlock();
+        msg_free(&m);
+    };
+    std::string said;
+    handle(R"({"type":"lockin","action":"set","index":2,)"
+           R"("settings":{"ref":"oscillator","freq_hz":1000,"phase_deg":25}})");
+    handle(R"({"type":"lockin","action":"off","index":2})");
+    check_num("demodulator 3 set with 25 degrees, then off: the stored offset (deg)",
+              state_field("demods", 2, "phase_deg", "demod", &said), 25.0, 0.0);
+    handle(R"({"type":"lockin","action":"autophase","index":2})");
+    const double deg = state_field("demods", 2, "phase_deg", "demod", &said);
+    const std::string want = "demodulator 3: refused: Auto phase needs the demodulator on; the phase offset stays";
+    report(said == want, "Auto phase for it: the panel's line", said, want, said == want ? 0 : 1, 0);
+    check_num("  the stored offset stays (deg)", deg, 25.0, 0.0);
+    check_int("  commands 52 sent", g_none_answers, 1);
+    gw_lock();
+    lockin_tick(3000.0);
+    lockin_tick(3000.6);
+    gw_unlock();
+    for (int i = 0; i < 3; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        gw_lock();
+        gw_unlock();
+    }
+    check_int("  no wait follows the refusal: commands 52 sent", g_none_answers, 1);
+    gw_set_command_hook(nullptr);
+    G->engine.reset();
+}
+
 // ---- a phase offset set live: the page messages phase and fast_phase (command 78) -----------------------------------
 
 static void check_phase() {
@@ -1254,6 +1316,7 @@ int main() {
     if (dm != nullptr && dd != nullptr) check_messages(yyjson_doc_get_root(dm), get(yyjson_doc_get_root(dd), "meas"));
     check_retune();
     check_autophase_wait();
+    check_autophase_off();
     check_phase();
     std::printf("%d of %d checks failed\n", g_failed, g_checks);
     return g_failed ? 1 : 0;
