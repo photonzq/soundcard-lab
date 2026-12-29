@@ -15133,7 +15133,7 @@ Moved to `e2x2_frame_drops.md`, Section 6.5.
   https://holometer.fnal.gov/GH_FFT.pdf; page numbers are the report's printed ones.
 - [A5] A. Farina, "Simultaneous measurement of impulse response and distortion with a swept-sine technique", 108th AES
   Convention, Paris, February 2000, preprint 5093. http://www.angelofarina.it/Public/Papers/134-AES00.PDF
-- [A6] A. Novak, L. Simon, P. Lotton, "Synchronized Swept-Sine: Theory, Application, and Implementation", J. Audio
+- [A6] A. Novak, P. Lotton, L. Simon, "Synchronized Swept-Sine: Theory, Application, and Implementation", J. Audio
   Eng. Soc. 63(10), 786–798 (2015). doi:10.17743/jaes.2015.0071
 - [A7] K. Schiffner, "Collection of Setups for Measurements with the R&S UPV and R&S UPP Audio Analyzers", Rohde &
   Schwarz application note 1GA64_1E, 2014.

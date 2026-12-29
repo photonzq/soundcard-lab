@@ -410,3 +410,370 @@ number that the same equation, figure or table has in the design log, or a dash 
 - **Citations found only in the code.** The SR830 and Zurich Instruments manuals, the DLMF, MT-085, Borre et al. and
   Åström and Murray are cited in the engine's comments, not in the design log's list of references. The manual cites
   them with the pages and equations that the comments give.
+
+## Chapter 9, the FRA page
+
+### Sections
+
+| Manual section | Design log | Interface note | Code and bubbles |
+|---|---|---|---|
+| `sec:fra-page`, the page and where its settings live | P45.7, P51, P86 | I13, I30.5, I30.6 | `frontend/web/fra.html`, `fra.js` (`FOLDABLE`, `renderHistory`, `displayResult`, `sendSettings`), `splitter.js`, `fra_history.js`, `gateway/src/state_defaults.inc` (`fra_settings`) |
+| `sec:fra-page-setup`, setting up a measurement | P40, P46, P89, P90, P143.7, P173; `../framework/fra_impulse_review.md`, finding 1 | I13, I13.11, I13.12, I20.4, I22 | `fra.html` (the form and its bubbles), `fra.js` (`levelFields`, `syncLevelFields`, `levelDbfs`, `outputBoxes`, `fieldProblem`), `units.js`, `state_defaults.inc` |
+| `sec:fra-page-run`, running a measurement | P89, P90 | I13, I13.2, I13.5 | `fra.js` (`showStatus`, the handlers of Run, Cancel and Align delay), `engine/apps/engine_main.cpp` and `engine/src/fra_run.cpp` (the refusals) |
+| `sec:fra-page-list`, the measurements list | P51.7, P88, P115, P169 | I13.3, I13.4, I30.6 | `fra_history.js`, `fra_import.js`, `fra.js` (`renderHistory`, `normalizeRows`, `relativeTo`, `limitVerdict`, the Save buttons), `gateway/src/fra.cpp` (an import's minimum phase) |
+| `sec:fra-page-plots`, the plots | P28.1, P45, P46, P51.6, P144 | I21, I30.5, I30.6 | `fra.js` (the plots, `drawPolar`), `fra_math.js` (`groupDelay`, `loopMargins`), `nyquist_popup.js`, `gateway/src/fra_calc.cpp` (`fra_min_phase`, `fra_time_from_response`) |
+| `sec:fra-page-impulse`, the impulse, the gate and the room | P46, P47, P102, P106; the review's finding 1 | I13.3, I13.4, I13.6, I13.12 | `fra.js` (`drawImpulse`, `requestGate`), `fra_math.js` (`gateErrorSpans`), `fra_decay.js`, `gateway/src/fra_calc.cpp` (`fra_impulse_gate`) |
+| `sec:fra-page-fit`, the curve fit | P111.15, P113 to P118, P120, P146 | I13.8, I13.9 | `fra_fit.js`, `polezero.js`, `fra_export.js`, `gateway/src/pz_fit.cpp` |
+| `sec:fra-page-refine`, automatic refinement and the automatic level | P89, P108.10, P143.7, P173 | I13.5, I13.7, I13.11 | `refine_ui.js`, `auto_level_ui.js`, `engine/src/refine.h`, `engine/src/auto_level.h` |
+| `sec:fra-page-procedures`, measurements step by step | P28.1, P46, P89 | I13 | — |
+| `sec:fra-page-pitfalls`, what spoils a frequency-response measurement | P46 (its live results), P88.4, P89.5; the review's finding 1 | I13 | — |
+
+### Figures
+
+| Manual label | Design log | File |
+|---|---|---|
+| `fig:fra-page` | — (taken live) | `figures/ch09_page.png` |
+| `fig:fra-setup` | — (taken live) | `figures/ch09_setup.png` |
+| `fig:fra-list` | — (taken live) | `figures/ch09_list.png` |
+| `fig:fra-export` | — (exported by the page, P170) | `figures/ch09_export_magnitude.png` |
+| `fig:fra-impulse` | — (taken live) | `figures/ch09_impulse.png` |
+| `fig:fra-gate` | — (taken live) | `figures/ch09_gate.png` |
+| `fig:fra-fit` | — (taken live) | `figures/ch09_fit.png` |
+
+### Where the manual departs from the notes
+
+- **Panels that fold.** I13 and P45.7 name Coherence, SNR and Distortion as the panels that fold; the page also folds
+  Stimulus level, Room acoustics, STI and Time response (`fra.js`, `FOLDABLE`). The manual follows the page.
+- **Normalisation, gain only.** I13's bullet for one input says that the normalisation divides the complex response,
+  and P88.3 sets the phase at 1 kHz to 0°; P115 divides the gain only, as the program does and the manual says.
+- **The Sequence order.** P40.1 gives 10 to 17; the page and the engine take 4 to 19, and 5 to 19 for the MLS.
+- **The buttons of the list.** P46's "Save CSV" of the Distortion plot and P47's "Save CSV" of the room panel are the
+  list's Save harm. and Save room (I13.3, I13.4); I13.3 places Save harm. after Save norm., where the page's order is
+  that of [@tbl:fra-buttons]. The manual follows the page.
+- **Design text the page has left behind.** I30.5's stored response and its Range "(auto, ±2, ±5, ±20)", whose first
+  choice now reads All points; I30.6's Relative to Ref list, which Ref alone replaced (P51.7); I21.1's group delay taken
+  modulo 360°, which the impulse methods' continuous phase replaced (the review's finding 2); I22.6's level sweep on this
+  page, now the Sweeps page's; P111.14 and P111.15's floor of 0 and a fit entry that is not picked (now 0.003, P120, and
+  picked at once, P146.6); P108.7's insertion choice and extreme-test switch (the popup of P108.10); P144.5's click that
+  moves the Nyquist pop-up's cursor (the pointer moves it, P144.7, in `nyquist_popup.js`); P46's "default sweep" level
+  of −16 dBFS, the live run's, where the page's default is −24 dBFS. The manual describes the page as built.
+- **The STI's upper sweep edge.** The STI panel's bubble says 11.2 kHz, the Levels dialog's bubble 11.3 kHz and I13.6
+  and the Generator's bubble 11.22 kHz; the 8 kHz octave's edge is $1000 \times 10^{1.05} = 11\,220$ Hz (`sti.cpp`),
+  which the manual gives.
+- **The pictures are taken live, not drawn** (choices M6c and M12a). `manual_chapters/ch09_screenshots.py` runs an
+  engine and a gateway of their own instance, plays a stepped sine of 20 points with Normalize at 1 kHz and then a
+  logarithmic sweep of 2 s through the computer's own speaker and microphone at the default −24 dBFS, about 20 s of
+  sound, and takes the seven pictures in a headless Edge in the light theme with a new profile. The levels, phases and
+  the fit in them are that room's and that laptop's; the captions give the settings, and the readings only as examples.
+  The script sends change events that bubble: the page sends its settings from the form's change listener, and a field
+  whose change the gateway never received is set back at the gateway's next state message.
+
+### Program text and behaviour found while writing, for the user to decide
+
+These are the program's, not the manual's; the manual describes what the page does and quotes what it shows.
+
+- The Distortion plot's bubble (`fra-dist-help`) still ends with a "Save CSV" that the panel no longer has.
+- A curve fit's entry, when picked, gives the result bar "kept by Store before the history: gain and phase of H1
+  only", the text of a response kept by the old Store (`fra.js`, `displayResult`, the `stored_only` branch first).
+- The STI Levels dialog's progress line shows another page's STI reply too (`sti.status.message` without
+  `ScmReplies.mine`; I8.3).
+- One point without a signal reads "1 points had insufficient signal." (`showStatus`).
+- The page accepts Start 0, Minimum dwell 0 and a Trigger level of 0, which the engine then refuses by name.
+- The setup line says "No output stream running: open it from Scope and spectrum.", while the streams are opened in the
+  Settings dialog alone (`settings.js`, its head comment); the manual's procedure names the Settings dialog.
+- While the Impedance page measures, this page's Cancel stays enabled and would cancel that run: the status phase is
+  set before the page returns for the Impedance page's run (`fra.js`), and the gateway's cancel checks no origin
+  (`gateway/src/fra.cpp`). Not tried live.
+- The STI's upper edge is written 11.2, 11.3 and 11.22 kHz in three bubbles.
+- The curve fit on the 21 points of [@fig:fra-fit]: the Max Order climb ran out of points at 18 poles and 18 zeros,
+  $\chi^2_\nu$ 303, and the closest fit holds pole pairs at 150 Hz and 252.4 Hz with real parts of $-2\times10^{-21}$ and
+  $-4\times10^{-24}$, $Q$ of $3.5\times10^{22}$ and $3.6\times10^{25}$: Stable poles bounds a pole's real part at 0, and
+  the refinement brings the pairs to that bound to follow single points. The dialog's message names the 150 Hz
+  resonance's missing points and suggests the automatic refinement, which cannot help a resonance that narrow.
+
+### What the review against the code found
+
+A reader checked the draft against the code (read only), claim by claim, giving the file and line of each. Claims 2,
+3, 5 to 7, 10 to 12, 15 to 22, 24, 27, 29 to 34 and 36 were checked again in the code or the design log and held; the
+others rest on the file and line that the reader gave. Each is fixed in the chapter unless the line says otherwise;
+the draft's line numbers are not kept.
+
+1. The external trigger divides nothing with one input: its recorded response is the impulse.
+2. The impulse, gate, room and STI panels follow Method and the newest impulse, not the measurement shown.
+3. The logarithmic sweep lasts about Sweep (s), rounded to stay synchronised.
+4. The run's length is the tooltip of Periods averaged; the two examples are its information bubble's.
+5. With one input, the time stamps place the reference for the impulse methods only; the stepped sine's reference is
+   the generated tone with the delay kept or found.
+6. The engine adds the 1 kHz step only where 1 kHz is not a point, hidden outside Start to Stop; the gateway divides.
+7. A positive level entry is turned negative only in dBFS, where the field's top is 0 or below (`units.js`).
+8. Under pascals the level field reads "Stimulus level (dBV)"; an output without a factor keeps "Stimulus peak
+   (dBFS)".
+9. The Units icon's text ends with " Calibration NAME.".
+10. The filtered-input line lies under its tick box, shown while the measurement shown was so corrected.
+11. "Measured N of M steps." counts the 1 kHz step only where 1 kHz is not a point.
+12. Only a failed run is in the error colour; "Measurement cancelled." is in the ordinary colour.
+13. A row from another day shows the date before the time.
+14. The outline marks the measurement picked last that is still shown; hiding it passes the outline back.
+15. An imported row and a fit's row end with " · HH:MM"; a fit relative to a reference adds " relative to #R, times
+    #R".
+16. to 20. Quoted examples formatted as the code formats them: "2 kHz to 20 kHz", "200 Hz to 5 kHz", "8.000 kHz",
+    "1000.0 Hz … #5 H2", "1.250 kHz" and "4.800 kHz".
+21. Smoothing averages the group delay linearly with the magnitude's weights.
+22. View has four choices, Measured, Meas. + min, Minimum and Excess, and the Group delay plot follows it.
+23. An imported entry saves as `fra-N.csv`; the CSV's columns in physical units come under volts or pascals, not for
+    a normalised gain.
+24. The loop plot's line reads "Nearest to −1: D at F, sensitivity peak S dB"; "6 dB is a usual limit" is its bubble's.
+25. The Time response uses the impulse measured only for the newest impulse; its View and line were added.
+26. The Decay views' Case list reads Room and Speaker.
+27. The STI's upper edge is 11.22 kHz (above).
+28. The fit dialog's first line starts with the list row's text and adds " · no SNR" where the data have none.
+29. The table list's three forms, the free tables' buttons and "Fits dashed outside their band" were added; roots
+    outside the region are grey in the table, not on the map.
+30. The extreme test halves an interval; points in proportion to the change belong to the threshold and phase tests.
+31. The Phase test's 30° is its own field, Phase step (°); Points added at most takes 0 for no limit.
+32. The streams are opened in the Settings dialog, behind the header's gear.
+33. The STI table notes octaves partly outside the band and an INR under 20 dB; the narrow-band note is the Room
+    acoustics table's.
+34. The refusals and endings "Start: above 0 Hz.", "Stop must be above start.", "Peak above the level limit.", "Rate too
+    low to normalize.", "Too many points for auto level.", "Auto level needs a reference.", "The response was too
+    weak.", "External trigger timed out." and "Delay aligned." were added; Run is not disabled by a rate mismatch under
+    External trigger.
+35. The STI's levels are kept by the gateway and saved in presets, apart from a recording's name; the separator's arrow
+    keys, the two-input legend, the Range of the loop plot and the STI dialog's controls were added.
+36. The −30 dBc of the pitfalls is the design log's live result (P46), now quoted as that, not a rule.
+
+Left as they are: the HP 3562A's pages, which the design log cites (P143.1, Table 342) though the code cites the
+3563A alone; and the Cancel of the Impedance page's run, which is a program matter (above).
+
+## Chapter 23, the frequency response
+
+### Sections
+
+| Manual section | Design log | Interface note | Code |
+|---|---|---|---|
+| `sec:freq-response`, the chapter's conventions | P18 (Eq. 14), P24.3, P40.4 (Eq. 129) | I13 | `engine/src/demod.h`, `engine/src/fra.h` |
+| `sec:fr-stepped-one`, the stepped sine with one input | P18 (Eqs. 14 and 15), P24.3, P24.4 (Eqs. 43 to 46), P24.6, P57, P89 (Eqs. 328 to 334, 354 and 355, Table 211, Figure 231), P90.2, P115, P143.7, P29.6 (Eq. 82) | I13, I13.2, I13.5, I13.11 | `engine/src/fra_run.cpp` (`prepare_steps`, `stage_stepped`, `run_steps`), `engine/src/fra.cpp` (`fra_stepped_point`), `engine/src/xcorr.cpp` (`estimate_delay`, `estimate_pilot_delay`), `engine/src/delay_fraction.h`, `engine/src/demod.h`, `engine/src/harmonics.h`, `engine/src/sample.h`, `engine/src/nco.h`, `engine/src/generator.cpp` (`add_stepped_sine`), `engine/apps/engine_main.cpp` (`fra_pilot_search`), `gateway/src/fra.cpp` (`fra_unfilter`, `cal_fra_correct`, `fra_renormalize`), `frontend/web/fra_math.js` (`fraGainScale`) |
+| `sec:fr-stepped-two`, the stepped sine with two inputs | P45 (its opening) | I13, I13.1 | `engine/src/fra.cpp` (`fra_stepped_pair`), `engine/src/fra.h`, `engine/src/fra_run.cpp` (`run_steps`) |
+| `sec:fr-dwell`, the dwell for each point | P90 (Eqs. 335 to 339, Figure 234), P90.3 | I13 | `engine/src/fra_run.h` (`fra_step_dwell_s`), `frontend/web/fra.js` (`dwellText`), `gateway/src/sweep_calc.cpp` (`sweep_step_dwell_s`) |
+| `sec:fr-impulse`, the impulse methods | P40 (Eqs. 124 to 129, Table 80, Figures 107 to 109), P40.4, P40.7, P46, P167 (Table 391, rows 3, 4 and 8) | I13, I13.2, I13.12 | `engine/src/fra.cpp` (`regularised_divide`), `engine/src/fra_run.cpp` (`prepare_sweep`, `run_sweep`, `run_external`, `fra_excitation_amplitude`), `engine/src/generator.cpp` (`gen_sweep_frames`, `gen_sweep_phase`, `gen_add_sweep`, `gen_add_periodic_noise`, the MLS's taps) |
+| `sec:fr-harmonics`, harmonic responses from a synchronised sweep | P46 (Eqs. 164 to 173, Figure 128), P102 (Eqs. 407 to 414, Figure 287) | I13.3, I13.12 | `gateway/src/sweep_harmonics.cpp` and `.h`, `engine/src/fra_run.cpp` (`sweep_harmonics_before`) |
+| `sec:fr-snr`, the signal-to-noise ratio of a measured response | P45 (Eqs. 154 to 163, Tables 88 and 89, Figures 121 to 124), P45.8 | I13 | `engine/src/fra.cpp` (`fra_stepped_snr`), `engine/src/fra_run.cpp`, `gateway/src/fra_calc.cpp` (`fra_impulse_gate`), `engine/diagnostics/fra_snr_checks.cpp` |
+| `sec:fr-gate-norm`, gating, normalisation, the loop's margins and comparisons | P88 (Eq. 327, Table 210, Figure 230), P115 (Eq. 471), P167 (Table 391, row 28); `../framework/fra_impulse_review.md`, findings 1, 2 and 4 | I13, I13.12 | `gateway/src/fra_calc.cpp` (`fra_impulse_gate`, `fra_excitation_band`, `fra_min_phase`, `fra_time_from_response`, `fra_smooth_fractional_octave`), `engine/src/fra_run.cpp` (`fra_sweep_unity`, `fra_periodic_unity`), `frontend/web/fra_math.js` (`responseAt`, `normalizeRows`, `gateErrorSpans`, `smoothFractionalOctave`) |
+| `sec:fr-margins`, group delay and the loop's margins | P28.1 (Eqs. 67 to 71, Table 53), P51.6 (Eqs. 203 and 204) | I21, I21.1 | `frontend/web/fra_math.js` (`loopMargins`, `groupDelay`, `marginsShift`, `loopPoints`), `frontend/web/fra.js` (`drawPolar`) |
+| `sec:fr-limits`, responses relative to a reference, and limit lines | P51.7 (Eqs. 205 to 207) | I30.6 | `frontend/web/fra_math.js` (`interpLog`, `relativeTo`, `limitVerdict`) |
+| `sec:fr-refine-level`, automatic refinement and the automatic level | P108 (Eqs. 440 to 444, Tables 255 to 258, 265 and 266, Figures 330, 331 and 343), P108.10, P143 (Eqs. 523 to 525, Figure 418), P143.7, P173 (Eq. 570) | I13.7, I13.11 | `engine/src/refine.h`, `engine/src/auto_level.h`, `engine/src/fra_run.cpp` (`pass_frequencies`), `frontend/web/refine_ui.js` |
+
+### Equations
+
+| Manual label | Design log | Manual label | Design log |
+|---|---|---|---|
+| `eq:fr-grid` | — (`prepare_steps`; the Magnitude bubble) | `eq:fr-hband` | Eq. 168 |
+| `eq:fr-ref-phase` | — (`nco.h`, `run_steps`) | `eq:fr-hlimits` | Eq. 169 |
+| `eq:fr-xcorr` | — (`estimate_delay`) | `eq:fr-thd` | Eq. 170 |
+| `eq:fr-parabola` | — (`estimate_delay`) | `eq:fr-hbefore` | Eq. 171 |
+| `eq:fr-quality` | — (P89.3, unnumbered) | `eq:fr-hnoise` | Eq. 172 |
+| `eq:fr-q-sigma` | Eq. 328 | `eq:fr-hfloor` | Eq. 173 |
+| `eq:fr-accept` | — (P89.3) | `eq:fr-snr` | Eq. 154 |
+| `eq:fr-false-alarm` | Eq. 355 (and Eqs. 329 and 330 in the text) | `eq:fr-snr-sigma` | Eq. 155 |
+| `eq:fr-q-signal` | Eq. 331 | `eq:fr-snr-segments` | Eq. 156 |
+| `eq:fr-weakest` | Eq. 332 | `eq:fr-snr-est` | Eq. 157 |
+| `eq:fr-cross` | — (P24.6) | `eq:fr-snr-unbiased` | — (P45.2, in words) |
+| `eq:fr-sine` | — (`demod.h`; IEEE 1241, Annex B.1) | `eq:fr-alt` | Eq. 159 |
+| `eq:fr-normal` | — (`demod_result`) | `eq:fr-alt-dh` | Eq. 160 |
+| `eq:fr-h-one` | — (`run_steps`; the Magnitude bubble) | `eq:fr-sweep-noise-time` | Eq. 161 |
+| `eq:fr-thd-stepped` | — (`harmonics.h`) | `eq:fr-sweep-extra` | Eq. 162 |
+| `eq:fr-units` | Eq. 82 | `eq:fr-snr-gated` | Eq. 163 |
+| `eq:fr-spectra` | — (I13; `fra_stepped_pair`) | `eq:fr-taper` | — (`fra_impulse_gate`) |
+| `eq:fr-h12` | — (I13; `fra.h`) | `eq:fr-gate` | — (`fra_impulse_gate`; review finding 2) |
+| `eq:fr-h12-bias` | — (derived here) | `eq:fr-unity` | — (review finding 1) |
+| `eq:fr-coh-bias` | — (derived here; I13 states the value) | `eq:fr-norm` | Eq. 471 |
+| `eq:fr-dwell` | Eq. 335 | `eq:fr-norm-interp` | Eq. 327 |
+| `eq:fr-run` | Eq. 336 | `eq:fr-gd` | Eq. 71 |
+| `eq:fr-run-before` | Eq. 337 | `eq:fr-margins` | Eqs. 67 and 68 |
+| `eq:fr-regdiv` | Eq. 125 | `eq:fr-injection` | Eq. 69 |
+| `eq:fr-regdiv-bias` | — (`regularised_divide`; review finding 1) | `eq:fr-interp-error` | Eq. 70 |
+| `eq:fr-logsweep` | Eq. 164 | `eq:fr-nyquist` | Eq. 203 |
+| `eq:fr-avg` | Eq. 124 | `eq:fr-sensitivity` | Eq. 204 |
+| `eq:fr-wrap` | Eq. 126 | `eq:fr-ref-interp` | Eq. 205 |
+| `eq:fr-periodic-noise` | Eq. 127 | `eq:fr-relative` | Eq. 206 |
+| `eq:fr-periodic-multisine` | Eq. 128 | `eq:fr-limit` | Eq. 207 |
+| `eq:fr-rms-level` | Eq. 129 | `eq:fr-minphase` | — (`fra_min_phase`; Bode, Eq. 14-11) |
+| `eq:fr-hshift` | Eqs. 165 and 410 | `eq:fr-smooth` | — (`smoothFractionalOctave`; the Magnitude bubble) |
+| `eq:fr-hsum` | — (P46) | `eq:fr-refine-split` | Eq. 440 |
+| `eq:fr-hlinear` | Eq. 413 | `eq:fr-refine-extreme` | Eq. 443 |
+| `eq:fr-hd` | Eq. 166 | `eq:fr-refine-phase` | Eq. 441 |
+| `eq:fr-hd-poly` | Eqs. 408 and 409 | `eq:fr-refine-trend` | Eq. 442 |
+| `eq:fr-hwindow` | Eq. 167 | `eq:fr-refine-noise` | Eq. 444 |
+| `eq:fr-level` | Eq. 523 | `eq:fr-clip-share` | Eq. 525 |
+| `eq:fr-level-units` | Eq. 570 | | |
+
+### Figures and tables
+
+| Manual label | Design log | File |
+|---|---|---|
+| `fig:fr-align` | Figure 231 (P89.3) | `../framework/figures/framework_fra_align_threshold.png` |
+| `fig:fr-dwell` | Figure 234 (P90.2) | `../framework/figures/framework_fra_dwell.png` |
+| `fig:fr-periodic` | Figure 109 (P40.2) | `../framework/figures/framework_periodic_noise.png` |
+| `fig:fr-sweep-tf` | Figure 287 (P102) | `../framework/figures/framework_sweepharm_timefreq.png` |
+| `fig:fr-sweep-response` | Figure 128 (P46) | `../framework/figures/framework_sweepharm_response.png` |
+| `fig:fr-norm` | Figure 230 (P88.4) | `../framework/figures/framework_fra_norm_interp.png` |
+| `fig:fr-refine` | Figure 343 (P108.10) | `../framework/figures/framework_refine_built.png` |
+| `fig:fr-level` | Figure 418 (P143.1) | `../framework/figures/framework_auto_level_example.png` |
+| `tbl:fr-pilot` | Table 211 (P89.3), the values it lacks worked out by `manual_chapters/ch23_numbers.py` | — |
+| `tbl:fr-snr-checks` | Table 89 (P45.8), with the tolerances of `engine/diagnostics/fra_snr_checks.cpp` | — |
+| `tbl:fr-gate-error` | `../framework/fra_impulse_review.md`, the calculated example of finding 1 | — |
+| `tbl:fr-norm` | Table 210 (P88.4) | — |
+
+### Where the manual departs from the design log
+
+- **Normalisation at 1 kHz** (`sec:fr-gate-norm`). I13's bullet for one input says that the normalisation divides the
+  complex response, and P88.3 sets the phase to 0° at 1 kHz; P115 divides the gain only, as the engine, the gateway
+  and the page do (`fra.cpp`, `normalizeRows`, `fra_unfilter`, `fra_renormalize`). The manual follows P115.
+- **The speech-shaped noise** (`sec:fr-impulse`). I13.12 and the review's finding 1 say that the speech-shaped noise
+  holds IEC 60268-16's seven octaves; the FRA's excitation is the first-order shape of 150 Hz and 500 Hz over the whole
+  band played (`gen_add_periodic_noise`; P167, Table 391, row 8), while the standard's spectrum is the Generator's STI
+  noise. The manual follows the code, so that the Excite margins widen it as they widen the other noises.
+- **Superseded numbers.** P40.1's Sequence order of 10 to 17 (now 4 to 19, 5 to 19 for the MLS); P45.7's table of 11
+  rows (now 13, P143.8); P45.4's limit of $2^{20}$ frames for the sweep's noise record (removed, Table 118); P89.3's
+  first limit of 0.02 and P89.8's search of the buffering plus 2 s (now $6/\sqrt{N_\mathrm{p}}$ and plus 0.5 s,
+  P89.9); P108.5's finest spacing of 1/100 (now 1/200, P108.10); and P108.9's statement that a run with a reference
+  input plays no pilot, which P108.10 corrects. The manual gives the values the program uses.
+- **The harmonics' band** (`sec:fr-harmonics`). P46 takes $L$, $K$ and the limits of Eq. 169 from Start and Stop; the
+  program takes them from the band played (I13.12), the gateway with $K = \min(5, \lfloor f_{2,\mathrm{ex}}/
+  f_\mathrm{lo}\rfloor)$ and the engine's lead with $\lfloor f_{2,\mathrm{ex}}/f_{1,\mathrm{ex}}\rfloor$, which never
+  keeps less. The page's bubble for the impulse plot still gives $L$ and $K$ from Start and Stop, the same at the
+  default margins of 0. The manual follows the gateway.
+- **Group delay and the margins** (`sec:fr-margins`). P28.1 and I21.1 take each phase step modulo 360°; for impulse
+  results the page uses the gateway's continuous phase (the review's finding 2). The manual says so.
+- **The clip test** (`sec:fr-stepped-one`). I13.11 and P143.7 give $\lvert x\rvert \ge 0.99999$ for every format; the
+  engine counts a 16-bit input's rail codes instead (`sample_at_full_scale`), which only the scripts' index records.
+  The manual follows the engine.
+- **Results against tolerances.** The design log reports results, such as gains within $10^{-8}$ dB, that are much
+  tighter than the checks' tolerances (0.01 dB); [@tbl:fr-snr-checks] gives both, and elsewhere the manual quotes the
+  results only as what one run showed.
+- **The coherence's bias and the estimators' biases** (`sec:fr-stepped-two`). I13 states that unrelated signals read
+  about $1/M = 0.25$ without a source; the manual derives it, and the biases of $\hat H_1$ and $\hat H_2$, itself.
+- **The sources of the synchronised sweep.** The design log's reference [A6] lists L. Simon before P. Lotton; the
+  DOI's record at Crossref, `fra.h` and `fra.cpp` have Novak, Lotton and Simon, which the bibliography follows, while
+  the comment in `sweep_harmonics.cpp` has the design log's order. The design log cites [A6] at its Eqs. 10, 33 and
+  34, and `fra.h` at the numbers of the HAL manuscript; neither version could be read here (HAL refuses automated
+  access), so the manual cites the paper without equation numbers. Farina's preprint was read: the sweep and its
+  harmonics' lead $\Delta t = L\ln N$ are on its printed p. 6, the linear deconvolution and the linear sweep's law on
+  p. 5, and the linear sweep's smear on pp. 4 and 5.
+- **Added from the code.** The outline's Section 23.7 does not list the minimum phase, the smoothing and the time
+  response of a stepped result; the manual adds them from `fra_calc.cpp` and the Magnitude bubble.
+- **Worked numbers.** `manual_chapters/ch23_numbers.py` recomputes every number the chapter substitutes, beside the
+  value the chapter or the design log states.
+- **Slips in the design log that the manual does not follow.** P45.4's example of the sweep's noise record, 1.63 s and
+  a run of 5.3 s, holds for the linear sweep; for the page's default logarithmic sweep the noise span is $a + b'$,
+  2.30 s, and the run about 5.9 s (`run_sweep`: `length = before + after` with `before = plan.ir_before`). P45.2 and the
+  comment in `fra.cpp` give the scatter of $\hat v$, +2.0/−3.7 dB for four segments; the SNR's estimate goes as
+  $1/\hat v$ and scatters by +3.7/−2.0 dB. P108's 2153 Hz for the default grid's last step is 2152.4 Hz.
+
+### What the review against the code found
+
+A reader checked the draft of Chapters 23 and 24 against the code and the design log (read only) and recomputed every
+worked number. Claims 4, 6, 8, 9, 11, 13, 17, 19 and 21 of Chapter 23 and 5 to 7 of Chapter 24 were checked again and
+held; the others rest on the file and line given. Each is fixed in the chapter.
+
+1. Wrapped phases: the engine's table and the gate give $(-180°, 180°]$, the page $[-180°, 180°)$; the chapter says
+   within ±180°.
+2. The pilot's search assumes 0.1 s of buffering, and the engine's `--pilot-search-s` can widen it.
+3. At $\rho_\mathrm{min}$ the pilot is found in half the alignments; the chapter now says so and gives the 3 dB margin.
+4. The phase slope's fraction on the interface's loop was 0.0227 frame at 192 kHz.
+5. × beside the delay kept forgets it at once, on the FRA and the Sweeps page (code 79, action 2).
+6. The 1 kHz point's test comes before the test for no usable point.
+7. The page, not the gateway, converts the gain to V/V (`fraGainScale`).
+8. The SNR uses 4 to 16 segments, never fewer than the coherence's four.
+9. The scatter's signs: above.
+10. The engine stores the SNR (`keep_snr`).
+11. The sweep's noise span is $a + b'$: above.
+12. The engine's $b'$ takes $K$ from the band played at both ends.
+13. $w + p$ is 92.1 ms for the default sweep.
+14. The external trigger's noise is the frames before those recorded.
+15. The perfect path is gated with its phase origin at the peak.
+16. A crossing is missed only by the stepped sine's short-way steps; the impulse methods' unwrapped phase keeps it.
+17. The notch half way between 886 Hz and 1129 Hz needs the grid without the 1 kHz point that Normalize adds.
+18. 2152 Hz: above.
+19. The refinement's biquad is times 0.5.
+20. The automatic level's third rule tests the next drive's change.
+21. $(2/\pi)\arcsin(1/1.122) = 0.7003$.
+22. The Start level is shown through the first output's factor, and the ceilings stay in dBFS.
+23. Chapter 24: 6 to 11 passes at each response's own orders (Table 275); the second start also runs when a fit
+    cannot be judged, for at least two poles; uniform weights make the 20 Hz corner's error nine times larger; a right
+    model fails once in about 390 to 555 fits; the climb's third outcome, "No good fit before the points ran out"; the
+    analog loop's fit with the delay left out and the poles free; response D without the 1 kHz point; the
+    right-half-plane poles from 40 to 131 kHz; and the dashed fits outside their band, a default. The loop's
+    $\chi^2_\nu$ and $T$ are given to the design log's 0.13 and −5.32 µs.
+
+## Chapter 24, the curve fit of poles and zeros
+
+### Sections
+
+| Manual section | Design log | Interface note | Code |
+|---|---|---|---|
+| `sec:curve-fit`, the chapter | P34 (superseded), P111 | I13.8 | `gateway/src/pz_fit.h`, `pz_fit.cpp`, `frontend/web/fra_fit.js` |
+| `sec:fit-model`, the model | P111.1 (Table 274), P111.2 (Eq. 449), P113.1, P118.6 | I13.8 | `pz_fit.cpp` (`eval_pz`, `pz_synth`, `gain_of`, `clean_conj`) |
+| `sec:fit-linear`, the linear fit | P111.2 (Eqs. 450 to 453), P111.3 (Tables 275 and 276, Figures 350 and 351), P111.15 | I13.8 | `pz_fit.cpp` (`pz_linear_fit`, `arnoldi`, `basis_roots`, `pz_eigenvalues`) |
+| `sec:fit-ml`, the refinement by maximum likelihood | P111.2 (Eq. 454), P111.3 (Table 276), P111.15 (Eqs. 465 and 466) | I13.8 | `pz_fit.cpp` (`refine`, `refine_residual`, `refine_jacobian`, `second_start`, `peak_start`), `gateway/src/lsq_trf.h` |
+| `sec:fit-order`, the order and each point's noise | P111.4 and P111.5 (Eqs. 455 to 459, Tables 277 to 280, Figure 352), P111.16, P118.1, P118.2, P120.1 (Figure 369) | I13.8 | `pz_fit.cpp` (`pz_fit`, `score_of`, `cancel_pairs`, `fit_once`) |
+| `sec:fit-delay`, the delay and stable poles | P111.6 (Eq. 460, Table 281), P118.3 to P118.6 (Eqs. 474 and 475, Tables 299 and 300), P120 (Eq. 476, Table 302) | I13.8 | `pz_fit.cpp` (`delay_starts`, the flip of unstable poles, the bounds) |
+| `sec:fit-tables`, the tables, the synthesis and the time response | P111.7 (Eqs. 461 to 464), P113, P114 (Eq. 470), P115, P116, P117 (Eqs. 472 and 473), P121, P146.6 | I13.8, I13.9 | `fra_fit.js` (`residues`, `synth`, `addOwn`), `frontend/web/fra_export.js`, `pz_fit.cpp` (`pz_time_response`, `pz_expm`, `pz_step_metrics`) |
+
+### Equations
+
+| Manual label | Design log | Manual label | Design log |
+|---|---|---|---|
+| `eq:fit-model` | Eq. 449 | `eq:fit-test-hp` | Eq. 457 |
+| `eq:fit-rad` | — (P113.1) | `eq:fit-delay-start` | Eq. 460 |
+| `eq:fit-gain` | — (`gain_of`; P118.6) | `eq:fit-mirror` | Eq. 474 |
+| `eq:fit-levy` | Eq. 450 | `eq:fit-causal` | Eq. 475 |
+| `eq:fit-sk` | Eq. 451 | `eq:fit-flip` | Eq. 476 |
+| `eq:fit-arnoldi` | Eq. 452 | `eq:fit-residue` | Eq. 461 |
+| `eq:fit-roots` | Eq. 453 | `eq:fit-poly` | Eq. 462 (both polynomials monic) |
+| `eq:fit-ml` | Eq. 454 | `eq:fit-scale` | Eq. 463 |
+| `eq:fit-chi2` | Eq. 455 (with the delay's parameter, as the code counts) | `eq:fit-delete` | Eq. 464 |
+| `eq:fit-jacobian` | Eq. 465 | `eq:fit-delete-in` | Eq. 472 |
+| `eq:fit-dlog` | Eq. 466 | `eq:fit-doublet` | Eq. 473 |
+| `eq:fit-noise` | Eq. 459 | `eq:fit-snr-ratio` | Eq. 470 |
+| `eq:fit-test` | Eq. 456 | `eq:fit-time` | — (`pz_time_response`) |
+
+### Figures and tables
+
+| Manual label | Design log | File |
+|---|---|---|
+| `fig:fit-cond` | Figure 350 (P111.3) | `../framework/figures/framework_pzfit_cond.png` |
+| `fig:fit-climb` | Figure 352 (P111.5) | `../framework/figures/framework_pzfit_climb.png` |
+| `fig:fit-floor` | Figure 369 (P120.1) | `../framework/figures/framework_pzfit_auto_loopback.png` |
+| `tbl:fit-delay` | Table 281 (P111.6) | — |
+| `tbl:fit-responses` | — (P111.3, `pz_fit_candidates.py`) | — |
+| `tbl:fit-starts` | Table 302 (P120.2) | — |
+
+### Where the manual departs from the design log
+
+- **The frequency scale.** The design log writes $f_\mathrm{s}$ for the scale of Eq. 450; the manual writes
+  $f_\mathrm{g}$, keeping $f_s$ for the sample rate, and the caption of [@fig:fit-cond] says so of its legend. P111.2
+  and P118.6 call it the geometric mean of the band's ends; `pz_fit.cpp` takes the lowest and highest points fitted,
+  which the manual follows.
+- **The count of parameters.** Eq. 455 has $1 + P + Z$; the code counts the free roots only and adds the delay when it
+  is fitted, as [@eq:fit-chi2] does.
+- **The weights of HP's test.** P111.4 reads Eq. 457 with $W_m = 1/\sigma_m^2$; the code uses the fit's own weights,
+  uniform or relative when chosen, as the manual says.
+- **Code that the notes do not describe.** The median noise of a point without an SNR, the root dropped when a leading
+  coefficient falls below $10^{-10}$ of the coefficients' norm, the monic polynomial form, and the time response of a
+  fit (`pz_time_response`, which neither P111 nor I13.8 describes) come from the code.
+- **The Delay bubble is stale.** The dialog's Delay bubble and the head comment of `pz_fit.h` say that the fitted delay
+  starts from the phase's slope over the top octave; the program uses three starts (P120.2, I13.8, `delay_starts`),
+  as the manual says.
+- **Coinciding roots.** The page's pole-residue form refuses poles within $10^{-9}$ of their modulus, and the
+  gateway's time response takes the state-space path within $10^{-6}$; the manual gives each where it applies.
+- **A deleted root.** P117's options O1 to O5 have no recorded decision; the program corrects the gain for a root more
+  than 10 times above the band's top and greys the roots far outside the region, as the manual describes.
+- **Superseded text.** P34's Eqs. 107 to 112 and its plan; P111.9's Synthesize button; P111.12, P111.14 and P118's
+  floor of 0 and the delay's default "none" (now 0.003 and Fitted, P120); P111.14's deletion far from the band (built:
+  far above it); P113.2's 17 digits; P113.8's complex 1 kHz divisor in the scripts (P115, P116); P114.1's statement
+  that the 1k Norm does not enter the fit (P115.2); the first way of the second start (P111.15); and the Python
+  study's 400 evaluations (the build makes at most 100). The manual describes the program as built.
+- **A locator that differs.** The design log cites Richardson and Formenti at Eqs. (16) to (22), pp. 8 and 9, and
+  `pz_fit.h` at Figs. 12 to 14 and Eqs. (16) to (18), pp. 7 and 8, of the same copy; the manual cites the paper
+  without a locator.
