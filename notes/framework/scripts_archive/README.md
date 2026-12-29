@@ -3855,3 +3855,4 @@ script, the numbers computed for the chapters, and their commits.
 | `lockin_reply_lines/commit_section58_3.py` | Section 58.3, the live check and these rows, committed through a temporary index. | Historical |
 | `lockin_reply_lines/section58_4.md` | The text of plan Section 58.4, way (2) of 58.3 as built: the gateway's unreachable branch removed, the engine's refusal for a demodulator that is off worded "demodulator is off", the checks and the live run. | Historical |
 | `lockin_reply_lines/commit_section58_4.py` | Those changes, the subsection and these rows, committed through a temporary index. | Historical |
+| `lockin_reply_lines/commit_section58_4_live.py` | Section 58.4's live run, in the plan and in `section58_4.md`, committed through a temporary index. | Historical |

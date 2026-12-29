@@ -12758,7 +12758,10 @@ is off". Demodulator 3, set with an offset of 25° and switched off, keeps 25°;
 refused: demodulator is off" on the panel's line; the stored offset stays 25°; one command 52 is sent; and no question
 follows at the next two ticks. `lockin_check` passes all 675 checks, and `lockin_units_check.js` all of its own, with
 the refusal in the error colour. The engine and the check, built in the release folders of the build script with
-Visual Studio's tools, gave no compiler warning. Not tried live yet.
+Visual Studio's tools, gave no compiler warning. Tried live on the package built from 7a6bd92c with
+`autophase_live_check.py`: the reply line counted down from "10 s left" to "1 s left" in the caution colour and
+cleared at 10.8 s, the Phase offset field then reading −71.457°; with demodulator 1 switched off, Auto phase
+gave "demodulator 1: refused: demodulator is off" in the error colour, and the stored offset stayed −71.457°.
 
 ## 59. The lock-in's phase offsets on the knob, turned live
 
