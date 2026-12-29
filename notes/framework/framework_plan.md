@@ -11127,7 +11127,9 @@ printed and drawn, the PNG and the PDF written, and a failed run's message given
 `frontend/checks/remote_live_check.py` now runs it once beside `rest_example.py`, a complete run or one that ended
 without a result counting as passing, and expects the thirteen rows a stepped sine's result holds since the drive and
 the automatic level's outcome were added (interfaces.md, Section 13); on the same computer, with both of its FRA runs
-ended failed, all its checks passed.
+ended failed, all its checks passed. Since $H_\mathrm{r}$'s gain and phase were added (Section 175.8; interfaces.md,
+Section 13.13; results layout version 17, `kFraRows` 15) it expects fifteen rows, the gateway passing on every row the
+engine writes; that expectation has not yet been run against a live engine.
 
 ### 50.12 Work that a view starts, and a program that leaves its views on
 

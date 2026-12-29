@@ -11,7 +11,8 @@ opens one page connection as a page does, and drives the instrument over the thr
   spectrum's before it; the scope fetched the same way (kind 1, the input's channels);
 - an FRA run (stepped, 5 points from 200 Hz to 2 kHz at --dbfs on output 1, response input 1, reference the
   generator) started with wait=, answered once it has ended: done, its reply among the messages, its status complete
-  under fra_status, its result under fra_result (Section 13's thirteen rows over the 5 points);
+  under fra_status, its result under fra_result (Section 13's fifteen rows over the 5 points, H_r's gain and phase of
+  Section 13.13 among them, without values here since the reference is the generator);
 - a refused message's reply: an FRA start without its channels, answered "Invalid measurement settings.";
 - a preflight of a page of another site answered with an ok status and the CORS headers, and a POST that carries
   another site's Origin taken;
@@ -249,9 +250,10 @@ async def run(args, logdir):
         else:
             st, h, body = await rest.trace("fra_result")
             check("the FRA's result: status", st, 200, 0)
-        if st == 200:  # the thirteen rows of Section 13 (frequency, gain, phase, ...), each over the 5 points
+        if st == 200:  # the fifteen rows of Section 13 (frequency, gain, phase, ..., H_r's gain and phase of Section
+            # 13.13, results layout version 17), each over the 5 points
             rows = json.loads(body).get("rows") or []
-            check("the FRA's result: its rows (Section 13's thirteen)", len(rows), 13, 0)
+            check("the FRA's result: its rows (Section 13's fifteen)", len(rows), 15, 0)
             check("the FRA's result: the frequency row's points", len(rows[0]) if rows else 0, 5, 0)
 
         # a refused message's reply
