@@ -59,11 +59,40 @@ struct XSpectrum {
     uint64_t segments;
     uint64_t next_index;
     bool have_index;
+    // A segment holding a frame at or above `over` (FS) on either input is left out and counted in `rejected`
+    // (xspec_set_overload; 0, the default, leaves none out). last_over: the index of the newest such frame.
+    double over;
+    bool have_over;
+    uint64_t last_over;
+    uint64_t rejected;
+    // The equivalent count of independent segments of the linear mean (xspec_equivalent): rho_prefix[m] is
+    // sum_{j=1..m} rho(j hop), rho(s) = OC(s)^2 the square of the window's overlap correlation s frames apart, for
+    // m = 0 .. rho_terms, the hops at which two segments still overlap; segments a hop apart form a run, a break or a
+    // segment left out ends it; eq_den accumulates the count's denominator (xspectrum.cpp, xspec_feed).
+    double* rho_prefix;
+    uint32_t rho_terms;
+    uint64_t run_len;
+    bool have_last;
+    uint64_t last_start;  // the newest segment averaged: its first frame's index (kept across a break)
+    double eq_den;
+    uint64_t first_start;  // the first segment averaged since the last clear: its first frame's index
 };
 
 bool xspec_init(XSpectrum* s, const WelchConfig* cfg);
 void xspec_free(XSpectrum* s);
 void xspec_clear(XSpectrum* s);
+// The next frames start a new segment, whatever their index (a break in the data that the indices do not show, such
+// as a reader's piece after a break, stream_reader.h); the segment being filled is dropped.
+void xspec_break(XSpectrum* s);
+// Leave out every segment with a frame at or above `fs_level` full scale on either input (0: none left out).
+inline void xspec_set_overload(XSpectrum* s, double fs_level) { s->over = fs_level; }
+// What the linear mean of the segments so far is worth in independent segments, for white noise: M = m^2 / D with m the
+// segments averaged and D = sum over the runs of r segments a hop apart of r + 2 sum_{j=1}^{r-1} (r - j) rho(j hop),
+// segments of different runs counted independent. For one run this is the spectrum's count (spectrum.h,
+// welch_equivalent_segments; framework_plan.md, Eq. 403), m / (1 + 2 sum_{j>=1} (1 - j/m) rho(j h)); with half overlap
+// and the Hann window rho(h) = 1/36 and M tends to 18 m / 19 (framework_plan.md, Eq. 578). Exact where runs are
+// separated by more than a segment, as a break or a segment left out separates them at half overlap.
+double xspec_equivalent(const XSpectrum* s);
 
 // Feed n frames: x[i * x_stride] and y[i * y_stride] for i < n, aligned, the first at response index first_index
 // (a jump in first_index starts a new segment). Returns the segments completed.

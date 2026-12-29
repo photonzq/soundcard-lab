@@ -39,15 +39,17 @@ constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
 // (ImpulseResultInfo's excite_low_hz and excite_high_hz) and the impulse slot a third channel, the unity path's
 // impulse (RESF_UNITY), fra_impulse_review.md, finding 1. Version 17 gives the stepped table (slot 3) two rows more,
 // H_r's gain and phase, the ratio of the two inputs' whole-window fits (kFraRows 15), framework_plan.md Section 175.7.
-constexpr uint32_t kResultsLayoutVersion = 17;
-constexpr uint32_t kMaxResultSlots = 14;
+// Version 18 added slot 14 (the FRA's external mode, kind 15) after the others, framework_plan.md Sections 176.9 and
+// 176.10.
+constexpr uint32_t kResultsLayoutVersion = 18;
+constexpr uint32_t kMaxResultSlots = 15;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
 
 enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
                              RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8, RES_HARMONICS = 9,
                              RES_SCOPE_AVG = 10, RES_XY_PERSIST = 11, RES_REC_TRIGGER = 12, RES_ZOOM = 13,
-                             RES_CORRELATION = 14 };
+                             RES_CORRELATION = 14, RES_XRESPONSE = 15 };
 // RES_RESPONSE (slot 3): a window of the stepped-sine table, at most kFraWindowColumns of its columns (points) from
 // FraResultInfo::first_column; the table itself has no limit (plan Section 57).
 constexpr uint32_t kFraWindowColumns = 128;
@@ -122,6 +124,19 @@ constexpr uint32_t kZoomValues = 1u << 19;  // 32-bit values a zoom result holds
 // of the averaged records; flags RESF_COMPLETE when a linear average has reached its count, RESF_HELD while it is
 // stopped, RESF_FILTERED when the input filter is on. A result with rows 0 says the averager is off.
 constexpr uint32_t kCorrSlot = 13;
+// RES_XRESPONSE (slot 14): the FRA's external mode, nothing played and the two inputs averaged per FFT bin
+// (framework_plan.md, Sections 176, 176.9 and 176.10; interfaces.md, Section 13.14), its whole band in one buffer per
+// update. kXRows float32 rows of `points` values, one value per bin of the band from XResponseResultInfo's first_bin:
+// the bin's frequency (Hz), H1's gain (dB) and phase (degrees), H2's gain and phase, the coherence, and the SNR of the
+// averaged estimate (dB, framework_plan.md, Eq. 575, with the equivalent count); NaN where a value has no meaning. The
+// slot's kind says that nothing was played, the marker the page needs (Section 176.9). Room for kXMaxBins bins: every
+// bin up to the Nyquist frequency of the longest segment, 2^18 frames (the user's choice, Section 176.10), so
+// 2^17 + 1 bins. Seven rows rather than the stepped table's fifteen: the gateway sets the rest NaN in the table it
+// sends, and the slot holds 7 x 131 073 floats, 3.7 MB, where fifteen rows would take 7.9 MB.
+constexpr uint32_t kXResponseSlot = 14;
+constexpr uint32_t kXRows = 7;
+constexpr uint32_t kXMaxSegment = 1u << 18;
+constexpr uint32_t kXMaxBins = kXMaxSegment / 2 + 1;
 constexpr uint32_t kHarmonicsColumns = 25;
 enum HarmonicsColumn : uint32_t {
     HC_VALID = 0,      // 1 if the row holds a result of this request, else 0 (and the whole row 0)
@@ -263,6 +278,28 @@ struct CorrResultInfo {
     uint32_t reserved;
 };
 static_assert(sizeof(CorrResultInfo) == 72);  // within the 104 bytes from byte 152 of the buffer header
+
+// RES_XRESPONSE metadata at byte 152 of ResultBuffer (framework_plan.md, Sections 176.9 and 176.10).
+struct XResponseResultInfo {
+    uint64_t run_id;           // the FRA run's id
+    uint64_t segments;         // segments (running free) or hits' records averaged
+    uint64_t rejected;         // left out: an input at the overload level, or a hit's record that failed
+    uint64_t breaks;           // breaks in the data the reader reported (running free)
+    uint64_t missed;           // frames the reader missed, overwritten before it read them (running free)
+    double equivalent;         // what the average is worth in independent segments (xspec_equivalent)
+    double delay_frames;       // the response's delay against the reference taken out (frames)
+    double tau_w_s;            // the exponential window's time constant on the response (s); 0 running free
+    uint32_t nfft;             // the segment's or record's transform length
+    uint32_t hop;              // the segments' advance (running free); nfft for hits
+    uint32_t mode;             // 1 running free, 2 a record per hit
+    uint32_t response_channel;
+    int32_t reference_channel;
+    uint32_t first_bin;        // the band's first bin: frequency first_bin fs / nfft
+    uint32_t hits;             // the hits asked for (mode 2); 0 running free
+    float low_hz, high_hz;     // the band asked for
+    uint32_t reserved;
+};
+static_assert(sizeof(XResponseResultInfo) == 104);  // all of the 104 bytes from byte 152 of the buffer header
 
 // RES_SPECTRUM metadata at byte 152 of ResultBuffer (framework_plan.md, Section 51).
 struct SpectrumResultInfo {

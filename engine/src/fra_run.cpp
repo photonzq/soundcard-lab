@@ -12,7 +12,9 @@
 
 #include "fra.h"
 #include "harmonics.h"
+#include "stream_reader.h"
 #include "xcorr.h"
+#include "xspectrum.h"
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -1367,6 +1369,212 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
     }
     finish(run, FRA_FAILED, "External trigger timed out.");
 }
+
+// The external mode running free (framework_plan.md, Sections 176.9 and 176.10): what fra_start_free prepares and the
+// worker owns while it runs. Not copied: it holds the cross-spectrum's and the reader's memory.
+struct FreePlan {
+    XSpectrum xs = {};
+    bool xs_ready = false;
+    StreamReader reader = {};
+    bool reader_ready = false;
+    uint32_t channels = 0, response = 0, reference = 0;
+    uint64_t delay = 0;      // the delay's whole frames, taken out by the line below
+    double fraction = 0.0;   // the rest of the delay, below a frame, taken out as a phase (xspec_response)
+    std::vector<float> line; // the reference's last `delay` frames
+    std::vector<float> x, y; // a piece's pairs: the reference delayed and the response, for xspec_feed
+    std::vector<double> h1, h2, coherence;  // xspec_response's estimates for every bin
+    uint32_t first_bin = 0, points = 0;     // the band's bins
+    FreePlan() = default;
+    FreePlan(const FreePlan&) = delete;
+    FreePlan& operator=(const FreePlan&) = delete;
+    ~FreePlan() {
+        if (xs_ready) xspec_free(&xs);
+        if (reader_ready) reader_free(&reader);
+    }
+};
+
+// The external mode's estimate into its slot (results_layout.h, RES_XRESPONSE; interfaces.md, Section 13.14): the
+// band's bins, with H1, H2, the coherence and the SNR of Eq. 575, and the counts of what the run met. No values until
+// a segment has been averaged; the coherence and the SNR from the second segment on, since one segment's coherence is 1
+// whatever the signals (xspectrum.h).
+void publish_free(const FraRun& run, FreePlan& p, uint64_t breaks, uint32_t flags) {
+    if (!run.results) return;
+    const XSpectrum& s = p.xs;
+    const uint64_t m = s.segments;
+    const uint32_t points = m > 0 ? p.points : 0u;
+    if (points > 0) xspec_response(&s, p.fraction, p.h1.data(), p.h2.data(), p.coherence.data(), nullptr, nullptr);
+    const double equivalent = xspec_equivalent(&s);
+    const double fs = run.rate, nfft = s.cfg.nfft;
+    ResultBuffer* b = results_begin(run.results, kXResponseSlot);
+    b->kind = RES_XRESPONSE;
+    b->channels = kXRows;
+    b->points = points;
+    b->flags = flags | (run.filtered_input ? static_cast<uint32_t>(RESF_FILTERED) : 0u);
+    // the response's frames averaged: from the first segment's first frame to the newest segment's end
+    b->first_index = m > 0 ? s.first_start : 0;
+    b->end_index = m > 0 ? s.last_start + s.cfg.nfft : 0;
+    b->trigger_time = 0.0;
+    b->x0 = p.first_bin * fs / nfft;
+    b->dx = fs / nfft;
+    b->sample_rate = fs;
+    b->segments = m;
+    b->window = s.cfg.window;
+    b->average = s.cfg.average;
+    b->average_count = 0;
+    b->scaling = 0;
+    // the Hann window's normalized equivalent noise bandwidth, N S2 / S1^2 = 1.5000 bins (Heinzel's report, [H] in
+    // spectrum.cpp, p. 31, Eq. 71; the definition is its Eq. 21, p. 14)
+    b->enbw_bins = 1.5;
+    b->nfft = s.cfg.nfft;
+    b->hop = s.cfg.hop;
+    b->equivalent_segments = equivalent;
+    XResponseResultInfo info = {};
+    info.run_id = run.id;
+    info.segments = m;
+    info.rejected = s.rejected;
+    info.breaks = breaks;
+    info.missed = p.reader.missed_total;
+    info.equivalent = equivalent;
+    info.delay_frames = static_cast<double>(p.delay) + p.fraction;
+    info.tau_w_s = 0.0;
+    info.nfft = s.cfg.nfft;
+    info.hop = s.cfg.hop;
+    info.mode = 1;
+    info.response_channel = p.response;
+    info.reference_channel = static_cast<int32_t>(p.reference);
+    info.first_bin = p.first_bin;
+    info.hits = 0;
+    info.low_hz = static_cast<float>(run.cfg.low_hz);
+    info.high_hz = static_cast<float>(run.cfg.high_hz);
+    std::memcpy(b->pad, &info, sizeof(info));
+    float* v = results_values(b);
+    // a gain in dB and a phase in degrees, NaN where the estimate is 0 or not finite (an input without power)
+    const auto gain = [](double re, double im) {
+        const double a = std::hypot(re, im);
+        return a > 0.0 && std::isfinite(a) ? static_cast<float>(20.0 * std::log10(a)) : kMissing;
+    };
+    const auto phase = [](double re, double im) {
+        const double a = std::hypot(re, im);
+        return a > 0.0 && std::isfinite(a) ? static_cast<float>(std::atan2(im, re) * 180.0 / kPi) : kMissing;
+    };
+    for (uint32_t c = 0; c < points; ++c) {
+        const uint32_t k = p.first_bin + c;
+        const double h1r = p.h1[2 * size_t{k}], h1i = p.h1[2 * size_t{k} + 1];
+        const double h2r = p.h2[2 * size_t{k}], h2i = p.h2[2 * size_t{k} + 1];
+        v[c] = static_cast<float>(k * fs / nfft);
+        v[points + c] = gain(h1r, h1i);
+        v[2 * size_t{points} + c] = phase(h1r, h1i);
+        v[3 * size_t{points} + c] = gain(h2r, h2i);
+        v[4 * size_t{points} + c] = phase(h2r, h2i);
+        float coherence = kMissing, snr_db = kMissing;
+        if (m >= 2 && std::isfinite(p.coherence[k])) {
+            // The SNR of the averaged estimate, framework_plan.md Eq. 575's right side, M gamma^2 / (1 - gamma^2) with
+            // M the equivalent count of segments (xspec_equivalent, plan Eq. 578): the user's choice of Section 176.8.
+            // A coherence of 1 (no noise at all; rounding may also give a hair above 1) is stored as 200 dB and an
+            // estimate at or below 0.001 as -30 dB, the stepped sine's bounds (run_steps, keep_snr).
+            const double g = std::clamp(p.coherence[k], 0.0, 1.0);
+            const double snr = g >= 1.0 ? 1e20 : equivalent * g / (1.0 - g);
+            coherence = static_cast<float>(g);
+            snr_db = static_cast<float>(10.0 * std::log10(std::clamp(snr, 1e-3, 1e20)));
+        }
+        v[5 * size_t{points} + c] = coherence;
+        v[6 * size_t{points} + c] = snr_db;
+    }
+    results_publish(run.results, kXResponseSlot, b);
+}
+
+// The external mode's worker (framework_plan.md, Sections 176.9 and 176.10; Figure 514): a reader of its own takes the
+// input's pieces of continuous data; the reference passes through a line of the delay's whole frames; each pair of a
+// delayed reference frame and a response frame goes to the cross-spectrum, a piece after a break starting a new
+// segment. The estimate goes into the slot about every 0.25 s while anything changed. A stop ends the run complete with
+// the average so far; an input that delivers nothing for 3 s ends it failed, the average kept.
+void run_free(FraRun& run, FreePlan& p) {
+    XSpectrum& s = p.xs;
+    // 0.25 s between results: the gateway's own poll of a running FRA (gateway/src/fra.cpp), so that each poll finds a
+    // fresh one; the 4 ms poll of the reader and the 3 s after which an input that delivers nothing is taken as lost
+    // are read_window's design choices
+    constexpr auto kPublishEvery = 250ms;
+    constexpr auto kStalledAfter = 3s;
+    const uint32_t ch = p.channels;
+    uint64_t breaks = 0;
+    bool started = false;
+    uint64_t filled = 0, pos = 0;  // the delay line's frames since the last break (up to `delay`) and its oldest slot
+    auto last_data = Clock::now();
+    auto next_publish = last_data + kPublishEvery;
+    // what the last result showed: a new one goes out when any of it changed
+    uint64_t shown_segments = 0, shown_rejected = 0, shown_breaks = 0, shown_missed = 0;
+    bool lost = false;
+    while (!stopped(run)) {
+        const ReadResult r = reader_poll(&p.reader);
+        const auto now = Clock::now();
+        if (r.missed > 0) {
+            std::printf("FRA: the external mode's reader missed %llu frames, overwritten in the input ring before it "
+                        "read them; the segment being filled was dropped\n",
+                        static_cast<unsigned long long>(r.missed));
+            std::fflush(stdout);
+        }
+        if (r.frames > 0) last_data = now;
+        for (uint32_t k = 0; k < r.n_pieces; ++k) {
+            const DataPiece& pc = r.pieces[k];
+            if (pc.after_break) {
+                if (started) ++breaks;
+                xspec_break(&s);
+                filled = 0;
+                pos = 0;
+            }
+            started = true;
+            const float* data = p.reader.buf + (pc.first_index - r.first_index) * ch;
+            uint64_t n = 0, pair_first = 0;
+            for (uint64_t i = 0; i < pc.frames; ++i) {
+                float xv = data[i * ch + p.reference];
+                const float yv = data[i * ch + p.response];
+                if (p.delay > 0) {  // the reference `delay` frames back, once the line holds that many since the break
+                    const float back = p.line[pos];
+                    p.line[pos] = xv;
+                    if (++pos == p.delay) pos = 0;
+                    if (filled < p.delay) {
+                        ++filled;
+                        continue;
+                    }
+                    xv = back;
+                }
+                if (n == 0) pair_first = pc.first_index + i;
+                p.x[n] = xv;
+                p.y[n] = yv;
+                ++n;
+            }
+            if (n > 0) xspec_feed(&s, p.x.data(), 1, p.y.data(), 1, n, pair_first);
+        }
+        const uint64_t m = s.segments;
+        run.done.store(static_cast<uint32_t>(std::min<uint64_t>(m, UINT32_MAX)), std::memory_order_relaxed);
+        if (now >= next_publish) {
+            next_publish = now + kPublishEvery;
+            if (m != shown_segments || s.rejected != shown_rejected || breaks != shown_breaks ||
+                p.reader.missed_total != shown_missed) {
+                publish_free(run, p, breaks, RESF_PARTIAL);
+                shown_segments = m;
+                shown_rejected = s.rejected;
+                shown_breaks = breaks;
+                shown_missed = p.reader.missed_total;
+            }
+        }
+        if (now - last_data >= kStalledAfter) {  // the thread that writes the input may be stalled: on the console
+            std::printf("FRA: the input delivered no frames for 3 s while the external mode averaged; the capture "
+                        "thread may be stalled, or the device lost; %llu segments averaged are kept\n",
+                        static_cast<unsigned long long>(m));
+            std::fflush(stdout);
+            lost = true;
+            break;
+        }
+        // read again at once while the reader is behind (it returned a full buffer), else after 4 ms
+        if (r.frames < p.reader.buf_frames) std::this_thread::sleep_for(4ms);
+    }
+    // the average so far is the run's result, in the slot before the state changes, so that a gateway that sees the
+    // run end finds it there; a stop completes the run (the user's choice of Section 176.9: it runs until stopped)
+    publish_free(run, p, breaks, lost ? RESF_PARTIAL : RESF_COMPLETE);
+    run.message = lost ? fit("The input stopped: the average so far is kept.") : fit("Averaging stopped.");
+    run.state.store(lost ? FRA_FAILED : FRA_COMPLETE, std::memory_order_release);
+}
 }
 
 uint64_t fra_pilot_search(uint64_t search, uint64_t pilot, const StreamViews& input, double extra_s) {
@@ -1710,6 +1918,7 @@ static void clear_run_outputs(FraRun& run) {
     run.table.clear();
     run.want_from.store(-1, std::memory_order_relaxed);
     run.align_only = false;
+    run.xmode = false;  // fra_start_free sets it again after this
 }
 
 const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, GenCommandQueue& queue,
@@ -1891,7 +2100,8 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
 
 void fra_cancel(FraRun& run, GenCommandQueue* queue) {
     if (!fra_active(run)) return;
-    if (!run.stop.exchange(true, std::memory_order_relaxed)) silence(queue);
+    // the external mode running free plays nothing: its stop ends the average, complete (fra_start_free)
+    if (!run.stop.exchange(true, std::memory_order_relaxed) && !run.xmode) silence(queue);
 }
 
 const FraAlignment* fra_alignment_now(FraRun& run, const FraStreamKeys& keys) {
@@ -2039,9 +2249,117 @@ const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews&
     return nullptr;
 }
 
+const char* fra_start_free(FraRun& run, const FraSettings& cfg, StreamViews& input) {
+    const uint32_t fs = input.hdr->sample_rate;
+    // With no output nothing of the program's own is there to divide by (framework_plan.md, Section 176.8).
+    if (cfg.reference < 0) return fit("No output ticked: choose a reference input.");
+    if (cfg.response < 0 || cfg.response >= input.ring.channels) return fit("No such response input.");
+    if (cfg.reference >= input.ring.channels) return fit("No such reference input.");
+    if (cfg.reference == cfg.response) return fit("Choose two different inputs.");
+    if (!(cfg.low_hz > 0)) return fit("Start: above 0 Hz.");
+    if (!(cfg.high_hz > cfg.low_hz)) return fit("Stop must be above start.");
+    if (!(cfg.high_hz < 0.5 * fs)) return fit("Stop must be below Nyquist.");
+    if (!(cfg.dwell_s > 0.0 && cfg.dwell_s <= 1e9)) return fit("Minimum dwell: above 0 ms.");
+    // The segment: the power of two of frames at or above the Minimum dwell (Section 176.9: the measured transform
+    // plans cover powers of two, and a segment at least as long as asked keeps Herlufsen's rule of a record longer than
+    // the reverberation, p. 24), at most kXMaxSegment = 2^18, the user's choice of Section 176.10, which sizes the
+    // slot; from 4 frames, xspec_init's shortest. The hop is half a segment under the Hann window (176.8, c1).
+    const double want = cfg.dwell_s * fs;
+    if (want > kXMaxSegment) return fit("Dwell too long: segments hold at most 262144 frames.");
+    uint32_t nfft = 4;
+    while (nfft < want) nfft *= 2;
+    const double per_bin = static_cast<double>(fs) / nfft;
+    const auto first_bin = static_cast<uint32_t>(std::ceil(cfg.low_hz / per_bin));
+    const auto last_bin = std::min(nfft / 2, static_cast<uint32_t>(std::floor(cfg.high_hz / per_bin)));
+    if (last_bin < first_bin) return fit("No FFT bin between Start and Stop: lengthen the dwell.");
+    // The delay from the reference to the response (plan Section 176.2, Eq. 576): from 0 to below a segment, beyond
+    // which no response segment would meet its reference at all; its whole frames as taken below.
+    const double delay = cfg.delay_s * fs;
+    if (!(cfg.delay_s >= 0.0 && std::floor(delay + 1e-6) < nfft))
+        return fit("Delay: from 0 to below a segment's length.");
+
+    std::unique_ptr<FreePlan> plan(new (std::nothrow) FreePlan);
+    if (!plan) return fit("No memory for the segments.");
+    FreePlan& p = *plan;
+    p.channels = input.ring.channels;
+    p.response = static_cast<uint32_t>(cfg.response);
+    p.reference = static_cast<uint32_t>(cfg.reference);
+    // a delay within a millionth of a frame below a whole frame is that frame: seconds that stand for whole frames do
+    // not always give them back exactly once multiplied by the rate (15 / 44100 s times 44100 gives 14.999999999999998
+    // in double precision; of the delays of 1 to 1999 frames at 44.1, 48, 96 and 192 kHz, 628 come back below the whole
+    // frame, at most 2.3e-13 frames below; notes/framework/scripts_archive/external_mode/check_whole_frame_delays.py)
+    p.delay = static_cast<uint64_t>(std::floor(delay + 1e-6));
+    p.fraction = delay - static_cast<double>(p.delay);
+    p.first_bin = first_bin;
+    p.points = last_bin - first_bin + 1;
+    // Hann segments half a segment apart, each one's mean removed, a linear mean until stopped: SciPy 1.18.1's
+    // welch and csd defaults, the user's choice c1 of Section 176.8 (scipy/signal/_spectral_py.py: window='hann' and
+    // detrend='constant' in the signatures, lines 497-498 and 672-673; the window DFT-even, that is periodic, lines
+    // 515-520 and 688-693; noverlap = nperseg // 2, lines 526-527 and 699-701); an input at or above 0.999 FS leaves
+    // its segment out, the threshold of the spectrum and the correlation averager (spectrum.h, reject_overload; plan
+    // Section 51.2, Eq. 196)
+    WelchConfig wc = {};
+    wc.nfft = nfft;
+    wc.hop = nfft / 2;
+    wc.channels = 2;
+    wc.window = WIN_HANN;
+    wc.sample_rate = fs;
+    wc.detrend_mean = true;
+    wc.average = AVG_LINEAR;
+    wc.average_count = 0;
+    // the reader takes at most 0.1 s of frames a call (a design choice: 25 polls of 4 ms; it reads again at once while
+    // it is behind, and the ring, about 10 s, bounds how far behind it may fall)
+    const uint64_t buf_frames = std::max<uint64_t>(1, fs / 10);
+    p.xs_ready = xspec_init(&p.xs, &wc);
+    if (p.xs_ready) xspec_set_overload(&p.xs, 0.999);
+    p.reader_ready = p.xs_ready && reader_init(&p.reader, &input, buf_frames);
+    if (!p.reader_ready) return fit("No memory for the segments.");
+    try {
+        const size_t bins = nfft / 2 + 1;
+        p.line.assign(p.delay, 0.0f);
+        p.x.resize(buf_frames);
+        p.y.resize(buf_frames);
+        p.h1.resize(2 * bins);
+        p.h2.resize(2 * bins);
+        p.coherence.resize(bins);
+    } catch (const std::exception&) {
+        return fit("No memory for the segments.");
+    }
+    ++run.id;
+    clear_run_outputs(run);
+    run.excitation.clear();  // none: nothing is played
+    run.xmode = true;
+    run.cfg = cfg;
+    run.info = {};
+    run.info.run_id = run.id;
+    run.impulse_info = {};  // not an impulse method: excitation 0, not the External trigger's 6
+    run.impulse_info.run_id = run.id;
+    run.rate = fs;
+    run.total = 0;  // no end: it averages until stopped
+    run.done.store(0, std::memory_order_relaxed);
+    run.stop.store(false, std::memory_order_relaxed);
+    run.state.store(FRA_MEASURING, std::memory_order_release);
+    try {
+        run.worker = std::thread([&run, held = std::move(plan)] {
+            try {
+                run_free(run, *held);
+            } catch (const std::exception&) {
+                finish(run, FRA_FAILED, "Could not process the data.");
+            }
+        });
+    } catch (const std::exception&) {
+        finish(run, FRA_FAILED, "Could not start the run.");
+        return run.message;
+    }
+    return nullptr;
+}
+
 void fra_poll(FraRun& run, GenCommandQueue* queue, void* results) {
     if (!run.worker.joinable() || fra_active(run)) return;
     run.worker.join();
+    // The external mode running free: a stop completes it, its worker has published its last result in the slot of its
+    // own, and nothing plays to be silenced (fra_start_free).
+    if (run.xmode) return;
     if (stopped(run)) finish(run, FRA_CANCELLED, "Measurement cancelled.");
     if (run.state.load(std::memory_order_acquire) != FRA_COMPLETE) {
         silence(queue);

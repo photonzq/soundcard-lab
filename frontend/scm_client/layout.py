@@ -19,7 +19,7 @@ MAGIC_RESULTS = b"SCMRES01"
 LAYOUT_VERSION = 7  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 3  # the command mapping (kCommandLayoutVersion); 3 widened the reply to 64 bytes, the record to 320
-RESULTS_VERSION = 17  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
+RESULTS_VERSION = 18  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns;
 # 4 gave the FRA slot an eleventh row (the SNR) and the impulse slot a second channel (the noise impulse), plan Section 45
 # 5 added slot 9, the scope's triggered average at full rate, after the others, plan Section 52
 # 6 carries the stepped-sine table in windows (FraResultInfo's first_column, columns and norm), plan Section 57
@@ -39,7 +39,9 @@ RESULTS_VERSION = 17  # the results mapping (kResultsLayoutVersion); 3 added slo
 # a third channel, the unity path's impulse (flag RESF_UNITY, bit 12), fra_impulse_review.md finding 1
 # 17 gave the FRA slot two rows more (15): H_r's gain and phase, the ratio of the two inputs' whole-window fits, plan
 # Section 175.7
-MAX_RESULT_SLOTS = 14
+# 18 added slot 14, the FRA's external mode (kind 15, seven rows per bin of its band), after the others, plan Sections
+# 176.9 and 176.10
+MAX_RESULT_SLOTS = 15
 RESULTS_HEADER_BYTES = 4096
 RESULT_BUFFER_HEADER_BYTES = 256
 MAX_STREAMS = 8
@@ -221,6 +223,17 @@ CORR_INFO = _struct([
     ("generation", "<u8", 0), ("rejected", "<u8", 8), ("output_lost", "<u8", 16), ("offset_frames", "<f8", 24),
     ("tag", "<f8", 32), ("rows", "<u4", 40), ("lags", "<u4", 44), ("center", "<u4", 48), ("estimator", "<u4", 52),
     ("state", "<u4", 56), ("offset_source", "<u4", 60), ("max_entries", "<u4", 64), ("reserved", "<u4", 68)], 72)
+# The FRA's external mode (plan Sections 176.9 and 176.10; interfaces.md, Section 13.14): slot 14, `xresponse`, kind
+# 15, seven float32 rows per bin of the band (frequency, H1 dB and degrees, H2 dB and degrees, coherence, SNR dB),
+# XRESPONSE_INFO at byte 152.
+RES_XRESPONSE, XRESPONSE_SLOT, XRESPONSE_ROWS, XRESPONSE_BINS = 15, 14, 7, (1 << 17) + 1
+XRESPONSE_INFO_OFFSET = 152
+XRESPONSE_INFO = _struct([
+    ("run_id", "<u8", 0), ("segments", "<u8", 8), ("rejected", "<u8", 16), ("breaks", "<u8", 24),
+    ("missed", "<u8", 32), ("equivalent", "<f8", 40), ("delay_frames", "<f8", 48), ("tau_w_s", "<f8", 56),
+    ("nfft", "<u4", 64), ("hop", "<u4", 68), ("mode", "<u4", 72), ("response_channel", "<u4", 76),
+    ("reference_channel", "<i4", 80), ("first_bin", "<u4", 84), ("hits", "<u4", 88), ("low_hz", "<f4", 92),
+    ("high_hz", "<f4", 96), ("reserved", "<u4", 100)], 104)
 CMD_XY_PERSIST_SET = 49
 PERSIST_XY = 1 << 3
 RESF_AVERAGED = 1 << 9
@@ -318,6 +331,7 @@ CHECKED = {
     "DeviceRecord": DEVICE_RECORD, "PersistResultInfo": PERSIST_INFO, "HarmonicsResultInfo": HARMONICS_INFO,
     "SpectrumResultInfo": SPECTRUM_INFO,
     "ScopeResultInfo": SCOPE_INFO, "ZoomResultInfo": ZOOM_INFO, "CorrResultInfo": CORR_INFO,
+    "XResponseResultInfo": XRESPONSE_INFO,
 }
 EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic words read through the helper library)
     ("StateRecord", "seq"): STATE_RECORD_SEQ, ("StateRecord", "fields"): STATE_RECORD_FIELDS,
@@ -339,4 +353,5 @@ CONSTANTS = {"layout_version": LAYOUT_VERSION, "directory_version": DIRECTORY_VE
              "results_header_bytes": RESULTS_HEADER_BYTES, "result_buffer_header_bytes": RESULT_BUFFER_HEADER_BYTES,
              "meter_columns": METER_COLUMNS, "harmonics_slot": HARMONICS_SLOT, "harmonics_columns": HARMONICS_COLUMNS,
              "zoom_slot": ZOOM_SLOT, "zoom_values": ZOOM_VALUES, "corr_slot": CORR_SLOT, "corr_values": CORR_VALUES,
+             "xresponse_slot": XRESPONSE_SLOT, "xresponse_rows": XRESPONSE_ROWS, "xresponse_bins": XRESPONSE_BINS,
              "devices_version": DEVICES_VERSION}

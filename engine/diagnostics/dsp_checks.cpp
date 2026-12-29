@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <new>
 #include <string>
@@ -5173,6 +5174,310 @@ static void check_external_after_align() {
     ::operator delete(res, std::align_val_t(4096));
 }
 
+// The cross-spectrum's equivalent count of overlapping segments (xspec_equivalent; framework_plan.md, Eq. 578), its
+// breaks, and the segments it leaves out for an input at the overload level (Section 176.9): 10 Hann segments of 4096
+// frames half a segment apart are worth 10 / (1 + 2 (1 - 1/10) / 36) = 100 / 10.5, two such runs split by a break or a
+// jump of the index 400 / 21, and an overloaded frame in segments 1 and 2 leaves runs of 1 and 7 segments, D = 1 + 7 +
+// 2 (6) / 36 = 25 / 3 and M = 64 / D = 7.68, with H1 and the coherence untouched by the frame left out.
+static void check_cross_spectrum_runs() {
+    std::printf("cross-spectrum: equivalent count, breaks and overloaded segments (plan Eq. 578, Section 176.9)\n");
+    const uint32_t nfft = 4096, hop = nfft / 2, frames = nfft + 9 * hop;  // exactly 10 segments
+    uint64_t state = 0x9E3779B97F4A7C15ull;
+    const auto uniform = [&state]() {  // xorshift64*, from -0.5 to 0.5: no frame near the overload level
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        const double u = static_cast<double>((state * 2685821657736338717ull) >> 11) / 9007199254740992.0;
+        return static_cast<float>(u - 0.5);
+    };
+    std::vector<float> x(2 * frames), y(2 * frames);
+    for (uint32_t i = 0; i < 2 * frames; ++i) {
+        x[i] = uniform();
+        y[i] = 0.5f * x[i];  // exact in single precision: H1 = 0.5 and a coherence of 1
+    }
+    XSpectrum xs;
+    WelchConfig cfg = {};
+    cfg.nfft = nfft;
+    cfg.hop = hop;
+    cfg.channels = 2;
+    cfg.window = WIN_HANN;
+    cfg.sample_rate = kFs;
+    cfg.detrend_mean = true;
+    const bool ready = xspec_init(&xs, &cfg);
+    check("xspec_init (1 = ready)", ready ? 1.0 : 0.0, 1.0, 0.0);
+    if (!ready) return;
+    xspec_set_overload(&xs, 0.999);
+    xspec_feed(&xs, x.data(), 1, y.data(), 1, frames, 0);
+    check("one run: segments", static_cast<double>(xs.segments), 10.0, 0.0);
+    check("one run: equivalent count against 100 / 10.5 (Eq. 578 at m = 10)", xspec_equivalent(&xs), 100.0 / 10.5,
+          1e-12);
+    xspec_break(&xs);
+    xspec_feed(&xs, x.data() + frames, 1, y.data() + frames, 1, frames, frames);
+    check("a break, then 10 more: segments", static_cast<double>(xs.segments), 20.0, 0.0);
+    check("two runs of 10: equivalent count against 400 / 21", xspec_equivalent(&xs), 400.0 / 21.0, 1e-12);
+    xspec_clear(&xs);
+    xspec_feed(&xs, x.data(), 1, y.data(), 1, frames, 0);
+    xspec_feed(&xs, x.data() + frames, 1, y.data() + frames, 1, frames, 1000000);  // the index jumps
+    check("a jump of the index between two runs of 10: equivalent count against 400 / 21", xspec_equivalent(&xs),
+          400.0 / 21.0, 1e-12);
+    // frame 5000 lies in segments 1 (2048 to 6143) and 2 (4096 to 8191): at the overload level on x, and out of line
+    // with x on y, so that the two segments, if averaged, would lower the coherence
+    std::vector<float> xo(x.begin(), x.begin() + frames), yo(y.begin(), y.begin() + frames);
+    xo[5000] = 0.9995f;
+    yo[5000] = -0.3f;
+    xspec_clear(&xs);
+    xspec_feed(&xs, xo.data(), 1, yo.data(), 1, frames, 0);
+    check("an overloaded frame in segments 1 and 2: segments averaged", static_cast<double>(xs.segments), 8.0, 0.0);
+    check("  segments left out", static_cast<double>(xs.rejected), 2.0, 0.0);
+    check("  equivalent count against 64 / (25 / 3) = 7.68", xspec_equivalent(&xs), 7.68, 1e-12);
+    check("  the first segment averaged starts at frame", static_cast<double>(xs.first_start), 0.0, 0.0);
+    check("  the newest starts at frame 9 x 2048", static_cast<double>(xs.last_start), 9.0 * hop, 0.0);
+    const uint32_t bins = xspec_bins(&xs);
+    std::vector<double> h1(2 * bins), coh(bins);
+    xspec_response(&xs, 0.0, h1.data(), nullptr, coh.data(), nullptr, nullptr);
+    double worst_h = 0.0, worst_c = 0.0;
+    for (uint32_t k = 1; k < bins - 1; ++k) {
+        worst_h = std::max(worst_h, std::hypot(h1[2 * k] - 0.5, h1[2 * k + 1]));
+        worst_c = std::max(worst_c, 1.0 - coh[k]);
+    }
+    check("  H1 against 0.5: largest |H1 - 0.5| over the bins", worst_h, 0.0, 1e-12);
+    check("  largest 1 - coherence over the bins", worst_c, 0.0, 1e-12);
+    // the same frames without the threshold: the two segments averaged, the coherence lowered
+    xspec_clear(&xs);
+    xspec_set_overload(&xs, 0.0);
+    xspec_feed(&xs, xo.data(), 1, yo.data(), 1, frames, 0);
+    double lowest = 1.0;
+    xspec_response(&xs, 0.0, nullptr, nullptr, coh.data(), nullptr, nullptr);
+    for (uint32_t k = 1; k < bins - 1; ++k) lowest = std::min(lowest, coh[k]);
+    check("  without the threshold: segments averaged", static_cast<double>(xs.segments), 10.0, 0.0);
+    check("  and the coherence lowered somewhere (1 = below 1 - 1e-6)", lowest < 1.0 - 1e-6 ? 1.0 : 0.0, 1.0, 0.0);
+    xspec_free(&xs);
+}
+
+// The FRA's external mode running free (fra_start_free; framework_plan.md, Sections 176.9 and 176.10) on an input
+// stream written here: the response y[n] = 0.5 x[n - 37] on input 0 and the reference x on input 1, with the delay of
+// 37 frames given in seconds. The run is stopped after the data, and its slot holds H1 and H2 at -6.02 dB and 0
+// degrees, a coherence of 1, the counts of what it met, and the equivalent count for the segments averaged. Then with a
+// gap in the stream and an overloaded reference frame (a break, two segments left out), with noise on the response
+// (the SNR row against Eq. 575), an input that delivers nothing (the run fails after 3 s, its average kept), and the
+// refusals at the start.
+static void check_fra_free_run() {
+    std::printf("FRA: the external mode running free (plan Sections 176.9 and 176.10)\n");
+    HeapStream in(kFs, uint64_t{1} << 19);
+    ResultSlotRequest req[kLiveSlots];
+    live_slot_requests(0, 2, 1000, 8192, req);
+    const uint64_t res_bytes = results_layout_bytes(req, kLiveSlots);
+    void* res = ::operator new(static_cast<size_t>(res_bytes), std::align_val_t(4096));
+    std::memset(res, 0, static_cast<size_t>(res_bytes));
+    results_init(res, res_bytes, req, kLiveSlots, 1);
+    uint64_t state = 0x2545F4914F6CDD1Dull;
+    const auto uniform = [&state]() {  // xorshift64*, from -0.5 to 0.5
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        return static_cast<double>((state * 2685821657736338717ull) >> 11) / 9007199254740992.0 - 0.5;
+    };
+    std::vector<double> past;  // the reference written so far, for the response 37 frames later
+    constexpr uint64_t kLag = 37;
+    // n frames of both inputs in packets of 480, a millisecond apart: the reference uniform from -0.5 to 0.5, the
+    // response half of it 37 frames later plus uniform noise of the given width; `over` sets one reference frame (its
+    // index in this call) to 0.9995 FS and the response 37 frames after it out of line with it
+    const auto write = [&](uint64_t n, double noise, int64_t over) {
+        std::vector<float> packet(2 * 480);
+        for (uint64_t done = 0; done < n;) {
+            const uint32_t k = static_cast<uint32_t>(std::min<uint64_t>(480, n - done));
+            for (uint32_t f = 0; f < k; ++f) {
+                const int64_t j = static_cast<int64_t>(done + f);
+                double xv = uniform();
+                if (j == over) xv = 0.9995;
+                past.push_back(xv);
+                const size_t m = past.size() - 1;
+                double yv = m >= kLag ? 0.5 * past[m - kLag] : 0.0;
+                if (over >= 0 && j == over + static_cast<int64_t>(kLag)) yv = -0.3;
+                if (noise > 0.0) yv += noise * uniform();
+                packet[2 * f] = static_cast<float>(yv);
+                packet[2 * f + 1] = static_cast<float>(xv);
+            }
+            ring_write(&in.v.ring, packet.data(), k);
+            done += k;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
+    // a gap of n frames as the capture thread records one: its record first, then its zeros, which are not data, in
+    // packets of 480 frames as the stream's largest write
+    const auto gap = [&](uint32_t n) {
+        BlockRecord rec = {};
+        rec.first_index = ring_write_count(&in.v.ring);
+        rec.frames = n;
+        rec.flags = BLK_GAP;
+        blocks_append(&in.v.blocks, &rec);
+        const std::vector<float> zeros(2 * 480, 0.0f);
+        for (uint32_t done = 0; done < n; done += 480)
+            ring_write(&in.v.ring, zeros.data(), std::min<uint32_t>(480, n - done));
+        past.insert(past.end(), n, 0.0);  // the response after the gap answers these zeros for 37 frames
+    };
+    FraSettings cfg = {};
+    cfg.low_hz = 100.0;
+    cfg.high_hz = 10000.0;
+    cfg.dwell_s = 0.02;  // 960 frames: segments of 1024, bins 46.875 Hz apart
+    cfg.response = 0;
+    cfg.reference = 1;
+    cfg.delay_s = static_cast<double>(kLag) / kFs;
+    std::vector<float> vals(static_cast<size_t>(kXRows) * kXMaxBins);
+    ResultBuffer hdr;
+    XResponseResultInfo info{};
+    const auto read = [&]() {
+        const uint64_t number = results_read(res, kXResponseSlot, &hdr, vals.data(), vals.size());
+        std::memcpy(&info, reinterpret_cast<const uint8_t*>(&hdr) + 152, sizeof(info));
+        return number;
+    };
+    // the run started, the data written after its reader's first look, half a second for its results, then stopped
+    const auto run_on = [&](FraRun& run, const std::function<void()>& data) {
+        run.results = res;
+        const char* why = fra_start_free(run, cfg, in.v);
+        check_fra_text("  start", why == nullptr ? "(no refusal)" : why, "(no refusal)");
+        if (why != nullptr) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        data();
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        fra_cancel(run, nullptr);
+        for (int k = 0; k < 500 && fra_active(run); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        fra_poll(run, nullptr, res);
+        return true;
+    };
+    // the largest error of the gains (dB) and phases (degrees) of H1 and H2 against -6.0206 dB and 0, and the largest
+    // 1 - coherence, over the published bins
+    const auto worst = [&](double* gain_db, double* phase_deg, double* coherence) {
+        const uint32_t p = hdr.points;
+        *gain_db = *phase_deg = *coherence = p > 0 ? 0.0 : 1e9;
+        for (uint32_t c = 0; c < p; ++c) {
+            for (const uint32_t row : {1u, 3u})
+                *gain_db = std::max(*gain_db, std::fabs(vals[size_t{row} * p + c] - 20.0 * std::log10(0.5)));
+            for (const uint32_t row : {2u, 4u})
+                *phase_deg = std::max(*phase_deg, std::fabs(static_cast<double>(vals[size_t{row} * p + c])));
+            *coherence = std::max(*coherence, 1.0 - vals[5 * size_t{p} + c]);
+        }
+    };
+    double g = 0.0, ph = 0.0, co = 0.0;
+    // 1. clean data: about 2 s, some 185 segments
+    {
+        FraRun run;
+        if (run_on(run, [&] { write(96000, 0.0, -1); })) {
+            const uint64_t number = read();
+            check("  clean: stopped complete (1 = yes)", run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+            check_fra_text("  clean: the run's end", run.message, "Averaging stopped.");
+            check("  clean: a result of the run in the slot (1 = kind 15, run's ID, complete)",
+                  number > 0 && hdr.kind == RES_XRESPONSE && info.run_id == run.id && (hdr.flags & RESF_COMPLETE)
+                      ? 1.0 : 0.0, 1.0, 0.0);
+            check("  clean: segment 1024 frames", hdr.nfft, 1024.0, 0.0);
+            check("  clean: hop 512 frames", hdr.hop, 512.0, 0.0);
+            check("  clean: first bin ceil(100 / 46.875)", info.first_bin, 3.0, 0.0);
+            check("  clean: bins floor(10000 / 46.875) - 3 + 1", hdr.points, 211.0, 0.0);
+            check("  clean: the first bin's frequency (Hz)", hdr.points > 0 ? vals[0] : -1.0, 140.625, 0.0);
+            check("  clean: the delay taken out (frames)", info.delay_frames, 37.0, 1e-9);
+            check("  clean: many segments averaged (1 = more than 150)", info.segments > 150 ? 1.0 : 0.0, 1.0, 0.0);
+            const double m = static_cast<double>(info.segments);
+            check("  clean: equivalent count against m / (1 + (1 - 1/m) / 18), Eq. 578", info.equivalent,
+                  m / (1.0 + (1.0 - 1.0 / m) / 18.0), 1e-9 * m);
+            check("  clean: breaks", static_cast<double>(info.breaks), 0.0, 0.0);
+            check("  clean: segments left out", static_cast<double>(info.rejected), 0.0, 0.0);
+            check("  clean: frames missed", static_cast<double>(info.missed), 0.0, 0.0);
+            worst(&g, &ph, &co);
+            check("  clean: H1 and H2 gains against 20 log10 0.5 (largest error, dB)", g, 0.0, 1e-4);
+            check("  clean: H1 and H2 phases against 0 (largest, degrees)", ph, 0.0, 1e-4);
+            check("  clean: largest 1 - coherence", co, 0.0, 1e-6);
+            double snr_low = 1e9;
+            for (uint32_t c = 0; c < hdr.points; ++c)
+                snr_low = std::min(snr_low, double{vals[6 * size_t{hdr.points} + c]});
+            check("  clean: lowest SNR (1 = at least 120 dB: no noise)", snr_low >= 120.0 ? 1.0 : 0.0, 1.0, 0.0);
+        }
+    }
+    // 2. a gap of 0.1 s between two stretches of 1 s, and an overloaded reference frame in the second
+    {
+        FraRun run;
+        if (run_on(run, [&] {
+                write(48000, 0.0, -1);
+                gap(4800);
+                write(48000, 0.0, 20000);
+            })) {
+            const uint64_t number = read();
+            check("  gap and overload: stopped complete with a result (1 = yes)",
+                  run.state.load() == FRA_COMPLETE && number > 0 && info.run_id == run.id ? 1.0 : 0.0, 1.0, 0.0);
+            check("  gap and overload: breaks", static_cast<double>(info.breaks), 1.0, 0.0);
+            check("  gap and overload: segments left out (the frame lies in two)", static_cast<double>(info.rejected),
+                  2.0, 0.0);
+            // three runs of segments half a segment apart: D = m + 2 (m - 3) / 36 (Eq. 578 for each run, summed)
+            const double m = static_cast<double>(info.segments);
+            check("  gap and overload: equivalent count against m^2 / (m + (m - 3) / 18)", info.equivalent,
+                  m * m / (m + (m - 3.0) / 18.0), 1e-9 * m);
+            worst(&g, &ph, &co);
+            check("  gap and overload: H1 and H2 gains against 20 log10 0.5 (largest error, dB)", g, 0.0, 1e-4);
+            check("  gap and overload: largest 1 - coherence (the frame out of line left out)", co, 0.0, 1e-6);
+        }
+    }
+    // 3. noise on the response, uniform from -0.25 to 0.25 against the signal 0.5 x, uniform from -0.25 to 0.25: equal
+    // powers, S / N = 1, so the SNR row reads 10 log10 M on average (Eq. 575, M gamma^2 / (1 - gamma^2) with
+    // gamma^2 = S / (S + N) = 1/2)
+    {
+        FraRun run;
+        if (run_on(run, [&] { write(96000, 0.5, -1); })) {
+            read();
+            double mean_db = 0.0;
+            for (uint32_t c = 0; c < hdr.points; ++c) mean_db += vals[6 * size_t{hdr.points} + c];
+            mean_db /= std::max(1u, hdr.points);
+            std::printf("  (noise: %llu segments, equivalent %.2f; mean SNR over %u bins %.3f dB)\n",
+                        static_cast<unsigned long long>(info.segments), info.equivalent, hdr.points, mean_db);
+            check("  noise S/N = 1: mean SNR over the bins against 10 log10 M (dB)", mean_db,
+                  10.0 * std::log10(info.equivalent), 0.3);
+        }
+    }
+    // 4. an input that delivers nothing: the run fails after 3 s, its result (no segment) in the slot
+    {
+        FraRun run;
+        run.results = res;
+        const char* why = fra_start_free(run, cfg, in.v);
+        check_fra_text("  stalled input: start", why == nullptr ? "(no refusal)" : why, "(no refusal)");
+        for (int k = 0; k < 600 && fra_active(run); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        fra_poll(run, nullptr, res);
+        const uint64_t number = read();
+        check("  stalled input: failed (1 = yes)", run.state.load() == FRA_FAILED ? 1.0 : 0.0, 1.0, 0.0);
+        check_fra_text("  stalled input: the run's end", run.message, "The input stopped: the average so far is kept.");
+        check("  stalled input: its result in the slot, no bins (1 = yes)",
+              number > 0 && info.run_id == run.id && hdr.points == 0 && (hdr.flags & RESF_PARTIAL) ? 1.0 : 0.0, 1.0,
+              0.0);
+    }
+    // 5. the refusals
+    {
+        FraRun run;
+        FraSettings c = cfg;
+        c.reference = -1;
+        check_fra_text("  no reference input", fra_start_free(run, c, in.v),
+                       "No output ticked: choose a reference input.");
+        c = cfg;
+        c.dwell_s = 6.0;  // 288000 frames
+        check_fra_text("  a dwell of 6 s at 48 kHz", fra_start_free(run, c, in.v),
+                       "Dwell too long: segments hold at most 262144 frames.");
+        c = cfg;
+        c.dwell_s = 0.001;  // 64 frames, bins 750 Hz apart
+        c.high_hz = 110.0;
+        check_fra_text("  100 to 110 Hz with bins 750 Hz apart", fra_start_free(run, c, in.v),
+                       "No FFT bin between Start and Stop: lengthen the dwell.");
+        c = cfg;
+        c.delay_s = 0.5;  // 24000 frames against segments of 1024
+        check_fra_text("  a delay of 0.5 s against segments of 1024 frames", fra_start_free(run, c, in.v),
+                       "Delay: from 0 to below a segment's length.");
+        c.delay_s = -0.001;
+        check_fra_text("  a delay of -1 ms", fra_start_free(run, c, in.v),
+                       "Delay: from 0 to below a segment's length.");
+        c = cfg;
+        c.reference = 0;
+        check_fra_text("  the reference input = the response input", fra_start_free(run, c, in.v),
+                       "Choose two different inputs.");
+        check("  refused starts leave the run idle (1 = yes)", run.state.load() == FRA_IDLE ? 1.0 : 0.0, 1.0, 0.0);
+    }
+    ::operator delete(res, std::align_val_t(4096));
+}
+
 // The excitation beyond the analysis band and the unity path's impulse (fra_impulse_review.md, finding 1, options B
 // and D): the band played for given margins (fra_excitation_band); the unity path's impulse of a sweep and of a period
 // against the division of the reference by itself, which it must equal, against a device 0.5 x[n - 137], whose
@@ -6615,6 +6920,8 @@ int main() {
     check_fra_replies();
     check_fra_alignment();
     check_external_after_align();
+    check_cross_spectrum_runs();
+    check_fra_free_run();
     check_excitation_band_and_unity();
     check_fra_dwell_per_point();
     check_refine();

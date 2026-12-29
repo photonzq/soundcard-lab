@@ -30,6 +30,22 @@ bool xspec_init(XSpectrum* s, const WelchConfig* cfg) {
         return false;
     }
     for (uint32_t i = 0; i < n; ++i) s->sum_w2 += s->window[i] * s->window[i];
+    // rho(j hop) = OC(j hop)^2 for the hops at which two segments overlap, OC(d) = sum_n w[n] w[n + d] / sum_n w[n]^2
+    // over the n where both lie in the segment (spectrum.h, the equivalent count; Heinzel's Eq. 27, p. 19, cited in
+    // spectrum.cpp as [H]); their running sums for xspec_equivalent
+    s->rho_terms = (n - 1) / cfg->hop;
+    s->rho_prefix = static_cast<double*>(std::calloc(s->rho_terms + 1, sizeof(double)));
+    if (!s->rho_prefix) {
+        xspec_free(s);
+        return false;
+    }
+    for (uint32_t j = 1; j <= s->rho_terms; ++j) {
+        const uint32_t d = j * cfg->hop;
+        double c = 0.0;
+        for (uint32_t i = 0; i + d < n; ++i) c += s->window[i] * s->window[i + d];
+        const double oc = c / s->sum_w2;
+        s->rho_prefix[j] = s->rho_prefix[j - 1] + oc * oc;
+    }
     return true;
 }
 
@@ -45,6 +61,7 @@ void xspec_free(XSpectrum* s) {
     std::free(s->gxx);
     std::free(s->gyy);
     std::free(s->gxy);
+    std::free(s->rho_prefix);
     std::memset(s, 0, sizeof(*s));
 }
 
@@ -56,6 +73,25 @@ void xspec_clear(XSpectrum* s) {
     s->segments = 0;
     s->fill = 0;
     s->have_index = false;
+    s->have_over = false;
+    s->rejected = 0;
+    s->run_len = 0;
+    s->have_last = false;
+    s->eq_den = 0.0;
+    s->first_start = 0;
+}
+
+void xspec_break(XSpectrum* s) {
+    s->fill = 0;
+    s->have_index = false;
+    s->run_len = 0;
+    s->have_last = false;
+}
+
+double xspec_equivalent(const XSpectrum* s) {
+    if (!(s->eq_den > 0.0)) return 0.0;
+    const double m = static_cast<double>(s->segments);
+    return m * m / s->eq_den;
 }
 
 // One segment: its own mean removed when asked, windowed and transformed, as spectrum.cpp's process_segment does
@@ -107,10 +143,35 @@ uint32_t xspec_feed(XSpectrum* s, const float* x, uint32_t x_stride, const float
     const bool full = s->cfg.average == AVG_LINEAR && s->cfg.average_count > 0;
     uint32_t done = 0;
     for (uint64_t i = 0; i < n; ++i) {
-        s->xseg[s->fill] = x[i * x_stride];
-        s->yseg[s->fill] = y[i * y_stride];
+        const float xv = x[i * x_stride], yv = y[i * y_stride];
+        if (s->over > 0.0 && (std::fabs(xv) >= s->over || std::fabs(yv) >= s->over)) {
+            s->have_over = true;
+            s->last_over = first_index + i;
+        }
+        s->xseg[s->fill] = xv;
+        s->yseg[s->fill] = yv;
         if (++s->fill == N) {
-            if (!(full && s->segments >= s->cfg.average_count)) {
+            const uint64_t start = first_index + i + 1 - N;  // the segment's first frame
+            if (s->have_over && s->last_over >= start) {
+                // left out: an input reached the overload level inside it; the run of segments a hop apart ends
+                ++s->rejected;
+                s->run_len = 0;
+                s->have_last = false;
+            } else if (!(full && s->segments >= s->cfg.average_count)) {
+                // the equivalent count's denominator (xspec_equivalent): a segment a hop after the last adds
+                // 1 + 2 sum_{j=1}^{min(r, terms)} rho(j hop) to D, r the run's segments so far, which raises the run's
+                // r + 2 sum_{j=1}^{r-1} (r - j) rho(j hop) to that of r + 1 segments; another starts a run, adding 1
+                if (s->have_last && start == s->last_start + s->cfg.hop) {
+                    const uint64_t m = s->run_len < s->rho_terms ? s->run_len : s->rho_terms;
+                    s->eq_den += 1.0 + 2.0 * s->rho_prefix[m];
+                    ++s->run_len;
+                } else {
+                    s->eq_den += 1.0;
+                    s->run_len = 1;
+                }
+                if (s->segments == 0) s->first_start = start;
+                s->last_start = start;
+                s->have_last = true;
                 process_segment(s);
                 ++done;
             }

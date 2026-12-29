@@ -167,15 +167,25 @@ int main() {
     F(CorrResultInfo, center); F(CorrResultInfo, estimator); F(CorrResultInfo, state); F(CorrResultInfo, offset_source);
     F(CorrResultInfo, max_entries); F(CorrResultInfo, reserved);
     end();
+    begin("XResponseResultInfo", sizeof(XResponseResultInfo));
+    F(XResponseResultInfo, run_id); F(XResponseResultInfo, segments); F(XResponseResultInfo, rejected);
+    F(XResponseResultInfo, breaks); F(XResponseResultInfo, missed); F(XResponseResultInfo, equivalent);
+    F(XResponseResultInfo, delay_frames); F(XResponseResultInfo, tau_w_s); F(XResponseResultInfo, nfft);
+    F(XResponseResultInfo, hop); F(XResponseResultInfo, mode); F(XResponseResultInfo, response_channel);
+    F(XResponseResultInfo, reference_channel); F(XResponseResultInfo, first_bin); F(XResponseResultInfo, hits);
+    F(XResponseResultInfo, low_hz); F(XResponseResultInfo, high_hz); F(XResponseResultInfo, reserved);
+    end();
     std::printf(",\n  \"constants\": {\"layout_version\": %u, \"directory_version\": %u, \"command_version\": %u, "
                 "\"max_streams\": %u, \"sample_type_float32\": %u, \"results_version\": %u, \"max_result_slots\": %u, "
                 "\"results_header_bytes\": %llu, \"result_buffer_header_bytes\": %llu, \"meter_columns\": %u, "
                 "\"harmonics_slot\": %u, \"harmonics_columns\": %u, \"zoom_slot\": %u, \"zoom_values\": %u, "
-                "\"corr_slot\": %u, \"corr_values\": %u, \"devices_version\": %u}",
+                "\"corr_slot\": %u, \"corr_values\": %u, \"xresponse_slot\": %u, \"xresponse_rows\": %u, "
+                "\"xresponse_bins\": %u, \"devices_version\": %u}",
                 kLayoutVersion, kDirectoryLayoutVersion, kCommandLayoutVersion, kMaxStreams, kSampleTypeFloat32,
                 kResultsLayoutVersion, kMaxResultSlots, static_cast<unsigned long long>(kResultsHeaderBytes),
                 static_cast<unsigned long long>(kResultBufferHeaderBytes), kMeterColumns, kHarmonicsSlot,
-                kHarmonicsColumns, kZoomSlot, kZoomValues, kCorrSlot, kCorrValues, kDeviceListVersion);
+                kHarmonicsColumns, kZoomSlot, kZoomValues, kCorrSlot, kCorrValues, kXResponseSlot, kXRows, kXMaxBins,
+                kDeviceListVersion);
     std::printf("\n}\n");
     return 0;
 }

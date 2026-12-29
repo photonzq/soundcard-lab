@@ -338,13 +338,14 @@ uint64_t live_take_lag(Live* L);
 
 // Results of a capture stream, including the completed FRA run, the input filter, the scope's persistence, the
 // harmonics of command 97 (slot 8, written by the command's handler, harmonics_command.h), the recording trigger, the
-// zoom spectrum (slot 12, written by the zoom's worker thread) and the correlation page's averager (slot 13).
-// kLiveSlots counts the slots requested below (0 to 13). kLockinColumns is the number of values in one row of the
+// zoom spectrum (slot 12, written by the zoom's worker thread), the correlation page's averager (slot 13) and the FRA's
+// external mode (slot 14, written by the FRA's worker and command thread). kLiveSlots counts the slots requested below
+// (0 to 14). kLockinColumns is the number of values in one row of the
 // lock-in snapshot, r[0] to r[15] in live.cpp's live_lockin_snapshot (interfaces.md, Section 16.3). In the requests,
 // slots whose values are 64-bit (the lock-in's doubles, the recording trigger's two doubles per record) count two
 // 32-bit units per value, and the persistence pictures, one byte per pixel, W H / 4 units per channel
 // (interfaces.md, Section 24.4); the spectrum slot has one row more than the channels for the cross-spectrum.
-constexpr uint32_t kLiveSlots = 14;
+constexpr uint32_t kLiveSlots = 15;
 constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls + kFastDemods + 1;  // and the fast ones, the controller
 constexpr uint32_t kLockinColumns = 16;
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
@@ -368,4 +369,6 @@ inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t
     out[kZoomSlot] = {RES_ZOOM, stream_slot, 1, kZoomValues, "zoom"};
     // the rows and their descriptors laid out flat (results_layout.h, RES_CORRELATION)
     out[kCorrSlot] = {RES_CORRELATION, stream_slot, 1, kCorrValues, "correlation"};
+    // the band's bins of the external mode's H1, H2, coherence and SNR (results_layout.h, RES_XRESPONSE)
+    out[kXResponseSlot] = {RES_XRESPONSE, stream_slot, kXRows, kXMaxBins, "xresponse"};
 }

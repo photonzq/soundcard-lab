@@ -49,6 +49,10 @@ struct FraSettings {
     // 0 to 4 each (fra_excitation_band). The analysis band stays low_hz to high_hz; the external trigger, whose
     // excitation the engine does not play, ignores them.
     double excite_below_oct = 0.0, excite_above_oct = 0.0;
+    // The external mode running free (framework_plan.md, Sections 176.9 and 176.10; fra_start_free): the response's
+    // delay behind the reference, seconds, taken out as whole frames by a delay line on the reference and the rest as a
+    // phase, so that each response segment meets the reference segment that excited it (plan Eq. 576).
+    double delay_s = 0.0;
 };
 
 // The generation and session of the input and output streams (StreamStatus): a stream reopened has another pair.
@@ -194,6 +198,11 @@ struct FraRun {
     FraPass pass;
     uint32_t passes = 0;
     uint32_t added = 0;
+    // The external mode running free (framework_plan.md, Sections 176.9 and 176.10; fra_start_free), set by its start
+    // and cleared by every other. Its result has a slot of its own (kXResponseSlot), which the worker alone writes: its
+    // last result goes in before the run's state changes, so fra_poll and fra_want publish nothing for it. A stop
+    // completes it with the average so far; `done` counts the segments averaged and `total` is 0, since it has no end.
+    bool xmode = false;
 };
 
 inline bool fra_active(const FraRun& run) {
@@ -243,6 +252,14 @@ const FraAlignment* fra_alignment_now(FraRun& run, const FraStreamKeys& keys);
 // Command thread: drop the alignment kept, and one a worker found and the command thread has not taken yet.
 void fra_alignment_forget(FraRun& run);
 const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews& input);
+// The external mode running free (framework_plan.md, Sections 176.9 and 176.10; interfaces.md, Section 13.14): nothing
+// is played; the reference input cfg.reference, delayed by cfg.delay_s, and the response input cfg.response are cut
+// into Hann segments of the power of two of frames at or above cfg.dwell_s (at most kXMaxSegment), half a segment
+// apart, and their cross-spectral averages (xspectrum.h) give H1, H2, the coherence and the SNR of Eq. 575 for the bins
+// from cfg.low_hz to cfg.high_hz, published into kXResponseSlot about every 0.25 s until the run is stopped. A break in
+// the input drops the segment being filled, a segment with an input at or above 0.999 FS is left out, and both are
+// counted; an input that delivers nothing for 3 s ends the run, its average kept.
+const char* fra_start_free(FraRun& run, const FraSettings& cfg, StreamViews& input);
 void fra_poll(FraRun& run, GenCommandQueue* queue, void* results);
 // Command thread, at each turn of its loop: a refinement pass the worker asked for (FraRun::pass_state 1) built as a
 // stepped sine of its frequencies in `staging` (which must be empty), through the filter of the FRA's slot in

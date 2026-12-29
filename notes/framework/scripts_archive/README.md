@@ -3958,6 +3958,7 @@ script, the numbers computed for the chapters, and their commits.
 | `external_mode/record_section176_9.py` | 176.9 at the end of Section 176 with its figures (as bytes), scripts and these rows, through a temporary index with HEAD's plan and index and this work's lines alone. | Historical |
 | `external_mode/section176_10.md` | The text of 176.10, the user's choices on a long free run (the continuous reader, a results slot of its own, 2^18 points as the longest segment); added at the end of Section 176 by `record_choices_176_10.py`. | Historical |
 | `external_mode/record_choices_176_10.py` | The user's choices on 176.9 as 176.10, through a temporary index with HEAD's plan and index and this work's lines alone. | Historical |
+| `external_mode/check_whole_frame_delays.py` | Counts the delays of 1 to 1999 whole frames at 44.1, 48, 96 and 192 kHz that come back below the whole frame once sent in seconds and multiplied by the rate, and how far below, which sizes the millionth of a frame that `fra_start_free` (`engine/src/fra_run.cpp`) allows; first run inline. | Printed counts |
 
 ## The third two-input estimate as built (`hr_estimator/`, plan Section 175)
 

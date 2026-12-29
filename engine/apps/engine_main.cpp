@@ -190,7 +190,10 @@ static constexpr char kFraRecording[] = "Recording the response.";
 static constexpr char kFraStepping[] = "Measuring stepped sine.";
 static constexpr char kFraRefining[] = "Refining the stepped sine.";  // a refinement pass (plan Section 108.10)
 static constexpr char kFraAnalyzing[] = "Computing the impulse response.";
-static_assert(sizeof(kFraWaitTrigger) <= sizeof(CommandRecord::reply) &&
+// the external mode running free (framework_plan.md, Section 176.9): nothing played, the two inputs averaged
+static constexpr char kFraAveraging[] = "Averaging the inputs.";
+static_assert(sizeof(kFraAveraging) <= sizeof(CommandRecord::reply) &&
+                  sizeof(kFraWaitTrigger) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraWaitExcitation) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraAligning) <= sizeof(CommandRecord::reply) &&
                   sizeof(kFraRecording) <= sizeof(CommandRecord::reply) &&
@@ -4718,11 +4721,20 @@ int main(int argc, char** argv) {
                 }
                 const auto excitation = swept ? static_cast<uint32_t>(r->args[6]) : 0u;
                 const bool external = excitation == 6;
-                if (!live_ready || (!external && rslot < 0)) {
+                // Command 70's iargs[1] bit 17: no output ticked, the external mode running free (framework_plan.md,
+                // Sections 176.8 to 176.10; interfaces.md, Section 13.14), which plays nothing and needs no output; its
+                // outputs mask must then be empty. args[6] is its delay from the reference to the response, seconds.
+                const bool free_run = !swept && ((static_cast<uint64_t>(r->iargs[1]) >> 17) & 1u) != 0;
+                if (free_run && (static_cast<uint64_t>(r->iargs[1]) >> 32) != 0) {
+                    fail(r, &status, 3, "Outputs given for a run without outputs.");
+                    break;
+                }
+                const bool no_output = external || free_run;
+                if (!live_ready || (!no_output && rslot < 0)) {
                     fail(r, &status, 1, "FRA needs input and output");
                     break;
                 }
-                if (in.end.load() >= 0 || (!external && !output_running())) {
+                if (in.end.load() >= 0 || (!no_output && !output_running())) {
                     fail(r, &status, 1, in.end.load() >= 0 ? "input device disconnected"
                                                            : "output device disconnected");
                     break;
@@ -4767,6 +4779,7 @@ int main(int argc, char** argv) {
                     cfg.excite_below_oct = static_cast<double>((packed >> 17) & 0x3FFu) / 100.0;
                     cfg.excite_above_oct = static_cast<double>((packed >> 27) & 0x3FFu) / 100.0;
                 }
+                if (free_run) cfg.delay_s = r->args[6];
                 const uint64_t search = rcfg.queue_frames + rs.buffer_frames + in.ws.buffer_frames +
                                         static_cast<uint64_t>(0.5 * fs_out);
                 auto& capture = host.slots[in.slot];
@@ -4782,7 +4795,8 @@ int main(int argc, char** argv) {
                 fra.keys = fra_keys();  // a stepped run without a reference input uses the alignment kept for these
                 fra_tie();
                 const char* why;
-                if (external) why = fra_start_external(fra, cfg, fra_in);
+                if (free_run) why = fra_start_free(fra, cfg, fra_in);
+                else if (external) why = fra_start_external(fra, cfg, fra_in);
                 else {
                     fra.refine_next = refine_asked;
                     fra.auto_next = auto_asked;
@@ -4792,7 +4806,10 @@ int main(int argc, char** argv) {
                 }
                 if (why) {
                     // The reply names the cause in 63 characters; the console has what was asked and the streams.
-                    if (external)
+                    if (free_run)
+                        DETAIL("requested: external mode running free, %g to %g Hz, minimum dwell %g s, delay %g s",
+                               cfg.low_hz, cfg.high_hz, cfg.dwell_s, cfg.delay_s);
+                    else if (external)
                         DETAIL("requested: external trigger, %g to %g Hz, timeout %g s, tail %g s, trigger level %g FS",
                                cfg.low_hz, cfg.high_hz, cfg.sweep_s, cfg.tail_s, cfg.trigger_level);
                     else if (swept)
@@ -4822,7 +4839,8 @@ int main(int argc, char** argv) {
                 fra_owner = static_cast<int>(r->client);
                 r->results[0] = static_cast<double>(fra.id);
                 r->results[1] = fra.total;
-                reply(r, 0, external ? kFraWaitTrigger : swept ? kFraWaitExcitation : kFraAligning);
+                reply(r, 0, free_run ? kFraAveraging
+                                     : external ? kFraWaitTrigger : swept ? kFraWaitExcitation : kFraAligning);
                 break;
             }
             case CMD_FRA_ALIGN: {
@@ -4932,9 +4950,11 @@ int main(int argc, char** argv) {
                 r->results[3] = fra.total;
                 const bool external = fra.impulse_info.excitation == 6;
                 const bool swept = external || fra.impulse_info.sweep_s > 0;
+                // the external mode running free measures from its start, and its done counts the segments averaged
                 const char* message = phase == FRA_ALIGNING
                     ? (external ? kFraWaitTrigger : swept ? kFraWaitExcitation : kFraAligning)
-                    : phase == FRA_MEASURING ? (swept ? kFraRecording : fra.passes > 0 ? kFraRefining : kFraStepping)
+                    : phase == FRA_MEASURING
+                    ? (fra.xmode ? kFraAveraging : swept ? kFraRecording : fra.passes > 0 ? kFraRefining : kFraStepping)
                     : phase == FRA_ANALYZING ? kFraAnalyzing : fra.message;
                 reply(r, 0, message);
                 break;
