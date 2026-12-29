@@ -1370,24 +1370,44 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
     finish(run, FRA_FAILED, "External trigger timed out.");
 }
 
-// The external mode running free (framework_plan.md, Sections 176.9 and 176.10): what fra_start_free prepares and the
-// worker owns while it runs. Not copied: it holds the cross-spectrum's and the reader's memory.
-struct FreePlan {
+// The external mode (framework_plan.md, Sections 176.9 and 176.10): what fra_start_free, or fra_start_external for
+// more than one hit, prepares and the worker owns while it runs. Not copied: it holds the cross-spectrum's memory and,
+// running free, the reader's.
+struct XPlan {
     XSpectrum xs = {};
     bool xs_ready = false;
-    StreamReader reader = {};
+    StreamReader reader = {};  // running free only: the FRA's own reader of the input ring (stream_reader.h)
     bool reader_ready = false;
-    uint32_t channels = 0, response = 0, reference = 0;
-    uint64_t delay = 0;      // the delay's whole frames, taken out by the line below
-    double fraction = 0.0;   // the rest of the delay, below a frame, taken out as a phase (xspec_response)
-    std::vector<float> line; // the reference's last `delay` frames
-    std::vector<float> x, y; // a piece's pairs: the reference delayed and the response, for xspec_feed
-    std::vector<double> h1, h2, coherence;  // xspec_response's estimates for every bin
-    uint32_t first_bin = 0, points = 0;     // the band's bins
-    FreePlan() = default;
-    FreePlan(const FreePlan&) = delete;
-    FreePlan& operator=(const FreePlan&) = delete;
-    ~FreePlan() {
+    uint32_t mode = 1;  // which form: 1 running free (fra_start_free), 2 a record per hit (XResponseResultInfo::mode)
+    uint32_t channels = 0;              // the input stream's channels, interleaved in each frame
+    uint32_t response = 0, reference = 0;  // the response and reference inputs, zero-based
+    // Running free, the response's lag behind the reference (FraSettings::delay_s) in frames, split in two: `delay`,
+    // its whole frames, by which `line` holds the reference back, and `fraction`, the part of a frame left over, which
+    // xspec_response removes as a phase, multiplying each bin's H by e^(2 pi i f fraction / fs).
+    uint64_t delay = 0;
+    double fraction = 0.0;
+    std::vector<float> line;  // the reference's last `delay` frames, a ring: the delay line
+    // Running free: a piece's pairs of a delayed reference frame and a response frame, for xspec_feed. Per hit: a
+    // record's force and response, their offsets removed, before the windows.
+    std::vector<float> x, y;
+    std::vector<double> h1, h2, coherence;  // xspec_response's estimates for every bin, filled when publishing
+    uint32_t first_bin = 0, points = 0;     // the published bins: from first_bin, `points` of them, Start to Stop
+    // Per hit (fra_start_external with more than one hit):
+    uint32_t hits = 0;        // the hits to average before the run completes (FraSettings::hits)
+    // the time constant tau_w in seconds of the exponential window e^(-t / tau_w) that weights the response from the
+    // trigger on, so that a ringing response dies away within the record; it adds 1 / tau_w to every mode's decay rate
+    // (plan Eq. 577). 0: no window. FraSettings::tau_w_s explains it in full.
+    double tau_w_s = 0.0;
+    // a record's frames: `before` ahead of the trigger's crossing (0.1 s, as the single hit's), `tail` after it (the
+    // Decay tail); the crossing is frame `before` of the record
+    uint64_t before = 0, tail = 0;
+    // the two windows of a record, one weight per frame: wx on the force (force_window: 1 over the pulse, 0 away from
+    // it, to keep the noise before and after the hit out), wy on the response (the exponential window above)
+    std::vector<double> wx, wy;
+    XPlan() = default;
+    XPlan(const XPlan&) = delete;
+    XPlan& operator=(const XPlan&) = delete;
+    ~XPlan() {
         if (xs_ready) xspec_free(&xs);
         if (reader_ready) reader_free(&reader);
     }
@@ -1397,7 +1417,7 @@ struct FreePlan {
 // band's bins, with H1, H2, the coherence and the SNR of Eq. 575, and the counts of what the run met. No values until
 // a segment has been averaged; the coherence and the SNR from the second segment on, since one segment's coherence is 1
 // whatever the signals (xspectrum.h).
-void publish_free(const FraRun& run, FreePlan& p, uint64_t breaks, uint32_t flags) {
+void publish_x(const FraRun& run, XPlan& p, uint64_t breaks, uint32_t flags) {
     if (!run.results) return;
     const XSpectrum& s = p.xs;
     const uint64_t m = s.segments;
@@ -1420,11 +1440,12 @@ void publish_free(const FraRun& run, FreePlan& p, uint64_t breaks, uint32_t flag
     b->segments = m;
     b->window = s.cfg.window;
     b->average = s.cfg.average;
-    b->average_count = 0;
+    b->average_count = p.mode == 2 ? p.hits : 0u;
     b->scaling = 0;
-    // the Hann window's normalized equivalent noise bandwidth, N S2 / S1^2 = 1.5000 bins (Heinzel's report, [H] in
-    // spectrum.cpp, p. 31, Eq. 71; the definition is its Eq. 21, p. 14)
-    b->enbw_bins = 1.5;
+    // running free, the Hann window's normalized equivalent noise bandwidth, N S2 / S1^2 = 1.5000 bins (Heinzel's
+    // report, [H] in spectrum.cpp, p. 31, Eq. 71; the definition is its Eq. 21, p. 14); per hit the two inputs have
+    // windows of their own and the field has no single value
+    b->enbw_bins = p.mode == 2 ? kNaND : 1.5;
     b->nfft = s.cfg.nfft;
     b->hop = s.cfg.hop;
     b->equivalent_segments = equivalent;
@@ -1436,14 +1457,14 @@ void publish_free(const FraRun& run, FreePlan& p, uint64_t breaks, uint32_t flag
     info.missed = p.reader.missed_total;
     info.equivalent = equivalent;
     info.delay_frames = static_cast<double>(p.delay) + p.fraction;
-    info.tau_w_s = 0.0;
+    info.tau_w_s = p.mode == 2 ? p.tau_w_s : 0.0;
     info.nfft = s.cfg.nfft;
     info.hop = s.cfg.hop;
-    info.mode = 1;
+    info.mode = p.mode;
     info.response_channel = p.response;
     info.reference_channel = static_cast<int32_t>(p.reference);
     info.first_bin = p.first_bin;
-    info.hits = 0;
+    info.hits = p.mode == 2 ? p.hits : 0u;
     info.low_hz = static_cast<float>(run.cfg.low_hz);
     info.high_hz = static_cast<float>(run.cfg.high_hz);
     std::memcpy(b->pad, &info, sizeof(info));
@@ -1488,7 +1509,7 @@ void publish_free(const FraRun& run, FreePlan& p, uint64_t breaks, uint32_t flag
 // delayed reference frame and a response frame goes to the cross-spectrum, a piece after a break starting a new
 // segment. The estimate goes into the slot about every 0.25 s while anything changed. A stop ends the run complete with
 // the average so far; an input that delivers nothing for 3 s ends it failed, the average kept.
-void run_free(FraRun& run, FreePlan& p) {
+void run_free(FraRun& run, XPlan& p) {
     XSpectrum& s = p.xs;
     // 0.25 s between results: the gateway's own poll of a running FRA (gateway/src/fra.cpp), so that each poll finds a
     // fresh one; the 4 ms poll of the reader and the 3 s after which an input that delivers nothing is taken as lost
@@ -1551,7 +1572,7 @@ void run_free(FraRun& run, FreePlan& p) {
             next_publish = now + kPublishEvery;
             if (m != shown_segments || s.rejected != shown_rejected || breaks != shown_breaks ||
                 p.reader.missed_total != shown_missed) {
-                publish_free(run, p, breaks, RESF_PARTIAL);
+                publish_x(run, p, breaks, RESF_PARTIAL);
                 shown_segments = m;
                 shown_rejected = s.rejected;
                 shown_breaks = breaks;
@@ -1571,9 +1592,167 @@ void run_free(FraRun& run, FreePlan& p) {
     }
     // the average so far is the run's result, in the slot before the state changes, so that a gateway that sees the
     // run end finds it there; a stop completes the run (the user's choice of Section 176.9: it runs until stopped)
-    publish_free(run, p, breaks, lost ? RESF_PARTIAL : RESF_COMPLETE);
+    publish_x(run, p, breaks, lost ? RESF_PARTIAL : RESF_COMPLETE);
     run.message = lost ? fit("The input stopped: the average so far is kept.") : fit("Averaging stopped.");
     run.state.store(lost ? FRA_FAILED : FRA_COMPLETE, std::memory_order_release);
+}
+
+// The force window of a hit's record and the test for a second hit (framework_plan.md, Section 176.3; the rule written
+// down at the build, Section 176.11). f[i] = s x[i] is the force in the trigger's direction s, its offset removed,
+// and c the crossing's frame, where f first reached `at`, the trigger level less the offset. The pulse's peak is the
+// largest f from c until f falls below `at` again, and its end e the first frame after the peak at which f is at most
+// a tenth of the peak; m = e - c, at least one frame. The window w is 1 from c - m to e + m, a half cosine over m
+// frames on either side and 0 beyond: m covers the pulse's rise before the crossing, which is shorter than its fall
+// after it whenever the crossing lies above a tenth of the peak, and once more beyond its end. A second hit is a frame
+// after the window, from e + 2 m on, at which f reaches `at` again; the function then returns false. A pulse that does
+// not fall to a tenth of its peak within the record leaves the window open, 1 at every frame, and no second hit is
+// looked for.
+bool force_window(const float* x, uint64_t n, uint64_t c, double s, double at, double* w) {
+    uint64_t i = c, top = c;
+    double peak = s * x[c];
+    while (i < n && s * x[i] >= at) {
+        if (s * x[i] > peak) {
+            peak = s * x[i];
+            top = i;
+        }
+        ++i;
+    }
+    uint64_t e = top;
+    while (e < n && s * x[e] > 0.1 * peak) ++e;
+    if (e >= n) {
+        std::fill(w, w + n, 1.0);
+        return true;
+    }
+    const double m = static_cast<double>(std::max<uint64_t>(1, e - c));
+    const double rise = static_cast<double>(c) - 2.0 * m, flat = static_cast<double>(c) - m;
+    const double fall = static_cast<double>(e) + m, end = static_cast<double>(e) + 2.0 * m;
+    for (i = 0; i < n; ++i) {
+        const double t = static_cast<double>(i);
+        if (t <= rise || t >= end) w[i] = 0.0;
+        else if (t < flat) w[i] = 0.5 - 0.5 * std::cos(kPi * (t - rise) / m);
+        else if (t <= fall) w[i] = 1.0;
+        else w[i] = 0.5 + 0.5 * std::cos(kPi * (t - fall) / m);
+    }
+    for (i = e + 2 * static_cast<uint64_t>(m); i < n; ++i)
+        if (s * x[i] >= at) return false;
+    return true;
+}
+
+// A hit's record of n frames, the crossing `before` frames in, into the cross-spectrum (run_hits); false, nothing
+// averaged, if an input reaches 0.999 FS in it or the force holds a second hit. Each input's offset is the mean of the
+// first half of the lead, where the pulse has not begun; the reference (the force) takes the force window, and the
+// response the exponential window e^(-(i - before) / tau) from the crossing on (none for tau 0), which scales nothing
+// at the hit (plan Section 176.6) and adds the decay rate 1 / tau_w to every mode (Eq. 577).
+bool take_record(XPlan& p, const std::vector<float>& rec, uint32_t channels, uint64_t n, double level, double tau,
+                 uint64_t first) {
+    const uint64_t before = p.before;
+    // 0.999 FS: the overload level of the free run, the spectrum and the correlation averager (plan Section 51.2)
+    for (uint64_t i = 0; i < n; ++i)
+        if (std::fabs(rec[i * channels + p.reference]) >= 0.999f || std::fabs(rec[i * channels + p.response]) >= 0.999f)
+            return false;
+    const uint64_t lead = std::max<uint64_t>(1, before / 2);
+    double mx = 0.0, my = 0.0;
+    for (uint64_t i = 0; i < lead; ++i) {
+        mx += rec[i * channels + p.reference];
+        my += rec[i * channels + p.response];
+    }
+    mx /= static_cast<double>(lead);
+    my /= static_cast<double>(lead);
+    for (uint64_t i = 0; i < n; ++i) {
+        p.x[i] = static_cast<float>(rec[i * channels + p.reference] - mx);
+        p.y[i] = static_cast<float>(rec[i * channels + p.response] - my);
+    }
+    // the trigger level on the force without its offset: s (raw) >= |level| is s (raw - mx) >= |level| - s mx; a level
+    // below the offset (the trigger meant for another offset) keeps a hair above 0
+    const double s = level > 0 ? 1.0 : -1.0;
+    const double at = std::max(std::fabs(level) - s * mx, 1e-9);
+    if (!force_window(p.x.data(), n, before, s, at, p.wx.data())) return false;
+    if (tau > 0.0)
+        for (uint64_t i = 0; i < n; ++i)
+            p.wy[i] = i < before ? 1.0 : std::exp(-static_cast<double>(i - before) / tau);
+    return xspec_add_record(&p.xs, p.x.data(), 1, p.y.data(), 1, static_cast<uint32_t>(n), p.wx.data(),
+                            tau > 0.0 ? p.wy.data() : nullptr, first);
+}
+
+// The External trigger averaged over hits (framework_plan.md, Sections 176.3 and 176.9; the user's choice a2 of Section
+// 176.8): the reference input, the force, is scanned for the Trigger level as run_external scans its trigger input,
+// armed by a frame on the other side first. Each hit's record, from `before` frames ahead of the crossing to the Decay
+// tail after it, goes into the cross-spectrum (take_record); a record that cannot be read, that overloads or that holds
+// a second hit is left out and counted, and the trigger is armed again after the record. A gap in the trigger input is
+// stepped over. The estimate goes into the slot after every hit. The run completes at the hits asked for; a stop keeps
+// the hits so far (none: cancelled); no hit within the Trigger timeout, which counts from the start and from each hit,
+// ends it, the hits so far kept.
+void run_hits(FraRun& run, const StreamViews& input, XPlan& p, double level, double wait_s) {
+    XSpectrum& s = p.xs;
+    const uint32_t channels = input.ring.channels;
+    const uint64_t before = p.before, n = p.before + p.tail;
+    // the trigger input scanned in chunks of rate / 100 frames, 10 ms, as run_external scans it
+    const uint64_t chunk = std::max(1u, run.rate / 100);
+    // the exponential window's time constant tau_w in frames, for take_record (0: no window on the response)
+    const double tau = p.tau_w_s * run.rate;
+    const auto wait = std::chrono::duration<double>(wait_s);
+    uint64_t cursor = ring_write_count(&input.ring);
+    bool armed = false;
+    std::vector<float> data, rec;
+    std::vector<BlockRecord> blocks;
+    auto deadline = Clock::now() + wait;
+    while (!stopped(run) && s.segments < p.hits) {
+        if (Clock::now() >= deadline) break;  // no hit within the Trigger timeout
+        if (ring_write_count(&input.ring) < cursor + chunk) {
+            std::this_thread::sleep_for(4ms);
+            continue;
+        }
+        if (!read_window(run, input, cursor, chunk, data, blocks)) {
+            // a gap, or frames overwritten, in the trigger input: stepped over to the newest frame and the trigger
+            // armed again; an input that delivers nothing ends the run at the timeout
+            cursor = std::max(cursor + chunk, ring_write_count(&input.ring));
+            armed = false;
+            continue;
+        }
+        uint64_t hit = UINT64_MAX;
+        for (uint64_t i = 0; i < chunk; ++i) {
+            const float value = data[i * channels + p.reference];
+            const bool crossed = level > 0 ? value >= level : value <= level;
+            if (!crossed) {
+                armed = true;
+                continue;
+            }
+            if (armed && cursor + i >= before) {
+                hit = cursor + i;
+                break;
+            }
+        }
+        if (hit == UINT64_MAX) {
+            cursor += chunk;
+            continue;
+        }
+        const uint64_t first = hit - before;
+        run.state.store(FRA_MEASURING, std::memory_order_release);
+        bool kept = read_window(run, input, first, n, rec, blocks);
+        if (stopped(run)) break;
+        if (kept) kept = take_record(p, rec, channels, n, level, tau, first);
+        if (!kept) ++s.rejected;
+        run.done.store(static_cast<uint32_t>(std::min<uint64_t>(s.segments, UINT32_MAX)), std::memory_order_relaxed);
+        publish_x(run, p, 0, RESF_PARTIAL);
+        run.state.store(FRA_ALIGNING, std::memory_order_release);
+        cursor = first + n;
+        armed = false;
+        deadline = Clock::now() + wait;
+    }
+    // the last result, in the slot before the state changes (run_free)
+    const uint64_t m = s.segments;
+    const bool all = m >= p.hits, halted = !all && stopped(run);
+    publish_x(run, p, 0, all || (halted && m > 0) ? RESF_COMPLETE : RESF_PARTIAL);
+    if (all) {
+        run.message = fit("Measurement complete.");
+        run.state.store(FRA_COMPLETE, std::memory_order_release);
+    } else if (halted) {
+        run.message = m > 0 ? fit("Averaging stopped.") : fit("Measurement cancelled.");
+        run.state.store(m > 0 ? FRA_COMPLETE : FRA_CANCELLED, std::memory_order_release);
+    } else {  // the Trigger timeout
+        run.message = m > 0 ? fit("Trigger timed out: the hits so far are kept.") : fit("External trigger timed out.");
+        run.state.store(FRA_FAILED, std::memory_order_release);
+    }
 }
 }
 
@@ -2205,6 +2384,93 @@ const char* fra_align_start(FraRun& run, const FraSettings& cfg, double seconds,
     return nullptr;
 }
 
+// The External trigger averaged over hits (framework_plan.md, Sections 176.3 and 176.9; the user's choice a2 of Section
+// 176.8), from fra_start_external once its own checks have passed: cfg.hits records, one per hit, each `before` frames
+// ahead of the crossing and `tail` after it, are averaged into H1, H2, the coherence and the SNR of Eq. 575, published
+// into kXResponseSlot after each hit (run_hits). The force comes from the reference input, which the average divides
+// by, so a reference input is needed; the trigger is looked for on it. Each record is padded with zeros to the power
+// of two at or above its frames, at most kXMaxSegment, the free run's longest segment, which sizes the slot.
+static const char* start_hits(FraRun& run, const FraSettings& cfg, StreamViews& input, uint64_t before,
+                              uint64_t tail) {
+    const uint32_t fs = input.hdr->sample_rate;
+    if (cfg.reference < 0) return fit("Averaging hits needs a reference input.");
+    if (!(cfg.tau_w_s >= 0.0 && cfg.tau_w_s <= 1e6)) return fit("Window time constant: 0 s or more.");
+    const uint64_t n = before + tail;
+    if (n > kXMaxSegment) return fit("Decay tail too long to average hits.");
+    uint32_t nfft = 4;
+    while (nfft < n) nfft *= 2;
+    const double per_bin = static_cast<double>(fs) / nfft;
+    const auto first_bin = static_cast<uint32_t>(std::ceil(cfg.low_hz / per_bin));
+    const auto last_bin = std::min(nfft / 2, static_cast<uint32_t>(std::floor(cfg.high_hz / per_bin)));
+    if (last_bin < first_bin) return fit("No FFT bin between Start and Stop.");
+    std::unique_ptr<XPlan> plan(new (std::nothrow) XPlan);
+    if (!plan) return fit("No memory for the records.");
+    XPlan& p = *plan;
+    p.mode = 2;
+    p.channels = input.ring.channels;
+    p.response = static_cast<uint32_t>(cfg.response);
+    p.reference = static_cast<uint32_t>(cfg.reference);
+    p.first_bin = first_bin;
+    p.points = last_bin - first_bin + 1;
+    p.hits = cfg.hits;
+    p.tau_w_s = cfg.tau_w_s;
+    p.before = before;
+    p.tail = tail;
+    // one segment per record: the hop a whole transform, the windows the record's own (xspec_add_record)
+    WelchConfig wc = {};
+    wc.nfft = nfft;
+    wc.hop = nfft;
+    wc.channels = 2;
+    wc.window = WIN_RECT;
+    wc.sample_rate = fs;
+    wc.average = AVG_LINEAR;
+    p.xs_ready = xspec_init(&p.xs, &wc);
+    if (!p.xs_ready) return fit("No memory for the records.");
+    try {
+        const size_t bins = nfft / 2 + 1;
+        p.x.resize(n);
+        p.y.resize(n);
+        p.wx.resize(n);
+        p.wy.resize(n);
+        p.h1.resize(2 * bins);
+        p.h2.resize(2 * bins);
+        p.coherence.resize(bins);
+    } catch (const std::exception&) {
+        return fit("No memory for the records.");
+    }
+    ++run.id;
+    // the External trigger's info, so that the status reads as its (waiting for the trigger, recording)
+    run.impulse_info = {run.id, 0.0, cfg.low_hz, cfg.high_hz, 0.0, cfg.tail_s, 0, 0, 0,
+                        static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), 6,
+                        std::numeric_limits<double>::quiet_NaN(), 0, 0, static_cast<float>(cfg.low_hz),
+                        static_cast<float>(cfg.high_hz)};
+    clear_run_outputs(run);
+    run.excitation.clear();  // none: the hammer is the excitation
+    run.xmode = true;        // its result in kXResponseSlot, which the worker writes (FraRun::xmode)
+    run.cfg = cfg;
+    run.info = {};
+    run.info.run_id = run.id;
+    run.rate = fs;
+    run.total = cfg.hits;  // done counts the hits averaged
+    run.done.store(0, std::memory_order_relaxed);
+    run.stop.store(false, std::memory_order_relaxed);
+    run.state.store(FRA_ALIGNING, std::memory_order_release);
+    try {
+        run.worker = std::thread([&run, &input, held = std::move(plan), level = cfg.trigger_level,
+                                  wait = cfg.sweep_s] {
+            try {
+                run_hits(run, input, *held, level, wait);
+            } catch (const std::exception&) {
+                finish(run, FRA_FAILED, "Could not process the data.");
+            }
+        });
+    } catch (const std::exception&) {
+        finish(run, FRA_FAILED, "Could not start the run.");
+        return run.message;
+    }
+    return nullptr;
+}
+
 const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews& input) {
     const uint32_t fs = input.hdr->sample_rate;
     if (!(cfg.sweep_s > 0 && cfg.sweep_s <= 1e9)) return fit("Trigger timeout: above 0 s.");
@@ -2222,6 +2488,8 @@ const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews&
     const uint64_t before = fs / 10, tail = static_cast<uint64_t>(std::llround(cfg.tail_s * fs));
     if (before + tail > kImpulseMaxFrames || before + tail > input.ring.capacity - input.hdr->largest_write_frames)
         return fit("Tail too long for the buffers.");
+    // more than one hit: averaged per FFT bin, the external mode's per-hit form (start_hits)
+    if (cfg.hits >= 2) return start_hits(run, cfg, input, before, tail);
     ++run.id;
     run.impulse_info = {run.id, 0.0, cfg.low_hz, cfg.high_hz, 0.0, cfg.tail_s, 0, 0, 0,
                         static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), 6,
@@ -2278,9 +2546,9 @@ const char* fra_start_free(FraRun& run, const FraSettings& cfg, StreamViews& inp
     if (!(cfg.delay_s >= 0.0 && std::floor(delay + 1e-6) < nfft))
         return fit("Delay: from 0 to below a segment's length.");
 
-    std::unique_ptr<FreePlan> plan(new (std::nothrow) FreePlan);
+    std::unique_ptr<XPlan> plan(new (std::nothrow) XPlan);
     if (!plan) return fit("No memory for the segments.");
-    FreePlan& p = *plan;
+    XPlan& p = *plan;
     p.channels = input.ring.channels;
     p.response = static_cast<uint32_t>(cfg.response);
     p.reference = static_cast<uint32_t>(cfg.reference);

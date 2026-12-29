@@ -4780,6 +4780,14 @@ int main(int argc, char** argv) {
                     cfg.excite_above_oct = static_cast<double>((packed >> 27) & 0x3FFu) / 100.0;
                 }
                 if (free_run) cfg.delay_s = r->args[6];
+                // The External trigger averaged over hits (framework_plan.md, Sections 176.3 and 176.9): command 73's
+                // iargs[0] bits 37 to 52, the hits to average (0 or 1: the single hit and its impulse, which a gateway
+                // that does not know the field sends), and args[7], in place of the sweep's order, the exponential
+                // window's time constant on the response in seconds (0: none; FraSettings::tau_w_s says what it does).
+                if (external) {
+                    cfg.hits = static_cast<uint32_t>((static_cast<uint64_t>(r->iargs[0]) >> 37) & 0xFFFFu);
+                    cfg.tau_w_s = r->args[7];
+                }
                 const uint64_t search = rcfg.queue_frames + rs.buffer_frames + in.ws.buffer_frames +
                                         static_cast<uint64_t>(0.5 * fs_out);
                 auto& capture = host.slots[in.slot];
@@ -4810,8 +4818,9 @@ int main(int argc, char** argv) {
                         DETAIL("requested: external mode running free, %g to %g Hz, minimum dwell %g s, delay %g s",
                                cfg.low_hz, cfg.high_hz, cfg.dwell_s, cfg.delay_s);
                     else if (external)
-                        DETAIL("requested: external trigger, %g to %g Hz, timeout %g s, tail %g s, trigger level %g FS",
-                               cfg.low_hz, cfg.high_hz, cfg.sweep_s, cfg.tail_s, cfg.trigger_level);
+                        DETAIL("requested: external trigger, %g to %g Hz, timeout %g s, tail %g s, trigger level %g "
+                               "FS, %u hits, window time constant %g s", cfg.low_hz, cfg.high_hz, cfg.sweep_s,
+                               cfg.tail_s, cfg.trigger_level, cfg.hits, cfg.tau_w_s);
                     else if (swept)
                         DETAIL("requested: excitation %u, %g to %g Hz, %g dBFS %s, sweep %g s, tail %g s, order %u, "
                                "%lld periods averaged, margins %g and %g octaves", excitation, cfg.low_hz,
@@ -4950,11 +4959,14 @@ int main(int argc, char** argv) {
                 r->results[3] = fra.total;
                 const bool external = fra.impulse_info.excitation == 6;
                 const bool swept = external || fra.impulse_info.sweep_s > 0;
-                // the external mode running free measures from its start, and its done counts the segments averaged
+                // the external mode running free measures from its start, and its done counts the segments averaged;
+                // averaged hits read as the External trigger's, waiting for each hit and recording it, done counting
+                // the hits averaged
                 const char* message = phase == FRA_ALIGNING
                     ? (external ? kFraWaitTrigger : swept ? kFraWaitExcitation : kFraAligning)
                     : phase == FRA_MEASURING
-                    ? (fra.xmode ? kFraAveraging : swept ? kFraRecording : fra.passes > 0 ? kFraRefining : kFraStepping)
+                    ? (fra.xmode && !external ? kFraAveraging
+                                              : swept ? kFraRecording : fra.passes > 0 ? kFraRefining : kFraStepping)
                     : phase == FRA_ANALYZING ? kFraAnalyzing : fra.message;
                 reply(r, 0, message);
                 break;

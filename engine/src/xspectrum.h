@@ -99,6 +99,15 @@ double xspec_equivalent(const XSpectrum* s);
 uint32_t xspec_feed(XSpectrum* s, const float* x, uint32_t x_stride, const float* y, uint32_t y_stride, uint64_t n,
                     uint64_t first_index);
 
+// One record of n <= nfft frames of each input as a segment of its own (the FRA's per-hit form, framework_plan.md,
+// Sections 176.3 and 176.9): x[i * x_stride] weighted by wx[i] and y[i * y_stride] by wy[i] (n values each; null: no
+// window), padded with zeros to nfft, transformed and averaged. The configured window and mean removal are not applied
+// (the caller removes the inputs' offsets), and the record counts as independent of the others in the equivalent
+// count. first_index: the record's first frame (first_start, last_start). False, nothing averaged, if n is 0 or above
+// nfft.
+bool xspec_add_record(XSpectrum* s, const float* x, uint32_t x_stride, const float* y, uint32_t y_stride, uint32_t n,
+                      const double* wx, const double* wy, uint64_t first_index);
+
 inline uint32_t xspec_bins(const XSpectrum* s) { return s->cfg.nfft / 2 + 1; }
 
 // Per bin: H1 (re, im pairs, 2 * bins values), H2 (same), the coherence, and the one-sided power spectral densities

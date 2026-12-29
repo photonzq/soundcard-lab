@@ -107,10 +107,9 @@ static void transform(XSpectrum* s, const float* seg, double* out) {
     fft_reald_forward(s->fft, s->buf, out, s->work);
 }
 
-static void process_segment(XSpectrum* s) {
-    const uint32_t n = s->cfg.nfft, bins = n / 2 + 1;
-    transform(s, s->xseg, s->xs);
-    transform(s, s->yseg, s->ys);
+// The spectra in xs and ys folded into the averages.
+static void accumulate(XSpectrum* s) {
+    const uint32_t bins = s->cfg.nfft / 2 + 1;
     // The running mean, then the exponential mean of time constant average_count segments (derived in spectrum.cpp,
     // process_segment).
     double w = 1.0 / static_cast<double>(s->segments + 1);
@@ -132,6 +131,35 @@ static void process_segment(XSpectrum* s) {
     }
     if (s->cfg.average == AVG_NONE) s->segments = 1;
     else ++s->segments;
+}
+
+static void process_segment(XSpectrum* s) {
+    transform(s, s->xseg, s->xs);
+    transform(s, s->yseg, s->ys);
+    accumulate(s);
+}
+
+bool xspec_add_record(XSpectrum* s, const float* x, uint32_t x_stride, const float* y, uint32_t y_stride, uint32_t n,
+                      const double* wx, const double* wy, uint64_t first_index) {
+    const uint32_t nfft = s->cfg.nfft;
+    if (n == 0 || n > nfft) return false;
+    // each input weighted by its own window and padded with zeros to the transform's length
+    for (uint32_t i = 0; i < n; ++i) s->buf[i] = x[size_t{i} * x_stride] * (wx ? wx[i] : 1.0);
+    for (uint32_t i = n; i < nfft; ++i) s->buf[i] = 0.0;
+    fft_reald_forward(s->fft, s->buf, s->xs, s->work);
+    for (uint32_t i = 0; i < n; ++i) s->buf[i] = y[size_t{i} * y_stride] * (wy ? wy[i] : 1.0);
+    for (uint32_t i = n; i < nfft; ++i) s->buf[i] = 0.0;
+    fft_reald_forward(s->fft, s->buf, s->ys, s->work);
+    // a record is independent of the others: it adds 1 to the equivalent count's denominator and ends any run
+    if (s->segments == 0) s->first_start = first_index;
+    s->eq_den += 1.0;
+    s->run_len = 0;
+    s->have_last = false;
+    s->last_start = first_index;
+    s->fill = 0;
+    s->have_index = false;
+    accumulate(s);
+    return true;
 }
 
 uint32_t xspec_feed(XSpectrum* s, const float* x, uint32_t x_stride, const float* y, uint32_t y_stride, uint64_t n,

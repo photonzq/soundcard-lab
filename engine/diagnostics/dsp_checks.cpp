@@ -5478,6 +5478,218 @@ static void check_fra_free_run() {
     ::operator delete(res, std::align_val_t(4096));
 }
 
+// The External trigger averaged over hits (start_hits and run_hits in fra_run.cpp; framework_plan.md, Sections
+// 176.3 and 176.9) on an input stream written here: a hammer's force, half sines of 1 ms, on input 1 (the
+// reference), and the response of one mode at f0 = 200 Hz with the damping ratio 0.01, its decay rate
+// sigma = 2 pi f0 0.01 = 12.57 / s, on input 0, both with an offset. With the exponential window of tau_w = 0.2 s on
+// the response, H1 must be the mode's response with the decay rate sigma + 1 / tau_w = 17.57 / s (plan Eq. 577), read
+// here from H1's half-power bandwidth as pi times its width in Hz, and not the mode's own. Six hits are written: four
+// kept, one with a second hit 0.3 s after the first and one whose force reaches 0.9995 FS, both left out. Then a stop
+// after two hits of ten, a timeout after one, and the refusals.
+static void check_fra_hits() {
+    std::printf("FRA: the External trigger averaged over hits (plan Sections 176.3 and 176.9, Eq. 577)\n");
+    HeapStream in(kFs, uint64_t{1} << 19);
+    ResultSlotRequest req[kLiveSlots];
+    live_slot_requests(0, 2, 1000, 8192, req);
+    const uint64_t res_bytes = results_layout_bytes(req, kLiveSlots);
+    void* res = ::operator new(static_cast<size_t>(res_bytes), std::align_val_t(4096));
+    std::memset(res, 0, static_cast<size_t>(res_bytes));
+    results_init(res, res_bytes, req, kLiveSlots, 1);
+    // the mode: h[k] = A r^k sin(k theta), r = e^(-sigma / fs), theta = 2 pi f0 / fs, as the recursion
+    // y[k] = 2 r cos(theta) y[k - 1] - r^2 y[k - 2] + A r sin(theta) f[k - 1] gives it
+    const double f0 = 200.0, zeta = 0.01, sigma = 2.0 * kPiD * f0 * zeta, amp = 0.02, tau_w = 0.2;
+    const double r = std::exp(-sigma / kFs), theta = 2.0 * kPiD * f0 / kFs;
+    const double force_offset = 0.002, response_offset = -0.003;
+    double y1 = 0.0, y2 = 0.0, f1 = 0.0;
+    // `seconds` of both inputs from now, with force pulses (half sines of 48 frames, 1 ms) of the given peaks starting
+    // the given seconds in, in packets of 480 frames a millisecond apart
+    const auto write = [&](double seconds, std::vector<std::pair<double, double>> pulses) {
+        const uint64_t n = static_cast<uint64_t>(std::llround(seconds * kFs));
+        std::vector<float> packet(2 * 480);
+        for (uint64_t done = 0; done < n;) {
+            const uint32_t k = static_cast<uint32_t>(std::min<uint64_t>(480, n - done));
+            for (uint32_t j = 0; j < k; ++j) {
+                const uint64_t t = done + j;
+                double f = 0.0;
+                for (const auto& [at_s, height] : pulses) {
+                    const auto start = static_cast<uint64_t>(std::llround(at_s * kFs));
+                    if (t >= start && t < start + 48)
+                        f += height * std::sin(kPiD * static_cast<double>(t - start) / 48.0);
+                }
+                const double y = 2.0 * r * std::cos(theta) * y1 - r * r * y2 + amp * r * std::sin(theta) * f1;
+                y2 = y1;
+                y1 = y;
+                f1 = f;
+                packet[2 * j] = static_cast<float>(y + response_offset);
+                packet[2 * j + 1] = static_cast<float>(f + force_offset);
+            }
+            ring_write(&in.v.ring, packet.data(), k);
+            done += k;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
+    FraSettings cfg = {};
+    cfg.low_hz = 20.0;
+    cfg.high_hz = 1000.0;
+    cfg.response = 0;
+    cfg.reference = 1;
+    cfg.swept = true;
+    cfg.excitation = 6;
+    cfg.sweep_s = 5.0;  // the Trigger timeout
+    cfg.tail_s = 1.0;   // records of 0.1 + 1 s, 52800 frames, padded to 65536
+    cfg.trigger_level = 0.1;
+    cfg.hits = 4;
+    cfg.tau_w_s = tau_w;
+    std::vector<float> vals(static_cast<size_t>(kXRows) * kXMaxBins);
+    ResultBuffer hdr;
+    XResponseResultInfo info{};
+    const auto read = [&]() {
+        const uint64_t number = results_read(res, kXResponseSlot, &hdr, vals.data(), vals.size());
+        std::memcpy(&info, reinterpret_cast<const uint8_t*>(&hdr) + 152, sizeof(info));
+        return number;
+    };
+    const auto wait_end = [&](FraRun& run) {
+        for (int k = 0; k < 1500 && fra_active(run); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        fra_poll(run, nullptr, res);
+    };
+    {
+        FraRun run;
+        run.results = res;
+        const char* why = fra_start_external(run, cfg, in.v);
+        check_fra_text("  four hits: start", why == nullptr ? "(no refusal)" : why, "(no refusal)");
+        if (why == nullptr) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            write(0.3, {});
+            write(1.3, {{0.0, 0.5}});
+            write(1.3, {{0.0, 0.4}});
+            write(1.3, {{0.0, 0.45}, {0.3, 0.3}});  // a second hit 0.3 s after the first: left out
+            write(1.3, {{0.0, 0.9995}});            // the force at 0.9995 FS: left out
+            write(1.3, {{0.0, 0.45}});
+            write(1.3, {{0.0, 0.35}});
+            write(0.3, {});
+            wait_end(run);
+            const uint64_t number = read();
+            check("  four hits: complete (1 = yes)", run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0, 0.0);
+            check_fra_text("  four hits: the run's end", run.message, "Measurement complete.");
+            check("  four hits: the run's result in the slot (1 = kind 15, run's ID, complete, a record per hit)",
+                  number > 0 && hdr.kind == RES_XRESPONSE && info.run_id == run.id && (hdr.flags & RESF_COMPLETE) &&
+                          info.mode == 2
+                      ? 1.0 : 0.0, 1.0, 0.0);
+            check("  four hits: records averaged", static_cast<double>(info.segments), 4.0, 0.0);
+            check("  four hits: records left out (the second hit and the overload)", static_cast<double>(info.rejected),
+                  2.0, 0.0);
+            check("  four hits: equivalent count (independent records)", info.equivalent, 4.0, 1e-12);
+            check("  four hits: the transform, 52800 frames padded to", hdr.nfft, 65536.0, 0.0);
+            check("  four hits: the window's time constant reported (s)", info.tau_w_s, tau_w, 0.0);
+            const uint32_t p = hdr.points;
+            const double bin = static_cast<double>(kFs) / 65536.0;
+            // H1 against the mode with its decay rate raised by 1 / tau_w (Eq. 577), as a z-domain response
+            const double rw = std::exp(-(sigma + 1.0 / tau_w) / kFs);
+            double worst = p > 0 ? 0.0 : 1.0, lowest_coherence = 1.0, peak = 0.0;
+            uint32_t peak_c = 0;
+            for (uint32_t c = 0; c < p; ++c) {
+                const double w = 2.0 * kPiD * (info.first_bin + c) / 65536.0;
+                const std::complex<double> z1 = std::polar(1.0, -w);
+                const std::complex<double> model = amp * rw * std::sin(theta) * z1 /
+                                                   (1.0 - 2.0 * rw * std::cos(theta) * z1 + rw * rw * z1 * z1);
+                const std::complex<double> h1 = std::polar(std::pow(10.0, vals[size_t{p} + c] / 20.0),
+                                                           vals[2 * size_t{p} + c] * kPiD / 180.0);
+                worst = std::max(worst, std::abs(h1 / model - 1.0));
+                lowest_coherence = std::min(lowest_coherence, static_cast<double>(vals[5 * size_t{p} + c]));
+                if (std::norm(h1) > peak) {
+                    peak = std::norm(h1);
+                    peak_c = c;
+                }
+            }
+            check("  four hits: H1 against the mode with sigma + 1 / tau_w (largest |H1 / model - 1|)", worst, 0.0,
+                  0.01);
+            check("  four hits: largest 1 - coherence (a linear structure without noise)", 1.0 - lowest_coherence, 0.0,
+                  1e-6);
+            // the half-power bandwidth: where |H1|^2 falls to half its peak on either side, between bins by linear
+            // interpolation; the decay rate is pi times it (a lightly damped mode: its width is 2 zeta f0, and
+            // sigma = zeta 2 pi f0)
+            const auto level = [&](uint32_t c) {
+                return std::pow(10.0, vals[size_t{p} + c] / 10.0);  // |H1|^2 from its dB
+            };
+            double left = 0.0, right = 0.0;
+            for (uint32_t c = peak_c; c > 0; --c)
+                if (level(c - 1) < peak / 2) {
+                    left = (c - 1) + (peak / 2 - level(c - 1)) / (level(c) - level(c - 1));
+                    break;
+                }
+            for (uint32_t c = peak_c; c + 1 < p; ++c)
+                if (level(c + 1) < peak / 2) {
+                    right = c + (level(c) - peak / 2) / (level(c) - level(c + 1));
+                    break;
+                }
+            const double sigma_read = kPiD * (right - left) * bin;
+            std::printf("  (decay rate read from H1's half-power width: %.3f / s; the mode's own %.3f / s, with the "
+                        "window's 1 / tau_w %.3f / s)\n", sigma_read, sigma, sigma + 1.0 / tau_w);
+            check("  four hits: decay rate read from H1 against sigma + 1 / tau_w, Eq. 577 (1 / s)", sigma_read,
+                  sigma + 1.0 / tau_w, 0.03 * (sigma + 1.0 / tau_w));
+        }
+    }
+    // a stop after two hits of ten keeps them; a timeout after one hit keeps it, the run failed (2 s: room for the
+    // writes, whose millisecond sleeps may last a timer tick of up to 16 ms)
+    {
+        FraRun run;
+        run.results = res;
+        FraSettings c = cfg;
+        c.hits = 10;
+        const char* why = fra_start_external(run, c, in.v);
+        if (why == nullptr) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            write(0.3, {});
+            write(1.3, {{0.0, 0.5}});
+            write(1.3, {{0.0, 0.4}});
+            for (int k = 0; k < 300 && run.done.load() < 2; ++k)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            fra_cancel(run, nullptr);
+            wait_end(run);
+            read();
+        }
+        check("  stopped after two hits of ten: complete (1 = yes)", run.state.load() == FRA_COMPLETE ? 1.0 : 0.0, 1.0,
+              0.0);
+        check_fra_text("  stopped after two hits of ten: the run's end", run.message, "Averaging stopped.");
+        check("  stopped after two hits of ten: records averaged", static_cast<double>(info.segments), 2.0, 0.0);
+    }
+    {
+        FraRun run;
+        run.results = res;
+        FraSettings c = cfg;
+        c.sweep_s = 2.0;  // the Trigger timeout
+        const char* why = fra_start_external(run, c, in.v);
+        if (why == nullptr) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            write(0.3, {});
+            write(1.3, {{0.0, 0.5}});
+            wait_end(run);
+            read();
+        }
+        check("  one hit, then none within 2 s: failed (1 = yes)", run.state.load() == FRA_FAILED ? 1.0 : 0.0, 1.0,
+              0.0);
+        check_fra_text("  one hit, then none: the run's end", run.message,
+                       "Trigger timed out: the hits so far are kept.");
+        check("  one hit, then none: its record kept in the slot", static_cast<double>(info.segments), 1.0, 0.0);
+    }
+    {
+        FraRun run;
+        FraSettings c = cfg;
+        c.reference = -1;
+        check_fra_text("  hits without a reference input", fra_start_external(run, c, in.v),
+                       "Averaging hits needs a reference input.");
+        c = cfg;
+        c.tau_w_s = -0.1;
+        check_fra_text("  a time constant of -0.1 s", fra_start_external(run, c, in.v),
+                       "Window time constant: 0 s or more.");
+        c = cfg;
+        c.tail_s = 6.0;  // 4800 + 288000 frames, above 2^18
+        check_fra_text("  a decay tail of 6 s at 48 kHz", fra_start_external(run, c, in.v),
+                       "Decay tail too long to average hits.");
+    }
+    ::operator delete(res, std::align_val_t(4096));
+}
+
 // The excitation beyond the analysis band and the unity path's impulse (fra_impulse_review.md, finding 1, options B
 // and D): the band played for given margins (fra_excitation_band); the unity path's impulse of a sweep and of a period
 // against the division of the reference by itself, which it must equal, against a device 0.5 x[n - 137], whose
@@ -6922,6 +7134,7 @@ int main() {
     check_external_after_align();
     check_cross_spectrum_runs();
     check_fra_free_run();
+    check_fra_hits();
     check_excitation_band_and_unity();
     check_fra_dwell_per_point();
     check_refine();

@@ -49,10 +49,30 @@ struct FraSettings {
     // 0 to 4 each (fra_excitation_band). The analysis band stays low_hz to high_hz; the external trigger, whose
     // excitation the engine does not play, ignores them.
     double excite_below_oct = 0.0, excite_above_oct = 0.0;
-    // The external mode running free (framework_plan.md, Sections 176.9 and 176.10; fra_start_free): the response's
-    // delay behind the reference, seconds, taken out as whole frames by a delay line on the reference and the rest as a
-    // phase, so that each response segment meets the reference segment that excited it (plan Eq. 576).
+    // The external mode running free (framework_plan.md, Sections 176.9 and 176.10; fra_start_free; command 70's
+    // args[6]). delay_s: how long, in seconds, the response input lags the reference input, for example the sound's
+    // travel from a loudspeaker to the microphone, or a converter's latency on one input only. The run delays the
+    // reference by as much before cutting both inputs into segments: the whole frames by a delay line, the fraction of
+    // a frame left over as a phase shift of each bin (xspec_response). Each response segment is then paired with the
+    // reference segment that excited it; a lag left in place would pair part of each response segment with reference
+    // frames outside its segment and lower the coherence by about (1 - lag / segment length)^2 (plan Eq. 576). 0: the
+    // inputs are taken as simultaneous. From 0 to below one segment.
     double delay_s = 0.0;
+    // The External trigger averaged over hits (framework_plan.md, Sections 176.3 and 176.9; fra_start_external; command
+    // 73's iargs[0] bits 37 to 52 for `hits`, args[7] for `tau_w_s`).
+    // hits: how many hits are averaged into H1, H2 and the coherence, each hit being the record taken at one crossing
+    // of the Trigger level on the reference input (the force of an impact hammer). 0 or 1: the single hit of before,
+    // shown as its impulse response.
+    uint32_t hits = 0;
+    // tau_w_s: the time constant tau_w, in seconds, of the exponential window on the response of each hit's record.
+    // From the trigger on, the response is multiplied by e^(-t / tau_w), t the time since the trigger (before the
+    // trigger, by 1). Its purpose: a lightly damped structure still rings at the record's end, and a response cut off
+    // there spreads its energy into the neighbouring bins (leakage); the window makes it die away within the record,
+    // and the noise late in the record counts less (Herlufsen, p. 52). Its price: every mode seems more damped, its
+    // decay rate raised by 1 / tau_w and its damping ratio by 1 / (2 pi f0 tau_w) (Herlufsen, pp. 52 and 53; plan
+    // Eq. 577), which the page's curve fit takes out again. For example, tau_w a fifth of the Decay tail leaves the
+    // response's weight at e^-5 = 0.7 % at the record's end. 0: no window, the response taken as recorded.
+    double tau_w_s = 0.0;
 };
 
 // The generation and session of the input and output streams (StreamStatus): a stream reopened has another pair.

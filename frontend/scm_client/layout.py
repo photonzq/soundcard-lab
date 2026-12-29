@@ -225,7 +225,11 @@ CORR_INFO = _struct([
     ("state", "<u4", 56), ("offset_source", "<u4", 60), ("max_entries", "<u4", 64), ("reserved", "<u4", 68)], 72)
 # The FRA's external mode (plan Sections 176.9 and 176.10; interfaces.md, Section 13.14): slot 14, `xresponse`, kind
 # 15, seven float32 rows per bin of the band (frequency, H1 dB and degrees, H2 dB and degrees, coherence, SNR dB),
-# XRESPONSE_INFO at byte 152.
+# XRESPONSE_INFO at byte 152 (results_layout.h, XResponseResultInfo, where each field is explained): segments and
+# rejected, what went into the average and what was left out; breaks and missed, what the free run's reader met;
+# equivalent, the average's worth in independent segments (Eq. 578); delay_frames, the lag of the response taken out
+# running free; tau_w_s, per hit, the time constant in seconds of the exponential window on the response, whose added
+# decay rate 1 / tau_w a curve fit takes out (Eq. 577); mode 1 running free, 2 a record per hit.
 RES_XRESPONSE, XRESPONSE_SLOT, XRESPONSE_ROWS, XRESPONSE_BINS = 15, 14, 7, (1 << 17) + 1
 XRESPONSE_INFO_OFFSET = 152
 XRESPONSE_INFO = _struct([

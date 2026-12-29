@@ -281,22 +281,44 @@ static_assert(sizeof(CorrResultInfo) == 72);  // within the 104 bytes from byte 
 
 // RES_XRESPONSE metadata at byte 152 of ResultBuffer (framework_plan.md, Sections 176.9 and 176.10).
 struct XResponseResultInfo {
-    uint64_t run_id;           // the FRA run's id
-    uint64_t segments;         // segments (running free) or hits' records averaged
-    uint64_t rejected;         // left out: an input at the overload level, or a hit's record that failed
-    uint64_t breaks;           // breaks in the data the reader reported (running free)
-    uint64_t missed;           // frames the reader missed, overwritten before it read them (running free)
-    double equivalent;         // what the average is worth in independent segments (xspec_equivalent)
-    double delay_frames;       // the response's delay against the reference taken out (frames)
-    double tau_w_s;            // the exponential window's time constant on the response (s); 0 running free
-    uint32_t nfft;             // the segment's or record's transform length
-    uint32_t hop;              // the segments' advance (running free); nfft for hits
-    uint32_t mode;             // 1 running free, 2 a record per hit
-    uint32_t response_channel;
-    int32_t reference_channel;
-    uint32_t first_bin;        // the band's first bin: frequency first_bin fs / nfft
-    uint32_t hits;             // the hits asked for (mode 2); 0 running free
-    float low_hz, high_hz;     // the band asked for
+    uint64_t run_id;  // the FRA run's id, as the start's reply and the FRA status give it
+    // segments: how many went into the average so far, segments of the two inputs when running free (mode 1), hits'
+    // records per hit (mode 2)
+    uint64_t segments;
+    // rejected: how many were left out of the average: running free, segments in which either input reached the
+    // overload level, 0.999 FS; per hit, records that could not be read, that overloaded or that held a second hit
+    uint64_t rejected;
+    // breaks: running free, the breaks in the input's data that the reader reported (a gap, a discontinuity or a new
+    // session of the device, frames lost); each drops the segment being filled. 0 per hit.
+    uint64_t breaks;
+    // missed: running free, the input frames overwritten in the ring before the reader could read them (the run fell
+    // more than the ring behind), which also make a break. 0 per hit.
+    uint64_t missed;
+    // equivalent: what the average is worth in independent segments, M of plan Eq. 578 (xspec_equivalent): fewer than
+    // `segments` running free, since half-overlapping segments share frames (18/19 of a segment each in a long run);
+    // equal to `segments` per hit. The SNR row is M gamma^2 / (1 - gamma^2) with it (Eq. 575).
+    double equivalent;
+    // delay_frames: the lag of the response behind the reference that the run took out, in frames (FraSettings::
+    // delay_s times the rate): running free, by delaying the reference this much before pairing the two. 0 per hit.
+    double delay_frames;
+    // tau_w_s: per hit, the time constant in seconds of the exponential window e^(-t / tau_w) put on the response
+    // from the trigger on, so that a ringing response dies away within the record (FraSettings::tau_w_s); 0 for none.
+    // It adds 1 / tau_w to every mode's decay rate, which a curve fit of this result must take out (plan Eq. 577).
+    // 0 running free.
+    double tau_w_s;
+    // nfft: the transform's length in frames: running free, one segment; per hit, the power of two at or above a
+    // record's frames, the record padded with zeros. The bins lie fs / nfft apart.
+    uint32_t nfft;
+    // hop: running free, the frames from one segment's start to the next, nfft / 2 (half overlap); per hit, nfft
+    uint32_t hop;
+    uint32_t mode;  // 1: running free (fra_start_free); 2: a record per hit (fra_start_external with hits >= 2)
+    uint32_t response_channel;   // the response input, zero-based
+    int32_t reference_channel;   // the reference input, zero-based: running free the excitation, per hit the force
+    // first_bin: the bin of the result's first value, at frequency first_bin fs / nfft; the values run over the bins
+    // from Start to Stop, one per bin
+    uint32_t first_bin;
+    uint32_t hits;           // per hit, the hits the run averages before it completes; 0 running free
+    float low_hz, high_hz;   // the Start and Stop asked for, Hz; the bins inside them are published
     uint32_t reserved;
 };
 static_assert(sizeof(XResponseResultInfo) == 104);  // all of the 104 bytes from byte 152 of the buffer header
