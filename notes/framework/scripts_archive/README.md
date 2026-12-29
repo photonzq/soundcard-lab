@@ -3982,3 +3982,5 @@ script, the numbers computed for the chapters, and their commits.
 | `app_icons/edit_app_icons.py` | The shared files: each program's icon resource in the engine's, the gateway's and the launcher's CMake files (after Section 38.12's lines where those are there), the Linux package's icon and script in the top-level CMake file, the Linux README's paragraph, and both package checks' new cases (1a). Takes a root folder, so that it runs on copies of HEAD's blobs. | Historical |
 | `app_icons/section177.md` | The text of plan Section 177. | Historical |
 | `app_icons/commit_app_icons.py` | These, committed through a temporary index on top of main. | Historical |
+| `app_icons/finish_app_icons.py` | The rest of `commit_app_icons.py --update` after its first run stopped in the write-back (main moved already): the shared working files written, the index reset, the blobs compared. | Historical |
+| `app_icons/commit_finish.py` | `commit_app_icons.py` with the write-back fixed and `finish_app_icons.py`, committed through a temporary index. | Historical |

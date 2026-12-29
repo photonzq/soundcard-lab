@@ -144,7 +144,10 @@ def main():
 
     # the shared working files: the new blob where the file was HEAD's, else the same edits on the working file
     work = {f: Path(f).read_bytes() for f in before}
-    redo = scripted({f: work[f] for f in SCRIPTED if norm(work[f]) != norm(before[f])})
+    # (edit_app_icons.py needs all seven files: the working copies of all of them, the result taken for those that
+    # differ from HEAD's blob; the first run passed only those and stopped here, after the update-ref, see
+    # finish_app_icons.py)
+    redo = {f: d for f, d in scripted({f: work[f] for f in SCRIPTED}).items() if norm(work[f]) != norm(before[f])}
     for f in before:
         p, w = Path(f), work[f]
         crlf = b"\r\n" in w
