@@ -122,8 +122,9 @@ struct Lundeby {
 // CROSSPOINT at lines 1018-1348; the step numbers in the code below are pyrato's), the
 // same steps with other settings: a first window of
 // 30 ms (or 800/f + 10 ms per band) against 10 ms here, the first fit ending at the last block above the noise + 10 dB
-// (here the first block below it), the late fit from 30 to 10 dB above the noise (here 25 to 5 dB), and a stop when
-// the crossing moves by less than 10 ms, after at most 30 passes (here less than one window, at most 5 passes).
+// (here at the block before the first one within 10 dB of the noise), the late fit from 30 to 10 dB above the noise
+// (here from the first block within 25 dB of the noise to the block before the first one within 5 dB), and a stop
+// when the crossing moves by less than 10 ms, after at most 30 passes (here less than one window, at most 5 passes).
 // pyrato's lines for those settings: 989 and 998 (the windows; its docstring, line 885, calls 30 ms "the mean of
 // the 10 to 50 ms recommended by Lundeby"), 968 (five blocks per 10 dB of decay), 970 and 972 (10 dB above the noise
 // and a range of 20 dB for the late fit), 1209-1211 (the first fit's end), 1290 (the noise from 10 dB below the
@@ -148,8 +149,9 @@ Lundeby lundeby(const std::vector<double>& e, double fs, double bandwidth_hz) {
     // the RIR", edc.py, lines 892-893), at least one block long.
     double noise = mean_from(e, n - std::max<size_t>(len, n / 10));
     double ndb = 10.0 * std::log10(std::max(noise, 1e-300));
-    // Step 3: a line from the peak block to the first block within 10 dB of the noise (pyrato's dB_above_noise = 10,
-    // edc.py, line 970), and (step 4) its crossing with the noise level, t_c = (L_n - a) / b.
+    // Step 3: a line from the peak block to the block before the first one within 10 dB of the noise, since fit leaves
+    // out its end index (pyrato's dB_above_noise = 10, edc.py, line 970), and (step 4) its crossing with the noise
+    // level, t_c = (L_n - a) / b.
     size_t kend = kmax;
     while (kend < db.size() && db[kend] > ndb + 10.0) ++kend;
     Line line = fit(t, db, kmax, kend);
@@ -175,9 +177,10 @@ Lundeby lundeby(const std::vector<double>& e, double fs, double bandwidth_hz) {
         from = std::min(from, n - std::max<size_t>(len, n / 10));
         noise = mean_from(e, from);
         ndb = 10.0 * std::log10(std::max(noise, 1e-300));
-        // Step 8: the late decay's line, fitted from the first block 25 dB above the noise to the first block within
-        // 5 dB of it. The range is a design choice; pyrato fits from 30 to 10 dB above the noise (edc.py, lines 970
-        // and 972, dB_above_noise = 10 and use_dyn_range_for_regression = 20).
+        // Step 8: the late decay's line, fitted from the first block within 25 dB of the noise to the block before the
+        // first one within 5 dB of it, since fit leaves out its end index. The range is a design choice; pyrato fits
+        // from 30 to 10 dB above the noise (edc.py, lines 970 and 972, dB_above_noise = 10 and
+        // use_dyn_range_for_regression = 20).
         const size_t kpk = static_cast<size_t>(std::max_element(db.begin(), db.end()) - db.begin());
         size_t k0 = kpk, k1;
         while (k0 < db.size() && db[k0] > ndb + 25.0) ++k0;
@@ -415,8 +418,9 @@ RoomResult room_acoustics(const FraImpulse& imp) {
     const size_t n = static_cast<size_t>(end - start);
     std::vector<double> x(n);
     for (size_t i = 0; i < n; ++i) x[i] = at(start + static_cast<int64_t>(i));
-    // the band measured; an external trigger states none
-    // Without one, 20 Hz to 0.45 fs, and the top never above 0.45 fs: design choices (Section 47, Table 91, "Bands").
+    // The band measured. Every run states one, an external trigger's too, whose Start the engine requires above 0 Hz
+    // and its Stop above the Start (engine/src/fra_run.cpp). For a response that states none, 20 Hz to 0.45 fs, and
+    // the top never above 0.45 fs: design choices (Section 47, Table 91, "Bands").
     // The broadband analysis below filters nothing; the band only sets the bandwidth B of its end-of-record test.
     double lo = imp.low_hz, hi = imp.high_hz;
     if (!(lo > 0) || !(hi > lo)) {

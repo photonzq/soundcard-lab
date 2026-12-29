@@ -335,11 +335,18 @@ int gen_add_sweep(Generator* g, uint32_t channel_mask, SweepKind kind, double f1
 int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint32_t length, TablePlay play,
                   double freq_hz, double amplitude, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames,
                   double phase_rad = 0.0);
+// The periodic noises' two failures of the band, returned in place of a source's number so that the command path can
+// give the reason (framework_plan.md, Section 106.9): the band holds no bin k fs / length of the period, DC and the
+// Nyquist bin left out (kGenBandEmpty), or, for the speech spectrum, none of the band's bins lies in the seven octaves
+// (kGenBandNoStiOctave). Their other failures return -1.
+constexpr int kGenBandEmpty = -2;
+constexpr int kGenBandNoStiOctave = -3;
 // Periodic noise of period `length` (a power of two): flat (pink = false) or falling 3 dB per octave between f_lo
 // and f_hi, random phases from the seed, scaled to the rms; played natively, so an FFT of `length` frames sees every
 // bin of the band and no leakage. This is a random-phase multisine: every bin k of the band gets a fixed amplitude
 // (1, or 1 / sqrt(k) for pink, so that the power per bin falls as 1 / f and each octave holds the same power) and an
-// independent phase uniform on [0, 2 pi); the inverse FFT makes one period of it, which repeats exactly.
+// independent phase uniform on [0, 2 pi); the inverse FFT makes one period of it, which repeats exactly. Returns
+// kGenBandEmpty for a band without a bin.
 int gen_add_periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, bool pink, double f_lo, double f_hi,
                            double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames,
                            bool speech = false);
@@ -350,7 +357,8 @@ int gen_add_periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length,
 // "Base-10 octave": the octave ratio G = 10^(3/10) of IEC 61260-1:2014, midbands 1000 G^x Hz and band edges
 // midband G^(+-1/2) = midband 10^(+-0.15) (the standard's Eqs. 1 to 5 as python-acoustics implements them,
 // acoustics/standards/iec_61260_1_2014.py, tag v0.2.6, lines 46 and 53 to 110, BSD-3-Clause; the table's levels
-// and their source at kStiSpeechOctaveDb in generator.cpp).
+// and their source at kStiSpeechOctaveDb in generator.cpp). Returns kGenBandEmpty for a band without a bin and
+// kGenBandNoStiOctave when no bin of the band lies in the seven octaves, 89.1 Hz to 11.22 kHz.
 int gen_add_sti_speech_noise(Generator* g, uint32_t channel_mask, uint32_t length, double f_lo, double f_hi,
                              double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index,
                              uint32_t ramp_frames);

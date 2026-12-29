@@ -254,8 +254,9 @@ StiMtf sti_mtf(const FraImpulse& imp) {
         R.message = "No STI: less than 50 ms of response after its start.";
         return R;
     }
-    // The band measured, used only to note octaves partly outside it; without one (an external trigger states none),
-    // 20 Hz to 0.45 fs, the room parameters' default band, design choices (room_acoustics.cpp).
+    // The band measured, used only to note octaves partly outside it. Every run states one, an external trigger's
+    // too (engine/src/fra_run.cpp); for a response that states none, 20 Hz to 0.45 fs, the room parameters' default
+    // band, design choices (room_acoustics.cpp).
     double lo = imp.low_hz, hi = imp.high_hz;
     if (!(lo > 0) || !(hi > lo)) {
         lo = 20.0;

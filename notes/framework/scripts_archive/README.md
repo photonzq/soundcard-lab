@@ -3899,3 +3899,11 @@ script, the numbers computed for the chapters, and their commits.
 |---|---|---|
 | `fra_picture_bar/line_lengths.py` | Prints a note's lines longer than 120 characters, counted as characters and not as bytes, which is how awk in Git's shell counts them; first typed inline for Section 170.10 and interfaces.md Section 9.15. Arguments: files, each with `:FIRST-LAST` or without, and `--limit`. | Tool |
 | `fra_picture_bar/commit_picture_bar.py` | The FRA page's picture bar as the user chose it: `fra.js`'s `measurementText` and the plots' `captureInfo`, the page check's checks, Section 170.10 as built, interfaces.md Section 9.15, these scripts and rows, committed through a temporary index from HEAD's blobs with this work's hunks alone in the shared notes. | Historical |
+
+## The periodic noise's band refusals and the room and STI comments (`noise_band_refusal/`, plan Section 106.9)
+
+| Script | What it does | Output |
+|---|---|---|
+| `noise_band_refusal/noise_band_refusal_numbers.py` | The numbers of plan Section 106.9's paragraph on the band refusals and of `command_checks`' `check_noise_band`, replayed as the engine computes them: the seven octaves' outer edges, 89.1 Hz and 11.22 kHz, the bin spacings at 16, 4096 and 65 536 frames, each case's bins and outcome, the bins 122 to 136 of 80 to 100 Hz, and the two reasons' lengths, 31 and 58 characters; 21 checks. | Check |
+| `noise_band_refusal/check_noise_band_windows.cmd` | Builds and runs on this computer the engine's `command_checks` and `dsp_checks` and the gateway's `room_acoustics_check` and `sti_check` from the last commit exported with git archive, the changed files of the working tree copied over it, each in a build folder of its own, a log each. Arguments: the repository root, a new export folder, the engine's and the gateway's build folders and a log folder. | Tool |
+| `noise_band_refusal/commit_noise_band.py` | The commit: the engine's band refusals and their check, the room and STI comments, plan Section 106.9, interfaces.md, ui_audit.md GEN-26, the source map, these scripts and rows, through a temporary index with HEAD's version of each edited file and this work's hunks alone. | Historical |

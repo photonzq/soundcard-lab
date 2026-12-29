@@ -977,6 +977,14 @@ gateway never does while a source plays: the reason this fault went unseen).
   **Fixed** in 5013f39, ced3ece. The math font list of LCK-19, with a math font suggested for Linux.
 - **GEN-25.** `generator_render_check.py` defines `TOP` twice and repeats the sum-strip check.
   **Fixed** in 72eba46. The duplicate `TOP` and sum-strip check are gone; the check passes (render run of 11 Dec).
+- **GEN-26, found while writing the manual's Chapter 25.** A row of the Speech, IEC 60268-16 spectrum whose band's bins
+  all lie outside the seven octaves (below 89.1 Hz, or from 11.22 kHz up) is refused with "no room for another
+  source", which names the wrong cause; so is a periodic noise row of any spectrum whose band holds no bin of the
+  period (`gen_commands_build`, after the builder returns $-1$).
+  **Fixed.** The builder returns a code of its own for each (`kGenBandEmpty`, `kGenBandNoStiOctave`), and the row is
+  refused with "band holds no bin in the STI octaves, 89.1 Hz to 11.22 kHz" or "band holds no bin of the period"
+  (plan Section 106.9; interfaces.md, Section 5, code 40). `command_checks` refuses five such bands with their reasons
+  and builds two that hold bins.
 
 ## FRA page (fra.html, fra.js, fra_math.js)
 

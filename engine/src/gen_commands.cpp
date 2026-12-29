@@ -644,6 +644,10 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
         else
             n = gen_add_periodic_noise(st, mask, r->period, r->sub == 1, r->freq, r->freq2, r->amplitude, r->seed, 0,
                                        UINT64_MAX, ramp);
+        // a band with nothing to fill refused with its reason, not as "no room for another source" (framework_plan.md,
+        // Section 106.9, as the duty of Section 126.7); 31 and 58 characters, within a reply's 63
+        if (n == kGenBandEmpty) REFUSE("band holds no bin of the period");
+        if (n == kGenBandNoStiOctave) REFUSE("band holds no bin in the STI octaves, 89.1 Hz to 11.22 kHz");
         break;
     case SRK_MULTITONE:
         if (r->period < 16 || r->period > kMaxPeriod || (r->period & (r->period - 1)) != 0)

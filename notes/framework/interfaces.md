@@ -331,7 +331,7 @@ A multitone's `results[1]` is that sum as played.
 | Wave | 5 | 0 square or pulse, 1 triangle, 2 sawtooth | | | `args[0]` frequency, `args[1]` peak amplitude, `args[2]` duty, strictly between 0 and 1, refused otherwise with "duty not between 0 and 100 %" (framework_plan.md, Section 126.7; 0 was once read as 0.5), `args[5]` ramp, `args[7]` phase |
 | DC | 6 | | | | `args[1]` value, `args[5]` ramp |
 | Sweep | 7 | 0 exponential, 1 synchronized, 2 linear | | | `args[0]` $f_1$, `args[1]` amplitude, `args[3]` $f_2$, `args[4]` length, `args[5]` fade, `args[6]` repeat period (0 once) |
-| Periodic noise | 8 | 0 white, 1 pink, 2 IEC 60268-16's speech spectrum (Section 13.6) | period ($2^k$ frames, at least 16) | seed | `args[0]` band low, `args[1]` rms, `args[3]` band high, `args[5]` ramp |
+| Periodic noise | 8 | 0 white, 1 pink, 2 IEC 60268-16's speech spectrum (Section 13.6) | period ($2^k$ frames, at least 16) | seed | `args[0]` band low, `args[1]` rms, `args[3]` band high, `args[5]` ramp; a band that holds no bin of the period is refused with "band holds no bin of the period", and with sub-kind 2 one whose bins all lie outside the seven octaves with "band holds no bin in the STI octaves, 89.1 Hz to 11.22 kHz" (framework_plan.md, Section 106.9; both were once "no room for another source") |
 | Multitone | 9 | 0 Schroeder, 1 random, 2 zero phases | period ($2^k$ frames) | number of tones, 1 to 4 | the tones in `text` as pairs "frequency amplitude" separated by spaces, for example `700 0.1 2100 0.1`, at most 63 characters: the gateway writes each frequency to 6 significant digits and each amplitude to 6, or 5 or 4 where four tones need it (framework_plan.md, Section 123); `args[1]` is not used; `args[5]` ramp |
 | Maximum-length sequence | 10 | | order, 2 to 20 | | `args[1]` amplitude, `args[5]` ramp |
 
@@ -3954,7 +3954,8 @@ partial impulse has none, and forgetting the impulse forgets them. The analysis 
 before the impulse's peak that reaches $-20$ dB ($0.1\times$ peak), and ends at the end of the kept impulse, capped at
 `tail_s` after the origin for sweeps (excitations 0 and 1). If the impulse is zero or less than 50 ms remains after the
 start, `bands` is empty and `message` states why. Otherwise, it analyses broadband over `[low_hz, min(high_hz, 0.45 fs)]`
-(defaulting to `[20, 0.45 fs]` when no band is stated, as for external trigger) and each base-10 octave band with
+(defaulting to `[20, 0.45 fs]` for a response that states no band; every run states one, an external trigger's too,
+whose Start the engine requires above 0 Hz and its Stop above the Start) and each base-10 octave band with
 midband $f_m = 1000\cdot 10^{0.3m}$ Hz ($m = -4,\dots,3$; nominal labels `"63"` to `"8k"`) whose edges
 $f_m \cdot 10^{\pm 0.15}$ lie inside that band. Each octave band is filtered by a 3rd-order Butterworth band-pass (six
 poles, bilinear with prewarped edges) run on the time-reversed response so the filter's own decay falls before the

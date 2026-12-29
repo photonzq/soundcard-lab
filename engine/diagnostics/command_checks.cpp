@@ -2031,6 +2031,58 @@ static void check_period_limit() {
     gen_free(&staging);
 }
 
+// A periodic noise's band with nothing to fill: no bin of the period in the band, or, for the speech spectrum, none of
+// the band's bins in the seven octaves, 89.1 Hz to 11.22 kHz (framework_plan.md, Section 106.9). Each is refused with
+// its reason in at most 63 characters, where the build once said "no room for another source"; a band that holds such
+// bins is built.
+static void check_noise_band() {
+    std::printf("the periodic noise's band with nothing to fill\n");
+    Generator staging;
+    gen_init(&staging, 1, 48000);
+    const char* empty = "band holds no bin of the period";
+    const char* outside = "band holds no bin in the STI octaves, 89.1 Hz to 11.22 kHz";
+    struct Case {
+        const char* what;
+        uint32_t sub, period;
+        double lo, hi;
+        const char* reason;  // nullptr: built
+    };
+    // At 48 kHz a period of 16 frames has its bins 3 kHz apart, so 100 to 1000 Hz and 100 to 2000 Hz hold none, and
+    // one of 4096 frames 11.72 Hz apart, so 0 to 10 Hz holds only DC, which no noise fills. At 65 536 frames, 0.73 Hz
+    // apart, 20 to 80 Hz lies below the 125 Hz octave's lower edge, 89.1 Hz, and 12 to 20 kHz above the 8 kHz octave's
+    // upper edge, 11.22 kHz, while 80 to 100 Hz reaches into the 125 Hz octave with its bins 122 to 136
+    // (scripts_archive/noise_band_refusal/noise_band_refusal_numbers.py).
+    const Case cases[] = {
+        {"white noise, period 16, 100 to 1000 Hz", 0, 16, 100.0, 1000.0, empty},
+        {"pink noise, period 4096, 0 to 10 Hz", 1, 4096, 0.0, 10.0, empty},
+        {"speech noise, period 16, 100 to 2000 Hz", 2, 16, 100.0, 2000.0, empty},
+        {"speech noise, period 65536, 20 to 80 Hz", 2, 65536, 20.0, 80.0, outside},
+        {"speech noise, period 65536, 12 to 20 kHz", 2, 65536, 12000.0, 20000.0, outside},
+        {"speech noise, period 65536, 80 to 100 Hz", 2, 65536, 80.0, 100.0, nullptr},
+        {"speech noise, period 65536, 20 Hz to 20 kHz", 2, 65536, 20.0, 20000.0, nullptr},
+    };
+    for (const Case& c : cases) {
+        SourceRequest r = {};
+        r.kind = SRK_PERIODIC_NOISE;
+        r.sub = c.sub;
+        r.channel_mask = 1;
+        r.seed = 1;
+        r.amplitude = 0.1;
+        r.period = c.period;
+        r.freq = c.lo;
+        r.freq2 = c.hi;
+        Source s;
+        double info = 0;
+        const char* why = "";
+        const bool built = gen_commands_build(&staging, &r, 480, &s, &info, &why);
+        if (built) gen_source_release(&s);
+        const std::string what =
+            std::string(c.what) + (c.reason ? ": refused, saying why in 63 characters (1 = yes)" : ": built (1 = yes)");
+        check(what.c_str(), c.reason ? !built && said(why, c.reason) && std::strlen(why) <= 63 : built, 1, 0);
+    }
+    gen_free(&staging);
+}
+
 int main() {
     std::printf("checks of the command path\n");
     check_layout();
@@ -2052,6 +2104,7 @@ int main() {
     check_stream();
     check_multitone_hold();
     check_period_limit();
+    check_noise_band();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

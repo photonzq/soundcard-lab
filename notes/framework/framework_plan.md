@@ -25917,6 +25917,19 @@ The row's band must hold the seven octaves, 89.1 Hz to 11.22 kHz. The Generator'
 is changed, which would leave out the 125, 250, 500 Hz and 8 kHz octaves, so the tips of the Generator's Kind and of
 the Levels dialog say so.
 
+**A band with nothing to fill is refused with its reason.** A row whose band holds no bin $k f_s/N$ of the period, DC
+and the Nyquist bin left out, gives the builder nothing to fill, and so does a speech-spectrum row whose bins all lie
+outside the seven octaves. The build reported both as "no room for another source", as it once reported a duty of 1
+(Sections 126.3 and 126.7). The speech case was found while writing the manual's Chapter 25, and the user asked for it
+to be fixed. The builder now returns a code of its own for each, `kGenBandEmpty` and `kGenBandNoStiOctave`
+(`engine/src/generator.h`). The build refuses the row with "band holds no bin of the period" or "band holds no bin in
+the STI octaves, 89.1 Hz to 11.22 kHz", 31 and 58 characters, within a reply's 63 (`gen_commands_build`,
+`engine/src/gen_commands.cpp`; interfaces.md, Section 5, code 40). At 48 kHz a period of 16 frames has its bins 3 kHz
+apart, so 100 to 1000 Hz holds none of them. At 65 536 frames the bins lie 0.73 Hz apart, and those of 20 to 80 Hz
+all lie below the 125 Hz octave's lower edge, 89.1 Hz. `command_checks` refuses these two bands and three others of
+the kind with their reasons. It builds 80 to 100 Hz, whose bins 122 to 136 lie in the 125 Hz octave, and 20 Hz to
+20 kHz (`scripts_archive/noise_band_refusal/noise_band_refusal_numbers.py`).
+
 ![Figure 319](figures/framework_sti_noise_periodic.png)
 
 *Figure 319. The test noise as built: a periodic table of Table A.4's spectrum, made from the seed when the row is

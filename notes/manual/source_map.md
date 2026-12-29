@@ -925,16 +925,21 @@ was checked again in the code before it was acted on.
 
 ### Program text and behaviour found while writing, for the user to decide
 
-- **Stale text about the external trigger's band.** `room_acoustics.cpp` (the band's comment) and `sti.cpp` (likewise)
-  say that an external trigger states no band, and I13.4 says the band defaults to 20 Hz to $0.45 f_s$ "as for
-  external trigger"; the engine now refuses an external-trigger run without Start and Stop and passes both on.
-- **Stale comments on Lundeby's fits.** `room_acoustics.cpp`'s comments say the first fit ends at the first block
-  within 10 dB of the noise and the late fit at the first within 5 dB; the code's fits stop before those blocks, as the
-  chapter says.
-- **A misleading refusal.** A speech-spectrum noise row whose band holds none of the seven octaves is refused with "no
-  room for another source" (`gen_commands.cpp`, after `gen_add_sti_speech_noise` returns $-1$), which names the
-  wrong cause.
-- **The cap at 1 is undocumented.** `sti_index` caps the STI at 1, which neither the design log nor I13.6 states.
+- **Fixed: the external trigger's band.** `room_acoustics.cpp` (the band's comment) and `sti.cpp` (likewise) said that
+  an external trigger states no band, and I13.4 said the band defaults to 20 Hz to $0.45 f_s$ "as for external
+  trigger", while the engine refuses an external-trigger run without Start and Stop and passes both on. All three now
+  say that every run states its band, an external trigger's too, and that the default serves a response that states
+  none.
+- **Fixed: Lundeby's fits.** `room_acoustics.cpp`'s comments said the first fit ends at the first block within 10 dB of
+  the noise and the late fit at the first within 5 dB. They now say that each fit stops at the block before that one,
+  since `fit` leaves out its end index, as the chapter says.
+- **Fixed (ui_audit.md, GEN-26): a misleading refusal.** A speech-spectrum noise row whose band holds none of the seven
+  octaves was refused with "no room for another source" (`gen_commands.cpp`, after `gen_add_sti_speech_noise` returned
+  $-1$), which named the wrong cause, and so was a row of any spectrum whose band holds no bin of the period. The two
+  are now refused with "band holds no bin in the STI octaves, 89.1 Hz to 11.22 kHz" and "band holds no bin of the
+  period" (P106.9; I5, code 40).
+- **Not a problem (the user, 2026-12-29): the cap at 1.** `sti_index` caps the STI at 1, which neither the design log
+  nor I13.6 states; the code's comment states the cap and its sources, which the user found enough. Left as it is.
 
 ### What the review against the notes and the sources found
 

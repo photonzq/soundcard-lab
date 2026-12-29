@@ -608,7 +608,7 @@ static int periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, 
     int64_t k_lo = static_cast<int64_t>(std::ceil(f_lo * length / fs)), k_hi = static_cast<int64_t>(std::floor(f_hi * length / fs));
     if (k_lo < 1) k_lo = 1;
     if (k_hi > static_cast<int64_t>(length / 2) - 1) k_hi = length / 2 - 1;
-    if (k_hi < k_lo) return -1;
+    if (k_hi < k_lo) return kGenBandEmpty;  // no bin of the period in the band (generator.h)
     // The speech spectrum of IEC 60268-16: pink within each octave (power 1/f per bin, equal power per fraction of an
     // octave), each octave's bins scaled together so that its power is 10^(L/10) of Table A.4's level L exactly on
     // this period's bins; nothing outside the seven octaves (framework_plan.md, Section 106.9).
@@ -629,7 +629,7 @@ static int periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, 
                 octave_gain[o] = std::sqrt(std::pow(10.0, kStiSpeechOctaveDb[o] / 10.0) / sum[o]);
                 any = true;
             }
-        if (!any) return -1;
+        if (!any) return kGenBandNoStiOctave;  // no bin of the band in the seven octaves (generator.h)
     }
     double* half = static_cast<double*>(std::calloc(static_cast<size_t>(length) + 2, sizeof(double)));
     if (!half) return -1;
