@@ -3881,3 +3881,10 @@ script, the numbers computed for the chapters, and their commits.
 |---|---|---|
 | `build_number/section38_12.md` | The text of plan Section 38.12, as `commit_section38_12.py` puts it into the plan. | Historical |
 | `build_number/commit_section38_12.py` | Section 38.12, the scripts and these rows, committed through a temporary index. | Historical |
+
+## The FRA page's picture bar (`fra_picture_bar/`, plan Section 170.10)
+
+| Script | What it does | Output |
+|---|---|---|
+| `fra_picture_bar/line_lengths.py` | Prints a note's lines longer than 120 characters, counted as characters and not as bytes, which is how awk in Git's shell counts them; first typed inline for Section 170.10 and interfaces.md Section 9.15. Arguments: files, each with `:FIRST-LAST` or without, and `--limit`. | Tool |
+| `fra_picture_bar/commit_picture_bar.py` | The FRA page's picture bar as the user chose it: `fra.js`'s `measurementText` and the plots' `captureInfo`, the page check's checks, Section 170.10 as built, interfaces.md Section 9.15, these scripts and rows, committed through a temporary index from HEAD's blobs with this work's hunks alone in the shared notes. | Historical |

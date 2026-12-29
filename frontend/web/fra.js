@@ -876,65 +876,99 @@ function displayResult() {
     put(el("time-panel"), "hidden", !data);
     showLimits();  // the verdict of the result shown
     put(el("margins-info"), "hidden", el("margins").value === "off" || !data);
-    let info;
-    if (data && data.imported) {  // a file (Section 169): its name and format, and whether its phase is computed
-        const im = data.imported;
-        info = `Measurement ${picked.no} · imported from ${im.name} (${im.format}): ${im.points} points, gain and ` +
-            (im.min_phase ? "the minimum phase of its gain" : "phase") +
-            (Array.isArray(data.snr_db) ? ", with its SNR" : "");
-    } else if (data && data.synthesized) {
-        // a curve fit's model added to the list (fra_fit.js, addToList): its name as the list gives it, its orders (a
-        // pair counted as two) and the measurement at whose frequencies it is drawn. Its result also carries
-        // stored_only, so this branch comes first (ui_audit.md, FRA-22).
-        const s = data.synthesized, roots = list => (list || []).reduce((n, r) => n + (r[1] === 0 ? 1 : 2), 0);
-        const p = roots(s.table?.poles), z = roots(s.table?.zeros);
-        info = `Measurement ${picked.no} · ${FraFit.synthesizedName(data)}: a model of ${p} pole${p === 1 ? "" : "s"} ` +
-            `and ${z} zero${z === 1 ? "" : "s"}, at the frequencies of #${s.from}`;
-    } else if (data && data.stored_only) {
-        info = "Measurement " + picked.no + " · kept by Store before the history: gain and phase of H1 only";
-    } else if (data) {
-        // a result so far (interfaces.md, Section 13.2): while its run measures, or after it ended early
-        const ended = data.partial && !(status.run === data.run && measuring());
-        const partialNote = !data.partial ? "" :
-            ended ? " · incomplete: what was measured before the run ended" : " · measuring: the result so far";
-        // a stepped single-channel curve is normalized only once its 1 kHz point is measured (the user's choice)
-        const pendingNorm = !swept && data.partial && !data.normalized && data.reference < 0 && el("normalize").checked;
-        const normNote = data.normalized ? (phaseDivided(data) ? " · normalized at 1 kHz" : " · gain normalized at 1 kHz") +
-            (data.norm_view?.kind === "interpolated" ? " (interpolated)" : "") : "";
-        const input = data.reference >= 0 ?
-            "Input " + (data.response + 1) + " / Input " + (data.reference + 1) + normNote :
-            "Input " + (data.response + 1) + (data.normalized ? normNote : " / stimulus" +
-                (!pendingNorm ? "" : ended ? ", not normalized: its 1 kHz point was not measured" :
-                    ", gain normalized at 1 kHz once that point is measured"));
-        const external = swept && data.excitation === 6;
-        const reference = data.reference >= 0 ? "recorded phase reference" :
-            external ? "trigger phase reference" : "stimulus phase reference";
-        const excitation = swept ? el("excitation").querySelector('option[value="' + (data.excitation ?? 0) + '"]').textContent : "";
-        const duration = swept ? excitation + (external ? "" : " · " + data.sweep_s.toFixed(2) + " s") + " · " +
-            (data.at_peak ? "peak phase reference" : reference) : dwellText(data);
-        const sine = !swept || data.excitation === 0 || data.excitation === 1;  // a level of a sine converts (Eq. 76)
-        const levelStr = Number.isFinite(data.level_dbfs) ? data.level_dbfs.toFixed(2) : data.level_dbfs;
-        // a periodic stimulus: its rms (re a full-scale sine's, which converts as a sine's level does) and its peak,
-        // as played, and the periods averaged
-        const periodic = swept && data.excitation >= 2 && data.excitation <= 5;
-        const drives = autoMarks(data) ? data.rows[11].filter(Number.isFinite) : [];
-        const level = drives.length ? "the automatic level, " + Math.min(...drives).toFixed(2) + " to " +
-            Math.max(...drives).toFixed(2) + " dBFS" : periodic && Number.isFinite(data.rms_dbfs)
-            ? data.rms_dbfs.toFixed(2) + " dBFS rms" + outputLevelText(data.rms_dbfs, data.output) + ", peak " +
-              levelStr + " dBFS"
-            : levelStr + " dBFS" + (sine ? outputLevelText(data.level_dbfs, data.output) : "");
-        const averaged = periodic && data.periods > 0 ? " · " + data.periods + (data.periods === 1 ? " period" :
-            " periods") + " averaged" : "";
-        info = "Measurement " + picked.no + " · " + (external && data.reference < 0 ?
-            "Input " + (data.response + 1) : input) + (external ? " · " : " · Output " + (data.output + 1) +
-            " at " + level + " · ") + duration + averaged + partialNote + gainNote(gainScale(data));
-    } else info = "Run a measurement to display its response.";
+    const info = measurementText(picked, data);
     put(el("result-info"), "textContent", info);
     put(el("result-info"), "title", info);
     showUnitsNote(unitsNote(gainScale(data), data));
     requestDraw([...RESPONSE_PLOTS, "impulse", "polar", "time"]);
     showRoom();
     showSti();
+}
+
+// The measurement picked last in words (Section 30.6): the result bar's line, and with full the "Settings:" line of
+// the pictures its plots export (capture.js; framework_plan.md, Section 170.10), which adds the method with its band,
+// a stepped run's number of points and settle, a sweep's tail, an impulse's gate and the sample rate. A file's or a
+// curve fit's own line is the same in both; with full and no measurement, "".
+const rateText = rate => (rate > 0 ? +(rate / 1000).toPrecision(4) + " kHz" : "");
+// a list's option as shown: the one chosen, or the one of the value given
+const optionText = (id, value) => {
+    const s = el(id), o = value === undefined ? s?.selectedOptions?.[0] : s?.querySelector(`option[value="${value}"]`);
+    return (o?.textContent || "").trim();
+};
+function measurementText(picked, data, full = false) {
+    if (!picked || !data) return full ? "" : "Run a measurement to display its response.";
+    if (data.imported) {  // a file (Section 169): its name and format, and whether its phase is computed
+        const im = data.imported;
+        return `Measurement ${picked.no} · imported from ${im.name} (${im.format}): ${im.points} points, gain and ` +
+            (im.min_phase ? "the minimum phase of its gain" : "phase") +
+            (Array.isArray(data.snr_db) ? ", with its SNR" : "");
+    }
+    if (data.synthesized) {
+        // a curve fit's model added to the list (fra_fit.js, addToList): its name as the list gives it, its orders (a
+        // pair counted as two) and the measurement at whose frequencies it is drawn. Its result also carries
+        // stored_only, so this branch comes first (ui_audit.md, FRA-22).
+        const s = data.synthesized, roots = list => (list || []).reduce((n, r) => n + (r[1] === 0 ? 1 : 2), 0);
+        const p = roots(s.table?.poles), z = roots(s.table?.zeros);
+        return `Measurement ${picked.no} · ${FraFit.synthesizedName(data)}: a model of ${p} ` +
+            `pole${p === 1 ? "" : "s"} and ${z} zero${z === 1 ? "" : "s"}, at the frequencies of #${s.from}`;
+    }
+    if (data.stored_only)
+        return "Measurement " + picked.no + " · kept by Store before the history: gain and phase of H1 only";
+    const swept = data.method === "impulse";
+    // a result so far (interfaces.md, Section 13.2): while its run measures, or after it ended early
+    const ended = data.partial && !(status.run === data.run && measuring());
+    const partialNote = !data.partial ? "" :
+        ended ? " · incomplete: what was measured before the run ended" : " · measuring: the result so far";
+    // a stepped single-channel curve is normalized only once its 1 kHz point is measured (the user's choice)
+    const pendingNorm = !swept && data.partial && !data.normalized && data.reference < 0 && el("normalize").checked;
+    const normNote = data.normalized ? (phaseDivided(data) ? " · normalized at 1 kHz" :
+        " · gain normalized at 1 kHz") + (data.norm_view?.kind === "interpolated" ? " (interpolated)" : "") : "";
+    const input = data.reference >= 0 ?
+        "Input " + (data.response + 1) + " / Input " + (data.reference + 1) + normNote :
+        "Input " + (data.response + 1) + (data.normalized ? normNote : " / stimulus" +
+            (!pendingNorm ? "" : ended ? ", not normalized: its 1 kHz point was not measured" :
+                ", gain normalized at 1 kHz once that point is measured"));
+    const external = swept && data.excitation === 6;
+    const reference = data.reference >= 0 ? "recorded phase reference" :
+        external ? "trigger phase reference" : "stimulus phase reference";
+    const excitation = swept ? optionText("excitation", data.excitation ?? 0) : "";
+    const phaseRef = data.at_peak ? "peak phase reference" : reference;
+    const duration = swept ? excitation + (external ? "" : " · " + data.sweep_s.toFixed(2) + " s") + " · " +
+        phaseRef : dwellText(data);
+    const sine = !swept || data.excitation === 0 || data.excitation === 1;  // a level of a sine converts (Eq. 76)
+    const levelStr = Number.isFinite(data.level_dbfs) ? data.level_dbfs.toFixed(2) : data.level_dbfs;
+    // a periodic stimulus: its rms (re a full-scale sine's, which converts as a sine's level does) and its peak,
+    // as played, and the periods averaged
+    const periodic = swept && data.excitation >= 2 && data.excitation <= 5;
+    const drives = autoMarks(data) ? data.rows[11].filter(Number.isFinite) : [];
+    const level = drives.length ? "the automatic level, " + Math.min(...drives).toFixed(2) + " to " +
+        Math.max(...drives).toFixed(2) + " dBFS" : periodic && Number.isFinite(data.rms_dbfs)
+        ? data.rms_dbfs.toFixed(2) + " dBFS rms" + outputLevelText(data.rms_dbfs, data.output) + ", peak " +
+          levelStr + " dBFS"
+        : levelStr + " dBFS" + (sine ? outputLevelText(data.level_dbfs, data.output) : "");
+    const averaged = periodic && data.periods > 0 ? " · " + data.periods + (data.periods === 1 ? " period" :
+        " periods") + " averaged" : "";
+    const inputs = external && data.reference < 0 ? "Input " + (data.response + 1) : input;
+    const output = external ? "" : " · Output " + (data.output + 1) + " at " + level;
+    const tail = partialNote + gainNote(gainScale(data));
+    if (!full) return "Measurement " + picked.no + " · " + inputs + output + " · " + duration + averaged + tail;
+    // the picture's line: the method with its band (a stepped run's measured frequencies, an impulse's analysis band),
+    // then the inputs and the output as the result bar gives them, the timing, an impulse's gate and the rate
+    const pos = (data.rows?.[0] || []).filter(f => f > 0);
+    const lo = swept ? data.low_hz : Math.min(...pos), hi = swept ? data.high_hz : Math.max(...pos);
+    const band = lo > 0 && hi > 0 ? shortHz(lo) + " to " + shortHz(hi) : "";
+    const ms = v => (Number.isFinite(v) ? v.toFixed(2) + " ms" : "");
+    const sweep = data.excitation === 0 || data.excitation === 1;
+    const method = swept ? [excitation.toLowerCase(), band, external ? "" : data.sweep_s.toFixed(2) + " s",
+                            sweep && data.tail_s > 0 ? "tail " + data.tail_s.toFixed(2) + " s" : ""] :
+        ["stepped sine", band, pos.length + (pos.length === 1 ? " point" : " points")];
+    const timing = swept ? phaseRef + averaged : [Number.isFinite(data.settle_ms) ? "settle " +
+        Math.round(data.settle_ms) + " ms" : "", dwellText(data)].filter(Boolean).join(", ");
+    const gate = swept && Number.isFinite(data.start_ms) && Number.isFinite(data.end_ms) ? "gate " +
+        data.start_ms.toFixed(2) + " to " + ms(data.end_ms) +
+        (data.taper_ms > 0 ? ", taper " + ms(data.taper_ms) : "") : "";
+    return ["Measurement " + picked.no, method.filter(Boolean).join(", "), inputs + output, timing, gate,
+            rateText(data.sample_rate)].filter(Boolean).join(" · ") + tail;
 }
 
 // ---- room acoustics (interfaces.md, Section 13.4) -------------------------------------------------------------------
@@ -1959,6 +1993,93 @@ function fileStem(method, run) {
     const e = FraHistory.byRun(lastEnginePid, method, run);
     return e ? "fra-" + e.no : "fra-run-" + run;
 }
+
+// ---- the pictures the plots export (capture.js; framework_plan.md, Section 170.10) ----------------------------------
+// Each plot's bar gives "Settings:", the measurement picked last as measurementText gives it in full, the same on every
+// plot, and "Shown:", what that plot draws and how its view is set, in the page's words, its parts parted by "; ".
+const lastText = () => (FraHistory.last() ? historyText(FraHistory.last()) : "");
+// the measurements the magnitude, phase, group delay and time plots draw, as the list names them: those shown, then
+// the one picked last, which they draw on top; then the reference they are drawn relative to and the curve fit's
+// overlay, when there are
+function drawnParts() {
+    const last = FraHistory.last();
+    if (!last) return [];
+    const ref = FraHistory.ref(), fit = fitOverlay(last);
+    return [FraHistory.shown().filter(e => e !== last).concat([last]).map(historyText).join("; "),
+            ref ? "relative to #" + ref.no + " (Ref)" : "", fit ? fit.label + " dashed" : ""];
+}
+const smoothText = () => (el("smooth").value === "0" ? "no smoothing" : optionText("smooth") + " smoothing");
+const PHASE_VIEWS = {measured: "measured phase", both: "measured and minimum phase", min: "minimum phase",
+                     excess: "excess phase"};
+// the loop margins drawn on the magnitude and phase plots, with the result bar's line of them
+function marginsText() {
+    if (el("margins").value === "off" || !result) return "";
+    const info = el("margins-info"), line = !info.hidden && info.textContent ? ": " + info.textContent : "";
+    return "loop margins, unstable at " + (el("margins").value === "0" ? "0°" : "−180°") + line;
+}
+// the newest impulse's measurement in the list (the impulse, room and STI plots show that run's), or its run
+const runText = run => {
+    const e = FraHistory.byRun(lastEnginePid, "impulse", run);
+    return e ? historyText(e) : "run " + run;
+};
+const shownParts = {
+    magnitude: () => {
+        const relative = relativeOn(), linear = el("mag-scale").value === "lin", scale = gainScale(result);
+        const waveform = !!result && result.excitation === 6 && (result.reference ?? -1) < 0;
+        return [...drawnParts(), (linear ? "linear" : "dB") + ", " + smoothText(),
+                relative || !result ? "" : (waveform ? "waveform in " : "gain in ") +
+                    (scale.unit || (waveform ? "FS" : "FS/FS")),
+                marginsText(), limits && !relative ? el("limits-info").textContent : ""];
+    },
+    phase: () => [...drawnParts(), PHASE_VIEWS[el("phase-kind").value] || "",
+                  el("wrap-phase").checked ? "wrapped at ±180°" : "unwrapped", marginsText()],
+    delay: () => [...drawnParts(), "from the " + (PHASE_VIEWS[el("phase-kind").value] || "measured phase"),
+                  smoothText()],
+    coherence: () => [lastText()],
+    snr: () => [lastText()],
+    drive: () => [lastText()],
+    distortion: () => [lastText(), !result ? "" : "THD and the 2nd to 4th harmonics of the " +
+        (result.method === "impulse" ? "sweep, with their noise floors" : "stepped sine")],
+    polar: () => {
+        const nyquist = el("loop").value === "nyquist", unstable0 = el("margins").value === "0";
+        return [lastText(), !nyquist ? "" : el("polar-range").value === "0" ? "all points" :
+                    "range " + optionText("polar-range"),
+                "critical point " + (nyquist ? (unstable0 ? "+1" : "−1") :
+                    "0 dB at " + (unstable0 ? "0°" : "−180°"))];
+    },
+    time: () => [...drawnParts(), optionText("time-kind").toLowerCase(), "DC " + optionText("time-dc").toLowerCase(),
+                 "span " + optionText("time-span")],
+    impulse: () => {
+        if (!impulse) return [];
+        // the gate drawn: the one applied to this impulse, or the fields' while none is (drawImpulse)
+        const applied = gatedResult?.run === impulse.run ? gatedResult : null;
+        const start = applied?.start_ms ?? Number(el("gate-start").value);
+        const end = applied?.end_ms ?? Number(el("gate-end").value);
+        const taper = applied?.taper_ms ?? Number(el("gate-taper").value);
+        const atPeak = applied ? !!applied.at_peak : el("at-peak").checked;
+        return [runText(impulse.run), "gate " + start.toFixed(2) + " to " + end.toFixed(2) + " ms, taper " +
+                    taper.toFixed(2) + " ms, phase relative to " + (atPeak ? "the peak" : "time zero") +
+                    (applied ? "" : ", not applied"),
+                fullImpulse ? "full record" : "the gate and 10 ms either side"];
+    },
+    room: () => {
+        const r = roomShown(), b = roomBandSelected(r);
+        if (!r) return [];
+        return [runText(r.run), !b ? "" : b.label === "broadband" ? "broadband energy decay" :
+                    "energy decay of the " + roomBandLabel(b) + " band",
+                r.message ? "" : "analysis " + r.start_ms.toFixed(1) + " to " + r.end_ms.toFixed(1) + " ms"];
+    },
+    sti: () => {  // the levels' sources as the panel's note words them
+        const r = stiShown();
+        return r ? [runText(r.run), stiSourceText(r)] : [];
+    },
+};
+const captureOf = id => () => ({settings: measurementText(FraHistory.last(), result, true),
+                                shown: (shownParts[id]?.() || []).filter(Boolean).join("; ")});
+for (const item of plots) item.plot.captureInfo = captureOf(item.id);
+for (const [id, P] of [["room", roomPlot], ["sti", stiPlot], ["time", timePlot], ["impulse", impulsePlot],
+                       ["polar", polarPlot]])
+    P.captureInfo = captureOf(id);
 
 const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 let historyDrawn = "";  // the list as last built, so that it is built again only when it changes

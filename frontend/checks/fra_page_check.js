@@ -26,7 +26,10 @@
 //   minimum phase of its gain comes, a reply that failed and a file refused named on the note line,
 // - a Start, Minimum dwell, Sweep, Trigger timeout and Decay tail of 0 and a trigger level under 1e-5 FS refused by
 //   the page in the engine's words, only for the fields the method uses (FRA-23), a curve fit's entry named as a model
-//   in the result bar, not as the old Store's response (FRA-22), and the Distortion bubble naming Save harm. (FRA-21).
+//   in the result bar, not as the old Store's response (FRA-22), and the Distortion bubble naming Save harm. (FRA-21),
+// - the pictures' bar (framework_plan.md, Section 170.10): a stepped run's and an impulse's "Settings:" line in full,
+//   the same on every plot, and the "Shown:" line of the magnitude, phase, group delay, Stimulus level, distortion and
+//   impulse plots, following their Scale, Smoothing, View and Wrap.
 //
 //     node frontend/checks/fra_page_check.js
 "use strict";
@@ -121,6 +124,8 @@ function element(id, props = {}) {
             if (m) return this.options.find(o => o.value === m[1]) || {textContent: ""};
             return null;
         },
+        // a list's chosen option, as the browser's selectedOptions gives it
+        get selectedOptions() { return this.options.filter(o => o.value === this.value).slice(0, 1); },
         querySelectorAll(sel) {
             const out = [], walk = e => {
                 for (const k of e.children || []) if (typeof k === "object") {
@@ -356,6 +361,33 @@ check("Stimulus level: a run with the automatic level shows the panel (1 = shown
       1, 0);
 check("Stimulus level: the result bar gives the drives' range (1 = yes)",
       $("result-info").textContent.includes("at the automatic level, -12.50 to -0.50 dBFS") ? 1 : 0, 1, 0);
+// The pictures' bar (framework_plan.md, Section 170.10): "Settings:" the measurement picked last in full, the same on
+// every plot; "Shown:" what each plot draws and how its view is set
+const barOf = id => vm.runInContext(`(plots.find(p => p.id === "${id}")?.plot ?? ${id}Plot).captureInfo()`, sandbox);
+{
+    const no = vm.runInContext("FraHistory.last().no", sandbox);
+    const last = vm.runInContext("historyText(FraHistory.last())", sandbox);
+    const settings = `Measurement ${no} · stepped sine, 100 Hz to 1 kHz, 2 points · Input 1 / stimulus · Output 1 at ` +
+        "the automatic level, -12.50 to -0.50 dBFS · settle 70 ms, 240 ms/point · 48 kHz";
+    for (const id of ["magnitude", "phase", "drive", "distortion"])
+        checkText(`picture bar: the ${id} plot's Settings, a stepped run's in full`, barOf(id).settings, settings);
+    checkText("picture bar: the magnitude's Shown: the measurement, the scale and smoothing, the gain's unit",
+              barOf("magnitude").shown, `${last}; dB, no smoothing; gain in FS/FS`);
+    checkText("picture bar: the phase's Shown: the measurement, its view, unwrapped", barOf("phase").shown,
+              `${last}; measured phase; unwrapped`);
+    checkText("picture bar: the Stimulus level's Shown: the measurement picked last", barOf("drive").shown, last);
+    checkText("picture bar: the distortion's Shown: a stepped sine's harmonics", barOf("distortion").shown,
+              `${last}; THD and the 2nd to 4th harmonics of the stepped sine`);
+    const kept = [$("mag-scale").value, $("smooth").value, $("phase-kind").value, $("wrap-phase").checked];
+    [$("mag-scale").value, $("smooth").value, $("phase-kind").value, $("wrap-phase").checked] = ["lin", "6", "excess", true];
+    checkText("picture bar: the magnitude's Shown follows its Scale and Smoothing", barOf("magnitude").shown,
+              `${last}; linear, 1/6 oct smoothing; gain in FS/FS`);
+    checkText("picture bar: the phase's Shown follows its View and Wrap", barOf("phase").shown,
+              `${last}; excess phase; wrapped at ±180°`);
+    checkText("picture bar: the group delay's Shown: from the phase as viewed, with the smoothing",
+              barOf("delay").shown, `${last}; from the excess phase; 1/6 oct smoothing`);
+    [$("mag-scale").value, $("smooth").value, $("phase-kind").value, $("wrap-phase").checked] = kept;
+}
 {
     let blob = null;
     const kept = [sandbox.Blob, sandbox.URL];
@@ -830,6 +862,17 @@ process.exitCode = failed.length ? 1 : 0;
     checkText("FRA-16: the impulse's peak", $("impulse-info").textContent, "Peak 1.00 ms");
     check("FRA-16: the peak in a fixed-width box (1 = yes)", /class="fw"/.test($("impulse-info").innerHTML) ? 1 : 0, 1, 0);
     check("the gated result of run 7 on show (1 = yes)", vm.runInContext("FraHistory.last() ? FraHistory.last().result.run : 0", sandbox) === 7 && /^Measurement \d+ /.test($("result-info").textContent) ? 1 : 0, 1, 0);
+    {
+        // the pictures' bar of an impulse measurement (framework_plan.md, Section 170.10)
+        const no = vm.runInContext("FraHistory.last().no", sandbox);
+        const run7 = vm.runInContext("historyText(FraHistory.last())", sandbox);
+        checkText("picture bar: an impulse's Settings in full, its gate and rate with them", barOf("magnitude").settings,
+                  `Measurement ${no} · logarithmic sweep, 100 Hz to 1 kHz, 2.00 s · Input 1 / stimulus · Output 1 at ` +
+                  "-20.00 dBFS · stimulus phase reference · gate -4.00 to 51.00 ms, taper 1.00 ms · 48 kHz");
+        checkText("picture bar: the impulse plot's Shown: its measurement, the gate drawn and the view",
+                  barOf("impulse").shown, `${run7}; gate -4.00 to 51.00 ms, taper 1.00 ms, phase relative to time ` +
+                  "zero; the gate and 10 ms either side");
+    }
     check("SNR: a gated result without snr_db hides the SNR panel (1 = hidden)", $("snr-panel").hidden ? 1 : 0, 1, 0);
     deliver({...gated(7, lastGate().revision), snr_db: [31.5, 44.75]});
     check("SNR: a gated result with snr_db shows the SNR panel (1 = shown)", $("snr-panel").hidden ? 0 : 1, 1, 0);

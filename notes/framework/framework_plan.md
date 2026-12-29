@@ -47262,6 +47262,86 @@ picture. What another program receives when it pastes was not checked, nor were 
 this as a note, not a failure, since it is the browser's behaviour; Save picture and Save to the data folder keep the
 text.
 
+### 170.10 The FRA page's bar: the measurement's settings and what each plot shows
+
+**Why.** The user's manual takes its plot figures from the pictures the pages export, so that each carries its own
+account (the user's choice, 2026-12-29: "Both", the bar improved and then used). The FRA page's plots give no
+`captureInfo` (170.7), so their bar reads only "FRA · Magnitude · 2026-12-28 23:45:11": nothing says which measurement
+was drawn, at what level and band, or how the plot was set. The main page's three plots give "Settings:" and "Shown:".
+
+**What a result already carries.** A stepped result (`gateway/src/fra.cpp`, the `fra_result` message) gives its rows
+(the frequencies in row 0, so the band and the number of points, the refined ones included), the output, the
+response and reference inputs, the level or the automatic level's drives (rows 11 and 12), the settle and the shortest
+and longest dwell, the sample rate, and whether it is normalised or on the filtered input. An impulse result gives the
+stimulus, its length, the periods, the rms level and whether the phase is relative to the peak; the gate is the page's.
+A file imported or a curve fit's model carries its own description (`displayResult` already writes them).
+
+**Proposed.** Every FRA plot gives both lines, built from the page's own fields and the measurement picked last:
+
+- *Settings*, the measurement picked last, the same on every plot: its method, band and points, inputs, output and
+  level, timing and rate, for example "Measurement 1 · stepped sine, 100 Hz to 60 kHz, 57 points · Input 1 / stimulus,
+  gain normalized at 1 kHz · Output 1 at the automatic level, -0.50 to -0.50 dBFS · settle 70 ms, 240 to 330
+  ms/point · 192 kHz", or "Measurement 2 · logarithmic sweep, 100 Hz to 10 kHz, 1.98 s, tail 1 s · Input 1 / stimulus ·
+  Output 1 at -24.00 dBFS · 48 kHz", or a file's or a fit's own line ("Measurement 3 · fit of #1: a model of 8 poles and
+  7 zeros, at the frequencies of #1").
+- *Shown*, what that plot draws and how it is set:
+  - Magnitude: the measurements drawn as the list names them, the reference when one is marked, the scale, the
+    smoothing, the gain's unit, and the limits with their verdict, e.g. "#1 stepped · In 1 · 21:30; #2 fit of #1 ·
+    21:32 · dB, no smoothing · FS/FS".
+  - Phase: the measurements, the view (measured, with the minimum phase, minimum, excess), wrapped or unwrapped, and
+    the loop margins when they are on, with the result line's margins.
+  - Group delay: the measurements, the view and the smoothing.
+  - Coherence, SNR, Stimulus level and Distortion: the measurement picked last, which they draw; Distortion adds
+    whether the harmonics are a stepped sine's or a sweep's, with the noise floor.
+  - Loop plot: Nyquist or Nichols, its range, the critical point (−1 or +1).
+  - Time response: step or impulse, DC hold or taper, the span, and the measurements.
+  - Impulse response: the gate (start, end, taper, phase relative to the peak or the time zero) and the view (full
+    record or the gate).
+  - Room acoustics and STI: the band shown, and for the STI the sources of the speech and noise levels.
+
+**The other way** is a *Settings* line that repeats the result bar's text as it stands: one source for the bar and the
+page, but without the band, the number of points and the rate, which the result bar does not give.
+
+The cursor's line (170.5) stays as it is: the heading's readout when the pointer is over the plot.
+
+**The user's choice, as built.** The user chose the proposal (2026-12-29, "As proposed"). One function,
+`measurementText` in `frontend/web/fra.js`, now writes the result bar's line and, with its `full` flag, the
+"Settings:" line, so that the two use the same words. The full line puts the method after the measurement's number:
+for a stepped run, its lowest and highest measured frequency and its number of points, refined points included; for an
+impulse, its stimulus, analysis band, length and, for a sweep, its tail. Then come the inputs and the output as the
+result bar gives them, and the timing: the settle and the dwell, or the phase reference and the periods averaged. An
+impulse also gets its gate, which the proposal had left to the impulse plot alone. The frequency response of an
+impulse measurement depends on its gate, and the gated result carries it (`start_ms`, `end_ms`, `taper_ms`). The
+sample rate comes last. A file's, a curve fit's and an old stored result's line stay as the result bar has them.
+
+"Shown:" parts its items with "; ", since the list's names hold " · " themselves. It names:
+
+- for the magnitude, the phase, the group delay and the time response, the measurements drawn as the list names them,
+  the one picked last last, then "relative to #N (Ref)" and the curve fit's overlay ("fit #1 dashed") when there are;
+- for the magnitude, also its scale and smoothing, the gain's unit (none relative to a reference), the loop margins
+  with the result bar's line of them, and the limits' line when limits are loaded;
+- for the phase, its view and "wrapped at ±180°" or "unwrapped", and the loop margins;
+- for the group delay, the phase it comes from ("from the excess phase") and the smoothing;
+- for the coherence, the SNR and the stimulus level, the measurement picked last; for the distortion, also whether its
+  harmonics are the stepped sine's or the sweep's, the sweep's with their noise floors;
+- for the loop plot, the measurement, a Nyquist plot's range, and the critical point: −1 or +1, or 0 dB at −180° or
+  at 0° on a Nichols plot;
+- for the time response, its kind, its DC and its span;
+- for the impulse, the newest impulse's measurement as the list names it, the gate drawn (the one applied, or the
+  fields' with "not applied"), whether the phase is relative to the peak or to time zero, and "full record" or "the
+  gate and 10 ms either side";
+- for the room, the band of its energy decay curve and the analysis window; for the STI, the level sources in the
+  panel's own words (`stiSourceText`).
+
+The check's stepped run reads "Settings: Measurement 1 · stepped sine, 100 Hz to 1 kHz, 2 points · Input 1 / stimulus
+· Output 1 at the automatic level, -12.50 to -0.50 dBFS · settle 70 ms, 240 ms/point · 48 kHz" on every plot, and on
+the magnitude "Shown: #1 stepped · In 1 · 00:32; dB, no smoothing; gain in FS/FS".
+
+`frontend/checks/fra_page_check.js` checks the two lines of a stepped run and of an impulse on six plots, and that they
+follow the Scale, Smoothing, View and Wrap: 13 new checks, and all 555 pass. Its stand-in for the page gained the
+lists' `selectedOptions`. The bar still cuts a line too long for the plot's width with an ellipsis (170.5), so a long
+"Settings:" line shows whole only on a wide plot; the PNG's Description keeps every line whole (170.9).
+
 ## 171. The pages in Safari: Safari 17 or later runs every function, though the copy of a plot's picture may be refused
 
 The user asked whether the pages work in the major browsers: Firefox and the browsers built on Chromium are known to,

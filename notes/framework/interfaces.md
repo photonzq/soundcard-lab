@@ -3145,7 +3145,14 @@ is not preserved. Above the plot a bar in an 11 px font holds, line by line:
   span, trigger mode and trigger, the spectrum's FFT length, window, ENBW, overlap, averaging, octave bands and
   triggering, and the spectrogram's FFT length, window and ENBW; and the input channels each draws, of how many, with
   the scope's triggered average and persistence and the spectrum's cross-spectrum when they are on
-  (framework_plan.md, Section 170.7);
+  (framework_plan.md, Section 170.7). On the FRA page every plot's "Settings:" is the measurement picked last, the
+  result bar's line with the method, the band, a stepped run's points and settle, a sweep's tail, an impulse's gate
+  and the sample rate added (`measurementText` in `fra.js`), or a file's or a curve fit's own line; its "Shown:" names
+  the measurements the plot draws as the list does, the reference and the curve fit's overlay, and the plot's own
+  settings: the magnitude's scale, smoothing, unit, loop margins and limits, the phase's view and wrap, the group
+  delay's view and smoothing, the harmonics' source, the loop plot's range and critical point, the time response's
+  kind, DC and span, the impulse's gate and view, the room's band and the STI's level sources (framework_plan.md,
+  Section 170.10);
 - "Cursor:" and the plot's visible cursor readouts (`.cursor-readout` in the heading, or after it and before the next
   heading).
 
