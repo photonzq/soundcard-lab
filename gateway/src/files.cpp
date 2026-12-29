@@ -574,7 +574,9 @@ void copy_info(Trace* t, yyjson_mut_val* r, std::initializer_list<const char*> s
 // them: H1 and H2 with a reference input, the gain relative to 1 kHz when normalized (the phase as measured, plan
 // Section 115), the plain gain otherwise; the harmonics are hd2 to hd4, so that "h2" means only the H2 estimator; then
 // the drive each point was measured at and the automatic level's mark (plan Section 143.7: 0 in the band, 1 at a
-// ceiling, 2 at a turn of direction, 3 at the count of tries, 4 left out as still overflowing; empty without it).
+// ceiling, 2 at a turn of direction, 3 at the count of tries, 4 left out as still overflowing; empty without it); and
+// since results layout version 17 H_r's gain and phase with a reference input, the ratio of the two inputs'
+// whole-window fits (plan Section 175.7), the names the user chose, unused without one.
 std::vector<std::string> fra_columns(bool dual, bool normalized) {
     std::vector<std::string> head;
     if (dual) head = {"frequency_hz", "h1_db", "h1_phase_deg", "h2_db", "h2_phase_deg", "coherence"};
@@ -583,6 +585,8 @@ std::vector<std::string> fra_columns(bool dual, bool normalized) {
     else head = {"frequency_hz", "gain_db", "phase_deg", "unused_db", "unused_deg", "unused"};
     for (const char* c : {"thd_dbc", "hd2_dbc", "hd3_dbc", "hd4_dbc", "snr_db", "drive_dbfs", "auto_level_mark"})
         head.push_back(c);
+    if (dual) head.insert(head.end(), {"hr_db", "hr_phase_deg"});
+    else head.insert(head.end(), {"unused_hr_db", "unused_hr_phase_deg"});
     return head;
 }
 
@@ -610,6 +614,7 @@ bool trace_fra(Trace* t) {
     t->title = "Frequency response, stepped sine, run " + str_of(get(r, "run")) +
                ": frequency, gain and phase (H1 and H2 with a reference input, with the coherence), THD and harmonics "
                "in dBc" + std::string(yyjson_mut_arr_size(rows) > 10 ? ", SNR in dB" : "") +
+               std::string(dual && yyjson_mut_arr_size(rows) > 14 ? ", drive and mark, Hr's gain and phase" : "") +
                "; empty where the engine has no value" +
                std::string(truthy(get(r, "partial")) ? "; partial: the points measured before the run ended or so far"
                                                      : "");

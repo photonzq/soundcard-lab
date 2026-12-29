@@ -653,12 +653,15 @@ void fra_unfilter(std::vector<std::vector<double>>* rows, int response, int ref,
             for (size_t i = 0; i < n; ++i) h[i] /= m;
     }
 
-    const int pairs[2][2] = {{1, 2}, {3, 4}};
+    // H1, H2 and, since results layout version 17, H_r (rows 13 and 14; framework_plan.md, Section 175.7): each a ratio
+    // of the response to the reference, so each takes the same correction; a table without those rows keeps the two
+    const int pairs[3][2] = {{1, 2}, {3, 4}, {13, 14}};
     for (size_t i = 0; i < n; ++i) {
         if (!ok[i]) continue;
         const double db = 20.0 * std::log10(std::max(std::abs(h[i]), 1e-300));
         const double deg = std::arg(h[i]) * (180.0 / kPi);
         for (const auto& pr : pairs) {
+            if (static_cast<size_t>(pr[1]) >= out.size()) continue;
             if (std::isfinite(out[pr[0]][i])) out[pr[0]][i] -= db;
             if (std::isfinite(out[pr[1]][i])) out[pr[1]][i] = wrap_deg(out[pr[1]][i] - deg);
         }

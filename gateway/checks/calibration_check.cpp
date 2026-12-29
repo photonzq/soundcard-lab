@@ -1536,6 +1536,25 @@ int main() {
         }
         check_bool("matched channels residual phase diff < 1.0 deg up to 80 kHz (" + std::to_string(max_interch_deg) + ")",
                    max_interch_deg < 1.0, true);
+        // H_r (rows 13 and 14 since results layout version 17; framework_plan.md, Section 175.7), a ratio of the response
+        // to the reference as H1 is, takes H1's correction exactly: a table of kFraRows rows with the same raw values in
+        // H1's rows and in H_r's
+        std::vector<std::vector<double>> fra_hr(kFraRows, std::vector<double>(40, std::nan("")));
+        for (int i = 0; i < 40; ++i) {
+            const double fr = 20.0 * std::pow(80000.0 / 20.0, static_cast<double>(i) / 39.0);
+            const double raw_diff_deg = cal_wrap_deg(-360.0 * fr * ((3.0 - 3.2) / 192000.0));
+            fra_hr[0][i] = fr;
+            fra_hr[1][i] = fra_hr[13][i] = -1.5;
+            fra_hr[2][i] = fra_hr[14][i] = raw_diff_deg;
+        }
+        check_bool("cal_fra_correct runs on a table with H_r's rows", cal_fra_correct(&fra_hr, 0, 1, false), true);
+        double hr_gain_diff = 0.0, hr_phase_diff = 0.0;
+        for (int i = 0; i < 40; ++i) {
+            hr_gain_diff = std::max(hr_gain_diff, std::fabs(fra_hr[13][i] - fra_hr[1][i]));
+            hr_phase_diff = std::max(hr_phase_diff, std::fabs(fra_hr[14][i] - fra_hr[2][i]));
+        }
+        check_num("H_r's gain corrected as H1's (largest difference, dB)", hr_gain_diff, 0.0, 0.0);
+        check_num("H_r's phase corrected as H1's (largest difference, deg)", hr_phase_diff, 0.0, 0.0);
 
         // Save, clear, reload and verify new compensation & curve fields survive in calibration_state
         handle_cal(R"({"type":"calibration","action":"file","op":"save","name":"phase match"})");
