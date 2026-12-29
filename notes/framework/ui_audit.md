@@ -1067,21 +1067,22 @@ STI's Levels and the Decay views (`fra_decay.js`), beside the gear popups of the
   **Fixed** in 168ae35. Sections 9.3, 13 and 22.6 now say the level sweep moved to the Sweeps page.
 - **FRA-21, found while writing the manual's Chapter 9.** The Distortion plot's bubble ends "Save CSV writes the THD and
   the 2nd to 5th, with their noise floors.", a button the panel no longer has: the list's Save harm. writes them.
-  **Fixed.** "Save harm. in the Measurements panel writes the THD and the 2nd to 5th, with their noise floors."
+  **Fixed** in 8927619. "Save harm. in the Measurements panel writes the THD and the 2nd to 5th, with their noise
+  floors."
 - **FRA-22, found while writing the manual's Chapter 9.** A curve fit's entry of the list, picked, gives the result bar
   "Measurement N · kept by Store before the history: gain and phase of H1 only": Add to the list gives its result
   `stored_only` with `synthesized`, and `displayResult` tests `stored_only` first.
-  **Fixed.** A branch for `synthesized` comes first: "Measurement 7 · fit of #5: a model of 3 poles and 1 zero, at the
-  frequencies of #5", its name as the list gives it and its orders, a pair counted as two.
+  **Fixed** in 8927619. A branch for `synthesized` comes first: "Measurement 7 · fit of #5: a model of 3 poles and 1
+  zero, at the frequencies of #5", its name as the list gives it and its orders, a pair counted as two.
 - **FRA-23, found while writing the manual's Chapter 9.** The page accepts a Start, Minimum dwell, Sweep, Trigger
   timeout and Decay tail of 0 (each field's `min` is 0, inclusive) and a trigger level under $10^{-5}$ FS in size (its
   fields take ±0.999), which the engine then refuses (`fra_run.cpp`: `fra_start`, `prepare_steps`, `prepare_sweep`,
   `fra_start_external`).
-  **Fixed.** `fieldProblem` refuses them before Run sends, only for the fields the method uses and in the engine's
-  words ("Start: above 0 Hz.", "Minimum dwell: above 0 ms.", "Sweep: above 0 s.", "Trigger timeout: above 0 s.", "Decay
-  tail: above 0 s.", "Trigger level: 1e-5 to 1 FS."), and each message goes once its field is corrected (FRA-19's rule;
-  the five fields now call `fieldCheck`). `fra_page_check.js` checks each case, the fields a method leaves aside, and
-  FRA-21 and FRA-22 (542 checks pass).
+  **Fixed** in 8927619. `fieldProblem` refuses them before Run sends, only for the fields the method uses and in the
+  engine's words ("Start: above 0 Hz.", "Minimum dwell: above 0 ms.", "Sweep: above 0 s.", "Trigger timeout: above 0
+  s.", "Decay tail: above 0 s.", "Trigger level: 1e-5 to 1 FS."), and each message goes once its field is corrected
+  (FRA-19's rule; the five fields now call `fieldCheck`). `fra_page_check.js` checks each case, the fields a method
+  leaves aside, and FRA-21 and FRA-22 (542 checks pass).
 
 ## Impedance page (impedance.html, impedance.js, impedance.css)
 
