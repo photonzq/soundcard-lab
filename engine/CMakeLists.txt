@@ -138,17 +138,15 @@ target_link_libraries(engine_core PUBLIC engine_yyjson)
 # pocketfft (BSD-3), vendored at a fixed upstream commit; see third_party/pocketfft/README.md.
 target_include_directories(engine_core SYSTEM PUBLIC third_party/pocketfft)
 # The FFT layer (src/fft.h, src/fft.cpp) with its double-precision library (below). With SCM_FFT_SHARED, the packages'
-# build (CMakePresets.json), it is a shared library of its own, scmfft (scmfft.dll, libscmfft.so), which the engine,
-# the gateway and the check programs link and the launcher loads to measure FFTW's plans; it exports the functions of
-# fft.h alone, so that FFTW's names and those of its runtime stay inside it, and a library of another FFT built behind
-# the same functions can take its place (framework_plan.md, Sections 178.4 to 178.6). Without it, the default and the
-# checks' build, the layer is part of engine_core, and the gateway compiles it into its own library.
+# build (../CMakePresets.json) and the Android build (the preset android-arm64-release here), it is a shared library of
+# its own, scmfft (scmfft.dll, libscmfft.so), which the engine, the gateway and the check programs link and the
+# launcher loads to measure FFTW's plans; it exports the functions of fft.h alone, so that FFTW's names and those of
+# its runtime stay inside it, and a library of another FFT built behind the same functions can take its place
+# (framework_plan.md, Sections 178.4 to 178.6 and 178.10). Without it, the default and the checks' build, the layer is
+# part of engine_core, and the gateway compiles it into its own library. In the Android build the gateway, a CMake
+# project of its own there, imports the library from this build's folder (gateway/CMakeLists.txt, SCM_FFT_LIBRARY).
 option(SCM_FFT_SHARED "Build the FFT layer with its FFT library as one shared library, scmfft, beside the programs" OFF)
 if(SCM_FFT_SHARED)
-    if(ANDROID)  # the Android build keeps the layer linked in (Section 178.4)
-        message(FATAL_ERROR "SCM_FFT_SHARED: the Android build links the FFT layer into its programs; configure "
-                            "without it")
-    endif()
     add_library(scmfft SHARED src/fft.cpp)
     target_include_directories(scmfft PUBLIC src)
     target_include_directories(scmfft SYSTEM PRIVATE third_party/pocketfft)

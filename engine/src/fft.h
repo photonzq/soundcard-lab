@@ -55,9 +55,10 @@
 // time", and "since the plan is not modified by fftw_execute, it is safe to execute the same plan in parallel by
 // multiple threads", provided each thread passes its own arrays through a new-array execute function (Section 4.6).
 //
-// The layer as a library of its own (framework_plan.md, Sections 178.4 to 178.6): in a build with SCM_FFT_SHARED, the
-// packages' build, this layer and its double-precision library are one shared library, scmfft.dll on Windows and
-// libscmfft.so on Linux, in bin/ beside the programs, which export the functions below and keep the library's own
+// The layer as a library of its own (framework_plan.md, Sections 178.4 to 178.6 and 178.10): in a build with
+// SCM_FFT_SHARED, the packages' build and the Android build, this layer and its double-precision library are one
+// shared library, scmfft.dll on Windows and libscmfft.so on Linux and Android, beside the programs (in bin/ in a
+// package, among the APK's libraries on Android), which export the functions below and keep the library's own
 // names (FFTW's) hidden. The functions have C names (extern "C"), so that a program finds them by name, as the launcher
 // does when it loads the library itself to measure, and so that a library of another FFT built behind the same
 // functions can take the file's place; fft_interface_version says which version of these functions a library exports.

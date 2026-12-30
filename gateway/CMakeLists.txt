@@ -75,6 +75,16 @@ endif()
 # The package's build with the shared FFT library (SCM_FFT_SHARED, engine/CMakeLists.txt): the gateway links the
 # engine's library, scmfft, instead of compiling fft.cpp, and so takes the engine's FFT library with it
 # (framework_plan.md, Section 178.6). The library is the engine's target, so the gateway's own build cannot have it.
+# The Android build makes the engine and the gateway as two CMake projects (build_android.sh), so the gateway takes the
+# engine's FFT library as that build made it: SCM_FFT_LIBRARY names the file, which build_android.sh gives, and the
+# gateway links it as the root build's gateway links the engine's target (framework_plan.md, Section 178.10).
+set(SCM_FFT_LIBRARY "" CACHE FILEPATH "The engine's FFT library, libscmfft.so, as the engine's own build made it")
+if(SCM_FFT_LIBRARY AND NOT TARGET scmfft)
+    add_library(scmfft SHARED IMPORTED)
+    set_target_properties(scmfft PROPERTIES IMPORTED_LOCATION "${SCM_FFT_LIBRARY}"
+                          INTERFACE_INCLUDE_DIRECTORIES "${ENGINE_SRC}" INTERFACE_COMPILE_DEFINITIONS SCM_FFT_SHARED)
+    set(scm_fft_imported ON)
+endif()
 if(SCM_FFT_SHARED AND NOT TARGET scmfft)
     message(FATAL_ERROR "SCM_FFT_SHARED: the gateway links the engine's shared FFT library, which the root "
                         "CMakeLists.txt builds; configure the root folder, or the gateway without SCM_FFT_SHARED.")
@@ -99,7 +109,10 @@ option(GATEWAY_PFFFT "Use PFFFT (AArch64 only) for its lengths and pocketfft for
 if((GATEWAY_FFTW AND GATEWAY_MKL) OR (GATEWAY_PFFFT AND (GATEWAY_FFTW OR GATEWAY_MKL)))
     message(FATAL_ERROR "GATEWAY_FFTW, GATEWAY_MKL and GATEWAY_PFFFT: the double-precision transform is one of them")
 endif()
-if(TARGET scmfft)
+if(scm_fft_imported)  # the engine's build chose its FFT library; this build's GATEWAY_* options do not apply
+    target_link_libraries(gateway_lib PUBLIC scmfft)
+    message(STATUS "Gateway FFT: the engine's library ${SCM_FFT_LIBRARY}, imported")
+elseif(TARGET scmfft)
     # one FFT library for both programs: the gateway's options must name the engine's
     foreach(side ENGINE GATEWAY)
         set(scm_${side}_fft pocketfft)

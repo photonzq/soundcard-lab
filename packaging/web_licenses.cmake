@@ -85,7 +85,7 @@ function(scm_web_readme from to names with_fftw with_asio with_pffft for_android
             endif()
         elseif(block MATCHES "^The Windows programs are linked with")
             if(for_android)
-                set(block "The Android app's libraries are linked with LLVM's libc++ (the NDK's c++_static), statically, under the\nApache License 2.0 with LLVM Exceptions<scm-semicolon> the C library and the other system libraries they use (AAudio, zlib and the\nlike) are the phone's own and do not come with the app.")
+                set(block "The Android app carries LLVM's C++ runtime, libc++ with libc++abi, as libc++_shared.so, which its libraries\nshare. The app's build links it from the NDK's static libraries, unmodified, and keeps only the parts that the\nlibraries use. Its licence is the Apache License 2.0 with LLVM Exceptions (LLVM-runtimes-LICENSE.txt). The C library\nand the other system libraries the app uses (AAudio, zlib and the like) are the phone's own and do not come with the\napp.")
             endif()
         elseif(block MATCHES "^[A-Za-z0-9_.+-]+\\.(txt|md)( |\n|$)")
             string(REPLACE "\n" ";" lines "${block}")
@@ -129,9 +129,15 @@ function(scm_web_readme from to names with_fftw with_asio with_pffft for_android
         string(REPLACE "the recorder, the launcher and the pages)" "the recorder, the app and the pages)" text "${text}")
         string(REPLACE "the HDF5 exports, linked into the gateway and the\nHDF5-COPYING_LBNL.txt   recorder; the second"
                        "the HDF5 exports, linked into the gateway; the\nHDF5-COPYING_LBNL.txt   second" text "${text}")
-        # the QR Code generator, which the app alone carries, after the last entry of the list of components
+        # the QR Code generator and LLVM's runtime libraries, which the app alone carries, after the last entry of the
+        # list of components (framework_plan.md, Section 178.10, for the second)
+        set(llvm "LLVM-runtimes-LICENSE.txt\n\
+${indent}LLVM's libc++ and libc++abi (Apache License 2.0 with LLVM Exceptions, their older parts also\n\
+${indent}under the University of Illinois/NCSA or the MIT licence): libc++_shared.so, the C++ runtime\n\
+${indent}that the app's libraries share. The same licences cover LLVM's libunwind and compiler-rt's\n\
+${indent}builtins, which the NDK's compiler links into each of the app's libraries.\n")
         string(REPLACE "maps of the spectrogram and of the persistence pictures.\n"
-                       "maps of the spectrogram and of the persistence pictures.\nQR-Code-generator-LICENSE.txt\n                        Project Nayuki's QR Code generator 1.8.0 (MIT licence): the QR code of the pages' address\n                        in the app.\n"
+                       "maps of the spectrogram and of the persistence pictures.\nQR-Code-generator-LICENSE.txt\n                        Project Nayuki's QR Code generator 1.8.0 (MIT licence): the QR code of the pages' address\n                        in the app.\n${llvm}"
                        text "${text}")
     endif()
     file(WRITE "${to}" "${text}\n")
@@ -152,8 +158,11 @@ function(scm_web_licences dest src with_hdf5 with_fftw with_zlibng with_asio wit
     set(copied "")
     set(readme_from "")
     scm_licence_files(pairs "${src}" ${with_hdf5} ${with_fftw} ${with_zlibng} ${with_asio} ${with_pffft} ${with_zlib})
-    if(for_android)  # the app's own Java code carries the QR Code generator (android/third_party/qrcodegen)
-        list(APPEND pairs "${src}/android/third_party/qrcodegen/LICENSE.txt|QR-Code-generator-LICENSE.txt")
+    # The Android app's own: the QR Code generator, which its Java code carries (android/third_party/qrcodegen), and
+    # LLVM's runtime libraries, libc++_shared.so among the app's libraries (framework_plan.md, Section 178.10)
+    if(for_android)
+        list(APPEND pairs "${src}/android/third_party/qrcodegen/LICENSE.txt|QR-Code-generator-LICENSE.txt"
+                          "${src}/licenses/LLVM-runtimes-LICENSE.txt|LLVM-runtimes-LICENSE.txt")
     endif()
     file(REMOVE_RECURSE "${dest}")
     file(MAKE_DIRECTORY "${dest}")

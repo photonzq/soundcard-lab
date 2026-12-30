@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the app's APK without Gradle (notes/framework/framework_plan.md, Sections 159.10, 159.23, 159.24 and 159.45):
 # the Java classes with the JDK against the platform's android.jar, d8, aapt2 for the manifest and the pages as assets,
-# the JNI bridge with the NDK's clang, the programs' libraries that build_android.sh built, zipalign, and apksigner.
+# the JNI bridge with the NDK's clang, the programs' libraries and the FFT library that build_android.sh built, the C++
+# runtime they share trimmed to what they use (trim_cxx_runtime.sh; Section 178.10), zipalign, and apksigner.
 #
 #   sh android/build_apk.sh [--build] [--build-root DIR] [--app-id ID] [--keystore FILE] [--out FILE]
 #                           [--version-name NAME] [--version-code N] [--debuggable | --release] [--no-minify]
@@ -155,6 +156,7 @@ need "$tools/aapt2" "the build tools' aapt2"
 need "$clang" "the NDK's clang for API $min_sdk"
 need "$strip" "the NDK's llvm-strip"
 need "$engine_build/libengine.so" "the engine's library (run build_android.sh first, or this script with --build)"
+need "$engine_build/libscmfft.so" "the FFT library (run build_android.sh first, or this script with --build)"
 need "$gateway_build/libgateway.so" "the gateway's library (run build_android.sh first, or this script with --build)"
 need "$gateway_build/librecorder.so" "the recorder's library (run build_android.sh first, or this script with --build)"
 need "$root/frontend/web/index.html" "the pages"
@@ -233,7 +235,9 @@ fi
 # too: the gateway's Android preset links the static HDF5 that packaging/build_deps_android.sh cross-builds (GATEWAY_HDF5
 # and GATEWAY_HDF5_STATIC, framework_plan.md, Section 159.43). zlib's text stays out: that HDF5 links Android's own
 # libz.so, which the APK does not carry (WITH_ZLIB, framework_plan.md, Section 159.44). FOR_ANDROID writes README.txt
-# for the app: its parts, its runtime and the licence that applies without FFTW (Section 159.47).
+# for the app: its parts, its runtime and the licence that applies without FFTW (Section 159.47), with the licence of
+# LLVM's runtime libraries: libc++_shared.so, and the unwinder and builtins that the NDK's compiler links into every
+# library (licenses/LLVM-runtimes-LICENSE.txt, Section 178.10).
 cmake -DSRC="$root" -DDEST="$work/assets/web/licenses" -DWITH_PFFFT=ON -DWITH_HDF5=ON -DWITH_ZLIB=OFF -DFOR_ANDROID=ON \
     -P "$root/packaging/web_licenses.cmake"
 # The application id for the manifest and for the resource table alike: the Java code looks its icons up by name in
@@ -246,13 +250,17 @@ cmake -DSRC="$root" -DDEST="$work/assets/web/licenses" -DWITH_PFFFT=ON -DWITH_HD
     "$work/resources.zip"
 
 echo "== the JNI bridge and the programs' libraries"
-# libc++ linked in, as the programs' libraries have it, so that the APK carries no libc++_shared.so; pages of 16 KiB,
-# which phones with 16 KiB memory pages need; gateway/src for app_recorder.h, the messages it shares with the gateway.
-"$clang" -std=c++17 -O2 -fPIC -shared -Wall -Wextra -static-libstdc++ -Wl,--no-undefined \
+# the shared C++ runtime, libc++_shared.so, as the programs' libraries have it; pages of 16 KiB, which phones with
+# 16 KiB memory pages need; gateway/src for app_recorder.h, the messages it shares with the gateway.
+"$clang" -std=c++17 -O2 -fPIC -shared -Wall -Wextra -Wl,--no-undefined \
     -Wl,-z,max-page-size=16384 -I "$root/gateway/src" -o "$work/stage/lib/arm64-v8a/libscmbridge.so" \
     "$here/jni/scm_bridge.cpp" -ldl
-cp "$engine_build/libengine.so" "$gateway_build/libgateway.so" "$gateway_build/librecorder.so" \
-    "$work/stage/lib/arm64-v8a/"
+cp "$engine_build/libengine.so" "$engine_build/libscmfft.so" "$gateway_build/libgateway.so" \
+    "$gateway_build/librecorder.so" "$work/stage/lib/arm64-v8a/"
+# The C++ runtime the libraries share, linked from the NDK's own with only what they use, and the check that every
+# library finds every symbol it needs (trim_cxx_runtime.sh; Sections 178.9 and 178.10)
+sh "$here/trim_cxx_runtime.sh" "$clang" "$ndk" "$work/stage/lib/arm64-v8a" "$min_sdk" ||
+    fail "the app's C++ runtime could not be made, or leaves a library's symbol undefined (the lines above say which)"
 # The libraries as built beside the APK, then the packed copies stripped: of their symbol tables too for a release, of
 # their debug information only for a trial build. The dynamic symbols, which the bridge's dlsym and the crash report's
 # dladdr read, stay in both.

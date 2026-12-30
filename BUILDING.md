@@ -399,7 +399,9 @@ shared mode, so they need an audio device.
 
 The engine, the gateway and the recorder build for phones with an arm64-v8a processor and Android 9 (API 28) or later,
 each twice: as a program for runs from adb's shell, and as a library (`libengine.so`, `libgateway.so`,
-`librecorder.so`) that the app's services load (`notes/framework/framework_plan.md`, Section 159). The build runs on a
+`librecorder.so`) that the app's services load (`notes/framework/framework_plan.md`, Section 159). The FFT layer is a
+library of its own, `libscmfft.so`, and the C++ runtime is the shared one, `libc++_shared.so`, which the APK carries
+trimmed to what the libraries use, with LLVM's licence among the app's licences (Section 178.10). The build runs on a
 Linux computer with an x86-64 processor, since the scripts are POSIX shell scripts and take the NDK's `linux-x86_64`
 tools. After a build of HDF5 for the phone, once, one command builds everything: `android/build_apk.sh --build` runs
 `build_android.sh`, which builds the programs and the libraries, and then makes the app's APK from them, the pages, the
@@ -495,7 +497,8 @@ These steps were followed on Ubuntu 24.04 LTS with the versions named; a newer r
    also builds the engine's diagnostics and the gateway's check programs for runs from adb's shell, and `--fresh`
    configures both folders afresh; a folder whose project's `CMakePresets.json` is newer than its cache is configured
    afresh by itself, so that an option taken out of a preset does not keep its old value. The script ends with the
-   libraries that each output needs from the phone, which should all be the phone's own system libraries, the number
+   libraries that each output needs from the phone, which should all be the phone's own system libraries or the two
+   that the APK carries (`libscmfft.so`, `libc++_shared.so`), the number
    of compiler warnings, which should be 0, and the source stamp of the tree it built, which it writes beside the
    libraries (`packaging/android_source_stamp.sh`). Without HDF5 from step 1 it stops and names that step. PFFFT, the
    transform of the Android build, is in the source tree (`engine/third_party/pffft`).
@@ -509,7 +512,9 @@ These steps were followed on Ubuntu 24.04 LTS with the versions named; a newer r
    It compiles the Java classes (`javac`, `d8`), puts the manifest and the pages of `frontend/web` together with the
    licences (`packaging/web_licenses.cmake`, the copies that the Settings dialog links), without Steinberg's ASIO
    Compatible logo, which belongs to builds with ASIO, as the computers' packages leave it out without ASIO; it builds
-   the JNI bridge with the NDK's clang, adds the three libraries of step 2, strips them, and aligns and signs the APK.
+   the JNI bridge with the NDK's clang, adds the libraries of step 2 (the three programs' and the FFT library), links
+   the C++ runtime they share from the NDK's own with only what they use (`android/trim_cxx_runtime.sh`), checks that
+   every library finds every symbol it needs, strips them, and aligns and signs the APK.
    `--debuggable` marks the APK debuggable, so that `adb shell run-as org.soundcardlab` may read the app's own files,
    its logs and recordings, during trials. `--release` builds the APK for others: never debuggable, its libraries
    stripped of their debug information and symbol tables (`llvm-strip --strip-all`), and signed with the same key and
@@ -544,7 +549,11 @@ a lower code than the installed one fails with `INSTALL_FAILED_VERSION_DOWNGRADE
 made with `--debuggable` replace it, and otherwise the app has to be uninstalled first, its data with it.
 
 The programs and the check programs of step 2 run without the app from a folder of their own, `/data/local/tmp/scm`,
-which `adb push` fills and `adb shell -n "cd /data/local/tmp/scm && ./<program> ..."` runs from; `-n` keeps adb from
+which `adb push` fills, together with the two shared libraries that the programs load: `libscmfft.so` from the
+engine's build folder, and the NDK's own `libc++_shared.so`, whole
+(`toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/` in the NDK), since the APK's is
+trimmed to what the app's libraries use (Section 178.10). From there
+`adb shell -n "cd /data/local/tmp/scm && LD_LIBRARY_PATH=. ./<program> ..."` runs a program; `-n` keeps adb from
 reading a script's standard input. Every command names only the app's own package, its processes and that folder.
 The app's log is read for its own processes only, by their exact names, for example the engine's (`run-as` needs an
 APK built with `--debuggable`):

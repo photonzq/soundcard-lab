@@ -93,7 +93,8 @@
         "GATEWAY_HDF5_STATIC": "ON",
         "HDF5_DIR": "$env{HOME}/soundcard-deps/install-android/hdf5/cmake",
         "GATEWAY_SOURCE_WEB": "OFF",
-        "GATEWAY_PFFFT": "ON"
+        "GATEWAY_PFFFT": "ON",
+        "ANDROID_STL": "c++_shared"
       }
     }
   ],

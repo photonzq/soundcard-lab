@@ -2,8 +2,11 @@
 # Builds the engine, the gateway and the recorder for Android phones (arm64-v8a, Android 9 and later) with the NDK: the
 # first step of the Android port (notes/framework/framework_plan.md, Sections 159.9 and 159.10). Each program comes out
 # twice: as a program for runs from adb's shell, and as a shared library (libengine.so, libgateway.so, librecorder.so)
-# that the app's services load. android/build_apk.sh packs the libraries into the app's APK, and its --build runs this
-# script first, so that one command builds both (Section 159.45).
+# that the app's services load. The FFT layer is a shared library of its own, libscmfft.so, which the engine's build
+# makes and the gateway's imports, and the C++ runtime is the shared one, libc++_shared.so (Section 178.10), so that a
+# program run from adb's shell needs libscmfft.so and the NDK's own libc++_shared.so beside it (LD_LIBRARY_PATH).
+# android/build_apk.sh packs the libraries into the app's APK, with the runtime trimmed to what they use, and its
+# --build runs this script first, so that one command builds both (Section 159.45).
 #
 #   ./build_android.sh [--checks] [--fresh] [--build-root DIR]
 #
@@ -84,8 +87,10 @@ build() {  # project, targets...
         echo "   $project/CMakePresets.json is newer than the folder's cache: configured afresh"
         fresh_arg=--fresh
     fi
-    # shellcheck disable=SC2086  # fresh_arg is one word or none on purpose
-    (cd "$root/$project" && cmake --preset "$preset" -B "$dir" $fresh_arg) || fail "configuring $project failed; the lines above say why."
+    extra=""  # the gateway imports the engine's FFT library, built first (gateway/CMakeLists.txt, SCM_FFT_LIBRARY)
+    [ "$project" = gateway ] && extra="-DSCM_FFT_LIBRARY=$(build_dir engine)/libscmfft.so"
+    # shellcheck disable=SC2086  # fresh_arg and extra are one word or none on purpose
+    (cd "$root/$project" && cmake --preset "$preset" -B "$dir" $fresh_arg $extra) || fail "configuring $project failed; the lines above say why."
     for t in "$@"; do
         step "$project ($preset): build $t"
         target_arg=""; [ "$t" = all ] || target_arg="--target $t"
@@ -112,10 +117,12 @@ for project in engine gateway; do printf '%s\n' "$stamp" > "$(build_dir "$projec
 
 # ---- what each output needs from the phone ----------------------------------------------------------------------------
 # Every library named should be one of the NDK's stable system libraries (libc, libm, libdl, liblog, libandroid,
-# libaaudio, libz and the like), which every phone from Android 9 on has; the C++ library is linked in (c++_static).
+# libaaudio, libz and the like), which every phone from Android 9 on has, or one of the two that the APK carries:
+# libscmfft.so, the FFT layer, and libc++_shared.so, the C++ runtime (Section 178.10).
 step "the libraries each output needs"
-for f in "$(build_dir engine)/engine" "$(build_dir engine)/libengine.so" "$(build_dir gateway)/gateway" \
-         "$(build_dir gateway)/libgateway.so" "$(build_dir gateway)/recorder" "$(build_dir gateway)/librecorder.so"; do
+for f in "$(build_dir engine)/engine" "$(build_dir engine)/libengine.so" "$(build_dir engine)/libscmfft.so" \
+         "$(build_dir gateway)/gateway" "$(build_dir gateway)/libgateway.so" "$(build_dir gateway)/recorder" \
+         "$(build_dir gateway)/librecorder.so"; do
     [ -f "$f" ] || fail "$f was not built."
     needed=$("$readelf" -d "$f" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | paste -sd' ' -)
     printf '   %-16s %9s bytes  needs %s\n' "$(basename "$f")" "$(wc -c < "$f" | tr -d ' ')" "$needed"

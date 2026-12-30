@@ -51,6 +51,7 @@ Inc. All rights reserved. Developed at SunSoft, a Sun Microsystems, Inc. busines
 and distribute this software is freely granted, provided that this notice is preserved."
 
 The Windows programs are linked with Microsoft's static C and C++ runtime; the Linux programs with GCC's static C++
-runtime under the GCC Runtime Library Exception; the Android app's libraries with LLVM's libc++ (the NDK's
-c++_static), statically, under the Apache License 2.0 with LLVM Exceptions. On Android the C library and the other
-system libraries the app uses (AAudio, zlib and the like) are the phone's own and do not come with the app.
+runtime under the GCC Runtime Library Exception. The Android app carries LLVM's C++ runtime as libc++_shared.so, under
+the Apache License 2.0 with LLVM Exceptions, whose text comes with the app (LLVM-runtimes-LICENSE.txt). On Android the
+C library and the other system libraries the app uses (AAudio, zlib and the like) are the phone's own and do not come
+with the app.
