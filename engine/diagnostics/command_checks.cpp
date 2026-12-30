@@ -1208,9 +1208,10 @@ static void check_harmonics_command() {
     ResultSlotRequest req[kLiveSlots];
     live_slot_requests(0, C, 1024, 1024, req);
     Block res = block_alloc(results_layout_bytes(req, kLiveSlots));
-    check("results mapping of fourteen slots laid out (1 = yes)", results_init(res.p, res.bytes, req, kLiveSlots, 1), 1, 0);
+    check("results mapping of fifteen slots laid out (1 = yes)", results_init(res.p, res.bytes, req, kLiveSlots, 1), 1, 0);
     const ResultsHeader* rh = static_cast<const ResultsHeader*>(res.p);
-    check("slots in the mapping", rh->slot_count, 14, 0);
+    // fifteen since slot 14, the FRA's external mode (results layout version 18; interfaces.md, Section 13.14)
+    check("slots in the mapping", rh->slot_count, 15, 0);
     check("slot 8: kind 9, harmonics", rh->slots[kHarmonicsSlot].kind, RES_HARMONICS, 0);
     check("slot 8: max_channels, the stream's", rh->slots[kHarmonicsSlot].max_channels, C, 0);
     check("slot 8: max_points, 25 64-bit values in 32-bit units", rh->slots[kHarmonicsSlot].max_points, 50, 0);
@@ -1250,6 +1251,14 @@ static void check_harmonics_command() {
     check("slot 13 starts where slot 12 ends, so that no other slot moved (offset)",
           static_cast<double>(rh->slots[kCorrSlot].offset),
           static_cast<double>(rh->slots[kZoomSlot].offset + 64 + 2 * rh->slots[kZoomSlot].buffer_bytes), 0);
+    // slot 14, the FRA's external mode (framework_plan.md, Sections 176.9 and 176.10), after the others: seven rows of
+    // 2^17 + 1 bins, the bins of the longest segment, 2^18 frames (results_layout.h, kXRows and kXMaxBins)
+    check("slot 14: kind 15, the FRA's external mode", rh->slots[kXResponseSlot].kind, RES_XRESPONSE, 0);
+    check("slot 14: seven rows", rh->slots[kXResponseSlot].max_channels, 7, 0);
+    check("slot 14: 2^17 + 1 bins", rh->slots[kXResponseSlot].max_points, 131073, 0);
+    check("slot 14 starts where slot 13 ends, so that no other slot moved (offset)",
+          static_cast<double>(rh->slots[kXResponseSlot].offset),
+          static_cast<double>(rh->slots[kCorrSlot].offset + 64 + 2 * rh->slots[kCorrSlot].buffer_bytes), 0);
 
     // Tone 0 at 1 kHz, 0.5 FS, rendered as the render thread renders it and recorded with Delta = 0: input 0 is the
     // tone, input 1 is y = 0.25 x + 0.02 x^2, whose fundamental is 0.125 in phase with the tone and whose second
