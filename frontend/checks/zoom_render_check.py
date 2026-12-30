@@ -471,6 +471,47 @@ async def fra(cdp, base, out):
     await cdp.shot(out / "fra_05_room_zoomed.png", "#fra-room-panel")
 
 
+# Parts of a check skipped because the browser cannot do what they check, each with its reason (webgl2 and skip).
+SKIPPED = []
+
+
+async def webgl2(cdp):
+    """What the page's own probe (sgramgl.js, SgramGl.available) finds of WebGL2 in this browser: the largest texture
+    size with WebGL forced (the display setting WebGL) and with Automatic's terms (no major performance caveat, so not
+    a software renderer), 0 where there is none; and the browser's own name and version from navigator.userAgent."""
+    return await cdp.js("(() => ({force: typeof SgramGl === 'object' ? SgramGl.available(false) : 0, "
+                        "auto: typeof SgramGl === 'object' ? SgramGl.available(true) : 0, "
+                        "agent: (/(HeadlessChrome|Chrome|Edg)\\/[0-9.]+/.exec(navigator.userAgent) || [''])[0]}))()")
+
+
+def skip(what, why):
+    """A part of the check left out, and why, printed where its checks would have been."""
+    SKIPPED.append(what)
+    print(f"  SKIP {what}: {why}")
+
+
+def no_webgl2(gl, need="force"):
+    """The reason to skip a part that needs WebGL2 (`need`: "force", WebGL at all, or "auto", WebGL on a graphics
+    processor as Automatic takes it), or "" when the browser has it."""
+    if gl[need]:
+        return ""
+    if need == "auto":
+        return (f"this browser ({programs.browser()}, {gl['agent'] or 'its version unknown'}) offers no WebGL2 on a "
+                "graphics processor (SgramGl.available(true) is 0), so Automatic draws in 2D, as it should; the part "
+                "needs a browser that draws with the graphics processor")
+    return (f"this browser ({programs.browser()}, {gl['agent'] or 'its version unknown'}) offers no WebGL2 at all "
+            "(SgramGl.available(false) is 0), so the page draws in 2D even with WebGL chosen, as it should; the part "
+            "needs a browser with WebGL2, on a graphics processor or with a software renderer")
+
+
+def summary():
+    """The check's last line: passed or failed, and the parts skipped."""
+    line = "all checks passed" if not FAILED else f"{len(FAILED)} checks failed"
+    if SKIPPED:
+        line += f"; skipped, for want of WebGL2 in the browser: {', '.join(SKIPPED)}"
+    return line
+
+
 async def open_page(cdp, base, path, ready):
     """Navigates to a page and waits until the page script `ready` holds."""
     await cdp.call("Page.navigate", url=f"{base}{path}")

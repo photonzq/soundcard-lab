@@ -197,6 +197,10 @@ FALLBACK = """(() => {
 async def gpu_checks(cdp, base, out):
     await cdp.call("Emulation.setDeviceMetricsOverride", width=1400, height=900, deviceScaleFactor=1, mobile=False)
     await zr.open_page(cdp, base, "/", READY)
+    why = zr.no_webgl2(await zr.webgl2(cdp), "auto")
+    if why:  # a browser without WebGL2 on a graphics processor, as headless Chrome on a computer without one
+        zr.skip("the spectrogram's checks with the graphics processor", why)
+        return None
     await cdp.js(SETUP)
     await set_gl(cdp, "auto")
     g0 = await cdp.js(GEOMETRY)
@@ -353,6 +357,10 @@ async def cpu_checks(cdp, base):
     await set_gl(cdp, "auto")
     g = await cdp.js(GEOMETRY)
     check("drawing on the processor: Automatic draws in 2D (no WebGL on a graphics processor)", not g["gl"], g["gl"])
+    why = zr.no_webgl2(await zr.webgl2(cdp), "force")
+    if why:  # no software renderer either: WebGL chosen draws in 2D, which the check above already saw
+        zr.skip("the spectrogram drawn by WebGL's software renderer", why)
+        return
     await set_gl(cdp, "webgl")
     await fill_steady(cdp)
     g = await cdp.js(GEOMETRY)
@@ -424,7 +432,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     asyncio.run(one_run(True, out))
     asyncio.run(one_run(False, out))
-    print("all checks passed" if not zr.FAILED else f"{len(zr.FAILED)} checks failed")
+    print(zr.summary())
     return 1 if zr.FAILED else 0
 
 

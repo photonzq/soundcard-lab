@@ -277,6 +277,10 @@ def compare(a, b, mask, what, checked=True):
 async def gpu_checks(cdp, base, out):
     await cdp.call("Emulation.setDeviceMetricsOverride", width=1400, height=900, deviceScaleFactor=1, mobile=False)
     await zr.open_page(cdp, base, "/static/waterfall.html", READY)
+    why = zr.no_webgl2(await zr.webgl2(cdp), "auto")
+    if why:  # a browser without WebGL2 on a graphics processor, as headless Chrome on a computer without one
+        zr.skip("the waterfall's checks with the graphics processor", why)
+        return "skipped"
     await cdp.js(wr.SYNTH)
     await set_wf(cdp, "auto")
     await cdp.js("__rows(40, true)")
@@ -459,6 +463,10 @@ async def cpu_checks(cdp, base, out, ref):
     await fresh(cdp)
     g = await cdp.js(GEOMETRY)
     check("drawing on the processor: Automatic draws in 2D (no WebGL on a graphics processor)", not g["gl"], g)
+    why = zr.no_webgl2(await zr.webgl2(cdp), "force")
+    if why:  # no software renderer either: WebGL chosen draws in 2D, which the check above already saw
+        zr.skip("the waterfall drawn by WebGL's software renderer", why)
+        return
     d2_img = await plot_area(cdp, g)
     await set_wf(cdp, "webgl")
     g = await cdp.js(GEOMETRY)
@@ -474,7 +482,10 @@ async def cpu_checks(cdp, base, out, ref):
     share_p = painted(p, await plot_bg(cdp))
     check(f"  the perspective view drawn by the software renderer: {100 * share_p:.1f} % of the plot area painted",
           share_p > 0.10, share_p)
-    if ref:
+    if ref == "skipped":
+        zr.skip("the software renderer's pictures against the graphics processor's",
+                "the run with the graphics processor was skipped, above, so there are none to compare with")
+    elif ref:
         compare(a, ref["oblique"][0], ref["oblique"][1],
                 "the oblique view by the software renderer as by the graphics processor")
         compare(p, ref["perspective"][0], ref["perspective"][1],
@@ -544,7 +555,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     ref = asyncio.run(one_run(True, out))
     asyncio.run(one_run(False, out, ref))
-    print("all checks passed" if not zr.FAILED else f"{len(zr.FAILED)} checks failed")
+    print(zr.summary())
     return 1 if zr.FAILED else 0
 
 

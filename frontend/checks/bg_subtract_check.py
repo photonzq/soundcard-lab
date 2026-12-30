@@ -272,7 +272,11 @@ async def run():
             await spectrogram(cdp, "2d")
             await dialog(cdp)
             await waterfall(cdp)
-            await spectrogram(cdp, "webgl")
+            why = zr.no_webgl2(await zr.webgl2(cdp), "force")
+            if why:  # no WebGL2 at all in this browser: WebGL chosen draws in 2D, as the 2D part above
+                zr.skip("the spectrogram drawn by WebGL", why)
+            else:
+                await spectrogram(cdp, "webgl")
             await spectrum(cdp)
             check("no exception in the page", not cdp.exceptions, cdp.exceptions[:3])
             task.cancel()
@@ -291,7 +295,7 @@ async def run():
 
 def main():
     asyncio.run(run())
-    print("all checks passed" if not zr.FAILED else f"{len(zr.FAILED)} checks failed")
+    print(zr.summary())
     return 1 if zr.FAILED else 0
 
 

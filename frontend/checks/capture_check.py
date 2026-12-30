@@ -274,21 +274,25 @@ async def main_page(cdp, base, out):
     check("  the page's cursor hidden by the capture's pointerleave", hover is None, hover)
 
     # the spectrogram drawn by WebGL (the software renderer): split, the cursor's lines HTML
-    await sg.set_gl(cdp, "webgl")
-    await sg.fill_steady(cdp)
-    g = await cdp.js(RECT.format(canvas=sgram))
-    check("the spectrogram drawn by WebGL: split, a WebGL plot area", g["tiles"] and g["gl"], g)
-    await cdp.mouse("mouseMoved", g["vx"] + cx, g["vy"] + cy)
-    await cdp.frames()
-    lines_shown = await cdp.js("[...document.querySelectorAll('.sg-gl-cursor')].filter(e => !e.hidden).length")
-    with_cursor = await picture(cdp, sgram, cx, cy)
-    await compare(cdp, sgram, with_cursor, "the spectrogram WebGL in the plot area", out, (cx, cy))
-    pic = await picture(cdp, sgram, g["l"] / 2, g["t"] + g["ph"] / 2)
-    await compare(cdp, sgram, pic, "the spectrogram WebGL in a margin", out)
-    col, row = cursor_drawn(with_cursor, pic, cx, cy, g)
-    check(f"  the cursor's two HTML lines on the page ({lines_shown}) drawn into the picture: its column and row "
-          f"differ from the margin's picture along {100 * col:.0f} % and {100 * row:.0f} % (dashes: about half)",
-          lines_shown == 2 and 0.3 <= col <= 0.8 and 0.3 <= row <= 0.8, (col, row))
+    why = zr.no_webgl2(await zr.webgl2(cdp), "force")
+    if why:  # no WebGL2 at all in this browser: WebGL chosen draws in 2D, as the 2D part above
+        zr.skip("the spectrogram drawn by WebGL and its picture", why)
+    else:
+        await sg.set_gl(cdp, "webgl")
+        await sg.fill_steady(cdp)
+        g = await cdp.js(RECT.format(canvas=sgram))
+        check("the spectrogram drawn by WebGL: split, a WebGL plot area", g["tiles"] and g["gl"], g)
+        await cdp.mouse("mouseMoved", g["vx"] + cx, g["vy"] + cy)
+        await cdp.frames()
+        lines_shown = await cdp.js("[...document.querySelectorAll('.sg-gl-cursor')].filter(e => !e.hidden).length")
+        with_cursor = await picture(cdp, sgram, cx, cy)
+        await compare(cdp, sgram, with_cursor, "the spectrogram WebGL in the plot area", out, (cx, cy))
+        pic = await picture(cdp, sgram, g["l"] / 2, g["t"] + g["ph"] / 2)
+        await compare(cdp, sgram, pic, "the spectrogram WebGL in a margin", out)
+        col, row = cursor_drawn(with_cursor, pic, cx, cy, g)
+        check(f"  the cursor's two HTML lines on the page ({lines_shown}) drawn into the picture: its column and row "
+              f"differ from the margin's picture along {100 * col:.0f} % and {100 * row:.0f} % (dashes: about half)",
+              lines_shown == 2 and 0.3 <= col <= 0.8 and 0.3 <= row <= 0.8, (col, row))
 
     # split by low-power drawing at a density of 2: the plot area at 1, the margins at 2
     await cdp.call("Emulation.setDeviceMetricsOverride", width=1400, height=900, deviceScaleFactor=2, mobile=False)
@@ -532,7 +536,7 @@ def main():
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     asyncio.run(run(out))
-    print("all checks passed" if not zr.FAILED else f"{len(zr.FAILED)} checks failed")
+    print(zr.summary())
     return 1 if zr.FAILED else 0
 
 
